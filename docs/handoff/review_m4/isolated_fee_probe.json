@@ -1,0 +1,19 @@
+{
+  "repository": "Fahoooody/AQR-EGX",
+  "reviewed_ref": "d299f32",
+  "code_commit": "a66c26a8b50c6ec8cb957094afc673db314053fd",
+  "scope": "Isolated actual rule-engine methods with actual contracts. Synthetic FIXTURE inputs only. No project installation, broker access, full test suite or Task Scheduler run.",
+  "single_execution_total": "11.75",
+  "two_execution_total": "12.75",
+  "missing_FRA_default_strict_total": "10.75",
+  "missing_FRA_default_unknown": [],
+  "missing_component_result": "Default strict costs accept an incomplete component inventory. Require an applicable fee-profile obligation list.",
+  "context_dropped_error": "unknown rule: COMMISSION on 2026-10-05 (applicability unknown component=brokerage: context has no broker, plan (needed by broker))",
+  "duplicate_IPF_risk_insurance_total": "12.00",
+  "alias_result": "Distinct labels are summed; the published current schedule identifies risk insurance as the investor protection fund. Do not import both as separate fees.",
+  "module_hashes": {
+    "egxlab/contracts.py": "9bca1a90cf1aa9b8960c9163fc0e04b89804f9b60111ac9a0634524a048a18d6",
+    "egxlab/execution/rules.py": "919943c5407766b65eb20c1d232f9fc034a5a45f02ad0115cad907973b11de4f"
+  },
+  "assertions_passed": true
+}

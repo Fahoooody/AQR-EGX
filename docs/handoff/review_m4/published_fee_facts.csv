@@ -1,0 +1,8 @@
+component,level,rate_decimal,fixed_EGP,min_EGP,max_EGP,notes
+brokerage,order,0.001,2,0,,unwaived published example; account schedule not verified
+EGX,order,0.0001,0,0,5000,
+MCDR,order,0.0001,0,0,5000,
+FRA,execution,0.00005,0,1,250,each individual execution has its own minimum and cap
+risk_insurance,order,0.00005,0,0,5000,article identifies this as investor protection fund; IPF is an alias here
+stamp_duty_standard,order,0.0005,0,0,,effective-date conflict remains; not backtest-admitted
+stamp_duty_T0,order,0.00025,0,0,,same-session treatment and refund timing need separate ledger events

@@ -1,0 +1,24 @@
+[
+  {
+    "url": "https://support.thndr.app/en/articles/638558-thndr-order-fees",
+    "final_url": "https://support.thndr.app/en/articles/638558-thndr-order-fees",
+    "http_status": 200,
+    "retrieved_at": "2026-10-05T15:35:42.336091+00:00",
+    "sha256": "d77d01cae8e8ea4eb9c51ad41863534f00b47c66fe851e7d62fcc8893bea0c20",
+    "bytes": 137065,
+    "file": "source_captures/thndr_order_fees.html",
+    "method": "LIVE public HTTP GET from owner Windows PC; no credentials",
+    "rule_status": "SOURCE_CAPTURE_ONLY; not an admitted market-rule version"
+  },
+  {
+    "url": "https://support.thndr.app/en/articles/657048-thndr-trader-subscription",
+    "final_url": "https://support.thndr.app/en/articles/657048-thndr-trader-subscription",
+    "http_status": 200,
+    "retrieved_at": "2026-10-05T15:35:42.844507+00:00",
+    "sha256": "93a806ff1136a4fdf123eb60179e633ec175deb631117a6856152143ffe7c183",
+    "bytes": 147804,
+    "file": "source_captures/thndr_trader_subscription.html",
+    "method": "LIVE public HTTP GET from owner Windows PC; no credentials",
+    "rule_status": "SOURCE_CAPTURE_ONLY; not an admitted market-rule version"
+  }
+]
