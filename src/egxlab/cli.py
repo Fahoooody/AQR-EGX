@@ -320,6 +320,25 @@ def cmd_staging(a):
     from egxlab.staging import pilot
     from egxlab.staging.core import EgxCalendar
 
+    if a.action in ("permissions", "calendar-status", "calendar-confirm"):
+        from egxlab.staging import admission_evidence as ae
+        import csv as _csv
+        if a.action == "permissions":
+            rows = ae.load_permissions()
+            print(json.dumps({"permitted_for_recommendation": sorted(ae.permitted_for_recommendation()), "registry": rows}, indent=2))
+            return
+        if a.action == "calendar-status":
+            st_, why = ae.calendar_status(list(_csv.DictReader(ae.CALENDAR_CSV.read_text(encoding="utf-8").splitlines())))
+            print(json.dumps({"verification": st_, "not_verified_because": why}, indent=2))
+            return
+        try:
+            c = ae.confirm_calendar_row(day=date.fromisoformat(a.date), kind=a.kind, evidence_rule_id=a.evidence_rule_id,
+                                        evidence=a.evidence, quote=a.quote)
+        except ae.CalendarConfirmRefused as e:
+            print(f"REFUSED: {e}")
+            sys.exit(2)
+        print(json.dumps(c.__dict__, indent=2, ensure_ascii=False))
+        return
     st = _settings(a)
     s = _store(st)
     try:
@@ -455,6 +474,14 @@ def main(argv: list[str] | None = None) -> None:
     sd.add_argument("--now", help="ISO timestamp (default: current UTC time)")
     sd.add_argument("--out-json", required=True)
     sd.add_argument("--out-csv", required=True)
+    ssub.add_parser("permissions", help="show the owner's permitted-use registry (config/source_permissions.csv)")
+    ssub.add_parser("calendar-status", help="calendar verification derived from every row, with the reasons")
+    sd = ssub.add_parser("calendar-confirm", help="verify one calendar date from an archived primary page (rules verify-public)")
+    sd.add_argument("--date", required=True)
+    sd.add_argument("--kind", required=True, choices=["holiday", "session", "coverage"])
+    sd.add_argument("--evidence-rule-id", required=True, help="the check id the page was archived under")
+    sd.add_argument("--evidence", required=True, help="sha256 of the archived page")
+    sd.add_argument("--quote", required=True, help="verbatim passage from the page containing the date")
     d.set_defaults(fn=cmd_staging)
     d = sub.add_parser("dashboard", help="start the local Streamlit dashboard (127.0.0.1)")
     d.set_defaults(fn=cmd_dashboard)
