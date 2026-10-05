@@ -441,6 +441,16 @@ def _msg(e: Exception) -> str:
 
 
 # -------------------------------------------------------------------- market rules
+def _rule_verification(r: dict[str, str]) -> C.Verification:
+    """VERIFIED only when the row names its primary source (FRA/EGX/MCDR notice or the broker's tariff)."""
+    v = (r.get("verification") or "UNVERIFIED").strip().upper()
+    if v not in ("VERIFIED", "UNVERIFIED"):
+        raise _RowError("verification must be VERIFIED or UNVERIFIED")
+    if v == "VERIFIED" and not (r.get("primary_source") or "").strip():
+        raise _RowError("VERIFIED rule needs a primary_source (document id/URL of the FRA/EGX/MCDR notice or broker tariff)")
+    return C.Verification(v)
+
+
 def _imp_rules(ctx: _Ctx, rows: list[tuple[int, dict[str, str]]]) -> None:
     fmt = ctx.prov.date_format
     for n, r in rows:
@@ -454,7 +464,8 @@ def _imp_rules(ctx: _Ctx, rows: list[tuple[int, dict[str, str]]]) -> None:
                 effective_to=_date(r.get("effective_to"), "effective_to", fmt, required=False),
                 adopted_at=_date(r.get("adopted_at"), "adopted_at", fmt, required=False),
                 published_at=_date(r.get("published_at"), "published_at", fmt, required=False),
-                origin=ctx.prov.origin, observation_id=ctx.obs.observation_id, notes=r.get("notes") or None)
+                origin=ctx.prov.origin, observation_id=ctx.obs.observation_id, notes=r.get("notes") or None,
+                verification=_rule_verification(r))
             ctx.rep.bump("inserted" if ctx.store.put(rule) else "unchanged")
         except IdempotencyConflict:
             ctx.quarantine("market_rule", "rule_id already stored with different content; publish a new rule version id", n, r)

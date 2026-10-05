@@ -79,7 +79,9 @@ def origins_for(mode: str) -> set[C.Origin]:
 def rulebook_for(store: Store, mode: str) -> RuleBook:
     rules = store.query(C.MarketRuleVersion)
     allow = {C.Origin.FIXTURE, C.Origin.DEMO} if mode == "demo" else {C.Origin.REAL}
-    return RuleBook([r for r in rules if r.origin in allow], allow_origins=frozenset(allow))
+    # Real mode: only rules whose primary-source evidence was verified; unknown rules block dependent claims.
+    usable = [r for r in rules if r.origin in allow and (mode == "demo" or r.verification == C.Verification.VERIFIED)]
+    return RuleBook(usable, allow_origins=frozenset(allow))
 
 
 def _f(x: Any) -> float | None:

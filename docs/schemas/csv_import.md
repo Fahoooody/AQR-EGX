@@ -51,7 +51,9 @@ REVERSE_SPLIT, DELISTING, RENAME), `announced_at`, `ex_date`, `record_date`, `pa
 `cash_per_share`, `currency`, `subscription_price`. Same `action_id` with different content is quarantined (corrections need a new id).
 
 **market_rules**: `rule_id`*, `rule_type`*, `scope`*, `value_json`* (JSON object, see `RuleType` in contracts), `effective_from`*,
-`effective_to`, `adopted_at`, `published_at`, `notes`. Rules imported with origin FIXTURE/DEMO stay labelled; unknown rules are never invented.
+`effective_to`, `adopted_at`, `published_at`, `verification` (`VERIFIED`/`UNVERIFIED`), `primary_source`, `notes`. Rules imported with origin FIXTURE/DEMO stay labelled; unknown rules are never invented.
+**Real mode uses only `VERIFIED` rules**; `VERIFIED` requires `primary_source` (the FRA/EGX/MCDR notice or your broker's tariff document). Keep adoption, publication and effective dates separate.
+Value formats: `SETTLEMENT_LAG_SESSIONS {"sessions": 2}`, `COMMISSION`/`EXCHANGE_FEE {"rate": "0.001", "min": "0"}`, `TAX {"buy_rate": "0", "sell_rate": "0.0005"}`, `TICK_SIZE {"bands": [[upper_or_null, tick], ...]}`, `LOT_SIZE {"lot": 1}`, `PRICE_LIMIT {"up": "0.2", "down": "0.2"}`, `MAX_PARTICIPATION {"cap": "0.1"}` (simulation assumption). The numbers here are format examples only, not Egyptian rules.
 
 **ledger**: `event_id`* (stable per entry), `account_id`*, `event_type`*, `event_date`*, `lane` (ACTUAL default, PAPER), `security_ref`,
 `quantity`, `price`, `amount`, `fees`, `currency`, `settlement_date`, `reference_id`, `note`. Written through a caller-supplied

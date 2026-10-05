@@ -75,7 +75,11 @@ def ingest_demo_news(store: Store, fixtures_dir: Path) -> int:
         docs.extend(extract_feed(p, source_identity=f"demo fixture {p.name}", **kw))
     for p in sorted(fixtures_dir.glob("*.pdf")):
         docs.append(extract_pdf(p, source_identity=f"demo fixture {p.name}", **kw))
+    from egxlab.extract.common import dedupe
+
     n = 0
-    for d in docs:
+    for d in dedupe(docs).kept:                      # exact hash + normalised-title duplicates dropped
         n += len(ingest_document(store, d))
     return n
+
+

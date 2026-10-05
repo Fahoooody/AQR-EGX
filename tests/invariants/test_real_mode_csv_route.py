@@ -1,0 +1,80 @@
+"""Real-mode mechanics through the documented CSV route.
+
+The REAL-origin rows here are built inside a temporary directory to exercise the code path. They are
+not market data and are never stored in the repository.
+"""
+from __future__ import annotations
+
+import json
+import math
+from datetime import date, timedelta
+from pathlib import Path
+
+import pytest
+
+from egxlab import pipeline
+from egxlab.config import load_settings
+from egxlab.db.store import Store
+from egxlab.ingest.csv_import import import_csv
+
+pytestmark = pytest.mark.invariant
+
+
+def _write(path: Path, header: str, rows: list[str], dataset: str) -> Path:
+    path.write_text(header + "\n" + "\n".join(rows) + "\n", encoding="utf-8")
+    (path.parent / (path.name + ".provenance.json")).write_text(json.dumps({
+        "dataset": dataset, "origin": "REAL", "source_id": "csv:owner", "source_identity": "test-constructed file (mechanics test)",
+        "source_url": None, "retrieved_at": "2026-10-01T18:00:00+03:00", "published_at_policy": "unknown",
+        "retention_basis": "test", "default_currency": "EGP", "date_format": None, "notes": "not market data"}), encoding="utf-8")
+    return path
+
+
+def _sessions(n: int) -> list[date]:
+    d, out = date(2026, 3, 1), []
+    while len(out) < n:
+        if d.weekday() not in (4, 5):          # Fri/Sat closed in this test calendar
+            out.append(d)
+        d += timedelta(days=1)
+    return out
+
+
+def test_real_mode_csv_route_and_verified_rule_gate(tmp_path):
+    st = load_settings(home=tmp_path / "home", mode="real")
+    s = Store.open(st.db_path)
+    cal = _sessions(140)
+    sec = _write(tmp_path / "securities.csv", "security_id,valid_from,valid_to,ticker,isin,name_en,name_ar,issuer_id,sector,currency,status,aliases",
+                 ["T1,2026-01-01,,TSTA,,Test Alpha,اختبار ألفا,I1,Banks,EGP,LISTED,", "T2,2026-01-01,,TSTB,,Test Beta,اختبار بيتا,I2,Food,EGP,LISTED,"],
+                 "securities")
+    rows = []
+    for i, d in enumerate(cal):
+        for sid, base in (("TSTA", 20.0), ("TSTB", 8.0)):
+            c = round(base * math.exp(0.02 * math.sin(i / 7) + 0.0005 * i), 2)
+            rows.append(f"{sid},{d.isoformat()},{c},{c},{c},{c},100000,{round(c * 100000, 2)},50,EGP,EGP,")
+    px = _write(tmp_path / "prices.csv", "security_ref,date,open,high,low,close,volume,value_traded,trades,currency,unit,published_at", rows, "prices")
+    for p in (sec, px):
+        rep = import_csv(s, p)
+        assert not rep.quarantine_ids, rep
+    r = pipeline.run_daily(s, st)
+    body = r.report.body
+    assert body["mode"] == "real" and len(body["cards"]) == 2
+    assert any(f.startswith("COST_RULES_UNKNOWN") for f in body["coverage"]["flags"])
+    assert all(c["net_opportunity"] is None for c in body["cards"])           # unknown costs block net claims
+    assert all(c["action"] != "BUY" for c in body["cards"])
+
+    # UNVERIFIED rules are stored but still unusable; VERIFIED needs a primary source
+    hdr = "rule_id,rule_type,scope,value_json,effective_from,effective_to,adopted_at,published_at,verification,primary_source,notes"
+    rule_rows = ['r_comm,COMMISSION,broker:test,"{""rate"": ""0.001""}",2026-01-01,,,,UNVERIFIED,,',
+                 'r_fee,EXCHANGE_FEE,EGX,"{""rate"": ""0""}",2026-01-01,,,,VERIFIED,,']        # VERIFIED w/o source -> quarantined
+    rep = import_csv(s, _write(tmp_path / "rules.csv", hdr, rule_rows, "market_rules"))
+    assert rep.counts.get("quarantined") == 1
+    r2 = pipeline.run_daily(s, st, force_new_run=True)
+    assert any(f.startswith("COST_RULES_UNKNOWN") for f in r2.report.body["coverage"]["flags"])
+    ok_rows = ['r_comm2,COMMISSION,broker:test,"{""rate"": ""0.001""}",2026-01-01,,,,VERIFIED,broker tariff doc #T-1,',
+               'r_fee2,EXCHANGE_FEE,EGX,"{""rate"": ""0""}",2026-01-01,,,,VERIFIED,test notice #N-1,',
+               'r_tax2,TAX,EGX,"{""buy_rate"": ""0"", ""sell_rate"": ""0""}",2026-01-01,,,,VERIFIED,test notice #N-2,']
+    import_csv(s, _write(tmp_path / "rules2.csv", hdr, ok_rows, "market_rules"))
+    r3 = pipeline.run_daily(s, st, force_new_run=True)
+    assert not any(f.startswith("COST_RULES_UNKNOWN") for f in r3.report.body["coverage"]["flags"])
+    assert all(c["net_opportunity"] is not None for c in r3.report.body["cards"] if c["forecasts"])
+    assert pipeline.verify_report(s, r3.report.report_id, r3.paths["json"]) == []
+    s.close()

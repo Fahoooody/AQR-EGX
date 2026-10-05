@@ -1,1 +1,1 @@
-rule_id,rule_type,scope,value_json,effective_from,effective_to,adopted_at,published_at,notes
+rule_id,rule_type,scope,value_json,effective_from,effective_to,adopted_at,published_at,verification,primary_source,notes
