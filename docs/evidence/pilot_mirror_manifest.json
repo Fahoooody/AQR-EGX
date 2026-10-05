@@ -1,0 +1,330 @@
+{
+ "package": "egx_data_pilot (owner's Google Drive copy of C:\\Users\\mofah\\Documents\\ChatGPT\\AQR\\outputs\\egx_data_pilot)",
+ "mirrored_to": "data/pilot_raw/egx_data_pilot (git-ignored; vendor data is not redistributed)",
+ "method": "Google Drive connector download_file_content, base64-decoded; size checked against Drive metadata; raw/* names are sha256 of content and were re-verified",
+ "files": [
+  {
+   "path": "CLAUDE_DATA_HANDOFF.md",
+   "drive_size": 8915,
+   "mirrored": true,
+   "sha256": "729e4c87d703939f1171db37965963deee99b8f3f5f0989e20724a0fbe53100e",
+   "size_ok": true
+  },
+  {
+   "path": "EGX_Data_Acquisition_Plan.md",
+   "drive_size": 24241,
+   "mirrored": false,
+   "reason": "small file returned inline by the Drive connector; content not needed for staging (parsed copy present) or not executed"
+  },
+  {
+   "path": "README.md",
+   "drive_size": 1281,
+   "mirrored": true,
+   "sha256": "7de45a2b569303724cb7fd2f93bb0c1dbdf2fd7ac72dfaa20f2c3b41d840edaa",
+   "size_ok": true
+  },
+  {
+   "path": "backfill_downloader.py",
+   "drive_size": 7619,
+   "mirrored": true,
+   "sha256": "d6e4b1438105e2ce575799c533a70ed743d5394892f4217f9b6cc5089359249a",
+   "size_ok": true
+  },
+  {
+   "path": "backfill_samples/kaggle_COMI_sample.csv",
+   "drive_size": 146251,
+   "mirrored": true,
+   "sha256": "0405c0d9da48c8e28575b3b77572999e3376697ed0563018cce676e37b6eeeb5",
+   "size_ok": true
+  },
+  {
+   "path": "backfill_samples/mahmoudalrefaey__egx-egyptian-stocks-2021-2026.zip",
+   "drive_size": 5654337,
+   "mirrored": true,
+   "sha256": "8ca158b01a7016d690b99573a8933422a9de42553e15e06b2165dff32da29c5c",
+   "size_ok": true
+  },
+  {
+   "path": "backfill_samples/noureldinomran__egyptian-stock-exchange-egx30.zip",
+   "drive_size": 624522,
+   "mirrored": true,
+   "sha256": "da53466bf8c0def9f338bfde069ba157412c99c40427a1735d0723b30d9a3513",
+   "size_ok": true
+  },
+  {
+   "path": "backfill_samples/theahmedrmdan__latest-egx-ipos-ohlcv-data.zip",
+   "drive_size": 566765,
+   "mirrored": true,
+   "sha256": "1e9f1c3947db62b1da3a695ca5c0ebdb41d2fd124c26979ee081ddf6d667d9fa",
+   "size_ok": true
+  },
+  {
+   "path": "backfill_samples/yahoo_CCAP.CA.csv",
+   "drive_size": 1764515,
+   "mirrored": true,
+   "sha256": "960cf33f8b7023c36a00a583070bc54d15626d819b35c9f34797b6a34ad7dc36",
+   "size_ok": true
+  },
+  {
+   "path": "backfill_samples/yahoo_CCAP.CA.json",
+   "drive_size": 453867,
+   "mirrored": true,
+   "sha256": "d571a0e7c194ffeaf827f82fefb3f452663dd3f87c9ab5f56791fffc9f8845a8",
+   "size_ok": true
+  },
+  {
+   "path": "backfill_samples/yahoo_COMI.CA.csv",
+   "drive_size": 2746847,
+   "mirrored": true,
+   "sha256": "9e8bac6d4d17549988e78003b6aa61f36ad36b30537a165d294ab85ed22159fb",
+   "size_ok": true
+  },
+  {
+   "path": "backfill_samples/yahoo_COMI.CA.json",
+   "drive_size": 703928,
+   "mirrored": true,
+   "sha256": "7f59833168455805244e7672d8325431519e8bebd5e0d8e68443955abb9665e7",
+   "size_ok": true
+  },
+  {
+   "path": "backfill_samples/yahoo_HRHO.CA.csv",
+   "drive_size": 2589682,
+   "mirrored": true,
+   "sha256": "c8d111c8c600072a201a03b8e563eef54da5db42570823a85a60aeb67c1912f0",
+   "size_ok": true
+  },
+  {
+   "path": "backfill_samples/yahoo_HRHO.CA.json",
+   "drive_size": 671419,
+   "mirrored": true,
+   "sha256": "dda80c824ffe48c40f0eea23d6d31970d0444bf3a8836ddd316dcba4d597e136",
+   "size_ok": true
+  },
+  {
+   "path": "captures/20261005T132742879527Z/current_market_observations.csv",
+   "drive_size": 118784,
+   "mirrored": true,
+   "sha256": "51955def59f16d0e13d9e0c4c2a6318116a075ed9c7c768d5d0f3fb6f66fab62",
+   "size_ok": true
+  },
+  {
+   "path": "captures/20261005T132742879527Z/current_security_mapping.csv",
+   "drive_size": 59835,
+   "mirrored": true,
+   "sha256": "3f2c928537b309f3a58bdec28d84fa862cb770559b0110cb51d78f143a7aa55d",
+   "size_ok": true
+  },
+  {
+   "path": "captures/20261005T132742879527Z/history_EGS60121C018_1095d.csv",
+   "drive_size": 208041,
+   "mirrored": true,
+   "sha256": "d003e4e392a5d703ddad8f7217dc0e26521029f8ac297b85fea12101b87d722a",
+   "size_ok": true
+  },
+  {
+   "path": "captures/20261005T132742879527Z/history_EGS69101C011_1095d.csv",
+   "drive_size": 208548,
+   "mirrored": true,
+   "sha256": "43a20fded6bc1665bc233691cdeb4722e720c2085b74c27e3b077e29e61df23c",
+   "size_ok": true
+  },
+  {
+   "path": "captures/20261005T132742879527Z/history_EGS73541C012_1095d.csv",
+   "drive_size": 208704,
+   "mirrored": true,
+   "sha256": "272e5f0c5c12f69b71bac90d498a351b6f02ea0c419bf0f165a436ef118598b2",
+   "size_ok": true
+  },
+  {
+   "path": "captures/20261005T132742879527Z/raw/44bfb8909be1864ecc677aba71431b710bcd7680b8dbdf404ccc74270ea10fd0.json",
+   "drive_size": 125865,
+   "mirrored": true,
+   "sha256": "44bfb8909be1864ecc677aba71431b710bcd7680b8dbdf404ccc74270ea10fd0",
+   "size_ok": true,
+   "content_hash_name_ok": true
+  },
+  {
+   "path": "captures/20261005T132742879527Z/raw/4a90b3e1abf6b7efede4a20399bdb3229d51d273a564b47a0fdab3916fda9160.json",
+   "drive_size": 47516,
+   "mirrored": false,
+   "reason": "small file returned inline by the Drive connector; content not needed for staging (parsed copy present) or not executed"
+  },
+  {
+   "path": "captures/20261005T132742879527Z/raw/7e9e06a9402b175fd73f17fa1c070f14828d5443438e1827739cb6f741bffaa9.json",
+   "drive_size": 47461,
+   "mirrored": false,
+   "reason": "small file returned inline by the Drive connector; content not needed for staging (parsed copy present) or not executed"
+  },
+  {
+   "path": "captures/20261005T132742879527Z/raw/85da10584c6c555c1471b4d3a547db8175294111dfcc21d15c1d54ff4f0d1b25.json",
+   "drive_size": 162187,
+   "mirrored": true,
+   "sha256": "85da10584c6c555c1471b4d3a547db8175294111dfcc21d15c1d54ff4f0d1b25",
+   "size_ok": true,
+   "content_hash_name_ok": true
+  },
+  {
+   "path": "captures/20261005T132742879527Z/raw/aa47a260de462f931aff8bea466b80579b1bff35169d3f5a51bebc9e08ae50e0.json",
+   "drive_size": 46778,
+   "mirrored": false,
+   "reason": "small file returned inline by the Drive connector; content not needed for staging (parsed copy present) or not executed"
+  },
+  {
+   "path": "captures/20261005T132742879527Z/raw/b510f2e581383ed9fac9ba3d16ad82d4d43b0bb75719ce33c1616bfbde81dabe.json",
+   "drive_size": 47326,
+   "mirrored": false,
+   "reason": "small file returned inline by the Drive connector; content not needed for staging (parsed copy present) or not executed"
+  },
+  {
+   "path": "captures/20261005T132742879527Z/raw/c50918f141857ff98a377402816ebb392222c9598caace28582e30bf5169f5f8.json",
+   "drive_size": 145817,
+   "mirrored": true,
+   "sha256": "c50918f141857ff98a377402816ebb392222c9598caace28582e30bf5169f5f8",
+   "size_ok": true,
+   "content_hash_name_ok": true
+  },
+  {
+   "path": "captures/20261005T132742879527Z/raw/f3bab5e2fe450eacdf6453fbc73e9b948514162f81aee18b24306d94d91a618e.json",
+   "drive_size": 20694,
+   "mirrored": false,
+   "reason": "small file returned inline by the Drive connector; content not needed for staging (parsed copy present) or not executed"
+  },
+  {
+   "path": "captures/20261005T132742879527Z/request_manifest.json",
+   "drive_size": 7467,
+   "mirrored": true,
+   "sha256": "22dadadc76faacc9d56e3c18902ebfe1faeee302389b21d3fd702614345694b0",
+   "size_ok": true
+  },
+  {
+   "path": "captures/20261005T132742879527Z/run_summary.json",
+   "drive_size": 1261,
+   "mirrored": true,
+   "sha256": "29cfabf8d1290e8f6477ef448d862a79208a30bd48bdbeb412896b5fdf9d7dfc",
+   "size_ok": true
+  },
+  {
+   "path": "captures/20261005T133124672919Z/official_news_page_sample.json",
+   "drive_size": 1349,
+   "mirrored": true,
+   "sha256": "c82f2fadbf770b9dd60e20b58f21a5f1717feecc1364d8fa8e225fedabe8e6a3",
+   "size_ok": true
+  },
+  {
+   "path": "captures/20261005T133124672919Z/raw/2c886306fe88c2b09b3737446d926004821c5aa7cc305bd7f49eaae484c76b4d.html",
+   "drive_size": 409381,
+   "mirrored": true,
+   "sha256": "2c886306fe88c2b09b3737446d926004821c5aa7cc305bd7f49eaae484c76b4d",
+   "size_ok": true,
+   "content_hash_name_ok": true
+  },
+  {
+   "path": "captures/20261005T133124672919Z/request_manifest.json",
+   "drive_size": 548,
+   "mirrored": true,
+   "sha256": "ce9dd96d5ec6bcc014be824143c528a6a2f78a49554be3b626123db869bd158a",
+   "size_ok": true
+  },
+  {
+   "path": "captures/20261005T133124672919Z/run_summary.json",
+   "drive_size": 362,
+   "mirrored": true,
+   "sha256": "3300e59a3b08be51626963b3ca05a7509813a89eae42ee5026b8eebc89c392c9",
+   "size_ok": true
+  },
+  {
+   "path": "egx_disclosure_asset_probe.json",
+   "drive_size": 1914,
+   "mirrored": true,
+   "sha256": "5bbfe1a5f440e280ecf2be124311f9b5e23ee61336fc2075967dcc20bc576ca6",
+   "size_ok": true
+  },
+  {
+   "path": "egx_public_asset_probe.json",
+   "drive_size": 13544,
+   "mirrored": true,
+   "sha256": "6cdc7aff3eb28fe4fecfd3b8903baef498c6b62b8786394fb6460e8756232212",
+   "size_ok": true
+  },
+  {
+   "path": "egx_public_collector.py",
+   "drive_size": 16362,
+   "mirrored": false,
+   "reason": "small file returned inline by the Drive connector; content not needed for staging (parsed copy present) or not executed"
+  },
+  {
+   "path": "kaggle_backfill_summary.json",
+   "drive_size": 1320,
+   "mirrored": true,
+   "sha256": "6c979880fc1f88e39d99d9107676206bf2914418f0a974ef3b1603f7bdda129d",
+   "size_ok": true
+  },
+  {
+   "path": "kaggle_candidate_inventory.csv",
+   "drive_size": 4038,
+   "mirrored": true,
+   "sha256": "22dba3efdce42760e73c2daacec0ec81cfef67b99512eff7789d438a7e65b730",
+   "size_ok": true
+  },
+  {
+   "path": "kaggle_price_file_coverage.csv",
+   "drive_size": 53722,
+   "mirrored": true,
+   "sha256": "6a67a1e1026de1a459c4816f7b14432315315c62a57dc392d6e60335156e2456",
+   "size_ok": true
+  },
+  {
+   "path": "official_route_probe_results.json",
+   "drive_size": 7301,
+   "mirrored": true,
+   "sha256": "7592eb8861c10e6b5a233299253eb4e0c0690cd6940cc11b1dfaa3169341d4bd",
+   "size_ok": true
+  },
+  {
+   "path": "quality_check_results.json",
+   "drive_size": 3136,
+   "mirrored": true,
+   "sha256": "cf63a73168bf1f32fd2f9846464050701e78f99e2343a2fce53398b0b435975b",
+   "size_ok": true
+  },
+  {
+   "path": "source_probe_results.csv",
+   "drive_size": 2266,
+   "mirrored": true,
+   "sha256": "6bfc4bb58b5017bcc954e37c08bf0be84a3f589e551950cc9015a9191fc83f43",
+   "size_ok": true
+  },
+  {
+   "path": "source_probe_results.json",
+   "drive_size": 7541,
+   "mirrored": true,
+   "sha256": "ee53ae11de5e3cb61521b0b3fe9d1e2d9c2911204466c4b0d5ef50d8e74c9fa5",
+   "size_ok": true
+  },
+  {
+   "path": "worldbank_egy_annual_inflation_context.csv",
+   "drive_size": 6296,
+   "mirrored": true,
+   "sha256": "67d17713257afbaf95daf635af2eabcd04c12cabe0932c47acd929f94224b7e3",
+   "size_ok": true
+  },
+  {
+   "path": "yahoo_egxpy_kaggle_probe.json",
+   "drive_size": 8928,
+   "mirrored": true,
+   "sha256": "86e15ce6662dc95d948efa95155fe9085f4f60b2db6c555337e53160c8486d94",
+   "size_ok": true
+  },
+  {
+   "path": "yahoo_kaggle_backfill_probe.json",
+   "drive_size": 491879,
+   "mirrored": true,
+   "sha256": "8e6aa936866029b7e383834255f3a762cfe77462759d3a2c3b88ed263d325573",
+   "size_ok": true
+  }
+ ],
+ "summary": {
+  "total": 46,
+  "mirrored": 39
+ }
+}

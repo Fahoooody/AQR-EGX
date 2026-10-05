@@ -21,11 +21,22 @@ powershell -ExecutionPolicy Bypass -File scripts\windows_verify.ps1 -TestSchedul
    - demo daily lane plus report reproduction
    - real-mode empty-database report (must flag `NO_REAL_PRICE_DATA`; no synthetic fallback)
    - dashboard: starts Streamlit on 127.0.0.1, checks `/_stcore/health`, stops it
-   - **kill-and-recover**: starts `egxlab daily`, kills the process once the run is `STARTED`
-     (`TerminateProcess`), reruns, and expects one COMPLETE run with the same run id and one report
+   - **kill-and-recover**: starts `egxlab daily` with a test-only pause after the run starts, waits until the run is
+     `STARTED`, kills the process (`TerminateProcess`), and requires: the process was alive at the kill, the stale lock
+     existed, the rerun completed under the **same run id**, exactly one run row and one report, and no lock left
    - backup → restore into an empty folder → saved report reproduced → ledger chain verified
-3. With `-TestScheduler`: registers a one-off Task Scheduler job (`EGXQuantLabSelfTest`) one minute ahead. It runs a 5-session
-   demo, then reads `LastTaskResult` and whether a report was written, and unregisters the task.
+   - **scheduled command**: runs the real `egxlab scheduled` twice in an isolated demo home; the first run must create one
+     report, backup and checkpoint, the second must be reused with the same report id and unchanged run/report counts
+   - verdict: `PASS` only when every required check passed; `PARTIAL` if a required check was skipped; `FAIL` otherwise
+3. With `-TestScheduler`: registers a **uniquely named** temporary task (`EGXQuantLabSelfTest-<12 hex>`; it refuses to
+   touch an existing task of that name) whose action is the real `egxlab --mode demo --home <isolated home> scheduled`.
+   It starts the task, polls `LastTaskResult` with a deadline (`-SchedulerTimeoutSec`, default 600 s) instead of a fixed
+   sleep, runs `egxlab verify-scheduled --expect-reports 1` on the stored report/backup/checkpoint, starts the task again
+   and verifies the idempotent rerun (still one report). The task is unregistered in a `finally` block and its removal is
+   checked. Any registration, run, timeout or verification failure makes the scheduler status `FAIL`.
+
+Exit codes: `0` = PASS, `2` = PARTIAL (e.g. `-TestScheduler` omitted, which counts as a missing required check),
+`1` = FAIL. The evidence JSON carries `verdict`, `skipped`, `scheduler`, `windows_verdict` and `windows_failures`.
 
 Output: `data\verification\selfcheck_windows_<timestamp>.json`. Commit it, or send it back, and READINESS.md will be updated from
 it. The Linux reference run is `docs/evidence/selfcheck_linux_container_2026-10-05.json`.
