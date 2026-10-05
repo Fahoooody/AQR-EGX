@@ -1,0 +1,124 @@
+{
+ "started_at": "2026-10-05T14:41:35.713784+00:00",
+ "platform": "Linux-6.18.44-fc-v70-x86_64-with-glibc2.39",
+ "python": "3.11.15",
+ "git_commit": "fe3eb85bb44b2786f050fba05a4886c880b717fe",
+ "checks": {
+  "environment": {
+   "status": "PASS",
+   "detail": {
+    "os": "Linux 6.18.44-fc-v70",
+    "machine": "x86_64",
+    "python": "3.11.15",
+    "logical_cpus": 4,
+    "ram_gb": 15.7,
+    "data_disk_free_gb": 20.9,
+    "gpu": "none detected",
+    "restic": "not installed"
+   },
+   "seconds": 0.0
+  },
+  "tests": {
+   "status": "PASS",
+   "detail": {
+    "suite": {
+     "returncode": 0,
+     "summary": "363 passed in 59.37s",
+     "passed": 363,
+     "failed": 0
+    },
+    "invariants": {
+     "returncode": 0,
+     "summary": "110 passed, 253 deselected in 33.41s",
+     "passed": 110,
+     "failed": 0
+    }
+   },
+   "seconds": 95.5
+  },
+  "demo_daily": {
+   "status": "PASS",
+   "detail": {
+    "report": "rep_a3de0843b0f05e37bd68",
+    "status": "COMPLETE",
+    "cards": 8,
+    "paper_events": 9
+   },
+   "seconds": 7.3
+  },
+  "real_mode_empty": {
+   "status": "PASS",
+   "detail": {
+    "status": "COMPLETE",
+    "flags": [
+     "COST_RULES_UNKNOWN: unknown rule: COMMISSION on 2026-10-05 (no version effective on this date)",
+     "NO_REAL_PRICE_DATA: import certified data (docs/schemas/csv_import.md); no synthetic fallback"
+    ]
+   },
+   "seconds": 0.7
+  },
+  "dashboard": {
+   "status": "PASS",
+   "detail": {
+    "health": 200,
+    "index_bytes": 6463,
+    "startup_s": 1.0
+   },
+   "seconds": 1.4
+  },
+  "kill_and_recover": {
+   "status": "PASS",
+   "detail": {
+    "run_id_at_kill": "run_58fd02c1f886ef2b59c5",
+    "alive_at_kill": true,
+    "lock_present_after_kill": true,
+    "recovered_status": "COMPLETE",
+    "runs_after": [
+     [
+      "run_58fd02c1f886ef2b59c5",
+      "COMPLETE"
+     ]
+    ],
+    "reports_after": 1,
+    "report_run_ids": [
+     "run_58fd02c1f886ef2b59c5"
+    ],
+    "lock_present_after_recovery": false
+   },
+   "seconds": 2.2
+  },
+  "backup_restore": {
+   "status": "PASS",
+   "detail": {
+    "backup": "backup-20261005T144323055575Z",
+    "integrity": "ok",
+    "restic": "not configured (no independent encrypted destination; set RESTIC_REPOSITORY and RESTIC_PASSWORD_FILE)",
+    "report_reproduced": true,
+    "chain_ok": true
+   },
+   "seconds": 0.3
+  },
+  "scheduled_command": {
+   "status": "PASS",
+   "detail": {
+    "first": {
+     "report": "rep_f1175f5da93e5b98355e",
+     "status": "COMPLETE",
+     "reused": false
+    },
+    "rerun": {
+     "report": "rep_f1175f5da93e5b98355e",
+     "reused": true
+    },
+    "backups_after_rerun": 2
+   },
+   "seconds": 2.9
+  }
+ },
+ "finished_at": "2026-10-05T14:43:25.979034+00:00",
+ "verdict": "PASS",
+ "skipped": [],
+ "all_passed": true,
+ "tested_commit": "fe3eb85bb44b2786f050fba05a4886c880b717fe",
+ "tested_commit_note": "self-check started on a clean checkout of this commit; the following commit 22af9e5 changed documentation only"
+}

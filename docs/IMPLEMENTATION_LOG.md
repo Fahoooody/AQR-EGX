@@ -142,3 +142,15 @@ at about 121,200 tokens with 52 tool uses. No paid service was activated and no 
   dated-history `sessions_behind` were added, so CCAP and HRHO show the EGX history 2 sessions behind.
 - The worker kept the first of 80 duplicate-session rows in one Kaggle dataset. The rows are counted as rejected; this is
   an accepted limitation for research-only staging.
+
+### Verification (final, milestone 3)
+```
+git checkout fe3eb85 && uv sync --frozen --extra research
+uv run egxlab selfcheck --work <empty dir>      -> verdict PASS, 8/8 required, none skipped
+                                                   suite 363 passed; invariants 110 passed; kill/recover same run id, 1 report;
+                                                   scheduled: first reused=false, rerun reused=true (same report)
+                                                   (docs/evidence/selfcheck_linux_container_2026-10-05_m3.json)
+uv run pytest -o addopts="" -q tests/unit/test_windows_scheduler_script.py   -> 8 passed (pwsh 7.4.6, stubbed ScheduledTasks)
+uv run python scripts/real_sample/run_pilot_report.py data/pilot_raw/egx_data_pilot --out docs/evidence/pilot_real_report
+                                                -> 5/5 ABSTAIN, 0/222 admitted, rerun reused (docs/evidence/pilot_real_report/)
+```

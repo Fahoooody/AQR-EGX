@@ -54,9 +54,9 @@ interpretation is missing.
 ## Verification
 
 ```bash
-uv run pytest                 # 316 passed (2026-10-05, Linux container)
-uv run pytest -m invariant    # 109 passed: the START_HERE required shared checks
-uv run egxlab selfcheck --work <empty dir>   # 7 end-to-end checks incl. OS-level kill/recover; JSON evidence
+uv run pytest                 # 363 passed (2026-10-05, Linux container, commit fe3eb85)
+uv run pytest -m invariant    # 110 passed: the START_HERE required shared checks
+uv run egxlab selfcheck --work <empty dir>   # 8 required checks incl. kill/recover and the scheduled command; PASS/PARTIAL/FAIL + JSON evidence
 ```
 
 ## Documents
