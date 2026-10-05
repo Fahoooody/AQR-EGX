@@ -1,0 +1,21 @@
+{
+  "hypothesis_id": "hyp_demo_mom_120_skip5",
+  "family": "momentum_ts_return",
+  "title": "Demo: 115-session momentum skipping the last 5 sessions, top-k equal weight",
+  "sources": ["Jegadeesh & Titman (1993) momentum; idea family only, not EGX evidence"],
+  "rationale": "Medium-horizon winners may continue to outperform; tested here only on DEMO data to exercise the pipeline.",
+  "universe": "listed as of rebalance date (dated SecurityVersion), min 20-session ADV in EGP",
+  "inputs": ["close (raw, as-of)", "value_traded"],
+  "formula": {"expr": {"op": "ts_log_return", "args": [{"op": "ts_lag", "args": [{"field": "close"}], "window": 5}], "window": 115}},
+  "horizon_sessions": 20,
+  "rebalance": "every 20 sessions",
+  "entry_exit": "enter top-k at next eligible open after signal; exit when not in top-k at a rebalance",
+  "costs": "MarketRuleVersion cost rules (FIXTURE in demo); 2x stress",
+  "constraints": "long-only, no leverage, participation cap, settled cash only",
+  "benchmark": "equal-weight universe",
+  "failure_conditions": "net mean CI includes 0; DSR < 0.9; fails at 2x costs; drawdown > 35%",
+  "trial_budget": 6,
+  "created_at": "2026-10-05T00:00:00+00:00",
+  "created_by": "owner",
+  "origin": "DEMO"
+}

@@ -328,6 +328,7 @@ class Hypothesis(Record):
     status: HypothesisStatus = HypothesisStatus.QUEUED
     created_at: datetime
     created_by: str                        # role name or "owner"
+    origin: Origin = Origin.REAL           # DEMO/FIXTURE hypotheses never reach the real daily lane
 
 
 class TrialRecord(Record):

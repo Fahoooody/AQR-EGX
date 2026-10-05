@@ -427,6 +427,7 @@ def run_hypothesis(store_ro: Store, writer: Store, hypothesis: C.Hypothesis, *, 
             te = [obs[i] for i in f.test_idx]
             oos_idx += te
             oos_sel += [best] * len(te)
+            sel_cfg["deployable_params"] = runs[best].params   # latest fold's choice = what the daily lane would run
             fold_specs.append({**f.spec(), "selected_variant": best, "train_sharpe": scores[best]})
         pick = lambda attr, sel_runs: np.array([getattr(sel_runs[g], attr).loc[d] for d, g in zip(oos_idx, oos_sel)],  # noqa: E731
                                                dtype=float)

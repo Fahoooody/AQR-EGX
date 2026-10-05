@@ -189,11 +189,25 @@ def cmd_research(a):
             h = C.Hypothesis.model_validate_json(Path(a.file).read_text(encoding="utf-8"))
             print("registered" if registry.register_hypothesis(s, h) else "already registered")
         elif a.action == "run":
-            from egxlab.research import runner  # added by the research runner module
+            from egxlab.db.store import Store
+            from egxlab.research import workflow
 
             h = s.get(C.Hypothesis, a.hypothesis_id)
-            out = runner.run_hypothesis(s, s, h, config=json.loads(a.config or "{}"), seed=a.seed, code_revision=_git_rev())
-            print(json.dumps(getattr(out, "summary", lambda: str(out))(), indent=2, default=str))
+            if h is None:
+                sys.exit(f"unknown hypothesis {a.hypothesis_id}")
+            cfg = json.loads(a.config or "{}")
+            if st.mode == "demo":
+                cfg = {"origin": "DEMO", "allow_rule_origins": ["FIXTURE", "DEMO"], "knowledge": "available", **cfg}
+            ro = Store.open_readonly(st.db_path)          # research reads through a read-only handle
+            try:
+                out, pkt = workflow.evaluate_and_package(ro, s, h, config=cfg, seed=a.seed, code_revision=_git_rev(),
+                                                         packets_dir=st.home / "registry" / "packets")
+            finally:
+                ro.close()
+            print(json.dumps({"trials_written": len(out.trials), "metrics": out.metrics,
+                              "packet": None if pkt is None else pkt.packet_id,
+                              "gates": [] if pkt is None else [g.model_dump() for g in pkt.gates],
+                              "all_passed": None if pkt is None else pkt.all_passed}, indent=2, default=str))
         elif a.action == "approve":
             rec = registry.approve(s, a.packet_id, approved_by=a.owner, statement=a.statement)
             print(f"approved {rec.strategy_version} as {rec.approval_id}")

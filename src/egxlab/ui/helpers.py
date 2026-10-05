@@ -110,10 +110,10 @@ def card_row(card: dict[str, Any], primary: int) -> dict[str, Any]:
     return {
         "Ticker": card["ticker"], "Name (EN)": card.get("name_en") or "", "Name (AR)": card.get("name_ar") or "",
         "Last price (session)": price_txt, "Held": fmt_num(held, "qty") if held else DASH,
-        "Action": card["action"], "Reason": card["reason"],
+        "Action": card["action"],
         f"Median {primary}s": fmt_num(fp.get("q50")), f"90% interval {primary}s": interval,
         "Net opportunity": fmt_num(card.get("net_opportunity"), "pct"), "Risk": card["risk"]["level"],
-        "Confidence": card.get("confidence") or DASH,
+        "Confidence": card.get("confidence") or DASH, "Reason": card["reason"],
     }
 
 
