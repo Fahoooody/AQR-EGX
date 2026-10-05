@@ -324,6 +324,10 @@ def _git_rev() -> str:
 
 def main(argv: list[str] | None = None) -> None:
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:2] == ["rules", "verify-public"]:      # primary-page verification of public market rules
+        from egxlab.ops.rules_evidence import main as rules_main
+
+        sys.exit(rules_main(argv[2:]))
     if argv and argv[0] == "discover":            # Source Scout discovery queue has its own parser
         from egxlab.discovery.runner import main as discover_main
 

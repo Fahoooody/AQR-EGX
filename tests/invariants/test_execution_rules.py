@@ -70,3 +70,24 @@ def test_unknown_cost_rule_strict_raises_nonstrict_flags():
         rb.costs("BUY", Dec(10), Dec("10"), date(2026, 3, 1))
     c = rb.costs("BUY", Dec(10), Dec("10"), date(2026, 3, 1), strict=False)
     assert c.commission == 0 and c.unknown == ("COMMISSION",)
+
+
+def test_fixed_plus_rate_commission_is_additive():
+    """Thndr-style published fee 'EGP 2 + 0.1% per order' (rule values are a test fixture, not verified):
+    100 shares x 50.00 = 5,000.00 notional -> 0.1% = 5.00, plus fixed 2.00 = 7.00 (hand-calculated)."""
+    from datetime import date
+    from decimal import Decimal as D
+
+    from egxlab import contracts as C
+    from egxlab.execution.rules import RuleBook
+
+    def rule(rid, rt, v):
+        return C.MarketRuleVersion(rule_id=rid, rule_type=rt, scope="t", value=v, effective_from=date(2026, 1, 1),
+                                   origin=C.Origin.FIXTURE)
+    rb = RuleBook([rule("c", C.RuleType.COMMISSION, {"rate": "0.001", "fixed": "2"}),
+                   rule("e", C.RuleType.EXCHANGE_FEE, {"rate": "0"}), rule("t", C.RuleType.TAX, {"buy_rate": "0", "sell_rate": "0"})],
+                  allow_origins=frozenset({C.Origin.FIXTURE}))
+    c = rb.costs("BUY", D(100), D("50.00"), date(2026, 10, 1))
+    assert c.commission == D("7.00") and c.total == D("7.00")
+    small = rb.costs("BUY", D(1), D("1.000"), date(2026, 10, 1))        # 0.001 -> 0.00 after rounding, + 2.00
+    assert small.commission == D("2.00")

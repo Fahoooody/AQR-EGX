@@ -1,0 +1,13 @@
+{
+  "dataset": "market_rules",
+  "origin": "REAL",
+  "source_id": "csv:owner",
+  "source_identity": "Public web research 2026-10-05 via search-engine result snippets only (direct page fetches were egress-blocked). Publishers cited: Egyptian Exchange (EGX, egx.com.eg), Misr for Central Clearing, Depository and Registry (MCDR), Financial Regulatory Authority (FRA), Egyptian Tax Authority (via Daily News Egypt), Thndr (thndr.app support pages), plus secondary outlets Zawya, Arab Finance, Daily News Egypt, PwC Tax Summaries, Ecovis, Ahram Online, MDPI. All rows UNVERIFIED; see docs/research/market_rules_and_fees.md",
+  "source_url": null,
+  "retrieved_at": "2026-10-05T12:00:00+03:00",
+  "published_at_policy": "unknown",
+  "retention_basis": "public regulator/broker pages; facts with citations",
+  "default_currency": "EGP",
+  "date_format": null,
+  "notes": "No primary page was fetched; every rule is UNVERIFIED and will not be used in real mode until the owner confirms against the primary documents."
+}

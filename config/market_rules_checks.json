@@ -1,0 +1,39 @@
+{
+  "_note": "Primary-page checks for config/market_rules_public.csv. A rule becomes VERIFIED only when EVERY phrase is found (case/whitespace-insensitive) in the fetched primary page. Phrases encode the value itself, so a match is evidence for that value, not just for the page. Edit phrases if the publisher rewords the page; never loosen them to force a match.",
+  "checks": [
+    {
+      "rule_id": "pub-settle-t2-eod",
+      "url": "https://www.egx.com.eg/en/Clearing_Settlement.aspx",
+      "phrases": [
+        "T+2"
+      ]
+    },
+    {
+      "rule_id": "pub-limit-egx-main-2024",
+      "url": "https://www.egx.com.eg/en/faq_main.aspx",
+      "phrases": [
+        "20%"
+      ]
+    },
+    {
+      "rule_id": "pub-comm-thndr-egp2-plus-01pct",
+      "url": "https://thndr.app/pricing",
+      "phrases": [
+        "0.1%",
+        "EGP 2"
+      ]
+    },
+    {
+      "rule_id": "pub-tick-egx-2018",
+      "url": null,
+      "phrases": [],
+      "note": "no primary URL identified by the research (secondary sources only); add the EGX/MCDR/ETA notice URL to verify"
+    },
+    {
+      "rule_id": "pub-tax-stamp-egx-2026",
+      "url": null,
+      "phrases": [],
+      "note": "no primary URL identified by the research (secondary sources only); add the EGX/MCDR/ETA notice URL to verify"
+    }
+  ]
+}

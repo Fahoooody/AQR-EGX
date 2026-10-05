@@ -3,7 +3,7 @@
 Rule value conventions (``MarketRuleVersion.value``):
 
 * SETTLEMENT_LAG_SESSIONS: ``{"sessions": 2}``  (trade session + N sessions of the calendar)
-* COMMISSION / EXCHANGE_FEE: ``{"rate": "0.001", "min": "0"}``  (``min`` optional)
+* COMMISSION / EXCHANGE_FEE: ``{"rate": "0.001", "min": "0", "fixed": "2"}``  (``min``/``fixed`` optional; fee = max(rate*notional + fixed, min))
 * TAX: ``{"buy_rate": "0", "sell_rate": "0.001"}``
 * TICK_SIZE: ``{"bands": [[upper_price_or_null, tick], ...]}`` (price <= upper uses tick)
 * LOT_SIZE: ``{"lot": 1}``;  PRICE_LIMIT: ``{"up": "0.2", "down": "0.2"}``
@@ -159,7 +159,8 @@ class RuleBook:
                 rate = D(r.value.get("buy_rate" if side == "BUY" else "sell_rate", "0"))
                 items[rt] = money(notional * rate)
             else:
-                amt = money(notional * D(r.value.get("rate", "0")))
+                # rate x notional plus an optional fixed per-order amount (e.g. "EGP 2 + 0.1%"), floored at min
+                amt = money(notional * D(r.value.get("rate", "0"))) + money(D(r.value.get("fixed", "0")))
                 items[rt] = max(amt, money(D(r.value.get("min", "0")))) if quantity > 0 else Decimal(0)
         return CostBreakdown(side, quantity, price, notional, items[C.RuleType.COMMISSION], items[C.RuleType.EXCHANGE_FEE],
                              items[C.RuleType.TAX], tuple(ids), tuple(unknown))
