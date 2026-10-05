@@ -23,13 +23,13 @@ workers run in parallel on exclusive paths. (3) The lead integrates the vertical
 | W-B validation stats + baselines | `opus` → `claude-opus-5-5` | `research/{validation,stats,scoring}.py`, `forecast/`, DR-004 | ~70 tool calls |
 | W-C ingest, identity, extraction, demo | `sonnet` → `claude-sonnet-5-5` | `identity/`, `ingest/`, `extract/`, `fixtures/`, `templates/`, `docs/schemas/` | ~80 tool calls |
 | W-E Vibe reuse experiment + features | `sonnet` → `claude-sonnet-5-5` | `third_party/vibe_trading/`, `features/`, `experiments/vibe/`, DR-002 | ~80 tool calls |
+| W-Q Qlib vs narrow replay | `sonnet` → `claude-sonnet-5-5` | `experiments/qlib/`, DR-005 | ~60 tool calls |
+| W-B (resumed) research runner | `opus` → `claude-opus-5-5` | `research/runner.py`, DR-006 | ~70 tool calls |
+| W-UI Streamlit dashboard | `sonnet` → `claude-sonnet-5-5` | `src/egxlab/ui/`, `docs/DASHBOARD.md`, screenshots | ~70 tool calls |
 
 Verification method: the `"model"` field in each worker's transcript metadata (grep of the transcript, not the worker's
 self-report). Opus workers were used only for accounting/execution and statistical validation, as the policy asks.
 Usage counters per worker are not exposed in this environment beyond the transcript, so they are recorded as **unknown**.
-| W-Q Qlib vs narrow replay | `sonnet` → `claude-sonnet-5-5` | `experiments/qlib/`, DR-005 | ~60 tool calls |
-| W-B (resumed) research runner | `opus` → `claude-opus-5-5` | `research/runner.py`, DR-006 | ~70 tool calls |
-| W-UI Streamlit dashboard | `sonnet` → `claude-sonnet-5-5` | `src/egxlab/ui/`, `docs/DASHBOARD.md`, screenshots | ~70 tool calls |
 
 ### Worker usage reported by the harness (task notifications)
 
