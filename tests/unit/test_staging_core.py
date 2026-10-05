@@ -96,4 +96,4 @@ def test_uncertain_holiday_makes_counts_provisional():
     v = EgxCalendar(frozenset(), date(2026, 1, 1), date(2026, 12, 31), "VERIFIED", frozenset({date(2026, 10, 6), date(2026, 10, 8)}))
     assert v.provisional_reasons(date(2026, 10, 1), date(2026, 10, 5)) == []
     assert v.provisional_reasons(date(2026, 10, 5), date(2026, 10, 8)) == ["uncertain session status on 2026-10-06, 2026-10-08"]
-    assert cal.provisional_reasons(date(2026, 10, 1), date(2026, 10, 5))[0] == "calendar UNVERIFIED"
+    assert cal.provisional_reasons(date(2026, 10, 1), date(2026, 10, 5))[0] == "calendar CONFLICT"

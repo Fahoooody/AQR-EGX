@@ -153,10 +153,13 @@ class EgxCalendar:
     def load(cls, path: Path | None = None) -> "EgxCalendar":
         path = path or ROOT / "config" / "egx_calendar.csv"
         rows = list(csv.DictReader(path.read_text(encoding="utf-8").splitlines()))
+        from egxlab.staging.admission_evidence import calendar_status
+
         meta = [r for r in rows if r["kind"] == "coverage"][0]
         hol = frozenset(date.fromisoformat(r["date"]) for r in rows if r["kind"] == "holiday")
         unc = frozenset(date.fromisoformat(r["date"]) for r in rows if r["kind"] == "uncertain")
-        return cls(hol, date.fromisoformat(meta["date"]), date.fromisoformat(meta["until"]), meta["verification"], unc)
+        status, _ = calendar_status(rows)          # derived from EVERY row, not the header's own claim
+        return cls(hol, date.fromisoformat(meta["date"]), date.fromisoformat(meta["until"]), status, unc)
 
     def is_session(self, d: date) -> bool:
         return d.weekday() not in (4, 5) and d not in self.holidays      # Fri=4, Sat=5
@@ -214,7 +217,7 @@ ADMISSION_RULES = (
     "calendar: VERIFIED holiday calendar covering the expected session (otherwise counts are PROVISIONAL and block)",
     "raw evidence: the series' raw payload re-hashed and matched (raw_verified)",
     "identity: dated REAL security versions with source evidence covering every staged session of the series",
-    "permission: source permitted-use review recorded (none recorded in this pilot)",
+    "permission: the owner's recorded PERMITTED decision for recommendation use (config/source_permissions.csv)",
 )
 
 
@@ -253,7 +256,11 @@ def _identity_gap(store: Store, isin: str, first: str | None, last: str | None) 
 
 
 def admission_report(store: Store, isins: Iterable[str], *, now: datetime, calendar: EgxCalendar, max_sessions_behind: int = 0,
-                     permitted_sources: frozenset[str] = frozenset()) -> list[AdmissionDecision]:
+                     permitted_sources: frozenset[str] | None = None) -> list[AdmissionDecision]:
+    """``permitted_sources=None`` reads the owner's permitted-use registry (``config/source_permissions.csv``)."""
+    if permitted_sources is None:
+        from egxlab.staging.admission_evidence import permitted_for_recommendation
+        permitted_sources = permitted_for_recommendation()
     expected = calendar.last_expected_completed_session(now)
     out = []
     for isin in isins:

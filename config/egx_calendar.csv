@@ -1,19 +1,19 @@
-kind,date,until,verification,source,note
-coverage,2026-01-01,2026-12-31,UNVERIFIED,"calendarlabs.com; tradinghours.com; markethours.io; EGX holiday notices via globalexchanges.com/arabfinance.com","Sun-Thu sessions minus these holidays. Aggregator list, not the official EGX calendar page (egx.com.eg/en/Trading_Calendar.aspx, unreachable from the build environment). EGX moves holidays by notice; confirm locally. See docs/research/market_rules_and_fees.md section 2."
-holiday,2026-01-01,,UNVERIFIED,aggregators,New Year's Day
-holiday,2026-01-07,,UNVERIFIED,aggregators,Coptic Christmas
-holiday,2026-01-29,,UNVERIFIED,EGX notice via globalexchanges.com,"Revolution Day observed Thu 29 Jan instead of Sun 25 Jan"
-holiday,2026-03-19,,UNVERIFIED,aggregators,Eid al-Fitr (start)
-holiday,2026-03-22,,UNVERIFIED,aggregators,Eid al-Fitr
-holiday,2026-03-23,,UNVERIFIED,aggregators,Eid al-Fitr
-holiday,2026-04-12,,UNVERIFIED,aggregators,Coptic Easter
-holiday,2026-04-13,,UNVERIFIED,aggregators,Sham El-Nessim
-holiday,2026-05-26,,UNVERIFIED,aggregators,Arafat / Eid al-Adha
-holiday,2026-05-27,,UNVERIFIED,aggregators,Eid al-Adha
-holiday,2026-05-28,,UNVERIFIED,aggregators,Eid al-Adha
-holiday,2026-06-17,,UNVERIFIED,aggregators,Islamic New Year
-holiday,2026-06-30,,UNVERIFIED,aggregators,June 30 Revolution
-holiday,2026-07-23,,UNVERIFIED,aggregators,Revolution Day
-holiday,2026-08-26,,UNVERIFIED,aggregators,Prophet's Birthday
-uncertain,2026-10-06,,CONFLICT,"aggregators (holiday) vs Cairo Governorate / PM decision (moved)","Armed Forces Day: aggregators list Tue 6 Oct as an EGX holiday; the government announcement (cairo.gov.eg 2026-09-30, Arab Finance) moves the public holiday to Thu 8 Oct for government employees. No EGX-specific notice seen. Session status unknown: counts touching this date are PROVISIONAL"
-uncertain,2026-10-08,,CONFLICT,"Cairo Governorate / PM decision; EGX notice not seen","Possible substitute holiday for Armed Forces Day (government sector). Exchange closure unverified: counts touching this date are PROVISIONAL"
+kind,date,until,verification,source,note,primary_source
+coverage,2026-01-01,2026-12-31,UNVERIFIED,calendarlabs.com; tradinghours.com; markethours.io; EGX holiday notices via globalexchanges.com/arabfinance.com,"Sun-Thu sessions minus these holidays. Aggregator list, not the official EGX calendar page (egx.com.eg/en/Trading_Calendar.aspx, unreachable from the build environment). EGX moves holidays by notice; confirm locally. See docs/research/market_rules_and_fees.md section 2.",
+holiday,2026-01-01,,UNVERIFIED,aggregators,New Year's Day,
+holiday,2026-01-07,,UNVERIFIED,aggregators,Coptic Christmas,
+holiday,2026-01-29,,UNVERIFIED,EGX notice via globalexchanges.com,Revolution Day observed Thu 29 Jan instead of Sun 25 Jan,
+holiday,2026-03-19,,UNVERIFIED,aggregators,Eid al-Fitr (start),
+holiday,2026-03-22,,UNVERIFIED,aggregators,Eid al-Fitr,
+holiday,2026-03-23,,UNVERIFIED,aggregators,Eid al-Fitr,
+holiday,2026-04-12,,UNVERIFIED,aggregators,Coptic Easter,
+holiday,2026-04-13,,UNVERIFIED,aggregators,Sham El-Nessim,
+holiday,2026-05-26,,UNVERIFIED,aggregators,Arafat / Eid al-Adha,
+holiday,2026-05-27,,UNVERIFIED,aggregators,Eid al-Adha,
+holiday,2026-05-28,,UNVERIFIED,aggregators,Eid al-Adha,
+holiday,2026-06-17,,UNVERIFIED,aggregators,Islamic New Year,
+holiday,2026-06-30,,UNVERIFIED,aggregators,June 30 Revolution,
+holiday,2026-07-23,,UNVERIFIED,aggregators,Revolution Day,
+holiday,2026-08-26,,UNVERIFIED,aggregators,Prophet's Birthday,
+uncertain,2026-10-06,,CONFLICT,aggregators (holiday) vs Cairo Governorate / PM decision (moved),"Armed Forces Day: aggregators list Tue 6 Oct as an EGX holiday; the government announcement (cairo.gov.eg 2026-09-30, Arab Finance) moves the public holiday to Thu 8 Oct for government employees. No EGX-specific notice seen. Session status unknown: counts touching this date are PROVISIONAL",
+uncertain,2026-10-08,,CONFLICT,Cairo Governorate / PM decision; EGX notice not seen,Possible substitute holiday for Armed Forces Day (government sector). Exchange closure unverified: counts touching this date are PROVISIONAL,

@@ -1,0 +1,7 @@
+source,decision,use,decided_by,decided_at,evidence,notes
+EGX_PUBLIC_BETA,UNDECIDED,,,,https://beta.egx.com.eg (terms not reviewed),"Owner decision required: whether the EGX beta API may be used for recommendations. Admission requires decision=PERMITTED, use including 'recommendation', decided_by and decided_at."
+EGX_PUBLIC_BETA_QUOTE,UNDECIDED,,,,https://beta.egx.com.eg (terms not reviewed),Same API (market-watch snapshot); decided separately because it is a different route and product.
+YAHOO_CHART,UNDECIDED,,,,Yahoo terms of service,"Personal research only unless the owner decides otherwise."
+KAGGLE:mahmoudalrefaey/egx-egyptian-stocks-2021-2026,UNDECIDED,,,,CC0 (dataset page; zip sha256 8ca158b0...),"A permissive licence is evidence for the decision, not the decision."
+KAGGLE:noureldinomran/egyptian-stock-exchange-egx30,UNDECIDED,,,,CC0 (zip sha256 da53466b...),
+KAGGLE:theahmedrmdan/latest-egx-ipos-ohlcv-data,UNDECIDED,,,,Apache-2.0 (zip sha256 1e9f1c39...),
