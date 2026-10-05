@@ -8,8 +8,8 @@ not real EGX terms. Qlib money is float; narrow is Decimal.
 ## Environment
 | Item | Measured |
 |---|---|
-| Package | `pyqlib==0.9.7` (PyPI wheel; qlib.__version__ 0.9.7). Upstream git revision: **not determinable** (wheel has no VCS metadata / direct_url.json) |
-| Python | 3.11 venv `/tmp/qlibenv` (outside the repo) |
+| Package | `pyqlib==0.9.7` (PyPI wheel; qlib.__version__ 0.9.7). Upstream revision: tag `v0.9.7` = commit `da920b7f954f48ab1bb64117c976710de198373e` (git ls-remote); wheel sha256 `f74d6344...ecae`; the wheel itself has no VCS metadata, so tag-to-wheel is inferred |
+| Python | 3.11 venv `/tmp/qlibenv` (outside the repo); pinned lock now in `requirements-qlib.lock.txt` |
 | Install wall time | about 122 s first install (venv create 11:12:43 -> pip log last write 11:14:45); 115 s for a second venv (`/tmp/qlibenv_p2`, pip cache possibly warm) |
 | Size / deps | 1.4 GB venv, 1.2 GB site-packages; 191 installed packages (`pip list`, incl. pip); pyqlib declares 43 `Requires-Dist` (incl. mlflow, redis, pymongo, cvxpy, lightgbm, jupyter, gym, matplotlib). No torch pulled in |
 | Conflicts | `pip check` clean. Unconstrained resolution picked **pandas 3.0.6 + numpy 2.4.6**; the project pins `pandas<3`. Re-ran the whole prototype with pandas 2.3.3 / numpy 2.4.6 (`/tmp/qlibenv_p2`): identical match/diff pattern in all 15 rows. `import qlib` prints a gym "unmaintained / no NumPy 2" warning; gym 0.26.2 is a hard dependency |
