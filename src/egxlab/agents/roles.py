@@ -28,7 +28,7 @@ ROLES: dict[str, dict[str, Any]] = {
     "Director": {"kind": "deterministic", "impl": "egxlab.pipeline (scheduler, budgets, retries, run state)"},
     "Source Scout": {"kind": "ai_optional", "impl": "egxlab.ingest.sources registry + bounded discovery batches"},
     "News Evidence Analyst": {"kind": "ai_optional", "impl": "analyse_news (this module)"},
-    "Fundamental Analyst": {"kind": "ai_optional", "impl": "same guarded call pattern; filing-driven (needs certified filings)"},
+    "Fundamental Analyst": {"kind": "ai_optional", "impl": "analyse_fundamentals (verified financial_fact claims only; needs certified filings)"},
     "Strategy Researcher": {"kind": "ai_optional", "impl": "propose_hypotheses -> registry queue (frozen spec, no outcome access)"},
     "Coding Engineer": {"kind": "disabled", "impl": "arbitrary generated-code execution disabled; declarative factor specs only"},
     "Quant Evaluator": {"kind": "deterministic", "impl": "egxlab.research.runner + validation/stats"},
@@ -261,3 +261,53 @@ def propose_hypotheses(provider: Provider, budget: RunBudget, sources: list[Evid
             benchmark="equal-weight universe", failure_conditions=p["failure_conditions"], trial_budget=trial_budget,
             created_at=created_at, created_by=role + (" (mock)" if is_mock else ""), origin=origin))
     return RoleOutcome(role, "MOCK" if is_mock else "OK", {"hypotheses": kept}, flags, rejected)
+
+
+FUNDAMENTAL_SCHEMA: dict[str, Any] = {
+    "type": "object", "additionalProperties": False, "required": ["observations"],
+    "properties": {"observations": {"type": "array", "items": {
+        "type": "object", "additionalProperties": False,
+        "required": ["security_id", "claim_ids", "finding", "accounting_note", "uncertainty"],
+        "properties": {"security_id": {"type": "string"}, "claim_ids": {"type": "array", "items": {"type": "string"}},
+                       "finding": {"type": "string"}, "accounting_note": {"type": "string"},
+                       "uncertainty": {"type": "string", "enum": ["low", "medium", "high"]}}}}},
+}
+
+
+def analyse_fundamentals(provider: Provider, budget: RunBudget, facts: list[Any], cutoff: datetime) -> RoleOutcome:
+    """Fundamental Analyst: interpret VERIFIED financial-fact claims (EvidenceClaim, claim_type financial_fact).
+
+    Deterministic preconditions come first. A fact is admissible only if it is verified, was available and recorded
+    by the cutoff, and states period, unit and currency. Interpretations must cite admissible claim ids and may not
+    introduce numbers that are absent from the cited facts.
+    """
+    role = "Fundamental Analyst"
+    adm = [f for f in facts if getattr(f, "claim_type", None) == "financial_fact" and f.verification.value == "VERIFIED"
+           and f.available_at <= cutoff and f.recorded_at <= cutoff and f.period and f.unit and f.currency]
+    if not adm:
+        return RoleOutcome(role, "UNAVAILABLE", None, ["NO_ADMISSIBLE_FINANCIAL_FACTS"])
+    lines = [f'<fact id="{f.claim_id}" security="{f.security_id}" period="{f.period}" metric="{f.metric}" '
+             f'value="{f.value}" unit="{f.unit}" currency="{f.currency}">{(f.evidence_span or "")[:400]}</fact>' for f in adm]
+    user = "Interpret these verified filing facts (changes, accounting effects). Cite fact ids.\n<evidence>\n" + "\n".join(lines) + "\n</evidence>"
+    data, flags, is_mock = _call(provider, role, SYSTEM_GUARD, user, FUNDAMENTAL_SCHEMA, budget, 1500)
+    if data is None:
+        return RoleOutcome(role, "UNAVAILABLE", None, flags)
+    by = {f.claim_id: f for f in adm}
+    kept, rejected = [], []
+    for o in data.get("observations", []):
+        cited = [by[c] for c in o.get("claim_ids", []) if c in by]
+        if not cited or len(cited) != len(o.get("claim_ids", [])):
+            rejected.append({**o, "reject_reason": "uncited or cites inadmissible fact"}); continue
+        if any(f.security_id != o.get("security_id") for f in cited):
+            rejected.append({**o, "reject_reason": "security does not match cited facts"}); continue
+        allowed = []
+        for f in cited:
+            try:
+                allowed.append(float(f.value))
+            except (TypeError, ValueError):
+                pass
+        bad = numeric_fidelity(o.get("finding", "") + " " + o.get("accounting_note", ""), allowed)
+        if bad:
+            rejected.append({**o, "reject_reason": f"numbers not in cited facts: {bad[:3]}"}); continue
+        kept.append(o)
+    return RoleOutcome(role, "MOCK" if is_mock else "OK", {"observations": kept}, flags, rejected)

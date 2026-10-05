@@ -72,3 +72,23 @@ def test_strategy_researcher_requires_citation_and_declarative_spec():
     out = propose_hypotheses(mock, budget(), spans()[:1], created_at=CUT, origin=C.Origin.FIXTURE)
     assert len(out.data["hypotheses"]) == 1 and out.data["hypotheses"][0].created_by.endswith("(mock)")
     assert len(out.rejected) == 2
+
+
+def test_fundamental_analyst_admits_only_verified_cited_facts():
+    from decimal import Decimal
+    from egxlab import contracts as C
+    from egxlab.agents.roles import analyse_fundamentals
+    def fact(cid, ver=C.Verification.VERIFIED, period="2025-FY"):
+        return C.EvidenceClaim(claim_id=cid, observation_id="o", origin=C.Origin.FIXTURE, claim_type="financial_fact",
+                               security_id="S1", period=period, metric="net_income", value=Decimal("120.5"), unit="EGP millions",
+                               currency="EGP", available_at=CUT, recorded_at=CUT, verification=ver)
+    facts = [fact("f1"), fact("f2", ver=C.Verification.UNVERIFIED), fact("f3", period=None)]
+    mock = MockProvider({"Fundamental Analyst": {"observations": [
+        {"security_id": "S1", "claim_ids": ["f1"], "finding": "net income 120.5", "accounting_note": "n", "uncertainty": "low"},
+        {"security_id": "S1", "claim_ids": ["f2"], "finding": "x", "accounting_note": "n", "uncertainty": "low"},
+        {"security_id": "S1", "claim_ids": ["f1"], "finding": "net income will reach 200", "accounting_note": "n", "uncertainty": "low"},
+    ]}})
+    out = analyse_fundamentals(mock, budget(), facts, CUT)
+    assert [o["finding"] for o in out.data["observations"]] == ["net income 120.5"]
+    assert len(out.rejected) == 2
+    assert analyse_fundamentals(mock, budget(), [fact("f2", ver=C.Verification.UNVERIFIED)], CUT).flags == ["NO_ADMISSIBLE_FINANCIAL_FACTS"]

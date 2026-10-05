@@ -208,6 +208,18 @@ def cmd_research(a):
                               "packet": None if pkt is None else pkt.packet_id,
                               "gates": [] if pkt is None else [g.model_dump() for g in pkt.gates],
                               "all_passed": None if pkt is None else pkt.all_passed}, indent=2, default=str))
+        elif a.action == "judge":
+            from egxlab.agents.providers import RunBudget, make_provider
+            from egxlab.agents.roles import judge_packet
+
+            pkt = s.get(registry.PromotionPacket, a.packet_id)
+            if pkt is None:
+                sys.exit(f"unknown packet {a.packet_id}")
+            out = judge_packet(make_provider(st.ai), RunBudget.from_config(st.ai), registry.packet_json(pkt), pkt.all_passed)
+            if out.data:
+                registry.add_judge_note(s, pkt, reviewer=f"Independent Judge ({st.ai.provider}:{st.ai.model or '-'})",
+                                        note=json.dumps(out.data, ensure_ascii=False), recommendation=out.data["recommendation"])
+            print(json.dumps({"status": out.status, "data": out.data, "flags": out.flags}, indent=2, ensure_ascii=False))
         elif a.action == "approve":
             rec = registry.approve(s, a.packet_id, approved_by=a.owner, statement=a.statement)
             print(f"approved {rec.strategy_version} as {rec.approval_id}")
@@ -267,6 +279,18 @@ def cmd_outcomes(a):
         print("Overlapping daily forecasts are dependent: effective outcomes ~ n_scored / h.")
     finally:
         s.close()
+
+
+def cmd_selfcheck(a):
+    from egxlab.ops import selfcheck
+
+    work = Path(a.work)
+    out = Path(a.out) if a.out else ROOT / "data" / "verification" / f"selfcheck_{C.utcnow().strftime('%Y%m%dT%H%M%SZ')}.json"
+    ev = selfcheck.run(work, out, set(a.skip or []))
+    for k, v in ev["checks"].items():
+        print(f"{k:18} {v['status']}  {v.get('error', '')}")
+    print(f"evidence: {out}")
+    sys.exit(0 if ev["all_passed"] else 1)
 
 
 def cmd_dashboard(a):
@@ -351,7 +375,7 @@ def main(argv: list[str] | None = None) -> None:
     d.add_argument("target")
     d.set_defaults(fn=cmd_restore)
     d = sub.add_parser("research", help="hypothesis queue, trials, approvals")
-    d.add_argument("action", choices=["list", "add", "run", "approve", "retire"])
+    d.add_argument("action", choices=["list", "add", "run", "judge", "approve", "retire"])
     d.add_argument("--file")
     d.add_argument("--hypothesis-id")
     d.add_argument("--config")
@@ -363,6 +387,12 @@ def main(argv: list[str] | None = None) -> None:
     d.set_defaults(fn=cmd_research)
     sub.add_parser("scheduled", help="daily run + backup + checkpoint (for Task Scheduler)").set_defaults(fn=cmd_scheduled)
     sub.add_parser("outcomes", help="score matured forward forecasts").set_defaults(fn=cmd_outcomes)
+    d = sub.add_parser("selfcheck", help="installation self-check with JSON evidence (uses throwaway homes)")
+    d.add_argument("--work", required=True, help="empty scratch folder for throwaway homes")
+    d.add_argument("--out")
+    d.add_argument("--skip", nargs="*", choices=["environment", "tests", "demo_daily", "real_mode_empty", "dashboard",
+                                                 "kill_and_recover", "backup_restore"])
+    d.set_defaults(fn=cmd_selfcheck)
     d = sub.add_parser("dashboard", help="start the local Streamlit dashboard (127.0.0.1)")
     d.set_defaults(fn=cmd_dashboard)
     a = p.parse_args(argv)
