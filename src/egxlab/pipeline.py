@@ -72,6 +72,17 @@ class RunResult:
     paths: dict[str, Path]
 
 
+def _test_pause_after_start() -> None:
+    """Verification hook: ``EGXLAB_TEST_PAUSE_AFTER_RUN_START=<seconds>`` (max 30) holds a run after it is registered
+    as STARTED, so the self-check can kill the process at a provably mid-run point. Unset in normal operation."""
+    import os
+    import time
+
+    v = os.environ.get("EGXLAB_TEST_PAUSE_AFTER_RUN_START")
+    if v:
+        time.sleep(min(float(v), 30.0))
+
+
 def origins_for(mode: str) -> set[C.Origin]:
     return {C.Origin.DEMO, C.Origin.FIXTURE} if mode == "demo" else {C.Origin.REAL, C.Origin.MANUAL}
 
@@ -127,6 +138,7 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
     issued_at = issued_at or (datetime.fromisoformat(existing["started_at"]) if existing else utcnow())
     with store.tx():
         store.start_run(run_id, "daily_report", as_of)
+    _test_pause_after_start()
 
     flags: list[str] = []
     stage_errors: list[str] = []

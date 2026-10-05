@@ -39,12 +39,30 @@ def check_env(work: Path) -> dict[str, Any]:
     return measure(work)
 
 
-def check_tests(work: Path) -> dict[str, Any]:
-    p = _run([sys.executable, "-m", "pytest", "-p", "no:cacheprovider"], timeout=1800)
+_COUNT = __import__("re").compile(r"(\d+) (passed|failed|error|errors|skipped|deselected)")
+
+
+def summarize_pytest(p: subprocess.CompletedProcess) -> dict[str, Any]:
+    """Exit code plus parsed counts from pytest's summary line (no -q, so the summary is printed)."""
     tail = (p.stdout.strip().splitlines() or [""])[-1]
-    assert p.returncode == 0, tail
-    pi = _run([sys.executable, "-m", "pytest", "-m", "invariant", "-p", "no:cacheprovider"], timeout=1800)
-    return {"suite": tail, "invariants": (pi.stdout.strip().splitlines() or [""])[-1]}
+    counts = {k: int(n) for n, k in _COUNT.findall(tail)}
+    return {"returncode": p.returncode, "summary": tail, "passed": counts.get("passed", 0),
+            "failed": counts.get("failed", 0) + counts.get("error", 0) + counts.get("errors", 0)}
+
+
+def judge_pytest(name: str, r: dict[str, Any]) -> None:
+    if r["returncode"] != 0:
+        raise AssertionError(f"{name}: pytest exit code {r['returncode']} ({r['summary']})")
+    if r["failed"] or r["passed"] <= 0:
+        raise AssertionError(f"{name}: expected >0 passed and 0 failed, got {r['summary']!r}")
+
+
+def check_tests(work: Path) -> dict[str, Any]:
+    suite = summarize_pytest(_run([sys.executable, "-m", "pytest", "-p", "no:cacheprovider"], timeout=1800))
+    judge_pytest("full suite", suite)
+    inv = summarize_pytest(_run([sys.executable, "-m", "pytest", "-m", "invariant", "-p", "no:cacheprovider"], timeout=1800))
+    judge_pytest("invariant suite", inv)
+    return {"suite": suite, "invariants": inv}
 
 
 def check_demo_daily(work: Path) -> dict[str, Any]:
@@ -102,15 +120,48 @@ def check_dashboard(work: Path) -> dict[str, Any]:
             proc.kill()
 
 
+def evaluate_kill_evidence(ev: dict[str, Any]) -> list[str]:
+    """Problems with the kill-and-recover evidence; empty means the check is proven.
+
+    Required: the process was still alive when killed AND a STARTED run was observed before the kill;
+    the writer lock was left behind (crash, not clean exit); recovery finished COMPLETE under exactly
+    that run id; exactly one daily run and one report exist; the stale lock was cleared."""
+    p = []
+    if not ev.get("run_id_at_kill"):
+        p.append("no STARTED run was observed before the kill")
+    if not ev.get("alive_at_kill"):
+        p.append("process had already exited before the kill (not interrupted mid-run)")
+    if not ev.get("lock_present_after_kill"):
+        p.append("expected stale writer lock was not present after the kill")
+    if ev.get("recovered_status") != "COMPLETE":
+        p.append(f"recovery status {ev.get('recovered_status')!r}, expected COMPLETE")
+    runs = ev.get("runs_after") or []
+    if len(runs) != 1:
+        p.append(f"expected exactly 1 daily run after recovery, found {len(runs)}")
+    elif runs[0][0] != ev.get("run_id_at_kill"):
+        p.append(f"recovered run id {runs[0][0]} differs from interrupted run id {ev.get('run_id_at_kill')}")
+    elif runs[0][1] != "COMPLETE":
+        p.append(f"run {runs[0][0]} status {runs[0][1]}")
+    if ev.get("reports_after") != 1:
+        p.append(f"expected exactly 1 report, found {ev.get('reports_after')}")
+    if ev.get("report_run_ids") and ev["report_run_ids"] != [ev.get("run_id_at_kill")]:
+        p.append(f"report belongs to {ev['report_run_ids']}, not the interrupted run")
+    if ev.get("lock_present_after_recovery"):
+        p.append("writer lock still present after recovery")
+    return p
+
+
 def check_kill_and_recover(work: Path) -> dict[str, Any]:
-    """Kill a daily run mid-flight at the OS level, then rerun: same run id, COMPLETE, no duplicate runs/reports."""
+    """Kill a daily run at the OS level after it is provably STARTED, then rerun and require exact recovery."""
     from egxlab.ops import demo
 
     home = work / "kill"
     st = load_settings(home=home, mode="demo")
     demo.build(st).close()
     db = st.db_path
-    proc = subprocess.Popen(_uv_egxlab("--mode", "demo", "--home", str(home), "daily"), cwd=ROOT,
+    lock = db.with_suffix(db.suffix + ".writer.lock")
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "EGXLAB_TEST_PAUSE_AFTER_RUN_START": "20"}
+    proc = subprocess.Popen(_uv_egxlab("--mode", "demo", "--home", str(home), "daily"), cwd=ROOT, env=env,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     started = None
     t0 = time.time()
@@ -125,20 +176,25 @@ def check_kill_and_recover(work: Path) -> dict[str, Any]:
         except sqlite3.OperationalError:
             pass
         time.sleep(0.05)
-    killed = proc.poll() is None
+    alive = proc.poll() is None
     proc.kill()                                     # SIGKILL / TerminateProcess: no cleanup runs
     proc.wait(timeout=10)
-    lock_left = db.with_suffix(db.suffix + ".writer.lock").exists()
+    ev: dict[str, Any] = {"run_id_at_kill": started, "alive_at_kill": alive, "lock_present_after_kill": lock.exists()}
     p = _run(_uv_egxlab("--mode", "demo", "--home", str(home), "daily"))
-    assert p.returncode == 0, p.stderr[-800:]
-    out = json.loads(p.stdout)
+    if p.returncode != 0:
+        raise AssertionError(f"recovery run failed: {p.stderr[-800:]}")
+    ev["recovered_status"] = json.loads(p.stdout)["status"]
     c = sqlite3.connect(db)
-    runs = c.execute("SELECT run_id, status FROM runs WHERE kind='daily_report'").fetchall()
-    reports = c.execute("SELECT COUNT(*) FROM docs WHERE kind='DailyReport'").fetchone()[0]
+    ev["runs_after"] = [list(r) for r in c.execute("SELECT run_id, status FROM runs WHERE kind='daily_report'")]
+    rows = c.execute("SELECT json_extract(payload,'$.run_id') FROM docs WHERE kind='DailyReport'").fetchall()
     c.close()
-    assert len(runs) == 1 and runs[0][1] == "COMPLETE" and reports == 1, (runs, reports)
-    return {"killed_mid_run": killed and started is not None, "run_id_at_kill": started, "stale_lock_left": lock_left,
-            "recovered_status": out["status"], "same_run_id": started is None or runs[0][0] == started, "reports": reports}
+    ev["reports_after"] = len(rows)
+    ev["report_run_ids"] = [r[0] for r in rows]
+    ev["lock_present_after_recovery"] = lock.exists()
+    problems = evaluate_kill_evidence(ev)
+    if problems:
+        raise AssertionError("; ".join(problems))
+    return ev
 
 
 def check_backup_restore(work: Path) -> dict[str, Any]:
@@ -169,9 +225,87 @@ def check_backup_restore(work: Path) -> dict[str, Any]:
             "chain_ok": chain[0]}
 
 
+def verify_scheduled_home(home: Path, mode: str = "demo", *, expect_reports: int = 1) -> dict[str, Any]:
+    """Verify what ``egxlab scheduled`` left in ``home``: one COMPLETE daily run, its stored report reproduces the
+    saved JSON, a verified backup and a consistent checkpoint log. Returns evidence including ``problems``."""
+    from egxlab import pipeline
+    from egxlab.db.store import Store
+    from egxlab.ops import backup
+
+    st = load_settings(home=home, mode=mode)
+    problems: list[str] = []
+    s = Store.open_readonly(st.db_path)
+    try:
+        runs = [dict(r) for r in s.conn.execute("SELECT run_id, status FROM runs WHERE kind='daily_report'")]
+        reps = s.query(pipeline.DailyReport)
+        if len(reps) != expect_reports:
+            problems.append(f"expected {expect_reports} report(s), found {len(reps)}")
+        if not runs or any(r["status"] != "COMPLETE" for r in runs):
+            problems.append(f"daily runs not all COMPLETE: {runs}")
+        for rep in reps:
+            saved = pipeline._paths(st, rep)["json"]
+            if not saved.exists():
+                problems.append(f"saved report file missing: {saved.name}")
+            else:
+                problems += pipeline.verify_report(s, rep.report_id, saved)
+    finally:
+        s.close()
+    backups = sorted(st.backups_dir.glob("scheduled-*")) if st.backups_dir.exists() else []
+    if not backups:
+        problems.append("no scheduled backup written")
+    else:
+        problems += [f"backup {backups[-1].name}: {x}" for x in backup.verify(backups[-1])]
+    problems += backup.check_against_checkpoints(st.db_path, st.home / "checkpoints.jsonl")
+    return {"runs": runs, "reports": [r.report_id for r in reps], "backups": len(backups), "problems": problems}
+
+
+def check_scheduled_command(work: Path) -> dict[str, Any]:
+    """Run the real ``egxlab scheduled`` command twice in an isolated demo home: first run writes, rerun is reused."""
+    from egxlab.ops import demo
+
+    home = work / "scheduled"
+    st = load_settings(home=home, mode="demo")
+    demo.build(st, with_strategy=False).close()
+    first = _run(_uv_egxlab("--mode", "demo", "--home", str(home), "scheduled"))
+    if first.returncode != 0:
+        raise AssertionError(f"scheduled failed: {first.stderr[-800:]}")
+    out1 = json.loads(first.stdout)
+    v1 = verify_scheduled_home(home)
+    second = _run(_uv_egxlab("--mode", "demo", "--home", str(home), "scheduled"))
+    if second.returncode != 0:
+        raise AssertionError(f"scheduled rerun failed: {second.stderr[-800:]}")
+    out2 = json.loads(second.stdout)
+    v2 = verify_scheduled_home(home)
+    problems = v1["problems"] + v2["problems"]
+    if out1["reused"]:
+        problems.append("first scheduled run unexpectedly reused an existing report")
+    if not out2["reused"] or out2["report"] != out1["report"]:
+        problems.append("rerun was not idempotent (expected reused=True with the same report id)")
+    if v1["runs"] != v2["runs"] or v1["reports"] != v2["reports"]:
+        problems.append("rerun changed stored runs/reports")
+    if problems:
+        raise AssertionError("; ".join(problems))
+    return {"first": {k: out1[k] for k in ("report", "status", "reused")}, "rerun": {k: out2[k] for k in ("report", "reused")},
+            "backups_after_rerun": v2["backups"]}
+
+
+REQUIRED = ("environment", "tests", "demo_daily", "real_mode_empty", "dashboard", "kill_and_recover", "backup_restore",
+            "scheduled_command")
+
+
+def verdict(checks: dict[str, dict[str, Any]]) -> str:
+    """FAIL if any check failed; PARTIAL if none failed but a required check was skipped or absent; else PASS."""
+    if any(c.get("status") == "FAIL" for c in checks.values()):
+        return "FAIL"
+    if any(checks.get(n, {}).get("status") != "PASS" for n in REQUIRED):
+        return "PARTIAL"
+    return "PASS"
+
+
 CHECKS: list[tuple[str, Callable[[Path], dict[str, Any]]]] = [
     ("environment", check_env), ("tests", check_tests), ("demo_daily", check_demo_daily), ("real_mode_empty", check_real_empty),
     ("dashboard", check_dashboard), ("kill_and_recover", check_kill_and_recover), ("backup_restore", check_backup_restore),
+    ("scheduled_command", check_scheduled_command),
 ]
 
 
@@ -191,7 +325,9 @@ def run(work: Path, out: Path, skip: set[str] = frozenset()) -> dict[str, Any]:
             ev["checks"][name] = {"status": "FAIL", "error": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()[-1500:],
                                   "seconds": round(time.time() - t0, 1)}
     ev["finished_at"] = utcnow().isoformat()
-    ev["all_passed"] = all(c["status"] in ("PASS", "SKIPPED") for c in ev["checks"].values())
+    ev["verdict"] = verdict(ev["checks"])
+    ev["skipped"] = sorted(n for n, c in ev["checks"].items() if c["status"] == "SKIPPED")
+    ev["all_passed"] = ev["verdict"] == "PASS"            # skipped required checks never count as a pass
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(ev, indent=2, default=str), encoding="utf-8")
     return ev

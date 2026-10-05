@@ -43,7 +43,7 @@ def build(settings: Settings, *, fresh: bool = True, with_strategy: bool = True,
 def replay(store: Store, settings: Settings, replay_sessions: int = 60) -> list[pipeline.RunResult]:
     cal = market_sessions(store)
     out = []
-    for d in cal[-replay_sessions:]:
+    for d in (cal[-replay_sessions:] if replay_sessions > 0 else []):
         issued = datetime.combine(d, time(17, 0), tzinfo=CAIRO)
         out.append(pipeline.run_daily(store, settings, as_of=d, issued_at=issued, knowledge="available"))
     return out

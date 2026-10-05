@@ -47,8 +47,11 @@ def cmd_demo(a):
     s = demo.build(st, with_strategy=not a.no_strategy)
     try:
         rs = demo.replay(s, st, a.replay)
-        r = rs[-1]
-        print(f"DEMO report ({r.status}) for {r.report.as_of_session}: {r.paths['md']}")
+        if rs:
+            r = rs[-1]
+            print(f"DEMO report ({r.status}) for {r.report.as_of_session}: {r.paths['md']}")
+        else:
+            print(f"DEMO home built at {st.home} (no replay requested)")
     finally:
         s.close()
 
@@ -289,8 +292,19 @@ def cmd_selfcheck(a):
     ev = selfcheck.run(work, out, set(a.skip or []))
     for k, v in ev["checks"].items():
         print(f"{k:18} {v['status']}  {v.get('error', '')}")
+    print(f"verdict: {ev['verdict']}" + (f" (skipped: {', '.join(ev['skipped'])})" if ev["skipped"] else ""))
     print(f"evidence: {out}")
-    sys.exit(0 if ev["all_passed"] else 1)
+    sys.exit({"PASS": 0, "PARTIAL": 2}.get(ev["verdict"], 1))
+
+
+def cmd_verify_scheduled(a):
+    """Verify a home written by the scheduled command (used by the Windows Task Scheduler test)."""
+    from egxlab.ops import selfcheck
+
+    st = _settings(a)
+    r = selfcheck.verify_scheduled_home(st.home, st.mode, expect_reports=a.expect_reports)
+    print(json.dumps(r, indent=2, default=str))
+    sys.exit(0 if not r["problems"] else 1)
 
 
 def cmd_dashboard(a):
@@ -396,8 +410,11 @@ def main(argv: list[str] | None = None) -> None:
     d.add_argument("--work", required=True, help="empty scratch folder for throwaway homes")
     d.add_argument("--out")
     d.add_argument("--skip", nargs="*", choices=["environment", "tests", "demo_daily", "real_mode_empty", "dashboard",
-                                                 "kill_and_recover", "backup_restore"])
+                                                 "kill_and_recover", "backup_restore", "scheduled_command"])
     d.set_defaults(fn=cmd_selfcheck)
+    d = sub.add_parser("verify-scheduled", help="verify the report/backup/checkpoint left by `scheduled` in --home")
+    d.add_argument("--expect-reports", type=int, default=1)
+    d.set_defaults(fn=cmd_verify_scheduled)
     d = sub.add_parser("dashboard", help="start the local Streamlit dashboard (127.0.0.1)")
     d.set_defaults(fn=cmd_dashboard)
     a = p.parse_args(argv)
