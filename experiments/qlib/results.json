@@ -1,0 +1,128 @@
+{
+ "qlib": "0.9.7",
+ "pandas": "2.3.3",
+ "numpy": "2.4.6",
+ "python": "3.11.15",
+ "results": [
+  {
+   "scenario": "1a same-session impossible / next-open fill (session, price, qty)",
+   "narrow_expected": "03-02, 11.00, 100",
+   "qlib_got": "2026-03-02, 11.0, 100",
+   "match": true,
+   "adaptation": "none beyond caller enforcing signal_session < step (Exchange has no notion of signal time)",
+   "note": ""
+  },
+  {
+   "scenario": "1b commission-with-minimum + separate exchange fee",
+   "narrow_expected": "fees 2.55, cash 98,897.45",
+   "qlib_got": "fees 2.00, cash 98,898.00",
+   "match": false,
+   "adaptation": "cost = max(0.15% x v, min): min applies to commission+exchange fee combined, not commission alone -> must override Exchange._calc_trade_info_by_order (~100 lines copied) or pre-compute cost outside",
+   "note": "Qlib 2.00 = max(1.65, 2.00); narrow 2.55 = max(1.10, 2.00) + 0.55"
+  },
+  {
+   "scenario": "1c price_basis=close",
+   "narrow_expected": "11.20 on 03-02",
+   "qlib_got": "11.20 on 2026-03-02",
+   "match": true,
+   "adaptation": "none (deal_price='close')",
+   "note": ""
+  },
+  {
+   "scenario": "2a suspension skip + 10% participation cap + lot floor + expiry",
+   "narrow_expected": "(03-04, 500, 15.00); cash 89,985.00; expired remainder 300",
+   "qlib_got": "[('2026-03-04', 500.0, 15.0)]; cash 89,985.00; [('o1', 'expired remainder 300')]",
+   "match": true,
+   "adaptation": "participation: documented volume_threshold=('current','0.1*$volume') -> match. Skip/carry/expire = caller loop (run_orders); NaN-close suspension is native; remaining/waiting/expiry reasons are not",
+   "note": ""
+  },
+  {
+   "scenario": "2b carry 1 session then expire",
+   "narrow_expected": "[(03-04,500,15.00),(03-05,200,6.30)]; cash 85,778.70; expired 100",
+   "qlib_got": "[('2026-03-04', 500.0, 15.0), ('2026-03-05', 200.0, 6.3)]; cash 85,778.70; [('o1', 'expired remainder 100')]",
+   "match": true,
+   "adaptation": "caller loop only",
+   "note": ""
+  },
+  {
+   "scenario": "2c zero-volume bar WITHOUT a volume_threshold",
+   "narrow_expected": "skipped (volume 0 ineligible)",
+   "qlib_got": "fills [('2026-03-03', 800.0)]",
+   "match": false,
+   "adaptation": "DEFAULT Exchange treats any non-NaN $close as tradable: a zero-volume bar fills the full order. Must configure volume_threshold (or map volume==0 -> NaN close in the provider = data-layer logic)",
+   "note": ""
+  },
+  {
+   "scenario": "3 limit-locked sell blocked [float_threshold_0.2]",
+   "narrow_expected": "(03-03, 400, 16.50, 16.50); expired remainder 200",
+   "qlib_got": "[('2026-03-03', 400.0, 16.5, 16.5)]; [('s1', 'expired remainder 200')]",
+   "match": true,
+   "adaptation": "matched on this fixture (change -0.2 stored as float32). Per the code the float threshold is `$change <= -limit` with no tick tolerance, direction-specific, and no high==low test (a one-tick-short lock would not be detected; NOT run)",
+   "note": ""
+  },
+  {
+   "scenario": "3 limit-locked sell blocked [expr_high==low_and_change<=-0.1999]",
+   "narrow_expected": "(03-03, 400, 16.50, 16.50); expired remainder 200",
+   "qlib_got": "[('2026-03-03', 400.0, 16.5, 16.5)]; [('s1', 'expired remainder 200')]",
+   "match": true,
+   "adaptation": "expression threshold works but 0.1999 is a hand-picked constant; per-security tick tolerance / PRICE_LIMIT rule versions are not expressible",
+   "note": ""
+  },
+  {
+   "scenario": "3b realized P&L / cost basis / pending proceeds after the sell",
+   "narrow_expected": "basis 9,000.00; realized 583.50; pending_in {03-05: 6,583.50}; available 1,000.00 on 03-04",
+   "qlib_got": "cash 7,583.50 (proceeds available immediately); position dict keys ['amount', 'price']; no basis, no realized P&L",
+   "match": false,
+   "adaptation": "Position stores amount/price(last close)/weight/count only. Average cost, realized P&L, receivables = a parallel ledger (our book.py equivalent)",
+   "note": ""
+  },
+  {
+   "scenario": "4 settled-cash-only buying [ST_NO default]",
+   "narrow_expected": "[('sell', '2026-03-02', 30.0), ('buy_late', '2026-03-04', 7.5)]; buy_early rejected (available cash 0); cash 6,962.50",
+   "qlib_got": "[('sell', '2026-03-02', 30.0), ('buy_early', '2026-03-03', 7.5), ('buy_late', '2026-03-04', 7.5)]; []; cash 1,955.00",
+   "match": false,
+   "adaptation": "none possible: sale proceeds credited at once -> buy_early fills (violates settled-cash rule)",
+   "note": ""
+  },
+  {
+   "scenario": "4 settled-cash-only buying [settle_start('cash') per step]",
+   "narrow_expected": "[('sell', '2026-03-02', 30.0), ('buy_late', '2026-03-04', 7.5)]; buy_early rejected (available cash 0); cash 6,962.50",
+   "qlib_got": "[('sell', '2026-03-02', 30.0), ('buy_early', '2026-03-03', 7.5), ('buy_late', '2026-03-04', 7.5)]; []; cash 1,955.00",
+   "match": false,
+   "adaptation": "only delays proceeds to end of the SAME step (T+0 for next session) -> buy_early still fills; fixed 1-step lag, not T+n, no calendar",
+   "note": ""
+  },
+  {
+   "scenario": "4 settled-cash-only buying [ADAPTER LaggedCashPosition T+2]",
+   "narrow_expected": "[('sell', '2026-03-02', 30.0), ('buy_late', '2026-03-04', 7.5)]; buy_early rejected (available cash 0); cash 6,962.50",
+   "qlib_got": "[('sell', '2026-03-02', 30.0), ('buy_late', '2026-03-04', 7.5)]; [('buy_early', 'no eligible session')]; cash 6,962.50",
+   "match": true,
+   "adaptation": "override Position._sell_stock + dated pending queue + session release hook (~20 lines here) -> match; unknown-lag (SETTLEMENT_UNKNOWN) and purchase-obligation netting not modelled",
+   "note": ""
+  },
+  {
+   "scenario": "5a split + dividend + fees: shares and final cash",
+   "narrow_expected": "shares 150; cash 9,220.20 (03-11); fills buy 03-02 fee 15.60, sell 03-09 fee 4.20",
+   "qlib_got": "[('buy', '2026-03-02', 15.6), ('sell', '2026-03-09', 4.2)]; shares 150; cash 9,220.20",
+   "match": true,
+   "adaptation": "split = manual position['amount'] *= 2 (adapter); dividend = adapter-owned receivable + manual cash credit; no Qlib event for either; numbers reproduce only because the adapter wrote them in",
+   "note": ""
+  },
+  {
+   "scenario": "5b average cost / realized P&L / receivable / equity",
+   "narrow_expected": "basis 11,261.70; avg 75.078; realized 241.90; receivable 250.00 held back from buys; equity@82 21,520.20",
+   "qlib_got": "position keys ['amount', 'price', 'weight']; no basis/realized/receivable fields",
+   "match": false,
+   "adaptation": "Position has no cost basis, realized P&L, receivables or fee totals; equity = cash + amount x last price (price refreshed only by Account.update_bar_end in the executor loop; unsettled queue is outside it). Split-adjusted basis, entitlement-vs-payment separation (hard rule 5) require our own ledger anyway",
+   "note": ""
+  },
+  {
+   "scenario": "6 full executor loop smoke (BaseStrategy + SimulatorExecutor, pandas 3 / numpy 2)",
+   "narrow_expected": "100 SEC_A, cash 98,897.45 (as 1b)",
+   "qlib_got": "100 SEC_A, cash 98,898.00; hist_positions 9 days",
+   "match": false,
+   "adaptation": "loop ran without patching (qlib-side check ok=True); cash differs from narrow only by the 1b combined-cost minimum (0.55)",
+   "note": ""
+  }
+ ]
+}

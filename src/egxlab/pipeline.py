@@ -24,6 +24,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_DOWN, Decimal
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 
@@ -106,14 +107,17 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
     profile = profiles[settings.risk_profile]
     bars_all = bars_asof(store, issued_at, knowledge=knowledge, origins=sorted(allowed, key=lambda o: o.value))
     calendar = sorted(set(bars_all["session"])) if not bars_all.empty else []
+    no_data = not calendar
     if as_of is None:
-        if not calendar:
-            raise RuntimeError(f"no {mode} price data in the store; import data first (see docs/schemas/csv_import.md)")
-        as_of = calendar[-1]
+        # With no price data the owner still gets a report that states the coverage failure.
+        as_of = calendar[-1] if calendar else (issued_at or utcnow()).astimezone(ZoneInfo(settings.timezone)).date()
     approval = registry.active_approval(store, issued_at, origins=allowed)
     strategy_label = None if approval is None else f"{approval.strategy_version}"
     run_id = "run_" + content_hash(["daily", mode, as_of, profile.profile_id, profile.version, strategy_label]
                                    + ([knowledge] if knowledge != "recorded" else []))[:20]
+    if force_new_run:   # explicit re-issue: a distinct run, never a mutation of the earlier one
+        issued_at = issued_at or utcnow()
+        run_id = "run_" + content_hash([run_id, issued_at.isoformat()])[:20]
     existing = store.run(run_id)
     if existing and existing["status"] == "COMPLETE" and not force_new_run:
         rep = store.query(DailyReport, where="json_extract(payload,'$.run_id')=?", params=(run_id,))[-1]
@@ -138,10 +142,13 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
             return default
 
     bars = bars_all[bars_all["session"] <= as_of] if not bars_all.empty else bars_all
-    if as_of not in calendar:
+    if no_data:
+        flags.append(f"NO_{mode.upper()}_PRICE_DATA: import certified data (docs/schemas/csv_import.md); no synthetic fallback")
+    elif as_of not in calendar:
         flags.append(f"AS_OF_NOT_A_SESSION:{as_of}")
     pos = calendar.index(as_of) if as_of in calendar else len([d for d in calendar if d <= as_of]) - 1
-    universe = guarded("universe", lambda: master.universe(store, as_of), []) or []
+    universe = guarded("universe", lambda: [sid for sid in master.universe(store, as_of)
+                                            if (v := master.version_on(store, sid, as_of)) is not None and v.origin in allowed], []) or []
     rb = rulebook_for(store, mode)
     settlement = SettlementPolicy.from_rulebook(rb, calendar)
 
@@ -565,8 +572,13 @@ def seed_demo_ledger(store: Store, account_id: str = "main") -> int:
     px = bars.pivot(index="session", columns="security_id", values="close")
     now = utcnow()
     evs = [C.LedgerEvent(event_id="demo:dep:1", lane=C.Lane.ACTUAL, account_id=account_id, event_type=C.LedgerEventType.CASH_DEPOSIT,
-                         event_date=cal[100], recorded_at=now, amount=Decimal("1000000"), origin=C.Origin.DEMO, note="DEMO deposit")]
-    for i, (sid, k, q) in enumerate([("DEMO-FXA", 150, 4000), ("DEMO-FXE", 160, 3000), ("DEMO-FXF", 200, 10000), ("DEMO-FXD", 220, 5000)]):
+                         event_date=cal[int(len(cal) * 0.238)], recorded_at=now, amount=Decimal("1000000"), origin=C.Origin.DEMO, note="DEMO deposit")]
+    n = len(cal)
+    for i, (sid, frac, q) in enumerate([("DEMO-FXA", 0.357, 4000), ("DEMO-FXE", 0.381, 3000), ("DEMO-FXF", 0.476, 10000),
+                                        ("DEMO-FXD", 0.524, 5000)]):
+        k = int(n * frac)
+        while k > 0 and pd.isna(px.loc[cal[k], sid]):
+            k -= 1                                   # last session with a traded close
         d = cal[k]
         p = Decimal(str(px.loc[d, sid])).quantize(Decimal("0.01"))
         c = rb.costs("BUY", Decimal(q), p, d)

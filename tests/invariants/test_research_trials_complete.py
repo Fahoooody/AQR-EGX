@@ -114,15 +114,24 @@ def test_holdout_second_access_is_recorded_and_fails_gate(ro, writer):
     assert not third.selection.used_holdout and "holdout_sessions" not in third.metrics
 
 
-def test_replay_has_no_lookahead_and_handles_split(ro):
+def test_replay_has_no_lookahead_and_handles_split(ro, monkeypatch):
     cfg = {**RN.DEFAULT_CONFIG, **CFG}
     ctx = RN._Context(ro, expr_from_formula(hyp().formula), cfg)
-    p = {**RN.DEFAULT_PARAMS, "top_k": 3}
+    p = {**RN.DEFAULT_PARAMS, "top_k": 5}                  # holds FXE across its split on this fixture
+    derived = []
+    orig = RN.derive_corporate_action_events
+
+    def spy(*args, **kw):
+        out = orig(*args, **kw)
+        derived.extend(out)
+        return out
+    monkeypatch.setattr(RN, "derive_corporate_action_events", spy)
     short_end = ctx.calendar[200]
     a = RN.simulate_variant(ctx, p, short_end)
     b = RN.simulate_variant(ctx, p, ctx.calendar[-1])
     common = a.obs[:-1]                                    # last short obs has no next session
     np.testing.assert_array_equal(a.ret.loc[common].to_numpy(), b.ret.loc[common].to_numpy())
     # FXE 2-for-1 split: share adjustment keeps marked equity continuous (no -50% day)
+    assert C.LedgerEventType.SHARE_ADJUSTMENT in {e.event_type for e in derived}
     assert np.nanmax(np.abs(b.ret.to_numpy())) < 0.2
     assert b.n_fills > 0

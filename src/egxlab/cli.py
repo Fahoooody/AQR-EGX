@@ -1,0 +1,306 @@
+"""``egxlab`` command line. Run ``uv run egxlab --help``."""
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+import uuid
+from datetime import date, datetime
+from decimal import Decimal
+from pathlib import Path
+
+from egxlab import contracts as C
+from egxlab.config import ROOT, load_settings
+
+
+def _settings(a):
+    kw = {}
+    if a.mode:
+        kw["mode"] = a.mode
+    if a.home:
+        kw["home"] = Path(a.home)
+    if getattr(a, "profile", None):
+        kw["risk_profile"] = a.profile
+    return load_settings(a.config, **kw)
+
+
+def _store(st):
+    from egxlab.db.store import Store
+
+    return Store.open(st.db_path)
+
+
+def cmd_env(a):
+    from egxlab.ops.env import measure
+
+    st = _settings(a)
+    print(json.dumps({**measure(st.home), "mode": st.mode, "data_home": "<configured>", "ai_provider": st.ai.provider}, indent=2))
+
+
+def cmd_demo(a):
+    from egxlab.ops import demo
+
+    st = _settings(a)
+    if st.mode != "demo":
+        sys.exit("demo requires --mode demo (or app.mode = 'demo')")
+    s = demo.build(st, with_strategy=not a.no_strategy)
+    try:
+        rs = demo.replay(s, st, a.replay)
+        r = rs[-1]
+        print(f"DEMO report ({r.status}) for {r.report.as_of_session}: {r.paths['md']}")
+    finally:
+        s.close()
+
+
+def cmd_daily(a):
+    from egxlab import pipeline
+
+    st = _settings(a)
+    s = _store(st)
+    try:
+        r = pipeline.run_daily(s, st, as_of=date.fromisoformat(a.as_of) if a.as_of else None)
+        print(json.dumps({"status": r.status, "reused": r.reused, "report_id": r.report.report_id,
+                          "files": {k: str(v) for k, v in r.paths.items()}, "flags": r.report.body["coverage"]["flags"]}, indent=2))
+    finally:
+        s.close()
+
+
+def cmd_import(a):
+    from egxlab.ingest.csv_import import import_csv
+    from egxlab.ops.entry import _append_once
+
+    st = _settings(a)
+    s = _store(st)
+    try:
+        rep = import_csv(s, a.path, a.kind, ledger_sink=lambda ev: _append_once(s, ev))
+        print(rep if isinstance(rep, str) else json.dumps(getattr(rep, "as_dict", lambda: rep.__dict__)(), indent=2, default=str))
+    finally:
+        s.close()
+
+
+def cmd_news(a):
+    from egxlab.extract.feeds import extract_feed
+    from egxlab.extract.html import extract_html
+    from egxlab.extract.pdf import extract_pdf
+    from egxlab.news import ingest_document
+
+    st = _settings(a)
+    s = _store(st)
+    origin = C.Origin(a.origin)
+    kw = dict(origin=origin, source_id=a.source_id, source_identity=a.source_identity,
+              fetched_at=datetime.fromisoformat(a.fetched_at) if a.fetched_at else C.utcnow(), retention_basis=a.retention)
+    p = Path(a.path)
+    try:
+        docs = (extract_feed(p, **kw) if p.suffix in (".xml", ".rss") else
+                [extract_pdf(p, source_url=a.url, **kw)] if p.suffix == ".pdf" else [extract_html(p, source_url=a.url, **kw)])
+        n = sum(len(ingest_document(s, d)) for d in docs)
+        print(f"{len(docs)} document(s), {n} issuer-linked claim(s)")
+    finally:
+        s.close()
+
+
+def cmd_fill(a):
+    from egxlab.ops.entry import record_fill
+
+    st = _settings(a)
+    s = _store(st)
+    try:
+        eid, new = record_fill(s, account_id=st.account_id, side=a.side, security_id=a.security_id, trade_date=date.fromisoformat(a.date),
+                               quantity=Decimal(a.qty), price=Decimal(a.price), fees=Decimal(a.fees),
+                               settlement_date=date.fromisoformat(a.settlement_date) if a.settlement_date else None,
+                               submission_id=a.submission_id or uuid.uuid4().hex, note=a.note or "")
+        print(f"{'recorded' if new else 'already recorded (idempotent retry)'}: {eid}")
+    finally:
+        s.close()
+
+
+def cmd_cash(a):
+    from egxlab.ops.entry import record_cash
+
+    st = _settings(a)
+    s = _store(st)
+    try:
+        eid, new = record_cash(s, account_id=st.account_id, kind=a.kind, on=date.fromisoformat(a.date), amount=Decimal(a.amount),
+                               submission_id=a.submission_id or uuid.uuid4().hex, security_id=a.security_id, reference_id=a.reference,
+                               note=a.note or "")
+        print(f"{'recorded' if new else 'already recorded (idempotent retry)'}: {eid}")
+    finally:
+        s.close()
+
+
+def cmd_correct(a):
+    from egxlab.ops.entry import record_correction
+
+    st = _settings(a)
+    s = _store(st)
+    try:
+        eid, new = record_correction(s, account_id=st.account_id, corrects_event_id=a.event_id, on=date.fromisoformat(a.date),
+                                     reason=a.reason, submission_id=a.submission_id or uuid.uuid4().hex)
+        print(f"{'recorded' if new else 'already recorded'}: {eid} (corrects {a.event_id})")
+    finally:
+        s.close()
+
+
+def cmd_verify(a):
+    from egxlab import pipeline
+    from egxlab.ledger.writer import verify_chain
+
+    st = _settings(a)
+    s = _store(st)
+    try:
+        ok, bad = verify_chain(s)
+        print(f"ledger chain: {'ok' if ok else f'BROKEN at seq {bad}'}")
+        if a.report_id:
+            probs = pipeline.verify_report(s, a.report_id, Path(a.json) if a.json else None)
+            print("report reproduces stored records" if not probs else "\n".join(probs))
+    finally:
+        s.close()
+
+
+def cmd_backup(a):
+    from egxlab.ops import backup
+
+    st = _settings(a)
+    res = backup.snapshot(st.home, st.db_path.name, Path(a.dest) if a.dest else st.backups_dir)
+    cp = backup.checkpoint(st.db_path, st.home / "checkpoints.jsonl", note=f"backup {res.path.name}")
+    print(json.dumps({"backup": str(res.path), "restic": res.restic, "ledger_head": res.manifest["ledger_head"],
+                      "integrity": res.manifest["integrity_check"], "checkpoint": cp}, indent=2))
+
+
+def cmd_restore(a):
+    from egxlab.ops import backup
+
+    m = backup.restore(Path(a.backup_dir), Path(a.target))
+    print(f"restored {len(m['files'])} files to {a.target}; ledger head {m['ledger_head']}")
+
+
+def cmd_research(a):
+    from egxlab.research import registry
+
+    st = _settings(a)
+    s = _store(st)
+    try:
+        if a.action == "list":
+            for h, status in registry.queue(s):
+                n = len(registry.family_trials(s, h.family))
+                print(f"{h.hypothesis_id}  [{status.value if status else '?'}]  family={h.family} trials={n}  {h.title}")
+        elif a.action == "add":
+            h = C.Hypothesis.model_validate_json(Path(a.file).read_text(encoding="utf-8"))
+            print("registered" if registry.register_hypothesis(s, h) else "already registered")
+        elif a.action == "run":
+            from egxlab.research import runner  # added by the research runner module
+
+            h = s.get(C.Hypothesis, a.hypothesis_id)
+            out = runner.run_hypothesis(s, s, h, config=json.loads(a.config or "{}"), seed=a.seed, code_revision=_git_rev())
+            print(json.dumps(getattr(out, "summary", lambda: str(out))(), indent=2, default=str))
+        elif a.action == "approve":
+            rec = registry.approve(s, a.packet_id, approved_by=a.owner, statement=a.statement)
+            print(f"approved {rec.strategy_version} as {rec.approval_id}")
+        elif a.action == "retire":
+            registry.retire(s, a.approval_id, by=a.owner, reason=a.statement, origin=C.Origin.MANUAL)
+            print("retired")
+    finally:
+        s.close()
+
+
+def cmd_dashboard(a):
+    st = _settings(a)
+    app = ROOT / "src" / "egxlab" / "ui" / "app.py"
+    env_args = ["--", "--mode", st.mode] + (["--home", str(st.home)] if a.home else [])
+    sys.exit(subprocess.call([sys.executable, "-m", "streamlit", "run", str(app), "--server.headless", "true",
+                              "--server.address", "127.0.0.1", *env_args]))
+
+
+def _git_rev() -> str:
+    try:
+        return subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True, timeout=5).stdout.strip() or "unknown"
+    except Exception:
+        return "unknown"
+
+
+def main(argv: list[str] | None = None) -> None:
+    p = argparse.ArgumentParser(prog="egxlab", description="EGX Quant Lab (manual execution only; no orders are placed)")
+    p.add_argument("--config")
+    p.add_argument("--mode", choices=["demo", "real"])
+    p.add_argument("--home", help="data directory (overrides config)")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("env", help="measure this PC (no private info)").set_defaults(fn=cmd_env)
+    d = sub.add_parser("demo", help="build the labelled demo and replay daily runs")
+    d.add_argument("--replay", type=int, default=60)
+    d.add_argument("--no-strategy", action="store_true")
+    d.set_defaults(fn=cmd_demo)
+    d = sub.add_parser("daily", help="run the daily report (idempotent)")
+    d.add_argument("--as-of")
+    d.add_argument("--profile")
+    d.set_defaults(fn=cmd_daily)
+    d = sub.add_parser("import", help="import a CSV with provenance sidecar (docs/schemas/csv_import.md)")
+    d.add_argument("path")
+    d.add_argument("--kind", choices=["securities", "prices", "corporate_actions", "market_rules", "ledger"])
+    d.set_defaults(fn=cmd_import)
+    d = sub.add_parser("ingest-news", help="extract and link a local HTML/PDF/RSS document")
+    d.add_argument("path")
+    d.add_argument("--source-id", required=True)
+    d.add_argument("--source-identity", required=True)
+    d.add_argument("--url")
+    d.add_argument("--origin", default="REAL", choices=["REAL", "DEMO", "FIXTURE"])
+    d.add_argument("--fetched-at")
+    d.add_argument("--retention", default="owner-saved copy for private research")
+    d.set_defaults(fn=cmd_news)
+    d = sub.add_parser("fill", help="record a manual fill (ACTUAL lane)")
+    d.add_argument("side", choices=["BUY", "SELL"])
+    d.add_argument("security_id")
+    d.add_argument("--date", required=True)
+    d.add_argument("--qty", required=True)
+    d.add_argument("--price", required=True)
+    d.add_argument("--fees", required=True, help="total broker fees/taxes from the contract note")
+    d.add_argument("--settlement-date")
+    d.add_argument("--submission-id", help="reuse to make a retry idempotent")
+    d.add_argument("--note")
+    d.set_defaults(fn=cmd_fill)
+    d = sub.add_parser("cash", help="record a cash movement")
+    d.add_argument("kind", choices=["DEPOSIT", "WITHDRAWAL", "FEE", "DIVIDEND_PAYMENT"])
+    d.add_argument("--date", required=True)
+    d.add_argument("--amount", required=True)
+    d.add_argument("--security-id")
+    d.add_argument("--reference")
+    d.add_argument("--submission-id")
+    d.add_argument("--note")
+    d.set_defaults(fn=cmd_cash)
+    d = sub.add_parser("correct", help="append a correction that reverses a prior event")
+    d.add_argument("event_id")
+    d.add_argument("--date", required=True)
+    d.add_argument("--reason", required=True)
+    d.add_argument("--submission-id")
+    d.set_defaults(fn=cmd_correct)
+    d = sub.add_parser("verify", help="verify ledger chain and optionally a saved report")
+    d.add_argument("--report-id")
+    d.add_argument("--json")
+    d.set_defaults(fn=cmd_verify)
+    d = sub.add_parser("backup", help="coherent snapshot + checkpoint (+ restic if configured)")
+    d.add_argument("--dest")
+    d.set_defaults(fn=cmd_backup)
+    d = sub.add_parser("restore", help="restore a verified backup into an EMPTY directory")
+    d.add_argument("backup_dir")
+    d.add_argument("target")
+    d.set_defaults(fn=cmd_restore)
+    d = sub.add_parser("research", help="hypothesis queue, trials, approvals")
+    d.add_argument("action", choices=["list", "add", "run", "approve", "retire"])
+    d.add_argument("--file")
+    d.add_argument("--hypothesis-id")
+    d.add_argument("--config")
+    d.add_argument("--seed", type=int, default=0)
+    d.add_argument("--packet-id")
+    d.add_argument("--approval-id")
+    d.add_argument("--owner")
+    d.add_argument("--statement")
+    d.set_defaults(fn=cmd_research)
+    d = sub.add_parser("dashboard", help="start the local Streamlit dashboard (127.0.0.1)")
+    d.set_defaults(fn=cmd_dashboard)
+    a = p.parse_args(argv)
+    a.fn(a)
+
+
+if __name__ == "__main__":
+    main()
