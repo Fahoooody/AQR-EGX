@@ -71,7 +71,7 @@ other bounded work went to Sonnet. Per-worker token breakdowns are in `docs/IMPL
 | Role | Kind | Implemented in | Status |
 |---|---|---|---|
 | Director | deterministic scheduler | `pipeline.run_daily` (idempotent run ids, stage guards, budgets, partial results), `pipeline.paper_step`, `cli.cmd_scheduled`, `ops/selfcheck.py` | implemented, tested |
-| Source Scout | deterministic collection; AI optional | `ingest/sources.py` (registry), `discovery/` (adapters, queue, dedupe, provenance), `news.ingest_document` | implemented on fixtures; live collection validated only for GitHub named-repo watch; other adapters **pending local validation** |
+| Source Scout | deterministic collection; AI optional | `ingest/sources.py` (registry), `discovery/` (adapters, queue, dedupe, provenance), `news.ingest_document` | TESTED on fixtures (82 tests); live-validated only for `git.refs` (named-repo tags: Vibe-Trading, Qlib); GitHub REST and all other adapters **pending local validation** (egress-blocked here) |
 | News Evidence Analyst | AI optional, guarded | `agents/roles.analyse_news` (citations, cutoff, issuer link), `news.news_spans` | implemented, tested with the mock provider; **not evaluated on a labelled Arabic set** |
 | Fundamental Analyst | AI optional, guarded | `agents/roles.analyse_fundamentals` (verified facts with period/unit/currency only; numeric fidelity) | implemented, tested with mock; **blocked for real use**: no certified filings ingested |
 | Strategy Researcher | AI optional, guarded | `agents/roles.propose_hypotheses` (citation plus declarative-spec validation) → `research/registry.register_hypothesis` | implemented, tested with mock |
