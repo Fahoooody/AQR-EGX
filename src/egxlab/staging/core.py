@@ -52,6 +52,8 @@ class StagedSeries:
     licence: str | None = None
     source_url: str | None = None
     notes: list[str] = field(default_factory=list)
+    provider_actions: list[dict[str, Any]] = field(default_factory=list)   # provider-reported dividend/split events (never applied)
+    raw_verified: bool | None = None    # True only when the raw payload's sha256 was recomputed and matched
 
     @property
     def series_id(self) -> str:
