@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import math
 import traceback
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timezone
 from decimal import ROUND_FLOOR, Decimal
 from typing import Any
@@ -39,7 +39,7 @@ from egxlab import contracts as C
 from egxlab.contracts import content_hash, utcnow
 from egxlab.db.store import ReadOnlyStore, Store
 from egxlab.execution.replay import Order, ReplayParams, simulate
-from egxlab.execution.rules import RuleBook
+from egxlab.execution.rules import LAB_SCOPE, RuleBook, TradeContext
 from egxlab.features.ops import evaluate
 from egxlab.features.snapshots import build_panels
 from egxlab.features.spec import expr_from_formula, lookback
@@ -116,11 +116,12 @@ def _cutoff(s: date) -> datetime:
 
 
 def scaled_rulebook(rb: RuleBook, multiplier: float) -> RuleBook:
-    """Copy of ``rb`` with COMMISSION / EXCHANGE_FEE rate+min and TAX rates multiplied (cost stress).
+    """Copy of ``rb`` with every money/rate term of COMMISSION / EXCHANGE_FEE / TAX (rate, side rates,
+    fixed, min, max) multiplied (cost stress); fee level and refund policy unchanged.
     The stored rule versions are untouched; this is a local simulation assumption."""
     m = Decimal(str(multiplier))
-    keys = {C.RuleType.COMMISSION: ("rate", "min"), C.RuleType.EXCHANGE_FEE: ("rate", "min"),
-            C.RuleType.TAX: ("buy_rate", "sell_rate")}
+    fee_keys = ("rate", "buy_rate", "sell_rate", "fixed", "min", "max")
+    keys = {C.RuleType.COMMISSION: fee_keys, C.RuleType.EXCHANGE_FEE: fee_keys, C.RuleType.TAX: fee_keys}
     out = []
     for r in rb.rules:
         if r.rule_type in keys:
@@ -183,6 +184,15 @@ class _Context:
         self.actions = [a for a in store_ro.query(C.CorporateAction) if a.origin == self.origin]
         self._xs: dict[tuple[date, int], tuple[pd.Series, pd.Series, pd.Series]] = {}
         self._uni: dict[date, list[str]] = {}
+        self._tctx: dict[tuple[str, date], TradeContext] = {}
+
+    def trade_context(self, security_id: str, s: date) -> TradeContext:
+        """Rule applicability context: lab scope (EGX equities) + the security master's currency on ``s``."""
+        key = (security_id, s)
+        if key not in self._tctx:
+            v = master.version_on(self.store, security_id, s)
+            self._tctx[key] = LAB_SCOPE.with_(currency=v.currency if v is not None else None)
+        return self._tctx[key]
 
     def data_hash(self, end: date) -> str:
         df = self.bars[self.bars["session"] <= end]
@@ -284,7 +294,8 @@ def simulate_variant(ctx: _Context, p: dict[str, Any], end: date, cost_multiplie
                     sells.append(Order(f"{s}:{sec}:S", sec, "SELL", s, quantity=q))
         seg_days = cal[i + 1: seg_end + 1]
         seg_bars = bars[(bars["session"] >= s) & (bars["session"] <= cal[seg_end])]
-        res = simulate(sells + buys, seg_bars, rb, book, params)
+        res = simulate(sells + buys, seg_bars, rb, book,
+                       replace(params, context_for=lambda sec, s=s: ctx.trade_context(sec, s)))
         n_fills += len(res.fills)
         n_rej += len(res.rejections)
         rej_reasons += [r for _, r in res.rejections]

@@ -66,15 +66,21 @@ def test_real_mode_csv_route_and_verified_rule_gate(tmp_path):
 
     # UNVERIFIED rules are stored but still unusable; VERIFIED needs a primary source
     hdr = "rule_id,rule_type,scope,value_json,effective_from,effective_to,adopted_at,published_at,verification,primary_source,notes"
-    rule_rows = ['r_comm,COMMISSION,broker:test,"{""rate"": ""0.001""}",2026-01-01,,,,UNVERIFIED,,',
+    # (scopes carry no broker: the daily lane has no broker/plan in its context, so a broker-scoped rule blocks)
+    rule_rows = ['r_comm,COMMISSION,EGX,"{""rate"": ""0.001""}",2026-01-01,,,,UNVERIFIED,,',
                  'r_fee,EXCHANGE_FEE,EGX,"{""rate"": ""0""}",2026-01-01,,,,VERIFIED,,']        # VERIFIED w/o source -> quarantined
     rep = import_csv(s, _write(tmp_path / "rules.csv", hdr, rule_rows, "market_rules"))
     assert rep.counts.get("quarantined") == 1
     r2 = pipeline.run_daily(s, st, force_new_run=True)
     assert any(f.startswith("COST_RULES_UNKNOWN") for f in r2.report.body["coverage"]["flags"])
-    ok_rows = ['r_comm2,COMMISSION,broker:test,"{""rate"": ""0.001""}",2026-01-01,,,,VERIFIED,broker tariff doc #T-1,',
-               'r_fee2,EXCHANGE_FEE,EGX,"{""rate"": ""0""}",2026-01-01,,,,VERIFIED,test notice #N-1,',
-               'r_tax2,TAX,EGX,"{""buy_rate"": ""0"", ""sell_rate"": ""0""}",2026-01-01,,,,VERIFIED,test notice #N-2,']
+    # VERIFIED needs primary evidence (sha256 of an archived page); a bare document name is quarantined
+    rep = import_csv(s, _write(tmp_path / "rules1b.csv", hdr, ['r_comm1b,COMMISSION,EGX,"{""rate"": ""0.001""}",2026-01-01,,,,VERIFIED,broker tariff doc #T-1,'],
+                               "market_rules"))
+    assert rep.counts.get("quarantined") == 1
+    ev = " sha256:" + "ab" * 32 + " retrieved 2026-01-02T00:00:00+00:00 evidence:"
+    ok_rows = [f'r_comm2,COMMISSION,EGX,"{{""rate"": ""0.001""}}",2026-01-01,,,,VERIFIED,https://test.invalid/tariff{ev}e1,',
+               f'r_fee2,EXCHANGE_FEE,EGX,"{{""rate"": ""0""}}",2026-01-01,,,,VERIFIED,https://test.invalid/notice1{ev}e2,',
+               f'r_tax2,TAX,EGX,"{{""buy_rate"": ""0"", ""sell_rate"": ""0""}}",2026-01-01,,,,VERIFIED,https://test.invalid/notice2{ev}e3,']
     import_csv(s, _write(tmp_path / "rules2.csv", hdr, ok_rows, "market_rules"))
     r3 = pipeline.run_daily(s, st, force_new_run=True)
     assert not any(f.startswith("COST_RULES_UNKNOWN") for f in r3.report.body["coverage"]["flags"])

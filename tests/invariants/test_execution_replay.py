@@ -1,7 +1,8 @@
 """Next-eligible-session replay invariants, every number hand-calculated in comments.
 
 FIXTURE rules (labelled test values, not evidence of real EGX/broker terms):
-commission 0.1% (min 2.00), exchange fee 0.05%, tax buy 0 / sell 0.1%, lot 10, tick 0.01,
+commission 0.1% (min 2.00) per ORDER on cumulative notional, exchange fee 0.05% and tax buy 0 / sell 0.1%
+per EXECUTION (fee levels declared since order-level charging; see tests/invariants/test_fee_schedule.py), lot 10, tick 0.01,
 price limit +-20%, settlement 2 sessions; participation cap 10% unless stated.
 """
 from __future__ import annotations
@@ -31,8 +32,9 @@ def rule(rid, rt, value):
 
 
 def rules(commission="0.001", drop=()):
-    rs = [rule("c", R.COMMISSION, {"rate": commission, "min": "2"}), rule("x", R.EXCHANGE_FEE, {"rate": "0.0005"}),
-          rule("t", R.TAX, {"buy_rate": "0", "sell_rate": "0.001"}), rule("l", R.LOT_SIZE, {"lot": 10}),
+    rs = [rule("c", R.COMMISSION, {"level": "order", "rate": commission, "min": "2"}),
+          rule("x", R.EXCHANGE_FEE, {"level": "execution", "rate": "0.0005"}),
+          rule("t", R.TAX, {"level": "execution", "buy_rate": "0", "sell_rate": "0.001"}), rule("l", R.LOT_SIZE, {"lot": 10}),
           rule("k", R.TICK_SIZE, {"bands": [[None, "0.01"]]}), rule("p", R.PRICE_LIMIT, {"up": "0.2", "down": "0.2"}),
           rule("s", R.SETTLEMENT_LAG_SESSIONS, {"sessions": 2}), rule("m", R.MAX_PARTICIPATION, {"cap": "0.1"})]
     return [r for r in rs if r.rule_type not in drop]

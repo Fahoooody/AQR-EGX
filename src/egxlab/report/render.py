@@ -74,8 +74,10 @@ def to_markdown(r: dict[str, Any]) -> str:
                      f"assumptions: {n.get('assumptions')} [{srcs}]")
         ro = c.get("research_only")
         if ro:
+            prov = ro.get("sessions_behind_status") == "PROVISIONAL"
             L.append(f"- {ro['label']}: last staged session {ro['last_session']} (close {ro['last_close']}), "
-                     f"{ro['sessions_behind_expected']} session(s) behind expected {ro['expected_session']}")
+                     f"{ro['sessions_behind_expected']} session(s) behind expected {ro['expected_session']}"
+                     + (f" (PROVISIONAL count: {'; '.join(ro.get('provisional_reasons') or [])})" if prov else ""))
             for reason in ro["reasons"]:
                 L.append(f"  - blocked: {reason}")
         for f in c.get("coverage_flags", []):

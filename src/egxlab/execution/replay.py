@@ -11,22 +11,30 @@
   limited to ``available_cash`` (settled cash minus purchase obligations) including costs;
   sells are limited to shares held (no shorting). A remainder carries for ``carry_sessions``
   further calendar sessions, then expires (reported in ``rejections``).
-* Costs come from the RuleBook. In strict mode an unknown required cost rule (or lot / cap)
-  rejects the order with ``"unknown rule: <TYPE>"``; nothing fills at zero cost silently.
+* Costs come from the RuleBook via ``RuleBook.order_costs``: the fills of one order are one broker
+  order, so order-level fee components (e.g. a fixed brokerage per order) are charged once on the
+  cumulative executed notional and each fill books only its incremental attribution; execution-level
+  components are charged per fill. A remainder carried to a later session stays the same order unless
+  ``carry_is_new_order`` (a declared assumption either way: the owner's broker decides). Placement-
+  charged (refund-policy) components cannot be booked fill-by-fill and are treated as unknown.
+  In strict mode an unknown required cost rule (or lot / cap) rejects the order with
+  ``"unknown rule: <TYPE>"``; nothing fills at zero cost silently.
+* Rules are looked up for the order's :class:`TradeContext` (``context_for(security_id)`` or
+  ``context``); unknown applicability blocks like an unknown rule.
 * Daily OHLCV cannot prove an intraday fill at the open/close; these are modelled fills.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any, Literal, Sequence
+from typing import Any, Callable, Literal, Sequence
 
 import pandas as pd
 
 from egxlab import contracts as C
 from egxlab.contracts import utcnow
-from egxlab.execution.rules import COST_RULES, RuleBook, UnknownRule
+from egxlab.execution.rules import COST_RULES, LAB_SCOPE, OrderCostBreakdown, RuleBook, TradeContext, UnknownRule
 from egxlab.ledger.book import BookState
 
 ZERO = Decimal(0)
@@ -59,9 +67,12 @@ class ReplayParams:
     max_wait_sessions: int = 5
     carry_sessions: int = 0
     strict: bool = True
-    required_cost_rules: tuple[C.RuleType, ...] = COST_RULES
+    required_cost_rules: tuple[C.RuleType | str, ...] = COST_RULES
     origin: C.Origin = C.Origin.DEMO
     recorded_at: datetime | None = None
+    context: TradeContext = LAB_SCOPE                               # rule applicability context
+    context_for: Callable[[str], TradeContext] | None = None        # per-security context (overrides ``context``)
+    carry_is_new_order: bool = False                                # True: each session's fill is its own broker order
 
 
 @dataclass
@@ -82,6 +93,7 @@ class _Live:
     carry_left: int = 0
     last_reason: str = ""
     done: bool = False
+    executions: list[tuple[Decimal, Decimal, date]] = field(default_factory=list)
 
 
 def _d(x: Any) -> Decimal | None:
@@ -114,6 +126,18 @@ def simulate(orders: Sequence[Order], bars: pd.DataFrame, rulebook: RuleBook, bo
     calendar = sorted({s for (_, s) in rows})
     live = [_Live(o, o.quantity) for o in orders]
 
+    def ctx_of(o: Order) -> TradeContext:
+        return params.context_for(o.security_id) if params.context_for is not None else params.context
+
+    def order_costs(o: Order, prior: list[tuple[Decimal, Decimal, date]], q: Decimal, price: Decimal, s: date) -> OrderCostBreakdown:
+        oc = rulebook.order_costs(o.side, [*prior, (q, price, s)], ctx_of(o), strict=params.strict,
+                                  required=params.required_cost_rules)
+        placed = [x for x in oc.lines if x.kind == "placement"]
+        if placed:
+            raise UnknownRule(placed[0].rule_type, s, f"{placed[0].rule_id} charges at placement with a refund policy; "
+                              "not bookable fill-by-fill in replay")
+        return oc
+
     def ineligible(o: Order, s: date) -> str | None:
         bar = rows.get((o.security_id, s))
         if bar is None:
@@ -127,7 +151,7 @@ def simulate(orders: Sequence[Order], bars: pd.DataFrame, rulebook: RuleBook, bo
         if hi is not None and hi == lo:
             prev = [d for d in by_sec[o.security_id] if d < s]
             try:
-                rule = rulebook.get(C.RuleType.PRICE_LIMIT, s)
+                rule = rulebook.get(C.RuleType.PRICE_LIMIT, s, ctx_of(o))
             except UnknownRule as e:
                 unk(f"{e}: cannot test limit-lock of {o.security_id} on {s} (high == low)")
                 return None
@@ -137,7 +161,7 @@ def simulate(orders: Sequence[Order], bars: pd.DataFrame, rulebook: RuleBook, bo
                 return None
             tol = ZERO
             try:
-                tol = rulebook.tick(pc, s)
+                tol = rulebook.tick(pc, s, ctx_of(o))
             except UnknownRule:
                 unk(f"unknown rule: TICK_SIZE on {s}: limit-lock test uses the exact limit")
             up, down = Decimal(str(rule.value.get("up"))), Decimal(str(rule.value.get("down")))
@@ -145,13 +169,16 @@ def simulate(orders: Sequence[Order], bars: pd.DataFrame, rulebook: RuleBook, bo
                 return f"limit-locked {o.security_id} on {s} (high == low at price limit)"
         return None
 
-    def affordable(qmax: Decimal, price: Decimal, s: date) -> Decimal:
-        lot, avail = rulebook.lot(s), book.available_cash
+    def affordable(o: Order, prior: list[tuple[Decimal, Decimal, date]], qmax: Decimal, price: Decimal, s: date) -> Decimal:
+        lot, avail = rulebook.lot(s, ctx_of(o)), book.available_cash
         if avail <= 0:
             return ZERO
-        cost = lambda n: rulebook.costs("BUY", n * lot, price, s, strict=params.strict,  # noqa: E731
-                                        required=params.required_cost_rules).cash_out
+
+        def cost(n: int) -> Decimal:              # this fill's notional + its incremental fee attribution
+            return n * lot * price + order_costs(o, prior, n * lot, price, s).executions[-1].total
         lo, hi = 0, int(qmax / lot)
+        if hi <= 0:
+            return ZERO
         if cost(hi) <= avail:
             return hi * lot
         while lo < hi - 1:  # invariant: cost(lo) <= avail < cost(hi)
@@ -189,11 +216,13 @@ def simulate(orders: Sequence[Order], bars: pd.DataFrame, rulebook: RuleBook, bo
                 st.carry_left = params.carry_sessions
             bar = rows[(o.security_id, s)]
             price = _d(bar[params.price_basis])
+            cx = ctx_of(o)
+            prior = [] if params.carry_is_new_order else st.executions
             try:
-                lot = rulebook.lot(s)
-                cap = params.participation_cap if params.participation_cap is not None else rulebook.participation_cap(s)
+                lot = rulebook.lot(s, cx)
+                cap = params.participation_cap if params.participation_cap is not None else rulebook.participation_cap(s, cx)
                 if st.remaining is None:
-                    st.remaining = rulebook.round_lot(o.target_value / price, s)
+                    st.remaining = rulebook.round_lot(o.target_value / price, s, cx)
                     if st.remaining <= 0:
                         finish(st, f"target value {o.target_value} below one lot ({lot}) at {price}")
                         continue
@@ -205,21 +234,22 @@ def simulate(orders: Sequence[Order], bars: pd.DataFrame, rulebook: RuleBook, bo
                     if held <= 0:
                         finish(st, f"no {o.security_id} shares held (no shorting)")
                         continue
-                cap_qty = rulebook.round_lot(cap * _d(bar["volume"]), s)
+                cap_qty = rulebook.round_lot(cap * _d(bar["volume"]), s, cx)
                 q = min(st.remaining, cap_qty)
                 reason = f"participation cap {cap} x volume {_d(bar['volume'])} = {cap_qty} on {s}" if q < st.remaining else ""
                 if o.side == "BUY" and q > 0:
-                    qa = affordable(q, price, s)
+                    qa = affordable(o, prior, q, price, s)
                     if qa < q:
                         reason = f"available cash {book.available_cash} on {s} limits buy to {qa}"
                         q = qa
-                costs = rulebook.costs(o.side, q, price, s, strict=params.strict, required=params.required_cost_rules) if q > 0 else None
+                oc = order_costs(o, prior, q, price, s) if q > 0 else None
             except UnknownRule as e:
                 unk(str(e))
                 finish(st, f"unknown rule: {e.rule_type.value}")
                 continue
-            if costs is not None:
-                for u in costs.unknown:
+            if oc is not None:
+                costs = oc.executions[-1]
+                for u in oc.unknown:
                     unk(f"unknown rule: {u} on {s}: costed at zero (non-strict)")
                 sd, why_sd = book.settlement.settlement_date(s)
                 if sd is None:
@@ -230,9 +260,11 @@ def simulate(orders: Sequence[Order], bars: pd.DataFrame, rulebook: RuleBook, bo
                     event_date=s, recorded_at=rec_at, security_id=o.security_id, quantity=q, price=price, fees=costs.total,
                     settlement_date=sd, reference_id=o.order_id, origin=params.origin, entered_by="system:replay",
                     note=(f"simulated {params.price_basis} fill; commission={costs.commission} exchange_fee={costs.exchange_fee} "
-                          f"tax={costs.tax}; rules={','.join(costs.rule_ids)}"))
+                          f"tax={costs.tax}; order execution #{costs.index + 1} (order-level fees attributed incrementally); "
+                          f"rules={','.join(oc.rule_ids)}"))
                 book.apply(ev)
                 fills.append(ev)
+                st.executions = [*prior, (q, price, s)]
                 st.remaining -= q
             if st.remaining <= 0:
                 st.done = True

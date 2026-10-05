@@ -5,6 +5,8 @@ home = "data"            # relative to repo root, or absolute (e.g. "C:/EGXLab/d
 timezone = "Africa/Cairo"
 account_id = "main"
 risk_profile = "balanced"
+# broker = "thndr"         # optional: makes broker-scoped fee rules applicable (they still must be VERIFIED)
+# broker_plan = "standard" # optional: "standard" or "trader" per YOUR account schedule; leave unset if unsure (fees then block)
 
 [forecast]
 horizons = [5, 20, 60]

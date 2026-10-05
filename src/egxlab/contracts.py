@@ -16,12 +16,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from enum import Enum
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_serializer, model_validator
 
 SCHEMA_VERSION = "1.0.0"
 
@@ -286,7 +287,7 @@ class MarketRuleVersion(Record):
 
     rule_id: str
     rule_type: RuleType
-    scope: str                             # "EGX", "broker:<name>", "sim"
+    scope: str                             # ";"-separated key=value (see execution.rules.parse_scope); legacy "EGX", "broker:<name>", "sim"
     value: dict[str, Any]
     effective_from: date
     effective_to: date | None = None
@@ -296,6 +297,25 @@ class MarketRuleVersion(Record):
     observation_id: str | None = None      # primary-source evidence
     verification: Verification = Verification.UNVERIFIED
     notes: str | None = None
+    # "<url> sha256:<64 hex> retrieved <iso> evidence:<id>" as written by the rules evidence tooling.
+    # Omitted from the serialised payload when None so records stored before this field existed keep
+    # their content hash (idempotent re-import).
+    primary_source: str | None = None
+
+    @model_serializer(mode="wrap")
+    def _drop_absent_primary_source(self, handler: Any) -> Any:
+        data = handler(self)
+        if isinstance(data, dict) and data.get("primary_source") is None:
+            data.pop("primary_source", None)
+        return data
+
+    @property
+    def has_primary_evidence(self) -> bool:
+        """True when ``primary_source`` carries a sha256 digest of an archived primary page."""
+        return bool(self.primary_source) and PRIMARY_EVIDENCE_RE.search(self.primary_source or "") is not None
+
+
+PRIMARY_EVIDENCE_RE = re.compile(r"(?:^|\s)sha256:[0-9a-f]{64}(?=\s|$)")
 
 
 # --------------------------------------------------------------- features / research

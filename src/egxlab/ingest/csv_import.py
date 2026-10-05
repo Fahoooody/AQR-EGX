@@ -442,13 +442,19 @@ def _msg(e: Exception) -> str:
 
 # -------------------------------------------------------------------- market rules
 def _rule_verification(r: dict[str, str]) -> C.Verification:
-    """VERIFIED only when the row names its primary source (FRA/EGX/MCDR notice or the broker's tariff)."""
+    """VERIFIED only when the row carries primary evidence: ``primary_source`` written by the rules evidence
+    tooling ("<url> sha256:<64 hex> retrieved <iso> evidence:<id>"). A bare document name is not evidence."""
     v = (r.get("verification") or "UNVERIFIED").strip().upper()
     if v not in ("VERIFIED", "UNVERIFIED"):
         raise _RowError("verification must be VERIFIED or UNVERIFIED")
-    if v == "VERIFIED" and not (r.get("primary_source") or "").strip():
+    src = (r.get("primary_source") or "").strip()
+    if v == "VERIFIED" and not src:
         raise _RowError("VERIFIED rule needs a primary_source (document id/URL of the FRA/EGX/MCDR notice or broker tariff)")
+    if v == "VERIFIED" and not C.PRIMARY_EVIDENCE_RE.search(src):
+        raise _RowError("VERIFIED rule needs primary evidence: primary_source must carry 'sha256:<64 hex>' of the archived "
+                        "primary page (as written by 'egxlab rules confirm')")
     return C.Verification(v)
+
 
 
 def _imp_rules(ctx: _Ctx, rows: list[tuple[int, dict[str, str]]]) -> None:
@@ -465,7 +471,7 @@ def _imp_rules(ctx: _Ctx, rows: list[tuple[int, dict[str, str]]]) -> None:
                 adopted_at=_date(r.get("adopted_at"), "adopted_at", fmt, required=False),
                 published_at=_date(r.get("published_at"), "published_at", fmt, required=False),
                 origin=ctx.prov.origin, observation_id=ctx.obs.observation_id, notes=r.get("notes") or None,
-                verification=_rule_verification(r))
+                verification=_rule_verification(r), primary_source=(r.get("primary_source") or "").strip() or None)
             ctx.rep.bump("inserted" if ctx.store.put(rule) else "unchanged")
         except IdempotencyConflict:
             ctx.quarantine("market_rule", "rule_id already stored with different content; publish a new rule version id", n, r)

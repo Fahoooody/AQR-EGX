@@ -33,7 +33,7 @@ from typing import Iterable, Mapping, Sequence
 
 from egxlab import contracts as C
 from egxlab.contracts import utcnow
-from egxlab.execution.rules import RuleBook, UnknownRule
+from egxlab.execution.rules import LAB_SCOPE, RuleBook, TradeContext, UnknownRule
 
 ZERO = Decimal(0)
 T = C.LedgerEventType
@@ -54,10 +54,11 @@ class SettlementPolicy:
 
     lag_rules: tuple[C.MarketRuleVersion, ...] = ()
     calendar: tuple[date, ...] = ()
+    context: TradeContext = LAB_SCOPE       # rule applicability context (unknown scoped attributes block)
 
     @classmethod
-    def from_rulebook(cls, rulebook: RuleBook, calendar: Iterable[date]) -> "SettlementPolicy":
-        return cls(tuple(rulebook.all_of(C.RuleType.SETTLEMENT_LAG_SESSIONS)), tuple(sorted(set(calendar))))
+    def from_rulebook(cls, rulebook: RuleBook, calendar: Iterable[date], context: TradeContext | None = None) -> "SettlementPolicy":
+        return cls(tuple(rulebook.all_of(C.RuleType.SETTLEMENT_LAG_SESSIONS)), tuple(sorted(set(calendar))), context or LAB_SCOPE)
 
     @classmethod
     def unknown(cls) -> "SettlementPolicy":
@@ -66,7 +67,7 @@ class SettlementPolicy:
     def settlement_date(self, trade_date: date) -> tuple[date | None, str | None]:
         try:
             rule = RuleBook(list(self.lag_rules), allow_origins=frozenset(C.Origin)).get(
-                C.RuleType.SETTLEMENT_LAG_SESSIONS, trade_date)
+                C.RuleType.SETTLEMENT_LAG_SESSIONS, trade_date, self.context)
         except UnknownRule as e:
             return None, str(e)
         lag = int(rule.value.get("sessions", rule.value.get("lag")))

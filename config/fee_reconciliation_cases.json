@@ -1,0 +1,27 @@
+{
+  "_note": "Published fee examples used to reconcile the fee-schedule rows in config/market_rules_public.csv (egxlab.execution.rules.reconcile). A case is evidence about the TOTAL only; it never tunes a rate. RECONCILED requires every required component to be known and a zero residual.",
+  "cases": [
+    {
+      "case_id": "thndr-order-fees-egp5000-single-execution",
+      "broker": "thndr",
+      "plan": null,
+      "plan_note": "The order-fees article's example does not state a subscription plan in what the owner reported; a reconciliation must supply the plan explicitly (plan=None blocks the brokerage component).",
+      "side": "BUY",
+      "side_note": "Owner reports a single-execution example; the side is not recorded here. Stamp-duty candidate rates are equal per side (0.05%), so BUY and SELL compute the same.",
+      "on_date": "2026-10-05",
+      "on_date_note": "observation date; the example's own date is not known",
+      "executions": [{"quantity": "100", "price": "50.00"}],
+      "executions_note": "Any decomposition of the EGP 5,000 notional into one execution; 100 x 50.00 is a stand-in, not from the page.",
+      "notional": "5000.00",
+      "currency": "EGP",
+      "expected_total": "11.75",
+      "expected_includes": ["brokerage", "stamp_duty"],
+      "components_listed_on_page": ["brokerage", "EGX", "MCDR", "FRA", "risk_insurance", "stamp_duty"],
+      "required_components": ["COMMISSION:brokerage", "TAX", "EXCHANGE_FEE:EGX", "EXCHANGE_FEE:MCDR", "EXCHANGE_FEE:FRA", "EXCHANGE_FEE:risk_insurance"],
+      "required_note": "Components the page lists (owner report) mapped to RuleBook component labels; IPF (search snippets) is computed if present but is not on the owner's list, and may or may not be the page's 'risk insurance'.",
+      "source_url": "https://support.thndr.app/en/articles/638558-thndr-order-fees",
+      "status": "owner-reported from the primary page; page not archived in this environment",
+      "level_facts_owner_reported": {"brokerage": "per ORDER", "FRA": "per individual EXECUTION"}
+    }
+  ]
+}

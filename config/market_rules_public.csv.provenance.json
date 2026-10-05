@@ -9,5 +9,5 @@
   "retention_basis": "public regulator/broker pages; facts with citations",
   "default_currency": "EGP",
   "date_format": null,
-  "notes": "No primary page was fetched; every rule is UNVERIFIED and will not be used in real mode until the owner confirms against the primary documents."
+  "notes": "No primary page was fetched; every rule is UNVERIFIED and will not be used in real mode until the owner confirms against the primary documents (egxlab rules confirm writes a '-verified' row whose primary_source carries the sha256 of the archived page; the RuleBook refuses REAL rules without it). Column effective_from_basis: 'stated' = a published effective date, 'placeholder' = research/observation date. Fee components FRA and risk insurance (listed on the Thndr order-fees article per the owner) have NO rows: their rates were not obtainable, so any calculation requiring them blocks. Thndr Trader brokerage is recorded as two contradictory interpretations (AmbiguousRule by design). See docs/research/market_rules_and_fees.md."
 }

@@ -39,6 +39,8 @@ class Settings:
     min_history_sessions: int = 120        # minimum history for an empirical forecast
     account_id: str = "main"
     risk_profile: str = "balanced"
+    broker: str | None = None              # e.g. "thndr"; unknown -> broker-scoped rules block
+    broker_plan: str | None = None         # e.g. "standard" / "trader"; from the owner's account schedule, never guessed
     ai: AIConfig = field(default_factory=AIConfig)
     raw: dict[str, Any] = field(default_factory=dict)
 
@@ -80,6 +82,8 @@ def load_settings(path: str | os.PathLike | None = None, **overrides: Any) -> Se
         min_history_sessions=raw.get("forecast", {}).get("min_history_sessions", 120),
         account_id=app.get("account_id", "main"),
         risk_profile=app.get("risk_profile", "balanced"),
+        broker=app.get("broker") or None,
+        broker_plan=app.get("broker_plan") or None,
         ai=ai,
         raw=raw,
     )

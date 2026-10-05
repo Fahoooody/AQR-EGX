@@ -34,7 +34,7 @@ from egxlab.agents.roles import analyse_news, write_narrative
 from egxlab.config import Settings
 from egxlab.contracts import canonical_json, content_hash, utcnow
 from egxlab.db.store import Store
-from egxlab.execution.rules import RuleBook, UnknownRule
+from egxlab.execution.rules import LAB_SCOPE, RuleBook, TradeContext, UnknownRule
 from egxlab.features.baseline import baseline_feature_set
 from egxlab.features.ops import evaluate
 from egxlab.features.snapshots import build_panels, compute_snapshots
@@ -90,9 +90,18 @@ def origins_for(mode: str) -> set[C.Origin]:
 def rulebook_for(store: Store, mode: str) -> RuleBook:
     rules = store.query(C.MarketRuleVersion)
     allow = {C.Origin.FIXTURE, C.Origin.DEMO} if mode == "demo" else {C.Origin.REAL}
-    # Real mode: only rules whose primary-source evidence was verified; unknown rules block dependent claims.
-    usable = [r for r in rules if r.origin in allow and (mode == "demo" or r.verification == C.Verification.VERIFIED)]
-    return RuleBook(usable, allow_origins=frozenset(allow))
+    # The RuleBook itself enforces usability: REAL rules need VERIFIED + primary evidence (sha256), and a
+    # known-but-unverified version blocks rather than silently falling back. Unknown rules block dependent claims.
+    return RuleBook([r for r in rules if r.origin in allow], allow_origins=frozenset(allow))
+
+
+def trade_context(store: Store, security_id: str | None, on_date: date, settings: Settings | None = None) -> TradeContext:
+    """Rule applicability context from what is known: the lab scope (EGX equities), the security master's currency and,
+    when the owner configured them, broker and plan. Segment is not recorded anywhere yet, so segment-scoped rules block;
+    an unset broker or plan blocks rules scoped on them."""
+    v = master.version_on(store, security_id, on_date) if security_id else None
+    return LAB_SCOPE.with_(currency=v.currency if v is not None else None,
+                           broker=settings.broker if settings else None, plan=settings.broker_plan if settings else None)
 
 
 def _f(x: Any) -> float | None:
@@ -313,15 +322,22 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
     avail = None if book.unknown_settlement_out > 0 else book.available_cash
     equity = book.equity(prices) if prices or not held else None
 
+    ctx_cache: dict[str, TradeContext] = {}
+
+    def ctx_for(sec: str) -> TradeContext:
+        if sec not in ctx_cache:
+            ctx_cache[sec] = trade_context(store, sec, as_of, settings)
+        return ctx_cache[sec]
+
     def lot(sec: str, q: Decimal) -> Decimal:
         try:
-            return rb.round_lot(q, as_of)
+            return rb.round_lot(q, as_of, ctx_for(sec))
         except UnknownRule:
             return Decimal(0)
 
     def cost(side: str, sec: str, q: Decimal, px: Decimal) -> Decimal | None:
         try:
-            return rb.costs(side, q, px, as_of).total
+            return rb.costs(side, q, px, as_of, ctx_for(sec)).total
         except UnknownRule:
             return None
 
@@ -339,10 +355,14 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
     paper = None
     if approval is not None and targets is not None:
         paper = guarded("paper", lambda: paper_step(store, settings, approval, rb, settlement, bars, calendar, as_of, issued_at,
-                                                    targets, prices, adv_sh, profile, origin, lot, cost), None)
+                                                    targets, prices, adv_sh, profile, origin, lot, cost, context_for=ctx_for), None)
 
     try:
-        rt_cost = float((rb.costs("BUY", Decimal(1000), Decimal(10), as_of).total + rb.costs("SELL", Decimal(1000), Decimal(10), as_of).total) / Decimal(10000))
+        # one indicative single-execution round trip (1,000 x 10.00); currency only when the universe shares one
+        ccys = {ctx_for(s).currency for s in secs}
+        rt_ctx = LAB_SCOPE.with_(currency=ccys.pop() if len(ccys) == 1 else None)
+        rt_cost = float((rb.costs("BUY", Decimal(1000), Decimal(10), as_of, rt_ctx).total
+                         + rb.costs("SELL", Decimal(1000), Decimal(10), as_of, rt_ctx).total) / Decimal(10000))
     except UnknownRule as e:
         rt_cost = None
         flags.append(f"COST_RULES_UNKNOWN: {e}")
@@ -429,7 +449,9 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
                 "label": "RESEARCH_ONLY: not admitted, not a current or executable price",
                 "series": st["staged"]["series"], "last_session": st["staged"]["last_session"],
                 "last_close": st["staged"]["last_close"], "sessions_behind_expected": st["staged"]["sessions_behind"],
-                "expected_session": st["staged"]["expected_session"], "reasons": st["staged"]["reasons"]},
+                "expected_session": st["staged"]["expected_session"], "reasons": st["staged"]["reasons"],
+                "sessions_behind_status": st["staged"]["sessions_behind_status"],
+                "provisional_reasons": st["staged"]["provisional_reasons"]},
         })
     with store.tx():
         for r in risks:
@@ -561,6 +583,8 @@ def _staging_status(store: Store, secs: list[str], as_of: date, issued_at: datet
         bars = bars_of(store, d.best_series) if d.best_series else []
         out[d.isin] = {"admitted": d.admitted, "reasons": d.reasons, "series": d.best_series, "last_session": d.last_session,
                        "last_close": bars[-1]["close"] if bars else None, "sessions_behind": d.sessions_behind,
+                       "sessions_behind_status": "PROVISIONAL" if d.provisional else "CALENDAR_VERIFIED",
+                       "provisional_reasons": d.provisional,
                        "expected_session": cal.last_expected_completed_session(issued_at).isoformat()}
     return out
 
@@ -571,7 +595,7 @@ PAPER_CAPITAL = Decimal("1000000")
 
 def paper_step(store: Store, settings: Settings, approval: Any, rb: RuleBook, settlement: SettlementPolicy, bars: pd.DataFrame,
                calendar: list[date], as_of: date, issued_at: datetime, targets: list[str], prices: dict[str, Decimal],
-               adv_sh: dict[str, float], profile: C.RiskProfile, origin: C.Origin, lot, cost) -> dict[str, Any]:
+               adv_sh: dict[str, float], profile: C.RiskProfile, origin: C.Origin, lot, cost, context_for=None) -> dict[str, Any]:
     """Forward paper portfolio for the approved strategy: proposals issued at t fill only at later eligible sessions."""
     from egxlab.execution.replay import Order, ReplayParams, simulate
 
@@ -601,7 +625,8 @@ def paper_step(store: Store, settings: Settings, approval: Any, rb: RuleBook, se
         if orders:
             window = bars[(bars["session"] > last.as_of_session) & (bars["session"] <= as_of)]
             res = simulate(orders, pd.concat([bars[bars["session"] == last.as_of_session], window]), rb, start_book,
-                           ReplayParams(account_id=account, origin=origin, recorded_at=issued_at, max_wait_sessions=5))
+                           ReplayParams(account_id=account, origin=origin, recorded_at=issued_at, max_wait_sessions=5,
+                                        context_for=context_for))
             new = [f.model_copy(update={"reference_id": f.reference_id or None}) for f in res.fills]
             filled = writer.append_many(new)
             rejected = [f"{o.security_id}: {why}" for o, why in res.rejections]
@@ -642,7 +667,7 @@ def seed_demo_ledger(store: Store, account_id: str = "main") -> int:
             k -= 1                                   # last session with a traded close
         d = cal[k]
         p = Decimal(str(px.loc[d, sid])).quantize(Decimal("0.01"))
-        c = rb.costs("BUY", Decimal(q), p, d)
+        c = rb.costs("BUY", Decimal(q), p, d, trade_context(store, sid, d))
         sd, _ = pol.settlement_date(d)
         evs.append(C.LedgerEvent(event_id=f"demo:buy:{i}", lane=C.Lane.ACTUAL, account_id=account_id, event_type=C.LedgerEventType.BUY_FILL,
                                  event_date=d, recorded_at=now, security_id=sid, quantity=Decimal(q), price=p, fees=c.total,

@@ -82,7 +82,7 @@ def test_fixed_plus_rate_commission_is_additive():
     from egxlab.execution.rules import RuleBook
 
     def rule(rid, rt, v):
-        return C.MarketRuleVersion(rule_id=rid, rule_type=rt, scope="t", value=v, effective_from=date(2026, 1, 1),
+        return C.MarketRuleVersion(rule_id=rid, rule_type=rt, scope="market=EGX", value=v, effective_from=date(2026, 1, 1),
                                    origin=C.Origin.FIXTURE)
     rb = RuleBook([rule("c", C.RuleType.COMMISSION, {"rate": "0.001", "fixed": "2"}),
                    rule("e", C.RuleType.EXCHANGE_FEE, {"rate": "0"}), rule("t", C.RuleType.TAX, {"buy_rate": "0", "sell_rate": "0"})],
