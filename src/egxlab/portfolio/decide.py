@@ -58,7 +58,7 @@ def decide(*, held_shares: Decimal, in_target: bool | None, target_qty: Decimal 
     net = None if gross is None or round_trip_cost_rate is None else gross - round_trip_cost_rate
     exits = exit_conditions(held, forecast, strategy_label, profile, stale_after, events)
 
-    hard = [f for f in coverage_flags if f.startswith(("NO_PRICE", "STALE", "IDENTITY", "DELISTED", "SUSPENDED", "QUARANTINE"))]
+    hard = [f for f in coverage_flags if f.startswith(("NO_PRICE", "STALE", "IDENTITY", "DELISTED", "SUSPENDED", "QUARANTINE", "NOT_ADMITTED"))]
     if hard:
         why = "required coverage missing: " + ", ".join(hard)
         return Decision(C.Action.ABSTAIN, why + ("; held position — verify manually before acting" if held else ""), gross, net, exits)

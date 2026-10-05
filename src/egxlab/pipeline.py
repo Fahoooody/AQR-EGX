@@ -214,6 +214,14 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
                 store.put(s, id_field="snapshot_id")
     snap_by = {s.security_id: s for s in snaps}
 
+    # ---- staged (research-only) sources: admission status per ISIN, real lane only ------------------
+    staging_info: dict[str, dict[str, Any]] = {}
+    if mode == "real":
+        staging_info = guarded("staging", lambda: _staging_status(store, secs, as_of, issued_at), {}) or {}
+        if staging_info:
+            flags.append(f"STAGED_SOURCES: {sum(not v['admitted'] for v in staging_info.values())} of {len(staging_info)} "
+                         "securities have research-only staged data that is not admitted")
+
     # ---- per-security price state ---------------------------------------------------------------
     state: dict[str, dict[str, Any]] = {}
     for sid in secs:
@@ -237,7 +245,10 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
             f.append("SUSPENDED")
         if sid in snap_by:
             f.extend(f"FEATURE:{x}" for x in snap_by[sid].coverage_flags)
-        state[sid] = dict(version=v, price=price, last_session=last_session, flags=f, series=col)
+        staged = staging_info.get(v.isin) if (v is not None and v.isin) else None
+        if staged is not None and not staged["admitted"] and price is None:
+            f.append("NOT_ADMITTED: staged research-only data (" + "; ".join(staged["reasons"]) + ")")
+        state[sid] = dict(version=v, price=price, last_session=last_session, flags=f, series=col, staged=staged)
 
     # ---- forecasts ----------------------------------------------------------------------------
     forecasts: dict[str, dict[int, C.ForecastDistribution]] = {}
@@ -414,6 +425,11 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
                      "concentration": risk.concentration_weight, "vetoes": risk.vetoes, "events": risk.event_exposure},
             "proposed_qty_change": None if qchg is None else str(qchg),
             "exit_conditions": d.exit_conditions, "news": nitems or raw_news, "coverage_flags": st["flags"],
+            "research_only": None if not st.get("staged") else {
+                "label": "RESEARCH_ONLY: not admitted, not a current or executable price",
+                "series": st["staged"]["series"], "last_session": st["staged"]["last_session"],
+                "last_close": st["staged"]["last_close"], "sessions_behind_expected": st["staged"]["sessions_behind"],
+                "expected_session": st["staged"]["expected_session"], "reasons": st["staged"]["reasons"]},
         })
     with store.tx():
         for r in risks:
@@ -528,6 +544,25 @@ def verify_report(store: Store, report_id: str, json_path: Path | None = None) -
         if saved["numeric_hash"] != rep.numeric_hash or content_hash(numeric_view(saved["body"])) != rep.numeric_hash:
             problems.append("saved report file does not reproduce stored numbers")
     return problems
+
+
+def _staging_status(store: Store, secs: list[str], as_of: date, issued_at: datetime) -> dict[str, dict[str, Any]]:
+    """Admission decision per ISIN for securities with staged research data (empty if nothing is staged)."""
+    from egxlab.staging.core import EgxCalendar, admission_report, bars_of
+
+    if not store.conn.execute("SELECT 1 FROM staged_series LIMIT 1").fetchone():
+        return {}
+    isins = sorted({v.isin for sid in secs if (v := master.version_on(store, sid, as_of)) is not None and v.isin})
+    cal = EgxCalendar.load()
+    out = {}
+    for d in admission_report(store, isins, now=issued_at, calendar=cal):
+        if d.reasons == ["NO_STAGED_DATA"]:
+            continue
+        bars = bars_of(store, d.best_series) if d.best_series else []
+        out[d.isin] = {"admitted": d.admitted, "reasons": d.reasons, "series": d.best_series, "last_session": d.last_session,
+                       "last_close": bars[-1]["close"] if bars else None, "sessions_behind": d.sessions_behind,
+                       "expected_session": cal.last_expected_completed_session(issued_at).isoformat()}
+    return out
 
 
 # --------------------------------------------------------------------------- paper lane

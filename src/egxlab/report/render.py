@@ -72,6 +72,12 @@ def to_markdown(r: dict[str, Any]) -> str:
             srcs = ", ".join(s.get("url") or s.get("source") for s in n.get("sources", []))
             L.append(f"- News ({n.get('direction')}, {n.get('uncertainty')} uncertainty): {n.get('fact')} — mechanism: {n.get('mechanism')}; "
                      f"assumptions: {n.get('assumptions')} [{srcs}]")
+        ro = c.get("research_only")
+        if ro:
+            L.append(f"- {ro['label']}: last staged session {ro['last_session']} (close {ro['last_close']}), "
+                     f"{ro['sessions_behind_expected']} session(s) behind expected {ro['expected_session']}")
+            for r in ro["reasons"]:
+                L.append(f"  - blocked: {r}")
         for f in c.get("coverage_flags", []):
             L.append(f"- ⚠ {f}")
         L.append("")
