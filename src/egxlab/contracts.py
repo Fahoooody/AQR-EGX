@@ -1,0 +1,498 @@
+"""Typed integration contracts for EGX Quant Lab.
+
+Every module exchanges these records. Two time axes are kept apart throughout:
+
+* ``available_at`` - when the information was (or is claimed to have been) public.
+  Retrospective research may use it only when the source certifies it.
+* ``recorded_at`` - when *this system* first held the information. Decisions the
+  system actually issued (daily reports, forward forecasts) may only use records
+  with ``recorded_at <= decision time``; a late-discovered item can never be
+  backdated into a decision that was already made.
+
+Money and quantities use ``Decimal``. Records carry an ``origin`` so fixtures and demo
+records can never be mistaken for real evidence.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from enum import Enum
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+SCHEMA_VERSION = "1.0.0"
+
+
+# --------------------------------------------------------------------------- enums
+class Origin(str, Enum):
+    REAL = "REAL"          # from a real, identified source (not necessarily verified)
+    MANUAL = "MANUAL"      # entered by the owner (fills, cash, corrections)
+    FIXTURE = "FIXTURE"    # hand-built test record; never real evidence
+    DEMO = "DEMO"          # generated demo data; never real evidence
+
+
+class Verification(str, Enum):
+    VERIFIED = "VERIFIED"
+    UNVERIFIED = "UNVERIFIED"
+    QUARANTINED = "QUARANTINED"
+    SUPERSEDED = "SUPERSEDED"
+    REJECTED = "REJECTED"
+
+
+class Lane(str, Enum):
+    ACTUAL = "ACTUAL"      # owner's real, manually entered fills
+    PAPER = "PAPER"        # simulated forward paper portfolio
+    PROPOSAL = "PROPOSAL"  # unexecuted proposals (never affects holdings)
+
+
+class Action(str, Enum):
+    BUY = "BUY"
+    HOLD = "HOLD"
+    REDUCE = "REDUCE"
+    SELL = "SELL"
+    WATCH = "WATCH"
+    AVOID = "AVOID"
+    ABSTAIN = "ABSTAIN"    # required coverage missing; never forced to a label
+
+
+class ListingStatus(str, Enum):
+    LISTED = "LISTED"
+    SUSPENDED = "SUSPENDED"
+    DELISTED = "DELISTED"
+
+
+class CorporateActionType(str, Enum):
+    CASH_DIVIDEND = "CASH_DIVIDEND"
+    STOCK_SPLIT = "STOCK_SPLIT"          # ratio_new / ratio_old shares
+    BONUS_SHARES = "BONUS_SHARES"        # ratio_new / ratio_old shares (e.g. 1 free per 4 -> 5/4)
+    RIGHTS_ISSUE = "RIGHTS_ISSUE"
+    REVERSE_SPLIT = "REVERSE_SPLIT"
+    DELISTING = "DELISTING"
+    RENAME = "RENAME"
+
+
+class RuleType(str, Enum):
+    SETTLEMENT_LAG_SESSIONS = "SETTLEMENT_LAG_SESSIONS"
+    COMMISSION = "COMMISSION"            # value: {"rate": "0.001", "min": "0"}
+    EXCHANGE_FEE = "EXCHANGE_FEE"
+    TAX = "TAX"                          # value: {"buy_rate":..,"sell_rate":..}
+    TICK_SIZE = "TICK_SIZE"              # value: {"bands": [[upper_price, tick], ...]}
+    LOT_SIZE = "LOT_SIZE"                # value: {"lot": 1}
+    PRICE_LIMIT = "PRICE_LIMIT"          # value: {"up": "0.2", "down": "0.2"}
+    TRADING_CALENDAR = "TRADING_CALENDAR"
+    MAX_PARTICIPATION = "MAX_PARTICIPATION"  # simulation assumption, not a market rule
+
+
+class ForecastTarget(str, Enum):
+    PRICE = "PRICE"                      # future quoted close price
+    TOTAL_RETURN = "TOTAL_RETURN"        # simple total return incl. distributions
+    LOG_RETURN = "LOG_RETURN"            # price-only log return from anchor
+
+
+class EvidenceStatus(str, Enum):
+    BASELINE = "BASELINE"                # labelled transparent control
+    CANDIDATE = "CANDIDATE"              # research model, not approved
+    APPROVED = "APPROVED"                # owner-approved frozen version
+    UNSUPPORTED = "UNSUPPORTED"          # abstained
+
+
+class LedgerEventType(str, Enum):
+    CASH_DEPOSIT = "CASH_DEPOSIT"
+    CASH_WITHDRAWAL = "CASH_WITHDRAWAL"
+    BUY_FILL = "BUY_FILL"
+    SELL_FILL = "SELL_FILL"
+    FEE = "FEE"
+    DIVIDEND_ENTITLEMENT = "DIVIDEND_ENTITLEMENT"   # creates receivable at ex/record date
+    DIVIDEND_PAYMENT = "DIVIDEND_PAYMENT"           # receivable -> cash
+    SHARE_ADJUSTMENT = "SHARE_ADJUSTMENT"           # split/bonus/reverse split
+    RIGHTS_SUBSCRIPTION = "RIGHTS_SUBSCRIPTION"
+    SETTLEMENT_CONFIRMATION = "SETTLEMENT_CONFIRMATION"
+    CORRECTION = "CORRECTION"                       # reverses/supersedes a prior event
+    OPENING_POSITION = "OPENING_POSITION"
+
+
+class TrialStatus(str, Enum):
+    REGISTERED = "REGISTERED"
+    RUNNING = "RUNNING"
+    SUCCEEDED = "SUCCEEDED"
+    FAILED = "FAILED"            # ran, did not pass gates
+    ERROR = "ERROR"              # failed to build/run
+    ABANDONED = "ABANDONED"
+
+
+class HypothesisStatus(str, Enum):
+    QUEUED = "QUEUED"
+    FROZEN = "FROZEN"            # spec frozen, ready to evaluate
+    EVALUATING = "EVALUATING"
+    REJECTED = "REJECTED"
+    PROMOTION_CANDIDATE = "PROMOTION_CANDIDATE"
+    APPROVED = "APPROVED"
+    RETIRED = "RETIRED"
+
+
+# ------------------------------------------------------------------------- helpers
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def canonical_json(obj: Any) -> str:
+    """Deterministic JSON (sorted keys, Decimal/datetime as strings)."""
+
+    def default(o: Any) -> Any:
+        if isinstance(o, Decimal):
+            return str(o)
+        if isinstance(o, (datetime, date)):
+            return o.isoformat()
+        if isinstance(o, Enum):
+            return o.value
+        if isinstance(o, BaseModel):
+            return o.model_dump(mode="json")
+        raise TypeError(f"not serialisable: {type(o)}")
+
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), default=default, ensure_ascii=False)
+
+
+def content_hash(obj: Any) -> str:
+    data = obj if isinstance(obj, (bytes, bytearray)) else canonical_json(obj).encode("utf-8")
+    return hashlib.sha256(data).hexdigest()
+
+
+def _aware(v: datetime | None) -> datetime | None:
+    if v is not None and v.tzinfo is None:
+        raise ValueError("datetimes must be timezone-aware")
+    return v
+
+
+class Record(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid", use_enum_values=False)
+    schema_version: str = SCHEMA_VERSION
+
+    def digest(self) -> str:
+        return content_hash(self.model_dump(mode="json"))
+
+
+# ------------------------------------------------------------------- data / evidence
+class SourceObservation(Record):
+    observation_id: str
+    origin: Origin
+    source_id: str                         # registered source key, e.g. "egx.bulletin" / "csv:owner"
+    source_url: str | None = None
+    source_identity: str                   # publisher / file identity
+    published_at: datetime | None = None   # source publication time if known
+    fetched_at: datetime                   # when we observed it
+    effective_at: datetime | None = None   # when the fact takes effect, if different
+    source_timezone: str = "Africa/Cairo"
+    content_hash: str
+    parser_version: str
+    evidence_span: str | None = None       # short retained excerpt / row reference
+    retention_basis: str = "unspecified"   # terms/permission under which it is stored
+    response_status: int | None = None
+    supersedes: str | None = None
+    verification: Verification = Verification.UNVERIFIED
+    notes: str | None = None
+
+    _v1 = field_validator("published_at", "fetched_at", "effective_at")(lambda cls, v: _aware(v))
+
+
+class EvidenceClaim(Record):
+    claim_id: str
+    observation_id: str
+    origin: Origin
+    claim_type: Literal["price_bar", "corporate_action", "financial_fact", "news", "rule", "macro", "identity"]
+    security_id: str | None = None
+    issuer_id: str | None = None
+    period: str | None = None              # e.g. "2025-Q4", "2026-03-02"
+    metric: str | None = None
+    value: Decimal | str | None = None
+    unit: str | None = None                # "EGP", "shares", "EGP thousands", "%"
+    currency: str | None = None
+    available_at: datetime                 # public availability (source-certified or conservative)
+    recorded_at: datetime                  # first held by this system
+    evidence_span: str | None = None
+    verification: Verification = Verification.UNVERIFIED
+    supersedes: str | None = None
+
+    _v = field_validator("available_at", "recorded_at")(lambda cls, v: _aware(v))
+
+
+class SecurityVersion(Record):
+    """One dated version of a security's identity. Names resolve through these, not today's list."""
+
+    security_id: str                       # stable internal id, never reused
+    valid_from: date
+    valid_to: date | None = None           # exclusive; None = open
+    ticker: str
+    isin: str | None = None
+    name_en: str | None = None
+    name_ar: str | None = None
+    issuer_id: str | None = None
+    sector: str | None = None
+    currency: str = "EGP"
+    status: ListingStatus = ListingStatus.LISTED
+    origin: Origin
+    observation_id: str | None = None
+
+    @model_validator(mode="after")
+    def _range(self) -> "SecurityVersion":
+        if self.valid_to is not None and self.valid_to <= self.valid_from:
+            raise ValueError("valid_to must be after valid_from")
+        return self
+
+
+class CorporateAction(Record):
+    action_id: str
+    security_id: str
+    action_type: CorporateActionType
+    origin: Origin
+    announced_at: datetime | None = None
+    ex_date: date | None = None
+    record_date: date | None = None
+    payment_date: date | None = None
+    ratio_new: Decimal | None = None       # shares after per ratio_old shares before
+    ratio_old: Decimal | None = None
+    cash_per_share: Decimal | None = None
+    currency: str = "EGP"
+    subscription_price: Decimal | None = None
+    observation_id: str | None = None
+    verification: Verification = Verification.UNVERIFIED
+
+    @model_validator(mode="after")
+    def _shape(self) -> "CorporateAction":
+        t = self.action_type
+        if t == CorporateActionType.CASH_DIVIDEND and (self.cash_per_share is None or self.ex_date is None):
+            raise ValueError("cash dividend needs cash_per_share and ex_date")
+        if t in (CorporateActionType.STOCK_SPLIT, CorporateActionType.BONUS_SHARES, CorporateActionType.REVERSE_SPLIT):
+            if not self.ratio_new or not self.ratio_old or self.ex_date is None:
+                raise ValueError("share adjustment needs ratio_new, ratio_old and ex_date")
+        return self
+
+    @property
+    def share_factor(self) -> Decimal:
+        if self.ratio_new and self.ratio_old:
+            return self.ratio_new / self.ratio_old
+        return Decimal(1)
+
+
+class MarketRuleVersion(Record):
+    """A versioned market or broker rule. Unknown rules block dependent claims."""
+
+    rule_id: str
+    rule_type: RuleType
+    scope: str                             # "EGX", "broker:<name>", "sim"
+    value: dict[str, Any]
+    effective_from: date
+    effective_to: date | None = None
+    adopted_at: date | None = None
+    published_at: date | None = None
+    origin: Origin
+    observation_id: str | None = None      # primary-source evidence
+    verification: Verification = Verification.UNVERIFIED
+    notes: str | None = None
+
+
+# --------------------------------------------------------------- features / research
+class FeatureSnapshot(Record):
+    snapshot_id: str
+    feature_set: str                       # e.g. "baseline_v1"
+    feature_set_version: str
+    security_id: str
+    as_of_session: date                    # decision session (features use info up to its close)
+    knowledge_cutoff: datetime             # max time of information admitted
+    values: dict[str, float | None]
+    input_hash: str                        # hash of exact input rows used
+    origin: Origin
+    coverage_flags: list[str] = Field(default_factory=list)
+
+
+class Hypothesis(Record):
+    hypothesis_id: str
+    family: str                            # equivalent ideas share a family
+    parent_id: str | None = None
+    title: str
+    sources: list[str]                     # citations / urls / paper ids
+    rationale: str
+    universe: str                          # rule, e.g. "all_listed_asof; min_adv_egp=1e6"
+    inputs: list[str]                      # data fields available at decision time
+    formula: dict[str, Any]                # declarative factor spec (restricted interface)
+    horizon_sessions: int
+    rebalance: str
+    entry_exit: str
+    costs: str
+    constraints: str
+    benchmark: str
+    failure_conditions: str
+    trial_budget: int
+    status: HypothesisStatus = HypothesisStatus.QUEUED
+    created_at: datetime
+    created_by: str                        # role name or "owner"
+
+
+class TrialRecord(Record):
+    trial_id: str
+    hypothesis_id: str
+    family: str
+    trial_number: int                      # within family, counts all attempts incl. failures
+    config: dict[str, Any]
+    config_hash: str
+    code_revision: str
+    data_hash: str
+    universe_version: str
+    rule_versions: list[str]
+    seed: int
+    split_spec: dict[str, Any]
+    used_holdout: bool = False
+    status: TrialStatus
+    metrics: dict[str, float | None] = Field(default_factory=dict)
+    error: str | None = None
+    started_at: datetime
+    finished_at: datetime | None = None
+    origin: Origin
+
+
+# ------------------------------------------------------------- forecasts / decisions
+class ForecastDistribution(Record):
+    forecast_id: str
+    security_id: str
+    issued_at: datetime
+    info_cutoff: datetime
+    anchor_session: date                   # session whose close is the anchor
+    anchor_price: Decimal | None
+    target: ForecastTarget
+    horizon_sessions: int
+    model_id: str
+    model_config_hash: str
+    quantiles: dict[str, float]            # only quantiles the model actually supports, keys "q05".."q95"
+    mean: float | None = None              # explicitly defined conditional mean, optional
+    interval_label: str | None = None      # e.g. "central 90% predictive interval (empirical, n=480)"
+    evidence_status: EvidenceStatus
+    origin: Origin
+    abstain_reason: str | None = None
+    sample_size: int | None = None
+
+    @model_validator(mode="after")
+    def _q(self) -> "ForecastDistribution":
+        if self.evidence_status == EvidenceStatus.UNSUPPORTED:
+            if self.quantiles:
+                raise ValueError("abstained forecast may not carry quantiles")
+            if not self.abstain_reason:
+                raise ValueError("abstained forecast needs a reason")
+            return self
+        qs = sorted((float(k[1:]) / 100, v) for k, v in self.quantiles.items())
+        for (_, a), (_, b) in zip(qs, qs[1:]):
+            if b < a:
+                raise ValueError("quantiles must be non-decreasing")
+        if self.info_cutoff > self.issued_at:
+            raise ValueError("info_cutoff after issue time")
+        return self
+
+
+class ProposedPosition(Record):
+    security_id: str
+    current_qty: Decimal
+    target_qty: Decimal
+    est_price: Decimal | None
+    est_value: Decimal | None
+    est_cost: Decimal | None
+    reason: str
+
+
+class PortfolioProposal(Record):
+    proposal_id: str
+    as_of_session: date
+    lane: Lane = Lane.PROPOSAL
+    profile_id: str
+    profile_version: str
+    method: str                            # "capped_equal_weight_v1"
+    positions: list[ProposedPosition]
+    cash_available: Decimal | None
+    cash_reserve: Decimal
+    constraints_applied: list[str]
+    blocked: list[str] = Field(default_factory=list)   # reasons proposals could not be made
+    origin: Origin
+
+
+class RiskAssessment(Record):
+    assessment_id: str
+    as_of_session: date
+    security_id: str | None                # None = portfolio level
+    volatility_ann: float | None = None
+    downside_q05_20d: float | None = None
+    liquidity_days_to_exit: float | None = None
+    concentration_weight: float | None = None
+    event_exposure: list[str] = Field(default_factory=list)
+    data_quality_flags: list[str] = Field(default_factory=list)
+    vetoes: list[str] = Field(default_factory=list)   # deterministic constraint failures
+    risk_level: Literal["LOW", "MEDIUM", "HIGH", "UNKNOWN"] = "UNKNOWN"
+    origin: Origin
+
+
+class Recommendation(Record):
+    recommendation_id: str
+    report_id: str
+    as_of_session: date
+    security_id: str
+    action: Action
+    reason: str
+    forecast_ids: list[str] = Field(default_factory=list)
+    gross_opportunity: float | None = None   # median forecast return at primary horizon
+    net_opportunity: float | None = None     # after declared round-trip costs, None if costs unknown
+    risk_assessment_id: str | None = None
+    forecast_confidence: Literal["LOW", "MEDIUM", "HIGH", "NONE"] = "NONE"
+    proposed_qty_change: Decimal | None = None
+    exit_conditions: list[str] = Field(default_factory=list)
+    coverage_flags: list[str] = Field(default_factory=list)
+    origin: Origin
+
+
+class LedgerEvent(Record):
+    event_id: str                          # idempotency key (stable per submission)
+    lane: Lane
+    account_id: str
+    event_type: LedgerEventType
+    event_date: date                       # trade/ex/payment date
+    recorded_at: datetime
+    security_id: str | None = None
+    quantity: Decimal | None = None        # shares (positive)
+    price: Decimal | None = None
+    amount: Decimal | None = None          # cash amount (positive), currency below
+    fees: Decimal = Decimal("0")
+    currency: str = "EGP"
+    settlement_date: date | None = None
+    reference_id: str | None = None        # corporate action id / related event / correction target
+    note: str | None = None
+    origin: Origin
+    entered_by: str = "owner"
+
+    @model_validator(mode="after")
+    def _shape(self) -> "LedgerEvent":
+        t = self.event_type
+        if self.lane == Lane.PROPOSAL:
+            raise ValueError("proposals are not ledger events")
+        if t in (LedgerEventType.BUY_FILL, LedgerEventType.SELL_FILL):
+            if not self.security_id or not self.quantity or self.quantity <= 0 or self.price is None or self.price <= 0:
+                raise ValueError("fills need security_id, positive quantity and price")
+        if t in (LedgerEventType.CASH_DEPOSIT, LedgerEventType.CASH_WITHDRAWAL, LedgerEventType.FEE):
+            if self.amount is None or self.amount <= 0:
+                raise ValueError("cash events need positive amount")
+        if t == LedgerEventType.CORRECTION and not self.reference_id:
+            raise ValueError("correction must reference the corrected event")
+        if self.fees < 0:
+            raise ValueError("fees cannot be negative")
+        return self
+
+
+class RiskProfile(Record):
+    profile_id: str
+    version: str
+    label: str
+    max_positions: int
+    max_weight_per_name: Decimal
+    cash_reserve_pct: Decimal
+    max_participation_adv: Decimal          # share of 20d average volume per day
+    max_days_to_exit: Decimal
+    min_forecast_confidence: Literal["LOW", "MEDIUM", "HIGH"]
+    allow_new_buys: bool = True
+    notes: str = ""

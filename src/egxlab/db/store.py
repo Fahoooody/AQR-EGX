@@ -1,0 +1,265 @@
+"""Canonical SQLite store with a single controlled writer.
+
+* ``Store.open(path)`` opens read/write and applies migrations; it takes an exclusive
+  writer lock file so only one process writes canonical records at a time.
+* ``Store.open_readonly(path)`` is what research/candidate code receives: SQLite
+  ``mode=ro`` so any write raises.
+* Every ``put`` is idempotent: same id + same payload is a no-op, same id + different
+  payload raises ``IdempotencyConflict`` (corrections must be new records).
+* Ledger events form a SHA-256 hash chain. The chain is tamper-*evident* only relative
+  to checkpoints retained elsewhere (see ``ops.backup``), not administrator-proof.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Iterator, TypeVar
+
+from egxlab import contracts as C
+from egxlab.contracts import canonical_json, content_hash, utcnow
+
+GENESIS = "0" * 64
+MIGRATIONS = [Path(__file__).with_name("schema_001.sql")]
+
+T = TypeVar("T", bound=C.Record)
+
+
+class IdempotencyConflict(Exception):
+    pass
+
+
+class WriterLocked(Exception):
+    pass
+
+
+class ReadOnlyStore(Exception):
+    pass
+
+
+def _iso(v: Any) -> str | None:
+    if v is None:
+        return None
+    if isinstance(v, datetime):
+        return v.isoformat()
+    return str(v.isoformat() if hasattr(v, "isoformat") else v)
+
+
+class Store:
+    def __init__(self, conn: sqlite3.Connection, path: Path, writable: bool, lock_path: Path | None):
+        self.conn = conn
+        self.path = path
+        self.writable = writable
+        self._lock_path = lock_path
+
+    # ------------------------------------------------------------------ lifecycle
+    @classmethod
+    def open(cls, path: str | os.PathLike, *, take_lock: bool = True) -> "Store":
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lock_path = path.with_suffix(path.suffix + ".writer.lock")
+        if take_lock:
+            try:
+                fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                os.write(fd, str(os.getpid()).encode())
+                os.close(fd)
+            except FileExistsError:
+                pid = lock_path.read_text().strip() or "?"
+                if pid.isdigit() and not _pid_alive(int(pid)):
+                    lock_path.unlink(missing_ok=True)  # stale lock from a crashed writer
+                    return cls.open(path, take_lock=take_lock)
+                raise WriterLocked(f"another writer holds {lock_path} (pid {pid})")
+        conn = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("PRAGMA busy_timeout=5000")
+        store = cls(conn, path, True, lock_path if take_lock else None)
+        store.migrate()
+        return store
+
+    @classmethod
+    def open_readonly(cls, path: str | os.PathLike) -> "Store":
+        path = Path(path)
+        conn = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA query_only=ON")
+        return cls(conn, path, False, None)
+
+    def close(self) -> None:
+        try:
+            self.conn.close()
+        finally:
+            if self._lock_path is not None:
+                self._lock_path.unlink(missing_ok=True)
+                self._lock_path = None
+
+    def __enter__(self) -> "Store":
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        self.close()
+
+    def migrate(self) -> None:
+        self.conn.execute("CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)")
+        done = {r[0] for r in self.conn.execute("SELECT name FROM schema_migrations")}
+        for m in MIGRATIONS:
+            if m.name in done:
+                continue
+            # executescript manages its own transaction; record the migration afterwards.
+            self.conn.executescript(m.read_text(encoding="utf-8"))
+            self.conn.execute("INSERT INTO schema_migrations VALUES (?,?)", (m.name, utcnow().isoformat()))
+
+    @contextmanager
+    def tx(self) -> Iterator[sqlite3.Connection]:
+        self._require_writable()
+        self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            yield self.conn
+        except BaseException:
+            self.conn.execute("ROLLBACK")
+            raise
+        else:
+            self.conn.execute("COMMIT")
+
+    def _require_writable(self) -> None:
+        if not self.writable:
+            raise ReadOnlyStore("this store handle is read-only")
+
+    # -------------------------------------------------------------- generic docs
+    def put(self, rec: C.Record, *, id_field: str | None = None, as_of: Any = None) -> bool:
+        """Insert an append-only record. Returns True if newly written, False if identical exists."""
+        self._require_writable()
+        kind = type(rec).__name__
+        payload = rec.model_dump(mode="json")
+        rid = payload[id_field] if id_field else _default_id(rec, payload)
+        phash = content_hash(payload)
+        sec = payload.get("security_id")
+        if as_of is None:
+            as_of = payload.get("as_of_session") or payload.get("anchor_session") or payload.get("event_date")
+        row = self.conn.execute("SELECT payload_hash FROM docs WHERE kind=? AND id=?", (kind, rid)).fetchone()
+        if row is not None:
+            if row[0] == phash:
+                return False
+            raise IdempotencyConflict(f"{kind} {rid} already exists with different content")
+        self.conn.execute(
+            "INSERT INTO docs(kind,id,security_id,as_of,origin,payload,payload_hash,recorded_at) VALUES (?,?,?,?,?,?,?,?)",
+            (kind, rid, sec, _iso(as_of), payload.get("origin", "UNKNOWN"), canonical_json(payload), phash, utcnow().isoformat()),
+        )
+        return True
+
+    def get(self, cls: type[T], rid: str) -> T | None:
+        row = self.conn.execute("SELECT payload FROM docs WHERE kind=? AND id=?", (cls.__name__, rid)).fetchone()
+        return cls.model_validate_json(row[0]) if row else None
+
+    def query(self, cls: type[T], *, security_id: str | None = None, as_of: Any = None, where: str = "", params: tuple = ()) -> list[T]:
+        sql = "SELECT payload FROM docs WHERE kind=?"
+        args: list[Any] = [cls.__name__]
+        if security_id is not None:
+            sql += " AND security_id=?"
+            args.append(security_id)
+        if as_of is not None:
+            sql += " AND as_of=?"
+            args.append(_iso(as_of))
+        if where:
+            sql += " AND " + where
+            args.extend(params)
+        sql += " ORDER BY recorded_at, id"
+        return [cls.model_validate_json(r[0]) for r in self.conn.execute(sql, args)]
+
+    # ------------------------------------------------------------ observations
+    def put_observation(self, obs: C.SourceObservation) -> bool:
+        self._require_writable()
+        payload = obs.model_dump(mode="json")
+        row = self.conn.execute("SELECT payload FROM observations WHERE observation_id=?", (obs.observation_id,)).fetchone()
+        if row is not None:
+            if json.loads(row[0]) == payload:
+                return False
+            raise IdempotencyConflict(f"observation {obs.observation_id} differs")
+        self.conn.execute(
+            "INSERT INTO observations VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (obs.observation_id, obs.origin.value, obs.source_id, obs.source_url, _iso(obs.published_at), _iso(obs.fetched_at),
+             obs.content_hash, obs.parser_version, obs.verification.value, canonical_json(payload), utcnow().isoformat()),
+        )
+        return True
+
+    def get_observation(self, oid: str) -> C.SourceObservation | None:
+        row = self.conn.execute("SELECT payload FROM observations WHERE observation_id=?", (oid,)).fetchone()
+        return C.SourceObservation.model_validate_json(row[0]) if row else None
+
+    # ------------------------------------------------------------------ quarantine
+    def quarantine(self, kind: str, reason: str, payload: dict[str, Any], observation_id: str | None = None) -> str:
+        self._require_writable()
+        qid = "q_" + content_hash({"k": kind, "r": reason, "p": payload})[:20]
+        self.conn.execute(
+            "INSERT OR IGNORE INTO quarantine(quarantine_id,record_kind,observation_id,reason,payload,created_at) VALUES (?,?,?,?,?,?)",
+            (qid, kind, observation_id, reason, canonical_json(payload), utcnow().isoformat()),
+        )
+        return qid
+
+    def quarantined(self, unresolved_only: bool = True) -> list[dict[str, Any]]:
+        sql = "SELECT * FROM quarantine" + (" WHERE resolution IS NULL" if unresolved_only else "") + " ORDER BY created_at"
+        return [dict(r) for r in self.conn.execute(sql)]
+
+    # ------------------------------------------------------------------- runs/usage
+    def start_run(self, run_id: str, kind: str, as_of: Any = None) -> bool:
+        """Idempotent run registration. Returns False if the run already COMPLETED."""
+        self._require_writable()
+        row = self.conn.execute("SELECT status FROM runs WHERE run_id=?", (run_id,)).fetchone()
+        if row is not None:
+            return row[0] != "COMPLETE"
+        self.conn.execute("INSERT INTO runs(run_id,kind,as_of,status,started_at) VALUES (?,?,?,?,?)",
+                          (run_id, kind, _iso(as_of), "STARTED", utcnow().isoformat()))
+        return True
+
+    def finish_run(self, run_id: str, status: str, detail: dict[str, Any]) -> None:
+        self._require_writable()
+        self.conn.execute("UPDATE runs SET status=?, finished_at=?, detail=? WHERE run_id=?",
+                          (status, utcnow().isoformat(), canonical_json(detail), run_id))
+
+    def run(self, run_id: str) -> dict[str, Any] | None:
+        r = self.conn.execute("SELECT * FROM runs WHERE run_id=?", (run_id,)).fetchone()
+        return dict(r) if r else None
+
+    def record_usage(self, *, run_id: str | None, role: str, provider: str, model: str | None,
+                     input_tokens: int | None, output_tokens: int | None, cost_usd: str | None, status: str) -> None:
+        self._require_writable()
+        self.conn.execute(
+            "INSERT INTO usage(run_id,role,provider,model,input_tokens,output_tokens,cost_usd,status,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+            (run_id, role, provider, model, input_tokens, output_tokens, cost_usd, status, utcnow().isoformat()))
+
+
+def _default_id(rec: C.Record, payload: dict[str, Any]) -> str:
+    for k in payload:
+        if k.endswith("_id") and k not in ("security_id", "issuer_id", "observation_id", "hypothesis_id", "report_id", "profile_id", "account_id", "reference_id", "parent_id", "risk_assessment_id"):
+            return str(payload[k])
+    for k in ("hypothesis_id", "profile_id"):
+        if k in payload:
+            return str(payload[k]) + (f"@{payload['version']}" if k == "profile_id" and "version" in payload else "")
+    raise ValueError(f"cannot infer id for {type(rec).__name__}")
+
+
+def _pid_alive(pid: int) -> bool:
+    if pid == os.getpid():
+        return True
+    if os.name == "nt":
+        # os.kill on Windows terminates the process, so query it instead.
+        import ctypes
+
+        handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        code = ctypes.c_ulong()
+        ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+        ctypes.windll.kernel32.CloseHandle(handle)
+        return code.value == 259  # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
