@@ -1,0 +1,124 @@
+{
+ "started_at": "2026-10-05T15:20:30.046928+00:00",
+ "platform": "Linux-6.18.44-fc-v70-x86_64-with-glibc2.39",
+ "python": "3.11.15",
+ "git_commit": "a66c26a8b50c6ec8cb957094afc673db314053fd",
+ "checks": {
+  "environment": {
+   "status": "PASS",
+   "detail": {
+    "os": "Linux 6.18.44-fc-v70",
+    "machine": "x86_64",
+    "python": "3.11.15",
+    "logical_cpus": 4,
+    "ram_gb": 15.7,
+    "data_disk_free_gb": 20.8,
+    "gpu": "none detected",
+    "restic": "not installed"
+   },
+   "seconds": 0.0
+  },
+  "tests": {
+   "status": "PASS",
+   "detail": {
+    "suite": {
+     "returncode": 0,
+     "summary": "435 passed in 78.35s (0:01:18)",
+     "passed": 435,
+     "failed": 0
+    },
+    "invariants": {
+     "returncode": 0,
+     "summary": "126 passed, 309 deselected in 43.85s",
+     "passed": 126,
+     "failed": 0
+    }
+   },
+   "seconds": 125.1
+  },
+  "demo_daily": {
+   "status": "PASS",
+   "detail": {
+    "report": "rep_a3de0843b0f05e37bd68",
+    "status": "COMPLETE",
+    "cards": 8,
+    "paper_events": 9
+   },
+   "seconds": 7.7
+  },
+  "real_mode_empty": {
+   "status": "PASS",
+   "detail": {
+    "status": "COMPLETE",
+    "flags": [
+     "COST_RULES_UNKNOWN: unknown rule: COMMISSION on 2026-10-05 (no version effective on this date)",
+     "NO_REAL_PRICE_DATA: import certified data (docs/schemas/csv_import.md); no synthetic fallback"
+    ]
+   },
+   "seconds": 0.8
+  },
+  "dashboard": {
+   "status": "PASS",
+   "detail": {
+    "health": 200,
+    "index_bytes": 6463,
+    "startup_s": 1.0
+   },
+   "seconds": 1.4
+  },
+  "kill_and_recover": {
+   "status": "PASS",
+   "detail": {
+    "run_id_at_kill": "run_58fd02c1f886ef2b59c5",
+    "alive_at_kill": true,
+    "lock_present_after_kill": true,
+    "recovered_status": "COMPLETE",
+    "runs_after": [
+     [
+      "run_58fd02c1f886ef2b59c5",
+      "COMPLETE"
+     ]
+    ],
+    "reports_after": 1,
+    "report_run_ids": [
+     "run_58fd02c1f886ef2b59c5"
+    ],
+    "lock_present_after_recovery": false
+   },
+   "seconds": 2.7
+  },
+  "backup_restore": {
+   "status": "PASS",
+   "detail": {
+    "backup": "backup-20261005T152248134838Z",
+    "integrity": "ok",
+    "restic": "not configured (no independent encrypted destination; set RESTIC_REPOSITORY and RESTIC_PASSWORD_FILE)",
+    "report_reproduced": true,
+    "chain_ok": true
+   },
+   "seconds": 0.4
+  },
+  "scheduled_command": {
+   "status": "PASS",
+   "detail": {
+    "first": {
+     "report": "rep_f1175f5da93e5b98355e",
+     "status": "COMPLETE",
+     "reused": false
+    },
+    "rerun": {
+     "report": "rep_f1175f5da93e5b98355e",
+     "reused": true
+    },
+    "backups_after_rerun": 2
+   },
+   "seconds": 2.4
+  }
+ },
+ "finished_at": "2026-10-05T15:22:50.592206+00:00",
+ "verdict": "PASS",
+ "skipped": [],
+ "all_passed": true,
+ "tested_commit": "a66c26a8b50c6ec8cb957094afc673db314053fd",
+ "tested_commit_note": "self-check run on a clean checkout of this commit (independent-review fixes)"
+}

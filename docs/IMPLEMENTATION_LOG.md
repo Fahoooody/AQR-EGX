@@ -175,3 +175,13 @@ workers. No paid service was activated.
 - The engine defaulted to equities when no context is passed. This was kept as the declared lab scope. Broker and plan
   were added as owner settings that default to unset (blocking), so they are never assumed.
 - The stale "RuleBook ignores scope" note in the limit row was corrected.
+
+### Verification (review fixes)
+```
+git checkout a66c26a && uv sync --frozen --extra research
+targeted regression files (10)                   -> 114 passed
+uv run egxlab selfcheck --work <empty dir>       -> PASS 8/8, none skipped; suite 435 passed; invariants 126 passed
+                                                    (docs/evidence/selfcheck_linux_container_2026-10-05_review.json)
+uv run python scripts/real_sample/run_pilot_report.py data/pilot_raw/egx_data_pilot --out docs/evidence/pilot_real_report
+                                                 -> 5/5 ABSTAIN, 0/222 admitted, 11/11 raw payloads verified, 0 parse mismatches
+```
