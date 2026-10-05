@@ -157,6 +157,8 @@ def build_demo(store: Store, seed: int = 7, sessions: int = 420) -> DemoSummary:
     rules = [
         rule("rule_demo_settlement_v1", C.RuleType.SETTLEMENT_LAG_SESSIONS, {"sessions": 2}),
         rule("rule_demo_commission_v1", C.RuleType.COMMISSION, {"rate": "0.0015", "min": "5"}),
+        rule("rule_demo_exchange_fee_v1", C.RuleType.EXCHANGE_FEE, {"rate": "0.0002"}),
+        rule("rule_demo_tax_v1", C.RuleType.TAX, {"buy_rate": "0", "sell_rate": "0.0005"}),
         rule("rule_demo_tick_v1", C.RuleType.TICK_SIZE, {"bands": [["1000000000", "0.01"]]}),
         rule("rule_demo_lot_v1", C.RuleType.LOT_SIZE, {"lot": 1}),
         rule("rule_demo_participation_v1", C.RuleType.MAX_PARTICIPATION, {"cap": "0.10"}, scope="sim"),

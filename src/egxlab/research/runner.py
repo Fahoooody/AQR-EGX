@@ -1,0 +1,493 @@
+"""Research evaluation runner (Quant Evaluator role). See DR-006.
+
+``run_hypothesis`` turns a frozen :class:`~egxlab.contracts.Hypothesis` into TrialRecords:
+
+1. the declarative factor (``Hypothesis.formula = {"expr": ...}``) is validated by
+   ``features.spec`` - nothing is executed except whitelisted operators;
+2. every grid variant is simulated as a long-only top-k equal-weight strategy over the
+   research period. At each rebalance session the factor cross-section is computed from
+   ``bars_asof(cutoff = end of that session, Africa/Cairo)``; orders are filled by the
+   next-eligible-session replay (costs, participation cap, lots, settled cash); the
+   replayed Decimal book is marked to closes each session -> float daily net returns;
+3. each variant is recorded as a trial (SUCCEEDED, or ERROR with the exception text);
+4. a purged walk-forward selects, per fold, the variant with the best training Sharpe;
+   OOS returns are the concatenated test segments of the selected variants;
+5. promotion metrics (bootstrap CI, DSR with the family's full trial count, cost stress,
+   drawdown, turnover, participation) and gates are computed and recorded on one more
+   trial (SUCCEEDED if all gates pass, else FAILED);
+6. the optional final holdout is read through a ``HoldoutGuard``; accesses across runs are
+   counted from the family's trials (``used_holdout``), so a second look is visible.
+
+Reads go only through ``store_ro`` (may be ``Store.open_readonly``); TrialRecords are
+written only through ``writer`` via the registry.
+"""
+from __future__ import annotations
+
+import math
+import traceback
+from dataclasses import dataclass, field
+from datetime import date, datetime, time, timezone
+from decimal import ROUND_FLOOR, Decimal
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import numpy as np
+import pandas as pd
+from scipy import stats as sps
+
+from egxlab import contracts as C
+from egxlab.contracts import content_hash, utcnow
+from egxlab.db.store import ReadOnlyStore, Store
+from egxlab.execution.replay import Order, ReplayParams, simulate
+from egxlab.execution.rules import RuleBook
+from egxlab.features.ops import evaluate
+from egxlab.features.snapshots import build_panels
+from egxlab.features.spec import expr_from_formula, lookback
+from egxlab.identity import master
+from egxlab.ledger.book import BookState, SettlementPolicy, derive_corporate_action_events
+from egxlab.marketdata import bars_asof
+from egxlab.research import registry as REG
+from egxlab.research import stats as ST
+from egxlab.research.validation import HoldoutGuard, final_holdout, purged_walk_forward
+
+CAIRO = ZoneInfo("Africa/Cairo")
+ACCOUNT = "research"
+CA_EVENT_TYPES = (C.LedgerEventType.SHARE_ADJUSTMENT, C.LedgerEventType.DIVIDEND_ENTITLEMENT)
+
+DEFAULT_PARAMS: dict[str, Any] = {
+    "top_k": 3, "rebalance": 5, "min_adv_egp": 0.0, "liq_window": 20, "cash_buffer": 0.02,
+    "min_trade_frac": 0.005, "price_basis": "open",
+}
+DEFAULT_CONFIG: dict[str, Any] = {
+    "params": {}, "grid": [{}], "initial_cash": "1000000", "origin": "REAL", "knowledge": "recorded",
+    "allow_rule_origins": ["REAL"], "required_cost_rules": ["COMMISSION", "EXCHANGE_FEE", "TAX"],
+    "n_folds": 4, "min_train": 60, "label_horizon": 1, "embargo": 0, "holdout_sessions": 0,
+    "evaluate_holdout": False, "block_len": 10, "n_boot": 1000, "ci_level": 0.90, "cost_stress": 2.0,
+    "periods_per_year": 252,
+}
+
+
+@dataclass
+class RunOutcome:
+    hypothesis_id: str
+    family: str
+    trials: list[C.TrialRecord]                  # every trial written by this run, in order
+    selection: C.TrialRecord | None              # the walk-forward evaluation trial
+    metrics: dict[str, float | None]
+    gates: list[REG.GateResult]
+    oos_returns: pd.Series
+    holdout_accesses: list[dict[str, Any]]
+    notes: list[str] = field(default_factory=list)
+
+
+@dataclass
+class _Run:
+    params: dict[str, Any]
+    obs: list[date]              # observation sessions: return from obs[t] to the next session
+    ret: pd.Series               # indexed by obs session
+    turnover: pd.Series          # traded notional on the next session / equity at obs session
+    participation: pd.Series     # mean fill qty / bar volume on the next session (NaN: no fills)
+    n_fills: int
+    n_rejections: int
+    unknowns: list[str]
+    warnings: list[str]
+    rejections: list[str] = field(default_factory=list)
+
+    def rejection_summary(self, top: int = 3) -> list[str]:
+        cnt: dict[str, int] = {}
+        for r in self.rejections:
+            key = " ".join([w for w in r.split() if not any(c.isdigit() for c in w)][:4])
+            cnt[key] = cnt.get(key, 0) + 1
+        return [f"{n}x '{k} ...'" for k, n in sorted(cnt.items(), key=lambda kv: -kv[1])[:top]]
+
+
+# ----------------------------------------------------------------------- helpers
+def _finite(x: Any) -> float | None:
+    try:
+        v = float(x)
+    except (TypeError, ValueError):
+        return None
+    return v if math.isfinite(v) else None
+
+
+def _cutoff(s: date) -> datetime:
+    """Decision time: end of the session day in Cairo (after the close, before the next session)."""
+    return datetime.combine(s, time(23, 59, 59), tzinfo=CAIRO).astimezone(timezone.utc)
+
+
+def scaled_rulebook(rb: RuleBook, multiplier: float) -> RuleBook:
+    """Copy of ``rb`` with COMMISSION / EXCHANGE_FEE rate+min and TAX rates multiplied (cost stress).
+    The stored rule versions are untouched; this is a local simulation assumption."""
+    m = Decimal(str(multiplier))
+    keys = {C.RuleType.COMMISSION: ("rate", "min"), C.RuleType.EXCHANGE_FEE: ("rate", "min"),
+            C.RuleType.TAX: ("buy_rate", "sell_rate")}
+    out = []
+    for r in rb.rules:
+        if r.rule_type in keys:
+            v = dict(r.value)
+            for k in keys[r.rule_type]:
+                if k in v and v[k] is not None:
+                    v[k] = str(Decimal(str(v[k])) * m)
+            r = r.model_copy(update={"value": v, "rule_id": f"{r.rule_id}*x{multiplier}"})
+        out.append(r)
+    return RuleBook(out, allow_origins=rb.allow_origins)
+
+
+def _sharpe(r: np.ndarray) -> float | None:
+    r = r[~np.isnan(r)]
+    if len(r) < 2 or np.std(r, ddof=1) == 0:
+        return None
+    return float(np.mean(r) / np.std(r, ddof=1))
+
+
+def _max_dd(r: np.ndarray) -> float | None:
+    r = r[~np.isnan(r)]
+    if len(r) == 0:
+        return None
+    eq = np.concatenate([[1.0], np.cumprod(1 + r)])
+    return float(np.max(1 - eq / np.maximum.accumulate(eq)))
+
+
+def _expand_grid(config: dict[str, Any]) -> list[dict[str, Any]]:
+    base = {**DEFAULT_PARAMS, **config.get("params", {})}
+    return [{**base, **g} for g in (config.get("grid") or [{}])]
+
+
+def _check_params(p: dict[str, Any]) -> None:
+    for k in ("top_k", "rebalance", "liq_window"):
+        if not isinstance(p[k], int) or isinstance(p[k], bool) or p[k] < 1:
+            raise ValueError(f"param {k} must be a positive integer, got {p[k]!r}")
+    if not 0 <= float(p["cash_buffer"]) < 1:
+        raise ValueError("cash_buffer must be in [0, 1)")
+    if p["price_basis"] not in ("open", "close"):
+        raise ValueError("price_basis must be open or close")
+
+
+# ------------------------------------------------------------------- data context
+class _Context:
+    """Read-only data access for one run; the factor cache is shared across variants."""
+
+    def __init__(self, store_ro: Store, expr: dict, cfg: dict[str, Any]):
+        self.store, self.expr, self.cfg = store_ro, expr, cfg
+        self.origin = C.Origin(cfg["origin"])
+        self.knowledge = cfg["knowledge"]
+        self.lookback = lookback(expr)
+        self.bars = bars_asof(store_ro, None, knowledge=self.knowledge, origins=[self.origin])
+        if self.bars.empty:
+            raise ValueError(f"no {self.origin.value} bars in store")
+        self.calendar: list[date] = sorted(set(self.bars["session"]))
+        self.closes = self.bars.pivot(index="session", columns="security_id", values="close").sort_index()
+        self.marks = self.closes.ffill()                       # marking only: last known close
+        rules = [r for r in store_ro.query(C.MarketRuleVersion)]
+        self.rulebook = RuleBook(rules, allow_origins=frozenset(C.Origin(o) for o in cfg["allow_rule_origins"]))
+        self.actions = [a for a in store_ro.query(C.CorporateAction) if a.origin == self.origin]
+        self._xs: dict[tuple[date, int], tuple[pd.Series, pd.Series, pd.Series]] = {}
+        self._uni: dict[date, list[str]] = {}
+
+    def data_hash(self, end: date) -> str:
+        df = self.bars[self.bars["session"] <= end]
+        cols = ["security_id", "session", "open", "high", "low", "close", "volume", "version"]
+        return content_hash([[str(v) for v in row] for row in df[cols].itertuples(index=False, name=None)])
+
+    def rule_versions(self) -> list[str]:
+        return sorted(r.rule_id for r in self.rulebook.rules if r.origin in self.rulebook.allow_origins)
+
+    def universe(self, s: date) -> list[str]:
+        if s not in self._uni:
+            self._uni[s] = master.universe(self.store, s)
+        return self._uni[s]
+
+    def cross_section(self, s: date, liq_window: int) -> tuple[pd.Series, pd.Series, pd.Series]:
+        """(factor, median traded value over liq_window, volume at s) from data known at s's close."""
+        key = (s, liq_window)
+        if key not in self._xs:
+            i = self.calendar.index(s)
+            start = self.calendar[max(0, i - max(self.lookback, liq_window) - 1)]
+            df = bars_asof(self.store, _cutoff(s), knowledge=self.knowledge, origins=[self.origin], start=start, end=s)
+            panels = build_panels(df, s)
+            fac = evaluate(self.expr, panels, _validated=True).loc[s]
+            vt = panels["value_traded"].where(panels["value_traded"].notna(), panels["close"] * panels["volume"])
+            liq = vt.iloc[-liq_window:].median(skipna=True) if len(vt) >= liq_window else vt.median() * np.nan
+            self._xs[key] = (fac, liq, panels["volume"].loc[s])
+        return self._xs[key]
+
+
+# ------------------------------------------------------------------ strategy run
+def simulate_variant(ctx: _Context, p: dict[str, Any], end: date, cost_multiplier: float = 1.0) -> _Run:
+    """Top-k equal-weight long-only replay of one variant through ``end`` (inclusive)."""
+    _check_params(p)
+    cal = [d for d in ctx.calendar if d <= end]
+    s0 = max(ctx.lookback, p["liq_window"] - 1)
+    if s0 >= len(cal) - 2:
+        raise ValueError("not enough sessions after the factor/liquidity warm-up")
+    rb = ctx.rulebook if cost_multiplier == 1.0 else scaled_rulebook(ctx.rulebook, cost_multiplier)
+    policy = SettlementPolicy.from_rulebook(rb, cal)
+    bars = ctx.bars[ctx.bars["session"] <= end]
+    vol = bars.pivot(index="session", columns="security_id", values="volume")
+    params = ReplayParams(account_id=ACCOUNT, price_basis=p["price_basis"], max_wait_sessions=min(5, p["rebalance"]),
+                          carry_sessions=0, strict=True,
+                          required_cost_rules=tuple(C.RuleType(x) for x in ctx.cfg["required_cost_rules"]),
+                          origin=ctx.origin, recorded_at=_cutoff(cal[s0]))
+    dep = C.LedgerEvent(event_id=f"paper:{ACCOUNT}:deposit", lane=C.Lane.PAPER, account_id=ACCOUNT,
+                        event_type=C.LedgerEventType.CASH_DEPOSIT, event_date=cal[s0], recorded_at=_cutoff(cal[s0]),
+                        amount=Decimal(str(ctx.cfg["initial_cash"])), origin=ctx.origin, entered_by="system:research")
+    events: list[C.LedgerEvent] = [dep]
+    book = BookState(settlement=policy)
+    book.apply(dep)
+    book.advance(cal[s0])
+    equity = {cal[s0]: float(book.equity({}))}
+    notional = {d: 0.0 for d in cal}
+    part: dict[date, list[float]] = {}
+    n_fills = n_rej = 0
+    unknowns: list[str] = []
+    warnings: list[str] = []
+    rej_reasons: list[str] = []
+    rebal = list(range(s0, len(cal), p["rebalance"]))
+    k = p["top_k"]
+
+    def prices(d: date) -> dict[str, Decimal]:
+        row = ctx.marks.loc[d]
+        out = {}
+        for sec, q in book.shares.items():
+            if q and pd.notna(row.get(sec)):
+                out[sec] = Decimal(str(row[sec]))
+            elif q:
+                raise ValueError(f"no close ever observed for held {sec} by {d}")
+        return out
+
+    for j, i in enumerate(rebal):
+        s = cal[i]
+        seg_end = rebal[j + 1] if j + 1 < len(rebal) else len(cal) - 1
+        if seg_end <= i:
+            break
+        fac, liq, vol_s = ctx.cross_section(s, p["liq_window"])
+        uni = set(ctx.universe(s))
+        elig = [sec for sec in fac.index if sec in uni and np.isfinite(fac[sec]) and pd.notna(vol_s.get(sec))
+                and vol_s.get(sec, 0) > 0 and pd.notna(liq.get(sec)) and liq[sec] >= float(p["min_adv_egp"])]
+        ranked = sorted(elig, key=lambda x: (-float(fac[x]), x))[:k]
+        E = Decimal(str(equity[s]))
+        tgt = (E * Decimal(str(1 - float(p["cash_buffer"]))) / Decimal(k)) if ranked else Decimal(0)
+        px_s = ctx.closes.loc[s]
+        thr = E * Decimal(str(p["min_trade_frac"]))
+        sells, buys = [], []
+        for sec, q in sorted(book.shares.items()):
+            if q > 0 and sec not in ranked:
+                sells.append(Order(f"{s}:{sec}:S", sec, "SELL", s, quantity=q))
+        for sec in ranked:
+            px = Decimal(str(px_s[sec]))
+            diff = tgt - book.shares.get(sec, Decimal(0)) * px
+            if diff > thr:
+                buys.append(Order(f"{s}:{sec}:B", sec, "BUY", s, target_value=diff.quantize(Decimal("0.01"))))
+            elif diff < -thr:
+                q = (-diff / px).to_integral_value(rounding=ROUND_FLOOR)
+                if q > 0:
+                    sells.append(Order(f"{s}:{sec}:S", sec, "SELL", s, quantity=q))
+        seg_days = cal[i + 1: seg_end + 1]
+        seg_bars = bars[(bars["session"] >= s) & (bars["session"] <= cal[seg_end])]
+        res = simulate(sells + buys, seg_bars, rb, book, params)
+        n_fills += len(res.fills)
+        n_rej += len(res.rejections)
+        rej_reasons += [r for _, r in res.rejections]
+        unknowns += [u for u in res.unknowns if u not in unknowns]
+        events += res.fills
+        ca = derive_corporate_action_events([a for a in ctx.actions if a.ex_date and a.ex_date <= cal[seg_end]], events,
+                                            C.Lane.PAPER, ACCOUNT, allow_origins=(ctx.origin,), recorded_at=params.recorded_at)
+        events += ca
+        for d in seg_days:                         # incremental marking (same apply order as rebuild)
+            for e in [e for e in ca if e.event_date == d] + [e for e in res.fills if e.event_date == d]:
+                book.apply(e)
+                if e.event_type in (C.LedgerEventType.BUY_FILL, C.LedgerEventType.SELL_FILL):
+                    notional[d] += float(e.quantity * e.price)
+                    v = vol.at[d, e.security_id]
+                    part.setdefault(d, []).append(float(e.quantity) / float(v))
+            book.advance(d)
+            equity[d] = float(book.equity(prices(d)))
+        if not ca and {x: q for x, q in book.shares.items() if q} != {x: q for x, q in res.book.shares.items() if q}:
+            warnings.append(f"marking book differs from replay book after segment {s}")
+        stale = [sec for sec, q in book.shares.items() if q and pd.isna(ctx.closes.at[cal[seg_end], sec])]
+        if stale:
+            warnings.append(f"{cal[seg_end]}: held {stale} marked at last known close (no bar)")
+    warnings += [w for w in book.warnings] + [f"book error: {e}" for e in book.errors]
+    obs = cal[s0:]
+    eq = pd.Series(equity).reindex(obs)
+    ret = (eq.shift(-1) / eq - 1.0)
+    turn = pd.Series({d: notional[obs[t + 1]] / eq.iloc[t] if t + 1 < len(obs) else np.nan for t, d in enumerate(obs)})
+    pp = pd.Series({d: (np.mean(part[obs[t + 1]]) if t + 1 < len(obs) and obs[t + 1] in part else np.nan)
+                    for t, d in enumerate(obs)})
+    return _Run(p, obs, ret, turn, pp, n_fills, n_rej, unknowns, warnings, rej_reasons)
+
+
+def _run_metrics(r: np.ndarray, turn: np.ndarray, part: np.ndarray, ppy: int) -> dict[str, float | None]:
+    r = r[~np.isnan(r)]
+    sh = _sharpe(r)
+    return {"sessions": len(r), "net_mean": _finite(np.mean(r)) if len(r) else None,
+            "net_vol": _finite(np.std(r, ddof=1)) if len(r) > 1 else None, "sharpe": sh,
+            "sharpe_ann": None if sh is None else sh * math.sqrt(ppy), "max_drawdown": _max_dd(r),
+            "turnover_ann": _finite(np.nanmean(turn) * ppy) if np.isfinite(turn).any() else None,
+            "avg_participation": _finite(np.nanmean(part)) if np.isfinite(part).any() else None,
+            "max_participation": _finite(np.nanmax(part)) if np.isfinite(part).any() else None}
+
+
+# ------------------------------------------------------------------- the runner
+def run_hypothesis(store_ro: Store, writer: Store, hypothesis: C.Hypothesis, *, config: dict[str, Any], seed: int,
+                   code_revision: str, gate_spec: REG.GateSpec | None = None) -> RunOutcome:
+    if not writer.writable:
+        raise ReadOnlyStore("run_hypothesis needs a writable writer handle for TrialRecords")
+    cfg = {**DEFAULT_CONFIG, **config}
+    gate_spec = gate_spec or REG.GateSpec(gate_spec_id="default", origin=C.Origin(cfg["origin"]))
+    fam, hid = hypothesis.family, hypothesis.hypothesis_id
+    trials: list[C.TrialRecord] = []
+    notes: list[str] = []
+    origin = C.Origin(cfg["origin"])
+    pit = {"knowledge": cfg["knowledge"], "decision_cutoff": "23:59:59 Africa/Cairo of the rebalance session",
+           "fills": "next eligible session (execution.replay)",
+           "labelled_retrospective": cfg["knowledge"] == "available"}
+    common = dict(code_revision=code_revision, seed=seed, origin=origin)
+    ctx_box: dict[str, Any] = {"data_hash": "unavailable", "rules": [], "universe": "unavailable"}
+
+    def record(cfg_v: dict[str, Any], split: dict[str, Any], status: C.TrialStatus, metrics: dict[str, Any],
+               error: str | None, started: datetime, used_holdout: bool = False) -> C.TrialRecord:
+        n = REG.next_trial_number(writer, fam)
+        t = C.TrialRecord(trial_id=f"tr_{content_hash([fam, n, hid])[:24]}", hypothesis_id=hid, family=fam, trial_number=n,
+                          config=cfg_v, config_hash=content_hash(cfg_v), data_hash=ctx_box["data_hash"],
+                          universe_version=ctx_box["universe"], rule_versions=ctx_box["rules"], split_spec=split,
+                          used_holdout=used_holdout, status=status, metrics={k: _finite(v) for k, v in metrics.items()},
+                          error=error, started_at=started, finished_at=utcnow(), **common)
+        REG.record_trial(writer, t)
+        trials.append(t)
+        return t
+
+    def err(e: BaseException) -> str:
+        return f"{type(e).__name__}: {e}\n" + "".join(traceback.format_exception(e)[-3:])[-1500:]
+
+    started = utcnow()
+    run_cfg = {k: v for k, v in cfg.items() if k not in ("grid", "params")}
+    # ---- preconditions: frozen hypothesis, valid restricted spec, readable data
+    try:
+        status = REG.hypothesis_status(writer, hid) or REG.hypothesis_status(store_ro, hid) or hypothesis.status
+        if status not in (C.HypothesisStatus.FROZEN, C.HypothesisStatus.EVALUATING):
+            raise ValueError(f"hypothesis {hid} is {status.value}, not FROZEN")
+        expr = expr_from_formula(hypothesis.formula)
+        ctx = _Context(store_ro, expr, cfg)
+        if cfg["holdout_sessions"]:
+            research_cal, guard = final_holdout(ctx.calendar, int(cfg["holdout_sessions"]))
+        else:
+            research_cal, guard = list(ctx.calendar), None
+        research_end = research_cal[-1]
+        ctx_box.update(data_hash=ctx.data_hash(research_end), rules=ctx.rule_versions(),
+                       universe=f"identity.master.universe(LISTED)@rebalance; origin={origin.value}")
+    except Exception as e:  # noqa: BLE001 - every failure is recorded
+        t = record({"stage": "setup", **run_cfg, "formula": hypothesis.formula}, {"kind": "setup", **pit},
+                   C.TrialStatus.ERROR, {}, err(e), started)
+        return RunOutcome(hid, fam, trials, None, {}, [], pd.Series(dtype=float), [], [f"setup failed: {e}"])
+    split_full = {"kind": "full_research_period", "research": [research_cal[0].isoformat(), research_end.isoformat(),
+                                                               len(research_cal)], **pit}
+
+    # ---- every grid variant is a trial
+    runs: dict[int, _Run] = {}
+    variant_cfg: dict[int, dict[str, Any]] = {}
+    for gi, p in enumerate(_expand_grid(cfg)):
+        st = utcnow()
+        vcfg = {"stage": "variant", "variant": gi, "params": p, **run_cfg, "formula": hypothesis.formula}
+        variant_cfg[gi] = vcfg
+        try:
+            run = simulate_variant(ctx, p, research_end)
+            runs[gi] = run
+            m = _run_metrics(run.ret.to_numpy(float), run.turnover.to_numpy(float), run.participation.to_numpy(float),
+                             cfg["periods_per_year"])
+            m.update(n_fills=run.n_fills, n_rejections=run.n_rejections, n_unknown_rules=len(run.unknowns))
+            record(vcfg, split_full, C.TrialStatus.SUCCEEDED, m, None, st)
+            notes += [f"variant {gi}: {u}" for u in run.unknowns[:3]] + [f"variant {gi}: {w}" for w in run.warnings[:3]] \
+                + [f"variant {gi} rejections: {x}" for x in run.rejection_summary()]
+        except Exception as e:  # noqa: BLE001
+            record(vcfg, split_full, C.TrialStatus.ERROR, {}, err(e), st)
+            notes.append(f"variant {gi} ERROR: {type(e).__name__}: {e}")
+
+    # ---- walk-forward selection + promotion metrics (one more trial)
+    st = utcnow()
+    sel_cfg = {"stage": "walk_forward_selection", "variants": [variant_cfg[g]["params"] for g in sorted(variant_cfg)],
+               "selection_rule": "max training Sharpe per fold (ties: lowest variant index)", **run_cfg,
+               "formula": hypothesis.formula, "gate_spec": gate_spec.model_dump(mode="json")}
+    holdout_log: list[dict[str, Any]] = [{"trial_id": t.trial_id, "trial_number": t.trial_number, "prior": True}
+                                         for t in REG.family_trials(writer, fam) if t.used_holdout]
+    try:
+        if not runs:
+            raise RuntimeError("no variant ran successfully; nothing to select")
+        any_run = next(iter(runs.values()))
+        obs = any_run.obs
+        if any(r.obs != obs for r in runs.values()):
+            raise RuntimeError("variants have different observation calendars (warm-up differs); use one liq_window")
+        folds = purged_walk_forward(obs, int(cfg["label_horizon"]), int(cfg["n_folds"]), int(cfg["embargo"]),
+                                    int(cfg["min_train"]))
+        oos_idx, oos_sel, fold_specs = [], [], []
+        for f in folds:
+            tr = [obs[i] for i in f.train_idx]
+            scores = {g: _sharpe(r.ret.loc[tr].to_numpy(float)) for g, r in runs.items()}
+            best = max(sorted(scores), key=lambda g: (scores[g] if scores[g] is not None else -np.inf, -g))
+            te = [obs[i] for i in f.test_idx]
+            oos_idx += te
+            oos_sel += [best] * len(te)
+            fold_specs.append({**f.spec(), "selected_variant": best, "train_sharpe": scores[best]})
+        pick = lambda attr, sel_runs: np.array([getattr(sel_runs[g], attr).loc[d] for d, g in zip(oos_idx, oos_sel)],  # noqa: E731
+                                               dtype=float)
+        oos = pick("ret", runs)
+        m = _run_metrics(oos, pick("turnover", runs), pick("participation", runs), cfg["periods_per_year"])
+        m["oos_sessions"] = m.pop("sessions")
+        ci = ST.bootstrap_ci(oos[~np.isnan(oos)], "mean", block_len=cfg["block_len"], n_boot=cfg["n_boot"],
+                             level=cfg["ci_level"], seed=seed)
+        m.update(net_mean_ci_low=ci.lower, net_mean_ci_high=ci.upper)
+        # DSR with the family's full trial count (incl. errors and this trial) and variance of trial Sharpes
+        fam_trials = REG.family_trials(writer, fam)
+        trial_sr = [t.metrics.get("sharpe") for t in fam_trials if t.metrics.get("sharpe") is not None
+                    and t.config.get("stage") == "variant"]
+        n_trials = len(fam_trials) + 1
+        var_sr = float(np.var(trial_sr, ddof=1)) if len(trial_sr) > 1 else 0.0
+        clean = oos[~np.isnan(oos)]
+        if m["sharpe"] is not None:
+            d = ST.deflated_sharpe_ratio(m["sharpe"], len(clean), n_trials, var_sr, float(sps.skew(clean)),
+                                         float(sps.kurtosis(clean, fisher=False)))
+            m.update(dsr=d.dsr, dsr_sr0=d.sr0, oos_skew=d.skew, oos_kurtosis=d.kurtosis)
+        else:
+            m["dsr"] = None
+        m.update(n_trials_family=n_trials, var_trial_sharpes=var_sr, n_trial_sharpes=len(trial_sr))
+        # cost stress: re-run the selected variants with scaled cost rules
+        stress = {g: simulate_variant(ctx, runs[g].params, research_end, float(cfg["cost_stress"])) for g in set(oos_sel)}
+        s_oos = pick("ret", stress)
+        m["net_mean_2x_cost"] = _finite(np.nanmean(s_oos))
+        m["cost_stress_multiplier"] = float(cfg["cost_stress"])
+        # final holdout: at most one look; every look is recorded and counted family-wide
+        used = False
+        if guard is not None and cfg["evaluate_holdout"]:
+            final_g = oos_sel[-1]
+            ho_sessions = guard.access("research.runner", f"final holdout of {hid} variant {final_g}")
+            used = True
+            a = guard.log[-1]
+            holdout_log.append({"who": a.who, "purpose": a.purpose, "at": a.at.isoformat(), "prior": False})
+            full = simulate_variant(ctx, runs[final_g].params, ctx.calendar[-1])
+            ho = full.ret.reindex(list(ho_sessions)).to_numpy(float)
+            ho = ho[~np.isnan(ho)]
+            m.update(holdout_sessions=len(ho), holdout_net_mean=_finite(np.mean(ho)) if len(ho) else None,
+                     holdout_sharpe=_sharpe(ho))
+        m["holdout_accesses"] = len(holdout_log)
+        gates = REG.evaluate_gates(gate_spec, m, len(holdout_log))
+        m.update({f"gate_{g.name}": float(g.passed) for g in gates})
+        ok = all(g.passed for g in gates)
+        split = {"kind": "purged_walk_forward", "folds": fold_specs, "label_horizon": cfg["label_horizon"],
+                 "embargo": cfg["embargo"], "oos_concat": "test segments of the per-fold selected variant",
+                 "research": split_full["research"],
+                 "holdout": None if guard is None else {"n_sessions": guard.n_sessions, "accessed_this_run": used,
+                                                         "family_accesses": len(holdout_log)}, **pit}
+        if m.get("avg_participation") is not None:
+            notes.append(f"capacity: OOS fills used on average {m['avg_participation']:.2%} of session volume "
+                         f"(max {m['max_participation']:.2%}) at initial cash {cfg['initial_cash']}")
+        sel = record(sel_cfg, split, C.TrialStatus.SUCCEEDED if ok else C.TrialStatus.FAILED, m,
+                     None if ok else "gates failed: " + ", ".join(g.name for g in gates if not g.passed), st, used)
+        oos_series = pd.Series(oos, index=oos_idx, name="oos_net_return")
+        return RunOutcome(hid, fam, trials, sel, sel.metrics, gates, oos_series, holdout_log, notes)
+    except Exception as e:  # noqa: BLE001
+        sel = record(sel_cfg, {"kind": "purged_walk_forward", **pit}, C.TrialStatus.ERROR, {}, err(e), st)
+        return RunOutcome(hid, fam, trials, sel, {}, [], pd.Series(dtype=float), holdout_log,
+                          notes + [f"selection ERROR: {e}"])
+
+
+__all__ = ["run_hypothesis", "RunOutcome", "simulate_variant", "scaled_rulebook", "DEFAULT_CONFIG", "DEFAULT_PARAMS"]

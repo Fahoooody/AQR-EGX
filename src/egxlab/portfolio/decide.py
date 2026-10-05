@@ -28,9 +28,10 @@ class Decision:
 def forecast_confidence(n_mature: int, coverage_error: float | None) -> str:
     """Confidence comes from the model's own mature forward record, never from the forecast itself.
 
-    NONE: no mature forecasts. LOW: fewer than 30 mature, or coverage off by more than 10 points.
-    MEDIUM: at least 30 mature and the 90% interval coverage error is within 10 points.
-    HIGH: at least 100 mature and the coverage error is within 5 points.
+    ``n_mature`` is the *effective* number of independent matured outcomes (overlapping windows are
+    divided by the horizon by the caller). NONE: no mature forecasts. LOW: fewer than 30, or coverage
+    off by more than 10 points. MEDIUM: at least 30 and the coverage error is within 10 points.
+    HIGH: at least 100 and within 5 points.
     """
     if n_mature <= 0 or coverage_error is None:
         return "NONE" if n_mature <= 0 else "LOW"

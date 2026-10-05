@@ -76,6 +76,7 @@ class EvaluationResult:
     rows: pd.DataFrame                       # one row per scored forecast
     pinball_mean: dict[str, float] = field(default_factory=dict)
     coverage_90: dict[str, float] = field(default_factory=dict)
+    coverage_50: dict[str, float] = field(default_factory=dict)
     crps_mean: float | None = None
     excluded: list[tuple[str, str]] = field(default_factory=list)   # (forecast_id, reason)
 
@@ -137,6 +138,9 @@ def evaluate_mature(forecasts: Sequence[ForecastDistribution], realized: pd.Data
         if "q05" in f.quantiles and "q95" in f.quantiles:
             row["covered_90"] = float(f.quantiles["q05"] <= y <= f.quantiles["q95"])
             row["width_90"] = f.quantiles["q95"] - f.quantiles["q05"]
+        if "q25" in f.quantiles and "q75" in f.quantiles:
+            row["covered_50"] = float(f.quantiles["q25"] <= y <= f.quantiles["q75"])
+            row["width_50"] = f.quantiles["q75"] - f.quantiles["q25"]
         rows.append(row)
         counts["n_scored"] += 1
     df = pd.DataFrame(rows)
@@ -148,6 +152,10 @@ def evaluate_mature(forecasts: Sequence[ForecastDistribution], realized: pd.Data
             sub = df.dropna(subset=["covered_90"])
             res.coverage_90 = {"n": int(len(sub)), "coverage": float(sub["covered_90"].mean()),
                                "mean_width": float(sub["width_90"].mean())}
+        if "covered_50" in df:
+            sub = df.dropna(subset=["covered_50"])
+            res.coverage_50 = {"n": int(len(sub)), "coverage": float(sub["covered_50"].mean()),
+                               "mean_width": float(sub["width_50"].mean())}
     return res
 
 

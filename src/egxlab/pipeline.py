@@ -1,0 +1,600 @@
+"""Director: the daily-operation lane.
+
+dated evidence → approved features/models → portfolio and risk checks → source-backed report →
+owner's decision → manual fill ledger.
+
+Properties:
+* **Idempotent.** The run id is derived from (mode, session, profile, strategy). If a COMPLETE
+  run exists, its stored report is returned, and a retry neither duplicates records nor
+  re-issues forecasts.
+* **Knowledge-time safe.** Everything is read as of ``issued_at``, using the ``recorded`` clock.
+* **Recoverable.** Each stage is guarded. A failure becomes a coverage flag and the run ends
+  PARTIAL with whatever was produced. A provider outage or exhausted budget only removes
+  interpretation.
+* **Mode separation.** Real mode admits only REAL/MANUAL records and REAL rules, with no
+  synthetic fallback. Demo mode admits DEMO/FIXTURE records only, and every output is
+  labelled.
+"""
+from __future__ import annotations
+
+import json
+import traceback
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+from decimal import ROUND_DOWN, Decimal
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+
+from egxlab import contracts as C
+from egxlab.agents.providers import MockProvider, RunBudget, make_provider, ProviderUnavailable
+from egxlab.agents.roles import analyse_news, write_narrative
+from egxlab.config import Settings
+from egxlab.contracts import canonical_json, content_hash, utcnow
+from egxlab.db.store import Store
+from egxlab.execution.rules import RuleBook, UnknownRule
+from egxlab.features.baseline import baseline_feature_set
+from egxlab.features.ops import evaluate
+from egxlab.features.snapshots import build_panels, compute_snapshots
+from egxlab.forecast import baselines
+from egxlab.identity import master
+from egxlab.ledger import writer as lw
+from egxlab.ledger.book import BookState, SettlementPolicy, derive_corporate_action_events, rebuild
+from egxlab.marketdata import bars_asof
+from egxlab.news import news_spans
+from egxlab.portfolio.decide import SizingInput, capped_equal_weight, decide, forecast_confidence
+from egxlab.portfolio.risk import assess_security, load_profiles
+from egxlab.report.render import to_html, to_markdown
+from egxlab.research import registry
+from egxlab.research.scoring import evaluate_mature
+
+PRIMARY_MODEL = "baseline.empirical.v1"
+
+
+class DailyReport(C.Record):
+    report_id: str
+    run_id: str
+    as_of_session: date
+    issued_at: datetime
+    mode: str
+    origin: C.Origin
+    body: dict[str, Any]
+    numeric_hash: str
+
+
+@dataclass
+class RunResult:
+    report: DailyReport
+    status: str
+    reused: bool
+    paths: dict[str, Path]
+
+
+def origins_for(mode: str) -> set[C.Origin]:
+    return {C.Origin.DEMO, C.Origin.FIXTURE} if mode == "demo" else {C.Origin.REAL, C.Origin.MANUAL}
+
+
+def rulebook_for(store: Store, mode: str) -> RuleBook:
+    rules = store.query(C.MarketRuleVersion)
+    allow = {C.Origin.FIXTURE, C.Origin.DEMO} if mode == "demo" else {C.Origin.REAL}
+    return RuleBook([r for r in rules if r.origin in allow], allow_origins=frozenset(allow))
+
+
+def _f(x: Any) -> float | None:
+    if x is None:
+        return None
+    try:
+        v = float(x)
+    except (TypeError, ValueError):
+        return None
+    return None if v != v else v
+
+
+# --------------------------------------------------------------------------- run
+def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, issued_at: datetime | None = None,
+              mock: MockProvider | None = None, force_new_run: bool = False,
+              knowledge: str = "recorded") -> RunResult:
+    """``knowledge="available"`` (retrospective replay on the source-availability clock) is DEMO-only and labelled."""
+    mode = settings.mode
+    if knowledge not in ("recorded", "available"):
+        raise ValueError(knowledge)
+    if knowledge == "available" and mode != "demo":
+        raise ValueError("retrospective (available-clock) replay is not allowed in the real daily lane")
+    allowed = origins_for(mode)
+    profiles = load_profiles()
+    profile = profiles[settings.risk_profile]
+    bars_all = bars_asof(store, issued_at, knowledge=knowledge, origins=sorted(allowed, key=lambda o: o.value))
+    calendar = sorted(set(bars_all["session"])) if not bars_all.empty else []
+    if as_of is None:
+        if not calendar:
+            raise RuntimeError(f"no {mode} price data in the store; import data first (see docs/schemas/csv_import.md)")
+        as_of = calendar[-1]
+    approval = registry.active_approval(store, issued_at, origins=allowed)
+    strategy_label = None if approval is None else f"{approval.strategy_version}"
+    run_id = "run_" + content_hash(["daily", mode, as_of, profile.profile_id, profile.version, strategy_label]
+                                   + ([knowledge] if knowledge != "recorded" else []))[:20]
+    existing = store.run(run_id)
+    if existing and existing["status"] == "COMPLETE" and not force_new_run:
+        rep = store.query(DailyReport, where="json_extract(payload,'$.run_id')=?", params=(run_id,))[-1]
+        return RunResult(rep, "COMPLETE", True, _paths(settings, rep))
+    issued_at = issued_at or (datetime.fromisoformat(existing["started_at"]) if existing else utcnow())
+    with store.tx():
+        store.start_run(run_id, "daily_report", as_of)
+
+    flags: list[str] = []
+    stage_errors: list[str] = []
+    origin = C.Origin.DEMO if mode == "demo" else C.Origin.REAL
+
+    def guarded(name: str, fn, default=None):
+        try:
+            return fn()
+        except Exception as e:  # stage failure -> recoverable partial result
+            stage_errors.append(f"{name}: {type(e).__name__}: {e}")
+            flags.append(f"STAGE_FAILED:{name}")
+            (Path(settings.home) / "logs").mkdir(parents=True, exist_ok=True)
+            with (Path(settings.home) / "logs" / f"{run_id}.log").open("a", encoding="utf-8") as fh:
+                fh.write(traceback.format_exc())
+            return default
+
+    bars = bars_all[bars_all["session"] <= as_of] if not bars_all.empty else bars_all
+    if as_of not in calendar:
+        flags.append(f"AS_OF_NOT_A_SESSION:{as_of}")
+    pos = calendar.index(as_of) if as_of in calendar else len([d for d in calendar if d <= as_of]) - 1
+    universe = guarded("universe", lambda: master.universe(store, as_of), []) or []
+    rb = rulebook_for(store, mode)
+    settlement = SettlementPolicy.from_rulebook(rb, calendar)
+
+    # ---- ledger (actual lane) -----------------------------------------------------------------
+    def load_book() -> tuple[BookState, list[C.LedgerEvent]]:
+        evs = lw.events(store, C.Lane.ACTUAL, settings.account_id)
+        evs = [e for e in evs if e.origin in allowed | {C.Origin.MANUAL} and (knowledge == "available" or e.recorded_at <= issued_at)]
+        if mode == "real":
+            evs = [e for e in evs if e.origin in (C.Origin.REAL, C.Origin.MANUAL)]
+        actions = [a for a in store.query(C.CorporateAction) if a.origin in allowed]
+        auto = [a for a in actions if mode == "demo" or a.verification == C.Verification.VERIFIED]
+        derived = derive_corporate_action_events(auto, evs, C.Lane.ACTUAL, settings.account_id,
+                                                 allow_origins=allowed, recorded_at=issued_at)
+        derived = [d for d in derived if d.event_date <= as_of]
+        if derived:
+            lw.LedgerWriter(store).append_many(derived)
+            evs = evs + derived
+        pending_unverified = [a for a in actions if a not in auto]
+        for a in pending_unverified:
+            flags.append(f"CORPORATE_ACTION_UNVERIFIED:{a.security_id}:{a.action_type.value} (not applied; confirm manually)")
+        return rebuild(evs, as_of, settlement), evs
+
+    book, ledger_events = guarded("ledger", load_book, (BookState(settlement=settlement), []))
+    chain_ok, bad_seq = lw.verify_chain(store)
+    if not chain_ok:
+        flags.append(f"LEDGER_CHAIN_BROKEN_AT_SEQ:{bad_seq}")
+
+    held = {k: v for k, v in book.shares.items() if v != 0}
+    secs = sorted(set(universe) | set(held))
+    close_px = bars.pivot(index="session", columns="security_id", values="close").sort_index() if not bars.empty else pd.DataFrame()
+    vol_px = bars.pivot(index="session", columns="security_id", values="volume").sort_index() if not bars.empty else pd.DataFrame()
+    val_px = bars.pivot(index="session", columns="security_id", values="value_traded").sort_index() if not bars.empty else pd.DataFrame()
+
+    # ---- features -----------------------------------------------------------------------------
+    fs = baseline_feature_set()
+    snaps = guarded("features", lambda: compute_snapshots(store, as_of, issued_at, fs, origin, knowledge=knowledge), []) or []
+    if snaps:
+        with store.tx():
+            for s in snaps:
+                store.put(s, id_field="snapshot_id")
+    snap_by = {s.security_id: s for s in snaps}
+
+    # ---- per-security price state ---------------------------------------------------------------
+    state: dict[str, dict[str, Any]] = {}
+    for sid in secs:
+        v = master.version_on(store, sid, as_of)
+        col = close_px[sid].dropna() if sid in close_px else pd.Series(dtype=float)
+        last_session = col.index[-1] if len(col) else None
+        price = Decimal(str(col.iloc[-1])) if len(col) else None
+        lag = None if last_session is None else pos - calendar.index(last_session)
+        f = []
+        if price is None:
+            f.append("NO_PRICE")
+        elif lag is not None and lag > settings.stale_after_sessions:
+            f.append(f"STALE_PRICE:{lag}_sessions")
+        if v is None:
+            f.append("IDENTITY_UNRESOLVED_ON_DATE")
+        elif v.status == C.ListingStatus.DELISTED:
+            f.append("DELISTED")
+        elif v.status == C.ListingStatus.SUSPENDED:
+            f.append("SUSPENDED")
+        if sid in snap_by:
+            f.extend(f"FEATURE:{x}" for x in snap_by[sid].coverage_flags)
+        state[sid] = dict(version=v, price=price, last_session=last_session, flags=f, series=col)
+
+    # ---- forecasts ----------------------------------------------------------------------------
+    forecasts: dict[str, dict[int, C.ForecastDistribution]] = {}
+
+    def make_forecasts() -> None:
+        sess_upto = [d for d in calendar if d <= as_of]
+        for sid in secs:
+            st = state[sid]
+            forecasts[sid] = {}
+            for h in settings.horizons:
+                if st["price"] is None or any(x.startswith(("STALE", "NO_PRICE", "DELISTED")) for x in st["flags"]):
+                    continue
+                fc = baselines.empirical(st["series"], security_id=sid, anchor_session=as_of, horizon_sessions=h,
+                                         issued_at=issued_at, info_cutoff=issued_at, origin=origin,
+                                         min_history=settings.min_history_sessions, sessions=sess_upto)
+                forecasts[sid][h] = fc
+        with store.tx():
+            for per in forecasts.values():
+                for fc in per.values():
+                    store.put(fc, id_field="forecast_id")
+
+    guarded("forecasts", make_forecasts)
+
+    # ---- confidence from matured forward record -------------------------------------------------
+    def confidence_of() -> tuple[str, dict[str, Any]]:
+        past = [f for f in store.query(C.ForecastDistribution)
+                if f.model_id == PRIMARY_MODEL and f.horizon_sessions == settings.primary_horizon and f.origin in allowed
+                and f.issued_at < issued_at and f.anchor_session < as_of]
+        if not past:
+            return "NONE", {"n_scored": 0}
+        res = evaluate_mature(past, close_px, as_of, sessions=calendar)
+        h = settings.primary_horizon
+        for key, nominal in (("coverage_90", 0.90), ("coverage_50", 0.50)):
+            cov = getattr(res, key) or {}
+            n = int(cov.get("n", 0))
+            if n:
+                # daily forecasts with overlapping h-session windows are dependent: count ~n/h effective outcomes
+                n_eff = n // h
+                err = float(cov["coverage"]) - nominal
+                return forecast_confidence(n_eff, err), {"interval": key, "nominal": nominal, "n_scored": n, "n_effective": n_eff,
+                                                         "empirical_coverage": cov["coverage"], "counts": res.counts}
+        return "NONE", {"n_scored": 0, "counts": res.counts}
+
+    confidence, conf_detail = guarded("confidence", confidence_of, ("NONE", {"n_scored": 0}))
+
+    # ---- strategy selection (approved only) -------------------------------------------------
+    def select() -> list[str]:
+        spec = approval.strategy_spec
+        panels = build_panels(bars, as_of)
+        score = evaluate(spec["expr"], panels).loc[as_of] if as_of in panels["close"].index else pd.Series(dtype=float)
+        adv = evaluate(fs.features["adv_20"], panels).loc[as_of] if as_of in panels["close"].index else pd.Series(dtype=float)
+        elig = [s for s in universe if s in score.index and pd.notna(score[s])
+                and _f(adv.get(s)) is not None and adv[s] >= float(spec.get("min_adv_value", 0))
+                and not any(x.startswith(("STALE", "NO_PRICE", "DELISTED", "SUSPENDED")) for x in state[s]["flags"])]
+        return sorted(elig, key=lambda s: -float(score[s]))[: int(spec.get("top_k", 5))]
+
+    targets = guarded("strategy", select, None) if approval else None
+
+    # ---- sizing ---------------------------------------------------------------------------
+    prices = {s: st["price"] for s, st in state.items() if st["price"] is not None}
+    adv_sh = {s: float(vol_px[s].tail(20).fillna(0).mean()) if s in vol_px else 0.0 for s in secs}
+    avail = None if book.unknown_settlement_out > 0 else book.available_cash
+    equity = book.equity(prices) if prices or not held else None
+
+    def lot(sec: str, q: Decimal) -> Decimal:
+        try:
+            return rb.round_lot(q, as_of)
+        except UnknownRule:
+            return Decimal(0)
+
+    def cost(side: str, sec: str, q: Decimal, px: Decimal) -> Decimal | None:
+        try:
+            return rb.costs(side, q, px, as_of).total
+        except UnknownRule:
+            return None
+
+    proposal = None
+    if targets is not None and equity is not None:
+        proposal = guarded("proposal", lambda: capped_equal_weight(
+            SizingInput(equity=equity, available_cash=avail, prices=prices, held=held, adv_shares=adv_sh, targets=targets,
+                        lot=lot, cost=cost), profile, as_of=as_of,
+            proposal_id="prop_" + content_hash([run_id, issued_at.isoformat()])[:20],
+            method_label="capped_equal_weight_v1", origin=origin))
+        if proposal:
+            with store.tx():
+                store.put(proposal, id_field="proposal_id")
+    tgt_qty = {p.security_id: p.target_qty for p in (proposal.positions if proposal else [])}
+    paper = None
+    if approval is not None and targets is not None:
+        paper = guarded("paper", lambda: paper_step(store, settings, approval, rb, settlement, bars, calendar, as_of, issued_at,
+                                                    targets, prices, adv_sh, profile, origin, lot, cost), None)
+
+    try:
+        rt_cost = float((rb.costs("BUY", Decimal(1000), Decimal(10), as_of).total + rb.costs("SELL", Decimal(1000), Decimal(10), as_of).total) / Decimal(10000))
+    except UnknownRule as e:
+        rt_cost = None
+        flags.append(f"COST_RULES_UNKNOWN: {e}")
+
+    # ---- news / AI ---------------------------------------------------------------------------
+    budget = RunBudget.from_config(settings.ai)
+    try:
+        provider = make_provider(settings.ai, mock)
+    except ProviderUnavailable as e:
+        provider = make_provider(type(settings.ai)(provider="none"))
+        flags.append(f"AI_UNAVAILABLE: {e}")
+    spans = guarded("news", lambda: news_spans(store, cutoff=issued_at, security_ids=set(secs), origins=allowed,
+                                              ignore_recorded=knowledge == "available",
+                                              since=datetime.combine(as_of - timedelta(days=400), datetime.min.time(), timezone.utc)), []) or []
+    news_out = analyse_news(provider, budget, spans, issued_at) if spans else None
+    ai_status = "disabled (numbers-only report)" if settings.ai.provider == "none" else (
+        news_out.status if news_out else "no news in window")
+    if news_out and news_out.flags:
+        flags.extend(news_out.flags)
+
+    # ---- risk + decisions -------------------------------------------------------------------
+    port_value = equity
+    cards = []
+    recs = []
+    risks = []
+    actions = {a.security_id: a for a in store.query(C.CorporateAction) if a.origin in allowed}
+    for sid in secs:
+        st = state[sid]
+        events = []
+        a = actions.get(sid)
+        if a and a.ex_date and as_of < a.ex_date <= as_of + timedelta(days=90):
+            events.append(f"{a.action_type.value} ex-date {a.ex_date}")
+        dq = [x for x in st["flags"] if x.startswith(("STALE", "IDENTITY", "QUARANTINE", "NO_PRICE"))]
+        risk = assess_security(security_id=sid, as_of=as_of, closes=st["series"],
+                               volumes=vol_px[sid] if sid in vol_px else pd.Series(dtype=float),
+                               values=val_px[sid] if sid in val_px else pd.Series(dtype=float),
+                               position_shares=held.get(sid, Decimal(0)), portfolio_value=port_value, profile=profile,
+                               events=events, data_flags=dq, origin=origin)
+        risks.append(risk)
+        fc_p = forecasts.get(sid, {}).get(settings.primary_horizon)
+        d = decide(held_shares=held.get(sid, Decimal(0)), in_target=None if targets is None else sid in targets,
+                   target_qty=tgt_qty.get(sid), forecast=fc_p, risk=risk, confidence=confidence, profile=profile,
+                   round_trip_cost_rate=rt_cost, coverage_flags=st["flags"], strategy_label=strategy_label,
+                   stale_after=settings.stale_after_sessions, events=events)
+        qchg = None
+        cur = held.get(sid, Decimal(0))
+        if d.action == C.Action.REDUCE and d.reason.startswith("risk veto") and st["price"] and equity:
+            cap_qty = lot(sid, (profile.max_weight_per_name * equity / st["price"]).quantize(Decimal(1), rounding=ROUND_DOWN))
+            qchg = min(cap_qty - cur, Decimal(0)) if cap_qty or cur else None
+        elif d.action in (C.Action.BUY, C.Action.REDUCE, C.Action.SELL) and sid in tgt_qty:
+            qchg = tgt_qty[sid] - cur
+        elif d.action == C.Action.SELL:
+            qchg = -cur
+        rec = C.Recommendation(recommendation_id="rec_" + content_hash([run_id, sid])[:20], report_id="rep_" + run_id[4:],
+                               as_of_session=as_of, security_id=sid, action=d.action, reason=d.reason,
+                               forecast_ids=[f.forecast_id for f in forecasts.get(sid, {}).values()],
+                               gross_opportunity=d.gross, net_opportunity=d.net, risk_assessment_id=risk.assessment_id,
+                               forecast_confidence=confidence if fc_p and fc_p.evidence_status != C.EvidenceStatus.UNSUPPORTED else "NONE",
+                               proposed_qty_change=qchg, exit_conditions=d.exit_conditions, coverage_flags=st["flags"], origin=origin)
+        recs.append(rec)
+        v = st["version"] or (master.versions_for(store, sid) or [None])[-1]
+        nitems = [i for i in (news_out.data or {}).get("items", []) if i["security_id"] == sid] if news_out and news_out.data else []
+        raw_news = [{"fact": s.text[:200], "sources": [{"url": s.url, "source": s.source}], "direction": "not interpreted",
+                     "uncertainty": "n/a", "mechanism": "AI interpretation unavailable", "assumptions": "headline only"}
+                    for s in spans if sid in s.security_ids][-3:] if not nitems else []
+        cards.append({
+            "security_id": sid, "ticker": v.ticker if v else sid, "name_en": v.name_en if v else None, "name_ar": v.name_ar if v else None,
+            "price": _f(st["price"]), "price_session": None if st["last_session"] is None else st["last_session"].isoformat(),
+            "stale": any(x.startswith("STALE") for x in st["flags"]), "held_shares": _f(held.get(sid, Decimal(0))),
+            "avg_cost": _f(book.avg_cost(sid)) if sid in held else None,
+            "action": d.action.value, "reason": d.reason, "recommendation_id": rec.recommendation_id,
+            "forecasts": {str(h): {"forecast_id": fc.forecast_id, "model_id": fc.model_id, "evidence_status": fc.evidence_status.value,
+                                   "quantiles": fc.quantiles, "q05": fc.quantiles.get("q05"), "q50": fc.quantiles.get("q50"),
+                                   "q95": fc.quantiles.get("q95"), "interval_label": fc.interval_label,
+                                   "abstain_reason": fc.abstain_reason, "target": fc.target.value,
+                                   "anchor_price": _f(fc.anchor_price)} for h, fc in forecasts.get(sid, {}).items()},
+            "gross_opportunity": d.gross, "net_opportunity": d.net, "confidence": rec.forecast_confidence,
+            "risk": {"assessment_id": risk.assessment_id, "level": risk.risk_level, "volatility_ann": risk.volatility_ann,
+                     "downside_q05_20d": risk.downside_q05_20d, "days_to_exit": risk.liquidity_days_to_exit,
+                     "concentration": risk.concentration_weight, "vetoes": risk.vetoes, "events": risk.event_exposure},
+            "proposed_qty_change": None if qchg is None else str(qchg),
+            "exit_conditions": d.exit_conditions, "news": nitems or raw_news, "coverage_flags": st["flags"],
+        })
+    with store.tx():
+        for r in risks:
+            store.put(r, id_field="assessment_id")
+        for r in recs:
+            store.put(r, id_field="recommendation_id")
+
+    n_abst = sum(1 for c in cards if c["action"] == "ABSTAIN")
+    body: dict[str, Any] = {
+        "mode": mode, "as_of_session": as_of.isoformat(), "issued_at": issued_at.isoformat(), "run_id": run_id,
+        "profile": {"id": profile.profile_id, "version": profile.version, "label": profile.label},
+        "strategy": strategy_label, "strategy_origin": None if approval is None else approval.origin.value,
+        "primary_horizon": settings.primary_horizon, "horizons": list(settings.horizons),
+        "coverage": {"universe": len(universe), "held": len(held), "fresh": sum(1 for s in state.values() if not s["flags"] or all(not f.startswith(("STALE", "NO_PRICE")) for f in s["flags"])),
+                     "stale": sum(1 for s in state.values() if any(f.startswith("STALE") for f in s["flags"])),
+                     "no_price": sum(1 for s in state.values() if "NO_PRICE" in s["flags"]),
+                     "forecast_supported": sum(1 for per in forecasts.values() if per.get(settings.primary_horizon) and per[settings.primary_horizon].evidence_status != C.EvidenceStatus.UNSUPPORTED),
+                     "abstentions": n_abst, "quarantine_open": len(store.quarantined()), "ai_status": ai_status,
+                     "confidence_basis": conf_detail, "flags": sorted(set(flags)), "stage_errors": stage_errors},
+        "book": {"cash_settled": _f(book.cash_settled), "available_cash": _f(avail), "pending_net": _f(sum(book.pending_in.values(), Decimal(0)) - sum(book.pending_out.values(), Decimal(0))),
+                 "receivables": _f(book.receivables_total), "holdings_value": _f(book.market_value(prices)) if prices else None,
+                 "equity": _f(equity), "realized_pnl": _f(book.realized_pnl), "fees_total": _f(book.fees_total),
+                 "positions": {k: _f(v) for k, v in held.items()}, "warnings": book.warnings + book.errors + book.unknowns,
+                 "ledger_events": len(ledger_events), "chain_ok": chain_ok},
+        "proposal": None if proposal is None else proposal.model_dump(mode="json"),
+        "paper": paper, "clock": knowledge,
+        "cards": cards,
+        "ai_usage": budget.summary(),
+        "inputs": {"bars_rows": int(len(bars)), "feature_set": f"{fs.name}@{fs.version}", "rule_ids": sorted({r.rule_id for r in rb.rules}),
+                   "approval_id": None if approval is None else approval.approval_id},
+    }
+    template = _template_summary(body)
+    nums = [x for c in cards for x in (c["price"], c["net_opportunity"], c["gross_opportunity"]) if x is not None]
+    narr = write_narrative(provider, budget, template, nums, "") if settings.ai.provider != "none" else None
+    body["narrative"] = {"text": (narr.data or {}).get("summary", template) if narr else template,
+                         "source": (narr.data or {}).get("source", "template") if narr else "template",
+                         "flags": narr.flags if narr else []}
+    body["ai_usage"] = budget.summary()
+    numeric = numeric_view(body)
+    body["numeric_hash"] = content_hash(numeric)
+    report = DailyReport(report_id="rep_" + run_id[4:], run_id=run_id, as_of_session=as_of, issued_at=issued_at, mode=mode,
+                         origin=origin, body=json.loads(canonical_json(body)), numeric_hash=body["numeric_hash"])
+    with store.tx():
+        store.put(report, id_field="report_id")
+    paths = write_report_files(settings, report)
+    status = "PARTIAL" if stage_errors else "COMPLETE"
+    with store.tx():
+        store.finish_run(run_id, status, {"report_id": report.report_id, "flags": sorted(set(flags)), "stage_errors": stage_errors})
+        store.record_usage(run_id=run_id, role="all", provider=settings.ai.provider, model=settings.ai.model,
+                           input_tokens=budget.input_tokens, output_tokens=budget.output_tokens,
+                           cost_usd=None if budget.cost_unknown_calls else str(budget.cost_usd), status=status)
+    return RunResult(report, status, False, paths)
+
+
+def _template_summary(b: dict[str, Any]) -> str:
+    by: dict[str, list[str]] = {}
+    for c in b["cards"]:
+        by.setdefault(c["action"], []).append(c["ticker"])
+    parts = [f"{k}: {', '.join(v)}" for k, v in sorted(by.items())]
+    strat = b["strategy"] or "no approved strategy (baseline forecasts only)"
+    return (f"Session {b['as_of_session']} ({b['mode']} mode), strategy: {strat}. " + "; ".join(parts) +
+            f". {b['coverage']['abstentions']} abstentions; {b['coverage']['stale']} stale prices.")
+
+
+def numeric_view(body: dict[str, Any]) -> dict[str, Any]:
+    """The numbers a report asserts. Used for the integrity hash and the reproduction check."""
+    return {
+        "as_of": body["as_of_session"],
+        "book": {k: body["book"][k] for k in ("cash_settled", "available_cash", "receivables", "equity", "positions")},
+        "cards": [{"sid": c["security_id"], "price": c["price"], "held": c["held_shares"], "action": c["action"],
+                   "net": c["net_opportunity"], "fc": {h: f["quantiles"] for h, f in sorted(c["forecasts"].items())},
+                   "qchg": c["proposed_qty_change"]} for c in body["cards"]],
+    }
+
+
+def _paths(settings: Settings, rep: DailyReport) -> dict[str, Path]:
+    d = settings.reports_dir / rep.as_of_session.isoformat()
+    return {"json": d / f"{rep.report_id}.json", "md": d / f"{rep.report_id}.md", "html": d / f"{rep.report_id}.html"}
+
+
+def write_report_files(settings: Settings, rep: DailyReport) -> dict[str, Path]:
+    p = _paths(settings, rep)
+    p["json"].parent.mkdir(parents=True, exist_ok=True)
+    p["json"].write_text(canonical_json(rep.model_dump(mode="json")), encoding="utf-8")
+    p["md"].write_text(to_markdown(rep.body), encoding="utf-8")
+    p["html"].write_text(to_html(rep.body), encoding="utf-8")
+    return p
+
+
+def verify_report(store: Store, report_id: str, json_path: Path | None = None) -> list[str]:
+    """Reproduce a saved report's numbers from stored records. Returns mismatches (empty = reproduced)."""
+    rep = store.get(DailyReport, report_id)
+    if rep is None:
+        return [f"report {report_id} not in store"]
+    problems = []
+    if content_hash(numeric_view(rep.body)) != rep.numeric_hash:
+        problems.append("stored body does not match its numeric hash")
+    for c in rep.body["cards"]:
+        rec = store.get(C.Recommendation, c["recommendation_id"])
+        if rec is None:
+            problems.append(f"{c['security_id']}: recommendation missing")
+            continue
+        if rec.action.value != c["action"] or rec.net_opportunity != c["net_opportunity"]:
+            problems.append(f"{c['security_id']}: action/net differ from recommendation record")
+        for h, f in c["forecasts"].items():
+            fc = store.get(C.ForecastDistribution, f["forecast_id"])
+            if fc is None or fc.quantiles != f["quantiles"]:
+                problems.append(f"{c['security_id']} h={h}: forecast record differs")
+    if json_path is not None:
+        saved = json.loads(Path(json_path).read_text(encoding="utf-8"))
+        if saved["numeric_hash"] != rep.numeric_hash or content_hash(numeric_view(saved["body"])) != rep.numeric_hash:
+            problems.append("saved report file does not reproduce stored numbers")
+    return problems
+
+
+# --------------------------------------------------------------------------- paper lane
+PAPER_CAPITAL = Decimal("1000000")
+
+
+def paper_step(store: Store, settings: Settings, approval: Any, rb: RuleBook, settlement: SettlementPolicy, bars: pd.DataFrame,
+               calendar: list[date], as_of: date, issued_at: datetime, targets: list[str], prices: dict[str, Decimal],
+               adv_sh: dict[str, float], profile: C.RiskProfile, origin: C.Origin, lot, cost) -> dict[str, Any]:
+    """Forward paper portfolio for the approved strategy: proposals issued at t fill only at later eligible sessions."""
+    from egxlab.execution.replay import Order, ReplayParams, simulate
+
+    account = "paper:" + content_hash(approval.approval_id)[:10]
+    writer = lw.LedgerWriter(store)
+    evs = lw.events(store, C.Lane.PAPER, account)
+    if not evs:
+        writer.append(C.LedgerEvent(event_id=f"{account}:seed", lane=C.Lane.PAPER, account_id=account,
+                                    event_type=C.LedgerEventType.CASH_DEPOSIT, event_date=as_of, recorded_at=issued_at,
+                                    amount=PAPER_CAPITAL, origin=origin, note="paper capital"))
+        evs = lw.events(store, C.Lane.PAPER, account)
+    filled = 0
+    rejected: list[str] = []
+    props = sorted([p for p in store.query(C.PortfolioProposal) if p.proposal_id.startswith(f"pp_{account}_")
+                    and p.as_of_session < as_of], key=lambda p: p.as_of_session)
+    if props:
+        last = props[-1]
+        done = {e.reference_id for e in evs if e.reference_id}
+        start_book = rebuild(evs, last.as_of_session, settlement)
+        orders = []
+        for p in sorted(last.positions, key=lambda p: p.target_qty - p.current_qty):   # sells first
+            d = p.target_qty - start_book.shares.get(p.security_id, Decimal(0))
+            oid = f"{last.proposal_id}:{p.security_id}"
+            if d != 0 and oid not in done:
+                orders.append(Order(order_id=oid, security_id=p.security_id, side="BUY" if d > 0 else "SELL",
+                                    signal_session=last.as_of_session, quantity=abs(d)))
+        if orders:
+            window = bars[(bars["session"] > last.as_of_session) & (bars["session"] <= as_of)]
+            res = simulate(orders, pd.concat([bars[bars["session"] == last.as_of_session], window]), rb, start_book,
+                           ReplayParams(account_id=account, origin=origin, recorded_at=issued_at, max_wait_sessions=5))
+            new = [f.model_copy(update={"reference_id": f.reference_id or None}) for f in res.fills]
+            filled = writer.append_many(new)
+            rejected = [f"{o.security_id}: {why}" for o, why in res.rejections]
+            evs = lw.events(store, C.Lane.PAPER, account)
+    book = rebuild(evs, as_of, settlement)
+    rebalance_every = int(approval.strategy_spec.get("rebalance_sessions", 20))
+    due = not props or (calendar.index(as_of) - calendar.index(props[-1].as_of_session) >= rebalance_every
+                        if props[-1].as_of_session in calendar and as_of in calendar else True)
+    if due:
+        held = {k: v for k, v in book.shares.items() if v}
+        pp = capped_equal_weight(SizingInput(equity=book.equity(prices), available_cash=book.available_cash, prices=prices, held=held,
+                                             adv_shares=adv_sh, targets=targets, lot=lot, cost=cost), profile, as_of=as_of,
+                                 proposal_id=f"pp_{account}_{as_of.isoformat()}", method_label="capped_equal_weight_v1 (paper)",
+                                 origin=origin)
+        with store.tx():
+            store.put(pp, id_field="proposal_id")
+    return {"account": account, "equity": _f(book.equity(prices)), "cash_settled": _f(book.cash_settled),
+            "positions": {k: _f(v) for k, v in book.shares.items() if v}, "fills_appended": filled,
+            "rejections": rejected, "rebalanced": due, "events": len(evs)}
+
+
+# --------------------------------------------------------------------------- demo seeding
+def seed_demo_ledger(store: Store, account_id: str = "main") -> int:
+    """A small, clearly DEMO actual-lane history so the report shows holdings, a split, a dividend and a delisting."""
+    bars = bars_asof(store, None, origins=[C.Origin.DEMO])
+    cal = sorted(set(bars["session"]))
+    rb = rulebook_for(store, "demo")
+    pol = SettlementPolicy.from_rulebook(rb, cal)
+    px = bars.pivot(index="session", columns="security_id", values="close")
+    now = utcnow()
+    evs = [C.LedgerEvent(event_id="demo:dep:1", lane=C.Lane.ACTUAL, account_id=account_id, event_type=C.LedgerEventType.CASH_DEPOSIT,
+                         event_date=cal[100], recorded_at=now, amount=Decimal("1000000"), origin=C.Origin.DEMO, note="DEMO deposit")]
+    for i, (sid, k, q) in enumerate([("DEMO-FXA", 150, 4000), ("DEMO-FXE", 160, 3000), ("DEMO-FXF", 200, 10000), ("DEMO-FXD", 220, 5000)]):
+        d = cal[k]
+        p = Decimal(str(px.loc[d, sid])).quantize(Decimal("0.01"))
+        c = rb.costs("BUY", Decimal(q), p, d)
+        sd, _ = pol.settlement_date(d)
+        evs.append(C.LedgerEvent(event_id=f"demo:buy:{i}", lane=C.Lane.ACTUAL, account_id=account_id, event_type=C.LedgerEventType.BUY_FILL,
+                                 event_date=d, recorded_at=now, security_id=sid, quantity=Decimal(q), price=p, fees=c.total,
+                                 settlement_date=sd, origin=C.Origin.DEMO, note="DEMO fill (owner would enter real fills manually)"))
+    return lw.LedgerWriter(store).append_many(evs)
+
+
+def demo_strategy_spec() -> dict[str, Any]:
+    from egxlab.features.spec import field, op
+
+    return {"name": "demo_momentum_top4", "expr": op("ts_log_return", op("ts_lag", field("close"), window=5), window=115),
+            "top_k": 4, "min_adv_value": 1_000_000, "rebalance_sessions": 20,
+            "note": "DEMO interface strategy; NOT validated; numerical gates were not passed"}
+
+
+def register_demo_strategy(store: Store, approved_at: datetime | None = None) -> registry.ApprovalRecord:
+    """Labelled DEMO approval so the demo can show Buy/Sell flow. Never visible in real mode (origin filter)."""
+    at = approved_at or datetime(2024, 1, 1, tzinfo=timezone.utc)   # demo replay starts after this
+    rec = registry.ApprovalRecord(approval_id="apr_demo_unvalidated", packet_id="demo-unvalidated", packet_hash="n/a",
+                                  strategy_version="DEMO-unvalidated momentum v1", strategy_spec=demo_strategy_spec(),
+                                  approved_by="DEMO (no owner approval)", statement="DEMO ONLY: interface demonstration; gates not passed",
+                                  approved_at=at, origin=C.Origin.DEMO)
+    if store.get(registry.ApprovalRecord, rec.approval_id) is None:
+        with store.tx():
+            store.put(rec, id_field="approval_id")
+    return store.get(registry.ApprovalRecord, rec.approval_id)  # type: ignore[return-value]
+
+
