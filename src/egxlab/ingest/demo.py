@@ -176,18 +176,21 @@ def build_demo(store: Store, seed: int = 7, sessions: int = 420) -> DemoSummary:
         observation_id=f"obs_demo_prices_s{seed}_n{n}", origin=C.Origin.DEMO, source_id="demo:generator",
         source_identity=f"EGX Quant Lab demo generator (seed {seed}, {n} sessions)", fetched_at=DEMO_FETCHED_AT,
         content_hash=digest, parser_version="demo/1", retention_basis="synthetic, locally generated", notes=DEMO_NOTE)
-    for v in versions:
-        master.add_version(store, v.model_copy(update={"observation_id": obs.observation_id}))
+    fresh = not master.versions_for(store, versions[0].security_id)    # rebuilding into the same store is a no-op
+    if fresh:
+        for v in versions:
+            master.add_version(store, v.model_copy(update={"observation_id": obs.observation_id}))
     with store.tx():
         store.put_observation(obs)
     for d in cal:
         if bars_by_session[d]:
             put_bars(store, bars_by_session[d], obs, available_at=_cairo_dt(d))
-    master.rename(store, sec_id("FXC"), cal[i_rename], ticker="FXCN", name_en="Fixture Gamma Digital",
-                  name_ar="جاما الرقمية التجريبية", observation_id=obs.observation_id)
-    master.delist(store, sec_id("FXD"), cal[i_delist], observation_id=obs.observation_id)
-    master.set_status(store, sec_id("FXG"), cal[i_susp], C.ListingStatus.SUSPENDED)
-    master.set_status(store, sec_id("FXG"), cal[i_susp + susp_len], C.ListingStatus.LISTED)
+    if fresh:
+        master.rename(store, sec_id("FXC"), cal[i_rename], ticker="FXCN", name_en="Fixture Gamma Digital",
+                      name_ar="جاما الرقمية التجريبية", observation_id=obs.observation_id)
+        master.delist(store, sec_id("FXD"), cal[i_delist], observation_id=obs.observation_id)
+        master.set_status(store, sec_id("FXG"), cal[i_susp], C.ListingStatus.SUSPENDED)
+        master.set_status(store, sec_id("FXG"), cal[i_susp + susp_len], C.ListingStatus.LISTED)
     for a in actions:
         store.put(a.model_copy(update={"observation_id": obs.observation_id}))
     for r in rules:
