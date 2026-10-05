@@ -33,7 +33,7 @@ Sessions: 2026-10-05, Claude Code cloud container (Linux, 4 vCPU, 15.7 GB RAM, n
 ### Connectors (MCP), listed with `ListConnectors`
 | Connector | Status | Used | For what |
 |---|---|---|---|
-| Google Drive | connected | **yes, read-only** | Read the owner's `claude_code_handoff_v6` (the Windows path is unreachable from the cloud). Nothing written |
+| Google Drive | connected | **yes, read-only** | Read the owner's `claude_code_handoff_v6` and mirrored the `egx_data_pilot` package (39 of 46 files, byte-checked; `docs/evidence/pilot_mirror_manifest.json`). An 8.2 MB zip download crashed the connector, so files were fetched one by one. Nothing written |
 | GitHub (MCP and git remote) | connected | **yes** | Push to `Fahoooody/AQR-EGX`; clone the public upstreams named in the handoff (Vibe-Trading, Qlib) |
 | Bigdata.com | connected | **yes, evaluated as a data channel** | Real identity data (ISIN, XCAI listing) and dividend history for COMI. Stale quote (2024-07-23); no data for ETEL. See `docs/evidence/real_sample_run.md`. Not a certified price source. The app does not depend on it |
 | Quiver Quant | connected | no | US-focused (congress/13F/insider data); not relevant to EGX |
@@ -49,7 +49,8 @@ Sessions: 2026-10-05, Claude Code cloud container (Linux, 4 vCPU, 15.7 GB RAM, n
 | pytest + Hypothesis | financial/statistical invariants | in lock |
 | Chromium/Playwright (pre-installed) | dashboard screenshots (dashboard worker, separate /tmp venv) | used |
 | Network | only GitHub and PyPI reachable. EGX, FRA, MCDR, EODHD, World Bank, FRED, GDELT, OpenAlex, arXiv, Semantic Scholar, Hugging Face and news feeds were denied (CONNECT 403, measured 2026-10-05) | This limits evidence **from this container only**; it does not show those sources are unavailable on the owner's PC |
-| PowerShell, Windows | not available here | Windows verification is **pending** (`scripts/windows_verify.ps1`) |
+| PowerShell 7.4.6 (`/opt/pwsh`, installed for tests) | scheduler-test logic exercised with stub ScheduledTasks cmdlets (`tests/unit/test_windows_scheduler_script.py`, 6 scenarios) | Real Windows and Task Scheduler still **pending** (`scripts/windows_verify.ps1`) |
+| WebSearch / WebFetch | public market-rule and Thndr fee research (`docs/research/market_rules_and_fees.md`) | WebSearch worked (snippets only); every primary-page fetch was egress-blocked, so all rules stay UNVERIFIED |
 
 ### Development subagents (Claude Code workers; temporary build helpers, not application roles)
 Each worker was spawned with an explicit `model` and an exclusive edit scope. The model was verified from transcript metadata.
@@ -65,6 +66,9 @@ other bounded work went to Sonnet. Per-worker token breakdowns are in `docs/IMPL
 | W-Q | claude-sonnet-5-5 | Qlib vs narrow replay (DR-005); resumed for the Qlib evidence package |
 | W-UI | claude-sonnet-5-5 | Streamlit dashboard |
 | W-S | claude-sonnet-5-5 | source-discovery pipeline |
+| W-R (M3) | claude-sonnet-5-5 | public EGX rules + Thndr fee research (all UNVERIFIED; primary pages blocked) |
+| W-M (M3) | claude-sonnet-5-5 | Drive mirror of the data pilot: **failed** (stopped by a safety-classifier false positive after 19 small files; a truncated base64 was discarded). The lead finished the mirror |
+| W-P (M3) | claude-sonnet-5-5 | data-pilot parsers and staging import (`staging/pilot.py`, 16 tests); lead review found and fixed one renderer defect it exposed |
 
 ## 2. The ten logical application roles → implemented functions
 

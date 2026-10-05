@@ -7,7 +7,7 @@
  "ai_status": "disabled (numbers-only report)",
  "actual_portfolio_events": 0,
  "paper_lane": "no approved strategy -> no paper proposals or fills",
- "staging_seconds_incl_idempotent_rerun": 27.9,
+ "staging_seconds_incl_idempotent_rerun": 27.5,
  "import_summary": {
   "pilot_dir": "egx_data_pilot",
   "series_new": {

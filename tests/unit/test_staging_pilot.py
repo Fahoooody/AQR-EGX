@@ -198,6 +198,9 @@ def test_coverage_manifest_and_writers(store, pdir, tmp_path):
     assert comi["expected_last_completed_session"] == "2026-10-05" and comi["best_last_session"] == "2026-10-04" and comi["sessions_behind"] == 1
     assert {s["source"] for s in comi["series"]} == {"EGX_PUBLIC_BETA", "EGX_PUBLIC_BETA_QUOTE", "YAHOO_CHART", KAGGLE}
     assert any(r.startswith("ISSUE:DATE_CONFLICT") for r in comi["reasons"])
+    egx_hist = [s for s in comi["series"] if s["source"] == "EGX_PUBLIC_BETA"][0]
+    assert egx_hist["last_session"] == "2026-10-04" and egx_hist["sessions_behind"] == 1
+    assert comi["history_last_session"] == "2026-10-04" and comi["history_sessions_behind"] == 1
     assert missing["reasons"] == ["NO_STAGED_DATA"] and missing["series"] == []
     pilot.write_coverage(rows, tmp_path / "c.json", tmp_path / "c.csv")
     assert json.loads((tmp_path / "c.json").read_text())[0]["isin"] == COMI

@@ -684,12 +684,18 @@ def coverage_manifest(store: Store, isins: Iterable[str], *, now: datetime, cale
             row = store.conn.execute("SELECT ticker FROM security_versions WHERE security_id=? ORDER BY valid_from DESC", ("egx:" + isin,)).fetchone()
             ticker = row[0] if row else None
         series = [{"source": r["source"], "symbol": r["source_symbol"], "price_basis": r["price_basis"], "fields": json.loads(r["fields"]),
-                   "first_session": r["first_session"], "last_session": r["last_session"], "n_rows": r["n_rows"], "currency": r["currency"]}
+                   "first_session": r["first_session"], "last_session": r["last_session"], "n_rows": r["n_rows"], "currency": r["currency"],
+                   "sessions_behind": calendar.sessions_behind(date.fromisoformat(r["last_session"]) if r["last_session"] else None, expected)}
                   for r in rows]
         d = decisions[isin]
+        hist = [x for x in series if x["source"] != SRC_QUOTE and x["last_session"]]
+        h_last = max((x["last_session"] for x in hist), default=None)
         out.append({"isin": isin, "ticker": ticker, "currency": next((r["currency"] for r in rows if r["currency"]), None), "series": series,
                     "best_last_session": max((r["last_session"] for r in rows if r["last_session"]), default=None),
-                    "expected_last_completed_session": expected.isoformat(), "sessions_behind": d.sessions_behind, "admitted": d.admitted,
+                    "expected_last_completed_session": expected.isoformat(), "sessions_behind": d.sessions_behind,
+                    # freshness of dated history only (the quote snapshot's session label is unverified)
+                    "history_last_session": h_last,
+                    "history_sessions_behind": calendar.sessions_behind(date.fromisoformat(h_last), expected) if h_last else None, "admitted": d.admitted,
                     "reasons": d.reasons})
     return out
 
@@ -697,13 +703,14 @@ def coverage_manifest(store: Store, isins: Iterable[str], *, now: datetime, cale
 def write_coverage(rows: list[dict[str, Any]], path_json: Path, path_csv: Path) -> None:
     Path(path_json).write_text(json.dumps(rows, indent=2, ensure_ascii=False), encoding="utf-8")
     cols = ["isin", "ticker", "currency", "n_series", "series", "best_last_session", "expected_last_completed_session", "sessions_behind",
-            "admitted", "reasons"]
+            "history_last_session", "history_sessions_behind", "admitted", "reasons"]
     with Path(path_csv).open("w", encoding="utf-8", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=cols)
         w.writeheader()
         for r in rows:
             w.writerow({
-                **{k: r[k] for k in ("isin", "ticker", "currency", "best_last_session", "expected_last_completed_session", "sessions_behind", "admitted")},
+                **{k: r[k] for k in ("isin", "ticker", "currency", "best_last_session", "expected_last_completed_session", "sessions_behind",
+                                     "history_last_session", "history_sessions_behind", "admitted")},
                 "n_series": len(r["series"]),
                 "series": " | ".join(f"{s['source']}:{s['price_basis']}:{s['first_session']}..{s['last_session']}:{s['n_rows']}" for s in r["series"]),
                 "reasons": " ; ".join(r["reasons"])})
