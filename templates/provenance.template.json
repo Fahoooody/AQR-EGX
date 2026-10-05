@@ -1,0 +1,13 @@
+{
+  "dataset": "prices",
+  "origin": "MANUAL",
+  "source_id": "csv:owner",
+  "source_identity": "WHO or WHAT produced this file (publisher, broker statement, your own spreadsheet)",
+  "source_url": null,
+  "retrieved_at": "2026-01-05T09:30:00+02:00",
+  "published_at_policy": "unknown",
+  "retention_basis": "WHY you may keep this data (e.g. own broker statements; licence name; public domain)",
+  "default_currency": "EGP",
+  "date_format": null,
+  "notes": ""
+}

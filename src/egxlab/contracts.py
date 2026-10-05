@@ -370,10 +370,18 @@ class ForecastDistribution(Record):
     evidence_status: EvidenceStatus
     origin: Origin
     abstain_reason: str | None = None
-    sample_size: int | None = None
+    sample_size: int | None = None              # number of (possibly overlapping) windows
+    effective_sample_size: float | None = None  # ~independent observations (e.g. n/h for overlapping windows)
+    target_session: date | None = None          # set only when a versioned trading calendar defines it
 
     @model_validator(mode="after")
     def _q(self) -> "ForecastDistribution":
+        import re as _re
+
+        if any(not _re.fullmatch(r"q\d\d", k) for k in self.quantiles):
+            raise ValueError("quantile keys must look like q05, q50, q95")
+        if self.abstain_reason and self.evidence_status != EvidenceStatus.UNSUPPORTED:
+            raise ValueError("abstain_reason only allowed when evidence_status is UNSUPPORTED")
         if self.evidence_status == EvidenceStatus.UNSUPPORTED:
             if self.quantiles:
                 raise ValueError("abstained forecast may not carry quantiles")

@@ -112,8 +112,9 @@ def bootstrap_ci(returns, stat: Literal["mean", "sharpe"] | Callable = "mean", *
     panel = r[:, None] if one_d else r
     f = {"mean": lambda x: np.nanmean(x, axis=-2), "sharpe": lambda x: sharpe_ratio(x, axis=-2)}.get(stat, stat) \
         if isinstance(stat, str) else stat
-    samples, _ = synchronized_block_bootstrap(panel, block_len, n_boot, method, seed)
-    boot = np.asarray(f(samples))              # (n_boot, N)
+    idx = block_bootstrap_indices(panel.shape[0], block_len, n_boot, method, seed)
+    # chunked so a large panel is never materialised n_boot times at once
+    boot = np.concatenate([np.asarray(f(panel[idx[i:i + 64]])) for i in range(0, n_boot, 64)])   # (n_boot, N)
     est = np.asarray(f(panel[None]))[0]
     a = (1 - level) / 2
     lo, hi = np.nanquantile(boot, a, axis=0), np.nanquantile(boot, 1 - a, axis=0)

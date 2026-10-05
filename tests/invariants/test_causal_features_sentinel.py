@@ -18,7 +18,8 @@ from tests.unit.test_features_snapshots import AS_OF, CUTOFF, SESSIONS, T0, T_LA
 
 pytestmark = pytest.mark.invariant
 
-N_ROWS, N_SYMS, PROBE, PERTURB_FROM = 300, 10, 260, 270
+N_ROWS, N_SYMS, PROBE = 300, 10, 260
+PERTURB_FROM = PROBE + 1      # Vibe uses a 10-row gap, which misses leaks shorter than 10 rows; we poison from the next row
 
 
 def _panels(seed=0):
