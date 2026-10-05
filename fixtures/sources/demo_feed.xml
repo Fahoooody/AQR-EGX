@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+<channel>
+<title>Demo Business Wire (fictional feed)</title>
+<link>https://demo.invalid/feed</link>
+<description>Synthetic items for EGX Quant Lab tests. Nothing here is real.</description>
+<item>
+<title>Fixture Epsilon Steel announces 2-for-1 stock split [DEMO]</title>
+<link>https://demo.invalid/news/fxe-split</link>
+<guid>demo-fxe-split</guid>
+<pubDate>Sun, 15 Sep 2024 08:00:00 +0300</pubDate>
+<description>Fixture Epsilon Steel (FXE) said its board approved a 2-for-1 stock split effective for trading in late September. Synthetic demo item.</description>
+</item>
+<item>
+<title>إبسيلون للصلب التجريبية تعلن تجزئة السهم (بيانات تجريبية)</title>
+<link>https://demo.invalid/ar/news/fxe-split</link>
+<guid>demo-fxe-split-ar</guid>
+<pubDate>Sun, 15 Sep 2024 08:05:00 +0300</pubDate>
+<description>أعلنت إبسيلون للصلب التجريبية أن مجلس إدارتها وافق على تجزئة السهم بنسبة اثنين إلى واحد. خبر تجريبي اصطناعي.</description>
+</item>
+<item>
+<title>Fixture Gamma Digital completes rebrand [DEMO]</title>
+<link>https://demo.invalid/news/fxc-rebrand</link>
+<guid>demo-fxc-rebrand</guid>
+<pubDate>Tue, 29 Oct 2024 09:00:00 +0200</pubDate>
+<description>Fixture Gamma Digital, formerly Fixture Gamma Telecom, completed its rebrand and now trades under the ticker FXCN. Synthetic demo item.</description>
+</item>
+<item>
+<title>Fixture Alpha Bank Reports Quarterly Profit Rise!! [DEMO]</title>
+<link>https://demo.invalid/news/fxa-profit-syndicated</link>
+<guid>demo-fxa-profit-syndicated</guid>
+<pubDate>Sun, 12 May 2024 11:00:00 +0300</pubDate>
+<description>Syndicated copy of the Fixture Alpha Bank result story. Synthetic demo item.</description>
+</item>
+<item>
+<title>Market wrap: demo indices flat in quiet session</title>
+<link>https://demo.invalid/news/wrap</link>
+<guid>demo-wrap</guid>
+<description>No company is named in this undated synthetic wrap.</description>
+</item>
+</channel>
+</rss>

@@ -1,0 +1,41 @@
+# Versioned risk profiles. Changing a profile changes limits and proposed exposure only.
+# It never changes historical facts, forecasts or implied reward. Edit by adding a new version.
+
+[[profile]]
+profile_id = "conservative"
+version = "1"
+label = "Conservative"
+max_positions = 6
+max_weight_per_name = "0.10"
+cash_reserve_pct = "0.30"
+max_participation_adv = "0.05"
+max_days_to_exit = "3"
+min_forecast_confidence = "MEDIUM"
+allow_new_buys = true
+notes = "Smaller names, larger cash reserve, stricter liquidity."
+
+[[profile]]
+profile_id = "balanced"
+version = "1"
+label = "Balanced"
+max_positions = 8
+max_weight_per_name = "0.15"
+cash_reserve_pct = "0.15"
+max_participation_adv = "0.10"
+max_days_to_exit = "5"
+min_forecast_confidence = "LOW"
+allow_new_buys = true
+notes = "Default starting profile."
+
+[[profile]]
+profile_id = "growth"
+version = "1"
+label = "Growth (higher exposure, not higher guaranteed reward)"
+max_positions = 10
+max_weight_per_name = "0.20"
+cash_reserve_pct = "0.05"
+max_participation_adv = "0.10"
+max_days_to_exit = "10"
+min_forecast_confidence = "LOW"
+allow_new_buys = true
+notes = "Higher exposure means larger potential losses as well as gains."

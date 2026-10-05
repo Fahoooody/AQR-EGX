@@ -8,3 +8,4 @@ __pycache__/
 .env
 secrets/
 backups/
+config/egxlab.toml

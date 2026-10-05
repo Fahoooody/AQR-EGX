@@ -23,6 +23,7 @@ dependencies = [
 [project.optional-dependencies]
 research = ["lightgbm>=4.3", "cvxpy>=1.5", "arch>=7.0", "statsmodels>=0.14"]
 qlib = ["pyqlib==0.9.7"]
+ai = ["anthropic>=0.60"]
 
 [dependency-groups]
 dev = ["pytest>=8.2", "hypothesis>=6.100", "pytest-timeout>=2.3"]

@@ -1,0 +1,26 @@
+# Copy to config/egxlab.toml. No secrets in this file.
+[app]
+mode = "demo"            # "demo" (labelled fixtures) or "real" (certified/imported data only, no synthetic fallback)
+home = "data"            # relative to repo root, or absolute (e.g. "C:/EGXLab/data")
+timezone = "Africa/Cairo"
+account_id = "main"
+risk_profile = "balanced"
+
+[forecast]
+horizons = [5, 20, 60]
+primary_horizon = 20
+min_history_sessions = 120
+
+[data]
+stale_after_sessions = 1
+
+[ai]
+provider = "none"        # "none" | "mock" (tests/demo, labelled) | "anthropic" (owner opt-in; needs api key env var)
+model = ""               # e.g. a model id the owner chooses; validated by extraction tests before use
+api_key_env = "ANTHROPIC_API_KEY"
+max_calls_per_run = 6
+max_input_tokens_per_run = 60000
+max_output_tokens_per_run = 8000
+max_cost_usd_per_run = 0.25
+timeout_s = 60
+max_retries = 1

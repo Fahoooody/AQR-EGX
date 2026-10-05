@@ -1,0 +1,173 @@
+"""Coherent backups, independent checkpoints and verified restore.
+
+* The SQLite database is copied with the SQLite online backup API, which gives a consistent
+  snapshot even while a WAL writer is active. Copying the main file alone is not reliable.
+* Reports and research artifacts are copied file by file, and every file is hashed into
+  ``manifest.json``.
+* ``checkpoint`` appends the ledger chain head to a checkpoint log. Keep that log, or a
+  signed copy, on an **independent** destination. The hash chain is tamper-evident only
+  relative to checkpoints held elsewhere. It is not administrator-proof immutability.
+* Encrypted off-machine copies use restic when the owner configures it
+  (``RESTIC_REPOSITORY`` and ``RESTIC_PASSWORD_FILE``). Without that configuration, this module
+  reports that no independent backup destination exists rather than pretending one does.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import sqlite3
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from egxlab.contracts import utcnow
+
+COPY_DIRS = ("reports", "registry")
+
+
+@dataclass
+class BackupResult:
+    path: Path
+    manifest: dict[str, Any]
+    restic: str  # "not configured" | "ok: <snapshot>" | "failed: ..."
+
+
+def _sha256(p: Path) -> str:
+    h = hashlib.sha256()
+    with p.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def ledger_head(db_path: Path) -> dict[str, Any]:
+    conn = sqlite3.connect(f"file:{Path(db_path).as_posix()}?mode=ro", uri=True)
+    try:
+        row = conn.execute("SELECT seq, chain_hash FROM ledger_events ORDER BY seq DESC LIMIT 1").fetchone()
+    except sqlite3.OperationalError:
+        row = None
+    finally:
+        conn.close()
+    return {"seq": row[0], "chain_hash": row[1]} if row else {"seq": 0, "chain_hash": "0" * 64}
+
+
+def snapshot(home: Path, db_name: str, dest_root: Path, *, label: str | None = None) -> BackupResult:
+    """Make a coherent snapshot of ``home/db_name`` plus report and registry folders under ``dest_root``."""
+    home, dest_root = Path(home), Path(dest_root)
+    stamp = utcnow().strftime("%Y%m%dT%H%M%S%fZ")
+    dest = dest_root / f"{label or 'backup'}-{stamp}"
+    dest.mkdir(parents=True, exist_ok=False)
+    src_db = home / db_name
+    src = sqlite3.connect(src_db)
+    dst = sqlite3.connect(dest / db_name)
+    try:
+        src.backup(dst)  # online, consistent snapshot
+    finally:
+        dst.close()
+        src.close()
+    files: dict[str, str] = {db_name: _sha256(dest / db_name)}
+    for d in COPY_DIRS:
+        sd = home / d
+        if sd.exists():
+            for p in sorted(sd.rglob("*")):
+                if p.is_file():
+                    rel = p.relative_to(home)
+                    (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(p, dest / rel)
+                    files[rel.as_posix()] = _sha256(dest / rel)
+    manifest = {
+        "created_at": utcnow().isoformat(),
+        "db_name": db_name,
+        "files": files,
+        "ledger_head": ledger_head(dest / db_name),
+        "integrity_check": _integrity(dest / db_name),
+    }
+    (dest / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
+    return BackupResult(dest, manifest, _restic_backup(dest))
+
+
+def _integrity(db: Path) -> str:
+    conn = sqlite3.connect(db)
+    try:
+        return conn.execute("PRAGMA integrity_check").fetchone()[0]
+    finally:
+        conn.close()
+
+
+def _restic_backup(path: Path) -> str:
+    if not (os.environ.get("RESTIC_REPOSITORY") and (os.environ.get("RESTIC_PASSWORD_FILE") or os.environ.get("RESTIC_PASSWORD_COMMAND"))):
+        return "not configured (no independent encrypted destination; set RESTIC_REPOSITORY and RESTIC_PASSWORD_FILE)"
+    if shutil.which("restic") is None:
+        return "not configured (restic executable not found)"
+    try:
+        out = subprocess.run(["restic", "backup", str(path), "--json", "--tag", "egxlab"], capture_output=True, text=True, timeout=1800)
+    except Exception as e:  # pragma: no cover - environment dependent
+        return f"failed: {e}"
+    return "ok" if out.returncode == 0 else f"failed: {out.stderr.strip()[:300]}"
+
+
+def verify(backup_dir: Path) -> list[str]:
+    """Return a list of problems (empty = manifest hashes and SQLite integrity verified)."""
+    backup_dir = Path(backup_dir)
+    m = json.loads((backup_dir / "manifest.json").read_text(encoding="utf-8"))
+    problems = []
+    for rel, h in m["files"].items():
+        p = backup_dir / rel
+        if not p.exists():
+            problems.append(f"missing {rel}")
+        elif _sha256(p) != h:
+            problems.append(f"hash mismatch {rel}")
+    if _integrity(backup_dir / m["db_name"]) != "ok":
+        problems.append("sqlite integrity_check failed")
+    return problems
+
+
+def restore(backup_dir: Path, target_home: Path) -> dict[str, Any]:
+    """Restore into an EMPTY directory after verifying the manifest. Never overwrites."""
+    backup_dir, target_home = Path(backup_dir), Path(target_home)
+    problems = verify(backup_dir)
+    if problems:
+        raise RuntimeError(f"backup failed verification: {problems}")
+    if target_home.exists() and any(target_home.iterdir()):
+        raise RuntimeError(f"restore target {target_home} is not empty")
+    target_home.mkdir(parents=True, exist_ok=True)
+    m = json.loads((backup_dir / "manifest.json").read_text(encoding="utf-8"))
+    for rel in m["files"]:
+        (target_home / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(backup_dir / rel, target_home / rel)
+    return m
+
+
+def checkpoint(db_path: Path, checkpoint_log: Path, note: str = "") -> dict[str, Any]:
+    """Append the current ledger head to a JSONL checkpoint log (keep a copy off-machine)."""
+    head = ledger_head(Path(db_path))
+    entry = {"at": utcnow().isoformat(), "db": Path(db_path).name, **head, "note": note}
+    checkpoint_log.parent.mkdir(parents=True, exist_ok=True)
+    with checkpoint_log.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(entry, sort_keys=True) + "\n")
+    return entry
+
+
+def check_against_checkpoints(db_path: Path, checkpoint_log: Path) -> list[str]:
+    """Each retained checkpoint's (seq, chain_hash) must still be present in the ledger."""
+    problems: list[str] = []
+    if not checkpoint_log.exists():
+        return ["no checkpoint log"]
+    conn = sqlite3.connect(f"file:{Path(db_path).as_posix()}?mode=ro", uri=True)
+    try:
+        for line in checkpoint_log.read_text(encoding="utf-8").splitlines():
+            cp = json.loads(line)
+            if cp["seq"] == 0:
+                continue
+            row = conn.execute("SELECT chain_hash FROM ledger_events WHERE seq=?", (cp["seq"],)).fetchone()
+            if row is None or row[0] != cp["chain_hash"]:
+                problems.append(f"ledger differs from checkpoint at seq {cp['seq']} ({cp['at']})")
+    finally:
+        conn.close()
+    return problems
+
+
+__all__ = ["snapshot", "verify", "restore", "checkpoint", "check_against_checkpoints", "ledger_head", "BackupResult"]
