@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import shutil
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -19,6 +18,7 @@ from egxlab.config import load_settings
 from egxlab.db.store import Store
 from egxlab.ingest.coverage import coverage_report
 from egxlab.ingest.csv_import import ProvenanceError, import_csv
+from egxlab.ops.throwaway_home import prepare_home
 
 
 def prov(dataset: str, t: dict, **kw) -> dict:
@@ -48,11 +48,11 @@ def sun_thu_days(a: date, b: date) -> int:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("transcription")
-    ap.add_argument("--out", default="/tmp/egx_real_sample")
+    ap.add_argument("--out", default=None, help="work dir (default: a new temporary directory); an existing one is reset only "
+                    "if it carries the throwaway marker (egxlab.ops.throwaway_home)")
     a = ap.parse_args()
     t = json.loads(Path(a.transcription).read_text(encoding="utf-8"))
-    out = Path(a.out)
-    shutil.rmtree(out, ignore_errors=True)
+    out = prepare_home(a.out, "real-sample")
     work = out / "csv"
     work.mkdir(parents=True)
     st = load_settings(home=out / "home", mode="real")

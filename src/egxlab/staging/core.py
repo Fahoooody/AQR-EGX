@@ -136,11 +136,16 @@ def issues(store: Store, isin: str | None = None, open_only: bool = True) -> lis
 # --------------------------------------------------------------------------- calendar
 @dataclass(frozen=True)
 class EgxCalendar:
-    """Sun–Thu sessions minus listed holidays. The holiday list is versioned config with its own verification status."""
+    """Sun–Thu sessions minus listed holidays. The holiday list is versioned config with its own verification status.
+
+    ``uncertain`` dates have conflicting evidence (e.g. a public holiday moved by the government without an exchange
+    notice). They are counted as weekdays like any other, but every session count that touches one, and every count
+    made while the calendar itself is not VERIFIED, is labelled PROVISIONAL."""
     holidays: frozenset[date]
     covered_from: date
     covered_to: date
     verification: str
+    uncertain: frozenset[date] = frozenset()
     close_local: time = time(14, 30)
     publish_lag_minutes: int = 60          # completed-session data assumed available this long after the close
 
@@ -150,7 +155,8 @@ class EgxCalendar:
         rows = list(csv.DictReader(path.read_text(encoding="utf-8").splitlines()))
         meta = [r for r in rows if r["kind"] == "coverage"][0]
         hol = frozenset(date.fromisoformat(r["date"]) for r in rows if r["kind"] == "holiday")
-        return cls(hol, date.fromisoformat(meta["date"]), date.fromisoformat(meta["until"]), meta["verification"])
+        unc = frozenset(date.fromisoformat(r["date"]) for r in rows if r["kind"] == "uncertain")
+        return cls(hol, date.fromisoformat(meta["date"]), date.fromisoformat(meta["until"]), meta["verification"], unc)
 
     def is_session(self, d: date) -> bool:
         return d.weekday() not in (4, 5) and d not in self.holidays      # Fri=4, Sat=5
@@ -174,11 +180,24 @@ class EgxCalendar:
         return d
 
     def sessions_behind(self, last: date | None, expected: date) -> int | None:
-        if last is None:
+        """Sessions after ``last`` up to ``expected``. ``None`` when unknown or when ``last`` is a future label (after the
+        expected session): a future label is an anomaly to report, never "0 behind"."""
+        if last is None or last > expected:
             return None
-        if last >= expected:
+        if last == expected:
             return 0
         return len(self.sessions_between(last + timedelta(days=1), expected))
+
+    def provisional_reasons(self, a: date | None, b: date) -> list[str]:
+        """Why a session count over [a, b] is PROVISIONAL (empty list = the count rests on a verified calendar)."""
+        out = []
+        if self.verification != "VERIFIED":
+            out.append(f"calendar {self.verification}")
+        lo = a if a is not None and a <= b else b
+        touched = sorted(d for d in self.uncertain if lo <= d <= b)
+        if touched:
+            out.append("uncertain session status on " + ", ".join(d.isoformat() for d in touched))
+        return out
 
     def covers(self, d: date) -> bool:
         return self.covered_from <= d <= self.covered_to
@@ -191,7 +210,10 @@ ADMISSION_RULES = (
     "basis: RAW unadjusted prices with corporate actions sourced separately (UNKNOWN or PROVIDER_ADJUSTED cannot feed raw replay)",
     "fields: close and volume present; missing OHLC stays missing (close-only is flagged)",
     "conflicts: no open BLOCKING issue for the ISIN (date conflict, basis incompatibility, identity)",
-    "freshness: latest session within the configured lag of the last expected completed EGX session",
+    "freshness: latest session within the configured lag of the last expected completed EGX session; no future labels",
+    "calendar: VERIFIED holiday calendar covering the expected session (otherwise counts are PROVISIONAL and block)",
+    "raw evidence: the series' raw payload re-hashed and matched (raw_verified)",
+    "identity: dated REAL security versions with source evidence covering every staged session of the series",
     "permission: source permitted-use review recorded (none recorded in this pilot)",
 )
 
@@ -204,6 +226,30 @@ class AdmissionDecision:
     last_session: str | None
     sessions_behind: int | None
     reasons: list[str]
+    provisional: list[str] = field(default_factory=list)     # why sessions_behind is only provisional
+
+
+def _identity_gap(store: Store, isin: str, first: str | None, last: str | None) -> str | None:
+    """None when dated REAL security versions with source evidence cover every session from ``first`` to ``last``."""
+    if not first or not last:
+        return "series has no sessions"
+    rows = store.conn.execute("SELECT valid_from, valid_to, origin, payload FROM security_versions WHERE isin=? ORDER BY valid_from",
+                              (isin,)).fetchall()
+    vs = [(r[0], r[1], json.loads(r[3]).get("observation_id")) for r in rows if r[2] == "REAL"]
+    if not vs:
+        return f"no dated REAL security version for {isin}"
+    cursor = first
+    for vf, vt, obs in vs:
+        if vf > cursor:
+            break                                        # gap before this version starts
+        if vt is not None and vt <= cursor:
+            continue
+        if not obs:
+            return f"security version from {vf} has no source evidence (observation_id)"
+        if vt is None or vt > last:
+            return None
+        cursor = vt
+    return f"no dated identity evidence covering {cursor} (series {first}..{last}; versions start {vs[0][0]})"
 
 
 def admission_report(store: Store, isins: Iterable[str], *, now: datetime, calendar: EgxCalendar, max_sessions_behind: int = 0,
@@ -232,9 +278,19 @@ def admission_report(store: Store, isins: Iterable[str], *, now: datetime, calen
         reasons += [f"ISSUE:{i['kind']}@{i['session'] or '-'}" for i in blocking]
         if not calendar.covers(expected):
             reasons.append(f"CALENDAR:holidays not covered for {expected}")
-        if behind is None or behind > max_sessions_behind:
-            reasons.append(f"STALE:{behind} sessions behind expected {expected}")
+        if calendar.verification != "VERIFIED":
+            reasons.append(f"CALENDAR_UNVERIFIED:{calendar.verification}")
+        prov = calendar.provisional_reasons(last, expected)
+        if last is not None and last > expected:
+            reasons.append(f"FUTURE_SESSION:{last} is after the expected completed session {expected}")
+        elif behind is None or behind > max_sessions_behind:
+            reasons.append(f"STALE:{behind} sessions behind expected {expected}" + (" (PROVISIONAL)" if prov else ""))
+        if json.loads(best["payload"]).get("raw_verified") is not True:
+            reasons.append("RAW_UNVERIFIED:raw payload not re-hashed against its recorded sha256")
+        ident = _identity_gap(store, isin, best["first_session"], best["last_session"])
+        if ident:
+            reasons.append(f"IDENTITY:{ident}")
         if best["source"] not in permitted_sources:
             reasons.append(f"PERMISSION:not recorded for {best['source']}")
-        out.append(AdmissionDecision(isin, not reasons, best["series_id"], best["last_session"], behind, reasons))
+        out.append(AdmissionDecision(isin, not reasons, best["series_id"], best["last_session"], behind, reasons, prov))
     return out

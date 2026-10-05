@@ -16,7 +16,6 @@ from __future__ import annotations
 import argparse
 import csv
 import json
-import shutil
 import time
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -24,6 +23,7 @@ from pathlib import Path
 from egxlab import pipeline
 from egxlab.config import load_settings
 from egxlab.db.store import Store
+from egxlab.ops.throwaway_home import prepare_home
 from egxlab.ledger import writer as lw
 from egxlab import contracts as C
 from egxlab.staging.core import EgxCalendar, admission_report
@@ -42,12 +42,13 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("pilot_dir")
     ap.add_argument("--out", default="docs/evidence/pilot_real_report")
-    ap.add_argument("--home", default=None, help="throwaway REAL home (default: data/pilot_real_home, deleted first)")
+    ap.add_argument("--home", default=None, help="throwaway REAL home (default: a new temporary directory). An existing "
+                    "directory is reset only if it carries the throwaway marker; data homes and the repository are refused")
     ap.add_argument("--all", action="store_true", help="report on every snapshot security")
     a = ap.parse_args()
     pilot, out = Path(a.pilot_dir), Path(a.out)
-    home = Path(a.home) if a.home else Path("data") / "pilot_real_home"
-    shutil.rmtree(home, ignore_errors=True)
+    home = prepare_home(a.home, "pilot-report")
+    print(f"throwaway home: {home}")
     out.mkdir(parents=True, exist_ok=True)
     st = load_settings(home=home, mode="real")
     assert st.ai.provider == "none", "sample report must run with AI disabled"

@@ -196,6 +196,36 @@ def _verify_raw(capture: Path, sha: str) -> tuple[bool, dict[str, Any]]:
     return actual == sha, {"file": f"raw/{sha}.json", "expected": sha, "actual": actual, "status": "OK" if actual == sha else "MISMATCH"}
 
 
+_RAW_FIELDS = {"closePrice": "closePrice", "openPrice": "openPrice", "high": "high", "low": "low", "volume": "volume", "value": "value",
+               "lastTradeDate": "lastTradeDate", "writeTime": "writeTime", "currShort": "currShort", "reuters": "reuters"}
+
+
+def _raw_quote_records(capture: Path, sha: str) -> dict[str, dict[str, Any]] | None:
+    """isin -> record from a mirrored, hash-verified market-watch page (None if the page is absent)."""
+    p = capture / "raw" / f"{sha}.json"
+    if not p.exists():
+        return None
+    doc = json.loads(p.read_bytes().decode("utf-8"))
+    recs = ((doc.get("data") or {}).get("data")) or []
+    return {r["isin"]: r for r in recs if r.get("isin")}
+
+
+def _same(a: Any, b: Any) -> bool:
+    if a in (None, "") and b in (None, ""):
+        return True
+    try:
+        return Decimal(str(a)) == Decimal(str(b))
+    except (InvalidOperation, ValueError):
+        return str(a).strip() == str(b).strip()
+
+
+def _raw_parse_mismatches(row: dict[str, str], rec: dict[str, Any] | None) -> list[str]:
+    """Fields where the owner's parsed CSV row differs from the raw page record (parsing must be reproducible)."""
+    if rec is None:
+        return ["isin absent from raw page"]
+    return [f"{k}: csv={row.get(k)!r} raw={rec.get(v)!r}" for k, v in _RAW_FIELDS.items() if not _same(row.get(k), rec.get(v))]
+
+
 def _label_date(s: str | None) -> date | None:
     try:
         return date.fromisoformat((s or "")[:10])
@@ -206,10 +236,12 @@ def _label_date(s: str | None) -> date | None:
 def _parse_quotes(sn: _Snapshot, rej: _Rejects, raw_checks: dict[str, dict[str, Any]]) -> list[_Parsed]:
     out = []
     ok_by_sha: dict[str, bool] = {}
+    raw_by_sha: dict[str, dict[str, dict[str, Any]] | None] = {}
     for r in sn.rows:
         sha = r.get("raw_sha256", "")
         if sha not in ok_by_sha:
             ok_by_sha[sha], raw_checks[f"{sn.capture.name}/{sha}"] = _verify_raw(sn.capture, sha)
+            raw_by_sha[sha] = _raw_quote_records(sn.capture, sha) if ok_by_sha[sha] else None
         ccy = _ccy(r.get("currShort"))
         d = _label_date(r.get("lastTradeDate"))
         if ccy is None:
@@ -233,6 +265,12 @@ def _parse_quotes(sn: _Snapshot, rej: _Rejects, raw_checks: dict[str, dict[str, 
                          notes=["current market-watch snapshot, not a historical bar", "lastPrice is not used as a close",
                                 f"raw page file {'verified' if ok_by_sha[sha] else 'not mirrored/verified'} in this package"])
         iss = []
+        if ok_by_sha[sha]:
+            mism = _raw_parse_mismatches(r, (raw_by_sha[sha] or {}).get(r["isin"]))
+            s.notes.append("parsed values re-checked against the raw page" if not mism else "parsed values DIFFER from the raw page")
+            if mism:
+                iss.append(StagedIssue("RAW_PARSE_MISMATCH", "BLOCKING", f"snapshot CSV row differs from raw page {sha[:12]}…: " + "; ".join(mism),
+                                       {"raw_sha256": sha, "mismatches": mism}, r["isin"], d))
         wt = r.get("writeTime") or ""
         wdate = None
         try:
@@ -652,9 +690,38 @@ def import_pilot(store: Store, pilot_dir: Path) -> dict[str, Any]:
     }
 
 
+def _snapshot_identity_evidence(store: Store, pilot_dir: Path) -> dict[str, str]:
+    """isin -> observation_id of the hash-verified raw market-watch page that lists it (stored as a REAL observation)."""
+    from egxlab.extract.common import make_observation
+
+    out: dict[str, str] = {}
+    for sn in _snapshots(pilot_dir):
+        for sha in sorted({r.get("raw_sha256", "") for r in sn.rows}):
+            ok, _ = _verify_raw(sn.capture, sha)
+            recs = _raw_quote_records(sn.capture, sha) if ok else None
+            if not recs:
+                continue
+            row = next(r for r in sn.rows if r.get("raw_sha256") == sha)
+            fetched = datetime.fromisoformat(row["fetched_at_utc"]) if row.get("fetched_at_utc") else None
+            if fetched is None:
+                continue
+            obs = make_observation((sn.capture / "raw" / f"{sha}.json").read_bytes(), kind="egx_market_watch", origin=C.Origin.REAL,
+                                   source_id=SRC_QUOTE, source_identity="beta.egx.com.eg market-watch (owner capture)", fetched_at=fetched,
+                                   parser_version="pilot-1", source_url=row.get("source_url") or None,
+                                   retention_basis="owner capture; research only; not redistributed",
+                                   notes="current snapshot page: identity evidence from its capture date only")
+            store.put_observation(obs)
+            for isin in recs:
+                out.setdefault(isin, obs.observation_id)
+    return out
+
+
 def register_snapshot_securities(store: Store, pilot_dir: Path, isins: set[str] | None = None) -> int:
     """One SecurityVersion per snapshot row, valid from the snapshot's labelled session date (a current snapshot is not a
-    historical master, so nothing is back-dated). Idempotent; returns the number added. ``isins`` restricts the set."""
+    historical master, so nothing is back-dated). The version cites the hash-verified raw page that lists the ISIN as its
+    observation (no raw page -> no evidence, which admission reports). Idempotent; returns the number added. ``isins``
+    restricts the set."""
+    evidence = _snapshot_identity_evidence(store, Path(pilot_dir))
     added = 0
     for r in _identity_rows(Path(pilot_dir)):
         if isins is not None and r["isin"] not in isins:
@@ -664,7 +731,7 @@ def register_snapshot_securities(store: Store, pilot_dir: Path, isins: set[str] 
             continue
         v = C.SecurityVersion(security_id="egx:" + r["isin"], valid_from=d, ticker=_ticker(r["reuters"]), isin=r["isin"],
                               name_en=_clean(r.get("name")), name_ar=_clean(r.get("nameA")), sector=_clean(r.get("sector")), currency=ccy,
-                              origin=C.Origin.REAL)
+                              origin=C.Origin.REAL, observation_id=evidence.get(r["isin"]))
         added += bool(add_version(store, v))
     return added
 

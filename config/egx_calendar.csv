@@ -15,4 +15,5 @@ holiday,2026-06-17,,UNVERIFIED,aggregators,Islamic New Year
 holiday,2026-06-30,,UNVERIFIED,aggregators,June 30 Revolution
 holiday,2026-07-23,,UNVERIFIED,aggregators,Revolution Day
 holiday,2026-08-26,,UNVERIFIED,aggregators,Prophet's Birthday
-holiday,2026-10-06,,UNVERIFIED,aggregators,Armed Forces Day
+uncertain,2026-10-06,,CONFLICT,"aggregators (holiday) vs Cairo Governorate / PM decision (moved)","Armed Forces Day: aggregators list Tue 6 Oct as an EGX holiday; the government announcement (cairo.gov.eg 2026-09-30, Arab Finance) moves the public holiday to Thu 8 Oct for government employees. No EGX-specific notice seen. Session status unknown: counts touching this date are PROVISIONAL"
+uncertain,2026-10-08,,CONFLICT,"Cairo Governorate / PM decision; EGX notice not seen","Possible substitute holiday for Armed Forces Day (government sector). Exchange closure unverified: counts touching this date are PROVISIONAL"

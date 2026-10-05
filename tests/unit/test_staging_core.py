@@ -1,5 +1,10 @@
 from datetime import date, datetime, timezone
 
+import pytest
+
+from egxlab import contracts as C
+from egxlab.identity.master import add_version
+
 from egxlab.staging.core import (EgxCalendar, StagedBar, StagedIssue, StagedSeries, admission_report, issues, put_issue,
                                  put_series, series_rows)
 
@@ -44,9 +49,51 @@ def test_admission_blocks_unknown_basis_conflicts_staleness_and_missing_permissi
     assert issues(store, "EGS60121C018")[0]["severity"] == "BLOCKING"
 
 
-def test_raw_complete_fresh_permitted_series_can_be_admitted(store):
-    bars = [StagedBar(date(2026, 10, 5), "10", "100", "9.9", "10.1", "9.8")]
-    put_series(store, _series(price_basis="RAW", bars=bars, raw_sha256="def"))
-    d = admission_report(store, ["EGS60121C018"], now=datetime(2026, 10, 5, 14, tzinfo=timezone.utc), calendar=CAL,
-                         permitted_sources=frozenset({"EGX_PUBLIC_BETA"}))[0]
-    assert d.admitted and d.reasons == []
+VCAL = EgxCalendar(frozenset({date(2026, 10, 6)}), date(2026, 1, 1), date(2026, 12, 31), "VERIFIED")
+NOW = datetime(2026, 10, 5, 14, tzinfo=timezone.utc)
+
+
+def _admissible(store, *, calendar=VCAL, raw_verified=True, identity_from=date(2026, 1, 1), evidence="obs_x", session=date(2026, 10, 5)):
+    bars = [StagedBar(session, "10", "100", "9.9", "10.1", "9.8")]
+    put_series(store, _series(price_basis="RAW", bars=bars, raw_sha256="def", raw_verified=raw_verified))
+    if identity_from is not None:
+        add_version(store, C.SecurityVersion(security_id="egx:EGS60121C018", valid_from=identity_from, ticker="COMI", isin="EGS60121C018",
+                                             origin=C.Origin.REAL, observation_id=evidence))
+    return admission_report(store, ["EGS60121C018"], now=NOW, calendar=calendar, permitted_sources=frozenset({"EGX_PUBLIC_BETA"}))[0]
+
+
+def test_raw_complete_fresh_permitted_series_with_full_evidence_can_be_admitted(store):
+    d = _admissible(store)
+    assert d.admitted and d.reasons == [] and d.provisional == []
+
+
+@pytest.mark.parametrize("kw, needle", [
+    (dict(calendar=CAL), "CALENDAR_UNVERIFIED:UNVERIFIED"),
+    (dict(raw_verified=None), "RAW_UNVERIFIED"),
+    (dict(raw_verified=False), "RAW_UNVERIFIED"),
+    (dict(identity_from=None), "IDENTITY:no dated REAL security version"),
+    (dict(identity_from=date(2026, 10, 5), session=date(2026, 10, 4)), "IDENTITY:no dated identity evidence covering 2026-10-04"),
+    (dict(evidence=None), "IDENTITY:security version from 2026-01-01 has no source evidence"),
+])
+def test_each_admission_check_blocks_on_its_own(store, kw, needle):
+    d = _admissible(store, **kw)
+    assert not d.admitted and any(r.startswith(needle) for r in d.reasons), d.reasons
+
+
+def test_future_session_label_is_rejected_not_zero_behind(store):
+    d = _admissible(store, session=date(2026, 10, 7))
+    assert not d.admitted and d.sessions_behind is None
+    assert any(r.startswith("FUTURE_SESSION:2026-10-07") for r in d.reasons)
+    assert CAL.sessions_behind(date(2026, 10, 7), date(2026, 10, 5)) is None
+
+
+def test_uncertain_holiday_makes_counts_provisional():
+    """6 Oct (aggregator holiday) vs 8 Oct (government substitute holiday): no exchange notice, so counts touching either
+    date are PROVISIONAL even on an otherwise verified calendar."""
+    cal = EgxCalendar.load()
+    assert date(2026, 10, 6) in cal.uncertain and date(2026, 10, 8) in cal.uncertain
+    assert date(2026, 10, 6) not in cal.holidays                    # not silently treated as a confirmed closure
+    v = EgxCalendar(frozenset(), date(2026, 1, 1), date(2026, 12, 31), "VERIFIED", frozenset({date(2026, 10, 6), date(2026, 10, 8)}))
+    assert v.provisional_reasons(date(2026, 10, 1), date(2026, 10, 5)) == []
+    assert v.provisional_reasons(date(2026, 10, 5), date(2026, 10, 8)) == ["uncertain session status on 2026-10-06, 2026-10-08"]
+    assert cal.provisional_reasons(date(2026, 10, 1), date(2026, 10, 5))[0] == "calendar UNVERIFIED"

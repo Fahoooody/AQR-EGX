@@ -1,7 +1,7 @@
 {
  "package": "egx_data_pilot (owner's Google Drive copy of C:\\Users\\mofah\\Documents\\ChatGPT\\AQR\\outputs\\egx_data_pilot)",
  "mirrored_to": "data/pilot_raw/egx_data_pilot (git-ignored; vendor data is not redistributed)",
- "method": "Google Drive connector download_file_content, base64-decoded; size checked against Drive metadata; raw/* names are sha256 of content and were re-verified",
+ "method": "Google Drive connector download_file_content, base64-decoded byte-for-byte (large results from the persisted tool-result files, small ones from the session transcripts); size checked against Drive metadata; raw/* names are the sha256 of their content and were re-verified",
  "files": [
   {
    "path": "CLAUDE_DATA_HANDOFF.md",
@@ -13,8 +13,9 @@
   {
    "path": "EGX_Data_Acquisition_Plan.md",
    "drive_size": 24241,
-   "mirrored": false,
-   "reason": "small file returned inline by the Drive connector; content not needed for staging (parsed copy present) or not executed"
+   "mirrored": true,
+   "sha256": "3b7ce8d3e5c1d3d0fe8dff2beddb96e76d11ee94d1bff542eaf1bcee6cfbccb9",
+   "size_ok": true
   },
   {
    "path": "README.md",
@@ -146,14 +147,18 @@
   {
    "path": "captures/20261005T132742879527Z/raw/4a90b3e1abf6b7efede4a20399bdb3229d51d273a564b47a0fdab3916fda9160.json",
    "drive_size": 47516,
-   "mirrored": false,
-   "reason": "small file returned inline by the Drive connector; content not needed for staging (parsed copy present) or not executed"
+   "mirrored": true,
+   "sha256": "4a90b3e1abf6b7efede4a20399bdb3229d51d273a564b47a0fdab3916fda9160",
+   "size_ok": true,
+   "content_hash_name_ok": true
   },
   {
    "path": "captures/20261005T132742879527Z/raw/7e9e06a9402b175fd73f17fa1c070f14828d5443438e1827739cb6f741bffaa9.json",
    "drive_size": 47461,
-   "mirrored": false,
-   "reason": "small file returned inline by the Drive connector; content not needed for staging (parsed copy present) or not executed"
+   "mirrored": true,
+   "sha256": "7e9e06a9402b175fd73f17fa1c070f14828d5443438e1827739cb6f741bffaa9",
+   "size_ok": true,
+   "content_hash_name_ok": true
   },
   {
    "path": "captures/20261005T132742879527Z/raw/85da10584c6c555c1471b4d3a547db8175294111dfcc21d15c1d54ff4f0d1b25.json",
@@ -166,14 +171,18 @@
   {
    "path": "captures/20261005T132742879527Z/raw/aa47a260de462f931aff8bea466b80579b1bff35169d3f5a51bebc9e08ae50e0.json",
    "drive_size": 46778,
-   "mirrored": false,
-   "reason": "small file returned inline by the Drive connector; content not needed for staging (parsed copy present) or not executed"
+   "mirrored": true,
+   "sha256": "aa47a260de462f931aff8bea466b80579b1bff35169d3f5a51bebc9e08ae50e0",
+   "size_ok": true,
+   "content_hash_name_ok": true
   },
   {
    "path": "captures/20261005T132742879527Z/raw/b510f2e581383ed9fac9ba3d16ad82d4d43b0bb75719ce33c1616bfbde81dabe.json",
    "drive_size": 47326,
-   "mirrored": false,
-   "reason": "small file returned inline by the Drive connector; content not needed for staging (parsed copy present) or not executed"
+   "mirrored": true,
+   "sha256": "b510f2e581383ed9fac9ba3d16ad82d4d43b0bb75719ce33c1616bfbde81dabe",
+   "size_ok": true,
+   "content_hash_name_ok": true
   },
   {
    "path": "captures/20261005T132742879527Z/raw/c50918f141857ff98a377402816ebb392222c9598caace28582e30bf5169f5f8.json",
@@ -186,8 +195,10 @@
   {
    "path": "captures/20261005T132742879527Z/raw/f3bab5e2fe450eacdf6453fbc73e9b948514162f81aee18b24306d94d91a618e.json",
    "drive_size": 20694,
-   "mirrored": false,
-   "reason": "small file returned inline by the Drive connector; content not needed for staging (parsed copy present) or not executed"
+   "mirrored": true,
+   "sha256": "f3bab5e2fe450eacdf6453fbc73e9b948514162f81aee18b24306d94d91a618e",
+   "size_ok": true,
+   "content_hash_name_ok": true
   },
   {
    "path": "captures/20261005T132742879527Z/request_manifest.json",
@@ -249,8 +260,9 @@
   {
    "path": "egx_public_collector.py",
    "drive_size": 16362,
-   "mirrored": false,
-   "reason": "small file returned inline by the Drive connector; content not needed for staging (parsed copy present) or not executed"
+   "mirrored": true,
+   "sha256": "9c24e6cee9400b48a47c03becf61da0aaa5157d3256ae1b24bb2aeea5e419bdc",
+   "size_ok": true
   },
   {
    "path": "kaggle_backfill_summary.json",
@@ -325,6 +337,9 @@
  ],
  "summary": {
   "total": 46,
-  "mirrored": 39
+  "mirrored": 46,
+  "all_sizes_ok": true,
+  "raw_pages_hash_ok": 9,
+  "raw_pages": 9
  }
 }

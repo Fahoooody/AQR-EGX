@@ -231,3 +231,61 @@ def test_real_daily_report_over_pilot_abstains_with_research_only_reasons(tmp_pa
         assert pipeline.verify_report(s, r.report.report_id, Path(r.paths["json"])) == []
     finally:
         s.close()
+
+
+def _with_raw_page(pdir, mutate=None):
+    """Wrap the real market-watch records in a page named by its sha256 and point the fixture snapshot rows at it."""
+    import csv
+    import hashlib
+    cap = pdir / "captures" / "20261005T132742879527Z"
+    recs = json.loads((FIX / "raw_market_watch_records.json").read_text(encoding="utf-8"))["records"]
+    body = json.dumps({"data": {"data": recs, "totalCount": len(recs)}, "success": True}, ensure_ascii=False).encode("utf-8")
+    sha = hashlib.sha256(body).hexdigest()
+    (cap / "raw").mkdir(exist_ok=True)
+    (cap / "raw" / f"{sha}.json").write_bytes(body)
+    for name in ("current_market_observations.csv", "current_security_mapping.csv"):
+        f = cap / name
+        rows = list(csv.DictReader(f.open(encoding="utf-8-sig")))
+        for r in rows:
+            r["raw_sha256"] = sha
+            if mutate and name == "current_market_observations.csv":
+                mutate(r)
+        with f.open("w", encoding="utf-8", newline="") as fh:
+            w = csv.DictWriter(fh, fieldnames=list(rows[0]))
+            w.writeheader()
+            w.writerows(rows)
+    return sha
+
+
+def test_snapshot_rows_reproduce_from_raw_page_and_identity_cites_it(store, pdir):
+    sha = _with_raw_page(pdir)
+    s = pilot.import_pilot(store, pdir)
+    assert s["raw_verification"]["by_status"].get("OK", 0) >= 1
+    assert not _issue(store, "RAW_PARSE_MISMATCH")
+    q = _series(store, "EGX_PUBLIC_BETA_QUOTE")[0]
+    assert json.loads(q["payload"])["raw_verified"] is True
+    pilot.register_snapshot_securities(store, pdir, isins={COMI})
+    v = version_on(store, "egx:" + COMI, date(2026, 10, 4))
+    obs = store.conn.execute("SELECT payload FROM observations WHERE observation_id=?", (v.observation_id,)).fetchone()
+    assert obs and json.loads(obs[0])["content_hash"] == sha
+
+
+def test_parsed_row_differing_from_raw_page_is_blocking(store, pdir):
+    def tamper(r):
+        if r["isin"] == COMI:
+            r["closePrice"] = "126.99"            # the history value, not what the raw page says
+    _with_raw_page(pdir, tamper)
+    pilot.import_pilot(store, pdir)
+    iss = _issue(store, "RAW_PARSE_MISMATCH")
+    assert iss and iss[0]["severity"] == "BLOCKING" and "closePrice" in iss[0]["detail"]
+    d = admission_report(store, [COMI], now=NOW, calendar=EgxCalendar.load())[0]
+    assert any(r.startswith("ISSUE:RAW_PARSE_MISMATCH") for r in d.reasons)
+
+
+def test_snapshot_identity_does_not_cover_older_history(store, pdir):
+    _with_raw_page(pdir)
+    pilot.import_pilot(store, pdir)
+    pilot.register_snapshot_securities(store, pdir, isins={COMI})
+    d = admission_report(store, [COMI], now=NOW, calendar=EgxCalendar.load())[0]
+    assert any(r.startswith("IDENTITY:no dated identity evidence covering") for r in d.reasons), d.reasons
+    assert any(r.startswith("CALENDAR_UNVERIFIED") for r in d.reasons) and d.provisional
