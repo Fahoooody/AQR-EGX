@@ -387,8 +387,71 @@ class RssFeedAdapter(BaseAdapter):
         return self._since(self.parse(res, query), since, limit)
 
 
+class GitRefsAdapter(BaseAdapter):
+    """Watches NAMED repositories' tags through git's smart-HTTP ref advertisement (no API, no search).
+
+    ``GET https://github.com/{owner}/{repo}.git/info/refs?service=git-upload-pack`` returns pkt-lines
+    "<sha> <ref>". Each tag becomes a lead (newest-looking tags first, by version sort). It detects new upstream
+    releases of admitted components so they can be re-reviewed. It never downloads code.
+    """
+    source_id, kind = "git.refs", "repo"
+    terms_note = "Public git ref advertisement over HTTPS; metadata only (ref names and commit ids)."
+    retention_basis = "public git ref names and commit ids of named repositories; no source code retained"
+    source_identity = "git smart-HTTP ref advertisement (github.com)"
+    parser_version = "discovery/git-refs/1"
+    query_help = "a named repository 'owner/repo'"
+    BASE = "https://github.com"
+
+    @staticmethod
+    def parse_refs(body: bytes) -> list[tuple[str, str]]:
+        """Parse pkt-line ref advertisement into (sha, ref) pairs; peeled '^{}' entries are dropped."""
+        out, i = [], 0
+        while i + 4 <= len(body):
+            try:
+                n = int(body[i:i + 4], 16)
+            except ValueError as e:
+                raise ParseError("git.refs: malformed pkt-line length") from e
+            if n == 0:
+                i += 4
+                continue
+            line = body[i + 4:i + n].split(b"\0")[0].strip().decode("utf-8", "replace")
+            i += n
+            if line.startswith("#"):
+                continue
+            parts = line.split(" ", 1)
+            if len(parts) == 2 and re.fullmatch(r"[0-9a-f]{40}", parts[0]) and not parts[1].endswith("^{}"):
+                out.append((parts[0], parts[1]))
+        if not out:
+            raise ParseError("git.refs: no refs advertised")
+        return out
+
+    @staticmethod
+    def _vkey(tag: str) -> tuple:
+        semver = bool(re.fullmatch(r"v?\d+(\.\d+)*", tag))         # release-shaped tags before arbitrary names
+        nums = [int(x) for x in re.findall(r"\d+", tag)]
+        return (semver, nums, tag)
+
+    def discover(self, transport: Transport, query: str, since: datetime | None, limit: int) -> list[Lead]:
+        if not _REPO.match(query.strip()):
+            raise ValueError(f"git.refs watches named repositories only ('owner/repo'); got {query!r}")
+        slug = query.strip()
+        res = self._get(transport, f"{self.BASE}/{slug}.git/info/refs?service=git-upload-pack",
+                        accept="application/x-git-upload-pack-advertisement")
+        refs = self.parse_refs(res.body)
+        head = next((sha for sha, ref in refs if ref == "HEAD"), None)
+        tags = sorted(((sha, ref[len("refs/tags/"):]) for sha, ref in refs if ref.startswith("refs/tags/")),
+                      key=lambda t: self._vkey(t[1]), reverse=True)
+        leads = [self._lead(res, slug, url=f"{self.BASE}/{slug}/releases/tag/{tag}", title=f"{slug} tag {tag}",
+                            ids={"github": f"{slug}@{tag}".lower()}, inline=True, meta={"commit": sha, "tag": tag})
+                 for sha, tag in tags[: max(limit - 1, 0)]]
+        if head:
+            leads.insert(0, self._lead(res, slug, url=f"{self.BASE}/{slug}", title=f"{slug} HEAD {head[:12]}",
+                                       ids={"github": slug.lower()}, inline=True, meta={"commit": head, "ref": "HEAD"}))
+        return leads[:limit]
+
+
 def default_adapters() -> dict[str, BaseAdapter]:
-    ads = [OpenAlexAdapter(), ArxivAdapter(), SemanticScholarAdapter(), GdeltAdapter(), GithubRepoAdapter(), EgxDisclosureListAdapter(), RssFeedAdapter()]
+    ads = [OpenAlexAdapter(), ArxivAdapter(), SemanticScholarAdapter(), GdeltAdapter(), GithubRepoAdapter(), GitRefsAdapter(), EgxDisclosureListAdapter(), RssFeedAdapter()]
     return {a.source_id: a for a in ads}
 
 

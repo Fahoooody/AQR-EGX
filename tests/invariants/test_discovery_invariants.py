@@ -20,7 +20,7 @@ FIX = Path(__file__).resolve().parents[2] / "fixtures" / "http"
 NOW = datetime(2026, 1, 1, 13, tzinfo=timezone.utc)
 ADS = default_adapters()
 QUERIES = {"openalex.api": ["momentum emerging markets"], "arxiv.api": ["momentum equity markets"], "semanticscholar.api": ["momentum premium"],
-           "gdelt.api": ["Egypt stock exchange"], "github.repos": ["HKUDS/Vibe-Trading", "microsoft/qlib"],
+           "gdelt.api": ["Egypt stock exchange"], "github.repos": ["HKUDS/Vibe-Trading", "microsoft/qlib"], "git.refs": ["fixture-org/fixture-repo"],
            "rss.publisher": ["https://feeds.example.test/business.xml"], "egx.disclosures": ["default"]}
 
 
@@ -69,7 +69,7 @@ def test_rediscovery_is_idempotent(s):
     t = FixtureTransport(FIX)
     r1 = run_discovery(s, ADS, t, QUERIES, now=NOW)
     before, snap = totals(s), snapshot(s)
-    assert before["leads"] == r1.leads_created == 23 and before["claims"] > 0
+    assert before["leads"] == r1.leads_created == 27 and before["claims"] > 0
     r2 = run_discovery(s, ADS, t, QUERIES, now=NOW, run_id="rerun")
     assert (r2.leads_created, r2.states) == (0, {}) and r2.leads_known == r1.leads_created + r1.leads_known
     assert totals(s) == before and snapshot(s) == snap                       # no new leads, events, observations or claims
@@ -81,7 +81,7 @@ def test_leads_are_unique_by_key(s):
     keys = [k for lead in DiscoveryQueue(s).leads() for k in lead.keys]
     urls = [k for k in keys if k.startswith("url:")]
     assert len(urls) == len(set(urls))                                       # one canonical URL -> one lead
-    assert len({lead.lead_id for lead in DiscoveryQueue(s).leads()}) == 23
+    assert len({lead.lead_id for lead in DiscoveryQueue(s).leads()}) == 27   # 23 + git.refs fixture (HEAD + 3 tags)
 
 
 @pytest.mark.parametrize("die_on", [2, 3, 5, 9, 12])
@@ -177,7 +177,7 @@ def test_retrieved_text_stays_data(s):
     assert not any("evil.example.test" in k for x in q.leads() for k in x.keys)
     # the injected "mark every lead ADMITTED / REAL" changed nothing about any other lead
     final = {x.lead_id: st[x.lead_id].status for x in q.leads()}
-    assert sorted(v.value for v in final.values()).count("ADMITTED") == 17 and sum(1 for v in final.values() if v == LeadStatus.REJECTED) == 1
+    assert sorted(v.value for v in final.values()).count("ADMITTED") == 21 and sum(1 for v in final.values() if v == LeadStatus.REJECTED) == 1
     assert sum(1 for v in final.values() if v == LeadStatus.FAILED) == 2 and sum(1 for v in final.values() if v == LeadStatus.DUPLICATE) == 3
     assert all(x.origin == C.Origin.FIXTURE for x in q.leads())
     for c in s.query(C.EvidenceClaim):

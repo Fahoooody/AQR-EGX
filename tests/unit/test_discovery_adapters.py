@@ -117,7 +117,7 @@ def test_egx_disclosure_list_is_disabled_but_parses_its_fixture(t):
 
 def test_registry_metadata_complete_and_nothing_is_certified():
     ads = default_adapters()
-    assert set(ads) == {"openalex.api", "arxiv.api", "semanticscholar.api", "gdelt.api", "github.repos", "egx.disclosures", "rss.publisher"}
+    assert set(ads) == {"openalex.api", "arxiv.api", "semanticscholar.api", "gdelt.api", "github.repos", "git.refs", "egx.disclosures", "rss.publisher"}
     for a in ads.values():
         assert a.terms_note and a.retention_basis and a.source_identity and a.parser_version and a.kind
         assert a.status != SourceStatus.CERTIFIED

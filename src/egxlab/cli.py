@@ -309,6 +309,11 @@ def _git_rev() -> str:
 
 
 def main(argv: list[str] | None = None) -> None:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "discover":            # Source Scout discovery queue has its own parser
+        from egxlab.discovery.runner import main as discover_main
+
+        sys.exit(discover_main(argv[1:]))
     p = argparse.ArgumentParser(prog="egxlab", description="EGX Quant Lab (manual execution only; no orders are placed)")
     p.add_argument("--config")
     p.add_argument("--mode", choices=["demo", "real"])

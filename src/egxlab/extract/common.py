@@ -89,7 +89,7 @@ def make_observation(raw: bytes, *, kind: str, origin: C.Origin, source_id: str,
                      retention_basis: str = "unspecified", notes: str | None = None, evidence_span: str | None = None,
                      discriminator: str = "") -> C.SourceObservation:
     chash = hashlib.sha256(raw).hexdigest()
-    oid = f"obs_{kind}_" + content_hash({"h": chash, "src": source_id, "at": fetched_at.isoformat(), "pv": parser_version, "d": discriminator})[:24]
+    oid = f"obs_{kind}_" + content_hash({"h": chash, "src": source_id, "at": fetched_at.isoformat(), "pv": parser_version, "d": discriminator, "o": origin.value})[:24]
     return C.SourceObservation(
         observation_id=oid, origin=origin, source_id=source_id, source_url=source_url, source_identity=source_identity,
         published_at=published_at, fetched_at=fetched_at, content_hash=chash, parser_version=parser_version,

@@ -1,0 +1,9 @@
+{
+  "_note": "FIXTURE: hand-made git smart-HTTP ref advertisement for a fictional repository.",
+  "url": "https://github.com/fixture-org/fixture-repo.git/info/refs?service=git-upload-pack",
+  "status": 200,
+  "headers": {
+    "content-type": "application/x-git-upload-pack-advertisement"
+  },
+  "body_file": "gitrefs_fixture-org_fixture-repo.body.bin"
+}

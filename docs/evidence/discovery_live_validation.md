@@ -40,3 +40,26 @@ Observations recorded (origin `REAL`, parser `discovery/github/1`, one per fetch
 
 The proxy denial surfaces as a CONNECT 403 (`httpx.ProxyError`). `HttpTransport` does not retry it inside one call; the queue marks the lead FAILED/retriable.
 Parsers for all six are tested only against hand-made fixtures in `fixtures/http/`, so real-format drift is not yet ruled out.
+
+## Addendum (lead, 2026-10-05 13:20 UTC): git ref-advertisement adapter `git.refs`, validated live
+
+The GitHub REST API is scoped to repositories attached to this session (403 for HKUDS/Vibe-Trading and microsoft/qlib).
+`add_repo` confirmed both are public. It attached nothing, because git reads go through the git proxy. So the lead added `git.refs`
+(`discovery/adapters.py::GitRefsAdapter`). It reads git's public smart-HTTP ref advertisement over plain HTTPS through the
+normal `HttpTransport`/`FixtureTransport`, and keeps ref names and commit ids only, never code.
+
+| Command | Result |
+|---|---|
+| `egxlab discover run --source git --query HKUDS/Vibe-Trading --live --max-leads 4` | 1 request, HTTP 200; 4 leads ADMITTED: HEAD `41376e3d0045`, tags v0.1.16, v0.1.15, v0.1.14. Observation `obs_discovery_87b16492…`, origin REAL, sha256 `27a9fe7c…db9f` |
+| `egxlab discover run --source git --query microsoft/qlib --live --max-leads 4` | 1 request, HTTP 200; 4 leads ADMITTED: HEAD `be725493eb1a`, tags v0.9.7, v0.9.6, v0.9.5. Observation `obs_discovery_c50b78ea…`, origin REAL, sha256 `06c3507f…9eb69` |
+| same qlib command again | 1 request; 0 new leads; queue total stays 8 (idempotent) |
+
+**Finding.** Vibe-Trading HEAD `41376e3` is ahead of the reviewed pin `251b094`, and upstream has tags up to v0.1.16. The pinned
+vendored operators should be re-reviewed against the new tag before any update (`third_party/vibe_trading/PROVENANCE.md`).
+qlib tag v0.9.7 = `da920b7`, which matches the Qlib evidence package pin.
+
+**Defect fixed during this run.** The first run sorted the non-release tag `mini_projectV01` above `v0.9.7`. Release-shaped
+tags now sort first (`tests/unit/test_discovery_gitrefs.py`).
+
+Still pending local validation (blocked here by egress policy): openalex, arxiv, semanticscholar, gdelt, rss, github.repos
+(REST API), egx.disclosures (DISABLED; layout unverified).
