@@ -1,0 +1,61 @@
+{
+ "origin": "FIXTURE",
+ "note": "FIXTURE values from the narrow-replay tests; not evidence of real EGX/broker terms",
+ "fixture_id": "FX-16",
+ "title": "Cash 902.00, BUY 100 @10.00: 90 sh would cost 902.45 (commission min 2.00 + exchange 0.45) so only 80 sh fit: fee 2.40, cash 99.60",
+ "source_test": "DERIVED (no existing narrow test): expected hand-calculated and cross-checked by running the narrow replay (narrow_probe.py)",
+ "rules": {
+  "commission": {
+   "rate": 0.001,
+   "min": 2.0
+  },
+  "exchange_fee": 0.0005,
+  "tax": {
+   "buy": 0.0,
+   "sell": 0.001
+  },
+  "lot": 10,
+  "participation_cap": 0.1,
+  "price_limit": 0.2,
+  "settlement_lag_sessions": 2
+ },
+ "series": {
+  "SEC_A": {
+   "2026-03-02": [10.0, 10.5, 9.8, 10.2, 1000000.0]
+  },
+  "SEC_B": {
+   "constant": [50.0, 51.0, 49.0, 50.0, 1000000.0]
+  }
+ },
+ "initial": {
+  "cash": 902.0,
+  "positions": {}
+ },
+ "orders": [
+  {
+   "id": "b",
+   "stock": "SEC_A",
+   "side": "BUY",
+   "signal": "2026-03-01",
+   "amount": 100
+  }
+ ],
+ "expected": {
+  "fills": [
+   ["b", "2026-03-02", 80, 10.0, 2.4]
+  ],
+  "final": {
+   "available_cash": 99.6,
+   "shares": {
+    "SEC_A": 80
+   }
+  }
+ },
+ "base_adaptations": [],
+ "variants": {
+  "default": [],
+  "cost_components": ["cost_components"],
+  "adapted": ["cost_components", "cash_clip"]
+ },
+ "adapted_variant": "adapted"
+}

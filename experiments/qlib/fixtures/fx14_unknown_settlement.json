@@ -1,0 +1,64 @@
+{
+ "origin": "FIXTURE",
+ "note": "FIXTURE values from the narrow-replay tests; not evidence of real EGX/broker terms",
+ "fixture_id": "FX-14",
+ "title": "Settlement lag unknown: SELL 100 @10.00 fee 3.50 fills, proceeds 996.50 are 'unknown settlement' and never available (no T+2 assumed)",
+ "source_test": "tests/invariants/test_execution_replay.py::test_unknown_rules_block_or_are_flagged",
+ "rules": {
+  "commission": {
+   "rate": 0.001,
+   "min": 2.0
+  },
+  "exchange_fee": 0.0005,
+  "tax": {
+   "buy": 0.0,
+   "sell": 0.001
+  },
+  "lot": 10,
+  "participation_cap": 0.1,
+  "price_limit": 0.2,
+  "settlement_lag_sessions": null
+ },
+ "series": {
+  "SEC_A": {
+   "2026-03-02": [10.0, 10.5, 9.8, 10.2, 1000000.0]
+  },
+  "SEC_B": {
+   "constant": [50.0, 51.0, 49.0, 50.0, 1000000.0]
+  }
+ },
+ "initial": {
+  "cash": 0.0,
+  "positions": {
+   "SEC_A": {
+    "amount": 100.0,
+    "price": 9.0
+   }
+  }
+ },
+ "orders": [
+  {
+   "id": "s",
+   "stock": "SEC_A",
+   "side": "SELL",
+   "signal": "2026-03-01",
+   "amount": 100
+  }
+ ],
+ "expected": {
+  "fills": [
+   ["s", "2026-03-02", 100, 10.0, 3.5]
+  ],
+  "final": {
+   "unknown_settlement_in": 996.5,
+   "available_cash": 0.0
+  }
+ },
+ "base_adaptations": [],
+ "variants": {
+  "default": [],
+  "lagged_cash_only": ["lagged_cash"],
+  "adapted": ["lagged_cash", "cost_components"]
+ },
+ "adapted_variant": "adapted"
+}

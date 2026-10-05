@@ -1,0 +1,10 @@
+{
+  "_note": "FIXTURE: hand-made response in the documented format; fictional content, not a recording of a real service.",
+  "url": "https://blocked.example.test/markets/robots-disallowed",
+  "status": 200,
+  "headers": {
+    "content-type": "text/html"
+  },
+  "body_file": "article_robots_blocked.body.html",
+  "robots": "disallow"
+}

@@ -1,0 +1,9 @@
+{
+  "_note": "FIXTURE: hand-made response in the documented format; fictional content, not a recording of a real service.",
+  "url": "https://www.egx.com.eg/en/disclosures/FX-2024-0412",
+  "status": 200,
+  "headers": {
+    "content-type": "text/html; charset=utf-8"
+  },
+  "body_file": "egx_disclosure_0412.body.html"
+}

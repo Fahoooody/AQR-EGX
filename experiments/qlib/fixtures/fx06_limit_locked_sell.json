@@ -65,8 +65,8 @@
  "base_adaptations": [],
  "variants": {
   "default": [],
-  "driver_eligibility+volume_threshold": ["driver_eligibility", "volume_threshold"],
-  "adapted": ["driver_eligibility", "volume_threshold", "limit_threshold"]
+  "driver_basic+volume_threshold": ["driver_basic", "volume_threshold"],
+  "adapted": ["driver_basic", "volume_threshold", "limit_threshold"]
  },
  "adapted_variant": "adapted",
  "driver": {

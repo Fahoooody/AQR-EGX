@@ -1,0 +1,9 @@
+{
+  "_note": "FIXTURE: hand-made response in the documented format; fictional content, not a recording of a real service.",
+  "url": "https://export.arxiv.org/api/query?search_query=all%3Amomentum+equity+markets&start=0&max_results=25&sortBy=submittedDate&sortOrder=descending",
+  "status": 200,
+  "headers": {
+    "content-type": "application/atom+xml"
+  },
+  "body_file": "arxiv_query.body.xml"
+}

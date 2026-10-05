@@ -1,0 +1,14 @@
+{
+ "id": 900001234,
+ "full_name": "HKUDS/Vibe-Trading",
+ "html_url": "https://github.com/HKUDS/Vibe-Trading",
+ "description": "Fixture description for a named repository",
+ "stargazers_count": 1234,
+ "pushed_at": "2026-02-01T10:00:00Z",
+ "default_branch": "main",
+ "archived": false,
+ "license": {
+  "spdx_id": "MIT"
+ },
+ "_note": "FIXTURE: hand-made response in the documented format; fictional content, not a recording of a real service."
+}

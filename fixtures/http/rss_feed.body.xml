@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- FIXTURE: hand-made RSS 2.0 feed from a fictional publisher. -->
+<rss version="2.0"><channel>
+<title>Fixture Business Wire (fictional)</title><link>https://feeds.example.test/</link><description>fixture</description>
+<item><title>Fixture Alpha Bank reports quarterly profit rise [FIXTURE]</title><link>https://feeds.example.test/a/alpha-bank-profit?utm_campaign=rss</link>
+<pubDate>Sun, 12 May 2024 07:30:00 GMT</pubDate><guid>fx-feed-1</guid><description>&lt;p&gt;Fictional lender Fixture Alpha Bank (FXA) said first-quarter profit rose.&lt;/p&gt;</description></item>
+<item><title>Fixture Beta Cement schedules shareholder meeting [FIXTURE]</title><link>https://feeds.example.test/a/beta-cement-meeting</link>
+<pubDate>Mon, 13 May 2024 08:00:00 GMT</pubDate><guid>fx-feed-2</guid><description>Meeting date announced (fictional).</description></item>
+<item><title>Undated fixture item without a publication time [FIXTURE]</title><link>https://feeds.example.test/a/undated</link><guid>fx-feed-3</guid><description>No date element on purpose.</description></item>
+</channel></rss>

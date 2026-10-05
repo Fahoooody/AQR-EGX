@@ -1,0 +1,9 @@
+{
+  "_note": "FIXTURE: hand-made response in the documented format; fictional content, not a recording of a real service.",
+  "url": "https://flaky.example.test/markets/server-error",
+  "status": 503,
+  "headers": {
+    "content-type": "text/plain"
+  },
+  "body_file": "article_server_error.body.txt"
+}

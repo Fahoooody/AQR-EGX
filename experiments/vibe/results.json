@@ -1,0 +1,352 @@
+{
+ "vibe_revision": "251b094320c1f97d1486626d3618113526914d4c",
+ "adapter": "76 added / 1 deleted lines in 6 files (65-line new engine class)",
+ "features": {
+  "default": {
+   "loaded_alphas": 0,
+   "load_error_example": "{'alpha_id': 'egx_baseline.adv_20', 'reason': \"adv_20.py: AlphaMeta validation failed: 1 validation error for AlphaMeta\\nuniverse.0\\n  Input should be 'equity_us', 'equity_cn', 'equity_hk', 'equity_in', 'equity_kr', 'cry",
+   "deterministic_across_two_runs": false,
+   "features": {
+    "mom_20": {
+     "status": "not computed: registry loaded 0 alphas"
+    },
+    "mom_60": {
+     "status": "not computed: registry loaded 0 alphas"
+    },
+    "mom_120": {
+     "status": "not computed: registry loaded 0 alphas"
+    },
+    "mom_120_skip5": {
+     "status": "not computed: registry loaded 0 alphas"
+    },
+    "rev_5": {
+     "status": "not computed: registry loaded 0 alphas"
+    },
+    "vol_20": {
+     "status": "not computed: registry loaded 0 alphas"
+    },
+    "vol_60": {
+     "status": "not computed: registry loaded 0 alphas"
+    },
+    "adv_20": {
+     "status": "not computed: registry loaded 0 alphas"
+    },
+    "maxdd_60": {
+     "status": "not computed: registry loaded 0 alphas"
+    },
+    "missing_bar_ratio_60": {
+     "status": "not computed: registry loaded 0 alphas"
+    },
+    "zero_volume_ratio_20": {
+     "status": "not computed: registry loaded 0 alphas"
+    }
+   }
+  },
+  "adapted": {
+   "loaded_alphas": 11,
+   "load_error_example": "",
+   "deterministic_across_two_runs": true,
+   "features": {
+    "mom_20": {
+     "max_abs_diff": 1.3808398868775384e-13,
+     "cells_both_finite": 510,
+     "finite_only_in_pathb": 0,
+     "finite_only_in_vibe": 0
+    },
+    "mom_60": {
+     "max_abs_diff": 1.3819501099021636e-13,
+     "cells_both_finite": 355,
+     "finite_only_in_pathb": 0,
+     "finite_only_in_vibe": 0
+    },
+    "mom_120": {
+     "max_abs_diff": 1.3830603329267888e-13,
+     "cells_both_finite": 120,
+     "finite_only_in_pathb": 0,
+     "finite_only_in_vibe": 0
+    },
+    "mom_120_skip5": {
+     "max_abs_diff": 1.3808398868775384e-13,
+     "cells_both_finite": 120,
+     "finite_only_in_pathb": 0,
+     "finite_only_in_vibe": 0
+    },
+    "rev_5": {
+     "max_abs_diff": 1.3819848043716831e-13,
+     "cells_both_finite": 570,
+     "finite_only_in_pathb": 0,
+     "finite_only_in_vibe": 0
+    },
+    "vol_20": {
+     "max_abs_diff": 4.201500258815827e-15,
+     "cells_both_finite": 495,
+     "finite_only_in_pathb": 0,
+     "finite_only_in_vibe": 0
+    },
+    "vol_60": {
+     "max_abs_diff": 2.400857290751901e-15,
+     "cells_both_finite": 310,
+     "finite_only_in_pathb": 0,
+     "finite_only_in_vibe": 0
+    },
+    "adv_20": {
+     "max_abs_diff": 0.0,
+     "cells_both_finite": 500,
+     "finite_only_in_pathb": 0,
+     "finite_only_in_vibe": 0
+    },
+    "maxdd_60": {
+     "max_abs_diff": 0.0,
+     "cells_both_finite": 314,
+     "finite_only_in_pathb": 0,
+     "finite_only_in_vibe": 0
+    },
+    "missing_bar_ratio_60": {
+     "max_abs_diff": 0.0,
+     "cells_both_finite": 364,
+     "finite_only_in_pathb": 0,
+     "finite_only_in_vibe": 0
+    },
+    "zero_volume_ratio_20": {
+     "max_abs_diff": 0.0,
+     "cells_both_finite": 519,
+     "finite_only_in_pathb": 5,
+     "finite_only_in_vibe": 0
+    }
+   }
+  }
+ },
+ "scenarios": {
+  "S1_next_session_fill": {
+   "expected": {
+    "fill_session": "2026-03-05",
+    "price_basis": "open",
+    "price": "10.3",
+    "fills_on_signal_session": 0
+   },
+   "path_b": {
+    "fills": [
+     {
+      "session": "2026-03-05",
+      "security_id": "HFA",
+      "side": "BUY_FILL",
+      "qty": "4854",
+      "price": "10.3",
+      "fees": "84.99",
+      "settlement_date": "2026-03-09"
+     }
+    ]
+   },
+   "default": {
+    "session": "2026-03-05",
+    "qty": 4800,
+    "price": 10.3103,
+    "fee": 12.87,
+    "notional": 49489.44
+   },
+   "default_deterministic": true,
+   "adapted": {
+    "session": "2026-03-05",
+    "qty": 4854.0,
+    "price": 10.3,
+    "fee": 84.99,
+    "notional": 49996.2
+   },
+   "adapted_deterministic": true
+  },
+  "S2_suspension_skip": {
+   "expected": {
+    "fill_session": "2026-03-12",
+    "price": "21.6",
+    "no_fill_on": [
+     "2026-03-10",
+     "2026-03-11"
+    ]
+   },
+   "path_b": {
+    "fills": [
+     {
+      "session": "2026-03-12",
+      "security_id": "HFB",
+      "side": "BUY_FILL",
+      "qty": "2314",
+      "price": "21.6",
+      "fees": "84.97",
+      "settlement_date": "2026-03-16"
+     }
+    ],
+    "notes": [
+     "o: skipped 2026-03-10: no bar for HFB on 2026-03-10 (suspended or missing)",
+     "o: skipped 2026-03-11: no bar for HFB on 2026-03-11 (suspended or missing)"
+    ]
+   },
+   "default": {
+    "session": "2026-03-12",
+    "qty": 2300,
+    "price": 21.6216,
+    "fee": 12.93,
+    "notional": 49729.68
+   },
+   "default_deterministic": true,
+   "adapted": {
+    "session": "2026-03-12",
+    "qty": 2314.0,
+    "price": 21.6,
+    "fee": 84.97,
+    "notional": 49982.4
+   },
+   "adapted_deterministic": true
+  },
+  "S3_commission_minimum": {
+   "expected": {
+    "fee_formula": "max(0.0015*notional, 5.00) + 0.0002*notional (buy tax 0)",
+    "fee_given_path_b_fill": "5.20",
+    "commission_is_minimum": true,
+    "notional": "990.0"
+   },
+   "path_b": {
+    "fills": [
+     {
+      "session": "2026-03-16",
+      "security_id": "HFA",
+      "side": "BUY_FILL",
+      "qty": "90",
+      "price": "11.0",
+      "fees": "5.20",
+      "settlement_date": "2026-03-18"
+     }
+    ]
+   },
+   "default": null,
+   "default_deterministic": true,
+   "adapted": {
+    "session": "2026-03-16",
+    "qty": 90.0,
+    "price": 11.0,
+    "fee": 5.2,
+    "notional": 990.0
+   },
+   "adapted_deterministic": true
+  },
+  "S4_settled_cash_only": {
+   "expected": {
+    "buy_session": "2026-03-06",
+    "settled_cash_before_sale_settles": "2956.80",
+    "max_hfc_qty_affordable": 67,
+    "unfunded_buy_must_not_fill": true
+   },
+   "path_b": {
+    "first_buy": [
+     {
+      "session": "2026-03-03",
+      "security_id": "HFA",
+      "side": "BUY_FILL",
+      "qty": "2673",
+      "price": "10.1",
+      "fees": "45.90",
+      "settlement_date": "2026-03-05"
+     }
+    ],
+    "second": [
+     {
+      "session": "2026-03-06",
+      "security_id": "HFA",
+      "side": "SELL_FILL",
+      "qty": "2673",
+      "price": "10.4",
+      "fees": "61.16",
+      "settlement_date": "2026-03-10"
+     },
+     {
+      "session": "2026-03-06",
+      "security_id": "HFC",
+      "side": "BUY_FILL",
+      "qty": "67",
+      "price": "44.0",
+      "fees": "5.59",
+      "settlement_date": "2026-03-10"
+     }
+    ],
+    "rejections": [
+     [
+      "b2",
+      "expired remainder 546: available cash 2956.80 on 2026-03-06 limits buy to 67"
+     ]
+    ]
+   },
+   "default": {
+    "session": "2026-03-06",
+    "qty": 600,
+    "price": 44.044,
+    "fee": 6.87,
+    "notional": 26426.4
+   },
+   "default_deterministic": true,
+   "adapted": {
+    "session": "2026-03-06",
+    "qty": 67.0,
+    "price": 44.0,
+    "fee": 5.59,
+    "notional": 2948.0
+   },
+   "adapted_deterministic": true
+  },
+  "S5_split_raw_prices": {
+   "expected": {
+    "shares_after_ex_date": "4000",
+    "equity_ratio_ex_date_close_over_prev_close": 1.028613121977739,
+    "equity_must_not_halve": true,
+    "hfc_qty_bought": "2000"
+   },
+   "path_b": {
+    "shares_after_ex_date": "4000",
+    "derived_events": [
+     "SHARE_ADJUSTMENT"
+    ],
+    "equity_ratio": 1.028613121977739
+   },
+   "default": {
+    "equity_ratio_ex_over_prev": 0.58238664658608,
+    "buy_qty": 1900
+   },
+   "default_deterministic": true,
+   "adapted": {
+    "equity_ratio_ex_over_prev": 0.5612654630080022,
+    "buy_qty": 2000.0
+   },
+   "adapted_deterministic": true
+  },
+  "S5_split_backadjusted": {
+   "expected": {
+    "shares_after_ex_date": "4000",
+    "equity_ratio_ex_date_close_over_prev_close": 1.028613121977739,
+    "equity_must_not_halve": true,
+    "hfc_qty_bought": "2000"
+   },
+   "path_b": {
+    "shares_after_ex_date": "4000",
+    "derived_events": [
+     "SHARE_ADJUSTMENT"
+    ],
+    "equity_ratio": 1.028613121977739
+   },
+   "default": {
+    "equity_ratio_ex_over_prev": 1.0279197862995197,
+    "buy_qty": 3900
+   },
+   "default_deterministic": true,
+   "adapted": {
+    "equity_ratio_ex_over_prev": 1.028613121977739,
+    "buy_qty": 4000.0
+   },
+   "adapted_deterministic": true
+  }
+ },
+ "determinism": {
+  "vibe_default_all_runs_identical": true,
+  "vibe_adapted_all_runs_identical": true,
+  "vibe_factors_default": false,
+  "vibe_factors_adapted": true,
+  "egxlab_two_runs_identical": true
+ }
+}

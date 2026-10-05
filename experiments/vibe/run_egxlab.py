@@ -120,8 +120,8 @@ def scenarios() -> dict:
     cash = rebuild(base, S[7], pol).cash_settled
     # expected equity ratio ex-date close / previous close: shares double, raw price roughly halves
     exp_ratio = float((2 * q * cl("HFC", 8) + cash) / (q * cl("HFC", 7) + cash))
-    out["S5_split"] = {"expected": {"shares_after_ex_date": str(2 * q), "equity_ratio_ex_date_close_over_prev_close": exp_ratio,
-                                    "equity_must_not_halve": True, "hfc_qty_bought": str(q)},
+    out["S5_split"] = {"expected": {"shares_after_ex_date": format(2 * q, "f"), "equity_ratio_ex_date_close_over_prev_close": exp_ratio,
+                                    "equity_must_not_halve": True, "hfc_qty_bought": format(q, "f")},
                        "path_b": {"shares_after_ex_date": str(after.shares.get("HFC")), "derived_events": [e.event_type.value for e in der],
                                   "equity_ratio": float(after.equity({"HFC": cl("HFC", 8)}) / (q * cl("HFC", 7) + cash))}}
     out["scenario_defs"] = sc

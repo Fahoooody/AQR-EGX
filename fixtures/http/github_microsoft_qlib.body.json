@@ -1,0 +1,14 @@
+{
+ "id": 900005678,
+ "full_name": "microsoft/qlib",
+ "html_url": "https://github.com/microsoft/qlib",
+ "description": "Fixture description for a second named repository",
+ "stargazers_count": 5678,
+ "pushed_at": "2026-02-01T10:00:00Z",
+ "default_branch": "main",
+ "archived": false,
+ "license": {
+  "spdx_id": "MIT"
+ },
+ "_note": "FIXTURE: hand-made response in the documented format; fictional content, not a recording of a real service."
+}

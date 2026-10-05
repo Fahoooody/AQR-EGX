@@ -1,0 +1,43 @@
+{
+ "total": 3,
+ "offset": 0,
+ "_note": "FIXTURE: hand-made response in the documented format; fictional content, not a recording of a real service.",
+ "data": [
+  {
+   "paperId": "fx0000000000000000000000000000000000a001",
+   "title": "Cross-Sectional Momentum in Frontier Equity Markets [FIXTURE]",
+   "year": 2024,
+   "url": "https://www.semanticscholar.org/paper/fx0000000000000000000000000000000000a001",
+   "venue": "Fixture Journal of Finance",
+   "publicationDate": "2024-03-01",
+   "externalIds": {
+    "DOI": "10.0000/fixture.mom.2024.001",
+    "ArXiv": "2401.01234",
+    "CorpusId": 900000001
+   }
+  },
+  {
+   "paperId": "fx0000000000000000000000000000000000a002",
+   "title": "Turnover costs of momentum strategies [FIXTURE]",
+   "year": 2022,
+   "url": "https://www.semanticscholar.org/paper/fx0000000000000000000000000000000000a002",
+   "venue": "",
+   "publicationDate": null,
+   "externalIds": {
+    "DOI": "10.0000/FIXTURE.TURN.2022.003",
+    "CorpusId": 900000002
+   }
+  },
+  {
+   "paperId": "fx0000000000000000000000000000000000a003",
+   "title": "Liquidity and the Momentum Premium on Small Exchanges [FIXTURE]",
+   "year": 2024,
+   "url": "https://www.semanticscholar.org/paper/fx0000000000000000000000000000000000a003",
+   "venue": "Fixture Working Papers",
+   "publicationDate": "2024-02-08",
+   "externalIds": {
+    "CorpusId": 900000003
+   }
+  }
+ ]
+}

@@ -130,8 +130,8 @@ class HttpTransport:
                 resp, body = self._once(url, headers, limit)
             except BodyTooLarge:
                 raise
-            except httpx.ProxyError as e:                       # egress policy denial: retrying cannot help
-                raise FetchError(url, f"proxy_error: {e}", retriable=False) from e
+            except httpx.ProxyError as e:                       # egress policy denial: immediate retries cannot help
+                raise FetchError(url, f"proxy_error: {e}", retriable=True) from e   # may clear later; not retried inside one call
             except httpx.TransportError as e:
                 if attempt <= self.max_retries:
                     self._sleep(self._backoff(attempt))
@@ -159,6 +159,8 @@ class FixtureTransport:
         self._by_url: dict[str, dict] = {}
         self._by_canon: dict[str, dict] = {}
         for p in sorted(self.directory.glob("*.json")):
+            if p.name.endswith(".body.json"):
+                continue                                       # a body file, not a recording
             spec = json.loads(p.read_text(encoding="utf-8"))
             if not isinstance(spec, dict) or "url" not in spec:
                 continue                                       # not a recording

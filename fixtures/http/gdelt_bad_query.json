@@ -1,0 +1,9 @@
+{
+  "_note": "FIXTURE: hand-made response in the documented format; fictional content, not a recording of a real service.",
+  "url": "https://api.gdeltproject.org/api/v2/doc/doc?query=x&mode=artlist&format=json&maxrecords=25&sort=datedesc",
+  "status": 200,
+  "headers": {
+    "content-type": "text/html"
+  },
+  "body_file": "gdelt_bad_query.body.txt"
+}

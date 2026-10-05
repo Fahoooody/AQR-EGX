@@ -82,6 +82,7 @@ class Lead(BaseModel):
     summary: str | None = None                    # headline-level text only (<= 600 chars)
     inline: bool = False                          # True: the discovery response IS the evidence, no follow-up fetch
     meta: dict[str, str] = {}
+    via: str = ""                                 # URL of the discovery response that carried this lead
 
     @field_validator("discovered_at", "published_at")
     @classmethod
@@ -164,8 +165,13 @@ class LeadState:
         return self.status in TERMINAL or (self.status == LeadStatus.FAILED and self.next_attempt_at is None)
 
 
+def entry_dict(title: str, canonical_url: str, published_at: datetime | None, summary: str | None, external_ids: dict[str, str]) -> dict[str, Any]:
+    return {"t": title, "u": canonical_url, "p": published_at, "s": summary, "i": external_ids}
+
+
 def entry_hash(lead: Lead) -> str:
-    return content_hash({"t": lead.title, "u": lead.canonical_url, "p": lead.published_at, "s": lead.summary, "i": lead.external_ids})
+    """Content hash of an inline lead's own fields (== sha256 of ``canonical_json(entry_dict(...))``)."""
+    return content_hash(entry_dict(lead.title, lead.canonical_url, lead.published_at, lead.summary, lead.external_ids))
 
 
 @dataclass

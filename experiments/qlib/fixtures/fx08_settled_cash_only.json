@@ -75,11 +75,13 @@
    }
   }
  },
- "base_adaptations": ["driver_eligibility"],
+ "base_adaptations": [],
  "variants": {
   "default": [],
   "settle_start_cash": ["settle_start_cash"],
-  "adapted": ["lagged_cash"]
+  "adapted": ["lagged_cash"],
+  "lagged_cash+driver_basic(max_wait=5)": ["lagged_cash", "driver_basic"],
+  "lagged_cash+driver_eligibility": ["lagged_cash", "driver_eligibility"]
  },
  "adapted_variant": "adapted",
  "driver": {

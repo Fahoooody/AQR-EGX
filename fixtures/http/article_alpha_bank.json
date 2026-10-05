@@ -1,0 +1,9 @@
+{
+  "_note": "FIXTURE: hand-made response in the documented format; fictional content, not a recording of a real service.",
+  "url": "https://news.example.test/markets/fixture-alpha-bank-profit?utm_source=gdelt&utm_medium=feed",
+  "status": 200,
+  "headers": {
+    "content-type": "text/html; charset=utf-8"
+  },
+  "body_file": "article_alpha_bank.body.html"
+}

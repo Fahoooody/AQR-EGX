@@ -1,0 +1,9 @@
+{
+  "_note": "FIXTURE: hand-made response in the documented format; fictional content, not a recording of a real service.",
+  "url": "https://api.openalex.org/works?search=momentum+emerging+markets&per-page=25&sort=publication_date%3Adesc",
+  "status": 200,
+  "headers": {
+    "content-type": "application/json"
+  },
+  "body_file": "openalex_works.body.json"
+}

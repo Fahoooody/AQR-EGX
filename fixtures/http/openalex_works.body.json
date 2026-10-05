@@ -1,0 +1,43 @@
+{
+ "meta": {
+  "count": 2,
+  "db_response_time_ms": 12,
+  "page": 1,
+  "per_page": 25,
+  "_note": "FIXTURE: hand-made response in the documented format; fictional content, not a recording of a real service."
+ },
+ "results": [
+  {
+   "id": "https://openalex.org/W9000000001",
+   "doi": "https://doi.org/10.0000/fixture.mom.2024.001",
+   "title": "Cross-sectional momentum in frontier equity markets [FIXTURE]",
+   "display_name": "Cross-sectional momentum in frontier equity markets [FIXTURE]",
+   "publication_year": 2024,
+   "publication_date": "2024-03-01",
+   "type": "article",
+   "cited_by_count": 7,
+   "ids": {
+    "openalex": "https://openalex.org/W9000000001",
+    "doi": "https://doi.org/10.0000/fixture.mom.2024.001"
+   },
+   "primary_location": {
+    "landing_page_url": "https://journals.example.test/fixture/mom-2024-001"
+   }
+  },
+  {
+   "id": "https://openalex.org/W9000000002",
+   "doi": "https://doi.org/10.0000/fixture.vol.2023.002",
+   "title": "Volatility-managed portfolios in emerging markets [FIXTURE]",
+   "display_name": "Volatility-managed portfolios in emerging markets [FIXTURE]",
+   "publication_year": 2023,
+   "publication_date": "2023-11-15",
+   "type": "article",
+   "cited_by_count": 3,
+   "ids": {
+    "openalex": "https://openalex.org/W9000000002",
+    "doi": "https://doi.org/10.0000/fixture.vol.2023.002"
+   },
+   "primary_location": null
+  }
+ ]
+}

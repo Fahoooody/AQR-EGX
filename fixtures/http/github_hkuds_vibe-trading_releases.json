@@ -1,0 +1,9 @@
+{
+  "_note": "FIXTURE: hand-made response in the documented format; fictional content, not a recording of a real service.",
+  "url": "https://api.github.com/repos/HKUDS/Vibe-Trading/releases?per_page=5",
+  "status": 200,
+  "headers": {
+    "content-type": "application/json"
+  },
+  "body_file": "github_hkuds_vibe-trading_releases.body.json"
+}

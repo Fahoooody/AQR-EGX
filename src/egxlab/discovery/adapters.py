@@ -38,6 +38,9 @@ class SourceAdapter(Protocol):
     def discover(self, transport: Transport, query: str, since: datetime | None, limit: int) -> list[Lead]: ...
 
 
+PAGE = 25      # fixed request page size; the caller's limit trims client-side so request URLs stay stable and replayable
+
+
 class BaseAdapter:
     source_id = ""
     kind = ""
@@ -70,7 +73,7 @@ class BaseAdapter:
         title = sanitize_text(title, 300) or "(untitled)"
         return Lead(url=url, canonical_url=canonicalize_url(url), title=title, kind=kind or self.kind, source_id=self.source_id,  # type: ignore[arg-type]
                     query=query, discovered_at=res.fetched_at, published_at=published_at, external_ids=ids or {},
-                    summary=sanitize_text(summary), inline=inline, meta={k: v for k, v in (meta or {}).items() if v})
+                    summary=sanitize_text(summary), inline=inline, via=res.requested_url, meta={k: v for k, v in (meta or {}).items() if v})
 
     @staticmethod
     def _since(leads: list[Lead], since: datetime | None, limit: int) -> list[Lead]:
@@ -111,7 +114,7 @@ class OpenAlexAdapter(BaseAdapter):
         self.mailto = mailto             # optional polite-pool contact; never hard-coded
 
     def request_url(self, query: str, since: datetime | None, limit: int) -> str:
-        p: dict[str, Any] = {"search": query, "per-page": max(1, min(limit, 50)), "sort": "publication_date:desc"}
+        p: dict[str, Any] = {"search": query, "per-page": PAGE, "sort": "publication_date:desc"}
         if since:
             p["filter"] = f"from_publication_date:{since.date().isoformat()}"
         if self.mailto:
@@ -150,7 +153,7 @@ class ArxivAdapter(BaseAdapter):
     BASE = "https://export.arxiv.org/api/query"
 
     def request_url(self, query: str, limit: int) -> str:
-        p = {"search_query": f"all:{query}", "start": 0, "max_results": max(1, min(limit, 50)), "sortBy": "submittedDate", "sortOrder": "descending"}
+        p = {"search_query": f"all:{query}", "start": 0, "max_results": PAGE, "sortBy": "submittedDate", "sortOrder": "descending"}
         return f"{self.BASE}?{urlencode(p)}"
 
     def parse(self, res: FetchResult, query: str) -> list[Lead]:
@@ -184,7 +187,7 @@ class SemanticScholarAdapter(BaseAdapter):
     BASE = "https://api.semanticscholar.org/graph/v1/paper/search"
 
     def request_url(self, query: str, limit: int) -> str:
-        p = {"query": query, "limit": max(1, min(limit, 100)), "fields": "title,year,externalIds,url,publicationDate,venue"}
+        p = {"query": query, "limit": PAGE, "fields": "title,year,externalIds,url,publicationDate,venue"}
         return f"{self.BASE}?{urlencode(p)}"
 
     def parse(self, res: FetchResult, query: str) -> list[Lead]:
@@ -218,7 +221,7 @@ class GdeltAdapter(BaseAdapter):
     BASE = "https://api.gdeltproject.org/api/v2/doc/doc"
 
     def request_url(self, query: str, since: datetime | None, limit: int) -> str:
-        p: dict[str, Any] = {"query": query, "mode": "artlist", "format": "json", "maxrecords": max(1, min(limit, 250)), "sort": "datedesc"}
+        p: dict[str, Any] = {"query": query, "mode": "artlist", "format": "json", "maxrecords": PAGE, "sort": "datedesc"}
         if since:
             p["startdatetime"] = since.astimezone(timezone.utc).strftime("%Y%m%d%H%M%S")
         return f"{self.BASE}?{urlencode(p)}"

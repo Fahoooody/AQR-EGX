@@ -63,7 +63,7 @@
    }
   }
  },
- "base_adaptations": ["driver_eligibility", "volume_threshold", "limit_threshold"],
+ "base_adaptations": ["driver_basic", "volume_threshold", "limit_threshold"],
  "variants": {
   "default": [],
   "lagged_cash_only": ["lagged_cash"],

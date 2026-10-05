@@ -1,128 +1,3354 @@
 {
- "qlib": "0.9.7",
- "pandas": "2.3.3",
- "numpy": "2.4.6",
- "python": "3.11.15",
- "results": [
+ "environment": {
+  "python": "3.11.15",
+  "qlib": "0.9.7",
+  "pandas": "2.3.3",
+  "numpy": "2.4.6",
+  "pyqlib": "0.9.7",
+  "upstream_tag": "v0.9.7",
+  "upstream_commit": "da920b7f954f48ab1bb64117c976710de198373e",
+  "wheel": "pyqlib-0.9.7-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+  "wheel_sha256": "f74d6344984dce6e774a90dc0b8ef7ff78d85036aba81b4bdc7bfa9e9184ecae",
+  "lock_file": "requirements-qlib.lock.txt",
+  "lock_sha256": "f025b42a0464d7eec0a645161628abab0f39163ebe419a1eca275a7faa84e601"
+ },
+ "comparison_rules": "Qlib floats vs Decimal expectations: absolute tolerance 0.004; None in expected = wildcard; strings compared by prefix",
+ "narrow_replay": {
+  "ran": true,
+  "command": "-m pytest tests/invariants/test_execution_replay.py tests/invariants/test_ledger_book.py -o addopts= -p no:cacheprovider -v",
+  "returncode": 0,
+  "summary": "============================== 12 passed in 1.18s ==============================",
+  "tests": [
+   "test_same_session_fill_impossible_next_open_price [",
+   "test_suspension_skipped_partial_fill_and_expired_remainder [",
+   "test_limit_locked_session_blocked_then_partial_sell_exact_cash [",
+   "test_buy_funded_only_by_settled_cash [",
+   "test_monotonic_in_commission_and_participation [",
+   "test_unknown_rules_block_or_are_flagged [",
+   "test_split_dividend_fees_reconcile_to_the_piastre [",
+   "test_settled_cash_only_funds_buys [",
+   "test_settlement_policy_uses_calendar_and_never_assumes_t2 [",
+   "test_reverse_split_fractions_cash_in_lieu_or_flag [",
+   "test_no_shorting_and_negative_cash_flagged [",
+   "test_dividend_entitlement_uses_holders_at_ex_date_open PASSED"
+  ],
+  "probe_fx16": null
+ },
+ "executor_loop_smoke": {
+  "ran": true,
+  "shares": 100.0,
+  "cash": 98898.0,
+  "cash_equals_direct_driver": true
+ },
+ "adaptation_registry": {
+  "driver_basic": {
+   "kind": "code",
+   "description": "order driver: wait / carry / expire; attempt = something dealt",
+   "loc": 54
+  },
+  "driver_eligibility": {
+   "kind": "code",
+   "description": "order driver with Exchange.check_order + volume>0 eligibility",
+   "loc": 54
+  },
+  "volume_threshold": {
+   "kind": "config",
+   "description": "Exchange(volume_threshold=('current', 'cap * $volume'))",
+   "loc": 1
+  },
+  "limit_threshold": {
+   "kind": "config",
+   "description": "Exchange(limit_threshold=<PRICE_LIMIT fraction>)",
+   "loc": 1
+  },
+  "settle_start_cash": {
+   "kind": "config",
+   "description": "documented Position.settle_start('cash') around every session",
+   "loc": 11
+  },
+  "lagged_cash": {
+   "kind": "code",
+   "description": "Position subclass: T+n dated cash queue",
+   "loc": 13
+  },
+  "cost_components": {
+   "kind": "code",
+   "description": "Exchange subclass: per-component fees with commission minimum, piastre rounding",
+   "loc": 12
+  },
+  "cash_clip": {
+   "kind": "code",
+   "description": "Exchange subclass: buy cash clipping with per-component fees (extends cost_components)",
+   "loc": 8
+  },
+  "basis_ledger": {
+   "kind": "code",
+   "description": "Position mixin: average cost, realized P&L, fee totals",
+   "loc": 18
+  },
+  "event_wrapper": {
+   "kind": "code",
+   "description": "wrapper applying split / dividend / fee events (receivable -> cash)",
+   "loc": 34
+  },
+  "rule_gate": {
+   "kind": "code",
+   "description": "refuse to trade when a required rule is unknown",
+   "loc": 6
+  }
+ },
+ "scenarios": [
   {
-   "scenario": "1a same-session impossible / next-open fill (session, price, qty)",
-   "narrow_expected": "03-02, 11.00, 100",
-   "qlib_got": "2026-03-02, 11.0, 100",
-   "match": true,
-   "adaptation": "none beyond caller enforcing signal_session < step (Exchange has no notion of signal time)",
-   "note": ""
+   "fixture_id": "FX-01",
+   "fixture_file": "fixtures/fx01_*.json",
+   "title": "Signal after 03-01 close fills at 03-02 open, never 03-01",
+   "origin": "FIXTURE",
+   "narrow_source_test": "tests/invariants/test_execution_replay.py::test_same_session_fill_impossible_next_open_price",
+   "expected": {
+    "fills": [
+     [
+      "o1",
+      "2026-03-02",
+      100,
+      11.0,
+      null
+     ]
+    ]
+   },
+   "base_adaptations": [],
+   "qlib_default": {
+    "config": {
+     "adaptations": []
+    },
+    "exchange_kwargs": {
+     "freq": "day",
+     "start_time": "2026-03-01",
+     "end_time": "2026-03-12",
+     "codes": "['SEC_A', 'SEC_B']",
+     "deal_price": "open",
+     "trade_unit": "10",
+     "limit_threshold": "None",
+     "open_cost": "0.0015",
+     "close_cost": "0.0025",
+     "min_cost": "2.0"
+    },
+    "driver": "oneshot",
+    "observed": {
+     "fills": [
+      [
+       "o1",
+       "2026-03-02",
+       100.0,
+       11.0,
+       2.0
+      ]
+     ],
+     "rejections": [],
+     "final": {
+      "shares": {
+       "SEC_A": 100.0
+      },
+      "available_cash": 98898.0,
+      "equity": 99998.0
+     },
+     "at": {}
+    },
+    "match": true,
+    "mismatches": []
+   },
+   "qlib_adapted": {
+    "variant": "default",
+    "adaptations_beyond_base": [],
+    "adaptation_loc": {},
+    "loc_total": 0,
+    "description": {},
+    "exchange_class": "Exchange",
+    "position_class": "Position",
+    "driver": "oneshot",
+    "observed": {
+     "fills": [
+      [
+       "o1",
+       "2026-03-02",
+       100.0,
+       11.0,
+       2.0
+      ]
+     ],
+     "rejections": [],
+     "final": {
+      "shares": {
+       "SEC_A": 100.0
+      },
+      "available_cash": 98898.0,
+      "equity": 99998.0
+     },
+     "at": {}
+    },
+    "match": true,
+    "mismatches": []
+   },
+   "variants": {
+    "default": {
+     "adaptations": [],
+     "match": true,
+     "failing_paths": []
+    }
+   },
+   "match_default": true,
+   "match_adapted": true,
+   "classification": "matches by default",
+   "narrow_replay": {
+    "how": "pytest: expected values are the assertions of the cited test",
+    "test_passes": false
+   }
   },
   {
-   "scenario": "1b commission-with-minimum + separate exchange fee",
-   "narrow_expected": "fees 2.55, cash 98,897.45",
-   "qlib_got": "fees 2.00, cash 98,898.00",
-   "match": false,
-   "adaptation": "cost = max(0.15% x v, min): min applies to commission+exchange fee combined, not commission alone -> must override Exchange._calc_trade_info_by_order (~100 lines copied) or pre-compute cost outside",
-   "note": "Qlib 2.00 = max(1.65, 2.00); narrow 2.55 = max(1.10, 2.00) + 0.55"
+   "fixture_id": "FX-02",
+   "fixture_file": "fixtures/fx02_*.json",
+   "title": "Commission 0.1% min 2.00 + exchange fee 0.05% on 1,100.00 = 2.55; cash 98,897.45",
+   "origin": "FIXTURE",
+   "narrow_source_test": "tests/invariants/test_execution_replay.py::test_same_session_fill_impossible_next_open_price",
+   "expected": {
+    "fills": [
+     [
+      "o1",
+      "2026-03-02",
+      100,
+      11.0,
+      2.55
+     ]
+    ],
+    "final": {
+     "available_cash": 98897.45
+    }
+   },
+   "base_adaptations": [],
+   "qlib_default": {
+    "config": {
+     "adaptations": []
+    },
+    "exchange_kwargs": {
+     "freq": "day",
+     "start_time": "2026-03-01",
+     "end_time": "2026-03-12",
+     "codes": "['SEC_A', 'SEC_B']",
+     "deal_price": "open",
+     "trade_unit": "10",
+     "limit_threshold": "None",
+     "open_cost": "0.0015",
+     "close_cost": "0.0025",
+     "min_cost": "2.0"
+    },
+    "driver": "oneshot",
+    "observed": {
+     "fills": [
+      [
+       "o1",
+       "2026-03-02",
+       100.0,
+       11.0,
+       2.0
+      ]
+     ],
+     "rejections": [],
+     "final": {
+      "shares": {
+       "SEC_A": 100.0
+      },
+      "available_cash": 98898.0,
+      "equity": 99998.0
+     },
+     "at": {}
+    },
+    "match": false,
+    "mismatches": [
+     {
+      "path": "fills[0][4]",
+      "expected": 2.55,
+      "got": 2.0,
+      "status": "mismatch"
+     },
+     {
+      "path": "final.available_cash",
+      "expected": 98897.45,
+      "got": 98898.0,
+      "status": "mismatch"
+     }
+    ]
+   },
+   "qlib_adapted": {
+    "variant": "adapted",
+    "adaptations_beyond_base": [
+     "cost_components"
+    ],
+    "adaptation_loc": {
+     "cost_components": 12
+    },
+    "loc_total": 12,
+    "description": {
+     "cost_components": "Exchange subclass: per-component fees with commission minimum, piastre rounding"
+    },
+    "exchange_class": "ComponentCostExchange",
+    "position_class": "Position",
+    "driver": "oneshot",
+    "observed": {
+     "fills": [
+      [
+       "o1",
+       "2026-03-02",
+       100.0,
+       11.0,
+       2.55
+      ]
+     ],
+     "rejections": [],
+     "final": {
+      "shares": {
+       "SEC_A": 100.0
+      },
+      "available_cash": 98897.45,
+      "equity": 99997.45
+     },
+     "at": {}
+    },
+    "match": true,
+    "mismatches": []
+   },
+   "variants": {
+    "default": {
+     "adaptations": [],
+     "match": false,
+     "failing_paths": [
+      "fills[0][4]",
+      "final.available_cash"
+     ]
+    },
+    "adapted": {
+     "adaptations": [
+      "cost_components"
+     ],
+     "match": true,
+     "failing_paths": []
+    }
+   },
+   "match_default": false,
+   "match_adapted": true,
+   "classification": "matches after adaptation",
+   "narrow_replay": {
+    "how": "pytest: expected values are the assertions of the cited test",
+    "test_passes": false
+   }
   },
   {
-   "scenario": "1c price_basis=close",
-   "narrow_expected": "11.20 on 03-02",
-   "qlib_got": "11.20 on 2026-03-02",
-   "match": true,
-   "adaptation": "none (deal_price='close')",
-   "note": ""
+   "fixture_id": "FX-03",
+   "fixture_file": "fixtures/fx03_*.json",
+   "title": "price_basis=close fills at 03-02 close 11.20",
+   "origin": "FIXTURE",
+   "narrow_source_test": "tests/invariants/test_execution_replay.py::test_same_session_fill_impossible_next_open_price",
+   "expected": {
+    "fills": [
+     [
+      "o1",
+      "2026-03-02",
+      100,
+      11.2,
+      null
+     ]
+    ]
+   },
+   "base_adaptations": [],
+   "qlib_default": {
+    "config": {
+     "adaptations": []
+    },
+    "exchange_kwargs": {
+     "freq": "day",
+     "start_time": "2026-03-01",
+     "end_time": "2026-03-12",
+     "codes": "['SEC_A', 'SEC_B']",
+     "deal_price": "close",
+     "trade_unit": "10",
+     "limit_threshold": "None",
+     "open_cost": "0.0015",
+     "close_cost": "0.0025",
+     "min_cost": "2.0"
+    },
+    "driver": "oneshot",
+    "observed": {
+     "fills": [
+      [
+       "o1",
+       "2026-03-02",
+       100.0,
+       11.199999809265137,
+       2.0
+      ]
+     ],
+     "rejections": [],
+     "final": {
+      "shares": {
+       "SEC_A": 100.0
+      },
+      "available_cash": 98878.00001907349,
+      "equity": 99998.0
+     },
+     "at": {}
+    },
+    "match": true,
+    "mismatches": []
+   },
+   "qlib_adapted": {
+    "variant": "default",
+    "adaptations_beyond_base": [],
+    "adaptation_loc": {},
+    "loc_total": 0,
+    "description": {},
+    "exchange_class": "Exchange",
+    "position_class": "Position",
+    "driver": "oneshot",
+    "observed": {
+     "fills": [
+      [
+       "o1",
+       "2026-03-02",
+       100.0,
+       11.199999809265137,
+       2.0
+      ]
+     ],
+     "rejections": [],
+     "final": {
+      "shares": {
+       "SEC_A": 100.0
+      },
+      "available_cash": 98878.00001907349,
+      "equity": 99998.0
+     },
+     "at": {}
+    },
+    "match": true,
+    "mismatches": []
+   },
+   "variants": {
+    "default": {
+     "adaptations": [],
+     "match": true,
+     "failing_paths": []
+    }
+   },
+   "match_default": true,
+   "match_adapted": true,
+   "classification": "matches by default",
+   "narrow_replay": {
+    "how": "pytest: expected values are the assertions of the cited test",
+    "test_passes": false
+   }
   },
   {
-   "scenario": "2a suspension skip + 10% participation cap + lot floor + expiry",
-   "narrow_expected": "(03-04, 500, 15.00); cash 89,985.00; expired remainder 300",
-   "qlib_got": "[('2026-03-04', 500.0, 15.0)]; cash 89,985.00; [('o1', 'expired remainder 300')]",
-   "match": true,
-   "adaptation": "participation: documented volume_threshold=('current','0.1*$volume') -> match. Skip/carry/expire = caller loop (run_orders); NaN-close suspension is native; remaining/waiting/expiry reasons are not",
-   "note": ""
+   "fixture_id": "FX-04",
+   "fixture_file": "fixtures/fx04_*.json",
+   "title": "BUY 800: 03-02 no bar, 03-03 volume 0, 03-04 cap 10% x 5,055 -> 500 @ 20.00 fee 15.00; remainder 300 expires",
+   "origin": "FIXTURE",
+   "narrow_source_test": "tests/invariants/test_execution_replay.py::test_suspension_skipped_partial_fill_and_expired_remainder",
+   "expected": {
+    "fills": [
+     [
+      "o1",
+      "2026-03-04",
+      500,
+      20.0,
+      15.0
+     ]
+    ],
+    "rejections": [
+     [
+      "o1",
+      "expired remainder 300"
+     ]
+    ],
+    "final": {
+     "available_cash": 89985.0,
+     "shares": {
+      "SEC_A": 500
+     }
+    }
+   },
+   "base_adaptations": [],
+   "qlib_default": {
+    "config": {
+     "adaptations": []
+    },
+    "exchange_kwargs": {
+     "freq": "day",
+     "start_time": "2026-03-01",
+     "end_time": "2026-03-12",
+     "codes": "['SEC_A', 'SEC_B']",
+     "deal_price": "open",
+     "trade_unit": "10",
+     "limit_threshold": "None",
+     "open_cost": "0.0015",
+     "close_cost": "0.0025",
+     "min_cost": "2.0"
+    },
+    "driver": "oneshot",
+    "observed": {
+     "fills": [],
+     "rejections": [
+      [
+       "o1",
+       "no eligible session within 1 sessions: nothing dealt"
+      ]
+     ],
+     "final": {
+      "shares": {},
+      "available_cash": 100000.0,
+      "equity": 100000.0
+     },
+     "at": {}
+    },
+    "match": false,
+    "mismatches": [
+     {
+      "path": "fills",
+      "expected": [
+       [
+        "o1",
+        "2026-03-04",
+        500,
+        20.0,
+        15.0
+       ]
+      ],
+      "got": [],
+      "status": "mismatch"
+     },
+     {
+      "path": "rejections[0][1]",
+      "expected": "expired remainder 300",
+      "got": "no eligible session within 1 sessions: nothing dealt",
+      "status": "mismatch"
+     },
+     {
+      "path": "final.available_cash",
+      "expected": 89985.0,
+      "got": 100000.0,
+      "status": "mismatch"
+     },
+     {
+      "path": "final.shares.SEC_A",
+      "expected": 500,
+      "got": null,
+      "status": "absent"
+     }
+    ]
+   },
+   "qlib_adapted": {
+    "variant": "adapted",
+    "adaptations_beyond_base": [
+     "driver_basic",
+     "volume_threshold"
+    ],
+    "adaptation_loc": {
+     "driver_basic": 54,
+     "volume_threshold": 1
+    },
+    "loc_total": 55,
+    "description": {
+     "driver_basic": "order driver: wait / carry / expire; attempt = something dealt",
+     "volume_threshold": "Exchange(volume_threshold=('current', 'cap * $volume'))"
+    },
+    "exchange_class": "Exchange",
+    "position_class": "Position",
+    "driver": "basic",
+    "observed": {
+     "fills": [
+      [
+       "o1",
+       "2026-03-04",
+       500.0,
+       20.0,
+       15.0
+      ]
+     ],
+     "rejections": [
+      [
+       "o1",
+       "expired remainder 300"
+      ]
+     ],
+     "final": {
+      "shares": {
+       "SEC_A": 500.0
+      },
+      "available_cash": 89985.0,
+      "equity": 99985.0
+     },
+     "at": {}
+    },
+    "match": true,
+    "mismatches": []
+   },
+   "variants": {
+    "default": {
+     "adaptations": [],
+     "match": false,
+     "failing_paths": [
+      "fills",
+      "rejections[0][1]",
+      "final.available_cash",
+      "final.shares.SEC_A"
+     ]
+    },
+    "driver_basic_only": {
+     "adaptations": [
+      "driver_basic"
+     ],
+     "match": false,
+     "failing_paths": [
+      "fills[0][1]",
+      "fills[0][2]",
+      "fills[0][3]",
+      "fills[0][4]",
+      "rejections",
+      "final.available_cash",
+      "final.shares.SEC_A"
+     ]
+    },
+    "driver_basic+volume_threshold": {
+     "adaptations": [
+      "driver_basic",
+      "volume_threshold"
+     ],
+     "match": true,
+     "failing_paths": []
+    },
+    "driver_eligibility_only": {
+     "adaptations": [
+      "driver_eligibility"
+     ],
+     "match": false,
+     "failing_paths": [
+      "fills[0][2]",
+      "fills[0][4]",
+      "rejections",
+      "final.available_cash",
+      "final.shares.SEC_A"
+     ]
+    },
+    "driver_eligibility+volume_threshold": {
+     "adaptations": [
+      "driver_eligibility",
+      "volume_threshold"
+     ],
+     "match": true,
+     "failing_paths": []
+    },
+    "adapted": {
+     "adaptations": [
+      "driver_basic",
+      "volume_threshold"
+     ],
+     "match": true,
+     "failing_paths": []
+    }
+   },
+   "match_default": false,
+   "match_adapted": true,
+   "classification": "matches after adaptation",
+   "narrow_replay": {
+    "how": "pytest: expected values are the assertions of the cited test",
+    "test_passes": false
+   }
   },
   {
-   "scenario": "2b carry 1 session then expire",
-   "narrow_expected": "[(03-04,500,15.00),(03-05,200,6.30)]; cash 85,778.70; expired 100",
-   "qlib_got": "[('2026-03-04', 500.0, 15.0), ('2026-03-05', 200.0, 6.3)]; cash 85,778.70; [('o1', 'expired remainder 100')]",
-   "match": true,
-   "adaptation": "caller loop only",
-   "note": ""
+   "fixture_id": "FX-05",
+   "fixture_file": "fixtures/fx05_*.json",
+   "title": "Same as FX-04 with carry_sessions=1: +200 @ 21.00 fee 6.30 on 03-05; remainder 100 expires",
+   "origin": "FIXTURE",
+   "narrow_source_test": "tests/invariants/test_execution_replay.py::test_suspension_skipped_partial_fill_and_expired_remainder",
+   "expected": {
+    "fills": [
+     [
+      "o1",
+      "2026-03-04",
+      500,
+      20.0,
+      15.0
+     ],
+     [
+      "o1",
+      "2026-03-05",
+      200,
+      21.0,
+      6.3
+     ]
+    ],
+    "rejections": [
+     [
+      "o1",
+      "expired remainder 100"
+     ]
+    ],
+    "final": {
+     "available_cash": 85778.7,
+     "shares": {
+      "SEC_A": 700
+     }
+    }
+   },
+   "base_adaptations": [],
+   "qlib_default": {
+    "config": {
+     "adaptations": []
+    },
+    "exchange_kwargs": {
+     "freq": "day",
+     "start_time": "2026-03-01",
+     "end_time": "2026-03-12",
+     "codes": "['SEC_A', 'SEC_B']",
+     "deal_price": "open",
+     "trade_unit": "10",
+     "limit_threshold": "None",
+     "open_cost": "0.0015",
+     "close_cost": "0.0025",
+     "min_cost": "2.0"
+    },
+    "driver": "oneshot",
+    "observed": {
+     "fills": [],
+     "rejections": [
+      [
+       "o1",
+       "no eligible session within 1 sessions: nothing dealt"
+      ]
+     ],
+     "final": {
+      "shares": {},
+      "available_cash": 100000.0,
+      "equity": 100000.0
+     },
+     "at": {}
+    },
+    "match": false,
+    "mismatches": [
+     {
+      "path": "fills",
+      "expected": [
+       [
+        "o1",
+        "2026-03-04",
+        500,
+        20.0,
+        15.0
+       ],
+       [
+        "o1",
+        "2026-03-05",
+        200,
+        21.0,
+        6.3
+       ]
+      ],
+      "got": [],
+      "status": "mismatch"
+     },
+     {
+      "path": "rejections[0][1]",
+      "expected": "expired remainder 100",
+      "got": "no eligible session within 1 sessions: nothing dealt",
+      "status": "mismatch"
+     },
+     {
+      "path": "final.available_cash",
+      "expected": 85778.7,
+      "got": 100000.0,
+      "status": "mismatch"
+     },
+     {
+      "path": "final.shares.SEC_A",
+      "expected": 700,
+      "got": null,
+      "status": "absent"
+     }
+    ]
+   },
+   "qlib_adapted": {
+    "variant": "adapted",
+    "adaptations_beyond_base": [
+     "driver_basic",
+     "volume_threshold"
+    ],
+    "adaptation_loc": {
+     "driver_basic": 54,
+     "volume_threshold": 1
+    },
+    "loc_total": 55,
+    "description": {
+     "driver_basic": "order driver: wait / carry / expire; attempt = something dealt",
+     "volume_threshold": "Exchange(volume_threshold=('current', 'cap * $volume'))"
+    },
+    "exchange_class": "Exchange",
+    "position_class": "Position",
+    "driver": "basic",
+    "observed": {
+     "fills": [
+      [
+       "o1",
+       "2026-03-04",
+       500.0,
+       20.0,
+       15.0
+      ],
+      [
+       "o1",
+       "2026-03-05",
+       200.0,
+       21.0,
+       6.3
+      ]
+     ],
+     "rejections": [
+      [
+       "o1",
+       "expired remainder 100"
+      ]
+     ],
+     "final": {
+      "shares": {
+       "SEC_A": 700.0
+      },
+      "available_cash": 85778.7,
+      "equity": 99778.7
+     },
+     "at": {}
+    },
+    "match": true,
+    "mismatches": []
+   },
+   "variants": {
+    "default": {
+     "adaptations": [],
+     "match": false,
+     "failing_paths": [
+      "fills",
+      "rejections[0][1]",
+      "final.available_cash",
+      "final.shares.SEC_A"
+     ]
+    },
+    "driver_basic_only": {
+     "adaptations": [
+      "driver_basic"
+     ],
+     "match": false,
+     "failing_paths": [
+      "fills",
+      "rejections",
+      "final.available_cash",
+      "final.shares.SEC_A"
+     ]
+    },
+    "driver_basic+volume_threshold": {
+     "adaptations": [
+      "driver_basic",
+      "volume_threshold"
+     ],
+     "match": true,
+     "failing_paths": []
+    },
+    "driver_eligibility_only": {
+     "adaptations": [
+      "driver_eligibility"
+     ],
+     "match": false,
+     "failing_paths": [
+      "fills",
+      "rejections",
+      "final.available_cash",
+      "final.shares.SEC_A"
+     ]
+    },
+    "driver_eligibility+volume_threshold": {
+     "adaptations": [
+      "driver_eligibility",
+      "volume_threshold"
+     ],
+     "match": true,
+     "failing_paths": []
+    },
+    "adapted": {
+     "adaptations": [
+      "driver_basic",
+      "volume_threshold"
+     ],
+     "match": true,
+     "failing_paths": []
+    }
+   },
+   "match_default": false,
+   "match_adapted": true,
+   "classification": "matches after adaptation",
+   "narrow_replay": {
+    "how": "pytest: expected values are the assertions of the cited test",
+    "test_passes": false
+   }
   },
   {
-   "scenario": "2c zero-volume bar WITHOUT a volume_threshold",
-   "narrow_expected": "skipped (volume 0 ineligible)",
-   "qlib_got": "fills [('2026-03-03', 800.0)]",
-   "match": false,
-   "adaptation": "DEFAULT Exchange treats any non-NaN $close as tradable: a zero-volume bar fills the full order. Must configure volume_threshold (or map volume==0 -> NaN close in the provider = data-layer logic)",
-   "note": ""
+   "fixture_id": "FX-06",
+   "fixture_file": "fixtures/fx06_*.json",
+   "title": "SELL 600: 03-02 high==low==16.00 (-20% lock) blocked; 03-03 cap 400 @ 16.50 fee 16.50; remainder 200 expires",
+   "origin": "FIXTURE",
+   "narrow_source_test": "tests/invariants/test_execution_replay.py::test_limit_locked_session_blocked_then_partial_sell_exact_cash",
+   "expected": {
+    "fills": [
+     [
+      "s1",
+      "2026-03-03",
+      400,
+      16.5,
+      16.5
+     ]
+    ],
+    "rejections": [
+     [
+      "s1",
+      "expired remainder 200"
+     ]
+    ],
+    "final": {
+     "available_cash": 7583.5,
+     "shares": {
+      "SEC_A": 600
+     }
+    }
+   },
+   "base_adaptations": [],
+   "qlib_default": {
+    "config": {
+     "adaptations": []
+    },
+    "exchange_kwargs": {
+     "freq": "day",
+     "start_time": "2026-03-01",
+     "end_time": "2026-03-12",
+     "codes": "['SEC_A', 'SEC_B']",
+     "deal_price": "open",
+     "trade_unit": "10",
+     "limit_threshold": "None",
+     "open_cost": "0.0015",
+     "close_cost": "0.0025",
+     "min_cost": "2.0"
+    },
+    "driver": "oneshot",
+    "observed": {
+     "fills": [
+      [
+       "s1",
+       "2026-03-02",
+       600.0,
+       16.0,
+       24.0
+      ]
+     ],
+     "rejections": [],
+     "final": {
+      "shares": {
+       "SEC_A": 400.0
+      },
+      "available_cash": 10576.0,
+      "equity": 16576.0
+     },
+     "at": {}
+    },
+    "match": false,
+    "mismatches": [
+     {
+      "path": "fills[0][1]",
+      "expected": "2026-03-03",
+      "got": "2026-03-02",
+      "status": "mismatch"
+     },
+     {
+      "path": "fills[0][2]",
+      "expected": 400,
+      "got": 600.0,
+      "status": "mismatch"
+     },
+     {
+      "path": "fills[0][3]",
+      "expected": 16.5,
+      "got": 16.0,
+      "status": "mismatch"
+     },
+     {
+      "path": "fills[0][4]",
+      "expected": 16.5,
+      "got": 24.0,
+      "status": "mismatch"
+     },
+     {
+      "path": "rejections",
+      "expected": [
+       [
+        "s1",
+        "expired remainder 200"
+       ]
+      ],
+      "got": [],
+      "status": "mismatch"
+     },
+     {
+      "path": "final.available_cash",
+      "expected": 7583.5,
+      "got": 10576.0,
+      "status": "mismatch"
+     },
+     {
+      "path": "final.shares.SEC_A",
+      "expected": 600,
+      "got": 400.0,
+      "status": "mismatch"
+     }
+    ]
+   },
+   "qlib_adapted": {
+    "variant": "adapted",
+    "adaptations_beyond_base": [
+     "driver_basic",
+     "volume_threshold",
+     "limit_threshold"
+    ],
+    "adaptation_loc": {
+     "driver_basic": 54,
+     "volume_threshold": 1,
+     "limit_threshold": 1
+    },
+    "loc_total": 56,
+    "description": {
+     "driver_basic": "order driver: wait / carry / expire; attempt = something dealt",
+     "volume_threshold": "Exchange(volume_threshold=('current', 'cap * $volume'))",
+     "limit_threshold": "Exchange(limit_threshold=<PRICE_LIMIT fraction>)"
+    },
+    "exchange_class": "Exchange",
+    "position_class": "Position",
+    "driver": "basic",
+    "observed": {
+     "fills": [
+      [
+       "s1",
+       "2026-03-03",
+       400.0,
+       16.5,
+       16.5
+      ]
+     ],
+     "rejections": [
+      [
+       "s1",
+       "expired remainder 200"
+      ]
+     ],
+     "final": {
+      "shares": {
+       "SEC_A": 600.0
+      },
+      "available_cash": 7583.5,
+      "equity": 16583.5
+     },
+     "at": {}
+    },
+    "match": true,
+    "mismatches": []
+   },
+   "variants": {
+    "default": {
+     "adaptations": [],
+     "match": false,
+     "failing_paths": [
+      "fills[0][1]",
+      "fills[0][2]",
+      "fills[0][3]",
+      "fills[0][4]",
+      "rejections",
+      "final.available_cash",
+      "final.shares.SEC_A"
+     ]
+    },
+    "driver_basic+volume_threshold": {
+     "adaptations": [
+      "driver_basic",
+      "volume_threshold"
+     ],
+     "match": false,
+     "failing_paths": [
+      "fills[0][1]",
+      "fills[0][2]",
+      "fills[0][3]",
+      "fills[0][4]",
+      "rejections[0][1]",
+      "final.available_cash",
+      "final.shares.SEC_A"
+     ]
+    },
+    "adapted": {
+     "adaptations": [
+      "driver_basic",
+      "volume_threshold",
+      "limit_threshold"
+     ],
+     "match": true,
+     "failing_paths": []
+    }
+   },
+   "match_default": false,
+   "match_adapted": true,
+   "classification": "matches after adaptation",
+   "narrow_replay": {
+    "how": "pytest: expected values are the assertions of the cited test",
+    "test_passes": false
+   }
   },
   {
-   "scenario": "3 limit-locked sell blocked [float_threshold_0.2]",
-   "narrow_expected": "(03-03, 400, 16.50, 16.50); expired remainder 200",
-   "qlib_got": "[('2026-03-03', 400.0, 16.5, 16.5)]; [('s1', 'expired remainder 200')]",
-   "match": true,
-   "adaptation": "matched on this fixture (change -0.2 stored as float32). Per the code the float threshold is `$change <= -limit` with no tick tolerance, direction-specific, and no high==low test (a one-tick-short lock would not be detected; NOT run)",
-   "note": ""
+   "fixture_id": "FX-07",
+   "fixture_file": "fixtures/fx07_*.json",
+   "title": "State at 03-04 after the FX-06 sell: basis 9,000.00, realized 583.50, proceeds 6,583.50 pending to 03-05, available cash 1,000.00",
+   "origin": "FIXTURE",
+   "narrow_source_test": "tests/invariants/test_execution_replay.py::test_limit_locked_session_blocked_then_partial_sell_exact_cash",
+   "expected": {
+    "at": {
+     "2026-03-04": {
+      "shares": {
+       "SEC_A": 600
+      },
+      "cost_basis": {
+       "SEC_A": 9000.0
+      },
+      "realized_pnl": 583.5,
+      "pending_in": 6583.5,
+      "available_cash": 1000.0
+     }
+    }
+   },
+   "base_adaptations": [
+    "driver_basic",
+    "volume_threshold",
+    "limit_threshold"
+   ],
+   "qlib_default": {
+    "config": {
+     "adaptations": [
+      "driver_basic",
+      "volume_threshold",
+      "limit_threshold"
+     ]
+    },
+    "exchange_kwargs": {
+     "freq": "day",
+     "start_time": "2026-03-01",
+     "end_time": "2026-03-12",
+     "codes": "['SEC_A', 'SEC_B']",
+     "deal_price": "open",
+     "trade_unit": "10",
+     "limit_threshold": "0.2",
+     "open_cost": "0.0015",
+     "close_cost": "0.0025",
+     "min_cost": "2.0",
+     "volume_threshold": "('current', '0.1 * $volume')"
+    },
+    "driver": "basic",
+    "observed": {
+     "fills": [
+      [
+       "s1",
+       "2026-03-03",
+       400.0,
+       16.5,
+       16.5
+      ]
+     ],
+     "rejections": [
+      [
+       "s1",
+       "expired remainder 200"
+      ]
+     ],
+     "final": {
+      "shares": {
+       "SEC_A": 600.0
+      },
+      "available_cash": 7583.5,
+      "equity": 16583.5
+     },
+     "at": {
+      "2026-03-04": {
+       "shares": {
+        "SEC_A": 600.0
+       },
+       "available_cash": 7583.5,
+       "equity": 17603.500457763672
+      }
+     }
+    },
+    "match": false,
+    "mismatches": [
+     {
+      "path": "at.2026-03-04.cost_basis.SEC_A",
+      "expected": 9000.0,
+      "got": null,
+      "status": "absent"
+     },
+     {
+      "path": "at.2026-03-04.realized_pnl",
+      "expected": 583.5,
+      "got": null,
+      "status": "absent"
+     },
+     {
+      "path": "at.2026-03-04.pending_in",
+      "expected": 6583.5,
+      "got": null,
+      "status": "absent"
+     },
+     {
+      "path": "at.2026-03-04.available_cash",
+      "expected": 1000.0,
+      "got": 7583.5,
+      "status": "mismatch"
+     }
+    ]
+   },
+   "qlib_adapted": {
+    "variant": "adapted",
+    "adaptations_beyond_base": [
+     "lagged_cash",
+     "basis_ledger"
+    ],
+    "adaptation_loc": {
+     "lagged_cash": 13,
+     "basis_ledger": 18
+    },
+    "loc_total": 31,
+    "description": {
+     "lagged_cash": "Position subclass: T+n dated cash queue",
+     "basis_ledger": "Position mixin: average cost, realized P&L, fee totals"
+    },
+    "exchange_class": "Exchange",
+    "position_class": "BasisLedgerMixin+LaggedCashPosition",
+    "driver": "basic",
+    "observed": {
+     "fills": [
+      [
+       "s1",
+       "2026-03-03",
+       400.0,
+       16.5,
+       16.5
+      ]
+     ],
+     "rejections": [
+      [
+       "s1",
+       "expired remainder 200"
+      ]
+     ],
+     "final": {
+      "shares": {
+       "SEC_A": 600.0
+      },
+      "available_cash": 7583.5,
+      "pending_in": 0.0,
+      "unknown_settlement_in": 0.0,
+      "cost_basis": {
+       "SEC_A": 9000.0
+      },
+      "realized_pnl": 583.5,
+      "fees_total": 16.5,
+      "avg_cost": {
+       "SEC_A": 15.0
+      },
+      "equity": 16583.5
+     },
+     "at": {
+      "2026-03-04": {
+       "shares": {
+        "SEC_A": 600.0
+       },
+       "available_cash": 1000.0,
+       "pending_in": 6583.5,
+       "unknown_settlement_in": 0.0,
+       "cost_basis": {
+        "SEC_A": 9000.0
+       },
+       "realized_pnl": 583.5,
+       "fees_total": 16.5,
+       "avg_cost": {
+        "SEC_A": 15.0
+       },
+       "equity": 17603.500457763672
+      }
+     }
+    },
+    "match": true,
+    "mismatches": []
+   },
+   "variants": {
+    "default": {
+     "adaptations": [
+      "driver_basic",
+      "volume_threshold",
+      "limit_threshold"
+     ],
+     "match": false,
+     "failing_paths": [
+      "at.2026-03-04.cost_basis.SEC_A",
+      "at.2026-03-04.realized_pnl",
+      "at.2026-03-04.pending_in",
+      "at.2026-03-04.available_cash"
+     ]
+    },
+    "lagged_cash_only": {
+     "adaptations": [
+      "driver_basic",
+      "volume_threshold",
+      "limit_threshold",
+      "lagged_cash"
+     ],
+     "match": false,
+     "failing_paths": [
+      "at.2026-03-04.cost_basis.SEC_A",
+      "at.2026-03-04.realized_pnl"
+     ]
+    },
+    "adapted": {
+     "adaptations": [
+      "driver_basic",
+      "volume_threshold",
+      "limit_threshold",
+      "lagged_cash",
+      "basis_ledger"
+     ],
+     "match": true,
+     "failing_paths": []
+    }
+   },
+   "match_default": false,
+   "match_adapted": true,
+   "classification": "matches after adaptation",
+   "narrow_replay": {
+    "how": "pytest: expected values are the assertions of the cited test",
+    "test_passes": false
+   }
   },
   {
-   "scenario": "3 limit-locked sell blocked [expr_high==low_and_change<=-0.1999]",
-   "narrow_expected": "(03-03, 400, 16.50, 16.50); expired remainder 200",
-   "qlib_got": "[('2026-03-03', 400.0, 16.5, 16.5)]; [('s1', 'expired remainder 200')]",
-   "match": true,
-   "adaptation": "expression threshold works but 0.1999 is a hand-picked constant; per-security tick tolerance / PRICE_LIMIT rule versions are not expressible",
-   "note": ""
+   "fixture_id": "FX-08",
+   "fixture_file": "fixtures/fx08_*.json",
+   "title": "Sale proceeds 11,970.00 settle 03-04 (T+2 sessions): buy_early (03-03) gets nothing, buy_late fills 03-04; cash 6,962.50",
+   "origin": "FIXTURE",
+   "narrow_source_test": "tests/invariants/test_execution_replay.py::test_buy_funded_only_by_settled_cash",
+   "expected": {
+    "fills": [
+     [
+      "sell",
+      "2026-03-02",
+      1000,
+      12.0,
+      30.0
+     ],
+     [
+      "buy_late",
+      "2026-03-04",
+      100,
+      50.0,
+      7.5
+     ]
+    ],
+    "rejections": [
+     [
+      "buy_early",
+      null
+     ]
+    ],
+    "final": {
+     "available_cash": 6962.5,
+     "shares": {
+      "SEC_B": 100
+     }
+    }
+   },
+   "base_adaptations": [],
+   "qlib_default": {
+    "config": {
+     "adaptations": []
+    },
+    "exchange_kwargs": {
+     "freq": "day",
+     "start_time": "2026-03-01",
+     "end_time": "2026-03-12",
+     "codes": "['SEC_A', 'SEC_B']",
+     "deal_price": "open",
+     "trade_unit": "10",
+     "limit_threshold": "None",
+     "open_cost": "0.0015",
+     "close_cost": "0.0025",
+     "min_cost": "2.0"
+    },
+    "driver": "oneshot",
+    "observed": {
+     "fills": [
+      [
+       "sell",
+       "2026-03-02",
+       1000.0,
+       12.0,
+       30.0
+      ],
+      [
+       "buy_early",
+       "2026-03-03",
+       100.0,
+       50.0,
+       7.5
+      ],
+      [
+       "buy_late",
+       "2026-03-04",
+       100.0,
+       50.0,
+       7.5
+      ]
+     ],
+     "rejections": [],
+     "final": {
+      "shares": {
+       "SEC_B": 200.0
+      },
+      "available_cash": 1955.0,
+      "equity": 11955.0
+     },
+     "at": {}
+    },
+    "match": false,
+    "mismatches": [
+     {
+      "path": "fills",
+      "expected": [
+       [
+        "sell",
+        "2026-03-02",
+        1000,
+        12.0,
+        30.0
+       ],
+       [
+        "buy_late",
+        "2026-03-04",
+        100,
+        50.0,
+        7.5
+       ]
+      ],
+      "got": [
+       [
+        "sell",
+        "2026-03-02",
+        1000.0,
+        12.0,
+        30.0
+       ],
+       [
+        "buy_early",
+        "2026-03-03",
+        100.0,
+        50.0,
+        7.5
+       ],
+       [
+        "buy_late",
+        "2026-03-04",
+        100.0,
+        50.0,
+        7.5
+       ]
+      ],
+      "status": "mismatch"
+     },
+     {
+      "path": "rejections",
+      "expected": [
+       [
+        "buy_early",
+        null
+       ]
+      ],
+      "got": [],
+      "status": "mismatch"
+     },
+     {
+      "path": "final.available_cash",
+      "expected": 6962.5,
+      "got": 1955.0,
+      "status": "mismatch"
+     },
+     {
+      "path": "final.shares.SEC_B",
+      "expected": 100,
+      "got": 200.0,
+      "status": "mismatch"
+     }
+    ]
+   },
+   "qlib_adapted": {
+    "variant": "adapted",
+    "adaptations_beyond_base": [
+     "lagged_cash"
+    ],
+    "adaptation_loc": {
+     "lagged_cash": 13
+    },
+    "loc_total": 13,
+    "description": {
+     "lagged_cash": "Position subclass: T+n dated cash queue"
+    },
+    "exchange_class": "Exchange",
+    "position_class": "LaggedCashPosition",
+    "driver": "oneshot",
+    "observed": {
+     "fills": [
+      [
+       "sell",
+       "2026-03-02",
+       1000.0,
+       12.0,
+       30.0
+      ],
+      [
+       "buy_late",
+       "2026-03-04",
+       100.0,
+       50.0,
+       7.5
+      ]
+     ],
+     "rejections": [
+      [
+       "buy_early",
+       "no eligible session within 1 sessions: nothing dealt"
+      ]
+     ],
+     "final": {
+      "shares": {
+       "SEC_B": 100.0
+      },
+      "available_cash": 6962.5,
+      "pending_in": 0.0,
+      "unknown_settlement_in": 0.0,
+      "equity": 11962.5
+     },
+     "at": {}
+    },
+    "match": true,
+    "mismatches": []
+   },
+   "variants": {
+    "default": {
+     "adaptations": [],
+     "match": false,
+     "failing_paths": [
+      "fills",
+      "rejections",
+      "final.available_cash",
+      "final.shares.SEC_B"
+     ]
+    },
+    "settle_start_cash": {
+     "adaptations": [
+      "settle_start_cash"
+     ],
+     "match": false,
+     "failing_paths": [
+      "fills",
+      "rejections",
+      "final.available_cash",
+      "final.shares.SEC_B"
+     ]
+    },
+    "adapted": {
+     "adaptations": [
+      "lagged_cash"
+     ],
+     "match": true,
+     "failing_paths": []
+    },
+    "lagged_cash+driver_basic(max_wait=5)": {
+     "adaptations": [
+      "lagged_cash",
+      "driver_basic"
+     ],
+     "match": false,
+     "failing_paths": [
+      "fills",
+      "rejections",
+      "final.available_cash",
+      "final.shares.SEC_B"
+     ]
+    },
+    "lagged_cash+driver_eligibility": {
+     "adaptations": [
+      "lagged_cash",
+      "driver_eligibility"
+     ],
+     "match": true,
+     "failing_paths": []
+    }
+   },
+   "match_default": false,
+   "match_adapted": true,
+   "classification": "matches after adaptation",
+   "narrow_replay": {
+    "how": "pytest: expected values are the assertions of the cited test",
+    "test_passes": false
+   }
   },
   {
-   "scenario": "3b realized P&L / cost basis / pending proceeds after the sell",
-   "narrow_expected": "basis 9,000.00; realized 583.50; pending_in {03-05: 6,583.50}; available 1,000.00 on 03-04",
-   "qlib_got": "cash 7,583.50 (proceeds available immediately); position dict keys ['amount', 'price']; no basis, no realized P&L",
-   "match": false,
-   "adaptation": "Position stores amount/price(last close)/weight/count only. Average cost, realized P&L, receivables = a parallel ledger (our book.py equivalent)",
-   "note": ""
+   "fixture_id": "FX-09",
+   "fixture_file": "fixtures/fx09_*.json",
+   "title": "Buy 100 @150 fee 15.60; 2-for-1 split ex 03-05; dividend 1.25 ex 03-08 paid 03-10; sell 50 @80 fee 4.20; custody fee 10.00 (fees reproduced by contrived rates 0.00104/0.00105)",
+   "origin": "FIXTURE",
+   "narrow_source_test": "tests/invariants/test_ledger_book.py::test_split_dividend_fees_reconcile_to_the_piastre",
+   "expected": {
+    "fills": [
+     [
+      "buy",
+      "2026-03-02",
+      100,
+      150.0,
+      15.6
+     ],
+     [
+      "sell",
+      "2026-03-09",
+      50,
+      80.0,
+      4.2
+     ]
+    ],
+    "at": {
+     "2026-03-03": {
+      "available_cash": 4984.4,
+      "shares": {
+       "SEC_A": 100
+      }
+     },
+     "2026-03-08": {
+      "shares": {
+       "SEC_A": 200
+      },
+      "cost_basis": {
+       "SEC_A": 15015.6
+      },
+      "avg_cost": {
+       "SEC_A": 75.078
+      },
+      "receivables_total": 250.0,
+      "available_cash": 4984.4
+     },
+     "2026-03-09": {
+      "shares": {
+       "SEC_A": 150
+      },
+      "cost_basis": {
+       "SEC_A": 11261.7
+      },
+      "realized_pnl": 241.9,
+      "pending_in": 3995.8,
+      "receivables_total": 250.0,
+      "available_cash": 4984.4
+     },
+     "2026-03-10": {
+      "receivables_total": 0.0,
+      "available_cash": 5224.4,
+      "dividend_income": 250.0,
+      "fees_total": 29.8
+     },
+     "2026-03-11": {
+      "available_cash": 9220.2,
+      "pending_in": 0.0,
+      "equity": 21520.2,
+      "shares": {
+       "SEC_A": 150
+      }
+     }
+    }
+   },
+   "base_adaptations": [],
+   "qlib_default": {
+    "config": {
+     "adaptations": []
+    },
+    "exchange_kwargs": {
+     "freq": "day",
+     "start_time": "2026-03-01",
+     "end_time": "2026-03-12",
+     "codes": "['SEC_A', 'SEC_B']",
+     "deal_price": "open",
+     "trade_unit": "None",
+     "limit_threshold": "None",
+     "open_cost": "0.00104",
+     "close_cost": "0.00105",
+     "min_cost": "0.0"
+    },
+    "driver": "oneshot",
+    "observed": {
+     "fills": [
+      [
+       "buy",
+       "2026-03-02",
+       100.0,
+       150.0,
+       15.6
+      ],
+      [
+       "sell",
+       "2026-03-09",
+       50.0,
+       80.0,
+       4.2
+      ]
+     ],
+     "rejections": [],
+     "final": {
+      "shares": {
+       "SEC_A": 50.0
+      },
+      "available_cash": 8980.2,
+      "equity": 13080.2
+     },
+     "at": {
+      "2026-03-03": {
+       "shares": {
+        "SEC_A": 100.0
+       },
+       "available_cash": 4984.4,
+       "equity": 19984.4
+      },
+      "2026-03-08": {
+       "shares": {
+        "SEC_A": 100.0
+       },
+       "available_cash": 4984.4,
+       "equity": 12984.4
+      },
+      "2026-03-09": {
+       "shares": {
+        "SEC_A": 50.0
+       },
+       "available_cash": 8980.2,
+       "equity": 12980.2
+      },
+      "2026-03-10": {
+       "shares": {
+        "SEC_A": 50.0
+       },
+       "available_cash": 8980.2,
+       "equity": 12980.2
+      },
+      "2026-03-11": {
+       "shares": {
+        "SEC_A": 50.0
+       },
+       "available_cash": 8980.2,
+       "equity": 13080.2
+      }
+     }
+    },
+    "match": false,
+    "mismatches": [
+     {
+      "path": "at.2026-03-08.shares.SEC_A",
+      "expected": 200,
+      "got": 100.0,
+      "status": "mismatch"
+     },
+     {
+      "path": "at.2026-03-08.cost_basis.SEC_A",
+      "expected": 15015.6,
+      "got": null,
+      "status": "absent"
+     },
+     {
+      "path": "at.2026-03-08.avg_cost.SEC_A",
+      "expected": 75.078,
+      "got": null,
+      "status": "absent"
+     },
+     {
+      "path": "at.2026-03-08.receivables_total",
+      "expected": 250.0,
+      "got": null,
+      "status": "absent"
+     },
+     {
+      "path": "at.2026-03-09.shares.SEC_A",
+      "expected": 150,
+      "got": 50.0,
+      "status": "mismatch"
+     },
+     {
+      "path": "at.2026-03-09.cost_basis.SEC_A",
+      "expected": 11261.7,
+      "got": null,
+      "status": "absent"
+     },
+     {
+      "path": "at.2026-03-09.realized_pnl",
+      "expected": 241.9,
+      "got": null,
+      "status": "absent"
+     },
+     {
+      "path": "at.2026-03-09.pending_in",
+      "expected": 3995.8,
+      "got": null,
+      "status": "absent"
+     },
+     {
+      "path": "at.2026-03-09.receivables_total",
+      "expected": 250.0,
+      "got": null,
+      "status": "absent"
+     },
+     {
+      "path": "at.2026-03-09.available_cash",
+      "expected": 4984.4,
+      "got": 8980.2,
+      "status": "mismatch"
+     },
+     {
+      "path": "at.2026-03-10.receivables_total",
+      "expected": 0.0,
+      "got": null,
+      "status": "absent"
+     },
+     {
+      "path": "at.2026-03-10.available_cash",
+      "expected": 5224.4,
+      "got": 8980.2,
+      "status": "mismatch"
+     },
+     {
+      "path": "at.2026-03-10.dividend_income",
+      "expected": 250.0,
+      "got": null,
+      "status": "absent"
+     },
+     {
+      "path": "at.2026-03-10.fees_total",
+      "expected": 29.8,
+      "got": null,
+      "status": "absent"
+     },
+     {
+      "path": "at.2026-03-11.available_cash",
+      "expected": 9220.2,
+      "got": 8980.2,
+      "status": "mismatch"
+     },
+     {
+      "path": "at.2026-03-11.pending_in",
+      "expected": 0.0,
+      "got": null,
+      "status": "absent"
+     },
+     {
+      "path": "at.2026-03-11.equity",
+      "expected": 21520.2,
+      "got": 13080.2,
+      "status": "mismatch"
+     },
+     {
+      "path": "at.2026-03-11.shares.SEC_A",
+      "expected": 150,
+      "got": 50.0,
+      "status": "mismatch"
+     }
+    ]
+   },
+   "qlib_adapted": {
+    "variant": "adapted",
+    "adaptations_beyond_base": [
+     "lagged_cash",
+     "basis_ledger",
+     "event_wrapper"
+    ],
+    "adaptation_loc": {
+     "lagged_cash": 13,
+     "basis_ledger": 18,
+     "event_wrapper": 34
+    },
+    "loc_total": 65,
+    "description": {
+     "lagged_cash": "Position subclass: T+n dated cash queue",
+     "basis_ledger": "Position mixin: average cost, realized P&L, fee totals",
+     "event_wrapper": "wrapper applying split / dividend / fee events (receivable -> cash)"
+    },
+    "exchange_class": "Exchange",
+    "position_class": "BasisLedgerMixin+LaggedCashPosition",
+    "driver": "oneshot",
+    "observed": {
+     "fills": [
+      [
+       "buy",
+       "2026-03-02",
+       100.0,
+       150.0,
+       15.6
+      ],
+      [
+       "sell",
+       "2026-03-09",
+       50.0,
+       80.0,
+       4.2
+      ]
+     ],
+     "rejections": [],
+     "final": {
+      "shares": {
+       "SEC_A": 150.0
+      },
+      "available_cash": 9220.2,
+      "pending_in": 0.0,
+      "unknown_settlement_in": 0.0,
+      "cost_basis": {
+       "SEC_A": 11261.7
+      },
+      "realized_pnl": 241.9000000000001,
+      "fees_total": 29.799999999999997,
+      "avg_cost": {
+       "SEC_A": 75.078
+      },
+      "receivables_total": 0.0,
+      "dividend_income": 250.0,
+      "warnings": [],
+      "equity": 21520.2
+     },
+     "at": {
+      "2026-03-03": {
+       "shares": {
+        "SEC_A": 100.0
+       },
+       "available_cash": 4984.4,
+       "pending_in": 0.0,
+       "unknown_settlement_in": 0.0,
+       "cost_basis": {
+        "SEC_A": 15015.6
+       },
+       "realized_pnl": 0.0,
+       "fees_total": 15.599999999999998,
+       "avg_cost": {
+        "SEC_A": 150.156
+       },
+       "receivables_total": 0.0,
+       "dividend_income": 0.0,
+       "warnings": [],
+       "equity": 19984.4
+      },
+      "2026-03-08": {
+       "shares": {
+        "SEC_A": 200.0
+       },
+       "available_cash": 4984.4,
+       "pending_in": 0.0,
+       "unknown_settlement_in": 0.0,
+       "cost_basis": {
+        "SEC_A": 15015.6
+       },
+       "realized_pnl": 0.0,
+       "fees_total": 15.599999999999998,
+       "avg_cost": {
+        "SEC_A": 75.078
+       },
+       "receivables_total": 250.0,
+       "dividend_income": 0.0,
+       "warnings": [],
+       "equity": 20984.4
+      },
+      "2026-03-09": {
+       "shares": {
+        "SEC_A": 150.0
+       },
+       "available_cash": 4984.4,
+       "pending_in": 3995.8,
+       "unknown_settlement_in": 0.0,
+       "cost_basis": {
+        "SEC_A": 11261.7
+       },
+       "realized_pnl": 241.9000000000001,
+       "fees_total": 19.799999999999997,
+       "avg_cost": {
+        "SEC_A": 75.078
+       },
+       "receivables_total": 250.0,
+       "dividend_income": 0.0,
+       "warnings": [],
+       "equity": 20980.2
+      },
+      "2026-03-10": {
+       "shares": {
+        "SEC_A": 150.0
+       },
+       "available_cash": 5224.4,
+       "pending_in": 3995.8,
+       "unknown_settlement_in": 0.0,
+       "cost_basis": {
+        "SEC_A": 11261.7
+       },
+       "realized_pnl": 241.9000000000001,
+       "fees_total": 29.799999999999997,
+       "avg_cost": {
+        "SEC_A": 75.078
+       },
+       "receivables_total": 0.0,
+       "dividend_income": 250.0,
+       "warnings": [],
+       "equity": 21220.2
+      },
+      "2026-03-11": {
+       "shares": {
+        "SEC_A": 150.0
+       },
+       "available_cash": 9220.2,
+       "pending_in": 0.0,
+       "unknown_settlement_in": 0.0,
+       "cost_basis": {
+        "SEC_A": 11261.7
+       },
+       "realized_pnl": 241.9000000000001,
+       "fees_total": 29.799999999999997,
+       "avg_cost": {
+        "SEC_A": 75.078
+       },
+       "receivables_total": 0.0,
+       "dividend_income": 250.0,
+       "warnings": [],
+       "equity": 21520.2
+      }
+     }
+    },
+    "match": true,
+    "mismatches": []
+   },
+   "variants": {
+    "default": {
+     "adaptations": [],
+     "match": false,
+     "failing_paths": [
+      "at.2026-03-08.shares.SEC_A",
+      "at.2026-03-08.cost_basis.SEC_A",
+      "at.2026-03-08.avg_cost.SEC_A",
+      "at.2026-03-08.receivables_total",
+      "at.2026-03-09.shares.SEC_A",
+      "at.2026-03-09.cost_basis.SEC_A",
+      "at.2026-03-09.realized_pnl",
+      "at.2026-03-09.pending_in",
+      "at.2026-03-09.receivables_total",
+      "at.2026-03-09.available_cash",
+      "at.2026-03-10.receivables_total",
+      "at.2026-03-10.available_cash",
+      "at.2026-03-10.dividend_income",
+      "at.2026-03-10.fees_total",
+      "at.2026-03-11.available_cash",
+      "at.2026-03-11.pending_in",
+      "at.2026-03-11.equity",
+      "at.2026-03-11.shares.SEC_A"
+     ]
+    },
+    "lagged_cash+basis_ledger": {
+     "adaptations": [
+      "lagged_cash",
+      "basis_ledger"
+     ],
+     "match": false,
+     "failing_paths": [
+      "at.2026-03-08.shares.SEC_A",
+      "at.2026-03-08.avg_cost.SEC_A",
+      "at.2026-03-08.receivables_total",
+      "at.2026-03-09.shares.SEC_A",
+      "at.2026-03-09.cost_basis.SEC_A",
+      "at.2026-03-09.realized_pnl",
+      "at.2026-03-09.receivables_total",
+      "at.2026-03-10.receivables_total",
+      "at.2026-03-10.available_cash",
+      "at.2026-03-10.dividend_income",
+      "at.2026-03-10.fees_total",
+      "at.2026-03-11.available_cash",
+      "at.2026-03-11.equity",
+      "at.2026-03-11.shares.SEC_A"
+     ]
+    },
+    "adapted": {
+     "adaptations": [
+      "lagged_cash",
+      "basis_ledger",
+      "event_wrapper"
+     ],
+     "match": true,
+     "failing_paths": []
+    }
+   },
+   "match_default": false,
+   "match_adapted": true,
+   "classification": "matches after adaptation",
+   "narrow_replay": {
+    "how": "pytest: expected values are the assertions of the cited test",
+    "test_passes": false
+   }
   },
   {
-   "scenario": "4 settled-cash-only buying [ST_NO default]",
-   "narrow_expected": "[('sell', '2026-03-02', 30.0), ('buy_late', '2026-03-04', 7.5)]; buy_early rejected (available cash 0); cash 6,962.50",
-   "qlib_got": "[('sell', '2026-03-02', 30.0), ('buy_early', '2026-03-03', 7.5), ('buy_late', '2026-03-04', 7.5)]; []; cash 1,955.00",
-   "match": false,
-   "adaptation": "none possible: sale proceeds credited at once -> buy_early fills (violates settled-cash rule)",
-   "note": ""
+   "fixture_id": "FX-10",
+   "fixture_file": "fixtures/fx10_*.json",
+   "title": "10 sh @8.00, 1-for-4 reverse split, cash in lieu 18.00: 2 sh, basis 64.00, realized 2.00, cash +18.00",
+   "origin": "FIXTURE",
+   "narrow_source_test": "tests/invariants/test_ledger_book.py::test_reverse_split_fractions_cash_in_lieu_or_flag",
+   "expected": {
+    "at": {
+     "2026-03-02": {
+      "shares": {
+       "SEC_A": 2
+      },
+      "cost_basis": {
+       "SEC_A": 64.0
+      },
+      "avg_cost": {
+       "SEC_A": 32.0
+      },
+      "realized_pnl": 2.0,
+      "available_cash": 18.0
+     }
+    }
+   },
+   "base_adaptations": [],
+   "qlib_default": {
+    "config": {
+     "adaptations": []
+    },
+    "exchange_kwargs": {
+     "freq": "day",
+     "start_time": "2026-03-01",
+     "end_time": "2026-03-12",
+     "codes": "['SEC_A', 'SEC_B']",
+     "deal_price": "open",
+     "trade_unit": "None",
+     "limit_threshold": "None",
+     "open_cost": "0.0",
+     "close_cost": "0.0",
+     "min_cost": "0.0"
+    },
+    "driver": "oneshot",
+    "observed": {
+     "fills": [],
+     "rejections": [],
+     "final": {
+      "shares": {
+       "SEC_A": 10.0
+      },
+      "available_cash": 0.0,
+      "equity": 80.0
+     },
+     "at": {
+      "2026-03-02": {
+       "shares": {
+        "SEC_A": 10.0
+       },
+       "available_cash": 0.0,
+       "equity": 80.0
+      }
+     }
+    },
+    "match": false,
+    "mismatches": [
+     {
+      "path": "at.2026-03-02.shares.SEC_A",
+      "expected": 2,
+      "got": 10.0,
+      "status": "mismatch"
+     },
+     {
+      "path": "at.2026-03-02.cost_basis.SEC_A",
+      "expected": 64.0,
+      "got": null,
+      "status": "absent"
+     },
+     {
+      "path": "at.2026-03-02.avg_cost.SEC_A",
+      "expected": 32.0,
+      "got": null,
+      "status": "absent"
+     },
+     {
+      "path": "at.2026-03-02.realized_pnl",
+      "expected": 2.0,
+      "got": null,
+      "status": "absent"
+     },
+     {
+      "path": "at.2026-03-02.available_cash",
+      "expected": 18.0,
+      "got": 0.0,
+      "status": "mismatch"
+     }
+    ]
+   },
+   "qlib_adapted": {
+    "variant": "adapted",
+    "adaptations_beyond_base": [
+     "basis_ledger",
+     "event_wrapper"
+    ],
+    "adaptation_loc": {
+     "basis_ledger": 18,
+     "event_wrapper": 34
+    },
+    "loc_total": 52,
+    "description": {
+     "basis_ledger": "Position mixin: average cost, realized P&L, fee totals",
+     "event_wrapper": "wrapper applying split / dividend / fee events (receivable -> cash)"
+    },
+    "exchange_class": "Exchange",
+    "position_class": "BasisLedgerMixin+Position",
+    "driver": "oneshot",
+    "observed": {
+     "fills": [],
+     "rejections": [],
+     "final": {
+      "shares": {
+       "SEC_A": 2.0
+      },
+      "available_cash": 18.0,
+      "cost_basis": {
+       "SEC_A": 64.0
+      },
+      "realized_pnl": 2.0,
+      "fees_total": 0.0,
+      "avg_cost": {
+       "SEC_A": 32.0
+      },
+      "receivables_total": 0.0,
+      "dividend_income": 0.0,
+      "warnings": [],
+      "equity": 34.0
+     },
+     "at": {
+      "2026-03-02": {
+       "shares": {
+        "SEC_A": 2.0
+       },
+       "available_cash": 18.0,
+       "cost_basis": {
+        "SEC_A": 64.0
+       },
+       "realized_pnl": 2.0,
+       "fees_total": 0.0,
+       "avg_cost": {
+        "SEC_A": 32.0
+       },
+       "receivables_total": 0.0,
+       "dividend_income": 0.0,
+       "warnings": [],
+       "equity": 34.0
+      }
+     }
+    },
+    "match": true,
+    "mismatches": []
+   },
+   "variants": {
+    "default": {
+     "adaptations": [],
+     "match": false,
+     "failing_paths": [
+      "at.2026-03-02.shares.SEC_A",
+      "at.2026-03-02.cost_basis.SEC_A",
+      "at.2026-03-02.avg_cost.SEC_A",
+      "at.2026-03-02.realized_pnl",
+      "at.2026-03-02.available_cash"
+     ]
+    },
+    "adapted": {
+     "adaptations": [
+      "basis_ledger",
+      "event_wrapper"
+     ],
+     "match": true,
+     "failing_paths": []
+    }
+   },
+   "match_default": false,
+   "match_adapted": true,
+   "classification": "matches after adaptation",
+   "narrow_replay": {
+    "how": "pytest: expected values are the assertions of the cited test",
+    "test_passes": false
+   }
   },
   {
-   "scenario": "4 settled-cash-only buying [settle_start('cash') per step]",
-   "narrow_expected": "[('sell', '2026-03-02', 30.0), ('buy_late', '2026-03-04', 7.5)]; buy_early rejected (available cash 0); cash 6,962.50",
-   "qlib_got": "[('sell', '2026-03-02', 30.0), ('buy_early', '2026-03-03', 7.5), ('buy_late', '2026-03-04', 7.5)]; []; cash 1,955.00",
-   "match": false,
-   "adaptation": "only delays proceeds to end of the SAME step (T+0 for next session) -> buy_early still fills; fixed 1-step lag, not T+n, no calendar",
-   "note": ""
+   "fixture_id": "FX-11",
+   "fixture_file": "fixtures/fx11_*.json",
+   "title": "Same without cash in lieu: 2.5 sh, basis 80.00 kept, FRACTIONAL_SHARES_UNRESOLVED flagged",
+   "origin": "FIXTURE",
+   "narrow_source_test": "tests/invariants/test_ledger_book.py::test_reverse_split_fractions_cash_in_lieu_or_flag",
+   "expected": {
+    "at": {
+     "2026-03-02": {
+      "shares": {
+       "SEC_A": 2.5
+      },
+      "cost_basis": {
+       "SEC_A": 80.0
+      },
+      "warnings": [
+       "FRACTIONAL_SHARES_UNRESOLVED"
+      ]
+     }
+    }
+   },
+   "base_adaptations": [],
+   "qlib_default": {
+    "config": {
+     "adaptations": []
+    },
+    "exchange_kwargs": {
+     "freq": "day",
+     "start_time": "2026-03-01",
+     "end_time": "2026-03-12",
+     "codes": "['SEC_A', 'SEC_B']",
+     "deal_price": "open",
+     "trade_unit": "None",
+     "limit_threshold": "None",
+     "open_cost": "0.0",
+     "close_cost": "0.0",
+     "min_cost": "0.0"
+    },
+    "driver": "oneshot",
+    "observed": {
+     "fills": [],
+     "rejections": [],
+     "final": {
+      "shares": {
+       "SEC_A": 10.0
+      },
+      "available_cash": 0.0,
+      "equity": 80.0
+     },
+     "at": {
+      "2026-03-02": {
+       "shares": {
+        "SEC_A": 10.0
+       },
+       "available_cash": 0.0,
+       "equity": 80.0
+      }
+     }
+    },
+    "match": false,
+    "mismatches": [
+     {
+      "path": "at.2026-03-02.shares.SEC_A",
+      "expected": 2.5,
+      "got": 10.0,
+      "status": "mismatch"
+     },
+     {
+      "path": "at.2026-03-02.cost_basis.SEC_A",
+      "expected": 80.0,
+      "got": null,
+      "status": "absent"
+     },
+     {
+      "path": "at.2026-03-02.warnings",
+      "expected": [
+       "FRACTIONAL_SHARES_UNRESOLVED"
+      ],
+      "got": null,
+      "status": "absent"
+     }
+    ]
+   },
+   "qlib_adapted": {
+    "variant": "adapted",
+    "adaptations_beyond_base": [
+     "basis_ledger",
+     "event_wrapper"
+    ],
+    "adaptation_loc": {
+     "basis_ledger": 18,
+     "event_wrapper": 34
+    },
+    "loc_total": 52,
+    "description": {
+     "basis_ledger": "Position mixin: average cost, realized P&L, fee totals",
+     "event_wrapper": "wrapper applying split / dividend / fee events (receivable -> cash)"
+    },
+    "exchange_class": "Exchange",
+    "position_class": "BasisLedgerMixin+Position",
+    "driver": "oneshot",
+    "observed": {
+     "fills": [],
+     "rejections": [],
+     "final": {
+      "shares": {
+       "SEC_A": 2.5
+      },
+      "available_cash": 0.0,
+      "cost_basis": {
+       "SEC_A": 80.0
+      },
+      "realized_pnl": 0.0,
+      "fees_total": 0.0,
+      "avg_cost": {
+       "SEC_A": 32.0
+      },
+      "receivables_total": 0.0,
+      "dividend_income": 0.0,
+      "warnings": [
+       "FRACTIONAL_SHARES_UNRESOLVED"
+      ],
+      "equity": 20.0
+     },
+     "at": {
+      "2026-03-02": {
+       "shares": {
+        "SEC_A": 2.5
+       },
+       "available_cash": 0.0,
+       "cost_basis": {
+        "SEC_A": 80.0
+       },
+       "realized_pnl": 0.0,
+       "fees_total": 0.0,
+       "avg_cost": {
+        "SEC_A": 32.0
+       },
+       "receivables_total": 0.0,
+       "dividend_income": 0.0,
+       "warnings": [
+        "FRACTIONAL_SHARES_UNRESOLVED"
+       ],
+       "equity": 20.0
+      }
+     }
+    },
+    "match": true,
+    "mismatches": []
+   },
+   "variants": {
+    "default": {
+     "adaptations": [],
+     "match": false,
+     "failing_paths": [
+      "at.2026-03-02.shares.SEC_A",
+      "at.2026-03-02.cost_basis.SEC_A",
+      "at.2026-03-02.warnings"
+     ]
+    },
+    "adapted": {
+     "adaptations": [
+      "basis_ledger",
+      "event_wrapper"
+     ],
+     "match": true,
+     "failing_paths": []
+    }
+   },
+   "match_default": false,
+   "match_adapted": true,
+   "classification": "matches after adaptation",
+   "narrow_replay": {
+    "how": "pytest: expected values are the assertions of the cited test",
+    "test_passes": false
+   }
   },
   {
-   "scenario": "4 settled-cash-only buying [ADAPTER LaggedCashPosition T+2]",
-   "narrow_expected": "[('sell', '2026-03-02', 30.0), ('buy_late', '2026-03-04', 7.5)]; buy_early rejected (available cash 0); cash 6,962.50",
-   "qlib_got": "[('sell', '2026-03-02', 30.0), ('buy_late', '2026-03-04', 7.5)]; [('buy_early', 'no eligible session')]; cash 6,962.50",
-   "match": true,
-   "adaptation": "override Position._sell_stock + dated pending queue + session release hook (~20 lines here) -> match; unknown-lag (SETTLEMENT_UNKNOWN) and purchase-obligation netting not modelled",
-   "note": ""
+   "fixture_id": "FX-12",
+   "fixture_file": "fixtures/fx12_*.json",
+   "title": "COMMISSION rule unknown: the order must be rejected 'unknown rule: COMMISSION', nothing fills at invented costs",
+   "origin": "FIXTURE",
+   "narrow_source_test": "tests/invariants/test_execution_replay.py::test_unknown_rules_block_or_are_flagged",
+   "expected": {
+    "fills": [],
+    "rejections": [
+     [
+      "b",
+      "unknown rule: COMMISSION"
+     ]
+    ]
+   },
+   "base_adaptations": [],
+   "qlib_default": {
+    "config": {
+     "adaptations": []
+    },
+    "exchange_kwargs": {
+     "freq": "day",
+     "start_time": "2026-03-01",
+     "end_time": "2026-03-12",
+     "codes": "['SEC_A', 'SEC_B']",
+     "deal_price": "open",
+     "trade_unit": "10",
+     "limit_threshold": "None"
+    },
+    "driver": "oneshot",
+    "observed": {
+     "fills": [
+      [
+       "b",
+       "2026-03-02",
+       100.0,
+       10.0,
+       5.0
+      ]
+     ],
+     "rejections": [],
+     "final": {
+      "shares": {
+       "SEC_A": 100.0
+      },
+      "available_cash": 98995.0,
+      "equity": 99995.0
+     },
+     "at": {}
+    },
+    "match": false,
+    "mismatches": [
+     {
+      "path": "fills",
+      "expected": [],
+      "got": [
+       [
+        "b",
+        "2026-03-02",
+        100.0,
+        10.0,
+        5.0
+       ]
+      ],
+      "status": "mismatch"
+     },
+     {
+      "path": "rejections",
+      "expected": [
+       [
+        "b",
+        "unknown rule: COMMISSION"
+       ]
+      ],
+      "got": [],
+      "status": "mismatch"
+     }
+    ]
+   },
+   "qlib_adapted": {
+    "variant": "adapted",
+    "adaptations_beyond_base": [
+     "rule_gate"
+    ],
+    "adaptation_loc": {
+     "rule_gate": 6
+    },
+    "loc_total": 6,
+    "description": {
+     "rule_gate": "refuse to trade when a required rule is unknown"
+    },
+    "exchange_class": "Exchange",
+    "position_class": "Position",
+    "driver": "oneshot",
+    "observed": {
+     "fills": [],
+     "rejections": [
+      [
+       "b",
+       "unknown rule: COMMISSION"
+      ]
+     ],
+     "final": {
+      "shares": {},
+      "available_cash": 100000.0,
+      "equity": 100000.0
+     },
+     "at": {}
+    },
+    "match": true,
+    "mismatches": []
+   },
+   "variants": {
+    "default": {
+     "adaptations": [],
+     "match": false,
+     "failing_paths": [
+      "fills",
+      "rejections"
+     ]
+    },
+    "adapted": {
+     "adaptations": [
+      "rule_gate"
+     ],
+     "match": true,
+     "failing_paths": []
+    }
+   },
+   "match_default": false,
+   "match_adapted": true,
+   "classification": "matches after adaptation",
+   "narrow_replay": {
+    "how": "pytest: expected values are the assertions of the cited test",
+    "test_passes": false
+   }
   },
   {
-   "scenario": "5a split + dividend + fees: shares and final cash",
-   "narrow_expected": "shares 150; cash 9,220.20 (03-11); fills buy 03-02 fee 15.60, sell 03-09 fee 4.20",
-   "qlib_got": "[('buy', '2026-03-02', 15.6), ('sell', '2026-03-09', 4.2)]; shares 150; cash 9,220.20",
-   "match": true,
-   "adaptation": "split = manual position['amount'] *= 2 (adapter); dividend = adapter-owned receivable + manual cash credit; no Qlib event for either; numbers reproduce only because the adapter wrote them in",
-   "note": ""
+   "fixture_id": "FX-13a",
+   "fixture_file": "fixtures/fx13a_*.json",
+   "title": "Cash 10,000.00 limits a target-value BUY (hand-converted to 10,000 sh) at commission 0.001: 990 sh, cash 85.15",
+   "origin": "FIXTURE",
+   "narrow_source_test": "tests/invariants/test_execution_replay.py::test_monotonic_in_commission_and_participation",
+   "expected": {
+    "fills": [
+     [
+      "b",
+      "2026-03-02",
+      990,
+      10.0,
+      14.85
+     ]
+    ],
+    "final": {
+     "available_cash": 85.15,
+     "shares": {
+      "SEC_A": 990
+     }
+    }
+   },
+   "base_adaptations": [],
+   "qlib_default": {
+    "config": {
+     "adaptations": []
+    },
+    "exchange_kwargs": {
+     "freq": "day",
+     "start_time": "2026-03-01",
+     "end_time": "2026-03-12",
+     "codes": "['SEC_A', 'SEC_B']",
+     "deal_price": "open",
+     "trade_unit": "10",
+     "limit_threshold": "None",
+     "open_cost": "0.0015",
+     "close_cost": "0.0025",
+     "min_cost": "2.0"
+    },
+    "driver": "oneshot",
+    "observed": {
+     "fills": [
+      [
+       "b",
+       "2026-03-02",
+       990.0,
+       10.0,
+       14.85
+      ]
+     ],
+     "rejections": [
+      [
+       "b",
+       "expired remainder 9010"
+      ]
+     ],
+     "final": {
+      "shares": {
+       "SEC_A": 990.0
+      },
+      "available_cash": 85.14999999999964,
+      "equity": 9985.15
+     },
+     "at": {}
+    },
+    "match": true,
+    "mismatches": []
+   },
+   "qlib_adapted": {
+    "variant": "default",
+    "adaptations_beyond_base": [],
+    "adaptation_loc": {},
+    "loc_total": 0,
+    "description": {},
+    "exchange_class": "Exchange",
+    "position_class": "Position",
+    "driver": "oneshot",
+    "observed": {
+     "fills": [
+      [
+       "b",
+       "2026-03-02",
+       990.0,
+       10.0,
+       14.85
+      ]
+     ],
+     "rejections": [
+      [
+       "b",
+       "expired remainder 9010"
+      ]
+     ],
+     "final": {
+      "shares": {
+       "SEC_A": 990.0
+      },
+      "available_cash": 85.14999999999964,
+      "equity": 9985.15
+     },
+     "at": {}
+    },
+    "match": true,
+    "mismatches": []
+   },
+   "variants": {
+    "default": {
+     "adaptations": [],
+     "match": true,
+     "failing_paths": []
+    }
+   },
+   "match_default": true,
+   "match_adapted": true,
+   "classification": "matches by default",
+   "narrow_replay": {
+    "how": "pytest: expected values are the assertions of the cited test",
+    "test_passes": false
+   }
   },
   {
-   "scenario": "5b average cost / realized P&L / receivable / equity",
-   "narrow_expected": "basis 11,261.70; avg 75.078; realized 241.90; receivable 250.00 held back from buys; equity@82 21,520.20",
-   "qlib_got": "position keys ['amount', 'price', 'weight']; no basis/realized/receivable fields",
-   "match": false,
-   "adaptation": "Position has no cost basis, realized P&L, receivables or fee totals; equity = cash + amount x last price (price refreshed only by Account.update_bar_end in the executor loop; unsettled queue is outside it). Split-adjusted basis, entitlement-vs-payment separation (hard rule 5) require our own ledger anyway",
-   "note": ""
+   "fixture_id": "FX-13b",
+   "fixture_file": "fixtures/fx13b_*.json",
+   "title": "Cash 10,000.00 limits a target-value BUY (hand-converted to 10,000 sh) at commission 0.01: 980 sh, cash 97.1",
+   "origin": "FIXTURE",
+   "narrow_source_test": "tests/invariants/test_execution_replay.py::test_monotonic_in_commission_and_participation",
+   "expected": {
+    "fills": [
+     [
+      "b",
+      "2026-03-02",
+      980,
+      10.0,
+      102.9
+     ]
+    ],
+    "final": {
+     "available_cash": 97.1,
+     "shares": {
+      "SEC_A": 980
+     }
+    }
+   },
+   "base_adaptations": [],
+   "qlib_default": {
+    "config": {
+     "adaptations": []
+    },
+    "exchange_kwargs": {
+     "freq": "day",
+     "start_time": "2026-03-01",
+     "end_time": "2026-03-12",
+     "codes": "['SEC_A', 'SEC_B']",
+     "deal_price": "open",
+     "trade_unit": "10",
+     "limit_threshold": "None",
+     "open_cost": "0.0105",
+     "close_cost": "0.0115",
+     "min_cost": "2.0"
+    },
+    "driver": "oneshot",
+    "observed": {
+     "fills": [
+      [
+       "b",
+       "2026-03-02",
+       980.0,
+       10.0,
+       102.9
+      ]
+     ],
+     "rejections": [
+      [
+       "b",
+       "expired remainder 9020"
+      ]
+     ],
+     "final": {
+      "shares": {
+       "SEC_A": 980.0
+      },
+      "available_cash": 97.10000000000036,
+      "equity": 9897.1
+     },
+     "at": {}
+    },
+    "match": true,
+    "mismatches": []
+   },
+   "qlib_adapted": {
+    "variant": "default",
+    "adaptations_beyond_base": [],
+    "adaptation_loc": {},
+    "loc_total": 0,
+    "description": {},
+    "exchange_class": "Exchange",
+    "position_class": "Position",
+    "driver": "oneshot",
+    "observed": {
+     "fills": [
+      [
+       "b",
+       "2026-03-02",
+       980.0,
+       10.0,
+       102.9
+      ]
+     ],
+     "rejections": [
+      [
+       "b",
+       "expired remainder 9020"
+      ]
+     ],
+     "final": {
+      "shares": {
+       "SEC_A": 980.0
+      },
+      "available_cash": 97.10000000000036,
+      "equity": 9897.1
+     },
+     "at": {}
+    },
+    "match": true,
+    "mismatches": []
+   },
+   "variants": {
+    "default": {
+     "adaptations": [],
+     "match": true,
+     "failing_paths": []
+    }
+   },
+   "match_default": true,
+   "match_adapted": true,
+   "classification": "matches by default",
+   "narrow_replay": {
+    "how": "pytest: expected values are the assertions of the cited test",
+    "test_passes": false
+   }
   },
   {
-   "scenario": "6 full executor loop smoke (BaseStrategy + SimulatorExecutor, pandas 3 / numpy 2)",
-   "narrow_expected": "100 SEC_A, cash 98,897.45 (as 1b)",
-   "qlib_got": "100 SEC_A, cash 98,898.00; hist_positions 9 days",
-   "match": false,
-   "adaptation": "loop ran without patching (qlib-side check ok=True); cash differs from narrow only by the 1b combined-cost minimum (0.55)",
-   "note": ""
+   "fixture_id": "FX-14",
+   "fixture_file": "fixtures/fx14_*.json",
+   "title": "Settlement lag unknown: SELL 100 @10.00 fee 3.50 fills, proceeds 996.50 are 'unknown settlement' and never available (no T+2 assumed)",
+   "origin": "FIXTURE",
+   "narrow_source_test": "tests/invariants/test_execution_replay.py::test_unknown_rules_block_or_are_flagged",
+   "expected": {
+    "fills": [
+     [
+      "s",
+      "2026-03-02",
+      100,
+      10.0,
+      3.5
+     ]
+    ],
+    "final": {
+     "unknown_settlement_in": 996.5,
+     "available_cash": 0.0
+    }
+   },
+   "base_adaptations": [],
+   "qlib_default": {
+    "config": {
+     "adaptations": []
+    },
+    "exchange_kwargs": {
+     "freq": "day",
+     "start_time": "2026-03-01",
+     "end_time": "2026-03-12",
+     "codes": "['SEC_A', 'SEC_B']",
+     "deal_price": "open",
+     "trade_unit": "10",
+     "limit_threshold": "None",
+     "open_cost": "0.0015",
+     "close_cost": "0.0025",
+     "min_cost": "2.0"
+    },
+    "driver": "oneshot",
+    "observed": {
+     "fills": [
+      [
+       "s",
+       "2026-03-02",
+       100.0,
+       10.0,
+       2.5
+      ]
+     ],
+     "rejections": [],
+     "final": {
+      "shares": {},
+      "available_cash": 997.5,
+      "equity": 997.5
+     },
+     "at": {}
+    },
+    "match": false,
+    "mismatches": [
+     {
+      "path": "fills[0][4]",
+      "expected": 3.5,
+      "got": 2.5,
+      "status": "mismatch"
+     },
+     {
+      "path": "final.unknown_settlement_in",
+      "expected": 996.5,
+      "got": null,
+      "status": "absent"
+     },
+     {
+      "path": "final.available_cash",
+      "expected": 0.0,
+      "got": 997.5,
+      "status": "mismatch"
+     }
+    ]
+   },
+   "qlib_adapted": {
+    "variant": "adapted",
+    "adaptations_beyond_base": [
+     "lagged_cash",
+     "cost_components"
+    ],
+    "adaptation_loc": {
+     "lagged_cash": 13,
+     "cost_components": 12
+    },
+    "loc_total": 25,
+    "description": {
+     "lagged_cash": "Position subclass: T+n dated cash queue",
+     "cost_components": "Exchange subclass: per-component fees with commission minimum, piastre rounding"
+    },
+    "exchange_class": "ComponentCostExchange",
+    "position_class": "LaggedCashPosition",
+    "driver": "oneshot",
+    "observed": {
+     "fills": [
+      [
+       "s",
+       "2026-03-02",
+       100.0,
+       10.0,
+       3.5
+      ]
+     ],
+     "rejections": [],
+     "final": {
+      "shares": {},
+      "available_cash": 0.0,
+      "pending_in": 0.0,
+      "unknown_settlement_in": 996.5,
+      "equity": 996.5
+     },
+     "at": {}
+    },
+    "match": true,
+    "mismatches": []
+   },
+   "variants": {
+    "default": {
+     "adaptations": [],
+     "match": false,
+     "failing_paths": [
+      "fills[0][4]",
+      "final.unknown_settlement_in",
+      "final.available_cash"
+     ]
+    },
+    "lagged_cash_only": {
+     "adaptations": [
+      "lagged_cash"
+     ],
+     "match": false,
+     "failing_paths": [
+      "fills[0][4]",
+      "final.unknown_settlement_in"
+     ]
+    },
+    "adapted": {
+     "adaptations": [
+      "lagged_cash",
+      "cost_components"
+     ],
+     "match": true,
+     "failing_paths": []
+    }
+   },
+   "match_default": false,
+   "match_adapted": true,
+   "classification": "matches after adaptation",
+   "narrow_replay": {
+    "how": "pytest: expected values are the assertions of the cited test",
+    "test_passes": false
+   }
+  },
+  {
+   "fixture_id": "FX-15",
+   "fixture_file": "fixtures/fx15_*.json",
+   "title": "MAX_PARTICIPATION unknown: rejected, never unlimited",
+   "origin": "FIXTURE",
+   "narrow_source_test": "tests/invariants/test_execution_replay.py::test_unknown_rules_block_or_are_flagged",
+   "expected": {
+    "fills": [],
+    "rejections": [
+     [
+      "b",
+      "unknown rule: MAX_PARTICIPATION"
+     ]
+    ]
+   },
+   "base_adaptations": [],
+   "qlib_default": {
+    "config": {
+     "adaptations": []
+    },
+    "exchange_kwargs": {
+     "freq": "day",
+     "start_time": "2026-03-01",
+     "end_time": "2026-03-12",
+     "codes": "['SEC_A', 'SEC_B']",
+     "deal_price": "open",
+     "trade_unit": "10",
+     "limit_threshold": "None",
+     "open_cost": "0.0015",
+     "close_cost": "0.0025",
+     "min_cost": "2.0"
+    },
+    "driver": "oneshot",
+    "observed": {
+     "fills": [
+      [
+       "b",
+       "2026-03-02",
+       100.0,
+       10.0,
+       2.0
+      ]
+     ],
+     "rejections": [],
+     "final": {
+      "shares": {
+       "SEC_A": 100.0
+      },
+      "available_cash": 98998.0,
+      "equity": 99998.0
+     },
+     "at": {}
+    },
+    "match": false,
+    "mismatches": [
+     {
+      "path": "fills",
+      "expected": [],
+      "got": [
+       [
+        "b",
+        "2026-03-02",
+        100.0,
+        10.0,
+        2.0
+       ]
+      ],
+      "status": "mismatch"
+     },
+     {
+      "path": "rejections",
+      "expected": [
+       [
+        "b",
+        "unknown rule: MAX_PARTICIPATION"
+       ]
+      ],
+      "got": [],
+      "status": "mismatch"
+     }
+    ]
+   },
+   "qlib_adapted": {
+    "variant": "adapted",
+    "adaptations_beyond_base": [
+     "rule_gate"
+    ],
+    "adaptation_loc": {
+     "rule_gate": 6
+    },
+    "loc_total": 6,
+    "description": {
+     "rule_gate": "refuse to trade when a required rule is unknown"
+    },
+    "exchange_class": "Exchange",
+    "position_class": "Position",
+    "driver": "oneshot",
+    "observed": {
+     "fills": [],
+     "rejections": [
+      [
+       "b",
+       "unknown rule: MAX_PARTICIPATION"
+      ]
+     ],
+     "final": {
+      "shares": {},
+      "available_cash": 100000.0,
+      "equity": 100000.0
+     },
+     "at": {}
+    },
+    "match": true,
+    "mismatches": []
+   },
+   "variants": {
+    "default": {
+     "adaptations": [],
+     "match": false,
+     "failing_paths": [
+      "fills",
+      "rejections"
+     ]
+    },
+    "adapted": {
+     "adaptations": [
+      "rule_gate"
+     ],
+     "match": true,
+     "failing_paths": []
+    }
+   },
+   "match_default": false,
+   "match_adapted": true,
+   "classification": "matches after adaptation",
+   "narrow_replay": {
+    "how": "pytest: expected values are the assertions of the cited test",
+    "test_passes": false
+   }
+  },
+  {
+   "fixture_id": "FX-16",
+   "fixture_file": "fixtures/fx16_*.json",
+   "title": "Cash 902.00, BUY 100 @10.00: 90 sh would cost 902.45 (commission min 2.00 + exchange 0.45) so only 80 sh fit: fee 2.40, cash 99.60",
+   "origin": "FIXTURE",
+   "narrow_source_test": "DERIVED (no existing narrow test): expected hand-calculated and cross-checked by running the narrow replay (narrow_probe.py)",
+   "expected": {
+    "fills": [
+     [
+      "b",
+      "2026-03-02",
+      80,
+      10.0,
+      2.4
+     ]
+    ],
+    "final": {
+     "available_cash": 99.6,
+     "shares": {
+      "SEC_A": 80
+     }
+    }
+   },
+   "base_adaptations": [],
+   "qlib_default": {
+    "config": {
+     "adaptations": []
+    },
+    "exchange_kwargs": {
+     "freq": "day",
+     "start_time": "2026-03-01",
+     "end_time": "2026-03-12",
+     "codes": "['SEC_A', 'SEC_B']",
+     "deal_price": "open",
+     "trade_unit": "10",
+     "limit_threshold": "None",
+     "open_cost": "0.0015",
+     "close_cost": "0.0025",
+     "min_cost": "2.0"
+    },
+    "driver": "oneshot",
+    "observed": {
+     "fills": [
+      [
+       "b",
+       "2026-03-02",
+       90.0,
+       10.0,
+       2.0
+      ]
+     ],
+     "rejections": [
+      [
+       "b",
+       "expired remainder 10"
+      ]
+     ],
+     "final": {
+      "shares": {
+       "SEC_A": 90.0
+      },
+      "available_cash": 0.0,
+      "equity": 900.0
+     },
+     "at": {}
+    },
+    "match": false,
+    "mismatches": [
+     {
+      "path": "fills[0][2]",
+      "expected": 80,
+      "got": 90.0,
+      "status": "mismatch"
+     },
+     {
+      "path": "fills[0][4]",
+      "expected": 2.4,
+      "got": 2.0,
+      "status": "mismatch"
+     },
+     {
+      "path": "final.available_cash",
+      "expected": 99.6,
+      "got": 0.0,
+      "status": "mismatch"
+     },
+     {
+      "path": "final.shares.SEC_A",
+      "expected": 80,
+      "got": 90.0,
+      "status": "mismatch"
+     }
+    ]
+   },
+   "qlib_adapted": {
+    "variant": "adapted",
+    "adaptations_beyond_base": [
+     "cost_components",
+     "cash_clip"
+    ],
+    "adaptation_loc": {
+     "cost_components": 12,
+     "cash_clip": 8
+    },
+    "loc_total": 20,
+    "description": {
+     "cost_components": "Exchange subclass: per-component fees with commission minimum, piastre rounding",
+     "cash_clip": "Exchange subclass: buy cash clipping with per-component fees (extends cost_components)"
+    },
+    "exchange_class": "ComponentCashClipExchange",
+    "position_class": "Position",
+    "driver": "oneshot",
+    "observed": {
+     "fills": [
+      [
+       "b",
+       "2026-03-02",
+       80.0,
+       10.0,
+       2.4
+      ]
+     ],
+     "rejections": [
+      [
+       "b",
+       "expired remainder 20"
+      ]
+     ],
+     "final": {
+      "shares": {
+       "SEC_A": 80.0
+      },
+      "available_cash": 99.60000000000002,
+      "equity": 899.6
+     },
+     "at": {}
+    },
+    "match": true,
+    "mismatches": []
+   },
+   "variants": {
+    "default": {
+     "adaptations": [],
+     "match": false,
+     "failing_paths": [
+      "fills[0][2]",
+      "fills[0][4]",
+      "final.available_cash",
+      "final.shares.SEC_A"
+     ]
+    },
+    "cost_components": {
+     "adaptations": [
+      "cost_components"
+     ],
+     "match": false,
+     "failing_paths": [
+      "fills[0][2]",
+      "fills[0][4]",
+      "final.available_cash",
+      "final.shares.SEC_A"
+     ]
+    },
+    "adapted": {
+     "adaptations": [
+      "cost_components",
+      "cash_clip"
+     ],
+     "match": true,
+     "failing_paths": []
+    }
+   },
+   "match_default": false,
+   "match_adapted": true,
+   "classification": "matches after adaptation",
+   "narrow_replay": {
+    "how": "narrow_probe.py (egxlab simulate)",
+    "observed": {
+     "fills": [
+      [
+       "b",
+       "2026-03-02",
+       80.0,
+       10.0,
+       2.4
+      ]
+     ],
+     "rejections": [
+      [
+       "b",
+       "expired remainder 20: available cash 902.0 on 2026-03-02 limits buy to 80"
+      ]
+     ],
+     "final": {
+      "available_cash": 99.6,
+      "shares": {
+       "SEC_A": 80.0
+      }
+     }
+    },
+    "match": true,
+    "n_checks": 7,
+    "mismatches": []
+   }
   }
  ]
 }

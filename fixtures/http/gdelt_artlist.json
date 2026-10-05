@@ -1,0 +1,9 @@
+{
+  "_note": "FIXTURE: hand-made response in the documented format; fictional content, not a recording of a real service.",
+  "url": "https://api.gdeltproject.org/api/v2/doc/doc?query=Egypt+stock+exchange&mode=artlist&format=json&maxrecords=25&sort=datedesc",
+  "status": 200,
+  "headers": {
+    "content-type": "application/json"
+  },
+  "body_file": "gdelt_artlist.body.json"
+}
