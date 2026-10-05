@@ -43,7 +43,7 @@ def test_demo_shape(store):
     assert by[C.RuleType.SETTLEMENT_LAG_SESSIONS].value == {"sessions": 2}
     assert by[C.RuleType.COMMISSION].value == {"rate": "0.0015", "min": "5"}
     assert by[C.RuleType.TICK_SIZE].value["bands"][0][1] == "0.01" and by[C.RuleType.LOT_SIZE].value == {"lot": 1}
-    assert by[C.RuleType.MAX_PARTICIPATION].value == {"fraction": "0.10"}
+    assert by[C.RuleType.MAX_PARTICIPATION].value == {"cap": "0.10"}
     # calendar: Sun-Thu only, holidays skipped
     cal = sessions(store)
     assert len(cal) == 420 and all(d.weekday() not in (4, 5) for d in cal) and not set(cal) & set(DEMO_HOLIDAYS)

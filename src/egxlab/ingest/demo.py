@@ -159,7 +159,7 @@ def build_demo(store: Store, seed: int = 7, sessions: int = 420) -> DemoSummary:
         rule("rule_demo_commission_v1", C.RuleType.COMMISSION, {"rate": "0.0015", "min": "5"}),
         rule("rule_demo_tick_v1", C.RuleType.TICK_SIZE, {"bands": [["1000000000", "0.01"]]}),
         rule("rule_demo_lot_v1", C.RuleType.LOT_SIZE, {"lot": 1}),
-        rule("rule_demo_participation_v1", C.RuleType.MAX_PARTICIPATION, {"fraction": "0.10"}, scope="sim"),
+        rule("rule_demo_participation_v1", C.RuleType.MAX_PARTICIPATION, {"cap": "0.10"}, scope="sim"),
         rule("rule_demo_calendar_v1", C.RuleType.TRADING_CALENDAR,
              {"weekend": ["FRI", "SAT"], "holidays": [d.isoformat() for d in DEMO_HOLIDAYS], "first": cal[0].isoformat(), "last": cal[-1].isoformat()}),
     ]
