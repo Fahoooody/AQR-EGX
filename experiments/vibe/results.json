@@ -1,6 +1,6 @@
 {
  "vibe_revision": "251b094320c1f97d1486626d3618113526914d4c",
- "adapter": "76 added / 1 deleted lines in 6 files (65-line new engine class)",
+ "adapter": "76 added / 1 deleted lines in 6 files",
  "features": {
   "default": {
    "loaded_alphas": 0,
@@ -345,7 +345,7 @@
  "determinism": {
   "vibe_default_all_runs_identical": true,
   "vibe_adapted_all_runs_identical": true,
-  "vibe_factors_default": false,
+  "vibe_factors_default": "n/a (no alpha loaded)",
   "vibe_factors_adapted": true,
   "egxlab_two_runs_identical": true
  }
