@@ -7,7 +7,7 @@
  "ai_status": "disabled (numbers-only report)",
  "actual_portfolio_events": 0,
  "paper_lane": "no approved strategy -> no paper proposals or fills",
- "staging_seconds_incl_idempotent_rerun": 27.5,
+ "staging_seconds_incl_idempotent_rerun": 28.7,
  "import_summary": {
   "pilot_dir": "egx_data_pilot",
   "series_new": {
@@ -231,32 +231,32 @@
     {
      "file": "raw/7e9e06a9402b175fd73f17fa1c070f14828d5443438e1827739cb6f741bffaa9.json",
      "expected": "7e9e06a9402b175fd73f17fa1c070f14828d5443438e1827739cb6f741bffaa9",
-     "actual": null,
-     "status": "RAW_NOT_MIRRORED"
+     "actual": "7e9e06a9402b175fd73f17fa1c070f14828d5443438e1827739cb6f741bffaa9",
+     "status": "OK"
     },
     {
      "file": "raw/4a90b3e1abf6b7efede4a20399bdb3229d51d273a564b47a0fdab3916fda9160.json",
      "expected": "4a90b3e1abf6b7efede4a20399bdb3229d51d273a564b47a0fdab3916fda9160",
-     "actual": null,
-     "status": "RAW_NOT_MIRRORED"
+     "actual": "4a90b3e1abf6b7efede4a20399bdb3229d51d273a564b47a0fdab3916fda9160",
+     "status": "OK"
     },
     {
      "file": "raw/b510f2e581383ed9fac9ba3d16ad82d4d43b0bb75719ce33c1616bfbde81dabe.json",
      "expected": "b510f2e581383ed9fac9ba3d16ad82d4d43b0bb75719ce33c1616bfbde81dabe",
-     "actual": null,
-     "status": "RAW_NOT_MIRRORED"
+     "actual": "b510f2e581383ed9fac9ba3d16ad82d4d43b0bb75719ce33c1616bfbde81dabe",
+     "status": "OK"
     },
     {
      "file": "raw/aa47a260de462f931aff8bea466b80579b1bff35169d3f5a51bebc9e08ae50e0.json",
      "expected": "aa47a260de462f931aff8bea466b80579b1bff35169d3f5a51bebc9e08ae50e0",
-     "actual": null,
-     "status": "RAW_NOT_MIRRORED"
+     "actual": "aa47a260de462f931aff8bea466b80579b1bff35169d3f5a51bebc9e08ae50e0",
+     "status": "OK"
     },
     {
      "file": "raw/f3bab5e2fe450eacdf6453fbc73e9b948514162f81aee18b24306d94d91a618e.json",
      "expected": "f3bab5e2fe450eacdf6453fbc73e9b948514162f81aee18b24306d94d91a618e",
-     "actual": null,
-     "status": "RAW_NOT_MIRRORED"
+     "actual": "f3bab5e2fe450eacdf6453fbc73e9b948514162f81aee18b24306d94d91a618e",
+     "status": "OK"
     },
     {
      "file": "raw/85da10584c6c555c1471b4d3a547db8175294111dfcc21d15c1d54ff4f0d1b25.json",
@@ -296,8 +296,7 @@
     }
    ],
    "by_status": {
-    "RAW_NOT_MIRRORED": 5,
-    "OK": 6
+    "OK": 11
    }
   },
   "price_basis_policy": "all series RESEARCH_ONLY; EGX UNKNOWN; Yahoo PROVIDER_ADJUSTED (close split-adjusted, adjclose separate); Kaggle UNKNOWN"
@@ -518,32 +517,32 @@
     {
      "file": "raw/7e9e06a9402b175fd73f17fa1c070f14828d5443438e1827739cb6f741bffaa9.json",
      "expected": "7e9e06a9402b175fd73f17fa1c070f14828d5443438e1827739cb6f741bffaa9",
-     "actual": null,
-     "status": "RAW_NOT_MIRRORED"
+     "actual": "7e9e06a9402b175fd73f17fa1c070f14828d5443438e1827739cb6f741bffaa9",
+     "status": "OK"
     },
     {
      "file": "raw/4a90b3e1abf6b7efede4a20399bdb3229d51d273a564b47a0fdab3916fda9160.json",
      "expected": "4a90b3e1abf6b7efede4a20399bdb3229d51d273a564b47a0fdab3916fda9160",
-     "actual": null,
-     "status": "RAW_NOT_MIRRORED"
+     "actual": "4a90b3e1abf6b7efede4a20399bdb3229d51d273a564b47a0fdab3916fda9160",
+     "status": "OK"
     },
     {
      "file": "raw/b510f2e581383ed9fac9ba3d16ad82d4d43b0bb75719ce33c1616bfbde81dabe.json",
      "expected": "b510f2e581383ed9fac9ba3d16ad82d4d43b0bb75719ce33c1616bfbde81dabe",
-     "actual": null,
-     "status": "RAW_NOT_MIRRORED"
+     "actual": "b510f2e581383ed9fac9ba3d16ad82d4d43b0bb75719ce33c1616bfbde81dabe",
+     "status": "OK"
     },
     {
      "file": "raw/aa47a260de462f931aff8bea466b80579b1bff35169d3f5a51bebc9e08ae50e0.json",
      "expected": "aa47a260de462f931aff8bea466b80579b1bff35169d3f5a51bebc9e08ae50e0",
-     "actual": null,
-     "status": "RAW_NOT_MIRRORED"
+     "actual": "aa47a260de462f931aff8bea466b80579b1bff35169d3f5a51bebc9e08ae50e0",
+     "status": "OK"
     },
     {
      "file": "raw/f3bab5e2fe450eacdf6453fbc73e9b948514162f81aee18b24306d94d91a618e.json",
      "expected": "f3bab5e2fe450eacdf6453fbc73e9b948514162f81aee18b24306d94d91a618e",
-     "actual": null,
-     "status": "RAW_NOT_MIRRORED"
+     "actual": "f3bab5e2fe450eacdf6453fbc73e9b948514162f81aee18b24306d94d91a618e",
+     "status": "OK"
     },
     {
      "file": "raw/85da10584c6c555c1471b4d3a547db8175294111dfcc21d15c1d54ff4f0d1b25.json",
@@ -583,8 +582,7 @@
     }
    ],
    "by_status": {
-    "RAW_NOT_MIRRORED": 5,
-    "OK": 6
+    "OK": 11
    }
   },
   "price_basis_policy": "all series RESEARCH_ONLY; EGX UNKNOWN; Yahoo PROVIDER_ADJUSTED (close split-adjusted, adjclose separate); Kaggle UNKNOWN"
@@ -594,8 +592,10 @@
  "admitted": 0,
  "not_admitted_reason_counts": {
   "BASIS:UNKNOWN": 222,
+  "CALENDAR_UNVERIFIED": 222,
   "CURRENCY:USD": 9,
   "FIELDS": 1,
+  "IDENTITY": 218,
   "ISSUE:BASIS_INCOMPATIBLE": 4,
   "ISSUE:DATE_CONFLICT": 1,
   "ISSUE:SESSION_LABEL_UNVERIFIED": 222,

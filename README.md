@@ -49,7 +49,7 @@ interpretation is missing.
 
 ## Commands
 
-`egxlab env | demo | daily | import | ingest-news | fill | cash | correct | verify | backup | restore | research {list,add,run,judge,approve,retire} | scheduled | outcomes | discover {run,queue} | staging {import-pilot,coverage} | rules verify-public | selfcheck | verify-scheduled | dashboard`. Use `--help` on any of them.
+`egxlab env | demo | daily | import | ingest-news | fill | cash | correct | verify | backup | restore | research {list,add,run,judge,approve,retire} | scheduled | outcomes | discover {run,queue} | staging {import-pilot,coverage} | rules {verify-public,confirm} | selfcheck | verify-scheduled | dashboard`. Use `--help` on any of them.
 
 ## Verification
 

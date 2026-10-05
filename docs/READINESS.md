@@ -1,4 +1,4 @@
-# Readiness record (updated 2026-10-05, milestone 3; code tested at `fe3eb85`)
+# Readiness record (updated 2026-10-05, milestone 3 + independent-review fixes)
 
 **Correction.** An earlier summary said the lab was "built through all five stages". That overstated it. Every stage
 has working, tested software. But several capabilities are disabled, blocked on owner inputs, or verified only in a Linux
@@ -27,21 +27,22 @@ Part B says whether its outputs carry decision value. **Part B is not establishe
 | Runs on the owner's Windows PC | **PENDING** | No Windows access from this session. `scripts/windows_verify.ps1` + `docs/WINDOWS.md` produce the evidence file (exit 0 PASS / 2 PARTIAL / 1 FAIL) |
 | Measure CPU/RAM/disk/GPU without private info | TESTED (Linux) / PENDING (Windows) | `egxlab env`: container 4 CPU, 15.7 GB, no GPU |
 | Simple documented startup | IMPLEMENTED | README quick start; `scripts/setup.ps1`, `scripts/dashboard.cmd` not run on Windows |
-| OS scheduling of the daily job | `scheduled` command TESTED; scheduler-test logic TESTED with stub cmdlets; real Task Scheduler **PENDING** | `selfcheck.scheduled_command` runs the real `egxlab scheduled` twice in an isolated demo home (first creates one report, backup, checkpoint; rerun reused with the same report id). `EgxScheduler.ps1` (unique task name, no overwrite, bounded polling, `finally` cleanup, failure propagation) passes 6 PowerShell 7.4.6 scenarios with stubbed ScheduledTasks cmdlets (`test_windows_scheduler_script.py`). Not yet run against real Task Scheduler |
+| OS scheduling of the daily job | `scheduled` command TESTED; scheduler-test logic TESTED with stub cmdlets; real Task Scheduler **PENDING** | `selfcheck.scheduled_command` runs the real `egxlab scheduled` twice in an isolated demo home. `EgxScheduler.ps1`: unique task name, no overwrite, `finally` cleanup. Each start must be proven by a **new invocation** (fresh guid in the wrapper's invocation log plus an advanced `LastRunTime`) before its completion counts; on timeout the owned task is stopped and its termination confirmed before unregistering. 18 PowerShell 7.4.6 tests with stubbed ScheduledTasks cmdlets, incl. delayed start, second start never happening, stale `LastRunTime`, reused guid, unconfirmed stop (`test_windows_scheduler_script.py`). Not yet run on real Windows |
 | Interrupted-run recovery | TESTED | `selfcheck.kill_and_recover` pauses the run after it starts (test-only hook), confirms `STARTED`, SIGKILLs the live process, and requires: stale lock present, rerun COMPLETE under the **same run id**, exactly one run row and one report, no lock left. `evaluate_kill_evidence` rejects each failure case (`test_selfcheck_verdicts.py`, 17 tests) |
 | Self-check verdicts | TESTED | Suite and invariant exit codes must be 0 with >0 passed and 0 failed. A skipped required check gives **PARTIAL** (exit 2), never PASS. Latest Linux run at `fe3eb85`: 8/8 PASS, 363 tests, 110 invariants (`docs/evidence/selfcheck_linux_container_2026-10-05_m3.json`) |
 | Coherent backup, restore to empty folder, report reproduced | TESTED | `test_restore_to_clean_directory_reproduces_saved_report`; `selfcheck.backup_restore` |
 | Independent encrypted backup destination | **BLOCKED** | restic and its repository are not configured (owner input). The code path for restic is IMPLEMENTED but untested |
 | Hash-chain checkpoints | TESTED | `check_against_checkpoints`; tamper-evident only relative to off-machine copies |
+| Sample/evidence scripts never delete real data | TESTED | New temporary home by default; an existing `--home` is reset only with the throwaway marker of the same purpose; repository, configured data home (and anything inside it), user home, filesystem roots and symlinks refused (`test_throwaway_home.py`, incl. running the real script against a portfolio folder, which stays byte-identical) |
 
 ### Data, sources and evidence
 | Requirement | Status | Evidence / gap |
 |---|---|---|
 | CSV import route with mandatory provenance | TESTED | Fixture tests plus the **real sample** (`docs/evidence/real_sample_run.md`): missing provenance refused; unknown security, ambiguous date, thousands separator, non-EGP and inconsistent dividend dates quarantined |
-| Owner data pilot staged as RESEARCH_ONLY | TESTED | `staging/pilot.py`: EGX beta history (close/volume only, OHLC left missing), 222-row quote snapshot, Yahoo chart (adjclose separate, null/latest rows and stale `regularMarketPrice` quarantined), 3 Kaggle zips read in memory and never executed. 305,949 bars, 480 issues, idempotent re-import. 16 tests on real excerpts (`test_staging_pilot.py`). Evidence: `docs/evidence/pilot_real_report/` |
+| Owner data pilot staged as RESEARCH_ONLY | TESTED | Package mirrored **46/46** files, every raw page hash-matched to its name and to the owner's request manifest (`docs/evidence/pilot_mirror_manifest.json`). `staging/pilot.py`: EGX beta history (close/volume only, OHLC left missing), 222-row quote snapshot **re-parsed against the raw pages** (`RAW_PARSE_MISMATCH` blocks; 0 found), Yahoo chart (adjclose separate, null/latest rows and stale `regularMarketPrice` quarantined), 3 Kaggle zips read in memory and never executed. 11/11 raw payloads verified. Tests on real excerpts (`test_staging_pilot.py`). Evidence: `docs/evidence/pilot_real_report/` |
 | Date conflicts, basis incompatibility, session-label ambiguity | TESTED (recorded, unresolved) | BLOCKING issues: COMI 2026-10-04 126.99 (history) vs 126.05 (quote); COMI 2021-01-03 Kaggle 27.4563 vs Yahoo 29.4783 vs adj 26.1669; all 222 quote rows labelled 4 Oct but written 5 Oct 15:35 |
-| Freshness against the last expected completed EGX session | TESTED | `EgxCalendar.last_expected_completed_session` (Sun–Thu, holidays, 14:30 close + 60 min). Per-series and per-ISIN `sessions_behind` in the coverage manifest. **The holiday list is UNVERIFIED** (aggregator, 2026 only) |
-| Admission of staged data into the real lane | TESTED (policy) / **BLOCKED** (all 222 ISINs) | 0 of 222 admitted: basis UNKNOWN, session label unverified, stale, no permitted-use review, 9 US$ instruments. Report cards show `NOT_ADMITTED` and ABSTAIN |
+| Freshness against the last expected completed EGX session | TESTED, counts **PROVISIONAL** | `EgxCalendar.last_expected_completed_session` (Sun–Thu, holidays, 14:30 close + 60 min). Future session labels are rejected (`FUTURE_SESSION`), never "0 behind". The holiday list is UNVERIFIED, and **6 Oct vs 8 Oct 2026** conflict (aggregators list 6 Oct; the government moved the public holiday to 8 Oct; no EGX notice seen), so both are `uncertain` and every count is labelled PROVISIONAL in the report and coverage manifest |
+| Admission of staged data into the real lane | TESTED (policy) / **BLOCKED** (all 222 ISINs) | Admission now also requires a VERIFIED calendar, `raw_verified`, and dated REAL identity versions with source evidence covering every staged session (the snapshot identity starts 4 Oct, so it cannot cover the histories). 0 of 222 admitted; each check has its own regression test (`test_staging_core.py`) |
 | Certified real price history for EGX | **BLOCKED** | Needs a source with stated RAW basis, verified session semantics and recorded permitted use (see the pilot README, "What would let a security be admitted") |
 | Historical security master | **BLOCKED** | The bilingual 222-row snapshot is registered only from its labelled date (no back-dating). Delisted names and past identities are missing |
 | Live collectors (EGX, FRA, MCDR, World Bank, FRED, GDELT, OpenAlex, arXiv, Semantic Scholar, RSS) | IMPLEMENTED on fixtures / **PENDING local validation** | `discovery/` adapters parse fixture responses (TESTED). Live access is denied by **this container's** egress policy (CONNECT 403), which says nothing about the owner's network |
@@ -62,10 +63,10 @@ Part B says whether its outputs carry decision value. **Part B is not establishe
 | Actual vs paper vs proposal separation | TESTED | Ledger lanes; the paper lane fills only at later sessions |
 | Dividends, splits, settlement, available cash | TESTED (FIXTURE rules) | `test_ledger_book.py`, to the piastre |
 | Execution realism (next eligible fill, suspension, partial fill, participation, lots, ticks, costs) | TESTED (FIXTURE rules) | `test_execution_replay.py`; daily OHLCV cannot prove intraday fills |
-| Public market rules and Thndr published fees | Researched, **UNVERIFIED** | `docs/research/market_rules_and_fees.md`; 5 rows in `config/market_rules_public.csv` (T+2, tick 0.001/0.01, ±20% limit, Thndr EGP 2 + 0.1%, stamp duty 0.05%/side from 2026-07-29). Search snippets only: every primary page fetch was egress-blocked here |
-| Primary-page rule verifier | TESTED on fixtures / **PENDING** live run | `egxlab rules verify-public --live` fetches each primary URL, requires every value phrase, emits `<rule>-verified` rows with URL + sha256. Tick and stamp-duty rows have no primary URL yet |
-| Fixed + percentage commission | TESTED | `rate×notional + fixed`, floored at `min` (`test_fixed_plus_rate_commission_is_additive`) |
-| Real rules in real mode | **BLOCKED until verified** | Real mode uses only VERIFIED rules with `primary_source`; the sample report shows `COST_RULES_UNKNOWN` and cost-dependent outputs blocked |
+| Public market rules and Thndr published fees | Researched, **UNVERIFIED** | `docs/research/market_rules_and_fees.md`; `config/market_rules_public.csv` with `effective_from_basis` (stated/placeholder). Fee components from search snippets: Thndr brokerage EGP 2 + 0.1% per order, EGX 0.01% (max EGP 5,000), MCDR 0.01%, IPF 0.005%, stamp duty 0.05%/side. **FRA and risk-insurance rates not obtainable here** (primary pages egress-blocked) and not invented. Thndr Trader wording (minimum commission vs fixed+percentage) recorded as two conflicting rows that raise `AmbiguousRule` until the owner's account schedule resolves it |
+| Rule evidence and verification | TESTED on fixtures / **PENDING** live run | `rules verify-public --live` archives the raw page (sha256 sidecar) and relevant passages as **CANDIDATE** evidence only. `rules confirm` promotes one rule only with verbatim quotes for value, units, scope and effective date found in the re-hashed archive; placeholder dates need an explicit date present in the quote; FIXTURE (or unknown-transport) evidence yields FIXTURE-origin output that real mode never uses (`test_rules_evidence.py`, 30 tests) |
+| Fee levels and reconciliation | TESTED | Components at `order` level (cumulative executed notional; fixed part once; min/max on the order) or `execution` level (per fill); placement and refund as separate lines; replay no longer repeats per-order fees on partial fills (`tests/invariants/test_fee_schedule.py`). Thndr EGP 5,000 single-execution case (`config/fee_reconciliation_cases.json`): known components 10.75 vs stated 11.75 → **BLOCKED**, residual EGP 1.00, FRA and risk insurance missing |
+| Real rules in real mode | **BLOCKED until verified** | The RuleBook itself refuses REAL/MANUAL rules that are not VERIFIED with sha256 primary evidence, and selects by scope (market, segment, instrument, currency, broker, plan, component); unknown or ambiguous applicability blocks. Broker and plan come only from the owner's settings (`broker`, `broker_plan`; unset = blocked). The sample report shows `COST_RULES_UNKNOWN` |
 | Versioned risk profiles | TESTED | Profiles change limits only |
 | Capped equal-weight proposals | TESTED | Hand-checked concentration trim |
 | CVXPY / skfolio allocators | **not built** | Installed; not justified by data yet |
@@ -123,14 +124,14 @@ evidence is missing. Decision value can only come from certified data and forwar
 - `uv run egxlab --mode real daily`: an empty actual portfolio gives an honest coverage-failure report
 - `uv run egxlab --mode real staging import-pilot --pilot-dir <egx_data_pilot> --register-securities`, then `daily`: the
   RESEARCH_ONLY pilot report, which abstains
-- `uv run egxlab rules verify-public --live` (writes `data/verification/market_rules_verified.csv` + provenance), then `uv run egxlab --mode real import data/verification/market_rules_verified.csv --kind market_rules`: verifies the public rules from a network that can reach egx.com.eg and thndr.app
+- `uv run egxlab rules verify-public --live`: archives primary pages and passages as CANDIDATE evidence under `data/verification/rule_evidence/`; then, after reading each page, `uv run egxlab rules confirm --rule-id <id> --evidence <sha256> --value-quote … --units-quote … --scope-quote … --effective-date-quote … [--effective-from YYYY-MM-DD]` and `uv run egxlab --mode real import data/verification/confirmed/<id>-verified.csv --kind market_rules`
 - `uv run egxlab discover run --source <id> --live`: validates the live collectors from the owner's network
 
 **Needs further evidence before any recommendation can be acted on:**
 1. A price source admitted under the policy: stated RAW basis, verified session semantics, permitted use recorded, fresh
    against the expected session. Today 0 of 222 qualify.
-2. VERIFIED market rules, from running `rules verify-public --live` locally or adding primary URLs for the tick and stamp-duty rows.
-3. A verified EGX holiday calendar (the current list is UNVERIFIED and covers 2026 only).
+2. VERIFIED market rules: collect evidence locally, confirm each rule with verbatim quotes (value, units, scope, effective date), add primary URLs for the tick and stamp-duty rows, and obtain the FRA and risk-insurance components and fee levels.
+3. A verified EGX holiday calendar (UNVERIFIED, 2026 only; resolve 6 Oct vs 8 Oct from an exchange notice).
 4. Windows evidence JSON from `windows_verify.ps1 -TestScheduler`.
 5. Months of forward paper observations (Part B).
 
@@ -138,7 +139,9 @@ evidence is missing. Decision value can only come from certified data and forwar
 Holdings, cash and an AI key are **not** prerequisites; the pilot runs with an empty actual portfolio and AI off. Public
 rules, fees, calendars and corporate actions are researched here, not asked for. What genuinely needs the owner:
 1. Thndr plan and any account-specific fee terms (standard vs Thndr Trader, promotions, custody charges). A contract note
-   or app fee breakdown from one real order would confirm the fee formula. No passwords or session tokens, ever.
+   or app fee breakdown from one real order (with several executions, if possible) would confirm the formula, the FRA and
+   risk-insurance components and which charges are per order vs per execution; then set `broker`/`broker_plan` in
+   `config/egxlab.toml`. No passwords or session tokens, ever.
 2. A permitted-use decision for each data source: EGX beta API, Yahoo, Kaggle (CC0/Apache-2.0 are permissive, but
    attribution and fitness are the owner's call). This becomes `permitted_sources`.
 3. Optional, for reconciliation only: Thndr statements kept locally, plus holdings and cash when the owner wants the

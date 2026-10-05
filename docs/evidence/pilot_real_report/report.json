@@ -34,7 +34,7 @@
    "confidence": "NONE",
    "coverage_flags": [
     "NO_PRICE",
-    "NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; FIELDS:close-only (no OHLC); ISSUE:BASIS_INCOMPATIBLE@2019-01-02; ISSUE:BASIS_INCOMPATIBLE@2021-01-03; ISSUE:DATE_CONFLICT@2026-10-04; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; STALE:1 sessions behind expected 2026-10-05; PERMISSION:not recorded for EGX_PUBLIC_BETA)"
+    "NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; FIELDS:close-only (no OHLC); ISSUE:BASIS_INCOMPATIBLE@2019-01-02; ISSUE:BASIS_INCOMPATIBLE@2021-01-03; ISSUE:DATE_CONFLICT@2026-10-04; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:UNVERIFIED; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); IDENTITY:no dated identity evidence covering 2023-10-08 (series 2023-10-08..2026-10-04; versions start 2026-10-04); PERMISSION:not recorded for EGX_PUBLIC_BETA)"
    ],
    "exit_conditions": [],
    "forecasts": {},
@@ -47,13 +47,16 @@
    "price": null,
    "price_session": null,
    "proposed_qty_change": null,
-   "reason": "required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; FIELDS:close-only (no OHLC); ISSUE:BASIS_INCOMPATIBLE@2019-01-02; ISSUE:BASIS_INCOMPATIBLE@2021-01-03; ISSUE:DATE_CONFLICT@2026-10-04; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; STALE:1 sessions behind expected 2026-10-05; PERMISSION:not recorded for EGX_PUBLIC_BETA)",
+   "reason": "required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; FIELDS:close-only (no OHLC); ISSUE:BASIS_INCOMPATIBLE@2019-01-02; ISSUE:BASIS_INCOMPATIBLE@2021-01-03; ISSUE:DATE_CONFLICT@2026-10-04; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:UNVERIFIED; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); IDENTITY:no dated identity evidence covering 2023-10-08 (series 2023-10-08..2026-10-04; versions start 2026-10-04); PERMISSION:not recorded for EGX_PUBLIC_BETA)",
    "recommendation_id": "rec_af833037af91865b5017",
    "research_only": {
     "expected_session": "2026-10-05",
     "label": "RESEARCH_ONLY: not admitted, not a current or executable price",
     "last_close": "126.99",
     "last_session": "2026-10-04",
+    "provisional_reasons": [
+     "calendar UNVERIFIED"
+    ],
     "reasons": [
      "BASIS:UNKNOWN",
      "FIELDS:close-only (no OHLC)",
@@ -61,11 +64,14 @@
      "ISSUE:BASIS_INCOMPATIBLE@2021-01-03",
      "ISSUE:DATE_CONFLICT@2026-10-04",
      "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-     "STALE:1 sessions behind expected 2026-10-05",
+     "CALENDAR_UNVERIFIED:UNVERIFIED",
+     "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
+     "IDENTITY:no dated identity evidence covering 2023-10-08 (series 2023-10-08..2026-10-04; versions start 2026-10-04)",
      "PERMISSION:not recorded for EGX_PUBLIC_BETA"
     ],
     "series": "ser_b0953c0114e0f403d298",
-    "sessions_behind_expected": 1
+    "sessions_behind_expected": 1,
+    "sessions_behind_status": "PROVISIONAL"
    },
    "risk": {
     "assessment_id": "risk_4c8124fd15e3a00dccbb",
@@ -89,7 +95,7 @@
    "confidence": "NONE",
    "coverage_flags": [
     "NO_PRICE",
-    "NOT_ADMITTED: staged research-only data (CURRENCY:USD; BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; STALE:1 sessions behind expected 2026-10-05; PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)"
+    "NOT_ADMITTED: staged research-only data (CURRENCY:USD; BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:UNVERIFIED; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)"
    ],
    "exit_conditions": [],
    "forecasts": {},
@@ -102,22 +108,27 @@
    "price": null,
    "price_session": null,
    "proposed_qty_change": null,
-   "reason": "required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (CURRENCY:USD; BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; STALE:1 sessions behind expected 2026-10-05; PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)",
+   "reason": "required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (CURRENCY:USD; BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:UNVERIFIED; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)",
    "recommendation_id": "rec_d10cad2c4f67d3144b77",
    "research_only": {
     "expected_session": "2026-10-05",
     "label": "RESEARCH_ONLY: not admitted, not a current or executable price",
     "last_close": "0.535",
     "last_session": "2026-10-04",
+    "provisional_reasons": [
+     "calendar UNVERIFIED"
+    ],
     "reasons": [
      "CURRENCY:USD",
      "BASIS:UNKNOWN",
      "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-     "STALE:1 sessions behind expected 2026-10-05",
+     "CALENDAR_UNVERIFIED:UNVERIFIED",
+     "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
      "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
     ],
     "series": "ser_1116286b7e73137dbce4",
-    "sessions_behind_expected": 1
+    "sessions_behind_expected": 1,
+    "sessions_behind_status": "PROVISIONAL"
    },
    "risk": {
     "assessment_id": "risk_39f62b2d62e3f7256c70",
@@ -141,7 +152,7 @@
    "confidence": "NONE",
    "coverage_flags": [
     "NO_PRICE",
-    "NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:BASIS_INCOMPATIBLE@2019-01-02; ISSUE:BASIS_INCOMPATIBLE@2021-01-03; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; STALE:1 sessions behind expected 2026-10-05; PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)"
+    "NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:BASIS_INCOMPATIBLE@2019-01-02; ISSUE:BASIS_INCOMPATIBLE@2021-01-03; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:UNVERIFIED; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)"
    ],
    "exit_conditions": [],
    "forecasts": {},
@@ -154,23 +165,28 @@
    "price": null,
    "price_session": null,
    "proposed_qty_change": null,
-   "reason": "required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:BASIS_INCOMPATIBLE@2019-01-02; ISSUE:BASIS_INCOMPATIBLE@2021-01-03; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; STALE:1 sessions behind expected 2026-10-05; PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)",
+   "reason": "required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:BASIS_INCOMPATIBLE@2019-01-02; ISSUE:BASIS_INCOMPATIBLE@2021-01-03; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:UNVERIFIED; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)",
    "recommendation_id": "rec_335ce1d4c25f66251fbf",
    "research_only": {
     "expected_session": "2026-10-05",
     "label": "RESEARCH_ONLY: not admitted, not a current or executable price",
     "last_close": "26.05",
     "last_session": "2026-10-04",
+    "provisional_reasons": [
+     "calendar UNVERIFIED"
+    ],
     "reasons": [
      "BASIS:UNKNOWN",
      "ISSUE:BASIS_INCOMPATIBLE@2019-01-02",
      "ISSUE:BASIS_INCOMPATIBLE@2021-01-03",
      "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-     "STALE:1 sessions behind expected 2026-10-05",
+     "CALENDAR_UNVERIFIED:UNVERIFIED",
+     "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
      "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
     ],
     "series": "ser_17404619624b5be4c5d6",
-    "sessions_behind_expected": 1
+    "sessions_behind_expected": 1,
+    "sessions_behind_status": "PROVISIONAL"
    },
    "risk": {
     "assessment_id": "risk_2bbdab056625a8622e42",
@@ -194,7 +210,7 @@
    "confidence": "NONE",
    "coverage_flags": [
     "NO_PRICE",
-    "NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; STALE:1 sessions behind expected 2026-10-05; PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)"
+    "NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:UNVERIFIED; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)"
    ],
    "exit_conditions": [],
    "forecasts": {},
@@ -207,21 +223,26 @@
    "price": null,
    "price_session": null,
    "proposed_qty_change": null,
-   "reason": "required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; STALE:1 sessions behind expected 2026-10-05; PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)",
+   "reason": "required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:UNVERIFIED; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)",
    "recommendation_id": "rec_d21cde5cc7f84d322ead",
    "research_only": {
     "expected_session": "2026-10-05",
     "label": "RESEARCH_ONLY: not admitted, not a current or executable price",
     "last_close": "88.9",
     "last_session": "2026-10-04",
+    "provisional_reasons": [
+     "calendar UNVERIFIED"
+    ],
     "reasons": [
      "BASIS:UNKNOWN",
      "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-     "STALE:1 sessions behind expected 2026-10-05",
+     "CALENDAR_UNVERIFIED:UNVERIFIED",
+     "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
      "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
     ],
     "series": "ser_1131b33b38ed3c3a1fd2",
-    "sessions_behind_expected": 1
+    "sessions_behind_expected": 1,
+    "sessions_behind_status": "PROVISIONAL"
    },
    "risk": {
     "assessment_id": "risk_e33b1c0c9d7df0062de9",
@@ -245,7 +266,7 @@
    "confidence": "NONE",
    "coverage_flags": [
     "NO_PRICE",
-    "NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; STALE:1 sessions behind expected 2026-10-05; PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)"
+    "NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:UNVERIFIED; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)"
    ],
    "exit_conditions": [],
    "forecasts": {},
@@ -258,21 +279,26 @@
    "price": null,
    "price_session": null,
    "proposed_qty_change": null,
-   "reason": "required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; STALE:1 sessions behind expected 2026-10-05; PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)",
+   "reason": "required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:UNVERIFIED; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)",
    "recommendation_id": "rec_237249fedf6f15acf384",
    "research_only": {
     "expected_session": "2026-10-05",
     "label": "RESEARCH_ONLY: not admitted, not a current or executable price",
     "last_close": "6.77",
     "last_session": "2026-10-04",
+    "provisional_reasons": [
+     "calendar UNVERIFIED"
+    ],
     "reasons": [
      "BASIS:UNKNOWN",
      "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-     "STALE:1 sessions behind expected 2026-10-05",
+     "CALENDAR_UNVERIFIED:UNVERIFIED",
+     "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
      "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
     ],
     "series": "ser_2e15d8ef7c969127d8c6",
-    "sessions_behind_expected": 1
+    "sessions_behind_expected": 1,
+    "sessions_behind_status": "PROVISIONAL"
    },
    "risk": {
     "assessment_id": "risk_dd884290c600c7bf7b1e",

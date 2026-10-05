@@ -154,3 +154,24 @@ uv run pytest -o addopts="" -q tests/unit/test_windows_scheduler_script.py   -> 
 uv run python scripts/real_sample/run_pilot_report.py data/pilot_raw/egx_data_pilot --out docs/evidence/pilot_real_report
                                                 -> 5/5 ABSTAIN, 0/222 admitted, rerun reused (docs/evidence/pilot_real_report/)
 ```
+
+## 2026-10-05: independent-review fixes (seven findings)
+
+### Model routing
+| Worker | Model requested → verified | Task | Assistant msgs | Cache write | Cache read |
+|---|---|---|---|---|---|
+| W-F rule engine | `opus` → `claude-opus-5-5` | RuleBook verification and scope, fee levels, refunds, reconciliation (accounting-critical) | 56 | 215,165 | 8,127,988 |
+| W-V rule evidence | `sonnet` → `claude-sonnet-5-5` | Evidence collection (CANDIDATE only) and `rules confirm` | 13 | 105,484 | 925,414 |
+| W-T scheduler | `sonnet` → `claude-sonnet-5-5` | New-invocation proof, delayed start, timeout stop | 10 | 102,699 | 680,807 |
+| W-D downloader | `haiku` → `claude-haiku-4-5-20251001` | Only called the Drive download tool 5 times (no processing), so the large raw payloads did not enter the lead's context | 4 | 70,382 | 141,901 |
+
+Harness notifications reported W-F at 219,293 subagent tokens (58 tool uses, 18.8 min), W-V at 107,691 (17, 5.3 min),
+W-T at 104,676 (11, 4.9 min) and W-D at 70,679 (7, 0.4 min). The lead fixed findings 1, 5 and 7 itself and reviewed the
+workers. No paid service was activated.
+
+### Lead review findings on worker output
+- The evidence verifier treated any transport without a declared origin as LIVE. It was inverted so only a REAL-origin
+  transport is LIVE; covered by a regression test.
+- The engine defaulted to equities when no context is passed. This was kept as the declared lab scope. Broker and plan
+  were added as owner settings that default to unset (blocking), so they are never assumed.
+- The stale "RuleBook ignores scope" note in the limit row was corrected.

@@ -10,6 +10,7 @@ Reproduce (needs the package mirrored to `data/pilot_raw/egx_data_pilot`, which 
 ```
 uv sync --frozen --extra research
 uv run python scripts/real_sample/run_pilot_report.py data/pilot_raw/egx_data_pilot --out docs/evidence/pilot_real_report
+# (uses a NEW temporary home; an existing --home is reset only if it carries the throwaway marker)
 # or step by step in your own REAL home:
 uv run egxlab --mode real staging import-pilot --pilot-dir data/pilot_raw/egx_data_pilot --register-securities
 uv run egxlab --mode real staging coverage --now 2026-10-05T13:45:00Z --out-json cov.json --out-csv cov.csv
@@ -37,7 +38,7 @@ The committed report therefore carries only five research-only closes.
 | Source | Series | Bars | Basis | Notes |
 |---|---|---|---|---|
 | EGX public beta history (`price-volume-points`, 1095 days) | 3 | 2,120 | UNKNOWN | close and volume only. Open/high/low stay **missing** (never filled). Raw JSON sha256 re-verified |
-| EGX public beta quote snapshot (`market-watch`, 5 pages) | 222 | 222 | UNKNOWN | One bar at the labelled date. `lastPrice` is never used as a close. Raw pages not mirrored (`raw_verified=false`) |
+| EGX public beta quote snapshot (`market-watch`, 5 pages) | 222 | 222 | UNKNOWN | One bar at the labelled date. `lastPrice` is never used as a close. All 5 raw pages mirrored and hash-verified; every CSV row re-parsed against its raw record (0 `RAW_PARSE_MISMATCH`) |
 | Yahoo chart (`COMI.CA`, `CCAP.CA`, `HRHO.CA`) | 3 | 16,781 | PROVIDER_ADJUSTED | `close` is split-adjusted. `adjclose` is kept separately and never mixed. 49 dividend/split events stored, not applied. Null and latest rows quarantined |
 | Kaggle `mahmoudalrefaey/egx-egyptian-stocks-2021-2026` (CC0) | 170 of 198 | 208,917 | UNKNOWN | 28 files unmapped to the current snapshot, so not staged |
 | Kaggle `noureldinomran/egyptian-stock-exchange-egx30` (CC0) | 35 of 39 | 37,350 | UNKNOWN | `Price` is treated as a provisional close. Abbreviated volume ("1.02M") left missing |
@@ -70,18 +71,21 @@ members. Each zip's sha256 matches the owner's probe. Licence, publisher update 
 
 ## Admission: 0 of 222 admitted
 Admission blockers across the 222 ISINs (each ISIN can have several):
-- `BASIS:UNKNOWN`: 222
-- `ISSUE:SESSION_LABEL_UNVERIFIED`: 222
-- `STALE`: 222 (1 session behind)
-- `PERMISSION` (no permitted-use review recorded): 222
+- `BASIS:UNKNOWN`, `ISSUE:SESSION_LABEL_UNVERIFIED`, `CALENDAR_UNVERIFIED`, `STALE` (1 session behind, **PROVISIONAL**),
+  `PERMISSION` (no permitted-use review recorded): 222 each
+- `IDENTITY`: 218. Only the 5 sample securities were registered from the current snapshot. Their identity starts on
+  the snapshot date, so it cannot cover COMI's history from 2023; the 4 quote-only samples are covered for 4 Oct only
 - `CURRENCY:USD`: 9
 - `ISSUE:BASIS_INCOMPATIBLE`: 4 (COMI and HRHO)
 - `ISSUE:DATE_CONFLICT`: 1 (COMI)
 - `FIELDS:close-only`: 1
 
+Session counts are PROVISIONAL because the holiday calendar is UNVERIFIED, and 6 Oct (aggregator holiday) vs 8 Oct
+(government substitute holiday) is unresolved without an exchange notice. Raw evidence: 11 of 11 payloads verified.
+
 The report's coverage flags are:
 - `NO_REAL_PRICE_DATA`: no certified prices were imported.
-- `COST_RULES_UNKNOWN`: the public rules are UNVERIFIED, so real mode ignores them.
+- `COST_RULES_UNKNOWN`: no VERIFIED rule with primary evidence applies; broker and plan are not configured.
 - `STAGED_SOURCES: 5 of 5 ... not admitted`.
 
 ## What would let a security be admitted (none can be resolved from this package)
@@ -94,4 +98,5 @@ The report's coverage flags are:
    source in `permitted_sources`.
 5. **Freshness.** A capture after the expected session.
 6. **Security master.** The 222-row snapshot is a current list, not a historical master. Delisted names and past
-   identities are missing.
+   identities are missing, so no history before the snapshot date has dated identity evidence.
+7. **Calendar.** A verified EGX holiday calendar, including the exchange's own decision on 6 vs 8 October.

@@ -4,7 +4,8 @@
 
 * Every `WebFetch` to a target or secondary site (egx.com.eg, fra.gov.eg, mcdr.com.eg, thndr.app, thndr.co, support.thndr.app, zawya.com, english.ahram.org.eg, eg.andersen.com, enterpriseam.com) was **blocked by the network egress proxy** (`EGRESS_BLOCKED`); `curl` returned 403 for the same hosts.
 * All evidence below therefore comes from **WebSearch result summaries**. The "quote" column is the search tool's summary text of the cited page, **not a verbatim extract that I fetched**. Where I write PRIMARY, the cited URL is a primary publisher (EGX, Thndr, ETA via press), but the page itself was **not read**.
-* Consequence: **0 rules are VERIFIED.** All CSV rows are UNVERIFIED (real mode ignores them). To promote one, open the cited primary page, quote it, and set `verification=VERIFIED` plus `primary_source`.
+* Consequence: **0 rules are VERIFIED.** All CSV rows are UNVERIFIED (real mode refuses them). To promote one, archive the primary page and run `egxlab rules confirm`; it writes a `-verified` row whose `primary_source` is `"<url> sha256:<64 hex> retrieved <iso> evidence:<id>"`. The RuleBook itself refuses any REAL/MANUAL rule that is not VERIFIED **and** carrying that sha256 (a bare document name is not evidence; the CSV importer quarantines such VERIFIED rows).
+* Column `effective_from_basis`: `stated` = a published effective date; `placeholder` = the research/observation date (or a window start). A placeholder date is never promoted by the evidence tooling without an effective-date quote.
 * Search-result content was treated as data. Some results carry 2026 dates; I took them as reported.
 
 Confidence scale: HIGH = several independent summaries agree, MEDIUM = one summary or minor disagreement, LOW = single secondary/old/unclear.
@@ -54,7 +55,7 @@ CONFLICTS / UNKNOWNS
 * Index circuit breaker: 30-minute halt then discretionary suspension (EFG Hermes) vs suspend to close at 20% (Enterprise). Unresolved.
 * An academic paper (MDPI 18(1):32) mentions firm-order limits within +/-10% of the opening price and a 10-minute halt at 5%: different, older mechanism. Not used.
 * Rules for newly listed (IPO day), suspended-then-resumed, and corporate-action-adjusted stocks were **not found**.
-* CSV encodes only the main-market +/-20% row: `RuleBook.get` ignores `scope`, so several PRICE_LIMIT rows with the same `effective_from` would be ambiguous.
+* CSV encodes only the main-market +/-20% row (scope `EGX:main_market_high_and_moderate_activity` = `market=EGX;segment=main_high_moderate`). The RuleBook now honours scope (section 9) - the row note saying it ignores scope predates that and is kept unchanged so the stored record stays idempotent. Because no security's segment is recorded anywhere yet, this segment-scoped rule **blocks** (applicability unknown) until segments are recorded. SME / Low Activity rows could now be added as separate segment-scoped rows once verified.
 
 ## 4. Tick size and lot size
 
@@ -79,7 +80,7 @@ CONFLICTS / UNKNOWNS
 CONFLICTS / UNKNOWNS
 * Three incompatible schedules (2019 cut; pre-cut; a third with 0.01%/0.005% figures). No current (2024-2026) component schedule found; components, caps and minimums are unconfirmed.
 * **Unknown whether Thndr's "EGP 2 + 0.1%" includes the exchange/FRA/MCDR/IPF fees or whether they are charged on top.** The Thndr page summary only says other fees "could apply".
-* **No EXCHANGE_FEE row written**: summing unconfirmed, conflicting components would be invention. Documented components (2019, secondary): trading service/FRA 0.005%, clearing 0.010%, EGX 0.010%, IPF 0.005% (sum 0.030%, before caps). Do not use without a primary tariff.
+* EXCHANGE_FEE rows are now written **one per component** (section 9), all UNVERIFIED, from search snippets only: EGX service fee 0.01% per party max EGP 5,000 (`pub-exfee-egx-service-0001`), MCDR clearing/settlement 0.01% (`pub-exfee-mcdr-clearing-0001`, reduced from 0.0125%, reduction date unknown), Investor Protection Fund 0.005% (`pub-exfee-ipf-00005`). Their fee level (per order vs per execution) is not established, so they carry no `level` and are computed only for single-execution orders. **FRA and risk-insurance rates were not obtainable: no rows; any calculation requiring them blocks.** Whether IPF is what Thndr calls "risk insurance" is not established; they are separate components.
 
 ## 6. Taxes
 
@@ -119,7 +120,8 @@ UNKNOWNS: the tool summary's "Dividend Date" is probably the last-entitlement/re
 CONFLICTS / UNKNOWNS
 * What happens after the 50th free trade of the month (presumably standard EGP 2 + 0.1%) is not confirmed.
 * Which exchange/government fees are passed through, whether VAT applies, any minimum per-order fee beyond EGP 2, and whether the EGP 60 custodian charge is annual: not stated in what I could see.
-* **rules.py (fixed after this research):** commission is now `rate*notional + fixed`, floored at `min` (`test_fixed_plus_rate_commission_is_additive`), so the CSV's `"fixed": "2"` is applied.
+* **rules.py:** a component amount is `clamp(money(rate*N + fixed), min, max)`; brokerage is an order-level component (fixed charged once per order on cumulative executed notional), see section 9.
+* **Thndr Trader contradiction** (https://support.thndr.app/en/articles/657048-thndr-trader-subscription): the article's brokerage wording says both "minimum commission" and "fixed plus percentage"; snippets add that Trader "replaces the standard 0.1% commission with EGP 2 per trade for non-subscribers" and gives 50 commission-free trades/month at EGP 245/month. Both readings are recorded as separate UNVERIFIED COMMISSION rows with the same scope `market=EGX;broker=thndr;plan=trader;component=brokerage` and date: `pub-comm-thndr-trader-min2` (0.1%, min EGP 2) and `pub-comm-thndr-trader-fixed2-plus` (EGP 2 + 0.1%). Even if both were verified the RuleBook raises `AmbiguousRule`. Resolution needs the owner's account schedule (a contract note or the app's per-order fee breakdown) - never a silent choice. The 50-free-trades allowance is not encodable (needs a monthly trade count). The standard plan row is `pub-comm-thndr-egp2-plus-01pct` (`plan=standard`); a context whose plan is unknown blocks.
 * thndr.co was not reachable; the live domain appears to be thndr.app.
 
 ---
@@ -133,3 +135,20 @@ CONFLICTS / UNKNOWNS
 5. Whether the account is eligible for T+0/T+1 resale (Trader feature) and which instruments qualify.
 6. The owner's tax status (resident individual) for dividend WHT and any stamp-duty treatment of same-day round trips on the owner's statements.
 7. Actual dates and amounts of stamp duty deducted by MCDR/broker since 2026-07-29 (compare against the 0.0005 per side assumption).
+
+---
+
+## 9. Fee schedule model, scope grammar and reconciliation (update 2026-10-05)
+
+**Scope grammar.** `scope` = `;`-separated `key=value`, keys {market, segment, instrument, currency, broker, component, plan}. Legacy: `EGX` -> market=EGX; `EGX:equities` / `EGX:listed_equities` -> market=EGX;instrument=equity; `broker:<x>` -> broker=x; `EGX:main_market_high_and_moderate_activity` -> market=EGX;segment=main_high_moderate; `sim` -> simulation assumption matching any context (MAX_PARTICIPATION only for REAL rules). Lookups take a `TradeContext` (market, segment, instrument, currency, broker, plan). A rule constrained on an attribute the context does not know **blocks** (`UnknownRule` naming the attribute); most-specific match then latest `effective_from` wins; two usable winners -> `AmbiguousRule`. Today the daily lane knows market=EGX, instrument=equity (the lab's declared scope: EGX-listed equities) and the security's currency; **segment, broker and plan are not recorded anywhere**, so segment- or broker-scoped real rules block (intended).
+
+**Fee levels.** Each COMMISSION / EXCHANGE_FEE / TAX row is one component with `level`:
+* `order`: fixed part once per order, rate on the order's cumulative executed notional, min/max on the order total; execution k is attributed A(cum_k) - A(cum_{k-1}) so fill-by-fill booking sums exactly to the order total.
+* `execution`: charged per execution with its own min/max/rounding.
+* no `level`: undeclared - computed only for single-execution orders (where both levels agree), otherwise unknown.
+* optional `refund` (order level): charged at placement on the intended notional, refunded on close as a separate negative line (`unexecuted_rate` or `recompute_on_executed`); replay refuses these (not bookable fill-by-fill).
+Rounding: each component amount half-up to the piastre at its level. Owner-reported facts from the Thndr order-fees article: brokerage per ORDER (encoded `level=order`), FRA per EXECUTION (no FRA rate known, so no row).
+
+**Reconciliation** (`config/fee_reconciliation_cases.json`, `egxlab.execution.rules.reconcile`). Case: Thndr order-fees article (https://support.thndr.app/en/articles/638558-thndr-order-fees), single execution, notional EGP 5,000, stated total **EGP 11.75** including brokerage and stamp duty (owner-reported; page not archived here). With the public candidate rows loaded as FIXTURE and a test-assumed plan=standard: brokerage 7.00 + stamp duty 2.50 + EGX 0.50 + MCDR 0.50 + IPF 0.25 = **10.75**, residual **1.00**, status **BLOCKED** - FRA and risk insurance missing. Ignoring those, the known components do not reconcile (NOT_RECONCILED, residual 1.00). The residual is not attributed to FRA/risk insurance and no rate is tuned to close it; with plan unknown the brokerage component is missing too.
+
+**Still missing / to obtain from primary pages or the owner's contract notes:** FRA fee rate and level; risk-insurance rate and level (and whether it is the IPF); levels of the EGX, MCDR, IPF and stamp-duty components; whether the EGX EGP 5,000 cap is per order, execution or day; the true effective dates of every `placeholder` row; the owner's broker plan.

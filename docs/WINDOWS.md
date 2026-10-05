@@ -58,7 +58,8 @@ it. The Linux reference run is `docs/evidence/selfcheck_linux_container_2026-10-
 uv run egxlab --mode real --home C:\EGXLab\pilot staging import-pilot --pilot-dir C:\Users\mofah\Documents\ChatGPT\AQR\outputs\egx_data_pilot --register-securities
 uv run egxlab --mode real --home C:\EGXLab\pilot staging coverage --out-json coverage.json --out-csv coverage.csv
 uv run egxlab --mode real --home C:\EGXLab\pilot daily
-uv run egxlab rules verify-public --live    # from your network: tries to VERIFY the public rule rows against their primary pages
+uv run egxlab rules verify-public --live    # from your network: archives primary pages as CANDIDATE evidence (never VERIFIED)
+# then, per rule, after reading the archived page: uv run egxlab rules confirm --rule-id <id> --evidence <sha256> --value-quote "..." --units-quote "..." --scope-quote "..." --effective-date-quote "..."
 ```
 Expect every card to abstain with `NOT_ADMITTED` reasons (see `docs/evidence/pilot_real_report/README.md`).
 

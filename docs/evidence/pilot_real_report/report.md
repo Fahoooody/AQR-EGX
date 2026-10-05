@@ -24,80 +24,86 @@ Issued 2026-10-05T13:45:00+00:00 · run `run_451b84a77f16c5039b64` · profile ba
 
 | Security | Last price (session) | Held | Action | Reason | Median 20s | 90% interval 20s | Net opp. | Risk | Confidence |
 |---|---|---|---|---|---|---|---|---|---|
-| COMI Commercial International Bank-Egypt (CIB) | — (—) | 0 | **ABSTAIN** | required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; FIELDS:close-only (no OHLC); ISSUE:BASIS_INCOMPATIBLE@2019-01-02; ISSUE:BASIS_INCOMPATIBLE@2021-01-03; ISSUE:DATE_CONFLICT@2026-10-04; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; STALE:1 sessions behind expected 2026-10-05; PERMISSION:not recorded for EGX_PUBLIC_BETA) | — | not supported | — | UNKNOWN | NONE |
-| EGBE Egyptian Gulf Bank | — (—) | 0 | **ABSTAIN** | required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (CURRENCY:USD; BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; STALE:1 sessions behind expected 2026-10-05; PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE) | — | not supported | — | UNKNOWN | NONE |
-| HRHO EFG Holding | — (—) | 0 | **ABSTAIN** | required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:BASIS_INCOMPATIBLE@2019-01-02; ISSUE:BASIS_INCOMPATIBLE@2021-01-03; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; STALE:1 sessions behind expected 2026-10-05; PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE) | — | not supported | — | UNKNOWN | NONE |
-| TMGH T M G Holding | — (—) | 0 | **ABSTAIN** | required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; STALE:1 sessions behind expected 2026-10-05; PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE) | — | not supported | — | UNKNOWN | NONE |
-| CCAP QALAA For Financial Investments | — (—) | 0 | **ABSTAIN** | required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; STALE:1 sessions behind expected 2026-10-05; PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE) | — | not supported | — | UNKNOWN | NONE |
+| COMI Commercial International Bank-Egypt (CIB) | — (—) | 0 | **ABSTAIN** | required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; FIELDS:close-only (no OHLC); ISSUE:BASIS_INCOMPATIBLE@2019-01-02; ISSUE:BASIS_INCOMPATIBLE@2021-01-03; ISSUE:DATE_CONFLICT@2026-10-04; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:UNVERIFIED; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); IDENTITY:no dated identity evidence covering 2023-10-08 (series 2023-10-08..2026-10-04; versions start 2026-10-04); PERMISSION:not recorded for EGX_PUBLIC_BETA) | — | not supported | — | UNKNOWN | NONE |
+| EGBE Egyptian Gulf Bank | — (—) | 0 | **ABSTAIN** | required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (CURRENCY:USD; BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:UNVERIFIED; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE) | — | not supported | — | UNKNOWN | NONE |
+| HRHO EFG Holding | — (—) | 0 | **ABSTAIN** | required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:BASIS_INCOMPATIBLE@2019-01-02; ISSUE:BASIS_INCOMPATIBLE@2021-01-03; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:UNVERIFIED; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE) | — | not supported | — | UNKNOWN | NONE |
+| TMGH T M G Holding | — (—) | 0 | **ABSTAIN** | required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:UNVERIFIED; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE) | — | not supported | — | UNKNOWN | NONE |
+| CCAP QALAA For Financial Investments | — (—) | 0 | **ABSTAIN** | required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:UNVERIFIED; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE) | — | not supported | — | UNKNOWN | NONE |
 
 q05–q95 is a central 90% *predictive* interval for the future quoted close, not a min/max or a confidence interval for the mean. Confidence comes from each model's matured forward record.
 
 ### COMI — Commercial International Bank-Egypt (CIB) البنك التجاري الدولي -مصر (سى اى بى )
 
-- Action **ABSTAIN**: required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; FIELDS:close-only (no OHLC); ISSUE:BASIS_INCOMPATIBLE@2019-01-02; ISSUE:BASIS_INCOMPATIBLE@2021-01-03; ISSUE:DATE_CONFLICT@2026-10-04; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; STALE:1 sessions behind expected 2026-10-05; PERMISSION:not recorded for EGX_PUBLIC_BETA)
+- Action **ABSTAIN**: required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; FIELDS:close-only (no OHLC); ISSUE:BASIS_INCOMPATIBLE@2019-01-02; ISSUE:BASIS_INCOMPATIBLE@2021-01-03; ISSUE:DATE_CONFLICT@2026-10-04; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:UNVERIFIED; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); IDENTITY:no dated identity evidence covering 2023-10-08 (series 2023-10-08..2026-10-04; versions start 2026-10-04); PERMISSION:not recorded for EGX_PUBLIC_BETA)
 - Risk UNKNOWN: vol — ann., 20-session q05 return —, exit days —; vetoes: liquidity unknown: no volume data
-- RESEARCH_ONLY: not admitted, not a current or executable price: last staged session 2026-10-04 (close 126.99), 1 session(s) behind expected 2026-10-05
+- RESEARCH_ONLY: not admitted, not a current or executable price: last staged session 2026-10-04 (close 126.99), 1 session(s) behind expected 2026-10-05 (PROVISIONAL count: calendar UNVERIFIED)
   - blocked: BASIS:UNKNOWN
   - blocked: FIELDS:close-only (no OHLC)
   - blocked: ISSUE:BASIS_INCOMPATIBLE@2019-01-02
   - blocked: ISSUE:BASIS_INCOMPATIBLE@2021-01-03
   - blocked: ISSUE:DATE_CONFLICT@2026-10-04
   - blocked: ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04
-  - blocked: STALE:1 sessions behind expected 2026-10-05
+  - blocked: CALENDAR_UNVERIFIED:UNVERIFIED
+  - blocked: STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)
+  - blocked: IDENTITY:no dated identity evidence covering 2023-10-08 (series 2023-10-08..2026-10-04; versions start 2026-10-04)
   - blocked: PERMISSION:not recorded for EGX_PUBLIC_BETA
 - ⚠ NO_PRICE
-- ⚠ NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; FIELDS:close-only (no OHLC); ISSUE:BASIS_INCOMPATIBLE@2019-01-02; ISSUE:BASIS_INCOMPATIBLE@2021-01-03; ISSUE:DATE_CONFLICT@2026-10-04; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; STALE:1 sessions behind expected 2026-10-05; PERMISSION:not recorded for EGX_PUBLIC_BETA)
+- ⚠ NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; FIELDS:close-only (no OHLC); ISSUE:BASIS_INCOMPATIBLE@2019-01-02; ISSUE:BASIS_INCOMPATIBLE@2021-01-03; ISSUE:DATE_CONFLICT@2026-10-04; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:UNVERIFIED; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); IDENTITY:no dated identity evidence covering 2023-10-08 (series 2023-10-08..2026-10-04; versions start 2026-10-04); PERMISSION:not recorded for EGX_PUBLIC_BETA)
 
 ### EGBE — Egyptian Gulf Bank البنك المصري الخليجي
 
-- Action **ABSTAIN**: required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (CURRENCY:USD; BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; STALE:1 sessions behind expected 2026-10-05; PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)
+- Action **ABSTAIN**: required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (CURRENCY:USD; BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:UNVERIFIED; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)
 - Risk UNKNOWN: vol — ann., 20-session q05 return —, exit days —; vetoes: liquidity unknown: no volume data
-- RESEARCH_ONLY: not admitted, not a current or executable price: last staged session 2026-10-04 (close 0.535), 1 session(s) behind expected 2026-10-05
+- RESEARCH_ONLY: not admitted, not a current or executable price: last staged session 2026-10-04 (close 0.535), 1 session(s) behind expected 2026-10-05 (PROVISIONAL count: calendar UNVERIFIED)
   - blocked: CURRENCY:USD
   - blocked: BASIS:UNKNOWN
   - blocked: ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04
-  - blocked: STALE:1 sessions behind expected 2026-10-05
+  - blocked: CALENDAR_UNVERIFIED:UNVERIFIED
+  - blocked: STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)
   - blocked: PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE
 - ⚠ NO_PRICE
-- ⚠ NOT_ADMITTED: staged research-only data (CURRENCY:USD; BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; STALE:1 sessions behind expected 2026-10-05; PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)
+- ⚠ NOT_ADMITTED: staged research-only data (CURRENCY:USD; BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:UNVERIFIED; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)
 
 ### HRHO — EFG Holding مجموعة اي اف جي القابضة
 
-- Action **ABSTAIN**: required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:BASIS_INCOMPATIBLE@2019-01-02; ISSUE:BASIS_INCOMPATIBLE@2021-01-03; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; STALE:1 sessions behind expected 2026-10-05; PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)
+- Action **ABSTAIN**: required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:BASIS_INCOMPATIBLE@2019-01-02; ISSUE:BASIS_INCOMPATIBLE@2021-01-03; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:UNVERIFIED; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)
 - Risk UNKNOWN: vol — ann., 20-session q05 return —, exit days —; vetoes: liquidity unknown: no volume data
-- RESEARCH_ONLY: not admitted, not a current or executable price: last staged session 2026-10-04 (close 26.05), 1 session(s) behind expected 2026-10-05
+- RESEARCH_ONLY: not admitted, not a current or executable price: last staged session 2026-10-04 (close 26.05), 1 session(s) behind expected 2026-10-05 (PROVISIONAL count: calendar UNVERIFIED)
   - blocked: BASIS:UNKNOWN
   - blocked: ISSUE:BASIS_INCOMPATIBLE@2019-01-02
   - blocked: ISSUE:BASIS_INCOMPATIBLE@2021-01-03
   - blocked: ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04
-  - blocked: STALE:1 sessions behind expected 2026-10-05
+  - blocked: CALENDAR_UNVERIFIED:UNVERIFIED
+  - blocked: STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)
   - blocked: PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE
 - ⚠ NO_PRICE
-- ⚠ NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:BASIS_INCOMPATIBLE@2019-01-02; ISSUE:BASIS_INCOMPATIBLE@2021-01-03; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; STALE:1 sessions behind expected 2026-10-05; PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)
+- ⚠ NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:BASIS_INCOMPATIBLE@2019-01-02; ISSUE:BASIS_INCOMPATIBLE@2021-01-03; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:UNVERIFIED; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)
 
 ### TMGH — T M G Holding مجموعة طلعت مصطفى القابضة
 
-- Action **ABSTAIN**: required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; STALE:1 sessions behind expected 2026-10-05; PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)
+- Action **ABSTAIN**: required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:UNVERIFIED; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)
 - Risk UNKNOWN: vol — ann., 20-session q05 return —, exit days —; vetoes: liquidity unknown: no volume data
-- RESEARCH_ONLY: not admitted, not a current or executable price: last staged session 2026-10-04 (close 88.9), 1 session(s) behind expected 2026-10-05
+- RESEARCH_ONLY: not admitted, not a current or executable price: last staged session 2026-10-04 (close 88.9), 1 session(s) behind expected 2026-10-05 (PROVISIONAL count: calendar UNVERIFIED)
   - blocked: BASIS:UNKNOWN
   - blocked: ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04
-  - blocked: STALE:1 sessions behind expected 2026-10-05
+  - blocked: CALENDAR_UNVERIFIED:UNVERIFIED
+  - blocked: STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)
   - blocked: PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE
 - ⚠ NO_PRICE
-- ⚠ NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; STALE:1 sessions behind expected 2026-10-05; PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)
+- ⚠ NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:UNVERIFIED; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)
 
 ### CCAP — QALAA For Financial Investments القلعة للاستثمارات المالية
 
-- Action **ABSTAIN**: required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; STALE:1 sessions behind expected 2026-10-05; PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)
+- Action **ABSTAIN**: required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:UNVERIFIED; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)
 - Risk UNKNOWN: vol — ann., 20-session q05 return —, exit days —; vetoes: liquidity unknown: no volume data
-- RESEARCH_ONLY: not admitted, not a current or executable price: last staged session 2026-10-04 (close 6.77), 1 session(s) behind expected 2026-10-05
+- RESEARCH_ONLY: not admitted, not a current or executable price: last staged session 2026-10-04 (close 6.77), 1 session(s) behind expected 2026-10-05 (PROVISIONAL count: calendar UNVERIFIED)
   - blocked: BASIS:UNKNOWN
   - blocked: ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04
-  - blocked: STALE:1 sessions behind expected 2026-10-05
+  - blocked: CALENDAR_UNVERIFIED:UNVERIFIED
+  - blocked: STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)
   - blocked: PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE
 - ⚠ NO_PRICE
-- ⚠ NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; STALE:1 sessions behind expected 2026-10-05; PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)
+- ⚠ NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:UNVERIFIED; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)
 
 ## Summary
 
