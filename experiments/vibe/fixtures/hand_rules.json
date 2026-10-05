@@ -1,0 +1,17 @@
+{
+ "label": "FIXTURE values copied from egxlab.ingest.demo; not verified EGX rules",
+ "commission": {
+  "rate": "0.0015",
+  "min": "5"
+ },
+ "exchange_fee": {
+  "rate": "0.0002"
+ },
+ "tax": {
+  "buy_rate": "0",
+  "sell_rate": "0.0005"
+ },
+ "lot": 1,
+ "settlement_lag_sessions": 2,
+ "max_participation": "0.10"
+}

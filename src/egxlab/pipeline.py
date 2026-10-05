@@ -144,6 +144,15 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
             return default
 
     bars = bars_all[bars_all["session"] <= as_of] if not bars_all.empty else bars_all
+    # Wall-clock staleness: in the real lane the data's own last session is not "today". Measure the age of the
+    # latest observed session against the decision date (Cairo) so an old quote can never look fresh.
+    decision_date = (issued_at.astimezone(ZoneInfo(settings.timezone)).date() if knowledge == "recorded" else as_of)
+    wall_clock = mode == "real" and knowledge == "recorded"
+    if wall_clock and calendar and (decision_date - calendar[-1]).days > settings.stale_after_calendar_days:
+        flags.append(f"MARKET_DATA_STALE: latest session {calendar[-1]} is {(decision_date - calendar[-1]).days} calendar days "
+                     f"before decision date {decision_date}")
+    if mode == "demo":
+        flags.append("DEMO_STALENESS_WITHIN_DATA_CALENDAR")
     if no_data:
         flags.append(f"NO_{mode.upper()}_PRICE_DATA: import certified data (docs/schemas/csv_import.md); no synthetic fallback")
     elif as_of not in calendar:
@@ -206,6 +215,8 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
             f.append("NO_PRICE")
         elif lag is not None and lag > settings.stale_after_sessions:
             f.append(f"STALE_PRICE:{lag}_sessions")
+        elif wall_clock and last_session is not None and (decision_date - last_session).days > settings.stale_after_calendar_days:
+            f.append(f"STALE_PRICE:{(decision_date - last_session).days}_calendar_days")
         if v is None:
             f.append("IDENTITY_UNRESOLVED_ON_DATE")
         elif v.status == C.ListingStatus.DELISTED:
@@ -400,7 +411,8 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
 
     n_abst = sum(1 for c in cards if c["action"] == "ABSTAIN")
     body: dict[str, Any] = {
-        "mode": mode, "as_of_session": as_of.isoformat(), "issued_at": issued_at.isoformat(), "run_id": run_id,
+        "mode": mode, "as_of_session": as_of.isoformat(), "decision_date": decision_date.isoformat(),
+        "issued_at": issued_at.isoformat(), "run_id": run_id,
         "profile": {"id": profile.profile_id, "version": profile.version, "label": profile.label},
         "strategy": strategy_label, "strategy_origin": None if approval is None else approval.origin.value,
         "primary_horizon": settings.primary_horizon, "horizons": list(settings.horizons),

@@ -55,7 +55,9 @@ def assess_security(*, security_id: str, as_of: date, closes: pd.Series, volumes
     vetoes: list[str] = []
     if days_to_exit is not None and days_to_exit > float(profile.max_days_to_exit):
         vetoes.append(f"exit would take {days_to_exit:.1f} sessions at {profile.max_participation_adv} of ADV (> {profile.max_days_to_exit})")
-    if adv_shares <= 0:
+    if len(volumes.dropna()) == 0:
+        vetoes.append("liquidity unknown: no volume data")       # unknown is not the same as zero
+    elif adv_shares <= 0:
         vetoes.append("no traded volume in last 20 sessions")
     if conc is not None and conc > float(profile.max_weight_per_name) * 1.25:
         vetoes.append(f"concentration {conc:.1%} above profile limit {profile.max_weight_per_name}")

@@ -57,3 +57,14 @@ def test_single_writer_and_readonly(tmp_path):
         ro.conn.execute("INSERT INTO runs(run_id,kind,status,started_at) VALUES ('a','b','c','d')")
     ro.close(); w.close()
     Store.open(p).close()  # lock released
+
+
+def test_corporate_action_date_order_is_validated():
+    from datetime import date
+    base = dict(action_id="a", security_id="S", action_type=C.CorporateActionType.CASH_DIVIDEND, origin=C.Origin.FIXTURE,
+                cash_per_share=D("1"), ex_date=date(2020, 4, 7))
+    C.CorporateAction(**base, record_date=date(2020, 4, 8), payment_date=date(2020, 4, 9))
+    with pytest.raises(ValueError, match="record_date"):
+        C.CorporateAction(**base, record_date=date(2020, 4, 6))
+    with pytest.raises(ValueError, match="payment_date"):
+        C.CorporateAction(**base, payment_date=date(2020, 4, 1))

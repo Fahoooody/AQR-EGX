@@ -1,0 +1,138 @@
+diff --git a/agent/backtest/engines/_market_hooks.py b/agent/backtest/engines/_market_hooks.py
+index 063a7e6..4bd3769 100644
+--- a/agent/backtest/engines/_market_hooks.py
++++ b/agent/backtest/engines/_market_hooks.py
+@@ -72,6 +72,8 @@ _MARKET_PATTERNS = [
+     # Vietnam equities: HOSE (VIC.VN). Tickers are three letters in practice;
+     # the class stays broad to admit fund certificates and ETF codes.
+     (re.compile(r"^[A-Z0-9]+\.VN$", re.I), "vietnam_equity"),
++    # EGX adapter: Egyptian Exchange listings use the .EG suffix
++    (re.compile(r"^[A-Z0-9&.\-]+\.EG$", re.I), "eg_equity"),
+     (re.compile(r"^[A-Z]+-USDT$", re.I), "crypto"),
+     (re.compile(r"^[A-Z]+/USDT$", re.I), "crypto"),
+     # yfinance's native crypto spelling (BTC-USD, ETH-USD). Distinct from
+diff --git a/agent/backtest/engines/egx_equity.py b/agent/backtest/engines/egx_equity.py
+new file mode 100644
+index 0000000..499c92c
+--- /dev/null
++++ b/agent/backtest/engines/egx_equity.py
+@@ -0,0 +1,65 @@
++"""EGX adapter engine (experiment, not upstream): rules come from the run config, never invented here.
++
++Config keys (all REQUIRED; a missing key raises instead of defaulting to someone else's market):
++  egx_commission_rate, egx_commission_min, egx_exchange_fee_rate, egx_tax_sell_rate, egx_tax_buy_rate,
++  egx_lot, egx_settlement_lag_sessions, egx_slippage
++Long-only, whole lots, no fill on a bar with zero/missing volume. Sale proceeds are held as receivables and
++become spendable ``egx_settlement_lag_sessions`` bars later (bars of the unified calendar).
++"""
++from __future__ import annotations
++
++import pandas as pd
++
++from backtest.engines.base import BaseEngine
++
++_KEYS = ("egx_commission_rate", "egx_commission_min", "egx_exchange_fee_rate", "egx_tax_sell_rate",
++         "egx_tax_buy_rate", "egx_lot", "egx_settlement_lag_sessions", "egx_slippage")
++
++
++class EgxEquityEngine(BaseEngine):
++    def __init__(self, config: dict):
++        missing = [k for k in _KEYS if k not in config]
++        if missing:
++            raise ValueError(f"EGX rules missing from config (nothing is assumed): {missing}")
++        super().__init__({**config, "leverage": 1.0})
++        self.c = {k: float(config[k]) for k in _KEYS}
++        self._receivables: list[tuple[int, float]] = []   # (release bar index, amount)
++
++    def can_execute(self, symbol: str, direction: int, bar: pd.Series) -> bool:
++        vol = bar.get("volume")
++        return direction != -1 and vol is not None and pd.notna(vol) and float(vol) > 0
++
++    def round_size(self, raw_size: float, price: float) -> float:
++        lot = self.c["egx_lot"]
++        return max(int(raw_size / lot) * lot, 0)
++
++    def calc_commission(self, size: float, price: float, direction: int, is_open: bool) -> float:
++        n = size * price
++        tax = self.c["egx_tax_buy_rate"] if is_open else self.c["egx_tax_sell_rate"]
++        return max(n * self.c["egx_commission_rate"], self.c["egx_commission_min"]) + n * self.c["egx_exchange_fee_rate"] + n * tax
++
++    def apply_slippage(self, price: float, direction: int) -> float:
++        return price * (1 + direction * self.c["egx_slippage"])
++
++    # ---- settled-cash-only buying: sale proceeds become receivables ----
++    def before_rebalance_bar(self, timestamp, data_map, codes) -> bool:
++        due = [a for (i, a) in self._receivables if i <= self._bar_idx]
++        self.capital += sum(due)
++        self._receivables = [(i, a) for (i, a) in self._receivables if i > self._bar_idx]
++        return False
++
++    def _record_fill(self, *, symbol, timestamp, action, signed_quantity, execution_price, fee, margin, leverage,
++                     reason, holding_bars=None) -> None:
++        super()._record_fill(symbol=symbol, timestamp=timestamp, action=action, signed_quantity=signed_quantity,
++                             execution_price=execution_price, fee=fee, margin=margin, leverage=leverage,
++                             reason=reason, holding_bars=holding_bars)
++        if signed_quantity < 0:                             # a sale: proceeds are not spendable yet
++            proceeds = abs(signed_quantity) * execution_price - fee
++            self.capital -= proceeds
++            self._receivables.append((self._bar_idx + int(self.c["egx_settlement_lag_sessions"]), proceeds))
++
++    def _calc_open_equity(self, data_map, close_df, ts) -> float:
++        return super()._calc_open_equity(data_map, close_df, ts) + sum(a for _, a in self._receivables)
++
++    def _calc_equity(self, close_df, ts) -> float:
++        return super()._calc_equity(close_df, ts) + sum(a for _, a in self._receivables)
+diff --git a/agent/backtest/loaders/local_loader.py b/agent/backtest/loaders/local_loader.py
+index 54fbf09..05028f3 100644
+--- a/agent/backtest/loaders/local_loader.py
++++ b/agent/backtest/loaders/local_loader.py
+@@ -191,6 +191,10 @@ def _normalize_columns(
+     ohlcv_cols: list[str] = ["open", "high", "low", "close"]
+     if "volume" in df.columns:
+         ohlcv_cols.append("volume")
++    # EGX adapter: keep traded value (egxlab ``value_traded``) as Vibe's ``amount`` panel column.
++    if "value_traded" in df.columns:
++        df["amount"] = df["value_traded"]
++        ohlcv_cols.append("amount")
+ 
+     df = df[ohlcv_cols]
+     for col in ohlcv_cols:
+diff --git a/agent/backtest/runner.py b/agent/backtest/runner.py
+index f5ab392..78a9038 100644
+--- a/agent/backtest/runner.py
++++ b/agent/backtest/runner.py
+@@ -1548,6 +1548,9 @@ def _create_market_engine(source: str, config: dict, codes: List[str]):
+     if "vietnam_equity" in markets:
+         from backtest.engines.vietnam_equity import VietnamEquityEngine
+         return VietnamEquityEngine(config)
++    if "eg_equity" in markets:
++        from backtest.engines.egx_equity import EgxEquityEngine
++        return EgxEquityEngine(config)
+     # Argentina market-data routing is supported, but BYMA execution rules
+     # are not modeled yet. Fail closed instead of silently applying US/crypto
+     # commissions, lot sizes, settlement, or short-selling assumptions.
+diff --git a/agent/src/factors/base.py b/agent/src/factors/base.py
+index 4cd3a3e..d5d4c8e 100644
+--- a/agent/src/factors/base.py
++++ b/agent/src/factors/base.py
+@@ -49,6 +49,7 @@ class Market(str, Enum):
+     EQUITY_HK = "equity_hk"
+     EQUITY_IN = "equity_in"
+     EQUITY_KR = "equity_kr"
++    EQUITY_EG = "equity_eg"
+     CRYPTO = "crypto"
+     FUTURES = "futures"
+ 
+diff --git a/agent/src/factors/registry.py b/agent/src/factors/registry.py
+index 5ac8a6a..92bd56b 100644
+--- a/agent/src/factors/registry.py
++++ b/agent/src/factors/registry.py
+@@ -63,7 +63,7 @@ _PRICE_COLS = {"open", "high", "low", "close", "volume", "vwap", "amount"}
+ 
+ PanelColumn = str
+ 
+-Universe = Literal["equity_us", "equity_cn", "equity_hk", "equity_in", "equity_kr", "crypto", "futures"]
++Universe = Literal["equity_us", "equity_cn", "equity_hk", "equity_in", "equity_kr", "equity_eg", "crypto", "futures"]
+ 
+ 
+ def validate_columns_required(cols: list[str]) -> None:

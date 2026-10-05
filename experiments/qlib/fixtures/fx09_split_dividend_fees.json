@@ -1,0 +1,132 @@
+{
+ "origin": "FIXTURE",
+ "note": "FIXTURE values from the narrow-replay tests; not evidence of real EGX/broker terms",
+ "fixture_id": "FX-09",
+ "title": "Buy 100 @150 fee 15.60; 2-for-1 split ex 03-05; dividend 1.25 ex 03-08 paid 03-10; sell 50 @80 fee 4.20; custody fee 10.00 (fees reproduced by contrived rates 0.00104/0.00105)",
+ "source_test": "tests/invariants/test_ledger_book.py::test_split_dividend_fees_reconcile_to_the_piastre",
+ "rules": {
+  "note": "fees are ledger inputs in the narrow test; qlib_costs reproduce them",
+  "lot": null,
+  "settlement_lag_sessions": 2
+ },
+ "series": {
+  "SEC_A": {
+   "2026-03-01": [150.0, 151.0, 149.0, 150.0, 1000000.0],
+   "2026-03-02": [150.0, 151.0, 149.0, 150.0, 1000000.0],
+   "2026-03-03": [150.0, 151.0, 149.0, 150.0, 1000000.0],
+   "2026-03-04": [150.0, 151.0, 149.0, 150.0, 1000000.0],
+   "2026-03-05": [80.0, 81.0, 79.0, 80.0, 1000000.0],
+   "2026-03-08": [80.0, 81.0, 79.0, 80.0, 1000000.0],
+   "2026-03-09": [80.0, 81.0, 79.0, 80.0, 1000000.0],
+   "2026-03-10": [80.0, 81.0, 79.0, 80.0, 1000000.0],
+   "2026-03-11": [82.0, 83.0, 81.0, 82.0, 1000000.0],
+   "2026-03-12": [82.0, 83.0, 81.0, 82.0, 1000000.0]
+  },
+  "SEC_B": {
+   "constant": [50.0, 51.0, 49.0, 50.0, 1000000.0]
+  }
+ },
+ "initial": {
+  "cash": 20000.0,
+  "positions": {}
+ },
+ "orders": [
+  {
+   "id": "buy",
+   "stock": "SEC_A",
+   "side": "BUY",
+   "signal": "2026-03-01",
+   "amount": 100
+  },
+  {
+   "id": "sell",
+   "stock": "SEC_A",
+   "side": "SELL",
+   "signal": "2026-03-08",
+   "amount": 50
+  }
+ ],
+ "expected": {
+  "fills": [
+   ["buy", "2026-03-02", 100, 150.0, 15.6],
+   ["sell", "2026-03-09", 50, 80.0, 4.2]
+  ],
+  "at": {
+   "2026-03-03": {
+    "available_cash": 4984.4,
+    "shares": {
+     "SEC_A": 100
+    }
+   },
+   "2026-03-08": {
+    "shares": {
+     "SEC_A": 200
+    },
+    "cost_basis": {
+     "SEC_A": 15015.6
+    },
+    "avg_cost": {
+     "SEC_A": 75.078
+    },
+    "receivables_total": 250.0,
+    "available_cash": 4984.4
+   },
+   "2026-03-09": {
+    "shares": {
+     "SEC_A": 150
+    },
+    "cost_basis": {
+     "SEC_A": 11261.7
+    },
+    "realized_pnl": 241.9,
+    "pending_in": 3995.8,
+    "receivables_total": 250.0,
+    "available_cash": 4984.4
+   },
+   "2026-03-10": {
+    "receivables_total": 0.0,
+    "available_cash": 5224.4,
+    "dividend_income": 250.0,
+    "fees_total": 29.8
+   },
+   "2026-03-11": {
+    "available_cash": 9220.2,
+    "pending_in": 0.0,
+    "equity": 21520.2,
+    "shares": {
+     "SEC_A": 150
+    }
+   }
+  }
+ },
+ "base_adaptations": [],
+ "variants": {
+  "default": [],
+  "lagged_cash+basis_ledger": ["lagged_cash", "basis_ledger"],
+  "adapted": ["lagged_cash", "basis_ledger", "event_wrapper"]
+ },
+ "adapted_variant": "adapted",
+ "qlib_costs": {
+  "open_cost": 0.00104,
+  "close_cost": 0.00105,
+  "min_cost": 0.0
+ },
+ "events": [
+  {
+   "type": "split",
+   "date": "2026-03-05",
+   "factor": 2.0
+  },
+  {
+   "type": "dividend",
+   "ex_date": "2026-03-08",
+   "pay_date": "2026-03-10",
+   "cash_per_share": 1.25
+  },
+  {
+   "type": "fee",
+   "date": "2026-03-10",
+   "amount": 10.0
+  }
+ ]
+}

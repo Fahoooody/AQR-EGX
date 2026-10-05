@@ -264,6 +264,11 @@ class CorporateAction(Record):
         t = self.action_type
         if t == CorporateActionType.CASH_DIVIDEND and (self.cash_per_share is None or self.ex_date is None):
             raise ValueError("cash dividend needs cash_per_share and ex_date")
+        # With T+n settlement the ex-date is on or before the record date; payment cannot precede ex-date.
+        if self.ex_date and self.record_date and self.record_date < self.ex_date:
+            raise ValueError(f"record_date {self.record_date} before ex_date {self.ex_date}: inconsistent dates")
+        if self.ex_date and self.payment_date and self.payment_date < self.ex_date:
+            raise ValueError(f"payment_date {self.payment_date} before ex_date {self.ex_date}")
         if t in (CorporateActionType.STOCK_SPLIT, CorporateActionType.BONUS_SHARES, CorporateActionType.REVERSE_SPLIT):
             if not self.ratio_new or not self.ratio_old or self.ex_date is None:
                 raise ValueError("share adjustment needs ratio_new, ratio_old and ex_date")

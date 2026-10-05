@@ -35,6 +35,7 @@ class Settings:
     horizons: tuple[int, ...] = (5, 20, 60)
     primary_horizon: int = 20
     stale_after_sessions: int = 1          # latest bar older than this many sessions = stale
+    stale_after_calendar_days: int = 5     # real mode: last bar older than this vs the decision date = stale
     min_history_sessions: int = 120        # minimum history for an empirical forecast
     account_id: str = "main"
     risk_profile: str = "balanced"
@@ -75,6 +76,7 @@ def load_settings(path: str | os.PathLike | None = None, **overrides: Any) -> Se
         horizons=tuple(raw.get("forecast", {}).get("horizons", (5, 20, 60))),
         primary_horizon=raw.get("forecast", {}).get("primary_horizon", 20),
         stale_after_sessions=raw.get("data", {}).get("stale_after_sessions", 1),
+        stale_after_calendar_days=raw.get("data", {}).get("stale_after_calendar_days", 5),
         min_history_sessions=raw.get("forecast", {}).get("min_history_sessions", 120),
         account_id=app.get("account_id", "main"),
         risk_profile=app.get("risk_profile", "balanced"),

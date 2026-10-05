@@ -1,0 +1,52 @@
+{
+ "origin": "FIXTURE",
+ "note": "FIXTURE values from the narrow-replay tests; not evidence of real EGX/broker terms",
+ "fixture_id": "FX-12",
+ "title": "COMMISSION rule unknown: the order must be rejected 'unknown rule: COMMISSION', nothing fills at invented costs",
+ "source_test": "tests/invariants/test_execution_replay.py::test_unknown_rules_block_or_are_flagged",
+ "rules": {
+  "commission": null,
+  "exchange_fee": 0.0005,
+  "tax": {
+   "buy": 0.0,
+   "sell": 0.001
+  },
+  "lot": 10,
+  "participation_cap": 0.1,
+  "price_limit": 0.2,
+  "settlement_lag_sessions": 2
+ },
+ "series": {
+  "SEC_A": {
+   "2026-03-02": [10.0, 10.5, 9.8, 10.2, 1000000.0]
+  },
+  "SEC_B": {
+   "constant": [50.0, 51.0, 49.0, 50.0, 1000000.0]
+  }
+ },
+ "initial": {
+  "cash": 100000.0,
+  "positions": {}
+ },
+ "orders": [
+  {
+   "id": "b",
+   "stock": "SEC_A",
+   "side": "BUY",
+   "signal": "2026-03-01",
+   "amount": 100
+  }
+ ],
+ "expected": {
+  "fills": [],
+  "rejections": [
+   ["b", "unknown rule: COMMISSION"]
+  ]
+ },
+ "base_adaptations": [],
+ "variants": {
+  "default": [],
+  "adapted": ["rule_gate"]
+ },
+ "adapted_variant": "adapted"
+}

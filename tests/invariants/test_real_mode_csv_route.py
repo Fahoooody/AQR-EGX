@@ -24,18 +24,21 @@ def _write(path: Path, header: str, rows: list[str], dataset: str) -> Path:
     path.write_text(header + "\n" + "\n".join(rows) + "\n", encoding="utf-8")
     (path.parent / (path.name + ".provenance.json")).write_text(json.dumps({
         "dataset": dataset, "origin": "REAL", "source_id": "csv:owner", "source_identity": "test-constructed file (mechanics test)",
-        "source_url": None, "retrieved_at": "2026-10-01T18:00:00+03:00", "published_at_policy": "unknown",
+        "source_url": None, "retrieved_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(), "published_at_policy": "unknown",
         "retention_basis": "test", "default_currency": "EGP", "date_format": None, "notes": "not market data"}), encoding="utf-8")
     return path
 
 
-def _sessions(n: int) -> list[date]:
-    d, out = date(2026, 3, 1), []
+def _sessions(n: int, end: date | None = None) -> list[date]:
+    """n Sun–Thu sessions ending at ``end`` (default: today in Cairo, so the data is fresh for the daily lane)."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    d, out = end or datetime.now(ZoneInfo("Africa/Cairo")).date(), []
     while len(out) < n:
         if d.weekday() not in (4, 5):          # Fri/Sat closed in this test calendar
             out.append(d)
-        d += timedelta(days=1)
-    return out
+        d -= timedelta(days=1)
+    return sorted(out)
 
 
 def test_real_mode_csv_route_and_verified_rule_gate(tmp_path):
@@ -75,6 +78,24 @@ def test_real_mode_csv_route_and_verified_rule_gate(tmp_path):
     import_csv(s, _write(tmp_path / "rules2.csv", hdr, ok_rows, "market_rules"))
     r3 = pipeline.run_daily(s, st, force_new_run=True)
     assert not any(f.startswith("COST_RULES_UNKNOWN") for f in r3.report.body["coverage"]["flags"])
-    assert all(c["net_opportunity"] is not None for c in r3.report.body["cards"] if c["forecasts"])
+    assert all(c["forecasts"] for c in r3.report.body["cards"])                 # fresh data -> forecasts exist
+    assert all(c["net_opportunity"] is not None for c in r3.report.body["cards"])
     assert pipeline.verify_report(s, r3.report.report_id, r3.paths["json"]) == []
+    s.close()
+
+
+def test_old_quote_is_stale_against_decision_date_in_real_mode(tmp_path):
+    """A single two-year-old quote must be flagged stale and abstained, never presented as fresh."""
+    st = load_settings(home=tmp_path / "home", mode="real")
+    s = Store.open(st.db_path)
+    import_csv(s, _write(tmp_path / "securities.csv", "security_id,valid_from,valid_to,ticker,isin,name_en,name_ar,issuer_id,sector,currency,status,aliases",
+                         ["T1,2000-01-01,,TSTA,,Test Alpha,,,Banks,EGP,LISTED,"], "securities"))
+    import_csv(s, _write(tmp_path / "prices.csv", "security_ref,date,open,high,low,close,volume,value_traded,trades,currency,unit,published_at",
+                         ["TSTA,2024-07-23,,,,81.20,,,,EGP,EGP,"], "prices"))
+    r = pipeline.run_daily(s, st)
+    body = r.report.body
+    assert any(f.startswith("MARKET_DATA_STALE") for f in body["coverage"]["flags"])
+    card = body["cards"][0]
+    assert card["stale"] and card["action"] == "ABSTAIN" and not card["forecasts"]
+    assert any("calendar_days" in f for f in card["coverage_flags"])
     s.close()

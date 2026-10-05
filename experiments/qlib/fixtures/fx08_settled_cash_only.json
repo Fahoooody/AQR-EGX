@@ -1,0 +1,89 @@
+{
+ "origin": "FIXTURE",
+ "note": "FIXTURE values from the narrow-replay tests; not evidence of real EGX/broker terms",
+ "fixture_id": "FX-08",
+ "title": "Sale proceeds 11,970.00 settle 03-04 (T+2 sessions): buy_early (03-03) gets nothing, buy_late fills 03-04; cash 6,962.50",
+ "source_test": "tests/invariants/test_execution_replay.py::test_buy_funded_only_by_settled_cash",
+ "rules": {
+  "commission": {
+   "rate": 0.001,
+   "min": 2.0
+  },
+  "exchange_fee": 0.0005,
+  "tax": {
+   "buy": 0.0,
+   "sell": 0.001
+  },
+  "lot": 10,
+  "participation_cap": 0.1,
+  "price_limit": 0.2,
+  "settlement_lag_sessions": 2
+ },
+ "series": {
+  "SEC_A": {
+   "2026-03-01": [10.0, 10.2, 9.9, 10.0, 1000000.0],
+   "2026-03-02": [12.0, 12.2, 11.9, 12.0, 1000000.0]
+  },
+  "SEC_B": {
+   "constant": [50.0, 51.0, 49.0, 50.0, 1000000.0]
+  }
+ },
+ "initial": {
+  "cash": 0.0,
+  "positions": {
+   "SEC_A": {
+    "amount": 1000.0,
+    "price": 10.0
+   }
+  }
+ },
+ "orders": [
+  {
+   "id": "sell",
+   "stock": "SEC_A",
+   "side": "SELL",
+   "signal": "2026-03-01",
+   "amount": 1000
+  },
+  {
+   "id": "buy_early",
+   "stock": "SEC_B",
+   "side": "BUY",
+   "signal": "2026-03-02",
+   "amount": 100
+  },
+  {
+   "id": "buy_late",
+   "stock": "SEC_B",
+   "side": "BUY",
+   "signal": "2026-03-03",
+   "amount": 100
+  }
+ ],
+ "expected": {
+  "fills": [
+   ["sell", "2026-03-02", 1000, 12.0, 30.0],
+   ["buy_late", "2026-03-04", 100, 50.0, 7.5]
+  ],
+  "rejections": [
+   ["buy_early", null]
+  ],
+  "final": {
+   "available_cash": 6962.5,
+   "shares": {
+    "SEC_B": 100
+   }
+  }
+ },
+ "base_adaptations": ["driver_eligibility"],
+ "variants": {
+  "default": [],
+  "settle_start_cash": ["settle_start_cash"],
+  "adapted": ["lagged_cash"]
+ },
+ "adapted_variant": "adapted",
+ "driver": {
+  "max_wait": 5,
+  "carry": 0
+ }
+}

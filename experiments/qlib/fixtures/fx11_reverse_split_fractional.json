@@ -1,0 +1,70 @@
+{
+ "origin": "FIXTURE",
+ "note": "FIXTURE values from the narrow-replay tests; not evidence of real EGX/broker terms",
+ "fixture_id": "FX-11",
+ "title": "Same without cash in lieu: 2.5 sh, basis 80.00 kept, FRACTIONAL_SHARES_UNRESOLVED flagged",
+ "source_test": "tests/invariants/test_ledger_book.py::test_reverse_split_fractions_cash_in_lieu_or_flag",
+ "rules": {
+  "note": "no trading",
+  "lot": null,
+  "settlement_lag_sessions": 2
+ },
+ "series": {
+  "SEC_A": {
+   "2026-03-01": [8.0, 9.0, 7.0, 8.0, 1000000.0],
+   "2026-03-02": [8.0, 9.0, 7.0, 8.0, 1000000.0],
+   "2026-03-03": [8.0, 9.0, 7.0, 8.0, 1000000.0],
+   "2026-03-04": [8.0, 9.0, 7.0, 8.0, 1000000.0],
+   "2026-03-05": [8.0, 9.0, 7.0, 8.0, 1000000.0],
+   "2026-03-08": [8.0, 9.0, 7.0, 8.0, 1000000.0],
+   "2026-03-09": [8.0, 9.0, 7.0, 8.0, 1000000.0],
+   "2026-03-10": [8.0, 9.0, 7.0, 8.0, 1000000.0],
+   "2026-03-11": [8.0, 9.0, 7.0, 8.0, 1000000.0],
+   "2026-03-12": [8.0, 9.0, 7.0, 8.0, 1000000.0]
+  },
+  "SEC_B": {
+   "constant": [50.0, 51.0, 49.0, 50.0, 1000000.0]
+  }
+ },
+ "initial": {
+  "cash": 0.0,
+  "positions": {
+   "SEC_A": {
+    "amount": 10.0,
+    "price": 8.0
+   }
+  }
+ },
+ "orders": [],
+ "expected": {
+  "at": {
+   "2026-03-02": {
+    "shares": {
+     "SEC_A": 2.5
+    },
+    "cost_basis": {
+     "SEC_A": 80.0
+    },
+    "warnings": ["FRACTIONAL_SHARES_UNRESOLVED"]
+   }
+  }
+ },
+ "base_adaptations": [],
+ "variants": {
+  "default": [],
+  "adapted": ["basis_ledger", "event_wrapper"]
+ },
+ "adapted_variant": "adapted",
+ "qlib_costs": {
+  "open_cost": 0.0,
+  "close_cost": 0.0,
+  "min_cost": 0.0
+ },
+ "events": [
+  {
+   "type": "split",
+   "date": "2026-03-02",
+   "factor": 0.25
+  }
+ ]
+}

@@ -1,0 +1,9 @@
+{
+ "_label": "FIXTURE scenarios on fixtures/hand_bars.csv; session indices refer to the sorted hand_bars sessions. 'sched' = [session_index, target_weight] breakpoints: decision after that session's close, weight held until the next breakpoint.",
+ "S1_next_session_fill": {"cash": 100000, "codes": ["HFA"], "sched": {"HFA": [[2, 0.5]]}, "adjusted": false},
+ "S2_suspension_skip": {"cash": 100000, "codes": ["HFB", "HFA"], "sched": {"HFB": [[5, 0.5]], "HFA": [[0, 0.0]]}, "adjusted": false},
+ "S3_commission_minimum": {"cash": 100000, "codes": ["HFA"], "sched": {"HFA": [[9, 0.01]]}, "adjusted": false},
+ "S4_settled_cash_only": {"cash": 30000, "codes": ["HFA", "HFC"], "sched": {"HFA": [[0, 0.9], [3, 0.0]], "HFC": [[0, 0.0], [3, 0.9]]}, "adjusted": false},
+ "S5_split_raw_prices": {"cash": 100000, "codes": ["HFC", "HFA"], "sched": {"HFC": [[4, 0.9]], "HFA": [[0, 0.0]]}, "adjusted": false},
+ "S5_split_backadjusted": {"cash": 100000, "codes": ["HFC", "HFA"], "sched": {"HFC": [[4, 0.9]], "HFA": [[0, 0.0]]}, "adjusted": true}
+}
