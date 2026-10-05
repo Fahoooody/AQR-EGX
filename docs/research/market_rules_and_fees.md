@@ -119,7 +119,7 @@ UNKNOWNS: the tool summary's "Dividend Date" is probably the last-entitlement/re
 CONFLICTS / UNKNOWNS
 * What happens after the 50th free trade of the month (presumably standard EGP 2 + 0.1%) is not confirmed.
 * Which exchange/government fees are passed through, whether VAT applies, any minimum per-order fee beyond EGP 2, and whether the EGP 60 custodian charge is annual: not stated in what I could see.
-* **rules.py limitation:** `costs()` computes `max(rate*notional, min)`. Thndr's schedule is additive (`rate*notional + 2`). The CSV carries `"fixed": "2"` as an extra key that the current code ignores, so simulated Thndr commission is understated by EGP 2 per order until `rules.py` adds a fixed component (out of scope for this task). Setting `min` to 2 would be wrong.
+* **rules.py (fixed after this research):** commission is now `rate*notional + fixed`, floored at `min` (`test_fixed_plus_rate_commission_is_additive`), so the CSV's `"fixed": "2"` is applied.
 * thndr.co was not reachable; the live domain appears to be thndr.app.
 
 ---

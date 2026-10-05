@@ -22,6 +22,11 @@ uv run egxlab --mode real daily
 uv run egxlab --mode real fill BUY <security_id> --date 2026-10-04 --qty 100 --price 12.34 --fees 5.20
 uv run egxlab --mode real backup
 scripts\schedule_daily.ps1 -Time 17:30  # optional: Task Scheduler job (daily → backup → checkpoint)
+
+# 4. Research-only data pilot (no holdings, cash or AI key needed): stage, measure coverage, report (all cards abstain)
+uv run egxlab --mode real staging import-pilot --pilot-dir path\to\egx_data_pilot --register-securities
+uv run egxlab --mode real staging coverage --out-json coverage.json --out-csv coverage.csv
+uv run egxlab --mode real daily
 ```
 
 CSV formats and provenance rules: [docs/schemas/csv_import.md](docs/schemas/csv_import.md) and the templates in `templates/`.
@@ -44,7 +49,7 @@ interpretation is missing.
 
 ## Commands
 
-`egxlab env | demo | daily | import | ingest-news | fill | cash | correct | verify | backup | restore | research {list,add,run,judge,approve,retire} | scheduled | outcomes | discover {run,queue} | selfcheck | dashboard`. Use `--help` on any of them.
+`egxlab env | demo | daily | import | ingest-news | fill | cash | correct | verify | backup | restore | research {list,add,run,judge,approve,retire} | scheduled | outcomes | discover {run,queue} | staging {import-pilot,coverage} | rules verify-public | selfcheck | verify-scheduled | dashboard`. Use `--help` on any of them.
 
 ## Verification
 

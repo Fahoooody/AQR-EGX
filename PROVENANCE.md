@@ -14,3 +14,17 @@ LightGBM forecasters have no weights downloaded and were not benchmarked; LightG
 **Licence notes.** PyMuPDF is AGPL-3.0. That is fine for private local use. If this software is ever distributed or offered
 as a network service, replace it or obtain a commercial licence. The vendored Qlib-158 notices are kept, although no
 Qlib-derived module is vendored.
+
+## Data sources staged as RESEARCH_ONLY (milestone 3; not redistributed; mirror is git-ignored)
+
+| Source | Origin in the owner's package | Licence / terms | Integrity | Status |
+|---|---|---|---|---|
+| EGX public beta API (`beta.egx.com.eg/api/bff/egx/market-watch`, `price-volume-points`) | Owner's capture 2026-10-05T13:27Z | Terms not reviewed; no permitted-use record | Raw history JSONs re-hashed (3/3 OK); 5 quote pages not mirrored | RESEARCH_ONLY |
+| Yahoo chart API (`COMI.CA`, `CCAP.CA`, `HRHO.CA`) | Owner's capture 2026-10-05T13:40Z | Yahoo terms; personal research only | JSON sha256 matches the owner's probe (3/3) | RESEARCH_ONLY |
+| Kaggle `mahmoudalrefaey/egx-egyptian-stocks-2021-2026` | zip, publisher update 2026-02-05 | CC0 | zip sha256 `8ca158b0…` matches probe | RESEARCH_ONLY |
+| Kaggle `noureldinomran/egyptian-stock-exchange-egx30` | zip, publisher update 2023-08-10 | CC0 | zip sha256 `da53466b…` matches probe | RESEARCH_ONLY |
+| Kaggle `theahmedrmdan/latest-egx-ipos-ohlcv-data` | zip, publisher update 2026-04-05 | Apache-2.0 | zip sha256 `1e9f1c39…` matches probe | RESEARCH_ONLY |
+
+The Kaggle archives are read in memory with `zipfile`; nothing inside is extracted or executed. Committed test fixtures
+(`tests/fixtures/pilot/`) are a few-row excerpts, documented in their README. Per-file hashes of the mirror are in
+`docs/evidence/pilot_mirror_manifest.json`.

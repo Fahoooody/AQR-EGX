@@ -111,3 +111,34 @@ uv run python scripts/real_sample/run_real_sample.py data/real_sample/bigdata_tr
 uv run egxlab discover run --source git --query microsoft/qlib --live   -> 200, 4 leads; rerun idempotent
 experiments/vibe/reproduce.sh, experiments/qlib/reproduce.sh            -> reproducible evidence packages (run by workers)
 ```
+
+## 2026-10-05: milestone 3 (verification fixes, Windows hardening, data pilot, public rules)
+
+### Model routing
+| Worker | Model requested → verified (transcript `"model"`) | Task | Outcome |
+|---|---|---|---|
+| W-R | `sonnet` → `claude-sonnet-5-5` | Public EGX rules and Thndr fee research | Done. Every primary page fetch was blocked, so all rows are UNVERIFIED |
+| W-M | `sonnet` → `claude-sonnet-5-5` | Mirror the data pilot from Drive | **Failed**: stopped by a safety-classifier false positive after 19 small files, and one base64 transcription was truncated. The lead downloaded the remaining files directly |
+| W-P | `sonnet` → `claude-sonnet-5-5` | `staging/pilot.py` parsers, issues, coverage, CLI, 16 tests | Done. Lead review then found a renderer defect, fixed with a regression test |
+
+The lead (Opus) did the work that changes verification semantics itself: the self-check verdict and kill-evidence
+evaluator, the PowerShell scheduler library and its stub harness, the staging core (schema, calendar, admission policy),
+pipeline integration, and the final review. No Opus worker was needed.
+
+### Token usage (from transcripts via `scripts/usage_report.py`; output tokens are not recorded for workers; no dollar figures)
+| Transcript | Model | Assistant msgs | Cache write | Cache read |
+|---|---|---|---|---|
+| W-R rules research | claude-sonnet-5-5 | 21 | 119,903 | 1,543,749 |
+| W-M Drive mirror (failed) | claude-sonnet-5-5 | 22 | 289,985 | 2,984,266 |
+| W-P pilot parsers | claude-sonnet-5-5 | 18 | 147,637 | 1,874,963 |
+
+Harness notifications (a separate aggregate) reported W-P at 150,219 subagent tokens, 23 tool uses and 7.6 min, and W-R
+at about 121,200 tokens with 52 tool uses. No paid service was activated and no spending limit changed.
+
+### Lead review findings
+- `render.py` reused `r` as the loop variable for research-only reasons, shadowing the report dict. Any real report with
+  a research-only card crashed. The sample report exposed it; it is fixed, and the regression test fails on the old code.
+- The coverage manifest's "best" freshness used the quote snapshot, whose session label is unverified. Per-series and
+  dated-history `sessions_behind` were added, so CCAP and HRHO show the EGX history 2 sessions behind.
+- The worker kept the first of 80 duplicate-session rows in one Kaggle dataset. The rows are counted as rejected; this is
+  an accepted limitation for research-only staging.

@@ -48,5 +48,14 @@ it. The Linux reference run is `docs/evidence/selfcheck_linux_container_2026-10-
 - Paths containing non-ASCII characters (for example Arabic folder names) are untested. Prefer an ASCII path such as `C:\EGXLab`.
 - Locale and timezone: sessions use `Africa/Cairo` explicitly. Windows' own timezone does not change report dates.
 
+## Data pilot on the PC (research only; no holdings, cash or AI key needed)
+```powershell
+uv run egxlab --mode real --home C:\EGXLab\pilot staging import-pilot --pilot-dir C:\Users\mofah\Documents\ChatGPT\AQR\outputs\egx_data_pilot --register-securities
+uv run egxlab --mode real --home C:\EGXLab\pilot staging coverage --out-json coverage.json --out-csv coverage.csv
+uv run egxlab --mode real --home C:\EGXLab\pilot daily
+uv run egxlab rules verify-public --live    # from your network: tries to VERIFY the public rule rows against their primary pages
+```
+Expect every card to abstain with `NOT_ADMITTED` reasons (see `docs/evidence/pilot_real_report/README.md`).
+
 ## After verification: real operation
 See README "REAL mode", then `scripts\schedule_daily.ps1 -Time 17:30 -Mode real`.
