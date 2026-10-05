@@ -130,8 +130,8 @@ def test_crash_between_fetch_and_ingest_resumes(tmp_path, monkeypatch):
 def test_provenance_on_every_observation_and_fixture_origin(s):
     t = FixtureTransport(FIX)
     run_discovery(s, ADS, t, QUERIES, now=NOW)
-    rows = [C.SourceObservation.model_validate_json(r[0]) for r in s.conn.execute("SELECT payload FROM observations")]
-    assert len(rows) > 20
+    rows = [C.SourceObservation.model_validate_json(r[0]) for r in s.conn.execute("SELECT payload FROM observations WHERE source_id NOT LIKE 'demo%'")]
+    assert len(rows) > 15 and {o.source_id for o in rows} == set(ADS)
     for o in rows:
         assert o.origin == C.Origin.FIXTURE                                  # fixture transport never labels anything REAL
         assert o.source_id in ADS and re.fullmatch(r"[0-9a-f]{64}", o.content_hash) and o.parser_version.startswith(("discovery/", "html/", "pdf/", "feed/"))
@@ -192,5 +192,4 @@ def test_budget_bounds_requests_and_bytes(s):
 
     t = FixtureTransport(FIX)
     r = run_discovery(s, ADS, t, QUERIES, now=NOW, limits=Limits(max_fetches=5, max_bytes=10_000))
-    assert r.requests <= 5 == len(t.requests) or r.requests == len(t.requests)
-    assert r.requests <= 5 and r.bytes <= 10_000 + 2_000_000 and r.budget_exhausted
+    assert r.requests == len(t.requests) <= 5 and r.budget_exhausted

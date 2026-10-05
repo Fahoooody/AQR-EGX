@@ -26,8 +26,8 @@ class FetchError(DiscoveryError):
 
 
 class RobotsDisallowed(FetchError):
-    def __init__(self, url: str):
-        super().__init__(url, "robots_disallowed", retriable=False)
+    def __init__(self, url: str, reason: str = "robots_disallowed"):
+        super().__init__(url, reason, retriable=False)
 
 
 class BodyTooLarge(FetchError):

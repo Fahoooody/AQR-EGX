@@ -17,19 +17,19 @@
   "ran": true,
   "command": "-m pytest tests/invariants/test_execution_replay.py tests/invariants/test_ledger_book.py -o addopts= -p no:cacheprovider -v",
   "returncode": 0,
-  "summary": "============================== 12 passed in 1.18s ==============================",
+  "summary": "============================== 12 passed in 0.91s ==============================",
   "tests": [
-   "test_same_session_fill_impossible_next_open_price [",
-   "test_suspension_skipped_partial_fill_and_expired_remainder [",
-   "test_limit_locked_session_blocked_then_partial_sell_exact_cash [",
-   "test_buy_funded_only_by_settled_cash [",
-   "test_monotonic_in_commission_and_participation [",
-   "test_unknown_rules_block_or_are_flagged [",
-   "test_split_dividend_fees_reconcile_to_the_piastre [",
-   "test_settled_cash_only_funds_buys [",
-   "test_settlement_policy_uses_calendar_and_never_assumes_t2 [",
-   "test_reverse_split_fractions_cash_in_lieu_or_flag [",
-   "test_no_shorting_and_negative_cash_flagged [",
+   "test_same_session_fill_impossible_next_open_price PASSED",
+   "test_suspension_skipped_partial_fill_and_expired_remainder PASSED",
+   "test_limit_locked_session_blocked_then_partial_sell_exact_cash PASSED",
+   "test_buy_funded_only_by_settled_cash PASSED",
+   "test_monotonic_in_commission_and_participation PASSED",
+   "test_unknown_rules_block_or_are_flagged PASSED",
+   "test_split_dividend_fees_reconcile_to_the_piastre PASSED",
+   "test_settled_cash_only_funds_buys PASSED",
+   "test_settlement_policy_uses_calendar_and_never_assumes_t2 PASSED",
+   "test_reverse_split_fractions_cash_in_lieu_or_flag PASSED",
+   "test_no_shorting_and_negative_cash_flagged PASSED",
    "test_dividend_entitlement_uses_holders_at_ex_date_open PASSED"
   ],
   "probe_fx16": null
@@ -100,7 +100,7 @@
  "scenarios": [
   {
    "fixture_id": "FX-01",
-   "fixture_file": "fixtures/fx01_*.json",
+   "fixture_file": "fixtures/fx01_next_open_fill.json",
    "title": "Signal after 03-01 close fills at 03-02 open, never 03-01",
    "origin": "FIXTURE",
    "narrow_source_test": "tests/invariants/test_execution_replay.py::test_same_session_fill_impossible_next_open_price",
@@ -192,7 +192,18 @@
     "default": {
      "adaptations": [],
      "match": true,
-     "failing_paths": []
+     "failing_paths": [],
+     "observed_fills": [
+      [
+       "o1",
+       "2026-03-02",
+       100.0,
+       11.0,
+       2.0
+      ]
+     ],
+     "observed_rejections": [],
+     "observed_final_available_cash": 98898.0
     }
    },
    "match_default": true,
@@ -200,12 +211,12 @@
    "classification": "matches by default",
    "narrow_replay": {
     "how": "pytest: expected values are the assertions of the cited test",
-    "test_passes": false
+    "test_passes": true
    }
   },
   {
    "fixture_id": "FX-02",
-   "fixture_file": "fixtures/fx02_*.json",
+   "fixture_file": "fixtures/fx02_commission_min_components.json",
    "title": "Commission 0.1% min 2.00 + exchange fee 0.05% on 1,100.00 = 2.55; cash 98,897.45",
    "origin": "FIXTURE",
    "narrow_source_test": "tests/invariants/test_execution_replay.py::test_same_session_fill_impossible_next_open_price",
@@ -322,14 +333,36 @@
      "failing_paths": [
       "fills[0][4]",
       "final.available_cash"
-     ]
+     ],
+     "observed_fills": [
+      [
+       "o1",
+       "2026-03-02",
+       100.0,
+       11.0,
+       2.0
+      ]
+     ],
+     "observed_rejections": [],
+     "observed_final_available_cash": 98898.0
     },
     "adapted": {
      "adaptations": [
       "cost_components"
      ],
      "match": true,
-     "failing_paths": []
+     "failing_paths": [],
+     "observed_fills": [
+      [
+       "o1",
+       "2026-03-02",
+       100.0,
+       11.0,
+       2.55
+      ]
+     ],
+     "observed_rejections": [],
+     "observed_final_available_cash": 98897.45
     }
    },
    "match_default": false,
@@ -337,12 +370,12 @@
    "classification": "matches after adaptation",
    "narrow_replay": {
     "how": "pytest: expected values are the assertions of the cited test",
-    "test_passes": false
+    "test_passes": true
    }
   },
   {
    "fixture_id": "FX-03",
-   "fixture_file": "fixtures/fx03_*.json",
+   "fixture_file": "fixtures/fx03_close_basis.json",
    "title": "price_basis=close fills at 03-02 close 11.20",
    "origin": "FIXTURE",
    "narrow_source_test": "tests/invariants/test_execution_replay.py::test_same_session_fill_impossible_next_open_price",
@@ -434,7 +467,18 @@
     "default": {
      "adaptations": [],
      "match": true,
-     "failing_paths": []
+     "failing_paths": [],
+     "observed_fills": [
+      [
+       "o1",
+       "2026-03-02",
+       100.0,
+       11.199999809265137,
+       2.0
+      ]
+     ],
+     "observed_rejections": [],
+     "observed_final_available_cash": 98878.00001907349
     }
    },
    "match_default": true,
@@ -442,12 +486,12 @@
    "classification": "matches by default",
    "narrow_replay": {
     "how": "pytest: expected values are the assertions of the cited test",
-    "test_passes": false
+    "test_passes": true
    }
   },
   {
    "fixture_id": "FX-04",
-   "fixture_file": "fixtures/fx04_*.json",
+   "fixture_file": "fixtures/fx04_suspension_cap_expiry.json",
    "title": "BUY 800: 03-02 no bar, 03-03 volume 0, 03-04 cap 10% x 5,055 -> 500 @ 20.00 fee 15.00; remainder 300 expires",
    "origin": "FIXTURE",
    "narrow_source_test": "tests/invariants/test_execution_replay.py::test_suspension_skipped_partial_fill_and_expired_remainder",
@@ -598,7 +642,15 @@
       "rejections[0][1]",
       "final.available_cash",
       "final.shares.SEC_A"
-     ]
+     ],
+     "observed_fills": [],
+     "observed_rejections": [
+      [
+       "o1",
+       "no eligible session within 1 sessions: nothing dealt"
+      ]
+     ],
+     "observed_final_available_cash": 100000.0
     },
     "driver_basic_only": {
      "adaptations": [
@@ -613,7 +665,18 @@
       "rejections",
       "final.available_cash",
       "final.shares.SEC_A"
-     ]
+     ],
+     "observed_fills": [
+      [
+       "o1",
+       "2026-03-03",
+       800.0,
+       19.5,
+       23.4
+      ]
+     ],
+     "observed_rejections": [],
+     "observed_final_available_cash": 84376.6
     },
     "driver_basic+volume_threshold": {
      "adaptations": [
@@ -621,7 +684,23 @@
       "volume_threshold"
      ],
      "match": true,
-     "failing_paths": []
+     "failing_paths": [],
+     "observed_fills": [
+      [
+       "o1",
+       "2026-03-04",
+       500.0,
+       20.0,
+       15.0
+      ]
+     ],
+     "observed_rejections": [
+      [
+       "o1",
+       "expired remainder 300"
+      ]
+     ],
+     "observed_final_available_cash": 89985.0
     },
     "driver_eligibility_only": {
      "adaptations": [
@@ -634,7 +713,18 @@
       "rejections",
       "final.available_cash",
       "final.shares.SEC_A"
-     ]
+     ],
+     "observed_fills": [
+      [
+       "o1",
+       "2026-03-04",
+       800.0,
+       20.0,
+       24.0
+      ]
+     ],
+     "observed_rejections": [],
+     "observed_final_available_cash": 83976.0
     },
     "driver_eligibility+volume_threshold": {
      "adaptations": [
@@ -642,7 +732,23 @@
       "volume_threshold"
      ],
      "match": true,
-     "failing_paths": []
+     "failing_paths": [],
+     "observed_fills": [
+      [
+       "o1",
+       "2026-03-04",
+       500.0,
+       20.0,
+       15.0
+      ]
+     ],
+     "observed_rejections": [
+      [
+       "o1",
+       "expired remainder 300"
+      ]
+     ],
+     "observed_final_available_cash": 89985.0
     },
     "adapted": {
      "adaptations": [
@@ -650,7 +756,23 @@
       "volume_threshold"
      ],
      "match": true,
-     "failing_paths": []
+     "failing_paths": [],
+     "observed_fills": [
+      [
+       "o1",
+       "2026-03-04",
+       500.0,
+       20.0,
+       15.0
+      ]
+     ],
+     "observed_rejections": [
+      [
+       "o1",
+       "expired remainder 300"
+      ]
+     ],
+     "observed_final_available_cash": 89985.0
     }
    },
    "match_default": false,
@@ -658,12 +780,12 @@
    "classification": "matches after adaptation",
    "narrow_replay": {
     "how": "pytest: expected values are the assertions of the cited test",
-    "test_passes": false
+    "test_passes": true
    }
   },
   {
    "fixture_id": "FX-05",
-   "fixture_file": "fixtures/fx05_*.json",
+   "fixture_file": "fixtures/fx05_carry_one_session.json",
    "title": "Same as FX-04 with carry_sessions=1: +200 @ 21.00 fee 6.30 on 03-05; remainder 100 expires",
    "origin": "FIXTURE",
    "narrow_source_test": "tests/invariants/test_execution_replay.py::test_suspension_skipped_partial_fill_and_expired_remainder",
@@ -835,7 +957,15 @@
       "rejections[0][1]",
       "final.available_cash",
       "final.shares.SEC_A"
-     ]
+     ],
+     "observed_fills": [],
+     "observed_rejections": [
+      [
+       "o1",
+       "no eligible session within 1 sessions: nothing dealt"
+      ]
+     ],
+     "observed_final_available_cash": 100000.0
     },
     "driver_basic_only": {
      "adaptations": [
@@ -847,7 +977,18 @@
       "rejections",
       "final.available_cash",
       "final.shares.SEC_A"
-     ]
+     ],
+     "observed_fills": [
+      [
+       "o1",
+       "2026-03-03",
+       800.0,
+       19.5,
+       23.4
+      ]
+     ],
+     "observed_rejections": [],
+     "observed_final_available_cash": 84376.6
     },
     "driver_basic+volume_threshold": {
      "adaptations": [
@@ -855,7 +996,30 @@
       "volume_threshold"
      ],
      "match": true,
-     "failing_paths": []
+     "failing_paths": [],
+     "observed_fills": [
+      [
+       "o1",
+       "2026-03-04",
+       500.0,
+       20.0,
+       15.0
+      ],
+      [
+       "o1",
+       "2026-03-05",
+       200.0,
+       21.0,
+       6.3
+      ]
+     ],
+     "observed_rejections": [
+      [
+       "o1",
+       "expired remainder 100"
+      ]
+     ],
+     "observed_final_available_cash": 85778.7
     },
     "driver_eligibility_only": {
      "adaptations": [
@@ -867,7 +1031,18 @@
       "rejections",
       "final.available_cash",
       "final.shares.SEC_A"
-     ]
+     ],
+     "observed_fills": [
+      [
+       "o1",
+       "2026-03-04",
+       800.0,
+       20.0,
+       24.0
+      ]
+     ],
+     "observed_rejections": [],
+     "observed_final_available_cash": 83976.0
     },
     "driver_eligibility+volume_threshold": {
      "adaptations": [
@@ -875,7 +1050,30 @@
       "volume_threshold"
      ],
      "match": true,
-     "failing_paths": []
+     "failing_paths": [],
+     "observed_fills": [
+      [
+       "o1",
+       "2026-03-04",
+       500.0,
+       20.0,
+       15.0
+      ],
+      [
+       "o1",
+       "2026-03-05",
+       200.0,
+       21.0,
+       6.3
+      ]
+     ],
+     "observed_rejections": [
+      [
+       "o1",
+       "expired remainder 100"
+      ]
+     ],
+     "observed_final_available_cash": 85778.7
     },
     "adapted": {
      "adaptations": [
@@ -883,7 +1081,30 @@
       "volume_threshold"
      ],
      "match": true,
-     "failing_paths": []
+     "failing_paths": [],
+     "observed_fills": [
+      [
+       "o1",
+       "2026-03-04",
+       500.0,
+       20.0,
+       15.0
+      ],
+      [
+       "o1",
+       "2026-03-05",
+       200.0,
+       21.0,
+       6.3
+      ]
+     ],
+     "observed_rejections": [
+      [
+       "o1",
+       "expired remainder 100"
+      ]
+     ],
+     "observed_final_available_cash": 85778.7
     }
    },
    "match_default": false,
@@ -891,12 +1112,12 @@
    "classification": "matches after adaptation",
    "narrow_replay": {
     "how": "pytest: expected values are the assertions of the cited test",
-    "test_passes": false
+    "test_passes": true
    }
   },
   {
    "fixture_id": "FX-06",
-   "fixture_file": "fixtures/fx06_*.json",
+   "fixture_file": "fixtures/fx06_limit_locked_sell.json",
    "title": "SELL 600: 03-02 high==low==16.00 (-20% lock) blocked; 03-03 cap 400 @ 16.50 fee 16.50; remainder 200 expires",
    "origin": "FIXTURE",
    "narrow_source_test": "tests/invariants/test_execution_replay.py::test_limit_locked_session_blocked_then_partial_sell_exact_cash",
@@ -1073,7 +1294,18 @@
       "rejections",
       "final.available_cash",
       "final.shares.SEC_A"
-     ]
+     ],
+     "observed_fills": [
+      [
+       "s1",
+       "2026-03-02",
+       600.0,
+       16.0,
+       24.0
+      ]
+     ],
+     "observed_rejections": [],
+     "observed_final_available_cash": 10576.0
     },
     "driver_basic+volume_threshold": {
      "adaptations": [
@@ -1089,7 +1321,23 @@
       "rejections[0][1]",
       "final.available_cash",
       "final.shares.SEC_A"
-     ]
+     ],
+     "observed_fills": [
+      [
+       "s1",
+       "2026-03-02",
+       500.0,
+       16.0,
+       20.0
+      ]
+     ],
+     "observed_rejections": [
+      [
+       "s1",
+       "expired remainder 100"
+      ]
+     ],
+     "observed_final_available_cash": 8980.0
     },
     "adapted": {
      "adaptations": [
@@ -1098,7 +1346,23 @@
       "limit_threshold"
      ],
      "match": true,
-     "failing_paths": []
+     "failing_paths": [],
+     "observed_fills": [
+      [
+       "s1",
+       "2026-03-03",
+       400.0,
+       16.5,
+       16.5
+      ]
+     ],
+     "observed_rejections": [
+      [
+       "s1",
+       "expired remainder 200"
+      ]
+     ],
+     "observed_final_available_cash": 7583.5
     }
    },
    "match_default": false,
@@ -1106,12 +1370,12 @@
    "classification": "matches after adaptation",
    "narrow_replay": {
     "how": "pytest: expected values are the assertions of the cited test",
-    "test_passes": false
+    "test_passes": true
    }
   },
   {
    "fixture_id": "FX-07",
-   "fixture_file": "fixtures/fx07_*.json",
+   "fixture_file": "fixtures/fx07_ledger_basis_pending.json",
    "title": "State at 03-04 after the FX-06 sell: basis 9,000.00, realized 583.50, proceeds 6,583.50 pending to 03-05, available cash 1,000.00",
    "origin": "FIXTURE",
    "narrow_source_test": "tests/invariants/test_execution_replay.py::test_limit_locked_session_blocked_then_partial_sell_exact_cash",
@@ -1305,7 +1569,23 @@
       "at.2026-03-04.realized_pnl",
       "at.2026-03-04.pending_in",
       "at.2026-03-04.available_cash"
-     ]
+     ],
+     "observed_fills": [
+      [
+       "s1",
+       "2026-03-03",
+       400.0,
+       16.5,
+       16.5
+      ]
+     ],
+     "observed_rejections": [
+      [
+       "s1",
+       "expired remainder 200"
+      ]
+     ],
+     "observed_final_available_cash": 7583.5
     },
     "lagged_cash_only": {
      "adaptations": [
@@ -1318,7 +1598,23 @@
      "failing_paths": [
       "at.2026-03-04.cost_basis.SEC_A",
       "at.2026-03-04.realized_pnl"
-     ]
+     ],
+     "observed_fills": [
+      [
+       "s1",
+       "2026-03-03",
+       400.0,
+       16.5,
+       16.5
+      ]
+     ],
+     "observed_rejections": [
+      [
+       "s1",
+       "expired remainder 200"
+      ]
+     ],
+     "observed_final_available_cash": 7583.5
     },
     "adapted": {
      "adaptations": [
@@ -1329,7 +1625,23 @@
       "basis_ledger"
      ],
      "match": true,
-     "failing_paths": []
+     "failing_paths": [],
+     "observed_fills": [
+      [
+       "s1",
+       "2026-03-03",
+       400.0,
+       16.5,
+       16.5
+      ]
+     ],
+     "observed_rejections": [
+      [
+       "s1",
+       "expired remainder 200"
+      ]
+     ],
+     "observed_final_available_cash": 7583.5
     }
    },
    "match_default": false,
@@ -1337,12 +1649,12 @@
    "classification": "matches after adaptation",
    "narrow_replay": {
     "how": "pytest: expected values are the assertions of the cited test",
-    "test_passes": false
+    "test_passes": true
    }
   },
   {
    "fixture_id": "FX-08",
-   "fixture_file": "fixtures/fx08_*.json",
+   "fixture_file": "fixtures/fx08_settled_cash_only.json",
    "title": "Sale proceeds 11,970.00 settle 03-04 (T+2 sessions): buy_early (03-03) gets nothing, buy_late fills 03-04; cash 6,962.50",
    "origin": "FIXTURE",
    "narrow_source_test": "tests/invariants/test_execution_replay.py::test_buy_funded_only_by_settled_cash",
@@ -1559,7 +1871,32 @@
       "rejections",
       "final.available_cash",
       "final.shares.SEC_B"
-     ]
+     ],
+     "observed_fills": [
+      [
+       "sell",
+       "2026-03-02",
+       1000.0,
+       12.0,
+       30.0
+      ],
+      [
+       "buy_early",
+       "2026-03-03",
+       100.0,
+       50.0,
+       7.5
+      ],
+      [
+       "buy_late",
+       "2026-03-04",
+       100.0,
+       50.0,
+       7.5
+      ]
+     ],
+     "observed_rejections": [],
+     "observed_final_available_cash": 1955.0
     },
     "settle_start_cash": {
      "adaptations": [
@@ -1571,14 +1908,62 @@
       "rejections",
       "final.available_cash",
       "final.shares.SEC_B"
-     ]
+     ],
+     "observed_fills": [
+      [
+       "sell",
+       "2026-03-02",
+       1000.0,
+       12.0,
+       30.0
+      ],
+      [
+       "buy_early",
+       "2026-03-03",
+       100.0,
+       50.0,
+       7.5
+      ],
+      [
+       "buy_late",
+       "2026-03-04",
+       100.0,
+       50.0,
+       7.5
+      ]
+     ],
+     "observed_rejections": [],
+     "observed_final_available_cash": 1955.0
     },
     "adapted": {
      "adaptations": [
       "lagged_cash"
      ],
      "match": true,
-     "failing_paths": []
+     "failing_paths": [],
+     "observed_fills": [
+      [
+       "sell",
+       "2026-03-02",
+       1000.0,
+       12.0,
+       30.0
+      ],
+      [
+       "buy_late",
+       "2026-03-04",
+       100.0,
+       50.0,
+       7.5
+      ]
+     ],
+     "observed_rejections": [
+      [
+       "buy_early",
+       "no eligible session within 1 sessions: nothing dealt"
+      ]
+     ],
+     "observed_final_available_cash": 6962.5
     },
     "lagged_cash+driver_basic(max_wait=5)": {
      "adaptations": [
@@ -1591,7 +1976,32 @@
       "rejections",
       "final.available_cash",
       "final.shares.SEC_B"
-     ]
+     ],
+     "observed_fills": [
+      [
+       "sell",
+       "2026-03-02",
+       1000.0,
+       12.0,
+       30.0
+      ],
+      [
+       "buy_early",
+       "2026-03-04",
+       100.0,
+       50.0,
+       7.5
+      ],
+      [
+       "buy_late",
+       "2026-03-04",
+       100.0,
+       50.0,
+       7.5
+      ]
+     ],
+     "observed_rejections": [],
+     "observed_final_available_cash": 1955.0
     },
     "lagged_cash+driver_eligibility": {
      "adaptations": [
@@ -1599,7 +2009,30 @@
       "driver_eligibility"
      ],
      "match": true,
-     "failing_paths": []
+     "failing_paths": [],
+     "observed_fills": [
+      [
+       "sell",
+       "2026-03-02",
+       1000.0,
+       12.0,
+       30.0
+      ],
+      [
+       "buy_late",
+       "2026-03-04",
+       100.0,
+       50.0,
+       7.5
+      ]
+     ],
+     "observed_rejections": [
+      [
+       "buy_early",
+       "expired remainder 100"
+      ]
+     ],
+     "observed_final_available_cash": 6962.5
     }
    },
    "match_default": false,
@@ -1607,12 +2040,12 @@
    "classification": "matches after adaptation",
    "narrow_replay": {
     "how": "pytest: expected values are the assertions of the cited test",
-    "test_passes": false
+    "test_passes": true
    }
   },
   {
    "fixture_id": "FX-09",
-   "fixture_file": "fixtures/fx09_*.json",
+   "fixture_file": "fixtures/fx09_split_dividend_fees.json",
    "title": "Buy 100 @150 fee 15.60; 2-for-1 split ex 03-05; dividend 1.25 ex 03-08 paid 03-10; sell 50 @80 fee 4.20; custody fee 10.00 (fees reproduced by contrived rates 0.00104/0.00105)",
    "origin": "FIXTURE",
    "narrow_source_test": "tests/invariants/test_ledger_book.py::test_split_dividend_fees_reconcile_to_the_piastre",
@@ -2062,7 +2495,25 @@
       "at.2026-03-11.pending_in",
       "at.2026-03-11.equity",
       "at.2026-03-11.shares.SEC_A"
-     ]
+     ],
+     "observed_fills": [
+      [
+       "buy",
+       "2026-03-02",
+       100.0,
+       150.0,
+       15.6
+      ],
+      [
+       "sell",
+       "2026-03-09",
+       50.0,
+       80.0,
+       4.2
+      ]
+     ],
+     "observed_rejections": [],
+     "observed_final_available_cash": 8980.2
     },
     "lagged_cash+basis_ledger": {
      "adaptations": [
@@ -2085,7 +2536,25 @@
       "at.2026-03-11.available_cash",
       "at.2026-03-11.equity",
       "at.2026-03-11.shares.SEC_A"
-     ]
+     ],
+     "observed_fills": [
+      [
+       "buy",
+       "2026-03-02",
+       100.0,
+       150.0,
+       15.6
+      ],
+      [
+       "sell",
+       "2026-03-09",
+       50.0,
+       80.0,
+       4.2
+      ]
+     ],
+     "observed_rejections": [],
+     "observed_final_available_cash": 8980.2
     },
     "adapted": {
      "adaptations": [
@@ -2094,7 +2563,25 @@
       "event_wrapper"
      ],
      "match": true,
-     "failing_paths": []
+     "failing_paths": [],
+     "observed_fills": [
+      [
+       "buy",
+       "2026-03-02",
+       100.0,
+       150.0,
+       15.6
+      ],
+      [
+       "sell",
+       "2026-03-09",
+       50.0,
+       80.0,
+       4.2
+      ]
+     ],
+     "observed_rejections": [],
+     "observed_final_available_cash": 9220.2
     }
    },
    "match_default": false,
@@ -2102,12 +2589,12 @@
    "classification": "matches after adaptation",
    "narrow_replay": {
     "how": "pytest: expected values are the assertions of the cited test",
-    "test_passes": false
+    "test_passes": true
    }
   },
   {
    "fixture_id": "FX-10",
-   "fixture_file": "fixtures/fx10_*.json",
+   "fixture_file": "fixtures/fx10_reverse_split_cash_in_lieu.json",
    "title": "10 sh @8.00, 1-for-4 reverse split, cash in lieu 18.00: 2 sh, basis 64.00, realized 2.00, cash +18.00",
    "origin": "FIXTURE",
    "narrow_source_test": "tests/invariants/test_ledger_book.py::test_reverse_split_fractions_cash_in_lieu_or_flag",
@@ -2273,7 +2760,10 @@
       "at.2026-03-02.avg_cost.SEC_A",
       "at.2026-03-02.realized_pnl",
       "at.2026-03-02.available_cash"
-     ]
+     ],
+     "observed_fills": [],
+     "observed_rejections": [],
+     "observed_final_available_cash": 0.0
     },
     "adapted": {
      "adaptations": [
@@ -2281,7 +2771,10 @@
       "event_wrapper"
      ],
      "match": true,
-     "failing_paths": []
+     "failing_paths": [],
+     "observed_fills": [],
+     "observed_rejections": [],
+     "observed_final_available_cash": 18.0
     }
    },
    "match_default": false,
@@ -2289,12 +2782,12 @@
    "classification": "matches after adaptation",
    "narrow_replay": {
     "how": "pytest: expected values are the assertions of the cited test",
-    "test_passes": false
+    "test_passes": true
    }
   },
   {
    "fixture_id": "FX-11",
-   "fixture_file": "fixtures/fx11_*.json",
+   "fixture_file": "fixtures/fx11_reverse_split_fractional.json",
    "title": "Same without cash in lieu: 2.5 sh, basis 80.00 kept, FRACTIONAL_SHARES_UNRESOLVED flagged",
    "origin": "FIXTURE",
    "narrow_source_test": "tests/invariants/test_ledger_book.py::test_reverse_split_fractions_cash_in_lieu_or_flag",
@@ -2450,7 +2943,10 @@
       "at.2026-03-02.shares.SEC_A",
       "at.2026-03-02.cost_basis.SEC_A",
       "at.2026-03-02.warnings"
-     ]
+     ],
+     "observed_fills": [],
+     "observed_rejections": [],
+     "observed_final_available_cash": 0.0
     },
     "adapted": {
      "adaptations": [
@@ -2458,7 +2954,10 @@
       "event_wrapper"
      ],
      "match": true,
-     "failing_paths": []
+     "failing_paths": [],
+     "observed_fills": [],
+     "observed_rejections": [],
+     "observed_final_available_cash": 0.0
     }
    },
    "match_default": false,
@@ -2466,12 +2965,12 @@
    "classification": "matches after adaptation",
    "narrow_replay": {
     "how": "pytest: expected values are the assertions of the cited test",
-    "test_passes": false
+    "test_passes": true
    }
   },
   {
    "fixture_id": "FX-12",
-   "fixture_file": "fixtures/fx12_*.json",
+   "fixture_file": "fixtures/fx12_unknown_rule_blocks.json",
    "title": "COMMISSION rule unknown: the order must be rejected 'unknown rule: COMMISSION', nothing fills at invented costs",
    "origin": "FIXTURE",
    "narrow_source_test": "tests/invariants/test_execution_replay.py::test_unknown_rules_block_or_are_flagged",
@@ -2588,14 +3087,33 @@
      "failing_paths": [
       "fills",
       "rejections"
-     ]
+     ],
+     "observed_fills": [
+      [
+       "b",
+       "2026-03-02",
+       100.0,
+       10.0,
+       5.0
+      ]
+     ],
+     "observed_rejections": [],
+     "observed_final_available_cash": 98995.0
     },
     "adapted": {
      "adaptations": [
       "rule_gate"
      ],
      "match": true,
-     "failing_paths": []
+     "failing_paths": [],
+     "observed_fills": [],
+     "observed_rejections": [
+      [
+       "b",
+       "unknown rule: COMMISSION"
+      ]
+     ],
+     "observed_final_available_cash": 100000.0
     }
    },
    "match_default": false,
@@ -2603,12 +3121,12 @@
    "classification": "matches after adaptation",
    "narrow_replay": {
     "how": "pytest: expected values are the assertions of the cited test",
-    "test_passes": false
+    "test_passes": true
    }
   },
   {
    "fixture_id": "FX-13a",
-   "fixture_file": "fixtures/fx13a_*.json",
+   "fixture_file": "fixtures/fx13a_cash_limited_buy_a.json",
    "title": "Cash 10,000.00 limits a target-value BUY (hand-converted to 10,000 sh) at commission 0.001: 990 sh, cash 85.15",
    "origin": "FIXTURE",
    "narrow_source_test": "tests/invariants/test_execution_replay.py::test_monotonic_in_commission_and_participation",
@@ -2716,7 +3234,23 @@
     "default": {
      "adaptations": [],
      "match": true,
-     "failing_paths": []
+     "failing_paths": [],
+     "observed_fills": [
+      [
+       "b",
+       "2026-03-02",
+       990.0,
+       10.0,
+       14.85
+      ]
+     ],
+     "observed_rejections": [
+      [
+       "b",
+       "expired remainder 9010"
+      ]
+     ],
+     "observed_final_available_cash": 85.14999999999964
     }
    },
    "match_default": true,
@@ -2724,12 +3258,12 @@
    "classification": "matches by default",
    "narrow_replay": {
     "how": "pytest: expected values are the assertions of the cited test",
-    "test_passes": false
+    "test_passes": true
    }
   },
   {
    "fixture_id": "FX-13b",
-   "fixture_file": "fixtures/fx13b_*.json",
+   "fixture_file": "fixtures/fx13b_cash_limited_buy_b.json",
    "title": "Cash 10,000.00 limits a target-value BUY (hand-converted to 10,000 sh) at commission 0.01: 980 sh, cash 97.1",
    "origin": "FIXTURE",
    "narrow_source_test": "tests/invariants/test_execution_replay.py::test_monotonic_in_commission_and_participation",
@@ -2837,7 +3371,23 @@
     "default": {
      "adaptations": [],
      "match": true,
-     "failing_paths": []
+     "failing_paths": [],
+     "observed_fills": [
+      [
+       "b",
+       "2026-03-02",
+       980.0,
+       10.0,
+       102.9
+      ]
+     ],
+     "observed_rejections": [
+      [
+       "b",
+       "expired remainder 9020"
+      ]
+     ],
+     "observed_final_available_cash": 97.10000000000036
     }
    },
    "match_default": true,
@@ -2845,12 +3395,12 @@
    "classification": "matches by default",
    "narrow_replay": {
     "how": "pytest: expected values are the assertions of the cited test",
-    "test_passes": false
+    "test_passes": true
    }
   },
   {
    "fixture_id": "FX-14",
-   "fixture_file": "fixtures/fx14_*.json",
+   "fixture_file": "fixtures/fx14_unknown_settlement.json",
    "title": "Settlement lag unknown: SELL 100 @10.00 fee 3.50 fills, proceeds 996.50 are 'unknown settlement' and never available (no T+2 assumed)",
    "origin": "FIXTURE",
    "narrow_source_test": "tests/invariants/test_execution_replay.py::test_unknown_rules_block_or_are_flagged",
@@ -2976,7 +3526,18 @@
       "fills[0][4]",
       "final.unknown_settlement_in",
       "final.available_cash"
-     ]
+     ],
+     "observed_fills": [
+      [
+       "s",
+       "2026-03-02",
+       100.0,
+       10.0,
+       2.5
+      ]
+     ],
+     "observed_rejections": [],
+     "observed_final_available_cash": 997.5
     },
     "lagged_cash_only": {
      "adaptations": [
@@ -2986,7 +3547,18 @@
      "failing_paths": [
       "fills[0][4]",
       "final.unknown_settlement_in"
-     ]
+     ],
+     "observed_fills": [
+      [
+       "s",
+       "2026-03-02",
+       100.0,
+       10.0,
+       2.5
+      ]
+     ],
+     "observed_rejections": [],
+     "observed_final_available_cash": 0.0
     },
     "adapted": {
      "adaptations": [
@@ -2994,7 +3566,18 @@
       "cost_components"
      ],
      "match": true,
-     "failing_paths": []
+     "failing_paths": [],
+     "observed_fills": [
+      [
+       "s",
+       "2026-03-02",
+       100.0,
+       10.0,
+       3.5
+      ]
+     ],
+     "observed_rejections": [],
+     "observed_final_available_cash": 0.0
     }
    },
    "match_default": false,
@@ -3002,12 +3585,12 @@
    "classification": "matches after adaptation",
    "narrow_replay": {
     "how": "pytest: expected values are the assertions of the cited test",
-    "test_passes": false
+    "test_passes": true
    }
   },
   {
    "fixture_id": "FX-15",
-   "fixture_file": "fixtures/fx15_*.json",
+   "fixture_file": "fixtures/fx15_unknown_participation_cap.json",
    "title": "MAX_PARTICIPATION unknown: rejected, never unlimited",
    "origin": "FIXTURE",
    "narrow_source_test": "tests/invariants/test_execution_replay.py::test_unknown_rules_block_or_are_flagged",
@@ -3127,14 +3710,33 @@
      "failing_paths": [
       "fills",
       "rejections"
-     ]
+     ],
+     "observed_fills": [
+      [
+       "b",
+       "2026-03-02",
+       100.0,
+       10.0,
+       2.0
+      ]
+     ],
+     "observed_rejections": [],
+     "observed_final_available_cash": 98998.0
     },
     "adapted": {
      "adaptations": [
       "rule_gate"
      ],
      "match": true,
-     "failing_paths": []
+     "failing_paths": [],
+     "observed_fills": [],
+     "observed_rejections": [
+      [
+       "b",
+       "unknown rule: MAX_PARTICIPATION"
+      ]
+     ],
+     "observed_final_available_cash": 100000.0
     }
    },
    "match_default": false,
@@ -3142,12 +3744,12 @@
    "classification": "matches after adaptation",
    "narrow_replay": {
     "how": "pytest: expected values are the assertions of the cited test",
-    "test_passes": false
+    "test_passes": true
    }
   },
   {
    "fixture_id": "FX-16",
-   "fixture_file": "fixtures/fx16_*.json",
+   "fixture_file": "fixtures/fx16_cash_boundary_component_costs.json",
    "title": "Cash 902.00, BUY 100 @10.00: 90 sh would cost 902.45 (commission min 2.00 + exchange 0.45) so only 80 sh fit: fee 2.40, cash 99.60",
    "origin": "FIXTURE",
    "narrow_source_test": "DERIVED (no existing narrow test): expected hand-calculated and cross-checked by running the narrow replay (narrow_probe.py)",
@@ -3294,7 +3896,23 @@
       "fills[0][4]",
       "final.available_cash",
       "final.shares.SEC_A"
-     ]
+     ],
+     "observed_fills": [
+      [
+       "b",
+       "2026-03-02",
+       90.0,
+       10.0,
+       2.0
+      ]
+     ],
+     "observed_rejections": [
+      [
+       "b",
+       "expired remainder 10"
+      ]
+     ],
+     "observed_final_available_cash": 0.0
     },
     "cost_components": {
      "adaptations": [
@@ -3306,7 +3924,23 @@
       "fills[0][4]",
       "final.available_cash",
       "final.shares.SEC_A"
-     ]
+     ],
+     "observed_fills": [
+      [
+       "b",
+       "2026-03-02",
+       90.0,
+       10.0,
+       2.45
+      ]
+     ],
+     "observed_rejections": [
+      [
+       "b",
+       "expired remainder 10"
+      ]
+     ],
+     "observed_final_available_cash": -0.4500000000000455
     },
     "adapted": {
      "adaptations": [
@@ -3314,7 +3948,23 @@
       "cash_clip"
      ],
      "match": true,
-     "failing_paths": []
+     "failing_paths": [],
+     "observed_fills": [
+      [
+       "b",
+       "2026-03-02",
+       80.0,
+       10.0,
+       2.4
+      ]
+     ],
+     "observed_rejections": [
+      [
+       "b",
+       "expired remainder 20"
+      ]
+     ],
+     "observed_final_available_cash": 99.60000000000002
     }
    },
    "match_default": false,

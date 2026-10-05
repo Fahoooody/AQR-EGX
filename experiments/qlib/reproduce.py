@@ -508,7 +508,9 @@ def narrow_replay_run() -> dict:
 
 def main() -> int:
     tmp: list[Path] = []
-    fixtures = [json.loads(p.read_text()) for p in sorted(FIX.glob("fx*.json"))]
+    paths = sorted(FIX.glob("fx*.json"))
+    fixtures = [json.loads(p.read_text()) for p in paths]
+    fname = {f["fixture_id"]: p.name for f, p in zip(fixtures, paths)}
     out = []
     for fx in fixtures:
         variants = {}
@@ -523,7 +525,7 @@ def main() -> int:
         d, a = variants["default"], variants[fx["adapted_variant"]]
         extra = [n for n in a["adaptations"] if n not in fx.get("base_adaptations", [])]
         out.append(dict(
-            fixture_id=fx["fixture_id"], fixture_file=f"fixtures/{fx['fixture_id'].lower().replace('-', '')}_*.json", title=fx["title"],
+            fixture_id=fx["fixture_id"], fixture_file=f"fixtures/{fname[fx['fixture_id']]}", title=fx["title"],
             origin=fx["origin"], narrow_source_test=fx["source_test"], expected=fx["expected"],
             base_adaptations=fx.get("base_adaptations", []),
             qlib_default=dict(config=dict(adaptations=d["adaptations"]), exchange_kwargs=d["exchange_kwargs"],
@@ -532,7 +534,9 @@ def main() -> int:
                               loc_total=sum(a["adaptation_loc"][n] for n in extra),
                               description={n: ADAPT_DESC[n][1] for n in extra}, exchange_class=a["exchange_class"], position_class=a["position_class"],
                               driver=a["driver"], observed=a["observed"], match=a["match"], mismatches=a["mismatches"]),
-            variants={k: dict(adaptations=v["adaptations"], match=v["match"], failing_paths=[m["path"] for m in v["mismatches"]]) for k, v in variants.items()},
+            variants={k: dict(adaptations=v["adaptations"], match=v["match"], failing_paths=[m["path"] for m in v["mismatches"]],
+                              observed_fills=v["observed"]["fills"], observed_rejections=v["observed"]["rejections"],
+                              observed_final_available_cash=v["observed"]["final"]["available_cash"]) for k, v in variants.items()},
             match_default=d["match"], match_adapted=a["match"],
             classification=classify(d["match"], a["match"], extra)))
     fx1 = next(f for f in fixtures if f["fixture_id"] == "FX-01")

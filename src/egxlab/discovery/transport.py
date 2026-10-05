@@ -60,6 +60,7 @@ class HttpTransport:
         self._client = client or httpx.Client(timeout=httpx.Timeout(timeout), follow_redirects=True, max_redirects=5)
         self._last: dict[str, float] = {}
         self._robots: dict[str, urllib.robotparser.RobotFileParser | None] = {}   # None = robots unavailable -> disallow
+        self._robots_err: dict[str, str] = {}
 
     def close(self) -> None:
         self._client.close()
@@ -89,14 +90,16 @@ class HttpTransport:
                 r = self._client.get(f"{origin}/robots.txt", headers={"User-Agent": self.user_agent})
                 if r.status_code >= 500:
                     rp = None                                   # RFC 9309: server error -> assume disallow
+                    self._robots_err[origin] = f"robots_unavailable: HTTP {r.status_code} for robots.txt"
                 else:
                     rp = urllib.robotparser.RobotFileParser()
                     if 400 <= r.status_code < 500:
                         rp.parse([])                           # no robots.txt -> allowed
                     else:
                         rp.parse(r.text.splitlines())
-            except httpx.HTTPError:
+            except httpx.HTTPError as e:
                 rp = None                                       # unreachable -> conservative
+                self._robots_err[origin] = f"robots_unavailable: {type(e).__name__}: {e}"
             self._robots[origin] = rp
         rp = self._robots[origin]
         return rp is not None and rp.can_fetch(self.user_agent, url)
@@ -119,7 +122,8 @@ class HttpTransport:
             max_bytes: int | None = None) -> FetchResult:
         limit = max_bytes or self.max_bytes
         if respect_robots and not self._robots_ok(url):
-            raise RobotsDisallowed(url)
+            p = urlsplit(url)
+            raise RobotsDisallowed(url, self._robots_err.get(f"{p.scheme}://{p.netloc}", "robots_disallowed"))
         t0 = self._mono()
         host = urlsplit(url).netloc
         attempt = 0

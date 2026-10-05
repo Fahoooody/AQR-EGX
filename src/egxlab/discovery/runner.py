@@ -40,7 +40,7 @@ def _obs_with(obs: C.SourceObservation, **kw) -> C.SourceObservation:
 
 def _discovery_observation(res: FetchResult, a: BaseAdapter, origin: C.Origin, query: str) -> C.SourceObservation:
     obs = make_observation(res.body, kind="discovery", origin=origin, source_id=a.source_id, source_identity=a.source_identity, fetched_at=res.fetched_at,
-                           parser_version=a.parser_version, source_url=res.final_url, retention_basis=a.retention_basis, discriminator=res.requested_url,
+                           parser_version=a.parser_version, source_url=res.final_url, retention_basis=a.retention_basis, discriminator=f"{origin.value}|{res.requested_url}",
                            notes=f"discovery listing for query {query!r}; publication time not stated for the listing as a whole")
     return _obs_with(obs, response_status=res.status)
 
