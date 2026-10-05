@@ -218,6 +218,57 @@ def cmd_research(a):
         s.close()
 
 
+def cmd_scheduled(a):
+    """What the OS scheduler runs after the close: daily report (idempotent) → coherent backup → checkpoint."""
+    from egxlab import pipeline
+    from egxlab.db.store import WriterLocked
+    from egxlab.ops import backup
+
+    st = _settings(a)
+    try:
+        s = _store(st)
+    except WriterLocked as e:
+        sys.exit(f"another writer is active, retry later: {e}")
+    try:
+        r = pipeline.run_daily(s, st)
+    finally:
+        s.close()
+    res = backup.snapshot(st.home, st.db_path.name, st.backups_dir, label="scheduled")
+    cp = backup.checkpoint(st.db_path, st.home / "checkpoints.jsonl", note=f"after {r.report.report_id}")
+    problems = backup.check_against_checkpoints(st.db_path, st.home / "checkpoints.jsonl")
+    print(json.dumps({"report": r.report.report_id, "status": r.status, "reused": r.reused, "backup": str(res.path),
+                      "restic": res.restic, "checkpoint_seq": cp["seq"], "checkpoint_problems": problems}, indent=2))
+
+
+def cmd_outcomes(a):
+    """Matured forward forecasts: interval coverage and pinball loss per model and horizon."""
+    import pandas as pd
+
+    from egxlab.marketdata import bars_asof
+    from egxlab.pipeline import origins_for
+    from egxlab.research.scoring import evaluate_mature
+
+    st = _settings(a)
+    s = _store(st)
+    try:
+        allowed = origins_for(st.mode)
+        bars = bars_asof(s, origins=sorted(allowed, key=lambda o: o.value))
+        if bars.empty:
+            sys.exit("no price data")
+        panel = bars.pivot(index="session", columns="security_id", values="close").sort_index()
+        cal = list(panel.index)
+        fcs = [f for f in s.query(C.ForecastDistribution) if f.origin in allowed]
+        rows = []
+        for (m, h) in sorted({(f.model_id, f.horizon_sessions) for f in fcs}):
+            res = evaluate_mature([f for f in fcs if f.model_id == m and f.horizon_sessions == h], panel, cal[-1], sessions=cal)
+            rows.append({"model": m, "h": h, **res.counts, "coverage_90": res.coverage_90.get("coverage"),
+                         "coverage_50": res.coverage_50.get("coverage"), "crps": res.crps_mean})
+        print(pd.DataFrame(rows).to_string(index=False))
+        print("Overlapping daily forecasts are dependent: effective outcomes ~ n_scored / h.")
+    finally:
+        s.close()
+
+
 def cmd_dashboard(a):
     st = _settings(a)
     app = ROOT / "src" / "egxlab" / "ui" / "app.py"
@@ -310,6 +361,8 @@ def main(argv: list[str] | None = None) -> None:
     d.add_argument("--owner")
     d.add_argument("--statement")
     d.set_defaults(fn=cmd_research)
+    sub.add_parser("scheduled", help="daily run + backup + checkpoint (for Task Scheduler)").set_defaults(fn=cmd_scheduled)
+    sub.add_parser("outcomes", help="score matured forward forecasts").set_defaults(fn=cmd_outcomes)
     d = sub.add_parser("dashboard", help="start the local Streamlit dashboard (127.0.0.1)")
     d.set_defaults(fn=cmd_dashboard)
     a = p.parse_args(argv)

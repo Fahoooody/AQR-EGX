@@ -206,3 +206,58 @@ def judge_packet(provider: Provider, budget: RunBudget, packet_json: str, gates_
         data = {**data, "recommendation": "oppose_promotion", "concerns": ["numerical gates failed; judge cannot override"] + data.get("concerns", [])}
         flags.append("JUDGE_OVERRIDE_BLOCKED")
     return RoleOutcome(role, "MOCK" if is_mock else "OK", data, flags)
+
+
+HYPOTHESIS_SCHEMA: dict[str, Any] = {
+    "type": "object", "additionalProperties": False, "required": ["hypotheses"],
+    "properties": {"hypotheses": {"type": "array", "items": {
+        "type": "object", "additionalProperties": False,
+        "required": ["family", "title", "source_span_ids", "rationale", "expr", "horizon_sessions", "failure_conditions"],
+        "properties": {
+            "family": {"type": "string"}, "title": {"type": "string"},
+            "source_span_ids": {"type": "array", "items": {"type": "string"}},
+            "rationale": {"type": "string"}, "expr": {"type": "object"},
+            "horizon_sessions": {"type": "integer"}, "failure_conditions": {"type": "string"},
+        }}}},
+}
+
+
+def propose_hypotheses(provider: Provider, budget: RunBudget, sources: list[EvidenceSpan], *, created_at: datetime,
+                       origin: Any, trial_budget: int = 6, max_items: int = 5) -> RoleOutcome:
+    """Strategy Researcher: turn sourced ideas into frozen, declarative Hypothesis specs.
+
+    The model never sees evaluation outcomes. Every proposal must cite a provided source and
+    pass the declarative factor validator; anything else is rejected and kept for the record.
+    """
+    from egxlab import contracts as C
+    from egxlab.contracts import content_hash
+    from egxlab.features.spec import validate_expr
+
+    role = "Strategy Researcher"
+    user = ("Propose at most %d precise, testable equity factor hypotheses from these sources. Express each signal ONLY "
+            "as a JSON expression tree of the whitelisted operators (fields close/open/high/low/volume/value_traded; ops "
+            "ts_mean, ts_std, ts_log_return, ts_lag, ts_rank, cs_rank, cs_zscore, add, sub, mul, div, neg, log, abs).\n%s"
+            % (max_items, _packet_text(sources)))
+    data, flags, is_mock = _call(provider, role, SYSTEM_GUARD, user, HYPOTHESIS_SCHEMA, budget, 2000)
+    if data is None:
+        return RoleOutcome(role, "UNAVAILABLE", None, flags)
+    ids = {s.span_id: s for s in sources}
+    kept, rejected = [], []
+    for p in data.get("hypotheses", [])[:max_items]:
+        cited = [ids[c] for c in p.get("source_span_ids", []) if c in ids]
+        if not cited:
+            rejected.append({**p, "reject_reason": "no valid source citation"}); continue
+        try:
+            validate_expr(p["expr"])
+        except Exception as e:  # noqa: BLE001 - any invalid spec is rejected and recorded
+            rejected.append({**p, "reject_reason": f"invalid declarative spec: {e}"}); continue
+        hid = "hyp_" + content_hash([p["family"], p["expr"], p["horizon_sessions"]])[:16]
+        kept.append(C.Hypothesis(
+            hypothesis_id=hid, family=p["family"], title=p["title"], sources=[s.url or s.source for s in cited],
+            rationale=p["rationale"], universe="listed as of rebalance date (dated SecurityVersion), liquidity floor",
+            inputs=["as-of OHLCV"], formula={"expr": p["expr"]}, horizon_sessions=int(p["horizon_sessions"]),
+            rebalance=f"every {int(p['horizon_sessions'])} sessions", entry_exit="top-k at next eligible session",
+            costs="MarketRuleVersion cost rules + 2x stress", constraints="long-only, settled cash, participation cap",
+            benchmark="equal-weight universe", failure_conditions=p["failure_conditions"], trial_budget=trial_budget,
+            created_at=created_at, created_by=role + (" (mock)" if is_mock else ""), origin=origin))
+    return RoleOutcome(role, "MOCK" if is_mock else "OK", {"hypotheses": kept}, flags, rejected)

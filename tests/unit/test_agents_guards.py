@@ -60,3 +60,15 @@ def test_judge_cannot_override_failed_gates():
     mock = MockProvider({"Independent Judge": {"recommendation": "support_promotion", "concerns": [], "omitted_evidence": []}})
     out = judge_packet(mock, budget(), "{}", gates_passed=False)
     assert out.data["recommendation"] == "oppose_promotion" and "JUDGE_OVERRIDE_BLOCKED" in out.flags
+
+
+def test_strategy_researcher_requires_citation_and_declarative_spec():
+    from egxlab import contracts as C
+    from egxlab.agents.roles import propose_hypotheses
+    good = {"family": "mom", "title": "20d momentum", "source_span_ids": ["s1"], "rationale": "r",
+            "expr": {"op": "ts_log_return", "args": [{"field": "close"}], "window": 20}, "horizon_sessions": 20, "failure_conditions": "f"}
+    mock = MockProvider({"Strategy Researcher": {"hypotheses": [
+        good, {**good, "source_span_ids": ["nope"]}, {**good, "expr": {"op": "__import__", "args": []}}]}})
+    out = propose_hypotheses(mock, budget(), spans()[:1], created_at=CUT, origin=C.Origin.FIXTURE)
+    assert len(out.data["hypotheses"]) == 1 and out.data["hypotheses"][0].created_by.endswith("(mock)")
+    assert len(out.rejected) == 2
