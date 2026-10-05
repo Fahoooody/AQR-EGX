@@ -1,0 +1,629 @@
+{
+ "issued_at": "2026-10-05T13:45:00+00:00",
+ "as_of_session": "2026-10-05",
+ "expected_last_completed_session": "2026-10-05",
+ "calendar_verification": "UNVERIFIED",
+ "mode": "real",
+ "ai_status": "disabled (numbers-only report)",
+ "actual_portfolio_events": 0,
+ "paper_lane": "no approved strategy -> no paper proposals or fills",
+ "staging_seconds_incl_idempotent_rerun": 27.9,
+ "import_summary": {
+  "pilot_dir": "egx_data_pilot",
+  "series_new": {
+   "EGX_PUBLIC_BETA": 3,
+   "EGX_PUBLIC_BETA_QUOTE": 222,
+   "YAHOO_CHART": 3,
+   "KAGGLE:mahmoudalrefaey/egx-egyptian-stocks-2021-2026": 170,
+   "KAGGLE:noureldinomran/egyptian-stock-exchange-egx30": 35,
+   "KAGGLE:theahmedrmdan/latest-egx-ipos-ohlcv-data": 28
+  },
+  "series_seen": {
+   "EGX_PUBLIC_BETA": 3,
+   "EGX_PUBLIC_BETA_QUOTE": 222,
+   "YAHOO_CHART": 3,
+   "KAGGLE:mahmoudalrefaey/egx-egyptian-stocks-2021-2026": 170,
+   "KAGGLE:noureldinomran/egyptian-stock-exchange-egx30": 35,
+   "KAGGLE:theahmedrmdan/latest-egx-ipos-ohlcv-data": 28
+  },
+  "bars_new": 305949,
+  "bars_seen": {
+   "EGX_PUBLIC_BETA": 2120,
+   "EGX_PUBLIC_BETA_QUOTE": 222,
+   "KAGGLE:mahmoudalrefaey/egx-egyptian-stocks-2021-2026": 208917,
+   "KAGGLE:noureldinomran/egyptian-stock-exchange-egx30": 37350,
+   "KAGGLE:theahmedrmdan/latest-egx-ipos-ohlcv-data": 40559,
+   "YAHOO_CHART": 16781
+  },
+  "issues": {
+   "new": 480,
+   "by_kind": {
+    "BASIS_INCOMPATIBLE": {
+     "BLOCKING": 4
+    },
+    "DATE_CONFLICT": {
+     "BLOCKING": 1
+    },
+    "LATEST_ROW_QUARANTINED": {
+     "WARNING": 3
+    },
+    "NULL_ROWS_QUARANTINED": {
+     "WARNING": 3
+    },
+    "OHLC_INCONSISTENT": {
+     "WARNING": 244
+    },
+    "SESSION_LABEL_UNVERIFIED": {
+     "BLOCKING": 222
+    },
+    "STALE_QUOTE_METADATA": {
+     "WARNING": 3
+    }
+   }
+  },
+  "rejected": {
+   "by_reason": {
+    "duplicate_session": 80
+   },
+   "examples": {
+    "duplicate_session": [
+     "EGX_ACTF_ohlcv.csv 2024-08-27",
+     "EGX_ACTF_ohlcv.csv 2025-08-13",
+     "EGX_ACTF_ohlcv.csv 2026-01-04",
+     "EGX_ARAB_ohlcv.csv 2024-08-27",
+     "EGX_ARAB_ohlcv.csv 2025-08-13"
+    ]
+   }
+  },
+  "snapshot": {
+   "rows": 222,
+   "currencies": {
+    "EGP": 213,
+    "USD": 9
+   },
+   "snapshot_session_absent_from_history": [
+    "EGS69101C011",
+    "EGS73541C012"
+   ]
+  },
+  "yahoo": [
+   {
+    "symbol": "CCAP.CA",
+    "isin": "EGS73541C012",
+    "n_bars": 4165,
+    "n_provider_actions": 0,
+    "raw_verified": true,
+    "issues": [
+     "LATEST_ROW_QUARANTINED",
+     "NULL_ROWS_QUARANTINED",
+     "OHLC_INCONSISTENT",
+     "STALE_QUOTE_METADATA"
+    ]
+   },
+   {
+    "symbol": "COMI.CA",
+    "isin": "EGS60121C018",
+    "n_bars": 6507,
+    "n_provider_actions": 34,
+    "raw_verified": true,
+    "issues": [
+     "LATEST_ROW_QUARANTINED",
+     "NULL_ROWS_QUARANTINED",
+     "OHLC_INCONSISTENT",
+     "STALE_QUOTE_METADATA"
+    ]
+   },
+   {
+    "symbol": "HRHO.CA",
+    "isin": "EGS69101C011",
+    "n_bars": 6109,
+    "n_provider_actions": 15,
+    "raw_verified": true,
+    "issues": [
+     "LATEST_ROW_QUARANTINED",
+     "NULL_ROWS_QUARANTINED",
+     "OHLC_INCONSISTENT",
+     "STALE_QUOTE_METADATA"
+    ]
+   }
+  ],
+  "kaggle": [
+   {
+    "dataset": "mahmoudalrefaey/egx-egyptian-stocks-2021-2026",
+    "licence": "CC0: Public Domain",
+    "publisher_last_updated": "2026-02-05T05:34:14.62Z",
+    "version": "1",
+    "zip_file": "mahmoudalrefaey__egx-egyptian-stocks-2021-2026.zip",
+    "zip_sha256": "8ca158b01a7016d690b99573a8933422a9de42553e15e06b2165dff32da29c5c",
+    "zip_sha256_matches_probe": true,
+    "n_files": 201,
+    "n_csv": 200,
+    "n_csv_parsed": 198,
+    "n_csv_other": 2,
+    "n_not_executed": 0,
+    "not_executed": [],
+    "n_series_staged_candidates": 170,
+    "n_unmapped_not_staged": 28,
+    "unmapped_tickers": [
+     "ACRO",
+     "ADRI",
+     "AIH",
+     "AMPI",
+     "ANFI",
+     "ARVA",
+     "BIGP",
+     "DEIN",
+     "EDBM",
+     "EIUD",
+     "EKHO",
+     "EPPK",
+     "ESRS",
+     "FNAR",
+     "GETO",
+     "GOCO",
+     "GPPL",
+     "ICMI",
+     "INEG",
+     "MEGM",
+     "MKIT",
+     "NDRL",
+     "REAC",
+     "SAIB",
+     "SIMO",
+     "SPHT",
+     "SUCE",
+     "UASG"
+    ],
+    "n_rows": 241770,
+    "n_skipped_members": 0,
+    "n_series_staged": 170
+   },
+   {
+    "dataset": "noureldinomran/egyptian-stock-exchange-egx30",
+    "licence": "CC0: Public Domain",
+    "publisher_last_updated": "2023-08-10T23:21:05.01Z",
+    "version": "1",
+    "zip_file": "noureldinomran__egyptian-stock-exchange-egx30.zip",
+    "zip_sha256": "da53466bf8c0def9f338bfde069ba157412c99c40427a1735d0723b30d9a3513",
+    "zip_sha256_matches_probe": true,
+    "n_files": 40,
+    "n_csv": 40,
+    "n_csv_parsed": 39,
+    "n_csv_other": 1,
+    "n_not_executed": 0,
+    "not_executed": [],
+    "n_series_staged_candidates": 35,
+    "n_unmapped_not_staged": 4,
+    "unmapped_tickers": [
+     "EKHO",
+     "EKHOA",
+     "ESRS",
+     "MNHD"
+    ],
+    "n_rows": 41156,
+    "n_skipped_members": 0,
+    "n_series_staged": 35
+   },
+   {
+    "dataset": "theahmedrmdan/latest-egx-ipos-ohlcv-data",
+    "licence": "Apache 2.0",
+    "publisher_last_updated": "2026-04-05T11:41:15.14Z",
+    "version": "1",
+    "zip_file": "theahmedrmdan__latest-egx-ipos-ohlcv-data.zip",
+    "zip_sha256": "1e9f1c3947db62b1da3a695ca5c0ebdb41d2fd124c26979ee081ddf6d667d9fa",
+    "zip_sha256_matches_probe": true,
+    "n_files": 28,
+    "n_csv": 28,
+    "n_csv_parsed": 28,
+    "n_csv_other": 0,
+    "n_not_executed": 0,
+    "not_executed": [],
+    "n_series_staged_candidates": 28,
+    "n_unmapped_not_staged": 0,
+    "unmapped_tickers": [],
+    "n_rows": 40559,
+    "n_skipped_members": 0,
+    "n_series_staged": 28
+   }
+  ],
+  "raw_verification": {
+   "results": [
+    {
+     "file": "raw/7e9e06a9402b175fd73f17fa1c070f14828d5443438e1827739cb6f741bffaa9.json",
+     "expected": "7e9e06a9402b175fd73f17fa1c070f14828d5443438e1827739cb6f741bffaa9",
+     "actual": null,
+     "status": "RAW_NOT_MIRRORED"
+    },
+    {
+     "file": "raw/4a90b3e1abf6b7efede4a20399bdb3229d51d273a564b47a0fdab3916fda9160.json",
+     "expected": "4a90b3e1abf6b7efede4a20399bdb3229d51d273a564b47a0fdab3916fda9160",
+     "actual": null,
+     "status": "RAW_NOT_MIRRORED"
+    },
+    {
+     "file": "raw/b510f2e581383ed9fac9ba3d16ad82d4d43b0bb75719ce33c1616bfbde81dabe.json",
+     "expected": "b510f2e581383ed9fac9ba3d16ad82d4d43b0bb75719ce33c1616bfbde81dabe",
+     "actual": null,
+     "status": "RAW_NOT_MIRRORED"
+    },
+    {
+     "file": "raw/aa47a260de462f931aff8bea466b80579b1bff35169d3f5a51bebc9e08ae50e0.json",
+     "expected": "aa47a260de462f931aff8bea466b80579b1bff35169d3f5a51bebc9e08ae50e0",
+     "actual": null,
+     "status": "RAW_NOT_MIRRORED"
+    },
+    {
+     "file": "raw/f3bab5e2fe450eacdf6453fbc73e9b948514162f81aee18b24306d94d91a618e.json",
+     "expected": "f3bab5e2fe450eacdf6453fbc73e9b948514162f81aee18b24306d94d91a618e",
+     "actual": null,
+     "status": "RAW_NOT_MIRRORED"
+    },
+    {
+     "file": "raw/85da10584c6c555c1471b4d3a547db8175294111dfcc21d15c1d54ff4f0d1b25.json",
+     "expected": "85da10584c6c555c1471b4d3a547db8175294111dfcc21d15c1d54ff4f0d1b25",
+     "actual": "85da10584c6c555c1471b4d3a547db8175294111dfcc21d15c1d54ff4f0d1b25",
+     "status": "OK"
+    },
+    {
+     "file": "raw/44bfb8909be1864ecc677aba71431b710bcd7680b8dbdf404ccc74270ea10fd0.json",
+     "expected": "44bfb8909be1864ecc677aba71431b710bcd7680b8dbdf404ccc74270ea10fd0",
+     "actual": "44bfb8909be1864ecc677aba71431b710bcd7680b8dbdf404ccc74270ea10fd0",
+     "status": "OK"
+    },
+    {
+     "file": "raw/c50918f141857ff98a377402816ebb392222c9598caace28582e30bf5169f5f8.json",
+     "expected": "c50918f141857ff98a377402816ebb392222c9598caace28582e30bf5169f5f8",
+     "actual": "c50918f141857ff98a377402816ebb392222c9598caace28582e30bf5169f5f8",
+     "status": "OK"
+    },
+    {
+     "file": "yahoo_CCAP.CA.json",
+     "expected": "d571a0e7c194ffeaf827f82fefb3f452663dd3f87c9ab5f56791fffc9f8845a8",
+     "actual": "d571a0e7c194ffeaf827f82fefb3f452663dd3f87c9ab5f56791fffc9f8845a8",
+     "status": "OK"
+    },
+    {
+     "file": "yahoo_COMI.CA.json",
+     "expected": "7f59833168455805244e7672d8325431519e8bebd5e0d8e68443955abb9665e7",
+     "actual": "7f59833168455805244e7672d8325431519e8bebd5e0d8e68443955abb9665e7",
+     "status": "OK"
+    },
+    {
+     "file": "yahoo_HRHO.CA.json",
+     "expected": "dda80c824ffe48c40f0eea23d6d31970d0444bf3a8836ddd316dcba4d597e136",
+     "actual": "dda80c824ffe48c40f0eea23d6d31970d0444bf3a8836ddd316dcba4d597e136",
+     "status": "OK"
+    }
+   ],
+   "by_status": {
+    "RAW_NOT_MIRRORED": 5,
+    "OK": 6
+   }
+  },
+  "price_basis_policy": "all series RESEARCH_ONLY; EGX UNKNOWN; Yahoo PROVIDER_ADJUSTED (close split-adjusted, adjclose separate); Kaggle UNKNOWN"
+ },
+ "second_import_summary": {
+  "pilot_dir": "egx_data_pilot",
+  "series_new": {},
+  "series_seen": {
+   "EGX_PUBLIC_BETA": 3,
+   "EGX_PUBLIC_BETA_QUOTE": 222,
+   "YAHOO_CHART": 3,
+   "KAGGLE:mahmoudalrefaey/egx-egyptian-stocks-2021-2026": 170,
+   "KAGGLE:noureldinomran/egyptian-stock-exchange-egx30": 35,
+   "KAGGLE:theahmedrmdan/latest-egx-ipos-ohlcv-data": 28
+  },
+  "bars_new": 0,
+  "bars_seen": {
+   "EGX_PUBLIC_BETA": 2120,
+   "EGX_PUBLIC_BETA_QUOTE": 222,
+   "KAGGLE:mahmoudalrefaey/egx-egyptian-stocks-2021-2026": 208917,
+   "KAGGLE:noureldinomran/egyptian-stock-exchange-egx30": 37350,
+   "KAGGLE:theahmedrmdan/latest-egx-ipos-ohlcv-data": 40559,
+   "YAHOO_CHART": 16781
+  },
+  "issues": {
+   "new": 0,
+   "by_kind": {
+    "BASIS_INCOMPATIBLE": {
+     "BLOCKING": 4
+    },
+    "DATE_CONFLICT": {
+     "BLOCKING": 1
+    },
+    "LATEST_ROW_QUARANTINED": {
+     "WARNING": 3
+    },
+    "NULL_ROWS_QUARANTINED": {
+     "WARNING": 3
+    },
+    "OHLC_INCONSISTENT": {
+     "WARNING": 244
+    },
+    "SESSION_LABEL_UNVERIFIED": {
+     "BLOCKING": 222
+    },
+    "STALE_QUOTE_METADATA": {
+     "WARNING": 3
+    }
+   }
+  },
+  "rejected": {
+   "by_reason": {
+    "duplicate_session": 80
+   },
+   "examples": {
+    "duplicate_session": [
+     "EGX_ACTF_ohlcv.csv 2024-08-27",
+     "EGX_ACTF_ohlcv.csv 2025-08-13",
+     "EGX_ACTF_ohlcv.csv 2026-01-04",
+     "EGX_ARAB_ohlcv.csv 2024-08-27",
+     "EGX_ARAB_ohlcv.csv 2025-08-13"
+    ]
+   }
+  },
+  "snapshot": {
+   "rows": 222,
+   "currencies": {
+    "EGP": 213,
+    "USD": 9
+   },
+   "snapshot_session_absent_from_history": [
+    "EGS69101C011",
+    "EGS73541C012"
+   ]
+  },
+  "yahoo": [
+   {
+    "symbol": "CCAP.CA",
+    "isin": "EGS73541C012",
+    "n_bars": 4165,
+    "n_provider_actions": 0,
+    "raw_verified": true,
+    "issues": [
+     "LATEST_ROW_QUARANTINED",
+     "NULL_ROWS_QUARANTINED",
+     "OHLC_INCONSISTENT",
+     "STALE_QUOTE_METADATA"
+    ]
+   },
+   {
+    "symbol": "COMI.CA",
+    "isin": "EGS60121C018",
+    "n_bars": 6507,
+    "n_provider_actions": 34,
+    "raw_verified": true,
+    "issues": [
+     "LATEST_ROW_QUARANTINED",
+     "NULL_ROWS_QUARANTINED",
+     "OHLC_INCONSISTENT",
+     "STALE_QUOTE_METADATA"
+    ]
+   },
+   {
+    "symbol": "HRHO.CA",
+    "isin": "EGS69101C011",
+    "n_bars": 6109,
+    "n_provider_actions": 15,
+    "raw_verified": true,
+    "issues": [
+     "LATEST_ROW_QUARANTINED",
+     "NULL_ROWS_QUARANTINED",
+     "OHLC_INCONSISTENT",
+     "STALE_QUOTE_METADATA"
+    ]
+   }
+  ],
+  "kaggle": [
+   {
+    "dataset": "mahmoudalrefaey/egx-egyptian-stocks-2021-2026",
+    "licence": "CC0: Public Domain",
+    "publisher_last_updated": "2026-02-05T05:34:14.62Z",
+    "version": "1",
+    "zip_file": "mahmoudalrefaey__egx-egyptian-stocks-2021-2026.zip",
+    "zip_sha256": "8ca158b01a7016d690b99573a8933422a9de42553e15e06b2165dff32da29c5c",
+    "zip_sha256_matches_probe": true,
+    "n_files": 201,
+    "n_csv": 200,
+    "n_csv_parsed": 198,
+    "n_csv_other": 2,
+    "n_not_executed": 0,
+    "not_executed": [],
+    "n_series_staged_candidates": 170,
+    "n_unmapped_not_staged": 28,
+    "unmapped_tickers": [
+     "ACRO",
+     "ADRI",
+     "AIH",
+     "AMPI",
+     "ANFI",
+     "ARVA",
+     "BIGP",
+     "DEIN",
+     "EDBM",
+     "EIUD",
+     "EKHO",
+     "EPPK",
+     "ESRS",
+     "FNAR",
+     "GETO",
+     "GOCO",
+     "GPPL",
+     "ICMI",
+     "INEG",
+     "MEGM",
+     "MKIT",
+     "NDRL",
+     "REAC",
+     "SAIB",
+     "SIMO",
+     "SPHT",
+     "SUCE",
+     "UASG"
+    ],
+    "n_rows": 241770,
+    "n_skipped_members": 0,
+    "n_series_staged": 170
+   },
+   {
+    "dataset": "noureldinomran/egyptian-stock-exchange-egx30",
+    "licence": "CC0: Public Domain",
+    "publisher_last_updated": "2023-08-10T23:21:05.01Z",
+    "version": "1",
+    "zip_file": "noureldinomran__egyptian-stock-exchange-egx30.zip",
+    "zip_sha256": "da53466bf8c0def9f338bfde069ba157412c99c40427a1735d0723b30d9a3513",
+    "zip_sha256_matches_probe": true,
+    "n_files": 40,
+    "n_csv": 40,
+    "n_csv_parsed": 39,
+    "n_csv_other": 1,
+    "n_not_executed": 0,
+    "not_executed": [],
+    "n_series_staged_candidates": 35,
+    "n_unmapped_not_staged": 4,
+    "unmapped_tickers": [
+     "EKHO",
+     "EKHOA",
+     "ESRS",
+     "MNHD"
+    ],
+    "n_rows": 41156,
+    "n_skipped_members": 0,
+    "n_series_staged": 35
+   },
+   {
+    "dataset": "theahmedrmdan/latest-egx-ipos-ohlcv-data",
+    "licence": "Apache 2.0",
+    "publisher_last_updated": "2026-04-05T11:41:15.14Z",
+    "version": "1",
+    "zip_file": "theahmedrmdan__latest-egx-ipos-ohlcv-data.zip",
+    "zip_sha256": "1e9f1c3947db62b1da3a695ca5c0ebdb41d2fd124c26979ee081ddf6d667d9fa",
+    "zip_sha256_matches_probe": true,
+    "n_files": 28,
+    "n_csv": 28,
+    "n_csv_parsed": 28,
+    "n_csv_other": 0,
+    "n_not_executed": 0,
+    "not_executed": [],
+    "n_series_staged_candidates": 28,
+    "n_unmapped_not_staged": 0,
+    "unmapped_tickers": [],
+    "n_rows": 40559,
+    "n_skipped_members": 0,
+    "n_series_staged": 28
+   }
+  ],
+  "raw_verification": {
+   "results": [
+    {
+     "file": "raw/7e9e06a9402b175fd73f17fa1c070f14828d5443438e1827739cb6f741bffaa9.json",
+     "expected": "7e9e06a9402b175fd73f17fa1c070f14828d5443438e1827739cb6f741bffaa9",
+     "actual": null,
+     "status": "RAW_NOT_MIRRORED"
+    },
+    {
+     "file": "raw/4a90b3e1abf6b7efede4a20399bdb3229d51d273a564b47a0fdab3916fda9160.json",
+     "expected": "4a90b3e1abf6b7efede4a20399bdb3229d51d273a564b47a0fdab3916fda9160",
+     "actual": null,
+     "status": "RAW_NOT_MIRRORED"
+    },
+    {
+     "file": "raw/b510f2e581383ed9fac9ba3d16ad82d4d43b0bb75719ce33c1616bfbde81dabe.json",
+     "expected": "b510f2e581383ed9fac9ba3d16ad82d4d43b0bb75719ce33c1616bfbde81dabe",
+     "actual": null,
+     "status": "RAW_NOT_MIRRORED"
+    },
+    {
+     "file": "raw/aa47a260de462f931aff8bea466b80579b1bff35169d3f5a51bebc9e08ae50e0.json",
+     "expected": "aa47a260de462f931aff8bea466b80579b1bff35169d3f5a51bebc9e08ae50e0",
+     "actual": null,
+     "status": "RAW_NOT_MIRRORED"
+    },
+    {
+     "file": "raw/f3bab5e2fe450eacdf6453fbc73e9b948514162f81aee18b24306d94d91a618e.json",
+     "expected": "f3bab5e2fe450eacdf6453fbc73e9b948514162f81aee18b24306d94d91a618e",
+     "actual": null,
+     "status": "RAW_NOT_MIRRORED"
+    },
+    {
+     "file": "raw/85da10584c6c555c1471b4d3a547db8175294111dfcc21d15c1d54ff4f0d1b25.json",
+     "expected": "85da10584c6c555c1471b4d3a547db8175294111dfcc21d15c1d54ff4f0d1b25",
+     "actual": "85da10584c6c555c1471b4d3a547db8175294111dfcc21d15c1d54ff4f0d1b25",
+     "status": "OK"
+    },
+    {
+     "file": "raw/44bfb8909be1864ecc677aba71431b710bcd7680b8dbdf404ccc74270ea10fd0.json",
+     "expected": "44bfb8909be1864ecc677aba71431b710bcd7680b8dbdf404ccc74270ea10fd0",
+     "actual": "44bfb8909be1864ecc677aba71431b710bcd7680b8dbdf404ccc74270ea10fd0",
+     "status": "OK"
+    },
+    {
+     "file": "raw/c50918f141857ff98a377402816ebb392222c9598caace28582e30bf5169f5f8.json",
+     "expected": "c50918f141857ff98a377402816ebb392222c9598caace28582e30bf5169f5f8",
+     "actual": "c50918f141857ff98a377402816ebb392222c9598caace28582e30bf5169f5f8",
+     "status": "OK"
+    },
+    {
+     "file": "yahoo_CCAP.CA.json",
+     "expected": "d571a0e7c194ffeaf827f82fefb3f452663dd3f87c9ab5f56791fffc9f8845a8",
+     "actual": "d571a0e7c194ffeaf827f82fefb3f452663dd3f87c9ab5f56791fffc9f8845a8",
+     "status": "OK"
+    },
+    {
+     "file": "yahoo_COMI.CA.json",
+     "expected": "7f59833168455805244e7672d8325431519e8bebd5e0d8e68443955abb9665e7",
+     "actual": "7f59833168455805244e7672d8325431519e8bebd5e0d8e68443955abb9665e7",
+     "status": "OK"
+    },
+    {
+     "file": "yahoo_HRHO.CA.json",
+     "expected": "dda80c824ffe48c40f0eea23d6d31970d0444bf3a8836ddd316dcba4d597e136",
+     "actual": "dda80c824ffe48c40f0eea23d6d31970d0444bf3a8836ddd316dcba4d597e136",
+     "status": "OK"
+    }
+   ],
+   "by_status": {
+    "RAW_NOT_MIRRORED": 5,
+    "OK": 6
+   }
+  },
+  "price_basis_policy": "all series RESEARCH_ONLY; EGX UNKNOWN; Yahoo PROVIDER_ADJUSTED (close split-adjusted, adjclose separate); Kaggle UNKNOWN"
+ },
+ "securities_registered_from_current_snapshot": 5,
+ "snapshot_isins": 222,
+ "admitted": 0,
+ "not_admitted_reason_counts": {
+  "BASIS:UNKNOWN": 222,
+  "CURRENCY:USD": 9,
+  "FIELDS": 1,
+  "ISSUE:BASIS_INCOMPATIBLE": 4,
+  "ISSUE:DATE_CONFLICT": 1,
+  "ISSUE:SESSION_LABEL_UNVERIFIED": 222,
+  "PERMISSION": 222,
+  "STALE": 222
+ },
+ "report": {
+  "run_id": "run_451b84a77f16c5039b64",
+  "status": "COMPLETE",
+  "rerun_reused": true,
+  "rerun_same_report": true,
+  "cards": 5,
+  "actions": [
+   "ABSTAIN"
+  ],
+  "all_abstain": true,
+  "cards_with_research_only_block": 5,
+  "coverage_flags": [
+   "COST_RULES_UNKNOWN: unknown rule: COMMISSION on 2026-10-05 (no version effective on this date)",
+   "NO_REAL_PRICE_DATA: import certified data (docs/schemas/csv_import.md); no synthetic fallback",
+   "STAGED_SOURCES: 5 of 5 securities have research-only staged data that is not admitted"
+  ]
+ },
+ "sample": {
+  "EGS60121C018": "COMI (history ends 2026-10-04; date conflict with quote)",
+  "EGS73541C012": "CCAP (history ends 2026-10-01)",
+  "EGS69101C011": "HRHO (history ends 2026-10-01)",
+  "EGS691S1C011": "TMGH (quote snapshot only)",
+  "EGS60182C010": "EGBE (US$ instrument)"
+ }
+}

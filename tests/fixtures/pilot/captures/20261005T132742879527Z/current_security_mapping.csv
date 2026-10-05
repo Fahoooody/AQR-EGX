@@ -1,0 +1,5 @@
+﻿isin,reuters,name,nameA,sector,currShort,marketCode,source,fetched_at_utc,raw_sha256,admission
+EGS60121C018,COMI.CA,Commercial International Bank-Egypt (CIB),البنك التجاري الدولي -مصر (سى اى بى ),Banks,L.E,NOPL,EGX_PUBLIC_BETA,2026-10-05T13:27:42.881096+00:00,7e9e06a9402b175fd73f17fa1c070f14828d5443438e1827739cb6f741bffaa9,RESEARCH_ONLY
+EGS69101C011,HRHO.CA,EFG Holding,مجموعة اي اف جي القابضة,Non-bank financial services,L.E,NOPL,EGX_PUBLIC_BETA,2026-10-05T13:27:44.392939+00:00,4a90b3e1abf6b7efede4a20399bdb3229d51d273a564b47a0fdab3916fda9160,RESEARCH_ONLY
+EGS60182C010,EGBE.CA,Egyptian Gulf Bank,البنك المصري الخليجي,Banks,US$,NOPL,EGX_PUBLIC_BETA,2026-10-05T13:27:44.392939+00:00,4a90b3e1abf6b7efede4a20399bdb3229d51d273a564b47a0fdab3916fda9160,RESEARCH_ONLY
+EGS73541C012,CCAP.CA,QALAA For Financial Investments,القلعة للاستثمارات المالية,Non-bank financial services,L.E,NOPL,EGX_PUBLIC_BETA,2026-10-05T13:27:47.400796+00:00,aa47a260de462f931aff8bea466b80579b1bff35169d3f5a51bebc9e08ae50e0,RESEARCH_ONLY

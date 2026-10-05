@@ -1,0 +1,80 @@
+[
+ {
+  "task": "yahoo",
+  "key": "COMI.CA",
+  "http_status": 200,
+  "content_type": "application/json;charset=utf-8",
+  "final_url": "https://query1.finance.yahoo.com/v8/finance/chart/COMI.CA?interval=1d&period1=0&period2=1791207628&events=div%2Csplits",
+  "observed_at_utc": "2026-10-05T13:40:29.777346+00:00",
+  "bytes": 2400,
+  "sha256": "2ec180c03345f1e2a5c95e9d7879a266408a785e94e2b841039942eb43d9ef3a",
+  "url": "https://query1.finance.yahoo.com/v8/finance/chart/COMI.CA?interval=1d&period1=0&period2=1791207628&events=div%2Csplits",
+  "symbol": "COMI.CA",
+  "exchange": "CAI",
+  "currency": "EGP",
+  "requested_interval": "1d",
+  "returned_granularity": "1d",
+  "rows": 6516,
+  "first_date": "2000-11-27",
+  "last_date": "2026-10-05",
+  "null_close_rows": 9,
+  "ohlc_open_close_outside_range": 1206,
+  "example_flagged_dates": [
+   "2002-09-19",
+   "2002-09-26",
+   "2002-12-12",
+   "2002-12-19",
+   "2002-12-22",
+   "2003-01-23",
+   "2004-05-03",
+   "2004-05-05",
+   "2004-05-13",
+   "2004-05-24"
+  ],
+  "event_counts": {
+   "dividends": 24,
+   "splits": 10
+  },
+  "metadata_price": 81.2,
+  "metadata_quote_time_utc": "2024-07-23T20:00:00+00:00",
+  "last_rows": [
+   {
+    "session_date": "2026-10-01",
+    "open": 126.30000305175781,
+    "high": 128.14999389648438,
+    "low": 126.25,
+    "close": 127.69000244140625,
+    "volume": 3413347
+   },
+   {
+    "session_date": "2026-10-04",
+    "open": 127.69000244140625,
+    "high": 128.8000030517578,
+    "low": 126.98999786376953,
+    "close": 126.98999786376953,
+    "volume": 1606773
+   },
+   {
+    "session_date": "2026-10-05",
+    "open": null,
+    "high": null,
+    "low": null,
+    "close": null,
+    "volume": null
+   }
+  ]
+ },
+ {
+  "task": "kaggle",
+  "key": "mahmoudalrefaey/egx-egyptian-stocks-2021-2026",
+  "http_status": 200,
+  "content_type": "application/zip",
+  "final_url": "https://storage.googleapis.com:443/kaggle-data-sets/9418168/14737723/bundle/archive.zip?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=gcp-kaggle-com%40kaggle-161607.iam.gserviceaccount.com%2F20261005%2Fauto%2Fstorage%2Fgoog4_request&X-Goog-Date=20261005T134036Z&X-Goog-Expires=259200&X-Goog-SignedHeaders=host&X-Goog-Signature=3240eeddd33bb7c2db2c1be58c0243c2455c5859b76db3fb6253da74ab4f3b7385d2b0e8de39e28f979e8d7cea968e275724224a4adc0c77701084cbf27ad94e51bc8fea1555be5334eed6987b5d7b462ed1ccbaa1c29e0dd8d0221d32dac94ab2d97f511dcd21478a6a904ec6295aad562ef3ba55c00794c81f12c445f7db37c79680233241979b9958efbcf9cd608631e33f21dbace68a020b6e74e8794ab99a30aff9db0d0a3f377976ee92e039748976a2db069d6f6d877084234213b09b08acd102291e35981a001902159851cfeb9eae925c3b26a3d71bdcacae93e539eaac615145c378cd92a51e7b80f09a1614a97722e95879c66fa0d0347462a2a5",
+  "observed_at_utc": "2026-10-05T13:40:39.590498+00:00",
+  "bytes": 5654337,
+  "sha256": "8ca158b01a7016d690b99573a8933422a9de42553e15e06b2165dff32da29c5c",
+  "url": "https://www.kaggle.com/api/v1/datasets/download/mahmoudalrefaey/egx-egyptian-stocks-2021-2026",
+  "dataset": "mahmoudalrefaey/egx-egyptian-stocks-2021-2026",
+  "csv_files": 200
+ }
+]

@@ -76,8 +76,8 @@ def to_markdown(r: dict[str, Any]) -> str:
         if ro:
             L.append(f"- {ro['label']}: last staged session {ro['last_session']} (close {ro['last_close']}), "
                      f"{ro['sessions_behind_expected']} session(s) behind expected {ro['expected_session']}")
-            for r in ro["reasons"]:
-                L.append(f"  - blocked: {r}")
+            for reason in ro["reasons"]:
+                L.append(f"  - blocked: {reason}")
         for f in c.get("coverage_flags", []):
             L.append(f"- ⚠ {f}")
         L.append("")

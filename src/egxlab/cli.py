@@ -315,6 +315,29 @@ def cmd_dashboard(a):
                               "--server.address", "127.0.0.1", *env_args]))
 
 
+def cmd_staging(a):
+    """Source staging (research-only): import the owner's data pilot package, publish the coverage manifest."""
+    from egxlab.staging import pilot
+    from egxlab.staging.core import EgxCalendar
+
+    st = _settings(a)
+    s = _store(st)
+    try:
+        if a.action == "import-pilot":
+            summary = pilot.import_pilot(s, Path(a.pilot_dir))
+            if a.register_securities:
+                summary["securities_registered"] = pilot.register_snapshot_securities(s, Path(a.pilot_dir))
+            print(json.dumps(summary, indent=2, ensure_ascii=False))
+        else:
+            now = datetime.fromisoformat(a.now.replace("Z", "+00:00")) if a.now else C.utcnow()
+            isins = [r[0] for r in s.conn.execute("SELECT DISTINCT isin FROM staged_series WHERE isin IS NOT NULL ORDER BY isin")]
+            rows = pilot.coverage_manifest(s, isins, now=now, calendar=EgxCalendar.load())
+            pilot.write_coverage(rows, Path(a.out_json), Path(a.out_csv))
+            print(f"coverage for {len(rows)} ISINs: admitted {sum(r['admitted'] for r in rows)}; wrote {a.out_json} and {a.out_csv}")
+    finally:
+        s.close()
+
+
 def _git_rev() -> str:
     try:
         return subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True, timeout=5).stdout.strip() or "unknown"
@@ -419,6 +442,16 @@ def main(argv: list[str] | None = None) -> None:
     d = sub.add_parser("verify-scheduled", help="verify the report/backup/checkpoint left by `scheduled` in --home")
     d.add_argument("--expect-reports", type=int, default=1)
     d.set_defaults(fn=cmd_verify_scheduled)
+    d = sub.add_parser("staging", help="research-only source staging (data pilot import, coverage manifest)")
+    ssub = d.add_subparsers(dest="action", required=True)
+    sd = ssub.add_parser("import-pilot", help="stage the owner's data pilot package (idempotent; prints a summary)")
+    sd.add_argument("--pilot-dir", required=True)
+    sd.add_argument("--register-securities", action="store_true", help="also register the snapshot securities (valid from the snapshot's labelled session)")
+    sd = ssub.add_parser("coverage", help="per-ISIN coverage and admission manifest")
+    sd.add_argument("--now", help="ISO timestamp (default: current UTC time)")
+    sd.add_argument("--out-json", required=True)
+    sd.add_argument("--out-csv", required=True)
+    d.set_defaults(fn=cmd_staging)
     d = sub.add_parser("dashboard", help="start the local Streamlit dashboard (127.0.0.1)")
     d.set_defaults(fn=cmd_dashboard)
     a = p.parse_args(argv)

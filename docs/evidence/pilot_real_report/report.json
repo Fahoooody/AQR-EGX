@@ -1,0 +1,346 @@
+{
+ "ai_usage": {
+  "calls": 0,
+  "ceilings": {
+   "calls": 6,
+   "cost_usd": "0.25",
+   "input_tokens": 60000,
+   "output_tokens": 8000
+  },
+  "cost_unknown_calls": 0,
+  "cost_usd": "0",
+  "input_tokens": 0,
+  "output_tokens": 0
+ },
+ "as_of_session": "2026-10-05",
+ "book": {
+  "available_cash": 0.0,
+  "cash_settled": 0.0,
+  "chain_ok": true,
+  "equity": 0.0,
+  "fees_total": 0.0,
+  "holdings_value": null,
+  "ledger_events": 0,
+  "pending_net": 0.0,
+  "positions": {},
+  "realized_pnl": 0.0,
+  "receivables": 0.0,
+  "warnings": []
+ },
+ "cards": [
+  {
+   "action": "ABSTAIN",
+   "avg_cost": null,
+   "confidence": "NONE",
+   "coverage_flags": [
+    "NO_PRICE",
+    "NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; FIELDS:close-only (no OHLC); ISSUE:BASIS_INCOMPATIBLE@2019-01-02; ISSUE:BASIS_INCOMPATIBLE@2021-01-03; ISSUE:DATE_CONFLICT@2026-10-04; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; STALE:1 sessions behind expected 2026-10-05; PERMISSION:not recorded for EGX_PUBLIC_BETA)"
+   ],
+   "exit_conditions": [],
+   "forecasts": {},
+   "gross_opportunity": null,
+   "held_shares": 0.0,
+   "name_ar": "البنك التجاري الدولي -مصر (سى اى بى )",
+   "name_en": "Commercial International Bank-Egypt (CIB)",
+   "net_opportunity": null,
+   "news": [],
+   "price": null,
+   "price_session": null,
+   "proposed_qty_change": null,
+   "reason": "required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; FIELDS:close-only (no OHLC); ISSUE:BASIS_INCOMPATIBLE@2019-01-02; ISSUE:BASIS_INCOMPATIBLE@2021-01-03; ISSUE:DATE_CONFLICT@2026-10-04; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; STALE:1 sessions behind expected 2026-10-05; PERMISSION:not recorded for EGX_PUBLIC_BETA)",
+   "recommendation_id": "rec_af833037af91865b5017",
+   "research_only": {
+    "expected_session": "2026-10-05",
+    "label": "RESEARCH_ONLY: not admitted, not a current or executable price",
+    "last_close": "126.99",
+    "last_session": "2026-10-04",
+    "reasons": [
+     "BASIS:UNKNOWN",
+     "FIELDS:close-only (no OHLC)",
+     "ISSUE:BASIS_INCOMPATIBLE@2019-01-02",
+     "ISSUE:BASIS_INCOMPATIBLE@2021-01-03",
+     "ISSUE:DATE_CONFLICT@2026-10-04",
+     "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
+     "STALE:1 sessions behind expected 2026-10-05",
+     "PERMISSION:not recorded for EGX_PUBLIC_BETA"
+    ],
+    "series": "ser_b0953c0114e0f403d298",
+    "sessions_behind_expected": 1
+   },
+   "risk": {
+    "assessment_id": "risk_4c8124fd15e3a00dccbb",
+    "concentration": null,
+    "days_to_exit": null,
+    "downside_q05_20d": null,
+    "events": [],
+    "level": "UNKNOWN",
+    "vetoes": [
+     "liquidity unknown: no volume data"
+    ],
+    "volatility_ann": null
+   },
+   "security_id": "egx:EGS60121C018",
+   "stale": false,
+   "ticker": "COMI"
+  },
+  {
+   "action": "ABSTAIN",
+   "avg_cost": null,
+   "confidence": "NONE",
+   "coverage_flags": [
+    "NO_PRICE",
+    "NOT_ADMITTED: staged research-only data (CURRENCY:USD; BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; STALE:1 sessions behind expected 2026-10-05; PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)"
+   ],
+   "exit_conditions": [],
+   "forecasts": {},
+   "gross_opportunity": null,
+   "held_shares": 0.0,
+   "name_ar": "البنك المصري الخليجي",
+   "name_en": "Egyptian Gulf Bank",
+   "net_opportunity": null,
+   "news": [],
+   "price": null,
+   "price_session": null,
+   "proposed_qty_change": null,
+   "reason": "required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (CURRENCY:USD; BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; STALE:1 sessions behind expected 2026-10-05; PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)",
+   "recommendation_id": "rec_d10cad2c4f67d3144b77",
+   "research_only": {
+    "expected_session": "2026-10-05",
+    "label": "RESEARCH_ONLY: not admitted, not a current or executable price",
+    "last_close": "0.535",
+    "last_session": "2026-10-04",
+    "reasons": [
+     "CURRENCY:USD",
+     "BASIS:UNKNOWN",
+     "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
+     "STALE:1 sessions behind expected 2026-10-05",
+     "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
+    ],
+    "series": "ser_1116286b7e73137dbce4",
+    "sessions_behind_expected": 1
+   },
+   "risk": {
+    "assessment_id": "risk_39f62b2d62e3f7256c70",
+    "concentration": null,
+    "days_to_exit": null,
+    "downside_q05_20d": null,
+    "events": [],
+    "level": "UNKNOWN",
+    "vetoes": [
+     "liquidity unknown: no volume data"
+    ],
+    "volatility_ann": null
+   },
+   "security_id": "egx:EGS60182C010",
+   "stale": false,
+   "ticker": "EGBE"
+  },
+  {
+   "action": "ABSTAIN",
+   "avg_cost": null,
+   "confidence": "NONE",
+   "coverage_flags": [
+    "NO_PRICE",
+    "NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:BASIS_INCOMPATIBLE@2019-01-02; ISSUE:BASIS_INCOMPATIBLE@2021-01-03; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; STALE:1 sessions behind expected 2026-10-05; PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)"
+   ],
+   "exit_conditions": [],
+   "forecasts": {},
+   "gross_opportunity": null,
+   "held_shares": 0.0,
+   "name_ar": "مجموعة اي اف جي القابضة",
+   "name_en": "EFG Holding",
+   "net_opportunity": null,
+   "news": [],
+   "price": null,
+   "price_session": null,
+   "proposed_qty_change": null,
+   "reason": "required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:BASIS_INCOMPATIBLE@2019-01-02; ISSUE:BASIS_INCOMPATIBLE@2021-01-03; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; STALE:1 sessions behind expected 2026-10-05; PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)",
+   "recommendation_id": "rec_335ce1d4c25f66251fbf",
+   "research_only": {
+    "expected_session": "2026-10-05",
+    "label": "RESEARCH_ONLY: not admitted, not a current or executable price",
+    "last_close": "26.05",
+    "last_session": "2026-10-04",
+    "reasons": [
+     "BASIS:UNKNOWN",
+     "ISSUE:BASIS_INCOMPATIBLE@2019-01-02",
+     "ISSUE:BASIS_INCOMPATIBLE@2021-01-03",
+     "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
+     "STALE:1 sessions behind expected 2026-10-05",
+     "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
+    ],
+    "series": "ser_17404619624b5be4c5d6",
+    "sessions_behind_expected": 1
+   },
+   "risk": {
+    "assessment_id": "risk_2bbdab056625a8622e42",
+    "concentration": null,
+    "days_to_exit": null,
+    "downside_q05_20d": null,
+    "events": [],
+    "level": "UNKNOWN",
+    "vetoes": [
+     "liquidity unknown: no volume data"
+    ],
+    "volatility_ann": null
+   },
+   "security_id": "egx:EGS69101C011",
+   "stale": false,
+   "ticker": "HRHO"
+  },
+  {
+   "action": "ABSTAIN",
+   "avg_cost": null,
+   "confidence": "NONE",
+   "coverage_flags": [
+    "NO_PRICE",
+    "NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; STALE:1 sessions behind expected 2026-10-05; PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)"
+   ],
+   "exit_conditions": [],
+   "forecasts": {},
+   "gross_opportunity": null,
+   "held_shares": 0.0,
+   "name_ar": "مجموعة طلعت مصطفى القابضة",
+   "name_en": "T M G Holding",
+   "net_opportunity": null,
+   "news": [],
+   "price": null,
+   "price_session": null,
+   "proposed_qty_change": null,
+   "reason": "required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; STALE:1 sessions behind expected 2026-10-05; PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)",
+   "recommendation_id": "rec_d21cde5cc7f84d322ead",
+   "research_only": {
+    "expected_session": "2026-10-05",
+    "label": "RESEARCH_ONLY: not admitted, not a current or executable price",
+    "last_close": "88.9",
+    "last_session": "2026-10-04",
+    "reasons": [
+     "BASIS:UNKNOWN",
+     "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
+     "STALE:1 sessions behind expected 2026-10-05",
+     "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
+    ],
+    "series": "ser_1131b33b38ed3c3a1fd2",
+    "sessions_behind_expected": 1
+   },
+   "risk": {
+    "assessment_id": "risk_e33b1c0c9d7df0062de9",
+    "concentration": null,
+    "days_to_exit": null,
+    "downside_q05_20d": null,
+    "events": [],
+    "level": "UNKNOWN",
+    "vetoes": [
+     "liquidity unknown: no volume data"
+    ],
+    "volatility_ann": null
+   },
+   "security_id": "egx:EGS691S1C011",
+   "stale": false,
+   "ticker": "TMGH"
+  },
+  {
+   "action": "ABSTAIN",
+   "avg_cost": null,
+   "confidence": "NONE",
+   "coverage_flags": [
+    "NO_PRICE",
+    "NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; STALE:1 sessions behind expected 2026-10-05; PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)"
+   ],
+   "exit_conditions": [],
+   "forecasts": {},
+   "gross_opportunity": null,
+   "held_shares": 0.0,
+   "name_ar": "القلعة للاستثمارات المالية",
+   "name_en": "QALAA For Financial Investments",
+   "net_opportunity": null,
+   "news": [],
+   "price": null,
+   "price_session": null,
+   "proposed_qty_change": null,
+   "reason": "required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; STALE:1 sessions behind expected 2026-10-05; PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)",
+   "recommendation_id": "rec_237249fedf6f15acf384",
+   "research_only": {
+    "expected_session": "2026-10-05",
+    "label": "RESEARCH_ONLY: not admitted, not a current or executable price",
+    "last_close": "6.77",
+    "last_session": "2026-10-04",
+    "reasons": [
+     "BASIS:UNKNOWN",
+     "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
+     "STALE:1 sessions behind expected 2026-10-05",
+     "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
+    ],
+    "series": "ser_2e15d8ef7c969127d8c6",
+    "sessions_behind_expected": 1
+   },
+   "risk": {
+    "assessment_id": "risk_dd884290c600c7bf7b1e",
+    "concentration": null,
+    "days_to_exit": null,
+    "downside_q05_20d": null,
+    "events": [],
+    "level": "UNKNOWN",
+    "vetoes": [
+     "liquidity unknown: no volume data"
+    ],
+    "volatility_ann": null
+   },
+   "security_id": "egx:EGS73541C012",
+   "stale": false,
+   "ticker": "CCAP"
+  }
+ ],
+ "clock": "recorded",
+ "coverage": {
+  "abstentions": 5,
+  "ai_status": "disabled (numbers-only report)",
+  "confidence_basis": {
+   "n_scored": 0
+  },
+  "flags": [
+   "COST_RULES_UNKNOWN: unknown rule: COMMISSION on 2026-10-05 (no version effective on this date)",
+   "NO_REAL_PRICE_DATA: import certified data (docs/schemas/csv_import.md); no synthetic fallback",
+   "STAGED_SOURCES: 5 of 5 securities have research-only staged data that is not admitted"
+  ],
+  "forecast_supported": 0,
+  "fresh": 0,
+  "held": 0,
+  "no_price": 5,
+  "quarantine_open": 0,
+  "stage_errors": [],
+  "stale": 0,
+  "universe": 5
+ },
+ "decision_date": "2026-10-05",
+ "horizons": [
+  5,
+  20,
+  60
+ ],
+ "inputs": {
+  "approval_id": null,
+  "bars_rows": 0,
+  "feature_set": "baseline_v1@1.0.0",
+  "rule_ids": []
+ },
+ "issued_at": "2026-10-05T13:45:00+00:00",
+ "mode": "real",
+ "narrative": {
+  "flags": [],
+  "source": "template",
+  "text": "Session 2026-10-05 (real mode), strategy: no approved strategy (baseline forecasts only). ABSTAIN: COMI, EGBE, HRHO, TMGH, CCAP. 5 abstentions; 0 stale prices."
+ },
+ "numeric_hash": "ee0238e9e59ea68f6ccf701b9e5d11c0103907eaff93f92e9c666c37d7d3182c",
+ "paper": null,
+ "primary_horizon": 20,
+ "profile": {
+  "id": "balanced",
+  "label": "Balanced",
+  "version": "1"
+ },
+ "proposal": null,
+ "run_id": "run_451b84a77f16c5039b64",
+ "strategy": null,
+ "strategy_origin": null
+}

@@ -1,0 +1,13 @@
+[
+ {
+  "dataset": "mahmoudalrefaey/egx-egyptian-stocks-2021-2026",
+  "publisher_license": "CC0: Public Domain",
+  "publisher_last_updated": "2026-02-05T05:34:14.62Z",
+  "stock_price_csv_files": 198,
+  "price_rows": 241770,
+  "first_price_date": "2021-01-03",
+  "last_price_date": "2026-02-04",
+  "ohlc_range_flags_with_tolerance": 60270,
+  "admission": "RESEARCH_ONLY"
+ }
+]
