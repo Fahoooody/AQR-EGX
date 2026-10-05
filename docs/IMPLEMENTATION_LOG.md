@@ -65,3 +65,49 @@ uv run egxlab --mode real daily  (empty DB)  -> report with NO_REAL_PRICE_DATA, 
 uv run egxlab --mode demo research run ...   -> 3 trials, packet, gates failed, approval refused
 uv run egxlab --mode demo scheduled          -> idempotent reuse, coherent backup, checkpoint verified
 ```
+
+## 2026-10-05 — milestone 2 (continuation: evidence, real data, discovery, Windows hand-off)
+
+### Model routing
+Opus stayed with the lead: rewriting the readiness record, the real-data defect fixes (wall-clock staleness, unknown volume,
+corporate-action date order), the self-check and kill test, the Fundamental Analyst and judge wiring, and review of all
+worker output. The three new bounded tasks went to Sonnet workers. Two of them were resumed workers, which kept their context:
+
+| Worker | Model requested → verified | Task |
+|---|---|---|
+| W-S (new) | `sonnet` → `claude-sonnet-5-5` | `src/egxlab/discovery/` (adapters, queue, dedupe, provenance, 80 tests, live probe) |
+| W-E (resumed) | `sonnet` → `claude-sonnet-5-5` | Vibe Path A adaptation attempt + reproducible evidence |
+| W-Q (resumed) | `sonnet` → `claude-sonnet-5-5` | Qlib reproducible evidence (pinned tag, lock, 17 fixtures, adaptations) |
+
+W-E kept re-sending the same final report after finishing, so the lead stopped it with `TaskStop`. One of its hand-backs said
+the safety classifier had been unavailable during review. The lead checked that every change since the previous commit stayed
+inside the assigned paths.
+
+### Token usage (from transcripts via `scripts/usage_report.py`; no dollar figures)
+Workers' transcripts store only **stream-start** usage records, so their output tokens are **not recorded**. The small
+numbers below are placeholders from stream start, not real output. Input and cache figures are complete. The lead
+transcript stores final usage. Values are cumulative per transcript as of the end of milestone 2 (resumed workers include both tasks).
+
+| Transcript | Model | Assistant msgs | Input | Cache write | Cache read | Output |
+|---|---|---|---|---|---|---|
+| W-A ledger + replay | claude-opus-5-5 | 16 | 32 | 138,452 | 1,586,165 | not recorded |
+| W-B validation, baselines, runner | claude-opus-5-5 | 42 | 86 | 198,930 | 5,443,210 | not recorded |
+| W-C ingest/identity/demo | claude-sonnet-5-5 | 22 | 44 | 165,570 | 2,378,878 | not recorded |
+| W-E Vibe (2 tasks) | claude-sonnet-5-5 | 110 | 230 | 438,543 | 22,838,836 | not recorded |
+| W-Q Qlib (2 tasks) | claude-sonnet-5-5 | 39 | 78 | 341,550 | 4,986,504 | not recorded |
+| W-UI dashboard | claude-sonnet-5-5 | 30 | 60 | 132,338 | 3,533,843 | not recorded |
+| W-S discovery | claude-sonnet-5-5 | 30 | 60 | 193,151 | 4,080,698 | not recorded |
+| **Lead** | claude-opus-5-5 | 193 | 410 | 967,846 | 72,594,827 | **259,941** |
+
+Harness task notifications also reported per-worker `subagent_tokens` (for example W-S 194,386; W-Q 241,031; W-E up to
+292,699). That is a different aggregate, so the two are not mixed. No token savings are claimed: there is no counterfactual run.
+
+### Verification (final)
+```
+uv run egxlab selfcheck --work /tmp/selfcheck2   -> 7/7 PASS (commit e0b4a66): suite 316 passed, invariants 109 passed,
+                                                    demo daily, real-mode empty report, dashboard HTTP 200,
+                                                    SIGKILL mid-run → recovered (same run id, 1 report), backup→restore→reproduced
+uv run python scripts/real_sample/run_real_sample.py data/real_sample/bigdata_transcription.json   -> see docs/evidence/real_sample_run.md
+uv run egxlab discover run --source git --query microsoft/qlib --live   -> 200, 4 leads; rerun idempotent
+experiments/vibe/reproduce.sh, experiments/qlib/reproduce.sh            -> reproducible evidence packages (run by workers)
+```

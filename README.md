@@ -2,7 +2,7 @@
 
 A local quantitative research workspace and daily decision-support application for Egyptian equities.
 **The owner places trades manually.** The application recommends and records, and it never places orders or
-holds trading credentials. Nothing here is a validated investment system yet; see [docs/READINESS.md](docs/READINESS.md).
+holds trading credentials. Nothing here is a validated investment system yet; see [docs/READINESS.md](docs/READINESS.md) (software readiness vs investment validation, per requirement). Windows verification is pending: [docs/WINDOWS.md](docs/WINDOWS.md).
 
 ## Quick start (Windows PowerShell or any shell)
 
@@ -44,13 +44,14 @@ interpretation is missing.
 
 ## Commands
 
-`egxlab env | demo | daily | import | ingest-news | fill | cash | correct | verify | backup | restore | research {list,add,run,approve,retire} | scheduled | outcomes | dashboard`. Use `--help` on any of them.
+`egxlab env | demo | daily | import | ingest-news | fill | cash | correct | verify | backup | restore | research {list,add,run,judge,approve,retire} | scheduled | outcomes | discover {run,queue} | selfcheck | dashboard`. Use `--help` on any of them.
 
 ## Verification
 
 ```bash
-uv run pytest                 # 231 passed (2026-10-05, Linux container)
-uv run pytest -m invariant    # 96 passed: the START_HERE required shared checks
+uv run pytest                 # 316 passed (2026-10-05, Linux container)
+uv run pytest -m invariant    # 109 passed: the START_HERE required shared checks
+uv run egxlab selfcheck --work <empty dir>   # 7 end-to-end checks incl. OS-level kill/recover; JSON evidence
 ```
 
 ## Documents
@@ -60,5 +61,6 @@ uv run pytest -m invariant    # 96 passed: the START_HERE required shared checks
 - [docs/IMPLEMENTATION_LOG.md](docs/IMPLEMENTATION_LOG.md): development log, worker models and usage
 - [PROVENANCE.md](PROVENANCE.md): admitted third-party code and models
 - [CAPABILITIES.md](CAPABILITIES.md): development tools selected
-- [docs/DASHBOARD.md](docs/DASHBOARD.md), [docs/BACKUP_RESTORE.md](docs/BACKUP_RESTORE.md)
+- [docs/DASHBOARD.md](docs/DASHBOARD.md), [docs/BACKUP_RESTORE.md](docs/BACKUP_RESTORE.md), [docs/DISCOVERY.md](docs/DISCOVERY.md), [docs/WINDOWS.md](docs/WINDOWS.md)
+- [docs/evidence/](docs/evidence/): real-data sample, discovery live validation, Vibe and Qlib comparison evidence, self-check JSON
 - `reference/`: the owner's handoff package (read-only)
