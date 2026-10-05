@@ -30,10 +30,15 @@ powershell -ExecutionPolicy Bypass -File scripts\windows_verify.ps1 -TestSchedul
    - verdict: `PASS` only when every required check passed; `PARTIAL` if a required check was skipped; `FAIL` otherwise
 3. With `-TestScheduler`: registers a **uniquely named** temporary task (`EGXQuantLabSelfTest-<12 hex>`; it refuses to
    touch an existing task of that name) whose action is the real `egxlab --mode demo --home <isolated home> scheduled`.
-   It starts the task, polls `LastTaskResult` with a deadline (`-SchedulerTimeoutSec`, default 600 s) instead of a fixed
-   sleep, runs `egxlab verify-scheduled --expect-reports 1` on the stored report/backup/checkpoint, starts the task again
-   and verifies the idempotent rerun (still one report). The task is unregistered in a `finally` block and its removal is
-   checked. Any registration, run, timeout or verification failure makes the scheduler status `FAIL`.
+   The task runs a small wrapper (`scripts\lib\egx_scheduled_invocation.ps1`) that appends a `start` and an `end` line (fresh
+   GUID, exit code) to `scheduled_invocations.jsonl` in the work folder. Before each start the script notes the log position
+   and time; a run only counts once a **new** `start` line appears and `LastRunTime` has advanced, so the previous run's
+   `LastTaskResult` of 0 can never be mistaken for the new one. It then waits (bounded by `-SchedulerTimeoutSec`, default
+   600 s) for the matching `end` line plus a finished task state, requires exit 0 and `LastTaskResult` 0, and runs
+   `egxlab verify-scheduled --expect-reports 1`. The task is started a second time to verify the idempotent rerun (still one
+   report, and a different invocation GUID). On a timeout the task is stopped and confirmed no longer running, then
+   unregistered in a `finally` block, with removal checked. Any registration, start, run, timeout, stop or verification
+   failure makes the scheduler status `FAIL`; the evidence lists both invocation GUIDs and their timings.
 
 Exit codes: `0` = PASS, `2` = PARTIAL (e.g. `-TestScheduler` omitted, which counts as a missing required check),
 `1` = FAIL. The evidence JSON carries `verdict`, `skipped`, `scheduler`, `windows_verdict` and `windows_failures`.

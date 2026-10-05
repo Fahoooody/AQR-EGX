@@ -1,5 +1,5 @@
 {
-  "_note": "Primary-page checks for config/market_rules_public.csv. A rule becomes VERIFIED only when EVERY phrase is found (case/whitespace-insensitive) in the fetched primary page. Phrases encode the value itself, so a match is evidence for that value, not just for the page. Edit phrases if the publisher rewords the page; never loosen them to force a match.",
+  "_note": "Evidence-collection checks for config/market_rules_public.csv (egxlab rules verify-public). A phrase match only makes a rule a CANDIDATE: the raw page is archived under data/verification/rule_evidence/<rule_id>/ with the matching passages, and nothing is VERIFIED until an operator runs `egxlab rules confirm` with verbatim quotes for value, units, scope and effective date. Phrases locate passages for review; edit them if the publisher rewords the page. Never treat a match as verification.",
   "checks": [
     {
       "rule_id": "pub-settle-t2-eod",

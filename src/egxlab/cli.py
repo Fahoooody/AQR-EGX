@@ -351,6 +351,10 @@ def main(argv: list[str] | None = None) -> None:
         from egxlab.ops.rules_evidence import main as rules_main
 
         sys.exit(rules_main(argv[2:]))
+    if argv[:2] == ["rules", "confirm"]:            # promote ONE rule from archived evidence + verbatim operator quotes
+        from egxlab.ops.rules_evidence import confirm_main
+
+        sys.exit(confirm_main(argv[2:]))
     if argv and argv[0] == "discover":            # Source Scout discovery queue has its own parser
         from egxlab.discovery.runner import main as discover_main
 

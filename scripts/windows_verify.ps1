@@ -25,7 +25,7 @@ if (-not (Test-Path $out)) { throw "self-check wrote no evidence file" }
 
 $ev = Get-Content $out -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($TestScheduler) {
-    Write-Host "3/3 Task Scheduler: unique temporary task -> real 'scheduled' command -> verify report -> idempotent rerun -> remove task"
+    Write-Host "3/3 Task Scheduler: unique temporary task -> 2 explicitly started, individually identified invocations of the real 'scheduled' command -> verify report -> idempotent rerun -> stop if hung -> remove task"
     $sched = Invoke-EgxSchedulerTest -Repo $repo -Work $work -UvPath $uv -TimeoutSec $SchedulerTimeoutSec
     if ($sched.status -ne "PASS") { $failures += "scheduler: " + ($sched.problems -join "; ") }
 } else {
