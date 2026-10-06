@@ -103,10 +103,10 @@ def _rows(isin: str, closes: list[tuple[str, str]], sha: str, ccy: str = "EGP", 
 
 
 def _egx_capture(root: Path, name: str, isin: str, closes: list[tuple[str, str]], *, extra_rows: list[dict] | None = None,
-                 status: str = "PARSED_RESEARCH_ONLY", quality: dict | None = None, ccy: str = "EGP") -> Path:
+                 status: str = "PARSED_RESEARCH_ONLY", quality: dict | None = None, ccy: str = "EGP", kind: str = "backfill") -> Path:
     sha = _raw(root, _egx_payload(isin, closes))
     rows = _rows(isin, closes, sha, ccy=ccy, status=status) + (extra_rows or [])
-    return _capture(root, name, {"source": "egx", "kind": "backfill", "isin": isin, "symbol": "AAAA.CA", "raw_sha256": sha,
+    return _capture(root, name, {"source": "egx", "kind": kind, "isin": isin, "symbol": "AAAA.CA", "raw_sha256": sha,
                                  "fetched_at_utc": FETCHED, "url": f"https://example.test/pvp?isin={isin}", "http_status": 200,
                                  "mapping_sha256": "m1"}, rows, HIST_COLS, quality if quality is not None else
                     {"status": "PARSED_RESEARCH_ONLY", "flags": ["close_volume_only"], "row_count": len(closes)})
@@ -569,6 +569,27 @@ def test_baseline_suitable_capture_reconciles_in_both_directions(tmp_path):
     assert pc["status"] == "MATCH" and pc["raw_records"] == pc["raw_usable"] == pc["staged_rows"] == 182
     assert pc["omitted"] == pc["unexpected"] == 0 and pc["unsupported_fields"] == []
     assert row["research_close_only"] == "SUITABLE_LIMITED" and row["research_ohlc"] == "NOT_SUITABLE" and kinds == []
+
+
+def test_collector_history_refresh_capture_is_staged_as_a_full_history_beside_the_original_backfill(tmp_path):
+    """The collector's bounded refresh (kind "refresh", full 1095-day window) re-captures a history that already has a backfill:
+    both captures are kept and staged, each reconciled with its own raw payload, and the refreshed series still carries the
+    corporate-action evidence that research suitability needs."""
+    root = tmp_path / "data"
+    _suitable(root)
+    days = sessions(date(2026, 1, 4), date(2026, 9, 15))
+    pairs = [(d, PRE[i % 5]) for i, d in enumerate(days) if d < "2026-09-08"]
+    pairs += list(zip([d for d in days if d >= "2026-09-08"], ["5.3", "5.25", "5.4", "5.5", "5.45", "5.5"]))
+    _egx_capture(root, "20261007T1730Z_9", ISIN_A, pairs, kind="refresh")
+    s = _store(tmp_path)
+    out = CL.import_collection(s, root)
+    assert out["captures_by_kind"]["egx:refresh"] == 1 and out["captures_by_kind"]["egx:backfill"] == 1
+    hist = {h["capture"]: h for h in out["history_series"] if h["source"] == "EGX_PUBLIC_BETA"}
+    assert hist["20261006T0001Z_1"]["last"] == "2026-09-14" and hist["20261007T1730Z_9"]["last"] == "2026-09-15"
+    assert {h["parse_check"] for h in hist.values()} == {"MATCH"} and hist["20261007T1730Z_9"]["basis_status"] == "EVENT_CONSISTENT"
+    rows = {r["series_id"]: r for r in _matrix(s) if r["source"] == "EGX_PUBLIC_BETA"}
+    assert rows[hist["20261007T1730Z_9"]["series_id"]]["research_close_only"] == "SUITABLE_LIMITED"
+    assert hist["20261006T0001Z_1"]["series_id"] in rows                                     # the original series is kept
 
 
 @pytest.mark.parametrize("case,edit,expect", [

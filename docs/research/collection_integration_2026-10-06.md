@@ -548,6 +548,8 @@ The thresholds were not loosened. The per-instrument criteria are stricter than 
   - The app would stage each re-capture as a new capture. The reconciliation and the event test run on the refreshed series,
     the profile picks the latest suitable series, and overlapping bars can be compared with the previous capture for revisions.
   - Changing the collector's launcher, task, data, limits or cooldowns is the owner's decision. None was changed here.
+  - *Superseded by section 18.* At the owner's request the refresh was implemented, as a dedicated `--refresh` mode rather than
+    this `--force` command, which would re-download on a repeated same-day run.
 - **Inspecting future runs.** Read a run only after its folder holds `run.json`. Do not keep a session waiting or polling for a
   scheduled run.
 
@@ -604,3 +606,93 @@ Its `counts_match_saved` reads False only because the `/3` counts carry the new 
 **Unchanged.** The calendar file and its confirmation requirement, admission restrictions, the EGP 2 owner fee model,
 222/222 ABSTAIN, and the collector with its scheduled task. The bounded history refresh in section 16 remains the next,
 separate collection task.
+
+## 18. Bounded history refresh implemented in the collector (offline-tested; first real refresh at the next scheduled run)
+
+**Scope.** The owner asked for the section-16 proposal in the collector package
+`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\egx_collection_v1`. Its `data/`, the scheduled task, and WorkBuddy/DeepSeek's
+separate work were left untouched. No live request was made.
+
+**Review of the documented command first.** The proposal was
+`collect --source egx --symbols COMI.CA INFI.CA ARAB.CA --force --limit 3`. Reading `collect()` showed that `--force` re-runs
+each name's *backfill* task itself, so it was not used:
+- the only same-day guard is the existing limit of two network attempts per task and day, so a repeated run on the same Cairo
+  day downloads each history a second time;
+- it overwrites the backfill task's record;
+- it records nothing when budget or a cooldown stops it.
+
+**Implemented instead (additive; existing commands unchanged).**
+
+| Change | File |
+|---|---|
+| `collect --source egx --refresh --symbols … --limit N`, with validation: EGX only, explicit symbols, not combined with `--snapshot`, `--daily` or `--force` | `collect.py` |
+| `Collector.refresh`: one task per name and Cairo day (`kind='refresh'`, `day_key` = the Cairo day). A name already captured today makes no request (`ALREADY_CAPTURED_TODAY`). A succeeded full-window capture of the same name on the same Cairo day, from a backfill or an earlier refresh, is reused (`REUSED_SAME_DAY_FULL_CAPTURE`). Before each request it checks the cooldown and the shared daily count; a stop is recorded on the task and in the result (`SKIPPED: DAILY_CAP …`, `SOURCE_COOLDOWN …`, `STOPPED_AFTER_HTTP_401/403/429 …`, `RETRY_LIMIT …`) and resumed by a later run. Requests go through the existing `fetch()`: shared per-source accounting, the 25-per-day cap (never raised), 2 s spacing, and the 24 h cooldown on 401/403/429 | `collect.py` |
+| The full window: `HISTORY_WINDOW_DAYS` = backfill 1095, refresh 1095, daily 30, the same values as before for backfill and daily. Each refresh capture's provenance carries a `refresh` block (window, Cairo day, previous full capture attempt). Earlier captures and raw bytes are untouched | `collect.py` |
+| A new launcher step `egx-history-refresh` right after the market observation and before both backfill steps. `-RefreshSymbols` defaults to COMI.CA, INFI.CA and ARAB.CA, takes at most 5 validated `XXXX.CA` names, and `@()` disables the step. The scheduled task's arguments are unchanged | `Run-Collection.ps1` |
+| A pending backfill is never touched; the EGX backfill step runs after the refresh with the remaining budget. A normal run uses 5 + 3 + 10 = 18 of the 25 EGX calls | (behaviour) |
+
+**Recoverable copy.**
+- **Location:** `egx_collection_v1/backups/20261006T184656Z_pre_history_refresh/`, holding the six changed files as they were plus
+  `SHA256SUMS.txt`, verified; the post-change hashes are in `POST_CHANGE_SHA256SUMS.txt`.
+- **Before and after:**
+
+| File | Before (sha256, first 16) | After |
+|---|---|---|
+| `collect.py` | `49f7e7982a6c5ca8` | `ae796eec89a50024` |
+| `Run-Collection.ps1` | `0e82bec6397b29f8` | `63f25e744bde2c84` |
+| `test_collection.py` | `f40bc9d5d7651371` | `a0bf50a04c1e62c6` |
+| `test_launcher.py` | `bcfd40954311498f` | `7483872f52966223` |
+| `README.md` | `a09487a80961c137` | `e70859eb588721be` |
+| `CLAUDE_HANDOFF.md` | `c86c8446bc4ab695` | `1980b221c2d332de` |
+
+**Offline tests.** These ran under the bundled runtime the task uses, with synthetic payloads and temp state only.
+- **Baseline:** the collector suite was 40 of 40 before the change.
+- **After the change:** 47 of 47 (`verification/offline_tests_20261006_history_refresh.txt`; the original 40-test record is kept).
+- **New checks:**
+  - a normal full-window refresh while backfills are pending. Requests use `date=1095` and never `date=30`; refresh captures
+    span 2025-11-02..2026-10-04 (more than 200 rows); the other backfills stay pending with 0 attempts; an earlier backfill
+    capture keeps byte-identical files;
+  - a repeated same-day run makes no request, and a same-day backfill is reused;
+  - an exhausted budget: 1 refreshed, 2 recorded as `DAILY_CAP`, the cap not exceeded, all 3 refreshed the next Cairo day;
+  - an active cooldown makes no request; 401, 403 and 429 each stop after one request, with the cooldown set;
+  - a failed refresh (503) is retried once on the same day, then `RETRY_LIMIT`; backfills are untouched;
+  - unmapped names, other sources and more names than `--limit` are rejected;
+  - the launcher's dry run gives observation → refresh → Yahoo → EGX backfill → documents → status → report. The launcher
+    timeout test now counts 7 children.
+- **Mutation checks:** removing same-day idempotence, same-day reuse, the full window, the cap pre-check, the cooldown pre-check
+  or the stop after a denial each fails at least one test.
+- **Launcher parameter:** checked by dry runs under PowerShell 7 and Windows PowerShell 5.1. An empty `-RefreshSymbols` drops the
+  step, one name gives `--limit 1`, and a lowercase name is rejected.
+
+**App side.** No code change was needed: the adapter stages every non-snapshot capture as a history. The regression
+`test_collector_history_refresh_capture_is_staged_as_a_full_history_beside_the_original_backfill` pins that contract:
+- both captures are kept and reconcile (`MATCH`);
+- the refresh counts as `egx:refresh`;
+- its full history stays EVENT_CONSISTENT and SUITABLE_LIMITED.
+
+A mutation that makes the adapter ignore non-backfill kinds fails it.
+
+**Read-only state checks:**
+- **Request allowance:** the collector's own `manifest.json` (20:30 Cairo, 6 Oct) shows EGX 25/25 and Yahoo 25/25 calls used for
+  that Cairo day, with no cooldown. The allowance resets at Cairo midnight.
+- **Dry run against the real data root**, with the task's arguments: the same 7-step plan, with the refresh for the three names.
+  No run folder was created.
+- **Scheduled task:** unchanged. It is Ready, has the 20:30 daily trigger from 6 Oct to 4 Nov and the same arguments, and its
+  next run is 7 Oct 20:30.
+
+**Live validation: not done.**
+- **Today's budget:** this Cairo day's EGX and Yahoo budgets are already used.
+- **Source overlap:** WorkBuddy/DeepSeek is running its own `collect.py reparse` in a separate `egx` Python environment. It very
+  likely uses the same EGX source, and this collector's accounting cannot see its requests, so no coordinated limit can be
+  verified from here.
+
+**Awaits a successful scheduled run.**
+- **The first real refresh:** 3 EGX calls at the 7 Oct 20:30 run, taking the collector's total to 18 of 25.
+- **What to check once that run's `run.json` exists:**
+  - its `egx-history-refresh` output;
+  - three `kind: refresh` captures;
+  - whether the history route has published 5 and 6 Oct for COMI, INFI and ARAB.
+- **Then:** a re-import into a new research home.
+
+Do not wait or poll for it. If the owner wants the refresh held while DeepSeek uses EGX, set the launcher default
+`-RefreshSymbols` to `@()`; the task stays unchanged.

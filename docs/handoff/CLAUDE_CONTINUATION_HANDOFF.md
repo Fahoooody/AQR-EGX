@@ -75,9 +75,11 @@ The capture names are in each run's `egx-market-observation.stdout.txt`.
 - **The gap.** The collector fills pending backfills (207 EGX, about 21 runs at 10 per run) and does not re-fetch completed
   histories meanwhile. The next runs are therefore not guaranteed to update the 12 held EGX histories, including COMI, INFI and
   ARAB.
-- **What would close it.** Ongoing validation needs a bounded refresh phase: a forced full re-capture of the research names, 3
-  EGX calls per run, within the existing caps.
-- **Status.** That is documented as a proposal for the owner. The collector's task, data, limits and cooldowns are unchanged.
+- **What closes it.** A bounded refresh phase: a full re-capture of the research names, 3 EGX calls per run, within the existing
+  caps.
+- **Status (6 Oct, late evening).** Implemented in the collector at the owner's request, as a dedicated `--refresh` mode, not the
+  originally proposed `--force` (integration doc section 18). It is offline-tested: 47/47 collector checks plus an app-side
+  regression. It awaits its first real run at 7 Oct 20:30. The task, data, limits and cooldowns are unchanged.
 
 **Future runs.** Inspect a run only after its folder holds `run.json`. Do not keep a session waiting or polling for one.
 
@@ -161,7 +163,7 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
      - The calendar file is unchanged.
    - **Next.**
      - The EGX history's first publication of 5 and 6 Oct. Only new backfills will show it, because the 12 captured histories
-       are not re-fetched while backfills are pending. This does not cover COMI, INFI or ARAB without the refresh phase (item 6).
+       are not re-fetched while backfills are pending. The refresh phase (item 6) now covers COMI, INFI and ARAB from the next scheduled run.
      - The 8 Oct evening snapshot, against the 8 Oct morning probe if the owner runs one, or else against the 7 Oct evening
        snapshot.
      - EGSA and EGX30ETF go to the identity review.
@@ -172,14 +174,22 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
 4. **Corporate actions.** Only unverified provider events exist. An official disclosure feed, or the owner's broker statements,
    would allow more series to be tested.
 5. **Investment validation (part B).** A forward paper record and real-data research, only after admission passes.
-6. **Next separate collection task: the bounded history refresh (owner decision).** It is a task of its own, not part of the
-   evidence-diagnostic patches. Without it, the collector does not re-fetch COMI, INFI, ARAB or the other 9
-   held EGX histories until every backfill is done (about 21 runs). Even then its 30-day refresh would not carry the event
-   evidence that research suitability needs. The proposal is in integration doc section 16:
-   - after the evening snapshot, run `collect --source egx --symbols COMI.CA INFI.CA ARAB.CA --force --limit 3` once per run;
-   - it costs 3 EGX calls, for a total of 18 of 25 per day.
-
-   Applying it changes the collector, so it is the owner's decision. It was not done here.
+6. **Bounded history refresh: implemented and offline-tested; awaits its first scheduled run** (integration doc section 18).
+   - **What was built.** In the collector package, `collect --source egx --refresh --symbols COMI.CA INFI.CA ARAB.CA --limit 3`
+     runs as the launcher step `egx-history-refresh`, right after the evening observation:
+     - the full 1,095-day window;
+     - at most one capture per name and Cairo day, reusing a same-day full capture;
+     - the shared 25/day cap, cooldowns and the 401/403/429 stop, with skips recorded and resumed;
+     - pending backfills untouched;
+     - new captures with a `refresh` provenance block.
+   - **Recoverable copy:** `egx_collection_v1/backups/20261006T184656Z_pre_history_refresh/` (with before and after SHA-256 hashes).
+     The task is unchanged.
+   - **Next, after the 7 Oct 20:30 run, once its `run.json` exists (do not wait or poll):**
+     - read the `egx-history-refresh` output and the three `kind: refresh` captures;
+     - check whether the EGX history now has 5 and 6 Oct for COMI, INFI and ARAB;
+     - re-import into a new research home.
+   - **Coordination.** WorkBuddy/DeepSeek runs separate EGX work that this collector's accounting cannot see. To hold the refresh
+     while that runs, set the launcher default `-RefreshSymbols` to `@()`; the task needs no change.
 
 ## 6. Development agents
 

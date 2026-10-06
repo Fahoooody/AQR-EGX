@@ -550,3 +550,63 @@ uv run pytest -o addopts="" -q                                                  
 uv run python scripts/research/snapshot_session_evidence.py ... --out-summary-json docs/evidence/session_evidence_2026-10-06_v3.json   -> FRESH_ACTIVITY_OBSERVED (PROVISIONAL); 220 of 221 (unchanged)
 ```
 Software verification only; investment validation (part B) remains NOT VALIDATED.
+
+## 2026-10-06 late evening: bounded history refresh in the collector (lead: Claude Code desktop, Opus; no workers)
+
+**Context.**
+- Codex verified the `/3` diagnostic: 46 focused tests passed, all five counterexamples were resolved, and the v3 replay matched.
+- The owner asked for the handoff item 6 refresh in the collector package `egx_collection_v1`.
+- WorkBuddy/DeepSeek was working at the same time on a separate data-expansion task. A read-only process listing showed
+  `collect.py reparse` running in WorkBuddy's own `egx` Python environment; this collector has no `reparse` command. Its folder
+  and processes were not touched, no collector instance was started, and no live request was made.
+
+**Reviewed before applying.** The documented `--force` command re-runs each name's backfill task:
+- a repeated run on the same Cairo day re-downloads up to the 2-attempt limit;
+- it overwrites the backfill task's record;
+- it records no skips.
+
+A dedicated `--refresh` mode was built instead.
+
+**Changes (collector package; recoverable copy and hashes in `backups/20261006T184656Z_pre_history_refresh/`).**
+- **`collect.py`** (`ae796eec…`, was `49f7e798…`):
+  - `HISTORY_WINDOW_DAYS` (the refresh uses the full 1095-day window);
+  - a `refresh` provenance block;
+  - `Collector.full_capture` and `Collector.refresh`: one task per name and Cairo day, no request if already captured today,
+    reuse of a same-day full capture, pre-checks for cooldown and the shared cap with recorded skips, a retry limit, and a stop
+    after 401/403/429;
+  - the `--refresh` CLI flag with validation.
+- **`Run-Collection.ps1`** (`63f25e74…`, was `0e82bec6…`): `-RefreshSymbols` (default COMI.CA, INFI.CA, ARAB.CA; at most 5;
+  validated; `@()` disables it) and the step `egx-history-refresh` after the observation, before the backfills.
+- **Tests and documentation:** `test_collection.py`, `test_launcher.py`, `README.md`, `CLAUDE_HANDOFF.md`.
+- **Unchanged:** `data/` (timestamps and `manifest.sqlite` identical) and the scheduled task (read back: Ready, daily 20:30 from
+  6 Oct to 4 Nov, same arguments and principal).
+
+**Tests (written first, then made to pass).**
+- **Collector:** 40/40 at baseline. The 6 refresh tests failed (no `refresh`), and the dry-run order and child-count tests failed
+  (no step). Afterwards 47/47 (`verification/offline_tests_20261006_history_refresh.txt`).
+- **Mutations:** same-day idempotence, same-day reuse, the full window, the cap pre-check, the cooldown pre-check and the stop
+  after a denial each turned a test red.
+- **Launcher parameter:** checked under PowerShell 7 and 5.1 (an empty list drops the step, one name, an invalid name rejected).
+- **App:** the regression test for a refresh capture passed on existing behaviour. A mutation that ignores non-backfill kinds
+  fails it.
+
+**Read-only state.** The collector manifest shows EGX 25/25 and Yahoo 25/25 calls used for Cairo day 6 Oct. A dry run against the
+real data root shows the 7-step plan with the refresh, and no run folder was created.
+
+**Awaits the scheduled run** (7 Oct 20:30; do not wait or poll):
+- the first real refresh (3 EGX calls; the collector's total would be 18/25);
+- then reading its run, checking 5 and 6 Oct in the refreshed histories, and re-importing into a new research home.
+
+**Source overlap.** WorkBuddy/DeepSeek's EGX requests are outside this collector's accounting, so live validation was not safe
+and was not attempted. Holding the refresh is a one-line launcher default (`-RefreshSymbols @()`).
+
+### Verification
+```
+collector (bundled runtime): python -m unittest test_collection test_launcher        -> 40 OK before; 47 OK after
+uv run pytest -o addopts="" -q tests/unit/test_collection_adapter.py -k refresh_capture   -> 1 passed (mutation: fails)
+uv run pytest -o addopts="" -q <adapter, snapshot, staging core, admission, staging pilot>   -> 85 passed
+uv run pytest -o addopts="" -q                                                     -> 533 passed, 1 skipped (symlink privilege)
+Run-Collection.ps1 -BatchSize 10 -SnapshotPhase Evening -DryRun (real data root)   -> 7 steps incl. egx-history-refresh; no run folder
+```
+Calendar confirmation, admission restrictions, the EGP 2 owner fee model and 222/222 ABSTAIN are unchanged. Software
+verification only; investment validation (part B) remains NOT VALIDATED.
