@@ -182,3 +182,24 @@ def test_real_report_does_not_flag_fees_unknown_under_flat_profile(tmp_path):
     assert any(f.startswith("COST_RULES_UNKNOWN") for f in pipeline.run_daily(s2, st_rules).report.body["coverage"]["flags"])
     s.close()
     s2.close()
+
+
+def test_usd_quoted_security_is_flagged_alone_not_report_wide(tmp_path):
+    """The EGP-denominated owner profile does not price a USD-quoted line (no FX assumption): that security gets
+    FEES_NOT_MODELED and no net estimate; the report as a whole does not claim fees are unknown."""
+    from egxlab.ingest.csv_import import import_csv
+    from tests.invariants.test_real_mode_csv_route import _sessions, _write
+
+    st = load_settings(home=tmp_path / "home", mode="real")
+    s = Store.open(st.db_path)
+    hdr = "security_id,valid_from,valid_to,ticker,isin,name_en,name_ar,issuer_id,sector,currency,status,aliases"
+    import_csv(s, _write(tmp_path / "securities.csv", hdr, ["T1,2026-01-01,,TSTA,,Test Alpha,,I1,Banks,EGP,LISTED,",
+                                                            "T2,2026-01-01,,TSTU,,Test Usd,,I2,Banks,USD,LISTED,"], "securities"))
+    rows = [f"{t},{d.isoformat()},{p},{p},{p},{p},100000,,50,{c},{c}," for d in _sessions(30) for t, p, c in (("TSTA", 20.0, "EGP"), ("TSTU", 0.5, "USD"))]
+    import_csv(s, _write(tmp_path / "prices.csv", "security_ref,date,open,high,low,close,volume,value_traded,trades,currency,unit,published_at",
+                         rows, "prices"))
+    body = pipeline.run_daily(s, st).report.body
+    s.close()
+    assert not any(f.startswith("COST_RULES_UNKNOWN") for f in body["coverage"]["flags"])
+    flagged = {c["ticker"]: [f for f in c["coverage_flags"] if f.startswith("FEES_NOT_MODELED")] for c in body["cards"]}
+    assert flagged["TSTA"] == [] and len(flagged["TSTU"]) == 1 and "USD" in flagged["TSTU"][0]

@@ -169,5 +169,32 @@ def test_pilot_script_parses_and_is_no_longer_marked_draft():
            "if ($e) { $e | % { $_.Message }; exit 1 }")
     p = subprocess.run([PWSH, "-NoProfile", "-Command", cmd], capture_output=True, text=True, timeout=60)
     assert p.returncode == 0, p.stdout + p.stderr
-    head = src.read_text(encoding="utf-8")[:3000]
-    assert "DRAFT" not in head and "NOT yet been run on a real Windows" in head
+    text = src.read_text(encoding="utf-8")
+    head = text[:3000]
+    assert "DRAFT" not in head and "do-not-run" not in head.lower()
+    assert "not yet run" in head and "end-to-end on the owner's PC with real data" in head
+
+
+def test_pilot_script_avoids_pwsh7_only_syntax():
+    # Windows PowerShell 5.1 has no ??, ?., ternary or && / ||; the owner may run the script with `powershell`.
+    cmd = (f"$t=$null; $e=$null; $ast=[System.Management.Automation.Language.Parser]::ParseFile('{(ROOT / 'scripts/windows_pilot.ps1').as_posix()}', [ref]$t, [ref]$e); "
+           "$bad = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.TernaryExpressionAst] -or "
+           "$n -is [System.Management.Automation.Language.PipelineChainAst] -or $n -is [System.Management.Automation.Language.NullConditionalMemberAccessAst] }, $true); "
+           "$ops = @($t | Where-Object { $_.Text -in '??','??=','?.','?[' }); "
+           "if ($bad.Count -or $ops.Count) { 'pwsh7-only syntax found'; exit 1 }")
+    p = subprocess.run([PWSH, "-NoProfile", "-Command", cmd], capture_output=True, text=True, timeout=60)
+    assert p.returncode == 0, p.stdout + p.stderr
+
+
+@pytest.mark.skipif(os.name != "nt" or shutil.which("powershell") is None, reason="Windows PowerShell 5.1 only exists on Windows")
+def test_same_scenarios_pass_under_windows_powershell_5_1(tmp_path):
+    env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}      # a pwsh-7 module path breaks 5.1 autoload
+    p = subprocess.run([shutil.which("powershell"), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                        str(ROOT / "tests/ps/pilot_harness.ps1"), "-Work", str(tmp_path)], capture_output=True, text=True, timeout=900, env=env)
+    assert p.returncode == 0, p.stderr[-2000:]
+    rows = {r["scenario"]: r for r in (json.loads(x) for x in p.stdout.splitlines() if x.startswith("{"))}
+    expected = {"pass": 0, "pass_no_rules": 0, "skip_scheduler": 2, "verify_fails": 1, "missing_dir": 1,
+                "rules_403": 1, "rules_429": 1, "report_fails": 1, "dirty_tree": 0}
+    assert {k: v["exit"] for k, v in rows.items()} == expected, rows["pass"]["stdout"]
+    s = summary(rows["pass"])
+    assert s["environment"]["powershell_edition"] == "Desktop" and s["environment"]["powershell_version"].startswith("5.1")

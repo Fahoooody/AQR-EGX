@@ -360,13 +360,19 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
                                                     targets, prices, adv_sh, profile, origin, lot, cost, context_for=ctx_for,
                                                     cost_model=fee_model), None)
 
-    # Modeled fees are per security at its own trade size (never a generic round trip): can the profile price an
-    # order for each security's context at all? (The flat owner profile needs no rules; rule profiles may block.)
+    # Modeled fees are per security at its own trade size (never a generic round trip). Can the profile price an order
+    # in the lab scope at all (report-wide flag), and for each security's own context (that security's flag; e.g. a
+    # USD-quoted line under the EGP-denominated owner profile)? The flat owner profile needs no rules; rule profiles may block.
     try:
-        for cx in [ctx_for(s) for s in secs] or [LAB_SCOPE]:
-            fee_model.costs("BUY", Decimal(1), Decimal(1), as_of, cx)
+        fee_model.costs("BUY", Decimal(1), Decimal(1), as_of, LAB_SCOPE)
     except UnknownRule as e:
         flags.append(f"COST_RULES_UNKNOWN: {e}")
+    else:
+        for sec in secs:
+            try:
+                fee_model.costs("BUY", Decimal(1), Decimal(1), as_of, ctx_for(sec))
+            except UnknownRule as e:
+                state[sec]["flags"].append(f"FEES_NOT_MODELED: {e}")
 
     def modeled_round_trip(sec: str, q: Decimal | None) -> dict[str, Any] | None:
         """Buy then sell ``q`` shares at the last verified price as two single-execution orders under the fee profile."""

@@ -10,8 +10,8 @@
 # scripts\real_sample\run_pilot_report.py, and PilotDir is only read (hashed), never modified or copied. No vendor data file is put in the bundle.
 # Exit code: 0 = PASS, 2 = PARTIAL (nothing failed but a required step was skipped), 1 = FAIL (any step failed, incl. a missing PilotDir).
 # An un-requested optional step (rule_evidence without -CollectRuleEvidence) is SKIPPED but does not lower the verdict.
-# STATUS: control flow is tested with stub uv/git/verify scripts under Linux pwsh 7 (tests/unit/test_windows_pilot_script.py).
-# It has NOT yet been run on a real Windows PC with real uv/git/Task Scheduler and real vendor data.
+# STATUS: control flow tested with stub uv/git/verify under pwsh 7 on Windows and Linux (and Windows PowerShell 5.1 on Windows); not yet run
+#   end-to-end on the owner's PC with real data (tests/unit/test_windows_pilot_script.py). Written to the 5.1 syntax subset, so `powershell` also works.
 # -UvPath / -GitPath / -VerifyScript / -OutRoot exist so the control flow can be tested with stubs; leave them at defaults.
 param(
     [Parameter(Mandatory = $true)][string]$PilotDir,
@@ -44,7 +44,10 @@ function Write-Text { param([string]$Path, [string]$Text)
     if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
     [System.IO.File]::WriteAllText($Path, $Text, $utf8) }
 function Write-Json { param([string]$Path, $Object) Write-Text $Path ((ConvertTo-Json -InputObject $Object -Depth 10) + "`n") }
-function Get-Sha256 { param([string]$Path) (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant() }
+function Get-Sha256 { param([string]$Path)      # .NET directly: no module autoload needed (works the same on 5.1 and 7)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { $fs = [System.IO.File]::OpenRead($Path); try { $h = $sha.ComputeHash($fs) } finally { $fs.Dispose() } } finally { $sha.Dispose() }
+    return (($h | ForEach-Object { $_.ToString("x2") }) -join "") }
 function Get-RelPath { param([string]$Root, [string]$Full)
     $r = [System.IO.Path]::GetFullPath($Root).TrimEnd('\', '/')
     $f = [System.IO.Path]::GetFullPath($Full)
@@ -262,7 +265,7 @@ function Write-Summary {
         environment = $script:Env; warnings = @($script:Warnings)
         failures = @($script:Steps | Where-Object { $_.status -eq "FAIL" } | ForEach-Object { "$($_.name): $($_.message)" })
         skipped = @($script:Steps | Where-Object { $_.status -eq "SKIPPED" } | ForEach-Object { "$($_.name): $($_.message)" })
-        steps = @($script:Steps); bundle_dir_name = (Split-Path -Leaf $bundle); zip_name = (Split-Path -Leaf $zipPath) }))
+        steps = @($script:Steps); bundle_dir_name = (Split-Path -Leaf $bundle); zip_name = (Split-Path -Leaf $zipPath) })
     return $v }
 function Write-BundleManifest {
     $files = @(Get-ChildItem -LiteralPath $bundle -Recurse -File -Force | Where-Object { $_.Name -ne "bundle_manifest.json" } | Sort-Object FullName)
