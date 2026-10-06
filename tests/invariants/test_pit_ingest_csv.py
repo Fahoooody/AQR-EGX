@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import time
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
@@ -44,6 +45,8 @@ def test_unknown_publication_time_is_conservative(s, tmp_path):
 
 def test_late_import_never_enters_earlier_decision(s, tmp_path):
     decision = datetime.now(timezone.utc)
+    while datetime.now(timezone.utc) <= decision:   # coarse clocks (Windows ~15 ms): the import must be recorded strictly later
+        time.sleep(0.001)
     prov = _prov("2025-12-30T09:30:00+02:00")                                 # claims an old retrieval time
     CI.import_csv(s, _file(tmp_path, "a.csv", "AAA,2025-12-28,1,2,1,2,10\n", prov), "prices")
     # recorded_at is the system's own clock: a decision issued before the import cannot see the row

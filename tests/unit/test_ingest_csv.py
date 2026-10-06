@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 from datetime import date, datetime, timezone
 
 import pytest
@@ -118,6 +119,8 @@ def test_revision_creates_new_version(sec, tmp_path):
     p1 = write(tmp_path, "a.csv", PHDR + "AAA,2025-12-28,10,11,9,10.5,100\n")
     CI.import_csv(sec, p1, "prices")
     cutoff = datetime.now(timezone.utc)
+    while datetime.now(timezone.utc) <= cutoff:     # coarse clocks (Windows ~15 ms): the revision must be recorded strictly later
+        time.sleep(0.001)
     p2 = write(tmp_path, "b.csv", PHDR + "AAA,2025-12-28,10,11,9,10.7,100\n", prov={**PROV, "retrieved_at": "2026-01-06T09:30:00+02:00"})
     rep = CI.import_csv(sec, p2, "prices")
     assert rep.counts["revised"] == 1 and rep.counts["inserted"] == 0

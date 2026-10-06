@@ -1,0 +1,2 @@
+# Fixtures are byte-exact test inputs (content hashes, duplicate detection): never convert line endings on checkout.
+fixtures/** -text

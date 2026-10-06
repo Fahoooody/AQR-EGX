@@ -68,7 +68,10 @@ class DiscoveryQueue:
         return {lid: self._fold(sorted(evs, key=lambda e: e.seq)) for lid, evs in by.items()}
 
     def leads(self, *, origin: C.Origin | None = None) -> list[DiscoveryLead]:
-        out = self.store.query(DiscoveryLead)
+        """Leads in insertion order (append-only ``docs`` rowid). Duplicate detection means "an EARLIER lead", which must not
+        depend on clock resolution: leads created within one clock tick (common on Windows) would otherwise fall back to id order."""
+        rows = self.store.conn.execute("SELECT payload FROM docs WHERE kind=? ORDER BY rowid", (DiscoveryLead.__name__,)).fetchall()
+        out = [DiscoveryLead.model_validate_json(r[0]) for r in rows]
         return [x for x in out if origin is None or x.origin == origin]
 
     # ------------------------------------------------------------------- write

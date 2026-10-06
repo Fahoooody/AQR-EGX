@@ -66,7 +66,10 @@ def test_marked_home_of_same_purpose_can_be_reset_others_cannot(tmp_path):
 def test_symlinked_home_is_refused(tmp_path):
     target = new_home("pilot-report")
     link = tmp_path / "link"
-    link.symlink_to(target, target_is_directory=True)
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except OSError as e:          # Windows without Developer Mode / SeCreateSymbolicLinkPrivilege (WinError 1314)
+        pytest.skip(f"cannot create a symlink here: {e}")
     with pytest.raises(UnsafeHomeError, match="symlink"):
         reset_home(link, "pilot-report")
     assert (target / MARKER).exists()
