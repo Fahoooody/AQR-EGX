@@ -7,10 +7,19 @@ What is (and is not) computed, so no number reads as more than it is:
 * Every return carries its anchor date (the starting close), its end date and the sessions it spans under the lab's EGX
   calendar. That calendar is UNVERIFIED and lists holidays only for its coverage window; outside it, sessions are counted on
   weekdays (Sun-Thu), so a gap there may be a holiday or missing data: it is an UNRESOLVED gap, never assumed continuous.
-* A return is DAILY when it spans exactly one session, a GAP return when it spans more, OFF-CALENDAR when it ends on a day
-  the calendar does not count as a session. Sessions the matrix masks (first bar on/after a provider-reported split/bonus
-  ex-date; unexplained moves above 25%) are MASKED and listed with their raw move.
-* Segment statistics use the LONGEST run of consecutive DAILY unmasked returns. A segment is a sub-period, not the series:
+* Both endpoints are checked against the calendar before a return gets a class. A return is OFF_CALENDAR when either endpoint
+  is a day the calendar does not count as a session (a conflict between the source's observation and the calendar), even if
+  the interval contains one counted session. It is CALENDAR_UNCERTAIN when an endpoint or a spanned day has uncertain session
+  status. Otherwise it is DAILY when it spans exactly one session and a GAP return when it spans more. OFF_CALENDAR and
+  CALENDAR_UNCERTAIN returns are unresolved, listed in ``calendar_flags``, and kept out of daily segments and every
+  annualisation; the observations themselves are kept.
+* Masks are a separate flag, not a calendar class. Sessions the matrix masks (first bar on/after a provider-reported split/bonus
+  ex-date; unexplained moves above 25%) are MASKED and listed with their raw move. A masked return keeps its calendar class,
+  so the calendar counts (daily, gap, off-calendar, calendar-uncertain) partition all returns and ``masked_returns`` is
+  counted on its own.
+* ``calendar_status`` is derived for the observed period: VERIFIED only when the calendar is VERIFIED, its holiday list covers
+  the whole period and no uncertain date falls inside it; otherwise PROVISIONAL, with every reason.
+* Segment statistics use the LONGEST run of consecutive unmasked DAILY returns. A segment is a sub-period, not the series:
   its anchor date (first close used), end date, observation count (closes) and return count are reported. Its annualised
   volatility is sqrt(250) x the daily standard deviation: the 250-session year is an assumption, and continuity rests on the
   provisional calendar.
@@ -43,7 +52,8 @@ from egxlab.staging.matrix import usage_matrix
 
 ANNUAL_SESSIONS = 250
 COLS = ["ticker", "isin", "basis_status", "calendar_status", "first_observation", "last_observation", "observations", "returns",
-        "daily_returns", "gap_returns", "off_calendar_returns", "masked_returns", "extreme_moves", "unresolved_gaps",
+        "daily_returns", "gap_returns", "off_calendar_returns", "calendar_uncertain_returns", "calendar_flags", "masked_returns",
+        "extreme_moves", "unresolved_gaps",
         "full_period_status", "full_period_return_pct", "full_period_max_drawdown_pct", "segment_anchor", "segment_end",
         "segment_observations", "segment_returns", "segment_return_pct", "segment_max_drawdown_pct", "segment_ann_vol_pct_250d",
         "censored_ann_vol_time_scaled_pct", "median_close_x_volume_proxy_egp_m", "volume_missing_days", "zero_volume_days"]
@@ -69,19 +79,31 @@ def _path(rets: list[float]) -> tuple[float, float]:
     return round((math.exp(idx) - 1) * 100, 1), round((math.exp(mdd) - 1) * 100, 1)
 
 
-def calendar_status(cal: EgxCalendar) -> str:
-    return (f"PROVISIONAL: calendar {cal.verification}; holidays listed {cal.covered_from}..{cal.covered_to} only, "
-            "weekday counting outside")
+def calendar_status(cal: EgxCalendar, first: date | None, last: date | None) -> str:
+    """The calendar's effective status over the observed period [first, last] (verification, coverage, uncertain dates)."""
+    if first is None or last is None:
+        return f"PROVISIONAL: no observations; calendar {cal.verification}"
+    why = [x for x in cal.provisional_reasons(first, last)]
+    outside = [f"{a}..{b}" for a, b in ((first, min(last, cal.covered_from - timedelta(days=1))),
+                                        (max(first, cal.covered_to + timedelta(days=1)), last)) if a <= b]
+    if outside:
+        why.append(f"{', '.join(outside)} outside the holiday coverage {cal.covered_from}..{cal.covered_to} (weekday counting)")
+    return "PROVISIONAL: " + "; ".join(why) if why else f"VERIFIED: calendar VERIFIED and covering {first}..{last}"
 
 
 def returns_of(bars: list[dict[str, Any]], masked: set[str], cal: EgxCalendar) -> list[dict[str, Any]]:
-    """One record per consecutive pair of observations: anchor and end dates, sessions spanned, log return, class."""
+    """One record per consecutive pair of observations: anchor and end dates, sessions spanned, log return, calendar class,
+    calendar flags and the (separate) mask flag."""
     out = []
     obs = [(b["session"], float(_num(b["close"]) or 0)) for b in bars if (_num(b["close"]) or 0) > 0]
     for (d0, c0), (d1, c1) in zip(obs, obs[1:]):
-        k = len(cal.sessions_between(date.fromisoformat(d0) + timedelta(days=1), date.fromisoformat(d1)))
-        cls = "MASKED" if d1 in masked else ("DAILY" if k == 1 else ("GAP" if k > 1 else "OFF_CALENDAR"))
-        out.append({"anchor": d0, "end": d1, "sessions": k, "lr": math.log(c1 / c0), "class": cls})
+        a, b = date.fromisoformat(d0), date.fromisoformat(d1)
+        k = len(cal.sessions_between(a + timedelta(days=1), b))
+        flags = [f"{x} {'anchor' if x == a else 'end'} not a session under the calendar" for x in (a, b) if not cal.is_session(x)]
+        uncertain = [f"{x} uncertain" for x in sorted(cal.uncertain) if a <= x <= b]
+        cls = "OFF_CALENDAR" if flags or k == 0 else ("CALENDAR_UNCERTAIN" if uncertain else ("DAILY" if k == 1 else "GAP"))
+        out.append({"anchor": d0, "end": d1, "sessions": k, "lr": math.log(c1 / c0), "class": cls, "masked": d1 in masked,
+                    "calendar_flags": flags + uncertain})
     return out
 
 
@@ -90,13 +112,15 @@ def describe(r: dict[str, Any], bars: list[dict[str, Any]], cal: EgxCalendar | N
     events, jumps = set(r["masks"]["event_ex_dates"]), set(r["masks"]["unexplained_jumps"])
     rets = returns_of(bars, events | jumps, cal)
     extreme = [f"{x['end']} {'event' if x['end'] in events else 'unexplained'} {math.exp(x['lr']) - 1:+.1%}"
-               for x in rets if x["class"] == "MASKED"]
+               for x in rets if x["masked"]]
     gaps = [x for x in rets if x["class"] == "GAP"]
-    # longest run of consecutive DAILY returns (masked, gap and off-calendar returns all break a segment)
+    off = [x for x in rets if x["class"] == "OFF_CALENDAR"]
+    unsure = [x for x in rets if x["class"] == "CALENDAR_UNCERTAIN"]
+    # longest run of consecutive unmasked DAILY returns (masked, gap, off-calendar and calendar-uncertain returns break a segment)
     runs: list[list[dict[str, Any]]] = []
     cur: list[dict[str, Any]] = []
     for x in rets:
-        if x["class"] == "DAILY":
+        if x["class"] == "DAILY" and not x["masked"]:
             cur.append(x)
         else:
             runs.append(cur)
@@ -104,23 +128,31 @@ def describe(r: dict[str, Any], bars: list[dict[str, Any]], cal: EgxCalendar | N
     runs.append(cur)
     seg = max(runs, key=len)
     seg_ret, seg_mdd = _path([x["lr"] for x in seg]) if seg else (None, None)
-    n_masked = sum(1 for x in rets if x["class"] == "MASKED")
+    n_masked = sum(1 for x in rets if x["masked"])
+    first = date.fromisoformat(bars[0]["session"]) if bars else None
+    status = calendar_status(cal, first, date.fromisoformat(bars[-1]["session"]) if bars else None)
     full: tuple[float | None, float | None]
     if n_masked:
         full_status, full = f"WITHHELD ({n_masked} masked session(s))", (None, None)
     else:
         full = _path([x["lr"] for x in rets]) if rets else (None, None)
-        full_status = "COMPUTED on observed closes; " + (f"spans {len(gaps)} unresolved gap(s), drawdown observed only on available closes"
-                                                          if gaps else "no gap under the provisional calendar")
-    usable = [x for x in rets if x["class"] != "MASKED" and x["sessions"] >= 1]
+        unresolved = [f"{n} {what}" for n, what in ((len(gaps), "unresolved gap(s)"), (len(off), "off-calendar return(s)"),
+                                                    (len(unsure), "calendar-uncertain return(s)")) if n]
+        full_status = "COMPUTED on observed closes; " + (
+            f"spans {', '.join(unresolved)}, drawdown observed only on available closes" if unresolved
+            else f"no gap under the {status.split(':')[0].lower()} calendar")
+    # time-scaled volatility: resolved session counts only (calendar-flagged returns have no reliable count)
+    usable = [x for x in rets if not x["masked"] and x["class"] in ("DAILY", "GAP")]
     span = sum(x["sessions"] for x in usable)
     vols = [_num(b.get("volume")) for b in bars]
     proxy = [float(_num(b["close"]) or 0) * float(v) for b, v in zip(bars, vols) if v is not None]
     gap_text = "; ".join(f"{x['anchor']}->{x['end']} ({x['sessions']} sessions)" for x in gaps[:5])
-    return {"ticker": r["ticker"], "isin": r["isin"], "basis_status": r.get("basis_status"), "calendar_status": calendar_status(cal),
+    flagged = [f"{x['anchor']}->{x['end']}: {', '.join(x['calendar_flags'])}" for x in off + unsure]
+    return {"ticker": r["ticker"], "isin": r["isin"], "basis_status": r.get("basis_status"), "calendar_status": status,
             "first_observation": bars[0]["session"] if bars else None, "last_observation": bars[-1]["session"] if bars else None,
             "observations": len(bars), "returns": len(rets), "daily_returns": sum(1 for x in rets if x["class"] == "DAILY"),
-            "gap_returns": len(gaps), "off_calendar_returns": sum(1 for x in rets if x["class"] == "OFF_CALENDAR"),
+            "gap_returns": len(gaps), "off_calendar_returns": len(off), "calendar_uncertain_returns": len(unsure),
+            "calendar_flags": "; ".join(flagged) or None,
             "masked_returns": n_masked, "extreme_moves": "; ".join(extreme) or None,
             "unresolved_gaps": (gap_text + (f"; +{len(gaps) - 5} more" if len(gaps) > 5 else "")) or None,
             "full_period_status": full_status, "full_period_return_pct": full[0], "full_period_max_drawdown_pct": full[1],

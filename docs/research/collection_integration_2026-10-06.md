@@ -231,27 +231,53 @@ determination 2026-10-06.3.
 
 ## 10. Research output: close-only profile (descriptive, censoring explicit)
 
-Produced by `scripts/research/close_only_profile.py` (revised after review 3, section 14).
+Produced by `scripts/research/close_only_profile.py` (revised after review 3, section 14, and the review of 41f5784, section 16).
 - **Each return is dated.** It carries its anchor date (the starting close), its end date and the sessions it spans under the
   lab's calendar. That calendar is UNVERIFIED and lists holidays for 2026 only; earlier sessions are counted on weekdays, so a
   gap there may be a holiday or missing data. Gaps are UNRESOLVED and never assumed continuous.
-- **Classes.** DAILY (spans one session), GAP (more), OFF_CALENDAR (ends on a day the calendar does not count), MASKED (first bar
-  on or after a provider event ex-date, or an unexplained move above 25%; listed with its raw move).
-- **Segments.** The longest run of consecutive DAILY returns: anchor date, end date, observation count (closes) and return count
-  are given separately. Its annualised volatility is sqrt(250) × the daily standard deviation; the 250-session year is an
-  assumption and continuity rests on the provisional calendar.
+- **Calendar classes (both endpoints checked first).**
+  - OFF_CALENDAR: either endpoint is a day the calendar does not count as a session, even when the interval contains one
+    counted session. This is a conflict between the source's observation and the calendar.
+  - CALENDAR_UNCERTAIN: an endpoint or a spanned day has uncertain status (6 or 8 Oct 2026).
+  - DAILY: exactly one session spanned, otherwise.
+  - GAP: more than one session spanned, otherwise.
+
+  The four classes partition all returns. OFF_CALENDAR and CALENDAR_UNCERTAIN returns are listed in `calendar_flags`. They stay
+  out of daily segments and every annualisation, and the observations are kept.
+- **Masks are a separate flag.** A mask is the first bar on or after a provider event ex-date, or an unexplained move above 25%,
+  listed with its raw move. A masked return keeps its calendar class and is counted in `masked_returns` as well.
+- **Calendar status** is derived for each series' observed period: VERIFIED only with a VERIFIED calendar whose holiday list
+  covers the period and has no uncertain date in it. Otherwise it is PROVISIONAL with every reason, including the part of the
+  period outside the coverage.
+- **Segments.** The longest run of consecutive unmasked DAILY returns: anchor date, end date, observation count (closes) and
+  return count are given separately. Its annualised volatility is sqrt(250) × the daily standard deviation; the 250-session year
+  is an assumption and continuity rests on the provisional calendar.
 - **Withheld.** Full-period return and drawdown are withheld whenever a session is masked; otherwise the status names the
-  number of unresolved gaps they span.
-- **Censored volatility, time-scaled.** All unmasked returns, a k-session return counting as k sessions: sqrt(250 × Σr² / Σk),
-  zero mean assumed.
+  unresolved gaps and calendar-flagged returns they span.
+- **Censored volatility, time-scaled.** Unmasked DAILY and GAP returns, a k-session return counting as k sessions:
+  sqrt(250 × Σr² / Σk), zero mean assumed. Calendar-flagged returns have no reliable count and are left out.
 - **Volume.** Missing volume stays missing; only an observed 0 is a zero-volume day. Close × volume is a traded-value PROXY, not
   verified executed turnover.
 
-| Ticker | Obs. / returns | Daily / gap / off-calendar / masked | Masked moves (kept) | Full period | Longest daily segment (anchor..end) | Seg. obs. / returns | Seg. vol % (250d) | Seg. return % | Seg. max DD % | Censored vol % (time-scaled) | Median close × volume proxy (EGP m) |
+Research home v8, after the review of 41f5784 (`data/research_out/close_only_profile_v8_calendar.csv`; the earlier
+`close_only_profile_v8.csv` is kept):
+
+| Ticker | Obs. / returns | Daily / gap / off-calendar / calendar-uncertain (masked, separately) | Masked moves (kept) | Full period | Longest daily segment (anchor..end) | Seg. obs. / returns | Seg. vol % (250d) | Seg. return % | Seg. max DD % | Censored vol % (time-scaled) | Median close × volume proxy (EGP m) |
 |---|---|---|---|---|---|---|---:|---:|---:|---:|---:|
-| COMI | 706 / 705 | 667 / 34 / 3 / 1 | 2025-12-17 event −11.7% | WITHHELD | 2024-10-07..2024-12-31 | 62 / 61 | 19.9 | −7.6 | −10.0 | 29.1 | 252.38 |
-| ARAB | 706 / 705 | 667 / 34 / 3 / 1 | 2024-05-14 event −83.9% | WITHHELD | 2025-10-12..2026-03-16 | 109 / 108 | 48.8 | 23.5 | −33.2 | 52.4 | 15.63 |
-| INFI | 707 / 706 | 667 / 33 / 3 / 3 | 2024-02-08 −10.3%; 2025-02-20 −12.8%; 2026-02-18 −29.1% (events) | WITHHELD | 2025-10-12..2026-02-17 | 90 / 89 | 44.9 | 24.6 | −13.7 | 52.1 | 4.10 |
+| COMI | 706 / 705 | 667 / 32 / 6 / 0 (1) | 2025-12-17 event −11.7% | WITHHELD | 2024-10-07..2024-12-31 | 62 / 61 | 19.9 | −7.6 | −10.0 | 29.2 | 252.38 |
+| ARAB | 706 / 705 | 667 / 32 / 6 / 0 (1) | 2024-05-14 event −83.9% | WITHHELD | 2025-10-12..2026-03-16 | 109 / 108 | 48.8 | 23.5 | −33.2 | 52.6 | 15.63 |
+| INFI | 707 / 706 | 669 / 31 / 6 / 0 (3) | 2024-02-08 −10.3%; 2025-02-20 −12.8%; 2026-02-18 −29.1% (events) | WITHHELD | 2025-10-12..2026-02-17 | 90 / 89 | 44.9 | 24.6 | −13.7 | 52.2 | 4.10 |
+
+What the endpoint check changed relative to v7/v8 before the fix:
+- **Six returns per series are now OFF_CALENDAR, up from three.** They are the returns into and out of the bars on 17 Jun, 30 Jun
+  and 26 Aug 2026, which the calendar lists as holidays.
+- **30 Jun → 1 Jul was DAILY and is the real instance of the reviewer's edge case.** The other two returns out of those bars
+  were GAP.
+- **Segments and their statistics are unchanged.**
+- **Censored volatility moves by 0.1–0.2 points.**
+- **The daily counts include masked DAILY returns now.** Masks no longer replace the calendar class. INFI's +2 is its 3 masked
+  DAILY returns counted, less the 30 Jun → 1 Jul return; COMI and ARAB net to 0.
+- **The calendar status names the period outside the holiday coverage** (2023-10-08..2025-12-31).
 
 The previous version reported segments of 250–575 "sessions" (e.g. COMI 2023-10-09..2025-12-16). Those segments ran across 30+
 unresolved gaps, and their start dates omitted the anchor close. They are replaced by the table above.
@@ -408,6 +434,13 @@ was read. Public result, counts and identifiers only: `docs/evidence/session_evi
 - This is consistent with 6 October being a trading session. It contradicts the aggregator holiday on 6 October, and it agrees
   with the government's move of the holiday to 8 October.
 
+**Re-run under the stricter classifier (schema `/2`, section 16).** The classifier now requires valid timestamps, a positive
+price chain, a trade count and a changed activity field, and it reports session activity apart from instrument anomalies. Re-run
+on the same two captures, it gives FRESH_ACTIVITY_OBSERVED (PROVISIONAL): 220 of 221 compared instruments have fresh activity,
+and EGX30ETF's chain break and EGSA's absence are listed separately. Every one of the 220 changed at least 3 activity fields
+(volume and value in all 220, trades in 218). Public summary: `docs/evidence/session_evidence_2026-10-06_v2.json`; the `/1`
+summary above is kept.
+
 **Why it stays PROVISIONAL:**
 - the lab calendar is not VERIFIED (2026 is CONFLICT);
 - `writeTime` carries no timezone;
@@ -421,10 +454,10 @@ notice with `staging calendar-confirm`.
 **Open points from the comparison:**
 - **EGX30ETF.** Its evening `prevClose` is not the probe's close. Whether this route sets an ETF's reference price differently
   is unexplained; nothing is inferred.
-- **EGSA.** It is absent from the evening listing. Neither snapshot has a row with zero trades, so the route may list only
-  instruments that traded in the session. EGSA's absence may mean it did not trade on 6 October, or it may be a listing change.
-  It goes to the identity review; nothing is concluded. The collector's universe (222) is taken from this route, so the same
-  caveat applies to the universe itself.
+- **EGSA.** It is absent from the evening response. That response is an observed source set of unverified completeness. Neither
+  snapshot has a row with zero trades, so the route may list only instruments that traded. EGSA's absence may therefore mean it
+  did not trade, or was not served, on 6 October. Absence is not evidence of delisting: EGSA stays in the security master and
+  goes to the identity review. The collector's universe (222) is taken from this route, so its completeness is unverified too.
 - **Labels.** Every evening row is labelled 5 October and written 6 October. This is the same one-session lag as the probe,
   corroborated by Yahoo in section 3.
 
@@ -456,5 +489,64 @@ weak evidence and is not counted.
 - **7 October run.** The collector resets its budgets each Cairo day. Its 20:30 run gives an evening snapshot of 7 October and
   up to 10 new EGX history backfills. Those show whether the history route has published 5 and 6 October, but only for newly
   backfilled ISINs. While backfills are pending, the collector does not re-fetch the 12 histories it already holds (its
-  `--daily` refresh starts only when none are pending).
+  `--daily` refresh starts only when none are pending). It is therefore not guaranteed to update COMI, INFI or ARAB; see the
+  refresh gap in section 16.
 - **8 October.** The 8 October evening snapshot is the comparison that tests the moved holiday.
+
+## 16. Reviews of 41f5784 and 00b2dd3: profile calendar endpoints, snapshot-evidence guards, refresh gap
+
+**What the reviews covered.** Two read-only reviews ran offline synthetic checks:
+- `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\collector_review_41f5784`, with the reproducer `calendar_edge.py`;
+- `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\collector_review_00b2dd3`, with the reproducer `snapshot_edges.py`.
+
+They confirmed the earlier fixes and found one outstanding profile defect and three snapshot-classifier gaps. Each counterexample
+is now a regression test.
+
+| # | Failure | Fix | Regression |
+|---|---|---|---|
+| 1 | A return was DAILY whenever its interval held one counted session, even when an endpoint was an off-calendar day; the hypothetical 4 → 6 → 7 → 8 Jan case (6 Jan a holiday) put all three returns in one annualised daily segment | Both endpoints are checked first. OFF_CALENDAR on any off-calendar endpoint; CALENDAR_UNCERTAIN on any uncertain endpoint or spanned day. Masks are a separate flag. Calendar-flagged returns stay out of segments and every annualisation, and the observations are kept | `test_profile_return_with_an_off_calendar_endpoint_is_not_daily_even_when_it_spans_one_session`; `test_profile_flags_uncertain_dates_separately_from_event_masks` |
+| 2 | `calendar_status` always printed PROVISIONAL, even for a VERIFIED calendar covering the period | Derived from the verification, the coverage of the actual period and uncertain dates inside it | `test_profile_calendar_status_follows_verification_and_coverage_of_the_actual_period` |
+| 3 | Missing earlier close and later previous close counted as a valid price chain (`_same(None, None)`) | A price chain needs a finite positive earlier close and later previous close, otherwise INSUFFICIENT_EVIDENCE | `test_review_counterexamples_without_prerequisites_are_not_session_evidence` |
+| 4 | A missing earlier writeTime still allowed a chronology claim | Both writeTimes must parse, otherwise INSUFFICIENT_EVIDENCE | as above |
+| 5 | A writeTime change alone upgraded an unchanged row to session evidence | METADATA_ONLY when only writeTime or the label changes. Fresh activity also needs a trade count and at least one changed activity field; a rolled reference with every activity number repeated is ADVANCED_ACTIVITY_UNCHANGED. `changed_fields` is recorded per instrument. Coincidentally equal numbers on a genuine session are allowed | as above; `test_genuine_session_with_coincidentally_equal_numbers_still_counts_and_changed_fields_are_recorded` |
+| 6 | One absent security or one chain break turned the whole comparison MIXED | The verdict answers session activity only: FRESH_ACTIVITY_OBSERVED, ROLLOVER_WITHOUT_FRESH_ACTIVITY, NO_NEW_SESSION_OBSERVED, INSUFFICIENT_EVIDENCE or NOT_APPLICABLE. Every other instrument is listed by class in `not_counted_as_fresh_activity`. Absence is ABSENT_BEFORE / ABSENT_AFTER of an observed source set (`source_set.completeness` UNVERIFIED), never a delisting. Schema `egxlab-session-evidence/2` | `test_chain_break_and_absence_are_reported_apart_from_session_activity` |
+
+**Reproducers.** Each was rerun on a copy in a scratch folder (the review folders were not written to):
+- `calendar_edge.py` gives OFF_CALENDAR, OFF_CALENDAR, DAILY. Nothing is annualised, and the status reads VERIFIED for the
+  hypothetical verified calendar.
+- `snapshot_edges.py` gives INSUFFICIENT_EVIDENCE, INSUFFICIENT_EVIDENCE and METADATA_ONLY / NO_NEW_SESSION_OBSERVED, all
+  PROVISIONAL.
+
+**Regenerated against research home v8.** No new home was built: no new evidence was imported.
+- **Profile:** section 10. Six off-calendar returns per series, segments unchanged.
+- **6 October snapshot evidence:** section 15. FRESH_ACTIVITY_OBSERVED, 220 of 221, with two anomalies listed separately.
+
+The thresholds were not loosened. The per-instrument criteria are stricter than before, and the same 220 instruments meet them.
+
+**Collection refresh gap (documented; the collector is not changed in this milestone).**
+- **What the collector does now:**
+  - each run fills up to 10 pending EGX backfills;
+  - it re-fetches no completed history while any backfill is pending;
+  - its 30-day `--daily` rotation starts only when none is pending.
+- **What that means:**
+  - 207 EGX backfills are pending (plus 2 failed, which are retried), so the rotation starts after about 21 more scheduled runs:
+    around 27 October if every evening runs. The task ends on 4 November.
+  - Until then, no run is guaranteed to update the 12 held EGX histories, including COMI, INFI and ARAB.
+  - Even the rotation's 30-day capture would be a separate short series without the corporate-action events the matrix needs
+    for research suitability, so as the matrix works today it would not refresh the research series.
+- **Bounded refresh phase needed for ongoing validation (proposal for the owner, not applied).** Once per run, after the
+  evening snapshot, re-capture the full EGX history of the research-suitable names:
+
+  ```
+  python collect.py --root data collect --source egx --symbols COMI.CA INFI.CA ARAB.CA --force --limit 3
+  ```
+
+  - It uses 3 EGX calls; optionally 2 more rotate through the other 9 held histories.
+  - The budget stays within the existing caps: snapshot 5 + refresh 3 + backfill 10 = 18 of the 25 EGX calls a day, or 23 with
+    a morning probe.
+  - Yahoo budgets, cooldowns and the stop on 401/403/429 are unchanged.
+  - The app would stage each re-capture as a new capture. The reconciliation and the event test run on the refreshed series,
+    the profile picks the latest suitable series, and overlapping bars can be compared with the previous capture for revisions.
+  - Changing the collector's launcher, task, data, limits or cooldowns is the owner's decision. None was changed here.
+- **Inspecting future runs.** Read a run only after its folder holds `run.json`. Do not keep a session waiting or polling for a
+  scheduled run.

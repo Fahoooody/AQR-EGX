@@ -42,8 +42,8 @@ note `docs/handoff/history/WIP_2026-10-06.md`. Where they disagree with this fil
 | Research collector integration | Read-only adapter (`collection-adapter/3`) from the owner's collector (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\egx_collection_v1\data`) into staging. Independent raw re-parse (`egxlab-reparse/2`) reconciled in both directions: every usable raw record staged exactly once, every rejection shown by the raw record itself, every field equal with strict null semantics, no field the source lacks. Capture-level and row-level quality read together (quarantine, contradictions and unrecognised states block). Series id = raw source (source, symbol, raw sha256, price field) + hash of every derivation input (versions, full determination, calendar fingerprint, provenance, quality, collector events, rows.csv, tested events); an existing id must carry identical content (`StagedSeriesConflict`); current derivative selected explicitly (migration 003); folder location is an occurrence record (migration 004); idempotent | `staging/collection.py`, `staging/core.py`, `egxlab staging import-collection`, `tests/unit/test_collection_adapter.py` (33 cases) |
 | Basis determination | Event-specific evidence only (5/5 events fit as-traded under a residual-bounded heuristic); every series price_basis UNKNOWN; basis_status EVENT_CONSISTENT (COMI, INFI, ARAB) / ROUTE_INFERRED / CONTRADICTED; Yahoo INCONSISTENT | `config/basis_determinations.json` (v2026-10-06.3) |
 | Usage matrix | Capture, parse, close-only research, OHLC, execution and recommendation per security and series | `staging/matrix.py`, `egxlab staging matrix` |
-| Research profile | Descriptive only. Dated returns (anchor, end, sessions spanned); segments only over consecutive one-session returns; gaps flagged as unresolved; calendar PROVISIONAL; full-period figures withheld when masked; close × volume labelled a proxy | `scripts/research/close_only_profile.py` |
-| Session evidence | Two market-watch snapshots of one Cairo day, read from re-hashed raw pages (rows.csv cross-checked both ways). Per-instrument classes; verdict always PROVISIONAL; an unchanged snapshot is "no new session observed", never a holiday. The public summary has counts and ISINs only | `scripts/research/snapshot_session_evidence.py`, `tests/unit/test_snapshot_session_evidence.py` (6) |
+| Research profile | Descriptive only. Dated returns (anchor, end, sessions spanned). Both endpoints are checked against the calendar first: OFF_CALENDAR / CALENDAR_UNCERTAIN returns are flagged (`calendar_flags`) and kept out of segments and annualisation; masks are a separate flag; segments only over consecutive unmasked DAILY returns. Gaps are unresolved; `calendar_status` is derived from the verification and coverage of the period; full-period figures are withheld when masked; close × volume is labelled a proxy | `scripts/research/close_only_profile.py`, profile tests in `tests/unit/test_collection_adapter.py` |
+| Session evidence | Two market-watch snapshots of one Cairo day, read from re-hashed raw pages (rows.csv cross-checked both ways). Schema `/2`: prerequisites (valid writeTimes, a positive price chain, a trade count) or INSUFFICIENT_EVIDENCE; METADATA_ONLY for a timestamp or label refresh; fresh activity needs a changed activity field; `changed_fields` recorded. The verdict answers session activity, with anomalies listed apart; membership is an observed source set, and absence is never a delisting. Always PROVISIONAL. The public summary has counts and ISINs only | `scripts/research/snapshot_session_evidence.py`, `tests/unit/test_snapshot_session_evidence.py` (8) |
 
 **Data state (2026-10-06, evening).** Full analysis: `docs/research/collection_integration_2026-10-06.md` (section 15 for the
 collector's first scheduled run).
@@ -70,6 +70,16 @@ uv run python scripts/research/snapshot_session_evidence.py --collector-root <co
 ```
 
 The capture names are in each run's `egx-market-observation.stdout.txt`.
+
+**Collection refresh gap (integration doc section 16).**
+- **The gap.** The collector fills pending backfills (207 EGX, about 21 runs at 10 per run) and does not re-fetch completed
+  histories meanwhile. The next runs are therefore not guaranteed to update the 12 held EGX histories, including COMI, INFI and
+  ARAB.
+- **What would close it.** Ongoing validation needs a bounded refresh phase: a forced full re-capture of the research names, 3
+  EGX calls per run, within the existing caps.
+- **Status.** That is documented as a proposal for the owner. The collector's task, data, limits and cooldowns are unchanged.
+
+**Future runs.** Inspect a run only after its folder holds `run.json`. Do not keep a session waiting or polling for one.
 
 **Windows pilot runner.** One evidence bundle plus a zip; PASS/PARTIAL/FAIL map to exit 0/2/1. The outer verifier deadline is
 `6 × TimeoutSec + 300` s. A `scheduler_cleanup` step always runs after `verify`. Stub-tested under pwsh 7 and Windows
@@ -105,6 +115,12 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
   re-imported into research home v8. The full suite is 525 passed and 1 skipped. The figures are unchanged: close-only research 3, OHLC 0,
   execution 0, recommendation 0, and 222/222 ABSTAIN. Evidence: `docs/evidence/session_evidence_2026-10-06.json` and
   `docs/evidence/collection_e2e_2026-10-06_evening.json`.
+- **Reviews of 41f5784 and 00b2dd3** (`collector_review_41f5784`, `collector_review_00b2dd3`, integration doc section 16).
+  - **Profile:** the calendar endpoint fix and the derived calendar status.
+  - **Session evidence:** the snapshot-evidence guards (schema `/2`).
+  - **Tests:** every counterexample is a regression, and each new guard was mutation-checked.
+  - **Diagnostics:** regenerated against v8 with no new home. Earlier outputs are kept.
+  - **Full suite and eligibility:** the counts are in `docs/READINESS.md`. Eligibility and abstention are unchanged.
 
 ## 5. Open items, in order
 
@@ -131,15 +147,16 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
        following Thursday is missing. That is consistent with holidays moved to Thursday. It is circumstantial; the calendar
        file is unchanged.
 2. **6 and 8 October session status.**
-   - **Done: the 6 Oct snapshot comparison.** The result is MIXED and PROVISIONAL (integration doc section 15):
-     - 220 of the 221 instruments present in both snapshots advanced to a session written on 6 Oct, with a previous close
-       chaining to the probe and fresh values. That is consistent with 6 Oct being a session.
-     - The exceptions: EGX30ETF's prevClose does not chain, and EGSA (US$) is missing from the evening listing. The route may
-       list only traded instruments.
+   - **Done: the 6 Oct snapshot comparison** (integration doc sections 15-16). Under the stricter `/2` classifier the result is
+     FRESH_ACTIVITY_OBSERVED (PROVISIONAL); the first `/1` run called it MIXED.
+     - 220 of the 221 compared instruments show fresh activity written on 6 Oct, with a positive previous close chaining to
+       the probe and changed activity fields. That is consistent with 6 Oct being a session.
+     - Listed apart, not as refutations: EGX30ETF's previous close does not chain, and EGSA (US$) is absent from the evening
+       response. That response is an observed source set of unverified completeness, and absence is not a delisting.
      - The calendar file is unchanged.
    - **Next.**
      - The EGX history's first publication of 5 and 6 Oct. Only new backfills will show it, because the 12 captured histories
-       are not re-fetched while backfills are pending.
+       are not re-fetched while backfills are pending. This does not cover COMI, INFI or ARAB without the refresh phase (item 6).
      - The 8 Oct evening snapshot, against the 8 Oct morning probe if the owner runs one, or else against the 7 Oct evening
        snapshot.
      - EGSA and EGX30ETF go to the identity review.
@@ -150,6 +167,13 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
 4. **Corporate actions.** Only unverified provider events exist. An official disclosure feed, or the owner's broker statements,
    would allow more series to be tested.
 5. **Investment validation (part B).** A forward paper record and real-data research, only after admission passes.
+6. **Collection refresh phase (owner decision).** Without it, the collector does not re-fetch COMI, INFI, ARAB or the other 9
+   held EGX histories until every backfill is done (about 21 runs). Even then its 30-day refresh would not carry the event
+   evidence that research suitability needs. The proposal is in integration doc section 16:
+   - after the evening snapshot, run `collect --source egx --symbols COMI.CA INFI.CA ARAB.CA --force --limit 3` once per run;
+   - it costs 3 EGX calls, for a total of 18 of 25 per day.
+
+   Applying it changes the collector, so it is the owner's decision. It was not done here.
 
 ## 6. Development agents
 

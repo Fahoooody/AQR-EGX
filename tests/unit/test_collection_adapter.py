@@ -9,8 +9,9 @@ current derivative, previous kept); censored statistics. Counterexamples 1-5 of 
 (C:/Users/mofah/Documents/ChatGPT/AQR/outputs/collector_review_20261006) are tests here, as are the counterexamples of the
 review of af99da3 (collector_review_af99da3): two-way raw reconciliation (deleted rows, invented OHLC, erased or altered
 volume), capture-level quarantine and contradictory quality, quality and calendar revisions in the derivative identity, and
-dated, gap-aware profile periods. An optional check runs read-only against the owner's real collector state when it exists on
-this PC.
+dated, gap-aware profile periods. The review of 41f5784 (collector_review_41f5784/calendar_edge.py) adds profile returns with an
+off-calendar or uncertain endpoint and a calendar status derived for the period. An optional check runs read-only against the
+owner's real collector state when it exists on this PC.
 """
 from __future__ import annotations
 
@@ -19,6 +20,7 @@ import hashlib
 import importlib.util
 import json
 import statistics
+from dataclasses import replace
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
@@ -464,6 +466,59 @@ def test_profile_breaks_segments_at_gaps_and_keeps_the_anchor_date():
     # a weekday gap outside the calendar's holiday coverage is unresolved too (it may be a holiday or missing data)
     old = [{"session": d, "close": "10", "volume": "1"} for d in ("2025-06-01", "2025-06-02", "2025-06-04", "2025-06-05")]
     assert p.describe(_prow(old), old)["gap_returns"] == 1
+
+
+def _verified_cal(holidays: set[date], uncertain: frozenset = frozenset()) -> SC.EgxCalendar:
+    """A HYPOTHETICAL verified calendar (synthetic dates; asserts nothing about the real EGX calendar)."""
+    return replace(SC.EgxCalendar.load(), holidays=frozenset(holidays), uncertain=uncertain, verification="VERIFIED")
+
+
+def test_profile_return_with_an_off_calendar_endpoint_is_not_daily_even_when_it_spans_one_session():
+    """Review of 41f5784 (calendar_edge.py): 4 -> 6 Jan spans one counted session (5 Jan), but 6 Jan is a holiday in this
+    hypothetical calendar, so neither the return ending on it nor the one starting on it is DAILY. Observations are kept."""
+    p = _profile_module()
+    cal = _verified_cal({date(2026, 1, 6)})
+    bars = [{"session": d, "close": c, "volume": "1000"} for d, c in
+            [("2026-01-04", "100"), ("2026-01-06", "102"), ("2026-01-07", "101"), ("2026-01-08", "103")]]
+    rets = p.returns_of(bars, set(), cal)
+    assert [(x["class"], x["sessions"], x["masked"]) for x in rets] == [("OFF_CALENDAR", 1, False), ("OFF_CALENDAR", 1, False), ("DAILY", 1, False)]
+    d = p.describe(_prow(bars), bars, cal)
+    assert d["observations"] == 4 and d["returns"] == 3 and d["daily_returns"] == 1 and d["off_calendar_returns"] == 2
+    assert (d["segment_anchor"], d["segment_end"], d["segment_returns"]) == ("2026-01-07", "2026-01-08", 1)
+    assert d["segment_ann_vol_pct_250d"] is None and d["censored_ann_vol_time_scaled_pct"] is None   # nothing annualised
+    assert "2026-01-06" in d["calendar_flags"] and d["masked_returns"] == 0 and d["extreme_moves"] is None
+    assert d["calendar_status"].startswith("VERIFIED")                       # verified, covering the period, nothing uncertain
+
+
+def test_profile_flags_uncertain_dates_separately_from_event_masks():
+    """6 Oct 2026 is uncertain in the lab calendar: a return touching it is unresolved, not DAILY, and a mask on the same
+    return stays a mask (both are reported)."""
+    p = _profile_module()
+    bars = [{"session": d, "close": c, "volume": "1"} for d, c in
+            [("2026-10-04", "100"), ("2026-10-05", "101"), ("2026-10-06", "102"), ("2026-10-07", "140")]]
+    r = {"ticker": "SYN", "isin": "SYN", "masks": {"event_ex_dates": [], "unexplained_jumps": ["2026-10-07"]}}
+    d = p.describe(r, bars)
+    assert (d["daily_returns"], d["calendar_uncertain_returns"], d["masked_returns"]) == (1, 2, 1)
+    assert d["extreme_moves"] == "2026-10-07 unexplained +37.3%" and "2026-10-06 uncertain" in d["calendar_flags"]
+    assert d["segment_returns"] == 1 and d["calendar_status"].startswith("PROVISIONAL")
+    # a gap whose session count depends on the uncertain date is unresolved too (it is 1 or 2 sessions)
+    skip = [{"session": s, "close": "10", "volume": "1"} for s in ("2026-10-05", "2026-10-07")]
+    assert [x["class"] for x in p.returns_of(skip, set(), SC.EgxCalendar.load())] == ["CALENDAR_UNCERTAIN"]
+    # a masked return keeps its calendar class (DAILY here) and still breaks the daily segment
+    jan = [{"session": s, "close": c, "volume": "1"} for s, c in (("2026-01-04", "100"), ("2026-01-05", "150"), ("2026-01-06", "151"))]
+    m = p.describe({"ticker": "SYN", "isin": "SYN", "masks": {"event_ex_dates": ["2026-01-05"], "unexplained_jumps": []}}, jan)
+    assert (m["daily_returns"], m["masked_returns"], m["segment_anchor"], m["segment_returns"]) == (2, 1, "2026-01-05", 1)
+
+
+def test_profile_calendar_status_follows_verification_and_coverage_of_the_actual_period():
+    p = _profile_module()
+    cal = _verified_cal(set())
+    assert p.calendar_status(cal, date(2026, 2, 1), date(2026, 3, 1)).startswith("VERIFIED")
+    outside = p.calendar_status(cal, date(2025, 12, 1), date(2026, 3, 1))
+    assert outside.startswith("PROVISIONAL") and "2025-12-01..2025-12-31 outside the holiday coverage" in outside
+    unc = p.calendar_status(_verified_cal(set(), frozenset({date(2026, 2, 10)})), date(2026, 2, 1), date(2026, 3, 1))
+    assert unc.startswith("PROVISIONAL") and "uncertain session status on 2026-02-10" in unc
+    assert "calendar CONFLICT" in p.calendar_status(SC.EgxCalendar.load(), date(2026, 2, 1), date(2026, 3, 1))
 
 
 def test_profile_keeps_missing_volume_distinct_from_observed_zero():

@@ -437,3 +437,64 @@ uv run egxlab --mode real --home data/research_home_v8 staging matrix ...       
 uv run python scripts/research/close_only_profile.py --home data/research_home_v8 ...   -> 3 series profiled (identical to v7)
 uv run egxlab --mode real --home data/research_home_v8 daily                      -> 222/222 ABSTAIN (docs/evidence/collection_e2e_2026-10-06_evening.json)
 ```
+
+## 2026-10-06 evening: review fixes for 41f5784 and 00b2dd3 (lead: Claude Code desktop, Opus; no workers)
+
+**Inputs.**
+- `collector_review_41f5784` (`README.md`, `calendar_edge.py`).
+- `collector_review_00b2dd3` (`README.md`, `snapshot_edges.py`).
+- The calendar-profile correction requested by the first review was never submitted before the session switch. It was
+  implemented here from the review; the tree was clean at `00b2dd3`.
+
+**Changes (small, coupled; no delegation):**
+1. **Profile (`close_only_profile.py`).**
+   - Both endpoints are checked before a return is DAILY. OFF_CALENDAR applies to any off-calendar endpoint, even when one
+     counted session is spanned. CALENDAR_UNCERTAIN applies to any uncertain endpoint or spanned day.
+   - Masks are a separate flag, and calendar classes partition all returns. `calendar_flags` and `calendar_uncertain_returns`
+     are new columns.
+   - Calendar-flagged returns stay out of segments and every annualisation; the observations are kept.
+   - `calendar_status(cal, first, last)` is derived from the verification, the coverage of the period and its uncertain dates.
+2. **Session evidence (`snapshot_session_evidence.py`, schema `/2`).**
+   - **Prerequisites:** a chronology claim needs valid writeTimes, a price chain needs a finite positive close and previous
+     close, and an activity claim needs a trade count. Without them the class is INSUFFICIENT_EVIDENCE.
+   - **New classes:** METADATA_ONLY for a timestamp or label refresh. ADVANCED_ACTIVITY_UNCHANGED for a rolled reference with
+     every activity number repeated. `changed_fields` is recorded per instrument.
+   - **Verdict:** it answers session activity only. Anomalies are listed in `not_counted_as_fresh_activity`.
+   - **Absence:** ABSENT_BEFORE / ABSENT_AFTER of an observed source set (`source_set.completeness` UNVERIFIED), never a
+     delisting.
+3. **Documentation.** The collection refresh gap and a bounded refresh phase are documented as a proposal for the owner (integration
+   doc section 16). The collector's task, data, limits and cooldowns are unchanged, and no session waited for a run.
+
+**Tests (written first, then made to pass).**
+- 3 profile regressions and 2 new snapshot regressions; the existing snapshot tests were updated to the new vocabulary.
+- Mutation checks each turned at least one test red:
+  - profile: no endpoint check; no uncertain flag; masked returns allowed in segments. The last one was not caught at first, so
+    an assertion was added.
+  - snapshot: no positive-price guard; no timestamp guard; no metadata-only rule; no activity-change rule; anomalies refuting
+    activity.
+
+**Reproducers.** Both were rerun on scratch copies:
+- `calendar_edge.py`: OFF_CALENDAR, OFF_CALENDAR, DAILY, with nothing annualised and VERIFIED status for the hypothetical
+  calendar.
+- `snapshot_edges.py`: INSUFFICIENT_EVIDENCE, INSUFFICIENT_EVIDENCE, METADATA_ONLY.
+
+**Regenerated against v8 (no new home; no new evidence; earlier outputs kept).**
+- **Profile:** `data/research_out/close_only_profile_v8_calendar.*`.
+  - 6 off-calendar returns per series, up from 3. 30 Jun → 1 Jul was DAILY.
+  - Segments unchanged. Censored volatility +0.1–0.2 points.
+  - INFI daily +2: 3 masked DAILY returns now keep their class, less 1.
+- **6 Oct snapshot evidence:** `docs/evidence/session_evidence_2026-10-06_v2.json`. FRESH_ACTIVITY_OBSERVED, 220 of 221
+  compared, each with at least 3 changed activity fields. 1 chain break and 1 absent are listed apart. The `/1` file is kept.
+- **Eligibility, abstention and fees are unchanged:** 3 close-only research, 0 OHLC, 0 execution, 0 recommendation,
+  222/222 ABSTAIN, EGP 2 modeled fee.
+
+### Verification
+```
+uv run pytest -o addopts="" -q tests/unit/test_collection_adapter.py -k profile        -> 3 failed (feature missing), then 6 passed
+uv run pytest -o addopts="" -q tests/unit/test_snapshot_session_evidence.py            -> 5 failed (old behaviour), then 8 passed
+uv run pytest -o addopts="" -q <adapter, snapshot, staging core, admission, staging pilot>   -> 82 passed
+uv run pytest -o addopts="" -q                                                         -> 530 passed, 1 skipped (symlink privilege)
+uv run python scripts/research/close_only_profile.py --home data/research_home_v8 --out-csv data/research_out/close_only_profile_v8_calendar.csv ...   -> 3 series profiled
+uv run python scripts/research/snapshot_session_evidence.py ... --out-summary-json docs/evidence/session_evidence_2026-10-06_v2.json   -> FRESH_ACTIVITY_OBSERVED (PROVISIONAL); 220 of 221
+```
+Software verification only: none of this is investment validation (part B stays NOT VALIDATED).
