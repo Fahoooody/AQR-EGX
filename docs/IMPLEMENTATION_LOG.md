@@ -230,3 +230,34 @@ uv run python scripts/real_sample/run_pilot_report.py <owner egx_data_pilot> --o
 ```
 Not run: `windows_verify.ps1 -TestScheduler` and `windows_pilot.ps1` end-to-end (they register a Task Scheduler task;
 left for the owner's run), live rule or calendar evidence collection. No paid service was used.
+
+## 2026-10-06: Codex review items + controlled Windows pilot (lead: Claude Code desktop, Opus; no workers)
+
+Review items, all done by the lead (small, coupled changes; no delegation needed):
+1. Pilot timeout cleanup. The outer verifier deadline was 3 x TimeoutSec, shorter than the scheduler's own worst case, and a
+   kill skipped the verifier's `finally`. Now: an ownership record is persisted before registration (task name, owner tag in
+   the task Description, process marker); one cleanup is shared by the verifier and the pilot parent (stop task -> stop marked
+   processes -> confirm stopped -> unregister -> confirm removed; FAIL with recovery otherwise); the outer deadline is
+   6 x TimeoutSec + 300 s. Regressions: outer timeout after registration, unkillable leftover process, same-named foreign
+   task, surviving children. A Windows PowerShell 5.1 harness hang was a test artifact (5.1 serializes Get-Content's provider
+   metadata at -Depth 8); fixed in the harness. The field was renamed owner_token -> owner_tag (the bundle's no-credentials
+   check).
+2. Broker-schedule report check used the bare lab scope (dropped broker/plan); now uses settings-derived per-security
+   contexts. The regression fails on the old code and passes on the new.
+3. Handover rewritten for the current state; historical material moved to `docs/handoff/history/`.
+
+Commits: `2a417e0` (items 1-3), then this evidence commit.
+
+### Verification
+```
+focused regressions at 2a417e0: pwsh pilot + scheduler tests (pwsh 7 and 5.1) 40 passed; fee/pipeline/replay/runner 60 passed
+powershell -ExecutionPolicy Bypass -File scripts/windows_pilot.ps1 -PilotDir <owner egx_data_pilot>      (once, clean tree)
+  -> pilot verdict PASS, exit 0; verify PASS (self-check 8/8: 486 passed + 1 skipped, 139 invariants);
+     scheduler PASS (real temporary task, 2 new invocations, exit 0, report verified, rerun idempotent);
+     scheduler_cleanup PASS (removed, execution confirmed stopped; parent re-check: no task, no process);
+     pilot_report 5/5 ABSTAIN, 0/222 admitted; rule_evidence SKIPPED (not requested)
+  scheduled tasks: 212 before, the same 212 after, no EGXQuantLab task left; no actual data home created
+  (docs/evidence/windows_pilot_owner_pc_2026-10-06.json; bundle zip sha256 recorded there)
+```
+The first launch attempt never started (a shell path-escaping error in the launch command: "-File argument does not exist");
+nothing was registered, so the run above is the single pilot run. No additional full self-check was run outside the pilot.

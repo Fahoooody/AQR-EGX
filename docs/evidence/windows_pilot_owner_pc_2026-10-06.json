@@ -1,0 +1,381 @@
+{
+ "schema": "egx_windows_pilot_evidence/1",
+ "note": "Redacted extract of the owner's local pilot bundle (data/verification is git-ignored). User-profile paths replaced by %USERPROFILE%. The full bundle zip stays on the owner's PC; its sha256 is below.",
+ "bundle_zip": "pilot_20261006T070902.zip",
+ "bundle_zip_sha256": "0378dbfe254e8f424bf59b9e1093cc8899714b2f8784bb85f4fd99d4a4dec738",
+ "pilot_summary": {
+  "schema": "egx_pilot_summary/1",
+  "verdict": "PASS",
+  "exit_code": 0,
+  "started_at": "2026-10-06T04:09:02.9577579Z",
+  "finished_at": "2026-10-06T04:15:34.9731408Z",
+  "skip_scheduler": false,
+  "collect_rule_evidence": false,
+  "timeout_sec": 600,
+  "environment": {
+   "git_commit": "2a417e04e132cd7dd4f4a1748d30444d2e09e05a",
+   "uv_version": "uv 0.12.13 (0ebbd9274 2026-09-10 x86_64-pc-windows-msvc)",
+   "git_dirty": false,
+   "git_status_line_count": 0,
+   "git_status_lines": [],
+   "powershell_version": "5.1.26100.9444",
+   "powershell_edition": "Desktop",
+   "os_version": "Microsoft Windows NT 10.0.26200.0"
+  },
+  "warnings": [],
+  "failures": [],
+  "skipped": [
+   "rule_evidence: not requested (-CollectRuleEvidence)"
+  ],
+  "steps": [
+   {
+    "name": "environment",
+    "status": "PASS",
+    "required": true,
+    "started_at": "2026-10-06T04:09:02.9909925Z",
+    "duration_sec": 0.31,
+    "exit_code": null,
+    "message": "commit 2a417e04e132cd7dd4f4a1748d30444d2e09e05a",
+    "details": {
+     "dirty": false
+    }
+   },
+   {
+    "name": "verify",
+    "status": "PASS",
+    "required": true,
+    "started_at": "2026-10-06T04:09:03.3105731Z",
+    "duration_sec": 361.24,
+    "exit_code": 0,
+    "message": "verdict PASS",
+    "details": {
+     "evidence_path": "%USERPROFILE%\\Desktop\\AQR-EGX\\data\\verification\\selfcheck_windows_20261006T070903.json",
+     "evidence_in_bundle": "verify_evidence/selfcheck_windows_20261006T070903.json",
+     "windows_verdict": "PASS",
+     "ran_scheduler_test": true,
+     "log_tail": "ownership: %USERPROFILE%\\Desktop\\AQR-EGX\\data\\verification\\pilot_20261006T070902\\scheduler_ownership.json | DEMO home built at %USERPROFILE%\\AppData\\Local\\Temp\\egxlab_selfcheck_20261006T070903\\scheduled_task_home (no replay requested) | windows verdict: PASS | evidence: %USERPROFILE%\\Desktop\\AQR-EGX\\data\\verification\\selfcheck_windows_20261006T070903.json"
+    }
+   },
+   {
+    "name": "scheduler",
+    "status": "PASS",
+    "required": true,
+    "started_at": "2026-10-06T04:15:04.5837817Z",
+    "duration_sec": 0,
+    "exit_code": null,
+    "message": "scheduler status PASS in verify evidence",
+    "details": null
+   },
+   {
+    "name": "scheduler_cleanup",
+    "status": "PASS",
+    "required": true,
+    "started_at": "2026-10-06T04:15:04.5837817Z",
+    "duration_sec": 1.69,
+    "exit_code": null,
+    "message": "EGXQuantLabSelfTest-42d1cf447d66: task already removed; execution confirmed stopped (0 leftover process(es) stopped)",
+    "details": {
+     "ownership_file": "scheduler_ownership.json",
+     "task_name": "EGXQuantLabSelfTest-42d1cf447d66",
+     "state_reported_by_verifier": "removed",
+     "cleanup": {
+      "task_name": "EGXQuantLabSelfTest-42d1cf447d66",
+      "task_found": false,
+      "owner_verified": false,
+      "stop": null,
+      "processes_found": [],
+      "processes_stopped": [],
+      "processes_remaining": [],
+      "process_check": "ok",
+      "task_final_state": null,
+      "execution_stopped": true,
+      "unregistered": true,
+      "status": "PASS",
+      "problems": [],
+      "recovery": []
+     }
+    }
+   },
+   {
+    "name": "pilot_inputs",
+    "status": "PASS",
+    "required": true,
+    "started_at": "2026-10-06T04:15:06.2754312Z",
+    "duration_sec": 0.15,
+    "exit_code": null,
+    "message": "46 files hashed",
+    "details": {
+     "file_count": 46,
+     "total_bytes": 18450360
+    }
+   },
+   {
+    "name": "pilot_report",
+    "status": "PASS",
+    "required": true,
+    "started_at": "2026-10-06T04:15:06.4336135Z",
+    "duration_sec": 28.5,
+    "exit_code": 0,
+    "message": "report written",
+    "details": {
+     "log_tail": "  \"STAGED_SOURCES: 5 of 5 securities have research-only staged data that is not admitted\" |  ] | }  | admitted: 0 of 222"
+    }
+   },
+   {
+    "name": "rule_evidence",
+    "status": "SKIPPED",
+    "required": false,
+    "started_at": "2026-10-06T04:15:34.9393506Z",
+    "duration_sec": 0.01,
+    "exit_code": null,
+    "message": "not requested (-CollectRuleEvidence)",
+    "details": null
+   },
+   {
+    "name": "bundle",
+    "status": "PASS",
+    "required": true,
+    "started_at": "2026-10-06T04:15:34.9534533Z",
+    "duration_sec": 0,
+    "exit_code": null,
+    "message": "summary, manifest and zip written",
+    "details": null
+   }
+  ],
+  "bundle_dir_name": "pilot_20261006T070902",
+  "zip_name": "pilot_20261006T070902.zip"
+ },
+ "verify_evidence": {
+  "started_at": "2026-10-06T04:09:04.801695+00:00",
+  "platform": "Windows-10-10.0.26200-SP0",
+  "python": "3.11.16",
+  "git_commit": "2a417e04e132cd7dd4f4a1748d30444d2e09e05a",
+  "checks": {
+   "environment": {
+    "status": "PASS",
+    "detail": {
+     "os": "Windows 10",
+     "machine": "AMD64",
+     "python": "3.11.16",
+     "logical_cpus": 16,
+     "ram_gb": "unknown",
+     "data_disk_free_gb": 633.4,
+     "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU, 4096 MiB",
+     "restic": "not installed"
+    },
+    "seconds": 1.5
+   },
+   "tests": {
+    "status": "PASS",
+    "detail": {
+     "suite": {
+      "returncode": 0,
+      "summary": "486 passed, 1 skipped in 260.35s (0:04:20)",
+      "passed": 486,
+      "failed": 0
+     },
+     "invariants": {
+      "returncode": 0,
+      "summary": "139 passed, 348 deselected in 44.36s",
+      "passed": 139,
+      "failed": 0
+     }
+    },
+    "seconds": 309.3
+   },
+   "demo_daily": {
+    "status": "PASS",
+    "detail": {
+     "report": "rep_a3de0843b0f05e37bd68",
+     "status": "COMPLETE",
+     "cards": 8,
+     "paper_events": 9
+    },
+    "seconds": 9.4
+   },
+   "real_mode_empty": {
+    "status": "PASS",
+    "detail": {
+     "status": "COMPLETE",
+     "flags": [
+      "NO_REAL_PRICE_DATA: import certified data (docs/schemas/csv_import.md); no synthetic fallback"
+     ]
+    },
+    "seconds": 2.5
+   },
+   "dashboard": {
+    "status": "PASS",
+    "detail": {
+     "health": 200,
+     "index_bytes": 6463,
+     "startup_s": 2.2
+    },
+    "seconds": 2.2
+   },
+   "kill_and_recover": {
+    "status": "PASS",
+    "detail": {
+     "run_id_at_kill": "run_58fd02c1f886ef2b59c5",
+     "alive_at_kill": true,
+     "lock_present_after_kill": true,
+     "recovered_status": "COMPLETE",
+     "runs_after": [
+      [
+       "run_58fd02c1f886ef2b59c5",
+       "COMPLETE"
+      ]
+     ],
+     "reports_after": 1,
+     "report_run_ids": [
+      "run_58fd02c1f886ef2b59c5"
+     ],
+     "lock_present_after_recovery": false
+    },
+    "seconds": 5.2
+   },
+   "backup_restore": {
+    "status": "PASS",
+    "detail": {
+     "backup": "backup-20261006T041435258898Z",
+     "integrity": "ok",
+     "restic": "not configured (no independent encrypted destination; set RESTIC_REPOSITORY and RESTIC_PASSWORD_FILE)",
+     "report_reproduced": true,
+     "chain_ok": true
+    },
+    "seconds": 0.6
+   },
+   "scheduled_command": {
+    "status": "PASS",
+    "detail": {
+     "first": {
+      "report": "rep_f1175f5da93e5b98355e",
+      "status": "COMPLETE",
+      "reused": false
+     },
+     "rerun": {
+      "report": "rep_f1175f5da93e5b98355e",
+      "reused": true
+     },
+     "backups_after_rerun": 2
+    },
+    "seconds": 5.8
+   }
+  },
+  "finished_at": "2026-10-06T04:14:41.433806+00:00",
+  "verdict": "PASS",
+  "skipped": [],
+  "all_passed": true,
+  "scheduler": {
+   "task_name": "EGXQuantLabSelfTest-42d1cf447d66",
+   "status": "PASS",
+   "problems": [],
+   "runs": [
+    {
+     "run": 1,
+     "started": true,
+     "invocation": "40129459-cb85-4928-b552-da6c04b7c1f7",
+     "since": "2026-10-06T04:14:47.8202606Z",
+     "start_at": "2026-10-06T04:14:48.3838037Z",
+     "end_at": "2026-10-06T04:14:51.8107641Z",
+     "start_wait_sec": 5.21,
+     "run_sec": 0.67,
+     "start_polls": 2,
+     "last_run_time": "2026-10-06T07:14:47.0000000+03:00",
+     "completed": true,
+     "invocation_exit": 0,
+     "last_task_result": 0,
+     "verify_exit": 0,
+     "verify": "{\r\n  \"runs\": [\r\n    {\r\n      \"run_id\": \"run_f1175f5da93e5b98355e\",\r\n      \"status\": \"COMPLETE\"\r\n    }\r\n  ],\r\n  \"reports\": [\r\n    \"rep_f1175f5da93e5b98355e\"\r\n  ],\r\n  \"backups\": 1,\r\n  \"problems\": []\r\n}"
+    },
+    {
+     "run": 2,
+     "started": true,
+     "invocation": "79227064-b152-47fb-bccf-39575c097752",
+     "since": "2026-10-06T04:14:55.1284741Z",
+     "start_at": "2026-10-06T04:14:55.6087790Z",
+     "end_at": "2026-10-06T04:14:56.8052225Z",
+     "start_wait_sec": 5.05,
+     "run_sec": 0.49,
+     "start_polls": 2,
+     "last_run_time": "2026-10-06T07:14:55.0000000+03:00",
+     "completed": true,
+     "invocation_exit": 0,
+     "last_task_result": 0,
+     "verify_exit": 0,
+     "verify": "{\r\n  \"runs\": [\r\n    {\r\n      \"run_id\": \"run_f1175f5da93e5b98355e\",\r\n      \"status\": \"COMPLETE\"\r\n    }\r\n  ],\r\n  \"reports\": [\r\n    \"rep_f1175f5da93e5b98355e\"\r\n  ],\r\n  \"backups\": 2,\r\n  \"problems\": []\r\n}"
+    }
+   ],
+   "invocations": [
+    "40129459-cb85-4928-b552-da6c04b7c1f7",
+    "79227064-b152-47fb-bccf-39575c097752"
+   ],
+   "invocation_log": "%USERPROFILE%\\AppData\\Local\\Temp\\egxlab_selfcheck_20261006T070903\\scheduled_invocations.jsonl",
+   "timed_out": false,
+   "stop": null,
+   "unregistered": true,
+   "cleanup": {
+    "task_name": "EGXQuantLabSelfTest-42d1cf447d66",
+    "task_found": true,
+    "owner_verified": true,
+    "stop": null,
+    "processes_found": [],
+    "processes_stopped": [],
+    "processes_remaining": [],
+    "process_check": "ok",
+    "task_final_state": "Ready",
+    "execution_stopped": true,
+    "unregistered": true,
+    "status": "PASS",
+    "problems": [],
+    "recovery": []
+   },
+   "ownership_path": "%USERPROFILE%\\Desktop\\AQR-EGX\\data\\verification\\pilot_20261006T070902\\scheduler_ownership.json"
+  },
+  "windows_verdict": "PASS",
+  "windows_failures": []
+ },
+ "scheduler_ownership": {
+  "schema": "egx_scheduler_ownership/1",
+  "task_name": "EGXQuantLabSelfTest-42d1cf447d66",
+  "owner_tag": "d979b735bdf541c2a249cb7bc597669c",
+  "description": "EGX Quant Lab temporary self-test owner-tag:d979b735bdf541c2a249cb7bc597669c",
+  "process_marker": "%USERPROFILE%\\AppData\\Local\\Temp\\egxlab_selfcheck_20261006T070903\\scheduled_task_home",
+  "invocation_log": "%USERPROFILE%\\AppData\\Local\\Temp\\egxlab_selfcheck_20261006T070903\\scheduled_invocations.jsonl",
+  "verifier_pid": 38628,
+  "created_at": "2026-10-06T04:14:41.7943677Z",
+  "state": "removed",
+  "updated_at": "2026-10-06T04:15:06.2561817Z",
+  "cleanup": {
+   "task_name": "EGXQuantLabSelfTest-42d1cf447d66",
+   "task_found": true,
+   "owner_verified": true,
+   "stop": null,
+   "processes_found": [],
+   "processes_stopped": [],
+   "processes_remaining": [],
+   "process_check": "ok",
+   "task_final_state": "Ready",
+   "execution_stopped": true,
+   "unregistered": true,
+   "status": "PASS",
+   "problems": [],
+   "recovery": []
+  },
+  "parent_cleanup": {
+   "task_name": "EGXQuantLabSelfTest-42d1cf447d66",
+   "task_found": false,
+   "owner_verified": false,
+   "stop": null,
+   "processes_found": [],
+   "processes_stopped": [],
+   "processes_remaining": [],
+   "process_check": "ok",
+   "task_final_state": null,
+   "execution_stopped": true,
+   "unregistered": true,
+   "status": "PASS",
+   "problems": [],
+   "recovery": []
+  }
+ }
+}
