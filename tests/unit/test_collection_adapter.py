@@ -8,7 +8,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -55,7 +55,10 @@ def _hist_rows(isin: str, closes: list[tuple[str, str]], sha: str, ccy: str = "E
             for i, (d, c) in enumerate(closes)]
 
 
-SESSIONS = [f"2026-{m:02d}-{d:02d}" for m, d in [(9, 1), (9, 2), (9, 3), (9, 6), (9, 7), (9, 8), (9, 9), (9, 10), (9, 13), (9, 14)]]
+# Sun-Thu sessions 2026-07-26 .. 2026-09-14 (no listed holidays in between); a 2:1 bonus goes ex on 2026-09-08
+SESSIONS = [d.isoformat() for d in (date(2026, 7, 26) + timedelta(n) for n in range(51)) if d.weekday() not in (4, 5)]
+PRE = ["10", "10.2", "10.1", "10.3", "10.4"]
+CLOSES = [PRE[i % 5] for i, d in enumerate(SESSIONS) if d < "2026-09-08"] + ["5.3", "5.25", "5.4", "5.5", "5.45"]
 
 
 @pytest.fixture
@@ -63,7 +66,7 @@ def collector(tmp_path) -> Path:
     """A small collector state: an EGX history with a 2:1 bonus drop, a quarantined Yahoo capture with that event, a snapshot
     with one explained and one unexplained quote, an empty capture and a capture whose raw file was altered."""
     root = tmp_path / "data"
-    closes = list(zip(SESSIONS, ["10", "10.2", "10.1", "10.3", "10.4", "5.3", "5.25", "5.4", "5.5", "5.45"]))   # 2:1 on 09-08
+    closes = list(zip(SESSIONS, CLOSES))
     sha = _raw(root, b'{"egx": "history A"}')
     rows = _hist_rows(ISIN_A, closes, sha)
     rows.append({**rows[0], "date": "2026-10-09", "source_record_index": 99})                                        # labelled after fetch
@@ -112,17 +115,17 @@ def test_import_stages_captures_with_provenance_and_rejects_bad_rows(tmp_path, c
     s = _store(tmp_path)
     out = CL.import_collection(s, collector)
     egx = [h for h in out["history_series"] if h["source"] == "EGX_PUBLIC_BETA" and h["isin"] == ISIN_A][0]
-    assert egx["rows"] == 10 and egx["basis"] == "RAW" and egx["raw_verified"] is True and egx["last"] == "2026-09-14"
+    assert egx["rows"] == len(SESSIONS) and egx["basis"] == "RAW" and egx["raw_verified"] is True and egx["last"] == "2026-09-14"
     rej = out["rejects"]["by_reason"]
     assert rej["date_after_fetch"] == 1 and rej["missing_or_nonpositive_close"] == 1 and rej["row_identity_mismatch"] == 2
     assert out["empty_captures"][0]["capture"] == "20261006T0003Z_3"
     ser = next(r for r in SC.series_rows(s, ISIN_A) if r["source"] == "EGX_PUBLIC_BETA")
     prov = json.loads(ser["payload"])["provenance"]
     assert prov["capture_id"] == "20261006T0001Z_1" and prov["fetched_at_utc"] == FETCHED and prov["mapping_sha256"] == "m1"
-    assert prov["raw_status"] == "MATCH" and prov["quality_flags"] == ["close_volume_only"]
+    assert prov["raw_status"] == "MATCH" and prov["quality_flags"] == ["close_volume_only"] and prov["basis_status"] == "TESTED_RAW"
     bars = SC.bars_of(s, ser["series_id"])
     assert all(b["open"] is None and b["high"] is None and b["low"] is None for b in bars)          # missing OHLC never filled
-    assert bars[0]["source_date_label"].startswith("date=2026-09-01")
+    assert bars[0]["source_date_label"].startswith("date=2026-07-26")
 
 
 def test_reimport_is_idempotent_and_an_interrupted_import_resumes(tmp_path, collector, monkeypatch):
@@ -186,7 +189,9 @@ def test_corporate_action_timing_is_tested_and_masked(tmp_path, collector):
     out = CL.import_collection(s, collector)
     egx = [h for h in out["history_series"] if h["source"] == "EGX_PUBLIC_BETA" and h["isin"] == ISIN_A][0]
     (t,) = egx["event_drop_tests"]
-    assert t["ex_date"] == "2026-09-08" and t["result"] == "DROP_SEEN" and t["observed_ratio"] == "1.9623"    # 10.4 / 5.3
+    before = CLOSES[SESSIONS.index("2026-09-08") - 1]
+    assert t["ex_date"] == "2026-09-08" and t["result"] == "DROP_SEEN"
+    assert t["close_before"] == before and t["close_on"] == "5.3" and t["daily_sigma"] < 0.04
     rows = MX.usage_matrix(s, now=datetime(2026, 9, 15, 13, tzinfo=timezone.utc), calendar=SC.EgxCalendar.load())
     r = next(x for x in rows if x["source"] == "EGX_PUBLIC_BETA" and x["isin"] == ISIN_A)
     assert r["masks"]["event_ex_dates"] == ["2026-09-08"] and r["masks"]["unexplained_jumps"] == []
@@ -211,9 +216,11 @@ def test_matrix_separates_capture_research_and_recommendation(tmp_path, collecto
     assert u["research_close_only"] == "NOT_SUITABLE" and "raw payload not re-hashed" in u["reasons"]["research_close_only"]
     assert any(x.startswith("currency USD") for x in u["reasons"]["research_close_only"])
     summ = MX.summarize(rows)
-    assert by[(ISIN_B, "EGX_PUBLIC_BETA")]["research_close_only"] == "SUITABLE_LIMITED"           # one stray row does not block
+    # one stray row does not block B (only its untested basis without any corporate-action source does); C's strays do
+    assert "ISSUE:IDENTITY" not in by[(ISIN_B, "EGX_PUBLIC_BETA")]["reasons"]["research_close_only"]
+    assert by[(ISIN_B, "EGX_PUBLIC_BETA")]["reasons"]["research_close_only"] == ["basis untested on this series and no corporate-action source for the ISIN"]
     assert "ISSUE:IDENTITY" in by[(ISIN_C, "EGX_PUBLIC_BETA")]["reasons"]["research_close_only"]
-    assert summ["isins_recommendation_admitted"] == 0 and summ["isins_research_close_only"] == 2
+    assert summ["isins_recommendation_admitted"] == 0 and summ["isins_research_close_only"] == 1
 
 
 def test_collector_state_is_never_modified(tmp_path, collector):
@@ -233,3 +240,49 @@ def test_real_collector_state_imports_idempotently(tmp_path):
     again = CL.import_collection(s, REAL)
     assert first["series_inserted"] > 0 and again["series_inserted"] == 0 and again["issues_added"] == 0
     assert all(h["raw_verified"] for h in first["history_series"])
+
+
+def _bars(closes: list[str]) -> list:
+    return [SC.StagedBar(date.fromisoformat(d), c) for d, c in zip(SESSIONS, closes)]
+
+
+def test_event_test_discriminates_and_a_contradiction_blocks():
+    # noisy series (about 3-5% daily moves): a 1.1 bonus is within ordinary moves -> INCONCLUSIVE, never DROP_SEEN
+    noisy = [str(round(10 * (1.04 if i % 2 else 0.97) ** (i % 3), 3)) for i in range(len(SESSIONS))]
+    (t,) = CL.event_drop_tests(_bars(noisy), [{"event_kind": "SPLIT", "date": "2026-09-08", "numerator": 11, "denominator": 10}])
+    assert t["result"] == "INCONCLUSIVE"
+    assert CL.basis_from_tests(CL.load_basis()["EGX_PUBLIC_BETA"], [t]) == ("UNKNOWN", "ROUTE_INFERRED_RAW")
+    # an adjusted-looking series (no drop at a 2:1 event) contradicts the route determination
+    flat = [PRE[i % 5] for i in range(len(SESSIONS))]
+    (n,) = CL.event_drop_tests(_bars(flat), [{"event_kind": "SPLIT", "date": "2026-09-08", "numerator": 2, "denominator": 1}])
+    assert n["result"] == "NO_DROP"
+    assert CL.basis_from_tests(CL.load_basis()["EGX_PUBLIC_BETA"], [n]) == ("UNKNOWN", "CONTRADICTED")
+    # dividends are never tested as splits, whichever provider format they use
+    assert CL.event_drop_tests(_bars(flat), [{"type": "dividend", "date": "2026-09-08"}, {"event_kind": "DIVIDEND", "date": "2026-09-08"}]) == []
+
+
+def test_label_inference_requires_the_exact_next_session_and_a_consistent_history():
+    cal = SC.EgxCalendar.load()
+    hist = {date(2026, 9, 14): SC.StagedBar(date(2026, 9, 14), "5.45")}
+    D = __import__("decimal").Decimal
+    ok = CL.label_finding(date(2026, 9, 14), date(2026, 9, 15), D("5.6"), D("5.45"), D("50"), hist, cal)
+    assert ok["finding"] == "QUOTE_IS_SESSION_AFTER_LABEL" and ok["history_at_candidate"] == "NOT_YET_PUBLISHED"
+    skipped = CL.label_finding(date(2026, 9, 14), date(2026, 9, 16), D("5.6"), D("5.45"), D("50"), hist, cal)
+    assert skipped["finding"] == "UNEXPLAINED" and "not the next session" in skipped["why"]
+    lagged = {**hist, date(2026, 9, 15): SC.StagedBar(date(2026, 9, 15), "5.7")}                       # history disagrees
+    assert CL.label_finding(date(2026, 9, 14), date(2026, 9, 15), D("5.6"), D("5.45"), D("50"), lagged, cal)["finding"] == "UNEXPLAINED"
+    assert CL.label_finding(date(2026, 9, 14), date(2026, 9, 15), D("5.6"), D("5.45"), D("0"), hist, cal)["finding"] == "UNEXPLAINED"
+    same = CL.label_finding(date(2026, 9, 14), date(2026, 9, 15), D("5.45"), D("5.45"), D("3"), hist, cal)
+    assert same["finding"] == "QUOTE_EQUALS_HISTORY_AT_LABEL"                                        # unchanged price: no inference
+
+
+def test_a_superseded_basis_determination_is_not_relied_on(tmp_path, collector, monkeypatch):
+    s = _store(tmp_path)
+    CL.import_collection(s, collector)
+    egx = next(r for r in SC.series_rows(s, ISIN_A) if r["source"] == "EGX_PUBLIC_BETA")
+    assert SC.basis_superseded(egx) is None
+    newer = {k: {**v, "version": "2099-01-01.1"} for k, v in CL.load_basis().items()}
+    monkeypatch.setattr(CL, "load_basis", lambda path=None: newer)
+    assert "superseded" in SC.basis_superseded(egx)
+    (d,) = SC.admission_report(s, [ISIN_A], now=datetime(2026, 9, 15, 13, tzinfo=timezone.utc), calendar=SC.EgxCalendar.load())
+    assert any("superseded" in r for r in d.reasons)

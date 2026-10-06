@@ -25,7 +25,7 @@ from typing import Any, Callable
 
 from egxlab import contracts as C
 from egxlab.db.store import Store
-from egxlab.staging.core import EgxCalendar, admission_report, bars_of, issue_applies, issues, series_rows
+from egxlab.staging.core import EgxCalendar, admission_report, bars_of, basis_superseded, issue_applies, issues, series_rows
 
 MIN_RESEARCH_SESSIONS = 120
 JUMP_ABS = Decimal("0.25")          # |close-to-close change| above this is masked unless an evidenced event explains it
@@ -44,18 +44,26 @@ def _d(x: Any) -> Decimal | None:
 
 
 def masked_sessions(bars: list[dict[str, Any]], event_dates: set[str]) -> dict[str, list[str]]:
-    """Sessions whose close-to-close return must not be used: provider event ex-dates, and jumps above JUMP_ABS."""
+    """Sessions whose close-to-close return must not be used: the first bar on or after each provider event ex-date (the
+    name may not have traded on the ex-date itself), and jumps above JUMP_ABS."""
+    sessions = [b["session"] for b in bars]
+    hit = {next((x for x in sessions if x >= e), None) for e in event_dates if sessions and sessions[0] < e <= sessions[-1]}
     events, jumps = [], []
     prev = None
     for b in bars:
         c = _d(b["close"])
         if prev is not None and c is not None:
-            if b["session"] in event_dates:
+            if b["session"] in hit:
                 events.append(b["session"])
             elif abs(c / prev - 1) > JUMP_ABS:
                 jumps.append(b["session"])
         prev = c if c is not None else prev
     return {"event_ex_dates": events, "unexplained_jumps": jumps}
+
+
+def is_dividend(e: dict[str, Any]) -> bool:
+    """Provider event formats differ (collector: event_kind=DIVIDEND; pilot Kaggle/Yahoo parse: type=dividend)."""
+    return "DIV" in str(e.get("event_kind") or e.get("type") or e.get("event_type") or "").upper()
 
 
 def _verified_execution_rules(store: Store) -> set[str]:
@@ -80,20 +88,43 @@ def usage_matrix(store: Store, *, now: datetime, calendar: EgxCalendar) -> list[
                          "reasons": {"recommendation": ["NO_STAGED_DATA"]}})
             continue
         open_issues = issues(store, isin)
+        # corporate-action dates for the ISIN from every source's provider events (one raw capture may be shared by several
+        # imports, so a series' own payload can lack them); provider events are unverified, so they only widen the mask
+        isin_events: set[str] = set()
+        dividends: set[str] = set()
+        for s in series:
+            pl = json.loads(s["payload"])
+            isin_events |= {str(t.get("ex_date")) for t in (pl.get("provenance") or {}).get("event_drop_tests", [])}
+            for e in pl.get("provider_actions", []):
+                (dividends if is_dividend(e) else isin_events).add(str(e.get("date"))[:10])
+        # a corporate-action source exists if a provider that reports events was captured for the ISIN (an empty event list
+        # from it is information: no split/bonus reported); provider events are unverified
+        ca_source = ("provider events (unverified)" if any(json.loads(x["payload"]).get("provider_actions") or x["source"] == "YAHOO_CHART"
+                                                           for x in series) else "NONE")
         for s in series:
             payload = json.loads(s["payload"])
             fields = set(json.loads(s["fields"]))
             bars = bars_of(store, s["series_id"])
             app = [i for i in open_issues if issue_applies(i, s["series_id"]) and i["severity"] == "BLOCKING"]
             integrity = sorted({i["kind"] for i in app if i["kind"] in INTEGRITY_KINDS})
-            events = {str(t.get("ex_date")) for t in (payload.get("provenance") or {}).get("event_drop_tests", [])}
-            events |= {str(e.get("date"))[:10] for e in payload.get("provider_actions", []) if (e.get("event_kind") or "").upper() != "DIVIDEND"}
-            masks = masked_sessions(bars, events)
+            masks = masked_sessions(bars, isin_events)
+            # cash-dividend ex-dates: informational (price returns exclude dividends; raw closes drop on these days)
+            masks["dividend_ex_dates_info"] = sorted(d for d in dividends if bars and bars[0]["session"] <= d <= bars[-1]["session"])
             why_close: list[str] = []
             if s["source"] == QUOTE:
                 why_close.append("current quote, not a dated history")
-            if s["price_basis"] != "RAW":
-                why_close.append(f"price basis {s['price_basis']} (no evidenced basis)")
+            basis_status = (payload.get("provenance") or {}).get("basis_status")
+            if s["price_basis"] == "RAW":
+                pass                                                   # passed a discriminating event test on its own data
+            elif basis_status == "ROUTE_INFERRED_RAW" and ca_source != "NONE":
+                pass                                                   # route determination + no unmasked provider event
+            elif basis_status == "ROUTE_INFERRED_RAW":
+                why_close.append("basis untested on this series and no corporate-action source for the ISIN")
+            else:
+                why_close.append(f"price basis {s['price_basis']} ({basis_status or 'no evidenced basis'})")
+            sup = basis_superseded(s)
+            if sup:
+                why_close.append(f"basis {sup}")
             if s["currency"] != "EGP":
                 why_close.append(f"currency {s['currency']} (no FX or fee support)")
             if payload.get("raw_verified") is not True:
@@ -117,9 +148,13 @@ def usage_matrix(store: Store, *, now: datetime, calendar: EgxCalendar) -> list[
                 "research_ohlc": "SUITABLE_LIMITED" if not why_ohlc else "NOT_SUITABLE",
                 "execution_backtest": "DISABLED" if why_exec else "ENABLED",
                 "recommendation": ("ADMITTED" if d.admitted else "NOT_ADMITTED") if best and d else "NOT_CANDIDATE",
-                "masks": masks,
+                "masks": masks, "corporate_action_source": ca_source,
+                "basis_status": basis_status,
                 "conditions": (["universe = current listing only (survivorship bias)", "source-use rights: owner decision pending",
+                                f"basis: {'tested on own data' if s['price_basis'] == 'RAW' else 'route-inferred (no discriminating event in window)'}",
                                 f"mask {len(masks['event_ex_dates'])} event and {len(masks['unexplained_jumps'])} jump sessions"]
+                               + (["no corporate-action source for this ISIN: bonus/split drops under 25% are NOT masked"]
+                                  if ca_source == "NONE" else [])
                                if not why_close else []),
                 "reasons": {"research_close_only": why_close, "research_ohlc": why_ohlc, "execution_backtest": why_exec,
                             "recommendation": (d.reasons if best and d else ["not the ISIN's candidate series"])}})

@@ -171,6 +171,13 @@ class EgxCalendar:
     def is_session(self, d: date) -> bool:
         return d.weekday() not in (4, 5) and d not in self.holidays      # Fri=4, Sat=5
 
+    def next_session(self, d: date) -> date:
+        """The first session after ``d`` under this calendar (uncertain dates count as sessions; see provisional_reasons)."""
+        n = d + timedelta(days=1)
+        while not self.is_session(n):
+            n += timedelta(days=1)
+        return n
+
     def sessions_between(self, a: date, b: date) -> list[date]:
         out, d = [], a
         while d <= b:
@@ -287,6 +294,18 @@ def admission_report(store: Store, isins: Iterable[str], *, now: datetime, calen
     return out
 
 
+def basis_superseded(series_row: dict[str, Any]) -> str | None:
+    """A series staged under a basis determination version that is no longer current must be re-staged (re-tested) before
+    its basis is relied on; returns the reason, or None."""
+    prov = json.loads(series_row["payload"]).get("provenance") or {}
+    ver = prov.get("basis_version")
+    if not ver:
+        return None
+    from egxlab.staging.collection import load_basis
+    cur = load_basis().get(series_row["source"], {}).get("version")
+    return None if cur == ver else f"determination {ver} superseded by {cur}; re-import to re-test"
+
+
 def _series_reasons(store: Store, isin: str, best: dict[str, Any], calendar: EgxCalendar, expected: date, max_sessions_behind: int,
                     permitted_sources: frozenset[str]) -> tuple[list[str], list[str], int | None]:
     """Blocking reasons for admitting ``best`` (one staged series of ``isin``), the provisional-count reasons, sessions behind."""
@@ -297,6 +316,9 @@ def _series_reasons(store: Store, isin: str, best: dict[str, Any], calendar: Egx
         reasons.append(f"CURRENCY:{best['currency']}")
     if best["price_basis"] != "RAW":
         reasons.append(f"BASIS:{best['price_basis']}")
+    sup = basis_superseded(best)
+    if sup:
+        reasons.append(f"BASIS:{sup}")
     fields = json.loads(best["fields"])
     if not {"close", "volume"} <= set(fields):
         reasons.append("FIELDS:close/volume incomplete")

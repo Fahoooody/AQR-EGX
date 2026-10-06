@@ -292,16 +292,18 @@ def _parse_quotes(sn: _Snapshot, rej: _Rejects, raw_checks: dict[str, dict[str, 
     return out
 
 
-def _route_basis() -> tuple[str, str]:
-    """(basis, evidence) for the EGX price-volume-points route from config/basis_determinations.json (EMPIRICAL RAW), else UNKNOWN."""
+def _route_basis() -> tuple[str, str, dict[str, Any]]:
+    """(basis, evidence, provenance) for a pilot EGX history. The route's EMPIRICAL RAW determination is recorded as
+    ROUTE_INFERRED_RAW, but the series stays UNKNOWN: RAW needs a discriminating event test on the series' own data
+    (egxlab.staging.collection.basis_from_tests), which the pilot import does not run."""
     try:
         from egxlab.staging.collection import load_basis
         det = load_basis().get(SRC_HISTORY, {})
     except (OSError, ValueError):
         det = {}
     if det.get("status") == "EMPIRICAL" and det.get("basis") == "RAW":
-        return "RAW", f"EMPIRICAL determination {det.get('version')}: {det.get('meaning')}"
-    return "UNKNOWN", "provider does not state adjustment basis"
+        return "UNKNOWN", f"ROUTE_INFERRED_RAW under EMPIRICAL determination {det.get('version')} (series not tested)",             {"basis_status": "ROUTE_INFERRED_RAW", "basis_version": det.get("version")}
+    return "UNKNOWN", "provider does not state adjustment basis", {"basis_status": "NO_DETERMINATION"}
 
 
 def _parse_histories(sn: _Snapshot, ident: dict[str, dict[str, str]], rej: _Rejects, raw_checks: dict[str, dict[str, Any]]) -> list[_Parsed]:
@@ -333,7 +335,7 @@ def _parse_histories(sn: _Snapshot, ident: dict[str, dict[str, str]], rej: _Reje
                 continue
             det = _route_basis()
             s = StagedSeries(SRC_HISTORY, symbol, isin, ccy, det[0], sha, first.get("fetched_at_utc") or None, list(bars.values()),
-                             basis_evidence=det[1], price_field="close",
+                             basis_evidence=det[1], price_field="close", provenance=det[2],
                              source_url=first.get("source_url") or None, raw_verified=ok,
                              notes=[f"price-volume-points history keyed by ISIN; file {f.name}", "close and volume only; open/high/low not provided"])
             iss = []
@@ -634,10 +636,17 @@ def _date_conflicts(snap_parsed: list[_Parsed], hist_parsed: list[_Parsed]) -> t
             ev = {"history_close": hb.close, "quote_close": qb.close, "history_source": f"{h.source}:{h.source_symbol}",
                   "history_label": hb.source_date_label, "quote_label": qb.source_date_label, "history_raw_sha256": h.raw_sha256,
                   "quote_raw_sha256": q.raw_sha256, "quote_prevClose": q.provenance.get("prevClose")}
+            from egxlab.staging.collection import label_finding
             wt = str(q.provenance.get("writeTime") or "")
-            pc = q.provenance.get("prevClose")
-            explained = (pc is not None and Decimal(pc) == Decimal(hb.close) and wt[:8] > qb.session.strftime("%Y%m%d")
-                         and (q.provenance.get("trades") or "0") not in ("0", "", None))
+            try:
+                wdate = datetime.strptime(wt[:12], "%Y%m%d%H%M").date()
+            except ValueError:
+                wdate = None
+            pc, tr = q.provenance.get("prevClose"), q.provenance.get("trades")
+            f = label_finding(qb.session, wdate, Decimal(qb.close), Decimal(pc) if pc is not None else None,
+                              Decimal(tr) if tr not in (None, "") else None, {b.session: b for b in h.bars}, EgxCalendar.load())
+            ev["label_finding"] = f
+            explained = f["finding"] == "QUOTE_IS_SESSION_AFTER_LABEL"
             if explained:
                 # The quote's own prevClose equals the history close at the label date and it was written after that date: the
                 # quote describes a later session under a stale label. The disagreement is the quote's; the history is consistent.

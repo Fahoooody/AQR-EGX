@@ -37,13 +37,13 @@ from typing import Any, Iterator
 
 from egxlab.config import ROOT
 from egxlab.db.store import Store
-from egxlab.staging.core import StagedBar, StagedIssue, StagedSeries, put_issue, put_series
+from egxlab.staging.core import EgxCalendar, StagedBar, StagedIssue, StagedSeries, put_issue, put_series
 from egxlab.staging.pilot import SRC_HISTORY, SRC_QUOTE, SRC_YAHOO, _ccy, _put_bar, _Rejects, ohlc_violation
 
 ADAPTER_VERSION = "collection-adapter/1"
 BASIS_PATH = ROOT / "config" / "basis_determinations.json"
 ROW_STATES_STAGED = {"PARSED_RESEARCH_ONLY", "QUARANTINED"}
-EVENT_DROP_TOL = Decimal("0.10")           # an ex-date close ratio within 10% of the event ratio counts as "drop seen"
+EVENT_SIGMAS = 3.0                          # an event is testable only if |ln ratio| exceeds 3 x the series' robust daily sigma
 
 
 # --------------------------------------------------------------------------- reading the collector's state (read-only)
@@ -128,14 +128,29 @@ def _dec(x: Any) -> Decimal | None:
     return v if v.is_finite() else None
 
 
+def _robust_sigma(closes: list[float]) -> float | None:
+    """1.4826 x median absolute daily log return: a daily-move scale that a few event days cannot inflate."""
+    import math
+    import statistics
+    r = [abs(math.log(b / a)) for a, b in zip(closes, closes[1:]) if a > 0 and b > 0]
+    return 1.4826 * statistics.median(r) if len(r) >= 20 else None
+
+
 def event_drop_tests(bars: list[StagedBar], events: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """For each provider-reported split/bonus inside the series window: does the close fall by about the event ratio on the
-    ex-date (as-traded prices) or not (adjusted prices, or a provider event that did not happen)?"""
+    """For each provider-reported split/bonus inside the series window, compare the close-to-close log move from the last bar
+    before the ex-date to the first bar on/after it with ln(event ratio):
+
+    * INCONCLUSIVE when |ln ratio| <= EVENT_SIGMAS x the series' robust daily sigma (an ordinary day could look the same);
+    * DROP_SEEN when the observed move is closer to ln(ratio) than to 0 (as-traded prices);
+    * NO_DROP otherwise (adjusted prices, or a provider event that did not happen).
+    """
+    import math
     by_day = {b.session: b for b in bars}
     days = sorted(by_day)
+    sigma = _robust_sigma([float(by_day[d].close) for d in days if _dec(by_day[d].close)])
     out = []
     for e in events:
-        if (e.get("event_kind") or "").upper() == "DIVIDEND":
+        if "DIV" in str(e.get("event_kind") or e.get("type") or e.get("event_type") or "").upper():
             continue
         num, den = _dec(e.get("numerator")), _dec(e.get("denominator"))
         try:
@@ -152,10 +167,29 @@ def event_drop_tests(bars: list[StagedBar], events: list[dict[str, Any]]) -> lis
         if not c0 or not c1:
             continue
         seen = c0 / c1
-        out.append({"ex_date": ex.isoformat(), "event_ratio": str(ratio), "close_before": str(c0), "close_on": str(c1),
-                    "observed_ratio": str(seen.quantize(Decimal("0.0001"))),
-                    "result": "DROP_SEEN" if abs(seen / ratio - 1) <= EVENT_DROP_TOL else "NO_DROP"})
+        lr, lo = math.log(float(ratio)), math.log(float(seen))
+        if sigma is None or abs(lr) <= EVENT_SIGMAS * sigma:
+            result = "INCONCLUSIVE"
+        else:
+            result = "DROP_SEEN" if abs(lo - lr) < abs(lo) else "NO_DROP"
+        out.append({"ex_date": ex.isoformat(), "first_bar_on_or_after": on.isoformat() if on else None, "event_ratio": str(ratio),
+                    "close_before": str(c0), "close_on": str(c1), "observed_ratio": str(seen.quantize(Decimal("0.0001"))),
+                    "ln_event": round(lr, 4), "ln_observed": round(lo, 4), "daily_sigma": None if sigma is None else round(sigma, 4),
+                    "result": result})
     return out
+
+
+def basis_from_tests(det: dict[str, Any], tests: list[dict[str, Any]]) -> tuple[str, str]:
+    """(price_basis, basis_status) for one series under the route determination ``det``. RAW only when the series' own data
+    passes at least one discriminating event test and fails none; otherwise UNKNOWN with the reason."""
+    if not det or det.get("status") != "EMPIRICAL" or det.get("basis") != "RAW":
+        return "UNKNOWN", "NO_DETERMINATION"
+    results = {t["result"] for t in tests}
+    if "NO_DROP" in results:
+        return "UNKNOWN", "CONTRADICTED"
+    if "DROP_SEEN" in results:
+        return "RAW", "TESTED_RAW"
+    return "UNKNOWN", "ROUTE_INFERRED_RAW"          # route determination applies, but this series has no discriminating event
 
 
 # --------------------------------------------------------------------------- staging one capture
@@ -231,18 +265,23 @@ def _history(c: Capture, root: Path, basis: dict[str, dict[str, Any]], rej: _Rej
         rej.add("capture:no_usable_rows", c.path.name)
         return out
     det = basis.get(src, {})
-    s_basis = det.get("basis", "UNKNOWN") if det.get("status") == "EMPIRICAL" else "UNKNOWN"
+    ordered = sorted(bars.values(), key=lambda b: b.session)
+    # EGX captures carry no events: test their closes against the provider events another source reported for the ISIN
+    tested = c.events or (other_events or [])
+    tests = event_drop_tests(ordered, tested)
+    s_basis, basis_status = basis_from_tests(det, tests) if src == SRC_HISTORY else ("UNKNOWN", det.get("status") or "NO_DETERMINATION")
     ccy = next(iter(ccys)) if len(ccys) == 1 else None
     s = StagedSeries(src, symbol, isin, ccy, s_basis, p.get("raw_sha256") or "", p.get("fetched_at_utc"),
-                     sorted(bars.values(), key=lambda b: b.session),
-                     basis_evidence=(f"{det.get('status')} determination {det.get('version')}: {det.get('meaning')}" if det else "no determination"),
+                     ordered,
+                     basis_evidence=(f"{basis_status} under {det.get('status')} determination {det.get('version')}: {det.get('meaning')}"
+                                     if det else "no determination"),
                      price_field="close", source_url=p.get("final_url") or p.get("url"), raw_verified=ok,
                      notes=([f"{quarantined} of {len(bars)} rows quarantined by the collector"] if quarantined else [])
                      + (["close and volume only; open/high/low not provided by this route"] if src == SRC_HISTORY else []),
                      provider_actions=c.events, provenance=_provenance(c, root, raw_status))
-    # EGX captures carry no events: test their closes against the provider events another source reported for the ISIN
-    tested = c.events or (other_events or [])
-    s.provenance["event_drop_tests"] = event_drop_tests(s.bars, tested)
+    s.provenance["event_drop_tests"] = tests
+    s.provenance["basis_status"] = basis_status
+    s.provenance["basis_version"] = det.get("version")
     s.provenance["event_source"] = "own capture" if c.events else ("other source's provider events (unverified)" if tested else None)
     out.series.append(s)
     sid = [s.series_id]
@@ -274,10 +313,14 @@ def _history(c: Capture, root: Path, basis: dict[str, dict[str, Any]], rej: _Rej
             out.issues.append(StagedIssue("CURRENCY_CONFLICT", "BLOCKING", f"Yahoo metadata currency {meta_ccy} differs from the mapped {ccy}",
                                           {"series_ids": sid, "yahoo": meta_ccy, "mapped": ccy}, isin))
     if src == SRC_HISTORY:
-        for t in s.provenance["event_drop_tests"]:
+        if quarantined:
+            out.issues.append(StagedIssue("COLLECTOR_QUARANTINE", "BLOCKING", f"{quarantined} rows of {c.path.name} were quarantined by the collector",
+                                          {"series_ids": sid, "capture": c.path.name, "quality_errors": (c.quality or {}).get("errors", [])}, isin))
+        for t in tests:
             if t["result"] == "NO_DROP":
-                out.issues.append(StagedIssue("PROVIDER_EVENT_UNCONFIRMED", "WARNING",
-                                              f"provider-reported event on {t['ex_date']} (ratio {t['event_ratio']}) shows no price drop in the EGX close",
+                # the series contradicts the route's RAW determination (or the provider event is wrong): block until resolved
+                out.issues.append(StagedIssue("BASIS_CONTRADICTED", "BLOCKING",
+                                              f"provider-reported event on {t['ex_date']} (ratio {t['event_ratio']}) shows no matching drop in this close",
                                               {"series_ids": sid, **t}, isin, date.fromisoformat(t["ex_date"])))
     return out
 
@@ -294,9 +337,36 @@ def _yahoo_meta_currency(root: Path, c: Capture) -> str | None:
         return None
 
 
+def label_finding(label: date, write_date: date | None, quote_close: Decimal, prev_close: Decimal | None, trades: Decimal | None,
+                  history: dict[date, StagedBar], cal: EgxCalendar) -> dict[str, Any]:
+    """Which session does a quote labelled ``label`` describe? Evidence only (the quote keeps its label). The quote is taken to
+    describe the next session only when ALL hold: the history has a bar at the label and its close equals the quote's
+    prevClose; the quote traded; its write date is exactly the next calendar session after the label (no session skipped,
+    none missing); and, if the history already has that next session, its close equals the quote's close."""
+    at_label = history.get(label)
+    if at_label is None:
+        return {"finding": "NO_HISTORY_AT_LABEL"}
+    h = _dec(at_label.close)
+    if h == quote_close:
+        return {"finding": "QUOTE_EQUALS_HISTORY_AT_LABEL", "history_close_at_label": at_label.close}
+    if prev_close is None or prev_close != h or not trades or write_date is None or write_date <= label:
+        return {"finding": "UNEXPLAINED", "history_close_at_label": at_label.close}
+    nxt = cal.next_session(label)
+    if write_date != nxt:
+        return {"finding": "UNEXPLAINED", "history_close_at_label": at_label.close, "why": f"write date {write_date} is not the next session {nxt}"}
+    later = history.get(nxt)
+    if later is not None and _dec(later.close) != quote_close:
+        return {"finding": "UNEXPLAINED", "history_close_at_label": at_label.close,
+                "why": f"history close {later.close} on {nxt} differs from the quote close {quote_close}"}
+    return {"finding": "QUOTE_IS_SESSION_AFTER_LABEL", "history_close_at_label": at_label.close, "candidate_session": nxt.isoformat(),
+            "history_at_candidate": "MATCHES" if later is not None else "NOT_YET_PUBLISHED",
+            "candidate_session_provisional": cal.provisional_reasons(label, nxt)}
+
+
 def _snapshot(c: Capture, root: Path, histories: dict[str, list[StagedBar]], rej: _Rejects) -> tuple[_Out, list[dict[str, Any]]]:
     """Single-bar quote series as labelled, plus per-instrument evidence about which session each quote describes."""
     out, evidence = _Out(), []
+    cal = EgxCalendar.load()
     raw_ok: dict[str, tuple[bool, str]] = {}
     for r in c.rows:
         sha = r.get("raw_sha256") or ""
@@ -330,22 +400,11 @@ def _snapshot(c: Capture, root: Path, histories: dict[str, list[StagedBar]], rej
                               "trades": r.get("trades"), "volume": r.get("volume"), "currency": ccy}
         hb = {b.session: b for b in histories.get(r["isin"], [])}
         try:
-            wdate: date | None = datetime.strptime(wt[:12], "%Y%m%d%H%M").date()
+            wdate: date | None = datetime.strptime(wt[:12], "%Y%m%d%H%M").date()     # writeTime has no stated timezone
         except ValueError:
             wdate = None
-        pc = _dec(r.get("prevClose"))
+        ev.update(label_finding(d, wdate, close, _dec(r.get("prevClose")), _dec(r.get("trades")), hb, cal))
         at_label = hb.get(d)
-        if at_label is None:
-            ev["finding"] = "NO_HISTORY_AT_LABEL"
-        elif pc is not None and _dec(at_label.close) == pc and wdate is not None and wdate > d and (_dec(r.get("trades")) or 0) > 0:
-            ev["finding"] = "QUOTE_IS_SESSION_AFTER_LABEL"        # prevClose = the history's close at the label date
-            ev["history_close_at_label"] = at_label.close
-            ev["candidate_session"] = wdate.isoformat()            # writeTime's date; a calendar-verified session is still required
-        elif _dec(at_label.close) == close:
-            ev["finding"] = "QUOTE_EQUALS_HISTORY_AT_LABEL"
-        else:
-            ev["finding"] = "UNEXPLAINED"
-            ev["history_close_at_label"] = at_label.close
         evidence.append(ev)
         out.issues.append(StagedIssue("SESSION_LABEL_UNVERIFIED", "BLOCKING",
                                       f"quote labelled {label} written {wt}: {ev['finding']}; the label is kept as the source gave it",

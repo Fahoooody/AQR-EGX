@@ -39,6 +39,23 @@ note `docs/handoff/history/WIP_2026-10-06.md`. Where they disagree with this fil
 | Windows self-check | PASS 8/8 at `6e49d29` on the owner's PC | `docs/evidence/selfcheck_windows_owner_pc_2026-10-06.json` |
 | Windows pilot runner | See below | `scripts/windows_pilot.ps1`, `tests/unit/test_windows_pilot_script.py` |
 | Scheduler ownership and recovery | See below | `scripts/lib/EgxScheduler.ps1`, `tests/unit/test_windows_scheduler_script.py` |
+| Research collector integration | Read-only adapter from the owner's collector (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\egx_collection_v1\data`) into staging; idempotent; provenance per series | `staging/collection.py`, `egxlab staging import-collection`, `tests/unit/test_collection_adapter.py` |
+| Basis determination | EGX history as-traded (EMPIRICAL, 5/5 discriminating events); per series TESTED_RAW (COMI, INFI, ARAB) or ROUTE_INFERRED_RAW; Yahoo INCONSISTENT | `config/basis_determinations.json` (v2026-10-06.2) |
+| Usage matrix | Capture, parse, close-only research, OHLC, execution and recommendation per security and series | `staging/matrix.py`, `egxlab staging matrix`; research profile `scripts/research/close_only_profile.py` |
+
+**Data state (2026-10-06).** Full analysis: `docs/research/collection_integration_2026-10-06.md`.
+- Captured: 222 securities.
+- Close-only research: 8 (COMI, INFI, ARAB, TMGH, HRHO, CCAP, ETEL, ASPI).
+- OHLC research: 0.
+- Execution backtest: 0.
+- Recommendation: 0 (222/222 ABSTAIN).
+
+Local research homes are git-ignored. Rebuild one with:
+1. `staging import-pilot --register-securities`;
+2. `staging import-collection`;
+3. `staging matrix`.
+
+The latest home is `data/research_home_v5`.
 
 **Windows pilot runner.** One evidence bundle plus a zip; PASS/PARTIAL/FAIL map to exit 0/2/1. The outer verifier deadline is
 `6 × TimeoutSec + 300` s. A `scheduler_cleanup` step always runs after `verify`. Stub-tested under pwsh 7 and Windows
@@ -61,21 +78,33 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
   - Python fee, pipeline, replay and runner tests: 60 passed.
 - **Controlled Windows pilot.** The result, bundle and cleanup outcome are recorded in `docs/READINESS.md` and
   `docs/IMPLEMENTATION_LOG.md` (entry "2026-10-06: controlled Windows pilot").
+- **Milestone 5 (collector integration).**
+  - Full suite: 497 passed, 1 skipped.
+  - Independent read-only Opus review: 2 HIGH and 4 MEDIUM findings fixed, 1 LOW accepted (section 12 of the integration doc).
+  - The pilot was not repeated.
 
 ## 5. Open items, in order
 
-1. **Data admission.** All 222 ISINs are blocked. The blockers are listed in READINESS ("Admission of staged data") and the
-   pilot report. In short:
-   - Adjustment basis UNKNOWN; a RAW source is needed.
-   - Session label unverified for the 4 vs 5 Oct snapshot; re-capture before and after a close.
-   - Calendar CONFLICT, 6 vs 8 Oct; an exchange notice is needed, then `staging calendar-confirm`.
-   - Permitted use is UNDECIDED for every source (owner decision in `config/source_permissions.csv`).
-   - No dated historical identity versions.
-   - Close-only or basis-incompatible backfills.
-2. **Market rules.** Tick, lot and settlement rules are UNVERIFIED and block sizing in real mode. Collect them with
-   `rules verify-public --live` on the owner's PC, then `rules confirm` with verbatim quotes. Fee components matter only for
-   the optional broker-schedule profile.
-3. **Investment validation (part B).** A forward paper record and real-data research, only after admission passes.
+1. **Data admission.** All 222 ISINs are blocked for recommendations.
+   - **Remaining blockers:**
+     - Calendar CONFLICT, 6 vs 8 Oct. Official EGX pages are unreachable from this PC (TCP reset; WAF page). The owner can
+       open the EGX calendar or notice in a browser and record the passage, then run `staging calendar-confirm`.
+     - Permitted use is UNDECIDED for every source. The owner decides, using `docs/research/source_use_evidence_2026-10-06.md`.
+     - No dated historical identity versions; the universe is the current listing only.
+     - EGX history is close-only (no OHLC).
+     - Basis is untested for series without a discriminating event.
+   - **Resolved by evidence this milestone:**
+     - The EGX history basis is as-traded (tested series).
+     - The 4 vs 5 Oct label lag is explained for 9 instruments.
+2. **6 October session status.** Compare the collector's scheduled evening snapshot of 6 October with the 06:53 Cairo probe of
+   the same day. Then compare the EGX history's next refresh, once the history route publishes 5 and 6 October. Treat both as
+   evidence, not proof.
+3. **Market rules.** Tick, lot and settlement rules are UNVERIFIED and block sizing in real mode. The official pages could not
+   be reached from this PC (`docs/research/official_evidence_2026-10-06.md` has leads). Once a page is reachable, run
+   `rules verify-public --live`, then `rules confirm` with verbatim quotes.
+4. **Corporate actions.** Only unverified provider events exist. An official disclosure feed, or the owner's broker statements,
+   would allow more series to be tested.
+5. **Investment validation (part B).** A forward paper record and real-data research, only after admission passes.
 
 ## 6. Development agents
 

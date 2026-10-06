@@ -1,6 +1,6 @@
 {
-  "_note": "Versioned price-basis determinations applied by egxlab.staging.collection when staging collector captures. A determination states what a source's price field means, the evidence, and its status. EMPIRICAL means derived from the data itself (no provider statement); it can be revised by a new version, never silently. The adapter re-runs the event test on every import and records the per-series result; a series whose own data contradicts the determination is staged as UNKNOWN with a BLOCKING issue.",
-  "version": "2026-10-06.1",
+  "_note": "Versioned price-basis determinations applied by egxlab.staging.collection. A determination states what a source's price field means, the evidence and its status. EMPIRICAL means derived from the data (no provider statement). A series is staged RAW only when its OWN data passes at least one discriminating event test (|ln ratio| > 3 x its robust daily sigma, and the observed ex-date move is closer to ln ratio than to 0) and fails none; with no discriminating event it stays UNKNOWN with basis_status ROUTE_INFERRED_RAW; a failed test (NO_DROP) stages it UNKNOWN with a BLOCKING BASIS_CONTRADICTED issue. Series staged under an older version are flagged superseded until re-imported. Revisions get a new version, never a silent edit.",
+  "version": "2026-10-06.2",
   "determinations": [
     {
       "source": "EGX_PUBLIC_BETA",
@@ -9,8 +9,8 @@
       "basis": "RAW",
       "status": "EMPIRICAL",
       "meaning": "as-traded closing price, not adjusted for bonus shares/splits or cash dividends",
-      "evidence": "At every provider-reported bonus/split event inside the captured window the EGX close shows the full mechanical drop on the ex-date (5 of 5 events tested, 0 contradicting: COMI 11:10 on 2025-12-17 observed ratio 1.132; INFI 1.1 on 2024-02-08 1.114, 1.15 on 2025-02-20 1.147, 1.4 on 2026-02-18 1.410; ARAB 6:1 on 2024-05-14 6.200; the adapter re-runs this test per series on every import), while the Yahoo close for the days just before each event equals the EGX close divided by the event ratio. EGX closes are also not dividend-adjusted (they equal Yahoo's non-dividend-adjusted close around ex-dividend dates). The current market-watch snapshot's prevClose equals this route's latest close for 10 of 12 overlapping securities. Analysis: docs/research/collection_integration_2026-10-06.md section 2.",
-      "limits": "No official EGX statement of the route's basis was found. Corporate actions are not sourced from an official feed, so returns across event dates must be masked or adjusted from a separately evidenced action record. Volume units are as reported.",
+      "evidence": "Discriminating event tests on the EGX close (ln event ratio vs ln observed ex-date move, robust daily sigma): COMI 11:10 on 2025-12-17: 0.0953 vs 0.1240 (sigma 0.0151); INFI 1.1 on 2024-02-08: 0.0953 vs 0.1082, 1.15 on 2025-02-20: 0.1398 vs 0.1370, 1.4 on 2026-02-18: 0.3365 vs 0.3434 (sigma 0.0163); ARAB 6:1 on 2024-05-14: 1.7918 vs 1.8245 (sigma 0.0185). 5 of 5 DROP_SEEN, 0 NO_DROP, 0 INCONCLUSIVE, across 3 securities; the Yahoo close for the days just before each event equals the EGX close divided by the event ratio. EGX closes are not dividend-adjusted. Independent review (2026-10-06) prompted the discriminating test; the earlier 10% tolerance could not tell adjusted from raw prices for small ratios. Analysis: docs/research/collection_integration_2026-10-06.md section 2.",
+      "limits": "No official EGX statement of the route's basis was found. Only series with a discriminating event of their own are RAW; other series of the route are ROUTE_INFERRED_RAW (UNKNOWN). Corporate actions are not sourced from an official feed; returns on the first bar on or after each provider-reported ex-date are masked, never adjusted.",
       "determined_at": "2026-10-06"
     },
     {

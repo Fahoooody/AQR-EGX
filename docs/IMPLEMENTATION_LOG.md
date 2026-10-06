@@ -261,3 +261,44 @@ powershell -ExecutionPolicy Bypass -File scripts/windows_pilot.ps1 -PilotDir <ow
 ```
 The first launch attempt never started (a shell path-escaping error in the launch command: "-File argument does not exist");
 nothing was registered, so the run above is the single pilot run. No additional full self-check was run outside the pilot.
+
+## 2026-10-06: milestone 5, research collector integration (lead: Claude Code desktop, Opus)
+
+**Inputs.**
+- The owner's collector package `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\egx_collection_v1`: handoff, README, RESULTS,
+  verification files and 40 offline checks.
+- The pilot was not repeated.
+
+### Model routing (explicit model on every Agent call; spawn depth 1; exclusive files)
+
+| Worker | Model | Task | Subagent tokens | Tool uses | Duration |
+|---|---|---|---|---|---|
+| Lead | Opus | Adapter, matrix, basis and date-label analysis, research profile, review fixes, docs | n/a | n/a | n/a |
+| M5-E official evidence | `sonnet` | `config/market_rules_checks.json`, `docs/research/official_evidence_2026-10-06.md`, `docs/research/source_use_evidence_2026-10-06.md` | 174,145 | 61 | 6.7 min |
+| M5-R independent review | `opus` (read-only) | Review of `eba5cb6` for financial-integrity and look-ahead defects | 144,844 | 23 | 5.3 min |
+
+### Findings and decisions
+- **Archives.** The collector's three archives are byte-identical to the pilot's Kaggle zips, so they were not re-staged.
+- **EGX history basis.** EGX closes are as-traded: 5/5 provider-reported bonus/split events show the ex-date drop under a
+  discriminating test.
+- **Yahoo basis.** Yahoo close is split-adjusted only in short windows before events. Yahoo labels every `.CA` name
+  MUTUALFUND, and reports CFGH in USD.
+- **Kaggle.** `mahmoudalrefaey` states Yahoo as its source, so it is not independent of Yahoo.
+- **Snapshot labels.** `lastTradeDate` lags: the 06:53 Cairo snapshot of 6 Oct holds the 5 Oct session for 9 instruments. These
+  are recorded, not shifted.
+- **Official pages unreachable.** `www.egx.com.eg` resets TCP connections from this PC, and `beta.egx.com.eg` returned a WAF
+  page to a robots.txt probe. No rule or calendar date was confirmed.
+- **Review fixes.** The review found that my first event test was not discriminating, and that RAW was applied too broadly.
+  Both were fixed before docs and evidence were written. Close-only research fell from 13 to 8 securities as a result.
+
+### Verification
+```
+uv run pytest -o addopts="" -q                       -> 497 passed, 1 skipped (symlink privilege)
+uv run egxlab --mode real --home data/research_home_v5 staging import-pilot --pilot-dir <owner egx_data_pilot> --register-securities
+uv run egxlab --mode real --home data/research_home_v5 staging import-collection --collector-root <collector>/data   -> 34 captures, 245 series; re-run: 0 inserted, 0 issues
+uv run egxlab --mode real --home data/research_home_v5 staging matrix ...        -> 222 captured; 8 close-only research; 0 OHLC; 0 execution; 0 recommendation
+uv run egxlab --mode real --home data/research_home_v5 daily                     -> 222/222 ABSTAIN with itemised reasons (docs/evidence/collection_e2e_2026-10-06.json)
+```
+
+### Collector run
+The collector's first scheduled run (20:30 Cairo, 6 Oct) is recorded below once observed.
