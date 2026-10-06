@@ -293,16 +293,16 @@ def _parse_quotes(sn: _Snapshot, rej: _Rejects, raw_checks: dict[str, dict[str, 
 
 
 def _route_basis() -> tuple[str, str, dict[str, Any]]:
-    """(basis, evidence, provenance) for a pilot EGX history. The route's EMPIRICAL RAW determination is recorded as
-    ROUTE_INFERRED_RAW, but the series stays UNKNOWN: RAW needs a discriminating event test on the series' own data
-    (egxlab.staging.collection.basis_from_tests), which the pilot import does not run."""
+    """(basis, evidence, provenance) for a pilot EGX history. The series stays UNKNOWN: the route's determination holds only
+    event-specific evidence (egxlab.staging.collection.basis_from_tests), which the pilot import does not run."""
     try:
         from egxlab.staging.collection import load_basis
         det = load_basis().get(SRC_HISTORY, {})
     except (OSError, ValueError):
         det = {}
-    if det.get("status") == "EMPIRICAL" and det.get("basis") == "RAW":
-        return "UNKNOWN", f"ROUTE_INFERRED_RAW under EMPIRICAL determination {det.get('version')} (series not tested)",             {"basis_status": "ROUTE_INFERRED_RAW", "basis_version": det.get("version")}
+    if det.get("status") == "EMPIRICAL_EVENT_EVIDENCE":
+        return ("UNKNOWN", f"ROUTE_INFERRED under determination {det.get('version')} (series not tested)",
+                {"basis_status": "ROUTE_INFERRED", "basis_version": det.get("version")})
     return "UNKNOWN", "provider does not state adjustment basis", {"basis_status": "NO_DETERMINATION"}
 
 
@@ -336,6 +336,7 @@ def _parse_histories(sn: _Snapshot, ident: dict[str, dict[str, str]], rej: _Reje
             det = _route_basis()
             s = StagedSeries(SRC_HISTORY, symbol, isin, ccy, det[0], sha, first.get("fetched_at_utc") or None, list(bars.values()),
                              basis_evidence=det[1], price_field="close", provenance=det[2],
+                             derivation={"importer": "pilot-1", "determination_version": det[2].get("basis_version")},
                              source_url=first.get("source_url") or None, raw_verified=ok,
                              notes=[f"price-volume-points history keyed by ISIN; file {f.name}", "close and volume only; open/high/low not provided"])
             iss = []

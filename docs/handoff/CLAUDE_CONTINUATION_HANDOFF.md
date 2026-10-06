@@ -39,13 +39,13 @@ note `docs/handoff/history/WIP_2026-10-06.md`. Where they disagree with this fil
 | Windows self-check | PASS 8/8 at `6e49d29` on the owner's PC | `docs/evidence/selfcheck_windows_owner_pc_2026-10-06.json` |
 | Windows pilot runner | See below | `scripts/windows_pilot.ps1`, `tests/unit/test_windows_pilot_script.py` |
 | Scheduler ownership and recovery | See below | `scripts/lib/EgxScheduler.ps1`, `tests/unit/test_windows_scheduler_script.py` |
-| Research collector integration | Read-only adapter from the owner's collector (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\egx_collection_v1\data`) into staging; idempotent; provenance per series | `staging/collection.py`, `egxlab staging import-collection`, `tests/unit/test_collection_adapter.py` |
-| Basis determination | EGX history as-traded (EMPIRICAL, 5/5 discriminating events); per series TESTED_RAW (COMI, INFI, ARAB) or ROUTE_INFERRED_RAW; Yahoo INCONSISTENT | `config/basis_determinations.json` (v2026-10-06.2) |
+| Research collector integration | Read-only adapter from the owner's collector (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\egx_collection_v1\data`) into staging; independent raw re-parse and reconciliation; derivation in series identity with explicit current selection (migration 003); idempotent | `staging/collection.py`, `egxlab staging import-collection`, `tests/unit/test_collection_adapter.py` |
+| Basis determination | Event-specific evidence only (5/5 events fit as-traded under a residual-bounded heuristic); every series price_basis UNKNOWN; basis_status EVENT_CONSISTENT (COMI, INFI, ARAB) / ROUTE_INFERRED / CONTRADICTED; Yahoo INCONSISTENT | `config/basis_determinations.json` (v2026-10-06.3) |
 | Usage matrix | Capture, parse, close-only research, OHLC, execution and recommendation per security and series | `staging/matrix.py`, `egxlab staging matrix`; research profile `scripts/research/close_only_profile.py` |
 
 **Data state (2026-10-06).** Full analysis: `docs/research/collection_integration_2026-10-06.md`.
 - Captured: 222 securities.
-- Close-only research: 8 (COMI, INFI, ARAB, TMGH, HRHO, CCAP, ETEL, ASPI).
+- Close-only research: 3 (COMI, INFI, ARAB): 13 at first integration, 8 after review 1, 3 after review 2.
 - OHLC research: 0.
 - Execution backtest: 0.
 - Recommendation: 0 (222/222 ABSTAIN).
@@ -55,7 +55,7 @@ Local research homes are git-ignored. Rebuild one with:
 2. `staging import-collection`;
 3. `staging matrix`.
 
-The latest home is `data/research_home_v5`.
+The latest home is `data/research_home_v6`.
 
 **Windows pilot runner.** One evidence bundle plus a zip; PASS/PARTIAL/FAIL map to exit 0/2/1. The outer verifier deadline is
 `6 × TimeoutSec + 300` s. A `scheduler_cleanup` step always runs after `verify`. Stub-tested under pwsh 7 and Windows
@@ -79,7 +79,9 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
 - **Controlled Windows pilot.** The result, bundle and cleanup outcome are recorded in `docs/READINESS.md` and
   `docs/IMPLEMENTATION_LOG.md` (entry "2026-10-06: controlled Windows pilot").
 - **Milestone 5 (collector integration).**
-  - Full suite: 497 passed, 1 skipped.
+  - Two independent reviews (Opus read-only; Codex with reproducers in
+    `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\collector_review_20261006`). All reproduced failures fixed and covered
+    by regressions (sections 12-13 of the integration doc).
   - Independent read-only Opus review: 2 HIGH and 4 MEDIUM findings fixed, 1 LOW accepted (section 12 of the integration doc).
   - The pilot was not repeated.
 

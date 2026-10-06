@@ -3,11 +3,14 @@
 Capture, parsing, research suitability and recommendation admission are separate questions with separate answers:
 
 * ``capture`` / ``parse``: a series exists for the source and its raw payload re-hashed (``raw_verified``).
-* ``research_close_only``: limited close/volume studies (returns, volatility, liquidity, cross-sectional ranks). Needs an
-  evidenced price basis (RAW), EGP, re-hashed raw data, no applicable data-integrity issue and enough sessions. Returns
-  across provider-reported corporate-action dates and unexplained jumps are masked, never adjusted silently. Status
-  ``SUITABLE_LIMITED`` always: the universe is today's listing (survivorship bias) and source-use rights are the owner's
-  decision. Market-wide recommendation gates (calendar, freshness, permission) do not apply to retrospective research.
+* ``research_close_only``: limited close/volume studies (returns, volatility, liquidity, cross-sectional ranks). Needs the
+  series' OWN data to be event-consistent (basis_status EVENT_CONSISTENT), EGP, re-hashed raw data whose staged rows
+  reconcile with the app's own parse of it, the current derivative, enough sessions, and NO applicable BLOCKING issue of
+  any kind except the explicit recommendation-only kinds (fail-closed: an unknown kind blocks). Returns across
+  provider-reported corporate-action dates and unexplained jumps are masked, never adjusted silently. Status is
+  ``SUITABLE_LIMITED`` at best: the universe is today's listing (survivorship bias), corporate-action coverage is unverified
+  (an empty provider event list proves nothing) and source-use rights are the owner's decision. Market-wide recommendation
+  gates computed in admission (calendar, freshness, permission, identity coverage) do not apply to retrospective research.
 * ``research_ohlc``: studies needing open/high/low. Needs OHLC fields on a consistent basis.
 * ``execution_backtest``: replay needs VERIFIED tick, lot and settlement rules and raw OHLC; otherwise DISABLED.
 * ``recommendation``: the existing ``admission_report`` decision for the ISIN (its candidate series only).
@@ -25,12 +28,17 @@ from typing import Any, Callable
 
 from egxlab import contracts as C
 from egxlab.db.store import Store
-from egxlab.staging.core import EgxCalendar, admission_report, bars_of, basis_superseded, issue_applies, issues, series_rows
+from egxlab.staging.core import (EgxCalendar, admission_report, bars_of, basis_superseded, is_current, issue_applies, issues,
+                                 series_rows)
 
 MIN_RESEARCH_SESSIONS = 120
 JUMP_ABS = Decimal("0.25")          # |close-to-close change| above this is masked unless an evidenced event explains it
+# Data-integrity issue kinds (named explicitly; research is also blocked by ANY other applicable BLOCKING kind: fail-closed).
 INTEGRITY_KINDS = {"RAW_HASH_MISMATCH", "RAW_MISSING", "RAW_PARSE_MISMATCH", "IDENTITY", "CURRENCY_CONFLICT", "DATE_CONFLICT",
-                   "BASIS_INCONSISTENT", "BASIS_INCOMPATIBLE", "PROVIDER_INSTRUMENT_TYPE"}
+                   "BASIS_INCONSISTENT", "BASIS_INCOMPATIBLE", "BASIS_CONTRADICTED", "PROVIDER_INSTRUMENT_TYPE", "COLLECTOR_QUARANTINE"}
+# BLOCKING kinds that gate recommendations only. A quote's unverified session label concerns live use of that quote; quotes
+# are excluded from research anyway, so this exemption changes nothing for dated histories.
+RECOMMENDATION_ONLY_KINDS = frozenset({"SESSION_LABEL_UNVERIFIED"})
 EXECUTION_RULES = (C.RuleType.TICK_SIZE, C.RuleType.LOT_SIZE, C.RuleType.SETTLEMENT_LAG_SESSIONS)
 QUOTE = "EGX_PUBLIC_BETA_QUOTE"
 
@@ -97,31 +105,27 @@ def usage_matrix(store: Store, *, now: datetime, calendar: EgxCalendar) -> list[
             isin_events |= {str(t.get("ex_date")) for t in (pl.get("provenance") or {}).get("event_drop_tests", [])}
             for e in pl.get("provider_actions", []):
                 (dividends if is_dividend(e) else isin_events).add(str(e.get("date"))[:10])
-        # a corporate-action source exists if a provider that reports events was captured for the ISIN (an empty event list
-        # from it is information: no split/bonus reported); provider events are unverified
-        ca_source = ("provider events (unverified)" if any(json.loads(x["payload"]).get("provider_actions") or x["source"] == "YAHOO_CHART"
-                                                           for x in series) else "NONE")
         for s in series:
             payload = json.loads(s["payload"])
+            prov = payload.get("provenance") or {}
             fields = set(json.loads(s["fields"]))
             bars = bars_of(store, s["series_id"])
-            app = [i for i in open_issues if issue_applies(i, s["series_id"]) and i["severity"] == "BLOCKING"]
-            integrity = sorted({i["kind"] for i in app if i["kind"] in INTEGRITY_KINDS})
+            blocking = sorted({i["kind"] for i in open_issues
+                               if i["severity"] == "BLOCKING" and issue_applies(i, s["series_id"]) and i["kind"] not in RECOMMENDATION_ONLY_KINDS})
             masks = masked_sessions(bars, isin_events)
             # cash-dividend ex-dates: informational (price returns exclude dividends; raw closes drop on these days)
             masks["dividend_ex_dates_info"] = sorted(d for d in dividends if bars and bars[0]["session"] <= d <= bars[-1]["session"])
+            current = is_current(store, s)
+            parse = (prov.get("parse_check") or {}).get("status")
+            basis_status = prov.get("basis_status")
             why_close: list[str] = []
             if s["source"] == QUOTE:
                 why_close.append("current quote, not a dated history")
-            basis_status = (payload.get("provenance") or {}).get("basis_status")
-            if s["price_basis"] == "RAW":
-                pass                                                   # passed a discriminating event test on its own data
-            elif basis_status == "ROUTE_INFERRED_RAW" and ca_source != "NONE":
-                pass                                                   # route determination + no unmasked provider event
-            elif basis_status == "ROUTE_INFERRED_RAW":
-                why_close.append("basis untested on this series and no corporate-action source for the ISIN")
-            else:
-                why_close.append(f"price basis {s['price_basis']} ({basis_status or 'no evidenced basis'})")
+            if not current:
+                why_close.append("superseded derivative (a newer derivation of the same raw source is current)")
+            if basis_status != "EVENT_CONSISTENT":
+                why_close.append(f"basis not event-consistent on this series' own data ({basis_status or 'no determination'}); "
+                                 "provider event lists are unverified, so an absent event proves nothing")
             sup = basis_superseded(s)
             if sup:
                 why_close.append(f"basis {sup}")
@@ -129,11 +133,13 @@ def usage_matrix(store: Store, *, now: datetime, calendar: EgxCalendar) -> list[
                 why_close.append(f"currency {s['currency']} (no FX or fee support)")
             if payload.get("raw_verified") is not True:
                 why_close.append("raw payload not re-hashed")
+            if parse != "MATCH":
+                why_close.append(f"staged rows not reconciled with the app's parse of the raw payload ({parse or 'not checked'})")
             if not {"close", "volume"} <= fields:
                 why_close.append("close/volume incomplete")
             if s["n_rows"] < MIN_RESEARCH_SESSIONS:
                 why_close.append(f"{s['n_rows']} sessions < {MIN_RESEARCH_SESSIONS}")
-            why_close += [f"ISSUE:{k}" for k in integrity]
+            why_close += [f"ISSUE:{k}" for k in blocking]
             why_ohlc = list(why_close)
             if not {"open", "high", "low"} <= fields:
                 why_ohlc.insert(0, "no open/high/low in this source")
@@ -143,18 +149,19 @@ def usage_matrix(store: Store, *, now: datetime, calendar: EgxCalendar) -> list[
                 "isin": isin, "ticker": registered.get(isin), "source": s["source"], "symbol": s["source_symbol"], "series_id": s["series_id"],
                 "currency": s["currency"], "price_basis": s["price_basis"], "first_session": s["first_session"], "last_session": s["last_session"],
                 "n_rows": s["n_rows"], "fields": sorted(fields), "capture": "CAPTURED",
-                "parse": "RAW_VERIFIED" if payload.get("raw_verified") else "UNVERIFIED",
+                "parse": ("PARSE_RECONCILED" if parse == "MATCH" else f"RAW_VERIFIED_PARSE_{parse or 'UNCHECKED'}")
+                         if payload.get("raw_verified") else "RAW_UNVERIFIED", "current_derivative": current,
                 "research_close_only": "SUITABLE_LIMITED" if not why_close else "NOT_SUITABLE",
                 "research_ohlc": "SUITABLE_LIMITED" if not why_ohlc else "NOT_SUITABLE",
                 "execution_backtest": "DISABLED" if why_exec else "ENABLED",
                 "recommendation": ("ADMITTED" if d.admitted else "NOT_ADMITTED") if best and d else "NOT_CANDIDATE",
-                "masks": masks, "corporate_action_source": ca_source,
-                "basis_status": basis_status,
+                "masks": masks, "basis_status": basis_status,
                 "conditions": (["universe = current listing only (survivorship bias)", "source-use rights: owner decision pending",
-                                f"basis: {'tested on own data' if s['price_basis'] == 'RAW' else 'route-inferred (no discriminating event in window)'}",
-                                f"mask {len(masks['event_ex_dates'])} event and {len(masks['unexplained_jumps'])} jump sessions"]
-                               + (["no corporate-action source for this ISIN: bonus/split drops under 25% are NOT masked"]
-                                  if ca_source == "NONE" else [])
+                                "basis: consistent with as-traded prices at the tested split/bonus events only; dividend treatment and "
+                                "the convention between events are not established",
+                                "corporate-action coverage unverified: unreported actions may remain in the returns",
+                                f"masked: {len(masks['event_ex_dates'])} event and {len(masks['unexplained_jumps'])} extreme-move sessions "
+                                "(kept for investigation; statistics on the rest are censored)"]
                                if not why_close else []),
                 "reasons": {"research_close_only": why_close, "research_ohlc": why_ohlc, "execution_backtest": why_exec,
                             "recommendation": (d.reasons if best and d else ["not the ISIN's candidate series"])}})

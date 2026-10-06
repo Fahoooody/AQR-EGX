@@ -50,9 +50,9 @@ def _issue(store, kind, isin=COMI):
 
 def test_history_is_close_volume_only_and_open_high_low_stay_none(store, imported):
     (s,) = _series(store, "EGX_PUBLIC_BETA")
-    # the route's EMPIRICAL determination is recorded as ROUTE_INFERRED_RAW, but RAW needs an event test on the series' own
-    # data, which the pilot import does not run: the series stays UNKNOWN (and RESEARCH_ONLY)
-    assert s["price_basis"] == "UNKNOWN" and json.loads(s["payload"])["provenance"]["basis_status"] == "ROUTE_INFERRED_RAW"
+    # the route's event-evidence determination is recorded as ROUTE_INFERRED (no event test is run by the pilot import);
+    # the series stays UNKNOWN (and RESEARCH_ONLY)
+    assert s["price_basis"] == "UNKNOWN" and json.loads(s["payload"])["provenance"]["basis_status"] == "ROUTE_INFERRED"
     assert s["currency"] == "EGP" and s["admission"] == "RESEARCH_ONLY"
     assert json.loads(s["fields"]) == ["close", "volume"] and s["last_session"] == "2026-10-04"
     bars = _bars(store, "EGX_PUBLIC_BETA")

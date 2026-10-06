@@ -1,22 +1,20 @@
 {
-  "_note": "Versioned price-basis determinations applied by egxlab.staging.collection. A determination states what a source's price field means, the evidence and its status. EMPIRICAL means derived from the data (no provider statement). A series is staged RAW only when its OWN data passes at least one discriminating event test (|ln ratio| > 3 x its robust daily sigma, and the observed ex-date move is closer to ln ratio than to 0) and fails none; with no discriminating event it stays UNKNOWN with basis_status ROUTE_INFERRED_RAW; a failed test (NO_DROP) stages it UNKNOWN with a BLOCKING BASIS_CONTRADICTED issue. Series staged under an older version are flagged superseded until re-imported. Revisions get a new version, never a silent edit.",
-  "version": "2026-10-06.2",
+  "_note": "Versioned price-basis determinations applied by egxlab.staging.collection. EMPIRICAL_EVENT_EVIDENCE holds only event-specific evidence: at each provider-reported split/bonus the series' own close is tested against an as-traded hypothesis and a continuous (adjusted or no-event) hypothesis with a residual bound of 4 x daily sigma x sqrt(sessions spanned) (a heuristic; its error rates are not validated); gaps over 5 sessions, overlapping actions within 10 days, or moves that fit neither or both hypotheses are INCONCLUSIVE. Staged price_basis stays UNKNOWN for every series: event consistency does not establish dividend treatment or an unchanged convention between events. basis_status records the series' own result (EVENT_CONSISTENT / CONTRADICTED / ROUTE_INFERRED). Series staged under an older version are superseded derivatives until re-imported. Revisions get a new version, never a silent edit.",
+  "version": "2026-10-06.3",
   "determinations": [
     {
       "source": "EGX_PUBLIC_BETA",
       "route": "https://beta.egx.com.eg/api/bff/egx/price-volume-points",
       "field": "close",
-      "basis": "RAW",
-      "status": "EMPIRICAL",
-      "meaning": "as-traded closing price, not adjusted for bonus shares/splits or cash dividends",
-      "evidence": "Discriminating event tests on the EGX close (ln event ratio vs ln observed ex-date move, robust daily sigma): COMI 11:10 on 2025-12-17: 0.0953 vs 0.1240 (sigma 0.0151); INFI 1.1 on 2024-02-08: 0.0953 vs 0.1082, 1.15 on 2025-02-20: 0.1398 vs 0.1370, 1.4 on 2026-02-18: 0.3365 vs 0.3434 (sigma 0.0163); ARAB 6:1 on 2024-05-14: 1.7918 vs 1.8245 (sigma 0.0185). 5 of 5 DROP_SEEN, 0 NO_DROP, 0 INCONCLUSIVE, across 3 securities; the Yahoo close for the days just before each event equals the EGX close divided by the event ratio. EGX closes are not dividend-adjusted. Independent review (2026-10-06) prompted the discriminating test; the earlier 10% tolerance could not tell adjusted from raw prices for small ratios. Analysis: docs/research/collection_integration_2026-10-06.md section 2.",
-      "limits": "No official EGX statement of the route's basis was found. Only series with a discriminating event of their own are RAW; other series of the route are ROUTE_INFERRED_RAW (UNKNOWN). Corporate actions are not sourced from an official feed; returns on the first bar on or after each provider-reported ex-date are masked, never adjusted.",
+      "status": "EMPIRICAL_EVENT_EVIDENCE",
+      "meaning": "at the tested split/bonus ex-dates the close falls by the event ratio (consistent with as-traded prices at those events); dividend treatment and the convention between and before events are NOT established",
+      "evidence": "Real-data results are recorded per series in staging (provenance.event_drop_tests) and summarised in docs/research/collection_integration_2026-10-06.md section 2. Earlier versions: 2026-10-06.1 (10% tolerance; could not tell adjusted from as-traded prices for small ratios), 2026-10-06.2 (nearest-hypothesis rule without an absolute fit bound; accepted a 10:1 move for a 2:1 event). Both superseded after independent reviews.",
+      "limits": "No official EGX statement of the route's basis. Provider events (Yahoo) are unverified and incomplete: an empty event list does not establish that no action occurred. Research use requires EVENT_CONSISTENT on the series' own data; recommendations remain gated.",
       "determined_at": "2026-10-06"
     },
     {
       "source": "YAHOO_CHART",
       "field": "close",
-      "basis": "UNKNOWN",
       "status": "INCONSISTENT",
       "meaning": "neither consistently raw nor consistently split-adjusted",
       "evidence": "Yahoo close equals the EGX as-traded close except for short windows (about 3-60 sessions) immediately before provider-reported events, where it is divided by the event ratio (COMI x1.100 2025-12-08..16; INFI x1.400 2026-02-09..17; ARAB x6.000 2024-05-07..13). Outside those windows Yahoo's close is not adjusted for the same events (its earlier history therefore mixes bases). adj_close is additionally dividend-adjusted.",

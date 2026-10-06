@@ -30,7 +30,7 @@ import csv
 import hashlib
 import json
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Iterator
@@ -40,10 +40,14 @@ from egxlab.db.store import Store
 from egxlab.staging.core import EgxCalendar, StagedBar, StagedIssue, StagedSeries, put_issue, put_series
 from egxlab.staging.pilot import SRC_HISTORY, SRC_QUOTE, SRC_YAHOO, _ccy, _put_bar, _Rejects, ohlc_violation
 
-ADAPTER_VERSION = "collection-adapter/1"
+ADAPTER_VERSION = "collection-adapter/2"
+REPARSE_VERSION = "egxlab-reparse/1"         # the app's own parser of the collector's raw payloads (independent of the collector)
 BASIS_PATH = ROOT / "config" / "basis_determinations.json"
 ROW_STATES_STAGED = {"PARSED_RESEARCH_ONLY", "QUARANTINED"}
-EVENT_SIGMAS = 3.0                          # an event is testable only if |ln ratio| exceeds 3 x the series' robust daily sigma
+# Event-fit heuristic (error rates NOT validated; documented in docs/research/collection_integration_2026-10-06.md):
+EVENT_Z_FIT = 4.0                            # a hypothesis "fits" when the residual is within 4 sigma*sqrt(sessions spanned)
+EVENT_MAX_GAP_SESSIONS = 5                   # more sessions between the two bars (suspension, missing data) -> INCONCLUSIVE
+EVENT_OVERLAP_DAYS = 10                      # another split/bonus within this many days -> INCONCLUSIVE for both
 
 
 # --------------------------------------------------------------------------- reading the collector's state (read-only)
@@ -136,60 +140,166 @@ def _robust_sigma(closes: list[float]) -> float | None:
     return 1.4826 * statistics.median(r) if len(r) >= 20 else None
 
 
-def event_drop_tests(bars: list[StagedBar], events: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """For each provider-reported split/bonus inside the series window, compare the close-to-close log move from the last bar
-    before the ex-date to the first bar on/after it with ln(event ratio):
+def is_dividend(e: dict[str, Any]) -> bool:
+    return "DIV" in str(e.get("event_kind") or e.get("type") or e.get("event_type") or "").upper()
 
-    * INCONCLUSIVE when |ln ratio| <= EVENT_SIGMAS x the series' robust daily sigma (an ordinary day could look the same);
-    * DROP_SEEN when the observed move is closer to ln(ratio) than to 0 (as-traded prices);
-    * NO_DROP otherwise (adjusted prices, or a provider event that did not happen).
-    """
+
+def event_drop_tests(bars: list[StagedBar], events: list[dict[str, Any]], cal: EgxCalendar | None = None) -> list[dict[str, Any]]:
+    """Event-specific evidence for each provider-reported split/bonus inside the series window. The log move m from the last
+    bar before the ex-date to the first bar on/after it is compared with two hypotheses, using s = daily sigma x
+    sqrt(sessions spanned):
+
+    * as-traded (price falls by the ratio): residual |m - ln ratio| / s
+    * adjusted / no event (price continuous):  residual |m| / s
+
+    DROP_SEEN when only the as-traded hypothesis fits (residual <= EVENT_Z_FIT); NO_DROP when only the continuous one fits;
+    INCONCLUSIVE when both fit (event too small for this series' noise), neither fits (e.g. a 10:1 move for a reported 2:1),
+    the bars are separated by a gap or suspension, another split/bonus overlaps, or no daily sigma can be estimated. The
+    thresholds are a heuristic: their error rates are not validated. A provider's event date is used as reported, never
+    searched for a better-fitting day."""
     import math
+    cal = cal or EgxCalendar.load()
     by_day = {b.session: b for b in bars}
     days = sorted(by_day)
     sigma = _robust_sigma([float(by_day[d].close) for d in days if _dec(by_day[d].close)])
-    out = []
+    splits = []
     for e in events:
-        if "DIV" in str(e.get("event_kind") or e.get("type") or e.get("event_type") or "").upper():
+        if is_dividend(e):
             continue
         num, den = _dec(e.get("numerator")), _dec(e.get("denominator"))
         try:
             ex = date.fromisoformat(str(e.get("date"))[:10])
         except ValueError:
             continue
-        if not num or not den or not days or ex <= days[0] or ex > days[-1]:
+        if num and den and num > 0 and den > 0:
+            splits.append((ex, num / den))
+    out = []
+    for ex, ratio in splits:
+        if not days or ex <= days[0] or ex > days[-1]:
             continue
-        ratio = num / den
         prev = [d for d in days if d < ex]
         on = next((d for d in days if d >= ex), None)
         c0 = _dec(by_day[prev[-1]].close)
         c1 = _dec(by_day[on].close) if on else None
-        if not c0 or not c1:
+        if not c0 or not c1 or on is None:
             continue
         seen = c0 / c1
-        lr, lo = math.log(float(ratio)), math.log(float(seen))
-        if sigma is None or abs(lr) <= EVENT_SIGMAS * sigma:
-            result = "INCONCLUSIVE"
+        lr, m = math.log(float(ratio)), math.log(float(seen))
+        span = len(cal.sessions_between(prev[-1] + timedelta(days=1), on)) or 1
+        overlap = [o.isoformat() for o, _ in splits if o != ex and abs((o - ex).days) <= EVENT_OVERLAP_DAYS]
+        rec: dict[str, Any] = {"ex_date": ex.isoformat(), "bar_before": prev[-1].isoformat(), "first_bar_on_or_after": on.isoformat(),
+                               "sessions_spanned": span, "event_ratio": str(ratio), "close_before": str(c0), "close_on": str(c1),
+                               "observed_ratio": str(seen.quantize(Decimal("0.0001"))), "ln_event": round(lr, 4), "ln_observed": round(m, 4),
+                               "daily_sigma": None if sigma is None else round(sigma, 4), "z_as_traded": None, "z_continuous": None,
+                               "method": f"heuristic z<= {EVENT_Z_FIT} (error rates not validated)"}
+        if sigma is None or sigma <= 0:
+            rec.update(result="INCONCLUSIVE", reason="no daily sigma (fewer than 20 returns)")
+        elif span > EVENT_MAX_GAP_SESSIONS:
+            rec.update(result="INCONCLUSIVE", reason=f"gap: {span} sessions between the bars (suspension or missing data)")
+        elif overlap:
+            rec.update(result="INCONCLUSIVE", reason=f"overlapping provider actions on {', '.join(overlap)}")
         else:
-            result = "DROP_SEEN" if abs(lo - lr) < abs(lo) else "NO_DROP"
-        out.append({"ex_date": ex.isoformat(), "first_bar_on_or_after": on.isoformat() if on else None, "event_ratio": str(ratio),
-                    "close_before": str(c0), "close_on": str(c1), "observed_ratio": str(seen.quantize(Decimal("0.0001"))),
-                    "ln_event": round(lr, 4), "ln_observed": round(lo, 4), "daily_sigma": None if sigma is None else round(sigma, 4),
-                    "result": result})
+            scale = sigma * math.sqrt(span)
+            z_t, z_c = abs(m - lr) / scale, abs(m) / scale
+            rec.update(z_as_traded=round(z_t, 2), z_continuous=round(z_c, 2))
+            fit_t, fit_c = z_t <= EVENT_Z_FIT, z_c <= EVENT_Z_FIT
+            if fit_t and not fit_c:
+                rec.update(result="DROP_SEEN", reason="only the as-traded hypothesis fits")
+            elif fit_c and not fit_t:
+                rec.update(result="NO_DROP", reason="only the continuous (adjusted or no-event) hypothesis fits")
+            elif fit_t and fit_c:
+                rec.update(result="INCONCLUSIVE", reason="both hypotheses fit: the event is small relative to this series' noise")
+            else:
+                rec.update(result="INCONCLUSIVE", reason="neither hypothesis fits: the move is not explained by this event")
+        out.append(rec)
     return out
 
 
 def basis_from_tests(det: dict[str, Any], tests: list[dict[str, Any]]) -> tuple[str, str]:
-    """(price_basis, basis_status) for one series under the route determination ``det``. RAW only when the series' own data
-    passes at least one discriminating event test and fails none; otherwise UNKNOWN with the reason."""
-    if not det or det.get("status") != "EMPIRICAL" or det.get("basis") != "RAW":
+    """(price_basis, basis_status) for one series under the route determination ``det``. The determination holds only
+    EVENT-SPECIFIC evidence, so the staged price_basis is always UNKNOWN (no provider statement; dividend treatment and the
+    convention between events are not established). basis_status records what this series' own data shows:
+    EVENT_CONSISTENT (at least one DROP_SEEN, no NO_DROP), CONTRADICTED (any NO_DROP), ROUTE_INFERRED (nothing conclusive)."""
+    if not det or det.get("status") != "EMPIRICAL_EVENT_EVIDENCE":
         return "UNKNOWN", "NO_DETERMINATION"
     results = {t["result"] for t in tests}
     if "NO_DROP" in results:
         return "UNKNOWN", "CONTRADICTED"
     if "DROP_SEEN" in results:
-        return "RAW", "TESTED_RAW"
-    return "UNKNOWN", "ROUTE_INFERRED_RAW"          # route determination applies, but this series has no discriminating event
+        return "UNKNOWN", "EVENT_CONSISTENT"
+    return "UNKNOWN", "ROUTE_INFERRED"
+
+
+# --------------------------------------------------------------------------- independent re-parse of the raw payloads
+def _num_eq(a: Any, b: Any) -> bool:
+    x, y = _dec(a), _dec(b)
+    if x is None or y is None:
+        return x is None and y is None
+    return x == y or abs(x - y) <= abs(y) * Decimal("1e-9")
+
+
+def reparse_raw(root: Path, c: Capture) -> dict[str, Any] | None:
+    """The app's own reading of a capture's raw payload: {date: {close, volume}} plus provider split events (Yahoo).
+    None when the payload is missing or not a known format."""
+    sha = c.provenance.get("raw_sha256")
+    rp = raw_path(root, sha) if sha else None
+    if rp is None or not rp.exists():
+        return None
+    try:
+        doc = json.loads(rp.read_bytes())
+    except ValueError:
+        return None
+    from egxlab.staging.core import CAIRO
+    rows: dict[str, dict[str, Any]] = {}
+    events: list[dict[str, Any]] = []
+    if c.source == "egx" and isinstance(doc.get("data"), list):
+        for r in doc["data"]:
+            if r.get("isinCode") != c.provenance.get("isin"):
+                rows.setdefault("__foreign_isin__", {"n": 0})["n"] += 1
+                continue
+            rows[str(r.get("tradeDate"))[:10]] = {"close": r.get("closePrice"), "volume": r.get("tradeVolume")}
+        return {"format": "egx price-volume-points", "rows": rows, "events": events}
+    res = ((doc.get("chart") or {}).get("result") or [None])[0]
+    if c.source == "yahoo" and isinstance(res, dict):
+        ts = res.get("timestamp") or []
+        q = ((res.get("indicators") or {}).get("quote") or [{}])[0]
+        for i, t in enumerate(ts):
+            d = datetime.fromtimestamp(int(t), tz=CAIRO).date().isoformat()
+            rows[d] = {"close": (q.get("close") or [None] * len(ts))[i], "volume": (q.get("volume") or [None] * len(ts))[i]}
+        for t, e in sorted(((res.get("events") or {}).get("splits") or {}).items()):
+            events.append({"event_kind": "SPLIT", "date": datetime.fromtimestamp(int(t), tz=CAIRO).date().isoformat(),
+                           "numerator": e.get("numerator"), "denominator": e.get("denominator"), "source": "raw payload"})
+        return {"format": "yahoo chart", "rows": rows, "events": events}
+    return None
+
+
+def reconcile(c: Capture, staged: list[StagedBar], raw: dict[str, Any] | None) -> dict[str, Any]:
+    """Do the staged rows equal what the raw payload says? MATCH only when every staged date exists in the raw payload with
+    the same close (and volume, when both have one), and the collector's split events equal the raw ones."""
+    if raw is None:
+        return {"parser": REPARSE_VERSION, "status": "UNSUPPORTED", "detail": "raw payload missing or format unknown"}
+    mism: list[str] = []
+    for b in staged:
+        r = raw["rows"].get(b.session.isoformat())
+        if r is None:
+            mism.append(f"{b.session}: not in raw payload")
+        elif not _num_eq(b.close, r.get("close")):
+            mism.append(f"{b.session}: close {b.close} vs raw {r.get('close')}")
+        elif b.volume not in (None, "") and r.get("volume") is not None and not _num_eq(b.volume, r.get("volume")):
+            mism.append(f"{b.session}: volume {b.volume} vs raw {r.get('volume')}")
+    ev_mism: list[str] = []
+    if raw["format"] == "yahoo chart":
+        mine = sorted((e["date"], str(_dec(e["numerator"])), str(_dec(e["denominator"]))) for e in raw["events"])
+        theirs = sorted((str(e.get("date"))[:10], str(_dec(e.get("numerator"))), str(_dec(e.get("denominator"))))
+                        for e in c.events if not is_dividend(e))
+        if mine != theirs:
+            ev_mism.append(f"collector split events {theirs[:3]} vs raw {mine[:3]}")
+    q = (c.quality or {}).get("row_count")
+    n_raw = len([k for k in raw["rows"] if not k.startswith("__")])
+    quality_note = None if q is None or q == n_raw else f"quality.json row_count {q} vs raw {n_raw}"
+    return {"parser": REPARSE_VERSION, "format": raw["format"], "status": "MISMATCH" if (mism or ev_mism) else "MATCH",
+            "compared_rows": len(staged), "row_mismatches": len(mism), "examples": mism[:5], "event_mismatches": ev_mism,
+            "quality_note": quality_note}
 
 
 # --------------------------------------------------------------------------- staging one capture
@@ -220,7 +330,7 @@ def _fetched_day(ts: Any) -> date | None:
 
 
 def _history(c: Capture, root: Path, basis: dict[str, dict[str, Any]], rej: _Rejects,
-             other_events: list[dict[str, Any]] | None = None) -> _Out:
+             other_events: list[dict[str, Any]] | None = None, cal: EgxCalendar | None = None) -> _Out:
     out = _Out()
     p = c.provenance
     src = SRC_HISTORY if c.source == "egx" else SRC_YAHOO
@@ -266,10 +376,14 @@ def _history(c: Capture, root: Path, basis: dict[str, dict[str, Any]], rej: _Rej
         return out
     det = basis.get(src, {})
     ordered = sorted(bars.values(), key=lambda b: b.session)
-    # EGX captures carry no events: test their closes against the provider events another source reported for the ISIN
-    tested = c.events or (other_events or [])
-    tests = event_drop_tests(ordered, tested)
+    raw = reparse_raw(root, c) if ok else None
+    parse_check = reconcile(c, ordered, raw)
+    # events are taken from the app's own parse of a raw payload (this capture's, else another source's for the ISIN),
+    # never from a derived file alone; provider events are unverified and their absence proves nothing
+    tested = (raw or {}).get("events") or (other_events or [])
+    tests = event_drop_tests(ordered, tested, cal)
     s_basis, basis_status = basis_from_tests(det, tests) if src == SRC_HISTORY else ("UNKNOWN", det.get("status") or "NO_DETERMINATION")
+    rows_sha = hashlib.sha256((c.path / "rows.csv").read_bytes()).hexdigest() if (c.path / "rows.csv").exists() else None
     ccy = next(iter(ccys)) if len(ccys) == 1 else None
     s = StagedSeries(src, symbol, isin, ccy, s_basis, p.get("raw_sha256") or "", p.get("fetched_at_utc"),
                      ordered,
@@ -278,17 +392,30 @@ def _history(c: Capture, root: Path, basis: dict[str, dict[str, Any]], rej: _Rej
                      price_field="close", source_url=p.get("final_url") or p.get("url"), raw_verified=ok,
                      notes=([f"{quarantined} of {len(bars)} rows quarantined by the collector"] if quarantined else [])
                      + (["close and volume only; open/high/low not provided by this route"] if src == SRC_HISTORY else []),
-                     provider_actions=c.events, provenance=_provenance(c, root, raw_status))
+                     provider_actions=c.events, provenance=_provenance(c, root, raw_status),
+                     derivation={"adapter": ADAPTER_VERSION, "reparse": REPARSE_VERSION, "determination_version": det.get("version"),
+                                 "event_test": f"z{EVENT_Z_FIT}/gap{EVENT_MAX_GAP_SESSIONS}/overlap{EVENT_OVERLAP_DAYS}",
+                                 "mapping_sha256": p.get("mapping_sha256"), "rows_csv_sha256": rows_sha,
+                                 "quality_status": (c.quality or {}).get("status"),
+                                 "events_sha256": hashlib.sha256(json.dumps(tested, sort_keys=True, default=str).encode()).hexdigest()})
     s.provenance["event_drop_tests"] = tests
+    s.provenance["parse_check"] = parse_check
     s.provenance["basis_status"] = basis_status
     s.provenance["basis_version"] = det.get("version")
-    s.provenance["event_source"] = "own capture" if c.events else ("other source's provider events (unverified)" if tested else None)
+    s.provenance["event_source"] = ("own raw payload" if (raw or {}).get("events") else
+                                    ("another source's raw payload (unverified provider)" if tested else None))
     out.series.append(s)
     sid = [s.series_id]
     if not ok:
         out.issues.append(StagedIssue("RAW_HASH_MISMATCH" if raw_status == "MISMATCH" else "RAW_MISSING", "BLOCKING",
                                       f"collector raw file {raw_status} for {c.path.name}",
                                       {"series_ids": sid, "raw_status": raw_status, "raw_sha256": p.get("raw_sha256")}, isin))
+    if parse_check["status"] == "MISMATCH":
+        out.issues.append(StagedIssue("RAW_PARSE_MISMATCH", "BLOCKING",
+                                      f"staged rows of {c.path.name} differ from the app's parse of the preserved raw payload "
+                                      f"({parse_check['row_mismatches']} rows; {len(parse_check['event_mismatches'])} event lists)",
+                                      {"series_ids": sid, **{k: v for k, v in parse_check.items() if k != "examples"},
+                                       "examples": parse_check["examples"]}, isin))
     if len(ccys) > 1:
         out.issues.append(StagedIssue("CURRENCY_CONFLICT", "BLOCKING", f"rows of {c.path.name} carry several currencies",
                                       {"series_ids": sid, "currencies": sorted(str(x) for x in ccys)}, isin))
@@ -358,9 +485,10 @@ def label_finding(label: date, write_date: date | None, quote_close: Decimal, pr
     if later is not None and _dec(later.close) != quote_close:
         return {"finding": "UNEXPLAINED", "history_close_at_label": at_label.close,
                 "why": f"history close {later.close} on {nxt} differs from the quote close {quote_close}"}
-    return {"finding": "QUOTE_IS_SESSION_AFTER_LABEL", "history_close_at_label": at_label.close, "candidate_session": nxt.isoformat(),
-            "history_at_candidate": "MATCHES" if later is not None else "NOT_YET_PUBLISHED",
-            "candidate_session_provisional": cal.provisional_reasons(label, nxt)}
+    prov = cal.provisional_reasons(label, nxt)
+    return {"finding": "QUOTE_IS_SESSION_AFTER_LABEL", "status": "PROVISIONAL" if prov else "SUPPORTED",
+            "history_close_at_label": at_label.close, "candidate_session": nxt.isoformat(),
+            "history_at_candidate": "MATCHES" if later is not None else "NOT_YET_PUBLISHED", "provisional_because": prov}
 
 
 def _snapshot(c: Capture, root: Path, histories: dict[str, list[StagedBar]], rej: _Rejects) -> tuple[_Out, list[dict[str, Any]]]:
@@ -434,10 +562,13 @@ def import_collection(store: Store, root: Path, *, pilot_dir: Path | None = None
         for i in o.issues:
             counts["issues"] += put_issue(store, i)
 
+    cal = EgxCalendar.load()
     events_by_isin: dict[str, list[dict[str, Any]]] = {}
-    for c in caps:
-        if c.events and c.provenance.get("isin"):
-            events_by_isin.setdefault(c.provenance["isin"], c.events)
+    for c in caps:                                     # provider events from the app's own parse of each raw payload
+        if c.source == "yahoo" and c.provenance.get("isin") and verify_raw(root, c.provenance.get("raw_sha256"))[0]:
+            raw = reparse_raw(root, c)
+            if raw and raw["events"]:
+                events_by_isin.setdefault(c.provenance["isin"], raw["events"])
     for c in caps:                                     # histories first: the snapshot analysis compares against them
         if c.kind == "snapshot":
             continue
@@ -449,7 +580,7 @@ def import_collection(store: Store, root: Path, *, pilot_dir: Path | None = None
             continue
         if c.source == "yahoo":
             c.provenance["meta_currency"] = _yahoo_meta_currency(root, c)
-        o = _history(c, root, basis, rej, events_by_isin.get(c.provenance.get("isin") or ""))
+        o = _history(c, root, basis, rej, events_by_isin.get(c.provenance.get("isin") or ""), cal)
         for s in o.series:
             if s.source == SRC_HISTORY:
                 prev = histories.get(s.isin or "")
@@ -457,7 +588,8 @@ def import_collection(store: Store, root: Path, *, pilot_dir: Path | None = None
                     histories[s.isin or ""] = s.bars
             staged.append({"capture": c.path.name, "source": s.source, "symbol": s.source_symbol, "isin": s.isin, "currency": s.currency,
                            "rows": len(s.bars), "first": s.bars[0].session.isoformat(), "last": s.bars[-1].session.isoformat(),
-                           "basis": s.price_basis, "raw_verified": s.raw_verified, "series_id": s.series_id,
+                           "basis": s.price_basis, "basis_status": s.provenance.get("basis_status"), "raw_verified": s.raw_verified,
+                           "parse_check": s.provenance.get("parse_check", {}).get("status"), "series_id": s.series_id,
                            "event_drop_tests": s.provenance.get("event_drop_tests", [])})
         stage(o)
     label_evidence: list[dict[str, Any]] = []
@@ -479,5 +611,5 @@ def import_collection(store: Store, root: Path, *, pilot_dir: Path | None = None
             "basis_version": next(iter(basis.values()), {}).get("version")}
 
 
-__all__ = ["ADAPTER_VERSION", "Capture", "archive_overlap", "event_drop_tests", "import_collection", "iter_captures", "load_basis",
-           "raw_path", "verify_raw"]
+__all__ = ["ADAPTER_VERSION", "REPARSE_VERSION", "Capture", "archive_overlap", "basis_from_tests", "event_drop_tests", "import_collection",
+           "is_dividend", "iter_captures", "label_finding", "load_basis", "raw_path", "reconcile", "reparse_raw", "verify_raw"]

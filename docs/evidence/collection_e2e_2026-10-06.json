@@ -1,10 +1,10 @@
 {
- "schema": "egx_collection_e2e/1",
- "note": "End-to-end collection -> staging -> REAL-mode report run on the owner's PC (research home data/research_home_v5, git-ignored). Counts only; no prices.",
- "report_file": "data/research_home_v5/reports/real/2026-10-06/rep_50e26b64c69580435461.json",
- "report_sha256": "2cca0e02e7309f6baf4772ceb304790ae0a3bce22dffd45cf94a3530d5105c9f",
+ "schema": "egx_collection_e2e/2",
+ "note": "End-to-end collection -> staging -> REAL-mode report on the owner's PC after the second external review (research home data/research_home_v6, git-ignored). Counts only; no prices.",
+ "report_file": "data/research_home_v6/reports/real/2026-10-06/rep_50e26b64c69580435461.json",
+ "report_sha256": "1ef069898e511fb036e75fc03c68f9c907b8449c3961f231e7b63a4abca72c07",
  "as_of_session": "2026-10-06",
- "issued_at": "2026-10-06T04:52:42.614858+00:00",
+ "issued_at": "2026-10-06T12:31:23.690585+00:00",
  "cost_model": "Modeled fees: EGP 2 per executed order; other fees excluded.",
  "cards": 222,
  "actions": {
@@ -15,21 +15,20 @@
   "STAGED_SOURCES: 222 of 222 securities have research-only staged data that is not admitted"
  ],
  "blocking_reason_counts": {
+  "BASIS:UNKNOWN": 222,
   "CALENDAR_UNVERIFIED:CONFLICT": 222,
-  "BASIS:UNKNOWN": 218,
-  "STALE:161 sessions behind expected 2026-10-05": 154,
-  "PERMISSION:not recorded for KAGGLE:mahmoudalrefaey/egx-egyptian-stocks": 154,
-  "IDENTITY:no dated identity evidence covering 2021-01-03": 153,
-  "STALE:1 sessions behind expected 2026-10-05": 37,
+  "STALE:162 sessions behind expected 2026-10-06": 156,
+  "PERMISSION:not recorded for KAGGLE:mahmoudalrefaey/egx-egyptian-stocks": 156,
+  "IDENTITY:no dated identity evidence covering 2021-01-03": 155,
+  "STALE:2 sessions behind expected 2026-10-06": 35,
   "ISSUE:SESSION_LABEL_UNVERIFIED": 29,
   "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE": 29,
-  "STALE:123 sessions behind expected 2026-10-05": 27,
-  "PERMISSION:not recorded for KAGGLE:theahmedrmdan/latest-egx-ipos-ohlcv": 27,
-  "FIELDS:close-only": 10,
-  "PERMISSION:not recorded for EGX_PUBLIC_BETA": 10,
+  "STALE:124 sessions behind expected 2026-10-06": 28,
+  "PERMISSION:not recorded for KAGGLE:theahmedrmdan/latest-egx-ipos-ohlcv": 28,
   "CURRENCY:USD": 9,
-  "IDENTITY:no dated identity evidence covering 2023-10-08": 7,
-  "STALE:2 sessions behind expected 2026-10-05": 2,
+  "FIELDS:close-only": 8,
+  "PERMISSION:not recorded for EGX_PUBLIC_BETA": 8,
+  "IDENTITY:no dated identity evidence covering 2023-10-08": 5,
   "IDENTITY:no dated identity evidence covering 2022-01-25": 1,
   "IDENTITY:no dated identity evidence covering 2021-05-30": 1,
   "IDENTITY:no dated identity evidence covering 2021-10-11": 1,
@@ -46,21 +45,20 @@
   "IDENTITY:no dated identity evidence covering 2025-07-22": 1,
   "IDENTITY:no dated identity evidence covering 2025-08-11": 1,
   "FIELDS:close/volume incomplete": 1,
-  "STALE:808 sessions behind expected 2026-10-05": 1,
+  "STALE:809 sessions behind expected 2026-10-06": 1,
   "IDENTITY:no dated identity evidence covering 2019-01-02": 1,
   "PERMISSION:not recorded for KAGGLE:noureldinomran/egyptian-stock-excha": 1,
   "IDENTITY:no dated identity evidence covering 2015-07-05": 1,
   "IDENTITY:no dated identity evidence covering 2021-09-19": 1,
+  "STALE:3 sessions behind expected 2026-10-06": 1,
   "IDENTITY:no dated identity evidence covering 2018-04-30": 1,
   "IDENTITY:no dated identity evidence covering 2018-03-29": 1,
+  "IDENTITY:no dated identity evidence covering 2015-10-22": 1,
   "IDENTITY:no dated identity evidence covering 2021-02-17": 1,
   "IDENTITY:no dated identity evidence covering 2025-06-03": 1,
-  "STALE:5 sessions behind expected 2026-10-05": 1,
+  "STALE:6 sessions behind expected 2026-10-06": 1,
   "IDENTITY:no dated identity evidence covering 2025-07-23": 1,
   "IDENTITY:no dated identity evidence covering 2016-06-02": 1,
-  "BASIS:PROVIDER_ADJUSTED": 1,
-  "IDENTITY:no dated identity evidence covering 2009-12-07": 1,
-  "PERMISSION:not recorded for YAHOO_CHART": 1,
   "IDENTITY:no dated identity evidence covering 2017-04-27": 1,
   "IDENTITY:no dated identity evidence covering 2021-10-20": 1,
   "IDENTITY:no dated identity evidence covering 2019-08-08": 1,
@@ -71,11 +69,19 @@
   "IDENTITY:no dated identity evidence covering 2015-03-11": 1
  },
  "matrix_summary": {
-  "research_close_only": 8,
+  "research_close_only": 3,
   "research_ohlc": 0,
   "execution_backtest": 0,
   "recommendation": 0
  },
+ "research_close_only_securities": [
+  "ARAB",
+  "COMI",
+  "INFI"
+ ],
+ "parse_checks": [
+  "MATCH"
+ ],
  "import_summary": {
   "captures": 34,
   "captures_by_kind": {
@@ -90,6 +96,6 @@
    "NO_HISTORY_AT_LABEL": 212,
    "QUOTE_EQUALS_HISTORY_AT_LABEL": 1
   },
-  "basis_version": "2026-10-06.2"
+  "basis_version": "2026-10-06.3"
  }
 }

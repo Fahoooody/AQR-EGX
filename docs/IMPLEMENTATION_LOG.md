@@ -302,3 +302,27 @@ uv run egxlab --mode real --home data/research_home_v5 daily                    
 
 ### Collector run
 The collector's first scheduled run (20:30 Cairo, 6 Oct) is recorded below once observed.
+
+### 2026-10-06: second external review (Codex) of `1458296`
+The review folder `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\collector_review_20261006` reproduced five failures. All five
+are now fixed, with regressions (section 13 of `docs/research/collection_integration_2026-10-06.md`). The fixes were made by the
+lead, with no workers.
+
+| # | Failure | Fix |
+|---|---|---|
+| 1 | Research quarantine bypassed | Research gating is now fail-closed on any applicable BLOCKING issue |
+| 2 | A revised determination could not refresh its series | Derivation inputs are in the series identity; migration 003 adds the append-only `staged_series_selection` table |
+| 3 | A derived CSV was not verified against its raw payload | Independent raw re-parse and reconciliation; BLOCKING `RAW_PARSE_MISMATCH` |
+| 4 | Implausible event fits were accepted | Two-hypothesis residual bounds, with gap and overlap handling, labelled heuristic; the determination is narrowed to event-specific evidence (v2026-10-06.3) and no series is staged RAW |
+| 5 | A censored drawdown concealed a price drop | Masked moves are kept and listed; full-period metrics are withheld; segment statistics are labelled |
+
+**Effect on eligibility.** Close-only research went from 8 to 3 securities (COMI, INFI, ARAB). Execution and recommendation stay
+at 0.
+
+**Real data.**
+- 23/23 history captures reconcile with the app's re-parse.
+- 5/5 events are DROP_SEEN, with as-traded residual z 0.17–1.9 against continuous z 6.6–99.
+
+**Reviewer's audit.** The reviewer's own audit script was rerun against the fixed code, on a copy writing to scratch:
+- items 1 and 3–5 now come out as intended;
+- item 2's script reads the first matching series rather than the current derivative, which the regression covers.

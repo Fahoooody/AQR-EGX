@@ -55,10 +55,25 @@ class StagedSeries:
     provider_actions: list[dict[str, Any]] = field(default_factory=list)   # provider-reported dividend/split events (never applied)
     raw_verified: bool | None = None    # True only when the raw payload's sha256 was recomputed and matched
     provenance: dict[str, Any] = field(default_factory=dict)   # acquisition record (capture/attempt ids, URL, times, hashes)
+    # Inputs that DERIVED this series from its raw source (determination/parser/mapping versions, staged-row and event hashes).
+    # Empty for legacy pilot series. Part of the immutable series identity, so a revised input yields a new derived series.
+    derivation: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def raw_key(self) -> str:
+        """Raw-source identity: the same raw bytes read as the same field, whatever was derived from them."""
+        return "|".join([self.source, self.source_symbol, self.raw_sha256, self.price_field])
+
+    @property
+    def derivation_hash(self) -> str:
+        return content_hash(self.derivation) if self.derivation else ""
 
     @property
     def series_id(self) -> str:
-        return "ser_" + content_hash([self.source, self.source_symbol, self.price_basis, self.raw_sha256, self.price_field])[:20]
+        key = [self.source, self.source_symbol, self.price_basis, self.raw_sha256, self.price_field]
+        if self.derivation:
+            key.append(self.derivation_hash)
+        return "ser_" + content_hash(key)[:20]
 
     def fields(self) -> list[str]:
         out = []
@@ -83,9 +98,34 @@ class StagedIssue:
 
 
 # --------------------------------------------------------------------------- store
+def select_current(store: Store, s: StagedSeries) -> bool:
+    """Record ``s`` as the current derived series of its raw source (append-only; no-op when it already is)."""
+    row = store.conn.execute("SELECT series_id FROM staged_series_selection WHERE raw_key=? ORDER BY seq DESC LIMIT 1",
+                             (s.raw_key,)).fetchone()
+    if row and row[0] == s.series_id:
+        return False
+    with store.tx():
+        store.conn.execute("INSERT INTO staged_series_selection(raw_key,series_id,derivation_hash,selected_at) VALUES (?,?,?,?)",
+                           (s.raw_key, s.series_id, s.derivation_hash, utcnow().isoformat()))
+    return True
+
+
+def is_current(store: Store, series_row: dict[str, Any]) -> bool:
+    """False only for a derived series whose raw source has since been re-derived (an explicit later selection). Series without
+    a selection record (legacy pilot imports) are current."""
+    payload = json.loads(series_row["payload"])
+    raw_key = "|".join([series_row["source"], series_row["source_symbol"], series_row["raw_sha256"], payload.get("price_field") or "close"])
+    row = store.conn.execute("SELECT series_id FROM staged_series_selection WHERE raw_key=? ORDER BY seq DESC LIMIT 1", (raw_key,)).fetchone()
+    return row is None or row[0] == series_row["series_id"]
+
+
 def put_series(store: Store, s: StagedSeries) -> bool:
-    """Append a staged series and its bars. Idempotent by series id (source, symbol, basis, raw hash)."""
+    """Append a staged series and its bars. Idempotent by series id (source, symbol, basis, raw hash and, when present, the
+    derivation hash). A series with a derivation also becomes the CURRENT derivative of its raw source (selection is
+    recorded even when the series already existed, e.g. after reverting to an earlier determination)."""
     if store.conn.execute("SELECT 1 FROM staged_series WHERE series_id=?", (s.series_id,)).fetchone():
+        if s.derivation:
+            select_current(store, s)
         return False
     sessions = sorted(b.session for b in s.bars)
     meta = {k: v for k, v in asdict(s).items() if k != "bars"}
@@ -101,6 +141,8 @@ def put_series(store: Store, s: StagedSeries) -> bool:
             "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             [(s.series_id, b.session.isoformat(), b.open, b.high, b.low, b.close, b.adj_close, b.volume, b.value_traded,
               b.source_date_label, json.dumps(b.flags)) for b in s.bars])
+    if s.derivation:
+        select_current(store, s)
     return True
 
 
@@ -284,6 +326,7 @@ def admission_report(store: Store, isins: Iterable[str], *, now: datetime, calen
             continue
         # Every dated series is evaluated; the candidate is the one with the fewest blocking reasons (then the latest, then
         # the exchange's own route). A quote snapshot is never the candidate while a dated history exists (unverified label).
+        rows = [r for r in rows if is_current(store, r)] or rows          # superseded derivatives never compete
         hist = [r for r in rows if r["source"] != "EGX_PUBLIC_BETA_QUOTE"] or rows
         evaluated = [(_series_reasons(store, isin, r, calendar, expected, max_sessions_behind, permitted_sources), r) for r in hist]
         evaluated.sort(key=lambda e: e[1]["source"] != "EGX_PUBLIC_BETA")
@@ -337,6 +380,11 @@ def _series_reasons(store: Store, isin: str, best: dict[str, Any], calendar: Egx
         reasons.append(f"STALE:{behind} sessions behind expected {expected}" + (" (PROVISIONAL)" if prov else ""))
     if json.loads(best["payload"]).get("raw_verified") is not True:
         reasons.append("RAW_UNVERIFIED:raw payload not re-hashed against its recorded sha256")
+    parse = (json.loads(best["payload"]).get("provenance") or {}).get("parse_check")
+    if parse is not None and parse.get("status") != "MATCH":
+        reasons.append(f"PARSE_UNVERIFIED:staged rows not reconciled with the raw payload ({parse.get('status')})")
+    if not is_current(store, best):
+        reasons.append("DERIVATIVE_SUPERSEDED:a newer derivation of the same raw source is current")
     ident = _identity_gap(store, isin, best["first_session"], best["last_session"])
     if ident:
         reasons.append(f"IDENTITY:{ident}")

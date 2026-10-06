@@ -46,51 +46,65 @@ Nothing below is a forecast, a backtest result or advice.
     serves histories for most of them, so these are gaps in Yahoo's coverage, not delistings.
   - EGX returned no history for BONY (quarantined), ACTF, and the one corporate bond (ISIN EGB69881L018).
 
-## 2. Adjustment basis
+## 2. Adjustment basis (event-specific evidence only)
 
-**EGX `price-volume-points` close (EMPIRICAL RAW, determination `2026-10-06.2`).** Each provider-reported split/bonus inside a
-series' window is tested on that series' own closes. The ex-date log move is compared with ln(event ratio):
+**What the EGX `price-volume-points` close shows (determination `2026-10-06.3`, status `EMPIRICAL_EVENT_EVIDENCE`).** At each
+provider-reported split/bonus inside a series' window, the log move from the last bar before the ex-date to the first bar on or
+after it is tested against two hypotheses, scaled by the series' robust daily sigma × sqrt(sessions spanned):
+- **as-traded:** the price falls by the event ratio;
+- **continuous:** adjusted, or no event at all.
 
 | Result | Condition |
 |---|---|
-| INCONCLUSIVE | abs(ln ratio) <= 3 x the series' robust daily sigma, so an ordinary day could look the same |
-| DROP_SEEN | The observed move is closer to ln(ratio) than to 0 |
-| NO_DROP | Otherwise |
+| DROP_SEEN | Only the as-traded hypothesis fits (residual ≤ 4) |
+| NO_DROP | Only the continuous hypothesis fits |
+| INCONCLUSIVE | Both fit or neither fits (for example a 10:1 move for a reported 2:1), a gap over 5 sessions, overlapping actions within 10 days, or no sigma |
 
-Results, ln(event) vs ln(observed):
+The bound is a **heuristic**: its error rates are not validated.
 
-| Security | Event | ln(event) | ln(observed) | Daily sigma | Result |
-|---|---|---:|---:|---:|---|
-| COMI | 11:10, 2025-12-17 | 0.095 | 0.124 | 0.015 | DROP_SEEN |
-| INFI | 1.1, 2024-02-08 | 0.095 | 0.108 | 0.016 | DROP_SEEN |
-| INFI | 1.15, 2025-02-20 | 0.140 | 0.137 | 0.016 | DROP_SEEN |
-| INFI | 1.4, 2026-02-18 | 0.337 | 0.343 | 0.016 | DROP_SEEN |
-| ARAB | 6:1, 2024-05-14 | 1.792 | 1.825 | 0.019 | DROP_SEEN |
+| Security | Event | z (as-traded) | z (continuous) | Result |
+|---|---|---:|---:|---|
+| COMI | 11:10, 2025-12-17 | 1.90 | 8.2 | DROP_SEEN |
+| INFI | 1.1, 2024-02-08 | 0.79 | 6.6 | DROP_SEEN |
+| INFI | 1.15, 2025-02-20 | 0.17 | 8.4 | DROP_SEEN |
+| INFI | 1.4, 2026-02-18 | 0.42 | 21.1 | DROP_SEEN |
+| ARAB | 6:1, 2024-05-14 | 1.77 | 98.7 | DROP_SEEN |
 
-That is 5 of 5 DROP_SEEN, with 0 INCONCLUSIVE and 0 NO_DROP. The route serves as-traded closes, not split- or dividend-adjusted.
-
-**Policy after independent review:**
-- **TESTED_RAW.** Only series whose own data passes a discriminating test are staged RAW: COMI, INFI and ARAB.
-- **ROUTE_INFERRED_RAW.** Other series of the route stay UNKNOWN with this status. They are used for close-only research only
-  where a corporate-action source exists for the ISIN.
-- **Contradiction.** A NO_DROP result would stage the series UNKNOWN with a BLOCKING `BASIS_CONTRADICTED` issue.
-- **Revisions.** Series staged under an older determination version are flagged superseded until re-imported.
-
-There is no official statement of the route's basis.
+**What this does and does not establish.**
+- **Established:** it supports one claim per event, that the close was not split/bonus-adjusted at those dates.
+- **Not established:**
+  - dividend treatment;
+  - the convention before, between or after the events;
+  - anything about series without a conclusive event.
+- **Consequences:**
+  - Every staged series keeps `price_basis` UNKNOWN.
+  - `basis_status` records the series' own result: EVENT_CONSISTENT (COMI, INFI, ARAB), ROUTE_INFERRED (all the others) or
+    CONTRADICTED (would raise a BLOCKING `BASIS_CONTRADICTED`).
+  - Yahoo event lists come from the app's own parse of Yahoo's raw payload. They are unverified, and an empty list does not
+    establish that no action occurred.
 
 **Yahoo chart close (INCONSISTENT).**
 - It equals the EGX close except in windows of about 3–60 sessions just before each event, where it is divided by the event
   ratio:
-  - COMI x1.100, 2025-12-08..16;
-  - INFI x1.400, 2026-02-09..17;
-  - ARAB x6.000, 2024-05-07..13.
-- Outside those windows it is not adjusted for the same events, so its history mixes bases. `adjclose` is additionally
-  dividend-adjusted.
-- Agreement with EGX: 87–98% of 666–708 overlapping days per security, within 0.5% (INFI 612/707 is the low end).
-- Yahoo series are therefore NOT_SUITABLE for returns.
+  - COMI ×1.100, 2025-12-08..16;
+  - INFI ×1.400, 2026-02-09..17;
+  - ARAB ×6.000, 2024-05-07..13.
+- Outside those windows it is not adjusted for the same events. `adjclose` is additionally dividend-adjusted.
+- Agreement with EGX: 87–98% of overlapping days within 0.5%.
+- Yahoo series are NOT_SUITABLE for returns.
 
-**Independence.** Kaggle `mahmoudalrefaey/...` states Yahoo Finance as its source, so it is not independent of Yahoo. Neither
-Kaggle nor Yahoo corroborates EGX independently. The basis finding rests on the EGX data's own discontinuities.
+**Independence.** Kaggle `mahmoudalrefaey/...` states Yahoo Finance as its source, so it is not independent of Yahoo. Nothing here
+corroborates EGX independently.
+
+**History of this determination.**
+
+| Version | Rule | Superseded because |
+|---|---|---|
+| `.1` | 10% tolerance | Could not separate adjusted from as-traded prices for small ratios |
+| `.2` | Nearest hypothesis | No absolute fit bound: accepted a 10:1 move for a 2:1 event |
+| `.3` | Current | — |
+
+Both earlier versions were superseded after independent reviews.
 
 ## 3. Snapshot date labels (4 vs 5 October)
 
@@ -166,56 +180,57 @@ for leads). Execution backtests therefore stay DISABLED.
 ## 9. Coverage and admission matrix
 
 Run `egxlab staging matrix`. Outputs are in `data/research_out/matrix.{json,csv}`; this was the state on 2026-10-06, under
-determination 2026-10-06.2.
+determination 2026-10-06.3.
 
 | Intended use | Securities | Basis |
 |---|---|---|
 | Captured (any source) | 222 | Current snapshot, plus histories and archives |
-| Close-only research (`SUITABLE_LIMITED`) | **8** | EGX history: COMI, INFI and ARAB (TESTED_RAW); TMGH, HRHO, CCAP, ETEL and ASPI (ROUTE_INFERRED_RAW, with a provider event source) |
+| Close-only research (`SUITABLE_LIMITED`) | **3** | COMI, INFI, ARAB. Their EGX histories are event-consistent on their own data, raw re-hashed, parse reconciled, current derivative, no applicable BLOCKING issue |
 | OHLC research | 0 | EGX history has no open/high/low; Yahoo basis is inconsistent; Kaggle basis is unknown |
 | Execution backtest | 0 | Tick, lot and settlement are not VERIFIED |
-| Recommendation | 0 | See below |
+| Recommendation | 0 | Admission gates unchanged |
 
-- **Close-only research conditions:**
-  - current listing only;
-  - source-use rights are the owner's decision;
-  - masks as in section 7.
-- **Not suitable:**
-  - KRDI, AIDC, KASABF, ACAP and CPME (untested basis, no event source);
-  - CFGH (USD).
-- **Recommendation blockers.** Typical for these securities (COMI):
-  - close-only data;
-  - calendar CONFLICT;
-  - 1 session stale (provisional);
-  - no historical identity evidence;
-  - permission undecided.
+**Eligibility counts over the day:**
 
-  The others also have unknown basis, or are 123–161 sessions stale (Kaggle only).
+| Stage | Close-only research | Change |
+|---|---:|---|
+| First integration (`eba5cb6`) | 13 | |
+| After review 1 (`1458296`) | 8 | Series needed an own event or a provider event source |
+| After review 2 (this revision) | 3 | Event consistency on the series' own data is now required; empty provider event lists no longer count as coverage |
 
-## 10. Research output: close-only profile (descriptive)
+**Research is blocked fail-closed** by:
+- every applicable BLOCKING issue except the explicit recommendation-only kind (`SESSION_LABEL_UNVERIFIED`, which applies to quotes
+  only), including `COLLECTOR_QUARANTINE`, `BASIS_CONTRADICTED` and `RAW_PARSE_MISMATCH`;
+- a parse that does not reconcile with the raw payload;
+- a superseded derivative.
 
-Produced by `scripts/research/close_only_profile.py`, with one series per security (a series tested on its own data is preferred):
-- **Returns:** close-to-close on the EGX history, excluding masked sessions.
-- **Volatility:** annualised with sqrt(250).
-- **Traded value:** close x volume.
+**Conditions attached to the 3:**
+- current listing only;
+- basis evidence is event-specific;
+- corporate-action coverage is unverified;
+- masked sessions are kept for investigation;
+- source-use rights are the owner's decision.
 
-| Ticker | Basis | Sessions | Returns used / excluded | Ann. vol % | Median traded value (EGP m) | Last-250 return % | Max drawdown % |
-|---|---|---:|---:|---:|---:|---:|---:|
-| COMI | TESTED_RAW | 706 | 704 / 1 | 30.3 | 252.38 | 45.2 | -26.8 |
-| TMGH | ROUTE_INFERRED_RAW | 708 | 707 / 0 | 49.2 | 191.60 | 63.7 | -44.2 |
-| HRHO | ROUTE_INFERRED_RAW | 707 | 706 / 0 | 35.0 | 125.14 | -7.1 | -38.6 |
-| CCAP | ROUTE_INFERRED_RAW | 707 | 706 / 0 | 52.7 | 88.81 | 169.8 | -51.8 |
-| ETEL | ROUTE_INFERRED_RAW | 708 | 707 / 0 | 37.5 | 38.30 | 221.4 | -30.4 |
-| ARAB | TESTED_RAW | 706 | 704 / 1 | 54.7 | 15.63 | 34.4 | -69.4 |
-| ASPI | ROUTE_INFERRED_RAW | 708 | 707 / 0 | 47.1 | 5.45 | 26.7 | -55.2 |
-| INFI | TESTED_RAW | 707 | 703 / 3 | 54.2 | 4.10 | 69.5 | -40.5 |
+## 10. Research output: close-only profile (descriptive, censoring explicit)
+
+Produced by `scripts/research/close_only_profile.py`.
+- **Kept and listed.** Every masked session (event ex-dates, and unexplained moves above 25%) is listed with its raw move.
+- **Withheld.** Full-period return and drawdown are withheld whenever a session is masked.
+- **Segments.** Statistics are given for the longest contiguous segment with no masked session; a segment is a sub-period, not
+  the series.
+- **Censored volatility.** `censored_ann_vol_pct` uses all unmasked returns and is labelled as censored.
+- **Not reported.** There is no "last N retained returns" figure.
+
+| Ticker | Sessions | Masked moves (kept) | Full period | Longest clean segment | Seg. sessions | Seg. vol % | Seg. return % | Seg. max DD % | Censored vol % | Median traded value (EGP m) |
+|---|---:|---|---|---|---:|---:|---:|---:|---:|---:|
+| COMI | 706 | 2025-12-17 event −11.7% | WITHHELD | 2023-10-09..2025-12-16 | 516 | 30.5 | 95.8 | −26.8 | 30.3 | 252.38 |
+| ARAB | 706 | 2024-05-14 event −83.9% | WITHHELD | 2024-05-15..2026-10-04 | 575 | 48.8 | −29.7 | −69.4 | 54.7 | 15.63 |
+| INFI | 707 | 2024-02-08 −10.3%; 2025-02-20 −12.8%; 2026-02-18 −29.1% (events) | WITHHELD | 2024-02-11..2025-02-19 | 250 | 57.5 | 36.8 | −33.4 | 54.2 | 4.10 |
 
 **Reading notes:**
-- These are nominal EGP price returns over a period of high inflation and currency depreciation in Egypt, so they are not real
-  returns.
-- "Last-250" uses the latest 250 unmasked returns.
-- What the table does support: liquidity screening (1.3 to 252 EGP m per session) and volatility regimes.
-- What it does not support: strategy claims or recommendations.
+- These are nominal EGP price returns (no dividends) over a period of high inflation and currency depreciation in Egypt.
+- Segment figures describe that sub-period only.
+- This is not a strategy test.
 
 ## 11. Collector schedule
 
@@ -232,7 +247,7 @@ confirmed absent. Nothing was registered, moved or changed for the collector. It
 EGX budget note: by 06:53 Cairo the collector had used 20 of its own 25 EGX calls for the Cairo day, and the evening snapshot needs
 5 (222 rows at 50 per page). No extra EGX requests were made from the app, so the evening snapshot is not starved.
 
-## 12. Independent review (Opus, read-only) and what changed
+## 12. Independent review (Opus, read-only) and what changed (record; several fixes were revised again in section 13)
 
 The review of commit `eba5cb6` found:
 
@@ -254,4 +269,27 @@ The reviewer also confirmed:
 
 Effect: close-only research went from 13 securities to 8. The tested basis covers 3 securities; the route-inferred basis covers 5
 more that have an event source.
+
+## 13. Second external review (Codex, `collector_review_20261006`) and what changed
+
+The reviewer reproduced five failures at `1458296` with synthetic fixtures. Each is now a regression test in
+`tests/unit/test_collection_adapter.py`.
+
+| # | Failure | Fix | Regression |
+|---|---|---|---|
+| 1 | A series with BLOCKING `COLLECTOR_QUARANTINE` stayed SUITABLE_LIMITED | Research is blocked by every applicable BLOCKING issue except the explicit recommendation-only kind (fail-closed). `COLLECTOR_QUARANTINE` and `BASIS_CONTRADICTED` are named in `INTEGRITY_KINDS` | `test_quarantined_egx_history_is_not_research_suitable` (130 sessions; minimum unchanged at 120); `test_any_unlisted_blocking_kind_also_blocks_research` |
+| 2 | A revised determination with an unchanged result kept the old series id and stayed superseded after re-import | Raw-source identity (`raw_key`) is separated from derived-series identity. The derivation (adapter, re-parse, determination version, event-test parameters, mapping hash, rows.csv hash, events hash, quality status) is part of the immutable series id. Previous derivatives are kept; the current one is selected explicitly in the append-only `staged_series_selection` table (migration 003). Admission and the matrix ignore superseded derivatives | `test_revised_determination_creates_a_new_current_derivative_and_keeps_the_old[EVENT_CONSISTENT / ROUTE_INFERRED]` |
+| 3 | An edited CSV with intact raw bytes passed as verified | The app re-parses every raw payload itself (`egxlab-reparse/1`: EGX `data[]`, Yahoo `chart`). Staged rows (dates, closes, volumes) and collector split events must match it, or the series gets BLOCKING `RAW_PARSE_MISMATCH`. Admission adds `PARSE_UNVERIFIED`; research needs a reconciled parse. All 23 real history captures reconcile (`MATCH`) | `test_csv_edited_while_raw_bytes_intact_is_a_parse_mismatch` |
+| 4 | A reported 2:1 event with a 10:1 move gave DROP_SEEN / TESTED_RAW | Two-hypothesis residual bounds, with INCONCLUSIVE when neither or both fit, plus gap, overlap and no-sigma handling, labelled heuristic. The determination is narrowed to event-specific evidence; no series is staged RAW | `test_oversized_move_gap_and_overlap_are_inconclusive_not_drop_seen`; `test_contradicted_basis_blocks_research` |
+| 5 | A masked −40% day vanished into a 0% drawdown | Masked moves are kept and listed. Full-period metrics are withheld when any session is masked. Contiguous-segment statistics are labelled. Censored volatility is labelled. The "last 250 retained returns" figure is removed | `test_profile_withholds_full_period_metrics_when_a_move_is_masked` |
+
+**Rerunning the reviewer's own `isolated_audit.py`** against the fixed code (a copy writing to a scratch folder):
+- Items 1, 3, 4 and 5 now come out NOT_SUITABLE, MISMATCH detected, INCONCLUSIVE and WITHHELD.
+- Item 2 still prints the old version, because the script reads the first matching series without asking which derivative is
+  current. After re-import both derivatives exist and the new one is current, which the parametrised regression asserts.
+
+**Also from the review:**
+- Calendar and date-label findings are marked PROVISIONAL while the calendar is unverified.
+- An unchanged evening snapshot would not distinguish a holiday, a stale feed, a collection failure or no trading.
+- Provider event lists are not treated as complete coverage.
 

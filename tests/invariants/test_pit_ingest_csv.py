@@ -57,6 +57,8 @@ def test_late_import_never_enters_earlier_decision(s, tmp_path):
 def test_revision_is_new_version_old_knowledge_intact(s, tmp_path):
     CI.import_csv(s, _file(tmp_path, "a.csv", "AAA,2025-12-28,1,2,1,2,10\n", _prov("2026-01-05T09:30:00+02:00")), "prices")
     mid = datetime.now(timezone.utc)
+    while datetime.now(timezone.utc) <= mid:        # coarse clocks (Windows ~15 ms): the revision must be recorded strictly later
+        time.sleep(0.001)
     CI.import_csv(s, _file(tmp_path, "b.csv", "AAA,2025-12-28,1,3,1,2.5,10\n", _prov("2026-01-06T09:30:00+02:00")), "prices")
     assert s.conn.execute("SELECT COUNT(*) FROM price_bars").fetchone()[0] == 2
     assert float(bars_asof(s, mid).iloc[0]["close"]) == 2.0 and float(bars_asof(s, None).iloc[0]["close"]) == 2.5
