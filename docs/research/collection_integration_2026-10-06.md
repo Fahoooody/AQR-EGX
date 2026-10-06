@@ -607,11 +607,12 @@ Its `counts_match_saved` reads False only because the `/3` counts carry the new 
 222/222 ABSTAIN, and the collector with its scheduled task. The bounded history refresh in section 16 remains the next,
 separate collection task.
 
-## 18. Bounded history refresh implemented in the collector (offline-tested; first real refresh at the next scheduled run)
+## 18. Bounded history refresh implemented in the collector (offline-tested; awaiting its first scheduled operational check)
 
 **Scope.** The owner asked for the section-16 proposal in the collector package
 `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\egx_collection_v1`. Its `data/`, the scheduled task, and WorkBuddy/DeepSeek's
-separate work were left untouched. No live request was made.
+separate work were left untouched. No live request was made. Corrections from the review of da60e98 are at the end of this
+section.
 
 **Review of the documented command first.** The proposal was
 `collect --source egx --symbols COMI.CA INFI.CA ARAB.CA --force --limit 3`. Reading `collect()` showed that `--force` re-runs
@@ -629,7 +630,7 @@ each name's *backfill* task itself, so it was not used:
 | `Collector.refresh`: one task per name and Cairo day (`kind='refresh'`, `day_key` = the Cairo day). A name already captured today makes no request (`ALREADY_CAPTURED_TODAY`). A succeeded full-window capture of the same name on the same Cairo day, from a backfill or an earlier refresh, is reused (`REUSED_SAME_DAY_FULL_CAPTURE`). Before each request it checks the cooldown and the shared daily count; a stop is recorded on the task and in the result (`SKIPPED: DAILY_CAP …`, `SOURCE_COOLDOWN …`, `STOPPED_AFTER_HTTP_401/403/429 …`, `RETRY_LIMIT …`) and resumed by a later run. Requests go through the existing `fetch()`: shared per-source accounting, the 25-per-day cap (never raised), 2 s spacing, and the 24 h cooldown on 401/403/429 | `collect.py` |
 | The full window: `HISTORY_WINDOW_DAYS` = backfill 1095, refresh 1095, daily 30, the same values as before for backfill and daily. Each refresh capture's provenance carries a `refresh` block (window, Cairo day, previous full capture attempt). Earlier captures and raw bytes are untouched | `collect.py` |
 | A new launcher step `egx-history-refresh` right after the market observation and before both backfill steps. `-RefreshSymbols` defaults to COMI.CA, INFI.CA and ARAB.CA, takes at most 5 validated `XXXX.CA` names, and `@()` disables the step. The scheduled task's arguments are unchanged | `Run-Collection.ps1` |
-| A pending backfill is never touched; the EGX backfill step runs after the refresh with the remaining budget. A normal run uses 5 + 3 + 10 = 18 of the 25 EGX calls | (behaviour) |
+| A pending backfill is never touched; the EGX backfill step runs after the refresh with the remaining budget. A run uses at most 5 (snapshot pages) + 3 (new refresh requests) + 10 (backfills) = 18 of the 25 EGX calls, and that only when every step is needed and makes all its requests. Same-day reuse, skips, cooldowns and failures make it fewer | (behaviour) |
 
 **Recoverable copy.**
 - **Location:** `egx_collection_v1/backups/20261006T184656Z_pre_history_refresh/`, holding the six changed files as they were plus
@@ -680,19 +681,56 @@ A mutation that makes the adapter ignore non-backfill kinds fails it.
 - **Scheduled task:** unchanged. It is Ready, has the 20:30 daily trigger from 6 Oct to 4 Nov and the same arguments, and its
   next run is 7 Oct 20:30.
 
-**Live validation: not done.**
-- **Today's budget:** this Cairo day's EGX and Yahoo budgets are already used.
-- **Source overlap:** WorkBuddy/DeepSeek is running its own `collect.py reparse` in a separate `egx` Python environment. It very
-  likely uses the same EGX source, and this collector's accounting cannot see its requests, so no coordinated limit can be
-  verified from here.
+**Live validation: not done.** The live check was not run because this Cairo day's EGX and Yahoo budgets were already used, and
+no live request is needed to finish the offline work.
 
-**Awaits a successful scheduled run.**
-- **The first real refresh:** 3 EGX calls at the 7 Oct 20:30 run, taking the collector's total to 18 of 25.
-- **What to check once that run's `run.json` exists:**
-  - its `egx-history-refresh` output;
-  - three `kind: refresh` captures;
-  - whether the history route has published 5 and 6 Oct for COMI, INFI and ARAB.
-- **Then:** a re-import into a new research home.
+**Correction (review of da60e98, `collector_review_da60e98`): DeepSeek's `reparse` is offline.**
+- **What I wrote earlier:** a first version of this section inferred, from a process name (`collect.py reparse` in
+  WorkBuddy's `egx` Python environment), that WorkBuddy/DeepSeek very likely sends EGX requests.
+- **What is actually the case:** the review inspected that package. Its `reparse` reads saved raw artifacts, and its EGX source
+  is disabled in its `config/sources.json`. The process is no evidence of concurrent EGX traffic and no reason to suspend the
+  refresh.
+- **Still open:** future live Yahoo collection by that package would need shared-provider accounting. That is already a finding
+  of its own audit.
+- **Not integrated:** the DeepSeek expansion package is being repaired against a separate audit. It is not integrated here, and
+  its folder was not read or changed by this work.
 
-Do not wait or poll for it. If the owner wants the refresh held while DeepSeek uses EGX, set the launcher default
-`-RefreshSymbols` to `@()`; the task stays unchanged.
+**Correction: the scheduled refresh is conditional.** The 7 Oct 20:30 run makes *up to three* named refresh requests. Each depends
+on:
+- same-day reuse;
+- the available quota;
+- cooldowns;
+- request or parse failures;
+- the scheduler actually executing the run.
+
+Three successful captures, and the 18-call total above, are not guaranteed. Read the run's actual output (attempted, reused,
+skipped and failed records) before importing anything.
+
+**Collector documentation corrected to match.** The collector's README and handoff were changed; the code and tests were not.
+
+| File | Reviewed hash (sha256, first 16) | Corrected hash |
+|---|---|---|
+| `README.md` | `e70859eb588721be` | `7f4c5b64166b3afb` |
+| `CLAUDE_HANDOFF.md` | `1980b221c2d332de` | `46af9bcd68a90935` |
+
+- **Recoverable copies:** the reviewed versions are in `backups/20261006T192215Z_pre_doc_correction/` (`SHA256SUMS.txt`;
+  the new hashes are in `POST_CORRECTION_SHA256SUMS.txt`).
+- **Code unchanged:** `collect.py`, `Run-Collection.ps1` and both test files still match `POST_CHANGE_SHA256SUMS.txt`.
+
+**Correction: disabling only the refresh does not pause EGX collection.** With `-RefreshSymbols @()` the market snapshot and the
+EGX backfill steps still call EGX. An empty refresh list is not a shared-provider budget. If concurrent EGX traffic from another
+tool is ever demonstrated, the provider as a whole needs coordinated accounting.
+
+**Next checkpoint.** Do this only after a scheduled run has a completed `run.json`; do not wait or poll for it.
+1. **Refresh outcomes.** Read the `egx-history-refresh` stdout: which names were attempted, reused (`ALREADY_CAPTURED_TODAY`,
+   `REUSED_SAME_DAY_FULL_CAPTURE`), skipped (`DAILY_CAP`, `SOURCE_COOLDOWN`, `STOPPED_AFTER_HTTP_…`, `RETRY_LIMIT`) or failed.
+   Then read the manifest's EGX request count and cooldown for that Cairo day.
+2. **Provenance.** For each new `kind: refresh` capture, check the `refresh` block (window 1095, Cairo day, previous full
+   capture), the request URL (`date=1095`), the raw sha256 and the parser quality. Earlier captures must be unchanged.
+3. **5 and 6 Oct.** In the successful refreshed histories only, check whether COMI, INFI and ARAB have bars for 5 and 6 Oct. Do
+   not force them to exist and do not change any date. Their absence is a finding, not an error to repair.
+4. **Import.** Import accepted captures into a new research home (v9; earlier homes kept) under the existing gates: two-way raw
+   reconciliation, quality, event tests and the usage matrix. Then compare with v8.
+5. **No promotion.** Calendar status, price basis, OHLC, execution and recommendation eligibility stay where the existing evidence
+   gates put them. Research-only restrictions, the EGP 2 owner fee model and 222/222 abstention are unchanged unless those gates
+   change them.

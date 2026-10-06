@@ -594,11 +594,13 @@ A dedicated `--refresh` mode was built instead.
 real data root shows the 7-step plan with the refresh, and no run folder was created.
 
 **Awaits the scheduled run** (7 Oct 20:30; do not wait or poll):
-- the first real refresh (3 EGX calls; the collector's total would be 18/25);
+- the first real refresh (3 EGX calls; the collector's total would be 18/25) *[corrected in the next entry: up to three
+  requests, none guaranteed]*;
 - then reading its run, checking 5 and 6 Oct in the refreshed histories, and re-importing into a new research home.
 
 **Source overlap.** WorkBuddy/DeepSeek's EGX requests are outside this collector's accounting, so live validation was not safe
-and was not attempted. Holding the refresh is a one-line launcher default (`-RefreshSymbols @()`).
+and was not attempted. Holding the refresh is a one-line launcher default (`-RefreshSymbols @()`). *[Corrected in the next
+entry: DeepSeek's `reparse` is offline, and an empty refresh list does not pause EGX collection.]*
 
 ### Verification
 ```
@@ -609,4 +611,50 @@ uv run pytest -o addopts="" -q                                                  
 Run-Collection.ps1 -BatchSize 10 -SnapshotPhase Evening -DryRun (real data root)   -> 7 steps incl. egx-history-refresh; no run folder
 ```
 Calendar confirmation, admission restrictions, the EGP 2 owner fee model and 222/222 ABSTAIN are unchanged. Software
+verification only; investment validation (part B) remains NOT VALIDATED.
+
+## 2026-10-06 late evening: documentation corrections from the review of da60e98 (lead: Claude Code desktop, Opus; no workers)
+
+**Input.** `collector_review_da60e98/README.md`, read only.
+- **Reviewer confirmed:** 47/47 collector checks and the focused app tests pass, and all six backup and six post-change hashes
+  match.
+- **Verdict:** the refresh is ready for its first scheduled operational check.
+- **Three documentation findings, all corrected:**
+  1. **DeepSeek's `reparse` is offline.** It reads saved raw artifacts, and its EGX source is disabled in its
+     `config/sources.json`, as the reviewer inspected. My inference from the process name, that it sends EGX traffic, was wrong
+     and is withdrawn. It is no reason to hold the refresh. Future live Yahoo collection by that package still needs
+     shared-provider accounting, which is a finding of its own audit. The package is not integrated.
+  2. **The scheduled refresh is conditional.** A run makes up to three named refresh requests, subject to same-day reuse,
+     available quota, cooldowns, failures and the scheduler executing. Three successful captures are not guaranteed, and 18 EGX
+     calls is a maximum under stated assumptions.
+  3. **An empty `-RefreshSymbols` disables only the refresh.** The snapshot and EGX backfill steps still call EGX, so it is not a
+     shared-provider budget.
+
+**Where the corrections were made:**
+- **Integration doc section 18:** corrected in place, with labelled corrections and the next checkpoint.
+- **READINESS collector row:** corrected. My previous patches had also broken that table: the collector and session-evidence
+  rows held bullet lines. Both rows are now single table lines (27 rows, 3 cells each).
+- **Continuation handoff:** the status line, item 2 and item 6.
+- **This log:** the earlier entry's two statements are marked as corrected.
+- **Collector `README.md` and `CLAUDE_HANDOFF.md`:**
+  - Recoverable copies of the reviewed versions are in `backups/20261006T192215Z_pre_doc_correction/` (their hashes match the
+    reviewed `POST_CHANGE_SHA256SUMS.txt`).
+  - New hashes: README `7f4c5b64…`, handoff `46af9bcd…`.
+  - The collector code and tests still match the reviewed hashes.
+
+**Next checkpoint.** Do this only after a scheduled run has a completed `run.json`; do not wait or poll.
+1. Inspect the refresh outcomes, request counts, cooldowns and provenance.
+2. Check whether the successful refreshed histories contain 5 and 6 Oct for COMI, INFI and ARAB, without forcing them or changing
+   dates.
+3. Import accepted captures into a new research home (v9) under the existing gates and compare with v8.
+
+**Unchanged:** the scheduled task, the refresh implementation, collector data, research-only restrictions, calendar confirmation,
+the EGP 2 owner fee model and 222/222 ABSTAIN. No live request was made.
+
+### Verification
+```
+collector (bundled runtime, -B): python -m unittest test_collection test_launcher         -> 47 OK (code unchanged; hashes match)
+uv run pytest -o addopts="" -q -p no:cacheprovider tests/unit/test_collection_adapter.py tests/unit/test_snapshot_session_evidence.py   -> 47 passed
+```
+Documentation-only change to the app: the full suite was not rerun (last: 533 passed, 1 skipped at da60e98). Software
 verification only; investment validation (part B) remains NOT VALIDATED.
