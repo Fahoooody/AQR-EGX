@@ -34,20 +34,22 @@
    "confidence": "NONE",
    "coverage_flags": [
     "NO_PRICE",
-    "NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; FIELDS:close-only (no OHLC); ISSUE:BASIS_INCOMPATIBLE@2019-01-02; ISSUE:BASIS_INCOMPATIBLE@2021-01-03; ISSUE:DATE_CONFLICT@2026-10-04; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:UNVERIFIED; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); IDENTITY:no dated identity evidence covering 2023-10-08 (series 2023-10-08..2026-10-04; versions start 2026-10-04); PERMISSION:not recorded for EGX_PUBLIC_BETA)"
+    "NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; FIELDS:close-only (no OHLC); ISSUE:BASIS_INCOMPATIBLE@2019-01-02; ISSUE:BASIS_INCOMPATIBLE@2021-01-03; ISSUE:DATE_CONFLICT@2026-10-04; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:CONFLICT; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); IDENTITY:no dated identity evidence covering 2023-10-08 (series 2023-10-08..2026-10-04; versions start 2026-10-04); PERMISSION:not recorded for EGX_PUBLIC_BETA)"
    ],
    "exit_conditions": [],
    "forecasts": {},
    "gross_opportunity": null,
    "held_shares": 0.0,
+   "modeled_round_trip": null,
    "name_ar": "البنك التجاري الدولي -مصر (سى اى بى )",
    "name_en": "Commercial International Bank-Egypt (CIB)",
+   "net_basis": "after modeled fees",
    "net_opportunity": null,
    "news": [],
    "price": null,
    "price_session": null,
    "proposed_qty_change": null,
-   "reason": "required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; FIELDS:close-only (no OHLC); ISSUE:BASIS_INCOMPATIBLE@2019-01-02; ISSUE:BASIS_INCOMPATIBLE@2021-01-03; ISSUE:DATE_CONFLICT@2026-10-04; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:UNVERIFIED; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); IDENTITY:no dated identity evidence covering 2023-10-08 (series 2023-10-08..2026-10-04; versions start 2026-10-04); PERMISSION:not recorded for EGX_PUBLIC_BETA)",
+   "reason": "required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; FIELDS:close-only (no OHLC); ISSUE:BASIS_INCOMPATIBLE@2019-01-02; ISSUE:BASIS_INCOMPATIBLE@2021-01-03; ISSUE:DATE_CONFLICT@2026-10-04; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:CONFLICT; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); IDENTITY:no dated identity evidence covering 2023-10-08 (series 2023-10-08..2026-10-04; versions start 2026-10-04); PERMISSION:not recorded for EGX_PUBLIC_BETA)",
    "recommendation_id": "rec_af833037af91865b5017",
    "research_only": {
     "expected_session": "2026-10-05",
@@ -55,7 +57,7 @@
     "last_close": "126.99",
     "last_session": "2026-10-04",
     "provisional_reasons": [
-     "calendar UNVERIFIED"
+     "calendar CONFLICT"
     ],
     "reasons": [
      "BASIS:UNKNOWN",
@@ -64,7 +66,7 @@
      "ISSUE:BASIS_INCOMPATIBLE@2021-01-03",
      "ISSUE:DATE_CONFLICT@2026-10-04",
      "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-     "CALENDAR_UNVERIFIED:UNVERIFIED",
+     "CALENDAR_UNVERIFIED:CONFLICT",
      "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
      "IDENTITY:no dated identity evidence covering 2023-10-08 (series 2023-10-08..2026-10-04; versions start 2026-10-04)",
      "PERMISSION:not recorded for EGX_PUBLIC_BETA"
@@ -95,20 +97,23 @@
    "confidence": "NONE",
    "coverage_flags": [
     "NO_PRICE",
-    "NOT_ADMITTED: staged research-only data (CURRENCY:USD; BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:UNVERIFIED; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)"
+    "NOT_ADMITTED: staged research-only data (CURRENCY:USD; BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:CONFLICT; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)",
+    "FEES_NOT_MODELED: unknown rule: COMMISSION on 2026-10-05 (fee profile owner-flat-egp2 is EGP-denominated; trade currency USD)"
    ],
    "exit_conditions": [],
    "forecasts": {},
    "gross_opportunity": null,
    "held_shares": 0.0,
+   "modeled_round_trip": null,
    "name_ar": "البنك المصري الخليجي",
    "name_en": "Egyptian Gulf Bank",
+   "net_basis": "after modeled fees",
    "net_opportunity": null,
    "news": [],
    "price": null,
    "price_session": null,
    "proposed_qty_change": null,
-   "reason": "required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (CURRENCY:USD; BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:UNVERIFIED; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)",
+   "reason": "required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (CURRENCY:USD; BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:CONFLICT; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)",
    "recommendation_id": "rec_d10cad2c4f67d3144b77",
    "research_only": {
     "expected_session": "2026-10-05",
@@ -116,13 +121,13 @@
     "last_close": "0.535",
     "last_session": "2026-10-04",
     "provisional_reasons": [
-     "calendar UNVERIFIED"
+     "calendar CONFLICT"
     ],
     "reasons": [
      "CURRENCY:USD",
      "BASIS:UNKNOWN",
      "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-     "CALENDAR_UNVERIFIED:UNVERIFIED",
+     "CALENDAR_UNVERIFIED:CONFLICT",
      "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
      "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
     ],
@@ -152,20 +157,22 @@
    "confidence": "NONE",
    "coverage_flags": [
     "NO_PRICE",
-    "NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:BASIS_INCOMPATIBLE@2019-01-02; ISSUE:BASIS_INCOMPATIBLE@2021-01-03; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:UNVERIFIED; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)"
+    "NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:BASIS_INCOMPATIBLE@2019-01-02; ISSUE:BASIS_INCOMPATIBLE@2021-01-03; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:CONFLICT; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)"
    ],
    "exit_conditions": [],
    "forecasts": {},
    "gross_opportunity": null,
    "held_shares": 0.0,
+   "modeled_round_trip": null,
    "name_ar": "مجموعة اي اف جي القابضة",
    "name_en": "EFG Holding",
+   "net_basis": "after modeled fees",
    "net_opportunity": null,
    "news": [],
    "price": null,
    "price_session": null,
    "proposed_qty_change": null,
-   "reason": "required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:BASIS_INCOMPATIBLE@2019-01-02; ISSUE:BASIS_INCOMPATIBLE@2021-01-03; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:UNVERIFIED; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)",
+   "reason": "required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:BASIS_INCOMPATIBLE@2019-01-02; ISSUE:BASIS_INCOMPATIBLE@2021-01-03; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:CONFLICT; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)",
    "recommendation_id": "rec_335ce1d4c25f66251fbf",
    "research_only": {
     "expected_session": "2026-10-05",
@@ -173,14 +180,14 @@
     "last_close": "26.05",
     "last_session": "2026-10-04",
     "provisional_reasons": [
-     "calendar UNVERIFIED"
+     "calendar CONFLICT"
     ],
     "reasons": [
      "BASIS:UNKNOWN",
      "ISSUE:BASIS_INCOMPATIBLE@2019-01-02",
      "ISSUE:BASIS_INCOMPATIBLE@2021-01-03",
      "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-     "CALENDAR_UNVERIFIED:UNVERIFIED",
+     "CALENDAR_UNVERIFIED:CONFLICT",
      "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
      "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
     ],
@@ -210,20 +217,22 @@
    "confidence": "NONE",
    "coverage_flags": [
     "NO_PRICE",
-    "NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:UNVERIFIED; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)"
+    "NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:CONFLICT; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)"
    ],
    "exit_conditions": [],
    "forecasts": {},
    "gross_opportunity": null,
    "held_shares": 0.0,
+   "modeled_round_trip": null,
    "name_ar": "مجموعة طلعت مصطفى القابضة",
    "name_en": "T M G Holding",
+   "net_basis": "after modeled fees",
    "net_opportunity": null,
    "news": [],
    "price": null,
    "price_session": null,
    "proposed_qty_change": null,
-   "reason": "required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:UNVERIFIED; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)",
+   "reason": "required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:CONFLICT; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)",
    "recommendation_id": "rec_d21cde5cc7f84d322ead",
    "research_only": {
     "expected_session": "2026-10-05",
@@ -231,12 +240,12 @@
     "last_close": "88.9",
     "last_session": "2026-10-04",
     "provisional_reasons": [
-     "calendar UNVERIFIED"
+     "calendar CONFLICT"
     ],
     "reasons": [
      "BASIS:UNKNOWN",
      "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-     "CALENDAR_UNVERIFIED:UNVERIFIED",
+     "CALENDAR_UNVERIFIED:CONFLICT",
      "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
      "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
     ],
@@ -266,20 +275,22 @@
    "confidence": "NONE",
    "coverage_flags": [
     "NO_PRICE",
-    "NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:UNVERIFIED; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)"
+    "NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:CONFLICT; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)"
    ],
    "exit_conditions": [],
    "forecasts": {},
    "gross_opportunity": null,
    "held_shares": 0.0,
+   "modeled_round_trip": null,
    "name_ar": "القلعة للاستثمارات المالية",
    "name_en": "QALAA For Financial Investments",
+   "net_basis": "after modeled fees",
    "net_opportunity": null,
    "news": [],
    "price": null,
    "price_session": null,
    "proposed_qty_change": null,
-   "reason": "required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:UNVERIFIED; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)",
+   "reason": "required coverage missing: NO_PRICE, NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04; CALENDAR_UNVERIFIED:CONFLICT; STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL); PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE)",
    "recommendation_id": "rec_237249fedf6f15acf384",
    "research_only": {
     "expected_session": "2026-10-05",
@@ -287,12 +298,12 @@
     "last_close": "6.77",
     "last_session": "2026-10-04",
     "provisional_reasons": [
-     "calendar UNVERIFIED"
+     "calendar CONFLICT"
     ],
     "reasons": [
      "BASIS:UNKNOWN",
      "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-     "CALENDAR_UNVERIFIED:UNVERIFIED",
+     "CALENDAR_UNVERIFIED:CONFLICT",
      "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
      "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
     ],
@@ -318,6 +329,28 @@
   }
  ],
  "clock": "recorded",
+ "cost_model": {
+  "currency": "EGP",
+  "excluded": [
+   "percentage brokerage",
+   "EGX fee",
+   "MCDR fee",
+   "FRA fee",
+   "investor protection fund / risk insurance",
+   "stamp duty",
+   "custody",
+   "subscription",
+   "plan discounts"
+  ],
+  "fixed_per_order": "2.00",
+  "kind": "flat_per_order",
+  "label": "Modeled fees: EGP 2 per executed order; other fees excluded.",
+  "profile_id": "owner-flat-egp2",
+  "provenance": "Owner modeling instruction of 2026-10-05 (docs/handoff/review_m4/USER_COST_MODEL_OVERRIDE.md). Not a VERIFIED tariff; no primary evidence is claimed. Needs no broker plan or contract note.",
+  "required": [],
+  "result_basis": "after modeled fees",
+  "status": "OWNER_MODEL"
+ },
  "coverage": {
   "abstentions": 5,
   "ai_status": "disabled (numbers-only report)",
@@ -325,7 +358,6 @@
    "n_scored": 0
   },
   "flags": [
-   "COST_RULES_UNKNOWN: unknown rule: COMMISSION on 2026-10-05 (no version effective on this date)",
    "NO_REAL_PRICE_DATA: import certified data (docs/schemas/csv_import.md); no synthetic fallback",
    "STAGED_SOURCES: 5 of 5 securities have research-only staged data that is not admitted"
   ],

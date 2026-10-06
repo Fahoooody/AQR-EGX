@@ -2,12 +2,12 @@
  "issued_at": "2026-10-05T13:45:00+00:00",
  "as_of_session": "2026-10-05",
  "expected_last_completed_session": "2026-10-05",
- "calendar_verification": "UNVERIFIED",
+ "calendar_verification": "CONFLICT",
  "mode": "real",
  "ai_status": "disabled (numbers-only report)",
  "actual_portfolio_events": 0,
  "paper_lane": "no approved strategy -> no paper proposals or fills",
- "staging_seconds_incl_idempotent_rerun": 28.7,
+ "staging_seconds_incl_idempotent_rerun": 24.7,
  "import_summary": {
   "pilot_dir": "egx_data_pilot",
   "series_new": {
@@ -614,7 +614,6 @@
   "all_abstain": true,
   "cards_with_research_only_block": 5,
   "coverage_flags": [
-   "COST_RULES_UNKNOWN: unknown rule: COMMISSION on 2026-10-05 (no version effective on this date)",
    "NO_REAL_PRICE_DATA: import certified data (docs/schemas/csv_import.md); no synthetic fallback",
    "STAGED_SOURCES: 5 of 5 securities have research-only staged data that is not admitted"
   ]

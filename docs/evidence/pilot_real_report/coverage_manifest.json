@@ -32,7 +32,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGB69881L018",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -88,7 +88,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS01041C010",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -144,7 +144,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS01071C017",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -200,7 +200,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS01081C016",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -256,7 +256,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS02021C011",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -312,7 +312,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS02051C018",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -368,7 +368,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS02091C014",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -424,7 +424,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS02211C018",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -480,7 +480,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS02291C010",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -536,7 +536,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS07061C012",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -592,7 +592,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS071L1C018",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -631,7 +631,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS07661C019",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -670,7 +670,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS07911C018",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -709,7 +709,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS07DR1C012",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -765,7 +765,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS10001C013",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -821,7 +821,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS102S1C014",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -877,7 +877,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS21171C011",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -916,7 +916,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS21351C019",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -955,7 +955,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS213S1C010",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -1011,7 +1011,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS214Q1C011",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -1067,7 +1067,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS21531C016",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -1123,7 +1123,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS21541C015",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -1162,7 +1162,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS21EB1C011",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -1218,7 +1218,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS21FW1C015",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -1274,7 +1274,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS22171C010",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -1313,7 +1313,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS221V1C015",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -1369,7 +1369,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS23111C015",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -1408,7 +1408,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS23141C012",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -1464,7 +1464,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS30031C016",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -1520,7 +1520,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS300L1C011",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -1576,7 +1576,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS30201C015",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -1632,7 +1632,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS30211C014",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -1688,7 +1688,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS30221C013",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -1744,7 +1744,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS30291C016",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -1800,7 +1800,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS30351C018",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -1856,7 +1856,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS30361C017",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -1912,7 +1912,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS30401C011",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -1968,7 +1968,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS30411C010",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -2024,7 +2024,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS30421C019",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -2080,7 +2080,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS30441C017",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -2136,7 +2136,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS30451C016",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -2192,7 +2192,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS30471C014",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -2248,7 +2248,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS30581C010",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -2337,7 +2337,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS305I1C011",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -2409,7 +2409,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS30901C010",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -2482,7 +2482,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS30AL1C012",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -2538,7 +2538,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS32041C013",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -2594,7 +2594,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS32161C019",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -2650,7 +2650,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS32221C011",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -2706,7 +2706,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS32331C018",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -2778,7 +2778,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS33041C012",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -2834,7 +2834,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS33061C010",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -2890,7 +2890,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS33321C018",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -2946,7 +2946,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS36021C011",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -3018,7 +3018,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS37091C013",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -3074,7 +3074,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS370O1C013",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -3130,7 +3130,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS370W1C013",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -3186,7 +3186,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS38081C013",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -3242,7 +3242,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS380G1C011",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -3314,7 +3314,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS380P1C010",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -3353,7 +3353,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS380R1C018",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -3425,7 +3425,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS380S1C017",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -3481,7 +3481,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS38161C013",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -3537,7 +3537,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS38171C012",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -3609,7 +3609,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS38191C010",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -3665,7 +3665,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS381B1C015",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -3737,7 +3737,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS38201C017",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -3793,7 +3793,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS38211C016",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -3849,7 +3849,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS38251C012",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -3905,7 +3905,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS382M1C011",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -3961,7 +3961,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS38321C013",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -4017,7 +4017,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS38331C012",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -4073,7 +4073,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS38341C011",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -4129,7 +4129,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS38351C010",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -4185,7 +4185,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS38381C017",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -4241,7 +4241,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS38391C016",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -4297,7 +4297,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS38411C012",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -4353,7 +4353,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS38421C011",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -4392,7 +4392,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS385S1C012",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -4448,7 +4448,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS39011C019",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -4537,7 +4537,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS39061C014",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -4593,7 +4593,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS3A221C018",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -4649,7 +4649,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS3C071C015",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -4705,7 +4705,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS3C0O1C016",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -4761,7 +4761,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS3C111C019",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -4817,7 +4817,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS3C151C015",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -4873,7 +4873,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS3C161C014",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -4929,7 +4929,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS3C351C011",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -4985,7 +4985,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS3C371C019",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -5041,7 +5041,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS3C391C017",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -5097,7 +5097,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS3C401C014",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -5153,7 +5153,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS3C4L1C015",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -5209,7 +5209,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS3D031C018",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -5281,7 +5281,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS3D061C015",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -5337,7 +5337,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS3D0C1C018",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -5393,7 +5393,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS3E181C010",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -5432,7 +5432,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS3E1E1C013",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -5488,7 +5488,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS3F021C017",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -5560,7 +5560,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS3G0Z1C014",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -5616,7 +5616,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS3G111C015",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -5672,7 +5672,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS3G231C011",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -5711,7 +5711,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS3I0S1C019",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -5750,7 +5750,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS3JM11C012",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -5806,7 +5806,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS42051C010",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -5878,7 +5878,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS42111C012",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -5935,7 +5935,7 @@
       "CURRENCY:USD",
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS44012C010",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -5991,7 +5991,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS44031C010",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -6047,7 +6047,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS46051C016",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -6104,7 +6104,7 @@
       "CURRENCY:USD",
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS48022C015",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -6176,7 +6176,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS48031C016",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -6232,7 +6232,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS490S1C014",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -6271,7 +6271,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS505Z1C018",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -6327,7 +6327,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS51191C012",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -6416,7 +6416,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS512O1C012",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -6472,7 +6472,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS52041C018",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -6528,7 +6528,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS520D1C015",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -6584,7 +6584,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS53051C016",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -6623,7 +6623,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS540S1C014",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -6679,7 +6679,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS597R1C017",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -6719,7 +6719,7 @@
       "CURRENCY:USD",
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS59U92C011",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -6791,7 +6791,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS60041C018",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -6830,7 +6830,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS60081C014",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -6886,7 +6886,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS600M1C017",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -6942,7 +6942,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS60101C010",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -7014,7 +7014,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS60111C019",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -7122,7 +7122,7 @@
       "ISSUE:BASIS_INCOMPATIBLE@2021-01-03",
       "ISSUE:DATE_CONFLICT@2026-10-04",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated identity evidence covering 2023-10-08 (series 2023-10-08..2026-10-04; versions start 2026-10-04)",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA"
@@ -7179,7 +7179,7 @@
       "CURRENCY:USD",
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
     ]
@@ -7234,7 +7234,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS60231C015",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -7290,7 +7290,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS60241C014",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -7346,7 +7346,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS60301C016",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -7402,7 +7402,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS60321C014",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -7459,7 +7459,7 @@
       "CURRENCY:USD",
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS60322C012",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -7515,7 +7515,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS63041C015",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -7571,7 +7571,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS65011C016",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -7627,7 +7627,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS65061C011",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -7683,7 +7683,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS65071C010",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -7739,7 +7739,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS65081C019",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -7795,7 +7795,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS65091C018",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -7851,7 +7851,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS65131C012",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -7907,7 +7907,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS651B1C018",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -7963,7 +7963,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS65211C012",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -8019,7 +8019,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS65341C017",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -8075,7 +8075,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS65441C015",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -8131,7 +8131,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS65461C013",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -8170,7 +8170,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS65511C015",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -8242,7 +8242,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS65541C012",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -8298,7 +8298,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS65551C011",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -8337,7 +8337,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS65571C019",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -8409,7 +8409,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS65591C017",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -8481,7 +8481,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS655L1C012",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -8537,7 +8537,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS656M1C010",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -8593,7 +8593,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS65771C015",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -8665,7 +8665,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS65851C015",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -8704,7 +8704,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS65R01C015",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -8760,7 +8760,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS67031C012",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -8816,7 +8816,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS67181C015",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -8872,7 +8872,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS67191C014",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -8928,7 +8928,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS67221C019",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -8968,7 +8968,7 @@
       "CURRENCY:USD",
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS672I2C014",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -9007,7 +9007,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS67331C016",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -9062,7 +9062,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS673T1C012",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -9151,7 +9151,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS673Y1C015",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -9207,7 +9207,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS675S1C011",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -9263,7 +9263,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS676N1C015",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -9319,7 +9319,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS68181C014",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -9375,7 +9375,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS681D1C010",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -9431,7 +9431,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS681I1C015",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -9487,7 +9487,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS69011C012",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -9543,7 +9543,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS69021C011",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -9599,7 +9599,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS69081C023",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -9639,7 +9639,7 @@
       "CURRENCY:USD",
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS69082C013",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -9695,7 +9695,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS690C1C010",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -9801,7 +9801,7 @@
       "ISSUE:BASIS_INCOMPATIBLE@2019-01-02",
       "ISSUE:BASIS_INCOMPATIBLE@2021-01-03",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
     ]
@@ -9857,7 +9857,7 @@
       "CURRENCY:USD",
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS69182C011",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -9896,7 +9896,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS69191C012",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -9952,7 +9952,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS691A1C011",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -10025,7 +10025,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS691D1C018",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -10097,7 +10097,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS691G1C015",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -10136,7 +10136,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS691L1C018",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -10208,7 +10208,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
     ]
@@ -10296,7 +10296,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS691T1C010",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -10352,7 +10352,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS69261C013",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -10424,7 +10424,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS693V1C014",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -10463,7 +10463,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS69491M015",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -10519,7 +10519,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS694A1C018",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -10558,7 +10558,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS694B1C017",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -10614,7 +10614,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS696S1C016",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -10653,7 +10653,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS696Z1C017",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -10692,7 +10692,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS697S1C015",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -10731,7 +10731,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS698X1C017",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -10787,7 +10787,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS70081C012",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -10843,7 +10843,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS70271C019",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -10899,7 +10899,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS70281C018",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -10971,7 +10971,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS70321C012",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -11027,7 +11027,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS70331C011",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -11099,7 +11099,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS70431C019",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -11155,7 +11155,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS70571C012",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -11211,7 +11211,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS70P91C010",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -11267,7 +11267,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS70R91C016",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -11323,7 +11323,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS72011C017",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -11379,7 +11379,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS72081C010",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -11435,7 +11435,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS72201C014",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -11491,7 +11491,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS729F1C012",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -11580,7 +11580,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS729J1C018",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -11636,7 +11636,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS72AQ1C016",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -11675,7 +11675,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS72XL1C014",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -11779,7 +11779,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
     ]
@@ -11817,7 +11817,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS738I1C018",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -11856,7 +11856,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS739Z1C016",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -11912,7 +11912,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS73BR1C013",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -11968,7 +11968,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS740C1C010",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -12041,7 +12041,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS74191C015",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -12113,7 +12113,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS743O1C013",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -12202,7 +12202,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS745L1C014",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -12241,7 +12241,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS74F71C015",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -12314,7 +12314,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS75011C014",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -12370,7 +12370,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS78021C010",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -12427,7 +12427,7 @@
       "CURRENCY:USD",
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS79072C012",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -12483,7 +12483,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS7D231C010",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -12539,7 +12539,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS7D5P1C019",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -12595,7 +12595,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS7D971C011",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"
@@ -12684,7 +12684,7 @@
     "reasons": [
       "BASIS:UNKNOWN",
       "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04",
-      "CALENDAR_UNVERIFIED:UNVERIFIED",
+      "CALENDAR_UNVERIFIED:CONFLICT",
       "STALE:1 sessions behind expected 2026-10-05 (PROVISIONAL)",
       "IDENTITY:no dated REAL security version for EGS95001C011",
       "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE"

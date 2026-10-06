@@ -1,5 +1,12 @@
 # EGX Quant Lab: continuation handover (2026-10-05)
 
+> **Update 2026-10-06 (owner's Windows PC).** Continuation items 1-4 are done: flat EGP 2 profile wired everywhere (`aac752c`),
+> broker-schedule gates tested (`aac752c`), `scripts/windows_pilot.ps1` finished and stub-tested under pwsh 7 and 5.1
+> (`a9ebacb`), Windows portability fixes (`6e49d29`). **Latest fully verified: `6e49d29`**, self-check PASS 8/8 on Windows
+> (`docs/evidence/selfcheck_windows_owner_pc_2026-10-06.json`). `docs/handoff/WIP_2026-10-06.md` is superseded. Next: item 5
+> (owner runs `windows_pilot.ps1`, which registers a Task Scheduler task), then items 6-7. The sections below describe the
+> 2026-10-05 state; details of this round are in `docs/IMPLEMENTATION_LOG.md` and `docs/READINESS.md`.
+
 This handover is a map. Details live in the existing documents it links. Read those instead of repeating their research.
 
 ## 1. Purpose, scope and authoritative requirements

@@ -185,3 +185,48 @@ uv run egxlab selfcheck --work <empty dir>       -> PASS 8/8, none skipped; suit
 uv run python scripts/real_sample/run_pilot_report.py data/pilot_raw/egx_data_pilot --out docs/evidence/pilot_real_report
                                                  -> 5/5 ABSTAIN, 0/222 admitted, 11/11 raw payloads verified, 0 parse mismatches
 ```
+
+## 2026-10-06: milestone 4 completion on the owner's Windows PC (lead: Claude Code desktop, Opus)
+
+**Environment.** First session on the owner's own PC (Windows 11, 16 logical CPUs, RTX 3050 4 GB, Python 3.11.16, uv
+0.12.13, pwsh 7 and Windows PowerShell 5.1). Fresh clone of `claude/egx-quant-lab-build-xrej1s` at `2ad2ee1` (the WIP
+commit after `f97011c`); quick sanity tests passed (19). The owner's `egx_data_pilot` folder was read locally (46/46
+files match `docs/evidence/pilot_mirror_manifest.json`), so no Drive download and no Haiku downloader were needed.
+
+**Owner cost override.** `docs/handoff/review_m4/USER_COST_MODEL_OVERRIDE.md` supersedes the earlier fee requirements.
+
+### Model routing (explicit `model` on every Agent call; spawn depth 1; exclusive files)
+| Worker | Model | Task (exclusive files) | Subagent tokens | Tool uses | Duration |
+|---|---|---|---|---|---|
+| Lead | Opus | Item 1 wiring: `replay.py`, `pipeline.py`, `research/runner.py`, `portfolio/decide.py`, `report/render.py`, `test_fee_profiles.py`; review; Windows fixes; docs | n/a | n/a | n/a |
+| M4-G broker-schedule gates | `opus` | `execution/rules.py` (review of WIP alias work + docstring), `tests/unit/test_fee_schedule_gates.py` | 146,464 | 20 | 4.4 min |
+| M4-P Windows pilot | `sonnet` | `scripts/windows_pilot.ps1`, `tests/ps/*pilot*`, `tests/unit/test_windows_pilot_script.py` | 115,695 | 27 | 6.4 min |
+
+### Lead review findings
+- Gate worker: the WIP alias logic was correct; it flagged an existing expectation (`test_fee_schedule.py`: missing
+  `risk_insurance`) and the IPF note in `config/market_rules_public.csv` as outdated by the alias. The lead fixed both.
+- Pilot worker: the draft script had a syntax error that failed every scenario; `Get-FileHash` was unavailable under 5.1
+  with pwsh 7's module path. Both fixed; tests added for 5.1 and for pwsh-7-only syntax.
+- Lead, on the real pilot data: EGBE is USD-quoted, and the EGP owner profile cannot price it. That turned into a
+  report-wide `COST_RULES_UNKNOWN`; it is now a per-security `FEES_NOT_MODELED` flag (regression test added).
+- First Windows self-check (`a9ebacb`): FAIL on the test step only, from four portability defects (CRLF fixtures,
+  clock-tick ties in discovery lead order, two tests assuming a strictly advancing clock, a symlink test needing
+  privilege). Fixed in `6e49d29`; none touched fee logic.
+
+### Commits
+`aac752c` fee profile wired everywhere + gates tested; `a9ebacb` pilot runner finished + per-security fee flag;
+`6e49d29` Windows portability; the docs/evidence commit follows.
+
+### Verification
+```
+git clone -b claude/egx-quant-lab-build-xrej1s ...; uv sync --frozen --extra research
+targeted regression files (16) at a9ebacb        -> 142 passed
+uv run egxlab selfcheck --work <empty dir> at a9ebacb -> FAIL (tests: 8 failed / 471 passed; other 7 checks PASS)
+full suite at 6e49d29                            -> 478 passed, 1 skipped (symlink privilege)
+uv run egxlab selfcheck --work <empty dir> at 6e49d29 -> PASS 8/8, none skipped; suite 478 passed + 1 skipped;
+                                                    invariants 137 passed (docs/evidence/selfcheck_windows_owner_pc_2026-10-06.json)
+uv run python scripts/real_sample/run_pilot_report.py <owner egx_data_pilot> --out docs/evidence/pilot_real_report
+                                                 -> 5/5 ABSTAIN, 0/222 admitted, no report-wide fee flag; EGBE FEES_NOT_MODELED
+```
+Not run: `windows_verify.ps1 -TestScheduler` and `windows_pilot.ps1` end-to-end (they register a Task Scheduler task;
+left for the owner's run), live rule or calendar evidence collection. No paid service was used.

@@ -1,5 +1,7 @@
 # Sample REAL-mode report over the owner's EGX data pilot (2026-10-05)
 
+_Regenerated 2026-10-06 at commit `6e49d29` on the owner's Windows PC, from the owner's local copy of the package (46/46 files match `docs/evidence/pilot_mirror_manifest.json`). Changes since the first run: the owner fee profile (EGP 2 per executed order) replaces the RuleBook fee rules, and the calendar status is derived from every row (CONFLICT)._
+
 **What this shows.** The owner's data package was staged as `RESEARCH_ONLY`. A REAL-mode daily report was run on it with
 an empty actual portfolio, no approved strategy (so the separate paper lane proposes and fills nothing) and AI disabled.
 Nothing was admitted, so every card abstains and lists its blocking reasons. This is **software evidence**. It says nothing
@@ -85,7 +87,7 @@ Session counts are PROVISIONAL because the holiday calendar is UNVERIFIED, and 6
 
 The report's coverage flags are:
 - `NO_REAL_PRICE_DATA`: no certified prices were imported.
-- `COST_RULES_UNKNOWN`: no VERIFIED rule with primary evidence applies; broker and plan are not configured.
+- The report-wide `COST_RULES_UNKNOWN` flag is gone: the default owner profile `owner-flat-egp2` ("Modeled fees: EGP 2 per executed order; other fees excluded.") needs no fee rules. EGBE, a USD-quoted line, carries its own `FEES_NOT_MODELED` flag, since the profile is EGP-denominated. Tick, lot and settlement rules are still unverified and still block sizing.
 - `STAGED_SOURCES: 5 of 5 ... not admitted`.
 
 ## What would let a security be admitted (none can be resolved from this package)
