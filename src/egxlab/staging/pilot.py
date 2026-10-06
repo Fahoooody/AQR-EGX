@@ -263,7 +263,8 @@ def _parse_quotes(sn: _Snapshot, rej: _Rejects, raw_checks: dict[str, dict[str, 
                          basis_evidence="provider does not state adjustment basis; single current-quote bar",
                          price_field="closePrice", source_url=r.get("source_url") or None, raw_verified=ok_by_sha[sha],
                          notes=["current market-watch snapshot, not a historical bar", "lastPrice is not used as a close",
-                                f"raw page file {'verified' if ok_by_sha[sha] else 'not mirrored/verified'} in this package"])
+                                f"raw page file {'verified' if ok_by_sha[sha] else 'not mirrored/verified'} in this package"],
+                         provenance={"prevClose": _num(r.get("prevClose")), "trades": _clean(r.get("trades")), "writeTime": r.get("writeTime")})
         iss = []
         if ok_by_sha[sha]:
             mism = _raw_parse_mismatches(r, (raw_by_sha[sha] or {}).get(r["isin"]))
@@ -281,7 +282,7 @@ def _parse_quotes(sn: _Snapshot, rej: _Rejects, raw_checks: dict[str, dict[str, 
             iss.append(StagedIssue(
                 "SESSION_LABEL_UNVERIFIED", "BLOCKING",
                 f"snapshot labelled {d} but writeTime {wt} (timezone unstated) is after that session; which session the quote describes is unresolved",
-                {"lastTradeDate": r.get("lastTradeDate"), "writeTime": wt,
+                {"series_ids": [s.series_id], "lastTradeDate": r.get("lastTradeDate"), "writeTime": wt,
                  "writeTime_parsed": wdate.isoformat(timespec="minutes") if wdate else None, "source_date_status": r.get("date_status"),
                  "fetched_at": r.get("fetched_at_utc"), "raw_sha256": sha}, r["isin"], d))
         oi = _ohlc_issue(s)
@@ -289,6 +290,18 @@ def _parse_quotes(sn: _Snapshot, rej: _Rejects, raw_checks: dict[str, dict[str, 
             iss.append(oi)
         out.append(_Parsed(s, iss))
     return out
+
+
+def _route_basis() -> tuple[str, str]:
+    """(basis, evidence) for the EGX price-volume-points route from config/basis_determinations.json (EMPIRICAL RAW), else UNKNOWN."""
+    try:
+        from egxlab.staging.collection import load_basis
+        det = load_basis().get(SRC_HISTORY, {})
+    except (OSError, ValueError):
+        det = {}
+    if det.get("status") == "EMPIRICAL" and det.get("basis") == "RAW":
+        return "RAW", f"EMPIRICAL determination {det.get('version')}: {det.get('meaning')}"
+    return "UNKNOWN", "provider does not state adjustment basis"
 
 
 def _parse_histories(sn: _Snapshot, ident: dict[str, dict[str, str]], rej: _Rejects, raw_checks: dict[str, dict[str, Any]]) -> list[_Parsed]:
@@ -318,8 +331,9 @@ def _parse_histories(sn: _Snapshot, ident: dict[str, dict[str, str]], rej: _Reje
             if not bars:
                 rej.add("history:no_usable_rows", f.name)
                 continue
-            s = StagedSeries(SRC_HISTORY, symbol, isin, ccy, "UNKNOWN", sha, first.get("fetched_at_utc") or None, list(bars.values()),
-                             basis_evidence="provider does not state adjustment basis", price_field="close",
+            det = _route_basis()
+            s = StagedSeries(SRC_HISTORY, symbol, isin, ccy, det[0], sha, first.get("fetched_at_utc") or None, list(bars.values()),
+                             basis_evidence=det[1], price_field="close",
                              source_url=first.get("source_url") or None, raw_verified=ok,
                              notes=[f"price-volume-points history keyed by ISIN; file {f.name}", "close and volume only; open/high/low not provided"])
             iss = []
@@ -598,7 +612,8 @@ def _spread_issue(isin: str, kaggle: StagedSeries, yahoo: StagedSeries) -> Stage
         return None
     return StagedIssue("BASIS_INCOMPATIBLE", "BLOCKING",
                        f"{kaggle.source} close, Yahoo close and Yahoo adjclose disagree by {spread:.2%} on the earliest common session {d}",
-                       {**vals, "kaggle_source": kaggle.source, "kaggle_symbol": kaggle.source_symbol, "yahoo_symbol": yahoo.source_symbol,
+                       {**vals, "series_ids": [kaggle.series_id, yahoo.series_id],       # concerns these two series only
+                        "kaggle_source": kaggle.source, "kaggle_symbol": kaggle.source_symbol, "yahoo_symbol": yahoo.source_symbol,
                         "relative_spread": f"{spread:.6f}", "threshold": str(BASIS_TOL)}, isin, d)
 
 
@@ -616,12 +631,23 @@ def _date_conflicts(snap_parsed: list[_Parsed], hist_parsed: list[_Parsed]) -> t
             absent.append(q.isin)               # history has no bar on the label date: nothing to compare
             continue
         if Decimal(hb.close) != Decimal(qb.close):
+            ev = {"history_close": hb.close, "quote_close": qb.close, "history_source": f"{h.source}:{h.source_symbol}",
+                  "history_label": hb.source_date_label, "quote_label": qb.source_date_label, "history_raw_sha256": h.raw_sha256,
+                  "quote_raw_sha256": q.raw_sha256, "quote_prevClose": q.provenance.get("prevClose")}
+            wt = str(q.provenance.get("writeTime") or "")
+            pc = q.provenance.get("prevClose")
+            explained = (pc is not None and Decimal(pc) == Decimal(hb.close) and wt[:8] > qb.session.strftime("%Y%m%d")
+                         and (q.provenance.get("trades") or "0") not in ("0", "", None))
+            if explained:
+                # The quote's own prevClose equals the history close at the label date and it was written after that date: the
+                # quote describes a later session under a stale label. The disagreement is the quote's; the history is consistent.
+                ev["series_ids"] = [q.series_id]
+                ev["finding"] = "QUOTE_IS_SESSION_AFTER_LABEL"
             out.append(StagedIssue(
                 "DATE_CONFLICT", "BLOCKING",
-                f"history close {hb.close} vs quote closePrice {qb.close} for the same labelled date {qb.session}; neither is assumed correct",
-                {"history_close": hb.close, "quote_close": qb.close, "history_source": f"{h.source}:{h.source_symbol}",
-                 "history_label": hb.source_date_label, "quote_label": qb.source_date_label, "history_raw_sha256": h.raw_sha256,
-                 "quote_raw_sha256": q.raw_sha256}, q.isin, qb.session))
+                f"history close {hb.close} vs quote closePrice {qb.close} for the same labelled date {qb.session}; "
+                + ("the quote's prevClose equals the history close and it was written later, so the quote's label is stale (quote only)"
+                   if explained else "neither is assumed correct"), ev, q.isin, qb.session))
     return out, absent
 
 

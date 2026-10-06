@@ -54,6 +54,7 @@ class StagedSeries:
     notes: list[str] = field(default_factory=list)
     provider_actions: list[dict[str, Any]] = field(default_factory=list)   # provider-reported dividend/split events (never applied)
     raw_verified: bool | None = None    # True only when the raw payload's sha256 was recomputed and matched
+    provenance: dict[str, Any] = field(default_factory=dict)   # acquisition record (capture/attempt ids, URL, times, hashes)
 
     @property
     def series_id(self) -> str:
@@ -121,6 +122,12 @@ def series_rows(store: Store, isin: str | None = None) -> list[dict[str, Any]]:
 
 def bars_of(store: Store, series_id: str) -> list[dict[str, Any]]:
     return [dict(r) for r in store.conn.execute("SELECT * FROM staged_bars WHERE series_id=? ORDER BY session", (series_id,))]
+
+
+def issue_applies(issue: dict[str, Any], series_id: str | None) -> bool:
+    """An issue whose evidence names ``series_ids`` concerns only those series; any other issue concerns the whole ISIN."""
+    scoped = json.loads(issue["evidence"]).get("series_ids") if issue.get("evidence") else None
+    return not scoped or series_id in scoped
 
 
 def issues(store: Store, isin: str | None = None, open_only: bool = True) -> list[dict[str, Any]]:
@@ -265,39 +272,52 @@ def admission_report(store: Store, isins: Iterable[str], *, now: datetime, calen
     out = []
     for isin in isins:
         rows = series_rows(store, isin)
-        reasons: list[str] = []
         if not rows:
             out.append(AdmissionDecision(isin, False, None, None, None, ["NO_STAGED_DATA"]))
             continue
-        best = max(rows, key=lambda r: (r["last_session"] or "", r["source"] == "EGX_PUBLIC_BETA"))
-        last = date.fromisoformat(best["last_session"]) if best["last_session"] else None
-        behind = calendar.sessions_behind(last, expected)
-        if best["currency"] not in ("EGP",):
-            reasons.append(f"CURRENCY:{best['currency']}")
-        if best["price_basis"] != "RAW":
-            reasons.append(f"BASIS:{best['price_basis']}")
-        fields = json.loads(best["fields"])
-        if not {"close", "volume"} <= set(fields):
-            reasons.append("FIELDS:close/volume incomplete")
-        elif not {"open", "high", "low"} <= set(fields):
-            reasons.append("FIELDS:close-only (no OHLC)")
-        blocking = [i for i in issues(store, isin) if i["severity"] == "BLOCKING"]
-        reasons += [f"ISSUE:{i['kind']}@{i['session'] or '-'}" for i in blocking]
-        if not calendar.covers(expected):
-            reasons.append(f"CALENDAR:holidays not covered for {expected}")
-        if calendar.verification != "VERIFIED":
-            reasons.append(f"CALENDAR_UNVERIFIED:{calendar.verification}")
-        prov = calendar.provisional_reasons(last, expected)
-        if last is not None and last > expected:
-            reasons.append(f"FUTURE_SESSION:{last} is after the expected completed session {expected}")
-        elif behind is None or behind > max_sessions_behind:
-            reasons.append(f"STALE:{behind} sessions behind expected {expected}" + (" (PROVISIONAL)" if prov else ""))
-        if json.loads(best["payload"]).get("raw_verified") is not True:
-            reasons.append("RAW_UNVERIFIED:raw payload not re-hashed against its recorded sha256")
-        ident = _identity_gap(store, isin, best["first_session"], best["last_session"])
-        if ident:
-            reasons.append(f"IDENTITY:{ident}")
-        if best["source"] not in permitted_sources:
-            reasons.append(f"PERMISSION:not recorded for {best['source']}")
+        # Every dated series is evaluated; the candidate is the one with the fewest blocking reasons (then the latest, then
+        # the exchange's own route). A quote snapshot is never the candidate while a dated history exists (unverified label).
+        hist = [r for r in rows if r["source"] != "EGX_PUBLIC_BETA_QUOTE"] or rows
+        evaluated = [(_series_reasons(store, isin, r, calendar, expected, max_sessions_behind, permitted_sources), r) for r in hist]
+        evaluated.sort(key=lambda e: e[1]["source"] != "EGX_PUBLIC_BETA")
+        evaluated.sort(key=lambda e: e[1]["last_session"] or "", reverse=True)
+        evaluated.sort(key=lambda e: len(e[0][0]))                       # stable: fewest reasons, then latest, then EGX route
+        (reasons, prov, behind), best = evaluated[0]
         out.append(AdmissionDecision(isin, not reasons, best["series_id"], best["last_session"], behind, reasons, prov))
     return out
+
+
+def _series_reasons(store: Store, isin: str, best: dict[str, Any], calendar: EgxCalendar, expected: date, max_sessions_behind: int,
+                    permitted_sources: frozenset[str]) -> tuple[list[str], list[str], int | None]:
+    """Blocking reasons for admitting ``best`` (one staged series of ``isin``), the provisional-count reasons, sessions behind."""
+    reasons: list[str] = []
+    last = date.fromisoformat(best["last_session"]) if best["last_session"] else None
+    behind = calendar.sessions_behind(last, expected)
+    if best["currency"] not in ("EGP",):
+        reasons.append(f"CURRENCY:{best['currency']}")
+    if best["price_basis"] != "RAW":
+        reasons.append(f"BASIS:{best['price_basis']}")
+    fields = json.loads(best["fields"])
+    if not {"close", "volume"} <= set(fields):
+        reasons.append("FIELDS:close/volume incomplete")
+    elif not {"open", "high", "low"} <= set(fields):
+        reasons.append("FIELDS:close-only (no OHLC)")
+    blocking = [i for i in issues(store, isin) if i["severity"] == "BLOCKING" and issue_applies(i, best["series_id"])]
+    reasons += [f"ISSUE:{i['kind']}@{i['session'] or '-'}" for i in blocking]
+    if not calendar.covers(expected):
+        reasons.append(f"CALENDAR:holidays not covered for {expected}")
+    if calendar.verification != "VERIFIED":
+        reasons.append(f"CALENDAR_UNVERIFIED:{calendar.verification}")
+    prov = calendar.provisional_reasons(last, expected)
+    if last is not None and last > expected:
+        reasons.append(f"FUTURE_SESSION:{last} is after the expected completed session {expected}")
+    elif behind is None or behind > max_sessions_behind:
+        reasons.append(f"STALE:{behind} sessions behind expected {expected}" + (" (PROVISIONAL)" if prov else ""))
+    if json.loads(best["payload"]).get("raw_verified") is not True:
+        reasons.append("RAW_UNVERIFIED:raw payload not re-hashed against its recorded sha256")
+    ident = _identity_gap(store, isin, best["first_session"], best["last_session"])
+    if ident:
+        reasons.append(f"IDENTITY:{ident}")
+    if best["source"] not in permitted_sources:
+        reasons.append(f"PERMISSION:not recorded for {best['source']}")
+    return reasons, prov, behind

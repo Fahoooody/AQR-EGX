@@ -50,7 +50,9 @@ def _issue(store, kind, isin=COMI):
 
 def test_history_is_close_volume_only_and_open_high_low_stay_none(store, imported):
     (s,) = _series(store, "EGX_PUBLIC_BETA")
-    assert s["price_basis"] == "UNKNOWN" and s["currency"] == "EGP" and s["admission"] == "RESEARCH_ONLY"
+    # the route's EMPIRICAL determination (config/basis_determinations.json) applies; it stays RESEARCH_ONLY
+    assert s["price_basis"] == "RAW" and "EMPIRICAL" in json.loads(s["payload"])["basis_evidence"]
+    assert s["currency"] == "EGP" and s["admission"] == "RESEARCH_ONLY"
     assert json.loads(s["fields"]) == ["close", "volume"] and s["last_session"] == "2026-10-04"
     bars = _bars(store, "EGX_PUBLIC_BETA")
     assert [b["close"] for b in bars] == ["126.3", "127.69", "126.99"]
@@ -63,6 +65,11 @@ def test_date_conflict_comi_history_vs_quote_is_detected(store, imported):
     ev = json.loads(i["evidence"])
     assert i["severity"] == "BLOCKING" and i["session"] == "2026-10-04"
     assert ev["history_close"] == "126.99" and ev["quote_close"] == "126.05"
+    # the quote's own prevClose (126.99) equals the history close at the label and it was written 2026-10-05 15:35: the quote
+    # describes the next session under a stale label, so the conflict is scoped to the quote series (still BLOCKING for it)
+    assert ev["quote_prevClose"] == "126.99" and ev["finding"] == "QUOTE_IS_SESSION_AFTER_LABEL"
+    quote = [r for r in store.conn.execute("SELECT series_id FROM staged_series WHERE isin=? AND source='EGX_PUBLIC_BETA_QUOTE'", (COMI,))]
+    assert ev["series_ids"] == [quote[0][0]]
     # CCAP/HRHO histories end 2026-10-01 here, so there is nothing to compare on the labelled date
     assert not _issue(store, "DATE_CONFLICT", HRHO)
 
@@ -197,7 +204,9 @@ def test_coverage_manifest_and_writers(store, pdir, tmp_path):
     assert comi["ticker"] == "COMI" and comi["currency"] == "EGP" and not comi["admitted"]
     assert comi["expected_last_completed_session"] == "2026-10-05" and comi["best_last_session"] == "2026-10-04" and comi["sessions_behind"] == 1
     assert {s["source"] for s in comi["series"]} == {"EGX_PUBLIC_BETA", "EGX_PUBLIC_BETA_QUOTE", "YAHOO_CHART", KAGGLE}
-    assert any(r.startswith("ISSUE:DATE_CONFLICT") for r in comi["reasons"])
+    # the date conflict is the quote's (stale label), so it no longer blocks the history series; other blockers remain
+    assert not any(r.startswith("ISSUE:DATE_CONFLICT") for r in comi["reasons"])
+    assert any(r.startswith("CALENDAR_UNVERIFIED") for r in comi["reasons"]) and any(r.startswith("PERMISSION") for r in comi["reasons"])
     egx_hist = [s for s in comi["series"] if s["source"] == "EGX_PUBLIC_BETA"][0]
     assert egx_hist["last_session"] == "2026-10-04" and egx_hist["sessions_behind"] == 1
     assert comi["history_last_session"] == "2026-10-04" and comi["history_sessions_behind"] == 1
@@ -226,7 +235,7 @@ def test_real_daily_report_over_pilot_abstains_with_research_only_reasons(tmp_pa
             assert c["price"] is None and c["research_only"]["label"].startswith("RESEARCH_ONLY")
             assert any(f.startswith("NOT_ADMITTED") for f in c["coverage_flags"])
         md = Path(r.paths["md"]).read_text(encoding="utf-8")
-        assert "blocked: ISSUE:DATE_CONFLICT@2026-10-04" in md and "blocked: CURRENCY:USD" in md
+        assert "blocked: ISSUE:DATE_CONFLICT@2026-10-04" not in md and "blocked: CURRENCY:USD" in md
         assert "(PROVISIONAL count: calendar CONFLICT; uncertain session status on 2026-10-06, 2026-10-08)" not in md  # range Oct 4..5 touches neither
         assert "(PROVISIONAL count: calendar CONFLICT)" in md and "blocked: CALENDAR_UNVERIFIED:CONFLICT" in md
         assert any(f.startswith("STAGED_SOURCES") for f in r.report.body["coverage"]["flags"])

@@ -342,7 +342,21 @@ def cmd_staging(a):
     st = _settings(a)
     s = _store(st)
     try:
-        if a.action == "import-pilot":
+        if a.action == "import-collection":
+            from egxlab.staging import collection
+            summary = collection.import_collection(s, Path(a.collector_root), pilot_dir=Path(a.pilot_dir) if a.pilot_dir else None)
+            if a.summary_out:
+                Path(a.summary_out).write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
+            brief = {k: v for k, v in summary.items() if k not in ("snapshot_label_evidence", "history_series")}
+            brief["history_series"] = len(summary["history_series"])
+            print(json.dumps(brief, indent=2, ensure_ascii=False))
+        elif a.action == "matrix":
+            from egxlab.staging import matrix
+            now = datetime.fromisoformat(a.now.replace("Z", "+00:00")) if a.now else C.utcnow()
+            rows = matrix.usage_matrix(s, now=now, calendar=EgxCalendar.load())
+            matrix.write_matrix(rows, Path(a.out_json), Path(a.out_csv))
+            print(json.dumps(matrix.summarize(rows), indent=2))
+        elif a.action == "import-pilot":
             summary = pilot.import_pilot(s, Path(a.pilot_dir))
             if a.register_securities:
                 summary["securities_registered"] = pilot.register_snapshot_securities(s, Path(a.pilot_dir))
@@ -470,6 +484,14 @@ def main(argv: list[str] | None = None) -> None:
     sd = ssub.add_parser("import-pilot", help="stage the owner's data pilot package (idempotent; prints a summary)")
     sd.add_argument("--pilot-dir", required=True)
     sd.add_argument("--register-securities", action="store_true", help="also register the snapshot securities (valid from the snapshot's labelled session)")
+    sd = ssub.add_parser("import-collection", help="stage the local research collector's captures (read-only on the collector; idempotent)")
+    sd.add_argument("--collector-root", required=True, help="the collector's state directory (egx_collection_v1/data)")
+    sd.add_argument("--pilot-dir", help="pilot package, to check that the collector's archives are the already-staged Kaggle zips")
+    sd.add_argument("--summary-out", help="write the full JSON summary (incl. per-instrument date-label evidence) here")
+    sd = ssub.add_parser("matrix", help="coverage and admission matrix by security, source, date range and intended use")
+    sd.add_argument("--now", help="ISO timestamp (default: current UTC time)")
+    sd.add_argument("--out-json", required=True)
+    sd.add_argument("--out-csv", required=True)
     sd = ssub.add_parser("coverage", help="per-ISIN coverage and admission manifest")
     sd.add_argument("--now", help="ISO timestamp (default: current UTC time)")
     sd.add_argument("--out-json", required=True)

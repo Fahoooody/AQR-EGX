@@ -1,0 +1,27 @@
+{
+  "_note": "Versioned price-basis determinations applied by egxlab.staging.collection when staging collector captures. A determination states what a source's price field means, the evidence, and its status. EMPIRICAL means derived from the data itself (no provider statement); it can be revised by a new version, never silently. The adapter re-runs the event test on every import and records the per-series result; a series whose own data contradicts the determination is staged as UNKNOWN with a BLOCKING issue.",
+  "version": "2026-10-06.1",
+  "determinations": [
+    {
+      "source": "EGX_PUBLIC_BETA",
+      "route": "https://beta.egx.com.eg/api/bff/egx/price-volume-points",
+      "field": "close",
+      "basis": "RAW",
+      "status": "EMPIRICAL",
+      "meaning": "as-traded closing price, not adjusted for bonus shares/splits or cash dividends",
+      "evidence": "At every provider-reported bonus/split event inside the captured window the EGX close shows the full mechanical drop on the ex-date (5 of 5 events tested, 0 contradicting: COMI 11:10 on 2025-12-17 observed ratio 1.132; INFI 1.1 on 2024-02-08 1.114, 1.15 on 2025-02-20 1.147, 1.4 on 2026-02-18 1.410; ARAB 6:1 on 2024-05-14 6.200; the adapter re-runs this test per series on every import), while the Yahoo close for the days just before each event equals the EGX close divided by the event ratio. EGX closes are also not dividend-adjusted (they equal Yahoo's non-dividend-adjusted close around ex-dividend dates). The current market-watch snapshot's prevClose equals this route's latest close for 10 of 12 overlapping securities. Analysis: docs/research/collection_integration_2026-10-06.md section 2.",
+      "limits": "No official EGX statement of the route's basis was found. Corporate actions are not sourced from an official feed, so returns across event dates must be masked or adjusted from a separately evidenced action record. Volume units are as reported.",
+      "determined_at": "2026-10-06"
+    },
+    {
+      "source": "YAHOO_CHART",
+      "field": "close",
+      "basis": "UNKNOWN",
+      "status": "INCONSISTENT",
+      "meaning": "neither consistently raw nor consistently split-adjusted",
+      "evidence": "Yahoo close equals the EGX as-traded close except for short windows (about 3-60 sessions) immediately before provider-reported events, where it is divided by the event ratio (COMI x1.100 2025-12-08..16; INFI x1.400 2026-02-09..17; ARAB x6.000 2024-05-07..13). Outside those windows Yahoo's close is not adjusted for the same events (its earlier history therefore mixes bases). adj_close is additionally dividend-adjusted.",
+      "limits": "Do not use Yahoo close or adj_close for returns or as a raw price until a consistent basis is established.",
+      "determined_at": "2026-10-06"
+    }
+  ]
+}

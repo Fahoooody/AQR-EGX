@@ -5,14 +5,21 @@
       "rule_id": "pub-settle-t2-eod",
       "url": "https://www.egx.com.eg/en/Clearing_Settlement.aspx",
       "phrases": [
-        "T+2"
+        "T+2",
+        "T+0",
+        "T+4",
+        "settlement period"
       ]
     },
     {
       "rule_id": "pub-limit-egx-main-2024",
       "url": "https://www.egx.com.eg/en/faq_main.aspx",
       "phrases": [
-        "20%"
+        "price limits",
+        "+/-20%",
+        "20%",
+        "10 minutes",
+        "halt"
       ]
     },
     {
@@ -25,15 +32,42 @@
     },
     {
       "rule_id": "pub-tick-egx-2018",
-      "url": null,
-      "phrases": [],
-      "note": "no primary URL identified by the research (secondary sources only); add the EGX/MCDR/ETA notice URL to verify"
+      "url": "https://www.egx.com.eg/en/trading_rules.aspx",
+      "phrases": [
+        "tick size",
+        "0.001",
+        "price increment",
+        "minimum price",
+        "lot",
+        "trading unit",
+        "unit of trading",
+        "price limit",
+        "settlement",
+        "T+2",
+        "1122"
+      ],
+      "note": "official EGX Trading Rules page (found via web search 2026-10-06; content not yet read). One fetch serves tick size, lot/trading unit, price limits and settlement phrases; if the page only links PDFs/decrees, add each decree URL as its own check."
     },
     {
       "rule_id": "pub-tax-stamp-egx-2026",
       "url": null,
       "phrases": [],
       "note": "no primary URL identified by the research (secondary sources only); add the EGX/MCDR/ETA notice URL to verify"
+    },
+    {
+      "rule_id": "cal-egx-trading-calendar-2026",
+      "url": "https://www.egx.com.eg/en/Trading_Calendar.aspx",
+      "phrases": [
+        "2026",
+        "October",
+        "Armed Forces",
+        "6th of October",
+        "6 October",
+        "8 October",
+        "Thursday",
+        "holiday"
+      ],
+      "note": "official EGX trading/holiday calendar; evidence for config/egx_calendar.csv rows 2026-10-06 and 2026-10-08 (CONFLICT). Use `egxlab staging calendar-confirm` only with a verbatim quote naming the date. Government public-sector holiday decisions are not exchange notices."
     }
   ]
 }
