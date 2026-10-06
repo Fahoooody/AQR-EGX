@@ -658,3 +658,110 @@ uv run pytest -o addopts="" -q -p no:cacheprovider tests/unit/test_collection_ad
 ```
 Documentation-only change to the app: the full suite was not rerun (last: 533 passed, 1 skipped at da60e98). Software
 verification only; investment validation (part B) remains NOT VALIDATED.
+
+## 2026-10-07: dashboard redesign for a non-specialist owner (lead: Claude Code desktop, Opus; 2 bounded workers)
+
+**Scope.** Improve the existing Streamlit/Plotly dashboard (no framework migration):
+- reuse the report contracts and `ui/actions.py`;
+- make no change to the collector, its schedules, `egx_data_expansion` or real holdings;
+- trigger no downloads.
+
+**Design inputs.** The `dataviz` skill set the palette (series blue, reserved status colours, labels and icons with every
+status) and the chart rules. The built-in browser skill guided verification. Figma and the other design connectors need
+authorisation and were not needed.
+
+### Workers (explicit model; spawn depth 1; exclusive files)
+
+| Worker | Model | Task | Result |
+|---|---|---|---|
+| Plain-language translator | `sonnet` | `src/egxlab/ui/plain.py`, `tests/unit/test_ui_plain.py`: actions, risk, track record, blocker splitting, reason and flag sentences, gate and metric explanations, all read against the real code | 71 tests passed; unmapped rare codes fall back to cleaned original text |
+| Independent review | `sonnet` (read-only) | Review of the new UI against the integrity rules (no fabrication, forecast wording, forms and idempotency, robustness, controls, accessibility) | see the review section below |
+
+### What changed (lead)
+
+- **`ui/app.py`:**
+  - five pages: Overview, Stock details, Portfolio, Research, Data & system;
+  - a sidebar report-date picker for all pages, plus a profile picker only when stored reports differ in profile;
+  - deep links (`?page=…&stock=…`);
+  - a per-page error boundary.
+- **New modules:** `ui/views/*.py` (pages), `ui/components.py` (banner, pills with icon + text, tiles, empty states,
+  navigation) and `ui/theme.py` (palette and CSS).
+- **`ui/helpers.py`:** new pure helpers that read stored values only.
+- **`ui/charts.py`:** the forecast range in plain wording with selective direct labels, and a stored-equity history chart.
+- **Theme:** `.streamlit/config.toml` sets a per-mode blue accent, so the viewer keeps their light/dark preference.
+  `egxlab dashboard` runs from the repository root so it applies.
+- **Integrity kept:**
+  - Report values are shown as stored.
+  - Abstentions and unsupported quantiles are shown as unavailable.
+  - Recording forms call the same actions with the same per-form submission ids, under a "Recording is not ordering" notice.
+  - Risk profiles are read-only.
+  - Demo and real banners appear on every page.
+
+### Verification
+
+All after the review fixes below:
+
+```
+uv run pytest -o addopts="" -q tests/unit/test_ui_*.py      -> 106 passed (plain 71 + helpers + app 14)
+uv run pytest -o addopts="" -q                               -> 617 passed, 1 skipped (5 min 18 s)
+headless Edge (DevTools protocol), isolated demo home and a copy of research home v8:
+  every page at 1440 px and 390 px (light), Stock details in dark; search 'Gamma' 8 -> 1, cleared -> 8;
+  filter 'No recommendation' -> 1; trade form with quantity 'abc' -> "Not recorded: 'abc' is not a number" (nothing written)
+screenshots: docs/screenshots/ui_*.png (12 files, ~1.2 MB, recaptured from the final code); the five old dashboard_*.png
+  (previous UI) removed
+```
+
+### Independent review (sonnet, read-only) and outcome
+
+Fixed in this milestone:
+- **Forms and approval:**
+  - Each recording form now empties after a successful record and takes a new submission id; its caption was corrected.
+  - The approval form is hidden once a packet has an active approval ("Approved by … on …").
+- **Forecasts:**
+  - An abstained security with stored forecasts now carries a warning ("stored but unverified").
+  - The range caption matches what is shown (90%, 50% or median only).
+  - The track record is scoped: "Across all followed securities, for the 20-session horizon only". A security without a
+    main-horizon forecast is "Not rated", and missing coverage reads "an unknown share".
+- **Fees and texts:**
+  - Fee captions use the stored `cost_model.label` instead of a hard-coded sentence.
+  - Overview opportunities show the first plain reason for non-BUY actions.
+  - `proposed_qty_change` "0" is no longer shown as a change.
+  - The FEES_NOT_MODELED sentence no longer claims a single cause.
+- **Safety and robustness:**
+  - News facts, Arabic names and links are HTML-escaped, with `dir=auto` and plaintext bidi.
+  - A warning appears when an older report is selected, and "(latest)" is judged within the selected profile.
+  - The error boundary logs the exception and no longer claims "nothing was changed".
+  - The server is bound to 127.0.0.1 in `.streamlit/config.toml`.
+- **History and portfolio:**
+  - The equity history has one point per session (newest issue).
+  - Cancelled ledger entries read "Cancelled by a correction".
+  - Suggested changes list only target ≠ current.
+- **Wording and contrast:**
+  - The risk-profile wording is corrected, source labels read Usable / Not yet verified / Blocked, and the blocked-list
+    title is clearer.
+  - Secondary text uses inherited colour at reduced opacity for contrast in both themes.
+
+Not fixed (recorded in `docs/DASHBOARD.md` → "Interface follow-ups"):
+- **Startup:**
+  - The report list and sidebar run outside the error boundary.
+  - `egxlab dashboard` does not forward `--config`, and a relative `EGXLAB_CONFIG` resolves against the repository folder.
+- **Charts:** wedge shading, a bar-index x axis and the median-only title.
+- **Speed:** no caching of the report list or freshness table.
+- **Labels:**
+  - Arabic-only names are blank in some tables.
+  - Per-horizon abstain reasons are shown as raw codes.
+  - Correction picker labels are internal.
+  - The horizon control can be deselected.
+- **Counts:** abstentions are counted against the universe; the latest backup is chosen by name.
+- **Streamlit floor:** raising it to `>=1.52` needed an offline relock that also rewrote numpy markers, so `pyproject.toml`
+  and `uv.lock` were reverted unchanged (1.65.0 locked and tested).
+
+Found and fixed during browser checks:
+- a global font rule hid Material icons;
+- portfolio tile values were truncated;
+- "None" showed in tables;
+- a custom accent forced the light theme;
+- the chart toolbar overlapped the title on phones.
+
+A latent issue was noted, not changed: `Store.open_readonly` fails on home paths longer than 260 characters (Windows `\?\` prefix).
+Software verification only; investment validation (part B) remains NOT VALIDATED.

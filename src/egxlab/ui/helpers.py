@@ -345,6 +345,186 @@ def usage_rows(store: Store, limit: int = 200) -> list[dict[str, Any]]:
         "ORDER BY usage_id DESC LIMIT ?", (limit,))]
 
 
+def latest_backup_age_days(rows: Sequence[dict[str, Any]], today: date) -> int | None:
+    """Days since the newest backup's recorded creation date (None when unknown)."""
+    for r in rows:
+        try:
+            return (today - date.fromisoformat(str(r.get("Created", ""))[:10])).days
+        except ValueError:
+            continue
+    return None
+
+
+# ------------------------------------------------------------------ redesigned pages (pure; values read as stored)
+ACTIONABLE = ("BUY", "SELL", "REDUCE", "AVOID")
+
+
+def card_label(card: dict[str, Any]) -> str:
+    return f"{card['ticker']} · {card.get('name_en') or card['security_id']}"
+
+
+def browse_rows(body: dict[str, Any]) -> list[dict[str, Any]]:
+    """One row per security for the search table. Values are the stored ones; nothing is computed."""
+    primary = str(body["primary_horizon"])
+    rows = []
+    for c in body["cards"]:
+        fc = (c.get("forecasts") or {}).get(primary) or {}
+        has_fc = bool(fc) and not fc.get("abstain_reason") and (fc.get("quantiles") or {}).get("q50") is not None
+        rows.append({"security_id": c["security_id"], "Ticker": c["ticker"], "Company": c.get("name_en") or "",
+                     "Action": c["action"], "Price (EGP)": c.get("price"), "Price date": c.get("price_session") or None,
+                     "Price status": "No price" if c.get("price") is None else ("Stale" if c.get("stale") else "Current"),
+                     "Held": "Yes" if c.get("held_shares") else "", "Risk": (c.get("risk") or {}).get("level") or DASH,
+                     "Forecast": "Available" if has_fc else "Unavailable"})
+    return rows
+
+
+def filter_rows(rows: Sequence[dict[str, Any]], text: str = "", actions: Sequence[str] = (), statuses: Sequence[str] = (),
+                held_only: bool = False) -> list[dict[str, Any]]:
+    """Case-insensitive search over ticker and company name, plus optional action / price-status / held filters."""
+    t = (text or "").strip().lower()
+    out = []
+    for r in rows:
+        if t and t not in r["Ticker"].lower() and t not in r["Company"].lower():
+            continue
+        if actions and r["Action"] not in actions:
+            continue
+        if statuses and r["Price status"] not in statuses:
+            continue
+        if held_only and not r["Held"]:
+            continue
+        out.append(r)
+    return out
+
+
+def opportunities(body: dict[str, Any]) -> list[dict[str, Any]]:
+    """Cards with a buy/sell-type suggestion, buys first by their stored net opportunity, then reduce/sell/avoid."""
+    cards = [c for c in body["cards"] if c["action"] in ACTIONABLE]
+    order = {a: i for i, a in enumerate(ACTIONABLE)}
+    return sorted(cards, key=lambda c: (order[c["action"]], -(c.get("net_opportunity") or 0.0), c["ticker"]))
+
+
+def news_items(body: dict[str, Any]) -> list[dict[str, Any]]:
+    out = []
+    for c in body["cards"]:
+        for n in news_rows(c):
+            out.append({"ticker": c["ticker"], "security_id": c["security_id"], "company": c.get("name_en") or "", **n})
+    return out
+
+
+def link_or_text(src: str) -> tuple[str, bool]:
+    """(label, is_web_link). Only http(s) sources are rendered as links; fixture and file sources stay plain text."""
+    return src, src.startswith(("http://", "https://"))
+
+
+def status_counts(body: dict[str, Any]) -> dict[str, int]:
+    cov = body["coverage"]
+    return {k: int(cov.get(k) or 0) for k in ("universe", "fresh", "stale", "no_price", "forecast_supported", "abstentions",
+                                               "quarantine_open")}
+
+
+def forecast_view(card: dict[str, Any], horizon: int) -> dict[str, Any]:
+    """What the stored forecast for one horizon supports, for the plain-language explanation. Never fills gaps."""
+    fc = (card.get("forecasts") or {}).get(str(horizon))
+    if not fc:
+        return {"kind": "none", "reason": "No forecast was stored for this horizon."}
+    if fc.get("abstain_reason"):
+        return {"kind": "abstained", "reason": str(fc["abstain_reason"]), "model": fc.get("model_id")}
+    q = fc.get("quantiles") or {}
+    v = {"median": q.get("q50"), "low90": q.get("q05"), "high90": q.get("q95"), "low50": q.get("q25"), "high50": q.get("q75"),
+         "anchor": fc.get("anchor_price"), "model": fc.get("model_id"), "evidence": fc.get("evidence_status"),
+         "label": fc.get("interval_label") or ""}
+    if v["low90"] is not None and v["high90"] is not None:
+        v["kind"] = "90"
+    elif v["low50"] is not None and v["high50"] is not None:
+        v["kind"] = "50"
+    elif v["median"] is not None:
+        v["kind"] = "median"
+    else:
+        v["kind"] = "none"
+        v["reason"] = "The stored forecast has no usable values."
+    return v
+
+
+def proposal_changes(proposal: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Proposal rows whose target differs from the current quantity (rows that keep the quantity are not suggestions)."""
+    out = []
+    for p in (proposal or {}).get("positions") or []:
+        try:
+            same = Decimal(str(p.get("target_qty"))) == Decimal(str(p.get("current_qty")))
+        except (InvalidOperation, ValueError):
+            same = False
+        if not same:
+            out.append(p)
+    return out
+
+
+def equity_series(reports: Sequence[Any]) -> pd.DataFrame:
+    """Total value (equity) exactly as recorded in each stored daily report's book, oldest first; one point per session
+    (the newest issued report of that session)."""
+    newest: dict[Any, Any] = {}
+    for r in reports:
+        if r.as_of_session not in newest or r.issued_at > newest[r.as_of_session].issued_at:
+            newest[r.as_of_session] = r
+    rows = [{"session": r.as_of_session, "equity": r.body["book"].get("equity")} for r in newest.values()]
+    df = pd.DataFrame(rows, columns=["session", "equity"]).dropna()
+    return df.sort_values("session").reset_index(drop=True)
+
+
+_EVENT_VERB = {"BUY_FILL": "Bought", "SELL_FILL": "Sold", "CASH_DEPOSIT": "Cash deposit", "CASH_WITHDRAWAL": "Cash withdrawal",
+               "FEE": "Fee", "DIVIDEND_ENTITLEMENT": "Dividend due", "DIVIDEND_PAYMENT": "Dividend received",
+               "SHARE_ADJUSTMENT": "Share adjustment", "RIGHTS_SUBSCRIPTION": "Rights subscription",
+               "SETTLEMENT_CONFIRMATION": "Settlement confirmed", "CORRECTION": "Correction", "OPENING_POSITION": "Opening position"}
+
+
+def ledger_plain_rows(evs: Sequence[C.LedgerEvent], names: dict[str, str]) -> list[dict[str, Any]]:
+    """Recorded transactions in plain words, newest first. Amounts are the recorded ones; corrections are marked, never hidden."""
+    corrected_by: dict[str, str] = {}
+    for e in evs:
+        if e.event_type == C.LedgerEventType.CORRECTION and e.reference_id:
+            corrected_by[e.reference_id] = e.event_id
+    rows = []
+    for e in evs:
+        t = e.event_type.value
+        sec = names.get(e.security_id or "", e.security_id or "")
+        what = _EVENT_VERB.get(t, t.replace("_", " ").capitalize())
+        if t in ("BUY_FILL", "SELL_FILL", "OPENING_POSITION") and e.quantity is not None:
+            what = f"{what} {fmt_num(e.quantity, 'qty')} {sec}" + (f" at {fmt_num(e.price)} EGP" if e.price is not None else "")
+        elif sec:
+            what = f"{what}: {sec}"
+        if t == "CORRECTION":
+            status = "Correction of an earlier entry"
+        elif e.event_id in corrected_by:
+            status = "Cancelled by a correction (record the right entry separately)"
+        else:
+            status = ""
+        rows.append({"Date": e.event_date, "What happened": what, "Amount (EGP)": None if e.amount is None else float(e.amount),
+                     "Fees (EGP)": float(e.fees), "Status": status, "Note": e.note or "", "Type": t, "Event ID": e.event_id})
+    return sorted(rows, key=lambda r: (r["Date"], r["Event ID"]), reverse=True)
+
+
+def blocker_summary(body: dict[str, Any], split: Any) -> list[tuple[str, int]]:
+    """How many securities each stored blocker applies to (tokens from the abstaining cards' coverage flags), most common
+    first. ``split`` is ``plain.split_blockers``."""
+    from collections import Counter
+
+    cnt: Counter[str] = Counter()
+    for c in body["cards"]:
+        if c["action"] != "ABSTAIN":
+            continue
+        toks: set[str] = set()
+        for f in c.get("coverage_flags") or []:
+            if not f.startswith("FEATURE:"):
+                toks.update(split(f))
+        cnt.update(toks)
+    return cnt.most_common()
+
+
+def risk_profiles() -> list[Any]:
+    from egxlab.portfolio.risk import load_profiles
+
+    return sorted(load_profiles().values(), key=lambda p: (p.profile_id, p.version))
+
+
 def backup_rows(backups_dir: Path) -> list[dict[str, Any]]:
     out = []
     if not backups_dir.exists():

@@ -311,8 +311,9 @@ def cmd_dashboard(a):
     st = _settings(a)
     app = ROOT / "src" / "egxlab" / "ui" / "app.py"
     env_args = ["--", "--mode", st.mode] + (["--home", str(st.home)] if a.home else [])
+    # run from the repository root so its .streamlit/config.toml (theme) applies
     sys.exit(subprocess.call([sys.executable, "-m", "streamlit", "run", str(app), "--server.headless", "true",
-                              "--server.address", "127.0.0.1", *env_args]))
+                              "--server.address", "127.0.0.1", *env_args], cwd=str(ROOT)))
 
 
 def cmd_staging(a):

@@ -196,3 +196,65 @@ def test_approval_refused_when_gates_fail_then_accepted(tmp_path):
     with Store.open(db) as s:
         rows = H.approval_rows(s)
     assert rows[0]["Origin"] == "FIXTURE (not evidence)"
+
+
+# ----------------------------------------------------------------------------- redesigned pages (pure helpers)
+def _body(*cards, primary=20):
+    return {"primary_horizon": primary, "cards": list(cards), "coverage": {"universe": len(cards)}}
+
+
+def test_browse_and_filter_rows_search_action_status_and_held():
+    a = _card(security_id="S1", ticker="AAA", name_en="Alpha Bank", action="BUY", held_shares=10.0)
+    b = _card(security_id="S2", ticker="BBB", name_en="Beta Cement", action="ABSTAIN", price=None, forecasts={})
+    rows = H.browse_rows(_body(a, b))
+    assert [r["Price status"] for r in rows] == ["Current", "No price"] and [r["Forecast"] for r in rows] == ["Available", "Unavailable"]
+    assert [r["Ticker"] for r in H.filter_rows(rows, "bank")] == ["AAA"]
+    assert [r["Ticker"] for r in H.filter_rows(rows, actions=["ABSTAIN"])] == ["BBB"]
+    assert [r["Ticker"] for r in H.filter_rows(rows, statuses=["No price"])] == ["BBB"]
+    assert [r["Ticker"] for r in H.filter_rows(rows, held_only=True)] == ["AAA"]
+
+
+def test_opportunities_are_actionable_cards_buys_first_by_stored_net():
+    cards = [_card(security_id=s, ticker=s, action=a, net_opportunity=n) for s, a, n in
+             (("W", "WATCH", 0.5), ("B1", "BUY", 0.01), ("S", "SELL", -0.02), ("B2", "BUY", 0.03), ("X", "ABSTAIN", None))]
+    assert [c["ticker"] for c in H.opportunities(_body(*cards))] == ["B2", "B1", "S"]
+
+
+def test_forecast_view_reports_what_is_supported_and_never_fills_gaps():
+    c = _card()
+    assert H.forecast_view(c, 20)["kind"] == "90" and H.forecast_view(c, 20)["low90"] == 8.0
+    v60 = H.forecast_view(c, 60)
+    assert v60["kind"] == "50" and v60["low90"] is None and v60["high90"] is None
+    assert H.forecast_view(c, 5)["kind"] == "none"
+    c["forecasts"]["20"]["abstain_reason"] = "short history"
+    assert H.forecast_view(c, 20) == {"kind": "abstained", "reason": "short history", "model": None}
+
+
+def test_equity_series_uses_stored_book_equity_only():
+    class R:
+        def __init__(self, d, eq):
+            self.as_of_session, self.body, self.issued_at = d, {"book": {"equity": eq}}, d
+    df = H.equity_series([R(date(2025, 1, 3), 110.0), R(date(2025, 1, 2), None), R(date(2025, 1, 1), 100.0)])
+    assert list(df["equity"]) == [100.0, 110.0] and list(df["session"]) == [date(2025, 1, 1), date(2025, 1, 3)]
+
+
+def test_ledger_plain_rows_say_what_happened_and_mark_corrections():
+    evs = [_ev("e1", C.LedgerEventType.BUY_FILL, security_id="S1", quantity=Decimal(4000), price=Decimal("41.09"), event_date=date(2025, 1, 2)),
+           _ev("e2", C.LedgerEventType.CORRECTION, reference_id="e1", note="typo", event_date=date(2025, 1, 3))]
+    rows = H.ledger_plain_rows(evs, {"S1": "AAA"})
+    assert rows[0]["Status"] == "Correction of an earlier entry" and rows[1]["Status"].startswith("Cancelled by a correction")
+    assert rows[1]["What happened"] == "Bought 4,000 AAA at 41.09 EGP"
+
+
+def test_blocker_summary_counts_securities_per_stored_reason():
+    from egxlab.ui import plain
+
+    flag = "NOT_ADMITTED: staged research-only data (BASIS:UNKNOWN; STALE:2 sessions behind expected 2026-10-06 (PROVISIONAL))"
+    cards = [_card(security_id=s, action="ABSTAIN", coverage_flags=["NO_PRICE", flag, "FEATURE:nan:mom_20"]) for s in ("S1", "S2")]
+    out = dict(H.blocker_summary(_body(*cards, _card(security_id="S3", action="BUY", coverage_flags=["NO_PRICE"])), plain.split_blockers))
+    assert out == {"NO_PRICE": 2, "BASIS:UNKNOWN": 2, "STALE:2 sessions behind expected 2026-10-06 (PROVISIONAL)": 2}
+
+
+def test_latest_backup_age_days():
+    assert H.latest_backup_age_days([{"Created": "2025-01-01T10:00:00"}], date(2025, 1, 4)) == 3
+    assert H.latest_backup_age_days([{"Created": "—"}], date(2025, 1, 4)) is None and H.latest_backup_age_days([], date(2025, 1, 4)) is None

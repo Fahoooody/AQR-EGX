@@ -1,0 +1,14 @@
+# EGX Quant Lab dashboard theme: one accent colour from the dataviz palette (blue), per mode so the viewer keeps
+# their light/dark preference. Status colours (good/warning/serious/critical) stay reserved for status.
+[theme.light]
+primaryColor = "#1c5cab"
+
+[theme.dark]
+primaryColor = "#3987e5"
+
+[browser]
+gatherUsageStats = false
+
+[server]
+# local only: never expose the recording forms to the network
+address = "127.0.0.1"
