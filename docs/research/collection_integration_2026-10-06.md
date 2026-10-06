@@ -439,7 +439,7 @@ price chain, a trade count and a changed activity field, and it reports session 
 on the same two captures, it gives FRESH_ACTIVITY_OBSERVED (PROVISIONAL): 220 of 221 compared instruments have fresh activity,
 and EGX30ETF's chain break and EGSA's absence are listed separately. Every one of the 220 changed at least 3 activity fields
 (volume and value in all 220, trades in 218). Public summary: `docs/evidence/session_evidence_2026-10-06_v2.json`; the `/1`
-summary above is kept.
+summary above is kept. Schema `/3` (section 17) adds numerical-domain and full-chronology checks and gives the same counts.
 
 **Why it stays PROVISIONAL:**
 - the lab calendar is not VERIFIED (2026 is CONFLICT);
@@ -550,3 +550,57 @@ The thresholds were not loosened. The per-instrument criteria are stricter than 
   - Changing the collector's launcher, task, data, limits or cooldowns is the owner's decision. None was changed here.
 - **Inspecting future runs.** Read a run only after its folder holds `run.json`. Do not keep a session waiting or polling for a
   scheduled run.
+
+## 17. Review of 99f5183: numerical domains and full writer chronology (snapshot evidence `/3`)
+
+**What the review found.** The read-only review in `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\collector_review_99f5183`
+(`README.md`, `review_edges.py`, `findings.json`) confirmed:
+- the earlier fixes: 44 focused tests passed;
+- the real replay: 220 of 221.
+
+It found two remaining defects, reproduced with complete, hash-verified synthetic captures and no CSV mismatch.
+
+| # | Failure at `99f5183` | Fix | Regression |
+|---|---|---|---|
+| 1 | Any changed activity field counted as fresh activity. A volume that disappeared or became −1, a high that became `"not-a-price"`, and a fractional trade count of 0.5 all gave ADVANCED_TO_DAY / FRESH_ACTIVITY_OBSERVED | The domains are enforced: prices finite and positive; volume and trades integral and at least 0 (the collector's own validation also requires integral volume); value finite and at least 0. The raw `changed_fields` are kept. `activity_changes` lists only fields that changed between two valid values, and `invalid_values` names every invalid or missing activity value. Fresh activity needs a valid later trade count and at least one qualifying change; with no valid change the class is INSUFFICIENT_EVIDENCE. A valid change still counts when another field turns invalid, and repeated valid values never block a claim | `test_activity_needs_a_change_between_valid_numbers_not_a_missing_or_invalid_value` (incl. the genuine-change control) |
+| 2 | Only the writer's date was used, so a writeTime of 23:59 on a page observed at 20:30 Cairo was accepted | See the chronology rules below | `test_writer_time_after_the_page_observation_withholds_activity_and_the_timezone_is_an_assumption` |
+
+**Chronology rules (fix 2):**
+- **Timestamps kept:** the full writer timestamp is kept (`writeTime` as given, plus `writer_time_assumed_cairo`), and
+  `writer_times` is counted per snapshot.
+- **What it is compared with:** the observation time of the raw page each record came from, which is the collector's recorded
+  request time. A record without a page time falls back to the capture's first request, which is earlier and therefore stricter.
+- **Timezone assumption:** the source states no timezone. writeTime is read as Africa/Cairo local time, and the output's
+  `chronology` block records this as an ASSUMPTION, not a verified fact. The collector PC's clock is not independently verified
+  either.
+- **No clock tolerance:**
+  - a writer time after its page's observation is CHRONOLOGY_CONTRADICTED;
+  - an observation inside the writer's minute (writeTime has minute resolution) cannot be ordered, so it is
+    INSUFFICIENT_EVIDENCE;
+  - a page with no observation time is INSUFFICIENT_EVIDENCE;
+  - all three withhold the fresh-activity claim with a reason.
+
+**The reviewer's script.** `review_edges.py` was rerun on a scratch copy; the review folder was not written to.
+
+| Case | Result |
+|---|---|
+| Volume disappears, volume −1, high malformed, trades 0.5 | INSUFFICIENT_EVIDENCE |
+| Writer 23:59 on a page observed at 20:30 | CHRONOLOGY_CONTRADICTED; verdict INSUFFICIENT_EVIDENCE |
+| Genuine numeric-change control | Still ADVANCED_TO_DAY / FRESH_ACTIVITY_OBSERVED |
+
+Its `counts_match_saved` reads False only because the `/3` counts carry the new class key (0). The shared class counts are equal.
+
+**Real replay (no new evidence, no new home; the `/1` and `/2` outputs are kept).** Schema `/3` on the same two captures:
+- **Counts do not change:** FRESH_ACTIVITY_OBSERVED (PROVISIONAL), 220 of 221 compared, with identical ISINs in every class. The
+  chain break (EGX30ETF) and the absence (EGSA) are listed apart; CHRONOLOGY_CONTRADICTED 0.
+- **Numbers:** there are 0 invalid activity values in either snapshot. Every one of the 220 has at least 3 qualifying activity
+  changes.
+- **Chronology:**
+  - probe: all 222 written `202610051535` (5 Oct 15:35, assumed Cairo), observed 6 Oct 06:53;
+  - evening: all 221 written `202610061534` (6 Oct 15:34), observed 20:30;
+  - every record carries its own page time.
+- **Public summary:** `docs/evidence/session_evidence_2026-10-06_v3.json`.
+
+**Unchanged.** The calendar file and its confirmation requirement, admission restrictions, the EGP 2 owner fee model,
+222/222 ABSTAIN, and the collector with its scheduled task. The bounded history refresh in section 16 remains the next,
+separate collection task.

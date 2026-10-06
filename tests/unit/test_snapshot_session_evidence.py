@@ -4,7 +4,8 @@ SYNTHETIC captures in the collector's own layout with raw pages in the market-wa
 The comparison is evidence, never proof: every verdict is PROVISIONAL, values are read from the hash-verified raw pages (the
 collector's rows.csv is only cross-checked), an unchanged evening snapshot is reported as "no new session observed", not as a
 holiday, and session-activity evidence is reported apart from individual instruments' anomalies. The counterexamples of the
-review of 00b2dd3 (C:/Users/mofah/Documents/ChatGPT/AQR/outputs/collector_review_00b2dd3/snapshot_edges.py) are tests here.
+review of 00b2dd3 (C:/Users/mofah/Documents/ChatGPT/AQR/outputs/collector_review_00b2dd3/snapshot_edges.py) and of the review of
+99f5183 (collector_review_99f5183/review_edges.py: invalid activity values, writer time after the page observation) are tests here.
 """
 from __future__ import annotations
 
@@ -160,6 +161,55 @@ def test_genuine_session_with_coincidentally_equal_numbers_still_counts_and_chan
     assert roll["instruments"][0]["class"] == "ADVANCED_ACTIVITY_UNCHANGED" and roll["verdict"] == "ROLLOVER_WITHOUT_FRESH_ACTIVITY"
     idle = _pair(_rec("202610051535", closePrice=11, trades=0), _rec("202610061535", closePrice=11, prevClose=11, trades=0))
     assert idle["instruments"][0]["class"] == "ADVANCED_TO_DAY_NO_TRADES"
+
+
+def _captured_pair(tmp_path: Path, name: str, before: dict, after: dict) -> dict:
+    """Complete, hash-verified single-record captures (the setup of review_edges.py in collector_review_99f5183)."""
+    m, case = _mod(), tmp_path / name
+    b = m.load_snapshot(case, _capture(case, "before", PROBE_AT, [before]))
+    a = m.load_snapshot(case, _capture(case, "after", EVENING_AT, [after]))
+    assert b["complete"] and a["complete"] and not b["csv_mismatches"] and not a["csv_mismatches"]
+    return m.compare(b, a, DAY, EgxCalendar.load())
+
+
+def test_activity_needs_a_change_between_valid_numbers_not_a_missing_or_invalid_value(tmp_path: Path):
+    """Review of 99f5183, finding 1: a value that disappears, turns negative or malformed, or a fractional trade count, was
+    counted as fresh activity. Raw changed_fields are kept; qualifying activity changes are listed separately."""
+    before = _rec("202610051535")
+    for name, after, bad in (("missing_volume", _rec("202610061535", volume=None), "volume"),
+                             ("negative_volume", _rec("202610061535", volume=-1), "volume"),
+                             ("malformed_high", _rec("202610061535", high="not-a-price"), "high"),
+                             ("fractional_trades", _rec("202610061535", trades=0.5), "trades")):
+        r = _captured_pair(tmp_path, name, before, after)
+        i = r["instruments"][0]
+        assert i["class"] == "INSUFFICIENT_EVIDENCE" and r["verdict"] == "INSUFFICIENT_EVIDENCE", name
+        assert i["changed_fields"] == ["writeTime", bad] and i["activity_changes"] == [], name
+        assert any(x.startswith(bad + ":") for x in i["invalid_values"]), name
+    # control: a change between two valid numbers is fresh activity, and repeated valid values do not stop it
+    ok = _captured_pair(tmp_path, "control", before, _rec("202610061535", volume=1001))
+    assert ok["instruments"][0]["class"] == "ADVANCED_TO_DAY" and ok["instruments"][0]["activity_changes"] == ["volume"]
+    assert ok["verdict"] == "FRESH_ACTIVITY_OBSERVED"
+    # a valid change still counts when another field turns invalid; the invalid field is recorded, not used
+    mixed = _pair(before, _rec("202610061535", volume=1001, high="not-a-price"))["instruments"][0]
+    assert mixed["class"] == "ADVANCED_TO_DAY" and mixed["activity_changes"] == ["volume"]
+    assert mixed["invalid_values"] == ["high: later 'not-a-price' is not a finite positive price"]
+
+
+def test_writer_time_after_the_page_observation_withholds_activity_and_the_timezone_is_an_assumption(tmp_path: Path):
+    """Review of 99f5183, finding 2: a writer time of 23:59 on a page observed at 20:30 Cairo was accepted."""
+    r = _captured_pair(tmp_path, "future_writer", _rec("202610051535"), _rec("202610062359", volume=1001))
+    i = r["instruments"][0]
+    assert i["class"] == "CHRONOLOGY_CONTRADICTED" and r["verdict"] == "INSUFFICIENT_EVIDENCE"
+    assert "after the page was observed" in i["why"]
+    assert i["after"]["writeTime"] == "202610062359" and i["after"]["writer_time_assumed_cairo"].startswith("2026-10-06T23:59:00")
+    assert i["after"]["observed_at_utc"] == EVENING_AT                                   # the record's own raw page
+    assert "ASSUMED" in r["chronology"]["writer_timezone"] and "no clock tolerance" in r["chronology"]["tolerance"]
+    # an earlier snapshot written after it was observed is contradictory too
+    early = _pair(_rec("202610060700"), _rec("202610061535", volume=1001))["instruments"][0]
+    assert early["class"] == "CHRONOLOGY_CONTRADICTED"
+    # an observation inside the writer's minute cannot be ordered: unverifiable, withheld
+    same_minute = _pair(_rec("202610051535"), _rec("202610062030", volume=1001))["instruments"][0]
+    assert same_minute["class"] == "INSUFFICIENT_EVIDENCE" and "cannot be ordered" in same_minute["why"]
 
 
 def test_values_come_from_hash_verified_raw_pages_and_csv_edits_are_flagged(tmp_path: Path):

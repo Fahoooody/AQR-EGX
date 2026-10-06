@@ -43,7 +43,7 @@ note `docs/handoff/history/WIP_2026-10-06.md`. Where they disagree with this fil
 | Basis determination | Event-specific evidence only (5/5 events fit as-traded under a residual-bounded heuristic); every series price_basis UNKNOWN; basis_status EVENT_CONSISTENT (COMI, INFI, ARAB) / ROUTE_INFERRED / CONTRADICTED; Yahoo INCONSISTENT | `config/basis_determinations.json` (v2026-10-06.3) |
 | Usage matrix | Capture, parse, close-only research, OHLC, execution and recommendation per security and series | `staging/matrix.py`, `egxlab staging matrix` |
 | Research profile | Descriptive only. Dated returns (anchor, end, sessions spanned). Both endpoints are checked against the calendar first: OFF_CALENDAR / CALENDAR_UNCERTAIN returns are flagged (`calendar_flags`) and kept out of segments and annualisation; masks are a separate flag; segments only over consecutive unmasked DAILY returns. Gaps are unresolved; `calendar_status` is derived from the verification and coverage of the period; full-period figures are withheld when masked; close × volume is labelled a proxy | `scripts/research/close_only_profile.py`, profile tests in `tests/unit/test_collection_adapter.py` |
-| Session evidence | Two market-watch snapshots of one Cairo day, read from re-hashed raw pages (rows.csv cross-checked both ways). Schema `/2`: prerequisites (valid writeTimes, a positive price chain, a trade count) or INSUFFICIENT_EVIDENCE; METADATA_ONLY for a timestamp or label refresh; fresh activity needs a changed activity field; `changed_fields` recorded. The verdict answers session activity, with anomalies listed apart; membership is an observed source set, and absence is never a delisting. Always PROVISIONAL. The public summary has counts and ISINs only | `scripts/research/snapshot_session_evidence.py`, `tests/unit/test_snapshot_session_evidence.py` (8) |
+| Session evidence | Two market-watch snapshots of one Cairo day, read from re-hashed raw pages (rows.csv cross-checked both ways). Schema `/2`: prerequisites (valid writeTimes, a positive price chain, a trade count) or INSUFFICIENT_EVIDENCE; METADATA_ONLY for a timestamp or label refresh; fresh activity needs a changed activity field; `changed_fields` recorded. The verdict answers session activity, with anomalies listed apart; membership is an observed source set, and absence is never a delisting. Schema `/3` adds numerical domains (only changes between valid values count as `activity_changes`) and the full writer chronology against each record's raw-page observation time (ASSUMED Cairo timezone recorded, no clock tolerance; CHRONOLOGY_CONTRADICTED or unverifiable withholds the claim). Always PROVISIONAL. The public summary has counts and ISINs only | `scripts/research/snapshot_session_evidence.py`, `tests/unit/test_snapshot_session_evidence.py` (10) |
 
 **Data state (2026-10-06, evening).** Full analysis: `docs/research/collection_integration_2026-10-06.md` (section 15 for the
 collector's first scheduled run).
@@ -121,6 +121,11 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
   - **Tests:** every counterexample is a regression, and each new guard was mutation-checked.
   - **Diagnostics:** regenerated against v8 with no new home. Earlier outputs are kept.
   - **Full suite and eligibility:** the counts are in `docs/READINESS.md`. Eligibility and abstention are unchanged.
+- **Review of 99f5183** (`collector_review_99f5183`, integration doc section 17).
+  - **Findings:** numerical domains and the full writer chronology in the snapshot evidence (schema `/3`). The reviewer's five
+    counterexamples are regressions, the genuine-change control is kept, and each new guard was mutation-checked.
+  - **Real replay:** unchanged at 220 of 221, with 0 invalid values and 0 contradicted chronologies
+    (`docs/evidence/session_evidence_2026-10-06_v3.json`). The `/1` and `/2` outputs are kept.
 
 ## 5. Open items, in order
 
@@ -167,7 +172,8 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
 4. **Corporate actions.** Only unverified provider events exist. An official disclosure feed, or the owner's broker statements,
    would allow more series to be tested.
 5. **Investment validation (part B).** A forward paper record and real-data research, only after admission passes.
-6. **Collection refresh phase (owner decision).** Without it, the collector does not re-fetch COMI, INFI, ARAB or the other 9
+6. **Next separate collection task: the bounded history refresh (owner decision).** It is a task of its own, not part of the
+   evidence-diagnostic patches. Without it, the collector does not re-fetch COMI, INFI, ARAB or the other 9
    held EGX histories until every backfill is done (about 21 runs). Even then its 30-day refresh would not carry the event
    evidence that research suitability needs. The proposal is in integration doc section 16:
    - after the evening snapshot, run `collect --source egx --symbols COMI.CA INFI.CA ARAB.CA --force --limit 3` once per run;

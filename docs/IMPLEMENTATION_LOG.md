@@ -498,3 +498,55 @@ uv run python scripts/research/close_only_profile.py --home data/research_home_v
 uv run python scripts/research/snapshot_session_evidence.py ... --out-summary-json docs/evidence/session_evidence_2026-10-06_v2.json   -> FRESH_ACTIVITY_OBSERVED (PROVISIONAL); 220 of 221
 ```
 Software verification only: none of this is investment validation (part B stays NOT VALIDATED).
+
+## 2026-10-06 evening: review fixes for 99f5183 (lead: Claude Code desktop, Opus; no workers)
+
+**Input.** `collector_review_99f5183` (`README.md`, `review_edges.py`, `findings.json`), read only.
+- **Confirmed by the reviewer:** 44 focused tests passed, and a read-only real replay gave 220 of 221.
+- **Remaining findings, both reproduced:**
+  - fresh activity from missing, negative, malformed or fractional values;
+  - a writer time after the page observation was accepted.
+
+**Changes (`snapshot_session_evidence.py`, schema `/3`; bounded patch, no delegation):**
+1. **Numerical domains.**
+   - Domains: prices finite and positive; volume and trades integral and at least 0; value at least 0.
+   - Each instrument keeps the raw `changed_fields` and adds `activity_changes` (changes between two valid values) and
+     `invalid_values`.
+   - Fresh activity needs a valid later trade count and at least one qualifying change; otherwise INSUFFICIENT_EVIDENCE.
+   - Repeated valid values never block a claim, and a valid change still counts when another field turns invalid.
+2. **Chronology.**
+   - The full writer timestamp is kept and compared with the observation time of the record's own raw page (the capture's first
+     request as a stricter fallback).
+   - The timezone is recorded as an ASSUMED Cairo local time in a `chronology` block, with no clock tolerance. The minute
+     resolution of writeTime makes a same-minute observation unverifiable.
+   - CHRONOLOGY_CONTRADICTED or unverifiable chronology withholds the claim with a reason.
+
+**Tests.** 2 regressions were written first and failed exactly as the reviewer reproduced (ADVANCED_TO_DAY):
+- domains: the four numeric cases, the genuine-change control and a mixed valid/invalid case;
+- chronology: a future writer time on the later page and on the earlier page, and a same-minute observation.
+
+Mutation checks each turned a test red: no domain check, no integral counts, no contradiction check, no same-minute rule.
+`review_edges.py` rerun on a scratch copy:
+- the four numeric cases give INSUFFICIENT_EVIDENCE;
+- the future writer gives CHRONOLOGY_CONTRADICTED;
+- the control stays ADVANCED_TO_DAY / FRESH_ACTIVITY_OBSERVED;
+- `counts_match_saved` reads False only because of the new class key; the shared counts are equal.
+
+**Real replay (no new evidence, no new home; `/1` and `/2` kept).** `docs/evidence/session_evidence_2026-10-06_v3.json`:
+- **Counts do not change:** 220 of 221, with identical ISINs in every class.
+- **Values:** 0 invalid values; each of the 220 has at least 3 qualifying activity changes.
+- **Chronology:** CHRONOLOGY_CONTRADICTED 0. All writer times precede their pages: 5 Oct 15:35 against 6 Oct 06:53, and 6 Oct
+  15:34 against 20:30.
+
+**Unchanged:** calendar confirmation, admission restrictions, the EGP 2 owner fee model, 222/222 ABSTAIN, and the collector with
+its scheduled task. No session waited for a run. The bounded history refresh is recorded as the next, separate collection task
+(handoff item 6).
+
+### Verification
+```
+uv run pytest -o addopts="" -q tests/unit/test_snapshot_session_evidence.py       -> 2 failed (reproduced), then 10 passed
+uv run pytest -o addopts="" -q <snapshot, adapter, staging core, admission, staging pilot>   -> 84 passed
+uv run pytest -o addopts="" -q                                                     -> 532 passed, 1 skipped (symlink privilege)
+uv run python scripts/research/snapshot_session_evidence.py ... --out-summary-json docs/evidence/session_evidence_2026-10-06_v3.json   -> FRESH_ACTIVITY_OBSERVED (PROVISIONAL); 220 of 221 (unchanged)
+```
+Software verification only; investment validation (part B) remains NOT VALIDATED.

@@ -9,23 +9,33 @@ Question: did the public market-watch route show fresh trading activity on ``--d
 * Values are read from the collector's raw pages, each re-hashed against the sha256 its request recorded; a page that does not
   match is not used and the snapshot is marked incomplete. The collector's rows.csv is only cross-checked against the raw pages
   (both directions). An incomplete snapshot, or a later snapshot taken before the assumed publication time, gives no verdict.
-* Per instrument (by ISIN), with the session fields that changed recorded as ``changed_fields``:
+* Numerical domains: prices (last, close, open, previous close, high, low) must be finite and positive; volume and the trade
+  count integral and at least 0; traded value finite and at least 0. Each instrument records the raw ``changed_fields`` (any
+  difference, including to or from a missing or invalid value), the qualifying ``activity_changes`` (an activity field that
+  changed between two valid values) and the ``invalid_values`` it carries.
+* Chronology: the full writer timestamp (``writeTime``) is kept and compared with the observation time of the raw page the
+  record came from (the collector's recorded request time; the capture's first request when a record has no page time, which
+  is earlier and so stricter). The source states no timezone: writeTime is read as Africa/Cairo local time, an ASSUMPTION
+  recorded in the output, not a verified fact. There is no clock tolerance. writeTime has minute resolution, so an
+  observation inside the writer's minute cannot be ordered and the claim is withheld as unverifiable.
+* Per instrument (by ISIN):
   - ABSENT_BEFORE / ABSENT_AFTER: not in that snapshot. The market-watch response is an observed source set of unverified
     completeness; absence is not evidence of delisting.
   - UNCHANGED: no session field changed.
-  - INSUFFICIENT_EVIDENCE: a prerequisite is missing. A chronology claim needs a valid writeTime in both snapshots; a price
-    chain needs a finite positive earlier close and later previous close; an activity claim needs a trade count. ``why``
-    names what is missing.
+  - INSUFFICIENT_EVIDENCE: a prerequisite is missing. A chronology claim needs a valid writeTime in both snapshots and a page
+    observation time that can be ordered against it; a price chain needs a finite positive earlier close and later previous
+    close; an activity claim needs a valid later trade count and, when activity fields changed, at least one change between
+    valid values. ``why`` names what is missing.
+  - CHRONOLOGY_CONTRADICTED: a writer time (under the assumed timezone) is after its page was observed.
   - METADATA_ONLY: only writeTime and/or the lastTradeDate label changed. A writer timestamp refresh is metadata updating, not
     evidence of fresh trades.
   - ALREADY_AT_DAY_BEFORE: the earlier snapshot was already written on the day. CHANGED_NOT_TO_DAY: the later writeTime is not
     on the day.
   - ADVANCED_CHAIN_BREAK: written on the day, but the later previous close is not the earlier close.
   - ADVANCED_TO_DAY_NO_TRADES: chained and rolled forward, with a trade count of 0.
-  - ADVANCED_ACTIVITY_UNCHANGED: chained and traded, but no activity field (prices other than the previous close, volume,
-    value, trades) changed: a rollover, not fresh activity.
-  - ADVANCED_TO_DAY: chained, traded, and at least one activity field changed. Equal values in some fields are expected on
-    genuine sessions; no rule requires every number to change.
+  - ADVANCED_ACTIVITY_UNCHANGED: chained and traded, but no activity field changed: a rollover, not fresh activity.
+  - ADVANCED_TO_DAY: chained, traded, and at least one qualifying activity change. Equal valid values in some fields are
+    expected on genuine sessions; no rule requires every number to change.
 * Session activity (``verdict``) is separate from individual instruments' anomalies, so one absent security or one chain break
   does not refute activity elsewhere:
   - FRESH_ACTIVITY_OBSERVED: at least one instrument is ADVANCED_TO_DAY (``session_activity`` gives how many of how many);
@@ -55,19 +65,30 @@ from typing import Any
 from egxlab.staging.collection import raw_path, verify_raw
 from egxlab.staging.core import CAIRO, EgxCalendar
 
-SCHEMA = "egxlab-session-evidence/2"
+SCHEMA = "egxlab-session-evidence/3"
 METADATA_FIELDS = ("lastTradeDate", "writeTime")
 ACTIVITY_FIELDS = ("lastPrice", "closePrice", "openPrice", "high", "low", "volume", "value", "trades")
 SESSION_FIELDS = METADATA_FIELDS + ("lastPrice", "closePrice", "openPrice", "prevClose", "high", "low", "volume", "value", "trades")
 CSV_FIELDS = ("reuters", "currShort") + SESSION_FIELDS
+PRICE_FIELDS = ("lastPrice", "closePrice", "openPrice", "prevClose", "high", "low")
+COUNT_FIELDS = ("volume", "trades")
+DOMAIN = {**{f: "a finite positive price" for f in PRICE_FIELDS}, **{f: "an integral count of at least 0" for f in COUNT_FIELDS},
+          "value": "a finite amount of at least 0"}
 CLASSES = ("ADVANCED_TO_DAY", "ADVANCED_TO_DAY_NO_TRADES", "ADVANCED_ACTIVITY_UNCHANGED", "ADVANCED_CHAIN_BREAK", "METADATA_ONLY",
-           "UNCHANGED", "INSUFFICIENT_EVIDENCE", "CHANGED_NOT_TO_DAY", "ALREADY_AT_DAY_BEFORE", "ABSENT_BEFORE", "ABSENT_AFTER")
+           "UNCHANGED", "INSUFFICIENT_EVIDENCE", "CHRONOLOGY_CONTRADICTED", "CHANGED_NOT_TO_DAY", "ALREADY_AT_DAY_BEFORE",
+           "ABSENT_BEFORE", "ABSENT_AFTER")
 ROLLED = ("ADVANCED_TO_DAY_NO_TRADES", "ADVANCED_ACTIVITY_UNCHANGED")
-SOURCE_REASONS = ["writeTime carries no stated timezone; its date is read as the Cairo date",
+CHRONOLOGY = {"writer_timezone": "ASSUMED Africa/Cairo local time: the source states no timezone for writeTime; not verified",
+              "observation_time": "the collector's recorded request time of the raw page the record came from (the capture's first "
+                                  "request when a record has no page time); the collector PC's clock is not independently verified",
+              "tolerance": "no clock tolerance; writeTime has minute resolution, so an observation inside the writer's minute cannot "
+                           "be ordered and is treated as unverifiable"}
+SOURCE_REASONS = ["writeTime carries no stated timezone; it is read as Cairo local time (assumption)",
                   "one public website route (market-watch), not an exchange notice",
                   "not yet corroborated by EGX history bars for the day"]
 CAVEATS = ["an unchanged later snapshot means the feed was not refreshed or no session took place; it does not establish which",
            "a writer timestamp refresh alone is metadata updating, not evidence of fresh trades",
+           "a value that goes missing or invalid is not activity; only changes between valid values qualify",
            "session activity is reported apart from individual instruments' anomalies; one anomaly does not refute activity elsewhere",
            "source date labels (lastTradeDate) are reported as given and never shifted",
            "values are read from hash-verified raw pages; the collector's rows.csv is only cross-checked",
@@ -91,6 +112,23 @@ def _positive(x: Any) -> Decimal | None:
     return v if v is not None and v > 0 else None
 
 
+def _valid(field: str, x: Any) -> bool:
+    """Is ``x`` inside the numerical domain of ``field``?"""
+    v = _dec(x)
+    if v is None:
+        return False
+    if field in PRICE_FIELDS:
+        return v > 0
+    if field in COUNT_FIELDS:
+        return v >= 0 and v == v.to_integral_value()
+    return v >= 0
+
+
+def _invalid(rec: dict[str, Any], which: str) -> list[str]:
+    return [f"{f}: {which} value missing" if rec.get(f) in (None, "") else f"{f}: {which} {rec.get(f)!r} is not {DOMAIN[f]}"
+            for f in ACTIVITY_FIELDS if not _valid(f, rec.get(f))]
+
+
 def _same(a: Any, b: Any) -> bool:
     if a in (None, "") and b in (None, ""):
         return True
@@ -100,13 +138,19 @@ def _same(a: Any, b: Any) -> bool:
     return str(a).strip() == str(b).strip()
 
 
-def _write_date(s: Any) -> date | None:
-    for fmt in ("%Y%m%d%H%M", "%Y%m%d%H%M%S"):
+def _writer_time(s: Any) -> tuple[datetime, timedelta] | None:
+    """(start of the writer timestamp as ASSUMED Cairo local time, its resolution), or None when it does not parse."""
+    for fmt, res in (("%Y%m%d%H%M", timedelta(minutes=1)), ("%Y%m%d%H%M%S", timedelta(seconds=1))):
         try:
-            return datetime.strptime(str(s or ""), fmt).date()
+            return datetime.strptime(str(s or ""), fmt).replace(tzinfo=CAIRO), res
         except ValueError:
             pass
     return None
+
+
+def _write_date(s: Any) -> date | None:
+    w = _writer_time(s)
+    return w[0].date() if w else None
 
 
 def _utc(s: str | None) -> datetime | None:
@@ -121,7 +165,8 @@ def _cairo(t: datetime | None) -> str | None:
 
 
 def load_snapshot(root: Path, capture: Path) -> dict[str, Any]:
-    """isin -> record from the capture's raw pages (re-hashed), with the page checks and a two-way rows.csv cross-check."""
+    """isin -> record from the capture's raw pages (re-hashed), each with its page's observation time, plus the page checks and a
+    two-way rows.csv cross-check."""
     root, capture = Path(root), Path(capture)
     prov = json.loads((capture / "provenance.json").read_text(encoding="utf-8-sig"))
     pages: list[dict[str, Any]] = []
@@ -150,7 +195,7 @@ def load_snapshot(root: Path, capture: Path) -> dict[str, Any]:
             if not isin or isin in records:
                 problems.append(f"page {i}: missing or duplicate ISIN {isin!r}")
                 continue
-            records[isin] = {"isin": isin, **{k: it.get(k) for k in CSV_FIELDS}}
+            records[isin] = {"isin": isin, **{k: it.get(k) for k in CSV_FIELDS}, "observed_at_utc": req.get("fetched_at_utc")}
     total = next(iter(totals)) if len(totals) == 1 else None
     if not pages:
         problems.append("no page requests recorded")
@@ -176,48 +221,69 @@ def load_snapshot(root: Path, capture: Path) -> dict[str, Any]:
     fetched = _utc(prov.get("fetched_at_utc"))
     return {"capture": capture.name, "fetched_at_utc": prov.get("fetched_at_utc"), "fetched_at_cairo": _cairo(fetched), "pages": pages,
             "total_count": total, "records": records, "complete": not problems, "problems": problems,
-            "csv_mismatches": csv_mismatches, "label_pairs": dict(sorted(pairs.items()))}
+            "csv_mismatches": csv_mismatches, "label_pairs": dict(sorted(pairs.items())),
+            "writer_times": dict(sorted(Counter(str(r.get("writeTime")) for r in records.values()).items()))}
 
 
-def classify(b: dict[str, Any] | None, a: dict[str, Any] | None, day: date) -> dict[str, Any]:
-    """{class, changed_fields, why} for one instrument (see the module docstring for the classes)."""
+def _observed(rec: dict[str, Any], snap_fetched: str | None) -> tuple[datetime | None, str]:
+    if rec.get("observed_at_utc"):
+        return _utc(rec["observed_at_utc"]), "page"
+    return _utc(snap_fetched), "capture start"
+
+
+def classify(b: dict[str, Any] | None, a: dict[str, Any] | None, day: date, obs_b: datetime | None = None,
+             obs_a: datetime | None = None) -> dict[str, Any]:
+    """{class, changed_fields, activity_changes, invalid_values, why} for one instrument (see the module docstring). ``obs_b`` and
+    ``obs_a`` are the observation times of the pages the records came from."""
     if b is None or a is None:
-        return {"class": "ABSENT_BEFORE" if b is None else "ABSENT_AFTER", "changed_fields": [],
-                "why": "not in that snapshot's observed source set (completeness unverified; not evidence of delisting)"}
+        return {"class": "ABSENT_BEFORE" if b is None else "ABSENT_AFTER", "changed_fields": [], "activity_changes": [],
+                "invalid_values": [], "why": "not in that snapshot's observed source set (completeness unverified; not evidence of delisting)"}
     changed = [f for f in SESSION_FIELDS if not _same(b.get(f), a.get(f))]
+    activity = [f for f in ACTIVITY_FIELDS if f in changed and _valid(f, b.get(f)) and _valid(f, a.get(f))]
+    invalid = _invalid(b, "earlier") + _invalid(a, "later")
 
     def out(cls: str, why: str = "") -> dict[str, Any]:
-        return {"class": cls, "changed_fields": changed, "why": why}
+        return {"class": cls, "changed_fields": changed, "activity_changes": activity, "invalid_values": invalid, "why": why}
     if not changed:
         return out("UNCHANGED")
-    wb, wa = _write_date(b.get("writeTime")), _write_date(a.get("writeTime"))
+    wb, wa = _writer_time(b.get("writeTime")), _writer_time(a.get("writeTime"))
     if wb is None or wa is None:
         return out("INSUFFICIENT_EVIDENCE", "no chronology: writeTime missing or invalid in the "
                    + " and ".join(n for n, w in (("earlier", wb), ("later", wa)) if w is None) + " snapshot")
+    for name, (start, res), obs in (("earlier", wb, obs_b), ("later", wa, obs_a)):
+        if obs is None:
+            return out("INSUFFICIENT_EVIDENCE", f"no chronology: the {name} page has no valid observation time")
+        if start > obs:
+            return out("CHRONOLOGY_CONTRADICTED", f"the {name} writer time {start:%Y-%m-%d %H:%M} (assumed Cairo) is after the page was "
+                                                  f"observed at {_cairo(obs)} Cairo")
+        if obs < start + res:
+            return out("INSUFFICIENT_EVIDENCE", f"chronology unverifiable: the {name} page was observed at {_cairo(obs)} Cairo, inside "
+                                                f"the writer's minute {start:%Y-%m-%d %H:%M} (assumed Cairo); the two cannot be ordered")
     if set(changed) <= set(METADATA_FIELDS):
         return out("METADATA_ONLY", "only " + " and ".join(changed) + " changed: metadata updating, not evidence of fresh trades")
-    if wb >= day:
-        return out("ALREADY_AT_DAY_BEFORE", f"earlier snapshot already written {wb}")
-    if wa != day:
-        return out("CHANGED_NOT_TO_DAY", f"later snapshot written {wa}")
+    if wb[0].date() >= day:
+        return out("ALREADY_AT_DAY_BEFORE", f"earlier snapshot already written {wb[0].date()}")
+    if wa[0].date() != day:
+        return out("CHANGED_NOT_TO_DAY", f"later snapshot written {wa[0].date()}")
     close_b, prev_a = _positive(b.get("closePrice")), _positive(a.get("prevClose"))
     if close_b is None or prev_a is None:
         return out("INSUFFICIENT_EVIDENCE", "no price chain: the earlier close and the later previous close must both be finite and positive")
     if close_b != prev_a:
         return out("ADVANCED_CHAIN_BREAK", "the later previous close is not the earlier close")
-    trades = _dec(a.get("trades"))
-    if trades is None or trades < 0:
-        return out("INSUFFICIENT_EVIDENCE", "no activity claim: the later trade count is missing or invalid")
-    if trades == 0:
+    if not _valid("trades", a.get("trades")):
+        return out("INSUFFICIENT_EVIDENCE", "no activity claim: the later trade count is missing or not an integral count of at least 0")
+    if _dec(a.get("trades")) == 0:
         return out("ADVANCED_TO_DAY_NO_TRADES")
-    if not any(f in changed for f in ACTIVITY_FIELDS):
+    if not activity:
+        if any(f in changed for f in ACTIVITY_FIELDS):
+            return out("INSUFFICIENT_EVIDENCE", "no valid activity change: the changed activity fields go to or from a missing or invalid value")
         return out("ADVANCED_ACTIVITY_UNCHANGED", "only the reference price rolled forward; every activity field repeats")
     return out("ADVANCED_TO_DAY")
 
 
 def _header(s: dict[str, Any]) -> dict[str, Any]:
-    return {k: s[k] for k in ("capture", "fetched_at_utc", "fetched_at_cairo", "pages", "total_count", "complete", "problems", "label_pairs")} | \
-        {"csv_mismatch_count": len(s["csv_mismatches"])}
+    keys = ("capture", "fetched_at_utc", "fetched_at_cairo", "pages", "total_count", "complete", "problems", "label_pairs", "writer_times")
+    return {k: s.get(k) for k in keys} | {"csv_mismatch_count": len(s["csv_mismatches"])}
 
 
 def compare(before: dict[str, Any], after: dict[str, Any], day: date, cal: EgxCalendar) -> dict[str, Any]:
@@ -235,10 +301,16 @@ def compare(before: dict[str, Any], after: dict[str, Any], day: date, cal: EgxCa
     instruments = []
     for isin in sorted(set(before["records"]) | set(after["records"])):
         b, a = before["records"].get(isin), after["records"].get(isin)
-        view = {k: v for k, v in (("before", b), ("after", a)) if v is not None}
-        instruments.append({"isin": isin, "reuters": (a or b or {}).get("reuters"), **classify(b, a, day),
-                            **{k: {f: v.get(f) for f in ("lastTradeDate", "writeTime", "prevClose", "closePrice", "trades", "volume")}
-                               for k, v in view.items()}})
+        ob, ob_src = _observed(b, before["fetched_at_utc"]) if b else (None, "")
+        oa, oa_src = _observed(a, after["fetched_at_utc"]) if a else (None, "")
+        view = {}
+        for k, v, o, src in (("before", b, ob, ob_src), ("after", a, oa, oa_src)):
+            if v is not None:
+                w = _writer_time(v.get("writeTime"))
+                view[k] = {**{f: v.get(f) for f in ("lastTradeDate", "writeTime", "prevClose", "closePrice", "trades", "volume")},
+                           "writer_time_assumed_cairo": w[0].isoformat() if w else None,
+                           "observed_at_utc": v.get("observed_at_utc") or (o.isoformat() if o else None), "observation_time_source": src}
+        instruments.append({"isin": isin, "reuters": (a or b or {}).get("reuters"), **classify(b, a, day, ob, oa), **view})
     counts = Counter(i["class"] for i in instruments)
     compared = sum(1 for i in instruments if not i["class"].startswith("ABSENT"))
     if why_na:
@@ -255,6 +327,7 @@ def compare(before: dict[str, Any], after: dict[str, Any], day: date, cal: EgxCa
             "provisional_because": cal.provisional_reasons(day, day) + SOURCE_REASONS, "why_not_applicable": why_na,
             "calendar": {"verification": cal.verification, "day_counted_as_session": cal.is_session(day),
                          "day_uncertain": day in cal.uncertain, "assumed_publication_cairo": _cairo(published)},
+            "chronology": CHRONOLOGY,
             "session_activity": {"instruments_with_fresh_activity": counts["ADVANCED_TO_DAY"], "instruments_compared": compared},
             "not_counted_as_fresh_activity": {c: counts[c] for c in CLASSES if c != "ADVANCED_TO_DAY" and counts[c]},
             "counts": {c: counts[c] for c in CLASSES},
@@ -264,15 +337,22 @@ def compare(before: dict[str, Any], after: dict[str, Any], day: date, cal: EgxCa
 
 
 def public_summary(result: dict[str, Any]) -> dict[str, Any]:
-    """Counts, page hashes, label pairs, ISINs by class and changed-field counts: no prices, volumes or per-row values."""
+    """Counts, page hashes, label pairs, writer times, ISINs by class and field counts: no prices, volumes or per-row values."""
     out = {k: v for k, v in result.items() if k != "instruments"}
     by_class: dict[str, list[str]] = {}
     fields: dict[str, Counter] = {}
+    qualifying: dict[str, Counter] = {}
+    invalid: Counter = Counter()
     for i in result["instruments"]:
         by_class.setdefault(i["class"], []).append(i["isin"])
         fields.setdefault(i["class"], Counter()).update(i["changed_fields"])
+        qualifying.setdefault(i["class"], Counter()).update(i["activity_changes"])
+        invalid.update(x.split(":")[0] for x in i["invalid_values"])
     out["isins_by_class"] = {c: sorted(by_class[c]) for c in CLASSES if c in by_class}
     out["changed_field_counts_by_class"] = {c: {f: fields[c][f] for f in SESSION_FIELDS if fields[c][f]} for c in CLASSES if c in fields}
+    out["activity_change_counts_by_class"] = {c: {f: qualifying[c][f] for f in ACTIVITY_FIELDS if qualifying[c][f]}
+                                              for c in CLASSES if c in qualifying}
+    out["invalid_value_counts"] = {f: invalid[f] for f in ACTIVITY_FIELDS if invalid[f]}
     return out
 
 
