@@ -292,7 +292,8 @@ def test_thndr_5000_example_does_not_reconcile_and_names_missing_components(tmp_
     assert r.components == {"COMMISSION:brokerage": Dec("7.00"), "EXCHANGE_FEE:EGX": Dec("0.50"), "EXCHANGE_FEE:IPF": Dec("0.25"),
                             "EXCHANGE_FEE:MCDR": Dec("0.50"), "TAX": Dec("2.50")}
     assert r.status == "BLOCKED" and r.computed_total == Dec("10.75") and r.residual == Dec("1.00")
-    assert r.missing == ("EXCHANGE_FEE:FRA", "EXCHANGE_FEE:risk_insurance")
+    # risk_insurance is an alias of IPF (rules.COMPONENT_ALIASES): the IPF row satisfies it; only FRA is missing
+    assert r.missing == ("EXCHANGE_FEE:FRA",)
     # unknown plan blocks the brokerage component too; the Trader plan is ambiguous
     assert "COMMISSION:brokerage" in reconcile(case, rb, std.with_(plan=None)).missing
     assert "COMMISSION:brokerage" in reconcile(case, rb, std.with_(plan="trader")).missing

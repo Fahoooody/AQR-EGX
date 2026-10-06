@@ -27,6 +27,10 @@ def to_markdown(r: dict[str, Any]) -> str:
     L += [f"# EGX Quant Lab daily report — {r['as_of_session']}", "", f"> **{banner}**", "",
           f"Issued {r['issued_at']} · run `{r['run_id']}` · profile {r['profile']['id']} v{r['profile']['version']} · "
           f"strategy: {r['strategy'] or 'none approved (baseline forecasts only)'}", ""]
+    cm = r.get("cost_model")
+    if cm:
+        L += [f"> Modeled fees ({cm['profile_id']}, {cm['status']}): {cm['label']} "
+              f"Results are {cm['result_basis']}, not after all actual costs.", ""]
     cov = r["coverage"]
     L += ["## Coverage", "", f"- Universe on this date: {cov['universe']} securities; priced fresh: {cov['fresh']}; stale: {cov['stale']}; "
           f"no price: {cov['no_price']}; forecasts supported: {cov['forecast_supported']}; abstentions: {cov['abstentions']}",
@@ -42,7 +46,7 @@ def to_markdown(r: dict[str, Any]) -> str:
     for w in b.get("warnings", []):
         L.append(f"- ⚠ {w}")
     L += ["", "## Recommendations", "",
-          "| Security | Last price (session) | Held | Action | Reason | Median 20s | 90% interval 20s | Net opp. | Risk | Confidence |",
+          "| Security | Last price (session) | Held | Action | Reason | Median 20s | 90% interval 20s | Net opp. (after modeled fees) | Risk | Confidence |",
           "|---|---|---|---|---|---|---|---|---|---|"]
     for c in r["cards"]:
         fp = c["forecasts"].get(str(r["primary_horizon"])) or {}
@@ -57,6 +61,11 @@ def to_markdown(r: dict[str, Any]) -> str:
         L.append(f"- Action **{c['action']}**: {c['reason']}")
         if c.get("proposed_qty_change"):
             L.append(f"- Proposed quantity change: {c['proposed_qty_change']} (manual execution only)")
+        rt = c.get("modeled_round_trip")
+        if rt:
+            L.append(f"- Modeled fees for a round trip of {_fmt(rt['quantity'], 'qty')} shares (notional {_fmt(rt['notional'], 'px')} EGP, "
+                     f"{rt['orders']} orders): {_fmt(rt['fees'], 'px')} EGP = {_fmt(rt['rate'], 'pct').lstrip('+')} of notional; "
+                     f"net opportunity {_fmt(c['net_opportunity'], 'pct')} {c.get('net_basis') or 'after modeled fees'}")
         for h, fc in sorted(c["forecasts"].items(), key=lambda kv: int(kv[0])):
             if fc.get("abstain_reason"):
                 L.append(f"- {h} sessions: abstained — {fc['abstain_reason']}")

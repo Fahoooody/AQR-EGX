@@ -70,7 +70,12 @@ def test_real_mode_never_uses_demo_data(tmp_path):
     s.close()
     assert r.report.body["cards"] == []
     assert any(f.startswith("NO_REAL_PRICE_DATA") for f in r.report.body["coverage"]["flags"])
-    assert any(f.startswith("COST_RULES_UNKNOWN") for f in r.report.body["coverage"]["flags"])
+    # the owner's flat fee profile needs no rules, so fees are not "unknown"; the RuleBook profile still blocks
+    assert not any(f.startswith("COST_RULES_UNKNOWN") for f in r.report.body["coverage"]["flags"])
+    st_rb = load_settings(home=tmp_path / "rb", mode="real", cost_profile="rulebook")
+    s2 = Store.open(st_rb.db_path)
+    assert any(f.startswith("COST_RULES_UNKNOWN") for f in pipeline.run_daily(s2, st_rb).report.body["coverage"]["flags"])
+    s2.close()
 
 
 def test_stale_and_unsupported_never_become_confident_buys(demo):

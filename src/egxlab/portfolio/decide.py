@@ -55,6 +55,7 @@ def decide(*, held_shares: Decimal, in_target: bool | None, target_qty: Decimal 
            coverage_flags: list[str], strategy_label: str | None, stale_after: int, events: list[str]) -> Decision:
     held = held_shares > 0
     gross = median_return(forecast)
+    # round_trip_cost_rate: modeled fees of buying and selling THIS position size / its notional (fee profile)
     net = None if gross is None or round_trip_cost_rate is None else gross - round_trip_cost_rate
     exits = exit_conditions(held, forecast, strategy_label, profile, stale_after, events)
 
@@ -81,14 +82,16 @@ def decide(*, held_shares: Decimal, in_target: bool | None, target_qty: Decimal 
         if CONF_ORDER[confidence] < CONF_ORDER[profile.min_forecast_confidence]:
             return Decision(C.Action.WATCH, f"in {strategy_label} target, but forecast confidence {confidence} is below the "
                             f"profile minimum {profile.min_forecast_confidence}", gross, net, exits)
-        if net is None:
-            return Decision(C.Action.WATCH, f"in {strategy_label} target, but net opportunity is not estimable "
-                            "(cost rules or median unavailable)", gross, net, exits)
-        if net <= 0:
-            return Decision(C.Action.WATCH, f"in {strategy_label} target, but median net opportunity {net:+.2%} ≤ 0 after costs", gross, net, exits)
         if target_qty is not None and target_qty <= 0:
             return Decision(C.Action.WATCH, f"in {strategy_label} target, but no affordable lot within cash/limits", gross, net, exits)
-        return Decision(C.Action.BUY, f"selected by {strategy_label}; median net opportunity {net:+.2%} at the primary horizon", gross, net, exits)
+        if net is None:
+            return Decision(C.Action.WATCH, f"in {strategy_label} target, but net opportunity after modeled fees is not estimable "
+                            "(fee model, trade size or median unavailable)", gross, net, exits)
+        if net <= 0:
+            return Decision(C.Action.WATCH, f"in {strategy_label} target, but median net opportunity {net:+.2%} ≤ 0 after modeled fees",
+                            gross, net, exits)
+        return Decision(C.Action.BUY, f"selected by {strategy_label}; median net opportunity {net:+.2%} after modeled fees "
+                        "at the primary horizon", gross, net, exits)
     if in_target and held:
         if target_qty is not None and target_qty < held_shares * Decimal("0.8"):
             return Decision(C.Action.REDUCE, f"{strategy_label} target {target_qty} below current {held_shares}", gross, net, exits)

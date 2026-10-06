@@ -42,7 +42,8 @@ def _sessions(n: int, end: date | None = None) -> list[date]:
 
 
 def test_real_mode_csv_route_and_verified_rule_gate(tmp_path):
-    st = load_settings(home=tmp_path / "home", mode="real")
+    # RuleBook fee profile: costs come only from VERIFIED REAL rules (the owner's flat profile is tested below)
+    st = load_settings(home=tmp_path / "home", mode="real", cost_profile="rulebook")
     s = Store.open(st.db_path)
     cal = _sessions(140)
     sec = _write(tmp_path / "securities.csv", "security_id,valid_from,valid_to,ticker,isin,name_en,name_ar,issuer_id,sector,currency,status,aliases",
@@ -85,8 +86,13 @@ def test_real_mode_csv_route_and_verified_rule_gate(tmp_path):
     r3 = pipeline.run_daily(s, st, force_new_run=True)
     assert not any(f.startswith("COST_RULES_UNKNOWN") for f in r3.report.body["coverage"]["flags"])
     assert all(c["forecasts"] for c in r3.report.body["cards"])                 # fresh data -> forecasts exist
-    assert all(c["net_opportunity"] is not None for c in r3.report.body["cards"])
+    # no approved strategy and nothing held: no trade size, so no net estimate (never a generic round trip)
+    assert all(c["net_opportunity"] is None and c["modeled_round_trip"] is None for c in r3.report.body["cards"])
     assert pipeline.verify_report(s, r3.report.report_id, r3.paths["json"]) == []
+    # the owner's flat profile (default) prices fees without any rule; tick/lot/settlement rules stay required
+    r4 = pipeline.run_daily(s, load_settings(home=tmp_path / "home", mode="real"), force_new_run=True)
+    assert r4.report.body["cost_model"]["profile_id"] == "owner-flat-egp2"
+    assert not any(f.startswith("COST_RULES_UNKNOWN") for f in r4.report.body["coverage"]["flags"])
     s.close()
 
 

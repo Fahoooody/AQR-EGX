@@ -11,7 +11,9 @@
   limited to ``available_cash`` (settled cash minus purchase obligations) including costs;
   sells are limited to shares held (no shorting). A remainder carries for ``carry_sessions``
   further calendar sessions, then expires (reported in ``rejections``).
-* Costs come from the RuleBook via ``RuleBook.order_costs``: the fills of one order are one broker
+* Costs come from ``params.cost_model`` (a fee profile, :mod:`egxlab.execution.fees`; the pipeline and
+  research runner pass the configured one, default ``owner-flat-egp2``: EGP 2 once per executed order ID)
+  or, when it is None, from the RuleBook via ``RuleBook.order_costs``. Either way the fills of one order are one broker
   order, so order-level fee components (e.g. a fixed brokerage per order) are charged once on the
   cumulative executed notional and each fill books only its incremental attribution; execution-level
   components are charged per fill. A remainder carried to a later session stays the same order unless
@@ -28,7 +30,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any, Callable, Literal, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Literal, Sequence
 
 import pandas as pd
 
@@ -36,6 +38,9 @@ from egxlab import contracts as C
 from egxlab.contracts import utcnow
 from egxlab.execution.rules import COST_RULES, LAB_SCOPE, OrderCostBreakdown, RuleBook, TradeContext, UnknownRule
 from egxlab.ledger.book import BookState
+
+if TYPE_CHECKING:
+    from egxlab.execution.fees import CostModel
 
 ZERO = Decimal(0)
 
@@ -73,6 +78,7 @@ class ReplayParams:
     context: TradeContext = LAB_SCOPE                               # rule applicability context
     context_for: Callable[[str], TradeContext] | None = None        # per-security context (overrides ``context``)
     carry_is_new_order: bool = False                                # True: each session's fill is its own broker order
+    cost_model: "CostModel | None" = None                           # fee profile; None -> RuleBook cost rules
 
 
 @dataclass
@@ -130,8 +136,9 @@ def simulate(orders: Sequence[Order], bars: pd.DataFrame, rulebook: RuleBook, bo
         return params.context_for(o.security_id) if params.context_for is not None else params.context
 
     def order_costs(o: Order, prior: list[tuple[Decimal, Decimal, date]], q: Decimal, price: Decimal, s: date) -> OrderCostBreakdown:
-        oc = rulebook.order_costs(o.side, [*prior, (q, price, s)], ctx_of(o), strict=params.strict,
-                                  required=params.required_cost_rules)
+        fees = params.cost_model if params.cost_model is not None else rulebook
+        oc = fees.order_costs(o.side, [*prior, (q, price, s)], ctx_of(o), strict=params.strict,
+                              required=params.required_cost_rules)
         placed = [x for x in oc.lines if x.kind == "placement"]
         if placed:
             raise UnknownRule(placed[0].rule_type, s, f"{placed[0].rule_id} charges at placement with a refund policy; "

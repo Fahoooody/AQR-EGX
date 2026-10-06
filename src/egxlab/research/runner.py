@@ -38,6 +38,7 @@ from scipy import stats as sps
 from egxlab import contracts as C
 from egxlab.contracts import content_hash, utcnow
 from egxlab.db.store import ReadOnlyStore, Store
+from egxlab.execution.fees import cost_model, get_profile, scale_rulebook_fees
 from egxlab.execution.replay import Order, ReplayParams, simulate
 from egxlab.execution.rules import LAB_SCOPE, RuleBook, TradeContext
 from egxlab.features.ops import evaluate
@@ -64,6 +65,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "n_folds": 4, "min_train": 60, "label_horizon": 1, "embargo": 0, "holdout_sessions": 0,
     "evaluate_holdout": False, "block_len": 10, "n_boot": 1000, "ci_level": 0.90, "cost_stress": 2.0,
     "periods_per_year": 252,
+    # modeled order fees (egxlab.execution.fees; default EGP 2 per executed order, other fees excluded); broker and
+    # plan matter only to a broker-schedule profile and come from the owner's settings, never guessed
+    "cost_profile": "owner-flat-egp2", "broker": None, "broker_plan": None,
 }
 
 
@@ -116,22 +120,9 @@ def _cutoff(s: date) -> datetime:
 
 
 def scaled_rulebook(rb: RuleBook, multiplier: float) -> RuleBook:
-    """Copy of ``rb`` with every money/rate term of COMMISSION / EXCHANGE_FEE / TAX (rate, side rates,
-    fixed, min, max) multiplied (cost stress); fee level and refund policy unchanged.
-    The stored rule versions are untouched; this is a local simulation assumption."""
-    m = Decimal(str(multiplier))
-    fee_keys = ("rate", "buy_rate", "sell_rate", "fixed", "min", "max")
-    keys = {C.RuleType.COMMISSION: fee_keys, C.RuleType.EXCHANGE_FEE: fee_keys, C.RuleType.TAX: fee_keys}
-    out = []
-    for r in rb.rules:
-        if r.rule_type in keys:
-            v = dict(r.value)
-            for k in keys[r.rule_type]:
-                if k in v and v[k] is not None:
-                    v[k] = str(Decimal(str(v[k])) * m)
-            r = r.model_copy(update={"value": v, "rule_id": f"{r.rule_id}*x{multiplier}"})
-        out.append(r)
-    return RuleBook(out, allow_origins=rb.allow_origins)
+    """Copy of ``rb`` with every money/rate term of COMMISSION / EXCHANGE_FEE / TAX multiplied (cost stress);
+    see :func:`egxlab.execution.fees.scale_rulebook_fees`."""
+    return scale_rulebook_fees(rb, multiplier)
 
 
 def _sharpe(r: np.ndarray) -> float | None:
@@ -181,6 +172,7 @@ class _Context:
         self.marks = self.closes.ffill()                       # marking only: last known close
         rules = [r for r in store_ro.query(C.MarketRuleVersion)]
         self.rulebook = RuleBook(rules, allow_origins=frozenset(C.Origin(o) for o in cfg["allow_rule_origins"]))
+        self.cost_model = cost_model(cfg["cost_profile"], self.rulebook)
         self.actions = [a for a in store_ro.query(C.CorporateAction) if a.origin == self.origin]
         self._xs: dict[tuple[date, int], tuple[pd.Series, pd.Series, pd.Series]] = {}
         self._uni: dict[date, list[str]] = {}
@@ -191,7 +183,8 @@ class _Context:
         key = (security_id, s)
         if key not in self._tctx:
             v = master.version_on(self.store, security_id, s)
-            self._tctx[key] = LAB_SCOPE.with_(currency=v.currency if v is not None else None)
+            self._tctx[key] = LAB_SCOPE.with_(currency=v.currency if v is not None else None,
+                                              broker=self.cfg.get("broker"), plan=self.cfg.get("broker_plan"))
         return self._tctx[key]
 
     def data_hash(self, end: date) -> str:
@@ -230,14 +223,15 @@ def simulate_variant(ctx: _Context, p: dict[str, Any], end: date, cost_multiplie
     s0 = max(ctx.lookback, p["liq_window"] - 1)
     if s0 >= len(cal) - 2:
         raise ValueError("not enough sessions after the factor/liquidity warm-up")
-    rb = ctx.rulebook if cost_multiplier == 1.0 else scaled_rulebook(ctx.rulebook, cost_multiplier)
+    fees = ctx.cost_model if cost_multiplier == 1.0 else ctx.cost_model.scaled(cost_multiplier)
+    rb = ctx.rulebook
     policy = SettlementPolicy.from_rulebook(rb, cal)
     bars = ctx.bars[ctx.bars["session"] <= end]
     vol = bars.pivot(index="session", columns="security_id", values="volume")
     params = ReplayParams(account_id=ACCOUNT, price_basis=p["price_basis"], max_wait_sessions=min(5, p["rebalance"]),
                           carry_sessions=0, strict=True,
                           required_cost_rules=tuple(C.RuleType(x) for x in ctx.cfg["required_cost_rules"]),
-                          origin=ctx.origin, recorded_at=_cutoff(cal[s0]))
+                          origin=ctx.origin, recorded_at=_cutoff(cal[s0]), cost_model=fees)
     dep = C.LedgerEvent(event_id=f"paper:{ACCOUNT}:deposit", lane=C.Lane.PAPER, account_id=ACCOUNT,
                         event_type=C.LedgerEventType.CASH_DEPOSIT, event_date=cal[s0], recorded_at=_cutoff(cal[s0]),
                         amount=Decimal(str(ctx.cfg["initial_cash"])), origin=ctx.origin, entered_by="system:research")
@@ -352,6 +346,7 @@ def run_hypothesis(store_ro: Store, writer: Store, hypothesis: C.Hypothesis, *, 
     origin = C.Origin(cfg["origin"])
     pit = {"knowledge": cfg["knowledge"], "decision_cutoff": "23:59:59 Africa/Cairo of the rebalance session",
            "fills": "next eligible session (execution.replay)",
+           "cost_model": get_profile(cfg["cost_profile"]).describe(),
            "labelled_retrospective": cfg["knowledge"] == "available"}
     common = dict(code_revision=code_revision, seed=seed, origin=origin)
     ctx_box: dict[str, Any] = {"data_hash": "unavailable", "rules": [], "universe": "unavailable"}

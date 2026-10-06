@@ -34,6 +34,7 @@ from egxlab.agents.roles import analyse_news, write_narrative
 from egxlab.config import Settings
 from egxlab.contracts import canonical_json, content_hash, utcnow
 from egxlab.db.store import Store
+from egxlab.execution.fees import cost_model_for, round_trip
 from egxlab.execution.rules import LAB_SCOPE, RuleBook, TradeContext, UnknownRule
 from egxlab.features.baseline import baseline_feature_set
 from egxlab.features.ops import evaluate
@@ -182,6 +183,7 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
     universe = guarded("universe", lambda: [sid for sid in master.universe(store, as_of)
                                             if (v := master.version_on(store, sid, as_of)) is not None and v.origin in allowed], []) or []
     rb = rulebook_for(store, mode)
+    fee_model = cost_model_for(settings, rb)       # modeled order fees (default: EGP 2 per executed order)
     settlement = SettlementPolicy.from_rulebook(rb, calendar)
 
     # ---- ledger (actual lane) -----------------------------------------------------------------
@@ -337,7 +339,7 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
 
     def cost(side: str, sec: str, q: Decimal, px: Decimal) -> Decimal | None:
         try:
-            return rb.costs(side, q, px, as_of, ctx_for(sec)).total
+            return fee_model.costs(side, q, px, as_of, ctx_for(sec)).total
         except UnknownRule:
             return None
 
@@ -355,17 +357,28 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
     paper = None
     if approval is not None and targets is not None:
         paper = guarded("paper", lambda: paper_step(store, settings, approval, rb, settlement, bars, calendar, as_of, issued_at,
-                                                    targets, prices, adv_sh, profile, origin, lot, cost, context_for=ctx_for), None)
+                                                    targets, prices, adv_sh, profile, origin, lot, cost, context_for=ctx_for,
+                                                    cost_model=fee_model), None)
 
+    # Modeled fees are per security at its own trade size (never a generic round trip): can the profile price an
+    # order for each security's context at all? (The flat owner profile needs no rules; rule profiles may block.)
     try:
-        # one indicative single-execution round trip (1,000 x 10.00); currency only when the universe shares one
-        ccys = {ctx_for(s).currency for s in secs}
-        rt_ctx = LAB_SCOPE.with_(currency=ccys.pop() if len(ccys) == 1 else None)
-        rt_cost = float((rb.costs("BUY", Decimal(1000), Decimal(10), as_of, rt_ctx).total
-                         + rb.costs("SELL", Decimal(1000), Decimal(10), as_of, rt_ctx).total) / Decimal(10000))
+        for cx in [ctx_for(s) for s in secs] or [LAB_SCOPE]:
+            fee_model.costs("BUY", Decimal(1), Decimal(1), as_of, cx)
     except UnknownRule as e:
-        rt_cost = None
         flags.append(f"COST_RULES_UNKNOWN: {e}")
+
+    def modeled_round_trip(sec: str, q: Decimal | None) -> dict[str, Any] | None:
+        """Buy then sell ``q`` shares at the last verified price as two single-execution orders under the fee profile."""
+        px = prices.get(sec)
+        if q is None or q <= 0 or px is None or px <= 0:
+            return None
+        try:
+            fees, notional = round_trip(fee_model, q, px, as_of, ctx_for(sec))
+        except UnknownRule:
+            return None
+        return {"quantity": str(q), "price": _f(px), "notional": str(notional), "orders": 2, "fees": str(fees),
+                "rate": float(fees / notional)}
 
     # ---- news / AI ---------------------------------------------------------------------------
     budget = RunBudget.from_config(settings.ai)
@@ -403,12 +416,14 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
                                events=events, data_flags=dq, origin=origin)
         risks.append(risk)
         fc_p = forecasts.get(sid, {}).get(settings.primary_horizon)
-        d = decide(held_shares=held.get(sid, Decimal(0)), in_target=None if targets is None else sid in targets,
-                   target_qty=tgt_qty.get(sid), forecast=fc_p, risk=risk, confidence=confidence, profile=profile,
-                   round_trip_cost_rate=rt_cost, coverage_flags=st["flags"], strategy_label=strategy_label,
+        cur, tq = held.get(sid, Decimal(0)), tgt_qty.get(sid)
+        # size: the proposed change, else the held position; no size -> no net estimate
+        rt = modeled_round_trip(sid, abs(tq - cur) if tq is not None and tq != cur else (cur if cur > 0 else None))
+        d = decide(held_shares=cur, in_target=None if targets is None else sid in targets,
+                   target_qty=tq, forecast=fc_p, risk=risk, confidence=confidence, profile=profile,
+                   round_trip_cost_rate=None if rt is None else rt["rate"], coverage_flags=st["flags"], strategy_label=strategy_label,
                    stale_after=settings.stale_after_sessions, events=events)
         qchg = None
-        cur = held.get(sid, Decimal(0))
         if d.action == C.Action.REDUCE and d.reason.startswith("risk veto") and st["price"] and equity:
             cap_qty = lot(sid, (profile.max_weight_per_name * equity / st["price"]).quantize(Decimal(1), rounding=ROUND_DOWN))
             qchg = min(cap_qty - cur, Decimal(0)) if cap_qty or cur else None
@@ -439,7 +454,8 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
                                    "q95": fc.quantiles.get("q95"), "interval_label": fc.interval_label,
                                    "abstain_reason": fc.abstain_reason, "target": fc.target.value,
                                    "anchor_price": _f(fc.anchor_price)} for h, fc in forecasts.get(sid, {}).items()},
-            "gross_opportunity": d.gross, "net_opportunity": d.net, "confidence": rec.forecast_confidence,
+            "gross_opportunity": d.gross, "net_opportunity": d.net, "net_basis": fee_model.profile.result_basis,
+            "modeled_round_trip": rt, "confidence": rec.forecast_confidence,
             "risk": {"assessment_id": risk.assessment_id, "level": risk.risk_level, "volatility_ann": risk.volatility_ann,
                      "downside_q05_20d": risk.downside_q05_20d, "days_to_exit": risk.liquidity_days_to_exit,
                      "concentration": risk.concentration_weight, "vetoes": risk.vetoes, "events": risk.event_exposure},
@@ -478,6 +494,7 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
                  "positions": {k: _f(v) for k, v in held.items()}, "warnings": book.warnings + book.errors + book.unknowns,
                  "ledger_events": len(ledger_events), "chain_ok": chain_ok},
         "proposal": None if proposal is None else proposal.model_dump(mode="json"),
+        "cost_model": fee_model.profile.describe(),
         "paper": paper, "clock": knowledge,
         "cards": cards,
         "ai_usage": budget.summary(),
@@ -595,7 +612,8 @@ PAPER_CAPITAL = Decimal("1000000")
 
 def paper_step(store: Store, settings: Settings, approval: Any, rb: RuleBook, settlement: SettlementPolicy, bars: pd.DataFrame,
                calendar: list[date], as_of: date, issued_at: datetime, targets: list[str], prices: dict[str, Decimal],
-               adv_sh: dict[str, float], profile: C.RiskProfile, origin: C.Origin, lot, cost, context_for=None) -> dict[str, Any]:
+               adv_sh: dict[str, float], profile: C.RiskProfile, origin: C.Origin, lot, cost, context_for=None,
+               cost_model=None) -> dict[str, Any]:
     """Forward paper portfolio for the approved strategy: proposals issued at t fill only at later eligible sessions."""
     from egxlab.execution.replay import Order, ReplayParams, simulate
 
@@ -626,7 +644,7 @@ def paper_step(store: Store, settings: Settings, approval: Any, rb: RuleBook, se
             window = bars[(bars["session"] > last.as_of_session) & (bars["session"] <= as_of)]
             res = simulate(orders, pd.concat([bars[bars["session"] == last.as_of_session], window]), rb, start_book,
                            ReplayParams(account_id=account, origin=origin, recorded_at=issued_at, max_wait_sessions=5,
-                                        context_for=context_for))
+                                        context_for=context_for, cost_model=cost_model))
             new = [f.model_copy(update={"reference_id": f.reference_id or None}) for f in res.fills]
             filled = writer.append_many(new)
             rejected = [f"{o.security_id}: {why}" for o, why in res.rejections]

@@ -26,6 +26,13 @@ UNVERIFIED research twin of a VERIFIED row) are set aside; if none is usable -> 
 or more specific unverified version is never bypassed by falling back to an older/generic one); two or
 more usable versions -> ``AmbiguousRule``.
 
+Mandatory obligations (``required`` of ``order_costs`` / ``costs`` / ``reconcile``): a ``"TYPE:component"``
+entry (either spelling of an aliased component) must resolve to exactly one applicable, usable version;
+an absent row, a row for another scope, an unusable or ambiguous one -> ``UnknownRule`` in strict mode,
+listed in ``unknown`` (costed at zero, never silently) otherwise. An exemption is an explicit, evidenced
+zero-rate version, never an absent row. A bare rule type only requires the components that have rows,
+so a caller with a complete schedule passes its fee profile's obligation list (egxlab.execution.fees).
+
 Rule value conventions (``MarketRuleVersion.value``)
 ---------------------------------------------------
 * SETTLEMENT_LAG_SESSIONS: ``{"sessions": 2}``  (trade session + N sessions of the calendar)
