@@ -48,7 +48,7 @@ function Get-ScheduledTask { param([string]$TaskName, $ErrorAction)
         Step-Task $TaskName
         $s = $global:Tasks[$TaskName].State
         [void]$global:Calls.Add("Get:$TaskName state=$s")
-        return [pscustomobject]@{ TaskName = $TaskName; State = $s } }
+        return [pscustomobject]@{ TaskName = $TaskName; State = $s; Description = $global:Tasks[$TaskName]['Description'] } }
     [void]$global:Calls.Add("Get:$TaskName missing")
     if ($ErrorAction -eq 'Stop') { throw "task not found: $TaskName" }
     return $null }
@@ -65,7 +65,7 @@ function Register-ScheduledTask { param($TaskName, $Action, $Trigger, $Descripti
     if ($global:Tasks.ContainsKey($TaskName)) { throw "exists" }
     $log = [regex]::Match($Action.Argument, '-LogPath "([^"]+)"').Groups[1].Value
     $global:Tasks[$TaskName] = @{ State = 'Ready'; Result = 267011; LastRunTime = [datetime]'1999-11-30'; Runs = 0; Phase = 'idle'; Countdown = 0
-                                  Cfg = $null; Guid = $null; LogPath = $log } }
+                                  Cfg = $null; Guid = $null; LogPath = $log; Description = $Description } }
 function Start-ScheduledTask { param($TaskName, $ErrorAction)
     $t = $global:Tasks[$TaskName]; $t.Runs++
     [void]$global:Calls.Add("Start:$TaskName")
@@ -81,6 +81,15 @@ function Unregister-ScheduledTask { param($TaskName, $Confirm, $ErrorAction)
     [void]$global:Calls.Add("Unregister:$TaskName"); $global:Tasks.Remove($TaskName) }
 
 . (Join-Path $PSScriptRoot "..\..\scripts\lib\EgxScheduler.ps1")
+# Process stubs (defined AFTER the library so they override it): $global:Procs = marked processes of the run.
+$global:Procs = @()
+function Get-EgxMarkedProcesses { param([string]$Marker)
+    [void]$global:Calls.Add("Procs:$(@($global:Procs).Count)")
+    return @($global:Procs | Where-Object { $Marker -and $_['command_line'] -like "*$Marker*" }) }
+function Stop-EgxMarkedProcess { param([int]$Id)
+    [void]$global:Calls.Add("Kill:$Id")
+    if ($global:Scenario['unkillable']) { throw "Access is denied" }
+    $global:Procs = @($global:Procs | Where-Object { $_['pid'] -ne $Id }) }
 $uv = Join-Path $PSScriptRoot "stub_uv.ps1"
 $env:STUB_UV_LOG = Join-Path $Work "uv.log"
 $wrapperScript = Join-Path $PSScriptRoot "..\..\scripts\lib\egx_scheduled_invocation.ps1"
@@ -97,9 +106,15 @@ $scenarios = [ordered]@{
     reused_invocation  = @{ reuse_guid = $true; verify = 0 }
     register_denied    = @{ register_throws = $true; verify = 0 }
     name_collision     = @{ verify = 0; preexisting = 'EGXQuantLabSelfTest-taken' }
+    orphan_process     = @{ runs = @(@{ run_polls = -1 }); stop_polls = 1; verify = 0; procs = 2 }    # task stops, children survive -> killed
+    unkillable_process = @{ runs = @(@{ run_polls = -1 }); stop_polls = 1; verify = 0; procs = 1; unkillable = $true }
 }
 foreach ($k in $scenarios.Keys) {
     $global:Tasks = @{}; $global:Calls.Clear(); $global:Scenario = $scenarios[$k]; $global:LastAction = $null; $global:StaleSnapshots = 0
+    $home_ = Join-Path $Work "scheduled_task_home"
+    $global:Procs = @(1..([int]$global:Scenario['procs']) | Where-Object { $_ -gt 0 } | ForEach-Object {
+        @{ pid = 4000 + $_; name = "python.exe"; command_line = "python -m egxlab --home $home_ scheduled" } })
+    $own = Join-Path $Work "ownership_$k.json"; Remove-Item -LiteralPath $own -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath (Join-Path $Work "scheduled_invocations.jsonl") -ErrorAction SilentlyContinue
     $env:STUB_VERIFY_EXIT = "$($global:Scenario['verify'])"; $env:STUB_DEMO_EXIT = "0"
     $nf = { New-EgxSelfTestTaskName }
@@ -107,7 +122,8 @@ foreach ($k in $scenarios.Keys) {
         $global:Tasks[$global:Scenario['preexisting']] = @{ State = 'Ready'; Result = 0; Runs = 0; Phase = 'idle'; Owner = 'someone-else' }
         $n = $global:Scenario['preexisting']; $nf = [scriptblock]::Create("'$n'")
     }
-    $r = Invoke-EgxSchedulerTest -Repo $Work -Work $Work -UvPath $uv -TimeoutSec 1 -PollSec 0.1 -StopTimeoutSec 1 -NameFactory $nf
+    $r = Invoke-EgxSchedulerTest -Repo $Work -Work $Work -UvPath $uv -TimeoutSec 1 -PollSec 0.1 -StopTimeoutSec 1 -NameFactory $nf -OwnershipPath $own
+    $ownRec = $null; if (Test-Path $own) { $ownRec = Get-Content -LiteralPath $own -Raw | ConvertFrom-Json }
     $logLines = @(); $lp = Join-Path $Work "scheduled_invocations.jsonl"
     if (Test-Path $lp) { $logLines = @(Get-Content -LiteralPath $lp) }
     [pscustomobject]@{ scenario = $k; status = $r['status']; problems = @($r['problems']); task_name = $r['task_name']; unregistered = $r['unregistered']
@@ -115,7 +131,8 @@ foreach ($k in $scenarios.Keys) {
                        stale_snapshots = $global:StaleSnapshots; log_lines = $logLines
                        action_execute = if ($global:LastAction) { $global:LastAction.Execute } else { $null }
                        action_argument = if ($global:LastAction) { $global:LastAction.Argument } else { $null }
-                       calls = @($global:Calls); remaining_tasks = @($global:Tasks.Keys) } | ConvertTo-Json -Compress -Depth 6
+                       calls = @($global:Calls); remaining_tasks = @($global:Tasks.Keys); cleanup = $r['cleanup']; ownership = $ownRec
+                       remaining_procs = @($global:Procs | ForEach-Object { $_['pid'] }) } | ConvertTo-Json -Compress -Depth 8
 }
 
 # --- Why the old logic was wrong: it accepted the previous run's LastTaskResult=0 before the new invocation began. ---

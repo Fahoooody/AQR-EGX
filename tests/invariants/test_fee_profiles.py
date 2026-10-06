@@ -6,6 +6,7 @@ settlement 2 sessions); under the flat profile their cost rules are not used, ev
 """
 from __future__ import annotations
 
+from datetime import date as d_
 from decimal import Decimal as Dec
 
 import pytest
@@ -203,3 +204,35 @@ def test_usd_quoted_security_is_flagged_alone_not_report_wide(tmp_path):
     assert not any(f.startswith("COST_RULES_UNKNOWN") for f in body["coverage"]["flags"])
     flagged = {c["ticker"]: [f for f in c["coverage_flags"] if f.startswith("FEES_NOT_MODELED")] for c in body["cards"]}
     assert flagged["TSTA"] == [] and len(flagged["TSTU"]) == 1 and "USD" in flagged["TSTU"][0]
+
+
+@pytest.mark.parametrize("broker", ["thndr", None], ids=["broker-configured", "broker-unset"])
+def test_broker_schedule_profile_uses_owner_settings_in_the_report_check(tmp_path, broker):
+    """Optional ``egx-broker-schedule`` profile in real mode with a complete synthetic VERIFIED schedule (REAL origin,
+    sha256 evidence; test values, not real tariffs). The applicability check must use the owner's broker/plan settings:
+    configured -> fees known (no COST_RULES_UNKNOWN, no FEES_NOT_MODELED); broker unset -> the broker-scoped brokerage
+    rule cannot apply -> blocked report-wide."""
+    from egxlab.ingest.csv_import import import_csv
+    from tests.invariants.test_real_mode_csv_route import _sessions, _write
+    from tests.unit.test_fee_schedule_gates import schedule
+
+    st = load_settings(home=tmp_path / "home", mode="real", cost_profile="egx-broker-schedule", broker=broker,
+                       broker_plan="standard" if broker else None)
+    s = Store.open(st.db_path)
+    hdr = "security_id,valid_from,valid_to,ticker,isin,name_en,name_ar,issuer_id,sector,currency,status,aliases"
+    import_csv(s, _write(tmp_path / "securities.csv", hdr, ["T1,2026-01-01,,TSTA,,Test Alpha,,I1,Banks,EGP,LISTED,"], "securities"))
+    rows = [f"TSTA,{d.isoformat()},20,20,20,20,100000,,50,EGP,EGP," for d in _sessions(30)]
+    import_csv(s, _write(tmp_path / "prices.csv", "security_ref,date,open,high,low,close,volume,value_traded,trades,currency,unit,published_at",
+                         rows, "prices"))
+    with s.tx():
+        for r in schedule(real=True).rules:
+            s.put(r.model_copy(update={"effective_from": d_(2020, 1, 1)}))
+    body = pipeline.run_daily(s, st).report.body
+    s.close()
+    assert body["cost_model"]["profile_id"] == "egx-broker-schedule"
+    blocked = [f for f in body["coverage"]["flags"] if f.startswith("COST_RULES_UNKNOWN")]
+    card_flags = [f for c in body["cards"] for f in c["coverage_flags"] if f.startswith("FEES_NOT_MODELED")]
+    if broker:
+        assert blocked == [] and card_flags == []
+    else:
+        assert len(blocked) == 1 and "broker" in blocked[0]

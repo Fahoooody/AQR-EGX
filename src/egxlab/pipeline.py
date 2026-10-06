@@ -360,19 +360,22 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
                                                     targets, prices, adv_sh, profile, origin, lot, cost, context_for=ctx_for,
                                                     cost_model=fee_model), None)
 
-    # Modeled fees are per security at its own trade size (never a generic round trip). Can the profile price an order
-    # in the lab scope at all (report-wide flag), and for each security's own context (that security's flag; e.g. a
-    # USD-quoted line under the EGP-denominated owner profile)? The flat owner profile needs no rules; rule profiles may block.
-    try:
-        fee_model.costs("BUY", Decimal(1), Decimal(1), as_of, LAB_SCOPE)
-    except UnknownRule as e:
-        flags.append(f"COST_RULES_UNKNOWN: {e}")
+    # Modeled fees are per security at its own trade size (never a generic round trip). Can the profile price an order in
+    # each security's own context (lab scope + its currency + the owner's broker/plan settings)? A security it cannot price
+    # gets its own FEES_NOT_MODELED flag (e.g. a USD-quoted line under the EGP-denominated owner profile); the report-wide
+    # COST_RULES_UNKNOWN flag means the profile prices none of them (or, with no securities, not even the settings context).
+    # The flat owner profile needs no rules; rule profiles may block.
+    fee_errors: dict[str, UnknownRule] = {}
+    for cx_key, cx in ([(s, ctx_for(s)) for s in secs] or [(None, trade_context(store, None, as_of, settings))]):
+        try:
+            fee_model.costs("BUY", Decimal(1), Decimal(1), as_of, cx)
+        except UnknownRule as e:
+            fee_errors[cx_key or ""] = e
+    if fee_errors and len(fee_errors) == max(len(secs), 1):
+        flags.append(f"COST_RULES_UNKNOWN: {next(iter(fee_errors.values()))}")
     else:
-        for sec in secs:
-            try:
-                fee_model.costs("BUY", Decimal(1), Decimal(1), as_of, ctx_for(sec))
-            except UnknownRule as e:
-                state[sec]["flags"].append(f"FEES_NOT_MODELED: {e}")
+        for sec, e in fee_errors.items():
+            state[sec]["flags"].append(f"FEES_NOT_MODELED: {e}")
 
     def modeled_round_trip(sec: str, q: Decimal | None) -> dict[str, Any] | None:
         """Buy then sell ``q`` shares at the last verified price as two single-execution orders under the fee profile."""

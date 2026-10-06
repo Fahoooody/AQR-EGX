@@ -1,7 +1,9 @@
 # EGX Quant Lab - Windows verification. From the repository root:
 #   powershell -ExecutionPolicy Bypass -File scripts\windows_verify.ps1 -TestScheduler
 # Writes data\verification\selfcheck_windows_<timestamp>.json. Exit code 0 only when every required check passed.
-param([switch]$TestScheduler, [int]$SchedulerTimeoutSec = 600)
+# -OwnershipFile: where the scheduler test persists its ownership record (task name, owner tag, process marker) BEFORE
+# registering, so a parent (scripts\windows_pilot.ps1) can recover and clean up this run's task even if this script is killed.
+param([switch]$TestScheduler, [int]$SchedulerTimeoutSec = 600, [string]$OwnershipFile = "")
 $ErrorActionPreference = "Stop"
 $repo = Split-Path -Parent $PSScriptRoot
 Set-Location $repo
@@ -26,7 +28,9 @@ if (-not (Test-Path $out)) { throw "self-check wrote no evidence file" }
 $ev = Get-Content $out -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($TestScheduler) {
     Write-Host "3/3 Task Scheduler: unique temporary task -> 2 explicitly started, individually identified invocations of the real 'scheduled' command -> verify report -> idempotent rerun -> stop if hung -> remove task"
-    $sched = Invoke-EgxSchedulerTest -Repo $repo -Work $work -UvPath $uv -TimeoutSec $SchedulerTimeoutSec
+    if (-not $OwnershipFile) { $OwnershipFile = Join-Path $work "scheduler_ownership.json" }
+    Write-Host "ownership: $OwnershipFile"
+    $sched = Invoke-EgxSchedulerTest -Repo $repo -Work $work -UvPath $uv -TimeoutSec $SchedulerTimeoutSec -OwnershipPath $OwnershipFile
     if ($sched.status -ne "PASS") { $failures += "scheduler: " + ($sched.problems -join "; ") }
 } else {
     $sched = [ordered]@{ status = "SKIPPED"; problems = @("re-run with -TestScheduler") }

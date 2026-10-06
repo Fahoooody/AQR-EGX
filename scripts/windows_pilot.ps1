@@ -3,7 +3,8 @@
 # Produces ONE evidence bundle (data\verification\pilot_<timestamp>\ plus a .zip next to it) to send back.
 # Steps (each recorded in summary.json with status PASS/FAIL/SKIPPED, duration, exit code, message):
 #   environment (git commit, clean/dirty tree, OS, PowerShell and uv versions); verify (windows_verify.ps1 -TestScheduler, evidence JSON
-#   captured); scheduler (from that evidence; SKIPPED with -SkipScheduler); pilot_inputs (path, size, sha256 of every PilotDir file);
+#   captured); scheduler (from that evidence; SKIPPED with -SkipScheduler); scheduler_cleanup (always, from the ownership record:
+#   stops and removes ONLY this run's temporary task and its processes, confirms execution stopped, FAIL + recovery otherwise); pilot_inputs (path, size, sha256 of every PilotDir file);
 #   pilot_report (scripts\real_sample\run_pilot_report.py); rule_evidence (only with -CollectRuleEvidence: uv run egxlab rules verify-public
 #   --live; FAIL on HTTP 401/403/429, never prompts for credentials); bundle (summary.json, logs, manifests, zip).
 # It never touches your data home: the data pilot report runs in a NEW temporary throwaway home created by
@@ -21,7 +22,9 @@ param(
     [string]$UvPath = "",
     [string]$GitPath = "",
     [string]$VerifyScript = "",
-    [string]$OutRoot = ""
+    [string]$OutRoot = "",
+    [int]$VerifyTimeoutSec = 0,          # 0 = derived from -TimeoutSec (see below); tests set it small
+    [string]$SchedulerLib = ""           # test hook: a library that dot-sources scripts\lib\EgxScheduler.ps1 and stubs the cmdlets
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
@@ -29,6 +32,13 @@ $ErrorActionPreference = "Stop"
 $repo = Split-Path -Parent $PSScriptRoot
 if (-not $VerifyScript) { $VerifyScript = Join-Path $PSScriptRoot "windows_verify.ps1" }
 if (-not $OutRoot) { $OutRoot = Join-Path $repo "data\verification" }
+if (-not $SchedulerLib) { $SchedulerLib = Join-Path $PSScriptRoot "lib\EgxScheduler.ps1" }
+. $SchedulerLib                          # Read-EgxOwnershipRecord / Invoke-EgxOwnedTaskCleanup for scheduler recovery
+# Outer deadline for windows_verify.ps1. It must exceed the scheduler's own worst case so the verifier's finally normally runs:
+# uv sync + self-check (budget TimeoutSec) + demo home + 2 runs x (start wait + completion wait, each TimeoutSec) + 2 report
+# checks + stop/process confirmation. If it still expires, the verifier tree is killed and the scheduler_cleanup step below
+# recovers this run's task from the ownership record.
+if ($VerifyTimeoutSec -le 0) { $VerifyTimeoutSec = 6 * $TimeoutSec + 300 }
 $script:IsWin = ($env:OS -eq "Windows_NT")
 $script:HostExe = (Get-Process -Id $PID).Path          # run .ps1 helpers with the same PowerShell that runs this script
 $stamp = Get-Date -Format "yyyyMMddTHHmmss"
@@ -107,6 +117,7 @@ function Get-Tail { param([string]$Text, [int]$Lines = 8)
     $l = @(("$Text" -split "`r?`n") | Where-Object { $_.Trim() }); if ($l.Count -le $Lines) { return ($l -join " | ") }; return (($l | Select-Object -Last $Lines) -join " | ") }
 
 $bundle = Join-Path $OutRoot "pilot_$stamp"
+$script:OwnershipFile = Join-Path $bundle "scheduler_ownership.json"
 $zipPath = "$bundle.zip"
 $logDir = Join-Path $bundle "logs"
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
@@ -145,8 +156,8 @@ Invoke-Step "environment" $true {
 # ---------------------------------------------------------------- 2. windows_verify (+ scheduler)
 Invoke-Step "verify" $true {
     if (-not (Test-Path -LiteralPath $VerifyScript)) { throw "verify script not found: $VerifyScript" }
-    $a = @(); if (-not $SkipScheduler) { $a += @("-TestScheduler", "-SchedulerTimeoutSec", "$TimeoutSec") }
-    $res = Invoke-Captured -File $VerifyScript -Arguments $a -Timeout ($TimeoutSec * 3)
+    $a = @(); if (-not $SkipScheduler) { $a += @("-TestScheduler", "-SchedulerTimeoutSec", "$TimeoutSec", "-OwnershipFile", $script:OwnershipFile) }
+    $res = Invoke-Captured -File $VerifyScript -Arguments $a -Timeout $VerifyTimeoutSec
     Save-Log "windows_verify" $res
     $evPath = $null; $verdict = $null
     foreach ($line in ("$($res.stdout)" -split "`r?`n")) {
@@ -169,7 +180,7 @@ Invoke-Step "verify" $true {
     }
     $script:VerifyEvidenceSummary = @{ scheduler_status = $schedStatus; evidence_copied = ($null -ne $copied) }
     $details = [ordered]@{ evidence_path = $evPath; evidence_in_bundle = $copied; windows_verdict = $verdict; ran_scheduler_test = (-not $SkipScheduler); log_tail = (Get-Tail $res.stdout 4) }
-    if ($res.timed_out) { return @{ status = "FAIL"; exit_code = $null; message = "windows_verify.ps1 timed out after $($TimeoutSec * 3) s and was killed"; details = $details } }
+    if ($res.timed_out) { return @{ status = "FAIL"; exit_code = $null; message = "windows_verify.ps1 timed out after $VerifyTimeoutSec s and was killed (scheduler_cleanup recovers its task)"; details = $details } }
     $code = [int]$res.exit_code
     if ($code -eq 0) { return @{ status = "PASS"; exit_code = $code; message = "verdict $verdict"; details = $details } }
     if ($code -eq 2) {
@@ -183,6 +194,23 @@ Invoke-Step "scheduler" $true {
     if ($s -eq "PASS") { return @{ status = "PASS"; message = "scheduler status PASS in verify evidence" } }
     if ($s) { return @{ status = "FAIL"; message = "scheduler status $s in verify evidence" } }
     return @{ status = "FAIL"; message = "no scheduler result in the verify evidence" }
+}
+# Always runs after verify (also when it was killed): cleans up only the task and processes named in the ownership record.
+Invoke-Step "scheduler_cleanup" $true {
+    if ($SkipScheduler) { return @{ status = "SKIPPED"; message = "-SkipScheduler: no temporary task was requested" } }
+    $rec = Read-EgxOwnershipRecord -Path $script:OwnershipFile
+    if ($null -eq $rec) { return @{ status = "PASS"; message = "no ownership record: the verifier registered no task"; details = @{ ownership_file = $null } } }
+    $d = [ordered]@{ ownership_file = "scheduler_ownership.json"; task_name = $rec['task_name']; state_reported_by_verifier = $rec['state'] }
+    # Re-checked even when the verifier reported "removed": confirmation is by observation, not by the verifier's word.
+    $c = Invoke-EgxOwnedTaskCleanup -Record $rec -ForceStop -StopTimeoutSec 30 -PollSec 1
+    $d['cleanup'] = $c
+    $rec['state'] = if ($c['status'] -eq "PASS") { "removed" } else { "cleanup_incomplete" }
+    $rec['parent_cleanup'] = $c
+    try { Save-EgxOwnershipRecord -Path $script:OwnershipFile -Record $rec } catch { }
+    if ($c['status'] -eq "PASS") {
+        $what = if ($c['task_found']) { "task found and removed" } else { "task already removed" }
+        return @{ status = "PASS"; message = "$($rec['task_name']): $what; execution confirmed stopped ($(@($c['processes_stopped']).Count) leftover process(es) stopped)"; details = $d } }
+    return @{ status = "FAIL"; message = "$($rec['task_name']): " + ($c['problems'] -join "; ") + ". Recovery: " + ($c['recovery'] -join " ; "); details = $d }
 }
 
 # ---------------------------------------------------------------- 3. data pilot: inputs check + manifest, then report

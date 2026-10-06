@@ -45,7 +45,8 @@ def test_pass_path_exit_0_and_every_step_recorded(results):
     s = summary(r)
     assert s["verdict"] == "PASS" and s["exit_code"] == 0 and s["failures"] == [] and s["skipped"] == []
     st = steps(r)
-    assert [x["name"] for x in s["steps"]] == ["environment", "verify", "scheduler", "pilot_inputs", "pilot_report", "rule_evidence", "bundle"]
+    assert [x["name"] for x in s["steps"]] == ["environment", "verify", "scheduler", "scheduler_cleanup", "pilot_inputs", "pilot_report",
+                                                 "rule_evidence", "bundle"]
     assert all(x["status"] == "PASS" for x in st.values())
     for x in st.values():
         assert {"status", "duration_sec", "exit_code", "message", "started_at"} <= set(x)
@@ -194,7 +195,44 @@ def test_same_scenarios_pass_under_windows_powershell_5_1(tmp_path):
     assert p.returncode == 0, p.stderr[-2000:]
     rows = {r["scenario"]: r for r in (json.loads(x) for x in p.stdout.splitlines() if x.startswith("{"))}
     expected = {"pass": 0, "pass_no_rules": 0, "skip_scheduler": 2, "verify_fails": 1, "missing_dir": 1,
-                "rules_403": 1, "rules_429": 1, "report_fails": 1, "dirty_tree": 0}
+                "rules_403": 1, "rules_429": 1, "report_fails": 1, "dirty_tree": 0,
+                "outer_timeout": 1, "outer_timeout_unkillable": 1, "outer_timeout_foreign": 1}
     assert {k: v["exit"] for k, v in rows.items()} == expected, rows["pass"]["stdout"]
     s = summary(rows["pass"])
     assert s["environment"]["powershell_edition"] == "Desktop" and s["environment"]["powershell_version"].startswith("5.1")
+
+
+
+def test_outer_timeout_after_task_registration_is_recovered_by_the_parent(results):
+    """The verifier registered its task, then hung and was killed by the pilot's outer deadline before any finally ran.
+    The pilot recovers ONLY that task from the ownership record: stop the task, stop its leftover process, confirm both
+    stopped, then unregister. The verify step itself still FAILs (timed out), so the run is FAIL, exit 1."""
+    r = results["outer_timeout"]
+    assert r["exit"] == 1, r["stdout"]
+    st = steps(r)
+    assert st["verify"]["status"] == "FAIL" and "timed out after 8 s and was killed" in st["verify"]["message"]
+    c = st["scheduler_cleanup"]
+    assert c["status"] == "PASS" and "execution confirmed stopped" in c["message"]
+    cl = c["details"]["cleanup"]
+    assert cl["owner_verified"] and cl["execution_stopped"] and cl["unregistered"] and cl["processes_stopped"] == [4001]
+    assert c["details"]["state_reported_by_verifier"] == "registered"                # the killed verifier never cleaned up
+    assert r["sched_state"]["calls"] == ["Stop:EGXQuantLabSelfTest-stubhang0001", "Kill:4001", "Unregister:EGXQuantLabSelfTest-stubhang0001"]
+    assert r["sched_state"]["procs"] in ([], None) and not dict(r["sched_state"]["tasks"])
+    own = json.loads((Path(r["bundle"]) / "scheduler_ownership.json").read_text(encoding="utf-8"))
+    assert own["state"] == "removed" and own["parent_cleanup"]["status"] == "PASS"
+
+
+def test_unconfirmed_stop_after_outer_timeout_is_fail_with_recovery(results):
+    r = results["outer_timeout_unkillable"]
+    c = steps(r)["scheduler_cleanup"]
+    assert r["exit"] == 1 and c["status"] == "FAIL"
+    assert "still alive after stop: python.exe pid 4001" in c["message"] and "Recovery: Stop-ScheduledTask -TaskName 'EGXQuantLabSelfTest-stubhang0001'" in c["message"]
+    assert not c["details"]["cleanup"]["execution_stopped"]
+    assert json.loads((Path(r["bundle"]) / "scheduler_ownership.json").read_text(encoding="utf-8"))["state"] == "cleanup_incomplete"
+
+
+def test_parent_never_touches_a_same_named_task_without_this_runs_token(results):
+    r = results["outer_timeout_foreign"]
+    c = steps(r)["scheduler_cleanup"]
+    assert r["exit"] == 1 and c["status"] == "FAIL" and "was NOT touched" in c["message"]
+    assert r["sched_state"]["calls"] == [] and "EGXQuantLabSelfTest-stubhang0001" in dict(r["sched_state"]["tasks"])

@@ -122,6 +122,134 @@ function Stop-EgxOwnedTask {
     return $r
 }
 
+# ---------------------------------------------------------------- ownership record + recovery
+# The verifier can be killed (e.g. by the pilot's outer timeout) before its `finally` runs. So before registering, it
+# persists an ownership record that lets ANOTHER process find and clean up exactly this run's task and processes:
+#   task_name      unique per run (New-EgxSelfTestTaskName)
+#   owner_tag    a fresh GUID also written into the task Description; cleanup refuses a same-named task without it
+#   process_marker the run's unique isolated home path; it is on the command line of the task action (wrapper), of uv
+#                  and of egxlab/python, so the run's processes can be found after the task itself is stopped
+# Cleanup = stop the task -> stop the marked processes -> confirm the task is not Running/Queued AND no marked process
+# is alive -> unregister -> confirm the task is gone. Anything unconfirmed is a FAIL with recovery commands.
+function New-EgxOwnershipRecord {
+    param([Parameter(Mandatory)][string]$TaskName, [Parameter(Mandatory)][string]$ProcessMarker, [string]$LogPath = "")
+    $tag = [guid]::NewGuid().ToString("N")
+    return [ordered]@{ schema = "egx_scheduler_ownership/1"; task_name = $TaskName; owner_tag = $tag
+                       description = "EGX Quant Lab temporary self-test owner-tag:$tag"; process_marker = $ProcessMarker
+                       invocation_log = $LogPath; verifier_pid = $PID; created_at = (Get-Date).ToUniversalTime().ToString("o")
+                       state = "registering"; updated_at = $null; cleanup = $null }
+}
+
+function Save-EgxOwnershipRecord {
+    param([string]$Path, [Parameter(Mandatory)]$Record)
+    if (-not $Path) { return }
+    $Record['updated_at'] = (Get-Date).ToUniversalTime().ToString("o")
+    $dir = Split-Path -Parent $Path
+    if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+    $tmp = "$Path.tmp"
+    [System.IO.File]::WriteAllText($tmp, (ConvertTo-Json -InputObject $Record -Depth 8), (New-Object System.Text.UTF8Encoding($false)))
+    Move-Item -LiteralPath $tmp -Destination $Path -Force       # whole-file replace: a reader never sees half a record
+}
+
+function Read-EgxOwnershipRecord {
+    param([Parameter(Mandatory)][string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { return $null }
+    $o = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
+    $r = [ordered]@{}
+    foreach ($p in $o.PSObject.Properties) { $r[$p.Name] = $p.Value }
+    foreach ($k in @("task_name", "owner_tag", "process_marker", "state")) { if (-not $r.Contains($k)) { $r[$k] = $null } }
+    return $r
+}
+
+# Live processes whose command line contains $Marker (never this process). Windows: Win32_Process via CIM.
+function Get-EgxMarkedProcesses {
+    param([string]$Marker)
+    if (-not $Marker) { return @() }
+    $pat = "*" + [System.Management.Automation.WildcardPattern]::Escape($Marker) + "*"
+    return @(Get-CimInstance -ClassName Win32_Process -ErrorAction Stop | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine -like $pat } |
+             ForEach-Object { [ordered]@{ pid = [int]$_.ProcessId; name = "$($_.Name)"; command_line = "$($_.CommandLine)" } })
+}
+
+function Stop-EgxMarkedProcess {
+    param([Parameter(Mandatory)][int]$Id)
+    Stop-Process -Id $Id -Force -ErrorAction Stop
+}
+
+function Invoke-EgxOwnedTaskCleanup {
+    param([Parameter(Mandatory)]$Record, [switch]$ForceStop, [double]$StopTimeoutSec = 30, [double]$PollSec = 1)
+    $name = "$($Record['task_name'])"; $tag = "$($Record['owner_tag'])"; $marker = "$($Record['process_marker'])"
+    $r = [ordered]@{ task_name = $name; task_found = $false; owner_verified = $false; stop = $null; processes_found = @(); processes_stopped = @()
+                     processes_remaining = @(); process_check = "not run"; task_final_state = $null; execution_stopped = $false
+                     unregistered = $false; status = "FAIL"; problems = @(); recovery = @() }
+    $t = $null
+    try { $t = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue } catch { $t = $null }
+    if ($t) {
+        $r['task_found'] = $true
+        $desc = ""; if ($t.PSObject.Properties['Description']) { $desc = "$($t.Description)" }
+        if ($tag -and $desc -notlike "*owner-tag:$tag*") {
+            $r['problems'] += "a task named '$name' exists but does not carry this run's owner tag; it was NOT touched"
+            $r['recovery'] += "Inspect the task '$name' in Task Scheduler yourself; this run does not own it."
+            return $r
+        }
+        $r['owner_verified'] = $true
+        if ($ForceStop -or "$($t.State)" -in @('Running', 'Queued')) {
+            $r['stop'] = Stop-EgxOwnedTask -TaskName $name -TimeoutSec $StopTimeoutSec -PollSec $PollSec
+            if (-not $r['stop']['confirmed']) {
+                $detail = if ($r['stop']['error']) { "; $($r['stop']['error'])" } else { "" }
+                $r['problems'] += "temporary task '$name' could not be confirmed stopped within $StopTimeoutSec s (state $($r['stop']['final_state']))$detail; unregistering anyway"
+            }
+        }
+    }
+    # The task's process tree (uv, egxlab, python) can outlive Stop-ScheduledTask and survives the verifier being killed.
+    $procOk = $false
+    try {
+        $found = @(Get-EgxMarkedProcesses -Marker $marker)
+        $r['processes_found'] = @($found | ForEach-Object { [ordered]@{ pid = $_['pid']; name = $_['name'] } })
+        foreach ($p in $found) {
+            try { Stop-EgxMarkedProcess -Id $p['pid']; $r['processes_stopped'] += $p['pid'] } catch { }
+        }
+        $deadline = (Get-Date).AddSeconds($StopTimeoutSec)
+        while ($true) {
+            $left = @(Get-EgxMarkedProcesses -Marker $marker)
+            if ($left.Count -eq 0 -or (Get-Date) -ge $deadline) { break }
+            Start-Sleep -Milliseconds ([int]($PollSec * 1000))
+        }
+        $r['processes_remaining'] = @($left | ForEach-Object { [ordered]@{ pid = $_['pid']; name = $_['name']; command_line = $_['command_line'] } })
+        $r['process_check'] = "ok"
+        $procOk = ($left.Count -eq 0)
+        if (-not $procOk) {
+            $r['problems'] += "$($left.Count) process(es) of this run still alive after stop: " + (($left | ForEach-Object { "$($_['name']) pid $($_['pid'])" }) -join ", ")
+        }
+    }
+    catch {
+        $r['process_check'] = "failed: $($_.Exception.Message)"
+        $r['problems'] += "could not list or stop this run's processes ($($_.Exception.Message)); execution not confirmed stopped"
+    }
+    $taskIdle = $true
+    if ($r['task_found']) {
+        try {
+            $t2 = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+            $r['task_final_state'] = if ($t2) { "$($t2.State)" } else { "Missing" }
+            $taskIdle = $r['task_final_state'] -notin @('Running', 'Queued')
+        } catch { $taskIdle = $false; $r['task_final_state'] = "unknown" }
+    }
+    $r['execution_stopped'] = $procOk -and $taskIdle
+    if ($r['task_found']) {
+        Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue
+        $r['unregistered'] = -not [bool](Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue)
+        if (-not $r['unregistered']) { $r['problems'] += "temporary task '$name' could not be removed" }
+    } else {
+        $r['unregistered'] = $true                                   # never registered, or already removed
+    }
+    if ($r['problems'].Count -gt 0) {
+        $m = $marker -replace "'", "''"
+        $r['recovery'] += "Stop-ScheduledTask -TaskName '$name'"
+        $r['recovery'] += "Get-CimInstance Win32_Process | Where-Object { `$_.CommandLine -like ('*' + [WildcardPattern]::Escape('$m') + '*') } | ForEach-Object { Stop-Process -Id `$_.ProcessId -Force }"
+        $r['recovery'] += "Unregister-ScheduledTask -TaskName '$name' -Confirm:`$false"
+    } else { $r['status'] = "PASS" }
+    return $r
+}
+
 function Invoke-EgxSchedulerTest {
     param(
         [Parameter(Mandatory)][string]$Repo,
@@ -131,15 +259,17 @@ function Invoke-EgxSchedulerTest {
         [double]$PollSec = 5,
         [double]$StopTimeoutSec = 30,
         [string]$PowerShellPath = "powershell.exe",
-        [scriptblock]$NameFactory = { New-EgxSelfTestTaskName }
+        [scriptblock]$NameFactory = { New-EgxSelfTestTaskName },
+        [string]$OwnershipPath = ""        # ownership record for recovery by another process (see Invoke-EgxOwnedTaskCleanup)
     )
     $name = & $NameFactory
     $schedHome = Join-Path $Work "scheduled_task_home"
     $logPath = Join-Path $Work "scheduled_invocations.jsonl"
     $wrapper = Join-Path $script:EgxSchedulerLibDir "egx_scheduled_invocation.ps1"
     $result = [ordered]@{ task_name = $name; status = "FAIL"; problems = @(); runs = @(); invocations = @(); invocation_log = $logPath
-                          timed_out = $false; stop = $null; unregistered = $false }
+                          timed_out = $false; stop = $null; unregistered = $false; cleanup = $null; ownership_path = $OwnershipPath }
     $registered = $false
+    $owner = New-EgxOwnershipRecord -TaskName $name -ProcessMarker $schedHome -LogPath $logPath
     try {
         if (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) {
             throw "a scheduled task named '$name' already exists; refusing to overwrite it"
@@ -150,8 +280,10 @@ function Invoke-EgxSchedulerTest {
         $arg = "-NoProfile -ExecutionPolicy Bypass -File `"$wrapper`" -UvPath `"$UvPath`" -SchedHome `"$schedHome`" -LogPath `"$logPath`""
         $action = New-ScheduledTaskAction -Execute $PowerShellPath -Argument $arg -WorkingDirectory $Repo
         $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddYears(1)   # never fires by itself; started explicitly below
-        Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Description "EGX Quant Lab temporary self-test" -ErrorAction Stop | Out-Null
-        $registered = $true
+        Save-EgxOwnershipRecord -Path $OwnershipPath -Record $owner           # persisted BEFORE the task exists
+        $registered = $true                                                  # from here on, cleanup always runs
+        Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Description $owner['description'] -ErrorAction Stop | Out-Null
+        $owner['state'] = "registered"; Save-EgxOwnershipRecord -Path $OwnershipPath -Record $owner
 
         $previous = $null
         foreach ($i in 1, 2) {            # 1 = first run writes the report, 2 = rerun must be idempotent
@@ -201,20 +333,13 @@ function Invoke-EgxSchedulerTest {
     }
     finally {
         if ($registered) {
-            # A timed-out (or otherwise still running) task must be stopped and confirmed stopped BEFORE it is unregistered.
-            $state = $null
-            try { $t = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue; if ($t) { $state = "$($t.State)" } } catch { }
-            if ($result['timed_out'] -or $state -in @('Running', 'Queued')) {
-                $stop = Stop-EgxOwnedTask -TaskName $name -TimeoutSec $StopTimeoutSec -PollSec ([math]::Min($PollSec, 1))
-                $result['stop'] = $stop
-                if (-not $stop['confirmed']) {
-                    $detail = if ($stop['error']) { "; $($stop['error'])" } else { "" }
-                    $result['problems'] += "temporary task '$name' could not be confirmed stopped within $StopTimeoutSec s (state $($stop['final_state']))$detail; unregistering anyway"
-                }
-            }
-            Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue
-            $result['unregistered'] = -not [bool](Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue)
-            if (-not $result['unregistered']) { $result['problems'] += "temporary task '$name' could not be removed" }
+            # A timed-out (or still running) task is stopped, its processes stopped, and both confirmed stopped BEFORE unregistering.
+            $c = Invoke-EgxOwnedTaskCleanup -Record $owner -ForceStop:$result['timed_out'] -StopTimeoutSec $StopTimeoutSec -PollSec ([math]::Min($PollSec, 1))
+            $result['cleanup'] = $c; $result['stop'] = $c['stop']; $result['unregistered'] = $c['unregistered']
+            foreach ($p in $c['problems']) { $result['problems'] += $p }
+            $owner['state'] = if ($c['status'] -eq "PASS") { "removed" } else { "cleanup_incomplete" }
+            $owner['cleanup'] = $c
+            try { Save-EgxOwnershipRecord -Path $OwnershipPath -Record $owner } catch { $result['problems'] += "ownership record not updated: $($_.Exception.Message)" }
         }
     }
     if ($result['problems'].Count -eq 0) { $result['status'] = "PASS" }

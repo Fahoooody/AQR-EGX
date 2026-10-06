@@ -156,3 +156,36 @@ def test_windows_verify_script_parses():
            "if ($e) { $e | % { $_.Message }; exit 1 }")
     p = subprocess.run([PWSH, "-NoProfile", "-Command", cmd], capture_output=True, text=True, timeout=60)
     assert p.returncode == 0, p.stdout + p.stderr
+
+
+def test_ownership_record_is_persisted_before_registration_and_marks_the_task(results):
+    r = results["success"]
+    own = r["ownership"]
+    assert own["schema"] == "egx_scheduler_ownership/1" and own["task_name"] == r["task_name"] and len(own["owner_tag"]) == 32
+    assert own["description"].endswith("owner-tag:" + own["owner_tag"])          # the task itself carries the token
+    assert own["process_marker"].endswith("scheduled_task_home") and own["state"] == "removed"
+    assert own["cleanup"]["status"] == "PASS" and own["cleanup"]["execution_stopped"] and own["cleanup"]["owner_verified"]
+    # a run that never registered (registration denied) still leaves a record a parent can act on, and nothing to remove
+    d = results["register_denied"]["ownership"]
+    assert d["state"] == "removed" and d["cleanup"]["task_found"] is False and d["cleanup"]["unregistered"]
+
+
+def test_surviving_child_processes_are_stopped_and_confirmed_before_cleanup_passes(results):
+    r = results["orphan_process"]
+    c = r["cleanup"]
+    assert c["stop"]["confirmed"] and [p["pid"] for p in c["processes_found"]] == [4001, 4002]
+    assert c["processes_stopped"] == [4001, 4002] and c["processes_remaining"] == [] and c["execution_stopped"]
+    assert r["remaining_procs"] == [] and r["remaining_tasks"] == [] and r["unregistered"]
+    calls = r["calls"]
+    assert _idx(calls, "Stop:") < _idx(calls, "Kill:") < _idx(calls, "Unregister:")   # task, then processes, then unregister
+    assert r["status"] == "FAIL" and all("did not finish" in p for p in r["problems"])  # the timeout itself is still a failure
+
+
+def test_unconfirmed_process_stop_is_fail_with_recovery_commands(results):
+    r = results["unkillable_process"]
+    c = r["cleanup"]
+    assert c["status"] == "FAIL" and not c["execution_stopped"] and [p["pid"] for p in c["processes_remaining"]] == [4001]
+    assert any("still alive after stop" in p and "pid 4001" in p for p in r["problems"])
+    assert any(x.startswith("Stop-ScheduledTask -TaskName 'EGXQuantLabSelfTest-") for x in c["recovery"])
+    assert any("Win32_Process" in x and "scheduled_task_home" in x for x in c["recovery"])
+    assert r["ownership"]["state"] == "cleanup_incomplete"
