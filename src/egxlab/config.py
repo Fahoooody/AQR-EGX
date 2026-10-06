@@ -41,6 +41,7 @@ class Settings:
     risk_profile: str = "balanced"
     broker: str | None = None              # e.g. "thndr"; unknown -> broker-scoped rules block
     broker_plan: str | None = None         # e.g. "standard" / "trader"; from the owner's account schedule, never guessed
+    cost_profile: str = "owner-flat-egp2"  # fee profile in config/fee_profiles.json (egxlab.execution.fees)
     ai: AIConfig = field(default_factory=AIConfig)
     raw: dict[str, Any] = field(default_factory=dict)
 
@@ -84,6 +85,7 @@ def load_settings(path: str | os.PathLike | None = None, **overrides: Any) -> Se
         risk_profile=app.get("risk_profile", "balanced"),
         broker=app.get("broker") or None,
         broker_plan=app.get("broker_plan") or None,
+        cost_profile=app.get("cost_profile") or "owner-flat-egp2",
         ai=ai,
         raw=raw,
     )

@@ -30,7 +30,8 @@ Rule value conventions (``MarketRuleVersion.value``)
 ---------------------------------------------------
 * SETTLEMENT_LAG_SESSIONS: ``{"sessions": 2}``  (trade session + N sessions of the calendar)
 * COMMISSION / EXCHANGE_FEE / TAX (fee schedule; one row per component, components told apart by the
-  scope's ``component=`` key, e.g. EXCHANGE_FEE rows component=EGX / MCDR / FRA / IPF / risk_insurance):
+  scope's ``component=`` key, e.g. EXCHANGE_FEE rows component=EGX / MCDR / FRA / IPF; ``risk_insurance``
+  is an alias of IPF (COMPONENT_ALIASES: one obligation, canonical label, both spellings -> AmbiguousRule)):
   ``{"level": "order"|"execution", "rate": "0.001" | "buy_rate"/"sell_rate", "fixed": "2", "min": "0",
   "max": "5000", "refund": {"basis": "unexecuted_rate"|"recompute_on_executed"}}`` (all but a rate or
   ``fixed`` optional). Component amount on notional N > 0 = clamp(money(rate*N + fixed), min, max);
@@ -277,11 +278,42 @@ class CostBreakdown:
 Execution = tuple[Decimal, Decimal, date]          # (quantity, price, session)
 
 
+# ------------------------------------------------------------------------- component aliases
+# Two spellings of ONE fee obligation, per rule type: {alias: canonical}. Source: the Thndr order-fees
+# article (https://support.thndr.app/en/articles/638558-thndr-order-fees, captured on the owner's PC; see
+# docs/handoff/review_m4/published_fee_facts.csv and source_capture_manifest.json) identifies "risk
+# insurance" as the investor protection fund (IPF). This states only that the two labels name the same
+# obligation; it admits no rate, level or effective date. Consequences (enforced by RuleBook.get):
+#   * lookups, cost-line labels and ``required`` entries use the canonical name (a requirement naming
+#     either spelling is satisfied by a row under the other spelling);
+#   * when versions under BOTH spellings apply to the context on the date the obligation is a duplicate
+#     -> AmbiguousRule (never charged twice); an undecided alias next to a usable row also blocks.
+COMPONENT_ALIASES: dict[C.RuleType, dict[str, str]] = {
+    C.RuleType.EXCHANGE_FEE: {"risk_insurance": "IPF"},
+}
+
+
+def canonical_component(rt: C.RuleType, component: str | None) -> str | None:
+    """The canonical name of ``component`` for rule type ``rt`` (unchanged when it has no alias)."""
+    if component is None:
+        return None
+    return COMPONENT_ALIASES.get(rt, {}).get(component, component)
+
+
+def component_spellings(rt: C.RuleType, component: str | None) -> tuple[str | None, ...]:
+    """Every spelling of the obligation ``component`` names: canonical first, then its aliases (sorted)."""
+    canon = canonical_component(rt, component)
+    if canon is None:
+        return (None,)
+    return (canon, *sorted(a for a, c in COMPONENT_ALIASES.get(rt, {}).items() if c == canon))
+
+
 def _label(rt: C.RuleType, component: str | None) -> str:
     return rt.value + (f":{component}" if component else "")
 
 
 def _parse_required(required: Iterable[C.RuleType | str]) -> tuple[set[C.RuleType], set[tuple[C.RuleType, str]]]:
+    """Split ``required`` into whole rule types and (type, canonical component) obligations."""
     types: set[C.RuleType] = set()
     comps: set[tuple[C.RuleType, str]] = set()
     for x in required:
@@ -291,7 +323,7 @@ def _parse_required(required: Iterable[C.RuleType | str]) -> tuple[set[C.RuleTyp
         t, _, comp = str(x).partition(":")
         rt = C.RuleType(t.strip().upper())
         if comp.strip():
-            comps.add((rt, comp.strip()))
+            comps.add((rt, canonical_component(rt, comp.strip()) or comp.strip()))
         else:
             types.add(rt)
     return types, comps
@@ -347,7 +379,40 @@ class RuleBook:
 
     def get(self, rule_type: C.RuleType, on_date: date, ctx: TradeContext | None = None, *,
             component: str | None = None) -> C.MarketRuleVersion:
+        """Select the one usable version of ``rule_type`` / ``component`` (either spelling of an aliased
+        obligation, see COMPONENT_ALIASES) for ``ctx`` on ``on_date``."""
         ctx = ctx or LAB_SCOPE
+        spellings = component_spellings(rule_type, component)
+        if len(spellings) == 1:
+            return self._select(rule_type, on_date, ctx, spellings[0])
+        canon = spellings[0]
+        found: dict[str, C.MarketRuleVersion] = {}
+        blocked: list[tuple[str, UnknownRule]] = []
+        not_applicable: NotApplicable | None = None
+        for sp in spellings:
+            try:
+                found[sp] = self._select(rule_type, on_date, ctx, sp)
+            except NotApplicable as e:
+                not_applicable = not_applicable or e
+            except UnknownRule as e:
+                blocked.append((sp, e))
+        if len(found) > 1:
+            raise AmbiguousRule(rule_type, on_date, f"duplicate obligation component={canon}: versions under "
+                                + " and ".join(f"{sp} ({r.rule_id})" for sp, r in found.items())
+                                + " both apply; " + "/".join(spellings) + " name one obligation (COMPONENT_ALIASES)")
+        if blocked:
+            sp, e = blocked[0]
+            if found:
+                raise type(e)(rule_type, on_date, f"component={canon}: alias spelling {sp} is undecided ({e.detail}); "
+                              "a duplicate obligation cannot be ruled out")
+            raise e
+        if found:
+            return next(iter(found.values()))
+        assert not_applicable is not None
+        raise not_applicable
+
+    def _select(self, rule_type: C.RuleType, on_date: date, ctx: TradeContext, component: str | None) -> C.MarketRuleVersion:
+        """Selection among versions spelled exactly ``component`` (see module docstring)."""
         comp_txt = f" component={component}" if component else ""
         scoped = [(r, sc) for r, sc in self._scoped(rule_type, on_date) if sc.get("component") == component]
         if not scoped:
@@ -440,7 +505,7 @@ class RuleBook:
             scoped = self._scoped(rt, on_date)
         except UnknownRule:
             return [None]                                   # let get() raise the precise error
-        comps = sorted({sc.get("component") for _, sc in scoped}, key=lambda c: (c is not None, c or ""))
+        comps = sorted({canonical_component(rt, sc.get("component")) for _, sc in scoped}, key=lambda c: (c is not None, c or ""))
         return comps or [None]
 
     def order_costs(self, side: Literal["BUY", "SELL"], executions: Sequence[Execution], ctx: TradeContext | None = None, *,
@@ -661,4 +726,5 @@ def reconcile(case: dict[str, Any], rulebook: RuleBook, ctx: TradeContext | None
 
 __all__ = ["RuleBook", "UnknownRule", "AmbiguousRule", "NotApplicable", "ScopeError", "CostBreakdown", "CostLine",
            "ExecutionCost", "OrderCostBreakdown", "ReconciliationResult", "TradeContext", "LAB_SCOPE", "Scope", "SCOPE_KEYS",
-           "COST_RULES", "money", "PIASTRE", "parse_scope", "reconcile"]
+           "COST_RULES", "money", "PIASTRE", "parse_scope", "reconcile", "COMPONENT_ALIASES", "canonical_component",
+           "component_spellings"]

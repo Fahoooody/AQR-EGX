@@ -18,7 +18,7 @@
       "expected_includes": ["brokerage", "stamp_duty"],
       "components_listed_on_page": ["brokerage", "EGX", "MCDR", "FRA", "risk_insurance", "stamp_duty"],
       "required_components": ["COMMISSION:brokerage", "TAX", "EXCHANGE_FEE:EGX", "EXCHANGE_FEE:MCDR", "EXCHANGE_FEE:FRA", "EXCHANGE_FEE:risk_insurance"],
-      "required_note": "Components the page lists (owner report) mapped to RuleBook component labels; IPF (search snippets) is computed if present but is not on the owner's list, and may or may not be the page's 'risk insurance'.",
+      "required_note": "Components the page lists (owner report) mapped to RuleBook component labels. The order-fees page (captured on the owner's PC; docs/handoff/review_m4/published_fee_facts.csv) identifies 'risk insurance' as the investor protection fund, so the RuleBook canonicalises EXCHANGE_FEE:risk_insurance to EXCHANGE_FEE:IPF (rules.COMPONENT_ALIASES): an IPF row satisfies this requirement, and rows under both spellings are a duplicate obligation (AmbiguousRule), never two charges. This admits no rate, level or effective date.",
       "source_url": "https://support.thndr.app/en/articles/638558-thndr-order-fees",
       "status": "owner-reported from the primary page; page not archived in this environment",
       "level_facts_owner_reported": {"brokerage": "per ORDER", "FRA": "per individual EXECUTION"}

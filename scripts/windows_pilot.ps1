@@ -1,10 +1,17 @@
-# DRAFT - UNFINISHED AND UNTESTED (worker stopped before completion). Do not run; finish and test it first.
 # EGX Quant Lab - controlled Windows pilot. From the repository root:
 #   powershell -ExecutionPolicy Bypass -File scripts\windows_pilot.ps1 -PilotDir C:\path\to\egx_data_pilot [-SkipScheduler] [-CollectRuleEvidence] [-TimeoutSec 600]
 # Produces ONE evidence bundle (data\verification\pilot_<timestamp>\ plus a .zip next to it) to send back.
+# Steps (each recorded in summary.json with status PASS/FAIL/SKIPPED, duration, exit code, message):
+#   environment (git commit, clean/dirty tree, OS, PowerShell and uv versions); verify (windows_verify.ps1 -TestScheduler, evidence JSON
+#   captured); scheduler (from that evidence; SKIPPED with -SkipScheduler); pilot_inputs (path, size, sha256 of every PilotDir file);
+#   pilot_report (scripts\real_sample\run_pilot_report.py); rule_evidence (only with -CollectRuleEvidence: uv run egxlab rules verify-public
+#   --live; FAIL on HTTP 401/403/429, never prompts for credentials); bundle (summary.json, logs, manifests, zip).
 # It never touches your data home: the data pilot report runs in a NEW temporary throwaway home created by
-# scripts\real_sample\run_pilot_report.py, and PilotDir is only read (hashed), never modified or copied.
-# Exit code: 0 = PASS, 2 = PARTIAL (something was skipped), 1 = FAIL.
+# scripts\real_sample\run_pilot_report.py, and PilotDir is only read (hashed), never modified or copied. No vendor data file is put in the bundle.
+# Exit code: 0 = PASS, 2 = PARTIAL (nothing failed but a required step was skipped), 1 = FAIL (any step failed, incl. a missing PilotDir).
+# An un-requested optional step (rule_evidence without -CollectRuleEvidence) is SKIPPED but does not lower the verdict.
+# STATUS: control flow is tested with stub uv/git/verify scripts under Linux pwsh 7 (tests/unit/test_windows_pilot_script.py).
+# It has NOT yet been run on a real Windows PC with real uv/git/Task Scheduler and real vendor data.
 # -UvPath / -GitPath / -VerifyScript / -OutRoot exist so the control flow can be tested with stubs; leave them at defaults.
 param(
     [Parameter(Mandatory = $true)][string]$PilotDir,
@@ -114,8 +121,14 @@ Invoke-Step "environment" $true {
     Save-Log "git_status_porcelain" $s
     if ($s.exit_code -ne 0) { throw "git status --porcelain failed (exit $($s.exit_code)): $(Get-Tail $s.stderr 3)" }
     $lines = @(("$($s.stdout)" -split "`r?`n") | Where-Object { $_.Trim() })
+    $uvExe = if ($UvPath) { $UvPath } else { $c = Get-Command uv -ErrorAction SilentlyContinue; if ($c) { $c.Source } else { $null } }
+    $uvVersion = "unknown"
+    if ($uvExe) {
+        try { $u = Invoke-Captured -File $uvExe -Arguments @("--version") -Timeout 60; Save-Log "uv_version" $u
+              if ($u.exit_code -eq 0) { $uvVersion = (Get-Tail $u.stdout 1) } } catch { } }
+    if ($uvVersion -eq "unknown") { [void]$script:Warnings.Add("could not determine the uv version") }
     $script:Env = [ordered]@{
-        git_commit = $commit; git_dirty = ($lines.Count -gt 0); git_status_line_count = $lines.Count
+        git_commit = $commit; uv_version = $uvVersion; git_dirty = ($lines.Count -gt 0); git_status_line_count = $lines.Count
         git_status_lines = @($lines | Select-Object -First 50)
         powershell_version = $PSVersionTable.PSVersion.ToString()
         powershell_edition = $(if ($PSVersionTable.ContainsKey("PSEdition")) { "$($PSVersionTable.PSEdition)" } else { "Desktop" })
@@ -221,6 +234,12 @@ Invoke-Step "rule_evidence" $false {
                 $rules += [ordered]@{ rule_id = "$($o.rule_id)"; status = "$($o.status)"; http_status = $(if ($o.PSObject.Properties["http_status"]) { $o.http_status } else { $null }) }
                 if ($statuses.Contains("$($o.status)")) { $statuses["$($o.status)"] = $statuses["$($o.status)"] + 1 } else { $statuses["$($o.status)"] = 1 } } } }
     $d = @{ status_counts = $statuses; rules = $rules }
+    # Stop on authorization / rate-limit responses: never retry, never prompt for credentials.
+    $blocked = @($rules | Where-Object { $null -ne $_.http_status -and "$($_.http_status)" -match '^(401|403|429)$' })
+    $textHit = [regex]::Match(("$($res.stderr)`n" + (("$($res.stdout)" -split "`r?`n" | Where-Object { -not $_.StartsWith("{") -and $_ -notmatch 'rules have CANDIDATE passages' }) -join "`n")), '\b(401|403|429)\b')
+    if ($blocked.Count -gt 0 -or $textHit.Success) {
+        $codeSeen = if ($blocked.Count -gt 0) { "$($blocked[0].http_status)" } else { $textHit.Groups[1].Value }
+        return @{ status = "FAIL"; exit_code = $(if ($null -ne $res.exit_code) { [int]$res.exit_code } else { $null }); message = "HTTP $codeSeen from a public source: stopped, no credentials requested (retry later; do not hammer the host)"; details = $d } }
     if ([int]$res.exit_code -ne 0) { return @{ status = "FAIL"; exit_code = [int]$res.exit_code; message = "rules verify-public failed (exit $($res.exit_code)): $(Get-Tail ($res.stderr + ' ' + $res.stdout) 3)"; details = $d } }
     if ($statuses.Contains("VERIFIED")) { return @{ status = "FAIL"; exit_code = 0; message = "unexpected VERIFIED status: collection must never verify"; details = $d } }
     return @{ status = "PASS"; exit_code = 0; message = "$($rules.Count) rules collected; none VERIFIED (statuses: " + (($statuses.Keys | ForEach-Object { "$_=$($statuses[$_])" }) -join ", ") + ")"; details = $d }
@@ -237,7 +256,7 @@ function Write-Summary {
     $bundleStep.duration_sec = [math]::Round($sw.Elapsed.TotalSeconds, 2)
     $v = Get-Verdict
     $code = if ($v -eq "PASS") { 0 } elseif ($v -eq "PARTIAL") { 2 } else { 1 }
-    Write-Json (Join-Path $bundle "pilot_summary.json") ([ordered]@{
+    Write-Json (Join-Path $bundle "summary.json") ([ordered]@{
         schema = "egx_pilot_summary/1"; verdict = $v; exit_code = $code; started_at = $startedAt; finished_at = (Get-Date).ToUniversalTime().ToString("o")
         skip_scheduler = [bool]$SkipScheduler; collect_rule_evidence = [bool]$CollectRuleEvidence; timeout_sec = $TimeoutSec
         environment = $script:Env; warnings = @($script:Warnings)

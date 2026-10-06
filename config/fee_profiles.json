@@ -1,0 +1,39 @@
+{
+  "_note": "Fee (cost) profiles used by research, replay, sizing and daily reports (egxlab.execution.fees). Settings.cost_profile selects one; the default is owner-flat-egp2. A profile changes only modeled order fees: spread, slippage, liquidity, partial fills, settlement and corporate actions stay in the execution simulation. Fees entered in the ACTUAL ledger are never rewritten by any profile.",
+  "default": "owner-flat-egp2",
+  "profiles": [
+    {
+      "profile_id": "owner-flat-egp2",
+      "kind": "flat_per_order",
+      "status": "OWNER_MODEL",
+      "currency": "EGP",
+      "fixed_per_order": "2.00",
+      "charged": "once per executed order ID (buy or sell), however many partial fills; an order with no execution costs 0; a replacement order with a new ID is a new order",
+      "label": "Modeled fees: EGP 2 per executed order; other fees excluded.",
+      "result_basis": "after modeled fees",
+      "excluded": ["percentage brokerage", "EGX fee", "MCDR fee", "FRA fee", "investor protection fund / risk insurance", "stamp duty", "custody", "subscription", "plan discounts"],
+      "excluded_note": "Intentional modeling exclusions chosen by the owner, not evidence that these charges are zero.",
+      "provenance": "Owner modeling instruction of 2026-10-05 (docs/handoff/review_m4/USER_COST_MODEL_OVERRIDE.md). Not a VERIFIED tariff; no primary evidence is claimed. Needs no broker plan or contract note."
+    },
+    {
+      "profile_id": "rulebook",
+      "kind": "rule_schedule",
+      "status": "RULEBOOK",
+      "label": "Modeled fees: RuleBook cost rules by type (COMMISSION, EXCHANGE_FEE, TAX); unknown rules block.",
+      "result_basis": "after modeled fees",
+      "required": ["COMMISSION", "EXCHANGE_FEE", "TAX"],
+      "requires_context": [],
+      "provenance": "Rule versions in the store; REAL rules need VERIFIED primary evidence (egxlab.execution.rules)."
+    },
+    {
+      "profile_id": "egx-broker-schedule",
+      "kind": "rule_schedule",
+      "status": "RULEBOOK",
+      "label": "Modeled fees: complete broker schedule from VERIFIED rules (brokerage, EGX, MCDR, FRA, IPF, stamp duty); any missing component blocks.",
+      "result_basis": "after modeled fees",
+      "required": ["COMMISSION:brokerage", "EXCHANGE_FEE:EGX", "EXCHANGE_FEE:MCDR", "EXCHANGE_FEE:FRA", "EXCHANGE_FEE:IPF", "TAX"],
+      "requires_context": ["broker", "plan"],
+      "provenance": "Mandatory-obligation inventory from the milestone-4 review (docs/handoff/review_m4/README.md, finding 1). An exemption must be an evidenced explicit zero rule, never an absent row. Broker and plan come only from owner settings."
+    }
+  ]
+}
