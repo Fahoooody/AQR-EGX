@@ -1,0 +1,108 @@
+{
+ "schema": "egx_collection_e2e/3",
+ "note": "End-to-end collection -> staging -> REAL-mode report on the owner's PC after the collector's first scheduled run (20:30 Cairo, 6 Oct 2026; run 20261006T173002036Z) at 41f5784 plus the session-evidence script (research home data/research_home_v8, git-ignored). Adapter collection-adapter/3, re-parse egxlab-reparse/2 (two-way reconciliation). Counts only; no prices.",
+ "report_file": "data/research_home_v8/reports/real/2026-10-06/rep_50e26b64c69580435461.json",
+ "report_sha256": "4f3bfe069a0e143359fc5f6a5e473dfc1ae9d6d1aa1d6ec60adff0ddfb3f7d4b",
+ "as_of_session": "2026-10-06",
+ "issued_at": "2026-10-06T17:33:35.405034Z",
+ "cost_model": "Modeled fees: EGP 2 per executed order; other fees excluded.",
+ "cards": 222,
+ "actions": {
+  "ABSTAIN": 222
+ },
+ "coverage_flags": [
+  "NO_REAL_PRICE_DATA: import certified data (docs/schemas/csv_import.md); no synthetic fallback",
+  "STAGED_SOURCES: 222 of 222 securities have research-only staged data that is not admitted"
+ ],
+ "blocking_reason_counts": {
+  "BASIS:UNKNOWN": 222,
+  "CALENDAR_UNVERIFIED:CONFLICT": 222,
+  "STALE:162 sessions behind expected 2026-10-06": 156,
+  "PERMISSION:not recorded for KAGGLE:mahmoudalrefaey/egx-egyptian-stocks-2021-2026": 156,
+  "IDENTITY:no dated identity evidence covering 2021-01-03": 155,
+  "STALE:1 sessions behind expected 2026-10-06": 29,
+  "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-05": 28,
+  "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE": 28,
+  "STALE:124 sessions behind expected 2026-10-06": 28,
+  "PERMISSION:not recorded for KAGGLE:theahmedrmdan/latest-egx-ipos-ohlcv-data": 28,
+  "CURRENCY:USD": 9,
+  "FIELDS:close-only": 8,
+  "PERMISSION:not recorded for EGX_PUBLIC_BETA": 8,
+  "STALE:2 sessions behind expected 2026-10-06": 6,
+  "IDENTITY:no dated identity evidence covering 2023-10-08": 5,
+  "IDENTITY:no dated identity evidence covering 2022-01-25": 1,
+  "ISSUE:BASIS_INCONSISTENT@-": 1,
+  "ISSUE:COLLECTOR_QUARANTINE@-": 1,
+  "ISSUE:PROVIDER_INSTRUMENT_TYPE@-": 1,
+  "IDENTITY:no dated identity evidence covering 2023-08-16": 1,
+  "PERMISSION:not recorded for YAHOO_CHART": 1,
+  "IDENTITY:no dated identity evidence covering 2021-05-30": 1,
+  "IDENTITY:no dated identity evidence covering 2021-10-11": 1,
+  "IDENTITY:no dated identity evidence covering 2024-01-30": 1,
+  "IDENTITY:no dated identity evidence covering 2015-04-02": 1,
+  "IDENTITY:no dated identity evidence covering 2016-12-15": 1,
+  "IDENTITY:no dated identity evidence covering 2025-08-05": 1,
+  "IDENTITY:no dated identity evidence covering 2019-12-11": 1,
+  "IDENTITY:no dated identity evidence covering 2016-09-07": 1,
+  "IDENTITY:no dated identity evidence covering 2023-07-11": 1,
+  "IDENTITY:no dated identity evidence covering 2017-12-12": 1,
+  "IDENTITY:no dated identity evidence covering 2021-04-07": 1,
+  "IDENTITY:no dated identity evidence covering 2024-12-10": 1,
+  "IDENTITY:no dated identity evidence covering 2025-07-22": 1,
+  "IDENTITY:no dated identity evidence covering 2025-08-11": 1,
+  "FIELDS:close/volume incomplete": 1,
+  "STALE:809 sessions behind expected 2026-10-06": 1,
+  "IDENTITY:no dated identity evidence covering 2019-01-02": 1,
+  "PERMISSION:not recorded for KAGGLE:noureldinomran/egyptian-stock-exchange-egx30": 1,
+  "IDENTITY:no dated identity evidence covering 2015-07-05": 1,
+  "IDENTITY:no dated identity evidence covering 2021-09-19": 1,
+  "STALE:3 sessions behind expected 2026-10-06": 1,
+  "IDENTITY:no dated identity evidence covering 2018-04-30": 1,
+  "IDENTITY:no dated identity evidence covering 2018-03-29": 1,
+  "IDENTITY:no dated identity evidence covering 2015-10-22": 1,
+  "IDENTITY:no dated identity evidence covering 2021-02-17": 1,
+  "IDENTITY:no dated identity evidence covering 2025-06-03": 1,
+  "STALE:6 sessions behind expected 2026-10-06": 1,
+  "IDENTITY:no dated identity evidence covering 2025-07-23": 1,
+  "IDENTITY:no dated identity evidence covering 2016-06-02": 1,
+  "IDENTITY:no dated identity evidence covering 2017-04-27": 1,
+  "IDENTITY:no dated identity evidence covering 2021-10-20": 1,
+  "IDENTITY:no dated identity evidence covering 2019-08-08": 1,
+  "IDENTITY:no dated identity evidence covering 2017-04-11": 1,
+  "IDENTITY:no dated identity evidence covering 2025-11-13": 1,
+  "IDENTITY:no dated identity evidence covering 2024-07-31": 1,
+  "IDENTITY:no dated identity evidence covering 2022-02-10": 1,
+  "IDENTITY:no dated identity evidence covering 2015-03-11": 1
+ },
+ "matrix_summary": {
+  "research_close_only": 3,
+  "research_ohlc": 0,
+  "execution_backtest": 0,
+  "recommendation": 0
+ },
+ "research_close_only_securities": [
+  "ARAB",
+  "COMI",
+  "INFI"
+ ],
+ "parse_checks": [
+  "MATCH"
+ ],
+ "import_summary": {
+  "adapter": "collection-adapter/3",
+  "captures": 45,
+  "captures_by_kind": {
+   "yahoo:backfill": 28,
+   "egx:backfill": 15,
+   "egx:snapshot": 2
+  },
+  "series_inserted": 474,
+  "issues_added": 500,
+  "snapshot_label_findings": {
+   "QUOTE_IS_SESSION_AFTER_LABEL": 9,
+   "NO_HISTORY_AT_LABEL": 433,
+   "QUOTE_EQUALS_HISTORY_AT_LABEL": 1
+  },
+  "basis_version": "2026-10-06.3"
+ }
+}

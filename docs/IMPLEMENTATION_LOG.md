@@ -368,3 +368,72 @@ uv run egxlab --mode real --home data/research_home_v7 daily                    
 At 16:09 UTC the collector task `EGX-Research-Collector-v1` was Ready and had not yet run (LastTaskResult 267011, next run 20:30
 Cairo, 0 missed); only the manual run folder `20261006T040431901Z` exists. Schedule, request budgets and cooldowns were not
 touched.
+
+## 2026-10-06 evening: the collector's first scheduled run and 6 October session evidence (lead: Claude Code desktop, Opus; no workers)
+
+**Inputs.**
+- The collector's state directory, read only.
+- The pilot package, for the re-import.
+- Nothing in the collector (task, schedule, budgets, data) was changed, and the app made no network request.
+
+### Collector run
+At 19:43 Cairo the task was Ready, with its next run at 20:30 and 0 missed. It fired at 20:30 (run `20261006T173002036Z`, 29 s).
+
+| Step | Exit | Result |
+|---|---|---|
+| egx-market-observation (evening) | 0 | HTTP 200, capture `20261006T173002382026Z_35`, 5 pages, 221 rows; EGX 25/25 calls for the Cairo day |
+| yahoo-history | 0 | 10 backfills: 8 captured and quarantined (`instrument_type_mismatch`), 2 HTTP 404 (KORA, GGRN); Yahoo 25/25 |
+| egx-history | 0 | 0 attempted (EGX day cap reached) |
+| public-document-sample | 1 | CIB source cooldown until 2026-10-07 03:48 UTC, from an earlier denial; no new 401/403/429 |
+| status, collection-report | 0 | |
+
+Afterwards the task read Ready, LastRunTime 2026-10-06 20:30, LastTaskResult 1 (from the document step), next run 2026-10-07
+20:30, 0 missed.
+
+### Session evidence (PROVISIONAL)
+New `scripts/research/snapshot_session_evidence.py`, written test-first:
+- 6 tests failed before the script existed and passed after.
+- Three mutations (no chain check, no raw hash check, no publication guard) were each caught by one test.
+
+What it does:
+- It reads both snapshots from re-hashed raw pages and cross-checks rows.csv in both directions.
+- It classifies each ISIN and gives a verdict that is always PROVISIONAL.
+- The full result stays in `data/research_out/`; only counts and ISINs are committed.
+
+**Dry run on real data.** The probe compared with itself verified 5/5 pages and 0 CSV differences, and gave NOT_APPLICABLE as
+designed.
+
+**6 October result.**
+- **Verdict:** MIXED. 220 instruments are ADVANCED_TO_DAY (written 2026-10-06 15:34, prevClose = the probe's close, traded).
+  1 is ADVANCED_CHAIN_BREAK (EGX30ETF) and 1 is MISSING_AFTER (EGSA, US$).
+- **Freshness:** 0/220 repeat the probe's volume.
+- **Raw pages and CSV:** 5/5 pages MATCH in each snapshot, with 0 CSV differences in each.
+- **Labels:** every evening row is labelled 5 Oct and written 6 Oct.
+- **Reading:** consistent with 6 Oct being a trading session on this route. It is not an exchange notice, and the calendar file
+  is unchanged.
+
+**Yahoo cross-check (inline, adapter `reparse_raw`).** For 8/8 evening Yahoo histories, Yahoo's 5 Oct close and volume equal the
+probe's quote labelled 4 Oct, and Yahoo's 4 Oct close equals its prevClose. This corroborates the earlier label inference, which
+stays PROVISIONAL. Yahoo's 6 Oct record has no values yet, so it is not counted.
+
+### Re-import (new home `data/research_home_v8`; v1-v7 kept)
+- **Figures:** eligibility is unchanged.
+- **Blocking reasons moved for 29 cards:**
+  - 28 now use the evening quote (`SESSION_LABEL_UNVERIFIED@2026-10-05`, 1 session behind, down from 2). EGX30ETF is one of
+    them.
+  - LUTS now uses a newly captured Yahoo history, which is quarantined. It still abstains.
+- **Evidence generator:** the counts-only evidence was regenerated with the same recipe as the v7 file. That recipe is now a
+  scratch generator, verified to reproduce `docs/evidence/collection_e2e_2026-10-06.json` exactly from home v7 before it was
+  used on v8.
+
+### Verification
+```
+uv run pytest -o addopts="" -q tests/unit/test_snapshot_session_evidence.py      -> 6 failed (no script), then 6 passed
+uv run pytest -q                                                                  -> 525 passed, 1 skipped (symlink privilege)
+uv run python scripts/research/snapshot_session_evidence.py --collector-root <collector>/data --before 20261006T035350357771Z_10 --after 20261006T173002382026Z_35 --day 2026-10-06 ...   -> MIXED (PROVISIONAL); 220 / 1 / 1; csv 0/0
+uv run egxlab --mode real --home data/research_home_v8 staging import-pilot --pilot-dir <pilot> --register-securities      -> 222 registered, 11/11 raw OK
+uv run egxlab --mode real --home data/research_home_v8 staging import-collection --collector-root <collector>/data --pilot-dir <pilot>   -> 45 captures, 474 series, 500 issues; rerun 0 inserted, 0 issues
+uv run egxlab --mode real --home data/research_home_v8 staging matrix ...         -> 222 captured; 3 close-only research; 0 OHLC; 0 execution; 0 recommendation
+uv run python scripts/research/close_only_profile.py --home data/research_home_v8 ...   -> 3 series profiled (identical to v7)
+uv run egxlab --mode real --home data/research_home_v8 daily                      -> 222/222 ABSTAIN (docs/evidence/collection_e2e_2026-10-06_evening.json)
+```

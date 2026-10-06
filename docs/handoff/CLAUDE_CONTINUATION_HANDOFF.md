@@ -43,11 +43,13 @@ note `docs/handoff/history/WIP_2026-10-06.md`. Where they disagree with this fil
 | Basis determination | Event-specific evidence only (5/5 events fit as-traded under a residual-bounded heuristic); every series price_basis UNKNOWN; basis_status EVENT_CONSISTENT (COMI, INFI, ARAB) / ROUTE_INFERRED / CONTRADICTED; Yahoo INCONSISTENT | `config/basis_determinations.json` (v2026-10-06.3) |
 | Usage matrix | Capture, parse, close-only research, OHLC, execution and recommendation per security and series | `staging/matrix.py`, `egxlab staging matrix` |
 | Research profile | Descriptive only. Dated returns (anchor, end, sessions spanned); segments only over consecutive one-session returns; gaps flagged as unresolved; calendar PROVISIONAL; full-period figures withheld when masked; close × volume labelled a proxy | `scripts/research/close_only_profile.py` |
+| Session evidence | Two market-watch snapshots of one Cairo day, read from re-hashed raw pages (rows.csv cross-checked both ways). Per-instrument classes; verdict always PROVISIONAL; an unchanged snapshot is "no new session observed", never a holiday. The public summary has counts and ISINs only | `scripts/research/snapshot_session_evidence.py`, `tests/unit/test_snapshot_session_evidence.py` (6) |
 
-**Data state (2026-10-06).** Full analysis: `docs/research/collection_integration_2026-10-06.md`.
+**Data state (2026-10-06, evening).** Full analysis: `docs/research/collection_integration_2026-10-06.md` (section 15 for the
+collector's first scheduled run).
 - Captured: 222 securities.
 - Close-only research: 3 (COMI, INFI, ARAB). This was 13 at first integration, 8 after review 1, and 3 after review 2; it is
-  unchanged after review 3.
+  unchanged after review 3 and after the collector's first scheduled run.
 - OHLC research: 0.
 - Execution backtest: 0.
 - Recommendation: 0 (222/222 ABSTAIN).
@@ -57,7 +59,17 @@ Local research homes are git-ignored. Rebuild one with:
 2. `staging import-collection`;
 3. `staging matrix`.
 
-The latest home is `data/research_home_v7`. Earlier homes are kept.
+The latest home is `data/research_home_v8`. It was built after the collector's first scheduled run (20:30 Cairo, 6 Oct; run
+`20261006T173002036Z`): 45 captures, 474 series, all 31 history series reconcile two-way, and a rerun inserted 0. Earlier
+homes (v1–v7) are kept.
+
+Re-run the snapshot comparison with:
+
+```
+uv run python scripts/research/snapshot_session_evidence.py --collector-root <collector>/data --before <probe capture> --after <evening capture> --day YYYY-MM-DD --out-json data/research_out/<full>.json --out-summary-json docs/evidence/<summary>.json
+```
+
+The capture names are in each run's `egx-market-observation.stdout.txt`.
 
 **Windows pilot runner.** One evidence bundle plus a zip; PASS/PARTIAL/FAIL map to exit 0/2/1. The outer verifier deadline is
 `6 × TimeoutSec + 300` s. A `scheduler_cleanup` step always runs after `verify`. Stub-tested under pwsh 7 and Windows
@@ -89,6 +101,10 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
 
   The collector-adapter module has 33 test cases. Full-suite counts are in `docs/READINESS.md`. The Windows pilot was not
   repeated.
+- **Collector's first scheduled run (2026-10-06 20:30 Cairo).** It was observed read-only, compared with the 06:53 probe, and
+  re-imported into research home v8. The full suite is 525 passed and 1 skipped. The figures are unchanged: close-only research 3, OHLC 0,
+  execution 0, recommendation 0, and 222/222 ABSTAIN. Evidence: `docs/evidence/session_evidence_2026-10-06.json` and
+  `docs/evidence/collection_e2e_2026-10-06_evening.json`.
 
 ## 5. Open items, in order
 
@@ -108,12 +124,26 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
      - **Provisional label inference.** For 9 instruments, a quote labelled 4 Oct matches the session after the label (its
        prevClose equals the history close at the label, and it was written on the next calendar session). The finding is
        PROVISIONAL while the calendar is unverified; the label is kept as the source gave it.
+       - Yahoo corroborates it for 8/8 instruments captured that evening: Yahoo's 5 Oct close and volume equal the quote
+         labelled 4 Oct.
+       - The evening snapshot shows the same one-session lag (labelled 5 Oct, written 6 Oct).
      - **Calendar pattern.** EGX history bars exist on three mid-week dates the aggregator lists as 2026 holidays, and each
        following Thursday is missing. That is consistent with holidays moved to Thursday. It is circumstantial; the calendar
        file is unchanged.
-2. **6 October session status.** Compare the collector's scheduled evening snapshot of 6 October with the 06:53 Cairo probe of
-   the same day. Then compare the EGX history's next refresh, once the history route publishes 5 and 6 October. Treat both as
-   evidence, not proof.
+2. **6 and 8 October session status.**
+   - **Done: the 6 Oct snapshot comparison.** The result is MIXED and PROVISIONAL (integration doc section 15):
+     - 220 of the 221 instruments present in both snapshots advanced to a session written on 6 Oct, with a previous close
+       chaining to the probe and fresh values. That is consistent with 6 Oct being a session.
+     - The exceptions: EGX30ETF's prevClose does not chain, and EGSA (US$) is missing from the evening listing. The route may
+       list only traded instruments.
+     - The calendar file is unchanged.
+   - **Next.**
+     - The EGX history's first publication of 5 and 6 Oct. Only new backfills will show it, because the 12 captured histories
+       are not re-fetched while backfills are pending.
+     - The 8 Oct evening snapshot, against the 8 Oct morning probe if the owner runs one, or else against the 7 Oct evening
+       snapshot.
+     - EGSA and EGX30ETF go to the identity review.
+   - Treat all of this as evidence, not proof.
 3. **Market rules.** Tick, lot and settlement rules are UNVERIFIED and block sizing in real mode. The official pages could not
    be reached from this PC (`docs/research/official_evidence_2026-10-06.md` has leads). Once a page is reachable, run
    `rules verify-public --live`, then `rules confirm` with verbatim quotes.

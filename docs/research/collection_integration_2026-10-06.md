@@ -127,6 +127,13 @@ The market-watch snapshot fetched 2026-10-06 06:53 Cairo labels all 222 rows wit
 
 **Not generalised.** This is evidence about this route on these dates. It is not a rule for every historical date.
 
+**Corroboration from a second provider (evening of 6 October, section 15).** The eight Yahoo histories captured at 20:30 Cairo
+carry a filled 5 October bar. For 8/8 of them, Yahoo's 5 October close and volume equal the probe's quote labelled 4 October,
+and Yahoo's 4 October close equals that quote's `prevClose`. The evening snapshot repeats the pattern one day later: every row is
+labelled 5 October and written 6 October. Both observations agree that `lastTradeDate` trails the session the row describes by
+one session on this route. The finding stays PROVISIONAL: Yahoo is quarantined (instrument-type metadata) and assigns its own
+dates, and the calendar is unverified. Labels are still kept as the source gave them.
+
 ## 4. Calendar: 6 vs 8 October
 
 No official EGX text was obtainable. www.egx.com.eg resets every TCP connection from this PC, and beta.egx.com.eg returned a WAF
@@ -140,6 +147,12 @@ No official EGX text was obtainable. www.egx.com.eg resets every TCP connection 
   - the EGX history's next refresh.
 
   Both are observations to investigate, not proof.
+- **Result of the first comparison (section 15).** The evening snapshot of 6 October moved to a new session: 220 of the 221
+  instruments present in both snapshots were written on 6 October, with a `prevClose` equal to the probe's close and fresh trades
+  and volumes. That is consistent with 6 October being a trading session on this route, as the government's move of the holiday
+  to 8 October suggests. The verdict is MIXED under the comparison's strict rule (one chain break, one instrument missing) and
+  PROVISIONAL. The EGX history route has not yet published 5 or 6 October, so the second check is still open, and 8 October is
+  untested.
 - **Related pattern in the EGX history (found by the dated-return profile, section 10).** Three 2026 holidays the aggregator
   calendar lists mid-week (17 Jun, 30 Jun, 26 Aug) carry EGX history bars, while the following Thursday is missing each time.
   That is consistent with mid-week holidays moved to Thursday, as the government did for 6 → 8 October. It is circumstantial
@@ -264,11 +277,14 @@ The collector's own task, `EGX-Research-Collector-v1`, reads back from Task Sche
 - action: Windows PowerShell running `Run-Collection.ps1 -BatchSize 10 -SnapshotPhase Evening`;
 - trigger: 20:30 Cairo daily, 2026-10-06 to 2026-11-04;
 - ownership marker in its Description;
-- LastRunTime unset and LastTaskResult 267011 ("has not yet run").
+- before its first trigger: LastRunTime unset and LastTaskResult 267011 ("has not yet run").
 
 It is separate from the app's temporary `EGXQuantLabSelfTest-*` task, which was removed after the 2026-10-06 pilot and is
-confirmed absent. Nothing was registered, moved or changed for the collector. Its first scheduled run is recorded in
-`docs/READINESS.md` once observed.
+confirmed absent. Nothing was registered, moved or changed for the collector.
+
+**First scheduled run (observed, section 15).** It ran at 20:30 Cairo on 6 October (run folder `20261006T173002036Z`, 29 s).
+Afterwards Task Scheduler read State Ready, LastRunTime 2026-10-06 20:30, LastTaskResult 1, next run 2026-10-07 20:30, 0 missed.
+The result 1 comes from the public-document step only (a CIB source cooldown set by an earlier denial); the data steps exited 0.
 
 EGX budget note: by 06:53 Cairo the collector had used 20 of its own 25 EGX calls for the Cairo day, and the evening snapshot needs
 5 (222 rows at 50 per page). No extra EGX requests were made from the app, so the evening snapshot is not starved.
@@ -358,3 +374,87 @@ and no unsupported fields; 124 Yahoo records are rejected for no close, a reason
 - recommendation: 0.
 
 The REAL-mode daily report is 222/222 ABSTAIN (`docs/evidence/collection_e2e_2026-10-06.json`, schema `/3`).
+
+## 15. The collector's first scheduled run and 6 October session evidence (PROVISIONAL)
+
+**The run.** `EGX-Research-Collector-v1` fired at 20:30 Cairo on 6 October (run folder `20261006T173002036Z`, finished after
+29 s). The app read its folders and did not change the task, its schedule, budgets or data.
+
+| Step | Result |
+|---|---|
+| Market-watch snapshot, evening phase | Succeeded, HTTP 200, capture `20261006T173002382026Z_35`: 5 pages, 221 rows; EGX calls 25/25 for the Cairo day |
+| Yahoo backfill (10) | 8 captured and quarantined (`instrument_type_mismatch`, as before), 2 HTTP 404 (KORA, GGRN); Yahoo calls 25/25 |
+| EGX history | 0 attempted: the EGX daily cap was already reached, so the history route was not refreshed |
+| Public documents | Exit 1: the CIB source is in a cooldown until 2026-10-07 03:48 UTC, set by an earlier denial. No HTTP 401/403/429 occurred in this run |
+
+**Method.** `scripts/research/snapshot_session_evidence.py` compares the 06:53 probe (`..._10`) with the evening snapshot
+(`..._35`). It reads every value from the raw pages after re-hashing each one (5/5 MATCH in both snapshots) and cross-checks the
+collector's rows.csv in both directions (0 differences in either snapshot; the adapter itself only re-hashes snapshot pages,
+which the matrix reports as `RAW_VERIFIED_PARSE_UNCHECKED`). The evening snapshot was fetched after the assumed publication time
+(14:30 close + 60 min). Classes and the verdict rule are in the script's docstring; they were fixed by tests before the real data
+was read. Public result, counts and identifiers only: `docs/evidence/session_evidence_2026-10-06.json`.
+
+| Class | Instruments |
+|---|---|
+| ADVANCED_TO_DAY: written on 6 Oct, `prevClose` = the probe's close, traded | 220 |
+| ADVANCED_CHAIN_BREAK: written on 6 Oct, `prevClose` differs from the probe's close | 1 (EGX30ETF, an ETF) |
+| MISSING_AFTER: in the probe, absent from the evening listing | 1 (EGSA, US$-quoted) |
+| UNCHANGED, ADVANCED_TO_DAY_NO_TRADES, other | 0 |
+
+**Verdict: MIXED, PROVISIONAL.** The strict rule needs every instrument to advance and none to be missing. What the counts show:
+- The route moved to a new session written on 6 October 15:34 for 220 of the 221 instruments present in both snapshots.
+- The values are fresh, not carried over: 0 of 220 repeat the probe's volume, 2 repeat its trade count, and every row has at
+  least 2 trades. COMI, INFI and ARAB all advanced with an intact chain.
+- This is consistent with 6 October being a trading session. It contradicts the aggregator holiday on 6 October, and it agrees
+  with the government's move of the holiday to 8 October.
+
+**Why it stays PROVISIONAL:**
+- the lab calendar is not VERIFIED (2026 is CONFLICT);
+- `writeTime` carries no timezone;
+- this is one public website route, not an exchange notice;
+- the EGX history route has not yet published 5 or 6 October;
+- 8 October is untested.
+
+The calendar file, admission and every recommendation are unchanged. The owner can still confirm the calendar from an exchange
+notice with `staging calendar-confirm`.
+
+**Open points from the comparison:**
+- **EGX30ETF.** Its evening `prevClose` is not the probe's close. Whether this route sets an ETF's reference price differently
+  is unexplained; nothing is inferred.
+- **EGSA.** It is absent from the evening listing. Neither snapshot has a row with zero trades, so the route may list only
+  instruments that traded in the session. EGSA's absence may mean it did not trade on 6 October, or it may be a listing change.
+  It goes to the identity review; nothing is concluded. The collector's universe (222) is taken from this route, so the same
+  caveat applies to the universe itself.
+- **Labels.** Every evening row is labelled 5 October and written 6 October. This is the same one-session lag as the probe,
+  corroborated by Yahoo in section 3.
+
+**Yahoo, secondary.** The eight new Yahoo histories carry a 6 October record with no close or volume. The morning captures had
+the same kind of empty record for 5 October, which was filled by the evening. So Yahoo created a 6 October record, but this is
+weak evidence and is not counted.
+
+**Re-import (research home `data/research_home_v8`; v1-v7 kept).**
+- **Import:** 45 captures (28 Yahoo backfill, 15 EGX backfill, 2 snapshots), 474 series, 500 issues. A rerun inserted 0 series
+  and 0 issues.
+- **Reconciliation:** all 31 history series reconcile two-way. 206 Yahoo records are rejected for no close, as the raw records
+  show; these include the empty current-day records.
+- **Label evidence:** the evening quotes are all `NO_HISTORY_AT_LABEL`, because the history has no 5 October bar yet.
+- **Eligibility is unchanged:**
+  - close-only research: 3 (COMI, INFI, ARAB);
+  - OHLC research: 0;
+  - execution backtest: 0;
+  - recommendation: 0;
+  - 222/222 ABSTAIN.
+- **The close-only profile** is identical to v7.
+- **Blocking reasons that moved** (`docs/evidence/collection_e2e_2026-10-06_evening.json`):
+  - 28 securities whose best series is now the evening quote carry `SESSION_LABEL_UNVERIFIED@2026-10-05`.
+  - 29 securities are "1 session behind" the expected 6 October, down from 2. Under the label-lag reading, the evening quote
+    already describes 6 October; the count follows the source label, which is not shifted.
+  - LUTS's best series is now a newly captured Yahoo history, which is quarantined, has an inconsistent basis and is not
+    permitted. It still abstains.
+
+**Next checks:**
+- **7 October run.** The collector resets its budgets each Cairo day. Its 20:30 run gives an evening snapshot of 7 October and
+  up to 10 new EGX history backfills. Those show whether the history route has published 5 and 6 October, but only for newly
+  backfilled ISINs. While backfills are pending, the collector does not re-fetch the 12 histories it already holds (its
+  `--daily` refresh starts only when none are pending).
+- **8 October.** The 8 October evening snapshot is the comparison that tests the moved holiday.
