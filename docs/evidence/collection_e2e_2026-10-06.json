@@ -1,10 +1,10 @@
 {
- "schema": "egx_collection_e2e/2",
- "note": "End-to-end collection -> staging -> REAL-mode report on the owner's PC after the second external review (research home data/research_home_v6, git-ignored). Counts only; no prices.",
- "report_file": "data/research_home_v6/reports/real/2026-10-06/rep_50e26b64c69580435461.json",
- "report_sha256": "1ef069898e511fb036e75fc03c68f9c907b8449c3961f231e7b63a4abca72c07",
+ "schema": "egx_collection_e2e/3",
+ "note": "End-to-end collection -> staging -> REAL-mode report on the owner's PC after the third external review (af99da3; research home data/research_home_v7, git-ignored). Adapter collection-adapter/3, re-parse egxlab-reparse/2 (two-way reconciliation). Counts only; no prices.",
+ "report_file": "data/research_home_v7/reports/real/2026-10-06/rep_50e26b64c69580435461.json",
+ "report_sha256": "956096f22a968372c1881b440b3d93817bd4b44f9e142f05974a563dbc3e9257",
  "as_of_session": "2026-10-06",
- "issued_at": "2026-10-06T12:31:23.690585+00:00",
+ "issued_at": "2026-10-06T16:05:08.847344Z",
  "cost_model": "Modeled fees: EGP 2 per executed order; other fees excluded.",
  "cards": 222,
  "actions": {
@@ -18,13 +18,13 @@
   "BASIS:UNKNOWN": 222,
   "CALENDAR_UNVERIFIED:CONFLICT": 222,
   "STALE:162 sessions behind expected 2026-10-06": 156,
-  "PERMISSION:not recorded for KAGGLE:mahmoudalrefaey/egx-egyptian-stocks": 156,
+  "PERMISSION:not recorded for KAGGLE:mahmoudalrefaey/egx-egyptian-stocks-2021-2026": 156,
   "IDENTITY:no dated identity evidence covering 2021-01-03": 155,
   "STALE:2 sessions behind expected 2026-10-06": 35,
-  "ISSUE:SESSION_LABEL_UNVERIFIED": 29,
+  "ISSUE:SESSION_LABEL_UNVERIFIED@2026-10-04": 29,
   "PERMISSION:not recorded for EGX_PUBLIC_BETA_QUOTE": 29,
   "STALE:124 sessions behind expected 2026-10-06": 28,
-  "PERMISSION:not recorded for KAGGLE:theahmedrmdan/latest-egx-ipos-ohlcv": 28,
+  "PERMISSION:not recorded for KAGGLE:theahmedrmdan/latest-egx-ipos-ohlcv-data": 28,
   "CURRENCY:USD": 9,
   "FIELDS:close-only": 8,
   "PERMISSION:not recorded for EGX_PUBLIC_BETA": 8,
@@ -47,7 +47,7 @@
   "FIELDS:close/volume incomplete": 1,
   "STALE:809 sessions behind expected 2026-10-06": 1,
   "IDENTITY:no dated identity evidence covering 2019-01-02": 1,
-  "PERMISSION:not recorded for KAGGLE:noureldinomran/egyptian-stock-excha": 1,
+  "PERMISSION:not recorded for KAGGLE:noureldinomran/egyptian-stock-exchange-egx30": 1,
   "IDENTITY:no dated identity evidence covering 2015-07-05": 1,
   "IDENTITY:no dated identity evidence covering 2021-09-19": 1,
   "STALE:3 sessions behind expected 2026-10-06": 1,
@@ -83,6 +83,7 @@
   "MATCH"
  ],
  "import_summary": {
+  "adapter": "collection-adapter/3",
   "captures": 34,
   "captures_by_kind": {
    "yahoo:backfill": 18,
@@ -90,7 +91,7 @@
    "egx:snapshot": 1
   },
   "series_inserted": 245,
-  "issues_added": 244,
+  "issues_added": 255,
   "snapshot_label_findings": {
    "QUOTE_IS_SESSION_AFTER_LABEL": 9,
    "NO_HISTORY_AT_LABEL": 212,

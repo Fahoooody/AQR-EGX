@@ -6,8 +6,11 @@ Covers: idempotent and interrupted imports; raw-hash and parse reconciliation (a
 identity, currency and instrument conflicts and their scoping; quote/history disagreement; stale observations; corporate-
 action timing (fit, contradiction, oversized moves, gaps, overlaps); collector quarantine; revised determinations (new
 current derivative, previous kept); censored statistics. Counterexamples 1-5 of the external review of 1458296
-(C:/Users/mofah/Documents/ChatGPT/AQR/outputs/collector_review_20261006) are tests here. An optional check runs read-only
-against the owner's real collector state when it exists on this PC.
+(C:/Users/mofah/Documents/ChatGPT/AQR/outputs/collector_review_20261006) are tests here, as are the counterexamples of the
+review of af99da3 (collector_review_af99da3): two-way raw reconciliation (deleted rows, invented OHLC, erased or altered
+volume), capture-level quarantine and contradictory quality, quality and calendar revisions in the derivative identity, and
+dated, gap-aware profile periods. An optional check runs read-only against the owner's real collector state when it exists on
+this PC.
 """
 from __future__ import annotations
 
@@ -15,6 +18,7 @@ import csv
 import hashlib
 import importlib.util
 import json
+import statistics
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
@@ -65,9 +69,11 @@ def _yahoo_payload(closes: list[tuple[str, str]], splits: list[tuple[str, int, i
 
     def ts(d: str) -> int:
         return int(datetime.combine(date.fromisoformat(d), time(10), CAIRO).timestamp())
+    px = [float(c) for _, c in closes]
     return json.dumps({"chart": {"result": [{"meta": {"currency": currency, "instrumentType": "MUTUALFUND"},
                                              "timestamp": [ts(d) for d, _ in closes],
-                                             "indicators": {"quote": [{"close": [float(c) for _, c in closes], "volume": [1000] * len(closes)}]},
+                                             "indicators": {"quote": [{"open": px, "high": px, "low": px, "close": px, "volume": [1000] * len(closes)}],
+                                                            "adjclose": [{"adjclose": px}]},
                                              "events": {"splits": {str(ts(d)): {"date": ts(d), "numerator": n, "denominator": m}
                                                                    for d, n, m in splits}}}],
                                  "error": None}}).encode()
@@ -332,7 +338,8 @@ def test_quarantined_egx_history_is_not_research_suitable(tmp_path):
     _yahoo_capture(root, "20261006T0002Z_2", ISIN_Q, pairs, [("2026-09-08", 2, 1)], currency="EGP")
     s = _store(tmp_path)
     CL.import_collection(s, root)
-    (i,) = [x for x in SC.issues(s, ISIN_Q) if x["kind"] == "COLLECTOR_QUARANTINE"]
+    egx = next(x for x in SC.series_rows(s, ISIN_Q) if x["source"] == "EGX_PUBLIC_BETA")
+    (i,) = [x for x in SC.issues(s, ISIN_Q) if x["kind"] == "COLLECTOR_QUARANTINE" and SC.issue_applies(x, egx["series_id"])]
     assert i["severity"] == "BLOCKING"
     r = _row(_matrix(s), ISIN_Q)
     assert r["basis_status"] == "EVENT_CONSISTENT" and r["parse"] == "PARSE_RECONCILED"          # everything else would pass
@@ -417,21 +424,228 @@ def _profile_module():
     return mod
 
 
+def _prow(bars: list[dict]) -> dict:
+    return {"ticker": "SYN", "isin": "SYN", "first_session": bars[0]["session"], "last_session": bars[-1]["session"],
+            "masks": MX.masked_sessions(bars, set())}
+
+
 def test_profile_withholds_full_period_metrics_when_a_move_is_masked():
-    """Review counterexample 5: a masked -40% day must not vanish into a 0% full-period drawdown."""
+    """Review counterexample 5 (1458296): a masked -40% day must not vanish into a 0% full-period drawdown."""
     p = _profile_module()
     bars = [{"session": "2026-01-01", "close": "100", "volume": "1000"}, {"session": "2026-01-04", "close": "60", "volume": "1000"},
             {"session": "2026-01-05", "close": "60", "volume": "1000"}]
-    row = {"ticker": "SYN", "isin": "SYN", "first_session": "2026-01-01", "last_session": "2026-01-05", "masks": MX.masked_sessions(bars, set())}
-    d = p.describe(row, bars)
+    d = p.describe(_prow(bars), bars)
     assert d["full_period_status"] == "WITHHELD (1 masked session(s))" and d["full_period_max_drawdown_pct"] is None
     assert d["full_period_return_pct"] is None and d["extreme_moves"] == "2026-01-04 unexplained -40.0%"
-    assert d["segment_start"] == "2026-01-05" and d["segment_sessions"] == 1                          # a sub-period, labelled as such
-    assert "return_last_250_used_pct" not in d
-    # nothing masked: full-period figures are computed and equal the contiguous segment
-    calm = [{"session": f"2026-01-0{i}", "close": str(100 - i), "volume": "1"} for i in range(1, 6)]
-    c = p.describe({**row, "masks": MX.masked_sessions(calm, set())}, calm)
-    assert c["full_period_status"].startswith("COMPUTED") and c["full_period_max_drawdown_pct"] == c["segment_max_drawdown_pct"] == -4.0   # 95 / 99 - 1
+    # the segment after the masked move is a sub-period: its anchor is the close it starts from
+    assert (d["segment_anchor"], d["segment_end"], d["segment_observations"], d["segment_returns"]) == ("2026-01-04", "2026-01-05", 2, 1)
+    assert "return_last_250_used_pct" not in d and d["segment_ann_vol_pct_250d"] is None              # too short to annualise
+    # nothing masked, consecutive sessions: full-period figures are computed and equal the segment's
+    days = ["2026-01-04", "2026-01-05", "2026-01-06", "2026-01-08", "2026-01-11"]                        # 7 Jan is a listed holiday
+    calm = [{"session": d, "close": str(100 - i), "volume": "1"} for i, d in enumerate(days, 1)]
+    c = p.describe(_prow(calm), calm)
+    assert c["gap_returns"] == 0 and c["full_period_status"] == "COMPUTED on observed closes; no gap under the provisional calendar"
+    assert c["full_period_max_drawdown_pct"] == c["segment_max_drawdown_pct"] == -4.0                 # 95 / 99 - 1
+    assert c["segment_anchor"] == "2026-01-04" and c["segment_observations"] == 5 and c["segment_returns"] == 4
+
+
+def test_profile_breaks_segments_at_gaps_and_keeps_the_anchor_date():
+    """Review af99da3 finding 4: observations separated by a long missing interval are not one contiguous daily segment."""
+    p = _profile_module()
+    bars = [{"session": d, "close": c, "volume": "1000"} for d, c in
+            [("2026-01-04", "100"), ("2026-01-05", "101"), ("2026-03-01", "102"), ("2026-03-02", "103"), ("2026-03-03", "104")]]
+    d = p.describe(_prow(bars), bars)
+    assert d["observations"] == 5 and d["returns"] == 4 and d["daily_returns"] == 3 and d["gap_returns"] == 1
+    assert d["unresolved_gaps"].startswith("2026-01-05->2026-03-01 (") and "sessions)" in d["unresolved_gaps"]
+    assert (d["segment_anchor"], d["segment_end"], d["segment_observations"], d["segment_returns"]) == ("2026-03-01", "2026-03-03", 3, 2)
+    assert d["segment_return_pct"] == round((104 / 102 - 1) * 100, 1)                                 # from the anchor close
+    assert d["segment_ann_vol_pct_250d"] is None                                                       # no daily annualisation across the gap
+    assert "unresolved gap" in d["full_period_status"] and d["calendar_status"].startswith("PROVISIONAL")
+    # a weekday gap outside the calendar's holiday coverage is unresolved too (it may be a holiday or missing data)
+    old = [{"session": d, "close": "10", "volume": "1"} for d in ("2025-06-01", "2025-06-02", "2025-06-04", "2025-06-05")]
+    assert p.describe(_prow(old), old)["gap_returns"] == 1
+
+
+def test_profile_keeps_missing_volume_distinct_from_observed_zero():
+    p = _profile_module()
+    bars = [{"session": d, "close": "10", "volume": v} for d, v in
+            [("2026-02-01", "1000"), ("2026-02-02", None), ("2026-02-03", "0"), ("2026-02-04", "")]]
+    d = p.describe(_prow(bars), bars)
+    assert d["volume_missing_days"] == 2 and d["zero_volume_days"] == 1
+    assert d["median_close_x_volume_proxy_egp_m"] == round(statistics.median([10 * 1000, 0]) / 1e6, 2)   # observed volumes only
+    assert "median_close_x_volume_proxy_egp_m" in _profile_module().COLS and "median_traded_value_egp_m" not in d
+
+
+# --------------------------------------------------------------------------- review of af99da3: reconciliation, quality, identity
+def _suitable(root: Path, volumes: list | None = None) -> Path:
+    """A research-suitable EGX capture (182 sessions, a discriminating 2:1 event) plus its Yahoo capture reporting the split."""
+    days = sessions(date(2026, 1, 4), date(2026, 9, 14))
+    pairs = [(d, PRE[i % 5]) for i, d in enumerate(days) if d < "2026-09-08"]
+    pairs += list(zip([d for d in days if d >= "2026-09-08"], ["5.3", "5.25", "5.4", "5.5", "5.45"]))
+    cap = _egx_capture(root, "20261006T0001Z_1", ISIN_A, pairs)
+    _yahoo_capture(root, "20261006T0002Z_2", ISIN_A, pairs, [("2026-09-08", 2, 1)], currency="EGP")
+    return cap
+
+
+def _edit_csv(cap: Path, edit) -> None:
+    with (cap / "rows.csv").open(encoding="utf-8-sig", newline="") as fh:
+        rd = csv.DictReader(fh)
+        cols, rows = list(rd.fieldnames), list(rd)
+    rows = edit(rows)
+    with (cap / "rows.csv").open("w", encoding="utf-8-sig", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=cols)
+        w.writeheader()
+        w.writerows(rows)
+
+
+def _egx_state(s: Store) -> tuple[dict, dict, list[str]]:
+    ser = next(r for r in SC.series_rows(s, ISIN_A) if r["source"] == "EGX_PUBLIC_BETA" and SC.is_current(s, r))
+    row = next(r for r in _matrix(s) if r.get("series_id") == ser["series_id"])
+    kinds = [i["kind"] for i in SC.issues(s, ISIN_A) if i["severity"] == "BLOCKING" and SC.issue_applies(i, ser["series_id"])]
+    return json.loads(ser["payload"]), row, kinds
+
+
+def test_baseline_suitable_capture_reconciles_in_both_directions(tmp_path):
+    _suitable(tmp_path / "data")
+    s = _store(tmp_path)
+    CL.import_collection(s, tmp_path / "data")
+    pl, row, kinds = _egx_state(s)
+    pc = pl["provenance"]["parse_check"]
+    assert pc["status"] == "MATCH" and pc["raw_records"] == pc["raw_usable"] == pc["staged_rows"] == 182
+    assert pc["omitted"] == pc["unexpected"] == 0 and pc["unsupported_fields"] == []
+    assert row["research_close_only"] == "SUITABLE_LIMITED" and row["research_ohlc"] == "NOT_SUITABLE" and kinds == []
+
+
+@pytest.mark.parametrize("case,edit,expect", [
+    ("deleted_row", lambda rows: [r for i, r in enumerate(rows) if i != 20], "usable raw record not staged (no derived row)"),
+    ("invented_ohlc", lambda rows: [{**r, "open": r["close"], "high": "50", "low": "1"} for r in rows], "open 10 not provided by the source"),
+    ("erased_volume", lambda rows: [{**r, "volume": ""} if i == 20 else r for i, r in enumerate(rows)], "volume missing vs raw 1000"),
+    ("altered_volume", lambda rows: [{**r, "volume": "2000"} if i == 20 else r for i, r in enumerate(rows)], "volume 2000 vs raw 1000"),
+    ("excluded_by_row_state", lambda rows: [{**r, "record_status": "REJECTED"} if i == 20 else r for i, r in enumerate(rows)],
+     "usable raw record not staged (derived row state REJECTED)"),
+])
+def test_derived_csv_omissions_inventions_and_field_edits_fail_reconciliation(tmp_path, case, edit, expect):
+    """Review af99da3 finding 1: a deleted row, invented OHLC, an erased or altered volume, or a raw-valid row the derived file
+    excludes, each with the raw bytes intact, must not reconcile (and must not unlock OHLC research)."""
+    cap = _suitable(tmp_path / "data")
+    _edit_csv(cap, edit)
+    s = _store(tmp_path)
+    CL.import_collection(s, tmp_path / "data")
+    pl, row, kinds = _egx_state(s)
+    pc = pl["provenance"]["parse_check"]
+    assert pl["raw_verified"] is True and pc["status"] == "MISMATCH" and any(expect in x for x in pc["examples"]), pc["examples"]
+    assert "RAW_PARSE_MISMATCH" in kinds
+    assert row["research_close_only"] == "NOT_SUITABLE" and row["research_ohlc"] == "NOT_SUITABLE"
+    if case == "invented_ohlc":
+        assert pc["unsupported_fields"] == ["high", "low", "open"]
+
+
+def test_raw_records_the_source_itself_rejects_are_accounted_for(tmp_path):
+    """A raw record with no close (and an identical duplicate) is a validated rejection, not an omission; volume 0 stays 0."""
+    root = tmp_path / "data"
+    days = sessions(date(2026, 1, 4), date(2026, 9, 14))
+    pairs = [(d, PRE[i % 5]) for i, d in enumerate(days) if d < "2026-09-08"]
+    pairs += list(zip([d for d in days if d >= "2026-09-08"], ["5.3", "5.25", "5.4", "5.5", "5.45"]))
+    data = [{"isinCode": ISIN_A, "tradeDate": f"{d}T00:00:00", "closePrice": float(c), "tradeVolume": 0 if i == 5 else 1000}
+            for i, (d, c) in enumerate(pairs)]
+    data.insert(10, {**data[9]})                                                  # identical duplicate of one record
+    data.append({"isinCode": ISIN_A, "tradeDate": "2026-09-15T00:00:00", "closePrice": None, "tradeVolume": 0})
+    sha = _raw(root, json.dumps({"data": data}).encode())
+    rows = _rows(ISIN_A, pairs, sha)
+    rows[5]["volume"] = "0"
+    rows.append({**rows[-1], "date": "2026-09-15", "close": "", "volume": "0"})
+    _capture(root, "20261006T0001Z_1", {"source": "egx", "kind": "backfill", "isin": ISIN_A, "symbol": "AAAA.CA", "raw_sha256": sha,
+                                        "fetched_at_utc": FETCHED, "http_status": 200, "mapping_sha256": "m1"}, rows, HIST_COLS,
+             {"status": "PARSED_RESEARCH_ONLY", "row_count": len(data), "parsed_row_count": len(rows), "quarantined_row_count": 0})
+    s = _store(tmp_path)
+    CL.import_collection(s, root)
+    pl, _, kinds = _egx_state(s)
+    pc = pl["provenance"]["parse_check"]
+    assert pc["status"] == "MATCH" and pc["raw_rejected"] == {"duplicate_session": 1, "missing_or_nonpositive_close": 1}
+    assert kinds == [] and SC.bars_of(s, next(r for r in SC.series_rows(s, ISIN_A))["series_id"])[5]["volume"] == "0"
+
+
+@pytest.mark.parametrize("quality,expect", [
+    ({"status": "QUARANTINED", "errors": ["synthetic capture-level quarantine"]}, {"COLLECTOR_QUARANTINE", "QUALITY_INCONSISTENT"}),
+    ({"status": "PARSED_RESEARCH_ONLY", "errors": ["an error without a status change"]}, {"QUALITY_INCONSISTENT"}),
+    ({"status": "SOMETHING_NEW"}, {"QUALITY_STATE_UNRECOGNISED"}),
+    (None, {"QUALITY_STATE_UNRECOGNISED"}),
+])
+def test_capture_level_quarantine_and_contradictory_quality_block_research(tmp_path, quality, expect):
+    """Review af99da3 finding 2: quality.json QUARANTINED while every row keeps PARSED_RESEARCH_ONLY must block; so must a
+    contradictory or unrecognised quality state (acceptance is never inferred from the absence of flagged rows)."""
+    cap = _suitable(tmp_path / "data")
+    if quality is None:
+        (cap / "quality.json").unlink()
+    else:
+        (cap / "quality.json").write_text(json.dumps(quality), encoding="utf-8")
+    s = _store(tmp_path)
+    CL.import_collection(s, tmp_path / "data")
+    pl, row, kinds = _egx_state(s)
+    assert expect <= set(kinds), kinds
+    assert pl["provenance"]["parse_check"]["status"] == "MATCH" and row["basis_status"] == "EVENT_CONSISTENT"   # all else passes
+    assert row["research_close_only"] == "NOT_SUITABLE" and all(f"ISSUE:{k}" in row["reasons"]["research_close_only"] for k in expect)
+    assert expect <= MX.INTEGRITY_KINDS
+
+
+def test_quality_revision_creates_a_new_current_derivative(tmp_path):
+    """Review af99da3 finding 3A: new quality errors with an unchanged status must not keep the old series id and evidence."""
+    cap = _suitable(tmp_path / "data")
+    s = _store(tmp_path)
+    CL.import_collection(s, tmp_path / "data")
+    (old,) = [r for r in SC.series_rows(s, ISIN_A) if r["source"] == "EGX_PUBLIC_BETA"]
+    q = json.loads((cap / "quality.json").read_text(encoding="utf-8"))
+    q["errors"] = ["new quality error without status change"]
+    (cap / "quality.json").write_text(json.dumps(q), encoding="utf-8")
+    CL.import_collection(s, tmp_path / "data")
+    hist = [r for r in SC.series_rows(s, ISIN_A) if r["source"] == "EGX_PUBLIC_BETA"]
+    (new,) = [r for r in hist if r["series_id"] != old["series_id"]]
+    old = next(r for r in hist if r["series_id"] == old["series_id"])
+    assert SC.is_current(s, new) and not SC.is_current(s, old)                                         # old kept, not current
+    assert json.loads(new["payload"])["provenance"]["quality_errors"] == ["new quality error without status change"]
+    assert json.loads(old["payload"])["provenance"]["quality_errors"] == []
+    sel = [r[0] for r in s.conn.execute("SELECT series_id FROM staged_series_selection ORDER BY seq")]
+    assert sel.index(old["series_id"]) < sel.index(new["series_id"])                                   # selection history kept
+
+
+def test_calendar_revision_changes_the_derivative_identity(tmp_path):
+    """Review af99da3 finding 3B: a different calendar changes event-test session counts, so it must change the series id.
+    (The synthetic holiday asserts nothing about the actual EGX calendar.)"""
+    from dataclasses import replace
+    cap = _suitable(tmp_path / "data")
+    _edit_csv(cap, lambda rows: [r for r in rows if not ("2026-09-02" <= r["date"] < "2026-09-08")])
+    c = next(x for x in CL.iter_captures(tmp_path / "data") if x.source == "egx")
+    events = [{"event_kind": "SPLIT", "date": "2026-09-08", "numerator": 2, "denominator": 1}]
+    cal1 = SC.EgxCalendar.load()
+    cal2 = replace(cal1, holidays=cal1.holidays | {date(2026, 9, 7)})
+    one = CL._history(c, tmp_path / "data", CL.load_basis(), CL._Rejects(), events, cal1).series[0]
+    two = CL._history(c, tmp_path / "data", CL.load_basis(), CL._Rejects(), events, cal2).series[0]
+    assert one.provenance["event_drop_tests"][0]["sessions_spanned"] != two.provenance["event_drop_tests"][0]["sessions_spanned"]
+    assert one.series_id != two.series_id and one.raw_key == two.raw_key
+    assert one.derivation["calendar_sha256"] != two.derivation["calendar_sha256"]
+
+
+def test_existing_id_with_different_content_is_refused_and_occurrences_are_recorded(tmp_path):
+    """Duplicate ids must carry identical content; a second read of the same capture from another folder is an occurrence."""
+    import shutil
+    _suitable(tmp_path / "data")
+    s = _store(tmp_path)
+    CL.import_collection(s, tmp_path / "data")
+    shutil.copytree(tmp_path / "data", tmp_path / "moved" / "data")
+    again = CL.import_collection(s, tmp_path / "moved" / "data")
+    assert again["series_inserted"] == 0
+    ser = next(r for r in SC.series_rows(s, ISIN_A) if r["source"] == "EGX_PUBLIC_BETA")
+    occ = [json.loads(r[0])["collector_root"] for r in
+           s.conn.execute("SELECT occurrence FROM staged_series_occurrence WHERE series_id=?", (ser["series_id"],))]
+    assert sorted(occ) == sorted([(tmp_path / "data").as_posix(), (tmp_path / "moved" / "data").as_posix()])
+    caps = {x.source: x for x in CL.iter_captures(tmp_path / "data")}
+    events = CL.reparse_raw(tmp_path / "data", caps["yahoo"])["events"]
+    forged = CL._history(caps["egx"], tmp_path / "data", CL.load_basis(), CL._Rejects(), events, SC.EgxCalendar.load()).series[0]
+    assert forged.series_id == ser["series_id"]                                     # same identity inputs ...
+    forged.bars[0].close = "99"                                                     # ... different content
+    with pytest.raises(SC.StagedSeriesConflict):
+        SC.put_series(s, forged)
+    assert len(SC.bars_of(s, forged.series_id)) == len(forged.bars) and SC.bars_of(s, forged.series_id)[0]["close"] != "99"
 
 
 def test_collector_state_is_never_modified(tmp_path, collector):

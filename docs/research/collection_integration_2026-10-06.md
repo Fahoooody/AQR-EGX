@@ -140,6 +140,10 @@ No official EGX text was obtainable. www.egx.com.eg resets every TCP connection 
   - the EGX history's next refresh.
 
   Both are observations to investigate, not proof.
+- **Related pattern in the EGX history (found by the dated-return profile, section 10).** Three 2026 holidays the aggregator
+  calendar lists mid-week (17 Jun, 30 Jun, 26 Aug) carry EGX history bars, while the following Thursday is missing each time.
+  That is consistent with mid-week holidays moved to Thursday, as the government did for 6 → 8 October. It is circumstantial
+  and does not settle October.
 - **Status.** Both rows stay CONFLICT, and calendar-based counts stay PROVISIONAL.
 
 ## 5. Yahoo `MUTUALFUND` metadata
@@ -196,7 +200,8 @@ determination 2026-10-06.3.
 |---|---:|---|
 | First integration (`eba5cb6`) | 13 | |
 | After review 1 (`1458296`) | 8 | Series needed an own event or a provider event source |
-| After review 2 (this revision) | 3 | Event consistency on the series' own data is now required; empty provider event lists no longer count as coverage |
+| After review 2 (`af99da3`) | 3 | Event consistency on the series' own data is now required; empty provider event lists no longer count as coverage |
+| After review 3 (this revision) | 3 (unchanged) | Two-way raw reconciliation, capture-level quarantine and full derivation identity added; all 23 real history captures still reconcile, and none of the three is quarantined or quality-inconsistent |
 
 **Research is blocked fail-closed** by:
 - every applicable BLOCKING issue except the explicit recommendation-only kind (`SESSION_LABEL_UNVERIFIED`, which applies to quotes
@@ -213,19 +218,40 @@ determination 2026-10-06.3.
 
 ## 10. Research output: close-only profile (descriptive, censoring explicit)
 
-Produced by `scripts/research/close_only_profile.py`.
-- **Kept and listed.** Every masked session (event ex-dates, and unexplained moves above 25%) is listed with its raw move.
-- **Withheld.** Full-period return and drawdown are withheld whenever a session is masked.
-- **Segments.** Statistics are given for the longest contiguous segment with no masked session; a segment is a sub-period, not
-  the series.
-- **Censored volatility.** `censored_ann_vol_pct` uses all unmasked returns and is labelled as censored.
-- **Not reported.** There is no "last N retained returns" figure.
+Produced by `scripts/research/close_only_profile.py` (revised after review 3, section 14).
+- **Each return is dated.** It carries its anchor date (the starting close), its end date and the sessions it spans under the
+  lab's calendar. That calendar is UNVERIFIED and lists holidays for 2026 only; earlier sessions are counted on weekdays, so a
+  gap there may be a holiday or missing data. Gaps are UNRESOLVED and never assumed continuous.
+- **Classes.** DAILY (spans one session), GAP (more), OFF_CALENDAR (ends on a day the calendar does not count), MASKED (first bar
+  on or after a provider event ex-date, or an unexplained move above 25%; listed with its raw move).
+- **Segments.** The longest run of consecutive DAILY returns: anchor date, end date, observation count (closes) and return count
+  are given separately. Its annualised volatility is sqrt(250) × the daily standard deviation; the 250-session year is an
+  assumption and continuity rests on the provisional calendar.
+- **Withheld.** Full-period return and drawdown are withheld whenever a session is masked; otherwise the status names the
+  number of unresolved gaps they span.
+- **Censored volatility, time-scaled.** All unmasked returns, a k-session return counting as k sessions: sqrt(250 × Σr² / Σk),
+  zero mean assumed.
+- **Volume.** Missing volume stays missing; only an observed 0 is a zero-volume day. Close × volume is a traded-value PROXY, not
+  verified executed turnover.
 
-| Ticker | Sessions | Masked moves (kept) | Full period | Longest clean segment | Seg. sessions | Seg. vol % | Seg. return % | Seg. max DD % | Censored vol % | Median traded value (EGP m) |
-|---|---:|---|---|---|---:|---:|---:|---:|---:|---:|
-| COMI | 706 | 2025-12-17 event −11.7% | WITHHELD | 2023-10-09..2025-12-16 | 516 | 30.5 | 95.8 | −26.8 | 30.3 | 252.38 |
-| ARAB | 706 | 2024-05-14 event −83.9% | WITHHELD | 2024-05-15..2026-10-04 | 575 | 48.8 | −29.7 | −69.4 | 54.7 | 15.63 |
-| INFI | 707 | 2024-02-08 −10.3%; 2025-02-20 −12.8%; 2026-02-18 −29.1% (events) | WITHHELD | 2024-02-11..2025-02-19 | 250 | 57.5 | 36.8 | −33.4 | 54.2 | 4.10 |
+| Ticker | Obs. / returns | Daily / gap / off-calendar / masked | Masked moves (kept) | Full period | Longest daily segment (anchor..end) | Seg. obs. / returns | Seg. vol % (250d) | Seg. return % | Seg. max DD % | Censored vol % (time-scaled) | Median close × volume proxy (EGP m) |
+|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|
+| COMI | 706 / 705 | 667 / 34 / 3 / 1 | 2025-12-17 event −11.7% | WITHHELD | 2024-10-07..2024-12-31 | 62 / 61 | 19.9 | −7.6 | −10.0 | 29.1 | 252.38 |
+| ARAB | 706 / 705 | 667 / 34 / 3 / 1 | 2024-05-14 event −83.9% | WITHHELD | 2025-10-12..2026-03-16 | 109 / 108 | 48.8 | 23.5 | −33.2 | 52.4 | 15.63 |
+| INFI | 707 / 706 | 667 / 33 / 3 / 3 | 2024-02-08 −10.3%; 2025-02-20 −12.8%; 2026-02-18 −29.1% (events) | WITHHELD | 2025-10-12..2026-02-17 | 90 / 89 | 44.9 | 24.6 | −13.7 | 52.1 | 4.10 |
+
+The previous version reported segments of 250–575 "sessions" (e.g. COMI 2023-10-09..2025-12-16). Those segments ran across 30+
+unresolved gaps, and their start dates omitted the anchor close. They are replaced by the table above.
+
+**What the dated returns show about the data (evidence, not a calendar decision):**
+- **Route-wide gaps.** All three series share the same gaps, e.g. 2023-12-28 → 2024-01-14 (11 weekday sessions) and 2024-06-13
+  → 2024-06-23 (6). Gaps shared across securities point to the history route (or to holidays not in the 2026-only calendar), not
+  to the securities.
+- **Bars on listed 2026 holidays.** Every series has a bar on 2026-06-17, 2026-06-30 and 2026-08-26, which the aggregator calendar
+  lists as holidays. Each time, the following Thursday (2026-06-18, 2026-07-02, 2026-08-27) is missing instead. This is consistent
+  with those holidays having been moved to Thursday, the same pattern as the open 6 vs 8 October question (section 4). It is
+  evidence that the aggregator dates may be wrong for moved holidays. The calendar file is NOT changed: confirmation needs an
+  official EGX notice.
 
 **Reading notes:**
 - These are nominal EGP price returns (no dividends) over a period of high inflation and currency depreciation in Egypt.
@@ -293,3 +319,42 @@ The reviewer reproduced five failures at `1458296` with synthetic fixtures. Each
 - An unchanged evening snapshot would not distinguish a holiday, a stale feed, a collection failure or no trading.
 - Provider event lists are not treated as complete coverage.
 
+
+## 14. Third external review (Codex, `collector_review_af99da3`) and what changed
+
+The reviewer confirmed the revised determination selection, edited-close rejection, oversized-event handling and masked-crash
+reporting, and found four further problems with offline synthetic counterexamples, plus a handoff contradiction. Each
+counterexample is now a regression test in `tests/unit/test_collection_adapter.py`.
+
+| # | Failure at `af99da3` | Fix | Regression |
+|---|---|---|---|
+| 1 | Reconciliation checked staged rows against raw in one direction and only close (and volume when both had one): a deleted row, invented open/high/low on the close/volume route, or an erased volume still gave `MATCH` (the invented OHLC even made OHLC research SUITABLE_LIMITED) | `egxlab-reparse/2` reads every raw record (index, date, ISIN, every field the format provides). `expected_from_raw` derives what staging must contain using only the raw records and the adapter's row rules. Every rejection must be a reason the raw record itself shows: foreign ISIN, bad date, date after fetch, missing or nonpositive close, or an identical duplicate. `reconcile` then requires both directions: every usable raw record staged exactly once (omissions are named, with the derived row's fate) and every staged bar backed by a usable record. Every field must match with strict null semantics (missing ≠ 0). No field the format does not provide is allowed: EGX `price-volume-points` is close/volume only. Conflicting raw duplicates fail. A raw-valid row that the collector's CSV excludes by row state also fails (fail-closed) | `test_derived_csv_omissions_inventions_and_field_edits_fail_reconciliation[deleted_row / invented_ohlc / erased_volume / altered_volume / excluded_by_row_state]`; `test_raw_records_the_source_itself_rejects_are_accounted_for`; `test_baseline_suitable_capture_reconciles_in_both_directions` |
+| 2 | quality.json `QUARANTINED` with rows still `PARSED_RESEARCH_ONLY` stayed research-suitable | `quality_state` reads quality.json (status, counts, errors), the provenance's parser status and the rows' states together. BLOCKING `COLLECTOR_QUARANTINE` applies when the capture OR any row is quarantined (both sources). BLOCKING `QUALITY_INCONSISTENT` applies when the inputs contradict each other (status vs rows, status vs provenance, counts vs rows, row_count vs raw records, errors under a parsed status). BLOCKING `QUALITY_STATE_UNRECOGNISED` applies when quality.json is missing or its state is unknown | `test_capture_level_quarantine_and_contradictory_quality_block_research[4 cases]` |
+| 3 | Changing quality errors (same status) or the calendar kept the same series id and the old evidence | The derivation now hashes every effective input: adapter and parser versions, staged row states, the full basis determination, the effective calendar (`EgxCalendar.fingerprint`), the complete provenance, quality and collector-event records, rows.csv bytes and tested events. An existing id must carry identical content, else `StagedSeriesConflict` (nothing written). Where the collector folder was read from is an occurrence record (append-only `staged_series_occurrence`, migration 004), not content. Earlier derivatives and selection history stay append-only | `test_quality_revision_creates_a_new_current_derivative`; `test_calendar_revision_changes_the_derivative_identity`; `test_existing_id_with_different_content_is_refused_and_occurrences_are_recorded` |
+| 4 | The profile called observations across a long missing interval one contiguous segment, annualised it as daily, and its segment start omitted the anchor close | Section 10: dated returns (anchor, end, sessions spanned), segments only over consecutive DAILY returns, anchor date and separate observation/return counts, no daily annualisation across gaps, time-scaled censored volatility, provisional calendar status, missing volume kept distinct from 0, close × volume labelled a proxy | `test_profile_breaks_segments_at_gaps_and_keeps_the_anchor_date`; `test_profile_keeps_missing_volume_distinct_from_observed_zero`; `test_profile_withholds_full_period_metrics_when_a_move_is_masked` |
+| 5 | The handoff's "resolved" list still said the history basis is as-traded and the label lag explained | Replaced with event-specific consistency (price basis UNKNOWN) and provisional label inference; stale test counts and the identity description corrected | (documentation) |
+
+**Rerunning the reviewer's `review.py`** against the fixed code (a copy writing to a scratch folder):
+
+| Case | Parse | Close-only research | OHLC research | Issues on the series |
+|---|---|---|---|---|
+| baseline | MATCH | SUITABLE_LIMITED | NOT_SUITABLE | none |
+| edited close / deleted row / invented OHLC / erased volume | MISMATCH | NOT_SUITABLE | NOT_SUITABLE | `RAW_PARSE_MISMATCH` |
+| capture-only quarantine | MATCH | NOT_SUITABLE | NOT_SUITABLE | `COLLECTOR_QUARANTINE`, `QUALITY_INCONSISTENT` |
+
+Other results of the rerun:
+- **Quality revision:** a new series id carrying the new errors.
+- **Calendar revision:** a different series id.
+- **Gapped profile:** the segment is 2026-03-01..03-03 (3 observations, 2 returns), with no annualised volatility and 1
+  unresolved gap flagged.
+- **Masked crash:** still WITHHELD.
+- **Oversized event:** still INCONCLUSIVE.
+
+**Real data (research home `data/research_home_v7`).** All 23 history captures reconcile two-way, with 0 omitted, 0 unexpected
+and no unsupported fields; 124 Yahoo records are rejected for no close, a reason the raw records show. Eligibility is unchanged:
+- close-only research: 3 (COMI, INFI, ARAB);
+- OHLC research: 0;
+- execution backtest: 0;
+- recommendation: 0.
+
+The REAL-mode daily report is 222/222 ABSTAIN (`docs/evidence/collection_e2e_2026-10-06.json`, schema `/3`).

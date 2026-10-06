@@ -58,6 +58,9 @@ class StagedSeries:
     # Inputs that DERIVED this series from its raw source (determination/parser/mapping versions, staged-row and event hashes).
     # Empty for legacy pilot series. Part of the immutable series identity, so a revised input yields a new derived series.
     derivation: dict[str, Any] = field(default_factory=dict)
+    # Where/how this copy was read (e.g. the collector folder). NOT content: excluded from identity and from the duplicate-id
+    # payload check; each distinct occurrence is recorded append-only (staged_series_occurrence).
+    occurrence: dict[str, Any] = field(default_factory=dict)
 
     @property
     def raw_key(self) -> str:
@@ -119,16 +122,52 @@ def is_current(store: Store, series_row: dict[str, Any]) -> bool:
     return row is None or row[0] == series_row["series_id"]
 
 
+class StagedSeriesConflict(RuntimeError):
+    """A series id already exists with different content: an identity input is missing from the derivation."""
+
+
+def _bar_tuples(bars: Iterable[Any]) -> list[list[Any]]:
+    out = []
+    for b in bars:
+        d = b if isinstance(b, dict) else {**asdict(b), "session": b.session.isoformat(), "flags": json.dumps(b.flags)}
+        out.append([d["session"], d["open"], d["high"], d["low"], d["close"], d["adj_close"], d["volume"], d["value_traded"],
+                    d["source_date_label"], d["flags"]])
+    return sorted(out, key=lambda x: x[0])
+
+
+def _content(meta: dict[str, Any]) -> Any:
+    """Series metadata without the occurrence record, in canonical (JSON round-trip) form."""
+    return json.loads(canonical_json({k: v for k, v in meta.items() if k != "occurrence"}))
+
+
+def _record_occurrence(store: Store, s: StagedSeries) -> None:
+    if not s.occurrence:
+        return
+    with store.tx():
+        store.conn.execute("INSERT OR IGNORE INTO staged_series_occurrence(series_id,occurrence_hash,occurrence,recorded_at) VALUES (?,?,?,?)",
+                           (s.series_id, content_hash(s.occurrence), canonical_json(s.occurrence), utcnow().isoformat()))
+
+
 def put_series(store: Store, s: StagedSeries) -> bool:
     """Append a staged series and its bars. Idempotent by series id (source, symbol, basis, raw hash and, when present, the
     derivation hash). A series with a derivation also becomes the CURRENT derivative of its raw source (selection is
-    recorded even when the series already existed, e.g. after reverting to an earlier determination)."""
-    if store.conn.execute("SELECT 1 FROM staged_series WHERE series_id=?", (s.series_id,)).fetchone():
+    recorded even when the series already existed, e.g. after reverting to an earlier determination).
+
+    An existing id must carry IDENTICAL content (metadata other than the occurrence record, and every bar); otherwise
+    ``StagedSeriesConflict`` is raised and nothing is written: a different effective payload is never silently dropped."""
+    meta = {k: v for k, v in asdict(s).items() if k != "bars"}
+    row = store.conn.execute("SELECT payload FROM staged_series WHERE series_id=?", (s.series_id,)).fetchone()
+    if row:
+        old = json.loads(row[0])
+        if _content(old) != _content(meta) or _bar_tuples(bars_of(store, s.series_id)) != _bar_tuples(s.bars):
+            diff = sorted(k for k in set(_content(old)) | set(_content(meta)) if _content(old).get(k) != _content(meta).get(k))
+            raise StagedSeriesConflict(f"{s.series_id} ({s.source}:{s.source_symbol}) already staged with different content "
+                                       f"(fields: {', '.join(diff) or 'bars'}); a derivation input is missing from its identity")
+        _record_occurrence(store, s)
         if s.derivation:
             select_current(store, s)
         return False
     sessions = sorted(b.session for b in s.bars)
-    meta = {k: v for k, v in asdict(s).items() if k != "bars"}
     with store.tx():
         store.conn.execute(
             "INSERT INTO staged_series(series_id,source,source_symbol,isin,currency,price_basis,fields,first_session,last_session,"
@@ -141,6 +180,7 @@ def put_series(store: Store, s: StagedSeries) -> bool:
             "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             [(s.series_id, b.session.isoformat(), b.open, b.high, b.low, b.close, b.adj_close, b.volume, b.value_traded,
               b.source_date_label, json.dumps(b.flags)) for b in s.bars])
+    _record_occurrence(store, s)
     if s.derivation:
         select_current(store, s)
     return True
@@ -209,6 +249,12 @@ class EgxCalendar:
         unc = frozenset(date.fromisoformat(r["date"]) for r in rows if r["kind"] == "uncertain")
         status, _ = calendar_status(rows)          # derived from EVERY row, not the header's own claim
         return cls(hol, date.fromisoformat(meta["date"]), date.fromisoformat(meta["until"]), status, unc)
+
+    def fingerprint(self) -> dict[str, Any]:
+        """Every calendar input that can change a session count (for derivation identity)."""
+        return {"holidays": sorted(d.isoformat() for d in self.holidays), "uncertain": sorted(d.isoformat() for d in self.uncertain),
+                "covered_from": self.covered_from.isoformat(), "covered_to": self.covered_to.isoformat(), "verification": self.verification,
+                "weekend": "Fri,Sat"}
 
     def is_session(self, d: date) -> bool:
         return d.weekday() not in (4, 5) and d not in self.holidays      # Fri=4, Sat=5

@@ -12,10 +12,19 @@ Per capture (``captures/<capture_id>/{provenance.json, quality.json, rows.csv, e
   source labelled it (``lastTradeDate``); the session it describes is analysed, never shifted.
 
 Raw bytes are re-hashed from the collector's content-addressed store (``raw/<aa>/<sha256>.bin``); a capture whose raw
-file is missing or does not match is staged with ``raw_verified`` False (admission then blocks it). Provenance (capture
-and attempt ids, URL, fetch time, HTTP date, mapping hash, parser/quality status and flags) is kept in the series
-payload. Re-running is idempotent: a series is identified by (source, symbol, basis, raw sha256, price field), and an
-interrupted import resumes by re-running.
+file is missing or does not match is staged with ``raw_verified`` False (admission then blocks it). The app then re-parses
+the raw payload itself and reconciles it with the staged rows in BOTH directions (``reconcile``): every usable raw record
+staged exactly once, every staged bar backed by one, every field equal with strict null semantics, and no field the source
+does not provide. Capture-level and row-level quality states are read together (``quality_state``): quarantine at either
+level, contradictory states and unrecognised states each block the series.
+
+Provenance (capture and attempt ids, URL, fetch time, HTTP date, mapping hash, parser/quality state) is kept in the series
+payload. A series is identified by its raw source (source, symbol, raw sha256, price field) PLUS a hash of every derivation
+input (adapter and parser versions, the full basis determination, the effective calendar, the complete provenance, quality
+and collector-event records, the derived CSV bytes and the tested events). Re-running with identical inputs is idempotent
+(an existing id must carry identical content, else ``StagedSeriesConflict``); a revised input yields a new derived series
+that becomes current while the previous one is kept. Where the collector folder was read from is an occurrence record,
+not content. An interrupted import resumes by re-running.
 
 Issues raised here are scoped to the series they concern (``evidence["series_ids"]``), so a quarantined Yahoo capture or a
 quote's unresolved date label does not block a clean EGX history series of the same ISIN. ISIN-wide problems stay
@@ -36,12 +45,13 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from egxlab.config import ROOT
+from egxlab.contracts import content_hash
 from egxlab.db.store import Store
 from egxlab.staging.core import EgxCalendar, StagedBar, StagedIssue, StagedSeries, put_issue, put_series
 from egxlab.staging.pilot import SRC_HISTORY, SRC_QUOTE, SRC_YAHOO, _ccy, _put_bar, _Rejects, ohlc_violation
 
-ADAPTER_VERSION = "collection-adapter/2"
-REPARSE_VERSION = "egxlab-reparse/1"         # the app's own parser of the collector's raw payloads (independent of the collector)
+ADAPTER_VERSION = "collection-adapter/3"
+REPARSE_VERSION = "egxlab-reparse/2"         # the app's own parser of the collector's raw payloads (independent of the collector)
 BASIS_PATH = ROOT / "config" / "basis_determinations.json"
 ROW_STATES_STAGED = {"PARSED_RESEARCH_ONLY", "QUARANTINED"}
 # Event-fit heuristic (error rates NOT validated; documented in docs/research/collection_integration_2026-10-06.md):
@@ -231,16 +241,26 @@ def basis_from_tests(det: dict[str, Any], tests: list[dict[str, Any]]) -> tuple[
 
 
 # --------------------------------------------------------------------------- independent re-parse of the raw payloads
+BAR_FIELDS = ("open", "high", "low", "close", "adj_close", "volume", "value_traded")
+# Fields each raw format actually provides. Anything else on a staged bar was not in the source and fails reconciliation.
+FORMAT_FIELDS = {"egx price-volume-points": ("close", "volume"),
+                 "yahoo chart": ("open", "high", "low", "close", "adj_close", "volume")}
+
+
 def _num_eq(a: Any, b: Any) -> bool:
+    """Strict null semantics: missing equals only missing (an observed 0 is not missing; an unparseable value is never equal)."""
+    if a in (None, "") or b in (None, ""):
+        return a in (None, "") and b in (None, "")
     x, y = _dec(a), _dec(b)
     if x is None or y is None:
-        return x is None and y is None
+        return False
     return x == y or abs(x - y) <= abs(y) * Decimal("1e-9")
 
 
 def reparse_raw(root: Path, c: Capture) -> dict[str, Any] | None:
-    """The app's own reading of a capture's raw payload: {date: {close, volume}} plus provider split events (Yahoo).
-    None when the payload is missing or not a known format."""
+    """The app's own reading of a capture's raw payload: one record per source row (index, date label, ISIN where the
+    format states one, and every field the format provides, None where the source omits it) plus provider split events
+    (Yahoo). None when the payload is missing or not a known format."""
     sha = c.provenance.get("raw_sha256")
     rp = raw_path(root, sha) if sha else None
     if rp is None or not rp.exists():
@@ -250,56 +270,112 @@ def reparse_raw(root: Path, c: Capture) -> dict[str, Any] | None:
     except ValueError:
         return None
     from egxlab.staging.core import CAIRO
-    rows: dict[str, dict[str, Any]] = {}
+    records: list[dict[str, Any]] = []
     events: list[dict[str, Any]] = []
-    if c.source == "egx" and isinstance(doc.get("data"), list):
-        for r in doc["data"]:
-            if r.get("isinCode") != c.provenance.get("isin"):
-                rows.setdefault("__foreign_isin__", {"n": 0})["n"] += 1
-                continue
-            rows[str(r.get("tradeDate"))[:10]] = {"close": r.get("closePrice"), "volume": r.get("tradeVolume")}
-        return {"format": "egx price-volume-points", "rows": rows, "events": events}
-    res = ((doc.get("chart") or {}).get("result") or [None])[0]
+    if c.source == "egx" and isinstance(doc, dict) and isinstance(doc.get("data"), list):
+        for i, r in enumerate(doc["data"]):
+            records.append({"index": i, "date": str(r.get("tradeDate") or "")[:10], "isin": r.get("isinCode"),
+                            "close": r.get("closePrice"), "volume": r.get("tradeVolume")})
+        return {"format": "egx price-volume-points", "records": records, "events": events}
+    res = ((doc.get("chart") or {}).get("result") or [None])[0] if isinstance(doc, dict) else None
     if c.source == "yahoo" and isinstance(res, dict):
         ts = res.get("timestamp") or []
         q = ((res.get("indicators") or {}).get("quote") or [{}])[0]
+        adj = ((res.get("indicators") or {}).get("adjclose") or [{}])[0].get("adjclose")
+
+        def col(xs: list[Any] | None, i: int) -> Any:
+            return xs[i] if xs is not None and i < len(xs) else None
         for i, t in enumerate(ts):
-            d = datetime.fromtimestamp(int(t), tz=CAIRO).date().isoformat()
-            rows[d] = {"close": (q.get("close") or [None] * len(ts))[i], "volume": (q.get("volume") or [None] * len(ts))[i]}
+            records.append({"index": i, "date": datetime.fromtimestamp(int(t), tz=CAIRO).date().isoformat(), "isin": None,
+                            "open": col(q.get("open"), i), "high": col(q.get("high"), i), "low": col(q.get("low"), i),
+                            "close": col(q.get("close"), i), "adj_close": col(adj, i), "volume": col(q.get("volume"), i)})
         for t, e in sorted(((res.get("events") or {}).get("splits") or {}).items()):
             events.append({"event_kind": "SPLIT", "date": datetime.fromtimestamp(int(t), tz=CAIRO).date().isoformat(),
                            "numerator": e.get("numerator"), "denominator": e.get("denominator"), "source": "raw payload"})
-        return {"format": "yahoo chart", "rows": rows, "events": events}
+        return {"format": "yahoo chart", "records": records, "events": events}
     return None
 
 
-def reconcile(c: Capture, staged: list[StagedBar], raw: dict[str, Any] | None) -> dict[str, Any]:
-    """Do the staged rows equal what the raw payload says? MATCH only when every staged date exists in the raw payload with
-    the same close (and volume, when both have one), and the collector's split events equal the raw ones."""
+def expected_from_raw(raw: dict[str, Any], isin: str | None, fetched: date | None) -> tuple[dict[str, dict[str, Any]], dict[str, int], list[str]]:
+    """What staging SHOULD contain, from the raw payload alone, under the adapter's own row rules: {date: fields} for every
+    usable record; rejected-record counts by reason (each reason shown by the raw record itself); and conflicts (several
+    records for one date with different values). Identical duplicates are staged once."""
+    usable: dict[str, dict[str, Any]] = {}
+    rejected: dict[str, int] = {}
+    conflicts: list[str] = []
+    supported = FORMAT_FIELDS[raw["format"]]
+    for r in raw["records"]:
+        why = None
+        try:
+            d: date | None = date.fromisoformat(r["date"])
+        except ValueError:
+            d = None
+        if r.get("isin") is not None and r["isin"] != isin:
+            why = "row_identity_mismatch"
+        elif d is None:
+            why = "bad_date"
+        elif fetched is not None and d > fetched:
+            why = "date_after_fetch"
+        elif (_dec(r.get("close")) or 0) <= 0:
+            why = "missing_or_nonpositive_close"
+        if why is None and r["date"] in usable:
+            same = all(_num_eq(usable[r["date"]][f], r.get(f)) for f in supported)
+            why = "duplicate_session" if same else "duplicate_session_conflict"
+            if not same:
+                conflicts.append(f"{r['date']}: raw records {r['index']} and an earlier one disagree")
+        if why:
+            rejected[why] = rejected.get(why, 0) + 1
+            continue
+        usable[r["date"]] = {f: r.get(f) for f in supported}
+    return usable, rejected, conflicts
+
+
+def reconcile(c: Capture, staged: list[StagedBar], raw: dict[str, Any] | None, *, isin: str | None = None,
+              fetched: date | None = None, csv_fate: dict[str, str] | None = None) -> dict[str, Any]:
+    """Do the staged rows equal what the raw payload says, in BOTH directions? MATCH only when:
+
+    * every usable raw record is staged exactly once, and every raw record not staged is rejected for a reason the raw
+      record itself shows (foreign ISIN, bad date, date after fetch, missing/non-positive close, identical duplicate);
+    * every staged bar comes from a usable raw record;
+    * every field of every staged bar equals the raw value with strict null semantics (missing is not 0), and fields the
+      source format does not provide are absent (no open/high/low/adj_close on the EGX close/volume route);
+    * the raw payload has no conflicting duplicate dates, and the collector's split events equal the raw ones.
+
+    ``csv_fate`` (date -> why the derived CSV row was not staged) only describes an omission; it never excuses one."""
     if raw is None:
         return {"parser": REPARSE_VERSION, "status": "UNSUPPORTED", "detail": "raw payload missing or format unknown"}
+    usable, rejected, conflicts = expected_from_raw(raw, isin, fetched)
+    supported = set(FORMAT_FIELDS[raw["format"]])
     mism: list[str] = []
-    for b in staged:
-        r = raw["rows"].get(b.session.isoformat())
-        if r is None:
-            mism.append(f"{b.session}: not in raw payload")
-        elif not _num_eq(b.close, r.get("close")):
-            mism.append(f"{b.session}: close {b.close} vs raw {r.get('close')}")
-        elif b.volume not in (None, "") and r.get("volume") is not None and not _num_eq(b.volume, r.get("volume")):
-            mism.append(f"{b.session}: volume {b.volume} vs raw {r.get('volume')}")
+    by_day = {b.session.isoformat(): b for b in staged}
+    omitted = sorted(set(usable) - set(by_day))
+    unexpected = sorted(set(by_day) - set(usable))
+    mism += [f"{d}: usable raw record not staged ({(csv_fate or {}).get(d, 'no derived row')})" for d in omitted]
+    mism += [f"{d}: staged but not a usable raw record" for d in unexpected]
+    unsupported_seen: set[str] = set()
+    for d in sorted(set(by_day) & set(usable)):
+        b, r = by_day[d], usable[d]
+        for f in BAR_FIELDS:
+            mine = getattr(b, f)
+            if f not in supported:
+                if mine not in (None, ""):
+                    unsupported_seen.add(f)
+                    mism.append(f"{d}: {f} {mine} not provided by the source ({raw['format']})")
+            elif not _num_eq(mine, r.get(f)):
+                mism.append(f"{d}: {f} {'missing' if mine in (None, '') else mine} vs raw {'missing' if r.get(f) is None else r.get(f)}")
     ev_mism: list[str] = []
     if raw["format"] == "yahoo chart":
-        mine = sorted((e["date"], str(_dec(e["numerator"])), str(_dec(e["denominator"]))) for e in raw["events"])
+        mine_ev = sorted((e["date"], str(_dec(e["numerator"])), str(_dec(e["denominator"]))) for e in raw["events"])
         theirs = sorted((str(e.get("date"))[:10], str(_dec(e.get("numerator"))), str(_dec(e.get("denominator"))))
                         for e in c.events if not is_dividend(e))
-        if mine != theirs:
-            ev_mism.append(f"collector split events {theirs[:3]} vs raw {mine[:3]}")
-    q = (c.quality or {}).get("row_count")
-    n_raw = len([k for k in raw["rows"] if not k.startswith("__")])
-    quality_note = None if q is None or q == n_raw else f"quality.json row_count {q} vs raw {n_raw}"
-    return {"parser": REPARSE_VERSION, "format": raw["format"], "status": "MISMATCH" if (mism or ev_mism) else "MATCH",
-            "compared_rows": len(staged), "row_mismatches": len(mism), "examples": mism[:5], "event_mismatches": ev_mism,
-            "quality_note": quality_note}
+        if mine_ev != theirs:
+            ev_mism.append(f"collector split events {theirs[:3]} vs raw {mine_ev[:3]}")
+    raw_dates = {r["date"] for r in raw["records"]}
+    return {"parser": REPARSE_VERSION, "format": raw["format"], "status": "MISMATCH" if (mism or ev_mism or conflicts) else "MATCH",
+            "raw_records": len(raw["records"]), "raw_usable": len(usable), "raw_rejected": rejected, "staged_rows": len(staged),
+            "csv_rows": len(c.rows), "csv_rows_without_raw_date": sum(1 for r in c.rows if (r.get("date") or "")[:10] not in raw_dates),
+            "omitted": len(omitted), "unexpected": len(unexpected), "unsupported_fields": sorted(unsupported_seen),
+            "row_mismatches": len(mism), "raw_conflicts": conflicts[:5], "examples": mism[:5], "event_mismatches": ev_mism}
 
 
 # --------------------------------------------------------------------------- staging one capture
@@ -311,7 +387,7 @@ class _Out:
 
 def _provenance(c: Capture, root: Path, raw_status: str) -> dict[str, Any]:
     p, q = c.provenance, c.quality or {}
-    return {"adapter": ADAPTER_VERSION, "collector_root": str(root), "capture_id": c.path.name, "attempt_id": p.get("call_id"),
+    return {"adapter": ADAPTER_VERSION, "capture_id": c.path.name, "attempt_id": p.get("call_id"),
             "source_url": p.get("final_url") or p.get("url"), "fetched_at_utc": p.get("fetched_at_utc"), "http_date": p.get("http_date"),
             "http_status": p.get("http_status"), "origin": p.get("origin"), "mapping_sha256": p.get("mapping_sha256"),
             "mapping_observed_at_utc": p.get("mapping_observed_at_utc"), "universe_status": p.get("universe_status"),
@@ -329,9 +405,50 @@ def _fetched_day(ts: Any) -> date | None:
         return None
 
 
+CAPTURE_STATES = {"PARSED_RESEARCH_ONLY", "QUARANTINED"}
+
+
+def quality_state(c: Capture, n_raw_records: int | None) -> dict[str, Any]:
+    """The capture's effective quality state from EVERY quality input: quality.json (status, counts, errors), the
+    provenance's parser status and the rows' own states. ``quarantined`` when the capture OR any row is quarantined;
+    ``unrecognised`` when there is no quality record or its state is unknown (acceptance is never inferred from the absence of
+    flagged rows); ``contradictions`` when the inputs disagree with each other."""
+    q, p = c.quality, c.provenance
+    q_status = (q or {}).get("status")
+    p_status = p.get("parser_quality_status")
+    rows = [r for r in c.rows if r.get("isin") == p.get("isin")]
+    n_q_rows = sum(1 for r in rows if r.get("record_status") == "QUARANTINED")
+    n_p_rows = sum(1 for r in rows if r.get("record_status") == "PARSED_RESEARCH_ONLY")
+    unrecognised = []
+    if q is None:
+        unrecognised.append("no quality.json")
+    elif q_status not in CAPTURE_STATES:
+        unrecognised.append(f"quality.json status {q_status!r}")
+    if p_status is not None and p_status not in CAPTURE_STATES:
+        unrecognised.append(f"provenance parser_quality_status {p_status!r}")
+    contra = []
+    if q_status and p_status and q_status != p_status:
+        contra.append(f"quality.json {q_status} vs provenance {p_status}")
+    if "QUARANTINED" in (q_status, p_status) and n_p_rows:
+        contra.append(f"capture QUARANTINED but {n_p_rows} rows PARSED_RESEARCH_ONLY")
+    if q_status == "PARSED_RESEARCH_ONLY" and n_q_rows:
+        contra.append(f"capture PARSED_RESEARCH_ONLY but {n_q_rows} rows QUARANTINED")
+    if q_status == "PARSED_RESEARCH_ONLY" and (q or {}).get("errors"):
+        contra.append(f"capture PARSED_RESEARCH_ONLY with errors {q['errors'][:3]}")
+    for key, n in (("quarantined_row_count", n_q_rows), ("parsed_row_count", n_p_rows)):
+        if q and q.get(key) is not None and q[key] != n:
+            contra.append(f"quality.json {key} {q[key]} vs {n} rows")
+    if q and q.get("row_count") is not None and n_raw_records is not None and q["row_count"] != n_raw_records:
+        contra.append(f"quality.json row_count {q['row_count']} vs {n_raw_records} raw records")
+    return {"capture_status": q_status, "provenance_status": p_status, "quarantined_rows": n_q_rows, "parsed_rows": n_p_rows,
+            "quarantined": "QUARANTINED" in (q_status, p_status) or n_q_rows > 0, "unrecognised": unrecognised,
+            "contradictions": contra, "errors": (q or {}).get("errors", [])}
+
+
 def _history(c: Capture, root: Path, basis: dict[str, dict[str, Any]], rej: _Rejects,
              other_events: list[dict[str, Any]] | None = None, cal: EgxCalendar | None = None) -> _Out:
     out = _Out()
+    cal = cal or EgxCalendar.load()
     p = c.provenance
     src = SRC_HISTORY if c.source == "egx" else SRC_YAHOO
     isin, symbol = p.get("isin"), p.get("symbol") or p.get("isin")
@@ -341,26 +458,32 @@ def _history(c: Capture, root: Path, basis: dict[str, dict[str, Any]], rej: _Rej
     quarantined = 0
     ident_bad: list[str] = []
     ccys: set[str | None] = set()
+    csv_fate: dict[str, str] = {}                     # date -> why the derived row was not staged (explains omissions)
     for r in c.rows:
         where = f"{c.path.name}#{r.get('source_record_index')}"
+        day = (r.get("date") or "")[:10]
         if r.get("isin") != isin or (r.get("source_isin") and r.get("source_isin") != isin):
             ident_bad.append(where)
             rej.add("row_identity_mismatch", where)
+            csv_fate.setdefault(day, "derived row carries another ISIN")
             continue
         if r.get("record_status") not in ROW_STATES_STAGED:
             rej.add(f"row_state:{r.get('record_status')}", where)
+            csv_fate.setdefault(day, f"derived row state {r.get('record_status')}")
             continue
         try:
-            d = date.fromisoformat((r.get("date") or "")[:10])
+            d = date.fromisoformat(day)
         except ValueError:
             rej.add("bad_date", where)
             continue
         if fetched is not None and d > fetched:
             rej.add("date_after_fetch", where)                       # a label after acquisition is future information
+            csv_fate.setdefault(day, "derived row dated after the fetch")
             continue
         close = _dec(r.get("close"))
         if close is None or close <= 0:
             rej.add("missing_or_nonpositive_close", where)          # never substituted
+            csv_fate.setdefault(day, "derived row has no positive close")
             continue
         ccys.add(r.get("currency") or None)
         flags = json.loads(r.get("quality_flags") or "[]")
@@ -377,7 +500,8 @@ def _history(c: Capture, root: Path, basis: dict[str, dict[str, Any]], rej: _Rej
     det = basis.get(src, {})
     ordered = sorted(bars.values(), key=lambda b: b.session)
     raw = reparse_raw(root, c) if ok else None
-    parse_check = reconcile(c, ordered, raw)
+    parse_check = reconcile(c, ordered, raw, isin=isin, fetched=fetched, csv_fate=csv_fate)
+    qs = quality_state(c, len(raw["records"]) if raw else None)
     # events are taken from the app's own parse of a raw payload (this capture's, else another source's for the ISIN),
     # never from a derived file alone; provider events are unverified and their absence proves nothing
     tested = (raw or {}).get("events") or (other_events or [])
@@ -393,13 +517,21 @@ def _history(c: Capture, root: Path, basis: dict[str, dict[str, Any]], rej: _Rej
                      notes=([f"{quarantined} of {len(bars)} rows quarantined by the collector"] if quarantined else [])
                      + (["close and volume only; open/high/low not provided by this route"] if src == SRC_HISTORY else []),
                      provider_actions=c.events, provenance=_provenance(c, root, raw_status),
-                     derivation={"adapter": ADAPTER_VERSION, "reparse": REPARSE_VERSION, "determination_version": det.get("version"),
+                     # EVERY input that can change the bars, the event evidence, the issues or admission. A revision of any of
+                     # them is a new derived series (the previous one is kept and stops being current).
+                     derivation={"adapter": ADAPTER_VERSION, "reparse": REPARSE_VERSION, "row_states_staged": sorted(ROW_STATES_STAGED),
+                                 "determination_version": det.get("version"), "determination_sha256": content_hash(det),
                                  "event_test": f"z{EVENT_Z_FIT}/gap{EVENT_MAX_GAP_SESSIONS}/overlap{EVENT_OVERLAP_DAYS}",
-                                 "mapping_sha256": p.get("mapping_sha256"), "rows_csv_sha256": rows_sha,
-                                 "quality_status": (c.quality or {}).get("status"),
-                                 "events_sha256": hashlib.sha256(json.dumps(tested, sort_keys=True, default=str).encode()).hexdigest()})
+                                 "calendar_sha256": content_hash(cal.fingerprint()),
+                                 "provenance_sha256": content_hash({k: v for k, v in p.items() if k != "meta_currency"}),
+                                 "quality_sha256": content_hash(c.quality) if c.quality is not None else None,
+                                 "collector_events_sha256": content_hash(c.events), "mapping_sha256": p.get("mapping_sha256"),
+                                 "rows_csv_sha256": rows_sha, "quality_status": (c.quality or {}).get("status"),
+                                 "events_sha256": hashlib.sha256(json.dumps(tested, sort_keys=True, default=str).encode()).hexdigest()},
+                     occurrence={"collector_root": Path(root).as_posix()})
     s.provenance["event_drop_tests"] = tests
     s.provenance["parse_check"] = parse_check
+    s.provenance["quality_state"] = qs
     s.provenance["basis_status"] = basis_status
     s.provenance["basis_version"] = det.get("version")
     s.provenance["event_source"] = ("own raw payload" if (raw or {}).get("events") else
@@ -413,9 +545,24 @@ def _history(c: Capture, root: Path, basis: dict[str, dict[str, Any]], rej: _Rej
     if parse_check["status"] == "MISMATCH":
         out.issues.append(StagedIssue("RAW_PARSE_MISMATCH", "BLOCKING",
                                       f"staged rows of {c.path.name} differ from the app's parse of the preserved raw payload "
-                                      f"({parse_check['row_mismatches']} rows; {len(parse_check['event_mismatches'])} event lists)",
-                                      {"series_ids": sid, **{k: v for k, v in parse_check.items() if k != "examples"},
-                                       "examples": parse_check["examples"]}, isin))
+                                      f"({parse_check['row_mismatches']} row differences: {parse_check['omitted']} omitted, "
+                                      f"{parse_check['unexpected']} unexpected, unsupported fields {parse_check['unsupported_fields'] or 'none'}; "
+                                      f"{len(parse_check['event_mismatches'])} event lists; {len(parse_check['raw_conflicts'])} raw conflicts)",
+                                      {"series_ids": sid, **parse_check}, isin))
+    # capture-level OR row-level quarantine blocks the derivative; so do contradictory or unrecognised quality states
+    if qs["quarantined"]:
+        out.issues.append(StagedIssue("COLLECTOR_QUARANTINE", "BLOCKING",
+                                      f"{c.path.name} is quarantined by the collector (capture {qs['capture_status']}, "
+                                      f"{qs['quarantined_rows']} of {len(c.rows)} rows QUARANTINED)",
+                                      {"series_ids": sid, "capture": c.path.name, **qs}, isin))
+    if qs["contradictions"]:
+        out.issues.append(StagedIssue("QUALITY_INCONSISTENT", "BLOCKING",
+                                      f"quality inputs of {c.path.name} contradict each other: {'; '.join(qs['contradictions'][:3])}",
+                                      {"series_ids": sid, "capture": c.path.name, **qs}, isin))
+    if qs["unrecognised"]:
+        out.issues.append(StagedIssue("QUALITY_STATE_UNRECOGNISED", "BLOCKING",
+                                      f"quality state of {c.path.name} not recognised: {'; '.join(qs['unrecognised'])}",
+                                      {"series_ids": sid, "capture": c.path.name, **qs}, isin))
     if len(ccys) > 1:
         out.issues.append(StagedIssue("CURRENCY_CONFLICT", "BLOCKING", f"rows of {c.path.name} carry several currencies",
                                       {"series_ids": sid, "currencies": sorted(str(x) for x in ccys)}, isin))
@@ -440,9 +587,6 @@ def _history(c: Capture, root: Path, basis: dict[str, dict[str, Any]], rej: _Rej
             out.issues.append(StagedIssue("CURRENCY_CONFLICT", "BLOCKING", f"Yahoo metadata currency {meta_ccy} differs from the mapped {ccy}",
                                           {"series_ids": sid, "yahoo": meta_ccy, "mapped": ccy}, isin))
     if src == SRC_HISTORY:
-        if quarantined:
-            out.issues.append(StagedIssue("COLLECTOR_QUARANTINE", "BLOCKING", f"{quarantined} rows of {c.path.name} were quarantined by the collector",
-                                          {"series_ids": sid, "capture": c.path.name, "quality_errors": (c.quality or {}).get("errors", [])}, isin))
         for t in tests:
             if t["result"] == "NO_DROP":
                 # the series contradicts the route's RAW determination (or the provider event is wrong): block until resolved

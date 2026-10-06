@@ -39,13 +39,15 @@ note `docs/handoff/history/WIP_2026-10-06.md`. Where they disagree with this fil
 | Windows self-check | PASS 8/8 at `6e49d29` on the owner's PC | `docs/evidence/selfcheck_windows_owner_pc_2026-10-06.json` |
 | Windows pilot runner | See below | `scripts/windows_pilot.ps1`, `tests/unit/test_windows_pilot_script.py` |
 | Scheduler ownership and recovery | See below | `scripts/lib/EgxScheduler.ps1`, `tests/unit/test_windows_scheduler_script.py` |
-| Research collector integration | Read-only adapter from the owner's collector (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\egx_collection_v1\data`) into staging; independent raw re-parse and reconciliation; derivation in series identity with explicit current selection (migration 003); idempotent | `staging/collection.py`, `egxlab staging import-collection`, `tests/unit/test_collection_adapter.py` |
+| Research collector integration | Read-only adapter (`collection-adapter/3`) from the owner's collector (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\egx_collection_v1\data`) into staging. Independent raw re-parse (`egxlab-reparse/2`) reconciled in both directions: every usable raw record staged exactly once, every rejection shown by the raw record itself, every field equal with strict null semantics, no field the source lacks. Capture-level and row-level quality read together (quarantine, contradictions and unrecognised states block). Series id = raw source (source, symbol, raw sha256, price field) + hash of every derivation input (versions, full determination, calendar fingerprint, provenance, quality, collector events, rows.csv, tested events); an existing id must carry identical content (`StagedSeriesConflict`); current derivative selected explicitly (migration 003); folder location is an occurrence record (migration 004); idempotent | `staging/collection.py`, `staging/core.py`, `egxlab staging import-collection`, `tests/unit/test_collection_adapter.py` (33 cases) |
 | Basis determination | Event-specific evidence only (5/5 events fit as-traded under a residual-bounded heuristic); every series price_basis UNKNOWN; basis_status EVENT_CONSISTENT (COMI, INFI, ARAB) / ROUTE_INFERRED / CONTRADICTED; Yahoo INCONSISTENT | `config/basis_determinations.json` (v2026-10-06.3) |
-| Usage matrix | Capture, parse, close-only research, OHLC, execution and recommendation per security and series | `staging/matrix.py`, `egxlab staging matrix`; research profile `scripts/research/close_only_profile.py` |
+| Usage matrix | Capture, parse, close-only research, OHLC, execution and recommendation per security and series | `staging/matrix.py`, `egxlab staging matrix` |
+| Research profile | Descriptive only. Dated returns (anchor, end, sessions spanned); segments only over consecutive one-session returns; gaps flagged as unresolved; calendar PROVISIONAL; full-period figures withheld when masked; close × volume labelled a proxy | `scripts/research/close_only_profile.py` |
 
 **Data state (2026-10-06).** Full analysis: `docs/research/collection_integration_2026-10-06.md`.
 - Captured: 222 securities.
-- Close-only research: 3 (COMI, INFI, ARAB): 13 at first integration, 8 after review 1, 3 after review 2.
+- Close-only research: 3 (COMI, INFI, ARAB). This was 13 at first integration, 8 after review 1, and 3 after review 2; it is
+  unchanged after review 3.
 - OHLC research: 0.
 - Execution backtest: 0.
 - Recommendation: 0 (222/222 ABSTAIN).
@@ -55,7 +57,7 @@ Local research homes are git-ignored. Rebuild one with:
 2. `staging import-collection`;
 3. `staging matrix`.
 
-The latest home is `data/research_home_v6`.
+The latest home is `data/research_home_v7`. Earlier homes are kept.
 
 **Windows pilot runner.** One evidence bundle plus a zip; PASS/PARTIAL/FAIL map to exit 0/2/1. The outer verifier deadline is
 `6 × TimeoutSec + 300` s. A `scheduler_cleanup` step always runs after `verify`. Stub-tested under pwsh 7 and Windows
@@ -78,12 +80,15 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
   - Python fee, pipeline, replay and runner tests: 60 passed.
 - **Controlled Windows pilot.** The result, bundle and cleanup outcome are recorded in `docs/READINESS.md` and
   `docs/IMPLEMENTATION_LOG.md` (entry "2026-10-06: controlled Windows pilot").
-- **Milestone 5 (collector integration).**
-  - Two independent reviews (Opus read-only; Codex with reproducers in
-    `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\collector_review_20261006`). All reproduced failures fixed and covered
-    by regressions (sections 12-13 of the integration doc).
-  - Independent read-only Opus review: 2 HIGH and 4 MEDIUM findings fixed, 1 LOW accepted (section 12 of the integration doc).
-  - The pilot was not repeated.
+- **Milestone 5 (collector integration).** Three independent reviews; every reproduced failure is fixed and covered by
+  regressions (sections 12-14 of the integration doc):
+  - Opus, read-only: 2 HIGH and 4 MEDIUM findings fixed, 1 LOW accepted;
+  - Codex, reproducers in `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\collector_review_20261006` (5 failures at `1458296`);
+  - Codex, reproducers in `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\collector_review_af99da3` (4 findings and a handoff
+    contradiction at `af99da3`).
+
+  The collector-adapter module has 33 test cases. Full-suite counts are in `docs/READINESS.md`. The Windows pilot was not
+  repeated.
 
 ## 5. Open items, in order
 
@@ -95,9 +100,17 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
      - No dated historical identity versions; the universe is the current listing only.
      - EGX history is close-only (no OHLC).
      - Basis is untested for series without a discriminating event.
-   - **Resolved by evidence this milestone:**
-     - The EGX history basis is as-traded (tested series).
-     - The 4 vs 5 Oct label lag is explained for 9 instruments.
+   - **Evidence gathered this milestone (nothing here is resolved):**
+     - **Event-specific consistency, not a price basis.** At 5/5 provider-reported split/bonus events (COMI, INFI ×3, ARAB) the EGX
+       history close falls by the event ratio. That is consistent with as-traded prices at those events only, under a heuristic
+       whose error rates are not validated. Every series' price_basis stays UNKNOWN; dividend treatment and the convention between
+       events are not established.
+     - **Provisional label inference.** For 9 instruments, a quote labelled 4 Oct matches the session after the label (its
+       prevClose equals the history close at the label, and it was written on the next calendar session). The finding is
+       PROVISIONAL while the calendar is unverified; the label is kept as the source gave it.
+     - **Calendar pattern.** EGX history bars exist on three mid-week dates the aggregator lists as 2026 holidays, and each
+       following Thursday is missing. That is consistent with holidays moved to Thursday. It is circumstantial; the calendar
+       file is unchanged.
 2. **6 October session status.** Compare the collector's scheduled evening snapshot of 6 October with the 06:53 Cairo probe of
    the same day. Then compare the EGX history's next refresh, once the history route publishes 5 and 6 October. Treat both as
    evidence, not proof.

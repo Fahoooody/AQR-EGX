@@ -35,7 +35,8 @@ MIN_RESEARCH_SESSIONS = 120
 JUMP_ABS = Decimal("0.25")          # |close-to-close change| above this is masked unless an evidenced event explains it
 # Data-integrity issue kinds (named explicitly; research is also blocked by ANY other applicable BLOCKING kind: fail-closed).
 INTEGRITY_KINDS = {"RAW_HASH_MISMATCH", "RAW_MISSING", "RAW_PARSE_MISMATCH", "IDENTITY", "CURRENCY_CONFLICT", "DATE_CONFLICT",
-                   "BASIS_INCONSISTENT", "BASIS_INCOMPATIBLE", "BASIS_CONTRADICTED", "PROVIDER_INSTRUMENT_TYPE", "COLLECTOR_QUARANTINE"}
+                   "BASIS_INCONSISTENT", "BASIS_INCOMPATIBLE", "BASIS_CONTRADICTED", "PROVIDER_INSTRUMENT_TYPE", "COLLECTOR_QUARANTINE",
+                   "QUALITY_INCONSISTENT", "QUALITY_STATE_UNRECOGNISED"}
 # BLOCKING kinds that gate recommendations only. A quote's unverified session label concerns live use of that quote; quotes
 # are excluded from research anyway, so this exemption changes nothing for dated histories.
 RECOMMENDATION_ONLY_KINDS = frozenset({"SESSION_LABEL_UNVERIFIED"})

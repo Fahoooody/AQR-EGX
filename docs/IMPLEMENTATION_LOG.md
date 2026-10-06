@@ -326,3 +326,45 @@ at 0.
 **Reviewer's audit.** The reviewer's own audit script was rerun against the fixed code, on a copy writing to scratch:
 - items 1 and 3–5 now come out as intended;
 - item 2's script reads the first matching series rather than the current derivative, which the regression covers.
+
+### 2026-10-06: third external review (Codex) of `af99da3`
+The review folder `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\collector_review_af99da3` (README, findings.json, review.py)
+confirmed four earlier fixes and found four more problems plus a handoff contradiction. All are fixed by the lead (no workers),
+with regressions (section 14 of `docs/research/collection_integration_2026-10-06.md`).
+
+| # | Finding | Fix |
+|---|---|---|
+| 1 | Reconciliation was one-directional and close-only: deleted rows, invented OHLC and erased volumes passed | `egxlab-reparse/2` + `expected_from_raw` + two-way `reconcile` with strict null semantics and per-format supported fields |
+| 2 | Capture-level quarantine ignored when rows said PARSED | `quality_state`; BLOCKING `COLLECTOR_QUARANTINE` (capture or row level, both sources), `QUALITY_INCONSISTENT`, `QUALITY_STATE_UNRECOGNISED` |
+| 3 | Quality and calendar revisions kept the same series id | Derivation hashes every effective input (incl. `EgxCalendar.fingerprint`, full determination, provenance, quality, collector events); `StagedSeriesConflict` on an existing id with different content; occurrences in append-only `staged_series_occurrence` (migration 004); adapter `collection-adapter/3` |
+| 4 | Profile segments spanned gaps, annualised them as daily, and dropped the anchor close | Dated returns (anchor, end, sessions), segments only over one-session returns, flagged unresolved gaps, provisional calendar, time-scaled censored volatility, missing volume ≠ 0, close × volume labelled a proxy |
+| 5 | Handoff said "basis as-traded" and "label lag explained" | Replaced by event-specific consistency (price basis UNKNOWN) and PROVISIONAL label inference; stale counts and identity text fixed |
+
+**Effect on eligibility.** None. Close-only research stays 3 (COMI, INFI, ARAB); OHLC, execution and recommendation stay 0;
+222/222 ABSTAIN. All 23 real history captures reconcile two-way (0 omitted, 0 unexpected, no unsupported fields; 124 Yahoo
+records rejected for no close, as the raw records show).
+
+**Corrected profile (research home v7).** The longest daily segments are now 61-108 returns (COMI 2024-10-07..2024-12-31, ARAB
+2025-10-12..2026-03-16, INFI 2025-10-12..2026-02-17), not 250-575 "sessions". Each series has 33-34 route-wide unresolved gaps.
+History bars exist on 17 Jun, 30 Jun and 26 Aug 2026 (aggregator holidays) while the following Thursday is missing each time:
+consistent with holidays moved to Thursday. This is calendar evidence only; the calendar file is unchanged.
+
+**Reviewer's script.** `review.py` was rerun on a copy writing to scratch. Every counterexample now comes out as intended: the
+edited, deleted, invented-OHLC and erased-volume cases give MISMATCH and NOT_SUITABLE; capture-only quarantine is blocked; the
+quality and calendar revisions get new ids; the gapped profile is split.
+
+### Verification
+```
+uv run pytest -o addopts="" -q tests/unit/test_collection_adapter.py tests/unit/test_staging_pilot.py tests/unit/test_staging_core.py tests/unit/test_admission_evidence.py   -> 71 passed
+uv run pytest -q                                     -> 519 passed, 1 skipped (symlink privilege)
+uv run egxlab --mode real --home data/research_home_v7 staging import-pilot --pilot-dir <owner egx_data_pilot> --register-securities   -> 222 registered
+uv run egxlab --mode real --home data/research_home_v7 staging import-collection --collector-root <collector>/data --pilot-dir <pilot>  -> 34 captures, 245 series, 255 issues
+uv run egxlab --mode real --home data/research_home_v7 staging matrix ...          -> 222 captured; 3 close-only research; 0 OHLC; 0 execution; 0 recommendation
+uv run python scripts/research/close_only_profile.py --home data/research_home_v7 ...   -> 3 series profiled
+uv run egxlab --mode real --home data/research_home_v7 daily                       -> 222/222 ABSTAIN (docs/evidence/collection_e2e_2026-10-06.json, schema /3)
+```
+
+### Collector run
+At 16:09 UTC the collector task `EGX-Research-Collector-v1` was Ready and had not yet run (LastTaskResult 267011, next run 20:30
+Cairo, 0 missed); only the manual run folder `20261006T040431901Z` exists. Schedule, request budgets and cooldowns were not
+touched.

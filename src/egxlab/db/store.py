@@ -24,7 +24,7 @@ from egxlab.contracts import canonical_json, content_hash, utcnow
 
 GENESIS = "0" * 64
 MIGRATIONS = [Path(__file__).with_name("schema_001.sql"), Path(__file__).with_name("schema_002_staging.sql"),
-              Path(__file__).with_name("schema_003_staging_selection.sql")]
+              Path(__file__).with_name("schema_003_staging_selection.sql"), Path(__file__).with_name("schema_004_staging_occurrence.sql")]
 
 T = TypeVar("T", bound=C.Record)
 
