@@ -9,3 +9,9 @@ __pycache__/
 secrets/
 backups/
 config/egxlab.toml
+
+# browser interface: dependencies and build output are reproducible from web/package-lock.json
+web/node_modules/
+web/dist/
+# per-PC launcher choice of Python (see docs/APP.md)
+config/launcher.local.env

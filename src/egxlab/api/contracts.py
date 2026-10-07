@@ -1,0 +1,621 @@
+"""Typed response contracts of the local API (``egx-api/1``).
+
+Every response is ``{"meta": Meta, "data": ...}``. ``Meta`` says which data origins the home may show, whether the home is
+demo, *which context the payload belongs to* and, for report-scoped payloads, which stored report it is a snapshot of.
+Contexts are never mixed in one payload:
+
+* ``REPORT_SNAPSHOT``: values copied from one stored ``DailyReport`` body, exactly as written;
+* ``STORED_HISTORY``: admitted price bars read up to the report's own session, never later;
+* ``LIVE_RECORDS``: the append-only ledger as it is now (new entries change report totals only at the next report);
+* ``RESEARCH``, ``SYSTEM``: registry, campaign, run and integrity records;
+* ``STAGING_DESCRIPTIVE``: research-only staged history from a separate review home, never admitted for any use;
+* ``LIBRARY``: preserved source documents and their search index.
+
+Numbers are passed as stored (decimal strings or floats); ``None`` means unavailable and is never replaced by zero.
+"""
+from __future__ import annotations
+
+from datetime import date, datetime
+from typing import Any, Generic, Literal, TypeVar
+
+from pydantic import BaseModel, ConfigDict, Field
+
+API_VERSION = "egx-api/1"
+Context = Literal["REPORT_SNAPSHOT", "STORED_HISTORY", "LIVE_RECORDS", "RESEARCH", "SYSTEM", "STAGING_DESCRIPTIVE",
+                  "LIBRARY", "SESSION", "PREFERENCES"]
+Num = str | float | int | None
+T = TypeVar("T")
+
+
+class Model(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class ReportRef(Model):
+    report_id: str
+    as_of_session: date
+    issued_at: datetime
+    origin: str
+    profile_id: str | None = None
+    profile_label: str | None = None
+    profile_version: str | None = None
+    strategy: str | None = None
+    clock: str | None = None                  # "recorded", or the retrospective replay clock
+    is_latest: bool                           # newest report of the same profile
+
+
+class Meta(Model):
+    api_version: str = API_VERSION
+    mode: Literal["demo", "real"]
+    demo: bool
+    origins: list[str]                        # data origins this home's mode may show
+    context: Context
+    generated_at: datetime
+    report: ReportRef | None = None
+    notes: list[str] = Field(default_factory=list)
+
+
+class Envelope(Model, Generic[T]):
+    meta: Meta
+    data: T
+
+
+class Plain(Model):
+    """A reason or note in plain words; ``raw`` keeps the stored code."""
+
+    category: str
+    text: str
+    raw: str
+
+
+# ----------------------------------------------------------------------------------------------- reports
+class ReportList(Model):
+    reports: list[ReportRef]
+    profiles: list[str]
+    excluded_other_origin: int                # stored reports whose origin this mode may not show
+
+
+class Counts(Model):
+    in_report: int                            # securities in this report (the denominator for the counts below)
+    universe: int                             # the followed universe as stored (held securities may lie outside it)
+    fresh: int
+    stale: int
+    no_price: int
+    abstentions: int
+    recommendations: int                      # in_report - abstentions
+    forecast_supported: int
+    quarantine_open: int
+
+
+class CardBrief(Model):
+    security_id: str
+    ticker: str
+    name_en: str | None
+    name_ar: str | None
+    display_name: str                         # English name, else Arabic name, else the ticker
+    action: str
+    action_label: str
+    action_explain: str
+    price: Num
+    currency: str = "EGP"
+    price_session: date | None
+    price_status: Literal["CURRENT", "STALE", "NONE"]
+    held_shares: Num
+    net_opportunity: Num                      # stored middle forecast after modeled fees, primary horizon
+    forecast_available: bool
+    risk_level: str | None
+    reasons: list[Plain]
+
+
+class Book(Model):
+    equity: Num
+    available_cash: Num
+    holdings_value: Num
+    cash_settled: Num
+    pending_net: Num
+    receivables: Num
+    realized_pnl: Num
+    fees_total: Num
+    positions: int
+    warnings: list[str]
+
+
+class NewsItem(Model):
+    security_id: str
+    ticker: str
+    company: str
+    fact: str
+    sources: list[str]
+    interpretation: str | None                # AI-written scenario when one was stored; None = shown as published
+    available_at: str | None = None
+
+
+class Overview(Model):
+    counts: Counts
+    all_blocked: bool
+    notes: list[Plain]
+    opportunities: list[CardBrief]
+    book: Book
+    holdings_need_attention: list[CardBrief]
+    news: list[NewsItem]
+    cost_model_label: str
+    narrative: str | None
+    narrative_source: str | None
+    primary_horizon: int
+
+
+# ----------------------------------------------------------------------------------------------- securities
+class HorizonForecast(Model):
+    horizon: int
+    kind: Literal["90", "50", "median", "none", "abstained"]
+    median: Num = None
+    low90: Num = None
+    high90: Num = None
+    low50: Num = None
+    high50: Num = None
+    anchor: Num = None
+    model: str | None = None
+    evidence: str | None = None
+    semantics: str                            # what the stored numbers mean, in plain words
+    reasons: list[Plain] = Field(default_factory=list)
+
+
+class Calibration(Model):
+    """Observed calibration is shown only when measured on a documented sample; otherwise it is absent."""
+
+    horizon: int
+    nominal: float | None                     # the interval's intended coverage
+    empirical_coverage: float | None          # share of matured forecasts whose interval contained the outcome
+    n_scored: int
+    n_effective: Num
+    sample: str
+
+
+class Risk(Model):
+    level: str | None
+    label: str
+    explain: str
+    volatility_ann: Num
+    downside_q05_20d: Num
+    concentration: Num
+    days_to_exit: Num
+    vetoes: list[Plain]
+
+
+class SecurityDetail(Model):
+    card: CardBrief
+    recommendation_reasons: list[Plain]
+    proposed_qty_change: Num
+    modeled_round_trip: dict[str, Any] | None
+    cost_model_label: str
+    primary_horizon: int
+    forecasts: list[HorizonForecast]
+    forecast_note: str
+    calibration: Calibration | None
+    confidence_label: str
+    confidence_explain: str
+    risk: Risk
+    exit_conditions: list[str]
+    news: list[NewsItem]
+    technical: dict[str, Any]
+
+
+class SecurityList(Model):
+    securities: list[CardBrief]
+    total: int
+
+
+class PricePoint(Model):
+    session: date
+    close: float
+
+
+class PriceHistory(Model):
+    security_id: str
+    currency: str
+    until: date                               # the report's session: nothing later is read
+    fields: list[str]                         # stored fields present; "close" only means no candles exist
+    points: list[PricePoint]
+    origin_label: str
+    note: str
+
+
+# ----------------------------------------------------------------------------------------------- portfolio
+class PositionRow(Model):
+    security_id: str
+    ticker: str
+    display_name: str
+    shares: Num
+    last_price: Num
+    price_session: date | None
+    price_status: Literal["CURRENT", "STALE", "NONE"]
+
+
+class ProposalRow(Model):
+    security_id: str
+    ticker: str
+    current_qty: Num
+    target_qty: Num
+    est_price: Num
+    est_cost: Num
+    reason: str
+
+
+class Portfolio(Model):
+    book: Book
+    positions: list[PositionRow]
+    proposal: list[ProposalRow]
+    constraints: list[str]
+    cost_model_label: str
+    practice: dict[str, Any] | None            # simulation only; None when no approved strategy
+    profile: dict[str, Any]
+    entries_note: str
+
+
+class EquityPoint(Model):
+    session: date
+    equity: float
+    report_id: str
+
+
+class LedgerRow(Model):
+    event_id: str
+    date: date
+    type: str
+    what: str
+    amount: Num
+    fees: Num
+    status: str
+    note: str
+    corrects: str | None
+    corrected_by: str | None
+
+
+class Ledger(Model):
+    rows: list[LedgerRow]
+    correctable: list[dict[str, str]]         # {event_id, label}: readable labels for the correction picker
+    account_id: str
+    note: str
+
+
+class RiskProfileRow(Model):
+    profile_id: str
+    label: str
+    version: str
+    max_positions: int
+    max_weight_per_name: str
+    cash_reserve_pct: str
+    max_days_to_exit: str
+    min_forecast_confidence: str
+    allow_new_buys: bool
+
+
+class RiskProfiles(Model):
+    profiles: list[RiskProfileRow]
+    report_profile: dict[str, Any] | None
+    change_supported: bool
+    change_note: str
+
+
+# ----------------------------------------------------------------------------------------------- actions
+class FillIn(Model):
+    side: Literal["BUY", "SELL"]
+    security_id: str
+    trade_date: date
+    quantity: str
+    price: str
+    fees: str = "0"
+    settlement_date: date | None = None
+    submission_id: str = Field(min_length=8, max_length=64)
+    note: str = Field(default="", max_length=500)
+
+
+class CashIn(Model):
+    kind: Literal["DEPOSIT", "WITHDRAWAL", "FEE", "DIVIDEND_PAYMENT"]
+    on: date
+    amount: str
+    security_id: str | None = None
+    submission_id: str = Field(min_length=8, max_length=64)
+    note: str = Field(default="", max_length=500)
+
+
+class CorrectionIn(Model):
+    corrects_event_id: str
+    on: date
+    reason: str = Field(min_length=1, max_length=500)
+    submission_id: str = Field(min_length=8, max_length=64)
+
+
+class ApprovalIn(Model):
+    packet_id: str
+    approved_by: str = Field(min_length=1, max_length=120)
+    statement: str = Field(min_length=1, max_length=2000)
+    confirm: bool
+
+
+class ActionResult(Model):
+    ok: bool
+    message: str
+    effect: str
+
+
+# ----------------------------------------------------------------------------------------------- research
+class GateRow(Model):
+    name: str
+    title: str
+    explain: str
+    passed: bool
+    value: Any
+    threshold: Any
+    note: str
+
+
+class PacketRow(Model):
+    packet_id: str
+    hypothesis_id: str
+    strategy_version: str
+    origin: str
+    all_passed: bool
+    gates: list[GateRow]
+    approved: bool
+    approvable: bool
+    approvable_reason: str
+
+
+class Research(Model):
+    strategies: list[dict[str, Any]]
+    packets: list[PacketRow]
+    approvals: list[dict[str, Any]]
+    campaigns: list[dict[str, Any]]           # research.findings.campaign_summary, as built there
+    current_strategy: str | None
+
+
+# ----------------------------------------------------------------------------------------------- system
+class Blocker(Model):
+    reason: Plain
+    securities: int
+    of_abstaining: int
+    of_in_report: int
+
+
+class RunRow(Model):
+    run_id: str
+    kind: str
+    as_of: str | None
+    status: Literal["COMPLETE", "PARTIAL", "FAILED", "STARTED", "OTHER"]
+    status_text: str
+    started: str | None
+    finished: str | None
+    flags: int
+    stage_errors: int
+
+
+class CollectorStep(Model):
+    step: str
+    exit_code: int | None
+    timed_out: bool
+    note: str
+
+
+class CollectorRun(Model):
+    stamp: str
+    finished_at: str | None
+    status: Literal["COMPLETE", "PARTIAL", "FAILED", "RUNNING_OR_INTERRUPTED"]
+    status_text: str
+    steps: list[CollectorStep]
+    admission: str | None
+    production_eligible: bool | None
+
+
+class ScheduledTask(Model):
+    available: bool
+    name: str
+    state: str | None = None
+    last_run: str | None = None
+    last_result: str | None = None
+    next_run: str | None = None
+    note: str
+
+
+class Collector(Model):
+    configured: bool
+    root_name: str | None
+    runs: list[CollectorRun]
+    task: ScheduledTask | None
+    note: str
+
+
+class System(Model):
+    counts: Counts | None
+    blockers: list[Blocker]
+    notes: list[Plain]
+    sources: list[dict[str, Any]]
+    quarantine_open: int
+    quarantine: list[dict[str, Any]]
+    runs: list[RunRow]
+    ledger_chain_ok: bool
+    ledger_broken_at: Any
+    memory_problems: int
+    backups: list[dict[str, Any]]
+    latest_backup_age_days: int | None
+    ai: dict[str, Any]
+    collector: Collector
+
+
+class FreshnessRow(Model):
+    security_id: str
+    ticker: str
+    status: Literal["CURRENT", "STALE"]
+    last_bar: date | None
+    coverage_pct: float | None
+    missing: int
+    origin: str
+
+
+class Freshness(Model):
+    window_sessions: int | None
+    start: date | None
+    end: date | None
+    rows: list[FreshnessRow]
+    note: str
+
+
+# ----------------------------------------------------------------------------------------------- staging (descriptive)
+class StagingSummary(Model):
+    home_name: str
+    adapter: str
+    series: int
+    rejected: list[dict[str, Any]]
+    first_session: date | None
+    last_session: date | None
+    decision: dict[str, Any] | None           # the review home's own per-use decision (existing gates), if recorded
+    warnings: list[str]
+
+
+class StagingSeriesRow(Model):
+    series_id: str
+    symbol: str
+    isin: str | None
+    currency: str | None
+    first_session: date | None
+    last_session: date | None
+    n_rows: int
+    price_basis: str
+    listing_status: str | None
+
+
+class StagingSeries(Model):
+    series_id: str
+    symbol: str
+    isin: str | None
+    currency: str | None
+    price_basis: str
+    price_field: str
+    points: list[PricePoint]                  # closing prices only
+    first_session: date | None
+    last_session: date | None
+    n_rows: int
+    source_url: str | None
+    observations: list[dict[str, Any]]
+    derivation: dict[str, Any]
+    provider_events: list[dict[str, Any]]     # as the provider stated them; never applied
+    notes: list[str]
+    issues: list[dict[str, Any]]
+    identity: dict[str, Any]
+    provider_instrument_type: str | None
+    warnings: list[str]
+
+
+# ----------------------------------------------------------------------------------------------- library
+class LibraryVersionRow(Model):
+    version: int
+    version_id: str
+    recorded_at: datetime
+    available_at: datetime
+    revision_reason: str | None
+    original_sha256: str
+    passages: int
+
+
+class LibraryDoc(Model):
+    doc_key: str
+    title: str
+    version: int
+    versions: list[LibraryVersionRow]
+    source: str
+    source_url: str | None                    # text only; the interface never links or fetches it
+    language: str | None
+    published_at: datetime | None
+    available_at: datetime
+    recorded_at: datetime
+    sensitivity: Literal["normal", "restricted", "holdout"]
+    file_name: str
+    media_type: str
+    passages: int
+    origin: str
+    uses: list[str]
+    permission_basis: str | None
+    permission_by: str | None
+    permission_at: datetime | None
+    original_present: bool
+    original_intact: bool                     # the stored original still matches its recorded hash
+
+
+class AssistantState(Model):
+    available: bool
+    reason: str
+
+
+class LibraryCampaign(Model):
+    campaign_id: str
+    title: str
+    research_end: date
+    origin: str
+
+
+class Library(Model):
+    documents: list[LibraryDoc]
+    assistant: AssistantState
+    campaigns: list[LibraryCampaign]
+    exclusion_text: dict[str, str]
+    method_version: str
+
+
+class LibraryCitation(Model):
+    passage_id: str
+    doc_key: str
+    version_id: str
+    version: int
+    title: str
+    source: str
+    source_url: str | None
+    language: str | None
+    page: int | None
+    start: int
+    end: int
+    text: str
+    available_at: datetime
+    recorded_at: datetime
+    original_sha256: str
+    revision_reason: str | None
+    matched_terms: list[str]
+    coverage: float
+    score: float
+
+
+class LibraryAnswer(Model):
+    question: str
+    outcome: Literal["CITED_PASSAGES", "ABSTAIN"]
+    abstain_reason: str | None
+    answer: str | None                        # never composed in this version
+    passages: list[LibraryCitation]
+    sources: int
+    conflict_note: str | None
+    excluded: dict[str, int]                  # documents left out before searching, by reason
+    searched_documents: int
+    cutoff: datetime
+    use: str
+    origin: str
+    terms: list[str]
+    assistant: AssistantState
+    method_version: str
+    campaign_id: str | None = None
+
+
+# ----------------------------------------------------------------------------------------------- layouts
+class LayoutIn(Model):
+    layout: dict[str, Any]
+
+
+class Layout(Model):
+    name: str
+    layout: dict[str, Any] | None
+    saved_at: datetime | None
+
+
+class Session(Model):
+    token: str
+    mode: Literal["demo", "real"]
+    home_name: str
+    version: str
+    write_actions: list[str]

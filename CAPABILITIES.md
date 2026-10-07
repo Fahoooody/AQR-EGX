@@ -69,6 +69,16 @@ other bounded work went to Sonnet. Per-worker token breakdowns are in `docs/IMPL
 | W-R (M3) | claude-sonnet-5-5 | public EGX rules + Thndr fee research (all UNVERIFIED; primary pages blocked) |
 | W-M (M3) | claude-sonnet-5-5 | Drive mirror of the data pilot: **failed** (stopped by a safety-classifier false positive after 19 small files; a truncated base64 was discarded). The lead finished the mirror |
 | W-P (M3) | claude-sonnet-5-5 | data-pilot parsers and staging import (`staging/pilot.py`, 16 tests); lead review found and fixed one renderer defect it exposed |
+| F1/F2 reviewer (2026-10-07) | claude-opus-5-5 (`code-reviewer`, read-only) | independent review of the model-request accounting repair: 8 findings, all repaired (about 209k tokens, 60 tool uses, 26 min) |
+| W-UI2 (2026-10-07) | claude-sonnet-5-5 | browser interface Research and Data & system pages (`web/src/pages/Research.tsx`, `System.tsx`; about 304k tokens; the first run stopped on a network error and was resumed) |
+| GUI reviewer (2026-10-07) | claude-sonnet-5-5 (`security-reviewer`, read-only) | independent review of the local API, library, staging view, interface and launcher against acceptance criteria A1-A8: 16 findings (1 HIGH), all addressed (about 298k tokens, 85 tool uses, 19 min) |
+
+**Browser-interface milestone (2026-10-07): capabilities actually used.** Skills: `dataviz` (chart marks and colour
+validation for the React charts), built-in browser (real journeys on the demo and real-with-staging homes), test-driven
+development and verification checklists. Tools: the Claude desktop built-in browser for interactive journeys; headless
+Edge through the DevTools protocol (scratch script) for full-page screenshots at 1280 px and 390 px, light and dark;
+PowerShell for the launcher and shortcut tests. No plugin was installed, no connector was used, no model API was called by
+the application, and no network access beyond 127.0.0.1 was needed except the npm registry for the pinned packages.
 
 ## 2. The ten logical application roles → implemented functions
 

@@ -246,7 +246,10 @@ def approve(store: Store, packet_id: str, *, approved_by: str, statement: str) -
     rec = ApprovalRecord(approval_id="apr_" + content_hash([packet_id, approved_by, at.isoformat()])[:16], packet_id=packet_id,
                          packet_hash=packet.digest(), strategy_version=packet.strategy_version, strategy_spec=packet.strategy_spec,
                          approved_by=approved_by, statement=statement, approved_at=at, origin=packet.origin)
-    with store.tx():
+    with store.tx():                       # checked again inside the writer transaction: two requests cannot both pass
+        retired = {r.approval_id for r in store.query(RetirementRecord)}
+        if any(a.packet_id == packet_id and a.approval_id not in retired for a in store.query(ApprovalRecord)):
+            raise ApprovalRefused(f"packet {packet_id} is already approved")
         store.put(rec, id_field="approval_id")
     return rec
 

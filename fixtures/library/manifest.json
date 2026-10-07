@@ -1,0 +1,11 @@
+{
+  "note": "Fictional demo library. Every document is made up for the labelled demo home; none is evidence about any real market.",
+  "documents": [
+    {"file": "demo_policy_note.md", "key": "demo-policy-note", "source": "Fictional Central Bank of Demoland (demo fixture)", "published": "2025-06-10", "recorded": "2025-07-01T08:00:00+00:00", "language": "en", "uses": ["search"]},
+    {"file": "demo_broker_view.md", "key": "demo-broker-view", "source": "Fictional Demo Securities (demo fixture)", "published": "2025-06-01", "recorded": "2025-07-01T08:05:00+00:00", "language": "en", "uses": ["search"]},
+    {"file": "demo_cement_bulletin_ar.md", "key": "demo-cement-bulletin", "source": "شركة النيل التجريبية للأسمنت (خيالية)", "published": "2025-05-20", "recorded": "2025-07-01T08:10:00+00:00", "language": "ar", "uses": ["search"]},
+    {"file": "demo_final_results.md", "key": "demo-final-results", "source": "Demo research log (fixture)", "published": "2025-07-20", "recorded": "2025-07-21T08:00:00+00:00", "language": "en", "uses": ["search"], "sensitivity": "holdout"},
+    {"file": "demo_licensed_digest.md", "key": "demo-licensed-digest", "source": "Fictional newsletter (fixture)", "published": "2025-06-20", "recorded": "2025-07-01T08:15:00+00:00", "language": "en", "uses": [], "sensitivity": "restricted"},
+    {"file": "demo_policy_note_rev.md", "key": "demo-policy-note", "source": "Fictional Central Bank of Demoland (demo fixture)", "recorded": "2025-07-15T08:00:00+00:00", "language": "en", "reason": "the fictional publisher corrected the rate decision"}
+  ]
+}

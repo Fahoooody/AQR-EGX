@@ -1,0 +1,104 @@
+// The only way the interface talks to the EGX services. Reads are plain GETs; writes carry the per-launch session token
+// and are sent only to this page's own origin. Every response is validated against its schema before use.
+import { z } from "zod";
+import * as S from "./schemas";
+
+export class ApiError extends Error {
+  constructor(public status: number, public code: string, message: string) {
+    super(message);
+  }
+}
+
+async function parseError(r: Response): Promise<ApiError> {
+  try {
+    const j = (await r.json()) as { error?: { code?: string; message?: string } };
+    return new ApiError(r.status, j.error?.code ?? "error", j.error?.message ?? r.statusText);
+  } catch {
+    return new ApiError(r.status, "error", `The local service answered ${r.status}.`);
+  }
+}
+
+export async function get<T extends z.ZodTypeAny>(path: string, schema: T) {
+  let r: Response;
+  try {
+    r = await fetch(`/api/v1${path}`, { headers: { accept: "application/json" }, credentials: "same-origin" });
+  } catch {
+    throw new ApiError(0, "offline", "The local EGX Quant Lab service is not reachable. Start it from the desktop shortcut.");
+  }
+  if (!r.ok) throw await parseError(r);
+  const body = await r.json();
+  const parsed = S.envelope(schema).safeParse(body);
+  if (!parsed.success) {
+    throw new ApiError(200, "contract", `The service sent data in an unexpected shape (${parsed.error.issues[0]?.path.join(".")}).`);
+  }
+  return parsed.data as { meta: S.TMeta; data: z.infer<T> };
+}
+
+let token: string | null = null;
+
+export async function sessionToken(): Promise<string> {
+  if (token) return token;
+  const s = await get("/session", S.Session);
+  token = s.data.token;
+  return token;
+}
+
+export async function send<T extends z.ZodTypeAny>(method: "POST" | "PUT", path: string, body: unknown, schema: T) {
+  const t = await sessionToken();
+  let r: Response;
+  try {
+    r = await fetch(`/api/v1${path}`, {
+      method, credentials: "same-origin",
+      headers: { "content-type": "application/json", accept: "application/json", "x-egx-session": t },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError(0, "offline", "Not sent: the local service is not reachable. Nothing was recorded.");
+  }
+  if (r.status === 403) token = null;
+  if (!r.ok) throw await parseError(r);
+  const parsed = S.envelope(schema).safeParse(await r.json());
+  if (!parsed.success) throw new ApiError(200, "contract", "The service answered in an unexpected shape.");
+  return parsed.data as { meta: S.TMeta; data: z.infer<T> };
+}
+
+export function newSubmissionId(): string {
+  const a = new Uint8Array(16);
+  crypto.getRandomValues(a);
+  return Array.from(a, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export const api = {
+  session: () => get("/session", S.Session),
+  reports: () => get("/reports", S.ReportList),
+  overview: (rid: string) => get(`/reports/${enc(rid)}/overview`, S.Overview),
+  securities: (rid: string) => get(`/reports/${enc(rid)}/securities`, S.SecurityList),
+  security: (rid: string, sid: string) => get(`/reports/${enc(rid)}/securities/${enc(sid)}`, S.SecurityDetail),
+  prices: (rid: string, sid: string, n = 250) =>
+    get(`/reports/${enc(rid)}/securities/${enc(sid)}/prices?n=${n}`, S.PriceHistory),
+  portfolio: (rid: string) => get(`/reports/${enc(rid)}/portfolio`, S.Portfolio),
+  equity: () => get("/portfolio/history", S.EquityPoints),
+  ledger: () => get("/ledger", S.Ledger),
+  riskProfiles: (rid?: string) => get(`/risk-profiles${rid ? `?report=${enc(rid)}` : ""}`, S.RiskProfiles),
+  research: () => get("/research", S.Research),
+  system: (rid?: string) => get(`/system${rid ? `?report=${enc(rid)}` : ""}`, S.System),
+  freshness: (window: number | "all") => get(`/system/freshness?window=${window}`, S.Freshness),
+  stagingSummary: () => get("/staging/summary", S.StagingSummary),
+  stagingSeriesList: () => get("/staging/series", z.array(S.StagingSeriesRow)),
+  stagingSeries: (id: string) => get(`/staging/series/${enc(id)}`, S.StagingSeries),
+  library: () => get("/library", S.Library),
+  libraryAsk: (q: string, asOf?: string, campaign?: string) => {
+    const p = new URLSearchParams({ q });
+    if (asOf) p.set("as_of", asOf);
+    if (campaign) p.set("campaign", campaign);
+    return get(`/library/ask?${p.toString()}`, S.LibraryAnswer);
+  },
+  layout: (name: string) => get(`/layouts/${enc(name)}`, S.Layout),
+  saveLayout: (name: string, layout: unknown) => send("PUT", `/layouts/${enc(name)}`, { layout }, S.Layout),
+  action: (name: string, body: unknown) => send("POST", `/actions/${name}`, body, S.ActionResult),
+  exportUrl: (rid: string, fmt: "md" | "html" | "json") => `/api/v1/reports/${enc(rid)}/export.${fmt}`,
+};
+
+function enc(s: string): string {
+  return encodeURIComponent(s);
+}

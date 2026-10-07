@@ -13,6 +13,7 @@ from typing import Callable, Literal
 
 from pydantic import ValidationError
 
+from egxlab import contracts as C
 from egxlab.db.store import IdempotencyConflict, Store, WriterLocked
 from egxlab.ledger.writer import LedgerError
 from egxlab.ops import entry
@@ -43,29 +44,30 @@ def _result(eid: str, new: bool, what: str) -> tuple[bool, str]:
 
 def submit_fill(db_path: Path, *, account_id: str, side: Literal["BUY", "SELL"], security_id: str, trade_date: date,
                 quantity: Decimal, price: Decimal, fees: Decimal, settlement_date: date | None, submission_id: str,
-                note: str = "") -> tuple[bool, str]:
+                note: str = "", origin: C.Origin = C.Origin.MANUAL) -> tuple[bool, str]:
     def go(s: Store) -> tuple[bool, str]:
         eid, new = entry.record_fill(s, account_id=account_id, side=side, security_id=security_id, trade_date=trade_date,
                                      quantity=quantity, price=price, fees=fees, settlement_date=settlement_date,
-                                     submission_id=submission_id, note=note)
+                                     submission_id=submission_id, note=note, origin=origin)
         return _result(eid, new, f"{side} fill")
     return _with_writer(db_path, go)
 
 
 def submit_cash(db_path: Path, *, account_id: str, kind: Literal["DEPOSIT", "WITHDRAWAL", "FEE", "DIVIDEND_PAYMENT"], on: date,
-                amount: Decimal, submission_id: str, security_id: str | None = None, note: str = "") -> tuple[bool, str]:
+                amount: Decimal, submission_id: str, security_id: str | None = None, note: str = "",
+                origin: C.Origin = C.Origin.MANUAL) -> tuple[bool, str]:
     def go(s: Store) -> tuple[bool, str]:
         eid, new = entry.record_cash(s, account_id=account_id, kind=kind, on=on, amount=amount, submission_id=submission_id,
-                                     security_id=security_id, note=note)
+                                     security_id=security_id, note=note, origin=origin)
         return _result(eid, new, kind.lower().replace("_", " "))
     return _with_writer(db_path, go)
 
 
 def submit_correction(db_path: Path, *, account_id: str, corrects_event_id: str, on: date, reason: str,
-                      submission_id: str) -> tuple[bool, str]:
+                      submission_id: str, origin: C.Origin = C.Origin.MANUAL) -> tuple[bool, str]:
     def go(s: Store) -> tuple[bool, str]:
         eid, new = entry.record_correction(s, account_id=account_id, corrects_event_id=corrects_event_id, on=on, reason=reason,
-                                           submission_id=submission_id)
+                                           submission_id=submission_id, origin=origin)
         return _result(eid, new, "correction")
     return _with_writer(db_path, go)
 

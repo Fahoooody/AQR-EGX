@@ -33,6 +33,10 @@ note `docs/handoff/history/WIP_2026-10-06.md`. Where they disagree with this fil
 
 | Area | State | Where |
 |---|---|---|
+| Browser interface (2026-10-07, DR-008) | `egxlab app` on 127.0.0.1: React interface over the local API `egx-api/1`; read-only browsing; writes only through the existing actions with Origin + per-launch token + JSON; demo and real never mixed; independent review (16 findings) addressed. Streamlit stays as the fallback | `src/egxlab/api/`, `web/`, `docs/APP.md`, `docs/API.md`, section 9 |
+| Document library (2026-10-07) | Immutable originals, versions with reasons, permission records; restrictions before retrieval; cited passages; abstention; assistant unavailable (no model) | `src/egxlab/library.py`, `egxlab library ...` |
+| Expansion staging view (2026-10-07) | Offline read-only bridge into the separate review home `data/review_expansion_v1`: 184 close-only histories, 7 refused; 0 admitted for any decision use | `src/egxlab/staging/expansion.py`, `egxlab staging import-expansion` / `review-expansion` |
+| Launcher (2026-10-07) | `scripts\egx_app.cmd` (tests each Python; never changes a Windows setting) and `scripts\install_app_shortcut.ps1` | `docs/APP.md` |
 | Owner fee profile | Default everywhere. Per-security round trip at the proposed or held size; no size, no net. A USD-quoted line gets `FEES_NOT_MODELED` | `execution/fees.py`, `config/fee_profiles.json`, `tests/invariants/test_fee_profiles.py` |
 | Optional broker-schedule profile | Mandatory-component gate. IPF = risk_insurance alias. Broker and plan come from settings. The report check uses the settings-derived per-security contexts, so a complete VERIFIED schedule with broker and plan set shows fees as known | `execution/rules.py`, `tests/unit/test_fee_schedule_gates.py`, `test_broker_schedule_profile_uses_owner_settings_in_the_report_check` |
 | Admission tooling | Permissions registry (all UNDECIDED); calendar status derived from every row; LIVE-only `calendar-confirm` | `staging/admission_evidence.py` |
@@ -143,6 +147,14 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
   - **Validation:** this is software verification only. "Self-improvement" and part B stay NOT VALIDATED.
 
 ## 5. Open items, in order
+
+0. **Browser interface follow-ups (2026-10-07).**
+   - A SELL beyond the recorded holding is not refused yet (the review's finding 7, partly open).
+   - Generated (AI) library answers are not part of this version; any future one must go through the attempt journal and
+     an explicit owner action, never a page load.
+   - Retire the Streamlit fallback only after the owner has used the browser interface for real work.
+   - Smart App Control blocked `.venv`'s sqlite on 7 Oct and then stopped; if it returns, use the CPython 3.12.14
+     environment (`docs/APP.md`). The daily task created by `scripts\schedule_daily.ps1` uses `uv run` (that is, `.venv`).
 
 1. **Data admission.** All 222 ISINs are blocked for recommendations.
    - **Remaining blockers:**
@@ -286,3 +298,27 @@ or `abandon`. A stored answer is replayed instead of being requested again. Deta
 - plus the usual `Hypothesis` and `TrialRecord` records.
 
 `egxlab backup` checkpoints also record the memory chain head.
+
+## 9. Browser interface, library and staging view (DR-008): exact usage
+
+```text
+scripts\egx_app.cmd [-Mode demo|real] [-HomeDir <home>] [-Port 8765] [-NoBrowser] [-Rebuild] [-CheckOnly]
+egxlab --mode real app --staging-home data\review_expansion_v1 --collector-root <collector data folder>
+cd web; npm ci; npm run build; npx vitest run          # rebuild the interface after changing web/src
+egxlab --mode real library add <file> --key <key> --source <source> --granted-by <who> --basis <basis> [--published <date>]
+egxlab --mode real library permit <key> --granted-by <who> --basis <basis> [--use search] [--use assistant_context]
+egxlab --mode real library list | verify | ask "<question>" [--as-of <date>] [--campaign <id>]
+egxlab staging import-expansion --package <egx_data_expansion> --review-home <new folder>   # never the configured home
+egxlab staging review-expansion --review-home <that folder>
+```
+
+**Rules the code enforces (do not weaken):** 127.0.0.1 only and Host checked; no CORS; writes need same Origin, the per-launch
+token and JSON; reads never lock, write, connect out or call a model; a submission id is used for one set of values only;
+approval is re-checked inside the writer; demo and real data never share a payload; library restrictions are applied before
+the per-question index is built; staged closes are research-only and admitted for nothing by the import; the expansion
+package is read, never changed. Tests: `tests/unit/test_api_app.py`, `test_library.py`, `test_expansion_bridge.py`,
+`web/src/lib.test.ts`.
+
+**Python on this PC.** If Windows blocks `.venv` again, the launcher uses `config\launcher.local.env`
+(`C:\Users\mofah\AppData\Local\egx-py312`, CPython 3.12.14, same `uv.lock`). Run tests the same way:
+`C:\Users\mofah\AppData\Local\egx-py312\Scripts\python.exe -m pytest -q`.

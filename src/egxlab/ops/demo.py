@@ -20,6 +20,7 @@ from egxlab.config import ROOT, Settings
 from egxlab.db.store import Store
 from egxlab.ingest.demo import build_demo
 from egxlab.marketdata import sessions as market_sessions
+from egxlab.library import ingest_demo_library
 from egxlab.news import ingest_demo_news
 
 CAIRO = ZoneInfo("Africa/Cairo")
@@ -34,6 +35,7 @@ def build(settings: Settings, *, fresh: bool = True, with_strategy: bool = True,
     store = Store.open(settings.db_path)
     build_demo(store, seed=seed)
     ingest_demo_news(store, ROOT / "fixtures" / "sources")
+    ingest_demo_library(store, settings, ROOT / "fixtures" / "library")
     pipeline.seed_demo_ledger(store, settings.account_id)
     if with_strategy:
         pipeline.register_demo_strategy(store)

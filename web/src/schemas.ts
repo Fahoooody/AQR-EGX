@@ -1,0 +1,286 @@
+// Runtime validation of every API response (egx-api/1). Mirrors src/egxlab/api/contracts.py. A response that does not
+// match is shown as an error, never half-rendered. Unknown extra keys are dropped.
+import { z } from "zod";
+
+export const Num = z.union([z.string(), z.number()]).nullable();
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+export const Plain = z.object({ category: z.string(), text: z.string(), raw: z.string() });
+
+export const ReportRef = z.object({
+  report_id: z.string(),
+  as_of_session: day,
+  issued_at: z.string(),
+  origin: z.string(),
+  profile_id: z.string().nullable(),
+  profile_label: z.string().nullable(),
+  profile_version: z.string().nullable(),
+  strategy: z.string().nullable(),
+  clock: z.string().nullable(),
+  is_latest: z.boolean(),
+});
+
+export const Context = z.enum([
+  "REPORT_SNAPSHOT", "STORED_HISTORY", "LIVE_RECORDS", "RESEARCH", "SYSTEM", "STAGING_DESCRIPTIVE", "LIBRARY",
+  "SESSION", "PREFERENCES",
+]);
+
+export const Meta = z.object({
+  api_version: z.string().startsWith("egx-api/1"),
+  mode: z.enum(["demo", "real"]),
+  demo: z.boolean(),
+  origins: z.array(z.string()),
+  context: Context,
+  generated_at: z.string(),
+  report: ReportRef.nullable(),
+  notes: z.array(z.string()),
+});
+
+export const envelope = <T extends z.ZodTypeAny>(data: T) => z.object({ meta: Meta, data });
+
+export const Session = z.object({
+  token: z.string(), mode: z.enum(["demo", "real"]), home_name: z.string(), version: z.string(),
+  write_actions: z.array(z.string()),
+});
+
+export const ReportList = z.object({
+  reports: z.array(ReportRef), profiles: z.array(z.string()), excluded_other_origin: z.number(),
+});
+
+export const Counts = z.object({
+  in_report: z.number(), universe: z.number(), fresh: z.number(), stale: z.number(), no_price: z.number(),
+  abstentions: z.number(), recommendations: z.number(), forecast_supported: z.number(), quarantine_open: z.number(),
+});
+
+export const PriceStatus = z.enum(["CURRENT", "STALE", "NONE"]);
+
+export const CardBrief = z.object({
+  security_id: z.string(), ticker: z.string(), name_en: z.string().nullable(), name_ar: z.string().nullable(),
+  display_name: z.string(), action: z.string(), action_label: z.string(), action_explain: z.string(), price: Num,
+  currency: z.string(), price_session: day.nullable(), price_status: PriceStatus, held_shares: Num,
+  net_opportunity: Num, forecast_available: z.boolean(), risk_level: z.string().nullable(), reasons: z.array(Plain),
+});
+
+export const Book = z.object({
+  equity: Num, available_cash: Num, holdings_value: Num, cash_settled: Num, pending_net: Num, receivables: Num,
+  realized_pnl: Num, fees_total: Num, positions: z.number(), warnings: z.array(z.string()),
+});
+
+export const NewsItem = z.object({
+  security_id: z.string(), ticker: z.string(), company: z.string(), fact: z.string(), sources: z.array(z.string()),
+  interpretation: z.string().nullable(), available_at: z.string().nullable(),
+});
+
+export const Overview = z.object({
+  counts: Counts, all_blocked: z.boolean(), notes: z.array(Plain), opportunities: z.array(CardBrief), book: Book,
+  holdings_need_attention: z.array(CardBrief), news: z.array(NewsItem), cost_model_label: z.string(),
+  narrative: z.string().nullable(), narrative_source: z.string().nullable(), primary_horizon: z.number(),
+});
+
+export const SecurityList = z.object({ securities: z.array(CardBrief), total: z.number() });
+
+export const HorizonForecast = z.object({
+  horizon: z.number(), kind: z.enum(["90", "50", "median", "none", "abstained"]), median: Num, low90: Num, high90: Num,
+  low50: Num, high50: Num, anchor: Num, model: z.string().nullable(), evidence: z.string().nullable(),
+  semantics: z.string(), reasons: z.array(Plain),
+});
+
+export const Calibration = z.object({
+  horizon: z.number(), nominal: z.number().nullable(), empirical_coverage: z.number().nullable(), n_scored: z.number(),
+  n_effective: Num, sample: z.string(),
+});
+
+export const Risk = z.object({
+  level: z.string().nullable(), label: z.string(), explain: z.string(), volatility_ann: Num, downside_q05_20d: Num,
+  concentration: Num, days_to_exit: Num, vetoes: z.array(Plain),
+});
+
+export const SecurityDetail = z.object({
+  card: CardBrief, recommendation_reasons: z.array(Plain), proposed_qty_change: Num,
+  modeled_round_trip: z.record(z.string(), z.unknown()).nullable(), cost_model_label: z.string(),
+  primary_horizon: z.number(), forecasts: z.array(HorizonForecast), forecast_note: z.string(),
+  calibration: Calibration.nullable(), confidence_label: z.string(), confidence_explain: z.string(), risk: Risk,
+  exit_conditions: z.array(z.string()), news: z.array(NewsItem), technical: z.record(z.string(), z.unknown()),
+});
+
+export const PriceHistory = z.object({
+  security_id: z.string(), currency: z.string(), until: day, fields: z.array(z.string()),
+  points: z.array(z.object({ session: day, close: z.number() })), origin_label: z.string(), note: z.string(),
+});
+
+export const Portfolio = z.object({
+  book: Book,
+  positions: z.array(z.object({
+    security_id: z.string(), ticker: z.string(), display_name: z.string(), shares: Num, last_price: Num,
+    price_session: day.nullable(), price_status: PriceStatus,
+  })),
+  proposal: z.array(z.object({
+    security_id: z.string(), ticker: z.string(), current_qty: Num, target_qty: Num, est_price: Num, est_cost: Num,
+    reason: z.string(),
+  })),
+  constraints: z.array(z.string()), cost_model_label: z.string(),
+  practice: z.record(z.string(), z.unknown()).nullable(), profile: z.record(z.string(), z.unknown()),
+  entries_note: z.string(),
+});
+
+export const EquityPoints = z.array(z.object({ session: day, equity: z.number(), report_id: z.string() }));
+
+export const Ledger = z.object({
+  rows: z.array(z.object({
+    event_id: z.string(), date: day, type: z.string(), what: z.string(), amount: Num, fees: Num, status: z.string(),
+    note: z.string(), corrects: z.string().nullable(), corrected_by: z.string().nullable(),
+  })),
+  correctable: z.array(z.object({ event_id: z.string(), label: z.string() })),
+  account_id: z.string(), note: z.string(),
+});
+
+export const RiskProfiles = z.object({
+  profiles: z.array(z.object({
+    profile_id: z.string(), label: z.string(), version: z.string(), max_positions: z.number(),
+    max_weight_per_name: z.string(), cash_reserve_pct: z.string(), max_days_to_exit: z.string(),
+    min_forecast_confidence: z.string(), allow_new_buys: z.boolean(),
+  })),
+  report_profile: z.record(z.string(), z.unknown()).nullable(), change_supported: z.boolean(), change_note: z.string(),
+});
+
+export const GateRow = z.object({
+  name: z.string(), title: z.string(), explain: z.string(), passed: z.boolean(), value: z.unknown(),
+  threshold: z.unknown(), note: z.string(),
+});
+
+export const Research = z.object({
+  strategies: z.array(z.record(z.string(), z.unknown())),
+  packets: z.array(z.object({
+    packet_id: z.string(), hypothesis_id: z.string(), strategy_version: z.string(), origin: z.string(),
+    all_passed: z.boolean(), gates: z.array(GateRow), approved: z.boolean(), approvable: z.boolean(),
+    approvable_reason: z.string(),
+  })),
+  approvals: z.array(z.record(z.string(), z.unknown())),
+  campaigns: z.array(z.record(z.string(), z.unknown())),
+  current_strategy: z.string().nullable(),
+});
+
+export const System = z.object({
+  counts: Counts.nullable(),
+  blockers: z.array(z.object({ reason: Plain, securities: z.number(), of_abstaining: z.number(), of_in_report: z.number() })),
+  notes: z.array(Plain),
+  sources: z.array(z.record(z.string(), z.unknown())),
+  quarantine_open: z.number(),
+  quarantine: z.array(z.record(z.string(), z.unknown())),
+  runs: z.array(z.object({
+    run_id: z.string(), kind: z.string(), as_of: z.string().nullable(),
+    status: z.enum(["COMPLETE", "PARTIAL", "FAILED", "STARTED", "OTHER"]), status_text: z.string(),
+    started: z.string().nullable(), finished: z.string().nullable(), flags: z.number(), stage_errors: z.number(),
+  })),
+  ledger_chain_ok: z.boolean(),
+  ledger_broken_at: z.unknown(),
+  memory_problems: z.number(),
+  backups: z.array(z.record(z.string(), z.unknown())),
+  latest_backup_age_days: z.number().nullable(),
+  ai: z.record(z.string(), z.unknown()),
+  collector: z.object({
+    configured: z.boolean(), root_name: z.string().nullable(),
+    runs: z.array(z.object({
+      stamp: z.string(), finished_at: z.string().nullable(),
+      status: z.enum(["COMPLETE", "PARTIAL", "FAILED", "RUNNING_OR_INTERRUPTED"]), status_text: z.string(),
+      steps: z.array(z.object({ step: z.string(), exit_code: z.number().nullable(), timed_out: z.boolean(), note: z.string() })),
+      admission: z.string().nullable(), production_eligible: z.boolean().nullable(),
+    })),
+    task: z.object({
+      available: z.boolean(), name: z.string(), state: z.string().nullable(), last_run: z.string().nullable(),
+      last_result: z.string().nullable(), next_run: z.string().nullable(), note: z.string(),
+    }).nullable(),
+    note: z.string(),
+  }),
+});
+
+export const Freshness = z.object({
+  window_sessions: z.number().nullable(), start: day.nullable(), end: day.nullable(),
+  rows: z.array(z.object({
+    security_id: z.string(), ticker: z.string(), status: z.enum(["CURRENT", "STALE"]), last_bar: day.nullable(),
+    coverage_pct: z.number().nullable(), missing: z.number(), origin: z.string(),
+  })),
+  note: z.string(),
+});
+
+export const StagingSummary = z.object({
+  home_name: z.string(), adapter: z.string(), series: z.number(),
+  rejected: z.array(z.object({ symbol: z.string().nullable(), code: z.string(), detail: z.string(), isin: z.string().nullable() })),
+  first_session: day.nullable(), last_session: day.nullable(), decision: z.record(z.string(), z.unknown()).nullable(),
+  warnings: z.array(z.string()),
+});
+
+export const StagingSeriesRow = z.object({
+  series_id: z.string(), symbol: z.string(), isin: z.string().nullable(), currency: z.string().nullable(),
+  first_session: day.nullable(), last_session: day.nullable(), n_rows: z.number(), price_basis: z.string(),
+  listing_status: z.string().nullable(),
+});
+
+export const StagingSeries = z.object({
+  series_id: z.string(), symbol: z.string(), isin: z.string().nullable(), currency: z.string().nullable(),
+  price_basis: z.string(), price_field: z.string(), points: z.array(z.object({ session: day, close: z.number() })),
+  first_session: day.nullable(), last_session: day.nullable(), n_rows: z.number(), source_url: z.string().nullable(),
+  observations: z.array(z.record(z.string(), z.unknown())), derivation: z.record(z.string(), z.unknown()),
+  provider_events: z.array(z.record(z.string(), z.unknown())), notes: z.array(z.string()),
+  issues: z.array(z.record(z.string(), z.unknown())), identity: z.record(z.string(), z.unknown()),
+  provider_instrument_type: z.string().nullable(), warnings: z.array(z.string()),
+});
+
+const Assistant = z.object({ available: z.boolean(), reason: z.string() });
+
+export const LibraryDoc = z.object({
+  doc_key: z.string(), title: z.string(), version: z.number(),
+  versions: z.array(z.object({
+    version: z.number(), version_id: z.string(), recorded_at: z.string(), available_at: z.string(),
+    revision_reason: z.string().nullable(), original_sha256: z.string(), passages: z.number(),
+  })),
+  source: z.string(), source_url: z.string().nullable(), language: z.string().nullable(), published_at: z.string().nullable(),
+  available_at: z.string(), recorded_at: z.string(), sensitivity: z.enum(["normal", "restricted", "holdout"]),
+  file_name: z.string(), media_type: z.string(), passages: z.number(), origin: z.string(), uses: z.array(z.string()),
+  permission_basis: z.string().nullable(), permission_by: z.string().nullable(), permission_at: z.string().nullable(),
+  original_present: z.boolean(), original_intact: z.boolean(),
+});
+
+export const Library = z.object({
+  documents: z.array(LibraryDoc), assistant: Assistant,
+  campaigns: z.array(z.object({ campaign_id: z.string(), title: z.string(), research_end: day, origin: z.string() })),
+  exclusion_text: z.record(z.string(), z.string()), method_version: z.string(),
+});
+
+export const Citation = z.object({
+  passage_id: z.string(), doc_key: z.string(), version_id: z.string(), version: z.number(), title: z.string(),
+  source: z.string(), source_url: z.string().nullable(), language: z.string().nullable(), page: z.number().nullable(),
+  start: z.number(), end: z.number(), text: z.string(), available_at: z.string(), recorded_at: z.string(),
+  original_sha256: z.string(), revision_reason: z.string().nullable(), matched_terms: z.array(z.string()),
+  coverage: z.number(), score: z.number(),
+});
+
+export const LibraryAnswer = z.object({
+  question: z.string(), outcome: z.enum(["CITED_PASSAGES", "ABSTAIN"]), abstain_reason: z.string().nullable(),
+  answer: z.string().nullable(), passages: z.array(Citation), sources: z.number(), conflict_note: z.string().nullable(),
+  excluded: z.record(z.string(), z.number()), searched_documents: z.number(), cutoff: z.string(), use: z.string(),
+  origin: z.string(), terms: z.array(z.string()), assistant: Assistant, method_version: z.string(),
+  campaign_id: z.string().nullable(),
+});
+
+export const ActionResult = z.object({ ok: z.boolean(), message: z.string(), effect: z.string() });
+
+export const Layout = z.object({
+  name: z.string(), layout: z.record(z.string(), z.unknown()).nullable(), saved_at: z.string().nullable(),
+});
+
+export type TMeta = z.infer<typeof Meta>;
+export type TPlain = z.infer<typeof Plain>;
+export type TReportRef = z.infer<typeof ReportRef>;
+export type TCardBrief = z.infer<typeof CardBrief>;
+export type TOverview = z.infer<typeof Overview>;
+export type TSecurityDetail = z.infer<typeof SecurityDetail>;
+export type THorizon = z.infer<typeof HorizonForecast>;
+export type TPriceHistory = z.infer<typeof PriceHistory>;
+export type TPortfolio = z.infer<typeof Portfolio>;
+export type TLedger = z.infer<typeof Ledger>;
+export type TResearch = z.infer<typeof Research>;
+export type TSystem = z.infer<typeof System>;
+export type TFreshness = z.infer<typeof Freshness>;
+export type TActionResult = z.infer<typeof ActionResult>;
+export type TNum = z.infer<typeof Num>;

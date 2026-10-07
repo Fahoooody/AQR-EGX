@@ -1,0 +1,385 @@
+"""The local web application: the ``egx-api/1`` JSON API plus the built browser interface (``web/dist``).
+
+Local-only by construction:
+
+* the server binds to 127.0.0.1 (``egxlab app``); requests whose Host is not ``127.0.0.1`` or ``localhost`` are refused,
+  which also defeats DNS rebinding;
+* reads open a read-only store handle per request; no request can choose a home, a path or a mode;
+* writes (recording trades and cash already made at the broker, corrections, owner approval) must be JSON, come from this
+  application's own origin and carry the per-launch session token; they call the existing controlled actions, which
+  open a writer only for the action and are idempotent per submission id. Approval eligibility is re-checked on the
+  server at the moment of the action;
+* no CORS headers are sent, and every response carries a strict Content-Security-Policy (no inline or remote scripts), so
+  stored text such as news is always displayed as text.
+
+Nothing here places an order, starts a collection or calls a model.
+"""
+from __future__ import annotations
+
+import logging
+import secrets
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+from typing import Any, Callable
+
+from pydantic import ValidationError
+from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
+from starlette.middleware import Middleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.requests import Request
+from starlette.responses import FileResponse, JSONResponse, Response
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
+
+from egxlab import contracts as C
+from egxlab.api import contracts as A
+from egxlab.api import layouts as LAY
+from egxlab.api import status as STATUS
+from egxlab.api.service import NotFound, ReadService, home_name
+from egxlab.api.staging_view import StagingService
+from egxlab.config import ROOT, Settings
+
+log = logging.getLogger("egxlab.api")
+DIST = ROOT / "web" / "dist"
+MAX_BODY = 128_000
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+       "font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+WRITE_ACTIONS = ["record-fill", "record-cash", "record-correction", "approve-strategy", "save-layout"]
+LIMIT_SHARES = Decimal(1_000_000_000)          # plausibility bounds for owner entries (not trading limits)
+LIMIT_PRICE = Decimal(10_000_000)
+LIMIT_AMOUNT = Decimal(10_000_000_000)
+EARLIEST = date(1990, 1, 1)
+ENTRY_EFFECT = "Shown in the history now; included in the totals after the next daily report. No order was placed."
+
+
+class SecurityHeaders:
+    """Pure ASGI middleware: security headers on every response, no-store on the API."""
+
+    def __init__(self, app: Any):
+        self.app = app
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        api = scope.get("path", "").startswith("/api/")
+
+        async def send_wrapper(message: dict[str, Any]) -> None:
+            if message["type"] == "http.response.start":
+                headers = list(message.get("headers", []))
+                extra = {b"content-security-policy": CSP.encode(), b"x-content-type-options": b"nosniff",
+                         b"referrer-policy": b"no-referrer", b"x-frame-options": b"DENY",
+                         b"cross-origin-opener-policy": b"same-origin", b"cross-origin-resource-policy": b"same-origin"}
+                if api:
+                    extra[b"cache-control"] = b"no-store"
+                names = {h[0].lower() for h in headers}
+                headers += [(k, v) for k, v in extra.items() if k not in names]
+                message["headers"] = headers
+            await send(message)
+        await self.app(scope, receive, send_wrapper)
+
+
+def _err(status: int, code: str, message: str) -> JSONResponse:
+    return JSONResponse({"error": {"code": code, "message": message}}, status_code=status)
+
+
+def _ok(model: Any) -> Response:
+    return Response(model.model_dump_json(), media_type="application/json")
+
+
+def create_app(settings: Settings, *, port: int, token: str | None = None, collector_root: Path | None = None,
+               staging_home: Path | None = None, dist: Path | None = None) -> Starlette:
+    svc = ReadService(settings)
+    staging = StagingService(svc, staging_home)
+    token = token or secrets.token_urlsafe(32)
+    allowed_origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
+    dist = dist or DIST
+
+    def read(fn: Callable[[Request], Any]) -> Callable[[Request], Any]:
+        def endpoint(request: Request) -> Response:
+            try:
+                return _ok(fn(request))
+            except NotFound as e:
+                return _err(404, "not_found", str(e))
+            except ValueError as e:
+                return _err(400, "bad_request", str(e))
+            except Exception as e:  # noqa: BLE001 - one failing view must not take the application down
+                log.exception("read failed: %s", request.url.path)
+                return _err(500, "internal", f"This view could not be built ({type(e).__name__}). Other views still work.")
+        return endpoint
+
+    def write(model: type[A.Model], fn: Callable[[Request, Any], Any]) -> Callable[[Request], Any]:
+        async def endpoint(request: Request) -> Response:
+            if request.headers.get("origin") not in allowed_origins:
+                return _err(403, "origin", "Write requests are accepted only from this application's own page.")
+            given = request.headers.get("x-egx-session", "").encode("latin-1", "replace")   # headers arrive as latin-1
+            if not secrets.compare_digest(given, token.encode("ascii")):
+                return _err(403, "session", "Missing or wrong session token. Reload the page and try again.")
+            if not request.headers.get("content-type", "").startswith("application/json"):
+                return _err(415, "content_type", "Send JSON.")
+            try:
+                declared = int(request.headers.get("content-length") or 0)
+            except ValueError:
+                return _err(400, "bad_request", "Bad content length.")
+            if declared > MAX_BODY:
+                return _err(413, "too_large", "Request too large.")
+            body = await request.body()
+            if len(body) > MAX_BODY:
+                return _err(413, "too_large", "Request too large.")
+            try:
+                payload = model.model_validate_json(body)
+            except ValidationError as e:
+                return _err(422, "invalid", "; ".join(f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors()[:5]))
+            try:
+                return _ok(await run_in_threadpool(fn, request, payload))
+            except NotFound as e:
+                return _err(404, "not_found", str(e))
+            except LAY.LayoutError as e:
+                return _err(400, "bad_request", str(e))
+            except Exception as e:  # noqa: BLE001
+                log.exception("write failed: %s", request.url.path)
+                return _err(500, "internal", f"Not saved: an unexpected error ({type(e).__name__}). Check the history before "
+                                             "trying again; the same submission is never recorded twice.")
+        return endpoint
+
+    def qp_int(request: Request, name: str, default: int | None) -> int | None:
+        v = request.query_params.get(name)
+        if v in (None, ""):
+            return default
+        if v == "all":
+            return None
+        try:
+            return int(v)
+        except ValueError:
+            raise ValueError(f"{name} must be a whole number") from None
+
+    # ------------------------------------------------------------------------------------------ reads
+    def session(_: Request) -> A.Envelope[A.Session]:
+        return A.Envelope[A.Session](meta=svc.meta("SESSION"),
+                                     data=A.Session(token=token, mode=svc.mode, home_name=home_name(settings),
+                                                    version=A.API_VERSION, write_actions=WRITE_ACTIONS))
+
+    def system(request: Request) -> Any:
+        rid = request.query_params.get("report")
+        if not rid:
+            try:
+                reps = svc.reports().data.reports
+            except NotFound:
+                reps = []
+            rid = reps[0].report_id if reps else None
+        return STATUS.system(svc, rid, collector_root)
+
+    def layout_get(request: Request) -> A.Envelope[A.Layout]:
+        name = request.path_params["name"]
+        rec = LAY.get(settings.home, svc.mode, name)
+        return A.Envelope[A.Layout](meta=svc.meta("PREFERENCES"),
+                                    data=A.Layout(name=name, layout=(rec or {}).get("layout"),
+                                                  saved_at=(rec or {}).get("saved_at")))
+
+    def export(request: Request) -> Response:
+        try:
+            body, ctype, name = svc.export(request.path_params["report_id"], request.path_params["fmt"])
+        except NotFound as e:
+            return _err(404, "not_found", str(e))
+        return Response(body, media_type=ctype, headers={"content-disposition": f'attachment; filename="{name}"'})
+
+    def _campaigns(s: Any) -> list[Any]:
+        from egxlab.research import campaign as CP
+        allowed = {o.value for o in svc.origins}
+        return [c for c in s.query(CP.ResearchCampaign) if c.origin.value in allowed]
+
+    def library(_: Request) -> A.Envelope[A.Library]:
+        from egxlab import library as LIB
+        with svc.store() as s:
+            docs = LIB.catalogue(s, settings)
+            camps = _campaigns(s)
+        allowed = {o.value for o in svc.origins}
+        return A.Envelope[A.Library](meta=svc.meta("LIBRARY"), data=A.Library(
+            documents=[A.LibraryDoc(**d) for d in docs if d["origin"] in allowed],
+            assistant=A.AssistantState(**LIB.assistant_state(settings).model_dump()),
+            campaigns=[A.LibraryCampaign(campaign_id=c.campaign_id, title=c.title, research_end=c.policy.research_end,
+                                         origin=c.origin.value) for c in camps],
+            exclusion_text=LIB.EXCLUSION_TEXT, method_version=LIB.METHOD_VERSION))
+
+    def library_ask(request: Request) -> A.Envelope[A.LibraryAnswer]:
+        """Cited passages only. Restrictions are applied before searching; no model is called and nothing is stored."""
+        from egxlab import library as LIB
+        from egxlab.contracts import utcnow
+        from egxlab.extract.common import end_of_day_cairo
+        q = (request.query_params.get("q") or "").strip()
+        if not q:
+            raise ValueError("Type a question or some words to look for.")
+        if len(q) > LIB.QUESTION_MAX:
+            raise ValueError(f"Keep the question under {LIB.QUESTION_MAX} characters.")
+        raw = request.query_params.get("as_of") or ""
+        try:
+            as_of = end_of_day_cairo(date.fromisoformat(raw)) if raw else utcnow()
+        except ValueError:
+            raise ValueError("as_of must be a date such as 2026-03-31") from None
+        cid = request.query_params.get("campaign") or None
+        with svc.store() as s:
+            scope = LIB.Scope(as_of=as_of)                     # the home's own origin (DEMO or REAL)
+            if cid:
+                camp = next((c for c in _campaigns(s) if c.campaign_id == cid), None)
+                if camp is None:
+                    raise NotFound("No such research campaign in this home.")
+                scope = LIB.Scope(as_of=as_of, research_end=camp.policy.research_end, origin=camp.origin)
+            ans = LIB.ask(s, settings, q, scope)
+        return A.Envelope[A.LibraryAnswer](meta=svc.meta("LIBRARY"),
+                                           data=A.LibraryAnswer(**ans.model_dump(), campaign_id=cid))
+
+    # ------------------------------------------------------------------------------------------ writes
+    def _latest_cards() -> dict[str, dict[str, Any]]:
+        with svc.store() as s:
+            vis, _ = svc._visible(s)
+        return {c["security_id"]: c for c in (vis[0].body["cards"] if vis else [])}
+
+    def _result(ok: bool, msg: str, effect: str) -> A.Envelope[A.ActionResult]:
+        return A.Envelope[A.ActionResult](meta=svc.meta("LIVE_RECORDS"), data=A.ActionResult(ok=ok, message=msg, effect=effect))
+
+    def _dec(text: str, *, positive: bool = True) -> Decimal:
+        from egxlab.ui.helpers import parse_decimal
+        return parse_decimal(text, positive=positive)
+
+    # what the owner records is labelled by the home: DEMO entries in a demo home, MANUAL (owner-entered) in a real one
+    entry_origin = C.Origin.DEMO if settings.mode == "demo" else C.Origin.MANUAL
+
+    def _date_problem(d: date, what: str) -> str | None:
+        if d > date.today():
+            return f"the {what} is in the future"
+        if d < EARLIEST:
+            return f"the {what} is before {EARLIEST.year}"
+        return None
+
+    def _fill_problem(trade: date, settle: date | None, q: Decimal, px: Decimal, fees: Decimal) -> str | None:
+        if q != q.to_integral_value():
+            return "the quantity must be a whole number of shares"
+        if q > LIMIT_SHARES:
+            return f"the quantity is above {LIMIT_SHARES:,} shares"
+        if px > LIMIT_PRICE:
+            return f"the price is above {LIMIT_PRICE:,} EGP"
+        if fees < 0 or fees > LIMIT_AMOUNT:
+            return "the fees must be zero or more and plausible"
+        if settle is not None and settle < trade:
+            return "the settlement date is before the trade date"
+        return _date_problem(trade, "trade date")
+
+    def record_fill(_: Request, p: A.FillIn) -> Any:
+        from egxlab.ui import actions
+        if p.security_id not in _latest_cards():
+            return _result(False, "Not recorded: that security is not in the latest report of this home.", "")
+        try:
+            q, px, fees = _dec(p.quantity), _dec(p.price), _dec(p.fees or "0", positive=False)
+        except ValueError as e:
+            return _result(False, f"Not recorded: {e}", "")
+        problem = _fill_problem(p.trade_date, p.settlement_date, q, px, fees)
+        if problem:
+            return _result(False, f"Not recorded: {problem}", "")
+        ok, msg = actions.submit_fill(settings.db_path, account_id=settings.account_id, side=p.side, security_id=p.security_id,
+                                      trade_date=p.trade_date, quantity=q, price=px, fees=fees,
+                                      settlement_date=p.settlement_date, submission_id=p.submission_id, note=p.note,
+                                      origin=entry_origin)
+        return _result(ok, msg, ENTRY_EFFECT if ok else "")
+
+    def record_cash(_: Request, p: A.CashIn) -> Any:
+        from egxlab.ui import actions
+        if p.security_id and p.security_id not in _latest_cards():
+            return _result(False, "Not recorded: that security is not in the latest report of this home.", "")
+        try:
+            amt = _dec(p.amount)
+        except ValueError as e:
+            return _result(False, f"Not recorded: {e}", "")
+        problem = _date_problem(p.on, "date") or (f"the amount is above {LIMIT_AMOUNT:,} EGP" if amt > LIMIT_AMOUNT else None)
+        if problem:
+            return _result(False, f"Not recorded: {problem}", "")
+        ok, msg = actions.submit_cash(settings.db_path, account_id=settings.account_id, kind=p.kind, on=p.on, amount=amt,
+                                      submission_id=p.submission_id, security_id=p.security_id or None, note=p.note,
+                                      origin=entry_origin)
+        return _result(ok, msg, ENTRY_EFFECT if ok else "")
+
+    def record_correction(_: Request, p: A.CorrectionIn) -> Any:
+        from egxlab.ui import actions
+        targets = {r["event_id"] for r in svc.ledger().data.correctable}
+        if p.corrects_event_id not in targets:
+            return _result(False, "Not recorded: that entry does not exist in this account, is itself a correction, or "
+                                  "was already corrected.", "")
+        ok, msg = actions.submit_correction(settings.db_path, account_id=settings.account_id,
+                                            corrects_event_id=p.corrects_event_id, on=p.on, reason=p.reason,
+                                            submission_id=p.submission_id, origin=entry_origin)
+        return _result(ok, msg, ("The corrected entry stays visible and is marked; record the right entry separately. "
+                                 + ENTRY_EFFECT) if ok else "")
+
+    def approve(_: Request, p: A.ApprovalIn) -> Any:
+        from egxlab.ui import actions
+        if not p.confirm:
+            return _result(False, "Refused: confirm that you have read the checks and approve this strategy yourself.", "")
+        pk = next((x for x in STATUS.research(svc).data.packets if x.packet_id == p.packet_id), None)
+        if pk is None:
+            return _result(False, "Refused: unknown strategy packet.", "")
+        if not pk.approvable:
+            return _result(False, f"Refused: {pk.approvable_reason}", "")
+        ok, msg = actions.submit_approval(settings.db_path, packet_id=p.packet_id, approved_by=p.approved_by,
+                                          statement=p.statement, confirmed=True)
+        return _result(ok, msg, ("The next daily report uses this approved strategy for its suggestions. Issued reports "
+                                 "do not change. No order was placed.") if ok else "")
+
+    def save_layout(request: Request, p: A.LayoutIn) -> Any:
+        name = request.path_params["name"]
+        rec = LAY.put(settings.home, svc.mode, name, p.layout)
+        return A.Envelope[A.Layout](meta=svc.meta("PREFERENCES"), data=A.Layout(name=name, layout=p.layout,
+                                                                               saved_at=rec["saved_at"]))
+
+    # ------------------------------------------------------------------------------------------ interface files
+    def spa(request: Request) -> Response:
+        index = dist / "index.html"
+        if not index.exists():
+            return Response("<!doctype html><title>EGX Quant Lab</title><p>The interface has not been built. Run "
+                            "<code>npm ci</code> and <code>npm run build</code> in the <code>web</code> folder.</p>",
+                            media_type="text/html", status_code=503)
+        return FileResponse(index, headers={"cache-control": "no-cache"})
+
+    R = Route
+    routes = [
+        R("/api/v1/session", read(session)),
+        R("/api/v1/reports", read(lambda r: svc.reports())),
+        R("/api/v1/reports/{report_id}/overview", read(lambda r: svc.overview(r.path_params["report_id"]))),
+        R("/api/v1/reports/{report_id}/securities", read(lambda r: svc.securities(r.path_params["report_id"]))),
+        R("/api/v1/reports/{report_id}/securities/{security_id}",
+          read(lambda r: svc.security(r.path_params["report_id"], r.path_params["security_id"]))),
+        R("/api/v1/reports/{report_id}/securities/{security_id}/prices",
+          read(lambda r: svc.prices(r.path_params["report_id"], r.path_params["security_id"], qp_int(r, "n", 250) or 2000))),
+        R("/api/v1/reports/{report_id}/portfolio", read(lambda r: svc.portfolio(r.path_params["report_id"]))),
+        R("/api/v1/reports/{report_id}/export.{fmt}", export),
+        R("/api/v1/portfolio/history", read(lambda r: svc.equity_history())),
+        R("/api/v1/ledger", read(lambda r: svc.ledger())),
+        R("/api/v1/risk-profiles", read(lambda r: svc.risk_profiles(r.query_params.get("report")))),
+        R("/api/v1/research", read(lambda r: STATUS.research(svc))),
+        R("/api/v1/system", read(system)),
+        R("/api/v1/system/freshness", read(lambda r: STATUS.freshness(svc, qp_int(r, "window", 60)))),
+        R("/api/v1/staging/summary", read(lambda r: staging.summary())),
+        R("/api/v1/staging/series", read(lambda r: staging.series_list())),
+        R("/api/v1/staging/series/{series_id}", read(lambda r: staging.series(r.path_params["series_id"]))),
+        R("/api/v1/library", read(library)),
+        R("/api/v1/library/ask", read(library_ask)),
+        R("/api/v1/layouts/{name}", read(layout_get), methods=["GET"]),
+        R("/api/v1/layouts/{name}", write(A.LayoutIn, save_layout), methods=["PUT"]),
+        R("/api/v1/actions/record-fill", write(A.FillIn, record_fill), methods=["POST"]),
+        R("/api/v1/actions/record-cash", write(A.CashIn, record_cash), methods=["POST"]),
+        R("/api/v1/actions/record-correction", write(A.CorrectionIn, record_correction), methods=["POST"]),
+        R("/api/v1/actions/approve-strategy", write(A.ApprovalIn, approve), methods=["POST"]),
+        R("/api/{rest:path}", lambda r: _err(404, "not_found", "No such API endpoint."), methods=["GET", "POST", "PUT", "DELETE"]),
+    ]
+    if (dist / "assets").is_dir():
+        routes.append(Mount("/assets", app=StaticFiles(directory=dist / "assets"), name="assets"))
+    routes += [R("/", spa), R("/{rest:path}", spa)]
+    app = Starlette(routes=routes, middleware=[
+        Middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"]),
+        Middleware(SecurityHeaders)])
+    app.state.token = token
+    app.state.service = svc
+    return app
+
+
+__all__ = ["create_app", "CSP", "DIST"]

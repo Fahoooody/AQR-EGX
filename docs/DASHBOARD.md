@@ -131,3 +131,28 @@ Found by the independent review (2026-10-07) and left for a later, separate chan
   - The latest backup is chosen by file name.
 - **Dependency floor:** the code uses Streamlit features from 1.52 or later. The `pyproject.toml` floor was not raised,
   because relocking offline changed unrelated numpy markers. The locked 1.65.0 is what was tested.
+
+## Triage against the browser interface (7 October 2026)
+
+The browser interface (`egxlab app`, `docs/APP.md`) replaces this dashboard once accepted; this dashboard stays as the
+fallback. Each follow-up above, as it stands in the new interface:
+
+| Follow-up | Browser interface |
+|---|---|
+| Report list read before the per-page error boundary | Fixed there: every view loads separately and a failing one shows "This part could not be shown … Other pages still work". |
+| `egxlab dashboard` does not forward `--config`/`--home` | Not applicable: `egxlab app` takes the global `--config`, `--mode` and `--home` directly. Still open for this dashboard. |
+| Relative `EGXLAB_CONFIG` resolves against the repository | Still open in both (shared settings loader). |
+| Long Windows home paths (> 260 characters) | Still open in both (`Store.open_readonly`). |
+| Report list and freshness not cached | Fixed there: both are cached per database state (report count and newest record). |
+| Shaded wedges from the last close; x axis counts bars; median-only title | Fixed there: forecasts are shown as stated ranges per horizon (no drawn path or wedge); the price chart has a date axis; a missing range is shown as missing. |
+| Arabic-only names blank in English tables | Fixed there: the display name falls back to the Arabic name, then the ticker. |
+| Per-horizon abstain reasons shown as stored codes | Fixed there: reasons are translated into plain sentences by the API, with the stored code kept beside them. |
+| Correction picker lists internal labels | Fixed there: entries are listed by date and description, and the entry to cancel must be chosen explicitly (no default). |
+| Clicking the selected horizon clears the choice | Not applicable: horizons are rows of a table, not toggles. |
+| "No recommendation" share counted against the whole universe | Fixed there: shares are counted against the securities in the chosen report. |
+| Latest backup chosen by file name | Fixed there: backups are ordered by the creation time recorded in each manifest. |
+| Streamlit dependency floor | Unchanged (Streamlit only). |
+
+Also found and fixed during the browser journeys of 7 October 2026: the trade form showed the first security while its
+state held none, so the server (correctly) refused the entry; the form now has no default security. Two layouts scrolled
+sideways at 390 px (the record forms and the scheduled-task details); both now fit.

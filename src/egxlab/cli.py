@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import uuid
@@ -321,6 +322,128 @@ def cmd_dashboard(a):
                               "--server.address", "127.0.0.1", *env_args], cwd=str(ROOT)))
 
 
+def _app_running(port: int) -> dict | None:
+    import httpx
+
+    try:
+        r = httpx.get(f"http://127.0.0.1:{port}/api/v1/session", timeout=1.5)
+        if r.status_code == 200 and r.json().get("meta", {}).get("api_version", "").startswith("egx-api/"):
+            return r.json()["data"]
+    except Exception:  # noqa: BLE001 - nothing listening, or something else is
+        return None
+    return None
+
+
+def _port_free(port: int) -> bool:
+    import socket
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        try:
+            sock.bind(("127.0.0.1", port))
+            return True
+        except OSError:
+            return False
+
+
+def cmd_app(a):
+    """The browser interface (local only, 127.0.0.1). Closing the browser does not stop scheduled jobs; stopping this
+    command stops only the interface."""
+    import threading
+    import time
+    import webbrowser
+
+    import uvicorn
+
+    from egxlab.api.app import DIST, create_app
+
+    st = _settings(a)
+    root = a.collector_root or os.environ.get("EGXLAB_COLLECTOR_ROOT")
+    collector_root = Path(root) if root else None
+    port = a.port
+    running = _app_running(port)
+    if running is not None:
+        from egxlab.api.service import home_name
+        if (running.get("mode"), running.get("home_name")) != (st.mode, home_name(st)):
+            sys.exit(f"Port {port} already serves a {running.get('mode')} interface ({running.get('home_name')}). "
+                     f"Stop it first, or start this one with --port.")
+        print(f"EGX Quant Lab is already running at http://127.0.0.1:{port}/ ({running.get('home_name')}).")
+        if not a.no_browser:
+            webbrowser.open(f"http://127.0.0.1:{port}/")
+        return
+    if not _port_free(port):
+        sys.exit(f"Port {port} is in use by another program. Start with --port <another port>.")
+    if not (DIST / "index.html").exists():
+        print("Note: the interface is not built yet (web/dist). The API runs; build the interface with "
+              "`npm ci` then `npm run build` in the web folder.", file=sys.stderr)
+    staging = a.staging_home or os.environ.get("EGXLAB_STAGING_HOME")
+    app = create_app(st, port=port, collector_root=collector_root, staging_home=Path(staging) if staging else None)
+    url = f"http://127.0.0.1:{port}/"
+
+    def open_when_ready() -> None:
+        for _ in range(60):
+            if _app_running(port) is not None:
+                webbrowser.open(url)
+                return
+            time.sleep(0.25)
+
+    print(f"EGX Quant Lab ({st.mode} mode, home {st.home}) at {url}\nPress Ctrl+C here to stop the interface. "
+          "Scheduled jobs run separately and are not affected.")
+    if not a.no_browser:
+        threading.Thread(target=open_when_ready, daemon=True).start()
+    uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning", access_log=False)
+
+
+def cmd_library(a):
+    """Governed document library. Writes take the writer lock; `list` and `ask` read only and call no model."""
+    from egxlab import library as LIB
+    from egxlab.db.store import Store
+    from egxlab.extract.common import end_of_day_cairo
+
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")     # Arabic titles on a Windows console
+    st = _settings(a)
+    if a.action in ("list", "ask", "verify"):
+        if not st.db_path.exists():
+            sys.exit(f"No store at {st.db_path}.")
+        with Store.open_readonly(st.db_path) as s:
+            if a.action == "list":
+                for d in LIB.catalogue(s, st):
+                    print(f"{d['doc_key']}  v{d['version']}  {d['sensitivity']}  uses={','.join(d['uses']) or 'none'}  "
+                          f"{d['language'] or '?'}  {d['title']}")
+                return
+            if a.action == "verify":
+                problems = LIB.verify(s, st)
+                print("\n".join(problems) if problems else "Library verified: every original and passage matches its hash.")
+                sys.exit(1 if problems else 0)
+            as_of = end_of_day_cairo(date.fromisoformat(a.as_of)) if a.as_of else C.utcnow()
+            scope = LIB.Scope(as_of=as_of)
+            if a.campaign:
+                from egxlab.research import campaign as CP
+                camp = s.get(CP.ResearchCampaign, a.campaign)
+                if camp is None:
+                    sys.exit(f"No campaign {a.campaign} in this home.")
+                scope = LIB.Scope(as_of=as_of, research_end=camp.policy.research_end, origin=camp.origin)
+            print(json.dumps(LIB.ask(s, st, a.question, scope).model_dump(mode="json"), ensure_ascii=False, indent=2))
+            return
+    s = _store(st)
+    try:
+        if a.action == "add":
+            pub = None
+            if a.published:
+                pub = datetime.fromisoformat(a.published) if "T" in a.published else date.fromisoformat(a.published)
+            r = LIB.add_document(s, st, a.path, doc_key=a.key, source=a.source, granted_by=a.granted_by, basis=a.basis,
+                                 title=a.title, source_url=a.url, published_at=pub, language=a.language,
+                                 sensitivity=a.sensitivity, uses=a.use or ["search"], reason=a.reason)
+            print(r.message)
+        elif a.action == "permit":
+            rec = LIB.set_permission(s, a.key, uses=a.use, granted_by=a.granted_by, basis=a.basis)
+            print(f"Permission {rec.seq} for {a.key}: {', '.join(rec.uses) or 'every use withdrawn'}.")
+    except LIB.LibraryError as e:
+        sys.exit(f"Not changed: {e}")
+    finally:
+        s.close()
+
+
 def cmd_staging(a):
     """Source staging (research-only): import the owner's data pilot package, publish the coverage manifest."""
     from egxlab.staging import pilot
@@ -344,6 +467,30 @@ def cmd_staging(a):
             print(f"REFUSED: {e}")
             sys.exit(2)
         print(json.dumps(c.__dict__, indent=2, ensure_ascii=False))
+        return
+    if a.action in ("import-expansion", "review-expansion"):
+        from egxlab.db.store import Store
+        from egxlab.staging import expansion
+
+        review = Path(a.review_home).resolve()
+        configured = Path(_settings(a).home).resolve()
+        if review == configured:
+            sys.exit("Refused: --review-home must be a separate folder, not the configured home.")
+        rst = load_settings(a.config, mode="real", home=review)
+        rs = Store.open(rst.db_path)        # creates the review home explicitly on first import
+        try:
+            if a.action == "import-expansion":
+                try:
+                    summary = expansion.import_package(rs, Path(a.package))
+                except PermissionError as e:
+                    sys.exit(f"Refused: {e}")
+                print(json.dumps({k: v for k, v in summary.items() if k != "series"} | {"series": len(summary["series"])},
+                                 indent=2, ensure_ascii=False))
+            else:
+                now = datetime.fromisoformat(a.now.replace("Z", "+00:00")) if a.now else C.utcnow()
+                print(json.dumps(expansion.review_decision(rs, now=now, out_dir=review / "decisions"), indent=2))
+        finally:
+            rs.close()
         return
     st = _settings(a)
     s = _store(st)
@@ -624,6 +771,14 @@ def main(argv: list[str] | None = None) -> None:
                    help="resolve-call: retry the unknown-outcome model request once (budgeted) or abandon it")
     d.add_argument("--json", action="store_true")
     d.set_defaults(fn=cmd_explore)
+    d = sub.add_parser("app", help="browser interface on 127.0.0.1 (opens your browser; local only)")
+    d.add_argument("--port", type=int, default=8765)
+    d.add_argument("--no-browser", action="store_true", help="do not open a browser window")
+    d.add_argument("--collector-root", help="the research collector's data folder, read-only for its run status "
+                                            "(or set EGXLAB_COLLECTOR_ROOT)")
+    d.add_argument("--staging-home", help="a separate review home to show read-only as research-only staging data "
+                                          "(real mode only; or set EGXLAB_STAGING_HOME)")
+    d.set_defaults(fn=cmd_app)
     sub.add_parser("scheduled", help="daily run + backup + checkpoint (for Task Scheduler)").set_defaults(fn=cmd_scheduled)
     sub.add_parser("outcomes", help="score matured forward forecasts").set_defaults(fn=cmd_outcomes)
     d = sub.add_parser("selfcheck", help="installation self-check with JSON evidence (uses throwaway homes)")
@@ -644,6 +799,13 @@ def main(argv: list[str] | None = None) -> None:
     sd.add_argument("--collector-root", required=True, help="the collector's state directory (egx_collection_v1/data)")
     sd.add_argument("--pilot-dir", help="pilot package, to check that the collector's archives are the already-staged Kaggle zips")
     sd.add_argument("--summary-out", help="write the full JSON summary (incl. per-instrument date-label evidence) here")
+    sd = ssub.add_parser("import-expansion", help="verify and stage the expansion package's selected close-only histories into "
+                                                  "a SEPARATE review home (read-only on the package; idempotent)")
+    sd.add_argument("--package", required=True, help="the egx_data_expansion folder")
+    sd.add_argument("--review-home", required=True, help="a separate review home (never the configured home)")
+    sd = ssub.add_parser("review-expansion", help="the review home's own per-use decision for the staged package series")
+    sd.add_argument("--review-home", required=True)
+    sd.add_argument("--now", help="ISO timestamp (default: current UTC time)")
     sd = ssub.add_parser("matrix", help="coverage and admission matrix by security, source, date range and intended use")
     sd.add_argument("--now", help="ISO timestamp (default: current UTC time)")
     sd.add_argument("--out-json", required=True)
@@ -661,6 +823,34 @@ def main(argv: list[str] | None = None) -> None:
     sd.add_argument("--evidence", required=True, help="sha256 of the archived page")
     sd.add_argument("--quote", required=True, help="verbatim passage from the page containing the date")
     d.set_defaults(fn=cmd_staging)
+    d = sub.add_parser("library", help="governed document library: add, permit, verify, list and ask (cited passages only)")
+    lsub = d.add_subparsers(dest="action", required=True)
+    ld = lsub.add_parser("add", help="add a .txt/.md/.html/.pdf file as a document or a new version of one")
+    ld.add_argument("path")
+    ld.add_argument("--key", required=True, help="stable document key, e.g. cbe-rate-2026-02")
+    ld.add_argument("--source", required=True, help="where it came from (publisher, person, file)")
+    ld.add_argument("--granted-by", required=True, help="who allows its use")
+    ld.add_argument("--basis", required=True, help="on what basis it may be used (licence, own notes, public page)")
+    ld.add_argument("--title")
+    ld.add_argument("--url", help="source address, kept as text and never fetched")
+    ld.add_argument("--published", help="publication date or time (ISO); unknown -> the time it is added")
+    ld.add_argument("--language", choices=["ar", "en"])
+    ld.add_argument("--sensitivity", choices=["normal", "restricted", "holdout"], default="normal")
+    ld.add_argument("--use", action="append", choices=["search", "assistant_context"], help="permitted use (repeatable; "
+                    "default: search)")
+    ld.add_argument("--reason", help="required for a new version of an existing key")
+    ld = lsub.add_parser("permit", help="append a permission record (no --use withdraws every use)")
+    ld.add_argument("key")
+    ld.add_argument("--use", action="append", choices=["search", "assistant_context"], default=[])
+    ld.add_argument("--granted-by", required=True)
+    ld.add_argument("--basis", required=True)
+    lsub.add_parser("verify", help="re-hash every original and passage; exit 1 on any problem")
+    lsub.add_parser("list", help="the catalogue: latest version, permission and sensitivity of each document")
+    ld = lsub.add_parser("ask", help="cited passages for a question (no model is called)")
+    ld.add_argument("question")
+    ld.add_argument("--as-of", help="knowledge cutoff date (YYYY-MM-DD, end of that day in Cairo); default now")
+    ld.add_argument("--campaign", help="apply a research campaign's research end and data origin")
+    d.set_defaults(fn=cmd_library)
     d = sub.add_parser("dashboard", help="start the local Streamlit dashboard (127.0.0.1)")
     d.set_defaults(fn=cmd_dashboard)
     a = p.parse_args(argv)

@@ -1,0 +1,408 @@
+"""Read models for the local API. Values come from the existing services and stored records; nothing here computes a
+financial number. Report-scoped views copy the stored ``DailyReport`` body; price history is read up to the report's own
+session only; wording comes from ``ui.plain`` (which never invents numbers).
+
+Every read opens a read-only store handle for the duration of the call (no writer lock, ``query_only``)."""
+from __future__ import annotations
+
+import json
+import threading
+from contextlib import contextmanager
+from datetime import date, datetime, timezone
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from typing import Any, Iterator
+
+from egxlab import contracts as C
+from egxlab.api import contracts as A
+from egxlab.config import Settings
+from egxlab.db.store import Store
+from egxlab.ui import helpers as H
+from egxlab.ui import plain
+
+DASH = H.DASH
+
+
+class NotFound(Exception):
+    pass
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _plain(items: list[dict[str, str]]) -> list[A.Plain]:
+    return [A.Plain(category=i.get("category", ""), text=i.get("text", ""), raw=i.get("raw", "")) for i in items]
+
+
+def _num(v: Any) -> A.Num:
+    if v is None or isinstance(v, (int, float, str)):
+        return v
+    return str(v)
+
+
+def _date(v: Any) -> date | None:
+    if v in (None, "", DASH):
+        return None
+    if isinstance(v, date):
+        return v
+    try:
+        return date.fromisoformat(str(v)[:10])
+    except ValueError:
+        return None
+
+
+def _nonzero(v: Any) -> bool:
+    try:
+        return Decimal(str(v)) != 0
+    except (InvalidOperation, ValueError):
+        return False
+
+
+class ReadService:
+    """One home, one mode. ``settings`` is fixed at server start: no request can choose another path."""
+
+    def __init__(self, settings: Settings):
+        self.settings = settings
+        self.mode: str = settings.mode
+        from egxlab.pipeline import origins_for
+
+        self.origins = origins_for(self.mode)
+        self._lock = threading.Lock()
+        self._reports_key: tuple[Any, ...] | None = None
+        self._reports: list[Any] = []
+
+    # ------------------------------------------------------------------ plumbing
+    @contextmanager
+    def store(self) -> Iterator[Store]:
+        if not self.settings.db_path.exists():
+            raise NotFound(f"no database in this home yet ({self.settings.db_path.name})")
+        s = Store.open_readonly(self.settings.db_path)
+        try:
+            yield s
+        finally:
+            s.close()
+
+    def meta(self, context: A.Context, report: A.ReportRef | None = None, notes: list[str] | None = None) -> A.Meta:
+        return A.Meta(mode=self.mode, demo=self.mode == "demo", origins=sorted(o.value for o in self.origins),
+                      context=context, generated_at=_now(), report=report, notes=notes or [])
+
+    def _all_reports(self, s: Store) -> list[Any]:
+        """Stored reports newest first. Cached on (count, newest recorded_at): reports are append-only and immutable."""
+        row = s.conn.execute("SELECT COUNT(*), MAX(recorded_at) FROM docs WHERE kind='DailyReport'").fetchone()
+        key = (str(self.settings.db_path), row[0], row[1])
+        with self._lock:
+            if key != self._reports_key:
+                self._reports = H.list_reports(s)
+                self._reports_key = key
+            return list(self._reports)
+
+    def _visible(self, s: Store) -> tuple[list[Any], int]:
+        allowed = {o.value for o in self.origins}
+        reps = self._all_reports(s)
+        vis = [r for r in reps if r.origin.value in allowed]
+        return vis, len(reps) - len(vis)
+
+    def _ref(self, r: Any, vis: list[Any]) -> A.ReportRef:
+        prof = r.body.get("profile") or {}
+        same = [x for x in vis if (x.body.get("profile") or {}).get("id") == prof.get("id")]
+        return A.ReportRef(report_id=r.report_id, as_of_session=r.as_of_session, issued_at=r.issued_at,
+                           origin=r.origin.value, profile_id=prof.get("id"), profile_label=prof.get("label"),
+                           profile_version=str(prof["version"]) if prof.get("version") is not None else None,
+                           strategy=r.body.get("strategy"), clock=r.body.get("clock"),
+                           is_latest=bool(same) and same[0].report_id == r.report_id)
+
+    def _report(self, s: Store, report_id: str) -> tuple[Any, A.ReportRef]:
+        vis, _ = self._visible(s)
+        for r in vis:
+            if r.report_id == report_id:
+                return r, self._ref(r, vis)
+        raise NotFound(f"report {report_id} is not stored in this home (or belongs to another data origin)")
+
+    # ------------------------------------------------------------------ reports
+    def reports(self) -> A.Envelope[A.ReportList]:
+        with self.store() as s:
+            vis, excluded = self._visible(s)
+            refs = [self._ref(r, vis) for r in vis]
+        profiles = sorted({r.profile_label or r.profile_id or "" for r in refs} - {""})
+        notes = [f"{excluded} stored reports belong to another data origin and are not shown in {self.mode} mode."] if excluded else []
+        return A.Envelope[A.ReportList](meta=self.meta("REPORT_SNAPSHOT", notes=notes),
+                                        data=A.ReportList(reports=refs, profiles=profiles, excluded_other_origin=excluded))
+
+    @staticmethod
+    def _brief(c: dict[str, Any], primary: int, n_reasons: int = 3) -> A.CardBrief:
+        a = plain.action_info(c.get("action"))
+        fc = (c.get("forecasts") or {}).get(str(primary)) or {}
+        has_fc = bool(fc) and not fc.get("abstain_reason") and (fc.get("quantiles") or {}).get("q50") is not None
+        status = "NONE" if c.get("price") is None else ("STALE" if c.get("stale") else "CURRENT")
+        name = c.get("name_en") or c.get("name_ar") or c["ticker"]
+        reasons = plain.reason_points(c.get("reason") or "", c.get("coverage_flags")) if n_reasons else []
+        return A.CardBrief(security_id=c["security_id"], ticker=c["ticker"], name_en=c.get("name_en") or None,
+                           name_ar=c.get("name_ar") or None, display_name=name, action=c.get("action") or "ABSTAIN",
+                           action_label=a["label"], action_explain=a["explain"], price=_num(c.get("price")),
+                           price_session=_date(c.get("price_session")), price_status=status,
+                           held_shares=_num(c.get("held_shares")) if _nonzero(c.get("held_shares")) else None,
+                           net_opportunity=_num(c.get("net_opportunity")), forecast_available=has_fc,
+                           risk_level=(c.get("risk") or {}).get("level"), reasons=_plain(reasons[:n_reasons]))
+
+    @staticmethod
+    def _book(bk: dict[str, Any]) -> A.Book:
+        return A.Book(equity=_num(bk.get("equity")), available_cash=_num(bk.get("available_cash")),
+                      holdings_value=_num(bk.get("holdings_value")), cash_settled=_num(bk.get("cash_settled")),
+                      pending_net=_num(bk.get("pending_net")), receivables=_num(bk.get("receivables")),
+                      realized_pnl=_num(bk.get("realized_pnl")), fees_total=_num(bk.get("fees_total")),
+                      positions=len(bk.get("positions") or {}), warnings=[str(w) for w in bk.get("warnings") or []])
+
+    @staticmethod
+    def _news(c: dict[str, Any]) -> list[A.NewsItem]:
+        out = []
+        for n in H.news_rows(c):
+            mech = n["mechanism"]
+            ai = bool(mech) and not mech.lower().startswith("ai interpretation unavailable")
+            out.append(A.NewsItem(security_id=c["security_id"], ticker=c["ticker"],
+                                  company=c.get("name_en") or c.get("name_ar") or "", fact=n["fact"],
+                                  sources=n["sources"], interpretation=mech if ai else None))
+        return out
+
+    def overview(self, report_id: str) -> A.Envelope[A.Overview]:
+        with self.store() as s:
+            r, ref = self._report(s, report_id)
+        b = r.body
+        primary = int(b["primary_horizon"])
+        counts = counts_of(b)
+        attention = [c for c in b["cards"] if _nonzero(c.get("held_shares")) and (c.get("action") == "ABSTAIN" or c.get("stale"))]
+        narr = b.get("narrative") or {}
+        data = A.Overview(
+            counts=counts, all_blocked=bool(counts.in_report) and counts.abstentions >= counts.in_report,
+            notes=_plain([plain.report_flag_info(f) for f in b["coverage"].get("flags", [])]),
+            opportunities=[self._brief(c, primary, 1) for c in H.opportunities(b)],
+            book=self._book(b["book"]), holdings_need_attention=[self._brief(c, primary, 3) for c in attention],
+            news=[n for c in b["cards"] for n in self._news(c)],
+            cost_model_label=(b.get("cost_model") or {}).get("label", ""), narrative=narr.get("text"),
+            narrative_source=narr.get("source"), primary_horizon=primary)
+        return A.Envelope[A.Overview](meta=self.meta("REPORT_SNAPSHOT", ref), data=data)
+
+    # ------------------------------------------------------------------ securities
+    def securities(self, report_id: str) -> A.Envelope[A.SecurityList]:
+        with self.store() as s:
+            r, ref = self._report(s, report_id)
+        primary = int(r.body["primary_horizon"])
+        cards = [self._brief(c, primary, 1) for c in r.body["cards"]]
+        return A.Envelope[A.SecurityList](meta=self.meta("REPORT_SNAPSHOT", ref),
+                                          data=A.SecurityList(securities=cards, total=len(cards)))
+
+    @staticmethod
+    def _horizon(c: dict[str, Any], h: int) -> A.HorizonForecast:
+        v = H.forecast_view(c, h)
+        kind = v["kind"]
+        if kind in ("none", "abstained"):
+            reason = v.get("reason") or ""
+            return A.HorizonForecast(horizon=h, kind=kind, model=v.get("model"),
+                                     semantics="No forecast is stored for this horizon; nothing is filled in.",
+                                     reasons=_plain([plain.explain_item(x) for x in plain.split_blockers(reason)] if reason else []))
+        sem = {"90": (f"Middle estimate (median) of the price {h} sessions after the report, with the central range that "
+                      f"held about 9 in 10 past {h}-session outcomes (q05 to q95) and about 1 in 2 (q25 to q75). Estimated "
+                      "from past price moves; not limits or guarantees, and not a path."),
+               "50": (f"Middle estimate of the price {h} sessions after the report and the central range that held about 1 "
+                      f"in 2 past {h}-session outcomes (q25 to q75). A 9-in-10 range is not supported by enough independent "
+                      "history, so none is shown."),
+               "median": f"Only a middle estimate of the price {h} sessions after the report is stored; no range is supported."}[kind]
+        return A.HorizonForecast(horizon=h, kind=kind, median=_num(v["median"]), low90=_num(v["low90"]),
+                                 high90=_num(v["high90"]), low50=_num(v["low50"]), high50=_num(v["high50"]),
+                                 anchor=_num(v["anchor"]), model=v.get("model"), evidence=v.get("evidence"), semantics=sem)
+
+    def security(self, report_id: str, security_id: str) -> A.Envelope[A.SecurityDetail]:
+        with self.store() as s:
+            r, ref = self._report(s, report_id)
+        b = r.body
+        c = next((x for x in b["cards"] if x["security_id"] == security_id), None)
+        if c is None:
+            raise NotFound(f"security {security_id} is not in report {report_id}")
+        primary = int(b["primary_horizon"])
+        horizons = sorted({int(h) for h in (c.get("forecasts") or {})} | {int(h) for h in b.get("horizons") or []})
+        cb = b["coverage"].get("confidence_basis") or {}
+        calib = None
+        if cb.get("n_scored"):
+            nominal = cb.get("nominal")
+            calib = A.Calibration(
+                horizon=primary, nominal=None if nominal is None else float(nominal),
+                empirical_coverage=None if cb.get("empirical_coverage") is None else float(cb["empirical_coverage"]),
+                n_scored=int(cb["n_scored"]), n_effective=_num(cb.get("n_effective")),
+                sample=(f"Pooled across all followed securities for the {primary}-session horizon only: {cb['n_scored']} "
+                        f"matured forecasts (about {cb.get('n_effective', '?')} independent). It describes how often the "
+                        f"stored range contained the outcome, not this security and not the direction of the price."))
+        conf = plain.confidence_info(c.get("confidence"))
+        label = conf["label"]
+        if cb.get("n_scored") and (c.get("confidence") or "NONE") == "NONE":
+            label = "Not rated for this security (no main-horizon forecast)"
+        risk = c.get("risk") or {}
+        ri = plain.risk_info(risk.get("level"))
+        data = A.SecurityDetail(
+            card=self._brief(c, primary, 0),
+            recommendation_reasons=_plain(plain.reason_points(c.get("reason") or "", c.get("coverage_flags"))),
+            proposed_qty_change=_num(c.get("proposed_qty_change")) if _nonzero(c.get("proposed_qty_change")) else None,
+            modeled_round_trip=c.get("modeled_round_trip"), cost_model_label=(b.get("cost_model") or {}).get("label", ""),
+            primary_horizon=primary, forecasts=[self._horizon(c, h) for h in horizons],
+            forecast_note=("Forecasts are endpoint estimates for each horizon. No path between today's price and the "
+                           "horizon is forecast or drawn."),
+            calibration=calib, confidence_label=label, confidence_explain=conf["explain"],
+            risk=A.Risk(level=risk.get("level"), label=ri["label"], explain=ri["explain"],
+                        volatility_ann=_num(risk.get("volatility_ann")), downside_q05_20d=_num(risk.get("downside_q05_20d")),
+                        concentration=_num(risk.get("concentration")), days_to_exit=_num(risk.get("days_to_exit")),
+                        vetoes=_plain([plain.explain_item(v) for v in risk.get("vetoes") or []])),
+            exit_conditions=[str(e) for e in c.get("exit_conditions") or []], news=self._news(c),
+            technical={"security_id": c["security_id"], "recommendation_id": c.get("recommendation_id"),
+                       "reason": c.get("reason"), "coverage_flags": c.get("coverage_flags"), "net_basis": c.get("net_basis"),
+                       "forecasts": H.horizon_rows(c)})
+        return A.Envelope[A.SecurityDetail](meta=self.meta("REPORT_SNAPSHOT", ref), data=data)
+
+    def prices(self, report_id: str, security_id: str, n: int = 250) -> A.Envelope[A.PriceHistory]:
+        from egxlab.marketdata import bars_asof
+
+        n = max(1, min(int(n), 2000))
+        with self.store() as s:
+            r, ref = self._report(s, report_id)
+            if not any(c["security_id"] == security_id for c in r.body["cards"]):
+                raise NotFound(f"security {security_id} is not in report {report_id}")
+            # what the report could know: bars up to its session, as known when it was issued (by its own clock), so a
+            # later correction of an earlier session never changes an old report's chart
+            knowledge = "available" if r.body.get("clock") == "available" else "recorded"
+            df = bars_asof(s, r.issued_at, knowledge=knowledge, security_ids=[security_id], origins=list(self.origins),
+                           end=r.as_of_session)
+            origins = H.security_origins(s).get(security_id)
+        fields: list[str] = []
+        points: list[A.PricePoint] = []
+        if not df.empty:
+            fields = [f for f in ("open", "high", "low", "close", "volume") if f in df.columns and df[f].notna().any()]
+            d = df.dropna(subset=["close"]).sort_values("session").tail(n)
+            points = [A.PricePoint(session=_date(row.session), close=float(row.close)) for row in d.itertuples()]
+        note = (f"Closing prices from admitted price records up to the report session {r.as_of_session}; later prices are "
+                "not read for this report. Shown as a dated line: no candles are drawn"
+                + (" because only closing prices are stored." if fields and not {"open", "high", "low"} <= set(fields) else "."))
+        return A.Envelope[A.PriceHistory](
+            meta=self.meta("STORED_HISTORY", ref),
+            data=A.PriceHistory(security_id=security_id, currency="EGP", until=r.as_of_session, fields=fields,
+                                points=points, origin_label=H.origin_label(origins), note=note))
+
+    # ------------------------------------------------------------------ portfolio
+    def portfolio(self, report_id: str) -> A.Envelope[A.Portfolio]:
+        with self.store() as s:
+            r, ref = self._report(s, report_id)
+        b = r.body
+        cards = {c["security_id"]: c for c in b["cards"]}
+        pos = []
+        for sid, q in sorted((b["book"].get("positions") or {}).items()):
+            c = cards.get(sid, {})
+            pos.append(A.PositionRow(security_id=sid, ticker=c.get("ticker", sid),
+                                     display_name=c.get("name_en") or c.get("name_ar") or c.get("ticker", sid),
+                                     shares=_num(q), last_price=_num(c.get("price")), price_session=_date(c.get("price_session")),
+                                     price_status="NONE" if c.get("price") is None else ("STALE" if c.get("stale") else "CURRENT")))
+        prop = b.get("proposal") or {}
+        rows = [A.ProposalRow(security_id=p["security_id"], ticker=cards.get(p["security_id"], {}).get("ticker", p["security_id"]),
+                              current_qty=_num(p.get("current_qty")), target_qty=_num(p.get("target_qty")),
+                              est_price=_num(p.get("est_price")), est_cost=_num(p.get("est_cost")), reason=str(p.get("reason", "")))
+                for p in H.proposal_changes(prop)]
+        paper = b.get("paper")
+        data = A.Portfolio(
+            book=self._book(b["book"]), positions=pos, proposal=rows, constraints=list(prop.get("constraints_applied") or []),
+            cost_model_label=(b.get("cost_model") or {}).get("label", ""),
+            practice=None if not paper else {"simulation": True, "equity": paper.get("equity"),
+                                             "cash_settled": paper.get("cash_settled"), "events": paper.get("events"),
+                                             "positions": paper.get("positions") or {}},
+            profile=b.get("profile") or {},
+            entries_note=("Totals here are as recorded in this report. Trades and cash you record now appear in the history "
+                          "at once and in these totals after the next daily report."))
+        return A.Envelope[A.Portfolio](meta=self.meta("REPORT_SNAPSHOT", ref), data=data)
+
+    def equity_history(self) -> A.Envelope[list[A.EquityPoint]]:
+        with self.store() as s:
+            vis, _ = self._visible(s)
+        newest: dict[Any, Any] = {}
+        for r in vis:
+            if r.as_of_session not in newest or r.issued_at > newest[r.as_of_session].issued_at:
+                newest[r.as_of_session] = r
+        pts = [A.EquityPoint(session=r.as_of_session, equity=float(r.body["book"]["equity"]), report_id=r.report_id)
+               for r in sorted(newest.values(), key=lambda x: x.as_of_session) if r.body["book"].get("equity") is not None]
+        return A.Envelope[list[A.EquityPoint]](
+            meta=self.meta("REPORT_SNAPSHOT", notes=["Total value exactly as recorded in each stored report (the newest "
+                                                     "report of each session)."]), data=pts)
+
+    def ledger(self) -> A.Envelope[A.Ledger]:
+        from egxlab.ledger.writer import events
+
+        with self.store() as s:
+            evs = [e for e in events(s, C.Lane.ACTUAL, self.settings.account_id) if e.origin in self.origins]
+            vis, _ = self._visible(s)
+        names: dict[str, str] = {}
+        for r in vis[:1]:
+            names = {c["security_id"]: c["ticker"] for c in r.body["cards"]}
+        corrected_by = {e.reference_id: e.event_id for e in evs
+                        if e.event_type == C.LedgerEventType.CORRECTION and e.reference_id}
+        plain_rows = {r["Event ID"]: r for r in H.ledger_plain_rows(evs, names)}
+        rows = []
+        for e in evs:
+            pr = plain_rows[e.event_id]
+            rows.append(A.LedgerRow(event_id=e.event_id, date=e.event_date, type=e.event_type.value, what=pr["What happened"],
+                                    amount=_num(e.amount), fees=_num(e.fees), status=pr["Status"], note=e.note or "",
+                                    corrects=e.reference_id if e.event_type == C.LedgerEventType.CORRECTION else None,
+                                    corrected_by=corrected_by.get(e.event_id)))
+        rows.sort(key=lambda x: (x.date, x.event_id), reverse=True)
+        correctable = [{"event_id": x.event_id, "label": f"{x.date} · {x.what}" + (f" · {x.note}" if x.note else "")}
+                       for x in rows if x.type != "CORRECTION" and x.corrected_by is None]
+        return A.Envelope[A.Ledger](
+            meta=self.meta("LIVE_RECORDS", notes=["Live records: new entries change report totals only at the next report."]),
+            data=A.Ledger(rows=rows, correctable=correctable, account_id=self.settings.account_id,
+                          note="Recording is not ordering. Corrections are added as new entries; nothing is overwritten."))
+
+    def risk_profiles(self, report_id: str | None) -> A.Envelope[A.RiskProfiles]:
+        ref = None
+        prof = None
+        if report_id:
+            with self.store() as s:
+                r, ref = self._report(s, report_id)
+            prof = r.body.get("profile")
+        rows = [A.RiskProfileRow(profile_id=p.profile_id, label=p.label, version=str(p.version), max_positions=p.max_positions,
+                                 max_weight_per_name=f"{float(p.max_weight_per_name):.0%}",
+                                 cash_reserve_pct=f"{float(p.cash_reserve_pct):.0%}", max_days_to_exit=str(p.max_days_to_exit),
+                                 min_forecast_confidence=str(p.min_forecast_confidence).capitalize(),
+                                 allow_new_buys=bool(p.allow_new_buys)) for p in H.risk_profiles()]
+        return A.Envelope[A.RiskProfiles](
+            meta=self.meta("REPORT_SNAPSHOT" if ref else "SYSTEM", ref),
+            data=A.RiskProfiles(profiles=rows, report_profile=prof, change_supported=False,
+                                change_note=("A profile is chosen when a daily report is produced (`egxlab daily --profile "
+                                             "<name>`). Changing it never alters an issued report, and a riskier profile "
+                                             "does not promise higher returns. Requesting a new report from this screen is "
+                                             "not available yet.")))
+
+    # ------------------------------------------------------------------ export
+    def export(self, report_id: str, fmt: str) -> tuple[bytes, str, str]:
+        from egxlab.report.render import to_html, to_markdown
+
+        with self.store() as s:
+            r, _ = self._report(s, report_id)
+        tag = "DEMO" if r.origin.value in ("DEMO", "FIXTURE") else r.origin.value
+        name = f"egx-report-{r.as_of_session}-{tag}-{r.report_id[-8:]}"
+        if fmt == "md":
+            return to_markdown(r.body).encode("utf-8"), "text/markdown; charset=utf-8", name + ".md"
+        if fmt == "html":
+            return to_html(r.body).encode("utf-8"), "text/html; charset=utf-8", name + ".html"
+        if fmt == "json":
+            return (json.dumps(r.model_dump(mode="json"), ensure_ascii=False, indent=1).encode("utf-8"),
+                    "application/json", name + ".json")
+        raise NotFound(f"unknown export format {fmt!r}")
+
+
+def counts_of(b: dict[str, Any]) -> A.Counts:
+    """Stored coverage counts, plus the number of securities in the report as the explicit denominator."""
+    sc = H.status_counts(b)
+    n = len(b.get("cards") or [])
+    return A.Counts(in_report=n, universe=sc["universe"], fresh=sc["fresh"], stale=sc["stale"], no_price=sc["no_price"],
+                    abstentions=sc["abstentions"], recommendations=max(0, n - sc["abstentions"]),
+                    forecast_supported=sc["forecast_supported"], quarantine_open=sc["quarantine_open"])
+
+
+def home_name(settings: Settings) -> str:
+    return Path(settings.home).name or str(settings.home)
+
+
+__all__ = ["ReadService", "NotFound", "home_name"]

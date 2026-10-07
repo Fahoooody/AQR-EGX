@@ -1,0 +1,110 @@
+// Pure display helpers. They format stored values; they never compute a financial number. Missing stays missing.
+import type { TNum } from "./schemas";
+
+export const UNAVAILABLE = "Not available";
+const MINUS = "−";
+
+export function toNumber(v: TNum | undefined): number | null {
+  if (v === null || v === undefined || v === "") return null;
+  const n = typeof v === "number" ? v : Number(String(v).replace(/,/g, ""));
+  return Number.isFinite(n) ? n : null;
+}
+
+const fmt2 = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmt0 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+
+export function num(v: TNum | undefined, digits: 0 | 2 = 2): string {
+  const n = toNumber(v);
+  if (n === null) return UNAVAILABLE;
+  return (digits === 0 ? fmt0 : fmt2).format(n).replace("-", MINUS);
+}
+
+export function money(v: TNum | undefined, currency = "EGP"): string {
+  const s = num(v);
+  return s === UNAVAILABLE ? s : `${s} ${currency}`;
+}
+
+/** A stored fraction (0.0294) as a signed percentage ("+2.94%"). */
+export function pct(v: TNum | undefined, signed = true): string {
+  const n = toNumber(v);
+  if (n === null) return UNAVAILABLE;
+  const s = (Math.abs(n) * 100).toFixed(2) + "%";
+  if (!signed) return (n < 0 ? MINUS : "") + s;
+  return (n > 0 ? "+" : n < 0 ? MINUS : "") + s;
+}
+
+export function qty(v: TNum | undefined): string {
+  return num(v, 0);
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "2025-08-18" -> "18 Aug 2025". Dates are calendar dates as stored (no time-zone shift). */
+export function day(iso: string | null | undefined): string {
+  if (!iso) return UNAVAILABLE;
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+  if (!m) return iso;
+  return `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}`;
+}
+
+/** An ISO timestamp as "18 Aug 2025, 14:05 UTC" (shown in UTC so it never silently shifts). */
+export function stamp(iso: string | null | undefined): string {
+  if (!iso) return UNAVAILABLE;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const p = (x: number) => String(x).padStart(2, "0");
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${p(d.getUTCHours())}:${p(d.getUTCMinutes())} UTC`;
+}
+
+export function share(part: number, whole: number): string {
+  return whole > 0 ? `${part} of ${whole}` : `${part}`;
+}
+
+/** The verb form that agrees with a count ("1 has", "3 have"). */
+export function agree(n: number, one: string, many: string): string {
+  return n === 1 ? one : many;
+}
+
+// ------------------------------------------------------------------------------------------------ URL state
+export const VIEWS = ["overview", "stock", "portfolio", "research", "system", "workspace"] as const;
+export type View = (typeof VIEWS)[number];
+
+export interface UrlState {
+  view: View;
+  report?: string;
+  stock?: string;
+  horizon?: number;
+}
+
+const ID = /^[A-Za-z0-9._:-]{1,80}$/;
+
+/** Only these keys are read from or written to the address bar; nothing secret ever is. */
+export function parseUrl(search: string): UrlState {
+  const q = new URLSearchParams(search);
+  const v = q.get("view");
+  const st: UrlState = { view: (VIEWS as readonly string[]).includes(v ?? "") ? (v as View) : "overview" };
+  const r = q.get("report");
+  if (r && ID.test(r)) st.report = r;
+  const s = q.get("stock");
+  if (s && ID.test(s)) st.stock = s;
+  const h = Number(q.get("h"));
+  if (Number.isInteger(h) && h > 0 && h <= 500) st.horizon = h;
+  return st;
+}
+
+export function toSearch(st: UrlState): string {
+  const q = new URLSearchParams();
+  q.set("view", st.view);
+  if (st.report) q.set("report", st.report);
+  if (st.stock) q.set("stock", st.stock);
+  if (st.horizon) q.set("h", String(st.horizon));
+  return `?${q.toString()}`;
+}
+
+/** Case-insensitive search over ticker, English name, Arabic name and security id; Arabic diacritics are ignored. */
+export function matches(text: string, fields: (string | null | undefined)[]): boolean {
+  const norm = (s: string) => s.normalize("NFKD").replace(/[ً-ٰٟ̀-ͯ]/g, "").toLowerCase().trim();
+  const t = norm(text);
+  if (!t) return true;
+  return fields.some((f) => !!f && norm(f).includes(t));
+}

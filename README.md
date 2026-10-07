@@ -12,7 +12,8 @@ scripts\setup.ps1                       # or: uv sync --frozen --extra research;
 
 # 2. labelled DEMO (fictional securities, assumed rules) end to end
 uv run egxlab --mode demo demo --replay 60
-uv run egxlab --mode demo dashboard     # http://127.0.0.1:8501
+scripts\egx_app.cmd -Mode demo          # browser interface on http://127.0.0.1:8765 (docs/APP.md); builds web/dist once
+uv run egxlab --mode demo dashboard     # older Streamlit dashboard, kept as the fallback (http://127.0.0.1:8501)
 
 # 3. REAL mode: import your own data with provenance, then run the daily report
 uv run egxlab --mode real import path\to\securities.csv
@@ -50,7 +51,7 @@ interpretation is missing.
 
 ## Commands
 
-`egxlab env | demo | daily | import | ingest-news | fill | cash | correct | verify | backup | restore | research {list,add,run,judge,approve,retire} | explore {create,run,status,memory,select,correct,verify,demo} | scheduled | outcomes | discover {run,queue} | staging {import-pilot,coverage} | rules {verify-public,confirm} | selfcheck | verify-scheduled | dashboard`. Use `--help` on any of them.
+`egxlab env | demo | daily | import | ingest-news | fill | cash | correct | verify | backup | restore | research {list,add,run,judge,approve,retire} | explore {create,run,status,memory,select,correct,verify,demo} | scheduled | outcomes | discover {run,queue} | staging {import-pilot,import-expansion,review-expansion,coverage,...} | library {add,permit,verify,list,ask} | app | rules {verify-public,confirm} | selfcheck | verify-scheduled | dashboard`. Use `--help` on any of them.
 
 ## Verification
 
@@ -63,7 +64,8 @@ uv run egxlab selfcheck --work <empty dir>   # 8 required checks incl. kill/reco
 ## Documents
 
 - [docs/READINESS.md](docs/READINESS.md): implemented, tested and blocked items, and the requirements-to-acceptance map
-- [docs/decisions/](docs/decisions/): DR-002 Vibe reuse, DR-003 ledger/replay, DR-004 validation, DR-005 Qlib vs narrow replay, DR-006 research runner, DR-007 research memory and the bounded exploratory loop
+- [docs/decisions/](docs/decisions/): DR-002 Vibe reuse, DR-003 ledger/replay, DR-004 validation, DR-005 Qlib vs narrow replay, DR-006 research runner, DR-007 research memory and the bounded exploratory loop, DR-008 browser interface, local API, document library and staging view
+- [docs/APP.md](docs/APP.md): starting and using the browser interface, the document library, the staging view and the fallback; [docs/API.md](docs/API.md): the local API contract; [docs/REUSE_AND_LICENCES.md](docs/REUSE_AND_LICENCES.md): what was reused and under which licence
 - [docs/IMPLEMENTATION_LOG.md](docs/IMPLEMENTATION_LOG.md): development log, worker models and usage
 - [PROVENANCE.md](PROVENANCE.md): admitted third-party code and models
 - [CAPABILITIES.md](CAPABILITIES.md): development tools selected

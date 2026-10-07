@@ -921,3 +921,79 @@ No live provider request was made: every test uses synthetic providers; costs ar
 these checks ran on uv CPython 3.12.14 with the same `uv.lock` (`C:\Users\mofah\AppData\Local\egx-py312`, built offline from
 the uv cache; see `docs/APP.md`). No Windows setting was changed. Full suite on that interpreter, before the interface work
 was added: 716 passed, 2 skipped.
+
+## 2026-10-07: browser-first local interface, local API, document library and the staging view (lead: Claude Code desktop, Opus; 1 worker, 1 reviewer)
+
+**Decision** (`docs/decisions/DR-008-browser-interface.md`): a thin React application served by `egxlab app` on 127.0.0.1
+over a small Starlette API (`egx-api/1`, `docs/API.md`), after a bounded proof of concept of OpenBB Workspace (`be00e95`:
+builds, but needs commercial AG Grid/AG Charts Enterprise and Highcharts licences, OpenBB's own licence key and the
+proprietary TradingView library) and a look at OpenTerminalUI (`fa2020f`). Inventory: `docs/REUSE_AND_LICENCES.md`. The
+Streamlit dashboard stays as the fallback (`docs/APP.md`).
+
+**What was built.**
+- `src/egxlab/api/`: typed contracts (report snapshot, stored history, live records, research, system, staging, library,
+  preferences, session contexts), a read-only service (one read-only handle per request; no lock, no network, no model), the
+  existing controlled actions behind Origin + per-launch session token + JSON checks, saved layouts per mode.
+- `web/`: five pages (Overview, Stock details, Portfolio, Research, Data & system) and an advanced workspace (dockview,
+  saved layout, linked selection); zod validation of every response; light/dark/auto; Arabic right to left; phone layout;
+  URL state without credentials or questions; dated line charts only (no candles; no OHLC is admitted).
+- `src/egxlab/library.py` + `egxlab library add|permit|verify|list|ask`: the governed document library (DR-008) and
+  fictional demo documents in `fixtures/library/`.
+- `src/egxlab/staging/expansion.py` + `egxlab staging import-expansion|review-expansion`: the offline, read-only bridge
+  from the expansion package into the separate review home `data/review_expansion_v1` (not in Git). Run on 7 Oct 2026: 184
+  close-only histories staged, 7 refused (USD-quoted, use not granted); the review home's own decision admits 0 for
+  recommendations, 0 suitable for close-only research, 0 enabled for strategy tests. The package was not modified; its
+  collector patch was not applied; no schedule changed.
+- `scripts/egx_app.cmd`/`egx_app.ps1` (launcher), `scripts/install_app_shortcut.ps1` (Desktop shortcut).
+- Fixes found on the way: a trade form that showed a security its state did not hold (now no default; the correction
+  picker too), two 390 px overflows, a long blocker list (now the ten most common first), "1 have none" wording.
+
+**Workers** (explicit model; spawn depth 1; exclusive files):
+| Worker | Model | Scope | Usage reported by the harness |
+|---|---|---|---|
+| UI worker | sonnet | `web/src/pages/Research.tsx`, `System.tsx` | about 304k tokens, 47 tool uses (second run about 5.4 min; the first stopped on a network error) |
+| Independent reviewer | sonnet (`security-reviewer`, read-only) | API boundary, library, staging, interface, launcher against acceptance criteria A1-A8 | about 298k tokens, 85 tool uses, about 19 min |
+
+**Independent review and outcome.** 16 findings, each with a reproduction; all addressed, with regressions:
+| # | Sev. | Finding | Outcome |
+|---|---|---|---|
+| 1 | HIGH | Library checked marks on the latest version but returned an earlier restricted/holdout version | Marks checked on the version used and the current version; re-marking identical bytes is a new version with a reason |
+| 2 | MED | Ledger and research views not origin-filtered; entries recorded in a demo home were labelled MANUAL | Filtered by origin; entries labelled DEMO in a demo home (API and Streamlit) |
+| 3 | MED | A submission id reused with edited values recorded a second entry | `OwnerSubmission` record in the same transaction; reuse with other values refused |
+| 4 | MED-LOW | Approval checked outside the writer | Re-checked inside the writer transaction; a second active approval of a packet is refused |
+| 5 | MED | Source and news addresses rendered as links | Shown as text (`SourceAddress`); only the chart library's licence attribution remains a link |
+| 6 | MED | Launcher crashed when a configured `python.exe` could not start | Caught, reported, next candidate tried |
+| 7 | LOW-MED | Implausible fills accepted (fractional, 1e30, 2099, settlement before trade) | Refused; a SELL beyond the recorded holding is **not** yet refused (follow-up) |
+| 8 | LOW-MED | A tampered original still showed as "kept" | `original_intact` from a hash check |
+| 9 | LOW | Read-only browsing of a WAL database creates `-wal`/`-shm` files | Documented in `docs/API.md` (content unchanged; tested by hashing) |
+| 10 | LOW | Unbounded freshness cache keyed on any `window` | Windows 20/60/120/250/all only; cache capped at 16 |
+| 11 | LOW | Non-ASCII token gave 500; body read before the size check; `$` allowed a trailing newline in layout names | Byte comparison; `content-length` checked first; `fullmatch` |
+| 12 | LOW | Non-positive, non-finite, huge or duplicate-date closes would be staged | Whole history refused (`INVALID_CLOSES`); the real review home has none |
+| 13 | LOW | An old report's chart could include later price corrections | Bars as known at the report's issue time, by its own clock |
+| 14 | LOW | Real collector status could appear in a demo payload | Collector shown only in real mode |
+| 15 | LOW | System page unusable when `/system` 404s; failed layout load silent | Staging still shown; layout load failure reported |
+| 16 | LOW | "Already running" compared mode only | Compares mode and home folder |
+
+**Smart App Control.** Earlier on 7 October Windows blocked `.venv`'s `_sqlite3.pyd` (last seen during the launcher test);
+at 15:02 UTC the same import succeeded in both shells. Nothing was changed by this session; the cause is unknown. The
+launcher tests each Python on every start and prefers the separate CPython 3.12.14 environment named in
+`config\launcher.local.env` (not in Git).
+
+**Verification** (owner PC, uv CPython 3.12.14 with the locked dependencies; no network beyond 127.0.0.1 and the npm
+registry; no model call):
+```
+full Python suite                                        -> 755 passed, 2 skipped (7 min 33 s)
+tests/unit/test_api_app.py, test_library.py, test_expansion_bridge.py -> 44 passed
+web: tsc + vite build                                    -> ok;  vitest -> 7 passed
+mutation check (scratch mutate_gui.py, mutate_gui2.py; control run first)
+  before the review: 23 of 23 guards caught (after adding tests for 3 first-run misses)
+  after the review:  42 of 43 caught; the one not caught is the API's negative-fee check, which is redundant
+                     (the LedgerEvent contract itself refuses negative fees)
+launcher: blocked/unstartable Python reported and skipped; app on 127.0.0.1:8773 only; foreign Host -> 400
+browser journeys (built-in browser + headless Edge, 1280 px and 390 px, light/dark): demo and real-with-staging homes;
+  library search in English and Arabic; staged COMI history and lineage; trade recorded, then a correction; empty
+  security refused by the form; workspace layout saved and restored; linked selection; no page wider than 390 px
+```
+Screenshots: `docs/screenshots/web/` (demo home, and the real home's overview, which shows status only). The two captures of
+real staged prices are kept outside Git (`data/review_expansion_v1/screenshots/`), because the provider's data is not ours to
+publish.
