@@ -3,8 +3,11 @@
 One iteration runs seven steps:
 1. **Retrieve** permitted evidence (``research.evidence.build_packet``). The packet is recorded together with the
    result periods it exposes.
-2. **Propose.** The Strategy Researcher works in exploratory mode through a provider. The call, its output and its
-   usage are recorded, so a restart reuses the output instead of calling again.
+2. **Propose.** The Strategy Researcher works in exploratory mode through a provider. Each physical request is reserved
+   in the attempt journal (``agents.attempts``) before it is sent, and its outcome and reported usage are stored before
+   the content is used. A restart replays a stored outcome instead of requesting again. A request whose outcome never
+   reached storage, or failed in transport, is *not* repeated: the iteration pauses until the owner records a decision
+   (``resolve_call``: retry once, separately budgeted, or abandon). Exactly-once remote execution is not promised.
 3. **Validate and freeze**, all in software:
    * citations and the restricted interface;
    * data availability;
@@ -23,7 +26,9 @@ One iteration runs seven steps:
 
 The loop never approves anything, builds promotion packets, relaxes gates, reads the final period, changes the daily
 strategy or places orders. A passing experiment becomes a RESEARCH_CANDIDATE that needs fresh confirmation. Restarts
-are idempotent: each step looks for its own record first, and budgets are counted from records.
+are idempotent for every local step: each step looks for its own record first, and budgets are counted from records.
+External model requests are the exception described in step 2: they are counted conservatively and never repeated
+silently, but the provider cannot be asked whether an unrecorded request was processed.
 """
 from __future__ import annotations
 
@@ -31,13 +36,14 @@ import traceback
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
+from decimal import Decimal
 from typing import Any, Callable
 
 import pandas as pd
 
 from egxlab import contracts as C
 from egxlab.agents import roles as R
-from egxlab.agents.providers import Provider, RunBudget
+from egxlab.agents.providers import NoneProvider, Provider, RunBudget
 from egxlab.contracts import content_hash, utcnow
 from egxlab.db.store import Store
 from egxlab.execution.fees import get_profile
@@ -78,6 +84,7 @@ class IterationOutcome:
     stop: str | None
     trials_written: int
     memory_id: str | None
+    paused: bool = False                       # stopped on an unknown-outcome request: the iteration stays open
 
 
 @dataclass
@@ -116,6 +123,7 @@ def _last_activity(store: Store, camp: CP.ResearchCampaign, it: int) -> datetime
     cid = camp.campaign_id
     ts: list[datetime] = [p.built_at for p in EV.packets_for(store, cid) if p.iteration == it]
     ts += [m.at for m in CP.model_calls(store, cid) if m.iteration == it]
+    ts += [a.reserved_at for a in CP.attempts(store, cid) if a.iteration == it]
     for p in CP.proposals(store, cid):
         if p.iteration == it:
             ts.append(p.created_at)
@@ -131,11 +139,14 @@ def _begin(store: Store, camp: CP.ResearchCampaign, clock: Callable[[], datetime
     st = CP.iteration_state(store, camp.campaign_id)
     if st["open"] is not None:
         it = st["open"]
-        started = max(e.at for e in CP.events(store, camp.campaign_id) if e.kind == "ITERATION_STARTED" and e.iteration == it)
-        last = _last_activity(store, camp, it)
-        elapsed = max(0.0, ((last or started) - started).total_seconds())
-        CP.append_event(store, camp, "ITERATION_INTERRUPTED", iteration=it, at=clock(),
-                        detail={"elapsed_s": elapsed, "basis": "lower bound: from the start to the last recorded activity"})
+        evs = [e for e in CP.events(store, camp.campaign_id) if e.iteration == it]
+        started = max(e.at for e in evs if e.kind == "ITERATION_STARTED")
+        paused = any(e.kind == "ITERATION_PAUSED" and e.at >= started for e in evs)
+        if not paused:                         # a pause already recorded its runtime
+            last = _last_activity(store, camp, it)
+            elapsed = max(0.0, ((last or started) - started).total_seconds())
+            CP.append_event(store, camp, "ITERATION_INTERRUPTED", iteration=it, at=clock(),
+                            detail={"elapsed_s": elapsed, "basis": "lower bound: from the start to the last recorded activity"})
         CP.append_event(store, camp, "ITERATION_STARTED", iteration=it, at=clock(), detail={"resumed": True})
         return it, True
     it = st["next"]
@@ -143,44 +154,106 @@ def _begin(store: Store, camp: CP.ResearchCampaign, clock: Callable[[], datetime
     return it, False
 
 
-def _counts_as_call(out: R.RoleOutcome) -> bool:
-    return not any(f.startswith("AI_BUDGET_EXHAUSTED") for f in out.flags)
+PENDING_FLAGS = ("AI_OUTCOME_PENDING", "AI_OUTCOME_UNKNOWN:")
 
 
 def _model_call(store: Store, camp: CP.ResearchCampaign, it: int, role: str, provider: Provider | None,
                 budget: RunBudget, run_id: str, prompt: str, packet_id: str | None, clock: Callable[[], datetime],
-                invoke: Callable[[], R.RoleOutcome]) -> tuple[dict[str, Any] | None, list[str], str, list[str]]:
-    """Reuse a recorded output for (iteration, role) or make one bounded call and record it. Returns
-    (output, call ids, provider label, flags); output is {"data", "rejected", "status"} or None."""
+                invoke: Callable[[Provider], R.RoleOutcome]
+                ) -> tuple[dict[str, Any] | None, list[str], str, list[str], bool]:
+    """One logical role call for (iteration, role). Returns (output, logical call ids, provider label, flags, pending);
+    output is {"data", "rejected", "status"} or None.
+
+    A completed logical call is reused as recorded. Otherwise the provider is invoked with a campaign-scoped attempt
+    journal bound to the budget: the journal reserves each request before it is sent, replays an outcome that is
+    already stored, and refuses to resend a request whose outcome is unknown. ``pending`` is True when the call ends on
+    such an unknown outcome; no logical record is written then, and the caller pauses the iteration."""
+    from egxlab.agents import attempts as AT
+
     prior = [m for m in CP.model_calls(store, camp.campaign_id) if m.iteration == it and m.role == role]
     ids = [m.call_id for m in prior]
-    done = next((m for m in prior if m.output is not None), None)
-    if done is not None:
-        return done.output, ids, f"{done.provider}:{done.model}", list(done.flags)
-    if provider is None or getattr(provider, "name", "none") == "none":
-        return None, ids, "none", ["AI_UNAVAILABLE: no provider configured for this role"]
-    if CP.usage(store, camp)["model_calls"] >= camp.budgets.max_model_calls:
-        return None, ids, provider.name, [f"BUDGET_MODEL_CALLS: {camp.budgets.max_model_calls} model calls used"]
-    n0 = len(budget.log)
-    out = invoke()
-    log = budget.log[n0:]
-    mock = out.status == "MOCK"
-    entry = log[-1] if log else {}
-    known = bool(log) and not mock and entry.get("in") is not None
+    if prior:                                  # completed earlier: never call again for this (iteration, role)
+        m = prior[-1]
+        return m.output, ids, f"{m.provider}:{m.model}", list(m.flags), False
+    journal = AT.StoreJournal(store, scope=CP.attempt_scope(camp.campaign_id, it), origin=camp.origin,
+                              campaign_id=camp.campaign_id, iteration=it, max_attempts=camp.budgets.max_model_calls,
+                              used=lambda: CP.usage(store, camp)["model_calls"], clock=clock)
+    kind = journal.state(role).kind
+    no_provider = provider is None or getattr(provider, "name", "none") == "none"
+    if kind == "NONE":
+        if no_provider:
+            return None, ids, "none", ["AI_UNAVAILABLE: no provider configured for this role"], False
+        if CP.usage(store, camp)["model_calls"] >= camp.budgets.max_model_calls:
+            return (None, ids, provider.name, [f"BUDGET_MODEL_CALLS: {camp.budgets.max_model_calls} model requests used"],
+                    False)
+    elif kind == "RETRY" and no_provider:
+        return (None, ids, "none", ["AI_OUTCOME_PENDING: a retry was authorised, but no provider is configured for this "
+                                    "run; nothing was sent"], True)
+    # Stored outcomes (and pending or abandoned ones) are handled by the journal whatever provider is configured now.
+    use = NoneProvider() if no_provider else provider
+    label = f"{getattr(use, 'name', 'none')}:{getattr(use, 'model', None)}"
+    bound, budget.journal = budget.journal, journal
+    try:
+        out = invoke(use)
+    except Exception as e:  # noqa: BLE001 - a provider bug after reserving must not lose or repeat the request
+        if not journal.settle_unresolved(f"provider raised {type(e).__name__}: {str(e)[:200]}"):
+            raise
+        return None, ids, label, [f"AI_OUTCOME_UNKNOWN: provider raised {type(e).__name__} after reserving"], True
+    finally:
+        budget.journal = bound
+    if any(f.startswith(PENDING_FLAGS) for f in out.flags):
+        return None, ids, label, list(out.flags), True
+    atts = journal.attempts(role)
+    outs = [AT.outcome_of(store, a.attempt_id) for a in atts]
+    real = [o for a, o in zip(atts, outs) if not a.is_mock]
+    known = bool(real) and all(o is not None and o.usage_known for o in real)
+    costs = [None if o is None else o.cost_usd for o in real]
+    last = next((o for o in reversed(outs) if o is not None and o.model), None)
+    asked = AT.head(atts)                      # the provider that was actually asked, not the one configured now
     rec = CP.ModelCallRecord(
         call_id="mcl_" + content_hash([camp.campaign_id, it, role, len(prior) + 1])[:20], campaign_id=camp.campaign_id,
-        iteration=it, role=role, attempt=len(prior) + 1, provider=provider.name if _counts_as_call(out) else "none",
-        model=entry.get("model") or getattr(provider, "model", None), status=out.status, input_digest=content_hash(prompt),
-        packet_id=packet_id,
+        iteration=it, role=role, attempt=len(prior) + 1,
+        provider=asked.provider if asked else getattr(use, "name", "none"),
+        model=(last.model if last else None) or (asked.model if asked else getattr(use, "model", None)), status=out.status,
+        input_digest=content_hash(prompt), packet_id=packet_id,
         output=None if out.data is None else {"data": out.data, "rejected": out.rejected, "status": out.status},
-        input_tokens=entry.get("in") if known else None, output_tokens=entry.get("out") if known else None,
-        cost_usd=entry.get("cost_usd") if known else None, usage_known=known, flags=list(out.flags), at=clock(),
-        origin=camp.origin)
-    with store.tx():
+        input_tokens=sum(o.input_tokens for o in real) if known else None,
+        output_tokens=sum(o.output_tokens for o in real) if known else None,
+        cost_usd=str(sum(Decimal(c) for c in costs)) if real and all(c is not None for c in costs) else None,
+        usage_known=known, flags=list(out.flags), at=clock(), origin=camp.origin,
+        attempt_ids=[a.attempt_id for a in atts], accounting=1)
+    with store.tx():                           # the usage row (a derived summary) commits with the call record
         store.put(rec, id_field="call_id")
-    store.record_usage(run_id=run_id, role=role, provider=rec.provider, model=rec.model, input_tokens=rec.input_tokens,
-                       output_tokens=rec.output_tokens, cost_usd=rec.cost_usd, status=out.status)
-    return rec.output, ids + [rec.call_id], f"{rec.provider}:{rec.model}", list(out.flags)
+        if atts:
+            store.record_usage(run_id=run_id, role=role, provider=rec.provider, model=rec.model,
+                               input_tokens=rec.input_tokens, output_tokens=rec.output_tokens, cost_usd=rec.cost_usd,
+                               status=out.status)
+    return rec.output, ids + [rec.call_id], f"{rec.provider}:{rec.model}", list(out.flags), False
+
+
+def resolve_call(store: Store, campaign_id: str, *, decision: str, by: str, reason: str,
+                 now: datetime | None = None) -> dict[str, Any]:
+    """Owner decision about the open iteration's request whose outcome is unknown. ``retry`` authorises exactly one new
+    request (it counts against the model-request budget like any other; the unknown one stays counted). ``abandon``
+    lets the iteration finish without that answer. Nothing is sent by this function."""
+    from egxlab.agents import attempts as AT
+
+    camp = store.get(CP.ResearchCampaign, campaign_id)
+    if camp is None:
+        raise KeyError(f"unknown campaign {campaign_id}")
+    if decision not in ("retry", "abandon"):
+        raise ValueError("decision must be 'retry' or 'abandon'")
+    a = CP.pending_call(store, camp)
+    if a is None:
+        raise ValueError("this campaign has no model request with an unknown outcome awaiting a decision")
+    if decision == "retry":
+        u = CP.usage(store, camp)
+        if u["model_calls"] >= camp.budgets.max_model_calls:
+            raise ValueError(f"no model-request budget remains for a retry ({u['model_calls']} of "
+                             f"{camp.budgets.max_model_calls} used, the unknown request included); abandon it instead")
+    d = AT.decide(store, a, decision=decision, by=by, reason=reason, now=now)
+    return {"decision_id": d.decision_id, "attempt_id": a.attempt_id, "iteration": a.iteration, "role": a.role,
+            "decision": decision}
 
 
 # ----------------------------------------------------------------------------------------- validation
@@ -520,7 +593,9 @@ def checklist_critique(view: dict[str, Any]) -> dict[str, Any]:
 
 def _critique(store: Store, camp: CP.ResearchCampaign, it: int, result: CP.ExperimentResult, prop: CP.ProposalRecord,
               packet: EV.EvidencePacket, critic: Provider | None, budget: RunBudget, run_id: str,
-              clock: Callable[[], datetime]) -> CP.CritiqueRecord:
+              clock: Callable[[], datetime]) -> CP.CritiqueRecord | None:
+    """The critique for this iteration, or None when the critic's request has an unknown outcome (the iteration
+    pauses)."""
     cid = "crt_" + content_hash([camp.campaign_id, it])[:20]
     existing = store.get(CP.CritiqueRecord, cid)
     if existing is not None:
@@ -528,8 +603,11 @@ def _critique(store: Store, camp: CP.ResearchCampaign, it: int, result: CP.Exper
     view = result_view(result, prop, packet)
     prompt = R.critic_prompt(view)
     passed = result.outcome == "PASSED_CHECKS"
-    output, ids, label, flags = _model_call(store, camp, it, CRITIC, critic, budget, run_id, prompt, packet.packet_id, clock,
-                                            lambda: R.critique_experiment(critic, budget, view, passed))
+    output, ids, label, flags, pending = _model_call(store, camp, it, CRITIC, critic, budget, run_id, prompt,
+                                                     packet.packet_id, clock,
+                                                     lambda p: R.critique_experiment(p, budget, view, passed))
+    if pending:
+        return None
     EV.record_view_exposure(store, camp, result.result_id, list(result.period) if result.period else None, CRITIC, clock())
     if output is not None and output.get("data") is not None:
         d = output["data"]
@@ -549,6 +627,16 @@ def _critique(store: Store, camp: CP.ResearchCampaign, it: int, result: CP.Exper
 
 
 # --------------------------------------------------------------------------------------------- the loop
+CALL_PENDING = "CALL_OUTCOME_UNKNOWN"
+
+
+def _paused(it: int, resumed: bool, role: str, flags: list[str]) -> IterationOutcome:
+    why = next((f for f in flags if f.startswith(PENDING_FLAGS)), "a model request has an unknown outcome")
+    return IterationOutcome(it, resumed, "CALL_PENDING", None,
+                            f"{CALL_PENDING}: {role}: {why}. Nothing more is sent for this campaign until the owner "
+                            f"records a decision (explore resolve-call --decision retry|abandon)", 0, None, paused=True)
+
+
 def _iteration(store: Store, ro: Store, camp: CP.ResearchCampaign, it: int, resumed: bool, *, researcher: Provider | None,
                critic: Provider | None, budget: RunBudget, run_id: str, seed: int, code_revision: str,
                clock: Callable[[], datetime]) -> IterationOutcome:
@@ -561,9 +649,11 @@ def _iteration(store: Store, ro: Store, camp: CP.ResearchCampaign, it: int, resu
     # 2-3. propose, validate, freeze
     prop = store.get(CP.ProposalRecord, "prp_" + content_hash([cid, it])[:20])
     if prop is None:
-        output, ids, label, flags = _model_call(store, camp, it, RESEARCHER, researcher, budget, run_id,
-                                                R.exploratory_prompt(packet), packet.packet_id, clock,
-                                                lambda: R.propose_from_packet(researcher, budget, packet))
+        output, ids, label, flags, pending = _model_call(store, camp, it, RESEARCHER, researcher, budget, run_id,
+                                                         R.exploratory_prompt(packet), packet.packet_id, clock,
+                                                         lambda p: R.propose_from_packet(p, budget, packet))
+        if pending:
+            return _paused(it, resumed, RESEARCHER, flags)
         prop = validate_proposal(store, camp, it, packet, output, ids, label, flags, clock(), code_revision)
         with store.tx():
             store.put(prop, id_field="proposal_id")
@@ -614,6 +704,8 @@ def _iteration(store: Store, ro: Store, camp: CP.ResearchCampaign, it: int, resu
                        if result.outcome == "PASSED_CHECKS" else result.outcome.lower().replace("_", " "), camp.origin)
     # 5. critique, 6. memory
     crit = _critique(store, camp, it, result, prop, packet, critic, budget, run_id, clock)
+    if crit is None:
+        return _paused(it, resumed, CRITIC, [])
     mem = MEM.append_for_iteration(store, camp, prop, result, crit, now=clock())
     # 7. decide: budgets are checked before the next iteration
     return IterationOutcome(it, resumed, prop.status, result.outcome, None, written, mem.memory_id)
@@ -632,16 +724,27 @@ def run_campaign(store: Store, campaign_id: str, *, iterations: int | None = Non
     n = int(iterations if iterations is not None else camp.budgets.iterations_per_run)
     if n < 1:
         raise ValueError("iterations must be at least 1")
-    budget = ai_budget or RunBudget(camp.budgets.max_model_calls, 400_000, 60_000, __import__("decimal").Decimal("1"))
+    budget = ai_budget or RunBudget(camp.budgets.max_model_calls, 400_000, 60_000, Decimal("1"))
     report = LoopReport(campaign_id, "lrun_" + uuid.uuid4().hex[:16])
     CP.append_event(store, camp, "RUN_STARTED", at=clock(),
                     detail={"run_id": report.run_id, "iterations": n, "researcher": getattr(researcher, "name", "none"),
                             "critic": getattr(critic, "name", "none")})
     stop = prerequisites(store, camp, allowed_origins)
+    pend = CP.pending_call(store, camp) if stop is None else None
+    if pend is not None:
+        stop = (f"{CALL_PENDING}: {pend.role} request {pend.attempt_id} (iteration {pend.iteration}) was sent and its "
+                f"outcome was never recorded or is unknown; it may have been processed and billed. Nothing more is sent "
+                f"until the owner records a decision (explore resolve-call --decision retry|abandon)")
     ro = Store.open_readonly(store.path) if stop is None else None
     try:
         while stop is None and len(report.iterations) < n:
+            # Budgets gate new iterations. An open (interrupted) iteration is still stopped by the runtime budget, but
+            # not by the proposal, trial or model-request counts it may already have used: its stored outputs are
+            # replayed, and any new request, trial or run inside it is checked against those budgets again there.
             stop = CP.budget_stop(CP.usage(store, camp), camp.budgets)
+            if stop and CP.iteration_state(store, camp.campaign_id)["open"] is not None \
+                    and not stop.startswith("BUDGET_RUNTIME"):
+                stop = None
             if stop:
                 break
             it, resumed = _begin(store, camp, clock)
@@ -654,6 +757,13 @@ def run_campaign(store: Store, campaign_id: str, *, iterations: int | None = Non
                 CP.append_event(store, camp, "ITERATION_FINISHED", iteration=it, at=clock(),
                                 detail={"elapsed_s": (clock() - t0).total_seconds(), "decision": "stop",
                                         "stop_reason": out.stop, "trace": traceback.format_exc()[-1500:],
+                                        "resumed": resumed})
+                report.iterations.append(out)
+                stop = out.stop
+                break
+            if out.paused:
+                CP.append_event(store, camp, "ITERATION_PAUSED", iteration=it, at=clock(),
+                                detail={"elapsed_s": (clock() - t0).total_seconds(), "stop_reason": out.stop,
                                         "resumed": resumed})
                 report.iterations.append(out)
                 stop = out.stop
@@ -701,5 +811,5 @@ def demo_campaign(store: Store, *, title: str = "DEMO momentum exploration", now
                      "n_boot": 300}, budgets=budgets, seed_sources=DEMO_SOURCES, created_by="demo", now=now)
 
 
-__all__ = ["run_campaign", "validate_proposal", "result_view", "checklist_critique", "prerequisites", "demo_campaign",
+__all__ = ["run_campaign", "resolve_call", "validate_proposal", "result_view", "checklist_critique", "prerequisites", "demo_campaign",
            "LoopReport", "IterationOutcome", "DEMO_SOURCES"]

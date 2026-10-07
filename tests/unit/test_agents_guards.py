@@ -42,7 +42,7 @@ def test_provider_outage_and_budget_produce_flags_not_crashes():
     assert out.status == "UNAVAILABLE" and out.flags[0].startswith("AI_UNAVAILABLE")
     mock = MockProvider({"News Evidence Analyst": {"items": []}})
     out = analyse_news(mock, budget(calls=0), spans(), CUT)
-    assert out.flags[0].startswith("AI_BUDGET_EXHAUSTED")
+    assert out.flags[0].startswith("AI_NOT_SENT_BUDGET")
     b = budget(calls=0)
     with pytest.raises(BudgetExhausted):
         b.check(10, 10)

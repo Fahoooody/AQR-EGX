@@ -20,7 +20,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal
 
-from egxlab.agents.providers import BudgetExhausted, Provider, ProviderRefused, ProviderUnavailable, RunBudget
+from egxlab.agents.attempts import AttemptBlocked
+from egxlab.agents.providers import (BudgetExhausted, HttpError, OutcomeUnknown, Provider, ProviderRefused,
+                                     ProviderUnavailable, ResponseInvalid, RunBudget, request_digest)
 
 RoleKind = Literal["deterministic", "ai_optional", "disabled"]
 
@@ -96,15 +98,54 @@ def _packet_text(spans: list[EvidenceSpan]) -> str:
     return "<evidence>\n" + "\n".join(rows) + "\n</evidence>"
 
 
+_REPLAY_FLAG = {"RESPONSE_REFUSED": "AI_REFUSED", "RESPONSE_TRUNCATED": "AI_RESPONSE_INVALID",
+                "RESPONSE_INVALID": "AI_RESPONSE_INVALID", "HTTP_ERROR": "AI_HTTP_ERROR"}
+
+
 def _call(provider: Provider, role: str, system: str, user: str, schema: dict[str, Any], budget: RunBudget,
           max_output_tokens: int = 1500) -> tuple[dict[str, Any] | None, list[str], bool]:
+    """One logical role call. With a journal bound to the budget, an earlier attempt for this role in the same scope is
+    replayed instead of being sent again, and an attempt with an unknown outcome blocks sending until an owner decision.
+
+    Flags separate what happened: ``AI_NOT_SENT_BUDGET`` (refused before sending, nothing attempted),
+    ``AI_OUTCOME_PENDING`` (not sent: an earlier attempt's outcome is unknown), ``AI_CALL_ABANDONED`` (not sent: that
+    attempt was given up), ``AI_REPLAY_MISMATCH`` (not sent: this scope already holds an answer to a different request),
+    ``AI_OUTCOME_UNKNOWN`` (sent; transport failed; it may have been processed), ``AI_HTTP_ERROR`` (sent; the provider
+    answered with an error status), ``AI_REFUSED`` and ``AI_RESPONSE_INVALID`` (sent and answered, unusable) and
+    ``AI_UNAVAILABLE`` (no provider, nothing sent)."""
+    journal = getattr(budget, "journal", None)
+    if journal is not None:
+        st = journal.state(role, request_digest(role, system, user))
+        if st.kind == "MISMATCH":
+            return None, [f"AI_REPLAY_MISMATCH: attempt {st.attempt.attempt_id} answered a different request in this "
+                          f"scope; its answer is not reused and nothing is sent"], False
+        if st.kind == "REPLAY":
+            o = st.outcome
+            if o.outcome == "RESPONSE_OK":
+                return dict(o.data or {}), list(o.flags) + [f"AI_REPLAYED: attempt {o.attempt_id}"], st.attempt.is_mock
+            return None, [f"{_REPLAY_FLAG.get(o.outcome, 'AI_UNAVAILABLE')}: {o.detail or o.outcome} "
+                          f"(attempt {o.attempt_id}, replayed)"], False
+        if st.kind == "PENDING":
+            return None, [f"AI_OUTCOME_PENDING: attempt {st.attempt.attempt_id} was sent and its outcome is unknown; "
+                          f"not sent again without a recorded decision"], False
+        if st.kind == "ABANDONED":
+            return None, [f"AI_CALL_ABANDONED: attempt {st.attempt.attempt_id} had an unknown outcome and was "
+                          f"abandoned by decision"], False
     try:
         r = provider.complete(role=role, system=system, user=user, schema=schema, max_output_tokens=max_output_tokens, budget=budget)
-        return r.data, [], r.is_mock
+        return r.data, list(r.flags), r.is_mock
     except BudgetExhausted as e:
-        return None, [f"AI_BUDGET_EXHAUSTED: {e}"], False
+        return None, [f"AI_NOT_SENT_BUDGET: {e}"], False
+    except AttemptBlocked as e:
+        return None, [f"AI_OUTCOME_PENDING: {e}"], False
     except ProviderRefused as e:
         return None, [f"AI_REFUSED: {e}"], False
+    except OutcomeUnknown as e:
+        return None, [f"AI_OUTCOME_UNKNOWN: {e}"], False
+    except ResponseInvalid as e:
+        return None, [f"AI_RESPONSE_INVALID: {e}"], False
+    except HttpError as e:
+        return None, [f"AI_HTTP_ERROR: {e}"], False
     except ProviderUnavailable as e:
         return None, [f"AI_UNAVAILABLE: {e}"], False
 

@@ -41,6 +41,8 @@ STOP_TEXT = {
     "PREREQUISITE": "Stopped: a prerequisite failed",
     "INTERRUPTED": "Interrupted (the next run resumes it)",
     "LOOP_ERROR": "Stopped: an unexpected software error (recorded; the next run starts a new iteration)",
+    "CALL_OUTCOME_UNKNOWN": "Paused: an AI request was sent but its result is unknown, so nothing more is sent until "
+                            "the owner chooses to retry it once or abandon it",
 }
 KEY_METRICS = ("net_mean", "net_mean_ci_low", "net_mean_ci_high", "oos_sessions", "net_mean_2x_cost", "dsr",
                "n_trials_search", "max_drawdown", "turnover_ann")
@@ -128,8 +130,19 @@ def campaign_summary(store: Store, camp: CP.ResearchCampaign) -> dict[str, Any]:
         "iterations_per_run": b.iterations_per_run, "usage": u, "runs": runs,
         "last_stop": last["reason_text"] if last else "Not run yet", "last_stop_code": last["reason"] if last else None,
         "selected_base": by_key[base_key].iteration if base_key in by_key else None,
+        "pending_call": _pending(store, camp),
         "experiments": experiments, "memory_problems": MEM.verify(store) if entries else [],
     }
+
+
+def _pending(store: Store, camp: CP.ResearchCampaign) -> dict[str, Any] | None:
+    a = CP.pending_call(store, camp)
+    if a is None:
+        return None
+    return {"attempt_id": a.attempt_id, "iteration": a.iteration, "role": a.role, "provider": a.provider,
+            "model": a.model, "sent_at": a.reserved_at,
+            "command": f"egxlab explore resolve-call --campaign {camp.campaign_id} --decision retry|abandon "
+                       f"--by NAME --reason TEXT"}
 
 
 def all_summaries(store: Store) -> list[dict[str, Any]]:

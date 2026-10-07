@@ -18,7 +18,7 @@ Governance boundary between the research and daily-operation lanes:
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
@@ -129,13 +129,27 @@ def set_status(store: Store, hypothesis_id: str, status: C.HypothesisStatus, by:
 
 def _status(store: Store, hid: str, status: C.HypothesisStatus, by: str, note: str, origin: C.Origin) -> None:
     at = utcnow()
+    prev = status_events(store, hid)
+    if prev and at <= prev[-1].at:
+        # Strictly after the previous status of this hypothesis: two events in one clock tick, or a clock step back, must
+        # never reorder the lifecycle (Windows clock resolution made FROZEN read as QUEUED).
+        at = prev[-1].at + timedelta(microseconds=1)
     ev = HypothesisStatusEvent(event_id=f"hs_{content_hash([hid, status.value, at.isoformat()])[:16]}", hypothesis_id=hid,
                                status=status, at=at, by=by, note=note, origin=origin)
     store.put(ev, id_field="event_id")
 
 
+def status_events(store: Store, hid: str) -> list[HypothesisStatusEvent]:
+    """Status events in lifecycle order: by their ``at`` (strictly increasing for events written by ``_status``), ties in
+    older records broken by insertion order, never by hashed ids."""
+    rows = store.conn.execute("SELECT payload FROM docs WHERE kind='HypothesisStatusEvent' AND "
+                              "json_extract(payload,'$.hypothesis_id')=? ORDER BY rowid", (hid,)).fetchall()
+    evs = [HypothesisStatusEvent.model_validate_json(r[0]) for r in rows]
+    return sorted(evs, key=lambda e: e.at)            # stable: equal times keep insertion order
+
+
 def hypothesis_status(store: Store, hid: str) -> C.HypothesisStatus | None:
-    evs = store.query(HypothesisStatusEvent, where="json_extract(payload,'$.hypothesis_id')=?", params=(hid,))
+    evs = status_events(store, hid)
     return evs[-1].status if evs else None
 
 

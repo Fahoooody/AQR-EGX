@@ -147,7 +147,10 @@ class FixtureResearchProvider:
 
     def complete(self, *, role: str, system: str, user: str, schema: dict[str, Any], max_output_tokens: int,
                  budget: RunBudget) -> ProviderResult:
-        budget.check(0, 0)
+        # Reserved and settled like a real request (so the loop's accounting is exercised offline), but nothing is sent:
+        # no token estimate is charged and usage is recorded as unknown.
+        att = budget.reserve(role=role, provider=self.name, model=self.model, system=system, user=user,
+                             max_output_tokens=0, is_mock=True, est_input_tokens=0)
         self.calls.append({"role": role, "system": system, "user": user})
         key = "researcher" if role.startswith("Strategy Researcher") else "critic"
         payload = _payload(user)
@@ -156,10 +159,7 @@ class FixtureResearchProvider:
             data = entry(payload) if callable(entry) else entry
         else:
             data = researcher_rules(payload) if key == "researcher" else critic_rules(payload)
-        r = ProviderResult(data=data, provider=self.name, model=self.model, input_tokens=None, output_tokens=None,
-                           cost_usd=None, is_mock=True)
-        budget.charge(r, role)
-        return r
+        return budget.settle(att, outcome="RESPONSE_OK", data=data)
 
 
 __all__ = ["FixtureResearchProvider", "researcher_rules", "critic_rules", "MOM", "MOM60", "VOLMOM", "TREND_GATED"]

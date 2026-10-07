@@ -259,6 +259,24 @@ def report_flag_info(flag: str) -> dict[str, str]:
     staged = re.fullmatch(r"STAGED_SOURCES: (\d+) of (\d+) securities have research-only staged data that is not admitted", s)
     if s.startswith("AI_UNAVAILABLE"):
         return {"category": "System", "text": "AI summaries are switched off; the report is numbers only.", "raw": raw}
+    ai_text = {
+        "AI_NOT_SENT_BUDGET": "An AI request was not sent because it would have gone over the AI budget for this run.",
+        "AI_OUTCOME_PENDING": "An earlier AI request's result is unknown, so it was not sent again; the report is "
+                              "numbers only for that part.",
+        "AI_OUTCOME_UNKNOWN": "An AI request was sent but no answer arrived; it may still have been billed.",
+        "AI_CALL_ABANDONED": "An AI request with an unknown result was given up by decision.",
+        "AI_HTTP_ERROR": "An AI request was sent but the provider answered with an error; it counts as used.",
+        "AI_REPLAY_MISMATCH": "A stored AI answer belonged to a different request, so it was not reused and nothing "
+                              "new was sent.",
+        "AI_REFUSED": "The AI model declined to answer; the request still counts as used.",
+        "AI_RESPONSE_INVALID": "The AI model's answer was cut off or unreadable and was not used; the request still "
+                               "counts as used.",
+        "AI_BUDGET_EXCEEDED_AFTER_RESPONSE": "An AI answer cost more than estimated and went over the run's AI "
+                                             "budget; no further AI requests were sent.",
+        "AI_COST_UNKNOWN": "An AI request's cost is unknown (no recorded price for that model).",
+    }.get(s.split(":", 1)[0])
+    if ai_text:
+        return {"category": "System", "text": ai_text, "raw": raw}
     if s.startswith("NO_REAL_PRICE_DATA"):
         return {"category": "Price data", "raw": raw,
                 "text": "No approved real price data has been imported yet, so no real recommendations can be made."}

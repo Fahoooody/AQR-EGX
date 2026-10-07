@@ -28,7 +28,8 @@ KIND_WORDS = {"new": "New experiment", "variant": "Variant of an earlier experim
               "retry": "Retry of an earlier attempt that did not finish"}
 BUDGET_HELP = {"proposals": "Experiment ideas the researcher has put forward, out of the most this campaign allows.",
                "trial attempts": "Individual test runs counted so far, failures included, out of the most allowed.",
-               "model calls": "Calls to the AI researcher and reviewer, out of the most allowed.",
+               "model calls": "Requests sent to the AI researcher and reviewer, out of the most allowed. Each is "
+                              "counted before it is sent, so failed or unanswered requests count too.",
                "runtime (s)": "Seconds of running time recorded, out of the most allowed."}
 MAX_PROBLEMS_SHOWN = 10
 
@@ -120,6 +121,12 @@ def _campaign(s: dict[str, Any]) -> None:
         UI.tiles([(name.capitalize(), f"{_num(used)} of {_num(mx)}", BUDGET_HELP.get(name))
                   for name, (used, mx) in s["budgets"].items()])
         st.markdown(f"**Latest stop reason:** {_md(s['last_stop'])}")
+        if s.get("pending_call"):
+            pc = s["pending_call"]
+            st.warning(f"An AI request from experiment {pc['iteration']} ({_md(pc['role'])}) was sent, but its result "
+                       f"was never recorded. It may have been processed and billed, so it is not sent again "
+                       f"automatically. To continue, a person must choose to retry it once (it counts against the "
+                       f"budget) or abandon it: `{pc['command']}`", icon=":material/pause_circle:")
         st.caption(f"Each run does at most {s['iterations_per_run']} experiments.")
         if s.get("selected_base") is not None:
             st.caption(f"New proposals build on experiment {s['selected_base']} (a starting point chosen by a person).")

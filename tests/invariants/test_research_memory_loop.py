@@ -13,7 +13,6 @@ import pytest
 from egxlab import contracts as C
 from egxlab import pipeline
 from egxlab.agents import roles as R
-from egxlab.agents.providers import ProviderResult
 from egxlab.agents.research_fixtures import TREND_GATED, FixtureResearchProvider, _payload, critic_rules, researcher_rules
 from egxlab.config import load_settings
 from egxlab.contracts import content_hash
@@ -414,15 +413,14 @@ class _PaidLike:
     model = "fake-model-1"
 
     def complete(self, *, role, system, user, schema, max_output_tokens, budget):
-        budget.check(10, 10)
+        att = budget.reserve(role=role, provider=self.name, model=self.model, system=system, user=user,
+                             max_output_tokens=10, est_input_tokens=10)
         payload = _payload(user)
         data = researcher_rules(payload) if role.startswith("Strategy") else critic_rules(payload)
         if not role.startswith("Strategy"):
             data = {**data, "concerns": [c for c in data["concerns"]]}
-        r = ProviderResult(data=data, provider=self.name, model=self.model, input_tokens=1234, output_tokens=56,
-                           cost_usd=Decimal("0.0123"), is_mock=False)
-        budget.charge(r, role)
-        return r
+        return budget.settle(att, outcome="RESPONSE_OK", input_tokens=1234, output_tokens=56, data=data,
+                             cost_usd=Decimal("0.0123"))
 
 
 def test_model_usage_is_recorded_as_known_or_unknown_and_the_call_budget_stops_the_loop(fresh):

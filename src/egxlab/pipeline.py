@@ -29,6 +29,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 
 from egxlab import contracts as C
+from egxlab.agents.attempts import StoreJournal, attempts_where, usage_summary
 from egxlab.agents.providers import MockProvider, RunBudget, make_provider, ProviderUnavailable
 from egxlab.agents.roles import analyse_news, write_narrative
 from egxlab.config import Settings
@@ -396,6 +397,12 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
     except ProviderUnavailable as e:
         provider = make_provider(type(settings.ai)(provider="none"))
         flags.append(f"AI_UNAVAILABLE: {e}")
+    if getattr(provider, "name", "none") != "none":
+        # Every request is reserved in the store before it is sent; the per-run call ceiling then also holds across a
+        # restart of the same run, and a request with an unknown outcome is not resent within the run.
+        budget.journal = StoreJournal(store, scope=f"run:{run_id}", origin=origin, run_id=run_id,
+                                      max_attempts=settings.ai.max_calls_per_run,
+                                      used=lambda: len(attempts_where(store, "json_extract(payload,'$.run_id')=?", (run_id,))))
     spans = guarded("news", lambda: news_spans(store, cutoff=issued_at, security_ids=set(secs), origins=allowed,
                                               ignore_recorded=knowledge == "available",
                                               since=datetime.combine(as_of - timedelta(days=400), datetime.min.time(), timezone.utc)), []) or []
@@ -516,7 +523,7 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
     body["narrative"] = {"text": (narr.data or {}).get("summary", template) if narr else template,
                          "source": (narr.data or {}).get("source", "template") if narr else "template",
                          "flags": narr.flags if narr else []}
-    body["ai_usage"] = budget.summary()
+    body["ai_usage"] = _ai_usage(store, budget, run_id)
     numeric = numeric_view(body)
     body["numeric_hash"] = content_hash(numeric)
     report = DailyReport(report_id="rep_" + run_id[4:], run_id=run_id, as_of_session=as_of, issued_at=issued_at, mode=mode,
@@ -527,9 +534,10 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
     status = "PARTIAL" if stage_errors else "COMPLETE"
     with store.tx():
         store.finish_run(run_id, status, {"report_id": report.report_id, "flags": sorted(set(flags)), "stage_errors": stage_errors})
+        u = body["ai_usage"]
         store.record_usage(run_id=run_id, role="all", provider=settings.ai.provider, model=settings.ai.model,
-                           input_tokens=budget.input_tokens, output_tokens=budget.output_tokens,
-                           cost_usd=None if budget.cost_unknown_calls else str(budget.cost_usd), status=status)
+                           input_tokens=u["input_tokens"], output_tokens=u["output_tokens"], cost_usd=u["cost_usd"],
+                           status=status)
     return RunResult(report, status, False, paths)
 
 
@@ -541,6 +549,17 @@ def _template_summary(b: dict[str, Any]) -> str:
     strat = b["strategy"] or "no approved strategy (baseline forecasts only)"
     return (f"Session {b['as_of_session']} ({b['mode']} mode), strategy: {strat}. " + "; ".join(parts) +
             f". {b['coverage']['abstentions']} abstentions; {b['coverage']['stale']} stale prices.")
+
+
+def _ai_usage(store: Store, budget: RunBudget, run_id: str) -> dict[str, Any]:
+    """AI usage of this run. With a provider configured it comes from the attempt journal (authoritative, survives a
+    restart of the same run); unknown usage is null, never zero. Without a provider no request was made, so it is
+    zero."""
+    if budget.journal is None:
+        s = budget.summary()
+        return {**s, "authority": "no provider configured: no request was made", "requests": s["calls"]}
+    j = usage_summary(store, attempts_where(store, "json_extract(payload,'$.run_id')=?", (run_id,)))
+    return {**j, "ceilings": budget.summary()["ceilings"], "this_process": budget.summary()}
 
 
 def numeric_view(body: dict[str, Any]) -> dict[str, Any]:

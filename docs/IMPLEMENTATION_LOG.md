@@ -860,3 +860,64 @@ Development workers, as reported by the harness:
 
 The lead's own usage is not itemised. Software verification only; investment validation (part B) remains NOT VALIDATED, and
 "self-improvement" is untested.
+
+## 2026-10-07: model-request accounting repair after the Codex review of 78180c3 (lead: Claude Code desktop, Opus; 1 reviewer)
+
+**Input.** Codex's bounded review of `78180c3` (`outputs/research_loop_review_78180c3`): the 64 focused tests passed, and two
+offline reproducers showed two HIGH defects. **F1:** the provider was called before any record of the request existed, so a
+crash after a response produced two simulated calls and zero counted calls. **F2:** truncation, refusal and malformed JSON
+lost the response's usage (malformed JSON even escaped as a raw `JSONDecodeError`), and a post-response cost failure was
+saved as provider `none`. Both reproduced exactly on this PC before any change.
+
+**Change.** One attempt journal (`src/egxlab/agents/attempts.py`) is the accounting authority for every physical model
+request, in the research loop, the daily report and `research judge`:
+- a `ModelAttempt` reservation is committed before sending (nothing is sent if it cannot be);
+- the reported usage and the outcome class are stored in one `ModelAttemptOutcome` by a classification step that cannot
+  raise, before the content is used; unknown usage stays null;
+- a stored outcome is replayed; an unresolved or unknown-outcome request is never resent without an owner decision
+  (`explore resolve-call --decision retry|abandon`); a retry is one new, budgeted request;
+- SDK retries are off (`max_retries=0`); ceilings are checked before sending against the worst case, and an attempt with
+  unknown usage keeps its worst case held;
+- old `ModelCallRecord`s stay readable and immutable; a legacy record relabelled `none` but carrying a cost still counts;
+- model knowledge of a withheld period is judged from every attempted request.
+
+**Independent review of the repair** (read-only Opus `code-reviewer`, given acceptance criteria and evidence; about 209k
+tokens, 60 tool uses, 26 minutes as reported by the harness). It reran the original reproducers (now 1 call, 1 counted)
+and found 3 MEDIUM and 5 LOW defects, all reproduced by scripts; all were repaired with regressions:
+
+| # | Severity | Defect | Fix |
+|---|---|---|---|
+| 1 | MEDIUM | A used retry decision read as open again when the clock stepped back (ordering by clock) | Per-scope sequence numbers and retry links; a referenced attempt is never the latest |
+| 2 | MEDIUM | An unknown-usage attempt reserved nothing in the ceilings | The worst case stays held until real usage is known |
+| 3 | MEDIUM | Report `ai_usage` and the usage table came from in-memory counters; the loop's usage row was a separate commit | Report usage from the journal; usage row in the call record's transaction |
+| 4 | LOW | A replayed answer took the provider configured at restart, and was dropped with no provider | Label from the attempt; replay works with no provider |
+| 5 | LOW | A call's cost looked known with an unresolved attempt | Unknown if any attempt lacks an outcome |
+| 6 | LOW | Resuming an open iteration skipped the runtime budget | Runtime still gates; only counts the iteration already used are exempt |
+| 7 | LOW | Replay ignored the request digest | A different request is neither replayed nor sent (`AI_REPLAY_MISMATCH`) |
+| 8 | LOW | A sent request answered with an error status was flagged like "AI off" | `AI_HTTP_ERROR` |
+
+**Verification.**
+```
+uv run pytest tests/invariants/test_model_attempt_accounting.py tests/unit/test_agents_guards.py   -> 34 passed
+pipeline, research loop and regressions, runner boundary, explore CLI, research findings UI, plain wording -> 143 passed
+mutation check (scratch script; each guard undone in a temporary copy of src, control run first): 23 of 23 caught
+  (14 F1/F2 guards + 9 review fixes; one regression was first too weak, missed its mutation, and was strengthened)
+original Codex reproducer on the repaired code: 1 simulated call, 1 counted; truncation/refusal/malformed keep 1000/50
+```
+No live provider request was made: every test uses synthetic providers; costs are from the recorded list-price table.
+
+**Two further fixes in the same checkpoint.**
+- *Status order on a coarse Windows clock.* A holdout test failed intermittently on this PC. Root cause: two hypothesis
+  status changes written in the same clock tick tied on `at`, so the "latest status" could be the earlier one. Status events
+  are now stamped strictly after the previous one (`research/registry.py::_status`, +1 µs when the clock has not moved) and
+  read back in insertion order with a stable sort (`status_events`); campaign events are read the same way. Regressions:
+  `tests/unit/test_registry_status_order.py` (2 tests); the holdout test then passed 5 of 5 repeated runs.
+- *Old fixture and mock records.* Records written before the journal by the offline `fixture` or `mock` providers were
+  counted as requests with unknown usage. They still count as requests, now under "fixture or mock" (`OFFLINE_PROVIDERS`
+  in `research/campaign.py`); regression `test_old_fixture_and_mock_records_are_counted_as_requests_but_not_as_unknown_usage`
+  (seen failing first: 0 of 2 classified).
+
+**Python on this PC.** Windows Smart App Control now blocks `_sqlite3.pyd` of the project's `.venv` (uv CPython 3.11.16), so
+these checks ran on uv CPython 3.12.14 with the same `uv.lock` (`C:\Users\mofah\AppData\Local\egx-py312`, built offline from
+the uv cache; see `docs/APP.md`). No Windows setting was changed. Full suite on that interpreter, before the interface work
+was added: 716 passed, 2 skipped.

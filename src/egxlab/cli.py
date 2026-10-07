@@ -218,7 +218,12 @@ def cmd_research(a):
             pkt = s.get(registry.PromotionPacket, a.packet_id)
             if pkt is None:
                 sys.exit(f"unknown packet {a.packet_id}")
-            out = judge_packet(make_provider(st.ai), RunBudget.from_config(st.ai), registry.packet_json(pkt), pkt.all_passed)
+            from egxlab.agents.attempts import StoreJournal
+
+            budget = RunBudget.from_config(st.ai)
+            # accounting only: each judge command is its own scope, so a later command asks again
+            budget.journal = StoreJournal(s, scope=f"judge:{pkt.packet_id}:{uuid.uuid4().hex[:8]}", origin=C.Origin.MANUAL)
+            out = judge_packet(make_provider(st.ai), budget, registry.packet_json(pkt), pkt.all_passed)
             if out.data:
                 registry.add_judge_note(s, pkt, reviewer=f"Independent Judge ({st.ai.provider}:{st.ai.model or '-'})",
                                         note=json.dumps(out.data, ensure_ascii=False), recommendation=out.data["recommendation"])
@@ -473,6 +478,15 @@ def cmd_explore(a):
             m = MEM.correct(s, a.memory_id or "", reason=a.reason or "", by=a.by or "owner",
                             concerns=a.concern if a.concern else None)
             print(f"appended {m.memory_id} (version {m.version}, supersedes {m.supersedes})")
+        elif a.action == "resolve-call":
+            camp = camp_or_exit()
+            if not a.decision:
+                sys.exit("explore resolve-call needs --decision retry|abandon, --by and --reason")
+            try:
+                out = loop.resolve_call(s, camp.campaign_id, decision=a.decision, by=a.by or "", reason=a.reason or "")
+            except ValueError as e:
+                sys.exit(str(e))
+            print(json.dumps(out, indent=2))
         elif a.action == "verify":
             problems = MEM.verify(s)
             print(json.dumps({"memory_head": MEM.head_digest(s), "problems": problems}, indent=2))
@@ -581,7 +595,8 @@ def main(argv: list[str] | None = None) -> None:
     d.set_defaults(fn=cmd_research)
     d = sub.add_parser("explore", help="exploratory research campaigns: evidence-linked memory and a bounded loop "
                                       "(research only; never approves, trades or reads a final period)")
-    d.add_argument("action", choices=["create", "run", "status", "memory", "select", "correct", "verify", "demo"])
+    d.add_argument("action", choices=["create", "run", "status", "memory", "select", "correct", "verify", "demo",
+                                      "resolve-call"])
     d.add_argument("--campaign")
     d.add_argument("--title")
     d.add_argument("--objective")
@@ -605,6 +620,8 @@ def main(argv: list[str] | None = None) -> None:
     d.add_argument("--by")
     d.add_argument("--reason")
     d.add_argument("--concern", action="append")
+    d.add_argument("--decision", choices=["retry", "abandon"],
+                   help="resolve-call: retry the unknown-outcome model request once (budgeted) or abandon it")
     d.add_argument("--json", action="store_true")
     d.set_defaults(fn=cmd_explore)
     sub.add_parser("scheduled", help="daily run + backup + checkpoint (for Task Scheduler)").set_defaults(fn=cmd_scheduled)

@@ -100,12 +100,15 @@ def test_provider_outage_and_budget_exhaustion_give_partial_coverage(demo):
     st2 = load_settings(home=st.home, mode="demo", ai=AIConfig(provider="mock", max_calls_per_run=0))
     r = pipeline.run_daily(s, st2, mock=MockProvider({}), force_new_run=True)
     flags = r.report.body["coverage"]["flags"]
-    assert any(f.startswith("AI_BUDGET_EXHAUSTED") for f in flags)
+    assert any(f.startswith("AI_NOT_SENT_BUDGET") for f in flags)
     assert r.report.body["cards"] and r.status == "COMPLETE"      # numbers still produced
     st3 = load_settings(home=st.home, mode="demo", ai=AIConfig(provider="mock"))
     r = pipeline.run_daily(s, st3, mock=MockProvider({}, fail_roles={"News Evidence Analyst", "Report Writer"}), force_new_run=True)
-    assert any(f.startswith("AI_UNAVAILABLE") for f in r.report.body["coverage"]["flags"])
+    assert any(f.startswith("AI_HTTP_ERROR") for f in r.report.body["coverage"]["flags"])   # sent and failed: counted
     assert r.report.body["narrative"]["source"] == "template"
+    from egxlab.agents import attempts as AT          # each request was reserved in the store and its failure recorded
+    atts = AT.attempts_where(s, "json_extract(payload,'$.run_id')=?", (r.report.run_id,))
+    assert atts and {AT.outcome_of(s, a.attempt_id).outcome for a in atts} == {"HTTP_ERROR"}
 
 
 def test_interrupted_run_recovers_without_duplicates(demo, monkeypatch):

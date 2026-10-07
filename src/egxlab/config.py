@@ -24,7 +24,7 @@ class AIConfig:
     max_output_tokens_per_run: int = 8_000
     max_cost_usd_per_run: float = 0.25
     timeout_s: float = 60.0
-    max_retries: int = 1
+    max_retries: int = 0                   # unused: automatic resends are disabled (each request is reserved and counted)
 
 
 @dataclass(frozen=True)
