@@ -31,7 +31,7 @@ Then open http://127.0.0.1:8501 in a browser.
 | **Overview** | The selected daily report at a glance: data status (followed, current price, old or missing price, no recommendation), opportunities (buy, sell and reduce suggestions with the stored middle forecast after modeled fees), your portfolio summary, news about followed companies with sources, and holdings that need a manual check |
 | **Stock details** | Search and filter all securities (by name, recommendation, price status, holdings), then one security: names in English and Arabic, the dated closing price (current, stale or missing), the recommendation or why there is none (plain-language reasons), forecast ranges per horizon with a chart, risk, when to look again, news and sources. Technical details are behind an expander |
 | **Portfolio** | Totals, holdings, suggested changes (never executed), history (total value per report and recorded transactions), forms to record trades and cash you already made, a practice portfolio (simulation) and the risk profiles (read-only) |
-| **Research** | The strategy behind the current suggestions, strategies being tested with their run counts, results with every check explained (passed or failed, value against requirement), a comparison of test runs, and the owner approval form |
+| **Research** | The strategy behind the current suggestions. **Research findings** from exploratory campaigns (`egxlab explore`, DR-007), one card per campaign:<ul><li>demo or real label, final-test status, budgets used of each limit, latest stop reason and run history;</li><li>each experiment: what was tested and why, which earlier experiments or sources informed it, what software measured (numbers, interval, failed checks, data limits), what is **still a hypothesis** (reviewer concerns, untested explanations, next tests), and the exact supporting records behind an expander;</li><li>failed, blocked, duplicate and stopped attempts listed alongside the rest.</li></ul>Then the strategies being tested with their run counts, results with every check explained (passed or failed, value against requirement), a comparison of test runs, and the owner approval form. The findings section is read-only: it cannot run the loop, approve or change budgets |
 | **Data & system** | Freshness, why recommendations are blocked (each reason with the number of securities it affects), price freshness per security, data sources (usable or blocked, with the reason), held-back records, and system health (last run, records integrity, latest backup, AI). Technical tables are behind expanders |
 
 The sidebar holds the page list and the **Report date** picker; the newest report is selected by default and every page follows
@@ -92,7 +92,9 @@ New entries appear in the history at once and in the totals after the next daily
     `ui_research_desktop`, `ui_data_system_desktop`;
   - `ui_overview_phone`, `ui_stock_details_phone`, `ui_record_trade_error_phone`;
   - `ui_real_mode_overview_all_blocked`, `ui_real_mode_why_blocked`;
-  - `ui_stock_details_dark`.
+  - `ui_stock_details_dark`;
+  - `ui_research_findings_desktop`, `ui_research_findings_blocked_desktop`, `ui_research_findings_phone`,
+    `ui_research_findings_dark` (an isolated copy of the demo home after `egxlab explore demo` plus one more run).
 
 ## Waiting on backend or validated data
 

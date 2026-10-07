@@ -141,10 +141,28 @@ def restore(backup_dir: Path, target_home: Path) -> dict[str, Any]:
     return m
 
 
+def memory_head(db_path: Path) -> dict[str, Any]:
+    """Head of the research-memory hash chain (``research.memory``): its last seq and that entry's digest."""
+    from egxlab.contracts import content_hash
+
+    conn = sqlite3.connect(f"file:{Path(db_path).as_posix()}?mode=ro", uri=True)
+    try:
+        row = conn.execute("SELECT payload FROM docs WHERE kind='ResearchMemoryEntry' "
+                           "ORDER BY CAST(json_extract(payload,'$.seq') AS INTEGER) DESC LIMIT 1").fetchone()
+    except sqlite3.OperationalError:
+        row = None
+    finally:
+        conn.close()
+    if not row:
+        return {"memory_seq": 0, "memory_hash": "0" * 64}
+    p = json.loads(row[0])
+    return {"memory_seq": int(p["seq"]), "memory_hash": content_hash(p)}
+
+
 def checkpoint(db_path: Path, checkpoint_log: Path, note: str = "") -> dict[str, Any]:
-    """Append the current ledger head to a JSONL checkpoint log (keep a copy off-machine)."""
+    """Append the current ledger and research-memory heads to a JSONL checkpoint log (keep a copy off-machine)."""
     head = ledger_head(Path(db_path))
-    entry = {"at": utcnow().isoformat(), "db": Path(db_path).name, **head, "note": note}
+    entry = {"at": utcnow().isoformat(), "db": Path(db_path).name, **head, **memory_head(Path(db_path)), "note": note}
     checkpoint_log.parent.mkdir(parents=True, exist_ok=True)
     with checkpoint_log.open("a", encoding="utf-8") as f:
         f.write(json.dumps(entry, sort_keys=True) + "\n")
@@ -158,8 +176,15 @@ def check_against_checkpoints(db_path: Path, checkpoint_log: Path) -> list[str]:
         return ["no checkpoint log"]
     conn = sqlite3.connect(f"file:{Path(db_path).as_posix()}?mode=ro", uri=True)
     try:
+        from egxlab.contracts import content_hash
+
         for line in checkpoint_log.read_text(encoding="utf-8").splitlines():
             cp = json.loads(line)
+            if cp.get("memory_seq"):
+                row = conn.execute("SELECT payload FROM docs WHERE kind='ResearchMemoryEntry' "
+                                   "AND CAST(json_extract(payload,'$.seq') AS INTEGER)=?", (cp["memory_seq"],)).fetchone()
+                if row is None or content_hash(json.loads(row[0])) != cp["memory_hash"]:
+                    problems.append(f"research memory differs from checkpoint at seq {cp['memory_seq']} ({cp['at']})")
             if cp["seq"] == 0:
                 continue
             row = conn.execute("SELECT chain_hash FROM ledger_events WHERE seq=?", (cp["seq"],)).fetchone()

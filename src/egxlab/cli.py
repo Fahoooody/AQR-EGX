@@ -372,6 +372,116 @@ def cmd_staging(a):
         s.close()
 
 
+def _explore_provider(kind: str, st):
+    from egxlab.agents.providers import make_provider
+    from egxlab.agents.research_fixtures import FixtureResearchProvider
+
+    if kind == "fixture":
+        return FixtureResearchProvider()
+    if kind == "ai":
+        return make_provider(st.ai)            # "none" unless the owner configured a provider and model
+    return None                                # checklist critic: software only, no model
+
+
+def cmd_explore(a):
+    """Exploratory research: frozen campaigns, an evidence-linked memory and a bounded loop. Research only: it never
+    approves a strategy, reads a final period, changes the daily strategy or places orders."""
+    from egxlab.agents.providers import RunBudget
+    from egxlab.pipeline import origins_for
+    from egxlab.research import campaign as CP
+    from egxlab.research import findings, loop
+    from egxlab.research import memory as MEM
+
+    st = _settings(a)
+    if a.action == "demo":
+        if st.mode != "demo":
+            sys.exit("explore demo requires --mode demo (it uses fictional demo data)")
+        if not st.db_path.exists():
+            from egxlab.ops import demo as D
+
+            D.build(st).close()
+    s = _store(st)
+    try:
+        def camp_or_exit():
+            c = s.get(CP.ResearchCampaign, a.campaign or "")
+            if c is None:
+                sys.exit(f"unknown campaign {a.campaign!r}; list them with `egxlab explore status`")
+            return c
+
+        def budgets() -> CP.Budgets:
+            given = {k: getattr(a, k) for k in ("max_proposals", "max_trials", "max_model_calls", "max_runtime",
+                                                "max_variants", "iterations_per_run") if getattr(a, k) is not None}
+            if "max_runtime" in given:
+                given["max_runtime_s"] = given.pop("max_runtime")
+            return CP.Budgets(**given)
+
+        if a.action in ("create", "demo"):
+            if a.action == "demo":
+                camp = loop.demo_campaign(s, budgets=budgets(), final_sessions=a.final_sessions or 60)
+            else:
+                if not a.title:
+                    sys.exit("explore create needs --title")
+                sources = []
+                for i, raw in enumerate(a.source or []):
+                    sid, _, rest = raw.partition("|")
+                    citation, _, text = rest.partition("|")
+                    sources.append({"source_id": sid.strip() or f"source-{i + 1}", "citation": citation.strip() or sid,
+                                    "text": text.strip()})
+                camp = CP.create_campaign(
+                    s, title=a.title, objective=a.objective or a.title,
+                    origin=C.Origin.DEMO if st.mode == "demo" else C.Origin.REAL,
+                    research_end=date.fromisoformat(a.research_end) if a.research_end else None,
+                    final_sessions=a.final_sessions, base_config=json.loads(a.base_config) if a.base_config else None,
+                    budgets=budgets(), seed_sources=sources, created_by=a.by or "owner")
+            print(json.dumps({"campaign_id": camp.campaign_id, "origin": camp.origin.value,
+                              "research_end": camp.policy.research_end, "final": camp.policy.final_kind,
+                              "exposure_at_freeze": camp.policy.exposure_at_freeze,
+                              "budgets": camp.budgets.model_dump()}, indent=2, default=str))
+            if a.action == "create":
+                return
+            a.campaign = camp.campaign_id
+        if a.action in ("run", "demo"):
+            camp = camp_or_exit()
+            uses_ai = "ai" in (a.proposer, a.critic)
+            rep = loop.run_campaign(s, camp.campaign_id, iterations=a.iterations, researcher=_explore_provider(a.proposer, st),
+                                    critic=_explore_provider(a.critic, st),
+                                    ai_budget=RunBudget.from_config(st.ai) if uses_ai else None, code_revision=_git_rev(),
+                                    allowed_origins=origins_for(st.mode), seed=a.seed)
+            print(json.dumps(rep.as_dict(), indent=2, default=str))
+        elif a.action == "status":
+            camps = [camp_or_exit()] if a.campaign else CP.campaigns(s)
+            out = []
+            for c in camps:
+                f = findings.campaign_summary(s, c)
+                row = {k: f[k] for k in ("campaign_id", "title", "origin", "research_end", "final", "budgets", "last_stop",
+                                         "selected_base", "memory_problems")}
+                row["experiments"] = [{"iteration": e["iteration"], "title": e["title"], "outcome": e["outcome_text"],
+                                       "failed_checks": e["failed_checks"], "net_mean": e["metrics"].get("net_mean"),
+                                       "builds_on": e["builds_on"]} for e in f["experiments"]]
+                out.append(row)
+            print(json.dumps(out, indent=2, default=str))
+        elif a.action == "memory":
+            camp = camp_or_exit()
+            for m in MEM.heads(s, camp.campaign_id):
+                print(m.model_dump_json(indent=2) if a.json else
+                      f"{m.iteration}. v{m.version} {m.memory_id} [{m.outcome}] {m.proposal.title if m.proposal else ''}")
+        elif a.action == "select":
+            camp = camp_or_exit()
+            ev = CP.select_base(s, camp, a.memory_id or "", by=a.by or "owner", reason=a.reason or "")
+            print(f"research base for {camp.campaign_id}: {ev.detail['memory_id']} (daily lane unchanged)")
+        elif a.action == "correct":
+            m = MEM.correct(s, a.memory_id or "", reason=a.reason or "", by=a.by or "owner",
+                            concerns=a.concern if a.concern else None)
+            print(f"appended {m.memory_id} (version {m.version}, supersedes {m.supersedes})")
+        elif a.action == "verify":
+            problems = MEM.verify(s)
+            print(json.dumps({"memory_head": MEM.head_digest(s), "problems": problems}, indent=2))
+            if problems:
+                sys.exit(1)
+    finally:
+        s.close()
+
+
 def _git_rev() -> str:
     try:
         return subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True, timeout=5).stdout.strip() or "unknown"
@@ -469,6 +579,34 @@ def main(argv: list[str] | None = None) -> None:
     d.add_argument("--owner")
     d.add_argument("--statement")
     d.set_defaults(fn=cmd_research)
+    d = sub.add_parser("explore", help="exploratory research campaigns: evidence-linked memory and a bounded loop "
+                                      "(research only; never approves, trades or reads a final period)")
+    d.add_argument("action", choices=["create", "run", "status", "memory", "select", "correct", "verify", "demo"])
+    d.add_argument("--campaign")
+    d.add_argument("--title")
+    d.add_argument("--objective")
+    d.add_argument("--research-end", help="last session researchers may see results for (YYYY-MM-DD)")
+    d.add_argument("--final-sessions", type=int, help="or: withhold this many latest sessions as the final period")
+    d.add_argument("--source", action="append", help="seed source 'id|citation|text' (repeatable)")
+    d.add_argument("--base-config", help="JSON runner settings to freeze (n_folds, min_train, n_boot, ...)")
+    d.add_argument("--max-proposals", type=int)
+    d.add_argument("--max-trials", type=int)
+    d.add_argument("--max-model-calls", type=int)
+    d.add_argument("--max-runtime", type=int, help="seconds")
+    d.add_argument("--max-variants", type=int)
+    d.add_argument("--iterations-per-run", type=int, help="default iterations for each run (3 unless set)")
+    d.add_argument("--iterations", type=int, help="iterations for this run (default: the campaign's iterations-per-run)")
+    d.add_argument("--proposer", choices=["fixture", "ai"], default="fixture",
+                   help="fixture: deterministic offline rules (labelled mock); ai: the configured provider")
+    d.add_argument("--critic", choices=["checklist", "fixture", "ai"], default="checklist",
+                   help="checklist: deterministic software critique (no model)")
+    d.add_argument("--seed", type=int, default=0)
+    d.add_argument("--memory-id")
+    d.add_argument("--by")
+    d.add_argument("--reason")
+    d.add_argument("--concern", action="append")
+    d.add_argument("--json", action="store_true")
+    d.set_defaults(fn=cmd_explore)
     sub.add_parser("scheduled", help="daily run + backup + checkpoint (for Task Scheduler)").set_defaults(fn=cmd_scheduled)
     sub.add_parser("outcomes", help="score matured forward forecasts").set_defaults(fn=cmd_outcomes)
     d = sub.add_parser("selfcheck", help="installation self-check with JSON evidence (uses throwaway homes)")

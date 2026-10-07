@@ -40,6 +40,7 @@ Run the application from this checkout through `uv run`. It is not packaged as a
 | Shared evidence | sources → extraction/validation → versioned records (two clocks: `available_at` and `recorded_at`) | `ingest/`, `extract/`, `identity/`, `marketdata.py`, `news.py` |
 | Daily operation | dated evidence → frozen approved strategy and baseline forecasts → risk/portfolio checks → report → owner decision → manual fill ledger; separate paper lane | `pipeline.py`, `portfolio/`, `ledger/`, `execution/`, `report/`, `ui/` |
 | Research | hypothesis → restricted declarative factor → replay with costs → purged walk-forward selection → bootstrap/DSR/cost stress → promotion packet → owner approval | `research/`, `features/` |
+| Exploratory research (DR-007) | frozen campaign → allowlisted evidence packet → proposal → software validation and freeze → the same runner and gates → critique → hash-chained memory → stop or continue within persisted budgets. It never approves, reads a final period or trades | `research/campaign.py`, `evidence.py`, `memory.py`, `loop.py` |
 
 There are ten logical roles: Director (`pipeline.py`), Source Scout, News Evidence Analyst, Fundamental Analyst, Strategy
 Researcher, Coding Engineer (disabled), Quant Evaluator (`research/runner.py`), Risk Reviewer (`portfolio/risk.py`),
@@ -49,7 +50,7 @@ interpretation is missing.
 
 ## Commands
 
-`egxlab env | demo | daily | import | ingest-news | fill | cash | correct | verify | backup | restore | research {list,add,run,judge,approve,retire} | scheduled | outcomes | discover {run,queue} | staging {import-pilot,coverage} | rules {verify-public,confirm} | selfcheck | verify-scheduled | dashboard`. Use `--help` on any of them.
+`egxlab env | demo | daily | import | ingest-news | fill | cash | correct | verify | backup | restore | research {list,add,run,judge,approve,retire} | explore {create,run,status,memory,select,correct,verify,demo} | scheduled | outcomes | discover {run,queue} | staging {import-pilot,coverage} | rules {verify-public,confirm} | selfcheck | verify-scheduled | dashboard`. Use `--help` on any of them.
 
 ## Verification
 
@@ -62,7 +63,7 @@ uv run egxlab selfcheck --work <empty dir>   # 8 required checks incl. kill/reco
 ## Documents
 
 - [docs/READINESS.md](docs/READINESS.md): implemented, tested and blocked items, and the requirements-to-acceptance map
-- [docs/decisions/](docs/decisions/): DR-002 Vibe reuse, DR-003 ledger/replay, DR-004 validation, DR-005 Qlib vs narrow replay, DR-006 research runner
+- [docs/decisions/](docs/decisions/): DR-002 Vibe reuse, DR-003 ledger/replay, DR-004 validation, DR-005 Qlib vs narrow replay, DR-006 research runner, DR-007 research memory and the bounded exploratory loop
 - [docs/IMPLEMENTATION_LOG.md](docs/IMPLEMENTATION_LOG.md): development log, worker models and usage
 - [PROVENANCE.md](PROVENANCE.md): admitted third-party code and models
 - [CAPABILITIES.md](CAPABILITIES.md): development tools selected

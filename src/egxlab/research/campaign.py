@@ -1,0 +1,422 @@
+"""Exploratory research campaigns: a frozen evaluation policy, persisted budgets and the loop's own records.
+
+A campaign is created before its first experiment and is never edited (an append-only record). It freezes:
+
+* **The research period.** Every result a researcher or critic may see ends on or before ``policy.research_end``.
+  Inside that period the purged walk-forward test segments act as research validation. They are reused across
+  iterations, so they are *adaptively used* evidence and never independent confirmation.
+* **The final period:** the sessions after ``research_end``. If any earlier record already observed them (any campaign,
+  family name, strategy name or data revision of the same market and data origin), they cannot be called untouched.
+  The campaign is then frozen FORWARD_ONLY, and confirmation must use sessions first recorded after the campaign was
+  created. The loop never evaluates the final period.
+* **Budgets** for proposals, trial attempts, model calls and runtime. Usage is always counted from append-only records
+  (proposals, trials, model calls, iteration events), so a restart cannot reset it.
+
+Records written here go through the single controlled writer (``Store.put``: append-only, idempotent, a changed
+payload under an existing id raises). See ``research.evidence`` for the boundary and ``research.loop`` for the cycle.
+"""
+from __future__ import annotations
+
+from datetime import date, datetime
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from egxlab import contracts as C
+from egxlab.contracts import Record, content_hash, utcnow
+from egxlab.db.store import Store
+from egxlab.marketdata import sessions as market_sessions
+from egxlab.research import registry as REG
+
+POLICY_VERSION = "exploratory-boundary/1"
+MARKET = "EGX"
+
+# runner settings a campaign may freeze; the loop adds the strategy itself and the pinned research end
+BASE_CONFIG_KEYS = ("knowledge", "allow_rule_origins", "required_cost_rules", "n_folds", "min_train", "label_horizon",
+                    "embargo", "block_len", "n_boot", "ci_level", "cost_stress", "periods_per_year", "initial_cash",
+                    "cost_profile", "broker", "broker_plan")
+
+
+class Frozen(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class EvaluationPolicy(Frozen):
+    research_end: date
+    final_start: date | None                 # first stored session after research_end when frozen (None: none yet)
+    final_end: date | None                   # last stored session when frozen
+    final_kind: Literal["WITHHELD_HISTORY", "FORWARD_ONLY"]
+    forward_from: datetime                   # sessions first recorded after this time are genuinely fresh
+    exposure_at_freeze: list[str] = Field(default_factory=list)
+    validation: str = ("purged walk-forward test segments inside the research period, reused across iterations: "
+                       "adaptively used evidence, not independent confirmation")
+    final_access: str = "never by the exploratory loop; researchers and critics never receive final-period results"
+    version: str = POLICY_VERSION
+
+
+class Budgets(Frozen):
+    max_proposals: int = 9
+    max_trials: int = 40
+    max_model_calls: int = 18
+    max_runtime_s: int = 3600
+    max_variants: int = 3
+    iterations_per_run: int = 3
+
+
+class ResearchCampaign(Record):
+    campaign_id: str
+    title: str
+    objective: str
+    market: str = MARKET
+    origin: C.Origin
+    mode: Literal["exploratory"] = "exploratory"
+    universe: str = "identity.master.universe(LISTED) at each rebalance session"
+    base_config: dict[str, Any]
+    gate_spec: REG.GateSpec
+    policy: EvaluationPolicy
+    budgets: Budgets
+    seed_sources: list[dict[str, str]] = Field(default_factory=list)      # {source_id, citation, text}
+    created_at: datetime
+    created_by: str
+
+
+EventKind = Literal["RUN_STARTED", "RUN_STOPPED", "ITERATION_STARTED", "ITERATION_INTERRUPTED", "ITERATION_FINISHED",
+                    "BASE_SELECTED"]
+
+
+class CampaignEvent(Record):
+    event_id: str
+    campaign_id: str
+    kind: EventKind
+    iteration: int | None = None
+    at: datetime
+    detail: dict[str, Any] = Field(default_factory=dict)
+    origin: C.Origin
+
+
+class ModelCallRecord(Record):
+    """One provider call (or refusal to call) by a loop role. The output is kept so a restart never repeats a call."""
+
+    call_id: str
+    campaign_id: str
+    iteration: int
+    role: str
+    attempt: int
+    provider: str
+    model: str | None
+    status: str                               # OK | MOCK | UNAVAILABLE | REFUSED | BUDGET_EXHAUSTED
+    input_digest: str                         # sha256 of the exact prompt text
+    packet_id: str | None = None
+    output: dict[str, Any] | None = None
+    input_tokens: int | None = None           # actual provider usage; None = unknown (never estimated here)
+    output_tokens: int | None = None
+    cost_usd: str | None = None
+    usage_known: bool = False
+    flags: list[str] = Field(default_factory=list)
+    at: datetime
+    origin: C.Origin
+
+
+class ExposureRecord(Record):
+    """Which result periods a packet showed to a researcher. Exposure is per market and data origin, not per family."""
+
+    exposure_id: str
+    campaign_id: str
+    packet_id: str
+    market: str
+    origin: C.Origin
+    recipient: str
+    periods: list[list[date]]
+    at: datetime
+
+
+ProposalStatus = Literal["ACCEPTED", "BLOCKED_UNSUPPORTED", "BLOCKED_DATA_UNAVAILABLE", "DUPLICATE", "REJECTED_INVALID",
+                         "NO_PROPOSAL", "PROPOSER_UNAVAILABLE", "NOT_RUN_BUDGET"]
+
+
+class ProposalRecord(Record):
+    proposal_id: str
+    campaign_id: str
+    iteration: int
+    packet_id: str
+    memory_versions: list[str]                # memory entry ids (exact versions) the packet carried
+    proposer: str
+    model_call_ids: list[str]
+    raw: dict[str, Any] | None
+    status: ProposalStatus
+    reasons: list[str] = Field(default_factory=list)
+    cited: list[str] = Field(default_factory=list)
+    kind: Literal["new", "variant", "replication", "retry"] | None = None
+    hypothesis_id: str | None = None
+    family: str | None = None                 # assigned by software from the expression structure, never by the agent
+    structure_key: str | None = None
+    strategy_key: str | None = None
+    parent_hypothesis: str | None = None
+    parent_item: str | None = None
+    variant_of: list[str] = Field(default_factory=list)
+    replication_of: list[str] = Field(default_factory=list)
+    duplicate_of: list[str] = Field(default_factory=list)
+    required_data: list[str] = Field(default_factory=list)
+    data_hash: str | None = None              # the research-period data the proposal was checked against
+    run_config: dict[str, Any] | None = None
+    created_at: datetime
+    origin: C.Origin
+
+
+class ExperimentResult(Record):
+    """What software measured for one experiment, restricted to development and validation results."""
+
+    result_id: str
+    campaign_id: str
+    iteration: int
+    hypothesis_id: str
+    selection_trial_id: str | None
+    trial_ids: list[str]                      # every trial written by this run (variants, errors, the selection)
+    run_attempt: int                          # 1 + earlier interrupted attempts for this hypothesis
+    outcome: Literal["PASSED_CHECKS", "FAILED_CHECKS", "TECHNICAL_ERROR"]
+    gates: list[dict[str, Any]]
+    failed_checks: list[str]
+    metrics: dict[str, float | None]
+    period: list[date] | None
+    oos_period: list[date] | None
+    regimes: dict[str, Any]
+    benchmark: dict[str, Any]
+    sensitivity: list[dict[str, Any]]
+    costs: dict[str, Any]
+    limitations: list[str]
+    technical_errors: list[str]
+    identifiers: dict[str, Any]
+    created_at: datetime
+    origin: C.Origin
+
+
+class CritiqueRecord(Record):
+    critique_id: str
+    campaign_id: str
+    iteration: int
+    result_id: str | None
+    critic: str
+    status: Literal["OK", "MOCK", "CHECKLIST", "UNAVAILABLE", "REJECTED"]
+    input_digest: str
+    concerns: list[str]
+    explanations: list[str]
+    further_tests: list[str]
+    assessment: str
+    flags: list[str] = Field(default_factory=list)
+    rejected: list[dict[str, Any]] = Field(default_factory=list)
+    model_call_ids: list[str] = Field(default_factory=list)
+    created_at: datetime
+    origin: C.Origin
+
+
+# ------------------------------------------------------------------------------------------------- creation
+def default_base_config(origin: C.Origin) -> dict[str, Any]:
+    real = origin == C.Origin.REAL
+    return {"knowledge": "recorded" if real else "available",
+            "allow_rule_origins": ["REAL"] if real else ["FIXTURE", "DEMO"],
+            "n_folds": 4, "min_train": 60, "n_boot": 500, "cost_profile": "owner-flat-egp2"}
+
+
+def create_campaign(store: Store, *, title: str, objective: str, origin: C.Origin, research_end: date | None = None,
+                    final_sessions: int | None = None, base_config: dict[str, Any] | None = None,
+                    gate_spec: REG.GateSpec | None = None, budgets: Budgets | None = None,
+                    seed_sources: list[dict[str, str]] | None = None, created_by: str = "owner",
+                    now: datetime | None = None) -> ResearchCampaign:
+    """Freeze a campaign before its first experiment. Exactly one of ``research_end`` / ``final_sessions``."""
+    from egxlab.research import evidence as EV
+
+    if (research_end is None) == (final_sessions is None):
+        raise ValueError("give exactly one of research_end or final_sessions")
+    cfg = {**default_base_config(origin), **(base_config or {})}
+    unknown = set(cfg) - set(BASE_CONFIG_KEYS)
+    if unknown:
+        raise ValueError(f"base_config keys not allowed: {sorted(unknown)}")
+    cal = market_sessions(store, origins=[origin])
+    if len(cal) < 2:
+        raise ValueError(f"no {origin.value} price bars: a campaign needs stored sessions to freeze its periods")
+    if final_sessions is not None:
+        if not 0 <= final_sessions < len(cal) - 1:
+            raise ValueError("final_sessions must leave at least two research sessions")
+        end = cal[len(cal) - 1 - final_sessions]
+    else:
+        prior = [d for d in cal if d <= research_end]
+        if len(prior) < 2:
+            raise ValueError(f"research_end {research_end} leaves fewer than 2 {origin.value} sessions")
+        end = prior[-1]
+    after = [d for d in cal if d > end]
+    now = now or utcnow()
+    reasons = EV.exposure_reasons(store, MARKET, origin, after[0], after[-1], cal) if after else []
+    kind = "WITHHELD_HISTORY" if after and not reasons else "FORWARD_ONLY"
+    policy = EvaluationPolicy(research_end=end, final_start=after[0] if after else None, final_end=after[-1] if after else None,
+                              final_kind=kind, forward_from=now, exposure_at_freeze=reasons)
+    cid = "cmp_" + content_hash([title, origin.value, end.isoformat(), now.isoformat()])[:16]
+    camp = ResearchCampaign(campaign_id=cid, title=title, objective=objective, origin=origin, base_config=cfg,
+                            gate_spec=gate_spec or REG.GateSpec(gate_spec_id="campaign-default", origin=origin),
+                            policy=policy, budgets=budgets or Budgets(), seed_sources=list(seed_sources or []),
+                            created_at=now, created_by=created_by)
+    with store.tx():
+        store.put(camp, id_field="campaign_id")
+    return camp
+
+
+def campaigns(store: Store) -> list[ResearchCampaign]:
+    return store.query(ResearchCampaign)
+
+
+def _by_campaign(store: Store, cls: type, cid: str) -> list:
+    return store.query(cls, where="json_extract(payload,'$.campaign_id')=?", params=(cid,))
+
+
+def events(store: Store, cid: str) -> list[CampaignEvent]:
+    return sorted(_by_campaign(store, CampaignEvent, cid), key=lambda e: (e.at, e.event_id))
+
+
+def proposals(store: Store, cid: str) -> list[ProposalRecord]:
+    return sorted(_by_campaign(store, ProposalRecord, cid), key=lambda p: p.iteration)
+
+
+def results(store: Store, cid: str) -> list[ExperimentResult]:
+    return sorted(_by_campaign(store, ExperimentResult, cid), key=lambda r: r.iteration)
+
+
+def critiques(store: Store, cid: str) -> list[CritiqueRecord]:
+    return sorted(_by_campaign(store, CritiqueRecord, cid), key=lambda r: r.iteration)
+
+
+def model_calls(store: Store, cid: str) -> list[ModelCallRecord]:
+    return sorted(_by_campaign(store, ModelCallRecord, cid), key=lambda m: (m.iteration, m.role, m.attempt))
+
+
+def append_event(store: Store, camp: ResearchCampaign, kind: EventKind, *, iteration: int | None = None,
+                 detail: dict[str, Any] | None = None, at: datetime | None = None) -> CampaignEvent:
+    at = at or utcnow()
+    ev = CampaignEvent(event_id="cev_" + content_hash([camp.campaign_id, kind, iteration, at.isoformat(), detail or {}])[:20],
+                       campaign_id=camp.campaign_id, kind=kind, iteration=iteration, at=at, detail=detail or {},
+                       origin=camp.origin)
+    with store.tx():
+        store.put(ev, id_field="event_id")
+    return ev
+
+
+# ---------------------------------------------------------------------------------------------- accounting
+def campaign_hypothesis_ids(store: Store, cid: str) -> list[str]:
+    return [p.hypothesis_id for p in proposals(store, cid) if p.hypothesis_id]
+
+
+def campaign_trials(store: Store, cid: str) -> list[C.TrialRecord]:
+    hids = set(campaign_hypothesis_ids(store, cid))
+    if not hids:
+        return []
+    marks = ",".join("?" * len(hids))
+    return store.query(C.TrialRecord, where=f"json_extract(payload,'$.hypothesis_id') IN ({marks})", params=tuple(sorted(hids)))
+
+
+def iteration_state(store: Store, cid: str) -> dict[str, Any]:
+    started: dict[int, datetime] = {}
+    finished: dict[int, CampaignEvent] = {}
+    for e in events(store, cid):
+        if e.kind == "ITERATION_STARTED":
+            started[e.iteration] = e.at
+        elif e.kind == "ITERATION_FINISHED":
+            finished[e.iteration] = e
+    open_its = sorted(set(started) - set(finished))
+    return {"started": sorted(started), "finished": finished, "open": open_its[-1] if open_its else None,
+            "next": (max(started) + 1) if started else 1}
+
+
+def usage(store: Store, camp: ResearchCampaign) -> dict[str, Any]:
+    """Budget usage counted from append-only records (never from a counter a restart could reset)."""
+    cid = camp.campaign_id
+    evs = events(store, cid)
+    runtime = 0.0
+    for e in evs:
+        if e.kind in ("ITERATION_FINISHED", "ITERATION_INTERRUPTED"):
+            runtime += float(e.detail.get("elapsed_s", 0.0))
+    calls = [m for m in model_calls(store, cid) if m.provider != "none"]
+    trials = campaign_trials(store, cid)
+    st = iteration_state(store, cid)
+    return {"proposals": len(proposals(store, cid)), "trials": len(trials), "model_calls": len(calls),
+            "runtime_s": round(runtime, 3), "iterations_started": len(st["started"]),
+            "iterations_finished": len(st["finished"]), "experiments_run": len(results(store, cid)),
+            "trial_statuses": _count(t.status.value for t in trials)}
+
+
+def _count(xs) -> dict[str, int]:
+    out: dict[str, int] = {}
+    for x in xs:
+        out[x] = out.get(x, 0) + 1
+    return out
+
+
+def budget_stop(u: dict[str, Any], b: Budgets) -> str | None:
+    if u["proposals"] >= b.max_proposals:
+        return f"BUDGET_PROPOSALS: {u['proposals']} of {b.max_proposals} proposals used"
+    if u["trials"] >= b.max_trials:
+        return f"BUDGET_TRIALS: {u['trials']} of {b.max_trials} trial attempts used"
+    if u["model_calls"] >= b.max_model_calls:
+        return f"BUDGET_MODEL_CALLS: {u['model_calls']} of {b.max_model_calls} model calls used"
+    if u["runtime_s"] >= b.max_runtime_s:
+        return f"BUDGET_RUNTIME: {u['runtime_s']:.0f} s of {b.max_runtime_s} s used"
+    return None
+
+
+# ------------------------------------------------------------------------------------------ research base
+def select_base(store: Store, camp: ResearchCampaign, memory_id: str, *, by: str, reason: str) -> CampaignEvent:
+    """Choose which earlier experiment the next proposal builds on (a research rollback). This touches only the
+    research lane: approvals, the daily strategy and the ledger are not read or written."""
+    from egxlab.research import memory as MEM
+
+    entry = MEM.get(store, memory_id)
+    if entry is None or entry.campaign_id != camp.campaign_id:
+        raise ValueError(f"memory entry {memory_id} is not part of campaign {camp.campaign_id}")
+    if not reason.strip() or not by.strip():
+        raise ValueError("a base selection needs who and why")
+    return append_event(store, camp, "BASE_SELECTED", detail={"memory_id": memory_id, "entry_key": entry.entry_key,
+                                                             "by": by, "reason": reason})
+
+
+def selected_base(store: Store, cid: str) -> str | None:
+    sel = [e for e in events(store, cid) if e.kind == "BASE_SELECTED"]
+    return sel[-1].detail["entry_key"] if sel else None
+
+
+# ------------------------------------------------------------------------------------------ final period
+NO_PRIOR_KNOWLEDGE_PROVIDERS = frozenset({"none", "fixture", "mock"})
+
+
+def model_knowledge_reasons(store: Store, camp: ResearchCampaign) -> list[str]:
+    """A pretrained model consulted on REAL data may already know the withheld period from its training data. Its
+    training cutoff is not recorded here, so the period cannot be established as unseen (DEMO data is fictional)."""
+    if camp.origin != C.Origin.REAL:
+        return []
+    models = sorted({f"{m.provider}:{m.model}" for m in model_calls(store, camp.campaign_id)
+                     if m.provider not in NO_PRIOR_KNOWLEDGE_PROVIDERS})
+    return [f"MODEL_KNOWLEDGE: {x} was consulted and its training data may include the withheld sessions (training "
+            f"cutoff not recorded)" for x in models]
+
+
+def final_test_status(store: Store, camp: ResearchCampaign) -> dict[str, Any]:
+    """Whether the frozen final period can still be described as untouched. Exposure is checked across every
+    campaign, family name, strategy name and data revision of the same market and origin."""
+    from egxlab.research import evidence as EV
+
+    p = camp.policy
+    fresh = (f"use sessions first recorded after {p.forward_from.isoformat()} (genuinely fresh forward observations)")
+    if p.final_kind == "FORWARD_ONLY":
+        why = p.exposure_at_freeze or (["no stored sessions followed the research period when the campaign was frozen"])
+        return {"status": "FORWARD_ONLY", "untouched": False, "reasons": why, "confirmation": fresh}
+    cal = market_sessions(store, origins=[camp.origin])
+    reasons = EV.exposure_reasons(store, camp.market, camp.origin, p.final_start, p.final_end, cal)
+    reasons += model_knowledge_reasons(store, camp)
+    if not reasons:
+        return {"status": "UNTOUCHED", "untouched": True, "reasons": [],
+                "confirmation": f"the withheld sessions {p.final_start} to {p.final_end}, evaluated once, outside the loop"}
+    unknown_only = all(r.startswith(("UNKNOWN_PROVENANCE", "MODEL_KNOWLEDGE")) for r in reasons)
+    return {"status": "CANNOT_ESTABLISH" if unknown_only else "PREVIOUSLY_EXPOSED", "untouched": False,
+            "reasons": reasons, "confirmation": fresh}
+
+
+__all__ = ["ResearchCampaign", "EvaluationPolicy", "Budgets", "CampaignEvent", "ModelCallRecord", "ExposureRecord",
+           "ProposalRecord", "ExperimentResult", "CritiqueRecord", "create_campaign", "campaigns", "events", "proposals",
+           "results", "critiques", "model_calls", "append_event", "usage", "budget_stop", "iteration_state",
+           "select_base", "selected_base", "final_test_status", "campaign_trials", "POLICY_VERSION"]

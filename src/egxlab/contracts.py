@@ -130,6 +130,8 @@ class HypothesisStatus(str, Enum):
     EVALUATING = "EVALUATING"
     REJECTED = "REJECTED"
     PROMOTION_CANDIDATE = "PROMOTION_CANDIDATE"
+    RESEARCH_CANDIDATE = "RESEARCH_CANDIDATE"   # exploratory loop: passed checks on adaptively reused validation data;
+                                                 # needs fresh confirmation; never a promotion packet or approval
     APPROVED = "APPROVED"
     RETIRED = "RETIRED"
 

@@ -375,10 +375,18 @@ def run_hypothesis(store_ro: Store, writer: Store, hypothesis: C.Hypothesis, *, 
             raise ValueError(f"hypothesis {hid} is {status.value}, not FROZEN")
         expr = expr_from_formula(hypothesis.formula)
         ctx = _Context(store_ro, expr, cfg)
+        calendar = list(ctx.calendar)
+        if cfg.get("research_end"):
+            # a date frozen by a research campaign: sessions after it are never part of this run's research period,
+            # however much data arrives later (a session count would move the boundary as the calendar grows)
+            pinned = date.fromisoformat(str(cfg["research_end"]))
+            calendar = [d for d in calendar if d <= pinned]
+            if len(calendar) < 2:
+                raise ValueError(f"research_end {pinned} leaves fewer than 2 sessions of {origin.value} data")
         if cfg["holdout_sessions"]:
-            research_cal, guard = final_holdout(ctx.calendar, int(cfg["holdout_sessions"]))
+            research_cal, guard = final_holdout(calendar, int(cfg["holdout_sessions"]))
         else:
-            research_cal, guard = list(ctx.calendar), None
+            research_cal, guard = calendar, None
         research_end = research_cal[-1]
         ctx_box.update(data_hash=ctx.data_hash(research_end), rules=ctx.rule_versions(),
                        universe=f"identity.master.universe(LISTED)@rebalance; origin={origin.value}")
@@ -416,6 +424,7 @@ def run_hypothesis(store_ro: Store, writer: Store, hypothesis: C.Hypothesis, *, 
                "formula": hypothesis.formula, "gate_spec": gate_spec.model_dump(mode="json")}
     holdout_log: list[dict[str, Any]] = [{"trial_id": t.trial_id, "trial_number": t.trial_number, "prior": True}
                                          for t in REG.family_trials(writer, fam) if t.used_holdout]
+    used = False                       # set as soon as the guard is read, so an error afterwards is still flagged
     try:
         if not runs:
             raise RuntimeError("no variant ran successfully; nothing to select")
@@ -445,25 +454,44 @@ def run_hypothesis(store_ro: Store, writer: Store, hypothesis: C.Hypothesis, *, 
         m.update(net_mean_ci_low=ci.lower, net_mean_ci_high=ci.upper)
         # DSR with the family's full trial count (incl. errors and this trial) and variance of trial Sharpes
         fam_trials = REG.family_trials(writer, fam)
+        end_iso = research_end.isoformat()
+
+        def within(t: C.TrialRecord) -> bool:
+            # with a pinned research end, a trial whose own window reaches later sessions must not shape this run's
+            # statistics (it would carry information from after the research period)
+            r = (t.split_spec or {}).get("research")
+            return not cfg.get("research_end") or (isinstance(r, (list, tuple)) and len(r) >= 2 and str(r[1]) <= end_iso)
         trial_sr = [t.metrics.get("sharpe") for t in fam_trials if t.metrics.get("sharpe") is not None
-                    and t.config.get("stage") == "variant"]
+                    and t.config.get("stage") == "variant" and within(t)]
         n_trials = len(fam_trials) + 1
+        # an adaptive search (research campaign) also counts its trials outside this family and earlier trials of the
+        # same structure under other names, and takes the spread of trial Sharpes from that whole search; the count only
+        # grows, so renaming a family cannot restore credit
+        sa = cfg.get("search_accounting") or {}
+        extra = int(sa.get("extra_trials", 0))
+        if extra < 0:
+            raise ValueError("search_accounting.extra_trials must be >= 0")
+        trial_sr += [float(x) for x in sa.get("trial_sharpes", []) if x is not None and math.isfinite(float(x))]
+        n_search = n_trials + extra
         var_sr = float(np.var(trial_sr, ddof=1)) if len(trial_sr) > 1 else 0.0
         clean = oos[~np.isnan(oos)]
-        if m["sharpe"] is not None:
-            d = ST.deflated_sharpe_ratio(m["sharpe"], len(clean), n_trials, var_sr, float(sps.skew(clean)),
+        if m["sharpe"] is not None and sa and len(trial_sr) < 2:
+            # fewer than two trial Sharpes: the deflation cannot be estimated, so it is withheld (and the gate fails)
+            # rather than silently reduced to an undeflated probability
+            m.update(dsr=None, dsr_unavailable_few_trials=1.0)
+        elif m["sharpe"] is not None:
+            d = ST.deflated_sharpe_ratio(m["sharpe"], len(clean), n_search, var_sr, float(sps.skew(clean)),
                                          float(sps.kurtosis(clean, fisher=False)))
             m.update(dsr=d.dsr, dsr_sr0=d.sr0, oos_skew=d.skew, oos_kurtosis=d.kurtosis)
         else:
             m["dsr"] = None
-        m.update(n_trials_family=n_trials, var_trial_sharpes=var_sr, n_trial_sharpes=len(trial_sr))
+        m.update(n_trials_family=n_trials, n_trials_search=n_search, var_trial_sharpes=var_sr, n_trial_sharpes=len(trial_sr))
         # cost stress: re-run the selected variants with scaled cost rules
         stress = {g: simulate_variant(ctx, runs[g].params, research_end, float(cfg["cost_stress"])) for g in set(oos_sel)}
         s_oos = pick("ret", stress)
         m["net_mean_2x_cost"] = _finite(np.nanmean(s_oos))
         m["cost_stress_multiplier"] = float(cfg["cost_stress"])
         # final holdout: at most one look; every look is recorded and counted family-wide
-        used = False
         if guard is not None and cfg["evaluate_holdout"]:
             final_g = oos_sel[-1]
             ho_sessions = guard.access("research.runner", f"final holdout of {hid} variant {final_g}")
@@ -492,7 +520,8 @@ def run_hypothesis(store_ro: Store, writer: Store, hypothesis: C.Hypothesis, *, 
         oos_series = pd.Series(oos, index=oos_idx, name="oos_net_return")
         return RunOutcome(hid, fam, trials, sel, sel.metrics, gates, oos_series, holdout_log, notes)
     except Exception as e:  # noqa: BLE001
-        sel = record(sel_cfg, {"kind": "purged_walk_forward", **pit}, C.TrialStatus.ERROR, {}, err(e), st)
+        sel = record(sel_cfg, {"kind": "purged_walk_forward", "research": split_full["research"], **pit}, C.TrialStatus.ERROR,
+                     {}, err(e), st, used)
         return RunOutcome(hid, fam, trials, sel, {}, [], pd.Series(dtype=float), holdout_log,
                           notes + [f"selection ERROR: {e}"])
 

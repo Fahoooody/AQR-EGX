@@ -765,3 +765,98 @@ Found and fixed during browser checks:
 
 A latent issue was noted, not changed: `Store.open_readonly` fails on home paths longer than 260 characters (Windows `\?\` prefix).
 Software verification only; investment validation (part B) remains NOT VALIDATED.
+
+## 2026-10-07: evidence-linked research memory and a bounded exploratory loop (lead: Claude Code desktop, Opus; 2 bounded workers)
+
+**Scope.** The owner asked for an explicit exploratory research mode. The lab should:
+- remember experiments;
+- retrieve permitted evidence;
+- propose, test and critique;
+- keep the complete record;
+- keep final evaluation separate.
+
+"Self-improvement" is treated as a hypothesis, not a claim. Design and claims are in
+`docs/decisions/DR-007-research-memory-and-loop.md`. The collectors, the scheduled task and the DeepSeek package were
+not touched.
+
+**Capabilities inspected.**
+- **Skills:** `superpowers:test-driven-development` and `verification-before-completion` were applied (failing runner
+  tests first; mutation checks); `dataviz` was not needed (no new chart).
+- **Plugins and connectors:** design and engineering plugins need authorisation and were not needed. No vector database
+  or new dependency.
+
+### Workers (explicit model; spawn depth 1; exclusive files)
+
+| Worker | Model | Task | Result |
+|---|---|---|---|
+| Research findings view | `sonnet` | `ui/views/research.py` (new "Research findings" section), `tests/unit/test_ui_research_findings.py` | 41 UI tests passed at hand-back; the lead later switched the metrics grid to a markdown table, which wraps on phones |
+| Independent review | `opus` (read-only, `ecc:python-reviewer`) | Leakage boundary, idempotency, statistics and claim accuracy, reproduced with scripts in temporary folders | 12 findings (3 HIGH, 5 MEDIUM, 4 LOW), all fixed, see below |
+
+### What changed (lead)
+
+- **Runner (`research/runner.py`):**
+  - `research_end` pins the research calendar by date;
+  - `search_accounting` adds related trials to the deflated Sharpe count and supplies trial Sharpes from the whole
+    eligible search. With fewer than two, the deflation is withheld;
+  - variant Sharpes from windows after the research end are excluded;
+  - **bug fixed:** a selection trial that failed after reading the holdout was recorded with `used_holdout=False`.
+- **New modules:**
+  - `research/campaign.py`: frozen policy, budgets, the loop's records, final-test status;
+  - `research/evidence.py`: allowlisted packets, eligibility from actual periods, exposure, canonical identity;
+  - `research/memory.py`: versioned, hash-chained, fully re-derivable entries;
+  - `research/regimes.py` (`mkt-trend-60/1`), `research/loop.py`, `research/findings.py`;
+  - `agents/research_fixtures.py`: a deterministic offline provider.
+- **Agents (`agents/roles.py`):**
+  - exploratory `propose_from_packet`;
+  - `critique_experiment`, with exact number matching and no approval field;
+  - the source-only `propose_hypotheses` is unchanged.
+- **Elsewhere:**
+  - `contracts.HypothesisStatus.RESEARCH_CANDIDATE`;
+  - `ops/backup.checkpoint` records the memory chain head;
+  - CLI `egxlab explore {create,run,status,memory,select,correct,verify,demo}`;
+  - the Research page shows "Research findings".
+
+### Verification
+
+```
+uv run pytest -o addopts="" -q tests/invariants/test_research_memory_loop.py tests/invariants/test_research_review_regressions.py \
+  tests/invariants/test_research_runner_boundary.py tests/unit/test_cli_explore.py tests/unit/test_ui_research_findings.py
+                                     -> 21 + 10 + 4 + 2 + 27 passed
+uv run pytest -o addopts="" -q       -> 681 passed, 1 skipped (9 min 3 s; the skip is the symlink-privilege test)
+mutation checks (scratch scripts): 14 boundary guards and 15 review fixes, each undone in turn -> every one caught
+                                   (3 guards were first missed; tests were added until they were caught)
+egxlab --mode demo explore demo / run --iterations 2 / status / verify   (isolated copy of the demo home)
+  -> 1. 20-session momentum, 2. volatility-scaled (builds on 1), 3. 60-session (builds on 2): all FAILED the interval and
+     deflated Sharpe checks
+  -> 4. a trend filter suggested by the regime observation: BLOCKED_UNSUPPORTED (no conditional operator; not substituted)
+  -> 5. NO_PROPOSAL, stop NO_DEFENSIBLE_EXPERIMENT
+  -> final test FORWARD_ONLY: an earlier `research run` in that home had covered the later sessions; memory verify: no problems
+browser (headless Edge, 1440 px light and dark, 390 px): Research findings readable; phone metrics table fixed to wrap
+screenshots: docs/screenshots/ui_research_findings_{desktop,blocked_desktop,phone,dark}.png
+```
+
+Findings of the independent review, each fixed and each with a regression in
+`tests/invariants/test_research_review_regressions.py`:
+
+| # | Severity | Defect | Fix |
+|---|---|---|---|
+| 1 | HIGH | Re-proposing a configuration that had ended in a technical error raised `IdempotencyConflict` on every resume, wedging the campaign | One hypothesis per iteration. A same-code repeat is `DUPLICATE`; another code revision is a `retry`. An unexpected error ends its iteration (`LOOP_ERROR`) |
+| 2 | HIGH | One-variant experiments got no deflation (zero spread of trial Sharpes) | Spread taken from the eligible search; withheld (check fails) below two Sharpes |
+| 3 | HIGH | The critic's loose absolute number tolerance let invented small returns pass | `exact_numbers`: equality at the written precision |
+| 4 | MEDIUM | Duplicates bypassed via `horizon_sessions`, `0` vs `0.0`, numeric strings | Typed canonical identity without the descriptive horizon; typed parameters required |
+| 5 | MEDIUM | Trial budget exceeded (repeated grid entries; retries) | Deduplicated grid; budget re-checked before every run |
+| 6 | MEDIUM | A forged version could change outcome, trials or knowledge bound unnoticed | `check_entry` re-derives every measured field; retrieval skips failures |
+| 7 | MEDIUM | The DSR spread depended on sessions after the research end | Variant Sharpes limited to windows on or before it |
+| 8 | MEDIUM | A model's prior knowledge of the withheld period was ignored | REAL campaigns that consulted a real model report `CANNOT_ESTABLISH` |
+| 9 | LOW | A malformed legacy formula stopped packet building | Excluded as `unrepresentable` |
+| 10 | LOW | `holdout_*` metrics without the flag counted as clean | Treated as a holdout read |
+| 11 | LOW | A conflict could lose its counterpart at the packet limit | Counterpart pulled in, else marked "not shown" |
+| 12 | LOW | A budget stop could leave an iteration without memory | `NOT_RUN` entry written |
+
+**Usage.** Model usage in this milestone: no live provider calls (fixture provider only; usage recorded as unknown).
+Development workers, as reported by the harness:
+- the Sonnet UI worker used about 178k tokens, 69 tool uses and about 10 minutes;
+- the Opus reviewer used about 223k tokens, 32 tool uses and about 14 minutes.
+
+The lead's own usage is not itemised. Software verification only; investment validation (part B) remains NOT VALIDATED, and
+"self-improvement" is untested.

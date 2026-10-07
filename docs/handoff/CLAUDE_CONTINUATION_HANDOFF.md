@@ -43,6 +43,7 @@ note `docs/handoff/history/WIP_2026-10-06.md`. Where they disagree with this fil
 | Basis determination | Event-specific evidence only (5/5 events fit as-traded under a residual-bounded heuristic); every series price_basis UNKNOWN; basis_status EVENT_CONSISTENT (COMI, INFI, ARAB) / ROUTE_INFERRED / CONTRADICTED; Yahoo INCONSISTENT | `config/basis_determinations.json` (v2026-10-06.3) |
 | Usage matrix | Capture, parse, close-only research, OHLC, execution and recommendation per security and series | `staging/matrix.py`, `egxlab staging matrix` |
 | Research profile | Descriptive only. Dated returns (anchor, end, sessions spanned). Both endpoints are checked against the calendar first: OFF_CALENDAR / CALENDAR_UNCERTAIN returns are flagged (`calendar_flags`) and kept out of segments and annualisation; masks are a separate flag; segments only over consecutive unmasked DAILY returns. Gaps are unresolved; `calendar_status` is derived from the verification and coverage of the period; full-period figures are withheld when masked; close × volume is labelled a proxy | `scripts/research/close_only_profile.py`, profile tests in `tests/unit/test_collection_adapter.py` |
+| Research memory and bounded exploratory loop (2026-10-07, DR-007) | Frozen campaigns (research end by date, final period, gates, budgets). Typed, allowlisted evidence packets built by software: no holdout runs, nothing past the research end, no unknown provenance, no judge, approval or status text; exposure tracked by session dates across campaigns and names. Hash-chained, versioned memory: observation, untested interpretation and next step kept apart; corrections append. Loop: retrieve → propose → validate and freeze (restricted interface, data coverage, duplicates and replications, trial budget) → existing runner and gates → critique (allowlisted view, cannot override) → memory → stop/continue. Restart-idempotent, budgets counted from records. Never approves, reads a final period or trades. Fixture provider for offline use; "Research findings" on the Research page | `src/egxlab/research/{campaign,evidence,memory,loop,regimes,findings}.py`, `agents/research_fixtures.py`, `egxlab explore`, `tests/invariants/test_research_memory_loop.py` |
 | Dashboard (redesigned 2026-10-07) | Five pages for a non-specialist (Overview, Stock details, Portfolio, Research, Data & system); stored values only; unavailable shown as unavailable; plain-language reasons; recording is not ordering (same idempotent actions); risk profiles read-only; light/dark; desktop and phone; screenshots `docs/screenshots/ui_*.png` | `src/egxlab/ui/`, `docs/DASHBOARD.md`, `tests/unit/test_ui_*.py` |
 | Session evidence | Two market-watch snapshots of one Cairo day, read from re-hashed raw pages (rows.csv cross-checked both ways). Schema `/2`: prerequisites (valid writeTimes, a positive price chain, a trade count) or INSUFFICIENT_EVIDENCE; METADATA_ONLY for a timestamp or label refresh; fresh activity needs a changed activity field; `changed_fields` recorded. The verdict answers session activity, with anomalies listed apart; membership is an observed source set, and absence is never a delisting. Schema `/3` adds numerical domains (only changes between valid values count as `activity_changes`) and the full writer chronology against each record's raw-page observation time (ASSUMED Cairo timezone recorded, no clock tolerance; CHRONOLOGY_CONTRADICTED or unverifiable withholds the claim). Always PROVISIONAL. The public summary has counts and ISINs only | `scripts/research/snapshot_session_evidence.py`, `tests/unit/test_snapshot_session_evidence.py` (10) |
 
@@ -131,6 +132,16 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
   - **Real replay:** unchanged at 220 of 221, with 0 invalid values and 0 contradicted chronologies
     (`docs/evidence/session_evidence_2026-10-06_v3.json`). The `/1` and `/2` outputs are kept.
 
+- **Research memory and exploratory loop (2026-10-07, DR-007).** The full suite is 681 passed and 1 skipped.
+  - **New tests:** 64 (loop 21, review regressions 10, runner boundary 4, CLI 2, Research findings UI 27).
+  - **Mutation checks:** every boundary guard and review fix was undone in turn and caught.
+  - **Independent review:** a read-only Opus review found 12 defects (3 HIGH); all are fixed with regressions.
+  - **Demo, on an isolated demo home copy:** three connected experiments, all failing their checks; then a trend
+    filter the interface cannot express, recorded as blocked; then "no defensible experiment". Memory verify is
+    clean.
+  - **Screenshots:** `docs/screenshots/ui_research_findings_*.png`.
+  - **Validation:** this is software verification only. "Self-improvement" and part B stay NOT VALIDATED.
+
 ## 5. Open items, in order
 
 1. **Data admission.** All 222 ISINs are blocked for recommendations.
@@ -176,6 +187,13 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
 4. **Corporate actions.** Only unverified provider events exist. An official disclosure feed, or the owner's broker statements,
    would allow more series to be tested.
 5. **Investment validation (part B).** A forward paper record and real-data research, only after admission passes.
+   - **Exploratory loop on real data:** blocked until REAL execution-eligible price bars exist (`explore create` refuses
+     without them; `run` stops at its prerequisites).
+   - **No automated final confirmation:** the loop has no final-confirmation step. A candidate that passes its checks on
+     reused validation data is a `RESEARCH_CANDIDATE` only; confirming it needs sessions first recorded after its
+     campaign was frozen.
+   - **Owner decision before AI:** any AI provider for the researcher or critic is the owner's choice (`--proposer ai`
+     uses the configured provider and budgets).
 6. **Bounded history refresh: implemented and offline-tested; awaits its first scheduled operational check** (integration doc
    section 18).
    - **What was built.** In the collector package, `collect --source egx --refresh --symbols COMI.CA INFI.CA ARAB.CA --limit 3`
@@ -227,3 +245,35 @@ git fetch origin claude/egx-quant-lab-build-xrej1s; git status; git log --onelin
 uv sync --frozen --extra research
 uv run pytest -o addopts="" -q tests/invariants/test_fee_profiles.py tests/unit/test_admission_evidence.py   # quick sanity
 ```
+
+## 8. Exploratory research (DR-007): exact usage
+
+Use a demo home, or any home with REAL execution-eligible price bars. Real mode refuses today.
+
+```
+uv run egxlab --mode demo --home <demo home> explore demo                 # new labelled DEMO campaign + 3 iterations
+uv run egxlab --mode demo --home <demo home> explore status               # budgets, stop reasons, final-test status
+uv run egxlab --mode demo --home <demo home> explore run --campaign <cmp_id> --iterations 2
+uv run egxlab --mode demo --home <demo home> explore memory --campaign <cmp_id> [--json]
+uv run egxlab --mode demo --home <demo home> explore select --campaign <cmp_id> --memory-id <mem_id> --by Owner --reason "..."
+uv run egxlab --mode demo --home <demo home> explore correct --memory-id <mem_id> --by Owner --reason "..." --concern "..."
+uv run egxlab --mode demo --home <demo home> explore verify               # memory chain; exit 1 on any problem
+uv run egxlab explore create --title "..." --final-sessions 60 [--research-end YYYY-MM-DD] [--max-proposals N]
+    [--max-trials N] [--max-model-calls N] [--max-runtime S] [--max-variants N] [--iterations-per-run N]
+    [--source "id|citation|text"] [--base-config '{"n_folds":4,"min_train":60}']
+```
+
+**Defaults.**
+- `--proposer fixture`: deterministic offline rules, labelled mock, usage recorded as unknown.
+- `--critic checklist`: software only, no model calls.
+
+**Options.**
+- `--proposer ai` and `--critic ai`: use the configured provider under its ceilings.
+
+**Recording.** Each campaign's records are `docs` rows of these kinds:
+- `ResearchCampaign`, `CampaignEvent`, `EvidencePacket`, `ExposureRecord`;
+- `ProposalRecord`, `ModelCallRecord`, `ExperimentResult`, `CritiqueRecord`;
+- `ResearchMemoryEntry`;
+- plus the usual `Hypothesis` and `TrialRecord` records.
+
+`egxlab backup` checkpoints also record the memory chain head.
