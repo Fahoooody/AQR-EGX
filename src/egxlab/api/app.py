@@ -90,9 +90,9 @@ def _ok(model: Any) -> Response:
 
 
 def create_app(settings: Settings, *, port: int, token: str | None = None, collector_root: Path | None = None,
-               staging_home: Path | None = None, dist: Path | None = None) -> Starlette:
+               staging_home: Path | None = None, bridge_home: Path | None = None, dist: Path | None = None) -> Starlette:
     svc = ReadService(settings)
-    staging = StagingService(svc, staging_home)
+    staging = StagingService(svc, staging_home, bridge_home)
     token = token or secrets.token_urlsafe(32)
     allowed_origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
     dist = dist or DIST
@@ -374,6 +374,7 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         R("/api/v1/staging/summary", read(lambda r: staging.summary())),
         R("/api/v1/staging/series", read(lambda r: staging.series_list())),
         R("/api/v1/staging/series/{series_id}", read(lambda r: staging.series(r.path_params["series_id"]))),
+        R("/api/v1/staging/bridge", read(lambda r: staging.bridge())),
         R("/api/v1/library", read(library)),
         R("/api/v1/library/ask", read(library_ask)),
         R("/api/v1/layouts/{name}", read(layout_get), methods=["GET"]),

@@ -33,6 +33,11 @@ describe("address bar state", () => {
     expect(st).toEqual({ view: "overview" });
     expect(toSearch(st)).not.toContain("token");
   });
+  it("round-trips the terminal workspace, the simple-view switch and a staged series", () => {
+    const st = { view: "overview" as const, ws: "data" as const, series: "stg:expansion:COMI", ui: "simple" as const };
+    expect(parseUrl(toSearch(st))).toEqual(st);
+    expect(parseUrl("?ws=bogus&ui=fancy")).toEqual({ view: "overview" });
+  });
 });
 
 describe("search", () => {

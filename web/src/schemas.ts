@@ -208,12 +208,31 @@ export const StagingSummary = z.object({
   rejected: z.array(z.object({ symbol: z.string().nullable(), code: z.string(), detail: z.string(), isin: z.string().nullable() })),
   first_session: day.nullable(), last_session: day.nullable(), decision: z.record(z.string(), z.unknown()).nullable(),
   warnings: z.array(z.string()),
+  master: z.record(z.string(), z.unknown()).nullable().default(null),
+  identity_notes: z.array(z.record(z.string(), z.unknown())).default([]),
+  unresolved: z.record(z.string(), z.unknown()).default({}),
+  uses: z.array(z.object({
+    use: z.string(), label: z.string(), decision: z.string(), allowed: z.number(), not_allowed: z.number(),
+    not_decided: z.number().optional(), basis: z.string().optional(),
+  })).default([]),
+  context_only: z.array(z.string()).default([]),
 });
 
 export const StagingSeriesRow = z.object({
   series_id: z.string(), symbol: z.string(), isin: z.string().nullable(), currency: z.string().nullable(),
   first_session: day.nullable(), last_session: day.nullable(), n_rows: z.number(), price_basis: z.string(),
   listing_status: z.string().nullable(),
+  name_en: z.string().nullable().default(null), name_ar: z.string().nullable().default(null),
+  identity_flag: z.string().nullable().default(null),
+});
+
+export const UseDecision = z.object({
+  use: z.string(), label: z.string(), decision: z.string(), recorded: z.string().nullable().optional(),
+  reasons: z.array(z.string()),
+});
+
+export const BridgeStatus = z.object({
+  available: z.boolean(), reason: z.string().nullable(), status: z.record(z.string(), z.unknown()).nullable(),
 });
 
 export const StagingSeries = z.object({
@@ -224,6 +243,11 @@ export const StagingSeries = z.object({
   provider_events: z.array(z.record(z.string(), z.unknown())), notes: z.array(z.string()),
   issues: z.array(z.record(z.string(), z.unknown())), identity: z.record(z.string(), z.unknown()),
   provider_instrument_type: z.string().nullable(), warnings: z.array(z.string()),
+  names: z.record(z.string(), z.unknown()).nullable().default(null),
+  identity_notes: z.array(z.record(z.string(), z.unknown())).default([]),
+  selection: z.record(z.string(), z.unknown()).nullable().default(null),
+  uses: z.array(UseDecision).default([]),
+  display_blocked: z.string().nullable().default(null),
 });
 
 const Assistant = z.object({ available: z.boolean(), reason: z.string() });

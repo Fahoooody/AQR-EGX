@@ -69,11 +69,21 @@ export function agree(n: number, one: string, many: string): string {
 export const VIEWS = ["overview", "stock", "portfolio", "research", "system", "workspace"] as const;
 export type View = (typeof VIEWS)[number];
 
+/** Terminal workspaces (the desktop default). ``view`` still selects the page in the simple interface. */
+export const WORKSPACES = ["market", "company", "portfolio", "research", "data"] as const;
+export type WorkspaceId = (typeof WORKSPACES)[number];
+
 export interface UrlState {
   view: View;
   report?: string;
   stock?: string;
   horizon?: number;
+  /** The terminal workspace tab. */
+  ws?: WorkspaceId;
+  /** A research-only staged series (real mode); kept apart from ``stock``, which is always a report security. */
+  series?: string;
+  /** "simple" shows the five plain pages instead of the terminal. */
+  ui?: "simple";
 }
 
 const ID = /^[A-Za-z0-9._:-]{1,80}$/;
@@ -89,6 +99,11 @@ export function parseUrl(search: string): UrlState {
   if (s && ID.test(s)) st.stock = s;
   const h = Number(q.get("h"));
   if (Number.isInteger(h) && h > 0 && h <= 500) st.horizon = h;
+  const ws = q.get("ws");
+  if ((WORKSPACES as readonly string[]).includes(ws ?? "")) st.ws = ws as WorkspaceId;
+  const se = q.get("series");
+  if (se && ID.test(se)) st.series = se;
+  if (q.get("ui") === "simple") st.ui = "simple";
   return st;
 }
 
@@ -98,6 +113,9 @@ export function toSearch(st: UrlState): string {
   if (st.report) q.set("report", st.report);
   if (st.stock) q.set("stock", st.stock);
   if (st.horizon) q.set("h", String(st.horizon));
+  if (st.ws) q.set("ws", st.ws);
+  if (st.series) q.set("series", st.series);
+  if (st.ui) q.set("ui", st.ui);
   return `?${q.toString()}`;
 }
 

@@ -25,11 +25,39 @@ WARNINGS = [
     "The security list is today's listing snapshot, not a point-in-time history of what was listed.",
 ]
 
+CONTEXT_ONLY = [
+    "Macro annual values (World Bank) are context for reading, not point-in-time features for any test or decision.",
+    "The single FX reference snapshot is one dated rate, not an FX history; it converts nothing in this application.",
+    "Index levels are not company prices; no index level is staged as a security history here.",
+]
+
+# Uses the application never serves from staged histories, whatever the package or a gate says: the review home is a
+# separate database that the report, forecast, risk, portfolio and recommendation code never opens.
+NEVER = [
+    ("returns_and_rankings", "Returns, rankings and screens", "Staged closes never feed returns or rankings: the price "
+     "basis is UNKNOWN and the review home is not read by any calculation."),
+    ("forecasts", "Forecasts", "Forecast models read only admitted prices of the configured home, never the review home."),
+    ("risk", "Risk measures", "Volatility, downside and liquidity measures read only admitted prices, never staged closes."),
+    ("portfolio_values", "Portfolio values", "Holdings are valued only with admitted report prices."),
+    ("orders", "Orders and execution", "This program never places orders; staged closes are not tradable fills."),
+    ("execution_backtest", "Execution backtest", "Strategy tests read only admitted prices of the configured home; a staged "
+     "close with an UNKNOWN basis is never a backtest input, whatever a review file records."),
+    ("recommendation", "Recommendations", "Recommendations come only from the daily report's admitted data; a staged "
+     "history is never a recommendation input, whatever a review file records."),
+]
+
+# Research uses decided by the review home's own gates (``staging review-expansion``), in display order.
+DECIDED = [("research_close_only", "Close-only research", {"SUITABLE_LIMITED"}),
+           ("research_ohlc", "OHLC research and candles", set())]
+STALE = ("The review decision was recorded for an earlier import of this series (its sessions differ); run "
+         "`staging review-expansion` again.")
+
 
 class StagingService:
-    def __init__(self, svc: ReadService, review_home: Path | None):
+    def __init__(self, svc: ReadService, review_home: Path | None, bridge_home: Path | None = None):
         self.svc = svc
         self.home = Path(review_home) if review_home else None
+        self.bridge_home = Path(bridge_home) if bridge_home else None
 
     def _check(self) -> Path:
         if self.svc.mode != "real":
@@ -49,19 +77,97 @@ class StagingService:
         finally:
             s.close()
 
-    def _decision(self) -> dict[str, Any] | None:
+    def _decision_doc(self) -> dict[str, Any] | None:
         d = self.home / "decisions" if self.home else None
         if not d or not d.is_dir():
             return None
         best = None
         for p in d.glob("expansion_review_*.json"):
             try:
-                dec = json.loads(p.read_text(encoding="utf-8"))["decision"]
+                doc = json.loads(p.read_text(encoding="utf-8"))
+                dec = doc["decision"]
             except (OSError, ValueError, KeyError):
                 continue
-            if best is None or str(dec.get("decided_at")) > str(best.get("decided_at")):   # by recorded time, not name
-                best = dec
+            if best is None or str(dec.get("decided_at")) > str(best["decision"].get("decided_at")):   # by recorded time
+                best = doc
         return best
+
+    def _decision(self) -> dict[str, Any] | None:
+        doc = self._decision_doc()
+        return doc["decision"] if doc else None
+
+    def _decision_rows(self) -> dict[str, dict[str, Any]]:
+        doc = self._decision_doc()
+        return {r["series_id"]: r for r in (doc or {}).get("rows") or [] if isinstance(r, dict) and r.get("series_id")}
+
+    def _master(self) -> dict[str, Any] | None:
+        from egxlab.staging.expansion_master import load_master
+
+        return load_master(self.home)
+
+    @staticmethod
+    def _conflict(entry: dict[str, Any] | None, currency: str | None, provider_type: str | None = None) -> str | None:
+        """Why the dated line must be withheld: the provider reports an index level (never shown as a company price), or
+        the master contradicts the staged series' currency."""
+        if (provider_type or "").upper() == "INDEX":
+            return ("The provider reports this series as an index level, not a company's share price, so it is not drawn "
+                    "as one.")
+        if entry and entry.get("currency_code") and currency and entry["currency_code"] != currency:
+            return (f"Currency conflict: the staged series is in {currency} but the security master records "
+                    f"{entry['currency_code']} for this ISIN. Nothing is drawn until the conflict is resolved.")
+        return None
+
+    @staticmethod
+    def _flag(master: dict[str, Any] | None, isin: str | None) -> str | None:
+        from egxlab.staging.expansion_master import identity_notes
+
+        notes = identity_notes(master, isin)
+        if not notes:
+            return None
+        if any(n.get("kind") == "conflict" for n in notes):           # a conflict is never hidden behind a relationship
+            return "Unresolved identity conflict in the security master"
+        n = notes[0]
+        others = [t for t in (n.get("tickers") or []) if t]
+        return f"Same name as {', '.join(others)}: a different ISIN, kept separate (not merged)"
+
+    @staticmethod
+    def _current(row: dict[str, Any] | None, series: dict[str, Any]) -> bool:
+        """A review decision applies only to the import it was made for (same number of sessions and last session)."""
+        return row is not None and row.get("n_rows") == series.get("n_rows") and \
+            str(row.get("last_session") or "")[:10] == str(series.get("last_session") or "")[:10]
+
+    def _uses(self, row: dict[str, Any] | None, blocked: str | None, series: dict[str, Any]) -> list[dict[str, Any]]:
+        out = [{"use": "descriptive_display", "label": "Dated chart of reported closes (research-only view)",
+                "decision": "BLOCKED" if blocked else "ALLOWED_LABELLED", "recorded": None,
+                "reasons": [blocked] if blocked else ["Shown only as dated historical reported closes with source, currency, "
+                                                      "coverage and an UNKNOWN price-basis warning."]}]
+        current = self._current(row, series)
+        for key, label, ok in DECIDED:
+            val = (row or {}).get(key)
+            if row is None or not current:
+                why = "No review decision is recorded for this series (run `staging review-expansion`)." if row is None else STALE
+                out.append({"use": key, "label": label, "decision": "NOT_DECIDED", "recorded": val, "reasons": [why]})
+                continue
+            out.append({"use": key, "label": label, "decision": "ALLOWED_LIMITED" if val in ok else "NOT_ALLOWED",
+                        "recorded": val, "reasons": list(((row.get("reasons") or {}).get(key)) or [])})
+        out += [{"use": k, "label": label, "decision": "NEVER", "recorded": (row or {}).get(k) if current else None,
+                 "reasons": [why]} for k, label, why in NEVER]
+        return out
+
+    def bridge(self) -> A.Envelope[A.BridgeStatus]:
+        """The offline collector bridge's status, read only (no import is started from here)."""
+        if self.svc.mode != "real":
+            raise NotFound("The collector bridge holds real research data, so it is not offered in demo mode.")
+        if self.bridge_home is None:
+            data = A.BridgeStatus(available=False, reason="No bridge home is configured (start the app with --bridge-home).",
+                                  status=None)
+        else:
+            from egxlab.staging.collector_bridge import status
+
+            st = status(self.bridge_home)
+            data = A.BridgeStatus(available=st.get("state") != "NO_BRIDGE_HOME",
+                                  reason=None if st.get("state") != "NO_BRIDGE_HOME" else st.get("note"), status=st)
+        return A.Envelope[A.BridgeStatus](meta=self.svc.meta("STAGING_DESCRIPTIVE", notes=WARNINGS[:1]), data=data)
 
     def summary(self) -> A.Envelope[A.StagingSummary]:
         from egxlab.staging.expansion import ADAPTER_VERSION, SOURCE
@@ -72,11 +178,62 @@ class StagingService:
                                                     "'EXPANSION_%' ORDER BY kind")]
             span = s.conn.execute("SELECT MIN(first_session), MAX(last_session) FROM staged_series WHERE source=?",
                                   (SOURCE,)).fetchone()
+            listed = [dict(r) for r in s.conn.execute(
+                "SELECT series_id, source_symbol, isin, currency, payload, n_rows, last_session FROM staged_series "
+                "WHERE source=?", (SOURCE,))]
         rejected = [{"symbol": json.loads(r["evidence"]).get("symbol"), "code": r["kind"].removeprefix("EXPANSION_"),
                      "detail": r["detail"], "isin": r["isin"]} for r in rej]
-        data = A.StagingSummary(home_name=self.home.name if self.home else "", adapter=ADAPTER_VERSION, series=n,
-                                rejected=rejected, first_session=_date(span[0]), last_session=_date(span[1]),
-                                decision=self._decision(), warnings=WARNINGS)
+        master = self._master()
+        secs = (master or {}).get("securities") or {}
+        rows = self._decision_rows()
+        no_entry, ccy, kind, index_levels = [], [], [], []
+        for r in listed:
+            e = secs.get(r["isin"] or "")
+            if master and not e:
+                no_entry.append(r["source_symbol"])
+            reported = ((json.loads(r["payload"]).get("provenance") or {}).get("instrument_type_reported_by_provider"))
+            if (reported or "").upper() == "INDEX":
+                index_levels.append(r["source_symbol"])
+            elif self._conflict(e, r["currency"]):
+                ccy.append(r["source_symbol"])
+            if e and reported and e.get("instrument_type") and reported.upper() not in ("EQUITY",) and e["instrument_type"] == "equity":
+                kind.append({"symbol": r["source_symbol"], "provider_says": reported, "master_says": e["instrument_type"]})
+        blocked = len(ccy) + len(index_levels)
+        uses = [{"use": "descriptive_display", "label": "Dated chart of reported closes (research-only view)",
+                 "allowed": n - blocked, "not_allowed": blocked,
+                 "decision": "ALLOWED_LABELLED" if n - blocked > 0 else "BLOCKED"}]
+        current = {r["series_id"]: rows[r["series_id"]] for r in listed
+                   if self._current(rows.get(r["series_id"]), r)}
+        undecided = n - len(current)
+        for key, label, ok in DECIDED:
+            got = sum(1 for row in current.values() if row.get(key) in ok)
+            uses.append({"use": key, "label": label, "allowed": got, "not_allowed": n - got - undecided,
+                         "not_decided": undecided,
+                         "decision": "ALLOWED_LIMITED" if got else ("NOT_DECIDED" if undecided == n else "NOT_ALLOWED")})
+        uses += [{"use": k, "label": label, "allowed": 0, "not_allowed": n, "decision": "NEVER", "basis": why}
+                 for k, label, why in NEVER]
+        notes = ([{"kind": r.get("kind"), "tickers": r.get("tickers"), "isins": r.get("isins"),
+                   "currencies": r.get("currency_short_codes"), "reading": r.get("reading"), "merged": False}
+                  for r in (master or {}).get("relationships") or []]
+                 + [{"kind": "conflict", "detail": c, "merged": False} for c in (master or {}).get("conflicts") or []])
+        data = A.StagingSummary(
+            home_name=self.home.name if self.home else "", adapter=ADAPTER_VERSION, series=n, rejected=rejected,
+            first_session=_date(span[0]), last_session=_date(span[1]), decision=self._decision(), warnings=WARNINGS,
+            master=None if master is None else {
+                "verified": True, "master_version": master.get("master_version"), "manifest_sha256": master.get("manifest_sha256"),
+                "files": master.get("files"), "securities": len(secs), "limitations": master.get("limitations"),
+                "content_sha256": master.get("content_sha256")},
+            identity_notes=notes,
+            unresolved={"names_document": "verified" if master else "absent (run `staging import-expansion-master`)",
+                        "series_without_master_entry": no_entry, "currency_conflicts": ccy,
+                        "index_levels_withheld": index_levels,
+                        "provider_type_disagreements": kind,
+                        "not_established": ["historical security master (listing/delisting, ticker changes)",
+                                            "verified trading calendar for the staged sessions",
+                                            "adjustment basis of the provider's closes",
+                                            "complete corporate-action events (provider lists are unverified)",
+                                            "reliable open/high/low (not staged)"]},
+            uses=uses, context_only=CONTEXT_ONLY)
         return A.Envelope[A.StagingSummary](meta=self.svc.meta("STAGING_DESCRIPTIVE", notes=WARNINGS[:1]), data=data)
 
     def series_list(self) -> A.Envelope[list[A.StagingSeriesRow]]:
@@ -86,13 +243,18 @@ class StagingService:
             rows = [dict(r) for r in s.conn.execute(
                 "SELECT series_id, source_symbol, isin, currency, first_session, last_session, n_rows, price_basis, payload "
                 "FROM staged_series WHERE source=? ORDER BY source_symbol", (SOURCE,))]
+        master = self._master()
+        secs = (master or {}).get("securities") or {}
         out = []
         for r in rows:
             ident = (json.loads(r["payload"]).get("provenance") or {}).get("identity") or {}
+            e = secs.get(r["isin"] or "") or {}
             out.append(A.StagingSeriesRow(series_id=r["series_id"], symbol=r["source_symbol"], isin=r["isin"],
                                           currency=r["currency"], first_session=_date(r["first_session"]),
                                           last_session=_date(r["last_session"]), n_rows=r["n_rows"],
-                                          price_basis=r["price_basis"], listing_status=ident.get("listing_status")))
+                                          price_basis=r["price_basis"], listing_status=ident.get("listing_status"),
+                                          name_en=e.get("name_en"), name_ar=e.get("name_ar"),
+                                          identity_flag=self._flag(master, r["isin"])))
         return A.Envelope[list[A.StagingSeriesRow]](meta=self.svc.meta("STAGING_DESCRIPTIVE", notes=WARNINGS[:1]), data=out)
 
     def series(self, series_id: str) -> A.Envelope[A.StagingSeries]:
@@ -106,9 +268,17 @@ class StagingService:
             r = dict(r)
             bars = bars_of(s, series_id)
             open_issues = [{"kind": i["kind"], "severity": i["severity"], "detail": i["detail"]} for i in issues(s, r["isin"])]
+            sel = s.conn.execute("SELECT derivation_hash, selected_at, raw_key FROM staged_series_selection WHERE series_id=? "
+                                 "ORDER BY seq DESC LIMIT 1", (series_id,)).fetchone()
+        from egxlab.staging.expansion_master import identity_notes
+
         pay = json.loads(r["payload"])
-        pts = [A.PricePoint(session=date.fromisoformat(b["session"]), close=float(b["close"])) for b in bars
-               if b["close"] not in (None, "")]
+        master = self._master()
+        entry = ((master or {}).get("securities") or {}).get(r["isin"] or "")
+        blocked = self._conflict(entry, r["currency"],
+                                 (pay.get("provenance") or {}).get("instrument_type_reported_by_provider"))
+        pts = [] if blocked else [A.PricePoint(session=date.fromisoformat(b["session"]), close=float(b["close"]))
+                                  for b in bars if b["close"] not in (None, "")]
         prov = pay.get("provenance") or {}
         data = A.StagingSeries(
             series_id=series_id, symbol=r["source_symbol"], isin=r["isin"], currency=r["currency"],
@@ -117,7 +287,10 @@ class StagingService:
             source_url=pay.get("source_url"), observations=prov.get("observations") or [],
             derivation=pay.get("derivation") or {}, provider_events=list(pay.get("provider_actions") or []),
             notes=list(pay.get("notes") or []), issues=open_issues, identity=prov.get("identity") or {},
-            provider_instrument_type=prov.get("instrument_type_reported_by_provider"), warnings=WARNINGS)
+            provider_instrument_type=prov.get("instrument_type_reported_by_provider"), warnings=WARNINGS,
+            names=entry, identity_notes=identity_notes(master, r["isin"]),
+            selection=dict(sel) | {"derivation_index_sha256": prov.get("derivation_index_sha256")} if sel else None,
+            uses=self._uses(self._decision_rows().get(series_id), blocked, r), display_blocked=blocked)
         return A.Envelope[A.StagingSeries](meta=self.svc.meta("STAGING_DESCRIPTIVE", notes=WARNINGS[:1]), data=data)
 
 

@@ -1,9 +1,33 @@
 # The browser interface (`egxlab app`)
 
-EGX Quant Lab now has a browser interface that runs on this PC only. It shows the same stored reports, records and checks as
-the older Streamlit dashboard, with five simple pages (Overview, Stock details, Portfolio, Research, Data & system) and an
-advanced workspace of movable panels. It never places orders and never fetches market data. Design and evidence:
+EGX Quant Lab now has a browser interface that runs on this PC only. It opens as a **terminal** in the style of OpenBB
+Workspace (a dense, dark desktop of movable panels, below). The five simple pages (Overview, Stock details, Portfolio,
+Research, Data & system) stay available from "Simple view". It shows the same stored reports, records and checks as the older
+Streamlit dashboard, never places orders and never fetches market data. Design and evidence:
 `docs/decisions/DR-008-browser-interface.md`; API: `docs/API.md`.
+
+## The terminal (default)
+
+* **Layout.** A narrow rail on the left (workspaces, library/assistant, Simple view), a toolbar on top (search, report,
+  DEMO/REAL, Assistant, light/dark, Simple view), workspace tabs, the panels, and a status bar at the bottom.
+* **Workspaces.** *Daily / Market*: watchlist, price chart, company, daily brief, holdings that need attention, news.
+  *Company*: the linked company, its chart and news. *Portfolio*: holdings and cash as of the report, proposed changes (never
+  executed), your records as they are now, the entry forms, and the recorded value history. *Research*: strategies, gates
+  and approval state, campaigns, the library. *Data*: daily status and blockers, freshness, sources and held-back records,
+  collector runs, health, and in real mode the staged histories, their per-use eligibility and the collector bridge.
+* **Panels.** Drag a panel's tab to move it, dock it beside another or stack it as a tab; drag the gaps to resize; the
+  corner buttons maximize/restore or close it. "Add panel" reopens a closed panel or brings in one from another workspace.
+  "Reset layout" puts the starter layout back and offers "Undo". Each workspace's layout is saved for this home and mode a
+  moment after you change it (opening a workspace saves nothing).
+* **Linked selection.** Picking a row in the watchlist, holdings or search changes the security shown in every panel
+  marked with the blue link chip "1". A research-only staged history is shown with violet chips instead, and never as a
+  report price.
+* **Search.** Press `/` or Ctrl+K. Results are grouped: securities in the report you are viewing, and (real mode) the
+  research-only staged histories with their names and dates.
+* **Assistant.** The right-side dock says whether an assistant is configured (on this PC it is not) and searches the
+  document library; answers are quoted passages with their source, or none. No model is called from the screen.
+* **Narrow screens and phones** show one panel at a time: choose it from the list under the tabs; the workspaces move to a
+  bottom bar. Dark is the default; the sun/moon button switches to the light theme (remembered on this browser).
 
 ## Starting it
 
@@ -13,7 +37,7 @@ advanced workspace of movable panels. It never places orders and never fetches m
 * **Or** run `scripts\egx_app.cmd` (options: `-Mode demo|real`, `-HomeDir <folder>`, `-Port 8765`, `-NoBrowser`,
   `-Rebuild`, `-CheckOnly`).
 * **Or**, in a terminal with a working Python: `egxlab app` (`--mode`, `--home`, `--port`, `--no-browser`,
-  `--collector-root <collector data folder>`, `--staging-home <review home>`).
+  `--collector-root <collector data folder>`, `--staging-home <review home>`, `--bridge-home <collector bridge home>`).
 
 Your browser opens at `http://127.0.0.1:8765/`. If the interface is already running, the launcher opens the existing one
 instead of starting a second copy.
@@ -110,6 +134,22 @@ closing-price histories staged from the expansion package in that separate revie
 source, currency, coverage, lineage and the warning that their adjustment basis is unknown. This program decided, by its own
 checks, that none of them is admitted for recommendations, forecasts, portfolio values or strategy tests. The view is not
 offered in demo mode.
+
+Names come from the package's own security master, verified against its recorded hashes and copied once into the review
+home (read only on the package; running it again changes nothing):
+
+```text
+egxlab --mode real staging import-expansion-master --package <egx_data_expansion folder> --review-home data\review_expansion_v1
+```
+
+Without it the names show as "not available". Same-name securities with different ISINs (VLMR and VLMRA) stay two
+securities. A history whose currency contradicts the master, or that the provider reports as an index level, is not drawn.
+
+**Collector bridge (offline).** `egxlab --mode real staging collector-bridge import --collector-root <egx_collection_v1>
+--dest data\collector_bridge_v1` copies the research collector's recorded observations into a separate integration home
+(reading the collector only; no network; a repeat adds nothing); `... collector-bridge status --dest ...` prints its status.
+Start the interface with `--bridge-home data\collector_bridge_v1` (or `EGXLAB_BRIDGE_HOME`) to see it in the Data workspace.
+It never starts a collection.
 
 ## Fallback: the Streamlit dashboard
 

@@ -6,8 +6,9 @@ import { useEffect, useRef } from "react";
 import type { THorizon } from "./schemas";
 import { day, money, toNumber } from "./lib";
 
-function cssVar(name: string): string {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || "#888";
+/** A theme colour as seen by ``el`` (the terminal re-points the variables on its own root, not on <html>). */
+function cssVar(name: string, el?: Element | null): string {
+  return getComputedStyle(el ?? document.documentElement).getPropertyValue(name).trim() || "#888";
 }
 
 export interface LinePoint {
@@ -15,24 +16,26 @@ export interface LinePoint {
   value: number;
 }
 
-export function DatedLine({ points, label, theme, valueLabel = "Close (EGP)" }: {
-  points: LinePoint[]; label: string; theme: string; valueLabel?: string;
+export function DatedLine({ points, label, theme, valueLabel = "Close (EGP)", height, table = true }: {
+  points: LinePoint[]; label: string; theme: string; valueLabel?: string; height?: number | string; table?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!box.current || !points.length) return;
-    const chart: IChartApi = createChart(box.current, {
+    const el = box.current;
+    const c = (n: string) => cssVar(n, el);
+    const chart: IChartApi = createChart(el, {
       autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: cssVar("--surface") }, textColor: cssVar("--text-2"),
-        fontFamily: cssVar("--font"), attributionLogo: true },
-      grid: { vertLines: { color: cssVar("--border") }, horzLines: { color: cssVar("--border") } },
-      rightPriceScale: { borderColor: cssVar("--border") },
-      timeScale: { borderColor: cssVar("--border"), timeVisible: false },
+      layout: { background: { type: ColorType.Solid, color: c("--surface") }, textColor: c("--text-2"),
+        fontFamily: c("--font"), attributionLogo: true, fontSize: 11 },
+      grid: { vertLines: { color: c("--border") }, horzLines: { color: c("--border") } },
+      rightPriceScale: { borderColor: c("--border") },
+      timeScale: { borderColor: c("--border"), timeVisible: false },
       localization: { priceFormatter: (p: number) => p.toFixed(2) },
       handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
       handleScale: { mouseWheel: false, pinch: true, axisPressedMouseMove: true },
     });
-    const series = chart.addSeries(LineSeries, { color: cssVar("--accent"), lineWidth: 2, priceLineVisible: false });
+    const series = chart.addSeries(LineSeries, { color: c("--accent"), lineWidth: 2, priceLineVisible: false });
     series.setData(points.map((p) => ({ time: p.date, value: p.value })));
     chart.timeScale().fitContent();
     return () => chart.remove();
@@ -41,10 +44,10 @@ export function DatedLine({ points, label, theme, valueLabel = "Close (EGP)" }: 
   const first = points[0]!;
   const last = points[points.length - 1]!;
   return (
-    <figure style={{ margin: 0 }}>
-      <div ref={box} className="chart-box" role="img"
+    <figure style={{ margin: 0, ...(height !== undefined ? { height, display: "flex", flexDirection: "column" } : {}) }}>
+      <div ref={box} className="chart-box" role="img" style={height !== undefined ? { flex: 1, minHeight: 120, height: "auto" } : undefined}
         aria-label={`${label}: ${points.length} dated values from ${day(first.date)} (${first.value.toFixed(2)}) to ${day(last.date)} (${last.value.toFixed(2)}).`} />
-      <details style={{ marginTop: 8 }}>
+      {table ? <details style={{ marginTop: 8 }}>
         <summary>Show these values as a table</summary>
         <div className="inner table-wrap" style={{ maxHeight: 280, overflowY: "auto" }}>
           <table>
@@ -56,7 +59,7 @@ export function DatedLine({ points, label, theme, valueLabel = "Close (EGP)" }: 
             </tbody>
           </table>
         </div>
-      </details>
+      </details> : null}
     </figure>
   );
 }

@@ -110,8 +110,40 @@ the document, and re-marking identical bytes is itself a new version with a reas
 ledger and research views, demo entries labelled DEMO, submission ids bound to one set of values, approval re-checked inside
 the writer, source addresses shown as text, launcher robustness, entry plausibility, integrity flag, bounded caches and
 header handling, staged close validation, report charts as known at issue time, collector real-mode only, small interface
-gaps) are listed with their outcomes in `docs/IMPLEMENTATION_LOG.md`. One part stays open: a SELL beyond the recorded
-holding is not refused yet.
+gaps) are listed with their outcomes in `docs/IMPLEMENTATION_LOG.md`. The part left open then (a SELL beyond the recorded
+holding) was closed on 7 Oct 2026 in `e4ca2c7`: every owner entry is validated against the rebuilt candidate ledger before
+it is committed (`egxlab.ops.entry`).
+
+## Owner correction (7 October 2026): an OpenBB Workspace-style terminal is the default desktop interface
+
+The owner corrected the product requirement: the desktop interface must look and behave like OpenBB Workspace (a dense,
+dark, dockable terminal), not like a set of simple pages. The licensing finding above still stands (the OpenBB application
+itself is not shipped), so the terminal is our own code that reproduces the reference's visual character:
+
+* **What was reused.** Only colour values from `terminalpro/src/styles/tokens.css` (`be00e95`, Apache-2.0), with
+  attribution in `web/src/terminal/terminal.css` and `docs/REUSE_AND_LICENCES.md`. The surface assignment (dark-900 canvas,
+  dark-800 panels, gaps between rounded panels; light: pale-grey canvas, white panels) was measured on OpenBB's own
+  reference images (`onboarding_dark.png`, `templates/equity*.png`). No OpenBB component, licence key, AG Grid/AG Charts
+  Enterprise, Highcharts or TradingView library is used; branding is EGX Quant Lab.
+* **What it is.** `web/src/terminal/`: a compact rail, a global toolbar (search with `/` or Ctrl+K, report selector,
+  DEMO/REAL chip, assistant and theme toggles, Simple view), workspace tabs (Daily/Market, Company, Portfolio, Research,
+  Data), a dockview (MIT) dock per workspace (resize, drag, dock, tab, maximize/restore, close, reopen from Add panel),
+  starter layouts with an undoable reset, a right-side assistant dock (assistant shown as unavailable; library search with
+  citations only) and a status bar. Dark is the default; light is a full theme.
+* **Linked context.** One link group: a selection carries a stable id, ticker, names, currency and report/date, and is
+  either a report snapshot (blue chips) or a research-only staged history (violet chips). The two are exclusive in the
+  address bar (`stock` vs `series`) and every linked panel says which one it shows.
+* **Saved layouts** are per workspace (`term-<workspace>`) through the existing layout API, so they are scoped to the home
+  and the mode. Opening a workspace saves nothing; a change is saved after a short pause; a saved layout naming a panel that
+  no longer exists falls back to the starter layout; an empty workspace offers its starter panels.
+* **Narrow screens** (< 900 px) show one panel at a time with a panel picker and the workspaces in a bottom bar; no
+  horizontal page scroll. The simple pages remain (`?ui=simple`), as does the Streamlit fallback.
+* **Honesty rules unchanged.** Prices are dated close-only lines (no candles), forecasts are ranges per horizon (never a
+  path), abstentions stay abstentions, the owner's EGP 2 per order fee appears only as the stored cost-model label, and
+  nothing on the screen calls a market source, the collector or a model.
+
+Evidence: `docs/evidence/terminal_20261007/` (demo-data screenshots, dark/light/phone) and side-by-side comparisons with
+the reference images kept outside Git in `data/evidence_local/terminal_compare/` (they contain OpenBB's own images).
 
 ## Consequences
 

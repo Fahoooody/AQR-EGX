@@ -391,7 +391,9 @@ def cmd_app(a):
         print("Note: the interface is not built yet (web/dist). The API runs; build the interface with "
               "`npm ci` then `npm run build` in the web folder.", file=sys.stderr)
     staging = a.staging_home or os.environ.get("EGXLAB_STAGING_HOME")
-    app = create_app(st, port=port, collector_root=collector_root, staging_home=Path(staging) if staging else None)
+    bridge = getattr(a, "bridge_home", None) or os.environ.get("EGXLAB_BRIDGE_HOME")
+    app = create_app(st, port=port, collector_root=collector_root, staging_home=Path(staging) if staging else None,
+                     bridge_home=Path(bridge) if bridge else None)
     url = f"http://127.0.0.1:{port}/"
 
     def open_when_ready() -> None:
@@ -482,6 +484,34 @@ def cmd_staging(a):
             print(f"REFUSED: {e}")
             sys.exit(2)
         print(json.dumps(c.__dict__, indent=2, ensure_ascii=False))
+        return
+    if a.action == "import-expansion-master":
+        from egxlab.staging import expansion_master as XM
+
+        review = Path(a.review_home).resolve()
+        if review == Path(_settings(a).home).resolve():
+            sys.exit("Refused: --review-home must be a separate folder, not the configured home.")
+        try:
+            print(json.dumps(XM.import_master(Path(a.package), review), indent=2, ensure_ascii=False))
+        except XM.MasterRefused as e:
+            sys.exit(f"Refused (nothing written): {e}")
+        return
+    if a.action == "collector-bridge":
+        from egxlab.staging import collector_bridge as CB
+
+        dest = Path(a.dest).resolve()
+        if a.bridge_action == "status":
+            print(json.dumps(CB.status(dest), indent=1, ensure_ascii=False, default=str))
+            return
+        if not a.collector_root:
+            sys.exit("Refused: import needs --collector-root.")
+        if dest == Path(_settings(a).home).resolve():
+            sys.exit("Refused: --dest must be a separate integration home, not the configured home.")
+        try:
+            out = CB.import_collector(Path(a.collector_root), dest)
+        except (FileNotFoundError, PermissionError, CB.CollectorSchemaError, CB.BridgeEnvironmentError) as e:
+            sys.exit(f"Refused (nothing imported): {e}")
+        print(json.dumps({k: v for k, v in out.items() if k != "status"}, indent=1, ensure_ascii=False, default=str))
         return
     if a.action in ("import-expansion", "review-expansion"):
         from egxlab.db.store import Store
@@ -793,6 +823,8 @@ def main(argv: list[str] | None = None) -> None:
                                             "(or set EGXLAB_COLLECTOR_ROOT)")
     d.add_argument("--staging-home", help="a separate review home to show read-only as research-only staging data "
                                           "(real mode only; or set EGXLAB_STAGING_HOME)")
+    d.add_argument("--bridge-home", help="the offline collector bridge's integration home, shown read-only as status "
+                                         "(real mode only; or set EGXLAB_BRIDGE_HOME)")
     d.set_defaults(fn=cmd_app)
     sub.add_parser("scheduled", help="daily run + backup + checkpoint (for Task Scheduler)").set_defaults(fn=cmd_scheduled)
     sub.add_parser("outcomes", help="score matured forward forecasts").set_defaults(fn=cmd_outcomes)
@@ -818,6 +850,15 @@ def main(argv: list[str] | None = None) -> None:
                                                   "a SEPARATE review home (read-only on the package; idempotent)")
     sd.add_argument("--package", required=True, help="the egx_data_expansion folder")
     sd.add_argument("--review-home", required=True, help="a separate review home (never the configured home)")
+    sd = ssub.add_parser("import-expansion-master", help="verify the package's security master (names, aliases, "
+                                                         "relationships) and write it into the review home (idempotent)")
+    sd.add_argument("--package", required=True, help="the egx_data_expansion folder (read only)")
+    sd.add_argument("--review-home", required=True, help="the separate review home")
+    sd = ssub.add_parser("collector-bridge", help="offline collector-to-expansion bridge: import recorded observations into "
+                                                  "a separate integration home, or show its status (no network)")
+    sd.add_argument("bridge_action", choices=["import", "status"])
+    sd.add_argument("--collector-root", help="the egx_collection_v1 folder (import only; read only)")
+    sd.add_argument("--dest", required=True, help="the integration home (e.g. data/collector_bridge_v1)")
     sd = ssub.add_parser("review-expansion", help="the review home's own per-use decision for the staged package series")
     sd.add_argument("--review-home", required=True)
     sd.add_argument("--now", help="ISO timestamp (default: current UTC time)")

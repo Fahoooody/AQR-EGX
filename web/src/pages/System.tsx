@@ -71,7 +71,7 @@ function SubHead({ children }: { children: ReactNode }) {
 }
 
 // ------------------------------------------------------------------------------------------------ blockers
-function BlockersSection({ d, rid }: { d: TSystem; rid?: string }) {
+export function BlockersSection({ d, rid }: { d: TSystem; rid?: string }) {
   const c = d.counts;
   const rows = d.blockers.map((b, i) => ({ ...b, key: `${b.reason.raw}-${i}` }));
   const cols: Column<(typeof rows)[number]>[] = [
@@ -152,7 +152,7 @@ const WINDOWS: { value: Win; label: string }[] = [
   { value: "all", label: "All stored sessions" },
 ];
 
-function FreshnessSection() {
+export function FreshnessSection() {
   const [win, setWin] = useState<Win>(60);
   const [onlyProblems, setOnlyProblems] = useState(false);
   const q = useQuery({ queryKey: ["freshness", win], queryFn: () => api.freshness(win), placeholderData: keepPreviousData });
@@ -215,7 +215,7 @@ function sourcePill(r: Rec): ReactNode {
   return <Pill tone="warn" icon="warn">Not yet verified</Pill>;
 }
 
-function SourcesSection({ d }: { d: TSystem }) {
+export function SourcesSection({ d }: { d: TSystem }) {
   const cols: Column<Rec>[] = [
     {
       key: "s", label: "Source",
@@ -241,7 +241,7 @@ function SourcesSection({ d }: { d: TSystem }) {
   );
 }
 
-function QuarantineSection({ d }: { d: TSystem }) {
+export function QuarantineSection({ d }: { d: TSystem }) {
   const cols: Column<Rec>[] = [
     { key: "i", label: "ID", render: (r) => <Code>{cell(r, "ID")}</Code>, hidePhone: true },
     { key: "k", label: "Kind", render: (r) => cell(r, "Kind") },
@@ -338,7 +338,7 @@ function CollectorRunCard({ run }: { run: CollectorRun }) {
   );
 }
 
-function CollectorSection({ col }: { col: Collector }) {
+export function CollectorSection({ col }: { col: Collector }) {
   const t = col.task;
   return (
     <Section title="Research collector" id="sys-collector">
@@ -394,7 +394,7 @@ function RunPill({ status }: { status: Run["status"] }) {
   return <Pill tone={p.tone} icon={p.icon}>{p.label}</Pill>;
 }
 
-function HealthSection({ d }: { d: TSystem }) {
+export function HealthSection({ d }: { d: TSystem }) {
   const last = d.runs.find((r) => r.kind === "daily_report") ?? d.runs[0];
   const mem = d.memory_problems;
   const noBackup = d.backups.length === 0;
@@ -510,7 +510,7 @@ const OUTCOME_WORDS: Record<string, { label: string; tone: Tone; words: string }
 
 const PROVIDERS: Record<string, string> = { none: "None (AI is off)", mock: "Mock (built-in test responses)", anthropic: "Anthropic" };
 
-function AiSection({ raw }: { raw: Rec }) {
+export function AiSection({ raw }: { raw: Rec }) {
   const p = Ai.safeParse(raw);
   if (!p.success) {
     return (

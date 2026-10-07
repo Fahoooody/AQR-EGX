@@ -86,6 +86,7 @@ export const api = {
   stagingSummary: () => get("/staging/summary", S.StagingSummary),
   stagingSeriesList: () => get("/staging/series", z.array(S.StagingSeriesRow)),
   stagingSeries: (id: string) => get(`/staging/series/${enc(id)}`, S.StagingSeries),
+  stagingBridge: () => get("/staging/bridge", S.BridgeStatus),
   library: () => get("/library", S.Library),
   libraryAsk: (q: string, asOf?: string, campaign?: string) => {
     const p = new URLSearchParams({ q });

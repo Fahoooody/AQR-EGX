@@ -7,6 +7,7 @@ import { Empty, ErrorBox, Icon, Loading, Note } from "./ui";
 import { OverviewPage } from "./pages/Overview";
 import { PortfolioPage } from "./pages/Portfolio";
 import { StockPage } from "./pages/Stock";
+import { Terminal } from "./terminal/Terminal";
 
 const ResearchPage = lazy(() => import("./pages/Research").then((m) => ({ default: m.ResearchPage })));
 const SystemPage = lazy(() => import("./pages/System").then((m) => ({ default: m.SystemPage })));
@@ -45,10 +46,21 @@ function effective(choice: ThemeChoice): string {
   return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
+/** The terminal has its own theme choice: dark unless the owner picked light. */
+function storedTermTheme(): "dark" | "light" {
+  try {
+    return localStorage.getItem("egx-term-theme") === "light" ? "light" : "dark";
+  } catch {
+    return "dark";
+  }
+}
+
 export function App() {
   const [url, setUrl] = useState<UrlState>(() => parseUrl(window.location.search));
   const [themeChoice, setThemeChoice] = useState<ThemeChoice>(storedTheme);
   const [theme, setTheme] = useState(() => effective(storedTheme()));
+  const [termTheme, setTermTheme] = useState<"dark" | "light">(storedTermTheme);
+  const terminal = url.ui !== "simple";
 
   useEffect(() => {
     const onPop = () => setUrl(parseUrl(window.location.search));
@@ -57,6 +69,11 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    if (terminal) {
+      document.documentElement.setAttribute("data-theme", termTheme);
+      try { localStorage.setItem("egx-term-theme", termTheme); } catch { /* storage may be blocked; the choice still applies */ }
+      return;
+    }
     const apply = () => {
       const t = effective(themeChoice);
       setTheme(t);
@@ -68,7 +85,7 @@ export function App() {
     const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
     mq?.addEventListener?.("change", apply);
     return () => mq?.removeEventListener?.("change", apply);
-  }, [themeChoice]);
+  }, [themeChoice, terminal, termTheme]);
 
   const go = useCallback((patch: Partial<UrlState>, push = false) => {
     setUrl((cur) => {
@@ -91,6 +108,15 @@ export function App() {
 
   const needsReport = url.view === "overview" || url.view === "stock" || url.view === "portfolio" || url.view === "workspace";
   const props = report && mode ? { rid: report.report_id, report, url, go, theme, mode } : null;
+
+  if (terminal) {
+    return mode ? (
+      <Terminal url={url} go={go} mode={mode} homeName={session.data?.data.home_name} reports={list} report={report}
+        reportsReady={reports.isSuccess} theme={termTheme} setTheme={setTermTheme} />
+    ) : (
+      <div className="term-boot">{session.error ? <ErrorBox error={session.error} /> : <Loading what="Starting the terminal" />}</div>
+    );
+  }
 
   return (
     <>
@@ -119,6 +145,10 @@ export function App() {
               aria-current={url.view === "workspace" ? "page" : undefined}
               onClick={(e) => { e.preventDefault(); go({ view: "workspace" }, true); }}>
               <Icon name="grid" /> <span>Advanced workspace</span>
+            </a>
+            <a className="ws" href={toSearch({ ...url, ui: undefined })}
+              onClick={(e) => { e.preventDefault(); go({ ui: undefined }, true); }}>
+              <Icon name="overview" /> <span>Terminal view</span>
             </a>
           </div>
           <div className="side-foot">Suggestions only. You decide and place every order at your broker.</div>

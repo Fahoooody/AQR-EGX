@@ -483,6 +483,11 @@ class StagingSummary(Model):
     last_session: date | None
     decision: dict[str, Any] | None           # the review home's own per-use decision (existing gates), if recorded
     warnings: list[str]
+    master: dict[str, Any] | None = None      # provenance of the names document (verified hashes), if imported
+    identity_notes: list[dict[str, Any]] = []  # the master's relationships/conflicts, kept as evidence (never merged)
+    unresolved: dict[str, Any] = {}           # series lacking a master entry, currency or instrument-type disagreements
+    uses: list[dict[str, Any]] = []           # per use: decision, count, basis (the application's own decisions)
+    context_only: list[str] = []              # datasets shown as context only (macro values, the FX snapshot)
 
 
 class StagingSeriesRow(Model):
@@ -495,6 +500,9 @@ class StagingSeriesRow(Model):
     n_rows: int
     price_basis: str
     listing_status: str | None
+    name_en: str | None = None                # from the verified master document, where available
+    name_ar: str | None = None
+    identity_flag: str | None = None          # e.g. a same-name pair with another ISIN (not merged)
 
 
 class StagingSeries(Model):
@@ -517,6 +525,17 @@ class StagingSeries(Model):
     identity: dict[str, Any]
     provider_instrument_type: str | None
     warnings: list[str]
+    names: dict[str, Any] | None = None       # the master entry (names, ticker, registry currency, type), if available
+    identity_notes: list[dict[str, Any]] = []
+    selection: dict[str, Any] | None = None   # the recorded selection of this derivation (hash, time)
+    uses: list[dict[str, Any]] = []           # per use: decision and reasons, for this series
+    display_blocked: str | None = None        # why the dated line is withheld (identity/currency conflict), if it is
+
+
+class BridgeStatus(Model):
+    available: bool
+    reason: str | None
+    status: dict[str, Any] | None             # the collector bridge's own read-only status document
 
 
 # ----------------------------------------------------------------------------------------------- library
