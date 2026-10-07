@@ -105,6 +105,9 @@ p { margin: 0 0 8px; }
 .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
 .content { max-width: 1240px; }
 label.field { display: flex; flex-direction: column; gap: 4px; font-size: 0.82rem; color: var(--text-2); font-weight: 600; }
+fieldset.bare { border: 0; padding: 0; margin: 0; min-width: 0; }
+fieldset.bare:disabled { opacity: 0.75; }
+label.check { display: flex; gap: 8px; align-items: flex-start; font-size: 0.85rem; color: var(--text-2); }
 select, input, textarea {
   font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
   padding: 8px 10px; min-height: 40px;

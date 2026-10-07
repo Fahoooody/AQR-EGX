@@ -1,0 +1,30 @@
+{
+  "F1": {
+    "identical_retry_ok": true,
+    "changed_retry_ok": false,
+    "changed_message": "Refused: this submission was already recorded with different values (entry own:fill:788e14b85f6cebd04b5ff764); nothing w",
+    "events": 1,
+    "stored_settlement": "2026-01-03"
+  },
+  "F2": {
+    "first_ok": true,
+    "identical_retry_ok": true,
+    "retry_message": "Already recorded (same submission): own:corr:be3139a5c9ca4a9632b1b74b. Nothing was duplicated."
+  },
+  "F3_oversell": {
+    "sale_ok": false,
+    "message": "Refused: on that date fewer shares are recorded than this sale. Record the missing purchase or opening position first (short selling is not ",
+    "events": 1,
+    "rebuild": "ok"
+  },
+  "F3_correction": {
+    "correction_ok": false,
+    "message": "Refused: cancelling that entry would leave a later sale without the shares it sold. Correct the later sale first, or record the right purchase together with thi",
+    "events_before": 2,
+    "events_after": 2,
+    "shares_after": "5"
+  },
+  "F4": {
+    "result": "Port 8799 already serves a different EGX Quant Lab home (demo, same-name). It was left running. Stop it first, or start this one with --port"
+  }
+}

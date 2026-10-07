@@ -319,11 +319,24 @@ class CashIn(Model):
     note: str = Field(default="", max_length=500)
 
 
+class ReplacementIn(Model):
+    """The right entry, recorded together with a correction (validated and appended atomically)."""
+    side: Literal["BUY", "SELL"]
+    security_id: str
+    trade_date: date
+    quantity: str
+    price: str
+    fees: str = "0"
+    settlement_date: date | None = None
+    note: str = Field(default="", max_length=500)
+
+
 class CorrectionIn(Model):
     corrects_event_id: str
     on: date
     reason: str = Field(min_length=1, max_length=500)
     submission_id: str = Field(min_length=8, max_length=64)
+    replacement: ReplacementIn | None = None
 
 
 class ApprovalIn(Model):
@@ -616,6 +629,7 @@ class Layout(Model):
 class Session(Model):
     token: str
     mode: Literal["demo", "real"]
-    home_name: str
+    home_name: str                            # display label only
+    home_id: str                              # opaque identity of the home (resolved database path, mode, account)
     version: str
     write_actions: list[str]

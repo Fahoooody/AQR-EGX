@@ -73,7 +73,7 @@ def _forms(ctx: UI.Ctx, secs: dict[str, str], evs: list) -> None:
                             ctx.cfg.db_path, account_id=acct, side=side, security_id=sec, trade_date=td, quantity=H.parse_decimal(qty),
                             price=H.parse_decimal(px), fees=H.parse_decimal(fees or "0", positive=False),
                             settlement_date=sd if has_sd else None, submission_id=_sid("sid_fill"), note=note,
-                            origin=_entry_origin(ctx))
+                            origin=_entry_origin(ctx), mode=ctx.cfg.mode)
                     except ValueError as e:
                         ok, msg = False, f"Not recorded: {e}"
                     _after(ok, msg, "sid_fill")
@@ -89,7 +89,7 @@ def _forms(ctx: UI.Ctx, secs: dict[str, str], evs: list) -> None:
                 try:
                     ok, msg = actions.submit_cash(ctx.cfg.db_path, account_id=acct, kind=kind, on=on, amount=H.parse_decimal(amt),
                                                   submission_id=_sid("sid_cash"), security_id=csec or None, note=cnote,
-                                                  origin=_entry_origin(ctx))
+                                                  origin=_entry_origin(ctx), mode=ctx.cfg.mode)
                 except ValueError as e:
                     ok, msg = False, f"Not recorded: {e}"
                 _after(ok, msg, "sid_cash")
@@ -105,7 +105,8 @@ def _forms(ctx: UI.Ctx, secs: dict[str, str], evs: list) -> None:
                 reason = st.text_input("Why (required)")
                 if st.form_submit_button("Record correction", icon=":material/undo:"):
                     ok, msg = actions.submit_correction(ctx.cfg.db_path, account_id=acct, corrects_event_id=tgt, on=con, reason=reason,
-                                                        submission_id=_sid("sid_corr"), origin=_entry_origin(ctx))
+                                                        submission_id=_sid("sid_corr"), origin=_entry_origin(ctx),
+                                                        mode=ctx.cfg.mode)
                     _after(ok, msg, "sid_corr")
 
 

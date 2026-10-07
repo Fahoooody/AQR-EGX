@@ -1,0 +1,63 @@
+{
+  "head": "a7d3bab69c6d1783a6336f7eae6e694c70c7e50a",
+  "scope": "offline TestClient and mocked launcher; synthetic homes only",
+  "live_requests": 0,
+  "F1_submission_payload_conflict": {
+    "first": {
+      "ok": true,
+      "message": "Recorded BUY fill: own:fill:788e14b85f6cebd04b5ff764. The report book updates at the next daily run; the event list below is live.",
+      "effect": "Shown in the history now; included in the totals after the next daily report. No order was placed."
+    },
+    "identical_retry": {
+      "ok": true,
+      "message": "Already recorded (same submission): own:fill:788e14b85f6cebd04b5ff764. Nothing was duplicated.",
+      "effect": "Shown in the history now; included in the totals after the next daily report. No order was placed."
+    },
+    "changed_retry": {
+      "ok": true,
+      "message": "Already recorded (same submission): own:fill:788e14b85f6cebd04b5ff764. Nothing was duplicated.",
+      "effect": "Shown in the history now; included in the totals after the next daily report. No order was placed."
+    },
+    "stored_settlement_date": "2026-01-03",
+    "requested_changed_settlement_date": "2026-01-04",
+    "stored_note": "initial",
+    "events": 1
+  },
+  "F2_correction_retry": {
+    "first": {
+      "ok": true,
+      "message": "Recorded correction: own:corr:be3139a5c9ca4a9632b1b74b. The report book updates at the next daily run; the event list below is live.",
+      "effect": "The corrected entry stays visible and is marked; record the right entry separately. Shown in the history now; included in the totals after the next daily report. No order was placed."
+    },
+    "identical_retry": {
+      "ok": false,
+      "message": "Not recorded: that entry does not exist in this account, is itself a correction, or was already corrected.",
+      "effect": ""
+    }
+  },
+  "F3_known_oversell": {
+    "sale_response": {
+      "ok": true,
+      "message": "Recorded SELL fill: own:fill:88dab39b4fabc5ecef7612d4. The report book updates at the next daily run; the event list below is live.",
+      "effect": "Shown in the history now; included in the totals after the next daily report. No order was placed."
+    },
+    "persisted_events": 2,
+    "book_rebuild_error": "own:fill:88dab39b4fabc5ecef7612d4: sells 11 sec:review-fixture but only 10 held (no shorting)"
+  },
+  "F3_correction_breaks_book": {
+    "shares_before_correction": 5,
+    "correction_response": {
+      "ok": true,
+      "message": "Recorded correction: own:corr:f2046dd388df2482dd20119f. The report book updates at the next daily run; the event list below is live.",
+      "effect": "The corrected entry stays visible and is marked; record the right entry separately. Shown in the history now; included in the totals after the next daily report. No order was placed."
+    },
+    "book_rebuild_error": "own:fill:76c4c9b11114ee67fbfb630c: sells 5 sec:review-fixture but only 0 held (no shorting)"
+  },
+  "F4_launcher_home_collision": {
+    "active_home": "one/same-name",
+    "requested_home": "two/same-name",
+    "mode": "demo",
+    "actual_message": "EGX Quant Lab is already running at http://127.0.0.1:8799/ (same-name).",
+    "expected": "refuse reuse of a different resolved home"
+  }
+}

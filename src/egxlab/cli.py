@@ -104,6 +104,11 @@ def cmd_news(a):
         s.close()
 
 
+def _entry_origin(st):
+    """Owner entries are labelled by the home: DEMO in a demo home, MANUAL (owner-entered) in a real one."""
+    return C.Origin.DEMO if st.mode == "demo" else C.Origin.MANUAL
+
+
 def cmd_fill(a):
     from egxlab.ops.entry import record_fill
 
@@ -113,8 +118,11 @@ def cmd_fill(a):
         eid, new = record_fill(s, account_id=st.account_id, side=a.side, security_id=a.security_id, trade_date=date.fromisoformat(a.date),
                                quantity=Decimal(a.qty), price=Decimal(a.price), fees=Decimal(a.fees),
                                settlement_date=date.fromisoformat(a.settlement_date) if a.settlement_date else None,
-                               submission_id=a.submission_id or uuid.uuid4().hex, note=a.note or "")
+                               submission_id=a.submission_id or uuid.uuid4().hex, note=a.note or "",
+                               origin=_entry_origin(st), mode=st.mode)
         print(f"{'recorded' if new else 'already recorded (idempotent retry)'}: {eid}")
+    except ValueError as e:
+        sys.exit(f"Not recorded: {e}")
     finally:
         s.close()
 
@@ -127,8 +135,10 @@ def cmd_cash(a):
     try:
         eid, new = record_cash(s, account_id=st.account_id, kind=a.kind, on=date.fromisoformat(a.date), amount=Decimal(a.amount),
                                submission_id=a.submission_id or uuid.uuid4().hex, security_id=a.security_id, reference_id=a.reference,
-                               note=a.note or "")
+                               note=a.note or "", origin=_entry_origin(st), mode=st.mode)
         print(f"{'recorded' if new else 'already recorded (idempotent retry)'}: {eid}")
+    except ValueError as e:
+        sys.exit(f"Not recorded: {e}")
     finally:
         s.close()
 
@@ -140,8 +150,11 @@ def cmd_correct(a):
     s = _store(st)
     try:
         eid, new = record_correction(s, account_id=st.account_id, corrects_event_id=a.event_id, on=date.fromisoformat(a.date),
-                                     reason=a.reason, submission_id=a.submission_id or uuid.uuid4().hex)
+                                     reason=a.reason, submission_id=a.submission_id or uuid.uuid4().hex,
+                                     origin=_entry_origin(st), mode=st.mode)
         print(f"{'recorded' if new else 'already recorded'}: {eid} (corrects {a.event_id})")
+    except ValueError as e:
+        sys.exit(f"Not recorded: {e}")
     finally:
         s.close()
 
@@ -362,10 +375,12 @@ def cmd_app(a):
     port = a.port
     running = _app_running(port)
     if running is not None:
-        from egxlab.api.service import home_name
-        if (running.get("mode"), running.get("home_name")) != (st.mode, home_name(st)):
-            sys.exit(f"Port {port} already serves a {running.get('mode')} interface ({running.get('home_name')}). "
-                     f"Stop it first, or start this one with --port.")
+        from egxlab.api.service import home_identity
+        # reuse only the same home (resolved database path, mode, account); a missing or different identity is refused
+        # and the other interface is left running
+        if not running.get("home_id") or running.get("home_id") != home_identity(st):
+            sys.exit(f"Port {port} already serves a different EGX Quant Lab home ({running.get('mode')}, "
+                     f"{running.get('home_name')}). It was left running. Stop it first, or start this one with --port.")
         print(f"EGX Quant Lab is already running at http://127.0.0.1:{port}/ ({running.get('home_name')}).")
         if not a.no_browser:
             webbrowser.open(f"http://127.0.0.1:{port}/")

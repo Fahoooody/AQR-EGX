@@ -1,84 +1,286 @@
-"""Owner entries to the ACTUAL lane: fills, cash movements, fees and corrections.
+"""Owner entries to the ACTUAL lane: fills, cash movements, fees and corrections (the one shared write path for the
+browser API, the CLI and the Streamlit fallback).
 
-Idempotency: ``event_id`` is derived from the submission's content plus a client
-``submission_id`` (a form or CLI nonce). A retried submission (same nonce) never duplicates, and
-a nonce reused with different values is refused (``OwnerSubmission``). A genuinely repeated
-identical trade is recorded with a new nonce. Corrections are new events that reference the
-corrected one; nothing is overwritten.
+**One submission, one set of values.** Each entry carries a client ``submission_id`` (a form or CLI nonce). Under the
+writer transaction the prior outcome of that submission is resolved FIRST:
+
+* the same submission with the same values (compared field by field on the saved events, normalised; generated
+  timestamps excluded) returns the original event id and success, even if the entry would not be accepted as a new
+  action any more (for example a correction whose target is now corrected);
+* the same submission with any different accepted value (settlement date, note, reference, correction date or reason,
+  quantity, ...) is refused and nothing is written;
+* only a genuinely new submission is checked for eligibility and then appended.
+
+A genuinely repeated identical trade is a new submission (new nonce). Event ids are derived as before
+(``_eid``), so events written by earlier versions keep their ids; submissions written before the ``OwnerSubmission``
+record existed are matched through that id and compared on their saved fields.
+
+**The proposed effective ledger must rebuild.** Before a new entry is appended, the account's history plus the new
+event(s) is rebuilt exactly as the daily report rebuilds it (same origin scope, corrections excluded, corporate-action
+events the report would derive, dated holdings, no short selling). An entry that would make it impossible (selling more
+than is held on that date, cancelling a purchase that a later sale relies on, ...) is refused with the reason, and no
+event or submission record is left behind. A correction that needs a replacement can carry it: both are validated and
+appended atomically. Nothing is invented and no other event is removed. If the recorded history is already inconsistent,
+an entry is accepted only when it resolves the inconsistency; otherwise the owner is told which records are missing.
+Cash shortfalls are reported with the entry (the book flags them) but do not block it: deposits are often recorded late.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from typing import Literal
+from typing import Callable, Literal
+
+from pydantic import Field
 
 from egxlab import contracts as C
 from egxlab.contracts import content_hash, utcnow
 from egxlab.db.store import Store
+from egxlab.ledger.book import BookError, derive_corporate_action_events, rebuild
 from egxlab.ledger.writer import LedgerWriter, events
 
-
-def _eid(kind: str, submission_id: str, **fields) -> str:
-    return f"own:{kind}:" + content_hash({"s": submission_id, **{k: str(v) for k, v in fields.items()}})[:24]
-
-
-def record_fill(store: Store, *, account_id: str, side: Literal["BUY", "SELL"], security_id: str, trade_date: date,
-                quantity: Decimal, price: Decimal, fees: Decimal, settlement_date: date | None, submission_id: str,
-                note: str = "", origin: C.Origin = C.Origin.MANUAL) -> tuple[str, bool]:
-    t = C.LedgerEventType.BUY_FILL if side == "BUY" else C.LedgerEventType.SELL_FILL
-    eid = _eid("fill", submission_id, a=account_id, side=side, sec=security_id, d=trade_date, q=quantity, p=price, f=fees)
-    ev = C.LedgerEvent(event_id=eid, lane=C.Lane.ACTUAL, account_id=account_id, event_type=t, event_date=trade_date,
-                       recorded_at=utcnow(), security_id=security_id, quantity=quantity, price=price, fees=fees,
-                       settlement_date=settlement_date, note=note or None, origin=origin)
-    return eid, _append_once(store, ev, "fill", submission_id)
-
-
-def record_cash(store: Store, *, account_id: str, kind: Literal["DEPOSIT", "WITHDRAWAL", "FEE", "DIVIDEND_PAYMENT"],
-                on: date, amount: Decimal, submission_id: str, security_id: str | None = None, reference_id: str | None = None,
-                note: str = "", origin: C.Origin = C.Origin.MANUAL) -> tuple[str, bool]:
-    t = {"DEPOSIT": C.LedgerEventType.CASH_DEPOSIT, "WITHDRAWAL": C.LedgerEventType.CASH_WITHDRAWAL,
-         "FEE": C.LedgerEventType.FEE, "DIVIDEND_PAYMENT": C.LedgerEventType.DIVIDEND_PAYMENT}[kind]
-    eid = _eid("cash", submission_id, a=account_id, k=kind, d=on, amt=amount, sec=security_id)
-    ev = C.LedgerEvent(event_id=eid, lane=C.Lane.ACTUAL, account_id=account_id, event_type=t, event_date=on, recorded_at=utcnow(),
-                       amount=amount, security_id=security_id, reference_id=reference_id, note=note or None, origin=origin)
-    return eid, _append_once(store, ev, "cash", submission_id)
-
-
-def record_correction(store: Store, *, account_id: str, corrects_event_id: str, on: date, reason: str, submission_id: str,
-                      origin: C.Origin = C.Origin.MANUAL) -> tuple[str, bool]:
-    known = {e.event_id for e in events(store, C.Lane.ACTUAL, account_id)}
-    if corrects_event_id not in known:
-        raise ValueError(f"no ACTUAL event {corrects_event_id} in account {account_id}")
-    if not reason.strip():
-        raise ValueError("a correction needs a reason")
-    eid = _eid("corr", submission_id, a=account_id, ref=corrects_event_id)
-    ev = C.LedgerEvent(event_id=eid, lane=C.Lane.ACTUAL, account_id=account_id, event_type=C.LedgerEventType.CORRECTION,
-                       event_date=on, recorded_at=utcnow(), reference_id=corrects_event_id, note=reason, origin=origin)
-    return eid, _append_once(store, ev, "corr", submission_id)
+Mode = Literal["demo", "real"]
+NewActionCheck = Callable[[Store], "str | None"]
 
 
 class OwnerSubmission(C.Record):
-    """Which entry a submission id produced. A submission id is used for one set of values only: reusing it with different
-    values (for example after editing a form whose first send had an unknown outcome) is refused, never recorded twice."""
+    """Which entry (or entries) a submission id produced, with a fingerprint of the accepted values."""
     submission_key: str                    # "<kind>:<account>:<submission id>"
     event_id: str
     origin: C.Origin
+    extra_event_ids: list[str] = Field(default_factory=list)       # e.g. the replacement recorded with a correction
+    fingerprint: str | None = None                                  # None on records written before 2026-10-08
 
 
 class SubmissionReused(ValueError):
     pass
 
 
-def _append_once(store: Store, ev: C.LedgerEvent, kind: str, submission_id: str) -> bool:
-    key = f"{kind}:{ev.account_id}:{submission_id}"
+class EntryRefused(ValueError):
+    """A new entry that cannot be recorded as it stands; nothing was written."""
+
+
+@dataclass(frozen=True)
+class Replacement:
+    """The right entry recorded together with a correction (validated and appended atomically)."""
+    side: Literal["BUY", "SELL"]
+    security_id: str
+    trade_date: date
+    quantity: Decimal
+    price: Decimal
+    fees: Decimal = Decimal(0)
+    settlement_date: date | None = None
+    note: str = ""
+
+
+def _eid(kind: str, submission_id: str, **fields) -> str:
+    return f"own:{kind}:" + content_hash({"s": submission_id, **{k: str(v) for k, v in fields.items()}})[:24]
+
+
+# ------------------------------------------------------------------------------------------------ canonical values
+def _norm(v: object) -> object:
+    if isinstance(v, Decimal):
+        return format(v.normalize(), "f")
+    if isinstance(v, date):
+        return v.isoformat()
+    if isinstance(v, str):
+        return v.strip() or None
+    if isinstance(v, C.Origin):
+        return v.value
+    if hasattr(v, "value"):
+        return v.value
+    return v
+
+
+SEMANTIC = ("event_type", "account_id", "lane", "security_id", "event_date", "quantity", "price", "fees", "amount",
+            "settlement_date", "reference_id", "note")
+
+
+def semantic(ev: C.LedgerEvent) -> dict[str, object]:
+    """Every accepted value of an owner entry, normalised; generated values (recorded_at, ids) are excluded."""
+    return {k: _norm(getattr(ev, k)) for k in SEMANTIC}
+
+
+def fingerprint(evs: list[C.LedgerEvent]) -> str:
+    return content_hash([semantic(e) for e in evs])
+
+
+def _mode(mode: Mode | None, origin: C.Origin) -> Mode:
+    return mode or ("demo" if origin in (C.Origin.DEMO, C.Origin.FIXTURE) else "real")
+
+
+# ------------------------------------------------------------------------------------------------ effective ledger
+def _scope(mode: Mode) -> tuple[set[C.Origin], set[C.Origin], bool]:
+    """(event origins, corporate-action origins, apply unverified actions) exactly as the daily report uses them."""
+    if mode == "demo":
+        return {C.Origin.DEMO, C.Origin.FIXTURE, C.Origin.MANUAL}, {C.Origin.DEMO, C.Origin.FIXTURE}, True
+    return {C.Origin.REAL, C.Origin.MANUAL}, {C.Origin.REAL, C.Origin.MANUAL}, False
+
+
+def account_events(store: Store, account_id: str, mode: Mode) -> list[C.LedgerEvent]:
+    ev_origins, _, _ = _scope(mode)
+    return [e for e in events(store, C.Lane.ACTUAL, account_id) if e.origin in ev_origins]
+
+
+def _book(store: Store, account_id: str, mode: Mode, evs: list[C.LedgerEvent]):
+    _, ca_origins, all_actions = _scope(mode)
+    actions = [a for a in store.query(C.CorporateAction) if a.origin in ca_origins]
+    auto = [a for a in actions if all_actions or a.verification == C.Verification.VERIFIED]
+    derived = derive_corporate_action_events(auto, evs, C.Lane.ACTUAL, account_id, allow_origins=ca_origins,
+                                             recorded_at=utcnow())
+    as_of = max([date.today(), *(e.event_date for e in evs)])
+    return rebuild(evs + derived, as_of)
+
+
+def ledger_problem(store: Store, account_id: str, mode: Mode, new: list[C.LedgerEvent]) -> tuple[str | None, list[str]]:
+    """(why the proposed history cannot be rebuilt, or None; cash flags the new entry adds)."""
+    base = account_events(store, account_id, mode)
+    try:
+        after = _book(store, account_id, mode, base + new)
+    except BookError as e:
+        try:
+            _book(store, account_id, mode, base)
+        except BookError as already:
+            return (f"the recorded history is already inconsistent ({already}) and this entry does not resolve it. "
+                    "Record the missing opening position or purchase, or correct the wrong entry, first"), []
+        return _explain(str(e), new), []
+    try:
+        before_errors = set(_book(store, account_id, mode, base).errors)
+    except BookError:
+        before_errors = set()
+    return None, [x for x in after.errors if x not in before_errors]
+
+
+def _explain(reason: str, new: list[C.LedgerEvent]) -> str:
+    kinds = {e.event_type for e in new}
+    if C.LedgerEventType.CORRECTION in kinds:
+        hint = ("cancelling that entry would leave a later sale without the shares it sold. Correct the later sale first, "
+                "or record the right purchase together with this correction")
+    elif C.LedgerEventType.SELL_FILL in kinds:
+        hint = ("on that date fewer shares are recorded than this sale. Record the missing purchase or opening position "
+                "first (short selling is not supported), or check the quantity and date")
+    else:
+        hint = "the history would not add up"
+    return f"{hint} ({reason})"
+
+
+# ------------------------------------------------------------------------------------------------ the shared write
+def _submit(store: Store, kind: str, account_id: str, submission_id: str, new: list[C.LedgerEvent], mode: Mode,
+            checks: list[NewActionCheck]) -> tuple[str, bool, list[str]]:
+    key = f"{kind}:{account_id}:{submission_id}"
+    primary = new[0]
     with store.tx() as conn:
         prior = store.get(OwnerSubmission, key)
-        if prior is not None and prior.event_id != ev.event_id:
+        if prior is not None:                                   # resolve the earlier outcome before anything else
+            saved = []
+            for eid in [prior.event_id, *prior.extra_event_ids]:
+                row = conn.execute("SELECT payload FROM ledger_events WHERE event_id=?", (eid,)).fetchone()
+                saved.append(C.LedgerEvent.model_validate_json(row[0]) if row else None)
+            if all(saved) and [semantic(e) for e in saved] == [semantic(e) for e in new]:
+                return prior.event_id, False, []
             raise SubmissionReused(f"this submission was already recorded with different values (entry {prior.event_id}); "
                                    "nothing was changed. If that entry is wrong, record a correction; to record another "
-                                   "entry, reload the page and enter it again")
-        if conn.execute("SELECT 1 FROM ledger_events WHERE event_id=?", (ev.event_id,)).fetchone() is not None:
-            return False  # retry of the same submission: recorded_at differs, but it is the same event
-        if prior is None:
-            store.put(OwnerSubmission(submission_key=key, event_id=ev.event_id, origin=ev.origin), id_field="submission_key")
-        return LedgerWriter(store)._append(conn, ev)          # same transaction as the submission record
+                                   "entry, start a new one")
+        row = conn.execute("SELECT payload FROM ledger_events WHERE event_id=?", (primary.event_id,)).fetchone()
+        if row is not None:                                     # written before submission records existed
+            if semantic(C.LedgerEvent.model_validate_json(row[0])) == semantic(primary) and len(new) == 1:
+                return primary.event_id, False, []
+            raise SubmissionReused(f"this submission was already recorded with different values (entry {primary.event_id}); "
+                                   "nothing was changed")
+        for check in checks:                                    # only a genuinely new entry is checked for eligibility
+            problem = check(store)
+            if problem:
+                raise EntryRefused(problem)
+        problem, cash_flags = ledger_problem(store, account_id, mode, new)
+        if problem:
+            raise EntryRefused(problem)
+        store.put(OwnerSubmission(submission_key=key, event_id=primary.event_id, origin=primary.origin,
+                                  extra_event_ids=[e.event_id for e in new[1:]], fingerprint=fingerprint(new)),
+                  id_field="submission_key")
+        writer = LedgerWriter(store)
+        for e in new:                                           # same transaction as the submission record
+            writer._append(conn, e)
+    return primary.event_id, True, cash_flags
+
+
+def _fill_event(eid: str, account_id: str, side: str, security_id: str, trade_date: date, quantity: Decimal,
+                price: Decimal, fees: Decimal, settlement_date: date | None, note: str, origin: C.Origin) -> C.LedgerEvent:
+    t = C.LedgerEventType.BUY_FILL if side == "BUY" else C.LedgerEventType.SELL_FILL
+    return C.LedgerEvent(event_id=eid, lane=C.Lane.ACTUAL, account_id=account_id, event_type=t, event_date=trade_date,
+                         recorded_at=utcnow(), security_id=security_id, quantity=quantity, price=price, fees=fees,
+                         settlement_date=settlement_date, note=note or None, origin=origin)
+
+
+def record_fill(store: Store, *, account_id: str, side: Literal["BUY", "SELL"], security_id: str, trade_date: date,
+                quantity: Decimal, price: Decimal, fees: Decimal, settlement_date: date | None, submission_id: str,
+                note: str = "", origin: C.Origin = C.Origin.MANUAL, mode: Mode | None = None,
+                checks: list[NewActionCheck] | tuple = ()) -> tuple[str, bool]:
+    eid, new, _ = record_fill_ex(store, account_id=account_id, side=side, security_id=security_id, trade_date=trade_date,
+                                 quantity=quantity, price=price, fees=fees, settlement_date=settlement_date,
+                                 submission_id=submission_id, note=note, origin=origin, mode=mode, checks=checks)
+    return eid, new
+
+
+def record_fill_ex(store: Store, *, account_id: str, side: Literal["BUY", "SELL"], security_id: str, trade_date: date,
+                   quantity: Decimal, price: Decimal, fees: Decimal, settlement_date: date | None, submission_id: str,
+                   note: str = "", origin: C.Origin = C.Origin.MANUAL, mode: Mode | None = None,
+                   checks: list[NewActionCheck] | tuple = ()) -> tuple[str, bool, list[str]]:
+    eid = _eid("fill", submission_id, a=account_id, side=side, sec=security_id, d=trade_date, q=quantity, p=price, f=fees)
+    ev = _fill_event(eid, account_id, side, security_id, trade_date, quantity, price, fees, settlement_date, note, origin)
+    return _submit(store, "fill", account_id, submission_id, [ev], _mode(mode, origin), list(checks))
+
+
+def record_cash(store: Store, *, account_id: str, kind: Literal["DEPOSIT", "WITHDRAWAL", "FEE", "DIVIDEND_PAYMENT"],
+                on: date, amount: Decimal, submission_id: str, security_id: str | None = None, reference_id: str | None = None,
+                note: str = "", origin: C.Origin = C.Origin.MANUAL, mode: Mode | None = None,
+                checks: list[NewActionCheck] | tuple = ()) -> tuple[str, bool]:
+    t = {"DEPOSIT": C.LedgerEventType.CASH_DEPOSIT, "WITHDRAWAL": C.LedgerEventType.CASH_WITHDRAWAL,
+         "FEE": C.LedgerEventType.FEE, "DIVIDEND_PAYMENT": C.LedgerEventType.DIVIDEND_PAYMENT}[kind]
+    eid = _eid("cash", submission_id, a=account_id, k=kind, d=on, amt=amount, sec=security_id)
+    ev = C.LedgerEvent(event_id=eid, lane=C.Lane.ACTUAL, account_id=account_id, event_type=t, event_date=on, recorded_at=utcnow(),
+                       amount=amount, security_id=security_id, reference_id=reference_id, note=note or None, origin=origin)
+    eid, new, _ = _submit(store, "cash", account_id, submission_id, [ev], _mode(mode, origin), list(checks))
+    return eid, new
+
+
+def correction_target_check(account_id: str, corrects_event_id: str, mode: Mode,
+                            allow_correcting_corrections: bool = False) -> NewActionCheck:
+    """The target exists in this home's records of the account, is not already corrected and (unless allowed) is not
+    itself a correction."""
+    def check(store: Store) -> str | None:
+        evs = account_events(store, account_id, mode)
+        target = next((e for e in evs if e.event_id == corrects_event_id), None)
+        if target is None:
+            return "that entry does not exist in this account's records"
+        if target.event_type == C.LedgerEventType.CORRECTION and not allow_correcting_corrections:
+            return "that entry is itself a correction"
+        active = {e.reference_id for e in evs if e.event_type == C.LedgerEventType.CORRECTION}
+        if corrects_event_id in active:
+            return "that entry was already corrected"
+        return None
+    return check
+
+
+def record_correction(store: Store, *, account_id: str, corrects_event_id: str, on: date, reason: str, submission_id: str,
+                      origin: C.Origin = C.Origin.MANUAL, mode: Mode | None = None, replacement: Replacement | None = None,
+                      checks: list[NewActionCheck] | tuple = ()) -> tuple[str, bool]:
+    if not reason.strip():
+        raise ValueError("a correction needs a reason")
+    m = _mode(mode, origin)
+    eid = _eid("corr", submission_id, a=account_id, ref=corrects_event_id)
+    corr = C.LedgerEvent(event_id=eid, lane=C.Lane.ACTUAL, account_id=account_id, event_type=C.LedgerEventType.CORRECTION,
+                         event_date=on, recorded_at=utcnow(), reference_id=corrects_event_id, note=reason, origin=origin)
+    new = [corr]
+    if replacement is not None:
+        r = replacement
+        rid = _eid("repl", submission_id, a=account_id, side=r.side, sec=r.security_id, d=r.trade_date, q=r.quantity,
+                   p=r.price, f=r.fees)
+        new.append(_fill_event(rid, account_id, r.side, r.security_id, r.trade_date, r.quantity, r.price, r.fees,
+                               r.settlement_date, r.note, origin))
+    eid, created, _ = _submit(store, "corr", account_id, submission_id, new, m,
+                              [correction_target_check(account_id, corrects_event_id, m), *checks])
+    return eid, created
+
+
+__all__ = ["record_fill", "record_fill_ex", "record_cash", "record_correction", "Replacement", "OwnerSubmission",
+           "SubmissionReused", "EntryRefused", "ledger_problem", "semantic", "correction_target_check"]

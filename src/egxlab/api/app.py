@@ -37,7 +37,7 @@ from egxlab import contracts as C
 from egxlab.api import contracts as A
 from egxlab.api import layouts as LAY
 from egxlab.api import status as STATUS
-from egxlab.api.service import NotFound, ReadService, home_name
+from egxlab.api.service import NotFound, ReadService, home_identity, home_name
 from egxlab.api.staging_view import StagingService
 from egxlab.config import ROOT, Settings
 
@@ -159,7 +159,8 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
     def session(_: Request) -> A.Envelope[A.Session]:
         return A.Envelope[A.Session](meta=svc.meta("SESSION"),
                                      data=A.Session(token=token, mode=svc.mode, home_name=home_name(settings),
-                                                    version=A.API_VERSION, write_actions=WRITE_ACTIONS))
+                                                    home_id=home_identity(settings), version=A.API_VERSION,
+                                                    write_actions=WRITE_ACTIONS))
 
     def system(request: Request) -> Any:
         rid = request.query_params.get("report")
@@ -231,11 +232,6 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
                                            data=A.LibraryAnswer(**ans.model_dump(), campaign_id=cid))
 
     # ------------------------------------------------------------------------------------------ writes
-    def _latest_cards() -> dict[str, dict[str, Any]]:
-        with svc.store() as s:
-            vis, _ = svc._visible(s)
-        return {c["security_id"]: c for c in (vis[0].body["cards"] if vis else [])}
-
     def _result(ok: bool, msg: str, effect: str) -> A.Envelope[A.ActionResult]:
         return A.Envelope[A.ActionResult](meta=svc.meta("LIVE_RECORDS"), data=A.ActionResult(ok=ok, message=msg, effect=effect))
 
@@ -266,10 +262,16 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
             return "the settlement date is before the trade date"
         return _date_problem(trade, "trade date")
 
+    def _in_latest_report(security_id: str):
+        """A check for NEW entries only (run inside the writer, after an earlier identical submission was resolved)."""
+        def check(store: Any) -> str | None:
+            vis, _ = svc._visible(store)
+            cards = {c["security_id"] for c in (vis[0].body["cards"] if vis else [])}
+            return None if security_id in cards else "that security is not in the latest report of this home"
+        return check
+
     def record_fill(_: Request, p: A.FillIn) -> Any:
         from egxlab.ui import actions
-        if p.security_id not in _latest_cards():
-            return _result(False, "Not recorded: that security is not in the latest report of this home.", "")
         try:
             q, px, fees = _dec(p.quantity), _dec(p.price), _dec(p.fees or "0", positive=False)
         except ValueError as e:
@@ -280,13 +282,11 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         ok, msg = actions.submit_fill(settings.db_path, account_id=settings.account_id, side=p.side, security_id=p.security_id,
                                       trade_date=p.trade_date, quantity=q, price=px, fees=fees,
                                       settlement_date=p.settlement_date, submission_id=p.submission_id, note=p.note,
-                                      origin=entry_origin)
+                                      origin=entry_origin, mode=settings.mode, checks=[_in_latest_report(p.security_id)])
         return _result(ok, msg, ENTRY_EFFECT if ok else "")
 
     def record_cash(_: Request, p: A.CashIn) -> Any:
         from egxlab.ui import actions
-        if p.security_id and p.security_id not in _latest_cards():
-            return _result(False, "Not recorded: that security is not in the latest report of this home.", "")
         try:
             amt = _dec(p.amount)
         except ValueError as e:
@@ -296,32 +296,45 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
             return _result(False, f"Not recorded: {problem}", "")
         ok, msg = actions.submit_cash(settings.db_path, account_id=settings.account_id, kind=p.kind, on=p.on, amount=amt,
                                       submission_id=p.submission_id, security_id=p.security_id or None, note=p.note,
-                                      origin=entry_origin)
+                                      origin=entry_origin, mode=settings.mode,
+                                      checks=[_in_latest_report(p.security_id)] if p.security_id else [])
         return _result(ok, msg, ENTRY_EFFECT if ok else "")
 
     def record_correction(_: Request, p: A.CorrectionIn) -> Any:
+        from egxlab.ops.entry import Replacement
         from egxlab.ui import actions
-        targets = {r["event_id"] for r in svc.ledger().data.correctable}
-        if p.corrects_event_id not in targets:
-            return _result(False, "Not recorded: that entry does not exist in this account, is itself a correction, or "
-                                  "was already corrected.", "")
+        repl = None
+        if p.replacement is not None:
+            r = p.replacement
+            try:
+                q, px, fees = _dec(r.quantity), _dec(r.price), _dec(r.fees or "0", positive=False)
+            except ValueError as e:
+                return _result(False, f"Not recorded: the replacement entry: {e}", "")
+            problem = _fill_problem(r.trade_date, r.settlement_date, q, px, fees)
+            if problem:
+                return _result(False, f"Not recorded: the replacement entry: {problem}", "")
+            repl = Replacement(side=r.side, security_id=r.security_id, trade_date=r.trade_date, quantity=q, price=px,
+                               fees=fees, settlement_date=r.settlement_date, note=r.note)
         ok, msg = actions.submit_correction(settings.db_path, account_id=settings.account_id,
                                             corrects_event_id=p.corrects_event_id, on=p.on, reason=p.reason,
-                                            submission_id=p.submission_id, origin=entry_origin)
-        return _result(ok, msg, ("The corrected entry stays visible and is marked; record the right entry separately. "
-                                 + ENTRY_EFFECT) if ok else "")
+                                            submission_id=p.submission_id, origin=entry_origin, mode=settings.mode,
+                                            replacement=repl, checks=[_in_latest_report(repl.security_id)] if repl else [])
+        effect = ("The corrected entry stays visible and is marked; " + ("its replacement was recorded with it. " if repl else
+                  "record the right entry separately. ") + ENTRY_EFFECT)
+        return _result(ok, msg, effect if ok else "")
 
     def approve(_: Request, p: A.ApprovalIn) -> Any:
         from egxlab.ui import actions
         if not p.confirm:
             return _result(False, "Refused: confirm that you have read the checks and approve this strategy yourself.", "")
-        pk = next((x for x in STATUS.research(svc).data.packets if x.packet_id == p.packet_id), None)
-        if pk is None:
-            return _result(False, "Refused: unknown strategy packet.", "")
-        if not pk.approvable:
-            return _result(False, f"Refused: {pk.approvable_reason}", "")
+
+        def eligibility() -> str | None:          # re-checked on the server, only for a new approval
+            pk = next((x for x in STATUS.research(svc).data.packets if x.packet_id == p.packet_id), None)
+            if pk is None:
+                return "unknown strategy packet."
+            return None if pk.approvable else pk.approvable_reason
         ok, msg = actions.submit_approval(settings.db_path, packet_id=p.packet_id, approved_by=p.approved_by,
-                                          statement=p.statement, confirmed=True)
+                                          statement=p.statement, confirmed=True, eligibility=eligibility)
         return _result(ok, msg, ("The next daily report uses this approved strategy for its suggestions. Issued reports "
                                  "do not change. No order was placed.") if ok else "")
 

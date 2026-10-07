@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import socket
 import warnings
+from datetime import date
 
 import pytest
 
@@ -238,6 +239,88 @@ def test_a_submission_id_is_never_reused_for_different_values(home):
     assert c.post("/api/v1/actions/record-cash", json=cash, headers=_w()).json()["data"]["ok"]
     assert not c.post("/api/v1/actions/record-cash", json={**cash, "amount": "101"}, headers=_w()).json()["data"]["ok"]
     assert len(c.get("/api/v1/ledger").json()["data"]["rows"]) == n0 + 2
+
+
+def test_reviewer_counterexamples_are_fixed_through_the_api(home):
+    from egxlab.ledger.book import rebuild
+    from egxlab.ledger.writer import events
+
+    c, st = _client(home)
+    rid = c.get("/api/v1/reports").json()["data"]["reports"][0]["report_id"]
+    sid = c.get(f"/api/v1/reports/{rid}/securities").json()["data"]["securities"][-1]["security_id"]
+    buy = {"side": "BUY", "security_id": sid, "trade_date": "2025-08-11", "quantity": "10", "price": "5", "fees": "2",
+           "settlement_date": "2025-08-13", "submission_id": "rv-fill-0001", "note": "initial"}
+    first = c.post("/api/v1/actions/record-fill", json=buy, headers=_w()).json()["data"]
+    assert first["ok"]
+    again = c.post("/api/v1/actions/record-fill", json=buy, headers=_w()).json()["data"]
+    assert again["ok"] and "Already recorded" in again["message"]
+    changed = c.post("/api/v1/actions/record-fill", json={**buy, "settlement_date": "2025-08-14", "note": "changed"},
+                     headers=_w()).json()["data"]
+    assert not changed["ok"] and "different values" in changed["message"]                    # F1
+    n = len(c.get("/api/v1/ledger").json()["data"]["rows"])
+    over = c.post("/api/v1/actions/record-fill", json={**buy, "side": "SELL", "quantity": "999999", "trade_date": "2025-08-12",
+                                                      "settlement_date": None, "submission_id": "rv-sell-0001"},
+                  headers=_w()).json()["data"]
+    assert not over["ok"] and "short selling" in over["message"]                             # F3: refused
+    assert len(c.get("/api/v1/ledger").json()["data"]["rows"]) == n
+    with Store.open_readonly(st.db_path) as s:
+        rebuild([e for e in events(s, C.Lane.ACTUAL, st.account_id)], date.today())         # the book still rebuilds
+    eid = next(r["event_id"] for r in c.get("/api/v1/ledger").json()["data"]["rows"] if r["note"] == "initial")
+    corr = {"corrects_event_id": eid, "on": "2025-08-14", "reason": "synthetic cancellation", "submission_id": "rv-corr-0001"}
+    assert c.post("/api/v1/actions/record-correction", json=corr, headers=_w()).json()["data"]["ok"]
+    retry = c.post("/api/v1/actions/record-correction", json=corr, headers=_w()).json()["data"]
+    assert retry["ok"] and "Already recorded" in retry["message"]                           # F2
+
+
+def test_an_approval_retry_by_the_same_owner_returns_the_earlier_approval(home):
+    from tests.invariants.test_promotion_lane import GOOD
+    from tests.invariants.test_research_trials_complete import hyp
+
+    c, st = _client(home)
+    with Store.open(st.db_path) as s:
+        h = hyp(hid="hyp_api_retry", family="api_retry").model_copy(update={"origin": C.Origin.DEMO})
+        REG.register_hypothesis(s, h)
+        good = REG.build_packet(s, hypothesis=h, strategy_version="api-retry/v1", strategy_spec={},
+                                gate_spec=REG.GateSpec(gate_spec_id="g3", origin=C.Origin.DEMO), metrics=GOOD,
+                                holdout_accesses=[], input_hashes={}, origin=C.Origin.DEMO)
+    body = {"packet_id": good.packet_id, "approved_by": "Owner", "statement": "I approve this strategy myself.", "confirm": True}
+    assert c.post("/api/v1/actions/approve-strategy", json=body, headers=_w()).json()["data"]["ok"]
+    again = c.post("/api/v1/actions/approve-strategy", json=body, headers=_w()).json()["data"]
+    assert again["ok"] and "Already approved" in again["message"]
+    other = c.post("/api/v1/actions/approve-strategy", json={**body, "statement": "A different statement here."},
+                   headers=_w()).json()["data"]
+    assert not other["ok"]
+    with Store.open_readonly(st.db_path) as s:
+        assert len([a for a in s.query(REG.ApprovalRecord) if a.packet_id == good.packet_id]) == 1
+
+
+def test_the_launcher_reuses_only_the_same_home(tmp_path, monkeypatch):
+    import types
+
+    from egxlab import cli
+    from egxlab.api.service import home_identity, home_name
+
+    a = load_settings(None, mode="demo", home=tmp_path / "one" / "same-name")
+    b = load_settings(None, mode="demo", home=tmp_path / "two" / "same-name")
+    alias = load_settings(None, mode="demo", home=tmp_path / "one" / "." / "same-name")
+    real = load_settings(None, mode="real", home=tmp_path / "one" / "same-name")
+    assert home_name(a) == home_name(b) and home_identity(a) != home_identity(b)
+    assert home_identity(a) == home_identity(alias) and home_identity(a) != home_identity(real)
+    opened = []
+    monkeypatch.setattr("webbrowser.open", lambda url: opened.append(url))
+    running = {"mode": "demo", "home_name": "same-name", "home_id": home_identity(a)}
+    monkeypatch.setattr(cli, "_app_running", lambda port: running)
+    args = types.SimpleNamespace(port=8799, no_browser=False, collector_root=None, staging_home=None)
+    for requested in (b, real):                                   # same folder name elsewhere; same folder, other mode
+        monkeypatch.setattr(cli, "_settings", lambda _a, st=requested: st)
+        with pytest.raises(SystemExit, match="different EGX Quant Lab home"):
+            cli.cmd_app(args)
+    monkeypatch.setattr(cli, "_settings", lambda _a: alias)        # the same home reached through another spelling
+    cli.cmd_app(args)
+    assert opened == ["http://127.0.0.1:8799/"]
+    monkeypatch.setattr(cli, "_app_running", lambda port: {"mode": "demo", "home_name": "same-name"})   # older server
+    with pytest.raises(SystemExit):
+        cli.cmd_app(args)
 
 
 def test_implausible_fills_are_refused_before_recording(home):

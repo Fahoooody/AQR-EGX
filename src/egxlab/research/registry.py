@@ -232,6 +232,13 @@ class ApprovalRefused(Exception):
     pass
 
 
+def matching_approval(store: Store, packet_id: str, *, approved_by: str, statement: str) -> ApprovalRecord | None:
+    """An active approval of ``packet_id`` by the same owner with the same statement (a repeated request), else None."""
+    retired = {r.approval_id for r in store.query(RetirementRecord)}
+    return next((a for a in store.query(ApprovalRecord) if a.packet_id == packet_id and a.approval_id not in retired
+                 and a.approved_by.strip() == approved_by.strip() and a.statement.strip() == statement.strip()), None)
+
+
 def approve(store: Store, packet_id: str, *, approved_by: str, statement: str) -> ApprovalRecord:
     """Owner approval. Refuses when gates failed, the packet is unknown or the statement is empty."""
     packet = store.get(PromotionPacket, packet_id)

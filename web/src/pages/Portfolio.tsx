@@ -1,126 +1,13 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState, type FormEvent } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
 import type { PageProps } from "../App";
-import { api, ApiError, newSubmissionId } from "../api";
+import { api } from "../api";
+import { CashForm, CorrectionForm, TradeForm } from "../entryForms";
 import { DatedLine } from "../charts";
 import { day, money, num, qty, UNAVAILABLE } from "../lib";
-import type { TLedger } from "../schemas";
 import { type Column, ContextLine, Empty, ErrorBox, Loading, Note, PriceStatus, Section, Table, Tile } from "../ui";
 
 type FormKind = "trade" | "cash" | "correction";
-type Outcome = { ok: boolean; message: string; effect: string } | null;
-
-function useAction(kind: string) {
-  const qc = useQueryClient();
-  const [sid, setSid] = useState(newSubmissionId);
-  const [result, setResult] = useState<Outcome>(null);
-  const m = useMutation({
-    mutationFn: (body: Record<string, unknown>) => api.action(kind, { ...body, submission_id: sid }),
-    onSuccess: (r) => {
-      setResult(r.data);
-      if (r.data.ok) {
-        setSid(newSubmissionId());           // a later click can never record the same entry again
-        void qc.invalidateQueries({ queryKey: ["ledger"] });
-      }
-    },
-    // the same submission id is kept, so retrying after a failure stays idempotent
-    onError: (e) => setResult({ ok: false, effect: "", message: e instanceof ApiError ? e.message : String(e) }),
-  });
-  return { m, result };
-}
-
-function Result({ r }: { r: Outcome }) {
-  if (!r) return null;
-  return (
-    <div role="status" aria-live="polite">
-      <Note tone={r.ok ? "good" : "bad"}>{r.message}{r.effect ? <><br /><span className="small">{r.effect}</span></> : null}</Note>
-    </div>
-  );
-}
-
-function TradeForm({ secs, today }: { secs: { id: string; label: string }[]; today: string }) {
-  const { m, result } = useAction("record-fill");
-  // No default security: recording against the wrong one is worse than one more click.
-  const [f, setF] = useState({ side: "BUY", security_id: "", trade_date: today, quantity: "", price: "", fees: "0",
-    settlement_date: "", note: "" });
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    m.mutate({ ...f, settlement_date: f.settlement_date || null });
-  };
-  if (!secs.length) return <p className="muted small">No securities in this report to record against.</p>;
-  return (
-    <form className="stack" onSubmit={submit} style={{ gap: 10 }}>
-      <div className="grid3">
-        <label className="field">Security
-          <select required value={f.security_id} onChange={(e) => setF({ ...f, security_id: e.target.value })}>
-            <option value="" disabled>Choose the security</option>
-            {secs.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-          </select></label>
-        <label className="field">Bought or sold
-          <select value={f.side} onChange={(e) => setF({ ...f, side: e.target.value })}>
-            <option value="BUY">Bought (purchase)</option><option value="SELL">Sold (sale)</option>
-          </select></label>
-        <label className="field">Trade date<input type="date" required value={f.trade_date} onChange={(e) => setF({ ...f, trade_date: e.target.value })} /></label>
-        <label className="field">Quantity (shares)<input inputMode="decimal" required value={f.quantity} onChange={(e) => setF({ ...f, quantity: e.target.value })} /></label>
-        <label className="field">Price per share (EGP)<input inputMode="decimal" required value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} /></label>
-        <label className="field">Fees paid (EGP)<input inputMode="decimal" value={f.fees} onChange={(e) => setF({ ...f, fees: e.target.value })} /></label>
-        <label className="field">Settlement date (if known)<input type="date" value={f.settlement_date} onChange={(e) => setF({ ...f, settlement_date: e.target.value })} /></label>
-        <label className="field" style={{ gridColumn: "1 / -1" }}>Note (optional)<input value={f.note} maxLength={500} onChange={(e) => setF({ ...f, note: e.target.value })} /></label>
-      </div>
-      <div><button className="btn primary" type="submit" disabled={m.isPending}>{m.isPending ? "Recording…" : "Record this trade"}</button></div>
-      <Result r={result} />
-    </form>
-  );
-}
-
-function CashForm({ secs, today }: { secs: { id: string; label: string }[]; today: string }) {
-  const { m, result } = useAction("record-cash");
-  const [f, setF] = useState({ kind: "DEPOSIT", on: today, amount: "", security_id: "", note: "" });
-  return (
-    <form className="stack" style={{ gap: 10 }} onSubmit={(e) => { e.preventDefault(); m.mutate({ ...f, security_id: f.security_id || null }); }}>
-      <div className="grid3">
-        <label className="field">Type
-          <select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>
-            <option value="DEPOSIT">Deposit into my account</option><option value="WITHDRAWAL">Withdrawal from my account</option>
-            <option value="FEE">Fee charged</option><option value="DIVIDEND_PAYMENT">Dividend received</option>
-          </select></label>
-        <label className="field">Date<input type="date" required value={f.on} onChange={(e) => setF({ ...f, on: e.target.value })} /></label>
-        <label className="field">Amount (EGP)<input inputMode="decimal" required value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
-        <label className="field">Security (dividends or fees only)
-          <select value={f.security_id} onChange={(e) => setF({ ...f, security_id: e.target.value })}>
-            <option value="">None</option>{secs.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-          </select></label>
-        <label className="field" style={{ gridColumn: "1 / -1" }}>Note (optional)<input value={f.note} maxLength={500} onChange={(e) => setF({ ...f, note: e.target.value })} /></label>
-      </div>
-      <div><button className="btn primary" type="submit" disabled={m.isPending}>{m.isPending ? "Recording…" : "Record cash movement"}</button></div>
-      <Result r={result} />
-    </form>
-  );
-}
-
-function CorrectionForm({ ledger, today }: { ledger?: TLedger; today: string }) {
-  const { m, result } = useAction("record-correction");
-  const targets = ledger?.correctable ?? [];
-  const [f, setF] = useState({ corrects_event_id: "", on: today, reason: "" });
-  const target = f.corrects_event_id;                  // chosen explicitly: a correction cannot itself be corrected
-  if (!targets.length) return <p className="muted small">No recorded entries to correct yet.</p>;
-  return (
-    <form className="stack" style={{ gap: 10 }} onSubmit={(e) => { e.preventDefault(); m.mutate({ ...f, corrects_event_id: target }); }}>
-      <label className="field">Entry to correct
-        <select required value={target} onChange={(e) => setF({ ...f, corrects_event_id: e.target.value })}>
-          <option value="" disabled>Choose the entry to cancel</option>
-          {targets.map((t) => <option key={t.event_id} value={t.event_id}>{t.label}</option>)}
-        </select></label>
-      <div className="grid2">
-        <label className="field">Correction date<input type="date" required value={f.on} onChange={(e) => setF({ ...f, on: e.target.value })} /></label>
-        <label className="field">Why (required)<input required maxLength={500} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></label>
-      </div>
-      <p className="tiny" style={{ margin: 0 }}>The original entry stays visible and is marked as cancelled. Record the right entry separately.</p>
-      <div><button className="btn primary" type="submit" disabled={m.isPending}>{m.isPending ? "Recording…" : "Record correction"}</button></div>
-      <Result r={result} />
-    </form>
-  );
-}
 
 export function PortfolioPage({ rid, report, theme }: PageProps) {
   const pf = useQuery({ queryKey: ["portfolio", rid], queryFn: () => api.portfolio(rid) });
@@ -212,7 +99,7 @@ export function PortfolioPage({ rid, report, theme }: PageProps) {
           </div>
           {tab === "trade" ? <TradeForm secs={options} today={today} /> : null}
           {tab === "cash" ? <CashForm secs={options} today={today} /> : null}
-          {tab === "correction" ? <CorrectionForm ledger={ledger.data?.data} today={today} /> : null}
+          {tab === "correction" ? <CorrectionForm ledger={ledger.data?.data} secs={options} today={today} /> : null}
         </div>
       </Section>
 

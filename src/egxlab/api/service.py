@@ -402,7 +402,18 @@ def counts_of(b: dict[str, Any]) -> A.Counts:
 
 
 def home_name(settings: Settings) -> str:
+    """A friendly label for display only (the folder name); two different homes can share it."""
     return Path(settings.home).name or str(settings.home)
 
 
-__all__ = ["ReadService", "NotFound", "home_name"]
+def home_identity(settings: Settings) -> str:
+    """Opaque identity of the home an interface serves: the fully resolved, case-normalised database path plus the fixed
+    mode and account. Two folders with the same name, or a different mode/account, never match; aliases of the same
+    folder (relative paths, symbolic links, letter case on Windows) do."""
+    import hashlib
+    import os
+    db = os.path.normcase(os.path.realpath(os.path.abspath(settings.db_path)))
+    return hashlib.sha256("\0".join([db, settings.mode, settings.account_id]).encode("utf-8")).hexdigest()[:32]
+
+
+__all__ = ["ReadService", "NotFound", "home_name", "home_identity"]
