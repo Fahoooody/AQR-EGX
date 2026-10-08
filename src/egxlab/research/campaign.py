@@ -7,8 +7,9 @@ A campaign is created before its first experiment and is never edited (an append
   iterations, so they are *adaptively used* evidence and never independent confirmation.
 * **The final period:** the sessions after ``research_end``. If any earlier record already observed them (any campaign,
   family name, strategy name or data revision of the same market and data origin), they cannot be called untouched.
-  The campaign is then frozen FORWARD_ONLY, and confirmation must use sessions first recorded after the campaign was
-  created. The loop never evaluates the final period.
+  The campaign is then frozen FORWARD_ONLY: confirmation must be prospective under ``research.prospective``
+  (``forward-evidence/1``). Campaign creation is not that freeze, and an old session stored late is not new evidence.
+  The loop never evaluates the final period.
 * **Budgets** for proposals, trial attempts, model requests and runtime. Usage is always counted from append-only
   records (proposals, trials, iteration events, and the attempt journal of ``agents.attempts``), so a restart cannot
   reset it. ``max_model_calls`` counts *physical* provider requests: each one is reserved durably before it is sent,
@@ -46,11 +47,15 @@ class Frozen(BaseModel):
 
 
 class EvaluationPolicy(Frozen):
+    """The campaign's frozen evaluation boundary. ``forward_from`` is the campaign's creation time, kept under its original
+    field name so stored policies load unchanged. It does not start prospective evaluation: under ``forward-evidence/1``
+    that needs the final strategy freeze, a prediction stored before its outcome and a score after the outcome matured."""
+
     research_end: date
     final_start: date | None                 # first stored session after research_end when frozen (None: none yet)
     final_end: date | None                   # last stored session when frozen
     final_kind: Literal["WITHHELD_HISTORY", "FORWARD_ONLY"]
-    forward_from: datetime                   # sessions first recorded after this time are genuinely fresh
+    forward_from: datetime                   # campaign creation time (see the class docstring); never a freeze
     exposure_at_freeze: list[str] = Field(default_factory=list)
     validation: str = ("purged walk-forward test segments inside the research period, reused across iterations: "
                        "adaptively used evidence, not independent confirmation")
@@ -484,25 +489,42 @@ def model_knowledge_reasons(store: Store, camp: ResearchCampaign) -> list[str]:
             f"cutoff not recorded)" for x in models]
 
 
+def confirmation_text(campaign_created: datetime) -> str:
+    """How a result could still be confirmed (the prospective contract of ``research.prospective``)."""
+    from egxlab.research.prospective import CONTRACT_VERSION
+
+    return (f"prospectively only ({CONTRACT_VERSION}): freeze the final strategy, store each prediction before its outcome "
+            f"from inputs already held, and score it after the outcome matures. Sessions that happened before the freeze "
+            f"are not new evidence even if they are stored later, and the campaign's creation "
+            f"({campaign_created.isoformat()}) is not the freeze")
+
+
 def final_test_status(store: Store, camp: ResearchCampaign) -> dict[str, Any]:
     """Whether the frozen final period can still be described as untouched. Exposure is checked across every
     campaign, family name, strategy name and data revision of the same market and origin."""
     from egxlab.research import evidence as EV
+    from egxlab.research import provenance as PV
 
     p = camp.policy
-    fresh = (f"use sessions first recorded after {p.forward_from.isoformat()} (genuinely fresh forward observations)")
+    fresh = confirmation_text(p.forward_from)
+    # selection independence (how the idea was chosen, outside this application) is reported apart from data access
+    selection = PV.assess(store, "campaign", camp.campaign_id, (p.final_start, p.final_end), camp.origin)
     if p.final_kind == "FORWARD_ONLY":
         why = p.exposure_at_freeze or (["no stored sessions followed the research period when the campaign was frozen"])
-        return {"status": "FORWARD_ONLY", "untouched": False, "reasons": why, "confirmation": fresh}
+        return {"status": "FORWARD_ONLY", "untouched": False, "reasons": why, "confirmation": fresh,
+                "data_access": list(p.exposure_at_freeze), "model_knowledge": [], "selection": selection}
     cal = market_sessions(store, origins=[camp.origin])
-    reasons = EV.exposure_reasons(store, camp.market, camp.origin, p.final_start, p.final_end, cal)
-    reasons += model_knowledge_reasons(store, camp)
+    data_access = EV.exposure_reasons(store, camp.market, camp.origin, p.final_start, p.final_end, cal)
+    knowledge = model_knowledge_reasons(store, camp)
+    reasons = data_access + knowledge + selection["reasons"]
+    parts = {"data_access": data_access, "model_knowledge": knowledge, "selection": selection}
     if not reasons:
         return {"status": "UNTOUCHED", "untouched": True, "reasons": [],
-                "confirmation": f"the withheld sessions {p.final_start} to {p.final_end}, evaluated once, outside the loop"}
-    unknown_only = all(r.startswith(("UNKNOWN_PROVENANCE", "MODEL_KNOWLEDGE")) for r in reasons)
+                "confirmation": f"the withheld sessions {p.final_start} to {p.final_end}, evaluated once, outside the loop",
+                **parts}
+    unknown_only = all(r.startswith(("UNKNOWN_PROVENANCE", "MODEL_KNOWLEDGE", "SELECTION_UNKNOWN")) for r in reasons)
     return {"status": "CANNOT_ESTABLISH" if unknown_only else "PREVIOUSLY_EXPOSED", "untouched": False,
-            "reasons": reasons, "confirmation": fresh}
+            "reasons": reasons, "confirmation": fresh, **parts}
 
 
 __all__ = ["ResearchCampaign", "EvaluationPolicy", "Budgets", "CampaignEvent", "ModelCallRecord", "ExposureRecord",

@@ -1,0 +1,332 @@
+"""Evidence binding (``evidence-binding/1``): approval evidence must be evidence for the strategy actually proposed.
+
+At ``9fc87f3`` the runner's walk-forward selection concatenated the test segments of whichever variant each fold chose
+(independently simulated books, no transition costs, DR-006) and kept only the last fold's ``deployable_params``. The
+workflow packaged that last static variant with the stitched metrics, and ``approve`` trusted the packet's
+``all_passed`` computed from caller-supplied metrics. The daily conversion kept ``expr``, ``top_k``, ``min_adv_value`` and
+``rebalance_sessions`` and silently dropped ``liq_window``, ``cash_buffer``, ``min_trade_frac`` and ``price_basis``.
+
+Three evaluation units are kept apart:
+
+* ``FIXED_CANDIDATE``: one pre-specified candidate (a single distinct variant). Its out-of-sample series is one
+  continuous replay of that candidate on the test segments. This is the only unit a static approval can rest on.
+* ``STITCHED_SELECTION_DIAGNOSTIC``: a selection among several candidates. Useful research, but it is evidence about
+  a selection procedure scored by stitching, not about the last selected static variant (whose choice used earlier
+  test segments), and not a continuous-policy result. Blocking for approval.
+* ``ADAPTIVE_POLICY``: a per-fold selection policy evaluated as one continuous book. Nothing produces it yet (the
+  continuous replay is specified in DR-009, not implemented) and the daily lane cannot run it: blocking.
+
+``bind_selection`` derives the canonical strategy identity (expression, every runner parameter and the execution
+assumptions) from the *stored* selection trial and records it with the trial's hash. ``strategy_spec`` is the lossless
+daily specification. ``verify_for_approval`` re-derives everything from stored records (identity, specification, metrics,
+gates, holdout count, input hashes, unit); a packet without a binding is legacy and is refused, never defaulted to
+eligible. ``daily_use_problems`` repeats that check where the daily lane uses an approval and adds
+``daily_lane_support``: behaviour the daily lane does not implement exactly as evaluated is refused with a reason, never
+replaced by a default. Approval also requires (independent review of 2026-10-08):
+* gate thresholds no laxer than the governance default (the packet's own spec is the builder's choice) and stored metrics
+  that pass both;
+* the runner's search accounting on the selection trial (family count matching the store, the D1 rule: no deflated
+  Sharpe without two trial Sharpes);
+* the hypothesis in PROMOTION_CANDIDATE status (a loop RESEARCH_CANDIDATE is "not approvable as is");
+* the packet's family and its trials matching the evidence's family.
+
+DSR and the gates themselves are unchanged; none of this certifies independence or profitability. The binding is not a
+signature: it re-derives from stored records, so someone with write access to the store could still forge consistent
+records (as with research memory, DR-007).
+"""
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from pydantic import Field
+
+from egxlab import contracts as C
+from egxlab.contracts import Record, content_hash
+from egxlab.db.store import Store
+from egxlab.features.spec import expr_from_formula
+
+BINDING_VERSION = "evidence-binding/1"
+SPEC_VERSION = "strategy-spec/2"
+DAILY_LANE_VERSION = "daily-lane/1"
+STRATEGY_KIND = "long-only top-k equal-weight replay (research.runner.simulate_variant)"
+PARAM_KEYS = ("cash_buffer", "liq_window", "min_adv_egp", "min_trade_frac", "price_basis", "rebalance", "top_k")
+EXECUTION_KEYS = ("knowledge", "allow_rule_origins", "required_cost_rules", "cost_profile", "broker", "broker_plan",
+                  "initial_cash")
+Unit = Literal["FIXED_CANDIDATE", "STITCHED_SELECTION_DIAGNOSTIC", "ADAPTIVE_POLICY"]
+DEMO_DEMONSTRATION_PACKET = "demo-unvalidated"     # pipeline.register_demo_strategy: the labelled DEMO interface demo
+
+
+class EvidenceBinding(Record):
+    binding_id: str
+    version: str = BINDING_VERSION
+    hypothesis_id: str
+    family: str
+    origin: C.Origin
+    selection_trial_id: str
+    selection_trial_hash: str
+    variant_trial_ids: list[str] = Field(default_factory=list)
+    evaluation_unit: Unit
+    unit_reasons: list[str] = Field(default_factory=list)
+    fold_selections: list[int] = Field(default_factory=list)
+    strategy_identity: str
+    identity_body: dict[str, Any]
+    metrics_hash: str
+    data_hash: str
+    config_hash: str
+    code_revision: str
+    approvable: bool
+    blocking: list[str] = Field(default_factory=list)
+    daily_lane: dict[str, Any] = Field(default_factory=dict)
+
+
+def unit_problems(unit: str) -> list[str]:
+    if unit == "FIXED_CANDIDATE":
+        return []
+    if unit == "ADAPTIVE_POLICY":
+        return ["EVALUATION_UNIT_NOT_APPROVABLE: ADAPTIVE_POLICY: continuous-policy replay is not implemented (DR-009) and "
+                "the daily lane runs one static candidate, not a per-fold selection policy"]
+    return [f"EVALUATION_UNIT_NOT_APPROVABLE: {unit}: stitched test segments of a selection among candidates support "
+            "neither the last selected static variant nor a continuous adaptive policy"]
+
+
+def derive(selection: C.TrialRecord) -> dict[str, Any]:
+    """Everything a binding states, re-derived from one stored walk-forward selection trial."""
+    cfg = selection.config or {}
+    problems: list[str] = []
+    if cfg.get("stage") != "walk_forward_selection":
+        problems.append(f"NOT_A_SELECTION_TRIAL: trial {selection.trial_id} is stage {cfg.get('stage')!r}")
+    variants = [dict(v) for v in cfg.get("variants") or []]
+    folds = (selection.split_spec or {}).get("folds") or []
+    picks = [int(f["selected_variant"]) for f in folds if "selected_variant" in f]
+    distinct = {content_hash(v) for v in variants}
+    if not variants or not picks or any(not 0 <= g < len(variants) for g in picks):
+        problems.append("SELECTION_RECORD_INCOMPLETE: variants or per-fold selections are missing or out of range")
+        unit, reasons, params = "STITCHED_SELECTION_DIAGNOSTIC", ["the selection record is incomplete"], dict(cfg.get("deployable_params") or {})
+    else:
+        params = variants[picks[-1]]
+        if cfg.get("deployable_params") != params:
+            problems.append("DEPLOYABLE_PARAMS_MISMATCH: deployable_params differ from the last fold's selected variant")
+        if len(distinct) == 1:
+            unit, reasons = "FIXED_CANDIDATE", ["one pre-specified candidate: its out-of-sample series is one continuous "
+                                                "replay of that candidate on the test segments"]
+        else:
+            unit = "STITCHED_SELECTION_DIAGNOSTIC"
+            reasons = [f"selection among {len(distinct)} candidate variants; per-fold choices {picks}",
+                       "the out-of-sample series concatenates test segments of independently simulated variants: no "
+                       "continuous book across switches and no transition costs (DR-006)",
+                       f"the last fold's choice (variant {picks[-1]}) was made using earlier test segments, so they are "
+                       "not out-of-sample evidence for that static variant",
+                       "a per-fold selection policy is not run by the daily lane, and continuous-policy replay is not "
+                       "implemented"]
+    try:
+        expr = expr_from_formula(cfg.get("formula") or {})
+    except Exception as e:  # noqa: BLE001 - an invalid formula cannot identify a strategy
+        expr, problems = None, problems + [f"FORMULA_INVALID: {type(e).__name__}: {e}"]
+    body = {"kind": STRATEGY_KIND, "expr": expr, "params": {k: params.get(k) for k in PARAM_KEYS},
+            "execution": {k: cfg.get(k) for k in EXECUTION_KEYS}}
+    return {"unit": unit, "reasons": reasons, "picks": picks, "body": body,
+            "identity": "sid_" + content_hash(body)[:24], "problems": problems}
+
+
+def daily_lane_support(spec: dict[str, Any]) -> dict[str, Any]:
+    """Whether the daily lane (``pipeline.run_daily``: report proposal and paper lane) runs this specification exactly as
+    the runner evaluated it. Every difference is listed; none is papered over with a default."""
+    p, ex = spec.get("params") or {}, spec.get("execution") or {}
+    if spec.get("spec_version") != SPEC_VERSION:
+        return {"version": DAILY_LANE_VERSION, "supported": False,
+                "differences": ["SPEC_UNVERSIONED: not a strategy-spec/2 specification with evaluated parameters"]}
+    reb = p.get("rebalance")
+    diffs = [f"LIQUIDITY_FILTER: evaluated median traded value over {p.get('liq_window')} sessions (close x volume where "
+             f"value is missing) >= {p.get('min_adv_egp')} and volume > 0 on the decision session; the daily lane uses "
+             "the 20-session mean of value_traded >= min_adv_value and excludes STALE/NO_PRICE/DELISTED/SUSPENDED names",
+             f"SIZING: evaluated equal weight of (1 - cash_buffer {p.get('cash_buffer')}) / top_k of equity, trading only "
+             f"above min_trade_frac {p.get('min_trade_frac')} of equity; the daily lane sizes with capped_equal_weight "
+             "under the owner's risk profile (max positions and weight, cash reserve, first-session ADV cap), no "
+             "minimum-trade threshold"]
+    if reb != 1:
+        diffs.append(f"REBALANCE: evaluated every {reb} sessions; the daily report re-proposes the actual portfolio at "
+                     "every run (only the paper lane waits rebalance_sessions)")
+    if p.get("price_basis") != "open":
+        diffs.append(f"PRICE_BASIS: evaluated fills at the {p.get('price_basis')}; the daily paper lane fills at the open")
+    if isinstance(reb, int) and min(5, reb) != 5:
+        diffs.append(f"ORDER_WAIT: evaluated orders wait at most {min(5, reb)} sessions; the daily paper lane waits 5")
+    if ex.get("knowledge") != "recorded":
+        diffs.append(f"KNOWLEDGE: evaluated on the {ex.get('knowledge')} clock; the daily lane decides on the recorded clock")
+    return {"version": DAILY_LANE_VERSION, "supported": not diffs, "differences": diffs}
+
+
+def bind_selection(writer: Store, h: C.Hypothesis, selection: C.TrialRecord) -> EvidenceBinding:
+    """Bind the stored selection trial to the strategy it evaluated (idempotent: identical evidence, identical id)."""
+    stored = writer.get(C.TrialRecord, selection.trial_id)
+    if stored is None or stored.digest() != selection.digest():
+        raise ValueError(f"selection trial {selection.trial_id} is not stored as given")
+    if stored.hypothesis_id != h.hypothesis_id:
+        raise ValueError(f"trial {stored.trial_id} belongs to {stored.hypothesis_id}, not {h.hypothesis_id}")
+    d = derive(stored)
+    variants = sorted(t.trial_id for t in writer.query(C.TrialRecord, where="json_extract(payload,'$.hypothesis_id')=?",
+                                                       params=(h.hypothesis_id,))
+                      if (t.config or {}).get("stage") == "variant" and t.trial_number < stored.trial_number)
+    blocking = d["problems"] + unit_problems(d["unit"])
+    spec_probe = {"spec_version": SPEC_VERSION, "params": d["body"]["params"], "execution": d["body"]["execution"]}
+    body = dict(hypothesis_id=h.hypothesis_id, family=stored.family, origin=stored.origin, selection_trial_id=stored.trial_id,
+                selection_trial_hash=stored.digest(), variant_trial_ids=variants, evaluation_unit=d["unit"],
+                unit_reasons=d["reasons"], fold_selections=d["picks"], strategy_identity=d["identity"],
+                identity_body=d["body"], metrics_hash=content_hash(stored.metrics), data_hash=stored.data_hash,
+                config_hash=stored.config_hash, code_revision=stored.code_revision, approvable=not blocking,
+                blocking=blocking, daily_lane=daily_lane_support(spec_probe))
+    probe = EvidenceBinding(binding_id="evb_", **body)
+    b = probe.model_copy(update={"binding_id": "evb_" + content_hash({k: v for k, v in probe.model_dump(mode="json").items()
+                                                                      if k != "binding_id"})[:20]})
+    with writer.tx():
+        writer.put(b, id_field="binding_id")
+    return b
+
+
+def strategy_spec(h: C.Hypothesis, b: EvidenceBinding) -> dict[str, Any]:
+    """The lossless daily specification: every evaluated parameter and execution assumption, the identity and the binding.
+    The four legacy keys the daily lane reads are derived from the parameters, never set separately."""
+    p = b.identity_body["params"]
+    return {"spec_version": SPEC_VERSION, "name": h.title, "hypothesis_id": h.hypothesis_id, "expr": b.identity_body["expr"],
+            "top_k": int(p["top_k"]), "min_adv_value": float(p["min_adv_egp"]), "rebalance_sessions": int(p["rebalance"]),
+            "params": dict(p), "execution": dict(b.identity_body["execution"]), "strategy_identity": b.strategy_identity,
+            "evaluation_unit": b.evaluation_unit, "evidence_binding_id": b.binding_id, "approvable": b.approvable,
+            "daily_lane": b.daily_lane}
+
+
+def relaxed_gates(spec, gov) -> list[str]:
+    """Thresholds of ``spec`` laxer than the governance default ``gov``."""
+    out = []
+    if spec.min_oos_sessions < gov.min_oos_sessions:
+        out.append(f"min_oos_sessions {spec.min_oos_sessions} < {gov.min_oos_sessions}")
+    if spec.min_dsr < gov.min_dsr:
+        out.append(f"min_dsr {spec.min_dsr} < {gov.min_dsr}")
+    if spec.max_drawdown > gov.max_drawdown:
+        out.append(f"max_drawdown {spec.max_drawdown} > {gov.max_drawdown}")
+    if gov.require_positive_net_ci and not spec.require_positive_net_ci:
+        out.append("positive net CI not required")
+    if gov.require_cost_stress_pass and not spec.require_cost_stress_pass:
+        out.append("cost stress not required")
+    if spec.max_holdout_accesses > gov.max_holdout_accesses:
+        out.append(f"max_holdout_accesses {spec.max_holdout_accesses} > {gov.max_holdout_accesses}")
+    return out
+
+
+SEARCH_FIELDS = ("n_trials_family", "n_trials_search", "n_trial_sharpes", "var_trial_sharpes_unavailable")
+
+
+def search_accounting_problems(store: Store, t: C.TrialRecord) -> list[str]:
+    """The runner records its search accounting on every selection trial; check it against the stored family and re-check
+    the D1 guard (no deflated Sharpe without at least two trial Sharpes)."""
+    from egxlab.research import registry as REG
+
+    m = t.metrics
+    missing = [k for k in SEARCH_FIELDS if m.get(k) is None]
+    if missing:
+        return [f"SELECTION_METRICS_INCOMPLETE: {', '.join(missing)} missing (the runner records them on every selection)"]
+    out = []
+    family = sum(1 for x in REG.family_trials(store, t.family) if x.trial_number <= t.trial_number)
+    if int(m["n_trials_family"]) != family or m["n_trials_search"] < m["n_trials_family"]:
+        out.append(f"SEARCH_COUNT_MISMATCH: recorded {m['n_trials_family']:.0f} family trials (search "
+                   f"{m['n_trials_search']:.0f}); the store holds {family} up to the selection")
+    if m.get("dsr") is not None and (m["n_trial_sharpes"] < 2 or m["var_trial_sharpes_unavailable"]):
+        out.append("DSR_WITHOUT_TRIAL_SPREAD: a deflated Sharpe is reported with fewer than two trial Sharpes (D1)")
+    return out
+
+
+def verify_for_approval(store: Store, packet) -> list[str]:
+    """Problems that block approving ``packet`` (empty: the stored evidence supports this exact strategy). Everything is
+    re-derived from stored records; nothing the packet's builder supplied is trusted on its own."""
+    from egxlab.research import registry as REG
+
+    spec = packet.strategy_spec or {}
+    bid = spec.get("evidence_binding_id")
+    if spec.get("spec_version") != SPEC_VERSION or not bid:
+        return [f"LEGACY_EVIDENCE_UNBOUND: packet {packet.packet_id} carries no evidence binding (created before "
+                f"{BINDING_VERSION}); re-evaluate the strategy to obtain a bound packet"]
+    b = store.get(EvidenceBinding, bid)
+    if b is None:
+        return [f"EVIDENCE_BINDING_MISSING: {bid} is not stored"]
+    if b.version != BINDING_VERSION:
+        return [f"BINDING_VERSION_UNSUPPORTED: {b.version}"]
+    t = store.get(C.TrialRecord, b.selection_trial_id)
+    if t is None:
+        return [f"SELECTION_TRIAL_MISSING: {b.selection_trial_id}"]
+    if t.digest() != b.selection_trial_hash:
+        return [f"SELECTION_TRIAL_CHANGED: {t.trial_id} no longer matches the hash recorded in {b.binding_id}"]
+    d = derive(t)
+    out: list[str] = list(d["problems"])
+    if (t.hypothesis_id, b.hypothesis_id) != (packet.hypothesis_id, packet.hypothesis_id):
+        out.append("HYPOTHESIS_MISMATCH: the evidence is for another hypothesis")
+    if t.origin != packet.origin or b.origin != packet.origin:
+        out.append(f"ORIGIN_MISMATCH: evidence {t.origin.value}, packet {packet.origin.value}")
+    if d["identity"] != b.strategy_identity or spec.get("strategy_identity") != b.strategy_identity:
+        out.append("STRATEGY_IDENTITY_MISMATCH: the specification does not name the evaluated strategy")
+    want = {"expr": d["body"]["expr"], "params": d["body"]["params"], "execution": d["body"]["execution"],
+            "top_k": d["body"]["params"]["top_k"], "min_adv_value": float(d["body"]["params"]["min_adv_egp"] or 0),
+            "rebalance_sessions": d["body"]["params"]["rebalance"], "evaluation_unit": d["unit"]}
+    diff = sorted(k for k, v in want.items() if spec.get(k) != v)
+    if diff:
+        out.append(f"STRATEGY_SPEC_MISMATCH: {', '.join(diff)} differ from the evaluated candidate")
+    if dict(packet.metrics) != dict(t.metrics) or content_hash(t.metrics) != b.metrics_hash:
+        out.append("METRICS_DO_NOT_MATCH_EVIDENCE: the packet's metrics are not the stored selection trial's metrics")
+    holdout = int(t.metrics.get("holdout_accesses") or 0)
+    if len(packet.holdout_accesses) != holdout:
+        out.append(f"HOLDOUT_COUNT_MISMATCH: packet {len(packet.holdout_accesses)}, evidence {holdout}")
+    gates = REG.evaluate_gates(packet.gate_spec, dict(t.metrics), holdout)
+    if [(g.name, g.passed, g.value) for g in gates] != [(g.name, g.passed, g.value) for g in packet.gates]:
+        out.append("GATES_DO_NOT_MATCH_EVIDENCE: gates recomputed from the stored metrics differ from the packet's")
+    # the packet's gate spec is the builder's choice: thresholds laxer than the governance default never approve, and the
+    # stored metrics must pass both the governance default and the packet's own (stricter) spec
+    gov = REG.GateSpec(gate_spec_id="governance-default", origin=packet.origin)
+    lax = relaxed_gates(packet.gate_spec, gov)
+    if lax:
+        out.append("GATE_SPEC_RELAXED: " + "; ".join(lax))
+    failed = sorted({g.name for g in gates + REG.evaluate_gates(gov, dict(t.metrics), holdout) if not g.passed})
+    if failed:
+        out.append("GATES_FAILED_ON_EVIDENCE: " + ", ".join(failed))
+    out += search_accounting_problems(store, t)
+    if not (packet.family == b.family == t.family):
+        out.append(f"FAMILY_MISMATCH: packet {packet.family}, binding {b.family}, evidence {t.family}")
+    registered = store.get(C.Hypothesis, packet.hypothesis_id)
+    if registered is None or registered.family != t.family:
+        out.append("FAMILY_MISMATCH: the registered hypothesis is not in the evidence's family")
+    family = {x.trial_id for x in REG.family_trials(store, t.family) if x.trial_number <= t.trial_number}
+    if not family <= {x.get("trial_id") for x in packet.trials}:
+        out.append("FAMILY_TRIALS_MISSING: the packet does not carry every family trial up to the selection")
+    status = REG.hypothesis_status(store, packet.hypothesis_id)
+    if status != C.HypothesisStatus.PROMOTION_CANDIDATE:
+        out.append(f"HYPOTHESIS_NOT_PROMOTION_CANDIDATE: the hypothesis is {status.value if status else 'unregistered'}")
+    if t.status != C.TrialStatus.SUCCEEDED:
+        out.append(f"SELECTION_TRIAL_NOT_SUCCEEDED: {t.status.value}")
+    hashes = packet.input_hashes or {}
+    if (hashes.get("data"), hashes.get("config"), hashes.get("code")) != (t.data_hash, t.config_hash, t.code_revision):
+        out.append("INPUT_HASHES_MISMATCH: the packet's data/config/code hashes are not the trial's")
+    return unit_problems(d["unit"]) + out              # the evaluation unit is the most basic reason, so it comes first
+
+
+def daily_use_problems(store: Store, approval, *, mode: str, cost_profile: str) -> list[str]:
+    """Why the daily lane must not run ``approval`` (empty: it may). A DEMO approval without bound evidence is the labelled
+    interface demonstration and runs only in demo mode; any other unbound approval is refused."""
+    from egxlab.research import registry as REG
+
+    spec = approval.strategy_spec or {}
+    if spec.get("spec_version") != SPEC_VERSION or not spec.get("evidence_binding_id"):
+        if approval.origin == C.Origin.DEMO and mode == "demo" and approval.packet_id == DEMO_DEMONSTRATION_PACKET:
+            return []
+        return [f"LEGACY_EVIDENCE_UNBOUND: approval {approval.approval_id} carries no evidence binding"]
+    packet = store.get(REG.PromotionPacket, approval.packet_id)
+    if packet is None:
+        return [f"PACKET_MISSING: {approval.packet_id}"]
+    out = verify_for_approval(store, packet)
+    if approval.strategy_spec != packet.strategy_spec or approval.packet_hash != packet.digest():
+        out.append("APPROVAL_DOES_NOT_MATCH_PACKET: the approved specification or packet hash differs from the packet")
+    sup = daily_lane_support(spec)
+    out += [f"DAILY_LANE_UNSUPPORTED: {d}" for d in sup["differences"]]
+    if (spec.get("execution") or {}).get("cost_profile") != cost_profile:
+        out.append(f"COST_PROFILE_DIFFERS: evaluated with {(spec.get('execution') or {}).get('cost_profile')}, the daily "
+                   f"lane uses {cost_profile}")
+    return out
+
+
+__all__ = ["BINDING_VERSION", "SPEC_VERSION", "DAILY_LANE_VERSION", "EvidenceBinding", "derive", "unit_problems",
+           "daily_lane_support", "bind_selection", "strategy_spec", "verify_for_approval", "daily_use_problems"]

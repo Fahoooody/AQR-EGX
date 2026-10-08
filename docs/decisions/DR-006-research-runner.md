@@ -38,3 +38,14 @@ Status: proposed (worker) · Code: `research/runner.py` · Tests: `test_research
   is not).
 - The DSR assumes independent trials and i.i.d. returns. The SR it deflates is OOS, while the trial variance comes
   from full-period variant Sharpes. Gates are necessary checks, not proof of future returns.
+
+## Addendum 2026-10-08: what the selection trial is evidence for (`evidence-binding/1`)
+- **Multi-variant grids.** A grid with more than one distinct variant produces a `STITCHED_SELECTION_DIAGNOSTIC`. It
+  concatenates the per-fold test segments of independently simulated variants. It is research evidence about a selection
+  procedure. It is neither evidence for the last fold's `deployable_params` (chosen using the earlier test segments) nor
+  a continuous-policy result. Its packet is kept, but `registry.approve` refuses it.
+- **Single-variant grids.** Only a single distinct variant is a `FIXED_CANDIDATE` that a static approval can rest on.
+- **Binding.** Approval now re-derives identity, specification, metrics, gates and hashes from the stored selection trial
+  (`research/strategy_binding.py`).
+- **Continuous replay.** The continuous-book replay that would evaluate an adaptive policy is specified in DR-009. It is
+  not implemented.

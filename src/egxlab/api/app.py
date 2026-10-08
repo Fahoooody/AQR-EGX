@@ -338,8 +338,9 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
             return None if pk.approvable else pk.approvable_reason
         ok, msg = actions.submit_approval(settings.db_path, packet_id=p.packet_id, approved_by=p.approved_by,
                                           statement=p.statement, confirmed=True, eligibility=eligibility)
-        return _result(ok, msg, ("The next daily report uses this approved strategy for its suggestions. Issued reports "
-                                 "do not change. No order was placed.") if ok else "")
+        return _result(ok, msg, ("Approved. The daily report uses a strategy only when the daily lane can run it exactly "
+                                 "as it was evaluated; otherwise the report names it as refused, with the reasons. Issued "
+                                 "reports do not change. No order was placed.") if ok else "")
 
     def save_layout(request: Request, p: A.LayoutIn) -> Any:
         name = request.path_params["name"]

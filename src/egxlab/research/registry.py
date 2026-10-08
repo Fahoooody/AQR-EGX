@@ -209,7 +209,9 @@ def build_packet(store: Store, *, hypothesis: C.Hypothesis, strategy_version: st
                 holdout_accesses=holdout_accesses, metrics=metrics, strategy_spec=strategy_spec,
                 input_hashes=input_hashes, origin=origin)
     pid = "pkt_" + content_hash(body)[:20]
-    packet = PromotionPacket(packet_id=pid, created_at=utcnow(), **body)
+    existing = store.get(PromotionPacket, pid)
+    # the id hashes the content, not the creation time: packaging identical content again returns the stored packet
+    packet = existing if existing is not None else PromotionPacket(packet_id=pid, created_at=utcnow(), **body)
     with store.tx():
         store.put(packet, id_field="packet_id")
     if out_dir is not None:
@@ -240,7 +242,11 @@ def matching_approval(store: Store, packet_id: str, *, approved_by: str, stateme
 
 
 def approve(store: Store, packet_id: str, *, approved_by: str, statement: str) -> ApprovalRecord:
-    """Owner approval. Refuses when gates failed, the packet is unknown or the statement is empty."""
+    """Owner approval. Refuses when gates failed, the packet is unknown or the statement is empty, and when the stored
+    evaluation evidence does not support this exact strategy (``research.strategy_binding``, ``evidence-binding/1``):
+    a packet without a binding, a stitched selection, a specification or metrics that differ from the stored trial."""
+    from egxlab.research import strategy_binding as SB
+
     packet = store.get(PromotionPacket, packet_id)
     if packet is None:
         raise ApprovalRefused(f"unknown packet {packet_id}")
@@ -249,6 +255,9 @@ def approve(store: Store, packet_id: str, *, approved_by: str, statement: str) -
         raise ApprovalRefused(f"gates failed: {failed}")
     if not approved_by.strip() or len(statement.strip()) < 10:
         raise ApprovalRefused("approval needs the owner's name and an explicit statement")
+    problems = SB.verify_for_approval(store, packet)
+    if problems:
+        raise ApprovalRefused("; ".join(problems))
     at = utcnow()
     rec = ApprovalRecord(approval_id="apr_" + content_hash([packet_id, approved_by, at.isoformat()])[:16], packet_id=packet_id,
                          packet_hash=packet.digest(), strategy_version=packet.strategy_version, strategy_spec=packet.strategy_spec,

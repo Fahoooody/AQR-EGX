@@ -37,6 +37,8 @@ note `docs/handoff/history/WIP_2026-10-06.md`. Where they disagree with this fil
 | Document library (2026-10-07) | Immutable originals, versions with reasons, permission records; restrictions before retrieval; cited passages; abstention; assistant unavailable (no model) | `src/egxlab/library.py`, `egxlab library ...` |
 | Expansion staging view (2026-10-07) | Offline read-only bridge into the separate review home `data/review_expansion_v1`: 184 close-only histories, 7 refused; 0 admitted for any decision use | `src/egxlab/staging/expansion.py`, `egxlab staging import-expansion` / `review-expansion` |
 | Launcher (2026-10-07) | `scripts\egx_app.cmd` (tests each Python; never changes a Windows setting) and `scripts\install_app_shortcut.ps1` | `docs/APP.md` |
+| Validation controls (2026-10-08) | `forward-evidence/1` (prospective eligibility; workflow NOT IMPLEMENTED); `selection-provenance/1` (REAL final periods need a clean selection record); `evidence-binding/1` (approval only for a FIXED_CANDIDATE bound to its stored trial; the daily lane refuses what it cannot run exactly as evaluated) | `research/{prospective,provenance,strategy_binding}.py`, tests `test_forward_evidence_contract.py`, `test_selection_provenance.py`, `test_strategy_evidence_binding.py`; evidence `docs/evidence/validation_controls_2026-10-08/` |
+| Continuous portfolio replay | Specified, NOT IMPLEMENTED (next coding milestone) | `docs/decisions/DR-009-continuous-portfolio-replay.md` |
 | Owner fee profile | Default everywhere. Per-security round trip at the proposed or held size; no size, no net. A USD-quoted line gets `FEES_NOT_MODELED` | `execution/fees.py`, `config/fee_profiles.json`, `tests/invariants/test_fee_profiles.py` |
 | Optional broker-schedule profile | Mandatory-component gate. IPF = risk_insurance alias. Broker and plan come from settings. The report check uses the settings-derived per-security contexts, so a complete VERIFIED schedule with broker and plan set shows fees as known | `execution/rules.py`, `tests/unit/test_fee_schedule_gates.py`, `test_broker_schedule_profile_uses_owner_settings_in_the_report_check` |
 | Admission tooling | Permissions registry (all UNDECIDED); calendar status derived from every row; LIVE-only `calendar-confirm` | `staging/admission_evidence.py` |
@@ -113,6 +115,11 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
 
 ## 4. Latest verification
 
+- **Validation controls and DR-009 (2026-10-08, later; final tree).** Full backend suite (CPython 3.12.14, JUnit-recounted):
+  1028 collected: 1025 passed, 1 failed, 2 skipped. The failure is the pre-existing real-collector import conflict (`test_real_collector_state_imports_idempotently_and_reconciles`), which reproduces on the 9fc87f3 source; the skips are the missing `arch` package and the Windows symlink privilege. Web: typecheck exit 0, Vitest 15 files / 125 passed, build exit 0. New tests: 22 + 17 + 19. Reversal checks:
+  24 of 24 caught. Before/after on a `git archive` of `9fc87f3`: `docs/evidence/validation_controls_2026-10-08/`. Independent
+  review (read-only, requested as Opus): 3 HIGH and 12 MEDIUM, all HIGH and the material MEDIUM repaired with regressions
+  (IMPLEMENTATION_LOG). Software checks only.
 - **First scheduled history refresh and research home v9 (2026-10-08, data only; no code change).** Run `20261007T173002490Z`
   read offline (manifest through `collector_bridge.snapshot`; collector files hash-identical before and after). v9 built with the
   existing commands; v8 left unchanged (sha256) and re-evaluated only on an isolated copy at the same `now`. Close-only research
@@ -185,6 +192,22 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
   - **Validation:** this is software verification only. "Self-improvement" and part B stay NOT VALIDATED.
 
 ## 5. Open items, in order
+
+00. **Validation controls follow-ups (2026-10-08).**
+   - **Next coding milestone: DR-009.** Continuous portfolio replay plus one shared strategy-execution definition for the
+     runner and the daily lane. Until then `daily-lane/1` refuses every runner-evaluated strategy (liquidity filter,
+     sizing, rebalance and fill differences); only the labelled DEMO demonstration runs in demo mode.
+   - **Prospective workflow NOT IMPLEMENTED.** Nothing links a stored forecast to a frozen process, and the daily lane
+     does not set `target_session`, so real forecasts are WITHHELD under `forward-evidence/1`.
+   - **REAL campaigns need a selection-provenance record** (`research.provenance.record`) before a final period can be
+     UNTOUCHED. No CLI or UI writes one yet. Legacy campaigns stay CANNOT_ESTABLISH.
+   - **Pre-existing defect blocking a new research home.** Today's collector state (8 Oct run `20261008T173003687Z`)
+     raises `StagedSeriesConflict`: a market-watch page byte-identical across two snapshots gives one quote-series id
+     with two provenances (quote ids omit capture provenance). The repair is bounded, in `staging/collection.py`:
+     include the capture/page observation in the quote derivation, or keep the first occurrence as an occurrence
+     record. Then build a new home. The 8 Oct run itself is not yet inspected.
+   - The binding re-derives from stored records but is not a signature (a writer could forge consistent records), and
+     `search_accounting.trial_sharpes` can still satisfy D1 with caller-supplied Sharpes (DR-009 section 12).
 
 0. **Browser interface and terminal follow-ups (updated 2026-10-08).**
    - Closed: a SELL beyond the recorded holding is refused (`e4ca2c7`); the seven findings of Codex's audit of `ad23e9f`

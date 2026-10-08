@@ -14,6 +14,7 @@ from egxlab.config import load_settings
 from egxlab.db.store import Store
 from egxlab.ops import demo
 from egxlab.research import registry as REG
+from tests.evidence_helpers import bound_packet
 
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 from starlette.testclient import TestClient  # noqa: E402
@@ -279,10 +280,7 @@ def test_an_approval_retry_by_the_same_owner_returns_the_earlier_approval(home):
     c, st = _client(home)
     with Store.open(st.db_path) as s:
         h = hyp(hid="hyp_api_retry", family="api_retry").model_copy(update={"origin": C.Origin.DEMO})
-        REG.register_hypothesis(s, h)
-        good = REG.build_packet(s, hypothesis=h, strategy_version="api-retry/v1", strategy_spec={},
-                                gate_spec=REG.GateSpec(gate_spec_id="g3", origin=C.Origin.DEMO), metrics=GOOD,
-                                holdout_accesses=[], input_hashes={}, origin=C.Origin.DEMO)
+        good = bound_packet(s, h, metrics=GOOD)          # evidence-binding/1: approval needs bound evidence
     body = {"packet_id": good.packet_id, "approved_by": "Owner", "statement": "I approve this strategy myself.", "confirm": True}
     assert c.post("/api/v1/actions/approve-strategy", json=body, headers=_w()).json()["data"]["ok"]
     again = c.post("/api/v1/actions/approve-strategy", json=body, headers=_w()).json()["data"]
@@ -465,11 +463,8 @@ def test_an_approval_is_recorded_once_even_when_requested_twice(home):
 
     c, st = _client(home)
     with Store.open(st.db_path) as s:
-        h = hyp(hid="hyp_api_twice", family="api_twice")
-        REG.register_hypothesis(s, h)
-        good = REG.build_packet(s, hypothesis=h, strategy_version="api-twice/v1", strategy_spec={},
-                                gate_spec=REG.GateSpec(gate_spec_id="g2", origin=C.Origin.DEMO), metrics=GOOD,
-                                holdout_accesses=[], input_hashes={}, origin=C.Origin.DEMO)
+        h = hyp(hid="hyp_api_twice", family="api_twice").model_copy(update={"origin": C.Origin.DEMO})
+        good = bound_packet(s, h, metrics=GOOD)          # evidence-binding/1: approval needs bound evidence
     assert good.all_passed
     with Store.open(st.db_path) as s:            # the server-side check is bypassed: the registry itself must refuse
         REG.approve(s, good.packet_id, approved_by="Owner", statement="I approve this strategy myself.")

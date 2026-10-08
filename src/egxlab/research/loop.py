@@ -578,8 +578,9 @@ def checklist_critique(view: dict[str, Any]) -> dict[str, Any]:
                                      "explain the shortfall.", "cites": rid})
     if view.get("outcome") == "PASSED_CHECKS":
         concerns.append({"text": "Every check passed, but on validation data reused during discovery; this needs "
-                                 "confirmation on fresh sessions.", "cites": rid})
-        tests.append("Confirm on sessions first recorded after the campaign was frozen, without changing the rules.")
+                                 "prospective confirmation (forward-evidence/1).", "cites": rid})
+        tests.append("Confirm prospectively without changing the rules: freeze the final strategy, store each prediction "
+                     "before its outcome and score it after the outcome matures (sessions stored late are not new).")
     if view.get("outcome") == "TECHNICAL_ERROR":
         concerns.append({"text": "The run ended in a technical error, so it says nothing about the idea.", "cites": rid})
     if any(r.get("small_sample") for r in (view.get("regimes") or {}).get("rows", [])):

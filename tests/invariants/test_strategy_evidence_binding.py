@@ -1,0 +1,323 @@
+"""Approval evidence must be evidence for the strategy actually proposed (``evidence-binding/1``).
+
+At 9fc87f3 the runner concatenated the test segments of the variant each fold selected, kept only the last fold's
+``deployable_params``, and the workflow packaged that last static variant with the stitched metrics. Approval trusted
+the packet's caller-supplied ``all_passed``. The daily conversion also dropped ``liq_window``, ``cash_buffer``,
+``min_trade_frac`` and ``price_basis``. These tests reproduce that path on synthetic records and check the binding that
+replaces it. FIXTURE/DEMO data only; no REAL record, approval or portfolio is touched."""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+import pytest
+
+from egxlab import contracts as C
+from egxlab import pipeline
+from egxlab.config import load_settings
+from egxlab.db.store import Store
+from egxlab.ingest.demo import build_demo
+from egxlab.research import registry as REG
+from egxlab.research import runner as RN
+from egxlab.research import strategy_binding as SB
+from egxlab.research import workflow
+from tests.evidence_helpers import GOOD, bound_packet, hypothesis, selection_trial
+
+pytestmark = pytest.mark.invariant
+STATEMENT = "I approve this version for paper use"
+
+
+def _legacy_packet(s: Store, h: C.Hypothesis, sel: C.TrialRecord) -> REG.PromotionPacket:
+    """Exactly what ``evaluate_and_package`` did at 9fc87f3: the last fold's params, the stitched metrics."""
+    return REG.build_packet(s, hypothesis=h, strategy_version=f"{h.family}/{h.hypothesis_id}/t{sel.trial_number}",
+                            strategy_spec=workflow.strategy_spec_from(h, dict(sel.config["deployable_params"])),
+                            gate_spec=REG.GateSpec(gate_spec_id="default", origin=h.origin), metrics=dict(sel.metrics),
+                            holdout_accesses=[], input_hashes={"data": sel.data_hash, "config": sel.config_hash,
+                                                              "code": sel.code_revision}, origin=h.origin)
+
+
+def _packet(s: Store, h: C.Hypothesis, sel: C.TrialRecord, spec: dict, version: str) -> REG.PromotionPacket:
+    return REG.build_packet(s, hypothesis=h, strategy_version=version, strategy_spec=spec,
+                            gate_spec=REG.GateSpec(gate_spec_id="default", origin=h.origin), metrics=dict(sel.metrics),
+                            holdout_accesses=[], input_hashes={"data": sel.data_hash, "config": sel.config_hash,
+                                                              "code": sel.code_revision}, origin=h.origin)
+
+
+def test_a_stitched_selection_cannot_approve_the_last_selected_static_variant(store):
+    h = hypothesis()
+    sel = selection_trial(store, h, variants=[{"top_k": 3}, {"top_k": 5}], selected=[0, 1, 1])
+    legacy = _legacy_packet(store, h, sel)
+    assert legacy.all_passed and legacy.strategy_spec["top_k"] == 5        # numerical gates pass on stitched metrics
+    with pytest.raises(REG.ApprovalRefused, match="LEGACY_EVIDENCE_UNBOUND"):
+        REG.approve(store, legacy.packet_id, approved_by="Owner", statement=STATEMENT)
+    packet, binding = workflow.package_selection(store, h, sel, holdout_accesses=[])
+    assert binding.evaluation_unit == "STITCHED_SELECTION_DIAGNOSTIC" and not binding.approvable
+    assert binding.fold_selections == [0, 1, 1] and packet.all_passed
+    with pytest.raises(REG.ApprovalRefused, match="EVALUATION_UNIT_NOT_APPROVABLE"):
+        REG.approve(store, packet.packet_id, approved_by="Owner", statement=STATEMENT)
+    assert not store.query(REG.ApprovalRecord)
+
+
+def test_several_candidates_selected_identically_are_still_a_selection_not_a_fixed_candidate(store):
+    h = hypothesis()
+    sel = selection_trial(store, h, variants=[{"top_k": 3}, {"top_k": 5}], selected=[1, 1, 1])
+    _, binding = workflow.package_selection(store, h, sel, holdout_accesses=[])
+    assert binding.evaluation_unit == "STITCHED_SELECTION_DIAGNOSTIC" and not binding.approvable
+
+
+def test_an_adaptive_policy_has_no_supported_evidence_or_daily_lane(store):
+    h = hypothesis()
+    sel = selection_trial(store, h, variants=[{"top_k": 3}], selected=[0, 0])
+    _, binding = workflow.package_selection(store, h, sel, holdout_accesses=[])
+    problems = SB.unit_problems("ADAPTIVE_POLICY")
+    assert problems and problems[0].startswith("EVALUATION_UNIT_NOT_APPROVABLE: ADAPTIVE_POLICY")
+    assert binding.evaluation_unit == "FIXED_CANDIDATE" and SB.unit_problems(binding.evaluation_unit) == []
+
+
+def test_caller_supplied_metrics_cannot_pass_approval(store):
+    h = hypothesis()
+    sel = selection_trial(store, h, variants=[{}], selected=[0, 0, 0], metrics={"dsr": 0.5})   # fails on its evidence
+    binding = SB.bind_selection(store, h, sel)
+    forged = REG.build_packet(store, hypothesis=h, strategy_version="fam_x/h1/forged", strategy_spec=SB.strategy_spec(h, binding),
+                              gate_spec=REG.GateSpec(gate_spec_id="default", origin=h.origin), metrics=dict(GOOD),
+                              holdout_accesses=[], input_hashes={"data": sel.data_hash, "config": sel.config_hash,
+                                                                 "code": sel.code_revision}, origin=h.origin)
+    assert forged.all_passed                                       # the caller's numbers pass every threshold
+    with pytest.raises(REG.ApprovalRefused, match="METRICS_DO_NOT_MATCH_EVIDENCE"):
+        REG.approve(store, forged.packet_id, approved_by="Owner", statement=STATEMENT)
+
+
+def test_a_spec_that_differs_from_the_evaluated_candidate_is_refused(store):
+    h = hypothesis()
+    sel = selection_trial(store, h, variants=[{"top_k": 3}], selected=[0, 0, 0])
+    binding = SB.bind_selection(store, h, sel)
+    spec = SB.strategy_spec(h, binding)
+    changes = ({"top_k": 5}, {"params": {**spec["params"], "cash_buffer": 0.5}},
+               {"execution": {**spec["execution"], "cost_profile": "broker-schedule"}})
+    for i, change in enumerate(changes):
+        p = _packet(store, h, sel, {**spec, **change}, f"fam_x/h1/changed{i}")
+        with pytest.raises(REG.ApprovalRefused, match="STRATEGY_SPEC_MISMATCH"):
+            REG.approve(store, p.packet_id, approved_by="Owner", statement=STATEMENT)
+
+
+def test_a_binding_whose_trial_no_longer_matches_is_refused(store):
+    h = hypothesis()
+    sel = selection_trial(store, h, variants=[{}], selected=[0, 0, 0])
+    good = SB.bind_selection(store, h, sel)
+    bad = good.model_copy(update={"binding_id": "evb_tampered", "selection_trial_hash": "0" * 64})
+    with store.tx():
+        store.put(bad, id_field="binding_id")
+    p = _packet(store, h, sel, {**SB.strategy_spec(h, good), "evidence_binding_id": "evb_tampered"}, "fam_x/h1/tampered")
+    with pytest.raises(REG.ApprovalRefused, match="SELECTION_TRIAL_CHANGED"):
+        REG.approve(store, p.packet_id, approved_by="Owner", statement=STATEMENT)
+
+
+def test_a_legacy_unbound_packet_is_refused_and_keeps_its_hash(store):
+    h = hypothesis()
+    REG.register_hypothesis(store, h)
+    p = REG.build_packet(store, hypothesis=h, strategy_version="fam_x/h1/t1", strategy_spec=pipeline.demo_strategy_spec(),
+                         gate_spec=REG.GateSpec(gate_spec_id="g", origin=h.origin), metrics=dict(GOOD),
+                         holdout_accesses=[], input_hashes={}, origin=h.origin)
+    stored = store.conn.execute("SELECT payload_hash FROM docs WHERE kind='PromotionPacket' AND id=?", (p.packet_id,)).fetchone()[0]
+    with pytest.raises(REG.ApprovalRefused, match="LEGACY_EVIDENCE_UNBOUND"):
+        REG.approve(store, p.packet_id, approved_by="Owner", statement=STATEMENT)
+    assert store.get(REG.PromotionPacket, p.packet_id).digest() == stored == p.digest()
+    assert not store.query(REG.ApprovalRecord)
+
+
+def test_matching_fixed_candidate_evidence_passes_without_bypassing_gates(store):
+    p = bound_packet(store)
+    assert SB.verify_for_approval(store, p) == []
+    rec = REG.approve(store, p.packet_id, approved_by="Owner", statement=STATEMENT)
+    assert rec.origin == C.Origin.FIXTURE and rec.strategy_spec["evidence_binding_id"]
+    failing = bound_packet(store, hypothesis("h2", family="fam_y"), metrics={"dsr": 0.5})
+    with pytest.raises(REG.ApprovalRefused, match="deflated_sharpe_prob"):
+        REG.approve(store, failing.packet_id, approved_by="Owner", statement=STATEMENT)
+
+
+def test_the_daily_conversion_is_lossless_and_differing_daily_behaviour_is_listed(store):
+    p = bound_packet(store, params={"price_basis": "close", "rebalance": 5})
+    spec = p.strategy_spec
+    assert set(RN.DEFAULT_PARAMS) <= set(spec["params"])       # nothing silently discarded
+    assert spec["params"]["price_basis"] == "close" and spec["params"]["cash_buffer"] == RN.DEFAULT_PARAMS["cash_buffer"]
+    sup = SB.daily_lane_support(spec)
+    codes = {d.split(":", 1)[0] for d in sup["differences"]}
+    assert not sup["supported"] and {"LIQUIDITY_FILTER", "SIZING", "REBALANCE", "PRICE_BASIS"} <= codes
+
+
+def test_the_daily_lane_refuses_an_approved_strategy_it_cannot_run_as_evaluated_and_real_never_sees_fixture(tmp_path):
+    for mode in ("demo", "real"):
+        st = load_settings(home=tmp_path / mode, mode=mode)
+        with Store.open(st.db_path) as s:
+            build_demo(s, sessions=200)
+            p = bound_packet(s)
+            REG.approve(s, p.packet_id, approved_by="Owner", statement=STATEMENT)
+            r = pipeline.run_daily(s, st)
+            flags = r.report.body["coverage"]["flags"]
+            if mode == "demo":
+                # named only as refused, with its reasons; not reported as the strategy in use (review M9)
+                assert r.report.body["strategy"] is None
+                assert r.report.body["strategy_refused"]["strategy_version"] == p.strategy_version
+                assert any(f.startswith("STRATEGY_REFUSED: DAILY_LANE_UNSUPPORTED") for f in flags)
+                assert r.report.body["proposal"] is None and r.report.body["paper"] is None
+            else:
+                assert r.report.body["strategy"] is None              # FIXTURE approval invisible in the real lane
+
+
+def test_an_unbound_fixture_approval_is_refused_at_daily_use_but_the_labelled_demo_demonstration_still_runs(tmp_path):
+    st = load_settings(home=tmp_path / "demo", mode="demo")
+    with Store.open(st.db_path) as s:
+        build_demo(s, sessions=200)
+        legacy = REG.ApprovalRecord(approval_id="apr_legacy_fixture", packet_id="pkt_legacy", packet_hash="n/a",
+                                    strategy_version="legacy/v1", strategy_spec=pipeline.demo_strategy_spec(),
+                                    approved_by="Owner", statement="approved before evidence binding",
+                                    approved_at=datetime(2024, 1, 2, tzinfo=timezone.utc), origin=C.Origin.FIXTURE)
+        with s.tx():
+            s.put(legacy, id_field="approval_id")
+        r = pipeline.run_daily(s, st)
+        assert any(f.startswith("STRATEGY_REFUSED: LEGACY_EVIDENCE_UNBOUND") for f in r.report.body["coverage"]["flags"])
+    st2 = load_settings(home=tmp_path / "demo2", mode="demo")
+    with Store.open(st2.db_path) as s:
+        build_demo(s, sessions=200)
+        pipeline.register_demo_strategy(s)
+        r = pipeline.run_daily(s, st2)
+        assert not any(f.startswith("STRATEGY_REFUSED") for f in r.report.body["coverage"]["flags"])
+        assert r.report.body["strategy"] == "DEMO-unvalidated momentum v1"
+
+
+def test_bindings_are_idempotent_and_survive_reopen(store):
+    h = hypothesis()
+    sel = selection_trial(store, h, variants=[{}], selected=[0, 0, 0])
+    a = SB.bind_selection(store, h, sel)
+    b = SB.bind_selection(store, h, sel)
+    assert a == b and len(store.query(SB.EvidenceBinding)) == 1 and a.version == SB.BINDING_VERSION
+    packet, binding = workflow.package_selection(store, h, sel, holdout_accesses=[])
+    again, _ = workflow.package_selection(store, h, sel, holdout_accesses=[])
+    assert again.packet_id == packet.packet_id
+    workflow.record_selection_status(store, h, packet, binding)
+    h0 = store.conn.execute("SELECT payload_hash FROM docs WHERE kind='EvidenceBinding' AND id=?", (a.binding_id,)).fetchone()
+    path = store.path
+    store.close()
+    with Store.open(path) as s2:
+        assert SB.verify_for_approval(s2, s2.get(REG.PromotionPacket, packet.packet_id)) == []
+        assert s2.conn.execute("SELECT payload_hash FROM docs WHERE kind='EvidenceBinding' AND id=?", (a.binding_id,)).fetchone() == h0
+
+
+def test_the_real_runner_output_is_classified_by_its_candidate_set(tmp_path):
+    """The binding reads the runner's own selection trial: a multi-variant grid is a stitched selection diagnostic, its
+    deployable params are the last fold's choice, and the workflow keeps it out of approval."""
+    with Store.open(tmp_path / "d.sqlite") as s:
+        build_demo(s, sessions=200)
+        h = hypothesis(origin=C.Origin.DEMO)
+        REG.register_hypothesis(s, h)
+        cfg = {"origin": "DEMO", "knowledge": "available", "allow_rule_origins": ["FIXTURE", "DEMO"], "n_folds": 3,
+               "min_train": 60, "n_boot": 50, "grid": [{"top_k": 2}, {"top_k": 4}]}
+        out, packet = workflow.evaluate_and_package(s, s, h, config=cfg, seed=1, code_revision="test")
+        folds = out.selection.split_spec["folds"]
+        assert out.selection.config["deployable_params"] == out.selection.config["variants"][folds[-1]["selected_variant"]]
+        b = s.get(SB.EvidenceBinding, packet.strategy_spec["evidence_binding_id"])
+        assert b.evaluation_unit == "STITCHED_SELECTION_DIAGNOSTIC" and not b.approvable
+        assert REG.hypothesis_status(s, h.hypothesis_id) in (C.HypothesisStatus.RESEARCH_CANDIDATE, C.HypothesisStatus.REJECTED)
+
+
+# ------------------------------------------------------------------ independent review of the controls (2026-10-08)
+def _bound_spec_packet(s, h, sel, *, gate_spec=None, hyp=None):
+    binding = SB.bind_selection(s, h, sel)
+    p = REG.build_packet(s, hypothesis=hyp or h, strategy_version=f"{h.family}/{h.hypothesis_id}/x{sel.trial_number}",
+                         strategy_spec=SB.strategy_spec(h, binding),
+                         gate_spec=gate_spec or REG.GateSpec(gate_spec_id="default", origin=h.origin),
+                         metrics=dict(sel.metrics), holdout_accesses=[],
+                         input_hashes={"data": sel.data_hash, "config": sel.config_hash, "code": sel.code_revision},
+                         origin=h.origin)
+    workflow.record_selection_status(s, hyp or h, p, binding)
+    REG.set_status(s, h.hypothesis_id, C.HypothesisStatus.PROMOTION_CANDIDATE, "test", "isolate the gate check", h.origin)
+    return p
+
+
+def test_a_relaxed_gate_spec_cannot_approve_failing_stored_metrics(store):
+    """H1: gates were recomputed with the packet's own (caller-chosen) spec, so a lax spec named 'default' approved a
+    selection whose stored metrics fail the governance thresholds (the trial itself SUCCEEDED under the lax spec)."""
+    h = hypothesis()
+    sel = selection_trial(store, h, variants=[{}], selected=[0, 0, 0], metrics={"dsr": 0.5, "oos_sessions": 50.0},
+                          status=C.TrialStatus.SUCCEEDED)
+    lax = REG.GateSpec(gate_spec_id="default", origin=h.origin, min_oos_sessions=10, min_dsr=0.1)
+    p = _bound_spec_packet(store, h, sel, gate_spec=lax)
+    assert p.all_passed
+    with pytest.raises(REG.ApprovalRefused, match="GATE_SPEC_RELAXED"):
+        REG.approve(store, p.packet_id, approved_by="Owner", statement=STATEMENT)
+
+
+def test_a_dsr_without_a_trial_spread_or_without_the_runners_search_accounting_is_refused(store):
+    """M6: the D1 guard was not re-checked at approval, and a hand-written trial without the runner's search accounting
+    passed. (A writer can still forge records; the binding is not a signature, see the module docstring.)"""
+    no_spread = bound_packet(store, hypothesis("h6", family="fam_6"),
+                             metrics={"n_trial_sharpes": 1.0, "var_trial_sharpes_unavailable": 1.0})
+    with pytest.raises(REG.ApprovalRefused, match="DSR_WITHOUT_TRIAL_SPREAD"):
+        REG.approve(store, no_spread.packet_id, approved_by="Owner", statement=STATEMENT)
+    h7 = hypothesis("h7", family="fam_7")
+    sel = selection_trial(store, h7, variants=[{}], selected=[0, 0, 0], drop_metrics=("n_trials_family",))
+    p = _bound_spec_packet(store, h7, sel)
+    with pytest.raises(REG.ApprovalRefused, match="SELECTION_METRICS_INCOMPLETE"):
+        REG.approve(store, p.packet_id, approved_by="Owner", statement=STATEMENT)
+    h8 = hypothesis("h8", family="fam_8")
+    sel = selection_trial(store, h8, variants=[{}], selected=[0, 0, 0], metrics={"n_trials_family": 1.0})
+    p = _bound_spec_packet(store, h8, sel)
+    with pytest.raises(REG.ApprovalRefused, match="SEARCH_COUNT_MISMATCH"):
+        REG.approve(store, p.packet_id, approved_by="Owner", statement=STATEMENT)
+
+
+def test_approval_needs_the_hypothesis_to_be_a_promotion_candidate(store):
+    """M7: a hypothesis marked RESEARCH_CANDIDATE ('not approvable as is') was approved through a packet."""
+    p = bound_packet(store)
+    REG.set_status(store, p.hypothesis_id, C.HypothesisStatus.RESEARCH_CANDIDATE, "Exploratory loop",
+                   "passed checks on adaptively reused validation data; not approvable as is", C.Origin.FIXTURE)
+    with pytest.raises(REG.ApprovalRefused, match="HYPOTHESIS_NOT_PROMOTION_CANDIDATE"):
+        REG.approve(store, p.packet_id, approved_by="Owner", statement=STATEMENT)
+
+
+def test_a_relabelled_family_cannot_hide_failed_trials(store):
+    """M8: a packet built from a relabelled Hypothesis carried another family and none of the failed trials."""
+    h = hypothesis()
+    sel = selection_trial(store, h, variants=[{}], selected=[0, 0, 0])
+    p = _bound_spec_packet(store, h, sel, hyp=h.model_copy(update={"family": "fam_empty"}))
+    assert p.family == "fam_empty" and p.n_trials_family == 0
+    with pytest.raises(REG.ApprovalRefused, match="FAMILY_MISMATCH"):
+        REG.approve(store, p.packet_id, approved_by="Owner", statement=STATEMENT)
+
+
+def test_only_the_labelled_demo_demonstration_runs_without_bound_evidence(tmp_path):
+    """L5: any unbound DEMO approval ran in demo mode, not only the labelled interface demonstration."""
+    st = load_settings(home=tmp_path / "demo", mode="demo")
+    with Store.open(st.db_path) as s:
+        build_demo(s, sessions=200)
+        other = REG.ApprovalRecord(approval_id="apr_other_demo", packet_id="pkt_other", packet_hash="n/a",
+                                   strategy_version="other/v1", strategy_spec=pipeline.demo_strategy_spec(),
+                                   approved_by="Owner", statement="a DEMO approval that is not the demonstration",
+                                   approved_at=datetime(2024, 1, 2, tzinfo=timezone.utc), origin=C.Origin.DEMO)
+        with s.tx():
+            s.put(other, id_field="approval_id")
+        r = pipeline.run_daily(s, st)
+        assert any(f.startswith("STRATEGY_REFUSED: LEGACY_EVIDENCE_UNBOUND") for f in r.report.body["coverage"]["flags"])
+
+
+def test_owner_facing_status_does_not_offer_or_name_a_refused_strategy(tmp_path):
+    """M9: the API offered a stitched packet as approvable, the approve response promised daily use, and a refused
+    strategy was still named in the report, its summary and the current strategy."""
+    from egxlab.api import status as STATUS
+    from egxlab.api.service import ReadService as Service
+
+    st = load_settings(home=tmp_path / "demo", mode="demo")
+    with Store.open(st.db_path) as s:
+        build_demo(s, sessions=200)
+        h = hypothesis(origin=C.Origin.DEMO)
+        sel = selection_trial(s, h, variants=[{"top_k": 3}, {"top_k": 5}], selected=[0, 1, 1])
+        stitched, binding = workflow.package_selection(s, h, sel, holdout_accesses=[])
+        assert workflow.record_selection_status(s, h, stitched, binding) == C.HypothesisStatus.RESEARCH_CANDIDATE
+        good = bound_packet(s, hypothesis("h_ok", origin=C.Origin.DEMO, family="fam_ok"))
+        REG.approve(s, good.packet_id, approved_by="Owner", statement=STATEMENT)
+        r = pipeline.run_daily(s, st)
+    body = r.report.body
+    assert body["strategy"] is None and body["strategy_refused"]["strategy_version"] == good.strategy_version
+    assert "refused" in r.report.body.get("summary", "") or "refused" in pipeline._template_summary(body)
+    rows = {p.packet_id: p for p in STATUS.research(Service(st)).data.packets}
+    assert not rows[stitched.packet_id].approvable and "EVALUATION_UNIT_NOT_APPROVABLE" in rows[stitched.packet_id].approvable_reason
+    assert STATUS.research(Service(st)).data.current_strategy is None

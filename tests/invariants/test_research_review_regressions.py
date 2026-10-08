@@ -204,6 +204,14 @@ def test_a_real_model_consulted_on_real_data_prevents_an_untouched_claim(fresh):
     real = demo_camp.model_copy(update={"campaign_id": "cmp_real_test", "origin": C.Origin.REAL})
     with s.tx():
         s.put(real, id_field="campaign_id")
+    # selection-provenance/1 (2026-10-08): without a record of how the idea was chosen outside the application, a REAL
+    # final period cannot be called untouched; with a clean record and no exposure it can, until a real model is asked
+    assert CP.final_test_status(s, real)["status"] == "CANNOT_ESTABLISH"
+    from egxlab.research import provenance as PV
+    PV.record(s, subject_kind="campaign", subject_id=real.campaign_id, origin=C.Origin.REAL, idea_source="OWNER",
+              hypothesis_ai="NONE", features_ai="NONE", parameters_ai="NONE", exposures_complete=True,
+              evidence_refs=["owner note"], statement="owner idea; no AI selection", recorded_by="Owner",
+              recorded_at=datetime(2026, 10, 7, tzinfo=timezone.utc))
     assert CP.final_test_status(s, real)["status"] == "UNTOUCHED"           # no REAL records exposed it
     call = CP.ModelCallRecord(call_id="mcl_t", campaign_id="cmp_real_test", iteration=1, role=loop.RESEARCHER, attempt=1,
                               provider="anthropic", model="claude-x", status="OK", input_digest="d",

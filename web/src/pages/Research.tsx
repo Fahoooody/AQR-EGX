@@ -168,19 +168,22 @@ const FINAL: Record<string, { tone: Tone; label: string; words: string }> = {
       "made once and outside this research loop.",
   },
   FORWARD_ONLY: {
-    tone: "warn", label: "Final test needs new sessions",
+    tone: "warn", label: "Final test must be prospective",
     words: "When this campaign was frozen, the stored data already covered the period that would have been held back, so that period can " +
-      "no longer act as an unseen test. A result can only be confirmed on sessions recorded after the campaign was frozen.",
+      "no longer act as an unseen test. A result can only be confirmed prospectively: freeze the final strategy, store each " +
+      "prediction before its outcome and score it after the outcome matures. Old sessions stored later do not count, and the " +
+      "campaign's creation is not that freeze.",
   },
   PREVIOUSLY_EXPOSED: {
     tone: "warn", label: "Final test period already seen",
     words: "Earlier tests or records have already looked at the sessions that were held back, so they cannot count as unseen. " +
-      "A result can only be confirmed on new sessions.",
+      "A result can only be confirmed prospectively.",
   },
   CANNOT_ESTABLISH: {
     tone: "warn", label: "Cannot show the final test period is unseen",
-    words: "Some records do not say which sessions they used, or an AI model that was consulted may already know the period from its " +
-      "training. The system cannot prove the held-back sessions are unseen, so treat them as seen and confirm on new sessions.",
+    words: "Some records do not say which sessions they used, an AI model that was consulted may already know the period from its " +
+      "training, or there is no record of how the idea was chosen outside this app. The system cannot prove the held-back " +
+      "sessions are unseen, so treat them as seen and confirm prospectively.",
   },
 };
 

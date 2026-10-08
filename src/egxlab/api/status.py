@@ -56,6 +56,11 @@ def research(svc: ReadService) -> A.Envelope[A.Research]:
                 ok, why = False, "At least one check failed, so it cannot be approved."
             elif p.packet_id in active:
                 ok, why = False, "Already approved."
+            else:
+                from egxlab.research import strategy_binding as SB
+                problems = SB.verify_for_approval(s, p)       # the same checks registry.approve applies
+                if problems:
+                    ok, why = False, "Cannot be approved: " + problems[0]
             packets.append(A.PacketRow(packet_id=p.packet_id, hypothesis_id=p.hypothesis_id, strategy_version=p.strategy_version,
                                        origin=p.origin.value, all_passed=p.all_passed, gates=gates,
                                        approved=p.packet_id in approved, approvable=ok, approvable_reason=why))
@@ -63,7 +68,7 @@ def research(svc: ReadService) -> A.Envelope[A.Research]:
         vis, _ = svc._visible(s)
     data = A.Research(strategies=strategies, packets=packets, approvals=approvals,
                       campaigns=json.loads(json.dumps(camps, default=str)),
-                      current_strategy=(vis[0].body.get("strategy") if vis else None))
+                      current_strategy=(vis[0].body.get("strategy") if vis else None))   # None when the lane refuses it
     return A.Envelope[A.Research](meta=svc.meta("RESEARCH"), data=data)
 
 

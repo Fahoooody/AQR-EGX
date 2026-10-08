@@ -50,7 +50,10 @@ The packet is capped at 12 items. Nothing so far shows a need for semantic searc
 
    The runner gets the date (`research_end`), not a session count. A count would move the boundary as data arrives.
 2. **Exposure first.** If any earlier record already observed the final period, the campaign is frozen `FORWARD_ONLY`.
-   Confirmation must then use sessions first recorded after the campaign was created. The records checked are:
+   Confirmation must then be prospective (*corrected 2026-10-08*: originally "sessions first recorded after the campaign
+   was created", which would count an old session stored late; the contract is now `forward-evidence/1` in
+   `research/prospective.py`: final strategy freeze, then a stored prediction, then its outcome, then a score after
+   maturity). The records checked are:
    - a packet shown to any researcher;
    - any trial's research window;
    - any holdout read, including old records whose `used_holdout` flag was never set.
@@ -80,6 +83,10 @@ The packet is capped at 12 items. Nothing so far shows a need for semantic searc
 **Limits.**
 - **Human text.** Text written by people, such as hypothesis titles and rationales, passes through as written. Someone
   who has seen final results could leak them through new free text, and software cannot detect that.
+- **Selection outside the application** (*added 2026-10-08*, `selection-provenance/1`, `research/provenance.py`): the
+  attempt journal shows only models this application asked. A REAL final period is called untouched only with a current
+  provenance record showing how the idea, features and parameters were chosen (generic coding help is not selection;
+  a self-declared or unrecorded model cutoff is UNKNOWN). Missing provenance gives `CANNOT_ESTABLISH`.
 - **Model knowledge.** A pretrained model consulted on REAL data (`--proposer ai` or `--critic ai`) may already know the
   withheld sessions from its training data. Its training cutoff is not recorded. Such a campaign's final period is
   therefore reported as `CANNOT_ESTABLISH` (`MODEL_KNOWLEDGE`), never `UNTOUCHED`. DEMO data is fictional, so the rule
@@ -234,7 +241,7 @@ configured provider under the existing ceilings.
 
 - **Validation is reused.** Walk-forward test segments are reused across iterations. The interval and the deflated
   Sharpe test do not adjust for choosing each next experiment after seeing earlier results. Treat passing checks as
-  adaptively used evidence; confirmation needs fresh sessions.
+  adaptively used evidence; confirmation must be prospective (`forward-evidence/1`).
 - **The deflated Sharpe test** assumes a pre-specified set of independent trials:
   - Counting the whole search (`n_trials_search`) is conservative only in the number of trials.
   - The spread of trial Sharpes comes from full-period variant Sharpes across the eligible search. Those Sharpes are
@@ -327,6 +334,8 @@ close-only and not admitted. `create` refuses, and `run` stops at its prerequisi
 
 - **Data admission** for real price history (calendar, identity, permission, price basis) and OHLC or a close-only
   execution model.
-- **A forward-only confirmation step** run on sessions recorded after a campaign's freeze. It is not automated here.
+- **A prospective confirmation workflow** under `forward-evidence/1` (predictions stored after the final strategy freeze
+  and before their outcomes, scored after maturity). The eligibility check exists (2026-10-08); the workflow is NOT
+  IMPLEMENTED.
 - **An owner decision** on any AI provider, and review of what it proposes.
 - **Part B:** NOT VALIDATED for anything.

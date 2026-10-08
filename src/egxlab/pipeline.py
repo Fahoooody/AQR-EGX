@@ -154,6 +154,18 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
     flags: list[str] = []
     stage_errors: list[str] = []
     origin = C.Origin.DEMO if mode == "demo" else C.Origin.REAL
+    # an approved strategy is used only when its stored evidence supports this exact strategy and the daily lane runs it
+    # exactly as evaluated (research.strategy_binding); otherwise it is refused with its reasons, never run on defaults
+    strategy_problems: list[str] = []
+    if approval is not None:
+        from egxlab.research import strategy_binding as SB
+        try:
+            strategy_problems = SB.daily_use_problems(store, approval, mode=mode, cost_profile=settings.cost_profile)
+        except Exception as e:  # noqa: BLE001 - an unverifiable approval is refused, not used
+            strategy_problems = [f"STRATEGY_CHECK_FAILED: {type(e).__name__}: {e}"]
+        if strategy_problems:
+            more = [p.split(":", 1)[0] for p in strategy_problems[1:]]
+            flags.append(f"STRATEGY_REFUSED: {strategy_problems[0]}" + (f" | also: {', '.join(more)}" if more else ""))
 
     def guarded(name: str, fn, default=None):
         try:
@@ -286,9 +298,13 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
 
     # ---- confidence from matured forward record -------------------------------------------------
     def confidence_of() -> tuple[str, dict[str, Any]]:
+        from egxlab.research.prospective import issued_before_target
+        # a forward record counts only forecasts issued before their target session began (forward-evidence/1): a
+        # forecast backfilled with `daily --as-of <past>` was issued after its outcome and is not a forward observation
         past = [f for f in store.query(C.ForecastDistribution)
                 if f.model_id == PRIMARY_MODEL and f.horizon_sessions == settings.primary_horizon and f.origin in allowed
-                and f.issued_at < issued_at and f.anchor_session < as_of]
+                and f.issued_at < issued_at and f.anchor_session < as_of
+                and issued_before_target(f.issued_at, f.anchor_session, f.horizon_sessions, calendar)]
         if not past:
             return "NONE", {"n_scored": 0}
         res = evaluate_mature(past, close_px, as_of, sessions=calendar)
@@ -317,7 +333,7 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
                 and not any(x.startswith(("STALE", "NO_PRICE", "DELISTED", "SUSPENDED")) for x in state[s]["flags"])]
         return sorted(elig, key=lambda s: -float(score[s]))[: int(spec.get("top_k", 5))]
 
-    targets = guarded("strategy", select, None) if approval else None
+    targets = guarded("strategy", select, None) if approval and not strategy_problems else None
 
     # ---- sizing ---------------------------------------------------------------------------
     prices = {s: st["price"] for s, st in state.items() if st["price"] is not None}
@@ -496,7 +512,11 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
         "mode": mode, "as_of_session": as_of.isoformat(), "decision_date": decision_date.isoformat(),
         "issued_at": issued_at.isoformat(), "run_id": run_id,
         "profile": {"id": profile.profile_id, "version": profile.version, "label": profile.label},
-        "strategy": strategy_label, "strategy_origin": None if approval is None else approval.origin.value,
+        "strategy": None if strategy_problems else strategy_label,
+        "strategy_origin": None if approval is None or strategy_problems else approval.origin.value,
+        # an approved strategy the daily lane refuses is named here only, with its reasons; it is not "the strategy in use"
+        **({"strategy_refused": {"strategy_version": approval.strategy_version, "approval_id": approval.approval_id,
+                                 "reasons": strategy_problems}} if strategy_problems else {}),
         "primary_horizon": settings.primary_horizon, "horizons": list(settings.horizons),
         "coverage": {"universe": len(universe), "held": len(held), "fresh": sum(1 for s in state.values() if not s["flags"] or all(not f.startswith(("STALE", "NO_PRICE")) for f in s["flags"])),
                      "stale": sum(1 for s in state.values() if any(f.startswith("STALE") for f in s["flags"])),
@@ -546,7 +566,10 @@ def _template_summary(b: dict[str, Any]) -> str:
     for c in b["cards"]:
         by.setdefault(c["action"], []).append(c["ticker"])
     parts = [f"{k}: {', '.join(v)}" for k, v in sorted(by.items())]
-    strat = b["strategy"] or "no approved strategy (baseline forecasts only)"
+    ref = b.get("strategy_refused")
+    strat = (b["strategy"] or (f"none in use (the approved {ref['strategy_version']} is refused by the daily lane: "
+                               f"{ref['reasons'][0].split(':', 1)[0]})" if ref else
+                               "no approved strategy (baseline forecasts only)"))
     return (f"Session {b['as_of_session']} ({b['mode']} mode), strategy: {strat}. " + "; ".join(parts) +
             f". {b['coverage']['abstentions']} abstentions; {b['coverage']['stale']} stale prices.")
 

@@ -181,8 +181,10 @@ def test_approval_refused_when_gates_fail_then_accepted(tmp_path):
         bad = registry.build_packet(s, hypothesis=h, strategy_version="v-bad", strategy_spec={}, gate_spec=registry.GateSpec(gate_spec_id="g"),
                                     metrics={}, holdout_accesses=[], input_hashes={}, origin=C.Origin.FIXTURE)
         good_metrics = dict(oos_sessions=200, dsr=0.95, max_drawdown=0.1, net_mean_ci_low=0.1, net_mean_2x_cost=0.05)
-        good = registry.build_packet(s, hypothesis=h, strategy_version="v-good", strategy_spec={}, gate_spec=registry.GateSpec(gate_spec_id="g"),
-                                     metrics=good_metrics, holdout_accesses=[], input_hashes={}, origin=C.Origin.FIXTURE)
+        # evidence-binding/1: an approvable packet is bound to its stored evaluation (another hypothesis and family, so the
+        # queue row of h1 still shows no trials)
+        from tests.evidence_helpers import bound_packet, hypothesis
+        good = bound_packet(s, hypothesis("h_good", family="fam_good"), metrics=good_metrics)
         assert not bad.all_passed and good.all_passed
         rows = H.gate_rows(bad)
         assert {r["Gate"] for r in rows if r["Result"] == "FAIL"} >= {"oos_sessions", "deflated_sharpe_prob", "net_mean_ci_low"}

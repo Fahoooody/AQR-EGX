@@ -27,6 +27,10 @@ def to_markdown(r: dict[str, Any]) -> str:
     L += [f"# EGX Quant Lab daily report — {r['as_of_session']}", "", f"> **{banner}**", "",
           f"Issued {r['issued_at']} · run `{r['run_id']}` · profile {r['profile']['id']} v{r['profile']['version']} · "
           f"strategy: {r['strategy'] or 'none approved (baseline forecasts only)'}", ""]
+    ref = r.get("strategy_refused")
+    if ref:
+        L += [f"> The approved strategy {ref['strategy_version']} is not used: the daily lane refuses it "
+              f"({'; '.join(x.split(':', 1)[0] for x in ref['reasons'])}).", ""]
     cm = r.get("cost_model")
     if cm:
         L += [f"> Modeled fees ({cm['profile_id']}, {cm['status']}): {cm['label']} "

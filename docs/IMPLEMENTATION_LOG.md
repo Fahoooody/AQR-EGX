@@ -1318,3 +1318,110 @@ python -m pytest -o addopts="" -q <fee profiles, admission evidence, collection 
 ```
 The full Python suite was not rerun: no code changed. This is data evidence and software replay only. Investment
 validation remains NOT VALIDATED.
+
+
+## 2026-10-08 (later): validation controls and the continuous-replay specification (lead: Claude Code desktop, Opus; 1 Opus reviewer)
+
+Owner prompt "EGX validation controls and continuous-replay specification". Start: `9fc87f3` (= remote), tracked tree clean,
+no EGX process running; the scheduled collector ran at 20:30 Cairo (its own writes; not touched). Inputs read: READINESS,
+the handoff, DR-003/004/006/007, `strategy_validation_research_20261008/RECOMMENDATION.md`, and the code of `campaign.py`,
+`runner.py`, `workflow.py`, `registry.py`, `execution/replay.py` and `pipeline.run_daily`.
+
+**Controls implemented (each failing-before, passing-after; no model provider called in any test):**
+1. **`forward-evidence/1`** (`research/prospective.py`).
+   - Typed `Chronology` and `assess`, comparing UTC instants. Required order: final strategy freeze, then a stored
+     prediction, then its outcome, then a score after observation and maturity.
+   - Inputs count from their first recorded (held) time, using the anchor version actually used.
+   - Refits after the freeze count only when scheduled. Missing or naive times and an unverified calendar withhold.
+   - `fill_session_allowed` keeps fills after the anchor and the issue date.
+   - `chronology_for_forecast` reads stored forecasts and bars. The outcome is taken to begin when the target date
+     begins: no session times are sourced.
+   - Wording corrected in `campaign.py` (`confirmation_text`), the checklist critic, Streamlit, both browser FINAL maps
+     and DR-007.
+   - The daily report's forward record (confidence) now excludes forecasts issued after their target (a pre-existing gap
+     found by the review).
+   - No prospective workflow exists: **NOT IMPLEMENTED**.
+2. **`selection-provenance/1`** (`research/provenance.py`).
+   - Append-only owner testimony: idea source; AI involvement per aspect; models with documented boundaries; generic
+     software help kept apart; known exposures; evidence.
+   - `campaign.final_test_status` reports `data_access`, `model_knowledge` and `selection` separately. A REAL final
+     period is UNTOUCHED only with a clean current record. Missing, forked, self-declared, offline-provider or
+     inconsistent records give CANNOT_ESTABLISH; documented in-window boundaries or exposures give PREVIOUSLY_EXPOSED.
+   - Corrections cannot remove declared exposures, models or involvement. Only the subject's own origin counts.
+3. **`evidence-binding/1`** (`research/strategy_binding.py`).
+   - `workflow.package_selection` and `record_selection_status`. `registry.approve` verifies after its existing checks.
+     `build_packet` returns the stored packet when identical content is packaged again (it used to raise
+     `IdempotencyConflict` because of `created_at`).
+   - Units: FIXED_CANDIDATE (one distinct variant); STITCHED_SELECTION_DIAGNOSTIC (research only, refused);
+     ADAPTIVE_POLICY (no producer; DR-009).
+   - Approval re-derives everything from the stored selection trial:
+     - identity and the lossless `strategy-spec/2`;
+     - metrics, holdout count and input hashes;
+     - gates under the governance default (a laxer packet spec is refused);
+     - the runner's search accounting and the D1 rule;
+     - PROMOTION_CANDIDATE status, family and family trials.
+   - Legacy unbound packets are refused and keep their hashes.
+   - `pipeline.run_daily` refuses an approval the daily lane cannot run exactly as evaluated (`daily-lane/1`: today
+     every runner-evaluated strategy). The report names it under `strategy_refused`, with reasons, not as `strategy`.
+     The API stops offering packets that approval would refuse.
+   - Only the labelled DEMO demonstration runs unbound, in demo mode.
+
+**Specification:** `docs/decisions/DR-009-continuous-portfolio-replay.md` (not implemented). It covers:
+- fixed against adaptive units, warm-up and maturity, decision times and ties;
+- one owned book, cut at ex-dates;
+- order lifetime reconciled with `replay`, switch orders, cash and fees;
+- a base and a stress book on one frozen schedule;
+- a comparable basis, causality tests, interfaces, unsupported cases and hand-calculated examples.
+
+**Failing-before evidence.** `docs/evidence/validation_controls_2026-10-08/repro_before_after.py` was run on a
+`git archive` of `9fc87f3` and on the working tree. Before:
+- a stitched packet (picks 0,1,1) was APPROVED;
+- a FAILED trial with caller-supplied passing metrics was APPROVED;
+- the conversion dropped 4 parameters;
+- a REAL campaign without provenance was UNTOUCHED, with the "genuinely fresh" text;
+- a close-basis strategy was approved and run by the daily lane.
+
+After: all of them are refused or CANNOT_ESTABLISH. Reversal checks: 24 of 24 caught.
+
+**Independent review** (read-only, requested as Opus via the Agent tool; the harness reported about 316k tokens, 81 tool
+uses and 24 minutes; no savings or cost claimed). Its reproducers are in this session's scratchpad (`review_controls/`,
+not committed).
+- **Found:** 3 HIGH, 12 MEDIUM, 6 LOW.
+- **HIGH, all fixed with regressions:**
+  - H1: a relaxed packet GateSpec approved failing stored metrics;
+  - H2: an EXTERNAL_AI/INTERNAL_LOOP/MIXED idea with no recorded involvement was ESTABLISHED;
+  - H3: same-zone wall-clock comparison mis-ordered the 2026-10-29 Cairo DST fold.
+- **MEDIUM fixed:**
+  - M1: the input version used;
+  - M3: daily forward record;
+  - M4: corrections;
+  - M5: offline providers;
+  - M6: search accounting and D1 at approval;
+  - M7: status;
+  - M8: family;
+  - M9: owner-facing status;
+  - M10-M12: DR-009 Example B, comparable basis, book ownership.
+- **MEDIUM M2:** made conservative (outcome begins at the target date) and documented.
+- **LOW:**
+  - L3, L4, L5 and L6 were fixed;
+  - L1 (no forecast-to-process link) and L2 (no producer sets `target_session`, so real forecasts are withheld) are
+    documented limits.
+- **Confirmed unchanged:** the fee model, ABSTAIN, the D1 runner guard, append-only records and hashes, and the C1
+  frontend logic (`web/src` changes are string literals only).
+
+**Pre-existing issue found, not fixed here (out of scope).**
+- `test_real_collector_state_imports_idempotently_and_reconciles` fails on today's collector state. It fails identically
+  on the `9fc87f3` source.
+- One market-watch page of the 8 Oct evening snapshot (capture `_70`) is byte-identical to a 7 Oct page (`_46`, sha
+  `9d52ca06…`). Quote-series ids omit capture provenance, so the import raises `StagedSeriesConflict`.
+- This blocks staging the current collector state into a new research home.
+
+**Verification:**
+```
+pytest tests/invariants/test_forward_evidence_contract.py tests/invariants/test_selection_provenance.py tests/invariants/test_strategy_evidence_binding.py   -> 58 passed
+pytest <the eight affected suites: binding, forward, provenance, promotion lane, API, UI helpers, UI app, review regressions>   -> 132 passed
+full backend suite (CPython 3.12.14, JUnit-recounted): 1028 collected: 1025 passed, 1 failed, 2 skipped. The failure is the pre-existing real-collector import conflict (`test_real_collector_state_imports_idempotently_and_reconciles`), which reproduces on the 9fc87f3 source; the skips are the missing `arch` package and the Windows symlink privilege
+web: npm run typecheck -> exit 0; npx vitest run -> 15 files, 125 passed; npm run build -> exit 0
+```
+Software checks only. No real record, approval, portfolio, collector, scheduler, fee assumption or admission gate was
+changed. Investment validation remains NOT VALIDATED.

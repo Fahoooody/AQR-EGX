@@ -1,0 +1,174 @@
+{
+ "checks": [
+  {
+   "mutation": "M1 outcome before freeze not refused",
+   "test": "test_a_late_backfill_of_an_old_session_is_not_forward_evidence",
+   "mutated_exit": 1,
+   "restored_exit": 0,
+   "caught": true
+  },
+  {
+   "mutation": "M2 storage after outcome not refused",
+   "test": "test_a_backdated_prediction_stored_after_its_outcome_does_not_count",
+   "mutated_exit": 1,
+   "restored_exit": 0,
+   "caught": true
+  },
+  {
+   "mutation": "M3 input possession not checked",
+   "test": "test_inputs_must_have_been_held_when_the_prediction_was_issued",
+   "mutated_exit": 1,
+   "restored_exit": 0,
+   "caught": true
+  },
+  {
+   "mutation": "M4 self-declared cutoff accepted",
+   "test": "test_a_self_declared_cutoff_does_not_establish_independence",
+   "mutated_exit": 1,
+   "restored_exit": 0,
+   "caught": true
+  },
+  {
+   "mutation": "M5 selection provenance ignored by final status",
+   "test": "test_missing_legacy_provenance_stays_unknown_and_nothing_is_rewritten",
+   "mutated_exit": 1,
+   "restored_exit": 0,
+   "caught": true
+  },
+  {
+   "mutation": "M6 approval skips the binding",
+   "test": "test_a_stitched_selection_cannot_approve_the_last_selected_static_variant",
+   "mutated_exit": 1,
+   "restored_exit": 0,
+   "caught": true
+  },
+  {
+   "mutation": "M7 metrics not compared with the stored trial",
+   "test": "test_caller_supplied_metrics_cannot_pass_approval",
+   "mutated_exit": 1,
+   "restored_exit": 0,
+   "caught": true
+  },
+  {
+   "mutation": "M8 identical per-fold picks treated as a fixed candidate",
+   "test": "test_several_candidates_selected_identically_are_still_a_selection_not_a_fixed_candidate",
+   "mutated_exit": 1,
+   "restored_exit": 0,
+   "caught": true
+  },
+  {
+   "mutation": "M9 specification not compared",
+   "test": "test_a_spec_that_differs_from_the_evaluated_candidate_is_refused",
+   "mutated_exit": 1,
+   "restored_exit": 0,
+   "caught": true
+  },
+  {
+   "mutation": "M10 daily lane ignores the refusal",
+   "test": "test_the_daily_lane_refuses_an_approved_strategy_it_cannot_run_as_evaluated_and_real_never_sees_fixture",
+   "mutated_exit": 1,
+   "restored_exit": 0,
+   "caught": true
+  },
+  {
+   "mutation": "M11 daily specification drops parameters",
+   "test": "test_the_daily_conversion_is_lossless_and_differing_daily_behaviour_is_listed",
+   "mutated_exit": 1,
+   "restored_exit": 0,
+   "caught": true
+  },
+  {
+   "mutation": "R1 H1 relaxed gate spec accepted",
+   "test": "test_a_relaxed_gate_spec_cannot_approve_failing_stored_metrics",
+   "mutated_exit": 1,
+   "restored_exit": 0,
+   "caught": true
+  },
+  {
+   "mutation": "R2 H2 AI idea source without involvement accepted",
+   "test": "test_an_ai_or_mixed_idea_source_without_recorded_involvement_is_not_independent",
+   "mutated_exit": 1,
+   "restored_exit": 0,
+   "caught": true
+  },
+  {
+   "mutation": "R3 H3 wall-clock comparison",
+   "test": "test_times_are_compared_as_instants_across_the_cairo_dst_fold",
+   "mutated_exit": 1,
+   "restored_exit": 0,
+   "caught": true
+  },
+  {
+   "mutation": "R4 M1 any version counts as held",
+   "test": "test_the_input_version_actually_used_must_have_been_held_at_issue",
+   "mutated_exit": 1,
+   "restored_exit": 0,
+   "caught": true
+  },
+  {
+   "mutation": "R5 M3 backfilled forecasts counted",
+   "test": "test_the_daily_forward_record_excludes_forecasts_issued_after_their_target",
+   "mutated_exit": 1,
+   "restored_exit": 0,
+   "caught": true
+  },
+  {
+   "mutation": "R6 M4 exposures from the head only",
+   "test": "test_a_correction_cannot_remove_a_declared_exposure_model_or_involvement",
+   "mutated_exit": 1,
+   "restored_exit": 0,
+   "caught": true
+  },
+  {
+   "mutation": "R7 M5 offline provider accepted",
+   "test": "test_an_offline_provider_is_never_training_boundary_evidence",
+   "mutated_exit": 1,
+   "restored_exit": 0,
+   "caught": true
+  },
+  {
+   "mutation": "R8 M6 D1 not re-checked",
+   "test": "test_a_dsr_without_a_trial_spread_or_without_the_runners_search_accounting_is_refused",
+   "mutated_exit": 1,
+   "restored_exit": 0,
+   "caught": true
+  },
+  {
+   "mutation": "R9 M7 hypothesis status ignored",
+   "test": "test_approval_needs_the_hypothesis_to_be_a_promotion_candidate",
+   "mutated_exit": 1,
+   "restored_exit": 0,
+   "caught": true
+  },
+  {
+   "mutation": "R10 M8 family not compared",
+   "test": "test_a_relabelled_family_cannot_hide_failed_trials",
+   "mutated_exit": 1,
+   "restored_exit": 0,
+   "caught": true
+  },
+  {
+   "mutation": "R11 L5 any DEMO approval exempt",
+   "test": "test_only_the_labelled_demo_demonstration_runs_without_bound_evidence",
+   "mutated_exit": 1,
+   "restored_exit": 0,
+   "caught": true
+  },
+  {
+   "mutation": "R12 M9 API offers unbound packets",
+   "test": "test_owner_facing_status_does_not_offer_or_name_a_refused_strategy",
+   "mutated_exit": 1,
+   "restored_exit": 0,
+   "caught": true
+  },
+  {
+   "mutation": "R13 L4 other-origin statements count",
+   "test": "test_a_record_of_another_origin_does_not_count",
+   "mutated_exit": 1,
+   "restored_exit": 0,
+   "caught": true
+  }
+ ],
+ "caught": 24,
+ "of": 24
+}

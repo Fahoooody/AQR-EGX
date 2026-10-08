@@ -11,6 +11,7 @@ from egxlab.config import load_settings
 from egxlab.db.store import ReadOnlyStore, Store
 from egxlab.ingest.demo import build_demo
 from egxlab.research import registry
+from tests.evidence_helpers import bound_packet
 
 pytestmark = pytest.mark.invariant
 
@@ -41,7 +42,7 @@ def test_failed_or_missing_metrics_cannot_be_approved(store):
 
 
 def test_approval_needs_owner_statement_and_writer(store, tmp_path):
-    p = _packet(store, GOOD)
+    p = bound_packet(store)                          # evidence-binding/1: otherwise refused before the write
     with pytest.raises(registry.ApprovalRefused):
         registry.approve(store, p.packet_id, approved_by="", statement="")
     ro = Store.open_readonly(store.path)
@@ -57,12 +58,16 @@ def test_approved_fixture_strategy_reaches_demo_lane_but_never_real(tmp_path):
         st = load_settings(home=tmp_path / mode, mode=mode)
         s = Store.open(st.db_path)
         build_demo(s, sessions=200)
-        p = _packet(s, GOOD)
+        p = bound_packet(s)
         rec = registry.approve(s, p.packet_id, approved_by="Owner", statement="I approve this version for paper use")
         assert rec.packet_hash == p.digest()
         r = pipeline.run_daily(s, st)
         if mode == "demo":
-            assert r.report.body["strategy"] == "fam_x/h1/t1"
+            # it reaches the demo lane, which refuses to run it: the daily lane does not implement the evaluated strategy
+            # exactly (evidence-binding/1, daily-lane/1)
+            assert r.report.body["strategy"] is None
+            assert r.report.body["strategy_refused"]["strategy_version"] == p.strategy_version
+            assert any(f.startswith("STRATEGY_REFUSED") for f in r.report.body["coverage"]["flags"])
         else:
             assert r.report.body["strategy"] is None     # FIXTURE approval invisible in the real lane
         registry.retire(s, rec.approval_id, by="Owner", reason="test", origin=C.Origin.FIXTURE)

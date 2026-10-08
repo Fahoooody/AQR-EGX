@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import shutil
 import sqlite3
+from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -157,7 +158,13 @@ def test_final_holdout_information_never_reaches_researcher_critic_memory_or_sum
     good = REG.build_packet(s, hypothesis=legacy, strategy_version="legacy/v2", strategy_spec={},
                             gate_spec=REG.GateSpec(gate_spec_id="g", origin=DEMO), metrics=GOOD, holdout_accesses=[],
                             input_hashes={}, origin=DEMO)
-    REG.approve(s, good.packet_id, approved_by="Owner", statement="CANARY-APPROVAL after seeing the final test")
+    # an approval record from before evidence-binding/1 (approve() now refuses this unbound packet); written as such, it
+    # still must never reach a researcher
+    with s.tx():
+        s.put(REG.ApprovalRecord(approval_id="apr_canary", packet_id=good.packet_id, packet_hash=good.digest(),
+                                 strategy_version="legacy/v2", strategy_spec={}, approved_by="Owner",
+                                 statement="CANARY-APPROVAL after seeing the final test",
+                                 approved_at=datetime(2026, 10, 7, tzinfo=timezone.utc), origin=DEMO), id_field="approval_id")
     # a run with used_holdout=False whose research period simply reaches into the later sessions
     late = hyp(hid="hyp_late", family="late_momentum", formula={"expr": op("ts_return", field("close"), window=10)})
     REG.register_hypothesis(s, late)

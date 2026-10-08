@@ -92,7 +92,7 @@ def _final_test(fin: dict[str, Any]) -> None:
     if fin.get("status") == "UNTOUCHED":
         _pill("Final test period still unseen", "good")
     else:
-        _pill("Final test must use new sessions", "warning")
+        _pill("Confirmation must be prospective", "warning")
     if fin.get("confirmation"):
         st.caption(f"How a result would be confirmed: {_md(fin['confirmation'])}.")
     if fin.get("reasons"):
@@ -372,3 +372,9 @@ def render(ctx: UI.Ctx) -> None:
                    "Retired": r["Retired"] or "No", "Statement": r["Statement"]} for r in rows])
     act = registry.active_approval(ctx.store, origins=set(ctx.origins))
     st.caption(f"Approval in force for this mode: {act.strategy_version if act else 'none (baseline forecasts only)'}.")
+    if act is not None:
+        from egxlab.research import strategy_binding as SB
+        sup = SB.daily_lane_support(act.strategy_spec or {})
+        if not sup["supported"] and (act.strategy_spec or {}).get("spec_version") == SB.SPEC_VERSION:
+            st.caption("The daily lane does not run it: it cannot run this strategy exactly as evaluated ("
+                       + "; ".join(d.split(":", 1)[0] for d in sup["differences"]) + ").")

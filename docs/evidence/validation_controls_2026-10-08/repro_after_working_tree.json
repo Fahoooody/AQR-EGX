@@ -1,0 +1,49 @@
+{
+ "tree": "working tree with the three controls and the review repairs (before commit)",
+ "S1_stitched_last_variant_packet": {
+  "all_passed": true,
+  "spec_top_k": 5,
+  "fold_picks": [
+   0,
+   1,
+   1
+  ],
+  "approve": "REFUSED: LEGACY_EVIDENCE_UNBOUND: packet pkt_c1b51061a52a919e8846 carries no evidence binding (created before evidence-binding/1); re-evaluate the strategy to obtain a b"
+ },
+ "S2_caller_metrics": {
+  "trial_status": "FAILED",
+  "packet_all_passed": true,
+  "approve": "REFUSED: LEGACY_EVIDENCE_UNBOUND: packet pkt_31664a1f72e6c173460a carries no evidence binding (created before evidence-binding/1); re-evaluate the strategy to obtain a b"
+ },
+ "S3_daily_conversion_keys": {
+  "keys": [
+   "expr",
+   "hypothesis_id",
+   "min_adv_value",
+   "name",
+   "rebalance_sessions",
+   "top_k"
+  ],
+  "dropped": [
+   "liq_window",
+   "cash_buffer",
+   "min_trade_frac",
+   "price_basis"
+  ]
+ },
+ "S4_real_campaign_without_selection_provenance": {
+  "status": "CANNOT_ESTABLISH",
+  "reasons": [
+   "SELECTION_UNKNOWN: SELECTION_PROVENANCE_MISSING: no selection-provenance record for campai"
+  ]
+ },
+ "S5_forward_confirmation_text": "prospectively only (forward-evidence/1): freeze the final strategy, store each prediction before its outcome from inputs already held, and score it after the outcome matures. Sessions that happened be",
+ "S6_daily_lane_runs_evaluated_close_basis_strategy_as": {
+  "approve": "REFUSED: LEGACY_EVIDENCE_UNBOUND: packet pkt_df4145b84c37f83ddc83 carries no evidence binding (created before evidence-binding/1); re-evaluate the strategy to obtain a b",
+  "strategy": null,
+  "refused_flags": [],
+  "proposal_made": false,
+  "paper_ran": false
+ },
+ "note": "S3 calls the legacy strategy_spec_from on purpose, to show what it dropped; new packets use the lossless strategy_binding.strategy_spec (tests/invariants/test_strategy_evidence_binding.py)"
+}
