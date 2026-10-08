@@ -57,3 +57,16 @@ it("a discarded entry is not brought back by a re-read that began before it was 
   expect((screen.getByLabelText("Quantity (shares)") as HTMLInputElement).value).toBe("");
   expect(action).not.toHaveBeenCalled();
 });
+
+it("while unreadable data waits to be cleared, an already unresolved entry can still be sent again under its own id", async () => {
+  action.mockResolvedValue({ meta: {}, data: { ok: true, message: "Already recorded (same submission).", effect: "" } });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  qc.setQueryData(["session"], { meta: {}, data: { home_id: HOME, mode: "real", token: "synthetic" } });
+  render(<QueryClientProvider client={qc}><TradeForm secs={[{ id: "SEC_SYNTHETIC", label: "Synthetic issuer" }]} today="2026-10-08" /></QueryClientProvider>);
+  expect(await screen.findByText(/outcome is not known/i)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "I checked my records: clear the unreadable data" })).toBeTruthy();
+  await userEvent.setup().click(screen.getByRole("button", { name: "Send again (safe)" }));
+  await screen.findByText(/Already recorded/);
+  expect(action).toHaveBeenCalledTimes(1);
+  expect(action.mock.calls[0]![1]).toEqual({ ...X.body, submission_id: X.sid });
+});

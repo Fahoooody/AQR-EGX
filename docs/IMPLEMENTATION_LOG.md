@@ -1226,3 +1226,29 @@ event, 10 shares, 1 submission record (`purchase_lost_response_browser.json`).
 - Interface: `npm run typecheck` exit 0; Vitest 15 files, 123 passed; `npm run build` exit 0 (existing chunk-size warnings).
 
 Software checks only; investment validation remains NOT VALIDATED.
+
+## 2026-10-08: C1-M3, no new entry during the clear of unreadable recovery data (review of 794cbec; lead: Claude Code desktop, Opus; no workers)
+
+Review: `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\claude_repair_review_794cbec_20261008` (read only). Codex verified C1-M1,
+C1-M2 and D1 and reported one residual: the first-submit guard checked the journal's status but not its unreadable count,
+and the clear handler switches to "re-reading" only after its own transaction commits, so a programmatic submit inside that
+transaction queued a fresh submission id ahead of the old copy's migration (the audit's synthetic transport recorded a second
+submission for the same purchase). Evidence: `docs/evidence/repairs_794cbec/`.
+
+**Fix** (`web/src/entryForms.tsx`, one line, the audit's candidate): `if (journal.status === "rereading" || journal.unreadable
+> 0) return;` in the first-submit path, after the branch that resends an already unresolved entry under its own id.
+
+**Regressions.** `web/src/entryForms.migration.test.tsx`, new last case (the audit's scenario: valid old copy + corrupt current
+record + the same purchase typed + `fireEvent.submit` at the clear transaction's write boundary, no sleeps): no fresh send,
+only the old id in the journal, the old purchase restored and resent under its original id and payload, recorded once; it
+failed before the fix. `web/src/entryForms.reread.test.tsx`, new case: with unreadable data present an unresolved entry can
+still be resent under its own id. Reversal checks: dropping the unreadable check fails the C1-M3 case; moving the guard above
+the resend branch fails the same-id case; restored 9/9.
+
+**Housekeeping.** A background command left by the final reviewer of the previous milestone ("Read the original two-window
+evidence for accuracy": `sed` plus an empty `python -` heredoc) had stalled; only that process chain (two bash wrappers and
+two `python -` processes) was stopped. No other Python process (collector, MCP servers) was touched.
+
+**Verification:** `npm run typecheck` exit 0; Vitest 15 files, 125 passed; `npm run build` exit 0. The Python suite was not
+rerun (the diff changes no Python file; the latest count, at `794cbec`, is 970 collected, 968 passed, 0 failed, 2 skipped).
+Software checks only; investment validation remains NOT VALIDATED.

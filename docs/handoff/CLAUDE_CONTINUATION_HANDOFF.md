@@ -105,6 +105,10 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
 
 ## 4. Latest verification
 
+- **C1-M3 repair after Codex's review of `794cbec` (2026-10-08, frontend only).** Vitest 125/125 (15 files), typecheck and
+  build pass. The C1-M3 regression (a programmatic submit inside the clear transaction) failed before the fix and passes
+  after it; reversal checks confirm both the guard and its placement. The Python suite was not rerun (no Python change); its
+  latest count is 970 collected, 968 passed, 2 skipped at `794cbec`. Evidence: `docs/evidence/repairs_794cbec/`.
 - **Repairs after Codex's review of `63183a8` (C1-M1, C1-M2, D1; 2026-10-08).** Full suite (uv CPython 3.12.14,
   JUnit-recounted): 970 collected, 968 passed, 0 failed, 2 skipped (no `arch`; no symlink privilege). SPA wrapper in
   `.venv`: 1 passed. Interface: Vitest 15 files, 123 passed; typecheck and build pass. Each finding reproduced first and covered by regressions;

@@ -168,3 +168,26 @@ describe("while the journal is read again after a clear (final review of the C1-
     expect(action).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("C1-M3 (review of 794cbec): a submit during the clear transaction itself", () => {
+  it("a programmatic submit at the clear's write boundary saves and sends nothing; the old purchase is restored and resent", async () => {
+    store.records.set(HOME, { corrupt: "synthetic" });
+    mount();
+    const u = userEvent.setup();
+    // the owner types the very purchase whose earlier send was recorded (the old copy holds it)
+    await u.selectOptions(await screen.findByLabelText("Security"), "SEC_SYNTHETIC");
+    await u.type(screen.getByLabelText("Quantity (shares)"), "10");
+    await u.type(screen.getByLabelText("Price per share (EGP)"), "5");
+    await u.clear(screen.getByLabelText("Fees paid (EGP)"));
+    await u.type(screen.getByLabelText("Fees paid (EGP)"), "2");
+    // a submit that bypasses the disabled button, dispatched exactly inside the clear transaction, before its write (no sleeps)
+    store.beforeWrite = () => fireEvent.submit(screen.getByRole("form", { name: "Record a trade" }));
+    await u.click(await screen.findByRole("button", { name: "I checked my records: clear the unreadable data" }));
+    expect(await screen.findByText(/outcome is not known/i)).toBeTruthy();   // migration restored the old purchase
+    expect(action).toHaveBeenCalledTimes(0);                                 // the audit saw one fresh send here
+    expect(recorded.size).toBe(1);
+    const record = store.records.get(HOME) as { entries: { sid: string }[] };
+    expect(record.entries.map((e) => e.sid)).toEqual([OLD_SID]);             // no fresh entry was saved either
+    await finishOldPurchase();                                               // its original id and payload, recorded once
+  });
+});

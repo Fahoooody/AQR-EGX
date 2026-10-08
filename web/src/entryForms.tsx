@@ -153,7 +153,9 @@ export function useEntryAction(kind: EntryKind) {
     const cur = read(scope, kind);
     if (cur.phase === "preparing" || cur.phase === "sending" || cur.phase === "discarding") return;   // one click, one send
     if (cur.phase === "unknown" && cur.sent) { send(scope, cur.sent, cur.snapshot, true); return; }
-    if (journal.status === "rereading") return;                // new entries wait until the journal has been read again
+    // a NEW entry also waits while unreadable data is present: the clear runs in a transaction before the journal is read
+    // again, and a submit inside it must not save a fresh id ahead of an old entry being restored (audit C1-M3)
+    if (journal.status === "rereading" || journal.unreadable > 0) return;
     if (journal.status !== "ok") {
       write(scope, kind, { result: { ok: false, effect: "", message: NOT_KEPT.unavailable } });
       return;
