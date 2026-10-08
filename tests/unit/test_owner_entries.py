@@ -102,6 +102,89 @@ def test_a_legacy_entry_without_a_submission_record_is_matched_through_its_saved
     assert counts(s) == (1, 0)
 
 
+# ------------------------------------------------------------------------------------------------ legacy entries (audit F1)
+# Entries written before submission records existed (3e9a04d) carry only their derived id, which hashes the spelling of
+# the values ("10" vs "10.00"). These build such entries exactly as that version did: no OwnerSubmission record.
+def legacy_fill(s, sid, q="10", price="5", fees="2", d=date(2026, 1, 5), side="BUY", sec=SEC):
+    eid = E._eid("fill", sid, a=ACC, side=side, sec=sec, d=d, q=D(q), p=D(price), f=D(fees))
+    t = C.LedgerEventType.BUY_FILL if side == "BUY" else C.LedgerEventType.SELL_FILL
+    LedgerWriter(s).append(C.LedgerEvent(event_id=eid, lane=C.Lane.ACTUAL, account_id=ACC, event_type=t, event_date=d,
+                                         recorded_at=C.utcnow(), security_id=sec, quantity=D(q), price=D(price), fees=D(fees),
+                                         origin=C.Origin.DEMO))
+    return eid
+
+
+def legacy_cash(s, sid, amount="100", d=date(2026, 1, 2)):
+    eid = E._eid("cash", sid, a=ACC, k="DEPOSIT", d=d, amt=D(amount), sec=None)
+    LedgerWriter(s).append(C.LedgerEvent(event_id=eid, lane=C.Lane.ACTUAL, account_id=ACC, event_type=C.LedgerEventType.CASH_DEPOSIT,
+                                         event_date=d, recorded_at=C.utcnow(), amount=D(amount), origin=C.Origin.DEMO))
+    return eid
+
+
+def cash(s, sid, amount, d=date(2026, 1, 2)):
+    return E.record_cash(s, account_id=ACC, kind="DEPOSIT", on=d, amount=D(amount), submission_id=sid, origin=C.Origin.DEMO,
+                         mode="demo")
+
+
+def test_a_formatting_only_retry_of_a_legacy_purchase_returns_the_original_and_writes_nothing(s):
+    eid = legacy_fill(s, "legacy-review-01", q="10", price="5", fees="2")
+    before = counts(s)
+    assert fill(s, "legacy-review-01", q="10.00", price="5.00", fees="2.0") == (eid, False)
+    assert fill(s, "legacy-review-01", q="1E+1", price="5.000", fees="2.00") == (eid, False)
+    assert counts(s) == before == (1, 0)
+    assert shares(s) == D(10)
+
+
+def test_a_legacy_submission_reused_with_a_changed_value_is_refused_and_nothing_is_written(s):
+    legacy_fill(s, "legacy-review-02")
+    before = counts(s)
+    for changed in (dict(q="11"), dict(price="5.01"), dict(fees="3"), dict(d=date(2026, 1, 6)), dict(note="different"),
+                    dict(settle=date(2026, 1, 7))):
+        with pytest.raises(E.SubmissionReused):
+            fill(s, "legacy-review-02", **changed)
+    assert counts(s) == before and shares(s) == D(10)
+
+
+def test_an_identical_trade_under_a_new_submission_id_is_a_new_entry_next_to_a_legacy_one(s):
+    old = legacy_fill(s, "legacy-review-03")
+    eid, new = fill(s, "fresh-form-03", q="10.00", price="5.00", fees="2.0")
+    assert new and eid != old and counts(s) == (2, 1)
+    assert shares(s) == D(20)                     # two intentional purchases: values alone never merge entries
+
+
+def test_a_formatting_only_retry_of_a_legacy_cash_entry_returns_the_original(s):
+    eid = legacy_cash(s, "legacy-cash-01", amount="100")
+    assert cash(s, "legacy-cash-01", "100.00") == (eid, False)
+    with pytest.raises(E.SubmissionReused):
+        cash(s, "legacy-cash-01", "101")
+    assert counts(s) == (1, 0)
+
+
+def test_a_legacy_correction_retry_is_resolved_before_its_target_check_and_a_changed_one_is_refused(s):
+    buy = legacy_fill(s, "legacy-buy-04")
+    ceid = E._eid("corr", "legacy-corr-04", a=ACC, ref=buy)
+    LedgerWriter(s).append(C.LedgerEvent(event_id=ceid, lane=C.Lane.ACTUAL, account_id=ACC, event_type=C.LedgerEventType.CORRECTION,
+                                         event_date=date(2026, 1, 9), recorded_at=C.utcnow(), reference_id=buy,
+                                         note="typed the wrong entry", origin=C.Origin.DEMO))
+    assert correct(s, "legacy-corr-04", buy) == (ceid, False)                     # its target is corrected now: still a retry
+    with pytest.raises(E.SubmissionReused):
+        correct(s, "legacy-corr-04", buy, reason="another reason")
+    with pytest.raises(E.SubmissionReused):                                      # a replacement was never part of it
+        correct(s, "legacy-corr-04", buy, replacement=E.Replacement(side="BUY", security_id=SEC, trade_date=date(2026, 1, 5),
+                                                                  quantity=D(12), price=D(5)))
+    assert counts(s) == (2, 0)
+
+
+def test_recovering_a_legacy_retry_never_attempts_a_write(s, monkeypatch):
+    eid = legacy_fill(s, "legacy-review-05")
+
+    def no_write(self, conn, ev):
+        raise AssertionError("a resolved retry must not append anything")
+    monkeypatch.setattr(LedgerWriter, "_append", no_write)
+    assert fill(s, "legacy-review-05", q="10.000") == (eid, False)
+    assert counts(s) == (1, 0)
+
+
 # ------------------------------------------------------------------------------------------------ effective ledger
 def test_selling_more_than_is_held_is_refused_with_nothing_written(s):
     fill(s, "sub-buy-0010")

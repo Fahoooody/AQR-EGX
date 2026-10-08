@@ -43,10 +43,11 @@ the choice. A **Risk profile of the report** picker appears only when stored rep
   are the closing prices for the chart (`bars_asof`, up to the report session) and the total value per report for the history
   chart, which is the stored `book.equity`.
 - **Never filled in.** An abstained security shows "No recommendation" with its reasons and "No forecast is available". A
-  horizon with quartiles only shows "Wide range: Not available". Nothing is filled in.
+  horizon with quartiles only says that a central 90% interval is not shown for it. Nothing is filled in.
 - **Forecast ranges** are the stored quantiles:
-  - wide range = q05–q95, about 9 in 10 past outcomes;
-  - middle range = q25–q75, about 1 in 2;
+  - central 90% interval (model-estimated) = q05–q95;
+  - central 50% interval (model-estimated) = q25–q75; both coverages are nominal (what the model intends), not a measured
+    record of these forecasts (wording corrected 2026-10-08, audit F7);
   - middle estimate = q50.
 
   The text says they come from past price moves and are not limits or guarantees. The shaded chart edges are straight lines

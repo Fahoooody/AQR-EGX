@@ -17,7 +17,9 @@ import { day, matches, stamp, toSearch, type UrlState, WORKSPACES, type Workspac
 import type { TReportRef } from "../schemas";
 import { Icon } from "../ui";
 import { Assistant } from "./Assistant";
-import { TermCtx, type TermValue, useReportSecurities, useSelect, useSelection, useStagedList, useTerm } from "./context";
+import {
+  describeUnresolved, TermCtx, type TermValue, useReportSecurities, useSelect, useSelection, useSelectionState, useStagedList, useTerm,
+} from "./context";
 import { Chip, Dot, TEmpty, TIcon, TLoading } from "./kit";
 import { applyStarter, openIn, PANELS, starterPanels, WS_ICON, WS_LABEL } from "./registry";
 import "./terminal.css";
@@ -32,6 +34,10 @@ export interface TerminalProps {
   reportsReady: boolean;
   theme: "dark" | "light";
   setTheme: (t: "dark" | "light") => void;
+  /** Says that the report the address named is not available and the latest is shown instead (never silent). */
+  reportNote?: string | null;
+  /** Choose a report deliberately (clears an invalid report from the address). */
+  onPickReport?: (rid: string) => void;
 }
 
 const COMPONENTS: Record<string, FunctionComponent<IDockviewPanelProps>> = Object.fromEntries(
@@ -288,7 +294,7 @@ function AddPanel({ dock, ws, onOpen }: { dock: DockviewApi | null; ws: Workspac
 
 // ------------------------------------------------------------------------------------------------ the terminal
 export function Terminal(props: TerminalProps) {
-  const { url, go, mode, reports, report, theme, setTheme, homeName, reportsReady } = props;
+  const { url, go, mode, reports, report, theme, setTheme, homeName, reportsReady, reportNote, onPickReport } = props;
   const ws: WorkspaceId = url.ws ?? "market";
   const narrow = useMedia("(max-width: 899px)");
   const [assist, setAssist] = useState(false);
@@ -303,8 +309,8 @@ export function Terminal(props: TerminalProps) {
     else if (dock) openIn(dock, id);
   }, [narrow, dock, ws]);
 
-  const value: TermValue = useMemo(() => ({ mode, theme, url, go, report, rid: report?.report_id, staging, openPanel }),
-    [mode, theme, url, go, report, staging, openPanel]);
+  const value: TermValue = useMemo(() => ({ mode, theme, url, go, report, rid: report?.report_id, staging, reportsReady, openPanel }),
+    [mode, theme, url, go, report, staging, reportsReady, openPanel]);
 
   const reset = () => {
     if (!dock) return;
@@ -344,7 +350,7 @@ export function Terminal(props: TerminalProps) {
           <span className="t-spacer" />
           {reports.length ? (
             <select className="t-select wide-only" aria-label="Daily report" value={report?.report_id ?? ""}
-              onChange={(e) => go({ report: e.target.value }, true)}>
+              onChange={(e) => (onPickReport ? onPickReport(e.target.value) : go({ report: e.target.value }, true))}>
               {reports.map((r) => (
                 <option key={r.report_id} value={r.report_id}>
                   Report {day(r.as_of_session)} · {r.profile_label ?? r.profile_id ?? "profile"}{r.is_latest ? " (latest)" : ""}
@@ -385,6 +391,10 @@ export function Terminal(props: TerminalProps) {
               </button>
             ))}
           </div>
+          {reportNote ? (
+            <span role="status" title={reportNote} style={{ color: "var(--t-warn)", fontSize: 11, alignSelf: "center", minWidth: 0,
+              overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginLeft: 8 }}>{reportNote}</span>
+          ) : null}
           <span className="t-spacer" />
           {msg ? (
             <span className="t-saved wide-only" role="status" style={msg.tone === "warn" ? { color: "var(--t-warn)" } : undefined}>
@@ -439,13 +449,17 @@ export function Terminal(props: TerminalProps) {
 
 function StatusBar({ homeName }: { homeName?: string }): ReactNode {
   const { mode, report } = useTerm();
-  const sel = useSelection();
+  const s = useSelectionState();
   return (
     <footer className="t-status">
       <span><Dot tone="good" />Local service</span>
       <span>{mode === "demo" ? "Demo" : "Real"} home {homeName ?? ""}</span>
       {report ? <span>Report {day(report.as_of_session)} · issued {stamp(report.issued_at)}</span> : <span>No report</span>}
-      {sel ? <span>Linked 1: {sel.ticker} ({sel.kind === "STAGING_DESCRIPTIVE" ? "research-only staged history" : "report snapshot"})</span> : null}
+      {s.status === "resolved"
+        ? <span>Linked 1: {s.sel.ticker} ({s.sel.kind === "STAGING_DESCRIPTIVE" ? "research-only staged history" : "report snapshot"})</span>
+        : s.status === "none" ? null
+          // an explicit selection that is not a security (yet) is shown as such, never as another security
+          : <span className={s.status === "loading" ? undefined : "w"}>{describeUnresolved(s).bar}</span>}
       <span className="t-spacer" />
       <span>No market, collector or model calls from this screen</span>
       <span>Suggestions only: you place every order</span>

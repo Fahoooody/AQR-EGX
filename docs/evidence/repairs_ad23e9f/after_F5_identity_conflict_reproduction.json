@@ -1,0 +1,12 @@
+{
+  "checkpoint": "ad23e9f",
+  "synthetic_only": true,
+  "identity_flag": "Unresolved identity conflict in the security master",
+  "chart_points": 0,
+  "display_blocked": "Unresolved identity conflict in the security master for this ISIN (Synthetic conflicting issuer identities; unresolved.). No prices are attributed to it until the conflict is resolved; its provenance and the conflict stay shown.",
+  "descriptive_decision": "BLOCKED",
+  "summary_allowed": 0,
+  "summary_not_allowed": 1,
+  "recommendation_decision": "NEVER",
+  "finding_reproduced": false
+}

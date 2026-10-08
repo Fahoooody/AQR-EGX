@@ -84,6 +84,9 @@ export interface UrlState {
   series?: string;
   /** "simple" shows the five plain pages instead of the terminal. */
   ui?: "simple";
+  /** Selections the address named but that are not valid identifiers; shown as unavailable, never replaced by a
+   *  default. Never written back to the address bar; a deliberate new choice clears it. */
+  invalid?: ("report" | "stock" | "series")[];
 }
 
 const ID = /^[A-Za-z0-9._:-]{1,80}$/;
@@ -94,16 +97,21 @@ export function parseUrl(search: string): UrlState {
   const v = q.get("view");
   const st: UrlState = { view: (VIEWS as readonly string[]).includes(v ?? "") ? (v as View) : "overview" };
   const r = q.get("report");
+  const invalid: NonNullable<UrlState["invalid"]> = [];
   if (r && ID.test(r)) st.report = r;
+  else if (r) invalid.push("report");
   const s = q.get("stock");
   if (s && ID.test(s)) st.stock = s;
+  else if (s) invalid.push("stock");
   const h = Number(q.get("h"));
   if (Number.isInteger(h) && h > 0 && h <= 500) st.horizon = h;
   const ws = q.get("ws");
   if ((WORKSPACES as readonly string[]).includes(ws ?? "")) st.ws = ws as WorkspaceId;
   const se = q.get("series");
   if (se && ID.test(se)) st.series = se;
+  else if (se) invalid.push("series");
   if (q.get("ui") === "simple") st.ui = "simple";
+  if (invalid.length) st.invalid = invalid;
   return st;
 }
 

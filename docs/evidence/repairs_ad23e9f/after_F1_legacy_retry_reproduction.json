@@ -1,0 +1,14 @@
+{
+  "checkpoint": "ad23e9f",
+  "synthetic_only": true,
+  "legacy_submission_records_before": 0,
+  "same_submission_id": "legacy-review-01",
+  "numeric_values_identical": true,
+  "original_event_id": "own:fill:54809ba220864711bb1ee8a9",
+  "retry_event_id": "own:fill:54809ba220864711bb1ee8a9",
+  "retry_reported_new": false,
+  "ledger_event_count": 1,
+  "shares_after": "10",
+  "expected_shares_after": "10",
+  "finding_reproduced": false
+}

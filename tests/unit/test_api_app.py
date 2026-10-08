@@ -306,9 +306,15 @@ def test_the_launcher_reuses_only_the_same_home(tmp_path, monkeypatch):
     real = load_settings(None, mode="real", home=tmp_path / "one" / "same-name")
     assert home_name(a) == home_name(b) and home_identity(a) != home_identity(b)
     assert home_identity(a) == home_identity(alias) and home_identity(a) != home_identity(real)
+    from egxlab.api.service import config_identity
+
     opened = []
     monkeypatch.setattr("webbrowser.open", lambda url: opened.append(url))
-    running = {"mode": "demo", "home_name": "same-name", "home_id": home_identity(a)}
+    monkeypatch.delenv("EGXLAB_STAGING_HOME", raising=False)
+    monkeypatch.delenv("EGXLAB_BRIDGE_HOME", raising=False)
+    monkeypatch.delenv("EGXLAB_COLLECTOR_ROOT", raising=False)
+    running = {"mode": "demo", "home_name": "same-name", "home_id": home_identity(a),
+               "config_id": config_identity(a, None, None, None)}
     monkeypatch.setattr(cli, "_app_running", lambda port: running)
     args = types.SimpleNamespace(port=8799, no_browser=False, collector_root=None, staging_home=None)
     for requested in (b, real):                                   # same folder name elsewhere; same folder, other mode
@@ -321,6 +327,91 @@ def test_the_launcher_reuses_only_the_same_home(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "_app_running", lambda port: {"mode": "demo", "home_name": "same-name"})   # older server
     with pytest.raises(SystemExit):
         cli.cmd_app(args)
+
+
+def test_the_launcher_reuses_a_server_only_when_every_data_folder_matches(tmp_path, monkeypatch):
+    """Audit F6: the staging, bridge and collector folders (including environment defaults) are part of what is reused;
+    a server with the same production home but other folders is refused and left running."""
+    import types
+
+    from egxlab import cli
+    from egxlab.api.service import config_identity, home_identity
+
+    st = load_settings(None, mode="real", home=tmp_path / "app-home")
+    s1, s2, b1, c1 = (tmp_path / n for n in ("staging-1", "staging-2", "bridge-1", "collector-1"))
+    for k in ("EGXLAB_STAGING_HOME", "EGXLAB_BRIDGE_HOME", "EGXLAB_COLLECTOR_ROOT"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(cli, "_settings", lambda _a: st)
+    monkeypatch.setattr("webbrowser.open", lambda url: None)
+    created = []
+    monkeypatch.setattr("egxlab.api.app.create_app", lambda *a, **k: created.append(k) or (_ for _ in ()).throw(AssertionError))
+
+    def serving(staging, bridge, collector):
+        info = {"mode": "real", "home_name": "app-home", "home_id": home_identity(st),
+                "config_id": config_identity(st, staging, bridge, collector)}
+        monkeypatch.setattr(cli, "_app_running", lambda port: info)
+
+    def ask(staging=None, bridge=None, collector=None):
+        return types.SimpleNamespace(port=8799, no_browser=True, staging_home=staging, bridge_home=bridge,
+                                     collector_root=collector)
+
+    serving(s1, b1, c1)
+    cli.cmd_app(ask(s1, b1, c1))                                              # everything matches: reused
+    serving(s1, b1, None)
+    with pytest.raises(SystemExit, match="different data folders"):          # the audit case: new folders requested
+        cli.cmd_app(ask(s2, b1, c1))
+    with pytest.raises(SystemExit, match="different data folders"):
+        cli.cmd_app(ask(None, None, None))
+    monkeypatch.setenv("EGXLAB_STAGING_HOME", str(s1))                        # environment defaults are resolved first
+    monkeypatch.setenv("EGXLAB_BRIDGE_HOME", str(b1))
+    cli.cmd_app(ask())
+    assert created == []                                                      # nothing was started over a running server
+    assert config_identity(st, s1, b1, None) == config_identity(st, tmp_path / "x" / ".." / "staging-1", b1, None)
+    assert config_identity(st, s1, b1, None) != config_identity(st, s1, None, None)
+
+
+def test_the_launcher_says_that_demo_mode_ignores_the_real_data_folders(tmp_path, monkeypatch, capsys):
+    """The staging and bridge folders hold real research-only data and are never shown in demo mode; asking for them there
+    says so instead of ignoring them silently (review of the F6 repair). Nothing is started: create_app is stopped."""
+    import types
+
+    from egxlab import cli
+
+    st = load_settings(None, mode="demo", home=tmp_path / "demo-home")
+    for k in ("EGXLAB_STAGING_HOME", "EGXLAB_BRIDGE_HOME", "EGXLAB_COLLECTOR_ROOT"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(cli, "_settings", lambda _a: st)
+    monkeypatch.setattr(cli, "_app_running", lambda port: None)
+    monkeypatch.setattr(cli, "_port_free", lambda port: True)
+
+    class Stop(Exception):
+        pass
+
+    def stop(*a, **k):
+        raise Stop
+
+    monkeypatch.setattr("egxlab.api.app.create_app", stop)
+
+    def ask(staging=None, bridge=None):
+        return types.SimpleNamespace(port=8799, no_browser=True, staging_home=staging, bridge_home=bridge,
+                                     collector_root=None)
+
+    with pytest.raises(Stop):
+        cli.cmd_app(ask(str(tmp_path / "staging"), str(tmp_path / "bridge")))
+    err = capsys.readouterr().err
+    assert "demo mode" in err and "staging" in err and "bridge" in err and "ignored" in err
+    with pytest.raises(Stop):
+        cli.cmd_app(ask())                                                    # positive control: nothing asked, no note
+    assert "ignored" not in capsys.readouterr().err
+
+
+def test_the_session_reports_the_configuration_it_serves(tmp_path):
+    from egxlab.api.service import config_identity
+
+    st = load_settings(None, mode="real", home=tmp_path / "app-home")
+    c = TestClient(create_app(st, port=PORT, token="t", staging_home=tmp_path / "s", bridge_home=tmp_path / "b"),
+                   base_url=ORIGIN)
+    assert c.get("/api/v1/session").json()["data"]["config_id"] == config_identity(st, tmp_path / "s", tmp_path / "b", None)
 
 
 def test_implausible_fills_are_refused_before_recording(home):
@@ -336,6 +427,36 @@ def test_implausible_fills_are_refused_before_recording(home):
         r = c.post("/api/v1/actions/record-fill", json={**ok, **change, "submission_id": f"bad-fill-{i:04d}"}, headers=_w())
         assert r.status_code in (200, 422) and not (r.status_code == 200 and r.json()["data"]["ok"]), change
     assert len(c.get("/api/v1/ledger").json()["data"]["rows"]) == n0
+
+
+def test_entry_dates_are_checked_against_today_in_cairo(home, monkeypatch):
+    # The PC clock can still be on the previous day (another time zone) while the Cairo session date has moved on: an entry
+    # dated today in Cairo is accepted, and the next Cairo day is still the future (review of the F3 repair).
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+
+    import egxlab.api.app as appmod
+    cairo = datetime.now(ZoneInfo("Africa/Cairo")).date()
+
+    class Behind(date):
+        @classmethod
+        def today(cls):
+            return cairo - timedelta(days=1)
+
+    monkeypatch.setattr(appmod, "date", Behind)
+    c, _ = _client(home)
+    rid = c.get("/api/v1/reports").json()["data"]["reports"][0]["report_id"]
+    sid = c.get(f"/api/v1/reports/{rid}/securities").json()["data"]["securities"][0]["security_id"]
+    ok = {"side": "BUY", "security_id": sid, "quantity": "1", "price": "20", "fees": "2"}
+    today = c.post("/api/v1/actions/record-fill", json={**ok, "trade_date": cairo.isoformat(),
+                                                         "submission_id": "cairo-today-0001"}, headers=_w()).json()["data"]
+    assert today["ok"], today
+    later = c.post("/api/v1/actions/record-fill", json={**ok, "trade_date": (cairo + timedelta(days=1)).isoformat(),
+                                                         "submission_id": "cairo-tomorrow-0001"}, headers=_w())
+    assert not (later.status_code == 200 and later.json()["data"]["ok"])
+    cash = c.post("/api/v1/actions/record-cash", json={"kind": "DEPOSIT", "on": cairo.isoformat(), "amount": "5",
+                                                       "submission_id": "cairo-cash-0001"}, headers=_w()).json()["data"]
+    assert cash["ok"], cash
 
 
 def test_an_approval_is_recorded_once_even_when_requested_twice(home):

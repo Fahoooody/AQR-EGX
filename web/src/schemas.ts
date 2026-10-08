@@ -83,11 +83,15 @@ export const HorizonForecast = z.object({
   horizon: z.number(), kind: z.enum(["90", "50", "median", "none", "abstained"]), median: Num, low90: Num, high90: Num,
   low50: Num, high50: Num, anchor: Num, model: z.string().nullable(), evidence: z.string().nullable(),
   semantics: z.string(), reasons: z.array(Plain),
+  /** where the interval comes from; never a measured forecasting record */
+  interval_basis: z.enum(["historical_return_quantiles", "lognormal_model", "model_estimate"]).nullable().default(null),
 });
 
 export const Calibration = z.object({
   horizon: z.number(), nominal: z.number().nullable(), empirical_coverage: z.number().nullable(), n_scored: z.number(),
   n_effective: Num, sample: z.string(),
+  scope: z.string().default("pooled_all_followed_securities"), model: z.string().nullable().default(null),
+  interval: z.string().nullable().default(null),
 });
 
 export const Risk = z.object({

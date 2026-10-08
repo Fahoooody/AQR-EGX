@@ -105,6 +105,11 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
 
 ## 4. Latest verification
 
+- **Repairs of Codex's audit of `ad23e9f` and of the independent review's residuals (2026-10-08).** Full suite (uv CPython
+  3.12.14, JUnit-recounted): 838 collected, 836 passed, 0 failed, 2 skipped (no `arch`; no symlink privilege). The SPA-wrapper
+  test passes in `.venv` (3.11.16, arch 8.0.0). Interface: Vitest 76/76 (10 files), typecheck and build pass. Before/after
+  evidence, review residuals and counts: `docs/evidence/repairs_ad23e9f/` (`verification.json`), IMPLEMENTATION_LOG entry
+  of 8 October. Software checks only.
 - **Self-check.** Full self-check PASS 8/8 at `6e49d29` (Windows).
 - **Focused regressions after the ownership and recovery change:**
   - pwsh tests: 40 passed (`test_windows_pilot_script.py`, `test_windows_scheduler_script.py`; includes Windows PowerShell 5.1);
@@ -148,8 +153,25 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
 
 ## 5. Open items, in order
 
-0. **Browser interface follow-ups (2026-10-07).**
-   - A SELL beyond the recorded holding is not refused yet (the review's finding 7, partly open).
+0. **Browser interface and terminal follow-ups (updated 2026-10-08).**
+   - Closed: a SELL beyond the recorded holding is refused (`e4ca2c7`); the seven findings of Codex's audit of `ad23e9f`
+     (legacy retry duplication, correction recovery, entry dates, selection fallback, identity-conflict charts, launch
+     folders, forecast wording) are repaired with regressions (`docs/evidence/repairs_ad23e9f/`), and so are the two MEDIUM
+     and the LOW residuals of the independent review of those repairs (IMPLEMENTATION_LOG, 2026-10-08).
+   - Still open (limits, not defects found):
+     - a full browser reload while an outcome is unknown loses the frozen submission (it survives tab switches, report
+       reloads and failed refreshes within one page load); the owner must check the ledger before entering it again;
+     - an untouched default entry date is fixed when the form opens, so a page left open past midnight keeps yesterday's
+       default until "Record another entry"; while an outcome is unknown the form is locked and only the original values
+       can be resent (intended);
+     - the terminal's resize/drag/persistence paths and mobile gestures are not exhaustively tested;
+     - the 184 staged histories and the bridge totals were not recounted by an independent full import;
+     - the real staged set has no identity conflicts today, so the conflict path is exercised by synthetic fixtures only;
+     - `install_app_shortcut.ps1` cannot carry the data folders (use `egx_app.cmd` with `-StagingHome`/`-BridgeHome`);
+       the launcher's wait-for-Enter after a refused start is not covered by an automated test (tests redirect input).
+   - Two local test conditions remain unverified in the default environment: the SPA-wrapper test needs the `research`
+     extra (`arch`; it passes in the project `.venv`, Python 3.11.16, arch 8.0.0), and `test_symlinked_home_is_refused`
+     needs the Windows symlink privilege, which this PC does not grant (no setting was changed to obtain it).
    - Generated (AI) library answers are not part of this version; any future one must go through the attempt journal and
      an explicit owner action, never a page load.
    - Retire the Streamlit fallback only after the owner has used the browser interface for real work.
@@ -302,8 +324,12 @@ or `abandon`. A stored answer is replayed instead of being requested again. Deta
 ## 9. Browser interface, library and staging view (DR-008): exact usage
 
 ```text
-scripts\egx_app.cmd [-Mode demo|real] [-HomeDir <home>] [-Port 8765] [-NoBrowser] [-Rebuild] [-CheckOnly]
-egxlab --mode real app --staging-home data\review_expansion_v1 --collector-root <collector data folder>
+scripts\egx_app.cmd [-Mode demo|real] [-HomeDir <home>] [-Port 8765] [-StagingHome <review home>] [-BridgeHome <bridge home>]
+                    [-CollectorRoot <collector data folder>] [-NoBrowser] [-Rebuild] [-CheckOnly]
+scripts\egx_app.cmd -Mode real -HomeDir <real home> -StagingHome C:\Users\mofah\Desktop\AQR-EGX\data\review_expansion_v1 -BridgeHome C:\Users\mofah\Desktop\AQR-EGX\data\collector_bridge_v1
+egxlab --mode real app --staging-home data\review_expansion_v1 --bridge-home data\collector_bridge_v1 --collector-root <collector data folder>
+egxlab --mode real staging import-expansion-master --package <egx_data_expansion> --review-home data\review_expansion_v1
+egxlab --mode real staging collector-bridge import|status --collector-root <egx_collection_v1> --dest data\collector_bridge_v1
 cd web; npm ci; npm run build; npx vitest run          # rebuild the interface after changing web/src
 egxlab --mode real library add <file> --key <key> --source <source> --granted-by <who> --basis <basis> [--published <date>]
 egxlab --mode real library permit <key> --granted-by <who> --basis <basis> [--use search] [--use assistant_context]

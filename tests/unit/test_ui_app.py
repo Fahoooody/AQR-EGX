@@ -87,11 +87,14 @@ def test_forecast_text_shows_only_supported_ranges(monkeypatch, demo_home):
     at = _app(monkeypatch, demo_home, page="stock", stock=card["security_id"])
     text = _text(at)
     assert "Middle estimate in" in text and "not limits or guarantees" in text
+    # model-estimated intervals with nominal coverage, never a claim about a measured record (audit F7)
+    assert "Central 90% interval (model-estimated)" in text and "not a measured record" in text
+    assert "9 in 10" not in text and "past outcomes" not in text
     hz = at.get("segmented_control")[0]
     assert hz.value == 20                                                  # the report's primary horizon
     hz.set_value(60).run()
     if card["forecasts"]["60"]["quantiles"].get("q05") is None:            # quartile-only horizon: no wide range is shown
-        assert "A wide (9 in 10) range is not shown for this horizon" in _text(at)
+        assert "A central 90% interval is not shown for this horizon" in _text(at)
 
 
 def test_overview_details_button_opens_that_security(monkeypatch, demo_home):

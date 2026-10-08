@@ -370,18 +370,33 @@ def cmd_app(a):
     from egxlab.api.app import DIST, create_app
 
     st = _settings(a)
+    # resolve every folder this interface would serve (options first, then environment defaults) before deciding anything
     root = a.collector_root or os.environ.get("EGXLAB_COLLECTOR_ROOT")
     collector_root = Path(root) if root else None
+    staging = getattr(a, "staging_home", None) or os.environ.get("EGXLAB_STAGING_HOME")
+    staging_home = Path(staging) if staging else None
+    bridge = getattr(a, "bridge_home", None) or os.environ.get("EGXLAB_BRIDGE_HOME")
+    bridge_home = Path(bridge) if bridge else None
+    if st.mode == "demo" and (getattr(a, "staging_home", None) or getattr(a, "bridge_home", None)):
+        # those folders hold real research-only data, which a demo interface never shows
+        print("Note: demo mode never shows the staging or bridge folders (they hold real research-only data), so those "
+              "options are ignored here. Start in real mode (-Mode real) to see them.", file=sys.stderr)
     port = a.port
     running = _app_running(port)
     if running is not None:
-        from egxlab.api.service import home_identity
-        # reuse only the same home (resolved database path, mode, account); a missing or different identity is refused
-        # and the other interface is left running
+        from egxlab.api.service import config_identity, home_identity
+        # reuse only the same home (resolved database path, mode, account) serving the same staging, bridge and collector
+        # folders; a missing or different identity is refused and the other interface is left running
         if not running.get("home_id") or running.get("home_id") != home_identity(st):
             sys.exit(f"Port {port} already serves a different EGX Quant Lab home ({running.get('mode')}, "
                      f"{running.get('home_name')}). It was left running. Stop it first, or start this one with --port.")
-        print(f"EGX Quant Lab is already running at http://127.0.0.1:{port}/ ({running.get('home_name')}).")
+        if running.get("config_id") != config_identity(st, staging_home, bridge_home, collector_root):
+            sys.exit(f"Port {port} already serves this home ({running.get('home_name')}) with different data folders than "
+                     f"requested (staging {staging_home or 'none'}, bridge {bridge_home or 'none'}, collector "
+                     f"{collector_root or 'none'}; an interface from an older version reports none). It was left running. "
+                     "Stop it first, or start this one on another port (-Port with egx_app.cmd, --port with egxlab app).")
+        print(f"EGX Quant Lab is already running at http://127.0.0.1:{port}/ ({running.get('home_name')}, the same data "
+              "folders).")
         if not a.no_browser:
             webbrowser.open(f"http://127.0.0.1:{port}/")
         return
@@ -390,10 +405,7 @@ def cmd_app(a):
     if not (DIST / "index.html").exists():
         print("Note: the interface is not built yet (web/dist). The API runs; build the interface with "
               "`npm ci` then `npm run build` in the web folder.", file=sys.stderr)
-    staging = a.staging_home or os.environ.get("EGXLAB_STAGING_HOME")
-    bridge = getattr(a, "bridge_home", None) or os.environ.get("EGXLAB_BRIDGE_HOME")
-    app = create_app(st, port=port, collector_root=collector_root, staging_home=Path(staging) if staging else None,
-                     bridge_home=Path(bridge) if bridge else None)
+    app = create_app(st, port=port, collector_root=collector_root, staging_home=staging_home, bridge_home=bridge_home)
     url = f"http://127.0.0.1:{port}/"
 
     def open_when_ready() -> None:

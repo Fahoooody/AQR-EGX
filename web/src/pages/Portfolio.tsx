@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import type { PageProps } from "../App";
 import { api } from "../api";
+import { DEMO_DATE_NOTE, defaultEntryDate } from "../dates";
 import { CashForm, CorrectionForm, TradeForm } from "../entryForms";
 import { DatedLine } from "../charts";
 import { day, money, num, qty, UNAVAILABLE } from "../lib";
@@ -9,7 +10,7 @@ import { type Column, ContextLine, Empty, ErrorBox, Loading, Note, PriceStatus, 
 
 type FormKind = "trade" | "cash" | "correction";
 
-export function PortfolioPage({ rid, report, theme }: PageProps) {
+export function PortfolioPage({ rid, report, theme, mode }: PageProps) {
   const pf = useQuery({ queryKey: ["portfolio", rid], queryFn: () => api.portfolio(rid) });
   const secs = useQuery({ queryKey: ["securities", rid], queryFn: () => api.securities(rid) });
   const ledger = useQuery({ queryKey: ["ledger"], queryFn: api.ledger });
@@ -22,7 +23,9 @@ export function PortfolioPage({ rid, report, theme }: PageProps) {
   if (pf.isLoading) return <Loading what="Loading the portfolio" />;
   if (pf.error || !pf.data) return <ErrorBox error={pf.error} />;
   const d = pf.data.data;
-  const today = report.as_of_session;
+  // New entries start on today's date in Cairo (real) or the demo report's session (demo), never on a past report's date.
+  const today = () => defaultEntryDate(mode, report.as_of_session);
+  const dateNote = mode === "demo" ? DEMO_DATE_NOTE : undefined;
   const allRows = ledger.data?.data.rows ?? [];
   const rows = allRows.filter((r) => !typeFilter || r.type === typeFilter);
   type LRow = (typeof allRows)[number];
@@ -97,9 +100,13 @@ export function PortfolioPage({ rid, report, theme }: PageProps) {
               </button>
             ))}
           </div>
-          {tab === "trade" ? <TradeForm secs={options} today={today} /> : null}
-          {tab === "cash" ? <CashForm secs={options} today={today} /> : null}
-          {tab === "correction" ? <CorrectionForm ledger={ledger.data?.data} secs={options} today={today} /> : null}
+          {/* All three stay mounted (the inactive ones hidden): a half-filled form, or a submission whose outcome is
+              unknown with its id and frozen values, must not be lost by looking at another form. */}
+          <div hidden={tab !== "trade"}><TradeForm secs={options} today={today} dateNote={dateNote} /></div>
+          <div hidden={tab !== "cash"}><CashForm secs={options} today={today} dateNote={dateNote} /></div>
+          <div hidden={tab !== "correction"}>
+            <CorrectionForm ledger={ledger.data?.data} secs={options} today={today} dateNote={dateNote} />
+          </div>
         </div>
       </Section>
 

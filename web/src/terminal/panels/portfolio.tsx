@@ -5,9 +5,10 @@
 // Nothing here computes a financial number: every figure is shown as the service stored it, and a missing one reads
 // "Not available" (never 0).
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "../../api";
 import { DatedLine } from "../../charts";
+import { DEMO_DATE_NOTE, defaultEntryDate } from "../../dates";
 import { CashForm, CorrectionForm, TradeForm } from "../../entryForms";
 import { day, money, num, qty } from "../../lib";
 import type { TLedger, TPortfolio } from "../../schemas";
@@ -203,18 +204,27 @@ type Kind = "trade" | "cash" | "correction";
 const KINDS: [Kind, string][] = [["trade", "Trade"], ["cash", "Cash"], ["correction", "Correction"]];
 
 export function EntryPanel() {
-  const { rid, report } = useTerm();
+  const { rid, report, mode } = useTerm();
   const secs = useReportSecurities();
   const ledger = useLedger();
   const [tab, setTab] = useState<Kind>("trade");
-  const options = useMemo(
-    () => (secs.data?.data.securities ?? []).map((c) => ({ id: c.security_id, label: `${c.ticker} · ${c.display_name}` })),
+  const loaded = useMemo(
+    () => secs.data?.data.securities.map((c) => ({ id: c.security_id, label: `${c.ticker} · ${c.display_name}` })) ?? null,
     [secs.data],
   );
+  // The last loaded list is kept while another report's securities load, so the forms (and any submission whose outcome
+  // is unknown, with its id and frozen values) are never unmounted by a report switch or a refetch.
+  const [kept, setKept] = useState<typeof loaded>(null);
+  useEffect(() => { if (loaded) setKept(loaded); }, [loaded]);
+  const options = loaded ?? kept;
   if (!rid || !report) return <TEmpty title={NO_REPORT}>Entries are recorded against the securities of an issued daily report.</TEmpty>;
-  if (secs.isLoading) return <TLoading what="Loading the report's securities" />;
-  if (secs.error || !secs.data) return <TError error={secs.error} />;
-  const today = report.as_of_session;
+  if (!options) {
+    if (secs.isLoading) return <TLoading what="Loading the report's securities" />;
+    return <TError error={secs.error} />;
+  }
+  // New entries start on today's date in Cairo (real) or the demo report's session (demo), never on a past report's date.
+  const today = () => defaultEntryDate(mode, report.as_of_session);
+  const dateNote = mode === "demo" ? DEMO_DATE_NOTE : undefined;
   // All three forms stay mounted (the inactive ones hidden) so a half-filled form, or one waiting on an unknown outcome
   // with its submission id, is not lost by looking at another tab.
   return (
@@ -227,12 +237,18 @@ export function EntryPanel() {
       <div className="t-seg" role="group" aria-label="Kind of record" style={{ margin: "8px 0" }}>
         {KINDS.map(([k, l]) => <button key={k} type="button" aria-pressed={tab === k} onClick={() => setTab(k)}>{l}</button>)}
       </div>
-      <div hidden={tab !== "trade"}><TradeForm secs={options} today={today} /></div>
-      <div hidden={tab !== "cash"}><CashForm secs={options} today={today} /></div>
+      <div hidden={tab !== "trade"}><TradeForm secs={options} today={today} dateNote={dateNote} /></div>
+      <div hidden={tab !== "cash"}><CashForm secs={options} today={today} dateNote={dateNote} /></div>
       <div hidden={tab !== "correction"}>
-        {ledger.isLoading ? <TLoading what="Loading your records" />
-          : ledger.error || !ledger.data ? <TError error={ledger.error} />
-            : <CorrectionForm ledger={ledger.data.data} secs={options} today={today} />}
+        {/* A failed or pending ledger read never removes the form: a correction whose outcome is unknown keeps its
+            frozen submission and safe resend, and the last ledger that was read stays the list of targets. */}
+        {ledger.isLoading ? <TLoading what="Loading your records" /> : (
+          <>
+            {ledger.error ? <Note tone="warn">Your records could not be read just now ({ledger.error instanceof Error
+              ? ledger.error.message : String(ledger.error)}). The list below is the last one read.</Note> : null}
+            <CorrectionForm ledger={ledger.data?.data} secs={options} today={today} dateNote={dateNote} />
+          </>
+        )}
       </div>
     </Pane>
   );

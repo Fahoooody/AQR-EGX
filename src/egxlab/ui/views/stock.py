@@ -67,17 +67,19 @@ def _forecast(ctx: UI.Ctx, c: dict) -> None:
         cols[0].markdown(f"<div class='egx-kv'>Middle estimate in {h} sessions</div><div class='egx-range'>{UI.money(v['median'])}</div>",
                          unsafe_allow_html=True)
         wide = (f"{H.fmt_num(v['low90'])} – {H.fmt_num(v['high90'])} EGP" if v["kind"] == "90" else "Not available")
-        cols[1].markdown(f"<div class='egx-kv'>Wide range (about 9 in 10)</div><div class='egx-range'>{wide}</div>", unsafe_allow_html=True)
+        cols[1].markdown(f"<div class='egx-kv'>Central 90% interval (model-estimated)</div><div class='egx-range'>{wide}</div>",
+                         unsafe_allow_html=True)
         mid = (f"{H.fmt_num(v['low50'])} – {H.fmt_num(v['high50'])} EGP" if v["low50"] is not None and v["high50"] is not None
                else "Not available")
-        cols[2].markdown(f"<div class='egx-kv'>Middle range (about 1 in 2)</div><div class='egx-range'>{mid}</div>", unsafe_allow_html=True)
-        shown = {"90": "inside the wide range about 9 times in 10 and inside the middle range about half the time",
-                 "50": "inside the middle range about half the time"}.get(v["kind"])
-        st.caption(f"Compared with the last price used, {UI.money(v['anchor'])}. These values come from how this price moved over past "
-                   f"{h}-session periods." + (f" If the future behaves like that past, the price would end {shown}." if shown else "")
-                   + " They are not limits or guarantees: prices can and do end outside them, and the past may not repeat.")
+        cols[2].markdown(f"<div class='egx-kv'>Central 50% interval (model-estimated)</div><div class='egx-range'>{mid}</div>",
+                         unsafe_allow_html=True)
+        basis = ("this security's own past " + f"{h}-session price moves (historical-return quantiles)"
+                 if ".empirical." in str(v.get("model") or "") else "a model of recent price moves")
+        st.caption(f"Compared with the last price used, {UI.money(v['anchor'])}. These intervals are estimated from {basis}; their "
+                   "90% and 50% are nominal (what the model intends), not a measured record of how often these forecasts "
+                   "were right. They are not limits or guarantees: prices can and do end outside them, and the past may not repeat.")
         if v["kind"] == "50":
-            st.caption("A wide (9 in 10) range is not shown for this horizon: there is not enough independent price history to support it.")
+            st.caption("A central 90% interval is not shown for this horizon: there is not enough independent price history to support it.")
         if h == primary and c.get("net_opportunity") is not None:
             st.caption(f"Middle forecast after modeled fees ({h} sessions): **{H.fmt_num(c['net_opportunity'], 'pct')}**. "
                        f"{(b.get('cost_model') or {}).get('label', '')}")

@@ -158,17 +158,23 @@ class HorizonForecast(Model):
     evidence: str | None = None
     semantics: str                            # what the stored numbers mean, in plain words
     reasons: list[Plain] = Field(default_factory=list)
+    # where the interval comes from: "historical_return_quantiles" (the security's own past moves, in sample),
+    # "lognormal_model" (nominal under that model) or "model_estimate"; never a measured forecasting record
+    interval_basis: str | None = None
 
 
 class Calibration(Model):
     """Observed calibration is shown only when measured on a documented sample; otherwise it is absent."""
 
-    horizon: int
+    horizon: int                              # the only horizon it was measured for
     nominal: float | None                     # the interval's intended coverage
     empirical_coverage: float | None          # share of matured forecasts whose interval contained the outcome
     n_scored: int
     n_effective: Num
     sample: str
+    scope: str = "pooled_all_followed_securities"   # pooled across securities; never a single security's record
+    model: str | None = None                  # the forecast model that was scored
+    interval: str | None = None               # "90" or "50": which interval's coverage was measured
 
 
 class Risk(Model):
@@ -650,5 +656,6 @@ class Session(Model):
     mode: Literal["demo", "real"]
     home_name: str                            # display label only
     home_id: str                              # opaque identity of the home (resolved database path, mode, account)
+    config_id: str = ""                       # opaque identity of the home plus the staging, bridge and collector folders
     version: str
     write_actions: list[str]

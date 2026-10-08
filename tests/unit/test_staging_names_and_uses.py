@@ -221,6 +221,30 @@ def test_a_recorded_admission_never_makes_staged_data_usable_for_orders_or_recom
     assert s["recommendation"]["allowed"] == 0 and s["execution_backtest"]["allowed"] == 0
 
 
+def test_an_unresolved_identity_conflict_withholds_the_chart_and_counts_as_blocked(staged, tmp_path):
+    """One display decision for detail and summary: an unresolved identity conflict blocks the points, the details stay
+    inspectable, and nothing is promoted (audit F5)."""
+    pkg, review = staged
+    add_master(pkg, names={"GOOD.CA": ("Good Holding", "")}, relationships=[PAIR],
+               conflicts=[{"isin": "EGS000000001", "kind": "identity_conflict", "detail": "Two issuers claim this ISIN."}])
+    XM.import_master(pkg, review)
+    c = _client(tmp_path, review)
+    rows = {r["symbol"]: r for r in c.get("/api/v1/staging/series").json()["data"]}
+    d = c.get(f"/api/v1/staging/series/{rows['GOOD.CA']['series_id']}").json()["data"]
+    assert d["points"] == [] and "identity conflict" in d["display_blocked"]
+    assert any(n["kind"] == "conflict" for n in d["identity_notes"]) and d["derivation"] and d["n_rows"] > 0   # inspectable
+    uses = {u["use"]: u["decision"] for u in d["uses"]}
+    assert uses["descriptive_display"] == "BLOCKED" and uses["recommendation"] == "NEVER"
+    s = c.get("/api/v1/staging/summary").json()["data"]
+    disp = {u["use"]: u for u in s["uses"]}["descriptive_display"]
+    assert (disp["allowed"], disp["not_allowed"]) == (2, 1)
+    assert s["unresolved"]["identity_conflicts"] == ["GOOD.CA"]
+    # positive control: a same-name pair with distinct ISINs is evidence of two securities, not a conflict
+    for sym in ("PAIRU.CA", "PAIRE.CA"):
+        p = c.get(f"/api/v1/staging/series/{rows[sym]['series_id']}").json()["data"]
+        assert p["points"] and p["display_blocked"] is None and "not merged" in rows[sym]["identity_flag"]
+
+
 def test_an_index_level_is_never_drawn_as_a_company_price(staged, tmp_path):
     pkg, review = staged
     XM.import_master(pkg, review)

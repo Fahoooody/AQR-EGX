@@ -997,3 +997,84 @@ browser journeys (built-in browser + headless Edge, 1280 px and 390 px, light/da
 Screenshots: `docs/screenshots/web/` (demo home, and the real home's overview, which shows status only). The two captures of
 real staged prices are kept outside Git (`data/review_expansion_v1/screenshots/`), because the provider's data is not ours to
 publish.
+
+## 2026-10-07: owner-entry and launcher repairs after the review of a7d3bab (`e4ca2c7`; lead: Claude Code desktop, Opus)
+
+The reviewer's four findings (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\claude_gui_review_a7d3bab_20261007`, unchanged)
+and its form follow-up were reproduced from a scratch copy and fixed: a changed retry under the same submission id is refused
+(F1); an identical retry returns the earlier success, resolved before any eligibility check (F2); the proposed effective
+ledger must rebuild (oversell, backdated sale and stranding corrections refused with nothing written; correction plus
+replacement atomic) (F3); the launcher reuses only the same home by an opaque `home_id` (F4); completed forms lock until an
+explicit new entry. Evidence `docs/evidence/review_a7d3bab_repairs/`. Focused suites 64 passed; Vitest 11 passed; build ok.
+
+## 2026-10-07: OpenBB-style terminal, staged-history names and per-use decisions, offline collector bridge (`ad23e9f`; lead: Opus; 2 sonnet workers, 1 reviewer)
+
+Checkpoint commit, not a closed milestone (it was audited next, below). The terminal became the default desktop interface
+(DR-008 owner correction); staged histories gained hash-verified names and the application's own per-use decisions; the
+offline collector bridge was built by a sonnet worker and run once for real (`docs/evidence/collector_bridge_v1/`). A
+read-only reviewer found 3 MEDIUM issues (staged recommendation/backtest shown as "allowed, limited"; the bridge's read-only
+open created `-wal`/`-shm` in an idle collector; a damaged names document not repaired) and several LOW ones, all fixed with
+regressions before the commit. Workers: sonnet terminal Research/Portfolio panels (about 233k tokens, 42 tool uses); sonnet
+collector bridge (about 366k tokens, 17 tool uses, one resume after HTTP 429); reviewer `code-reviewer` (about 201k tokens,
+56 tool uses). Totals then: focused Python 75 passed; Vitest 15 passed; build ok. Codex's later independent count at this
+commit: 810 passed, 2 skipped.
+
+## 2026-10-08: repairs after Codex's full audit of ad23e9f (lead: Claude Code desktop, Opus; 1 sonnet worker, 1 reviewer)
+
+Audit: `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\claude_terminal_review_ad23e9f_20261008` (read only; its scripts run
+from scratch copies). Every finding was reproduced as a failing regression first, then fixed. Before/after:
+`docs/evidence/repairs_ad23e9f/`.
+
+| # | Finding | Fix | Owner |
+|---|---|---|---|
+| F1 (P1) | A formatting-only retry of a legacy entry (no submission record) appended a second purchase (10 became 20 shares) | `_legacy_binding`: re-derive each unbound owner entry's id from its own stored values and the retried submission id (the store keeps `str(Decimal)` exactly, the spelling the id hashed); compare normalised values; unreadable or multiple matches refuse; identical values under another id never bind. No real record migrated or changed | lead |
+| F2 | A lost correction response lost its retry controls when the ledger refresh removed the target | the submission (id + exact body) is frozen while the outcome is unknown and resent unchanged; the form stays with its controls; follow-up: forms stay mounted across tab switches (simple page) and report reloads (terminal) | worker; follow-up lead |
+| F3 | New entries defaulted to the selected report's date | real mode: today in Africa/Cairo (`web/src/dates.ts`, DST-aware); demo keeps its session and says so; typed dates and pending payloads preserved | worker |
+| F4 | An unavailable explicit staged selection fell back to another issuer | `useSelectionState`: loading / missing / error states until resolved or deliberately replaced; default only without an explicit selection | worker |
+| F5 | An unresolved identity conflict still drew a chart and counted as allowed | one `_display_block` decision (index level, identity conflict, currency) for summary and detail; points withheld, provenance shown; same-name pairs stay drawable | lead |
+| F6 | The wrapper had no folder options; reuse ignored requested folders | `-StagingHome`/`-BridgeHome`/`-CollectorRoot` + `CmdletBinding`; `config_identity` in the session; folders (with environment defaults) resolved before reuse | lead |
+| F7 | "About 9 in 10 past outcomes" without scored forecasts; no record in the terminal | model-estimated central 90%/50% intervals with nominal coverage (empirical = historical-return quantiles in sample; lognormal = nominal under the model); measured record only from scored forecasts, pooled and primary-horizon only (`ForecastRecord`), restored in the terminal; Streamlit and docs wording corrected | lead |
+
+**Workers** (explicit model; exclusive files): sonnet frontend worker for F2/F3/F4 (`entryForms.tsx`, `dates.ts`, both
+portfolio views' date wiring, `terminal/context.tsx`, the selection handling in `Terminal.tsx` and `market.tsx`; about 258k
+tokens, 91 tool uses, 22 min; it reported every RED failure before its fix). Independent reviewer (`code-reviewer`,
+read-only): see "Independent review" below. Skills used: test-driven-development (every fix red first).
+
+**Independent review** (`code-reviewer`, read-only, from its own scratch copy of the tree; about 263k tokens and 103 tool
+uses as reported by the harness). Verdict: all seven findings closed; no CRITICAL or HIGH. It rebuilt a legacy ledger with
+the real `3e9a04d` code and probed 21 retry cases (formatting-only retries of every kind bind with no write; changed values,
+cross-account nonces and ambiguous legacy pairs refuse; identical values under a new id append), and checked `cairoToday`
+at both 2026 Egypt DST edges. Residuals, each fixed with a regression that failed first:
+
+| Residual | Fix |
+|---|---|
+| MEDIUM: simple Stock page fell back to the first security; malformed `stock`/`series`/`report` values dropped silently | unavailable state with the finder open, nothing else loaded; `UrlState.invalid` recorded and reported; an unavailable report says the latest is shown (`stock.test.tsx`, `app.test.tsx`, `lib.test.ts`, `selection.test.tsx`) |
+| MEDIUM: a frozen unknown-outcome submission was lost when a loading/failed read unmounted its form | page-level submission store (`useSyncExternalStore`, keyed by entry type) survives unmounting within a page load; forms stay mounted; the terminal keeps the correction form with a warning when the ledger read fails (`entryForms.test.tsx`) |
+| LOW: Streamlit fan-chart legend "about 90% of outcomes" | "Central 90%/50% interval (model-estimated)" (`test_forecast_semantics.py`) |
+| LOW: API judged "in the future" by the PC's date | today in Africa/Cairo (`test_api_app.py::test_entry_dates_are_checked_against_today_in_cairo`) |
+| LOW: refused start closed a double-clicked window; demo mode ignored folder options silently | stopped message with exit code, wait only with a person at the console; demo note (`test_app_launcher_script.py`, `test_api_app.py`) |
+| LOW: identity conflicts not named in the eligibility panel; empty conflict note | "Identity conflicts" row, worded notes (`web/src/terminal/staged.test.tsx`) |
+| LOW: `docs/API.md` incomplete; stale untracked `web/.vitest/` | documented; the folder is left out of the commit |
+
+Not fixed: `install_app_shortcut.ps1` cannot carry data folders.
+
+**Verification** (this session's own runs on the final tree, 8 Oct 2026; counts recounted from JUnit, not copied):
+- Full Python suite, uv CPython 3.12.14 (`C:\Users\mofah\AppData\Local\egx-py312`), locked dependencies:
+  `python -m pytest -p no:cacheprovider -q -rs --junitxml=...` → 838 collected, **836 passed, 0 failed, 0 errors, 2
+  skipped**, 525 s. Skips: `test_spa_wrapper_detects_clearly_better_model` (no `arch` in this environment) and
+  `test_symlinked_home_is_refused` (WinError 1314: the symlink privilege is not granted on this PC; unverified, no setting
+  changed).
+- The SPA-wrapper test in the project `.venv` (CPython 3.11.16, arch 8.0.0, `research` extra): 1 passed, 8 deselected.
+- Interface: `npm run typecheck` exit 0; Vitest 10 files, **76 passed**; `npm run build` exit 0 (the existing chunk-size and
+  dynamic-import warnings remain).
+- Audit reproductions (from scratch copies): F1 1 event, 10 shares, not reported new; F5 0 points, BLOCKED, summary 0/1;
+  F6 the reuse script stops with the "different data folders" refusal.
+- Browser checks (built-in browser, temporary ports, no real entries submitted): real mode through `egx_app.cmd` with
+  `-StagingHome`/`-BridgeHome` (184 staged, 7 refused at import, bridge OK; same command reused, other bridge folder
+  refused); F4 `series=ser_audit_missing` shows "not available"; F3 trade and cash dates default to 2026-10-08; F7 demo
+  wording, "What these ranges mean" and "No measured record yet". After the final edits the two session previews were
+  restarted on the repaired code (demo: `interval_basis` per horizon, no "9 in 10"; real: `config_id`, 0 identity
+  conflicts among 184 staged histories, so that path is covered by synthetic fixtures only).
+- Codex's count at `ad23e9f` before the repairs, for comparison only: 810 passed, 2 skipped; interface 15 passed.
+
+These are software checks. They do not validate any forecast, strategy or investment decision; part B stays NOT VALIDATED.

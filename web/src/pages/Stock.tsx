@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import type { PageProps } from "../App";
 import { api } from "../api";
-import { DatedLine, RangeBars } from "../charts";
+import { DatedLine, ForecastRecord, RangeBars } from "../charts";
 import { day, matches, money, num, pct, qty, UNAVAILABLE } from "../lib";
 import type { TCardBrief, TSecurityDetail } from "../schemas";
 import {
@@ -131,7 +131,7 @@ export function SecurityPanel({ d, rid, theme }: { d: TSecurityDetail; rid: stri
               <table>
                 <thead>
                   <tr><th scope="col">Horizon</th><th scope="col">What is stored</th><th scope="col" className="num">Middle</th>
-                    <th scope="col" className="num">About 1 in 2</th><th scope="col" className="num">About 9 in 10</th></tr>
+                    <th scope="col" className="num">Central 50% interval</th><th scope="col" className="num">Central 90% interval</th></tr>
                 </thead>
                 <tbody>
                   {d.forecasts.map((f) => (
@@ -152,16 +152,9 @@ export function SecurityPanel({ d, rid, theme }: { d: TSecurityDetail; rid: stri
           </>
         )}
         <div className="card stack" style={{ gap: 6 }}>
-          <h3>Track record: {d.confidence_label}</h3>
-          <p className="small" style={{ margin: 0 }}>{d.confidence_explain}</p>
-          {d.calibration ? (
-            <p className="small" style={{ margin: 0 }}>
-              Intended coverage of the range: <strong>{d.calibration.nominal === null ? UNAVAILABLE : pct(d.calibration.nominal, false)}</strong>.
-              Observed: the range contained the actual price{" "}
-              <strong>{d.calibration.empirical_coverage === null ? "an unknown share" : pct(d.calibration.empirical_coverage, false)}</strong> of the time.
-              <br /><span className="tiny">{d.calibration.sample}</span>
-            </p>
-          ) : <p className="tiny">No matured forecasts have been scored yet, so no observed coverage is shown.</p>}
+          <ForecastRecord cal={d.calibration} label={d.confidence_label} explain={d.confidence_explain}
+            horizons={d.forecasts.map((f) => f.horizon)} />
+          {d.calibration ? <p className="tiny" style={{ margin: 0 }}>{d.calibration.sample}</p> : null}
         </div>
       </Section>
 
@@ -204,11 +197,22 @@ export function SecurityPanel({ d, rid, theme }: { d: TSecurityDetail; rid: stri
   );
 }
 
-export function StockPage({ rid, url, go, theme }: PageProps) {
+export function StockPage({ rid, report, url, go, theme }: PageProps) {
   const list = useQuery({ queryKey: ["securities", rid], queryFn: () => api.securities(rid) });
   const cards = list.data?.data.securities ?? [];
-  const sid = url.stock && cards.some((c) => c.security_id === url.stock) ? url.stock : cards[0]?.security_id;
-  const detail = useQuery({ queryKey: ["security", rid, sid], queryFn: () => api.security(rid, sid!), enabled: !!sid });
+  // The security the address names, or (only when it names none) the first one. A named security that is not in this
+  // report, or a value that is not a valid identifier, is shown as unavailable: another security is never put in its place.
+  const badAddress = !url.stock && !!url.invalid?.includes("stock");
+  const unavailable = badAddress ? "The security in the address is not a valid identifier."
+    : url.stock && list.data && !cards.some((c) => c.security_id === url.stock)
+      ? `${url.stock} is not in this report (${report.as_of_session}).` : null;
+  const sid = unavailable ? undefined : url.stock ?? cards[0]?.security_id;
+  // the detail is read only once the report's list has confirmed the security is in it
+  const detail = useQuery({ queryKey: ["security", rid, sid], queryFn: () => api.security(rid, sid!), enabled: !!sid && !!list.data });
+  const pick = (s: string) => {
+    const invalid = url.invalid?.filter((x) => x !== "stock");
+    go({ stock: s, invalid: invalid?.length ? invalid : undefined }, true);
+  };
   if (list.isLoading) return <Loading what="Loading securities" />;
   if (list.error || !list.data) return <ErrorBox error={list.error} />;
   if (!cards.length) return <Empty title="No securities in this report">Run the daily report to see securities here.</Empty>;
@@ -218,9 +222,10 @@ export function StockPage({ rid, url, go, theme }: PageProps) {
         <h1>Stock details</h1>
         <ContextLine meta={list.data.meta} />
       </header>
-      <details open={!url.stock}>
+      {unavailable ? <Note tone="warn">{unavailable} Choose a security below; no other security is shown in its place.</Note> : null}
+      <details open={!url.stock || !!unavailable}>
         <summary>Find a security ({cards.length} in this report)</summary>
-        <div className="inner"><StockFinder cards={cards} selected={sid} onPick={(s) => go({ stock: s }, true)} /></div>
+        <div className="inner"><StockFinder cards={cards} selected={sid} onPick={pick} /></div>
       </details>
       {detail.isLoading ? <Loading what="Loading the security" /> : detail.error ? <ErrorBox error={detail.error} />
         : detail.data ? <SecurityPanel d={detail.data.data} rid={rid} theme={theme} /> : null}

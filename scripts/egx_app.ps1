@@ -9,10 +9,19 @@
 # config\launcher.local.env (same two names), then the project's .venv. Each is tested before use; if Windows blocks a
 # Python component (for example Smart App Control blocking sqlite), the launcher says so instead of failing silently.
 # See docs\APP.md, "If Windows blocks Python".
+#
+# Data folders (real mode, all optional, each shown read-only): -StagingHome <review home with the research-only staged
+# histories>, -BridgeHome <offline collector-bridge home>, -CollectorRoot <the research collector's data folder>. An
+# interface already running on the port is reused only when it serves the same home AND the same folders; otherwise the
+# launcher says so and leaves it running. Unknown options (for example Unix-style --staging-home) are refused.
+[CmdletBinding()]
 param(
     [ValidateSet("demo", "real")][string]$Mode,
     [string]$HomeDir,
     [int]$Port = 8765,
+    [string]$StagingHome,
+    [string]$BridgeHome,
+    [string]$CollectorRoot,
     [switch]$NoBrowser,
     [switch]$Rebuild,
     [switch]$CheckOnly
@@ -22,7 +31,10 @@ $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
 
 function Say([string]$text) { Write-Host $text }
-function Pause-If([bool]$interactive) { if ($interactive) { Read-Host "Press Enter to close" | Out-Null } }
+# waits only when a person is at the console (a double-clicked window); never when input is redirected (scripts, tests)
+function Pause-If([bool]$interactive) {
+    if ($interactive -and -not [Console]::IsInputRedirected) { Read-Host "Press Enter to close" | Out-Null }
+}
 $interactive = -not $CheckOnly
 
 # --------------------------------------------------------------------------------------------- interface files
@@ -98,8 +110,17 @@ $cliArgs = @("-m", "egxlab.cli")
 if ($Mode) { $cliArgs += @("--mode", $Mode) }
 if ($HomeDir) { $cliArgs += @("--home", $HomeDir) }
 $cliArgs += @("app", "--port", "$Port")
+if ($StagingHome) { $cliArgs += @("--staging-home", $StagingHome) }
+if ($BridgeHome) { $cliArgs += @("--bridge-home", $BridgeHome) }
+if ($CollectorRoot) { $cliArgs += @("--collector-root", $CollectorRoot) }
 if ($NoBrowser) { $cliArgs += "--no-browser" }
 Say "Starting EGX Quant Lab on http://127.0.0.1:$Port/ (this PC only). Close this window to stop the interface."
 Say "Scheduled daily jobs keep running separately while the PC is awake."
 & $chosen[0] @cliArgs
-exit $LASTEXITCODE
+$code = $LASTEXITCODE
+if ($code) {
+    # a refused start (port in use, another home or other data folders) must stay readable in a double-clicked window
+    Say "EGX Quant Lab stopped (exit code $code); the message above says why."
+    Pause-If $interactive
+}
+exit $code

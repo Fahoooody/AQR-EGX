@@ -28,10 +28,13 @@ describe("address bar state", () => {
     const st = { view: "stock" as const, report: "rep_a3de0843b0f05e37bd68", stock: "DEMO-FXA", horizon: 20 };
     expect(parseUrl(toSearch(st))).toEqual(st);
   });
-  it("ignores unknown keys and rejects unsafe values", () => {
+  it("ignores unknown keys and rejects unsafe values, remembering which requested selections were invalid", () => {
     const st = parseUrl("?view=nope&report=<script>&stock=a%20b&h=-3&token=secret");
-    expect(st).toEqual({ view: "overview" });
+    expect(st).toEqual({ view: "overview", invalid: ["report", "stock"] });   // never silently replaced by a default
     expect(toSearch(st)).not.toContain("token");
+    expect(toSearch(st)).not.toContain("invalid");
+    expect(parseUrl("?series=%3Cx%3E").invalid).toEqual(["series"]);
+    expect(parseUrl("?stock=DEMO-FXA").invalid).toBeUndefined();
   });
   it("round-trips the terminal workspace, the simple-view switch and a staged series", () => {
     const st = { view: "overview" as const, ws: "data" as const, series: "stg:expansion:COMI", ui: "simple" as const };

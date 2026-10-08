@@ -1,0 +1,44 @@
+{
+  "date_cairo": "2026-10-08",
+  "base_commit": "ad23e9f44aa6ae013173e16b1b99268bfddf8337",
+  "tree": "the repaired working tree after the independent review's follow-ups (the commit that adds this file)",
+  "python_full_suite": {
+    "interpreter": "uv CPython 3.12.14 (C:\\Users\\mofah\\AppData\\Local\\egx-py312)",
+    "command": "python -m pytest -p no:cacheprovider -q -rs --junitxml=<scratchpad>\\full_suite.xml",
+    "collected": 838,
+    "passed": 836,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 2,
+    "seconds": 525.166,
+    "skipped_cases": [
+      {
+        "name": "test_spa_wrapper_detects_clearly_better_model",
+        "classname": "tests.unit.test_stats_resampling_and_selection",
+        "reason": "could not import 'arch': No module named 'arch'"
+      },
+      {
+        "name": "test_symlinked_home_is_refused",
+        "classname": "tests.unit.test_throwaway_home",
+        "reason": "cannot create a symlink here: [WinError 1314] A required privilege is not held by the client: 'C:\\\\Users\\\\mofah\\\\AppData\\\\Local\\\\Temp\\\\egxlab_pilot-report_i60cx"
+      }
+    ],
+    "junit_sha256": "0664c89244fc80829c7e381b29aeabdbd2d70d1ee72c53d10760dbcfdc5f309a"
+  },
+  "spa_wrapper_in_research_env": {
+    "interpreter": ".venv CPython 3.11.16 with arch 8.0.0 (research extra)",
+    "command": ".venv\\Scripts\\python.exe -m pytest -p no:cacheprovider tests/unit/test_stats_resampling_and_selection.py -k spa",
+    "result": "1 passed, 8 deselected (rerun on 2026-10-08 after the final edits)"
+  },
+  "symlink_test": "not verified: this Windows PC does not grant the symlink privilege; no setting was changed",
+  "frontend": {
+    "vitest": "10 files, 76 passed",
+    "typecheck": "npm run typecheck (tsc --noEmit): exit 0",
+    "build": "npm run build (tsc --noEmit && vite build): exit 0; existing chunk-size and dynamic-import warnings"
+  },
+  "audit_baseline_for_comparison": {
+    "python": "810 passed, 2 skipped (Codex, at ad23e9f)",
+    "frontend": "15 passed"
+  },
+  "not_investment_validation": "software checks only; nothing here validates a forecast, a strategy or an investment decision"
+}

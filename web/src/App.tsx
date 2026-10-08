@@ -100,6 +100,14 @@ export function App() {
   const reports = useQuery({ queryKey: ["reports"], queryFn: api.reports, refetchInterval: 60_000 });
   const list = reports.data?.data.reports ?? [];
   const report = useMemo(() => list.find((r) => r.report_id === url.report) ?? list[0], [list, url.report]);
+  // a report the address names but that is not available is never replaced silently: the latest is shown, and said so
+  const reportNote = url.invalid?.includes("report") ? "The report in the address is not a valid identifier; the latest report is shown."
+    : url.report && reports.isSuccess && list.length && !list.some((r) => r.report_id === url.report)
+      ? `The report in the address (${url.report}) is not available; the latest report is shown.` : null;
+  const pickReport = (rid: string) => {
+    const invalid = url.invalid?.filter((x) => x !== "report");
+    go({ report: rid, invalid: invalid?.length ? invalid : undefined }, true);
+  };
   const mode = session.data?.data.mode ?? reports.data?.meta.mode;
 
   useEffect(() => {
@@ -112,7 +120,8 @@ export function App() {
   if (terminal) {
     return mode ? (
       <Terminal url={url} go={go} mode={mode} homeName={session.data?.data.home_name} reports={list} report={report}
-        reportsReady={reports.isSuccess} theme={termTheme} setTheme={setTermTheme} />
+        reportsReady={reports.isSuccess} theme={termTheme} setTheme={setTermTheme} reportNote={reportNote}
+        onPickReport={pickReport} />
     ) : (
       <div className="term-boot">{session.error ? <ErrorBox error={session.error} /> : <Loading what="Starting the terminal" />}</div>
     );
@@ -159,7 +168,7 @@ export function App() {
               {list.length ? (
                 <label className="field">
                   Daily report
-                  <select value={report?.report_id ?? ""} onChange={(e) => go({ report: e.target.value }, true)}>
+                  <select value={report?.report_id ?? ""} onChange={(e) => pickReport(e.target.value)}>
                     {list.map((r) => (
                       <option key={r.report_id} value={r.report_id}>
                         {day(r.as_of_session)} · {r.profile_label ?? r.profile_id ?? "profile"}{r.is_latest ? " (latest)" : ""}
@@ -180,6 +189,7 @@ export function App() {
             </div>
           </div>
           <div className="content stack">
+            {reportNote ? <Note tone="warn" icon="warn">{reportNote}</Note> : null}
             {report && !report.is_latest ? (
               <Note tone="warn" icon="warn">
                 You are viewing an older report ({day(report.as_of_session)}, issued {stamp(report.issued_at)}). Its

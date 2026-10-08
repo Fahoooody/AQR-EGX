@@ -4,7 +4,11 @@
 import { ColorType, createChart, LineSeries, type IChartApi } from "lightweight-charts";
 import { useEffect, useRef } from "react";
 import type { THorizon } from "./schemas";
-import { day, money, toNumber } from "./lib";
+import type { Calibration } from "./schemas";
+import type { z } from "zod";
+import { day, money, num, pct, toNumber, UNAVAILABLE } from "./lib";
+
+type TCalibration = z.infer<typeof Calibration>;
 
 /** A theme colour as seen by ``el`` (the terminal re-points the variables on its own root, not on <html>). */
 function cssVar(name: string, el?: Element | null): string {
@@ -64,7 +68,37 @@ export function DatedLine({ points, label, theme, valueLabel = "Close (EGP)", he
   );
 }
 
-/** Stored forecast ranges per horizon on one shared price axis. The dashed line is the last price used. */
+/** The measured forecasting record, separate from the model-estimated ranges: only matured, scored forecasts count; it
+ * names its horizon, its sample sizes and that it is pooled across all followed securities, and it says which of the
+ * shown horizons have no measured record at all. Without scored forecasts it says so. */
+export function ForecastRecord({ cal, label, explain, horizons }: {
+  cal: TCalibration | null; label: string; explain: string; horizons: number[];
+}) {
+  const others = horizons.filter((h) => !cal || h !== cal.horizon);
+  const list = (xs: number[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}` : String(xs[0]));
+  return (
+    <div className="stack" style={{ gap: 4 }}>
+      <div><strong>Measured record: {label}</strong>{explain ? <> <span className="small muted">{explain}</span></> : null}</div>
+      {cal ? (
+        <p className="small" style={{ margin: 0 }}>
+          On matured, scored forecasts for the {cal.horizon}-session horizon only, pooled across all followed securities
+          {cal.model ? ` (${cal.model})` : ""}: the central {cal.interval ?? "stored"}% interval contained the outcome{" "}
+          <strong>{cal.empirical_coverage === null ? "an unknown share" : pct(cal.empirical_coverage, false)}</strong> of the time
+          (nominal {cal.nominal === null ? UNAVAILABLE : pct(cal.nominal, false)}). {cal.n_scored} scored forecasts, about{" "}
+          {cal.n_effective === null ? "an unknown number" : num(cal.n_effective, 0)} independent. It is not this security's own
+          record{others.length ? `; ${list(others)} sessions have no measured record` : ""}.
+        </p>
+      ) : (
+        <p className="small" style={{ margin: 0 }}>
+          No measured record yet: no matured, scored forecasts. The ranges above are model estimates with nominal coverage only.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Stored forecast ranges per horizon on one shared price axis. The dashed line is the last price used. The ranges are
+ * model-estimated central intervals with nominal coverage; measured coverage, where any exists, is shown separately. */
 export function RangeBars({ forecasts }: { forecasts: THorizon[] }) {
   const usable = forecasts.filter((f) => f.kind === "90" || f.kind === "50" || f.kind === "median");
   const vals = usable.flatMap((f) => [f.low90, f.high90, f.low50, f.high50, f.median, f.anchor].map(toNumber))
@@ -84,8 +118,8 @@ export function RangeBars({ forecasts }: { forecasts: THorizon[] }) {
           const l90 = toNumber(f.low90), h90 = toNumber(f.high90), l50 = toNumber(f.low50), h50 = toNumber(f.high50);
           const mid = toNumber(f.median), anc = toNumber(f.anchor);
           const text = f.kind === "none" || f.kind === "abstained" ? "No forecast for this horizon"
-            : `Middle ${money(f.median)}` + (l90 !== null && h90 !== null ? `; about 9 in 10: ${money(f.low90)} to ${money(f.high90)}` : "")
-              + (l50 !== null && h50 !== null ? `; about 1 in 2: ${money(f.low50)} to ${money(f.high50)}` : "");
+            : `Middle ${money(f.median)}` + (l90 !== null && h90 !== null ? `; central 90% interval: ${money(f.low90)} to ${money(f.high90)}` : "")
+              + (l50 !== null && h50 !== null ? `; central 50% interval: ${money(f.low50)} to ${money(f.high50)}` : "");
           return (
             <div className="range-row" key={f.horizon}>
               <div className="small"><strong>{f.horizon} sessions</strong></div>
@@ -103,8 +137,8 @@ export function RangeBars({ forecasts }: { forecasts: THorizon[] }) {
         })}
       </div>
       <div className="legend" aria-hidden="true">
-        <span><i style={{ background: "var(--accent-soft)", border: "1px solid var(--accent)" }} />About 9 in 10 past outcomes</span>
-        <span><i style={{ background: "var(--accent)", opacity: 0.45 }} />About 1 in 2</span>
+        <span><i style={{ background: "var(--accent-soft)", border: "1px solid var(--accent)" }} />Central 90% interval (model-estimated)</span>
+        <span><i style={{ background: "var(--accent)", opacity: 0.45 }} />Central 50% interval (model-estimated)</span>
         <span><i style={{ background: "var(--text)", width: 3 }} />Middle estimate</span>
         <span><i style={{ borderLeft: "2px dashed var(--text-3)", width: 0, borderRadius: 0 }} />Last price used</span>
       </div>

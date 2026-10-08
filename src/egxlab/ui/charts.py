@@ -12,8 +12,9 @@ from egxlab.ui.theme import LIGHT, Palette
 BLUE = LIGHT.series
 MUTED = LIGHT.muted
 
-WIDE = "Wide range (about 90% of outcomes)"
-NARROW = "Middle range (about 50% of outcomes)"
+# model-estimated intervals with nominal coverage (what the model intends), not a measured record of these forecasts
+WIDE = "Central 90% interval (model-estimated)"
+NARROW = "Central 50% interval (model-estimated)"
 MEDIAN = "Middle estimate"
 
 
@@ -56,8 +57,9 @@ def price_fan_figure(hist: pd.DataFrame, quantiles: dict[str, float], horizon: i
                                      line=dict(color=pal.series, width=2, dash="dash"),
                                      marker=dict(size=9, color=pal.series, line=dict(width=2, color=pal.surface)),
                                      hovertemplate=f"in {horizon} sessions<br>middle estimate %{{y:,.2f}} EGP<extra></extra>"))
-        names = {"q05": "low end of wide range", "q25": "low end of middle range", "q50": "middle estimate",
-                 "q75": "high end of middle range", "q95": "high end of wide range"}
+        names = {"q05": "low end of the central 90% interval", "q25": "low end of the central 50% interval",
+                 "q50": "middle estimate", "q75": "high end of the central 50% interval",
+                 "q95": "high end of the central 90% interval"}
         order = [k for k in ("q05", "q25", "q50", "q75", "q95") if k in q]
         fig.add_trace(go.Scatter(x=[horizon] * len(order), y=[q[k] for k in order], mode="markers", name="range ends",
                                  showlegend=False, marker=dict(size=8, color=pal.series),

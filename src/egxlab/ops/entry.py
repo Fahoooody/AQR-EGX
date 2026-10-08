@@ -164,6 +164,55 @@ def _explain(reason: str, new: list[C.LedgerEvent]) -> str:
     return f"{hint} ({reason})"
 
 
+# ------------------------------------------------------------------------------------------------ legacy submissions
+_CASH_KIND = {C.LedgerEventType.CASH_DEPOSIT: "DEPOSIT", C.LedgerEventType.CASH_WITHDRAWAL: "WITHDRAWAL",
+              C.LedgerEventType.FEE: "FEE", C.LedgerEventType.DIVIDEND_PAYMENT: "DIVIDEND_PAYMENT"}
+
+
+def _legacy_id(kind: str, submission_id: str, ev: C.LedgerEvent) -> str | None:
+    """The id this submission would have given ``ev``'s own saved values (their stored spelling is the spelling the id
+    was derived from: the store keeps ``str(Decimal)`` exactly), or None when ``ev`` is not of this kind."""
+    if kind == "fill" and ev.event_type in (C.LedgerEventType.BUY_FILL, C.LedgerEventType.SELL_FILL):
+        side = "BUY" if ev.event_type == C.LedgerEventType.BUY_FILL else "SELL"
+        return _eid("fill", submission_id, a=ev.account_id, side=side, sec=ev.security_id, d=ev.event_date, q=ev.quantity,
+                    p=ev.price, f=ev.fees)
+    if kind == "cash" and ev.event_type in _CASH_KIND:
+        return _eid("cash", submission_id, a=ev.account_id, k=_CASH_KIND[ev.event_type], d=ev.event_date, amt=ev.amount,
+                    sec=ev.security_id)
+    if kind == "corr" and ev.event_type == C.LedgerEventType.CORRECTION:
+        return _eid("corr", submission_id, a=ev.account_id, ref=ev.reference_id)
+    return None
+
+
+def _legacy_binding(conn, kind: str, account_id: str, submission_id: str) -> C.LedgerEvent | None:
+    """The entry this submission id produced before submission records existed (3e9a04d), found by re-deriving each
+    unbound owner entry's id from its own saved values and this submission id: an exact, verified binding that does not
+    depend on how the retry spells its numbers ("10" vs "10.00"). Entries already bound to a submission record are never
+    candidates, and matching values alone never bind (an identical trade under another submission id stays separate).
+    A record that cannot be read, or more than one match, refuses the retry instead of risking a second entry."""
+    bound: set[str] = set()
+    for (payload,) in conn.execute("SELECT payload FROM docs WHERE kind=?", (OwnerSubmission.__name__,)):
+        sub = OwnerSubmission.model_validate_json(payload)
+        bound.update([sub.event_id, *sub.extra_event_ids])
+    matches: list[C.LedgerEvent] = []
+    for eid, payload in conn.execute("SELECT event_id, payload FROM ledger_events WHERE lane=? AND account_id=? AND "
+                                     "event_id LIKE ?", (C.Lane.ACTUAL.value, account_id, f"own:{kind}:%")):
+        if eid in bound:
+            continue
+        try:
+            ev = C.LedgerEvent.model_validate_json(payload)
+        except ValueError as e:
+            raise SubmissionReused(f"an entry recorded before submission records existed ({eid}) cannot be read, so this "
+                                   "submission cannot be checked against it safely; nothing was written. Reconcile the "
+                                   "records before retrying") from e
+        if ev.lane == C.Lane.ACTUAL and ev.account_id == account_id and _legacy_id(kind, submission_id, ev) == eid:
+            matches.append(ev)
+    if len(matches) > 1:
+        raise SubmissionReused(f"this submission matches {len(matches)} entries recorded before submission records existed "
+                               f"({', '.join(m.event_id for m in matches)}); nothing was written. Reconcile the records first")
+    return matches[0] if matches else None
+
+
 # ------------------------------------------------------------------------------------------------ the shared write
 def _submit(store: Store, kind: str, account_id: str, submission_id: str, new: list[C.LedgerEvent], mode: Mode,
             checks: list[NewActionCheck]) -> tuple[str, bool, list[str]]:
@@ -181,12 +230,13 @@ def _submit(store: Store, kind: str, account_id: str, submission_id: str, new: l
             raise SubmissionReused(f"this submission was already recorded with different values (entry {prior.event_id}); "
                                    "nothing was changed. If that entry is wrong, record a correction; to record another "
                                    "entry, start a new one")
-        row = conn.execute("SELECT payload FROM ledger_events WHERE event_id=?", (primary.event_id,)).fetchone()
-        if row is not None:                                     # written before submission records existed
-            if semantic(C.LedgerEvent.model_validate_json(row[0])) == semantic(primary) and len(new) == 1:
-                return primary.event_id, False, []
-            raise SubmissionReused(f"this submission was already recorded with different values (entry {primary.event_id}); "
-                                   "nothing was changed")
+        legacy = _legacy_binding(conn, kind, account_id, submission_id)
+        if legacy is not None:                                  # written before submission records existed
+            if semantic(legacy) == semantic(primary) and len(new) == 1:
+                return legacy.event_id, False, []
+            raise SubmissionReused(f"this submission was already recorded with different values (entry {legacy.event_id}); "
+                                   "nothing was changed. If that entry is wrong, record a correction; to record another "
+                                   "entry, start a new one")
         for check in checks:                                    # only a genuinely new entry is checked for eligibility
             problem = check(store)
             if problem:

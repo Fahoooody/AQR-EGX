@@ -8,7 +8,7 @@ import { day, matches, share, stamp, UNAVAILABLE } from "../../lib";
 import {
   AiSection, BlockersSection, CollectorSection, FreshnessSection, HealthSection, QuarantineSection, SourcesSection,
 } from "../../pages/System";
-import { useSelect, useSelection, useTerm } from "../context";
+import { identityNoteText, useSelect, useSelection, useTerm } from "../context";
 import { Chip, type ChipKind, type Col, DTable, MetaChip, Metrics, Pane, TEmpty, TError, TLoading } from "../kit";
 import type { z } from "zod";
 import type { StagingSeriesRow } from "../../schemas";
@@ -162,7 +162,7 @@ export function EligibilityPanel() {
   if (q.error || !q.data) return <TError error={q.error} />;
   const s = q.data.data;
   const un = s.unresolved as { names_document?: string; series_without_master_entry?: string[]; currency_conflicts?: string[];
-    index_levels_withheld?: string[];
+    index_levels_withheld?: string[]; identity_conflicts?: string[];
     provider_type_disagreements?: { symbol: string; provider_says: string; master_says: string }[]; not_established?: string[] };
   type U = (typeof s.uses)[number];
   const cols: Col<U>[] = [
@@ -181,6 +181,7 @@ export function EligibilityPanel() {
       <dl className="kv-t">
         <dt>Names</dt><dd>{un.names_document ?? UNAVAILABLE}</dd>
         <dt>No master entry</dt><dd>{un.series_without_master_entry?.length ? un.series_without_master_entry.join(", ") : "None"}</dd>
+        <dt>Identity conflicts</dt><dd>{un.identity_conflicts?.length ? un.identity_conflicts.join(", ") : "None found"}</dd>
         <dt>Currency conflicts</dt><dd>{un.currency_conflicts?.length ? un.currency_conflicts.join(", ") : "None found"}</dd>
         <dt>Index levels withheld</dt><dd>{un.index_levels_withheld?.length ? un.index_levels_withheld.join(", ") : "None staged"}</dd>
         <dt>Provider type differs</dt><dd>{un.provider_type_disagreements?.length
@@ -191,10 +192,7 @@ export function EligibilityPanel() {
         <>
           <h4>Kept separate (not merged)</h4>
           <ul className="points">
-            {s.identity_notes.map((n, i) => {
-              const r = n as Rec;
-              return <li key={i}>{Array.isArray(r.tickers) ? (r.tickers as string[]).join(" and ") : "Conflict"}: {String(r.reading ?? JSON.stringify(r.detail ?? ""))}</li>;
-            })}
+            {s.identity_notes.map((n, i) => <li key={i}>{identityNoteText(n).text}</li>)}
           </ul>
         </>
       ) : null}

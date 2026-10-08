@@ -106,15 +106,28 @@ class StagingService:
         return load_master(self.home)
 
     @staticmethod
-    def _conflict(entry: dict[str, Any] | None, currency: str | None, provider_type: str | None = None) -> str | None:
-        """Why the dated line must be withheld: the provider reports an index level (never shown as a company price), or
-        the master contradicts the staged series' currency."""
+    def _display_block(master: dict[str, Any] | None, entry: dict[str, Any] | None, isin: str | None, currency: str | None,
+                       provider_type: str | None) -> tuple[str, str] | None:
+        """The one display decision used by both the summary and a series' detail: (kind, reason) when the dated line
+        must be withheld, else None. Withheld: an index level (never shown as a company price), an unresolved identity
+        conflict in the security master (prices are not attributed to an unresolved identity), or a currency that
+        contradicts the master. A same-name pair with distinct ISINs is a relationship, not a conflict, and stays
+        drawable. Provenance and conflict details are always returned; only the points are withheld."""
+        from egxlab.staging.expansion_master import identity_notes
+
         if (provider_type or "").upper() == "INDEX":
-            return ("The provider reports this series as an index level, not a company's share price, so it is not drawn "
-                    "as one.")
+            return "index", ("The provider reports this series as an index level, not a company's share price, so it is "
+                             "not drawn as one.")
+        conflicts = [n for n in identity_notes(master, isin) if n.get("kind") == "conflict"]
+        if conflicts:
+            detail = (conflicts[0].get("detail") or {})
+            why = detail.get("detail") if isinstance(detail, dict) else None
+            return "identity", ("Unresolved identity conflict in the security master for this ISIN"
+                                + (f" ({why})" if why else "") + ". No prices are attributed to it until the conflict is "
+                                "resolved; its provenance and the conflict stay shown.")
         if entry and entry.get("currency_code") and currency and entry["currency_code"] != currency:
-            return (f"Currency conflict: the staged series is in {currency} but the security master records "
-                    f"{entry['currency_code']} for this ISIN. Nothing is drawn until the conflict is resolved.")
+            return "currency", (f"Currency conflict: the staged series is in {currency} but the security master records "
+                                f"{entry['currency_code']} for this ISIN. Nothing is drawn until the conflict is resolved.")
         return None
 
     @staticmethod
@@ -186,19 +199,20 @@ class StagingService:
         master = self._master()
         secs = (master or {}).get("securities") or {}
         rows = self._decision_rows()
-        no_entry, ccy, kind, index_levels = [], [], [], []
+        no_entry, kind = [], []
+        withheld: dict[str, list[str]] = {"index": [], "identity": [], "currency": []}
         for r in listed:
             e = secs.get(r["isin"] or "")
             if master and not e:
                 no_entry.append(r["source_symbol"])
             reported = ((json.loads(r["payload"]).get("provenance") or {}).get("instrument_type_reported_by_provider"))
-            if (reported or "").upper() == "INDEX":
-                index_levels.append(r["source_symbol"])
-            elif self._conflict(e, r["currency"]):
-                ccy.append(r["source_symbol"])
+            block = self._display_block(master, e, r["isin"], r["currency"], reported)
+            if block:
+                withheld[block[0]].append(r["source_symbol"])
             if e and reported and e.get("instrument_type") and reported.upper() not in ("EQUITY",) and e["instrument_type"] == "equity":
                 kind.append({"symbol": r["source_symbol"], "provider_says": reported, "master_says": e["instrument_type"]})
-        blocked = len(ccy) + len(index_levels)
+        ccy, index_levels = withheld["currency"], withheld["index"]
+        blocked = sum(len(v) for v in withheld.values())
         uses = [{"use": "descriptive_display", "label": "Dated chart of reported closes (research-only view)",
                  "allowed": n - blocked, "not_allowed": blocked,
                  "decision": "ALLOWED_LABELLED" if n - blocked > 0 else "BLOCKED"}]
@@ -226,7 +240,7 @@ class StagingService:
             identity_notes=notes,
             unresolved={"names_document": "verified" if master else "absent (run `staging import-expansion-master`)",
                         "series_without_master_entry": no_entry, "currency_conflicts": ccy,
-                        "index_levels_withheld": index_levels,
+                        "index_levels_withheld": index_levels, "identity_conflicts": withheld["identity"],
                         "provider_type_disagreements": kind,
                         "not_established": ["historical security master (listing/delisting, ticker changes)",
                                             "verified trading calendar for the staged sessions",
@@ -275,8 +289,9 @@ class StagingService:
         pay = json.loads(r["payload"])
         master = self._master()
         entry = ((master or {}).get("securities") or {}).get(r["isin"] or "")
-        blocked = self._conflict(entry, r["currency"],
-                                 (pay.get("provenance") or {}).get("instrument_type_reported_by_provider"))
+        block = self._display_block(master, entry, r["isin"], r["currency"],
+                                    (pay.get("provenance") or {}).get("instrument_type_reported_by_provider"))
+        blocked = block[1] if block else None
         pts = [] if blocked else [A.PricePoint(session=date.fromisoformat(b["session"]), close=float(b["close"]))
                                   for b in bars if b["close"] not in (None, "")]
         prov = pay.get("provenance") or {}

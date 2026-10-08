@@ -34,13 +34,25 @@ Streamlit dashboard, never places orders and never fetches market data. Design a
 * **Double-click** the "EGX Quant Lab" shortcut. Create it once with
   `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install_app_shortcut.ps1` (it writes only a shortcut on your
   Desktop; add `-Mode real` for a second shortcut that opens your real home).
-* **Or** run `scripts\egx_app.cmd` (options: `-Mode demo|real`, `-HomeDir <folder>`, `-Port 8765`, `-NoBrowser`,
-  `-Rebuild`, `-CheckOnly`).
+* **Or** run `scripts\egx_app.cmd` (options: `-Mode demo|real`, `-HomeDir <folder>`, `-Port 8765`, `-StagingHome <review
+  home>`, `-BridgeHome <collector bridge home>`, `-CollectorRoot <collector data folder>`, `-NoBrowser`, `-Rebuild`,
+  `-CheckOnly`). Options use PowerShell's single-dash spelling; anything else (for example `--staging-home`) is refused
+  with an error instead of being ignored.
 * **Or**, in a terminal with a working Python: `egxlab app` (`--mode`, `--home`, `--port`, `--no-browser`,
   `--collector-root <collector data folder>`, `--staging-home <review home>`, `--bridge-home <collector bridge home>`).
 
-Your browser opens at `http://127.0.0.1:8765/`. If the interface is already running, the launcher opens the existing one
-instead of starting a second copy.
+Real mode with the research-only staged histories and the collector bridge, as tested on this PC on 8 October 2026
+(Windows PowerShell 5.1 through `egx_app.cmd`; replace the home with your own; the two data folders are git-ignored):
+
+```text
+scripts\egx_app.cmd -Mode real -HomeDir <your real home> -StagingHome C:\Users\mofah\Desktop\AQR-EGX\data\review_expansion_v1 -BridgeHome C:\Users\mofah\Desktop\AQR-EGX\data\collector_bridge_v1
+```
+
+Your browser opens at `http://127.0.0.1:8765/`. If the interface is already running on that port, the launcher reuses it
+only when it serves the same home **and** the same staging, bridge and collector folders (environment defaults
+`EGXLAB_STAGING_HOME`, `EGXLAB_BRIDGE_HOME`, `EGXLAB_COLLECTOR_ROOT` included). Otherwise it says which folders were asked
+for, leaves the running one alone, and asks you to stop it or choose another port (`-Port`).
+A refused start keeps the console window open until you press Enter, so the reason can be read. In demo mode `-StagingHome` and `-BridgeHome` are ignored with a note: a demo interface never shows real research data.
 
 **Stopping.** Closing the browser tab does not stop the program. Close the small console window (or press Ctrl+C in it) to
 stop the interface.

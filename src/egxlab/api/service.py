@@ -200,16 +200,49 @@ class ReadService:
             return A.HorizonForecast(horizon=h, kind=kind, model=v.get("model"),
                                      semantics="No forecast is stored for this horizon; nothing is filled in.",
                                      reasons=_plain([plain.explain_item(x) for x in plain.split_blockers(reason)] if reason else []))
-        sem = {"90": (f"Middle estimate (median) of the price {h} sessions after the report, with the central range that "
-                      f"held about 9 in 10 past {h}-session outcomes (q05 to q95) and about 1 in 2 (q25 to q75). Estimated "
-                      "from past price moves; not limits or guarantees, and not a path."),
-               "50": (f"Middle estimate of the price {h} sessions after the report and the central range that held about 1 "
-                      f"in 2 past {h}-session outcomes (q25 to q75). A 9-in-10 range is not supported by enough independent "
-                      "history, so none is shown."),
+        model = str(v.get("model") or "")
+        basis = ("historical_return_quantiles" if ".empirical." in model else "lognormal_model" if ".lognormal." in model
+                 else "model_estimate")
+        source = {
+            "historical_return_quantiles": (f"taken from this security's own past {h}-session price moves (historical-return "
+                                            "quantiles, measured in sample). They describe how its price moved before, not "
+                                            "how often these forecasts were right"),
+            "lognormal_model": ("estimated by a lognormal model of recent daily returns; their coverage is nominal, holding "
+                                "only if the model's assumptions (no fat tails, steady volatility) are right"),
+            "model_estimate": "model-estimated; their coverage is nominal, as the model intends it",
+        }[basis]
+        record = ("Measured coverage, where any exists, comes only from matured scored forecasts and is shown separately. "
+                  "Not limits or guarantees, and not a path.")
+        sem = {"90": (f"Middle estimate (median) of the price {h} sessions after the report, with a central 90% interval "
+                      f"(q05 to q95) and a central 50% interval (q25 to q75) {source}. {record}"),
+               "50": (f"Middle estimate of the price {h} sessions after the report with a central 50% interval (q25 to q75) "
+                      f"{source}. A 90% interval is not supported by enough independent history, so none is shown. {record}"),
                "median": f"Only a middle estimate of the price {h} sessions after the report is stored; no range is supported."}[kind]
         return A.HorizonForecast(horizon=h, kind=kind, median=_num(v["median"]), low90=_num(v["low90"]),
                                  high90=_num(v["high90"]), low50=_num(v["low50"]), high50=_num(v["high50"]),
-                                 anchor=_num(v["anchor"]), model=v.get("model"), evidence=v.get("evidence"), semantics=sem)
+                                 anchor=_num(v["anchor"]), model=v.get("model"), evidence=v.get("evidence"), semantics=sem,
+                                 interval_basis=basis if kind in ("90", "50") else None)
+
+    @staticmethod
+    def _calibration(cb: dict[str, Any], primary: int) -> A.Calibration | None:
+        """Measured coverage from matured, scored forecasts only (``confidence_basis`` of the report), or None. It is pooled
+        across every followed security for the primary model at the primary horizon; it says so, and it is never
+        presented as this security's record or as applying to other horizons."""
+        if not cb.get("n_scored"):
+            return None
+        from egxlab.pipeline import PRIMARY_MODEL
+
+        nominal = cb.get("nominal")
+        interval = str(cb.get("interval") or "").removeprefix("coverage_") or None
+        return A.Calibration(
+            horizon=primary, nominal=None if nominal is None else float(nominal),
+            empirical_coverage=None if cb.get("empirical_coverage") is None else float(cb["empirical_coverage"]),
+            n_scored=int(cb["n_scored"]), n_effective=_num(cb.get("n_effective")),
+            scope="pooled_all_followed_securities", model=PRIMARY_MODEL, interval=interval,
+            sample=(f"Measured on matured, scored forecasts pooled across all followed securities, for the {primary}-session "
+                    f"horizon only ({PRIMARY_MODEL}): {cb['n_scored']} scored forecasts, about {cb.get('n_effective', '?')} "
+                    "independent because their windows overlap. It describes how often the stored range contained the "
+                    "outcome: not this security alone, not other horizons, and not the direction of the price."))
 
     def security(self, report_id: str, security_id: str) -> A.Envelope[A.SecurityDetail]:
         with self.store() as s:
@@ -221,16 +254,7 @@ class ReadService:
         primary = int(b["primary_horizon"])
         horizons = sorted({int(h) for h in (c.get("forecasts") or {})} | {int(h) for h in b.get("horizons") or []})
         cb = b["coverage"].get("confidence_basis") or {}
-        calib = None
-        if cb.get("n_scored"):
-            nominal = cb.get("nominal")
-            calib = A.Calibration(
-                horizon=primary, nominal=None if nominal is None else float(nominal),
-                empirical_coverage=None if cb.get("empirical_coverage") is None else float(cb["empirical_coverage"]),
-                n_scored=int(cb["n_scored"]), n_effective=_num(cb.get("n_effective")),
-                sample=(f"Pooled across all followed securities for the {primary}-session horizon only: {cb['n_scored']} "
-                        f"matured forecasts (about {cb.get('n_effective', '?')} independent). It describes how often the "
-                        f"stored range contained the outcome, not this security and not the direction of the price."))
+        calib = self._calibration(cb, primary)
         conf = plain.confidence_info(c.get("confidence"))
         label = conf["label"]
         if cb.get("n_scored") and (c.get("confidence") or "NONE") == "NONE":
@@ -416,4 +440,19 @@ def home_identity(settings: Settings) -> str:
     return hashlib.sha256("\0".join([db, settings.mode, settings.account_id]).encode("utf-8")).hexdigest()[:32]
 
 
-__all__ = ["ReadService", "NotFound", "home_name", "home_identity"]
+def config_identity(settings: Settings, staging_home: Path | str | None, bridge_home: Path | str | None,
+                    collector_root: Path | str | None) -> str:
+    """Opaque identity of everything an interface serves: the home (as ``home_identity``) plus the resolved staging review
+    home, collector-bridge home and collector folder (each case-normalised and resolved, or "none"). A launcher reuses a
+    running interface only when this matches, so a request for other data folders is never silently answered by a server
+    that shows different ones."""
+    import hashlib
+    import os
+
+    def norm(p: Path | str | None) -> str:
+        return os.path.normcase(os.path.realpath(os.path.abspath(p))) if p else "none"
+    parts = [home_identity(settings), norm(staging_home), norm(bridge_home), norm(collector_root)]
+    return hashlib.sha256("\0".join(parts).encode("utf-8")).hexdigest()[:32]
+
+
+__all__ = ["ReadService", "NotFound", "home_name", "home_identity", "config_identity"]

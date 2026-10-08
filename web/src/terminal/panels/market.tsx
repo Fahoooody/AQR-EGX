@@ -4,11 +4,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { api } from "../../api";
-import { DatedLine, RangeBars } from "../../charts";
+import { DatedLine, ForecastRecord, RangeBars } from "../../charts";
 import { day, matches, money, num, pct, qty, stamp, UNAVAILABLE } from "../../lib";
 import type { TCardBrief } from "../../schemas";
 import { ActionBadge, ArabicName, Note, PlainList, SourceAddress } from "../../ui";
-import { type Selection, useReportSecurities, useSelect, useSelection, useTerm } from "../context";
+import {
+  describeUnresolved, identityNoteText, type Selection, useReportSecurities, useSelect, useSelection, useSelectionState, useTerm,
+} from "../context";
 import { Chip, type Col, DTable, Dot, MetaChip, Metrics, Pane, TEmpty, TError, TLoading } from "../kit";
 
 const STATUS: Record<TCardBrief["price_status"], { tone: "good" | "warn" | "none"; word: string }> = {
@@ -80,8 +82,12 @@ function SelHead({ sel, extra }: { sel: Selection; extra?: React.ReactNode }) {
 }
 
 export function PricePanel() {
-  const sel = useSelection();
-  if (!sel) return <TEmpty title="Nothing selected">Pick a security in the watchlist or search.</TEmpty>;
+  const s = useSelectionState();
+  // an explicit selection that is loading / unavailable / failed stays that way: never another security in its place
+  if (s.status === "loading") return <TLoading what={describeUnresolved(s).panel} />;
+  if (s.status === "missing" || s.status === "error") return <TEmpty title="Selection not available">{describeUnresolved(s).panel}</TEmpty>;
+  if (s.status === "none") return <TEmpty title="Nothing selected">Pick a security in the watchlist or search.</TEmpty>;
+  const sel = s.sel;
   return sel.kind === "STAGING_DESCRIPTIVE" ? <StagedChart sel={sel} /> : <ReportChart sel={sel} />;
 }
 
@@ -144,8 +150,11 @@ function StagedChart({ sel }: { sel: Selection }) {
 }
 
 export function CompanyPanel() {
-  const sel = useSelection();
-  if (!sel) return <TEmpty title="Nothing selected">Pick a security in the watchlist or search.</TEmpty>;
+  const s = useSelectionState();
+  if (s.status === "loading") return <TLoading what={describeUnresolved(s).panel} />;
+  if (s.status === "missing" || s.status === "error") return <TEmpty title="Selection not available">{describeUnresolved(s).panel}</TEmpty>;
+  if (s.status === "none") return <TEmpty title="Nothing selected">Pick a security in the watchlist or search.</TEmpty>;
+  const sel = s.sel;
   return sel.kind === "STAGING_DESCRIPTIVE" ? <StagedCompany sel={sel} /> : <ReportCompany sel={sel} />;
 }
 
@@ -177,9 +186,18 @@ function ReportCompany({ sel }: { sel: Selection }) {
         <>
           {c.action === "ABSTAIN" ? <Note tone="warn">No recommendation: required information is missing. The stored ranges are background only.</Note> : null}
           <RangeBars forecasts={d.forecasts} />
-          <p style={{ fontSize: 11, color: "var(--t-text-3)", margin: "4px 0 0" }}>{d.forecast_note} Track record: {d.confidence_label}. {d.cost_model_label}</p>
+          <details style={{ marginTop: 6 }}>
+            <summary>What these ranges mean</summary>
+            <ul className="points">
+              {d.forecasts.map((f) => <li key={f.horizon}><strong>{f.horizon} sessions:</strong> {f.semantics}</li>)}
+            </ul>
+          </details>
+          <p className="foot">{d.forecast_note} {d.cost_model_label}</p>
         </>
       ) : <p style={{ color: "var(--t-text-3)" }}>No forecast is stored for this security in this report; none is made up.</p>}
+      <h4>Forecast record</h4>
+      <ForecastRecord cal={d.calibration} label={d.confidence_label} explain={d.confidence_explain}
+        horizons={d.forecasts.map((f) => f.horizon)} />
       <h4>Risk</h4>
       <dl className="kv-t">
         <dt>Typical yearly swing</dt><dd>{d.risk.volatility_ann === null ? UNAVAILABLE : pct(d.risk.volatility_ann, false)}</dd>
@@ -224,12 +242,10 @@ function StagedCompany({ sel }: { sel: Selection }) {
         { label: "Coverage", value: `${d.n_rows} sessions`, sub: `${day(d.first_session)} – ${day(d.last_session)}` },
         { label: "Price basis", value: d.price_basis },
       ]} />
-      {d.identity_notes.map((n, i) => (
-        <Note key={i} tone="warn">
-          Kept separate, not merged: {Array.isArray(n.tickers) ? (n.tickers as string[]).join(" and ") : "identity conflict"}.
-          {" "}{String(n.reading ?? "")}
-        </Note>
-      ))}
+      {d.identity_notes.map((n, i) => {
+        const note = identityNoteText(n);
+        return <Note key={i} tone={note.conflict ? "bad" : "warn"}>{note.text}</Note>;
+      })}
       <h4>Use in this application</h4>
       <table className="dt" aria-label="Per-use decisions for this staged history">
         <thead><tr><th scope="col">Use</th><th scope="col">Decision</th><th scope="col">Why</th></tr></thead>

@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import logging
 import secrets
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Callable
@@ -37,9 +37,10 @@ from egxlab import contracts as C
 from egxlab.api import contracts as A
 from egxlab.api import layouts as LAY
 from egxlab.api import status as STATUS
-from egxlab.api.service import NotFound, ReadService, home_identity, home_name
+from egxlab.api.service import NotFound, ReadService, config_identity, home_identity, home_name
 from egxlab.api.staging_view import StagingService
 from egxlab.config import ROOT, Settings
+from egxlab.extract.common import CAIRO
 
 log = logging.getLogger("egxlab.api")
 DIST = ROOT / "web" / "dist"
@@ -93,6 +94,7 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
                staging_home: Path | None = None, bridge_home: Path | None = None, dist: Path | None = None) -> Starlette:
     svc = ReadService(settings)
     staging = StagingService(svc, staging_home, bridge_home)
+    served_config = config_identity(settings, staging_home, bridge_home, collector_root)
     token = token or secrets.token_urlsafe(32)
     allowed_origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
     dist = dist or DIST
@@ -159,8 +161,8 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
     def session(_: Request) -> A.Envelope[A.Session]:
         return A.Envelope[A.Session](meta=svc.meta("SESSION"),
                                      data=A.Session(token=token, mode=svc.mode, home_name=home_name(settings),
-                                                    home_id=home_identity(settings), version=A.API_VERSION,
-                                                    write_actions=WRITE_ACTIONS))
+                                                    home_id=home_identity(settings), config_id=served_config,
+                                                    version=A.API_VERSION, write_actions=WRITE_ACTIONS))
 
     def system(request: Request) -> Any:
         rid = request.query_params.get("report")
@@ -243,7 +245,8 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
     entry_origin = C.Origin.DEMO if settings.mode == "demo" else C.Origin.MANUAL
 
     def _date_problem(d: date, what: str) -> str | None:
-        if d > date.today():
+        # "the future" is judged by today's date in Cairo (the market's date), not the PC's own date, which can differ
+        if d > datetime.now(CAIRO).date():
             return f"the {what} is in the future"
         if d < EARLIEST:
             return f"the {what} is before {EARLIEST.year}"
