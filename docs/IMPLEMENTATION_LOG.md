@@ -1252,3 +1252,69 @@ two `python -` processes) was stopped. No other Python process (collector, MCP s
 **Verification:** `npm run typecheck` exit 0; Vitest 15 files, 125 passed; `npm run build` exit 0. The Python suite was not
 rerun (the diff changes no Python file; the latest count, at `794cbec`, is 970 collected, 968 passed, 0 failed, 2 skipped).
 Software checks only; investment validation remains NOT VALIDATED.
+
+## 2026-10-08: first scheduled history refresh inspected offline; research home v9 (lead: Claude Code desktop, Opus, new account; 1 Opus reviewer)
+
+Account handover from `29fc983` (package `claude_account_handover_29fc983_20261008`; no live worker sessions carried over).
+Start state verified: branch `claude/egx-quant-lab-build-xrej1s`, HEAD `29fc983`, tracked tree clean (only the pre-existing
+untracked `web/.vitest/`). The scheduled task was Ready (last run 7 Oct 20:30, result 1; next 8 Oct 20:30) and no collector
+process was running. Codex sandbox processes were active in the handover/outputs folder only and were not touched.
+
+**Scope.** NEXT_MILESTONE.md: inspect an already completed collector run offline. Run `20261007T173002490Z` had `run.json`. No
+live request, no waiting or polling, and no change to the collector, its task, data, budgets, cooldowns or the expansion package.
+No code changed.
+
+**Findings** (integration doc section 19; `docs/evidence/history_refresh_2026-10-07.json`):
+- **Refresh:** 3 attempted, 3 succeeded, 0 reused, 0 skipped, 0 failed.
+- **Calls, Cairo day 7 Oct:** EGX 18 of 25 (5 snapshot pages + 3 refreshes + 10 backfills, all HTTP 200; the KORA backfill's
+  body was a server error and it was quarantined); Yahoo 10 (7 HTTP 200, 3 HTTP 404); 0 HTTP 401/403/429; no cooldown. The task's
+  result 1 comes from the document step (CIB_INDEX bot-check page).
+- **Captures:** raw re-hashes MATCH; `date=1095`; `refresh` block present; PARSED_RESEARCH_ONLY with 0 quarantined rows.
+- **Against the previous backfills:** 0 changed values on all 706-707 common dates, nothing dropped. New dates: COMI and ARAB
+  5 Oct; INFI 4 and 5 Oct. No 6 or 7 Oct bar.
+- **Labels:** the 5 Oct bars equal the probe's quotes labelled 4 Oct, so the label lag is corroborated by the history route
+  (PROVISIONAL).
+- **7 Oct session evidence (`/3`):** FRESH_ACTIVITY_OBSERVED, 217 of 220 (`docs/evidence/session_evidence_2026-10-07.json`).
+- **Research home v9** (`docs/evidence/collection_e2e_2026-10-07_evening_v9.json`):
+  - 69 capture folders, 716 series; a rerun inserted 0; all 50 histories MATCH; all 935 v8 series reproduced with identical
+    records and bars (direct comparison, 401,966 bars).
+  - Close-only research 3 → 6 (IFAP, LUTS and MPCO from new 7 Oct backfills pass the unchanged event test: 2/2, 1/1, 2/2).
+  - OHLC 0, execution 0, recommendation 0; 222/222 ABSTAIN; "after modeled fees" label unchanged.
+
+**Method notes.**
+- The collector manifest was read only through `collector_bridge.snapshot`. Collector files were hashed before and after the
+  import: identical (270 entries).
+- v8 was not opened for writing. Its matrix at the v9 `now` was computed on an isolated copy, and v8's sha256 was rechecked.
+- The counts-only evidence generator (the v7/v8 recipe was never committed) was rebuilt in the session scratchpad. It
+  reproduces v8's committed evidence byte for byte (HEAD blob) before it was used on v9.
+
+**Independent review** (one read-only reviewer, requested as Opus via the Agent tool's model parameter, with write access only
+to a scratch folder; no implementation workers). The harness reported about 306k tokens, 52 tool uses and 16 minutes for it.
+That is the reviewer's own usage; no saving or cost is claimed.
+- **Verdicts:** 5 of 6 claims CONFIRMED and 1 PARTLY. No wrong eligibility or accounting claim.
+- **Recomputation:** the reviewer recomputed the matrix and profile on copies (identical) and re-derived all five new event tests
+  from raw (identical z).
+- **Corrected after the review:**
+  - MEDIUM: the "series id hashes every input" argument holds for only 34 of 935 ids (`core.py` adds the derivation hash only
+    when one is set; quote, Kaggle and pilot-Yahoo ids do not have it). It is replaced by a direct comparison: 935/935 records
+    and all 401,966 bars identical (verified by the lead).
+  - MEDIUM: stale 5-event summaries in integration doc section 2 and the handoff table; both now carry the v9 update.
+  - LOW: KORA's HTTP 200 server-error body (quarantined) is now stated, and capture folders (69) are distinguished from the
+    collector's own capture count (55).
+  - LOW: duplicate current vintages in the matrix rows are documented, not changed. Counts are per ISIN, and the profile and
+    admission use the newest vintage.
+- **Observations added to section 19:** LUTS's truncated EGX start; late publication of history bars (INFI 4 Oct), so
+  point-in-time availability of history bars is not established.
+
+### Verification
+```
+egxlab --mode real --home data/research_home_v9 staging import-pilot --pilot-dir <pilot> --register-securities   -> identical summary to v8 (222 registered)
+egxlab --mode real --home data/research_home_v9 staging import-collection --collector-root <collector>/data --pilot-dir <pilot>   -> 69 captures, 716 series, 744 issues; rerun 0 inserted, 0 issues
+egxlab --mode real --home data/research_home_v9 staging matrix --now 2026-10-08T14:58:27Z ...   -> 6 close-only research; 0 OHLC; 0 execution; 0 recommendation (v8 copy at the same now: 3/0/0/0)
+python scripts/research/close_only_profile.py --home data/research_home_v9 --now 2026-10-08T14:58:27Z ...   -> 6 series profiled
+egxlab --mode real --home data/research_home_v9 daily                      -> as of 2026-10-08, 222/222 ABSTAIN
+python scripts/research/snapshot_session_evidence.py --before 20261006T173002382026Z_35 --after 20261007T173003022995Z_46 --day 2026-10-07 ...   -> FRESH_ACTIVITY_OBSERVED (PROVISIONAL); 217 of 220; csv 0/0
+python -m pytest -o addopts="" -q <fee profiles, admission evidence, collection adapter, session evidence, collector bridge>   -> 95 passed
+```
+The full Python suite was not rerun: no code changed. This is data evidence and software replay only. Investment
+validation remains NOT VALIDATED.

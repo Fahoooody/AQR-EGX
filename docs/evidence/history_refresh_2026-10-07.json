@@ -1,0 +1,473 @@
+{
+ "schema": "egxlab-history-refresh-check/1",
+ "note": "First scheduled operational check of the collector's bounded history refresh, inspected offline after the run completed. Counts, identifiers, hashes and booleans only; no prices. Evidence, not admission.",
+ "run": {
+  "id": "20261007T173002490Z",
+  "finished_at_utc": "2026-10-07T17:31:02.2995266Z",
+  "steps": {
+   "egx-market-observation": 0,
+   "egx-history-refresh": 0,
+   "yahoo-history": 0,
+   "egx-history": 0,
+   "public-document-sample": 1,
+   "status": 0,
+   "collection-report": 0
+  },
+  "admission": "RESEARCH_ONLY",
+  "nonzero_step_reason": [
+   "CIB_INDEX: SourceRejected: Returned an access-rejection or bot-check page"
+  ]
+ },
+ "refresh_step": {
+  "mode": "HISTORY_REFRESH",
+  "cairo_day": "2026-10-07",
+  "window_days": 1095,
+  "attempted": 3,
+  "succeeded": 3,
+  "failed": 0,
+  "reused": 0,
+  "skipped": 0
+ },
+ "request_accounting_cairo_day": {
+  "day": "2026-10-07",
+  "by_source": {
+   "egx": {
+    "physical_requests": 18,
+    "daily_cap": 25,
+    "by_kind": {
+     "snapshot": 5,
+     "refresh": 3,
+     "backfill": 10
+    },
+    "by_http_status": {
+     "200": 18
+    },
+    "call_ids": [
+     51,
+     78
+    ],
+    "denials_401_403_429": 0,
+    "backfill_parser_quality": {
+     "PARSED_RESEARCH_ONLY": 9,
+     "QUARANTINED": 1
+    },
+    "note": "call 78 (EGS07911C018) returned HTTP 200 with a server-error body and was quarantined by the collector; it is counted as a physical request, not a denial"
+   },
+   "yahoo": {
+    "physical_requests": 10,
+    "daily_cap": 25,
+    "by_kind": {
+     "backfill": 10
+    },
+    "by_http_status": {
+     "200": 7,
+     "404": 3
+    },
+    "call_ids": [
+     59,
+     68
+    ],
+    "denials_401_403_429": 0
+   }
+  },
+  "cooldown_until_utc_after_run": {
+   "yahoo": null,
+   "egx": null
+  }
+ },
+ "refreshes": [
+  {
+   "ticker": "COMI",
+   "isin": "EGS60121C018",
+   "task_id": 447,
+   "status": "succeeded",
+   "http_status": 200,
+   "capture": "20261007T173011704988Z_47",
+   "attempt_id": 47,
+   "call_ids": [
+    56
+   ],
+   "requests_in_capture": 1,
+   "kind": "refresh",
+   "day_key": "2026-10-07",
+   "refresh_block": {
+    "phase": "bounded full-history refresh after the evening snapshot",
+    "window_days": 1095,
+    "cairo_day": "2026-10-07",
+    "previous_full_capture_attempt_id": 8,
+    "previous_captures": "kept unchanged; this is a new capture"
+   },
+   "url_window": "1095",
+   "fetched_at_utc": "2026-10-07T17:30:13.046324+00:00",
+   "http_date": "Wed, 07 Oct 2026 17:29:31 GMT",
+   "raw_sha256": "19b94766691396c2b44cd5a04a566f495280cae3bc1c9e96940bb9b8e5a56caf",
+   "raw_bytes_recorded": 162418,
+   "raw_bytes_on_disk": 162418,
+   "raw_rehash": "MATCH",
+   "parser_quality_status": "PARSED_RESEARCH_ONLY",
+   "rows": 707,
+   "parsed_rows": 707,
+   "quarantined_rows": 0,
+   "first_date": "2023-10-08",
+   "last_date": "2026-10-05",
+   "quality_flags": [
+    "close_volume_only",
+    "price_basis_unverified",
+    "source_midnight_is_date_label"
+   ],
+   "events_json": [],
+   "previous_full_capture": {
+    "capture": "20261006T035258969666Z_8",
+    "kind": "backfill",
+    "fetched_at_utc": "2026-10-06T03:53:00.472741+00:00",
+    "raw_sha256": "85da10584c6c555c1471b4d3a547db8175294111dfcc21d15c1d54ff4f0d1b25",
+    "rows": 706,
+    "last_date": "2026-10-04",
+    "events_json": []
+   },
+   "vs_previous": {
+    "common_dates": 706,
+    "dates_only_in_previous": [],
+    "dates_added": [
+     "2026-10-05"
+    ],
+    "common_dates_with_any_field_difference": 0
+   },
+   "bars_present": {
+    "2026-10-05": true,
+    "2026-10-06": false,
+    "2026-10-07": false
+   },
+   "v9_staging": {
+    "series_id": "ser_52b5e5d6f89016dd4a41",
+    "raw_verified": true,
+    "parse_check": "MATCH",
+    "price_basis": "UNKNOWN",
+    "basis_status": "EVENT_CONSISTENT",
+    "event_tests": [
+     "DROP_SEEN"
+    ]
+   }
+  },
+  {
+   "ticker": "INFI",
+   "isin": "EGS01041C010",
+   "task_id": 448,
+   "status": "succeeded",
+   "http_status": 200,
+   "capture": "20261007T173013589829Z_48",
+   "attempt_id": 48,
+   "call_ids": [
+    57
+   ],
+   "requests_in_capture": 1,
+   "kind": "refresh",
+   "day_key": "2026-10-07",
+   "refresh_block": {
+    "phase": "bounded full-history refresh after the evening snapshot",
+    "window_days": 1095,
+    "cairo_day": "2026-10-07",
+    "previous_full_capture_attempt_id": 34,
+    "previous_captures": "kept unchanged; this is a new capture"
+   },
+   "url_window": "1095",
+   "fetched_at_utc": "2026-10-07T17:30:15.047492+00:00",
+   "http_date": "Wed, 07 Oct 2026 17:29:34 GMT",
+   "raw_sha256": "f1fce4a36ff73cea7ab0aa9c69d8cb938aab7071e65e4d6562d46b72ac7dfcc4",
+   "raw_bytes_recorded": 171923,
+   "raw_bytes_on_disk": 171923,
+   "raw_rehash": "MATCH",
+   "parser_quality_status": "PARSED_RESEARCH_ONLY",
+   "rows": 709,
+   "parsed_rows": 709,
+   "quarantined_rows": 0,
+   "first_date": "2023-10-08",
+   "last_date": "2026-10-05",
+   "quality_flags": [
+    "close_volume_only",
+    "price_basis_unverified",
+    "source_midnight_is_date_label"
+   ],
+   "events_json": [],
+   "previous_full_capture": {
+    "capture": "20261006T040435737552Z_34",
+    "kind": "backfill",
+    "fetched_at_utc": "2026-10-06T04:04:37.596866+00:00",
+    "raw_sha256": "6c9cf95d2dc9f88205ae475638dd73fc342921c371bddb878ea976ec52080e2e",
+    "rows": 707,
+    "last_date": "2026-10-01",
+    "events_json": []
+   },
+   "vs_previous": {
+    "common_dates": 707,
+    "dates_only_in_previous": [],
+    "dates_added": [
+     "2026-10-04",
+     "2026-10-05"
+    ],
+    "common_dates_with_any_field_difference": 0
+   },
+   "bars_present": {
+    "2026-10-05": true,
+    "2026-10-06": false,
+    "2026-10-07": false
+   },
+   "v9_staging": {
+    "series_id": "ser_3d32d8e2be615043d082",
+    "raw_verified": true,
+    "parse_check": "MATCH",
+    "price_basis": "UNKNOWN",
+    "basis_status": "EVENT_CONSISTENT",
+    "event_tests": [
+     "DROP_SEEN",
+     "DROP_SEEN",
+     "DROP_SEEN"
+    ]
+   }
+  },
+  {
+   "ticker": "ARAB",
+   "isin": "EGS694A1C018",
+   "task_id": 449,
+   "status": "succeeded",
+   "http_status": 200,
+   "capture": "20261007T173015671612Z_49",
+   "attempt_id": 49,
+   "call_ids": [
+    58
+   ],
+   "requests_in_capture": 1,
+   "kind": "refresh",
+   "day_key": "2026-10-07",
+   "refresh_block": {
+    "phase": "bounded full-history refresh after the evening snapshot",
+    "window_days": 1095,
+    "cairo_day": "2026-10-07",
+    "previous_full_capture_attempt_id": 26,
+    "previous_captures": "kept unchanged; this is a new capture"
+   },
+   "url_window": "1095",
+   "fetched_at_utc": "2026-10-07T17:30:17.058724+00:00",
+   "http_date": "Wed, 07 Oct 2026 17:29:36 GMT",
+   "raw_sha256": "4bad70c0f1c605517e39dd57ca60464d165ef246512f592c5cbe2cdecb8bcd83",
+   "raw_bytes_recorded": 135233,
+   "raw_bytes_on_disk": 135233,
+   "raw_rehash": "MATCH",
+   "parser_quality_status": "PARSED_RESEARCH_ONLY",
+   "rows": 707,
+   "parsed_rows": 707,
+   "quarantined_rows": 0,
+   "first_date": "2023-10-08",
+   "last_date": "2026-10-05",
+   "quality_flags": [
+    "close_volume_only",
+    "price_basis_unverified",
+    "source_midnight_is_date_label"
+   ],
+   "events_json": [],
+   "previous_full_capture": {
+    "capture": "20261006T035532336304Z_26",
+    "kind": "backfill",
+    "fetched_at_utc": "2026-10-06T03:55:33.817711+00:00",
+    "raw_sha256": "f49ce0fe94c0a3f5acc7afd240c99a013f695c8eca1ac31f4b53c6e589b18b1a",
+    "rows": 706,
+    "last_date": "2026-10-04",
+    "events_json": []
+   },
+   "vs_previous": {
+    "common_dates": 706,
+    "dates_only_in_previous": [],
+    "dates_added": [
+     "2026-10-05"
+    ],
+    "common_dates_with_any_field_difference": 0
+   },
+   "bars_present": {
+    "2026-10-05": true,
+    "2026-10-06": false,
+    "2026-10-07": false
+   },
+   "v9_staging": {
+    "series_id": "ser_04ef893e41dabd7963da",
+    "raw_verified": true,
+    "parse_check": "MATCH",
+    "price_basis": "UNKNOWN",
+    "basis_status": "EVENT_CONSISTENT",
+    "event_tests": [
+     "DROP_SEEN"
+    ]
+   }
+  }
+ ],
+ "snapshot_label_evidence_v9": {
+  "20261006T035350357771Z_10": {
+   "rows": 222,
+   "findings": {
+    "QUOTE_IS_SESSION_AFTER_LABEL|NOT_YET_PUBLISHED": 7,
+    "NO_HISTORY_AT_LABEL|None": 202,
+    "QUOTE_IS_SESSION_AFTER_LABEL|MATCHES": 12,
+    "QUOTE_EQUALS_HISTORY_AT_LABEL|None": 1
+   },
+   "three_names": {
+    "ARAB": {
+     "label": "2026-10-04",
+     "writeTime": "202610051535",
+     "finding": "QUOTE_IS_SESSION_AFTER_LABEL",
+     "status": "PROVISIONAL",
+     "candidate_session": "2026-10-05",
+     "history_at_candidate": "MATCHES"
+    },
+    "COMI": {
+     "label": "2026-10-04",
+     "writeTime": "202610051535",
+     "finding": "QUOTE_IS_SESSION_AFTER_LABEL",
+     "status": "PROVISIONAL",
+     "candidate_session": "2026-10-05",
+     "history_at_candidate": "MATCHES"
+    },
+    "INFI": {
+     "label": "2026-10-04",
+     "writeTime": "202610051535",
+     "finding": "QUOTE_IS_SESSION_AFTER_LABEL",
+     "status": "PROVISIONAL",
+     "candidate_session": "2026-10-05",
+     "history_at_candidate": "MATCHES"
+    }
+   }
+  },
+  "20261006T173002382026Z_35": {
+   "rows": 221,
+   "findings": {
+    "NO_HISTORY_AT_LABEL|None": 209,
+    "QUOTE_IS_SESSION_AFTER_LABEL|NOT_YET_PUBLISHED": 12
+   },
+   "three_names": {
+    "ARAB": {
+     "label": "2026-10-05",
+     "writeTime": "202610061534",
+     "finding": "QUOTE_IS_SESSION_AFTER_LABEL",
+     "status": "PROVISIONAL",
+     "candidate_session": "2026-10-06",
+     "history_at_candidate": "NOT_YET_PUBLISHED"
+    },
+    "COMI": {
+     "label": "2026-10-05",
+     "writeTime": "202610061534",
+     "finding": "QUOTE_IS_SESSION_AFTER_LABEL",
+     "status": "PROVISIONAL",
+     "candidate_session": "2026-10-06",
+     "history_at_candidate": "NOT_YET_PUBLISHED"
+    },
+    "INFI": {
+     "label": "2026-10-05",
+     "writeTime": "202610061534",
+     "finding": "QUOTE_IS_SESSION_AFTER_LABEL",
+     "status": "PROVISIONAL",
+     "candidate_session": "2026-10-06",
+     "history_at_candidate": "NOT_YET_PUBLISHED"
+    }
+   }
+  },
+  "20261007T173003022995Z_46": {
+   "rows": 223,
+   "findings": {
+    "NO_HISTORY_AT_LABEL|None": 223
+   },
+   "three_names": {
+    "ARAB": {
+     "label": "2026-10-06",
+     "writeTime": "202610071534",
+     "finding": "NO_HISTORY_AT_LABEL",
+     "status": null,
+     "candidate_session": null,
+     "history_at_candidate": null
+    },
+    "COMI": {
+     "label": "2026-10-06",
+     "writeTime": "202610071534",
+     "finding": "NO_HISTORY_AT_LABEL",
+     "status": null,
+     "candidate_session": null,
+     "history_at_candidate": null
+    },
+    "INFI": {
+     "label": "2026-10-06",
+     "writeTime": "202610071534",
+     "finding": "NO_HISTORY_AT_LABEL",
+     "status": null,
+     "candidate_session": null,
+     "history_at_candidate": null
+    }
+   }
+  }
+ },
+ "earlier_captures_unchanged": {
+  "v8_series": 935,
+  "v8_series_ids_present_in_v9": 935,
+  "v8_series_ids_missing_in_v9": 0,
+  "v8_series_records_differing_in_v9": 0,
+  "v8_series_with_differing_bars_in_v9": 0,
+  "v8_bars_compared": 401966,
+  "method": "direct comparison of every v8 staged_series record (all columns except recorded_at, payload included) and of each series' ordered bars (all fields) with v9",
+  "series_id_scope": {
+   "ids_including_derivation_inputs": 34,
+   "ids_without_derivation_inputs": 901,
+   "note": "only collector history series carry derivation inputs (rows.csv bytes, provenance, quality, events) in their id; quote, Kaggle and pilot Yahoo ids hash source, symbol, basis, raw sha256 and price field only, so the id match alone does not prove their content unchanged; the direct comparison does"
+  },
+  "new_series_in_v9_by_source": {
+   "EGX_PUBLIC_BETA": 12,
+   "EGX_PUBLIC_BETA_QUOTE": 223,
+   "YAHOO_CHART": 7
+  }
+ },
+ "collector_read_only": {
+  "fingerprint_entries": 270,
+  "identical_before_and_after_v9_import": true,
+  "fingerprint_sha256": "0664ad42b495ccbd38b35994a994a78fff3b564206c5fe76d3f4a66fa3b6dfd5",
+  "scope": "sha256 of every file under captures, documents, mapping, archives and staging, plus manifest.sqlite, manifest.json, manifest.sqlite-wal and the raw file count"
+ },
+ "matrix_same_now": {
+  "now": "2026-10-08T14:58:27Z",
+  "v8_copy": {
+   "isins": 222,
+   "series": 935,
+   "research_close_only_isins": 3,
+   "research_close_only_tickers": [
+    "ARAB",
+    "COMI",
+    "INFI"
+   ],
+   "research_close_only_series": 3,
+   "research_ohlc_isins": 0,
+   "execution_backtest": {
+    "DISABLED": 935
+   },
+   "recommendation": {
+    "NOT_CANDIDATE": 713,
+    "NOT_ADMITTED": 222
+   }
+  },
+  "v9": {
+   "isins": 224,
+   "series": 1177,
+   "research_close_only_isins": 6,
+   "research_close_only_tickers": [
+    "ARAB",
+    "COMI",
+    "IFAP",
+    "INFI",
+    "LUTS",
+    "MPCO"
+   ],
+   "research_close_only_series": 9,
+   "research_ohlc_isins": 0,
+   "execution_backtest": {
+    "DISABLED": 1177
+   },
+   "recommendation": {
+    "NOT_CANDIDATE": 953,
+    "NOT_ADMITTED": 224
+   }
+  }
+ }
+}

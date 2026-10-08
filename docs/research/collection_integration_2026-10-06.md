@@ -80,6 +80,9 @@ The bound is a **heuristic**: its error rates are not validated.
   - Every staged series keeps `price_basis` UNKNOWN.
   - `basis_status` records the series' own result: EVENT_CONSISTENT (COMI, INFI, ARAB), ROUTE_INFERRED (all the others) or
     CONTRADICTED (would raise a BLOCKING `BASIS_CONTRADICTED`).
+  - *Update 2026-10-08 (research home v9, section 19):* with the 7 Oct backfills, IFAP, LUTS and MPCO are also EVENT_CONSISTENT
+    (10 of 10 tested events at 6 names: the five above plus MPCO 2, IFAP 2 and LUTS 1). The determination is unchanged;
+    the per-series results are in staging (`provenance.event_drop_tests`).
   - Yahoo event lists come from the app's own parse of Yahoo's raw payload. They are unverified, and an empty list does not
     establish that no action occurred.
 
@@ -734,3 +737,134 @@ tool is ever demonstrated, the provider as a whole needs coordinated accounting.
 5. **No promotion.** Calendar status, price basis, OHLC, execution and recommendation eligibility stay where the existing evidence
    gates put them. Research-only restrictions, the EGP 2 owner fee model and 222/222 abstention are unchanged unless those gates
    change them.
+
+## 19. The first scheduled history refresh (run of 7 October) and research home v9
+
+**Scope.** Inspected offline on 8 October, after run `20261007T173002490Z` (7 Oct, 20:30 Cairo) had written `run.json`. Nothing
+waited for or polled a run, no live request was made, and the collector, its task, data, budgets and cooldowns were not changed.
+The manifest was read only through the app's no-write snapshot (`collector_bridge.snapshot`). Computed evidence (counts,
+identifiers and hashes, no prices): `docs/evidence/history_refresh_2026-10-07.json`.
+
+**The run.** Every step exited 0 except `public-document-sample` (exit 1: CIB_INDEX returned a bot-check page). That step is the
+source of the task's LastTaskResult 1; it is unrelated to the refresh. Admission stays RESEARCH_ONLY.
+
+**1. Refresh outcomes and request accounting (Cairo day 7 Oct).**
+
+| Item | Result |
+|---|---|
+| Refresh step | 3 attempted, 3 succeeded, 0 reused, 0 skipped, 0 failed |
+| EGX requests | 18 of 25: 5 snapshot pages (calls 51-55), 3 refreshes (56-58), 10 backfills (69-78); all HTTP 200. Call 78 (KORA) returned a server-error body inside the 200 and was quarantined, so 9 backfills parsed and 1 is quarantined; it counts as a physical request, not a denial |
+| Yahoo requests | 10 of 25: 7 HTTP 200, 3 HTTP 404 |
+| HTTP 401/403/429 and cooldowns | 0; no cooldown set after the run |
+
+The EGX total equals the planned maximum (5 + 3 + 10) only because every step needed all of its requests on this day.
+
+**2. Provenance and parser quality.** Each refresh capture has kind `refresh`, Cairo day 2026-10-07, one request to `date=1095`,
+and a `refresh` block (window 1095; previous full captures from attempts 8, 34 and 26, "kept unchanged").
+
+| Name | Capture (attempt, call) | Rows, first..last | Raw sha256 (first 16), bytes, re-hash | Quality | Against the previous backfill |
+|---|---|---|---|---|---|
+| COMI | `20261007T173011704988Z_47` (47, 56) | 707, 2023-10-08..2026-10-05 | `19b94766691396c2`, 162,418, MATCH | PARSED_RESEARCH_ONLY, 0 quarantined | 706 common dates, 0 differ, 0 dropped; adds 5 Oct |
+| INFI | `20261007T173013589829Z_48` (48, 57) | 709, 2023-10-08..2026-10-05 | `f1fce4a36ff73cea`, 171,923, MATCH | PARSED_RESEARCH_ONLY, 0 quarantined | 707 common, 0 differ, 0 dropped; adds 4 and 5 Oct |
+| ARAB | `20261007T173015671612Z_49` (49, 58) | 707, 2023-10-08..2026-10-05 | `4bad70c0f1c60551`, 135,233, MATCH | PARSED_RESEARCH_ONLY, 0 quarantined | 706 common, 0 differ, 0 dropped; adds 5 Oct |
+
+- **Events.** `events.json` is empty in the refresh captures, exactly as in the original backfills. The event tests use the
+  events from the app's own parse of Yahoo's raw payload for the same ISIN, as before.
+- **Earlier captures unchanged.** Every v8 series was compared directly with v9: all 935 records (every column except
+  `recorded_at`, payload included) are identical, and so are the ordered bars of every series (401,966 v8 bars). An id match
+  alone would not show this: only the 34 collector history series carry their derivation inputs (rows.csv bytes, provenance,
+  quality, events) in the id. The 901 quote, Kaggle and pilot-Yahoo ids hash only source, symbol, basis, raw sha256 and price
+  field.
+- **The collector was only read.** Its files hash identically before and after the v9 import: 270 entries, including
+  `manifest.sqlite` (`49167c29d3299368`) and the raw file count.
+
+**3. 5 and 6 October bars.**
+- All three refreshed histories have a 5 Oct bar. None has a 6 or 7 Oct bar at 20:30 on 7 Oct. Nothing was forced, filled or
+  relabelled. The history route therefore had not yet published 6 Oct, although the market-watch route had already shown
+  activity written on 6 and 7 Oct.
+- **Cross-route check (PROVISIONAL).** For COMI, INFI and ARAB, the 06:53 probe's quote labelled 4 Oct (written 5 Oct 15:35) has
+  the same close and volume as the history's new 5 Oct bar, and its prevClose equals the history's 4 Oct close. The adapter now
+  classifies these quotes as QUOTE_IS_SESSION_AFTER_LABEL with the candidate session's history bar MATCHES. Across the probe this
+  holds for 12 instruments; 7 are NOT_YET_PUBLISHED and 0 are UNEXPLAINED.
+- **What this shows.** The market-watch route's one-session label lag (section 3) is now corroborated by the same website's
+  history route, not only by Yahoo. It does not verify the calendar: 6 Oct still has no history bar, and the calendar file and its
+  CONFLICT status are unchanged.
+
+**4. 7 October session evidence (schema `/3`, PROVISIONAL).** The 6 Oct evening snapshot against the 7 Oct evening snapshot:
+- **Verdict:** FRESH_ACTIVITY_OBSERVED, 217 of 220 compared instruments.
+- **Listed apart:** chain breaks EXPA, EGX30ETF and ORHD; absent before EGSA (back, labelled 5 Oct), DEIN and NDRL (new rows
+  labelled 10 Sep and 6 May); absent after GTEX.
+- **Checks:** 5/5 raw pages MATCH in each snapshot; 0 CSV mismatches; 0 invalid values; 0 chronology contradictions.
+- **Evidence:** `docs/evidence/session_evidence_2026-10-07.json`.
+- **Listing membership.** DEIN and NDRL appear with old last-trade labels, so the route does list some instruments that did not
+  trade that day. This weakens the earlier reading (section 15) that it may list only traded instruments. Membership remains an
+  observed set of unverified completeness, and absence is not a delisting.
+
+**5. Research home v9** (`data/research_home_v9`, git-ignored; v1-v8 kept, v8 verified unchanged by sha256). It was built with the
+existing commands: pilot import, collection import, matrix, profile and daily report.
+- **Pilot import:** identical summary to v8 (222 securities registered, raw verified).
+- **Collection import:** 69 capture folders (38 Yahoo backfill, 25 EGX backfill, 3 EGX refresh, 3 snapshots), 716 series and 744
+  issues. This is the adapter's folder count, as with v8's 45. Sixteen folders hold no usable rows (HTTP 404s and quarantined
+  error bodies), and the collector's own status counts 55 captures. A rerun inserted 0 series and 0 issues. All 50 history series
+  reconcile two-way (MATCH). 271 rows are rejected for having no positive close, as the raw records show.
+- **Matrix, v8 against v9 at the same `now` (2026-10-08T14:58:27Z).** v8 was evaluated on an isolated copy.
+
+| Use | v8 | v9 |
+|---|---|---|
+| ISINs in the matrix | 222 | 224 (DEIN and NDRL: new snapshot rows without a registered identity, blocked as IDENTITY) |
+| Close-only research, ISINs | 3 (ARAB, COMI, INFI) | 6 (adds IFAP, LUTS, MPCO) |
+| Close-only research, series | 3 | 9 (COMI, INFI and ARAB each keep the original and the refreshed capture) |
+| OHLC research | 0 | 0 |
+| Execution backtest | 0 (all DISABLED) | 0 (all DISABLED) |
+| Recommendation | 0 | 0 |
+
+- **Why three names were added.** No gate changed. New 7 Oct EGX backfills of IFAP, LUTS and MPCO pass the existing test on
+  their own data:
+  - every testable Yahoo-reported split/bonus event shows the as-traded drop: MPCO 2/2, IFAP 2/2, LUTS 1/1; none shows NO_DROP;
+  - the parse reconciles both ways, and each is the current derivative.
+- **Event evidence now.** 10 of 10 tested events at 6 names, up from 5 of 5 at 3 names. This is still event-specific consistency,
+  not a price basis: every series keeps price_basis UNKNOWN.
+- **Conditions are unchanged:** survivorship (current listing only), source rights pending, basis per event only, corporate-action
+  coverage unverified, and masked sessions. IFAP and LUTS each have one unexplained extreme move masked.
+- **The other six new EGX histories** have no testable event, so they are ROUTE_INFERRED and not suitable.
+- **Profile:** 6 series, the latest suitable series per name. For COMI, INFI and ARAB only the tail changed: the last observation
+  is now 5 Oct, with 1 or 2 more returns. Their segments are unchanged, and full-period figures stay withheld (masked sessions).
+- **Daily report (REAL mode, as of 8 Oct):** 222 cards, 222/222 ABSTAIN, "Modeled fees: EGP 2 per executed order; other fees
+  excluded." The top blocking reasons are unchanged in kind: BASIS:UNKNOWN 222, CALENDAR_UNVERIFIED:CONFLICT 222, permission,
+  identity and staleness.
+- **Evidence:** `docs/evidence/collection_e2e_2026-10-07_evening_v9.json`. Its generator was first checked to reproduce v8's
+  committed file byte for byte from home v8.
+
+**Caveats on the new names and on the matrix** (from the independent review below; none changes a gate result):
+- **LUTS.** Its EGX history starts on 2024-07-22, inside the 1,095-day window and on a Yahoo-reported event date, while Yahoo
+  has 224 dated closes before it. Yahoo's own close shows no drop there. The start is an unexplained listing or identity boundary.
+  The event on the first bar cannot be tested (no return spans it), so LUTS rests on a single tested event (2026-07-27). A
+  move of more than 25% on 2026-08-30 is masked as unexplained. LUTS goes to the identity review.
+- **IFAP.** Its 2023-12-21 test (as-traded z 3.12, under the 4.0 bound) is not decisive. Above the bound it would become
+  INCONCLUSIVE, not NO_DROP, and the 2025-02-27 test alone keeps the series EVENT_CONSISTENT.
+- **Late history bars.** INFI's backfill of 6 Oct 07:04 had no 4 Oct bar, while COMI's, captured 11 minutes earlier, did. The
+  refresh of 7 Oct has it. The history route therefore publishes some bars late: point-in-time availability of history bars is
+  not established, and a capture's fetch time is the only safe availability bound.
+- **Duplicates in the matrix.** "Current derivative" is defined per raw payload, so COMI, INFI and ARAB each have two current,
+  SUITABLE_LIMITED vintages; INFI's older one lacks 4 and 5 Oct. Counts are per ISIN, and the profile and admission use the
+  newest series, so nothing is affected today. A consumer that filters `matrix_v9.csv` rows on SUITABLE_LIMITED gets duplicates,
+  and each successful refresh adds one more vintage per name. Count names by ISIN, or take the series the profile selects.
+
+**Independent review (read-only; requested as Opus; `scratchpad/review/REVIEW.md` of this session, not committed).** It recomputed
+the matrix and profile on copies at the same `now` (identical) and re-derived all five new event tests by hand from the raw EGX
+payloads (identical z-values). It confirmed that each name's events come from its own Yahoo payload, and that all blocking
+issues on these ISINs are scoped to their Yahoo or quote series. It found no wrong eligibility or accounting claim. It found
+two MEDIUM documentation defects, both corrected here: the series-id argument, now replaced by the direct comparison, and stale
+5-event summaries in section 2 and the handoff. It also found three LOW items: call 78's error body, the capture-folder count
+and the duplicate vintages, all recorded above. The reviewer could not independently check the before/after collector
+fingerprint or v8's unchanged hash, because it had no baseline.
+
+**Unchanged.** The calendar file and its CONFLICT status, price_basis UNKNOWN, permissions UNDECIDED, the identity and market-rule
+blockers, the basis determination (v2026-10-06.3), the EGP 2 owner fee model, and the collector with its scheduled task. A
+close-only research label is not admission: it allows descriptive research only, never OHLC, fills or recommendations.
+
+**Next checks.**
+- **6 Oct in the history route.** The next refresh may show whether the history route publishes 6 Oct, and under which label. Read
+  it only after a completed `run.json`.
+- **8 Oct.** Compare the 8 Oct evening snapshot with the 7 Oct one (the moved-holiday test).
+- **Identity review:** EGSA, EGX30ETF, EXPA, ORHD, DEIN and NDRL, and LUTS's history start.

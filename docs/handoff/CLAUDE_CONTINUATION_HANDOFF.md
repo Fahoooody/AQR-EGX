@@ -44,30 +44,36 @@ note `docs/handoff/history/WIP_2026-10-06.md`. Where they disagree with this fil
 | Windows pilot runner | See below | `scripts/windows_pilot.ps1`, `tests/unit/test_windows_pilot_script.py` |
 | Scheduler ownership and recovery | See below | `scripts/lib/EgxScheduler.ps1`, `tests/unit/test_windows_scheduler_script.py` |
 | Research collector integration | Read-only adapter (`collection-adapter/3`) from the owner's collector (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\egx_collection_v1\data`) into staging. Independent raw re-parse (`egxlab-reparse/2`) reconciled in both directions: every usable raw record staged exactly once, every rejection shown by the raw record itself, every field equal with strict null semantics, no field the source lacks. Capture-level and row-level quality read together (quarantine, contradictions and unrecognised states block). Series id = raw source (source, symbol, raw sha256, price field) + hash of every derivation input (versions, full determination, calendar fingerprint, provenance, quality, collector events, rows.csv, tested events); an existing id must carry identical content (`StagedSeriesConflict`); current derivative selected explicitly (migration 003); folder location is an occurrence record (migration 004); idempotent | `staging/collection.py`, `staging/core.py`, `egxlab staging import-collection`, `tests/unit/test_collection_adapter.py` (33 cases) |
-| Basis determination | Event-specific evidence only (5/5 events fit as-traded under a residual-bounded heuristic); every series price_basis UNKNOWN; basis_status EVENT_CONSISTENT (COMI, INFI, ARAB) / ROUTE_INFERRED / CONTRADICTED; Yahoo INCONSISTENT | `config/basis_determinations.json` (v2026-10-06.3) |
+| Basis determination | Event-specific evidence only (5/5 events fit as-traded under a residual-bounded heuristic; 10/10 at 6 names in v9, 8 Oct); every series price_basis UNKNOWN; basis_status EVENT_CONSISTENT (COMI, INFI, ARAB; in v9 also IFAP, LUTS, MPCO) / ROUTE_INFERRED / CONTRADICTED; Yahoo INCONSISTENT | `config/basis_determinations.json` (v2026-10-06.3) |
 | Usage matrix | Capture, parse, close-only research, OHLC, execution and recommendation per security and series | `staging/matrix.py`, `egxlab staging matrix` |
 | Research profile | Descriptive only. Dated returns (anchor, end, sessions spanned). Both endpoints are checked against the calendar first: OFF_CALENDAR / CALENDAR_UNCERTAIN returns are flagged (`calendar_flags`) and kept out of segments and annualisation; masks are a separate flag; segments only over consecutive unmasked DAILY returns. Gaps are unresolved; `calendar_status` is derived from the verification and coverage of the period; full-period figures are withheld when masked; close × volume is labelled a proxy | `scripts/research/close_only_profile.py`, profile tests in `tests/unit/test_collection_adapter.py` |
 | Research memory and bounded exploratory loop (2026-10-07, DR-007) | Frozen campaigns (research end by date, final period, gates, budgets). Typed, allowlisted evidence packets built by software: no holdout runs, nothing past the research end, no unknown provenance, no judge, approval or status text; exposure tracked by session dates across campaigns and names. Hash-chained, versioned memory: observation, untested interpretation and next step kept apart; corrections append. Loop: retrieve → propose → validate and freeze (restricted interface, data coverage, duplicates and replications, trial budget) → existing runner and gates → critique (allowlisted view, cannot override) → memory → stop/continue. Local steps are restart-idempotent and budgets are counted from records. Model requests go through the attempt journal (`agents/attempts.py`, review F1/F2 of 78180c3): reserved durably before sending, usage stored before content is used, never repeated after an unknown outcome without an owner decision (`explore resolve-call`); exactly-once remote execution is not claimed. Never approves, reads a final period or trades. Fixture provider for offline use; "Research findings" on the Research page | `src/egxlab/research/{campaign,evidence,memory,loop,regimes,findings}.py`, `agents/research_fixtures.py`, `egxlab explore`, `tests/invariants/test_research_memory_loop.py` |
 | Dashboard (redesigned 2026-10-07) | Five pages for a non-specialist (Overview, Stock details, Portfolio, Research, Data & system); stored values only; unavailable shown as unavailable; plain-language reasons; recording is not ordering (same idempotent actions); risk profiles read-only; light/dark; desktop and phone; screenshots `docs/screenshots/ui_*.png` | `src/egxlab/ui/`, `docs/DASHBOARD.md`, `tests/unit/test_ui_*.py` |
 | Session evidence | Two market-watch snapshots of one Cairo day, read from re-hashed raw pages (rows.csv cross-checked both ways). Schema `/2`: prerequisites (valid writeTimes, a positive price chain, a trade count) or INSUFFICIENT_EVIDENCE; METADATA_ONLY for a timestamp or label refresh; fresh activity needs a changed activity field; `changed_fields` recorded. The verdict answers session activity, with anomalies listed apart; membership is an observed source set, and absence is never a delisting. Schema `/3` adds numerical domains (only changes between valid values count as `activity_changes`) and the full writer chronology against each record's raw-page observation time (ASSUMED Cairo timezone recorded, no clock tolerance; CHRONOLOGY_CONTRADICTED or unverifiable withholds the claim). Always PROVISIONAL. The public summary has counts and ISINs only | `scripts/research/snapshot_session_evidence.py`, `tests/unit/test_snapshot_session_evidence.py` (10) |
 
-**Data state (2026-10-06, evening).** Full analysis: `docs/research/collection_integration_2026-10-06.md` (section 15 for the
-collector's first scheduled run).
-- Captured: 222 securities.
-- Close-only research: 3 (COMI, INFI, ARAB). This was 13 at first integration, 8 after review 1, and 3 after review 2; it is
-  unchanged after review 3 and after the collector's first scheduled run.
+**Data state (2026-10-08, research home v9).** Full analysis: `docs/research/collection_integration_2026-10-06.md` section 19
+(the first scheduled history refresh, collector run `20261007T173002490Z`, inspected offline).
+- Captured: 222 registered securities; the matrix also lists 2 new snapshot ISINs (DEIN, NDRL) that have no registered identity
+  and are blocked.
+- Close-only research: 6 (ARAB, COMI, INFI, plus IFAP, LUTS and MPCO from new 7 Oct backfills, through the unchanged gates).
+  History: 13 at first integration, 8 after review 1, 3 from review 2 through v8.
 - OHLC research: 0.
 - Execution backtest: 0.
 - Recommendation: 0 (222/222 ABSTAIN).
+- Price basis UNKNOWN everywhere; the event-specific evidence is now 10/10 tested events at 6 names.
+
+**Data state (2026-10-06, evening; superseded by v9).** v8: close-only research 3 (COMI, INFI, ARAB); OHLC 0; execution 0;
+recommendation 0 (222/222 ABSTAIN). Section 15 of the integration doc covers the collector's first scheduled run.
 
 Local research homes are git-ignored. Rebuild one with:
 1. `staging import-pilot --register-securities`;
 2. `staging import-collection`;
 3. `staging matrix`.
 
-The latest home is `data/research_home_v8`. It was built after the collector's first scheduled run (20:30 Cairo, 6 Oct; run
-`20261006T173002036Z`): 45 captures, 474 series, all 31 history series reconcile two-way, and a rerun inserted 0. Earlier
-homes (v1–v7) are kept.
+The latest home is `data/research_home_v9` (8 Oct), built after the collector's run of 7 Oct (20:30 Cairo; run
+`20261007T173002490Z`, the first with the bounded history refresh): 69 capture folders, 716 series, all 50 history series
+reconcile two-way, a rerun inserted 0, and every v8 series is reproduced with identical content and bars (direct comparison). Earlier homes (v1–v8) are kept; v8 was built after the run of
+6 Oct (`20261006T173002036Z`: 45 captures, 474 series).
 
 Re-run the snapshot comparison with:
 
@@ -85,8 +91,10 @@ The capture names are in each run's `egx-market-observation.stdout.txt`.
   caps.
 - **Status (6 Oct, late evening).** Implemented in the collector at the owner's request, as a dedicated `--refresh` mode, not the
   originally proposed `--force` (integration doc section 18). It is offline-tested: 47/47 collector checks plus an app-side
-  regression. Its first operational check is the next scheduled run, which may make up to three named refresh requests: none
-  is guaranteed (see item 6). The task, data, limits and cooldowns are unchanged.
+  regression. The task, data, limits and cooldowns are unchanged.
+- **First operational check (run of 7 Oct, inspected offline on 8 Oct; integration doc section 19).** 3 attempted, 3 succeeded,
+  0 reused, 0 skipped, 0 failed; EGX 18 of 25 calls; no denial or cooldown. Each refreshed history appends only new dates
+  (through 5 Oct) with 0 changed values. Later runs remain conditional (see item 6).
 
 **Future runs.** Inspect a run only after its folder holds `run.json`. Do not keep a session waiting or polling for one.
 
@@ -105,6 +113,14 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
 
 ## 4. Latest verification
 
+- **First scheduled history refresh and research home v9 (2026-10-08, data only; no code change).** Run `20261007T173002490Z`
+  read offline (manifest through `collector_bridge.snapshot`; collector files hash-identical before and after). v9 built with the
+  existing commands; v8 left unchanged (sha256) and re-evaluated only on an isolated copy at the same `now`. Close-only research
+  3 → 6 through the unchanged gates; OHLC, execution and recommendation 0; 222/222 ABSTAIN. Focused tests on this PC (CPython
+  3.12.14): 95 passed (collection adapter, collector bridge, session evidence, admission evidence, fee profiles); the full suite
+  was not rerun (no code change). Evidence: `docs/evidence/history_refresh_2026-10-07.json`,
+  `collection_e2e_2026-10-07_evening_v9.json`, `session_evidence_2026-10-07.json`; integration doc section 19. Data evidence
+  only, not investment validation.
 - **C1-M3 repair after Codex's review of `794cbec` (2026-10-08, frontend only).** Vitest 125/125 (15 files), typecheck and
   build pass. The C1-M3 regression (a programmatic submit inside the clear transaction) failed before the fix and passes
   after it; reversal checks confirm both the guard and its placement. The Python suite was not rerun (no Python change); its
@@ -208,7 +224,7 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
      - Basis is untested for series without a discriminating event.
    - **Evidence gathered this milestone (nothing here is resolved):**
      - **Event-specific consistency, not a price basis.** At 5/5 provider-reported split/bonus events (COMI, INFI ×3, ARAB) the EGX
-       history close falls by the event ratio. That is consistent with as-traded prices at those events only, under a heuristic
+       history close falls by the event ratio (v9, 8 Oct: 10/10 at 6 names, adding MPCO ×2, IFAP ×2 and LUTS ×1). That is consistent with as-traded prices at those events only, under a heuristic
        whose error rates are not validated. Every series' price_basis stays UNKNOWN; dividend treatment and the convention between
        events are not established.
      - **Provisional label inference.** For 9 instruments, a quote labelled 4 Oct matches the session after the label (its
@@ -228,12 +244,20 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
      - Listed apart, not as refutations: EGX30ETF's previous close does not chain, and EGSA (US$) is absent from the evening
        response. That response is an observed source set of unverified completeness, and absence is not a delisting.
      - The calendar file is unchanged.
+   - **Done: 7 Oct (8 Oct, integration doc section 19).**
+     - The refreshed EGX histories of COMI, INFI and ARAB (captured 7 Oct 20:30) carry 5 Oct but no 6 or 7 Oct bar. Their new
+       5 Oct bars equal the probe's quotes labelled 4 Oct (close and volume): the market-watch label lag is now corroborated by the
+       history route too (12 match, 7 not yet published, 0 unexplained). Still PROVISIONAL; nothing relabelled.
+     - The 6 Oct and 7 Oct evening snapshots give FRESH_ACTIVITY_OBSERVED (PROVISIONAL), 217 of 220. Listed apart: chain breaks
+       EXPA, EGX30ETF and ORHD; EGSA back (labelled 5 Oct); DEIN and NDRL new with old labels; GTEX absent.
    - **Next.**
-     - The EGX history's first publication of 5 and 6 Oct. Only new backfills will show it, because the 12 captured histories
-       are not re-fetched while backfills are pending. The refresh phase (item 6) can cover COMI, INFI and ARAB from the next scheduled run, if its requests are made and succeed.
-     - The 8 Oct evening snapshot, against the 8 Oct morning probe if the owner runs one, or else against the 7 Oct evening
-       snapshot.
-     - EGSA and EGX30ETF go to the identity review.
+     - The EGX history's first publication of 6 Oct (and its label): the next completed refresh run, read after its `run.json`.
+     - The 8 Oct evening snapshot against the 7 Oct evening snapshot (the moved-holiday test).
+     - EGSA, EGX30ETF, EXPA, ORHD, DEIN and NDRL go to the identity review, with LUTS's EGX history start (2024-07-22, on a
+       Yahoo event date, with 224 earlier Yahoo closes).
+     - Known limits from the independent review (integration doc section 19): history bars can be published late, so
+       point-in-time availability of history bars is not established; matrix rows contain one SUITABLE_LIMITED vintage per
+       refresh (count by ISIN).
    - Treat all of this as evidence, not proof.
 3. **Market rules.** Tick, lot and settlement rules are UNVERIFIED and block sizing in real mode. The official pages could not
    be reached from this PC (`docs/research/official_evidence_2026-10-06.md` has leads). Once a page is reachable, run
@@ -248,8 +272,9 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
      campaign was frozen.
    - **Owner decision before AI:** any AI provider for the researcher or critic is the owner's choice (`--proposer ai`
      uses the configured provider and budgets).
-6. **Bounded history refresh: implemented and offline-tested; awaits its first scheduled operational check** (integration doc
-   section 18).
+6. **Bounded history refresh: implemented, offline-tested, and its first scheduled operational check done** (run of 7 Oct,
+   inspected offline on 8 Oct: 3 of 3 succeeded; integration doc sections 18-19). For each later run, repeat the checks below
+   only after its `run.json` exists, and build a new home (v10, …) only if the new evidence warrants it.
    - **What was built.** In the collector package, `collect --source egx --refresh --symbols COMI.CA INFI.CA ARAB.CA --limit 3`
      runs as the launcher step `egx-history-refresh`, right after the evening observation:
      - the full 1,095-day window;
@@ -270,7 +295,8 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
         parser quality. Earlier captures must be unchanged.
      3. In successful refreshed histories only, check whether COMI, INFI and ARAB have 5 and 6 Oct bars. Do not force them to
         exist and do not change dates.
-     4. Import accepted captures into a new research home (v9; earlier homes kept) under the existing gates, and compare with v8.
+     4. Import accepted captures into a new research home (the next unused version; v9 is taken) under the existing gates, and
+        compare with the previous home at the same `now` (evaluate the old home only on an isolated copy).
         Do not promote calendar, price basis, OHLC, execution or recommendation eligibility outside those gates.
    - **Coordination (corrected after the review of da60e98).**
      - **DeepSeek is not sending EGX traffic.** Its `collect.py reparse` reads saved raw artifacts offline, and its EGX source is
