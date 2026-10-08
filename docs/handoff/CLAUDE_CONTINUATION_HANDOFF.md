@@ -105,6 +105,11 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
 
 ## 4. Latest verification
 
+- **R1/R2 repairs after Codex's review of `be88ed6` (2026-10-08).** Full suite (uv CPython 3.12.14, JUnit-recounted): 958
+  collected, 956 passed, 0 failed, 2 skipped (no `arch`; no symlink privilege). SPA wrapper passes in `.venv`
+  (3.11.16, arch 8.0.0). Interface: Vitest 12 files, 99 passed; typecheck and build pass. An actual page reload on an isolated synthetic home
+  recovered a committed, lost-response purchase as 1 event and 10 shares. Evidence and counts: `docs/evidence/repairs_be88ed6/`.
+  Software checks only.
 - **Repairs of Codex's audit of `ad23e9f` and of the independent review's residuals (2026-10-08).** Full suite (uv CPython
   3.12.14, JUnit-recounted): 838 collected, 836 passed, 0 failed, 2 skipped (no `arch`; no symlink privilege). The SPA-wrapper
   test passes in `.venv` (3.11.16, arch 8.0.0). Interface: Vitest 76/76 (10 files), typecheck and build pass. Before/after
@@ -159,16 +164,18 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
      folders, forecast wording) are repaired with regressions (`docs/evidence/repairs_ad23e9f/`), and so are the two MEDIUM
      and the LOW residuals of the independent review of those repairs (IMPLEMENTATION_LOG, 2026-10-08).
    - Still open (limits, not defects found):
-     - a full browser reload while an outcome is unknown loses the frozen submission (it survives tab switches, report
-       reloads and failed refreshes within one page load); the owner must check the ledger before entering it again;
+     - an entry whose outcome is unknown is kept in this browser's site storage for the production home (audit R1, closed
+       2026-10-08): another browser, or the program opened at another port or host name (another origin), does not see
+       it; a browser that blocks site storage cannot send entries at all (it says so);
      - an untouched default entry date is fixed when the form opens, so a page left open past midnight keeps yesterday's
        default until "Record another entry"; while an outcome is unknown the form is locked and only the original values
        can be resent (intended);
      - the terminal's resize/drag/persistence paths and mobile gestures are not exhaustively tested;
      - the 184 staged histories and the bridge totals were not recounted by an independent full import;
      - the real staged set has no identity conflicts today, so the conflict path is exercised by synthetic fixtures only;
-     - `install_app_shortcut.ps1` cannot carry the data folders (use `egx_app.cmd` with `-StagingHome`/`-BridgeHome`);
-       the launcher's wait-for-Enter after a refused start is not covered by an automated test (tests redirect input).
+     - `install_app_shortcut.ps1` now carries the launch options (audit R2, closed 2026-10-08); an Explorer double-click
+       on a generated shortcut, and the launcher's wait-for-Enter after a refused start, are not covered by automated
+       tests (the tests start the same command line with redirected input).
    - Two local test conditions remain unverified in the default environment: the SPA-wrapper test needs the `research`
      extra (`arch`; it passes in the project `.venv`, Python 3.11.16, arch 8.0.0), and `test_symlinked_home_is_refused`
      needs the Windows symlink privilege, which this PC does not grant (no setting was changed to obtain it).

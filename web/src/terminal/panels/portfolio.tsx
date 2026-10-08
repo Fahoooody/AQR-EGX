@@ -9,7 +9,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "../../api";
 import { DatedLine } from "../../charts";
 import { DEMO_DATE_NOTE, defaultEntryDate } from "../../dates";
-import { CashForm, CorrectionForm, TradeForm } from "../../entryForms";
+import { CashForm, CorrectionForm, RECOVERY_NOTE, TradeForm } from "../../entryForms";
 import { day, money, num, qty } from "../../lib";
 import type { TLedger, TPortfolio } from "../../schemas";
 import { ArabicName, Note } from "../../ui";
@@ -231,7 +231,7 @@ export function EntryPanel() {
     <Pane label="Record your own trades and cash" ctx={<><MetaChip meta={ledger.data?.meta} /><span>Writes your own records only</span></>}>
       <Note tone="order">
         <strong>Recording is not ordering.</strong> These forms only write your own record of something you already did at your
-        broker. Nothing is sent to a broker and no order is placed. A retry after a failed or interrupted submit never records twice.
+        broker. Nothing is sent to a broker and no order is placed. {RECOVERY_NOTE}
         Mistakes are fixed with a correction; nothing is overwritten. New entries change the report totals only at the next daily report.
       </Note>
       <div className="t-seg" role="group" aria-label="Kind of record" style={{ margin: "8px 0" }}>

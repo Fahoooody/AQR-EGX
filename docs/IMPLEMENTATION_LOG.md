@@ -1078,3 +1078,47 @@ Not fixed: `install_app_shortcut.ps1` cannot carry data folders.
 - Codex's count at `ad23e9f` before the repairs, for comparison only: 810 passed, 2 skipped; interface 15 passed.
 
 These are software checks. They do not validate any forecast, strategy or investment decision; part B stays NOT VALIDATED.
+
+## 2026-10-08: durable recovery of interrupted owner entries and shortcut options (review of be88ed6; lead: Claude Code desktop, Opus; 1 sonnet worker, 1 sonnet reviewer)
+
+Review: `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\claude_repairs_review_be88ed6_20261008` (read only). Codex confirmed the
+seven earlier repairs and reported R1 (P1) and R2 (P3). Evidence: `docs/evidence/repairs_be88ed6/`.
+
+| # | Finding | Fix | Owner |
+|---|---|---|---|
+| R1 (P1) | A committed entry whose response was lost was forgotten by a page reload; re-entering it used a new submission id and recorded it twice (20 shares instead of 10) | `web/src/pendingJournal.ts`: before the first send the entry (kind, id, exact payload, form values; never the token) is written to the browser's site storage under the production `home_id` and read back, or nothing is sent; after a reload it returns unresolved and "Send again (safe)" resends the original; removed only when the entry code answered (ok true/false), on a first-send rejection before the entry code (400/403/413/415/422), or on an explicit confirmed discard; never replaced by starting another entry; another window's unresolved entry is shown instead of being overwritten; unreadable or foreign data is never replayed and pauses new entries until the owner clears it; unavailable storage sends nothing; both portfolio views now say exactly this | lead |
+| R2 (P3) | The shortcut installer could not carry the launcher's home, folder and port options | `-HomeDir`, `-Port`, `-StagingHome`, `-BridgeHome`, `-CollectorRoot`, `-Name`; values quoted, unsafe values/relative folders/unknown options refused before writing; an existing file replaced only if identified as this installer's shortcut for this folder | sonnet worker; checked by the lead |
+
+**Real reload, isolated synthetic home** (built-in browser, demo home built for the check on 127.0.0.1:8777): committed
+first send with its answer withheld from the page, `location.reload()`, the entry restored unresolved and locked, resent with
+the identical id and payload, "Already recorded … Nothing was duplicated"; recount with the ledger code: 1 event, 10 shares,
+1 submission record; a deliberate identical purchase via "Record another entry" then became a second entry under a new id.
+
+**Independent financial-boundary review** (sonnet `code-reviewer`, read only, about 89k tokens and 18 tool uses as reported
+by the harness): APPROVE, no CRITICAL or HIGH; it ran the two entry test files (38 passed). LOW findings, each handled with a
+regression that failed first unless noted:
+- a stale tab could fetch a new token from another home started on the same port: writes now carry the expected home and are
+  refused before sending when the service serves another (`api.home.test.ts`; the form passes the home, mutation-checked);
+- the note did not mention private windows or cleared site data: it does now;
+- a service without a home id left the forms on "Preparing…": they now say the service is out of date and offer nothing;
+- a restored entry's visible values came from the stored form state: they now come from the frozen payload itself, so what
+  is shown is what is resent;
+- a misleading comment on clearing unreadable data was corrected (behaviour unchanged);
+- untested paths it named (a reload while in flight, refused-then-edited-then-resent, a cash entry after a reload) are now
+  pinned; these passed when written.
+Not changed: the journal's read-modify-write is not atomic across two tabs (a race of microseconds between two windows of the
+same home); private windows and clearing site data lose the copy (now stated).
+
+Mutation checks: removing the restore after a reload fails 5 reload tests; sending although the copy was not kept fails 2;
+dropping the home id from writes fails its pin.
+
+**Verification** (this session's own runs on the final tree; counts from JUnit/Vitest output, not copied):
+- Full Python suite, uv CPython 3.12.14, locked dependencies: 958 collected, **956 passed, 0 failed, 0 errors, 2
+  skipped**, 525 s. Skips: the SPA-wrapper test (no `arch` here) and `test_symlinked_home_is_refused` (no symlink
+  privilege on this PC; unverified, no setting changed). New since `be88ed6`: `test_app_shortcut_installer.py` (59 cases x 2
+  shells) and 2 owner-entry contract cases.
+- The SPA-wrapper test in the project `.venv` (CPython 3.11.16, arch 8.0.0): 1 passed.
+- Interface: `npm run typecheck` exit 0; Vitest 12 files, 99 passed; `npm run build` exit 0 (existing chunk-size warnings).
+- Codex's focused rerun at `be88ed6`, for comparison only: 64 Python cases, 76 frontend cases, SPA 1 passed.
+
+Software checks only; investment validation remains NOT VALIDATED.

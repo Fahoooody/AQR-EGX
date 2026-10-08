@@ -35,16 +35,25 @@ export async function get<T extends z.ZodTypeAny>(path: string, schema: T) {
 }
 
 let token: string | null = null;
+/** The production home of the service that issued the token (a restart may bring another home to the same address). */
+let tokenHome = "";
 
 export async function sessionToken(): Promise<string> {
   if (token) return token;
   const s = await get("/session", S.Session);
   token = s.data.token;
+  tokenHome = s.data.home_id;
   return token;
 }
 
-export async function send<T extends z.ZodTypeAny>(method: "POST" | "PUT", path: string, body: unknown, schema: T) {
+/** ``expectHome``: the production home this write belongs to; nothing is sent when the service now serves another one. */
+export async function send<T extends z.ZodTypeAny>(method: "POST" | "PUT", path: string, body: unknown, schema: T,
+  expectHome?: string) {
   const t = await sessionToken();
+  if (expectHome !== undefined && tokenHome !== expectHome) {
+    throw new ApiError(409, "home_changed", "Not sent: the local service now serves another data folder than this page was "
+      + "opened for. Reload the page. Nothing was recorded by this attempt.");
+  }
   let r: Response;
   try {
     r = await fetch(`/api/v1${path}`, {
@@ -96,7 +105,7 @@ export const api = {
   },
   layout: (name: string) => get(`/layouts/${enc(name)}`, S.Layout),
   saveLayout: (name: string, layout: unknown) => send("PUT", `/layouts/${enc(name)}`, { layout }, S.Layout),
-  action: (name: string, body: unknown) => send("POST", `/actions/${name}`, body, S.ActionResult),
+  action: (name: string, body: unknown, expectHome?: string) => send("POST", `/actions/${name}`, body, S.ActionResult, expectHome),
   exportUrl: (rid: string, fmt: "md" | "html" | "json") => `/api/v1/reports/${enc(rid)}/export.${fmt}`,
 };
 

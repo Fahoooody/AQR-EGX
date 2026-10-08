@@ -1,0 +1,40 @@
+{
+  "date_cairo": "2026-10-08",
+  "base_commit": "be88ed62a33ffe79e02f62c614b4b6fe8dfab424",
+  "tree": "the repaired working tree (the commit that adds this file)",
+  "python_full_suite": {
+    "interpreter": "uv CPython 3.12.14 (C:\\Users\\mofah\\AppData\\Local\\egx-py312)",
+    "command": "python -m pytest -p no:cacheprovider -q -rs --junitxml=<scratchpad>\\full_suite_r1.xml",
+    "collected": 958,
+    "passed": 956,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 2,
+    "seconds": 525.368,
+    "skipped_cases": [
+      {
+        "name": "test_spa_wrapper_detects_clearly_better_model",
+        "classname": "tests.unit.test_stats_resampling_and_selection",
+        "reason": "could not import 'arch': No module named 'arch'"
+      },
+      {
+        "name": "test_symlinked_home_is_refused",
+        "classname": "tests.unit.test_throwaway_home",
+        "reason": "cannot create a symlink here: [WinError 1314] A required privilege is not held by the client: 'C:\\\\Users\\\\mofah\\\\AppData\\\\Local\\\\Temp\\\\egxlab_pilot-report_qp5w1"
+      }
+    ],
+    "junit_sha256": "87e6319fa1b85a039ee18b8cb0f8818e54eb64d55b10505379dc39e24dc464b7"
+  },
+  "spa_wrapper_in_research_env": {
+    "interpreter": ".venv CPython 3.11.16 with arch 8.0.0",
+    "result": "1 passed"
+  },
+  "symlink_test": "not verified: this Windows PC does not grant the symlink privilege; no setting was changed",
+  "frontend": {
+    "vitest": "12 files, 99 passed",
+    "typecheck": "npm run typecheck: exit 0",
+    "build": "npm run build: exit 0"
+  },
+  "r1_real_reload": "r1_reload_browser.json: 1 event, 10 shares after reload and resend",
+  "not_investment_validation": "software checks only"
+}

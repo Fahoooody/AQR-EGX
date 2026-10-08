@@ -1,0 +1,94 @@
+{
+  "date_cairo": "2026-10-08",
+  "base_commit": "be88ed62a33ffe79e02f62c614b4b6fe8dfab424",
+  "synthetic_only": true,
+  "home": "a fresh demo home built for this check (demo.build, replay 3) in the session scratchpad; not the owner's home",
+  "server": "scripts\\egx_app.cmd -Mode demo -HomeDir <scratchpad>\\apphome_r1 -Port 8777 -NoBrowser (127.0.0.1 only), serving the repaired web/dist",
+  "browser": "the Claude desktop app's built-in browser, page http://127.0.0.1:8777/?ui=simple&view=portfolio",
+  "lost_response_method": "a test-only wrapper around window.fetch let the first record-fill request reach the server, kept the server's answer away from the page and raised a network error in the page",
+  "steps": [
+    {
+      "step": "baseline",
+      "ledger_rows": 7,
+      "fxb_events": 0,
+      "journal": "empty"
+    },
+    {
+      "step": "first send (committed, response lost)",
+      "request": {
+        "side": "BUY",
+        "security_id": "DEMO-FXB",
+        "trade_date": "2025-08-18",
+        "quantity": "10",
+        "price": "5",
+        "fees": "2",
+        "settlement_date": null,
+        "note": "",
+        "submission_id": "e8abdbc76b88398e1447234dbb516bf5"
+      },
+      "server_status": 200,
+      "server_answer_not_seen_by_page": "Recorded BUY fill: own:fill:999f2f5b5cf89790456d6b54",
+      "page": "outcome is unknown; buttons: Send again (safe), Discard it…",
+      "journal_before_reload": {
+        "key": "egx-pending-submissions/v1/fb444237b8f115e5e4a9b4038a624cfd",
+        "kind": "record-fill",
+        "sid": "e8abdbc76b88398e1447234dbb516bf5",
+        "body_equals_request_without_id": true,
+        "contains_session_token": false
+      }
+    },
+    {
+      "step": "actual page reload",
+      "how": "window.location.reload(); the test wrapper was gone afterwards (fresh page)",
+      "page": "This entry was being sent when the page was closed or reloaded, so its outcome is not known. ...",
+      "restored_values": {
+        "security": "DEMO-FXB",
+        "quantity": "10",
+        "price": "5",
+        "fees": "2"
+      },
+      "form_locked": true,
+      "screenshot": "r1_after_reload_restored.jpg"
+    },
+    {
+      "step": "Send again (safe)",
+      "request": {
+        "side": "BUY",
+        "security_id": "DEMO-FXB",
+        "trade_date": "2025-08-18",
+        "quantity": "10",
+        "price": "5",
+        "fees": "2",
+        "settlement_date": null,
+        "note": "",
+        "submission_id": "e8abdbc76b88398e1447234dbb516bf5"
+      },
+      "identical_to_first_request": true,
+      "server_answer": "Already recorded (same submission): own:fill:999f2f5b5cf89790456d6b54. Nothing was duplicated.",
+      "ledger_rows": 8,
+      "fxb_events": 1,
+      "journal": "empty"
+    },
+    {
+      "step": "deliberate identical purchase via 'Record another entry'",
+      "new_submission_id": "7c6b8eef2dbb95ba84716426086553c1",
+      "recorded": "own:fill:c455dd7d1924146760377f8b",
+      "journal": "empty"
+    }
+  ],
+  "recount_with_ledger_code_after_resend": {
+    "fxb_events": 1,
+    "fxb_shares": "10",
+    "owner_submissions": 1,
+    "note": "recounted read-only before the deliberate second purchase"
+  },
+  "recount_with_ledger_code_at_end": {
+    "fxb_events": [
+      "own:fill:999f2f5b5cf89790456d6b54",
+      "own:fill:c455dd7d1924146760377f8b"
+    ],
+    "fxb_shares": "20",
+    "owner_submissions": 2
+  },
+  "finding_reproduced": false
+}

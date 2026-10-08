@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import type { PageProps } from "../App";
 import { api } from "../api";
 import { DEMO_DATE_NOTE, defaultEntryDate } from "../dates";
-import { CashForm, CorrectionForm, TradeForm } from "../entryForms";
+import { CashForm, CorrectionForm, RECOVERY_NOTE, TradeForm } from "../entryForms";
 import { DatedLine } from "../charts";
 import { day, money, num, qty, UNAVAILABLE } from "../lib";
 import { type Column, ContextLine, Empty, ErrorBox, Loading, Note, PriceStatus, Section, Table, Tile } from "../ui";
@@ -92,7 +92,7 @@ export function PortfolioPage({ rid, report, theme, mode }: PageProps) {
 
       <Section title="Record a transaction you already made" id="pf-forms">
         <div className="card stack">
-          <Note tone="order"><strong>Recording is not ordering.</strong> These forms only write your own record of something you already did at your broker. A retry after a failed or interrupted submit never records twice. Mistakes are fixed with a correction; nothing is overwritten.</Note>
+          <Note tone="order"><strong>Recording is not ordering.</strong> These forms only write your own record of something you already did at your broker. {RECOVERY_NOTE} Mistakes are fixed with a correction; nothing is overwritten.</Note>
           <div className="seg" role="group" aria-label="Kind of record">
             {(["trade", "cash", "correction"] as FormKind[]).map((t) => (
               <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)}>

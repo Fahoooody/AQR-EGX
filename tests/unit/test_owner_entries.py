@@ -272,3 +272,25 @@ def test_a_failed_write_of_a_correction_and_its_replacement_rolls_back_both(s, m
                                                                   quantity=D(12), price=D(5)))
     monkeypatch.setattr(LedgerWriter, "_append", real)
     assert counts(s) == before
+
+
+# ------------------------------------------------------------------------- audit R1 (review of be88ed6): page reload
+# The audit's synthetic purchase (BUY 10 at EGP 5 with EGP 2 fees). Before the repair a reloaded page re-entered it under a
+# NEW submission id, which this code rightly records as a second trade. The repaired page keeps the original id and
+# payload across the reload and resends exactly that; this pins the server contract that recovery relies on.
+AUDIT_BUY = dict(side="BUY", sec="SEC_SYNTHETIC", d=date(2026, 10, 8), q="10", price="5", fees="2")
+
+
+def test_the_resend_after_a_reload_carries_the_original_submission_and_records_one_purchase_of_10(s):
+    first = fill(s, "9c9ff3e7ba4e448be89397226096395d", **AUDIT_BUY)      # committed; its response was lost
+    again = fill(s, "9c9ff3e7ba4e448be89397226096395d", **AUDIT_BUY)      # the restored entry, sent again unchanged
+    assert first == (first[0], True) and again == (first[0], False)
+    assert counts(s) == (1, 1)
+    assert rebuild(evs(s), date(2026, 12, 31)).shares["SEC_SYNTHETIC"] == D(10)
+
+
+def test_a_deliberate_new_identical_purchase_after_resolution_is_a_second_entry(s):
+    fill(s, "9c9ff3e7ba4e448be89397226096395d", **AUDIT_BUY)
+    fill(s, "ec693d54bc3f94fbf0b70c40fe94effa", **AUDIT_BUY)              # "Record another entry": a new submission
+    assert counts(s) == (2, 2)
+    assert rebuild(evs(s), date(2026, 12, 31)).shares["SEC_SYNTHETIC"] == D(20)

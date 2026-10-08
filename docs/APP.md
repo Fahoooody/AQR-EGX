@@ -33,7 +33,10 @@ Streamlit dashboard, never places orders and never fetches market data. Design a
 
 * **Double-click** the "EGX Quant Lab" shortcut. Create it once with
   `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install_app_shortcut.ps1` (it writes only a shortcut on your
-  Desktop; add `-Mode real` for a second shortcut that opens your real home).
+  Desktop; add `-Mode real` for a second shortcut that opens your real home). It takes the launcher's own options, so a
+  shortcut can carry a tested launch: `-HomeDir`, `-Port`, `-StagingHome`, `-BridgeHome`, `-CollectorRoot` (full folder
+  paths), plus `-Name "EGX Review"` to keep several shortcuts. An existing file with that name is replaced only if this
+  installer made it for this folder; otherwise it is left alone and you are asked to choose another `-Name`.
 * **Or** run `scripts\egx_app.cmd` (options: `-Mode demo|real`, `-HomeDir <folder>`, `-Port 8765`, `-StagingHome <review
   home>`, `-BridgeHome <collector bridge home>`, `-CollectorRoot <collector data folder>`, `-NoBrowser`, `-Rebuild`,
   `-CheckOnly`). Options use PowerShell's single-dash spelling; anything else (for example `--staging-home`) is refused

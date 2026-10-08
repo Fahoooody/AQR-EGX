@@ -2,7 +2,7 @@
 // The owner entry form lifecycle, driven through the real component (only the network call is replaced):
 // success locks the form, an explicit new entry gets a new submission id, a lost response is retried with the same id,
 // and a refusal leaves the form editable.
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, type QueryClientConfig, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,6 +17,7 @@ vi.mock("./api", async (orig) => {
     api: {
       ...real.api,
       action: (...a: unknown[]) => action(...a),
+      session: () => Promise.resolve(SESSION),
       portfolio: () => Promise.resolve(PORTFOLIO),
       securities: () => Promise.resolve(SECURITIES),
       ledger: () => (ledgerFails ? Promise.reject(new Error("The ledger could not be read.")) : Promise.resolve(LEDGER)),
@@ -48,10 +49,19 @@ const SECURITIES = { meta: META, data: { total: 1, securities: [{ security_id: "
   risk_level: null, reasons: [] }] } };
 const LEDGER = { meta: META, data: { rows: [], correctable: [{ event_id: "fill_1", label: "Bought 10 FXA on 2026-10-01" }],
   account_id: "acct", note: "" } };
+const SESSION = { meta: META, data: { token: "t", mode: "real", home_name: "test", home_id: "f".repeat(32), config_id: "",
+  version: "1", write_actions: [] } };
+/** A query client that already knows the session: the forms wait for it, since it names the production home their
+ *  recovery copies belong to (pendingJournal.ts). */
+function seeded(opts?: QueryClientConfig) {
+  const qc = new QueryClient(opts);
+  qc.setQueryData(["session"], SESSION);
+  return qc;
+}
 const ok = (msg = "Recorded BUY fill: own:fill:1.") => ({ meta: {}, data: { ok: true, message: msg, effect: "No order was placed." } });
 
 function mount() {
-  const qc = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+  const qc = seeded({ defaultOptions: { mutations: { retry: false } } });
   render(<QueryClientProvider client={qc}><TradeForm secs={SECS} today="2025-08-18" /></QueryClientProvider>);
 }
 
@@ -63,7 +73,7 @@ async function fill(u: ReturnType<typeof userEvent.setup>) {
 
 const sid = (call: number) => (action.mock.calls[call]![1] as { submission_id: string }).submission_id;
 
-beforeEach(() => { action.mockReset(); ledgerFails = false; resetEntryStateForTests(); });   // braces: not a teardown hook
+beforeEach(() => { action.mockReset(); ledgerFails = false; resetEntryStateForTests(); localStorage.clear(); });   // braces: not a teardown hook
 afterEach(cleanup);
 
 describe("trade entry form", () => {
@@ -146,7 +156,7 @@ const WITH_TARGET = ledgerOf([{ event_id: "fill_1", label: "Bought 10 FXA on 202
 const NO_TARGET = ledgerOf([]);
 
 function mountCorrection(ledger: TLedger) {
-  const qc = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+  const qc = seeded({ defaultOptions: { mutations: { retry: false } } });
   const form = (l: TLedger) => (
     <QueryClientProvider client={qc}><CorrectionForm ledger={l} secs={SECS} today="2026-10-08" /></QueryClientProvider>
   );
@@ -216,7 +226,7 @@ describe("correction recovery after a lost response", () => {
     const u = userEvent.setup();
     action.mockRejectedValueOnce(new ApiError(0, "offline", "Not sent: the local service is not reachable."))
       .mockResolvedValueOnce(ok("Already recorded (same submission): own:fill:1. Nothing was duplicated."));
-    render(<QueryClientProvider client={new QueryClient()}><TradeForm secs={SECS} today="2025-08-18" /></QueryClientProvider>);
+    render(<QueryClientProvider client={seeded()}><TradeForm secs={SECS} today="2025-08-18" /></QueryClientProvider>);
     await fill(u);
     await u.click(screen.getByRole("button", { name: "Record this trade" }));
     await screen.findByText(/outcome is unknown/);
@@ -254,7 +264,7 @@ describe("correction recovery after a lost response", () => {
 const DEMO_NOTE = /Demo: dates default to the demo report's session/;
 
 function freshClient() {
-  return new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  return seeded({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
 }
 
 function mountPage(mode: "demo" | "real") {
@@ -475,4 +485,18 @@ describe("an unknown outcome survives leaving the form (follow-up to audit F2)",
     expect(action).toHaveBeenCalledTimes(2);
     expect(action.mock.calls[1]).toEqual(action.mock.calls[0]);
   });
+});
+
+describe("both portfolio views explain the recovery that was verified (audit R1)", () => {
+  for (const [name, mountView] of [["simple view", () => mountPage("real")], ["terminal panel", () => mountPanel("real")]] as const) {
+    it(`${name}: an interrupted entry is kept by this browser across reloads and recorded at most once`, async () => {
+      mountView();
+      const note = (await screen.findAllByText(/Recording is not ordering/))[0]!.closest("div")!.textContent ?? "";
+      expect(note).toMatch(/reloaded/);
+      expect(note).toMatch(/at most once/);
+      expect(note).toMatch(/this browser/);
+      expect(note).toMatch(/private window/);
+      expect(note).not.toMatch(/never records twice/);
+    });
+  }
 });

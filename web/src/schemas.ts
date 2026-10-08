@@ -41,6 +41,8 @@ export const envelope = <T extends z.ZodTypeAny>(data: T) => z.object({ meta: Me
 export const Session = z.object({
   token: z.string(), mode: z.enum(["demo", "real"]), home_name: z.string(), version: z.string(),
   write_actions: z.array(z.string()),
+  // the production home (database, mode, account): what the entry forms' recovery copies belong to (pendingJournal.ts)
+  home_id: z.string().default(""), config_id: z.string().default(""),
 });
 
 export const ReportList = z.object({
