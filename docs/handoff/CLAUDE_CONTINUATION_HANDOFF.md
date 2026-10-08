@@ -105,6 +105,10 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
 
 ## 4. Latest verification
 
+- **C1 repair after Codex's review of `411a8ff` (2026-10-08).** Full suite (uv CPython 3.12.14, JUnit-recounted): 958 collected,
+  956 passed, 0 failed, 2 skipped (no `arch`; no symlink privilege). SPA wrapper in `.venv`: 1 passed. Interface: Vitest 13 files, 116 passed;
+  typecheck and build pass. Forced interleavings, mutation checks and a two-tab Chromium run against real IndexedDB:
+  `docs/evidence/repairs_411a8ff/`. Software checks only.
 - **R1/R2 repairs after Codex's review of `be88ed6` (2026-10-08).** Full suite (uv CPython 3.12.14, JUnit-recounted): 958
   collected, 956 passed, 0 failed, 2 skipped (no `arch`; no symlink privilege). SPA wrapper passes in `.venv`
   (3.11.16, arch 8.0.0). Interface: Vitest 12 files, 99 passed; typecheck and build pass. An actual page reload on an isolated synthetic home
@@ -164,9 +168,10 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
      folders, forecast wording) are repaired with regressions (`docs/evidence/repairs_ad23e9f/`), and so are the two MEDIUM
      and the LOW residuals of the independent review of those repairs (IMPLEMENTATION_LOG, 2026-10-08).
    - Still open (limits, not defects found):
-     - an entry whose outcome is unknown is kept in this browser's site storage for the production home (audit R1, closed
-       2026-10-08): another browser, or the program opened at another port or host name (another origin), does not see
-       it; a browser that blocks site storage cannot send entries at all (it says so);
+     - an entry whose outcome is unknown is kept in this browser's IndexedDB for the production home (audit R1; updates
+       atomic across windows since C1, closed 2026-10-08): another browser, or the program opened at another port or host
+       name (another origin), does not see it; a private window or clearing site data loses it; a browser that blocks
+       site storage cannot send entries at all (it says so); only Chromium was exercised in a real browser;
      - an untouched default entry date is fixed when the form opens, so a page left open past midnight keeps yesterday's
        default until "Record another entry"; while an outcome is unknown the form is locked and only the original values
        can be resent (intended);

@@ -1,0 +1,95 @@
+{
+  "date_cairo": "2026-10-08",
+  "base_commit": "411a8ffb87cf4d9e8651079ed9e2c2d60a945cd8",
+  "synthetic_only": true,
+  "journal": "IndexedDB database 'egx-pending-journal' (version 1, object store 'journal', one record per production home); every update is one readwrite transaction (durability strict)",
+  "home": "a fresh demo home built for this check (demo.build, replay 3) in the session scratchpad; not the owner's home",
+  "home_id": "b3f6bcccc40a9c3e5975051a7efd1931",
+  "server": "scripts\\egx_app.cmd -Mode demo -HomeDir <scratchpad>\\apphome_c2 -Port 8778 -NoBrowser (127.0.0.1 only)",
+  "browser": "two tabs (window A, window B) of the Claude desktop app's built-in browser (Chromium) at http://127.0.0.1:8778/?ui=simple&view=portfolio: the same origin, so the same IndexedDB",
+  "method": "window A opened its own readwrite transaction on the journal store and kept it busy with chained requests for 6 s, standing for a window in the middle of an update; a test-only fetch wrapper in each window recorded action requests and kept the server's answer to the first one from the page (the server still processed it)",
+  "baseline": {
+    "ledger_events": 7,
+    "fxb_events": 0,
+    "journal_record": null
+  },
+  "controlled_run": {
+    "A_transaction": {
+      "held_ms": 6000,
+      "completed_at_ms": 6005,
+      "chained_requests": 66248
+    },
+    "at_99_ms": {
+      "A_button": "Keeping a recovery copy…",
+      "A_disabled": true,
+      "B_button": "Keeping a recovery copy…",
+      "B_disabled": true,
+      "B_fields_locked": true,
+      "requests_sent": 0,
+      "extra_click_and_programmatic_submit_in_B": "ignored"
+    },
+    "A_request_sent_at_ms": 6021,
+    "journal_record_after_both_saves": {
+      "home_id": "b3f6bcccc40a9c3e5975051a7efd1931",
+      "mode": "demo",
+      "entries": [
+        {
+          "window": "B",
+          "kind": "record-fill",
+          "sid": "ecdf0dc89f3b538cb12d6f530f6cb1de",
+          "body": {
+            "side": "BUY",
+            "security_id": "DEMO-FXB",
+            "trade_date": "2025-08-18",
+            "quantity": "10",
+            "price": "5",
+            "fees": "2",
+            "settlement_date": null,
+            "note": ""
+          }
+        },
+        {
+          "window": "A",
+          "kind": "record-cash",
+          "sid": "57f089ed815afd7541108837debc256f",
+          "body": {
+            "kind": "DEPOSIT",
+            "on": "2025-08-18",
+            "amount": "100",
+            "security_id": null,
+            "note": ""
+          }
+        }
+      ]
+    },
+    "answers_withheld_from_the_pages": {
+      "A_deposit": "Recorded deposit: own:cash:90cdb5d77d861e5bb07f579d",
+      "B_purchase": "the server's own single-writer refusal (another writer held the database write lock); nothing saved"
+    },
+    "both_pages": "outcome is unknown; Send again (safe) and Discard it… offered"
+  },
+  "after_real_reloads": {
+    "B_restored": "both entries of the home (purchase locked with FXB/10/5/2, deposit 100), 'outcome is not known'",
+    "B_resend_purchase": {
+      "sid": "ecdf0dc89f3b538cb12d6f530f6cb1de",
+      "answer": "Recorded BUY fill: own:fill:35f347c73d58a538e3242ad9"
+    },
+    "B_resend_deposit": {
+      "sid": "57f089ed815afd7541108837debc256f",
+      "answer": "Already recorded (same submission): own:cash:90cdb5d77d861e5bb07f579d. Nothing was duplicated."
+    },
+    "A_resend_both_again": "Already recorded (same submission) for both; nothing duplicated",
+    "journal_record": null
+  },
+  "recount_with_ledger_code": {
+    "owner_events": [
+      "own:cash:90cdb5d77d861e5bb07f579d",
+      "own:fill:35f347c73d58a538e3242ad9"
+    ],
+    "fxb_shares": "10",
+    "owner_submissions": 2,
+    "ledger_events_total": 9
+  },
+  "finding_reproduced": false,
+  "superseded_run": "an earlier run the same day exercised a first, lock-based version (Web Locks with localStorage), which was replaced before the commit after the independent review; it is not evidence for the committed code"
+}

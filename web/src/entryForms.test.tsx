@@ -28,6 +28,8 @@ vi.mock("./api", async (orig) => {
 });
 
 import { ApiError } from "./api";
+import { setJournalStore } from "./pendingJournal";
+import { MemoryJournal } from "./testing/journalStore";
 import { CorrectionForm, resetEntryStateForTests, TradeForm } from "./entryForms";
 import { PortfolioPage } from "./pages/Portfolio";
 import type { TLedger, TReportRef } from "./schemas";
@@ -66,14 +68,14 @@ function mount() {
 }
 
 async function fill(u: ReturnType<typeof userEvent.setup>) {
-  await u.selectOptions(screen.getByLabelText("Security"), "DEMO-FXA");
+  await u.selectOptions(await screen.findByLabelText("Security"), "DEMO-FXA");   // the form shows once the journal is read
   await u.type(screen.getByLabelText("Quantity (shares)"), "10");
   await u.type(screen.getByLabelText("Price per share (EGP)"), "50.5");
 }
 
 const sid = (call: number) => (action.mock.calls[call]![1] as { submission_id: string }).submission_id;
 
-beforeEach(() => { action.mockReset(); ledgerFails = false; resetEntryStateForTests(); localStorage.clear(); });   // braces: not a teardown hook
+beforeEach(() => { action.mockReset(); ledgerFails = false; resetEntryStateForTests(); localStorage.clear(); setJournalStore(new MemoryJournal()); });   // braces: not a teardown hook
 afterEach(cleanup);
 
 describe("trade entry form", () => {
@@ -165,7 +167,7 @@ function mountCorrection(ledger: TLedger) {
 }
 
 async function sendCorrection(u: ReturnType<typeof userEvent.setup>) {
-  await u.selectOptions(screen.getByLabelText("Entry to correct"), "fill_1");
+  await u.selectOptions(await screen.findByLabelText("Entry to correct"), "fill_1");
   await u.type(screen.getByLabelText("Why (required)"), "Typed the wrong price");
   await u.click(screen.getByRole("button", { name: "Record correction" }));
   await screen.findByText(/outcome is unknown/);
@@ -206,7 +208,7 @@ describe("correction recovery after a lost response", () => {
     const u = userEvent.setup();
     const entries = loseFirstResponse();
     const m = mountCorrection(WITH_TARGET);
-    await u.selectOptions(screen.getByLabelText("Entry to correct"), "fill_1");
+    await u.selectOptions(await screen.findByLabelText("Entry to correct"), "fill_1");
     await u.type(screen.getByLabelText("Why (required)"), "Wrong price");
     await u.click(screen.getByRole("checkbox"));
     await u.selectOptions(screen.getByLabelText("Security"), "DEMO-FXA");
@@ -236,9 +238,9 @@ describe("correction recovery after a lost response", () => {
     expect(action.mock.calls[1]).toEqual(action.mock.calls[0]);
   });
 
-  it("still says there is nothing to correct when no correction exists and no target is available", () => {
+  it("still says there is nothing to correct when no correction exists and no target is available", async () => {
     mountCorrection(NO_TARGET);
-    expect(screen.getByText("No recorded entries to correct yet.")).toBeTruthy();
+    expect(await screen.findByText("No recorded entries to correct yet.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Record correction" })).toBeNull();
   });
 
@@ -360,11 +362,11 @@ describe("entry dates: new entries default to today in Cairo, not to the selecte
     expect(val("Trade date")).toBe("2026-10-09");                    // today in Cairo at that moment
   });
 
-  it("keeps a date the user typed when the default changes on a re-render", () => {
+  it("keeps a date the user typed when the default changes on a re-render", async () => {
     const qc = freshClient();
     const form = (today: string) => <QueryClientProvider client={qc}><TradeForm secs={SECS} today={today} /></QueryClientProvider>;
     const view = render(form("2026-10-08"));
-    fireEvent.change(screen.getByLabelText("Trade date"), { target: { value: "2026-09-30" } });
+    fireEvent.change(await screen.findByLabelText("Trade date"), { target: { value: "2026-09-30" } });
     view.rerender(form("2026-10-09"));
     expect(val("Trade date")).toBe("2026-09-30");
   });

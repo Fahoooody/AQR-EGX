@@ -62,5 +62,6 @@ sending when the service at this address serves another home; the wording mentio
 service without a home id is reported as out of date instead of leaving the form waiting; a restored entry shows the values of
 its frozen payload, so what is shown is what is resent; the paths it named as untested are pinned. Not changed: the journal
 update is not atomic across two windows of the same home (a race of microseconds). Details: `docs/IMPLEMENTATION_LOG.md`.
+(Later note: that race was reproduced by Codex at `411a8ff` and the "microseconds" wording was unmeasured; it is fixed by the C1 repair, `docs/evidence/repairs_411a8ff/`.)
 
 Counts of the final checks: `verification.json`.

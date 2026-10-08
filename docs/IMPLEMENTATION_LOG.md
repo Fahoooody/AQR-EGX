@@ -1122,3 +1122,64 @@ dropping the home id from writes fails its pin.
 - Codex's focused rerun at `be88ed6`, for comparison only: 64 Python cases, 76 frontend cases, SPA 1 passed.
 
 Software checks only; investment validation remains NOT VALIDATED.
+
+## 2026-10-08: atomic recovery-journal updates across windows (C1, review of 411a8ff; lead: Claude Code desktop, Opus; 2 short sonnet reviews)
+
+Review: `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\claude_recovery_review_411a8ff_20261008` (read only). Codex confirmed
+reload recovery and the shortcut options, and reproduced C1: interleaved journal updates from two windows of one home both
+returned success while a recovery copy disappeared (save vs save; remove vs save), so a re-entered purchase was recorded twice
+(20 shares instead of 10). The 411a8ff handoff had called this a race "of microseconds" without any measurement; that wording
+was wrong and is withdrawn. Evidence: `docs/evidence/repairs_411a8ff/`.
+
+**Fix.** The journal moved from one localStorage key to IndexedDB (`egx-pending-journal`, store `journal`, one record per
+production home id). `addPending`, `removePending` and `clearUnreadable` are each ONE read-write transaction (read, check,
+write; durability strict) and report success only after the commit. Nothing is awaited and no request is sent inside a
+transaction; a transaction unfinished after 10 s is aborted (nothing written); an unavailable store changes nothing and
+nothing new is sent. A 411a8ff localStorage copy is moved in one transaction (no duplicates; unreadable data never replayed).
+Forms: id and payload frozen at the first click, form locked while the copy is saved ("Keeping a recovery copy…"), repeated
+and programmatic submits ignored, request only after the commit; a "discarding" phase blocks resends while a confirmed discard
+is removed; fields keyed by the submission id, so what is shown is what would be resent after adoption or remounting.
+
+**Path to this design.** A first version serialised the localStorage updates with Web Locks (all its interleaving tests passed,
+and a two-tab browser run kept both entries). The short independent review (sonnet `code-reviewer`, read only, about 81k tokens
+and 16 tool uses as reported by the harness; APPROVE, no CRITICAL or HIGH) pointed out that no specification makes one
+window's localStorage write visible to the next lock holder in another process (Chromium caches localStorage per process).
+Correctness would have rested on an unverified platform assumption, so the journal was moved to IndexedDB, whose transactions
+are specified to serialise and to see prior commits. The same review's LOW findings (a resend during an awaited discard; a
+remounted form showing other values than an adopted entry) are fixed with regressions that fail without the fix.
+
+**Regressions.** `pendingJournal.race.test.ts` forces each interleaving inside the first window's transaction just before its
+write (no sleeps): save/save of different kinds keeps both; save/save of one kind keeps the first and tells the second;
+remove/save and clear/save keep the new entry; each update is one transaction with no separate read; an unavailable store
+changes nothing; a 411a8ff copy is moved once, also by two windows at once, and an unreadable one is never replayed. Written
+first against the 411a8ff journal, the four races failed with the lost-entry assertions (7 of 7 cases). Form level: no send while
+another window's transaction runs (clicks, edits and programmatic submits ignored, one send afterwards); another window's entry
+saved meanwhile is kept and both return after a reload (purchase recorded once); a failed transaction sends nothing; no resend
+during a discard; a remounted form shows the adopted entry. Mutation checks: non-atomic journal 6 failures, send before commit
+6, no discarding phase 1, fields not keyed 6; restored 59/59.
+
+**Two windows in a real browser** (built-in Chromium, fresh synthetic demo home, 127.0.0.1:8778, real IndexedDB): window A held
+a read-write transaction for 6 s; B's purchase and A's deposit both waited ("Keeping a recovery copy…", nothing sent at 99 ms,
+extra submits ignored); A's request left at 6021 ms after its transaction (done 6005 ms); the record held both copies; answers
+withheld, reloads, resends: purchase recorded once under its original id, deposit "already recorded", A's resends both "already
+recorded", record deleted; ledger recount 1 purchase (10 shares), 1 deposit, 2 submission records.
+
+**Second short review of the final version** (sonnet `code-reviewer`, read only, about 102k tokens and 15 tool uses as
+reported by the harness): APPROVE, no CRITICAL or HIGH; it ran the three test files (59/59) and a non-atomic probe, which
+lost an entry where the real journal kept both. MEDIUM, fixed with a regression that failed first: a failed move of a
+411a8ff copy was reported as an empty, usable journal (fail-open); the journal is now unavailable (new entries paused) until
+the copy has been moved. LOW: the old key is now removed only if it is unchanged since it was read (regression that failed
+first); a connection the browser closes is opened again on the next use, and opening and reading the database have the
+same 10 s limit as updates (by reading; jsdom has no IndexedDB); no unit test exercises the IndexedDB adapter itself (stated
+below).
+
+**Verification** (this session's own runs on the final tree; counts from JUnit/Vitest output):
+- Full Python suite, uv CPython 3.12.14, locked dependencies: 958 collected, **956 passed, 0 failed, 0 errors, 2
+  skipped**, 563 s. Skips: the SPA-wrapper test (no `arch` here) and `test_symlinked_home_is_refused` (no symlink privilege
+  on this PC; unverified, no setting changed). No Python code changed in this repair.
+- The SPA-wrapper test in the project `.venv` (CPython 3.11.16, arch 8.0.0): 1 passed.
+- Interface: `npm run typecheck` exit 0; Vitest 13 files, 116 passed; `npm run build` exit 0 (existing chunk-size warnings).
+
+Not established: an Explorer/Edge/Firefox run (only Chromium was exercised); the IndexedDB adapter itself is exercised by the
+browser run, while the unit tests use an in-memory store with the same transactional contract. Software checks only;
+investment validation remains NOT VALIDATED.
