@@ -106,4 +106,12 @@ Setup: two tabs of the desktop app's built-in browser (Chromium) on 127.0.0.1:87
    - the journal record was deleted.
 8. Recount with the ledger code: **1 purchase event (10 FXB shares), 1 deposit event, 2 submission records.**
 
+**What this run shows, and what it does not** (scope corrected after the review of `63183a8`). The deposit is a lost-response
+recovery: it committed on its first send and only its answer was withheld. The purchase is not: its first send was refused
+by the server's own single-writer lock (nothing was saved), and it was recorded on the resend after the reload. So this run
+demonstrates the cross-window serialisation, lost-response recovery for the deposit, and recovery of a refused purchase.
+A purchase that commits and loses only its successful response was demonstrated separately, on the code of the next
+repair: `docs/evidence/repairs_63183a8/purchase_lost_response_browser.json` (1 purchase event, 10 shares, resent under its
+original id).
+
 Counts of the final checks: `verification.json`.

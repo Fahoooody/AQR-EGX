@@ -1,0 +1,47 @@
+{
+  "date_cairo": "2026-10-08",
+  "base_commit": "63183a8f3e57f04b8b4ef29b3f0b33b088651b05",
+  "tree": "the repaired working tree (the commit that adds this file)",
+  "python_full_suite": {
+    "interpreter": "uv CPython 3.12.14 (C:\\Users\\mofah\\AppData\\Local\\egx-py312)",
+    "command": "python -m pytest -p no:cacheprovider -q -rs --junitxml=<scratchpad>\\full_suite_63183a8.xml",
+    "collected": 970,
+    "passed": 968,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 2,
+    "seconds": 981.777,
+    "skipped_cases": [
+      {
+        "name": "test_spa_wrapper_detects_clearly_better_model",
+        "classname": "tests.unit.test_stats_resampling_and_selection",
+        "reason": "could not import 'arch': No module named 'arch'"
+      },
+      {
+        "name": "test_symlinked_home_is_refused",
+        "classname": "tests.unit.test_throwaway_home",
+        "reason": "cannot create a symlink here: [WinError 1314] A required privilege is not held by the client: 'C:\\\\Users\\\\mofah\\\\AppData\\\\Local\\\\Temp\\\\egxlab_pilot-report_yqv6n"
+      }
+    ],
+    "junit_sha256": "03a0175f0112a361ff24958b14b149dc024969f05d97ceea24c4e043709ef0e6"
+  },
+  "spa_wrapper_in_research_env": {
+    "interpreter": ".venv CPython 3.11.16 with arch 8.0.0",
+    "result": "1 passed"
+  },
+  "symlink_test": "not verified: this Windows PC does not grant the symlink privilege; no setting was changed",
+  "frontend": {
+    "vitest": "15 files, 123 passed",
+    "typecheck": "npm run typecheck: exit 0",
+    "build": "npm run build: exit 0"
+  },
+  "mutation_checks": {
+    "M1_reverted": "1 of the 4 audit-scenario migration cases failed",
+    "M2_reverted": "2 of 4 failed",
+    "restored": "4 passed",
+    "D1_guard_depends_on_search_accounting_again": "5 of 22 D1 and campaign cases failed",
+    "D1_restored": "22 passed"
+  },
+  "native_browser": "purchase_lost_response_browser.json: committed purchase, successful answer withheld, actual reload, resent under its original id: 1 purchase event, 10 shares",
+  "not_investment_validation": "software checks only"
+}

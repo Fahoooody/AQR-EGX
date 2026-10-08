@@ -28,7 +28,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, useSyncExternalStore, type FormEvent } from "react";
 import { api, ApiError, newSubmissionId } from "./api";
 import {
-  addPending, clearUnreadable, type EntryKind, loadJournal, type PendingEntry, removePending, type Scope,
+  addPending, clearUnreadable, type EntryKind, type Journal, loadJournal, type PendingEntry, removePending, type Scope,
 } from "./pendingJournal";
 import type { TLedger } from "./schemas";
 import { Note } from "./ui";
@@ -52,15 +52,18 @@ type Sent = { sid: string; body: Body };
  * the forms are shown.
  */
 type Entry = { sid: string; phase: Phase; result: Outcome; sent: Sent | null; snapshot: unknown };
-/** What this page knows about the journal: still loading, usable, or unavailable (nothing new may be sent). */
-type JournalState = { status: "loading" | "ok" | "unavailable"; unreadable: number };
+/** What this page knows about the journal: still loading (forms not shown yet), being read again (forms shown, new entries
+ *  paused), usable, or unavailable (nothing new may be sent). */
+type JournalState = { status: "loading" | "rereading" | "ok" | "unavailable"; unreadable: number };
 const STORE = new Map<string, Entry>();
 const JOURNAL = new Map<string, JournalState>();
-/** Submissions the server has answered for in this page (they may still be listed if removing them from storage failed). */
+/** Submissions settled in this page: answered by the server, or discarded by the owner. They may still be listed in the
+ *  journal (if removing them failed) or in a journal read that began before they were settled; they are never restored. */
 const ANSWERED = new Set<string>();
 const LISTENERS = new Set<() => void>();
 const NO_ENTRY: Entry = { sid: "", phase: "editing", result: null, sent: null, snapshot: undefined };
 const LOADING: JournalState = { status: "loading", unreadable: 0 };
+const REREADING: JournalState = { status: "rereading", unreadable: 0 };
 const UNAVAILABLE: JournalState = { status: "unavailable", unreadable: 0 };
 const key = (s: Scope, kind: string) => `${s.homeId}|${kind}`;
 const notify = () => LISTENERS.forEach((l) => l());
@@ -85,22 +88,33 @@ function pending(p: PendingEntry, message: string): Entry {
   return { sid: p.sid, phase: "unknown", sent: { sid: p.sid, body: p.body }, snapshot: p.snapshot,
     result: { ok: false, effect: "", message } };
 }
-/** Start reading the home's journal once per page; the forms are shown when it has been read. */
+/** What was read from the journal becomes this page's state: restored entries (an entry under way here stays as it is), and
+ *  the journal's status exactly as read. */
+function apply(scope: Scope, loaded: Journal) {
+  if (loaded.status === "ok") {
+    for (const p of loaded.entries) {
+      if (ANSWERED.has(p.sid)) continue;                       // settled here meanwhile: a read older than that
+      const k = key(scope, p.kind);
+      const cur = STORE.get(k);
+      if (!cur || cur.phase === "editing") STORE.set(k, pending(p, RESTORED));
+    }
+  }
+  JOURNAL.set(scope.homeId, loaded.status === "ok" ? { status: "ok", unreadable: loaded.unreadable } : UNAVAILABLE);
+  notify();
+}
+/** Read the home's journal again (moving a 411a8ff copy first). The forms stay as they are, with new entries paused, until
+ *  it has been read; a restored entry then replaces an entry not yet sent (its new submission id rebuilds the form). */
+function reload(scope: Scope) {
+  JOURNAL.set(scope.homeId, REREADING);
+  notify();
+  void loadJournal(scope).then((loaded) => apply(scope, loaded));
+}
+/** Start reading the home's journal once per page. */
 function hydrate(scope: Scope): JournalState {
   const known = JOURNAL.get(scope.homeId);
   if (known) return known;
   JOURNAL.set(scope.homeId, LOADING);
-  void loadJournal(scope).then((loaded) => {
-    if (loaded.status === "ok") {
-      for (const p of loaded.entries) {
-        const k = key(scope, p.kind);
-        const cur = STORE.get(k);
-        if (!cur || cur.phase === "editing") STORE.set(k, pending(p, RESTORED));   // an entry under way here stays as it is
-      }
-    }
-    JOURNAL.set(scope.homeId, loaded.status === "ok" ? { status: "ok", unreadable: loaded.unreadable } : UNAVAILABLE);
-    notify();
-  });
+  void loadJournal(scope).then((loaded) => apply(scope, loaded));
   return LOADING;
 }
 function read(scope: Scope, kind: string): Entry {
@@ -139,6 +153,7 @@ export function useEntryAction(kind: EntryKind) {
     const cur = read(scope, kind);
     if (cur.phase === "preparing" || cur.phase === "sending" || cur.phase === "discarding") return;   // one click, one send
     if (cur.phase === "unknown" && cur.sent) { send(scope, cur.sent, cur.snapshot, true); return; }
+    if (journal.status === "rereading") return;                // new entries wait until the journal has been read again
     if (journal.status !== "ok") {
       write(scope, kind, { result: { ok: false, effect: "", message: NOT_KEPT.unavailable } });
       return;
@@ -199,14 +214,15 @@ export function useEntryAction(kind: EntryKind) {
         + "browser's site storage is not available. It is still unresolved." } });
       return false;
     }
+    ANSWERED.add(cur.sid);                                    // settled by the owner: never restored by an older read
     if (read(scope, kind).sid === cur.sid) { STORE.set(key(scope, kind), blankEntry()); notify(); }
     return true;
   };
   const clearUnreadableData = () => {
     if (!scope) return;
-    void clearUnreadable(scope).then((ok) => {
-      if (ok) { JOURNAL.set(scope.homeId, { status: "ok", unreadable: 0 }); notify(); }
-    });
+    // after the clear the journal is read again (a readable 411a8ff copy is moved and restored with its original id); new
+    // entries stay paused until then, and whatever that read finds, unavailable or unreadable, still holds (audit C1-M2)
+    void clearUnreadable(scope).then((ok) => { if (ok) reload(scope); });
   };
   /** True while the values belong to a submission that was sent (or is being sent): shown, but not editable. */
   const locked = e.phase !== "editing" && e.phase !== "refused";
@@ -253,9 +269,10 @@ function Result({ r }: { r: Outcome }) {
 function RecoveryNotice({ a }: { a: Action }) {
   if (a.journal.status === "unavailable") {
     return (
-      <Note tone="warn">This browser cannot keep a recovery copy of an entry here (its site storage, IndexedDB, is blocked or
-        unavailable), so entries are not sent from this page: after a lost response and a reload, the entry could not be
-        finished safely. Allow site data for this address, or use a current version of Edge, Chrome or Firefox.</Note>
+      <Note tone="warn">This browser cannot keep a recovery copy of an entry here, or could not read one it kept earlier (its site
+        storage is blocked or unavailable), so entries are not sent from this page: after a lost response and a reload, the
+        entry could not be finished safely. Allow site data for this address and reload the page, or use a current version of
+        Edge, Chrome or Firefox.</Note>
     );
   }
   if (a.journal.unreadable > 0) {

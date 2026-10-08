@@ -91,5 +91,6 @@
     "ledger_events_total": 9
   },
   "finding_reproduced": false,
-  "superseded_run": "an earlier run the same day exercised a first, lock-based version (Web Locks with localStorage), which was replaced before the commit after the independent review; it is not evidence for the committed code"
+  "superseded_run": "an earlier run the same day exercised a first, lock-based version (Web Locks with localStorage), which was replaced before the commit after the independent review; it is not evidence for the committed code",
+  "what_this_run_shows": "cross-window serialisation of journal updates; lost-response recovery for the DEPOSIT (committed on its first send, answer withheld); recovery of the PURCHASE after its first send was refused by the server's single-writer lock (nothing saved; recorded on the resend after the reload). It is not a committed-purchase lost-response case; that case is docs/evidence/repairs_63183a8/purchase_lost_response_browser.json (scope corrected after the review of 63183a8)"
 }

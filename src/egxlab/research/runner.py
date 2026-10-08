@@ -473,11 +473,14 @@ def run_hypothesis(store_ro: Store, writer: Store, hypothesis: C.Hypothesis, *, 
             raise ValueError("search_accounting.extra_trials must be >= 0")
         trial_sr += [float(x) for x in sa.get("trial_sharpes", []) if x is not None and math.isfinite(float(x))]
         n_search = n_trials + extra
-        var_sr = float(np.var(trial_sr, ddof=1)) if len(trial_sr) > 1 else 0.0
+        # the spread of trial Sharpes needs at least two valid ones; with fewer it is UNAVAILABLE (None), which is not the
+        # same as an estimated zero, and no value is invented for it
+        var_ok = len(trial_sr) > 1
+        var_sr = float(np.var(trial_sr, ddof=1)) if var_ok else None
         clean = oos[~np.isnan(oos)]
-        if m["sharpe"] is not None and sa and len(trial_sr) < 2:
-            # fewer than two trial Sharpes: the deflation cannot be estimated, so it is withheld (and the gate fails)
-            # rather than silently reduced to an undeflated probability
+        if m["sharpe"] is not None and not var_ok:
+            # fewer than two trial Sharpes, with or without search accounting: the deflation cannot be estimated, so it
+            # is withheld (and the gate fails) rather than silently reduced to an undeflated probability
             m.update(dsr=None, dsr_unavailable_few_trials=1.0)
         elif m["sharpe"] is not None:
             d = ST.deflated_sharpe_ratio(m["sharpe"], len(clean), n_search, var_sr, float(sps.skew(clean)),
@@ -485,7 +488,8 @@ def run_hypothesis(store_ro: Store, writer: Store, hypothesis: C.Hypothesis, *, 
             m.update(dsr=d.dsr, dsr_sr0=d.sr0, oos_skew=d.skew, oos_kurtosis=d.kurtosis)
         else:
             m["dsr"] = None
-        m.update(n_trials_family=n_trials, n_trials_search=n_search, var_trial_sharpes=var_sr, n_trial_sharpes=len(trial_sr))
+        m.update(n_trials_family=n_trials, n_trials_search=n_search, var_trial_sharpes=var_sr,
+                 var_trial_sharpes_unavailable=float(not var_ok), n_trial_sharpes=len(trial_sr))
         # cost stress: re-run the selected variants with scaled cost rules
         stress = {g: simulate_variant(ctx, runs[g].params, research_end, float(cfg["cost_stress"])) for g in set(oos_sel)}
         s_oos = pick("ret", stress)

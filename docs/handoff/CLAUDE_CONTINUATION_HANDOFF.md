@@ -105,6 +105,10 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
 
 ## 4. Latest verification
 
+- **Repairs after Codex's review of `63183a8` (C1-M1, C1-M2, D1; 2026-10-08).** Full suite (uv CPython 3.12.14,
+  JUnit-recounted): 970 collected, 968 passed, 0 failed, 2 skipped (no `arch`; no symlink privilege). SPA wrapper in
+  `.venv`: 1 passed. Interface: Vitest 15 files, 123 passed; typecheck and build pass. Each finding reproduced first and covered by regressions;
+  committed-purchase lost-response case shown in Chromium: `docs/evidence/repairs_63183a8/`. Software checks only.
 - **C1 repair after Codex's review of `411a8ff` (2026-10-08).** Full suite (uv CPython 3.12.14, JUnit-recounted): 958 collected,
   956 passed, 0 failed, 2 skipped (no `arch`; no symlink privilege). SPA wrapper in `.venv`: 1 passed. Interface: Vitest 13 files, 116 passed;
   typecheck and build pass. Forced interleavings, mutation checks and a two-tab Chromium run against real IndexedDB:

@@ -182,8 +182,10 @@ const store = () => chosen ?? indexedDbStore;
 /** Move a copy kept by 411a8ff in localStorage into the store (in one transaction), then remove the old key. Its entries are
  *  added unless the same submission is already there; a copy that cannot be read becomes unreadable data, never replayed. */
 async function moveLegacy(scope: Scope): Promise<void> {
-  let text: string | null;
-  try { text = window.localStorage.getItem(legacyJournalKey(scope)); } catch { return; }
+  // Only a positive "there is no old copy" (null) lets the journal be used without one. A failed read proves nothing: the
+  // copy may hold an unresolved entry, so the failure is passed on and the journal is unavailable (audit C1-M1); the
+  // copy stays where it is and is moved on a later load, once it can be read.
+  const text = window.localStorage.getItem(legacyJournalKey(scope));
   if (text === null) return;
   let legacy: unknown[];
   try {

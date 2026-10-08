@@ -1162,7 +1162,7 @@ during a discard; a remounted form shows the adopted entry. Mutation checks: non
 a read-write transaction for 6 s; B's purchase and A's deposit both waited ("Keeping a recovery copy…", nothing sent at 99 ms,
 extra submits ignored); A's request left at 6021 ms after its transaction (done 6005 ms); the record held both copies; answers
 withheld, reloads, resends: purchase recorded once under its original id, deposit "already recorded", A's resends both "already
-recorded", record deleted; ledger recount 1 purchase (10 shares), 1 deposit, 2 submission records.
+recorded", record deleted; ledger recount 1 purchase (10 shares), 1 deposit, 2 submission records. (Scope corrected after the review of 63183a8: the deposit was a lost-response recovery; the purchase's first send had been refused by the server's single-writer lock and was recorded on the resend. A committed-purchase lost-response case is in `docs/evidence/repairs_63183a8/`.)
 
 **Second short review of the final version** (sonnet `code-reviewer`, read only, about 102k tokens and 15 tool uses as
 reported by the harness): APPROVE, no CRITICAL or HIGH; it ran the three test files (59/59) and a non-atomic probe, which
@@ -1183,3 +1183,46 @@ below).
 Not established: an Explorer/Edge/Firefox run (only Chromium was exercised); the IndexedDB adapter itself is exercised by the
 browser run, while the unit tests use an in-memory store with the same transactional contract. Software checks only;
 investment validation remains NOT VALIDATED.
+
+## 2026-10-08: repairs after the review of 63183a8 (C1-M1, C1-M2, D1; lead: Claude Code desktop, Opus; 1 sonnet worker, 1 sonnet reviewer)
+
+Review: `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\claude_c1_review_63183a8_20261008` (read only). Codex confirmed the C1
+race repair (native IndexedDB cases pass) and reported two migration paths that still failed open, the statistical defect D1,
+and a scope correction for the two-window browser evidence. Each finding was reproduced as a failing regression first (the
+audit's scenarios). Evidence: `docs/evidence/repairs_63183a8/`.
+
+| # | Finding | Fix | Owner |
+|---|---|---|---|
+| C1-M1 (P2) | A failed read of the 411a8ff localStorage copy was swallowed, so the journal looked empty and usable and a fresh submission id was accepted | only a positive "no old copy" (null) lets the journal be used; a failed read makes the journal unavailable (new entries paused), the old copy stays and is moved with its original id on a later load | lead |
+| C1-M2 (P2) | After "clear unreadable data" the page was set to ok/0 without reading anything, stranding a readable old copy | the journal is read again after the clear (forms stay, new entries paused meanwhile); the status is taken exactly as read; a restored entry replaces an unsent one and the keyed form rebuilds from its payload | lead |
+| D1 (P1) | The fewer-than-two-trial-Sharpes guard applied only with `search_accounting`; direct runs reported an undeflated PSR as DSR with an unmeasurable variance written as 0.0 | the guard applies always; `var_trial_sharpes` None plus `var_trial_sharpes_unavailable` 1.0 when not estimable (an estimated 0 keeps its value, flag 0); DSR withheld and its gate fails; trial counting, research-end filtering, holdout, other gates and the 0.90 threshold unchanged | sonnet worker (test-first); checked by the lead |
+| evidence (P3) | The two-window browser run was described as lost-response recovery although its purchase was first refused | wording corrected (deposit: lost response; purchase: refused, then recorded); a committed-purchase lost-response case demonstrated in Chromium on the final code | lead |
+
+**Regressions.** `web/src/entryForms.migration.test.tsx` (6 cases; the first four from the audit's `auditMigration.test.tsx`): an unreadable old
+copy sends nothing (0 calls; the audit saw 1) and after access returns and a reload the old purchase is resent under its
+original id, recorded once; positive control: an absent old copy keeps the journal usable; after clearing corrupt IndexedDB
+data no new purchase is offered (0 calls; the audit saw 1) and the old purchase is finished under its original id; a move
+that fails after the clear keeps entries paused; while the re-read waits nothing is sent (even by a programmatic submit) and typed values are kept; a re-read that finds unreadable data keeps entries paused until that is cleared too. `web/src/entryForms.reread.test.tsx` (1 case, failed first): a re-read that began before an entry was discarded in this page does not bring it back (entries answered or discarded in this page are never restored). Reverting M1 fails 1 of the first 4 cases, reverting M2 fails 2 (restored 4/4). While
+re-reading, the forms stay mounted so values already typed are not lost (an existing case showed that unmounting them would).
+`tests/invariants/test_dsr_insufficient_trials.py` (12 cases, all failing first, the plain path with the audit's exact value
+0.8149586628066757): absent, empty and populated accounting with one variant, failed variants and failed earlier attempts,
+positive controls with two trial Sharpes and an estimated zero variance, a spy proving no deflation with an invented variance,
+and the campaign path; each checks the stored gate and a re-evaluation. The lead's own reversal of the guard failed 5 of 22
+cases (restored 22/22). Consumers of the metrics (UI, findings, evidence allowlist, memory, loop, registry, workflow, CLI)
+already treat None as not available; none changed.
+
+**Native browser case** (built-in Chromium, fresh synthetic demo home, 127.0.0.1:8778): a purchase committed (withheld answer
+"Recorded BUY fill: own:fill:7c068fc3…"), only its successful answer withheld; after an actual reload it was resent under its
+original id `f8000779…` and answered "Already recorded (same submission) … Nothing was duplicated"; ledger recount 1 purchase
+event, 10 shares, 1 submission record (`purchase_lost_response_browser.json`).
+
+**Independent final review** (sonnet `code-reviewer`, read only). About 114k tokens and 34 tool uses as reported by the harness. APPROVE, no CRITICAL, HIGH or MEDIUM; it ran the four entry test files (65/65), the typecheck and the three DSR/review/trials files (27/27). LOW findings, all handled before the final checks: a stale comment removed; a re-read that began before an entry was answered or discarded could bring it back (no duplicate, since a resend is idempotent), now filtered with a regression that failed first; two untested properties of the re-read (no send while it waits; unreadable data found by it keeps entries paused) now pinned; the evidence README's missing log entry and verification file added by this entry; the browser evidence's wording about the code it ran on made exact. Noted, not changed: trials stored before this fix with fewer than two trial Sharpes keep their undeflated DSR value (records are not rewritten; the gate result stored with them is unchanged).
+
+**Verification** (this session's own runs on the final tree; counts from JUnit/Vitest output):
+- Full Python suite, uv CPython 3.12.14, locked dependencies: 970 collected, **968 passed, 0 failed, 0 errors, 2
+  skipped**, 982 s. Skips: the SPA-wrapper test (no `arch` here) and `test_symlinked_home_is_refused` (no symlink privilege
+  on this PC; unverified, no setting changed).
+- The SPA-wrapper test in the project `.venv` (CPython 3.11.16, arch 8.0.0): 1 passed.
+- Interface: `npm run typecheck` exit 0; Vitest 15 files, 123 passed; `npm run build` exit 0 (existing chunk-size warnings).
+
+Software checks only; investment validation remains NOT VALIDATED.

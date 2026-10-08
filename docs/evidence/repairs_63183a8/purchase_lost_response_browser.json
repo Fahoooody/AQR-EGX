@@ -1,0 +1,86 @@
+{
+  "date_cairo": "2026-10-08",
+  "base_commit": "63183a8f3e57f04b8b4ef29b3f0b33b088651b05",
+  "code": "this repair's working tree at the time of the run (IndexedDB journal with the C1-M1/C1-M2 repairs); committed with this file except two later final-review follow-ups to the re-read after a clear, which this case does not use",
+  "synthetic_only": true,
+  "case": "a purchase that definitely commits on the server, only its SUCCESSFUL response withheld from the page, then an actual page reload and the restored entry sent again",
+  "home": "a fresh demo home built for this check (demo.build, replay 3) in the session scratchpad; not the owner's home",
+  "home_id": "7f6cdfab4dbd46d95b9118c9de4273ca",
+  "server": "scripts\\egx_app.cmd -Mode demo -HomeDir <scratchpad>\\apphome_c3 -Port 8778 -NoBrowser (127.0.0.1 only)",
+  "browser": "one tab of the Claude desktop app's built-in browser (Chromium), http://127.0.0.1:8778/?ui=simple&view=portfolio",
+  "method": "a test-only wrapper around window.fetch passed the record-fill request to the server, read its answer, and only when the server answered 200 with ok=true kept that answer from the page (raising a network error instead); no other window, no concurrent writer",
+  "baseline": {
+    "ledger_events": 7,
+    "fxb_events": 0
+  },
+  "first_send": {
+    "request": {
+      "side": "BUY",
+      "security_id": "DEMO-FXB",
+      "trade_date": "2025-08-18",
+      "quantity": "10",
+      "price": "5",
+      "fees": "2",
+      "settlement_date": null,
+      "note": "",
+      "submission_id": "f800077994c629b83a2194645381c9c9"
+    },
+    "server_status": 200,
+    "server_answer_withheld": "Recorded BUY fill: own:fill:7c068fc3b90e6a97f47c3011",
+    "ledger_after": "the purchase own:fill:7c068fc3b90e6a97f47c3011 was listed (committed)",
+    "page": "outcome is unknown; buttons: Send again (safe), Discard it…",
+    "journal_record": [
+      {
+        "kind": "record-fill",
+        "sid": "f800077994c629b83a2194645381c9c9",
+        "body": {
+          "side": "BUY",
+          "security_id": "DEMO-FXB",
+          "trade_date": "2025-08-18",
+          "quantity": "10",
+          "price": "5",
+          "fees": "2",
+          "settlement_date": null,
+          "note": ""
+        }
+      }
+    ]
+  },
+  "after_actual_reload": {
+    "how": "location.reload(); the test wrapper was gone (fresh page)",
+    "restored": {
+      "values": [
+        "DEMO-FXB",
+        "10",
+        "5",
+        "2"
+      ],
+      "locked": true,
+      "status": "This entry was being sent when the page was closed or reloaded, so its outcome is not known…"
+    },
+    "resent": {
+      "side": "BUY",
+      "security_id": "DEMO-FXB",
+      "trade_date": "2025-08-18",
+      "quantity": "10",
+      "price": "5",
+      "fees": "2",
+      "settlement_date": null,
+      "note": "",
+      "submission_id": "f800077994c629b83a2194645381c9c9"
+    },
+    "resent_equals_first_request": true,
+    "answer": "Already recorded (same submission): own:fill:7c068fc3b90e6a97f47c3011. Nothing was duplicated.",
+    "journal_record": null,
+    "ledger_events": 8
+  },
+  "recount_with_ledger_code": {
+    "owner_events": [
+      "own:fill:7c068fc3b90e6a97f47c3011"
+    ],
+    "fxb_shares": "10",
+    "owner_submissions": 1,
+    "ledger_events_total": 8
+  },
+  "finding_reproduced": false
+}
