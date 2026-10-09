@@ -40,7 +40,7 @@ note `docs/handoff/history/WIP_2026-10-06.md`. Where they disagree with this fil
 | Validation controls (2026-10-08) | `forward-evidence/1` (prospective eligibility; workflow NOT IMPLEMENTED); `selection-provenance/1` (REAL final periods need a clean selection record); `evidence-binding/1` (approval only for a FIXED_CANDIDATE bound to its stored trial; the daily lane refuses what it cannot run exactly as evaluated) | `research/{prospective,provenance,strategy_binding}.py`, tests `test_forward_evidence_contract.py`, `test_selection_provenance.py`, `test_strategy_evidence_binding.py`; evidence `docs/evidence/validation_controls_2026-10-08/` |
 | Audit repairs of `df22f11` (2026-10-09) | F1 quote identity per capture (`quote-derivation/1`; repeated raw pages kept and noted); F2 issuance checked against the freeze, malformed times/flags withheld; F3/F4 corrections cannot erase a model exposure, inverted intervals rejected or UNKNOWN; F5 `confirmation/1`: a REAL selection is PROMOTION_CANDIDATE only with ESTABLISHED selection provenance, including the proposing campaign's own statement, data access and model knowledge (`workflow.repromote` after the owner records it, for a RESEARCH_CANDIDATE whose packet is the family's latest); F6 `net_mean_2x_cost` means exactly 2x; F7 exact supporting variant trials; an unestablished target session withholds forward evidence | `staging/{collection,core}.py`, `research/{prospective,provenance,strategy_binding,workflow,runner,registry}.py`; evidence `docs/evidence/audit_repairs_df22f11/` |
 | Follow-up repairs of the audit of `d31b812` (2026-10-09, later) | R1 `search-freshness/1`: a later family trial makes a packet stale on every route (approval, re-promotion, API listing, result recording, daily use); R2 a result is recorded only for its own current evaluation, and a decided hypothesis (status, or an approval in force or retired) is re-evaluated only with an explicit requeue (`--requeue-reason`); R3 supporting trials share rule ids, universe and `context-manifest/1`; R4 integral fold indices only; R5 correction previews join the stored chain | `research/{strategy_binding,workflow,runner,provenance}.py`, `cli.py`, `ui/views/research.py`; evidence `docs/evidence/audit_repairs_d31b812/` |
-| Continuous portfolio replay | Specified, NOT IMPLEMENTED (next coding milestone); section 4a (corporate-action boundaries, audit F8) added 2026-10-09; confirmed cash dividends are not order events (Example F) since the audit of `d31b812` | `docs/decisions/DR-009-continuous-portfolio-replay.md` |
+| Continuous portfolio replay and `daily-lane/2` (2026-10-09, latest) | IMPLEMENTED and TESTED on synthetic data:<br>• the shared execution definition, the continuous replay with point-in-time selection, base and 2x stress, and corporate-action boundaries;<br>• the runner's opt-in `continuous: true` stage and the continuous evidence unit (ADAPTIVE_POLICY is never approvable);<br>• `daily-lane/2`, the paper account and proposal for a continuous FIXED_CANDIDATE, with the scoped deployment check and no risk overlay.<br>No approval exists and nothing ran on REAL data. DR-009 section 13 lists the resolved contradictions and the limits | `execution/definition.py`, `research/continuous.py`, `research/{runner,strategy_binding,workflow}.py`, `pipeline.py`; evidence `docs/evidence/dr009_continuous_replay/` |
 | Owner fee profile | Default everywhere. Per-security round trip at the proposed or held size; no size, no net. A USD-quoted line gets `FEES_NOT_MODELED` | `execution/fees.py`, `config/fee_profiles.json`, `tests/invariants/test_fee_profiles.py` |
 | Optional broker-schedule profile | Mandatory-component gate. IPF = risk_insurance alias. Broker and plan come from settings. The report check uses the settings-derived per-security contexts, so a complete VERIFIED schedule with broker and plan set shows fees as known | `execution/rules.py`, `tests/unit/test_fee_schedule_gates.py`, `test_broker_schedule_profile_uses_owner_settings_in_the_report_check` |
 | Admission tooling | Permissions registry (all UNDECIDED); calendar status derived from every row; LIVE-only `calendar-confirm` | `staging/admission_evidence.py` |
@@ -129,6 +129,11 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
 
 ## 4. Latest verification
 
+- **DR-009 continuous portfolio replay and `daily-lane/2` (2026-10-09, latest; final tree).**
+  - Full backend suite (CPython 3.12.14, JUnit-recounted): 1141 collected, 1139 passed, 0 failed, 2 skipped (no `arch`; no symlink privilege).
+  - DR-009 tests: 52 passed. Legacy research path identical to the committed runner: 13 of 13. Reversal checks: 29 of 29 caught (the unmutated copy passes).
+  - One read-only review (requested as Opus; harness-reported 361,703 tokens, 68 tool uses, about 25 minutes): 1 HIGH, 4 MEDIUM, 8 LOW, 3 INFO. All are repaired except L5 and I1, which are documented.
+  - Evidence: `docs/evidence/dr009_continuous_replay/`. Software checks only.
 - **Follow-up repairs of the audit of `d31b812` (2026-10-09, later; final tree).** Full backend suite (CPython 3.12.14,
   JUnit-recounted): 1089 collected, 1087 passed, 0 failed, 2 skipped (no `arch`; no symlink privilege). The audit's own
   7 checks, from unchanged copies: 6 failed / 1 passed on a `git archive` of `d31b812`, 7 passed on the final tree; the
@@ -227,9 +232,19 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
 ## 5. Open items, in order
 
 00. **Validation controls follow-ups (2026-10-08; updated 2026-10-09 after the repairs of the audit of `df22f11`).**
-   - **Next coding milestone: DR-009.** Continuous portfolio replay plus one shared strategy-execution definition for the
-     runner and the daily lane. Until then `daily-lane/1` refuses every runner-evaluated strategy (liquidity filter,
-     sizing, rebalance and fill differences); only the labelled DEMO demonstration runs in demo mode.
+   - **DR-009 is implemented (2026-10-09).**
+     - A continuous FIXED_CANDIDATE can now be evaluated (`continuous: true`) and, after an owner approval, run by
+       `daily-lane/2`. Every legacy runner-evaluated strategy stays refused by `daily-lane/1`.
+     - **Next single milestone:** a first REAL continuous evaluation of one pre-registered fixed candidate on the
+       admitted close-only data, run as a research result (no approval).
+     - Before that evaluation can mean anything, the corporate actions it would cross must be VERIFIED (unverified
+       ones withhold the book), and at least one other candidate must exist on the same basis (D1).
+     - Known limits are in DR-009 section 13:
+       - decision windows use the evaluation calendar (L5);
+       - a daily run issued before 23:59:59 Cairo decides on less data (I1);
+       - a paper account stopped by `PAPER_HISTORY_CHANGED` is restarted only through a new approval.
+     - The Codebase Memory MCP download (v0.11.0, 39,858,881 bytes, sha256 recorded in `docs/DEVTOOLS.md`) waits for
+       the owner's confirmation.
    - **Prospective workflow NOT IMPLEMENTED.** Nothing links a stored forecast to a frozen process, and the daily lane
      does not set `target_session`, so real forecasts are WITHHELD under `forward-evidence/1`.
    - **REAL selections need a selection-provenance record** (`research.provenance.record`) before a final period can be
@@ -255,8 +270,9 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
      its writer transaction (the daily lane re-checks); a retired approval's packet can be approved again if still
      fresh; `repromote` has no CLI/API caller; the context manifest is compared within a run, not recomputed at
      approval, and selections recorded before it compare declared identities only.
-   - The binding re-derives from stored records but is not a signature (a writer could forge consistent records), and
-     `search_accounting.trial_sharpes` can still satisfy D1 with caller-supplied Sharpes (DR-009 section 12).
+   - The binding re-derives from stored records but is not a signature (a writer could forge consistent records). For
+     legacy selections `search_accounting.trial_sharpes` can still satisfy D1 with caller-supplied Sharpes (DR-009
+     section 12); continuous evidence uses only stored candidate trials, and approval recomputes their spread.
 
 0. **Browser interface and terminal follow-ups (updated 2026-10-08).**
    - Closed: a SELL beyond the recorded holding is refused (`e4ca2c7`); the seven findings of Codex's audit of `ad23e9f`

@@ -35,6 +35,7 @@ from egxlab.agents.roles import analyse_news, write_narrative
 from egxlab.config import Settings
 from egxlab.contracts import canonical_json, content_hash, utcnow
 from egxlab.db.store import Store
+from egxlab.execution import definition as DEF
 from egxlab.execution.fees import cost_model_for, round_trip
 from egxlab.execution.rules import LAB_SCOPE, RuleBook, TradeContext, UnknownRule
 from egxlab.features.baseline import baseline_feature_set
@@ -157,15 +158,26 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
     # an approved strategy is used only when its stored evidence supports this exact strategy and the daily lane runs it
     # exactly as evaluated (research.strategy_binding); otherwise it is refused with its reasons, never run on defaults
     strategy_problems: list[str] = []
+    lane2: dict[str, Any] | None = None          # daily-lane/2: the approval's evaluated execution definition (DR-009)
     if approval is not None:
         from egxlab.research import strategy_binding as SB
         try:
-            strategy_problems = SB.daily_use_problems(store, approval, mode=mode, cost_profile=settings.cost_profile)
+            # the scoped deployment context a daily-lane/2 definition is compared with: this lane's data origin, cost
+            # profile, broker and plan, and the market rules in force on the decision date (never today's whole database)
+            deployment = dict(origin=origin, cost_profile=settings.cost_profile, broker=settings.broker,
+                              plan=settings.broker_plan, rulebook=rulebook_for(store, mode), on_date=as_of)
+            strategy_problems = SB.daily_use_problems(store, approval, mode=mode, cost_profile=settings.cost_profile,
+                                                      deployment=deployment)
         except Exception as e:  # noqa: BLE001 - an unverifiable approval is refused, not used
             strategy_problems = [f"STRATEGY_CHECK_FAILED: {type(e).__name__}: {e}"]
         if strategy_problems:
             more = [p.split(":", 1)[0] for p in strategy_problems[1:]]
             flags.append(f"STRATEGY_REFUSED: {strategy_problems[0]}" + (f" | also: {', '.join(more)}" if more else ""))
+        else:
+            lane2 = SB.definition_of(approval.strategy_spec)
+            if lane2 is not None:
+                flags.append("RISK_OVERLAY_NOT_APPLIED: daily-lane/2 runs the evaluated execution definition, which has no "
+                             "risk overlay; the owner's risk profile is not part of the evaluated strategy")
 
     def guarded(name: str, fn, default=None):
         try:
@@ -325,6 +337,9 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
     # ---- strategy selection (approved only) -------------------------------------------------
     def select() -> list[str]:
         spec = approval.strategy_spec
+        if lane2 is not None:     # the evaluated eligibility and ranking, at the decision cutoff (recorded clock)
+            return DEF.rank(DEF.definition_inputs(store, lane2, as_of, calendar, origin=origin, cutoff=issued_at),
+                            lane2["params"])
         panels = build_panels(bars, as_of)
         score = evaluate(spec["expr"], panels).loc[as_of] if as_of in panels["close"].index else pd.Series(dtype=float)
         adv = evaluate(fs.features["adv_20"], panels).loc[as_of] if as_of in panels["close"].index else pd.Series(dtype=float)
@@ -361,7 +376,23 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
             return None
 
     proposal = None
-    if targets is not None and equity is not None:
+    paper = None
+    if lane2 is not None and targets is not None:
+        # daily-lane/2: the paper account runs the evaluated definition with the research replay's code, and the owner's
+        # proposal is that definition's decision applied to the actual book, only on a decision session
+        paper = guarded("paper", lambda: definition_paper_step(store, settings, approval, rb, settlement, calendar,
+                                                               as_of, issued_at, origin, prices, cost_model=fee_model), None)
+        stop = None if paper is None else (paper["history_changed"] or paper["refused"] or paper["withheld"] or [None])[0]
+        if stop:
+            flags.append(f"PAPER_LANE_STOPPED: {stop}")
+        if paper is not None:
+            proposal = guarded("proposal", lambda: definition_proposal(
+                store, approval, paper, book, calendar, as_of, issued_at, origin, fee_model, rb, ctx_for,
+                "prop_" + content_hash([run_id, issued_at.isoformat()])[:20], ledger_events))
+        if proposal:
+            with store.tx():
+                store.put(proposal, id_field="proposal_id")
+    elif targets is not None and equity is not None:
         proposal = guarded("proposal", lambda: capped_equal_weight(
             SizingInput(equity=equity, available_cash=avail, prices=prices, held=held, adv_shares=adv_sh, targets=targets,
                         lot=lot, cost=cost), profile, as_of=as_of,
@@ -371,8 +402,7 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
             with store.tx():
                 store.put(proposal, id_field="proposal_id")
     tgt_qty = {p.security_id: p.target_qty for p in (proposal.positions if proposal else [])}
-    paper = None
-    if approval is not None and targets is not None:
+    if approval is not None and targets is not None and lane2 is None:
         paper = guarded("paper", lambda: paper_step(store, settings, approval, rb, settlement, bars, calendar, as_of, issued_at,
                                                     targets, prices, adv_sh, profile, origin, lot, cost, context_for=ctx_for,
                                                     cost_model=fee_model), None)
@@ -715,6 +745,195 @@ def paper_step(store: Store, settings: Settings, approval: Any, rb: RuleBook, se
     return {"account": account, "equity": _f(book.equity(prices)), "cash_settled": _f(book.cash_settled),
             "positions": {k: _f(v) for k, v in book.shares.items() if v}, "fills_appended": filled,
             "rejections": rejected, "rebalanced": due, "events": len(evs)}
+
+
+def definition_account(approval: Any) -> str:
+    return "paperdef:" + content_hash(approval.approval_id)[:10]
+
+
+ACTION_EVENT_TYPES = (C.LedgerEventType.SHARE_ADJUSTMENT, C.LedgerEventType.DIVIDEND_ENTITLEMENT,
+                      C.LedgerEventType.DIVIDEND_PAYMENT)
+
+
+def definition_paper_step(store: Store, settings: Settings, approval: Any, rb: RuleBook, settlement: SettlementPolicy,
+                          calendar: list[date], as_of: date, issued_at: datetime, origin: C.Origin,
+                          prices: dict[str, Decimal], *, cost_model: Any) -> dict[str, Any]:
+    """``daily-lane/2`` (DR-009): the approval's evaluated execution definition run forward in its own paper account with
+    the research replay's code (``definition.decide`` and ``definition.replay_interval``). The account starts with the
+    evaluated initial cash at its first session and decides every ``rebalance`` sessions; each decision's orders live for
+    their interval (fee-inclusive sizing, carried remainders, corporate-action boundaries), so it follows the path
+    ``research.continuous.run_continuous`` takes for that candidate from the same first decision.
+
+    Every run re-derives the whole account from its first decision: a completed interval on the bar versions known at its
+    end's cutoff, the open one on those known now. The re-derivation must reproduce every stored event and add none on or
+    before the last stored decision; otherwise (a corporate action or a bar revision recorded late, a changed calendar)
+    the account stops with ``PAPER_HISTORY_CHANGED``, never diverging silently or raising. Fills are stored without a
+    settlement date, so the book derives it from the calendar known when it is rebuilt. A decision that fell due
+    between runs is made at its own session's cutoff, after the deployment check for that session. A withheld interval
+    stops the account with its reason. Paper only: nothing is sent to a broker."""
+    spec = approval.strategy_spec
+    body = spec["execution_definition"]
+    r = int(body["params"]["rebalance"])
+    account = definition_account(approval)
+    writer = lw.LedgerWriter(store)
+    cal = [s for s in calendar if s <= as_of]
+    actions = [a for a in store.query(C.CorporateAction) if a.origin == origin]
+    out: dict[str, Any] = {"account": account, "lane": "daily-lane/2", "definition_id": DEF.definition_id(body),
+                           "decided": [], "fills_appended": 0, "rejections": [], "cancellations": [], "withheld": [],
+                           "history_changed": [], "refused": []}
+
+    def tctx(sec: str, d: date) -> TradeContext:
+        return trade_context(store, sec, d, settings)
+
+    def stored_form(e: C.LedgerEvent) -> C.LedgerEvent:      # settlement follows the calendar known at rebuild time
+        return e.model_copy(update={"settlement_date": None}) if e.event_type in DEF.FILLS else e
+
+    stored = lw.events(store, C.Lane.PAPER, account)
+    seed = next((e for e in stored if e.event_id == f"{account}:seed"), None)
+    if seed is None:
+        if as_of not in cal:
+            raise ValueError(f"{as_of} is not a session: the definition's paper account starts on a session")
+        seed = C.LedgerEvent(event_id=f"{account}:seed", lane=C.Lane.PAPER, account_id=account,
+                             event_type=C.LedgerEventType.CASH_DEPOSIT, event_date=as_of, recorded_at=issued_at,
+                             amount=Decimal(str(spec["execution"]["initial_cash"])), origin=origin,
+                             note="paper capital: the evaluated initial cash")
+        writer.append(seed)
+        stored = [seed]
+    decs = sorted((x for x in store.query(DEF.DefinitionDecision) if x.account_id == account), key=lambda x: x.session)
+    book = BookState(settlement=settlement)
+    book.apply(seed)
+    book.advance(seed.event_date)
+    events: list[C.LedgerEvent] = [seed]
+    derived: list[C.LedgerEvent] = []
+    untradable: set[str] = set()
+
+    def decide_at(s: date) -> DEF.DefinitionDecision | None:
+        if s != as_of:      # a catch-up decision: the deployment must hold on its own session too
+            refused = DEF.deployment_problems(body, spec.get("evaluated_rules") or {}, origin=origin,
+                                              cost_profile=settings.cost_profile, broker=settings.broker,
+                                              plan=settings.broker_plan, rulebook=rb, on_date=s)
+            if refused:
+                out["refused"] = refused
+                return None
+        cut = min(issued_at, DEF.decision_cutoff(s))
+        ranked, eq, orders = DEF.decide(DEF.definition_inputs(store, body, s, calendar, origin=origin, cutoff=cut), body,
+                                        book, untradable, events)
+        dec = DEF.DefinitionDecision(decision_id="xdd_" + content_hash([account, s.isoformat()])[:20], account_id=account,
+                                     approval_id=approval.approval_id, definition_id=out["definition_id"], session=s,
+                                     cutoff=cut, interval_sessions=r, equity=eq, ranked=ranked,
+                                     orders=[DEF.order_dict(o) for o in orders], origin=origin)
+        with store.tx():
+            store.put(dec, id_field="decision_id")
+        out["decided"].append(s.isoformat())
+        return dec
+
+    def replay(dec: DEF.DefinitionDecision) -> tuple[list[date], DEF.IntervalOutcome]:
+        planned = [s for s in cal if s > dec.session][:r]          # the interval's sessions that have happened
+        cut = min(issued_at, DEF.decision_cutoff(planned[-1] if planned else dec.session))
+        ibars = bars_asof(store, cut, knowledge=body["execution"]["knowledge"], origins=[origin],
+                          start=calendar[max(0, calendar.index(dec.session) - 1)],
+                          end=planned[-1] if planned else dec.session)
+        params = DEF.replay_params(body, interval_sessions=r, account_id=account, origin=origin, recorded_at=dec.cutoff,
+                                   cost_model=cost_model, context_for=lambda sec, d=dec.session: tctx(sec, d))
+        res = DEF.replay_interval(book, events, [DEF.order_from(o) for o in dec.orders], dec.session, planned, r, ibars,
+                                  calendar, actions, rb, params, lane=C.Lane.PAPER, account_id=account, origin=origin,
+                                  trade_context=tctx, untradable=untradable, complete=len(planned) == r)
+        derived.extend(sorted(res.action_events + res.fills,
+                              key=lambda e: (e.event_date, e.event_type not in ACTION_EVENT_TYPES)))
+        return planned, res
+
+    def report(res: DEF.IntervalOutcome) -> None:            # an interval whose next decision is made in this run
+        out["rejections"] += [f"{oid}: {why}" for oid, why in res.rejections]
+        out["cancellations"] += [{k: str(v) for k, v in c.items()} for c in res.cancellations]
+
+    if not decs:
+        first = decide_at(seed.event_date)                       # the first decision is on the account's first session
+        decs = [first] if first is not None else []
+    planned, res = ([], DEF.IntervalOutcome())
+    for j, dec in enumerate(decs):                               # re-derive every stored interval
+        planned, res = replay(dec)
+        if j + 1 < len(decs) and (len(planned) < r or planned[-1] != decs[j + 1].session):
+            out["history_changed"].append(f"PAPER_HISTORY_CHANGED: the calendar no longer places the decision of "
+                                          f"{decs[j + 1].session} {r} sessions after {dec.session}")
+            break
+    if decs and not out["history_changed"]:
+        mine = {e.event_id: e for e in stored if e.event_id != seed.event_id}
+        got = {e.event_id: stored_form(e) for e in derived}
+        out["history_changed"] = [f"PAPER_HISTORY_CHANGED: stored {e.event_type.value} {eid} of {e.event_date} is "
+                                  f"{'not reproduced' if eid not in got else 'reproduced differently'}"
+                                  for eid, e in mine.items() if got.get(eid) != e]
+        out["history_changed"] += [f"PAPER_HISTORY_CHANGED: {e.event_type.value} {eid} of {e.event_date} appears on or "
+                                   f"before the stored decision of {decs[-1].session}"
+                                   for eid, e in got.items() if eid not in mine and e.event_date <= decs[-1].session]
+        if not out["history_changed"]:
+            out["fills_appended"] += writer.append_many([stored_form(e) for e in derived if e.event_id not in mine])
+            out["withheld"] = res.withheld
+            while not out["withheld"] and len(planned) == r:     # interval complete: the next decision is due
+                report(res)
+                nxt = decide_at(planned[-1])
+                if nxt is None:
+                    break
+                decs.append(nxt)
+                n = len(derived)
+                planned, res = replay(nxt)
+                out["fills_appended"] += writer.append_many([stored_form(e) for e in derived[n:]])
+                out["withheld"] = res.withheld               # never approximated: the account stops with the reason
+    book_now = rebuild(lw.events(store, C.Lane.PAPER, account), as_of, settlement)
+    last = decs[-1] if decs else None
+    stopped = bool(out["withheld"] or out["history_changed"] or out["refused"])
+    out.update(last_decision=last.session.isoformat() if last else None,
+               decision_today=bool(last) and last.session == as_of and not stopped,
+               next_decision_after_sessions=(r - len([s for s in cal if s > last.session])) if last else None,
+               positions={k: _f(v) for k, v in book_now.shares.items() if v}, cash_settled=_f(book_now.cash_settled),
+               equity=_f(book_now.equity(prices)) if all(k in prices for k, v in book_now.shares.items() if v) else None)
+    return out
+
+
+def definition_proposal(store: Store, approval: Any, paper: dict[str, Any], book: BookState, calendar: list[date],
+                        as_of: date, issued_at: datetime, origin: C.Origin, fee_model: Any, rb: RuleBook, ctx_for,
+                        proposal_id: str, events: list[C.LedgerEvent] = ()) -> C.PortfolioProposal:
+    """``daily-lane/2`` proposal to the owner: on a decision session, the evaluated definition's decision applied to the
+    actual book (sells before buys; a buy is an EGP value target whose quantity is estimated here at the decision close,
+    fees included, and set by the owner at execution). No risk overlay: it is not part of the evaluated strategy. On
+    other sessions nothing is proposed (the definition rebalances every ``rebalance`` sessions). A recommendation only."""
+    body = approval.strategy_spec["execution_definition"]
+    note = ("execution-definition/1: equal weight (1 - cash_buffer) / top_k of equity at the decision close; sells before "
+            "buys; trades above min_trade_frac of equity; no risk overlay (the owner's risk profile is not part of the "
+            "evaluated strategy)")
+    common = dict(proposal_id=proposal_id, as_of_session=as_of, profile_id="none", profile_version=DEF.DEFINITION_VERSION,
+                  method=DEF.DEFINITION_VERSION, cash_available=book.available_cash, cash_reserve=Decimal(0), origin=origin,
+                  constraints_applied=[note])
+    stop = paper.get("history_changed") or paper.get("refused") or paper.get("withheld")
+    if stop:      # the paper account no longer follows the evaluated path: nothing is proposed
+        return C.PortfolioProposal(**common, positions=[], blocked=[f"PAPER_LANE_STOPPED: {stop[0]}"])
+    if not paper.get("decision_today"):
+        return C.PortfolioProposal(**common, positions=[], blocked=[
+            f"REBALANCE_NOT_DUE: the evaluated definition decides every {body['params']['rebalance']} sessions; last decision "
+            f"{paper.get('last_decision')}, next after {paper.get('next_decision_after_sessions')} more session(s)"])
+    x = DEF.definition_inputs(store, body, as_of, calendar, origin=origin, cutoff=issued_at)
+    _, _, orders = DEF.decide(x, body, book, events=events)
+    positions = []
+    for o in orders:
+        sec = o.security_id
+        cur, px, cx = book.shares.get(sec, Decimal(0)), Decimal(str(x.close[sec])), ctx_for(sec)
+        if o.side == "SELL":
+            q, why = o.quantity, f"SELL {o.quantity}"
+        else:
+            lot, q = rb.lot(as_of, cx), Decimal(0)
+            lo, hi = 0, int(o.target_value / px / lot)
+            while lo < hi:                      # largest lot multiple whose notional + modeled fee fits the target
+                mid = (lo + hi + 1) // 2
+                if mid * lot * px + fee_model.costs("BUY", mid * lot, px, as_of, cx).total <= o.target_value:
+                    lo = mid
+                else:
+                    hi = mid - 1
+            q = lo * lot
+            why = (f"BUY value target EGP {o.target_value} (quantity estimated at the decision close incl. modeled fees; "
+                   "sized at execution)")
+        cost = fee_model.costs(o.side, q, px, as_of, cx).total if q > 0 else Decimal(0)
+        positions.append(C.ProposedPosition(security_id=sec, current_qty=cur, target_qty=cur - q if o.side == "SELL" else cur + q,
+                                            est_price=px, est_value=q * px, est_cost=cost, reason=f"{why}; order {o.order_id}"))
+    return C.PortfolioProposal(**common, positions=positions)
 
 
 # --------------------------------------------------------------------------- demo seeding

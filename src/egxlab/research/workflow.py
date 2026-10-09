@@ -158,8 +158,9 @@ def evaluate_and_package(store_ro: Store, writer: Store, h: C.Hypothesis, *, con
     registry.set_status(writer, h.hypothesis_id, C.HypothesisStatus.EVALUATING, "Quant Evaluator", f"seed={seed}", h.origin)
     out = runner.run_hypothesis(store_ro, writer, h, config=config, seed=seed, code_revision=code_revision)
     packet = None
-    if out.selection is not None:
-        packet, binding = package_selection(writer, h, out.selection, holdout_accesses=out.holdout_accesses,
+    evidence = out.continuous or out.selection      # with continuous replay (DR-009) the stitched trial is a diagnostic
+    if evidence is not None:
+        packet, binding = package_selection(writer, h, evidence, holdout_accesses=out.holdout_accesses,
                                             packets_dir=packets_dir)
         record_selection_status(writer, h, packet, binding)
     else:

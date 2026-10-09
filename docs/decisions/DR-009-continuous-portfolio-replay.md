@@ -1,6 +1,8 @@
 # DR-009 Continuous portfolio replay for fixed candidates and adaptive selection policies
 
-Status: **specification, NOT IMPLEMENTED** (2026-10-08). It is the next milestone. Nothing here changes the current runner.
+Status: **IMPLEMENTED and TESTED on synthetic data** (2026-10-09; specified 2026-10-08). Section 13 records how the
+code resolves the contradictions found while implementing it, the independent review and what is not done. Software
+evidence only: no strategy is validated, approved or eligible on real data because of it.
 
 **Code it builds on:**
 - `execution/replay.py` (`simulate`, `Order`, `ReplayParams`; DR-003);
@@ -364,3 +366,159 @@ boundaries, section 9 lists the replay's carried-order input (until it exists su
 session and a dividend sharing E with a share-changing action are defined, a carried order keeps its quantity (it is
 not re-sized from a value target), and the reasons `run_continuous` records are listed consistently. Still a
 specification: nothing is implemented.
+
+## 13. Implementation (2026-10-09)
+
+**Code.**
+- `execution/replay.py`: resumable orders (`OpenOrder`, `simulate(..., carried=)`, `release_open_at_end`,
+  `process_from`) and opt-in fee-inclusive sizing (`fee_inclusive_targets`). Defaults are unchanged: identical results
+  on 400 random cases against the committed replay, and every existing replay test passes.
+- `execution/definition.py` (`execution-definition/1`):
+  - decision inputs at the cutoff, ranking, targets, the replay conventions;
+  - `replay_interval`, one decision interval with the section 4a boundaries;
+  - `rules_in_force`, `deployment_problems` and the daily lane's `DefinitionDecision` record.
+- `research/continuous.py` (`continuous-replay/1`): `SelectionSchedule`, `select_schedule`, `fixed_schedule`,
+  `run_continuous`.
+- `research/runner.py`:
+  - `simulate_variant` uses the shared ranking and target construction with its own legacy replay conventions; its
+    results and a whole run are identical to the committed runner in 13 of 13 cases
+    (`docs/evidence/dr009_continuous_replay/legacy_equivalence.py`);
+  - the opt-in configuration `continuous: true` adds one `continuous_candidate` trial per distinct candidate and one
+    `continuous_policy` trial;
+  - the `walk_forward_selection` trial is unchanged and stays a stitched diagnostic.
+- `research/strategy_binding.py`: the continuous evidence unit, `daily-lane/2` and the deployment check.
+- `pipeline.py`: `definition_paper_step` and `definition_proposal`. `workflow.evaluate_and_package` packages the
+  continuous trial when one exists.
+
+**Contradictions resolved while implementing.**
+1. **Sizing.** Examples A to F size a buy as the largest q with price × q + fee ≤ target. The replay converted a value
+   target fee-exclusively (`round_lot(target / price)`) and let available cash clip it, which leaves a one-lot
+   remainder that is then rejected.
+   - The shared definition sizes fee-inclusively, as the examples do (`fee_inclusive_targets`).
+   - The legacy `simulate_variant` keeps fee-exclusive conversion and `carry_sessions = 0` for its existing evidence.
+2. **Rebalance cadence.** Section 3 counted the cadence from each fold's first decision and also restarted it at a
+   switch. The daily lane has no folds.
+   - The cadence now restarts only at a switch. A fold decision that keeps the active candidate continues the cadence;
+     its selection is still recorded in the schedule.
+   - A one-candidate schedule is therefore an uninterrupted cadence from the first decision, which is exactly what the
+     daily lane runs.
+3. **Point in time.** Section 6 sized "at the decision close"; section 3 reads bars recorded by the cutoff. Decisions
+   now use the closes known at the cutoff (equity and sizing), on the evaluation's knowledge clock.
+   - An interval's fills and marks use the bar versions known at its end's cutoff, the next decision's.
+   - A revision recorded after that cutoff therefore never changes the book a decision saw, which section 10.2 needs.
+     Before the review, fills used the latest versions (review L4).
+4. **Training scores (section 2).** Each candidate's `simulate_variant` replay runs on a context restricted to bars known
+   at the fold's cutoff and is scored on the fold's training rows, whose labels are mature at the cutoff. The legacy
+   diagnostic still scores full-period runs.
+5. **Technical splits.** Section 4a recorded the first call's "data ends" rejection as `CANCELLED_FOR_ACTION`.
+   - The replay now releases live orders at a split (`release_open_at_end`) instead of rejecting them.
+   - The cancellation records the executed and remaining quantities and the replay's last reason as its detail.
+   - The next call reads the whole interval so far as context (`process_from`), so the limit-lock test sees the same
+     previous close as one unsplit call.
+6. **Sourced factors and unsupported actions.** A share-changing action is applied only when it is VERIFIED. These give
+   `UNSUPPORTED_ACTION_ADJUSTMENT`, so the security leaves the tradable set and the result is withheld:
+   - an unverified share-changing action, or one whose result has a fractional share (cash in lieu has no sourced rule);
+   - a rights issue or delisting, dated or not;
+   - two actions of one security at one session;
+   - any order form other than a value-target buy or a quantity sell.
+   - A rename changes no position. REJECTED and SUPERSEDED records are not facts and are ignored.
+7. **Unconfirmed dividends.** A cash dividend that is not VERIFIED or has no payment date is not booked.
+   - On a security held at the ex-date open, it withholds the result (`DIVIDEND_UNCONFIRMED`); orders are unaffected.
+   - On a security not held at that open, it changes nothing.
+8. **Comparable basis (section 8).** Each `continuous_candidate` trial replays one candidate alone from the same first
+   decision to the same end (aligned windows), on its own uninterrupted cadence.
+   - The DSR spread takes one Sharpe per distinct definition from the family's stored SUCCEEDED candidate trials with
+     the same basis hash (first decision, end, data hash, initial cash, cadence rule).
+   - Approval recomputes that set and its variance from the store.
+   - Trial Sharpes supplied by the caller (`search_accounting.trial_sharpes`) are not used.
+   - The raw attempt count stays every family trial, errors included, plus `extra_trials`.
+   - D1 is unchanged: fewer than two comparable Sharpes withhold the deflation. A single candidate therefore fails the
+     DSR gate until another candidate exists on the same basis.
+9. **Returns and marks.** Per-session net returns are close-to-close of marked equity, earned on each session after the
+   first decision. The book holds the initial cash from that decision; its first fills are on the first test session.
+   - A held security without a bar is marked at its last known close, adjusted for share adjustments booked since, and
+     flagged.
+   - Unknown rules, untested limit locks, unknown settlement and such marks are stored with each trial
+     (`split_spec.diagnostics`; `n_unknowns`, `n_warnings`). An owned book that differs from the replay's copy withholds
+     the result (`BOOK_MISMATCH`).
+
+**Evaluation unit and deployment.**
+- **One candidate** is a FIXED_CANDIDATE. Its identity body holds two things:
+  - the full execution definition;
+  - what was in force at the research end (`rules_in_force`): the replay rules (lot, participation cap, settlement,
+    price limit, tick) by rule id and content hash, the cost profile's identity (name and content hash), and, for a
+    profile that prices from rule schedules, its cost rules.
+- **Several candidates** are an ADAPTIVE_POLICY: evidence, never approvable.
+- **`daily-lane/2`.** An approval bound to continuous evidence whose specification carries `execution_definition` and
+  `evaluated_rules` runs two functions:
+  - `definition_paper_step`, a paper account that:
+    - starts with the evaluated initial cash and decides every `rebalance` sessions from its first session;
+    - re-derives the whole account from its first decision on every run: completed intervals on the bars known at
+      their ends' cutoffs, the open one on the bars known now;
+    - stores fills without a settlement date, so the book derives it from the calendar known when it is rebuilt.
+      Forward use with T+2 no longer conflicts (review H1);
+    - stops with `PAPER_HISTORY_CHANGED` if the re-derivation does not reproduce every stored event, or adds one on or
+      before the last stored decision. A corporate action or bar revision recorded late is caught this way and never
+      diverges silently or raises (review M1, P7);
+    - makes a decision that fell due between runs at that session's own cutoff, after the deployment check for that
+      session (review I3);
+    - stops with the reason when an interval is withheld.
+  - `definition_proposal`: on a decision session only, the same decision applied to the owner's actual book. A buy is
+    an EGP value target with an estimated quantity.
+  - No risk overlay is applied, and the report says so (`RISK_OVERLAY_NOT_APPLIED`): the owner's risk profile is not
+    part of the evaluated strategy. A stopped paper account blocks the proposal (`PAPER_LANE_STOPPED`).
+- **Legacy evidence** stays `daily-lane/1`, which is refused for every runner-evaluated strategy.
+  - A specification that adds an execution definition to legacy evidence is a `STRATEGY_SPEC_MISMATCH`, never an
+    upgrade.
+  - An unbound specification never selects `daily-lane/2`.
+  - Old trials, packets and approvals are not rewritten.
+
+**Boundary questions of this milestone.**
+- **Approval verification before the write transaction.**
+  - The store's exclusive writer lock serialises every supported writer for the whole verify-then-write sequence:
+    - `Store.open` creates `<db>.writer.lock` with O_EXCL;
+    - the CLI holds it per process, and UI and API actions per call (`ui.actions._with_writer`);
+    - `tx()` is `BEGIN IMMEDIATE`, and `approve` re-checks inside its transaction.
+  - No `src` route writes an approval without the lock, so no interleaving is reachable. No code change.
+- **Deployment compatibility.** `deployment_problems` compares only the scoped inputs the deployment would use:
+  - the data origin, cost profile (name and content), broker and plan, and knowledge clock;
+  - the replay rules (and, for a rule-schedule profile, cost rules) in force on the decision date, against those
+    recorded at evaluation.
+  - It never compares a hash of the whole database, and unrelated later records do not refuse.
+  - Reasons: `EXECUTION_DEFINITION_UNSUPPORTED`, `DEPLOYMENT_ORIGIN_MISMATCH`, `DEPLOYMENT_COST_PROFILE_MISMATCH`,
+    `DEPLOYMENT_BROKER_MISMATCH`, `DEPLOYMENT_KNOWLEDGE_MISMATCH`, `EXECUTION_RULES_CHANGED`.
+  - Without the context the approval is refused (`DEPLOYMENT_UNCHECKED`).
+- **`search-freshness/1` is kept.** Any later trial of the family, including a later continuous stage, refuses daily use
+  of an approval in force until the strategy is re-evaluated. A refusal stops new proposals and new paper decisions
+  only; it never sells holdings, changes the actual ledger or authorizes a different strategy.
+
+**Independent review (read-only; requested as Opus).**
+- **Confirmed:** Examples A to F, with D, E and F recomputed by hand, base and stress; replay defaults; the evidence
+  binding; that nothing places an order or changes a fee label.
+- **Findings, all repaired, each with a regression test and a reversal check:**
+  - H1: daily-lane/2 stopped for good under T+n settlement in forward use;
+  - M1: a late corporate action split or double-booked the paper account;
+  - M2: fractional shares were kept;
+  - M3: diagnostics were not stored;
+  - M4: a split without a bar was marked at the pre-split close;
+  - L1: undated rights and delistings were ignored;
+  - L2: a chained replacement's wait was subtracted twice;
+  - L3: a boundary split lost its limit-lock context;
+  - L4: fills read later revisions;
+  - L6: the cost profile was compared by name only;
+  - L7: approval did not recompute the spread;
+  - L8: rejected actions acted as boundaries;
+  - I2: an unbound demonstration specification could select daily-lane/2;
+  - I3: catch-up decisions were not checked.
+- **Documented, not changed:** L5 and I1, below.
+
+**Not done and known limits.**
+- No REAL evaluation was run and nothing was approved. Corporate actions in the lab's real store are not VERIFIED today,
+  so a real continuous book holding a security across one would be withheld.
+- **Decision windows (L5, inherited from the runner).** The first session of a decision's window comes from the
+  evaluation calendar. Universe membership, rules and corporate actions are selected by effective date, not by when
+  they were recorded.
+- **Earlier daily runs (I1).** A daily run issued before 23:59:59 Cairo decides on what was recorded by then; research
+  uses the full cutoff. Each `DefinitionDecision` records its actual cutoff.
+- **Restarting a stopped paper account.** A paper account stopped by `PAPER_HISTORY_CHANGED` is not repaired in place.
+  The owner retires the approval, and a new approval starts a new account.

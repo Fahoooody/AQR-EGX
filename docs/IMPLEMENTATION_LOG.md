@@ -1603,3 +1603,107 @@ full backend suite (CPython 3.12.14, JUnit-recounted): 1089 collected: 1087 pass
 No frontend file changed, so the interface checks were not rerun. No collector, scheduler, raw record, portfolio,
 holding, data home, fee assumption, admission gate or ABSTAIN rule was changed; nothing was requested live. Investment
 validation remains NOT VALIDATED.
+
+## 2026-10-09 (latest): development tooling, then DR-009 continuous portfolio replay (lead: Claude Code desktop, Opus; 1 Sonnet worker; 1 Opus reviewer)
+
+Owner prompt: "Continue EGX Quant Lab: efficient development setup, then continuous portfolio replay".
+- **Start:** `aa2a150` on `claude/egx-quant-lab-build-xrej1s` (= remote). The tracked tree was clean; the untracked
+  `web/.vitest/` cache was kept.
+- **Inputs read:** the handoff, READINESS, DR-009 and the owner's `CHECKPOINT_CHECK.md` for `aa2a150`.
+- **Attribution kept:** Codex ran 7/7 passed; Claude's previous suite was 1,087 passed and 2 skipped on Python 3.12.14.
+
+**Tooling (separate commit `db009da`).**
+- Added: a concise `CLAUDE.md`; two project skills (`financial-boundary-verification`; `checkpoint-handoff`,
+  explicit-only); three agent definitions (`egx-scout` Haiku, `egx-implementer` Sonnet, `egx-reviewer` Opus). Material
+  is adapted from Ponytail@9cc65d0 and agency-agents@f99f6aa, both MIT and pinned in `docs/DEVTOOLS.md`.
+- Not added: hooks, global settings or automatic audits.
+- **Codebase Memory MCP** (DeusData, v0.11.0):
+  - Evaluated from the official release metadata only. Windows asset 39,858,881 bytes, sha256 `6eb6beaf...6d1685`.
+  - It is not installed: the download waits for the owner's confirmation. Development did not depend on it.
+- Graphify and Graft were not installed.
+- The agent definitions load at the next session start. This session used the general-purpose agent with an explicit
+  model on each call.
+
+**DR-009 implemented (functional commit).** DR-009 section 13 has the full account. In short:
+- **`execution/replay.py`** (worker, Sonnet): resumable orders, carried into the next call with their clocks and fee
+  attribution, plus opt-in fee-inclusive sizing. The lead checked the diff and reran the tests (113 passed). Defaults
+  are unchanged.
+- **`execution/definition.py`** (`execution-definition/1`, lead): the decision, eligibility, liquidity, targets,
+  sizing, thresholds, rebalance timing and order lifetime shared by the runner, the continuous replay and the daily
+  lane. It includes the interval replay with corporate-action boundaries (cancel and replace for share changes; a
+  confirmed dividend keeps order IDs; other cases withheld), the rules in force and the scoped deployment check.
+- **`research/continuous.py`** (`continuous-replay/1`):
+  - a point-in-time `SelectionSchedule` (training scores per fold from bars known at the cutoff; a frozen candidate
+    set; a candidate that errors is not selectable at that fold);
+  - one owned book across switches, with interval fills and marks on the bars known at each interval's end;
+  - base and 2x stress on the frozen schedule;
+  - per-session equity, returns, drawdown, turnover, participation, fees, cash weight, switches and switch fees.
+- **Runner:** the opt-in `continuous: true` stage writes `continuous_candidate` trials and the `continuous_policy`
+  trial.
+  - The comparable Sharpe spread comes only from stored, succeeded candidate trials on the same basis.
+  - D1 is kept, and raw attempt counts stay separate.
+  - The legacy `walk_forward_selection` trial is unchanged; its runs are identical to the committed runner in 13 of
+    13 cases.
+- **Binding:**
+  - `continuous_policy` evidence is FIXED_CANDIDATE (one candidate) or ADAPTIVE_POLICY (never approvable);
+  - its specifications carry `execution_definition` and `evaluated_rules`;
+  - legacy evidence is never upgraded.
+- **Daily lane (`daily-lane/2`):** a paper account and proposal that run the evaluated definition with the research
+  code. They re-derive themselves every run and stop with `PAPER_HISTORY_CHANGED` instead of diverging. No risk
+  overlay is applied, and the report flags it.
+- **Boundary questions:**
+  - Approval verification before its write transaction is serialised by the exclusive writer lock; no change needed.
+  - Deployment compatibility compares only the scoped inputs, never a hash of the whole database.
+  - `search-freshness/1` is kept: later family research switches daily use off without selling anything or
+    authorizing another strategy.
+
+**Independent review** (read-only; general-purpose agent with `model: opus`; harness-reported 361,703 tokens, 68 tool
+uses, about 25 minutes; its probes are in this session's scratchpad `review/`, not committed).
+- **Confirmed:** Examples A to F (D, E and F recomputed by hand), the replay defaults (identical on 400 random cases),
+  the evidence binding, and that nothing places orders or changes the fee labelling.
+- **Found:** 1 HIGH, 4 MEDIUM, 8 LOW and 3 INFO. All are repaired with regression tests and reversal checks, except L5
+  and I1, which are documented. The repairs:
+  - H1: daily-lane/2 stopped for good under T+n settlement in forward use;
+  - M1: a late corporate action split or double-booked the paper account;
+  - M2: fractional shares were kept;
+  - M3: diagnostics were not stored;
+  - M4: a split without a bar was marked pre-split;
+  - L1: undated actions were ignored;
+  - L2: a chained replacement's wait was subtracted twice;
+  - L3: a boundary split lost its limit-lock context;
+  - L4: fills read later revisions;
+  - L6: the cost profile was compared by name only;
+  - L7: approval did not recompute the spread;
+  - L8: rejected actions acted as boundaries;
+  - I2: an unbound demonstration specification could select daily-lane/2;
+  - I3: catch-up decisions were not checked.
+
+**Workers and models** (from transcript metadata, not self-reports):
+- Lead: `claude-opus-5-5`.
+- Replay worker (general-purpose agent, `model: sonnet`): `claude-sonnet-5-5`; harness-reported 162,928 tokens, 39 tool
+  uses, about 10 minutes.
+- Reviewer: `claude-opus-5-5`, as above.
+
+**Usage**, from transcript telemetry with `scripts/usage_report.py` (no extra model calls), counted from the milestone's
+baseline:
+
+| Transcript | Assistant messages | Cache writes | Cache reads | Output |
+|---|---|---|---|---|
+| Lead | 228 | 985,395 | 117,975,753 | 494,709 |
+| Worker | 24 | 159,662 | 3,032,642 | 8,121 (stream-start records only, not final) |
+| Reviewer | 65 | 358,937 | 15,876,159 | 17,875 (stream-start records only, not final) |
+
+`/usage` and `/context` were not read (they need the owner's interactive client). No saving or cost is claimed.
+
+**Verification:**
+```
+pytest tests/unit/test_replay_resume.py tests/invariants/test_execution_replay.py <fee, pipeline and runner tests>   -> 113 passed (worker's change, rerun by the lead)
+pytest <29 files importing a changed module> (before the review)   -> 473 passed
+pytest <the 5 DR-009 test files> (final)   -> 52 passed
+legacy_equivalence.py (final tree) -> 13 of 13 identical
+reversal_checks.py (final) -> 29 of 29 caught (the unmutated copy passes)
+full backend suite (CPython 3.12.14, JUnit-recounted): 1141 collected: 1139 passed, 0 failed, 0 errors, 2 skipped (no `arch`; no symlink privilege)
+```
+No frontend file changed, so the interface checks were not rerun. No collector, scheduler, raw record, portfolio, holding,
+data home, admission gate or ABSTAIN rule was changed, and the fee assumption is unchanged. Nothing was requested live,
+no real approval exists, and real-data eligibility is unchanged. Investment validation remains NOT VALIDATED.

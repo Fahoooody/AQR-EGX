@@ -1,0 +1,256 @@
+{
+ "unmutated_pass": true,
+ "caught": 29,
+ "mutations": 29,
+ "results": [
+  {
+   "check": "unmutated tests/invariants/test_continuous_daily_lane.py",
+   "passed": true,
+   "summary": "5 passed in 7.77s"
+  },
+  {
+   "check": "unmutated tests/invariants/test_continuous_replay.py",
+   "passed": true,
+   "summary": "13 passed in 7.53s"
+  },
+  {
+   "check": "unmutated tests/invariants/test_continuous_review_regressions.py::test_i2_an_unbound_specification_never_selects_daily_lane_2",
+   "passed": true,
+   "summary": "1 passed in 3.97s"
+  },
+  {
+   "check": "unmutated tests/invariants/test_continuous_review_regressions.py::test_i3_a_catch_up_decision_is_checked_against_the_rules_in_force_on_its_own_session",
+   "passed": true,
+   "summary": "1 passed in 3.69s"
+  },
+  {
+   "check": "unmutated tests/invariants/test_continuous_review_regressions.py::test_l1_an_undated_delisting_or_rights_issue_of_a_held_security_withholds",
+   "passed": true,
+   "summary": "1 passed in 3.62s"
+  },
+  {
+   "check": "unmutated tests/invariants/test_continuous_review_regressions.py::test_l2_a_replacement_of_a_replacement_keeps_its_own_remaining_wait",
+   "passed": true,
+   "summary": "1 passed in 3.74s"
+  },
+  {
+   "check": "unmutated tests/invariants/test_continuous_review_regressions.py::test_l3_a_boundary_split_keeps_the_limit_lock_context_of_the_unsplit_replay",
+   "passed": true,
+   "summary": "1 passed in 3.35s"
+  },
+  {
+   "check": "unmutated tests/invariants/test_continuous_review_regressions.py::test_l4_a_fill_bar_revised_after_the_next_decision_leaves_that_decision",
+   "passed": true,
+   "summary": "1 passed in 3.86s"
+  },
+  {
+   "check": "unmutated tests/invariants/test_continuous_review_regressions.py::test_l7_approval_recomputes_the_comparable_spread_from_stored_trials",
+   "passed": true,
+   "summary": "1 passed in 3.55s"
+  },
+  {
+   "check": "unmutated tests/invariants/test_continuous_review_regressions.py::test_l8_a_rejected_or_superseded_action_is_not_a_boundary",
+   "passed": true,
+   "summary": "1 passed in 3.24s"
+  },
+  {
+   "check": "unmutated tests/invariants/test_continuous_review_regressions.py::test_m1_a_corporate_action_recorded_after_its_session_stops_the_paper_account",
+   "passed": true,
+   "summary": "2 passed in 3.41s"
+  },
+  {
+   "check": "unmutated tests/invariants/test_continuous_review_regressions.py::test_m2_a_fractional_bonus_is_withheld_not_kept",
+   "passed": true,
+   "summary": "1 passed in 3.25s"
+  },
+  {
+   "check": "unmutated tests/invariants/test_continuous_review_regressions.py::test_m4_a_split_while_the_security_has_no_bar_is_marked_in_post_split_terms",
+   "passed": true,
+   "summary": "1 passed in 3.20s"
+  },
+  {
+   "check": "unmutated tests/invariants/test_continuous_runner.py",
+   "passed": true,
+   "summary": "5 passed in 28.26s"
+  },
+  {
+   "check": "unmutated tests/unit/test_replay_resume.py",
+   "passed": true,
+   "summary": "14 passed in 1.81s"
+  },
+  {
+   "check": "M1 fee-exclusive sizing in the shared definition",
+   "caught": true,
+   "test": "tests/invariants/test_continuous_replay.py",
+   "summary": "6 failed, 7 passed in 5.89s"
+  },
+  {
+   "check": "M2 no dividend entitlement at the ex-date",
+   "caught": true,
+   "test": "tests/invariants/test_continuous_replay.py",
+   "summary": "1 failed, 12 passed in 5.99s"
+  },
+  {
+   "check": "M3 decisions read the latest data, not the cutoff",
+   "caught": true,
+   "test": "tests/invariants/test_continuous_replay.py",
+   "summary": "1 failed, 12 passed in 6.04s"
+  },
+  {
+   "check": "M4 no corporate-action boundary splits",
+   "caught": true,
+   "test": "tests/invariants/test_continuous_replay.py",
+   "summary": "7 failed, 6 passed in 6.12s"
+  },
+  {
+   "check": "M5 order clocks restart at a technical split",
+   "caught": true,
+   "test": "tests/invariants/test_continuous_replay.py",
+   "summary": "1 failed, 12 passed in 5.58s"
+  },
+  {
+   "check": "M6 equity re-initialised at each decision",
+   "caught": true,
+   "test": "tests/invariants/test_continuous_replay.py",
+   "summary": "7 failed, 6 passed in 5.93s"
+  },
+  {
+   "check": "M7 a confirmed dividend cancels and replaces like a split",
+   "caught": true,
+   "test": "tests/invariants/test_continuous_replay.py",
+   "summary": "2 failed, 11 passed in 5.60s"
+  },
+  {
+   "check": "M8 the replacement ignores fees already charged",
+   "caught": true,
+   "test": "tests/invariants/test_continuous_replay.py",
+   "summary": "1 failed, 12 passed in 5.74s"
+  },
+  {
+   "check": "M11 no scoped deployment check",
+   "caught": true,
+   "test": "tests/invariants/test_continuous_daily_lane.py",
+   "summary": "1 failed, 4 passed in 6.24s"
+  },
+  {
+   "check": "M12 legacy specifications may add an execution definition",
+   "caught": true,
+   "test": "tests/invariants/test_continuous_daily_lane.py",
+   "summary": "1 failed, 4 passed in 5.71s"
+  },
+  {
+   "check": "M13 the deployment check ignores the lot rule",
+   "caught": true,
+   "test": "tests/invariants/test_continuous_daily_lane.py",
+   "summary": "2 failed, 3 passed in 6.29s"
+  },
+  {
+   "check": "M14 an adaptive policy is approvable",
+   "caught": true,
+   "test": "tests/invariants/test_continuous_daily_lane.py",
+   "summary": "1 failed, 4 passed in 5.94s"
+  },
+  {
+   "check": "M15 an erroring candidate stays selectable",
+   "caught": true,
+   "test": "tests/invariants/test_continuous_runner.py",
+   "summary": "1 failed, 4 passed in 30.23s"
+  },
+  {
+   "check": "M16 selection scores read the latest data",
+   "caught": true,
+   "test": "tests/invariants/test_continuous_runner.py",
+   "summary": "1 failed, 4 passed in 30.79s"
+  },
+  {
+   "check": "M17 withheld candidates' Sharpes enter the comparable spread",
+   "caught": true,
+   "test": "tests/invariants/test_continuous_runner.py",
+   "summary": "1 failed, 4 passed in 34.07s"
+  },
+  {
+   "check": "M18 the replay re-initialises a carried order's carry clock",
+   "caught": true,
+   "test": "tests/unit/test_replay_resume.py",
+   "summary": "5 failed, 9 passed in 2.53s"
+  },
+  {
+   "check": "R1 H1 paper fills keep the calendar-dependent settlement date",
+   "caught": true,
+   "test": "tests/invariants/test_continuous_daily_lane.py",
+   "summary": "1 failed, 4 passed in 5.50s"
+  },
+  {
+   "check": "R2 M1 no history check of the paper account",
+   "caught": true,
+   "test": "tests/invariants/test_continuous_review_regressions.py::test_m1_a_corporate_action_recorded_after_its_session_stops_the_paper_account",
+   "summary": "1 failed, 1 passed in 5.06s"
+  },
+  {
+   "check": "R3 M2 fractional shares from a bonus kept",
+   "caught": true,
+   "test": "tests/invariants/test_continuous_review_regressions.py::test_m2_a_fractional_bonus_is_withheld_not_kept",
+   "summary": "1 failed in 4.32s"
+  },
+  {
+   "check": "R4 M4 marks not adjusted for a split without a bar",
+   "caught": true,
+   "test": "tests/invariants/test_continuous_review_regressions.py::test_m4_a_split_while_the_security_has_no_bar_is_marked_in_post_split_terms",
+   "summary": "1 failed in 4.01s"
+  },
+  {
+   "check": "R5 L1 undated actions ignored",
+   "caught": true,
+   "test": "tests/invariants/test_continuous_review_regressions.py::test_l1_an_undated_delisting_or_rights_issue_of_a_held_security_withholds",
+   "summary": "1 failed in 4.21s"
+  },
+  {
+   "check": "R6 L2 a chained replacement subtracts the elapsed wait twice",
+   "caught": true,
+   "test": "tests/invariants/test_continuous_review_regressions.py::test_l2_a_replacement_of_a_replacement_keeps_its_own_remaining_wait",
+   "summary": "1 failed in 5.52s"
+  },
+  {
+   "check": "R7 L3 a boundary split loses the interval's context",
+   "caught": true,
+   "test": "tests/invariants/test_continuous_review_regressions.py::test_l3_a_boundary_split_keeps_the_limit_lock_context_of_the_unsplit_replay",
+   "summary": "1 failed in 4.77s"
+  },
+  {
+   "check": "R8 L4 fills read the latest bar versions",
+   "caught": true,
+   "test": "tests/invariants/test_continuous_review_regressions.py::test_l4_a_fill_bar_revised_after_the_next_decision_leaves_that_decision",
+   "summary": "1 failed in 4.30s"
+  },
+  {
+   "check": "R9 L6 the cost profile is compared by name only",
+   "caught": true,
+   "test": "tests/invariants/test_continuous_daily_lane.py",
+   "summary": "1 failed, 4 passed in 5.74s"
+  },
+  {
+   "check": "R10 L7 approval trusts the recorded Sharpe spread",
+   "caught": true,
+   "test": "tests/invariants/test_continuous_review_regressions.py::test_l7_approval_recomputes_the_comparable_spread_from_stored_trials",
+   "summary": "1 failed in 4.25s"
+  },
+  {
+   "check": "R11 L8 rejected actions act as boundaries",
+   "caught": true,
+   "test": "tests/invariants/test_continuous_review_regressions.py::test_l8_a_rejected_or_superseded_action_is_not_a_boundary",
+   "summary": "1 failed in 4.14s"
+  },
+  {
+   "check": "R12 I2 an unbound specification may select daily-lane/2",
+   "caught": true,
+   "test": "tests/invariants/test_continuous_review_regressions.py::test_i2_an_unbound_specification_never_selects_daily_lane_2",
+   "summary": "1 failed in 4.46s"
+  },
+  {
+   "check": "R13 I3 catch-up decisions skip the deployment check",
+   "caught": true,
+   "test": "tests/invariants/test_continuous_review_regressions.py::test_i3_a_catch_up_decision_is_checked_against_the_rules_in_force_on_its_own_session",
+   "summary": "1 failed in 4.71s"
+  }
+ ]
+}

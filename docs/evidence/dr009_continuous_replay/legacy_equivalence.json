@@ -1,0 +1,83 @@
+{
+ "head": "db009da08d737e50e3fe879c5517a78dbde533d0",
+ "all_identical": true,
+ "cases": [
+  {
+   "case": "simulate_variant knowledge=available params={} cost x1.0",
+   "identical": true,
+   "n_fills": 159,
+   "sessions": 240
+  },
+  {
+   "case": "simulate_variant knowledge=available params={} cost x2.0",
+   "identical": true,
+   "n_fills": 160,
+   "sessions": 240
+  },
+  {
+   "case": "simulate_variant knowledge=available params={'top_k': 2, 'rebalance': 3, 'liq_window': 10} cost x1.0",
+   "identical": true,
+   "n_fills": 199,
+   "sessions": 240
+  },
+  {
+   "case": "simulate_variant knowledge=available params={'top_k': 2, 'rebalance': 3, 'liq_window': 10} cost x2.0",
+   "identical": true,
+   "n_fills": 197,
+   "sessions": 240
+  },
+  {
+   "case": "simulate_variant knowledge=available params={'top_k': 4, 'price_basis': 'close', 'min_trade_frac': 0.02, 'cash_buffer': 0.1, 'min_adv_egp': 2000000.0} cost x1.0",
+   "identical": true,
+   "n_fills": 89,
+   "sessions": 240
+  },
+  {
+   "case": "simulate_variant knowledge=available params={'top_k': 4, 'price_basis': 'close', 'min_trade_frac': 0.02, 'cash_buffer': 0.1, 'min_adv_egp': 2000000.0} cost x2.0",
+   "identical": true,
+   "n_fills": 88,
+   "sessions": 240
+  },
+  {
+   "case": "simulate_variant knowledge=recorded params={} cost x1.0",
+   "identical": true,
+   "n_fills": 159,
+   "sessions": 240
+  },
+  {
+   "case": "simulate_variant knowledge=recorded params={} cost x2.0",
+   "identical": true,
+   "n_fills": 160,
+   "sessions": 240
+  },
+  {
+   "case": "simulate_variant knowledge=recorded params={'top_k': 2, 'rebalance': 3, 'liq_window': 10} cost x1.0",
+   "identical": true,
+   "n_fills": 199,
+   "sessions": 240
+  },
+  {
+   "case": "simulate_variant knowledge=recorded params={'top_k': 2, 'rebalance': 3, 'liq_window': 10} cost x2.0",
+   "identical": true,
+   "n_fills": 197,
+   "sessions": 240
+  },
+  {
+   "case": "simulate_variant knowledge=recorded params={'top_k': 4, 'price_basis': 'close', 'min_trade_frac': 0.02, 'cash_buffer': 0.1, 'min_adv_egp': 2000000.0} cost x1.0",
+   "identical": true,
+   "n_fills": 89,
+   "sessions": 240
+  },
+  {
+   "case": "simulate_variant knowledge=recorded params={'top_k': 4, 'price_basis': 'close', 'min_trade_frac': 0.02, 'cash_buffer': 0.1, 'min_adv_egp': 2000000.0} cost x2.0",
+   "identical": true,
+   "n_fills": 88,
+   "sessions": 240
+  },
+  {
+   "case": "run_hypothesis (no continuous): stages, statuses, config hashes and metrics",
+   "identical": true,
+   "trials": 3
+  }
+ ]
+}
