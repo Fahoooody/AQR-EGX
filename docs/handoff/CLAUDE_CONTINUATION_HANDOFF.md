@@ -38,22 +38,33 @@ note `docs/handoff/history/WIP_2026-10-06.md`. Where they disagree with this fil
 | Expansion staging view (2026-10-07) | Offline read-only bridge into the separate review home `data/review_expansion_v1`: 184 close-only histories, 7 refused; 0 admitted for any decision use | `src/egxlab/staging/expansion.py`, `egxlab staging import-expansion` / `review-expansion` |
 | Launcher (2026-10-07) | `scripts\egx_app.cmd` (tests each Python; never changes a Windows setting) and `scripts\install_app_shortcut.ps1` | `docs/APP.md` |
 | Validation controls (2026-10-08) | `forward-evidence/1` (prospective eligibility; workflow NOT IMPLEMENTED); `selection-provenance/1` (REAL final periods need a clean selection record); `evidence-binding/1` (approval only for a FIXED_CANDIDATE bound to its stored trial; the daily lane refuses what it cannot run exactly as evaluated) | `research/{prospective,provenance,strategy_binding}.py`, tests `test_forward_evidence_contract.py`, `test_selection_provenance.py`, `test_strategy_evidence_binding.py`; evidence `docs/evidence/validation_controls_2026-10-08/` |
-| Continuous portfolio replay | Specified, NOT IMPLEMENTED (next coding milestone) | `docs/decisions/DR-009-continuous-portfolio-replay.md` |
+| Audit repairs of `df22f11` (2026-10-09) | F1 quote identity per capture (`quote-derivation/1`; repeated raw pages kept and noted); F2 issuance checked against the freeze, malformed times/flags withheld; F3/F4 corrections cannot erase a model exposure, inverted intervals rejected or UNKNOWN; F5 `confirmation/1`: a REAL selection is PROMOTION_CANDIDATE only with ESTABLISHED selection provenance, including the proposing campaign's own statement, data access and model knowledge (`workflow.repromote` after the owner records it, for a RESEARCH_CANDIDATE whose packet is the family's latest); F6 `net_mean_2x_cost` means exactly 2x; F7 exact supporting variant trials; an unestablished target session withholds forward evidence | `staging/{collection,core}.py`, `research/{prospective,provenance,strategy_binding,workflow,runner,registry}.py`; evidence `docs/evidence/audit_repairs_df22f11/` |
+| Continuous portfolio replay | Specified, NOT IMPLEMENTED (next coding milestone); section 4a (corporate-action boundaries, audit F8) added 2026-10-09 | `docs/decisions/DR-009-continuous-portfolio-replay.md` |
 | Owner fee profile | Default everywhere. Per-security round trip at the proposed or held size; no size, no net. A USD-quoted line gets `FEES_NOT_MODELED` | `execution/fees.py`, `config/fee_profiles.json`, `tests/invariants/test_fee_profiles.py` |
 | Optional broker-schedule profile | Mandatory-component gate. IPF = risk_insurance alias. Broker and plan come from settings. The report check uses the settings-derived per-security contexts, so a complete VERIFIED schedule with broker and plan set shows fees as known | `execution/rules.py`, `tests/unit/test_fee_schedule_gates.py`, `test_broker_schedule_profile_uses_owner_settings_in_the_report_check` |
 | Admission tooling | Permissions registry (all UNDECIDED); calendar status derived from every row; LIVE-only `calendar-confirm` | `staging/admission_evidence.py` |
 | Windows self-check | PASS 8/8 at `6e49d29` on the owner's PC | `docs/evidence/selfcheck_windows_owner_pc_2026-10-06.json` |
 | Windows pilot runner | See below | `scripts/windows_pilot.ps1`, `tests/unit/test_windows_pilot_script.py` |
 | Scheduler ownership and recovery | See below | `scripts/lib/EgxScheduler.ps1`, `tests/unit/test_windows_scheduler_script.py` |
-| Research collector integration | Read-only adapter (`collection-adapter/3`) from the owner's collector (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\egx_collection_v1\data`) into staging. Independent raw re-parse (`egxlab-reparse/2`) reconciled in both directions: every usable raw record staged exactly once, every rejection shown by the raw record itself, every field equal with strict null semantics, no field the source lacks. Capture-level and row-level quality read together (quarantine, contradictions and unrecognised states block). Series id = raw source (source, symbol, raw sha256, price field) + hash of every derivation input (versions, full determination, calendar fingerprint, provenance, quality, collector events, rows.csv, tested events); an existing id must carry identical content (`StagedSeriesConflict`); current derivative selected explicitly (migration 003); folder location is an occurrence record (migration 004); idempotent | `staging/collection.py`, `staging/core.py`, `egxlab staging import-collection`, `tests/unit/test_collection_adapter.py` (33 cases) |
-| Basis determination | Event-specific evidence only (5/5 events fit as-traded under a residual-bounded heuristic; 10/10 at 6 names in v9, 8 Oct); every series price_basis UNKNOWN; basis_status EVENT_CONSISTENT (COMI, INFI, ARAB; in v9 also IFAP, LUTS, MPCO) / ROUTE_INFERRED / CONTRADICTED; Yahoo INCONSISTENT | `config/basis_determinations.json` (v2026-10-06.3) |
+| Research collector integration | Read-only adapter (`collection-adapter/3`) from the owner's collector (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\egx_collection_v1\data`) into staging. Independent raw re-parse (`egxlab-reparse/2`) reconciled in both directions: every usable raw record staged exactly once, every rejection shown by the raw record itself, every field equal with strict null semantics, no field the source lacks. Capture-level and row-level quality read together (quarantine, contradictions and unrecognised states block). Series id = raw source (source, symbol, raw sha256, price field) + hash of every derivation input (versions, full determination, calendar fingerprint, provenance, quality, collector events, rows.csv, tested events); market-watch quotes carry `quote-derivation/1` (capture, page fetch time, raw sha256, provenance/row/calendar/quality hashes, repeated capture), so a byte-identical page in a later capture is a second observation noted `REPEATED_RAW_PAGE`; an existing id must carry identical content (`StagedSeriesConflict`); current derivative selected explicitly, per capture for quotes (migration 003); folder location is an occurrence record (migration 004); idempotent | `staging/collection.py`, `staging/core.py`, `egxlab staging import-collection`, `tests/unit/test_collection_adapter.py` (52 cases) |
+| Basis determination | Event-specific evidence only (5/5 events fit as-traded under a residual-bounded heuristic; 10/10 at 6 names in v9; 12/12 at 8 names in v10, 9 Oct); every series price_basis UNKNOWN; basis_status EVENT_CONSISTENT (COMI, INFI, ARAB; in v9 also IFAP, LUTS, MPCO; in v10 also GGCC, ZMID) / ROUTE_INFERRED / CONTRADICTED; Yahoo INCONSISTENT | `config/basis_determinations.json` (v2026-10-06.3) |
 | Usage matrix | Capture, parse, close-only research, OHLC, execution and recommendation per security and series | `staging/matrix.py`, `egxlab staging matrix` |
 | Research profile | Descriptive only. Dated returns (anchor, end, sessions spanned). Both endpoints are checked against the calendar first: OFF_CALENDAR / CALENDAR_UNCERTAIN returns are flagged (`calendar_flags`) and kept out of segments and annualisation; masks are a separate flag; segments only over consecutive unmasked DAILY returns. Gaps are unresolved; `calendar_status` is derived from the verification and coverage of the period; full-period figures are withheld when masked; close × volume is labelled a proxy | `scripts/research/close_only_profile.py`, profile tests in `tests/unit/test_collection_adapter.py` |
 | Research memory and bounded exploratory loop (2026-10-07, DR-007) | Frozen campaigns (research end by date, final period, gates, budgets). Typed, allowlisted evidence packets built by software: no holdout runs, nothing past the research end, no unknown provenance, no judge, approval or status text; exposure tracked by session dates across campaigns and names. Hash-chained, versioned memory: observation, untested interpretation and next step kept apart; corrections append. Loop: retrieve → propose → validate and freeze (restricted interface, data coverage, duplicates and replications, trial budget) → existing runner and gates → critique (allowlisted view, cannot override) → memory → stop/continue. Local steps are restart-idempotent and budgets are counted from records. Model requests go through the attempt journal (`agents/attempts.py`, review F1/F2 of 78180c3): reserved durably before sending, usage stored before content is used, never repeated after an unknown outcome without an owner decision (`explore resolve-call`); exactly-once remote execution is not claimed. Never approves, reads a final period or trades. Fixture provider for offline use; "Research findings" on the Research page | `src/egxlab/research/{campaign,evidence,memory,loop,regimes,findings}.py`, `agents/research_fixtures.py`, `egxlab explore`, `tests/invariants/test_research_memory_loop.py` |
 | Dashboard (redesigned 2026-10-07) | Five pages for a non-specialist (Overview, Stock details, Portfolio, Research, Data & system); stored values only; unavailable shown as unavailable; plain-language reasons; recording is not ordering (same idempotent actions); risk profiles read-only; light/dark; desktop and phone; screenshots `docs/screenshots/ui_*.png` | `src/egxlab/ui/`, `docs/DASHBOARD.md`, `tests/unit/test_ui_*.py` |
 | Session evidence | Two market-watch snapshots of one Cairo day, read from re-hashed raw pages (rows.csv cross-checked both ways). Schema `/2`: prerequisites (valid writeTimes, a positive price chain, a trade count) or INSUFFICIENT_EVIDENCE; METADATA_ONLY for a timestamp or label refresh; fresh activity needs a changed activity field; `changed_fields` recorded. The verdict answers session activity, with anomalies listed apart; membership is an observed source set, and absence is never a delisting. Schema `/3` adds numerical domains (only changes between valid values count as `activity_changes`) and the full writer chronology against each record's raw-page observation time (ASSUMED Cairo timezone recorded, no clock tolerance; CHRONOLOGY_CONTRADICTED or unverifiable withholds the claim). Always PROVISIONAL. The public summary has counts and ISINs only | `scripts/research/snapshot_session_evidence.py`, `tests/unit/test_snapshot_session_evidence.py` (10) |
 
-**Data state (2026-10-08, research home v9).** Full analysis: `docs/research/collection_integration_2026-10-06.md` section 19
+**Data state (2026-10-09, research home v10).** Full analysis: `docs/research/collection_integration_2026-10-06.md` section 20
+(collector run `20261008T173003687Z` inspected offline after the quote-import repair).
+- Captured: 222 registered securities (224 ISINs in the matrix, as in v9).
+- Close-only research: 8 (ARAB, COMI, IFAP, INFI, LUTS, MPCO, plus GGCC and ZMID from 8 Oct EGX backfills, through the
+  unchanged gates; each of the two rests on one tested event).
+- OHLC research 0; execution backtest 0; recommendation 0 (222/222 ABSTAIN).
+- Price basis UNKNOWN everywhere; the event-specific evidence is now 12/12 tested events at 8 names.
+- 8 Oct: the refreshed histories end on 7 Oct; the 8 Oct snapshot shows no fresh activity against 7 Oct (PROVISIONAL). No
+  label for 5, 6 or 8 Oct is forced; the calendar is unchanged.
+
+**Data state (2026-10-08, research home v9; superseded by v10).** Full analysis: `docs/research/collection_integration_2026-10-06.md` section 19
 (the first scheduled history refresh, collector run `20261007T173002490Z`, inspected offline).
 - Captured: 222 registered securities; the matrix also lists 2 new snapshot ISINs (DEIN, NDRL) that have no registered identity
   and are blocked.
@@ -72,10 +83,12 @@ Local research homes are git-ignored. Rebuild one with:
 2. `staging import-collection`;
 3. `staging matrix`.
 
-The latest home is `data/research_home_v9` (8 Oct), built after the collector's run of 7 Oct (20:30 Cairo; run
-`20261007T173002490Z`, the first with the bounded history refresh): 69 capture folders, 716 series, all 50 history series
-reconcile two-way, a rerun inserted 0, and every v8 series is reproduced with identical content and bars (direct comparison). Earlier homes (v1–v8) are kept; v8 was built after the run of
-6 Oct (`20261006T173002036Z`: 45 captures, 474 series).
+The latest home is `data/research_home_v10` (9 Oct), built after the collector's run of 8 Oct (20:30 Cairo; run
+`20261008T173003687Z`) with the quote-import repair: 93 capture folders, 961 series, 71 of 72 history series reconcile two-way
+(NCCW's Yahoo backfill: event-list mismatch, blocked), a re-import inserted 0 series and 0 issues and added no selection row.
+The 511 series shared with v9 are identical in record and bars, and v9's 666 collector quote series are re-derived under new
+ids with identical content (`docs/evidence/research_home_v10_vs_v9.json`). Earlier homes (v1–v9) are kept; v9 (8 Oct, run
+`20261007T173002490Z`: 69 capture folders, 716 series) was left unchanged (sha256) and compared on an isolated copy.
 
 Re-run the snapshot comparison with:
 
@@ -115,6 +128,18 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
 
 ## 4. Latest verification
 
+- **Repairs of the audit of `df22f11`, the 8 Oct run and research home v10 (2026-10-09; final tree).** Full backend suite
+  (CPython 3.12.14, JUnit-recounted): 1079 collected, 1077 passed, 0 failed, 2 skipped (no `arch`; no symlink privilege);
+  the real-collector import test passes again. The audit's own 8 regressions: 8 failed on a `git archive` of `df22f11`,
+  8 passed on the final tree, run from unchanged copies (the audit folder stayed byte-identical). Reversal checks: 35 of 35
+  caught. One independent read-only review (requested as Opus; harness-reported 257,705 tokens, 48 tool uses, about 16
+  minutes): 1 HIGH (repromote), 2 MEDIUM (campaign-proposed confirmation; DR-009 replacement lifetime) and the INFO
+  calendar default, all repaired with regressions; LOW items repaired or documented. No frontend change, so the interface
+  checks were not rerun. Data: run `20261008T173003687Z` inspected offline (collector files hash-identical before and
+  after); v10 built and re-imported once (0 inserted); v9 unchanged (sha256) and compared on a copy. Evidence:
+  `docs/evidence/audit_repairs_df22f11/`, `collector_run_2026-10-08.json`, `session_evidence_2026-10-08.json`,
+  `research_home_v10_vs_v9.json`, `collection_e2e_2026-10-08_evening_v10.json`. Software and data checks only, not
+  investment validation.
 - **Validation controls and DR-009 (2026-10-08, later; final tree).** Full backend suite (CPython 3.12.14, JUnit-recounted):
   1028 collected: 1025 passed, 1 failed, 2 skipped. The failure is the pre-existing real-collector import conflict (`test_real_collector_state_imports_idempotently_and_reconciles`), which reproduces on the 9fc87f3 source; the skips are the missing `arch` package and the Windows symlink privilege. Web: typecheck exit 0, Vitest 15 files / 125 passed, build exit 0. New tests: 22 + 17 + 19. Reversal checks:
   24 of 24 caught. Before/after on a `git archive` of `9fc87f3`: `docs/evidence/validation_controls_2026-10-08/`. Independent
@@ -193,19 +218,26 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
 
 ## 5. Open items, in order
 
-00. **Validation controls follow-ups (2026-10-08).**
+00. **Validation controls follow-ups (2026-10-08; updated 2026-10-09 after the repairs of the audit of `df22f11`).**
    - **Next coding milestone: DR-009.** Continuous portfolio replay plus one shared strategy-execution definition for the
      runner and the daily lane. Until then `daily-lane/1` refuses every runner-evaluated strategy (liquidity filter,
      sizing, rebalance and fill differences); only the labelled DEMO demonstration runs in demo mode.
    - **Prospective workflow NOT IMPLEMENTED.** Nothing links a stored forecast to a frozen process, and the daily lane
      does not set `target_session`, so real forecasts are WITHHELD under `forward-evidence/1`.
-   - **REAL campaigns need a selection-provenance record** (`research.provenance.record`) before a final period can be
-     UNTOUCHED. No CLI or UI writes one yet. Legacy campaigns stay CANNOT_ESTABLISH.
-   - **Pre-existing defect blocking a new research home.** Today's collector state (8 Oct run `20261008T173003687Z`)
-     raises `StagedSeriesConflict`: a market-watch page byte-identical across two snapshots gives one quote-series id
-     with two provenances (quote ids omit capture provenance). The repair is bounded, in `staging/collection.py`:
-     include the capture/page observation in the quote derivation, or keep the first occurrence as an occurrence
-     record. Then build a new home. The 8 Oct run itself is not yet inspected.
+   - **REAL selections need a selection-provenance record** (`research.provenance.record`) before a final period can be
+     UNTOUCHED and, since 2026-10-09 (`confirmation/1`), before a REAL selection can become PROMOTION_CANDIDATE or be
+     approved. After recording one for a RESEARCH_CANDIDATE, `workflow.repromote(store, packet_id, by=...)` re-runs every
+     approval check (it refuses any other status, and a packet older than the family's latest trial). No CLI or UI
+     writes a record yet. Legacy campaigns stay CANNOT_ESTABLISH. A hypothesis a REAL campaign's loop proposed also needs
+     that campaign's own clean statement, its data access and model knowledge clear, and a statement naming a loop or AI
+     idea source. Bound packets and approvals made before 2026-10-09 carry no confirmation decision and are refused.
+   - **Limits documented by the 2026-10-09 review (LOW):** re-importing into a home built before `quote-derivation/1`
+     leaves its legacy quote series current beside the re-derived ones (build a fresh home); a later quote's id depends
+     on which earlier captures are present at import (append-only; a temporarily missing folder adds rows when it
+     returns); `cost_stress: "2.0"` as a string is refused; the confirmation window is the research period, not the
+     holdout.
+   - **Closed 2026-10-09:** the quote-series import conflict (audit F1) is repaired; the 8 Oct run is inspected and staged
+     into research home v10 (section 3).
    - The binding re-derives from stored records but is not a signature (a writer could forge consistent records), and
      `search_accounting.trial_sharpes` can still satisfy D1 with caller-supplied Sharpes (DR-009 section 12).
 

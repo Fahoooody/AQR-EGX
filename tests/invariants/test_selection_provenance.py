@@ -239,3 +239,191 @@ def test_a_record_of_another_origin_does_not_count(fresh):
     PV.record(s, subject_kind="campaign", subject_id=real.campaign_id, origin=C.Origin.DEMO, recorded_at=AT, **CLEAN)
     st = CP.final_test_status(s, real)
     assert st["status"] == "CANNOT_ESTABLISH" and "SELECTION_PROVENANCE_MISSING" in _codes(st)
+
+
+# ------------------------------------------------------------------ independent audit of df22f11 (F3, F4)
+W = (date(2020, 1, 1), date(2020, 12, 31))
+FULL = list(PV.BOUNDARY_SCOPES)
+
+
+def _use(boundary, status="DOCUMENTED"):
+    return PV.ModelUse(provider="lab", model="same-model", roles=["features"], training_boundary=boundary,
+                       boundary_status=status, boundary_scopes=FULL, boundary_evidence=["model card"])
+
+
+def _hyp_record(s, **kw):
+    return PV.record(s, subject_kind="hypothesis", subject_id="hyp_f3", origin=C.Origin.REAL, recorded_at=AT,
+                     **{**CLEAN, "features_ai": "SELECTED", **kw})
+
+
+def _hyp_status(s, window=W):
+    return PV.assess(s, "hypothesis", "hyp_f3", window, C.Origin.REAL)
+
+
+def test_a_correction_of_the_same_model_cannot_erase_a_declared_exposure(fresh):
+    """F3: same provider/model, cutoff 2021 (EXPOSED for 2020) corrected to 2019 became ESTABLISHED by omission."""
+    s = fresh
+    a = _hyp_record(s, models=[_use(date(2021, 1, 1))])
+    assert _hyp_status(s)["status"] == "EXPOSED"
+    _hyp_record(s, models=[_use(date(2019, 1, 1))], supersedes=a.provenance_id, correction_reason="cutoff corrected")
+    st = _hyp_status(s)
+    assert st["status"] == "EXPOSED" and any("MODEL_TRAINING_COVERS_WINDOW" in r for r in st["reasons"])
+    assert any("MODEL_FACTS_CONFLICT" in r for r in st["reasons"])
+
+
+def test_a_later_documented_boundary_may_resolve_an_earlier_unknown_one(fresh):
+    s = fresh
+    a = _hyp_record(s, models=[_use(None, status="UNKNOWN")])
+    assert _hyp_status(s)["status"] == "UNKNOWN"
+    _hyp_record(s, models=[_use(date(2019, 1, 1))], supersedes=a.provenance_id, correction_reason="model card found")
+    assert _hyp_status(s)["status"] == "ESTABLISHED"
+
+
+def test_inverted_intervals_are_rejected_and_legacy_malformed_records_assess_unknown(fresh):
+    """F4: an exposure 2021-01-01..2019-01-01 was accepted and ignored, so the statement was ESTABLISHED."""
+    s = fresh
+    bad = PV.OutcomeExposure(who="owner", start=date(2021, 1, 1), end=date(2019, 1, 1), description="typo")
+    with pytest.raises(ValueError, match="interval"):
+        _hyp_record(s, known_exposures=[bad], models=[_use(date(2019, 1, 1))])
+    legacy = PV.draft(subject_kind="hypothesis", subject_id="hyp_f3", origin=C.Origin.REAL, recorded_at=AT,
+                      **{**CLEAN, "features_ai": "SELECTED", "models": [_use(date(2019, 1, 1))], "known_exposures": [bad]})
+    with s.tx():                                       # as an older version would have stored it
+        s.put(legacy, id_field="provenance_id")
+    h0 = s.conn.execute("SELECT payload_hash FROM docs WHERE id=?", (legacy.provenance_id,)).fetchone()
+    st = _hyp_status(s)
+    assert st["status"] == "UNKNOWN" and any("EXPOSURE_INTERVAL_INVALID" in r for r in st["reasons"])
+    assert s.conn.execute("SELECT payload_hash FROM docs WHERE id=?", (legacy.provenance_id,)).fetchone() == h0
+    assert PV.assess(s, "hypothesis", "hyp_f3", (date(2021, 1, 1), date(2020, 1, 1)), C.Origin.REAL)["status"] == "UNKNOWN"
+
+
+def test_exposure_overlap_is_endpoint_inclusive(fresh):
+    s = fresh
+    touch = PV.OutcomeExposure(who="owner", start=date(2019, 6, 1), end=W[0], description="saw the first day")
+    _hyp_record(s, models=[_use(date(2019, 1, 1))], known_exposures=[touch])
+    assert _hyp_status(s)["status"] == "EXPOSED"
+
+
+def test_a_draft_must_match_the_assessed_subject_origin_and_version(fresh):
+    s = fresh
+    d = PV.draft(subject_kind="hypothesis", subject_id="other", origin=C.Origin.REAL, recorded_at=AT,
+                 **{**CLEAN, "features_ai": "SELECTED", "models": [_use(date(2019, 1, 1))]})
+    st = PV.assess(s, "hypothesis", "hyp_f3", W, C.Origin.REAL, draft=d)
+    assert st["status"] == "UNKNOWN" and any("DRAFT_CONTEXT_MISMATCH" in r for r in st["reasons"])
+
+
+def test_an_inverted_window_or_an_unsupported_version_assesses_unknown(fresh):
+    """F4: a statement ESTABLISHED for 2020 is UNKNOWN for an inverted window, for a draft of another version or origin,
+    and once a stored statement uses a provenance version this code does not assess."""
+    s = fresh
+    head = _hyp_record(s, models=[_use(date(2019, 1, 1))])
+    assert _hyp_status(s)["status"] == "ESTABLISHED"
+    st = _hyp_status(s, window=(W[1], W[0]))
+    assert st["status"] == "UNKNOWN" and any("INVALID_EVALUATION_WINDOW" in r for r in st["reasons"])
+    d = PV.draft(subject_kind="hypothesis", subject_id="hyp_f3", origin=C.Origin.REAL, recorded_at=AT,
+                 **{**CLEAN, "features_ai": "SELECTED", "models": [_use(date(2019, 1, 1))]})
+    assert PV.assess(s, "hypothesis", "hyp_f3", W, C.Origin.REAL, draft=d)["status"] == "ESTABLISHED"
+    for other in (d.model_copy(update={"version": "selection-provenance/0"}), d.model_copy(update={"origin": C.Origin.DEMO})):
+        st = PV.assess(s, "hypothesis", "hyp_f3", W, C.Origin.REAL, draft=other)
+        assert st["status"] == "UNKNOWN" and any("DRAFT_CONTEXT_MISMATCH" in r for r in st["reasons"])
+    legacy = head.model_copy(update={"version": "selection-provenance/0", "provenance_id": "prv_other_version",
+                                     "supersedes": head.provenance_id})
+    with s.tx():                                       # as another version would have stored it
+        s.put(legacy, id_field="provenance_id")
+    st = _hyp_status(s)
+    assert st["status"] == "UNKNOWN" and any("UNSUPPORTED_VERSION" in r for r in st["reasons"])
+
+
+# A hypothesis the REAL campaign's loop proposed, stated consistently: the loop chose it with a model whose documented
+# training boundary (2019) precedes the 2020 research window.
+LOOP = {**CLEAN, "idea_source": "INTERNAL_LOOP", "hypothesis_ai": "SELECTED", "statement": "the campaign's loop proposed it",
+        "models": [PV.ModelUse(provider="lab", model="same-model", roles=["hypothesis"], training_boundary=date(2019, 1, 1),
+                               boundary_status="DOCUMENTED", boundary_scopes=FULL, boundary_evidence=["model card"])]}
+
+
+def _proposal(s: Store, camp: CP.ResearchCampaign, hid: str, pid: str) -> None:
+    prop = CP.ProposalRecord(proposal_id=pid, campaign_id=camp.campaign_id, iteration=1, packet_id=f"pkt_{pid}",
+                             memory_versions=[], proposer="researcher", model_call_ids=[], raw=None, status="ACCEPTED",
+                             hypothesis_id=hid, created_at=AT, origin=C.Origin.REAL)
+    with s.tx():
+        s.put(prop, id_field="proposal_id")
+
+
+def _decision(s: Store, hid: str, fields: dict):
+    from egxlab.research import strategy_binding as SB
+    from tests.evidence_helpers import hypothesis, selection_trial
+
+    h = hypothesis(hid, origin=C.Origin.REAL, family=f"fam_{hid}")
+    if fields is not None:
+        PV.record(s, subject_kind="hypothesis", subject_id=hid, origin=C.Origin.REAL, recorded_at=AT, **fields)
+    # no "earlier run" variants: those synthetic trials record no research period, which the campaign's data-access check
+    # rightly reads as unknown exposure (search accounting is not what these tests are about)
+    sel = selection_trial(s, h, variants=[{}], selected=[0, 0, 0], prior_variants=0)
+    return lambda: SB.confirmation_decision(s, hid, sel, h.origin)
+
+
+def test_a_model_consulted_by_the_proposing_campaign_keeps_the_confirmation_unknown(fresh):
+    """F5: a campaign-proposed hypothesis with a consistent statement and a clean campaign is ESTABLISHED; once the
+    campaign consulted a pretrained model on REAL data, the decision is UNKNOWN (its training data may include the window)."""
+    s = fresh
+    decide = _decision(s, "hyp_conf", LOOP)
+    camp = _real(s, "cmp_real_conf")
+    _record(s, camp)
+    _proposal(s, camp, "hyp_conf", "prp_conf")
+    d = decide()
+    assert d["status"] == "ESTABLISHED" and d["campaigns"] == [camp.campaign_id], d["reasons"]
+    call = CP.ModelCallRecord(call_id="mcl_conf", campaign_id=camp.campaign_id, iteration=1, role=loop.RESEARCHER, attempt=1,
+                              provider="anthropic", model="claude-x", status="OK", input_digest="d", at=AT,
+                              origin=C.Origin.REAL)
+    with s.tx():
+        s.put(call, id_field="call_id")
+    d = decide()
+    assert d["status"] == "UNKNOWN" and any(r.startswith("MODEL_KNOWLEDGE: anthropic:claude-x") for r in d["reasons"])
+
+
+def test_a_campaign_proposed_hypothesis_needs_a_consistent_statement_and_a_clean_campaign(fresh):
+    """Review M1: only the campaign's model knowledge was consulted. A statement saying the owner chose an idea that a REAL
+    campaign's loop proposed, a proposing campaign without its own selection record, or one whose statement declares an
+    exposure of the window, must not confirm the hypothesis."""
+    s = fresh
+    owner = _decision(s, "hyp_owner", CLEAN)
+    assert owner()["status"] == "ESTABLISHED"                         # standalone: the owner's statement stands
+    camp = _real(s, "cmp_real_m1a")
+    _record(s, camp)
+    _proposal(s, camp, "hyp_owner", "prp_owner")
+    d = owner()
+    assert d["status"] == "UNKNOWN" and any("PROPOSAL_CONTRADICTS_STATEMENT" in r for r in d["reasons"])
+
+    bare = _decision(s, "hyp_bare", LOOP)
+    _proposal(s, _real(s, "cmp_real_m1b"), "hyp_bare", "prp_bare")   # the campaign has no selection record of its own
+    d = bare()
+    assert d["status"] == "UNKNOWN" and any("cmp_real_m1b" in r and "SELECTION_PROVENANCE_MISSING" in r for r in d["reasons"])
+
+    seen = _decision(s, "hyp_seen", LOOP)
+    camp = _real(s, "cmp_real_m1c")
+    _record(s, camp, known_exposures=[PV.OutcomeExposure(who="owner", start=date(2020, 3, 1), end=date(2020, 6, 30),
+                                                         description="read a report covering the window")])
+    _proposal(s, camp, "hyp_seen", "prp_seen")
+    d = seen()
+    assert d["status"] == "EXPOSED" and any("cmp_real_m1c" in r for r in d["reasons"])
+
+    lost = _decision(s, "hyp_lost", LOOP)
+    _proposal(s, _real(s, "cmp_real_m1d"), "hyp_lost", "prp_lost")
+    with s.tx():                                                     # a proposal naming a campaign that is not stored
+        s.put(CP.ProposalRecord(proposal_id="prp_lost2", campaign_id="cmp_not_stored", iteration=1, packet_id="pkt_lost2",
+                                memory_versions=[], proposer="researcher", model_call_ids=[], raw=None, status="ACCEPTED",
+                                hypothesis_id="hyp_lost", created_at=AT, origin=C.Origin.REAL), id_field="proposal_id")
+    _record(s, s.get(CP.ResearchCampaign, "cmp_real_m1d"))
+    d = lost()
+    assert d["status"] == "UNKNOWN" and any("CAMPAIGN_UNRESOLVED" in r and "cmp_not_stored" in r for r in d["reasons"])
+
+    # last, because data access is market-wide: a REAL trial with results but no recorded research period leaves the
+    # campaign's withheld period possibly seen, so its proposals cannot be confirmed either
+    from tests.evidence_helpers import hypothesis, selection_trial
+    blind = _decision(s, "hyp_blind", LOOP)
+    camp = _real(s, "cmp_real_m1e")
+    _record(s, camp)
+    _proposal(s, camp, "hyp_blind", "prp_blind")
+    assert blind()["status"] == "ESTABLISHED"
+    selection_trial(s, hypothesis("hyp_other", origin=C.Origin.REAL, family="fam_other"), variants=[{}], selected=[0, 0, 0])
+    d = blind()
+    assert d["status"] == "UNKNOWN" and any("cmp_real_m1e DATA_ACCESS: UNKNOWN_PROVENANCE" in r for r in d["reasons"])

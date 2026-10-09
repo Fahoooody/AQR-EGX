@@ -1,0 +1,317 @@
+{
+ "schema": "egxlab-audit-replay/1",
+ "note": "The independent audit's own reproductions (reproduce.py, test_audit_regressions.py, check_actual_stress.py from independent_audit_df22f11_20261009) were copied unchanged (sha256 verified) into an isolated scratch folder and run against a git archive of df22f11 (before) and the final repaired working tree, after the review fixes (after). reproduce.main() stops on the first exception, so each reproduction was called through a wrapper (replay_audit_reproductions.py) that records an exception as the outcome. The audit folder was verified byte-identical before and after (1958 files). Synthetic records only; no real record, approval or portfolio.",
+ "audit_regression_tests": {
+  "before_df22f11": {
+   "tests": 8,
+   "failures": 8,
+   "errors": 0,
+   "skipped": 0,
+   "cases": [
+    {
+     "test": "test_issuance_before_final_freeze_cannot_be_rehabilitated_by_later_storage",
+     "outcome": "FAILED",
+     "message": "AssertionError: assert 'PROSPECTIVE' != 'PROSPECTIVE'"
+    },
+    {
+     "test": "test_malformed_required_timestamps_never_count_as_prospective",
+     "outcome": "FAILED",
+     "message": "AssertionError: assert 'PROSPECTIVE' != 'PROSPECTIVE'"
+    },
+    {
+     "test": "test_a_model_cutoff_correction_cannot_erase_declared_exposure",
+     "outcome": "FAILED",
+     "message": "AssertionError: assert 'ESTABLISHED' != 'ESTABLISHED'"
+    },
+    {
+     "test": "test_an_inverted_exposure_interval_is_rejected_or_withheld",
+     "outcome": "FAILED",
+     "message": "AssertionError: assert 'ESTABLISHED' != 'ESTABLISHED'"
+    },
+    {
+     "test": "test_real_promotion_requires_selection_provenance_for_its_evaluation",
+     "outcome": "FAILED",
+     "message": "AssertionError: assert False\n +  where False = <built-in method startswith of str object at 0x0000019B76BB1470>('REFUSED')\n +    where <built-in method startswith of str object at 0x0000019B76BB1470> "
+    },
+    {
+     "test": "test_half_cost_run_cannot_satisfy_two_times_cost_gate",
+     "outcome": "FAILED",
+     "message": "AssertionError: assert False\n +  where False = <built-in method startswith of str object at 0x0000019B76BB1470>('REFUSED')\n +    where <built-in method startswith of str object at 0x0000019B76BB1470> "
+    },
+    {
+     "test": "test_static_candidate_requires_matching_stored_variant_trial",
+     "outcome": "FAILED",
+     "message": "AssertionError: assert False\n +  where False = <built-in method startswith of str object at 0x0000019B76BB1470>('REFUSED')\n +    where <built-in method startswith of str object at 0x0000019B76BB1470> "
+    },
+    {
+     "test": "test_unchanged_quote_bytes_in_two_captures_do_not_collide",
+     "outcome": "FAILED",
+     "message": "AssertionError: assert 'StagedSeriesConflict' == 'OK'\n  \n  - OK\n  + StagedSeriesConflict"
+    }
+   ]
+  },
+  "after_working_tree": {
+   "tests": 8,
+   "failures": 0,
+   "errors": 0,
+   "skipped": 0,
+   "cases": [
+    {
+     "test": "test_issuance_before_final_freeze_cannot_be_rehabilitated_by_later_storage",
+     "outcome": "PASSED",
+     "message": null
+    },
+    {
+     "test": "test_malformed_required_timestamps_never_count_as_prospective",
+     "outcome": "PASSED",
+     "message": null
+    },
+    {
+     "test": "test_a_model_cutoff_correction_cannot_erase_declared_exposure",
+     "outcome": "PASSED",
+     "message": null
+    },
+    {
+     "test": "test_an_inverted_exposure_interval_is_rejected_or_withheld",
+     "outcome": "PASSED",
+     "message": null
+    },
+    {
+     "test": "test_real_promotion_requires_selection_provenance_for_its_evaluation",
+     "outcome": "PASSED",
+     "message": null
+    },
+    {
+     "test": "test_half_cost_run_cannot_satisfy_two_times_cost_gate",
+     "outcome": "PASSED",
+     "message": null
+    },
+    {
+     "test": "test_static_candidate_requires_matching_stored_variant_trial",
+     "outcome": "PASSED",
+     "message": null
+    },
+    {
+     "test": "test_unchanged_quote_bytes_in_two_captures_do_not_collide",
+     "outcome": "PASSED",
+     "message": null
+    }
+   ]
+  }
+ },
+ "reproductions": {
+  "before_df22f11": {
+   "prefreeze_issued": {
+    "status": "PROSPECTIVE",
+    "reasons": [],
+    "version": "forward-evidence/1"
+   },
+   "malformed_times": {
+    "status": "PROSPECTIVE",
+    "reasons": [],
+    "version": "forward-evidence/1"
+   },
+   "provenance_correction": {
+    "before": {
+     "version": "selection-provenance/1",
+     "subject": "hypothesis:hyp_test",
+     "provenance_ids": [
+      "prv_615da590c5133947f4a2"
+     ],
+     "status": "EXPOSED",
+     "reasons": [
+      "SELECTION_EXPOSED: MODEL_TRAINING_COVERS_WINDOW: audit-model:same-model was trained on data through 2021-01-01, on or after the window start 2020-01-01"
+     ]
+    },
+    "after": {
+     "version": "selection-provenance/1",
+     "subject": "hypothesis:hyp_test",
+     "provenance_ids": [
+      "prv_cc5f38c52a91abfe9ff4"
+     ],
+     "status": "ESTABLISHED",
+     "reasons": []
+    },
+    "stored_records": 2
+   },
+   "reversed_exposure": {
+    "version": "selection-provenance/1",
+    "subject": "hypothesis:hyp_test",
+    "provenance_ids": [
+     "prv_4e70d6dc4d5b950b4b08"
+    ],
+    "status": "ESTABLISHED",
+    "reasons": []
+   },
+   "real_approval_missing_provenance": {
+    "provenance": {
+     "version": "selection-provenance/1",
+     "subject": "hypothesis:h1",
+     "provenance_ids": [],
+     "status": "UNKNOWN",
+     "reasons": [
+      "SELECTION_UNKNOWN: SELECTION_PROVENANCE_MISSING: no selection-provenance record for hypothesis h1; how the idea, features and parameters were chosen outside this application is unknown"
+     ]
+    },
+    "problems": [],
+    "result": "APPROVED",
+    "note": "Synthetic runner-shaped records; no market data or real approval was touched"
+   },
+   "weaker_than_2x_stress": {
+    "result": "APPROVED",
+    "actual_stress_multiplier": 0.5,
+    "gate_metric_name": "net_mean_2x_cost",
+    "binding_identity": "sid_6653caa34782de41a8510fe8"
+   },
+   "unexecuted_variant": {
+    "result": "APPROVED",
+    "proposed_top_k": 87,
+    "stored_variant_top_k": [
+     9,
+     3
+    ]
+   },
+   "duplicate_quote": {
+    "result": "StagedSeriesConflict",
+    "error": "ser_f0b5f0a2d82d4b320f4a (EGX_PUBLIC_BETA_QUOTE:AAAA.CA) already staged with different content (fields: fetched_at, provenance); a derivation input is missing from its identity"
+   }
+  },
+  "after_working_tree": {
+   "prefreeze_issued": {
+    "status": "NOT_PROSPECTIVE",
+    "reasons": [
+     "ISSUED_BEFORE_FREEZE: the prediction was issued (2026-10-07T17:00:00+00:00) at or before the final freeze (2026-10-08T09:00:00+00:00); a candidate chosen later cannot claim it, whenever it was stored"
+    ],
+    "version": "forward-evidence/1"
+   },
+   "malformed_times": {
+    "status": "WITHHELD",
+    "reasons": [
+     "INVALID_PROCESS_FROZEN_AT: str 'not-a-timestamp' is not a datetime",
+     "INVALID_PREDICTION_ISSUED_AT: str 'not-a-timestamp' is not a datetime",
+     "INVALID_PREDICTION_STORED_AT: str 'not-a-timestamp' is not a datetime",
+     "INVALID_INPUTS_RECORDED_BY: str 'not-a-timestamp' is not a datetime",
+     "INVALID_OUTCOME_AT: str 'not-a-timestamp' is not a datetime",
+     "INVALID_OUTCOME_OBSERVED_AT: str 'not-a-timestamp' is not a datetime",
+     "INVALID_MATURES_AT: str 'not-a-timestamp' is not a datetime",
+     "INVALID_SCORED_AT: str 'not-a-timestamp' is not a datetime",
+     "INVALID_CAMPAIGN_CREATED_AT: str 'not-a-timestamp' is not a datetime"
+    ],
+    "version": "forward-evidence/1"
+   },
+   "provenance_correction": {
+    "before": {
+     "version": "selection-provenance/1",
+     "subject": "hypothesis:hyp_test",
+     "provenance_ids": [
+      "prv_615da590c5133947f4a2"
+     ],
+     "status": "EXPOSED",
+     "reasons": [
+      "SELECTION_EXPOSED: MODEL_TRAINING_COVERS_WINDOW: audit-model:same-model was trained on data through 2021-01-01, on or after the window start 2020-01-01"
+     ]
+    },
+    "after": {
+     "version": "selection-provenance/1",
+     "subject": "hypothesis:hyp_test",
+     "provenance_ids": [
+      "prv_cc5f38c52a91abfe9ff4"
+     ],
+     "status": "EXPOSED",
+     "reasons": [
+      "SELECTION_EXPOSED: MODEL_TRAINING_COVERS_WINDOW: audit-model:same-model was declared trained through 2021-01-01 in an earlier version, on or after the window start 2020-01-01",
+      "SELECTION_EXPOSED: MODEL_FACTS_CONFLICT: audit-model:same-model: a later statement (DOCUMENTED 2019-01-01) cannot erase that declaration"
+     ]
+    },
+    "stored_records": 2
+   },
+   "reversed_exposure": {
+    "raised": "ValueError",
+    "error": "exposure interval inverted (start after end): 2021-01-01..2019-01-01"
+   },
+   "real_approval_missing_provenance": {
+    "provenance": {
+     "version": "selection-provenance/1",
+     "subject": "hypothesis:h1",
+     "provenance_ids": [],
+     "status": "UNKNOWN",
+     "reasons": [
+      "SELECTION_UNKNOWN: SELECTION_PROVENANCE_MISSING: no selection-provenance record for hypothesis h1; how the idea, features and parameters were chosen outside this application is unknown"
+     ]
+    },
+    "problems": [
+     "CONFIRMATION_NOT_ESTABLISHED: selection provenance is UNKNOWN for ['2020-01-02', '2020-12-30'] (SELECTION_UNKNOWN: SELECTION_PROVENANCE_MISSING: no selection-provenance record for hypothesis h1; how the idea, features and parameters were chosen outside this application is unknown); deployment needs established selection provenance or prospective confirmation (not implemented); the result stays research-only",
+     "HYPOTHESIS_NOT_PROMOTION_CANDIDATE: the hypothesis is RESEARCH_CANDIDATE"
+    ],
+    "result": "REFUSED: CONFIRMATION_NOT_ESTABLISHED: selection provenance is UNKNOWN for ['2020-01-02', '2020-12-30'] (SELECTION_UNKNOWN: SELECTION_PROVENANCE_MISSING: no selection-provenance record for hypothesis h1; how the idea, features and parameters were chosen outside this application is unknown); deployment needs established selection provenance or prospective confirmation (not implemented); the result stays research-only; HYPOTHESIS_NOT_PROMOTION_CANDIDATE: the hypothesis is RESEARCH_CANDIDATE",
+    "note": "Synthetic runner-shaped records; no market data or real approval was touched"
+   },
+   "weaker_than_2x_stress": {
+    "result": "REFUSED: COST_STRESS_POLICY_MISMATCH: the cost-stress gate needs 2.0x modeled costs; the stored configuration says 0.5, the measured multiplier is 2.0, net_mean_2x_cost is 0.0003",
+    "actual_stress_multiplier": 0.5,
+    "gate_metric_name": "net_mean_2x_cost",
+    "binding_identity": "sid_6653caa34782de41a8510fe8"
+   },
+   "unexecuted_variant": {
+    "result": "REFUSED: SUPPORTING_TRIAL_MISMATCH: tr_61b439d4f6a1559214d3fb20 differs from declared variant 0 in parameters; HYPOTHESIS_NOT_PROMOTION_CANDIDATE: the hypothesis is RESEARCH_CANDIDATE",
+    "proposed_top_k": 87,
+    "stored_variant_top_k": [
+     9,
+     3
+    ]
+   },
+   "duplicate_quote": {
+    "result": "OK",
+    "series": 2
+   }
+  }
+ },
+ "actual_runner_at_0_5x_cost_stress": {
+  "before_df22f11": {
+   "trial_stage": "walk_forward_selection",
+   "configured_stress": 0.5,
+   "metric_stress_multiplier": 0.5,
+   "metric_label": "net_mean_2x_cost",
+   "metric_value": 5.717332547695027e-05,
+   "base_net_mean": 5.667019424663272e-05,
+   "stress_gate": [
+    {
+     "schema_version": "1.0.0",
+     "name": "net_mean_2x_cost",
+     "passed": true,
+     "value": 5.717332547695027e-05,
+     "threshold": 0.0,
+     "note": ""
+    }
+   ],
+   "notes": [
+    "variant 0 rejections: 38x 'expired remainder participation cap ...'",
+    "variant 0 rejections: 23x 'expired remainder available cash ...'",
+    "variant 1: 2024-04-15: held ['DEMO-FXG'] marked at last known close (no bar)"
+   ]
+  },
+  "after_working_tree": {
+   "trial_stage": "walk_forward_selection",
+   "configured_stress": 0.5,
+   "metric_stress_multiplier": 0.5,
+   "metric_label": "net_mean_2x_cost",
+   "metric_value": null,
+   "base_net_mean": 5.667019424663272e-05,
+   "stress_gate": [
+    {
+     "schema_version": "1.0.0",
+     "name": "net_mean_2x_cost",
+     "passed": false,
+     "value": null,
+     "threshold": 0.0,
+     "note": "stress multiplier 0.5, not 2.0"
+    }
+   ],
+   "notes": [
+    "variant 0 rejections: 38x 'expired remainder participation cap ...'",
+    "variant 0 rejections: 23x 'expired remainder available cash ...'",
+    "variant 1: 2024-04-15: held ['DEMO-FXG'] marked at last known close (no bar)"
+   ]
+  }
+ }
+}

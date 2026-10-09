@@ -1,0 +1,558 @@
+{
+ "schema": "egxlab-home-comparison/1",
+ "note": "Research home v10 (git-ignored) built after collector run 20261008T173003687Z with the repairs of the independent audit of df22f11 (quote-derivation/1; selection keyed per capture). v9 was evaluated on an isolated copy at the same now. Identifiers, counts, hashes and gate classes only; no prices. Evidence, not admission.",
+ "now": "2026-10-08T22:14:38Z",
+ "build": {
+  "pilot_import": "identical summary to v9 (222 securities registered)",
+  "collection_import": {
+   "adapter": "collection-adapter/3",
+   "captures": 93,
+   "captures_by_kind": {
+    "yahoo:backfill": 48,
+    "egx:backfill": 35,
+    "egx:refresh": 6,
+    "egx:snapshot": 4
+   },
+   "series_inserted": 961,
+   "issues_added": 995
+  },
+  "rerun": {
+   "captures": 93,
+   "series_inserted": 0,
+   "series_already_present": 961,
+   "issues_added": 0
+  },
+  "tables_after_import_and_after_rerun": {
+   "staged_series": 1422,
+   "staged_bars": 488525,
+   "staged_issues": 1475,
+   "staged_series_selection": 964
+  },
+  "history_parse_checks": {
+   "MATCH": 71,
+   "MISMATCH": 1
+  },
+  "snapshot_repeated_raw_pages": {
+   "20261006T035350357771Z_10": {},
+   "20261006T173002382026Z_35": {},
+   "20261007T173003022995Z_46": {},
+   "20261008T173005199281Z_70": {
+    "9d52ca06c89cb20f": "20261007T173003022995Z_46"
+   }
+  }
+ },
+ "coverage_and_uses": {
+  "v9_copy": {
+   "isins": 224,
+   "series": 1177,
+   "series_by_source": {
+    "EGX_PUBLIC_BETA": 27,
+    "EGX_PUBLIC_BETA_QUOTE": 888,
+    "KAGGLE:mahmoudalrefaey/egx-egyptian-stocks-2021-2026": 170,
+    "KAGGLE:noureldinomran/egyptian-stock-exchange-egx30": 35,
+    "KAGGLE:theahmedrmdan/latest-egx-ipos-ohlcv-data": 28,
+    "YAHOO_CHART": 29
+   },
+   "collector_captures_with_series": 53,
+   "research_close_only": {
+    "series_by_class": {
+     "NOT_SUITABLE": 1168,
+     "SUITABLE_LIMITED": 9
+    },
+    "isins_eligible": [
+     "ARAB",
+     "COMI",
+     "IFAP",
+     "INFI",
+     "LUTS",
+     "MPCO"
+    ]
+   },
+   "research_ohlc": {
+    "series_by_class": {
+     "NOT_SUITABLE": 1177
+    },
+    "isins_eligible": []
+   },
+   "execution_backtest": {
+    "series_by_class": {
+     "DISABLED": 1177
+    },
+    "isins_eligible": []
+   },
+   "recommendation": {
+    "series_by_class": {
+     "NOT_ADMITTED": 224,
+     "NOT_CANDIDATE": 953
+    },
+    "isins_eligible": []
+   }
+  },
+  "v10": {
+   "isins": 224,
+   "series": 1422,
+   "series_by_source": {
+    "EGX_PUBLIC_BETA": 40,
+    "EGX_PUBLIC_BETA_QUOTE": 1111,
+    "KAGGLE:mahmoudalrefaey/egx-egyptian-stocks-2021-2026": 170,
+    "KAGGLE:noureldinomran/egyptian-stock-exchange-egx30": 35,
+    "KAGGLE:theahmedrmdan/latest-egx-ipos-ohlcv-data": 28,
+    "YAHOO_CHART": 38
+   },
+   "collector_captures_with_series": 76,
+   "research_close_only": {
+    "series_by_class": {
+     "NOT_SUITABLE": 1408,
+     "SUITABLE_LIMITED": 14
+    },
+    "isins_eligible": [
+     "ARAB",
+     "COMI",
+     "GGCC",
+     "IFAP",
+     "INFI",
+     "LUTS",
+     "MPCO",
+     "ZMID"
+    ]
+   },
+   "research_ohlc": {
+    "series_by_class": {
+     "NOT_SUITABLE": 1422
+    },
+    "isins_eligible": []
+   },
+   "execution_backtest": {
+    "series_by_class": {
+     "DISABLED": 1422
+    },
+    "isins_eligible": []
+   },
+   "recommendation": {
+    "series_by_class": {
+     "NOT_ADMITTED": 224,
+     "NOT_CANDIDATE": 1198
+    },
+    "isins_eligible": []
+   }
+  }
+ },
+ "series_identity": {
+  "common_ids": 511,
+  "common_records_differing": 0,
+  "common_series_with_differing_bars": 0,
+  "common_bars_compared": 439756,
+  "v9_ids_absent_from_v10_by_source_capture": {
+   "EGX_PUBLIC_BETA_QUOTE|20261006T035350357771Z_10": 222,
+   "EGX_PUBLIC_BETA_QUOTE|20261006T173002382026Z_35": 221,
+   "EGX_PUBLIC_BETA_QUOTE|20261007T173003022995Z_46": 223
+  },
+  "v10_ids_absent_from_v9_by_source_capture": {
+   "EGX_PUBLIC_BETA_QUOTE|20261006T035350357771Z_10": 222,
+   "EGX_PUBLIC_BETA_QUOTE|20261006T173002382026Z_35": 221,
+   "EGX_PUBLIC_BETA_QUOTE|20261007T173003022995Z_46": 223,
+   "EGX_PUBLIC_BETA_QUOTE|20261008T173005199281Z_70": 223,
+   "EGX_PUBLIC_BETA|20261008T173014357244Z_71": 1,
+   "EGX_PUBLIC_BETA|20261008T173016048610Z_72": 1,
+   "EGX_PUBLIC_BETA|20261008T173017963343Z_73": 1,
+   "EGX_PUBLIC_BETA|20261008T173040059566Z_84": 1,
+   "EGX_PUBLIC_BETA|20261008T173040801340Z_85": 1,
+   "EGX_PUBLIC_BETA|20261008T173042795976Z_86": 1,
+   "EGX_PUBLIC_BETA|20261008T173044786689Z_87": 1,
+   "EGX_PUBLIC_BETA|20261008T173046817030Z_88": 1,
+   "EGX_PUBLIC_BETA|20261008T173048757030Z_89": 1,
+   "EGX_PUBLIC_BETA|20261008T173050775458Z_90": 1,
+   "EGX_PUBLIC_BETA|20261008T173052795356Z_91": 1,
+   "EGX_PUBLIC_BETA|20261008T173054876612Z_92": 1,
+   "EGX_PUBLIC_BETA|20261008T173056786089Z_93": 1,
+   "YAHOO_CHART|20261008T173020569925Z_74": 1,
+   "YAHOO_CHART|20261008T173021216578Z_75": 1,
+   "YAHOO_CHART|20261008T173023665749Z_76": 1,
+   "YAHOO_CHART|20261008T173026915840Z_78": 1,
+   "YAHOO_CHART|20261008T173029293662Z_79": 1,
+   "YAHOO_CHART|20261008T173031657256Z_80": 1,
+   "YAHOO_CHART|20261008T173033562679Z_81": 1,
+   "YAHOO_CHART|20261008T173036307177Z_82": 1,
+   "YAHOO_CHART|20261008T173037688284Z_83": 1
+  },
+  "v9_collector_quote_series": 666,
+  "re_derived_in_v10_with_identical_content": 666,
+  "identical_content_means": "same raw sha256, fetch time, row count, first/last session, price field and ordered bars; only the id changed (quote-derivation/1 binds the capture and its derivation inputs)",
+  "v10_quote_series_marked_repeated_raw_page": {
+   "20261007T173003022995Z_46": 23
+  }
+ },
+ "issues": {
+  "v9": 1224,
+  "v10": 1475,
+  "v9_ids_absent_from_v10_by_kind": {
+   "SESSION_LABEL_UNVERIFIED": 666
+  },
+  "v10_ids_absent_from_v9_by_kind": {
+   "SESSION_LABEL_UNVERIFIED": 889,
+   "RAW_PARSE_MISMATCH": 1,
+   "COLLECTOR_QUARANTINE": 9,
+   "BASIS_INCONSISTENT": 9,
+   "PROVIDER_INSTRUMENT_TYPE": 9
+  }
+ },
+ "common_series_class_changes": [
+  {
+   "ticker": "COMI",
+   "source": "EGX_PUBLIC_BETA",
+   "capture": "20261007T173011704988Z_47",
+   "use": "recommendation",
+   "v9": "NOT_ADMITTED",
+   "v10": "NOT_CANDIDATE",
+   "why": "the ISIN's candidate series moved to a newer capture (admission rule: fewest reasons, then latest, then the EGX route; a quote is never the candidate while a dated history exists)"
+  }
+ ],
+ "recommendation_candidates": {
+  "isins": 224,
+  "decisions_v9": {
+   "NOT_ADMITTED": 224
+  },
+  "decisions_v10": {
+   "NOT_ADMITTED": 224
+  },
+  "moved_to_another_capture": [
+   {
+    "ticker": "GGRN",
+    "isin": "EGS07DR1C012",
+    "v9": "EGX_PUBLIC_BETA_QUOTE|20261007T173003022995Z_46",
+    "v10": "EGX_PUBLIC_BETA|20261008T173040059566Z_84",
+    "v10_decision": "NOT_ADMITTED"
+   },
+   {
+    "ticker": "AIHC",
+    "isin": "EGS21351C019",
+    "v9": "EGX_PUBLIC_BETA_QUOTE|20261007T173003022995Z_46",
+    "v10": "EGX_PUBLIC_BETA|20261008T173046817030Z_88",
+    "v10_decision": "NOT_ADMITTED"
+   },
+   {
+    "ticker": "GPIM",
+    "isin": "EGS213S1C010",
+    "v9": "EGX_PUBLIC_BETA_QUOTE|20261007T173003022995Z_46",
+    "v10": "EGX_PUBLIC_BETA|20261008T173048757030Z_89",
+    "v10_decision": "NOT_ADMITTED"
+   },
+   {
+    "ticker": "TANM",
+    "isin": "EGS21EB1C011",
+    "v9": "EGX_PUBLIC_BETA_QUOTE|20261007T173003022995Z_46",
+    "v10": "EGX_PUBLIC_BETA|20261008T173056786089Z_93",
+    "v10_decision": "NOT_ADMITTED"
+   },
+   {
+    "ticker": "MBEG",
+    "isin": "EGS221V1C015",
+    "v9": "EGX_PUBLIC_BETA_QUOTE|20261007T173003022995Z_46",
+    "v10": "YAHOO_CHART|20261008T173021216578Z_75",
+    "v10_decision": "NOT_ADMITTED"
+   },
+   {
+    "ticker": "COMI",
+    "isin": "EGS60121C018",
+    "v9": "EGX_PUBLIC_BETA|20261007T173011704988Z_47",
+    "v10": "EGX_PUBLIC_BETA|20261008T173014357244Z_71",
+    "v10_decision": "NOT_ADMITTED"
+   }
+  ],
+  "same_capture_re_derived_id": 25
+ },
+ "new_history_series_8_oct": [
+  {
+   "ticker": "COMI",
+   "isin": "EGS60121C018",
+   "source": "EGX_PUBLIC_BETA",
+   "capture": "20261008T173014357244Z_71",
+   "first_session": "2023-10-09",
+   "last_session": "2026-10-07",
+   "n_rows": 708,
+   "parse": "PARSE_RECONCILED",
+   "basis_status": "EVENT_CONSISTENT",
+   "research_close_only": "SUITABLE_LIMITED",
+   "recommendation": "NOT_ADMITTED"
+  },
+  {
+   "ticker": "INFI",
+   "isin": "EGS01041C010",
+   "source": "EGX_PUBLIC_BETA",
+   "capture": "20261008T173016048610Z_72",
+   "first_session": "2023-10-09",
+   "last_session": "2026-10-07",
+   "n_rows": 710,
+   "parse": "PARSE_RECONCILED",
+   "basis_status": "EVENT_CONSISTENT",
+   "research_close_only": "SUITABLE_LIMITED",
+   "recommendation": "NOT_CANDIDATE"
+  },
+  {
+   "ticker": "ARAB",
+   "isin": "EGS694A1C018",
+   "source": "EGX_PUBLIC_BETA",
+   "capture": "20261008T173017963343Z_73",
+   "first_session": "2023-10-09",
+   "last_session": "2026-10-07",
+   "n_rows": 708,
+   "parse": "PARSE_RECONCILED",
+   "basis_status": "EVENT_CONSISTENT",
+   "research_close_only": "SUITABLE_LIMITED",
+   "recommendation": "NOT_CANDIDATE"
+  },
+  {
+   "ticker": "IEEC",
+   "isin": "EGS22171C010",
+   "source": "YAHOO_CHART",
+   "capture": "20261008T173020569925Z_74",
+   "first_session": "2024-01-30",
+   "last_session": "2026-10-07",
+   "n_rows": 629,
+   "parse": "PARSE_RECONCILED",
+   "basis_status": "INCONSISTENT",
+   "research_close_only": "NOT_SUITABLE",
+   "recommendation": "NOT_CANDIDATE"
+  },
+  {
+   "ticker": "MBEG",
+   "isin": "EGS221V1C015",
+   "source": "YAHOO_CHART",
+   "capture": "20261008T173021216578Z_75",
+   "first_session": "2016-09-28",
+   "last_session": "2026-10-07",
+   "n_rows": 2477,
+   "parse": "PARSE_RECONCILED",
+   "basis_status": "INCONSISTENT",
+   "research_close_only": "NOT_SUITABLE",
+   "recommendation": "NOT_ADMITTED"
+  },
+  {
+   "ticker": "NCCW",
+   "isin": "EGS23111C015",
+   "source": "YAHOO_CHART",
+   "capture": "20261008T173023665749Z_76",
+   "first_session": "2000-11-30",
+   "last_session": "2026-10-07",
+   "n_rows": 6504,
+   "parse": "RAW_VERIFIED_PARSE_MISMATCH",
+   "basis_status": "INCONSISTENT",
+   "research_close_only": "NOT_SUITABLE",
+   "recommendation": "NOT_CANDIDATE"
+  },
+  {
+   "ticker": "DOMT",
+   "isin": "EGS30031C016",
+   "source": "YAHOO_CHART",
+   "capture": "20261008T173026915840Z_78",
+   "first_session": "2017-01-22",
+   "last_session": "2026-10-07",
+   "n_rows": 2394,
+   "parse": "PARSE_RECONCILED",
+   "basis_status": "INCONSISTENT",
+   "research_close_only": "NOT_SUITABLE",
+   "recommendation": "NOT_CANDIDATE"
+  },
+  {
+   "ticker": "ELNA",
+   "isin": "EGS300L1C011",
+   "source": "YAHOO_CHART",
+   "capture": "20261008T173029293662Z_79",
+   "first_session": "2007-04-12",
+   "last_session": "2026-10-07",
+   "n_rows": 4844,
+   "parse": "PARSE_RECONCILED",
+   "basis_status": "INCONSISTENT",
+   "research_close_only": "NOT_SUITABLE",
+   "recommendation": "NOT_CANDIDATE"
+  },
+  {
+   "ticker": "SUGR",
+   "isin": "EGS30201C015",
+   "source": "YAHOO_CHART",
+   "capture": "20261008T173031657256Z_80",
+   "first_session": "2003-07-02",
+   "last_session": "2026-10-07",
+   "n_rows": 5829,
+   "parse": "PARSE_RECONCILED",
+   "basis_status": "INCONSISTENT",
+   "research_close_only": "NOT_SUITABLE",
+   "recommendation": "NOT_CANDIDATE"
+  },
+  {
+   "ticker": "AJWA",
+   "isin": "EGS30211C014",
+   "source": "YAHOO_CHART",
+   "capture": "20261008T173033562679Z_81",
+   "first_session": "2002-05-19",
+   "last_session": "2026-10-07",
+   "n_rows": 6123,
+   "parse": "PARSE_RECONCILED",
+   "basis_status": "INCONSISTENT",
+   "research_close_only": "NOT_SUITABLE",
+   "recommendation": "NOT_CANDIDATE"
+  },
+  {
+   "ticker": "ADPC",
+   "isin": "EGS30221C013",
+   "source": "YAHOO_CHART",
+   "capture": "20261008T173036307177Z_82",
+   "first_session": "2007-12-26",
+   "last_session": "2026-10-07",
+   "n_rows": 4652,
+   "parse": "PARSE_RECONCILED",
+   "basis_status": "INCONSISTENT",
+   "research_close_only": "NOT_SUITABLE",
+   "recommendation": "NOT_CANDIDATE"
+  },
+  {
+   "ticker": "SNFC",
+   "isin": "EGS30291C016",
+   "source": "YAHOO_CHART",
+   "capture": "20261008T173037688284Z_83",
+   "first_session": "2004-08-25",
+   "last_session": "2026-10-07",
+   "n_rows": 5531,
+   "parse": "PARSE_RECONCILED",
+   "basis_status": "INCONSISTENT",
+   "research_close_only": "NOT_SUITABLE",
+   "recommendation": "NOT_CANDIDATE"
+  },
+  {
+   "ticker": "GGRN",
+   "isin": "EGS07DR1C012",
+   "source": "EGX_PUBLIC_BETA",
+   "capture": "20261008T173040059566Z_84",
+   "first_session": "2025-02-09",
+   "last_session": "2026-10-07",
+   "n_rows": 392,
+   "parse": "PARSE_RECONCILED",
+   "basis_status": "ROUTE_INFERRED",
+   "research_close_only": "NOT_SUITABLE",
+   "recommendation": "NOT_ADMITTED"
+  },
+  {
+   "ticker": "ASCM",
+   "isin": "EGS10001C013",
+   "source": "EGX_PUBLIC_BETA",
+   "capture": "20261008T173040801340Z_85",
+   "first_session": "2023-10-09",
+   "last_session": "2026-10-07",
+   "n_rows": 708,
+   "parse": "PARSE_RECONCILED",
+   "basis_status": "ROUTE_INFERRED",
+   "research_close_only": "NOT_SUITABLE",
+   "recommendation": "NOT_CANDIDATE"
+  },
+  {
+   "ticker": "ISMQ",
+   "isin": "EGS102S1C014",
+   "source": "EGX_PUBLIC_BETA",
+   "capture": "20261008T173042795976Z_86",
+   "first_session": "2023-10-09",
+   "last_session": "2026-10-07",
+   "n_rows": 710,
+   "parse": "PARSE_RECONCILED",
+   "basis_status": "ROUTE_INFERRED",
+   "research_close_only": "NOT_SUITABLE",
+   "recommendation": "NOT_CANDIDATE"
+  },
+  {
+   "ticker": "ZMID",
+   "isin": "EGS21171C011",
+   "source": "EGX_PUBLIC_BETA",
+   "capture": "20261008T173044786689Z_87",
+   "first_session": "2023-10-09",
+   "last_session": "2026-10-07",
+   "n_rows": 710,
+   "parse": "PARSE_RECONCILED",
+   "basis_status": "EVENT_CONSISTENT",
+   "research_close_only": "SUITABLE_LIMITED",
+   "recommendation": "NOT_CANDIDATE"
+  },
+  {
+   "ticker": "AIHC",
+   "isin": "EGS21351C019",
+   "source": "EGX_PUBLIC_BETA",
+   "capture": "20261008T173046817030Z_88",
+   "first_session": "2023-10-09",
+   "last_session": "2026-10-07",
+   "n_rows": 705,
+   "parse": "PARSE_RECONCILED",
+   "basis_status": "ROUTE_INFERRED",
+   "research_close_only": "NOT_SUITABLE",
+   "recommendation": "NOT_ADMITTED"
+  },
+  {
+   "ticker": "GPIM",
+   "isin": "EGS213S1C010",
+   "source": "EGX_PUBLIC_BETA",
+   "capture": "20261008T173048757030Z_89",
+   "first_session": "2023-10-09",
+   "last_session": "2026-10-07",
+   "n_rows": 709,
+   "parse": "PARSE_RECONCILED",
+   "basis_status": "ROUTE_INFERRED",
+   "research_close_only": "NOT_SUITABLE",
+   "recommendation": "NOT_ADMITTED"
+  },
+  {
+   "ticker": "IDRE",
+   "isin": "EGS214Q1C011",
+   "source": "EGX_PUBLIC_BETA",
+   "capture": "20261008T173050775458Z_90",
+   "first_session": "2023-10-09",
+   "last_session": "2026-10-07",
+   "n_rows": 709,
+   "parse": "PARSE_RECONCILED",
+   "basis_status": "ROUTE_INFERRED",
+   "research_close_only": "NOT_SUITABLE",
+   "recommendation": "NOT_CANDIDATE"
+  },
+  {
+   "ticker": "UEGC",
+   "isin": "EGS21531C016",
+   "source": "EGX_PUBLIC_BETA",
+   "capture": "20261008T173052795356Z_91",
+   "first_session": "2023-10-09",
+   "last_session": "2026-10-07",
+   "n_rows": 710,
+   "parse": "PARSE_RECONCILED",
+   "basis_status": "ROUTE_INFERRED",
+   "research_close_only": "NOT_SUITABLE",
+   "recommendation": "NOT_CANDIDATE"
+  },
+  {
+   "ticker": "GGCC",
+   "isin": "EGS21541C015",
+   "source": "EGX_PUBLIC_BETA",
+   "capture": "20261008T173054876612Z_92",
+   "first_session": "2023-10-09",
+   "last_session": "2026-10-07",
+   "n_rows": 710,
+   "parse": "PARSE_RECONCILED",
+   "basis_status": "EVENT_CONSISTENT",
+   "research_close_only": "SUITABLE_LIMITED",
+   "recommendation": "NOT_CANDIDATE"
+  },
+  {
+   "ticker": "TANM",
+   "isin": "EGS21EB1C011",
+   "source": "EGX_PUBLIC_BETA",
+   "capture": "20261008T173056786089Z_93",
+   "first_session": "2023-10-09",
+   "last_session": "2026-10-07",
+   "n_rows": 708,
+   "parse": "PARSE_RECONCILED",
+   "basis_status": "ROUTE_INFERRED",
+   "research_close_only": "NOT_SUITABLE",
+   "recommendation": "NOT_ADMITTED"
+  }
+ ],
+ "collector_read_only": {
+  "fingerprint_entries": 367,
+  "identical_before_and_after_v10_build": true,
+  "fingerprint_sha256": "eda774311af5a4edc51f6a7863807e941fa063e3fb46a510a82186f033b24306",
+  "scope": "sha256 of every file under captures, documents, mapping, archives and staging, plus manifest.sqlite, manifest.json, manifest.sqlite-wal and the raw file count"
+ }
+}

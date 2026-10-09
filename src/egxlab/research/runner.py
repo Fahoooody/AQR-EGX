@@ -400,6 +400,7 @@ def run_hypothesis(store_ro: Store, writer: Store, hypothesis: C.Hypothesis, *, 
     # ---- every grid variant is a trial
     runs: dict[int, _Run] = {}
     variant_cfg: dict[int, dict[str, Any]] = {}
+    variant_ids: dict[int, str] = {}           # this run's variant trials: the exact supporting records of its selection
     for gi, p in enumerate(_expand_grid(cfg)):
         st = utcnow()
         vcfg = {"stage": "variant", "variant": gi, "params": p, **run_cfg, "formula": hypothesis.formula}
@@ -410,18 +411,19 @@ def run_hypothesis(store_ro: Store, writer: Store, hypothesis: C.Hypothesis, *, 
             m = _run_metrics(run.ret.to_numpy(float), run.turnover.to_numpy(float), run.participation.to_numpy(float),
                              cfg["periods_per_year"])
             m.update(n_fills=run.n_fills, n_rejections=run.n_rejections, n_unknown_rules=len(run.unknowns))
-            record(vcfg, split_full, C.TrialStatus.SUCCEEDED, m, None, st)
+            variant_ids[gi] = record(vcfg, split_full, C.TrialStatus.SUCCEEDED, m, None, st).trial_id
             notes += [f"variant {gi}: {u}" for u in run.unknowns[:3]] + [f"variant {gi}: {w}" for w in run.warnings[:3]] \
                 + [f"variant {gi} rejections: {x}" for x in run.rejection_summary()]
         except Exception as e:  # noqa: BLE001
-            record(vcfg, split_full, C.TrialStatus.ERROR, {}, err(e), st)
+            variant_ids[gi] = record(vcfg, split_full, C.TrialStatus.ERROR, {}, err(e), st).trial_id
             notes.append(f"variant {gi} ERROR: {type(e).__name__}: {e}")
 
     # ---- walk-forward selection + promotion metrics (one more trial)
     st = utcnow()
     sel_cfg = {"stage": "walk_forward_selection", "variants": [variant_cfg[g]["params"] for g in sorted(variant_cfg)],
                "selection_rule": "max training Sharpe per fold (ties: lowest variant index)", **run_cfg,
-               "formula": hypothesis.formula, "gate_spec": gate_spec.model_dump(mode="json")}
+               "formula": hypothesis.formula, "gate_spec": gate_spec.model_dump(mode="json"),
+               "variant_trial_ids": [variant_ids[g] for g in sorted(variant_cfg)]}
     holdout_log: list[dict[str, Any]] = [{"trial_id": t.trial_id, "trial_number": t.trial_number, "prior": True}
                                          for t in REG.family_trials(writer, fam) if t.used_holdout]
     used = False                       # set as soon as the guard is read, so an error afterwards is still flagged
@@ -490,11 +492,18 @@ def run_hypothesis(store_ro: Store, writer: Store, hypothesis: C.Hypothesis, *, 
             m["dsr"] = None
         m.update(n_trials_family=n_trials, n_trials_search=n_search, var_trial_sharpes=var_sr,
                  var_trial_sharpes_unavailable=float(not var_ok), n_trial_sharpes=len(trial_sr))
-        # cost stress: re-run the selected variants with scaled cost rules
-        stress = {g: simulate_variant(ctx, runs[g].params, research_end, float(cfg["cost_stress"])) for g in set(oos_sel)}
+        # cost stress: re-run the selected variants (same schedule) with every modeled cost scaled by the multiplier.
+        # The gate's metric net_mean_2x_cost means exactly REG.COST_STRESS_REQUIRED x modeled costs; any other multiplier
+        # is recorded under its own name and never fills the 2x gate (a reduced stress cannot pass it)
+        mult = float(cfg["cost_stress"])
+        if not math.isfinite(mult) or mult <= 0:
+            raise ValueError(f"cost_stress must be a finite positive multiplier, got {cfg['cost_stress']!r}")
+        stress = {g: simulate_variant(ctx, runs[g].params, research_end, mult) for g in set(oos_sel)}
         s_oos = pick("ret", stress)
-        m["net_mean_2x_cost"] = _finite(np.nanmean(s_oos))
-        m["cost_stress_multiplier"] = float(cfg["cost_stress"])
+        m["net_mean_cost_stress"] = _finite(np.nanmean(s_oos))
+        m["cost_stress_multiplier"] = mult
+        if mult == REG.COST_STRESS_REQUIRED:
+            m["net_mean_2x_cost"] = m["net_mean_cost_stress"]
         # final holdout: at most one look; every look is recorded and counted family-wide
         if guard is not None and cfg["evaluate_holdout"]:
             final_g = oos_sel[-1]

@@ -128,6 +128,48 @@ def derive(selection: C.TrialRecord) -> dict[str, Any]:
             "identity": "sid_" + content_hash(body)[:24], "problems": problems}
 
 
+def supporting_trial_problems(store: Store, t: C.TrialRecord) -> list[str]:
+    """The selection's exact supporting variant trials (``config.variant_trial_ids``, written by the runner for this run
+    only) must exist and match the declared candidates: index, full parameters, formula, execution assumptions,
+    hypothesis/family/origin, research window, data hash and code revision; a selected candidate's trial must have
+    SUCCEEDED. A selection without that membership (legacy) is withheld; earlier trials are never substituted.
+    This is record consistency, not a signature."""
+    cfg = t.config or {}
+    ids, variants = cfg.get("variant_trial_ids"), cfg.get("variants") or []
+    if not isinstance(ids, list) or not ids or len(ids) != len(variants):
+        return ["SUPPORTING_TRIALS_UNRECORDED: the selection does not record its own variant trials (legacy or incomplete)"]
+    picks = {int(f["selected_variant"]) for f in (t.split_spec or {}).get("folds") or [] if "selected_variant" in f}
+    window = (t.split_spec or {}).get("research")
+    out: list[str] = []
+    for i, tid in enumerate(ids):
+        v = store.get(C.TrialRecord, tid)
+        if v is None:
+            out.append(f"SUPPORTING_TRIAL_MISSING: {tid}")
+            continue
+        vc, diffs = v.config or {}, []
+        if vc.get("stage") != "variant" or vc.get("variant") != i:
+            diffs.append("index")
+        if vc.get("params") != variants[i]:
+            diffs.append("parameters")
+        if vc.get("formula") != cfg.get("formula"):
+            diffs.append("formula")
+        if any(vc.get(k) != cfg.get(k) for k in EXECUTION_KEYS + ("origin", "research_end")):
+            diffs.append("execution assumptions")
+        if (v.hypothesis_id, v.family, v.origin) != (t.hypothesis_id, t.family, t.origin):
+            diffs.append("hypothesis/family/origin")
+        if (v.data_hash, v.code_revision) != (t.data_hash, t.code_revision):
+            diffs.append("data/code")
+        if (v.split_spec or {}).get("research") != window:
+            diffs.append("research window")
+        if v.trial_number >= t.trial_number:
+            diffs.append("order")
+        if diffs:
+            out.append(f"SUPPORTING_TRIAL_MISMATCH: {tid} differs from declared variant {i} in {', '.join(diffs)}")
+        elif i in picks and v.status != C.TrialStatus.SUCCEEDED:
+            out.append(f"SUPPORTING_TRIAL_NOT_SUCCEEDED: {tid} (selected variant {i}) is {v.status.value}")
+    return out
+
+
 def daily_lane_support(spec: dict[str, Any]) -> dict[str, Any]:
     """Whether the daily lane (``pipeline.run_daily``: report proposal and paper lane) runs this specification exactly as
     the runner evaluated it. Every difference is listed; none is papered over with a default."""
@@ -163,10 +205,9 @@ def bind_selection(writer: Store, h: C.Hypothesis, selection: C.TrialRecord) -> 
     if stored.hypothesis_id != h.hypothesis_id:
         raise ValueError(f"trial {stored.trial_id} belongs to {stored.hypothesis_id}, not {h.hypothesis_id}")
     d = derive(stored)
-    variants = sorted(t.trial_id for t in writer.query(C.TrialRecord, where="json_extract(payload,'$.hypothesis_id')=?",
-                                                       params=(h.hypothesis_id,))
-                      if (t.config or {}).get("stage") == "variant" and t.trial_number < stored.trial_number)
-    blocking = d["problems"] + unit_problems(d["unit"])
+    members = (stored.config or {}).get("variant_trial_ids")
+    variants = list(members) if isinstance(members, list) else []        # exact membership only, never earlier trials
+    blocking = d["problems"] + unit_problems(d["unit"]) + supporting_trial_problems(writer, stored)
     spec_probe = {"spec_version": SPEC_VERSION, "params": d["body"]["params"], "execution": d["body"]["execution"]}
     body = dict(hypothesis_id=h.hypothesis_id, family=stored.family, origin=stored.origin, selection_trial_id=stored.trial_id,
                 selection_trial_hash=stored.digest(), variant_trial_ids=variants, evaluation_unit=d["unit"],
@@ -233,6 +274,70 @@ def search_accounting_problems(store: Store, t: C.TrialRecord) -> list[str]:
     return out
 
 
+CONFIRMATION_VERSION = "confirmation/1"
+CONFIRMED = ("ESTABLISHED", "NOT_APPLICABLE")
+
+
+def evaluation_window(t: C.TrialRecord) -> tuple[Any, Any]:
+    """The research period the stored selection trial evaluated (``split_spec["research"]``), else (None, None)."""
+    from datetime import date
+
+    r = (t.split_spec or {}).get("research")
+    try:
+        return date.fromisoformat(str(r[0])), date.fromisoformat(str(r[1]))
+    except (TypeError, ValueError, IndexError, KeyError):
+        return None, None
+
+
+CONFIRMATION_RANK = {"ESTABLISHED": 0, "NOT_APPLICABLE": 0, "UNKNOWN": 1, "EXPOSED": 2}   # a campaign can only lower it
+
+
+def confirmation_decision(store: Store, hypothesis_id: str, t: C.TrialRecord, origin: C.Origin) -> dict[str, Any]:
+    """Whether the selection of this hypothesis is independent of the outcomes in its evaluation window: its
+    selection-provenance assessment over the stored trial's research period and, for each REAL campaign whose loop
+    proposed it, that campaign's own selection statement over the same window, its data access and model knowledge, and
+    whether the hypothesis statement agrees that a loop proposed it. A deployment approval of REAL evidence needs
+    ESTABLISHED (FIXTURE/DEMO data is NOT_APPLICABLE). Prospective confirmation is a separate contract
+    (``forward-evidence/1``) whose workflow is not implemented."""
+    from egxlab.research import campaign as CP
+    from egxlab.research import provenance as PV
+
+    w = evaluation_window(t)
+    sel = PV.assess(store, "hypothesis", hypothesis_id, w, origin)
+    reasons, campaigns, status = list(sel["reasons"]), [], sel["status"]
+
+    def lower(to: str, why: list[str]) -> None:
+        nonlocal status
+        reasons.extend(why)
+        if why and CONFIRMATION_RANK.get(to, 1) > CONFIRMATION_RANK.get(status, 1):
+            status = to
+
+    if origin == C.Origin.REAL:
+        heads = [p for p in (store.get(PV.SelectionProvenance, i) for i in sel["provenance_ids"]) if p is not None]
+        proposals = store.query(CP.ProposalRecord, where="json_extract(payload,'$.hypothesis_id')=?", params=(hypothesis_id,))
+        for cid in sorted({p.campaign_id for p in proposals}):
+            camp = store.get(CP.ResearchCampaign, cid)
+            if camp is None or camp.origin != origin:
+                lower("UNKNOWN", [f"CAMPAIGN_UNRESOLVED: a proposal names campaign {cid}, which is "
+                                  f"{'not stored' if camp is None else camp.origin.value + ', not ' + origin.value}"])
+                continue
+            campaigns.append(cid)
+            lower("UNKNOWN", CP.model_knowledge_reasons(store, camp))
+            own = PV.assess(store, "campaign", cid, w, origin)
+            if own["status"] != "ESTABLISHED":
+                lower(own["status"], [f"CAMPAIGN {cid}: {r}" for r in own["reasons"]] or [f"CAMPAIGN {cid}: {own['status']}"])
+            final = CP.final_test_status(store, camp)
+            lower("EXPOSED" if final["status"] == "PREVIOUSLY_EXPOSED" else "UNKNOWN",
+                  [f"CAMPAIGN {cid} DATA_ACCESS: {r}" for r in final["data_access"]])
+            if heads and not any(h.idea_source in PV.AI_SOURCES for h in heads):
+                lower("UNKNOWN", [f"PROPOSAL_CONTRADICTS_STATEMENT: campaign {cid}'s loop proposed this hypothesis, but its "
+                                  f"selection statement gives the idea source as {', '.join(sorted({h.idea_source for h in heads}))}"])
+    return {"version": CONFIRMATION_VERSION, "subject": f"hypothesis:{hypothesis_id}",
+            "window": [x.isoformat() if x else None for x in w], "status": status, "reasons": reasons,
+            "provenance_ids": sel["provenance_ids"], "campaigns": sorted(set(campaigns)),
+            "basis": "historical selection provenance; prospective confirmation is not implemented"}
+
+
 def verify_for_approval(store: Store, packet) -> list[str]:
     """Problems that block approving ``packet`` (empty: the stored evidence supports this exact strategy). Everything is
     re-derived from stored records; nothing the packet's builder supplied is trusted on its own."""
@@ -285,6 +390,7 @@ def verify_for_approval(store: Store, packet) -> list[str]:
     if failed:
         out.append("GATES_FAILED_ON_EVIDENCE: " + ", ".join(failed))
     out += search_accounting_problems(store, t)
+    out += supporting_trial_problems(store, t)
     if not (packet.family == b.family == t.family):
         out.append(f"FAMILY_MISMATCH: packet {packet.family}, binding {b.family}, evidence {t.family}")
     registered = store.get(C.Hypothesis, packet.hypothesis_id)
@@ -293,6 +399,21 @@ def verify_for_approval(store: Store, packet) -> list[str]:
     family = {x.trial_id for x in REG.family_trials(store, t.family) if x.trial_number <= t.trial_number}
     if not family <= {x.get("trial_id") for x in packet.trials}:
         out.append("FAMILY_TRIALS_MISSING: the packet does not carry every family trial up to the selection")
+    req, mult, cfg_mult = REG.COST_STRESS_REQUIRED, t.metrics.get("cost_stress_multiplier"), (t.config or {}).get("cost_stress")
+    s2 = t.metrics.get("net_mean_2x_cost")
+    if mult != req or cfg_mult != req or not isinstance(s2, (int, float)) or s2 != s2 or s2 in (float("inf"), float("-inf")):
+        out.append(f"COST_STRESS_POLICY_MISMATCH: the cost-stress gate needs {req}x modeled costs; the stored configuration "
+                   f"says {cfg_mult}, the measured multiplier is {mult}, net_mean_2x_cost is {s2}")
+    conf, cur = spec.get("confirmation"), confirmation_decision(store, packet.hypothesis_id, t, packet.origin)
+    if not isinstance(conf, dict) or conf.get("version") != CONFIRMATION_VERSION:
+        out.append("CONFIRMATION_UNBOUND: the packet records no confirmation decision for its evaluation window")
+    elif (conf.get("subject"), conf.get("window")) != (cur["subject"], cur["window"]):
+        out.append(f"CONFIRMATION_MISMATCH: the packet's decision is for {conf.get('subject')} {conf.get('window')}, the "
+                   f"evidence for {cur['subject']} {cur['window']}")
+    if cur["status"] not in CONFIRMED:
+        out.append(f"CONFIRMATION_NOT_ESTABLISHED: selection provenance is {cur['status']} for {cur['window']} "
+                   f"({(cur['reasons'] or ['no reason'])[0]}); deployment needs established selection provenance or "
+                   "prospective confirmation (not implemented); the result stays research-only")
     status = REG.hypothesis_status(store, packet.hypothesis_id)
     if status != C.HypothesisStatus.PROMOTION_CANDIDATE:
         out.append(f"HYPOTHESIS_NOT_PROMOTION_CANDIDATE: the hypothesis is {status.value if status else 'unregistered'}")

@@ -1425,3 +1425,105 @@ web: npm run typecheck -> exit 0; npx vitest run -> 15 files, 125 passed; npm ru
 ```
 Software checks only. No real record, approval, portfolio, collector, scheduler, fee assumption or admission gate was
 changed. Investment validation remains NOT VALIDATED.
+
+
+## 2026-10-09: repairs of the independent audit of df22f11, the 8 Oct run and research home v10 (lead: Claude Code desktop, Opus; 1 Sonnet worker; 1 Opus reviewer)
+
+Owner prompt "Continue EGX Quant Lab — repair the audited validation and import boundaries". Start: `df22f11` (= remote),
+tracked tree clean, only the untracked `web/.vitest/` (not touched). The collector's 8 Oct run had completed; its lock file
+named a process that was no longer running. Input: `independent_audit_df22f11_20261009/AUDIT.md` with its reproductions
+(read only; never edited or run in place). Each finding was first reproduced on the current code.
+
+**Repairs (each failing-before, passing-after; no model provider called in any test):**
+- **F1, quote identity** (`staging/collection.py`, `staging/core.py`).
+  - `quote-derivation/1`: a market-watch quote series binds its capture, page fetch time, raw sha256, provenance/row/
+    calendar/quality hashes and the earlier capture whose page it repeats. A byte-identical page in a later capture is a
+    second observation with a `REPEATED_RAW_PAGE` note, not a `StagedSeriesConflict`.
+  - Selection is keyed per capture (`raw_key` adds `capture=`), so a re-import adds no selection row and no capture
+    supersedes another (the worker's own flagged regression; fixed by the lead).
+  - History ids are unchanged (72/72 real ids identical); legacy quote series are never rewritten.
+  - `test_real_collector_state_imports_idempotently_and_reconciles` passes again. Its expectation changed in one place: the
+    8 Oct NCCW.CA Yahoo payload keys a 4:3 split at 2020-10-07 while the event's own date field says 2020-10-08. That series
+    has 0 row differences but differing event lists, and it is BLOCKED (RAW_PARSE_MISMATCH). The test now allows only such
+    event-list-only mismatches, and only when blocked; every other history must still MATCH.
+- **F2, forward evidence** (`research/prospective.py`): issuance at or before the freeze is NOT_PROSPECTIVE whenever it is
+  stored; storage before issuance withholds; non-datetime required times and non-boolean flags withhold; equality
+  boundaries are tested. After the review, `outcome_session_verified=None` withholds (`CALENDAR_UNKNOWN`).
+- **F3/F4, provenance** (`research/provenance.py`): per provider and model the latest statement decides, roles accumulate,
+  and a documented boundary covering the window in any version stays exposure (`MODEL_FACTS_CONFLICT`). `record()` rejects
+  inverted exposure intervals; legacy inverted ones, a mismatched draft, an unsupported version and an inverted window
+  assess UNKNOWN.
+- **F5, promotion boundary** (`confirmation/1`, `strategy_binding.confirmation_decision`, `workflow`).
+  - A REAL selection is PROMOTION_CANDIDATE only when its confirmation is ESTABLISHED; otherwise RESEARCH_CANDIDATE.
+  - Approval re-derives the decision. `workflow.repromote` re-runs the approval checks after the owner records provenance.
+- **F6, cost stress** (`runner`, `registry`, `strategy_binding`): `net_mean_2x_cost` only at exactly 2.0;
+  `net_mean_cost_stress` and `cost_stress_multiplier` always recorded; the gate fails another multiplier; approval needs
+  stored configuration = measured multiplier = 2.0 with a finite metric. `owner-flat-egp2` unchanged.
+- **F7, supporting trials**: the runner records the selection's `variant_trial_ids`; binding and approval compare each one.
+- **F8, DR-009 section 4a** (specification only): at-risk set, event order, replacement and refusals; Examples D and E.
+
+**Worker (delegated, small).** F1's adapter change and its 14 tests were written by one implementation worker (requested as
+Sonnet via the Agent tool; harness-reported about 230k tokens, about 40 tool uses and about 17 minutes). The lead reviewed
+its diff, found and fixed the selection flip-flop it had flagged as an expected failure, and adjusted the real-collector
+test as above. No saving or cost is claimed.
+
+**Evidence of the repairs** (`docs/evidence/audit_repairs_df22f11/`).
+- The audit's own `test_audit_regressions.py`, `reproduce.py` and `check_actual_stress.py` were copied unchanged (sha256)
+  into a scratch folder and run on a `git archive` of `df22f11` and on the final tree. Results: 8 failed and 8 passed; each
+  reproduction moved from PROSPECTIVE / ESTABLISHED / APPROVED / `StagedSeriesConflict` to a refusal or withholding.
+- The actual runner at 0.5x no longer reports a "2x" metric. The audit folder stayed byte-identical (1,958 files).
+- Reversal checks: run 1 caught 26 of 28. The gate's own multiplier check and the binding's supporting-trial check were
+  each backed by a second guard, and no test exercised them alone, so two assertions were added (28 of 28). The final run,
+  after the review fixes, caught 35 of 35.
+
+**Collector run of 8 Oct, inspected offline** (`docs/evidence/collector_run_2026-10-08.json`; integration doc section 20).
+- Refresh 3 of 3 succeeded. EGX made 18 calls, Yahoo 10 (one HTTP 404). No HTTP 401/403/429 and no source cooldown.
+- The document step exited 1: it stopped on its own CIB_INDEX cooldown about 0.9 s before expiry and sent no CIB_INDEX
+  request (the cooldown dates from the 7 Oct bot-check rejection). No retry.
+- Histories end on 7 Oct (no 8 Oct bar at 20:30).
+- The 8 Oct snapshot shows no fresh activity against 7 Oct (NO_NEW_SESSION_OBSERVED, PROVISIONAL). No label is forced.
+- Collector files hash-identical before and after (367 entries); no side file created.
+
+**Research home v10** (`data/research_home_v10`, git-ignored; v9 unchanged by sha256, compared on a copy at the same `now`).
+- **Import:** 93 capture folders, 961 series. A re-import inserted 0 series and 0 issues, and selection rows stayed at 964.
+- **Close-only research:** 6 -> 8 (GGCC from `_92`, ZMID from `_87`, through the unchanged gates). OHLC, execution and
+  recommendation stay 0, and 222/222 ABSTAIN.
+- **Shared and re-derived series:** the 511 shared series are identical in record and bars. v9's 666 collector quote
+  series are re-derived under new ids with identical content.
+- **Candidates and issues:** 6 recommendation candidates moved to newer captures, each explained by an 8 Oct capture. The
+  +251 issues are explained by kind (`docs/evidence/research_home_v10_vs_v9.json`).
+
+**Independent review** (read-only; requested as Opus via the Agent tool; harness-reported 257,705 tokens, 48 tool uses
+and about 16 minutes; reproducers in this session's scratchpad `review_audit/`, not committed).
+- **Confirmed:** F1-F4 and F6-F7, the DR-009 arithmetic, the audit's 8/8 before/after, and the data claims. F5 was
+  confirmed only in part.
+- **H1 HIGH, fixed:** `repromote` ignored the current status and later trials. A REJECTED or RETIRED hypothesis, or a
+  packet outdated by a later family trial, could be re-promoted and approved. It now needs a RESEARCH_CANDIDATE whose
+  packet's selection is still the family's latest trial.
+- **M1 MEDIUM, fixed:** a campaign-proposed hypothesis consulted only the campaign's model knowledge. The decision now
+  also takes the campaign's own statement over the window and its data access, and checks that the hypothesis statement
+  names a loop/AI source. A campaign that is not stored, or of another origin, is UNKNOWN. A campaign can only lower the
+  decision.
+- **M2 MEDIUM, fixed (specification):** the replacement's lifetime now follows the original's own clock. The LOW DR-009
+  ambiguities are resolved in the text.
+- **INFO, fixed:** the calendar default.
+- **L3, fixed:** the message wording.
+- **L1, L2, L4, documented:** the legacy-home re-import currentness, the capture-presence dependence of quote ids, and the
+  string multiplier.
+
+**Verification:**
+```
+pytest tests/invariants/test_forward_evidence_contract.py tests/invariants/test_selection_provenance.py tests/invariants/test_strategy_evidence_binding.py   -> 94 passed (35 + 25 + 34)
+audit test_audit_regressions.py (copies): df22f11 archive -> 8 failed; final tree -> 8 passed
+reversal_checks.py -> 35 of 35 caught
+full backend suite (CPython 3.12.14, JUnit-recounted): 1079 collected: 1077 passed, 0 failed, 2 skipped (no `arch`; no symlink privilege); it includes test_collection_adapter.py (52, with the real-collector test)
+egxlab --mode real --home data/research_home_v10 staging import-pilot ... --register-securities   -> identical summary to v9 (222 registered)
+egxlab --mode real --home data/research_home_v10 staging import-collection ...   -> 93 captures, 961 series, 995 issues; rerun 0 inserted, 0 issues
+egxlab --mode real --home data/research_home_v10 staging matrix --now 2026-10-08T22:14:38Z ...   -> 8 close-only research; 0 OHLC; 0 execution; 0 recommendation (v9 copy at the same now: 6/0/0/0)
+python scripts/research/close_only_profile.py --home data/research_home_v10 --now 2026-10-08T22:14:38Z ...   -> 8 series profiled
+egxlab --mode real --home data/research_home_v10 daily   -> as of 2026-10-09, 222/222 ABSTAIN
+python scripts/research/snapshot_session_evidence.py --before 20261007T173003022995Z_46 --after 20261008T173005199281Z_70 --day 2026-10-08 ...   -> NO_NEW_SESSION_OBSERVED (PROVISIONAL); 0 of 223
+```
+No frontend file changed, so the interface checks were not rerun. No real record, approval, portfolio, holding, ledger,
+collector, scheduler, quota, cooldown, fee assumption or admission gate was changed; nothing was requested live. Passing
+tests are software evidence, not proof of an investment edge. Investment validation remains NOT VALIDATED.

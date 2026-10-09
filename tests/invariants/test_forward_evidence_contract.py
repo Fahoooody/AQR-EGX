@@ -30,7 +30,7 @@ def chron(**kw) -> PR.Chronology:
     """A genuinely prospective record: frozen 8 Oct 12:00, prediction stored 8 Oct 20:00 for the 11 Oct close."""
     base = dict(campaign_created_at=t(1, 9), process_frozen_at=t(8, 12), prediction_issued_at=t(8, 20),
                 prediction_stored_at=t(8, 20, 1), inputs_recorded_by=t(8, 16), outcome_at=t(11, 14, 30),
-                outcome_observed_at=t(11, 16), matures_at=t(11, 14, 30), scored_at=t(11, 17))
+                outcome_observed_at=t(11, 16), matures_at=t(11, 14, 30), scored_at=t(11, 17), outcome_session_verified=True)
     base.update(kw)
     return PR.Chronology(**base)
 
@@ -253,3 +253,53 @@ def test_the_daily_forward_record_excludes_forecasts_issued_after_their_target(t
         r = pipeline.run_daily(s, st, issued_at=datetime.combine(cal[-1], time(20, 0), CAIRO) + timedelta(days=1),
                                knowledge="available")                # the demo calendar is in the past
         assert r.report.body["coverage"]["confidence_basis"].get("n_scored", 0) > 0
+
+
+# ------------------------------------------------------------------ independent audit of df22f11 (F2)
+def test_a_prediction_issued_before_the_final_freeze_cannot_qualify_by_being_stored_later():
+    """F2: issued 7 Oct, frozen 8 Oct 12:00, stored 8 Oct 20:01 for an 11 Oct outcome was PROSPECTIVE (max(issued,
+    stored) was compared with the freeze). Issuance itself must follow the freeze; a later save cannot rehabilitate it."""
+    r = PR.assess(chron(prediction_issued_at=t(7, 20), prediction_stored_at=t(8, 20, 1), inputs_recorded_by=t(7, 16)))
+    assert r.status == "NOT_PROSPECTIVE" and "ISSUED_BEFORE_FREEZE" in codes(r)
+
+
+def test_storage_cannot_precede_issuance():
+    r = PR.assess(chron(prediction_issued_at=t(8, 20), prediction_stored_at=t(8, 19)))
+    assert r.status != "PROSPECTIVE" and "STORED_BEFORE_ISSUED" in codes(r)
+
+
+@pytest.mark.parametrize("field", ["process_frozen_at", "prediction_issued_at", "prediction_stored_at", "inputs_recorded_by",
+                                   "outcome_at", "outcome_observed_at", "matures_at", "scored_at"])
+def test_malformed_required_times_are_withheld_never_prospective(field):
+    """F2: assess skipped non-datetime values, so every timestamp replaced by a string gave PROSPECTIVE with no reasons."""
+    r = PR.assess(chron(**{field: "not-a-timestamp"}))
+    assert r.status == "WITHHELD" and f"INVALID_{field.upper()}" in codes(r)
+    everything = PR.assess(PR.Chronology(*(["not-a-timestamp"] * 8)))
+    assert everything.status == "WITHHELD" and len(everything.reasons) >= 8
+
+
+def test_malformed_flags_are_withheld():
+    assert "INVALID_ARTIFACT_IN_FROZEN_SCHEDULE" in codes(PR.assess(chron(artifact_in_frozen_schedule="yes")))
+    assert "INVALID_OUTCOME_SESSION_VERIFIED" in codes(PR.assess(chron(outcome_session_verified="true")))
+
+
+def test_an_unestablished_target_session_withholds():
+    """Review (INFO): outcome_session_verified=None, the default, did not withhold, so a directly constructed chronology
+    could be PROSPECTIVE without the calendar ever establishing the target as a session."""
+    r = PR.assess(chron(outcome_session_verified=None))
+    assert r.status == "WITHHELD" and "CALENDAR_UNKNOWN" in codes(r)
+    assert PR.assess(chron(outcome_session_verified=False)).status == "WITHHELD"
+    assert PR.assess(chron()).status == "PROSPECTIVE"
+
+
+def test_equality_boundaries_are_explicit():
+    """Strict: issued after the freeze, outcome after the freeze, issued and stored before the outcome. Inclusive: inputs
+    held at (<=) issue, artifact fitted at (<=) issue, outcome observed at (>=) the outcome, scored at (>=) maturity and
+    observation."""
+    assert "ISSUED_BEFORE_FREEZE" in codes(PR.assess(chron(prediction_issued_at=t(8, 12), prediction_stored_at=t(8, 12))))
+    assert "OUTCOME_NOT_AFTER_FREEZE" in codes(PR.assess(chron(process_frozen_at=t(11, 14, 30), prediction_issued_at=t(11, 15),
+                                                                prediction_stored_at=t(11, 15))))
+    assert "STORED_AFTER_OUTCOME" in codes(PR.assess(chron(prediction_stored_at=t(11, 14, 30))))
+    assert "ISSUED_AFTER_OUTCOME" in codes(PR.assess(chron(prediction_issued_at=t(11, 14, 30), prediction_stored_at=t(11, 14, 30))))
+    assert PR.assess(chron(inputs_recorded_by=t(8, 20), artifact_fitted_at=t(8, 20), artifact_in_frozen_schedule=True,
+                           outcome_observed_at=t(11, 14, 30), scored_at=t(11, 14, 30))).status == "PROSPECTIVE"

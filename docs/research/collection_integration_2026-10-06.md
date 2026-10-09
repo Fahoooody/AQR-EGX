@@ -868,3 +868,79 @@ close-only research label is not admission: it allows descriptive research only,
   it only after a completed `run.json`.
 - **8 Oct.** Compare the 8 Oct evening snapshot with the 7 Oct one (the moved-holiday test).
 - **Identity review:** EGSA, EGX30ETF, EXPA, ORHD, DEIN and NDRL, and LUTS's history start.
+
+## 20. The run of 8 October, the quote-import repair and research home v10
+
+**Scope.** Inspected offline on 9 October (Cairo), after run `20261008T173003687Z` (8 Oct, 20:30 Cairo) had written `run.json`
+and its process had exited. Nothing waited for, polled, retried or re-ran a step; no live request was made. The manifest was read
+only through the app's no-write snapshot; the document sampler's own sqlite manifest was not opened. The collector's 367
+fingerprinted files hash identically before and after the inspection and the v10 build, and no side file was created.
+Evidence: `docs/evidence/collector_run_2026-10-08.json`.
+
+**1. The run.** Every step exited 0 except `public-document-sample` (exit 1). It made no CIB_INDEX request: it stopped on its own
+cooldown ("until 2026-10-08T17:31:00.737Z"), about 0.9 s before that cooldown expired. The cooldown ends 24 hours after the 7 Oct
+step, whose CIB_INDEX request was rejected with a bot-check page (inferred from the timestamps). The EGX headline sample
+(7 headlines) was written. Admission stays RESEARCH_ONLY. "All collection steps succeeded" would therefore be inaccurate.
+
+| Item (Cairo day 8 Oct) | Result |
+|---|---|
+| Refresh step | 3 attempted, 3 succeeded (COMI `_71`, INFI `_72`, ARAB `_73`; previous full captures 47, 48, 49 kept), 0 reused, 0 skipped |
+| EGX requests | 18: 5 snapshot pages (calls 79-83), 3 refreshes (84-86), 10 backfills (97-106); all HTTP 200 |
+| Yahoo requests | 10 backfills (87-96): 9 HTTP 200, 1 HTTP 404 (CRST) |
+| HTTP 401/403/429 and cooldowns | 0; no source cooldown after the run |
+| Raw re-hash of the refresh captures | 3/3 MATCH; PARSED_RESEARCH_ONLY, 0 quarantined |
+
+**2. Bars and labels (nothing forced).**
+- The refreshed histories hold bars dated 5, 6 and 7 Oct and none dated 8 Oct at 20:30 on 8 Oct. The history route therefore now
+  carries a bar labelled 6 Oct, which it had not published by 7 Oct 20:30.
+- For COMI, INFI and ARAB the 7 Oct evening quotes (labelled 6 Oct, written 7 Oct 15:34) are classified by the adapter as the
+  session after their label, and the history's new 7 Oct bar MATCHES them (11 instruments in each of `_46` and `_70`): the
+  market-watch label lag of section 3 is corroborated again, PROVISIONAL.
+- **8 Oct session evidence** (`_46` against `_70`, schema `/3`): NO_NEW_SESSION_OBSERVED (PROVISIONAL), 0 of 223 instruments
+  with fresh activity, all UNCHANGED; 5/5 raw pages MATCH in each snapshot. The 8 Oct snapshot still shows quotes written on 7 Oct.
+  This is what a non-session day or a feed not refreshed would both look like; it does not establish which, and the calendar
+  file, its CONFLICT status and the uncertain marks on 6 and 8 Oct are unchanged. Evidence:
+  `docs/evidence/session_evidence_2026-10-08.json`.
+
+**3. The import repair (audit F1).** One of `_70`'s five market-watch pages (23 rows, sha `9d52ca06...`) is byte-identical to a
+page of `_46`. Quote-series ids hashed only source, symbol, basis, raw sha256 and price field, so the import raised
+`StagedSeriesConflict` and the current collector state could not be staged. Under `quote-derivation/1` each capture's quote is its
+own observation (capture, page fetch time, raw sha256, provenance, row, calendar and quality hashes), and the repeated page is
+staged with a `REPEATED_RAW_PAGE` note naming `_46` (not new market data). Selection is keyed per capture, so a re-import adds
+nothing and no capture supersedes another. History-series ids are unchanged; legacy quote series are never rewritten.
+
+**4. Research home v10** (`data/research_home_v10`, git-ignored; v1-v9 kept, v9 verified unchanged by sha256), built with the
+existing commands: pilot import (identical summary to v9), collection import, matrix and profile at
+`now` = 2026-10-08T22:14:38Z, and the daily report. v9 was evaluated on an isolated copy at the same `now`.
+- **Collection import:** 93 capture folders (48 Yahoo backfill, 35 EGX backfill, 6 EGX refresh, 4 snapshots), 961 series,
+  995 issues. **Re-import once:** 0 series and 0 issues inserted; series, bars, issues and selection rows (964) unchanged.
+  71 of 72 history series reconcile two-way; NCCW's Yahoo backfill (`_76`) is RAW_PARSE_MISMATCH (0 row differences; its
+  provider event list differs) and stays blocked.
+
+| Use | v9 copy | v10 | Explained by |
+|---|---|---|---|
+| ISINs / series | 224 / 1,177 | 224 / 1,422 | +223 quote series from snapshot `_70`; +22 histories from the 8 Oct captures (3 refreshes, 10 EGX and 9 Yahoo backfills) |
+| Close-only research, ISINs | 6 (ARAB, COMI, IFAP, INFI, LUTS, MPCO) | 8 (adds GGCC, ZMID) | GGCC from EGX backfill `20261008T173054876612Z_92`, ZMID from `20261008T173044786689Z_87`: each passes the unchanged gates on its own data, with one testable Yahoo-reported split/bonus event and the as-traded drop seen there (ZMID 2024-12-19, GGCC 2026-04-01); no unexplained move masked |
+| Close-only research, series | 9 | 14 | the 2 new names, plus the refreshed COMI, INFI and ARAB vintages (`_71`-`_73`) |
+| OHLC research | 0 | 0 | |
+| Execution backtest | 0 (all DISABLED) | 0 (all DISABLED) | |
+| Recommendation | 0 (224 NOT_ADMITTED candidates) | 0 (224 NOT_ADMITTED) | |
+
+- **Identity and content.** All 511 shared series ids are identical in record and bars (439,756 bars). The 666 v9 collector quote
+  series (snapshots `_10`, `_35`, `_46`) are all re-derived in v10 under `quote-derivation/1` with new ids and identical
+  content (raw sha256, fetch time, rows, sessions, price field, bars). Their 666 SESSION_LABEL_UNVERIFIED issues reappear under
+  the new ids (889 with `_70`'s 223).
+- **Other new issues:** each of the 9 new Yahoo backfills carries COLLECTOR_QUARANTINE, PROVIDER_INSTRUMENT_TYPE and
+  BASIS_INCONSISTENT; NCCW adds the RAW_PARSE_MISMATCH above.
+- **Recommendation candidates.** 6 ISINs now have their candidate in a newer capture: GGRN `_84`, AIHC `_88`, GPIM `_89` and
+  TANM `_93` (new EGX histories; a quote is never the candidate while a dated history exists), MBEG (Yahoo `_75`) and COMI (refresh
+  `_71`, later than `_47`). 25 keep the same capture under a re-derived quote id. Every decision stays NOT_ADMITTED.
+- **The other 8 new EGX histories** have no testable event (ROUTE_INFERRED); the 9 Yahoo histories are INCONSISTENT. None is
+  suitable.
+- **Profile:** 8 series, the latest suitable series per name. **Daily report** (REAL mode, as of 9 Oct): 222 cards, 222/222
+  ABSTAIN, "Modeled fees: EGP 2 per executed order; other fees excluded."
+- **Evidence:** `docs/evidence/research_home_v10_vs_v9.json`, `docs/evidence/collection_e2e_2026-10-08_evening_v10.json`.
+
+**Unchanged.** The calendar file and its CONFLICT status, price_basis UNKNOWN, permissions UNDECIDED, the identity and market-rule
+blockers, the basis determination (v2026-10-06.3), the EGP 2 owner fee model, and the collector with its scheduled task. GGCC
+and ZMID each rest on a single tested event; this is event-specific consistency, not a price basis.

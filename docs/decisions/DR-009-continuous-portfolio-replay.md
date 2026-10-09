@@ -66,9 +66,51 @@ and no replacement engine (Qlib, LEAN and Nautilus stay out, as DR-005 decided).
   - `simulate` receives that book and works on its own copy.
   - After each call, the owned book applies, session by session in the replay's order, the interval's fills and the
     corporate-action events derived from the cumulative events. This is `simulate_variant`'s marking-book pattern.
-  - A copy inside `simulate` never sees a split, bonus or dividend dated inside its interval. Intervals are therefore
-    also cut at every ex-date of a held security, so no `simulate` call spans a corporate action. The owned book is the
-    only authoritative state.
+  - A copy inside `simulate` never sees a split, bonus or dividend dated inside its interval. Corporate-action
+    boundaries (section 4a) split a replay so that no `simulate` call spans an action. The owned book is the only
+    authoritative state.
+
+## 4a. Corporate-action boundaries inside an interval (specification repair after the audit of df22f11, F8)
+
+- **Which securities.** The at-risk set of an interval is every security held at the interval's start, plus every
+  security with a live or newly generated order in it (the decision's targets and sells). An initially flat book that
+  buys X is therefore covered.
+- **Which actions.** Every stored corporate action (split, bonus, rights, cash dividend) of an at-risk security whose
+  ex-date falls inside the interval is a boundary. Its boundary session E is the first session on or after the ex-date
+  (an ex-date on a non-session day takes effect at the next session's open). Announcement times are not recorded
+  (`pit_announcement_times_available` is false), so the boundary applies the action to the book because it happened.
+  It is never an input to the decision made at the interval's start.
+- **Factor.** The action's **sourced** share multiplier m: new shares per old share (a 2:1 split has m = 2; a one-for-five
+  bonus has m = 1.2). Holdings become floor_lot(shares × m) and prices are divided by m. A cash dividend has m = 1: holdings
+  and orders are unchanged, and its entitlement is booked under DR-003 only when the amount and dates are confirmed
+  (unconfirmed dividend cash is refused, section 9).
+- **Event order on an ex-date.** Before the open of E, (1) every order live for that security is cancelled with
+  reason `CANCELLED_FOR_ACTION`, recording its executed and remaining quantities; (2) the action is applied to the owned
+  book (holders at E's open are entitled, DR-003); (3) a replacement is issued under the rule below; (4) E's fills run.
+  The replay is called twice, `[decision .. E-1]` and `[E .. interval end]`. The first call's "data ends" rejection at
+  the boundary is recorded as `CANCELLED_FOR_ACTION`, with the replay's own text kept as its detail; it is never an
+  expiry. This is the only reason `run_continuous` records itself (section 5).
+- **Replacement (adjust and reissue).**
+  - The runner generates only quantity sells and value-target buys. A value-target buy keeps its remaining EGP target
+    (original target minus executed notional and fees) and is sized by the replay's own rule at E's open (the price
+    after the action), fees included. A quantity sell becomes floor_lot(remaining × m). Any other order form at a
+    boundary is refused as below.
+  - The replacement is a **new order ID**. Under `owner-flat-egp2` an executed replacement is charged its own EGP 2, so a
+    cancelled-and-replaced order that executes on both sides of E costs EGP 4. This is a declared consequence of
+    order-ID fee identity, not a sourced broker rule.
+  - It keeps the original's **remaining contractual lifetime**, on whichever clock of section 5 the original was on at
+    E. If the original had not yet had an eligible session, the replacement's `max_wait_sessions` is the original's
+    remaining wait: min(5, sessions in the interval) minus the interval sessions before E (at least 1, or the replay
+    would already have rejected the original). If the original had already had an eligible session, its remainder was
+    carrying, and the replacement's `max_wait_sessions` is the sessions from E to the interval end. In both cases
+    `carry_sessions` is the sessions from E to the interval end. A technical split of the replay call never shortens
+    or lengthens the lifetime.
+- **Unsupported, so refused.** If the action has no sourced factor (unknown ratio, rights without subscription terms,
+  cash-in-lieu without a sourced rule), if two or more actions of one security take effect at the same E without a
+  sourced combined factor, or if a live order has a form other than the two above, the order is cancelled and **not**
+  reissued, with reason `UNSUPPORTED_ACTION_ADJUSTMENT`. The security leaves the evaluation book's tradable set, and the
+  run's result is withheld with that reason, never approximated.
+- **Same rules for the stress book.** It uses the same boundaries and the same replacement rule.
 
 ## 5. Order lifetime and partial fills (reconciled with `replay`)
 
@@ -86,7 +128,8 @@ The continuous book uses those semantics, bounded by the decision schedule. Ther
   eligible session. The interval's last bar is the real bound;
 - whatever is unfilled when the interval's bars end is rejected by the replay itself ("no eligible session in data after
   … (data ends …); unfilled …"). A remainder whose carry ran out gets "expired remainder …". Both are recorded with their
-  reason. `run_continuous` adds no reason text of its own;
+  reason. `run_continuous` adds no reason text of its own, except `CANCELLED_FOR_ACTION` (and `UNSUPPORTED_ACTION_ADJUSTMENT`)
+  at a corporate-action boundary of section 4a, which keeps the replay's text as detail;
 - every open order of the previous candidate is therefore closed before a switch decision is acted on. A pending order
   never survives into the next interval;
 - `carry_is_new_order = False`: one order ID per (decision, security), so the owner fee is charged once per executed
@@ -162,7 +205,7 @@ The continuous book uses those semantics, bounded by the decision schedule. Ther
 
 ## 11. Hand-calculated acceptance examples
 
-Synthetic FIXTURE inputs for all three examples:
+Synthetic FIXTURE inputs for all five examples (Examples D and E state their own split prices and volumes):
 - two securities X and Y with constant prices: X open = close = 10.00, Y open = close = 20.00;
 - volume 1,000,000; lot 1; participation cap 10%;
 - `top_k = 1`, `cash_buffer = 0`, `min_trade_frac = 0`, `price_basis = open`;
@@ -203,10 +246,43 @@ exactly.
   must use the same conventions as the policy (section 8).
 - One order ID, so one EGP 2.00 fee: cash 9,996 − 3,000 − 2 = 6,994.00 after session 7.
 
-**Stress (applies to Examples A to C).**
+**Example D: an initially flat book buys X, which splits 2:1 inside the interval** (section 4a).
+- Interval sessions 5 to 9. The decision at the close of session 4 targets X (`top_k = 1`). X opens and closes at
+  10.00 before the split, and the book holds cash 10,000.00 and no X.
+- Session 5: buy X 999 (10q + 2 ≤ 10,000), cost 9,990 + 2, leaving cash 8.00. The order is complete, so nothing is live
+  at the boundary.
+- Ex-date session 7: X is at risk because it was ordered in the interval (it was not held at the start). The 2:1 split
+  applies to the owned book before session 7's fills: X 999 becomes 1,998, with prices 5.00.
+- Equity at the close of session 7: 1,998 × 5.00 + 8.00 = 9,998.00, unchanged by the split. A boundary that considered
+  only names held at the interval's start would have missed this action inside the replay copy.
+
+**Example E: a 2:1 split while a buy has a partial remainder.**
+- Interval sessions 5 to 9; cash 10,000.00, no holdings. The decision at the close of session 4 targets Y (`top_k = 1`,
+  `cash_buffer = 0`): O1 is a value-target buy for equity × (1 − 0) / 1 = EGP 10,000.00, sized at 20.00 as the largest q
+  with 20q + 2 ≤ 10,000, so q = 499. Y's volume is 500 before the split and 1,000 after it, so the 10% cap allows 50
+  shares a session before and 100 after.
+- Sessions 5 and 6: O1 fills 50 + 50 = 100 shares, cost 2,000 + 2 (one order ID), leaving cash 7,998.00. O1 has had an
+  eligible session, so its remainder is carrying (section 5).
+- Before the open of ex-date session 7:
+  - O1 is cancelled (`CANCELLED_FOR_ACTION`; 100 executed, 399 remaining);
+  - the split (m = 2) gives Y 200 at 10.00;
+  - replacement O2 targets the remaining value 10,000 − 2,000 − 2 = 7,998.00, sized at session 7's open of 10.00 as the
+    largest q with 10q + 2 ≤ 7,998, so q = 799. Its `max_wait_sessions` and `carry_sessions` are 3 (sessions 7 to 9),
+    O1's remaining carry.
+- Sessions 7, 8 and 9: O2 fills 100 + 100 + 100 = 300 shares, cost 3,000 + 2, leaving cash 4,996.00. O2's remainder of 499
+  expires at the interval end, which is also O1's contractual end.
+- End: Y 500 × 10.00 + 4,996.00 = 9,996.00 equity. Fees are EGP 4.00: O1 and O2 are two executed order IDs.
+- Without a sourced 2:1 factor, O1 is cancelled with `UNSUPPORTED_ACTION_ADJUSTMENT`, no O2 is issued, and the result
+  is withheld.
+
+**Stress (applies to Examples A to E).**
 - With `cost_stress = 2`, the fee is EGP 4.00 per order. The schedule (A, then B at D2) is unchanged even if B would
-  score worse under stress.
+  score worse under stress. Sizing includes the stressed fee.
 - In Example A the switch then costs EGP 8.00.
+- Example D under stress: 10q + 4 ≤ 10,000 gives 999 X, cash 6.00; after the split 1,998 × 5.00 + 6.00 = 9,996.00.
+- Example E under stress: O1 is still 499 (20q + 4 ≤ 10,000); 100 fill for 2,000 + 4, cash 7,996.00; O2 targets
+  10,000 − 2,004 = 7,996.00, so 10q + 4 ≤ 7,996 gives 799; 300 fill for 3,000 + 4, cash 4,992.00; end equity
+  5,000.00 + 4,992.00 = 9,992.00, fees EGP 8.00.
 
 ## 12. Pre-existing issues found while specifying (not changed in this milestone)
 
@@ -228,3 +304,10 @@ exactly.
 *Review 2026-10-08 (read-only, requested as Opus):* the spec was corrected for Example B (M10), the comparable basis
 (M11), book ownership and intervals cut at ex-dates (M12), and the replay's own rejection reasons and interval bounds
 (L6).
+
+*Audit of df22f11 (F8) and its review, 2026-10-09 (read-only, requested as Opus):* section 4a added (at-risk set, event
+order, replacement, refusals; Examples D and E). The review checked every number of D and E. It found that the
+replacement's lifetime contradicted section 5 (M2); the replacement now keeps the original's remaining lifetime on the
+original's own clock. Also clarified: the factor m and cash dividends, non-session ex-dates, simultaneous actions, the
+sizing price, other order forms, the only reasons `run_continuous` records itself, Example E's target (EGP 10,000 from
+the sizing rule) and stress figures for D and E.

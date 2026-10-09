@@ -321,3 +321,191 @@ def test_owner_facing_status_does_not_offer_or_name_a_refused_strategy(tmp_path)
     rows = {p.packet_id: p for p in STATUS.research(Service(st)).data.packets}
     assert not rows[stitched.packet_id].approvable and "EVALUATION_UNIT_NOT_APPROVABLE" in rows[stitched.packet_id].approvable_reason
     assert STATUS.research(Service(st)).data.current_strategy is None
+
+
+# ------------------------------------------------------------------ independent audit of df22f11 (F5)
+from datetime import date  # noqa: E402
+
+from egxlab.research import provenance as PV  # noqa: E402
+
+CLEAN_PRV = dict(idea_source="OWNER", hypothesis_ai="NONE", features_ai="NONE", parameters_ai="NONE",
+                 models=[PV.ModelUse(provider="anthropic", model="claude (coding assistant)", roles=["software"])],
+                 software_assistance=["generic replay and test code only"], known_exposures=[], exposures_complete=True,
+                 evidence_refs=["owner research note"], statement="owner idea and parameters", recorded_by="Owner")
+
+
+def _real_packet(s, hid="h_real", **prv):
+    h = hypothesis(hid, origin=C.Origin.REAL, family=f"fam_{hid}")
+    if prv is not None and prv.get("record", True):
+        PV.record(s, subject_kind="hypothesis", subject_id=hid, origin=C.Origin.REAL,
+                  recorded_at=datetime(2026, 10, 8, tzinfo=timezone.utc), **{**CLEAN_PRV, **prv.get("fields", {})})
+    sel = selection_trial(s, h, variants=[{}], selected=[0, 0, 0])
+    packet, binding = workflow.package_selection(s, h, sel, holdout_accesses=[])
+    status = workflow.record_selection_status(s, h, packet, binding)
+    return h, packet, status
+
+
+def test_a_real_candidate_with_clean_selection_provenance_qualifies(store):
+    """F5 positive case (synthetic REAL-origin records in an isolated store; no real approval): owner idea, coding help
+    only, documented evidence for the evaluation window -> promotion candidate and approvable."""
+    h, p, status = _real_packet(store)
+    assert p.strategy_spec["confirmation"]["status"] == "ESTABLISHED" and status == C.HypothesisStatus.PROMOTION_CANDIDATE
+    assert REG.approve(store, p.packet_id, approved_by="Owner", statement=STATEMENT).origin == C.Origin.REAL
+
+
+def test_a_real_candidate_without_selection_provenance_stays_research_only(store):
+    """F5: a numerically passing, bound REAL fixed candidate with no provenance was PROMOTION_CANDIDATE and APPROVED."""
+    h, p, status = _real_packet(store, record=False)
+    assert status == C.HypothesisStatus.RESEARCH_CANDIDATE
+    REG.set_status(store, h.hypothesis_id, C.HypothesisStatus.PROMOTION_CANDIDATE, "test", "bypass the status check", h.origin)
+    with pytest.raises(REG.ApprovalRefused, match="CONFIRMATION_NOT_ESTABLISHED"):
+        REG.approve(store, p.packet_id, approved_by="Owner", statement=STATEMENT)
+
+
+def test_an_exposed_selection_cannot_be_approved(store):
+    h, p, status = _real_packet(store, fields={"known_exposures": [
+        PV.OutcomeExposure(who="owner", start=date(2020, 6, 1), end=date(2020, 6, 30), description="saw these returns")]})
+    assert status == C.HypothesisStatus.RESEARCH_CANDIDATE and p.strategy_spec["confirmation"]["status"] == "EXPOSED"
+    REG.set_status(store, h.hypothesis_id, C.HypothesisStatus.PROMOTION_CANDIDATE, "test", "bypass the status check", h.origin)
+    with pytest.raises(REG.ApprovalRefused, match="CONFIRMATION_NOT_ESTABLISHED"):
+        REG.approve(store, p.packet_id, approved_by="Owner", statement=STATEMENT)
+
+
+def test_a_mismatched_confirmation_subject_or_window_is_refused(store):
+    h, p, _ = _real_packet(store)
+    sel = store.get(C.TrialRecord, store.get(SB.EvidenceBinding, p.strategy_spec["evidence_binding_id"]).selection_trial_id)
+    forged_spec = {**p.strategy_spec, "confirmation": {**p.strategy_spec["confirmation"], "window": ["2021-01-01", "2021-12-31"]}}
+    q = _packet(store, h, sel, forged_spec, "fam_h_real/h_real/forged")
+    with pytest.raises(REG.ApprovalRefused, match="CONFIRMATION_MISMATCH"):
+        REG.approve(store, q.packet_id, approved_by="Owner", statement=STATEMENT)
+
+
+def test_provenance_recorded_after_packaging_is_rechecked_and_can_repromote(store):
+    h, p, status = _real_packet(store, record=False)
+    assert status == C.HypothesisStatus.RESEARCH_CANDIDATE
+    with pytest.raises(ValueError, match="CONFIRMATION_NOT_ESTABLISHED"):     # nothing recorded yet: re-promotion refuses
+        workflow.repromote(store, p.packet_id, by="Owner")
+    assert REG.hypothesis_status(store, h.hypothesis_id) == C.HypothesisStatus.RESEARCH_CANDIDATE
+    PV.record(store, subject_kind="hypothesis", subject_id=h.hypothesis_id, origin=C.Origin.REAL,
+              recorded_at=datetime(2026, 10, 9, tzinfo=timezone.utc), **CLEAN_PRV)
+    assert workflow.repromote(store, p.packet_id, by="Owner") == C.HypothesisStatus.PROMOTION_CANDIDATE
+    assert REG.approve(store, p.packet_id, approved_by="Owner", statement=STATEMENT)
+
+
+def test_repromotion_needs_a_research_candidate_and_the_latest_family_evidence(store):
+    """Review H1: repromote ignored the current status and later trials, so a REJECTED or RETIRED hypothesis, or a packet
+    whose search accounting a later family trial has outdated, could be promoted and approved again."""
+    h, p, _ = _real_packet(store, record=False)
+    PV.record(store, subject_kind="hypothesis", subject_id=h.hypothesis_id, origin=C.Origin.REAL,
+              recorded_at=datetime(2026, 10, 9, tzinfo=timezone.utc), **CLEAN_PRV)
+    for st in (C.HypothesisStatus.REJECTED, C.HypothesisStatus.RETIRED):
+        REG.set_status(store, h.hypothesis_id, st, "Quant Evaluator", "later evidence", h.origin)
+        with pytest.raises(ValueError, match=st.value):
+            workflow.repromote(store, p.packet_id, by="Owner")
+        assert REG.hypothesis_status(store, h.hypothesis_id) == st
+        with pytest.raises(REG.ApprovalRefused):
+            REG.approve(store, p.packet_id, approved_by="Owner", statement=STATEMENT)
+    REG.set_status(store, h.hypothesis_id, C.HypothesisStatus.RESEARCH_CANDIDATE, "Quant Evaluator", "re-evaluated", h.origin)
+    selection_trial(store, h, variants=[{}], selected=[0, 0, 0], prior_variants=0)     # a later trial of the family
+    with pytest.raises(ValueError, match="later trial"):
+        workflow.repromote(store, p.packet_id, by="Owner")
+    assert REG.hypothesis_status(store, h.hypothesis_id) == C.HypothesisStatus.RESEARCH_CANDIDATE
+
+
+# ------------------------------------------------------------------ independent audit of df22f11 (F6)
+def test_the_runner_labels_only_a_true_2x_stress_as_the_2x_cost_metric(tmp_path):
+    """F6 (actual runner, DEMO prices, FIXTURE rules): cost_stress=0.5 was replayed at half the fees, recorded as
+    net_mean_2x_cost and passed the gate. Now any other multiplier is recorded under its own name and the 2x gate fails."""
+    with Store.open(tmp_path / "d.sqlite") as s:
+        build_demo(s, sessions=200)
+        h = hypothesis(origin=C.Origin.DEMO)
+        REG.register_hypothesis(s, h)
+        REG.set_status(s, h.hypothesis_id, C.HypothesisStatus.FROZEN, "test", "", h.origin)
+        base = {"origin": "DEMO", "knowledge": "available", "allow_rule_origins": ["FIXTURE", "DEMO"], "n_folds": 3,
+                "min_train": 60, "n_boot": 50, "grid": [{"top_k": 3}]}
+        half = RN.run_hypothesis(s, s, h, config={**base, "cost_stress": 0.5}, seed=1, code_revision="t").selection.metrics
+        assert half["cost_stress_multiplier"] == 0.5 and half.get("net_mean_2x_cost") is None
+        assert half["net_mean_cost_stress"] is not None and half["gate_net_mean_2x_cost"] == 0.0
+        full = RN.run_hypothesis(s, s, h, config={**base, "cost_stress": 2.0}, seed=1, code_revision="t").selection.metrics
+        assert full["cost_stress_multiplier"] == 2.0 and full["net_mean_2x_cost"] == full["net_mean_cost_stress"]
+
+
+@pytest.mark.parametrize("cfg_mult,metric_mult", [(0.5, 0.5), (2.0, 0.5), (0.5, 2.0), (2.0, None)])
+def test_approval_checks_the_stored_stress_configuration_and_measured_multiplier(store, cfg_mult, metric_mult):
+    """F6 (packet API): a selection whose stored configuration or measured multiplier is not the required 2x is refused,
+    even when a positive net_mean_2x_cost is present; legacy evidence without the multiplier is withheld."""
+    h = hypothesis(f"h_cs_{cfg_mult}_{metric_mult}", family=f"fam_cs_{cfg_mult}_{metric_mult}")
+    m = {"cost_stress_multiplier": metric_mult} if metric_mult is not None else {}
+    drop = ("cost_stress_multiplier",) if metric_mult is None else ()
+    sel = selection_trial(store, h, variants=[{}], selected=[0, 0, 0], metrics=m, run={"cost_stress": cfg_mult},
+                          drop_metrics=drop, status=C.TrialStatus.SUCCEEDED)
+    p = _bound_spec_packet(store, h, sel)
+    # refused at the packet's own 2x gate (a recorded multiplier other than 2x fails it) or at the binding check
+    with pytest.raises(REG.ApprovalRefused, match="COST_STRESS_POLICY_MISMATCH|net_mean_2x_cost"):
+        REG.approve(store, p.packet_id, approved_by="Owner", statement=STATEMENT)
+    assert any(x.startswith("COST_STRESS_POLICY_MISMATCH") for x in SB.verify_for_approval(store, p))
+
+
+def test_the_2x_cost_gate_fails_for_a_metric_measured_at_another_multiplier():
+    """F6 (gate): the gate itself, not only the runner, refuses a net_mean_2x_cost measured at another multiplier."""
+    spec = REG.GateSpec(gate_spec_id="default", origin=C.Origin.FIXTURE)
+
+    def gate(m):
+        return next(g for g in REG.evaluate_gates(spec, m, 0) if g.name == "net_mean_2x_cost")
+
+    assert gate(dict(GOOD)).passed
+    half = gate({**GOOD, "cost_stress_multiplier": 0.5})
+    assert not half.passed and "0.5" in half.note
+
+
+# ------------------------------------------------------------------ independent audit of df22f11 (F7)
+def _forge_selection(s, sel, **cfg):
+    """A selection trial record whose declared candidate differs from the variant trials it cites."""
+    n = REG.next_trial_number(s, sel.family)
+    c = {**sel.config, **cfg}
+    t = sel.model_copy(update={"trial_id": f"tr_forged_{n}", "trial_number": n, "config": c,
+                               "config_hash": C.content_hash(c), "metrics": {**sel.metrics, "n_trials_family": float(n),
+                                                                              "n_trials_search": float(n)}})
+    REG.record_trial(s, t)
+    return t
+
+
+def test_a_selection_naming_a_candidate_absent_from_its_variant_trials_is_refused(store):
+    """F7: stored variant trials used top_k 9 and 3; a selection declaring only top_k=87 was bound and approved."""
+    h = hypothesis()
+    sel = selection_trial(store, h, variants=[{"top_k": 3}], selected=[0, 0, 0])
+    p87 = {**sel.config["variants"][0], "top_k": 87}
+    forged = _forge_selection(store, sel, variants=[p87], deployable_params=p87)
+    b = SB.bind_selection(store, h, forged)                   # the binding itself blocks, independently of approval
+    assert not b.approvable and any(x.startswith("SUPPORTING_TRIAL_MISMATCH") for x in b.blocking)
+    p = _bound_spec_packet(store, h, forged)
+    with pytest.raises(REG.ApprovalRefused, match="SUPPORTING_TRIAL_MISMATCH"):
+        REG.approve(store, p.packet_id, approved_by="Owner", statement=STATEMENT)
+
+
+def test_an_errored_or_unrecorded_supporting_trial_cannot_authorize_a_fixed_candidate(store):
+    h = hypothesis("h_err", family="fam_err")
+    sel = selection_trial(store, h, variants=[{}], selected=[0, 0, 0], variant_status=C.TrialStatus.ERROR,
+                          status=C.TrialStatus.SUCCEEDED)
+    with pytest.raises(REG.ApprovalRefused, match="SUPPORTING_TRIAL_NOT_SUCCEEDED"):
+        REG.approve(store, _bound_spec_packet(store, h, sel).packet_id, approved_by="Owner", statement=STATEMENT)
+    h2 = hypothesis("h_legacy_sel", family="fam_legacy_sel")
+    sel2 = selection_trial(store, h2, variants=[{}], selected=[0, 0, 0], record_members=False)
+    with pytest.raises(REG.ApprovalRefused, match="SUPPORTING_TRIALS_UNRECORDED"):
+        REG.approve(store, _bound_spec_packet(store, h2, sel2).packet_id, approved_by="Owner", statement=STATEMENT)
+
+
+def test_the_runner_records_this_runs_exact_variant_trials(tmp_path):
+    with Store.open(tmp_path / "d.sqlite") as s:
+        build_demo(s, sessions=200)
+        h = hypothesis(origin=C.Origin.DEMO)
+        REG.register_hypothesis(s, h)
+        REG.set_status(s, h.hypothesis_id, C.HypothesisStatus.FROZEN, "test", "", h.origin)
+        cfg = {"origin": "DEMO", "knowledge": "available", "allow_rule_origins": ["FIXTURE", "DEMO"], "n_folds": 3,
+               "min_train": 60, "n_boot": 50, "grid": [{"top_k": 3}]}
+        RN.run_hypothesis(s, s, h, config=cfg, seed=1, code_revision="t")                     # an earlier run
+        out = RN.run_hypothesis(s, s, h, config=cfg, seed=2, code_revision="t")
+        ids = out.selection.config["variant_trial_ids"]
+        variants = [t for t in out.trials if t.config.get("stage") == "variant"]
+        assert ids == [t.trial_id for t in variants] and len(ids) == 1             # this run only, not the earlier one
+        assert SB.supporting_trial_problems(s, out.selection) == []

@@ -104,6 +104,9 @@ def record(store: Store, **fields: Any) -> SelectionProvenance:
     """Append one statement. A retry of the same statement returns the stored record; a correction names the version it
     supersedes and why, for the same subject only."""
     p = draft(**fields)
+    bad = [e for e in p.known_exposures if e.start > e.end]
+    if bad:
+        raise ValueError(f"exposure interval inverted (start after end): {bad[0].start}..{bad[0].end}")
     if not p.statement.strip() or not p.recorded_by.strip():
         raise ValueError("a provenance record needs a statement and who recorded it")
     if p.supersedes is not None:
@@ -145,12 +148,21 @@ def assess(store: Store, subject_kind: str, subject_id: str, window: tuple[date 
     # only statements of the subject's own data origin count; corrections may add facts but never remove a declared
     # exposure, a declared model or a declared level of AI involvement (as data-access exposure, these only grow)
     history = [draft] if draft is not None else [r for r in records(store, subject_kind, subject_id) if r.origin == origin]
+    if draft is not None and ((draft.subject_kind, draft.subject_id) != (subject_kind, subject_id) or draft.origin != origin
+                              or draft.version != PROVENANCE_VERSION):
+        unknown.append(f"DRAFT_CONTEXT_MISMATCH: the statement is for {draft.subject_kind} {draft.subject_id} "
+                       f"({draft.origin.value}, {draft.version}), not {subject_kind} {subject_id} ({origin.value})")
+    if any(r.version != PROVENANCE_VERSION for r in history):
+        unknown.append("UNSUPPORTED_VERSION: a statement uses a provenance version this code does not assess")
     superseded = {r.supersedes for r in history if r.supersedes}
     cur = [r for r in history if r.provenance_id not in superseded]
     out["provenance_ids"] = [p.provenance_id for p in cur]
     start, end = window if window else (None, None)
     if start is None or end is None:
         unknown.append("NO_EVALUATION_WINDOW: there is no window to assess the selection against")
+    elif start > end:
+        unknown.append(f"INVALID_EVALUATION_WINDOW: {start}..{end} is inverted")
+        start = end = None
     if not cur:
         unknown.append(f"SELECTION_PROVENANCE_MISSING: no selection-provenance record for {subject_kind} {subject_id}; "
                        "how the idea, features and parameters were chosen outside this application is unknown")
@@ -159,8 +171,28 @@ def assess(store: Store, subject_kind: str, subject_id: str, window: tuple[date 
     else:
         p = cur[0]
         inv_of = {a: max((getattr(r, a) for r in history), key=INVOLVEMENT_RANK.__getitem__) for a in ASPECTS}
-        keys = {(m.provider, m.model) for m in p.models}
-        models = list(p.models) + [m for r in history for m in r.models if (m.provider, m.model) not in keys]
+        # per model, the latest statement decides status, roles accumulate across versions, and a documented boundary
+        # covering the window in ANY version stays exposure-bearing: a later correction may resolve an unknown fact but
+        # never erases a declared exposure (it is reported as a conflict)
+        by_key: dict[tuple[str, str | None], list[ModelUse]] = {}
+        for r in history:
+            for m in r.models:
+                by_key.setdefault((m.provider, m.model), []).append(m)
+        head = {(m.provider, m.model): m for m in p.models}
+        models = []
+        for key, entries in by_key.items():
+            latest = head.get(key, entries[-1])
+            roles = sorted({x for m in entries for x in m.roles})
+            models.append(latest.model_copy(update={"roles": roles}))
+            if start is not None and set(roles) & set(DECISION_ROLES):
+                covered = sorted({m.training_boundary for m in entries if m.boundary_status == "DOCUMENTED"
+                                  and m.training_boundary is not None and m.training_boundary >= start})
+                if covered and not (latest.training_boundary is not None and latest.training_boundary >= start
+                                    and latest.boundary_status == "DOCUMENTED"):
+                    exposed.append(f"MODEL_TRAINING_COVERS_WINDOW: {key[0]}:{key[1]} was declared trained through "
+                                   f"{covered[-1]} in an earlier version, on or after the window start {start}")
+                    exposed.append(f"MODEL_FACTS_CONFLICT: {key[0]}:{key[1]}: a later statement "
+                                   f"({latest.boundary_status} {latest.training_boundary}) cannot erase that declaration")
         exposures = list({(e.who, e.start, e.end, e.description): e for r in history for e in r.known_exposures}.values())
         if p.idea_source == "UNKNOWN":
             unknown.append("IDEA_SOURCE_UNKNOWN: the record does not say where the idea came from")
@@ -196,7 +228,10 @@ def assess(store: Store, subject_kind: str, subject_id: str, window: tuple[date 
         if not p.exposures_complete:
             unknown.append("OUTCOME_EXPOSURE_UNRECORDED: the record does not assert that every outcome exposure is listed")
         for e in exposures:
-            if start is not None and end is not None and e.start <= end and e.end >= start:
+            if e.start > e.end:
+                unknown.append(f"EXPOSURE_INTERVAL_INVALID: {e.who} {e.start}..{e.end} is inverted; a correction cannot remove a "
+                               "declared exposure, so this statement history stays UNKNOWN")
+            elif start is not None and end is not None and e.start <= end and e.end >= start:
                 exposed.append(f"OUTCOME_EXPOSURE: {e.who} saw {e.start}..{e.end}: {e.description}")
         if not p.evidence_refs:
             unknown.append("NO_SUPPORTING_EVIDENCE: the record cites no evidence")

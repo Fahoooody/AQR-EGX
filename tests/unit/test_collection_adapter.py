@@ -741,4 +741,326 @@ def test_real_collector_state_imports_idempotently_and_reconciles(tmp_path):
     again = CL.import_collection(s, REAL)
     assert first["series_inserted"] > 0 and again["series_inserted"] == 0 and again["issues_added"] == 0
     assert all(h["raw_verified"] for h in first["history_series"])
-    assert {h["parse_check"] for h in first["history_series"]} == {"MATCH"}
+    # Every history reconciles two-way, except where the provider's raw event list disagrees with itself (2026-10-09: the
+    # Yahoo NCCW.CA payload keys a 4:3 split at 2020-10-07 while the event's own date field says 2020-10-08). Such a
+    # series has no row differences, but its event lists differ, and it is BLOCKED (RAW_PARSE_MISMATCH), never resolved
+    # by picking one date.
+    for h in first["history_series"]:
+        if h["parse_check"] == "MATCH":
+            continue
+        payload = json.loads(s.conn.execute("SELECT payload FROM staged_series WHERE series_id=?", (h["series_id"],)).fetchone()[0])
+        pc = payload["provenance"]["parse_check"]
+        assert pc["row_mismatches"] == 0 and not pc["raw_conflicts"] and pc["event_mismatches"], h["capture"]
+        issues = [json.loads(r[0]) for r in s.conn.execute("SELECT evidence FROM staged_issues WHERE kind='RAW_PARSE_MISMATCH'")]
+        assert any(h["series_id"] in (e.get("series_ids") or []) for e in issues), h["capture"]
+
+
+# --------------------------------------------------------------------------- repeated market-watch pages (audit finding F1)
+# The collector may fetch a byte-identical market-watch page in two captures (it happened on 7 and 8 Oct 2026). Each capture is
+# a separate acquisition observation: both are retained, each with its own fetch time and capture provenance; the later one is
+# explicitly marked as a repeat of bytes already seen, never as fresh trading.
+QUOTE = "EGX_PUBLIC_BETA_QUOTE"
+CAP1, CAP2, CAP3 = "20261007T0300Z_1", "20261008T0300Z_2", "20261009T0300Z_3"
+FETCH = {CAP1: "2026-10-07T03:00:00+00:00", CAP2: "2026-10-08T03:00:00+00:00", CAP3: "2026-10-09T03:00:00+00:00"}
+LABEL_SOURCE = "lastTradeDate=2026-09-14T00:00:00;writeTime=202609151535"
+PAGE_ROWS = (("AAAA.CA", ISIN_A, "5.6"), ("BBBB.CA", ISIN_B, "7.1"))
+
+
+def _page_bytes(rows=PAGE_ROWS) -> bytes:
+    return json.dumps({"data": {"data": [{"reuters": r, "isin": i, "closePrice": c} for r, i, c in rows]}}).encode()
+
+
+def _snap_capture(root: Path, name: str, *, page: bytes | None = None, quality: dict | None | str = "default", rows=PAGE_ROWS) -> Path:
+    """A one-page market-watch snapshot capture whose rows carry the page's raw sha256 and the page's fetch time."""
+    sha = _raw(root, page if page is not None else _page_bytes(rows))
+    out = []
+    for reuters, isin, close in rows:
+        r = {"isin": isin, "reuters": reuters, "currShort": "L.E", "lastTradeDate": "2026-09-14T00:00:00", "writeTime": "202609151535",
+             "closePrice": close, "openPrice": "5.5", "prevClose": "5.45", "high": "7.2", "low": "5.4", "volume": "900", "trades": "50",
+             "raw_sha256": sha, "fetched_at_utc": FETCH.get(name, FETCHED), "source_url": "https://example.test/market-watch"}
+        r.update(source_last_trade_date=r["lastTradeDate"], source_write_time=r["writeTime"])
+        out.append(r)
+    q = {"status": "PARSED_RESEARCH_ONLY", "row_count": len(out)} if quality == "default" else quality
+    return _capture(root, name, {"source": "egx", "kind": "snapshot", "fetched_at_utc": FETCH.get(name, FETCHED),
+                                 "day_key": FETCH.get(name, FETCHED)[:10], "parser_quality_status": "PARSED_RESEARCH_ONLY"}, out, SNAP_COLS, q)
+
+
+@pytest.fixture
+def repeated(tmp_path) -> Path:
+    """Two snapshot captures (two rows each) whose page bytes are identical; only fetch time and capture differ."""
+    root = tmp_path / "data"
+    _snap_capture(root, CAP1)
+    _snap_capture(root, CAP2)
+    return root
+
+
+def _quotes(s: Store, isin: str | None = None) -> list[dict]:
+    """Staged quote series (row + parsed payload), in capture order."""
+    out = [{**r, "pl": json.loads(r["payload"])} for r in SC.series_rows(s, isin) if r["source"] == QUOTE]
+    return sorted(out, key=lambda r: (r["pl"]["provenance"]["capture_id"], r["source_symbol"]))
+
+
+def _frozen(s: Store, series_id: str) -> tuple:
+    """A stored series exactly as it sits in the database: its row and its bars."""
+    return tuple(s.conn.execute("SELECT * FROM staged_series WHERE series_id=?", (series_id,)).fetchone()), SC.bars_of(s, series_id)
+
+
+def _state(s: Store) -> dict:
+    """Everything an import writes that must be identical between a clean import and an interrupted-then-resumed one."""
+    return {"series": {r[0]: r[1] for r in s.conn.execute("SELECT series_id, payload FROM staged_series")},
+            "bars": sorted(tuple(r) for r in s.conn.execute("SELECT * FROM staged_bars")),
+            "issues": {r[0]: (r[1], r[2]) for r in s.conn.execute("SELECT issue_id, kind, evidence FROM staged_issues")}}
+
+
+def _repeat_note(sha: str, earlier: str) -> str:
+    return f"REPEATED_RAW_PAGE: raw page {sha[:16]} is byte-identical to capture {earlier}: not new market data"
+
+
+def test_identical_raw_pages_in_two_captures_are_both_retained_and_the_later_is_marked_a_repeat(tmp_path, repeated):
+    """F1: the second import of a byte-identical page used to compute the first one's id with different content
+    (fetched_at, capture provenance) and raise StagedSeriesConflict."""
+    s = _store(tmp_path)
+    out = CL.import_collection(s, repeated)
+    sha = hashlib.sha256(_page_bytes()).hexdigest()
+    assert out["series_inserted"] == 4 and out["series_already_present"] == 0
+    for isin in (ISIN_A, ISIN_B):
+        first, second = _quotes(s, isin)
+        assert first["series_id"] != second["series_id"]
+        assert (first["pl"]["provenance"]["capture_id"], second["pl"]["provenance"]["capture_id"]) == (CAP1, CAP2)
+        # both acquisition observations kept with their own fetch time, exact raw hash and the source's own labels
+        assert (first["fetched_at"], second["fetched_at"]) == (FETCH[CAP1], FETCH[CAP2])
+        assert first["raw_sha256"] == second["raw_sha256"] == sha == first["pl"]["provenance"]["raw_sha256"]
+        assert first["pl"]["raw_verified"] is True and second["pl"]["raw_verified"] is True
+        for q in (first, second):
+            (bar,) = SC.bars_of(s, q["series_id"])
+            assert bar["session"] == "2026-09-14" and bar["source_date_label"] == LABEL_SOURCE      # label kept, not shifted
+            assert q["pl"]["price_field"] == "closePrice" and q["pl"]["price_basis"] == "UNKNOWN"
+            assert q["pl"]["provenance"]["parser_quality_status"] == "PARSED_RESEARCH_ONLY"
+        # only the later capture is a repeat, and it says so; the first is not touched by the later one
+        assert not any(n.startswith("REPEATED_RAW_PAGE") for n in first["pl"]["notes"])
+        assert [n for n in second["pl"]["notes"] if n.startswith("REPEATED_RAW_PAGE")] == [_repeat_note(sha, CAP1)]
+        assert second["pl"]["derivation"]["repeats_capture"] == CAP1 and first["pl"]["derivation"]["repeats_capture"] is None
+        # each observation keeps its own SESSION_LABEL_UNVERIFIED issue (scoped to its series)
+        for q in (first, second):
+            assert [i for i in SC.issues(s, isin) if i["kind"] == "SESSION_LABEL_UNVERIFIED"
+                    and q["series_id"] in json.loads(i["evidence"])["series_ids"]]
+    assert [e["capture"] for e in out["snapshot_label_evidence"]] == [CAP1, CAP2]
+    assert out["snapshot_label_evidence"][0]["repeated_raw_pages"] == {}
+    assert out["snapshot_label_evidence"][1]["repeated_raw_pages"] == {sha[:16]: CAP1}
+
+
+def test_a_third_identical_page_names_the_first_capture_and_leaves_earlier_observations_unchanged(tmp_path, repeated):
+    s = _store(tmp_path)
+    CL.import_collection(s, repeated)
+    before = {q["series_id"]: _frozen(s, q["series_id"]) for q in _quotes(s)}
+    _snap_capture(repeated, CAP3)
+    out = CL.import_collection(s, repeated)
+    assert out["series_inserted"] == 2 and out["series_already_present"] == 4
+    assert all(_frozen(s, k) == v for k, v in before.items())                                      # nothing rewritten
+    sha = hashlib.sha256(_page_bytes()).hexdigest()
+    (third,) = [q for q in _quotes(s, ISIN_A) if q["pl"]["provenance"]["capture_id"] == CAP3]
+    assert [n for n in third["pl"]["notes"] if n.startswith("REPEATED_RAW_PAGE")] == [_repeat_note(sha, CAP1)]   # the original sighting
+
+
+def test_a_capture_that_sorts_earlier_changes_the_later_identity_instead_of_conflicting(tmp_path):
+    """Folder order is the order of 'earlier'. If a capture that sorts before an already imported one turns up carrying the same
+    page, the already imported capture is no longer the first sighting: that is a new derived series, never a conflict."""
+    root = tmp_path / "data"
+    _snap_capture(root, CAP2)
+    s = _store(tmp_path)
+    CL.import_collection(s, root)
+    (alone,) = [q for q in _quotes(s, ISIN_A)]
+    assert not any(n.startswith("REPEATED_RAW_PAGE") for n in alone["pl"]["notes"])
+    _snap_capture(root, CAP1)                                                                     # sorts before CAP2
+    out = CL.import_collection(s, root)
+    assert out["series_inserted"] == 4 and out["series_already_present"] == 0
+    at_cap2 = [q for q in _quotes(s, ISIN_A) if q["pl"]["provenance"]["capture_id"] == CAP2]
+    assert len(at_cap2) == 2 and alone["series_id"] in {q["series_id"] for q in at_cap2}
+    (now,) = [q for q in at_cap2 if q["series_id"] != alone["series_id"]]
+    assert any(n.startswith("REPEATED_RAW_PAGE") and n.endswith(f"capture {CAP1}: not new market data") for n in now["pl"]["notes"])
+
+
+def test_a_genuine_same_id_different_content_conflict_still_raises(tmp_path, repeated):
+    s = _store(tmp_path)
+    CL.import_collection(s, repeated)
+    c = next(x for x in CL.iter_captures(repeated) if x.path.name == CAP2)
+    first_seen = {hashlib.sha256(_page_bytes()).hexdigest(): CAP1}
+
+    def rebuilt() -> SC.StagedSeries:
+        return CL._snapshot(c, repeated, {}, CL._Rejects(), page_first_seen=first_seen)[0].series[0]
+    forged = rebuilt()
+    assert forged.series_id in {q["series_id"] for q in _quotes(s, forged.isin)}                  # the same identity ...
+    forged.bars[0].close = "99"                                                                    # ... different content
+    with pytest.raises(SC.StagedSeriesConflict):
+        SC.put_series(s, forged)
+    assert SC.bars_of(s, forged.series_id)[0]["close"] != "99"
+    with pytest.raises(SC.StagedSeriesConflict):
+        SC.put_series(s, replace(rebuilt(), notes=["something else"]))
+    assert SC.put_series(s, rebuilt()) is False                                                    # the genuine copy is still just present
+
+
+def test_same_capture_retry_and_reopened_store_insert_nothing(tmp_path, repeated):
+    s = _store(tmp_path)
+    first = CL.import_collection(s, repeated)
+    retry = CL.import_collection(s, repeated)                                                      # same capture(s), same session
+    assert first["series_inserted"] == 4 and retry["series_inserted"] == 0 and retry["issues_added"] == 0
+    assert retry["series_already_present"] == 4
+    before = _state(s)
+    s.close()
+    s2 = _store(tmp_path)                                                                          # a new session on the same database
+    reopened = CL.import_collection(s2, repeated)
+    assert reopened["series_inserted"] == 0 and reopened["issues_added"] == 0 and reopened["series_already_present"] == 4
+    assert _state(s2) == before
+    assert s2.conn.execute("SELECT COUNT(*) FROM staged_series WHERE source=?", (QUOTE,)).fetchone()[0] == 4
+    s2.close()
+
+
+@pytest.mark.parametrize("fail_at", [1, 2, 3, 4])
+def test_interrupted_import_of_repeated_pages_resumes_without_conflict(tmp_path, repeated, monkeypatch, fail_at):
+    """A failure between (or inside) the two observations of the same page, then a re-run: completes, no conflict, and the
+    final state equals a clean import."""
+    clean = Store.open(tmp_path / "clean" / "lab.db")
+    CL.import_collection(clean, repeated)
+    want = _state(clean)
+    clean.close()
+    s = _store(tmp_path)
+    real, calls = CL.put_series, {"n": 0}
+
+    def flaky(store, series):
+        calls["n"] += 1
+        if calls["n"] == fail_at:
+            raise RuntimeError("power cut")
+        return real(store, series)
+    monkeypatch.setattr(CL, "put_series", flaky)
+    with pytest.raises(RuntimeError):
+        CL.import_collection(s, repeated)
+    monkeypatch.setattr(CL, "put_series", real)
+    done = CL.import_collection(s, repeated)
+    assert done["series_inserted"] + done["series_already_present"] == 4
+    assert _state(s) == want
+    assert CL.import_collection(s, repeated)["series_inserted"] == 0
+
+
+def test_a_revised_quality_record_derives_a_new_quote_series_and_keeps_the_previous_one(tmp_path, repeated):
+    s = _store(tmp_path)
+    CL.import_collection(s, repeated)
+    before = {q["series_id"]: _frozen(s, q["series_id"]) for q in _quotes(s)}
+    (repeated / "captures" / CAP2 / "quality.json").write_text(
+        json.dumps({"status": "PARSED_RESEARCH_ONLY", "row_count": 2, "flags": ["revised_by_parser"]}), encoding="utf-8")
+    out = CL.import_collection(s, repeated)
+    assert out["series_inserted"] == 2 and out["series_already_present"] == 2                      # CAP2's two rows only
+    after = _quotes(s)
+    assert len(after) == 6 and set(before) <= {q["series_id"] for q in after}
+    assert all(_frozen(s, k) == v for k, v in before.items())                                      # previous series: identical rows
+    at_cap2 = [q for q in after if q["pl"]["provenance"]["capture_id"] == CAP2 and q["isin"] == ISIN_A]
+    (old,) = [q for q in at_cap2 if q["series_id"] in before]
+    (new,) = [q for q in at_cap2 if q["series_id"] not in before]
+    assert old["pl"]["derivation"]["quality_sha256"] != new["pl"]["derivation"]["quality_sha256"]
+    assert new["pl"]["provenance"]["quality_flags"] == ["revised_by_parser"] and old["pl"]["provenance"]["quality_flags"] == []
+    assert new["pl"]["notes"] == old["pl"]["notes"]                                                # same repeat note on both
+
+
+def test_a_revised_quote_derivation_version_derives_new_series_and_keeps_the_previous_ones(tmp_path, repeated, monkeypatch):
+    s = _store(tmp_path)
+    CL.import_collection(s, repeated)
+    before = {q["series_id"]: _frozen(s, q["series_id"]) for q in _quotes(s)}
+    assert {q["pl"]["derivation"]["quote_derivation"] for q in _quotes(s)} == {CL.QUOTE_DERIVATION_VERSION} == {"quote-derivation/1"}
+    monkeypatch.setattr(CL, "QUOTE_DERIVATION_VERSION", "quote-derivation/2")
+    out = CL.import_collection(s, repeated)
+    assert out["series_inserted"] == 4 and out["series_already_present"] == 0
+    after = _quotes(s)
+    assert len(after) == 8 and set(before) <= {q["series_id"] for q in after}
+    assert all(_frozen(s, k) == v for k, v in before.items())
+    assert CL.import_collection(s, repeated)["series_inserted"] == 0                               # and the new version is idempotent too
+
+
+def _legacy_quote_series(root: Path, capture: str, reuters: str) -> SC.StagedSeries:
+    """The quote series exactly as the pre-F1 adapter built it: no derivation, identity = (source, symbol, basis, raw sha, field)."""
+    c = next(x for x in CL.iter_captures(root) if x.path.name == capture)
+    r = next(x for x in c.rows if x["reuters"] == reuters)
+    sha = r["raw_sha256"]
+    bar = SC.StagedBar(date.fromisoformat(r["lastTradeDate"][:10]), r["closePrice"], r["volume"], r["openPrice"], r["high"], r["low"],
+                       value_traded=None, source_date_label=f"lastTradeDate={r['lastTradeDate']};writeTime={r['source_write_time']}",
+                       flags=["OPEN_SEMANTICS_UNVERIFIED"])
+    return SC.StagedSeries(QUOTE, r["reuters"], r["isin"], "EGP", "UNKNOWN", sha, r["fetched_at_utc"], [bar],
+                           basis_evidence="current quote; basis not stated", price_field="closePrice", source_url=r["source_url"], raw_verified=True,
+                           notes=["current market-watch snapshot, not a historical bar", "lastPrice is not used as a close"],
+                           provenance={**CL._provenance(c, root, "MATCH"), "raw_sha256": sha, "raw_file": f"raw/{sha[:2]}/{sha}.bin",
+                                       "snapshot_day": c.provenance.get("day_key")})
+
+
+def test_legacy_quote_series_keep_their_ids_rows_and_hashes_when_reimported_with_the_new_derivation(tmp_path, repeated):
+    s = _store(tmp_path)
+    legacy = _legacy_quote_series(repeated, CAP1, "AAAA.CA")
+    sha = hashlib.sha256(_page_bytes()).hexdigest()
+    assert legacy.series_id == "ser_" + SC.content_hash([QUOTE, "AAAA.CA", "UNKNOWN", sha, "closePrice"])[:20]    # no derivation in the id
+    assert SC.put_series(s, legacy) is True
+    frozen = _frozen(s, legacy.series_id)
+    payload_hash = hashlib.sha256(s.conn.execute("SELECT payload FROM staged_series WHERE series_id=?", (legacy.series_id,)).fetchone()[0].encode()).hexdigest()
+    out = CL.import_collection(s, repeated)
+    assert out["series_inserted"] == 4 and out["series_already_present"] == 0                       # every new-identity series is added
+    assert _frozen(s, legacy.series_id) == frozen                                                  # row, recorded_at, payload and bars untouched
+    assert hashlib.sha256(s.conn.execute("SELECT payload FROM staged_series WHERE series_id=?", (legacy.series_id,)).fetchone()[0].encode()
+                          ).hexdigest() == payload_hash
+    assert json.loads(frozen[0][-2])["derivation"] == {}                       # payload column: still no derivation
+    at_cap1 = [q for q in _quotes(s, ISIN_A) if q["pl"]["provenance"]["capture_id"] == CAP1]
+    assert len(at_cap1) == 2 and legacy.series_id in {q["series_id"] for q in at_cap1}
+    (new,) = [q for q in at_cap1 if q["series_id"] != legacy.series_id]
+    assert new["pl"]["derivation"]["capture"] == CAP1 and new["fetched_at"] == FETCH[CAP1]
+    assert CL.import_collection(s, repeated)["series_inserted"] == 0
+
+
+def test_history_series_ids_are_unchanged_by_the_quote_derivation(tmp_path, monkeypatch):
+    """The quote fix must not move any history identity. The calendar and basis determination are frozen so this id depends only on
+    the adapter's history derivation; GOLDEN was produced by the code before the quote derivation was introduced."""
+    cal = SC.EgxCalendar(frozenset({date(2026, 1, 7)}), date(2026, 1, 1), date(2026, 12, 31), "UNVERIFIED", frozenset({date(2026, 10, 6)}))
+    det = {"source": "EGX_PUBLIC_BETA", "status": "EMPIRICAL_EVENT_EVIDENCE", "meaning": "synthetic", "version": "frozen-1"}
+    monkeypatch.setattr(SC.EgxCalendar, "load", classmethod(lambda cls, path=None: cal))
+    monkeypatch.setattr(CL, "load_basis", lambda path=None: {"EGX_PUBLIC_BETA": det, "YAHOO_CHART": {**det, "source": "YAHOO_CHART"}})
+    root = tmp_path / "data"
+    _egx_capture(root, "20261006T0001Z_1", ISIN_A, list(zip(SESSIONS, CLOSES)))
+    _snap_capture(root, CAP1)
+    _snap_capture(root, CAP2)
+    out = CL.import_collection(_store(tmp_path), root)
+    (hist,) = out["history_series"]
+    assert CL.ADAPTER_VERSION == "collection-adapter/3" and hist["source"] == "EGX_PUBLIC_BETA"
+    assert hist["series_id"] == "ser_bfee827f42fccbf21eca"      # captured from the code before the quote derivation
+
+
+def _tree(root: Path) -> dict[str, tuple]:
+    """Every file and directory under ``root``: size, content hash (files) and modification time."""
+    return {p.relative_to(root).as_posix(): (p.is_dir(), p.stat().st_size, None if p.is_dir() else hashlib.sha256(p.read_bytes()).hexdigest(),
+                                              p.stat().st_mtime_ns) for p in sorted(root.rglob("*"))} | {".": (True, 0, None, root.stat().st_mtime_ns)}
+
+
+def test_reading_the_collector_folder_changes_nothing_in_it_and_opens_no_sqlite_file(tmp_path, repeated, monkeypatch):
+    """Not a byte, a file, a directory or a modification time in the collector folder changes, and no SQLite file is opened there
+    (the collector's own manifest database is never touched: planted decoys stay exactly as they are, with no -wal/-shm beside them)."""
+    import sqlite3
+    (repeated / "manifest.sqlite").write_bytes(b"not a database: the adapter must never open this")
+    (repeated / "collector.lock").write_text("123", encoding="utf-8")
+    s = _store(tmp_path)                                                                           # the lab's own database lives elsewhere
+    before = _tree(repeated)
+    opened: list[str] = []
+    real_connect = sqlite3.connect
+
+    def spy(database, *a, **k):
+        opened.append(str(database))
+        return real_connect(database, *a, **k)
+    monkeypatch.setattr(sqlite3, "connect", spy)
+    CL.import_collection(s, repeated)
+    CL.import_collection(s, repeated)
+    monkeypatch.setattr(sqlite3, "connect", real_connect)
+    assert _tree(repeated) == before
+    assert not any(repeated.as_posix() in Path(p).as_posix() for p in opened)
+    assert not list(repeated.rglob("*-wal")) and not list(repeated.rglob("*-shm")) and not list(repeated.rglob("*.writer.lock"))
+
+
+# fixed in core.py (raw_key keys quote derivations per capture); failed (xfail) before that change
+def test_reimporting_repeated_pages_adds_no_selection_rows_and_supersedes_no_observation(tmp_path, repeated):
+    s = _store(tmp_path)
+    CL.import_collection(s, repeated)
+    n = s.conn.execute("SELECT COUNT(*) FROM staged_series_selection").fetchone()[0]
+    CL.import_collection(s, repeated)
+    assert s.conn.execute("SELECT COUNT(*) FROM staged_series_selection").fetchone()[0] == n
+    assert all(SC.is_current(s, q) for q in _quotes(s))

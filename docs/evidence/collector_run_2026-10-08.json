@@ -1,0 +1,259 @@
+{
+ "schema": "egxlab-collector-run-check/1",
+ "note": "Offline inspection of the collector run of 8 Oct 2026 (20:30 Cairo) after it completed; nothing was retried, re-run or requested. The manifest was read through the app's no-write snapshot; the document sampler's own sqlite manifest was not opened. Counts, identifiers, hashes and booleans only; no prices. Evidence, not admission.",
+ "run": {
+  "id": "20261008T173003687Z",
+  "finished_at_utc": "2026-10-08T17:31:03.2235862Z",
+  "steps": {
+   "egx-market-observation": 0,
+   "egx-history-refresh": 0,
+   "yahoo-history": 0,
+   "egx-history": 0,
+   "public-document-sample": 1,
+   "status": 0,
+   "collection-report": 0
+  },
+  "admission": "RESEARCH_ONLY",
+  "nonzero_step": {
+   "step": "public-document-sample",
+   "exit_code": 1,
+   "errors": [
+    {
+     "source": "CIB_INDEX",
+     "error": "RuntimeError: Source cooldown until 2026-10-08T17:31:00.737534+00:00"
+    }
+   ],
+   "started_at_utc": "2026-10-08T17:30:58.958333+00:00",
+   "finished_at_utc": "2026-10-08T17:30:59.858084+00:00",
+   "reports": 0,
+   "egx_headline_count": 7,
+   "reading": "The sampler refused CIB_INDEX on its own cooldown, about 0.9 s before the cooldown expired; no CIB_INDEX request was sent on 8 Oct. The cooldown end (2026-10-08T17:31:00.737Z) is 24 hours after the 7 Oct step, whose CIB_INDEX request was rejected with an access-rejection or bot-check page (that step finished 2026-10-07T17:31:00.754Z); the 24-hour link is inferred from these timestamps. The EGX headline sample (7 headlines) was still written. No retry was made.",
+   "previous_run_same_step": {
+    "run": "20261007T173002490Z",
+    "errors": [
+     {
+      "source": "CIB_INDEX",
+      "error": "SourceRejected: Returned an access-rejection or bot-check page"
+     }
+    ],
+    "finished_at_utc": "2026-10-07T17:31:00.754420+00:00"
+   }
+  }
+ },
+ "refresh_step": {
+  "mode": "HISTORY_REFRESH",
+  "cairo_day": "2026-10-08",
+  "window_days": 1095,
+  "attempted": 3,
+  "reused": 0,
+  "skipped": 0,
+  "results": [
+   {
+    "task_id": 451,
+    "status": "succeeded",
+    "http_status": 200,
+    "error": null,
+    "capture": "20261008T173014357244Z_71"
+   },
+   {
+    "task_id": 452,
+    "status": "succeeded",
+    "http_status": 200,
+    "error": null,
+    "capture": "20261008T173016048610Z_72"
+   },
+   {
+    "task_id": 453,
+    "status": "succeeded",
+    "http_status": 200,
+    "error": null,
+    "capture": "20261008T173017963343Z_73"
+   }
+  ]
+ },
+ "refresh_captures": [
+  {
+   "capture": "20261008T173014357244Z_71",
+   "isin": "EGS60121C018",
+   "kind": "refresh",
+   "window": "1095",
+   "fetched_at_utc": "2026-10-08T17:30:15.208597+00:00",
+   "refresh_block": {
+    "phase": "bounded full-history refresh after the evening snapshot",
+    "window_days": 1095,
+    "cairo_day": "2026-10-08",
+    "previous_full_capture_attempt_id": 47,
+    "previous_captures": "kept unchanged; this is a new capture"
+   },
+   "raw_sha256": "1f77cd0e43765ee3175b21699e8e295cb33288c7e126bdbb003d73f69287604d",
+   "rehash": "MATCH",
+   "quality": "PARSED_RESEARCH_ONLY",
+   "rows": 708,
+   "quarantined": 0,
+   "first": "2023-10-09",
+   "last": "2026-10-07",
+   "flags": [
+    "close_volume_only",
+    "price_basis_unverified",
+    "source_midnight_is_date_label"
+   ],
+   "history_dates_present": {
+    "2026-10-05": true,
+    "2026-10-06": true,
+    "2026-10-07": true,
+    "2026-10-08": false
+   }
+  },
+  {
+   "capture": "20261008T173016048610Z_72",
+   "isin": "EGS01041C010",
+   "kind": "refresh",
+   "window": "1095",
+   "fetched_at_utc": "2026-10-08T17:30:17.209449+00:00",
+   "refresh_block": {
+    "phase": "bounded full-history refresh after the evening snapshot",
+    "window_days": 1095,
+    "cairo_day": "2026-10-08",
+    "previous_full_capture_attempt_id": 48,
+    "previous_captures": "kept unchanged; this is a new capture"
+   },
+   "raw_sha256": "dd01c57fc9576b7b7b2070775515bf9517bb3389d6717cbd90a9da5eea89aca4",
+   "rehash": "MATCH",
+   "quality": "PARSED_RESEARCH_ONLY",
+   "rows": 710,
+   "quarantined": 0,
+   "first": "2023-10-09",
+   "last": "2026-10-07",
+   "flags": [
+    "close_volume_only",
+    "price_basis_unverified",
+    "source_midnight_is_date_label"
+   ],
+   "history_dates_present": {
+    "2026-10-05": true,
+    "2026-10-06": true,
+    "2026-10-07": true,
+    "2026-10-08": false
+   }
+  },
+  {
+   "capture": "20261008T173017963343Z_73",
+   "isin": "EGS694A1C018",
+   "kind": "refresh",
+   "window": "1095",
+   "fetched_at_utc": "2026-10-08T17:30:19.210184+00:00",
+   "refresh_block": {
+    "phase": "bounded full-history refresh after the evening snapshot",
+    "window_days": 1095,
+    "cairo_day": "2026-10-08",
+    "previous_full_capture_attempt_id": 49,
+    "previous_captures": "kept unchanged; this is a new capture"
+   },
+   "raw_sha256": "1a3f2945ef26d22abe348ebfdcab4281e6ab8eedac84279afcb1fafc8cee2d46",
+   "rehash": "MATCH",
+   "quality": "PARSED_RESEARCH_ONLY",
+   "rows": 708,
+   "quarantined": 0,
+   "first": "2023-10-09",
+   "last": "2026-10-07",
+   "flags": [
+    "close_volume_only",
+    "price_basis_unverified",
+    "source_midnight_is_date_label"
+   ],
+   "history_dates_present": {
+    "2026-10-05": true,
+    "2026-10-06": true,
+    "2026-10-07": true,
+    "2026-10-08": false
+   }
+  }
+ ],
+ "request_accounting_cairo_day": {
+  "cairo_day": "2026-10-08",
+  "by_source": {
+   "egx": {
+    "physical_requests": 18,
+    "by_kind": {
+     "snapshot": 5,
+     "refresh": 3,
+     "backfill": 10
+    },
+    "by_http_status": {
+     "200": 18
+    },
+    "denials_401_403_429": 0,
+    "call_ids": [
+     79,
+     106
+    ]
+   },
+   "yahoo": {
+    "physical_requests": 10,
+    "by_kind": {
+     "backfill": 10
+    },
+    "by_http_status": {
+     "200": 9,
+     "404": 1
+    },
+    "denials_401_403_429": 0,
+    "call_ids": [
+     87,
+     96
+    ]
+   }
+  },
+  "source_state_after": [
+   {
+    "source": "yahoo",
+    "cooldown_until_utc": null
+   },
+   {
+    "source": "egx",
+    "cooldown_until_utc": null
+   }
+  ]
+ },
+ "captures_dated_20261008": {
+  "count": 24,
+  "first": "20261008T173005199281Z_70",
+  "last": "20261008T173056786089Z_93"
+ },
+ "session_evidence_2026_10_08": {
+  "verdict": "NO_NEW_SESSION_OBSERVED",
+  "status": "PROVISIONAL",
+  "provisional_because": [
+   "calendar CONFLICT",
+   "uncertain session status on 2026-10-08",
+   "writeTime carries no stated timezone; it is read as Cairo local time (assumption)",
+   "one public website route (market-watch), not an exchange notice",
+   "not yet corroborated by EGX history bars for the day"
+  ],
+  "session_activity": {
+   "instruments_with_fresh_activity": 0,
+   "instruments_compared": 223
+  },
+  "counts": {
+   "ADVANCED_TO_DAY": 0,
+   "ADVANCED_TO_DAY_NO_TRADES": 0,
+   "ADVANCED_ACTIVITY_UNCHANGED": 0,
+   "ADVANCED_CHAIN_BREAK": 0,
+   "METADATA_ONLY": 0,
+   "UNCHANGED": 223,
+   "INSUFFICIENT_EVIDENCE": 0,
+   "CHRONOLOGY_CONTRADICTED": 0,
+   "CHANGED_NOT_TO_DAY": 0,
+   "ALREADY_AT_DAY_BEFORE": 0,
+   "ABSENT_BEFORE": 0,
+   "ABSENT_AFTER": 0
+  },
+  "file": "docs/evidence/session_evidence_2026-10-08.json"
+ },
+ "labels_not_forced": "No session label for 5, 6 or 8 Oct is asserted here. The refreshed histories end on 7 Oct (no 8 Oct bar at 20:30 Cairo); the 8 Oct snapshot shows no fresh activity against 7 Oct. Both are PROVISIONAL observations under a CONFLICT calendar with 6 and 8 Oct marked uncertain; neither establishes whether 8 Oct was a session.",
+ "collector_read_only": {
+  "fingerprint_entries": 367,
+  "fingerprint_sha256": "eda774311af5a4edc51f6a7863807e941fa063e3fb46a510a82186f033b24306",
+  "identical_before_and_after_inspection_and_v10_build": true
+ }
+}

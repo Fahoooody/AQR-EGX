@@ -1,0 +1,371 @@
+{
+ "note": "Each repaired guard undone one at a time (A25 undoes the two supporting-trial checks together) in an isolated copy of the working tree; the named regression must fail when mutated and pass when restored. Run 1 caught 26 of 28: A20 (the gate's own multiplier check) and A24 (the binding's supporting-trial check) were each backed by a second guard, so no test exercised them alone; two assertions were added and run 2 caught 28 of 28. The independent review then found H1 (repromote) and M1 (campaign-proposed hypotheses) and noted that an unestablished target session did not withhold; their repairs added A29-A35, and A19 was re-pointed at the restructured model-knowledge check. The final run caught 35 of 35.",
+ "run_1": {
+  "caught": 26,
+  "of": 28,
+  "not_caught": [
+   "A20 F6 gate passes any stress multiplier",
+   "A24 F7 binding skips the supporting trials"
+  ]
+ },
+ "run_2": {
+  "caught": 28,
+  "of": 28
+ },
+ "final_run": {
+  "checks": [
+   {
+    "mutation": "A1 F1 quote identity without the quote derivation",
+    "files": [
+     "src/egxlab/staging/collection.py"
+    ],
+    "test": "test_identical_raw_pages_in_two_captures_are_both_retained_and_the_later_is_marked_a_repeat",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "A2 F1 repeated raw page not noted",
+    "files": [
+     "src/egxlab/staging/collection.py"
+    ],
+    "test": "test_identical_raw_pages_in_two_captures_are_both_retained_and_the_later_is_marked_a_repeat",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "A3 F1 selection keyed without the capture",
+    "files": [
+     "src/egxlab/staging/core.py"
+    ],
+    "test": "test_reimporting_repeated_pages_adds_no_selection_rows_and_supersedes_no_observation",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "A4 F2 issuance before the freeze accepted",
+    "files": [
+     "src/egxlab/research/prospective.py"
+    ],
+    "test": "test_a_prediction_issued_before_the_final_freeze_cannot_qualify_by_being_stored_later",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "A5 F2 issuance at the freeze accepted",
+    "files": [
+     "src/egxlab/research/prospective.py"
+    ],
+    "test": "test_equality_boundaries_are_explicit",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "A6 F2 storage before issuance accepted",
+    "files": [
+     "src/egxlab/research/prospective.py"
+    ],
+    "test": "test_storage_cannot_precede_issuance",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "A7 F2 malformed times not withheld",
+    "files": [
+     "src/egxlab/research/prospective.py"
+    ],
+    "test": "test_malformed_required_times_are_withheld_never_prospective",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "A8 F2 malformed flags not withheld",
+    "files": [
+     "src/egxlab/research/prospective.py"
+    ],
+    "test": "test_malformed_flags_are_withheld",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "A9 F3 a same-model correction erases the declared boundary",
+    "files": [
+     "src/egxlab/research/provenance.py"
+    ],
+    "test": "test_a_correction_of_the_same_model_cannot_erase_a_declared_exposure",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "A10 F4 inverted interval recorded",
+    "files": [
+     "src/egxlab/research/provenance.py"
+    ],
+    "test": "test_inverted_intervals_are_rejected_and_legacy_malformed_records_assess_unknown",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "A11 F4 legacy inverted interval ignored",
+    "files": [
+     "src/egxlab/research/provenance.py"
+    ],
+    "test": "test_inverted_intervals_are_rejected_and_legacy_malformed_records_assess_unknown",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "A12 F4 draft context not checked",
+    "files": [
+     "src/egxlab/research/provenance.py"
+    ],
+    "test": "test_a_draft_must_match_the_assessed_subject_origin_and_version",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "A13 F4 inverted evaluation window accepted",
+    "files": [
+     "src/egxlab/research/provenance.py"
+    ],
+    "test": "test_an_inverted_window_or_an_unsupported_version_assesses_unknown",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "A14 F4 unsupported stored version assessed",
+    "files": [
+     "src/egxlab/research/provenance.py"
+    ],
+    "test": "test_an_inverted_window_or_an_unsupported_version_assesses_unknown",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "A15 F5 promotion without confirmation",
+    "files": [
+     "src/egxlab/research/workflow.py"
+    ],
+    "test": "test_a_real_candidate_without_selection_provenance_stays_research_only",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "A16 F5 approval ignores an unestablished confirmation",
+    "files": [
+     "src/egxlab/research/strategy_binding.py"
+    ],
+    "test": "test_an_exposed_selection_cannot_be_approved",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "A17 F5 confirmation subject/window not compared",
+    "files": [
+     "src/egxlab/research/strategy_binding.py"
+    ],
+    "test": "test_a_mismatched_confirmation_subject_or_window_is_refused",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "A18 F5 re-promotion without re-checking",
+    "files": [
+     "src/egxlab/research/workflow.py"
+    ],
+    "test": "test_provenance_recorded_after_packaging_is_rechecked_and_can_repromote",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "A19 F5 campaign model knowledge ignored",
+    "files": [
+     "src/egxlab/research/strategy_binding.py"
+    ],
+    "test": "test_a_model_consulted_by_the_proposing_campaign_keeps_the_confirmation_unknown",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "A20 F6 gate passes any stress multiplier",
+    "files": [
+     "src/egxlab/research/registry.py"
+    ],
+    "test": "test_the_2x_cost_gate_fails_for_a_metric_measured_at_another_multiplier",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "A21 F6 runner labels any stress as 2x",
+    "files": [
+     "src/egxlab/research/runner.py"
+    ],
+    "test": "test_the_runner_labels_only_a_true_2x_stress_as_the_2x_cost_metric",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "A22 F6 approval ignores the stored stress policy",
+    "files": [
+     "src/egxlab/research/strategy_binding.py"
+    ],
+    "test": "test_approval_checks_the_stored_stress_configuration_and_measured_multiplier",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "A23 F7 approval skips the supporting trials",
+    "files": [
+     "src/egxlab/research/strategy_binding.py"
+    ],
+    "test": "test_a_selection_naming_a_candidate_absent_from_its_variant_trials_is_refused",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "A24 F7 binding skips the supporting trials",
+    "files": [
+     "src/egxlab/research/strategy_binding.py"
+    ],
+    "test": "test_a_selection_naming_a_candidate_absent_from_its_variant_trials_is_refused",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "A25 F7 both supporting-trial checks removed",
+    "files": [
+     "src/egxlab/research/strategy_binding.py"
+    ],
+    "test": "test_a_selection_naming_a_candidate_absent_from_its_variant_trials_is_refused",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "A26 F7 variant parameters not compared",
+    "files": [
+     "src/egxlab/research/strategy_binding.py"
+    ],
+    "test": "test_a_selection_naming_a_candidate_absent_from_its_variant_trials_is_refused",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "A27 F7 errored selected variant accepted",
+    "files": [
+     "src/egxlab/research/strategy_binding.py"
+    ],
+    "test": "test_an_errored_or_unrecorded_supporting_trial_cannot_authorize_a_fixed_candidate",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "A28 F7 runner does not record its variant trials",
+    "files": [
+     "src/egxlab/research/runner.py"
+    ],
+    "test": "test_the_runner_records_this_runs_exact_variant_trials",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "A29 R-H1 repromote ignores the current status",
+    "files": [
+     "src/egxlab/research/workflow.py"
+    ],
+    "test": "test_repromotion_needs_a_research_candidate_and_the_latest_family_evidence",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "A30 R-H1 repromote ignores later family trials",
+    "files": [
+     "src/egxlab/research/workflow.py"
+    ],
+    "test": "test_repromotion_needs_a_research_candidate_and_the_latest_family_evidence",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "A31 R-M1 proposing campaign's own statement ignored",
+    "files": [
+     "src/egxlab/research/strategy_binding.py"
+    ],
+    "test": "test_a_campaign_proposed_hypothesis_needs_a_consistent_statement_and_a_clean_campaign",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "A32 R-M1 statement contradicting the proposal accepted",
+    "files": [
+     "src/egxlab/research/strategy_binding.py"
+    ],
+    "test": "test_a_campaign_proposed_hypothesis_needs_a_consistent_statement_and_a_clean_campaign",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "A33 R-M1 proposing campaign's data access ignored",
+    "files": [
+     "src/egxlab/research/strategy_binding.py"
+    ],
+    "test": "test_a_campaign_proposed_hypothesis_needs_a_consistent_statement_and_a_clean_campaign",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "A34 R-M1 unresolved proposing campaign skipped",
+    "files": [
+     "src/egxlab/research/strategy_binding.py"
+    ],
+    "test": "test_a_campaign_proposed_hypothesis_needs_a_consistent_statement_and_a_clean_campaign",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "A35 R-INFO unestablished target session treated as verified",
+    "files": [
+     "src/egxlab/research/prospective.py"
+    ],
+    "test": "test_an_unestablished_target_session_withholds",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   }
+  ],
+  "caught": 35,
+  "of": 35
+ }
+}

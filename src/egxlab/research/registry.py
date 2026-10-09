@@ -39,6 +39,9 @@ class HypothesisStatusEvent(Record):
     origin: C.Origin
 
 
+COST_STRESS_REQUIRED = 2.0               # net_mean_2x_cost means exactly 2x the applicable modeled costs
+
+
 class GateSpec(Record):
     """Thresholds frozen before results are inserted into a packet."""
 
@@ -193,8 +196,10 @@ def evaluate_gates(spec: GateSpec, metrics: dict[str, Any], holdout_accesses: in
         lo = m.get("net_mean_ci_low")
         out.append(g("net_mean_ci_low", lo, 0.0, lo is not None and lo > 0, "synchronized block bootstrap"))
     if spec.require_cost_stress_pass:
-        s = m.get("net_mean_2x_cost")
-        out.append(g("net_mean_2x_cost", s, 0.0, s is not None and s > 0))
+        s, mult = m.get("net_mean_2x_cost"), m.get("cost_stress_multiplier")
+        # a recorded multiplier other than 2x never passes the 2x gate; approval also requires it to be recorded
+        out.append(g("net_mean_2x_cost", s, 0.0, s is not None and s > 0 and mult in (None, COST_STRESS_REQUIRED),
+                     "" if mult in (None, COST_STRESS_REQUIRED) else f"stress multiplier {mult}, not {COST_STRESS_REQUIRED}"))
     return out
 
 

@@ -9,7 +9,11 @@ Per capture (``captures/<capture_id>/{provenance.json, quality.json, rows.csv, e
 * EGX ``price-volume-points`` history  -> one ``EGX_PUBLIC_BETA`` series (close + volume only; OHLC stays missing).
 * Yahoo chart history                  -> one ``YAHOO_CHART`` series (OHLC, close, adj_close kept as reported).
 * EGX market-watch snapshot            -> one ``EGX_PUBLIC_BETA_QUOTE`` single-bar series per row, labelled exactly as the
-  source labelled it (``lastTradeDate``); the session it describes is analysed, never shifted.
+  source labelled it (``lastTradeDate``); the session it describes is analysed, never shifted. Each capture is its own
+  acquisition observation: the series identity binds the capture, the page's fetch time, its raw sha256, the full provenance,
+  the source row, the calendar and the capture's quality record (``QUOTE_DERIVATION_VERSION``), so a byte-identical page fetched
+  again in a later capture is a second retained observation carrying an explicit ``REPEATED_RAW_PAGE`` note (not new market
+  data), never a conflict with, an overwrite of, or a stand-in for the first.
 
 Raw bytes are re-hashed from the collector's content-addressed store (``raw/<aa>/<sha256>.bin``); a capture whose raw
 file is missing or does not match is staged with ``raw_verified`` False (admission then blocks it). The app then re-parses
@@ -24,7 +28,9 @@ input (adapter and parser versions, the full basis determination, the effective 
 and collector-event records, the derived CSV bytes and the tested events). Re-running with identical inputs is idempotent
 (an existing id must carry identical content, else ``StagedSeriesConflict``); a revised input yields a new derived series
 that becomes current while the previous one is kept. Where the collector folder was read from is an occurrence record,
-not content. An interrupted import resumes by re-running.
+not content. An interrupted import resumes by re-running. Quote series staged before the quote derivation existed (no
+derivation; identity = source, symbol, basis, raw sha256, field) are never rewritten: re-importing adds the derived series
+beside them.
 
 Issues raised here are scoped to the series they concern (``evidence["series_ids"]``), so a quarantined Yahoo capture or a
 quote's unresolved date label does not block a clean EGX history series of the same ISIN. ISIN-wide problems stay
@@ -52,6 +58,7 @@ from egxlab.staging.pilot import SRC_HISTORY, SRC_QUOTE, SRC_YAHOO, _ccy, _put_b
 
 ADAPTER_VERSION = "collection-adapter/3"
 REPARSE_VERSION = "egxlab-reparse/2"         # the app's own parser of the collector's raw payloads (independent of the collector)
+QUOTE_DERIVATION_VERSION = "quote-derivation/1"   # how a market-watch row becomes a quote series; a new version derives new series (old kept)
 BASIS_PATH = ROOT / "config" / "basis_determinations.json"
 ROW_STATES_STAGED = {"PARSED_RESEARCH_ONLY", "QUARANTINED"}
 # Event-fit heuristic (error rates NOT validated; documented in docs/research/collection_integration_2026-10-06.md):
@@ -635,10 +642,24 @@ def label_finding(label: date, write_date: date | None, quote_close: Decimal, pr
             "history_at_candidate": "MATCHES" if later is not None else "NOT_YET_PUBLISHED", "provisional_because": prov}
 
 
-def _snapshot(c: Capture, root: Path, histories: dict[str, list[StagedBar]], rej: _Rejects) -> tuple[_Out, list[dict[str, Any]]]:
-    """Single-bar quote series as labelled, plus per-instrument evidence about which session each quote describes."""
+def repeated_page_note(sha: str, earlier: str) -> str:
+    """The note a quote series carries when its raw page is byte-identical to one an earlier capture already held."""
+    return f"REPEATED_RAW_PAGE: raw page {sha[:16]} is byte-identical to capture {earlier}: not new market data"
+
+
+def _snapshot(c: Capture, root: Path, histories: dict[str, list[StagedBar]], rej: _Rejects,
+              page_first_seen: dict[str, str] | None = None) -> tuple[_Out, list[dict[str, Any]]]:
+    """Single-bar quote series as labelled, plus per-instrument evidence about which session each quote describes.
+
+    Each quote series is a derived observation of ONE capture: its identity binds the quote derivation version, the capture, the
+    page's fetch time, the raw sha256, the full provenance, the source row, the calendar (label evidence depends on it), the
+    capture's quality record and, when the page repeats earlier bytes, the first capture that held them. Nothing in a quote's
+    stored content can change without changing its id. ``page_first_seen`` maps a raw page sha256 to the first EARLIER snapshot
+    capture (folder order is time order) that carried it: a quote from such a page is kept as its own observation and noted."""
     out, evidence = _Out(), []
     cal = EgxCalendar.load()
+    cal_sha = content_hash(cal.fingerprint())
+    quality_sha = content_hash(c.quality) if c.quality is not None else None
     raw_ok: dict[str, tuple[bool, str]] = {}
     for r in c.rows:
         sha = r.get("raw_sha256") or ""
@@ -661,11 +682,22 @@ def _snapshot(c: Capture, root: Path, histories: dict[str, list[StagedBar]], rej
                         flags=["OPEN_SEMANTICS_UNVERIFIED"])
         if ohlc_violation(bar):
             bar.flags.append("OHLC_RANGE")
+        prov = {**_provenance(c, root, raw_ok[sha][1]), "raw_sha256": sha, "raw_file": f"raw/{sha[:2]}/{sha}.bin",
+                "snapshot_day": c.provenance.get("day_key")}
+        earlier = (page_first_seen or {}).get(sha) if sha else None
+        if earlier == c.path.name:
+            earlier = None
         s = StagedSeries(SRC_QUOTE, r.get("reuters") or r["isin"], r["isin"], ccy, "UNKNOWN", sha, r.get("fetched_at_utc"), [bar],
                          basis_evidence="current quote; basis not stated", price_field="closePrice", source_url=r.get("source_url"),
-                         raw_verified=raw_ok[sha][0], notes=["current market-watch snapshot, not a historical bar", "lastPrice is not used as a close"],
-                         provenance={**_provenance(c, root, raw_ok[sha][1]), "raw_sha256": sha,
-                                     "raw_file": f"raw/{sha[:2]}/{sha}.bin", "snapshot_day": c.provenance.get("day_key")})
+                         raw_verified=raw_ok[sha][0],
+                         notes=["current market-watch snapshot, not a historical bar", "lastPrice is not used as a close"]
+                         + ([repeated_page_note(sha, earlier)] if earlier else []),
+                         provenance=prov,
+                         derivation={"quote_derivation": QUOTE_DERIVATION_VERSION, "capture": c.path.name,
+                                     "fetched_at_utc": r.get("fetched_at_utc"), "raw_sha256": sha,
+                                     "provenance_sha256": content_hash(prov),
+                                     "row_sha256": content_hash({"" if k is None else str(k): v for k, v in r.items()}),
+                                     "calendar_sha256": cal_sha, "quality_sha256": quality_sha, "repeats_capture": earlier})
         out.series.append(s)
         # Which session does this quote describe? Evidence only; the bar keeps the source's own label.
         ev: dict[str, Any] = {"isin": r["isin"], "label": label, "writeTime": wt, "prevClose": r.get("prevClose"), "closePrice": r.get("closePrice"),
@@ -737,12 +769,18 @@ def import_collection(store: Store, root: Path, *, pilot_dir: Path | None = None
                            "event_drop_tests": s.provenance.get("event_drop_tests", [])})
         stage(o)
     label_evidence: list[dict[str, Any]] = []
+    page_first_seen: dict[str, str] = {}               # raw page sha256 -> first snapshot capture (folder order) that carried those bytes
     for c in caps:
         if c.kind != "snapshot":
             continue
         by_kind["egx:snapshot"] = by_kind.get("egx:snapshot", 0) + 1
-        o, ev = _snapshot(c, root, histories, rej)
-        label_evidence.append({"capture": c.path.name, "fetched_at_utc": c.provenance.get("fetched_at_utc"), "rows": len(c.rows), "instruments": ev})
+        pages = sorted({r.get("raw_sha256") or "" for r in c.rows} - {""})
+        repeated = {sha[:16]: page_first_seen[sha] for sha in pages if sha in page_first_seen}
+        o, ev = _snapshot(c, root, histories, rej, page_first_seen)
+        label_evidence.append({"capture": c.path.name, "fetched_at_utc": c.provenance.get("fetched_at_utc"), "rows": len(c.rows),
+                               "repeated_raw_pages": repeated, "instruments": ev})
+        for sha in pages:
+            page_first_seen.setdefault(sha, c.path.name)
         stage(o)
     findings: dict[str, int] = {}
     for le in label_evidence:
@@ -755,5 +793,6 @@ def import_collection(store: Store, root: Path, *, pilot_dir: Path | None = None
             "basis_version": next(iter(basis.values()), {}).get("version")}
 
 
-__all__ = ["ADAPTER_VERSION", "REPARSE_VERSION", "Capture", "archive_overlap", "basis_from_tests", "event_drop_tests", "import_collection",
-           "is_dividend", "iter_captures", "label_finding", "load_basis", "raw_path", "reconcile", "reparse_raw", "verify_raw"]
+__all__ = ["ADAPTER_VERSION", "QUOTE_DERIVATION_VERSION", "REPARSE_VERSION", "Capture", "archive_overlap", "basis_from_tests",
+           "event_drop_tests", "import_collection", "is_dividend", "iter_captures", "label_finding", "load_basis", "raw_path", "reconcile",
+           "repeated_page_note", "reparse_raw", "verify_raw"]

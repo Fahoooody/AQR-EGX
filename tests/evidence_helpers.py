@@ -17,7 +17,7 @@ from egxlab.research import runner as RN
 
 AT = datetime(2026, 10, 8, 12, tzinfo=timezone.utc)
 GOOD = {"oos_sessions": 300.0, "dsr": 0.97, "max_drawdown": 0.1, "net_mean_ci_low": 0.0002, "net_mean_2x_cost": 0.0003,
-        "holdout_accesses": 0.0}
+        "net_mean_cost_stress": 0.0003, "cost_stress_multiplier": 2.0, "holdout_accesses": 0.0}
 FORMULA = {"expr": {"op": "ts_log_return", "args": [{"field": "close"}], "window": 20}}
 
 
@@ -30,7 +30,8 @@ def hypothesis(hid: str = "h1", *, origin: C.Origin = C.Origin.FIXTURE, family: 
 
 def selection_trial(s: Store, h: C.Hypothesis, *, variants: list[dict[str, Any]], selected: list[int],
                     metrics: dict[str, Any] | None = None, run: dict[str, Any] | None = None, prior_variants: int = 1,
-                    drop_metrics: tuple[str, ...] = (), status: C.TrialStatus | None = None) -> C.TrialRecord:
+                    drop_metrics: tuple[str, ...] = (), status: C.TrialStatus | None = None,
+                    variant_status: C.TrialStatus = C.TrialStatus.SUCCEEDED, record_members: bool = True) -> C.TrialRecord:
     """``prior_variants`` earlier variant trials of the family (as from earlier runs) come first, so the selection's
     search accounting has the trial-Sharpe spread the D1 guard needs. Metrics carry the runner's search fields."""
     REG.register_hypothesis(s, h)
@@ -52,9 +53,11 @@ def selection_trial(s: Store, h: C.Hypothesis, *, variants: list[dict[str, Any]]
         put({"stage": "variant", "variant": gi, "params": {**RN.DEFAULT_PARAMS, "top_k": 9 + gi}, **run_cfg,
              "formula": h.formula, "earlier_run": True}, {"kind": "full_research_period"}, C.TrialStatus.SUCCEEDED,
             {"sharpe": 0.05 - 0.01 * gi})
+    members = []
     for gi, p in enumerate(full):
-        put({"stage": "variant", "variant": gi, "params": p, **run_cfg, "formula": h.formula},
-            {"kind": "full_research_period"}, C.TrialStatus.SUCCEEDED, {"sharpe": 0.1 + 0.01 * gi})
+        members.append(put({"stage": "variant", "variant": gi, "params": p, **run_cfg, "formula": h.formula},
+                           {"kind": "full_research_period", "research": ["2020-01-02", "2020-12-30", 250]}, variant_status,
+                           {"sharpe": 0.1 + 0.01 * gi} if variant_status == C.TrialStatus.SUCCEEDED else {}).trial_id)
     n_sel = REG.next_trial_number(s, h.family)
     n_sr = sum(1 for t in REG.family_trials(s, h.family) if (t.config or {}).get("stage") == "variant"
                and t.metrics.get("sharpe") is not None)
@@ -65,8 +68,9 @@ def selection_trial(s: Store, h: C.Hypothesis, *, variants: list[dict[str, Any]]
     sel_cfg = {"stage": "walk_forward_selection", "variants": full,
                "selection_rule": "max training Sharpe per fold (ties: lowest variant index)", **run_cfg,
                "formula": h.formula, "gate_spec": REG.GateSpec(gate_spec_id="default", origin=h.origin).model_dump(mode="json"),
-               "deployable_params": full[selected[-1]]}
+               "deployable_params": full[selected[-1]], **({"variant_trial_ids": members} if record_members else {})}
     split = {"kind": "purged_walk_forward", "oos_concat": "test segments of the per-fold selected variant",
+             "research": ["2020-01-02", "2020-12-30", 250],
              "folds": [{"fold": i, "selected_variant": g, "train_sharpe": 1.0} for i, g in enumerate(selected)]}
     ok = all(g.passed for g in gates)
     return put(sel_cfg, split, status or (C.TrialStatus.SUCCEEDED if ok else C.TrialStatus.FAILED), m)

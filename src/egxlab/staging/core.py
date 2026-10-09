@@ -64,8 +64,10 @@ class StagedSeries:
 
     @property
     def raw_key(self) -> str:
-        """Raw-source identity: the same raw bytes read as the same field, whatever was derived from them."""
-        return "|".join([self.source, self.source_symbol, self.raw_sha256, self.price_field])
+        """Raw-source identity: the same raw bytes read as the same field, whatever was derived from them. A derivation that
+        names its acquisition (``capture``, quote-derivation/1) keys per capture: identical bytes fetched in two captures
+        are two observations, each current; a re-derivation of the same capture supersedes the earlier one."""
+        return _raw_key(self.source, self.source_symbol, self.raw_sha256, self.price_field, (self.derivation or {}).get("capture"))
 
     @property
     def derivation_hash(self) -> str:
@@ -100,6 +102,11 @@ class StagedIssue:
         return "iss_" + content_hash([self.kind, self.isin, self.session, self.evidence])[:20]
 
 
+def _raw_key(source: str, symbol: str, raw_sha256: str, price_field: str, capture: str | None) -> str:
+    parts = [source, symbol, raw_sha256, price_field]
+    return "|".join(parts + [f"capture={capture}"] if capture else parts)
+
+
 # --------------------------------------------------------------------------- store
 def select_current(store: Store, s: StagedSeries) -> bool:
     """Record ``s`` as the current derived series of its raw source (append-only; no-op when it already is)."""
@@ -117,7 +124,8 @@ def is_current(store: Store, series_row: dict[str, Any]) -> bool:
     """False only for a derived series whose raw source has since been re-derived (an explicit later selection). Series without
     a selection record (legacy pilot imports) are current."""
     payload = json.loads(series_row["payload"])
-    raw_key = "|".join([series_row["source"], series_row["source_symbol"], series_row["raw_sha256"], payload.get("price_field") or "close"])
+    raw_key = _raw_key(series_row["source"], series_row["source_symbol"], series_row["raw_sha256"],
+                       payload.get("price_field") or "close", (payload.get("derivation") or {}).get("capture"))
     row = store.conn.execute("SELECT series_id FROM staged_series_selection WHERE raw_key=? ORDER BY seq DESC LIMIT 1", (raw_key,)).fetchone()
     return row is None or row[0] == series_row["series_id"]
 

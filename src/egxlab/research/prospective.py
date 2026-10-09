@@ -12,7 +12,7 @@ module separates the times involved and checks their order; it never shifts, fil
   ``available_at`` publication claim does not show the system held the input then);
 * **outcome** (the target session's close), **observation** (first recorded outcome bar), **maturity** and **scoring**.
 
-Required order: freeze < stored prediction < outcome; inputs held at issue; fitted artifacts before the prediction (a refit
+Required order (strict unless stated): freeze < issue <= storage < outcome, issue < outcome; inputs held at issue; fitted artifacts before the prediction (a refit
 after the freeze counts only when the frozen process scheduled it; any other new selection needs fresh confirmation);
 score after the outcome was observed and matured. Missing or naive (timezone-less) times withhold eligibility. A definite
 violation makes a record NOT_PROSPECTIVE whatever else is missing.
@@ -37,6 +37,7 @@ from egxlab.db.store import Store
 CONTRACT_VERSION = "forward-evidence/1"
 CAIRO = ZoneInfo("Africa/Cairo")
 Status = Literal["PROSPECTIVE", "NOT_PROSPECTIVE", "WITHHELD"]
+FLAG_FIELDS = ("artifact_in_frozen_schedule", "outcome_session_verified")
 REQUIRED = ("prediction_issued_at", "prediction_stored_at", "inputs_recorded_by", "outcome_at", "outcome_observed_at",
             "matures_at", "scored_at")
 
@@ -55,7 +56,8 @@ class Chronology:
     campaign_created_at: datetime | None = None  # informational; never a freeze
     artifact_fitted_at: datetime | None = None   # fitted model/parameter artifact used by the prediction, if any
     artifact_in_frozen_schedule: bool = False    # the refit was part of the frozen process
-    outcome_session_verified: bool | None = None  # False: the calendar does not establish the target as a session
+    outcome_session_verified: bool | None = None  # True only when the calendar establishes the target as a session;
+                                                   # False (it does not) and None (not established) both withhold
 
 
 @dataclass(frozen=True)
@@ -75,7 +77,14 @@ def assess(ch: Chronology) -> ForwardEligibility:
     ok: dict[str, datetime] = {}
     for f in fields(ch):
         v = getattr(ch, f.name)
+        if f.name in FLAG_FIELDS:
+            if not (isinstance(v, bool) or (v is None and f.name == "outcome_session_verified")):
+                withheld.append(f"INVALID_{f.name.upper()}: {v!r} is not a boolean")
+            continue
+        if v is None:
+            continue
         if not isinstance(v, datetime):
+            withheld.append(f"INVALID_{f.name.upper()}: {type(v).__name__} {v!r} is not a datetime")
             continue
         if _aware(v):
             ok[f.name] = v.astimezone(timezone.utc)   # instants: same-zone wall clocks mis-order the DST fold hour
@@ -89,15 +98,19 @@ def assess(ch: Chronology) -> ForwardEligibility:
             withheld.append(f"MISSING_{name.upper()}: not recorded, so the order of events cannot be shown")
     if ch.outcome_session_verified is False:
         withheld.append("CALENDAR_UNVERIFIED: the calendar does not establish the target date as an EGX session")
+    elif ch.outcome_session_verified is None:
+        withheld.append("CALENDAR_UNKNOWN: whether the target date is an EGX session was not established")
 
     def has(*names: str) -> bool:
         return all(n in ok for n in names)
 
     frozen, issued, stored = ok.get("process_frozen_at"), ok.get("prediction_issued_at"), ok.get("prediction_stored_at")
-    effective = max(issued, stored) if issued and stored else None      # counts from storage, never earlier
-    if frozen and effective and effective <= frozen:
-        bad.append(f"ISSUED_BEFORE_FREEZE: the prediction ({effective.isoformat()}) precedes the final freeze "
-                   f"({frozen.isoformat()}); a candidate chosen later cannot claim it")
+    # issuance itself must follow the final freeze (strictly); a later save never rehabilitates a pre-freeze prediction
+    if frozen and issued and issued <= frozen:
+        bad.append(f"ISSUED_BEFORE_FREEZE: the prediction was issued ({issued.isoformat()}) at or before the final freeze "
+                   f"({frozen.isoformat()}); a candidate chosen later cannot claim it, whenever it was stored")
+    if issued and stored and stored < issued:
+        withheld.append("STORED_BEFORE_ISSUED: the record was stored before its claimed issue time (inconsistent times)")
     if has("process_frozen_at", "outcome_at") and ok["outcome_at"] <= frozen:
         bad.append(f"OUTCOME_NOT_AFTER_FREEZE: the outcome ({ok['outcome_at'].isoformat()}) happened before the final "
                    f"freeze; recording it later does not make it new")
