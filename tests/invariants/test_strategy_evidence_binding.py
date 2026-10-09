@@ -509,3 +509,196 @@ def test_the_runner_records_this_runs_exact_variant_trials(tmp_path):
         variants = [t for t in out.trials if t.config.get("stage") == "variant"]
         assert ids == [t.trial_id for t in variants] and len(ids) == 1             # this run only, not the earlier one
         assert SB.supporting_trial_problems(s, out.selection) == []
+        # R3: the evaluation context the bar hash does not cover is bound by content, identically for every trial of a run
+        manifests = [t.config.get("context_manifest") for t in out.trials]
+        assert manifests[0]["version"] == "context-manifest/1" and {"rules_sha256", "universe_source_sha256"} <= set(manifests[0])
+        assert all(m == manifests[0] for m in manifests)
+
+
+# ------------------------------------------------------------------ independent audit of d31b812 (R1-R4)
+def _later_family_trial(s, packet, tag):
+    """Record one more trial in the packet's family (a copy of its supporting variant), leaving the packet untouched."""
+    sel = s.get(C.TrialRecord, s.get(SB.EvidenceBinding, packet.strategy_spec["evidence_binding_id"]).selection_trial_id)
+    old = s.get(C.TrialRecord, sel.config["variant_trial_ids"][0])
+    later = old.model_copy(update={"trial_id": f"tr_later_{tag}", "trial_number": REG.next_trial_number(s, sel.family)})
+    REG.record_trial(s, later)
+    return later
+
+
+def test_a_later_family_trial_stales_an_old_packet_on_every_route_and_a_fresh_one_qualifies(store):
+    """R1: the later-trial rule lived only in repromote; direct approval granted a trial-3 packet after trial 4 while the
+    shared verification reported nothing. It is now one shared check (search-freshness/1) for every route."""
+    h, p, status = _real_packet(store, "h_fresh")
+    b = store.get(SB.EvidenceBinding, p.strategy_spec["evidence_binding_id"])
+    assert status == C.HypothesisStatus.PROMOTION_CANDIDATE and SB.verify_for_approval(store, p) == []
+    _later_family_trial(store, p, "one")
+    assert any(x.startswith("SEARCH_STALE") for x in SB.verify_for_approval(store, p))
+    with pytest.raises(REG.ApprovalRefused, match="SEARCH_STALE"):
+        REG.approve(store, p.packet_id, approved_by="Owner", statement=STATEMENT)
+    REG.set_status(store, h.hypothesis_id, C.HypothesisStatus.EVALUATING, "Quant Evaluator", "re-evaluation", h.origin)
+    with pytest.raises(ValueError, match="SEARCH_STALE"):                        # even while an evaluation is open
+        workflow.record_selection_status(store, h, p, b)
+    assert store.get(REG.PromotionPacket, p.packet_id) is not None                # the old packet stays as a record
+    # a fresh evaluation of the same hypothesis qualifies
+    REG.set_status(store, h.hypothesis_id, C.HypothesisStatus.EVALUATING, "Quant Evaluator", "re-evaluation", h.origin)
+    sel2 = selection_trial(store, h, variants=[{}], selected=[0, 0, 0], prior_variants=0)
+    p2, b2 = workflow.package_selection(store, h, sel2, holdout_accesses=[])
+    assert workflow.record_selection_status(store, h, p2, b2) == C.HypothesisStatus.PROMOTION_CANDIDATE
+    assert SB.verify_for_approval(store, p2) == []
+    approval = REG.approve(store, p2.packet_id, approved_by="Owner", statement=STATEMENT)
+    # an approval in force is re-verified at each daily use: later research in its family makes it stale as well
+    _later_family_trial(store, p2, "two")
+    assert any(x.startswith("SEARCH_STALE") for x in SB.daily_use_problems(store, approval, mode="real",
+                                                                            cost_profile="owner-flat-egp2"))
+
+
+def test_an_old_packet_cannot_revive_a_decided_hypothesis(store):
+    """R2: record_selection_status appended PROMOTION_CANDIDATE to a RETIRED hypothesis from its old packet, after which
+    approval succeeded. A result is recorded only for its own current evaluation."""
+    for st in (C.HypothesisStatus.RETIRED, C.HypothesisStatus.REJECTED, C.HypothesisStatus.APPROVED,
+               C.HypothesisStatus.RESEARCH_CANDIDATE, C.HypothesisStatus.PROMOTION_CANDIDATE):
+        h, p, _ = _real_packet(store, f"h_rev_{st.value.lower()}")
+        b = store.get(SB.EvidenceBinding, p.strategy_spec["evidence_binding_id"])
+        REG.set_status(store, h.hypothesis_id, st, "Owner", "decided", h.origin)
+        with pytest.raises(ValueError, match=st.value):
+            workflow.record_selection_status(store, h, p, b)
+        assert REG.hypothesis_status(store, h.hypothesis_id) == st
+        if st != C.HypothesisStatus.PROMOTION_CANDIDATE:
+            with pytest.raises(REG.ApprovalRefused):
+                REG.approve(store, p.packet_id, approved_by="Owner", statement=STATEMENT)
+    # even a result stored after the decision cannot close a decided hypothesis without a requeue (the status rule itself)
+    h3, _, _ = _real_packet(store, "h_rev_new")
+    REG.set_status(store, h3.hypothesis_id, C.HypothesisStatus.RETIRED, "Owner", "withdrawn", h3.origin)
+    sel3 = selection_trial(store, h3, variants=[{}], selected=[0, 0, 0], prior_variants=0)
+    p3, b3 = workflow.package_selection(store, h3, sel3, holdout_accesses=[])
+    with pytest.raises(ValueError, match="RETIRED"):
+        workflow.record_selection_status(store, h3, p3, b3)
+    # a packet recorded against another hypothesis, or with another binding, is not this evaluation's result
+    h1, p1, _ = _real_packet(store, "h_own_a")
+    h2 = hypothesis("h_own_b", origin=C.Origin.REAL, family="fam_h_own_b")
+    REG.register_hypothesis(store, h2)
+    b1 = store.get(SB.EvidenceBinding, p1.strategy_spec["evidence_binding_id"])
+    REG.set_status(store, h1.hypothesis_id, C.HypothesisStatus.EVALUATING, "Quant Evaluator", "re-run", h1.origin)
+    with pytest.raises(ValueError, match="not this hypothesis"):
+        workflow.record_selection_status(store, h2, p1, b1)
+    other = SB.bind_selection(store, h1, selection_trial(store, h1, variants=[{}], selected=[0, 0, 0], prior_variants=0))
+    with pytest.raises(ValueError, match="not to binding"):
+        workflow.record_selection_status(store, h1, p1, other)
+    # an evaluation in progress cannot record an older result: the newer trials make it stale
+    with pytest.raises(ValueError, match="SEARCH_STALE"):
+        workflow.record_selection_status(store, h1, p1, b1)
+    assert REG.hypothesis_status(store, h1.hypothesis_id) == C.HypothesisStatus.EVALUATING
+
+
+def test_a_failed_requeued_evaluation_cannot_be_closed_by_the_old_packet(store):
+    """Review F1: a requeued run that failed before any trial left the hypothesis EVALUATING while its old packet was still
+    fresh, so record_selection_status promoted it and approval succeeded. A result must come from the open evaluation."""
+    h, p, _ = _real_packet(store, "h_failed_requeue")
+    b = store.get(SB.EvidenceBinding, p.strategy_spec["evidence_binding_id"])
+    REG.set_status(store, h.hypothesis_id, C.HypothesisStatus.RETIRED, "Owner", "withdrawn", h.origin)
+    with pytest.raises(Exception):                                           # an unknown cost profile, before any trial
+        workflow.evaluate_and_package(store, store, h, config={"origin": "REAL", "cost_profile": "typo-profile"}, seed=1,
+                                      code_revision="t", requeue_reason="try again")
+    assert REG.hypothesis_status(store, h.hypothesis_id) == C.HypothesisStatus.EVALUATING and SB.freshness_problems(
+        store, store.get(C.TrialRecord, b.selection_trial_id)) == []
+    with pytest.raises(ValueError, match="before the evaluation now open"):
+        workflow.record_selection_status(store, h, p, b)
+    with pytest.raises(REG.ApprovalRefused):
+        REG.approve(store, p.packet_id, approved_by="Owner", statement=STATEMENT)
+
+
+def test_an_approval_decides_a_hypothesis_for_requeue(store):
+    """Review F2: approve and retire write approval records, not hypothesis statuses, so an approved strategy's hypothesis
+    could be re-run without a requeue. An approval in force (or retired) now counts as decided."""
+    h, p, _ = _real_packet(store, "h_approved")
+    approval = REG.approve(store, p.packet_id, approved_by="Owner", statement=STATEMENT)
+    assert REG.hypothesis_status(store, h.hypothesis_id) == C.HypothesisStatus.PROMOTION_CANDIDATE
+    assert workflow.decided_state(store, h.hypothesis_id).startswith("APPROVED")
+    n0 = len(REG.status_events(store, h.hypothesis_id))
+    with pytest.raises(ValueError, match="requeue"):
+        workflow.evaluate_and_package(store, store, h, config={"origin": "REAL"}, seed=1, code_revision="t")
+    assert len(REG.status_events(store, h.hypothesis_id)) == n0                  # nothing was written
+    REG.retire(store, approval.approval_id, by="Owner", reason="withdrawn by the owner", origin=C.Origin.MANUAL)
+    assert workflow.decided_state(store, h.hypothesis_id).startswith("RETIRED")
+
+
+def test_a_fresh_evaluation_of_a_decided_hypothesis_needs_an_explicit_requeue(tmp_path):
+    """R2: evaluate_and_package moved a RETIRED hypothesis straight to EVALUATING. A new evaluation of a decided hypothesis
+    now needs an explicit requeue reason, recorded as its own QUEUED event, and produces new evidence."""
+    with Store.open(tmp_path / "d.sqlite") as s:
+        build_demo(s, sessions=200)
+        h = hypothesis("h_requeue", origin=C.Origin.DEMO, family="fam_requeue")
+        REG.register_hypothesis(s, h)
+        REG.set_status(s, h.hypothesis_id, C.HypothesisStatus.RETIRED, "Owner", "withdrawn", h.origin)
+        cfg = {"origin": "DEMO", "knowledge": "available", "allow_rule_origins": ["FIXTURE", "DEMO"], "n_folds": 3,
+               "min_train": 60, "n_boot": 50, "grid": [{"top_k": 3}]}
+        with pytest.raises(ValueError, match="requeue"):
+            workflow.evaluate_and_package(s, s, h, config=cfg, seed=1, code_revision="t")
+        assert REG.family_trials(s, h.family) == [] and REG.hypothesis_status(s, h.hypothesis_id) == C.HypothesisStatus.RETIRED
+        out, packet = workflow.evaluate_and_package(s, s, h, config=cfg, seed=1, code_revision="t",
+                                                    requeue_reason="owner re-opened it after new data")
+        events = REG.status_events(s, h.hypothesis_id)
+        i = max(k for k, e in enumerate(events) if e.status == C.HypothesisStatus.QUEUED)
+        assert "requeue" in events[i].note and [e.status for e in events[i:i + 3]] == [
+            C.HypothesisStatus.QUEUED, C.HypothesisStatus.FROZEN, C.HypothesisStatus.EVALUATING]
+        assert out.selection is not None and packet is not None
+
+
+@pytest.mark.parametrize("field", ["rule_versions", "universe_version", "context_manifest"])
+def test_supporting_trials_must_share_the_selections_rules_and_universe(store, field):
+    """R3: a supporting variant whose rule versions or universe differed (the bar hash covers neither) was approved."""
+    h = hypothesis(f"h_ctx_{field}", family=f"fam_ctx_{field}")
+    sel = selection_trial(store, h, variants=[{}], selected=[0, 0, 0])
+    old = store.get(C.TrialRecord, sel.config["variant_trial_ids"][0])
+    if field == "context_manifest":
+        cfg = {**old.config, "context_manifest": {"version": "context-manifest/1", "rules_sha256": "x", "universe_source_sha256": "y"}}
+        update = {"config": cfg, "config_hash": C.content_hash(cfg)}
+    else:
+        update = {field: ["a-different-settlement-rule"] if field == "rule_versions" else "a-different-universe"}
+    changed = old.model_copy(update={"trial_id": f"tr_support_{field}", "trial_number": REG.next_trial_number(store, h.family),
+                                     **update})
+    REG.record_trial(store, changed)
+    forged = _forge_selection(store, sel, variant_trial_ids=[changed.trial_id])
+    word = {"rule_versions": "execution rules", "universe_version": "universe", "context_manifest": "context manifest"}[field]
+    assert any(x.startswith("SUPPORTING_TRIAL_MISMATCH") and word in x for x in SB.supporting_trial_problems(store, forged))
+    with pytest.raises(REG.ApprovalRefused, match="SUPPORTING_TRIAL_MISMATCH"):
+        REG.approve(store, _bound_spec_packet(store, h, forged).packet_id, approved_by="Owner", statement=STATEMENT)
+    # rule ids are compared as a set: the same rules recorded in another order still match
+    same = old.model_copy(update={"trial_id": f"tr_support_order_{field}", "rule_versions": ["rule_b", "rule_a"],
+                                  "trial_number": REG.next_trial_number(store, h.family)})
+    REG.record_trial(store, same)
+    n = REG.next_trial_number(store, h.family)
+    c = {**sel.config, "variant_trial_ids": [same.trial_id]}
+    ordered = sel.model_copy(update={"trial_id": f"tr_sel_order_{field}", "trial_number": n, "config": c,
+                                     "config_hash": C.content_hash(c), "rule_versions": ["rule_a", "rule_b"],
+                                     "metrics": {**sel.metrics, "n_trials_family": float(n), "n_trials_search": float(n)}})
+    REG.record_trial(store, ordered)
+    assert SB.supporting_trial_problems(store, ordered) == []
+
+
+def test_a_fractional_or_non_integral_candidate_index_is_refused_not_truncated(store):
+    """R4: selected_variant 0.75 was turned into variant 0 by int() and the packet was approved."""
+    for i, bad in enumerate([0.75, True, "0", 1.0, -1, 3, "fold-without-index", "junk-entries"]):
+        h = hypothesis(f"h_idx_{i}", family=f"fam_idx_{i}")
+        sel = selection_trial(store, h, variants=[{}], selected=[0, 0, 0])
+        folds = sel.split_spec["folds"]
+        if bad == "fold-without-index":                  # review F4: folds lacking an index were skipped, not refused
+            new = [folds[0]] + [{k: v for k, v in f.items() if k != "selected_variant"} for f in folds[1:]]
+        elif bad == "junk-entries":
+            new = [folds[0], "junk", 7]
+        else:
+            new = [{**f, "selected_variant": bad} for f in folds]
+        split = {**sel.split_spec, "folds": new}
+        n = REG.next_trial_number(store, h.family)
+        forged = sel.model_copy(update={"trial_id": f"tr_idx_{i}", "trial_number": n, "split_spec": split,
+                                        "metrics": {**sel.metrics, "n_trials_family": float(n), "n_trials_search": float(n)}})
+        REG.record_trial(store, forged)
+        code = "SELECTION_RECORD_INCOMPLETE" if bad in (-1, 3) and not isinstance(bad, (bool, float)) else "SELECTION_INDEX_INVALID"
+        assert any(x.startswith(code) for x in SB.derive(forged)["problems"]), bad
+        if code == "SELECTION_INDEX_INVALID":                   # the supporting-trial check validates the same way
+            assert any(x.startswith(code) for x in SB.supporting_trial_problems(store, forged)), bad
+        packet, binding = workflow.package_selection(store, h, forged, holdout_accesses=[])      # refused, not raised
+        assert not binding.approvable and binding.fold_selections == [], bad
+        assert workflow.record_selection_status(store, h, packet, binding) != C.HypothesisStatus.PROMOTION_CANDIDATE
+        with pytest.raises(REG.ApprovalRefused, match=code):
+            REG.approve(store, packet.packet_id, approved_by="Owner", statement=STATEMENT)

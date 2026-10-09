@@ -1527,3 +1527,79 @@ python scripts/research/snapshot_session_evidence.py --before 20261007T173003022
 No frontend file changed, so the interface checks were not rerun. No real record, approval, portfolio, holding, ledger,
 collector, scheduler, quota, cooldown, fee assumption or admission gate was changed; nothing was requested live. Passing
 tests are software evidence, not proof of an investment edge. Investment validation remains NOT VALIDATED.
+
+
+## 2026-10-09 (later): follow-up repairs of the independent audit of d31b812 (lead: Claude Code desktop, Opus; 1 Opus reviewer; no workers)
+
+Owner prompt "small follow-up to the d31b812 audit". Start: `d31b812` (= remote), tracked tree clean, only the untracked
+`web/.vitest/` (not touched). Input: `independent_audit_d31b812_20261009/AUDIT.md`, its `reproduce_additional.py` and
+`test_additional_regressions.py` (read only; run from unchanged copies in a scratch folder; the audit folder stayed
+byte-identical, 4,497 files). Reproduced first on the current tree: 6 failed, 1 passed (the clean REAL control).
+
+**Repairs (each failing-before, passing-after; no model provider called; synthetic stores only):**
+- **R1, search freshness** (`strategy_binding.freshness_problems`, `search-freshness/1`): one shared check in
+  `verify_for_approval`, so approval, re-promotion (its own duplicate check removed), the API packet listing, result
+  recording and daily use all refuse a selection that is no longer its family's latest trial (`SEARCH_STALE`). Old
+  packets and approvals stay as records. Declared scope: no frozen-deployment scope; later family research switches an
+  approval in force off for daily use until the strategy is re-evaluated and approved again.
+- **R2, lifecycle** (`workflow`):
+  - `record_selection_status` needs a QUEUED/FROZEN/EVALUATING hypothesis, its own packet and binding, a fresh
+    selection, and a selection stored after the status event that opened the evaluation (store insertion order).
+  - `evaluate_and_package` re-evaluates a decided hypothesis only with `requeue_reason`, recorded as its own QUEUED
+    event by `requeue_by`. Decided means a REJECTED/RETIRED/APPROVED status, or an approval of one of its packets
+    (`decided_state`).
+  - CLI: `research run --requeue-reason`.
+- **R3, supporting context**: supporting trials must share the selection's rule ids (as a set), universe version and
+  `context-manifest/1`. The runner now records the manifest in every trial config of a run: sha256 of the allowed rule
+  records and of the security-master versions up to the research end, which `data_hash` (bars only) never covered.
+  Selections recorded before it compare declared identities only.
+- **R4, candidate indices** (`strategy_binding.fold_picks`): every fold must carry a JSON integer index; a bool, float,
+  string or missing index gives `SELECTION_INDEX_INVALID` in derivation and supporting checks, never a truncated
+  choice and never an exception.
+- **R5, correction previews** (`provenance.assess(draft=...)`): a preview joins the stored chain and must correct its
+  single current statement (else `DRAFT_NOT_A_CORRECTION_OF_HEAD`). Containment, before and after: no production caller
+  passes a draft, and approval assesses stored records only.
+- **DR-009 (specification only)**:
+  - A confirmed cash dividend is neither a share adjustment nor an order event. Orders keep their ID, quantity and
+    lifetime across the technical split, with one EGP 2 fee per executed order ID.
+  - Example F is hand-calculated: base equity 9,998.00 with EGP 2 in fees; stress 9,996.00 with EGP 4.
+  - Sections 5 and 9 are reconciled; the replay needs a carried-order input, and until then such an interval is
+    refused.
+- **Streamlit research page**: one caption saying when an approval in force is stale.
+
+**Reversal checks** (`docs/evidence/audit_repairs_d31b812/reversal_checks.py`):
+- Run 1 caught 16 of 17. The rule-order case was untested because the helper trials record no rule ids.
+- Run 2 caught 17 of 17.
+- After the review fixes, run 3 caught 19 of 20. The new recording-order check masked the status rule, so a
+  newer-result case was added.
+- The final run caught 20 of 20.
+
+**Independent review** (read-only; requested as Opus via the Agent tool; harness-reported 210,532 tokens, 36 tool uses
+and about 12 minutes; its probes are in this session's scratchpad `r2/review/`, not committed). It covered the routes,
+not only the named helpers.
+- **Confirmed:** R1 on every route, R3, R5, the audit's 7 checks, and Example F.
+- **F1 MEDIUM, fixed:** a requeued run that failed before any trial (an unknown cost profile) left the hypothesis
+  EVALUATING with its old packet still fresh, so `record_selection_status` promoted it and approval succeeded. The
+  recording-order check now refuses it.
+- **F2 LOW, fixed:** nothing in `src` writes APPROVED/RETIRED hypothesis statuses, so the requeue rule never fired on a
+  real route. Approvals now count as decided.
+- **F3 LOW, fixed:** loose assertions.
+- **F4 LOW, fixed:** folds without an index were skipped.
+- **F6 LOW, fixed:** the stale approval caption.
+- **F9, fixed:** the requeue actor.
+- **F10 LOW, fixed:** the DR-009 reconciliation.
+- **F5, F7, F8, F9 rest, documented:** the evidence README and the handoff.
+
+No worker was delegated in this milestone. No saving or cost is claimed from token figures.
+
+**Verification:**
+```
+audit test_additional_regressions.py (copies): d31b812 archive -> 6 failed, 1 passed; final tree -> 7 passed
+pytest tests/invariants/test_strategy_evidence_binding.py tests/invariants/test_selection_provenance.py tests/invariants/test_forward_evidence_contract.py   -> 104 passed (43 + 26 + 35)
+pytest <13 research, approval, API, UI and CLI files> (before the review fixes)   -> 218 passed
+reversal_checks.py -> 20 of 20 caught
+full backend suite (CPython 3.12.14, JUnit-recounted): 1089 collected: 1087 passed, 0 failed, 0 errors, 2 skipped (no `arch`; no symlink privilege)
+```
+No frontend file changed, so the interface checks were not rerun. No collector, scheduler, raw record, portfolio,
+holding, data home, fee assumption, admission gate or ABSTAIN rule was changed; nothing was requested live. Investment
+validation remains NOT VALIDATED.

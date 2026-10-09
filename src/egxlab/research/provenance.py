@@ -138,7 +138,9 @@ def heads(store: Store, subject_kind: str, subject_id: str) -> list[SelectionPro
 
 def assess(store: Store, subject_kind: str, subject_id: str, window: tuple[date | None, date | None] | None,
            origin: C.Origin, *, draft: SelectionProvenance | None = None) -> dict[str, Any]:
-    """Selection independence of ``subject`` for the evaluation ``window`` (``draft`` assesses an unstored statement)."""
+    """Selection independence of ``subject`` for the evaluation ``window``. ``draft`` previews an unstored statement: it
+    is assessed together with the stored chain (whose exposures, models and involvement it can never remove) and must
+    correct that chain's single current statement, or be the first statement of a subject with no history."""
     out: dict[str, Any] = {"version": PROVENANCE_VERSION, "subject": f"{subject_kind}:{subject_id}", "provenance_ids": []}
     if origin != C.Origin.REAL:
         return {**out, "status": "NOT_APPLICABLE", "reasons": [],
@@ -147,11 +149,22 @@ def assess(store: Store, subject_kind: str, subject_id: str, window: tuple[date 
     exposed: list[str] = []
     # only statements of the subject's own data origin count; corrections may add facts but never remove a declared
     # exposure, a declared model or a declared level of AI involvement (as data-access exposure, these only grow)
-    history = [draft] if draft is not None else [r for r in records(store, subject_kind, subject_id) if r.origin == origin]
-    if draft is not None and ((draft.subject_kind, draft.subject_id) != (subject_kind, subject_id) or draft.origin != origin
-                              or draft.version != PROVENANCE_VERSION):
-        unknown.append(f"DRAFT_CONTEXT_MISMATCH: the statement is for {draft.subject_kind} {draft.subject_id} "
-                       f"({draft.origin.value}, {draft.version}), not {subject_kind} {subject_id} ({origin.value})")
+    stored = [r for r in records(store, subject_kind, subject_id) if r.origin == origin]
+    history = list(stored)
+    if draft is not None:
+        if ((draft.subject_kind, draft.subject_id) != (subject_kind, subject_id) or draft.origin != origin
+                or draft.version != PROVENANCE_VERSION):
+            unknown.append(f"DRAFT_CONTEXT_MISMATCH: the statement is for {draft.subject_kind} {draft.subject_id} "
+                           f"({draft.origin.value}, {draft.version}), not {subject_kind} {subject_id} ({origin.value})")
+        replaced = {r.supersedes for r in stored if r.supersedes}
+        heads_now = [r.provenance_id for r in stored if r.provenance_id not in replaced]
+        if stored and (len(heads_now) != 1 or draft.supersedes != heads_now[0]):
+            unknown.append(f"DRAFT_NOT_A_CORRECTION_OF_HEAD: a preview must correct the single current statement "
+                           f"({', '.join(heads_now)}); it supersedes {draft.supersedes or 'nothing'}")
+        elif not stored and draft.supersedes:
+            unknown.append(f"DRAFT_NOT_A_CORRECTION_OF_HEAD: the preview supersedes {draft.supersedes}, which is not a "
+                           "stored statement of this subject")
+        history = stored + [draft]                     # a preview joins the stored chain; it never replaces it
     if any(r.version != PROVENANCE_VERSION for r in history):
         unknown.append("UNSUPPORTED_VERSION: a statement uses a provenance version this code does not assess")
     superseded = {r.supersedes for r in history if r.supersedes}

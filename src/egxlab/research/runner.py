@@ -53,6 +53,7 @@ from egxlab.research.validation import HoldoutGuard, final_holdout, purged_walk_
 
 CAIRO = ZoneInfo("Africa/Cairo")
 ACCOUNT = "research"
+CONTEXT_MANIFEST_VERSION = "context-manifest/1"   # content hashes of the rules and universe source a run evaluated under
 CA_EVENT_TYPES = (C.LedgerEventType.SHARE_ADJUSTMENT, C.LedgerEventType.DIVIDEND_ENTITLEMENT)
 
 DEFAULT_PARAMS: dict[str, Any] = {
@@ -194,6 +195,18 @@ class _Context:
 
     def rule_versions(self) -> list[str]:
         return sorted(r.rule_id for r in self.rulebook.rules if r.origin in self.rulebook.allow_origins)
+
+    def context_manifest(self, end: date) -> dict[str, str]:
+        """Content hashes of the evaluation context the bar hash (``data_hash``) does not cover: the full market-rule
+        records of the allowed origins (``rule_versions`` lists only their ids) and the security-master versions that
+        decide the universe up to ``end`` (``universe_version`` is only a description)."""
+        rules = sorted(content_hash(r.model_dump(mode="json")) for r in self.rulebook.rules
+                       if r.origin in self.rulebook.allow_origins)
+        rows = [r[0] for r in self.store.conn.execute(
+            "SELECT payload FROM security_versions WHERE valid_from<=? ORDER BY security_id, valid_from, payload",
+            (end.isoformat(),))]
+        return {"version": CONTEXT_MANIFEST_VERSION, "rules_sha256": content_hash(rules),
+                "universe_source_sha256": content_hash(rows)}
 
     def universe(self, s: date) -> list[str]:
         if s not in self._uni:
@@ -390,6 +403,7 @@ def run_hypothesis(store_ro: Store, writer: Store, hypothesis: C.Hypothesis, *, 
         research_end = research_cal[-1]
         ctx_box.update(data_hash=ctx.data_hash(research_end), rules=ctx.rule_versions(),
                        universe=f"identity.master.universe(LISTED)@rebalance; origin={origin.value}")
+        run_cfg["context_manifest"] = ctx.context_manifest(research_end)   # every trial of this run carries it
     except Exception as e:  # noqa: BLE001 - every failure is recorded
         t = record({"stage": "setup", **run_cfg, "formula": hypothesis.formula}, {"kind": "setup", **pit},
                    C.TrialStatus.ERROR, {}, err(e), started)

@@ -311,6 +311,31 @@ def test_a_draft_must_match_the_assessed_subject_origin_and_version(fresh):
     assert st["status"] == "UNKNOWN" and any("DRAFT_CONTEXT_MISMATCH" in r for r in st["reasons"])
 
 
+def test_a_correction_preview_is_assessed_with_the_stored_chain(fresh):
+    """R5 (audit of d31b812): a matched draft replaced the whole stored history, so an EXPOSED chain previewed as
+    ESTABLISHED when the draft omitted the exposure. A preview now joins the stored chain and must correct its one head."""
+    s = fresh
+    head = _hyp_record(s, models=[_use(date(2019, 1, 1))])
+    seen = PV.OutcomeExposure(who="owner", start=date(2020, 2, 1), end=date(2020, 2, 2), description="saw outcomes")
+    exposed = _hyp_record(s, models=[_use(date(2019, 1, 1))], known_exposures=[seen], supersedes=head.provenance_id,
+                          correction_reason="disclosed an exposure")
+    assert _hyp_status(s)["status"] == "EXPOSED"
+    base = dict(subject_kind="hypothesis", subject_id="hyp_f3", origin=C.Origin.REAL, recorded_at=AT,
+                **{**CLEAN, "features_ai": "SELECTED", "models": [_use(date(2019, 1, 1))]})
+    preview = PV.draft(**base, supersedes=exposed.provenance_id, correction_reason="drop the exposure")
+    assert PV.assess(s, "hypothesis", "hyp_f3", W, C.Origin.REAL, draft=preview)["status"] == "EXPOSED"
+    for stray in (PV.draft(**base), PV.draft(**base, supersedes=head.provenance_id, correction_reason="forks the chain")):
+        st = PV.assess(s, "hypothesis", "hyp_f3", W, C.Origin.REAL, draft=stray)       # EXPOSED outranks UNKNOWN
+        assert st["status"] != "ESTABLISHED" and any("DRAFT_NOT_A_CORRECTION_OF_HEAD" in r for r in st["reasons"])
+    assert _hyp_status(s)["status"] == "EXPOSED" and len(PV.records(s, "hypothesis", "hyp_f3")) == 2   # nothing stored
+    # a first statement for a subject with no history is previewed on its own, unless it claims to correct something
+    first = PV.draft(**{**base, "subject_id": "hyp_new"})
+    assert PV.assess(s, "hypothesis", "hyp_new", W, C.Origin.REAL, draft=first)["status"] == "ESTABLISHED"
+    orphan = PV.draft(**{**base, "subject_id": "hyp_new"}, supersedes=exposed.provenance_id, correction_reason="orphan")
+    st = PV.assess(s, "hypothesis", "hyp_new", W, C.Origin.REAL, draft=orphan)
+    assert st["status"] == "UNKNOWN" and any("DRAFT_NOT_A_CORRECTION_OF_HEAD" in r for r in st["reasons"])
+
+
 def test_an_inverted_window_or_an_unsupported_version_assesses_unknown(fresh):
     """F4: a statement ESTABLISHED for 2020 is UNKNOWN for an inverted window, for a draft of another version or origin,
     and once a stored statement uses a provenance version this code does not assess."""
@@ -320,6 +345,7 @@ def test_an_inverted_window_or_an_unsupported_version_assesses_unknown(fresh):
     st = _hyp_status(s, window=(W[1], W[0]))
     assert st["status"] == "UNKNOWN" and any("INVALID_EVALUATION_WINDOW" in r for r in st["reasons"])
     d = PV.draft(subject_kind="hypothesis", subject_id="hyp_f3", origin=C.Origin.REAL, recorded_at=AT,
+                 supersedes=head.provenance_id, correction_reason="preview of a correction",
                  **{**CLEAN, "features_ai": "SELECTED", "models": [_use(date(2019, 1, 1))]})
     assert PV.assess(s, "hypothesis", "hyp_f3", W, C.Origin.REAL, draft=d)["status"] == "ESTABLISHED"
     for other in (d.model_copy(update={"version": "selection-provenance/0"}), d.model_copy(update={"origin": C.Origin.DEMO})):

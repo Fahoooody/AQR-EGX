@@ -79,17 +79,23 @@ and no replacement engine (Qlib, LEAN and Nautilus stay out, as DR-005 decided).
   ex-date falls inside the interval is a boundary. Its boundary session E is the first session on or after the ex-date
   (an ex-date on a non-session day takes effect at the next session's open). Announcement times are not recorded
   (`pit_announcement_times_available` is false), so the boundary applies the action to the book because it happened.
-  It is never an input to the decision made at the interval's start.
+  It is never an input to the decision made at the interval's start. A confirmed cash dividend adds a second kind of
+  boundary, its payment session P, when P falls inside the interval (a payment after the interval end stays a
+  receivable of the owned book until a later interval reaches P). A cash dividend and a share-changing action of the
+  same security at the same E count as two actions at one E (refused below unless a sourced combined rule exists).
 - **Factor.** The action's **sourced** share multiplier m: new shares per old share (a 2:1 split has m = 2; a one-for-five
-  bonus has m = 1.2). Holdings become floor_lot(shares × m) and prices are divided by m. A cash dividend has m = 1: holdings
-  and orders are unchanged, and its entitlement is booked under DR-003 only when the amount and dates are confirmed
-  (unconfirmed dividend cash is refused, section 9).
-- **Event order on an ex-date.** Before the open of E, (1) every order live for that security is cancelled with
+  bonus has m = 1.2). Holdings become floor_lot(shares × m) and prices are divided by m. A cash dividend is not a share
+  adjustment (m = 1): holdings and quantities are unchanged and no price is adjusted (the data's own ex-dividend prices
+  are used as observed). It is not an order event either (see "Confirmed cash dividends" below). Its entitlement is
+  booked under DR-003 only when the amount and dates are confirmed (unconfirmed dividend cash is refused, section 9).
+- **Event order on an ex-date of a share-changing action** (m ≠ 1, or rights). Before the open of E, (1) every order
+  live for that security is cancelled with
   reason `CANCELLED_FOR_ACTION`, recording its executed and remaining quantities; (2) the action is applied to the owned
   book (holders at E's open are entitled, DR-003); (3) a replacement is issued under the rule below; (4) E's fills run.
   The replay is called twice, `[decision .. E-1]` and `[E .. interval end]`. The first call's "data ends" rejection at
   the boundary is recorded as `CANCELLED_FOR_ACTION`, with the replay's own text kept as its detail; it is never an
-  expiry. This is the only reason `run_continuous` records itself (section 5).
+  expiry. With `UNSUPPORTED_ACTION_ADJUSTMENT` below, these are the only reasons `run_continuous` records itself
+  (section 5).
 - **Replacement (adjust and reissue).**
   - The runner generates only quantity sells and value-target buys. A value-target buy keeps its remaining EGP target
     (original target minus executed notional and fees) and is sized by the replay's own rule at E's open (the price
@@ -110,6 +116,18 @@ and no replacement engine (Qlib, LEAN and Nautilus stay out, as DR-005 decided).
   sourced combined factor, or if a live order has a form other than the two above, the order is cancelled and **not**
   reissued, with reason `UNSUPPORTED_ACTION_ADJUSTMENT`. The security leaves the evaluation book's tradable set, and the
   run's result is withheld with that reason, never approximated.
+- **Confirmed cash dividends (no order event).** A confirmed cash dividend cancels and reissues nothing. Every live order
+  for the security keeps its **order ID**, its remaining quantity (sized once, at the decision) and its lifetime clock
+  (section 5) across E. It is not re-sized from a remaining value target at E's price (only a share-changing
+  replacement is: in Example F the 899 remaining shares at 9.50 are 8,540.50, not the 8,998.00 of unspent cash). The
+  replay is still called in two parts, `[decision .. E-1]` and `[E .. interval end]`, so
+  that the owned book books the entitlement at E's open (holders at E's open are entitled, DR-003). The payment session
+  P, when inside the interval, is a boundary of the same kind: the cash is credited before P's fills. At each such
+  technical split `run_continuous` carries every live order into the next call as the same order ID, with its executed
+  and remaining quantities and its elapsed wait and carry sessions; it records no rejection or reason for the split, and
+  the owner fee is charged once per executed order ID across all calls. Price and quantity invariance (m = 1) and order
+  identity (the same ID) are separate statements; both hold here. This is a declared modeling choice, not a sourced
+  broker cancellation rule.
 - **Same rules for the stress book.** It uses the same boundaries and the same replacement rule.
 
 ## 5. Order lifetime and partial fills (reconciled with `replay`)
@@ -121,8 +139,11 @@ The replay already defines the order lifetime:
 
 The continuous book uses those semantics, bounded by the decision schedule. There is no indefinite carrying:
 - `simulate` is called once per interval, with the bars from the interval's decision session `d_j` through the next
-  decision session `d_{j+1}` inclusive (exactly as `simulate_variant` passes a segment). Fills can occur on `d_j + 1` to
-  `d_{j+1}`, and the decision at `d_{j+1}`'s close sees them;
+  decision session `d_{j+1}` inclusive (exactly as `simulate_variant` passes a segment), except that a
+  corporate-action boundary of section 4a splits the interval into consecutive calls. At a share-changing boundary the
+  first call's orders end there (cancelled, then replaced); at a cash-dividend boundary they are carried into the next
+  call unchanged (section 9: the replay must accept carried orders). Fills can occur on `d_j + 1` to `d_{j+1}`, and the
+  decision at `d_{j+1}`'s close sees them;
 - `max_wait_sessions = min(5, sessions in the interval)`;
 - `carry_sessions = sessions in the interval`. It is one constant per call, counted by the replay from the order's first
   eligible session. The interval's last bar is the real bound;
@@ -176,6 +197,7 @@ The continuous book uses those semantics, bounded by the decision schedule. Ther
 |---|---|
 | `research/continuous.py` (new) | `SelectionSchedule` (frozen record, version `continuous-replay/1`: candidate identities, fold boundaries, decision sessions, scores, choices, tie rule); `select_schedule(ctx, candidates, folds) -> SelectionSchedule`; `run_continuous(ctx, schedule, cost_multiplier) -> ContinuousRun` (equity, fills, rejections with reasons, switches, cash weight) |
 | `research/runner.py` | A new trial stage `continuous_policy`: base and stress metrics plus the schedule hash. The existing `walk_forward_selection` trial is unchanged and stays a stitched diagnostic |
+| `execution/replay.py` | Accept carried orders (order ID, executed and remaining quantities, elapsed wait and carry sessions, whether its fee was charged) so a cash-dividend boundary (section 4a) continues an order across consecutive calls; today `simulate` starts every order fresh. Until this exists, an interval containing a confirmed cash dividend with a live order is refused, never approximated |
 | Shared target construction | Move the target and order construction of `simulate_variant` (ranking, eligibility, weights, thresholds) into one function used by the runner, `run_continuous` and, later, the daily lane. Removing the `daily-lane/1` differences (liquidity filter, sizing, rebalance, price basis, order wait) is the condition for any daily use |
 | `research/strategy_binding.py` | `derive` recognises a `continuous_policy` trial as `ADAPTIVE_POLICY` with evidence. Approval stays blocked until a daily lane runs the policy (`daily-lane/2`); `evidence-binding/1` already has the unit |
 | Records | Old trials, packets and approvals are never rewritten. Stitched packets keep their hashes and stay refused |
@@ -205,7 +227,7 @@ The continuous book uses those semantics, bounded by the decision schedule. Ther
 
 ## 11. Hand-calculated acceptance examples
 
-Synthetic FIXTURE inputs for all five examples (Examples D and E state their own split prices and volumes):
+Synthetic FIXTURE inputs for all six examples (Examples D, E and F state their own action prices and volumes):
 - two securities X and Y with constant prices: X open = close = 10.00, Y open = close = 20.00;
 - volume 1,000,000; lot 1; participation cap 10%;
 - `top_k = 1`, `cash_buffer = 0`, `min_trade_frac = 0`, `price_basis = open`;
@@ -275,7 +297,27 @@ exactly.
 - Without a sourced 2:1 factor, O1 is cancelled with `UNSUPPORTED_ACTION_ADJUSTMENT`, no O2 is issued, and the result
   is withheld.
 
-**Stress (applies to Examples A to E).**
+**Example F: a confirmed cash dividend while a buy has a partial remainder (no order event).**
+- Interval sessions 5 to 9; cash 10,000.00, no holdings. X opens and closes at 10.00 through session 6 and at 9.50 from
+  session 7 (the observed ex-dividend price; nothing is adjusted). X's volume is 500, so the 10% cap allows 50 shares a
+  session. A confirmed cash dividend of EGP 0.50 per share has its ex-date at session 7 and its payment at session 9.
+- The decision at the close of session 4 targets X: O1 is a value-target buy for EGP 10,000.00, sized at 10.00 as the
+  largest q with 10q + 2 ≤ 10,000, so q = 999.
+- Sessions 5 and 6: O1 fills 50 + 50 = 100 shares at 10.00, cost 1,000 + 2 (O1's one fee), leaving cash 8,998.00.
+- Before the open of ex-date session 7: holders at the open are entitled to 100 × 0.50 = EGP 50.00 (a receivable). O1 is
+  **not** cancelled: it stays O1, with 899 shares remaining and its carry running (it had an eligible session at 5).
+- Sessions 7 and 8: O1 fills 50 + 50 = 100 shares at 9.50 = 950.00, no further fee (the same order ID): cash 8,048.00.
+  At the open of payment session 9, the 50.00 is credited (cash 8,098.00); then O1 fills 50 at 9.50 = 475.00: cash
+  7,623.00.
+- O1's remainder of 749 (999 − 250) expires at the interval end, its own contractual end; no replacement exists.
+- End: X 250 × 9.50 + 7,623.00 = 9,998.00 equity (equity counts the receivable while it is unpaid, so it is also 9,998.00
+  at the close of session 7). Fees are EGP 2.00: one executed order ID. The entitlement offsets the ex-dividend drop on
+  the 100 shares held at E's open; the fee is the only cost.
+- Stress (`cost_stress = 2`): O1 is still 999 (10q + 4 ≤ 10,000); cash after session 6 is 10,000 − 1,000 − 4 =
+  8,996.00; at the end 8,996 − 1,425 + 50 = 7,621.00; equity 2,375.00 + 7,621.00 = 9,996.00; fees EGP 4.00.
+- With an unconfirmed amount or dates, the run's result is withheld (section 9); the order itself is unaffected.
+
+**Stress (applies to Examples A to F).**
 - With `cost_stress = 2`, the fee is EGP 4.00 per order. The schedule (A, then B at D2) is unchanged even if B would
   score worse under stress. Sizing includes the stressed fee.
 - In Example A the switch then costs EGP 8.00.
@@ -311,3 +353,14 @@ replacement's lifetime contradicted section 5 (M2); the replacement now keeps th
 original's own clock. Also clarified: the factor m and cash dividends, non-session ex-dates, simultaneous actions, the
 sizing price, other order forms, the only reasons `run_continuous` records itself, Example E's target (EGP 10,000 from
 the sizing rule) and stress figures for D and E.
+
+*Audit of d31b812, 2026-10-09:* section 4a said a cash dividend leaves orders unchanged while its event order cancelled
+and reissued every live order. Now a confirmed cash dividend is neither a share adjustment nor an order event: live
+orders keep their ID, remaining quantity and lifetime across the technical split, with one owner fee per executed order
+ID; the cancel/adjust/reissue order applies to share-changing actions only. Example F (hand-calculated, base and stress)
+shows the entitlement, the remaining order, its expiry and the fees. Its read-only review (requested as Opus) checked
+Example F's numbers and found sections 5 and 9 not yet reconciled: section 5 now allows consecutive calls at action
+boundaries, section 9 lists the replay's carried-order input (until it exists such an interval is refused), the payment
+session and a dividend sharing E with a share-changing action are defined, a carried order keeps its quantity (it is
+not re-sized from a value target), and the reasons `run_continuous` records are listed consistently. Still a
+specification: nothing is implemented.

@@ -48,6 +48,11 @@ from egxlab.features.spec import expr_from_formula
 BINDING_VERSION = "evidence-binding/1"
 SPEC_VERSION = "strategy-spec/2"
 DAILY_LANE_VERSION = "daily-lane/1"
+# The search snapshot an approval decision may rest on: the selection must still be its family's latest trial. A later
+# trial (any hypothesis, any outcome) changes the search accounting the packet was judged on, so every new promotion,
+# approval and daily use of an approval is refused until the strategy is re-evaluated. No frozen-deployment scope that
+# survives later research is defined; old packets and approvals stay as records.
+SEARCH_FRESHNESS_VERSION = "search-freshness/1"
 STRATEGY_KIND = "long-only top-k equal-weight replay (research.runner.simulate_variant)"
 PARAM_KEYS = ("cash_buffer", "liq_window", "min_adv_egp", "min_trade_frac", "price_basis", "rebalance", "top_k")
 EXECUTION_KEYS = ("knowledge", "allow_rule_origins", "required_cost_rules", "cost_profile", "broker", "broker_plan",
@@ -89,6 +94,24 @@ def unit_problems(unit: str) -> list[str]:
             "neither the last selected static variant nor a continuous adaptive policy"]
 
 
+def fold_picks(t: C.TrialRecord) -> tuple[list[int], list[str]]:
+    """The per-fold candidate indices a selection trial recorded, validated, never coerced: every fold must be an object
+    whose ``selected_variant`` is a JSON integer (not a bool, a float such as 0.75 or 1.0, or a string); a fold without
+    one is invalid, never skipped. Invalid folds give a reason and no picks; no folds at all give no picks (the caller
+    reports the record incomplete); range is checked by the caller against the candidates."""
+    folds = (t.split_spec or {}).get("folds") if isinstance(t.split_spec, dict) else None
+    if folds is None or folds == []:
+        return [], []
+    if not isinstance(folds, list):
+        return [], [f"SELECTION_INDEX_INVALID: folds is {type(folds).__name__}, not a list of per-fold selections"]
+    entries = [f.get("selected_variant", "<missing>") if isinstance(f, dict) else f"<{type(f).__name__} fold>" for f in folds]
+    bad = [g for g in entries if isinstance(g, bool) or not isinstance(g, int)]
+    if bad:
+        return [], [f"SELECTION_INDEX_INVALID: per-fold selected_variant values {bad[:3]!r} are not integral candidate "
+                    "indices; the stored selection is withheld, never truncated, coerced or skipped"]
+    return list(entries), []
+
+
 def derive(selection: C.TrialRecord) -> dict[str, Any]:
     """Everything a binding states, re-derived from one stored walk-forward selection trial."""
     cfg = selection.config or {}
@@ -96,11 +119,13 @@ def derive(selection: C.TrialRecord) -> dict[str, Any]:
     if cfg.get("stage") != "walk_forward_selection":
         problems.append(f"NOT_A_SELECTION_TRIAL: trial {selection.trial_id} is stage {cfg.get('stage')!r}")
     variants = [dict(v) for v in cfg.get("variants") or []]
-    folds = (selection.split_spec or {}).get("folds") or []
-    picks = [int(f["selected_variant"]) for f in folds if "selected_variant" in f]
+    picks, invalid = fold_picks(selection)
+    problems += invalid
     distinct = {content_hash(v) for v in variants}
     if not variants or not picks or any(not 0 <= g < len(variants) for g in picks):
-        problems.append("SELECTION_RECORD_INCOMPLETE: variants or per-fold selections are missing or out of range")
+        if not invalid:
+            problems.append("SELECTION_RECORD_INCOMPLETE: variants or per-fold selections are missing or out of range")
+        picks = []                                         # no choice is reported that the record does not validly make
         unit, reasons, params = "STITCHED_SELECTION_DIAGNOSTIC", ["the selection record is incomplete"], dict(cfg.get("deployable_params") or {})
     else:
         params = variants[picks[-1]]
@@ -131,14 +156,19 @@ def derive(selection: C.TrialRecord) -> dict[str, Any]:
 def supporting_trial_problems(store: Store, t: C.TrialRecord) -> list[str]:
     """The selection's exact supporting variant trials (``config.variant_trial_ids``, written by the runner for this run
     only) must exist and match the declared candidates: index, full parameters, formula, execution assumptions,
-    hypothesis/family/origin, research window, data hash and code revision; a selected candidate's trial must have
-    SUCCEEDED. A selection without that membership (legacy) is withheld; earlier trials are never substituted.
-    This is record consistency, not a signature."""
+    hypothesis/family/origin, research window, data hash and code revision, the market-rule ids (as a set) and the
+    universe version, and, where recorded, the content manifest of the rules and of the universe source
+    (``context-manifest/1``: the bar hash covers neither); a selected candidate's trial must have SUCCEEDED. A selection
+    without that membership (legacy) is withheld; earlier trials are never substituted. This is record consistency, not
+    a signature."""
     cfg = t.config or {}
     ids, variants = cfg.get("variant_trial_ids"), cfg.get("variants") or []
     if not isinstance(ids, list) or not ids or len(ids) != len(variants):
         return ["SUPPORTING_TRIALS_UNRECORDED: the selection does not record its own variant trials (legacy or incomplete)"]
-    picks = {int(f["selected_variant"]) for f in (t.split_spec or {}).get("folds") or [] if "selected_variant" in f}
+    picked, invalid = fold_picks(t)
+    if invalid:
+        return invalid
+    picks = set(picked)
     window = (t.split_spec or {}).get("research")
     out: list[str] = []
     for i, tid in enumerate(ids):
@@ -161,6 +191,12 @@ def supporting_trial_problems(store: Store, t: C.TrialRecord) -> list[str]:
             diffs.append("data/code")
         if (v.split_spec or {}).get("research") != window:
             diffs.append("research window")
+        if sorted(set(v.rule_versions or [])) != sorted(set(t.rule_versions or [])):
+            diffs.append("execution rules")
+        if v.universe_version != t.universe_version:
+            diffs.append("universe")
+        if vc.get("context_manifest") != cfg.get("context_manifest"):
+            diffs.append("context manifest")
         if v.trial_number >= t.trial_number:
             diffs.append("order")
         if diffs:
@@ -272,6 +308,19 @@ def search_accounting_problems(store: Store, t: C.TrialRecord) -> list[str]:
     if m.get("dsr") is not None and (m["n_trial_sharpes"] < 2 or m["var_trial_sharpes_unavailable"]):
         out.append("DSR_WITHOUT_TRIAL_SPREAD: a deflated Sharpe is reported with fewer than two trial Sharpes (D1)")
     return out
+
+
+def freshness_problems(store: Store, t: C.TrialRecord) -> list[str]:
+    """``search-freshness/1``: trials of the selection's family recorded after it (any hypothesis, any status) make its
+    search accounting out of date. One rule for every route (promotion, re-promotion, approval, daily use)."""
+    from egxlab.research import registry as REG
+
+    later = sorted(x.trial_number for x in REG.family_trials(store, t.family) if x.trial_number > t.trial_number)
+    if not later:
+        return []
+    return [f"SEARCH_STALE: {len(later)} later trial(s) of family {t.family} (from #{later[0]}) were recorded after this "
+            f"selection (#{t.trial_number}); its search accounting is out of date ({SEARCH_FRESHNESS_VERSION}), so the "
+            "strategy must be re-evaluated; the packet and any past approval remain as records"]
 
 
 CONFIRMATION_VERSION = "confirmation/1"
@@ -390,6 +439,7 @@ def verify_for_approval(store: Store, packet) -> list[str]:
     if failed:
         out.append("GATES_FAILED_ON_EVIDENCE: " + ", ".join(failed))
     out += search_accounting_problems(store, t)
+    out += freshness_problems(store, t)
     out += supporting_trial_problems(store, t)
     if not (packet.family == b.family == t.family):
         out.append(f"FAMILY_MISMATCH: packet {packet.family}, binding {b.family}, evidence {t.family}")
@@ -449,5 +499,6 @@ def daily_use_problems(store: Store, approval, *, mode: str, cost_profile: str) 
     return out
 
 
-__all__ = ["BINDING_VERSION", "SPEC_VERSION", "DAILY_LANE_VERSION", "EvidenceBinding", "derive", "unit_problems",
-           "daily_lane_support", "bind_selection", "strategy_spec", "verify_for_approval", "daily_use_problems"]
+__all__ = ["BINDING_VERSION", "SPEC_VERSION", "DAILY_LANE_VERSION", "SEARCH_FRESHNESS_VERSION", "EvidenceBinding", "derive",
+           "fold_picks", "unit_problems", "daily_lane_support", "bind_selection", "strategy_spec", "freshness_problems",
+           "verify_for_approval", "daily_use_problems"]

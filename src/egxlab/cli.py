@@ -218,7 +218,8 @@ def cmd_research(a):
             ro = Store.open_readonly(st.db_path)          # research reads through a read-only handle
             try:
                 out, pkt = workflow.evaluate_and_package(ro, s, h, config=cfg, seed=a.seed, code_revision=_git_rev(),
-                                                         packets_dir=st.home / "registry" / "packets")
+                                                         packets_dir=st.home / "registry" / "packets",
+                                                         requeue_reason=a.requeue_reason, requeue_by=a.owner or "Owner")
             finally:
                 ro.close()
             print(json.dumps({"trials_written": len(out.trials), "metrics": out.metrics,
@@ -796,6 +797,8 @@ def main(argv: list[str] | None = None) -> None:
     d.add_argument("--approval-id")
     d.add_argument("--owner")
     d.add_argument("--statement")
+    d.add_argument("--requeue-reason", help="run: re-evaluate a REJECTED, RETIRED or APPROVED hypothesis (recorded as a "
+                                            "requeue event; old results are never reused)")
     d.set_defaults(fn=cmd_research)
     d = sub.add_parser("explore", help="exploratory research campaigns: evidence-linked memory and a bounded loop "
                                       "(research only; never approves, trades or reads a final period)")

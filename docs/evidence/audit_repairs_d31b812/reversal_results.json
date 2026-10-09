@@ -1,0 +1,228 @@
+{
+ "note": "Each repaired guard undone one at a time in an isolated copy of the working tree; the named regression must fail when mutated and pass when restored. Run 1: 16 of 17 (B11: the helper trials record no rule ids, so order never mattered; the test now uses two rule ids in opposite orders). Run 2: 17 of 17. The independent review then led to three more guards (B18-B20) and an assertion change; run 3: 19 of 20 (B3: the new recording-order check also refused, so the status rule was not exercised alone; a newer-result case was added). Final run: 20 of 20.",
+ "run_1": {
+  "caught": 16,
+  "of": 17,
+  "not_caught": [
+   "B11 R3 rule ids compared in order, not as a set"
+  ]
+ },
+ "run_2": {
+  "caught": 17,
+  "of": 17,
+  "not_caught": []
+ },
+ "run_3": {
+  "caught": 19,
+  "of": 20,
+  "not_caught": [
+   "B3 R2 any status may record a result"
+  ]
+ },
+ "final_run": {
+  "checks": [
+   {
+    "mutation": "B1 R1 approval verification skips search freshness",
+    "files": [
+     "src/egxlab/research/strategy_binding.py"
+    ],
+    "test": "test_a_later_family_trial_stales_an_old_packet_on_every_route_and_a_fresh_one_qualifies",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "B2 R1 freshness check disabled everywhere",
+    "files": [
+     "src/egxlab/research/strategy_binding.py"
+    ],
+    "test": "test_a_later_family_trial_stales_an_old_packet_on_every_route_and_a_fresh_one_qualifies",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "B3 R2 any status may record a result",
+    "files": [
+     "src/egxlab/research/workflow.py"
+    ],
+    "test": "test_an_old_packet_cannot_revive_a_decided_hypothesis",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "B4 R2 another hypothesis's packet accepted",
+    "files": [
+     "src/egxlab/research/workflow.py"
+    ],
+    "test": "test_an_old_packet_cannot_revive_a_decided_hypothesis",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "B5 R2 packet/binding mismatch accepted",
+    "files": [
+     "src/egxlab/research/workflow.py"
+    ],
+    "test": "test_an_old_packet_cannot_revive_a_decided_hypothesis",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "B6 R2 a stale result recorded during an evaluation",
+    "files": [
+     "src/egxlab/research/workflow.py"
+    ],
+    "test": "test_an_old_packet_cannot_revive_a_decided_hypothesis",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "B7 R2 a decided hypothesis re-evaluated without a requeue",
+    "files": [
+     "src/egxlab/research/workflow.py"
+    ],
+    "test": "test_a_fresh_evaluation_of_a_decided_hypothesis_needs_an_explicit_requeue",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "B8 R3 supporting rule ids not compared",
+    "files": [
+     "src/egxlab/research/strategy_binding.py"
+    ],
+    "test": "test_supporting_trials_must_share_the_selections_rules_and_universe[rule_versions]",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "B9 R3 supporting universe not compared",
+    "files": [
+     "src/egxlab/research/strategy_binding.py"
+    ],
+    "test": "test_supporting_trials_must_share_the_selections_rules_and_universe[universe_version]",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "B10 R3 supporting context manifest not compared",
+    "files": [
+     "src/egxlab/research/strategy_binding.py"
+    ],
+    "test": "test_supporting_trials_must_share_the_selections_rules_and_universe[context_manifest]",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "B11 R3 rule ids compared in order, not as a set",
+    "files": [
+     "src/egxlab/research/strategy_binding.py"
+    ],
+    "test": "test_supporting_trials_must_share_the_selections_rules_and_universe[rule_versions]",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "B12 R3 runner records no context manifest",
+    "files": [
+     "src/egxlab/research/runner.py"
+    ],
+    "test": "test_the_runner_records_this_runs_exact_variant_trials",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "B13 R4 candidate indices not validated",
+    "files": [
+     "src/egxlab/research/strategy_binding.py"
+    ],
+    "test": "test_a_fractional_or_non_integral_candidate_index_is_refused_not_truncated",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "B14 R4 supporting check skips index validation",
+    "files": [
+     "src/egxlab/research/strategy_binding.py"
+    ],
+    "test": "test_a_fractional_or_non_integral_candidate_index_is_refused_not_truncated",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "B15 R5 a preview replaces the stored chain",
+    "files": [
+     "src/egxlab/research/provenance.py"
+    ],
+    "test": "test_a_correction_preview_is_assessed_with_the_stored_chain",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "B16 R5 a preview need not correct the current head",
+    "files": [
+     "src/egxlab/research/provenance.py"
+    ],
+    "test": "test_a_correction_preview_is_assessed_with_the_stored_chain",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "B17 R5 an orphan correction previewed as a first statement",
+    "files": [
+     "src/egxlab/research/provenance.py"
+    ],
+    "test": "test_a_correction_preview_is_assessed_with_the_stored_chain",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "B18 review-F1 an earlier evaluation's packet closes the open one",
+    "files": [
+     "src/egxlab/research/workflow.py"
+    ],
+    "test": "test_a_failed_requeued_evaluation_cannot_be_closed_by_the_old_packet",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "B19 review-F2 an approval does not decide the hypothesis",
+    "files": [
+     "src/egxlab/research/workflow.py"
+    ],
+    "test": "test_an_approval_decides_a_hypothesis_for_requeue",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   },
+   {
+    "mutation": "B20 review-F4 folds without an index are skipped again",
+    "files": [
+     "src/egxlab/research/strategy_binding.py"
+    ],
+    "test": "test_a_fractional_or_non_integral_candidate_index_is_refused_not_truncated",
+    "mutated_exit": 1,
+    "restored_exit": 0,
+    "caught": true
+   }
+  ],
+  "caught": 20,
+  "of": 20
+ }
+}

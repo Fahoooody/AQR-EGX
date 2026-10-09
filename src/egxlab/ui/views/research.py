@@ -378,3 +378,7 @@ def render(ctx: UI.Ctx) -> None:
         if not sup["supported"] and (act.strategy_spec or {}).get("spec_version") == SB.SPEC_VERSION:
             st.caption("The daily lane does not run it: it cannot run this strategy exactly as evaluated ("
                        + "; ".join(d.split(":", 1)[0] for d in sup["differences"]) + ").")
+        pkt = ctx.store.get(registry.PromotionPacket, act.packet_id)
+        if pkt is not None and any(p.startswith("SEARCH_STALE") for p in SB.verify_for_approval(ctx.store, pkt)):
+            st.caption("Its evidence is out of date: later trials in its family were recorded after it was selected, so the "
+                       "daily lane refuses it until the strategy is evaluated and approved again.")

@@ -1,0 +1,207 @@
+{
+ "schema": "egxlab-audit-replay/1",
+ "note": "The independent audit of d31b812 (independent_audit_d31b812_20261009) supplied reproduce_additional.py and test_additional_regressions.py. Both were copied unchanged into an isolated scratch folder and run against a git archive of d31b812 (before) and the final repaired working tree (after); the audit folder was byte-identical before and after (4,497 files). Synthetic records only; no real record, approval or portfolio.",
+ "audit_regression_tests": {
+  "before_d31b812": {
+   "tests": 7,
+   "failures": 6,
+   "errors": 0,
+   "skipped": 0,
+   "cases": [
+    {
+     "test": "test_new_family_trial_stales_direct_approval_too",
+     "outcome": "FAILED",
+     "message": "AssertionError: {'before_problems': [], 'selection_trial_number': 3, 'later_trial_number': 4, 'outcome': 'APPROVED', ...}\nassert False\n +  where False = <built-in method startswith of str object at 0x000001A4F1083670>('R"
+    },
+    {
+     "test": "test_initial_status_helper_cannot_revive_a_retired_old_packet",
+     "outcome": "FAILED",
+     "message": "AssertionError: {'before_status': 'RETIRED', 'status_update': 'accepted', 'after_status': 'PROMOTION_CANDIDATE', 'outcome': 'APPROVED', ...}\nassert 'PROMOTION_CANDIDATE' == 'RETIRED'\n  \n  - RETIRED\n  + PROMOTION_CANDIDAT"
+    },
+    {
+     "test": "test_supporting_execution_and_universe_identity_must_match[rule_versions]",
+     "outcome": "FAILED",
+     "message": "AssertionError: {'supporting_field': 'rule_versions', 'selection_value': [], 'variant_value': ['different-participation-settlement-rule'], 'outcome': 'APPROVED', ...}\nassert False\n +  where False = <built-in method start"
+    },
+    {
+     "test": "test_supporting_execution_and_universe_identity_must_match[universe_version]",
+     "outcome": "FAILED",
+     "message": "AssertionError: {'supporting_field': 'universe_version', 'selection_value': 'u', 'variant_value': 'different-universe-version', 'outcome': 'APPROVED', ...}\nassert False\n +  where False = <built-in method startswith of st"
+    },
+    {
+     "test": "test_fractional_candidate_index_cannot_be_silently_truncated",
+     "outcome": "FAILED",
+     "message": "AssertionError: {'fold_selections': [0, 0, 0], 'outcome': 'APPROVED', 'problems': []}\nassert False\n +  where False = <built-in method startswith of str object at 0x000001A4F1083670>('REFUSED')\n +    where <built-in metho"
+    },
+    {
+     "test": "test_correction_preview_does_not_drop_stored_exposure",
+     "outcome": "FAILED",
+     "message": "AssertionError: {'stored_status': 'EXPOSED', 'preview_status': 'ESTABLISHED', 'preview_reasons': []}\nassert 'ESTABLISHED' != 'ESTABLISHED'"
+    },
+    {
+     "test": "test_clean_single_candidate_still_has_a_positive_approval_path",
+     "outcome": "PASSED",
+     "message": null
+    }
+   ]
+  },
+  "after_working_tree": {
+   "tests": 7,
+   "failures": 0,
+   "errors": 0,
+   "skipped": 0,
+   "cases": [
+    {
+     "test": "test_new_family_trial_stales_direct_approval_too",
+     "outcome": "PASSED",
+     "message": null
+    },
+    {
+     "test": "test_initial_status_helper_cannot_revive_a_retired_old_packet",
+     "outcome": "PASSED",
+     "message": null
+    },
+    {
+     "test": "test_supporting_execution_and_universe_identity_must_match[rule_versions]",
+     "outcome": "PASSED",
+     "message": null
+    },
+    {
+     "test": "test_supporting_execution_and_universe_identity_must_match[universe_version]",
+     "outcome": "PASSED",
+     "message": null
+    },
+    {
+     "test": "test_fractional_candidate_index_cannot_be_silently_truncated",
+     "outcome": "PASSED",
+     "message": null
+    },
+    {
+     "test": "test_correction_preview_does_not_drop_stored_exposure",
+     "outcome": "PASSED",
+     "message": null
+    },
+    {
+     "test": "test_clean_single_candidate_still_has_a_positive_approval_path",
+     "outcome": "PASSED",
+     "message": null
+    }
+   ]
+  }
+ },
+ "reproductions": {
+  "before_d31b812": {
+   "stale_direct_approval": {
+    "before_problems": [],
+    "selection_trial_number": 3,
+    "later_trial_number": 4,
+    "outcome": "APPROVED",
+    "problems": []
+   },
+   "retired_via_initial_status_helper": {
+    "before_status": "RETIRED",
+    "status_update": "accepted",
+    "after_status": "PROMOTION_CANDIDATE",
+    "outcome": "APPROVED",
+    "problems": []
+   },
+   "different_rule_versions": {
+    "supporting_field": "rule_versions",
+    "selection_value": [],
+    "variant_value": [
+     "different-participation-settlement-rule"
+    ],
+    "outcome": "APPROVED",
+    "problems": []
+   },
+   "different_universe_version": {
+    "supporting_field": "universe_version",
+    "selection_value": "u",
+    "variant_value": "different-universe-version",
+    "outcome": "APPROVED",
+    "problems": []
+   },
+   "fractional_selected_variant": {
+    "fold_selections": [
+     0,
+     0,
+     0
+    ],
+    "outcome": "APPROVED",
+    "problems": []
+   },
+   "draft_drops_stored_exposure": {
+    "stored_status": "EXPOSED",
+    "preview_status": "ESTABLISHED",
+    "preview_reasons": []
+   },
+   "clean_positive_control": {
+    "outcome": "APPROVED",
+    "problems": []
+   }
+  },
+  "after_working_tree": {
+   "stale_direct_approval": {
+    "before_problems": [],
+    "selection_trial_number": 3,
+    "later_trial_number": 4,
+    "outcome": "REFUSED: SEARCH_STALE: 1 later trial(s) of family fam_x (from #4) were recorded after this selection (#3); its search accounting is out of date (search-freshness/1), so the strategy must be re-evaluated; the packet and any past approval remain as records",
+    "problems": [
+     "SEARCH_STALE: 1 later trial(s) of family fam_x (from #4) were recorded after this selection (#3); its search accounting is out of date (search-freshness/1), so the strategy must be re-evaluated; the packet and any past approval remain as records"
+    ]
+   },
+   "retired_via_initial_status_helper": {
+    "before_status": "RETIRED",
+    "status_update": "refused: cannot record a result: the hypothesis is RETIRED; a result is recorded only for its own current evaluation (a decided hypothesis needs an explicit requeue and a new evaluation; provenance re-checks use repromote)",
+    "after_status": "RETIRED",
+    "outcome": "REFUSED: HYPOTHESIS_NOT_PROMOTION_CANDIDATE: the hypothesis is RETIRED",
+    "problems": [
+     "HYPOTHESIS_NOT_PROMOTION_CANDIDATE: the hypothesis is RETIRED"
+    ]
+   },
+   "different_rule_versions": {
+    "supporting_field": "rule_versions",
+    "selection_value": [],
+    "variant_value": [
+     "different-participation-settlement-rule"
+    ],
+    "outcome": "REFUSED: SUPPORTING_TRIAL_MISMATCH: synthetic_support_changed_rule_versions differs from declared variant 0 in execution rules; HYPOTHESIS_NOT_PROMOTION_CANDIDATE: the hypothesis is RESEARCH_CANDIDATE",
+    "problems": [
+     "SUPPORTING_TRIAL_MISMATCH: synthetic_support_changed_rule_versions differs from declared variant 0 in execution rules",
+     "HYPOTHESIS_NOT_PROMOTION_CANDIDATE: the hypothesis is RESEARCH_CANDIDATE"
+    ]
+   },
+   "different_universe_version": {
+    "supporting_field": "universe_version",
+    "selection_value": "u",
+    "variant_value": "different-universe-version",
+    "outcome": "REFUSED: SUPPORTING_TRIAL_MISMATCH: synthetic_support_changed_universe_version differs from declared variant 0 in universe; HYPOTHESIS_NOT_PROMOTION_CANDIDATE: the hypothesis is RESEARCH_CANDIDATE",
+    "problems": [
+     "SUPPORTING_TRIAL_MISMATCH: synthetic_support_changed_universe_version differs from declared variant 0 in universe",
+     "HYPOTHESIS_NOT_PROMOTION_CANDIDATE: the hypothesis is RESEARCH_CANDIDATE"
+    ]
+   },
+   "fractional_selected_variant": {
+    "fold_selections": [],
+    "outcome": "REFUSED: EVALUATION_UNIT_NOT_APPROVABLE: STITCHED_SELECTION_DIAGNOSTIC: stitched test segments of a selection among candidates support neither the last selected static variant nor a continuous adaptive policy; SELECTION_INDEX_INVALID: per-fold selected_variant values [0.75, 0.75, 0.75] are not integral candidate indices; the stored selection is withheld, never truncated, coerced or skipped; SELECTION_INDEX_INVALID: per-fold selected_variant values [0.75, 0.75, 0.75] are not integral candidate indices; the stored selection is withheld, never truncated, coerced or skipped; HYPOTHESIS_NOT_PROMOTION_CANDIDATE: the hypothesis is RESEARCH_CANDIDATE",
+    "problems": [
+     "EVALUATION_UNIT_NOT_APPROVABLE: STITCHED_SELECTION_DIAGNOSTIC: stitched test segments of a selection among candidates support neither the last selected static variant nor a continuous adaptive policy",
+     "SELECTION_INDEX_INVALID: per-fold selected_variant values [0.75, 0.75, 0.75] are not integral candidate indices; the stored selection is withheld, never truncated, coerced or skipped",
+     "SELECTION_INDEX_INVALID: per-fold selected_variant values [0.75, 0.75, 0.75] are not integral candidate indices; the stored selection is withheld, never truncated, coerced or skipped",
+     "HYPOTHESIS_NOT_PROMOTION_CANDIDATE: the hypothesis is RESEARCH_CANDIDATE"
+    ]
+   },
+   "draft_drops_stored_exposure": {
+    "stored_status": "EXPOSED",
+    "preview_status": "EXPOSED",
+    "preview_reasons": [
+     "SELECTION_EXPOSED: OUTCOME_EXPOSURE: owner saw 2020-02-01..2020-02-02: saw outcomes"
+    ]
+   },
+   "clean_positive_control": {
+    "outcome": "APPROVED",
+    "problems": []
+   }
+  }
+ }
+}

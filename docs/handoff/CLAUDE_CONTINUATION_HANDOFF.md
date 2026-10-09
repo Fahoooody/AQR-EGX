@@ -39,7 +39,8 @@ note `docs/handoff/history/WIP_2026-10-06.md`. Where they disagree with this fil
 | Launcher (2026-10-07) | `scripts\egx_app.cmd` (tests each Python; never changes a Windows setting) and `scripts\install_app_shortcut.ps1` | `docs/APP.md` |
 | Validation controls (2026-10-08) | `forward-evidence/1` (prospective eligibility; workflow NOT IMPLEMENTED); `selection-provenance/1` (REAL final periods need a clean selection record); `evidence-binding/1` (approval only for a FIXED_CANDIDATE bound to its stored trial; the daily lane refuses what it cannot run exactly as evaluated) | `research/{prospective,provenance,strategy_binding}.py`, tests `test_forward_evidence_contract.py`, `test_selection_provenance.py`, `test_strategy_evidence_binding.py`; evidence `docs/evidence/validation_controls_2026-10-08/` |
 | Audit repairs of `df22f11` (2026-10-09) | F1 quote identity per capture (`quote-derivation/1`; repeated raw pages kept and noted); F2 issuance checked against the freeze, malformed times/flags withheld; F3/F4 corrections cannot erase a model exposure, inverted intervals rejected or UNKNOWN; F5 `confirmation/1`: a REAL selection is PROMOTION_CANDIDATE only with ESTABLISHED selection provenance, including the proposing campaign's own statement, data access and model knowledge (`workflow.repromote` after the owner records it, for a RESEARCH_CANDIDATE whose packet is the family's latest); F6 `net_mean_2x_cost` means exactly 2x; F7 exact supporting variant trials; an unestablished target session withholds forward evidence | `staging/{collection,core}.py`, `research/{prospective,provenance,strategy_binding,workflow,runner,registry}.py`; evidence `docs/evidence/audit_repairs_df22f11/` |
-| Continuous portfolio replay | Specified, NOT IMPLEMENTED (next coding milestone); section 4a (corporate-action boundaries, audit F8) added 2026-10-09 | `docs/decisions/DR-009-continuous-portfolio-replay.md` |
+| Follow-up repairs of the audit of `d31b812` (2026-10-09, later) | R1 `search-freshness/1`: a later family trial makes a packet stale on every route (approval, re-promotion, API listing, result recording, daily use); R2 a result is recorded only for its own current evaluation, and a decided hypothesis (status, or an approval in force or retired) is re-evaluated only with an explicit requeue (`--requeue-reason`); R3 supporting trials share rule ids, universe and `context-manifest/1`; R4 integral fold indices only; R5 correction previews join the stored chain | `research/{strategy_binding,workflow,runner,provenance}.py`, `cli.py`, `ui/views/research.py`; evidence `docs/evidence/audit_repairs_d31b812/` |
+| Continuous portfolio replay | Specified, NOT IMPLEMENTED (next coding milestone); section 4a (corporate-action boundaries, audit F8) added 2026-10-09; confirmed cash dividends are not order events (Example F) since the audit of `d31b812` | `docs/decisions/DR-009-continuous-portfolio-replay.md` |
 | Owner fee profile | Default everywhere. Per-security round trip at the proposed or held size; no size, no net. A USD-quoted line gets `FEES_NOT_MODELED` | `execution/fees.py`, `config/fee_profiles.json`, `tests/invariants/test_fee_profiles.py` |
 | Optional broker-schedule profile | Mandatory-component gate. IPF = risk_insurance alias. Broker and plan come from settings. The report check uses the settings-derived per-security contexts, so a complete VERIFIED schedule with broker and plan set shows fees as known | `execution/rules.py`, `tests/unit/test_fee_schedule_gates.py`, `test_broker_schedule_profile_uses_owner_settings_in_the_report_check` |
 | Admission tooling | Permissions registry (all UNDECIDED); calendar status derived from every row; LIVE-only `calendar-confirm` | `staging/admission_evidence.py` |
@@ -128,6 +129,13 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
 
 ## 4. Latest verification
 
+- **Follow-up repairs of the audit of `d31b812` (2026-10-09, later; final tree).** Full backend suite (CPython 3.12.14,
+  JUnit-recounted): 1089 collected, 1087 passed, 0 failed, 2 skipped (no `arch`; no symlink privilege). The audit's own
+  7 checks, from unchanged copies: 6 failed / 1 passed on a `git archive` of `d31b812`, 7 passed on the final tree; the
+  audit folder stayed byte-identical. Reversal checks 20 of 20. One read-only review of the shared approval and
+  lifecycle routes (requested as Opus; harness-reported 210,532 tokens, 36 tool uses, about 12 minutes): 1 MEDIUM
+  (a failed requeued run let the old packet close the new evaluation) and LOW items repaired; the rest documented.
+  Evidence: `docs/evidence/audit_repairs_d31b812/`. Software checks only.
 - **Repairs of the audit of `df22f11`, the 8 Oct run and research home v10 (2026-10-09; final tree).** Full backend suite
   (CPython 3.12.14, JUnit-recounted): 1079 collected, 1077 passed, 0 failed, 2 skipped (no `arch`; no symlink privilege);
   the real-collector import test passes again. The audit's own 8 regressions: 8 failed on a `git archive` of `df22f11`,
@@ -238,6 +246,15 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
      holdout.
    - **Closed 2026-10-09:** the quote-series import conflict (audit F1) is repaired; the 8 Oct run is inspected and staged
      into research home v10 (section 3).
+   - **Search freshness and lifecycle (audit of `d31b812`, 2026-10-09).** Declared scope: any later trial in a family
+     makes its packets stale for new promotion and approval, and switches an approval in force off for daily use until
+     the strategy is re-evaluated and approved again (also DEMO trials sharing the family name; the exploratory loop only
+     writes `sfam_*` families). No frozen-deployment scope is defined. A decided hypothesis is re-run only with
+     `research run --requeue-reason`. Limits documented by the review (LOW/INFO): a trial landing in the family between
+     packaging and recording leaves the hypothesis EVALUATING (fails safe; a re-run recovers); `approve` verifies before
+     its writer transaction (the daily lane re-checks); a retired approval's packet can be approved again if still
+     fresh; `repromote` has no CLI/API caller; the context manifest is compared within a run, not recomputed at
+     approval, and selections recorded before it compare declared identities only.
    - The binding re-derives from stored records but is not a signature (a writer could forge consistent records), and
      `search_accounting.trial_sharpes` can still satisfy D1 with caller-supplied Sharpes (DR-009 section 12).
 
