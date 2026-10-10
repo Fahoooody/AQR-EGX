@@ -428,11 +428,16 @@ class ForecastDistribution(Record):
 class ProposedPosition(Record):
     security_id: str
     current_qty: Decimal
-    target_qty: Decimal
+    target_qty: Decimal                    # executable now (for a daily-lane/2 buy: the funded quantity only)
     est_price: Decimal | None
     est_value: Decimal | None
     est_cost: Decimal | None
     reason: str
+    # daily-lane/2 buys (audit of 2423501, F3): the evaluated EGP value target, whether settled cash funds it now, and the
+    # part that is only a conditional target until more cash settles. None for other proposals.
+    target_value: Decimal | None = None
+    funding: Literal["FUNDED", "PARTLY_FUNDED", "UNFUNDED"] | None = None
+    unfunded_value: Decimal | None = None
 
 
 class PortfolioProposal(Record):

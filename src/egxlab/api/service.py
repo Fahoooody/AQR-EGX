@@ -324,11 +324,14 @@ class ReadService:
         prop = b.get("proposal") or {}
         rows = [A.ProposalRow(security_id=p["security_id"], ticker=cards.get(p["security_id"], {}).get("ticker", p["security_id"]),
                               current_qty=_num(p.get("current_qty")), target_qty=_num(p.get("target_qty")),
-                              est_price=_num(p.get("est_price")), est_cost=_num(p.get("est_cost")), reason=str(p.get("reason", "")))
+                              est_price=_num(p.get("est_price")), est_cost=_num(p.get("est_cost")), reason=str(p.get("reason", "")),
+                              funding=p.get("funding"), target_value=_num(p.get("target_value")),
+                              unfunded_value=_num(p.get("unfunded_value")))
                 for p in H.proposal_changes(prop)]
         paper = b.get("paper")
         data = A.Portfolio(
             book=self._book(b["book"]), positions=pos, proposal=rows, constraints=list(prop.get("constraints_applied") or []),
+            conditions=list(prop.get("blocked") or []),
             cost_model_label=(b.get("cost_model") or {}).get("label", ""),
             practice=None if not paper else {"simulation": True, "equity": paper.get("equity"),
                                              "cash_settled": paper.get("cash_settled"), "events": paper.get("events"),

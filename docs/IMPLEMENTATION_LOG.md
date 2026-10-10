@@ -1707,3 +1707,61 @@ full backend suite (CPython 3.12.14, JUnit-recounted): 1141 collected: 1139 pass
 No frontend file changed, so the interface checks were not rerun. No collector, scheduler, raw record, portfolio, holding,
 data home, admission gate or ABSTAIN rule was changed, and the fee assumption is unchanged. Nothing was requested live,
 no real approval exists, and real-data eligibility is unchanged. Investment validation remains NOT VALIDATED.
+
+## 2026-10-10: repairs of the independent audit of 2423501 (lead: Claude Code desktop, `claude-opus-5-5`; 1 Opus reviewer; no workers)
+
+Owner prompt: "EGX Quant Lab: repair DR-009, then the London Strategic Edge / Backtrader / Tauric reuse workbench",
+section 1a (this entry). The workbench (sections 2-10) has its own entry and commit.
+- **Start:** `2423501` on `claude/egx-quant-lab-build-xrej1s` (= upstream). The tracked tree was clean; the untracked
+  `web/.vitest/` cache was kept. No other lab writer was found.
+- **Audit folder:** `independent_audit_claude_2423501_20261009`, read and kept read-only. Its cases were reproduced as
+  regressions in `tests/invariants/test_dr009_audit_repairs.py`; before any fix, 13 failed at their intended assertions
+  and the clean control passed.
+- **The session was interrupted once by the usage limit.** A factual checkpoint note was kept until the repairs were
+  complete. It is replaced by this entry.
+
+**Repairs (DR-009 section 14):**
+- **F1** (`pipeline.definition_paper_step`): what every re-derived interval withholds is accumulated and checked before
+  any new fill or decision is written. A newly derived interval that withholds stops before its own events.
+- **F2** (`comparison-context/1`):
+  - `strategy_binding.comparison_context`, `comparison_context_problems` and `comparable_candidates`, one selector
+    for the runner and approval;
+  - the runner records the context in candidate and policy trials, with evidence hashes for bar availability, the
+    calendar, actions and the cost identity;
+  - a failure of the continuous stage is now recorded as that stage's ERROR trial, not a second selection error.
+- **F3** (`pipeline.definition_proposal`, `ProposedPosition.target_value/funding/unfunded_value`):
+  - one settled-cash budget shared by the buys, fees included;
+  - FUNDING conditions, carried through the API (`ProposalRow`, `Portfolio.conditions`), `ui.helpers`, Streamlit,
+    the web Portfolio page and the terminal panel.
+- **Wording:** the stale present-tense ADAPTIVE_POLICY sentence in `strategy_binding.py` and READINESS now carries its
+  date.
+
+**Independent review** (requested as Opus, read-only; harness-reported 185,710 tokens, 33 tool uses, about 22 minutes,
+own probes in scratch):
+- F1 and F2 were confirmed and F3 partly confirmed.
+- **Repaired:**
+  - F3-1 MEDIUM: the reserve was subtracted from settled cash although the targets already leave it. The budget is
+    now settled cash, the evaluated replay's limit;
+  - F2-1 LOW: only actions dated on or before the research end enter the context;
+  - F2-2 LOW: `config_hash` is re-checked;
+  - F2-3 INFO: the context is returned in its JSON form.
+- **Documented:** F1-1, F1-2, F2-4 and two minor display points (DR-009 section 14).
+
+**Model use:**
+- The lead (`claude-opus-5-5`) implemented everything.
+- One reviewer was requested as Opus. Its model id was not reported back, so it is not claimed.
+- No Sonnet worker or Haiku scout was used in this phase.
+- Token use is reported with the workbench entry of the same session.
+
+**Verification:**
+```
+pytest tests/invariants/test_dr009_audit_repairs.py tests/invariants/test_continuous_daily_lane.py tests/invariants/test_continuous_review_regressions.py -> 36 passed
+pytest tests/invariants tests/unit/test_api_app.py tests/unit/test_ui_{app,helpers,plain,research_findings}.py (JUnit) -> 529 collected, 529 passed, 0 skipped (320 s)
+reversal_checks.py (final) -> 13 of 13 caught; the unmutated copy passes (16 passed)
+web: vitest run -> 16 files, 127 tests passed; npm run build (tsc --noEmit + vite build) -> exit 0
+```
+The full backend suite was not run for this commit. It runs once, at the end of the session, on the tree that includes
+the workbench, and its result is in the next entry. No
+collector, scheduler, raw record, holding, ledger record, admission gate, source determination or ABSTAIN rule was
+changed, and the owner-flat-egp2 fee assumption is unchanged. Nothing was requested live and nothing was approved.
+Investment validation remains NOT VALIDATED.

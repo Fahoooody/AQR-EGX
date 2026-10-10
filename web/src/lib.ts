@@ -4,6 +4,13 @@ import type { TNum } from "./schemas";
 export const UNAVAILABLE = "Not available";
 const MINUS = "−";
 
+// daily-lane/2 buys: only settled cash makes a suggested quantity executable now; the rest of a target is conditional
+export const FUNDING_LABEL: Record<string, string> = {
+  FUNDED: "Executable: settled cash covers it",
+  PARTLY_FUNDED: "Partly funded: the rest is conditional",
+  UNFUNDED: "Conditional: no settled cash yet",
+};
+
 export function toNumber(v: TNum | undefined): number | null {
   if (v === null || v === undefined || v === "") return null;
   const n = typeof v === "number" ? v : Number(String(v).replace(/,/g, ""));

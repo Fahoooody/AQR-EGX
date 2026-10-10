@@ -446,16 +446,26 @@ def forecast_view(card: dict[str, Any], horizon: int) -> dict[str, Any]:
 
 
 def proposal_changes(proposal: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """Proposal rows whose target differs from the current quantity (rows that keep the quantity are not suggestions)."""
+    """Proposal rows whose target differs from the current quantity (rows that keep the quantity are not suggestions),
+    plus every buy target settled cash does not fully fund yet (shown as conditional, never dropped)."""
     out = []
     for p in (proposal or {}).get("positions") or []:
         try:
             same = Decimal(str(p.get("target_qty"))) == Decimal(str(p.get("current_qty")))
         except (InvalidOperation, ValueError):
             same = False
-        if not same:
+        if not same or p.get("funding") in ("PARTLY_FUNDED", "UNFUNDED"):
             out.append(p)
     return out
+
+
+FUNDING_LABEL = {"FUNDED": "Executable: settled cash covers it", "PARTLY_FUNDED": "Partly funded: the rest is conditional",
+                 "UNFUNDED": "Conditional: no settled cash yet"}
+
+
+def funding_label(p: dict[str, Any]) -> str:
+    """Plain-language funding state of a proposal row ("" when the proposal does not report funding)."""
+    return FUNDING_LABEL.get(p.get("funding") or "", "")
 
 
 def equity_series(reports: Sequence[Any]) -> pd.DataFrame:

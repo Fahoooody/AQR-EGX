@@ -143,6 +143,12 @@ def continuous_trial(s: Store, h: C.Hypothesis, body: dict, rules: dict, *, othe
              "initial_cash": "1000000", "cadence": CR.CADENCE_RULE}
     common = {**run_cfg, "formula": h.formula, "basis": basis, "basis_hash": C.content_hash(basis)}
     split = {"kind": "continuous_replay", "basis": basis, "research": ["2020-01-02", "2020-12-30", 250]}
+    context = SB.comparison_context(      # as run_hypothesis records it (comparison-context/1), synthetic evidence
+        origin=h.origin.value, cfg=common, data_hash="data-hash-test", code_revision="test", rule_versions=[],
+        universe_version="u", research=split["research"],
+        evidence={"availability_sha256": "a" * 64, "calendar_sha256": "c" * 64, "actions_sha256": "d" * 64,
+                  "cost_identity": DEF.cost_identity(common["cost_profile"])})
+    common.update(comparison_context=context, comparison_context_hash=C.content_hash(context))
 
     def put(cfg, status, met):
         n = REG.next_trial_number(s, h.family)

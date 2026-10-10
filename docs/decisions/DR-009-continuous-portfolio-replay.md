@@ -522,3 +522,71 @@ specification: nothing is implemented.
   uses the full cutoff. Each `DefinitionDecision` records its actual cutoff.
 - **Restarting a stopped paper account.** A paper account stopped by `PAPER_HISTORY_CHANGED` is not repaired in place.
   The owner retires the approval, and a new approval starts a new account.
+
+## 14. Repairs after the independent audit of `2423501` (2026-10-10)
+
+The audit (read-only folder `independent_audit_claude_2423501_20261009`, not modified) found three residual boundaries.
+Each has a regression in `tests/invariants/test_dr009_audit_repairs.py` that failed before its repair.
+
+- **F1. A paper interval's uncertainty stops the whole account.** `definition_paper_step` re-derives every stored
+  interval and now accumulates what each one withholds (for example an UNVERIFIED dividend recorded late inside an
+  earlier interval). Any withholding is checked before a new fill or decision is written: the run returns it as
+  `withheld`, writes nothing new, and a retry does the same. Stored events are not changed. A newly derived interval
+  that withholds stops before its own events are written.
+  - **Recovery.** Rejecting the action lets the account resume. Verifying it changes the earlier history, which gives
+    the permanent `PAPER_HISTORY_CHANGED` stop (nothing is backfilled). The owner then retires the approval, and a new
+    approval starts a new account.
+- **F2. One spread, one evaluation context (`comparison-context/1`).**
+  - **The context.** The runner records it in every continuous candidate and policy trial (`comparison_context` and
+    its hash). It covers:
+    - the origin and the knowledge clock;
+    - every execution assumption: cost profile, broker and plan, rule origins, required cost rules, initial cash,
+      research end and holdout;
+    - the bar hash, the code revision, the rule versions, the universe and the context manifest;
+    - the research window and the replay basis;
+    - evidence hashes for when each bar version was recorded or became available, the evaluation calendar, the
+      corporate actions and the effective cost identity.
+  - **Who uses it.** The runner and approval verification use one selector (`comparable_candidates`): only earlier
+    SUCCEEDED candidates whose valid context equals the evaluation's own supply the comparable Sharpe spread. Raw
+    search counts still count every trial.
+  - **Failure codes.**
+    - A trial without a context (recorded before this contract) is `COMPARISON_CONTEXT_MISSING`, never comparable and
+      never upgraded.
+    - A context that disagrees with its own record, lacks evidence, or does not match its recorded hash is
+      `COMPARISON_CONTEXT_INVALID`.
+    - Since the review below, a configuration that no longer matches its `config_hash` is also
+      `COMPARISON_CONTEXT_INVALID`.
+  - **Consequence.** A continuous evaluation recorded at `2423501` carries no context. Its approval or paper use now
+    stops at `COMPARISON_CONTEXT_MISSING` and needs a re-run.
+- **F3. Value targets are kept apart from what settled cash pays for.**
+  - **What the owner sees.** The `daily-lane/2` proposal keeps each evaluated BUY value target (`target_value`). It
+    makes executable only the quantity one shared settled-cash budget pays for, in order, modeled fees included; the
+    budget is the limit the evaluated replay applies. Each buy is FUNDED, PARTLY_FUNDED or UNFUNDED, with the
+    `unfunded_value`.
+  - **Proceeds.** Unsettled sale proceeds and the sales proposed in the same decision are never spent.
+  - **Where it is shown.** A `FUNDING` condition names the shortfall and the pending settlements. The API (`funding`,
+    `target_value`, `unfunded_value`, `Portfolio.conditions`), the browser pages and Streamlit show conditional rows,
+    never drop them.
+  - **The reserve.** It (`cash_buffer` × equity) is left by the targets themselves, which are sized at
+    equity × (1 − cash_buffer) / top_k. It is shown as `cash_reserve` and is not subtracted a second time.
+- **Wording corrected:** the present-tense "nothing produces an ADAPTIVE_POLICY" in `strategy_binding.py` and in
+  READINESS now carries its date (DR-009 produces it since 2026-10-09).
+
+**Independent review of the repairs (Opus, read-only).** F1 and F2 were confirmed; F3 was partly confirmed. These
+findings were repaired, each with a regression and a reversal check:
+- **F3-1 (MEDIUM):** the first repair subtracted the reserve from settled cash although the targets already leave it.
+  A drift below `min_trade_frac` then showed a cash shortfall that never settles, and the owner proposal departed from
+  the evaluated path.
+- **F2-1 (LOW):** every corporate action of the origin entered the context hash, so a dividend dated after the research
+  window made two honest evaluations of that window incomparable (fail-closed). Only actions with a date (announced,
+  ex, record or payment) on or before the research end now count.
+- **F2-2 (LOW):** a stored trial's configuration is re-checked against its `config_hash`.
+- **F2-3 (INFO):** the context is returned in its stored (JSON) form, so in-memory and stored values compare equal.
+- **Documented, not changed:**
+  - F1-1: recovery of a stopped account (above);
+  - F1-2: a catch-up run writes the clean interval and its legitimately due decision, then stops;
+  - F2-4: older continuous evaluations stop at daily use (above);
+  - minor display points: unfunded amounts include lot-rounding remainders, and REBALANCE_NOT_DUE appears in the
+    conditions area on non-decision days.
+
+Evidence: `docs/evidence/dr009_audit_repairs_2423501/`. Investment validation remains NOT VALIDATED.

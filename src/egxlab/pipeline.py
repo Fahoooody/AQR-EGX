@@ -850,8 +850,10 @@ def definition_paper_step(store: Store, settings: Settings, approval: Any, rb: R
         first = decide_at(seed.event_date)                       # the first decision is on the account's first session
         decs = [first] if first is not None else []
     planned, res = ([], DEF.IntervalOutcome())
+    withheld: list[str] = []                     # any interval's uncertainty stops the whole account (audit F1)
     for j, dec in enumerate(decs):                               # re-derive every stored interval
         planned, res = replay(dec)
+        withheld += [w for w in res.withheld if w not in withheld]
         if j + 1 < len(decs) and (len(planned) < r or planned[-1] != decs[j + 1].session):
             out["history_changed"].append(f"PAPER_HISTORY_CHANGED: the calendar no longer places the decision of "
                                           f"{decs[j + 1].session} {r} sessions after {dec.session}")
@@ -865,10 +867,11 @@ def definition_paper_step(store: Store, settings: Settings, approval: Any, rb: R
         out["history_changed"] += [f"PAPER_HISTORY_CHANGED: {e.event_type.value} {eid} of {e.event_date} appears on or "
                                    f"before the stored decision of {decs[-1].session}"
                                    for eid, e in got.items() if eid not in mine and e.event_date <= decs[-1].session]
-        if not out["history_changed"]:
+        if withheld:              # checked before any new fill or decision is written; stored events stay as they are
+            out["withheld"] = withheld
+        elif not out["history_changed"]:
             out["fills_appended"] += writer.append_many([stored_form(e) for e in derived if e.event_id not in mine])
-            out["withheld"] = res.withheld
-            while not out["withheld"] and len(planned) == r:     # interval complete: the next decision is due
+            while len(planned) == r:                         # interval complete: the next decision is due
                 report(res)
                 nxt = decide_at(planned[-1])
                 if nxt is None:
@@ -876,8 +879,10 @@ def definition_paper_step(store: Store, settings: Settings, approval: Any, rb: R
                 decs.append(nxt)
                 n = len(derived)
                 planned, res = replay(nxt)
+                if res.withheld:                             # never approximated: stop before writing this interval
+                    out["withheld"] = res.withheld
+                    break
                 out["fills_appended"] += writer.append_many([stored_form(e) for e in derived[n:]])
-                out["withheld"] = res.withheld               # never approximated: the account stops with the reason
     book_now = rebuild(lw.events(store, C.Lane.PAPER, account), as_of, settlement)
     last = decs[-1] if decs else None
     stopped = bool(out["withheld"] or out["history_changed"] or out["refused"])
@@ -911,29 +916,74 @@ def definition_proposal(store: Store, approval: Any, paper: dict[str, Any], book
             f"REBALANCE_NOT_DUE: the evaluated definition decides every {body['params']['rebalance']} sessions; last decision "
             f"{paper.get('last_decision')}, next after {paper.get('next_decision_after_sessions')} more session(s)"])
     x = DEF.definition_inputs(store, body, as_of, calendar, origin=origin, cutoff=issued_at)
-    _, _, orders = DEF.decide(x, body, book, events=events)
-    positions = []
+    _, eq, orders = DEF.decide(x, body, book, events=events)
+    # funding (audit of 2423501, F3): the evaluated value targets are kept as they are, but only what settled cash pays
+    # for now is executable. One budget is shared by every buy, in order, fees included: available (settled) cash, the
+    # same limit the evaluated replay applies. The declared reserve (cash_buffer x equity) is already left by the targets,
+    # sized at equity x (1 - cash_buffer) / top_k, so it is shown but never subtracted a second time. Unsettled sale
+    # proceeds and the sales proposed here are never spent; the rest of a target is conditional until cash settles.
+    reserve = (eq * Decimal(str(body["params"]["cash_buffer"]))).quantize(Decimal("0.01"))
+    budget = max(Decimal(0), book.available_cash)
+
+    def fit(limit: Decimal, px: Decimal, lot: Decimal, cx: TradeContext) -> Decimal:
+        """Largest lot multiple whose notional plus modeled fee fits ``limit``."""
+        lo, hi = 0, int(max(limit, Decimal(0)) / px / lot)
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            if mid * lot * px + fee_model.costs("BUY", mid * lot, px, as_of, cx).total <= limit:
+                lo = mid
+            else:
+                hi = mid - 1
+        return lo * lot
+
+    positions, short = [], Decimal(0)
     for o in orders:
         sec = o.security_id
         cur, px, cx = book.shares.get(sec, Decimal(0)), Decimal(str(x.close[sec])), ctx_for(sec)
         if o.side == "SELL":
-            q, why = o.quantity, f"SELL {o.quantity}"
+            q = o.quantity
+            cost = fee_model.costs("SELL", q, px, as_of, cx).total if q > 0 else Decimal(0)
+            positions.append(C.ProposedPosition(security_id=sec, current_qty=cur, target_qty=cur - q, est_price=px,
+                                                est_value=q * px, est_cost=cost,
+                                                reason=f"SELL {q}; order {o.order_id}"))
+            continue
+        lot = rb.lot(as_of, cx)
+        desired = fit(o.target_value, px, lot, cx)          # the evaluated target, estimated at the decision close
+        funded = fit(min(o.target_value, budget), px, lot, cx)
+        cost = fee_model.costs("BUY", funded, px, as_of, cx).total if funded > 0 else Decimal(0)
+        budget -= funded * px + cost
+        if desired <= 0:
+            funding, unfunded = None, None
+            why = f"BUY value target EGP {o.target_value} is below one lot incl. modeled fees at the decision close"
+        elif funded == desired:
+            funding, unfunded = "FUNDED", Decimal(0)
+            why = (f"BUY value target EGP {o.target_value}: about {desired} shares at the decision close incl. modeled "
+                   "fees, funded by settled cash (sized at execution)")
         else:
-            lot, q = rb.lot(as_of, cx), Decimal(0)
-            lo, hi = 0, int(o.target_value / px / lot)
-            while lo < hi:                      # largest lot multiple whose notional + modeled fee fits the target
-                mid = (lo + hi + 1) // 2
-                if mid * lot * px + fee_model.costs("BUY", mid * lot, px, as_of, cx).total <= o.target_value:
-                    lo = mid
-                else:
-                    hi = mid - 1
-            q = lo * lot
-            why = (f"BUY value target EGP {o.target_value} (quantity estimated at the decision close incl. modeled fees; "
-                   "sized at execution)")
-        cost = fee_model.costs(o.side, q, px, as_of, cx).total if q > 0 else Decimal(0)
-        positions.append(C.ProposedPosition(security_id=sec, current_qty=cur, target_qty=cur - q if o.side == "SELL" else cur + q,
-                                            est_price=px, est_value=q * px, est_cost=cost, reason=f"{why}; order {o.order_id}"))
-    return C.PortfolioProposal(**common, positions=positions)
+            unfunded = (o.target_value - funded * px - cost).quantize(Decimal("0.01"))
+            short += unfunded
+            funding = "PARTLY_FUNDED" if funded > 0 else "UNFUNDED"
+            why = (f"BUY value target EGP {o.target_value} (about {desired} shares): "
+                   + (f"{funded} shares are funded by settled cash now; the remaining EGP {unfunded} is a CONDITIONAL "
+                      "target, not executable until more cash settles" if funded > 0 else
+                      "CONDITIONAL target, not executable now: no settled cash is available for it until cash settles"))
+        positions.append(C.ProposedPosition(security_id=sec, current_qty=cur, target_qty=cur + funded, est_price=px,
+                                            est_value=funded * px, est_cost=cost, reason=f"{why}; order {o.order_id}",
+                                            target_value=o.target_value, funding=funding, unfunded_value=unfunded))
+    blocked = []
+    if short > 0:
+        pend = "; ".join(f"EGP {amt} settles on {d.isoformat()}" for d, amt in book.pending_in.items())
+        if book.unknown_settlement_in > 0:
+            pend = (pend + "; " if pend else "") + f"EGP {book.unknown_settlement_in} has no known settlement date"
+        blocked.append(f"FUNDING: the target buys need EGP {short} more settled cash than is available now (available "
+                       f"EGP {book.available_cash}; the targets already leave the EGP {reserve} reserve); pending proceeds: "
+                       f"{pend or 'none recorded'}; sales proposed here fund buys only after they execute and settle")
+    return C.PortfolioProposal(**{**common, "cash_reserve": reserve,
+                                  "constraints_applied": common["constraints_applied"] + [
+                                      "funding: buys share one settled-cash budget (available cash, as in the evaluated "
+                                      "replay; the targets leave the cash_buffer reserve), fees included; unsettled or "
+                                      "proposed sale proceeds are never spent"]},
+                               positions=positions, blocked=blocked)
 
 
 # --------------------------------------------------------------------------- demo seeding

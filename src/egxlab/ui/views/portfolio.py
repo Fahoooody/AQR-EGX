@@ -145,8 +145,11 @@ def render(ctx: UI.Ctx) -> None:
                     "You decide, and you place any order yourself at your broker.</div>", unsafe_allow_html=True)
         tick = {c["security_id"]: c["ticker"] for c in b["cards"]}
         UI.table([{"Security": tick.get(p["security_id"], p["security_id"]), "Shares now": p.get("current_qty"),
-                   "Suggested shares": p.get("target_qty"), "Estimated price (EGP)": p.get("est_price"),
-                   "Estimated fees (EGP)": p.get("est_cost"), "Why": p.get("reason", "")} for p in changes])
+                   "Suggested shares": p.get("target_qty"), "Funding": H.funding_label(p),
+                   "Estimated price (EGP)": p.get("est_price"), "Estimated fees (EGP)": p.get("est_cost"),
+                   "Why": p.get("reason", "")} for p in changes])
+        for x in prop.get("blocked") or []:          # e.g. targets settled cash cannot fund yet
+            st.warning(x, icon=":material/schedule:")
         st.caption(f"{(b.get('cost_model') or {}).get('label', '')} Estimated fees use that model only.")
         if prop.get("constraints_applied"):
             with st.expander("Limits applied to these suggestions"):

@@ -5,7 +5,7 @@ import { api } from "../api";
 import { DEMO_DATE_NOTE, defaultEntryDate } from "../dates";
 import { CashForm, CorrectionForm, RECOVERY_NOTE, TradeForm } from "../entryForms";
 import { DatedLine } from "../charts";
-import { day, money, num, qty, UNAVAILABLE } from "../lib";
+import { day, FUNDING_LABEL, money, num, qty, UNAVAILABLE } from "../lib";
 import { type Column, ContextLine, Empty, ErrorBox, Loading, Note, PriceStatus, Section, Table, Tile } from "../ui";
 
 type FormKind = "trade" | "cash" | "correction";
@@ -80,10 +80,12 @@ export function PortfolioPage({ rid, report, theme, mode }: PageProps) {
               { key: "t", label: "Security", render: (p) => p.ticker },
               { key: "c", label: "Shares now", num: true, render: (p) => qty(p.current_qty) },
               { key: "g", label: "Suggested shares", num: true, render: (p) => qty(p.target_qty) },
+              { key: "fu", label: "Funding", render: (p) => FUNDING_LABEL[p.funding ?? ""] ?? "" },
               { key: "e", label: "Estimated price", num: true, render: (p) => num(p.est_price), hidePhone: true },
               { key: "f", label: "Estimated fees", num: true, render: (p) => num(p.est_cost), hidePhone: true },
               { key: "r", label: "Why", render: (p) => p.reason },
             ]} />
+            {d.conditions.map((x) => <Note key={x} tone="warn">{x}</Note>)}
             <p className="tiny">{d.cost_model_label} Estimated fees use that model only.</p>
             {d.constraints.length ? <details><summary>Limits applied to these suggestions</summary><div className="inner"><ul className="points">{d.constraints.map((x) => <li key={x}>{x}</li>)}</ul></div></details> : null}
           </>

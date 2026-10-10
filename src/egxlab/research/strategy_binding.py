@@ -13,8 +13,9 @@ Three evaluation units are kept apart:
 * ``STITCHED_SELECTION_DIAGNOSTIC``: a selection among several candidates. Useful research, but it is evidence about
   a selection procedure scored by stitching, not about the last selected static variant (whose choice used earlier
   test segments), and not a continuous-policy result. Blocking for approval.
-* ``ADAPTIVE_POLICY``: a per-fold selection policy evaluated as one continuous book. Nothing produces it yet (the
-  continuous replay is specified in DR-009, not implemented) and the daily lane cannot run it: blocking.
+* ``ADAPTIVE_POLICY``: a per-fold selection policy evaluated as one continuous book. Since DR-009 (2026-10-09) the
+  runner's opt-in ``continuous_policy`` stage produces it; the daily lane runs one static candidate, never a policy, so it
+  stays blocking. A continuous FIXED_CANDIDATE is the unit ``daily-lane/2`` can run.
 
 ``bind_selection`` derives the canonical strategy identity (expression, every runner parameter and the execution
 assumptions) from the *stored* selection trial and records it with the trial's hash. ``strategy_spec`` is the lossless
@@ -36,12 +37,13 @@ records (as with research memory, DR-007).
 """
 from __future__ import annotations
 
+import json
 from typing import Any, Literal
 
 from pydantic import Field
 
 from egxlab import contracts as C
-from egxlab.contracts import Record, content_hash
+from egxlab.contracts import Record, canonical_json, content_hash
 from egxlab.db.store import Store
 from egxlab.execution import definition as DEF
 from egxlab.features.spec import expr_from_formula
@@ -238,6 +240,80 @@ def _context_diffs(v: C.TrialRecord, t: C.TrialRecord) -> list[str]:
     return diffs
 
 
+# ------------------------------------------------------------------ comparison context (audit of 2423501, F2)
+COMPARISON_CONTEXT_VERSION = "comparison-context/1"
+# invariant evaluation assumptions shared by every comparable trial; candidate parameters and expressions are not part of
+# it, so legitimately distinct candidates of the registered family stay comparable
+CONTEXT_EXECUTION_KEYS = ("knowledge", "allow_rule_origins", "required_cost_rules", "cost_profile", "broker", "broker_plan",
+                          "initial_cash", "research_end", "holdout_sessions")
+CONTEXT_EVIDENCE_KEYS = ("availability_sha256", "calendar_sha256", "actions_sha256", "cost_identity")
+
+
+def comparison_context(*, origin: str, cfg: dict[str, Any], data_hash: str, code_revision: str, rule_versions: Any,
+                       universe_version: str, research: Any, evidence: dict[str, Any]) -> dict[str, Any]:
+    """``comparison-context/1``: what must be identical for two continuous candidate Sharpes to share one spread.
+    - the information clock and data origin, and every execution assumption (cost profile, broker and plan, rule origins,
+      required cost rules, initial cash, research end and holdout);
+    - the data (bar hash), its availability evidence (when each version was recorded or available), the calendar, the
+      corporate actions and the effective cost identity (``evidence``);
+    - the code revision, the rule versions and universe (with the context manifest's content hashes);
+    - the research window and the replay basis (first decision, end, cadence, initial cash)."""
+    ctx = {"version": COMPARISON_CONTEXT_VERSION, "origin": origin, **{k: cfg.get(k) for k in CONTEXT_EXECUTION_KEYS},
+           "data_hash": data_hash, "code_revision": code_revision, "rule_versions": sorted(set(rule_versions or [])),
+           "universe_version": universe_version, "context_manifest": cfg.get("context_manifest"),
+           "research": list(research) if isinstance(research, (list, tuple)) else research,
+           "basis_hash": cfg.get("basis_hash"), "evidence": {k: (evidence or {}).get(k) for k in CONTEXT_EVIDENCE_KEYS}}
+    return json.loads(canonical_json(ctx))       # the stored (JSON) form, so in-memory and stored contexts compare equal
+
+
+def comparison_context_problems(t: C.TrialRecord) -> list[str]:
+    """Whether trial ``t`` carries a ``comparison-context/1`` that its own record implies (empty: valid). A trial recorded
+    before the contract has none and is never comparable: its context cannot be verified and is not upgraded."""
+    cfg = t.config or {}
+    ctx = cfg.get("comparison_context")
+    if not isinstance(ctx, dict) or ctx.get("version") != COMPARISON_CONTEXT_VERSION:
+        return [f"COMPARISON_CONTEXT_MISSING: trial {t.trial_id} records no {COMPARISON_CONTEXT_VERSION} (recorded before "
+                "it, or incomplete); its evaluation context cannot be verified, so it is never comparable"]
+    expect = comparison_context(origin=t.origin.value, cfg=cfg, data_hash=t.data_hash, code_revision=t.code_revision,
+                                rule_versions=t.rule_versions, universe_version=t.universe_version,
+                                research=(t.split_spec or {}).get("research"), evidence=ctx.get("evidence") or {})
+    out = []
+    diff = sorted(k for k in set(ctx) | set(expect) if ctx.get(k) != expect.get(k))
+    if diff:
+        out.append(f"COMPARISON_CONTEXT_INVALID: trial {t.trial_id}'s recorded context differs from its own record in "
+                   f"{', '.join(diff)}")
+    if any(not (ctx.get("evidence") or {}).get(k) for k in CONTEXT_EVIDENCE_KEYS):
+        out.append(f"COMPARISON_CONTEXT_INVALID: trial {t.trial_id}'s context lacks availability, calendar, action or "
+                   "cost evidence")
+    if content_hash(ctx) != cfg.get("comparison_context_hash"):
+        out.append(f"COMPARISON_CONTEXT_INVALID: trial {t.trial_id}'s context does not match its recorded hash")
+    if content_hash(cfg) != t.config_hash:
+        out.append(f"COMPARISON_CONTEXT_INVALID: trial {t.trial_id}'s configuration does not match its recorded "
+                   "config_hash")
+    return out
+
+
+def _comparable(v: C.TrialRecord, family: str, before: int, context: dict[str, Any] | None) -> bool:
+    vc = v.config or {}
+    return (context is not None and v.family == family and v.trial_number < before and vc.get("stage") == CANDIDATE_STAGE
+            and v.status == C.TrialStatus.SUCCEEDED and v.metrics.get("sharpe") is not None
+            and not comparison_context_problems(v) and vc.get("comparison_context") == context)
+
+
+def comparable_candidates(store: Store, family: str, before: int, context: dict[str, Any]) -> dict[str, C.TrialRecord]:
+    """The stored candidate trials whose Sharpes may share one spread with an evaluation in ``context`` (trial number
+    ``before``): the family's SUCCEEDED ``continuous_candidate`` trials recorded earlier, each with a valid
+    ``comparison-context/1`` equal to ``context``; one per distinct definition (its first such trial). The runner and
+    approval verification both use this function. Raw search counts are separate and count every trial."""
+    from egxlab.research import registry as REG
+
+    first: dict[str, C.TrialRecord] = {}
+    for v in sorted(REG.family_trials(store, family), key=lambda x: x.trial_number):
+        if _comparable(v, family, before, context):
+            first.setdefault(str((v.config or {}).get("definition_id")), v)
+    return first
+
+
 def _continuous_support_problems(store: Store, t: C.TrialRecord) -> list[str]:
     """A ``continuous_policy`` trial's own ``continuous_candidate`` trials (one per candidate, on the same basis) must
     exist and match its candidates and context; a selected candidate's trial must have SUCCEEDED. The comparable trials
@@ -260,30 +336,28 @@ def _continuous_support_problems(store: Store, t: C.TrialRecord) -> list[str]:
             diffs.append("definition")
         if (vc.get("basis"), vc.get("basis_hash")) != (cfg.get("basis"), cfg.get("basis_hash")):
             diffs.append("basis")
+        if (vc.get("comparison_context"), vc.get("comparison_context_hash")) != \
+                (cfg.get("comparison_context"), cfg.get("comparison_context_hash")):
+            diffs.append("comparison context")
         diffs += _context_diffs(v, t)
         if diffs:
             out.append(f"SUPPORTING_TRIAL_MISMATCH: {tid} differs from declared candidate {i} in {', '.join(diffs)}")
         elif i in picks and v.status != C.TrialStatus.SUCCEEDED:
             out.append(f"SUPPORTING_TRIAL_NOT_SUCCEEDED: {tid} (selected candidate {i}) is {v.status.value}")
+    own = comparison_context_problems(t)
+    out += own
+    context = None if own else cfg.get("comparison_context")
     for tid in cfg.get("comparable_trial_ids") or []:
         v = store.get(C.TrialRecord, tid)
-        vc = (v.config or {}) if v is not None else {}
-        if v is None or vc.get("stage") != CANDIDATE_STAGE or vc.get("basis_hash") != cfg.get("basis_hash") \
-                or v.status != C.TrialStatus.SUCCEEDED or v.family != t.family or v.trial_number >= t.trial_number:
-            out.append(f"COMPARABLE_TRIAL_INVALID: {tid} is not a stored, succeeded candidate trial of this family on the "
-                       "same basis")
-    # the spread re-derived from the store: one Sharpe per distinct definition (its first stored, succeeded candidate
-    # trial on this basis before the evaluation), every such trial included, the recorded count and variance matching
-    from egxlab.research import registry as REG
+        if v is None or not _comparable(v, t.family, t.trial_number, context):
+            out.append(f"COMPARABLE_TRIAL_INVALID: {tid} is not a stored, succeeded candidate trial of this family "
+                       f"evaluated in the same comparison context ({COMPARISON_CONTEXT_VERSION})")
+    # the spread re-derived from the store under the same contract the runner used: one Sharpe per distinct definition
+    # (its first stored, succeeded candidate trial in this comparison context before the evaluation), every such trial
+    # included, the recorded count and variance matching. An evaluation without a valid context has no comparable spread.
     import numpy as np
 
-    first: dict[str, C.TrialRecord] = {}
-    for v in sorted(REG.family_trials(store, t.family), key=lambda x: x.trial_number):
-        vc = v.config or {}
-        if (vc.get("stage") == CANDIDATE_STAGE and vc.get("basis_hash") == cfg.get("basis_hash")
-                and v.trial_number < t.trial_number and v.status == C.TrialStatus.SUCCEEDED
-                and v.metrics.get("sharpe") is not None):
-            first.setdefault(str(vc.get("definition_id")), v)
+    first = {} if context is None else comparable_candidates(store, t.family, t.trial_number, context)
     sr = [float(v.metrics["sharpe"]) for v in first.values()]
     m = t.metrics or {}
     var = float(np.var(sr, ddof=1)) if len(sr) > 1 else None
@@ -682,4 +756,5 @@ def daily_use_problems(store: Store, approval, *, mode: str, cost_profile: str,
 
 __all__ = ["BINDING_VERSION", "SPEC_VERSION", "DAILY_LANE_VERSION", "DAILY_LANE_V2", "SEARCH_FRESHNESS_VERSION",
            "EvidenceBinding", "derive", "fold_picks", "unit_problems", "daily_lane_support", "definition_of",
+           "COMPARISON_CONTEXT_VERSION", "comparison_context", "comparison_context_problems", "comparable_candidates",
            "bind_selection", "strategy_spec", "freshness_problems", "verify_for_approval", "daily_use_problems"]

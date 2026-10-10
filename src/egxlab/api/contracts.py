@@ -241,10 +241,14 @@ class ProposalRow(Model):
     security_id: str
     ticker: str
     current_qty: Num
-    target_qty: Num
+    target_qty: Num                             # executable now (a daily-lane/2 buy: the funded quantity)
     est_price: Num
     est_cost: Num
     reason: str
+    # daily-lane/2 buys: the evaluated value target and whether settled cash funds it now (None: not reported)
+    funding: Literal["FUNDED", "PARTLY_FUNDED", "UNFUNDED"] | None = None
+    target_value: Num = None
+    unfunded_value: Num = None
 
 
 class Portfolio(Model):
@@ -256,6 +260,7 @@ class Portfolio(Model):
     practice: dict[str, Any] | None            # simulation only; None when no approved strategy
     profile: dict[str, Any]
     entries_note: str
+    conditions: list[str] = []                 # why some suggestions cannot be made or executed now (e.g. FUNDING)
 
 
 class EquityPoint(Model):

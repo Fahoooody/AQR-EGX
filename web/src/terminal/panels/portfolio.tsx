@@ -10,7 +10,7 @@ import { api } from "../../api";
 import { DatedLine } from "../../charts";
 import { DEMO_DATE_NOTE, defaultEntryDate } from "../../dates";
 import { CashForm, CorrectionForm, RECOVERY_NOTE, TradeForm } from "../../entryForms";
-import { day, money, num, qty } from "../../lib";
+import { day, FUNDING_LABEL, money, num, qty } from "../../lib";
 import type { TLedger, TPortfolio } from "../../schemas";
 import { ArabicName, Note } from "../../ui";
 import { useReportSecurities, useSelect, useSelection, useTerm } from "../context";
@@ -121,6 +121,7 @@ export function ProposalPanel() {
     { key: "t", label: "Ticker", cls: "tk", render: (p) => p.ticker },
     { key: "c", label: "Shares now", num: true, render: (p) => qty(p.current_qty) },
     { key: "g", label: "Suggested shares", num: true, render: (p) => qty(p.target_qty) },
+    { key: "fu", label: "Funding", render: (p) => FUNDING_LABEL[p.funding ?? ""] ?? "" },
     { key: "e", label: "Estimated price (EGP)", num: true, render: (p) => num(p.est_price) },
     { key: "f", label: "Estimated fees (EGP)", num: true, render: (p) => num(p.est_cost) },
     { key: "r", label: "Why", cls: "wrap", render: (p) => p.reason || "No reason is stored." },
@@ -136,6 +137,7 @@ export function ProposalPanel() {
       <DTable label="Suggested changes in this report" cols={cols} rows={d.proposal} rowKey={(p) => p.security_id}
         selected={sel?.kind === "REPORT_SNAPSHOT" ? sel.id : undefined} onRow={(p) => select("REPORT_SNAPSHOT", p.security_id)}
         empty="No suggested changes in this report." />
+      {d.conditions.map((x) => <Note key={x} tone="warn">{x}</Note>)}
       <h4>Cost model behind the estimated fees</h4>
       <p style={{ margin: "0 0 4px" }}>{d.cost_model_label || "No cost model label is stored with this report."}</p>
       <p className="foot">

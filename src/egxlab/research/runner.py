@@ -197,6 +197,24 @@ class _Context:
     def rule_versions(self) -> list[str]:
         return sorted(r.rule_id for r in self.rulebook.rules if r.origin in self.rulebook.allow_origins)
 
+    def availability_hash(self, end: date) -> str:
+        """When every stored bar version of the run's origin up to ``end`` was recorded and became available (the bar
+        hash covers the latest values only; a point-in-time replay also depends on these times)."""
+        rows = self.store.conn.execute(
+            "SELECT security_id, session, version, recorded_at, available_at FROM price_bars WHERE origin=? AND session<=? "
+            "ORDER BY security_id, session, version", (self.origin.value, end.isoformat())).fetchall()
+        return content_hash([[str(v) for v in r] for r in rows])
+
+    def actions_hash(self, end: date) -> str:
+        """The run origin's corporate actions with any date (announced, ex, record or payment) on or before ``end``, in
+        full (verification status included). Actions wholly after ``end`` cannot affect a replay that stops there, so a
+        later dividend does not make two evaluations of the same window incomparable."""
+        def dated(a: C.CorporateAction) -> bool:
+            days = [a.ex_date, a.record_date, a.payment_date, a.announced_at.date() if a.announced_at else None]
+            return any(d is not None and d <= end for d in days)
+        return content_hash(sorted((a.model_dump(mode="json") for a in self.actions if dated(a)),
+                                   key=lambda d: d["action_id"]))
+
     def context_manifest(self, end: date) -> dict[str, str]:
         """Content hashes of the evaluation context the bar hash (``data_hash``) does not cover: the full market-rule
         records of the allowed origins (``rule_versions`` lists only their ids) and the security-master versions that
@@ -410,6 +428,17 @@ def run_hypothesis(store_ro: Store, writer: Store, hypothesis: C.Hypothesis, *, 
                  "end": obs[tested[-1].test_idx[-1]].isoformat(), "data_hash": ctx_box["data_hash"],
                  "initial_cash": str(cfg["initial_cash"]), "cadence": CR.CADENCE_RULE}
         common_cfg = {**run_cfg, "formula": hypothesis.formula, "basis": basis, "basis_hash": content_hash(basis)}
+        # comparison-context/1 (audit of 2423501, F2): the invariant evaluation context every comparable Sharpe must share,
+        # built by the same function approval verification checks it with
+        from egxlab.research import strategy_binding as SB
+        context = SB.comparison_context(
+            origin=origin.value, cfg=common_cfg, data_hash=ctx_box["data_hash"], code_revision=code_revision,
+            rule_versions=ctx_box["rules"], universe_version=ctx_box["universe"], research=split_full["research"],
+            evidence={"availability_sha256": ctx.availability_hash(research_end),
+                      "calendar_sha256": content_hash([d.isoformat() for d in research_cal]),
+                      "actions_sha256": ctx.actions_hash(research_end),
+                      "cost_identity": DEF.cost_identity(cfg["cost_profile"])})
+        common_cfg.update(comparison_context=context, comparison_context_hash=content_hash(context))
 
         def diagnostics(r: Any) -> dict[str, Any]:
             """What a continuous book flagged without withholding (unknown rules, untested limit locks, unknown
@@ -455,18 +484,14 @@ def run_hypothesis(store_ro: Store, writer: Store, hypothesis: C.Hypothesis, *, 
             ci = ST.bootstrap_ci(clean, "mean", block_len=cfg["block_len"], n_boot=cfg["n_boot"], level=cfg["ci_level"],
                                  seed=seed)
             m.update(net_mean_ci_low=ci.lower, net_mean_ci_high=ci.upper)
-            # comparable basis (DR-009 section 8): stored continuous_candidate trials on exactly this basis (same first
-            # decision, end, data and cadence), one Sharpe per distinct definition; caller-supplied Sharpes are not used.
-            # The raw attempt count (every family trial, errors included) is kept apart; D1 withholds the deflation.
+            # comparable basis (DR-009 section 8): stored continuous_candidate trials evaluated in exactly this comparison
+            # context (comparison-context/1), one Sharpe per distinct definition; caller-supplied Sharpes are not used.
+            # The raw attempt count (every family trial, errors and other contexts included) is kept apart; D1 withholds
+            # the deflation with fewer than two comparable Sharpes.
             fam_trials = REG.family_trials(writer, fam)
-            comparable: dict[str, tuple[str, float]] = {}
-            for t in sorted(fam_trials, key=lambda x: x.trial_number):       # the first per definition
-                c = t.config or {}
-                if (c.get("stage") == "continuous_candidate" and c.get("basis_hash") == common_cfg["basis_hash"]
-                        and t.status == C.TrialStatus.SUCCEEDED and t.metrics.get("sharpe") is not None):
-                    comparable.setdefault(str(c.get("definition_id")), (t.trial_id, float(t.metrics["sharpe"])))
-            trial_sr = [v[1] for v in comparable.values()]
-            pcfg["comparable_trial_ids"] = sorted(v[0] for v in comparable.values())
+            comparable = SB.comparable_candidates(writer, fam, REG.next_trial_number(writer, fam), context)
+            trial_sr = [float(v.metrics["sharpe"]) for v in comparable.values()]
+            pcfg["comparable_trial_ids"] = sorted(v.trial_id for v in comparable.values())
             n_trials = len(fam_trials) + 1
             extra = int((cfg.get("search_accounting") or {}).get("extra_trials", 0))
             if extra < 0:
@@ -638,7 +663,16 @@ def run_hypothesis(store_ro: Store, writer: Store, hypothesis: C.Hypothesis, *, 
         sel = record(sel_cfg, split, C.TrialStatus.SUCCEEDED if ok else C.TrialStatus.FAILED, m,
                      None if ok else "gates failed: " + ", ".join(g.name for g in gates if not g.passed), st, used)
         oos_series = pd.Series(oos, index=oos_idx, name="oos_net_return")
-        cont = continuous_stage(obs, folds) if cfg.get("continuous") else None
+        cont = None
+        if cfg.get("continuous"):
+            stc = utcnow()
+            try:
+                cont = continuous_stage(obs, folds)
+            except Exception as e:  # noqa: BLE001 - a failure before the stage's own trials is its own ERROR trial
+                notes.append(f"continuous stage ERROR: {type(e).__name__}: {e}")
+                cont = record({"stage": "continuous_policy", **run_cfg, "formula": hypothesis.formula},
+                              {"kind": "continuous_replay", "research": split_full["research"], **pit},
+                              C.TrialStatus.ERROR, {}, err(e), stc)
         return RunOutcome(hid, fam, trials, sel, sel.metrics, gates, oos_series, holdout_log, notes, cont)
     except Exception as e:  # noqa: BLE001
         sel = record(sel_cfg, {"kind": "purged_walk_forward", "research": split_full["research"], **pit}, C.TrialStatus.ERROR,

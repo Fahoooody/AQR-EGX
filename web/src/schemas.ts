@@ -123,10 +123,13 @@ export const Portfolio = z.object({
   proposal: z.array(z.object({
     security_id: z.string(), ticker: z.string(), current_qty: Num, target_qty: Num, est_price: Num, est_cost: Num,
     reason: z.string(),
+    // daily-lane/2 buys: whether settled cash funds the evaluated value target now (absent: not reported)
+    funding: z.enum(["FUNDED", "PARTLY_FUNDED", "UNFUNDED"]).nullish(), target_value: Num.optional(),
+    unfunded_value: Num.optional(),
   })),
   constraints: z.array(z.string()), cost_model_label: z.string(),
   practice: z.record(z.string(), z.unknown()).nullable(), profile: z.record(z.string(), z.unknown()),
-  entries_note: z.string(),
+  entries_note: z.string(), conditions: z.array(z.string()).default([]),
 });
 
 export const EquityPoints = z.array(z.object({ session: day, equity: z.number(), report_id: z.string() }));
