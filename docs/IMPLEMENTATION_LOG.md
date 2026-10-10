@@ -1895,3 +1895,42 @@ merged with 4dc2211 (workbench): invariants + test_ml_workbench + test_api_ml + 
 ```
 No collector, scheduler, raw record, holding, ledger record, fee assumption, admission gate or ABSTAIN rule was
 changed. Nothing was requested live. Investment validation remains NOT VALIDATED.
+
+## 2026-10-10 (latest): residual `bars_asof` repairs after the independent audit of 4c66e54 (lead: `claude-opus-5-5`; 1 Sonnet implementer)
+
+Owner prompt: a small follow-up to the merged `bars_asof` repair, under the owner's model routing.
+- **Start:** `4c66e54` (= origin), with a clean tree. No other writer was active. The idle repair worktree
+  `AQR-EGX-barsasof` was left in place.
+- **Audit folder:** `independent_audit_bars_asof_4c66e54_20261010`, read-only. Its probe file was copied to scratch
+  and reproduced: 11 failed, 2 passed, as reported.
+- **Lead (Opus):** diagnosed the findings and decided the F3 policy. The decision cutoff is the final occurrence of
+  local 23:59:59 Cairo, which keeps the documented end-of-day meaning. A nonexistent day end fails closed. The
+  execution definition moves to `/2`, because the effective cutoff changes on repeated-hour days. Old `/1` records
+  are preserved and refused for deployment.
+- **Implementer:** one Sonnet worker. Requested `sonnet`; the effective model is reported by the transcript as
+  `claude-sonnet-5-5`. It wrote:
+  - code: `marketdata._instant` offset validation, `_cutoff_instant` converting to UTC before the split with an exact
+    fraction, `definition._end_of_local_day` and `decision_cutoff`, `DEFINITION_VERSION = "execution-definition/2"`,
+    and version strings derived from the constant;
+  - tests: `tests/invariants/test_bars_asof_residuals.py` (75 cases; 30 fail on the previous code);
+  - docs: the evidence README, a DR-009 subsection, and a dated correction of the claim that converting to UTC
+    resolved the repeated hour (in the earlier evidence note and the handoff).
+- **Lead review:** read the exact diff of `marketdata.py` and `definition.py` and checked that the other source
+  changes are strings and comments only. No broad independent review was run, as the owner asked.
+- **Token use** was not measured; no saving is claimed.
+
+**Verification (final tree, run once):**
+```
+audit probes (scratch copy of checks/test_residual_instants.py) -> 13 passed
+pytest tests/invariants tests/unit/test_ml_workbench.py tests/unit/test_api_ml.py (JUnit) -> 552 collected, 552 passed, 0 failed, 0 skipped
+  (includes test_bars_asof_instants 74, test_bars_asof_residuals 75, workbench/API 33)
+```
+The full backend suite was not run: only `marketdata.py` and `definition.py` changed behaviour, and the invariant
+suite covers their callers.
+
+**Limits:**
+- Other time helpers (`extract.common.end_of_day_cairo`, library, discovery, calendar) are deliberately unchanged.
+- `/1` continuous evaluations need re-runs before approval or daily use.
+- Synthetic fixtures only: nothing here says anything about real records.
+- No holdings, ledgers, collectors, schedules, budgets, fees, admission or ABSTAIN rules were changed.
+- Investment validation remains NOT VALIDATED.

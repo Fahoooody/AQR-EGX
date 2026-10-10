@@ -69,3 +69,14 @@ rows known at its cutoff, and the as-of bar became available at 15:00 Cairo, two
   longer drop the last session, but the workaround stays until the workbench owner changes it.
 - `cutoff=None` callers: evidence, loop, coverage, CLI, UI helpers, `seed_demo_ledger`, the ML workbench and every
   `sessions()` call without a cutoff (status, campaign, evidence, loop, ops demo, system view).
+
+## Correction (2026-10-10, after the independent audit of `4c66e54`)
+
+An earlier note said that passing a UTC cutoff avoids the repeated-hour problem. That is only half true: it avoids
+`_cutoff_instant`'s ambiguity error, but it does not decide which occurrence of a repeated local time is meant.
+`decision_cutoff(s)` built local 23:59:59 with `fold=0`, so on 2026-10-29 (Cairo clocks fall back) it returned
+20:59:59Z, an hour before the end of that calendar day, and a bar available at 21:29:59Z was excluded. The `decision_cutoff`
+row in the before/after table above (identical results) was measured on ordinary DEMO days and does not cover that case.
+Corrected by `execution-definition/2` (final occurrence of 23:59:59; a nonexistent day end fails closed). The audit also
+found a malformed-offset case (`+00:60`, `+01:99`) and a fractional-offset / Decimal-context cutoff case, both repaired.
+See `docs/evidence/bars_asof_residuals_2026-10-10/`. The history above is left as written.

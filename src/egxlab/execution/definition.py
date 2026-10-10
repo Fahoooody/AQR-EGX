@@ -1,11 +1,12 @@
-"""Shared execution definition (``execution-definition/1``, DR-009 section 9).
+"""Shared execution definition (``execution-definition/2``, DR-009 section 9).
 
 One definition of how a long-only top-k candidate trades, used by the research runner's target construction
 (``research.runner.simulate_variant``), by the continuous portfolio replay (``research.continuous``) and by the daily
 paper lane for an approval whose evidence is a continuous-replay FIXED_CANDIDATE (``daily-lane/2``). It fixes:
 
-* **Decision inputs** at a decision session ``s``, read from bars recorded by the decision cutoff (23:59:59
-  Africa/Cairo of ``s``, ``knowledge`` clock): the factor value, the median traded value over ``liq_window`` (close x
+* **Decision inputs** at a decision session ``s``, read from bars recorded by the decision cutoff (the last
+  instant of ``s``'s local calendar day in Africa/Cairo: 23:59:59, and where that wall time occurs twice, its final
+  occurrence; ``knowledge`` clock): the factor value, the median traded value over ``liq_window`` (close x
   volume where value is missing), the volume on ``s``, the close known at the cutoff, and the universe
   (``identity.master.universe`` LISTED on ``s``).
 * **Eligibility and ranking:** in the universe, finite factor, volume > 0 on ``s``, liquidity >= ``min_adv_egp``;
@@ -49,7 +50,9 @@ from egxlab.execution.replay import OpenOrder, Order, ReplayParams, simulate
 from egxlab.execution.rules import LAB_SCOPE, RuleBook, TradeContext, UnknownRule
 from egxlab.ledger.book import BookState, derive_corporate_action_events
 
-DEFINITION_VERSION = "execution-definition/1"
+# /2: the decision cutoff is the FINAL occurrence of local 23:59:59 (it was the first, fold 0, in /1; the two differ by
+# an hour on a repeated-hour day). Stored /1 bodies are never rewritten and are refused for deployment.
+DEFINITION_VERSION = "execution-definition/2"
 PARAM_KEYS = ("cash_buffer", "liq_window", "min_adv_egp", "min_trade_frac", "price_basis", "rebalance", "top_k")
 EXECUTION_KEYS = ("knowledge", "allow_rule_origins", "required_cost_rules", "cost_profile", "broker", "broker_plan")
 REPLAY_RULE_TYPES = (C.RuleType.LOT_SIZE, C.RuleType.MAX_PARTICIPATION, C.RuleType.SETTLEMENT_LAG_SESSIONS,
@@ -69,9 +72,25 @@ CAIRO = ZoneInfo("Africa/Cairo")
 Q2 = Decimal("0.01")
 
 
+def _end_of_local_day(s: date, zone: ZoneInfo) -> datetime:
+    """The last whole second of ``s`` in ``zone`` (local 23:59:59), as a UTC instant. Where that wall time occurs twice
+    (a repeated hour at the end of the day) it is the FINAL occurrence (``fold=1``); if it does not exist (a skipped
+    day end) a ``ValueError`` is raised: nothing is approximated. The result is checked to round-trip to ``s`` 23:59:59."""
+    local = datetime.combine(s, time(23, 59, 59), tzinfo=zone).replace(fold=1)
+    u = local.astimezone(timezone.utc)
+    back = u.astimezone(zone)
+    if (back.date(), back.time()) != (s, time(23, 59, 59)):
+        raise ValueError(f"local 23:59:59 on {s} does not exist in {zone.key}; the decision cutoff cannot be placed")
+    return u
+
+
 def decision_cutoff(s: date) -> datetime:
-    """Decision time of session ``s``: the end of the session day in Cairo (after the close, before the next session)."""
-    return datetime.combine(s, time(23, 59, 59), tzinfo=CAIRO).astimezone(timezone.utc)
+    """Decision time of session ``s`` (``execution-definition/2``): the last instant of the session's local calendar
+    day in Africa/Cairo (after the close, before the next session): 23:59:59, and on a day where that wall time occurs
+    twice, its final occurrence (``fold=1``), as UTC. If 23:59:59 does not exist that day, ``ValueError`` (fail closed).
+    ``/1`` used the first occurrence (``fold=0``), up to an hour earlier on such a day. Other time helpers
+    (``extract.common.end_of_day_cairo``, library, discovery, calendar) are deliberately unchanged."""
+    return _end_of_local_day(s, CAIRO)
 
 
 def definition(expr: dict, params: Mapping[str, Any], execution: Mapping[str, Any], origin: str) -> dict[str, Any]:
@@ -415,7 +434,7 @@ def _boundary(b: date, acts: list[C.CorporateAction], pays: list[C.CorporateActi
 
 # ------------------------------------------------------------------ deployment
 class DefinitionDecision(Record):
-    """One decision of the daily lane's ``execution-definition/1`` paper account (``daily-lane/2``): the orders it issued
+    """One decision of the daily lane's ``execution-definition/2`` paper account (``daily-lane/2``): the orders it issued
     and the interval they live in. A recommendation record; nothing is sent to a broker."""
     decision_id: str
     account_id: str

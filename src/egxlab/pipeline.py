@@ -902,7 +902,7 @@ def definition_proposal(store: Store, approval: Any, paper: dict[str, Any], book
     fees included, and set by the owner at execution). No risk overlay: it is not part of the evaluated strategy. On
     other sessions nothing is proposed (the definition rebalances every ``rebalance`` sessions). A recommendation only."""
     body = approval.strategy_spec["execution_definition"]
-    note = ("execution-definition/1: equal weight (1 - cash_buffer) / top_k of equity at the decision close; sells before "
+    note = (f"{DEF.DEFINITION_VERSION}: equal weight (1 - cash_buffer) / top_k of equity at the decision close; sells before "
             "buys; trades above min_trade_frac of equity; no risk overlay (the owner's risk profile is not part of the "
             "evaluated strategy)")
     common = dict(proposal_id=proposal_id, as_of_session=as_of, profile_id="none", profile_version=DEF.DEFINITION_VERSION,

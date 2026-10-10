@@ -65,7 +65,7 @@ class Decision:
 
 @dataclass(frozen=True)
 class SelectionSchedule:
-    candidates: tuple[dict, ...]               # execution-definition/1 bodies, in their frozen order
+    candidates: tuple[dict, ...]               # execution-definition bodies (DEF.DEFINITION_VERSION), in their frozen order
     decisions: tuple[Decision, ...]
     end: date                                  # last evaluated session
     selection: str = SELECTION_RULE

@@ -266,6 +266,11 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
      - Any available-clock research already run on real CSV data, whose `available_at` keeps the source's offset,
        may change when re-run. It was not re-run here, and real homes were not opened.
      - The recorded clock is UTC on both sides, so it is expected to be unaffected.
+     - **Correction (2026-10-10, audit of `4c66e54`).** Converting a cutoff to UTC does not resolve the repeated-hour
+       policy; it only avoids the ambiguity error. `decision_cutoff` took the first 23:59:59 on a fall-back day.
+       Now `execution-definition/2` (final occurrence; a nonexistent day end fails closed), plus offset-minute
+       validation and an exact UTC-first cutoff split. Old `/1` evaluations are refused for deployment and need a
+       re-run. Other time helpers were not changed. Evidence: `docs/evidence/bars_asof_residuals_2026-10-10/`.
 00. **Validation controls follow-ups (2026-10-08; updated 2026-10-09 after the repairs of the audit of `df22f11`).**
    - **Research workbench pilot (2026-10-10, DR-010): DEMO only.** Next, per DR-010 section 10: before any real-data run,
      define an eligible real dataset contract, an artifact/policy binding and prospective validation; until then real

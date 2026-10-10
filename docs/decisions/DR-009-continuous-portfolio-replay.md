@@ -590,3 +590,12 @@ findings were repaired, each with a regression and a reversal check:
     conditions area on non-decision days.
 
 Evidence: `docs/evidence/dr009_audit_repairs_2423501/`. Investment validation remains NOT VALIDATED.
+
+### Decision time is the final 23:59:59 Cairo (2026-10-10, `execution-definition/2`)
+
+`decision_cutoff(s)` is the last instant of session `s`'s local calendar day in Africa/Cairo: local 23:59:59 and, where
+that wall time occurs twice (the October fall-back day), its **final** occurrence, as UTC; if 23:59:59 does not exist that
+day it raises. `/1` used the first occurrence, up to an hour earlier on such a day, so the definition version is now
+`execution-definition/2`. Stored `/1` records are preserved and are refused for deployment
+(`EXECUTION_DEFINITION_UNSUPPORTED`); a `/1` evaluation that must be used is re-run. Other time helpers are unchanged.
+Evidence: `docs/evidence/bars_asof_residuals_2026-10-10/`.

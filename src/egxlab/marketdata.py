@@ -152,18 +152,23 @@ def sessions(store: Store, *, cutoff: datetime | None = None, origins: Sequence[
     return sorted(set(df["session"])) if not df.empty else []
 
 
-_ISO = re.compile(r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})", re.ASCII)
+_ISO = re.compile(r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-](\d{2}):(\d{2}))", re.ASCII)
 
 
 @lru_cache(maxsize=65536)
 def _instant(text: object, col: str) -> tuple[datetime, Decimal]:
     """A stored knowledge time as (UTC whole second, fraction of a second), exact at its declared precision. Only
-    ``YYYY-MM-DDTHH:MM:SS[.f...]`` with ``Z`` or ``+HH:MM``/``-HH:MM`` is accepted: no assumed timezone."""
+    ``YYYY-MM-DDTHH:MM:SS[.f...]`` with ``Z`` or ``+HH:MM``/``-HH:MM`` is accepted: no assumed timezone. The offset is
+    checked as written (hours 00-23, minutes 00-59) before any datetime is built, so a malformed ``+00:60`` or ``+01:99``
+    is refused rather than normalized into a guessed instant. Stored text is never rewritten."""
     m = _ISO.fullmatch(text) if isinstance(text, str) else None
     if m is None:
         raise ValueError(f"price_bars.{col} value {text!r} is not an ISO-8601 time with an explicit offset; "
                          "it cannot be placed before or after the cutoff")
-    whole, frac, off = m.groups()
+    whole, frac, off, off_h, off_m = m.groups()
+    if off != "Z" and (int(off_h) > 23 or int(off_m) > 59):
+        raise ValueError(f"price_bars.{col} value {text!r} is not a valid time: offset {off!r} must have hours 00-23 "
+                         "and minutes 00-59")
     try:
         sec = datetime.fromisoformat(whole + ("+00:00" if off == "Z" else off)).astimezone(timezone.utc)
     except ValueError as e:
@@ -172,12 +177,15 @@ def _instant(text: object, col: str) -> tuple[datetime, Decimal]:
 
 
 def _cutoff_instant(cutoff: datetime) -> tuple[datetime, Decimal]:
+    """The cutoff as (UTC whole second, fraction of a second), comparable with ``_instant``. The complete datetime is
+    converted to UTC first and only then split, so a zone whose offset carries fractional seconds still orders
+    correctly; the fraction is built exactly (no Decimal arithmetic, so no dependence on the ambient context)."""
     if not isinstance(cutoff, datetime) or cutoff.utcoffset() is None:
         raise ValueError(f"cutoff must be a timezone-aware datetime, got {cutoff!r}")
     if cutoff.replace(fold=1 - cutoff.fold).utcoffset() != cutoff.utcoffset():
         raise ValueError(f"cutoff {cutoff!r} is an ambiguous or nonexistent local time in its zone; pass it in UTC")
-    sec = cutoff.replace(microsecond=0).astimezone(timezone.utc)
-    return sec, Decimal(cutoff.microsecond).scaleb(-6)
+    u = cutoff.astimezone(timezone.utc)
+    return u.replace(microsecond=0), Decimal(f"{u.microsecond}E-6")
 
 
 def close_panel(df: pd.DataFrame, field: str = "close") -> pd.DataFrame:

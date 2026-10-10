@@ -295,7 +295,7 @@ def simulate_variant(ctx: _Context, p: dict[str, Any], end: date, cost_multiplie
         seg_end = rebal[j + 1] if j + 1 < len(rebal) else len(cal) - 1
         if seg_end <= i:
             break
-        # eligibility, ranking and targets are the shared execution definition's (execution-definition/1); this legacy
+        # eligibility, ranking and targets are the shared execution definition's (DEF.DEFINITION_VERSION); this legacy
         # replay keeps its own conventions (latest-version closes for sizing, fee-exclusive conversion, carry 0)
         ranked = DEF.rank(ctx.decision_inputs(s, p["liq_window"]), p)
         orders = DEF.target_orders(book.shares, ranked, Decimal(str(equity[s])), ctx.closes.loc[s], p, s)
@@ -357,7 +357,7 @@ def run_hypothesis(store_ro: Store, writer: Store, hypothesis: C.Hypothesis, *, 
     trials: list[C.TrialRecord] = []
     notes: list[str] = []
     origin = C.Origin(cfg["origin"])
-    pit = {"knowledge": cfg["knowledge"], "decision_cutoff": "23:59:59 Africa/Cairo of the rebalance session",
+    pit = {"knowledge": cfg["knowledge"], "decision_cutoff": "last 23:59:59 Africa/Cairo of the rebalance session (final occurrence if the wall time repeats)",
            "fills": "next eligible session (execution.replay)",
            "cost_model": get_profile(cfg["cost_profile"]).describe(),
            "labelled_retrospective": cfg["knowledge"] == "available"}

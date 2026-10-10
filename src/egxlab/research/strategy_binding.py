@@ -51,11 +51,11 @@ from egxlab.features.spec import expr_from_formula
 BINDING_VERSION = "evidence-binding/1"
 SPEC_VERSION = "strategy-spec/2"
 DAILY_LANE_VERSION = "daily-lane/1"
-# daily-lane/2 runs an execution-definition/1 FIXED_CANDIDATE evaluated as one continuous book (DR-009): the decision,
+# daily-lane/2 runs an execution-definition (DEF.DEFINITION_VERSION) FIXED_CANDIDATE evaluated as one continuous book (DR-009): the decision,
 # eligibility, sizing, rebalance timing, order lifetime and corporate-action boundaries are the research replay's own code
 DAILY_LANE_V2 = "daily-lane/2"
 CONTINUOUS_STAGE, CANDIDATE_STAGE = "continuous_policy", "continuous_candidate"
-CONTINUOUS_KIND = "execution-definition/1 in one continuous book (research.continuous.run_continuous)"
+CONTINUOUS_KIND = f"{DEF.DEFINITION_VERSION} in one continuous book (research.continuous.run_continuous)"
 # The search snapshot an approval decision may rest on: the selection must still be its family's latest trial. A later
 # trial (any hypothesis, any outcome) changes the search accounting the packet was judged on, so every new promotion,
 # approval and daily use of an approval is refused until the strategy is re-evaluated. No frozen-deployment scope that
@@ -150,12 +150,12 @@ def _derive_continuous(t: C.TrialRecord) -> dict[str, Any]:
     if expr is not None and any(c.get("expr") != expr for c in cands):
         problems.append("FORMULA_MISMATCH: a candidate's expression is not the hypothesis formula")
     if any(c.get("version") != DEF.DEFINITION_VERSION for c in cands):
-        problems.append("EXECUTION_DEFINITION_UNSUPPORTED: a candidate is not an execution-definition/1 body")
+        problems.append(f"EXECUTION_DEFINITION_UNSUPPORTED: a candidate is not an {DEF.DEFINITION_VERSION} body")
     chosen = cands[picks[-1]] if picks else (cands[0] if cands else {})
     if unit == "FIXED_CANDIDATE":
         reasons = ["one pre-specified candidate replayed as one continuous book (continuous-replay/1): flat at the first "
                    "decision, the decision, sizing, rebalance timing, order lifetime and corporate-action boundaries of "
-                   "execution-definition/1, after modeled fees"]
+                   f"{DEF.DEFINITION_VERSION}, after modeled fees"]
     else:
         reasons = [f"a point-in-time selection among {len(cands)} candidates evaluated as one continuous book; per-fold "
                    f"choices {picks}", "the daily lane runs one static candidate, not this policy"]
@@ -408,7 +408,7 @@ def supporting_trial_problems(store: Store, t: C.TrialRecord) -> list[str]:
 
 
 def _lane2_support(spec: dict[str, Any]) -> dict[str, Any]:
-    """``daily-lane/2``: the daily lane runs an execution-definition/1 FIXED_CANDIDATE with the research replay's own code
+    """``daily-lane/2``: the daily lane runs an execution-definition/2 FIXED_CANDIDATE with the research replay's own code
     (``pipeline.definition_paper_step`` / ``definition_proposal``); anything else is listed as a difference. The scoped
     deployment check against the rules, costs and identity in force is ``definition.deployment_problems``."""
     body = spec.get("execution_definition") or {}
@@ -426,7 +426,7 @@ def _lane2_support(spec: dict[str, Any]) -> dict[str, Any]:
         diffs.append("EVALUATED_RULES_MISSING: the rules in force at evaluation are not recorded")
     return {"version": DAILY_LANE_V2, "supported": not diffs, "differences": diffs,
             "runs": "the decision, eligibility, sizing, rebalance timing, order lifetime and corporate-action boundaries "
-                    "of execution-definition/1 (no risk overlay)"}
+                    f"of {DEF.DEFINITION_VERSION} (no risk overlay)"}
 
 
 def definition_of(spec: dict[str, Any] | None) -> dict[str, Any] | None:
