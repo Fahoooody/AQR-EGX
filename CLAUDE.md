@@ -35,3 +35,25 @@ investment edge.
   persistent teams, recursive delegation or automatic improvement loops. Record each worker's model and usage.
 - Skills in `.claude/skills/`: `financial-boundary-verification` (approval, ledger, replay, evidence changes) and
   `checkpoint-handoff` (closing a milestone). Whole-project audits run only when explicitly requested.
+
+## Model routing (owner instruction, 2026-10-10; it adds to the rules above and removes none of them)
+- **Opus:** the director, at medium effort ordinarily, higher only for one named hard problem. It does task
+  decomposition, architecture decisions, difficult debugging, statistical validity and financial safeguards, and it
+  examines consequential changes and unresolved findings, without repeating completed investigations.
+- **Sonnet:** most implementation, ordinary debugging, tests and documentation (`egx-implementer`). A separate Sonnet
+  reviewer (`egx-code-reviewer`) reviews substantial changes when needed. `egx-reviewer` (Opus) is kept for
+  financial, statistical and leakage boundaries.
+- **Haiku:** bounded file discovery, metadata extraction, log summaries and mechanical documentation (`egx-scout`).
+  Never the only check of financial or statistical logic.
+- **Setting the model:** every Agent call sets `model` explicitly (or names one of these agents); no routine worker,
+  explorer included, inherits Opus. Record the requested model, and the effective one where the client reports it;
+  never claim a delegation that did not happen.
+- **Workers:** normally one implementation worker. A second is added only for an independent task or a justified
+  review. No nested delegation. Each worker gets a precise task, file paths, acceptance criteria and a short context
+  summary. It saves detailed evidence to files and returns a concise result.
+- **Checks:** focused checks after each change, and the required broad checks once at milestone completion. Repeat a
+  check only for a change, a failure or an open concern. Respect the existing auto-continue limit: never enable paid
+  extra usage or raise continuation settings.
+- **Usage limit:** if one interrupts work, leave a short checkpoint (branch, commit, uncommitted changes, active
+  processes, completed checks, open findings, exact next action). Never start a polling or waiting process for the
+  reset; resume from the checkpoint at the next permitted continuation.

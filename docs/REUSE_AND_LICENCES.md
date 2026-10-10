@@ -65,3 +65,39 @@ The document library uses SQLite FTS5 from Python's standard library; nothing el
 
 No paid data, paid chart or grid package, broker integration, hosted service, Electron or Tauri. No model provider is
 called by the interface.
+
+## Research workbench pilot, 10 October 2026
+
+Decision record: `docs/decisions/DR-010-ml-workbench-pilot.md`. Reuse review, row by row:
+`docs/research/reuse_matrix_2026-10-10.md`.
+
+### Python packages added (optional extra `ml = ["scikit-learn>=1.9,<2"]`)
+
+Installed into the project environment hash-checked, with `--no-deps`. All four were already pinned in `uv.lock` (through
+other extras); numpy 2.5.3 and scipy 1.18.1 are unchanged. Licences below were read from the installed package metadata
+(`C:\Users\mofah\AppData\Local\egx-py312\Lib\site-packages\*.dist-info\`), not from memory.
+
+| Package | Version | Licence found | Where it was found | Use |
+|---|---|---|---|---|
+| scikit-learn | 1.9.1 | BSD-3-Clause | `METADATA` `License-Expression: BSD-3-Clause`; file `licenses/COPYING` | `RandomForestClassifier` in the workbench (`src/egxlab/research/ml/models.py`) |
+| joblib | 1.6.0 | BSD-3-Clause | `METADATA` `License-Expression: BSD-3-Clause`; file `licenses/LICENSE.txt` | required by scikit-learn |
+| threadpoolctl | 3.7.0 | BSD-3-Clause | `METADATA` `License-Expression: BSD-3-Clause`; file `licenses/LICENSE` | required by scikit-learn |
+| cloudpickle | 3.1.2 | BSD-3-Clause | `METADATA` `License: BSD-3-Clause` and the classifier `BSD License`; file `licenses/LICENSE` | required by joblib 1.6.0 (`uv.lock` lists it as joblib's dependency; `uv pip check` reported it missing until installed, and scikit-learn did not import without it); not imported by our code directly |
+
+One more finding: the scikit-learn Windows wheel's `COPYING` states that the binary also bundles the Microsoft Visual C++
+runtime files in `sklearn\.libs` (`msvcp140.dll`, `vcomp140.dll` are present). Those are under Microsoft's redistribution
+terms, not BSD-3-Clause. This repository does not redistribute them; they sit in the local environment only. Recheck before
+packaging the environment for anyone else. `narwhals` is a scikit-learn requirement and was not part of this milestone's
+install or licence check.
+
+### Candidate sources reviewed, no code copied
+
+| Source | Revision | Licence | Status |
+|---|---|---|---|
+| London Strategic Edge terminal (`lse-terminal`) | `62c48a5ce6de37a1c115d6270dfd0eee75166d8b` | MIT (`LICENSE` in the snapshot) | Reviewed. The catalogue idea and the corrected Random Forest labelling are reimplemented here; no LSE code is in this repository (`models.py` says so). Data-service terms are separate from the code licence. |
+| London Strategic Edge data client (`lse-data`), `brue` | `564c63dd99e3b447777cb396314ec6c4342f82ff`, `a846522fe8af0e11ee7739ef8b6b8a4c0f7922cb` | not recorded in this milestone | Read for transport and the README only. Not used. |
+| TradingAgents (TauricResearch) | `1394a3f72aa4393e1a98f51b382434c4b4c2d972` | Apache-2.0 (`LICENSE` in the snapshot is the Apache License 2.0) | Candidate only. Nothing installed, run or copied. Its pins conflict with our pandas (`pandas>=3.0.6` against our `pandas>=2.2,<3`). |
+| Backtrader (mementum) | `b853d7c90b6721476eb5a5ea3135224e33db1f14` | GPLv3-or-later (`LICENSE` in the snapshot is GNU GPL version 3; "or later" is from the source headers, per the handoff) | Candidate only. Nothing installed, run or copied. Copyleft: decide the consequence before any code enters this repository. Any comparison runs in an isolated environment (`docs/research/backtrader_comparison_plan.md`, not run). |
+
+LSE, TradingAgents and Backtrader snapshots are outside this repository, under
+`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\`. Third-party notices must travel with any code copied later.

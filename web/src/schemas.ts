@@ -302,6 +302,113 @@ export const Layout = z.object({
   name: z.string(), layout: z.record(z.string(), z.unknown()).nullable(), saved_at: z.string().nullable(),
 });
 
+// ---------------------------------------------------------------------------------------------------- ML workbench
+// The DEMO research workbench (/api/v1/ml). Everything it stores is a research record: a missing or null metric stays
+// missing (the panel shows "unavailable" with the server's reason), nested result objects are read leniently, and a
+// field the panel does not use is kept rather than rejected.
+const Rec = z.record(z.string(), z.unknown());
+const Scalar = z.union([z.number(), z.string()]);
+const Metric = z.number().nullish();
+const Reasons = z.record(z.string(), z.unknown()).nullish();
+
+export const MlParam = z.object({
+  name: z.string(), default: Scalar.nullish(), minimum: z.number().nullish(), maximum: z.number().nullish(),
+  choices: z.array(Scalar).nullish(),
+}).passthrough();
+
+export const MlModel = z.object({
+  model_id: z.string(), title: z.string(), kind: z.string(), describe: z.string(), params: z.array(MlParam), fixed: Rec.default({}),
+}).passthrough();
+
+/** One set of scores (accuracy, Brier, log loss, AUC). A null score has its reason under ``unavailable``. */
+export const MlMetrics = z.object({
+  n: Metric, up: Metric, up_rate: Metric, accuracy: Metric, brier: Metric, log_loss: Metric, auc: Metric, unavailable: Reasons,
+}).passthrough();
+
+export const MlComparison = z.object({
+  accuracy_difference: Metric, brier_difference: Metric, log_loss_difference: Metric, auc_difference: Metric, brier_skill: Metric,
+  unavailable: Reasons,
+}).passthrough();
+
+export const MlScore = z.object({
+  model: MlMetrics.nullish(), baseline: MlMetrics.nullish(), comparison: MlComparison.nullish(),
+}).passthrough();
+
+export const MlDataset = z.object({
+  dataset_id: z.string(), origin: z.string().nullish(), knowledge: z.string().nullish(), cutoff: z.string().nullish(),
+  first_session: z.string().nullish(), data_end: z.string().nullish(), horizon: z.number(), holdout_fraction: z.number().nullish(),
+  holdout_start: z.string().nullish(), built_at: z.string().nullish(),
+  counts: Rec.default({}), exclusions: Rec.default({}),
+  source: z.object({ observations: z.array(Rec).default([]) }).passthrough().nullish(),
+  rows_sha256: z.string().nullish(), code_sha256: z.string().nullish(), artifact: z.string().nullish(),
+  holdout_looks: z.number().default(0), variations: z.number().default(0),
+}).passthrough();
+
+export const MlRunRow = z.object({
+  run_id: z.string(), dataset_id: z.string(), model_id: z.string(), params: Rec.default({}), folds: z.number(),
+  holdout_examined: z.boolean(), status: z.string(), attempts: z.number(), started_at: z.string().nullish(),
+  research: MlScore.nullish(),
+}).passthrough();
+
+export const MlWorkbench = z.object({
+  pilot: z.string(), available: z.boolean(), refusal: z.string().nullable(),
+  datasets: z.array(MlDataset), runs: z.array(MlRunRow), catalogue: z.array(MlModel), threshold: z.number(),
+  feature_definitions: z.array(z.object({ id: z.string(), definition: z.string() })), limitations: z.array(z.string()),
+});
+
+export const MlFold = z.object({
+  set: z.string(), fold: z.number(), test_start: z.string().nullish(), test_end: z.string().nullish(),
+  test_first: z.string().nullish(), test_last: z.string().nullish(),
+  train_rows: Metric, purged_rows: Metric, train_first: z.string().nullish(), train_last: z.string().nullish(),
+  train_last_label_end: z.string().nullish(), train_last_label_known: z.string().nullish(), train_cutoff: z.string().nullish(),
+  train_up_rate: Metric, test_rows: Metric, test_unscored_rows: Metric,
+  skipped: z.string().nullish(),
+  model: MlMetrics.nullish(), baseline: MlMetrics.nullish(), comparison: MlComparison.nullish(),
+  diagnostics: Rec.nullish(),
+}).passthrough();
+
+export const MlRunResult = z.object({
+  result_id: z.string().nullish(), status: z.string(), finished_at: z.string().nullish(),
+  folds: z.array(MlFold).default([]),
+  summary: z.object({
+    folds_evaluated: Metric, folds_skipped: Metric, research: MlScore.nullish(), holdout: MlScore.nullish(),
+  }).passthrough().nullish(),
+  artifact: z.string().nullish(), artifact_sha256: z.string().nullish(), error: z.string().nullish(),
+}).passthrough();
+
+export const MlAttempt = z.object({
+  attempt_id: z.string(), attempt: z.number(), started_at: z.string().nullish(), finished_at: z.string().nullish(),
+  status: z.string(), error: z.string().nullish(),
+}).passthrough();
+
+export const MlRunDetail = z.object({
+  run: z.object({
+    run_id: z.string(), dataset_id: z.string(), model_id: z.string(), origin: z.string().nullish(), params: Rec.default({}),
+    threshold: z.number().nullish(), min_train_rows: z.number().nullish(), features: z.array(z.string()).default([]),
+    label: Rec.nullish(), rows_sha256: z.string().nullish(), folds: z.array(Rec).default([]), holdout: Rec.nullish(),
+    implementation: z.record(z.string(), z.string()).nullish(),
+  }).passthrough(),
+  attempts: z.array(MlAttempt),
+  status: z.string(),
+  result: MlRunResult.nullable(),
+  dataset: MlDataset.nullable(),
+  artifact_check: z.string().nullish(),     // "OK", or why the stored predictions no longer match their hash
+  holdout_looks: z.number(),
+  limitations: z.array(z.string()),
+});
+
+/** The write actions answer with the ids they made, which the plain action result does not carry. */
+export const MlActionResult = ActionResult.extend({
+  dataset_id: z.string().nullish(), run_id: z.string().nullish(), status: z.string().nullish(),
+});
+
+/** The only keys the two ML write actions accept (the server rejects any other key). */
+export interface MlBuildBody { horizon: number; holdout_fraction: number; data_end: string | null }
+export interface MlRunBody {
+  dataset_id: string; model_id: string; params: Record<string, number | string>; n_folds: number; min_train_rows: number;
+  examine_holdout: boolean;
+}
+
 export type TMeta = z.infer<typeof Meta>;
 export type TPlain = z.infer<typeof Plain>;
 export type TReportRef = z.infer<typeof ReportRef>;

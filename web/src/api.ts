@@ -106,6 +106,10 @@ export const api = {
   layout: (name: string) => get(`/layouts/${enc(name)}`, S.Layout),
   saveLayout: (name: string, layout: unknown) => send("PUT", `/layouts/${enc(name)}`, { layout }, S.Layout),
   action: (name: string, body: unknown, expectHome?: string) => send("POST", `/actions/${name}`, body, S.ActionResult, expectHome),
+  ml: () => get("/ml", S.MlWorkbench),
+  mlRun: (id: string) => get(`/ml/runs/${enc(id)}`, S.MlRunDetail),
+  mlBuildDataset: (body: S.MlBuildBody) => send("POST", "/actions/ml-build-dataset", body, S.MlActionResult),
+  mlRunModel: (body: S.MlRunBody) => send("POST", "/actions/ml-run", body, S.MlActionResult),
   exportUrl: (rid: string, fmt: "md" | "html" | "json") => `/api/v1/reports/${enc(rid)}/export.${fmt}`,
 };
 

@@ -1,0 +1,144 @@
+{
+ "unmutated_pass": true,
+ "caught": 22,
+ "mutations": 22,
+ "results": [
+  {
+   "check": "unmutated test_ml_workbench.py and test_api_ml.py",
+   "passed": true,
+   "summary": "33 passed, 1 warning in 41.16s"
+  },
+  {
+   "check": "B1 unknown tail outcomes become a 0 class (the LSE label bug)",
+   "caught": true,
+   "test": "tests/unit/test_ml_workbench.py::test_unknown_tail_outcomes_are_never_a_class",
+   "summary": "1 failed in 8.03s"
+  },
+  {
+   "check": "B2 a feature reads later sessions (centred volatility)",
+   "caught": true,
+   "test": "tests/unit/test_ml_workbench.py::test_features_and_labels_use_no_later_data",
+   "summary": "1 failed in 12.02s"
+  },
+  {
+   "check": "B3 duplicate observations keep one of them",
+   "caught": true,
+   "test": "tests/unit/test_ml_workbench.py::test_missing_sessions_duplicates_invalid_values_and_no_trade_have_explicit_outcomes",
+   "summary": "1 failed in 6.01s"
+  },
+  {
+   "check": "B4 a corporate action inside a window is ignored",
+   "caught": true,
+   "test": "tests/unit/test_ml_workbench.py::test_a_corporate_action_inside_a_window_excludes_it_and_a_rename_does_not",
+   "summary": "1 failed in 6.37s"
+  },
+  {
+   "check": "B5 labels not yet known at the cutoff are trained on (purge and guard removed)",
+   "caught": true,
+   "test": "tests/unit/test_ml_workbench.py::test_a_run_trains_only_on_labels_known_at_each_cutoff_and_compares_with_the_baseline",
+   "summary": "1 failed in 13.16s"
+  },
+  {
+   "check": "B6 the purge is removed (the guard alone must fail the run)",
+   "caught": true,
+   "test": "tests/unit/test_ml_workbench.py::test_a_run_trains_only_on_labels_known_at_each_cutoff_and_compares_with_the_baseline",
+   "summary": "1 failed in 10.51s"
+  },
+  {
+   "check": "B18 rows whose features were revised after the cutoff are trained on (review finding 2)",
+   "caught": true,
+   "test": "tests/unit/test_ml_workbench.py::test_a_row_whose_features_were_revised_after_the_cutoff_is_never_trained_on",
+   "summary": "1 failed in 13.95s"
+  },
+  {
+   "check": "B19 research test rows may score holdout outcomes (review finding 3)",
+   "caught": true,
+   "test": "tests/unit/test_ml_workbench.py::test_a_run_trains_only_on_labels_known_at_each_cutoff_and_compares_with_the_baseline",
+   "summary": "1 failed in 13.92s"
+  },
+  {
+   "check": "B20 the dataset is re-read through a text-compared cutoff (review finding 1)",
+   "caught": true,
+   "test": "tests/unit/test_ml_workbench.py::test_a_run_trains_only_on_labels_known_at_each_cutoff_and_compares_with_the_baseline",
+   "summary": "1 failed in 14.85s"
+  },
+  {
+   "check": "B21 a modified predictions file is reported as OK (review finding 6)",
+   "caught": true,
+   "test": "tests/unit/test_api_ml.py::test_build_run_and_read_a_result_end_to_end",
+   "summary": "1 failed, 1 warning in 16.94s"
+  },
+  {
+   "check": "B22 the API takes loose JSON types (review finding 4)",
+   "caught": true,
+   "test": "tests/unit/test_api_ml.py::test_unsupported_models_paths_code_and_extra_fields_are_refused_before_anything_runs",
+   "summary": "2 failed, 8 passed, 1 warning in 11.43s"
+  },
+  {
+   "check": "B7 the baseline is fitted on the test outcomes",
+   "caught": true,
+   "test": "tests/unit/test_ml_workbench.py::test_a_run_trains_only_on_labels_known_at_each_cutoff_and_compares_with_the_baseline",
+   "summary": "1 failed in 12.25s"
+  },
+  {
+   "check": "B8 the model is fitted on the test rows (leakage)",
+   "caught": true,
+   "test": "tests/unit/test_ml_workbench.py::test_models_never_see_test_rows_while_fitting",
+   "summary": "1 failed in 13.46s"
+  },
+  {
+   "check": "B9 a modified dataset artifact is read without its hash check",
+   "caught": true,
+   "test": "tests/unit/test_ml_workbench.py::test_a_modified_or_conflicting_artifact_is_refused_never_used_or_overwritten",
+   "summary": "1 failed in 12.14s"
+  },
+  {
+   "check": "B10 an existing artifact may be overwritten",
+   "caught": true,
+   "test": "tests/unit/test_ml_workbench.py::test_a_modified_or_conflicting_artifact_is_refused_never_used_or_overwritten",
+   "summary": "1 failed in 9.89s"
+  },
+  {
+   "check": "B11 the run id ignores the implementation",
+   "caught": true,
+   "test": "tests/unit/test_ml_workbench.py::test_identical_requests_reuse_and_any_change_is_a_new_run",
+   "summary": "1 failed in 10.11s"
+  },
+  {
+   "check": "B12 a FAILED result is reused instead of retried",
+   "caught": true,
+   "test": "tests/unit/test_ml_workbench.py::test_a_failure_is_recorded_as_failed_and_an_interruption_never_completes",
+   "summary": "1 failed in 11.31s"
+  },
+  {
+   "check": "B13 an attempt without a result is never called INTERRUPTED",
+   "caught": true,
+   "test": "tests/unit/test_ml_workbench.py::test_a_failure_is_recorded_as_failed_and_an_interruption_never_completes",
+   "summary": "1 failed in 9.38s"
+  },
+  {
+   "check": "B14 holdout looks are not counted",
+   "caught": true,
+   "test": "tests/unit/test_ml_workbench.py::test_the_holdout_is_examined_only_on_request_and_every_look_is_counted",
+   "summary": "1 failed in 9.66s"
+  },
+  {
+   "check": "B15 the pilot accepts a non-DEMO mode",
+   "caught": true,
+   "test": "tests/unit/test_ml_workbench.py::test_the_pilot_writes_only_research_records_and_refuses_real_mode",
+   "summary": "1 failed in 10.00s"
+  },
+  {
+   "check": "B16 the API accepts any model id",
+   "caught": true,
+   "test": "tests/unit/test_api_ml.py::test_unsupported_models_paths_code_and_extra_fields_are_refused_before_anything_runs",
+   "summary": "1 failed, 9 passed, 1 warning in 7.87s"
+  },
+  {
+   "check": "B17 the API takes the writer lock in real mode",
+   "caught": true,
+   "test": "tests/unit/test_api_ml.py::test_real_mode_refuses_the_pilot_without_taking_the_writer_lock",
+   "summary": "1 failed, 1 warning in 7.92s"
+  }
+ ]
+}

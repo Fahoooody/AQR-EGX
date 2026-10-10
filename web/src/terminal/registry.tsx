@@ -8,6 +8,7 @@ import {
 } from "./panels/data";
 import { AttentionPanel, BriefPanel, CompanyPanel, NewsPanel, PricePanel, SecuritiesPanel } from "./panels/market";
 import { EntryPanel, EquityPanel, HoldingsPanel, LedgerPanel, ProposalPanel } from "./panels/portfolio";
+import { MlPanel } from "./panels/ml";
 import { CampaignsPanel, GatesPanel, LibraryPanel, StrategiesPanel } from "./panels/research";
 
 export interface PanelDef {
@@ -35,6 +36,7 @@ export const PANELS: Record<string, PanelDef> = {
   gates: { title: "Gates and approvals", ws: "research", comp: GatesPanel, hint: "Research packets, their checks and approval state" },
   campaigns: { title: "Campaigns", ws: "research", comp: CampaignsPanel, hint: "Research campaigns: budgets, results, critiques, memory" },
   library: { title: "Library", ws: "research", comp: LibraryPanel, hint: "Preserved documents and their permitted uses" },
+  ml: { title: "ML workbench", ws: "research", comp: MlPanel, hint: "DEMO research: build a versioned dataset, run an approved model, inspect stored results" },
   status: { title: "Daily status", ws: "data", comp: StatusPanel, hint: "Coverage counts and why recommendations are blocked" },
   freshness: { title: "Freshness", ws: "data", comp: FreshnessPanel, hint: "Price freshness and coverage by security" },
   sources: { title: "Sources", ws: "data", comp: SourcesPanel, hint: "Data sources and held-back (quarantined) records" },

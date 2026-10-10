@@ -823,6 +823,9 @@ dependencies = [
 ai = [
     { name = "anthropic" },
 ]
+ml = [
+    { name = "scikit-learn" },
+]
 qlib = [
     { name = "pyqlib" },
 ]
@@ -857,6 +860,7 @@ requires-dist = [
     { name = "pymupdf", specifier = ">=1.24" },
     { name = "pyqlib", marker = "extra == 'qlib'", specifier = "==0.9.7" },
     { name = "rapidfuzz", specifier = ">=3.9" },
+    { name = "scikit-learn", marker = "extra == 'ml'", specifier = ">=1.9,<2" },
     { name = "scipy", specifier = ">=1.13" },
     { name = "starlette", specifier = ">=1.0,<2" },
     { name = "statsmodels", marker = "extra == 'research'", specifier = ">=0.14" },
@@ -865,7 +869,7 @@ requires-dist = [
     { name = "trafilatura", specifier = ">=1.12" },
     { name = "uvicorn", specifier = ">=0.30" },
 ]
-provides-extras = ["research", "qlib", "ai"]
+provides-extras = ["research", "qlib", "ai", "ml"]
 
 [package.metadata.requires-dev]
 dev = [
