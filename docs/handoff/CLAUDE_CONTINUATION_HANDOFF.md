@@ -130,6 +130,12 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
 
 ## 4. Latest verification
 
+- **`bars_asof` instant comparison (2026-10-10; branch `claude/bars-asof-instants` from `8206568`).**
+  - 74 regressions (44 failed before the repair). Invariants plus the caller unit tests: 523 passed, 0 failed (1 pre-existing Starlette deprecation warning). The other UI and
+    staging unit tests that reach the changed path: 131 passed. The full suite was not run (only `marketdata.py`
+    changed).
+  - Before/after evidence on synthetic DEMO data, with the explained snapshot and coverage-flag change:
+    `docs/evidence/bars_asof_instants_2026-10-10/`.
 - **Repairs of the independent audit of `2423501` (2026-10-10; repair commit).**
   - Repair regressions: 16 passed. The invariant suite plus the API and UI unit tests (JUnit-recounted): 529 collected,
     529 passed, 0 skipped. Reversal checks: 13 of 13 caught (the unmutated copy passes).
@@ -241,6 +247,17 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
 
 ## 5. Open items, in order
 
+000. **`bars_asof` point-in-time comparison (2026-10-10).** DR-010 section 9a, finding 1 is repaired on branch
+   `claude/bars-asof-instants`.
+   - **What changed.** Knowledge times are compared as instants, at their declared precision, before the latest
+     version is chosen. Ambiguous times fail closed. Evidence: `docs/evidence/bars_asof_instants_2026-10-10/`.
+   - **Open.**
+     - Merge the branch after the ML workbench milestone is committed. The workbench keeps its own cutoff
+       workaround; whether to simplify it is the workbench's decision.
+     - The DR-010 section 9a wording ("unchanged ... open item") should then say the shared function is repaired.
+     - Any available-clock research already run on real CSV data, whose `available_at` keeps the source's offset,
+       may change when re-run. It was not re-run here, and real homes were not opened.
+     - The recorded clock is UTC on both sides, so it is expected to be unaffected.
 00. **Validation controls follow-ups (2026-10-08; updated 2026-10-09 after the repairs of the audit of `df22f11`).**
    - **DR-009 is implemented (2026-10-09).**
      - A continuous FIXED_CANDIDATE can now be evaluated (`continuous: true`) and, after an owner approval, run by

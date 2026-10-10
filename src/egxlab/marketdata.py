@@ -6,14 +6,22 @@ decisions the system issues) uses the time this system first held the row;
 ``knowledge="available"`` uses source-certified public availability and is allowed
 only for labelled retrospective research.
 
+Knowledge times are compared as instants. Stored ``available_at`` / ``recorded_at`` strings keep the offset their
+writer declared (DEMO: Africa/Cairo local time; CSV: the source's), so they are parsed, at their full declared
+precision, rather than compared as text; a stored time without an explicit offset, or a timezone-naive cutoff, fails
+closed with ``ValueError``.
+
 Sessions are taken from the data (dated trading calendar records can be added via
 MarketRuleVersion TRADING_CALENDAR); weekday arithmetic is never assumed.
 """
 from __future__ import annotations
 
+import json
+import re
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal
+from functools import lru_cache
 from typing import Iterable, Literal, Sequence
 
 import pandas as pd
@@ -65,6 +73,8 @@ def put_bars(store: Store, bars: Iterable[Bar], obs: C.SourceObservation, *, ava
              verification: C.Verification = C.Verification.UNVERIFIED) -> dict[str, int]:
     """Append bars from one observation. Identical re-imports are no-ops; changed values
     become a new version (a revision), never an overwrite. Invalid rows are quarantined."""
+    if available_at.utcoffset() is None:
+        raise ValueError("available_at must be timezone-aware (a naive time cannot be placed against a cutoff)")
     counts = {"inserted": 0, "unchanged": 0, "revised": 0, "quarantined": 0}
     recorded = utcnow().isoformat()
     with store.tx():
@@ -96,12 +106,15 @@ def bars_asof(store: Store, cutoff: datetime | None = None, *, knowledge: Litera
               security_ids: Sequence[str] | None = None, origins: Sequence[C.Origin] | None = None,
               start: date | None = None, end: date | None = None) -> pd.DataFrame:
     """Latest version per (security, session) known at ``cutoff``. Returns float columns
-    (analytics view); canonical Decimal values remain in the store."""
+    (analytics view); canonical Decimal values remain in the store.
+
+    With a cutoff, a version is eligible when its knowledge time on the ``knowledge`` clock is, as an instant, at or
+    before ``cutoff``; the latest version is chosen among eligible versions only. Every distinct stored time in the
+    filtered window is parsed exactly (any offset, ``Z``, any fractional precision) and the eligible strings are
+    passed back to SQL verbatim, so no SQLite date conversion (millisecond precision) is involved."""
     col = "recorded_at" if knowledge == "recorded" else "available_at"
+    cut = None if cutoff is None else _cutoff_instant(cutoff)
     where, args = ["1=1"], []
-    if cutoff is not None:
-        where.append(f"{col} <= ?")
-        args.append(cutoff.isoformat())
     if security_ids:
         where.append(f"security_id IN ({','.join('?' * len(security_ids))})")
         args.extend(security_ids)
@@ -114,6 +127,11 @@ def bars_asof(store: Store, cutoff: datetime | None = None, *, knowledge: Litera
     if end:
         where.append("session <= ?")
         args.append(end.isoformat())
+    if cut is not None:
+        stored = store.conn.execute(f"SELECT DISTINCT {col} FROM price_bars WHERE {' AND '.join(where)}", args)
+        known = [v for (v,) in stored if _instant(v, col) <= cut]
+        where.append(f"{col} IN (SELECT value FROM json_each(?))")
+        args.append(json.dumps(known))
     sql = f"""
       SELECT b.* FROM price_bars b JOIN (
         SELECT security_id, session, MAX(version) v FROM price_bars WHERE {' AND '.join(where)} GROUP BY security_id, session
@@ -132,6 +150,34 @@ def sessions(store: Store, *, cutoff: datetime | None = None, origins: Sequence[
     """Trading sessions observed in the data (any security traded or was quoted)."""
     df = bars_asof(store, cutoff, origins=origins)
     return sorted(set(df["session"])) if not df.empty else []
+
+
+_ISO = re.compile(r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})", re.ASCII)
+
+
+@lru_cache(maxsize=65536)
+def _instant(text: object, col: str) -> tuple[datetime, Decimal]:
+    """A stored knowledge time as (UTC whole second, fraction of a second), exact at its declared precision. Only
+    ``YYYY-MM-DDTHH:MM:SS[.f...]`` with ``Z`` or ``+HH:MM``/``-HH:MM`` is accepted: no assumed timezone."""
+    m = _ISO.fullmatch(text) if isinstance(text, str) else None
+    if m is None:
+        raise ValueError(f"price_bars.{col} value {text!r} is not an ISO-8601 time with an explicit offset; "
+                         "it cannot be placed before or after the cutoff")
+    whole, frac, off = m.groups()
+    try:
+        sec = datetime.fromisoformat(whole + ("+00:00" if off == "Z" else off)).astimezone(timezone.utc)
+    except ValueError as e:
+        raise ValueError(f"price_bars.{col} value {text!r} is not a valid time: {e}") from None
+    return sec, Decimal("0." + (frac or "0"))
+
+
+def _cutoff_instant(cutoff: datetime) -> tuple[datetime, Decimal]:
+    if not isinstance(cutoff, datetime) or cutoff.utcoffset() is None:
+        raise ValueError(f"cutoff must be a timezone-aware datetime, got {cutoff!r}")
+    if cutoff.replace(fold=1 - cutoff.fold).utcoffset() != cutoff.utcoffset():
+        raise ValueError(f"cutoff {cutoff!r} is an ambiguous or nonexistent local time in its zone; pass it in UTC")
+    sec = cutoff.replace(microsecond=0).astimezone(timezone.utc)
+    return sec, Decimal(cutoff.microsecond).scaleb(-6)
 
 
 def close_panel(df: pd.DataFrame, field: str = "close") -> pd.DataFrame:

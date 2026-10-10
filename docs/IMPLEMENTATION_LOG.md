@@ -1765,3 +1765,60 @@ the workbench, and its result is in the next entry. No
 collector, scheduler, raw record, holding, ledger record, admission gate, source determination or ABSTAIN rule was
 changed, and the owner-flat-egp2 fee assumption is unchanged. Nothing was requested live and nothing was approved.
 Investment validation remains NOT VALIDATED.
+
+## 2026-10-10 — `bars_asof` instant comparison (lead: Claude Code on `claude-opus-5-5`)
+
+**Context.** DR-010 section 9a, finding 1: `bars_asof` compared offset-bearing ISO strings as text. An independent
+synthetic reproducer confirmed it on both clocks. Correction to the task example: `15:00+02:00` is 13:00Z, so
+exclusion at 12:00Z was correct. The failures are exclusion at 13:00Z and later, wrong inclusion of `10:00-03:00` at
+12:00Z, and `Z` against `+00:00`.
+
+**Isolation.** A peer session was finishing the uncommitted ML workbench in the owner's checkout. This repair was
+therefore made in a separate worktree (`AQR-EGX-barsasof`, branch `claude/bars-asof-instants` from `8206568`). The
+workbench's uncommitted work was not touched, staged or reset.
+
+**Repair.**
+- Each distinct stored time in the filtered window is parsed exactly. The eligible strings are passed back to SQL
+  (`json_each`), and `MAX(version)` is taken among them.
+- The parse accepts `Z` or `±HH:MM`, ASCII digits and any fractional precision, compared as a Decimal fraction. No
+  SQLite date conversion is used.
+- Naive or invalid stored times, and naive or DST-ambiguous cutoffs, raise `ValueError`.
+- `put_bars` refuses a naive `available_at`.
+
+**Lead review (Opus, same session; not an independent review).**
+- Points checked: precision, version selection, clock semantics, filters and output shape, and the `cutoff=None`
+  path.
+- One gap was found and repaired: `\d` matched non-ASCII digits, and the fractional part went to `Decimal`
+  unchecked. It now uses `re.ASCII`, with a regression that failed before.
+- Cutoff construction by caller:
+  - UTC: `decision_cutoff`, which serves the runner, continuous replay, regimes, the execution definition and the
+    pipeline replay; and `compute_snapshots`, which converts to UTC.
+  - Caller-supplied: `run_daily` uses `issued_at` (17:00 Cairo in the DEMO replay), and the API chart uses the
+    report's `issued_at`.
+  - `None`: the evidence, loop, coverage, CLI, UI helpers, ML workbench, demo-ledger seeding and every `sessions()`
+    call.
+- Stored times:
+  - `recorded_at` is always `utcnow()`, UTC.
+  - DEMO `available_at` is Africa/Cairo (`+03:00` in summer, `+02:00` in winter).
+  - CSV `available_at` keeps the source's offset.
+
+**Behaviour change (synthetic DEMO; `docs/evidence/bars_asof_instants_2026-10-10/`).**
+- Unchanged: every decision-cutoff read on both clocks (120), and the same-offset issue-time reads (60).
+- Changed:
+  - Snapshot-style UTC cutoffs now see the as-of session's 7 bars (before: 0).
+  - 70 of 80 DEMO feature snapshots now compute their features.
+  - 70 DEMO report cards lose 9 false coverage flags each.
+  - DEMO report IDs and numeric hashes are unchanged.
+
+**Model use.** The lead implemented and reviewed it. No Sonnet worker or Haiku scout was used: the change is one
+function at a point-in-time boundary.
+
+**Verification:**
+```
+pytest tests/invariants/test_bars_asof_instants.py -> on 8206568 src: 44 failed, 30 passed (controls); repaired: 74 passed
+pytest tests/invariants + unit marketdata/snapshots/ingest_demo/ingest_csv/api_app/ui_helpers -> 523 passed, 0 failed (1 pre-existing Starlette deprecation warning)
+pytest tests/unit/test_staging_pilot.py test_ui_app.py test_ui_plain.py test_ui_research_findings.py -> 131 passed
+compare_bars_asof.py (old src vs repaired src, identical synthetic DEMO copies) -> as described above
+```
+No collector, scheduler, raw record, holding, ledger record, fee assumption, admission gate or ABSTAIN rule was
+changed. Nothing was requested live. Investment validation remains NOT VALIDATED.
