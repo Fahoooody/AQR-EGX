@@ -18,7 +18,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, Generic, Literal, TypeVar
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr
 
 API_VERSION = "egx-api/1"
 Context = Literal["REPORT_SNAPSHOT", "STORED_HISTORY", "LIVE_RECORDS", "RESEARCH", "SYSTEM", "STAGING_DESCRIPTIVE",
@@ -361,6 +361,57 @@ class ActionResult(Model):
     ok: bool
     message: str
     effect: str
+
+
+# ------------------------------------------------------------------------------- research workbench (DR-010)
+class MLDatasetIn(Model):
+    """Build a DEMO workbench dataset from this home's own DEMO bars. Settings only: no path, file, code or upload."""
+    horizon: int = Field(5, ge=1, le=20, strict=True)       # strict: JSON true is not 1 (review finding 4)
+    holdout_fraction: float = Field(0.2, ge=0.1, le=0.4, strict=True)
+    data_end: date | None = Field(None, strict=True)
+
+
+class MLRunIn(Model):
+    """Run an approved model on a stored workbench dataset; ``params`` are checked against that model's catalogue entry
+    (unknown keys and out-of-bound values are refused)."""
+    dataset_id: str = Field(pattern=r"^mld_[0-9a-f]{20}$")
+    model_id: Literal["base_rate", "random_forest"]
+    params: dict[str, StrictInt | StrictStr] = Field(default_factory=dict, max_length=8)
+    n_folds: int = Field(4, ge=2, le=8, strict=True)
+    min_train_rows: int = Field(200, ge=50, le=5000, strict=True)
+    examine_holdout: StrictBool = False                       # a holdout look only on an explicit JSON true
+
+
+class MLActionResult(Model):
+    ok: bool
+    message: str
+    effect: str
+    dataset_id: str | None = None
+    run_id: str | None = None
+    status: str | None = None
+
+
+class MLWorkbench(Model):
+    pilot: str
+    available: bool
+    refusal: str | None
+    datasets: list[dict[str, Any]]            # workbench.MLDataset records plus their holdout look count
+    runs: list[dict[str, Any]]
+    catalogue: list[dict[str, Any]]
+    threshold: float
+    feature_definitions: list[dict[str, str]]
+    limitations: list[str]
+
+
+class MLRunDetail(Model):
+    run: dict[str, Any]
+    attempts: list[dict[str, Any]]
+    status: str
+    result: dict[str, Any] | None
+    dataset: dict[str, Any] | None
+    artifact_check: str | None = None         # "OK", or why the stored predictions no longer match their hash
+    holdout_looks: int
+    limitations: list[str]
 
 
 # ----------------------------------------------------------------------------------------------- research

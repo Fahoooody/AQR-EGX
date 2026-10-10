@@ -13,5 +13,6 @@ config/egxlab.toml
 # browser interface: dependencies and build output are reproducible from web/package-lock.json
 web/node_modules/
 web/dist/
+web/.vitest/
 # per-PC launcher choice of Python (see docs/APP.md)
 config/launcher.local.env

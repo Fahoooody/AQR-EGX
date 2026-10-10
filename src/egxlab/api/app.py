@@ -17,6 +17,7 @@ Nothing here places an order, starts a collection or calls a model.
 from __future__ import annotations
 
 import logging
+import re
 import secrets
 from datetime import date, datetime
 from decimal import Decimal
@@ -47,7 +48,10 @@ DIST = ROOT / "web" / "dist"
 MAX_BODY = 128_000
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
        "font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-WRITE_ACTIONS = ["record-fill", "record-cash", "record-correction", "approve-strategy", "save-layout"]
+WRITE_ACTIONS = ["record-fill", "record-cash", "record-correction", "approve-strategy", "save-layout", "ml-build-dataset",
+                 "ml-run"]
+ML_EFFECT = ("DEMO research record only: it feeds no report, strategy, gate, recommendation or order. Not investment "
+             "validation.")
 LIMIT_SHARES = Decimal(1_000_000_000)          # plausibility bounds for owner entries (not trading limits)
 LIMIT_PRICE = Decimal(10_000_000)
 LIMIT_AMOUNT = Decimal(10_000_000_000)
@@ -348,6 +352,64 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         return A.Envelope[A.Layout](meta=svc.meta("PREFERENCES"), data=A.Layout(name=name, layout=p.layout,
                                                                                saved_at=rec["saved_at"]))
 
+    # ---------------------------------------------------------------------- research workbench (DR-010, DEMO only)
+    def ml_overview(_: Request) -> A.Envelope[A.MLWorkbench]:
+        from egxlab.research.ml import workbench as W
+        with svc.store() as s:
+            data = W.overview(s, svc.mode)
+        return A.Envelope[A.MLWorkbench](meta=svc.meta("RESEARCH"), data=A.MLWorkbench(**data))
+
+    def ml_run_detail(request: Request) -> A.Envelope[A.MLRunDetail]:
+        from egxlab.research.ml import workbench as W
+        rid = request.path_params["run_id"]
+        if not re.fullmatch(r"mlr_[0-9a-f]{20}", rid):
+            raise NotFound("No such workbench run in this home.")
+        with svc.store() as s:
+            data = W.run_detail(s, rid, home=settings.home, mode=svc.mode)
+        if data is None:
+            raise NotFound("No such workbench run in this home.")
+        return A.Envelope[A.MLRunDetail](meta=svc.meta("RESEARCH"), data=A.MLRunDetail(**data))
+
+    def _ml(go: Callable[[Any], tuple[bool, str]], got: dict[str, Any]) -> A.Envelope[A.MLActionResult]:
+        from egxlab.research.ml import workbench as W
+        from egxlab.ui.actions import _with_writer
+        if settings.mode != "demo":                     # refused before the writer lock is taken
+            ok, msg = False, f"Refused: {W.PILOT_ONLY}"
+        else:
+            ok, msg = _with_writer(settings.db_path, go)
+        return A.Envelope[A.MLActionResult](meta=svc.meta("RESEARCH"), data=A.MLActionResult(
+            ok=ok, message=msg, effect=ML_EFFECT if ok else "", **got))
+
+    def ml_build_dataset(_: Request, p: A.MLDatasetIn) -> Any:
+        from egxlab.research.ml import workbench as W
+        got: dict[str, Any] = {}
+
+        def go(s: Any) -> tuple[bool, str]:
+            ds, new = W.build_dataset(s, settings.home, settings.mode, horizon=p.horizon,
+                                      holdout_fraction=p.holdout_fraction, data_end=p.data_end)
+            got["dataset_id"] = ds.dataset_id
+            what = (f"{ds.counts['labelled']} labelled rows of {ds.counts['securities']} DEMO securities, "
+                    f"{ds.first_session} to {ds.data_end}, holdout from {ds.holdout_start}")
+            return True, (f"Built dataset {ds.dataset_id}: {what}." if new else
+                          f"Already built (same data and settings): {ds.dataset_id}. Nothing was duplicated.")
+        return _ml(go, got)
+
+    def ml_run(_: Request, p: A.MLRunIn) -> Any:
+        from egxlab.research.ml import workbench as W
+        got: dict[str, Any] = {}
+
+        def go(s: Any) -> tuple[bool, str]:
+            spec, res, new = W.run(s, settings.home, settings.mode, dataset_id=p.dataset_id, model_id=p.model_id,
+                                   params=dict(p.params), n_folds=p.n_folds, min_train_rows=p.min_train_rows,
+                                   examine_holdout=p.examine_holdout)
+            got.update(run_id=spec.run_id, status=res.status)
+            if not new:
+                return True, f"Already completed (same inputs, settings and implementation): {spec.run_id}. Not recomputed."
+            if res.status == "FAILED":
+                return False, f"Run {spec.run_id} failed and was recorded as FAILED: {res.error}"
+            return True, f"Run {spec.run_id} completed ({res.summary.get('folds_evaluated', 0)} folds evaluated)."
+        return _ml(go, got)
+
     # ------------------------------------------------------------------------------------------ interface files
     def spa(request: Request) -> Response:
         index = dist / "index.html"
@@ -387,6 +449,10 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         R("/api/v1/actions/record-cash", write(A.CashIn, record_cash), methods=["POST"]),
         R("/api/v1/actions/record-correction", write(A.CorrectionIn, record_correction), methods=["POST"]),
         R("/api/v1/actions/approve-strategy", write(A.ApprovalIn, approve), methods=["POST"]),
+        R("/api/v1/ml", read(ml_overview)),
+        R("/api/v1/ml/runs/{run_id}", read(ml_run_detail)),
+        R("/api/v1/actions/ml-build-dataset", write(A.MLDatasetIn, ml_build_dataset), methods=["POST"]),
+        R("/api/v1/actions/ml-run", write(A.MLRunIn, ml_run), methods=["POST"]),
         R("/api/{rest:path}", lambda r: _err(404, "not_found", "No such API endpoint."), methods=["GET", "POST", "PUT", "DELETE"]),
     ]
     if (dist / "assets").is_dir():

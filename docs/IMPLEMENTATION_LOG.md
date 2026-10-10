@@ -1765,3 +1765,76 @@ the workbench, and its result is in the next entry. No
 collector, scheduler, raw record, holding, ledger record, admission gate, source determination or ABSTAIN rule was
 changed, and the owner-flat-egp2 fee assumption is unchanged. Nothing was requested live and nothing was approved.
 Investment validation remains NOT VALIDATED.
+
+## 2026-10-10 (latest): research workbench pilot, DR-010 (lead: Claude Code desktop, `claude-opus-5-5`; Sonnet workers and reviewer)
+
+Owner prompt sections 2-10 (same prompt as the previous entry), plus the owner's model-routing instruction of
+2026-10-10. That instruction arrived after a usage-limit interruption and is merged into `CLAUDE.md` ("Model routing")
+with a new `.claude/agents/egx-code-reviewer.md` (Sonnet).
+
+**Built (DEMO only; details in DR-010):**
+- `research/ml/dataset.py` (`ml-dataset/1`): causal session-window features; labels with end and availability times;
+  the tail is never a class; counted exclusions; a declared holdout; an immutable CSV with SHA-256.
+- `models.py` (`ml-models/1`): `base_rate` and `random_forest`; bounded strict parameters; seed; `n_jobs=1`; fixed
+  threshold; OOB diagnostic only.
+- `workbench.py` (`ml-run/1`):
+  - explicit purged folds: training needs both label and features known at the cutoff;
+  - research scores never use holdout outcomes, and holdout looks are counted;
+  - the baseline is scored on the same rows;
+  - attempts are COMPLETED or FAILED, and INTERRUPTED is derived;
+  - artifacts are write-once and re-hashed.
+- API: 2 reads and 2 strict write actions behind the existing protections; real mode refused before the writer lock.
+- Web: the "ML workbench" panel in the Research workspace.
+- Dependency: the optional extra `ml = ["scikit-learn>=1.9,<2"]`. `uv lock --offline` changed only metadata. The four
+  lock-pinned wheels (scikit-learn 1.9.1, joblib 1.6.0, threadpoolctl 3.7.0, cloudpickle 3.1.2) were installed
+  hash-checked with `--no-deps`. numpy 2.5.3 and scipy 1.18.1 are unchanged; `uv pip check` is clean.
+- Docs: DR-010, the reuse matrix, the macro import contract (documented, not implemented), the Backtrader comparison
+  plan (not run) and the licence section.
+
+**Reuse.** No LSE, TradingAgents or Backtrader code was copied or installed.
+- The catalogue idea and the corrected Random Forest labelling are our own code.
+- The LSE snapshot was hash-verified (23/23) and the TradingAgents and Backtrader snapshots too (20/20) before citing.
+
+**Independent review** (Sonnet, read-only; findings on leakage and statistics decided by the lead):
+- MEDIUM: the last session was dropped by a text timestamp comparison in `bars_asof`.
+- MEDIUM, leakage: training checked the label time only.
+- LOW:
+  - research scores used holdout outcomes;
+  - loose JSON types;
+  - a holdout fraction not bound to the dataset id;
+  - predictions not re-hashed.
+- All were repaired with regressions. The documented items are in DR-010 section 9a.
+- The shared `bars_asof` text comparison is offered to the owner as a separate task.
+
+**Model use** (effective models read from the subagent transcripts with `scripts/usage_report.py`; subagent output
+totals are stream-start records only, not final):
+
+| Worker | Requested | Effective | Messages | Cache writes | Cache reads |
+|---|---|---|---|---|---|
+| Panel, first attempt (stopped by the usage limit) | sonnet | claude-sonnet-5-5 | 17 | 171,212 | 1,816,147 |
+| Panel | sonnet | claude-sonnet-5-5 | 24 | 153,563 | 2,795,511 |
+| Docs | sonnet | claude-sonnet-5-5 | 32 | 154,018 | 4,450,529 |
+| Independent review | sonnet | claude-sonnet-5-5 | 29 | 150,076 | 3,791,228 |
+| Repair review (previous entry) | opus | claude-opus-5-5 | 31 | 342,241 | 3,829,635 |
+
+- The lead's own usage was not measured.
+- This session ran at "high" effort. The owner's medium-effort setting for Opus cannot be applied by the session
+  itself and must be changed in the app.
+- No saving is claimed.
+
+**Lessons recorded:**
+- The first workbench reversal run reported 17/17 "caught", but the copy lacked `fixtures/`, so every test errored. The
+  script now refuses to count catches when the unmutated copy fails.
+- A Sonnet docs worker misstated why cloudpickle is installed; the lead corrected it.
+
+**Verification (final tree):**
+```
+pytest tests/unit/test_ml_workbench.py tests/unit/test_api_ml.py -> 33 passed
+reversal_checks.py (ml_workbench_pilot) -> 22 of 22 caught; the unmutated copy passes (33)
+full backend suite (CPython 3.12.14, JUnit-recounted): 1190 collected, 1188 passed, 0 failed, 2 skipped (no arch; no symlink privilege)
+web: vitest run -> 17 files, 134 tests passed; npm run build (tsc --noEmit + vite build) -> pass
+browser demo check (scratch DEMO home, 127.0.0.1): panel loaded, dataset built, Random Forest run COMPLETED (4 folds), artifact check OK, no console errors
+```
+No collector, scheduler, raw record, holding, ledger, admission, source determination or ABSTAIN rule was changed, and
+the owner-flat-egp2 fee assumption is unchanged. No live request was made, and no LSE or Antigravity data was used.
+Investment validation remains NOT VALIDATED.
