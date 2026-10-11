@@ -1968,6 +1968,14 @@ Owner prompt: a bounded offline repair of D1, D5 and D6 from the WorkBuddy audit
 **Verification (final tree, run once):** the full backend suite, JUnit-recounted, collected 1369: 1367 passed,
 0 failed and 2 skipped (no `arch`; no symlink privilege).
 
+**Correction (2026-10-11, independent audit of `44f9134`, finding R3):** the "failed before" counts above and the READINESS
+line "each failed before its fix" overstated the evidence; the original wording is kept as history.
+- The 30 new tests pass and include defect regressions and controls.
+- Against `615c09a` the audit observed: 4 D1 controls already passed; 13 tests failed; 5 CLI import tests errored in fixture
+  setup; the 8-case banner module could not be collected because `banner_lines` did not exist (one collection error, not 8
+  assertion failures). The before-fix JUnit has 23 items, not a 30-test executed comparison.
+- The 1369 / 1367 full-suite figures are from the original `44f9134` run; the audit did not repeat them.
+
 **Out of scope and unresolved:**
 - **D3:** the research variant replay reads later revisions. It is the next financial milestone, together with D13.
 - **D13:** a purchase correction leaves the old dividend income.
@@ -1980,3 +1988,34 @@ Owner prompt: a bounded offline repair of D1, D5 and D6 from the WorkBuddy audit
   - the Streamlit/UI real-mode banners still say "certified".
 - No real home, holding, ledger, collector, scheduler, provider allowance, fee, admission or ABSTAIN rule was changed.
   Software tests are not investment validation (NOT VALIDATED).
+
+## 2026-10-11 (later): run-failure recording follow-up, R1-R3 of the independent audit of 44f9134 (lead: `claude-opus-5-5`; 1 Sonnet implementer)
+
+**Start:** `44f9134` (= origin). The Simple-view pilot was preserved and is not included. The audit folder was read-only.
+
+**Lead (Opus):** set the policy and reviewed the exact diff.
+- A run is finalized only at COMPLETE or PARTIAL. A failed retry keeps that status and detail.
+- An unfinished registered run is recorded FAILED even with a stored report; the detail carries `report_id` and a note.
+  The report itself is never changed.
+- Best-effort logging is separated from the database update. The original exception is re-raised with `egx_run_state`.
+- The scheduled-command wording now states the real outcome.
+
+**Implementer (Sonnet):** requested `sonnet`; the transcript reports `claude-sonnet-5-5`.
+- Code: `pipeline.run_daily` and `_record_failed_run`, and `cli.cmd_scheduled`.
+- Tests: `tests/invariants/test_d1_failure_state_residuals.py`, 12 items. On the previous code (the old `pipeline.py` and
+  `cli.py` swapped in temporarily): 8 failed and 4 controls passed.
+- R3 corrections: READINESS wording, plus a dated correction note in the 2026-10-11 entry above. Prior evidence and
+  the commit message of `44f9134` are unchanged.
+- The worker wrote the code before the tests and recorded the before-results by swapping the old sources back in.
+- Token use was not measured.
+
+**Verification (final diff, run once):** pytest on `tests/invariants`, `tests/unit/test_cli_import.py`,
+`tests/unit/test_report_render_banner.py` and `tests/unit/test_api_app.py` (JUnit): 587 collected, 587 passed,
+0 failed, 0 skipped. That includes the 12 new items and the 30 D1/D5/D6 tests. The full backend suite and the
+frontend checks were not rerun, because no frontend code changed.
+
+**Limits:**
+- If the database itself cannot be updated, the run can still show STARTED; this is reported as `not_recorded`.
+- No backup or checkpoint is taken after a failed scheduled run.
+- D3 and D13 remain the next financial milestone.
+- No real home, holding, ledger, collector, scheduler, budget, fee or gate was changed. NOT VALIDATED.

@@ -267,11 +267,18 @@ def cmd_scheduled(a):
         sys.exit(f"another writer is active, retry later: {e}")
     try:
         r = pipeline.run_daily(s, st)
-    except Exception as e:  # noqa: BLE001 - run_daily recorded the run FAILED (when it had started) and re-raised
+    except Exception as e:  # noqa: BLE001 - run_daily recorded the outcome (egx_run_state) and re-raised
         # Known limitation: no backup or checkpoint is taken after a failed run; the next scheduled run (a FAILED run is
         # restartable) takes them once the report completes.
-        sys.exit(f"daily run FAILED ({type(e).__name__}: {e}); a run that had started is recorded FAILED and can be retried; "
-                 "no backup or checkpoint was taken")
+        state = getattr(e, "egx_run_state", None) or {}
+        outcome = state.get("outcome")
+        run_note = {
+            "recorded_failed": "the run is recorded FAILED and can be retried",
+            "not_registered": "no run was registered, so nothing was recorded",
+            "finalized_kept": f"the run's earlier final status was kept ({state.get('reason')})",
+            "not_recorded": "the failure could not be recorded; the run may still show STARTED (a same-run retry recovers it)",
+        }.get(outcome, "the run state is unknown; the run may still show STARTED")
+        sys.exit(f"daily run FAILED ({type(e).__name__}: {e}); {run_note}; no backup or checkpoint was taken")
     finally:
         s.close()
     res = backup.snapshot(st.home, st.db_path.name, st.backups_dir, label="scheduled")

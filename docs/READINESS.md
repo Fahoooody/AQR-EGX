@@ -15,12 +15,26 @@
   - D6: exports no longer say "certified/imported data only"; the real-mode banner names the admitted origins, says REAL
     is not VERIFIED and gives the report's own coverage; "last verified" wording is "last available" in new reports;
     stored report text renders as stored. The Streamlit/UI banners still say "certified" (not changed here).
-  - Checks: 15 + 7 + 8 new regressions (each failed before its fix); full backend suite 1369 collected, 1367 passed,
-    0 failed, 2 skipped (no `arch`; no symlink privilege). Synthetic homes only.
+  - Checks: 30 new tests pass (15 + 7 + 8), including defect regressions and controls. Demonstrated before the fix
+    (independent audit of 44f9134 against 615c09a): 4 D1 controls already passed; 13 tests failed; 5 CLI import tests
+    errored in fixture setup; the 8-case banner module could not be collected because `banner_lines` did not exist (a
+    collection error, not 8 observed assertion failures). The full backend suite figures (1369 collected, 1367 passed,
+    0 failed, 2 skipped: no `arch`; no symlink privilege) belong to the original 44f9134 run and were not repeated by
+    the audit. Synthetic homes only.
   - **Unresolved, next financial milestone:** D3 (research variant replay reads later price revisions) and D13 (a
     corrected purchase leaves dividend income at the old quantity). D4: an unreadable writer lock is not deleted
     automatically (the audit's suggestion is rejected: unreadable is not proof of a dead writer). Same-session re-issue
     after a PARTIAL report still hits the pre-existing report/risk id conflict.
+  - **Follow-up, independent audit of `44f9134` (R1, R2):** a run counts as finalized only when its status is COMPLETE or
+    PARTIAL; a failed retry keeps that status and detail. An unfinished registered run is recorded FAILED even when its
+    report is already stored (first export failure): the detail names the `report_id`, says the failure came after the
+    report was stored, and the stored report is unchanged. Writing the traceback log is best effort and separate from the
+    database update: the detail claims a log only if it was written, otherwise `log_error`. The original exception is
+    re-raised with `egx_run_state` (recorded_failed / finalized_kept / not_recorded / not_registered), and `egxlab
+    scheduled` reports that outcome instead of always claiming FAILED was recorded. Limit: if the database itself cannot
+    be updated, the run can still show STARTED (stated as not_recorded; a same-run retry recovers it). Checks: 12 new
+    tests (8 failed on the previous code, 4 controls passed); invariant suite plus the D5/D6 unit and API tests: 587
+    passed, 0 failed, 0 skipped (JUnit). The full backend suite was not rerun.
 - **Software readiness, residual `bars_asof` repairs (2026-10-10, independent audit of `4c66e54`):**
   - F1: a stored offset with hours over 23 or minutes over 59 (`+00:60`, `+01:99`, `-00:60`) is refused with the
     field/value error instead of being normalized; valid non-hour offsets, calendar checks and stored fractions are kept.

@@ -123,32 +123,64 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
               knowledge: str = "recorded") -> RunResult:
     """``knowledge="available"`` (retrospective replay on the source-availability clock) is DEMO-only and labelled.
 
-    Run state: a registered run ends COMPLETE or PARTIAL. An unexpected ``Exception`` after the run is registered records it
-    FAILED (the error and the log file) and is re-raised; a FAILED run is restartable like a STARTED one, and the retry
-    sets the final status. An interrupt that is not an ``Exception`` (KeyboardInterrupt, SystemExit) records nothing: the
-    run stays STARTED and the same-run retry recovers it."""
+    Run state: a registered run ends COMPLETE or PARTIAL (finalized). An unexpected ``Exception`` after the run is registered
+    records an UNFINISHED run (STARTED or FAILED) as FAILED, even when its report is already stored (then the detail carries
+    the ``report_id`` and says the failure came after the report was stored; the report is never modified). A finalized run
+    keeps its status and detail. The original exception object is re-raised, with the recording outcome attached as
+    ``egx_run_state`` (``{"run_id", "outcome", "reason", "log_written"}``; outcome ``recorded_failed``, ``finalized_kept``,
+    ``not_recorded`` or ``not_registered``). Logging the traceback is best effort and independent of the database update;
+    neither can mask the original exception. A FAILED run is restartable like a STARTED one, and the retry sets the final
+    status. An interrupt that is not an ``Exception`` (KeyboardInterrupt, SystemExit) records nothing: the run stays STARTED
+    and the same-run retry recovers it."""
     started: list[str] = []
     try:
         return _run_daily(store, settings, started, as_of=as_of, issued_at=issued_at, mock=mock, force_new_run=force_new_run,
                           knowledge=knowledge)
-    except Exception as e:  # noqa: BLE001 - recorded, then re-raised unchanged
-        if started:
-            _record_failed_run(store, settings, started[0], e, traceback.format_exc())
+    except Exception as e:  # noqa: BLE001 - recorded, then the same exception object is re-raised
+        state = _record_failed_run(store, settings, started[0] if started else None, e, traceback.format_exc())
+        try:
+            e.egx_run_state = state     # type: ignore[attr-defined]
+        except Exception:  # noqa: BLE001 - an exception type that refuses attributes still propagates unchanged
+            pass
         raise
 
 
-def _record_failed_run(store: Store, settings: Settings, run_id: str, error: Exception, trace: str) -> None:
-    """FAILED with the error and the traceback in the run's log file. Never masks the original exception."""
+def _record_failed_run(store: Store, settings: Settings, run_id: str | None, error: Exception, trace: str) -> dict[str, Any]:
+    """Record a failure and report what happened; never raises. The traceback log (best effort) and the database update are
+    independent: a logging error does not skip the update, and a database error does not mask the original exception."""
+    if run_id is None:
+        return {"run_id": None, "outcome": "not_registered", "reason": "the failure happened before the run was registered",
+                "log_written": False}
+    log_error: str | None = None
     try:
         (Path(settings.home) / "logs").mkdir(parents=True, exist_ok=True)
         with (Path(settings.home) / "logs" / f"{run_id}.log").open("a", encoding="utf-8") as fh:
             fh.write(trace)
-        if store.query(DailyReport, where="json_extract(payload,'$.run_id')=?", params=(run_id,)):
-            return      # this run already stored its report: that report's status stands; the failed retry is in the log
+    except Exception as le:  # noqa: BLE001
+        log_error = f"{type(le).__name__}: {le}"
+    state = {"run_id": run_id, "log_written": log_error is None}
+    try:
+        row = store.run(run_id)
+        if row is not None and row["status"] in ("COMPLETE", "PARTIAL"):
+            return {**state, "outcome": "finalized_kept",
+                    "reason": f"the run was already finalized as {row['status']}; its status and detail are unchanged"}
+        detail: dict[str, Any] = {"error": f"{type(error).__name__}: {error}"}
+        if log_error is None:
+            detail["log"] = f"logs/{run_id}.log"
+        else:
+            detail["log"] = None
+            detail["log_error"] = log_error
+        reports = store.query(DailyReport, where="json_extract(payload,'$.run_id')=?", params=(run_id,))
+        if reports:
+            detail["report_id"] = reports[-1].report_id
+            detail["note"] = ("the failure happened after the report was stored (publication or finishing); "
+                              "the stored report is unchanged")
         with store.tx():
-            store.finish_run(run_id, "FAILED", {"error": f"{type(error).__name__}: {error}", "log": f"logs/{run_id}.log"})
-    except Exception:  # noqa: BLE001 - the run stays STARTED, which the same-run retry also recovers
-        pass
+            store.finish_run(run_id, "FAILED", detail)
+        return {**state, "outcome": "recorded_failed", "reason": "the run is recorded FAILED"}
+    except Exception as de:  # noqa: BLE001 - the run may still show STARTED, which the same-run retry also recovers
+        return {**state, "outcome": "not_recorded",
+                "reason": f"the failure could not be recorded in the database ({type(de).__name__}: {de})"}
 
 
 def _run_daily(store: Store, settings: Settings, started: list[str], *, as_of: date | None, issued_at: datetime | None,

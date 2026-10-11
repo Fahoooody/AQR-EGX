@@ -279,7 +279,10 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
      at the old quantity: atomic refusal first), as separately reviewable changes. Then writer-lock ownership and recovery
      (D4; never auto-delete an unreadable lock), the Simple-view pilot's build provenance (D2) and the scheduler launch
      path. Known limits: a failed scheduled run takes no backup that day; a same-session re-issue after a PARTIAL report
-     hits the pre-existing report/risk id conflict; the Streamlit/UI banners still say "certified".
+     hits the pre-existing report/risk id conflict; the Streamlit/UI banners still say "certified". Follow-up (audit of
+     `44f9134`, R1/R2): failure state is keyed on a finalized status (an export failure after the report is stored is
+     recorded FAILED with its `report_id`), logging is separate from the database update, and `egxlab scheduled` states
+     the real recording outcome; if the database itself cannot be updated the run can still show STARTED.
    - **Research workbench pilot (2026-10-10, DR-010): DEMO only.** Next, per DR-010 section 10: before any real-data run,
      define an eligible real dataset contract, an artifact/policy binding and prospective validation; until then real
      mode stays refused. The shared `marketdata.bars_asof` text timestamp comparison is repaired (item 000). Antigravity macro exports stay unintegrated (audit of `375bc15`, 13 residual
