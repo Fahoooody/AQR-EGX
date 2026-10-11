@@ -121,7 +121,38 @@ def _f(x: Any) -> float | None:
 def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, issued_at: datetime | None = None,
               mock: MockProvider | None = None, force_new_run: bool = False,
               knowledge: str = "recorded") -> RunResult:
-    """``knowledge="available"`` (retrospective replay on the source-availability clock) is DEMO-only and labelled."""
+    """``knowledge="available"`` (retrospective replay on the source-availability clock) is DEMO-only and labelled.
+
+    Run state: a registered run ends COMPLETE or PARTIAL. An unexpected ``Exception`` after the run is registered records it
+    FAILED (the error and the log file) and is re-raised; a FAILED run is restartable like a STARTED one, and the retry
+    sets the final status. An interrupt that is not an ``Exception`` (KeyboardInterrupt, SystemExit) records nothing: the
+    run stays STARTED and the same-run retry recovers it."""
+    started: list[str] = []
+    try:
+        return _run_daily(store, settings, started, as_of=as_of, issued_at=issued_at, mock=mock, force_new_run=force_new_run,
+                          knowledge=knowledge)
+    except Exception as e:  # noqa: BLE001 - recorded, then re-raised unchanged
+        if started:
+            _record_failed_run(store, settings, started[0], e, traceback.format_exc())
+        raise
+
+
+def _record_failed_run(store: Store, settings: Settings, run_id: str, error: Exception, trace: str) -> None:
+    """FAILED with the error and the traceback in the run's log file. Never masks the original exception."""
+    try:
+        (Path(settings.home) / "logs").mkdir(parents=True, exist_ok=True)
+        with (Path(settings.home) / "logs" / f"{run_id}.log").open("a", encoding="utf-8") as fh:
+            fh.write(trace)
+        if store.query(DailyReport, where="json_extract(payload,'$.run_id')=?", params=(run_id,)):
+            return      # this run already stored its report: that report's status stands; the failed retry is in the log
+        with store.tx():
+            store.finish_run(run_id, "FAILED", {"error": f"{type(error).__name__}: {error}", "log": f"logs/{run_id}.log"})
+    except Exception:  # noqa: BLE001 - the run stays STARTED, which the same-run retry also recovers
+        pass
+
+
+def _run_daily(store: Store, settings: Settings, started: list[str], *, as_of: date | None, issued_at: datetime | None,
+               mock: MockProvider | None, force_new_run: bool, knowledge: str) -> RunResult:
     mode = settings.mode
     if knowledge not in ("recorded", "available"):
         raise ValueError(knowledge)
@@ -150,6 +181,7 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
     issued_at = issued_at or (datetime.fromisoformat(existing["started_at"]) if existing else utcnow())
     with store.tx():
         store.start_run(run_id, "daily_report", as_of)
+    started.append(run_id)
     _test_pause_after_start()
 
     flags: list[str] = []
@@ -354,7 +386,17 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
     prices = {s: st["price"] for s, st in state.items() if st["price"] is not None}
     adv_sh = {s: float(vol_px[s].tail(20).fillna(0).mean()) if s in vol_px else 0.0 for s in secs}
     avail = None if book.unknown_settlement_out > 0 else book.available_cash
-    equity = book.equity(prices) if prices or not held else None
+    # A held security without a price makes the portfolio valuation unavailable (never 0, and no stale or invented price is
+    # substituted): holdings value and equity are None, the report is PARTIAL, and every proposal that needs the valuation is
+    # withheld. A held price that exists but is STALE is still used and flagged per security, as before.
+    unpriced = {sid: [x for x in state[sid]["flags"] if not x.startswith(("FEATURE:", "FEES_NOT_MODELED"))] or ["NO_PRICE"]
+                for sid in sorted(held) if sid not in prices}
+    unpriced_text = ", ".join(f"{sid} ({', '.join(why)})" for sid, why in unpriced.items())
+    if unpriced:
+        flags.append(f"VALUATION_UNAVAILABLE: no usable price for {unpriced_text}; holdings value and equity are not reported "
+                     "and no price is substituted")
+    withheld_flag = f"PROPOSAL_WITHHELD: portfolio valuation unavailable (no usable price for {', '.join(unpriced)})"
+    equity = None if unpriced else book.equity(prices)
 
     ctx_cache: dict[str, TradeContext] = {}
 
@@ -385,14 +427,18 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
         stop = None if paper is None else (paper["history_changed"] or paper["refused"] or paper["withheld"] or [None])[0]
         if stop:
             flags.append(f"PAPER_LANE_STOPPED: {stop}")
-        if paper is not None:
+        if paper is not None and unpriced:       # the definition marks the actual book: never on an unavailable valuation
+            flags.append(withheld_flag)
+        elif paper is not None:
             proposal = guarded("proposal", lambda: definition_proposal(
                 store, approval, paper, book, calendar, as_of, issued_at, origin, fee_model, rb, ctx_for,
                 "prop_" + content_hash([run_id, issued_at.isoformat()])[:20], ledger_events))
         if proposal:
             with store.tx():
                 store.put(proposal, id_field="proposal_id")
-    elif targets is not None and equity is not None:
+    elif targets is not None and unpriced:
+        flags.append(withheld_flag)
+    elif targets is not None:
         proposal = guarded("proposal", lambda: capped_equal_weight(
             SizingInput(equity=equity, available_cash=avail, prices=prices, held=held, adv_shares=adv_sh, targets=targets,
                         lot=lot, cost=cost), profile, as_of=as_of,
@@ -425,7 +471,7 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
             state[sec]["flags"].append(f"FEES_NOT_MODELED: {e}")
 
     def modeled_round_trip(sec: str, q: Decimal | None) -> dict[str, Any] | None:
-        """Buy then sell ``q`` shares at the last verified price as two single-execution orders under the fee profile."""
+        """Buy then sell ``q`` shares at the last available price as two single-execution orders under the fee profile."""
         px = prices.get(sec)
         if q is None or q <= 0 or px is None or px <= 0:
             return None
@@ -555,7 +601,8 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
                      "abstentions": n_abst, "quarantine_open": len(store.quarantined()), "ai_status": ai_status,
                      "confidence_basis": conf_detail, "flags": sorted(set(flags)), "stage_errors": stage_errors},
         "book": {"cash_settled": _f(book.cash_settled), "available_cash": _f(avail), "pending_net": _f(sum(book.pending_in.values(), Decimal(0)) - sum(book.pending_out.values(), Decimal(0))),
-                 "receivables": _f(book.receivables_total), "holdings_value": _f(book.market_value(prices)) if prices else None,
+                 "receivables": _f(book.receivables_total), "holdings_value": None if unpriced else (_f(book.market_value(prices)) if prices else None),
+                 **({"valuation_unavailable": list(unpriced)} if unpriced else {}),
                  "equity": _f(equity), "realized_pnl": _f(book.realized_pnl), "fees_total": _f(book.fees_total),
                  "positions": {k: _f(v) for k, v in held.items()}, "warnings": book.warnings + book.errors + book.unknowns,
                  "ledger_events": len(ledger_events), "chain_ok": chain_ok},
@@ -581,9 +628,10 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
     with store.tx():
         store.put(report, id_field="report_id")
     paths = write_report_files(settings, report)
-    status = "PARTIAL" if stage_errors else "COMPLETE"
+    status = "PARTIAL" if stage_errors or unpriced else "COMPLETE"
     with store.tx():
-        store.finish_run(run_id, status, {"report_id": report.report_id, "flags": sorted(set(flags)), "stage_errors": stage_errors})
+        store.finish_run(run_id, status, {"report_id": report.report_id, "flags": sorted(set(flags)), "stage_errors": stage_errors,
+                                          **({"valuation_unavailable": list(unpriced)} if unpriced else {})})
         u = body["ai_usage"]
         store.record_usage(run_id=run_id, role="all", provider=settings.ai.provider, model=settings.ai.model,
                            input_tokens=u["input_tokens"], output_tokens=u["output_tokens"], cost_usd=u["cost_usd"],
@@ -600,8 +648,11 @@ def _template_summary(b: dict[str, Any]) -> str:
     strat = (b["strategy"] or (f"none in use (the approved {ref['strategy_version']} is refused by the daily lane: "
                                f"{ref['reasons'][0].split(':', 1)[0]})" if ref else
                                "no approved strategy (baseline forecasts only)"))
-    return (f"Session {b['as_of_session']} ({b['mode']} mode), strategy: {strat}. " + "; ".join(parts) +
-            f". {b['coverage']['abstentions']} abstentions; {b['coverage']['stale']} stale prices.")
+    out = (f"Session {b['as_of_session']} ({b['mode']} mode), strategy: {strat}. " + "; ".join(parts) +
+           f". {b['coverage']['abstentions']} abstentions; {b['coverage']['stale']} stale prices.")
+    if b["book"].get("valuation_unavailable"):
+        out += f" Portfolio valuation unavailable: no usable price for {', '.join(b['book']['valuation_unavailable'])}."
+    return out
 
 
 def _ai_usage(store: Store, budget: RunBudget, run_id: str) -> dict[str, Any]:

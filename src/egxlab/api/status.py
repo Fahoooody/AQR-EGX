@@ -78,9 +78,12 @@ def _run_status(status: str, d: dict[str, Any]) -> tuple[str, str]:
     if st == "COMPLETE" and not d.get("stage_errors"):
         return "COMPLETE", "Completed"
     if st == "PARTIAL" or (st == "COMPLETE" and d.get("stage_errors")):
-        return "PARTIAL", f"Partial: {len(d.get('stage_errors') or [])} stage(s) failed"
+        n, vu = len(d.get("stage_errors") or []), d.get("valuation_unavailable") or []
+        why = ([f"{n} stage(s) failed"] if n or not vu else []) + (
+            [f"portfolio valuation unavailable ({len(vu)} held without a price)"] if vu else [])
+        return "PARTIAL", "Partial: " + "; ".join(why)
     if st in ("FAILED", "ERROR"):
-        return "FAILED", "Failed"
+        return "FAILED", "Failed" + (f": {d['error']}" if d.get("error") else "")
     if st == "STARTED":
         return "STARTED", "Started, not recorded as finished (running or interrupted)"
     return "OTHER", st.capitalize() or "Unknown"

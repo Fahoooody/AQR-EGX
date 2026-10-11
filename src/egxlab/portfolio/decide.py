@@ -111,7 +111,7 @@ def exit_conditions(held: bool, f: C.ForecastDistribution | None, strategy_label
                    f"predictive interval for {f.horizon_sessions} sessions issued {f.anchor_session.isoformat()} ({f.model_id})")
     if strategy_label:
         out.append(f"Sell if the security leaves the {strategy_label} target at the next rebalance")
-    out.append(f"Reevaluate if the latest verified price is older than {stale_after} session(s)")
+    out.append(f"Reevaluate if the latest available price is older than {stale_after} session(s)")
     out.append(f"Reduce if estimated exit time exceeds {profile.max_days_to_exit} sessions at {profile.max_participation_adv} of ADV")
     for e in events:
         out.append(f"Reevaluate on event: {e}")
@@ -121,9 +121,9 @@ def exit_conditions(held: bool, f: C.ForecastDistribution | None, strategy_label
 # ------------------------------------------------------------------ sizing
 @dataclass
 class SizingInput:
-    equity: Decimal                         # holdings at last verified close + settled cash + receivables
+    equity: Decimal                         # holdings at last available close + settled cash + receivables
     available_cash: Decimal | None          # settled, unencumbered cash (None = unknown)
-    prices: dict[str, Decimal]              # last verified close
+    prices: dict[str, Decimal]              # last available close
     held: dict[str, Decimal]
     adv_shares: dict[str, float]
     targets: list[str]                      # ranked strategy selection, best first
@@ -157,7 +157,7 @@ def capped_equal_weight(inp: SizingInput, profile: C.RiskProfile, *, as_of: date
         px = inp.prices.get(sec)
         cur = inp.held.get(sec, Decimal(0))
         if px is None or px <= 0:
-            blocked.append(f"{sec}: no verified price")
+            blocked.append(f"{sec}: no usable price")
             continue
         tgt = inp.lot(sec, (investable * w / px).quantize(Decimal(1), rounding=ROUND_DOWN))
         delta = tgt - cur

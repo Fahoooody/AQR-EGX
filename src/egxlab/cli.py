@@ -72,12 +72,13 @@ def cmd_daily(a):
 
 def cmd_import(a):
     from egxlab.ingest.csv_import import import_csv
-    from egxlab.ops.entry import _append_once
+    from egxlab.ops.entry import append_imported_event
 
     st = _settings(a)
     s = _store(st)
     try:
-        rep = import_csv(s, a.path, a.kind, ledger_sink=lambda ev: _append_once(s, ev))
+        # ledger rows go through the owner-entry boundary (rebuild check, mode scope, hash-chained writer, one transaction)
+        rep = import_csv(s, a.path, a.kind, ledger_sink=lambda ev: append_imported_event(s, ev, st.mode))
         print(rep if isinstance(rep, str) else json.dumps(getattr(rep, "as_dict", lambda: rep.__dict__)(), indent=2, default=str))
     finally:
         s.close()
@@ -266,6 +267,11 @@ def cmd_scheduled(a):
         sys.exit(f"another writer is active, retry later: {e}")
     try:
         r = pipeline.run_daily(s, st)
+    except Exception as e:  # noqa: BLE001 - run_daily recorded the run FAILED (when it had started) and re-raised
+        # Known limitation: no backup or checkpoint is taken after a failed run; the next scheduled run (a FAILED run is
+        # restartable) takes them once the report completes.
+        sys.exit(f"daily run FAILED ({type(e).__name__}: {e}); a run that had started is recorded FAILED and can be retried; "
+                 "no backup or checkpoint was taken")
     finally:
         s.close()
     res = backup.snapshot(st.home, st.db_path.name, st.backups_dir, label="scheduled")

@@ -1934,3 +1934,49 @@ suite covers their callers.
 - Synthetic fixtures only: nothing here says anything about real records.
 - No holdings, ledgers, collectors, schedules, budgets, fees, admission or ABSTAIN rules were changed.
 - Investment validation remains NOT VALIDATED.
+
+## 2026-10-11: audit repairs D1, D5, D6 (lead: `claude-opus-5-5`; 1 Sonnet implementer)
+
+Owner prompt: a bounded offline repair of D1, D5 and D6 from the WorkBuddy audit of `615c09a`, as reviewed by Codex.
+- **Start:** `615c09a` (= origin). The authorized Simple-view pilot (9 modified files plus `web/src/simple/`) was
+  preserved untouched and is not part of this commit.
+- **Audit folders:** read-only.
+
+**Lead (Opus):** diagnosed D1 and chose the failure policy.
+- A held security without a price makes the valuation unavailable; nothing is substituted. The report is PARTIAL and
+  every owner proposal is withheld. The paper accounts keep their own books.
+- An unexpected Exception records the run FAILED and is re-raised. An interrupt leaves it STARTED.
+- **Review outcome:** two changes.
+  - A failed retry never relabels a run whose report is already stored: guard plus regression; the regression fails
+    without the guard in a scratch copy.
+  - Stored exit text renders as stored: the render-time rewrite of old wording was removed.
+- **Accepted, from the worker's flagged choices:**
+  - a stale held price stays in the valuation, flagged per security;
+  - PAPER-lane and out-of-scope-origin rows are refused in owner CSV import.
+
+**Implementer:** one Sonnet worker. Requested `sonnet`; the transcript reports `claude-sonnet-5-5`.
+- Code: the `pipeline.run_daily` failure recording and valuation handling, `ops.entry.append_imported_event`, the
+  `csv_import` sink, `cli.cmd_import` and `cli.cmd_scheduled`, `report.render.banner_lines`, and wording in
+  `portfolio/decide.py` and `api/status.py`.
+- Docs: `docs/schemas/csv_import.md`.
+- Tests:
+  - `tests/invariants/test_d1_missing_held_price.py`: 15 (10 of the worker's 14 failed before);
+  - `tests/unit/test_cli_import.py`: 7 (all failed or errored before);
+  - `tests/unit/test_report_render_banner.py`: 8 (5 failed before).
+- Token use was not measured; no saving is claimed.
+
+**Verification (final tree, run once):** the full backend suite, JUnit-recounted, collected 1369: 1367 passed,
+0 failed and 2 skipped (no `arch`; no symlink privilege).
+
+**Out of scope and unresolved:**
+- **D3:** the research variant replay reads later revisions. It is the next financial milestone, together with D13.
+- **D13:** a purchase correction leaves the old dividend income.
+- **D4:** auto-deleting unreadable locks is rejected.
+- **D2:** the pilot's build provenance.
+- **The scheduler:** not registered.
+- **Known limits:**
+  - a failed scheduled run takes no backup or checkpoint that day;
+  - a same-session re-issue after a PARTIAL report hits the pre-existing report/risk id conflict;
+  - the Streamlit/UI real-mode banners still say "certified".
+- No real home, holding, ledger, collector, scheduler, provider allowance, fee, admission or ABSTAIN rule was changed.
+  Software tests are not investment validation (NOT VALIDATED).

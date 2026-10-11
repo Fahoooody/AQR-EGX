@@ -272,6 +272,14 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
        validation and an exact UTC-first cutoff split. Old `/1` evaluations are refused for deployment and need a
        re-run. Other time helpers were not changed. Evidence: `docs/evidence/bars_asof_residuals_2026-10-10/`.
 00. **Validation controls follow-ups (2026-10-08; updated 2026-10-09 after the repairs of the audit of `df22f11`).**
+   - **Audit repairs D1, D5, D6 (2026-10-11):** a held security without a price gives a PARTIAL report (valuation
+     unavailable, owner proposals withheld); unexpected run failures are recorded FAILED; `egxlab import` works through the
+     owner-entry boundary; exports no longer claim certified data. **Next financial milestone: D3** (research variant
+     replay must use decision, fill and valuation clocks) **and D13** (a purchase correction must not leave dividend income
+     at the old quantity: atomic refusal first), as separately reviewable changes. Then writer-lock ownership and recovery
+     (D4; never auto-delete an unreadable lock), the Simple-view pilot's build provenance (D2) and the scheduler launch
+     path. Known limits: a failed scheduled run takes no backup that day; a same-session re-issue after a PARTIAL report
+     hits the pre-existing report/risk id conflict; the Streamlit/UI banners still say "certified".
    - **Research workbench pilot (2026-10-10, DR-010): DEMO only.** Next, per DR-010 section 10: before any real-data run,
      define an eligible real dataset contract, an artifact/policy binding and prospective validation; until then real
      mode stays refused. The shared `marketdata.bars_asof` text timestamp comparison is repaired (item 000). Antigravity macro exports stay unintegrated (audit of `375bc15`, 13 residual

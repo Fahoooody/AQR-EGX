@@ -9,9 +9,26 @@ import html
 from typing import Any
 
 
-def _fmt(v: Any, kind: str = "num") -> str:
+DEMO_BANNER = "DEMO — fictional fixture securities and assumed rules; not real evidence"
+
+
+def banner_lines(r: dict[str, Any]) -> list[str]:
+    """The assurance statement of an export, derived from the stored report. The demo banner is fixed. A real-mode report
+    names the origins its mode admits, says that REAL is not VERIFIED, and states its own price coverage (fresh, stale, no
+    price) so the banner never claims more than the report shows."""
+    if r["mode"] == "demo":
+        return [f"**{DEMO_BANNER}**"]
+    cov = r.get("coverage") or {}
+    of = f" of {cov['universe']}" if cov.get("universe") is not None else ""
+    return ["**REAL MODE — this mode admits records of origin REAL and MANUAL (owner-imported or owner-entered). "
+            "REAL does not mean VERIFIED: prices and records are used as stored and are not necessarily verified.**",
+            f"Coverage of this report: priced fresh {cov.get('fresh', '—')}, stale {cov.get('stale', '—')}, "
+            f"no price {cov.get('no_price', '—')}{of}."]
+
+
+def _fmt(v: Any, kind: str = "num", missing: str = "—") -> str:
     if v is None:
-        return "—"
+        return missing
     if kind == "pct":
         return f"{float(v):+.2%}".replace("-", "−")
     if kind == "px":
@@ -23,9 +40,9 @@ def _fmt(v: Any, kind: str = "num") -> str:
 
 def to_markdown(r: dict[str, Any]) -> str:
     L: list[str] = []
-    banner = "DEMO — fictional fixture securities and assumed rules; not real evidence" if r["mode"] == "demo" else "REAL MODE — certified/imported data only"
-    L += [f"# EGX Quant Lab daily report — {r['as_of_session']}", "", f"> **{banner}**", "",
-          f"Issued {r['issued_at']} · run `{r['run_id']}` · profile {r['profile']['id']} v{r['profile']['version']} · "
+    L += [f"# EGX Quant Lab daily report — {r['as_of_session']}", ""]
+    L += [f"> {line}" for line in banner_lines(r)]
+    L += ["", f"Issued {r['issued_at']} · run `{r['run_id']}` · profile {r['profile']['id']} v{r['profile']['version']} · "
           f"strategy: {r['strategy'] or 'none approved (baseline forecasts only)'}", ""]
     ref = r.get("strategy_refused")
     if ref:
@@ -46,7 +63,8 @@ def to_markdown(r: dict[str, Any]) -> str:
     b = r["book"]
     L += [f"- Settled cash: {_fmt(b['cash_settled'], 'px')} EGP · available to buy: {_fmt(b['available_cash'], 'px')} · "
           f"pending settlement: {_fmt(b['pending_net'], 'px')} · dividend receivables: {_fmt(b['receivables'], 'px')}",
-          f"- Holdings value at last verified closes: {_fmt(b['holdings_value'], 'px')} · equity: {_fmt(b['equity'], 'px')}", ""]
+          f"- Holdings value (last available closes): {_fmt(b['holdings_value'], 'px', 'unavailable')} · "
+          f"equity: {_fmt(b['equity'], 'px', 'unavailable')}", ""]
     for w in b.get("warnings", []):
         L.append(f"- ⚠ {w}")
     L += ["", "## Recommendations", "",
@@ -55,7 +73,7 @@ def to_markdown(r: dict[str, Any]) -> str:
     for c in r["cards"]:
         fp = c["forecasts"].get(str(r["primary_horizon"])) or {}
         interval = (f"{_fmt(fp.get('q05'), 'px')} – {_fmt(fp.get('q95'), 'px')}" if fp.get("q05") is not None else "not supported")
-        L.append(f"| {c['ticker']} {c.get('name_en') or ''} | {_fmt(c['price'], 'px')} ({c['price_session'] or '—'}{', STALE' if c['stale'] else ''}) | "
+        L.append(f"| {c['ticker']} {c.get('name_en') or ''} | {_fmt(c['price'], 'px', 'no price')} ({c['price_session'] or '—'}{', STALE' if c['stale'] else ''}) | "
                  f"{_fmt(c['held_shares'], 'qty')} | **{c['action']}** | {c['reason']} | {_fmt(fp.get('q50'), 'px')} | {interval} | "
                  f"{_fmt(c['net_opportunity'], 'pct')} | {c['risk']['level']} | {c['confidence']} |")
     L += ["", "q05–q95 is a central 90% *predictive* interval for the future quoted close, not a min/max or a confidence "
@@ -80,7 +98,7 @@ def to_markdown(r: dict[str, Any]) -> str:
         L.append(f"- Risk {rk['level']}: vol {_fmt(rk['volatility_ann'], 'pct')} ann., 20-session q05 return {_fmt(rk['downside_q05_20d'], 'pct')}, "
                  f"exit days {_fmt(rk['days_to_exit'], 'num') if rk['days_to_exit'] is None else round(rk['days_to_exit'], 1)}; vetoes: {', '.join(rk['vetoes']) or 'none'}")
         for e in c.get("exit_conditions", []):
-            L.append(f"- Exit/reevaluation: {e}")
+            L.append(f"- Exit/reevaluation: {e}")      # stored text, as stored (older reports keep their own wording)
         for n in c.get("news", []):
             srcs = ", ".join(s.get("url") or s.get("source") for s in n.get("sources", []))
             L.append(f"- News ({n.get('direction')}, {n.get('uncertainty')} uncertainty): {n.get('fact')} — mechanism: {n.get('mechanism')}; "

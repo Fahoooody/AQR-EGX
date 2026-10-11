@@ -253,6 +253,43 @@ def _submit(store: Store, kind: str, account_id: str, submission_id: str, new: l
     return primary.event_id, True, cash_flags
 
 
+def _imported_values(ev: C.LedgerEvent) -> dict[str, object]:
+    """What an imported event asserts (generated values excluded): the owner-entry values plus currency and origin."""
+    return {**semantic(ev), "currency": ev.currency, "origin": ev.origin.value}
+
+
+def append_imported_event(store: Store, ev: C.LedgerEvent, mode: Mode) -> bool:
+    """The ledger sink of the CSV import route (``egxlab import --kind ledger``): one event of a file, through the same
+    boundary as an owner entry. Returns True when the event was newly written and False when the same event (same id, same
+    values; ``recorded_at`` is generated at each read and ignored) is already recorded, so re-importing a file appends
+    nothing. Raises ``EntryRefused`` (a ``ValueError``; the importer quarantines the row) when the id exists with different
+    content ("record a correction instead"), when the origin is not one this home's daily report reads
+    (``_scope``: demo reads DEMO/FIXTURE/MANUAL, real reads REAL/MANUAL), when the lane is not ACTUAL (paper accounts are
+    written by the daily run) or when the account's effective ledger, rebuilt exactly as the report rebuilds it, would no
+    longer rebuild with this event (an oversell, a sale before its purchase, a correction of an unknown or corrected entry).
+    Under one store transaction with the hash-chained writer; a refused event leaves nothing behind."""
+    if ev.lane != C.Lane.ACTUAL:
+        raise EntryRefused(f"{ev.event_id}: owner imports record the ACTUAL lane only (lane {ev.lane.value})")
+    if ev.origin not in _scope(mode)[0]:
+        raise EntryRefused(f"{ev.event_id}: origin {ev.origin.value} is not read by a {mode} home's daily report "
+                           f"(it reads {', '.join(sorted(o.value for o in _scope(mode)[0]))})")
+    with store.tx() as conn:
+        row = conn.execute("SELECT payload FROM ledger_events WHERE event_id=?", (ev.event_id,)).fetchone()
+        if row is not None:
+            if _imported_values(C.LedgerEvent.model_validate_json(row[0])) == _imported_values(ev):
+                return False
+            raise EntryRefused(f"ledger event {ev.event_id} already exists with different content; nothing was written. "
+                               "Record a correction instead")
+        if ev.event_type == C.LedgerEventType.CORRECTION:
+            problem = correction_target_check(ev.account_id, ev.reference_id or "", mode)(store)
+            if problem:
+                raise EntryRefused(f"{ev.event_id}: {problem}")
+        problem, _ = ledger_problem(store, ev.account_id, mode, [ev])
+        if problem:
+            raise EntryRefused(f"{ev.event_id}: {problem}")
+        return LedgerWriter(store)._append(conn, ev)
+
+
 def _fill_event(eid: str, account_id: str, side: str, security_id: str, trade_date: date, quantity: Decimal,
                 price: Decimal, fees: Decimal, settlement_date: date | None, note: str, origin: C.Origin) -> C.LedgerEvent:
     t = C.LedgerEventType.BUY_FILL if side == "BUY" else C.LedgerEventType.SELL_FILL
@@ -332,5 +369,5 @@ def record_correction(store: Store, *, account_id: str, corrects_event_id: str, 
     return eid, created
 
 
-__all__ = ["record_fill", "record_fill_ex", "record_cash", "record_correction", "Replacement", "OwnerSubmission",
+__all__ = ["append_imported_event", "record_fill", "record_fill_ex", "record_cash", "record_correction", "Replacement", "OwnerSubmission",
            "SubmissionReused", "EntryRefused", "ledger_problem", "semantic", "correction_target_check"]

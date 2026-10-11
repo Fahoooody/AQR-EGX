@@ -254,7 +254,8 @@ def import_csv(store: Store, path: str | Path, kind: str | None = None, *,
                ledger_sink: Callable[[C.LedgerEvent], bool] | None = None) -> ImportReport:
     """Import one CSV file. ``kind`` defaults to the provenance ``dataset`` field.
 
-    ``ledger_sink(event) -> bool`` writes a validated owner ledger event (True = newly written);
+    ``ledger_sink(event) -> bool`` writes a validated owner ledger event (True = newly written, False = the identical event is
+    already recorded; it raises ``ValueError`` to refuse the row, which is quarantined, e.g. an event id reused with other content);
     it is required for ``kind='ledger'`` because the hash-chained ledger writer lives outside this module.
     """
     path = Path(path)
@@ -480,10 +481,6 @@ def _imp_rules(ctx: _Ctx, rows: list[tuple[int, dict[str, str]]]) -> None:
 
 
 # ------------------------------------------------------------------------- ledger
-def _ledger_exists(store: Store, event_id: str) -> bool:
-    return store.conn.execute("SELECT 1 FROM ledger_events WHERE event_id=?", (event_id,)).fetchone() is not None
-
-
 def _imp_ledger(ctx: _Ctx, rows: list[tuple[int, dict[str, str]]], sink: Callable[[C.LedgerEvent], bool] | None) -> None:
     assert sink is not None
     fmt = ctx.prov.date_format
@@ -508,9 +505,8 @@ def _imp_ledger(ctx: _Ctx, rows: list[tuple[int, dict[str, str]]], sink: Callabl
                 settlement_date=_date(r.get("settlement_date"), "settlement_date", fmt, required=False),
                 reference_id=r.get("reference_id") or None, note=r.get("note") or None, origin=ctx.prov.origin)
             _check_unit(r)
-            if _ledger_exists(ctx.store, ev.event_id):
-                ctx.rep.bump("unchanged")
-                continue
+            # the sink decides duplicates: an identical event already recorded is "unchanged"; the same id with different
+            # content raises and the row is quarantined (it is never skipped silently)
             ctx.rep.bump("inserted" if sink(ev) else "unchanged")
         except (_RowError, ValueError, IdempotencyConflict) as e:
             ctx.quarantine("ledger_event", _msg(e), n, r)
