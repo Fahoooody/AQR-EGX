@@ -272,6 +272,10 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
        validation and an exact UTC-first cutoff split. Old `/1` evaluations are refused for deployment and need a
        re-run. Other time helpers were not changed. Evidence: `docs/evidence/bars_asof_residuals_2026-10-10/`.
 00. **Validation controls follow-ups (2026-10-08; updated 2026-10-09 after the repairs of the audit of `df22f11`).**
+   - **D13 (2026-10-11):** an owner entry (correction or backdated fill, owner API or CSV) that would leave a recorded
+     dividend entitlement stale is refused atomically (`CORRECTION_CONFLICTS_WITH_RECORDED_ENTITLEMENT`);
+     `ops.entry.entitlement_inconsistencies` reports histories that are already inconsistent. Append-only restatement is
+     not implemented. Split/bonus adjustments are not gated (applied to the holding at that time). D3 is next.
    - **Audit repairs D1, D5, D6 (2026-10-11):** a held security without a price gives a PARTIAL report (valuation
      unavailable, owner proposals withheld); unexpected run failures are recorded FAILED; `egxlab import` works through the
      owner-entry boundary; exports no longer claim certified data. **Next financial milestone: D3** (research variant

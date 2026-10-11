@@ -22,6 +22,11 @@ than is held on that date, cancelling a purchase that a later sale relies on, ..
 event or submission record is left behind. A correction that needs a replacement can carry it: both are validated and
 appended atomically. Nothing is invented and no other event is removed. If the recorded history is already inconsistent,
 an entry is accepted only when it resolves the inconsistency; otherwise the owner is told which records are missing.
+**Recorded entitlements are not restated (D13).** A derived dividend entitlement is written once with the holding at its
+ex-date open and a fixed amount, and is never re-derived. An entry (a correction or a backdated fill) that makes that holding
+differ from the recorded quantity is refused (``CORRECTION_CONFLICTS_WITH_RECORDED_ENTITLEMENT``, nothing written); a
+mismatch that already exists and is unchanged does not block, and ``entitlement_inconsistencies`` reports it. Recorded share
+adjustments (split/bonus) are not gated: the book applies them to the holding at that time, so a correction flows through.
 Cash shortfalls are reported with the entry (the book flags them) but do not block it: deposits are often recorded late.
 """
 from __future__ import annotations
@@ -36,7 +41,8 @@ from pydantic import Field
 from egxlab import contracts as C
 from egxlab.contracts import content_hash, utcnow
 from egxlab.db.store import Store
-from egxlab.ledger.book import BookError, derive_corporate_action_events, rebuild
+from egxlab.ledger.book import (CA_TYPES, BookError, _shares_at_open, derive_corporate_action_events, excluded_by_corrections,
+                               rebuild)
 from egxlab.ledger.writer import LedgerWriter, events
 
 Mode = Literal["demo", "real"]
@@ -122,21 +128,84 @@ def account_events(store: Store, account_id: str, mode: Mode) -> list[C.LedgerEv
     return [e for e in events(store, C.Lane.ACTUAL, account_id) if e.origin in ev_origins]
 
 
-def _book(store: Store, account_id: str, mode: Mode, evs: list[C.LedgerEvent]):
+def _effective(store: Store, account_id: str, mode: Mode, evs: list[C.LedgerEvent]) -> list[C.LedgerEvent]:
+    """``evs`` plus the corporate-action events the daily report would derive for them (recorded ones are not re-derived)."""
     _, ca_origins, all_actions = _scope(mode)
     actions = [a for a in store.query(C.CorporateAction) if a.origin in ca_origins]
     auto = [a for a in actions if all_actions or a.verification == C.Verification.VERIFIED]
-    derived = derive_corporate_action_events(auto, evs, C.Lane.ACTUAL, account_id, allow_origins=ca_origins,
-                                             recorded_at=utcnow())
-    as_of = max([date.today(), *(e.event_date for e in evs)])
-    return rebuild(evs + derived, as_of)
+    return evs + derive_corporate_action_events(auto, evs, C.Lane.ACTUAL, account_id, allow_origins=ca_origins,
+                                                recorded_at=utcnow())
+
+
+def _rebuild(effective: list[C.LedgerEvent], evs: list[C.LedgerEvent]):
+    return rebuild(effective, max([date.today(), *(e.event_date for e in evs)]))
+
+
+def _book(store: Store, account_id: str, mode: Mode, evs: list[C.LedgerEvent]):
+    return _rebuild(_effective(store, account_id, mode, evs), evs)
+
+
+# ------------------------------------------------------------------------------------------------ recorded entitlements
+# Only dividend entitlements are gated: their recorded amount is fixed at the recorded quantity, so a changed holding
+# leaves stale income. A recorded share adjustment (split/bonus) is applied to the holding at that time (``_adjust``
+# multiplies the current holding by the factor), so a correction before it already flows into the post-adjustment share
+# count; refusing it would block a correct entry (lead review, D13).
+_RECORDED_CA_TYPES = (C.LedgerEventType.DIVIDEND_ENTITLEMENT,)
+CONFLICT = "CORRECTION_CONFLICTS_WITH_RECORDED_ENTITLEMENT"
+
+
+def _qty(v: Decimal) -> str:
+    return format(v.normalize(), "f")
+
+
+def _stale_entitlements(effective: list[C.LedgerEvent], recorded: set[str]) -> dict[str, tuple[C.LedgerEvent, Decimal]]:
+    """Recorded derived corporate-action events whose ``quantity`` no longer equals the holding at their ex-date open in
+    ``effective`` (event id -> (event, that holding)). The holding is computed exactly as the derivation computes it
+    (``_shares_at_open``: corrections applied, the event itself and same-day events derived after it left out). Events the
+    report would derive afresh (not in ``recorded``) are consistent by construction and skipped."""
+    excluded = excluded_by_corrections(effective)
+    out: dict[str, tuple[C.LedgerEvent, Decimal]] = {}
+    for ev in effective:
+        if (ev.event_id not in recorded or ev.event_id in excluded or ev.event_type not in _RECORDED_CA_TYPES
+                or not (ev.entered_by == "system:corporate_actions" or ev.event_id.startswith("ca:"))
+                or ev.security_id is None or ev.quantity is None):
+            continue
+        before_it = [e for e in effective if e is not ev and not (e.event_type in CA_TYPES and e.event_date == ev.event_date
+                                                                    and (e.reference_id or "") > (ev.reference_id or ""))]
+        held = _shares_at_open(before_it, ev.security_id, ev.event_date)
+        if held != ev.quantity:
+            out[ev.event_id] = (ev, held)
+    return out
+
+
+def _stale_text(ev: C.LedgerEvent, held: Decimal) -> str:
+    return (f"{ev.event_id} was recorded on {_qty(ev.quantity)} shares at ex-date {ev.event_date.isoformat()}; the effective "
+            f"history holds {_qty(held)} there")
+
+
+def entitlement_inconsistencies(store: Store, account_id: str, mode: Mode) -> list[str]:
+    """Recorded derived entitlements / share adjustments whose recorded quantity differs from the holding at their ex-date in
+    the account's current history (for example a correction accepted before D13). Reports only: nothing is restated,
+    deleted or guessed."""
+    base = account_events(store, account_id, mode)
+    try:
+        stale = _stale_entitlements(_effective(store, account_id, mode, base), {e.event_id for e in base})
+    except BookError as e:
+        return [f"the recorded history does not rebuild ({e}); recorded entitlements cannot be checked"]
+    return [_stale_text(ev, held) for ev, held in stale.values()]
 
 
 def ledger_problem(store: Store, account_id: str, mode: Mode, new: list[C.LedgerEvent]) -> tuple[str | None, list[str]]:
-    """(why the proposed history cannot be rebuilt, or None; cash flags the new entry adds)."""
+    """(why the proposed history cannot be accepted, or None; cash flags the new entry adds).
+
+    Besides rebuilding, an entry is refused when it makes the holding at the ex-date open of a RECORDED derived
+    corporate-action event differ from that event's recorded quantity (a new mismatch, or a changed one): recorded
+    entitlements are never restated, so the owner must resolve it deliberately. An unchanged pre-existing mismatch does not
+    block an entry (``entitlement_inconsistencies`` reports it)."""
     base = account_events(store, account_id, mode)
     try:
-        after = _book(store, account_id, mode, base + new)
+        proposed = _effective(store, account_id, mode, base + new)
+        after = _rebuild(proposed, base + new)
     except BookError as e:
         try:
             _book(store, account_id, mode, base)
@@ -145,9 +214,16 @@ def ledger_problem(store: Store, account_id: str, mode: Mode, new: list[C.Ledger
                     "Record the missing opening position or purchase, or correct the wrong entry, first"), []
         return _explain(str(e), new), []
     try:
-        before_errors = set(_book(store, account_id, mode, base).errors)
+        base_effective = _effective(store, account_id, mode, base)
+        before_errors = set(_rebuild(base_effective, base).errors)
+        before_stale = _stale_entitlements(base_effective, {e.event_id for e in base})
     except BookError:
-        before_errors = set()
+        before_errors, before_stale = set(), {}
+    now_stale = _stale_entitlements(proposed, {e.event_id for e in [*base, *new]})
+    fresh = [_stale_text(ev, held) for k, (ev, held) in now_stale.items() if k not in before_stale or before_stale[k][1] != held]
+    if fresh:
+        return (f"{CONFLICT}: " + "; ".join(fresh) + ". Recorded corporate-action entitlements are not restated "
+                "automatically; nothing was written"), []
     return None, [x for x in after.errors if x not in before_errors]
 
 
@@ -370,4 +446,4 @@ def record_correction(store: Store, *, account_id: str, corrects_event_id: str, 
 
 
 __all__ = ["append_imported_event", "record_fill", "record_fill_ex", "record_cash", "record_correction", "Replacement", "OwnerSubmission",
-           "SubmissionReused", "EntryRefused", "ledger_problem", "semantic", "correction_target_check"]
+           "SubmissionReused", "EntryRefused", "ledger_problem", "semantic", "correction_target_check", "entitlement_inconsistencies"]

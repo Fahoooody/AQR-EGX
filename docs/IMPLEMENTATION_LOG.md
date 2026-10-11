@@ -2019,3 +2019,44 @@ frontend checks were not rerun, because no frontend code changed.
 - No backup or checkpoint is taken after a failed scheduled run.
 - D3 and D13 remain the next financial milestone.
 - No real home, holding, ledger, collector, scheduler, budget, fee or gate was changed. NOT VALIDATED.
+
+## 2026-10-11 (later): D13, correction versus recorded corporate-action entitlement (lead: `claude-opus-5-5`; 1 Sonnet implementer)
+
+**Start:** `41a7df6` (= origin). The Simple-view pilot was preserved and is not included. The review probe folder was
+read-only, and no other writer was active.
+
+**Diagnosis (Opus):**
+- `derive_corporate_action_events` writes each entitlement once (`ca:<lane>:<account>:<action>`), with the holding at
+  the ex-date open and a fixed amount, and never re-derives it.
+- `rebuild` only warns when holdings later differ.
+- `ops.entry.ledger_problem`, the one gate for owner entries and CSV ledger rows, refused only on `BookError`.
+
+**Policy:** atomic refusal of an entry that makes a recorded dividend entitlement stale.
+- The check covers a new or changed mismatch only.
+- A pre-existing mismatch is reported by `entitlement_inconsistencies`, not blocked and not restated.
+- Restatement is deferred.
+
+**Implementer (Sonnet):** requested `sonnet`; the transcript reports `claude-sonnet-5-5`.
+- Changes: `ops/entry.py`, and `tests/invariants/test_d13_entitlement_correction.py` (12 items).
+- The tests were written first and run on the old code: 8 failed and 4 passed.
+- The worker made one bare `python3` call against the rules. It hung, was stopped, and edited nothing; no stray process
+  remained.
+
+**Lead review:** recorded split/bonus adjustments were removed from the gate. `_adjust`, and the `_shares_at_open`
+rebuild through it, apply the factor to the holding at that time, so a correction before a split already gives the right
+share count, and refusing it would block a correct entry. The two split/bonus tests became accepted controls (100 and 55
+shares). Final classification of the 12 items:
+- **6 demonstrated before-fix failures:** the regression, the chronological variant, paid income, the backdated fill,
+  the CSV route and the diagnostic.
+- **6 controls:** the price-only correction, no corporate action, an unchanged ex-date holding, cash warnings, split and
+  bonus.
+
+**Verification (final diff, run once):** pytest on `tests/invariants`, `tests/unit/test_owner_entries.py`,
+`tests/unit/test_cli_import.py`, `tests/unit/test_api_app.py` and `tests/unit/test_ui_app.py` (JUnit): 624 collected,
+624 passed, 0 failed, 0 skipped. No frontend code changed.
+
+**Limits:**
+- An owner cannot yet restate such a purchase through the app.
+- Already-inconsistent histories are only reported.
+- Synthetic stores only.
+- NOT VALIDATED.
