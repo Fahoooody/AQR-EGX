@@ -275,7 +275,14 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
    - **D13 (2026-10-11):** an owner entry (correction or backdated fill, owner API or CSV) that would leave a recorded
      dividend entitlement stale is refused atomically (`CORRECTION_CONFLICTS_WITH_RECORDED_ENTITLEMENT`);
      `ops.entry.entitlement_inconsistencies` reports histories that are already inconsistent. Append-only restatement is
-     not implemented. Split/bonus adjustments are not gated (applied to the holding at that time). D3 is next.
+     not implemented. Split/bonus adjustments are not gated (applied to the holding at that time).
+   - **D3 (2026-10-11, `variant-replay/2`):** the legacy research variant replay now decides (ranking and sizing) on what
+     was known at each decision cutoff and fills/marks each interval on the bars known at the next decision's cutoff (the
+     continuous replay's rule, shared `runner.interval_bars`). Only current-version variant trials supply Sharpes to the
+     deflated-Sharpe spread (counts still include all); older supporting trials are refused (`VARIANT_REPLAY_STALE`) until
+     rerun. Existing research results must be rerun to count. Next: writer-lock ownership and recovery (D4; never
+     auto-delete an unreadable lock), the Simple-view pilot's build provenance (D2), the scheduler launch path, and an
+     append-only restatement design for D13-type corrections.
    - **Audit repairs D1, D5, D6 (2026-10-11):** a held security without a price gives a PARTIAL report (valuation
      unavailable, owner proposals withheld); unexpected run failures are recorded FAILED; `egxlab import` works through the
      owner-entry boundary; exports no longer claim certified data. **Next financial milestone: D3** (research variant

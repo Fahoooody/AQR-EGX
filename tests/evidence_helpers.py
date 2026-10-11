@@ -50,12 +50,13 @@ def selection_trial(s: Store, h: C.Hypothesis, *, variants: list[dict[str, Any]]
         return t
 
     for gi in range(prior_variants):
-        put({"stage": "variant", "variant": gi, "params": {**RN.DEFAULT_PARAMS, "top_k": 9 + gi}, **run_cfg,
-             "formula": h.formula, "earlier_run": True}, {"kind": "full_research_period"}, C.TrialStatus.SUCCEEDED,
+        put({"stage": "variant", "variant": gi, "params": {**RN.DEFAULT_PARAMS, "top_k": 9 + gi},
+             "variant_replay": RN.VARIANT_REPLAY_VERSION, **run_cfg, "formula": h.formula, "earlier_run": True}, {"kind": "full_research_period"}, C.TrialStatus.SUCCEEDED,
             {"sharpe": 0.05 - 0.01 * gi})
     members = []
     for gi, p in enumerate(full):
-        members.append(put({"stage": "variant", "variant": gi, "params": p, **run_cfg, "formula": h.formula},
+        members.append(put({"stage": "variant", "variant": gi, "params": p, "variant_replay": RN.VARIANT_REPLAY_VERSION,
+                            **run_cfg, "formula": h.formula},
                            {"kind": "full_research_period", "research": ["2020-01-02", "2020-12-30", 250]}, variant_status,
                            {"sharpe": 0.1 + 0.01 * gi} if variant_status == C.TrialStatus.SUCCEEDED else {}).trial_id)
     n_sel = REG.next_trial_number(s, h.family)
@@ -68,7 +69,7 @@ def selection_trial(s: Store, h: C.Hypothesis, *, variants: list[dict[str, Any]]
     sel_cfg = {"stage": "walk_forward_selection", "variants": full,
                "selection_rule": "max training Sharpe per fold (ties: lowest variant index)", **run_cfg,
                "formula": h.formula, "gate_spec": REG.GateSpec(gate_spec_id="default", origin=h.origin).model_dump(mode="json"),
-               "deployable_params": full[selected[-1]], **({"variant_trial_ids": members} if record_members else {})}
+               "variant_replay": RN.VARIANT_REPLAY_VERSION, "deployable_params": full[selected[-1]], **({"variant_trial_ids": members} if record_members else {})}
     split = {"kind": "purged_walk_forward", "oos_concat": "test segments of the per-fold selected variant",
              "research": ["2020-01-02", "2020-12-30", 250],
              "folds": [{"fold": i, "selected_variant": g, "train_sharpe": 1.0} for i, g in enumerate(selected)]}

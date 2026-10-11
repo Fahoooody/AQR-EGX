@@ -219,12 +219,8 @@ def run_continuous(store_ro, cfg: Mapping[str, Any], schedule: SelectionSchedule
     def interval_bars(d: date, nxt: date) -> pd.DataFrame:
         """The interval's bars as known at its end's cutoff (point in time): a revision recorded after the next
         decision's cutoff never changes the fills, marks or book that decision sees (DR-009 section 10.2)."""
-        cut = RN._cutoff(nxt)
-        b = bars_asof(store_ro, cut, knowledge=cfg["knowledge"], origins=[ctx.origin],
-                      start=cal[max(0, cal.index(d) - 1)], end=nxt)
-        piv = (lambda col: b.pivot(index="session", columns="security_id", values=col).sort_index()) if len(b) else \
-            (lambda col: pd.DataFrame())
-        cur.update(cut=cut, closes=piv("close"), vol=piv("volume"))
+        cut, b, closes, vol = RN.interval_bars(store_ro, cal, d, nxt, knowledge=cfg["knowledge"], origin=ctx.origin)
+        cur.update(cut=cut, closes=closes, vol=vol)
         return b
     dep = C.LedgerEvent(event_id=f"paper:{ACCOUNT}:deposit", lane=C.Lane.PAPER, account_id=ACCOUNT,
                         event_type=C.LedgerEventType.CASH_DEPOSIT, event_date=d0, recorded_at=RN._cutoff(d0),

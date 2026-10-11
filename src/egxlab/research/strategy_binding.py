@@ -384,6 +384,8 @@ def supporting_trial_problems(store: Store, t: C.TrialRecord) -> list[str]:
     ids, variants = cfg.get("variant_trial_ids"), cfg.get("variants") or []
     if not isinstance(ids, list) or not ids or len(ids) != len(variants):
         return ["SUPPORTING_TRIALS_UNRECORDED: the selection does not record its own variant trials (legacy or incomplete)"]
+    from egxlab.research import registry as REG
+
     picked, invalid = fold_picks(t)
     if invalid:
         return invalid
@@ -395,6 +397,10 @@ def supporting_trial_problems(store: Store, t: C.TrialRecord) -> list[str]:
             out.append(f"SUPPORTING_TRIAL_MISSING: {tid}")
             continue
         vc, diffs = v.config or {}, []
+        if vc.get("variant_replay") != REG.VARIANT_REPLAY_VERSION:
+            was = vc.get("variant_replay") or "the replay that read later revisions (no version)"
+            out.append(f"VARIANT_REPLAY_STALE: {tid} was replayed under {was}; {REG.VARIANT_REPLAY_VERSION} (decision and "
+                       "interval clocks) is current, so the variants must be rerun before this evidence supports an approval")
         if vc.get("stage") != "variant" or vc.get("variant") != i:
             diffs.append("index")
         if vc.get("params") != variants[i]:

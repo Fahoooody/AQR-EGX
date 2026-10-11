@@ -282,9 +282,7 @@ def _extra_trials(store: Store, camp: CP.ResearchCampaign, fam: str, sk: str) ->
             same_struct.add(t.trial_id)
             pool[t.trial_id] = t
     extra = camp_other | same_struct
-    sharpes = [float(t.metrics["sharpe"]) for t in pool.values()
-               if (t.config or {}).get("stage") == "variant" and (t.metrics or {}).get("sharpe") is not None
-               and EV.trial_exclusion(t, camp, cal) is None]
+    sharpes = REG.variant_sharpes([t for t in pool.values() if EV.trial_exclusion(t, camp, cal) is None])
     return len(extra), (f"{len(camp_other)} other trials in this campaign + {len(same_struct - camp_other)} earlier trials "
                         f"of the same expression structure under other family names"), sharpes
 

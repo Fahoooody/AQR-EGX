@@ -154,8 +154,11 @@ def test_a_revision_recorded_after_a_fold_cutoff_leaves_that_selection(demo_path
         bars = md.bars_asof(ro, None, origins=[C.Origin.DEMO])
     copy = tmp_path / "rev.sqlite"
     copy.write_bytes(demo_path.read_bytes())
-    target = folds[0].training_cutoff                       # revise every bar of fold 1's cutoff session, recorded after
-    when = DEF.decision_cutoff(folds[1].training_cutoff) + timedelta(hours=1)          # fold 2's cutoff
+    # D3: the legacy variant replay is point in time, so a recorded revision reaches a later selection only through the
+    # decisions made after it was recorded (their factor windows and sizing closes). Revise every bar of fold 2's cutoff
+    # session, recorded just after that cutoff: folds 1 and 2 cannot see it, fold 3's decisions can (the control).
+    target = folds[1].training_cutoff
+    when = DEF.decision_cutoff(folds[1].training_cutoff) + timedelta(hours=1)          # just after fold 2's cutoff
     rev = [md.Bar(row["security_id"], target, *(Decimal(str(row[c])) * 3 for c in ("open", "high", "low", "close")),
                   Decimal(str(row["volume"])), None, 1) for _, row in bars[bars["session"] == target].iterrows()]
     with Store.open(copy) as st:

@@ -2060,3 +2060,59 @@ shares). Final classification of the 12 items:
 - Already-inconsistent histories are only reported.
 - Synthetic stores only.
 - NOT VALIDATED.
+
+## 2026-10-11 (latest): D3, point-in-time clocks for the legacy research variant replay (lead: `claude-opus-5-5`; the same Sonnet implementer, reused)
+
+**Start:** `675030b` (D13, = origin). The Simple-view pilot was preserved. The review probes were read-only, and the
+worker ran copies in scratch.
+
+**Diagnosis (Opus):** `simulate_variant` ranked on point-in-time decision inputs but read latest-version data elsewhere:
+- sizing used `ctx.closes`;
+- fills used `ctx.bars`;
+- marks used `ctx.marks`, from a `_Context` without a cutoff.
+
+**Policy:** mirror the continuous replay's interval rule (DR-009 section 10.2).
+- The decision at s reads what was known at `_cutoff(s)`, for both ranking and sizing.
+- Each interval's fills, volume and marks read the bars known at the next decision's cutoff.
+- A missing close fails explicitly.
+- The knowledge clock is unchanged.
+- The version is `variant-replay/2`, recorded with the availability hash in each variant and selection trial.
+- Only current-version variant trials supply Sharpes to the spread, through one selector in `registry`. The counts are
+  unchanged.
+- Stale supporting trials are refused (`VARIANT_REPLAY_STALE`). Old records are untouched.
+
+**Implementer:** the same Sonnet worker, reused with a fresh task. Requested `sonnet`; the transcript reports
+`claude-sonnet-5-5`.
+- Files: `research/{registry,runner,continuous,strategy_binding,loop}.py`, `tests/evidence_helpers.py` (fixtures carry
+  the version), the new `tests/invariants/test_d3_variant_replay_clocks.py` (18 items) and one changed expectation in
+  `tests/invariants/test_continuous_runner.py`.
+- The tests were written first. On HEAD, run from a `git archive` copy in scratch: 16 failed and 2 controls passed.
+
+**Numbers (synthetic):**
+- Sizing close: 109.41 before, 72.94 after.
+- Variant Sharpe on the plain store: 0.0637949787.
+- With a late revision of the decision and the next 3 sessions: 0.0544202030 before, with 65 returns changed;
+  identical to plain after.
+- With the decision session revised 30 h after its cutoff: 0.0350994331 before, with 65 returns changed; identical
+  after.
+- The independent probe's figures (71.22 versus 47.48; Sharpe 0.0501246 to 0.0299300, 100 returns) are recorded as its
+  own evidence and were not rerun here.
+
+**Lead review:**
+- Accepted the changed continuous-runner test. The old expectation (a fold-1 revision recorded after fold 2's cutoff
+  changes fold 3) relied on latest-version marks. Under the policy each interval's book is fixed by what was known at
+  its end. The test still asserts earlier folds unchanged and a later fold changed, with the revision moved to fold 2's
+  cutoff session.
+- Confirmed that `strategy_binding`'s spread re-derivation concerns continuous candidates only.
+- The legacy marks staying unadjusted for splits and the trial `data_hash` staying latest-version are recorded as limits.
+
+**Verification (final diff, run once):** pytest on `tests/invariants`, `tests/unit/test_research_runner.py`,
+`tests/unit/test_cli_explore.py`, `tests/unit/test_api_app.py`, `tests/unit/test_ui_helpers.py` and
+`tests/unit/test_ui_plain.py` (JUnit): 700 collected, 700 passed, 0 failed, 0 skipped. No frontend code changed.
+
+**Limits:**
+- Earlier research results must be rerun before they count.
+- A historical import recorded after the period is not tradable on the recorded clock (deliberate).
+- No approval was changed.
+- Synthetic evidence only.
+- NOT VALIDATED.

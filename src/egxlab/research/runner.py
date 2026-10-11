@@ -51,6 +51,7 @@ from egxlab.research.validation import HoldoutGuard, final_holdout, purged_walk_
 
 CAIRO = DEF.CAIRO
 ACCOUNT = "research"
+VARIANT_REPLAY_VERSION = REG.VARIANT_REPLAY_VERSION   # "variant-replay/2": point-in-time decision and interval clocks
 CONTEXT_MANIFEST_VERSION = "context-manifest/1"   # content hashes of the rules and universe source a run evaluated under
 CA_EVENT_TYPES = (C.LedgerEventType.SHARE_ADJUSTMENT, C.LedgerEventType.DIVIDEND_ENTITLEMENT)
 
@@ -119,6 +120,26 @@ def _cutoff(s: date) -> datetime:
     return DEF.decision_cutoff(s)
 
 
+def interval_bars(store: Store, cal: list[date], d: date, nxt: date, *, knowledge: str, origin: C.Origin
+                  ) -> tuple[datetime, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """The bars of the interval from decision session ``d`` to the next decision ``nxt`` as known at ``nxt``'s cutoff:
+    (cutoff, bars, close pivot, volume pivot). A revision recorded after that cutoff never changes the fills, volume or marks
+    the next decision sees (DR-009 section 10.2). Shared by the continuous replay and the legacy variant replay."""
+    cut = _cutoff(nxt)
+    b = bars_asof(store, cut, knowledge=knowledge, origins=[origin], start=cal[max(0, cal.index(d) - 1)], end=nxt)
+    piv = (lambda col: b.pivot(index="session", columns="security_id", values=col).sort_index()) if len(b) else \
+        (lambda col: pd.DataFrame())
+    return cut, b, piv("close"), piv("volume")
+
+
+@dataclass
+class IntervalView:
+    cut: datetime
+    bars: pd.DataFrame
+    closes: pd.DataFrame
+    vol: pd.DataFrame
+
+
 def scaled_rulebook(rb: RuleBook, multiplier: float) -> RuleBook:
     """Copy of ``rb`` with every money/rate term of COMMISSION / EXCHANGE_FEE / TAX multiplied (cost stress);
     see :func:`egxlab.execution.fees.scale_rulebook_fees`."""
@@ -171,7 +192,6 @@ class _Context:
             raise ValueError(f"no {self.origin.value} bars in store")
         self.calendar: list[date] = sorted(set(self.bars["session"]))
         self.closes = self.bars.pivot(index="session", columns="security_id", values="close").sort_index()
-        self.marks = self.closes.ffill()                       # marking only: last known close
         rules = [r for r in store_ro.query(C.MarketRuleVersion)]
         self.rulebook = RuleBook(rules, allow_origins=frozenset(C.Origin(o) for o in cfg["allow_rule_origins"]))
         self.cost_model = cost_model(cfg["cost_profile"], self.rulebook)
@@ -179,6 +199,27 @@ class _Context:
         self._xs: dict[tuple[date, int], DEF.DecisionInputs] = {}
         self._uni: dict[date, list[str]] = {}
         self._tctx: dict[tuple[str, date], TradeContext] = {}
+        self._iv: dict[tuple[date, date], IntervalView] = {}
+
+    def interval_view(self, s: date, nxt: date) -> IntervalView:
+        """The interval ``(s, nxt]`` as known at ``nxt``'s cutoff on this run's knowledge clock (cached)."""
+        key = (s, nxt)
+        if key not in self._iv:
+            self._iv[key] = IntervalView(*interval_bars(self.store, self.calendar, s, nxt, knowledge=self.knowledge,
+                                                        origin=self.origin))
+        return self._iv[key]
+
+    def mark_close(self, view: IntervalView, security_id: str, d: date) -> Decimal:
+        """A held security's mark on ``d``: its latest close known at the interval's cutoff; with none, an explicit
+        failure (the newest stored bar is never used)."""
+        col = (view.closes[security_id].loc[:d] if security_id in view.closes.columns else pd.Series(dtype=float)).dropna()
+        if not col.empty:
+            return Decimal(str(col.iloc[-1]))
+        older = bars_asof(self.store, view.cut, knowledge=self.knowledge, origins=[self.origin], security_ids=[security_id],
+                          end=d).dropna(subset=["close"])
+        if older.empty:
+            raise ValueError(f"no close ever observed for held {security_id} by {d}")
+        return Decimal(str(older.iloc[-1]["close"]))
 
     def trade_context(self, security_id: str, s: date) -> TradeContext:
         """Rule applicability context: lab scope (EGX equities) + the security master's currency on ``s``."""
@@ -258,8 +299,6 @@ def simulate_variant(ctx: _Context, p: dict[str, Any], end: date, cost_multiplie
     fees = ctx.cost_model if cost_multiplier == 1.0 else ctx.cost_model.scaled(cost_multiplier)
     rb = ctx.rulebook
     policy = SettlementPolicy.from_rulebook(rb, cal)
-    bars = ctx.bars[ctx.bars["session"] <= end]
-    vol = bars.pivot(index="session", columns="security_id", values="volume")
     params = ReplayParams(account_id=ACCOUNT, price_basis=p["price_basis"], max_wait_sessions=min(5, p["rebalance"]),
                           carry_sessions=0, strict=True,
                           required_cost_rules=tuple(C.RuleType(x) for x in ctx.cfg["required_cost_rules"]),
@@ -280,15 +319,8 @@ def simulate_variant(ctx: _Context, p: dict[str, Any], end: date, cost_multiplie
     rej_reasons: list[str] = []
     rebal = list(range(s0, len(cal), p["rebalance"]))
 
-    def prices(d: date) -> dict[str, Decimal]:
-        row = ctx.marks.loc[d]
-        out = {}
-        for sec, q in book.shares.items():
-            if q and pd.notna(row.get(sec)):
-                out[sec] = Decimal(str(row[sec]))
-            elif q:
-                raise ValueError(f"no close ever observed for held {sec} by {d}")
-        return out
+    def prices(d: date, view: IntervalView) -> dict[str, Decimal]:
+        return {sec: ctx.mark_close(view, sec, d) for sec, q in book.shares.items() if q}
 
     for j, i in enumerate(rebal):
         s = cal[i]
@@ -296,11 +328,16 @@ def simulate_variant(ctx: _Context, p: dict[str, Any], end: date, cost_multiplie
         if seg_end <= i:
             break
         # eligibility, ranking and targets are the shared execution definition's (DEF.DEFINITION_VERSION); this legacy
-        # replay keeps its own conventions (latest-version closes for sizing, fee-exclusive conversion, carry 0)
-        ranked = DEF.rank(ctx.decision_inputs(s, p["liq_window"]), p)
-        orders = DEF.target_orders(book.shares, ranked, Decimal(str(equity[s])), ctx.closes.loc[s], p, s)
+        # replay keeps its own conventions (fee-exclusive conversion, carry 0) but its clocks are point in time
+        # (VARIANT_REPLAY_VERSION): the decision (ranking AND sizing closes) reads what was known at s's cutoff, and the
+        # interval's fills, volume and marks read the bars known at the next decision's cutoff (the equity at s is the
+        # previous interval's mark, i.e. the same cutoff)
+        x = ctx.decision_inputs(s, p["liq_window"])
+        ranked = DEF.rank(x, p)
+        orders = DEF.target_orders(book.shares, ranked, Decimal(str(equity[s])), x.close, p, s)
         seg_days = cal[i + 1: seg_end + 1]
-        seg_bars = bars[(bars["session"] >= s) & (bars["session"] <= cal[seg_end])]
+        view = ctx.interval_view(s, cal[seg_end])
+        seg_bars = view.bars[(view.bars["session"] >= s) & (view.bars["session"] <= cal[seg_end])]
         res = simulate(orders, seg_bars, rb, book,
                        replace(params, context_for=lambda sec, s=s: ctx.trade_context(sec, s)))
         n_fills += len(res.fills)
@@ -316,13 +353,14 @@ def simulate_variant(ctx: _Context, p: dict[str, Any], end: date, cost_multiplie
                 book.apply(e)
                 if e.event_type in (C.LedgerEventType.BUY_FILL, C.LedgerEventType.SELL_FILL):
                     notional[d] += float(e.quantity * e.price)
-                    v = vol.at[d, e.security_id]
+                    v = view.vol.at[d, e.security_id]
                     part.setdefault(d, []).append(float(e.quantity) / float(v))
             book.advance(d)
-            equity[d] = float(book.equity(prices(d)))
+            equity[d] = float(book.equity(prices(d, view)))
         if not ca and {x: q for x, q in book.shares.items() if q} != {x: q for x, q in res.book.shares.items() if q}:
             warnings.append(f"marking book differs from replay book after segment {s}")
-        stale = [sec for sec, q in book.shares.items() if q and pd.isna(ctx.closes.at[cal[seg_end], sec])]
+        stale = [sec for sec, q in book.shares.items() if q and not (
+            sec in view.closes.columns and cal[seg_end] in view.closes.index and pd.notna(view.closes.at[cal[seg_end], sec]))]
         if stale:
             warnings.append(f"{cal[seg_end]}: held {stale} marked at last known close (no bar)")
     warnings += [w for w in book.warnings] + [f"book error: {e}" for e in book.errors]
@@ -362,7 +400,7 @@ def run_hypothesis(store_ro: Store, writer: Store, hypothesis: C.Hypothesis, *, 
            "cost_model": get_profile(cfg["cost_profile"]).describe(),
            "labelled_retrospective": cfg["knowledge"] == "available"}
     common = dict(code_revision=code_revision, seed=seed, origin=origin)
-    ctx_box: dict[str, Any] = {"data_hash": "unavailable", "rules": [], "universe": "unavailable"}
+    ctx_box: dict[str, Any] = {"data_hash": "unavailable", "rules": [], "universe": "unavailable", "availability": "unavailable"}
 
     def record(cfg_v: dict[str, Any], split: dict[str, Any], status: C.TrialStatus, metrics: dict[str, Any],
                error: str | None, started: datetime, used_holdout: bool = False) -> C.TrialRecord:
@@ -402,6 +440,7 @@ def run_hypothesis(store_ro: Store, writer: Store, hypothesis: C.Hypothesis, *, 
             research_cal, guard = calendar, None
         research_end = research_cal[-1]
         ctx_box.update(data_hash=ctx.data_hash(research_end), rules=ctx.rule_versions(),
+                       availability=ctx.availability_hash(research_end),
                        universe=f"identity.master.universe(LISTED)@rebalance; origin={origin.value}")
         run_cfg["context_manifest"] = ctx.context_manifest(research_end)   # every trial of this run carries it
     except Exception as e:  # noqa: BLE001 - every failure is recorded
@@ -535,7 +574,8 @@ def run_hypothesis(store_ro: Store, writer: Store, hypothesis: C.Hypothesis, *, 
     variant_ids: dict[int, str] = {}           # this run's variant trials: the exact supporting records of its selection
     for gi, p in enumerate(_expand_grid(cfg)):
         st = utcnow()
-        vcfg = {"stage": "variant", "variant": gi, "params": p, **run_cfg, "formula": hypothesis.formula}
+        vcfg = {"stage": "variant", "variant": gi, "params": p, **run_cfg, "formula": hypothesis.formula,
+                "variant_replay": VARIANT_REPLAY_VERSION, "variant_replay_availability_sha256": ctx_box["availability"]}
         variant_cfg[gi] = vcfg
         try:
             run = simulate_variant(ctx, p, research_end)
@@ -555,7 +595,8 @@ def run_hypothesis(store_ro: Store, writer: Store, hypothesis: C.Hypothesis, *, 
     sel_cfg = {"stage": "walk_forward_selection", "variants": [variant_cfg[g]["params"] for g in sorted(variant_cfg)],
                "selection_rule": "max training Sharpe per fold (ties: lowest variant index)", **run_cfg,
                "formula": hypothesis.formula, "gate_spec": gate_spec.model_dump(mode="json"),
-               "variant_trial_ids": [variant_ids[g] for g in sorted(variant_cfg)]}
+               "variant_trial_ids": [variant_ids[g] for g in sorted(variant_cfg)],
+               "variant_replay": VARIANT_REPLAY_VERSION, "variant_replay_availability_sha256": ctx_box["availability"]}
     holdout_log: list[dict[str, Any]] = [{"trial_id": t.trial_id, "trial_number": t.trial_number, "prior": True}
                                          for t in REG.family_trials(writer, fam) if t.used_holdout]
     used = False                       # set as soon as the guard is read, so an error afterwards is still flagged
@@ -595,8 +636,9 @@ def run_hypothesis(store_ro: Store, writer: Store, hypothesis: C.Hypothesis, *, 
             # statistics (it would carry information from after the research period)
             r = (t.split_spec or {}).get("research")
             return not cfg.get("research_end") or (isinstance(r, (list, tuple)) and len(r) >= 2 and str(r[1]) <= end_iso)
-        trial_sr = [t.metrics.get("sharpe") for t in fam_trials if t.metrics.get("sharpe") is not None
-                    and t.config.get("stage") == "variant" and within(t)]
+        # only variant trials replayed under the current point-in-time clocks give a Sharpe to the spread (earlier ones read
+        # later revisions); every trial still counts in n_trials
+        trial_sr = REG.variant_sharpes([t for t in fam_trials if within(t)])
         n_trials = len(fam_trials) + 1
         # an adaptive search (research campaign) also counts its trials outside this family and earlier trials of the
         # same structure under other names, and takes the spread of trial Sharpes from that whole search; the count only

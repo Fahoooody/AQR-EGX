@@ -177,6 +177,24 @@ def family_trials(store: Store, family: str) -> list[C.TrialRecord]:
     return store.query(C.TrialRecord, where="json_extract(payload,'$.family')=?", params=(family,))
 
 
+# The legacy variant replay's clocks (D3): decisions read what was known at their cutoff, and each interval's fills, volume
+# and marks read the bars known at its end's cutoff. Variant trials recorded before that carry no such version (their
+# Sharpes read later revisions): they stay in the raw trial counts but never in a spread of trial Sharpes.
+VARIANT_REPLAY_VERSION = "variant-replay/2"
+
+
+def current_variant_trial(t: C.TrialRecord) -> bool:
+    """A variant trial replayed under the current point-in-time clocks (``config.variant_replay``)."""
+    c = t.config or {}
+    return c.get("stage") == "variant" and c.get("variant_replay") == VARIANT_REPLAY_VERSION
+
+
+def variant_sharpes(trials: list[C.TrialRecord]) -> list[float]:
+    """The one selector of comparable variant Sharpes (runner spread, campaign search pool): current-version variant trials
+    that have a Sharpe. Counts of trials are never taken from here."""
+    return [float(t.metrics["sharpe"]) for t in trials if current_variant_trial(t) and t.metrics.get("sharpe") is not None]
+
+
 # ---------------------------------------------------------------- promotion
 def evaluate_gates(spec: GateSpec, metrics: dict[str, Any], holdout_accesses: int) -> list[GateResult]:
     """Deterministic gates. Missing metrics fail; nothing defaults to pass."""
