@@ -66,7 +66,7 @@ def test_overview_is_read_only_and_labelled_demo_research(home, no_network):
     assert body["meta"]["context"] == "RESEARCH" and body["meta"]["demo"] is True
     d = body["data"]
     assert d["available"] and d["refusal"] is None and d["threshold"] == 0.5
-    assert {m["model_id"] for m in d["catalogue"]} == {"base_rate", "random_forest"}
+    assert {m["model_id"] for m in d["catalogue"]} == {"base_rate", "random_forest", "lightgbm"}
     assert any("NOT VALIDATED" in x for x in d["limitations"])
     assert hashlib.sha256(st.db_path.read_bytes()).hexdigest() == before
     assert "ml-build-dataset" in c.get("/api/v1/session").json()["data"]["write_actions"]

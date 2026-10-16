@@ -146,15 +146,16 @@ def wealth_paths(R: np.ndarray, w: np.ndarray, p: dict[str, Any], cost: CostAssu
     """Wealth (n_paths x horizon+1) for target weights ``w`` (cash = 1 - sum w) under the rebalancing policy.
     A rebalance pays the fee per traded asset plus (spread + slippage) on turnover; cash earns the assumed rate."""
     n_paths, h, _ = R.shape
-    v0 = p["initial_value"]
+    fee = float(cost.fee_per_order)
+    bps = (cost.spread_bps + cost.slippage_bps) / 1e4
+    c0 = fee * int((w > 0).sum()) + bps * float(w.sum()) * p["initial_value"]   # buying the initial allocation from cash
+    v0 = p["initial_value"] - c0
     hold = np.tile(w * v0, (n_paths, 1))
     cash = np.full(n_paths, v0 * (1 - w.sum()))
     daily_cash = (1 + cost.cash_rate_annual) ** (1 / PPY) - 1
-    fee = float(cost.fee_per_order)
-    bps = (cost.spread_bps + cost.slippage_bps) / 1e4
     out = np.empty((n_paths, h + 1))
     out[:, 0] = v0
-    paid = np.zeros(n_paths)
+    paid = np.full(n_paths, c0)
     for t in range(h):
         hold = hold * (1 + R[:, t, :])
         cash = cash * (1 + daily_cash)
@@ -189,6 +190,15 @@ def _acf1(x: np.ndarray) -> float | None:
     if len(x) < 3 or np.std(x) == 0:
         return None
     return float(np.corrcoef(x[:-1], x[1:])[0, 1])
+
+
+def _acf1_runs(runs: list[np.ndarray]) -> float | None:
+    """Lag-1 autocorrelation from (x_t, x_t+1) pairs taken inside each gap-free run only."""
+    a = np.concatenate([r[:-1] for r in runs]) if runs else np.array([])
+    b = np.concatenate([r[1:] for r in runs]) if runs else np.array([])
+    if len(a) < 3 or np.std(a) == 0 or np.std(b) == 0:
+        return None
+    return float(np.corrcoef(a, b)[0, 1])
 
 
 def _mean_corr(m: np.ndarray) -> float | None:
@@ -244,12 +254,14 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: CostAss
     hist = complete_rows(panel)
     hist_port = hist @ w if len(hist) else np.array([])
     hv, he = var_es(hist_port, lvl) if len(hist_port) >= 20 else (None, None)
+    rr = panel.returns().to_numpy(dtype=float)
+    runs = [rr[a:b + 1] @ w for a, b in panel.valid_blocks(min_len=3)]          # lag pairs never cross a gap
     sv, se = var_es(term, lvl)
     sim_rows = R.reshape(-1, n)
     k = min(200, len(R))
     sq = [_acf1((R[i] @ w) ** 2) for i in range(k)] if p["horizon"] > 2 else []
     dep = {"hist_mean_pairwise_corr": _mean_corr(hist), "sim_mean_pairwise_corr": _mean_corr(sim_rows[:200_000]),
-           "hist_port_acf1": _acf1(hist_port), "hist_port_sq_acf1": _acf1(hist_port ** 2),
+           "hist_port_acf1": _acf1_runs(runs), "hist_port_sq_acf1": _acf1_runs([x ** 2 for x in runs]),
            "sim_port_sq_acf1": float(np.mean([x for x in sq if x is not None])) if any(x is not None for x in sq) else None}
     summary = {"generator": gen["label"], "horizon": p["horizon"], "n_paths": p["n_paths"],
                "terminal_return_mean": float(term.mean()), "terminal_return_p5": float(np.percentile(term, 5)),

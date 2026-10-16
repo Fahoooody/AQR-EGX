@@ -166,3 +166,20 @@ def test_every_attempt_is_recorded_and_a_repeat_is_the_stored_record(tmp_path):
     with pytest.raises(ValueError):
         run_experiment(q, "toy_test", panel_spec={"kind": "demo"}, params={})     # kind not accepted by the engine
     assert {x.experiment_id for x in q.list()} == {a.experiment_id, f.experiment_id, r.experiment_id}
+
+
+def test_demo_panel_masks_the_demo_split_and_unexplained_jumps(tmp_path):
+    """The demo's FXE 2-for-1 split halves the raw close: that return must be withheld, as the matrix's one mask policy
+    withholds corporate-action and extreme-move returns, never used as a -50% return."""
+    from egxlab.ingest.demo import build_demo, sec_id
+    s = Store.open(tmp_path / "demo" / "egx.sqlite")
+    try:
+        summ = build_demo(s, seed=7, sessions=200)
+        p = P.demo_panel(s)
+    finally:
+        s.close()
+    split = date.fromisoformat(summ.events["split"])
+    fxe = sec_id("FXE")
+    assert bool(p.withheld.at[split, fxe]) and np.isnan(p.returns().at[split, fxe])
+    r = p.returns().stack().dropna()
+    assert (r.abs() <= 0.25).all()

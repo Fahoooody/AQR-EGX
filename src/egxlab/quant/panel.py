@@ -229,12 +229,34 @@ def demo_panel(store: Any, *, end: date | None = None) -> ResearchPanel:
     bars = bars_asof(store, None, knowledge="recorded", origins=[C.Origin.DEMO], end=end)
     if bars.empty:
         raise PanelRefused("no DEMO bars in this home (build the demo first: `egxlab --mode demo demo`)")
+    from egxlab.staging.matrix import is_dividend, masked_sessions
+
     close = bars.pivot(index="session", columns="security_id", values="close").sort_index().astype(float)
     vol = bars.pivot(index="session", columns="security_id", values="volume").sort_index().astype(float)
     close.index.name = vol.index.name = "session"
+    # the one mask policy of staging.matrix: the first session on or after each share-changing action, and
+    # unexplained moves above its threshold (cash dividends are information only)
+    acts = [a for a in store.query(C.CorporateAction) if a.origin == C.Origin.DEMO and a.ex_date is not None]
     withheld = pd.DataFrame(False, index=close.index, columns=close.columns)
+    for sec in close.columns:
+        col = close[sec].dropna()
+        rows = [{"session": pd.Timestamp(d).date().isoformat(), "close": v} for d, v in col.items()]
+        ev = {a.ex_date.isoformat() for a in acts
+              if a.security_id == sec and not is_dividend({"event_kind": a.action_type.value})}
+        m = masked_sessions(rows, ev)
+        for d in m["event_ex_dates"] + m["unexplained_jumps"]:
+            withheld.at[date.fromisoformat(d), sec] = True
+    rec = sorted([r.model_dump_json() for r in store.query(C.CorporateAction)] +
+                 [r.model_dump_json() for r in store.query(C.MarketRuleVersion)])
+    bar_meta = [list(map(str, r)) for r in store.conn.execute(
+        "SELECT security_id, session, version, recorded_at, available_at FROM price_bars WHERE origin='DEMO' "
+        "ORDER BY 1, 2, 3")]
+    versions = [r[0] for r in store.conn.execute("SELECT payload FROM security_versions ORDER BY security_id, "
+                                                 "valid_from, payload")]
+    digest = content_hash({"records": rec, "bars": bar_meta, "versions": versions})
     return ResearchPanel("DEMO", close, withheld, vol.reindex_like(close), {c: "DEMO generation" for c in close.columns},
-                         {"source": "price_bars origin DEMO", "end": end.isoformat() if end else None})
+                         {"source": "price_bars origin DEMO", "end": end.isoformat() if end else None,
+                          "store_digest": digest, "mask_policy": "staging.matrix masked_sessions on DEMO actions"})
 
 
 # --------------------------------------------------------------------------------------------------- staged research

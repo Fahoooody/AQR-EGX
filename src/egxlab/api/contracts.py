@@ -375,7 +375,7 @@ class MLRunIn(Model):
     """Run an approved model on a stored workbench dataset; ``params`` are checked against that model's catalogue entry
     (unknown keys and out-of-bound values are refused)."""
     dataset_id: str = Field(pattern=r"^mld_[0-9a-f]{20}$")
-    model_id: Literal["base_rate", "random_forest"]
+    model_id: Literal["base_rate", "random_forest", "lightgbm"]
     params: dict[str, StrictInt | StrictStr] = Field(default_factory=dict, max_length=8)
     n_folds: int = Field(4, ge=2, le=8, strict=True)
     min_train_rows: int = Field(200, ge=50, le=5000, strict=True)

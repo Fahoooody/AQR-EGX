@@ -1,0 +1,303 @@
+"""Efficient Frontier Portfolio Optimizer (DR-011, roadmap phase 5). PyPortfolioOpt 1.6 on CVXPY 1.9.
+
+* **Training only.** Expected returns and the covariance are estimated on the first ``train_fraction`` of sessions,
+  from complete usable rows only (a row with a gap or a withheld return in any asset is dropped, never filled):
+  annualised arithmetic mean or exponentially weighted mean of simple returns; sample, Ledoit-Wolf or oracle
+  approximating shrinkage covariance.
+* **Objectives:** minimum variance; a target annual return; maximum Sharpe (only when some asset's expected return
+  exceeds the risk-free rate, otherwise refused as undefined); a target annual volatility; hierarchical risk parity.
+* **Constraints:** long only (the lab has no shorting), per-asset bounds on the risky sleeve (concentration), a fixed
+  cash sleeve, and an optional L1 turnover limit from the equal-weight starting portfolio. An infeasible target is
+  reported as INFEASIBLE with the attainable range, never silently relaxed.
+* **Frontier:** minimum-variance return to the highest attainable return under the same constraints.
+* **Out of sample:** the chosen weights and three baselines (equal weight, inverse volatility, sample minimum variance)
+  are held over the remaining sessions with periodic rebalancing, paying the modeled fee per traded asset and the
+  assumed spread/slippage (``montecarlo.wealth_paths``). Test rows with a gap or mask are excluded and counted.
+"""
+from __future__ import annotations
+
+import math
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from egxlab.quant.costs import CostAssumptions
+from egxlab.quant.momentum import perf
+from egxlab.quant.montecarlo import wealth_paths
+from egxlab.quant.panel import ResearchPanel
+from egxlab.quant.workbench import EngineResult, EngineSpec, ParamSpec, register
+
+VERSION = "efficient-frontier/1"
+PPY = 252
+
+SPEC = EngineSpec(
+    name="frontier", version=VERSION, title="Efficient frontier portfolio optimizer",
+    summary=("Training-only mean/covariance (with shrinkage), minimum variance, target return, maximum Sharpe where "
+             "valid, target volatility and HRP under long-only, concentration, cash and turnover constraints; frontier "
+             "and out-of-sample comparison with baselines after costs."),
+    panel_kinds=("synthetic", "demo", "staged"),
+    params=(
+        ParamSpec("train_fraction", "float", 0.6, "share of sessions used for estimation", 0.2, 0.9),
+        ParamSpec("expected_returns", "choice", "mean", "expected-return estimator", choices=("mean", "ema")),
+        ParamSpec("ema_span", "int", 120, "EMA span in sessions", 5, 2000),
+        ParamSpec("covariance", "choice", "ledoit_wolf", "covariance estimator",
+                  choices=("sample", "ledoit_wolf", "oracle_approximating")),
+        ParamSpec("objective", "choice", "min_variance", "optimisation objective",
+                  choices=("min_variance", "target_return", "max_sharpe", "target_volatility", "hrp")),
+        ParamSpec("target_return", "float", 0.10, "target annual return (target_return)", -1.0, 5.0),
+        ParamSpec("target_volatility", "float", 0.20, "target annual volatility (target_volatility)", 0.001, 5.0),
+        ParamSpec("risk_free_rate", "float", 0.0, "annual risk-free rate (max_sharpe), an ASSUMPTION", -0.5, 1.0),
+        ParamSpec("min_weight", "float", 0.0, "minimum weight per asset in the risky sleeve", 0.0, 1.0),
+        ParamSpec("max_weight", "float", 1.0, "maximum weight per asset in the risky sleeve (concentration)", 0.01, 1.0),
+        ParamSpec("cash_weight", "float", 0.0, "fixed cash sleeve", 0.0, 0.99),
+        ParamSpec("max_turnover", "float", 2.0, "L1 turnover limit from equal weight (2 = no limit)", 0.0, 2.0),
+        ParamSpec("frontier_points", "int", 15, "points on the frontier", 3, 60),
+        ParamSpec("rebalance_every", "int", 20, "out-of-sample rebalancing interval (sessions)", 1, 250),
+        ParamSpec("initial_value", "float", 1_000_000.0, "out-of-sample starting value (EGP)", 1_000.0, 1e10),
+    ),
+    uses_costs=True, min_assets=2,
+    limitations=(
+        "Estimated means are noisy; maximum-Sharpe and target-return weights are sensitive to them (estimation error is "
+        "not modeled beyond shrinking the covariance).",
+        "Long only: the lab has no shorting or leverage. Out-of-sample figures are after modeled fees and ASSUMED "
+        "spread/slippage, on the panel's data (synthetic, demo or restricted staged), not investment validation.",
+        "Rows with a gap or withheld return are dropped from estimation and excluded from out-of-sample wealth.",
+    ),
+    capability={"backend_complete": "YES", "gui_complete": "YES (quant workbench)", "synthetic_verified": "YES",
+                "restricted_historical_tested": "AVAILABLE only on SUITABLE_LIMITED staged panels",
+                "production_data_eligible": "NO", "investment_validated": "NO"})
+
+
+def complete(returns: pd.DataFrame) -> pd.DataFrame:
+    return returns.dropna(how="any")
+
+
+def estimate(train: pd.DataFrame, p: dict[str, Any]) -> tuple[pd.Series, pd.DataFrame]:
+    from pypfopt import expected_returns as ER
+    from pypfopt import risk_models as RM
+
+    if len(train) < max(30, 2 * train.shape[1]):
+        raise ValueError(f"only {len(train)} complete training rows: too few to estimate a covariance")
+    if p["expected_returns"] == "mean":
+        mu = train.mean() * PPY
+    else:
+        mu = ER.ema_historical_return(train, returns_data=True, compounding=False, span=p["ema_span"], frequency=PPY)
+    if p["covariance"] == "sample":
+        cov = RM.sample_cov(train, returns_data=True, frequency=PPY)
+    else:
+        sh = RM.CovarianceShrinkage(train, returns_data=True, frequency=PPY)
+        cov = sh.ledoit_wolf() if p["covariance"] == "ledoit_wolf" else sh.oracle_approximating()
+    return mu.astype(float), cov.astype(float)
+
+
+def _ef(mu: pd.Series, cov: pd.DataFrame, p: dict[str, Any], w0: np.ndarray):
+    import cvxpy as cp
+    from pypfopt import EfficientFrontier
+
+    ef = EfficientFrontier(mu, cov, weight_bounds=(p["min_weight"], p["max_weight"]))
+    if p["max_turnover"] < 2.0:
+        ef.add_constraint(lambda w: cp.sum(cp.abs(w - w0)) <= p["max_turnover"])
+    return ef
+
+
+def attainable_return_range(mu: pd.Series, p: dict[str, Any], w0: np.ndarray) -> tuple[float, float] | None:
+    """(lowest, highest) expected return attainable under the bounds and turnover limit (an LP), or None if empty."""
+    import cvxpy as cp
+
+    w = cp.Variable(len(mu))
+    cons = [cp.sum(w) == 1, w >= p["min_weight"], w <= p["max_weight"]]
+    if p["max_turnover"] < 2.0:
+        cons.append(cp.sum(cp.abs(w - w0)) <= p["max_turnover"])
+    out = []
+    for sense in (cp.Minimize, cp.Maximize):
+        pr = cp.Problem(sense(mu.to_numpy() @ w), cons)
+        pr.solve()
+        if pr.status not in ("optimal", "optimal_inaccurate"):
+            return None
+        out.append(float(pr.value))
+    return out[0], out[1]
+
+
+def hrp_weights(train: pd.DataFrame) -> pd.Series:
+    """Hierarchical risk parity (Lopez de Prado 2016) with public SciPy only: single-linkage clustering of the
+    correlation distance sqrt((1 - rho) / 2), quasi-diagonal order, recursive bisection by inverse-variance cluster
+    variance. (PyPortfolioOpt 1.6.0's HRPOpt calls a private SciPy constant that SciPy 1.18 removed.)"""
+    from scipy.cluster.hierarchy import leaves_list, linkage
+    from scipy.spatial.distance import squareform
+
+    cov = train.cov().to_numpy()
+    corr = train.corr().to_numpy()
+    dist = np.sqrt(np.clip((1 - corr) / 2, 0, None))
+    np.fill_diagonal(dist, 0)
+    order = list(leaves_list(linkage(squareform(dist, checks=False), method="single")))
+    w = np.ones(len(order))
+
+    def cluster_var(idx: list[int]) -> float:
+        c = cov[np.ix_(idx, idx)]
+        iv = 1 / np.diag(c)
+        iv /= iv.sum()
+        return float(iv @ c @ iv)
+    stack = [order]
+    while stack:
+        items = stack.pop()
+        if len(items) < 2:
+            continue
+        a, b = items[: len(items) // 2], items[len(items) // 2:]
+        va, vb = cluster_var(a), cluster_var(b)
+        alpha = 1 - va / (va + vb)
+        w[a] *= alpha
+        w[b] *= 1 - alpha
+        stack += [a, b]
+    return pd.Series(w / w.sum(), index=train.columns, dtype=float)
+
+
+def optimise(mu: pd.Series, cov: pd.DataFrame, train: pd.DataFrame, p: dict[str, Any]) -> tuple[pd.Series | None, dict]:
+    """Risky-sleeve weights (summing to 1) for the objective, or None with an INFEASIBLE / UNDEFINED diagnosis."""
+    from pypfopt.exceptions import OptimizationError
+
+    n = len(mu)
+    w0 = np.full(n, 1.0 / n)
+    if p["min_weight"] * n > 1 + 1e-12 or p["max_weight"] * n < 1 - 1e-12:
+        return None, {"status": "INFEASIBLE", "reason": f"weight bounds [{p['min_weight']}, {p['max_weight']}] cannot sum "
+                                                         f"to 1 over {n} assets"}
+    rng = attainable_return_range(mu, p, w0)
+    diag: dict[str, Any] = {"attainable_return_min": rng[0] if rng else None,
+                            "attainable_return_max": rng[1] if rng else None}
+    if rng is None:
+        return None, {**diag, "status": "INFEASIBLE", "reason": "the constraints admit no portfolio"}
+    obj = p["objective"]
+    if obj == "hrp":
+        if p["max_turnover"] < 2.0 or p["min_weight"] > 0 or p["max_weight"] < 1:
+            return None, {**diag, "status": "UNSUPPORTED", "reason": "HRP here takes no weight or turnover constraints"}
+        return hrp_weights(train).reindex(mu.index), {**diag, "status": "OPTIMAL"}
+    if obj == "target_return" and not rng[0] - 1e-9 <= p["target_return"] <= rng[1] + 1e-9:
+        return None, {**diag, "status": "INFEASIBLE",
+                      "reason": f"target return {p['target_return']} outside the attainable range [{rng[0]:.4f}, {rng[1]:.4f}]"}
+    if obj == "max_sharpe" and p["max_turnover"] < 2.0:
+        return None, {**diag, "status": "UNSUPPORTED", "reason": "PyPortfolioOpt's maximum-Sharpe change of variables "
+                                                                 "cannot carry a turnover limit; use target_return or "
+                                                                 "target_volatility with the limit"}
+    if obj == "max_sharpe" and not (mu > p["risk_free_rate"]).any():
+        return None, {**diag, "status": "UNDEFINED", "reason": "maximum Sharpe is undefined: no asset's expected return "
+                                                               "exceeds the risk-free rate"}
+    ef = _ef(mu, cov, p, w0)
+    try:
+        if obj == "min_variance":
+            ef.min_volatility()
+        elif obj == "target_return":
+            ef.efficient_return(p["target_return"])
+        elif obj == "max_sharpe":
+            ef.max_sharpe(risk_free_rate=p["risk_free_rate"])
+        else:
+            ef.efficient_risk(p["target_volatility"])
+    except (OptimizationError, ValueError) as e:
+        return None, {**diag, "status": "INFEASIBLE", "reason": f"{type(e).__name__}: {str(e)[:300]}"}
+    return pd.Series(ef.weights, index=mu.index, dtype=float).clip(lower=0), {**diag, "status": "OPTIMAL"}
+
+
+def frontier(mu: pd.Series, cov: pd.DataFrame, p: dict[str, Any], rf: float) -> pd.DataFrame:
+    n = len(mu)
+    w0 = np.full(n, 1.0 / n)
+    cols = ["target_return", "expected_return", "volatility", "sharpe"]
+    rng = attainable_return_range(mu, p, w0)
+    if rng is None:
+        return pd.DataFrame(columns=cols)
+    try:
+        ef = _ef(mu, cov, p, w0)
+        ef.min_volatility()
+        lo = float(np.asarray(list(ef.weights)) @ mu.to_numpy())
+    except Exception:  # noqa: BLE001 - an empty frontier is reported, not hidden
+        return pd.DataFrame(columns=cols)
+    rows = []
+    for t in np.linspace(lo, rng[1] - 1e-6 * max(1.0, abs(rng[1])), p["frontier_points"]):
+        try:
+            ef = _ef(mu, cov, p, w0)
+            ef.efficient_return(float(t))
+        except Exception:  # noqa: BLE001 - an unsolvable point is left out
+            continue
+        w = np.asarray(list(ef.weights))
+        vol = math.sqrt(max(float(w @ cov.to_numpy() @ w), 0.0))
+        ret = float(w @ mu.to_numpy())
+        rows.append({"target_return": float(t), "expected_return": ret, "volatility": vol,
+                     "sharpe": (ret - rf) / vol if vol > 0 else None, **{f"w_{k}": float(x) for k, x in zip(mu.index, w)}})
+    return pd.DataFrame(rows)
+
+
+def baselines(train: pd.DataFrame) -> dict[str, pd.Series]:
+    from pypfopt import EfficientFrontier
+    from pypfopt import risk_models as RM
+
+    n = train.shape[1]
+    sd = train.std(ddof=1)
+    ef = EfficientFrontier(None, RM.sample_cov(train, returns_data=True, frequency=PPY), weight_bounds=(0, 1))
+    ef.min_volatility()
+    return {"equal_weight": pd.Series(1.0 / n, index=train.columns), "inverse_volatility": (1 / sd) / (1 / sd).sum(),
+            "sample_min_variance": pd.Series(ef.weights, index=train.columns, dtype=float).clip(lower=0)}
+
+
+def oos(test: pd.DataFrame, weights: dict[str, pd.Series], p: dict[str, Any], cost: CostAssumptions
+        ) -> tuple[pd.DataFrame, pd.DataFrame]:
+    rows = complete(test)
+    R = rows.to_numpy(dtype=float)[None, :, :]
+    curves, table = {}, []
+    sim = {"initial_value": p["initial_value"], "rebalance": "periodic", "rebalance_every": p["rebalance_every"]}
+    for name, w in weights.items():
+        wv = w.reindex(test.columns).to_numpy(dtype=float) * (1 - p["cash_weight"])
+        W, rc = wealth_paths(R, wv, sim, cost)
+        curves[name] = W[0]
+        table.append({"portfolio": name, **perf(pd.Series(W[0])), "rebalance_costs": rc["rebalance_costs_mean"],
+                      "turnover_from_equal_weight": float(np.abs(w.to_numpy() - 1 / len(w)).sum())})
+    idx = pd.Index(["start"] + [pd.Timestamp(d).date().isoformat() for d in rows.index], name="session")
+    return pd.DataFrame(curves, index=idx), pd.DataFrame(table)
+
+
+@register(SPEC)
+def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: CostAssumptions) -> EngineResult:
+    if p["min_weight"] > p["max_weight"]:
+        raise ValueError("min_weight must not exceed max_weight")
+    r = panel.returns().iloc[1:]
+    n_train = int(len(r) * p["train_fraction"])
+    if len(r) - n_train < 20:
+        raise ValueError("need at least 20 test sessions")
+    train_all, test = r.iloc[:n_train], r.iloc[n_train:]
+    train = complete(train_all)
+    mu, cov = estimate(train, p)
+    w, diag = optimise(mu, cov, train, p)
+    usable_test = test.notna().all(axis=1)
+    summary: dict[str, Any] = {"objective": p["objective"], "status": diag["status"], "reason": diag.get("reason"),
+                               "attainable_return_min": diag.get("attainable_return_min"),
+                               "attainable_return_max": diag.get("attainable_return_max"),
+                               "train_rows_used": len(train), "train_rows_dropped": len(train_all) - len(train),
+                               "test_rows_used": int(usable_test.sum()),
+                               "test_rows_excluded_gap_or_mask": int((~usable_test).sum()),
+                               "covariance": p["covariance"], "expected_returns": p["expected_returns"],
+                               "cash_weight": p["cash_weight"]}
+    est = pd.DataFrame({"expected_return_ann": mu, "volatility_ann": np.sqrt(np.diag(cov.to_numpy()))}, index=mu.index)
+    artifacts: dict[str, Any] = {"estimates": est, "covariance_ann": cov,
+                                 "frontier": frontier(mu, cov, p, p["risk_free_rate"])}
+    base = baselines(train)
+    weights = dict(base)
+    if w is not None:
+        wv = w.to_numpy()
+        vol = math.sqrt(max(float(wv @ cov.to_numpy() @ wv), 0.0))
+        ret = float(wv @ mu.to_numpy())
+        summary.update(expected_return_ann=ret, volatility_ann=vol,
+                       sharpe_ann=(ret - p["risk_free_rate"]) / vol if vol > 0 else None, max_weight_used=float(wv.max()),
+                       turnover_from_equal_weight=float(np.abs(wv - 1 / len(wv)).sum()),
+                       effective_n=float(1 / (wv ** 2).sum()))
+        weights = {"selected": w, **base}
+    wt = pd.DataFrame({k: v.reindex(mu.index) * (1 - p["cash_weight"]) for k, v in weights.items()})
+    wt.loc["CASH"] = p["cash_weight"]
+    curves, table = oos(test, weights, p, cost)
+    artifacts.update(weights=wt, oos_wealth=curves, oos_comparison=table)
+    if w is not None:
+        sel = table[table["portfolio"] == "selected"].iloc[0]
+        summary.update({f"oos_{k}": sel[k] for k in ("total_return", "vol_ann", "sharpe_ann", "max_drawdown")},
+                       oos_rebalance_costs=sel["rebalance_costs"])
+    for b in base:
+        summary[f"oos_{b}_total_return"] = table.loc[table["portfolio"] == b, "total_return"].iloc[0]
+    return EngineResult({k: (float(v) if isinstance(v, np.floating) else v) for k, v in summary.items()}, artifacts)
+
+
+__all__ = ["SPEC", "run", "estimate", "optimise", "frontier", "baselines", "attainable_return_range"]

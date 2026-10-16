@@ -47,16 +47,19 @@ def test_buy_and_hold_and_rebalancing_match_hand_calculation():
     R = np.array([[[0.10, -0.05], [0.10, -0.05], [-0.20, 0.10]]])         # one path, 3 sessions, 2 assets
     w = np.array([0.4, 0.4])                                                 # 20% cash
     bh, _ = MC.wealth_paths(R, w, _p(initial_value=1000.0), CostAssumptions())
-    assert bh[0, -1] == pytest.approx(400 * 1.1 * 1.1 * 0.8 + 400 * 0.95 * 0.95 * 1.1 + 200)
+    v0 = 1000 - 2 * 2                                                        # EGP 2 per asset bought at the start
+    assert bh[0, 0] == pytest.approx(v0)
+    assert bh[0, -1] == pytest.approx(0.4 * v0 * 1.1 * 1.1 * 0.8 + 0.4 * v0 * 0.95 * 0.95 * 1.1 + 0.2 * v0)
     cost = CostAssumptions(spread_bps=100)                                  # 1% of turnover + EGP 2 per traded asset
     rb, info = MC.wealth_paths(R, w, _p(initial_value=1000.0, rebalance="periodic", rebalance_every=2), cost)
-    h1, h2 = 400 * 1.21, 400 * 0.9025
-    total = h1 + h2 + 200
+    v0 = 1000 - (4 + 0.01 * 800)
+    h1, h2 = 0.4 * v0 * 1.21, 0.4 * v0 * 0.9025
+    total = h1 + h2 + 0.2 * v0
     turnover = abs(total * 0.4 - h1) + abs(total * 0.4 - h2)
     after = total - (2 * 2 + 0.01 * turnover)
     assert rb[0, 2] == pytest.approx(after)
     assert rb[0, 3] == pytest.approx(after * 0.4 * 0.8 + after * 0.4 * 1.1 + after * 0.2)
-    assert info["rebalance_costs_mean"] == pytest.approx(4 + 0.01 * turnover)
+    assert info["rebalance_costs_mean"] == pytest.approx(12 + 4 + 0.01 * turnover)
     allcash, _ = MC.wealth_paths(R, np.zeros(2), _p(initial_value=1000.0), CostAssumptions(cash_rate_annual=0.252))
     assert allcash[0, -1] == pytest.approx(1000 * 1.252 ** (3 / 252))
 

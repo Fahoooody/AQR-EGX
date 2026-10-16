@@ -58,3 +58,30 @@ def test_unfilled_slots_stay_in_cash():
 def test_a_malformed_floor_is_refused(bad):
     with pytest.raises(ValueError, match="min_factor"):
         _check_params({**DEFAULT_PARAMS, "min_factor": bad})
+
+
+# ------------------------------------------------- review of ac3f16f (F1, F2, F11): the floor is part of every identity
+def test_the_floor_is_part_of_the_walk_forward_strategy_identity(tmp_path):
+    from egxlab.db.store import Store
+    from egxlab.research import strategy_binding as SB
+    from tests import evidence_helpers as EH
+
+    s = Store.open(tmp_path / "h" / "egx.sqlite")
+    try:
+        h = EH.hypothesis()
+        plain = SB.derive(EH.selection_trial(s, h, variants=[{}], selected=[0, 0, 0]))
+        floored = SB.derive(EH.selection_trial(s, h, variants=[{"min_factor": 0.0}], selected=[0, 0, 0]))
+    finally:
+        s.close()
+    assert floored["body"]["params"]["min_factor"] == 0.0 and "min_factor" not in plain["body"]["params"]
+    assert floored["identity"] != plain["identity"]
+
+
+def test_projection_matches_the_definition_and_normalises_the_floor():
+    p = {**DEFAULT_PARAMS, "min_factor": 0}
+    assert DEF.param_projection(p) == DEF.definition(EXPR, p, EXEC, "REAL")["params"]
+    assert DEF.param_projection(p)["min_factor"] == 0.0 and isinstance(DEF.param_projection(p)["min_factor"], float)
+    a = DEF.definition(EXPR, {**DEFAULT_PARAMS, "min_factor": 0}, EXEC, "REAL")
+    b = DEF.definition(EXPR, {**DEFAULT_PARAMS, "min_factor": 0.0}, EXEC, "REAL")
+    assert DEF.definition_id(a) == DEF.definition_id(b)
+    assert DEF.param_projection(DEFAULT_PARAMS) == {k: DEFAULT_PARAMS.get(k) for k in DEF.PARAM_KEYS}

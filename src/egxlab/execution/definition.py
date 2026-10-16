@@ -94,12 +94,18 @@ def decision_cutoff(s: date) -> datetime:
     return _end_of_local_day(s, CAIRO)
 
 
-def definition(expr: dict, params: Mapping[str, Any], execution: Mapping[str, Any], origin: str) -> dict[str, Any]:
-    """The canonical body of one execution definition (stored in the evaluation trial and the strategy specification)."""
+def param_projection(params: Mapping[str, Any]) -> dict[str, Any]:
+    """The parameters that identify a definition: PARAM_KEYS, plus the optional ``min_factor`` floor (as a float) only
+    when set. Every identity built from parameters (definition bodies, strategy bindings) uses this one projection."""
     p = {k: params.get(k) for k in PARAM_KEYS}
     if params.get("min_factor") is not None:       # optional floor (time-series momentum/trend); absent bodies are unchanged
-        p["min_factor"] = params["min_factor"]
-    return {"version": DEFINITION_VERSION, "expr": expr, "params": p,
+        p["min_factor"] = float(params["min_factor"])
+    return p
+
+
+def definition(expr: dict, params: Mapping[str, Any], execution: Mapping[str, Any], origin: str) -> dict[str, Any]:
+    """The canonical body of one execution definition (stored in the evaluation trial and the strategy specification)."""
+    return {"version": DEFINITION_VERSION, "expr": expr, "params": param_projection(params),
             "execution": {k: execution.get(k) for k in EXECUTION_KEYS}, "origin": origin, "universe": UNIVERSE_RULE,
             "sizing": SIZING_RULE, "order_lifetime": LIFETIME_RULE}
 

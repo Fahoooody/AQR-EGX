@@ -43,6 +43,9 @@ class CostAssumptions:
                 raise ValueError(f"{k} must be a finite non-negative number")
         if self.borrow_bps_annual is not None and (not math.isfinite(self.borrow_bps_annual) or self.borrow_bps_annual < 0):
             raise ValueError("borrow_bps_annual must be a finite non-negative number")
+        if self.borrow_bps_annual is not None and self.short_rebate_bps_annual > self.borrow_bps_annual:
+            raise ValueError("short_rebate_bps_annual must not exceed borrow_bps_annual (a short never earns from "
+                             "borrowing in this research)")
         if not math.isfinite(self.cash_rate_annual) or not -0.5 < self.cash_rate_annual < 1:
             raise ValueError("cash_rate_annual must be a plausible annual rate")
 

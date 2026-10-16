@@ -23,7 +23,7 @@ from egxlab.quant import panel as P
 from egxlab.quant.costs import CostAssumptions, CostRefused
 from egxlab.quant.experiments import QuantExperiment, QuantHome, experiment_id, new_record
 
-ENGINE_MODULES = ("momentum", "pairs", "montecarlo", "frontier", "options", "fixed_income", "factors")
+ENGINE_MODULES = ("momentum", "pairs", "montecarlo", "frontier", "options", "fixed_income", "factors", "valuation")
 PANEL_KINDS = ("synthetic", "demo", "staged", "none")
 CAPABILITY_COLUMNS = ("backend_complete", "gui_complete", "synthetic_verified", "restricted_historical_tested",
                       "production_data_eligible", "investment_validated")
@@ -132,16 +132,29 @@ def validate_params(spec: EngineSpec, params: dict[str, Any]) -> dict[str, Any]:
     return {name: p.check(params.get(name, p.default)) for name, p in known.items()}
 
 
-def implementation(engine: str) -> dict[str, str]:
-    """Source sha256 of the engine and the quant core, and the versions of the numerical libraries."""
-    root = Path(__file__).resolve().parent
-    files = ["panel.py", "costs.py", "experiments.py", "workbench.py", f"{engine}.py"]
+# what each engine's results also depend on, beyond the quant core and the engine file (paths under src/egxlab)
+SHARED_DEPS = ("staging/matrix.py", "execution/fees.py")
+ENGINE_DEPS = {
+    "momentum": ("research/runner.py", "research/registry.py", "research/stats.py", "research/validation.py",
+                 "execution/definition.py", "execution/replay.py", "execution/rules.py", "ledger/book.py",
+                 "features/spec.py", "features/ops.py", "features/snapshots.py", "marketdata.py", "identity/master.py"),
+    "pairs": ("quant/momentum.py",), "frontier": ("quant/momentum.py", "quant/montecarlo.py"),
+    "factors": ("quant/momentum.py",),
+}
+
+
+def implementation(engine: str) -> dict[str, Any]:
+    """Source sha256 of the engine, the quant core and every module its results depend on, and the versions of the
+    numerical libraries. A change in any of them gives a new experiment id (never a stale stored result)."""
+    pkg = Path(__file__).resolve().parents[1]
+    files = [f"quant/{f}" for f in ("panel.py", "costs.py", "experiments.py", "workbench.py", f"{engine}.py")]
+    files += [f for f in SHARED_DEPS + ENGINE_DEPS.get(engine, ()) if f not in files]
     h = hashlib.sha256()
     for f in files:
-        p = root / f
+        p = pkg / f
         if p.exists():
             h.update(f.encode() + b"\0" + p.read_bytes().replace(b"\r\n", b"\n"))
-    out = {"source_sha256": h.hexdigest()}
+    out: dict[str, Any] = {"source_sha256": h.hexdigest(), "files": files}
     for lib in ("numpy", "pandas", "scipy", "statsmodels", "arch", "PyPortfolioOpt", "cvxpy", "QuantLib", "scikit-learn",
                 "lightgbm"):
         try:
@@ -230,8 +243,10 @@ def run_experiment(qhome: QuantHome, engine: str, *, panel_spec: dict[str, Any],
         rec = new_record(status="REFUSED", error=str(e), limitations=list(spec.limitations), **common)
     except Exception as e:  # noqa: BLE001 - every attempt is recorded with its reason
         tb = "".join(traceback.format_exception(e)[-3:])[-1500:]
+        # a failure is stored under its own attempt id, so the next identical run retries instead of returning it
+        n_failed = sum(1 for r in qhome.list() if r.experiment_id.startswith(eid + ".failed"))
         rec = new_record(status="FAILED", error=f"{type(e).__name__}: {e}\n{tb}", limitations=list(spec.limitations),
-                         **common)
+                         **{**common, "experiment_id": f"{eid}.failed{n_failed + 1}"})
     return qhome.save(rec, {"implementation": impl})
 
 

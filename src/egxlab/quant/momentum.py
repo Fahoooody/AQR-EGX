@@ -102,6 +102,27 @@ def signal_expr(signal: str, lookback: int, skip: int) -> dict[str, Any]:
     return op("ts_log_return", base, window=lookback - skip)
 
 
+def bench_expr(expr: dict[str, Any]) -> dict[str, Any]:
+    """An always-finite benchmark factor with the SAME lookback as ``expr``, so the benchmark's warm-up and first
+    decision are the strategy's."""
+    from egxlab.features.spec import lookback
+
+    lb = lookback(expr)
+    for w in (lb + 1, lb, lb + 2):
+        e = op("ts_mean", field("close"), window=max(1, w))
+        if lookback(e) == lb:
+            return e
+    raise ValueError(f"no benchmark expression with lookback {lb}")
+
+
+def family_for(panel: ResearchPanel, signal: str) -> str:
+    """One trial family per data source and engine, whatever the signal or the panel's length: DSR trial counts and
+    holdout reads accumulate across every momentum variant searched on that source."""
+    drop = {"n_sessions", "subset", "end", "perturbed_after", "break", "store_digest"}
+    key = {k: v for k, v in panel.provenance.items() if k not in drop}
+    return f"quant-momentum/{panel.origin}/{content_hash(key)[:12]}"
+
+
 def floor_for(signal: str) -> float | None:
     return None if signal == "cross_sectional" else 0.0
 
@@ -225,7 +246,7 @@ def _replay(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: Cos
                "knowledge": "available", "allow_rule_origins": ["FIXTURE"], "required_cost_rules": [],
                "n_folds": p["n_folds"], "min_train": p["min_train"], "holdout_sessions": p["holdout_sessions"],
                "evaluate_holdout": p["evaluate_holdout"], "cost_profile": cost.fee_profile, "n_boot": 500}
-        family = f"quant-momentum/{p['signal']}/{panel.digest()[:12]}"
+        family = family_for(panel, p["signal"])
         spec_body = {"expr": expr, "params": base, "grid": grid, "cfg": {k: v for k, v in cfg.items() if k != "params"}}
         hid = "hyp_qm_" + content_hash([family, spec_body])[:20]
         h = C.Hypothesis(hypothesis_id=hid, family=family, title=f"{p['signal']} momentum L{p['lookback']} S{p['skip']}",
@@ -267,7 +288,7 @@ def _replay(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: Cos
         if p["benchmark"] == "equal_weight_universe":
             bp = {**deploy, "top_k": len(panel.securities)}
             bp.pop("min_factor", None)
-            beq = RN.simulate_variant(RN._Context(ro, BENCH_EXPR, full), bp, end).equity.dropna()
+            beq = RN.simulate_variant(RN._Context(ro, bench_expr(expr), full), bp, end).equity.dropna()
             curves["benchmark_equal_weight"] = beq.reindex(eq.index).values
             bench = _clean(perf(beq))
         strat = _clean(perf(eq))
@@ -298,6 +319,7 @@ def _replay(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: Cos
             **({f"benchmark_{k}": v for k, v in bench.items()} if bench else {}),
             "excess_total_return_vs_benchmark": excess, "result_basis": "after modeled fees",
             "rules": "FIXTURE demo assumptions",
+            "assumptions_not_applied": "impact and cash rate (the replay charges modeled fees only and holds cash at 0)",
             "knowledge_clock": "available (labelled retrospective: generated bars are known at their session's close)"})
         oos = out.oos_returns.dropna()
         oos_df = pd.DataFrame({"oos_net_return": oos.values}, index=pd.Index([d.isoformat() for d in oos.index],
@@ -317,11 +339,15 @@ def _replay(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: Cos
 
 # ------------------------------------------------------------------------------------------------- signal study
 def signal_panel(panel: ResearchPanel, signal: str, lookback: int, skip: int) -> pd.DataFrame:
-    """The signal on each session from closes up to that session only (NaN where the window has a gap)."""
-    c = panel.close.astype(float)
+    """The signal on each session from data up to that session only. Built from usable one-session log returns, so a
+    window containing a gap or a withheld return (a level break) is unknown (NaN), never bridged."""
+    lr = panel.log_returns()
     if signal == "trend_ma":
-        return np.log(c) - np.log(c.rolling(lookback, min_periods=lookback).mean())
-    return np.log(c.shift(skip) / c.shift(lookback))
+        c = panel.close.astype(float)
+        whole = lr.notna().astype(float).rolling(lookback - 1, min_periods=lookback - 1).sum() == lookback - 1
+        return (np.log(c) - np.log(c.rolling(lookback, min_periods=lookback).mean())).where(whole)
+    n = lookback - skip
+    return lr.shift(skip).rolling(n, min_periods=n).sum()
 
 
 def forward_returns(panel: ResearchPanel, h: int) -> pd.DataFrame:

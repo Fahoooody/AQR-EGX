@@ -291,10 +291,14 @@ def metrics(y: np.ndarray, p: np.ndarray, threshold: float) -> dict[str, Any]:
     n, up = len(y), int(y.sum())
     out: dict[str, Any] = {"n": n, "up": up, "up_rate": up / n if n else None, "unavailable": {}}
     if n == 0:
-        for k in ("accuracy", "brier", "log_loss", "auc"):
+        for k in ("accuracy", "brier", "log_loss", "auc", "ece"):
             out[k] = None
             out["unavailable"][k] = "no evaluated rows"
         return out
+    # expected calibration error over 10 equal-width probability bins (|mean p - up rate| weighted by bin share)
+    bins = np.clip((p * 10).astype(int), 0, 9)
+    out["ece"] = float(sum(abs(p[bins == b].mean() - y[bins == b].mean()) * (bins == b).mean()
+                           for b in range(10) if (bins == b).any()))
     out["accuracy"] = float(np.mean((p >= threshold).astype(float) == y))
     out["brier"] = float(np.mean((p - y) ** 2))
     if np.any((p <= 0) & (y == 1)) or np.any((p >= 1) & (y == 0)):

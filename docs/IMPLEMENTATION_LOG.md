@@ -2287,3 +2287,15 @@ Design: `docs/decisions/DR-011-quant-platform.md` (one panel/cost/result contrac
   CSV export verified.
 - Dependencies installed (additions only): statsmodels 0.15.0, arch 8.0.0, PyPortfolioOpt 1.6.0, cvxpy 1.9.3,
   QuantLib 1.44, lightgbm 4.7.0; the formerly skipped arch test now passes (9/9). NOT VALIDATED; no investment claim.
+
+### 2026-10-16 — frontier, options, fixed income, factors, valuation, LightGBM; review of `ac3f16f` repaired
+- New engines: `frontier` (PyPortfolioOpt/CVXPY; local HRP because PyPortfolioOpt 1.6.0's HRPOpt fails on SciPy 1.18),
+  `options` and `fixed_income` (QuantLib 1.44; worker: requested `sonnet`, general-purpose with egx-implementer
+  rules, 237,085 tokens, 54 tool calls; 35 + 63 tests, re-run by the lead), `factors`, `valuation`; LightGBM added to
+  the DR-010 ML catalogue with an expected-calibration-error metric; `egxlab quant engines|run|list|show|export|
+  compare|verify` (verify re-hashes every saved artifact).
+- Independent review of `ac3f16f` (Opus, 232,329 tokens, 44 tool calls): 0 HIGH, 6 MEDIUM, 4 LOW, all repaired after
+  failing regressions; details in DR-011 and `docs/evidence/quant_platform_2026-10-16/review_ac3f16f/REVIEW.md`.
+  Also found by the lead: the DEMO panel left the demo's split unmasked (now the matrix's one mask policy).
+- Checks: quant + ML + API tests 206 passed; binding/continuous/daily-lane/runner/workflow tests 196 passed.
+  Not validated; no investment claim.

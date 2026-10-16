@@ -36,6 +36,13 @@ COST_HELP = {
 }
 
 
+
+def quant_home_folder(home: Path, mode: str) -> Path:
+    """Where the experiment register lives: inside a demo home, but BESIDE a real home (``<home>_quant_workbench``),
+    because real homes are protected and never gain new contents from research tools."""
+    home = Path(home)
+    return home / "quant_workbench" if mode == "demo" else home.parent / f"{home.name}_quant_workbench"
+
 class Conflict(Exception):
     """A stored artifact no longer matches its recorded sha256 (or is missing): it is not served."""
 
@@ -44,7 +51,7 @@ class QuantService:
     def __init__(self, settings: Settings, staging_home: Path | None):
         self.settings = settings
         self.staging_home = Path(staging_home) if staging_home else None
-        self.home = QuantHome(settings.home / "quant_workbench")
+        self.home = QuantHome(quant_home_folder(settings.home, settings.mode))
 
     def _staging_db(self) -> Path | None:
         return load_settings(None, mode="real", home=self.staging_home).db_path if self.staging_home else None

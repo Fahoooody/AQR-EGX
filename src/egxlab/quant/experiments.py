@@ -13,6 +13,7 @@ import io
 import json
 import os
 import shutil
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -109,16 +110,22 @@ class QuantHome:
         final = self.folder / "experiments" / rec.experiment_id
         if final.exists():                       # a crashed earlier save: keep it for inspection, write beside it
             shutil.move(str(final), str(final.with_name(final.name + f".orphan{os.getpid()}")))
-        tmp = final.with_name(final.name + f".tmp{os.getpid()}")
+        tmp = final.with_name(final.name + f".tmp{os.getpid()}.{uuid.uuid4().hex[:8]}")
         shutil.rmtree(tmp, ignore_errors=True)
         tmp.mkdir(parents=True)
         for fname, data in files.items():
             (tmp / fname).write_bytes(data)
-        os.replace(tmp, final)
+        try:
+            os.replace(tmp, final)
+        except OSError:                          # a concurrent identical save won the folder (same content)
+            shutil.rmtree(tmp, ignore_errors=True)
         rec = rec.model_copy(update={"artifacts": meta})
         s = self._open(True)
         try:
             with s.tx():
+                stored = s.get(QuantExperiment, rec.experiment_id)
+                if stored is not None:
+                    return stored, False
                 s.put(rec, id_field="experiment_id")
         finally:
             s.close()

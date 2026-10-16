@@ -34,7 +34,7 @@ import pandas as pd
 
 from egxlab.quant.costs import CostAssumptions, CostRefused
 from egxlab.quant.momentum import perf
-from egxlab.quant.panel import ResearchPanel
+from egxlab.quant.panel import PanelRefused, ResearchPanel
 from egxlab.quant.workbench import EngineResult, EngineSpec, ParamSpec, register
 
 VERSION = "pairs-backtester/1"
@@ -192,8 +192,9 @@ def simulate(panel: ResearchPanel, sel: pd.DataFrame, p: dict[str, Any], cost: C
             b = cost.borrow_cost(short_val, days)
             cash -= b
             st["borrow"] += b
-        if cash > 0 and cost.cash_rate_annual:
-            it = cash * cost.cash_rate_annual * days / 365.0
+        own = cash - short_val                    # short proceeds earn only the stated rebate (in borrow_cost)
+        if own > 0 and cost.cash_rate_annual:
+            it = own * cost.cash_rate_annual * days / 365.0
             cash += it
             st["cash_interest"] += it
         for sec in panel.securities:
@@ -303,6 +304,12 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: CostAss
             "multiple_testing": "not corrected (screening p-values)", "status": "HYPOTHETICAL (shorts not executable)"}
     if sel.empty:
         return EngineResult({**base, "note": "no pair passed the training screen; nothing traded"}, {"pair_screen": scr})
+    test = slice(n_train, n)
+    masked = [r["pair"] for _, r in sel.iterrows()
+              if panel.withheld[[r["a"], r["b"]]].iloc[test].to_numpy(dtype=bool).any()]
+    if masked:
+        raise PanelRefused(f"withheld return (a level break) in the test window of selected pair(s) {masked}: P&L across "
+                           "it cannot be booked; use a panel without masks there")
     tdf, cdf, st = simulate(panel, sel, p, cost, n_train)
     per_pair = (tdf.groupby("pair").agg(orders=("security", "count"), costs=("costs", "sum")).reset_index()
                 if len(tdf) else pd.DataFrame(columns=["pair", "orders", "costs"]))

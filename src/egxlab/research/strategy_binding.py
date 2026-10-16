@@ -160,7 +160,7 @@ def _derive_continuous(t: C.TrialRecord) -> dict[str, Any]:
         reasons = [f"a point-in-time selection among {len(cands)} candidates evaluated as one continuous book; per-fold "
                    f"choices {picks}", "the daily lane runs one static candidate, not this policy"]
     body = {"kind": CONTINUOUS_KIND, "expr": chosen.get("expr"),
-            "params": {k: (chosen.get("params") or {}).get(k) for k in PARAM_KEYS},
+            "params": DEF.param_projection(chosen.get("params") or {}),
             "execution": {k: cfg.get(k) for k in EXECUTION_KEYS},
             "definition": chosen if unit == "FIXED_CANDIDATE" else None,
             "policy": None if unit == "FIXED_CANDIDATE" else {
@@ -209,7 +209,7 @@ def derive(selection: C.TrialRecord) -> dict[str, Any]:
         expr = expr_from_formula(cfg.get("formula") or {})
     except Exception as e:  # noqa: BLE001 - an invalid formula cannot identify a strategy
         expr, problems = None, problems + [f"FORMULA_INVALID: {type(e).__name__}: {e}"]
-    body = {"kind": STRATEGY_KIND, "expr": expr, "params": {k: params.get(k) for k in PARAM_KEYS},
+    body = {"kind": STRATEGY_KIND, "expr": expr, "params": DEF.param_projection(params),
             "execution": {k: cfg.get(k) for k in EXECUTION_KEYS}}
     return {"unit": unit, "reasons": reasons, "picks": picks, "body": body,
             "identity": "sid_" + content_hash(body)[:24], "problems": problems}

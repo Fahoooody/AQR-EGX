@@ -487,6 +487,74 @@ def cmd_library(a):
         s.close()
 
 
+def cmd_quant(a):
+    """Quant workbench (DR-011): engines, runs into <home>/quant_workbench, saved experiments, exports and an integrity
+    check of every saved artifact. Research only: nothing here orders, values a portfolio or admits data."""
+    from egxlab.db.store import Store
+    from egxlab.quant import workbench as QW
+    from egxlab.quant.experiments import QuantHome
+
+    st = _settings(a)
+    from egxlab.api.quant_view import quant_home_folder
+
+    q = QuantHome(quant_home_folder(Path(st.home), st.mode))
+    if a.quant_action == "engines":
+        print(json.dumps([spec.describe() for spec, _ in QW.load_engines().values()], indent=1))
+        return
+    if a.quant_action == "run":
+        panel = json.loads(a.panel or '{"kind": "none"}')
+        demo = Store.open_readonly(st.db_path) if st.mode == "demo" and panel.get("kind") == "demo" else None
+        staging = None
+        if panel.get("kind") == "staged":
+            if st.mode != "real" or not a.staging_home:
+                sys.exit("Refused: a staged panel needs --mode real and --staging-home.")
+            staging = Store.open_readonly(load_settings(a.config, mode="real", home=Path(a.staging_home)).db_path)
+        try:
+            rec, new = QW.run_experiment(q, a.engine, panel_spec=panel, params=json.loads(a.params or "{}"), seed=a.seed,
+                                         costs=json.loads(a.costs) if a.costs else None, demo_store=demo,
+                                         staging_store=staging, code_revision=_git_rev())
+        except ValueError as e:
+            sys.exit(f"Refused (nothing recorded): {e}")
+        finally:
+            for s_ in (demo, staging):
+                if s_ is not None:
+                    s_.close()
+        print(json.dumps({"experiment_id": rec.experiment_id, "new": new, "status": rec.status, "error": rec.error,
+                          "label": rec.label, "summary": rec.summary}, indent=1, default=str))
+        return
+    if a.quant_action == "list":
+        for r in q.list():
+            print(f"{r.experiment_id}  {r.status:9}  {r.engine:12}  {r.origin:20}  {r.created_at_utc}")
+        return
+    if a.quant_action == "show":
+        rec = q.get(a.id or "")
+        if rec is None:
+            sys.exit(f"no experiment {a.id}")
+        print(json.dumps(rec.model_dump(mode="json"), indent=1, default=str))
+        return
+    if a.quant_action == "export":
+        data, meta = q.artifact(a.id or "", a.artifact or "")
+        Path(a.out).write_bytes(data)
+        print(f"wrote {a.out} ({len(data)} bytes, sha256 {meta['sha256']} verified)")
+        return
+    if a.quant_action == "compare":
+        print(json.dumps(QW.compare(q, list(a.ids)), indent=1, default=str))
+        return
+    bad = []
+    recs = q.list()
+    for r in recs:
+        for name in r.artifacts:
+            try:
+                q.artifact(r.experiment_id, name)
+            except (OSError, ValueError, KeyError) as e:
+                bad.append({"experiment_id": r.experiment_id, "artifact": name, "problem": str(e)})
+    print(json.dumps({"experiments": len(recs), "artifacts_checked": sum(len(r.artifacts) for r in recs),
+                      "problems": bad, "by_status": {s_: sum(r.status == s_ for r in recs)
+                                                     for s_ in ("SUCCEEDED", "FAILED", "REFUSED")}}, indent=1))
+    if bad:
+        sys.exit(2)
+
+
 def cmd_staging(a):
     """Source staging (research-only): import the owner's data pilot package, publish the coverage manifest."""
     from egxlab.staging import pilot
@@ -897,6 +965,19 @@ def main(argv: list[str] | None = None) -> None:
     d = sub.add_parser("verify-scheduled", help="verify the report/backup/checkpoint left by `scheduled` in --home")
     d.add_argument("--expect-reports", type=int, default=1)
     d.set_defaults(fn=cmd_verify_scheduled)
+    d = sub.add_parser("quant", help="quant workbench: research engines, saved experiments, exports (research only)")
+    d.add_argument("quant_action", choices=["engines", "run", "list", "show", "export", "compare", "verify"])
+    d.add_argument("--engine", help="engine name (run)")
+    d.add_argument("--panel", help='panel JSON, e.g. {"kind": "synthetic", "seed": 1} or {"kind": "demo"}')
+    d.add_argument("--params", help="engine parameters as JSON")
+    d.add_argument("--costs", help="cost assumptions as JSON (spread_bps, slippage_bps, borrow_bps_annual, ...)")
+    d.add_argument("--seed", type=int)
+    d.add_argument("--staging-home", help="separate review home for staged panels (real mode)")
+    d.add_argument("--id", help="experiment id (show, export)")
+    d.add_argument("--artifact", help="artifact name (export)")
+    d.add_argument("--out", help="output file (export)")
+    d.add_argument("--ids", nargs="+", default=[], help="experiment ids (compare)")
+    d.set_defaults(fn=cmd_quant)
     d = sub.add_parser("staging", help="research-only source staging (data pilot import, coverage manifest)")
     ssub = d.add_subparsers(dest="action", required=True)
     sd = ssub.add_parser("import-pilot", help="stage the owner's data pilot package (idempotent; prints a summary)")
