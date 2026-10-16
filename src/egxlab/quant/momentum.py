@@ -118,7 +118,7 @@ def bench_expr(expr: dict[str, Any]) -> dict[str, Any]:
 def family_for(panel: ResearchPanel, signal: str) -> str:
     """One trial family per data source and engine, whatever the signal or the panel's length: DSR trial counts and
     holdout reads accumulate across every momentum variant searched on that source."""
-    drop = {"n_sessions", "subset", "end", "perturbed_after", "break", "store_digest"}
+    drop = {"n_sessions", "start", "subset", "end", "perturbed_after", "break", "store_digest", "action_masks"}
     key = {k: v for k, v in panel.provenance.items() if k not in drop}
     return f"quant-momentum/{panel.origin}/{content_hash(key)[:12]}"
 
@@ -221,9 +221,14 @@ def _replay(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: Cos
     if panel.origin == "STAGED_RESEARCH":
         raise PanelRefused("execution backtests are DISABLED for staged research data (the matrix's execution_backtest "
                            "gate: no verified tick, lot and settlement rules, no raw OHLC); use mode=signal_study")
-    if panel.withheld.to_numpy(dtype=bool).any():
-        raise PanelRefused("the panel withholds returns (event or extreme-move masks) that a replay cannot account for; "
-                           "use mode=signal_study")
+    rows, cols = np.nonzero(panel.withheld.to_numpy(dtype=bool))
+    masked = {(str(panel.close.columns[c]), pd.Timestamp(panel.close.index[r]).date().isoformat())
+              for r, c in zip(rows, cols)}
+    if panel.origin == "DEMO":     # the replay's ledger books the recorded DEMO corporate actions itself
+        masked -= {(s, d) for s, d in panel.provenance.get("action_masks", [])}
+    if masked:
+        raise PanelRefused(f"the panel withholds {len(masked)} returns (masks no recorded corporate action explains) that "
+                           "a replay cannot account for; use mode=signal_study")
     if p["fill_price"] == "open" and panel.origin != "DEMO":
         raise PanelRefused("fills at the open need OHLC bars; synthetic panels are close-only (use fill_price=close)")
     qhome = ctx["qhome"]

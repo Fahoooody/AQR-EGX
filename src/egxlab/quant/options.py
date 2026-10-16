@@ -220,10 +220,9 @@ def greeks(m: Market, kind: str, strike: float, *, exercise: str = "european", m
     with evaluation_date(m.valuation):
         mod = _Model(m, kind, strike, exercise, method, steps)
         if exercise == "european":
-            o, v = mod.option, _qdate(m.valuation)
-            per_day = _dc(m.day_count).yearFraction(v, v + 1)
+            o = mod.option
             return {"price": o.NPV(), "delta": o.delta(), "gamma": o.gamma(), "vega": o.vega() * VOL_POINT,
-                    "theta": o.theta() * per_day, "rho": o.rho() * RATE_PCT}
+                    "theta": o.theta() / 365.0, "rho": o.rho() * RATE_PCT}
         p0 = mod.value()
         h, hg = BUMPS["spot_delta"] * m.spot, BUMPS["spot_gamma"] * m.spot
         up, dn = mod.value(spot=m.spot + h), mod.value(spot=m.spot - h)
@@ -232,14 +231,15 @@ def greeks(m: Market, kind: str, strike: float, *, exercise: str = "european", m
         vega = (mod.value(vol=m.vol + hv) - mod.value(vol=m.vol - hv)) / (2 * hv) * VOL_POINT
         hr = BUMPS["rate"]
         rho = (mod.value(rate=m.rate + hr) - mod.value(rate=m.rate - hr)) / (2 * hr) * RATE_PCT
-        day = timedelta(days=BUMPS["time_days"])
+        day = timedelta(days=5)
         vals = []
-        for shift in (day, -day):                 # same expiry, valuation one calendar day later / earlier
+        for shift in (day, -day):                 # same expiry, valuation 5 calendar days later / earlier
             ms = replace(m, valuation=m.valuation + shift)
             with evaluation_date(ms.valuation):
                 vals.append(_Model(ms, kind, strike, exercise, method, steps).value())
+        dt = _dc(m.day_count).yearFraction(_qdate(m.valuation - day), _qdate(m.valuation + day))
         return {"price": p0, "delta": (up - dn) / (2 * h), "gamma": (gup - 2 * p0 + gdn) / (hg * hg), "vega": vega,
-                "theta": (vals[0] - vals[1]) / 2, "rho": rho}
+                "theta": (vals[0] - vals[1]) / dt / 365.0, "rho": rho}
 
 
 def no_arbitrage_bounds(m: Market, kind: str, strike: float, *, exercise: str = "european") -> tuple[float, float]:
@@ -273,9 +273,18 @@ def implied_vol(m: Market, kind: str, strike: float, market_price: float, *, exe
             except RuntimeError as e:
                 raise ValueError(unreachable) from e
         f = lambda v: mod.value(vol=v) - market_price          # noqa: E731
-        if f(MIN_VOL) > 0 or f(MAX_VOL) < 0:
-            raise ValueError(unreachable)
-        return float(brentq(f, MIN_VOL, MAX_VOL, xtol=1e-10, rtol=1e-12, maxiter=200))
+        lo_v, f_lo = None, None
+        for v0 in (MIN_VOL, 1e-3, 5e-3, 1e-2, 2e-2, 5e-2, 0.1):     # a CRR tree cannot price very low vols when r != q
+            try:
+                f_lo = f(v0)
+            except RuntimeError:
+                continue
+            lo_v = v0
+            break
+        if lo_v is None or f_lo > 0 or f(MAX_VOL) < 0:
+            raise ValueError(unreachable + ("" if lo_v in (None, MIN_VOL) else
+                                            f" (the {method} engine prices volatilities from {lo_v:g} only)"))
+        return float(brentq(f, lo_v, MAX_VOL, xtol=1e-10, rtol=1e-12, maxiter=200))
 
 
 # ------------------------------------------------------------------------------------------------------- the engine
@@ -306,7 +315,8 @@ def _units(american: bool, method: str, steps: int) -> dict[str, Any]:
         "delta": "change in price per 1.00 change in spot",
         "gamma": "change in delta per 1.00 change in spot",
         "vega": "change in price per 1 volatility point (vol +0.01 absolute, e.g. 20% -> 21%)",
-        "theta": "change in price per 1 calendar day (negative = time decay); not per year",
+        "theta": ("change in price per 1/365 year of model time under the chosen day count (negative = decay); equals "
+                  "per calendar day under Act/365; not per year"),
         "rho": "change in price per +1% (0.01) in the continuously-compounded rate",
         "implied_vol": "annualised volatility as a decimal (0.20 = 20%)",
         "position_*": "per-option value or Greek x quantity x multiplier; the portfolio row sums the legs",
@@ -321,7 +331,8 @@ def _units(american: bool, method: str, steps: int) -> dict[str, Any]:
                       "difference); grid delta and gamma are gradients of the value grid"),
              "vol": f"+/- {BUMPS['vol']:g} absolute (or half the vol if smaller), reported per 0.01",
              "rate": f"+/- {BUMPS['rate']:g} absolute (1 bp), reported per 0.01",
-             "time": "valuation date +/- 1 calendar day with the same expiry, theta = (later - earlier) / 2",
+             "time": ("valuation date +/- 5 calendar days with the same expiry, theta = (later - earlier) / model year "
+                      "fraction between them / 365"),
              "engine": f"{'binomial CRR' if method == 'binomial_crr' else 'FD Black-Scholes'}, {steps} steps"}
             if american else "none: European Greeks are analytic (QuantLib AnalyticEuropeanEngine)"),
     }

@@ -134,11 +134,13 @@ def validate_params(spec: EngineSpec, params: dict[str, Any]) -> dict[str, Any]:
 
 
 # what each engine's results also depend on, beyond the quant core and the engine file (paths under src/egxlab)
-SHARED_DEPS = ("staging/matrix.py", "execution/fees.py")
+SHARED_DEPS = ("staging/matrix.py", "execution/fees.py", "contracts.py", "config.py", "db/store.py")
 ENGINE_DEPS = {
     "momentum": ("research/runner.py", "research/registry.py", "research/stats.py", "research/validation.py",
                  "execution/definition.py", "execution/replay.py", "execution/rules.py", "ledger/book.py",
-                 "features/spec.py", "features/ops.py", "features/snapshots.py", "marketdata.py", "identity/master.py"),
+                 "features/spec.py", "features/ops.py", "features/snapshots.py", "features/baseline.py", "marketdata.py",
+                 "identity/master.py"),
+    "fixed_income": ("quant/options.py",), "derivatives_lab": ("quant/options.py", "quant/fixed_income.py"),
     "pairs": ("quant/momentum.py",), "frontier": ("quant/momentum.py", "quant/montecarlo.py"),
     "factors": ("quant/momentum.py",),
 }

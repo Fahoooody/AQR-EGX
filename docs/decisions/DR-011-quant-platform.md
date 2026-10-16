@@ -64,6 +64,17 @@ by a failing regression test first (`tests/unit/test_quant_review_ac3f16f.py`, `
   (owner to confirm the location). F13: Monte Carlo pays for the initial allocation; its historical autocorrelation
   uses lag pairs inside gap-free runs only.
 
+## Review of 6efed4a and repairs
+Independent Opus review (`docs/evidence/quant_platform_2026-10-16/review_6efed4a/REVIEW.md`): 0 HIGH, 3 MEDIUM, 4 LOW,
+3 INFO, all failing closed; each repaired after a failing regression (`tests/unit/test_quant_review_6efed4a.py`):
+N1 the DEMO momentum replay was always refused (the new demo masks include actions the replay's ledger books itself):
+it now refuses only masks no recorded action explains; N2 American implied vol now brackets from the lowest volatility
+the binomial tree can price; N3 decimal model parameters (LightGBM) through the API contract and the ML panel; N4
+theta is per 1/365 year of model time under the chosen day count; N5 the FX forward refuses zero-length tenors and
+non-positive simple discount factors; N6 the momentum family ignores the synthetic start date; N7 saves hold the
+register's writer lock from the existence check to the record; N8 the identity covers contracts, config, store,
+baseline features and imported engines; N10 HRP uses the chosen covariance estimator.
+
 ## Compatibility notes
 PyPortfolioOpt 1.6.0's `HRPOpt` calls a private SciPy constant removed in SciPy 1.18, so HRP is implemented locally
 with public SciPy (`frontier.hrp_weights`, checked against inverse variance). PyPortfolioOpt's maximum-Sharpe change of

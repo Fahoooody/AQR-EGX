@@ -18,7 +18,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, Generic, Literal, TypeVar
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr
 
 API_VERSION = "egx-api/1"
 Context = Literal["REPORT_SNAPSHOT", "STORED_HISTORY", "LIVE_RECORDS", "RESEARCH", "SYSTEM", "STAGING_DESCRIPTIVE",
@@ -376,7 +376,7 @@ class MLRunIn(Model):
     (unknown keys and out-of-bound values are refused)."""
     dataset_id: str = Field(pattern=r"^mld_[0-9a-f]{20}$")
     model_id: Literal["base_rate", "random_forest", "lightgbm"]
-    params: dict[str, StrictInt | StrictStr] = Field(default_factory=dict, max_length=8)
+    params: dict[str, StrictInt | StrictFloat | StrictStr] = Field(default_factory=dict, max_length=10)
     n_folds: int = Field(4, ge=2, le=8, strict=True)
     min_train_rows: int = Field(200, ge=50, le=5000, strict=True)
     examine_holdout: StrictBool = False                       # a holdout look only on an explicit JSON true

@@ -286,6 +286,12 @@ def _fx_point(spot: float, base_rate: float, quote_rate: float, days: int, conve
     dc, comp = _dc(day_count), (ql.Continuous if convention == "continuous" else ql.Simple)
     v = _qd(valuation)
     mat = v + days
+    t = dc.yearFraction(v, mat)
+    if not t > 0:
+        raise ValueError(f"the tenor has zero length under {day_count} from this valuation date; choose another tenor or "
+                         "day count")
+    if convention == "simple" and min(1 + base_rate * t, 1 + quote_rate * t) <= 0:
+        raise ValueError("a simple rate this negative gives a non-positive discount factor; refused")
     dfb = ql.FlatForward(v, base_rate, dc, comp).discount(mat)
     dfq = ql.FlatForward(v, quote_rate, dc, comp).discount(mat)
     return {"year_fraction": dc.yearFraction(v, mat), "forward_rate": spot * dfb / dfq, "df_base": dfb, "df_quote": dfq,

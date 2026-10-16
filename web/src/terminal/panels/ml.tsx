@@ -289,9 +289,12 @@ function RunForm({ wb, onRan }: { wb: Workbench; onRan: (runId: string) => void 
         continue;
       }
       const n = Number(raw);
-      if (raw.trim() === "" || !Number.isInteger(n)) return setProblem(`${p.name}: enter a whole number.`);
+      // a parameter whose default is a whole number takes whole numbers; a decimal default allows decimals
+      const whole = Number.isInteger(Number(p.default));
+      const kind = whole ? "a whole number" : "a number";
+      if (raw.trim() === "" || !Number.isFinite(n) || (whole && !Number.isInteger(n))) return setProblem(`${p.name}: enter ${kind}.`);
       if ((p.minimum !== null && p.minimum !== undefined && n < p.minimum) || (p.maximum !== null && p.maximum !== undefined && n > p.maximum)) {
-        return setProblem(`${p.name}: enter a whole number from ${p.minimum ?? "the lower bound"} to ${p.maximum ?? "the upper bound"}.`);
+        return setProblem(`${p.name}: enter ${kind} from ${p.minimum ?? "the lower bound"} to ${p.maximum ?? "the upper bound"}.`);
       }
       out[p.name] = n;
     }

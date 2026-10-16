@@ -238,6 +238,7 @@ def demo_panel(store: Any, *, end: date | None = None) -> ResearchPanel:
     # unexplained moves above its threshold (cash dividends are information only)
     acts = [a for a in store.query(C.CorporateAction) if a.origin == C.Origin.DEMO and a.ex_date is not None]
     withheld = pd.DataFrame(False, index=close.index, columns=close.columns)
+    action_masks = []
     for sec in close.columns:
         col = close[sec].dropna()
         rows = [{"session": pd.Timestamp(d).date().isoformat(), "close": v} for d, v in col.items()]
@@ -246,6 +247,7 @@ def demo_panel(store: Any, *, end: date | None = None) -> ResearchPanel:
         m = masked_sessions(rows, ev)
         for d in m["event_ex_dates"] + m["unexplained_jumps"]:
             withheld.at[date.fromisoformat(d), sec] = True
+        action_masks += [[sec, d] for d in m["event_ex_dates"]]
     rec = sorted([r.model_dump_json() for r in store.query(C.CorporateAction)] +
                  [r.model_dump_json() for r in store.query(C.MarketRuleVersion)])
     bar_meta = [list(map(str, r)) for r in store.conn.execute(
@@ -256,7 +258,8 @@ def demo_panel(store: Any, *, end: date | None = None) -> ResearchPanel:
     digest = content_hash({"records": rec, "bars": bar_meta, "versions": versions})
     return ResearchPanel("DEMO", close, withheld, vol.reindex_like(close), {c: "DEMO generation" for c in close.columns},
                          {"source": "price_bars origin DEMO", "end": end.isoformat() if end else None,
-                          "store_digest": digest, "mask_policy": "staging.matrix masked_sessions on DEMO actions"})
+                          "store_digest": digest, "mask_policy": "staging.matrix masked_sessions on DEMO actions",
+                          "action_masks": sorted(action_masks)})
 
 
 # --------------------------------------------------------------------------------------------------- staged research

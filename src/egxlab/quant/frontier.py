@@ -119,15 +119,16 @@ def attainable_return_range(mu: pd.Series, p: dict[str, Any], w0: np.ndarray) ->
     return out[0], out[1]
 
 
-def hrp_weights(train: pd.DataFrame) -> pd.Series:
+def hrp_weights(train: pd.DataFrame, cov_df: pd.DataFrame | None = None) -> pd.Series:
     """Hierarchical risk parity (Lopez de Prado 2016) with public SciPy only: single-linkage clustering of the
     correlation distance sqrt((1 - rho) / 2), quasi-diagonal order, recursive bisection by inverse-variance cluster
     variance. (PyPortfolioOpt 1.6.0's HRPOpt calls a private SciPy constant that SciPy 1.18 removed.)"""
     from scipy.cluster.hierarchy import leaves_list, linkage
     from scipy.spatial.distance import squareform
 
-    cov = train.cov().to_numpy()
-    corr = train.corr().to_numpy()
+    cov = (cov_df if cov_df is not None else train.cov()).reindex(index=train.columns, columns=train.columns).to_numpy()
+    sd = np.sqrt(np.diag(cov))
+    corr = cov / np.outer(sd, sd)                     # the chosen estimator's correlation
     dist = np.sqrt(np.clip((1 - corr) / 2, 0, None))
     np.fill_diagonal(dist, 0)
     order = list(leaves_list(linkage(squareform(dist, checks=False), method="single")))
@@ -170,7 +171,7 @@ def optimise(mu: pd.Series, cov: pd.DataFrame, train: pd.DataFrame, p: dict[str,
     if obj == "hrp":
         if p["max_turnover"] < 2.0 or p["min_weight"] > 0 or p["max_weight"] < 1:
             return None, {**diag, "status": "UNSUPPORTED", "reason": "HRP here takes no weight or turnover constraints"}
-        return hrp_weights(train).reindex(mu.index), {**diag, "status": "OPTIMAL"}
+        return hrp_weights(train, cov).reindex(mu.index), {**diag, "status": "OPTIMAL"}
     if obj == "target_return" and not rng[0] - 1e-9 <= p["target_return"] <= rng[1] + 1e-9:
         return None, {**diag, "status": "INFEASIBLE",
                       "reason": f"target return {p['target_return']} outside the attainable range [{rng[0]:.4f}, {rng[1]:.4f}]"}

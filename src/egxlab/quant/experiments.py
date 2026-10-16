@@ -13,6 +13,7 @@ import io
 import json
 import os
 import shutil
+import time
 import uuid
 from pathlib import Path
 from typing import Any
@@ -89,11 +90,20 @@ class QuantHome:
         finally:
             s.close()
 
+    def _open_locked(self) -> Store:
+        """The register's writer, waiting briefly for another saver (saves are short) instead of failing."""
+        from egxlab.db.store import WriterLocked
+
+        for _ in range(400):
+            try:
+                return Store.open(self.db)
+            except WriterLocked:
+                time.sleep(0.05)
+        return Store.open(self.db)
+
     def save(self, rec: QuantExperiment, artifacts: dict[str, Any]) -> tuple[QuantExperiment, bool]:
-        """Write the artifacts into a new folder, then append the record. An existing id returns the stored record."""
-        old = self.get(rec.experiment_id)
-        if old is not None:
-            return old, False
+        """Under the register's writer lock: return the stored record if the id exists, else write the artifacts into
+        a new folder and append the record (identical concurrent saves are serialised; one wins)."""
         files: dict[str, bytes] = {}
         meta: dict[str, dict[str, Any]] = {}
         for name, obj in artifacts.items():
@@ -105,31 +115,28 @@ class QuantHome:
                 data = json.dumps(obj, indent=1, ensure_ascii=False, default=str, sort_keys=True).encode("utf-8")
                 fname, kind, rows = f"{name}.json", "json", None
             files[fname] = data
-            meta[name] = {"path": f"experiments/{rec.experiment_id}/{fname}", "sha256": hashlib.sha256(data).hexdigest(),
-                          "kind": kind, "rows": rows}
-        final = self.folder / "experiments" / rec.experiment_id
-        if final.exists():                       # a crashed earlier save: keep it for inspection, write beside it
-            shutil.move(str(final), str(final.with_name(final.name + f".orphan{os.getpid()}")))
-        tmp = final.with_name(final.name + f".tmp{os.getpid()}.{uuid.uuid4().hex[:8]}")
-        shutil.rmtree(tmp, ignore_errors=True)
-        tmp.mkdir(parents=True)
-        for fname, data in files.items():
-            (tmp / fname).write_bytes(data)
+            meta[name] = {"path": f"experiments/{rec.experiment_id}/{fname}",
+                          "sha256": hashlib.sha256(data).hexdigest(), "kind": kind, "rows": rows}
+        self.folder.mkdir(parents=True, exist_ok=True)
+        s = self._open_locked()
         try:
+            stored = s.get(QuantExperiment, rec.experiment_id)
+            if stored is not None:
+                return stored, False
+            final = self.folder / "experiments" / rec.experiment_id
+            if final.exists():                   # a crashed earlier save: kept for inspection, never reused
+                shutil.move(str(final), str(final.with_name(final.name + f".orphan{uuid.uuid4().hex[:8]}")))
+            tmp = final.with_name(final.name + f".tmp{os.getpid()}.{uuid.uuid4().hex[:8]}")
+            tmp.mkdir(parents=True)
+            for fname, data in files.items():
+                (tmp / fname).write_bytes(data)
             os.replace(tmp, final)
-        except OSError:                          # a concurrent identical save won the folder (same content)
-            shutil.rmtree(tmp, ignore_errors=True)
-        rec = rec.model_copy(update={"artifacts": meta})
-        s = self._open(True)
-        try:
+            rec = rec.model_copy(update={"artifacts": meta})
             with s.tx():
-                stored = s.get(QuantExperiment, rec.experiment_id)
-                if stored is not None:
-                    return stored, False
                 s.put(rec, id_field="experiment_id")
+            return rec, True
         finally:
             s.close()
-        return rec, True
 
     def artifact(self, eid: str, name: str) -> tuple[bytes, dict[str, Any]]:
         rec = self.get(eid)
