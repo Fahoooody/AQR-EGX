@@ -416,6 +416,8 @@ def research_returns(store: Store, series_id: str, use: str) -> dict[str, Any]:
     ``gap_sessions`` counts the calendar's sessions strictly between anchor and end (a multi-session return is never
     presented as adjacent; the calendar's own verification status is stated)."""
     row = _series(store, series_id)
+    if not is_current(store, row):
+        raise UseDenied(f"{series_id} is a superseded derivative of its raw capture; use the current series")
     payload = json.loads(row["payload"])
     require_use((payload.get("provenance") or {}).get("use_eligibility") or {}, use)
     if use != RESEARCH_USE:

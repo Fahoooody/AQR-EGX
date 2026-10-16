@@ -126,6 +126,18 @@ def _series_obj(store: Store, row: dict[str, Any]) -> StagedSeries:
     return StagedSeries(**{**meta, "bars": _rows_to_bars(bars_of(store, row["series_id"]))})
 
 
+def lineage(store: Store, row: dict[str, Any]) -> set[str]:
+    """Every staged copy of one candidate history: the trial series and each application-verified derivation of it."""
+    ids = {row["series_id"]}
+    origin = (json.loads(row["payload"]).get("derivation") or {}).get("verifies_series")
+    if origin:
+        ids.add(origin)
+    for r in candidate_rows(store, current_only=False):
+        if (json.loads(r["payload"]).get("derivation") or {}).get("verifies_series") in ids:
+            ids.add(r["series_id"])
+    return ids
+
+
 def candidate_rows(store: Store, *, current_only: bool = True) -> list[dict[str, Any]]:
     rows = [dict(r) for r in store.conn.execute("SELECT * FROM staged_series WHERE source=? ORDER BY source_symbol, recorded_at",
                                                 (PC.SOURCE,))]
@@ -162,6 +174,7 @@ def verify_raw_evidence(store: Store, collector_root: Path | str) -> dict[str, A
         raise PermissionError(why)
     home = Path(store.path).parent
     base = B._collector_base(collector_root)
+    B._guard_destination(home, base, ())      # evidence is copied into the home: never inside the collector
     results = []
     with B.snapshot(collector_root) as snap:
         B._check_schema(snap.conn)
@@ -211,6 +224,13 @@ def _verify_one(store: Store, snap: B.Snapshot, base: Path, home: Path, row: dic
             occurrence={"verified_from_series": row["series_id"]})
         put_series(store, derived)
         new_id = derived.series_id
+        # the verified copy is the same evidence: a quarantine scoped to the series it verifies applies to it too
+        for i in issues(store, s.isin):
+            scoped = json.loads(i["evidence"]).get("series_ids") if i.get("evidence") else None
+            if i["severity"] == "BLOCKING" and scoped and row["series_id"] in scoped:
+                put_issue(store, StagedIssue(kind=i["kind"], severity="BLOCKING", isin=s.isin, detail=i["detail"],
+                                             session=date.fromisoformat(i["session"]) if i["session"] else None,
+                                             evidence={"series_ids": [new_id], "carried_from_issue": i["issue_id"]}))
     elif status in ("RAW_HASH_MISMATCH", "PARSE_MISMATCH", "PROVENANCE_MISMATCH"):
         kind = {"RAW_HASH_MISMATCH": "RAW_HASH_MISMATCH", "PARSE_MISMATCH": "RAW_PARSE_MISMATCH",
                 "PROVENANCE_MISMATCH": "RAW_PROVENANCE_MISMATCH"}[status]
@@ -317,7 +337,7 @@ def reconcile_sources(store: Store) -> dict[str, Any]:
                         kind="CROSS_SOURCE_CONFLICT", severity="BLOCKING", isin=cand["isin"],
                         detail=f"{rec.differences_total} differing values between {cand['series_id']} and "
                                f"{peer['series_id']} on shared sessions",
-                        evidence={"series_ids": sorted([cand["series_id"], peer["series_id"]]),
+                        evidence={"series_ids": sorted(lineage(store, cand) | {peer["series_id"]}),
                                   "reconciliation_id": rec.reconciliation_id}))
                 out.append({"isin": cand["isin"], "symbol": cand["source_symbol"], "candidate_series_id": cand["series_id"],
                             "peer_series_id": peer["series_id"], "peer_known_at": peer["fetched_at"],

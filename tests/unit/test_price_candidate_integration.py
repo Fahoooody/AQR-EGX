@@ -299,3 +299,17 @@ def test_bars_never_change_when_masks_are_applied(home, cand):
     _peer(home, root, digest, actions=[{"date": "2026-01-06", "event_kind": "SPLIT"}])
     _returns(home)
     assert bars_of(home, sid) == before and json.dumps(before)       # masks withhold, never adjust or drop bars
+
+
+def test_an_engine_level_rollback_inside_a_nested_block_surfaces_the_original_error(home):
+    """Review of 336719b, LOW-2: when SQLite has already rolled the whole transaction back, the savepoint and outer
+    rollbacks must not replace the original exception."""
+    with pytest.raises(ValueError, match="original cause"):
+        with home.tx():
+            with home.tx():
+                home.conn.execute("INSERT INTO schema_migrations VALUES ('x', 'x')")
+                home.conn.execute("ROLLBACK")
+                raise ValueError("original cause")
+    assert not home.conn.in_transaction and home._tx_depth == 0
+    with home.tx():
+        pass

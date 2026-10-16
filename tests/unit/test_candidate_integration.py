@@ -305,3 +305,57 @@ def test_staged_bar_conversion_round_trips(tmp_path, home):
     row = _cur(home)
     s = CI._series_obj(home, row)
     assert s.series_id == row["series_id"] and isinstance(s.bars[0], StagedBar) and s.bars[0].session == date(2026, 1, 4)
+
+
+# ------------------------------------------------------------------- review of 336719b (HIGH-1, LOW-3): regressions
+def _conflicting_peer(home, root, digest):
+    return _peer(home, root, digest, edit=_set(3, close="10.95"))
+
+
+def test_conflict_after_verification_blocks_every_copy_of_the_candidate(tmp_path, home):
+    root, digest, col = world(tmp_path)
+    load(home, root, digest)
+    old = _cur(home)["series_id"]
+    CI.verify_raw_evidence(home, col.root)
+    new = _cur(home)["series_id"]
+    _conflicting_peer(home, root, digest)
+    CI.reconcile_sources(home)
+    for sid in (old, new):
+        with pytest.raises(PC.UseDenied):
+            PC.research_returns(home, sid, PC.RESEARCH_USE)
+
+
+def test_verification_after_a_conflict_carries_the_quarantine_to_the_new_copy(tmp_path, home):
+    root, digest, col = world(tmp_path)
+    load(home, root, digest)
+    _conflicting_peer(home, root, digest)
+    CI.reconcile_sources(home)
+    CI.verify_raw_evidence(home, col.root)
+    new = _cur(home)["series_id"]
+    assert json.loads(_cur(home)["payload"]).get("raw_verified") is True
+    with pytest.raises(PC.UseDenied, match="CROSS_SOURCE_CONFLICT"):
+        PC.research_returns(home, new, PC.RESEARCH_USE)
+    st = {h["series_id"]: h for h in CI.candidate_status(home, now=NOW)["histories"]}
+    assert any(i["kind"] == "CROSS_SOURCE_CONFLICT" for i in st[new]["issues"])
+
+
+def test_a_superseded_copy_never_serves_returns(tmp_path, home):
+    root, digest, col = world(tmp_path)
+    load(home, root, digest)
+    old = _cur(home)["series_id"]
+    CI.verify_raw_evidence(home, col.root)
+    with pytest.raises(PC.UseDenied, match="superseded"):
+        PC.research_returns(home, old, PC.RESEARCH_USE)
+    PC.research_returns(home, _cur(home)["series_id"], PC.RESEARCH_USE)
+
+
+def test_verify_refuses_a_review_home_inside_the_collector(tmp_path):
+    root, digest, col = world(tmp_path)
+    inside = Store.open(col.root / "data" / "review" / "review.sqlite")
+    try:
+        load(inside, root, digest)
+        with pytest.raises(PermissionError):
+            CI.verify_raw_evidence(inside, col.root)
+    finally:
+        inside.close()
+    assert not (col.root / "data" / "review" / CI.EVIDENCE_DIR).exists()

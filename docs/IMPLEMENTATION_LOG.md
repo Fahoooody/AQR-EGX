@@ -2252,3 +2252,18 @@ withheld SPLIT-date return. Full suite after the transaction change: 1532 passed
 Real run on a new home: COMI/INFI VERIFIED (re-parse 707/707, 709/709), 13/13 cross-source pairs IDENTICAL, collector
 and v4 unchanged. An ISIN-wide BLOCKING DATE_CONFLICT in the new home still blocks COMI/INFI research there.
 No gate was relaxed; no investment claim. NOT VALIDATED.
+
+### Follow-up: independent review of `336719b` (Opus, egx-reviewer rules; 192,389 tokens, 25 tool calls)
+Review: `docs/evidence/loader_integration_2026-10-16/review_336719b/REVIEW.md`. Findings and repairs (each reproduced
+first by a failing regression test):
+- HIGH-1: a CROSS_SOURCE_CONFLICT scoped to exact series ids did not block the superseded trial series or a verified
+  copy staged after the reconciliation, so returns were still served. Now `research_returns` refuses a superseded
+  derivative, the conflict is scoped to the candidate's whole lineage (`candidate_integration.lineage`), and a
+  verification carries every series-scoped BLOCKING issue onto the new copy. Tests for both orders.
+- LOW-2: an engine-level rollback inside a nested `tx()` replaced the original error; rollbacks now run only while a
+  transaction is open.
+- LOW-3: `verify-raw` copied evidence without a destination guard; it now calls
+  `collector_bridge._guard_destination` (a review home inside the collector is refused).
+Checks: candidate/adapter/integration/API tests 117 passed; store, attempt, lock and ledger invariants 164 passed,
+3 POSIX skips. INFO items (orphan blob on a failed batch, per-handle transaction depth, one-sided sessions not
+reported by reconciliation) are recorded in the review and left as is.
