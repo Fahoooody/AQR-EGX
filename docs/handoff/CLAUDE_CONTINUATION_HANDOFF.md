@@ -34,9 +34,9 @@ validated. Experiments are reproducible records in `<home>/quant_workbench` (dem
 - CLI: `egxlab --mode demo --home <home> quant engines|run|list|show|export|compare|verify` (verify re-hashes every
   saved artifact). Example: `quant run --engine montecarlo --panel '{"kind":"demo"}' --params '{"n_paths":500}' --seed 1`.
 
-**Reviews.** `336719b`: 1 HIGH, 2 LOW, repaired in `83e9f70`. `ac3f16f`: 6 MEDIUM, 4 LOW, repaired in `6efed4a`. A
-review of `6efed4a` was in progress at this writing; the advanced `derivatives_lab` engine (theoretical, hypothetical inputs) is committed after it (see the shared notes
-folder `side-session-notes/local_727717e3-...`, `review_6efed4a/` and `quantlib-worker.md`).
+**Reviews.** `336719b`: 1 HIGH, 2 LOW, repaired in `83e9f70`. `ac3f16f`: 6 MEDIUM, 4 LOW, repaired in `6efed4a`. `6efed4a`:
+3 MEDIUM, 4 LOW, repaired in `1e4c9e7`. Full suite on `6efed4a`: 1728 passed, 4 skipped. `derivatives_lab` (`55b7a5f`,
+theoretical, hypothetical inputs) has its own 53 tests but no independent review yet.
 
 **Open items.** (1) The v11 DATE_CONFLICT (collection adapter) decides whether COMI/INFI research is possible in the
 newest home. (2) Restricted historical runs of the engines need SUITABLE_LIMITED staged series. (3) Owner decisions:
