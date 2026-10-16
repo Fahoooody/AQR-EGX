@@ -4,48 +4,58 @@
  * Apache License 2.0, Copyright OpenBB; see docs/REUSE_AND_LICENCES.md). Only values were reused; the layout and every
  * component here are our own. Inside .term the application's variables are re-pointed at these tokens, so the shared
  * tables, pills and notes take the terminal look. Dark is the default; [data-theme="light"] selects the light theme.
+ * The dark values follow the owner's chart reference (2026-10-16): black canvas, charcoal panels, muted pink #da8aa0 for
+ * selection, active tabs and rising prices, grey #9c9c9c for falling prices; danger stays a separate red.
  */
 .term {
-  /* OpenBB dark primitives (canvas dark-900 with dark-800 widgets, as measured on the reference screenshots) */
-  --t-page: #151518;          /* dark-900: canvas and the gaps between panels */
-  --t-chrome: #1c1b20;        /* dark-850: rail, toolbar, status bar */
-  --t-panel: #212127;         /* dark-800: surface-card, the panels */
-  --t-panel-head: #212127;    /* panel header = panel body, as on the reference */
-  --t-input: #18181b;         /* inputs sit darker than the panel */
-  --t-raise: #2a2a31;         /* dark-700: table header */
-  --t-hover: #2a2a31;         /* dark-700 */
-  --t-active: #303038;        /* dark-600: active tab */
-  --t-divider: #2e2e35;       /* between dark-700 and dark-600 so rules stay visible on dark-800 */
-  --t-border: #36363f;        /* dark-500 */
-  --t-border-strong: #46464f; /* dark-400 */
-  --t-text: #f3f4f7;          /* light-100 */
+  /* dark terminal: black canvas, charcoal panels (owner's reference) */
+  --t-page: #000000;          /* canvas and the gaps between panels */
+  --t-chrome: #0a0a0b;        /* rail, toolbar, status bar */
+  --t-panel: #111113;         /* the panels */
+  --t-panel-head: #111113;    /* panel header = panel body */
+  --t-input: #050506;         /* inputs sit darker than the panel */
+  --t-raise: #1a1a1d;         /* table header */
+  --t-hover: #1f1f23;
+  --t-active: #26262b;        /* active tab, pressed buttons */
+  --t-divider: #222226;       /* subtle rules, still visible on the panel */
+  --t-border: #2f2f35;
+  --t-border-strong: #45454c;
+  --t-text: #ececee;          /* off-white */
   --t-text-strong: #ffffff;
-  --t-text-2: #9da5b2;        /* light-500 */
-  --t-text-3: #8a8a90;        /* dark-50 (raised from dark-100 for contrast on panel) */
-  --t-accent: #33bbff;        /* main-50 */
-  --t-accent-strong: #0077b3; /* main-100 */
-  --t-accent-soft: color-mix(in srgb, #0077b3 22%, transparent);
+  --t-text-2: #a9a9b0;
+  --t-text-3: #8b8b92;        /* 5.6:1 on the panel */
+  --t-accent: #da8aa0;        /* muted pink: selection, active tabs, primary accents */
+  --t-accent-strong: #da8aa0; /* filled accent (logo, primary button); text on it is --t-on-accent */
+  --t-on-accent: #000000;
+  --t-accent-soft: color-mix(in srgb, #da8aa0 17%, transparent);
+  --t-focus: #f4f4f6;         /* keyboard focus: white, distinct from selection (pink) and danger (red) */
+  --t-up: #da8aa0;            /* rising price (reference bullish) */
+  --t-down: #9c9c9c;          /* falling price (reference bearish) */
+  --t-chart-bg: #000000;
+  --t-chart-grid: #1a1a1d;
   --t-good: #59cf6d;
   --t-warn: #f18a1a;
-  --t-bad: #ef5555;
+  --t-bad: #ff5d4f;           /* danger: a saturated red, never the accent pink */
   --t-info: #3892d9;
   --t-stage: #c08cff;
 
   /* re-point the application's variables inside the terminal */
   --bg: var(--t-page); --surface: var(--t-panel); --surface-2: var(--t-raise); --border: var(--t-divider);
   --text: var(--t-text); --text-2: var(--t-text-2); --text-3: var(--t-text-3); --accent: var(--t-accent);
-  --accent-text: #ffffff; --accent-soft: var(--t-accent-soft); --good: var(--t-good); --warn: var(--t-warn); --bad: var(--t-bad);
+  --accent-text: var(--t-on-accent); --accent-soft: var(--t-accent-soft); --good: var(--t-good); --warn: var(--t-warn); --bad: var(--t-bad);
   --good-soft: color-mix(in srgb, var(--t-good) 14%, transparent); --warn-soft: color-mix(in srgb, var(--t-warn) 14%, transparent);
   --bad-soft: color-mix(in srgb, var(--t-bad) 14%, transparent); --neutral-soft: var(--t-raise);
-  --focus: var(--t-accent); --radius: 6px; --shadow: none;
+  --focus: var(--t-focus); --up: var(--t-up); --down: var(--t-down); --chart-bg: var(--t-chart-bg);
+  --chart-grid: var(--t-chart-grid); --radius: 6px; --shadow: none;
   --font: "Inter", "Segoe UI", system-ui, -apple-system, "Noto Sans", "Noto Sans Arabic", Tahoma, Arial, sans-serif;
   color-scheme: dark;
 }
 :root[data-theme="light"] .term {
   --t-page: #ebecf0; --t-chrome: #ffffff; --t-panel: #ffffff; --t-panel-head: #ffffff; --t-input: #f7f8f9; --t-raise: #f3f4f7;
   --t-hover: #ebecf0; --t-active: #e6eef7; --t-divider: #e4e7ec; --t-border: #d6dce5; --t-border-strong: #d0d5dd; --t-text: #354055; --t-text-strong: #1e2939;
-  --t-text-2: #5b6578; --t-text-3: #667085; --t-accent: #0077b3; --t-accent-strong: #006699;
-  --t-accent-soft: color-mix(in srgb, #0077b3 10%, transparent); --t-good: #15803d; --t-warn: #ba6509; --t-bad: #b91c1c;
+  --t-text-2: #5b6578; --t-text-3: #667085; --t-accent: #0077b3; --t-accent-strong: #006699; --t-on-accent: #ffffff;
+  --t-accent-soft: color-mix(in srgb, #0077b3 10%, transparent); --t-focus: #0077b3; --t-up: #15803d; --t-down: #b91c1c;
+  --t-chart-bg: #ffffff; --t-chart-grid: #eef0f3; --t-good: #15803d; --t-warn: #ba6509; --t-bad: #b91c1c;
   --t-info: #065592; --t-stage: #6b3fb5; color-scheme: light;
 }
 
@@ -56,7 +66,7 @@
 }
 .term button { font: inherit; color: inherit; }
 .term .num, .term td.num { font-variant-numeric: tabular-nums; }
-.term :focus-visible { outline: 2px solid var(--t-accent); outline-offset: 1px; border-radius: 4px; }
+.term :focus-visible { outline: 2px solid var(--t-focus); outline-offset: 1px; border-radius: 4px; }
 
 /* ---------------------------------------------------------------- navigation rail */
 .t-rail {
@@ -64,7 +74,7 @@
   display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0;
 }
 .t-rail .logo { width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; margin-bottom: 8px;
-  background: var(--t-accent-strong); color: #fff; font-weight: 800; font-size: 10.5px; letter-spacing: -0.02em; }
+  background: var(--t-accent-strong); color: var(--t-on-accent); font-weight: 800; font-size: 10.5px; letter-spacing: -0.02em; }
 .t-rail button, .t-rail a {
   width: 36px; height: 36px; border-radius: 6px; display: grid; place-items: center; border: 0; background: transparent;
   color: var(--t-text-2); cursor: pointer; text-decoration: none; position: relative;
@@ -180,9 +190,9 @@
 .t-link { display: inline-flex; align-items: center; gap: 4px; height: 20px; border-radius: 4px; padding: 0 6px 0 3px; font-size: 11px;
   font-weight: 600; color: var(--t-text); border: 1px solid var(--t-border); background: var(--t-page); margin-right: 4px; max-width: 170px; }
 .t-link b { display: inline-grid; place-items: center; width: 14px; height: 14px; border-radius: 3px; background: var(--t-accent-strong);
-  color: #fff; font-size: 9.5px; }
+  color: var(--t-on-accent); font-size: 9.5px; }
 .t-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.t-link.stage b { background: var(--t-stage); }
+.t-link.stage b { background: var(--t-stage); color: var(--t-on-accent); }
 
 /* ---------------------------------------------------------------- panel content */
 .tw { height: 100%; overflow: auto; padding: 8px 10px; background: var(--t-panel); scrollbar-width: thin;
@@ -224,13 +234,13 @@
 .t-seg button { border: 0; background: transparent; padding: 2px 8px; font-size: 11px; cursor: pointer; color: var(--t-text-2); min-height: 22px; }
 .t-seg button[aria-pressed="true"] { background: var(--t-active); color: var(--t-accent); }
 .tw .btn { min-height: 26px; padding: 2px 10px; font-size: 12px; border-radius: 4px; background: var(--t-raise); border-color: var(--t-border); }
-.tw .btn.primary { background: var(--t-accent-strong); border-color: var(--t-accent-strong); color: #fff; }
+.tw .btn.primary { background: var(--t-accent-strong); border-color: var(--t-accent-strong); color: var(--t-on-accent); }
 .tw label.field { font-size: 11.5px; gap: 3px; }
 .tw .grid3 { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
 .tw .grid2 { gap: 8px; }
 
 /* dense data tables */
-table.dt { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12px; }
+table.dt { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
 table.dt th { position: sticky; top: 0; z-index: 1; background: var(--t-raise); color: var(--t-text-2); font-weight: 600; text-align: left;
   padding: 5px 8px; border-bottom: 1px solid var(--t-divider); white-space: nowrap; font-size: 11.5px; }
 table.dt td { padding: 4px 8px; border-bottom: 1px solid var(--t-divider); white-space: nowrap; color: var(--t-text); }
@@ -242,8 +252,8 @@ table.dt tbody tr.clickable:hover td { background: var(--t-hover); }
 table.dt tbody tr[aria-selected="true"] td { background: var(--t-accent-soft); }
 table.dt tbody tr[aria-selected="true"] td:first-child { box-shadow: inset 2px 0 0 var(--t-accent); }
 table.dt .tk { font-weight: 700; color: var(--t-text-strong); }
-table.dt .up { color: var(--t-good); }
-table.dt .down { color: var(--t-bad); }
+table.dt .up { color: var(--t-up); }
+table.dt .down { color: var(--t-down); }
 table.dt .dim { color: var(--t-text-3); }
 .dt-wrap { overflow: auto; border: 1px solid var(--t-divider); border-radius: 4px; }
 .tw .table-wrap { border-radius: 4px; border-color: var(--t-divider); background: transparent; }
@@ -321,4 +331,4 @@ table.dt .dim { color: var(--t-text-3); }
 .tw .muted, .tw .tiny, .tw .small.muted { color: var(--t-text-3); }
 .tw ul.points { margin: 2px 0 6px; padding-left: 18px; }
 .tw ul.points li { margin: 2px 0; }
-.dt-wrap:focus-visible { outline: 2px solid var(--t-accent); outline-offset: -2px; }
+.dt-wrap:focus-visible { outline: 2px solid var(--t-focus); outline-offset: -2px; }

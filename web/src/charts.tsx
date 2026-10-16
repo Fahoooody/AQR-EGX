@@ -30,9 +30,13 @@ export function DatedLine({ points, label, theme, valueLabel = "Close (EGP)", he
     const c = (n: string) => cssVar(n, el);
     const chart: IChartApi = createChart(el, {
       autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: c("--surface") }, textColor: c("--text-2"),
+      layout: { background: { type: ColorType.Solid, color: c("--chart-bg") }, textColor: c("--text-2"),
         fontFamily: c("--font"), attributionLogo: true, fontSize: 11 },
-      grid: { vertLines: { color: c("--border") }, horzLines: { color: c("--border") } },
+      grid: { vertLines: { color: c("--chart-grid") }, horzLines: { color: c("--chart-grid") } },
+      crosshair: {
+        vertLine: { color: c("--text-3"), labelBackgroundColor: c("--surface-2") },
+        horzLine: { color: c("--text-3"), labelBackgroundColor: c("--surface-2") },
+      },
       rightPriceScale: { borderColor: c("--border") },
       timeScale: { borderColor: c("--border"), timeVisible: false },
       localization: { priceFormatter: (p: number) => p.toFixed(2) },

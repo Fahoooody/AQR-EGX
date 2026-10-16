@@ -23,44 +23,57 @@
   --real: #174ea6;
   --real-bg: #e7effc;
   --focus: #1d5fc4;
+  /* price direction (always with a sign or arrow; colour is never the only cue) and chart surfaces */
+  --up: #1d7a46;
+  --down: #b3261e;
+  --chart-bg: #ffffff;
+  --chart-grid: #eceef2;
   --shadow: 0 1px 2px rgb(16 24 40 / 6%);
   --radius: 10px;
   --font: "Segoe UI", system-ui, -apple-system, "Noto Sans", "Noto Sans Arabic", Tahoma, Arial, sans-serif;
   color-scheme: light;
 }
+/* Dark terminal theme (owner's chart reference): black canvas, charcoal panels, off-white text, muted pink #da8aa0 for
+   selection and primary accents and for rising prices; falling prices are grey #9c9c9c. Danger is a separate red, so
+   pink never means both "selected" and "danger"; keyboard focus is a white ring, distinct from both. */
 :root[data-theme="dark"] {
-  --bg: #0f1419;
-  --surface: #161c23;
-  --surface-2: #1d252e;
-  --border: #2c3642;
-  --text: #e6eaf0;
-  --text-2: #b4bcc8;
-  --text-3: #8b95a3;
-  --accent: #6ea8ff;
-  --accent-text: #0b1220;
-  --accent-soft: #1b2b45;
-  --good: #5cc98a;
-  --good-soft: #15291f;
+  --bg: #000000;
+  --surface: #0f0f11;
+  --surface-2: #18181b;
+  --border: #27272c;
+  --text: #ececee;
+  --text-2: #b4b4ba;
+  --text-3: #8d8d94;
+  --accent: #da8aa0;
+  --accent-text: #000000;
+  --accent-soft: #2a1a20;
+  --good: #5fcf8a;
+  --good-soft: #10261a;
   --warn: #f0b84a;
-  --warn-soft: #2e2512;
-  --bad: #ff8a80;
-  --bad-soft: #321a19;
-  --neutral-soft: #222a33;
+  --warn-soft: #2b220f;
+  --bad: #ff5d4f;
+  --bad-soft: #2e1411;
+  --neutral-soft: #1d1d21;
   --demo: #f0b84a;
-  --demo-bg: #2e2512;
+  --demo-bg: #2b220f;
   --real: #8fb8ff;
-  --real-bg: #17253d;
-  --focus: #8fb8ff;
+  --real-bg: #111d31;
+  --focus: #f4f4f6;
+  --up: #da8aa0;
+  --down: #9c9c9c;
+  --chart-bg: #000000;
+  --chart-grid: #1a1a1d;
   --shadow: none;
   color-scheme: dark;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0f1419; --surface: #161c23; --surface-2: #1d252e; --border: #2c3642; --text: #e6eaf0; --text-2: #b4bcc8;
-    --text-3: #8b95a3; --accent: #6ea8ff; --accent-text: #0b1220; --accent-soft: #1b2b45; --good: #5cc98a;
-    --good-soft: #15291f; --warn: #f0b84a; --warn-soft: #2e2512; --bad: #ff8a80; --bad-soft: #321a19;
-    --neutral-soft: #222a33; --demo: #f0b84a; --demo-bg: #2e2512; --real: #8fb8ff; --real-bg: #17253d;
-    --focus: #8fb8ff; --shadow: none; color-scheme: dark;
+    --bg: #000000; --surface: #0f0f11; --surface-2: #18181b; --border: #27272c; --text: #ececee; --text-2: #b4b4ba;
+    --text-3: #8d8d94; --accent: #da8aa0; --accent-text: #000000; --accent-soft: #2a1a20; --good: #5fcf8a;
+    --good-soft: #10261a; --warn: #f0b84a; --warn-soft: #2b220f; --bad: #ff5d4f; --bad-soft: #2e1411;
+    --neutral-soft: #1d1d21; --demo: #f0b84a; --demo-bg: #2b220f; --real: #8fb8ff; --real-bg: #111d31;
+    --focus: #f4f4f6; --up: #da8aa0; --down: #9c9c9c; --chart-bg: #000000; --chart-grid: #1a1a1d; --shadow: none;
+    color-scheme: dark;
   }
 }
 

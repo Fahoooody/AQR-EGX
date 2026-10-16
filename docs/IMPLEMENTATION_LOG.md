@@ -2197,3 +2197,35 @@ adoption of unowned text; same-process reopen, second open refused, non-inherita
   transition only.
 - Closed D3/D13 were not reopened. No real home, holding, ledger, collector, scheduler, provider budget, fee,
   admission gate or ABSTAIN rule changed. Software tests are not investment validation (NOT VALIDATED).
+
+## 2026-10-16: dark terminal theme (lead: `claude-opus-5-5`; no worker delegated)
+
+**Start:** `36f9917`. The Simple-view pilot (`docs/APP.md`, `web/src/App.tsx`, `web/src/pages/*`, `web/src/ui.tsx`,
+untracked `web/src/simple/`) and the tooling changes (`CLAUDE.md`, `.claude/`) stay uncommitted and are not part of
+this change.
+
+**Change (styling only; owner's chart reference: background #000000, rising #da8aa0, falling #9c9c9c):**
+- `web/src/styles.css`: the dark tokens become a black canvas, charcoal surfaces, off-white text and a muted pink accent
+  (#da8aa0, dark text on it). Danger is a separate saturated red (#ff5d4f), so pink never means both "selected" and
+  "danger"; keyboard focus is a white ring, distinct from both. New tokens `--up`/`--down` (price direction; light:
+  green/red, dark: pink/grey) and `--chart-bg`/`--chart-grid`. The light theme's values are unchanged.
+- `web/src/terminal/terminal.css`: the terminal's dark primitives follow the same palette (rail, tabs, dock tabs,
+  selected rows and primary buttons in pink; `--t-on-accent` for text on filled accents; `--t-focus`; `table.dt .up/.down`
+  use the direction tokens; dense tables use tabular numbers). DEMO (amber), REAL (blue), staged (violet), warning
+  (orange) and error (red) treatments are unchanged.
+- `web/src/charts.tsx`: the dated close line draws on `--chart-bg` with `--chart-grid` gridlines and a neutral crosshair
+  whose labels sit on `--surface-2`.
+
+**Not changed:** no candles are drawn anywhere. The frontend has no OHLC display path: every price chart is a
+close-only line, labelled "Close only · no candles", and no data eligibility changed. The direction tokens are ready
+for an eligible OHLC display, should one ever be admitted. There are no backend, financial-logic, data or admission
+changes.
+
+**Verification:** `npm run typecheck` passed; `npm run build` passed; `npx vitest run`: 18 files, 147 tests passed.
+Rendered on an isolated scratch DEMO home (`egxlab --mode demo demo --replay 30`; no real home opened): terminal and
+Simple views at 1440×900 and at a 375×812 mobile viewport (no horizontal scroll); chart crosshair labels, search
+results, the Add-panel menu, the light theme and the demo-mode empty states were all checked.
+
+**Limits:** the Simple view's palette lives in the untracked pilot file `web/src/simple/simple.css` (plus one gauge
+gradient in the pilot hunk of `pages/Overview.tsx`). It was restyled in the working tree and is committed only with
+the pilot. The light theme keeps its blue accent.
