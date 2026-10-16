@@ -2299,3 +2299,12 @@ Design: `docs/decisions/DR-011-quant-platform.md` (one panel/cost/result contrac
   Also found by the lead: the DEMO panel left the demo's split unmasked (now the matrix's one mask policy).
 - Checks: quant + ML + API tests 206 passed; binding/continuous/daily-lane/runner/workflow tests 196 passed.
   Not validated; no investment claim.
+
+### 2026-10-16/17 — advanced derivatives lab; final broad check
+- `quant/derivatives_lab.py` (worker: requested `sonnet`, general-purpose with egx-implementer rules; 319,177 tokens
+  cumulative): SVI smile with butterfly/Lee checks (no fitting), barrier, Asian (geometric closed form, arithmetic MC
+  with control variate), digital, interest-rate swap, flat-hazard CDS and risky bond, FX-forward exposure profile
+  (EE/PFE). Hypothetical inputs; no calibration; XVA/RL/HFT out of scope. 53 tests; re-run by the lead (71 with core
+  and API).
+- Full suite on `6efed4a`: 1728 passed, 4 skipped (3 POSIX-only, 1 symlink privilege; the arch skip now runs),
+  1 warning, 19m30s.

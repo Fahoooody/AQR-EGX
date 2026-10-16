@@ -4,6 +4,45 @@ This describes the state **now**. The 2026-10-05 handover (decisions, sources, c
 unchanged as a separate record in `docs/handoff/history/CLAUDE_CONTINUATION_HANDOFF_2026-10-05.md`, with the interrupted-work
 note `docs/handoff/history/WIP_2026-10-06.md`. Where they disagree with this file, this file wins.
 
+## 0. Latest: loader integration and the quant platform (2026-10-16, evening)
+
+Branch `claude/egx-quant-lab-build-xrej1s`, pushed: `336719b` (loader repairs and integration), `83e9f70` (its review
+repairs), `ac3f16f` (quant platform DR-011: contracts, momentum, pairs, Monte Carlo, workbench UI), `6efed4a` (frontier,
+options, fixed income, factors, valuation, LightGBM, and repairs of the `ac3f16f` review). Uncommitted and not ours:
+the Simple-view pilot (`docs/APP.md`, `web/src/{App.tsx,ui.tsx,app.test.tsx,pages/*,simple/}`) and tooling
+(`CLAUDE.md`, `.claude/*`). Details: `docs/evidence/loader_integration_2026-10-16/README.md`,
+`docs/decisions/DR-011-quant-platform.md` (capability matrix), `docs/IMPLEMENTATION_LOG.md`.
+
+**Loader (price candidate v4, COMI/INFI).** One-transaction batches (`Store.tx()` nests as savepoints), one mask policy
+shared with the matrix, application raw re-hash and re-parse through `collector_bridge.snapshot` + `verify_blob`,
+cross-source reconciliation, an appended provenance clarification (base `6952d8c` vs reviewed `7c2f830`), and the
+"Candidate histories" panel. Real run on the new home `data/research_home_v11_candidate_20261016`: both VERIFIED, 13/13
+pairs IDENTICAL to the collector's own captures, collector and v4 unchanged. Blocker found: an ISIN-wide BLOCKING
+`DATE_CONFLICT` (7 Oct quote vs history close) in that home blocks COMI/INFI close-only research there. Gates unchanged:
+basis UNKNOWN, close-only, calendar UNVERIFIED, staleness, identity, permission UNDECIDED, survivorship.
+Commands: `egxlab staging price-candidate import|verify-raw|reconcile|provenance|status --review-home <home>`.
+
+**Quant platform.** Engines `momentum` (drives the research runner: replay, trial register, walk-forward, holdout,
+DSR), `pairs` (hypothetical shorts), `montecarlo`, `frontier`, `options`, `fixed_income`, `factors`, `valuation`, plus
+LightGBM in the DR-010 ML workbench. Every engine is synthetic-verified; none is production-eligible or investment-
+validated. Experiments are reproducible records in `<home>/quant_workbench` (demo) or `<home>_quant_workbench`
+(real: beside the home, never inside; owner to confirm). Dependencies pinned in the `quant` extra.
+- Browser: start the app (`egxlab --mode demo --home <demo home> app`), Research workspace, "Quant workbench" panel:
+  pick an engine, fill the generated form, choose synthetic / DEMO / staged data (staged only in real mode with
+  `--staging-home`, and only matrix-SUITABLE_LIMITED series), state cost assumptions, Run (confirm). Results show the
+  label, limitations, capability chips, summary, charts and tables, CSV/JSON exports and a compare view.
+- CLI: `egxlab --mode demo --home <home> quant engines|run|list|show|export|compare|verify` (verify re-hashes every
+  saved artifact). Example: `quant run --engine montecarlo --panel '{"kind":"demo"}' --params '{"n_paths":500}' --seed 1`.
+
+**Reviews.** `336719b`: 1 HIGH, 2 LOW, repaired in `83e9f70`. `ac3f16f`: 6 MEDIUM, 4 LOW, repaired in `6efed4a`. A
+review of `6efed4a` was in progress at this writing; the advanced `derivatives_lab` engine (theoretical, hypothetical inputs) is committed after it (see the shared notes
+folder `side-session-notes/local_727717e3-...`, `review_6efed4a/` and `quantlib-worker.md`).
+
+**Open items.** (1) The v11 DATE_CONFLICT (collection adapter) decides whether COMI/INFI research is possible in the
+newest home. (2) Restricted historical runs of the engines need SUITABLE_LIMITED staged series. (3) Owner decisions:
+the real-mode quant register location; source permissions; calendar verification. (4) Real calibration of options,
+curves or credit stays blocked without admitted quotes.
+
 ## 1. Purpose and constraints
 
 - **Scope.** A local, single-owner research and decision-support lab for EGX equities. It is recommendation-only: execution is

@@ -23,7 +23,8 @@ from egxlab.quant import panel as P
 from egxlab.quant.costs import CostAssumptions, CostRefused
 from egxlab.quant.experiments import QuantExperiment, QuantHome, experiment_id, new_record
 
-ENGINE_MODULES = ("momentum", "pairs", "montecarlo", "frontier", "options", "fixed_income", "factors", "valuation")
+ENGINE_MODULES = ("momentum", "pairs", "montecarlo", "frontier", "options", "fixed_income", "factors", "valuation",
+                  "derivatives_lab")
 PANEL_KINDS = ("synthetic", "demo", "staged", "none")
 CAPABILITY_COLUMNS = ("backend_complete", "gui_complete", "synthetic_verified", "restricted_historical_tested",
                       "production_data_eligible", "investment_validated")

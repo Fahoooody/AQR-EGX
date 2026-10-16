@@ -38,6 +38,7 @@ execution replay, a research runner with a trial register, walk-forward selectio
 | Fixed income / FX (`fixed_income`) | YES | YES | YES (63) | not applicable (no admitted quotes) | NO | NO |
 | Factor evaluation (`factors`) | YES | YES | YES (3) | available only on SUITABLE_LIMITED panels | NO | NO |
 | Valuation scenarios (`valuation`) | YES | YES | YES (2) | not applicable (no admitted fundamentals) | NO | NO |
+| Advanced derivatives lab (`derivatives_lab`: SVI smile checks, barrier, Asian, digital, swap, CDS/hazard, FX exposure) | YES | YES | YES (53) | not applicable (no admitted quotes; theoretical, no calibration) | NO | NO |
 | ML: LightGBM in the DR-010 workbench | YES | YES (existing ML panel) | YES (3) | DEMO only (real mode refused, DR-010) | NO | NO |
 
 "Restricted historical" depends on staged data the matrix admits for close-only research; in the newest home

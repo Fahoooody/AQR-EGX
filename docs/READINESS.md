@@ -322,3 +322,9 @@ rules, fees, calendars and corporate actions are researched here, not asked for.
    actual-lane report to reflect them.
 4. Optional: an independent backup destination (restic repository or external drive).
 5. Optional: an AI provider and key.
+
+## Quant platform engines (2026-10-16)
+Software readiness of the research engines is tracked per engine in `docs/decisions/DR-011-quant-platform.md`
+("Capability matrix": backend, GUI, synthetic verified, restricted historical, production data, investment validated).
+All engines are synthetic-verified research tools; none is production-data eligible and none is investment validated.
+They place no order, value no portfolio for the report and clear no admission gate.
