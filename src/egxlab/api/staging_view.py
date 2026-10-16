@@ -53,18 +53,32 @@ STALE = ("The review decision was recorded for an earlier import of this series 
          "`staging review-expansion` again.")
 
 
+DEFAULT_CANDIDATE_PACKAGE = Path(r"C:\Users\mofah\Documents\ChatGPT\AQR\outputs\egx_price_integration_candidate_v4_20261016")
+CHART_LABEL = "Reported closes only - price basis UNKNOWN - no open/high/low, no candlesticks"
+# detail "uses": (use, key of the application's matrix decision). Forbidden uses map to ``NEVER`` keys.
+CANDIDATE_USES = [("close_only_research", "research_close_only"), ("ohlc_replay", "research_ohlc"),
+                  ("recommendations", "recommendation")]
+CANDIDATE_FORBIDDEN = [("portfolio_valuation", "portfolio_values"), ("orders", "orders"),
+                       ("production_backtest", "execution_backtest")]
+
+
 class StagingService:
-    def __init__(self, svc: ReadService, review_home: Path | None, bridge_home: Path | None = None):
+    def __init__(self, svc: ReadService, review_home: Path | None, bridge_home: Path | None = None,
+                 collector_root: Path | None = None):
         self.svc = svc
         self.home = Path(review_home) if review_home else None
         self.bridge_home = Path(bridge_home) if bridge_home else None
+        self.collector_root = Path(collector_root) if collector_root else None
 
-    def _check(self) -> Path:
+    def _home_db(self) -> Path:
         if self.svc.mode != "real":
             raise NotFound("The staging review shows real research-only data, so it is not offered in demo mode.")
         if self.home is None:
             raise NotFound("No review home is configured (start the app with --staging-home).")
-        db = load_settings(None, mode="real", home=self.home).db_path
+        return load_settings(None, mode="real", home=self.home).db_path
+
+    def _check(self) -> Path:
+        db = self._home_db()
         if not db.exists():
             raise NotFound("The configured review home has no database yet (run `staging import-expansion`).")
         return db
@@ -309,4 +323,68 @@ class StagingService:
         return A.Envelope[A.StagingSeries](meta=self.svc.meta("STAGING_DESCRIPTIVE", notes=WARNINGS[:1]), data=data)
 
 
-__all__ = ["StagingService", "WARNINGS"]
+    # ----------------------------------------------------------------------------- price-candidate histories
+    def _commands(self) -> list[str]:
+        home = f"--review-home {self.home}"
+        col = f"--collector-root {self.collector_root}" if self.collector_root else "--collector-root <collector>"
+        base = "egxlab staging price-candidate"
+        return [f"{base} import {home}", f"{base} verify-raw {home} {col}", f"{base} reconcile {home}",
+                f"{base} status {home}"]
+
+    def _candidate_status(self) -> dict[str, Any] | None:
+        """``candidate_status`` of the review home, or None when the home has no database yet (read only)."""
+        from egxlab.staging import candidate_integration as CI
+
+        if not self._home_db().exists():
+            return None
+        with self.store() as s:
+            return CI.candidate_status(s)
+
+    def candidates(self) -> A.Envelope[A.CandidateList]:
+        from egxlab.staging import price_candidate as PC
+
+        st = self._candidate_status() or {"label": PC.LABEL, "package_version": PC.PACKAGE_VERSION,
+                                          "manifest_sha256": PC.PINNED_MANIFEST_SHA256, "histories": [],
+                                          "provenance_clarifications": [], "forbidden": []}
+        data = A.CandidateList(
+            imported=bool(st["histories"]), label=st["label"], package_version=st["package_version"],
+            manifest_sha256=st["manifest_sha256"], histories=st["histories"],
+            provenance_clarifications=st["provenance_clarifications"],
+            forbidden=list(st["forbidden"]) + [label for _, label, _ in NEVER], commands=self._commands())
+        return A.Envelope[A.CandidateList](meta=self.svc.meta("STAGING_DESCRIPTIVE", notes=WARNINGS[:1]), data=data)
+
+    def candidate(self, series_id: str) -> A.Envelope[A.CandidateDetail]:
+        from egxlab.staging import candidate_integration as CI
+        from egxlab.staging import price_candidate as PC
+        from egxlab.staging.core import bars_of
+
+        none = NotFound("No such candidate history in the review home.")
+        with self.store() as s:
+            hist = next((h for h in CI.candidate_status(s)["histories"] if h["series_id"] == series_id), None)
+            if hist is None:
+                raise none
+            bars = bars_of(s, series_id)
+            returns, refused = None, None
+            try:
+                returns = PC.research_returns(s, series_id, PC.RESEARCH_USE)    # the only source of returns
+            except PC.UseDenied as e:
+                refused = str(e)
+        never = {k: why for k, _, why in NEVER}
+        uses = [{"use": "descriptive_charts", "package_decision": hist["package_eligibility"].get("descriptive_charts", "DENIED"),
+                 "application_decision": "ALLOWED_LABELLED", "reasons": [CHART_LABEL]}]
+        uses += [{"use": use, "package_decision": hist["package_eligibility"].get(use, "DENIED"),
+                  "application_decision": hist["application_use"].get(key), "reasons": list(hist["application_reasons"].get(key) or [])}
+                 for use, key in CANDIDATE_USES]
+        uses += [{"use": use, "package_decision": "DENIED", "application_decision": "NEVER", "reasons": [never[key]]}
+                 for use, key in CANDIDATE_FORBIDDEN]
+        data = A.CandidateDetail(
+            history=hist, chart_label=CHART_LABEL,
+            points=[A.PricePoint(session=date.fromisoformat(b["session"]), close=float(b["close"])) for b in bars
+                    if b["close"] not in (None, "")],
+            volume=[A.VolumePoint(session=date.fromisoformat(b["session"]),
+                                  volume=None if b["volume"] in (None, "") else int(b["volume"])) for b in bars],
+            returns=returns, returns_refused=refused, uses=uses)
+        return A.Envelope[A.CandidateDetail](meta=self.svc.meta("STAGING_DESCRIPTIVE", notes=WARNINGS[:1]), data=data)
+
+
+__all__ = ["StagingService", "WARNINGS", "DEFAULT_CANDIDATE_PACKAGE"]

@@ -600,6 +600,44 @@ class BridgeStatus(Model):
     status: dict[str, Any] | None             # the collector bridge's own read-only status document
 
 
+class VolumePoint(Model):
+    session: date
+    volume: int | None                        # None = missing (NULL); 0 = zero shares traded
+
+
+class CandidateList(Model):
+    imported: bool                            # any price-candidate history staged in the review home
+    label: str
+    package_version: str
+    manifest_sha256: str
+    histories: list[dict[str, Any]]           # ``candidate_status`` entries, as stored
+    provenance_clarifications: list[dict[str, Any]]
+    forbidden: list[str]
+    commands: list[str]                       # the owner's CLI commands (the same steps the actions run)
+
+
+class CandidateDetail(Model):
+    history: dict[str, Any]
+    chart_label: str
+    points: list[PricePoint]                  # reported closes only: never open, high or low
+    volume: list[VolumePoint]
+    returns: dict[str, Any] | None = None     # ``research_returns`` (isolated diagnostic), when not refused
+    returns_refused: str | None = None
+    uses: list[dict[str, Any]]
+
+
+class CandidateActionIn(Model):
+    action: Literal["import", "verify-raw", "reconcile"]
+    confirm: Literal["RESEARCH_ONLY"]
+
+
+class CandidateActionResult(Model):
+    ok: bool
+    message: str
+    effect: str
+    summary: dict[str, Any] | None = None
+
+
 # ----------------------------------------------------------------------------------------------- library
 class LibraryVersionRow(Model):
     version: int

@@ -539,6 +539,38 @@ def cmd_staging(a):
             sys.exit(f"Refused (nothing imported): {e}")
         print(json.dumps({k: v for k, v in out.items() if k != "status"}, indent=1, ensure_ascii=False, default=str))
         return
+    if a.action == "price-candidate":
+        from egxlab.db.store import Store
+        from egxlab.staging import candidate_integration as CI
+        from egxlab.staging import price_candidate as PC
+
+        review = Path(a.review_home).resolve()
+        if review == Path(_settings(a).home).resolve():
+            sys.exit("Refused: --review-home must be a separate folder, not the configured home.")
+        rs = Store.open(load_settings(a.config, mode="real", home=review).db_path)
+        try:
+            if a.candidate_action == "import":
+                out = PC.import_candidates(rs, Path(a.package), tuple(a.keys))
+            elif a.candidate_action == "verify-raw":
+                if not a.collector_root:
+                    sys.exit("Refused: verify-raw needs --collector-root (read only through collector_bridge.snapshot).")
+                out = CI.verify_raw_evidence(rs, Path(a.collector_root))
+            elif a.candidate_action == "reconcile":
+                out = CI.reconcile_sources(rs)
+            elif a.candidate_action == "provenance":
+                if not a.reviewed_checkpoint:
+                    sys.exit("Refused: provenance needs --reviewed-checkpoint.")
+                clar = CI.provenance_clarification(Path(a.package), reviewed_checkpoint=a.reviewed_checkpoint,
+                                                   review_dir=Path(a.review_dir) if a.review_dir else None)
+                out = {"new": CI.record_provenance_clarification(rs, clar), **clar.model_dump(mode="json")}
+            else:
+                out = CI.candidate_status(rs)
+        except (PC.CandidateRefused, PermissionError, FileNotFoundError) as e:
+            sys.exit(f"Refused (nothing written): {e}")
+        finally:
+            rs.close()
+        print(json.dumps(out, indent=1, ensure_ascii=False, default=str))
+        return
     if a.action in ("import-expansion", "review-expansion"):
         from egxlab.db.store import Store
         from egxlab.staging import expansion
@@ -887,6 +919,17 @@ def main(argv: list[str] | None = None) -> None:
     sd.add_argument("bridge_action", choices=["import", "status"])
     sd.add_argument("--collector-root", help="the egx_collection_v1 folder (import only; read only)")
     sd.add_argument("--dest", required=True, help="the integration home (e.g. data/collector_bridge_v1)")
+    sd = ssub.add_parser("price-candidate", help="the frozen price-integration candidate (v4) in a SEPARATE review home: "
+                                                 "import, application raw check, cross-source reconciliation, provenance "
+                                                 "clarification, status (research only; admits nothing)")
+    sd.add_argument("candidate_action", choices=["import", "verify-raw", "reconcile", "provenance", "status"])
+    sd.add_argument("--review-home", required=True, help="a separate review home (never the configured home)")
+    sd.add_argument("--package", default=r"C:\Users\mofah\Documents\ChatGPT\AQR\outputs\egx_price_integration_candidate_v4_20261016",
+                    help="the frozen candidate folder (read only; pinned manifest digest)")
+    sd.add_argument("--keys", nargs="+", default=["COMI", "INFI"], help="histories to import (identities are pinned)")
+    sd.add_argument("--collector-root", help="egx_collection_v1 (verify-raw; read only)")
+    sd.add_argument("--reviewed-checkpoint", help="the reviewed service checkpoint (provenance)")
+    sd.add_argument("--review-dir", help="the review folder holding source.tar (provenance; read only)")
     sd = ssub.add_parser("review-expansion", help="the review home's own per-use decision for the staged package series")
     sd.add_argument("--review-home", required=True)
     sd.add_argument("--now", help="ISO timestamp (default: current UTC time)")

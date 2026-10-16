@@ -272,20 +272,26 @@ def reparse_raw(root: Path, c: Capture) -> dict[str, Any] | None:
     rp = raw_path(root, sha) if sha else None
     if rp is None or not rp.exists():
         return None
+    return parse_raw_payload(c.source, rp.read_bytes())
+
+
+def parse_raw_payload(source: str, payload: bytes) -> dict[str, Any] | None:
+    """``reparse_raw``'s parser applied to raw bytes already in hand (e.g. re-hashed through the collector bridge's
+    content-addressed route). None when the bytes are not a known format for ``source``."""
     try:
-        doc = json.loads(rp.read_bytes())
+        doc = json.loads(payload)
     except ValueError:
         return None
     from egxlab.staging.core import CAIRO
     records: list[dict[str, Any]] = []
     events: list[dict[str, Any]] = []
-    if c.source == "egx" and isinstance(doc, dict) and isinstance(doc.get("data"), list):
+    if source == "egx" and isinstance(doc, dict) and isinstance(doc.get("data"), list):
         for i, r in enumerate(doc["data"]):
             records.append({"index": i, "date": str(r.get("tradeDate") or "")[:10], "isin": r.get("isinCode"),
                             "close": r.get("closePrice"), "volume": r.get("tradeVolume")})
         return {"format": "egx price-volume-points", "records": records, "events": events}
     res = ((doc.get("chart") or {}).get("result") or [None])[0] if isinstance(doc, dict) else None
-    if c.source == "yahoo" and isinstance(res, dict):
+    if source == "yahoo" and isinstance(res, dict):
         ts = res.get("timestamp") or []
         q = ((res.get("indicators") or {}).get("quote") or [{}])[0]
         adj = ((res.get("indicators") or {}).get("adjclose") or [{}])[0].get("adjclose")

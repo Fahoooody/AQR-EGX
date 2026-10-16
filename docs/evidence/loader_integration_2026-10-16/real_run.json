@@ -1,0 +1,1438 @@
+{
+ "started_utc": "2026-10-16T15:52:07.662087+00:00",
+ "home": "C:\\Users\\mofah\\Desktop\\AQR-EGX\\data\\research_home_v11_candidate_20261016",
+ "collector_inputs_unchanged": {
+  "unchanged": true,
+  "changed": [],
+  "added": [],
+  "removed": [],
+  "before_aggregate_sha256": "08612dc3d5c1d05cfc18d4004281120978e9244d09418b47a2d1e3726a2dadb5",
+  "after_aggregate_sha256": "08612dc3d5c1d05cfc18d4004281120978e9244d09418b47a2d1e3726a2dadb5",
+  "note": "A difference is reported, not hidden. It can come from the collector's own scheduled run; the bridge never writes to the collector, so it is not evidence of a bridge write unless the bridge's own reads are the only activity."
+ },
+ "v4_files": 87,
+ "v4_unchanged": true,
+ "steps": {
+  "import_collection": {
+   "args": [
+    "--mode",
+    "real",
+    "--home",
+    "C:\\Users\\mofah\\Desktop\\AQR-EGX\\data\\research_home_v11_candidate_20261016",
+    "staging",
+    "import-collection",
+    "--collector-root",
+    "C:\\Users\\mofah\\Documents\\ChatGPT\\AQR\\outputs\\egx_collection_v1\\data",
+    "--summary-out",
+    "C:\\Users\\mofah\\AppData\\Local\\Temp\\claude\\C--Users-mofah-Desktop-AQR\\a09c7c9d-ef10-49ad-b2cc-6f802b608ebe\\scratchpad\\realrun\\import_collection_summary.json"
+   ],
+   "rc": 0,
+   "stderr_tail": "",
+   "json": {
+    "adapter": "collection-adapter/3",
+    "collector_root": "C:\\Users\\mofah\\Documents\\ChatGPT\\AQR\\outputs\\egx_collection_v1\\data",
+    "captures": 189,
+    "captures_by_kind": {
+     "yahoo:backfill": 88,
+     "egx:backfill": 75,
+     "egx:refresh": 18,
+     "egx:snapshot": 8
+    },
+    "series_inserted": 1938,
+    "series_already_present": 0,
+    "issues_added": 2073,
+    "empty_captures": [
+     {
+      "capture": "20261006T035505260466Z_11",
+      "source": "yahoo",
+      "symbol": "KRDI.CA",
+      "http_status": 404,
+      "state": null
+     },
+     {
+      "capture": "20261006T035505700892Z_12",
+      "source": "yahoo",
+      "symbol": "BONY.CA",
+      "http_status": 404,
+      "state": null
+     },
+     {
+      "capture": "20261006T035507594333Z_13",
+      "source": "yahoo",
+      "symbol": "AIDC.CA",
+      "http_status": 404,
+      "state": null
+     },
+     {
+      "capture": "20261006T035516032663Z_17",
+      "source": "yahoo",
+      "symbol": "KASABF.CA",
+      "http_status": 404,
+      "state": null
+     },
+     {
+      "capture": "20261006T035517592869Z_18",
+      "source": "yahoo",
+      "symbol": "ACAP.CA",
+      "http_status": 404,
+      "state": null
+     },
+     {
+      "capture": "20261006T035519583478Z_19",
+      "source": "yahoo",
+      "symbol": "CPME.CA",
+      "http_status": 404,
+      "state": null
+     },
+     {
+      "capture": "20261006T035521530624Z_20",
+      "source": "yahoo",
+      "symbol": "ACTF.CA",
+      "http_status": 404,
+      "state": null
+     },
+     {
+      "capture": "20261006T035524347204Z_22",
+      "source": "egx",
+      "symbol": "BONY.CA",
+      "http_status": 200,
+      "state": "QUARANTINED"
+     },
+     {
+      "capture": "20261006T035540225880Z_30",
+      "source": "egx",
+      "symbol": "ACTF.CA",
+      "http_status": 200,
+      "state": null
+     },
+     {
+      "capture": "20261006T040435589386Z_33",
+      "source": "egx",
+      "symbol": "",
+      "http_status": 200,
+      "state": null
+     },
+     {
+      "capture": "20261006T173026052726Z_44",
+      "source": "yahoo",
+      "symbol": "KORA.CA",
+      "http_status": 404,
+      "state": null
+     },
+     {
+      "capture": "20261006T173027839595Z_45",
+      "source": "yahoo",
+      "symbol": "GGRN.CA",
+      "http_status": 404,
+      "state": null
+     },
+     {
+      "capture": "20261007T173023014331Z_53",
+      "source": "yahoo",
+      "symbol": "AIHC.CA",
+      "http_status": 404,
+      "state": null
+     },
+     {
+      "capture": "20261007T173024370136Z_54",
+      "source": "yahoo",
+      "symbol": "GPIM.CA",
+      "http_status": 404,
+      "state": null
+     },
+     {
+      "capture": "20261007T173036889423Z_58",
+      "source": "yahoo",
+      "symbol": "TANM.CA",
+      "http_status": 404,
+      "state": null
+     },
+     {
+      "capture": "20261007T173056304745Z_69",
+      "source": "egx",
+      "symbol": "KORA.CA",
+      "http_status": 200,
+      "state": "QUARANTINED"
+     },
+     {
+      "capture": "20261008T173026086895Z_77",
+      "source": "yahoo",
+      "symbol": "CRST.CA",
+      "http_status": 404,
+      "state": null
+     },
+     {
+      "capture": "20261011T173023054797Z_147",
+      "source": "yahoo",
+      "symbol": "NAPR.CA",
+      "http_status": 404,
+      "state": null
+     },
+     {
+      "capture": "20261011T173044948088Z_158",
+      "source": "egx",
+      "symbol": "OLFI.CA",
+      "http_status": 200,
+      "state": null
+     },
+     {
+      "capture": "20261013T173042616257Z_182",
+      "source": "egx",
+      "symbol": "NAPR.CA",
+      "http_status": 200,
+      "state": "QUARANTINED"
+     }
+    ],
+    "rejects": {
+     "by_reason": {
+      "missing_or_nonpositive_close": 1393
+     },
+     "examples": {
+      "missing_or_nonpositive_close": [
+       "20261006T035209125083Z_1#1820",
+       "20261006T035209125083Z_1#1879",
+       "20261006T035209125083Z_1#1948",
+       "20261006T035209125083Z_1#2209",
+       "20261006T035209125083Z_1#2214"
+      ]
+     }
+    },
+    "snapshot_label_findings": {
+     "QUOTE_IS_SESSION_AFTER_LABEL": 315,
+     "NO_HISTORY_AT_LABEL": 1382,
+     "QUOTE_EQUALS_HISTORY_AT_LABEL": 31,
+     "UNEXPLAINED": 49
+    },
+    "archive_overlap": [
+     {
+      "archive": "20261006T035210280207Z_8ca158b01a70",
+      "sha256_prefix": "8ca158b01a70",
+      "same_as_pilot_zip": null
+     },
+     {
+      "archive": "20261006T035220100390Z_da53466bf8c0",
+      "sha256_prefix": "da53466bf8c0",
+      "same_as_pilot_zip": null
+     },
+     {
+      "archive": "20261006T035222347713Z_1e9f1c3947db",
+      "sha256_prefix": "1e9f1c3947db",
+      "same_as_pilot_zip": null
+     }
+    ],
+    "basis_version": "2026-10-06.3",
+    "history_series": 161
+   }
+  },
+  "candidate_import_1": {
+   "args": [
+    "staging",
+    "price-candidate",
+    "import",
+    "--review-home",
+    "C:\\Users\\mofah\\Desktop\\AQR-EGX\\data\\research_home_v11_candidate_20261016"
+   ],
+   "rc": 0,
+   "stderr_tail": "",
+   "json": {
+    "adapter": "price-candidate-adapter/1",
+    "package_version": "egx_price_integration_candidate_v4_20261016",
+    "manifest_sha256": "dc143aa5db273abfa92b0f0a35b934403475d59edfc7a81f94edf0b6a091bcf3",
+    "staged_new": 2,
+    "unchanged": 0,
+    "observations_new": 2,
+    "series": [
+     {
+      "key": "COMI",
+      "symbol": "COMI.CA",
+      "isin": "EGS60121C018",
+      "series_id": "ser_e3d7f991838ca7d0782e",
+      "new": true,
+      "rows": 707,
+      "masks": [
+       "2023-11-06",
+       "2023-11-26",
+       "2023-12-17",
+       "2024-01-14",
+       "2025-12-17"
+      ],
+      "capture_id": "20261013T173012186221Z_167",
+      "captured_at_utc": "2026-10-13T17:30:13.355601+00:00"
+     },
+     {
+      "key": "INFI",
+      "symbol": "INFI.CA",
+      "isin": "EGS01041C010",
+      "series_id": "ser_8ce3deb87a99610f8d17",
+      "new": true,
+      "rows": 709,
+      "masks": [
+       "2023-11-06",
+       "2023-11-26",
+       "2023-12-17",
+       "2024-01-14",
+       "2024-02-08",
+       "2025-02-20",
+       "2026-02-18"
+      ],
+      "capture_id": "20261013T173014159439Z_168",
+      "captured_at_utc": "2026-10-13T17:30:15.356397+00:00"
+     }
+    ],
+    "label": "RESEARCH_ONLY historical download (not point-in-time; price basis UNKNOWN; close and volume only)"
+   }
+  },
+  "candidate_import_2": {
+   "args": [
+    "staging",
+    "price-candidate",
+    "import",
+    "--review-home",
+    "C:\\Users\\mofah\\Desktop\\AQR-EGX\\data\\research_home_v11_candidate_20261016"
+   ],
+   "rc": 0,
+   "stderr_tail": "",
+   "json": {
+    "adapter": "price-candidate-adapter/1",
+    "package_version": "egx_price_integration_candidate_v4_20261016",
+    "manifest_sha256": "dc143aa5db273abfa92b0f0a35b934403475d59edfc7a81f94edf0b6a091bcf3",
+    "staged_new": 0,
+    "unchanged": 2,
+    "observations_new": 0,
+    "series": [
+     {
+      "key": "COMI",
+      "symbol": "COMI.CA",
+      "isin": "EGS60121C018",
+      "series_id": "ser_e3d7f991838ca7d0782e",
+      "new": false,
+      "rows": 707,
+      "masks": [
+       "2023-11-06",
+       "2023-11-26",
+       "2023-12-17",
+       "2024-01-14",
+       "2025-12-17"
+      ],
+      "capture_id": "20261013T173012186221Z_167",
+      "captured_at_utc": "2026-10-13T17:30:13.355601+00:00"
+     },
+     {
+      "key": "INFI",
+      "symbol": "INFI.CA",
+      "isin": "EGS01041C010",
+      "series_id": "ser_8ce3deb87a99610f8d17",
+      "new": false,
+      "rows": 709,
+      "masks": [
+       "2023-11-06",
+       "2023-11-26",
+       "2023-12-17",
+       "2024-01-14",
+       "2024-02-08",
+       "2025-02-20",
+       "2026-02-18"
+      ],
+      "capture_id": "20261013T173014159439Z_168",
+      "captured_at_utc": "2026-10-13T17:30:15.356397+00:00"
+     }
+    ],
+    "label": "RESEARCH_ONLY historical download (not point-in-time; price basis UNKNOWN; close and volume only)"
+   }
+  },
+  "verify_raw_1": {
+   "args": [
+    "staging",
+    "price-candidate",
+    "verify-raw",
+    "--review-home",
+    "C:\\Users\\mofah\\Desktop\\AQR-EGX\\data\\research_home_v11_candidate_20261016",
+    "--collector-root",
+    "C:\\Users\\mofah\\Documents\\ChatGPT\\AQR\\outputs\\egx_collection_v1"
+   ],
+   "rc": 0,
+   "stderr_tail": "",
+   "json": {
+    "verifier": "candidate-raw-verification/1",
+    "checked": 2,
+    "verified": 2,
+    "results": [
+     {
+      "series_id": "ser_e3d7f991838ca7d0782e",
+      "symbol": "COMI.CA",
+      "status": "VERIFIED",
+      "verification_id": "crv_2a03aabee8bfe3ea14b9",
+      "verified_series_id": "ser_99237cbfb2948f3d6949",
+      "parse": {
+       "status": "MATCH",
+       "raw_records": 707,
+       "raw_usable": 707,
+       "staged_rows": 707,
+       "row_mismatches": 0,
+       "examples": []
+      }
+     },
+     {
+      "series_id": "ser_8ce3deb87a99610f8d17",
+      "symbol": "INFI.CA",
+      "status": "VERIFIED",
+      "verification_id": "crv_f0e2a5e361d37a83e93f",
+      "verified_series_id": "ser_e38695cb4fc39333265c",
+      "parse": {
+       "status": "MATCH",
+       "raw_records": 709,
+       "raw_usable": 709,
+       "staged_rows": 709,
+       "row_mismatches": 0,
+       "examples": []
+      }
+     }
+    ]
+   }
+  },
+  "verify_raw_2": {
+   "args": [
+    "staging",
+    "price-candidate",
+    "verify-raw",
+    "--review-home",
+    "C:\\Users\\mofah\\Desktop\\AQR-EGX\\data\\research_home_v11_candidate_20261016",
+    "--collector-root",
+    "C:\\Users\\mofah\\Documents\\ChatGPT\\AQR\\outputs\\egx_collection_v1"
+   ],
+   "rc": 0,
+   "stderr_tail": "",
+   "json": {
+    "verifier": "candidate-raw-verification/1",
+    "checked": 0,
+    "verified": 0,
+    "results": []
+   }
+  },
+  "candidate_import_3": {
+   "args": [
+    "staging",
+    "price-candidate",
+    "import",
+    "--review-home",
+    "C:\\Users\\mofah\\Desktop\\AQR-EGX\\data\\research_home_v11_candidate_20261016"
+   ],
+   "rc": 0,
+   "stderr_tail": "",
+   "json": {
+    "adapter": "price-candidate-adapter/1",
+    "package_version": "egx_price_integration_candidate_v4_20261016",
+    "manifest_sha256": "dc143aa5db273abfa92b0f0a35b934403475d59edfc7a81f94edf0b6a091bcf3",
+    "staged_new": 0,
+    "unchanged": 2,
+    "observations_new": 0,
+    "series": [
+     {
+      "key": "COMI",
+      "symbol": "COMI.CA",
+      "isin": "EGS60121C018",
+      "series_id": "ser_e3d7f991838ca7d0782e",
+      "new": false,
+      "rows": 707,
+      "masks": [
+       "2023-11-06",
+       "2023-11-26",
+       "2023-12-17",
+       "2024-01-14",
+       "2025-12-17"
+      ],
+      "capture_id": "20261013T173012186221Z_167",
+      "captured_at_utc": "2026-10-13T17:30:13.355601+00:00"
+     },
+     {
+      "key": "INFI",
+      "symbol": "INFI.CA",
+      "isin": "EGS01041C010",
+      "series_id": "ser_8ce3deb87a99610f8d17",
+      "new": false,
+      "rows": 709,
+      "masks": [
+       "2023-11-06",
+       "2023-11-26",
+       "2023-12-17",
+       "2024-01-14",
+       "2024-02-08",
+       "2025-02-20",
+       "2026-02-18"
+      ],
+      "capture_id": "20261013T173014159439Z_168",
+      "captured_at_utc": "2026-10-13T17:30:15.356397+00:00"
+     }
+    ],
+    "label": "RESEARCH_ONLY historical download (not point-in-time; price basis UNKNOWN; close and volume only)"
+   }
+  },
+  "reconcile_1": {
+   "args": [
+    "staging",
+    "price-candidate",
+    "reconcile",
+    "--review-home",
+    "C:\\Users\\mofah\\Desktop\\AQR-EGX\\data\\research_home_v11_candidate_20261016"
+   ],
+   "rc": 0,
+   "stderr_tail": "",
+   "json": {
+    "reconciler": "candidate-cross-source/1",
+    "pairs": 13,
+    "new_records": 13,
+    "by_status": {
+     "IDENTICAL": 13
+    },
+    "pairs_detail": [
+     {
+      "isin": "EGS60121C018",
+      "symbol": "COMI.CA",
+      "candidate_series_id": "ser_99237cbfb2948f3d6949",
+      "peer_series_id": "ser_c23ade4d5d4f19f96a97",
+      "peer_known_at": "2026-10-06T03:53:00.472741+00:00",
+      "status": "IDENTICAL",
+      "overlap": 701,
+      "equal": 701,
+      "differences": 0,
+      "reconciliation_id": "csr_d34262e638d1610ce4e6"
+     },
+     {
+      "isin": "EGS60121C018",
+      "symbol": "COMI.CA",
+      "candidate_series_id": "ser_99237cbfb2948f3d6949",
+      "peer_series_id": "ser_52b5e5d6f89016dd4a41",
+      "peer_known_at": "2026-10-07T17:30:13.046324+00:00",
+      "status": "IDENTICAL",
+      "overlap": 702,
+      "equal": 702,
+      "differences": 0,
+      "reconciliation_id": "csr_8fee53d635b2fab43a65"
+     },
+     {
+      "isin": "EGS60121C018",
+      "symbol": "COMI.CA",
+      "candidate_series_id": "ser_99237cbfb2948f3d6949",
+      "peer_series_id": "ser_f3503b17e9823d00e6f2",
+      "peer_known_at": "2026-10-08T17:30:15.208597+00:00",
+      "status": "IDENTICAL",
+      "overlap": 704,
+      "equal": 704,
+      "differences": 0,
+      "reconciliation_id": "csr_e5d7007aae242852c71c"
+     },
+     {
+      "isin": "EGS60121C018",
+      "symbol": "COMI.CA",
+      "candidate_series_id": "ser_99237cbfb2948f3d6949",
+      "peer_series_id": "ser_9e236db53fbfc3ff3e23",
+      "peer_known_at": "2026-10-09T17:30:13.724889+00:00",
+      "status": "IDENTICAL",
+      "overlap": 704,
+      "equal": 704,
+      "differences": 0,
+      "reconciliation_id": "csr_fa49d6f23e0fb38bfcef"
+     },
+     {
+      "isin": "EGS60121C018",
+      "symbol": "COMI.CA",
+      "candidate_series_id": "ser_99237cbfb2948f3d6949",
+      "peer_series_id": "ser_9364968ba9c83d9f042a",
+      "peer_known_at": "2026-10-10T17:30:13.681767+00:00",
+      "status": "IDENTICAL",
+      "overlap": 704,
+      "equal": 704,
+      "differences": 0,
+      "reconciliation_id": "csr_ae00c888413b2bb64602"
+     },
+     {
+      "isin": "EGS60121C018",
+      "symbol": "COMI.CA",
+      "candidate_series_id": "ser_99237cbfb2948f3d6949",
+      "peer_series_id": "ser_c0e76d6dc3742453c00f",
+      "peer_known_at": "2026-10-11T17:30:14.262220+00:00",
+      "status": "IDENTICAL",
+      "overlap": 704,
+      "equal": 704,
+      "differences": 0,
+      "reconciliation_id": "csr_eab78b5c569ae356fda4"
+     },
+     {
+      "isin": "EGS60121C018",
+      "symbol": "COMI.CA",
+      "candidate_series_id": "ser_99237cbfb2948f3d6949",
+      "peer_series_id": "ser_10fcd07ded7afbcb25d8",
+      "peer_known_at": "2026-10-13T17:30:13.355601+00:00",
+      "status": "IDENTICAL",
+      "overlap": 707,
+      "equal": 707,
+      "differences": 0,
+      "reconciliation_id": "csr_615d6c7d4416785df36b"
+     },
+     {
+      "isin": "EGS01041C010",
+      "symbol": "INFI.CA",
+      "candidate_series_id": "ser_e38695cb4fc39333265c",
+      "peer_series_id": "ser_39fef2316fdbcfc7fe11",
+      "peer_known_at": "2026-10-06T04:04:37.596866+00:00",
+      "status": "IDENTICAL",
+      "overlap": 702,
+      "equal": 702,
+      "differences": 0,
+      "reconciliation_id": "csr_aaf6605ef5eacda146c9"
+     },
+     {
+      "isin": "EGS01041C010",
+      "symbol": "INFI.CA",
+      "candidate_series_id": "ser_e38695cb4fc39333265c",
+      "peer_series_id": "ser_3d32d8e2be615043d082",
+      "peer_known_at": "2026-10-07T17:30:15.047492+00:00",
+      "status": "IDENTICAL",
+      "overlap": 704,
+      "equal": 704,
+      "differences": 0,
+      "reconciliation_id": "csr_22abf5c5bd42053a1314"
+     },
+     {
+      "isin": "EGS01041C010",
+      "symbol": "INFI.CA",
+      "candidate_series_id": "ser_e38695cb4fc39333265c",
+      "peer_series_id": "ser_89804ea3f043b98305f5",
+      "peer_known_at": "2026-10-08T17:30:17.209449+00:00",
+      "status": "IDENTICAL",
+      "overlap": 706,
+      "equal": 706,
+      "differences": 0,
+      "reconciliation_id": "csr_8ca56d705364e4f85ff4"
+     },
+     {
+      "isin": "EGS01041C010",
+      "symbol": "INFI.CA",
+      "candidate_series_id": "ser_e38695cb4fc39333265c",
+      "peer_series_id": "ser_60d0d7bca7f60437b857",
+      "peer_known_at": "2026-10-10T17:30:15.682965+00:00",
+      "status": "IDENTICAL",
+      "overlap": 706,
+      "equal": 706,
+      "differences": 0,
+      "reconciliation_id": "csr_4781e3f728a30f097418"
+     },
+     {
+      "isin": "EGS01041C010",
+      "symbol": "INFI.CA",
+      "candidate_series_id": "ser_e38695cb4fc39333265c",
+      "peer_series_id": "ser_424373534eeb585fb5df",
+      "peer_known_at": "2026-10-11T17:30:16.262908+00:00",
+      "status": "IDENTICAL",
+      "overlap": 706,
+      "equal": 706,
+      "differences": 0,
+      "reconciliation_id": "csr_488476674c7625fa6ae0"
+     },
+     {
+      "isin": "EGS01041C010",
+      "symbol": "INFI.CA",
+      "candidate_series_id": "ser_e38695cb4fc39333265c",
+      "peer_series_id": "ser_dbc4b48b654cbaec15f0",
+      "peer_known_at": "2026-10-13T17:30:15.356397+00:00",
+      "status": "IDENTICAL",
+      "overlap": 709,
+      "equal": 709,
+      "differences": 0,
+      "reconciliation_id": "csr_db470f679bac7d3a5495"
+     }
+    ]
+   }
+  },
+  "reconcile_2": {
+   "args": [
+    "staging",
+    "price-candidate",
+    "reconcile",
+    "--review-home",
+    "C:\\Users\\mofah\\Desktop\\AQR-EGX\\data\\research_home_v11_candidate_20261016"
+   ],
+   "rc": 0,
+   "stderr_tail": "",
+   "json": {
+    "reconciler": "candidate-cross-source/1",
+    "pairs": 13,
+    "new_records": 0,
+    "by_status": {
+     "IDENTICAL": 13
+    },
+    "pairs_detail": [
+     {
+      "isin": "EGS60121C018",
+      "symbol": "COMI.CA",
+      "candidate_series_id": "ser_99237cbfb2948f3d6949",
+      "peer_series_id": "ser_c23ade4d5d4f19f96a97",
+      "peer_known_at": "2026-10-06T03:53:00.472741+00:00",
+      "status": "IDENTICAL",
+      "overlap": 701,
+      "equal": 701,
+      "differences": 0,
+      "reconciliation_id": "csr_d34262e638d1610ce4e6"
+     },
+     {
+      "isin": "EGS60121C018",
+      "symbol": "COMI.CA",
+      "candidate_series_id": "ser_99237cbfb2948f3d6949",
+      "peer_series_id": "ser_52b5e5d6f89016dd4a41",
+      "peer_known_at": "2026-10-07T17:30:13.046324+00:00",
+      "status": "IDENTICAL",
+      "overlap": 702,
+      "equal": 702,
+      "differences": 0,
+      "reconciliation_id": "csr_8fee53d635b2fab43a65"
+     },
+     {
+      "isin": "EGS60121C018",
+      "symbol": "COMI.CA",
+      "candidate_series_id": "ser_99237cbfb2948f3d6949",
+      "peer_series_id": "ser_f3503b17e9823d00e6f2",
+      "peer_known_at": "2026-10-08T17:30:15.208597+00:00",
+      "status": "IDENTICAL",
+      "overlap": 704,
+      "equal": 704,
+      "differences": 0,
+      "reconciliation_id": "csr_e5d7007aae242852c71c"
+     },
+     {
+      "isin": "EGS60121C018",
+      "symbol": "COMI.CA",
+      "candidate_series_id": "ser_99237cbfb2948f3d6949",
+      "peer_series_id": "ser_9e236db53fbfc3ff3e23",
+      "peer_known_at": "2026-10-09T17:30:13.724889+00:00",
+      "status": "IDENTICAL",
+      "overlap": 704,
+      "equal": 704,
+      "differences": 0,
+      "reconciliation_id": "csr_fa49d6f23e0fb38bfcef"
+     },
+     {
+      "isin": "EGS60121C018",
+      "symbol": "COMI.CA",
+      "candidate_series_id": "ser_99237cbfb2948f3d6949",
+      "peer_series_id": "ser_9364968ba9c83d9f042a",
+      "peer_known_at": "2026-10-10T17:30:13.681767+00:00",
+      "status": "IDENTICAL",
+      "overlap": 704,
+      "equal": 704,
+      "differences": 0,
+      "reconciliation_id": "csr_ae00c888413b2bb64602"
+     },
+     {
+      "isin": "EGS60121C018",
+      "symbol": "COMI.CA",
+      "candidate_series_id": "ser_99237cbfb2948f3d6949",
+      "peer_series_id": "ser_c0e76d6dc3742453c00f",
+      "peer_known_at": "2026-10-11T17:30:14.262220+00:00",
+      "status": "IDENTICAL",
+      "overlap": 704,
+      "equal": 704,
+      "differences": 0,
+      "reconciliation_id": "csr_eab78b5c569ae356fda4"
+     },
+     {
+      "isin": "EGS60121C018",
+      "symbol": "COMI.CA",
+      "candidate_series_id": "ser_99237cbfb2948f3d6949",
+      "peer_series_id": "ser_10fcd07ded7afbcb25d8",
+      "peer_known_at": "2026-10-13T17:30:13.355601+00:00",
+      "status": "IDENTICAL",
+      "overlap": 707,
+      "equal": 707,
+      "differences": 0,
+      "reconciliation_id": "csr_615d6c7d4416785df36b"
+     },
+     {
+      "isin": "EGS01041C010",
+      "symbol": "INFI.CA",
+      "candidate_series_id": "ser_e38695cb4fc39333265c",
+      "peer_series_id": "ser_39fef2316fdbcfc7fe11",
+      "peer_known_at": "2026-10-06T04:04:37.596866+00:00",
+      "status": "IDENTICAL",
+      "overlap": 702,
+      "equal": 702,
+      "differences": 0,
+      "reconciliation_id": "csr_aaf6605ef5eacda146c9"
+     },
+     {
+      "isin": "EGS01041C010",
+      "symbol": "INFI.CA",
+      "candidate_series_id": "ser_e38695cb4fc39333265c",
+      "peer_series_id": "ser_3d32d8e2be615043d082",
+      "peer_known_at": "2026-10-07T17:30:15.047492+00:00",
+      "status": "IDENTICAL",
+      "overlap": 704,
+      "equal": 704,
+      "differences": 0,
+      "reconciliation_id": "csr_22abf5c5bd42053a1314"
+     },
+     {
+      "isin": "EGS01041C010",
+      "symbol": "INFI.CA",
+      "candidate_series_id": "ser_e38695cb4fc39333265c",
+      "peer_series_id": "ser_89804ea3f043b98305f5",
+      "peer_known_at": "2026-10-08T17:30:17.209449+00:00",
+      "status": "IDENTICAL",
+      "overlap": 706,
+      "equal": 706,
+      "differences": 0,
+      "reconciliation_id": "csr_8ca56d705364e4f85ff4"
+     },
+     {
+      "isin": "EGS01041C010",
+      "symbol": "INFI.CA",
+      "candidate_series_id": "ser_e38695cb4fc39333265c",
+      "peer_series_id": "ser_60d0d7bca7f60437b857",
+      "peer_known_at": "2026-10-10T17:30:15.682965+00:00",
+      "status": "IDENTICAL",
+      "overlap": 706,
+      "equal": 706,
+      "differences": 0,
+      "reconciliation_id": "csr_4781e3f728a30f097418"
+     },
+     {
+      "isin": "EGS01041C010",
+      "symbol": "INFI.CA",
+      "candidate_series_id": "ser_e38695cb4fc39333265c",
+      "peer_series_id": "ser_424373534eeb585fb5df",
+      "peer_known_at": "2026-10-11T17:30:16.262908+00:00",
+      "status": "IDENTICAL",
+      "overlap": 706,
+      "equal": 706,
+      "differences": 0,
+      "reconciliation_id": "csr_488476674c7625fa6ae0"
+     },
+     {
+      "isin": "EGS01041C010",
+      "symbol": "INFI.CA",
+      "candidate_series_id": "ser_e38695cb4fc39333265c",
+      "peer_series_id": "ser_dbc4b48b654cbaec15f0",
+      "peer_known_at": "2026-10-13T17:30:15.356397+00:00",
+      "status": "IDENTICAL",
+      "overlap": 709,
+      "equal": 709,
+      "differences": 0,
+      "reconciliation_id": "csr_db470f679bac7d3a5495"
+     }
+    ]
+   }
+  },
+  "provenance_1": {
+   "args": [
+    "staging",
+    "price-candidate",
+    "provenance",
+    "--review-home",
+    "C:\\Users\\mofah\\Desktop\\AQR-EGX\\data\\research_home_v11_candidate_20261016",
+    "--reviewed-checkpoint",
+    "7c2f83030a9a493dc9703997c7fb87c61a956aa1",
+    "--review-dir",
+    "C:\\Users\\mofah\\Documents\\ChatGPT\\AQR\\outputs\\review_price_candidate_7c2f830_20261016_ce365137"
+   ],
+   "rc": 0,
+   "stderr_tail": "",
+   "json": {
+    "new": true,
+    "schema_version": "1.0.0",
+    "origin": "REAL",
+    "recorded_at_utc": "2026-10-16T15:53:35.545359+00:00",
+    "clarification_id": "pcl_5b4d7ecd27db0b3b04f7",
+    "package_version": "egx_price_integration_candidate_v4_20261016",
+    "manifest_sha256": "dc143aa5db273abfa92b0f0a35b934403475d59edfc7a81f94edf0b6a091bcf3",
+    "manifest_field_service_git_base_checkpoint": "6952d8c",
+    "meaning_of_that_field": "historical base of the service build (as named), not the reviewed checkpoint",
+    "reviewed_service_checkpoint": "7c2f83030a9a493dc9703997c7fb87c61a956aa1",
+    "reviewed_service_review": "C:/Users/mofah/Documents/ChatGPT/AQR/outputs/review_price_candidate_7c2f830_20261016_ce365137/REVIEW.md",
+    "pinned_service_files": {
+     "pyproject.toml": "3e50c33aced2cbdec972be0eeebc0ccb344b20aa960f57776d5b1857457bf54f",
+     "scripts/build_price_integration_candidate.py": "7a71f064dd739a7ad708b0c223294717df141009e0e2e2407bd7e7a692b8077a",
+     "src/egx_service/validation/price_history_validator.py": "afd0883ba8e689cd26c66c4408bad78ce7136c2b0562a1d4bc74e3a879c16452"
+    },
+    "reviewed_source_comparison": {
+     "archive": "C:/Users/mofah/Documents/ChatGPT/AQR/outputs/review_price_candidate_7c2f830_20261016_ce365137/source.tar",
+     "files": {
+      "pyproject.toml": "IDENTICAL",
+      "scripts/build_price_integration_candidate.py": "IDENTICAL_AFTER_CRLF_NORMALISATION",
+      "src/egx_service/validation/price_history_validator.py": "IDENTICAL"
+     }
+    },
+    "input_source_file_count": 927,
+    "input_source_file_digest": "d66b264e9f6174708e84d2d13f8907931d65463b32cbe87a26906ef4cfe58035",
+    "statement": "The v4 manifest field service_git_base_checkpoint='6952d8c' names the historical base the service build started from; it is not the reviewed code checkpoint. The reviewed service checkpoint is 7c2f83030a9a493dc9703997c7fb87c61a956aa1. The package is identified by its pinned manifest digest and its pinned builder/input hashes; the v4 files are not rewritten, relabelled or rebuilt by this clarification."
+   }
+  },
+  "provenance_2": {
+   "args": [
+    "staging",
+    "price-candidate",
+    "provenance",
+    "--review-home",
+    "C:\\Users\\mofah\\Desktop\\AQR-EGX\\data\\research_home_v11_candidate_20261016",
+    "--reviewed-checkpoint",
+    "7c2f83030a9a493dc9703997c7fb87c61a956aa1",
+    "--review-dir",
+    "C:\\Users\\mofah\\Documents\\ChatGPT\\AQR\\outputs\\review_price_candidate_7c2f830_20261016_ce365137"
+   ],
+   "rc": 0,
+   "stderr_tail": "",
+   "json": {
+    "new": false,
+    "schema_version": "1.0.0",
+    "origin": "REAL",
+    "recorded_at_utc": "2026-10-16T15:53:36.955948+00:00",
+    "clarification_id": "pcl_5b4d7ecd27db0b3b04f7",
+    "package_version": "egx_price_integration_candidate_v4_20261016",
+    "manifest_sha256": "dc143aa5db273abfa92b0f0a35b934403475d59edfc7a81f94edf0b6a091bcf3",
+    "manifest_field_service_git_base_checkpoint": "6952d8c",
+    "meaning_of_that_field": "historical base of the service build (as named), not the reviewed checkpoint",
+    "reviewed_service_checkpoint": "7c2f83030a9a493dc9703997c7fb87c61a956aa1",
+    "reviewed_service_review": "C:/Users/mofah/Documents/ChatGPT/AQR/outputs/review_price_candidate_7c2f830_20261016_ce365137/REVIEW.md",
+    "pinned_service_files": {
+     "pyproject.toml": "3e50c33aced2cbdec972be0eeebc0ccb344b20aa960f57776d5b1857457bf54f",
+     "scripts/build_price_integration_candidate.py": "7a71f064dd739a7ad708b0c223294717df141009e0e2e2407bd7e7a692b8077a",
+     "src/egx_service/validation/price_history_validator.py": "afd0883ba8e689cd26c66c4408bad78ce7136c2b0562a1d4bc74e3a879c16452"
+    },
+    "reviewed_source_comparison": {
+     "archive": "C:/Users/mofah/Documents/ChatGPT/AQR/outputs/review_price_candidate_7c2f830_20261016_ce365137/source.tar",
+     "files": {
+      "pyproject.toml": "IDENTICAL",
+      "scripts/build_price_integration_candidate.py": "IDENTICAL_AFTER_CRLF_NORMALISATION",
+      "src/egx_service/validation/price_history_validator.py": "IDENTICAL"
+     }
+    },
+    "input_source_file_count": 927,
+    "input_source_file_digest": "d66b264e9f6174708e84d2d13f8907931d65463b32cbe87a26906ef4cfe58035",
+    "statement": "The v4 manifest field service_git_base_checkpoint='6952d8c' names the historical base the service build started from; it is not the reviewed code checkpoint. The reviewed service checkpoint is 7c2f83030a9a493dc9703997c7fb87c61a956aa1. The package is identified by its pinned manifest digest and its pinned builder/input hashes; the v4 files are not rewritten, relabelled or rebuilt by this clarification."
+   }
+  },
+  "status": {
+   "args": [
+    "staging",
+    "price-candidate",
+    "status",
+    "--review-home",
+    "C:\\Users\\mofah\\Desktop\\AQR-EGX\\data\\research_home_v11_candidate_20261016"
+   ],
+   "rc": 0,
+   "stderr_tail": "",
+   "json": {
+    "label": "RESEARCH_ONLY historical download (not point-in-time; price basis UNKNOWN; close and volume only)",
+    "package_version": "egx_price_integration_candidate_v4_20261016",
+    "manifest_sha256": "dc143aa5db273abfa92b0f0a35b934403475d59edfc7a81f94edf0b6a091bcf3",
+    "histories": [
+     {
+      "series_id": "ser_e3d7f991838ca7d0782e",
+      "symbol": "COMI.CA",
+      "isin": "EGS60121C018",
+      "source": "EGX_PUBLIC_BETA_VIA_PRICE_CANDIDATE",
+      "current": false,
+      "derived_from": null,
+      "label": "RESEARCH_ONLY historical download (not point-in-time; price basis UNKNOWN; close and volume only)",
+      "first_session": "2023-10-15",
+      "last_session": "2026-10-13",
+      "rows": 707,
+      "fields": [
+       "close",
+       "volume"
+      ],
+      "currency": "EGP",
+      "price_basis": "UNKNOWN",
+      "known_at": "2026-10-13T17:30:13.355601+00:00",
+      "capture_id": "20261013T173012186221Z_167",
+      "raw_sha256": "5ce2f4868d962ae2bd910d1604694c25b726df7338d5a09fa5329053e9eef4ec",
+      "raw_verified_by_application": false,
+      "raw_verification": {
+       "status": "VERIFIED",
+       "verification_id": "crv_2a03aabee8bfe3ea14b9",
+       "evidence": "candidate_evidence/blobs/5c/5ce2f4868d962ae2bd910d1604694c25b726df7338d5a09fa5329053e9eef4ec.bin"
+      },
+      "null_volume": 0,
+      "zero_volume": 0,
+      "required_return_masks": [
+       "2023-11-06",
+       "2023-11-26",
+       "2023-12-17",
+       "2024-01-14",
+       "2025-12-17"
+      ],
+      "matrix_masks": {
+       "event_ex_dates": [
+        "2025-12-17"
+       ],
+       "unexplained_jumps": [],
+       "dividend_ex_dates_info": [
+        "2024-04-22",
+        "2025-04-08",
+        "2026-04-07"
+       ]
+      },
+      "package_eligibility": {
+       "close_only_research": "ALLOWED",
+       "descriptive_charts": "ALLOWED",
+       "ohlc_replay": "DENIED",
+       "recommendations": "DENIED"
+      },
+      "application_use": {
+       "research_close_only": "NOT_SUITABLE",
+       "research_ohlc": "NOT_SUITABLE",
+       "execution_backtest": "DISABLED",
+       "recommendation": "NOT_CANDIDATE"
+      },
+      "application_reasons": {
+       "research_close_only": [
+        "superseded derivative (a newer derivation of the same raw source is current)",
+        "basis not event-consistent on this series' own data (no determination); provider event lists are unverified, so an absent event proves nothing",
+        "raw payload not re-hashed",
+        "staged rows not reconciled with the app's parse of the raw payload (not checked)",
+        "ISSUE:DATE_CONFLICT"
+       ],
+       "research_ohlc": [
+        "no open/high/low in this source",
+        "superseded derivative (a newer derivation of the same raw source is current)",
+        "basis not event-consistent on this series' own data (no determination); provider event lists are unverified, so an absent event proves nothing",
+        "raw payload not re-hashed",
+        "staged rows not reconciled with the app's parse of the raw payload (not checked)",
+        "ISSUE:DATE_CONFLICT"
+       ],
+       "execution_backtest": [
+        "TICK_SIZE not VERIFIED",
+        "LOT_SIZE not VERIFIED",
+        "SETTLEMENT_LAG_SESSIONS not VERIFIED",
+        "no raw OHLC series suitable"
+       ],
+       "recommendation": [
+        "not the ISIN's candidate series"
+       ]
+      },
+      "reconciliation": [],
+      "issues": [
+       {
+        "kind": "DATE_CONFLICT",
+        "severity": "BLOCKING",
+        "detail": "quote close 122.7 labelled 2026-10-07 differs from the history close 124.65 and its prevClose 124.65 does not explain it"
+       }
+      ]
+     },
+     {
+      "series_id": "ser_99237cbfb2948f3d6949",
+      "symbol": "COMI.CA",
+      "isin": "EGS60121C018",
+      "source": "EGX_PUBLIC_BETA_VIA_PRICE_CANDIDATE",
+      "current": true,
+      "derived_from": "ser_e3d7f991838ca7d0782e",
+      "label": "RESEARCH_ONLY historical download (not point-in-time; price basis UNKNOWN; close and volume only)",
+      "first_session": "2023-10-15",
+      "last_session": "2026-10-13",
+      "rows": 707,
+      "fields": [
+       "close",
+       "volume"
+      ],
+      "currency": "EGP",
+      "price_basis": "UNKNOWN",
+      "known_at": "2026-10-13T17:30:13.355601+00:00",
+      "capture_id": "20261013T173012186221Z_167",
+      "raw_sha256": "5ce2f4868d962ae2bd910d1604694c25b726df7338d5a09fa5329053e9eef4ec",
+      "raw_verified_by_application": true,
+      "raw_verification": {
+       "status": "VERIFIED",
+       "verification_id": "crv_2a03aabee8bfe3ea14b9",
+       "evidence": "candidate_evidence/blobs/5c/5ce2f4868d962ae2bd910d1604694c25b726df7338d5a09fa5329053e9eef4ec.bin"
+      },
+      "null_volume": 0,
+      "zero_volume": 0,
+      "required_return_masks": [
+       "2023-11-06",
+       "2023-11-26",
+       "2023-12-17",
+       "2024-01-14",
+       "2025-12-17"
+      ],
+      "matrix_masks": {
+       "event_ex_dates": [
+        "2025-12-17"
+       ],
+       "unexplained_jumps": [],
+       "dividend_ex_dates_info": [
+        "2024-04-22",
+        "2025-04-08",
+        "2026-04-07"
+       ]
+      },
+      "package_eligibility": {
+       "close_only_research": "ALLOWED",
+       "descriptive_charts": "ALLOWED",
+       "ohlc_replay": "DENIED",
+       "recommendations": "DENIED"
+      },
+      "application_use": {
+       "research_close_only": "NOT_SUITABLE",
+       "research_ohlc": "NOT_SUITABLE",
+       "execution_backtest": "DISABLED",
+       "recommendation": "NOT_ADMITTED"
+      },
+      "application_reasons": {
+       "research_close_only": [
+        "basis not event-consistent on this series' own data (no determination); provider event lists are unverified, so an absent event proves nothing",
+        "ISSUE:DATE_CONFLICT"
+       ],
+       "research_ohlc": [
+        "no open/high/low in this source",
+        "basis not event-consistent on this series' own data (no determination); provider event lists are unverified, so an absent event proves nothing",
+        "ISSUE:DATE_CONFLICT"
+       ],
+       "execution_backtest": [
+        "TICK_SIZE not VERIFIED",
+        "LOT_SIZE not VERIFIED",
+        "SETTLEMENT_LAG_SESSIONS not VERIFIED",
+        "no raw OHLC series suitable"
+       ],
+       "recommendation": [
+        "BASIS:UNKNOWN",
+        "FIELDS:close-only (no OHLC)",
+        "ISSUE:DATE_CONFLICT@2026-10-07",
+        "CALENDAR_UNVERIFIED:CONFLICT",
+        "STALE:2 sessions behind expected 2026-10-15 (PROVISIONAL)",
+        "IDENTITY:no dated REAL security version for EGS60121C018",
+        "PERMISSION:not recorded for EGX_PUBLIC_BETA_VIA_PRICE_CANDIDATE"
+       ]
+      },
+      "reconciliation": [
+       {
+        "peer_series_id": "ser_c23ade4d5d4f19f96a97",
+        "status": "IDENTICAL",
+        "overlap": 701,
+        "equal": 701,
+        "differences": 0,
+        "lineage": "candidate equals EGX_PUBLIC_BETA ser_c23ade4d5d4f19f96a97 on 701 shared sessions: a second copy of the same provider evidence, not an independent confirmation"
+       },
+       {
+        "peer_series_id": "ser_52b5e5d6f89016dd4a41",
+        "status": "IDENTICAL",
+        "overlap": 702,
+        "equal": 702,
+        "differences": 0,
+        "lineage": "candidate equals EGX_PUBLIC_BETA ser_52b5e5d6f89016dd4a41 on 702 shared sessions: a second copy of the same provider evidence, not an independent confirmation"
+       },
+       {
+        "peer_series_id": "ser_f3503b17e9823d00e6f2",
+        "status": "IDENTICAL",
+        "overlap": 704,
+        "equal": 704,
+        "differences": 0,
+        "lineage": "candidate equals EGX_PUBLIC_BETA ser_f3503b17e9823d00e6f2 on 704 shared sessions: a second copy of the same provider evidence, not an independent confirmation"
+       },
+       {
+        "peer_series_id": "ser_9e236db53fbfc3ff3e23",
+        "status": "IDENTICAL",
+        "overlap": 704,
+        "equal": 704,
+        "differences": 0,
+        "lineage": "candidate equals EGX_PUBLIC_BETA ser_9e236db53fbfc3ff3e23 on 704 shared sessions: a second copy of the same provider evidence, not an independent confirmation"
+       },
+       {
+        "peer_series_id": "ser_9364968ba9c83d9f042a",
+        "status": "IDENTICAL",
+        "overlap": 704,
+        "equal": 704,
+        "differences": 0,
+        "lineage": "candidate equals EGX_PUBLIC_BETA ser_9364968ba9c83d9f042a on 704 shared sessions: a second copy of the same provider evidence, not an independent confirmation"
+       },
+       {
+        "peer_series_id": "ser_c0e76d6dc3742453c00f",
+        "status": "IDENTICAL",
+        "overlap": 704,
+        "equal": 704,
+        "differences": 0,
+        "lineage": "candidate equals EGX_PUBLIC_BETA ser_c0e76d6dc3742453c00f on 704 shared sessions: a second copy of the same provider evidence, not an independent confirmation"
+       },
+       {
+        "peer_series_id": "ser_10fcd07ded7afbcb25d8",
+        "status": "IDENTICAL",
+        "overlap": 707,
+        "equal": 707,
+        "differences": 0,
+        "lineage": "candidate equals EGX_PUBLIC_BETA ser_10fcd07ded7afbcb25d8 on 707 shared sessions: a second copy of the same provider evidence, not an independent confirmation"
+       }
+      ],
+      "issues": [
+       {
+        "kind": "DATE_CONFLICT",
+        "severity": "BLOCKING",
+        "detail": "quote close 122.7 labelled 2026-10-07 differs from the history close 124.65 and its prevClose 124.65 does not explain it"
+       }
+      ]
+     },
+     {
+      "series_id": "ser_8ce3deb87a99610f8d17",
+      "symbol": "INFI.CA",
+      "isin": "EGS01041C010",
+      "source": "EGX_PUBLIC_BETA_VIA_PRICE_CANDIDATE",
+      "current": false,
+      "derived_from": null,
+      "label": "RESEARCH_ONLY historical download (not point-in-time; price basis UNKNOWN; close and volume only)",
+      "first_session": "2023-10-15",
+      "last_session": "2026-10-13",
+      "rows": 709,
+      "fields": [
+       "close",
+       "volume"
+      ],
+      "currency": "EGP",
+      "price_basis": "UNKNOWN",
+      "known_at": "2026-10-13T17:30:15.356397+00:00",
+      "capture_id": "20261013T173014159439Z_168",
+      "raw_sha256": "8994f952705275f78074ef85587bfd424acfbb687de3b249dda15e13c43fea2b",
+      "raw_verified_by_application": false,
+      "raw_verification": {
+       "status": "VERIFIED",
+       "verification_id": "crv_f0e2a5e361d37a83e93f",
+       "evidence": "candidate_evidence/blobs/89/8994f952705275f78074ef85587bfd424acfbb687de3b249dda15e13c43fea2b.bin"
+      },
+      "null_volume": 0,
+      "zero_volume": 0,
+      "required_return_masks": [
+       "2023-11-06",
+       "2023-11-26",
+       "2023-12-17",
+       "2024-01-14",
+       "2024-02-08",
+       "2025-02-20",
+       "2026-02-18"
+      ],
+      "matrix_masks": {
+       "event_ex_dates": [
+        "2024-02-08",
+        "2025-02-20",
+        "2026-02-18"
+       ],
+       "unexplained_jumps": [],
+       "dividend_ex_dates_info": [
+        "2024-05-28",
+        "2025-04-28"
+       ]
+      },
+      "package_eligibility": {
+       "close_only_research": "ALLOWED",
+       "descriptive_charts": "ALLOWED",
+       "ohlc_replay": "DENIED",
+       "recommendations": "DENIED"
+      },
+      "application_use": {
+       "research_close_only": "NOT_SUITABLE",
+       "research_ohlc": "NOT_SUITABLE",
+       "execution_backtest": "DISABLED",
+       "recommendation": "NOT_CANDIDATE"
+      },
+      "application_reasons": {
+       "research_close_only": [
+        "superseded derivative (a newer derivation of the same raw source is current)",
+        "basis not event-consistent on this series' own data (no determination); provider event lists are unverified, so an absent event proves nothing",
+        "raw payload not re-hashed",
+        "staged rows not reconciled with the app's parse of the raw payload (not checked)",
+        "ISSUE:DATE_CONFLICT"
+       ],
+       "research_ohlc": [
+        "no open/high/low in this source",
+        "superseded derivative (a newer derivation of the same raw source is current)",
+        "basis not event-consistent on this series' own data (no determination); provider event lists are unverified, so an absent event proves nothing",
+        "raw payload not re-hashed",
+        "staged rows not reconciled with the app's parse of the raw payload (not checked)",
+        "ISSUE:DATE_CONFLICT"
+       ],
+       "execution_backtest": [
+        "TICK_SIZE not VERIFIED",
+        "LOT_SIZE not VERIFIED",
+        "SETTLEMENT_LAG_SESSIONS not VERIFIED",
+        "no raw OHLC series suitable"
+       ],
+       "recommendation": [
+        "not the ISIN's candidate series"
+       ]
+      },
+      "reconciliation": [],
+      "issues": [
+       {
+        "kind": "DATE_CONFLICT",
+        "severity": "BLOCKING",
+        "detail": "quote close 123.8 labelled 2026-10-07 differs from the history close 129.14 and its prevClose 129.14 does not explain it"
+       }
+      ]
+     },
+     {
+      "series_id": "ser_e38695cb4fc39333265c",
+      "symbol": "INFI.CA",
+      "isin": "EGS01041C010",
+      "source": "EGX_PUBLIC_BETA_VIA_PRICE_CANDIDATE",
+      "current": true,
+      "derived_from": "ser_8ce3deb87a99610f8d17",
+      "label": "RESEARCH_ONLY historical download (not point-in-time; price basis UNKNOWN; close and volume only)",
+      "first_session": "2023-10-15",
+      "last_session": "2026-10-13",
+      "rows": 709,
+      "fields": [
+       "close",
+       "volume"
+      ],
+      "currency": "EGP",
+      "price_basis": "UNKNOWN",
+      "known_at": "2026-10-13T17:30:15.356397+00:00",
+      "capture_id": "20261013T173014159439Z_168",
+      "raw_sha256": "8994f952705275f78074ef85587bfd424acfbb687de3b249dda15e13c43fea2b",
+      "raw_verified_by_application": true,
+      "raw_verification": {
+       "status": "VERIFIED",
+       "verification_id": "crv_f0e2a5e361d37a83e93f",
+       "evidence": "candidate_evidence/blobs/89/8994f952705275f78074ef85587bfd424acfbb687de3b249dda15e13c43fea2b.bin"
+      },
+      "null_volume": 0,
+      "zero_volume": 0,
+      "required_return_masks": [
+       "2023-11-06",
+       "2023-11-26",
+       "2023-12-17",
+       "2024-01-14",
+       "2024-02-08",
+       "2025-02-20",
+       "2026-02-18"
+      ],
+      "matrix_masks": {
+       "event_ex_dates": [
+        "2024-02-08",
+        "2025-02-20",
+        "2026-02-18"
+       ],
+       "unexplained_jumps": [],
+       "dividend_ex_dates_info": [
+        "2024-05-28",
+        "2025-04-28"
+       ]
+      },
+      "package_eligibility": {
+       "close_only_research": "ALLOWED",
+       "descriptive_charts": "ALLOWED",
+       "ohlc_replay": "DENIED",
+       "recommendations": "DENIED"
+      },
+      "application_use": {
+       "research_close_only": "NOT_SUITABLE",
+       "research_ohlc": "NOT_SUITABLE",
+       "execution_backtest": "DISABLED",
+       "recommendation": "NOT_ADMITTED"
+      },
+      "application_reasons": {
+       "research_close_only": [
+        "basis not event-consistent on this series' own data (no determination); provider event lists are unverified, so an absent event proves nothing",
+        "ISSUE:DATE_CONFLICT"
+       ],
+       "research_ohlc": [
+        "no open/high/low in this source",
+        "basis not event-consistent on this series' own data (no determination); provider event lists are unverified, so an absent event proves nothing",
+        "ISSUE:DATE_CONFLICT"
+       ],
+       "execution_backtest": [
+        "TICK_SIZE not VERIFIED",
+        "LOT_SIZE not VERIFIED",
+        "SETTLEMENT_LAG_SESSIONS not VERIFIED",
+        "no raw OHLC series suitable"
+       ],
+       "recommendation": [
+        "BASIS:UNKNOWN",
+        "FIELDS:close-only (no OHLC)",
+        "ISSUE:DATE_CONFLICT@2026-10-07",
+        "CALENDAR_UNVERIFIED:CONFLICT",
+        "STALE:2 sessions behind expected 2026-10-15 (PROVISIONAL)",
+        "IDENTITY:no dated REAL security version for EGS01041C010",
+        "PERMISSION:not recorded for EGX_PUBLIC_BETA_VIA_PRICE_CANDIDATE"
+       ]
+      },
+      "reconciliation": [
+       {
+        "peer_series_id": "ser_39fef2316fdbcfc7fe11",
+        "status": "IDENTICAL",
+        "overlap": 702,
+        "equal": 702,
+        "differences": 0,
+        "lineage": "candidate equals EGX_PUBLIC_BETA ser_39fef2316fdbcfc7fe11 on 702 shared sessions: a second copy of the same provider evidence, not an independent confirmation"
+       },
+       {
+        "peer_series_id": "ser_3d32d8e2be615043d082",
+        "status": "IDENTICAL",
+        "overlap": 704,
+        "equal": 704,
+        "differences": 0,
+        "lineage": "candidate equals EGX_PUBLIC_BETA ser_3d32d8e2be615043d082 on 704 shared sessions: a second copy of the same provider evidence, not an independent confirmation"
+       },
+       {
+        "peer_series_id": "ser_89804ea3f043b98305f5",
+        "status": "IDENTICAL",
+        "overlap": 706,
+        "equal": 706,
+        "differences": 0,
+        "lineage": "candidate equals EGX_PUBLIC_BETA ser_89804ea3f043b98305f5 on 706 shared sessions: a second copy of the same provider evidence, not an independent confirmation"
+       },
+       {
+        "peer_series_id": "ser_60d0d7bca7f60437b857",
+        "status": "IDENTICAL",
+        "overlap": 706,
+        "equal": 706,
+        "differences": 0,
+        "lineage": "candidate equals EGX_PUBLIC_BETA ser_60d0d7bca7f60437b857 on 706 shared sessions: a second copy of the same provider evidence, not an independent confirmation"
+       },
+       {
+        "peer_series_id": "ser_424373534eeb585fb5df",
+        "status": "IDENTICAL",
+        "overlap": 706,
+        "equal": 706,
+        "differences": 0,
+        "lineage": "candidate equals EGX_PUBLIC_BETA ser_424373534eeb585fb5df on 706 shared sessions: a second copy of the same provider evidence, not an independent confirmation"
+       },
+       {
+        "peer_series_id": "ser_dbc4b48b654cbaec15f0",
+        "status": "IDENTICAL",
+        "overlap": 709,
+        "equal": 709,
+        "differences": 0,
+        "lineage": "candidate equals EGX_PUBLIC_BETA ser_dbc4b48b654cbaec15f0 on 709 shared sessions: a second copy of the same provider evidence, not an independent confirmation"
+       }
+      ],
+      "issues": [
+       {
+        "kind": "DATE_CONFLICT",
+        "severity": "BLOCKING",
+        "detail": "quote close 123.8 labelled 2026-10-07 differs from the history close 129.14 and its prevClose 129.14 does not explain it"
+       }
+      ]
+     }
+    ],
+    "provenance_clarifications": [
+     {
+      "reviewed_service_checkpoint": "7c2f83030a9a493dc9703997c7fb87c61a956aa1",
+      "manifest_field_service_git_base_checkpoint": "6952d8c",
+      "reviewed_source_comparison": {
+       "archive": "C:/Users/mofah/Documents/ChatGPT/AQR/outputs/review_price_candidate_7c2f830_20261016_ce365137/source.tar",
+       "files": {
+        "pyproject.toml": "IDENTICAL",
+        "scripts/build_price_integration_candidate.py": "IDENTICAL_AFTER_CRLF_NORMALISATION",
+        "src/egx_service/validation/price_history_validator.py": "IDENTICAL"
+       }
+      },
+      "statement": "The v4 manifest field service_git_base_checkpoint='6952d8c' names the historical base the service build started from; it is not the reviewed code checkpoint. The reviewed service checkpoint is 7c2f83030a9a493dc9703997c7fb87c61a956aa1. The package is identified by its pinned manifest digest and its pinned builder/input hashes; the v4 files are not rewritten, relabelled or rebuilt by this clarification."
+     }
+    ],
+    "forbidden": [
+     "ohlc_replay",
+     "recommendations",
+     "portfolio_valuation",
+     "orders",
+     "production_backtest"
+    ]
+   }
+  }
+ },
+ "finished_utc": "2026-10-16T15:53:47.527688+00:00"
+}

@@ -259,6 +259,48 @@ export const StagingSeries = z.object({
   display_blocked: z.string().nullable().default(null),
 });
 
+/** Price-candidate histories (research only): ``candidate_status`` entries, the close-only detail and the three actions. */
+export const CandidateHistory = z.object({
+  series_id: z.string(), symbol: z.string(), isin: z.string().nullable(), source: z.string(), current: z.boolean(),
+  derived_from: z.string().nullable(), label: z.string(), first_session: day.nullable(), last_session: day.nullable(),
+  rows: z.number(), fields: z.array(z.string()), currency: z.string().nullable(), price_basis: z.string(),
+  known_at: z.string().nullable(), capture_id: z.string().nullable(), raw_sha256: z.string().nullable().default(null),
+  raw_verified_by_application: z.boolean(),
+  raw_verification: z.object({ status: z.string(), verification_id: z.string(), evidence: z.string().nullable() }).nullable(),
+  null_volume: z.number(), zero_volume: z.number(), required_return_masks: z.array(z.string()),
+  matrix_masks: z.record(z.string(), z.unknown()).nullable(),
+  package_eligibility: z.record(z.string(), z.string()),
+  application_use: z.record(z.string(), z.string().nullable()),
+  application_reasons: z.record(z.string(), z.array(z.string())),
+  reconciliation: z.array(z.object({ peer_series_id: z.string(), status: z.string(), overlap: z.number(), equal: z.number(),
+    differences: z.number(), lineage: z.string() })),
+  issues: z.array(z.object({ kind: z.string(), severity: z.string(), detail: z.string() })),
+});
+
+export const CandidateList = z.object({
+  imported: z.boolean(), label: z.string(), package_version: z.string(), manifest_sha256: z.string(),
+  histories: z.array(CandidateHistory),
+  provenance_clarifications: z.array(z.object({ reviewed_service_checkpoint: z.string(), statement: z.string() }).passthrough()),
+  forbidden: z.array(z.string()), commands: z.array(z.string()),
+});
+
+export const CandidateReturns = z.object({
+  series_id: z.string(), use: z.string(), label: z.string(), app_research_gate: z.string(), known_at: z.string().nullable(),
+  masked: z.number(), mask_policy: z.string(), dividend_ex_dates_info: z.array(z.string()),
+  returns: z.array(z.object({ anchor: day, end: day, gap_sessions: z.number(), masked: z.boolean(),
+    mask_reasons: z.array(z.string()), return: z.string().nullable() })),
+});
+
+export const CandidateDetail = z.object({
+  history: CandidateHistory, chart_label: z.string(), points: z.array(z.object({ session: day, close: z.number() })),
+  volume: z.array(z.object({ session: day, volume: z.number().nullable() })),
+  returns: CandidateReturns.nullable().default(null), returns_refused: z.string().nullable().default(null),
+  uses: z.array(z.object({ use: z.string(), package_decision: z.string(), application_decision: z.string().nullable(),
+    reasons: z.array(z.string()) })),
+});
+
+export interface CandidateActionBody { action: "import" | "verify-raw" | "reconcile"; confirm: "RESEARCH_ONLY" }
+
 const Assistant = z.object({ available: z.boolean(), reason: z.string() });
 
 export const LibraryDoc = z.object({
@@ -401,6 +443,8 @@ export const MlRunDetail = z.object({
 export const MlActionResult = ActionResult.extend({
   dataset_id: z.string().nullish(), run_id: z.string().nullish(), status: z.string().nullish(),
 });
+
+export const CandidateActionResult = ActionResult.extend({ summary: z.record(z.string(), z.unknown()).nullish() });
 
 /** The only keys the two ML write actions accept (the server rejects any other key). */
 export interface MlBuildBody { horizon: number; holdout_fraction: number; data_end: string | null }

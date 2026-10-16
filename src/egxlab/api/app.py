@@ -16,6 +16,7 @@ Nothing here places an order, starts a collection or calls a model.
 """
 from __future__ import annotations
 
+import json
 import logging
 import re
 import secrets
@@ -39,8 +40,8 @@ from egxlab.api import contracts as A
 from egxlab.api import layouts as LAY
 from egxlab.api import status as STATUS
 from egxlab.api.service import NotFound, ReadService, config_identity, home_identity, home_name
-from egxlab.api.staging_view import StagingService
-from egxlab.config import ROOT, Settings
+from egxlab.api.staging_view import DEFAULT_CANDIDATE_PACKAGE, StagingService
+from egxlab.config import ROOT, Settings, load_settings
 from egxlab.extract.common import CAIRO
 
 log = logging.getLogger("egxlab.api")
@@ -49,7 +50,9 @@ MAX_BODY = 128_000
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
        "font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 WRITE_ACTIONS = ["record-fill", "record-cash", "record-correction", "approve-strategy", "save-layout", "ml-build-dataset",
-                 "ml-run"]
+                 "ml-run", "candidate"]
+CANDIDATE_EFFECT = ("RESEARCH_ONLY: the staged histories feed no report, recommendation, portfolio value, order or "
+                    "backtest. Price basis stays UNKNOWN.")
 ML_EFFECT = ("DEMO research record only: it feeds no report, strategy, gate, recommendation or order. Not investment "
              "validation.")
 LIMIT_SHARES = Decimal(1_000_000_000)          # plausibility bounds for owner entries (not trading limits)
@@ -95,9 +98,11 @@ def _ok(model: Any) -> Response:
 
 
 def create_app(settings: Settings, *, port: int, token: str | None = None, collector_root: Path | None = None,
-               staging_home: Path | None = None, bridge_home: Path | None = None, dist: Path | None = None) -> Starlette:
+               staging_home: Path | None = None, bridge_home: Path | None = None, dist: Path | None = None,
+               candidate_package: Path | None = None) -> Starlette:
     svc = ReadService(settings)
-    staging = StagingService(svc, staging_home, bridge_home)
+    staging = StagingService(svc, staging_home, bridge_home, collector_root)
+    candidate_package = Path(candidate_package) if candidate_package else DEFAULT_CANDIDATE_PACKAGE
     served_config = config_identity(settings, staging_home, bridge_home, collector_root)
     token = token or secrets.token_urlsafe(32)
     allowed_origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
@@ -410,6 +415,58 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
             return True, f"Run {spec.run_id} completed ({res.summary.get('folds_evaluated', 0)} folds evaluated)."
         return _ml(go, got)
 
+    # --------------------------------------------------------------- price-candidate histories (research only)
+    def candidate_action(_: Request, p: A.CandidateActionIn) -> Any:
+        """The owner's CLI steps (import, application raw check, reconciliation) on the SEPARATE review home, under its
+        writer lock. Refused before any lock when the application is in demo mode, has no review home, the review home is
+        the configured home, or (verify-raw) no collector is configured."""
+        from egxlab.staging import candidate_integration as CI
+        from egxlab.staging import collector_bridge as CB
+        from egxlab.staging import price_candidate as PC
+        from egxlab.ui.actions import _with_writer
+
+        def result(ok: bool, msg: str, summary: dict[str, Any] | None = None) -> A.Envelope[A.CandidateActionResult]:
+            return A.Envelope[A.CandidateActionResult](
+                meta=svc.meta("STAGING_DESCRIPTIVE"),
+                data=A.CandidateActionResult(ok=ok, message=msg, effect=CANDIDATE_EFFECT if ok else "", summary=summary))
+        if settings.mode != "real":
+            return result(False, "Refused: candidate histories are real research-only data, so they are not offered in demo mode.")
+        if staging_home is None:
+            return result(False, "Refused: no review home is configured (start the app with --staging-home).")
+        if Path(staging_home).resolve() == Path(settings.home).resolve():
+            return result(False, "Refused: the review home must be a separate folder, not the configured home.")
+        if p.action == "verify-raw" and collector_root is None:
+            return result(False, "Refused: verify-raw needs a collector (start the app with --collector-root).")
+        db = load_settings(None, mode="real", home=Path(staging_home)).db_path
+
+        def go(s: Any) -> tuple[bool, str]:
+            try:
+                if p.action == "import":
+                    out = PC.import_candidates(s, candidate_package)
+                    msg = f"Imported: {out['staged_new']} new, {out['unchanged']} unchanged" + (
+                        " (idempotent)" if not out["staged_new"] else "")
+                elif p.action == "verify-raw":
+                    out = CI.verify_raw_evidence(s, collector_root)
+                    other = {}
+                    for r in out["results"]:
+                        if r["status"] != "VERIFIED":
+                            other[r["status"]] = other.get(r["status"], 0) + 1
+                    msg = f"Raw check: {out['checked']} checked, {out['verified']} VERIFIED" + "".join(
+                        f", {n} {k}" for k, n in sorted(other.items()))
+                else:
+                    out = CI.reconcile_sources(s)
+                    msg = (f"Reconciliation: {out['pairs']} pairs compared, {out['new_records']} new records"
+                           + "".join(f", {n} {k}" for k, n in sorted(out["by_status"].items())))
+            except PC.CandidateRefused as e:
+                return False, f"Refused (nothing written): {e.code}: {e.detail}"
+            except (PermissionError, FileNotFoundError, CB.CollectorSchemaError, CB.BridgeEnvironmentError) as e:
+                return False, f"Refused (nothing written): {e}"
+            got["summary"] = json.loads(json.dumps(out, default=str))
+            return True, msg
+        got: dict[str, Any] = {}
+        ok, msg = _with_writer(db, go)
+        return result(ok, msg, got.get("summary") if ok else None)
+
     # ------------------------------------------------------------------------------------------ interface files
     def spa(request: Request) -> Response:
         index = dist / "index.html"
@@ -441,6 +498,8 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         R("/api/v1/staging/series", read(lambda r: staging.series_list())),
         R("/api/v1/staging/series/{series_id}", read(lambda r: staging.series(r.path_params["series_id"]))),
         R("/api/v1/staging/bridge", read(lambda r: staging.bridge())),
+        R("/api/v1/staging/candidates", read(lambda r: staging.candidates())),
+        R("/api/v1/staging/candidates/{series_id}", read(lambda r: staging.candidate(r.path_params["series_id"]))),
         R("/api/v1/library", read(library)),
         R("/api/v1/library/ask", read(library_ask)),
         R("/api/v1/layouts/{name}", read(layout_get), methods=["GET"]),
@@ -453,6 +512,7 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         R("/api/v1/ml/runs/{run_id}", read(ml_run_detail)),
         R("/api/v1/actions/ml-build-dataset", write(A.MLDatasetIn, ml_build_dataset), methods=["POST"]),
         R("/api/v1/actions/ml-run", write(A.MLRunIn, ml_run), methods=["POST"]),
+        R("/api/v1/actions/candidate", write(A.CandidateActionIn, candidate_action), methods=["POST"]),
         R("/api/{rest:path}", lambda r: _err(404, "not_found", "No such API endpoint."), methods=["GET", "POST", "PUT", "DELETE"]),
     ]
     if (dist / "assets").is_dir():

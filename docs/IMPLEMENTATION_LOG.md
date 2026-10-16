@@ -2229,3 +2229,26 @@ results, the Add-panel menu, the light theme and the demo-mode empty states were
 **Limits:** the Simple view's palette lives in the untracked pilot file `web/src/simple/simple.css` (plus one gauge
 gradient in the pilot hunk of `pages/Overview.tsx`). It was restyled in the working tree and is committed only with
 the pilot. The light theme keeps its blue accent.
+
+## 2026-10-16 — price-candidate loader: repairs and integration (lead: Claude Code on `claude-opus-5-5`)
+
+**Start:** `51a0a37`. The Simple-view pilot and the tooling changes stay uncommitted and are not part of this change.
+Inputs: the isolated trial's two files (copied unchanged, then repaired), the independent director review
+`review_loader_trial_v4_20261016/REVIEW.md` and its probe (copied into scratch, never run in place).
+
+**Change:** re-entrant `Store.tx()` (nested blocks are savepoints; a foreign transaction is never joined) and one
+transaction per candidate batch; one mask policy (`matrix.isin_event_dates` shared by the matrix and
+`research_returns`, plus `gap_sessions`); `staging/candidate_integration.py` (application raw check through
+`collector_bridge.snapshot` + `verify_blob` and the app's own parser, cross-source reconciliation, provenance
+clarification, status); `egxlab staging price-candidate ...`; candidates API routes, a token-guarded action and the
+"Candidate histories" panel. Details and the real run: `docs/evidence/loader_integration_2026-10-16/README.md`.
+
+**Workers:** one implementation worker for the API and panel, requested `sonnet` (general-purpose agent carrying the
+egx-implementer rules, because this session's project agents were not loaded); 259,694 tokens, 87 tool calls, 12.4 min
+(harness notification). Its results were re-run by the lead: 161 Python tests and 10 web tests passed, typecheck clean.
+
+**Verification:** 14 of 18 new integration tests failed before the fix; the reviewer's probe now reports `[0,0,0]` and a
+withheld SPLIT-date return. Full suite after the transaction change: 1532 passed, 5 skipped, 1 warning (18m31s).
+Real run on a new home: COMI/INFI VERIFIED (re-parse 707/707, 709/709), 13/13 cross-source pairs IDENTICAL, collector
+and v4 unchanged. An ISIN-wide BLOCKING DATE_CONFLICT in the new home still blocks COMI/INFI research there.
+No gate was relaxed; no investment claim. NOT VALIDATED.

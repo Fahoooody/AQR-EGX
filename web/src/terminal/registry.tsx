@@ -8,6 +8,7 @@ import {
 } from "./panels/data";
 import { AttentionPanel, BriefPanel, CompanyPanel, NewsPanel, PricePanel, SecuritiesPanel } from "./panels/market";
 import { EntryPanel, EquityPanel, HoldingsPanel, LedgerPanel, ProposalPanel } from "./panels/portfolio";
+import { CandidatesPanel } from "./panels/candidates";
 import { MlPanel } from "./panels/ml";
 import { CampaignsPanel, GatesPanel, LibraryPanel, StrategiesPanel } from "./panels/research";
 
@@ -43,6 +44,7 @@ export const PANELS: Record<string, PanelDef> = {
   collector: { title: "Collector runs", ws: "data", comp: CollectorPanel, hint: "The research collector's recorded runs (read only)" },
   health: { title: "Health", ws: "data", comp: HealthPanel, hint: "Ledger chain, backups, research memory and model use" },
   staged: { title: "Staged histories", ws: "data", comp: StagedListPanel, hint: "Research-only historical reported closes (real mode)" },
+  candidates: { title: "Candidate histories", ws: "data", comp: CandidatesPanel, hint: "Price-candidate v4 histories: lineage, raw check, reconciliation, masks (research only)" },
   eligibility: { title: "Eligibility by use", ws: "data", comp: EligibilityPanel, hint: "What staged data may and may not be used for" },
   bridge: { title: "Collector bridge", ws: "data", comp: BridgePanel, hint: "Offline collector-to-expansion bridge status (real mode)" },
 };

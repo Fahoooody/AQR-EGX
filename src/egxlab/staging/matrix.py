@@ -75,6 +75,21 @@ def is_dividend(e: dict[str, Any]) -> bool:
     return "DIV" in str(e.get("event_kind") or e.get("type") or e.get("event_type") or "").upper()
 
 
+def isin_event_dates(series: list[dict[str, Any]]) -> tuple[set[str], set[str]]:
+    """Corporate-action dates for one ISIN from EVERY staged series of it (``series``: its staged_series rows), whatever
+    the source: (masking event dates, cash-dividend ex-dates). One raw capture may be shared by several imports, so a
+    series' own payload can lack them; provider events are unverified, so they only widen the mask. The one event
+    resolution used by the matrix and by every research return path."""
+    events: set[str] = set()
+    dividends: set[str] = set()
+    for s in series:
+        pl = json.loads(s["payload"])
+        events |= {str(t.get("ex_date")) for t in (pl.get("provenance") or {}).get("event_drop_tests", [])}
+        for e in pl.get("provider_actions", []):
+            (dividends if is_dividend(e) else events).add(str(e.get("date"))[:10])
+    return events, dividends
+
+
 def _verified_execution_rules(store: Store) -> set[str]:
     return {r.rule_type.value for r in store.query(C.MarketRuleVersion)
             if r.origin == C.Origin.REAL and r.verification == C.Verification.VERIFIED and r.rule_type in EXECUTION_RULES}
@@ -97,15 +112,7 @@ def usage_matrix(store: Store, *, now: datetime, calendar: EgxCalendar) -> list[
                          "reasons": {"recommendation": ["NO_STAGED_DATA"]}})
             continue
         open_issues = issues(store, isin)
-        # corporate-action dates for the ISIN from every source's provider events (one raw capture may be shared by several
-        # imports, so a series' own payload can lack them); provider events are unverified, so they only widen the mask
-        isin_events: set[str] = set()
-        dividends: set[str] = set()
-        for s in series:
-            pl = json.loads(s["payload"])
-            isin_events |= {str(t.get("ex_date")) for t in (pl.get("provenance") or {}).get("event_drop_tests", [])}
-            for e in pl.get("provider_actions", []):
-                (dividends if is_dividend(e) else isin_events).add(str(e.get("date"))[:10])
+        isin_events, dividends = isin_event_dates(series)
         for s in series:
             payload = json.loads(s["payload"])
             prov = payload.get("provenance") or {}
@@ -200,4 +207,4 @@ def write_matrix(rows: list[dict[str, Any]], path_json: Path, path_csv: Path) ->
                         "recommendation_reasons": " ; ".join(r["reasons"].get("recommendation", []))})
 
 
-__all__ = ["usage_matrix", "summarize", "write_matrix", "masked_sessions", "MIN_RESEARCH_SESSIONS"]
+__all__ = ["usage_matrix", "summarize", "write_matrix", "masked_sessions", "isin_event_dates", "MIN_RESEARCH_SESSIONS"]

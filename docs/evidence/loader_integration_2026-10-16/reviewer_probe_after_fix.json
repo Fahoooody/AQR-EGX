@@ -1,0 +1,30 @@
+{
+  "write_failure": "synthetic second-history storage failure",
+  "after_second_history_write_error": {
+    "series_bars_observations": [
+      0,
+      0,
+      0
+    ],
+    "partial_batch_survives": false
+  },
+  "other_source_event": {
+    "shared_matrix_rule": {
+      "event_ex_dates": [
+        "2026-01-06"
+      ],
+      "unexplained_jumps": []
+    },
+    "adapter_return_on_event_date": {
+      "anchor": "2026-01-05",
+      "end": "2026-01-06",
+      "gap_sessions": 0,
+      "masked": true,
+      "mask_reasons": [
+        "provider_event_mask"
+      ],
+      "return": null
+    },
+    "event_return_not_withheld": false
+  }
+}

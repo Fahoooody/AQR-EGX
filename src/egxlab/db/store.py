@@ -60,6 +60,7 @@ class Store:
         self.path = path
         self.writable = writable
         self._lock_fd = lock_fd
+        self._tx_depth = 0
 
     # ------------------------------------------------------------------ lifecycle
     @classmethod
@@ -120,8 +121,32 @@ class Store:
 
     @contextmanager
     def tx(self) -> Iterator[sqlite3.Connection]:
+        """One write transaction (BEGIN IMMEDIATE ... COMMIT). Inside an open ``tx()`` a nested ``tx()`` is a SAVEPOINT: its
+        failure rolls back only its own block, and nothing of either is visible or durable until the OUTERMOST block
+        commits, so a caller can make several helpers that each own a ``tx()`` one atomic batch. A transaction this
+        handle did not open is never joined. Code that needs its write durable at once (a model attempt reservation)
+        refuses to run inside an open transaction (``conn.in_transaction``)."""
         self._require_writable()
+        depth = self._tx_depth
+        if depth:
+            name = f"egx_tx_{depth}"
+            self.conn.execute(f"SAVEPOINT {name}")
+            self._tx_depth = depth + 1
+            try:
+                yield self.conn
+            except BaseException:
+                self.conn.execute(f"ROLLBACK TO {name}")
+                self.conn.execute(f"RELEASE {name}")
+                raise
+            else:
+                self.conn.execute(f"RELEASE {name}")
+            finally:
+                self._tx_depth = depth
+            return
+        if self.conn.in_transaction:
+            raise RuntimeError("a transaction not opened by Store.tx() is active on this connection; refusing to join it")
         self.conn.execute("BEGIN IMMEDIATE")
+        self._tx_depth = 1
         try:
             yield self.conn
         except BaseException:
@@ -129,6 +154,8 @@ class Store:
             raise
         else:
             self.conn.execute("COMMIT")
+        finally:
+            self._tx_depth = 0
 
     def _require_writable(self) -> None:
         if not self.writable:
