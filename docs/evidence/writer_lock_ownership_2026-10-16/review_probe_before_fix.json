@@ -1,0 +1,22 @@
+{
+  "store_module": "C:\\Users\\mofah\\Desktop\\AQR-EGX\\src\\egxlab\\db\\store.py",
+  "writer_race": {
+    "records": [
+      {
+        "outcome": "OPENED",
+        "start": 6066.1088124,
+        "end": 6067.1089788
+      },
+      {
+        "outcome": "OPENED",
+        "start": 6066.4350497,
+        "end": 6067.435206
+      }
+    ],
+    "ownership_interval_intersection_s": 0.6739291000003504
+  },
+  "release_owner": {
+    "replacement_lock_survived_close": false,
+    "close_error": null
+  }
+}

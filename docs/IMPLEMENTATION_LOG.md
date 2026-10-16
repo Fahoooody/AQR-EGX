@@ -2116,3 +2116,84 @@ worker ran copies in scratch.
 - No approval was changed.
 - Synthetic evidence only.
 - NOT VALIDATED.
+
+## 2026-10-16: writer-lock ownership and crash recovery, D4 (lead: `claude-opus-5-5`, effort high; 1 Sonnet implementer)
+
+**Start:** `87086c6` (= origin). The Simple-view pilot, the tooling changes (`CLAUDE.md`, `.claude/`) and `docs/APP.md`
+were preserved and are not part of this change. `egxlab` imports resolved to this checkout's `src/`. The review folder
+`review_deepseek_comprehensive_20261011` was read only; its probe was copied to scratch and adapted.
+
+**Reproduced (old protocol: O_EXCL PID file; a dead PID was unlinked and recreated; `close()` unlinked
+unconditionally):**
+- Review probe on this checkout: two processes both opened one synthetic store; ownership intervals intersected by
+  0.674 s. `close()` removed a replacement owner's lock file.
+- The new regression file on the unchanged code: 31 tests, 19 failed, 9 passed, 3 skipped (POSIX-only). Concurrent
+  recovery overlapped (0.2785 s with a legacy dead PID, 0.2645 s after a killed holder); empty or malformed lock text
+  blocked every writer forever; a failed migrate or connect leaked the lock; `_pid_alive` called access-denied or
+  unknown `OpenProcess` failures dead.
+
+**Protocol selected (Opus):** ownership is an OS exclusive lock held on an open descriptor of the persistent
+`<db>.writer.lock`; egxlab never removes the file and never decides ownership from its text.
+- **Acquire:** open (create if missing, never truncate), then a non-blocking lock: Windows `msvcrt.locking` on one byte
+  at offset 2^20 (past the text, so other processes can still read it); elsewhere `fcntl.flock(LOCK_EX | LOCK_NB)`.
+  Busy: `WriterLocked`, with the holder's text as a diagnostic. Once locked, the text is replaced by
+  `egxlab-writer/2 pid=<pid>`.
+- **Release:** `close()` releases only the descriptor this store acquired (explicit unlock on Windows, then close).
+  It is idempotent; read-only and `take_lock=False` stores release nothing; nothing is unlinked.
+- **Initialization failure:** any exception after the lock is taken (connect, pragmas, migrate) closes the connection
+  and releases this call's own lock, then re-raises. A contender that never acquired raises `WriterLocked` and
+  touches nothing.
+- **Crash recovery:** the OS drops the lock with the process; the next opener simply acquires. No PID check, no
+  unlink, no recovery race. Several contenders after a crash are serialized by the kernel.
+- **Liveness (legacy only):** `_pid_alive` is True unless the process is provably gone (Windows: `OpenProcess` fails
+  with ERROR_INVALID_PARAMETER, or the exit code is not STILL_ACTIVE; POSIX: `ProcessLookupError`). Access denied or
+  any other doubt counts as alive.
+- **Compatibility:** a bare-PID text (written by the old version) whose process is alive or uncertain is refused with
+  `WriterLocked` and left in place; a provably dead one, empty, malformed or v2 text is adopted. After the first new
+  open, older egxlab versions refuse this store (they read non-numeric text) until the owner removes the file by hand.
+- The lock descriptor is non-inheritable, so child processes started by a writer do not hold it.
+- `selfcheck.check_kill_and_recover` now measures ownership (`writer_lock_held_at_kill`,
+  `writer_lock_held_after_recovery`) instead of file existence.
+
+**Implementer:** one `egx-implementer`; requested `sonnet` (the client did not report the effective model); 72,029
+subagent tokens, 33 tool uses, about 20.5 min. Files: `src/egxlab/db/store.py`, `src/egxlab/ops/selfcheck.py`,
+`tests/unit/test_selfcheck_verdicts.py` (keys and texts), new `tests/invariants/test_writer_lock_ownership.py`
+(31 tests). The tests were written first. Deviations it reported and the lead accepted: a per-worker skew after the
+dead-PID barrier (perturbation only; synchronization stays the barriers), without which the old code did not overlap
+deterministically; ASCII-digit check for legacy text.
+
+**Tests (real subprocesses, barrier and stdin/stdout handshakes; synthetic homes):** contention and read-only access
+while held; 4 contenders racing over 4 stale states (legacy dead PID, killed holder, empty, malformed) with adversarial
+scheduling at the real dead-PID check, a clock-free O_EXCL critical-section marker and pairwise interval intersection;
+stale or non-owning close; owned-process termination with bounded re-acquisition; migrate and connect failures, and a
+failed initialization while another process holds; liveness errors via a fake kernel32; legacy live/uncertain refusal;
+adoption of unowned text; same-process reopen, second open refused, non-inheritable descriptor.
+
+**Verification:**
+- Implementer: the new file 3 runs, 28 passed, 3 skipped each (21-23 s); max interval intersection negative (3-11 ms
+  gaps); re-acquisition after a kill 0.016-0.062 s. Callers (store, selfcheck verdicts, ledger writer, collector
+  bridge and adapter, D13, D1 x2, API, CLI, UI, rules evidence, shortcut installer): 370 passed.
+- Lead: the focused set (new file, `test_store_marketdata.py`, `test_selfcheck_verdicts.py`): 53 tests, 0 failed,
+  3 skipped. The review probe on the new code: one owner, one `WriterLocked`, intersection 0.0 (its dead-PID barrier is
+  reached only by the holder, so it times out; adaptation explained in the evidence README). The real CLI
+  kill-and-recover check on a synthetic demo home: the killed `daily` held the lock at the kill; recovery COMPLETE under
+  the same run id, 1 run, 1 report, lock free afterwards.
+- Final check on the finished diff (run once): pytest on `tests/invariants` plus the caller unit files
+  `test_store_marketdata`, `test_selfcheck_verdicts`, `test_collector_bridge`, `test_collection_adapter`, `test_api_app`,
+  `test_api_ml`, `test_cli_explore`, `test_cli_import`, `test_rules_evidence`, `test_ui_helpers`,
+  `test_app_shortcut_installer` (JUnit `final_check_junit.xml`): 928 tests, 0 failures, 0 errors, 3 skipped (the POSIX
+  liveness cases), 723 s. The full backend suite and the frontend were not run (only the store lock, selfcheck and docs
+  changed).
+- Evidence: `docs/evidence/writer_lock_ownership_2026-10-16/`.
+
+**Limits:**
+- Platform coverage: Windows 11 only. The POSIX `flock` and `os.kill` branches were not executed here (3 tests skip);
+  a forked POSIX child shares the parent's lock (it extends ownership, it does not split it).
+- Locks need a local filesystem; a home on a network or cloud-synced folder is not supported.
+- The holder text is diagnostic and can briefly show the previous holder during an acquisition; it is never trusted.
+- A legacy lock file whose PID was reused by an unrelated live process is refused until the owner removes it after
+  confirming no old-version writer runs (deliberately fail closed; unreadable or uncertain is not proof of death).
+- Mixed old and new egxlab versions writing the same store at once is unsupported; the guard above covers the
+  transition only.
+- Closed D3/D13 were not reopened. No real home, holding, ledger, collector, scheduler, provider budget, fee,
+  admission gate or ABSTAIN rule changed. Software tests are not investment validation (NOT VALIDATED).

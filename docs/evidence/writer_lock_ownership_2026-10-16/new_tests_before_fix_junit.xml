@@ -1,0 +1,603 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="19" skipped="3" tests="31" time="55.834" timestamp="2026-10-16T11:39:44.917268+03:00" hostname="FAHDPC"><testcase classname="tests.invariants.test_writer_lock_ownership" name="test_contention_readonly_and_retry" time="0.896" /><testcase classname="tests.invariants.test_writer_lock_ownership" name="test_concurrent_stale_recovery_has_one_owner_at_a_time[legacy-dead-pid]" time="2.421"><failure message="AssertionError: [{'idx': 0, 'owned': 1, 'violations': 0, 'intervals': [(6534.0374133, 6534.3385317)], ...}, {'idx': 1, 'owned': 1, 'vi...020335, 6534.4026045)], ...}, {'idx': 3, 'owned': 1, 'violations': 1, 'intervals': [(6534.152098, 6534.4527697)], ...}]&#10;assert 3 == 0&#10; +  where 3 = sum(&lt;generator object test_concurrent_stale_recovery_has_one_owner_at_a_time.&lt;locals&gt;.&lt;genexpr&gt; at 0x0000020D6E6DBD30&gt;)">tmp_path = WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_concurrent_stale_recovery0')
+make_stale = &lt;function _stale_legacy_dead at 0x0000020D6E8FF240&gt;
+
+    @pytest.mark.parametrize("make_stale", [_stale_legacy_dead, _stale_v2_killed_holder, _stale_empty, _stale_malformed],
+                             ids=["legacy-dead-pid", "v2-killed-holder", "empty", "malformed"])
+    def test_concurrent_stale_recovery_has_one_owner_at_a_time(tmp_path, make_stale):
+        db = tmp_path / "x.sqlite"
+        make_stale(db)
+        marker = tmp_path / "critical.marker"
+        ctx = multiprocessing.get_context("spawn")
+        n = 4
+        start_b, dead_b, q = ctx.Barrier(n), ctx.Barrier(n), ctx.Queue()
+        procs = [ctx.Process(target=_worker, args=(db, marker, start_b, dead_b, q, i)) for i in range(n)]
+        results = []
+        try:
+            for p in procs:
+                p.start()
+            results = [q.get(timeout=90) for _ in procs]
+            for p in procs:
+                p.join(timeout=20)
+        finally:
+            for p in procs:
+                if p.is_alive():
+                    p.kill()
+                    p.join(timeout=10)
+        assert [r["error"] for r in results] == [None] * n, results
+        ivs = [iv for r in results for iv in r["intervals"]]
+        max_inter = max([min(a[1], b[1]) - max(a[0], b[0]) for i, a in enumerate(ivs) for b in ivs[i + 1:]] or [0.0])
+        print(f"max interval intersection: {max_inter:.4f}s")
+        assert [r["owned"] for r in results] == [1] * n, results
+&gt;       assert sum(r["violations"] for r in results) == 0, results
+E       AssertionError: [{'idx': 0, 'owned': 1, 'violations': 0, 'intervals': [(6534.0374133, 6534.3385317)], ...}, {'idx': 1, 'owned': 1, 'vi...020335, 6534.4026045)], ...}, {'idx': 3, 'owned': 1, 'violations': 1, 'intervals': [(6534.152098, 6534.4527697)], ...}]
+E       assert 3 == 0
+E        +  where 3 = sum(&lt;generator object test_concurrent_stale_recovery_has_one_owner_at_a_time.&lt;locals&gt;.&lt;genexpr&gt; at 0x0000020D6E6DBD30&gt;)
+
+tests\invariants\test_writer_lock_ownership.py:224: AssertionError</failure></testcase><testcase classname="tests.invariants.test_writer_lock_ownership" name="test_concurrent_stale_recovery_has_one_owner_at_a_time[v2-killed-holder]" time="2.901"><failure message="AssertionError: [{'idx': 0, 'owned': 1, 'violations': 0, 'intervals': [(6537.400634, 6537.7017693)], ...}, {'idx': 1, 'owned': 1, 'vio...89212, 6537.7794905)], ...}, {'idx': 3, 'owned': 1, 'violations': 1, 'intervals': [(6537.5291099, 6537.8294276)], ...}]&#10;assert 3 == 0&#10; +  where 3 = sum(&lt;generator object test_concurrent_stale_recovery_has_one_owner_at_a_time.&lt;locals&gt;.&lt;genexpr&gt; at 0x0000020D6E823440&gt;)">tmp_path = WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_concurrent_stale_recovery1')
+make_stale = &lt;function _stale_v2_killed_holder at 0x0000020D6E8FF2E0&gt;
+
+    @pytest.mark.parametrize("make_stale", [_stale_legacy_dead, _stale_v2_killed_holder, _stale_empty, _stale_malformed],
+                             ids=["legacy-dead-pid", "v2-killed-holder", "empty", "malformed"])
+    def test_concurrent_stale_recovery_has_one_owner_at_a_time(tmp_path, make_stale):
+        db = tmp_path / "x.sqlite"
+        make_stale(db)
+        marker = tmp_path / "critical.marker"
+        ctx = multiprocessing.get_context("spawn")
+        n = 4
+        start_b, dead_b, q = ctx.Barrier(n), ctx.Barrier(n), ctx.Queue()
+        procs = [ctx.Process(target=_worker, args=(db, marker, start_b, dead_b, q, i)) for i in range(n)]
+        results = []
+        try:
+            for p in procs:
+                p.start()
+            results = [q.get(timeout=90) for _ in procs]
+            for p in procs:
+                p.join(timeout=20)
+        finally:
+            for p in procs:
+                if p.is_alive():
+                    p.kill()
+                    p.join(timeout=10)
+        assert [r["error"] for r in results] == [None] * n, results
+        ivs = [iv for r in results for iv in r["intervals"]]
+        max_inter = max([min(a[1], b[1]) - max(a[0], b[0]) for i, a in enumerate(ivs) for b in ivs[i + 1:]] or [0.0])
+        print(f"max interval intersection: {max_inter:.4f}s")
+        assert [r["owned"] for r in results] == [1] * n, results
+&gt;       assert sum(r["violations"] for r in results) == 0, results
+E       AssertionError: [{'idx': 0, 'owned': 1, 'violations': 0, 'intervals': [(6537.400634, 6537.7017693)], ...}, {'idx': 1, 'owned': 1, 'vio...89212, 6537.7794905)], ...}, {'idx': 3, 'owned': 1, 'violations': 1, 'intervals': [(6537.5291099, 6537.8294276)], ...}]
+E       assert 3 == 0
+E        +  where 3 = sum(&lt;generator object test_concurrent_stale_recovery_has_one_owner_at_a_time.&lt;locals&gt;.&lt;genexpr&gt; at 0x0000020D6E823440&gt;)
+
+tests\invariants\test_writer_lock_ownership.py:224: AssertionError</failure></testcase><testcase classname="tests.invariants.test_writer_lock_ownership" name="test_concurrent_stale_recovery_has_one_owner_at_a_time[empty]" time="21.440"><failure message="AssertionError: [{'idx': 1, 'owned': 0, 'violations': 0, 'intervals': [], ...}, {'idx': 2, 'owned': 0, 'violations': 0, 'intervals': [...: 0, 'owned': 0, 'violations': 0, 'intervals': [], ...}, {'idx': 3, 'owned': 0, 'violations': 0, 'intervals': [], ...}]&#10;assert [0, 0, 0, 0] == [1, 1, 1, 1]&#10;  &#10;  At index 0 diff: 0 != 1&#10;  Use -v to get more diff">tmp_path = WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_concurrent_stale_recovery2')
+make_stale = &lt;function _stale_empty at 0x0000020D6E8FF380&gt;
+
+    @pytest.mark.parametrize("make_stale", [_stale_legacy_dead, _stale_v2_killed_holder, _stale_empty, _stale_malformed],
+                             ids=["legacy-dead-pid", "v2-killed-holder", "empty", "malformed"])
+    def test_concurrent_stale_recovery_has_one_owner_at_a_time(tmp_path, make_stale):
+        db = tmp_path / "x.sqlite"
+        make_stale(db)
+        marker = tmp_path / "critical.marker"
+        ctx = multiprocessing.get_context("spawn")
+        n = 4
+        start_b, dead_b, q = ctx.Barrier(n), ctx.Barrier(n), ctx.Queue()
+        procs = [ctx.Process(target=_worker, args=(db, marker, start_b, dead_b, q, i)) for i in range(n)]
+        results = []
+        try:
+            for p in procs:
+                p.start()
+            results = [q.get(timeout=90) for _ in procs]
+            for p in procs:
+                p.join(timeout=20)
+        finally:
+            for p in procs:
+                if p.is_alive():
+                    p.kill()
+                    p.join(timeout=10)
+        assert [r["error"] for r in results] == [None] * n, results
+        ivs = [iv for r in results for iv in r["intervals"]]
+        max_inter = max([min(a[1], b[1]) - max(a[0], b[0]) for i, a in enumerate(ivs) for b in ivs[i + 1:]] or [0.0])
+        print(f"max interval intersection: {max_inter:.4f}s")
+&gt;       assert [r["owned"] for r in results] == [1] * n, results
+E       AssertionError: [{'idx': 1, 'owned': 0, 'violations': 0, 'intervals': [], ...}, {'idx': 2, 'owned': 0, 'violations': 0, 'intervals': [...: 0, 'owned': 0, 'violations': 0, 'intervals': [], ...}, {'idx': 3, 'owned': 0, 'violations': 0, 'intervals': [], ...}]
+E       assert [0, 0, 0, 0] == [1, 1, 1, 1]
+E         
+E         At index 0 diff: 0 != 1
+E         Use -v to get more diff
+
+tests\invariants\test_writer_lock_ownership.py:223: AssertionError</failure></testcase><testcase classname="tests.invariants.test_writer_lock_ownership" name="test_concurrent_stale_recovery_has_one_owner_at_a_time[malformed]" time="21.516"><failure message="AssertionError: [{'idx': 1, 'owned': 0, 'violations': 0, 'intervals': [], ...}, {'idx': 0, 'owned': 0, 'violations': 0, 'intervals': [...: 2, 'owned': 0, 'violations': 0, 'intervals': [], ...}, {'idx': 3, 'owned': 0, 'violations': 0, 'intervals': [], ...}]&#10;assert [0, 0, 0, 0] == [1, 1, 1, 1]&#10;  &#10;  At index 0 diff: 0 != 1&#10;  Use -v to get more diff">tmp_path = WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_concurrent_stale_recovery3')
+make_stale = &lt;function _stale_malformed at 0x0000020D6E8FF420&gt;
+
+    @pytest.mark.parametrize("make_stale", [_stale_legacy_dead, _stale_v2_killed_holder, _stale_empty, _stale_malformed],
+                             ids=["legacy-dead-pid", "v2-killed-holder", "empty", "malformed"])
+    def test_concurrent_stale_recovery_has_one_owner_at_a_time(tmp_path, make_stale):
+        db = tmp_path / "x.sqlite"
+        make_stale(db)
+        marker = tmp_path / "critical.marker"
+        ctx = multiprocessing.get_context("spawn")
+        n = 4
+        start_b, dead_b, q = ctx.Barrier(n), ctx.Barrier(n), ctx.Queue()
+        procs = [ctx.Process(target=_worker, args=(db, marker, start_b, dead_b, q, i)) for i in range(n)]
+        results = []
+        try:
+            for p in procs:
+                p.start()
+            results = [q.get(timeout=90) for _ in procs]
+            for p in procs:
+                p.join(timeout=20)
+        finally:
+            for p in procs:
+                if p.is_alive():
+                    p.kill()
+                    p.join(timeout=10)
+        assert [r["error"] for r in results] == [None] * n, results
+        ivs = [iv for r in results for iv in r["intervals"]]
+        max_inter = max([min(a[1], b[1]) - max(a[0], b[0]) for i, a in enumerate(ivs) for b in ivs[i + 1:]] or [0.0])
+        print(f"max interval intersection: {max_inter:.4f}s")
+&gt;       assert [r["owned"] for r in results] == [1] * n, results
+E       AssertionError: [{'idx': 1, 'owned': 0, 'violations': 0, 'intervals': [], ...}, {'idx': 0, 'owned': 0, 'violations': 0, 'intervals': [...: 2, 'owned': 0, 'violations': 0, 'intervals': [], ...}, {'idx': 3, 'owned': 0, 'violations': 0, 'intervals': [], ...}]
+E       assert [0, 0, 0, 0] == [1, 1, 1, 1]
+E         
+E         At index 0 diff: 0 != 1
+E         Use -v to get more diff
+
+tests\invariants\test_writer_lock_ownership.py:223: AssertionError</failure></testcase><testcase classname="tests.invariants.test_writer_lock_ownership" name="test_closing_again_does_not_release_a_later_owner" time="0.821" /><testcase classname="tests.invariants.test_writer_lock_ownership" name="test_readonly_and_unlocked_stores_release_nothing" time="0.814" /><testcase classname="tests.invariants.test_writer_lock_ownership" name="test_close_ignores_a_foreign_token_written_over_the_lock" time="0.052"><failure message="AssertionError: assert False&#10; +  where False = exists()&#10; +    where exists = WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_close_ignores_a_foreign_t0/x.sqlite.writer.lock').exists&#10; +      where WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_close_ignores_a_foreign_t0/x.sqlite.writer.lock') = lock_of(WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_close_ignores_a_foreign_t0/x.sqlite'))">tmp_path = WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_close_ignores_a_foreign_t0')
+
+    def test_close_ignores_a_foreign_token_written_over_the_lock(tmp_path):
+        db = tmp_path / "x.sqlite"
+        a = Store.open(db)
+        lock_of(db).write_text("foreign-owner-token")
+        a.close()                           # raises nothing
+&gt;       assert lock_of(db).exists()
+E       AssertionError: assert False
+E        +  where False = exists()
+E        +    where exists = WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_close_ignores_a_foreign_t0/x.sqlite.writer.lock').exists
+E        +      where WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_close_ignores_a_foreign_t0/x.sqlite.writer.lock') = lock_of(WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_close_ignores_a_foreign_t0/x.sqlite'))
+
+tests\invariants\test_writer_lock_ownership.py:260: AssertionError</failure></testcase><testcase classname="tests.invariants.test_writer_lock_ownership" name="test_killed_owner_releases_the_lock_to_the_os" time="0.883"><failure message="AssertionError: assert False&#10; +  where False = exists()&#10; +    where exists = WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_killed_owner_releases_the0/x.sqlite.writer.lock').exists&#10; +      where WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_killed_owner_releases_the0/x.sqlite.writer.lock') = lock_of(WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_killed_owner_releases_the0/x.sqlite'))">tmp_path = WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_killed_owner_releases_the0')
+
+    def test_killed_owner_releases_the_lock_to_the_os(tmp_path):
+        db = tmp_path / "x.sqlite"
+        with child(db) as c:
+            assert c.cmd("open") == "OPENED"
+            with pytest.raises(WriterLocked):
+                Store.open(db)
+            c.proc.kill()
+            c.proc.wait(timeout=10)
+            t0 = time.monotonic()
+            store = None
+            while time.monotonic() - t0 &lt;= 5:
+                try:
+                    store = Store.open(db)
+                    break
+                except WriterLocked:
+                    time.sleep(0.02)
+            delay = time.monotonic() - t0
+            assert store is not None, f"lock not re-acquirable within {delay:.2f}s of the kill"
+            print(f"crash-recovery delay: {delay:.4f}s")
+            store.close()
+&gt;       assert lock_of(db).exists()
+E       AssertionError: assert False
+E        +  where False = exists()
+E        +    where exists = WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_killed_owner_releases_the0/x.sqlite.writer.lock').exists
+E        +      where WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_killed_owner_releases_the0/x.sqlite.writer.lock') = lock_of(WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_killed_owner_releases_the0/x.sqlite'))
+
+tests\invariants\test_writer_lock_ownership.py:285: AssertionError</failure></testcase><testcase classname="tests.invariants.test_writer_lock_ownership" name="test_migrate_failure_releases_only_its_own_lock" time="0.791"><failure message="AssertionError: assert 'LOCKED' == 'OPENED'&#10;  &#10;  - OPENED&#10;  + LOCKED">tmp_path = WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_migrate_failure_releases_0')
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x0000020D6E7755B0&gt;
+
+    def test_migrate_failure_releases_only_its_own_lock(tmp_path, monkeypatch):
+        db = tmp_path / "x.sqlite"
+        with monkeypatch.context() as m:
+            m.setattr(Store, "migrate", boom)
+            with pytest.raises(RuntimeError, match="injected"):
+                Store.open(db)
+        with child(db) as c:
+&gt;           assert c.cmd("open") == "OPENED"
+E           AssertionError: assert 'LOCKED' == 'OPENED'
+E             
+E             - OPENED
+E             + LOCKED
+
+tests\invariants\test_writer_lock_ownership.py:296: AssertionError</failure></testcase><testcase classname="tests.invariants.test_writer_lock_ownership" name="test_connect_failure_releases_only_its_own_lock" time="0.788"><failure message="AssertionError: assert 'LOCKED' == 'OPENED'&#10;  &#10;  - OPENED&#10;  + LOCKED">tmp_path = WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_connect_failure_releases_0')
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x0000020D6E776780&gt;
+
+    def test_connect_failure_releases_only_its_own_lock(tmp_path, monkeypatch):
+        db = tmp_path / "x.sqlite"
+        with monkeypatch.context() as m:
+            m.setattr(sqlite3, "connect", lambda *a, **k: (_ for _ in ()).throw(sqlite3.OperationalError("injected")))
+            with pytest.raises(sqlite3.OperationalError):
+                Store.open(db)
+        with child(db) as c:
+&gt;           assert c.cmd("open") == "OPENED"
+E           AssertionError: assert 'LOCKED' == 'OPENED'
+E             
+E             - OPENED
+E             + LOCKED
+
+tests\invariants\test_writer_lock_ownership.py:308: AssertionError</failure></testcase><testcase classname="tests.invariants.test_writer_lock_ownership" name="test_failed_init_while_another_owner_holds_leaves_that_owner_alone" time="0.833" /><testcase classname="tests.invariants.test_writer_lock_ownership" name="test_pid_alive_own_and_waited_child" time="0.149" /><testcase classname="tests.invariants.test_writer_lock_ownership" name="test_pid_alive_windows_errors[fake0-True]" time="0.001"><failure message="assert False is True&#10; +  where False = &lt;function _pid_alive at 0x0000020D6E684AE0&gt;(99999999)&#10; +    where &lt;function _pid_alive at 0x0000020D6E684AE0&gt; = S._pid_alive">monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x0000020D6E8B5910&gt;
+fake = {'err': 5}, expected = True
+
+    @pytest.mark.skipif(os.name != "nt", reason="Windows liveness API")
+    @pytest.mark.parametrize("fake, expected", [
+        (dict(err=5), True),                                     # access denied: uncertain
+        (dict(err=87), False),                                   # invalid parameter: no such process
+        (dict(err=6), True),
+        (dict(handle=1234, exit_call=0), True),                  # exit code unreadable: uncertain
+        (dict(handle=1234, exit_code=259), True),
+        (dict(handle=1234, exit_code=1), False),
+    ])
+    def test_pid_alive_windows_errors(monkeypatch, fake, expected):
+        import ctypes
+    
+        monkeypatch.setattr(ctypes, "WinDLL", _fake_kernel32(**fake))
+&gt;       assert S._pid_alive(99999999) is expected
+E       assert False is True
+E        +  where False = &lt;function _pid_alive at 0x0000020D6E684AE0&gt;(99999999)
+E        +    where &lt;function _pid_alive at 0x0000020D6E684AE0&gt; = S._pid_alive
+
+tests\invariants\test_writer_lock_ownership.py:376: AssertionError</failure></testcase><testcase classname="tests.invariants.test_writer_lock_ownership" name="test_pid_alive_windows_errors[fake1-False]" time="0.001" /><testcase classname="tests.invariants.test_writer_lock_ownership" name="test_pid_alive_windows_errors[fake2-True]" time="0.002"><failure message="assert False is True&#10; +  where False = &lt;function _pid_alive at 0x0000020D6E684AE0&gt;(99999999)&#10; +    where &lt;function _pid_alive at 0x0000020D6E684AE0&gt; = S._pid_alive">monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x0000020D6E8B43B0&gt;
+fake = {'err': 6}, expected = True
+
+    @pytest.mark.skipif(os.name != "nt", reason="Windows liveness API")
+    @pytest.mark.parametrize("fake, expected", [
+        (dict(err=5), True),                                     # access denied: uncertain
+        (dict(err=87), False),                                   # invalid parameter: no such process
+        (dict(err=6), True),
+        (dict(handle=1234, exit_call=0), True),                  # exit code unreadable: uncertain
+        (dict(handle=1234, exit_code=259), True),
+        (dict(handle=1234, exit_code=1), False),
+    ])
+    def test_pid_alive_windows_errors(monkeypatch, fake, expected):
+        import ctypes
+    
+        monkeypatch.setattr(ctypes, "WinDLL", _fake_kernel32(**fake))
+&gt;       assert S._pid_alive(99999999) is expected
+E       assert False is True
+E        +  where False = &lt;function _pid_alive at 0x0000020D6E684AE0&gt;(99999999)
+E        +    where &lt;function _pid_alive at 0x0000020D6E684AE0&gt; = S._pid_alive
+
+tests\invariants\test_writer_lock_ownership.py:376: AssertionError</failure></testcase><testcase classname="tests.invariants.test_writer_lock_ownership" name="test_pid_alive_windows_errors[fake3-True]" time="0.001"><failure message="assert False is True&#10; +  where False = &lt;function _pid_alive at 0x0000020D6E684AE0&gt;(99999999)&#10; +    where &lt;function _pid_alive at 0x0000020D6E684AE0&gt; = S._pid_alive">monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x0000020D6E8D5BE0&gt;
+fake = {'handle': 1234, 'exit_call': 0}, expected = True
+
+    @pytest.mark.skipif(os.name != "nt", reason="Windows liveness API")
+    @pytest.mark.parametrize("fake, expected", [
+        (dict(err=5), True),                                     # access denied: uncertain
+        (dict(err=87), False),                                   # invalid parameter: no such process
+        (dict(err=6), True),
+        (dict(handle=1234, exit_call=0), True),                  # exit code unreadable: uncertain
+        (dict(handle=1234, exit_code=259), True),
+        (dict(handle=1234, exit_code=1), False),
+    ])
+    def test_pid_alive_windows_errors(monkeypatch, fake, expected):
+        import ctypes
+    
+        monkeypatch.setattr(ctypes, "WinDLL", _fake_kernel32(**fake))
+&gt;       assert S._pid_alive(99999999) is expected
+E       assert False is True
+E        +  where False = &lt;function _pid_alive at 0x0000020D6E684AE0&gt;(99999999)
+E        +    where &lt;function _pid_alive at 0x0000020D6E684AE0&gt; = S._pid_alive
+
+tests\invariants\test_writer_lock_ownership.py:376: AssertionError</failure></testcase><testcase classname="tests.invariants.test_writer_lock_ownership" name="test_pid_alive_windows_errors[fake4-True]" time="0.001"><failure message="assert False is True&#10; +  where False = &lt;function _pid_alive at 0x0000020D6E684AE0&gt;(99999999)&#10; +    where &lt;function _pid_alive at 0x0000020D6E684AE0&gt; = S._pid_alive">monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x0000020D6E8D6150&gt;
+fake = {'handle': 1234, 'exit_code': 259}, expected = True
+
+    @pytest.mark.skipif(os.name != "nt", reason="Windows liveness API")
+    @pytest.mark.parametrize("fake, expected", [
+        (dict(err=5), True),                                     # access denied: uncertain
+        (dict(err=87), False),                                   # invalid parameter: no such process
+        (dict(err=6), True),
+        (dict(handle=1234, exit_call=0), True),                  # exit code unreadable: uncertain
+        (dict(handle=1234, exit_code=259), True),
+        (dict(handle=1234, exit_code=1), False),
+    ])
+    def test_pid_alive_windows_errors(monkeypatch, fake, expected):
+        import ctypes
+    
+        monkeypatch.setattr(ctypes, "WinDLL", _fake_kernel32(**fake))
+&gt;       assert S._pid_alive(99999999) is expected
+E       assert False is True
+E        +  where False = &lt;function _pid_alive at 0x0000020D6E684AE0&gt;(99999999)
+E        +    where &lt;function _pid_alive at 0x0000020D6E684AE0&gt; = S._pid_alive
+
+tests\invariants\test_writer_lock_ownership.py:376: AssertionError</failure></testcase><testcase classname="tests.invariants.test_writer_lock_ownership" name="test_pid_alive_windows_errors[fake5-False]" time="0.001" /><testcase classname="tests.invariants.test_writer_lock_ownership" name="test_pid_alive_posix_errors[PermissionError-True]" time="0.000"><skipped type="pytest.skip" message="POSIX liveness API">C:\Users\mofah\Desktop\AQR-EGX\tests\invariants\test_writer_lock_ownership.py:379: POSIX liveness API</skipped></testcase><testcase classname="tests.invariants.test_writer_lock_ownership" name="test_pid_alive_posix_errors[ProcessLookupError-False]" time="0.000"><skipped type="pytest.skip" message="POSIX liveness API">C:\Users\mofah\Desktop\AQR-EGX\tests\invariants\test_writer_lock_ownership.py:379: POSIX liveness API</skipped></testcase><testcase classname="tests.invariants.test_writer_lock_ownership" name="test_pid_alive_posix_errors[OSError-True]" time="0.000"><skipped type="pytest.skip" message="POSIX liveness API">C:\Users\mofah\Desktop\AQR-EGX\tests\invariants\test_writer_lock_ownership.py:379: POSIX liveness API</skipped></testcase><testcase classname="tests.invariants.test_writer_lock_ownership" name="test_legacy_lock_with_live_writer_is_refused_until_it_dies" time="0.099" /><testcase classname="tests.invariants.test_writer_lock_ownership" name="test_legacy_lock_with_uncertain_liveness_is_refused" time="0.205"><failure message="AssertionError: Regex pattern did not match.&#10;  Expected regex: 'earlier egxlab'&#10;  Actual message: 'another writer holds C:\\Users\\mofah\\AppData\\Local\\Temp\\pytest-of-mofah\\pytest-1574\\test_legacy_lock_with_uncertai0\\x.sqlite.writer.lock (pid 33928)'">tmp_path = WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_legacy_lock_with_uncertai0')
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x0000020D6E777A70&gt;
+
+    def test_legacy_lock_with_uncertain_liveness_is_refused(tmp_path, monkeypatch):
+        db = tmp_path / "x.sqlite"
+        lock_of(db).write_text(str(dead_pid()))
+        with monkeypatch.context() as m:
+            m.setattr(S, "_pid_alive", lambda pid: True)
+&gt;           with pytest.raises(WriterLocked, match="earlier egxlab"):
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E           AssertionError: Regex pattern did not match.
+E             Expected regex: 'earlier egxlab'
+E             Actual message: 'another writer holds C:\\Users\\mofah\\AppData\\Local\\Temp\\pytest-of-mofah\\pytest-1574\\test_legacy_lock_with_uncertai0\\x.sqlite.writer.lock (pid 33928)'
+
+tests\invariants\test_writer_lock_ownership.py:408: AssertionError</failure></testcase><testcase classname="tests.invariants.test_writer_lock_ownership" name="test_unowned_text_is_adopted[empty]" time="0.004"><failure message="egxlab.db.store.WriterLocked: another writer holds C:\Users\mofah\AppData\Local\Temp\pytest-of-mofah\pytest-1574\test_unowned_text_is_adopted_e0\x.sqlite.writer.lock (pid ?)">cls = &lt;class 'egxlab.db.store.Store'&gt;
+path = WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_unowned_text_is_adopted_e0/x.sqlite')
+take_lock = True
+
+    @classmethod
+    def open(cls, path: str | os.PathLike, *, take_lock: bool = True) -&gt; "Store":
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lock_path = path.with_suffix(path.suffix + ".writer.lock")
+        if take_lock:
+            try:
+&gt;               fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E               FileExistsError: [Errno 17] File exists: 'C:\\Users\\mofah\\AppData\\Local\\Temp\\pytest-of-mofah\\pytest-1574\\test_unowned_text_is_adopted_e0\\x.sqlite.writer.lock'
+
+src\egxlab\db\store.py:67: FileExistsError
+
+During handling of the above exception, another exception occurred:
+
+tmp_path = WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_unowned_text_is_adopted_e0')
+text = b''
+
+    @pytest.mark.parametrize("text", [b"", b"\xff\xfe junk", b"egxlab-writer/2 pid=1", b"egxlab-writer/2 pid=4294967295",
+                                      b"x" * 500], ids=["empty", "malformed", "v2-pid1", "v2-other", "long"])
+    def test_unowned_text_is_adopted(tmp_path, text):
+        db = tmp_path / "x.sqlite"
+        lock_of(db).write_bytes(text)
+&gt;       s = Store.open(db)
+            ^^^^^^^^^^^^^^
+
+tests\invariants\test_writer_lock_ownership.py:420: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+cls = &lt;class 'egxlab.db.store.Store'&gt;
+path = WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_unowned_text_is_adopted_e0/x.sqlite')
+take_lock = True
+
+    @classmethod
+    def open(cls, path: str | os.PathLike, *, take_lock: bool = True) -&gt; "Store":
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lock_path = path.with_suffix(path.suffix + ".writer.lock")
+        if take_lock:
+            try:
+                fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                os.write(fd, str(os.getpid()).encode())
+                os.close(fd)
+            except FileExistsError:
+                pid = lock_path.read_text().strip() or "?"
+                if pid.isdigit() and not _pid_alive(int(pid)):
+                    lock_path.unlink(missing_ok=True)  # stale lock from a crashed writer
+                    return cls.open(path, take_lock=take_lock)
+&gt;               raise WriterLocked(f"another writer holds {lock_path} (pid {pid})")
+E               egxlab.db.store.WriterLocked: another writer holds C:\Users\mofah\AppData\Local\Temp\pytest-of-mofah\pytest-1574\test_unowned_text_is_adopted_e0\x.sqlite.writer.lock (pid ?)
+
+src\egxlab\db\store.py:75: WriterLocked</failure></testcase><testcase classname="tests.invariants.test_writer_lock_ownership" name="test_unowned_text_is_adopted[malformed]" time="0.006"><failure message="egxlab.db.store.WriterLocked: another writer holds C:\Users\mofah\AppData\Local\Temp\pytest-of-mofah\pytest-1574\test_unowned_text_is_adopted_m0\x.sqlite.writer.lock (pid ÿþ junk)">cls = &lt;class 'egxlab.db.store.Store'&gt;
+path = WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_unowned_text_is_adopted_m0/x.sqlite')
+take_lock = True
+
+    @classmethod
+    def open(cls, path: str | os.PathLike, *, take_lock: bool = True) -&gt; "Store":
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lock_path = path.with_suffix(path.suffix + ".writer.lock")
+        if take_lock:
+            try:
+&gt;               fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E               FileExistsError: [Errno 17] File exists: 'C:\\Users\\mofah\\AppData\\Local\\Temp\\pytest-of-mofah\\pytest-1574\\test_unowned_text_is_adopted_m0\\x.sqlite.writer.lock'
+
+src\egxlab\db\store.py:67: FileExistsError
+
+During handling of the above exception, another exception occurred:
+
+tmp_path = WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_unowned_text_is_adopted_m0')
+text = b'\xff\xfe junk'
+
+    @pytest.mark.parametrize("text", [b"", b"\xff\xfe junk", b"egxlab-writer/2 pid=1", b"egxlab-writer/2 pid=4294967295",
+                                      b"x" * 500], ids=["empty", "malformed", "v2-pid1", "v2-other", "long"])
+    def test_unowned_text_is_adopted(tmp_path, text):
+        db = tmp_path / "x.sqlite"
+        lock_of(db).write_bytes(text)
+&gt;       s = Store.open(db)
+            ^^^^^^^^^^^^^^
+
+tests\invariants\test_writer_lock_ownership.py:420: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+cls = &lt;class 'egxlab.db.store.Store'&gt;
+path = WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_unowned_text_is_adopted_m0/x.sqlite')
+take_lock = True
+
+    @classmethod
+    def open(cls, path: str | os.PathLike, *, take_lock: bool = True) -&gt; "Store":
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lock_path = path.with_suffix(path.suffix + ".writer.lock")
+        if take_lock:
+            try:
+                fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                os.write(fd, str(os.getpid()).encode())
+                os.close(fd)
+            except FileExistsError:
+                pid = lock_path.read_text().strip() or "?"
+                if pid.isdigit() and not _pid_alive(int(pid)):
+                    lock_path.unlink(missing_ok=True)  # stale lock from a crashed writer
+                    return cls.open(path, take_lock=take_lock)
+&gt;               raise WriterLocked(f"another writer holds {lock_path} (pid {pid})")
+E               egxlab.db.store.WriterLocked: another writer holds C:\Users\mofah\AppData\Local\Temp\pytest-of-mofah\pytest-1574\test_unowned_text_is_adopted_m0\x.sqlite.writer.lock (pid ÿþ junk)
+
+src\egxlab\db\store.py:75: WriterLocked</failure></testcase><testcase classname="tests.invariants.test_writer_lock_ownership" name="test_unowned_text_is_adopted[v2-pid1]" time="0.011"><failure message="egxlab.db.store.WriterLocked: another writer holds C:\Users\mofah\AppData\Local\Temp\pytest-of-mofah\pytest-1574\test_unowned_text_is_adopted_v0\x.sqlite.writer.lock (pid egxlab-writer/2 pid=1)">cls = &lt;class 'egxlab.db.store.Store'&gt;
+path = WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_unowned_text_is_adopted_v0/x.sqlite')
+take_lock = True
+
+    @classmethod
+    def open(cls, path: str | os.PathLike, *, take_lock: bool = True) -&gt; "Store":
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lock_path = path.with_suffix(path.suffix + ".writer.lock")
+        if take_lock:
+            try:
+&gt;               fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E               FileExistsError: [Errno 17] File exists: 'C:\\Users\\mofah\\AppData\\Local\\Temp\\pytest-of-mofah\\pytest-1574\\test_unowned_text_is_adopted_v0\\x.sqlite.writer.lock'
+
+src\egxlab\db\store.py:67: FileExistsError
+
+During handling of the above exception, another exception occurred:
+
+tmp_path = WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_unowned_text_is_adopted_v0')
+text = b'egxlab-writer/2 pid=1'
+
+    @pytest.mark.parametrize("text", [b"", b"\xff\xfe junk", b"egxlab-writer/2 pid=1", b"egxlab-writer/2 pid=4294967295",
+                                      b"x" * 500], ids=["empty", "malformed", "v2-pid1", "v2-other", "long"])
+    def test_unowned_text_is_adopted(tmp_path, text):
+        db = tmp_path / "x.sqlite"
+        lock_of(db).write_bytes(text)
+&gt;       s = Store.open(db)
+            ^^^^^^^^^^^^^^
+
+tests\invariants\test_writer_lock_ownership.py:420: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+cls = &lt;class 'egxlab.db.store.Store'&gt;
+path = WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_unowned_text_is_adopted_v0/x.sqlite')
+take_lock = True
+
+    @classmethod
+    def open(cls, path: str | os.PathLike, *, take_lock: bool = True) -&gt; "Store":
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lock_path = path.with_suffix(path.suffix + ".writer.lock")
+        if take_lock:
+            try:
+                fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                os.write(fd, str(os.getpid()).encode())
+                os.close(fd)
+            except FileExistsError:
+                pid = lock_path.read_text().strip() or "?"
+                if pid.isdigit() and not _pid_alive(int(pid)):
+                    lock_path.unlink(missing_ok=True)  # stale lock from a crashed writer
+                    return cls.open(path, take_lock=take_lock)
+&gt;               raise WriterLocked(f"another writer holds {lock_path} (pid {pid})")
+E               egxlab.db.store.WriterLocked: another writer holds C:\Users\mofah\AppData\Local\Temp\pytest-of-mofah\pytest-1574\test_unowned_text_is_adopted_v0\x.sqlite.writer.lock (pid egxlab-writer/2 pid=1)
+
+src\egxlab\db\store.py:75: WriterLocked</failure></testcase><testcase classname="tests.invariants.test_writer_lock_ownership" name="test_unowned_text_is_adopted[v2-other]" time="0.006"><failure message="egxlab.db.store.WriterLocked: another writer holds C:\Users\mofah\AppData\Local\Temp\pytest-of-mofah\pytest-1574\test_unowned_text_is_adopted_v1\x.sqlite.writer.lock (pid egxlab-writer/2 pid=4294967295)">cls = &lt;class 'egxlab.db.store.Store'&gt;
+path = WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_unowned_text_is_adopted_v1/x.sqlite')
+take_lock = True
+
+    @classmethod
+    def open(cls, path: str | os.PathLike, *, take_lock: bool = True) -&gt; "Store":
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lock_path = path.with_suffix(path.suffix + ".writer.lock")
+        if take_lock:
+            try:
+&gt;               fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E               FileExistsError: [Errno 17] File exists: 'C:\\Users\\mofah\\AppData\\Local\\Temp\\pytest-of-mofah\\pytest-1574\\test_unowned_text_is_adopted_v1\\x.sqlite.writer.lock'
+
+src\egxlab\db\store.py:67: FileExistsError
+
+During handling of the above exception, another exception occurred:
+
+tmp_path = WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_unowned_text_is_adopted_v1')
+text = b'egxlab-writer/2 pid=4294967295'
+
+    @pytest.mark.parametrize("text", [b"", b"\xff\xfe junk", b"egxlab-writer/2 pid=1", b"egxlab-writer/2 pid=4294967295",
+                                      b"x" * 500], ids=["empty", "malformed", "v2-pid1", "v2-other", "long"])
+    def test_unowned_text_is_adopted(tmp_path, text):
+        db = tmp_path / "x.sqlite"
+        lock_of(db).write_bytes(text)
+&gt;       s = Store.open(db)
+            ^^^^^^^^^^^^^^
+
+tests\invariants\test_writer_lock_ownership.py:420: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+cls = &lt;class 'egxlab.db.store.Store'&gt;
+path = WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_unowned_text_is_adopted_v1/x.sqlite')
+take_lock = True
+
+    @classmethod
+    def open(cls, path: str | os.PathLike, *, take_lock: bool = True) -&gt; "Store":
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lock_path = path.with_suffix(path.suffix + ".writer.lock")
+        if take_lock:
+            try:
+                fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                os.write(fd, str(os.getpid()).encode())
+                os.close(fd)
+            except FileExistsError:
+                pid = lock_path.read_text().strip() or "?"
+                if pid.isdigit() and not _pid_alive(int(pid)):
+                    lock_path.unlink(missing_ok=True)  # stale lock from a crashed writer
+                    return cls.open(path, take_lock=take_lock)
+&gt;               raise WriterLocked(f"another writer holds {lock_path} (pid {pid})")
+E               egxlab.db.store.WriterLocked: another writer holds C:\Users\mofah\AppData\Local\Temp\pytest-of-mofah\pytest-1574\test_unowned_text_is_adopted_v1\x.sqlite.writer.lock (pid egxlab-writer/2 pid=4294967295)
+
+src\egxlab\db\store.py:75: WriterLocked</failure></testcase><testcase classname="tests.invariants.test_writer_lock_ownership" name="test_unowned_text_is_adopted[long]" time="0.006"><failure message="egxlab.db.store.WriterLocked: another writer holds C:\Users\mofah\AppData\Local\Temp\pytest-of-mofah\pytest-1574\test_unowned_text_is_adopted_l0\x.sqlite.writer.lock (pid xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx)">cls = &lt;class 'egxlab.db.store.Store'&gt;
+path = WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_unowned_text_is_adopted_l0/x.sqlite')
+take_lock = True
+
+    @classmethod
+    def open(cls, path: str | os.PathLike, *, take_lock: bool = True) -&gt; "Store":
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lock_path = path.with_suffix(path.suffix + ".writer.lock")
+        if take_lock:
+            try:
+&gt;               fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E               FileExistsError: [Errno 17] File exists: 'C:\\Users\\mofah\\AppData\\Local\\Temp\\pytest-of-mofah\\pytest-1574\\test_unowned_text_is_adopted_l0\\x.sqlite.writer.lock'
+
+src\egxlab\db\store.py:67: FileExistsError
+
+During handling of the above exception, another exception occurred:
+
+tmp_path = WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_unowned_text_is_adopted_l0')
+text = b'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
+
+    @pytest.mark.parametrize("text", [b"", b"\xff\xfe junk", b"egxlab-writer/2 pid=1", b"egxlab-writer/2 pid=4294967295",
+                                      b"x" * 500], ids=["empty", "malformed", "v2-pid1", "v2-other", "long"])
+    def test_unowned_text_is_adopted(tmp_path, text):
+        db = tmp_path / "x.sqlite"
+        lock_of(db).write_bytes(text)
+&gt;       s = Store.open(db)
+            ^^^^^^^^^^^^^^
+
+tests\invariants\test_writer_lock_ownership.py:420: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+cls = &lt;class 'egxlab.db.store.Store'&gt;
+path = WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_unowned_text_is_adopted_l0/x.sqlite')
+take_lock = True
+
+    @classmethod
+    def open(cls, path: str | os.PathLike, *, take_lock: bool = True) -&gt; "Store":
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lock_path = path.with_suffix(path.suffix + ".writer.lock")
+        if take_lock:
+            try:
+                fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                os.write(fd, str(os.getpid()).encode())
+                os.close(fd)
+            except FileExistsError:
+                pid = lock_path.read_text().strip() or "?"
+                if pid.isdigit() and not _pid_alive(int(pid)):
+                    lock_path.unlink(missing_ok=True)  # stale lock from a crashed writer
+                    return cls.open(path, take_lock=take_lock)
+&gt;               raise WriterLocked(f"another writer holds {lock_path} (pid {pid})")
+E               egxlab.db.store.WriterLocked: another writer holds C:\Users\mofah\AppData\Local\Temp\pytest-of-mofah\pytest-1574\test_unowned_text_is_adopted_l0\x.sqlite.writer.lock (pid xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx)
+
+src\egxlab\db\store.py:75: WriterLocked</failure></testcase><testcase classname="tests.invariants.test_writer_lock_ownership" name="test_same_process_semantics" time="0.068"><failure message="AttributeError: 'Store' object has no attribute '_lock_fd'">tmp_path = WindowsPath('C:/Users/mofah/AppData/Local/Temp/pytest-of-mofah/pytest-1574/test_same_process_semantics0')
+
+    def test_same_process_semantics(tmp_path):
+        db = tmp_path / "x.sqlite"
+        for _ in range(3):
+            Store.open(db).close()
+        s = Store.open(db)
+        try:
+            with pytest.raises(WriterLocked):
+                Store.open(db)
+&gt;           assert os.get_inheritable(s._lock_fd) is False
+                                      ^^^^^^^^^^
+E           AttributeError: 'Store' object has no attribute '_lock_fd'
+
+tests\invariants\test_writer_lock_ownership.py:436: AttributeError</failure></testcase><testcase classname="tests.invariants.test_writer_lock_ownership" name="test_open_readonly_never_creates_a_lock_file" time="0.010" /></testsuite></testsuites>

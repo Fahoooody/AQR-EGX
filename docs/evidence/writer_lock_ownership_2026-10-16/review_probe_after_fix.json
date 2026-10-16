@@ -1,0 +1,25 @@
+{
+  "store_module": "C:\\Users\\mofah\\Desktop\\AQR-EGX\\src\\egxlab\\db\\store.py",
+  "writer_race": {
+    "records": [
+      {
+        "outcome": "WriterLocked",
+        "detail": "another writer holds C:\\Users\\mofah\\AppData\\Local\\Temp\\claude\\C--Users-mofah-Desktop-AQR-EGX\\d9c28aaf-a337-4a22-abf5-c1355cf52fa1\\scratchpad\\repro\\work_after_fix\\lock_race.sqlite.writer.lock (33240)",
+        "start": null
+      },
+      {
+        "barrier": "BrokenBarrierError"
+      },
+      {
+        "outcome": "OPENED",
+        "start": 7485.6984941,
+        "end": 7486.6990907
+      }
+    ],
+    "ownership_interval_intersection_s": 0.0
+  },
+  "release_owner": {
+    "replacement_lock_survived_close": true,
+    "close_error": null
+  }
+}

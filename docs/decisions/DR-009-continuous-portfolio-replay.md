@@ -476,7 +476,8 @@ specification: nothing is implemented.
 **Boundary questions of this milestone.**
 - **Approval verification before the write transaction.**
   - The store's exclusive writer lock serialises every supported writer for the whole verify-then-write sequence:
-    - `Store.open` creates `<db>.writer.lock` with O_EXCL;
+    - `Store.open` creates `<db>.writer.lock` with O_EXCL (superseded 2026-10-16, D4: an OS lock held on that file;
+      the serialisation guarantee is unchanged; see `docs/IMPLEMENTATION_LOG.md`);
     - the CLI holds it per process, and UI and API actions per call (`ui.actions._with_writer`);
     - `tx()` is `BEGIN IMMEDIATE`, and `approve` re-checks inside its transaction.
   - No `src` route writes an approval without the lock, so no interleaving is reachable. No code change.

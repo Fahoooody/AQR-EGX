@@ -2,6 +2,8 @@
 
 All development and verification so far ran in a Linux cloud container. The Windows-specific pieces have not been run on
 Windows: the PowerShell scripts, Task Scheduler, and the `_pid_alive` Windows branch used for stale-lock recovery.
+(2026-10-16: the writer lock is now an OS lock released by the OS on a crash, tested on Windows 11; `_pid_alive` only
+guards lock files left by older versions. See `docs/evidence/writer_lock_ownership_2026-10-16/`.)
 
 ## Steps on the PC (PowerShell, from a folder of your choice)
 

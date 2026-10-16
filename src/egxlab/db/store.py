@@ -1,7 +1,9 @@
 """Canonical SQLite store with a single controlled writer.
 
-* ``Store.open(path)`` opens read/write and applies migrations; it takes an exclusive
-  writer lock file so only one process writes canonical records at a time.
+* ``Store.open(path)`` opens read/write and applies migrations; it takes an exclusive OS lock on
+  ``<db>.writer.lock`` so only one process writes canonical records at a time. The lock is held for the
+  store's lifetime and released by ``close`` or by the OS when the process dies; the file persists and
+  ownership never depends on the PID text it holds.
 * ``Store.open_readonly(path)`` is what research/candidate code receives: SQLite
   ``mode=ro`` so any write raises.
 * Every ``put`` is idempotent: same id + same payload is a no-op, same id + different
@@ -28,6 +30,9 @@ MIGRATIONS = [Path(__file__).with_name("schema_001.sql"), Path(__file__).with_na
 
 T = TypeVar("T", bound=C.Record)
 
+_LOCK_BYTE = 1 << 20  # Windows locks one byte here so the holder text at offset 0 stays readable
+_LOCK_FORMAT = "egxlab-writer/2"
+
 
 class IdempotencyConflict(Exception):
     pass
@@ -50,37 +55,36 @@ def _iso(v: Any) -> str | None:
 
 
 class Store:
-    def __init__(self, conn: sqlite3.Connection, path: Path, writable: bool, lock_path: Path | None):
+    def __init__(self, conn: sqlite3.Connection, path: Path, writable: bool, lock_fd: int | None):
         self.conn = conn
         self.path = path
         self.writable = writable
-        self._lock_path = lock_path
+        self._lock_fd = lock_fd
 
     # ------------------------------------------------------------------ lifecycle
     @classmethod
     def open(cls, path: str | os.PathLike, *, take_lock: bool = True) -> "Store":
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        lock_path = path.with_suffix(path.suffix + ".writer.lock")
-        if take_lock:
+        lock_fd = _acquire_writer_lock(path.with_suffix(path.suffix + ".writer.lock")) if take_lock else None
+        conn = None
+        try:
+            conn = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA foreign_keys=ON")
+            conn.execute("PRAGMA busy_timeout=5000")
+            store = cls(conn, path, True, lock_fd)
+            store.migrate()
+            return store
+        except BaseException:
             try:
-                fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-                os.write(fd, str(os.getpid()).encode())
-                os.close(fd)
-            except FileExistsError:
-                pid = lock_path.read_text().strip() or "?"
-                if pid.isdigit() and not _pid_alive(int(pid)):
-                    lock_path.unlink(missing_ok=True)  # stale lock from a crashed writer
-                    return cls.open(path, take_lock=take_lock)
-                raise WriterLocked(f"another writer holds {lock_path} (pid {pid})")
-        conn = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode=WAL")
-        conn.execute("PRAGMA foreign_keys=ON")
-        conn.execute("PRAGMA busy_timeout=5000")
-        store = cls(conn, path, True, lock_path if take_lock else None)
-        store.migrate()
-        return store
+                if conn is not None:
+                    conn.close()
+            finally:
+                if lock_fd is not None:
+                    _release_writer_lock(lock_fd)
+            raise
 
     @classmethod
     def open_readonly(cls, path: str | os.PathLike) -> "Store":
@@ -94,9 +98,9 @@ class Store:
         try:
             self.conn.close()
         finally:
-            if self._lock_path is not None:
-                self._lock_path.unlink(missing_ok=True)
-                self._lock_path = None
+            if self._lock_fd is not None:
+                fd, self._lock_fd = self._lock_fd, None
+                _release_writer_lock(fd)
 
     def __enter__(self) -> "Store":
         return self
@@ -243,24 +247,102 @@ def _default_id(rec: C.Record, payload: dict[str, Any]) -> str:
     raise ValueError(f"cannot infer id for {type(rec).__name__}")
 
 
+def _try_os_lock(fd: int) -> bool:
+    """Take the exclusive OS lock on ``fd`` without blocking; False means another owner holds it."""
+    if os.name == "nt":
+        import msvcrt
+
+        os.lseek(fd, _LOCK_BYTE, os.SEEK_SET)
+        try:
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        except PermissionError:
+            return False
+        return True
+    import fcntl
+
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    return True
+
+
+def _read_holder(fd: int) -> str:
+    os.lseek(fd, 0, os.SEEK_SET)
+    return os.read(fd, 200).decode("utf-8", errors="replace").strip()
+
+
+def _acquire_writer_lock(lock_path: Path) -> int:
+    """Own ``lock_path`` by holding an OS exclusive lock on an open descriptor; the file is never deleted.
+
+    The text inside is informational only. A legacy bare-PID text (written before OS locks) whose process is
+    alive or cannot be proven gone is refused, because that writer cannot have been using this protocol."""
+    fd = os.open(lock_path, os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0))
+    try:
+        locked = _try_os_lock(fd)
+    except BaseException:
+        os.close(fd)
+        raise
+    if not locked:
+        try:
+            text = _read_holder(fd)
+        finally:
+            os.close(fd)
+        raise WriterLocked(f"another writer holds {lock_path} ({text or 'no holder details'})")
+    try:
+        prior = _read_holder(fd)
+        if prior.isascii() and prior.isdigit() and _pid_alive(int(prior)):
+            raise WriterLocked(f"a writer from an earlier egxlab version may still hold {lock_path} (pid {prior}); "
+                               "delete the file only after confirming no such writer runs")
+        os.ftruncate(fd, 0)
+        os.lseek(fd, 0, os.SEEK_SET)
+        os.write(fd, f"{_LOCK_FORMAT} pid={os.getpid()}".encode())
+        return fd
+    except BaseException:
+        _release_writer_lock(fd)
+        raise
+
+
+def _release_writer_lock(fd: int) -> None:
+    try:
+        if os.name == "nt":  # unlock explicitly: Windows may release locks of a closed handle lazily
+            import msvcrt
+
+            os.lseek(fd, _LOCK_BYTE, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+    finally:
+        os.close(fd)
+
+
 def _pid_alive(pid: int) -> bool:
+    """True unless the process is provably gone (access denied or any other doubt counts as alive)."""
     if pid == os.getpid():
         return True
     if os.name == "nt":
         # os.kill on Windows terminates the process, so query it instead.
         import ctypes
+        from ctypes import wintypes
 
-        handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.OpenProcess.restype = wintypes.HANDLE
+        k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        k.GetExitCodeProcess.restype = wintypes.BOOL
+        k.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        k.CloseHandle.argtypes = [wintypes.HANDLE]
+        handle = k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
         if not handle:
-            return False
-        code = ctypes.c_ulong()
-        ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
-        ctypes.windll.kernel32.CloseHandle(handle)
-        return code.value == 259  # STILL_ACTIVE
+            return ctypes.get_last_error() != 87  # ERROR_INVALID_PARAMETER: no such process
+        try:
+            code = wintypes.DWORD()
+            if not k.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return True
+            return code.value == 259  # STILL_ACTIVE
+        finally:
+            k.CloseHandle(handle)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
-    except PermissionError:
+    except OSError:
         return True
     return True

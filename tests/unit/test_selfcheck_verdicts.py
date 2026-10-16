@@ -7,9 +7,9 @@ import pytest
 
 from egxlab.ops import selfcheck as sc
 
-GOOD_KILL = {"run_id_at_kill": "run_x", "alive_at_kill": True, "lock_present_after_kill": True, "recovered_status": "COMPLETE",
+GOOD_KILL = {"run_id_at_kill": "run_x", "alive_at_kill": True, "writer_lock_held_at_kill": True, "recovered_status": "COMPLETE",
              "runs_after": [["run_x", "COMPLETE"]], "reports_after": 1, "report_run_ids": ["run_x"],
-             "lock_present_after_recovery": False}
+             "writer_lock_held_after_recovery": False}
 
 
 def test_good_kill_evidence_is_accepted():
@@ -19,13 +19,13 @@ def test_good_kill_evidence_is_accepted():
 @pytest.mark.parametrize("patch, expected", [
     ({"alive_at_kill": False}, "already exited"),
     ({"run_id_at_kill": None}, "no STARTED run"),
-    ({"lock_present_after_kill": False}, "stale writer lock"),
+    ({"writer_lock_held_at_kill": False}, "did not hold the writer lock"),
     ({"recovered_status": "PARTIAL"}, "recovery status"),
     ({"runs_after": [["run_other", "COMPLETE"]]}, "differs from interrupted"),
     ({"runs_after": [["run_x", "COMPLETE"], ["run_y", "COMPLETE"]]}, "exactly 1 daily run"),
     ({"reports_after": 2}, "exactly 1 report"),
     ({"report_run_ids": ["run_other"]}, "not the interrupted run"),
-    ({"lock_present_after_recovery": True}, "still present"),
+    ({"writer_lock_held_after_recovery": True}, "still held"),
 ])
 def test_incomplete_kill_evidence_is_rejected(patch, expected):
     problems = sc.evaluate_kill_evidence({**GOOD_KILL, **patch})

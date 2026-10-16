@@ -1,0 +1,15 @@
+{
+  "lock_beyond_eof_ok": true,
+  "truncate_write_while_locked_ok": true,
+  "same_process_second_handle_locks": false,
+  "second_handle_err": "PermissionError(13, 'Permission denied')",
+  "other_handle_reads_content": "egxlab-writer/2 pid=1",
+  "unlink_while_open_succeeds": false,
+  "unlink_err": "PermissionError(13, 'The process cannot access the file because it is being used by another process')",
+  "foreign_overwrite_while_locked": "succeeded",
+  "reacquire_after_unlock_close": true,
+  "child_ready": "LOCKED",
+  "held_by_child_blocks_parent": true,
+  "after_kill_acquired": true,
+  "after_kill_delay_s": 0.0003
+}

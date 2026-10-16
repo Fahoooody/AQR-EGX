@@ -272,6 +272,24 @@ the task is not Running/Queued → unregister → confirm the task is gone. Anyt
        validation and an exact UTC-first cutoff split. Old `/1` evaluations are refused for deployment and need a
        re-run. Other time helpers were not changed. Evidence: `docs/evidence/bars_asof_residuals_2026-10-10/`.
 00. **Validation controls follow-ups (2026-10-08; updated 2026-10-09 after the repairs of the audit of `df22f11`).**
+   - **D4, writer-lock ownership and crash recovery (2026-10-16; awaiting independent review).**
+     - **Reproduced.** The old O_EXCL PID file let two processes own one store during stale-PID recovery (0.674 s
+       intersection on the review's probe). `close()` removed a replacement owner's lock. A failed initialization
+       leaked the lock, empty or malformed text blocked every writer, and Windows treated an unqueryable PID as dead.
+     - **Now.** Ownership is an OS exclusive lock on an open descriptor of the persistent `<db>.writer.lock`
+       (Windows `msvcrt.locking` on one byte past the text; elsewhere `fcntl.flock`). egxlab never removes the file
+       and never trusts its text (`egxlab-writer/2 pid=N`). `close()` and a failed initialization release only their
+       own descriptor, and a crash releases the lock through the OS.
+     - **Compatibility.** Legacy bare-PID text is refused while its process is alive or uncertain, and adopted once
+       provably dead. Older versions refuse the store after the first new open; rolling back needs the file removed
+       by hand while no writer runs.
+     - **Selfcheck.** `kill_and_recover` now records `writer_lock_held_at_kill` and `writer_lock_held_after_recovery`.
+     - **Tests.** `tests/invariants/test_writer_lock_ownership.py`: 31 tests, 19 failed before; after, 28 passed and
+       3 POSIX skips. The real CLI kill-and-recover passed on a synthetic demo home.
+     - **Evidence.** `docs/evidence/writer_lock_ownership_2026-10-16/`.
+     - **Open.** The POSIX branch was not executed. Network or cloud-synced homes are unsupported. Mixed-version
+       concurrent writers are unsupported. Next after review: the Simple-view pilot's build provenance (D2), the
+       scheduler launch path, and an append-only restatement design for D13-type corrections.
    - **D13 (2026-10-11):** an owner entry (correction or backdated fill, owner API or CSV) that would leave a recorded
      dividend entitlement stale is refused atomically (`CORRECTION_CONFLICTS_WITH_RECORDED_ENTITLEMENT`);
      `ops.entry.entitlement_inconsistencies` reports histories that are already inconsistent. Append-only restatement is

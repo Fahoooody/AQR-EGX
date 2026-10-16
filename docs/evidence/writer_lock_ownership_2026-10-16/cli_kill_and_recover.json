@@ -1,0 +1,21 @@
+{
+  "run_id_at_kill": "run_58fd02c1f886ef2b59c5",
+  "alive_at_kill": true,
+  "writer_lock_held_at_kill": true,
+  "recovered_status": "COMPLETE",
+  "runs_after": [
+    [
+      "run_58fd02c1f886ef2b59c5",
+      "COMPLETE"
+    ]
+  ],
+  "reports_after": 1,
+  "report_run_ids": [
+    "run_58fd02c1f886ef2b59c5"
+  ],
+  "writer_lock_held_after_recovery": false,
+  "elapsed_s": 7.8,
+  "lock_files_after": [
+    "kill\\demo.sqlite.writer.lock"
+  ]
+}

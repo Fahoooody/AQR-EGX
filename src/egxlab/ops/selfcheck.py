@@ -124,15 +124,16 @@ def evaluate_kill_evidence(ev: dict[str, Any]) -> list[str]:
     """Problems with the kill-and-recover evidence; empty means the check is proven.
 
     Required: the process was still alive when killed AND a STARTED run was observed before the kill;
-    the writer lock was left behind (crash, not clean exit); recovery finished COMPLETE under exactly
-    that run id; exactly one daily run and one report exist; the stale lock was cleared."""
+    the killed run held the writer lock when it was killed (an OS lock, so the kernel released it with the
+    process); recovery finished COMPLETE under exactly that run id; exactly one daily run and one report
+    exist; the writer lock is free after recovery."""
     p = []
     if not ev.get("run_id_at_kill"):
         p.append("no STARTED run was observed before the kill")
     if not ev.get("alive_at_kill"):
         p.append("process had already exited before the kill (not interrupted mid-run)")
-    if not ev.get("lock_present_after_kill"):
-        p.append("expected stale writer lock was not present after the kill")
+    if not ev.get("writer_lock_held_at_kill"):
+        p.append("the killed run did not hold the writer lock at the kill")
     if ev.get("recovered_status") != "COMPLETE":
         p.append(f"recovery status {ev.get('recovered_status')!r}, expected COMPLETE")
     runs = ev.get("runs_after") or []
@@ -146,9 +147,20 @@ def evaluate_kill_evidence(ev: dict[str, Any]) -> list[str]:
         p.append(f"expected exactly 1 report, found {ev.get('reports_after')}")
     if ev.get("report_run_ids") and ev["report_run_ids"] != [ev.get("run_id_at_kill")]:
         p.append(f"report belongs to {ev['report_run_ids']}, not the interrupted run")
-    if ev.get("lock_present_after_recovery"):
-        p.append("writer lock still present after recovery")
+    if ev.get("writer_lock_held_after_recovery"):
+        p.append("writer lock still held after recovery")
     return p
+
+
+def _writer_lock_held(db: Path) -> bool:
+    """True when another process owns the writer lock (the lock file existing proves nothing)."""
+    from egxlab.db.store import Store, WriterLocked
+
+    try:
+        Store.open(db).close()
+    except WriterLocked:
+        return True
+    return False
 
 
 def check_kill_and_recover(work: Path) -> dict[str, Any]:
@@ -159,7 +171,6 @@ def check_kill_and_recover(work: Path) -> dict[str, Any]:
     st = load_settings(home=home, mode="demo")
     demo.build(st).close()
     db = st.db_path
-    lock = db.with_suffix(db.suffix + ".writer.lock")
     env = {**os.environ, "PYTHONIOENCODING": "utf-8", "EGXLAB_TEST_PAUSE_AFTER_RUN_START": "20"}
     proc = subprocess.Popen(_uv_egxlab("--mode", "demo", "--home", str(home), "daily"), cwd=ROOT, env=env,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -177,9 +188,10 @@ def check_kill_and_recover(work: Path) -> dict[str, Any]:
             pass
         time.sleep(0.05)
     alive = proc.poll() is None
+    held = _writer_lock_held(db)                    # measured before the kill
     proc.kill()                                     # SIGKILL / TerminateProcess: no cleanup runs
     proc.wait(timeout=10)
-    ev: dict[str, Any] = {"run_id_at_kill": started, "alive_at_kill": alive, "lock_present_after_kill": lock.exists()}
+    ev: dict[str, Any] = {"run_id_at_kill": started, "alive_at_kill": alive, "writer_lock_held_at_kill": held}
     p = _run(_uv_egxlab("--mode", "demo", "--home", str(home), "daily"))
     if p.returncode != 0:
         raise AssertionError(f"recovery run failed: {p.stderr[-800:]}")
@@ -190,7 +202,7 @@ def check_kill_and_recover(work: Path) -> dict[str, Any]:
     c.close()
     ev["reports_after"] = len(rows)
     ev["report_run_ids"] = [r[0] for r in rows]
-    ev["lock_present_after_recovery"] = lock.exists()
+    ev["writer_lock_held_after_recovery"] = _writer_lock_held(db)
     problems = evaluate_kill_evidence(ev)
     if problems:
         raise AssertionError("; ".join(problems))
