@@ -97,6 +97,8 @@ class _Run:
     unknowns: list[str]
     warnings: list[str]
     rejections: list[str] = field(default_factory=list)
+    events: list[C.LedgerEvent] = field(default_factory=list)   # the replayed book's events (deposit, fills, actions)
+    equity: pd.Series | None = None                               # marked equity per observation session
 
     def rejection_summary(self, top: int = 3) -> list[str]:
         cnt: dict[str, int] = {}
@@ -174,6 +176,9 @@ def _check_params(p: dict[str, Any]) -> None:
         raise ValueError("cash_buffer must be in [0, 1)")
     if p["price_basis"] not in ("open", "close"):
         raise ValueError("price_basis must be open or close")
+    mf = p.get("min_factor")
+    if mf is not None and (isinstance(mf, bool) or not isinstance(mf, (int, float)) or not math.isfinite(mf)):
+        raise ValueError(f"min_factor must be a finite number or absent, got {mf!r}")
 
 
 # ------------------------------------------------------------------- data context
@@ -370,7 +375,7 @@ def simulate_variant(ctx: _Context, p: dict[str, Any], end: date, cost_multiplie
     turn = pd.Series({d: notional[obs[t + 1]] / eq.iloc[t] if t + 1 < len(obs) else np.nan for t, d in enumerate(obs)})
     pp = pd.Series({d: (np.mean(part[obs[t + 1]]) if t + 1 < len(obs) and obs[t + 1] in part else np.nan)
                     for t, d in enumerate(obs)})
-    return _Run(p, obs, ret, turn, pp, n_fills, n_rej, unknowns, warnings, rej_reasons)
+    return _Run(p, obs, ret, turn, pp, n_fills, n_rej, unknowns, warnings, rej_reasons, events, eq)
 
 
 def _run_metrics(r: np.ndarray, turn: np.ndarray, part: np.ndarray, ppy: int) -> dict[str, float | None]:

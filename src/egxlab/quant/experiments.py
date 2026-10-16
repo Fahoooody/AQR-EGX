@@ -1,0 +1,148 @@
+"""Saved, reproducible quant experiments (DR-011).
+
+Experiments live in their own home (``<folder>/quant.sqlite`` + ``<folder>/experiments/<id>/``), never in a ledger or
+report home. An experiment's id is the content hash of (engine, engine version, panel digest, parameters, seed, cost
+assumptions): running the same thing again is a no-op that returns the stored record, and a different input is a new
+record. Records are append-only ``docs`` rows; artifacts (CSV tables, JSON) are written once into a new folder and
+verified by sha256 when read. A FAILED or REFUSED run is recorded too, with its reason.
+"""
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import os
+import shutil
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+from pydantic import Field
+
+from egxlab import contracts as C
+from egxlab.contracts import content_hash, utcnow
+from egxlab.db.store import Store
+
+EXPERIMENT_VERSION = "quant-experiment/1"
+DB_NAME = "quant.sqlite"
+
+
+class QuantExperiment(C.Record):
+    experiment_id: str
+    version: str = EXPERIMENT_VERSION
+    engine: str
+    engine_version: str
+    origin: str                                   # SYNTHETIC | DEMO | STAGED_RESEARCH | HYPOTHETICAL_INPUTS
+    label: str
+    panel: dict[str, Any] | None = None           # panel.describe() (digest, sessions, provenance) or None
+    params: dict[str, Any]
+    seed: int | None = None
+    costs: dict[str, Any] | None = None
+    status: str                                   # SUCCEEDED | FAILED | REFUSED
+    error: str | None = None
+    summary: dict[str, Any] = Field(default_factory=dict)
+    artifacts: dict[str, dict[str, Any]] = Field(default_factory=dict)   # name -> {path, sha256, rows, kind}
+    limitations: list[str] = Field(default_factory=list)
+    capability: dict[str, str] = Field(default_factory=dict)
+    code_revision: str
+    created_at_utc: str
+
+
+def experiment_id(engine: str, engine_version: str, panel_digest: str | None, params: dict[str, Any], seed: int | None,
+                  costs: dict[str, Any] | None) -> str:
+    return "qx_" + content_hash([EXPERIMENT_VERSION, engine, engine_version, panel_digest, params, seed, costs])[:24]
+
+
+class QuantHome:
+    """A folder holding the experiment register; opened with the writer lock only to save."""
+
+    def __init__(self, folder: Path | str):
+        self.folder = Path(folder)
+
+    @property
+    def db(self) -> Path:
+        return self.folder / DB_NAME
+
+    def _open(self, write: bool) -> Store:
+        if write:
+            return Store.open(self.db)
+        if not self.db.exists():
+            raise FileNotFoundError(f"no quant experiments yet in {self.folder}")
+        return Store.open_readonly(self.db)
+
+    def get(self, eid: str) -> QuantExperiment | None:
+        if not self.db.exists():
+            return None
+        s = self._open(False)
+        try:
+            return s.get(QuantExperiment, eid)
+        finally:
+            s.close()
+
+    def list(self) -> list[QuantExperiment]:
+        if not self.db.exists():
+            return []
+        s = self._open(False)
+        try:
+            return list(reversed(s.query(QuantExperiment)))
+        finally:
+            s.close()
+
+    def save(self, rec: QuantExperiment, artifacts: dict[str, Any]) -> tuple[QuantExperiment, bool]:
+        """Write the artifacts into a new folder, then append the record. An existing id returns the stored record."""
+        old = self.get(rec.experiment_id)
+        if old is not None:
+            return old, False
+        files: dict[str, bytes] = {}
+        meta: dict[str, dict[str, Any]] = {}
+        for name, obj in artifacts.items():
+            if isinstance(obj, pd.DataFrame):
+                buf = io.StringIO()
+                obj.to_csv(buf, index=True, lineterminator="\n")
+                data, fname, kind, rows = buf.getvalue().encode("utf-8"), f"{name}.csv", "table", len(obj)
+            else:
+                data = json.dumps(obj, indent=1, ensure_ascii=False, default=str, sort_keys=True).encode("utf-8")
+                fname, kind, rows = f"{name}.json", "json", None
+            files[fname] = data
+            meta[name] = {"path": f"experiments/{rec.experiment_id}/{fname}", "sha256": hashlib.sha256(data).hexdigest(),
+                          "kind": kind, "rows": rows}
+        final = self.folder / "experiments" / rec.experiment_id
+        if final.exists():                       # a crashed earlier save: keep it for inspection, write beside it
+            shutil.move(str(final), str(final.with_name(final.name + f".orphan{os.getpid()}")))
+        tmp = final.with_name(final.name + f".tmp{os.getpid()}")
+        shutil.rmtree(tmp, ignore_errors=True)
+        tmp.mkdir(parents=True)
+        for fname, data in files.items():
+            (tmp / fname).write_bytes(data)
+        os.replace(tmp, final)
+        rec = rec.model_copy(update={"artifacts": meta})
+        s = self._open(True)
+        try:
+            with s.tx():
+                s.put(rec, id_field="experiment_id")
+        finally:
+            s.close()
+        return rec, True
+
+    def artifact(self, eid: str, name: str) -> tuple[bytes, dict[str, Any]]:
+        rec = self.get(eid)
+        if rec is None or name not in rec.artifacts:
+            raise KeyError(f"no artifact {name!r} for experiment {eid}")
+        meta = rec.artifacts[name]
+        data = (self.folder / meta["path"]).read_bytes()
+        if hashlib.sha256(data).hexdigest() != meta["sha256"]:
+            raise ValueError(f"artifact {name} of {eid} does not match its recorded sha256")
+        return data, meta
+
+    def table(self, eid: str, name: str) -> pd.DataFrame:
+        data, meta = self.artifact(eid, name)
+        if meta["kind"] != "table":
+            raise ValueError(f"{name} is not a table")
+        return pd.read_csv(io.BytesIO(data), index_col=0)
+
+
+def new_record(**kw: Any) -> QuantExperiment:
+    return QuantExperiment(created_at_utc=utcnow().isoformat(), **kw)
+
+
+__all__ = ["QuantExperiment", "QuantHome", "experiment_id", "new_record", "EXPERIMENT_VERSION"]

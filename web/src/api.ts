@@ -113,6 +113,12 @@ export const api = {
   mlRun: (id: string) => get(`/ml/runs/${enc(id)}`, S.MlRunDetail),
   mlBuildDataset: (body: S.MlBuildBody) => send("POST", "/actions/ml-build-dataset", body, S.MlActionResult),
   mlRunModel: (body: S.MlRunBody) => send("POST", "/actions/ml-run", body, S.MlActionResult),
+  quantEngines: () => get("/quant/engines", S.QuantEngines),
+  quantExperiments: () => get("/quant/experiments", S.QuantExperimentList),
+  quantExperiment: (id: string) => get(`/quant/experiments/${enc(id)}`, S.QuantExperimentDetail),
+  quantCompare: (ids: string[]) => get(`/quant/compare?ids=${ids.map(enc).join(",")}`, S.QuantCompare),
+  quantRun: (body: S.QuantRunBody) => send("POST", "/actions/quant-run", body, S.QuantRunResult),
+  quantExportUrl: (id: string, artifact: string) => `/api/v1/quant/experiments/${enc(id)}/export/${enc(artifact)}`,
   exportUrl: (rid: string, fmt: "md" | "html" | "json") => `/api/v1/reports/${enc(rid)}/export.${fmt}`,
 };
 

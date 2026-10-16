@@ -1,0 +1,103 @@
+"""Monte Carlo risk engine (``quant.montecarlo``): bootstrap blocks never join across a gap or a mask, runs are seeded,
+wealth arithmetic (buy-and-hold, rebalancing with fees and assumed spread, cash) matches hand calculation, VaR/ES match a
+known distribution, parametric scenarios reproduce the estimated moments, and the resource bound is enforced."""
+from __future__ import annotations
+
+import numpy as np
+import pytest
+from scipy import stats as sps
+
+from egxlab.quant import montecarlo as MC
+from egxlab.quant.costs import CostAssumptions
+from egxlab.quant.experiments import QuantHome
+from egxlab.quant.panel import synthetic_panel
+from egxlab.quant.workbench import run_experiment, validate_params
+
+
+def _p(**kw):
+    return validate_params(MC.SPEC, kw)
+
+
+def test_blocks_stay_inside_usable_runs_so_no_gap_or_mask_is_bridged():
+    panel = synthetic_panel(seed=3, n_assets=3, n_sessions=300, missing_prob=0.01, mask_prob=0.01)
+    runs = panel.valid_blocks()
+    assert len(runs) > 3
+    idx, new = MC.run_respecting_indices(runs, 120, 15.0, 200, np.random.default_rng(0))
+    run_of = {i: k for k, (a, b) in enumerate(runs) for i in range(a, b + 1)}
+    assert set(idx.ravel().tolist()) <= set(run_of)                            # only usable rows are ever sampled
+    cont = ~new[:, 1:]                                                          # positions that continue a block
+    a, b = idx[:, :-1][cont], idx[:, 1:][cont]
+    assert np.all(b == a + 1) and all(run_of[int(x)] == run_of[int(y)] for x, y in zip(a, b))
+    assert not np.isnan(panel.returns().to_numpy(float)[idx]).any()
+
+
+def test_runs_are_seeded_and_reproducible(tmp_path):
+    q = QuantHome(tmp_path / "q")
+    ps = {"kind": "synthetic", "seed": 1, "n_assets": 3, "n_sessions": 250}
+    a, _ = run_experiment(q, "montecarlo", panel_spec=ps, params={"n_paths": 300, "horizon": 20}, seed=7)
+    b, new = run_experiment(q, "montecarlo", panel_spec=ps, params={"n_paths": 300, "horizon": 20}, seed=8)
+    assert a.status == b.status == "SUCCEEDED" and new and a.summary != b.summary
+    x = MC.run(synthetic_panel(seed=1, n_assets=3, n_sessions=250), _p(n_paths=300, horizon=20), 7, CostAssumptions())
+    assert x.summary == a.summary
+    nos, _ = run_experiment(q, "montecarlo", panel_spec=ps, params={"n_paths": 300, "horizon": 20}, seed=None)
+    assert nos.status == "FAILED" and "seed" in nos.error
+
+
+def test_buy_and_hold_and_rebalancing_match_hand_calculation():
+    R = np.array([[[0.10, -0.05], [0.10, -0.05], [-0.20, 0.10]]])         # one path, 3 sessions, 2 assets
+    w = np.array([0.4, 0.4])                                                 # 20% cash
+    bh, _ = MC.wealth_paths(R, w, _p(initial_value=1000.0), CostAssumptions())
+    assert bh[0, -1] == pytest.approx(400 * 1.1 * 1.1 * 0.8 + 400 * 0.95 * 0.95 * 1.1 + 200)
+    cost = CostAssumptions(spread_bps=100)                                  # 1% of turnover + EGP 2 per traded asset
+    rb, info = MC.wealth_paths(R, w, _p(initial_value=1000.0, rebalance="periodic", rebalance_every=2), cost)
+    h1, h2 = 400 * 1.21, 400 * 0.9025
+    total = h1 + h2 + 200
+    turnover = abs(total * 0.4 - h1) + abs(total * 0.4 - h2)
+    after = total - (2 * 2 + 0.01 * turnover)
+    assert rb[0, 2] == pytest.approx(after)
+    assert rb[0, 3] == pytest.approx(after * 0.4 * 0.8 + after * 0.4 * 1.1 + after * 0.2)
+    assert info["rebalance_costs_mean"] == pytest.approx(4 + 0.01 * turnover)
+    allcash, _ = MC.wealth_paths(R, np.zeros(2), _p(initial_value=1000.0), CostAssumptions(cash_rate_annual=0.252))
+    assert allcash[0, -1] == pytest.approx(1000 * 1.252 ** (3 / 252))
+
+
+def test_var_and_es_match_a_known_normal_distribution():
+    x = np.random.default_rng(0).normal(0.001, 0.02, 400_000)
+    v, e = MC.var_es(x, 0.99)
+    z = sps.norm.ppf(0.99)
+    assert v == pytest.approx(-(0.001 - z * 0.02), rel=0.01)
+    assert e == pytest.approx(-(0.001 - 0.02 * sps.norm.pdf(z) / 0.01), rel=0.01)
+    assert e >= v
+
+
+def test_parametric_scenarios_reproduce_the_estimated_moments_and_t_keeps_the_covariance():
+    panel = synthetic_panel(seed=9, n_assets=3, n_sessions=600, corr=0.5)
+    lr = np.log1p(MC.complete_rows(panel))
+    for method in ("parametric_normal", "parametric_t"):
+        R, gen = MC.scenarios(panel, _p(method=method, n_paths=2000, horizon=50), np.random.default_rng(1))
+        sim = np.log1p(R.reshape(-1, 3))
+        assert np.allclose(sim.mean(axis=0), lr.mean(axis=0), atol=2e-4)
+        assert np.allclose(np.cov(sim, rowvar=False), np.cov(lr, rowvar=False), rtol=0.08)
+        assert "PARAMETRIC ASSUMPTION" in gen["label"]
+    R, _ = MC.scenarios(panel, _p(method="parametric_t", t_df=3.0, n_paths=2000, horizon=50), np.random.default_rng(1))
+    assert sps.kurtosis(np.log1p(R.reshape(-1, 3))[:, 0]) > 1.0               # fatter tails than the normal
+
+
+def test_breaches_stresses_and_labels():
+    panel = synthetic_panel(seed=4, n_assets=4, n_sessions=400, vol_ann=0.5)
+    res = MC.run(panel, _p(n_paths=500, horizon=60, drawdown_threshold=0.1), 3, CostAssumptions())
+    s = res.summary
+    assert 0 < s["breach_drawdown_freq"] <= 1 and s["sim_horizon_es"] >= s["sim_horizon_var"]
+    assert "not real-world probabilities" in s["frequencies_note"] and "not risk-neutral" in s["pricing_note"]
+    st = res.artifacts["stresses"]
+    assert "historical worst window" in set(st["kind"]) and any(k.startswith("parametric") for k in st["kind"])
+    bands = res.artifacts["wealth_bands"]
+    assert (bands["p5"] <= bands["p50"]).all() and (bands["p50"] <= bands["p95"]).all()
+
+
+def test_the_resource_bound_and_custom_weights_are_enforced():
+    panel = synthetic_panel(seed=4, n_assets=4, n_sessions=100)
+    with pytest.raises(ValueError, match="bound"):
+        MC.run(panel, _p(n_paths=50_000, horizon=1260), 1, CostAssumptions())
+    with pytest.raises(ValueError, match="custom_weights"):
+        MC.run(panel, _p(weights="custom", custom_weights=[0.5, 0.5]), 1, CostAssumptions())

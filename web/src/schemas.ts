@@ -453,6 +453,65 @@ export interface MlRunBody {
   examine_holdout: boolean;
 }
 
+// ------------------------------------------------------------------------------------------------ quant workbench
+// /api/v1/quant/*: engines described by their own specs, saved experiments and the one RESEARCH_ONLY run action.
+export const QuantParam = z.object({
+  name: z.string(), kind: z.string(), default: z.unknown().nullish(), help: z.string().default(""),
+  min: z.number().nullish(), max: z.number().nullish(), choices: z.array(z.unknown()).default([]),
+}).passthrough();
+
+export const QuantEngine = z.object({
+  name: z.string(), version: z.string(), title: z.string(), summary: z.string(), panel_kinds: z.array(z.string()),
+  params: z.array(QuantParam), uses_costs: z.boolean(), limitations: z.array(z.string()),
+  capability: z.record(z.string(), z.string()), min_assets: z.number().default(1), available_panels: z.array(z.string()),
+}).passthrough();
+
+export const QuantEngines = z.object({
+  engines: z.array(QuantEngine), available_panels: z.array(z.string()),
+  cost_fields: z.array(z.object({ name: z.string(), default: z.unknown().nullish(), help: z.string().default("") })),
+  capability_columns: z.array(z.string()),
+});
+
+export const QuantExperimentRow = z.object({
+  experiment_id: z.string(), engine: z.string(), origin: z.string(), label: z.string(), status: z.string(),
+  created_at_utc: z.string(), error: z.string().nullish(),
+  summary: z.array(z.object({ key: z.string(), value: z.unknown().nullish() })),
+});
+export const QuantExperimentList = z.object({ experiments: z.array(QuantExperimentRow) });
+
+export const QuantContent = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("table"), columns: z.array(z.string()), rows: z.array(z.array(z.unknown())),
+    rows_total: z.number(), truncated: z.boolean() }),
+  z.object({ kind: z.literal("json"), value: z.unknown().nullish() }),
+]);
+
+export const QuantExperimentDetail = z.object({
+  experiment: z.object({
+    experiment_id: z.string(), engine: z.string(), engine_version: z.string(), origin: z.string(), label: z.string(),
+    status: z.string(), error: z.string().nullish(), seed: z.number().nullish(), created_at_utc: z.string(),
+    summary: z.record(z.string(), z.unknown()), params: z.record(z.string(), z.unknown()),
+    costs: z.record(z.string(), z.unknown()).nullish(), limitations: z.array(z.string()),
+    capability: z.record(z.string(), z.string()),
+  }).passthrough(),
+  contents: z.record(z.string(), QuantContent),
+});
+
+export const QuantCompare = z.object({
+  experiments: z.array(z.object({ experiment_id: z.string(), engine: z.string(), origin: z.string(), label: z.string(),
+    status: z.string() }).passthrough()),
+  same_engine: z.boolean(), same_panel: z.boolean(), metrics: z.record(z.string(), z.record(z.string(), z.unknown())),
+});
+
+export const QuantRunResult = ActionResult.extend({
+  experiment_id: z.string().nullish(), status: z.string().nullish(), new: z.boolean().nullish(), error: z.string().nullish(),
+});
+
+/** The only keys quant-run accepts (the server rejects any other key). */
+export interface QuantRunBody {
+  engine: string; panel: Record<string, unknown>; params: Record<string, unknown>; seed: number | null;
+  costs: Record<string, number> | null; confirm: "RESEARCH_ONLY";
+}
+
 export type TMeta = z.infer<typeof Meta>;
 export type TPlain = z.infer<typeof Plain>;
 export type TReportRef = z.infer<typeof ReportRef>;

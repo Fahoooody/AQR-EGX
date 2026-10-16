@@ -9,8 +9,9 @@ paper lane for an approval whose evidence is a continuous-replay FIXED_CANDIDATE
   occurrence; ``knowledge`` clock): the factor value, the median traded value over ``liq_window`` (close x
   volume where value is missing), the volume on ``s``, the close known at the cutoff, and the universe
   (``identity.master.universe`` LISTED on ``s``).
-* **Eligibility and ranking:** in the universe, finite factor, volume > 0 on ``s``, liquidity >= ``min_adv_egp``;
-  factor descending, ties by security id; the first ``top_k``.
+* **Eligibility and ranking:** in the universe, finite factor, volume > 0 on ``s``, liquidity >= ``min_adv_egp``, and,
+  only when the optional ``min_factor`` is set (time-series momentum/trend), a factor strictly above it (the key is
+  then part of the body; bodies without it are unchanged); factor descending, ties by security id; the first ``top_k``.
 * **Targets:** equal weight ``equity x (1 - cash_buffer) / top_k``, equity marked at the closes known at the cutoff;
   only differences above ``min_trade_frac x equity`` trade; holdings outside the targets are sold in full; sells come
   before buys. One order ID per (decision, security), so the owner fee is charged once per executed order ID.
@@ -95,7 +96,10 @@ def decision_cutoff(s: date) -> datetime:
 
 def definition(expr: dict, params: Mapping[str, Any], execution: Mapping[str, Any], origin: str) -> dict[str, Any]:
     """The canonical body of one execution definition (stored in the evaluation trial and the strategy specification)."""
-    return {"version": DEFINITION_VERSION, "expr": expr, "params": {k: params.get(k) for k in PARAM_KEYS},
+    p = {k: params.get(k) for k in PARAM_KEYS}
+    if params.get("min_factor") is not None:       # optional floor (time-series momentum/trend); absent bodies are unchanged
+        p["min_factor"] = params["min_factor"]
+    return {"version": DEFINITION_VERSION, "expr": expr, "params": p,
             "execution": {k: execution.get(k) for k in EXECUTION_KEYS}, "origin": origin, "universe": UNIVERSE_RULE,
             "sizing": SIZING_RULE, "order_lifetime": LIFETIME_RULE}
 
@@ -148,10 +152,13 @@ def definition_inputs(store, body: Mapping[str, Any], s: date, calendar: Sequenc
 
 
 def rank(inputs: DecisionInputs, params: Mapping[str, Any]) -> list[str]:
-    """Eligible securities ranked by factor (descending, ties by id), the first ``top_k``."""
+    """Eligible securities ranked by factor (descending, ties by id), the first ``top_k``. With the optional
+    ``min_factor`` only a factor strictly above it is eligible (an unfilled slot's target stays in cash)."""
     fac, liq, vol = inputs.factor, inputs.liquidity, inputs.volume
+    floor = params.get("min_factor")
     elig = [sec for sec in fac.index if sec in inputs.universe and np.isfinite(fac[sec]) and pd.notna(vol.get(sec))
-            and vol.get(sec, 0) > 0 and pd.notna(liq.get(sec)) and liq[sec] >= float(params["min_adv_egp"])]
+            and vol.get(sec, 0) > 0 and pd.notna(liq.get(sec)) and liq[sec] >= float(params["min_adv_egp"])
+            and (floor is None or float(fac[sec]) > float(floor))]
     return sorted(elig, key=lambda x: (-float(fac[x]), x))[: int(params["top_k"])]
 
 

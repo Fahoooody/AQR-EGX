@@ -39,6 +39,7 @@ from egxlab import contracts as C
 from egxlab.api import contracts as A
 from egxlab.api import layouts as LAY
 from egxlab.api import status as STATUS
+from egxlab.api.quant_view import Conflict, QuantService
 from egxlab.api.service import NotFound, ReadService, config_identity, home_identity, home_name
 from egxlab.api.staging_view import DEFAULT_CANDIDATE_PACKAGE, StagingService
 from egxlab.config import ROOT, Settings, load_settings
@@ -50,7 +51,7 @@ MAX_BODY = 128_000
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
        "font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 WRITE_ACTIONS = ["record-fill", "record-cash", "record-correction", "approve-strategy", "save-layout", "ml-build-dataset",
-                 "ml-run", "candidate"]
+                 "ml-run", "candidate", "quant-run"]
 CANDIDATE_EFFECT = ("RESEARCH_ONLY: the staged histories feed no report, recommendation, portfolio value, order or "
                     "backtest. Price basis stays UNKNOWN.")
 ML_EFFECT = ("DEMO research record only: it feeds no report, strategy, gate, recommendation or order. Not investment "
@@ -103,6 +104,7 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
     svc = ReadService(settings)
     staging = StagingService(svc, staging_home, bridge_home, collector_root)
     candidate_package = Path(candidate_package) if candidate_package else DEFAULT_CANDIDATE_PACKAGE
+    quant = QuantService(settings, staging_home)
     served_config = config_identity(settings, staging_home, bridge_home, collector_root)
     token = token or secrets.token_urlsafe(32)
     allowed_origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
@@ -114,6 +116,8 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
                 return _ok(fn(request))
             except NotFound as e:
                 return _err(404, "not_found", str(e))
+            except Conflict as e:
+                return _err(409, "conflict", str(e))
             except ValueError as e:
                 return _err(400, "bad_request", str(e))
             except Exception as e:  # noqa: BLE001 - one failing view must not take the application down
@@ -415,6 +419,23 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
             return True, f"Run {spec.run_id} completed ({res.summary.get('folds_evaluated', 0)} folds evaluated)."
         return _ml(go, got)
 
+    # ------------------------------------------------------------- quant workbench (DR-011, separate register)
+    def quant_compare(request: Request) -> Any:
+        return A.Envelope[A.QuantCompare](meta=svc.meta("RESEARCH"), data=quant.compare(
+            [x for x in (request.query_params.get("ids") or "").split(",") if x]))
+
+    def quant_export(request: Request) -> Response:
+        try:
+            body, ctype, name = quant.export(request.path_params["experiment_id"], request.path_params["artifact"])
+        except NotFound as e:
+            return _err(404, "not_found", str(e))
+        except Conflict as e:
+            return _err(409, "conflict", str(e))
+        return Response(body, media_type=ctype, headers={"content-disposition": f'attachment; filename="{name}"'})
+
+    def quant_run(_: Request, p: A.QuantRunIn) -> Any:
+        return A.Envelope[A.QuantRunResult](meta=svc.meta("RESEARCH"), data=quant.run(p))
+
     # --------------------------------------------------------------- price-candidate histories (research only)
     def candidate_action(_: Request, p: A.CandidateActionIn) -> Any:
         """The owner's CLI steps (import, application raw check, reconciliation) on the SEPARATE review home, under its
@@ -512,6 +533,15 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         R("/api/v1/ml/runs/{run_id}", read(ml_run_detail)),
         R("/api/v1/actions/ml-build-dataset", write(A.MLDatasetIn, ml_build_dataset), methods=["POST"]),
         R("/api/v1/actions/ml-run", write(A.MLRunIn, ml_run), methods=["POST"]),
+        R("/api/v1/quant/engines", read(lambda r: A.Envelope[A.QuantEngines](meta=svc.meta("RESEARCH"), data=quant.engines()))),
+        R("/api/v1/quant/experiments",
+          read(lambda r: A.Envelope[A.QuantExperimentList](meta=svc.meta("RESEARCH"), data=quant.experiments()))),
+        R("/api/v1/quant/experiments/{experiment_id}",
+          read(lambda r: A.Envelope[A.QuantExperimentDetail](meta=svc.meta("RESEARCH"),
+                                                              data=quant.detail(r.path_params["experiment_id"])))),
+        R("/api/v1/quant/experiments/{experiment_id}/export/{artifact}", quant_export),
+        R("/api/v1/quant/compare", read(quant_compare)),
+        R("/api/v1/actions/quant-run", write(A.QuantRunIn, quant_run), methods=["POST"]),
         R("/api/v1/actions/candidate", write(A.CandidateActionIn, candidate_action), methods=["POST"]),
         R("/api/{rest:path}", lambda r: _err(404, "not_found", "No such API endpoint."), methods=["GET", "POST", "PUT", "DELETE"]),
     ]

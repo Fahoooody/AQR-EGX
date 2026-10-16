@@ -414,6 +414,51 @@ class MLRunDetail(Model):
     limitations: list[str]
 
 
+# ------------------------------------------------------------------------------------- quant workbench (DR-011)
+class QuantRunIn(Model):
+    """Run one registered quant engine. The engine, panel and parameters are validated against the engine's own spec
+    on the server; ``confirm`` must be the literal RESEARCH_ONLY."""
+    engine: str = Field(min_length=1, max_length=40)
+    panel: dict[str, Any] = Field(default_factory=dict)
+    params: dict[str, Any] = Field(default_factory=dict)
+    seed: StrictInt | None = None
+    costs: dict[str, Any] | None = None
+    confirm: Literal["RESEARCH_ONLY"]
+
+
+class QuantRunResult(Model):
+    ok: bool
+    message: str
+    effect: str
+    experiment_id: str | None = None
+    status: str | None = None
+    new: bool | None = None
+    error: str | None = None
+
+
+class QuantEngines(Model):
+    engines: list[dict[str, Any]]             # EngineSpec.describe() plus each engine's available_panels
+    available_panels: list[str]
+    cost_fields: list[dict[str, Any]]
+    capability_columns: list[str]
+
+
+class QuantExperimentList(Model):
+    experiments: list[dict[str, Any]]
+
+
+class QuantExperimentDetail(Model):
+    experiment: dict[str, Any]                # the stored record
+    contents: dict[str, dict[str, Any]]       # artifact name -> table (columns, rows, truncated) or json (value)
+
+
+class QuantCompare(Model):
+    experiments: list[dict[str, Any]]
+    same_engine: bool
+    same_panel: bool
+    metrics: dict[str, dict[str, Any]]
+
+
 # ----------------------------------------------------------------------------------------------- research
 class GateRow(Model):
     name: str

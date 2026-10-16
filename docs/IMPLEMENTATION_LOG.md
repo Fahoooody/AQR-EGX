@@ -2267,3 +2267,23 @@ first by a failing regression test):
 Checks: candidate/adapter/integration/API tests 117 passed; store, attempt, lock and ledger invariants 164 passed,
 3 POSIX skips. INFO items (orphan blob on a failed batch, per-handle transaction depth, one-sided sessions not
 reported by reconciliation) are recorded in the review and left as is.
+
+## 2026-10-16 — quant platform: contracts, momentum, pairs, Monte Carlo, workbench UI (lead: `claude-opus-5-5`)
+Design: `docs/decisions/DR-011-quant-platform.md` (one panel/cost/result contract; engine registry; capability matrix).
+- `quant/{panel,costs,experiments,workbench}.py`; engines `momentum` (drives the existing research runner: replay,
+  trial register, walk-forward, holdout guard, DSR, equal-weight benchmark through the same replay; signal study for
+  staged data), `pairs` (training-only Engle-Granger screening and OLS hedge, z-score rules, two-leg accounting with
+  next-session fills and failed-fill retries, HYPOTHETICAL borrow required), `montecarlo` (gap-respecting block
+  bootstrap or labelled parametric normal/t, rebalancing with costs, bands, drawdowns, breaches, VaR/ES, stresses,
+  dependence checks, resource bound).
+- Shared change: optional `min_factor` floor in `execution.definition` (bodies without it unchanged); `runner._Run`
+  also carries the replay's events and equity for display.
+- Bugs found by the tests and fixed: zero-trade momentum runs crashed building the drag series; generated replay data
+  needs the `available` clock (labelled retrospective). Test design corrections: 30 holdout sessions give 29 returns;
+  Engle-Granger needs a longer synthetic window for power.
+- UI/API worker: requested `sonnet` (general-purpose agent with the egx-implementer rules); 215,893 tokens, 33 tool
+  calls. Lead re-ran: Python 104 passed (API + quant), web terminal 52 passed, typecheck and build clean. Browser:
+  scratch demo home, Quant workbench panel, momentum replay on DEMO data recorded SUCCEEDED (62 trades, fees EGP 124),
+  CSV export verified.
+- Dependencies installed (additions only): statsmodels 0.15.0, arch 8.0.0, PyPortfolioOpt 1.6.0, cvxpy 1.9.3,
+  QuantLib 1.44, lightgbm 4.7.0; the formerly skipped arch test now passes (9/9). NOT VALIDATED; no investment claim.
