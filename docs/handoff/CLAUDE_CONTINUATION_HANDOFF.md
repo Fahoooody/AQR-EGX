@@ -103,9 +103,10 @@ its missing evidence, possible source and next action; all next actions are owne
   `calendar-confirm` accepts only LIVE evidence and rewrites the shared calendar. Record:
   `docs/evidence/quant_platform_2026-10-16/review_comi_infi_evidence/REVIEW.md`.
 
+**Live fetch (owner-authorised, 2026-10-17 17:55 UTC): refused.** One `rules verify-public --live` run of the check `cal-egx-trading-calendar-2026` only (new archive folder `data/verification/rule_evidence_live_20261017/`) was BLOCKED: EGX's server dropped the robots.txt request (robots_unavailable), so the page was not requested and nothing was archived. Stopped as instructed.
+
 **Owner decision needed (the only blocker to the next step):** how EGX's 8 Oct notice or 2026 calendar may enter as
-primary evidence. Either (a) authorise one live `rules verify-public --live` fetch, which may be refused by EGX, or
-(b) approve a separately reviewed owner-capture route, never labelled LIVE. Either path rewrites the shared calendar.
+primary evidence. Option (a), one live fetch, was tried and refused; what remains is (b) approve a separately reviewed owner-capture route, never labelled LIVE. Either path rewrites the shared calendar.
 
 **Recommended next milestone** (after that decision): a new home re-imports the current collector state with the
 confirmed calendar, and the matrix decides research eligibility. Then a small reviewed change carries the identical

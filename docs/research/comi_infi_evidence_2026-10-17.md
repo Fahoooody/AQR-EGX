@@ -197,3 +197,17 @@ unmet. Nothing found contradicts continuity.
 - **Separate and not started:** the candidate series' missing basis status. A small reviewed code change could carry
   over the identical collector series' **event drop-test results** only. The 13 Oct collector history itself carries
   COLLECTOR_QUARANTINE and QUALITY_STATE_UNRECOGNISED (finding F3), which must not be carried over.
+
+## Authorised live fetch (owner, 2026-10-17): refused
+The owner authorised one live `egxlab rules verify-public --live` fetch of EGX's 8 Oct notice or 2026 trading calendar.
+- **Scope.** It was run with a one-check file containing only the existing check `cal-egx-trading-calendar-2026`
+  (https://www.egx.com.eg/en/Trading_Calendar.aspx).
+- **Archive.** It wrote to a NEW folder, `data/verification/rule_evidence_live_20261017/`, so the 6 Oct record in
+  `data/verification/rule_evidence/` was not overwritten.
+- **Time.** 2026-10-17 17:55:53 to 17:55:58 UTC.
+- **Result.** `BLOCKED`: "RobotsDisallowed: robots_unavailable: RemoteProtocolError: Server disconnected without
+  sending a response". The transport honours robots.txt, and EGX's server dropped the robots.txt request, so the
+  calendar page itself was never requested. Nothing was archived (no sha256), and no calendar row or record changed.
+  The 6 Oct 2026 attempt had failed the same way.
+- **Per the owner's instruction, work stops here.** The remaining route to primary calendar evidence is a separately
+  reviewed owner-capture route (never labelled LIVE), which needs the owner's decision.
