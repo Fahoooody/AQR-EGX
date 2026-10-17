@@ -185,3 +185,18 @@ def test_c4_the_short_position_ee_matches_its_closed_form_over_the_profile():
     _, tab = D.fx_exposure(**{**FX, "long": False})
     z = (tab["ee"] - tab["ee_analytic"]) / tab["ee_stderr"].where(tab["ee_stderr"] > 0)
     assert z.dropna().abs().max() < 4.5 and (tab["ee_analytic"].iloc[1:] > 0).all()
+
+
+# ------------------------------------------------------------------------------------------------- D7 (2026-10-17)
+@pytest.mark.parametrize("seed", [-1, True, 2 ** 63, 1.5])
+def test_d7_an_invalid_seed_is_refused_before_anything_is_recorded(tmp_path, seed):
+    q = QuantHome(tmp_path / "q")
+    fx = {"instrument": "fx_forward_exposure", "n_paths": 200, "time_steps": 2}
+    with pytest.raises(ValueError, match="seed must be a whole number"):
+        run_experiment(q, "derivatives_lab", panel_spec={"kind": "none"}, params=fx, seed=seed)
+    with pytest.raises(ValueError, match="seed must be a whole number"):
+        run_experiment(q, "montecarlo", panel_spec={"kind": "synthetic", "seed": seed, "n_assets": 3, "n_sessions": 120},
+                       params={}, seed=1)
+    assert q.list() == []
+    ok, _ = run_experiment(q, "derivatives_lab", panel_spec={"kind": "none"}, params=fx, seed=0)
+    assert ok.status == "SUCCEEDED", ok.error                                      # 0 is a valid seed

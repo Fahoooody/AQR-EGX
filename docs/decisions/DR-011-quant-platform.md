@@ -88,3 +88,20 @@ pandas 2.3.3); licences BSD-3, NCSA, MIT, Apache-2.0. Installing them changed no
 ## Consequences
 Every number an engine shows carries its origin label, its limitations and its capability statuses. No engine places an
 order, values a portfolio for the report, approves a strategy or clears an admission gate.
+
+## Scope of the derivatives restriction (owner, 2026-10-17; settles review finding D9 of 55b7a5f)
+Owner's wording: "The derivatives restriction applies to trade proposals and execution; theoretical pricing, Greeks,
+simulations and research are permitted, without implying instrument availability or trading approval."
+So `docs/WORKER_RULES.md` rule 7 ("No shorting, leverage or derivatives") governs what the lab may propose or execute
+(proposals, approvals, the paper lane, the ledger). The `options`, `fixed_income` and `derivatives_lab` engines and
+the hypothetical pair shorts are research tools on stated inputs: they carry the HYPOTHETICAL label, never produce a
+proposal, order or ledger entry, and do not claim that any listed EGX derivative, option chain, borrow facility or
+executable price exists.
+
+## Review of 55b7a5f and repairs (2026-10-17)
+Independent Opus review (`docs/evidence/quant_platform_2026-10-16/review_55b7a5f/REVIEW.md`): 0 HIGH, 1 MEDIUM, 3 LOW,
+5 INFO, repaired in `51b6512` (D1 flat zero rate beyond the last curve node, D2 expiry-independent SVI checks, D3 zero
+year fraction refused, D4 numeric choices normalised, D5/D6 conventions stated). D7: every workbench seed (the
+experiment's and a synthetic panel's) must be a whole number in [0, 2^63 - 1]; a negative, boolean, fractional or
+oversized seed is refused with a validation error before anything is recorded (`workbench.check_seed`). D9: the scope
+section above. The derivatives lab row of the matrix now has 53 + 24 tests (`test_quant_review_55b7a5f.py`).

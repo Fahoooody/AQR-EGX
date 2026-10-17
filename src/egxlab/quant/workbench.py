@@ -169,6 +169,18 @@ def implementation(engine: str) -> dict[str, Any]:
     return out
 
 
+MAX_SEED = 2 ** 63 - 1                              # numpy and QuantLib take any non-negative seed; SQLite holds 64 bits
+
+
+def check_seed(seed: Any, name: str = "seed") -> int | None:
+    """A random seed is None (where the engine allows it) or a whole number in [0, 2^63 - 1]; booleans are refused."""
+    if seed is None:
+        return None
+    if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed <= MAX_SEED:
+        raise ValueError(f"{name} must be a whole number from 0 to {MAX_SEED}, got {seed!r}")
+    return seed
+
+
 def build_panel(spec: dict[str, Any], *, demo_store: Any = None, staging_store: Any = None,
                 now: datetime | None = None) -> P.ResearchPanel | None:
     kind = spec.get("kind", "none")
@@ -185,6 +197,7 @@ def build_panel(spec: dict[str, Any], *, demo_store: Any = None, staging_store: 
             kw["start"] = date.fromisoformat(str(spec["start"]))
         if "seed" not in kw:
             raise ValueError("a synthetic panel needs a seed")
+        check_seed(kw["seed"], "the synthetic panel seed")
         if not 1 <= int(kw.get("n_assets", 8)) <= 60 or not 3 <= int(kw.get("n_sessions", 500)) <= 5000:
             raise ValueError("synthetic panel size out of range (1-60 assets, 3-5000 sessions)")
         return P.synthetic_panel(**kw)
@@ -215,6 +228,7 @@ def run_experiment(qhome: QuantHome, engine: str, *, panel_spec: dict[str, Any],
     if kind not in spec.panel_kinds:
         raise ValueError(f"{engine} accepts panels {list(spec.panel_kinds)}, not {kind!r}")
     p = validate_params(spec, params)
+    seed = check_seed(seed)
     cost = CostAssumptions.from_params(costs or {}) if spec.uses_costs else None
     impl = implementation(engine)
     version = f"{spec.version}+{impl['source_sha256'][:12]}"
