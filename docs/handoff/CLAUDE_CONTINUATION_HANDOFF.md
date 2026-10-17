@@ -35,8 +35,14 @@ validated. Experiments are reproducible records in `<home>/quant_workbench` (dem
   saved artifact). Example: `quant run --engine montecarlo --panel '{"kind":"demo"}' --params '{"n_paths":500}' --seed 1`.
 
 **Reviews.** `336719b`: 1 HIGH, 2 LOW, repaired in `83e9f70`. `ac3f16f`: 6 MEDIUM, 4 LOW, repaired in `6efed4a`. `6efed4a`:
-3 MEDIUM, 4 LOW, repaired in `1e4c9e7`. Full suite on `6efed4a`: 1728 passed, 4 skipped. `derivatives_lab` (`55b7a5f`,
-theoretical, hypothetical inputs) has its own 53 tests but no independent review yet.
+3 MEDIUM, 4 LOW, repaired in `1e4c9e7`. `55b7a5f` (`derivatives_lab`, theoretical, hypothetical inputs; reviewed
+2026-10-17): 1 MEDIUM, 3 LOW, 5 INFO, 17 of 32 mutants surviving the 53 tests. Repaired, each reproduced first
+(`tests/unit/test_quant_review_55b7a5f.py`): D1 stated curve flat in the zero rate beyond its last node; D2 the
+expiry-dependent "4/T" SVI bound removed (Lee's `<= 2` stays); D3 zero year fraction refused; D4 numeric choices
+normalised and bools refused (shared `ParamSpec.check`); D5/D6 exercise, compounding, swap-rate, exposure and CDS
+conventions stated in results. The 16 applicable surviving mutants are now killed. Reported only: D7 seed handling,
+D9 WORKER_RULES rule 7 vs DR-011 scope (owner). Record: `docs/evidence/quant_platform_2026-10-16/review_55b7a5f/REVIEW.md`.
+**Full Python suite on the final state (`26dc9c7` + these fixes): 1810 passed, 4 skipped, 0 failed** (25 min 34 s).
 
 **Open items.** (1) The v11 DATE_CONFLICT (collection adapter) decides whether COMI/INFI research is possible in the
 newest home. (2) Restricted historical runs of the engines need SUITABLE_LIMITED staged series. (3) Owner decisions:

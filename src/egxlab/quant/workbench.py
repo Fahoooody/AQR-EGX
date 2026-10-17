@@ -52,9 +52,11 @@ class ParamSpec:
         elif self.kind == "bool":
             if not isinstance(v, bool):
                 raise ValueError(f"{self.name} must be true or false")
-        elif self.kind == "choice":
-            if v not in self.choices:
+        elif self.kind == "choice":                 # the listed choice itself: 2.0 -> 2; True is not 1
+            hit = [c for c in self.choices if c == v and isinstance(c, bool) == isinstance(v, bool)]
+            if not hit:
                 raise ValueError(f"{self.name} must be one of {list(self.choices)}")
+            v = hit[0]
         elif self.kind == "str":
             if not isinstance(v, str) or len(v) > 200:
                 raise ValueError(f"{self.name} must be a short text")

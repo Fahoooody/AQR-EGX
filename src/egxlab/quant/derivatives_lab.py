@@ -119,8 +119,9 @@ SPEC = EngineSpec(
         "No listed instruments and no executable prices are implied; no EGX derivative, curve or FX forward is claimed to "
         "exist. Institutional XVA, reinforcement-learning and high-frequency tooling are out of scope.",
         "Conventions: NullCalendar (calendar days; EGX holidays are not used), day counts as chosen, valuation date as "
-        "stated. Barrier monitoring is continuous; rates are flat or a stated linear-on-zero-rates curve; the swap is "
-        "single-curve (no OIS/basis), spot-starting, with no past fixings.",
+        "stated. Barrier, Asian and digital options are European. Barrier monitoring is continuous; rates are flat or a "
+        "stated linear-on-zero-rates curve (flat zero rate beyond the last node); the swap is single-curve (no "
+        "OIS/basis), spot-starting, with no past fixings.",
         "Exposure is Monte Carlo under the risk-neutral GBM drift with flat volatility; there is no collateral, netting, "
         "close-out, wrong-way risk, funding or CVA. Monte Carlo results carry sampling error (reported).",
     ),
@@ -174,6 +175,8 @@ def _check_market(m: Market, kind: str, strike: float) -> None:
         raise ValueError("strike must be positive")
     if m.expiry <= m.valuation:
         raise ValueError("expiry must be after the valuation date")
+    if O.year_fraction(m) <= 0:
+        raise ValueError(f"the expiry has zero length under the {m.day_count} day count")
 
 
 def _opt_type(kind: str) -> int:
@@ -214,9 +217,10 @@ class Svi:
 
 
 def svi_check(svi: Svi, expiry_years: float, k_range: float, n: int) -> dict[str, Any]:
-    """Static-arbitrage checks of a given smile: butterfly g(k) >= 0 on the grid, the global minimum total variance > 0,
-    the bound ``b(1+|rho|) <= 4/T`` (as specified for this lab) and Lee's moment-formula wing bound ``b(1+|rho|) <= 2``
-    on the total-variance slope. Calendar-spread arbitrage needs several expiries and is not checked."""
+    """Static-arbitrage checks of a given smile: butterfly g(k) >= 0 on the grid, the global minimum total variance > 0
+    and Lee's moment-formula wing bound ``b(1+|rho|) <= 2`` on the total-variance slope. (Gatheral's ``b(1+|rho|) <= 4/T``
+    is for SVI in implied variance; in total variance it reads ``<= 4``, which Lee's bound already implies, so the checks
+    do not depend on the expiry.) Calendar-spread arbitrage needs several expiries and is not checked."""
     if not (expiry_years > 0 and k_range > 0 and n >= 3):
         raise ValueError("expiry_years and k_range must be positive and n at least 3")
     k = np.linspace(-k_range, k_range, n)
@@ -229,11 +233,9 @@ def svi_check(svi: Svi, expiry_years: float, k_range: float, n: int) -> dict[str
            "n_negative_g": int(neg.sum()),
            "negative_g_k_min": float(k[neg].min()) if neg.any() else None,
            "negative_g_k_max": float(k[neg].max()) if neg.any() else None,
-           "lee_b_1_plus_abs_rho": lee, "lee_4_over_T": 4.0 / expiry_years, "lee_4_over_T_ok": bool(lee <= 4.0 / expiry_years),
-           "lee_slope_ok": bool(lee <= 2.0), "min_total_variance": float(svi.min_total_variance),
+           "lee_b_1_plus_abs_rho": lee, "lee_slope_ok": bool(lee <= 2.0), "min_total_variance": float(svi.min_total_variance),
            "variance_positive": bool(svi.min_total_variance > 0)}
-    out["arbitrage_free_checks_pass"] = bool(out["butterfly_ok"] and out["lee_4_over_T_ok"] and out["lee_slope_ok"]
-                                             and out["variance_positive"])
+    out["arbitrage_free_checks_pass"] = bool(out["butterfly_ok"] and out["lee_slope_ok"] and out["variance_positive"])
     return out
 
 
@@ -322,8 +324,9 @@ def digital_metrics(m: Market, kind: str, strike: float, cash: float) -> dict[st
 def make_curve(valuation: date, *, flat_rate: float | None = None, tenors: list[float] | None = None,
                zero_rates: list[float] | None = None, shift: float = 0.0) -> ql.YieldTermStructure:
     """Continuously-compounded Act/365 zero curve at ``valuation``: one flat rate, or stated nodes with linear
-    interpolation on zero rates (flat before the first node, flat beyond the last), the conventions of
-    ``fixed_income.curve_table``. ``shift`` is added to every zero rate."""
+    interpolation on zero rates (flat before the first node), the conventions of ``fixed_income.curve_table``. Beyond the
+    last node the zero rate stays flat: a node with the last rate is added 100 years further, because QuantLib would
+    otherwise extrapolate the last instantaneous forward. ``shift`` is added to every zero rate."""
     if (flat_rate is None) == (tenors is None):
         raise ValueError("curve: give either flat_rate or curve_tenors with curve_zero_rates, not both or neither")
     v, dc = _qd(valuation), ql.Actual365Fixed()
@@ -335,7 +338,8 @@ def make_curve(valuation: date, *, flat_rate: float | None = None, tenors: list[
     if days[0] < 1 or any(b <= a for a, b in zip(days, days[1:])):
         raise ValueError("curve_tenors must be strictly increasing and map to distinct positive days (round(years x 365))")
     rates = [float(r) + shift for r in zero_rates]
-    zc = ql.ZeroCurve([v] + [v + d for d in days], [rates[0]] + rates, dc, ql.NullCalendar(), ql.Linear(), ql.Continuous)
+    zc = ql.ZeroCurve([v] + [v + d for d in days] + [v + days[-1] + 100 * 365], [rates[0]] + rates + [rates[-1]], dc,
+                      ql.NullCalendar(), ql.Linear(), ql.Continuous)
     zc.enableExtrapolation()
     return zc
 
@@ -387,7 +391,8 @@ def swap_metrics(valuation: date, *, notional: float, fixed_rate: float, payer: 
            "floating_leg_pv": float(flt["pv"].sum()), "notional": notional, "swap_type": "payer" if payer else "receiver",
            "tenor_years": tenor_years,
            "curve": (f"flat zero rate {flat_rate:g} (continuous, Act/365)" if flat_rate is not None else
-                     f"stated zero curve, {len(curve_tenors)} nodes (continuous, Act/365, linear on zero rates)")}
+                     f"stated zero curve, {len(curve_tenors)} nodes (continuous, Act/365, linear on zero rates, "
+                     "flat zero rate beyond the last node)")}
     return res, fixed, flt
 
 
@@ -500,7 +505,7 @@ def _units(instrument: str, base: str = "", quote: str = "") -> dict[str, Any]:
                 "total_variance": "w(k) = a + b(rho(k - m) + sqrt((k - m)^2 + sigma^2)); implied variance x expiry (dimensionless)",
                 "implied_vol": "sqrt(w / expiry_years), annualised decimal", "butterfly_g": "Gatheral's g(k); the density is "
                 "g / (K sqrt(2 pi w)) exp(-d2^2 / 2), so g < 0 means negative risk-neutral density (butterfly arbitrage)",
-                "lee_4_over_T": "b(1 + |rho|) <= 4 / expiry_years", "lee_slope_ok": "b(1 + |rho|) <= 2 (Lee moment formula)",
+                "lee_slope_ok": "b(1 + |rho|) <= 2 (Lee moment formula on the total-variance wings; independent of expiry)",
                 "fit": "parameters are inputs; nothing is fitted"}
     if instrument == "barrier":
         return {"price": "currency per option (one unit of underlying), continuous barrier monitoring",
@@ -564,7 +569,8 @@ def run(panel: None, p: dict[str, Any], seed: int | None, cost: None) -> EngineR
                expiry=val + timedelta(days=p["maturity_days"]), day_count=p["day_count"])
     market = {"option_type": p["option_type"], "spot": m.spot, "strike": p["strike"], "vol": m.vol, "rate": m.rate,
               "dividend_yield": m.dividend_yield, "expiry_date": m.expiry.isoformat(), "maturity_days": p["maturity_days"],
-              "day_count": m.day_count, "year_fraction": O.year_fraction(m)}
+              "day_count": m.day_count, "year_fraction": O.year_fraction(m), "exercise": "european",
+              "rate_convention": "rate and dividend_yield are continuously compounded annual decimals"}
     if kind == "barrier":
         return _run_barrier(p, m, {**common, **market})
     if kind == "asian":
@@ -586,7 +592,7 @@ def _run_svi(p: dict[str, Any], common: dict[str, Any]) -> EngineResult:
                                    if svi.total_variance(0.0) > 0 else None),
                "fit_note": "parameters are stated inputs; no fitting and no calibration to quotes",
                "checks_note": ("butterfly checked on the grid only; calendar-spread arbitrage needs several expiries and "
-                               "is not checked; the 4/T and Lee slope bounds are reported separately")}
+                               "is not checked; the Lee slope bound is reported separately")}
     return EngineResult(summary, {"smile": tab, "units": _units("svi_smile")})
 
 
@@ -655,6 +661,7 @@ def _run_swap(p: dict[str, Any], val: date, common: dict[str, Any]) -> EngineRes
     summary = {**common, **res, "fixed_frequency": p["fixed_frequency"], "float_frequency": p["float_frequency"],
                "fixed_day_count": p["fixed_day_count"], "float_day_count": p["float_day_count"],
                "curve_note": "single curve for forecasting and discounting; spot-starting; no past fixings; zero spread",
+               "fair_rate_convention": "simple annual rate accrued on the fixed-leg day count and frequency",
                "units_note": "currency; DV01 per +1bp parallel zero-rate move; annuity_pv01 per 1bp of fixed rate"}
     return EngineResult(summary, {"fixed_leg": fixed, "floating_leg": flt, "units": _units("interest_rate_swap")})
 
@@ -666,6 +673,10 @@ def _run_credit(p: dict[str, Any], val: date, common: dict[str, Any]) -> EngineR
     summary = {**common, **res, "cds_engine": "MidPointCdsEngine on a flat hazard rate and a flat risk-free rate",
                "cds_schedule": f"regular schedule from valuation_date, {p['cds_frequency']} per year, Act/360 (not IMM dates)",
                "zcb_recovery_convention": "recovery of face at maturity: price = DF x (R + (1 - R) x survival)",
+               "cds_conventions": ("premium on Act/360 with accrued premium paid on default; protection and accrual at "
+                                   "mid-period (MidPoint); hazard and the triangle are per Act/365 year, so "
+                                   "cds_par_spread_over_triangle includes the 365/360 factor; the CDS pays recovery at "
+                                   "default, unlike the zero-coupon bond"),
                "units_note": "prices per 1 face; spreads decimals per year; survival Act/365"}
     return EngineResult(summary, {"credit_curve": tab, "units": _units("credit_default")})
 
@@ -687,6 +698,7 @@ def _run_fx(p: dict[str, Any], val: date, seed: int | None, common: dict[str, An
     summary = {**common, **summary, "pair": f"{base}/{quote}", "quote_direction": f"{quote} per 1 {base}",
                "base_rate": p["base_rate"], "quote_rate": p["quote_rate"], "vol": p["vol"],
                "strike_basis": "at-the-money forward" if p["fx_strike"] <= 0 else "stated",
+               "exposure_convention": f"EE, ENE and PFE are undiscounted time-t values in {quote} at each exposure date",
                "measure_note": ("exposure under the risk-neutral GBM drift (quote rate - base rate) with flat volatility; "
                                 "no collateral, netting, close-out, wrong-way risk, funding or CVA; sampling error is reported"),
                "units_note": f"exposures in {quote}; time in years (Act/365); see the units artifact"}

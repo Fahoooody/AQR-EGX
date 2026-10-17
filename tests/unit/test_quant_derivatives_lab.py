@@ -93,7 +93,7 @@ def test_the_butterfly_density_matches_the_second_derivative_of_the_call_price()
 def test_check_passes_a_well_behaved_smile_and_reports_where_the_butterfly_fails():
     ok = D.svi_check(GOOD, expiry_years=1.0, k_range=1.0, n=401)
     assert ok["butterfly_ok"] and ok["min_g"] > 0 and ok["n_negative_g"] == 0 and ok["negative_g_k_min"] is None
-    assert ok["lee_4_over_T_ok"] and ok["lee_slope_ok"] and ok["variance_positive"] and ok["arbitrage_free_checks_pass"]
+    assert ok["lee_slope_ok"] and ok["variance_positive"] and ok["arbitrage_free_checks_pass"]
     bad = D.svi_check(GATHERAL, expiry_years=1.0, k_range=1.0, n=401)
     assert not bad["butterfly_ok"] and bad["min_g"] < 0 and bad["n_negative_g"] > 0
     assert bad["negative_g_k_min"] == pytest.approx(0.645, abs=0.01) and bad["negative_g_k_max"] == pytest.approx(1.0)
@@ -103,11 +103,10 @@ def test_check_passes_a_well_behaved_smile_and_reports_where_the_butterfly_fails
 def test_the_wing_slope_bounds_are_reported_separately():
     steep = D.Svi(a=0.01, b=3.0, rho=0.5, m=0.0, sigma=0.2)                       # b(1+|rho|) = 4.5
     r = D.svi_check(steep, expiry_years=1.0, k_range=0.5, n=51)
-    assert r["lee_b_1_plus_abs_rho"] == pytest.approx(4.5) and not r["lee_4_over_T_ok"] and not r["lee_slope_ok"]
+    assert r["lee_b_1_plus_abs_rho"] == pytest.approx(4.5) and not r["lee_slope_ok"]
     assert not r["arbitrage_free_checks_pass"]
-    mild = D.Svi(a=0.01, b=0.5, rho=0.5, m=0.0, sigma=0.2)                        # 0.75 < 2 and < 4/T for T = 4? 4/T = 1
-    assert D.svi_check(mild, 4.0, 0.5, 51)["lee_4_over_T_ok"]
-    assert not D.svi_check(D.Svi(a=0.01, b=0.5, rho=0.5, m=0.0, sigma=0.2), 8.0, 0.5, 51)["lee_4_over_T_ok"]   # 0.75 > 0.5
+    mild = D.Svi(a=0.01, b=0.5, rho=0.5, m=0.0, sigma=0.2)                        # 0.75 < 2 at every expiry (review D2)
+    assert D.svi_check(mild, 4.0, 0.5, 51)["lee_slope_ok"] and D.svi_check(mild, 8.0, 0.5, 51)["lee_slope_ok"]
     neg = D.Svi(a=-0.5, b=0.1, rho=0.0, m=0.0, sigma=0.1)
     assert not D.svi_check(neg, 1.0, 0.5, 51)["variance_positive"]
 
