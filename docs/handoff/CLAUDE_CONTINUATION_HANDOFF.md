@@ -116,7 +116,7 @@ primary evidence. Option (a), one live fetch, was tried and refused; what remain
   - No explicit notice was found for any of them; these are absence in price data only.
 - **(3) A proposed, separately reviewed calendar-refresh milestone.** Holidays need explicit EGX notices. Absence of bars never confirms a holiday. Positive-volume trading may evidence a session if the DR allows it. No row is changed.
 
-**Owner decision needed now:** DR-012 (owner-captured EGX notices), and whether VERIFIED_OWNER_CAPTURE counts for admission or only for research.
+**DR-012 drafted (PROPOSED, not implemented):** `docs/decisions/DR-012-owner-captured-evidence.md`. It covers owner-captured EGX pages labelled OWNER_CAPTURE (never LIVE); `VERIFIED_OWNER_CAPTURE` changes a row's kind for research while `calendar_status` keeps admission blocked; and an append-only archive in git-ignored `data/`. Every other gate is unchanged. **Owner decision needed:** approve, amend or reject DR-012 (section 8 lists the questions). Implementation only after approval, with an independent review.
 
 **Recommended next milestone** (after that decision): a new home re-imports the current collector state with the
 confirmed calendar, and the matrix decides research eligibility. Then a small reviewed change carries the identical
