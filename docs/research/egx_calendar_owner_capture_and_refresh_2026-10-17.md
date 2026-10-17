@@ -288,3 +288,25 @@ owner capture under DR-012) can then raise individual rows to VERIFIED or VERIFI
 What holds, per the review: keeping the corrected rows UNVERIFIED is honest and weakens no gate (admission at
 `core.py:428` and `prospective.py:208` both need VERIFIED; the matrix's research rules do not read the calendar). The
 gap-mask effect is confirmed at `quant/panel.py:111` and `:294`, and the "no schema change" conclusion holds.
+
+## 6. Applied (owner-approved, 2026-10-18)
+The section 5 diff is applied to `config/egx_calendar.csv` in one commit. Every touched row is UNVERIFIED with an empty
+`primary_source`.
+- **Rows.** Holidays added: 7 May, 31 May, 18 Jun, 2 Jul and 27 Aug. 8 Oct changed from uncertain to holiday. Removed:
+  17 Jun, 30 Jun and 26 Aug, and the 6 Oct uncertain row.
+- **Calendar status.** UNVERIFIED (was CONFLICT). Admission and ABSTAIN stay blocked.
+- **Evidence.** The captures were copied unchanged into `data/verification/calendar_research_20261017/` (36 files,
+  `MANIFEST.json`, git-ignored) before any hash was cited.
+- **Wording.** Government pages are cited as the Cairo Governorate portal relaying a named outlet, not as decree text
+  (review F1).
+- **Tests.**
+  - Five tests that pinned the old shipped calendar now keep their behaviour on tmp calendars with uncertain rows.
+  - `tests/unit/test_calendar_correction_2026.py` pins the complete holiday set, the sessions, `next_session`, the
+    7-Oct label rule, gaps, the split span and blocked admission.
+- **Review.** `egx-reviewer` (opus) found no HIGH or MEDIUM; its LOW items are fixed or recorded. Record:
+  `docs/evidence/quant_platform_2026-10-16/review_calendar_correction/REVIEW.md`.
+- **Checks.** The full suite passes: 1942 passed, 4 skipped.
+- **Follow-ups (owner approval needed):**
+  - the 6/8 Oct note in `config/market_rules_checks.json:70`;
+  - the coverage row's "Aggregator list" note.
+- **Existing homes are unchanged.** The 49 DATE_CONFLICTs clear only in a new home imported under this calendar.

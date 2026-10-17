@@ -13,6 +13,7 @@ import csv
 import hashlib
 import importlib.util
 import json
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
@@ -92,7 +93,7 @@ def _rec(write: str | None, **values) -> dict:
             "closePrice": 10, "openPrice": 10, "prevClose": 10, "high": 10, "low": 10, "volume": 1000, "value": 10000, "trades": 12, **values}
 
 
-def test_evening_snapshot_with_chained_prices_and_new_activity_is_fresh_activity_evidence(tmp_path: Path):
+def test_evening_snapshot_with_chained_prices_and_new_activity_is_fresh_activity_evidence(tmp_path: Path, monkeypatch):
     evening = [_item(A, "2026-10-05", "202610061535", "10.5", "10.8", 55, 1500), _item(B, "2026-10-05", "202610061535", "19", "19.4", 8, 200),
                _item(C, "2026-10-05", "202610061535", "5", "5", 0, 0)]
     r = _compare(tmp_path, evening)
@@ -102,9 +103,15 @@ def test_evening_snapshot_with_chained_prices_and_new_activity_is_fresh_activity
     assert r["verdict"] == "FRESH_ACTIVITY_OBSERVED" and r["status"] == "PROVISIONAL"
     assert r["session_activity"]["instruments_with_fresh_activity"] == 2 and r["session_activity"]["instruments_compared"] == 3
     assert next(i for i in r["instruments"] if i["isin"] == C)["changed_fields"] == ["lastTradeDate", "writeTime"]
-    # the real calendar lists 6 Oct as uncertain and is not VERIFIED: both reasons are carried
-    assert any("uncertain session status on 2026-10-06" in x for x in r["provisional_because"])
+    # the shipped calendar has no uncertain rows but is not VERIFIED: still PROVISIONAL, with no uncertain reason
+    assert not any("uncertain" in x for x in r["provisional_because"])
     assert any(x.startswith("calendar ") for x in r["provisional_because"])
+    # a calendar listing 6 Oct as uncertain carries both reasons
+    unc = replace(EgxCalendar.load(), verification="CONFLICT", uncertain=frozenset({date(2026, 10, 6)}))
+    monkeypatch.setattr(EgxCalendar, "load", classmethod(lambda cls, path=None: unc))
+    r2 = _compare(tmp_path / "unc", evening)
+    assert any("uncertain session status on 2026-10-06" in x for x in r2["provisional_because"])
+    assert any(x.startswith("calendar ") for x in r2["provisional_because"])
     # the source's own label is reported as given (one session behind writeTime here), never shifted
     assert r["after"]["label_pairs"] == {"2026-10-05 / 2026-10-06": 3} and r["before"]["label_pairs"] == {"2026-10-04 / 2026-10-05": 3}
 

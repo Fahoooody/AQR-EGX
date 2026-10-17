@@ -237,8 +237,8 @@ def test_real_daily_report_over_pilot_abstains_with_research_only_reasons(tmp_pa
             assert any(f.startswith("NOT_ADMITTED") for f in c["coverage_flags"])
         md = Path(r.paths["md"]).read_text(encoding="utf-8")
         assert "blocked: ISSUE:DATE_CONFLICT@2026-10-04" not in md and "blocked: CURRENCY:USD" in md
-        assert "(PROVISIONAL count: calendar CONFLICT; uncertain session status on 2026-10-06, 2026-10-08)" not in md  # range Oct 4..5 touches neither
-        assert "(PROVISIONAL count: calendar CONFLICT)" in md and "blocked: CALENDAR_UNVERIFIED:CONFLICT" in md
+        assert "uncertain session status" not in md                      # the corrected calendar has no uncertain rows
+        assert "(PROVISIONAL count: calendar UNVERIFIED)" in md and "blocked: CALENDAR_UNVERIFIED:UNVERIFIED" in md  # admission still blocked
         assert any(f.startswith("STAGED_SOURCES") for f in r.report.body["coverage"]["flags"])
         assert pipeline.verify_report(s, r.report.report_id, Path(r.paths["json"])) == []
     finally:

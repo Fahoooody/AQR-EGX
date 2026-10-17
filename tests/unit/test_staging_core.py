@@ -87,13 +87,20 @@ def test_future_session_label_is_rejected_not_zero_behind(store):
     assert CAL.sessions_behind(date(2026, 10, 7), date(2026, 10, 5)) is None
 
 
-def test_uncertain_holiday_makes_counts_provisional():
-    """6 Oct (aggregator holiday) vs 8 Oct (government substitute holiday): no exchange notice, so counts touching either
-    date are PROVISIONAL even on an otherwise verified calendar."""
-    cal = EgxCalendar.load()
+def test_uncertain_holiday_makes_counts_provisional(tmp_path):
+    """An `uncertain` row (conflicting evidence, no exchange notice) makes counts touching it PROVISIONAL even on an otherwise
+    verified calendar. The shipped calendar has no uncertain rows since the 2026 correction, so this builds its own."""
+    p = tmp_path / "cal.csv"
+    p.write_text("kind,date,until,verification,source,note,primary_source\n"
+                 "coverage,2026-01-01,2026-12-31,UNVERIFIED,x,x,\n"
+                 "uncertain,2026-10-06,,CONFLICT,x,x,\n"
+                 "uncertain,2026-10-08,,CONFLICT,x,x,\n", encoding="utf-8")
+    cal = EgxCalendar.load(p)
     assert date(2026, 10, 6) in cal.uncertain and date(2026, 10, 8) in cal.uncertain
     assert date(2026, 10, 6) not in cal.holidays                    # not silently treated as a confirmed closure
     v = EgxCalendar(frozenset(), date(2026, 1, 1), date(2026, 12, 31), "VERIFIED", frozenset({date(2026, 10, 6), date(2026, 10, 8)}))
     assert v.provisional_reasons(date(2026, 10, 1), date(2026, 10, 5)) == []
     assert v.provisional_reasons(date(2026, 10, 5), date(2026, 10, 8)) == ["uncertain session status on 2026-10-06, 2026-10-08"]
     assert cal.provisional_reasons(date(2026, 10, 1), date(2026, 10, 5))[0] == "calendar CONFLICT"
+    shipped = EgxCalendar.load()                                    # corrected calendar: UNVERIFIED, still provisional
+    assert not shipped.uncertain and shipped.provisional_reasons(date(2026, 10, 1), date(2026, 10, 5)) == ["calendar UNVERIFIED"]

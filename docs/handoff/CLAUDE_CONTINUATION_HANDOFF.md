@@ -128,7 +128,20 @@ primary evidence. Option (a), one live fetch, was tried and refused; what remain
 - **Checks.** Focused tests 106 passed; full suite 1937 passed, 4 skipped.
 - **Not yet used.** No owner capture has been made and no calendar row has changed.
 
-**Calendar correction (proposal, not applied):** `docs/research/egx_calendar_owner_capture_and_refresh_2026-10-17.md`,
+**Calendar correction APPLIED (owner-approved, 2026-10-18).** `config/egx_calendar.csv`, all rows UNVERIFIED.
+- **Rows.** Added holidays: 7 May, 31 May, 18 Jun, 2 Jul and 27 Aug. 8 Oct is now a holiday. 17 Jun, 30 Jun,
+  26 Aug and 6 Oct are sessions again.
+- **Status.** The calendar is UNVERIFIED, no longer CONFLICT; admission and ABSTAIN are unchanged.
+- **Evidence.** `data/verification/calendar_research_20261017/` (git-ignored).
+- **Review and checks.** `egx-reviewer` (opus) found no HIGH or MEDIUM. The full suite passes: 1942 passed,
+  4 skipped.
+- **Record.** `docs/research/egx_calendar_owner_capture_and_refresh_2026-10-17.md` section 6.
+
+**Next step (owner):** approve a NEW research home import under the corrected calendar. That is the step that
+clears the 49 7-Oct DATE_CONFLICTs; existing homes are not edited. Optional: save EGX's own notices for
+`--owner-capture`, and approve the two small config-note follow-ups.
+
+Earlier proposal text, kept for the record — **Calendar correction (proposal, not applied):** `docs/research/egx_calendar_owner_capture_and_refresh_2026-10-17.md`,
 sections 4-5a.
 - **Findings.** Observed-versus-nominal holidays explain all eight 2026 discrepancies and 6/8 Oct, each dated
   individually:
