@@ -84,9 +84,34 @@ CONFLICT calendar row), the price basis (the candidate series has no event-consi
 (primary EGX notices missing), identity (REAL versions start 4 Oct) and source permission (UNDECIDED). Each blocker has
 its missing evidence, possible source and next action; all next actions are owner decisions first.
 
-**Recommended next milestone** (after the owner's decisions): a read-only query of the v11 DATE_CONFLICT evidence (step 1
-of the plan), then, if the owner approves, the reviewed event-consistency basis test for the candidate series. Without
-those decisions: the engine wording and frontier key fixes recorded above, as one versioned engine change.
+**COMI/INFI evidence (2026-10-17, commit after `9c1be12`).** `docs/research/comi_infi_evidence_2026-10-17.md`.
+- **Method.** A read-only `immutable=1` snapshot of the v11 home (original unchanged) plus public research; nothing in
+  records, `config/`, homes or code changed.
+- **Findings.**
+  - 122.7 (COMI) is the **11 Oct** close and 124.65 the 7 Oct close: same security, field and basis. The
+    market-watch quote's date label lags one session.
+  - All 49 DATE_CONFLICTs say "write date 2026-10-11 is not the next session 2026-10-08".
+  - EGX's own data and a secondary report of an EGX statement show 8 Oct closed and 6 Oct open.
+  - The adapter's unchanged rule, run on the snapshot with 8 Oct closed, explains all 49: 12 shown to MATCH the
+    11 Oct close, 37 pending that bar.
+  - CIB's 1-for-10 bonus on 17 Dec 2025 is confirmed by the issuer, and EGX's series is unadjusted there.
+  - INFI's events are corroborated only indirectly.
+  - No dated identity evidence exists (no `security_versions` in v11).
+  - EGX's terms could not be read (EGX refuses automated access).
+  - Yahoo's general terms prohibit automated collection without permission.
+- **Review.** `egx-reviewer` (opus): 1 HIGH, 2 MEDIUM, 3 LOW, 1 INFO, all corrected in the document. The HIGH:
+  `calendar-confirm` accepts only LIVE evidence and rewrites the shared calendar. Record:
+  `docs/evidence/quant_platform_2026-10-16/review_comi_infi_evidence/REVIEW.md`.
+
+**Owner decision needed (the only blocker to the next step):** how EGX's 8 Oct notice or 2026 calendar may enter as
+primary evidence. Either (a) authorise one live `rules verify-public --live` fetch, which may be refused by EGX, or
+(b) approve a separately reviewed owner-capture route, never labelled LIVE. Either path rewrites the shared calendar.
+
+**Recommended next milestone** (after that decision): a new home re-imports the current collector state with the
+confirmed calendar, and the matrix decides research eligibility. Then a small reviewed change carries the identical
+collector series' event drop-test results (not their quarantine) over to the candidate series. Independent of these:
+a reviewed calendar refresh (EGX's data contradict 8 other 2026 rows), and the engine wording and frontier key fixes
+as one versioned engine change.
 
 ## 1. Purpose and constraints
 
