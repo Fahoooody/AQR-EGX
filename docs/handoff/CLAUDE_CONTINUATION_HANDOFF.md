@@ -108,6 +108,16 @@ its missing evidence, possible source and next action; all next actions are owne
 **Owner decision needed (the only blocker to the next step):** how EGX's 8 Oct notice or 2026 calendar may enter as
 primary evidence. Option (a), one live fetch, was tried and refused; what remains is (b) approve a separately reviewed owner-capture route, never labelled LIVE. Either path rewrites the shared calendar.
 
+**Calendar follow-up (2026-10-17, documentation only):** `docs/research/egx_calendar_owner_capture_and_refresh_2026-10-17.md`. It contains three parts:
+- **(1) An OWNER_CAPTURE outline (not implemented).** The owner saves EGX's own notice in a browser. The lab hashes it into a new append-only folder with a sidecar `transport: OWNER_CAPTURE`, never LIVE. A confirmation needs a verbatim, date-naming quote from an EGX host. This needs a DR (DR-012) and an independent review, and it changes the shared calendar only for homes imported afterwards.
+- **(2) The eight 2026 discrepancies, from 69 ISINs' EGX histories.**
+  - 17 Jun, 30 Jun and 26 Aug are listed holidays, yet all 69 ISINs have bars with volume > 0.
+  - 7 May, 31 May, 18 Jun, 2 Jul and 27 Aug are normal sessions in the calendar, yet 0 of 69 ISINs have a bar.
+  - No explicit notice was found for any of them; these are absence in price data only.
+- **(3) A proposed, separately reviewed calendar-refresh milestone.** Holidays need explicit EGX notices. Absence of bars never confirms a holiday. Positive-volume trading may evidence a session if the DR allows it. No row is changed.
+
+**Owner decision needed now:** DR-012 (owner-captured EGX notices), and whether VERIFIED_OWNER_CAPTURE counts for admission or only for research.
+
 **Recommended next milestone** (after that decision): a new home re-imports the current collector state with the
 confirmed calendar, and the matrix decides research eligibility. Then a small reviewed change carries the identical
 collector series' event drop-test results (not their quarantine) over to the candidate series. Independent of these:

@@ -211,3 +211,5 @@ The owner authorised one live `egxlab rules verify-public --live` fetch of EGX's
   The 6 Oct 2026 attempt had failed the same way.
 - **Per the owner's instruction, work stops here.** The remaining route to primary calendar evidence is a separately
   reviewed owner-capture route (never labelled LIVE), which needs the owner's decision.
+
+Follow-up (owner-capture outline, the eight other 2026 calendar discrepancies, calendar-refresh proposal): `docs/research/egx_calendar_owner_capture_and_refresh_2026-10-17.md`.
