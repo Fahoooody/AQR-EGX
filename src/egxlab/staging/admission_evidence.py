@@ -105,14 +105,29 @@ def confirm_calendar_row(*, day: date, kind: str, evidence_rule_id: str, evidenc
             raise CalendarConfirmRefused(f"coverage quote does not mention {day.year}")
     elif day not in dates_in(qn):
         raise CalendarConfirmRefused(f"quote does not contain the date {day.isoformat()}")
-    path = Path(calendar_csv or CALENDAR_CSV)
+    src = f"{meta['url']} sha256:{meta['sha256']} retrieved {meta['retrieved_at']} evidence:{evidence_rule_id}/{evidence}"
+    return _write_calendar_row(Path(calendar_csv or CALENDAR_CSV), day, kind, src, quote, "VERIFIED")
+
+
+def _write_calendar_row(path: Path, day: date, kind: str, src: str, quote: str, verification: str) -> CalendarConfirmation:
     rows = list(csv.DictReader(path.read_text(encoding="utf-8").splitlines()))
     fields = list(rows[0].keys()) if rows else []
     if "primary_source" not in fields:
         fields.append("primary_source")
-    src = f"{meta['url']} sha256:{meta['sha256']} retrieved {meta['retrieved_at']} evidence:{evidence_rule_id}/{evidence}"
     target_kinds = {"holiday": ("holiday", "uncertain"), "session": ("uncertain",), "coverage": ("coverage",)}[kind]
-    hit = [r for r in rows if r["kind"] in target_kinds and r["date"] == day.isoformat()]
+    iso = day.isoformat()
+    hit = [r for r in rows if r["kind"] in target_kinds and r["date"] == iso]
+    if kind != "coverage":
+        want = {"holiday": "holiday", "session": "session_confirmed"}[kind]
+        # a date never ends with two contradictory rows: every non-coverage row of the date is considered
+        same = [r for r in rows if r["date"] == iso and r["kind"] != "coverage"]
+        live = [r for r in same if r.get("verification") == "VERIFIED"]
+        if live and verification != "VERIFIED":
+            raise CalendarConfirmRefused(f"{iso} is already VERIFIED from LIVE evidence; an owner capture never replaces or "
+                                         "contradicts a LIVE-verified row")
+        if any(r["kind"] != want for r in live):
+            raise CalendarConfirmRefused(f"{kind} {iso} contradicts a LIVE-verified row for that date")
+        hit += [r for r in same if r["kind"] == "session_confirmed" and r.get("verification") != "VERIFIED" and r not in hit]
     if kind == "holiday" and not hit:
         rows.append({k: "" for k in fields} | {"kind": "holiday", "date": day.isoformat()})
         hit = [rows[-1]]
@@ -120,7 +135,7 @@ def confirm_calendar_row(*, day: date, kind: str, evidence_rule_id: str, evidenc
         raise CalendarConfirmRefused(f"no {'/'.join(target_kinds)} row for {day.isoformat()}")
     for r in hit:
         r["kind"] = {"holiday": "holiday", "session": "session_confirmed", "coverage": "coverage"}[kind]
-        r["verification"] = "VERIFIED"
+        r["verification"] = verification
         r["primary_source"] = src
         r["note"] = (r.get("note") or "") + f" | confirmed: \"{quote.strip()}\""
     buf = io.StringIO()
@@ -132,6 +147,40 @@ def confirm_calendar_row(*, day: date, kind: str, evidence_rule_id: str, evidenc
     return CalendarConfirmation(day.isoformat(), kind, src, quote.strip())
 
 
+OWNER_CAPTURE_HOSTS = frozenset({"egx.com.eg", "www.egx.com.eg", "beta.egx.com.eg"})
+
+
+def confirm_calendar_row_owner_capture(*, day: date, kind: str, evidence_rule_id: str, evidence: str, quote: str,
+                                       calendar_csv: Path | None = None, owner_root: Path | None = None) -> CalendarConfirmation:
+    """DR-012: mark one calendar date ``VERIFIED_OWNER_CAPTURE`` (research only; ``calendar_status`` still says not VERIFIED)
+    from a page the owner saved from an EGX host. ``kind`` is ``holiday`` or ``session``; ``coverage`` is refused. Never
+    writes ``VERIFIED`` and never replaces a row that is already ``VERIFIED``."""
+    from egxlab.ops.owner_capture import OWNER_CAPTURE_ROOT, OwnerCaptureRefused, load_owner_capture
+    from egxlab.ops.rules_evidence import dates_in, norm_text, page_text
+
+    if kind == "coverage":
+        raise CalendarConfirmRefused("an owner capture never verifies the coverage row (the whole-year list)")
+    if kind not in ("holiday", "session"):
+        raise CalendarConfirmRefused(f"unknown kind {kind!r}")
+    if len(quote.strip()) < 8:
+        raise CalendarConfirmRefused("quote too short")
+    try:
+        meta, body = load_owner_capture(Path(owner_root or OWNER_CAPTURE_ROOT), evidence_rule_id, evidence)
+    except OwnerCaptureRefused as e:
+        raise CalendarConfirmRefused(f"evidence unusable: {e}") from e
+    if meta["host"] not in OWNER_CAPTURE_HOSTS:
+        raise CalendarConfirmRefused(f"host {meta['host']!r} is not an EGX host; only egx.com.eg pages can confirm the calendar")
+    qn = norm_text(quote)
+    if qn not in norm_text(page_text(body)):
+        raise CalendarConfirmRefused("quote does not occur verbatim in the saved page")
+    if day not in dates_in(qn):
+        raise CalendarConfirmRefused(f"quote does not contain the date {day.isoformat()}")
+    sha = meta["sha256"]
+    src = (f"owner_capture sha256:{sha} {meta['url']} captured_by={meta['captured_by']} captured_at={meta['captured_at']} "
+           f"evidence:{evidence_rule_id}/{sha}")
+    return _write_calendar_row(Path(calendar_csv or CALENDAR_CSV), day, kind, src, quote, "VERIFIED_OWNER_CAPTURE")
+
+
 __all__ = ["load_permissions", "permitted_for_recommendation", "calendar_status", "confirm_calendar_row",
-           "CalendarConfirmRefused", "PERMISSION_FIELDS"]
+           "confirm_calendar_row_owner_capture", "CalendarConfirmRefused", "PERMISSION_FIELDS"]
 

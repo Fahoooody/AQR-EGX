@@ -1,7 +1,9 @@
 # DR-012 Owner-captured EGX notices as calendar evidence (OWNER_CAPTURE, research only)
 
-Status: **PROPOSED, draft for the owner's review (2026-10-17). Not implemented, not approved.** No code, record,
-calendar row, home or gate has changed because of this draft. Background:
+Status: **APPROVED by the owner as drafted (2026-10-17); IMPLEMENTED and independently reviewed (2026-10-17).** The code is `src/egxlab/ops/owner_capture.py` (`egxlab rules owner-capture`) and `staging/admission_evidence.py::confirm_calendar_row_owner_capture` (`egxlab staging calendar-confirm --owner-capture`). Tests: `tests/unit/test_owner_capture.py` (50 cases). Review record: `docs/evidence/quant_platform_2026-10-16/review_dr012/REVIEW.md` (2 MEDIUM and 4 LOW repaired). The full suite passes: 1937 passed, 4 skipped. **No calendar row has been confirmed by owner capture yet.** Drafted the same day as a
+proposal. The owner approved: research-only `VERIFIED_OWNER_CAPTURE`; both `session` and `holiday` confirmations
+allowed; captures kept under git-ignored `data/`. No calendar row, record, home or gate changes until the implementation
+is reviewed and the owner confirms a row. Background:
 - `docs/research/comi_infi_evidence_2026-10-17.md`;
 - `docs/research/egx_calendar_owner_capture_and_refresh_2026-10-17.md` (section 1);
 - the refused live fetch (`3763792`).
@@ -99,6 +101,14 @@ confirms gets `verification: VERIFIED_OWNER_CAPTURE`, which **counts for researc
   - staleness, survivorship and publication timestamps;
   - the matrix rules;
   - the eight other calendar discrepancies, which need the separately reviewed calendar refresh.
+
+## 5a. Precedence between routes (added after the independent review of the implementation)
+- One row per date.
+- An owner capture never changes or contradicts a date that already has a LIVE-VERIFIED row.
+- A LIVE confirmation supersedes any non-VERIFIED row for its date (`uncertain`, `holiday` or `session_confirmed`).
+- A second owner capture may replace an earlier owner-captured row.
+- If the separately proposed calendar correction removes the 6 Oct `uncertain` row first, a later owner `session`
+  confirmation for 6 Oct is refused ("no uncertain row"). That is harmless: 6 Oct is then a normal session.
 
 ## 6. Risks and limits (stated, not solved)
 - The lab cannot prove that a saved page came from the stated URL or was unaltered before saving. The owner's

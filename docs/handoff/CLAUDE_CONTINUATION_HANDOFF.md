@@ -116,7 +116,33 @@ primary evidence. Option (a), one live fetch, was tried and refused; what remain
   - No explicit notice was found for any of them; these are absence in price data only.
 - **(3) A proposed, separately reviewed calendar-refresh milestone.** Holidays need explicit EGX notices. Absence of bars never confirms a holiday. Positive-volume trading may evidence a session if the DR allows it. No row is changed.
 
-**DR-012 drafted (PROPOSED, not implemented):** `docs/decisions/DR-012-owner-captured-evidence.md`. It covers owner-captured EGX pages labelled OWNER_CAPTURE (never LIVE); `VERIFIED_OWNER_CAPTURE` changes a row's kind for research while `calendar_status` keeps admission blocked; and an append-only archive in git-ignored `data/`. Every other gate is unchanged. **Owner decision needed:** approve, amend or reject DR-012 (section 8 lists the questions). Implementation only after approval, with an independent review.
+**DR-012 implemented (owner-approved 2026-10-17):** `docs/decisions/DR-012-owner-captured-evidence.md`.
+- **What it does.** Owner-saved EGX pages are archived by `egxlab rules owner-capture` into git-ignored
+  `data/verification/owner_captures/`, with an append-only sidecar `transport: OWNER_CAPTURE`, never LIVE.
+  `egxlab staging calendar-confirm --owner-capture` confirms one holiday or session row as `VERIFIED_OWNER_CAPTURE`
+  (EGX hosts only, a verbatim date-naming quote, re-hashed). Coverage is refused, and so is any row that would
+  contradict a LIVE-VERIFIED one. LIVE supersedes owner rows, with one row per date.
+- **Gates.** `calendar_status` never counts owner rows as VERIFIED, so admission and ABSTAIN are unchanged.
+- **Implementation and review.** `egx-implementer` (sonnet). `egx-reviewer` (opus) found 2 MEDIUM and 4 LOW,
+  all repaired after failing tests; A-7 (quote meaning vs kind) is reported as the operator's judgement.
+- **Checks.** Focused tests 106 passed; full suite 1937 passed, 4 skipped.
+- **Not yet used.** No owner capture has been made and no calendar row has changed.
+
+**Calendar correction (proposal, not applied):** `docs/research/egx_calendar_owner_capture_and_refresh_2026-10-17.md`,
+sections 4-5a.
+- **Findings.** Observed-versus-nominal holidays explain all eight 2026 discrepancies and 6/8 Oct, each dated
+  individually:
+  - closed: 7 May (Labour Day observed), 31 May (Eid span), 18 Jun, 2 Jul, 27 Aug and 8 Oct (observed Thursdays);
+  - traded: 17 Jun, 30 Jun, 26 Aug and 6 Oct;
+  - wrong date in the calendar: 26 Aug (the nominal date was 25 Aug).
+- **Evidence.** Government decrees (PRIMARY), EGX closure reports (SECONDARY) and EGX's own bars. No
+  EGX-hosted notice was captured.
+- **Proposal.** A content correction with every row kept UNVERIFIED. It changes the calendar's reason text from
+  CONFLICT to UNVERIFIED (2 tests to update) and needs the full regression list, which is in the document.
+- **Owner decisions needed, in order:**
+  1. approve that correction diff (to be applied in one reviewed commit, with the captures copied into a lab
+     evidence folder first);
+  2. optionally, save EGX's own notices and confirm rows with `--owner-capture`.
 
 **Recommended next milestone** (after that decision): a new home re-imports the current collector state with the
 confirmed calendar, and the matrix decides research eligibility. Then a small reviewed change carries the identical

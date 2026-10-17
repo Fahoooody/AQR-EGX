@@ -571,9 +571,16 @@ def cmd_staging(a):
             st_, why = ae.calendar_status(list(_csv.DictReader(ae.CALENDAR_CSV.read_text(encoding="utf-8").splitlines())))
             print(json.dumps({"verification": st_, "not_verified_because": why}, indent=2))
             return
+        cal_csv = Path(a.calendar) if a.calendar else None
+        ev_root = Path(a.evidence_root) if a.evidence_root else None
         try:
-            c = ae.confirm_calendar_row(day=date.fromisoformat(a.date), kind=a.kind, evidence_rule_id=a.evidence_rule_id,
-                                        evidence=a.evidence, quote=a.quote)
+            if a.owner_capture:                      # DR-012: research-only VERIFIED_OWNER_CAPTURE, never VERIFIED
+                c = ae.confirm_calendar_row_owner_capture(
+                    day=date.fromisoformat(a.date), kind=a.kind, evidence_rule_id=a.evidence_rule_id, evidence=a.evidence,
+                    quote=a.quote, calendar_csv=cal_csv, owner_root=ev_root)
+            else:
+                c = ae.confirm_calendar_row(day=date.fromisoformat(a.date), kind=a.kind, evidence_rule_id=a.evidence_rule_id,
+                                            evidence=a.evidence, quote=a.quote, calendar_csv=cal_csv, evidence_root=ev_root)
         except ae.CalendarConfirmRefused as e:
             print(f"REFUSED: {e}")
             sys.exit(2)
@@ -831,6 +838,10 @@ def main(argv: list[str] | None = None) -> None:
         from egxlab.ops.rules_evidence import confirm_main
 
         sys.exit(confirm_main(argv[2:]))
+    if argv[:2] == ["rules", "owner-capture"]:      # DR-012: record an owner-saved EGX page (research-only evidence)
+        from egxlab.ops.owner_capture import main as owner_capture_main
+
+        sys.exit(owner_capture_main(argv[2:]))
     if argv and argv[0] == "discover":            # Source Scout discovery queue has its own parser
         from egxlab.discovery.runner import main as discover_main
 
@@ -1030,6 +1041,10 @@ def main(argv: list[str] | None = None) -> None:
     sd.add_argument("--evidence-rule-id", required=True, help="the check id the page was archived under")
     sd.add_argument("--evidence", required=True, help="sha256 of the archived page")
     sd.add_argument("--quote", required=True, help="verbatim passage from the page containing the date")
+    sd.add_argument("--owner-capture", action="store_true",
+                    help="evidence is an owner-saved EGX page (rules owner-capture): row becomes VERIFIED_OWNER_CAPTURE, research only")
+    sd.add_argument("--calendar", help="calendar CSV to rewrite (default: config/egx_calendar.csv)")
+    sd.add_argument("--evidence-root", help="evidence root (default: the LIVE archive, or the owner-capture root with --owner-capture)")
     d.set_defaults(fn=cmd_staging)
     d = sub.add_parser("library", help="governed document library: add, permit, verify, list and ask (cited passages only)")
     lsub = d.add_subparsers(dest="action", required=True)
