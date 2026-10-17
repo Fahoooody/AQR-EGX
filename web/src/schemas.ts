@@ -356,6 +356,7 @@ const Reasons = z.record(z.string(), z.unknown()).nullish();
 export const MlParam = z.object({
   name: z.string(), default: Scalar.nullish(), minimum: z.number().nullish(), maximum: z.number().nullish(),
   choices: z.array(Scalar).nullish(),
+  type: z.string().nullish(),           // JSON-schema type: "integer" | "number" | "string" (a float default can arrive as 1)
 }).passthrough();
 
 export const MlModel = z.object({
@@ -392,9 +393,15 @@ export const MlRunRow = z.object({
   research: MlScore.nullish(),
 }).passthrough();
 
+export const MlTuningRow = z.object({
+  tuning_id: z.string(), dataset_id: z.string().nullish(), model_id: z.string(), objective: z.string(), n_trials: z.number(),
+  status: z.string(), selected_params: Rec.nullish(), created_at: z.string().nullish(),
+}).passthrough();
+
 export const MlWorkbench = z.object({
   pilot: z.string(), available: z.boolean(), refusal: z.string().nullable(),
-  datasets: z.array(MlDataset), runs: z.array(MlRunRow), catalogue: z.array(MlModel), threshold: z.number(),
+  datasets: z.array(MlDataset), runs: z.array(MlRunRow), tunings: z.array(MlTuningRow).default([]),
+  catalogue: z.array(MlModel), threshold: z.number(),
   feature_definitions: z.array(z.object({ id: z.string(), definition: z.string() })), limitations: z.array(z.string()),
 });
 
@@ -439,9 +446,34 @@ export const MlRunDetail = z.object({
   limitations: z.array(z.string()),
 });
 
+/** One tuning trial: a candidate's ordinary workbench run and its pooled research score on the declared objective. */
+export const MlTrial = z.object({
+  candidate_index: z.number(), params: Rec.default({}), run_id: z.string(), result_id: z.string().nullish(), status: z.string(),
+  objective_value: Metric, folds_evaluated: Metric, unavailable_reason: z.string().nullish(),
+}).passthrough();
+
+export const MlTuningResult = z.object({
+  result_id: z.string(), tuning_id: z.string(), number: z.number(), status: z.string(), finished_at: z.string().nullish(),
+  trials: z.array(MlTrial), n_trials: z.number(),
+  selected: z.object({ candidate_index: z.number(), params: Rec.default({}), run_id: z.string(), objective_value: Metric,
+    comparison: MlComparison.nullish() }).passthrough().nullable(),
+  selection_reason: z.string(), objective_range: Rec.nullish(),
+  holdout_looks_before: z.number(), holdout_looks_after: z.number(), notes: z.array(z.string()),
+  research_runs_on_dataset: Rec.nullish(), tunings_on_dataset: z.number().nullish(),
+  overlapping_examined_holdouts: z.array(Rec).nullish(),
+}).passthrough();
+
+export const MlTuningDetail = z.object({
+  tuning: z.object({
+    tuning_id: z.string(), dataset_id: z.string(), model_id: z.string(), objective: z.string(), direction: z.string(),
+    selection_rule: z.string(), grid: Rec.default({}), n_folds: z.number(), min_train_rows: z.number(),
+  }).passthrough(),
+  results: z.array(MlTuningResult), status: z.string(), holdout_looks: z.number(),
+});
+
 /** The write actions answer with the ids they made, which the plain action result does not carry. */
 export const MlActionResult = ActionResult.extend({
-  dataset_id: z.string().nullish(), run_id: z.string().nullish(), status: z.string().nullish(),
+  dataset_id: z.string().nullish(), run_id: z.string().nullish(), tuning_id: z.string().nullish(), status: z.string().nullish(),
 });
 
 export const CandidateActionResult = ActionResult.extend({ summary: z.record(z.string(), z.unknown()).nullish() });
@@ -451,6 +483,11 @@ export interface MlBuildBody { horizon: number; holdout_fraction: number; data_e
 export interface MlRunBody {
   dataset_id: string; model_id: string; params: Record<string, number | string>; n_folds: number; min_train_rows: number;
   examine_holdout: boolean;
+}
+/** The only keys the tuning action accepts: a small grid of catalogue parameters (never the seed); no holdout choice. */
+export interface MlTuneBody {
+  dataset_id: string; model_id: string; grid: Record<string, (number | string)[]>; n_folds: number; min_train_rows: number;
+  objective: "brier" | "log_loss" | "auc";
 }
 
 // ------------------------------------------------------------------------------------------------ quant workbench

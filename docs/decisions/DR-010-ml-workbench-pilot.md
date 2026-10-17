@@ -257,3 +257,56 @@ home they are refused before the writer lock is taken. A run executes in the req
 7. **Backtrader indicator reuse and isolated reference comparisons,** then a broker-adapter decision.
    Plan: `docs/research/backtrader_comparison_plan.md` (not run). Licence consequence (GPLv3-or-later) to be decided first.
 8. **Shipping, reinforcement learning and derivatives** only when data and a stated hypothesis exist.
+
+## 11. Bounded tuning (2026-10-17)
+
+This section supersedes the "no tuning loop" item of section 9 (the other items there stand). Code: `research/ml/tuning.py`;
+the single-run code (`run_spec`, `_window`, `_evaluate`, `metrics`) is unchanged.
+
+- **Declared before any fit:** one model (`random_forest` or `lightgbm`; `base_rate` is the baseline and is refused), a grid of
+  catalogue parameters, an objective (`brier` or `log_loss`, lower is better; `auc`, higher is better), the folds and the
+  minimum training rows. `seed` is refused in a grid (tuning over seeds mines noise). Caps: 4 parameters, 6 values each, 12
+  candidates (the cartesian product). Each candidate is the model's defaults updated by the combination and checked with
+  `models.validate_params` before anything runs; candidates that validate identically are kept once, in declared order
+  (parameters sorted by name, values as given).
+- **Training only:** every candidate is an ordinary `workbench.run(..., examine_holdout=False)`, so each trial keeps the run's
+  folds, attempts, results and predictions artifact. Tuning never examines the holdout; the dataset's holdout look count is
+  recorded before and after and asserted equal. The score is the run's pooled research (pre-holdout) value of the objective.
+- **Selection:** the earliest candidate with the best objective among the COMPLETED trials that have a value. A FAILED trial
+  counts in `n_trials`, is never selected, and makes the result PARTIAL. If no trial has a value, nothing is selected and the
+  result says why.
+- **Records (append-only):** `MLTuning` (`mlt_<hash>`; the grid, the validated candidates, the settings, the objective and
+  direction, the selection rule and the implementation hashes including `tuning.py`) and numbered `MLTuningResult`
+  (`<tuning_id>.r<n>`: the trials with run and result ids, status, objective value, folds evaluated and reason when
+  unavailable; the selected candidate with its research comparison against the baseline; the objective range; the holdout
+  looks before and after; the notes). A repeat returns a COMPLETED latest result unchanged (no new run, attempt or result);
+  after a PARTIAL one it re-runs (completed runs are reused, failed ones retried) and appends the next result.
+- **Selection bias, stated with every result:** the selected candidate's research score is optimistically biased by selection
+  among the trials; no multiple-testing correction is applied; an unbiased estimate needs the holdout, which tuning never
+  examines. Evaluating the selected parameters with an explicit holdout run is a holdout look and is counted. When the holdout
+  had been examined before the tuning, the result carries a warning that it is no longer an untouched test for this selection.
+- **API:** `POST /api/v1/actions/ml-tune` (`MLTuneIn`; same origin, token, writer lock and DEMO-only refusal as `ml-run`),
+  `GET /api/v1/ml` gains `tunings`, `GET /api/v1/ml/tunings/{tuning_id}` returns the spec and all results. The browser panel
+  has a "Bounded tuning" section built from the server catalogue (no seed input) with a trials table and the notes verbatim.
+- **Boundary unchanged:** DEMO data in a DEMO home only; no result feeds a report, strategy, gate, recommendation or order.
+  Investment validation: NOT VALIDATED.
+
+### 11.1 Repairs after the independent review (2026-10-17)
+
+- **Overlapping datasets:** holdout looks are counted per dataset id, but several datasets can be built from the same DEMO
+  bars. Before the trials, `tune` lists every other dataset whose holdout was examined (looks > 0) and whose holdout window
+  (`holdout_start` to `data_end`) meets this dataset's sessions. They are recorded in `overlapping_examined_holdouts`
+  (dataset id, holdout start, data end, looks) and the result carries a warning that neither holdout is an untouched test for
+  this selection. The bias note names the only valid holdout evaluation: an explicit holdout run on this dataset while no
+  overlapping dataset's holdout has been examined.
+- **Search size:** the bias note states the trials of this tuning, and also the number of research runs (no holdout) of the
+  model and of all models, and the number of tunings, on the dataset, counted after the trials (recorded as
+  `research_runs_on_dataset` and `tunings_on_dataset`). Every one of them is a look at the same research folds; no
+  correction is applied. The tuning id hashes the validated candidates, not the raw grid (the grid is kept on the record), so
+  equivalent grids (`[10]`, `[10.0]`, `["10"]`, `[10, 10]`) are one tuning.
+- **Non-finite scores:** a NaN or infinite objective is unavailable ("not finite") and is never selected.
+- **Holdout invariant:** an explicit check (not an `assert`, which `python -O` removes) raises if the holdout look count
+  changed or any trial run has a holdout plan; no result is stored in that case.
+- **API/GUI:** the overview adds each catalogue parameter's JSON-schema type (`integer`, `number`, `string`), computed in
+  `api/app.py` (`models.py` stays unchanged); the browser accepts decimals for `number` parameters in both the run and the
+  tuning forms.

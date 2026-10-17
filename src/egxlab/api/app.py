@@ -51,7 +51,7 @@ MAX_BODY = 128_000
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
        "font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 WRITE_ACTIONS = ["record-fill", "record-cash", "record-correction", "approve-strategy", "save-layout", "ml-build-dataset",
-                 "ml-run", "candidate", "quant-run"]
+                 "ml-run", "ml-tune", "candidate", "quant-run"]
 CANDIDATE_EFFECT = ("RESEARCH_ONLY: the staged histories feed no report, recommendation, portfolio value, order or "
                     "backtest. Price basis stays UNKNOWN.")
 ML_EFFECT = ("DEMO research record only: it feeds no report, strategy, gate, recommendation or order. Not investment "
@@ -363,9 +363,15 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
 
     # ---------------------------------------------------------------------- research workbench (DR-010, DEMO only)
     def ml_overview(_: Request) -> A.Envelope[A.MLWorkbench]:
+        from egxlab.research.ml import models as M
+        from egxlab.research.ml import tuning as TU
         from egxlab.research.ml import workbench as W
         with svc.store() as s:
-            data = W.overview(s, svc.mode)
+            data = {**W.overview(s, svc.mode), "tunings": TU.tunings(s)}
+        kinds = {mid: {k: v.get("type") for k, v in spec["params"].model_json_schema().get("properties", {}).items()}
+                 for mid, spec in M.CATALOGUE.items()}           # "integer" | "number" | "string": the GUI's decimal entry
+        data["catalogue"] = [{**c, "params": [{**p, "type": kinds[c["model_id"]].get(p["name"])} for p in c["params"]]}
+                             for c in data["catalogue"]]
         return A.Envelope[A.MLWorkbench](meta=svc.meta("RESEARCH"), data=A.MLWorkbench(**data))
 
     def ml_run_detail(request: Request) -> A.Envelope[A.MLRunDetail]:
@@ -378,6 +384,17 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         if data is None:
             raise NotFound("No such workbench run in this home.")
         return A.Envelope[A.MLRunDetail](meta=svc.meta("RESEARCH"), data=A.MLRunDetail(**data))
+
+    def ml_tuning_detail(request: Request) -> A.Envelope[A.MLTuningDetail]:
+        from egxlab.research.ml import tuning as TU
+        tid = request.path_params["tuning_id"]
+        if not re.fullmatch(r"mlt_[0-9a-f]{20}", tid):
+            raise NotFound("No such workbench tuning in this home.")
+        with svc.store() as s:
+            data = TU.tuning_detail(s, tid)
+        if data is None:
+            raise NotFound("No such workbench tuning in this home.")
+        return A.Envelope[A.MLTuningDetail](meta=svc.meta("RESEARCH"), data=A.MLTuningDetail(**data))
 
     def _ml(go: Callable[[Any], tuple[bool, str]], got: dict[str, Any]) -> A.Envelope[A.MLActionResult]:
         from egxlab.research.ml import workbench as W
@@ -417,6 +434,22 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
             if res.status == "FAILED":
                 return False, f"Run {spec.run_id} failed and was recorded as FAILED: {res.error}"
             return True, f"Run {spec.run_id} completed ({res.summary.get('folds_evaluated', 0)} folds evaluated)."
+        return _ml(go, got)
+
+    def ml_tune(_: Request, p: A.MLTuneIn) -> Any:
+        from egxlab.research.ml import tuning as TU
+        got: dict[str, Any] = {}
+
+        def go(s: Any) -> tuple[bool, str]:
+            spec, res, new = TU.tune(s, settings.home, settings.mode, dataset_id=p.dataset_id, model_id=p.model_id,
+                                     grid=p.grid, n_folds=p.n_folds, min_train_rows=p.min_train_rows,
+                                     objective=p.objective)
+            got.update(tuning_id=spec.tuning_id, status=res.status)
+            if not new:
+                return True, f"Already completed (same grid, settings and implementation): {spec.tuning_id}. Not recomputed."
+            pick = (f"candidate {res.selected['candidate_index']} selected" if res.selected else "nothing selected")
+            return res.status == "COMPLETED", (f"Tuning {spec.tuning_id} {res.status.lower()}: {res.n_trials} trials, "
+                                               f"{pick}. The holdout was not examined.")
         return _ml(go, got)
 
     # ------------------------------------------------------------- quant workbench (DR-011, separate register)
@@ -532,7 +565,9 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         R("/api/v1/ml", read(ml_overview)),
         R("/api/v1/ml/runs/{run_id}", read(ml_run_detail)),
         R("/api/v1/actions/ml-build-dataset", write(A.MLDatasetIn, ml_build_dataset), methods=["POST"]),
+        R("/api/v1/ml/tunings/{tuning_id}", read(ml_tuning_detail)),
         R("/api/v1/actions/ml-run", write(A.MLRunIn, ml_run), methods=["POST"]),
+        R("/api/v1/actions/ml-tune", write(A.MLTuneIn, ml_tune), methods=["POST"]),
         R("/api/v1/quant/engines", read(lambda r: A.Envelope[A.QuantEngines](meta=svc.meta("RESEARCH"), data=quant.engines()))),
         R("/api/v1/quant/experiments",
           read(lambda r: A.Envelope[A.QuantExperimentList](meta=svc.meta("RESEARCH"), data=quant.experiments()))),

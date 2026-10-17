@@ -44,10 +44,32 @@ conventions stated in results. The 16 applicable surviving mutants are now kille
 D9 WORKER_RULES rule 7 vs DR-011 scope (owner). Record: `docs/evidence/quant_platform_2026-10-16/review_55b7a5f/REVIEW.md`.
 **Full Python suite on the final state (`26dc9c7` + these fixes): 1810 passed, 4 skipped, 0 failed** (25 min 34 s).
 
+**2026-10-17 (continuation of the master prompt).** `e58ee79`: quant workbench seeds validated (review D7:
+`workbench.check_seed`, [0, 2^63 - 1], refused before anything is recorded) and DR-011's scope of the derivatives
+restriction (owner: it applies to trade proposals and execution; theoretical pricing, Greeks, simulations and research
+are permitted, without implying instrument availability or trading approval). Reconciliation of the master prompt with
+the code, per system, software status kept apart from real-data status:
+`docs/research/quant_platform_reconciliation_2026-10-17.md` (no engine is a validated real-data workflow). Next
+milestone done in the commit after `e58ee79`: **bounded training-only ML tuning with recorded trials** (master prompt
+system 6; DR-010 section 11): `research/ml/tuning.py`, `POST /api/v1/actions/ml-tune`, `GET /api/v1/ml/tunings/{id}`,
+"Bounded tuning" in the ML workbench panel. DEMO only; every candidate is an ordinary research run (never the holdout);
+the selection-bias note states the trials, the cumulative research runs and tunings on the dataset, and examined
+holdouts of overlapping datasets. Implemented by `egx-implementer` (sonnet), reviewed by `egx-reviewer` (opus): 0 HIGH,
+2 MEDIUM, 4 LOW, all repaired (record `docs/evidence/quant_platform_2026-10-16/review_ml_tuning/REVIEW.md`).
+Broad checks on the final state: full Python suite 1844 passed, 4 skipped, 0 failed; web vitest 168 passed (20 files,
+run on the working tree, which includes the uncommitted Simple-view pilot); `tsc --noEmit` clean.
+Use: Research workspace > ML workbench > build a dataset > "Bounded tuning": model, comma-separated values per
+parameter, objective, Run; then evaluate the selected parameters once with an explicit holdout run (counts as a look).
+
 **Open items.** (1) The v11 DATE_CONFLICT (collection adapter) decides whether COMI/INFI research is possible in the
 newest home. (2) Restricted historical runs of the engines need SUITABLE_LIMITED staged series. (3) Owner decisions:
 the real-mode quant register location; source permissions; calendar verification. (4) Real calibration of options,
-curves or credit stays blocked without admitted quotes.
+curves or credit stays blocked without admitted quotes. (5) The QuantLib reuse trial stays under correction: not
+integrated. **Next concrete milestone:** roadmap phase 10, cross-system hardening of the engines' tests from the
+reconciliation: a successful max-Sharpe solve, momentum liquidity screen and walk-forward fold selection, pairs
+entry/exit/stop thresholds and z normalisation, Monte Carlo dependence checks, and a test of `egxlab quant verify`
+(tamper detection across engines). Then: the alphalens decision (adapter or documented equivalence) and the
+source-grounded document views of system 6.
 
 ## 1. Purpose and constraints
 

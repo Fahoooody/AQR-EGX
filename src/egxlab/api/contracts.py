@@ -18,7 +18,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, Generic, Literal, TypeVar
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr, field_validator
 
 API_VERSION = "egx-api/1"
 Context = Literal["REPORT_SNAPSHOT", "STORED_HISTORY", "LIVE_RECORDS", "RESEARCH", "SYSTEM", "STAGING_DESCRIPTIVE",
@@ -382,12 +382,34 @@ class MLRunIn(Model):
     examine_holdout: StrictBool = False                       # a holdout look only on an explicit JSON true
 
 
+class MLTuneIn(Model):
+    """Bounded training-only tuning: a small grid of one approved model's catalogue parameters (never the seed), scored on
+    the research folds only. The holdout is never examined by tuning."""
+    dataset_id: str = Field(pattern=r"^mld_[0-9a-f]{20}$")
+    model_id: Literal["random_forest", "lightgbm"]
+    grid: dict[str, list[StrictInt | StrictFloat | StrictStr]] = Field(max_length=4, min_length=1)
+    n_folds: int = Field(4, ge=2, le=8, strict=True)
+    min_train_rows: int = Field(200, ge=50, le=5000, strict=True)
+    objective: Literal["brier", "log_loss", "auc"] = "brier"
+
+    @field_validator("grid")
+    @classmethod
+    def _grid(cls, g: dict[str, list[Any]]) -> dict[str, list[Any]]:
+        if "seed" in g:
+            raise ValueError("seed cannot be tuned")
+        for k, v in g.items():
+            if not 1 <= len(v) <= 6:
+                raise ValueError(f"{k}: one to six values")
+        return g
+
+
 class MLActionResult(Model):
     ok: bool
     message: str
     effect: str
     dataset_id: str | None = None
     run_id: str | None = None
+    tuning_id: str | None = None
     status: str | None = None
 
 
@@ -397,6 +419,7 @@ class MLWorkbench(Model):
     refusal: str | None
     datasets: list[dict[str, Any]]            # workbench.MLDataset records plus their holdout look count
     runs: list[dict[str, Any]]
+    tunings: list[dict[str, Any]] = []
     catalogue: list[dict[str, Any]]
     threshold: float
     feature_definitions: list[dict[str, str]]
@@ -412,6 +435,13 @@ class MLRunDetail(Model):
     artifact_check: str | None = None         # "OK", or why the stored predictions no longer match their hash
     holdout_looks: int
     limitations: list[str]
+
+
+class MLTuningDetail(Model):
+    tuning: dict[str, Any]
+    results: list[dict[str, Any]]             # append-only, numbered r1, r2, ...
+    status: str
+    holdout_looks: int
 
 
 # ------------------------------------------------------------------------------------- quant workbench (DR-011)

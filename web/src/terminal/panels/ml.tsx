@@ -78,6 +78,11 @@ function Val({ v, reason, inline = true }: { v: number | null | undefined; reaso
   return <>{fx(v)}</>;
 }
 
+/** Whole-number entry: from the server's JSON-schema type, else (type missing) from a whole-number default. */
+function wholeOnly(p: Param): boolean {
+  return p.type ? p.type === "integer" : Number.isInteger(Number(p.default));
+}
+
 function params(p: Rec | undefined): string {
   const e = Object.entries(p ?? {});
   return e.length ? e.map(([k, v]) => `${k}=${String(v)}`).join(", ") : "none";
@@ -290,7 +295,7 @@ function RunForm({ wb, onRan }: { wb: Workbench; onRan: (runId: string) => void 
       }
       const n = Number(raw);
       // a parameter whose default is a whole number takes whole numbers; a decimal default allows decimals
-      const whole = Number.isInteger(Number(p.default));
+      const whole = wholeOnly(p);
       const kind = whole ? "a whole number" : "a number";
       if (raw.trim() === "" || !Number.isFinite(n) || (whole && !Number.isInteger(n))) return setProblem(`${p.name}: enter ${kind}.`);
       if ((p.minimum !== null && p.minimum !== undefined && n < p.minimum) || (p.maximum !== null && p.maximum !== undefined && n > p.maximum)) {
@@ -335,7 +340,7 @@ function RunForm({ wb, onRan }: { wb: Workbench; onRan: (runId: string) => void 
                 </select></label>
             ) : (
               <label className="field" key={`${model.model_id}.${p.name}`}>{p.name}{p.minimum !== null && p.minimum !== undefined && p.maximum !== null && p.maximum !== undefined ? ` (${p.minimum} to ${p.maximum})` : ""}
-                <input type="number" step={1} {...(p.minimum !== null && p.minimum !== undefined ? { min: p.minimum } : {})}
+                <input type="number" step={wholeOnly(p) ? 1 : "any"} {...(p.minimum !== null && p.minimum !== undefined ? { min: p.minimum } : {})}
                   {...(p.maximum !== null && p.maximum !== undefined ? { max: p.maximum } : {})} value={v} onChange={(e) => set(e.target.value)} /></label>
             );
           })}
@@ -353,6 +358,184 @@ function RunForm({ wb, onRan }: { wb: Workbench; onRan: (runId: string) => void 
       <Result r={result} />
     </form>
   );
+}
+
+// ------------------------------------------------------------------------------------------------ bounded tuning
+const OBJECTIVES = ["brier", "log_loss", "auc"] as const;
+const MAX_GRID_KEYS = 4;
+const MAX_GRID_VALUES = 6;
+const MAX_CANDIDATES = 12;
+
+/** The values typed for one catalogue parameter: each must be one of its listed choices or a number within its bounds. */
+function gridValues(p: Param, raw: string): (number | string)[] | string {
+  const parts = raw.split(",").map((x) => x.trim()).filter((x) => x !== "");
+  if (parts.length > MAX_GRID_VALUES) return `${p.name}: at most ${MAX_GRID_VALUES} values.`;
+  if (p.choices?.length) {
+    const hits = parts.map((x) => p.choices!.find((c) => String(c) === x));
+    return hits.some((h) => h === undefined) ? `${p.name}: choose from ${p.choices.join(", ")}.` : (hits as (number | string)[]);
+  }
+  const whole = wholeOnly(p);
+  const kind = whole ? "a whole number" : "a number";
+  const out: number[] = [];
+  for (const x of parts) {
+    const n = Number(x);
+    if (!Number.isFinite(n) || (whole && !Number.isInteger(n)) || (p.minimum !== null && p.minimum !== undefined && n < p.minimum)
+      || (p.maximum !== null && p.maximum !== undefined && n > p.maximum)) {
+      return `${p.name}: enter ${kind} from ${p.minimum ?? "the lower bound"} to ${p.maximum ?? "the upper bound"}.`;
+    }
+    out.push(n);
+  }
+  return out;
+}
+
+function TuneForm({ wb, onTuned }: { wb: Workbench; onTuned: (id: string) => void }) {
+  const qc = useQueryClient();
+  const [datasetId, setDatasetId] = useState("");
+  const [modelId, setModelId] = useState("");
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [objective, setObjective] = useState<(typeof OBJECTIVES)[number]>("brier");
+  const [folds, setFolds] = useState("4");
+  const [minTrain, setMinTrain] = useState("200");
+  const [problem, setProblem] = useState<string | null>(null);
+  const [result, setResult] = useState<Outcome>(null);
+  const models = wb.catalogue.filter((c) => c.kind === "CANDIDATE");
+  const model: Model | undefined = models.find((c) => c.model_id === modelId) ?? models[0];
+  const dataset = wb.datasets.find((d) => d.dataset_id === datasetId) ?? wb.datasets[0];
+  const m = useMutation({
+    mutationFn: (b: S.MlTuneBody) => api.mlTune(b),
+    onSuccess: (r) => {
+      setResult(r.data);
+      void qc.invalidateQueries({ queryKey: ["ml"] });
+      if (r.data.tuning_id) { void qc.invalidateQueries({ queryKey: ["ml-tuning", r.data.tuning_id] }); onTuned(r.data.tuning_id); }
+    },
+    onError: (e) => setResult(failure(e)),
+  });
+  if (!model || !dataset) {
+    return <p className="dim">{wb.datasets.length ? "The server lists no tunable model." : "Build a dataset first; tuning needs one."}</p>;
+  }
+  const tunable = model.params.filter((p) => p.name !== "seed");           // tuning over seeds only mines noise
+  const submit = (ev: FormEvent) => {
+    ev.preventDefault();
+    if (m.isPending) return;
+    const grid: Record<string, (number | string)[]> = {};
+    for (const p of tunable) {
+      const raw = values[p.name] ?? "";
+      if (raw.trim() === "") continue;
+      const v = gridValues(p, raw);
+      if (typeof v === "string") return setProblem(v);
+      if (v.length) grid[p.name] = v;
+    }
+    const keys = Object.keys(grid);
+    if (!keys.length) return setProblem("Enter values for at least one parameter.");
+    if (keys.length > MAX_GRID_KEYS) return setProblem(`Tune at most ${MAX_GRID_KEYS} parameters at once.`);
+    if (keys.reduce((n, k) => n * grid[k]!.length, 1) > MAX_CANDIDATES) return setProblem(`The grid has at most ${MAX_CANDIDATES} candidates (the product of the value counts).`);
+    const nf = Number(folds);
+    const mt = Number(minTrain);
+    if (!Number.isInteger(nf) || nf < 2 || nf > 8) return setProblem("Folds: a whole number from 2 to 8.");
+    if (!Number.isInteger(mt) || mt < 50 || mt > 5000) return setProblem("Minimum training rows: a whole number from 50 to 5000.");
+    setProblem(null);
+    setResult(null);
+    m.mutate({ dataset_id: dataset.dataset_id, model_id: model.model_id, grid, n_folds: nf, min_train_rows: mt, objective });
+  };
+  return (
+    <form className="stack" style={{ gap: 8 }} onSubmit={submit} noValidate aria-label="Bounded tuning">
+      <p className="dim small">Every candidate is an ordinary run on the research folds only; the holdout is never examined. Leave a
+        parameter empty to keep its default. The seed is not tuned.</p>
+      <div className="grid3">
+        <label className="field">Tuning dataset
+          <select value={dataset.dataset_id} onChange={(e) => setDatasetId(e.target.value)}>
+            {wb.datasets.map((d) => <option key={d.dataset_id} value={d.dataset_id}>{d.dataset_id} (horizon {d.horizon})</option>)}
+          </select></label>
+        <label className="field">Tuning model
+          <select value={model.model_id} onChange={(e) => { setModelId(e.target.value); setValues({}); }}>
+            {models.map((c) => <option key={c.model_id} value={c.model_id}>{c.model_id}</option>)}
+          </select></label>
+        <label className="field">Objective
+          <select value={objective} onChange={(e) => setObjective(e.target.value as (typeof OBJECTIVES)[number])}>
+            {OBJECTIVES.map((o) => <option key={o} value={o}>{o} ({o === "auc" ? "higher" : "lower"} is better)</option>)}
+          </select></label>
+        <label className="field">Tuning folds (2 to 8)
+          <input type="number" min={2} max={8} step={1} value={folds} onChange={(e) => setFolds(e.target.value)} /></label>
+        <label className="field">Tuning minimum training rows (50 to 5000)
+          <input type="number" min={50} max={5000} step={1} value={minTrain} onChange={(e) => setMinTrain(e.target.value)} /></label>
+      </div>
+      <div className="grid3">
+        {tunable.map((p) => (
+          <label className="field" key={`${model.model_id}.${p.name}`}>
+            Grid values: {p.name}{p.choices?.length ? ` (${p.choices.join(", ")})` : p.minimum !== null && p.minimum !== undefined && p.maximum !== null && p.maximum !== undefined ? ` (${p.minimum} to ${p.maximum})` : ""}
+            <input type="text" placeholder={`default ${String(p.default)}; comma-separated`} value={values[p.name] ?? ""}
+              onChange={(e) => setValues({ ...values, [p.name]: e.target.value })} /></label>
+        ))}
+      </div>
+      <p className="dim small">At most {MAX_GRID_KEYS} parameters, {MAX_GRID_VALUES} values each and {MAX_CANDIDATES} candidates.</p>
+      {problem ? <p role="alert" className="dim">{problem}</p> : null}
+      <div><button className="btn primary" type="submit" disabled={m.isPending}>{m.isPending ? "Tuning…" : "Run tuning"}</button></div>
+      <Result r={result} />
+    </form>
+  );
+}
+
+function TuningsTable({ tunings, selected, onSelect }: { tunings: z.infer<typeof S.MlTuningRow>[]; selected: string | undefined; onSelect: (id: string) => void }) {
+  const cols: Col<z.infer<typeof S.MlTuningRow>>[] = [
+    { key: "id", label: "Tuning", render: (t) => <code>{t.tuning_id}</code> },
+    { key: "m", label: "Model", render: (t) => t.model_id },
+    { key: "o", label: "Objective", render: (t) => t.objective },
+    { key: "n", label: "Trials", num: true, render: (t) => t.n_trials },
+    { key: "s", label: "Status", render: (t) => <StatusMark status={t.status} /> },
+    { key: "p", label: "Selected parameters", cls: "wrap", render: (t) => (t.selected_params ? params(t.selected_params as Rec) : "none selected") },
+    { key: "c", label: "Created", render: (t) => ts(t.created_at) },
+  ];
+  return (
+    <DTable cols={cols} rows={tunings} rowKey={(t) => t.tuning_id} onRow={(t) => onSelect(t.tuning_id)} selected={selected} label="Stored tunings"
+      empty="No tuning has been stored yet." />
+  );
+}
+
+function TuningDetailView({ d }: { d: z.infer<typeof S.MlTuningDetail> }) {
+  const latest = d.results[d.results.length - 1];
+  const t = d.tuning;
+  if (!latest) return <Note tone="warn">No result is stored for this tuning yet.</Note>;
+  const chosen = latest.selected?.candidate_index;
+  const cols: Col<z.infer<typeof S.MlTrial>>[] = [
+    { key: "i", label: "Candidate", num: true, render: (r) => r.candidate_index },
+    { key: "p", label: "Parameters", cls: "wrap", render: (r) => params(r.params as Rec) },
+    { key: "s", label: "Status", render: (r) => <StatusMark status={r.status} /> },
+    { key: "v", label: `${t.objective} (${t.direction} is better)`, num: true, cls: "wrap",
+      render: (r) => <Val v={r.objective_value} reason={r.unavailable_reason ?? undefined} /> },
+    { key: "f", label: "Folds evaluated", num: true, render: (r) => whole(r.folds_evaluated) },
+    { key: "x", label: "Selected", render: (r) => (r.candidate_index === chosen ? <><Dot tone="good" />Selected</> : "") },
+  ];
+  return (
+    <div>
+      <Metrics items={[
+        { label: "Status", value: <StatusMark status={latest.status} /> },
+        { label: "Trials", value: whole(latest.n_trials) },
+        { label: "Result", value: `r${latest.number} of ${d.results.length}` },
+        { label: "Holdout looks (dataset)", value: whole(d.holdout_looks), sub: `before ${latest.holdout_looks_before}, after ${latest.holdout_looks_after}` },
+        { label: "Research runs on this dataset", value: whole((latest.research_runs_on_dataset as Rec | null | undefined)?.total),
+          sub: `${latest.tunings_on_dataset ?? 0} tuning(s)` },
+      ]} />
+      {latest.notes.map((n, i) => <Note key={i} tone="warn">{n}</Note>)}
+      <p>{latest.selection_reason}</p>
+      <DTable cols={cols} rows={latest.trials} rowKey={(r) => String(r.candidate_index)} label="Tuning trials" />
+      <SubHead>Declared before any fit</SubHead>
+      <dl className="kv-t">
+        <dt>Dataset</dt><dd><code>{t.dataset_id}</code></dd>
+        <dt>Model</dt><dd>{t.model_id}</dd>
+        <dt>Grid</dt><dd>{text(t.grid)}</dd>
+        <dt>Selection rule</dt><dd>{t.selection_rule}</dd>
+        <dt>Folds</dt><dd>{t.n_folds}</dd>
+        <dt>Minimum training rows</dt><dd>{t.min_train_rows}</dd>
+      </dl>
+    </div>
+  );
+}
+
+function TuningDetailBox({ tuningId }: { tuningId: string }) {
+  const q = useQuery({ queryKey: ["ml-tuning", tuningId], queryFn: () => api.mlTuning(tuningId) });
+  if (q.isLoading) return <TLoading what="Loading the stored tuning" />;
+  if (q.error || !q.data) return <TError error={q.error} />;
+  return <TuningDetailView d={q.data.data} />;
 }
 
 // ------------------------------------------------------------------------------------------------ runs
@@ -509,6 +692,7 @@ function RunDetailBox({ runId }: { runId: string }) {
 export function MlPanel() {
   const q = useQuery({ queryKey: ["ml"], queryFn: api.ml });
   const [runId, setRunId] = useState<string | undefined>(undefined);
+  const [tuningId, setTuningId] = useState<string | undefined>(undefined);
   if (q.isLoading) return <TLoading what="Loading the ML workbench" />;
   if (q.error || !q.data) return <TError error={q.error} />;
   const { meta, data: wb } = q.data;
@@ -545,6 +729,16 @@ export function MlPanel() {
           <RunDetailBox runId={runId} />
         </>
       ) : wb.runs.length ? <p className="dim">Select a run to see its folds, scores and attempts.</p> : null}
+
+      <h4>Bounded tuning</h4>
+      <TuneForm wb={wb} onTuned={setTuningId} />
+      <TuningsTable tunings={wb.tunings} selected={tuningId} onSelect={setTuningId} />
+      {tuningId ? (
+        <>
+          <h4>Tuning <code>{tuningId}</code></h4>
+          <TuningDetailBox tuningId={tuningId} />
+        </>
+      ) : wb.tunings.length ? <p className="dim">Select a tuning to see its trials.</p> : null}
 
       <h4>Definitions and limitations</h4>
       <details>

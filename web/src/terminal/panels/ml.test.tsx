@@ -13,11 +13,12 @@ const DEMO = "DEMO research only. A direction probability is not a price forecas
   + "strategies, gates or orders. Investment validation: NOT VALIDATED.";
 
 const mocks = vi.hoisted(() => ({
-  ml: vi.fn(), mlRun: vi.fn(), mlBuildDataset: vi.fn(), mlRunModel: vi.fn(),
+  ml: vi.fn(), mlRun: vi.fn(), mlBuildDataset: vi.fn(), mlRunModel: vi.fn(), mlTune: vi.fn(), mlTuning: vi.fn(),
 }));
 vi.mock("../../api", async (orig) => {
   const real = await orig<typeof import("../../api")>();
-  return { ...real, api: { ...real.api, ml: mocks.ml, mlRun: mocks.mlRun, mlBuildDataset: mocks.mlBuildDataset, mlRunModel: mocks.mlRunModel } };
+  return { ...real, api: { ...real.api, ml: mocks.ml, mlRun: mocks.mlRun, mlBuildDataset: mocks.mlBuildDataset, mlRunModel: mocks.mlRunModel,
+    mlTune: mocks.mlTune, mlTuning: mocks.mlTuning } };
 });
 
 import { MlPanel } from "./ml";
@@ -51,7 +52,7 @@ const RUN_ROW = {
 };
 
 const WB = (over: Record<string, unknown> = {}) => ({ meta: META, data: {
-  pilot: "DEMO research workbench", available: true, refusal: null, datasets: [DATASET], runs: [RUN_ROW], catalogue: CATALOGUE,
+  pilot: "DEMO research workbench", available: true, refusal: null, datasets: [DATASET], runs: [RUN_ROW], tunings: [], catalogue: CATALOGUE,
   threshold: 0.5, feature_definitions: [{ id: "ret_1", definition: "close(t) / close(t-1) - 1" }],
   limitations: ["DEMO data: generated prices, not market evidence."], ...over,
 } });
@@ -84,6 +85,7 @@ function mount() {
 
 beforeEach(() => {
   mocks.ml.mockReset(); mocks.mlRun.mockReset(); mocks.mlBuildDataset.mockReset(); mocks.mlRunModel.mockReset();
+  mocks.mlTune.mockReset(); mocks.mlTuning.mockReset();
 });
 afterEach(cleanup);
 
@@ -183,5 +185,152 @@ describe("ML workbench panel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Run model" }));
     const alert = await screen.findByText("Refused: n_estimators: Input should be less than or equal to 300");
     expect(alert.closest("[role=alert]")).toBeTruthy();
+  });
+});
+
+const BIAS = "SELECTION BIAS: the selected candidate's research score is optimistically biased by selection among 3 trials; no "
+  + "multiple-testing correction is applied; an unbiased estimate needs the holdout, which tuning never examines; evaluate the "
+  + "selected params with an explicit holdout run, which counts as a holdout look.";
+const WARN = "WARNING: this dataset's holdout was already examined 1 time(s) before this tuning, so it is no longer an untouched test "
+  + "for this selection.";
+const TRIAL = (i: number, depth: number, over: Record<string, unknown> = {}) => ({
+  candidate_index: i, params: { n_estimators: 20, max_depth: depth }, run_id: `mlr_t${i}`, result_id: `mlr_t${i}.a1.result`,
+  status: "COMPLETED", objective_value: 0.25 + i / 100, folds_evaluated: 4, unavailable_reason: null, ...over,
+});
+const TUNING_ROW = { tuning_id: "mlt_111", dataset_id: "mld_aaa", model_id: "random_forest", objective: "brier", n_trials: 3,
+  status: "PARTIAL", selected_params: { n_estimators: 20, max_depth: 3 }, created_at: "2026-10-17T01:00:00Z" };
+const TUNING = () => ({ meta: META, data: {
+  tuning: { tuning_id: "mlt_111", dataset_id: "mld_aaa", model_id: "random_forest", objective: "brier", direction: "lower",
+    selection_rule: "the candidate with the lower pooled research brier", grid: { max_depth: [2, 3, 4] }, n_folds: 4, min_train_rows: 200 },
+  results: [{ result_id: "mlt_111.r1", tuning_id: "mlt_111", number: 1, status: "PARTIAL", finished_at: "2026-10-17T01:01:00Z",
+    trials: [TRIAL(0, 2, { status: "FAILED", objective_value: null, folds_evaluated: null, unavailable_reason: "RuntimeError: fit exploded" }),
+      TRIAL(1, 3), TRIAL(2, 4)],
+    n_trials: 3, selected: { candidate_index: 1, params: { n_estimators: 20, max_depth: 3 }, run_id: "mlr_t1", result_id: "mlr_t1.a1.result",
+      objective_value: 0.26, comparison: COMPARISON },
+    selection_reason: "candidate 1 has the lower brier (0.26) among 2 scored of 3 trials", objective_range: { min: 0.26, max: 0.27, n_scored: 2 },
+    holdout_looks_before: 1, holdout_looks_after: 1, notes: [BIAS, WARN] }],
+  status: "PARTIAL", holdout_looks: 1 } });
+
+describe("Bounded tuning", () => {
+  const LGB = { model_id: "lightgbm", title: "LightGBM", kind: "CANDIDATE", describe: "Boosted trees.", fixed: {}, params: [
+    { name: "num_leaves", default: 8, minimum: 2, maximum: 63, choices: null },
+    { name: "seed", default: 7, minimum: 0, maximum: 2147483647, choices: null }] };
+  const RF_SEED = { ...CATALOGUE[1]!, params: [...CATALOGUE[1]!.params, { name: "seed", default: 7, minimum: 0, maximum: 2147483647, choices: null }] };
+  const wb = (over: Record<string, unknown> = {}) => WB({ catalogue: [CATALOGUE[0], RF_SEED, LGB], ...over });
+  // the server sends the JSON-schema type: a float default such as 1.0 arrives as the integer 1 in JSON
+  const LGB_TYPED = { ...LGB, params: [
+    { name: "colsample_bytree", default: 1, minimum: 0.5, maximum: 1, choices: null, type: "number" },
+    { name: "max_depth", default: 3, minimum: 1, maximum: 12, choices: null, type: "integer" }] };
+  const typed = () => WB({ catalogue: [CATALOGUE[0], LGB_TYPED] });
+
+  it("takes decimals for a number-typed parameter whose default looks whole, in the tuning form", async () => {
+    mocks.ml.mockResolvedValue(typed());
+    mocks.mlTune.mockResolvedValue({ meta: META, data: { ok: true, message: "Tuning mlt_222 completed.", effect: "", tuning_id: "mlt_222", status: "COMPLETED" } });
+    mocks.mlTuning.mockResolvedValue(TUNING());
+    mount();
+    await screen.findByRole("form", { name: "Bounded tuning" });
+    const form = within(screen.getByRole("form", { name: "Bounded tuning" }));
+    fireEvent.change(form.getByLabelText(/^Grid values: colsample_bytree/), { target: { value: "0.5, 0.8" } });
+    fireEvent.change(form.getByLabelText(/^Grid values: max_depth/), { target: { value: "2.5" } });
+    fireEvent.click(form.getByRole("button", { name: "Run tuning" }));
+    expect((await form.findByRole("alert")).textContent).toMatch(/max_depth: enter a whole number from 1 to 12/);
+    expect(mocks.mlTune).not.toHaveBeenCalled();
+    fireEvent.change(form.getByLabelText(/^Grid values: max_depth/), { target: { value: "2" } });
+    fireEvent.click(form.getByRole("button", { name: "Run tuning" }));
+    await waitFor(() => expect(mocks.mlTune).toHaveBeenCalledTimes(1));
+    expect(mocks.mlTune.mock.calls[0]![0]).toStrictEqual({
+      dataset_id: "mld_aaa", model_id: "lightgbm", grid: { colsample_bytree: [0.5, 0.8], max_depth: [2] },
+      n_folds: 4, min_train_rows: 200, objective: "brier",
+    });
+  });
+
+  it("takes a decimal for a number-typed parameter in the run form too", async () => {
+    mocks.ml.mockResolvedValue(typed());
+    mocks.mlRunModel.mockResolvedValue({ meta: META, data: { ok: true, message: "Run mlr_333 completed.", effect: "", run_id: "mlr_333", status: "COMPLETED" } });
+    mocks.mlRun.mockResolvedValue(DETAIL());
+    mount();
+    const form = within(await screen.findByRole("form", { name: "Run a model" }));
+    fireEvent.change(form.getByLabelText("Model"), { target: { value: "lightgbm" } });
+    fireEvent.change(form.getByLabelText(/^colsample_bytree/), { target: { value: "0.8" } });
+    fireEvent.click(form.getByRole("button", { name: "Run model" }));
+    await waitFor(() => expect(mocks.mlRunModel).toHaveBeenCalledTimes(1));
+    expect(mocks.mlRunModel.mock.calls[0]![0]).toMatchObject({ model_id: "lightgbm", params: { colsample_bytree: 0.8, max_depth: 3 } });
+    fireEvent.change(form.getByLabelText(/^max_depth/), { target: { value: "2.5" } });
+    fireEvent.click(form.getByRole("button", { name: "Run model" }));
+    expect((await form.findByRole("alert")).textContent).toMatch(/max_depth: enter a whole number/);
+    expect(mocks.mlRunModel).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders the section from the catalogue: no baseline, no seed, and posts only the documented keys", async () => {
+    mocks.ml.mockResolvedValue(wb());
+    mocks.mlTune.mockResolvedValue({ meta: META, data: { ok: true, message: "Tuning mlt_111 completed: 4 trials, candidate 0 selected. The holdout was not examined.",
+      effect: "DEMO record only.", dataset_id: null, run_id: null, tuning_id: "mlt_111", status: "COMPLETED" } });
+    mocks.mlTuning.mockResolvedValue(TUNING());
+    mount();
+    await screen.findByRole("form", { name: "Bounded tuning" });
+    const model = screen.getByLabelText("Tuning model") as HTMLSelectElement;
+    expect([...model.options].map((o) => o.value)).toEqual(["random_forest", "lightgbm"]);
+    expect(screen.queryByLabelText(/^Grid values: seed/)).toBeNull();
+    const depth = screen.getByLabelText(/^Grid values: max_depth/) as HTMLInputElement;
+    expect(depth.type).toBe("text");
+    fireEvent.change(depth, { target: { value: "2, 3" } });
+    fireEvent.change(screen.getByLabelText(/^Grid values: n_estimators/), { target: { value: "20" } });
+    fireEvent.change(screen.getByLabelText(/^Grid values: max_features/), { target: { value: "sqrt, log2" } });
+    fireEvent.change(screen.getByLabelText("Objective"), { target: { value: "auc" } });
+    fireEvent.change(screen.getByLabelText(/^Tuning folds/), { target: { value: "3" } });
+    fireEvent.click(screen.getByRole("button", { name: "Run tuning" }));
+    await waitFor(() => expect(mocks.mlTune).toHaveBeenCalledTimes(1));
+    expect(mocks.mlTune.mock.calls[0]![0]).toStrictEqual({
+      dataset_id: "mld_aaa", model_id: "random_forest", grid: { n_estimators: [20], max_depth: [2, 3], max_features: ["sqrt", "log2"] },
+      n_folds: 3, min_train_rows: 200, objective: "auc",
+    });
+    expect(await screen.findByText(/Tuning mlt_111 completed/)).toBeTruthy();
+    fireEvent.change(model, { target: { value: "lightgbm" } });
+    expect(screen.queryByLabelText(/^Grid values: max_depth/)).toBeNull();
+    expect(screen.getByLabelText(/^Grid values: num_leaves/)).toBeTruthy();
+  });
+
+  it("refuses an empty, out-of-bound, non-listed or oversized grid before sending anything", async () => {
+    mocks.ml.mockResolvedValue(wb());
+    mount();
+    await screen.findByRole("form", { name: "Bounded tuning" });
+    const run = () => fireEvent.click(screen.getByRole("button", { name: "Run tuning" }));
+    run();
+    expect((await within(screen.getByRole("form", { name: "Bounded tuning" })).findByRole("alert")).textContent).toMatch(/at least one parameter/);
+    const depth = screen.getByLabelText(/^Grid values: max_depth/);
+    fireEvent.change(depth, { target: { value: "2, 99" } });
+    run();
+    await waitFor(() => expect(within(screen.getByRole("form", { name: "Bounded tuning" })).getByRole("alert").textContent).toMatch(/max_depth: enter a whole number from 1 to 12/));
+    fireEvent.change(depth, { target: { value: "1, 2, 3, 4, 5, 6, 7" } });
+    run();
+    await waitFor(() => expect(within(screen.getByRole("form", { name: "Bounded tuning" })).getByRole("alert").textContent).toMatch(/at most 6 values/));
+    fireEvent.change(depth, { target: { value: "1, 2, 3, 4" } });
+    fireEvent.change(screen.getByLabelText(/^Grid values: n_estimators/), { target: { value: "10, 20, 30, 40" } });
+    run();
+    await waitFor(() => expect(within(screen.getByRole("form", { name: "Bounded tuning" })).getByRole("alert").textContent).toMatch(/at most 12 candidates/));
+    fireEvent.change(screen.getByLabelText(/^Grid values: n_estimators/), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText(/^Grid values: max_features/), { target: { value: "all" } });
+    run();
+    await waitFor(() => expect(within(screen.getByRole("form", { name: "Bounded tuning" })).getByRole("alert").textContent).toMatch(/max_features: choose from sqrt, log2/));
+    expect(mocks.mlTune).not.toHaveBeenCalled();
+  });
+
+  it("shows the trials with the selected one marked, a failed trial's reason, and the notes verbatim", async () => {
+    mocks.ml.mockResolvedValue(wb({ tunings: [TUNING_ROW] }));
+    mocks.mlTuning.mockResolvedValue(TUNING());
+    mount();
+    fireEvent.click(await screen.findByText("mlt_111"));
+    const trials = await screen.findByRole("table", { name: "Tuning trials" });
+    const rows = within(trials).getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(3);
+    expect(rows[0]!.textContent).toMatch(/FAILED/);
+    expect(rows[0]!.textContent).toMatch(/unavailable/);
+    expect(rows[0]!.textContent).toMatch(/RuntimeError: fit exploded/);
+    expect(rows[1]!.textContent).toMatch(/Selected/);
+    expect(rows[1]!.textContent).toMatch(/0\.2600/);
+    expect(rows[2]!.textContent).not.toMatch(/Selected/);
+    expect(screen.getByText(BIAS)).toBeTruthy();
+    expect(screen.getByText(WARN)).toBeTruthy();
+    expect(screen.getByText("candidate 1 has the lower brier (0.26) among 2 scored of 3 trials")).toBeTruthy();
   });
 });
