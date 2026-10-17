@@ -50,3 +50,35 @@ The earliest required item not started is the ML workbench's bounded training-on
 (master prompt system 6), which needs no blocked input. The test gaps above (momentum liquidity and fold selection,
 pairs thresholds, Monte Carlo dependence checks, a successful max-Sharpe solve, `quant verify`) are hardening work for
 roadmap phase 10. Restricted-historical runs of every engine wait on the DATE_CONFLICT and the admission gates.
+
+## Update: verification milestone (2026-10-17, after `0d05878`)
+SYNTHETIC EVIDENCE ONLY: these tests check the engines' mechanics against independent expectations. They validate no
+investment performance, edge or data. `tests/unit/test_quant_verification.py` has 43 cases, written by `egx-implementer`
+(sonnet) and reviewed by `egx-reviewer` (opus: 0 HIGH, 0 MEDIUM, 7 LOW, 2 INFO; record
+`docs/evidence/quant_platform_2026-10-16/review_verification/REVIEW.md`). No engine defect was found and no engine code
+changed. The gaps listed above close as follows:
+
+| Gap | Now | Independent expectation |
+|---|---|---|
+| Max Sharpe only tested on refusals | CHECKED | closed-form tangency portfolio (interior); brute-force simplex grid with a binding cap; bounds, sum and cash sleeve end to end |
+| Momentum liquidity screen | CHECKED | median traded value known by construction; `>=` boundary; median distinct from mean and min; window includes the decision session |
+| Momentum walk-forward fold selection | CHECKED | ordered, non-overlapping folds; perturbing data after a fold's test start leaves earlier selections unchanged (not vacuous); a dominant variant is selected in every fold |
+| Pairs thresholds | CHECKED | exact-boundary entry, exit (one-sided crossing), stop and max hold in both directions; next-session fills; hedge-ratio quantities; fees (EGP 2 per order), spread/slippage and borrow by hand |
+| Monte Carlo dependence | CHECKED | cross-correlation within 0.01; block bootstrap lag-1 autocorrelation = phi(1 - 1/L) (L = 10 and 1); parametric generators i.i.d.; no block across a gap or withheld return |
+| `egxlab quant verify` | CHECKED | exit 0 when clean; exit 2 naming the experiment and artifact for a flipped, appended or deleted file or an edited stored hash, in every damaged experiment |
+
+Mutation evidence (each credited only after a passing baseline): the worker's 10 mutants and the reviewer's 10 were
+killed, except two survivors (median -> min, verify stopping at the first damage). After the test fixes, the lead
+re-ran both on a scratch copy and both are now killed.
+
+Limitations recorded, engine wording or behaviour unchanged (an edit changes the engine's hash and its experiment ids,
+so these wait for an engine change with a version bump):
+- frontier summary return, volatility and max weight describe the risky sleeve, not the portfolio with cash;
+- the pairs docstring/help say "exit when |z| <= exit_z" and "after max_hold sessions", while the code exits on a
+  one-sided crossing and fills one session after the max-hold signal;
+- `quant verify` detects damaged artifacts, not a consistent rewrite of artifact and record (record `payload_hash` is
+  not checked).
+
+Remaining partial items from the table above: frontier risk budgeting / downside methods, the alphalens decision and
+source-grounded document views (system 6), and every real-data status (blocked; see
+`docs/research/comi_infi_blockers_plan_2026-10-17.md`).

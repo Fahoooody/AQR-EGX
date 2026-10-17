@@ -65,11 +65,28 @@ parameter, objective, Run; then evaluate the selected parameters once with an ex
 newest home. (2) Restricted historical runs of the engines need SUITABLE_LIMITED staged series. (3) Owner decisions:
 the real-mode quant register location; source permissions; calendar verification. (4) Real calibration of options,
 curves or credit stays blocked without admitted quotes. (5) The QuantLib reuse trial stays under correction: not
-integrated. **Next concrete milestone:** roadmap phase 10, cross-system hardening of the engines' tests from the
-reconciliation: a successful max-Sharpe solve, momentum liquidity screen and walk-forward fold selection, pairs
-entry/exit/stop thresholds and z normalisation, Monte Carlo dependence checks, and a test of `egxlab quant verify`
-(tamper detection across engines). Then: the alphalens decision (adapter or documented equivalence) and the
-source-grounded document views of system 6.
+integrated.
+
+**Verification milestone (2026-10-17, commit after `0d05878`).** `tests/unit/test_quant_verification.py` (43 cases,
+SYNTHETIC EVIDENCE ONLY) checks max Sharpe against the closed-form tangency portfolio and a brute-force grid, the
+momentum liquidity screen and walk-forward chronology, the pairs thresholds, fills and costs by hand, Monte Carlo
+dependence (correlation; block-bootstrap lag-1 = phi(1 - 1/L); no block across a gap) and `egxlab quant verify` damage
+detection. No engine defect found, no engine code changed. Worker `egx-implementer` (sonnet), review `egx-reviewer`
+(opus): 0 HIGH, 0 MEDIUM, 7 LOW, 2 INFO. The three test LOWs are fixed. Four LOWs are recorded as limitations: frontier
+summary figures are the risky sleeve; pairs exit/max-hold wording; `quant verify` detects damage, not a consistent
+rewrite. Record: `docs/evidence/quant_platform_2026-10-16/review_verification/REVIEW.md`; reconciliation updated.
+Checks: the file 43 passed; former surviving mutants killed (lead re-run). Full suite not repeated (tests only; the
+last full run, on `0d05878`: 1844 passed, 4 skipped).
+
+**COMI/INFI blockers.** Evidence-backed plan: `docs/research/comi_infi_blockers_plan_2026-10-17.md`. It covers the
+DATE_CONFLICT (no resolution path exists; the failing condition needs a read-only look at the v11 issue; 8 Oct is a
+CONFLICT calendar row), the price basis (the candidate series has no event-consistency determination), the calendar
+(primary EGX notices missing), identity (REAL versions start 4 Oct) and source permission (UNDECIDED). Each blocker has
+its missing evidence, possible source and next action; all next actions are owner decisions first.
+
+**Recommended next milestone** (after the owner's decisions): a read-only query of the v11 DATE_CONFLICT evidence (step 1
+of the plan), then, if the owner approves, the reviewed event-consistency basis test for the candidate series. Without
+those decisions: the engine wording and frontier key fixes recorded above, as one versioned engine change.
 
 ## 1. Purpose and constraints
 
