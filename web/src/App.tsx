@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 import { day, parseUrl, stamp, toSearch, type UrlState, type View } from "./lib";
 import type { TReportRef } from "./schemas";
@@ -8,6 +8,8 @@ import { OverviewPage } from "./pages/Overview";
 import { PortfolioPage } from "./pages/Portfolio";
 import { StockPage } from "./pages/Stock";
 import { Terminal } from "./terminal/Terminal";
+import { SimpleSearch } from "./simple/SimpleSearch";
+import "./simple/simple.css";
 
 const ResearchPage = lazy(() => import("./pages/Research").then((m) => ({ default: m.ResearchPage })));
 const SystemPage = lazy(() => import("./pages/System").then((m) => ({ default: m.SystemPage })));
@@ -35,9 +37,9 @@ type ThemeChoice = "system" | "light" | "dark";
 function storedTheme(): ThemeChoice {
   try {
     const t = localStorage.getItem("egx-theme");
-    return t === "light" || t === "dark" ? t : "system";
+    return t === "light" || t === "dark" || t === "system" ? t : "dark";
   } catch {
-    return "system";
+    return "dark";
   }
 }
 
@@ -61,6 +63,16 @@ export function App() {
   const [theme, setTheme] = useState(() => effective(storedTheme()));
   const [termTheme, setTermTheme] = useState<"dark" | "light">(storedTermTheme);
   const terminal = url.ui !== "simple";
+  const pageKey = JSON.stringify([terminal, url.view, url.stock]);
+  const previousPage = useRef(pageKey);
+
+  useEffect(() => {
+    if (!terminal && previousPage.current !== pageKey) {
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+      document.getElementById("main")?.focus({ preventScroll: true });
+    }
+    previousPage.current = pageKey;
+  }, [terminal, pageKey]);
 
   useEffect(() => {
     const onPop = () => setUrl(parseUrl(window.location.search));
@@ -128,28 +140,23 @@ export function App() {
   }
 
   return (
-    <>
+    <div className="simple-ui">
       <a className="skip" href="#main">Skip to content</a>
-      {mode ? (
-        <div className={`banner ${mode}`} role="status">
-          <Icon name={mode === "demo" ? "warn" : "info"} size={16} />
-          {mode === "demo"
-            ? <span>DEMO: fictional companies and assumed rules. Nothing here is evidence or advice.</span>
-            : <span>REAL MODE: suggestions only. You place every order yourself; this program never trades.</span>}
-          {session.data ? <span className="sep hide-phone">·</span> : null}
-          {session.data ? <span className="hide-phone">Data folder: {session.data.data.home_name}</span> : null}
-        </div>
-      ) : null}
       <div className="app">
         <nav className="side" aria-label="Main">
-          <div className="brand"><Icon name="stock" /> EGX Quant Lab</div>
+          <div className="brand"><span className="simple-brand-mark"><Icon name="stock" size={17} /></span> EGX Quant Lab</div>
+          <div className="simple-account"><span className="tiny">Your workspace</span><strong>{session.data?.data.home_name ?? "EGX Quant Lab"}</strong><span className="simple-mode"><i />{mode === "demo" ? "Demo account" : "Local research"}</span></div>
           <div className="nav">
             {NAV.map((n) => (
-              <a key={n.view} href={toSearch({ ...url, view: n.view })} aria-current={url.view === n.view ? "page" : undefined}
+              <div className="simple-nav-item" key={n.view}>
+              {n.view === "overview" ? <span className="simple-nav-label">Overview</span> : n.view === "stock" ? <span className="simple-nav-label">Account</span> : n.view === "research" ? <span className="simple-nav-label">Insights & research</span> : null}
+              <a href={toSearch({ ...url, view: n.view })} aria-current={url.view === n.view ? "page" : undefined}
                 onClick={(e) => { e.preventDefault(); go({ view: n.view }, true); }}>
                 <Icon name={n.icon} /> <span>{n.label}</span>
               </a>
+              </div>
             ))}
+            <span className="simple-nav-label simple-tools-label">Tools</span>
             <a className="ws" href={toSearch({ ...url, view: "workspace" })}
               aria-current={url.view === "workspace" ? "page" : undefined}
               onClick={(e) => { e.preventDefault(); go({ view: "workspace" }, true); }}>
@@ -160,10 +167,12 @@ export function App() {
               <Icon name="overview" /> <span>Terminal view</span>
             </a>
           </div>
-          <div className="side-foot">Suggestions only. You decide and place every order at your broker.</div>
+          <div className="side-foot"><span className="simple-brand-mark"><Icon name="flask" size={16} /></span><div><strong>Personal quant workspace</strong><span>Suggestions only. You place every order.</span></div></div>
         </nav>
         <main id="main" className="main" tabIndex={-1}>
           <div className="topbar">
+            <div className="simple-breadcrumb"><span>Workspace</span><span>/</span><Icon name={NAV.find((n) => n.view === url.view)?.icon ?? "grid"} size={15} /><strong>{NAV.find((n) => n.view === url.view)?.label ?? "Advanced workspace"}</strong></div>
+            <SimpleSearch rid={report?.report_id} go={go} />
             <div className="controls">
               {list.length ? (
                 <label className="field">
@@ -189,6 +198,7 @@ export function App() {
             </div>
           </div>
           <div className="content stack">
+            {mode ? <div className={`banner ${mode}`} role="status"><Icon name={mode === "demo" ? "warn" : "info"} size={14} /><span>{mode === "demo" ? "DEMO: fictional companies and assumed rules. Nothing here is evidence or advice." : "REAL MODE: suggestions only. You place every order yourself; this program never trades."}</span></div> : null}
             {reportNote ? <Note tone="warn" icon="warn">{reportNote}</Note> : null}
             {report && !report.is_latest ? (
               <Note tone="warn" icon="warn">
@@ -221,6 +231,6 @@ export function App() {
           </div>
         </main>
       </div>
-    </>
+    </div>
   );
 }

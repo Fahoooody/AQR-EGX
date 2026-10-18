@@ -7,6 +7,9 @@ import { day, stamp } from "./lib";
 type Tone = "good" | "warn" | "bad" | "neutral" | "info";
 
 const PATHS: Record<string, string> = {
+  search: "M21 21l-5-5M10.5 3a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15z",
+  sparkle: "M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5zM20 2v4M18 4h4",
+  arrow: "M5 12h14M13 6l6 6-6 6",
   overview: "M3 3h8v8H3zM13 3h8v5h-8zM13 10h8v11h-8zM3 13h8v8H3z",
   stock: "M3 17l5-5 4 4 8-9M14 7h6v6",
   wallet: "M3 7h18v12H3zM16 13h2M3 7l2-3h12l2 3",

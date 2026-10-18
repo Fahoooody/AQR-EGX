@@ -9,6 +9,7 @@ import { api, ApiError } from "../api";
 import { day, num, stamp, UNAVAILABLE } from "../lib";
 import { type Column, ContextLine, Empty, ErrorBox, Loading, Note, Pill, Section, Table, Tile } from "../ui";
 import { LibrarySection } from "./Library";
+import { SimplePageNav } from "../simple/SimplePageNav";
 
 type Tone = "good" | "warn" | "bad" | "neutral" | "info";
 type Rec = Record<string, unknown>;
@@ -651,6 +652,7 @@ export function ResearchPage({ mode }: { mode: "demo" | "real" }) {
         <p className="muted" style={{ margin: 0 }}>Recorded experiments, strategies being tested, how they did, and whether they passed the checks.</p>
         <ContextLine meta={meta} />
       </header>
+      <SimplePageNav links={[["rs-findings", "Findings"], ["rs-strategies", "Strategies"], ["rs-results", "Results"], ["rs-approvals", "Approvals"], ["rs-library", "Document library"]]} />
       <Note tone="info" icon="flask">
         <strong>Tests on past data, not promises.</strong> Research results describe what would have happened on stored history. They do
         not predict the future, and nothing on this page places an order or trades.

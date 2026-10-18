@@ -99,6 +99,18 @@ The scheduled daily job created by `scripts\schedule_daily.ps1` starts `uv run e
 
 ## What each page shows
 
+Simple view uses a dark dashboard with a grouped sidebar, pink/purple accents, rounded cards, asset search, and a
+right-hand report and document-library panel. Overview shows the stored portfolio value history, cash, current-price
+coverage, followed assets and opportunities. The history stops at the selected session and uses the selected report's
+own total for that session. Missing values remain unavailable. Light and automatic themes remain available; the layout
+stacks on smaller screens and uses bottom navigation on phones. The terminal keeps its existing layout and theme.
+The portfolio chart has a working history slider and previous/next controls; coverage is a read-only progress bar.
+Asset cards can be paged through, and View all opens the complete stock finder. Search supports Ctrl/Command+K,
+arrow keys, Enter and Escape. Flagged holdings appear before opportunities; portfolio rows open security details.
+Long pages have section shortcuts, and changing pages returns to the top and moves focus to the main content.
+Library suggestions come from saved documents marked normal and permitted for search; server admission still decides
+which passages can be cited. Pending searches cannot be submitted again, and results identify their original query.
+
 * **Overview**: the chosen daily report, how many securities have a current price and a recommendation, and why the rest
   have none. Real mode currently shows "No recommendations" for all securities because data admission has not passed.
 * **Stock details**: one security as stored in that report: price status, forecast ranges with their exact meaning (a

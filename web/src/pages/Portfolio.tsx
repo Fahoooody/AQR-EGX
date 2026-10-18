@@ -7,10 +7,11 @@ import { CashForm, CorrectionForm, RECOVERY_NOTE, TradeForm } from "../entryForm
 import { DatedLine } from "../charts";
 import { day, FUNDING_LABEL, money, num, qty, UNAVAILABLE } from "../lib";
 import { type Column, ContextLine, Empty, ErrorBox, Loading, Note, PriceStatus, Section, Table, Tile } from "../ui";
+import { SimplePageNav } from "../simple/SimplePageNav";
 
 type FormKind = "trade" | "cash" | "correction";
 
-export function PortfolioPage({ rid, report, theme, mode }: PageProps) {
+export function PortfolioPage({ rid, report, theme, mode, go }: PageProps) {
   const pf = useQuery({ queryKey: ["portfolio", rid], queryFn: () => api.portfolio(rid) });
   const secs = useQuery({ queryKey: ["securities", rid], queryFn: () => api.securities(rid) });
   const ledger = useQuery({ queryKey: ["ledger"], queryFn: api.ledger });
@@ -44,6 +45,7 @@ export function PortfolioPage({ rid, report, theme, mode }: PageProps) {
         <p className="muted" style={{ margin: 0 }}>Your holdings and cash as recorded in the report for <strong>{day(report.as_of_session)}</strong>.</p>
         <ContextLine meta={pf.data.meta} />
       </header>
+      <SimplePageNav links={[["pf-hold", "Holdings"], ["pf-prop", "Suggestions"], ["pf-forms", "Record a transaction"], ["pf-hist", "History"]]} />
       <Note tone="info" icon="wallet">
         EGX Quant Lab never places orders. You buy and sell at your broker, then record what happened here so these figures
         stay right. {d.entries_note}
@@ -61,8 +63,9 @@ export function PortfolioPage({ rid, report, theme, mode }: PageProps) {
       {d.book.warnings.map((w, i) => <Note key={i} tone="warn">{w}</Note>)}
 
       <Section title="Holdings" id="pf-hold">
+        {d.positions.length ? <p className="tiny" style={{ margin: 0 }}>Select a holding to see its prices, risks and recommendation.</p> : null}
         {!d.positions.length ? <Empty title="No holdings recorded" icon="wallet">Record a purchase below. It appears here after the next daily report.</Empty> : (
-          <Table rowKey={(p) => p.security_id} rows={d.positions} columns={[
+          <Table rowKey={(p) => p.security_id} rows={d.positions} onRow={(p) => go({ view: "stock", stock: p.security_id }, true)} columns={[
             { key: "t", label: "Security", render: (p) => <><strong>{p.ticker}</strong> · {p.display_name}</> },
             { key: "s", label: "Shares", num: true, render: (p) => qty(p.shares) },
             { key: "p", label: "Last price (EGP)", num: true, render: (p) => (p.last_price === null ? UNAVAILABLE : num(p.last_price)) },

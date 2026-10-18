@@ -5,6 +5,7 @@ import { api } from "../api";
 import { DatedLine, ForecastRecord, RangeBars } from "../charts";
 import { day, matches, money, num, pct, qty, UNAVAILABLE } from "../lib";
 import type { TCardBrief, TSecurityDetail } from "../schemas";
+import { SimplePageNav } from "../simple/SimplePageNav";
 import {
   ActionBadge, ArabicName, type Column, ContextLine, Empty, ErrorBox, SourceAddress, Loading, Note, PlainList, PriceStatus,
   Section, Table,
@@ -53,6 +54,7 @@ export function StockFinder({ cards, selected, onPick }: { cards: TCardBrief[]; 
         <label className="row small" style={{ gap: 6, minHeight: 40 }}>
           <input type="checkbox" checked={held} onChange={(e) => setHeld(e.target.checked)} style={{ minHeight: 0 }} /> Only held
         </label>
+        {text || action || status || held ? <button type="button" className="btn small" onClick={() => { setText(""); setAction(""); setStatus(""); setHeld(false); }}>Clear filters</button> : null}
       </div>
       <p className="tiny" style={{ margin: 0 }} aria-live="polite">Showing {shown.length} of {cards.length}. Select a row to open it.</p>
       <div style={{ maxHeight: 360, overflowY: "auto" }}>
@@ -107,7 +109,7 @@ export function SecurityPanel({ d, rid, theme }: { d: TSecurityDetail; rid: stri
           </div>
         </div>
       </div>
-
+      <SimplePageNav links={[["st-price", "Price history"], ["st-fc", "Forecast"], ["st-risk", "Risk"], ["st-exit", "When to review"], ["st-news", "News"]]} />
       <Section title="Price history" id="st-price">
         {prices.isLoading ? <Loading what="Loading prices" /> : prices.error ? <ErrorBox error={prices.error} /> : (
           <>

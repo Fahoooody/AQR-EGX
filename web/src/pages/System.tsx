@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react";
 import { z } from "zod";
 import { api } from "../api";
 import { StagingSection } from "./Staging";
+import { SimplePageNav } from "../simple/SimplePageNav";
 import { day, num, share, stamp, UNAVAILABLE } from "../lib";
 import { Num, type TSystem } from "../schemas";
 import {
@@ -619,6 +620,7 @@ export function SystemPage({ rid, theme }: { rid?: string; theme: string }) {
         </p>
         <ContextLine meta={meta} />
       </header>
+      <SimplePageNav links={[["sys-blockers", "Blockers"], ["sys-fresh", "Price freshness"], ["sys-sources", "Sources"], ["sys-collector", "Collector"], ["sys-health", "Health"], ["sys-ai", "AI assistance"]]} />
       {c ? (
         <div className="tiles">
           <Tile label="Current price" value={share(c.fresh, c.in_report)} help="The latest price is from the expected session." />

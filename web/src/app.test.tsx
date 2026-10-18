@@ -2,7 +2,7 @@
 // A report the address names but that does not exist (or is not a valid identifier) is never replaced silently by the
 // latest report: the latest is shown with a visible note (review of the F4 repair). Network layer mocked; narrow screen.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const META = { api_version: "egx-api/1", mode: "demo", demo: true, origins: [], context: "SESSION",
@@ -29,11 +29,12 @@ function open(search: string) {
 }
 
 beforeEach(() => {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   window.matchMedia = ((q: string) => ({ matches: q.includes("max-width"), media: q, addEventListener: () => {},
     removeEventListener: () => {}, onchange: null, addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false,
   })) as unknown as typeof window.matchMedia;
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("a report named in the address that is not available", () => {
   it("terminal: an unknown report id shows the latest report with a visible note", async () => {
@@ -50,5 +51,12 @@ describe("a report named in the address that is not available", () => {
     open("?ws=market&report=rep_1");
     await screen.findAllByText(/Report 18 Aug 2025/);
     expect(screen.queryByText(/report in the address/i)).toBeNull();
+  });
+  it("opens a new Simple View page at the top and moves keyboard focus to its content", async () => {
+    open("?ui=simple&view=overview");
+    fireEvent.click(screen.getByRole("link", { name: "Stock details" }));
+    await screen.findByRole("heading", { name: "No securities in this report" });
+    expect(window.scrollTo).toHaveBeenCalledWith({ top: 0, left: 0, behavior: "instant" });
+    expect(document.activeElement).toBe(document.getElementById("main"));
   });
 });
