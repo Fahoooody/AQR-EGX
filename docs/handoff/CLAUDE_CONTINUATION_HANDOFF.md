@@ -165,6 +165,13 @@ notices.**
     not checked), both fixed; see `review_dr013_v1_impl/`.
   - **Limits:** DROP_SEEN and NO_DROP are heuristic outcomes, not proof. Coverage and eligibility (v2) are unapproved.
     No real notice is recorded and no home has been read.
+- **COMI pilot (2026-10-18): BLOCKED at layer A** (`docs/evidence/dr013_comi_pilot_2026-10-18/`).
+  - The owner's PDFs have no text; the words and decimal ratios and the fractional clause are unsupported in v1.
+  - Linkage and the host are also open.
+  - Nothing was recorded; home, collector and eligibility are unchanged.
+- **DR-013A PROPOSED, revision 2, independently reviewed** (transcripts, ratio templates, fractional rule).
+  - Owner decisions T1-T4 are pending; nothing is implemented.
+  - `docs/decisions/DR-013A-notice-transcripts-ratio-forms-fractional.md`.
 - **Next evidence step (needs the owner):**
   1. Save CIB's own bonus notice and an issuer-host linking page (e.g. EGX's company profile).
   2. Run `rules owner-capture` with rule id `ca-notice`, then `register-issuer` and `record`.
