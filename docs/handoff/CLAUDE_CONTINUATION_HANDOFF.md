@@ -146,11 +146,17 @@ only under the corrected calendar. The collector fingerprint is unchanged, and n
 - Record: `docs/evidence/research_home_v12_2026-10-18/README.md`.
 - The v4 price-candidate series were not imported into v12.
 
-**DR-013 PROPOSED (2026-10-18): corporate-action events from issuer and EGX notices.**
-- **What it proposes:** owner-captured notices (OWNER_CAPTURE, `VERIFIED_OWNER_CAPTURE`, research only) as a candidate
-  type in `event-source/2`.
-- **Draft only.** Nothing is implemented. The owner must decide hosts, the effective-session rule, research use and
-  which stocks go first.
+**DR-013 PROPOSED, revision 2 (2026-10-18), independently reviewed: corporate-action events from issuer and EGX
+notices.**
+- **What changed since revision 1.** Revision 2 takes in the owner's decisions on revision 1 (exact EGX/MCDR and
+  registered issuer hosts, republishers corroborating only, labelled derived sessions, COMI first) and Qwen's design
+  review.
+- **Four separate layers:** documented action, local consistency, coverage, and series suitability.
+  - v1 is the notice records plus a read-only consistency report. It changes **no eligibility**.
+  - Eligibility (v2) needs a coverage mechanism, which is owner decision 9.2.
+- **Review:** `egx-reviewer` (Opus) found 1 HIGH and 6 MEDIUM, all resolved in the text; see
+  `docs/evidence/quant_platform_2026-10-16/review_dr013_notice_events/`.
+- **Next:** the owner approves the v1 scope (section 11). Nothing is implemented.
 - `docs/decisions/DR-013-notice-corporate-action-events.md`.
 
 **Deterministic, recorded staged-research inputs (2026-10-18, owner-approved milestone).**
