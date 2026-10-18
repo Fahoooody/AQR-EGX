@@ -1,0 +1,232 @@
+{
+ "started_utc": "2026-10-18T08:08:43.885885+00:00",
+ "home": "C:\\Users\\mofah\\Desktop\\AQR-EGX\\data\\research_home_v12_calendar_20261018",
+ "calendar": {
+  "holidays": [
+   "2026-01-01",
+   "2026-01-07",
+   "2026-01-29",
+   "2026-03-19",
+   "2026-03-22",
+   "2026-03-23",
+   "2026-04-12",
+   "2026-04-13",
+   "2026-05-07",
+   "2026-05-26",
+   "2026-05-27",
+   "2026-05-28",
+   "2026-05-31",
+   "2026-06-18",
+   "2026-07-02",
+   "2026-07-23",
+   "2026-08-27",
+   "2026-10-08"
+  ],
+  "uncertain": [],
+  "covered_from": "2026-01-01",
+  "covered_to": "2026-12-31",
+  "verification": "UNVERIFIED",
+  "weekend": "Fri,Sat"
+ },
+ "import": {
+  "rc": 0,
+  "stdout_tail": "  \"symbol\": \"BONY.CA\",\n      \"http_status\": 200,\n      \"state\": \"QUARANTINED\"\n    },\n    {\n      \"capture\": \"20261006T035540225880Z_30\",\n      \"source\": \"egx\",\n      \"symbol\": \"ACTF.CA\",\n      \"http_status\": 200,\n      \"state\": null\n    },\n    {\n      \"capture\": \"20261006T040435589386Z_33\",\n      \"source\": \"egx\",\n      \"symbol\": \"\",\n      \"http_status\": 200,\n      \"state\": null\n    },\n    {\n      \"capture\": \"20261006T173026052726Z_44\",\n      \"source\": \"yahoo\",\n      \"symbol\": \"KORA.CA\",\n      \"http_status\": 404,\n      \"state\": null\n    },\n    {\n      \"capture\": \"20261006T173027839595Z_45\",\n      \"source\": \"yahoo\",\n      \"symbol\": \"GGRN.CA\",\n      \"http_status\": 404,\n      \"state\": null\n    },\n    {\n      \"capture\": \"20261007T173023014331Z_53\",\n      \"source\": \"yahoo\",\n      \"symbol\": \"AIHC.CA\",\n      \"http_status\": 404,\n      \"state\": null\n    },\n    {\n      \"capture\": \"20261007T173024370136Z_54\",\n      \"source\": \"yahoo\",\n      \"symbol\": \"GPIM.CA\",\n      \"http_status\": 404,\n      \"state\": null\n    },\n    {\n      \"capture\": \"20261007T173036889423Z_58\",\n      \"source\": \"yahoo\",\n      \"symbol\": \"TANM.CA\",\n      \"http_status\": 404,\n      \"state\": null\n    },\n    {\n      \"capture\": \"20261007T173056304745Z_69\",\n      \"source\": \"egx\",\n      \"symbol\": \"KORA.CA\",\n      \"http_status\": 200,\n      \"state\": \"QUARANTINED\"\n    },\n    {\n      \"capture\": \"20261008T173026086895Z_77\",\n      \"source\": \"yahoo\",\n      \"symbol\": \"CRST.CA\",\n      \"http_status\": 404,\n      \"state\": null\n    },\n    {\n      \"capture\": \"20261011T173023054797Z_147\",\n      \"source\": \"yahoo\",\n      \"symbol\": \"NAPR.CA\",\n      \"http_status\": 404,\n      \"state\": null\n    },\n    {\n      \"capture\": \"20261011T173044948088Z_158\",\n      \"source\": \"egx\",\n      \"symbol\": \"OLFI.CA\",\n      \"http_status\": 200,\n      \"state\": null\n    },\n    {\n      \"capture\": \"20261013T173042616257Z_182\",\n      \"source\": \"egx\",\n      \"symbol\": \"NAPR.CA\",\n      \"http_status\": 200,\n      \"state\": \"QUARANTINED\"\n    }\n  ],\n  \"rejects\": {\n    \"by_reason\": {\n      \"missing_or_nonpositive_close\": 1765\n    },\n    \"examples\": {\n      \"missing_or_nonpositive_close\": [\n        \"20261006T035209125083Z_1#1820\",\n        \"20261006T035209125083Z_1#1879\",\n        \"20261006T035209125083Z_1#1948\",\n        \"20261006T035209125083Z_1#2209\",\n        \"20261006T035209125083Z_1#2214\"\n      ]\n    }\n  },\n  \"snapshot_label_findings\": {\n    \"QUOTE_IS_SESSION_AFTER_LABEL\": 568,\n    \"NO_HISTORY_AT_LABEL\": 1620,\n    \"QUOTE_EQUALS_HISTORY_AT_LABEL\": 33\n  },\n  \"archive_overlap\": [\n    {\n      \"archive\": \"20261006T035210280207Z_8ca158b01a70\",\n      \"sha256_prefix\": \"8ca158b01a70\",\n      \"same_as_pilot_zip\": null\n    },\n    {\n      \"archive\": \"20261006T035220100390Z_da53466bf8c0\",\n      \"sha256_prefix\": \"da53466bf8c0\",\n      \"same_as_pilot_zip\": null\n    },\n    {\n      \"archive\": \"20261006T035222347713Z_1e9f1c3947db\",\n      \"sha256_prefix\": \"1e9f1c3947db\",\n      \"same_as_pilot_zip\": null\n    }\n  ],\n  \"basis_version\": \"2026-10-06.3\",\n  \"history_series\": 207\n}\n",
+  "stderr_tail": ""
+ },
+ "collector_unchanged": true,
+ "issues_by_kind": {
+  "COLLECTOR_QUARANTINE": 106,
+  "PROVIDER_INSTRUMENT_TYPE": 94,
+  "BASIS_INCONSISTENT": 94,
+  "RAW_PARSE_MISMATCH": 3,
+  "QUALITY_STATE_UNRECOGNISED": 12,
+  "SESSION_LABEL_UNVERIFIED": 2221
+ },
+ "date_conflicts": [],
+ "oct7_label_findings": {
+  "NO_HISTORY_AT_LABEL / None / None": 149,
+  "QUOTE_IS_SESSION_AFTER_LABEL / PROVISIONAL / NOT_YET_PUBLISHED": 37,
+  "QUOTE_IS_SESSION_AFTER_LABEL / PROVISIONAL / MATCHES": 32,
+  "QUOTE_EQUALS_HISTORY_AT_LABEL / None / None": 2
+ },
+ "series": 2428,
+ "matrix_close_only_suitable": [
+  "EGS01041C010",
+  "EGS02091C014",
+  "EGS07061C012",
+  "EGS07661C019",
+  "EGS21171C011",
+  "EGS21541C015",
+  "EGS23111C015",
+  "EGS30441C017",
+  "EGS30581C010",
+  "EGS305I1C011",
+  "EGS30901C010",
+  "EGS32041C013",
+  "EGS33321C018",
+  "EGS381B1C015",
+  "EGS38211C016",
+  "EGS38381C017",
+  "EGS38411C012",
+  "EGS39011C019",
+  "EGS39061C014",
+  "EGS60121C018",
+  "EGS694A1C018"
+ ],
+ "matrix_comi_infi": [
+  {
+   "isin": "EGS01041C010",
+   "ticker": null,
+   "source": "EGX_PUBLIC_BETA",
+   "series_id": "ser_3ca9f184609f2c9a5dbc",
+   "research_close_only": "SUITABLE_LIMITED",
+   "recommendation": "NOT_CANDIDATE",
+   "why_close": null
+  },
+  {
+   "isin": "EGS01041C010",
+   "ticker": null,
+   "source": "EGX_PUBLIC_BETA",
+   "series_id": "ser_08f31a8d2efa756a9157",
+   "research_close_only": "SUITABLE_LIMITED",
+   "recommendation": "NOT_CANDIDATE",
+   "why_close": null
+  },
+  {
+   "isin": "EGS01041C010",
+   "ticker": null,
+   "source": "EGX_PUBLIC_BETA",
+   "series_id": "ser_e9c5376445f6f06e1174",
+   "research_close_only": "SUITABLE_LIMITED",
+   "recommendation": "NOT_CANDIDATE",
+   "why_close": null
+  },
+  {
+   "isin": "EGS01041C010",
+   "ticker": null,
+   "source": "EGX_PUBLIC_BETA",
+   "series_id": "ser_36399c89559f57929d0f",
+   "research_close_only": "SUITABLE_LIMITED",
+   "recommendation": "NOT_CANDIDATE",
+   "why_close": null
+  },
+  {
+   "isin": "EGS01041C010",
+   "ticker": null,
+   "source": "EGX_PUBLIC_BETA",
+   "series_id": "ser_e3dfbca4965ee68a0e03",
+   "research_close_only": "SUITABLE_LIMITED",
+   "recommendation": "NOT_CANDIDATE",
+   "why_close": null
+  },
+  {
+   "isin": "EGS01041C010",
+   "ticker": null,
+   "source": "EGX_PUBLIC_BETA",
+   "series_id": "ser_f4f0889dde5d1616bb3e",
+   "research_close_only": "NOT_SUITABLE",
+   "recommendation": "NOT_CANDIDATE",
+   "why_close": null
+  },
+  {
+   "isin": "EGS01041C010",
+   "ticker": null,
+   "source": "EGX_PUBLIC_BETA",
+   "series_id": "ser_322b1787dc4327e69bc5",
+   "research_close_only": "SUITABLE_LIMITED",
+   "recommendation": "NOT_ADMITTED",
+   "why_close": null
+  },
+  {
+   "isin": "EGS01041C010",
+   "ticker": null,
+   "source": "EGX_PUBLIC_BETA",
+   "series_id": "ser_bdb886f6c6ceb225d211",
+   "research_close_only": "SUITABLE_LIMITED",
+   "recommendation": "NOT_CANDIDATE",
+   "why_close": null
+  },
+  {
+   "isin": "EGS60121C018",
+   "ticker": null,
+   "source": "EGX_PUBLIC_BETA",
+   "series_id": "ser_9b38d21fe1c484db39b6",
+   "research_close_only": "SUITABLE_LIMITED",
+   "recommendation": "NOT_CANDIDATE",
+   "why_close": null
+  },
+  {
+   "isin": "EGS60121C018",
+   "ticker": null,
+   "source": "EGX_PUBLIC_BETA",
+   "series_id": "ser_bec8bcd391c7a0740622",
+   "research_close_only": "SUITABLE_LIMITED",
+   "recommendation": "NOT_CANDIDATE",
+   "why_close": null
+  },
+  {
+   "isin": "EGS60121C018",
+   "ticker": null,
+   "source": "EGX_PUBLIC_BETA",
+   "series_id": "ser_5595cfbb32d11d83cdfe",
+   "research_close_only": "SUITABLE_LIMITED",
+   "recommendation": "NOT_CANDIDATE",
+   "why_close": null
+  },
+  {
+   "isin": "EGS60121C018",
+   "ticker": null,
+   "source": "EGX_PUBLIC_BETA",
+   "series_id": "ser_d6584d0767ce009ed614",
+   "research_close_only": "SUITABLE_LIMITED",
+   "recommendation": "NOT_CANDIDATE",
+   "why_close": null
+  },
+  {
+   "isin": "EGS60121C018",
+   "ticker": null,
+   "source": "EGX_PUBLIC_BETA",
+   "series_id": "ser_98829bc2218b5dccb5a8",
+   "research_close_only": "SUITABLE_LIMITED",
+   "recommendation": "NOT_CANDIDATE",
+   "why_close": null
+  },
+  {
+   "isin": "EGS60121C018",
+   "ticker": null,
+   "source": "EGX_PUBLIC_BETA",
+   "series_id": "ser_9895d825bc6676ab9c22",
+   "research_close_only": "SUITABLE_LIMITED",
+   "recommendation": "NOT_CANDIDATE",
+   "why_close": null
+  },
+  {
+   "isin": "EGS60121C018",
+   "ticker": null,
+   "source": "EGX_PUBLIC_BETA",
+   "series_id": "ser_a9c23fe2994f5b09f882",
+   "research_close_only": "NOT_SUITABLE",
+   "recommendation": "NOT_CANDIDATE",
+   "why_close": null
+  },
+  {
+   "isin": "EGS60121C018",
+   "ticker": null,
+   "source": "EGX_PUBLIC_BETA",
+   "series_id": "ser_7074d7ca49692bb42c57",
+   "research_close_only": "SUITABLE_LIMITED",
+   "recommendation": "NOT_ADMITTED",
+   "why_close": null
+  },
+  {
+   "isin": "EGS60121C018",
+   "ticker": null,
+   "source": "EGX_PUBLIC_BETA",
+   "series_id": "ser_87dd253970d8ac1bc451",
+   "research_close_only": "SUITABLE_LIMITED",
+   "recommendation": "NOT_CANDIDATE",
+   "why_close": null
+  }
+ ],
+ "finished_utc": "2026-10-18T08:10:26.139434+00:00"
+}

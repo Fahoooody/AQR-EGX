@@ -137,7 +137,16 @@ primary evidence. Option (a), one live fetch, was tried and refused; what remain
   4 skipped.
 - **Record.** `docs/research/egx_calendar_owner_capture_and_refresh_2026-10-17.md` section 6.
 
-**Next step (owner):** approve a NEW research home import under the corrected calendar. That is the step that
+**Research home v12 (owner-approved, 2026-10-18):** `data/research_home_v12_calendar_20261018`, a collection import
+only under the corrected calendar. The collector fingerprint is unchanged, and no existing home was touched.
+- DATE_CONFLICT: **0** (v11 had 49). All 69 quotes labelled 7 Oct are explained (32 MATCH the 11 Oct close;
+  37 NOT_YET_PUBLISHED), all PROVISIONAL.
+- Close-only research SUITABLE_LIMITED for 21 ISINs, including COMI, INFI and ARAB.
+- Recommendation: still NOT_ADMITTED.
+- Record: `docs/evidence/research_home_v12_2026-10-18/README.md`.
+- The v4 price-candidate series were not imported into v12.
+
+Earlier text — **Next step (owner):** approve a NEW research home import under the corrected calendar. That is the step that
 clears the 49 7-Oct DATE_CONFLICTs; existing homes are not edited. Optional: save EGX's own notices for
 `--owner-capture`, and approve the two small config-note follow-ups.
 
