@@ -24,7 +24,7 @@ from egxlab.ops.rules_evidence import MIN_QUOTE_CHARS, dates_in, norm_text, page
 CA_NOTICE_ROOT = ROOT / "data" / "verification" / "ca_notices"
 SOURCES_PATH = ROOT / "config" / "ca_notice_sources.json"
 RULE_ID = "ca-notice"
-SCHEMA = "ca-notice/1"
+SCHEMA = "ca-notice/2"          # v1 lines (no quote_basis) still load; absent quote_basis means CAPTURE_BYTES
 ATTESTATION = ("OWNER_ASSERTED origin: the host and URL are owner-supplied capture metadata; the lab cannot confirm the page "
                "came from that host")
 HEURISTIC_NOTE = ("DROP_SEEN and NO_DROP are outcomes of the existing event heuristic (4 sigma x sqrt(sessions spanned); error "
@@ -100,6 +100,43 @@ def _verbatim(page: str, quote: Any, what: str) -> str:
     return q
 
 
+def _text_basis(root: Path, capture_root: Path | None, meta: dict[str, Any], page: str, transcripts: list[str] | None):
+    """(quote checker, quote_basis, transcript_ids, verification_ids, verified_at list). Without transcripts every quote is checked
+    against the capture bytes exactly as in v1; with them, only against the listed verified transcripts (DR-013A)."""
+    qb: dict[str, dict[str, Any]] = {}
+    ids = list(dict.fromkeys(transcripts or []))
+    if not ids:
+        sources = [(page, {"kind": "CAPTURE_BYTES"})]
+        vids: list[str] = []
+        known: list[str] = []
+    else:
+        from egxlab.ops.ca_transcript import load_transcript_for_use
+
+        sources, vids, known = [], [], []
+        for tid in ids:
+            t, v, text = load_transcript_for_use(root, tid, capture_root)
+            if t["source_sha256"] != meta["sha256"]:
+                raise CaNoticeRefused(f"transcript {tid} is a transcript of another capture")
+            sources.append((text, {"kind": "TRANSCRIPT", "transcript_id": tid, "verification_id": v["verification_id"], "page": t["page"]}))
+            vids.append(v["verification_id"])
+            known.append(v["verified_at"])
+
+    def quote(q: Any, what: str, field: str | None = None) -> str:
+        n = norm_text(str(q or ""))
+        if len(n) < MIN_QUOTE_CHARS:
+            raise CaNoticeRefused(f"{what} quote is missing or shorter than {MIN_QUOTE_CHARS} characters")
+        for text, entry in sources:
+            if n in text:
+                qb[field or what] = entry
+                return n
+        raise CaNoticeRefused(f"{what} quote does not occur verbatim in " + ("any listed transcript" if ids else "the captured page"))
+    return quote, qb, ids, vids, known
+
+
+def _known_at(recorded_at: str, known: list[str]) -> str:
+    return max([recorded_at, *known], key=datetime.fromisoformat)
+
+
 # --------------------------------------------------------------------------------------------- append-only JSONL files
 def _read(path: Path, key: str) -> list[dict[str, Any]]:
     out = []
@@ -141,15 +178,19 @@ def registered_entry(root: Path, isin: str, host: str) -> dict[str, Any] | None:
 
 
 def register_issuer(root: Path, *, isin: str, issuer_name: str, host: str, evidence: str, quote: str, recorded_by: str,
-                    revoke: bool = False, capture_root: Path | None = None) -> tuple[dict[str, Any], bool]:
+                    revoke: bool = False, capture_root: Path | None = None,
+                    transcripts: list[str] | None = None) -> tuple[dict[str, Any], bool]:
     if not _ISIN.fullmatch(isin or "") or not (issuer_name or "").strip() or not (recorded_by or "").strip():
         raise CaNoticeRefused("isin, issuer_name and recorded_by are required")
     check_host(host)
     meta, page = _capture(capture_root, RULE_ID, evidence)
-    if host not in _verbatim(page, quote, "registry"):
+    vq, qb, tids, vids, known = _text_basis(Path(root), capture_root, meta, page, transcripts)
+    if host not in vq(quote, "registry"):
         raise CaNoticeRefused(f"registry quote does not contain the host {host!r}")
+    now = _now()
     e = {"kind": "REVOKE" if revoke else "REGISTER", "isin": isin, "issuer_name": issuer_name.strip(), "host": host,
-         "evidence_sha256": meta["sha256"], "quote": quote, "registered_at": _now(), "recorded_by": recorded_by}
+         "evidence_sha256": meta["sha256"], "quote": quote, "quote_basis": qb, "transcript_ids": tids, "verification_ids": vids,
+         "text_known_at": _known_at(now, known), "registered_at": now, "recorded_by": recorded_by}
     e["entry_id"] = _id(e, "entry_id")
     return e, _append(Path(root) / "issuer_registry.jsonl", e, "entry_id")
 
@@ -177,7 +218,7 @@ def current_versions(versions: list[dict[str, Any]]) -> dict[str, dict[str, Any]
 
 
 def _terms(action_type: str, convention: str | None, terms: dict[str, Any], terms_quote: str | None,
-           page: str) -> tuple[dict[str, int], str | None, str | None]:
+           vq) -> tuple[dict[str, int], str | None, str | None]:
     if action_type not in ACTION_TYPES:
         raise CaNoticeRefused(f"unknown action_type {action_type!r}")
     if action_type not in TYPE_CONVENTIONS:                      # dividends, rights, other: recorded, never a factor
@@ -191,7 +232,7 @@ def _terms(action_type: str, convention: str | None, terms: dict[str, Any], term
     for k, v in terms.items():
         if isinstance(v, bool) or not isinstance(v, int) or v <= 0:
             raise CaNoticeRefused(f"term {k}={v!r} must be a positive integer")
-    q = _verbatim(page, terms_quote, "terms")
+    q = vq(terms_quote, "terms")
     for k, v in terms.items():
         leaf = str(Decimal(v) / 100) if convention == "bonus-percent/1" else str(v)
         if not value_in_quote(leaf, q):
@@ -218,7 +259,7 @@ def record_notice(root: Path, *, isin: str, action_key: str, kind: str = "RECORD
                   linkage_basis: str, linkage_quote: str, action_type: str, convention: str | None = None,
                   terms: dict[str, Any] | None = None, terms_quote: str | None = None, dates: dict[str, dict[str, str]],
                   interpreted_by: str, recorded_by: str, republisher: bool = False, capture_root: Path | None = None,
-                  sources_path: Path | None = None) -> tuple[dict[str, Any], bool]:
+                  sources_path: Path | None = None, transcripts: list[str] | None = None) -> tuple[dict[str, Any], bool]:
     """Validate and append one notice version for ``isin``. Returns (record, newly_appended). On a WITHDRAWAL the action type,
     terms and dates are provenance only: the action leaves the tested set whatever they say."""
     root = Path(root)
@@ -229,12 +270,23 @@ def record_notice(root: Path, *, isin: str, action_key: str, kind: str = "RECORD
     if not (interpreted_by or "").strip() or not (recorded_by or "").strip():
         raise CaNoticeRefused("interpreted_by and recorded_by are required")
     meta, page = _capture(capture_root, RULE_ID, evidence)
+    vq, qb, tids, vids, known = _text_basis(root, capture_root, meta, page, transcripts)
     host = meta["host"]
     hosts, host_sha = load_sources(sources_path)
     registry = registered_entry(root, isin, host)
     if host in hosts:
         tier, reg_id = "EXCHANGE_OR_DEPOSITORY", None
     elif registry:
+        from egxlab.ops.ca_transcript import load_transcript_for_use, transcript_state
+
+        if registry["entry_id"] not in transcript_state(root)["registry"]:
+            raise CaNoticeRefused(f"REGISTRY_SUPERSEDED: the registry entry for {isin} on {host!r} rests on a superseded or revoked "
+                                  "transcript or verification; re-register the issuer on a currently verified basis")
+        for tid in registry.get("transcript_ids") or []:
+            try:
+                load_transcript_for_use(root, tid, capture_root)
+            except CaNoticeRefused as e:
+                raise CaNoticeRefused(f"REGISTRY_SUPERSEDED: the registry transcript is no longer usable: {e}") from e
         tier, reg_id = "ISSUER_REGISTERED", registry["entry_id"]
     elif republisher:
         tier, reg_id = "REPUBLISHER", None
@@ -245,18 +297,18 @@ def record_notice(root: Path, *, isin: str, action_key: str, kind: str = "RECORD
         raise CaNoticeRefused(f"unknown linkage_basis {linkage_basis!r}")
     if linkage_basis == "ISSUER_AND_CLASS_IN_NOTICE" and tier != "ISSUER_REGISTERED":
         raise CaNoticeRefused("ISSUER_AND_CLASS_IN_NOTICE needs an ISSUER_REGISTERED host (a name match alone is refused)")
-    lq = _verbatim(page, linkage_quote, "linkage")
+    lq = vq(linkage_quote, "linkage")
     if linkage_basis == "ISIN_IN_NOTICE" and isin.lower() not in lq:
         raise CaNoticeRefused(f"ISIN_IN_NOTICE: the linkage quote does not contain {isin}")
     issuer = registry["issuer_name"] if linkage_basis == "ISSUER_AND_CLASS_IN_NOTICE" and registry else None
     if issuer and norm_text(issuer) not in lq:
         raise CaNoticeRefused(f"ISSUER_AND_CLASS_IN_NOTICE: the linkage quote does not contain the registered issuer name {issuer!r}")
-    t, share, price = _terms(action_type, convention, dict(terms or {}), terms_quote, page)
+    t, share, price = _terms(action_type, convention, dict(terms or {}), terms_quote, vq)
     ds: dict[str, dict[str, str]] = {}
     for k, v in (dates or {}).items():
         if k not in DATE_KINDS:
             raise CaNoticeRefused(f"unknown date kind {k!r}")
-        q = _verbatim(page, v.get("quote"), k)
+        q = vq(v.get("quote"), k)
         if not _ISO.fullmatch(str(v.get("date", ""))):
             raise CaNoticeRefused(f"{k} date {v.get('date')!r} is not ISO YYYY-MM-DD")
         try:
@@ -284,7 +336,8 @@ def record_notice(root: Path, *, isin: str, action_key: str, kind: str = "RECORD
         if supersedes not in {r["record_id"] for r in cur.get(action_key, {}).get("current", [])}:
             raise CaNoticeRefused("that record is already superseded")
     if relation_quote:
-        _verbatim(page, relation_quote, "relation")
+        vq(relation_quote, "relation")
+    now = _now()
     rec = {"schema": SCHEMA, "isin": isin, "action_key": action_key, "kind": kind, "supersedes": supersedes if kind != "RECORD" else None,
            "reason": reason, "relation_quote": relation_quote, "evidence_sha256": meta["sha256"], "rule_id": RULE_ID, "host": host,
            "url": meta["url"], "captured_at": meta["captured_at"], "tier": tier, "registry_entry_id": reg_id,
@@ -292,7 +345,8 @@ def record_notice(root: Path, *, isin: str, action_key: str, kind: str = "RECORD
            "share_class_basis": "OWNER_ASSERTED" if issuer else None, "action_type": action_type,
            "convention": convention if t else None, "terms": t, "terms_quote": terms_quote if t else None,
            "share_multiplier": share, "price_multiplier": price, "dates": ds, "interpreted_by": interpreted_by,
-           "recorded_at": _now(), "recorded_by": recorded_by, "attestation": ATTESTATION, "research_only": True}
+           "quote_basis": qb, "transcript_ids": tids, "verification_ids": vids, "text_known_at": _known_at(now, known),
+           "recorded_at": now, "recorded_by": recorded_by, "attestation": ATTESTATION, "research_only": True}
     rec["record_id"] = _id(rec, "record_id")
     return rec, _append(root / f"{isin}.jsonl", rec, "record_id")
 
@@ -314,6 +368,7 @@ def report(*, store_path: Path, isin: str, out: Path, root: Path | None = None, 
     import csv
 
     from egxlab.db.store import Store
+    from egxlab.ops.ca_transcript import lineage, transcript_state
     from egxlab.staging.core import EgxCalendar, StagedBar, bars_of, is_current, series_rows
     from egxlab.staging.notice_events import evaluate
     from egxlab.staging.pilot import SRC_HISTORY
@@ -326,6 +381,7 @@ def report(*, store_path: Path, isin: str, out: Path, root: Path | None = None, 
     cal_rows = list(csv.DictReader(cal_bytes.decode("utf-8").splitlines()))
     cal, cal_sha = EgxCalendar.load(cal_path), hashlib.sha256(cal_bytes).hexdigest()
     versions = load_versions(Path(root or CA_NOTICE_ROOT), isin)
+    state = transcript_state(Path(root or CA_NOTICE_ROOT))
     before = hashlib.sha256(store_path.read_bytes()).hexdigest()
     store = Store.open_readonly(store_path)
     try:
@@ -336,7 +392,7 @@ def report(*, store_path: Path, isin: str, out: Path, root: Path | None = None, 
             bars = [StagedBar(session=date.fromisoformat(b["session"]), close=b["close"], volume=b["volume"],
                               flags=json.loads(b["flags"] or "[]")) for b in bars_of(store, row["series_id"])]
             series.append({"series_id": row["series_id"], "source_symbol": row["source_symbol"], "raw_sha256": row["raw_sha256"],
-                           "evaluation": evaluate(versions, bars, cal_rows, cal_sha, cal)})
+                           "evaluation": evaluate(versions, bars, cal_rows, cal_sha, cal, state)})
     finally:
         store.close()
     if hashlib.sha256(store_path.read_bytes()).hexdigest() != before:
@@ -344,7 +400,8 @@ def report(*, store_path: Path, isin: str, out: Path, root: Path | None = None, 
     root = Path(root or CA_NOTICE_ROOT)
     sha = lambda p: hashlib.sha256(p.read_bytes()).hexdigest() if p.exists() else None      # noqa: E731
     doc = {"policy": "ca-notice-report/1", "isin": isin, "store_sha256": before,
-           "notice_file_sha256": sha(root / f"{isin}.jsonl"), "issuer_registry_sha256": sha(root / "issuer_registry.jsonl"), "calendar_csv_sha256": cal_sha,
+           "notice_file_sha256": sha(root / f"{isin}.jsonl"), "issuer_registry_sha256": sha(root / "issuer_registry.jsonl"), "transcript_lineage": lineage(root, versions),
+           "calendar_csv_sha256": cal_sha,
            "coverage": "NOT_EVALUATED", "series_suitability": "unchanged (DR-013 v1 changes no eligibility)",
            "heuristic_note": HEURISTIC_NOTE, "attestation": ATTESTATION, "versions": versions, "series": series}
     out.mkdir(parents=True)
@@ -354,7 +411,7 @@ def report(*, store_path: Path, isin: str, out: Path, root: Path | None = None, 
 
 # ------------------------------------------------------------------------------------------------------------- CLI
 def main(argv: list[str] | None = None) -> int:
-    """``egxlab staging ca-notice record|correct|withdraw|register-issuer|report``."""
+    """``egxlab staging ca-notice record|correct|withdraw|register-issuer|transcribe|verify-transcript|revoke-verification|report``."""
     import argparse
 
     ap = argparse.ArgumentParser(prog="egxlab staging ca-notice", description="DR-013 v1 notice records and read-only report")
@@ -373,6 +430,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--recorded-by", required=True)
     r.add_argument("--revoke", action="store_true")
     r.add_argument("--evidence-root", default=str(OWNER_CAPTURE_ROOT))
+    r.add_argument("--transcript", action="append")
     for cmd in ("record", "correct", "withdraw"):
         p = sub.add_parser(cmd)
         common(p)
@@ -381,6 +439,7 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--evidence-root", default=str(OWNER_CAPTURE_ROOT))
         p.add_argument("--sources", default=str(SOURCES_PATH))
         p.add_argument("--republisher", action="store_true")
+        p.add_argument("--transcript", action="append")
         p.add_argument("--convention")
         p.add_argument("--terms-quote")
         for t in ("bonus-shares", "per-held", "bonus-percent", "shares-after", "shares-before"):
@@ -392,6 +451,26 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--supersedes", required=True)
             p.add_argument("--reason", required=True)
             p.add_argument("--relation-quote")
+    x = sub.add_parser("transcribe")
+    common(x)
+    x.add_argument("--evidence-root", default=str(OWNER_CAPTURE_ROOT))
+    for a in ("evidence", "language", "text-file", "method", "produced-by"):
+        x.add_argument(f"--{a}", required=True)
+    x.add_argument("--page", type=int, required=True)
+    x.add_argument("--method-detail")
+    x.add_argument("--machine-transcript-file")
+    x.add_argument("--omitted-region", action="append", default=[])
+    x.add_argument("--completeness-confirmed", action="store_true")
+    x.add_argument("--supersedes")
+    vt = sub.add_parser("verify-transcript", help="interactive, owner only")
+    common(vt)
+    vt.add_argument("--transcript", required=True)
+    vt.add_argument("--verified-by", required=True)
+    rv = sub.add_parser("revoke-verification", help="interactive, owner only")
+    common(rv)
+    rv.add_argument("--verification", required=True)
+    rv.add_argument("--reason", required=True)
+    rv.add_argument("--verified-by", required=True)
     q = sub.add_parser("report")
     q.add_argument("--store", required=True)
     q.add_argument("--isin", required=True)
@@ -403,8 +482,26 @@ def main(argv: list[str] | None = None) -> int:
         if a.cmd == "register-issuer":
             e, new = register_issuer(Path(a.root), isin=a.isin, issuer_name=a.issuer_name, host=a.host, evidence=a.evidence,
                                      quote=a.quote, recorded_by=a.recorded_by, revoke=a.revoke,
-                                     capture_root=Path(a.evidence_root))
+                                     capture_root=Path(a.evidence_root), transcripts=a.transcript)
             print(f"{'recorded' if new else 'already recorded'}: {e['kind']} {e['isin']} {e['host']} ({e['entry_id']})")
+        elif a.cmd == "transcribe":
+            from egxlab.ops.ca_transcript import transcribe
+
+            t, new = transcribe(Path(a.root), source_sha256=a.evidence, capture_root=Path(a.evidence_root), page=a.page,
+                                language=a.language, text_path=Path(a.text_file), method=a.method, method_detail=a.method_detail,
+                                omitted_regions=a.omitted_region, completeness_confirmed=a.completeness_confirmed,
+                                produced_by=a.produced_by, supersedes=a.supersedes,
+                                machine_transcript_path=Path(a.machine_transcript_file) if a.machine_transcript_file else None)
+            print(f"{'recorded' if new else 'already recorded'}: transcript {t['transcript_id']} (unverified until the owner runs "
+                  "verify-transcript)")
+        elif a.cmd == "verify-transcript":
+            from egxlab.ops.ca_transcript import verify_transcript
+
+            print(f"verified (OWNER_ASSERTED): {verify_transcript(Path(a.root), a.transcript, a.verified_by)['verification_id']}")
+        elif a.cmd == "revoke-verification":
+            from egxlab.ops.ca_transcript import revoke_verification
+
+            print(f"revoked: {revoke_verification(Path(a.root), a.verification, a.reason, a.verified_by)['verification_id']}")
         elif a.cmd == "report":
             doc = report(store_path=Path(a.store), isin=a.isin, out=Path(a.out), root=Path(a.root),
                          calendar=Path(a.calendar) if a.calendar else None)
@@ -422,7 +519,8 @@ def main(argv: list[str] | None = None) -> int:
                                      linkage_basis=a.linkage_basis, linkage_quote=a.linkage_quote, action_type=a.action_type,
                                      convention=a.convention, terms=terms, terms_quote=a.terms_quote, dates=dates,
                                      interpreted_by=a.interpreted_by, recorded_by=a.recorded_by, republisher=a.republisher,
-                                     capture_root=Path(a.evidence_root), sources_path=Path(a.sources))
+                                     capture_root=Path(a.evidence_root), sources_path=Path(a.sources),
+                                     transcripts=a.transcript)
             print(f"{'recorded' if new else 'already recorded'}: {kind} {rec['isin']} {rec['action_key']} tier {rec['tier']} "
                   f"({rec['record_id']})")
     except (CaNoticeRefused, ValueError) as e:

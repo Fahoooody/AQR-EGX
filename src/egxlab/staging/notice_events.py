@@ -24,7 +24,7 @@ VERIFIED_ROWS = ("VERIFIED", "VERIFIED_OWNER_CAPTURE")
 
 def _lineage(v: dict[str, Any]) -> dict[str, Any]:
     return {k: v.get(k) for k in ("record_id", "evidence_sha256", "host", "tier", "url", "registry_entry_id", "host_list_sha256",
-                                  "captured_at", "recorded_at")}
+                                  "captured_at", "recorded_at", "transcript_ids", "verification_ids", "text_known_at")}
 
 
 def _trading(b: StagedBar) -> str | None:
@@ -40,7 +40,9 @@ def _trading(b: StagedBar) -> str | None:
 
 
 def evaluate(versions: list[dict[str, Any]], bars: list[StagedBar], calendar_rows: list[dict[str, str]],
-             calendar_csv_sha256: str, cal: EgxCalendar) -> dict[str, Any]:
+             calendar_csv_sha256: str, cal: EgxCalendar, transcript_state: dict[str, set[str]] | None = None) -> dict[str, Any]:
+    """``transcript_state`` (``ca_transcript.transcript_state``) tells which transcripts, verifications and registry entries are still
+    current; None keeps the v1 behaviour. It never changes overlap membership."""
     by_day = {b.session: b for b in bars}
     days = sorted(by_day)
     hol = {r["date"]: r for r in calendar_rows if r.get("kind") == "holiday"}
@@ -81,7 +83,13 @@ def evaluate(versions: list[dict[str, Any]], bars: list[StagedBar], calendar_row
         base.update(action_type=v["action_type"], convention=v["convention"], terms=v["terms"],
                     share_multiplier=v["share_multiplier"], price_multiplier=v["price_multiplier"])
         ds = v["dates"]
-        if v["kind"] == "WITHDRAWAL":
+        st = transcript_state
+        if st is not None and (any(i not in st["transcripts"] for i in v.get("transcript_ids") or [])
+                               or any(i not in st["verifications"] for i in v.get("verification_ids") or [])):
+            done(key, base, "NOT_TESTED", "TEXT_BASIS_SUPERSEDED", "a transcript or verification this record relies on is superseded or revoked")
+        elif st is not None and v.get("registry_entry_id") and v["registry_entry_id"] not in st["registry"]:
+            done(key, base, "NOT_TESTED", "REGISTRY_SUPERSEDED", "the registry entry this record froze is no longer current")
+        elif v["kind"] == "WITHDRAWAL":
             done(key, base, "NOT_TESTED", "WITHDRAWN")
         elif v["tier"] == "REPUBLISHER":
             done(key, base, "NOT_TESTED", "CORROBORATING_ONLY", "a republisher host never supports a test")

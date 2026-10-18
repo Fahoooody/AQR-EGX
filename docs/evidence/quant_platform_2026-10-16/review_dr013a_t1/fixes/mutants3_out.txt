@@ -1,0 +1,5 @@
+SURVIVED S1 squeeze off: 101 passed in 40.85s | 
+KILLED   S2 prefix off: 1 failed, 36 passed in 36.72s | FAILED tests/unit/test_ca_transcript.py::test_l1_a_wrapped_or_elided_footer_url_is_refused
+KILLED   S3 L3 loop off: 1 failed, 37 passed in 37.55s | FAILED tests/unit/test_ca_transcript.py::test_l3_a_registry_transcript_that_became_ambiguous_cannot_back_a_new_record
+SURVIVED S4 whole-URL off: 101 passed in 40.85s | 
+SURVIVED S0 control: 101 passed in 40.93s | 

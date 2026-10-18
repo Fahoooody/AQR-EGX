@@ -4,6 +4,84 @@ This describes the state **now**. The 2026-10-05 handover (decisions, sources, c
 unchanged as a separate record in `docs/handoff/history/CLAUDE_CONTINUATION_HANDOFF_2026-10-05.md`, with the interrupted-work
 note `docs/handoff/history/WIP_2026-10-06.md`. Where they disagree with this file, this file wins.
 
+## 0a. CHECKPOINT 2026-10-18 (evening): DR-013A stage T1 DONE, independently reviewed, committed (resume here)
+
+**Repository and code state.**
+- **Repository:** `C:\Users\mofah\Desktop\AQR-EGX`, branch `claude/egx-quant-lab-build-xrej1s`.
+- **Base:** `9584990` (DR-013A revision 2, owner-APPROVED 2026-10-18: "approve DR-013A revision 2 as proposed (T1-T3 as
+  recommended); for T4 I will supply a further linkage artifact. Implement stage T1 first with an independent review").
+- **Stage T1 commit:** the commit after `9584990` whose message begins "DR-013A T1"; `git log -1 -- src/egxlab/ops/ca_transcript.py`
+  finds it.
+- **The commit contains only:**
+  - `src/egxlab/ops/ca_transcript.py` (new) and `tests/unit/test_ca_transcript.py` (new, 40 tests);
+  - `src/egxlab/ops/ca_notice.py` and `src/egxlab/staging/notice_events.py` (edited);
+  - one appended rule line each in `docs/WORKER_RULES.md` and `.claude/agents/egx-{implementer,reviewer,code-reviewer,scout}.md`;
+  - the evidence folder `docs/evidence/quant_platform_2026-10-16/review_dr013a_t1/`;
+  - this section.
+- **Preserved owner WIP, never committed and not touched:** `CLAUDE.md`, `docs/APP.md`, `web/src/*`, `web/src/simple/`,
+  `.claude/hooks/`, `.claude/settings.json` and `.claude/skills/{caveman,session-checkpoint}/`.
+
+**What T1 does.** The owner can attach a transcript to a PDF capture that has no text layer.
+- **The transcript:** owner-verified, of one page, with an append-only sidecar, a content-hashed text and a re-hashed
+  render.
+- **Verification** is interactive, owner-only and OWNER_ASSERTED.
+- **Quotes:** with `--transcript`, every quote must occur in a current, verified transcript of the same capture.
+  `quote_basis` records which one.
+- **Evaluation:** `evaluate` adds `NOT_TESTED: TEXT_BASIS_SUPERSEDED` and `REGISTRY_SUPERSEDED`.
+- **Unchanged:** v1 records and CAPTURE_BYTES paths.
+
+**Review and disposition.** Full detail is in `docs/evidence/quant_platform_2026-10-16/review_dr013a_t1/DISPOSITION.md`, with
+the checks in `lead/checks.md`.
+- **Round 1** (Opus `egx-reviewer`, pre-fix): 2 MEDIUM, 3 LOW, 2 INFO, and 3 genuine mutant gaps. The probes reproduced every
+  finding before the fixes.
+- **Fixes by finding:**
+  - F1, a truncated, wrapped or scheme-less footer URL: now refused.
+  - F2, Windows NUL, piped or redirected stdin:
+    - verify and revoke refuse with exit 2 and write nothing;
+    - `GetConsoleMode` is required;
+    - revoke needs `I REVOKE <12>`;
+    - EOF and Ctrl-C become refusals.
+  - F3 and L3, an ISSUER_REGISTERED record on a stale, tampered or ambiguous registry transcript basis: refused at write
+    time.
+  - F4, an exact retry of a superseding transcribe: now a no-op.
+  - F5, the in-process hooks: documented; the barrier is the worker rule.
+  - F6: a BOM gets its own message.
+  - The M05, M15 and M18 gaps are closed by tests.
+- **Rounds 2 and 3** (same reviewer, Opus):
+  - L1, a wrapped footer: fixed.
+  - L3: fixed.
+  - R2-1, a false refusal of `host / Hotline`: fixed by the lead with the one line the reviewer prescribed, then confirmed.
+  - S1: test gap closed.
+  - **Verdict: commit-ready.**
+- **Open, for an owner decision (not a blocker):**
+  - **L2 (LOW).** A hidden console (`< CONIN$` from an agent shell) passes the gate, then blocks on the phrase without
+    writing. The proposed fix is to also require `GetConsoleWindow() != 0` on Windows. It is untested in the owner's
+    Windows Terminal and could lock the owner out. Needs a one-off owner test before it is adopted.
+  - **INFO.** A notice body that contains a URL with a scheme on the capture's own host is refused by design (fail-closed).
+    It can be raised as a DR-013A clarification if a real notice hits it.
+
+**Checks (lead, final code).**
+- Focused 6-file run: **246 passed**. `test_ca_notice.py` is unchanged (62).
+- Full suite, `python -m pytest -q -o addopts="" -rs -p no:cacheprovider`: **2086 passed, 4 skipped** (the same
+  POSIX and symlink skips as before), 1 warning, in 24:26.
+- `egxlab` imports from this checkout.
+
+**Delegation as actually used.** The project agents were not registered at session start, so their definitions were passed
+verbatim:
+- implementation: `general-purpose` with `model: sonnet`, two rounds;
+- review: `general-purpose` with `model: opus`, three rounds, read only;
+- lead: Opus at medium effort; automatic model switching stayed off.
+
+**Next (each needs an owner instruction; nothing was started).**
+- T2 (ratio templates) and T3 (fractional handling) are approved but not started.
+- T4 (COMI linkage artifact) waits on the owner.
+- The COMI pilot captures in `data/pilot_dr013_comi_20261018/` stay isolated, with no record.
+- v2 (eligibility) is unapproved.
+- The L2 owner test is optional.
+
+**Usage policy (owner, 2026-10-18).** Stop implementation at about 96% weekly or 90% five-hour usage.
+`mcp__ccd_session_mgmt__get_usage` reads it; it showed 3% and 3% at this session's start.
+
 ## 0. Latest: loader integration and the quant platform (2026-10-16, evening)
 
 Branch `claude/egx-quant-lab-build-xrej1s`, pushed: `336719b` (loader repairs and integration), `83e9f70` (its review

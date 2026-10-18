@@ -1,0 +1,15 @@
+SURVIVED R14 whole-URL check removed: 98 passed in 50.36s | 
+KILLED   RF1 fragment check removed: 1 failed, 21 passed in 26.97s | FAILED tests/unit/test_ca_transcript.py::test_f1_a_fragment_of_the_capture_url_is_refused_but_a_bare_host_is_not
+KILLED   RF1a only host-slash: 1 failed, 21 passed in 26.85s | FAILED tests/unit/test_ca_transcript.py::test_f1_a_fragment_of_the_capture_url_is_refused_but_a_bare_host_is_not
+KILLED   RF1b only scheme-host: 1 failed, 21 passed in 26.95s | FAILED tests/unit/test_ca_transcript.py::test_f1_a_fragment_of_the_capture_url_is_refused_but_a_bare_host_is_not
+KILLED   RF2a GetConsoleMode skipped: 1 failed, 23 passed in 26.86s | FAILED tests/unit/test_ca_transcript.py::test_f2_a_nul_stdin_that_claims_to_be_a_tty_is_not_a_console
+KILLED   RF2b revoke phrase skipped: 1 failed, 26 passed in 42.15s | FAILED tests/unit/test_ca_transcript.py::test_f2_revoke_needs_the_typed_phrase_and_eof_is_a_clean_refusal
+KILLED   RF2c revoke gate skipped: 1 failed, 7 passed in 11.10s | FAILED tests/unit/test_ca_transcript.py::test_verification_is_interactive_and_needs_the_exact_phrase
+KILLED   RF2d EOF not caught: 1 failed, 26 passed in 39.07s | FAILED tests/unit/test_ca_transcript.py::test_f2_revoke_needs_the_typed_phrase_and_eof_is_a_clean_refusal
+KILLED   RF2e Ctrl-C not caught: 26 passed in 39.79s | 
+KILLED   RF3 write-time registry check off: 1 failed, 27 passed in 39.45s | FAILED tests/unit/test_ca_transcript.py::test_f3_a_record_on_a_registry_entry_whose_verification_was_revoked_is_refused_until_re_registered
+KILLED   RF4 retry after supersedes: 1 failed, 28 passed in 39.12s | FAILED tests/unit/test_ca_transcript.py::test_f4_an_exact_retry_of_a_superseding_transcribe_is_a_no_op_but_a_new_one_cannot_supersede_twice
+KILLED   RF6 BOM check off: 1 failed, 29 passed in 39.32s | FAILED tests/unit/test_ca_transcript.py::test_f6_a_leading_byte_order_mark_has_its_own_refusal
+KILLED   RM05 shas not bound: 1 failed, 30 passed in 37.72s | FAILED tests/unit/test_ca_transcript.py::test_m05_a_verify_with_a_differing_hash_is_not_a_live_verification[text_sha256]
+KILLED   RM15 registry first not latest: 1 failed, 27 passed in 33.17s | FAILED tests/unit/test_ca_transcript.py::test_f3_a_record_on_a_registry_entry_whose_verification_was_revoked_is_refused_until_re_registered
+KILLED   RM18 supersede other page: 1 failed, 35 passed in 34.61s | FAILED tests/unit/test_ca_transcript.py::test_m18_supersedes_must_name_a_transcript_of_the_same_capture_and_page

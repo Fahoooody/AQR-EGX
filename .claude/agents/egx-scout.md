@@ -15,3 +15,4 @@ You answer one bounded lookup question in `C:\Users\mofah\Desktop\AQR-EGX`.
   Never open `data/`, the owner's collector or audit folders, or any secret or credential file.
 - No design advice, refactoring suggestions or code review.
 - Reply in at most 15 lines: the answer, the evidence (`path:line`), and what you did not check.
+- Agents never run `egxlab staging ca-notice verify-transcript` or `revoke-verification`: transcript verification is the owner's interactive attestation (DR-013A).

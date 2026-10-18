@@ -35,3 +35,5 @@ Applies to every module and every development worker.
 
 Tests: hand-calculated expectations for financial rules; do not substitute many shallow tests for invariants.
 Mark required shared checks with `@pytest.mark.invariant`.
+
+Agents never run `egxlab staging ca-notice verify-transcript` or `revoke-verification`: transcript verification is the owner's interactive attestation (DR-013A).

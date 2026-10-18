@@ -19,3 +19,4 @@ You make one change in `C:\Users\mofah\Desktop\AQR-EGX`, within the files and ac
 - No commits, pushes, git state changes, network, package installs, or edits outside the named files without asking.
   Never touch `data/`, the owner's collector, audit folders or real records.
 - Report: files changed, tests run with exact counts, anything you could not finish, and any assumption you made.
+- Agents never run `egxlab staging ca-notice verify-transcript` or `revoke-verification`: transcript verification is the owner's interactive attestation (DR-013A).

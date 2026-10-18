@@ -1,0 +1,31 @@
+KILLED   M01 other-capture check: 1 failed, 15 passed in 16.97s
+KILLED   M02 superseded allowed: 1 failed, 10 passed in 12.74s
+KILLED   M03 ambiguity off: 1 failed, 10 passed in 12.21s
+KILLED   M04 revoke ignored: 1 failed, 9 passed in 11.25s
+KILLED   M05 verify shas not bound: 1 failed, 30 passed in 35.35s
+KILLED   M06 presentation forms: 1 failed, 1 passed in 7.80s
+KILLED   M07 registry basis ignored: 1 failed, 18 passed in 18.95s
+KILLED   M08 eval ignores verifications: 1 failed, 17 passed in 18.26s
+KILLED   M09 phrase prefix: 1 failed, 7 passed in 8.85s
+KILLED   M10 bytes fallback: 1 failed, 14 passed in 14.97s
+KILLED   M11 lineage vf hash: 1 failed, 19 passed in 20.54s
+KILLED   M12 pdf-only: 1 failed, 2 passed in 7.37s
+KILLED   M13 text sha not checked: 1 failed, 4 passed in 9.17s
+KILLED   M14b fragment ://host: 1 failed, 21 passed in 22.02s
+KILLED   M14c fragment host/: 1 failed, 21 passed in 21.73s
+KILLED   M15 registry not latest: 1 failed, 27 passed in 34.05s
+KILLED   M16 isatty default true: 1 failed, 7 passed in 9.27s
+KILLED   M17 qb not stored: 1 failed, 12 passed in 14.55s
+KILLED   M18 supersede other page: 1 failed, 35 passed in 32.36s
+KILLED   M19 completeness: 1 failed, 1 passed in 7.59s
+KILLED   M21 machine sha: 1 failed, 3 passed in 7.25s
+KILLED   M22 tsx supersession check order: 1 failed, 18 passed in 15.74s
+KILLED   M23 bom message: 1 failed, 29 passed in 36.15s
+KILLED   M24 console check skipped: 1 failed, 23 passed in 20.75s
+KILLED   M25 revoke no phrase: 1 failed, 26 passed in 33.27s
+KILLED   M26 EOF not caught: 1 failed, 26 passed in 33.22s
+KILLED   M27 F3 write-time registry: 1 failed, 27 passed in 33.95s
+KILLED   M28 retry after supersedes: 1 failed, 28 passed in 34.55s
+KILLED   M29 already-superseded: 1 failed, 10 passed in 12.88s
+SURVIVED M14 url exclusion: 98 passed in 40.57s
+SURVIVED M20 text_known_at = recorded: 98 passed in 32.69s

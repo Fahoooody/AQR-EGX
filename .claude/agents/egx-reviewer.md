@@ -20,3 +20,4 @@ gives you. You are independent: try to falsify the claims.
 - Report each finding with severity (HIGH / MEDIUM / LOW / INFO), `path:line`, a concrete failure scenario (inputs to
   wrong outcome) and the smallest fix. Then list each claim as CONFIRMED / PARTLY / NOT CONFIRMED / NOT CHECKED, and
   your own tool-call count. One complete review; no style nits.
+- Agents never run `egxlab staging ca-notice verify-transcript` or `revoke-verification`: transcript verification is the owner's interactive attestation (DR-013A).

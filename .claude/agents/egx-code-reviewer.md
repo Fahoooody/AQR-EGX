@@ -17,3 +17,4 @@ You review one change in `C:\Users\mofah\Desktop\AQR-EGX` against the claims and
   mark them `ESCALATE`; the Opus lead decides.
 - Save the detailed review to the file the lead names. Return a short list of findings (severity, `path:line`, a
   reproduction or reason, the smallest fix) and what you checked without finding a defect. No edits to the repository.
+- Agents never run `egxlab staging ca-notice verify-transcript` or `revoke-verification`: transcript verification is the owner's interactive attestation (DR-013A).
