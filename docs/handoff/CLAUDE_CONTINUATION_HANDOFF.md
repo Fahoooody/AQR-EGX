@@ -4,7 +4,25 @@ This describes the state **now**. The 2026-10-05 handover (decisions, sources, c
 unchanged as a separate record in `docs/handoff/history/CLAUDE_CONTINUATION_HANDOFF_2026-10-05.md`, with the interrupted-work
 note `docs/handoff/history/WIP_2026-10-06.md`. Where they disagree with this file, this file wins.
 
-## 0. LATEST 2026-10-18 (night): Simple-view pilot and website usability committed (frontend only; not deployed)
+## 0. DEPLOYED 2026-10-18 (night): local website runs commit `26b5c95` at http://127.0.0.1:8765/
+- **Deployed commit and bundle:** `26b5c95` (pilot `03ad9a7` + usability `971335b` + LOW fixes `26b5c95`). Bundle
+  `assets/index-BEtKEWGo.js`, sha256 `4d495ebc…aabdefe`. The served bundle equals the build (sha256 compared over HTTP).
+- **Launch:** restarted with the same configuration:
+  - REAL mode, `--home data/research_home_v14_eventsource_20261018`, `--staging-home data/research_home_v11_candidate_20261016`,
+    `--bridge-home data/collector_bridge_v1`, `--collector-root ...\outputs\egx_collection_v1\data`, `--no-browser`;
+  - port 8765, a detached minimised window (launcher PID 40916).
+- **Checks:**
+  - focused 33 tests plus tsc on `26b5c95`;
+  - live desktop and mobile checks of Simple/Terminal navigation, zero-report states, Add panel, Candidate histories,
+    the Quant/ML workbenches (ML restricted in REAL), the Cash entry (not submitted), REAL labels and keyboard focus;
+  - no console errors.
+- **Side effect:** the deep-link checks autosaved two Terminal layouts (`term-research`, `term-portfolio`, starter panels)
+  in the real home's `ui/layouts-real.json`. These are UI preferences only; "Reset layout" restores the starter layout.
+- **Limitation:** Overview history keeps the selected report's own point, but earlier points can come from later
+  re-issued reports. It is not fully point-in-time.
+- **Detail:** `docs/evidence/ui_2026-10-18/deployment_20261018.md`.
+
+## 0b. 2026-10-18 (night): Simple-view pilot and website usability committed (deployed later, see section 0)
 - **Commits** on `claude/egx-quant-lab-build-xrej1s`, after T1 `7e94cc4`:
   - `03ad9a7`: the owner's Simple-view pilot, as is. `docs/APP.md`, 8 `web/src` files and `web/src/simple/*`.
   - `971335b`: the Antigravity usability milestone 1 (v2, accepted), unchanged. 14 `web/src` files.
