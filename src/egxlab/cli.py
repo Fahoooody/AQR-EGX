@@ -842,6 +842,10 @@ def main(argv: list[str] | None = None) -> None:
         from egxlab.ops.owner_capture import main as owner_capture_main
 
         sys.exit(owner_capture_main(argv[2:]))
+    if argv[:2] == ["staging", "ca-notice"]:        # DR-013 v1: notice records and the read-only consistency report
+        from egxlab.ops.ca_notice import main as ca_notice_main
+
+        sys.exit(ca_notice_main(argv[2:]))
     if argv and argv[0] == "discover":            # Source Scout discovery queue has its own parser
         from egxlab.discovery.runner import main as discover_main
 

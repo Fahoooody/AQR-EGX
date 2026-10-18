@@ -156,7 +156,19 @@ notices.**
   - Eligibility (v2) needs a coverage mechanism, which is owner decision 9.2.
 - **Review:** `egx-reviewer` (Opus) found 1 HIGH and 6 MEDIUM, all resolved in the text; see
   `docs/evidence/quant_platform_2026-10-16/review_dr013_notice_events/`.
-- **Next:** the owner approves the v1 scope (section 11). Nothing is implemented.
+- **v1 IMPLEMENTED (owner-approved scope only).**
+  - **Code:** `ops/ca_notice.py` (append-only notice versions and issuer registry, frozen tiers, refusals, CLI
+    `egxlab staging ca-notice ...`), `staging/notice_events.py` (a pure local-consistency evaluator that calls
+    `event_drop_tests` unchanged) and `config/ca_notice_sources.json` (empty).
+  - **Tests:** `tests/unit/test_ca_notice.py`, 62 tests, synthetic fixtures only.
+  - **Review:** `egx-reviewer` (Opus) found 1 HIGH (overlap ignored untestable duplicates) and 1 MEDIUM (issuer name
+    not checked), both fixed; see `review_dr013_v1_impl/`.
+  - **Limits:** DROP_SEEN and NO_DROP are heuristic outcomes, not proof. Coverage and eligibility (v2) are unapproved.
+    No real notice is recorded and no home has been read.
+- **Next evidence step (needs the owner):**
+  1. Save CIB's own bonus notice and an issuer-host linking page (e.g. EGX's company profile).
+  2. Run `rules owner-capture` with rule id `ca-notice`, then `register-issuer` and `record`.
+  3. Approve one read-only `report` on v14, with `--out` pointing to a new folder.
 - `docs/decisions/DR-013-notice-corporate-action-events.md`.
 
 **Deterministic, recorded staged-research inputs (2026-10-18, owner-approved milestone).**

@@ -3,6 +3,18 @@
 **Status: PROPOSED, revision 2 (2026-10-18), independently reviewed, for the owner's approval of the v1 scope.**
 - **Review.** `egx-reviewer` (Opus) found 1 HIGH, 6 MEDIUM, 6 LOW and INFO points. All are resolved in this text.
   Report and disposition: `docs/evidence/quant_platform_2026-10-16/review_dr013_notice_events/REVIEW.md`.
+- **v1 status (2026-10-18).** The owner APPROVED the section 11 scope only. v1 is IMPLEMENTED and independently reviewed
+  (`docs/evidence/quant_platform_2026-10-16/review_dr013_v1_impl/`). Coverage and eligibility (v2) remain
+  **unapproved**.
+- **Implemented CLI names:** `egxlab staging ca-notice record|correct|withdraw|register-issuer|report`. The rule id is
+  always `ca-notice`.
+- **Additions from the implementation review:**
+  - overlap is computed over every current, non-withdrawn BONUS/SPLIT/REVERSE_SPLIT version of any tier;
+  - ISSUER_AND_CLASS linkage requires the registered issuer name in the quote; the share class is owner-asserted;
+  - non-ASCII URLs are refused;
+  - `bonus-percent/1` requires "p%" in the quote;
+  - `report.json` records the hashes of the notice file and the registry.
+- **No real notice recorded.** No real notice has been recorded and no report has been run on any home.
 - **Nothing is implemented.** No notice has been collected, no event created, and no eligibility, home, mask, calendar or
   gate has changed.
 - **Revision 1** (`8903ee8`) was reviewed by the owner and by Qwen (an independent design review, accepted by the lead
