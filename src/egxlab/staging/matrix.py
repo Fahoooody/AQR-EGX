@@ -85,6 +85,8 @@ def isin_event_dates(series: list[dict[str, Any]]) -> tuple[set[str], set[str]]:
     for s in series:
         pl = json.loads(s["payload"])
         events |= {str(t.get("ex_date")) for t in (pl.get("provenance") or {}).get("event_drop_tests", [])}
+        # raw-verified Yahoo captures' event dates, quarantined ones included: they only widen the mask, never decide eligibility
+        events |= {d for m in (pl.get("provenance") or {}).get("mask_event_dates", []) for d in m["dates"]}
         for e in pl.get("provider_actions", []):
             (dividends if is_dividend(e) else events).add(str(e.get("date"))[:10])
     return events, dividends
@@ -132,7 +134,9 @@ def usage_matrix(store: Store, *, now: datetime, calendar: EgxCalendar) -> list[
             if not current:
                 why_close.append("superseded derivative (a newer derivation of the same raw source is current)")
             if basis_status != "EVENT_CONSISTENT":
-                why_close.append(f"basis not event-consistent on this series' own data ({basis_status or 'no determination'}); "
+                sel = (prov.get("event_selection") or {}).get("status")
+                why_close.append(f"basis not event-consistent on this series' own data ({basis_status or 'no determination'}"
+                                 f"{'; event-source selection ' + sel if sel else ''}); "
                                  "provider event lists are unverified, so an absent event proves nothing")
             sup = basis_superseded(s)
             if sup:

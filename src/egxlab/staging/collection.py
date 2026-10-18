@@ -47,6 +47,7 @@ import json
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -56,7 +57,7 @@ from egxlab.db.store import Store
 from egxlab.staging.core import EgxCalendar, StagedBar, StagedIssue, StagedSeries, put_issue, put_series
 from egxlab.staging.pilot import SRC_HISTORY, SRC_QUOTE, SRC_YAHOO, _ccy, _put_bar, _Rejects, ohlc_violation
 
-ADAPTER_VERSION = "collection-adapter/3"
+ADAPTER_VERSION = "collection-adapter/4"
 REPARSE_VERSION = "egxlab-reparse/2"         # the app's own parser of the collector's raw payloads (independent of the collector)
 QUOTE_DERIVATION_VERSION = "quote-derivation/1"   # how a market-watch row becomes a quote series; a new version derives new series (old kept)
 BASIS_PATH = ROOT / "config" / "basis_determinations.json"
@@ -247,6 +248,92 @@ def basis_from_tests(det: dict[str, Any], tests: list[dict[str, Any]]) -> tuple[
     return "UNKNOWN", "ROUTE_INFERRED"
 
 
+EVENT_SOURCE_POLICY = "event-source/1"
+DIAGNOSTIC_LABEL = "DIAGNOSTIC_ONLY: not used for eligibility"
+
+
+def _fetched_instant(ts: Any) -> datetime:
+    """The acquisition instant (UTC) for ordering; unreadable times sort last (such captures are never acceptable)."""
+    try:
+        from datetime import timezone
+        return datetime.fromisoformat(str(ts).replace("Z", "+00:00")).astimezone(timezone.utc)
+    except (TypeError, ValueError):
+        from datetime import timezone
+        return datetime.max.replace(tzinfo=timezone.utc)
+
+
+def _split_events(events: list[dict[str, Any]]) -> dict[str, set[Fraction]]:
+    """{ex_date: exact ratios} of the split/bonus events of one list (dividends and unusable ratios are not corporate-action splits)."""
+    out: dict[str, set[Fraction]] = {}
+    for e in events:
+        num, den = _dec(e.get("numerator")), _dec(e.get("denominator"))
+        if is_dividend(e) or not (num and den and num > 0 and den > 0):
+            continue
+        out.setdefault(str(e.get("date"))[:10], set()).add(Fraction(num) / Fraction(den))
+    return out
+
+
+def select_event_source(candidates: list[dict[str, Any]]) -> dict[str, Any]:
+    """Policy ``event-source/1``: which Yahoo capture of an ISIN, if any, may supply the corporate-action events that establish
+    research eligibility. Pure; the order of ``candidates`` never matters (they are sorted by fetched_at_utc, capture_id).
+    Each candidate: capture_id, raw_sha256, fetched_at_utc, acceptable, reasons, events (the app's own parse of its raw payload).
+    Statuses: SELECTED (the latest acceptable capture that lists a split/bonus, no two acceptable captures conflict);
+    AMBIGUOUS (two acceptable captures disagree about an event dated on or before the earlier one's fetch day);
+    NO_EVENTS_LISTED (acceptable captures, none lists a split/bonus: not evidence of "no actions");
+    NO_ACCEPTABLE_SOURCE (no acceptable capture). Only SELECTED yields events; the others leave the eligibility unresolved."""
+    ordered = sorted(candidates, key=lambda c: (_fetched_instant(c.get("fetched_at_utc")), str(c.get("fetched_at_utc")), str(c["capture_id"])))
+    recs = [{"capture_id": c["capture_id"], "raw_sha256": c.get("raw_sha256"), "fetched_at_utc": c.get("fetched_at_utc"),
+             "acceptable": bool(c["acceptable"]), "reasons": list(c["reasons"]),
+             "n_split_events": sum(len(v) for v in _split_events(c.get("events") or []).values())} for c in ordered]
+    ok = [(r, _split_events(c.get("events") or [])) for r, c in zip(recs, ordered) if r["acceptable"]]
+    conflicts: list[dict[str, Any]] = []
+    for i, (ra, ea) in enumerate(ok):
+        cutoff = _fetched_day(ra["fetched_at_utc"])                       # events dated after the earlier fetch may simply be newer
+        for rb, eb in ok[i + 1:]:
+            for d in sorted(d for d in set(ea) | set(eb) if cutoff is not None and d <= cutoff.isoformat() and ea.get(d, set()) != eb.get(d, set())):
+                conflicts.append({"capture_ids": [ra["capture_id"], rb["capture_id"]], "ex_date": d,
+                                  "ratios": [sorted(str(x.numerator) + "/" + str(x.denominator) for x in e.get(d, set())) for e in (ea, eb)]})
+    listing = [(r, e) for r, e in ok if e]
+    status = ("NO_ACCEPTABLE_SOURCE" if not ok else "NO_EVENTS_LISTED" if not listing else "AMBIGUOUS" if conflicts else "SELECTED")
+    sel = listing[-1][0] if status == "SELECTED" else None
+    return {"policy": EVENT_SOURCE_POLICY, "status": status,
+            "selected_capture_id": sel and sel["capture_id"], "selected_raw_sha256": sel and sel["raw_sha256"],
+            "selected_fetched_at_utc": sel and sel["fetched_at_utc"],
+            "agreeing_capture_ids": [r["capture_id"] for r, _ in ok] if status == "SELECTED" else [],
+            "candidates": recs, "conflicts": conflicts}
+
+
+def _event_candidates(caps: list[Capture], root: Path) -> dict[str, list[dict[str, Any]]]:
+    """Every Yahoo capture of each ISIN as a ``select_event_source`` candidate. Acceptable only when the raw file re-hashes, the app's
+    own parse succeeds, ``quality_state`` finds it neither quarantined, unrecognised nor contradictory, quality.json carries no
+    ``instrument_type_mismatch`` (provider identity unresolved) and the fetch time is readable."""
+    out: dict[str, list[dict[str, Any]]] = {}
+    for c in caps:
+        isin = c.provenance.get("isin")
+        if c.source != "yahoo" or not isin:
+            continue
+        ok, raw_status = verify_raw(root, c.provenance.get("raw_sha256"))
+        raw = reparse_raw(root, c) if ok else None
+        reasons: list[str] = []
+        if not ok:
+            reasons.append(f"raw file {raw_status}")
+        elif raw is None or "events" not in raw:
+            reasons.append("raw payload not parsed")
+        qs = quality_state(c, len(raw["records"]) if raw else None)
+        if qs["quarantined"]:
+            reasons.append(f"quarantined (capture {qs['capture_status']}, {qs['quarantined_rows']} rows)")
+        reasons += [f"quality state unrecognised: {x}" for x in qs["unrecognised"]]
+        reasons += [f"quality inputs contradict: {x}" for x in qs["contradictions"]]
+        if provider_identity_unresolved(c.quality):
+            reasons.append("instrument_type_mismatch: provider identity unresolved")
+        if _fetched_day(c.provenance.get("fetched_at_utc")) is None:
+            reasons.append("fetch time unreadable")
+        out.setdefault(isin, []).append({"capture_id": c.path.name, "raw_sha256": c.provenance.get("raw_sha256"),
+                                         "fetched_at_utc": c.provenance.get("fetched_at_utc"), "acceptable": not reasons,
+                                         "reasons": reasons, "events": (raw or {}).get("events") or []})
+    return out
+
+
 # --------------------------------------------------------------------------- independent re-parse of the raw payloads
 BAR_FIELDS = ("open", "high", "low", "close", "adj_close", "volume", "value_traded")
 # Fields each raw format actually provides. Anything else on a staged bar was not in the source and fails reconciliation.
@@ -421,6 +508,12 @@ def _fetched_day(ts: Any) -> date | None:
 CAPTURE_STATES = {"PARSED_RESEARCH_ONLY", "QUARANTINED"}
 
 
+def provider_identity_unresolved(quality: dict[str, Any] | None) -> bool:
+    """quality.json records ``instrument_type_mismatch`` (errors or flags): the provider's identity of the instrument is unresolved.
+    The one test used by the Yahoo series' blocking issue and by the event-source selection, so the two cannot drift apart."""
+    return "instrument_type_mismatch" in json.dumps((quality or {}).get("errors") or []) + json.dumps((quality or {}).get("flags") or [])
+
+
 def quality_state(c: Capture, n_raw_records: int | None) -> dict[str, Any]:
     """The capture's effective quality state from EVERY quality input: quality.json (status, counts, errors), the
     provenance's parser status and the rows' own states. ``quarantined`` when the capture OR any row is quarantined;
@@ -459,7 +552,9 @@ def quality_state(c: Capture, n_raw_records: int | None) -> dict[str, Any]:
 
 
 def _history(c: Capture, root: Path, basis: dict[str, dict[str, Any]], rej: _Rejects,
-             other_events: list[dict[str, Any]] | None = None, cal: EgxCalendar | None = None) -> _Out:
+             selection: dict[str, Any] | None = None, selected_events: list[dict[str, Any]] | None = None,
+             diagnostics: list[tuple[str, list[dict[str, Any]]]] | None = None, mask_event_dates: list[dict[str, Any]] | None = None,
+             cal: EgxCalendar | None = None) -> _Out:
     out = _Out()
     cal = cal or EgxCalendar.load()
     p = c.provenance
@@ -515,11 +610,19 @@ def _history(c: Capture, root: Path, basis: dict[str, dict[str, Any]], rej: _Rej
     raw = reparse_raw(root, c) if ok else None
     parse_check = reconcile(c, ordered, raw, isin=isin, fetched=fetched, csv_fate=csv_fate)
     qs = quality_state(c, len(raw["records"]) if raw else None)
-    # events are taken from the app's own parse of a raw payload (this capture's, else another source's for the ISIN),
-    # never from a derived file alone; provider events are unverified and their absence proves nothing
-    tested = (raw or {}).get("events") or (other_events or [])
+    # eligibility events come ONLY from the ISIN's selected event source (event-source/1: the app's own parse of an acceptable,
+    # unquarantined Yahoo capture, chosen by fetch time and never by folder order). Without a SELECTED source the tests are not
+    # run on any event and the basis is unresolved: an empty or missing list never means "no actions".
+    selection = selection or select_event_source([])
+    resolved = selection["status"] == "SELECTED"
+    tested = (selected_events or []) if resolved else []
     tests = event_drop_tests(ordered, tested, cal)
-    s_basis, basis_status = basis_from_tests(det, tests) if src == SRC_HISTORY else ("UNKNOWN", det.get("status") or "NO_DETERMINATION")
+    if src != SRC_HISTORY:
+        s_basis, basis_status = "UNKNOWN", det.get("status") or "NO_DETERMINATION"
+    elif not resolved:
+        s_basis, basis_status = "UNKNOWN", "EVENT_EVIDENCE_UNRESOLVED"
+    else:
+        s_basis, basis_status = basis_from_tests(det, tests)
     rows_sha = hashlib.sha256((c.path / "rows.csv").read_bytes()).hexdigest() if (c.path / "rows.csv").exists() else None
     ccy = next(iter(ccys)) if len(ccys) == 1 else None
     s = StagedSeries(src, symbol, isin, ccy, s_basis, p.get("raw_sha256") or "", p.get("fetched_at_utc"),
@@ -539,6 +642,7 @@ def _history(c: Capture, root: Path, basis: dict[str, dict[str, Any]], rej: _Rej
                                  "provenance_sha256": content_hash({k: v for k, v in p.items() if k != "meta_currency"}),
                                  "quality_sha256": content_hash(c.quality) if c.quality is not None else None,
                                  "collector_events_sha256": content_hash(c.events), "mapping_sha256": p.get("mapping_sha256"),
+                                 "event_selection_sha256": content_hash(selection),
                                  "rows_csv_sha256": rows_sha, "quality_status": (c.quality or {}).get("status"),
                                  "events_sha256": hashlib.sha256(json.dumps(tested, sort_keys=True, default=str).encode()).hexdigest()},
                      occurrence={"collector_root": Path(root).as_posix()})
@@ -547,8 +651,17 @@ def _history(c: Capture, root: Path, basis: dict[str, dict[str, Any]], rej: _Rej
     s.provenance["quality_state"] = qs
     s.provenance["basis_status"] = basis_status
     s.provenance["basis_version"] = det.get("version")
-    s.provenance["event_source"] = ("own raw payload" if (raw or {}).get("events") else
-                                    ("another source's raw payload (unverified provider)" if tested else None))
+    s.provenance["event_selection"] = selection
+    s.provenance["event_source"] = (f"{selection['policy']} {selection['status']}: capture {selection['selected_capture_id']}"
+                                    if resolved else f"{selection['policy']} {selection['status']}: no event source")
+    # quarantined or otherwise unacceptable captures: labelled diagnostics only; they never reach basis_status, issues or masks
+    diag = [{"label": DIAGNOSTIC_LABEL, "capture_id": cid, "tests": event_drop_tests(ordered, evs, cal)} for cid, evs in (diagnostics or [])]
+    if diag:
+        s.provenance["diagnostic_event_tests"] = diag
+    # MASKS ONLY (conservative withholding, unchanged): ex-dates in the raw payload of EVERY raw-verified Yahoo capture of the ISIN,
+    # quarantined or ambiguous included. ``matrix.isin_event_dates`` reads this; eligibility (basis_status) never does.
+    if mask_event_dates:
+        s.provenance["mask_event_dates"] = mask_event_dates
     out.series.append(s)
     sid = [s.series_id]
     if not ok:
@@ -586,8 +699,7 @@ def _history(c: Capture, root: Path, basis: dict[str, dict[str, Any]], rej: _Rej
                                       f"{len(ident_bad)} of {len(c.rows)} rows of {c.path.name} carry another ISIN than the capture's (rejected)",
                                       {"series_ids": sid, "examples": ident_bad[:5], "share": f"{share:.4f}"}, isin))
     if src == SRC_YAHOO:
-        errors = json.dumps((c.quality or {}).get("errors") or []) + json.dumps((c.quality or {}).get("flags") or [])
-        if quarantined or "instrument_type_mismatch" in errors:
+        if quarantined or provider_identity_unresolved(c.quality):
             out.issues.append(StagedIssue("PROVIDER_INSTRUMENT_TYPE", "BLOCKING",
                                           "Yahoo labels this Cairo listing MUTUALFUND (as it does every .CA name captured); EGX lists it with "
                                           "symbol type C. Kept quarantined: no metadata exception has been approved",
@@ -745,12 +857,8 @@ def import_collection(store: Store, root: Path, *, pilot_dir: Path | None = None
             counts["issues"] += put_issue(store, i)
 
     cal = EgxCalendar.load()
-    events_by_isin: dict[str, list[dict[str, Any]]] = {}
-    for c in caps:                                     # provider events from the app's own parse of each raw payload
-        if c.source == "yahoo" and c.provenance.get("isin") and verify_raw(root, c.provenance.get("raw_sha256"))[0]:
-            raw = reparse_raw(root, c)
-            if raw and raw["events"]:
-                events_by_isin.setdefault(c.provenance["isin"], raw["events"])
+    cands = _event_candidates(caps, root)              # event-source/1 per ISIN, from EVERY Yahoo capture (fetch time, not folder order)
+    selections = {isin: select_event_source(cs) for isin, cs in cands.items()}
     for c in caps:                                     # histories first: the snapshot analysis compares against them
         if c.kind == "snapshot":
             continue
@@ -762,7 +870,13 @@ def import_collection(store: Store, root: Path, *, pilot_dir: Path | None = None
             continue
         if c.source == "yahoo":
             c.provenance["meta_currency"] = _yahoo_meta_currency(root, c)
-        o = _history(c, root, basis, rej, events_by_isin.get(c.provenance.get("isin") or ""), cal)
+        isin_c = cands.get(c.provenance.get("isin") or "", [])
+        sel = selections.get(c.provenance.get("isin") or "")
+        chosen = next((x["events"] for x in isin_c if sel and x["capture_id"] == sel["selected_capture_id"]), [])
+        diagnostics = [(x["capture_id"], x["events"]) for x in isin_c if not x["acceptable"] and x["events"]]
+        masks = [{"capture_id": x["capture_id"], "dates": sorted({str(e.get("date"))[:10] for e in x["events"] if not is_dividend(e)})}
+                 for x in isin_c if x["events"]]
+        o = _history(c, root, basis, rej, sel, chosen, sorted(diagnostics), masks, cal)
         for s in o.series:
             if s.source == SRC_HISTORY:
                 prev = histories.get(s.isin or "")
@@ -800,5 +914,5 @@ def import_collection(store: Store, root: Path, *, pilot_dir: Path | None = None
 
 
 __all__ = ["ADAPTER_VERSION", "QUOTE_DERIVATION_VERSION", "REPARSE_VERSION", "Capture", "archive_overlap", "basis_from_tests",
-           "event_drop_tests", "import_collection", "is_dividend", "iter_captures", "label_finding", "load_basis", "raw_path", "reconcile",
+           "event_drop_tests", "select_event_source", "import_collection", "is_dividend", "iter_captures", "label_finding", "load_basis", "raw_path", "reconcile",
            "repeated_page_note", "reparse_raw", "verify_raw"]

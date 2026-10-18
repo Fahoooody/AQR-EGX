@@ -112,14 +112,20 @@ def _egx_capture(root: Path, name: str, isin: str, closes: list[tuple[str, str]]
                     {"status": "PARSED_RESEARCH_ONLY", "flags": ["close_volume_only"], "row_count": len(closes)})
 
 
-def _yahoo_capture(root: Path, name: str, isin: str, closes: list[tuple[str, str]], splits: list[tuple[str, int, int]], currency="USD") -> Path:
+def _yahoo_capture(root: Path, name: str, isin: str, closes: list[tuple[str, str]], splits: list[tuple[str, int, int]], currency="USD",
+                   *, clean: bool = False, fetched: str = FETCHED) -> Path:
+    """Default: the owner's real Yahoo state, quarantined as MUTUALFUND (instrument_type_mismatch). ``clean``: an unquarantined,
+    recognised capture (the only kind that may supply corporate-action events for eligibility, event-source/1)."""
     sha = _raw(root, _yahoo_payload(closes, splits, currency))
-    rows = [{**r, "open": r["close"], "high": r["close"], "low": r["close"], "adj_close": r["close"]}
-            for r in _rows(isin, closes, sha, status="QUARANTINED")]
+    state = "PARSED_RESEARCH_ONLY" if clean else "QUARANTINED"
+    rows = [{**r, "open": r["close"], "high": r["close"], "low": r["close"], "adj_close": r["close"], "fetched_at_utc": fetched}
+            for r in _rows(isin, closes, sha, status=state)]
     events = [{"event_kind": "SPLIT", "date": d, "numerator": n, "denominator": m} for d, n, m in splits]
+    quality = ({"status": state, "flags": [], "row_count": len(closes)} if clean
+               else {"status": state, "errors": ["instrument_type_mismatch"]})
     return _capture(root, name, {"source": "yahoo", "kind": "backfill", "isin": isin, "symbol": "AAAA.CA", "raw_sha256": sha,
-                                 "fetched_at_utc": FETCHED, "url": "https://example.test/chart/AAAA.CA", "http_status": 200}, rows, HIST_COLS,
-                    {"status": "QUARANTINED", "errors": ["instrument_type_mismatch"]}, events)
+                                 "fetched_at_utc": fetched, "url": "https://example.test/chart/AAAA.CA", "http_status": 200}, rows, HIST_COLS,
+                    quality, events)
 
 
 @pytest.fixture
@@ -154,6 +160,14 @@ def collector(tmp_path) -> Path:
     return root
 
 
+@pytest.fixture
+def collector_with_events(collector) -> Path:
+    """``collector`` plus a clean (unquarantined) Yahoo capture of A reporting the 2:1 split: the event source for eligibility
+    (event-source/1). The fixture's own Yahoo capture of A stays quarantined, so it can no longer supply events."""
+    _yahoo_capture(collector, "20261006T0002Z_2b", ISIN_A, list(zip(SESSIONS, CLOSES))[:-3], [("2026-09-08", 2, 1)], currency="EGP", clean=True)
+    return collector
+
+
 def _store(tmp_path, name: str = "home") -> Store:
     return Store.open(tmp_path / name / "lab.db")
 
@@ -167,9 +181,9 @@ def _matrix(s: Store) -> list[dict]:
 
 
 # --------------------------------------------------------------------------- import, provenance, reconciliation
-def test_import_stages_captures_with_provenance_and_rejects_bad_rows(tmp_path, collector):
+def test_import_stages_captures_with_provenance_and_rejects_bad_rows(tmp_path, collector_with_events):
     s = _store(tmp_path)
-    out = CL.import_collection(s, collector)
+    out = CL.import_collection(s, collector_with_events)
     egx = [h for h in out["history_series"] if h["source"] == "EGX_PUBLIC_BETA" and h["isin"] == ISIN_A][0]
     assert egx["rows"] == len(SESSIONS) and egx["basis"] == "UNKNOWN" and egx["basis_status"] == "EVENT_CONSISTENT"
     assert egx["raw_verified"] is True and egx["parse_check"] == "MATCH" and egx["last"] == "2026-09-14"
@@ -181,7 +195,8 @@ def test_import_stages_captures_with_provenance_and_rejects_bad_rows(tmp_path, c
     prov, der = pl["provenance"], pl["derivation"]
     assert prov["capture_id"] == "20261006T0001Z_1" and prov["fetched_at_utc"] == FETCHED and prov["mapping_sha256"] == "m1"
     assert prov["raw_status"] == "MATCH" and prov["parse_check"]["status"] == "MATCH"
-    assert prov["event_source"] == "another source's raw payload (unverified provider)"
+    assert prov["event_source"] == "event-source/1 SELECTED: capture 20261006T0002Z_2b"          # was: another source's raw payload
+    assert prov["event_selection"]["status"] == "SELECTED" and prov["basis_status"] == "EVENT_CONSISTENT"
     assert der["determination_version"] == CL.load_basis()["EGX_PUBLIC_BETA"]["version"] and der["reparse"] == CL.REPARSE_VERSION
     assert der["rows_csv_sha256"] and der["mapping_sha256"] == "m1" and der["events_sha256"]
     bars = SC.bars_of(s, ser["series_id"])
@@ -318,7 +333,7 @@ def test_contradicted_basis_blocks_research(tmp_path, monkeypatch):
     root = tmp_path / "data"
     flat = list(zip(SESSIONS, FLAT))
     _egx_capture(root, "20261006T0001Z_1", ISIN_A, flat)
-    _yahoo_capture(root, "20261006T0002Z_2", ISIN_A, flat, [("2026-09-08", 2, 1)], currency="EGP")
+    _yahoo_capture(root, "20261006T0002Z_2", ISIN_A, flat, [("2026-09-08", 2, 1)], currency="EGP", clean=True)
     s = _store(tmp_path)
     CL.import_collection(s, root)
     (i,) = [x for x in SC.issues(s, ISIN_A) if x["kind"] == "BASIS_CONTRADICTED"]
@@ -337,7 +352,7 @@ def test_quarantined_egx_history_is_not_research_suitable(tmp_path):
     assert len(days) >= MX.MIN_RESEARCH_SESSIONS
     pairs = list(zip(days, closes))
     _egx_capture(root, "20261006T0001Z_1", ISIN_Q, pairs, status="QUARANTINED", quality={"status": "QUARANTINED", "errors": ["synthetic"]})
-    _yahoo_capture(root, "20261006T0002Z_2", ISIN_Q, pairs, [("2026-09-08", 2, 1)], currency="EGP")
+    _yahoo_capture(root, "20261006T0002Z_2", ISIN_Q, pairs, [("2026-09-08", 2, 1)], currency="EGP", clean=True)
     s = _store(tmp_path)
     CL.import_collection(s, root)
     egx = next(x for x in SC.series_rows(s, ISIN_Q) if x["source"] == "EGX_PUBLIC_BETA")
@@ -370,9 +385,10 @@ def test_corporate_action_timing_is_masked_on_the_first_bar_on_or_after_the_ex_d
 
 
 # --------------------------------------------------------------------------- derivative identity and revisions
-@pytest.mark.parametrize("isin,status", [(ISIN_A, "EVENT_CONSISTENT"), (ISIN_B, "ROUTE_INFERRED")])
-def test_revised_determination_creates_a_new_current_derivative_and_keeps_the_old(tmp_path, collector, monkeypatch, isin, status):
-    """Review counterexample 2, for an unchanged-result revision of an event-consistent series and of an UNKNOWN one."""
+@pytest.mark.parametrize("isin,status", [(ISIN_A, "EVENT_CONSISTENT"), (ISIN_B, "EVENT_EVIDENCE_UNRESOLVED")])
+def test_revised_determination_creates_a_new_current_derivative_and_keeps_the_old(tmp_path, collector_with_events, monkeypatch, isin, status):
+    """Review counterexample 2, for an unchanged-result revision of an event-consistent series and of an unresolved one."""
+    collector = collector_with_events
     s = _store(tmp_path)
     CL.import_collection(s, collector)
     (old,) = [r for r in SC.series_rows(s, isin) if r["source"] == "EGX_PUBLIC_BETA"]
@@ -395,9 +411,9 @@ def test_revised_determination_creates_a_new_current_derivative_and_keeps_the_ol
 
 
 # --------------------------------------------------------------------------- matrix and profile
-def test_matrix_separates_capture_research_and_recommendation(tmp_path, collector, monkeypatch):
+def test_matrix_separates_capture_research_and_recommendation(tmp_path, collector_with_events, monkeypatch):
     s = _store(tmp_path)
-    CL.import_collection(s, collector)
+    CL.import_collection(s, collector_with_events)
     monkeypatch.setattr(MX, "MIN_RESEARCH_SESSIONS", 5)
     rows = _matrix(s)
     a = _row(rows, ISIN_A)
@@ -405,7 +421,8 @@ def test_matrix_separates_capture_research_and_recommendation(tmp_path, collecto
     assert a["research_ohlc"] == "NOT_SUITABLE" and a["execution_backtest"] == "DISABLED" and a["recommendation"] == "NOT_ADMITTED"
     assert any(x.startswith("STALE") for x in a["reasons"]["recommendation"])
     assert any("survivorship" in c for c in a["conditions"]) and any("dividend treatment" in c for c in a["conditions"])
-    y = _row(rows, ISIN_A, "YAHOO_CHART")
+    y = next(r for r in rows if r["isin"] == ISIN_A and r["source"] == "YAHOO_CHART" and r["capture"] == "CAPTURED"
+             and "ISSUE:PROVIDER_INSTRUMENT_TYPE" in r["reasons"]["research_close_only"])               # the quarantined Yahoo series
     assert y["research_close_only"] == "NOT_SUITABLE" and "ISSUE:PROVIDER_INSTRUMENT_TYPE" in y["reasons"]["research_close_only"]
     u = _row(rows, ISIN_U)
     assert "raw payload not re-hashed" in u["reasons"]["research_close_only"]
@@ -543,7 +560,7 @@ def _suitable(root: Path, volumes: list | None = None) -> Path:
     pairs = [(d, PRE[i % 5]) for i, d in enumerate(days) if d < "2026-09-08"]
     pairs += list(zip([d for d in days if d >= "2026-09-08"], ["5.3", "5.25", "5.4", "5.5", "5.45"]))
     cap = _egx_capture(root, "20261006T0001Z_1", ISIN_A, pairs)
-    _yahoo_capture(root, "20261006T0002Z_2", ISIN_A, pairs, [("2026-09-08", 2, 1)], currency="EGP")
+    _yahoo_capture(root, "20261006T0002Z_2", ISIN_A, pairs, [("2026-09-08", 2, 1)], currency="EGP", clean=True)
     return cap
 
 
@@ -699,8 +716,10 @@ def test_calendar_revision_changes_the_derivative_identity(tmp_path):
     events = [{"event_kind": "SPLIT", "date": "2026-09-08", "numerator": 2, "denominator": 1}]
     cal1 = SC.EgxCalendar.load()
     cal2 = replace(cal1, holidays=cal1.holidays | {date(2026, 9, 7)})
-    one = CL._history(c, tmp_path / "data", CL.load_basis(), CL._Rejects(), events, cal1).series[0]
-    two = CL._history(c, tmp_path / "data", CL.load_basis(), CL._Rejects(), events, cal2).series[0]
+    sel = CL.select_event_source([{"capture_id": "y", "raw_sha256": "s", "fetched_at_utc": FETCHED, "acceptable": True, "reasons": [],
+                                   "events": events}])
+    one = CL._history(c, tmp_path / "data", CL.load_basis(), CL._Rejects(), sel, events, cal=cal1).series[0]
+    two = CL._history(c, tmp_path / "data", CL.load_basis(), CL._Rejects(), sel, events, cal=cal2).series[0]
     assert one.provenance["event_drop_tests"][0]["sessions_spanned"] != two.provenance["event_drop_tests"][0]["sessions_spanned"]
     assert one.series_id != two.series_id and one.raw_key == two.raw_key
     assert one.derivation["calendar_sha256"] != two.derivation["calendar_sha256"]
@@ -721,7 +740,8 @@ def test_existing_id_with_different_content_is_refused_and_occurrences_are_recor
     assert sorted(occ) == sorted([(tmp_path / "data").as_posix(), (tmp_path / "moved" / "data").as_posix()])
     caps = {x.source: x for x in CL.iter_captures(tmp_path / "data")}
     events = CL.reparse_raw(tmp_path / "data", caps["yahoo"])["events"]
-    forged = CL._history(caps["egx"], tmp_path / "data", CL.load_basis(), CL._Rejects(), events, SC.EgxCalendar.load()).series[0]
+    selection = json.loads(ser["payload"])["provenance"]["event_selection"]            # the selection the import recorded
+    forged = CL._history(caps["egx"], tmp_path / "data", CL.load_basis(), CL._Rejects(), selection, events, cal=SC.EgxCalendar.load()).series[0]
     assert forged.series_id == ser["series_id"]                                     # same identity inputs ...
     forged.bars[0].close = "99"                                                     # ... different content
     with pytest.raises(SC.StagedSeriesConflict):
@@ -1016,20 +1036,26 @@ def test_legacy_quote_series_keep_their_ids_rows_and_hashes_when_reimported_with
 
 
 def test_history_series_ids_are_unchanged_by_the_quote_derivation(tmp_path, monkeypatch):
-    """The quote fix must not move any history identity. The calendar and basis determination are frozen so this id depends only on
-    the adapter's history derivation; GOLDEN was produced by the code before the quote derivation was introduced."""
+    """The quote fix must not move any history identity. The calendar and basis determination are frozen so the id depends only on the
+    adapter's history derivation. The id with market-watch snapshots present equals the id without them (the structural guard), and
+    GOLDEN pins it. GOLDEN was ser_bfee827f42fccbf21eca under collection-adapter/3 (captured before the quote derivation); under /4 the
+    adapter version and event_selection_sha256 are identity inputs by design, so it is ser_b56762a709b9bc0ace9a (reverting those two
+    inputs reproduces the old value)."""
     cal = SC.EgxCalendar(frozenset({date(2026, 1, 7)}), date(2026, 1, 1), date(2026, 12, 31), "UNVERIFIED", frozenset({date(2026, 10, 6)}))
     det = {"source": "EGX_PUBLIC_BETA", "status": "EMPIRICAL_EVENT_EVIDENCE", "meaning": "synthetic", "version": "frozen-1"}
     monkeypatch.setattr(SC.EgxCalendar, "load", classmethod(lambda cls, path=None: cal))
     monkeypatch.setattr(CL, "load_basis", lambda path=None: {"EGX_PUBLIC_BETA": det, "YAHOO_CHART": {**det, "source": "YAHOO_CHART"}})
     root = tmp_path / "data"
     _egx_capture(root, "20261006T0001Z_1", ISIN_A, list(zip(SESSIONS, CLOSES)))
+    plain = tmp_path / "plain"
+    _egx_capture(plain, "20261006T0001Z_1", ISIN_A, list(zip(SESSIONS, CLOSES)))
     _snap_capture(root, CAP1)
     _snap_capture(root, CAP2)
     out = CL.import_collection(_store(tmp_path), root)
     (hist,) = out["history_series"]
-    assert CL.ADAPTER_VERSION == "collection-adapter/3" and hist["source"] == "EGX_PUBLIC_BETA"
-    assert hist["series_id"] == "ser_bfee827f42fccbf21eca"      # captured from the code before the quote derivation
+    assert CL.ADAPTER_VERSION == "collection-adapter/4" and hist["source"] == "EGX_PUBLIC_BETA"
+    assert hist["series_id"] == CL.import_collection(_store(tmp_path, "plain"), plain)["history_series"][0]["series_id"]
+    assert hist["series_id"] == "ser_b56762a709b9bc0ace9a"
 
 
 def _tree(root: Path) -> dict[str, tuple]:
