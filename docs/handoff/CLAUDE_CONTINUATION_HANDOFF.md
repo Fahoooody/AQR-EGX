@@ -146,6 +146,27 @@ only under the corrected calendar. The collector fingerprint is unchanged, and n
 - Record: `docs/evidence/research_home_v12_2026-10-18/README.md`.
 - The v4 price-candidate series were not imported into v12.
 
+**Corporate-action evidence intake (2026-10-18, documentation only):** `docs/research/corporate_action_evidence_intake_2026-10-18.md`.
+- **Accepted, with limits:**
+  - the two ARAB EGX vintages: 706 rows each, 698 identical shared keys, 8 unique to each;
+  - the affected window arithmetic is identical under both;
+  - 6.0000, 1.4547 and 1.2954 are rounded descriptions, not factors;
+  - `parsed_row_count` counts only `PARSED_RESEARCH_ONLY` rows, and that status is not admission;
+  - register links can postdate actions (ARAB 223317 / announcement 4154382): a look-ahead hazard, not a current
+    defect, as no register is ingested.
+- **Code map.**
+  - The external "latest folder" selection does not exist in this repo's import.
+  - Observed: the provider-event source is chosen by folder order without checking Yahoo capture quality
+    (`collection.py:748-753`). It decides EVENT_CONSISTENT, and therefore close-only research eligibility
+    (`matrix.py:134`); this is not fail-closed (review F1).
+  - Observed: the tie between vintages in `staged_panel` is unspecified.
+- **Open questions:** U1-U8 in the note.
+- **Recommended next milestone (not started):** deterministic, recorded selection of staged-research inputs.
+  - First, an explicit, recorded event-source rule (one owner decision: may a QUARANTINED Yahoo capture supply event
+    leads?).
+  - Then, pinned series and capture lineage in staged panels.
+  - It makes v12-style eligibility independent of folder order, and engine runs reproducible.
+
 Earlier text — **Next step (owner):** approve a NEW research home import under the corrected calendar. That is the step that
 clears the 49 7-Oct DATE_CONFLICTs; existing homes are not edited. Optional: save EGX's own notices for
 `--owner-capture`, and approve the two small config-note follow-ups.

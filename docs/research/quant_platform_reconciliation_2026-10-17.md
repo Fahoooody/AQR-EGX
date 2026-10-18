@@ -82,3 +82,12 @@ so these wait for an engine change with a version bump):
 Remaining partial items from the table above: frontier risk budgeting / downside methods, the alphalens decision and
 source-grounded document views (system 6), and every real-data status (blocked; see
 `docs/research/comi_infi_blockers_plan_2026-10-17.md`).
+
+## Update 2026-10-18: research home v12 and corporate-action intake
+- **Real-data blocker.** The DATE_CONFLICT named above as the common real-data blocker is resolved for research in a
+  new home, after the owner-approved calendar correction (`40e9fb8`).
+  - Research home v12 (`docs/evidence/research_home_v12_2026-10-18/README.md`) has 0 DATE_CONFLICT issues and 21
+    ISINs SUITABLE_LIMITED for close-only research, including COMI, INFI and ARAB.
+  - Admission is unchanged (NOT_ADMITTED), and no engine has yet run on these series.
+- **Restricted-historical testing** is now possible but not done. The corporate-action intake (`docs/research/corporate_action_evidence_intake_2026-10-18.md`)
+  recommends pinning series and capture lineage in staged panels first (backlog item 1).

@@ -126,3 +126,9 @@ parse MATCH. Two research blockers remain: the DATE_CONFLICT issue and the missi
 
 None of these steps changes `config/` rows, real records or gates without the owner's explicit decision, and none
 implies investment validation.
+
+*Update 2026-10-18:* the DATE_CONFLICT is resolved for research in a new home. Research home v12, imported under
+the owner-approved corrected calendar (`40e9fb8`), has 0 DATE_CONFLICT issues, and COMI and INFI are
+SUITABLE_LIMITED for close-only research (`docs/evidence/research_home_v12_2026-10-18/README.md`).
+- Unchanged: the calendar is UNVERIFIED, and identity, permission and RAW basis remain open; admission is unchanged.
+- Corporate-action evidence intake: `docs/research/corporate_action_evidence_intake_2026-10-18.md`.

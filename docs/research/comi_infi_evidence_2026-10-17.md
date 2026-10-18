@@ -213,3 +213,9 @@ The owner authorised one live `egxlab rules verify-public --live` fetch of EGX's
   reviewed owner-capture route (never labelled LIVE), which needs the owner's decision.
 
 Follow-up (owner-capture outline, the eight other 2026 calendar discrepancies, calendar-refresh proposal): `docs/research/egx_calendar_owner_capture_and_refresh_2026-10-17.md`.
+
+*Update 2026-10-18:* the DATE_CONFLICT is resolved for research in a new home. Research home v12, imported under
+the owner-approved corrected calendar (`40e9fb8`), has 0 DATE_CONFLICT issues, and COMI and INFI are
+SUITABLE_LIMITED for close-only research (`docs/evidence/research_home_v12_2026-10-18/README.md`).
+- Unchanged: the calendar is UNVERIFIED, and identity, permission and RAW basis remain open; admission is unchanged.
+- Corporate-action evidence intake: `docs/research/corporate_action_evidence_intake_2026-10-18.md`.

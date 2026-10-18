@@ -92,6 +92,10 @@ The bound is a **heuristic**: its error rates are not validated.
   - COMI ×1.100, 2025-12-08..16;
   - INFI ×1.400, 2026-02-09..17;
   - ARAB ×6.000, 2024-05-07..13.
+    - *Correction 2026-10-18:* "×6.000" is a rounded description, not an exact factor. External research gives the
+      EGX/Yahoo ratio over 7-13 May 2024 as 6 to 6.0000111606… (50-digit Decimal, independent lead check), and finds
+      two further ARAB windows: 9-16 Mar 2025 (about 1.4547) and 24-31 Mar 2026 (about 1.2954, residual unresolved).
+      See `docs/research/corporate_action_evidence_intake_2026-10-18.md`. The event test results above are unchanged.
 - Outside those windows it is not adjusted for the same events. `adjclose` is additionally dividend-adjusted.
 - Agreement with EGX: 87–98% of overlapping days within 0.5%.
 - Yahoo series are NOT_SUITABLE for returns.
