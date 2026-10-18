@@ -35,9 +35,10 @@ export function PortfolioPage({ rid, report, theme, mode, go }: PortfolioPagePro
     () => secs.data?.data.securities.map((c) => ({ id: c.security_id, label: `${c.ticker} · ${c.display_name}` })) ?? null,
     [secs.data],
   );
-  const [kept, setKept] = useState<typeof loaded>(null);
-  useEffect(() => { if (loaded) setKept(loaded); }, [loaded]);
-  const options = loaded ?? kept;
+  // The last list is kept only for the report it came from: after a report switch the forms wait for the new list.
+  const [kept, setKept] = useState<{ rid?: string; list: NonNullable<typeof loaded> } | null>(null);
+  useEffect(() => { if (loaded) setKept({ rid, list: loaded }); }, [loaded, rid]);
+  const options = loaded ?? (kept && kept.rid === rid ? kept.list : null);
   const secList = options ?? [];
   const eqPoints = useMemo(() => (equity.data?.data ?? []).map((p) => ({ date: p.session, value: p.equity })), [equity.data]);
   if (rid && pf.isLoading) return <Loading what="Loading the portfolio" />;

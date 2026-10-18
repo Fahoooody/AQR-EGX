@@ -58,6 +58,18 @@ describe("Simple View report boundaries", () => {
     expect(warnings.some((w) => !w.closest("details"))).toBe(true);
     expect(screen.getByRole("meter").getAttribute("aria-valuenow")).toBe("0");
   });
+  it("never rounds incomplete price coverage up to 100%", async () => {
+    data.counts = { ...data.counts, in_report: 200, fresh: 199, stale: 1, no_price: 0 };
+    mount(<OverviewPage rid="chosen" report={report} go={vi.fn()} url={{ view: "overview", ui: "simple" }} theme="dark" mode="real" />);
+    expect(await screen.findByRole("img", { name: "99% of securities have a current price" })).toBeTruthy();
+    expect(screen.queryByText("100%")).toBeNull();
+  });
+  it("shows no currency unit when the stored total value cannot be read", async () => {
+    data.book.equity = "not-a-number";
+    const { container } = mount(<OverviewPage rid="chosen" report={report} go={vi.fn()} url={{ view: "overview", ui: "simple" }} theme="dark" mode="real" />);
+    await screen.findByRole("heading", { name: "Overview" });
+    expect(container.querySelector(".simple-total")?.textContent).toBe("Not available");
+  });
   it("does not substitute a later same-day value when the chosen snapshot has no value", async () => {
     data.book.equity = null;
     mocks.equity.mockResolvedValue({ data: [{ session: "2026-10-08", equity: 999999, report_id: "same-day-later" }] });

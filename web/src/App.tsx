@@ -145,7 +145,7 @@ export function App() {
       <div className="app">
         <nav className="side" aria-label="Main">
           <div className="brand"><span className="simple-brand-mark"><Icon name="stock" size={17} /></span> EGX Quant Lab</div>
-          <div className="simple-account"><span className="tiny">Your workspace</span><strong>{session.data?.data.home_name ?? "EGX Quant Lab"}</strong><span className="simple-mode"><i />{mode === "demo" ? "Demo account" : "Local research"}</span></div>
+          <div className="simple-account"><span className="tiny">Your workspace</span><strong>{session.data?.data.home_name ?? "EGX Quant Lab"}</strong>{mode ? <span className="simple-mode"><i />{mode === "real" ? "Real mode" : "Demo account"}</span> : null}</div>
           <div className="nav">
             {NAV.map((n) => (
               <div className="simple-nav-item" key={n.view}>

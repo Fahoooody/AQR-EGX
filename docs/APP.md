@@ -102,7 +102,10 @@ The scheduled daily job created by `scripts\schedule_daily.ps1` starts `uv run e
 Simple view uses a dark dashboard with a grouped sidebar, pink/purple accents, rounded cards, asset search, and a
 right-hand report and document-library panel. Overview shows the stored portfolio value history, cash, current-price
 coverage, followed assets and opportunities. The history stops at the selected session and uses the selected report's
-own total for that session. Missing values remain unavailable. Light and automatic themes remain available; the layout
+own total for that session. Earlier points are not as known when the selected report was issued: the history endpoint
+keeps the newest report for each session, so a report for an earlier session that was re-issued after the selected
+report supplies that session's point (the Portfolio page's value history behaves the same way). Missing values remain
+unavailable. Light and automatic themes remain available; the layout
 stacks on smaller screens and uses bottom navigation on phones. The terminal keeps its existing layout and theme.
 The portfolio chart has a working history slider and previous/next controls; coverage is a read-only progress bar.
 Asset cards can be paged through, and View all opens the complete stock finder. Search supports Ctrl/Command+K,

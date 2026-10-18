@@ -64,7 +64,7 @@ export function OverviewPage({ rid, report, go }: PageProps) {
   const lastAssetPage = Math.max(0, Math.ceil(allAssets.length / 3) - 1);
   const assetPage = assetPosition.rid === rid ? Math.min(assetPosition.page, lastAssetPage) : 0;
   const assets = allAssets.slice(assetPage * 3, assetPage * 3 + 3);
-  const coverage = c.in_report ? Math.round(c.fresh / c.in_report * 100) : 0;
+  const coverage = c.in_report ? Math.floor(c.fresh / c.in_report * 100) : 0;
   return (
     <div className="stack simple-overview">
       <header className="simple-welcome">
@@ -77,7 +77,7 @@ export function OverviewPage({ rid, report, go }: PageProps) {
         <div className="simple-hero-grid">
           <section className="card simple-portfolio" aria-labelledby="simple-portfolio-title">
             <div className="simple-card-heading"><span id="simple-portfolio-title" className="muted small">My portfolio</span><label className="simple-period"><span className="sr-only">Portfolio history range</span><select value={historyRange} onChange={(e) => setHistoryRange(e.target.value)}><option value="30">Last 30 reports</option><option value="all">All history</option></select></label></div>
-            <div className="simple-total">{num(d.book.equity)}{d.book.equity !== null ? <span>EGP</span> : null}</div>
+            <div className="simple-total">{num(d.book.equity)}{selectedEquity !== null ? <span>EGP</span> : null}</div>
             <p className="tiny">Total value as recorded in this daily report</p>
             {equity.isLoading ? <div className="simple-chart-empty" role="status">Loading recorded values…</div> : equity.error ? <ErrorBox error={equity.error} /> : <SimpleChart points={points} label="Recorded portfolio value" />}
             {!d.book.positions && d.book.equity === null ? <p className="small muted">No holdings or cash recorded yet. Record them on the Portfolio page.</p> : null}
