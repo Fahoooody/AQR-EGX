@@ -1,0 +1,15 @@
+tsc exit 0
+-- focused
+ Test Files  8 passed (8)
+      Tests  150 passed (150)
+-- full
+ Test Files  25 passed (25)
+      Tests  294 passed (294)
+-- build
+build exit 0
+dist/assets/Research-CaARmd0w.js:0
+dist/assets/SimplePageNav-D4aWmKCk.js:0
+dist/assets/Workspace-Cqb2Zwm4.js:0
+assets
+favicon.svg
+index.html

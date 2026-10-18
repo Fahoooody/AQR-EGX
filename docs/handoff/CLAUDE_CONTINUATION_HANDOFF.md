@@ -4,6 +4,32 @@ This describes the state **now**. The 2026-10-05 handover (decisions, sources, c
 unchanged as a separate record in `docs/handoff/history/CLAUDE_CONTINUATION_HANDOFF_2026-10-05.md`, with the interrupted-work
 note `docs/handoff/history/WIP_2026-10-06.md`. Where they disagree with this file, this file wins.
 
+## 0-. LATEST 2026-10-18 (late night): data-readiness UI integrated as `9318629` (frontend only; NOT deployed)
+- **What:** the DeepSeek data-readiness UI with Qwen's polish and R1/R2 repairs, reconciled onto `9952934`, in 13 `web/`
+  files. Candidate histories now gives readiness answers. Readiness answers are presented as two separate answers,
+  research suitability and recommendation admission, with blockers, provenance and an UNKNOWN basis kept apart.
+  - Applied from `COMBINED_UI.patch` in an isolated copy. Only `registry.tsx` overlapped, and only through the hint text.
+  - The usability starters, quick-open, deep links and saved layouts are unchanged.
+  - The demo entry (`web/readiness-demo.html`, `src/demo/*`) is not in the build.
+- **Routing:**
+  - implementation by `egx-implementer` (Sonnet, two rounds);
+  - independent review by `egx-reviewer` (Opus, medium effort): commit-ready, no HIGH or MEDIUM findings, and its LOW
+    finding (unmapped decision status shown verbatim) was fixed;
+  - the lead at medium effort; routing settings and tooling WIP untouched.
+- **Fixes during integration:** unmapped recommendation codes and decision statuses are now verbatim, and a raw-check
+  detail test was added.
+- **Checks on the committed tree (`git archive 9318629`):** tsc 0; focused 8 files, 150 passed; full vitest 25 files,
+  294 passed; build OK, with no demo in `dist`.
+- **Remaining (INFO):**
+  - with real backend codes the "shared reason" path never fires (correct but repetitive);
+  - two unscoped `table.dt` rules restyle every table (visual only);
+  - a wide-screen first pick scrolls before the detail loads;
+  - the Simple-view intro text in `pages/System.tsx` still describes the old candidate columns;
+  - the vocabulary check found `NO_STAGED_DATA` and `NO_DATA` mapped but never emitted for candidates (harmless).
+- **NOT deployed.** The live site still serves `26b5c95` (bundle `index-BEtKEWGo.js`). Deploying needs an owner instruction:
+  rebuild `web/dist`, then restart with the recorded launch configuration in section 0.
+- **Evidence:** `docs/evidence/ui_2026-10-18/readiness/`.
+
 ## 0. DEPLOYED 2026-10-18 (night): local website runs commit `26b5c95` at http://127.0.0.1:8765/
 - **Deployed commit and bundle:** `26b5c95` (pilot `03ad9a7` + usability `971335b` + LOW fixes `26b5c95`). Bundle
   `assets/index-BEtKEWGo.js`, sha256 `4d495ebc…aabdefe`. The served bundle equals the build (sha256 compared over HTTP).
