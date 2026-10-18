@@ -4,6 +4,34 @@ This describes the state **now**. The 2026-10-05 handover (decisions, sources, c
 unchanged as a separate record in `docs/handoff/history/CLAUDE_CONTINUATION_HANDOFF_2026-10-05.md`, with the interrupted-work
 note `docs/handoff/history/WIP_2026-10-06.md`. Where they disagree with this file, this file wins.
 
+## 0. LATEST 2026-10-18 (night): Simple-view pilot and website usability committed (frontend only; not deployed)
+- **Commits** on `claude/egx-quant-lab-build-xrej1s`, after T1 `7e94cc4`:
+  - `03ad9a7`: the owner's Simple-view pilot, as is. `docs/APP.md`, 8 `web/src` files and `web/src/simple/*`.
+  - `971335b`: the Antigravity usability milestone 1 (v2, accepted), unchanged. 14 `web/src` files.
+  - A docs commit with this note and the committed-tree checks.
+  - The owner instructed the order: independent pilot review, pilot commit, then usability commit, then checks on the
+    committed tree; no deploy.
+- **Reviews:**
+  - Pilot: `egx-reviewer` (Opus), commit-ready with no HIGH or MEDIUM findings.
+  - Usability: independent v2 acceptance plus the lead's integration check.
+  - Evidence: `docs/evidence/ui_2026-10-18/`.
+- **Checks on the committed trees (`git archive`):**
+  - `03ad9a7`: tsc 0; vitest 20 files, 168 passed.
+  - `971335b`: tsc 0; focused 27 passed; vitest 21 files, 179 passed; build OK (pre-existing chunk and dynamic-import warnings).
+  - Log: `docs/evidence/ui_2026-10-18/committed_tree_checks.log`.
+- **NOT deployed.** The live site (`egxlab app`, port 8765) still serves the old `web/dist` from 17 Oct. Rebuilding `web/dist`
+  and restarting it needs an explicit owner instruction.
+- **Open LOW follow-ups (frontend):**
+  - Overview coverage % rounds up (`Overview.tsx:67`; use `Math.floor`).
+  - Overview's earlier history points are not as of the selected report's `issued_at` (`Overview.tsx:59`; document it, or
+    filter by `issued_at`).
+  - The sidebar chip never says "Real mode" (`App.tsx:148`).
+  - Portfolio `kept` securities can show the previous report's list during a report switch (`pages/Portfolio.tsx`; reset
+    on `rid` change). PLAUSIBLE, not reproduced.
+- **Qwen readiness UI:** not bundled; it needs its own acceptance and overlap reconciliation against `971335b`.
+- **Remaining uncommitted tooling WIP (owner):** `CLAUDE.md`, `.claude/hooks/`, `.claude/settings.json` and
+  `.claude/skills/{caveman,session-checkpoint}/`.
+
 ## 0a. CHECKPOINT 2026-10-18 (evening): DR-013A stage T1 DONE, independently reviewed, committed (resume here)
 
 **Repository and code state.**
@@ -18,7 +46,7 @@ note `docs/handoff/history/WIP_2026-10-06.md`. Where they disagree with this fil
   - one appended rule line each in `docs/WORKER_RULES.md` and `.claude/agents/egx-{implementer,reviewer,code-reviewer,scout}.md`;
   - the evidence folder `docs/evidence/quant_platform_2026-10-16/review_dr013a_t1/`;
   - this section.
-- **Preserved owner WIP, never committed and not touched:** `CLAUDE.md`, `docs/APP.md`, `web/src/*`, `web/src/simple/`,
+- **Preserved owner WIP at T1 time** (the Simple-view part was later committed as `03ad9a7`, see section 0): `CLAUDE.md`, `docs/APP.md`, `web/src/*`, `web/src/simple/`,
   `.claude/hooks/`, `.claude/settings.json` and `.claude/skills/{caveman,session-checkpoint}/`.
 
 **What T1 does.** The owner can attach a transcript to a PDF capture that has no text layer.

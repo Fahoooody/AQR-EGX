@@ -1,0 +1,17 @@
+== PILOT COMMIT 03ad9a7
+tsc exit 0
+ Test Files  20 passed (20)
+      Tests  168 passed (168)
+== FINAL COMMIT 971335b
+tsc exit 0
+-- focused
+ Test Files  3 passed (3)
+      Tests  27 passed (27)
+-- full
+ Test Files  21 passed (21)
+      Tests  179 passed (179)
+-- build
+[INEFFECTIVE_DYNAMIC_IMPORT] src/pages/System.tsx is dynamically imported by src/App.tsx but also statically imported by src/terminal/panels/data.tsx, dynamic import will not move module into another chunk.
+
+✓ built in 655ms
+build exit 0
