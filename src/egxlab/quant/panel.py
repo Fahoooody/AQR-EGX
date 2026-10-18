@@ -22,7 +22,7 @@ from __future__ import annotations
 import json
 import math
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import numpy as np
@@ -31,6 +31,7 @@ import pandas as pd
 from egxlab.contracts import content_hash
 
 PANEL_VERSION = "research-panel/1"
+STAGED_SELECTION = "staged-selection/1"      # versions staged-panel input selection and its provenance
 ORIGINS = ("SYNTHETIC", "DEMO", "STAGED_RESEARCH")
 LABELS = {
     "SYNTHETIC": "SYNTHETIC: generated from stated parameters and a seed; says nothing about any market",
@@ -93,9 +94,13 @@ class ResearchPanel:
                 return None
             return [[None if (isinstance(v, float) and math.isnan(v)) else (format(float(v), ".12g") if not
                      isinstance(v, (bool, np.bool_)) else bool(v)) for v in row] for row in df.to_numpy(dtype=object)]
+        prov = self.provenance
+        if isinstance(prov.get("series"), dict):
+            # identity is the actual inputs, not how they were chosen: per-security "pinned" is described, never hashed
+            prov = {**prov, "series": {k: {f: v for f, v in e.items() if f != "pinned"} for k, e in prov["series"].items()}}
         return content_hash({"version": PANEL_VERSION, "origin": self.origin, "sessions": [d.isoformat() for d in self.sessions],
                              "securities": self.securities, "close": cells(self.close), "withheld": cells(self.withheld),
-                             "volume": cells(self.volume), "knowledge": self.knowledge, "provenance": self.provenance})
+                             "volume": cells(self.volume), "knowledge": self.knowledge, "provenance": prov})
 
     def describe(self) -> dict[str, Any]:
         r = self.returns()
@@ -263,30 +268,81 @@ def demo_panel(store: Any, *, end: date | None = None) -> ResearchPanel:
 
 
 # --------------------------------------------------------------------------------------------------- staged research
-def staged_panel(store: Any, isins: list[str], *, now: datetime) -> ResearchPanel:
+_EARLIEST = datetime.min.replace(tzinfo=timezone.utc)      # sort key only for an unknown fetch time
+
+
+def _utc(text: Any) -> datetime | None:
+    """A recorded fetch time as an aware UTC instant (naive = UTC); None when missing or unreadable."""
+    try:
+        d = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+        return d.replace(tzinfo=timezone.utc) if d.tzinfo is None else d.astimezone(timezone.utc)
+    except (ValueError, OverflowError):
+        return None
+
+
+def staged_panel(store: Any, isins: list[str], *, now: datetime, series_ids: dict[str, str] | None = None
+                 ) -> ResearchPanel:
     """Real research-only histories for ``isins`` from a staging home, ONLY where the application's own matrix rates the
     ISIN's series ``SUITABLE_LIMITED`` for close-only research; anything else is refused with the matrix's reasons.
     Masks are the matrix's (provider events from every series of the ISIN and unexplained jumps) plus any package masks
     the series carries. The calendar is the configured EGX calendar between the first and last session, so a missing
-    session is a gap, never an adjacency; an off-calendar label keeps its own row."""
+    session is a gap, never an adjacency; an off-calendar label keeps its own row.
+
+    Input selection (``staged-selection/1``): exactly one series per ISIN, never combined. ``series_ids`` pins an ISIN's
+    series (it must exist, belong to that ISIN and be SUITABLE_LIMITED in this same matrix call; a pin for an ISIN not
+    requested is refused). An unpinned ISIN takes the SUITABLE_LIMITED series with the greatest key (last_session, EGX
+    source, n_rows, fetched_at as a UTC instant, series_id), so the choice never depends on store order. All chosen
+    series must share currency EGP, one price_basis and basis_status EVENT_CONSISTENT, else the panel is refused. The
+    panel provenance records the actual inputs (``series_ids``, per security capture, raw hash, fetch time, event
+    selection and whether it was pinned)."""
     from egxlab.staging.core import EgxCalendar, bars_of
     from egxlab.staging.matrix import usage_matrix
 
+    pins = dict(series_ids or {})
+    if set(pins) - set(isins):
+        raise PanelRefused(f"series pinned for ISINs not requested: {sorted(set(pins) - set(isins))}")
     cal = EgxCalendar.load()
     rows = usage_matrix(store, now=now, calendar=cal)
+    payloads: dict[str, dict[str, Any]] = {}
+
+    def payload_of(sid: str) -> dict[str, Any]:
+        if sid not in payloads:
+            payloads[sid] = json.loads(store.conn.execute("SELECT payload FROM staged_series WHERE series_id=?",
+                                                          (sid,)).fetchone()[0])
+        return payloads[sid]
+
     chosen, refused = {}, {}
     for isin in isins:
         cand = [r for r in rows if r["isin"] == isin and r.get("series_id")]
+        if isin in pins:
+            sid = pins[isin]
+            r = next((x for x in rows if x.get("series_id") == sid), None)
+            if r is None:
+                refused[isin] = [f"pinned series {sid} does not exist"]
+            elif r["isin"] != isin:
+                refused[isin] = [f"pinned series {sid} belongs to {r['isin']}, not {isin}"]
+            elif r["research_close_only"] != "SUITABLE_LIMITED":
+                refused[isin] = [f"pinned series {sid} is not SUITABLE_LIMITED: "
+                                 + "; ".join(r["reasons"].get("research_close_only", []))]
+            else:
+                chosen[isin] = r
+            continue
         ok = [r for r in cand if r["research_close_only"] == "SUITABLE_LIMITED"]
         if not ok:
             refused[isin] = sorted({x for r in cand for x in r["reasons"].get("research_close_only", [])}) or ["no staged series"]
             continue
-        ok.sort(key=lambda r: (r["last_session"] or "", r["source"] == "EGX_PUBLIC_BETA", r["n_rows"]), reverse=True)
+        ok.sort(key=lambda r: (r["last_session"] or "", r["source"] == "EGX_PUBLIC_BETA", r["n_rows"],
+                               _utc(payload_of(r["series_id"]).get("fetched_at")) or _EARLIEST, r["series_id"]), reverse=True)
         chosen[isin] = ok[0]
     if refused:
         raise PanelRefused(f"close-only research is not permitted for {sorted(refused)}", refused)
     if not chosen:
         raise PanelRefused("no ISIN requested")
+    for fld, want in (("currency", "EGP"), ("price_basis", None), ("basis_status", "EVENT_CONSISTENT")):
+        seen = {str(r.get(fld)) for r in chosen.values()}
+        if len(seen) > 1 or (want and seen != {want}):
+            raise PanelRefused(f"the chosen series do not share one {fld} ({sorted(seen)}); series are never combined across "
+                               "currencies, price bases or basis statuses")
     first = min(date.fromisoformat(r["first_session"]) for r in chosen.values())
     last = max(date.fromisoformat(r["last_session"]) for r in chosen.values())
     cols = list(chosen)
@@ -297,10 +353,12 @@ def staged_panel(store: Any, isins: list[str], *, now: datetime) -> ResearchPane
     close = pd.DataFrame(np.nan, index=idx, columns=cols)
     vol = close.copy()
     withheld = pd.DataFrame(False, index=idx, columns=cols)
-    knowledge, prov = {}, {"source": "staging home", "series": {}, "calendar_verification": cal.verification}
+    knowledge = {}
+    prov = {"source": "staging home", "selection_policy": STAGED_SELECTION,
+            "series_ids": {isin: r["series_id"] for isin, r in chosen.items()}, "series": {},
+            "calendar_verification": cal.verification}
     for isin, r in chosen.items():
-        payload = json.loads(store.conn.execute("SELECT payload FROM staged_series WHERE series_id=?",
-                                                (r["series_id"],)).fetchone()[0])
+        payload = payload_of(r["series_id"])
         extra = set((payload.get("derivation") or {}).get("required_return_masks") or [])
         for b in bars[isin]:
             d = date.fromisoformat(b["session"])
@@ -312,10 +370,17 @@ def staged_panel(store: Any, isins: list[str], *, now: datetime) -> ResearchPane
             if d in withheld.index:
                 withheld.at[d, isin] = True
         knowledge[isin] = str(payload.get("fetched_at"))
+        sp = payload.get("provenance") or {}
+        sel = sp.get("event_selection") or {}
+        fetched = _utc(payload.get("fetched_at"))
         prov["series"][isin] = {"series_id": r["series_id"], "source": r["source"], "symbol": r["symbol"],
-                                "masks": sorted(masks), "conditions": r.get("conditions", [])}
+                                "masks": sorted(masks), "conditions": r.get("conditions", []),
+                                "capture_id": sp.get("capture_id"), "raw_sha256": payload.get("raw_sha256"),
+                                "fetched_at_utc": fetched and fetched.isoformat(), "pinned": isin in pins,
+                                "event_selection": {k: sel.get(k) for k in
+                                                    ("policy", "status", "selected_capture_id", "selected_raw_sha256")}}
     return ResearchPanel("STAGED_RESEARCH", close, withheld.astype(bool), vol, knowledge, prov)
 
 
 __all__ = ["ResearchPanel", "PanelRefused", "synthetic_panel", "demo_panel", "staged_panel", "sun_thu_sessions",
-           "PANEL_VERSION", "LABELS"]
+           "PANEL_VERSION", "STAGED_SELECTION", "LABELS"]

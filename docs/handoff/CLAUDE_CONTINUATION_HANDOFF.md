@@ -146,6 +146,44 @@ only under the corrected calendar. The collector fingerprint is unchanged, and n
 - Record: `docs/evidence/research_home_v12_2026-10-18/README.md`.
 - The v4 price-candidate series were not imported into v12.
 
+**Deterministic, recorded staged-research inputs (2026-10-18, owner-approved milestone).**
+- **Owner's decision:** "quarantined captures must not supply corporate-action events used to establish research
+  eligibility... Missing acceptable evidence must produce an unresolved result".
+- **Step 1, `70c8f77` (`event-source/1`, `collection-adapter/4`).** Event sources are selected over every Yahoo
+  capture of the ISIN, ordered by UTC fetch time, never by folder order.
+  - A capture is acceptable only if its raw file is verified and re-parsed, its quality is recognised and not
+    quarantined, and it has no `instrument_type_mismatch` (errors or flags).
+  - The outcome is SELECTED, AMBIGUOUS, NO_ACCEPTABLE_SOURCE or NO_EVENTS_LISTED. Only SELECTED can make a series
+    EVENT_CONSISTENT; every other outcome gives EVENT_EVIDENCE_UNRESOLVED (NOT_SUITABLE).
+  - The selection is recorded and hashed into the series identity. Masks are as conservative as before
+    (`mask_event_dates`).
+  - **v12 comparison:** new home `research_home_v14_eventsource_20261018`. Same 2,353 raw inputs, corrected
+    calendar, collector unchanged. **All 21 previously eligible ISINs are now NO_ACCEPTABLE_SOURCE**, because each
+    one's only event source is a QUARANTINED Yahoo capture (instrument_type_mismatch). That is a policy change, with
+    no data differences, and **0 stocks are now eligible for close-only research**.
+  - Record: `docs/evidence/event_source_selection_2026-10-18/`. v13 was built before the review repairs and is
+    superseded.
+- **Step 2 (`staged-selection/1`, commit after `70c8f77`).**
+  - `staged_panel(series_ids=...)` and `build_panel` accept exact series pins, which must belong to the ISIN and be
+    SUITABLE_LIMITED, else REFUSED.
+  - Unpinned choices use a deterministic tie-break: last_session, EGX route, n_rows, UTC fetch time, series_id.
+  - Incompatible currency, price_basis or basis_status is never combined; the panel is refused.
+  - Panel provenance records capture_id, raw_sha256, fetched_at_utc, event_selection, pinned and
+    `selection_policy`. `pinned` is excluded from the digest, so the identity is the actual inputs.
+  - Synthetic and demo digests are unchanged. Staged experiment ids change through the new recorded fields; stored
+    records are untouched.
+  - `workbench.replay_panel_spec(record)` reproduces a run on an unchanged store; a changed store gives a visibly
+    different run.
+- **Reviews.** Each step had an independent `egx-reviewer` (opus) review. Step 1: 2 MEDIUM and 2 LOW, fixed.
+  Step 2: 4 LOW, fixed. Implementers were `egx-implementer` (sonnet).
+- **Remaining blockers.** No staged history is eligible, because no acceptable corporate-action event source exists.
+  The next step needs an owner choice between:
+  - a Yahoo capture whose identity and quality resolve (Yahoo calls these stocks MUTUALFUND);
+  - a separately reviewed event source, such as issuer or EGX notices.
+
+  Admission is unchanged. The COMI/INFI loader histories (v4) are not imported, and no strategy evaluation has
+  started.
+
 **Corporate-action evidence intake (2026-10-18, documentation only):** `docs/research/corporate_action_evidence_intake_2026-10-18.md`.
 - **Accepted, with limits:**
   - the two ARAB EGX vintages: 706 rows each, 698 identical shared keys, 8 unique to each;

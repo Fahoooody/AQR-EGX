@@ -211,8 +211,25 @@ def build_panel(spec: dict[str, Any], *, demo_store: Any = None, staging_store: 
         isins = spec.get("isins") or []
         if not isinstance(isins, list) or not isins or len(isins) > 50:
             raise ValueError("a staged panel needs 1-50 ISINs")
-        return P.staged_panel(staging_store, [str(x) for x in isins], now=now or utcnow())
+        isins = [str(x) for x in isins]
+        pins = spec.get("series_ids")
+        if pins is not None and (not isinstance(pins, dict) or len(pins) > 50 or set(pins) - set(isins) or
+                                 not all(isinstance(v, str) for v in pins.values())):
+            raise ValueError("series_ids must map requested ISINs (at most 50) to series id strings")
+        return P.staged_panel(staging_store, isins, now=now or utcnow(), series_ids=pins)
     raise ValueError(f"unknown panel kind {kind!r}")
+
+
+def replay_panel_spec(record: Any) -> dict[str, Any]:
+    """The panel spec that re-runs a saved staged experiment on exactly the series it recorded (its actual inputs).
+
+    The series are pinned, but masks and issues are rebuilt from the store as it is NOW. The replay reproduces the same
+    digest and experiment id only on an unchanged store; a later capture of the ISIN (for example one reporting a split)
+    can add a mask and so yields a different, visibly recorded digest and experiment id, never a silent identical one."""
+    prov = (getattr(record, "panel", None) or {}).get("provenance") or {}
+    if prov.get("selection_policy") != P.STAGED_SELECTION:
+        raise ValueError("only an experiment on a staged panel recorded under staged-selection/1 can be replayed")
+    return {"kind": "staged", "isins": list(record.panel["securities"]), "series_ids": dict(prov["series_ids"])}
 
 
 def run_experiment(qhome: QuantHome, engine: str, *, panel_spec: dict[str, Any], params: dict[str, Any],
