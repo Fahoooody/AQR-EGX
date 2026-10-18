@@ -81,18 +81,28 @@ beforeEach(() => { for (const m of Object.values(mocks)) m.mockReset(); });
 afterEach(cleanup);
 
 describe("candidate histories panel", () => {
-  it("renders the stored values for each history", async () => {
+  it("renders one readiness row per copy, with both statuses as words and a blocker count", async () => {
     mocks.candidates.mockResolvedValue(LIST());
     mount();
-    const table = await screen.findByRole("table", { name: "Candidate histories" });
+    const table = await screen.findByRole("table", { name: "Data readiness by security" });
+    expect(Array.from(table.querySelectorAll("thead th")).map((x) => x.textContent)).toEqual(
+      ["Security", "Covered", "Sessions", "Fields", "Basis", "Close-only research", "Recommendation"]);
     const [comi, infi] = Array.from(table.querySelectorAll("tbody tr"));
     const c = Array.from(comi!.querySelectorAll("td")).map((x) => x.textContent);
-    expect(c).toEqual(["COMI.CA", "EGS60121C018", "Current", "4 Jan 2026 to 13 Jan 2026", "8", "close, volume", "Not checked",
-      "IDENTICAL x2", "NOT SUITABLE", "0"]);
+    expect(c[0]).toContain("COMI.CA");
+    expect(c[0]).toContain("EGS60121C018");
+    expect(c[0]).toContain("Current");                              // the copy chip sits with the identity now
+    expect(c[1]).toContain("4 Jan 2026 – 13 Jan 2026");
+    expect(c[2]).toBe("8");                                         // sessions: their own right-aligned number column
+    expect(c[3]).toContain("close, volume");
+    expect(c[3]).toContain("no open/high/low");
+    expect(c[4]).toBe("UNKNOWN");
+    expect(c[5]).toContain("Not allowed");
+    expect(c[5]).toContain("1 blocker");
+    expect(c[6]).toContain("Blocked");
     const i = Array.from(infi!.querySelectorAll("td")).map((x) => x.textContent);
-    expect(i[6]).toBe("Verified by this application");
-    expect(i[7]).toBe("None");
-    expect(i[9]).toBe("1");                                       // the open BLOCKING issue
+    expect(i[0]).toContain("EGS01041C010");
+    expect(i[5]).toContain("1 blocker");                          // the open BLOCKING issue reaches research too
     expect(screen.getAllByText(/RESEARCH_ONLY/).length).toBeGreaterThan(0);
   });
 
@@ -167,7 +177,7 @@ describe("candidate histories panel", () => {
     mocks.candidateAction.mockResolvedValue({ meta: META, data: { ok: true, message: "Raw check: 2 checked, 2 VERIFIED",
       effect: "RESEARCH_ONLY: nothing else is fed.", summary: {} } });
     mount();
-    await screen.findByRole("table", { name: "Candidate histories" });
+    await screen.findByRole("table", { name: "Data readiness by security" });
     fireEvent.click(screen.getByRole("button", { name: "Verify raw evidence" }));
     expect(mocks.candidateAction).not.toHaveBeenCalled();         // nothing is sent before the confirm step
     fireEvent.click(screen.getByRole("button", { name: "Confirm raw check" }));
@@ -182,7 +192,7 @@ describe("candidate histories panel", () => {
     mocks.candidateAction.mockResolvedValue({ meta: META, data: { ok: false,
       message: "Refused (nothing written): MANIFEST_DIGEST_MISMATCH: manifest sha256 abc is not the pinned def", effect: "", summary: null } });
     mount();
-    await screen.findByRole("table", { name: "Candidate histories" });
+    await screen.findByRole("table", { name: "Data readiness by security" });
     fireEvent.click(screen.getByRole("button", { name: "Import candidate histories" }));
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(mocks.candidateAction).not.toHaveBeenCalled();

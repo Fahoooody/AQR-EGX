@@ -1,21 +1,27 @@
-// Price-candidate histories (the frozen v4 package, research only): lineage, the application's own raw check,
-// cross-source reconciliation, return masks and the per-use decisions. A history is drawn as reported closes only
-// (no open, high, low or candles). Returns come only from the server's isolated diagnostic and are withheld, with their
+// Price-candidate histories (the frozen v4 package, research only), shown as a data-readiness view: what the data is,
+// what it may be used for now, what blocks the other uses, what evidence would clear each blocker, and where it came from.
+// Lineage, the application's own raw check, cross-source reconciliation, return masks and the per-use decisions stay
+// available, as the technical detail behind an expandable provenance block. A history is drawn as reported closes only (no
+// open, high, low or candles). Returns come only from the server's isolated diagnostic and are withheld, with their
 // reasons, when masked or refused. The three actions run the owner's CLI steps on the separate review home, each behind a
 // confirm step. There is no control for any other use: nothing here feeds a report, a recommendation, a portfolio value,
-// an order or a backtest.
+// an order or a backtest, and no status is inferred from prices being present.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { z } from "zod";
 import { api, ApiError } from "../../api";
 import { DatedLine } from "../../charts";
-import { day, stamp, UNAVAILABLE } from "../../lib";
+import { day } from "../../lib";
 import type * as S from "../../schemas";
-import { Icon } from "../../ui";
 import { useTerm } from "../context";
 import { Chip, type Col, DTable, MetaChip, Pane, TEmpty, TError, TLoading } from "../kit";
+import {
+  FILTERS, blockersFor, closeOnlyStatus, fieldState, filterHistories, ohlcLabel, recommendationStatus, type FilterId,
+  type History,
+} from "../readiness";
+import { BlockingChip, ProvenanceDetails, ReadinessAnswers, ReadinessCards, ReadinessOverview, StatusTag, useNarrow } from "./readiness";
+import "../readiness.css";
 
-type History = z.infer<typeof S.CandidateHistory>;
 type Clarification = z.infer<typeof S.CandidateList>["provenance_clarifications"][number];
 type Action = S.CandidateActionBody["action"];
 type Outcome = { ok: boolean; message: string; effect: string } | null;
@@ -39,25 +45,10 @@ function words(s: string): string {
   return s.replace(/_/g, " ");
 }
 
-function rawStatus(h: History): string {
-  if (h.raw_verified_by_application) return "Verified by this application";
-  return h.raw_verification ? words(h.raw_verification.status) : "Not checked";
-}
-
-function reconSummary(h: History): string {
-  if (!h.reconciliation.length) return "None";
-  const n: Record<string, number> = {};
-  for (const r of h.reconciliation) n[r.status] = (n[r.status] ?? 0) + 1;
-  return Object.entries(n).map(([k, v]) => `${k} x${v}`).join(", ");
-}
-
-const blocking = (h: History) => h.issues.filter((i) => i.severity === "BLOCKING").length;
-
 function OutcomeNote({ r }: { r: Outcome }) {
   if (!r) return null;
   return (
     <div className={`note ${r.ok ? "good" : "bad"}`} role={r.ok ? "status" : "alert"} style={{ marginTop: 6 }}>
-      <Icon name={r.ok ? "check" : "block"} size={14} />
       <div>
         <div>{r.message}</div>
         {r.effect ? <div className="dim">{r.effect}</div> : null}
@@ -139,12 +130,19 @@ function Returns({ d }: { d: z.infer<typeof S.CandidateDetail> }) {
       <p className="dim small">
         <Chip kind="warn">ISOLATED_DIAGNOSTIC</Chip> {r.label}. {r.masked} of {r.returns.length} returns withheld. {r.mask_policy}.
       </p>
-      <DTable label="Close-to-close returns" cols={cols} rows={[...r.returns].reverse()} rowKey={(x) => x.end} maxHeight={220} />
+      <details>
+        <summary>Close-to-close return windows ({r.returns.length}, {r.masked} withheld)</summary>
+        <div className="inner">
+          <DTable label="Close-to-close returns" cols={cols} rows={[...r.returns].reverse()} rowKey={(x) => x.end} maxHeight={220} />
+        </div>
+      </details>
     </>
   );
 }
 
-function Detail({ id, clar }: { id: string; clar: Clarification[] }) {
+function Detail({ id, clar, pkg, onBack }: {
+  id: string; clar: Clarification[]; pkg: { version: string; manifest: string }; onBack: () => void;
+}) {
   const { theme } = useTerm();
   const q = useQuery({ queryKey: ["candidate", id], queryFn: () => api.candidate(id), retry: false });
   const pts = useMemo(() => (q.data?.data.points ?? []).map((p) => ({ date: p.session, value: p.close })), [q.data]);
@@ -155,97 +153,144 @@ function Detail({ id, clar }: { id: string; clar: Clarification[] }) {
   const useCols: Col<(typeof d.uses)[number]>[] = [
     { key: "u", label: "Use", render: (u) => words(u.use) },
     { key: "p", label: "Package", render: (u) => u.package_decision },
-    { key: "a", label: "This application", render: (u) => (u.application_decision ? words(u.application_decision) : UNAVAILABLE) },
+    { key: "a", label: "This application", render: (u) => (u.application_decision ? words(u.application_decision) : "Not recorded") },
     { key: "r", label: "Reasons", cls: "wrap", render: (u) => u.reasons.join("; ") },
   ];
-  const lineage: Col<History["reconciliation"][number]>[] = [
-    { key: "p", label: "Other copy", cls: "dim", render: (r) => r.peer_series_id },
-    { key: "s", label: "Result", render: (r) => r.status },
-    { key: "o", label: "Shared sessions", num: true, render: (r) => r.overlap },
-    { key: "e", label: "Equal", num: true, render: (r) => r.equal },
-    { key: "d", label: "Differences", num: true, render: (r) => r.differences },
-    { key: "l", label: "Lineage", cls: "wrap", render: (r) => r.lineage },
-  ];
   return (
-    <div className="stack" style={{ gap: 8 }} role="region" aria-label={`${h.symbol} candidate history`}>
-      <h4>{h.symbol} <Chip kind="warn">RESEARCH_ONLY</Chip> <Chip kind="warn">Price basis {h.price_basis}</Chip></h4>
-      <p><strong>{d.chart_label}</strong></p>
+    <div className="stack" style={{ gap: 8 }} role="region" aria-label={`${h.symbol} data readiness`}>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
+        <h4 style={{ margin: 0 }}>{h.symbol} <span className="dim">· ISIN {h.isin ?? "not recorded"}</span></h4>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+          <button type="button" className="btn rd-back" onClick={onBack}>Back to the list</button>
+          <Chip kind="warn">RESEARCH_ONLY</Chip>
+          <Chip kind={h.current ? "stage" : "plain"}>{h.current ? "Current copy" : "Superseded copy"}</Chip>
+          <BlockingChip h={h} />
+        </div>
+      </div>
+      <ReadinessAnswers h={h} />
+
+      <h4>Reported closes</h4>
+      <p className="small"><strong>{d.chart_label}</strong></p>
       <div style={{ height: 240 }}>
         <DatedLine points={pts} theme={theme} label={d.chart_label} valueLabel={`Reported close (${h.currency ?? "currency unknown"})`}
           height="100%" table={false} />
       </div>
       <h4>Volume</h4>
       <p className="dim small">{h.null_volume} sessions with no reported volume (missing), {h.zero_volume} with zero shares. Missing is not zero.</p>
-      <Volume rows={d.volume} />
+      <details>
+        <summary>Volume by session ({d.volume.length} stored)</summary>
+        <div className="inner"><Volume rows={d.volume} /></div>
+      </details>
       <h4>Returns</h4>
       <Returns d={d} />
-      <h4>Uses</h4>
-      <DTable label="Decision by use" cols={useCols} rows={d.uses} rowKey={(u) => u.use} />
-      <p className="foot">Recommendations, portfolio values, orders and backtests are not available from these histories. The
-        package's permission is not an admission.</p>
-      <h4>Lineage</h4>
-      <DTable label="Cross-source reconciliation" cols={lineage} rows={h.reconciliation} rowKey={(r) => r.peer_series_id}
-        empty="No cross-source reconciliation is recorded yet." />
-      <h4>Verification</h4>
-      <dl className="kv-t">
-        <dt>Raw check</dt><dd>{rawStatus(h)}</dd>
-        <dt>Evidence</dt><dd>{h.raw_verification?.evidence ?? "None materialised"}</dd>
-        <dt>Verification id</dt><dd className="dim">{h.raw_verification?.verification_id ?? UNAVAILABLE}</dd>
-        <dt>Capture</dt><dd className="dim">{h.capture_id ?? UNAVAILABLE}</dd>
-        <dt>Known at</dt><dd>{h.known_at ? stamp(h.known_at) : UNAVAILABLE} (capture time, not each session date)</dd>
-        {h.derived_from ? <><dt>Verified copy of</dt><dd className="dim">{h.derived_from}</dd></> : null}
-        <dt>Return masks required</dt><dd>{h.required_return_masks.length ? h.required_return_masks.map(day).join(", ") : "None"}</dd>
-      </dl>
-      {h.issues.length ? (
-        <>
-          <h4>Open issues</h4>
-          <ul className="points">{h.issues.map((i, n) => <li key={n}>{i.severity}: {i.kind} - {i.detail}</li>)}</ul>
-        </>
-      ) : null}
-      <h4>Provenance</h4>
-      {clar.length ? (
-        <ul className="points">{clar.map((c, n) => <li key={n}>{c.statement}</li>)}</ul>
-      ) : <p className="dim">No provenance clarification is recorded for this package.</p>}
+
+      <details>
+        <summary>Every use, as recorded (the package's file next to this application's decision)</summary>
+        <div className="inner">
+          <DTable label="Decision by use" cols={useCols} rows={d.uses} rowKey={(u) => u.use} />
+          <p className="foot">The package's own permission file is not an admission. Recommendations, portfolio values, orders
+            and backtests are not available from these histories.</p>
+        </div>
+      </details>
+
+      <ProvenanceDetails h={h} clarifications={clar} packageVersion={pkg.version} manifestSha256={pkg.manifest} />
     </div>
   );
 }
 
 export function CandidatesPanel() {
   const { staging } = useTerm();
+  const narrow = useNarrow();
   const [sel, setSel] = useState<string | undefined>();
+  const [text, setText] = useState("");
+  const [filter, setFilter] = useState<FilterId>("all");
+  const listTop = useRef<HTMLDivElement>(null);
+  const detailWrap = useRef<HTMLDivElement>(null);
+  const [picks, setPicks] = useState(0);
+  const scrolled = useRef(0);
   const q = useQuery({ queryKey: ["candidates"], queryFn: api.candidates, enabled: staging, retry: false });
+  // Selecting a history must make its answers reachable: on a narrow screen the detail starts below the whole card list,
+  // so the pick itself brings it into view. A counter schedules this, not the selected id — picking the same history
+  // again after "Back to the list" has to scroll again. Nothing else runs on a pick: the query key is unchanged, so the
+  // cached detail is reused, and no write is triggered.
+  useEffect(() => {
+    if (picks === scrolled.current) return;
+    scrolled.current = picks;
+    const el = detailWrap.current;
+    if (el && typeof el.scrollIntoView === "function") el.scrollIntoView({ block: narrow ? "start" : "nearest" });
+  }, [picks, narrow]);
+  const pick = (id: string) => { setSel(id); setPicks((n) => n + 1); };
+  const backToList = () => {
+    const el = listTop.current;
+    if (el && typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "start" });
+  };
   if (!staging) {
     return <TEmpty title="Not shown in demo mode: candidate histories">They are real research-only data from a separate
       review home. Start the real interface with --staging-home to see them.</TEmpty>;
   }
-  if (q.isLoading) return <TLoading what="Loading candidate histories" />;
+  if (q.isLoading) return <TLoading what="Loading data readiness" />;
   if (notFound(q.error)) return <TEmpty title="No staged data configured">{q.error instanceof Error ? q.error.message : ""}</TEmpty>;
   if (q.error || !q.data) return <TError error={q.error} />;
   const d = q.data.data;
+  const rows = filterHistories(d.histories, text, filter);
   const cols: Col<History>[] = [
-    { key: "s", label: "Symbol", cls: "tk", render: (h) => h.symbol },
-    { key: "i", label: "ISIN", cls: "dim", render: (h) => h.isin ?? UNAVAILABLE },
-    { key: "c", label: "Copy", render: (h) => <Chip kind={h.current ? "stage" : "plain"}>{h.current ? "Current" : "Superseded"}</Chip> },
-    { key: "p", label: "Sessions", render: (h) => `${day(h.first_session)} to ${day(h.last_session)}` },
-    { key: "r", label: "Rows", num: true, render: (h) => h.rows },
-    { key: "f", label: "Fields", render: (h) => h.fields.join(", ") },
-    { key: "v", label: "Raw check", render: (h) => rawStatus(h) },
-    { key: "x", label: "Reconciliation", render: (h) => reconSummary(h) },
-    { key: "u", label: "Close-only research", render: (h) => {
-      const v = h.application_use.research_close_only;
-      return v ? <Chip kind={v === "NOT_SUITABLE" ? "bad" : "stage"}>{words(v)}</Chip> : UNAVAILABLE;
+    { key: "s", label: "Security", cls: "tk", render: (h) => (
+      <><strong>{h.symbol}</strong>{" "}
+        <Chip kind={h.current ? "stage" : "plain"}>{h.current ? "Current" : "Superseded"}</Chip>
+        <span className="rd-code" style={{ display: "block" }}>{h.isin ?? "ISIN not recorded"}</span></>
+    ) },
+    { key: "v", label: "Covered", render: (h) => <>{day(h.first_session)} – {day(h.last_session)}</> },
+    { key: "n", label: "Sessions", num: true, render: (h) => h.rows },
+    { key: "f", label: "Fields", render: (h) => (
+      <>{h.fields.length ? h.fields.join(", ") : "None recorded"}
+        <span className="rd-code" style={{ display: "block" }}>{ohlcLabel(fieldState(h))}</span></>
+    ) },
+    { key: "b", label: "Basis", render: (h) => <Chip kind="warn">{h.price_basis || "not recorded"}</Chip> },
+    { key: "r", label: "Close-only research", render: (h) => {
+      const s = closeOnlyStatus(h);
+      const n = blockersFor(h, "research_close_only").length;
+      return (<><StatusTag s={s} />{n ? <span className="rd-code" style={{ display: "block" }}>{n} {n === 1 ? "blocker" : "blockers"}</span> : null}</>);
     } },
-    { key: "b", label: "Blocking issues", num: true, render: (h) => blocking(h) },
+    { key: "a", label: "Recommendation", render: (h) => {
+      const s = recommendationStatus(h);
+      const n = blockersFor(h, "recommendation").length;
+      return (<><StatusTag s={s} />{n ? <span className="rd-code" style={{ display: "block" }}>{n} {n === 1 ? "blocker" : "blockers"}</span> : null}</>);
+    } },
   ];
+  const pkg = { version: d.package_version, manifest: d.manifest_sha256 };
   return (
-    <Pane label="Candidate histories" ctx={<><MetaChip meta={q.data.meta} /><Chip kind="warn">RESEARCH_ONLY</Chip>
-      <Chip kind="warn">Price basis UNKNOWN</Chip><span>{d.package_version}</span></>}>
+    <Pane label="Data readiness of the staged candidate histories"
+      ctx={<><MetaChip meta={q.data.meta} /><Chip kind="warn">RESEARCH_ONLY</Chip><Chip kind="warn">Price basis UNKNOWN</Chip>
+        <span>{d.package_version}</span></>}>
       {d.imported ? (
         <>
-          <DTable label="Candidate histories" cols={cols} rows={d.histories} rowKey={(h) => h.series_id} selected={sel}
-            onRow={(h) => setSel(h.series_id)} />
+          <ReadinessOverview histories={d.histories} />
+          <div className="t-filter rd-filter" ref={listTop}>
+            <label className="rd-lbl" htmlFor="rd-find">Find</label>
+            <input id="rd-find" type="search" value={text} onChange={(e) => setText(e.target.value)}
+              placeholder="symbol, ISIN or capture id" autoComplete="off" />
+            <label className="rd-lbl" htmlFor="rd-show">Show</label>
+            <select id="rd-show" value={filter} onChange={(e) => setFilter(e.target.value as FilterId)}>
+              {FILTERS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+            </select>
+          </div>
+          {narrow ? (
+            <ReadinessCards rows={rows} selected={sel} onPick={pick}
+              empty={d.histories.length ? "No history matches this search and filter." : "No histories are staged."} />
+          ) : (
+            <DTable label="Data readiness by security" cols={cols} rows={rows} rowKey={(h) => h.series_id} selected={sel}
+              onRow={(h) => pick(h.series_id)}
+              empty={d.histories.length ? "No history matches this search and filter." : "No histories are staged."} />
+          )}
+          {rows.length !== d.histories.length ? (
+            <p className="rd-none">{rows.length} of {d.histories.length} histories shown.</p>
+          ) : null}
           <Actions />
-          {sel ? <Detail id={sel} clar={d.provenance_clarifications} /> : <p className="dim">Select a history to see its closes, volume, masks, uses and lineage.</p>}
+          <div ref={detailWrap}>
+            {sel ? <Detail id={sel} clar={d.provenance_clarifications} pkg={pkg} onBack={backToList} />
+              : <p className="dim">Select a security to see what its data supports, what blocks the rest, and where the
+                information came from.</p>}
+          </div>
         </>
       ) : (
         <>

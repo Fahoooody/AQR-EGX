@@ -46,7 +46,7 @@ export const PANELS: Record<string, PanelDef> = {
   collector: { title: "Collector runs", ws: "data", comp: CollectorPanel, hint: "The research collector's recorded runs (read only)" },
   health: { title: "Health", ws: "data", comp: HealthPanel, hint: "Ledger chain, backups, research memory and model use" },
   staged: { title: "Staged histories", ws: "data", comp: StagedListPanel, hint: "Research-only historical reported closes (real mode)" },
-  candidates: { title: "Candidate histories", ws: "data", comp: CandidatesPanel, hint: "Price-candidate v4 histories: lineage, raw check, reconciliation, masks (research only)" },
+  candidates: { title: "Candidate histories", ws: "data", comp: CandidatesPanel, hint: "Data readiness of the price-candidate v4 histories: what each may be used for, what blocks the rest, and where it came from (research only)" },
   eligibility: { title: "Eligibility by use", ws: "data", comp: EligibilityPanel, hint: "What staged data may and may not be used for" },
   bridge: { title: "Collector bridge", ws: "data", comp: BridgePanel, hint: "Offline collector-to-expansion bridge status (real mode)" },
 };
