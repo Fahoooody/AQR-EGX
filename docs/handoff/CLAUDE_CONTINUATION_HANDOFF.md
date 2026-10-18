@@ -146,6 +146,13 @@ only under the corrected calendar. The collector fingerprint is unchanged, and n
 - Record: `docs/evidence/research_home_v12_2026-10-18/README.md`.
 - The v4 price-candidate series were not imported into v12.
 
+**DR-013 PROPOSED (2026-10-18): corporate-action events from issuer and EGX notices.**
+- **What it proposes:** owner-captured notices (OWNER_CAPTURE, `VERIFIED_OWNER_CAPTURE`, research only) as a candidate
+  type in `event-source/2`.
+- **Draft only.** Nothing is implemented. The owner must decide hosts, the effective-session rule, research use and
+  which stocks go first.
+- `docs/decisions/DR-013-notice-corporate-action-events.md`.
+
 **Deterministic, recorded staged-research inputs (2026-10-18, owner-approved milestone).**
 - **Owner's decision:** "quarantined captures must not supply corporate-action events used to establish research
   eligibility... Missing acceptable evidence must produce an unresolved result".
