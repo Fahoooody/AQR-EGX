@@ -4,7 +4,30 @@ This describes the state **now**. The 2026-10-05 handover (decisions, sources, c
 unchanged as a separate record in `docs/handoff/history/CLAUDE_CONTINUATION_HANDOFF_2026-10-05.md`, with the interrupted-work
 note `docs/handoff/history/WIP_2026-10-06.md`. Where they disagree with this file, this file wins.
 
-## 0-. LATEST 2026-10-18 (late night): data-readiness UI integrated as `9318629` (frontend only; NOT deployed)
+## 0+. DEPLOYED 2026-10-19: local website serves the readiness UI (`9318629`) at http://127.0.0.1:8765/
+- **Deployed:** the frontend of `9318629` (evidence and handoff in `4b4d6ad`). Bundle `assets/index-DM-tknDE.js` (sha256
+  `7dcbef87…a847b513`), `index-CVAronKq.css` and `index.html` (`1223a11e…`). Served equals the build.
+- **Launch:** the configuration of section 0 is unchanged: REAL, home v14, staging v11, bridge `collector_bridge_v1`, the
+  collector root, `--no-browser`, port 8765. Launcher PID 55172, detached and minimised.
+- **Rollback:** `%LOCALAPPDATA%\Tempqr_dist_rollback_26b5c95_20261019000338`. Copy it over `web/dist`.
+- **Live checks (desktop Simple inline and mobile Terminal):**
+  - The two decisions are separate.
+  - The unresolved wording is not shown as a contradiction.
+  - UNKNOWN basis is a separate field.
+  - Keyboard selection works.
+  - Picking the same candidate again scrolls (mobile, `block:start`).
+  - Loading states show.
+  - Cash entry is available and was not submitted.
+  - No console errors; GET only.
+  - Unknown codes, a CONTRADICTED outcome and the error state are covered by tests only, because the live data lacks them.
+- **New limitations:**
+  - In the Simple-view inline mount, the terminal tokens (`--t-focus`, `--t-accent`) are undefined, so there is no row focus
+    ring and no coloured answer rule.
+  - The "Not decided on this copy" answer repeats one explanation three times.
+  - On wide screens, a pick lands near the detail's bottom (`nearest`).
+- **Detail:** `docs/evidence/ui_2026-10-18/deployment_20261019_readiness.md`.
+
+## 0-. 2026-10-18 (late night): data-readiness UI integrated as `9318629` (deployed 2026-10-19, see 0+)
 - **What:** the DeepSeek data-readiness UI with Qwen's polish and R1/R2 repairs, reconciled onto `9952934`, in 13 `web/`
   files. Candidate histories now gives readiness answers. Readiness answers are presented as two separate answers,
   research suitability and recommendation admission, with blockers, provenance and an UNKNOWN basis kept apart.
