@@ -1,32 +1,50 @@
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
-import type { PageProps } from "../App";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { DEMO_DATE_NOTE, defaultEntryDate } from "../dates";
 import { CashForm, CorrectionForm, RECOVERY_NOTE, TradeForm } from "../entryForms";
 import { DatedLine } from "../charts";
-import { day, FUNDING_LABEL, money, num, qty, UNAVAILABLE } from "../lib";
+import { day, FUNDING_LABEL, money, num, qty, UNAVAILABLE, type UrlState } from "../lib";
+import type { TReportRef } from "../schemas";
 import { type Column, ContextLine, Empty, ErrorBox, Loading, Note, PriceStatus, Section, Table, Tile } from "../ui";
 import { SimplePageNav } from "../simple/SimplePageNav";
 
 type FormKind = "trade" | "cash" | "correction";
 
-export function PortfolioPage({ rid, report, theme, mode, go }: PageProps) {
-  const pf = useQuery({ queryKey: ["portfolio", rid], queryFn: () => api.portfolio(rid) });
-  const secs = useQuery({ queryKey: ["securities", rid], queryFn: () => api.securities(rid) });
+export interface PortfolioPageProps {
+  rid?: string;
+  report?: TReportRef;
+  url: UrlState;
+  go: (patch: Partial<UrlState>, push?: boolean) => void;
+  theme: string;
+  mode: "demo" | "real";
+}
+
+export function PortfolioPage({ rid, report, theme, mode, go }: PortfolioPageProps) {
+  const pf = useQuery({ queryKey: ["portfolio", rid], queryFn: () => api.portfolio(rid!), enabled: !!rid });
+  const secs = useQuery({ queryKey: ["securities", rid], queryFn: () => api.securities(rid!), enabled: !!rid });
   const ledger = useQuery({ queryKey: ["ledger"], queryFn: api.ledger });
   const equity = useQuery({ queryKey: ["equity"], queryFn: api.equity });
   const profiles = useQuery({ queryKey: ["profiles", rid], queryFn: () => api.riskProfiles(rid) });
-  const [tab, setTab] = useState<FormKind>("trade");
+  const [tab, setTab] = useState<FormKind>(() => (rid ? "trade" : "cash"));
+  useEffect(() => {
+    if (!rid) setTab("cash");
+  }, [rid]);
   const [typeFilter, setTypeFilter] = useState("");
-  const options = useMemo(() => (secs.data?.data.securities ?? []).map((c) => ({ id: c.security_id, label: `${c.ticker} · ${c.display_name}` })), [secs.data]);
+  const loaded = useMemo(
+    () => secs.data?.data.securities.map((c) => ({ id: c.security_id, label: `${c.ticker} · ${c.display_name}` })) ?? null,
+    [secs.data],
+  );
+  const [kept, setKept] = useState<typeof loaded>(null);
+  useEffect(() => { if (loaded) setKept(loaded); }, [loaded]);
+  const options = loaded ?? kept;
+  const secList = options ?? [];
   const eqPoints = useMemo(() => (equity.data?.data ?? []).map((p) => ({ date: p.session, value: p.equity })), [equity.data]);
-  if (pf.isLoading) return <Loading what="Loading the portfolio" />;
-  if (pf.error || !pf.data) return <ErrorBox error={pf.error} />;
-  const d = pf.data.data;
+  if (rid && pf.isLoading) return <Loading what="Loading the portfolio" />;
+  const d = pf.data?.data;
   // New entries start on today's date in Cairo (real) or the demo report's session (demo), never on a past report's date.
-  const today = () => defaultEntryDate(mode, report.as_of_session);
-  const dateNote = mode === "demo" ? DEMO_DATE_NOTE : undefined;
+  const today = () => defaultEntryDate(mode, report?.as_of_session);
+  const dateNote = mode === "demo" && report?.as_of_session ? DEMO_DATE_NOTE : undefined;
   const allRows = ledger.data?.data.rows ?? [];
   const rows = allRows.filter((r) => !typeFilter || r.type === typeFilter);
   type LRow = (typeof allRows)[number];
@@ -42,41 +60,61 @@ export function PortfolioPage({ rid, report, theme, mode, go }: PageProps) {
     <div className="stack">
       <header>
         <h1>Portfolio</h1>
-        <p className="muted" style={{ margin: 0 }}>Your holdings and cash as recorded in the report for <strong>{day(report.as_of_session)}</strong>.</p>
-        <ContextLine meta={pf.data.meta} />
+        <p className="muted" style={{ margin: 0 }}>
+          {report
+            ? <>Your holdings and cash as recorded in the report for <strong>{day(report.as_of_session)}</strong>.</>
+            : "Your live recorded ledger, cash entry and risk profiles. Report-based holdings and suggestions appear after a daily report is issued."}
+        </p>
+        {pf.data ? <ContextLine meta={pf.data.meta} /> : ledger.data ? <ContextLine meta={ledger.data.meta} /> : null}
       </header>
       <SimplePageNav links={[["pf-hold", "Holdings"], ["pf-prop", "Suggestions"], ["pf-forms", "Record a transaction"], ["pf-hist", "History"]]} />
       <Note tone="info" icon="wallet">
         EGX Quant Lab never places orders. You buy and sell at your broker, then record what happened here so these figures
-        stay right. {d.entries_note}
+        stay right. {d?.entries_note ?? "Your recorded cash and ledger entries are stored immediately in your local records."}
       </Note>
-      <div className="tiles">
-        <Tile label="Total value" value={money(d.book.equity)} help="Cash plus holdings at the report's prices." />
-        <Tile label="Available cash" value={money(d.book.available_cash)} help="Settled cash not reserved for pending trades." />
-        <Tile label="Holdings value" value={money(d.book.holdings_value)} />
-        <Tile label="Settled cash" value={money(d.book.cash_settled)} />
-        <Tile label="Waiting to settle" value={money(d.book.pending_net)} help="Trades recorded but not yet settled." />
-        <Tile label="Dividends due" value={money(d.book.receivables)} help="Announced but not yet received." />
-        <Tile label="Realised gains or losses" value={money(d.book.realized_pnl)} help="From completed sales." />
-        <Tile label="Fees paid" value={money(d.book.fees_total)} help="Fees you recorded." />
-      </div>
-      {d.book.warnings.map((w, i) => <Note key={i} tone="warn">{w}</Note>)}
+      {rid && pf.error ? <ErrorBox error={pf.error} /> : null}
+      {d ? (
+        <>
+          <div className="tiles">
+            <Tile label="Total value" value={money(d.book.equity)} help="Cash plus holdings at the report's prices." />
+            <Tile label="Available cash" value={money(d.book.available_cash)} help="Settled cash not reserved for pending trades." />
+            <Tile label="Holdings value" value={money(d.book.holdings_value)} />
+            <Tile label="Settled cash" value={money(d.book.cash_settled)} />
+            <Tile label="Waiting to settle" value={money(d.book.pending_net)} help="Trades recorded but not yet settled." />
+            <Tile label="Dividends due" value={money(d.book.receivables)} help="Announced but not yet received." />
+            <Tile label="Realised gains or losses" value={money(d.book.realized_pnl)} help="From completed sales." />
+            <Tile label="Fees paid" value={money(d.book.fees_total)} help="Fees you recorded." />
+          </div>
+          {d.book.warnings.map((w, i) => <Note key={i} tone="warn">{w}</Note>)}
+        </>
+      ) : null}
 
       <Section title="Holdings" id="pf-hold">
-        {d.positions.length ? <p className="tiny" style={{ margin: 0 }}>Select a holding to see its prices, risks and recommendation.</p> : null}
-        {!d.positions.length ? <Empty title="No holdings recorded" icon="wallet">Record a purchase below. It appears here after the next daily report.</Empty> : (
-          <Table rowKey={(p) => p.security_id} rows={d.positions} onRow={(p) => go({ view: "stock", stock: p.security_id }, true)} columns={[
-            { key: "t", label: "Security", render: (p) => <><strong>{p.ticker}</strong> · {p.display_name}</> },
-            { key: "s", label: "Shares", num: true, render: (p) => qty(p.shares) },
-            { key: "p", label: "Last price (EGP)", num: true, render: (p) => (p.last_price === null ? UNAVAILABLE : num(p.last_price)) },
-            { key: "d", label: "Price date", render: (p) => day(p.price_session), hidePhone: true },
-            { key: "st", label: "Price status", render: (p) => <PriceStatus status={p.price_status} /> },
-          ]} />
+        {!rid ? (
+          <Empty title="No daily report yet" icon="wallet">
+            Holdings valuations, available-cash totals and suggested changes are report snapshots (<code>REPORT_SNAPSHOT</code>) from an
+            issued daily report. Your live recorded transactions, cash entry, value history and risk profiles below work without a daily report.
+          </Empty>
+        ) : !d ? null : (
+          <>
+            {d.positions.length ? <p className="tiny" style={{ margin: 0 }}>Select a holding to see its prices, risks and recommendation.</p> : null}
+            {!d.positions.length ? <Empty title="No holdings recorded" icon="wallet">Record a purchase below. It appears here after the next daily report.</Empty> : (
+              <Table rowKey={(p) => p.security_id} rows={d.positions} onRow={(p) => go({ view: "stock", stock: p.security_id }, true)} columns={[
+                { key: "t", label: "Security", render: (p) => <><strong>{p.ticker}</strong> · {p.display_name}</> },
+                { key: "s", label: "Shares", num: true, render: (p) => qty(p.shares) },
+                { key: "p", label: "Last price (EGP)", num: true, render: (p) => (p.last_price === null ? UNAVAILABLE : num(p.last_price)) },
+                { key: "d", label: "Price date", render: (p) => day(p.price_session), hidePhone: true },
+                { key: "st", label: "Price status", render: (p) => <PriceStatus status={p.price_status} /> },
+              ]} />
+            )}
+          </>
         )}
       </Section>
 
       <Section title="Suggested changes" id="pf-prop">
-        {!d.proposal.length ? <p className="muted small">No suggested changes in this report.</p> : (
+        {!rid ? (
+          <p className="muted small">Suggested changes come from an issued daily report.</p>
+        ) : !d ? null : !d.proposal.length ? <p className="muted small">No suggested changes in this report.</p> : (
           <>
             <Note tone="order"><strong>Suggestions only, not executed.</strong> They follow the risk profile's limits. You decide, and you place any order yourself at your broker.</Note>
             <Table rowKey={(p) => p.security_id} rows={d.proposal} columns={[
@@ -106,11 +144,17 @@ export function PortfolioPage({ rid, report, theme, mode, go }: PageProps) {
             ))}
           </div>
           {/* All three stay mounted (the inactive ones hidden): a half-filled form, or a submission whose outcome is
-              unknown with its id and frozen values, must not be lost by looking at another form. */}
-          <div hidden={tab !== "trade"}><TradeForm secs={options} today={today} dateNote={dateNote} /></div>
-          <div hidden={tab !== "cash"}><CashForm secs={options} today={today} dateNote={dateNote} /></div>
+              unknown with its id and frozen values, must not be lost by looking at another form. Cash entry never waits on report securities. */}
+          <div hidden={tab !== "trade"}>
+            {rid && !options ? (
+              secs.isLoading ? <Loading what="Loading the report's securities" /> : <ErrorBox error={secs.error} />
+            ) : (
+              <TradeForm secs={secList} today={today} dateNote={dateNote} />
+            )}
+          </div>
+          <div hidden={tab !== "cash"}><CashForm secs={secList} today={today} dateNote={dateNote} /></div>
           <div hidden={tab !== "correction"}>
-            <CorrectionForm ledger={ledger.data?.data} secs={options} today={today} dateNote={dateNote} />
+            <CorrectionForm ledger={ledger.data?.data} secs={secList} today={today} dateNote={dateNote} />
           </div>
         </div>
       </Section>
@@ -121,6 +165,12 @@ export function PortfolioPage({ rid, report, theme, mode, go }: PageProps) {
             <h3>Total value in each stored report</h3>
             <DatedLine points={eqPoints} theme={theme} label="Total value per stored report" valueLabel="Total value (EGP)" />
           </>
+        ) : equity.data ? (
+          <p className="small muted" style={{ margin: 0 }}>
+            {eqPoints.length === 1
+              ? `Only one report with a recorded total value is stored (${money(eqPoints[0]!.value)} on ${day(eqPoints[0]!.date)}); at least two reports are needed to draw a value-history line.`
+              : "No daily report with a recorded total value is stored yet; value history is drawn once at least two reports have been issued."}
+          </p>
         ) : null}
         {ledger.isLoading ? <Loading what="Loading your records" /> : ledger.error ? <ErrorBox error={ledger.error} /> : (
           <>
@@ -141,7 +191,9 @@ export function PortfolioPage({ rid, report, theme, mode, go }: PageProps) {
       <details>
         <summary>Practice portfolio (simulation, not your money)</summary>
         <div className="inner">
-          {d.practice ? (
+          {!rid ? (
+            <p className="small muted">Practice portfolio snapshots are attached to issued daily reports when an approved strategy is running.</p>
+          ) : d?.practice ? (
             <p className="small">Simulated trades only, kept apart from your real records. Total value {money(d.practice.equity as string)}; settled cash {money(d.practice.cash_settled as string)}; {String(d.practice.events ?? 0)} simulated events.</p>
           ) : <p className="small muted">No practice portfolio in this report (it runs only for an approved strategy).</p>}
         </div>
@@ -150,9 +202,14 @@ export function PortfolioPage({ rid, report, theme, mode, go }: PageProps) {
       <details>
         <summary>Risk profiles (read-only)</summary>
         <div className="inner stack" style={{ gap: 8 }}>
-          {profiles.data ? (
+          {profiles.error ? <ErrorBox error={profiles.error} /> : profiles.data ? (
             <>
-              <p className="small">This report used the <strong>{report.profile_label ?? report.profile_id}</strong> profile (version {report.profile_version ?? UNAVAILABLE}). A profile changes limits, suggested sizes and which buys are allowed; it never changes prices, forecasts or recorded facts.</p>
+              <p className="small">
+                {report
+                  ? <>This report used the <strong>{report.profile_label ?? report.profile_id}</strong> profile (version {report.profile_version ?? UNAVAILABLE}). </>
+                  : "Configured risk profiles (no daily report has been issued yet). "}
+                A profile changes limits, suggested sizes and which buys are allowed; it never changes prices, forecasts or recorded facts.
+              </p>
               <Note tone="neutral">{profiles.data.data.change_note}</Note>
               <Table rowKey={(p) => `${p.profile_id}@${p.version}`} rows={profiles.data.data.profiles} columns={[
                 { key: "l", label: "Profile", render: (p) => `${p.label} (v${p.version})` },

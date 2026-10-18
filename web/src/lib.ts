@@ -87,6 +87,8 @@ export interface UrlState {
   horizon?: number;
   /** The terminal workspace tab. */
   ws?: WorkspaceId;
+  /** Optional terminal panel to focus or open inside the workspace. */
+  panel?: string;
   /** A research-only staged series (real mode); kept apart from ``stock``, which is always a report security. */
   series?: string;
   /** "simple" shows the five plain pages instead of the terminal. */
@@ -114,6 +116,8 @@ export function parseUrl(search: string): UrlState {
   if (Number.isInteger(h) && h > 0 && h <= 500) st.horizon = h;
   const ws = q.get("ws");
   if ((WORKSPACES as readonly string[]).includes(ws ?? "")) st.ws = ws as WorkspaceId;
+  const panel = q.get("panel");
+  if (panel && ID.test(panel)) st.panel = panel;
   const se = q.get("series");
   if (se && ID.test(se)) st.series = se;
   else if (se) invalid.push("series");
@@ -129,6 +133,7 @@ export function toSearch(st: UrlState): string {
   if (st.stock) q.set("stock", st.stock);
   if (st.horizon) q.set("h", String(st.horizon));
   if (st.ws) q.set("ws", st.ws);
+  if (st.panel) q.set("panel", st.panel);
   if (st.series) q.set("series", st.series);
   if (st.ui) q.set("ui", st.ui);
   return `?${q.toString()}`;

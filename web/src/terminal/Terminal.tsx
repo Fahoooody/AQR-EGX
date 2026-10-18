@@ -109,8 +109,10 @@ function HeadActions(p: IDockviewHeaderActionsProps) {
   );
 }
 
+type ReadyDock = { ws: WorkspaceId; api: DockviewApi } | null;
+
 // ------------------------------------------------------------------------------------------------ dock (per workspace)
-function Dock({ ws, onApi, setMsg }: { ws: WorkspaceId; onApi: (a: DockviewApi | null) => void; setMsg: Dispatch<SetStateAction<Msg>> }) {
+function Dock({ ws, onApi, setMsg }: { ws: WorkspaceId; onApi: Dispatch<SetStateAction<ReadyDock>>; setMsg: Dispatch<SetStateAction<Msg>> }) {
   const { theme } = useTerm();
   const name = `term-${ws}`;
   const qc = useQueryClient();
@@ -147,21 +149,22 @@ function Dock({ ws, onApi, setMsg }: { ws: WorkspaceId; onApi: (a: DockviewApi |
     if (saved.error) setMsg({ text: `Saved layout not loaded (${errText(saved.error)}); starter layout shown`, tone: "warn" });
     else if (stored && !restored) setMsg({ text: "A saved panel no longer exists, so the starter layout is shown", tone: "warn" });
     else setMsg(restored && saved.data?.data.saved_at ? { text: `Layout restored (saved ${stamp(saved.data.data.saved_at)})` } : null);
-    onApi(e.api);
+    onApi({ ws, api: e.api });
     setReady(true);
   }, [saved.data, saved.error, ws, onApi, setMsg]);
 
   useEffect(() => {
     const a = apiRef.current;
     if (!a || !ready) return;
+    onApi({ ws, api: a });
     let t: ReturnType<typeof setTimeout> | undefined;
     const d = a.onDidLayoutChange(() => { clearTimeout(t); t = setTimeout(() => { t = undefined; void save(a.toJSON()); }, 800); });
     return () => {
       d.dispose();
       if (t) { clearTimeout(t); void save(a.toJSON()); }    // a change made just before switching workspace is kept
-      onApi(null);
+      onApi((cur) => (cur?.api === a ? null : cur));
     };
-  }, [ready, save, onApi]);
+  }, [ready, ws, save, onApi]);
 
   // shown when every panel of the workspace was closed
   const Watermark = useMemo(() => {
@@ -298,7 +301,8 @@ export function Terminal(props: TerminalProps) {
   const ws: WorkspaceId = url.ws ?? "market";
   const narrow = useMedia("(max-width: 899px)");
   const [assist, setAssist] = useState(false);
-  const [dock, setDock] = useState<DockviewApi | null>(null);
+  const [readyDock, setReadyDock] = useState<ReadyDock>(null);
+  const dock = readyDock?.ws === ws ? readyDock.api : null;
   const [msg, setMsg] = useState<Msg>(null);
   const [single, setSingle] = useState<Partial<Record<WorkspaceId, string>>>({});
   const staging = mode === "real";
@@ -308,6 +312,12 @@ export function Terminal(props: TerminalProps) {
     if (narrow) setSingle((s) => ({ ...s, [ws]: id }));
     else if (dock) openIn(dock, id);
   }, [narrow, dock, ws]);
+
+  useEffect(() => {
+    if (!url.panel || !PANELS[url.panel]) return;
+    if (narrow) setSingle((s) => ({ ...s, [ws]: url.panel! }));
+    else if (dock) openIn(dock, url.panel);
+  }, [dock, narrow, ws, url.panel]);
 
   const value: TermValue = useMemo(() => ({ mode, theme, url, go, report, rid: report?.report_id, staging, reportsReady, openPanel }),
     [mode, theme, url, go, report, staging, reportsReady, openPanel]);
@@ -320,9 +330,10 @@ export function Terminal(props: TerminalProps) {
   };
 
   const pickList = [...starterPanels(ws), ...Object.keys(PANELS).filter((id) => !starterPanels(ws).includes(id))];
-  const singleId = single[ws] && PANELS[single[ws]!] ? single[ws]! : pickList[0]!;
+  const urlPanel = url.panel && PANELS[url.panel] ? url.panel : undefined;
+  const singleId = single[ws] && PANELS[single[ws]!] ? single[ws]! : urlPanel ?? pickList[0]!;
   const Single = PANELS[singleId]!.comp;
-  const wsHref = (w: WorkspaceId) => toSearch({ ...url, ws: w });
+  const wsHref = (w: WorkspaceId) => toSearch({ ...url, ws: w, panel: undefined });
 
   return (
     <TermCtx.Provider value={value}>
@@ -332,7 +343,7 @@ export function Terminal(props: TerminalProps) {
           <div className="logo" aria-hidden="true">EGX</div>
           {WORKSPACES.map((w) => (
             <a key={w} href={wsHref(w)} aria-current={w === ws ? "page" : undefined} aria-label={WS_LABEL[w]} title={WS_LABEL[w]}
-              onClick={(e) => { e.preventDefault(); go({ ws: w }, true); }}>
+              onClick={(e) => { e.preventDefault(); go({ ws: w, panel: undefined }, true); }}>
               <Icon name={WS_ICON[w]} size={18} />
             </a>
           ))}
@@ -378,12 +389,12 @@ export function Terminal(props: TerminalProps) {
           <div role="tablist" aria-label="Workspace">
             {WORKSPACES.map((w) => (
               <button key={w} type="button" role="tab" id={`t-tab-${w}`} aria-selected={w === ws} aria-controls="t-dock"
-                tabIndex={w === ws ? 0 : -1} onClick={() => go({ ws: w }, true)}
+                tabIndex={w === ws ? 0 : -1} onClick={() => go({ ws: w, panel: undefined }, true)}
                 onKeyDown={(e) => {
                   const k = WORKSPACES.indexOf(ws);
                   if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
                     const n = WORKSPACES[(k + (e.key === "ArrowRight" ? 1 : WORKSPACES.length - 1)) % WORKSPACES.length]!;
-                    go({ ws: n }, true);
+                    go({ ws: n, panel: undefined }, true);
                     document.getElementById(`t-tab-${n}`)?.focus();
                   }
                 }}>
@@ -427,15 +438,10 @@ export function Terminal(props: TerminalProps) {
         ) : null}
 
         <main id="t-dock" className="t-dock" tabIndex={-1} aria-label={`${WS_LABEL[ws]} panels`}>
-          {reportsReady && !reports.length && ws === "market" ? (
-            <TEmpty title="No daily report yet">
-              Reports appear after the daily job runs (`egxlab daily`, or `egxlab --mode demo demo --replay 40` for the demo). The
-              Research and Data workspaces still work.
-            </TEmpty>
-          ) : narrow ? (
+          {narrow ? (
             <div className="t-single"><Single /></div>
           ) : (
-            <Dock key={ws} ws={ws} onApi={setDock} setMsg={setMsg} />
+            <Dock key={ws} ws={ws} onApi={setReadyDock} setMsg={setMsg} />
           )}
         </main>
 

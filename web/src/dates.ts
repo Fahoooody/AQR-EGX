@@ -18,7 +18,7 @@ export function cairoToday(now: Date = new Date()): string {
   return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
-/** The date a new entry starts on: today in Cairo (real), or the demo report's session (demo). */
-export function defaultEntryDate(mode: EntryMode, reportSession: string, now: Date = new Date()): string {
-  return mode === "demo" ? reportSession : cairoToday(now);
+/** The date a new entry starts on: today in Cairo (real, or demo without a report), or the demo report's session (demo). */
+export function defaultEntryDate(mode: EntryMode, reportSession?: string | null, now: Date = new Date()): string {
+  return mode === "demo" && reportSession ? reportSession : cairoToday(now);
 }

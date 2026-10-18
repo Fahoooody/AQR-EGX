@@ -6,10 +6,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { z } from "zod";
 import { api, ApiError } from "../api";
-import { day, num, stamp, UNAVAILABLE } from "../lib";
+import { day, num, stamp, toSearch, UNAVAILABLE, type UrlState } from "../lib";
 import { type Column, ContextLine, Empty, ErrorBox, Loading, Note, Pill, Section, Table, Tile } from "../ui";
 import { LibrarySection } from "./Library";
 import { SimplePageNav } from "../simple/SimplePageNav";
+import { TermCtx, type TermValue } from "../terminal/context";
+import { MlPanel } from "../terminal/panels/ml";
+import { QuantPanel } from "../terminal/panels/quant";
 
 type Tone = "good" | "warn" | "bad" | "neutral" | "info";
 type Rec = Record<string, unknown>;
@@ -613,8 +616,30 @@ function PacketCard({ p, approvals }: { p: Packet; approvals: Rec[] }) {
 }
 
 // ------------------------------------------------------------------------------------------------ page
-export function ResearchPage({ mode }: { mode: "demo" | "real" }) {
+export interface ResearchPageProps {
+  mode: "demo" | "real";
+  go?: (patch: Partial<UrlState>, push?: boolean) => void;
+  url?: UrlState;
+  theme?: string;
+}
+
+export function ResearchPage({ mode, go, url, theme = "dark" }: ResearchPageProps) {
   const q = useQuery({ queryKey: ["research"], queryFn: api.research });
+  const [wb, setWb] = useState<"none" | "quant" | "ml">("none");
+  const curUrl: UrlState = useMemo(() => url ?? { view: "research", ui: "simple" }, [url]);
+  const termTheme: "dark" | "light" = theme === "light" ? "light" : "dark";
+  const termCtx: TermValue = useMemo(() => ({
+    mode,
+    theme: termTheme,
+    url: curUrl,
+    go: go ?? (() => undefined),
+    staging: mode === "real",
+    reportsReady: true,
+    openPanel: (id: string) => {
+      if (id === "quant" || id === "ml") setWb(id);
+      else go?.({ ui: undefined, ws: "research", panel: id }, true);
+    },
+  }), [mode, termTheme, curUrl, go]);
   const camps = useMemo(() => (q.data?.data.campaigns ?? []).map((c) => {
     const p = Campaign.safeParse(c);
     if (p.success) return { ok: true as const, c: p.data };
@@ -645,6 +670,9 @@ export function ResearchPage({ mode }: { mode: "demo" | "real" }) {
     { key: "t", label: "Statement", render: (r) => cell(r, "Statement"), hidePhone: true },
   ];
 
+  const quantHref = toSearch({ ...curUrl, ui: undefined, ws: "research", panel: "quant" });
+  const mlHref = toSearch({ ...curUrl, ui: undefined, ws: "research", panel: "ml" });
+
   return (
     <div className="stack">
       <header>
@@ -652,12 +680,80 @@ export function ResearchPage({ mode }: { mode: "demo" | "real" }) {
         <p className="muted" style={{ margin: 0 }}>Recorded experiments, strategies being tested, how they did, and whether they passed the checks.</p>
         <ContextLine meta={meta} />
       </header>
-      <SimplePageNav links={[["rs-findings", "Findings"], ["rs-strategies", "Strategies"], ["rs-results", "Results"], ["rs-approvals", "Approvals"], ["rs-library", "Document library"]]} />
+      <SimplePageNav links={[
+        ["rs-workbenches", "Workbenches"],
+        ["rs-findings", "Findings"],
+        ["rs-strategies", "Strategies"],
+        ["rs-results", "Results"],
+        ["rs-approvals", "Approvals"],
+        ["rs-library", "Document library"],
+      ]} />
       <Note tone="info" icon="flask">
         <strong>Tests on past data, not promises.</strong> Research results describe what would have happened on stored history. They do
         not predict the future, and nothing on this page places an order or trades.
         {mode === "demo" ? " This home is in demo mode, so every result here comes from fictional data and is not evidence." : ""}
       </Note>
+
+      <Section title="Quant and ML workbenches" id="rs-workbenches">
+        <p className="small muted" style={{ margin: 0 }}>
+          Interactive research engines for momentum, pairs, Monte Carlo risk scenarios, efficient frontier, vanilla options/Greeks,
+          fixed income/FX, factor evaluation, valuation scenarios, theoretical derivatives and demonstration ML datasets. Research
+          calculations never place orders or alter daily reports.
+        </p>
+        <div className="grid2">
+          <div className="card stack" style={{ gap: 8 }}>
+            <div className="row" style={{ justifyContent: "space-between" }}>
+              <h3 style={{ margin: 0 }}>Quant workbench</h3>
+              <Pill tone="info">Synthetic · Demo · Eligible staged data</Pill>
+            </div>
+            <p className="small" style={{ margin: 0 }}>
+              Run cross-sectional momentum, pairs cointegration, Monte Carlo portfolio scenarios (historical block bootstrap, parametric
+              normal and Student-t), mean-variance efficient frontier, Black-Scholes-Merton European/American vanilla options and Greeks,
+              fixed-income/FX, close-only factor exposures, valuation scenarios and the theoretical derivatives lab, and save reproducible
+              research runs.
+            </p>
+            <div className="row">
+              <button type="button" className="btn primary" aria-pressed={wb === "quant"}
+                onClick={() => setWb((x) => (x === "quant" ? "none" : "quant"))}>
+                {wb === "quant" ? "Hide Quant workbench" : "Open Quant workbench here"}
+              </button>
+              <a className="btn" href={quantHref}
+                onClick={(e) => { e.preventDefault(); go?.({ ui: undefined, ws: "research", panel: "quant" }, true); }}>
+                Open Quant workbench in Terminal
+              </a>
+            </div>
+          </div>
+
+          <div className="card stack" style={{ gap: 8 }}>
+            <div className="row" style={{ justifyContent: "space-between" }}>
+              <h3 style={{ margin: 0 }}>ML workbench</h3>
+              <Pill tone="warn" icon="warn">{mode === "real" ? "DEMO research only (restricted in REAL mode)" : "DEMO research only"}</Pill>
+            </div>
+            <p className="small" style={{ margin: 0 }}>
+              {mode === "real"
+                ? "Restricted in REAL mode: the ML workbench runs only in a DEMO home until admitted real price series and governance gates exist."
+                : "Build versioned demonstration datasets, run approved linear/tree/ranking models with purged walk-forward splits, and inspect stored runs."}
+            </p>
+            <div className="row">
+              <button type="button" className="btn" aria-pressed={wb === "ml"}
+                onClick={() => setWb((x) => (x === "ml" ? "none" : "ml"))}>
+                {wb === "ml" ? "Hide ML workbench" : "Open ML workbench here"}
+              </button>
+              <a className="btn" href={mlHref}
+                onClick={(e) => { e.preventDefault(); go?.({ ui: undefined, ws: "research", panel: "ml" }, true); }}>
+                Open ML workbench in Terminal
+              </a>
+            </div>
+          </div>
+        </div>
+        {wb !== "none" ? (
+          <TermCtx.Provider value={termCtx}>
+            <div className="card" data-theme={termTheme} style={{ padding: 12 }}>
+              {wb === "quant" ? <QuantPanel /> : <MlPanel />}
+            </div>
+          </TermCtx.Provider>
+        ) : null}
+      </Section>
 
       <Section title="Strategy used by the daily report" id="rs-strategy">
         {d.current_strategy ? (

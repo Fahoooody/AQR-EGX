@@ -20,7 +20,7 @@ const STATUS: Record<TCardBrief["price_status"], { tone: "good" | "warn" | "none
 type Filter = "all" | "held" | "suggested" | "noprice";
 
 export function SecuritiesPanel() {
-  const { rid } = useTerm();
+  const { rid, staging, go } = useTerm();
   const q = useReportSecurities();
   const sel = useSelection();
   const select = useSelect();
@@ -30,7 +30,19 @@ export function SecuritiesPanel() {
   const rows = cards.filter((c) => matches(text, [c.ticker, c.name_en, c.name_ar, c.security_id])
     && (f === "all" || (f === "held" && c.held_shares !== null) || (f === "noprice" && c.price_status === "NONE")
       || (f === "suggested" && !["ABSTAIN", "HOLD", "WATCH"].includes(c.action))));
-  if (!rid) return <TEmpty title="No daily report yet">The watchlist shows the securities of an issued daily report.</TEmpty>;
+  if (!rid) {
+    return (
+      <TEmpty title="No daily report yet">
+        The watchlist shows the securities of an issued daily report (<code>egxlab daily</code>, or <code>egxlab --mode demo demo --replay 40</code>{" "}
+        for the demo).{staging ? " In REAL mode you can still search or inspect research-only staged histories from the toolbar or Data." : ""}
+        <div className="t-row" style={{ justifyContent: "center", marginTop: 8 }}>
+          <button type="button" className="t-iconbtn outline" onClick={() => go({ ws: "portfolio", panel: "entry" }, true)}>Record cash / ledger</button>
+          <button type="button" className="t-iconbtn outline" onClick={() => go({ ws: "research", panel: "quant" }, true)}>Quant workbench</button>
+          <button type="button" className="t-iconbtn outline" onClick={() => go({ ws: "data", panel: "candidates" }, true)}>Candidate histories</button>
+        </div>
+      </TEmpty>
+    );
+  }
   if (q.isLoading) return <TLoading what="Loading the report's securities" />;
   if (q.error || !q.data) return <TError error={q.error} />;
   const cols: Col<TCardBrief>[] = [
@@ -82,11 +94,22 @@ function SelHead({ sel, extra }: { sel: Selection; extra?: React.ReactNode }) {
 }
 
 export function PricePanel() {
+  const { rid, staging } = useTerm();
   const s = useSelectionState();
   // an explicit selection that is loading / unavailable / failed stays that way: never another security in its place
   if (s.status === "loading") return <TLoading what={describeUnresolved(s).panel} />;
   if (s.status === "missing" || s.status === "error") return <TEmpty title="Selection not available">{describeUnresolved(s).panel}</TEmpty>;
-  if (s.status === "none") return <TEmpty title="Nothing selected">Pick a security in the watchlist or search.</TEmpty>;
+  if (s.status === "none") {
+    return (
+      <TEmpty title="Nothing selected">
+        {rid
+          ? "Pick a security in the watchlist or search."
+          : staging
+            ? "No daily report is issued yet. Search a staged history in the toolbar (/) or pick one in Data → Staged histories."
+            : "Pick a security in the watchlist or search once a daily report is issued."}
+      </TEmpty>
+    );
+  }
   const sel = s.sel;
   return sel.kind === "STAGING_DESCRIPTIVE" ? <StagedChart sel={sel} /> : <ReportChart sel={sel} />;
 }
@@ -150,10 +173,21 @@ function StagedChart({ sel }: { sel: Selection }) {
 }
 
 export function CompanyPanel() {
+  const { rid, staging } = useTerm();
   const s = useSelectionState();
   if (s.status === "loading") return <TLoading what={describeUnresolved(s).panel} />;
   if (s.status === "missing" || s.status === "error") return <TEmpty title="Selection not available">{describeUnresolved(s).panel}</TEmpty>;
-  if (s.status === "none") return <TEmpty title="Nothing selected">Pick a security in the watchlist or search.</TEmpty>;
+  if (s.status === "none") {
+    return (
+      <TEmpty title="Nothing selected">
+        {rid
+          ? "Pick a security in the watchlist or search."
+          : staging
+            ? "No daily report is issued yet. Search a staged history in the toolbar (/) or pick one in Data → Staged histories."
+            : "Pick a security in the watchlist or search once a daily report is issued."}
+      </TEmpty>
+    );
+  }
   const sel = s.sel;
   return sel.kind === "STAGING_DESCRIPTIVE" ? <StagedCompany sel={sel} /> : <ReportCompany sel={sel} />;
 }
@@ -302,7 +336,14 @@ export function BriefPanel() {
   const { rid } = useTerm();
   const q = useOverview();
   const select = useSelect();
-  if (!rid) return <TEmpty title="No daily report yet">The daily brief summarises an issued report.</TEmpty>;
+  if (!rid) {
+    return (
+      <TEmpty title="No daily report yet">
+        The daily brief summarises an issued daily report (coverage counts, recommendations and abstentions). Without a report, your live
+        ledger, cash entry, Research workbenches and Data panels remain usable.
+      </TEmpty>
+    );
+  }
   if (q.isLoading) return <TLoading what="Loading the daily brief" />;
   if (q.error || !q.data) return <TError error={q.error} />;
   const d = q.data.data;
@@ -347,7 +388,14 @@ export function AttentionPanel() {
   const { rid } = useTerm();
   const q = useOverview();
   const select = useSelect();
-  if (!rid) return <TEmpty title="No daily report yet">Holdings are checked in each issued report.</TEmpty>;
+  if (!rid) {
+    return (
+      <TEmpty title="No daily report yet">
+        Holdings are checked against price freshness and risk rules in each issued daily report. Your live recorded transactions are in
+        Portfolio → Your records.
+      </TEmpty>
+    );
+  }
   if (q.isLoading) return <TLoading what="Loading holdings that need attention" />;
   if (q.error || !q.data) return <TError error={q.error} />;
   const rows = q.data.data.holdings_need_attention;
@@ -371,7 +419,13 @@ export function NewsPanel() {
   const q = useOverview();
   const sel = useSelection();
   const [only, setOnly] = useState(false);
-  if (!rid) return <TEmpty title="No daily report yet">News and disclosures are linked to an issued report.</TEmpty>;
+  if (!rid) {
+    return (
+      <TEmpty title="No daily report yet">
+        News and disclosures are linked to an issued daily report. Preserved documents remain available in Research → Library.
+      </TEmpty>
+    );
+  }
   if (q.isLoading) return <TLoading what="Loading news" />;
   if (q.error || !q.data) return <TError error={q.error} />;
   const linked = sel?.kind === "REPORT_SNAPSHOT" ? sel.id : null;

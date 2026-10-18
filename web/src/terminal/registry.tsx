@@ -88,12 +88,14 @@ const STARTERS: Record<WorkspaceId, Spec[]> = {
     { id: "library", ref: "strategies", dir: "below", h: 300 },
     { id: "campaigns", ref: "gates", dir: "below", h: 380 },
     { id: "quant", ref: "campaigns", dir: "within" },
+    { id: "ml", ref: "campaigns", dir: "within" },
   ],
   data: [
     { id: "status", w: 560 },
     { id: "eligibility", ref: "status", dir: "right" },
     { id: "staged", ref: "status", dir: "below", h: 330 },
     { id: "bridge", ref: "eligibility", dir: "below", h: 330 },
+    { id: "candidates", ref: "status", dir: "within" },
     { id: "freshness", ref: "status", dir: "within" },
     { id: "sources", ref: "status", dir: "within" },
     { id: "collector", ref: "status", dir: "within" },
@@ -103,7 +105,7 @@ const STARTERS: Record<WorkspaceId, Spec[]> = {
 
 /** Which panel each starter group shows first (a panel added "within" a group would otherwise take the front). */
 const FRONT: Record<WorkspaceId, string[]> = {
-  market: ["securities", "brief"], company: [], portfolio: ["ledger"], research: [], data: ["status"],
+  market: ["securities", "brief"], company: [], portfolio: ["ledger"], research: ["campaigns"], data: ["status"],
 };
 
 /** The panels a workspace starts with (also the order offered on narrow screens). */

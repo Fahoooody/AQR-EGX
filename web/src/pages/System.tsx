@@ -1,16 +1,18 @@
 // Data & system: what the recommendations rest on, what is missing, and whether the program itself is healthy. Status is
 // always shown as an icon plus words, and a finished run is never shown as a success unless every step really succeeded.
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { z } from "zod";
 import { api } from "../api";
 import { StagingSection } from "./Staging";
 import { SimplePageNav } from "../simple/SimplePageNav";
-import { day, num, share, stamp, UNAVAILABLE } from "../lib";
+import { day, num, share, stamp, toSearch, UNAVAILABLE, type UrlState } from "../lib";
 import { Num, type TSystem } from "../schemas";
 import {
   type Column, ContextLine, Empty, ErrorBox, Loading, SourceAddress, Note, PlainList, Pill, PriceStatus, Section, Table, Tile,
 } from "../ui";
+import { TermCtx, type TermValue } from "../terminal/context";
+import { CandidatesPanel } from "../terminal/panels/candidates";
 
 type Tone = "good" | "warn" | "bad" | "neutral" | "info";
 type Rec = Record<string, unknown>;
@@ -596,8 +598,34 @@ export function AiSection({ raw }: { raw: Rec }) {
 }
 
 // ------------------------------------------------------------------------------------------------ page
-export function SystemPage({ rid, theme }: { rid?: string; theme: string }) {
+export interface SystemPageProps {
+  rid?: string;
+  theme: string;
+  mode?: "demo" | "real";
+  go?: (patch: Partial<UrlState>, push?: boolean) => void;
+  url?: UrlState;
+}
+
+export function SystemPage({ rid, theme, mode, go, url }: SystemPageProps) {
   const q = useQuery({ queryKey: ["system", rid ?? null], queryFn: () => api.system(rid), refetchInterval: 60_000 });
+  const [showCandidates, setShowCandidates] = useState(false);
+  const effMode: "demo" | "real" = mode ?? q.data?.meta.mode ?? "real";
+  const curUrl: UrlState = useMemo(() => url ?? { view: "system", ui: "simple" }, [url]);
+  const termTheme: "dark" | "light" = theme === "light" ? "light" : "dark";
+  const termCtx: TermValue = useMemo(() => ({
+    mode: effMode,
+    theme: termTheme,
+    url: curUrl,
+    go: go ?? (() => undefined),
+    rid,
+    staging: effMode === "real",
+    reportsReady: true,
+    openPanel: (id: string) => {
+      if (id === "candidates") setShowCandidates(true);
+      else go?.({ ui: undefined, ws: "data", panel: id }, true);
+    },
+  }), [effMode, termTheme, curUrl, go, rid]);
+
   if (q.isLoading) return <Loading what="Loading system records" />;
   if (q.error || !q.data) {
     return (
@@ -610,6 +638,7 @@ export function SystemPage({ rid, theme }: { rid?: string; theme: string }) {
   }
   const { meta, data: d } = q.data;
   const c = d.counts;
+  const candHref = toSearch({ ...curUrl, ui: undefined, ws: "data", panel: "candidates" });
   return (
     <div className="stack">
       <header>
@@ -620,7 +649,15 @@ export function SystemPage({ rid, theme }: { rid?: string; theme: string }) {
         </p>
         <ContextLine meta={meta} />
       </header>
-      <SimplePageNav links={[["sys-blockers", "Blockers"], ["sys-fresh", "Price freshness"], ["sys-sources", "Sources"], ["sys-collector", "Collector"], ["sys-health", "Health"], ["sys-ai", "AI assistance"]]} />
+      <SimplePageNav links={[
+        ["sys-blockers", "Blockers"],
+        ["sys-fresh", "Price freshness"],
+        ["sys-sources", "Sources"],
+        ["sys-collector", "Collector"],
+        ["sys-health", "Health"],
+        ["sys-ai", "AI assistance"],
+        ["sys-candidates", "Candidate histories"],
+      ]} />
       {c ? (
         <div className="tiles">
           <Tile label="Current price" value={share(c.fresh, c.in_report)} help="The latest price is from the expected session." />
@@ -637,6 +674,36 @@ export function SystemPage({ rid, theme }: { rid?: string; theme: string }) {
       <CollectorSection col={d.collector} />
       <HealthSection d={d} />
       <AiSection raw={d.ai} />
+
+      <Section title="Candidate histories (research-only)" id="sys-candidates">
+        <div className="card stack" style={{ gap: 8 }}>
+          <div className="row" style={{ justifyContent: "space-between" }}>
+            <h3 style={{ margin: 0 }}>Price-candidate v4 histories</h3>
+            <Pill tone="info">Research-only · separate from expansion staging</Pill>
+          </div>
+          <p className="small" style={{ margin: 0 }}>
+            Inspect price-candidate v4 series (lineage, raw check, overlap reconciliation and research masks) stored in the staging home.
+            These are distinct from the expansion-package staged histories below and from the collector bridge.
+          </p>
+          <div className="row">
+            <button type="button" className="btn primary" aria-pressed={showCandidates}
+              onClick={() => setShowCandidates((x) => !x)}>
+              {showCandidates ? "Hide Candidate histories" : "Open Candidate histories here"}
+            </button>
+            <a className="btn" href={candHref}
+              onClick={(e) => { e.preventDefault(); go?.({ ui: undefined, ws: "data", panel: "candidates" }, true); }}>
+              Open Candidate histories in Terminal
+            </a>
+          </div>
+          {showCandidates ? (
+            <TermCtx.Provider value={termCtx}>
+              <div data-theme={termTheme} style={{ marginTop: 8 }}>
+                <CandidatesPanel />
+              </div>
+            </TermCtx.Provider>
+          ) : null}
+        </div>
+      </Section>
 
       <StagingSection theme={theme} />
     </div>

@@ -364,7 +364,14 @@ function TradeFields({ secs, today, dateNote }: FormProps) {
   const a = useEntryAction("record-fill");
   // No default security: recording against the wrong one is worse than one more click.
   const [f, setF] = useState(() => (a.sentBody ? fromBody(TRADE0, a.sentBody) : { ...TRADE0, trade_date: dateOf(today) }));
-  if (!secs.length && a.phase === "editing") return <p className="muted small">No securities in this report to record against.</p>;
+  if (!secs.length && a.phase === "editing") {
+    return (
+      <p className="muted small">
+        No securities in this report to record against. Recording a purchase or sale requires a security from an issued daily
+        report; cash deposits, withdrawals and account-level fees can be recorded on the Cash tab without a report.
+      </p>
+    );
+  }
   const submit = (e: FormEvent) => {
     e.preventDefault();
     a.submit(() => ({ ...f, settlement_date: f.settlement_date || null }), f);
@@ -435,6 +442,13 @@ function CashFields({ secs, today, dateNote }: FormProps) {
           <label className="field" style={{ gridColumn: "1 / -1" }}>Note (optional)<input value={f.note} maxLength={500} onChange={(e) => setF({ ...f, note: e.target.value })} /></label>
         </div>
       </fieldset>
+      {!secs.length ? (
+        <p className="tiny muted" style={{ margin: 0 }}>
+          {f.kind === "DIVIDEND_PAYMENT"
+            ? "Dividends require a security from an issued daily report. Deposits, withdrawals and account-level fees can be recorded without a report."
+            : "Deposits, withdrawals and account-level fees work without a daily report. Security-linked dividends require an issued report."}
+        </p>
+      ) : null}
       <DateNote text={dateNote} />
       <Actions a={a} label="Record cash movement" onNew={fresh} onDiscard={drop} />
       <Result r={a.result} />
@@ -494,21 +508,28 @@ function CorrectionFields({ ledger, secs, today, dateNote }: CorrectionProps) {
         <label className="check"><input type="checkbox" checked={withRepl} onChange={(e) => setWithRepl(e.target.checked)} />
           Also record the right trade in the same step (both are checked together and saved together, or neither is)</label>
         {withRepl ? (
-          <div className="grid3">
-            <label className="field">Security
-              <select required value={r.security_id} onChange={(e) => setR({ ...r, security_id: e.target.value })}>
-                <option value="" disabled>Choose the security</option>
-                {withCurrent(secs, r.security_id, "not in this report").map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-              </select></label>
-            <label className="field">Bought or sold
-              <select value={r.side} onChange={(e) => setR({ ...r, side: e.target.value })}>
-                <option value="BUY">Bought (purchase)</option><option value="SELL">Sold (sale)</option>
-              </select></label>
-            <label className="field">Trade date<input type="date" required value={r.trade_date} onChange={(e) => setR({ ...r, trade_date: e.target.value })} /></label>
-            <label className="field">Quantity (shares)<input inputMode="decimal" required value={r.quantity} onChange={(e) => setR({ ...r, quantity: e.target.value })} /></label>
-            <label className="field">Price per share (EGP)<input inputMode="decimal" required value={r.price} onChange={(e) => setR({ ...r, price: e.target.value })} /></label>
-            <label className="field">Fees paid (EGP)<input inputMode="decimal" value={r.fees} onChange={(e) => setR({ ...r, fees: e.target.value })} /></label>
-          </div>
+          <>
+            {!secs.length && !r.security_id ? (
+              <p className="tiny muted" style={{ margin: 0 }}>
+                Cancelling an entry works without a daily report. Recording a replacement trade requires a security from an issued daily report.
+              </p>
+            ) : null}
+            <div className="grid3">
+              <label className="field">Security
+                <select required value={r.security_id} onChange={(e) => setR({ ...r, security_id: e.target.value })}>
+                  <option value="" disabled>Choose the security</option>
+                  {withCurrent(secs, r.security_id, "not in this report").map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+                </select></label>
+              <label className="field">Bought or sold
+                <select value={r.side} onChange={(e) => setR({ ...r, side: e.target.value })}>
+                  <option value="BUY">Bought (purchase)</option><option value="SELL">Sold (sale)</option>
+                </select></label>
+              <label className="field">Trade date<input type="date" required value={r.trade_date} onChange={(e) => setR({ ...r, trade_date: e.target.value })} /></label>
+              <label className="field">Quantity (shares)<input inputMode="decimal" required value={r.quantity} onChange={(e) => setR({ ...r, quantity: e.target.value })} /></label>
+              <label className="field">Price per share (EGP)<input inputMode="decimal" required value={r.price} onChange={(e) => setR({ ...r, price: e.target.value })} /></label>
+              <label className="field">Fees paid (EGP)<input inputMode="decimal" value={r.fees} onChange={(e) => setR({ ...r, fees: e.target.value })} /></label>
+            </div>
+          </>
         ) : null}
       </fieldset>
       <DateNote text={dateNote} />

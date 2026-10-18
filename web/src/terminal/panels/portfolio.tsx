@@ -39,7 +39,7 @@ const NO_REPORT = "No daily report yet";
 
 // ------------------------------------------------------------------------------------------------ holdings
 export function HoldingsPanel() {
-  const { rid } = useTerm();
+  const { rid, openPanel } = useTerm();
   const q = usePortfolio();
   const secs = useReportSecurities();
   const sel = useSelection();
@@ -48,7 +48,18 @@ export function HoldingsPanel() {
     () => new Map((secs.data?.data.securities ?? []).map((c): [string, string | null] => [c.security_id, c.name_ar])),
     [secs.data],
   );
-  if (!rid) return <TEmpty title={NO_REPORT}>Holdings are shown as recorded in an issued daily report.</TEmpty>;
+  if (!rid) {
+    return (
+      <TEmpty title={NO_REPORT}>
+        Holdings and valuations are shown as recorded in an issued daily report (<code>REPORT_SNAPSHOT</code>). Your live recorded
+        entries and cash movements remain available without a report.
+        <div className="t-row" style={{ justifyContent: "center", marginTop: 8 }}>
+          <button type="button" className="t-iconbtn outline" onClick={() => openPanel("ledger")}>Your records</button>
+          <button type="button" className="t-iconbtn outline" onClick={() => openPanel("entry")}>Record cash / entry</button>
+        </div>
+      </TEmpty>
+    );
+  }
   if (q.isLoading) return <TLoading what="Loading the report's holdings" />;
   if (q.error || !q.data) return <TError error={q.error} />;
   const { meta, data: d } = q.data;
@@ -108,11 +119,23 @@ export function HoldingsPanel() {
 
 // ------------------------------------------------------------------------------------------------ suggested changes
 export function ProposalPanel() {
-  const { rid } = useTerm();
+  const { rid, openPanel, go } = useTerm();
   const q = usePortfolio();
   const sel = useSelection();
   const select = useSelect();
-  if (!rid) return <TEmpty title={NO_REPORT}>Suggested changes come from an issued daily report.</TEmpty>;
+  if (!rid) {
+    return (
+      <TEmpty title={NO_REPORT}>
+        Suggested changes come from an issued daily report. You can still inspect your live records, record cash movements, or open
+        Research and Data.
+        <div className="t-row" style={{ justifyContent: "center", marginTop: 8 }}>
+          <button type="button" className="t-iconbtn outline" onClick={() => openPanel("ledger")}>Your records</button>
+          <button type="button" className="t-iconbtn outline" onClick={() => openPanel("entry")}>Record cash / entry</button>
+          <button type="button" className="t-iconbtn outline" onClick={() => go({ ws: "research", panel: "quant" }, true)}>Quant workbench</button>
+        </div>
+      </TEmpty>
+    );
+  }
   if (q.isLoading) return <TLoading what="Loading the report's suggested changes" />;
   if (q.error || !q.data) return <TError error={q.error} />;
   const { meta, data: d } = q.data;
@@ -206,10 +229,13 @@ type Kind = "trade" | "cash" | "correction";
 const KINDS: [Kind, string][] = [["trade", "Trade"], ["cash", "Cash"], ["correction", "Correction"]];
 
 export function EntryPanel() {
-  const { rid, report, mode } = useTerm();
+  const { rid, report, mode, reportsReady } = useTerm();
   const secs = useReportSecurities();
   const ledger = useLedger();
   const [tab, setTab] = useState<Kind>("trade");
+  useEffect(() => {
+    if (reportsReady && !rid) setTab("cash");
+  }, [reportsReady, rid]);
   const loaded = useMemo(
     () => secs.data?.data.securities.map((c) => ({ id: c.security_id, label: `${c.ticker} · ${c.display_name}` })) ?? null,
     [secs.data],
@@ -219,16 +245,12 @@ export function EntryPanel() {
   const [kept, setKept] = useState<typeof loaded>(null);
   useEffect(() => { if (loaded) setKept(loaded); }, [loaded]);
   const options = loaded ?? kept;
-  if (!rid || !report) return <TEmpty title={NO_REPORT}>Entries are recorded against the securities of an issued daily report.</TEmpty>;
-  if (!options) {
-    if (secs.isLoading) return <TLoading what="Loading the report's securities" />;
-    return <TError error={secs.error} />;
-  }
+  const secList = options ?? [];
   // New entries start on today's date in Cairo (real) or the demo report's session (demo), never on a past report's date.
-  const today = () => defaultEntryDate(mode, report.as_of_session);
-  const dateNote = mode === "demo" ? DEMO_DATE_NOTE : undefined;
+  const today = () => defaultEntryDate(mode, report?.as_of_session);
+  const dateNote = mode === "demo" && report?.as_of_session ? DEMO_DATE_NOTE : undefined;
   // All three forms stay mounted (the inactive ones hidden) so a half-filled form, or one waiting on an unknown outcome
-  // with its submission id, is not lost by looking at another tab.
+  // with its submission id, is not lost by looking at another tab. Cash entry never waits on report securities.
   return (
     <Pane label="Record your own trades and cash" ctx={<><MetaChip meta={ledger.data?.meta} /><span>Writes your own records only</span></>}>
       <Note tone="order">
@@ -239,8 +261,14 @@ export function EntryPanel() {
       <div className="t-seg" role="group" aria-label="Kind of record" style={{ margin: "8px 0" }}>
         {KINDS.map(([k, l]) => <button key={k} type="button" aria-pressed={tab === k} onClick={() => setTab(k)}>{l}</button>)}
       </div>
-      <div hidden={tab !== "trade"}><TradeForm secs={options} today={today} dateNote={dateNote} /></div>
-      <div hidden={tab !== "cash"}><CashForm secs={options} today={today} dateNote={dateNote} /></div>
+      <div hidden={tab !== "trade"}>
+        {rid && !options ? (
+          secs.isLoading ? <TLoading what="Loading the report's securities" /> : <TError error={secs.error} />
+        ) : (
+          <TradeForm secs={secList} today={today} dateNote={dateNote} />
+        )}
+      </div>
+      <div hidden={tab !== "cash"}><CashForm secs={secList} today={today} dateNote={dateNote} /></div>
       <div hidden={tab !== "correction"}>
         {/* A failed or pending ledger read never removes the form: a correction whose outcome is unknown keeps its
             frozen submission and safe resend, and the last ledger that was read stays the list of targets. */}
@@ -248,7 +276,7 @@ export function EntryPanel() {
           <>
             {ledger.error ? <Note tone="warn">Your records could not be read just now ({ledger.error instanceof Error
               ? ledger.error.message : String(ledger.error)}). The list below is the last one read.</Note> : null}
-            <CorrectionForm ledger={ledger.data?.data} secs={options} today={today} dateNote={dateNote} />
+            <CorrectionForm ledger={ledger.data?.data} secs={secList} today={today} dateNote={dateNote} />
           </>
         )}
       </div>

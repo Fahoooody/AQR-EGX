@@ -102,7 +102,7 @@ function DemoChip() {
 
 // ------------------------------------------------------------------------------------------------ strategies
 export function StrategiesPanel() {
-  const { mode } = useTerm();
+  const { mode, openPanel } = useTerm();
   const q = useResearch();
   if (q.isLoading) return <TLoading what="Loading research records" />;
   if (q.error || !q.data) return <TError error={q.error} />;
@@ -117,7 +117,12 @@ export function StrategiesPanel() {
     { key: "x", label: "Failed or errored trials", num: true, render: (r) => numCell(r, "Failed/error trials") },
   ];
   return (
-    <Pane label="Strategies" ctx={<><MetaChip meta={meta} /><span>{d.strategies.length} being tested</span></>}>
+    <Pane label="Strategies" ctx={<>
+      <MetaChip meta={meta} /><span>{d.strategies.length} being tested</span>
+      <span style={{ flex: 1 }} />
+      <button type="button" className="t-iconbtn outline" onClick={() => openPanel("quant")}>Quant workbench</button>
+      <button type="button" className="t-iconbtn outline" onClick={() => openPanel("ml")}>ML workbench</button>
+    </>}>
       <h4>Strategy used by the daily report</h4>
       {d.current_strategy ? (
         <Note tone="neutral" icon="flask">
@@ -560,7 +565,7 @@ function CampaignDetail({ c, demo }: { c: TCampaign; demo: boolean | null }) {
 }
 
 export function CampaignsPanel() {
-  const { mode } = useTerm();
+  const { mode, openPanel } = useTerm();
   const q = useResearch();
   const [pick, setPick] = useState<string>();
   const camps = useMemo(() => (q.data?.data.campaigns ?? []).map((c) => {
@@ -583,7 +588,12 @@ export function CampaignsPanel() {
     { key: "a", label: "Started", cls: "dim", render: (c) => ts(c.created_at) },
   ];
   return (
-    <Pane label="Research campaigns" ctx={<><MetaChip meta={q.data.meta} /><span>{camps.length} {camps.length === 1 ? "campaign" : "campaigns"}</span></>}>
+    <Pane label="Research campaigns" ctx={<>
+      <MetaChip meta={q.data.meta} /><span>{camps.length} {camps.length === 1 ? "campaign" : "campaigns"}</span>
+      <span style={{ flex: 1 }} />
+      <button type="button" className="t-iconbtn outline" onClick={() => openPanel("quant")}>Quant workbench</button>
+      <button type="button" className="t-iconbtn outline" onClick={() => openPanel("ml")}>ML workbench</button>
+    </>}>
       <Note tone="info" icon="flask">
         <strong>Tests on past data, not promises.</strong> Campaigns are bounded sets of recorded experiments. They do not predict the
         future, and nothing here places an order or trades.{mode === "demo" ? " This home is in demo mode, so every result comes from fictional data and is not evidence." : ""}

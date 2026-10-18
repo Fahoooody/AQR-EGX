@@ -22,14 +22,18 @@ function useSystem() {
 }
 
 export function StatusPanel() {
-  const { rid } = useTerm();
+  const { rid, openPanel } = useTerm();
   const q = useSystem();
   if (q.isLoading) return <TLoading what="Loading the daily status" />;
   if (q.error || !q.data) return <TError error={q.error} />;
   const d = q.data.data;
   const c = d.counts;
   return (
-    <Pane label="Daily status" ctx={<MetaChip meta={q.data.meta} />}>
+    <Pane label="Daily status" ctx={<>
+      <MetaChip meta={q.data.meta} />
+      <span style={{ flex: 1 }} />
+      <button type="button" className="t-iconbtn outline" onClick={() => openPanel("candidates")}>Candidate histories</button>
+    </>}>
       {c ? (
         <Metrics items={[
           { label: "In report", value: c.in_report },
@@ -99,7 +103,7 @@ function notFound(e: unknown): boolean {
 }
 
 export function StagedListPanel() {
-  const { staging } = useTerm();
+  const { staging, openPanel } = useTerm();
   const sel = useSelection();
   const select = useSelect();
   const [text, setText] = useState("");
@@ -122,8 +126,12 @@ export function StagedListPanel() {
     { key: "x", label: "Identity", render: (r) => (r.identity_flag ? <span style={{ color: "var(--t-warn)" }} title={r.identity_flag}>Note</span> : "") },
   ];
   return (
-    <Pane label="Research-only staged histories" ctx={<><MetaChip meta={q.data.meta} /><Chip kind="warn">Price basis UNKNOWN</Chip>
-      <span>{rows.length} of {all.length}</span></>}>
+    <Pane label="Research-only staged histories" ctx={<>
+      <MetaChip meta={q.data.meta} /><Chip kind="warn">Price basis UNKNOWN</Chip>
+      <span>{rows.length} of {all.length}</span>
+      <span style={{ flex: 1 }} />
+      <button type="button" className="t-iconbtn outline" onClick={() => openPanel("candidates")}>Candidate histories</button>
+    </>}>
       <div className="t-filter">
         <input type="search" value={text} onChange={(e) => setText(e.target.value)} dir="auto"
           placeholder="Filter: symbol, name, ISIN, الاسم" aria-label="Filter staged histories" />
@@ -131,8 +139,9 @@ export function StagedListPanel() {
       <DTable label="Research-only staged histories" cols={cols} rows={rows} rowKey={(r) => r.series_id}
         selected={sel?.kind === "STAGING_DESCRIPTIVE" ? sel.id : undefined} onRow={(r) => select("STAGING_DESCRIPTIVE", r.series_id)}
         empty="No staged history matches this filter." />
-      <p className="foot">Historical reported closes for reading only: selecting one shows it in the linked chart and company
-        panels with its own research-only label. They never feed returns, forecasts, risk, portfolio values or suggestions.</p>
+      <p className="foot">Historical reported closes from the expansion package for reading only: selecting one shows it in the linked chart
+        and company panels with its own research-only label. For v4 price-candidate histories and reconciliation masks, open Candidate
+        histories. Neither feeds returns, forecasts, risk, portfolio values or suggestions.</p>
     </Pane>
   );
 }
@@ -154,7 +163,7 @@ export function DecisionChip({ d }: { d: string }) {
 }
 
 export function EligibilityPanel() {
-  const { staging } = useTerm();
+  const { staging, openPanel } = useTerm();
   const q = useQuery({ queryKey: ["staging-summary"], queryFn: api.stagingSummary, enabled: staging, retry: false, staleTime: 300_000 });
   if (!staging) return <RealOnly what="Per-use eligibility of staged data" />;
   if (q.isLoading) return <TLoading what="Loading eligibility" />;
@@ -173,7 +182,11 @@ export function EligibilityPanel() {
   ];
   const decided = s.decision?.decided_at ? String(s.decision.decided_at) : null;
   return (
-    <Pane label="Per-use eligibility of staged histories" ctx={<><MetaChip meta={q.data.meta} /><span>{s.series} staged · {s.rejected.length} refused at import</span></>}>
+    <Pane label="Per-use eligibility of staged histories" ctx={<>
+      <MetaChip meta={q.data.meta} /><span>{s.series} staged · {s.rejected.length} refused at import</span>
+      <span style={{ flex: 1 }} />
+      <button type="button" className="t-iconbtn outline" onClick={() => openPanel("candidates")}>Candidate histories</button>
+    </>}>
       <DTable label="Per-use decisions" cols={cols} rows={s.uses} rowKey={(u) => u.use} />
       <p className="foot">The application's own decisions{decided ? ` (review decision recorded ${stamp(decided)})` : ""}. The package's
         permission is not an admission. Uses marked Never are not served from staged data at all.</p>

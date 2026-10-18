@@ -126,7 +126,7 @@ export function App() {
     document.title = `EGX Quant Lab${mode === "demo" ? " (demo)" : ""}`;
   }, [mode]);
 
-  const needsReport = url.view === "overview" || url.view === "stock" || url.view === "portfolio" || url.view === "workspace";
+  const needsReport = url.view === "overview" || url.view === "stock" || url.view === "workspace";
   const props = report && mode ? { rid: report.report_id, report, url, go, theme, mode } : null;
 
   if (terminal) {
@@ -216,17 +216,30 @@ export function App() {
             {reports.isLoading ? <Loading what="Loading reports" /> : null}
             {needsReport && reports.isSuccess && !list.length ? (
               <Empty title="No daily report yet" icon="doc">
-                Reports appear after the daily job runs (`egxlab daily`, or `egxlab --mode demo demo --replay 40` for the
-                demo). Research and Data & system still work.
+                Reports appear after the daily job runs (<code>egxlab daily</code>, or <code>egxlab --mode demo demo --replay 40</code> for the
+                demo). Without a daily report, you can still use:
+                <div className="row" style={{ justifyContent: "center", marginTop: 10 }}>
+                  <button type="button" className="btn" onClick={() => go({ view: "portfolio" }, true)}>
+                    Portfolio (live records &amp; cash)
+                  </button>
+                  <button type="button" className="btn" onClick={() => go({ view: "research" }, true)}>
+                    Research (Quant &amp; ML workbenches)
+                  </button>
+                  <button type="button" className="btn" onClick={() => go({ view: "system" }, true)}>
+                    Data &amp; system (sources &amp; candidate histories)
+                  </button>
+                </div>
               </Empty>
             ) : null}
             <Suspense fallback={<Loading />}>
               {url.view === "overview" && props ? <OverviewPage {...props} /> : null}
               {url.view === "stock" && props ? <StockPage {...props} /> : null}
-              {url.view === "portfolio" && props ? <PortfolioPage {...props} /> : null}
+              {url.view === "portfolio" && mode && (reports.isSuccess || report) ? (
+                <PortfolioPage rid={report?.report_id} report={report} url={url} go={go} theme={theme} mode={mode} />
+              ) : null}
               {url.view === "workspace" && props ? <WorkspacePage {...props} /> : null}
-              {url.view === "research" && mode ? <ResearchPage mode={mode} /> : null}
-              {url.view === "system" && mode ? <SystemPage rid={report?.report_id} theme={theme} /> : null}
+              {url.view === "research" && mode ? <ResearchPage mode={mode} go={go} url={url} theme={theme} /> : null}
+              {url.view === "system" && mode ? <SystemPage rid={report?.report_id} theme={theme} mode={mode} go={go} url={url} /> : null}
             </Suspense>
           </div>
         </main>
