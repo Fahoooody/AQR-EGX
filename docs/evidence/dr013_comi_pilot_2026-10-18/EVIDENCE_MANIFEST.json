@@ -1,0 +1,42 @@
+{
+  "pilot": "DR-013 v1 COMI evidence pilot (owner-authorised 2026-10-18; no v2, no eligibility change)",
+  "status": "STOPPED_AT_OWNER_ACTION: direct CIB notice and issuer-host linkage page must be saved by the owner (OWNER_CAPTURE)",
+  "pilot_folder": "data/pilot_dr013_comi_20261018 (git-ignored; new folder created for this pilot)",
+  "code": {"git_head": "d4d5dd52b8081de850fb694e730566f4f53aac6a", "src_egxlab_uncommitted": false,
+           "imports_resolve_to": "C:\\Users\\mofah\\Desktop\\AQR-EGX\\src\\egxlab (ca_notice.py, notice_events.py, collection.py match HEAD)"},
+  "isin": "EGS60121C018",
+  "isin_source": "staged_series of the v14 copy (source_symbol COMI.CA); security_versions in the copy has no row for this ISIN",
+  "preserved_artifacts_not_usable_as_notice_records": [
+    {"file": "data/verification/calendar_research_20261017/investegate_cib_bonus_rns_2025-12-03.html",
+     "url": "https://www.investegate.co.uk/announcement/rns/commercial-international-bank-egypt-sae-gdr-reg-s---cbkd/cib-bonus-shares-distribution-2025-/9273952",
+     "sha256": "4d0b94585c22333baee0c676efb322ed30ab0ecc338e02ddebf58dd1615e8208", "size": 50446,
+     "acquired": "lab curl fetch 2026-10-17 ~16:09-16:13 UTC (captures_index.md)",
+     "why_not_used": "not an OWNER_CAPTURE (recording it through rules owner-capture would falsely attest an owner browser save); republisher host is corroborating only under DR-013",
+     "content_as_indexed": "CIB IR release 3 Dec 2025: 1 bonus share per 10 held; distribution Wed 17 Dec 2025 for holders to the end of the Tue 16 Dec 2025 session; no ex-date stated; stated bonus share count 307,851,000 inconsistent with its own capital figures (307,085,100)"},
+    {"file": "data/verification/calendar_research_20261017/mubasher_cib_capital_increase.html",
+     "url": "https://english.mubasher.info/news/4502690/CIB-s-shareholders-approve-EGP-3bn-capital-increase/",
+     "sha256": "5b6775b680c564b4a1c9cd7bbd4aa652df2e2d74ee756b77e7993fd58b197ac2", "size": 311837,
+     "acquired": "lab curl fetch 2026-10-17", "why_not_used": "news outlet: never an accepted source under DR-013"}
+  ],
+  "refused_routes_not_retried": ["cibeg.com/en/Newsroom/News (Incapsula bot challenge, 2026-10-17)", "egx.com.eg (connection reset)", "beta.egx.com.eg (WAF Request Rejected)", "ticker.app (HTTP 403)"],
+  "candidate_pages_for_owner_capture_not_fetched": [
+    {"role": "direct notice", "where": "CIB investor relations on www.cibeg.com: the 3 Dec 2025 release 'CIB Bonus Shares Distribution 2025' (exact URL not confirmed: the lab cannot load cibeg.com)"},
+    {"role": "issuer-host linkage", "where": "EGX listed-company page for COMI naming the bank's website (preferred: exchange source); fallback https://www.cibeg.com/en/about-us/share-and-bank-information (issuer self-statement, weaker)"}
+  ],
+  "home_snapshot": {"original": "data/research_home_v14_eventsource_20261018/egxlab.sqlite (never opened with SQLite)",
+                    "copy": "data/pilot_dr013_comi_20261018/home_v14_copy/egxlab.sqlite",
+                    "sha256": "737d7485741eff4e34f107b322c8169aec296d1abfe522293ffec719f3e02c3e", "size": 191074304,
+                    "condition": "WAL 0 bytes; writer lock names pid 7308, not running; no running process references the home; original sha and size identical before and after copy",
+                    "verification": "copy sha equals original; PRAGMA quick_check ok (read-only open); copy main file sha unchanged after reads (read-only open created -shm/-wal next to the copy only)",
+                    "details": "data/pilot_dr013_comi_20261018/SNAPSHOT_MANIFEST.json"},
+  "comi_history_series_in_copy": {"count_current_EGX_PUBLIC_BETA": 9, "rows": "705-708 each, 2023-10-08..2026-10-15",
+                                  "basis_status": "EVENT_EVIDENCE_UNRESOLVED (event-source/1 NO_ACCEPTABLE_SOURCE)",
+                                  "bars_2025_12_16_and_17": "identical in all nine: 16 Dec close 117.5 vol 2434340; 17 Dec close 103.8 vol 4036800; no flags; adjacent calendar days",
+                                  "details": "data/pilot_dr013_comi_20261018/inspect_copy.json"},
+  "isolation": {"captures": "data/pilot_dr013_comi_20261018/captures (empty)", "notices_and_registry": "data/pilot_dr013_comi_20261018/notices (empty)",
+                "production_root_data/verification/ca_notices": "absent before and after", "sources_config": "config/ca_notice_sources.json read only, unchanged (empty host list)"},
+  "unchanged_checks": {"files": "data/pilot_dr013_comi_20261018/state_before.json, state_after.json, collector_fingerprint_before.json",
+                       "home_v14_unchanged": true, "collector_fingerprint_unchanged": true, "collector_fingerprint_sha256": "17978d244d3b15dd156cd64b627bfa6e28e472c930527d2a0e6cbe73ba1e812b",
+                       "ca_notice_sources_unchanged": true, "egx_calendar_unchanged": true},
+  "report_run": "NOT RUN: no notice record exists; the single authorised report is reserved for after the owner capture"
+}
