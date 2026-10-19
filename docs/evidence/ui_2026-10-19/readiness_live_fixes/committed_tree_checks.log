@@ -1,0 +1,27 @@
+tsc exit 0
+-- focused
+ Test Files  6 passed (6)
+      Tests  160 passed (160)
+-- full
+     × keeps Daily/Market dock, Add panel and Reset layout active when zero daily reports exist 5197ms
+     × restores a customized desktop Data layout missing Candidate histories without saving, then adds Candidate histories on quick-open while preserving custom panels 5215ms
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  src/usability.test.tsx > 1. No-report Terminal workspace dock and panel controls > keeps Daily/Market dock, Add panel and Reset layout active when zero daily reports exist
+ FAIL  src/usability.test.tsx > 2. Panel discoverability and saved-layout compatibility > restores a customized desktop Data layout missing Candidate histories without saving, then adds Candidate histories on quick-open while preserving custom panels
+ Test Files  1 failed | 24 passed (25)
+      Tests  2 failed | 306 passed (308)
+-- build
+build exit 0
+assets
+favicon.svg
+index.html
+1
+-- full rerun 2
+     × restores a customized desktop Data layout missing Candidate histories without saving, then adds Candidate histories on quick-open while preserving custom panels 5713ms
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  src/usability.test.tsx > 2. Panel discoverability and saved-layout compatibility > restores a customized desktop Data layout missing Candidate histories without saving, then adds Candidate histories on quick-open while preserving custom panels
+ Test Files  1 failed | 24 passed (25)
+      Tests  1 failed | 307 passed (308)
+-- usability alone
+ Test Files  1 passed (1)
+      Tests  11 passed (11)

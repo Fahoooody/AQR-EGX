@@ -4,6 +4,31 @@ This describes the state **now**. The 2026-10-05 handover (decisions, sources, c
 unchanged as a separate record in `docs/handoff/history/CLAUDE_CONTINUATION_HANDOFF_2026-10-05.md`, with the interrupted-work
 note `docs/handoff/history/WIP_2026-10-06.md`. Where they disagree with this file, this file wins.
 
+## 0++. LATEST 2026-10-19: readiness live fixes committed as `69e9e43` (frontend only; NOT deployed)
+- **What:** Qwen's three fixes for the defects found in the 19 Oct live check, in 5 `web/` files:
+  - the Simple-view mount gets the terminal tokens via a scoped `.rd-context`, so the focus ring and answer rules show;
+  - the Detail heading scrolls into view once per pick, after the data loads, with `block:start` at every width;
+  - "Not decided on this copy" no longer repeats itself.
+  Integrated from patches 01 and 02. `all-in-one` and the verification-only patch 03 were NOT applied.
+- **Review and routing:**
+  - an Opus `egx-reviewer` at medium effort: commit-ready, no HIGH or MEDIUM findings;
+  - its LOW finding F1, an untested scroll-once guard, was closed by a Sonnet `egx-implementer` test, mutation-checked;
+  - mutations of the guard, `nearest`, the data wait and `.rd-context` are all caught.
+- **Committed-tree checks (`git archive 69e9e43`, autocrlf=false):**
+  - tsc 0; focused 6 files, 160 passed; build OK, and `.rd-context` is present in the CSS;
+  - full suite: 2 failed / 306 passed, then 1 failed / 307 passed of 308.
+  - The failures are only `usability.test.tsx` timeouts at about 5.2-5.7 s under full-suite load; the file passes 11/11
+    alone. The reviewer saw the same flakiness on the unpatched baseline. Follow-up: raise those tests' timeout, or
+    reduce their cost.
+- **Not deployed.** The live site still serves `9318629` (bundle `index-DM-tknDE.js`). After an owner-authorized deploy,
+  these live checks are still owed:
+  - the Simple view at 1440x900 in dark and light (the "Current" chip is now blue in Simple dark: `--real` versus the
+    terminal's purple);
+  - the superseded COMI.CA/INFI.CA copies;
+  - GET-only requests;
+  - Terminal `?panel=candidates` at 375x812.
+- **Evidence:** `docs/evidence/ui_2026-10-19/readiness_live_fixes/`.
+
 ## 0+. DEPLOYED 2026-10-19: local website serves the readiness UI (`9318629`) at http://127.0.0.1:8765/
 - **Deployed:** the frontend of `9318629` (evidence and handoff in `4b4d6ad`). Bundle `assets/index-DM-tknDE.js` (sha256
   `7dcbef87…a847b513`), `index-CVAronKq.css` and `index.html` (`1223a11e…`). Served equals the build.
