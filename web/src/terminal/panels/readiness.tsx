@@ -105,19 +105,20 @@ function firstReason(s: UseStatus, blockers: Blocker[]): string {
     return `First reason as recorded: ${head.title}${more ? ` · ${more} more below` : ""}`;
   }
   if (!s.recorded) return "";
-  if (s.state === "NOT_CANDIDATE") return "No admission decision was made about this copy, so nothing blocks it here.";
+  // A superseded copy carries no recommendation blockers, and the answer already states the no-decision in full, so a
+  // separate first-reason line here would only repeat that same explanation a third time.
+  if (s.state === "NOT_CANDIDATE") return "";
   return "No blocker is recorded for this use.";
 }
 
 /** One use, answered: the decision in words, what the words do and do not mean, and the first reason behind them. */
-function UseAnswer({ title, s, blockers, note }: { title: string; s: UseStatus; blockers: Blocker[]; note?: string }) {
+function UseAnswer({ title, s, blockers }: { title: string; s: UseStatus; blockers: Blocker[] }) {
   const first = firstReason(s, blockers);
   return (
     <div className={`rd-card rd-answer ${s.tone}`}>
       <p className="rd-k">{title}</p>
       <p><StatusTag s={s} /></p>
       <p className="small">{s.plain}</p>
-      {note ? <p className="small dim">{note}</p> : null}
       {first ? <p className="small dim rd-first">{first}</p> : null}
     </div>
   );
@@ -145,10 +146,7 @@ export function ReadinessAnswers({ h }: { h: History }) {
       <h4>What you can use it for</h4>
       <div className="rd-two">
         <UseAnswer title="Close-only research" s={closeOnly} blockers={closeBlockers} />
-        <UseAnswer title="Recommendation admission" s={rec} blockers={recBlockers}
-          note={rec.state === "NOT_CANDIDATE"
-            ? "Admission is decided once per security, on its candidate copy. No admission decision was made about this copy."
-            : undefined} />
+        <UseAnswer title="Recommendation admission" s={rec} blockers={recBlockers} />
       </div>
       <p className="small dim">
         Never served from staged histories: portfolio values, orders and execution backtests, whatever a review file

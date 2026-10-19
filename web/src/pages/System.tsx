@@ -697,7 +697,9 @@ export function SystemPage({ rid, theme, mode, go, url }: SystemPageProps) {
           </div>
           {showCandidates ? (
             <TermCtx.Provider value={termCtx}>
-              <div data-theme={termTheme} style={{ marginTop: 8 }}>
+              {/* rd-context supplies the terminal colour tokens this panel's rules read; outside the terminal they would
+                  resolve to nothing and the focus ring and the decision cards' left rules would collapse. */}
+              <div className="rd-context" data-theme={termTheme} style={{ marginTop: 8 }}>
                 <CandidatesPanel />
               </div>
             </TermCtx.Provider>

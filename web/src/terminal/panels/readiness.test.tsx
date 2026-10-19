@@ -3,7 +3,7 @@
 // long identifiers, and statuses that read as words (the colour only reinforces them). Synthetic fixtures shaped like the
 // API's answers; only the network layer and the chart canvas are replaced.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -25,6 +25,14 @@ vi.mock("../../charts", () => ({
 
 import { TermCtx, type TermValue } from "../context";
 import { CandidatesPanel } from "./candidates";
+
+// Fix 1 is a claim about the text of the rules, so the stylesheet and the Simple page are read as files rather than
+// imported: this project runs Vitest with `css: false`, which answers a `.css?raw` import with an empty module. The
+// specifier is computed because no Node type definitions are installed here.
+const disk = await import("node:" + "fs");
+const asText = (relative: string) => String(disk.readFileSync(new URL(relative, import.meta.url), "utf8"));
+const readinessCss = asText("../readiness.css");
+const systemPage = asText("../../pages/System.tsx");
 
 const history = (over: Record<string, unknown> = {}) => ({
   series_id: "ser_comi", symbol: "COMI.CA", isin: "EGS60121C018", source: "EGX_PUBLIC_BETA_VIA_PRICE_CANDIDATE", current: true,
@@ -64,7 +72,7 @@ function mount(staging = true) {
   const value: TermValue = { mode: "real", theme: "dark", url: { view: "overview" }, go: () => undefined, report: undefined,
     rid: undefined, staging, openPanel: () => undefined };
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  return render(<QueryClientProvider client={qc}><TermCtx.Provider value={value}><CandidatesPanel /></TermCtx.Provider></QueryClientProvider>);
+  return { ...render(<QueryClientProvider client={qc}><TermCtx.Provider value={value}><CandidatesPanel /></TermCtx.Provider></QueryClientProvider>), qc };
 }
 
 /** The panel under StrictMode — the configuration `src/main.tsx` actually renders, where React renders every component
@@ -421,6 +429,14 @@ function installScrollSpy() {
   return { spy, restore() { window.HTMLElement.prototype.scrollIntoView = original; } };
 }
 
+/** The same, but keeping the element that was scrolled, so a test can say where the view landed and not only how. */
+function installScrollRecorder() {
+  const original = window.HTMLElement.prototype.scrollIntoView;
+  const calls: { el: HTMLElement; arg: unknown }[] = [];
+  window.HTMLElement.prototype.scrollIntoView = function (this: HTMLElement, arg?: unknown) { calls.push({ el: this, arg }); };
+  return { calls, restore() { window.HTMLElement.prototype.scrollIntoView = original; } };
+}
+
 describe("the polish pass: the answers first, each reason once", () => {
   beforeEach(() => {
     mocks.candidates.mockResolvedValue(LIST([history()]));
@@ -520,7 +536,7 @@ describe("the polish pass: keyboard, selection and narrow screens", () => {
     }
   });
 
-  it("scrolls only to the nearest edge on a wide screen, where the list stays reachable", async () => {
+  it("brings the detail's heading to the top on a wide screen too, where the list sits above it", async () => {
     const scroll = installScrollSpy();
     try {
       mocks.candidates.mockResolvedValue(LIST([history()]));
@@ -528,7 +544,7 @@ describe("the polish pass: keyboard, selection and narrow screens", () => {
       mount();
       fireEvent.click(await screen.findByText("COMI.CA"));
       await screen.findByRole("region", { name: "COMI.CA data readiness" });
-      expect(scroll.spy).toHaveBeenCalledWith({ block: "nearest" });
+      expect(scroll.spy).toHaveBeenCalledWith({ block: "start" });
     } finally {
       scroll.restore();
     }
@@ -693,6 +709,24 @@ describe("the repair pass: picking a history again still reaches its answers", (
     }
   });
 
+  it("does not scroll again when the open detail is refetched with changed data", async () => {
+    const scroll = installScrollSpy();
+    try {
+      mocks.candidates.mockResolvedValue(LIST([history()]));
+      mocks.candidate.mockResolvedValue(DETAIL());
+      const { qc } = mount();
+      await openDetail();
+      await waitFor(() => expect(scroll.spy).toHaveBeenCalledTimes(1));
+      mocks.candidate.mockResolvedValue(DETAIL({ points: [{ session: "2026-01-05", close: 11 }] }));   // what an Action's invalidation brings
+      await act(async () => { await qc.invalidateQueries({ queryKey: ["candidate", "ser_comi"] }); });
+      await waitFor(() => expect(mocks.candidate).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(mocks.line.mock.lastCall?.[0].points).toEqual([{ date: "2026-01-05", value: 11 }]));   // the new data is on screen
+      expect(scroll.spy).toHaveBeenCalledTimes(1);                          // the view stays where the reader left it
+    } finally {
+      scroll.restore();
+    }
+  });
+
   it("scrolls to each detail in turn when a different history is picked", async () => {
     const scroll = installScrollSpy();
     try {
@@ -705,11 +739,11 @@ describe("the repair pass: picking a history again still reaches its answers", (
       fireEvent.click(await screen.findByText("COMI.CA"));
       await screen.findByRole("region", { name: "COMI.CA data readiness" });
       await waitFor(() => expect(scroll.spy).toHaveBeenCalledTimes(1));
-      expect(scroll.spy).toHaveBeenLastCalledWith({ block: "nearest" });   // wide: the list stays reachable
+      expect(scroll.spy).toHaveBeenLastCalledWith({ block: "start" });   // the heading of the detail, not its end
       fireEvent.click(await screen.findByText("INFI.CA"));
       await screen.findByRole("region", { name: "INFI.CA data readiness" });
       await waitFor(() => expect(scroll.spy).toHaveBeenCalledTimes(2));
-      expect(scroll.spy).toHaveBeenLastCalledWith({ block: "nearest" });
+      expect(scroll.spy).toHaveBeenLastCalledWith({ block: "start" });
     } finally {
       scroll.restore();
     }
@@ -800,7 +834,7 @@ describe("integration claim b: picking a history scrolls to its detail every tim
     }
   });
 
-  it("scrolls again after a viewport change, with the block matching the new layout", async () => {
+  it("scrolls again for each pick after a viewport change, always to the detail's heading", async () => {
     const width = installSwitchableNarrow(false);
     const scroll = installScrollSpy();
     try {
@@ -808,8 +842,9 @@ describe("integration claim b: picking a history scrolls to its detail every tim
       mount();
       fireEvent.click(await screen.findByText("COMI.CA"));
       await screen.findByRole("region", { name: "COMI.CA data readiness" });
-      await waitFor(() => expect(scroll.spy).toHaveBeenLastCalledWith({ block: "nearest" }));
-      width.set(true);
+      await waitFor(() => expect(scroll.spy).toHaveBeenLastCalledWith({ block: "start" }));
+      width.set(true);                                                   // a resize alone moves nothing
+      expect(scroll.spy).toHaveBeenCalledTimes(1);
       fireEvent.click(await screen.findByRole("button", { name: /INFI\.CA/ }));
       await screen.findByRole("region", { name: "INFI.CA data readiness" });
       await waitFor(() => expect(scroll.spy).toHaveBeenLastCalledWith({ block: "start" }));
@@ -819,7 +854,7 @@ describe("integration claim b: picking a history scrolls to its detail every tim
       fireEvent.click(within(table).getByText("COMI.CA"));
       await screen.findByRole("region", { name: "COMI.CA data readiness" });
       await waitFor(() => expect(scroll.spy.mock.calls.length).toBeGreaterThan(narrowCalls));
-      expect(scroll.spy).toHaveBeenLastCalledWith({ block: "nearest" });
+      expect(scroll.spy).toHaveBeenLastCalledWith({ block: "start" });
     } finally {
       scroll.restore();
       width.restore();
@@ -968,5 +1003,211 @@ describe("integration claim f: a reason code this interface does not know stays 
     expect(seen).toContain("RAW_UNVERIFIED2:y");
     expect(seen).toContain("currency-like but not a currency check");
     expect(region.textContent).not.toMatch(/Priced in|behind the expected session|not been re-hashed/);
+  });
+});
+
+// ------------------------------------------------------------------------------ the live-deployment fixes, 2026-10-19
+
+/** Every `--t-*` a rule in `css` reads through `var()`, without repeats. */
+function tokensRead(css: string): string[] {
+  return [...new Set([...css.matchAll(/var\(\s*(--t-[a-z0-9-]+)/g)].map((m) => m[1]!))];
+}
+
+/** The custom properties declared by the first rule whose selector contains `selector` (empty when absent). */
+function propertiesOf(css: string, selector: string): { name: string; value: string }[] {
+  const at = css.indexOf(selector);
+  if (at < 0) return [];
+  const open = css.indexOf("{", at);
+  const close = css.indexOf("}", open);
+  if (open < 0 || close < 0) return [];
+  return [...css.slice(open, close).matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/g)]
+    .map((m) => ({ name: m[1]!, value: m[2]!.trim() }));
+}
+
+describe("fix 1: the readiness colours and focus rings resolve outside the terminal", () => {
+  it("the two rules the report named really do read a terminal token", () => {
+    // Without this the coverage check below could pass on a stylesheet that asked for nothing.
+    expect(readinessCss).toMatch(/table\.dt tbody tr:focus-visible\s*\{[^}]*var\(--t-focus\)/);
+    expect(readinessCss).toMatch(/\.rd-answer\s*\{[^}]*var\(--t-border-strong\)/);
+    expect(readinessCss).toMatch(/\.rd-card-btn:focus-visible\s*\{[^}]*var\(--t-focus\)/);
+  });
+
+  it("every terminal token a readiness rule reads is handed to it by the container used outside .term", () => {
+    const given = propertiesOf(readinessCss, ".rd-context {");
+    expect(given.length).toBeGreaterThan(0);
+    const missing = tokensRead(readinessCss).filter((t) => !given.some((d) => d.name === t));
+    expect(missing).toEqual([]);
+  });
+
+  it("the container re-points the tokens at the application's own, so no new colour is invented", () => {
+    const given = propertiesOf(readinessCss, ".rd-context {");
+    expect(given.length).toBeGreaterThan(0);
+    for (const d of given) {
+      expect(d.value.startsWith("var(--") || d.value.startsWith("color-mix(in srgb, var(--")).toBe(true);
+    }
+  });
+
+  it("the Simple view mounts Candidate histories inside that container", () => {
+    const at = systemPage.indexOf("<CandidatesPanel />");
+    expect(at).toBeGreaterThan(-1);
+    expect(systemPage.slice(Math.max(0, at - 500), at)).toMatch(/className="rd-context"/);
+  });
+
+  it("keeps the terminal's own rules out of the way: no shared table or global selector was re-pointed", () => {
+    expect(readinessCss).not.toMatch(/^\.term\b/m);
+    expect(readinessCss).not.toMatch(/:root\s*\{/);
+  });
+});
+
+describe("fix 2: picking a history lands on its heading once its answers are on screen", () => {
+  it("waits for the detail instead of scrolling while it still says the history is loading", async () => {
+    const scroll = installScrollRecorder();
+    try {
+      let settle!: (v: unknown) => void;
+      mocks.candidates.mockResolvedValue(LIST([history()]));
+      mocks.candidate.mockImplementation(() => new Promise((r) => { settle = r; }));
+      mount();
+      fireEvent.click(await screen.findByText("COMI.CA"));
+      expect(await screen.findByRole("status")).toHaveProperty("textContent", "Loading the history…");
+      expect(scroll.calls).toHaveLength(0);                       // the defect: one scroll fired before any answer existed
+      settle(DETAIL());
+      const region = await screen.findByRole("region", { name: "COMI.CA data readiness" });
+      await waitFor(() => expect(scroll.calls).toHaveLength(1));
+      expect(scroll.calls[0]!.arg).toEqual({ block: "start" });
+      expect(scroll.calls[0]!.el).toBe(region.querySelector("h4"));   // the heading, so the answers start at the top
+      expect(scroll.calls[0]!.el.textContent).toContain("COMI.CA");
+    } finally {
+      scroll.restore();
+    }
+  });
+
+  it("does not move the view again for a search, a filter or a re-render that picked nothing", async () => {
+    const scroll = installScrollRecorder();
+    try {
+      mocks.candidates.mockResolvedValue(LIST([history(), history({ series_id: "ser_infi", symbol: "INFI.CA", isin: "EGS01041C010" })]));
+      mocks.candidate.mockImplementation((id: string) => Promise.resolve(DETAIL({
+        history: history({ series_id: id, symbol: id === "ser_infi" ? "INFI.CA" : "COMI.CA" }),
+      })));
+      mount();
+      fireEvent.click(await screen.findByText("COMI.CA"));
+      await screen.findByRole("region", { name: "COMI.CA data readiness" });
+      await waitFor(() => expect(scroll.calls).toHaveLength(1));
+      const list = screen.getByRole("table", { name: "Data readiness by security" });
+      fireEvent.change(screen.getByLabelText("Find"), { target: { value: "COMI" } });
+      fireEvent.change(screen.getByLabelText("Find"), { target: { value: "" } });
+      fireEvent.change(screen.getByLabelText("Show"), { target: { value: "research" } });
+      fireEvent.change(screen.getByLabelText("Show"), { target: { value: "all" } });
+      await waitFor(() => expect(within(list).getByText("COMI.CA")).toBeTruthy());
+      expect(scroll.calls).toHaveLength(1);
+    } finally {
+      scroll.restore();
+    }
+  });
+
+  it("scrolls exactly once per pick under StrictMode, and none for a re-render", async () => {
+    const scroll = installScrollRecorder();
+    try {
+      mocks.candidates.mockResolvedValue(LIST([history()]));
+      mocks.candidate.mockResolvedValue(DETAIL());
+      const view = mountStrict();
+      fireEvent.click(await screen.findByText("COMI.CA"));
+      await screen.findByRole("region", { name: "COMI.CA data readiness" });
+      await waitFor(() => expect(scroll.calls).toHaveLength(1));
+      view.again();
+      await waitFor(() => expect(screen.getByRole("region", { name: "COMI.CA data readiness" })).toBeTruthy());
+      expect(scroll.calls).toHaveLength(1);
+      fireEvent.click(screen.getByRole("button", { name: "Back to the list" }));
+      expect(scroll.calls).toHaveLength(2);                      // the list, then the same history picked again
+      const list = screen.getByRole("table", { name: "Data readiness by security" });
+      fireEvent.click(within(list).getByText("COMI.CA"));
+      await waitFor(() => expect(scroll.calls).toHaveLength(3));
+      for (const c of scroll.calls) expect(c.arg).toEqual({ block: "start" });
+      expect(mocks.candidate).toHaveBeenCalledTimes(1);          // no extra read for any of it
+    } finally {
+      scroll.restore();
+    }
+  });
+
+  it("takes the keyboard selection to the heading too, and moves no focus", async () => {
+    const scroll = installScrollRecorder();
+    try {
+      mocks.candidates.mockResolvedValue(LIST([history(), history({ series_id: "ser_infi", symbol: "INFI.CA", isin: "EGS01041C010" })]));
+      mocks.candidate.mockImplementation((id: string) => Promise.resolve(DETAIL({
+        history: history({ series_id: id, symbol: id === "ser_infi" ? "INFI.CA" : "COMI.CA" }),
+      })));
+      mount();
+      const table = await screen.findByRole("table", { name: "Data readiness by security" });
+      const [, second] = Array.from(table.querySelectorAll("tbody tr")) as HTMLElement[];
+      second!.focus();
+      fireEvent.keyDown(second!, { key: "Enter" });
+      const region = await screen.findByRole("region", { name: "INFI.CA data readiness" });
+      await waitFor(() => expect(scroll.calls).toHaveLength(1));
+      expect(scroll.calls[0]!.el).toBe(region.querySelector("h4"));
+      expect(document.activeElement).toBe(second);               // the row keeps focus; nothing was taken from it
+    } finally {
+      scroll.restore();
+    }
+  });
+});
+
+describe("fix 3: a superseded copy is explained once, with its reasons still separate", () => {
+  const SUPERSEDED = () => history({
+    current: false,
+    application_use: { research_close_only: "NOT_SUITABLE", recommendation: "NOT_CANDIDATE" },
+    application_reasons: { research_close_only: ["40 sessions < 120"], recommendation: [] },
+  });
+
+  async function superseded() {
+    const h = SUPERSEDED();
+    mocks.candidates.mockResolvedValue(LIST([h]));
+    mocks.candidate.mockResolvedValue(DETAIL({ history: h }));
+    mount();
+    return openDetail(h.symbol);
+  }
+
+  it("states that no admission decision was made about this copy once, not three times", async () => {
+    const region = await superseded();
+    const said = (region.textContent ?? "").match(/admission decision was made/gi) ?? [];
+    expect(said).toHaveLength(1);
+    expect(region.textContent).toMatch(/this is not a refusal and not an approval/i);
+    expect(within(region).queryAllByText(/No admission decision was made about this copy/)).toHaveLength(0);
+  });
+
+  it("keeps the status word, the two uses and the close-only reason all distinct", async () => {
+    const region = await superseded();
+    const cards = Array.from(region.querySelectorAll(".rd-answer"));
+    expect(cards).toHaveLength(2);
+    expect(cards[1]!.textContent).toContain("Not decided on this copy");
+    expect(cards[1]!.textContent).not.toMatch(/Not allowed|Blocked/);      // not turned into a refusal
+    expect(cards[0]!.textContent).toContain("First reason as recorded: Below the configured minimum");
+    expect(region.textContent).toMatch(/Close-only research · 1 reason/);
+    expect(region.querySelectorAll("li.rd-block")).toHaveLength(1);
+  });
+
+  it("still gives the verbatim service reason in full", async () => {
+    const region = await superseded();
+    const raw = region.querySelector("details.rd-raw") as HTMLDetailsElement;
+    expect(raw.textContent).toContain("40 sessions < 120");
+  });
+
+  it("leaves an unknown status and an unrecorded decision exactly as they were", async () => {
+    const h = history({ application_use: { research_close_only: "SUITABLE_LIMITED", recommendation: "QUANTUM_FLUX" },
+      application_reasons: { research_close_only: [], recommendation: [] } });
+    mocks.candidates.mockResolvedValue(LIST([h]));
+    mocks.candidate.mockResolvedValue(DETAIL({ history: h }));
+    mount();
+    const region = await openDetail(h.symbol);
+    const cards = Array.from(region.querySelectorAll(".rd-answer"));
+    expect(cards[1]!.textContent).toContain("QUANTUM_FLUX");               // the code as it arrived
+    expect(cards[1]!.textContent).toMatch(/no wording for/i);
+    expect(cards[1]!.textContent).toMatch(/No blocker is recorded for this use\./);
+    const none = history({ application_use: { research_close_only: null, recommendation: null }, application_reasons: {} });
+    mocks.candidates.mockResolvedValue(LIST([none]));
+    mocks.candidate.mockResolvedValue(DETAIL({ history: none }));
+    cleanup();
+    mount();
+    const plain = await openDetail(none.symbol);
+    expect(within(plain).getAllByText("Not recorded").length).toBeGreaterThanOrEqual(2);
+    expect(plain.textContent).toMatch(/An absent decision is not an approval/);
   });
 });

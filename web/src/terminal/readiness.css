@@ -99,3 +99,27 @@ table.dt tbody tr:focus-visible { outline: 2px solid var(--t-focus); outline-off
   .rd-card-btn { min-height: 44px; padding: 10px 12px; }
   .rd-back { display: inline-flex; }
 }
+
+/* ------------------------------------------------------------------ mounting outside the terminal
+ * Candidate histories also renders on a Simple-view page, where there is no `.term` ancestor and so no `--t-*` tokens.
+ * Its own panel supplies `.tw`, so the layout and type rules already apply — but the shared table, chip and metric rules
+ * above are global selectors reading `var(--t-*)`, and a token that resolves to nothing makes its whole declaration
+ * invalid at computed-value time: `outline: 2px solid var(--t-focus)` on a focused row collapses to no outline at all
+ * (it outranks the page-wide focus rule, so nothing replaces it), and a decision card's `border-left` loses its style.
+ * These rules re-point every terminal token at the application's own variables, which already follow the light and dark
+ * themes, so the block reads the same in both hosts while keeping each host's palette. Scoped to a container the Simple
+ * mount names, never on `.term` and never on a shared table rule, so the terminal is untouched.
+ */
+.rd-context {
+  --t-page: var(--bg); --t-chrome: var(--surface); --t-panel: var(--surface); --t-panel-head: var(--surface);
+  --t-input: var(--surface-2); --t-raise: var(--surface-2); --t-hover: var(--surface-2); --t-active: var(--accent-soft);
+  --t-divider: var(--border); --t-border: var(--border); --t-border-strong: color-mix(in srgb, var(--text-3) 55%, transparent);
+  --t-text: var(--text); --t-text-strong: var(--text); --t-text-2: var(--text-2); --t-text-3: var(--text-3);
+  --t-accent: var(--accent); --t-accent-strong: var(--accent); --t-on-accent: var(--accent-text);
+  --t-accent-soft: var(--accent-soft); --t-focus: var(--focus); --t-up: var(--up); --t-down: var(--down);
+  --t-chart-bg: var(--chart-bg); --t-chart-grid: var(--chart-grid);
+  --t-good: var(--good); --t-warn: var(--warn); --t-bad: var(--bad); --t-info: var(--real); --t-stage: var(--real);
+  min-width: 0;
+}
+/* `.dim` is coloured inside the terminal's tables only; here it also labels the detail's notes and the ISIN line. */
+.rd-context .dim { color: var(--t-text-3); }

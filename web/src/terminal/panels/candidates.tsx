@@ -140,12 +140,26 @@ function Returns({ d }: { d: z.infer<typeof S.CandidateDetail> }) {
   );
 }
 
-function Detail({ id, clar, pkg, onBack }: {
+function Detail({ id, clar, pkg, onBack, pick }: {
   id: string; clar: Clarification[]; pkg: { version: string; manifest: string }; onBack: () => void;
+  /** the parent's pick counter: each selection is one token, so re-picking the same history counts again */
+  pick: number;
 }) {
   const { theme } = useTerm();
   const q = useQuery({ queryKey: ["candidate", id], queryFn: () => api.candidate(id), retry: false });
   const pts = useMemo(() => (q.data?.data.points ?? []).map((p) => ({ date: p.session, value: p.close })), [q.data]);
+  // The heading is brought to the top of the view once per pick, and only when this history's answers are on screen:
+  // scrolling from the parent ran while the detail still held the previous content (or a loading note), which landed the
+  // reader near the bottom of a detail they had not yet seen. No focus is moved, and a later re-render with the same
+  // pick — typing in Find, changing the filter, a resize — does nothing.
+  const heading = useRef<HTMLHeadingElement>(null);
+  const scrolledFor = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (q.isLoading || q.error || !q.data) return;
+    if (scrolledFor.current === pick) return;
+    scrolledFor.current = pick;
+    heading.current?.scrollIntoView?.({ block: "start" });
+  }, [pick, q.isLoading, q.error, q.data]);
   if (q.isLoading) return <TLoading what="Loading the history" />;
   if (q.error || !q.data) return <TError error={q.error} />;
   const d = q.data.data;
@@ -159,7 +173,7 @@ function Detail({ id, clar, pkg, onBack }: {
   return (
     <div className="stack" style={{ gap: 8 }} role="region" aria-label={`${h.symbol} data readiness`}>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
-        <h4 style={{ margin: 0 }}>{h.symbol} <span className="dim">· ISIN {h.isin ?? "not recorded"}</span></h4>
+        <h4 ref={heading} style={{ margin: 0 }}>{h.symbol} <span className="dim">· ISIN {h.isin ?? "not recorded"}</span></h4>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
           <button type="button" className="btn rd-back" onClick={onBack}>Back to the list</button>
           <Chip kind="warn">RESEARCH_ONLY</Chip>
@@ -205,20 +219,10 @@ export function CandidatesPanel() {
   const [text, setText] = useState("");
   const [filter, setFilter] = useState<FilterId>("all");
   const listTop = useRef<HTMLDivElement>(null);
-  const detailWrap = useRef<HTMLDivElement>(null);
   const [picks, setPicks] = useState(0);
-  const scrolled = useRef(0);
   const q = useQuery({ queryKey: ["candidates"], queryFn: api.candidates, enabled: staging, retry: false });
-  // Selecting a history must make its answers reachable: on a narrow screen the detail starts below the whole card list,
-  // so the pick itself brings it into view. A counter schedules this, not the selected id — picking the same history
-  // again after "Back to the list" has to scroll again. Nothing else runs on a pick: the query key is unchanged, so the
-  // cached detail is reused, and no write is triggered.
-  useEffect(() => {
-    if (picks === scrolled.current) return;
-    scrolled.current = picks;
-    const el = detailWrap.current;
-    if (el && typeof el.scrollIntoView === "function") el.scrollIntoView({ block: narrow ? "start" : "nearest" });
-  }, [picks, narrow]);
+  // A pick is one token handed to the detail, which scrolls its own heading once it has the answers on screen. Nothing
+  // else runs on a pick: the list query is cached, so the detail reuses it and no request or write is triggered here.
   const pick = (id: string) => { setSel(id); setPicks((n) => n + 1); };
   const backToList = () => {
     const el = listTop.current;
@@ -286,8 +290,8 @@ export function CandidatesPanel() {
             <p className="rd-none">{rows.length} of {d.histories.length} histories shown.</p>
           ) : null}
           <Actions />
-          <div ref={detailWrap}>
-            {sel ? <Detail id={sel} clar={d.provenance_clarifications} pkg={pkg} onBack={backToList} />
+          <div>
+            {sel ? <Detail id={sel} clar={d.provenance_clarifications} pkg={pkg} onBack={backToList} pick={picks} />
               : <p className="dim">Select a security to see what its data supports, what blocks the rest, and where the
                 information came from.</p>}
           </div>
