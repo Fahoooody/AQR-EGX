@@ -422,6 +422,11 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(() => 800);
   setViewport(false);
 });
+// These tests mount the full App several times under StrictMode: 0.8-2.5 s alone, up to 4.7 s under full-suite CPU
+// contention, with failures seen at 5.2-5.7 s. Every findBy/waitFor keeps its own 1 s wait, so a broken step still fails
+// fast. Evidence: docs/evidence/ui_2026-10-19/test_reliability/.
+const FULL_APP_TIMEOUT_MS = 15_000;
+
 
 afterEach(() => {
   cleanup();
@@ -449,7 +454,7 @@ describe("1. No-report Terminal workspace dock and panel controls", () => {
     fireEvent.click(resetBtn);
     expect(await screen.findByText(/Starter layout restored/i)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
-  });
+  }, FULL_APP_TIMEOUT_MS);
 });
 
 describe("2. Panel discoverability and saved-layout compatibility", () => {
@@ -518,7 +523,7 @@ describe("2. Panel discoverability and saved-layout compatibility", () => {
     fireEvent.click(screen.getByRole("link", { name: "Data" }));
     expect(await screen.findByText(/price_candidate_v4/i)).toBeTruthy();
     expect(await screen.findByText(/Initial funding/i)).toBeTruthy();
-  });
+  }, FULL_APP_TIMEOUT_MS);
 
   it("restores a customized desktop Research layout missing ML workbench without saving, then opens ML workbench on quick-open while keeping custom panels", async () => {
     openApp("?ws=research&panel=ml");
@@ -543,7 +548,7 @@ describe("2. Panel discoverability and saved-layout compatibility", () => {
     fireEvent.click(within(strategiesPane).getAllByRole("button", { name: "ML workbench" })[0]!);
     expect((await screen.findAllByRole("region", { name: "ML workbench" })).length).toBeGreaterThan(0);
     expect(screen.getByText(/Initial funding/i)).toBeTruthy();
-  });
+  }, FULL_APP_TIMEOUT_MS);
 
   it("navigates across desktop workspaces via panel deep-links, browser popstate, and viewport transitions without calling the outgoing dock", async () => {
     openApp("?ws=market");
@@ -588,7 +593,7 @@ describe("2. Panel discoverability and saved-layout compatibility", () => {
 
     setViewport(false);
     expect(await screen.findByRole("region", { name: "ML workbench" })).toBeTruthy();
-  });
+  }, FULL_APP_TIMEOUT_MS);
 });
 
 describe("3. Report-independent Portfolio and Cash entry", () => {
@@ -640,7 +645,7 @@ describe("3. Report-independent Portfolio and Cash entry", () => {
     // Trade tab still enforces report security identity requirement
     fireEvent.click(screen.getByRole("button", { name: "Purchase or sale" }));
     expect(screen.getByText(/No securities in this report to record against/i)).toBeTruthy();
-  });
+  }, FULL_APP_TIMEOUT_MS);
 
   it("keeps Cash entry unblocked in Terminal EntryPanel even when report securities fail to load", async () => {
     h.reports = [

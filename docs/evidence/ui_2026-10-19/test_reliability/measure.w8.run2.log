@@ -1,0 +1,347 @@
+
+ RUN  v5.0.3 C:/Users/mofah/AppData/Local/Temp/utt_203547/final/web
+
+ ✓ src/terminal/panels/readiness.test.tsx > readiness view states > shows a loading line while the answer is on its way 385ms
+ ✓ src/terminal/panels/readiness.test.tsx > readiness view states > shows the service's message when it answers 404, not an empty readiness table 47ms
+ ✓ src/terminal/panels/readiness.test.tsx > readiness view states > shows an error without pretending the data is empty 44ms
+ ✓ src/terminal/panels/quant.test.tsx > quant workbench panel > builds the form from the engine spec with its defaults and offers only the available data sources 661ms
+ ✓ src/terminal/panels/ml.test.tsx > ML workbench panel > always shows the DEMO research-only note 580ms
+ ✓ src/terminal/panels/ml.test.tsx > ML workbench panel > shows the refusal and no forms when the workbench is unavailable 37ms
+ ✓ src/terminal/panels/readiness.test.tsx > readiness view states > says nothing is staged and offers only the import step 133ms
+ ✓ src/entryForms.migration.test.tsx > C1-M1: an old recovery copy that cannot be read is never treated as absent > new entries are withheld while it cannot be read, and its original id is restored once access returns 716ms
+ ✓ src/terminal/panels/readiness.test.tsx > readiness rows > writes each status as words, with the mark hidden from assistive technology 142ms
+ ✓ src/terminal/panels/readiness.test.tsx > readiness rows > reports an absent decision as not recorded and keeps it out of both filters 160ms
+ ✓ src/terminal/panels/readiness.test.tsx > readiness rows > finds a history by symbol, ISIN or capture id, and says when nothing matches 138ms
+ ✓ src/terminal/panels/readiness.test.tsx > readiness rows > keeps a long symbol and identifier whole instead of shortening them 67ms
+ ✓ src/terminal/panels/ml.test.tsx > ML workbench panel > posts exactly the documented run keys, with parameters taken from the catalogue 532ms
+ ✓ src/terminal/panels/ml.test.tsx > ML workbench panel > builds a dataset with only the documented keys 83ms
+ ✓ src/terminal/selection.test.tsx > an unavailable explicit staged selection never becomes another security > a staged id that is not in the list shows 'not available' in the panels and the status bar 813ms
+ ✓ src/entryForms.migration.test.tsx > C1-M1: an old recovery copy that cannot be read is never treated as absent > when the old key positively does not exist, the journal stays usable (positive control) 550ms
+ ✓ src/terminal/panels/quant.test.tsx > quant workbench panel > posts the exact run body after a confirm step and shows the message, including already recorded 697ms
+ ✓ src/entryForms.test.tsx > trade entry form > locks after a success, so another click cannot record a second copy 1156ms
+ ✓ src/entryForms.reload.test.tsx > a committed entry whose response was lost survives a page reload (audit R1) > comes back unresolved with its values, and sending it again records it once (10 shares, not 20) 1415ms
+ ✓ src/terminal/panels/readiness.test.tsx > readiness rows > opens a history with the keyboard and answers the five questions 262ms
+ ✓ src/terminal/selection.test.tsx > an unavailable explicit staged selection never becomes another security > while the staged list is still loading the selection is loading, not a fallback 233ms
+ ✓ src/terminal/panels/quant.test.tsx > quant workbench panel > refuses an out-of-range value in the browser before anything is sent 199ms
+ ✓ src/terminal/panels/ml.test.tsx > ML workbench panel > reads a null metric as unavailable with the server's reason, never 0 367ms
+ ✓ src/terminal/selection.test.tsx > an unavailable explicit staged selection never becomes another security > when the staged request fails the selection is an error, not a fallback 135ms
+ ✓ src/entryForms.migration.test.tsx > C1-M2: clearing corrupt IndexedDB data restores a readable old copy before new entries > after the clear the old purchase comes back with its original id, and no new entry is offered meanwhile 315ms
+ ✓ src/terminal/panels/readiness.test.tsx > the detail answers in plain words > separates capture time from the market dates covered and marks the name as absent 230ms
+ ✓ src/terminal/selection.test.tsx > an unavailable explicit staged selection never becomes another security > when no staging home is configured (404) the selection is unavailable, not a fallback 106ms
+ ✓ src/terminal/panels/quant.test.tsx > quant workbench panel > shows a refused run's message 254ms
+ ✓ src/entryForms.migration.test.tsx > C1-M2: clearing corrupt IndexedDB data restores a readable old copy before new entries > if moving the old copy fails after the clear, new entries stay paused 147ms
+ ✓ src/terminal/selection.test.tsx > an unavailable explicit staged selection never becomes another security > in demo mode, where staged data are never offered, an explicit series is unavailable and nothing is requested 107ms
+ ✓ src/terminal/selection.test.tsx > an unavailable explicit report security never becomes another security > a report security id that is not in the report shows 'not available' 97ms
+ ✓ src/terminal/panels/ml.test.tsx > ML workbench panel > shows the fold table with the planned test window and the diagnostic-only OOB label 408ms
+ ✓ src/terminal/panels/readiness.test.tsx > the detail answers in plain words > shows the two statuses side by side and explains the recommendation blocker with its evidence 253ms
+ ✓ src/entryForms.reload.test.tsx > a committed entry whose response was lost survives a page reload (audit R1) > never keeps the session token in the recovery copy 700ms
+ ✓ src/terminal/panels/quant.test.tsx > quant workbench panel > renders a SUCCEEDED experiment's summary, a chart for the dated table and the export links 345ms
+ ✓ src/terminal/selection.test.tsx > an unavailable explicit report security never becomes another security > when the report's securities cannot be loaded the explicit selection is an error 122ms
+ ✓ src/terminal/selection.test.tsx > a malformed selection in the address is unavailable, not silently dropped (review of the F4 repair) > an invalid stock identifier shows 'not available' instead of the first report security 56ms
+ ✓ src/terminal/panels/readiness.test.tsx > the detail answers in plain words > does not offer a control for a use that is never served 211ms
+ ✓ src/terminal/panels/ml.test.tsx > ML workbench panel > shows a refused action's message 239ms
+ ✓ src/terminal/panels/quant.test.tsx > quant workbench panel > does not chart a table whose first column is not dates 172ms
+ ✓ src/terminal/panels/readiness.test.tsx > the detail answers in plain words > still shows the application's raw check state in the detail, now that the list has no such column 155ms
+ ✓ src/entryForms.migration.test.tsx > while the journal is read again after a clear (final review of the C1-M2 repair) > nothing new is sent until the re-read is finished, even by a submit that bypasses the disabled button 624ms
+ ✓ src/terminal/panels/readiness.test.tsx > the detail answers in plain words > keeps the technical provenance expandable and complete 178ms
+ ✓ src/terminal/panels/ml.test.tsx > Bounded tuning > takes decimals for a number-typed parameter whose default looks whole, in the tuning form 223ms
+ ✓ src/entryForms.test.tsx > trade entry form > records an intentionally identical later trade only through an explicit new entry with a new id 1116ms
+ ✓ src/terminal/panels/quant.test.tsx > quant workbench panel > shows a REFUSED experiment's error 141ms
+ ✓ src/terminal/selection.test.tsx > a malformed selection in the address is unavailable, not silently dropped (review of the F4 repair) > an invalid series identifier is unavailable as a staged history, and picking a security replaces it 412ms
+ ✓ src/terminal/panels/readiness.test.tsx > partial open/high/low reads the same in every layout > names the missing fields in the desktop row 60ms
+ ✓ src/terminal/panels/quant.test.tsx > quant workbench panel > warns when the compared experiments use different engines or panels 322ms
+ ✓ src/terminal/selection.test.tsx > selections that do resolve (positive controls) > with no explicit selection the first report security is the default 124ms
+ ✓ src/terminal/panels/readiness.test.tsx > partial open/high/low reads the same in every layout > names them in the detail, and never says all three are absent 160ms
+ ✓ src/terminal/panels/readiness.test.tsx > partial open/high/low reads the same in every layout > names them in the mobile card 108ms
+ ✓ src/terminal/panels/readiness.test.tsx > partial open/high/low reads the same in every layout > still says no open/high/low when the source has none of the three 49ms
+ ✓ src/terminal/selection.test.tsx > selections that do resolve (positive controls) > an explicit valid report security is shown 143ms
+ ✓ src/terminal/panels/ml.test.tsx > Bounded tuning > takes a decimal for a number-typed parameter in the run form too 268ms
+ ✓ src/terminal/selection.test.tsx > selections that do resolve (positive controls) > an explicit valid staged history is shown as staged, apart from report securities 222ms
+ ✓ src/entryForms.test.tsx > trade entry form > retries a lost response with the same submission id 558ms
+ ✓ src/terminal/panels/ml.test.tsx > Bounded tuning > renders the section from the catalogue: no baseline, no seed, and posts only the documented keys 343ms
+ ✓ src/entryForms.migration.test.tsx > while the journal is read again after a clear (final review of the C1-M2 repair) > a re-read that finds unreadable data keeps new entries paused until that is cleared too 685ms
+ ✓ src/terminal/panels/readiness.test.tsx > the corrected blocker wording, rendered > shows an unresolved corporate-action check neutrally and keeps the whole reason 172ms
+ ✓ src/terminal/panels/readiness.test.tsx > the corrected blocker wording, rendered > shows the configured minimum as a condition, not a verdict 170ms
+ ✓ src/usability.test.tsx > 1. No-report Terminal workspace dock and panel controls > keeps Daily/Market dock, Add panel and Reset layout active when zero daily reports exist 2372ms
+ ✓ src/usability.test.tsx > 2. Panel discoverability and saved-layout compatibility > includes candidates in Data starter panels and ml + quant in Research starter panels 8ms
+ ✓ src/entryForms.reload.test.tsx > a committed entry whose response was lost survives a page reload (audit R1) > an intentionally identical new trade after the first is resolved gets a new submission id 1276ms
+ ✓ src/terminal/selection.test.tsx > deliberately picking a security replaces an unresolved selection > picking a report security in the search box 375ms
+ ✓ src/terminal/panels/readiness.test.tsx > the corrected blocker wording, rendered > shows the raw basis and the outcome the service names as two separate facts 214ms
+ ✓ src/entryForms.test.tsx > trade entry form > keeps the form editable after a refusal (nothing was written) 553ms
+ ✓ src/terminal/panels/readiness.test.tsx > the polish pass: the answers first, each reason once > names the first recorded reason in each use answer, without ranking anything 170ms
+ ✓ src/terminal/panels/ml.test.tsx > Bounded tuning > refuses an empty, out-of-bound, non-listed or oversized grid before sending anything 583ms
+ ✓ src/entryForms.migration.test.tsx > C1-M3 (review of 794cbec): a submit during the clear transaction itself > a programmatic submit at the clear's write boundary saves and sends nothing; the old purchase is restored and resent 726ms
+ ✓ src/terminal/selection.test.tsx > deliberately picking a security replaces an unresolved selection > picking a staged history in the search box 353ms
+ ✓ src/terminal/panels/readiness.test.tsx > the polish pass: the answers first, each reason once > keeps the service's reason inside the blocker block, folded until asked for 138ms
+ ✓ src/terminal/panels/ml.test.tsx > Bounded tuning > shows the trials with the selected one marked, a failed trial's reason, and the notes verbatim 349ms
+ ✓ src/usability.test.tsx > 2. Panel discoverability and saved-layout compatibility > opens Candidate histories in one click on a narrow viewport without writing a desktop layout 336ms
+ ✓ src/terminal/panels/readiness.test.tsx > the polish pass: the answers first, each reason once > writes a reason that blocks both uses once, and points at it from the other use 159ms
+ ✓ src/terminal/panels/readiness.test.tsx > the polish pass: the answers first, each reason once > folds the per-session volume and return tables behind labelled summaries, still complete 175ms
+ ✓ src/entryForms.test.tsx > correction recovery after a lost response > still offers the safe resend when the refreshed ledger has no correctable target, and records exactly once 647ms
+ ✓ src/entryForms.reload.test.tsx > a committed entry whose response was lost survives a page reload (audit R1) > an unresolved entry is never replaced by starting another; discarding it takes an explicit confirmation 906ms
+ ✓ src/terminal/panels/readiness.test.tsx > the polish pass: keyboard, selection and narrow screens > moves row focus with the arrow keys and opens the focused row 201ms
+ ✓ src/terminal/selection.test.tsx > deliberately picking a security replaces an unresolved selection > picking a row in the watchlist 599ms
+ ✓ src/terminal/panels/readiness.test.tsx > the polish pass: keyboard, selection and narrow screens > brings the selected detail into view on a narrow screen, and offers a way back to the list 190ms
+ ✓ src/terminal/panels/readiness.test.tsx > the polish pass: keyboard, selection and narrow screens > brings the detail's heading to the top on a wide screen too, where the list sits above it 138ms
+ ✓ src/terminal/selection.test.tsx > deliberately picking a security replaces an unresolved selection > picking a row in the staged list 348ms
+ ✓ src/terminal/selection.test.tsx > useSelectionState / useSelection > an explicit missing staged id is 'missing' and resolves to no selection (not to the first report security) 65ms
+ ✓ src/entryForms.test.tsx > correction recovery after a lost response > keeps showing what was sent, although that entry is no longer in the target list 470ms
+ ✓ src/terminal/selection.test.tsx > useSelectionState / useSelection > loading, then resolved, for a staged id whose list is still on its way 75ms
+ ✓ src/entryForms.reload.test.tsx > a committed entry whose response was lost survives a page reload (audit R1) > an entry left unresolved by another window is shown instead of being overwritten by a new one 564ms
+ ✓ src/terminal/selection.test.tsx > useSelectionState / useSelection > a failed staged request is an 'error' that carries the message 75ms
+ ✓ src/terminal/selection.test.tsx > useSelectionState / useSelection > an explicit report security that is not in the report is 'missing' 60ms
+ ✓ src/terminal/panels/readiness.test.tsx > the polish pass: keyboard, selection and narrow screens > keeps the selection when the screen width changes 306ms
+ ✓ src/terminal/selection.test.tsx > useSelectionState / useSelection > without an explicit selection the first report security is resolved by default 63ms
+ ✓ src/terminal/selection.test.tsx > useSelectionState / useSelection > is 'none' when nothing is explicit and there is no report to default from 5ms
+ ✓ src/terminal/panels/readiness.test.tsx > the polish pass: keyboard, selection and narrow screens > keeps the selected detail when a filter hides its row 203ms
+ ✓ src/terminal/panels/readiness.test.tsx > the polish pass: keyboard, selection and narrow screens > shows an unrecognised decision as it arrived, without inventing a meaning for it 145ms
+ ✓ src/entryForms.reload.test.tsx > a correction recovers after a reload although its target has disappeared (audit R1) > resends the original correction unchanged after the reload 535ms
+ ✓ src/terminal/panels/readiness.test.tsx > the repair pass: every reason keeps its explanation under StrictMode > keeps the only explanation of a recommendation reason when React renders it twice 205ms
+ ✓ src/entryForms.test.tsx > correction recovery after a lost response > resends the replacement trade of a lost correction unchanged 867ms
+ ✓ src/terminal/panels/readiness.test.tsx > the repair pass: every reason keeps its explanation under StrictMode > keeps one full explanation of a reason both uses share, and a reference that names where it is 191ms
+ ✓ src/terminal/panels/readiness.test.tsx > the repair pass: every reason keeps its explanation under StrictMode > repeats a reason the service listed twice in one use without repeating its explanation 144ms
+ ✓ src/terminal/panels/readiness.test.tsx > the repair pass: picking a history again still reaches its answers > scrolls to the detail a second time when the same history is picked after going back 236ms
+ ✓ src/entryForms.test.tsx > correction recovery after a lost response > freezes the submitted values while the outcome is unknown, so a retry cannot send different ones 492ms
+ ✓ src/entryForms.test.tsx > correction recovery after a lost response > still says there is nothing to correct when no correction exists and no target is available 10ms
+ ✓ src/terminal/panels/readiness.test.tsx > the repair pass: picking a history again still reaches its answers > does not scroll again when the open detail is refetched with changed data 164ms
+ ✓ src/entryForms.reload.test.tsx > the recovery copy belongs to one data folder and mode (audit R1) > a pending entry of another home or mode is never shown or replayed, and is left in place 1068ms
+ ✓ src/entryForms.reload.test.tsx > the recovery copy belongs to one data folder and mode (audit R1) > a copy whose own home or mode disagrees with where it is stored is not replayed 49ms
+ ✓ src/terminal/panels/readiness.test.tsx > the repair pass: picking a history again still reaches its answers > scrolls to each detail in turn when a different history is picked 260ms
+ ✓ src/terminal/panels/readiness.test.tsx > integration claim a: shared blocker explanations survive StrictMode and re-renders > gives every distinct reason across both uses exactly one full explanation, and no dangling reference 185ms
+ ✓ src/entryForms.reload.test.tsx > storage that is unavailable or unreadable never leads to an unsafe send (audit R1) > when the recovery copy cannot be written, nothing is sent 473ms
+ ✓ src/entryForms.test.tsx > correction recovery after a lost response > still offers a new correction (a new submission id) after the retry is resolved and a target is listed again 847ms
+ ✓ src/usability.test.tsx > 2. Panel discoverability and saved-layout compatibility > restores a customized desktop Data layout missing Candidate histories without saving, then adds Candidate histories on quick-open while preserving custom panels 3320ms
+ ✓ src/terminal/panels/readiness.test.tsx > integration claim b: picking a history scrolls to its detail every time > scrolls on A, back, A again, then B, back and B again, narrow, under StrictMode 659ms
+ ✓ src/entryForms.test.tsx > entry dates: new entries default to today in Cairo, not to the selected report's date > simple view, real mode: the trade, cash and correction forms start on today's Cairo date 509ms
+ ✓ src/entryForms.reload.test.tsx > storage that is unavailable or unreadable never leads to an unsafe send (audit R1) > when the journal cannot even be read, the form says so and sends nothing 512ms
+ ✓ src/entryForms.test.tsx > entry dates: new entries default to today in Cairo, not to the selected report's date > terminal panel, real mode: the trade, cash and correction forms start on today's Cairo date 111ms
+ ✓ src/simple/simple.test.tsx > Simple View report boundaries > ends history at the chosen snapshot, excluding later sessions and a later report on the same day 523ms
+ ✓ src/entryForms.test.tsx > entry dates: new entries default to today in Cairo, not to the selected report's date > uses UTC+2 in winter (31 December 22:30Z is 1 January in Cairo) 142ms
+ ✓ src/terminal/panels/readiness.test.tsx > integration claim b: picking a history scrolls to its detail every time > scrolls again for each pick after a viewport change, always to the detail's heading 508ms
+ ✓ src/simple/simple.test.tsx > Simple View report boundaries > keeps no-recommendation status visible even while detailed checks are collapsed 159ms
+ ✓ src/entryForms.test.tsx > entry dates: new entries default to today in Cairo, not to the selected report's date > demo mode keeps the demo report's session as the default and says so in the form 232ms
+ ✓ src/entryForms.test.tsx > entry dates: new entries default to today in Cairo, not to the selected report's date > demo mode in the terminal panel also keeps the demo session and says so 91ms
+ ✓ src/terminal/panels/readiness.test.tsx > integration claim c: research suitability and recommendation admission are separate answers > renders SUITABLE_LIMITED with NOT_ADMITTED as two independent cards 125ms
+ ✓ src/simple/simple.test.tsx > Simple View report boundaries > never rounds incomplete price coverage up to 100% 136ms
+ ✓ src/terminal/panels/readiness.test.tsx > integration claim c: research suitability and recommendation admission are separate answers > renders NOT_SUITABLE with ADMITTED as two independent cards 144ms
+ ✓ src/entryForms.reload.test.tsx > storage that is unavailable or unreadable never leads to an unsafe send (audit R1) > unreadable recovery data is not replayed; new entries wait until the owner clears it after checking 657ms
+ ✓ src/simple/simple.test.tsx > Simple View report boundaries > shows no currency unit when the stored total value cannot be read 212ms
+ ✓ src/terminal/panels/readiness.test.tsx > integration claim c: research suitability and recommendation admission are separate answers > renders SUITABLE_LIMITED with NOT_CANDIDATE as two independent cards 118ms
+ ✓ src/simple/simple.test.tsx > Simple View report boundaries > does not substitute a later same-day value when the chosen snapshot has no value 105ms
+ ✓ src/simple/simple.test.tsx > Simple View asset search > opens the explicitly chosen security, preserving report routing through go 71ms
+ ✓ src/terminal/panels/candidates.test.tsx > candidate histories panel > renders one readiness row per copy, with both statuses as words and a blocker count 507ms
+ ✓ src/terminal/panels/readiness.test.tsx > integration claim c: research suitability and recommendation admission are separate answers > renders SUITABLE_LIMITED with ADMITTED as two independent cards 111ms
+ ✓ src/simple/simple.test.tsx > Simple View asset search > makes an unmatched search explicit without silently selecting another asset 43ms
+ ✓ src/simple/simple.test.tsx > Simple View asset search > supports arrow selection and Enter, and never opens an unmatched result 77ms
+ ✓ src/terminal/panels/candidates.test.tsx > candidate histories panel > shows the commands and only the import action when nothing is imported 66ms
+ ✓ src/terminal/panels/candidates.test.tsx > candidate histories panel > is not offered in demo mode 24ms
+ ✓ src/terminal/panels/readiness.test.tsx > integration claim d: missing evidence is not presented as conflicting evidence > reads (no determination) as an unestablished check, never as a contradiction 155ms
+ ✓ src/simple/simple.test.tsx > Simple View asset search > focuses search with Ctrl+K 35ms
+ ✓ src/simple/simple.test.tsx > Simple View history controls > changes the displayed date and value through the slider and previous/next buttons 92ms
+ ✓ src/terminal/panels/readiness.test.tsx > integration claim d: missing evidence is not presented as conflicting evidence > reads (UNRESOLVED; event-source selection NO_ACCEPTABLE_SOURCE) as an unestablished check, never as a contradiction 139ms
+ ✓ src/entryForms.reload.test.tsx > which failures settle a submission (audit R1) > a first send rejected before the entry code runs is not recorded and leaves no recovery copy 497ms
+ ✓ src/simple/simple.test.tsx > Simple View history controls > offers no slider for a single observation or missing history 13ms
+ ✓ src/entryForms.test.tsx > entry dates: new entries default to today in Cairo, not to the selected report's date > 'Record another entry' returns to the current Cairo date, not the report's date 738ms
+ ✓ src/entryForms.test.tsx > entry dates: new entries default to today in Cairo, not to the selected report's date > keeps a date the user typed when the default changes on a re-render 36ms
+ ✓ src/terminal/panels/readiness.test.tsx > integration claim d: missing evidence is not presented as conflicting evidence > reads (NO_DETERMINATION) as an unestablished check, never as a contradiction 145ms
+ ✓ src/terminal/panels/candidates.test.tsx > candidate histories panel > the detail says no candles, draws closes only and reads a missing volume as missing, not 0 289ms
+ ✓ src/terminal/panels/readiness.test.tsx > integration claim d: missing evidence is not presented as conflicting evidence > reads (ROUTE_INFERRED) as an unestablished check, never as a contradiction 139ms
+ ✓ src/simple/simple.test.tsx > Simple View asset browsing > reaches every asset and opens the complete finder even after a security was selected 399ms
+ ✓ src/terminal/panels/readiness.test.tsx > integration claim d: missing evidence is not presented as conflicting evidence > reads (EVENT_EVIDENCE_UNRESOLVED) as an unestablished check, never as a contradiction 138ms
+ ✓ src/usability.test.tsx > 2. Panel discoverability and saved-layout compatibility > restores a customized desktop Research layout missing ML workbench without saving, then opens ML workbench on quick-open while keeping custom panels 1998ms
+ ✓ src/terminal/Terminal.test.tsx > terminal on a narrow screen > shows one panel at a time with every workspace reachable, and opening it writes nothing 606ms
+ ✓ src/simple/simple.test.tsx > Simple View asset browsing > clears stock finder filters together 105ms
+ ✓ src/terminal/panels/readiness.test.tsx > integration claim d: missing evidence is not presented as conflicting evidence > shows absent decisions and absent reasons as not recorded, with no conflict wording 124ms
+ ✓ src/simple/simple.test.tsx > Simple View library search > suggests saved searchable documents and prevents another submit while a search is pending 182ms
+ ✓ src/terminal/panels/candidates.test.tsx > candidate histories panel > withholds a masked return with its reason, and states a refusal instead of any return 385ms
+ ✓ src/entryForms.reload.test.tsx > which failures settle a submission (audit R1) > a resend rejected before the entry code runs stays unresolved: the first send may still have been recorded 586ms
+ ✓ src/terminal/Terminal.test.tsx > terminal on a narrow screen > never offers staged histories in demo mode 261ms
+ ✓ src/entryForms.test.tsx > entry dates: new entries default to today in Cairo, not to the selected report's date > keeps the date of a pending submission, and resends it, when the default changes on a re-render 475ms
+ ✓ src/terminal/panels/readiness.test.tsx > integration claim d: missing evidence is not presented as conflicting evidence > does discriminate: a recorded CONTRADICTED outcome is what reads as a contradiction 141ms
+ ✓ src/entryForms.reload.test.tsx > review of the R1 repair > a restored entry shows exactly the values that will be resent (its payload), whatever else was stored 108ms
+ ✓ src/entryForms.reload.test.tsx > review of the R1 repair > a service that does not say which data folder it serves: the forms say so and send nothing 10ms
+ ✓ src/terminal/panels/candidates.test.tsx > candidate histories panel > shows uses, lineage, verification and provenance, and no control for a forbidden use 263ms
+ ✓ src/terminal/panels/readiness.test.tsx > integration claim e: an UNKNOWN price basis stays apart from any recorded assessment > keeps the raw basis UNKNOWN when the answer names no outcome 112ms
+ ✓ src/terminal/panels/readiness.test.tsx > integration claim e: an UNKNOWN price basis stays apart from any recorded assessment > keeps the raw basis UNKNOWN when the answer names CONTRADICTED 108ms
+ ✓ src/terminal/panels/candidates.test.tsx > candidate histories panel > asks for confirmation, then posts exactly the documented body and shows the message 122ms
+ ✓ src/terminal/panels/candidates.test.tsx > candidate histories panel > cancelling sends nothing, and a refusal is displayed as an alert 182ms
+ ✓ src/app.test.tsx > a report named in the address that is not available > terminal: an unknown report id shows the latest report with a visible note 259ms
+ ✓ src/app.test.tsx > a report named in the address that is not available > simple view: an invalid report value shows the latest report with a visible note 53ms
+ ✓ src/terminal/panels/readiness.test.tsx > integration claim e: an UNKNOWN price basis stays apart from any recorded assessment > keeps the raw basis UNKNOWN when the answer names UNRESOLVED 128ms
+ ✓ src/terminal/panels/readiness.test.tsx > integration claim e: an UNKNOWN price basis stays apart from any recorded assessment > keeps basis UNKNOWN in the narrow card too 70ms
+ ✓ src/terminal/Terminal.test.tsx > terminal on a narrow screen > keeps report securities and staged histories apart and relabels the linked context for a staged one 528ms
+ ✓ src/entryForms.test.tsx > a pending submission belongs to the submission, not to the mounted form (review of the F2 repair) > an unknown outcome survives the form being unmounted and mounted again (page error, navigation) 434ms
+ ✓ src/entryForms.reload.test.tsx > review of the R1 repair > a reload while the first send is still in flight brings the entry back unresolved 543ms
+ ✓ src/terminal/panels/readiness.test.tsx > integration claim f: a reason code this interface does not know stays visible, verbatim, unexplained > shows an unknown recommendation code and an unknown research sentence whole, before anything is unfolded 165ms
+ ✓ src/terminal/panels/readiness.test.tsx > integration claim f: a reason code this interface does not know stays visible, verbatim, unexplained > does not map an unknown code onto a known one by prefix 134ms
+ ✓ src/terminal/panels/readiness.test.tsx > fix 1: the readiness colours and focus rings resolve outside the terminal > the two rules the report named really do read a terminal token 1ms
+ ✓ src/terminal/panels/readiness.test.tsx > fix 1: the readiness colours and focus rings resolve outside the terminal > every terminal token a readiness rule reads is handed to it by the container used outside .term 2ms
+ ✓ src/terminal/panels/readiness.test.tsx > fix 1: the readiness colours and focus rings resolve outside the terminal > the container re-points the tokens at the application's own, so no new colour is invented 1ms
+ ✓ src/terminal/panels/readiness.test.tsx > fix 1: the readiness colours and focus rings resolve outside the terminal > the Simple view mounts Candidate histories inside that container 1ms
+ ✓ src/terminal/panels/readiness.test.tsx > fix 1: the readiness colours and focus rings resolve outside the terminal > keeps the terminal's own rules out of the way: no shared table or global selector was re-pointed 1ms
+ ✓ src/app.test.tsx > a report named in the address that is not available > a valid report id shows no such note (positive control) 97ms
+ ✓ src/entryForms.test.tsx > a pending submission belongs to the submission, not to the mounted form (review of the F2 repair) > a send still in flight when the form is unmounted reports its outcome to the remounted form 482ms
+ ✓ src/app.test.tsx > a report named in the address that is not available > opens a new Simple View page at the top and moves keyboard focus to its content 565ms
+ ✓ src/terminal/panels/readiness.test.tsx > fix 2: picking a history lands on its heading once its answers are on screen > waits for the detail instead of scrolling while it still says the history is loading 139ms
+ ✓ src/terminal/panels/readiness.test.tsx > fix 2: picking a history lands on its heading once its answers are on screen > does not move the view again for a search, a filter or a re-render that picked nothing 311ms
+ ✓ src/api.home.test.ts > a write goes only to the production home the page's entry belongs to > refuses to send when the service now serves another home, and sends nothing 472ms
+ ✓ src/api.home.test.ts > a write goes only to the production home the page's entry belongs to > sends when the service serves the expected home (positive control) 34ms
+ ✓ src/entryForms.reload.test.tsx > review of the R1 repair > a refused entry that is edited and sent again under its id is kept with its new values before the send 804ms
+ ✓ src/terminal/panels/readiness.test.tsx > fix 2: picking a history lands on its heading once its answers are on screen > scrolls exactly once per pick under StrictMode, and none for a re-render 247ms
+ ✓ src/terminal/panels/readiness.test.tsx > fix 2: picking a history lands on its heading once its answers are on screen > takes the keyboard selection to the heading too, and moves no focus 149ms
+ ✓ src/terminal/panels/readiness.test.tsx > fix 3: a superseded copy is explained once, with its reasons still separate > states that no admission decision was made about this copy once, not three times 134ms
+ ✓ src/entryForms.test.tsx > a pending submission belongs to the submission, not to the mounted form (review of the F2 repair) > terminal panel: a failed ledger refetch keeps the correction form with its frozen submission 809ms
+ ✓ src/entryForms.reload.test.tsx > a cash movement also survives a reload (audit R1) > comes back unresolved and is resent unchanged 357ms
+ ✓ src/terminal/panels/readiness.test.tsx > fix 3: a superseded copy is explained once, with its reasons still separate > keeps the status word, the two uses and the close-only reason all distinct 109ms
+ ✓ src/terminal/panels/readiness.test.tsx > fix 3: a superseded copy is explained once, with its reasons still separate > still gives the verbatim service reason in full 151ms
+ ✓ src/terminal/panels/readiness.test.tsx > fix 3: a superseded copy is explained once, with its reasons still separate > leaves an unknown status and an unrecorded decision exactly as they were 259ms
+ ✓ src/entryForms.reload.test.tsx > every write names the production home it belongs to (review of the R1 repair) > the trade form passes the session's home id with the request, so another home's service refuses it 471ms
+ ✓ src/entryForms.test.tsx > an unknown outcome survives leaving the form (follow-up to audit F2) > simple view: switching to another form and back keeps the frozen submission and its safe resend 1027ms
+ ✓ src/entryForms.reload.test.tsx > saving the recovery copy is one transaction shared with the program's other windows (audit C1) > while another window's transaction runs, nothing is sent; clicks and edits are frozen; it is sent once afterwards 974ms
+ ✓ src/entryForms.test.tsx > an unknown outcome survives leaving the form (follow-up to audit F2) > terminal panel: reloading the report's securities keeps the frozen submission and its safe resend 966ms
+ ✓ src/entryForms.test.tsx > both portfolio views explain the recovery that was verified (audit R1) > simple view: an interrupted entry is kept by this browser across reloads and recorded at most once 80ms
+ ✓ src/entryForms.test.tsx > both portfolio views explain the recovery that was verified (audit R1) > terminal panel: an interrupted entry is kept by this browser across reloads and recorded at most once 19ms
+ ✓ src/usability.test.tsx > 2. Panel discoverability and saved-layout compatibility > navigates across desktop workspaces via panel deep-links, browser popstate, and viewport transitions without calling the outgoing dock 3989ms
+ ✓ src/usability.test.tsx > 3. Report-independent Portfolio and Cash entry > falls back to Cairo today when defaultEntryDate is called without a report session 4ms
+ ✓ src/entryForms.reload.test.tsx > saving the recovery copy is one transaction shared with the program's other windows (audit C1) > an entry another window saves while this one waits is kept, and both come back after a reload 708ms
+ ✓ src/usability.test.tsx > 3. Report-independent Portfolio and Cash entry > renders Simple-view Portfolio without a report and submits Cash entry with idempotency and unknown-outcome recovery 792ms
+ ✓ src/entryForms.reload.test.tsx > saving the recovery copy is one transaction shared with the program's other windows (audit C1) > when the journal transaction does not commit, nothing is sent and the entry stays editable 577ms
+ ✓ src/usability.test.tsx > 3. Report-independent Portfolio and Cash entry > keeps Cash entry unblocked in Terminal EntryPanel even when report securities fail to load 210ms
+ ✓ src/entryForms.reload.test.tsx > saving the recovery copy is one transaction shared with the program's other windows (audit C1) > nothing can be resent while a confirmed discard is being removed from the journal 691ms
+ ✓ src/pages/stock.test.tsx > simple Stock page: the named security or an explicit 'not available' > a security that is not in this report is shown as unavailable, and no other security is loaded 246ms
+ ✓ src/pages/stock.test.tsx > simple Stock page: the named security or an explicit 'not available' > a value that is not a valid identifier is shown as unavailable, and no other security is loaded 61ms
+ ✓ src/charts.test.tsx > measured forecast record > shows observed against nominal coverage with its horizon, sample sizes and pooled scope 80ms
+ ✓ src/charts.test.tsx > measured forecast record > says there is no measured record when nothing has been scored 7ms
+ ✓ src/charts.test.tsx > forecast ranges > label the ranges as central 90%/50% model-estimated intervals, never as a record of past outcomes 389ms
+ ✓ src/pages/stock.test.tsx > simple Stock page: the named security or an explicit 'not available' > without a security in the address the first one is shown (positive control) 330ms
+ ✓ src/pages/stock.test.tsx > simple Stock page: the named security or an explicit 'not available' > picking a security from the finder replaces the unavailable one 242ms
+ ✓ src/usability.test.tsx > 4. Simple-view routes to Quant, ML and Candidate histories > exposes Quant and ML workbenches in Simple-view Research with backend-accurate engine descriptions while preserving the REAL-mode ML restriction 1060ms
+ ✓ src/entryForms.reload.test.tsx > saving the recovery copy is one transaction shared with the program's other windows (audit C1) > another window's entry shown instead is displayed by a form that was remounted while waiting 654ms
+ ✓ src/entryForms.reread.test.tsx > a discarded entry is not brought back by a re-read that began before it was discarded 923ms
+ ✓ src/entryForms.reread.test.tsx > while unreadable data waits to be cleared, an already unresolved entry can still be sent again under its own id 136ms
+ ✓ src/dates.test.ts > cairoToday > rolls to the next Cairo day while it is still the previous day in UTC (summer time, UTC+3) 62ms
+ ✓ src/dates.test.ts > cairoToday > uses UTC+2 in winter, including across the new year 3ms
+ ✓ src/dates.test.ts > cairoToday > returns a zero-padded YYYY-MM-DD 2ms
+ ✓ src/dates.test.ts > cairoToday > reads the clock when called without an instant 6ms
+ ✓ src/dates.test.ts > defaultEntryDate > is today in Cairo in real mode, whatever report is selected 2ms
+ ✓ src/dates.test.ts > defaultEntryDate > is the demo report's session in demo mode, and says so 1ms
+ ✓ src/usability.test.tsx > 4. Simple-view routes to Quant, ML and Candidate histories > exposes Candidate histories in Simple-view Data & system 840ms
+ ✓ src/pages/portfolioSwitch.test.tsx > report switch on the Portfolio page > drops the previous report's securities from the forms when another report is selected 476ms
+ ✓ src/terminal/readiness.test.ts > the two statuses stay separate > shows close-only research allowed while recommendations stay blocked 9ms
+ ✓ src/terminal/readiness.test.ts > the two statuses stay separate > never presents research eligibility as permission to trade or as an investment record 1ms
+ ✓ src/terminal/readiness.test.ts > the two statuses stay separate > keeps admission decided elsewhere out of this copy's blockers 1ms
+ ✓ src/terminal/readiness.test.ts > quarantined data > blocks both uses and names the open issue 1ms
+ ✓ src/terminal/readiness.test.ts > quarantined data > does not claim that reconciling resolves a conflict 1ms
+ ✓ src/terminal/readiness.test.ts > missing or unknown evidence > reports an absent decision as not recorded, never as a pass 1ms
+ ✓ src/terminal/readiness.test.ts > missing or unknown evidence > keeps an unrecognised decision visible instead of translating it 1ms
+ ✓ src/terminal/readiness.test.ts > missing or unknown evidence > shows an unknown price basis as a finding, not as a default 1ms
+ ✓ src/terminal/readiness.test.ts > partial coverage and close-only data > names the fields that are absent rather than assuming them 1ms
+ ✓ src/terminal/readiness.test.ts > partial coverage and close-only data > reports the coverage as dates and sessions, with no completeness score 1ms
+ ✓ src/terminal/readiness.test.ts > partial coverage and close-only data > explains each blocker with the service's own numbers 1ms
+ ✓ src/terminal/readiness.test.ts > partial coverage and close-only data > keeps a close-only series blocked for OHLC-dependent work without inventing fields 1ms
+ ✓ src/terminal/readiness.test.ts > blocker explanations follow the underlying status > explains NO_STAGED_DATA 1ms
+ ✓ src/terminal/readiness.test.ts > blocker explanations follow the underlying status > explains CURRENCY:USD 0ms
+ ✓ src/terminal/readiness.test.ts > blocker explanations follow the underlying status > explains BASIS:UNKNOWN 0ms
+ ✓ src/terminal/readiness.test.ts > blocker explanations follow the underlying status > explains BASIS:determination b1 superseded by b2; re-import to re-test 0ms
+ ✓ src/terminal/readiness.test.ts > blocker explanations follow the underlying status > explains FIELDS:close-only (no OHLC) 0ms
+ ✓ src/terminal/readiness.test.ts > blocker explanations follow the underlying status > explains FIELDS:close/volume incomplete 0ms
+ ✓ src/terminal/readiness.test.ts > blocker explanations follow the underlying status > explains ISSUE:CROSS_SOURCE_CONFLICT@2026-01-13 0ms
+ ✓ src/terminal/readiness.test.ts > blocker explanations follow the underlying status > explains CALENDAR:holidays not covered for 2026-01-14 0ms
+ ✓ src/terminal/readiness.test.ts > blocker explanations follow the underlying status > explains CALENDAR_UNVERIFIED:PROVISIONAL 0ms
+ ✓ src/terminal/readiness.test.ts > blocker explanations follow the underlying status > explains FUTURE_SESSION:2026-01-20 is after the expected completed session 2026-01-14 0ms
+ ✓ src/terminal/readiness.test.ts > blocker explanations follow the underlying status > explains STALE:4 sessions behind expected 2026-01-14 0ms
+ ✓ src/terminal/readiness.test.ts > blocker explanations follow the underlying status > explains RAW_UNVERIFIED:raw payload not re-hashed against its recorded sha256 0ms
+ ✓ src/terminal/readiness.test.ts > blocker explanations follow the underlying status > explains PARSE_UNVERIFIED:staged rows not reconciled with the raw payload (MISMATCH) 0ms
+ ✓ src/terminal/readiness.test.ts > blocker explanations follow the underlying status > explains DERIVATIVE_SUPERSEDED:a newer derivation of the same raw source is current 0ms
+ ✓ src/terminal/readiness.test.ts > blocker explanations follow the underlying status > explains IDENTITY:no dated REAL security version for EGS60121C018 0ms
+ ✓ src/terminal/readiness.test.ts > blocker explanations follow the underlying status > explains PERMISSION:not recorded for EGX_PUBLIC_BETA 0ms
+ ✓ src/terminal/readiness.test.ts > blocker explanations follow the underlying status > offers an existing step only where one is recorded to clear the reason 0ms
+ ✓ src/terminal/readiness.test.ts > blocker explanations follow the underlying status > shows a code it does not know exactly as it arrived 0ms
+ ✓ src/terminal/readiness.test.ts > blocker explanations follow the underlying status > explains the plain-text research reasons by their own wording 1ms
+ ✓ src/terminal/readiness.test.ts > blocker explanations follow the underlying status > does not reinterpret a research reason it does not recognise 0ms
+ ✓ src/terminal/readiness.test.ts > tallies and filters > counts only statuses the service reported 1ms
+ ✓ src/terminal/readiness.test.ts > tallies and filters > filters by status and searches the identifiers the answer carries 2ms
+ ✓ src/terminal/readiness.test.ts > tallies and filters > treats a history with no reported decision as neither allowed nor blocked 1ms
+ ✓ src/terminal/readiness.test.ts > an unresolved corporate-action check is not a demonstrated mismatch > describes the UNRESOLVED outcome neutrally 1ms
+ ✓ src/terminal/readiness.test.ts > an unresolved corporate-action check is not a demonstrated mismatch > describes the NO_DETERMINATION outcome neutrally 0ms
+ ✓ src/terminal/readiness.test.ts > an unresolved corporate-action check is not a demonstrated mismatch > describes the ROUTE_INFERRED outcome neutrally 0ms
+ ✓ src/terminal/readiness.test.ts > an unresolved corporate-action check is not a demonstrated mismatch > describes the EVENT_EVIDENCE_UNRESOLVED outcome neutrally 0ms
+ ✓ src/terminal/readiness.test.ts > an unresolved corporate-action check is not a demonstrated mismatch > describes the no determination outcome neutrally 1ms
+ ✓ src/terminal/readiness.test.ts > an unresolved corporate-action check is not a demonstrated mismatch > does not describe a missing acceptable event source as an inconsistency 1ms
+ ✓ src/terminal/readiness.test.ts > an unresolved corporate-action check is not a demonstrated mismatch > never offers re-importing as the step that supplies missing evidence 2ms
+ ✓ src/terminal/readiness.test.ts > an unresolved corporate-action check is not a demonstrated mismatch > reports a mismatch only when the service recorded CONTRADICTED 1ms
+ ✓ src/terminal/readiness.test.ts > an unresolved corporate-action check is not a demonstrated mismatch > reads the outcome from the service's own parenthetical and nothing else 1ms
+ ✓ src/terminal/readiness.test.ts > an unknown raw basis does not deny a separate assessment > states the raw basis without claiming that no determination exists 1ms
+ ✓ src/terminal/readiness.test.ts > an unknown raw basis does not deny a separate assessment > keeps the raw basis apart from an outcome the answer does name 1ms
+ ✓ src/terminal/readiness.test.ts > an unknown raw basis does not deny a separate assessment > names no outcome when the answer carries none 0ms
+ ✓ src/terminal/readiness.test.ts > partial open/high/low is never described as absent > names the fields that are missing 1ms
+ ✓ src/terminal/readiness.test.ts > partial open/high/low is never described as absent > says no open/high/low only when none of the three is present 0ms
+ ✓ src/terminal/readiness.test.ts > partial open/high/low is never described as absent > says with open/high/low only when all three are present 0ms
+ ✓ src/terminal/readiness.test.ts > partial open/high/low is never described as absent > does not let a partial field set read as close-only in the admission wording 2ms
+ ✓ src/terminal/readiness.test.ts > a configured minimum is a policy condition, not a verdict > states the configured minimum and the counts 0ms
+ ✓ src/terminal/readiness.test.ts > a configured minimum is a policy condition, not a verdict > does not call the statistics unreliable, and does not imply the threshold makes them valid 1ms
+ ✓ src/lib.test.ts > display never invents values > shows missing values as unavailable, never zero 6ms
+ ✓ src/lib.test.ts > display never invents values > formats stored decimals and fractions exactly 1ms
+ ✓ src/lib.test.ts > display never invents values > keeps calendar dates as stored and shows timestamps in UTC 1ms
+ ✓ src/lib.test.ts > address bar state > round-trips view, report, stock and horizon 3ms
+ ✓ src/lib.test.ts > address bar state > ignores unknown keys and rejects unsafe values, remembering which requested selections were invalid 2ms
+ ✓ src/lib.test.ts > address bar state > round-trips the terminal workspace, the simple-view switch and a staged series 1ms
+ ✓ src/lib.test.ts > search > matches tickers, English and Arabic names, ignoring case and diacritics 1ms
+ ✓ src/lib.test.ts > agree > uses the singular verb for one item and the plural otherwise 1ms
+stderr | src/modeChip.test.tsx > sidebar mode chip > names REAL mode
+In HTML, <div> cannot be a descendant of <p>.
+This will cause a hydration error.
+
+  <QueryClientProvider client={{}}>
+    <App>
+      <div className="simple-ui">
+        <a>
+        <div className="app">
+          <nav>
+          <main id="main" className="main" tabIndex={-1}>
+            <div>
+            <div className="content stack">
+              <div>
+              <Empty title="No daily r..." icon="doc">
+                <div className="card empty">
+                  <Icon>
+                  <h3>
+>                 <p className="small">
+                    <code>
+                    <code>
+>                   <div className="row" style={{justifyContent:"center",marginTop:10}}>
+              ...
+
+<p> cannot contain a nested <div>.
+See this log for the ancestor stack trace.
+
+ ✓ src/modeChip.test.tsx > sidebar mode chip > names REAL mode 287ms
+ ✓ src/modeChip.test.tsx > sidebar mode chip > names demo mode (positive control) 100ms
+ ✓ src/modeChip.test.tsx > sidebar mode chip > claims no mode while the session is loading 61ms
+ ✓ src/terminal/company.test.tsx > terminal company panel: forecast meaning and measured record > shows each horizon's meaning and the pooled, primary-horizon measured record against its nominal coverage 213ms
+ ✓ src/terminal/company.test.tsx > terminal company panel: forecast meaning and measured record > says there is no measured record when nothing has been scored 63ms
+ ✓ src/pendingJournal.race.test.ts > concurrent journal updates from two windows of the same home (audit C1) > save versus save of different kinds: both acknowledged entries are kept 6ms
+ ✓ src/pendingJournal.race.test.ts > concurrent journal updates from two windows of the same home (audit C1) > save versus save of the same kind: the first is kept and the second is told about it, never acknowledged and lost 3ms
+ ✓ src/pendingJournal.race.test.ts > concurrent journal updates from two windows of the same home (audit C1) > remove versus save: removing an answered entry never erases a newly saved one 2ms
+ ✓ src/pendingJournal.race.test.ts > concurrent journal updates from two windows of the same home (audit C1) > clear versus save: clearing unreadable data never erases a newly saved one 1ms
+ ✓ src/pendingJournal.race.test.ts > concurrent journal updates from two windows of the same home (audit C1) > each update is one transaction: the read, the check and the write happen inside it, with no separate read 2ms
+ ✓ src/pendingJournal.race.test.ts > an unavailable store never leads to an unprotected update (audit C1) > nothing is saved, removed or cleared when transactions cannot run 1ms
+ ✓ src/pendingJournal.race.test.ts > an unavailable store never leads to an unprotected update (audit C1) > when the store cannot be read, the journal reports itself unavailable 0ms
+ ✓ src/pendingJournal.race.test.ts > a copy kept by 411a8ff in localStorage is moved into the store, never dropped > its entries are restored and the old key is removed 1ms
+ ✓ src/pendingJournal.race.test.ts > a copy kept by 411a8ff in localStorage is moved into the store, never dropped > two windows moving it at the same time keep one copy of each entry 2ms
+ ✓ src/pendingJournal.race.test.ts > a copy kept by 411a8ff in localStorage is moved into the store, never dropped > when moving it fails, the journal is unavailable (new entries stay paused), and it is moved on a later load 1ms
+ ✓ src/pendingJournal.race.test.ts > a copy kept by 411a8ff in localStorage is moved into the store, never dropped > an old copy changed by a still-running 411a8ff tab during the move is kept and moved on the next load 1ms
+ ✓ src/pendingJournal.race.test.ts > a copy kept by 411a8ff in localStorage is moved into the store, never dropped > an unreadable old copy becomes unreadable data: never replayed, kept until the owner clears it 1ms
+ ✓ src/terminal/staged.test.tsx > unresolved identity conflicts in the staged views > the eligibility panel lists the series an identity conflict withholds 100ms
+ ✓ src/terminal/staged.test.tsx > unresolved identity conflicts in the staged views > a staged history names its conflict instead of an empty identity-conflict line 74ms
+ ✓ src/pages/portfolioFunding.test.tsx > funding of suggested buys > shows an unfunded target as conditional, with the funding and settlement reason 196ms
+ ✓ src/pages/portfolioFunding.test.tsx > funding of suggested buys > parses a report written before the funding fields 11ms
+
+ Test Files  25 passed (25)
+      Tests  308 passed (308)
+   Start at  20:45:25
+   Duration  24.14s (tests 47%, environment 34%, import 15%, transform 4%)
+
+    Isolate  25 workers spawned · ~2.70s startup each (spawn + environment, per file)
+             at least ~5.75s faster with isolate: false — reuses workers across files instead of one per file
+

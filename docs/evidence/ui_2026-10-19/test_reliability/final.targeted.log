@@ -1,0 +1,20 @@
+
+ RUN  v5.0.3 C:/Users/mofah/AppData/Local/Temp/utt_203547/final/web
+
+ ✓ src/usability.test.tsx > 1. No-report Terminal workspace dock and panel controls > keeps Daily/Market dock, Add panel and Reset layout active when zero daily reports exist 1204ms
+ ✓ src/usability.test.tsx > 2. Panel discoverability and saved-layout compatibility > includes candidates in Data starter panels and ml + quant in Research starter panels 3ms
+ ✓ src/usability.test.tsx > 2. Panel discoverability and saved-layout compatibility > opens Candidate histories in one click on a narrow viewport without writing a desktop layout 137ms
+ ✓ src/usability.test.tsx > 2. Panel discoverability and saved-layout compatibility > restores a customized desktop Data layout missing Candidate histories without saving, then adds Candidate histories on quick-open while preserving custom panels 1593ms
+ ✓ src/usability.test.tsx > 2. Panel discoverability and saved-layout compatibility > restores a customized desktop Research layout missing ML workbench without saving, then opens ML workbench on quick-open while keeping custom panels 1068ms
+ ✓ src/usability.test.tsx > 2. Panel discoverability and saved-layout compatibility > navigates across desktop workspaces via panel deep-links, browser popstate, and viewport transitions without calling the outgoing dock 2006ms
+ ✓ src/usability.test.tsx > 3. Report-independent Portfolio and Cash entry > falls back to Cairo today when defaultEntryDate is called without a report session 2ms
+ ✓ src/usability.test.tsx > 3. Report-independent Portfolio and Cash entry > renders Simple-view Portfolio without a report and submits Cash entry with idempotency and unknown-outcome recovery 413ms
+ ✓ src/usability.test.tsx > 3. Report-independent Portfolio and Cash entry > keeps Cash entry unblocked in Terminal EntryPanel even when report securities fail to load 107ms
+ ✓ src/usability.test.tsx > 4. Simple-view routes to Quant, ML and Candidate histories > exposes Quant and ML workbenches in Simple-view Research with backend-accurate engine descriptions while preserving the REAL-mode ML restriction 617ms
+ ✓ src/usability.test.tsx > 4. Simple-view routes to Quant, ML and Candidate histories > exposes Candidate histories in Simple-view Data & system 547ms
+
+ Test Files  1 passed (1)
+      Tests  11 passed (11)
+   Start at  20:42:53
+   Duration  11.01s (tests 71%, environment 13%, transform 9%, import 7%)
+
