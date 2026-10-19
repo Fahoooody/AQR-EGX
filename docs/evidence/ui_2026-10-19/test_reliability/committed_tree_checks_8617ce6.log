@@ -1,0 +1,27 @@
+== targeted
+  1086ms keeps Daily/Market dock, Add panel and Reset 
+  3ms includes candidates in Data starter panels an
+  152ms opens Candidate histories in one click on a n
+  1509ms restores a customized desktop Data layout mis
+  884ms restores a customized desktop Research layout
+  1394ms navigates across desktop workspaces via panel
+  2ms falls back to Cairo today when defaultEntryDa
+  347ms renders Simple-view Portfolio without a repor
+  127ms keeps Cash entry unblocked in Terminal EntryP
+  539ms exposes Quant and ML workbenches in Simple-vi
+  465ms exposes Candidate histories in Simple-view Da
+ Test Files  3 passed (3)
+      Tests  89 passed (89)
+== tsc
+tsc exit 0
+== ONE full suite
+vitest exit 0
+ Test Files  25 passed (25)
+      Tests  308 passed (308)
+   Duration  20.44s (tests 48%, environment 29%, import 17%, transform 5%)
+  slowest usability ms: 2658
+== build
+vite build exit 0
+assets
+favicon.svg
+index.html

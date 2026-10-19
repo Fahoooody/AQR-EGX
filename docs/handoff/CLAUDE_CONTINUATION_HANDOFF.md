@@ -4,6 +4,31 @@ This describes the state **now**. The 2026-10-05 handover (decisions, sources, c
 unchanged as a separate record in `docs/handoff/history/CLAUDE_CONTINUATION_HANDOFF_2026-10-05.md`, with the interrupted-work
 note `docs/handoff/history/WIP_2026-10-06.md`. Where they disagree with this file, this file wins.
 
+## 0+++. LATEST 2026-10-19: readiness fixes verified, test reliability repaired (`8617ce6`); NOT deployed
+- **Readiness fixes `69e9e43`** (evidence `436247e`): complete in code and tests; not deployed.
+- **Frontend test reliability `8617ce6`:**
+  - **Problem:** `usability.test.tsx` timed out intermittently at the 5 s default.
+  - **Cause:** CPU contention from about 15 parallel jsdom workers on a 16-thread machine, confirmed by an independent
+    Opus review (medium). It was not cleanup, leaks, shared state or hidden waits. The baseline and final trees behave
+    alike.
+  - **Repair:**
+    - `vite.config.ts` gets `test.maxWorkers: "50%"`;
+    - the 5 full-App usability tests get a measured `FULL_APP_TIMEOUT_MS = 15_000`;
+    - no assertions changed and nothing was skipped; each `findBy`/`waitFor` keeps its 1 s wait.
+  - **Routing:** Sonnet implemented; Opus reviewed, and its F1 is addressed.
+- **Committed-tree checks (`git archive 8617ce6`, local binaries, no npx):**
+  - targeted 3 files, 89 passed; tsc 0; vite build 0;
+  - ONE full suite: 25 files, 308 passed in 20.4 s, with the slowest usability test at 2.7 s.
+  - Reproduce from a `web/` copy with `./node_modules/.bin/vitest run --reporter=verbose`.
+- **Still needed on the live site, after an owner-authorized deploy:**
+  - the Simple view at 1440x900 in dark and light: the focus ring, the coloured answer rules, and the "Current" chip, which
+    is blue in Simple dark;
+  - the superseded COMI.CA/INFI.CA copies, where "not decided" should be stated once;
+  - wide- and narrow-screen picks landing on the detail heading;
+  - Terminal `?panel=candidates` at 375x812;
+  - all requests GET.
+- **Evidence:** `docs/evidence/ui_2026-10-19/test_reliability/`.
+
 ## 0++. LATEST 2026-10-19: readiness live fixes committed as `69e9e43` (frontend only; NOT deployed)
 - **What:** Qwen's three fixes for the defects found in the 19 Oct live check, in 5 `web/` files:
   - the Simple-view mount gets the terminal tokens via a scoped `.rd-context`, so the focus ring and answer rules show;
