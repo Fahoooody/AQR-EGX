@@ -4,7 +4,28 @@ This describes the state **now**. The 2026-10-05 handover (decisions, sources, c
 unchanged as a separate record in `docs/handoff/history/CLAUDE_CONTINUATION_HANDOFF_2026-10-05.md`, with the interrupted-work
 note `docs/handoff/history/WIP_2026-10-06.md`. Where they disagree with this file, this file wins.
 
-## 0+++. LATEST 2026-10-19: readiness fixes verified, test reliability repaired (`8617ce6`); NOT deployed
+## 0#. DEPLOYED 2026-10-19 (evening): live site serves `ebf3592` (readiness fixes `69e9e43` + test repair `8617ce6`)
+- **URL:** http://127.0.0.1:8765/
+- **Bundle:** `assets/index-D7WeKJ1c.js` (sha256 `1d458952…`), `index-CPhdD_Sp.css` and `index.html` (`ddbc78e9…`). Served
+  equals the build.
+- **Rollback:** the `9318629` build in `%LOCALAPPDATA%\Temp\aqr_dist_rollback_9318629_20261019212131`.
+- **Launch:** the server was found stopped, probably after a reboot. It was started with the recorded configuration,
+  unchanged: REAL, home v14, staging v11, `collector_bridge_v1`, the collector root, port 8765, `--no-browser`. Launcher PID
+  30820, detached and minimised.
+- **Live checks.** Visual checks are screenshots; structural checks use the DOM and a scroll spy; the rest is automated
+  only.
+  - Simple 1440x900, dark and light: a keyboard focus ring and coloured decision rules are visible (visual).
+  - Superseded COMI/INFI: the explanation appears once (visual and structural).
+  - Desktop and mobile picks: the heading scrolls to the top once, after loading; a re-pick scrolls again; Find, resize
+    and Back do not re-scroll the detail (structural).
+  - Terminal at 375x812 (visual and structural).
+  - Navigation, REAL labels and Cash are available; nothing was submitted.
+  - No console errors; GET only; no layout writes.
+  - Automated only: a data-refresh re-scroll, unknown codes, CONTRADICTED, and the error state.
+- **Preference writes:** the browser-local theme was toggled and restored to dark.
+- **Detail:** `docs/evidence/ui_2026-10-19/deployment_20261019_live_fixes.md`.
+
+## 0+++. 2026-10-19: readiness fixes verified, test reliability repaired (`8617ce6`) (deployed, see 0#)
 - **Readiness fixes `69e9e43`** (evidence `436247e`): complete in code and tests; not deployed.
 - **Frontend test reliability `8617ce6`:**
   - **Problem:** `usability.test.tsx` timed out intermittently at the 5 s default.
