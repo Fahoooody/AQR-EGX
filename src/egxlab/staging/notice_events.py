@@ -12,7 +12,7 @@ from decimal import Decimal, InvalidOperation
 from fractions import Fraction
 from typing import Any
 
-from egxlab.ops.ca_notice import ATTESTATION, HEURISTIC_NOTE, current_versions
+from egxlab.ops.ca_notice import ATTESTATION, HEURISTIC_NOTE, T2_CONVENTIONS, current_versions
 from egxlab.staging.collection import EVENT_OVERLAP_DAYS, event_drop_tests
 from egxlab.staging.core import EgxCalendar, StagedBar
 
@@ -23,8 +23,10 @@ VERIFIED_ROWS = ("VERIFIED", "VERIFIED_OWNER_CAPTURE")
 
 
 def _lineage(v: dict[str, Any]) -> dict[str, Any]:
-    return {k: v.get(k) for k in ("record_id", "evidence_sha256", "host", "tier", "url", "registry_entry_id", "host_list_sha256",
-                                  "captured_at", "recorded_at", "transcript_ids", "verification_ids", "text_known_at")}
+    pv = v.get("parallel_versions")
+    return {**{k: v.get(k) for k in ("record_id", "evidence_sha256", "host", "tier", "url", "registry_entry_id", "host_list_sha256",
+                                     "captured_at", "recorded_at", "transcript_ids", "verification_ids", "text_known_at")},
+            "parallel_evidence_sha256": None if pv is None else [p["evidence_sha256"] for p in pv], "config_sha256": v.get("config_sha256")}
 
 
 def _trading(b: StagedBar) -> str | None:
@@ -82,6 +84,12 @@ def evaluate(versions: list[dict[str, Any]], bars: list[StagedBar], calendar_row
         v = cur[0]
         base.update(action_type=v["action_type"], convention=v["convention"], terms=v["terms"],
                     share_multiplier=v["share_multiplier"], price_multiplier=v["price_multiplier"])
+        pv = v.get("parallel_versions")
+        base.update(terms_status=v.get("terms_status"), version_comparison=v.get("version_comparison"),
+                    cross_version_discrepancies=v.get("cross_version_discrepancies"), ratio=v.get("ratio"),
+                    parallel_versions=None if pv is None else [{"language": p["language"], "evidence_sha256": p["evidence_sha256"],
+                                                                "convention": p["convention"], "share_multiplier": p["share_multiplier"]}
+                                                               for p in pv])
         ds = v["dates"]
         st = transcript_state
         if st is not None and (any(i not in st["transcripts"] for i in v.get("transcript_ids") or [])
@@ -93,10 +101,15 @@ def evaluate(versions: list[dict[str, Any]], bars: list[StagedBar], calendar_row
             done(key, base, "NOT_TESTED", "WITHDRAWN")
         elif v["tier"] == "REPUBLISHER":
             done(key, base, "NOT_TESTED", "CORROBORATING_ONLY", "a republisher host never supports a test")
+        elif v.get("terms_status") == "TERMS_CONFLICT":
+            done(key, base, "NOT_TESTED", "TERMS_CONFLICT", "the language versions disagree on terms or dates; withheld and disclosed")
         elif v["action_type"] not in SUPPORTED:
             done(key, base, "NOT_TESTED", "UNSUPPORTED_TERMS", f"{v['action_type']} is never tested in v1")
         elif v["linkage_basis"] == "ISSUER_AND_CLASS_IN_NOTICE" and v["tier"] != "ISSUER_REGISTERED":
             done(key, base, "NOT_TESTED", "LINKAGE_UNRESOLVED")
+        elif any(c in T2_CONVENTIONS for c in [v["convention"], *(p["convention"] for p in v.get("parallel_versions") or [])]):
+            done(key, base, "NOT_TESTED", "FRACTIONAL_HANDLING_NOT_RECORDED", "fractional handling is not recorded (DR-013A stage T3 "
+                 "not implemented); a T2 ratio is never tested without it")
         elif "ex_date_stated" in ds:
             eff = date.fromisoformat(ds["ex_date_stated"]["date"])
             live[key] = (v, base, eff, "STATED", max((d for d in days if d < eff), default=None))

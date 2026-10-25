@@ -1,0 +1,57 @@
+{
+  "schema": "ratio-templates/1",
+  "note": "DR-013A T2: closed template list. Matched on token boundaries against the normalised verbatim quote. Adding a template is a reviewed change; each record freezes this file's sha256.",
+  "bonus-words/1": {
+    "en": [
+      "{b} bonus share for every {n} share",
+      "{b} bonus share for every {n} shares",
+      "{b} bonus share for every {n} existing share",
+      "{b} bonus share for every {n} existing shares",
+      "{b} bonus shares for every {n} share",
+      "{b} bonus shares for every {n} shares",
+      "{b} bonus shares for every {n} existing share",
+      "{b} bonus shares for every {n} existing shares"
+    ]
+  },
+  "bonus-decimal-per-share/1": {
+    "en": [
+      "{d} share per share",
+      "{d} share for each share",
+      "{d} shares per share",
+      "{d} shares for each share"
+    ],
+    "ar": [
+      "{d} سهم لكل سهم"
+    ]
+  },
+  "decimal_forbidden_preceding": [
+    "egp",
+    "le",
+    "l.e",
+    "l.e.",
+    "usd",
+    "us$",
+    "$",
+    "eur",
+    "€",
+    "£",
+    "%",
+    "piastre",
+    "piastres",
+    "pound",
+    "pounds",
+    "dollar",
+    "dollars",
+    "euro",
+    "euros",
+    "جنيها",
+    "جنيهات",
+    "جم",
+    "pt",
+    "جنيه",
+    "ج.م",
+    "دولار",
+    "قرش",
+    "يورو"
+  ]
+}

@@ -4,6 +4,57 @@ This describes the state **now**. The 2026-10-05 handover (decisions, sources, c
 unchanged as a separate record in `docs/handoff/history/CLAUDE_CONTINUATION_HANDOFF_2026-10-05.md`, with the interrupted-work
 note `docs/handoff/history/WIP_2026-10-06.md`. Where they disagree with this file, this file wins.
 
+## 0##. 2026-10-25: DR-013A stage T2 (ratio forms) integrated and committed (resume here for notices)
+- **What:** T2 of the owner-approved DR-013A revision 2. It was built in an isolated copy of `c01f06b` and independently
+  reviewed, then integrated at the owner's instruction "integrate the reviewed T2 patch into AQR-EGX: apply it, run the full
+  suite once, update the handoff and READINESS, and commit". The commit's message begins "DR-013A T2".
+- **Files:**
+  - new `config/ratio_templates.json` and `config/number_words.json`;
+  - `src/egxlab/ops/ca_notice.py` and `src/egxlab/staging/notice_events.py`;
+  - new `tests/unit/test_ca_ratio_forms.py` (102 tests);
+  - the READINESS row "Corporate-action notices";
+  - evidence in `docs/evidence/dr013a_t2_2026-10-25/`.
+- **Behaviour:**
+  - `bonus-words/1` (EN one to twenty) and `bonus-decimal-per-share/1` (EN, AR) are matched against closed, hash-frozen
+    templates;
+  - decoys are judged in the text basis around the quote. A template that matches but fails a check refuses the quote. A words
+    quote has no digits; a decimal quote states exactly one number;
+  - `parallel_versions`: one record per action. Each version has its own capture, text basis, `linkage_quote`, terms and
+    dates, and `all_captured_versions_included` is required;
+  - TERMS_CONFLICT is recorded and withheld; DATE_NOT_COMPARABLE is disclosed;
+  - `cross_version_discrepancies` are kept verbatim and never used.
+- **Lead ruling:** every record using a T2 convention evaluates `NOT_TESTED: FRACTIONAL_HANDLING_NOT_RECORDED` until T3 exists.
+  DR-013 D7 forbids testing while a fractional clause is unhandled.
+- **Unchanged:** v1 and T1 behaviour; `test_ca_notice.py` and `test_ca_transcript.py` are unchanged.
+- **Review:** Opus `general-purpose`, read only.
+  - **Round 1:** 2 HIGH (compound-guard bypass; decoys hidden by trimming a quote), 2 MEDIUM, 4 LOW. All fixed except one
+    false LOW (L4), which the reviewer withdrew.
+  - **Round 2:** commit-ready after MEDIUM A (unit or currency across separators and diacritics). It and LOWs 1–5 are fixed
+    and tested.
+  - **Open:** LOW 6. A parallel is linked to the security, not to this action. For the owner, with T4.
+  - Details: `docs/evidence/dr013a_t2_2026-10-25/review/DISPOSITION.md`.
+- **Delegation (actual):**
+  - Opus lead at medium effort: spec, config, rulings, review-fix code, mutants;
+  - Haiku `general-purpose`: the first implementation and the r1 test updates;
+  - Opus `general-purpose`: review.
+  - No setting changed.
+- **Checks:**
+  - focused 7-file run in the copy: 347 passed, 1 failed;
+  - **full suite on the integrated checkout: 2187 passed, 4 skipped, 1 failed** (23:05);
+  - the one failure is `test_collection_adapter.py::test_real_collector_state_imports_idempotently_and_reconciles`, which
+    fails identically on unchanged `c01f06b`. It reads the owner's live collector state: 258 row mismatches on the newer
+    capture `20261023T173017779980Z_314`. It is unrelated to notices and is an open follow-up.
+- **State of the notice work:**
+  - no real notice, transcript, verification or registry entry exists; the COMI pilot was not run;
+  - coverage is NOT_EVALUATED, eligibility is unchanged, and P0's zero eligible series stands.
+- **Next:**
+  - T3, fractional handling (approved, not started);
+  - T4, the linkage artifact (owner). It must also decide how the Arabic version, which names neither the ISIN nor the
+    English legal name, can satisfy the parallel `linkage_quote`, and LOW 6;
+  - the DR-013A header still reads "PROPOSED"; that is a stale label;
+  - the full delivery folder, including probes, mutants and the manifest, is
+    `C:/Users/mofah/Documents/ChatGPT/AQR/outputs/dr013a_t2_ratio_forms_20261025`.
+
 ## 0#. DEPLOYED 2026-10-19 (evening): live site serves `ebf3592` (readiness fixes `69e9e43` + test repair `8617ce6`)
 - **URL:** http://127.0.0.1:8765/
 - **Bundle:** `assets/index-D7WeKJ1c.js` (sha256 `1d458952…`), `index-CPhdD_Sp.css` and `index.html` (`ddbc78e9…`). Served

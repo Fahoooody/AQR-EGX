@@ -1,0 +1,3 @@
+egxlab.__file__ = C:\Users\mofah\Desktop\AQR-EGX\src\egxlab\__init__.py
+FAILED tests/unit/test_collection_adapter.py::test_real_collector_state_imports_idempotently_and_reconciles
+1 failed, 2187 passed, 4 skipped, 1 warning in 1385.75s (0:23:05)
