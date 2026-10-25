@@ -22,7 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, Stri
 
 API_VERSION = "egx-api/1"
 Context = Literal["REPORT_SNAPSHOT", "STORED_HISTORY", "LIVE_RECORDS", "RESEARCH", "SYSTEM", "STAGING_DESCRIPTIVE",
-                  "LIBRARY", "SESSION", "PREFERENCES"]
+                  "LIBRARY", "SESSION", "PREFERENCES", "MARKET_DATA"]
 Num = str | float | int | None
 T = TypeVar("T")
 
@@ -828,3 +828,239 @@ class Session(Model):
     config_id: str = ""                       # opaque identity of the home plus the staging, bridge and collector folders
     version: str
     write_actions: list[str]
+
+
+# --------------------------------------------------------------------------- market data (collector + Mubasher)
+# Descriptive only: every figure carries its own source, time and state. Nothing here is admitted to a report, a forecast,
+# a portfolio value, a backtest or a recommendation, and no endpoint in this group changes an admission status.
+class MarketError(Model):
+    code: str
+    text: str
+    action: str | None = None
+
+
+class MarketCoverage(Model):
+    """Advertised, returned, accepted and rejected are separate numbers: a partial universe must never read as complete."""
+    advertised: int | None = None
+    returned: int | None = None
+    accepted: int | None = None
+    rejected: int | None = None
+    rejected_reasons: dict[str, int] = Field(default_factory=dict)
+    partial_universe: bool | None = None       # true when anything was rejected or the result fell short of advertised
+
+
+class MarketComponent(Model):
+    component: str
+    label: str
+    state: Literal["OK", "PARTIAL", "STALE", "FAILED", "BLOCKED", "UNAVAILABLE"]
+    latest_success: dict[str, Any] | None = None      # session_date, collected_at_utc, rows, capture
+    latest_attempt: dict[str, Any] | None = None      # session_date, collected_at_utc, status, error, capture
+    freshness_days: int | None = None
+    coverage: MarketCoverage | None = None
+    recovered: dict[str, Any] | None = None
+    errors: list[MarketError] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+
+
+class MarketCounts(Model):
+    securities: int
+    equities: int
+    non_equity_instruments: int
+    with_quote: int
+    with_history: int
+    with_financials: int
+    needing_review: int
+
+
+class MarketStatus(Model):
+    available: bool
+    reason: str | None = None
+    built_at_utc: datetime | None = None
+    published_at_utc: datetime | None = None
+    snapshot_file: str | None = None
+    outcome: dict[str, Any] | None = None             # the build's own verdict: state, publishable, exit code, reasons
+    collection: list[MarketComponent] = Field(default_factory=list)
+    counts: MarketCounts | None = None
+    notes: list[str] = Field(default_factory=list)
+
+
+class MarketObservedNumber(Model):
+    """A number the source returned, with the state of that observation (never a silently substituted zero)."""
+    value: Num
+    state: str                                # OBSERVED | MISSING | STALE | QUARANTINED
+    source: str | None = None
+
+
+class MarketQuote(Model):
+    source: str
+    price: Num
+    price_field: str
+    session_label: date | None
+    session_label_state: str                  # VERIFIED | UNVERIFIED | MISSING
+    write_time: str | None
+    collected_at_utc: datetime | None
+    age_days: int | None                      # days from the observation (capture) to the build
+    session_label_lag_days: int | None = None  # days from the session label to the observation; the provider's lag
+    # FRESHNESS_UNKNOWN is a state, not a fallback: it says the quote's recency cannot be established because the session
+    # label is not calendar-verified. Filling that with STALE would assert "this quote is old", which is false for a
+    # current quote and, when every row reads the same, stops the field discriminating at all. FRESH is reserved for a
+    # calendar-verified builder; this one never emits it, because the calendar it would verify against is itself UNVERIFIED.
+    state: Literal["FRESH", "STALE", "MISSING", "FRESHNESS_UNKNOWN"]
+    source_url: str | None = None
+    raw_sha256: str | None = None
+    capture: str | None = None
+
+
+class MarketTradedValue(Model):
+    amount: Num
+    currency: str | None
+    kind: Literal["ACTUAL_REPORTED", "ESTIMATE", "UNKNOWN"]
+    source: str | None = None
+    note: str | None = None
+
+
+class MarketHistory(Model):
+    available: bool
+    source: str | None = None
+    first_session: date | None = None
+    last_session: date | None = None
+    n_rows: int | None = None
+    price_basis: str | None = None
+    quality: str | None = None
+    series_id: str | None = None
+    notes: list[str] = Field(default_factory=list)
+
+
+class MarketFinancialRecord(Model):
+    section: str
+    label: str
+    value: Num                                 # None stays None: missing is not zero
+    value_raw: Num
+
+
+class MarketFinancialSummary(Model):
+    issuer: str
+    period_label_source: str
+    period_kind: str
+    period_kind_basis: str
+    fiscal_year: int | None
+    currency_label_source: str | None
+    currency: str | None
+    units: str
+    units_basis: str
+    units_evidence: dict[str, Any] | None = None
+    scope: str
+    scope_basis: str
+    records: list[MarketFinancialRecord] = Field(default_factory=list)
+    document_urls: list[str] = Field(default_factory=list)
+    collected_at_utc: datetime | None = None
+    state: str                                 # PROVISIONAL | CHECKED | NEEDS_REVIEW
+    state_reason: str | None = None
+
+
+class MarketAnnouncement(Model):
+    published_at: date | None
+    published_at_basis: str
+    title: str
+    url: str | None = None
+    source: str
+    issuer_hint: str | None = None
+    classification: str
+    verified: bool
+    raw_sha256: str | None = None
+
+
+class MarketCorporateAction(Model):
+    kind: Literal["DIVIDEND", "BONUS", "SPLIT", "REVERSE_SPLIT", "RIGHTS", "UNKNOWN"]
+    announced_at: date | None = None
+    ex_date: date | None = None
+    record_date: date | None = None
+    payment_date: date | None = None
+    entitlement: str | None = None
+    ratio: str | None = None
+    amount: Num = None
+    currency: str | None = None
+    source: str | None = None
+    url: str | None = None
+    state: str = "PROPOSED"                    # PROPOSED | DOCUMENTED | VERIFIED
+    note: str | None = None
+
+
+class MarketSourceRef(Model):
+    source: str
+    kind: str                                  # quote | statement | announcement | corporate_action | history
+    url: str | None = None
+    raw_sha256: str | None = None
+    fetched_at_utc: datetime | None = None
+    verification: str | None = None            # RAW_HASH_MATCH | RAW_NOT_AVAILABLE | ...
+
+
+class MarketStates(Model):
+    missing: list[str] = Field(default_factory=list)
+    stale: list[str] = Field(default_factory=list)
+    conflicts: list[str] = Field(default_factory=list)
+    quarantined: list[str] = Field(default_factory=list)
+    failed: list[str] = Field(default_factory=list)
+
+
+class MarketSecurityCard(Model):
+    isin: str
+    name_en: str | None = None
+    name_ar: str | None = None
+    instrument_type: str
+    instrument_type_basis: str
+    currency: str | None = None
+    provider_tickers: dict[str, str | None] = Field(default_factory=dict)
+    display_labels: list[str] = Field(default_factory=list)      # Observed | Checked | Needs review
+    admission: dict[str, Any] = Field(default_factory=dict)      # research admission stays separate from display
+    latest_quote: MarketQuote | None = None
+    volume: MarketObservedNumber | None = None
+    traded_value: MarketTradedValue | None = None
+    trade_count: MarketObservedNumber | None = None
+    derived: dict[str, Any] = Field(default_factory=dict)
+    history: MarketHistory | None = None
+    financials: list[MarketFinancialSummary] = Field(default_factory=list)
+    announcements: list[MarketAnnouncement] = Field(default_factory=list)
+    corporate_actions: list[MarketCorporateAction] = Field(default_factory=list)
+    sources: list[MarketSourceRef] = Field(default_factory=list)
+    states: MarketStates = Field(default_factory=MarketStates)
+    warnings: list[str] = Field(default_factory=list)
+
+
+class MarketSecurityRow(Model):
+    isin: str
+    name_en: str | None = None
+    ticker: str | None = None
+    instrument_type: str
+    currency: str | None = None
+    display_labels: list[str] = Field(default_factory=list)
+    last_price: Num = None
+    session_label: date | None = None
+    age_days: int | None = None
+    volume: Num = None
+    traded_value: Num = None
+    traded_value_kind: str | None = None
+    history_available: bool = False
+    states_count: int = 0
+
+
+class MarketSecurityList(Model):
+    total: int
+    returned: int
+    rows: list[MarketSecurityRow] = Field(default_factory=list)
+
+
+class MarketHistoryPoint(Model):
+    session: date
+    close: Num                                # the source's close; None stays None
+    volume: Num = None                        # None = the source gave none; 0 = zero shares traded
+
+
+class MarketHistorySeries(Model):
+    """Dated closes and volumes from one source. Closing prices only: no open/high/low is admitted, so no candle is drawn."""
+    isin: str
+    source: str
+    price_basis: str                          # UNKNOWN unless the source states it
+    built_at_utc: datetime | None = None
+    points: list[MarketHistoryPoint] = Field(default_factory=list)
+    note: str | None = None

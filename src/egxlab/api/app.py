@@ -42,6 +42,7 @@ from egxlab.api import status as STATUS
 from egxlab.api.quant_view import Conflict, QuantService
 from egxlab.api.service import NotFound, ReadService, config_identity, home_identity, home_name
 from egxlab.api.staging_view import DEFAULT_CANDIDATE_PACKAGE, StagingService
+from egxlab.api.market_view import MarketService, SnapshotInvalid
 from egxlab.config import ROOT, Settings, load_settings
 from egxlab.extract.common import CAIRO
 
@@ -100,9 +101,10 @@ def _ok(model: Any) -> Response:
 
 def create_app(settings: Settings, *, port: int, token: str | None = None, collector_root: Path | None = None,
                staging_home: Path | None = None, bridge_home: Path | None = None, dist: Path | None = None,
-               candidate_package: Path | None = None) -> Starlette:
+               candidate_package: Path | None = None, market_home: Path | None = None) -> Starlette:
     svc = ReadService(settings)
     staging = StagingService(svc, staging_home, bridge_home, collector_root)
+    market = MarketService(svc, market_home)
     candidate_package = Path(candidate_package) if candidate_package else DEFAULT_CANDIDATE_PACKAGE
     quant = QuantService(settings, staging_home)
     served_config = config_identity(settings, staging_home, bridge_home, collector_root)
@@ -118,6 +120,11 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
                 return _err(404, "not_found", str(e))
             except Conflict as e:
                 return _err(409, "conflict", str(e))
+            except SnapshotInvalid as e:
+                # A snapshot that violates its own contract is a server-side fault. Returning 400 quoted the schema at the
+                # caller and blamed the request for a file the server owns.
+                log.error("served snapshot is invalid: %s", e)
+                return _err(500, "snapshot_invalid", str(e))
             except ValueError as e:
                 return _err(400, "bad_request", str(e))
             except Exception as e:  # noqa: BLE001 - one failing view must not take the application down
@@ -554,6 +561,13 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         R("/api/v1/staging/bridge", read(lambda r: staging.bridge())),
         R("/api/v1/staging/candidates", read(lambda r: staging.candidates())),
         R("/api/v1/staging/candidates/{series_id}", read(lambda r: staging.candidate(r.path_params["series_id"]))),
+        R("/api/v1/market/status", read(lambda r: market.status())),
+        R("/api/v1/market/securities", read(lambda r: market.securities(r.query_params.get("q"),
+                                                                        qp_int(r, "limit", 200) or 200,
+                                                                        qp_int(r, "offset", 0) or 0))),
+        R("/api/v1/market/securities/{isin}", read(lambda r: market.security(r.path_params["isin"]))),
+        R("/api/v1/market/securities/{isin}/history",
+          read(lambda r: market.history(r.path_params["isin"], qp_int(r, "n", 0) or None))),
         R("/api/v1/library", read(library)),
         R("/api/v1/library/ask", read(library_ask)),
         R("/api/v1/layouts/{name}", read(layout_get), methods=["GET"]),

@@ -1,0 +1,242 @@
+"""Read-only market-data view: the newest built snapshot, served as descriptive data.
+
+Contract (see ``CONTRACT.md`` §2/§4): every figure carries its source, its observation time and its state; the three
+display labels (Observed / Checked / Needs review) describe the evidence for what is shown and never replace the research
+admission status, which travels separately on every card. Nothing here admits a price to a report, a forecast, a portfolio
+value, a backtest or a recommendation, and no endpoint in this group can change an admission decision.
+
+The snapshot is built offline by ``egxlab market build`` and is append-only, so this service never writes and never
+reaches a provider.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import re
+from pathlib import Path
+from typing import Any
+
+from pydantic import ValidationError
+
+from egxlab.api import contracts as A
+from egxlab.api.service import NotFound, ReadService
+
+
+class SnapshotInvalid(RuntimeError):
+    """The snapshot exists but cannot satisfy the served contract: a server-side condition, not a bad request."""
+
+
+log = logging.getLogger(__name__)
+
+
+def _served(model: type, payload: Any, file: str | None):
+    """Validate one part of the snapshot, naming the file and field instead of quoting the schema at the client."""
+    try:
+        return model(**payload)
+    except ValidationError as e:
+        first = (e.errors() or [{}])[0]
+        where = ".".join(str(p) for p in first.get("loc") or ()) or "document"
+        # The detail goes to the log, where an operator can read it; the response names the file and field only, so a
+        # server-side data fault does not come back to the caller as a lesson in the internal schema.
+        log.error("market snapshot %s violates its contract at %s: %s", file, where, e)
+        raise SnapshotInvalid(
+            f"The market snapshot {file or ''} does not satisfy the served contract at {where}. "
+            "It is not displayed from that file; rebuild the snapshot.") from e
+
+
+NOTES = [
+    "Collected market information, shown for inspection only: it is not admitted to reports, forecasts, portfolio "
+    "values, backtests or recommendations.",
+    "A price labelled UNVERIFIED describes the session the source claims, not a session confirmed against the calendar.",
+    "Traded value is the value the source reported. close x volume, where shown, is an estimate and is labelled as one.",
+]
+NO_HOME = ("No market snapshot has been built yet. Run: egxlab market build --collector-root <collector data folder> "
+           "--mubasher-export <capture.json>")
+
+
+class MarketService:
+    def __init__(self, svc: ReadService, market_home: Path | None):
+        self.svc = svc
+        self.home = Path(market_home) if market_home else None
+        self._doc: dict[str, Any] | None = None
+        self._key: tuple[str, float] | None = None
+        self._problems: list[str] = []
+
+    # ------------------------------------------------------------------ loading
+    def _path(self) -> Path | None:
+        self._problems = []
+        if self.home is None:
+            return None
+        from egxlab.market.build import latest_snapshot
+
+        return latest_snapshot(self.home, self._problems) if self.home.is_dir() else None
+
+    def _load(self) -> dict[str, Any] | None:
+        p = self._path()
+        if p is None:
+            return None
+        key = (str(p), p.stat().st_mtime)
+        if self._key != key:
+            try:
+                self._doc = json.loads(p.read_text(encoding="utf-8"))
+                self._doc["_file"] = p.name
+            except (OSError, ValueError):
+                self._doc = None
+            self._key = key
+        return self._doc
+
+    def _unavailable(self) -> tuple[str, dict[str, Any] | None, Any, dict[str, Any] | None]:
+        """Why nothing is served, in the same words whichever endpoint asks: a damaged build is not 'nothing built'."""
+        attempt: dict[str, Any] | None = None
+        attempt_file = None
+        outcome: dict[str, Any] | None = None
+        if self.home is not None and self.home.is_dir():
+            from egxlab.market.build import newest_snapshot_document
+            attempt, attempt_file = newest_snapshot_document(self.home)
+            outcome = attempt.get("outcome") if isinstance(attempt, dict) else None
+        if self.home is None:
+            reason = "No market home is configured (start the app with --market-home)."
+        elif isinstance(outcome, dict) and outcome.get("publishable") is False:
+            reason = (f"No snapshot is being served: the newest build ({attempt.get('built_at_utc')}) is "
+                      f"{outcome.get('state')} (exit {outcome.get('exit_code')}) and was not published. "
+                      + "; ".join(outcome.get("reasons") or [])).strip()
+        elif self._problems:
+            reason = ("No servable market snapshot: " + "; ".join(self._problems[:3])
+                      + ". Nothing is displayed rather than a corrupt or unpublished build.")
+        else:
+            reason = NO_HOME
+        return reason, attempt, attempt_file, outcome
+
+    def _require(self) -> dict[str, Any]:
+        doc = self._load()
+        if doc is None:
+            raise NotFound(self._unavailable()[0])
+        return doc
+
+    def _meta(self, notes: list[str] | None = None) -> A.Meta:
+        return self.svc.meta("MARKET_DATA", notes=(notes if notes is not None else NOTES))
+
+    # ------------------------------------------------------------------ endpoints
+    def status(self) -> A.Envelope[A.MarketStatus]:
+        doc = self._load()
+        if doc is None:
+            reason, attempt, attempt_file, outcome = self._unavailable()
+            data = A.MarketStatus(available=False, reason=reason,
+                                  built_at_utc=(attempt or {}).get("built_at_utc"),
+                                  published_at_utc=(attempt or {}).get("published_at_utc"),
+                                  snapshot_file=(attempt_file.name if attempt_file else None), outcome=outcome,
+                                  notes=[NOTES[0]])
+            return A.Envelope[A.MarketStatus](meta=self._meta([NOTES[0]]), data=data)
+        f = doc.get("_file")
+        data = _served(A.MarketStatus, {
+            "available": True, "built_at_utc": doc.get("built_at_utc"),
+            "published_at_utc": doc.get("published_at_utc"), "snapshot_file": f,
+            "outcome": doc.get("outcome"), "collection": doc.get("collection") or [],
+            "counts": doc.get("counts") or _counts(doc),
+            # A newer snapshot that could not be served is named even when an older one is being served: otherwise the
+            # operator sees current-looking data and no hint that today's build is damaged.
+            "notes": [NOTES[0]] + ([f"Newer snapshot file(s) could not be served: {'; '.join(self._problems[:3])}."]
+                                   if self._problems else []),
+        }, f)
+        return A.Envelope[A.MarketStatus](meta=self._meta(), data=data)
+
+    def securities(self, q: str | None = None, limit: int = 200, offset: int = 0) -> A.Envelope[A.MarketSecurityList]:
+        doc = self._require()
+        rows = [_row(c) for c in doc.get("securities") or []]
+        if q:
+            needle = q.strip().lower()
+            rows = [r for r in rows if needle in (r["isin"] or "").lower() or needle in (r["name_en"] or "").lower()
+                    or needle in (r["ticker"] or "").lower()]
+        total = len(rows)
+        limit = max(1, min(int(limit or 200), 1000))
+        offset = max(0, int(offset or 0))
+        page = rows[offset:offset + limit]
+        data = A.MarketSecurityList(total=total, returned=len(page),
+                                    rows=[_served(A.MarketSecurityRow, r, doc.get("_file")) for r in page])
+        return A.Envelope[A.MarketSecurityList](meta=self._meta(), data=data)
+
+    def security(self, isin: str) -> A.Envelope[A.MarketSecurityCard]:
+        doc = self._require()
+        card = next((c for c in doc.get("securities") or [] if str(c.get("isin")) == isin), None)
+        if card is None:
+            raise NotFound("No such security in the current market snapshot.")
+        data = _served(A.MarketSecurityCard, card, doc.get("_file"))
+        return A.Envelope[A.MarketSecurityCard](meta=self._meta(), data=data)
+
+    def history(self, isin: str, limit: int | None = None) -> A.Envelope[A.MarketHistorySeries]:
+        """Dated closes and volumes for one security, from the source that supplied them.
+
+        Closing prices only: the official route supplies no open/high/low, so none is invented and no candle is drawn. The
+        price basis is reported as UNKNOWN when the source does not state it, which is the normal case here.
+
+        The series is addressed by the CONTENT ADDRESS the serving snapshot recorded, not by the ISIN: two builds that
+        observe different sessions must not replace each other's history under one name, and a snapshot must keep resolving
+        to the history it was built with. Both the ISIN and the address are validated before either becomes a path.
+        """
+        doc = self._require()
+        if self.home is None:
+            raise NotFound(NO_HOME)
+        # The ISIN comes from the URL. Anything that is not an ISIN shape is refused before it becomes a path, so
+        # `..%2f..%2fsomewhere` cannot read a file outside the market home.
+        if not re.fullmatch(r"[A-Z]{2}[A-Z0-9]{9}[0-9]", isin or ""):
+            raise NotFound("No such security in the current market snapshot.")
+        card = next((c for c in doc.get("securities") or [] if str(c.get("isin")) == isin), None)
+        if card is None:
+            raise NotFound("No such security in the current market snapshot.")
+        hist = card.get("history") or {}
+        series_id = hist.get("series_id")
+        if isinstance(series_id, str) and re.fullmatch(r"[0-9a-f]{64}", series_id):
+            # The snapshot names its own series: resolve exactly that address, never an older file under the same ISIN.
+            p = self.home / "history" / f"{series_id}.json"
+        else:
+            p = self.home / "history" / f"{isin}.json"          # snapshots written before histories were addressed
+        if not p.is_file():
+            raise NotFound("No price history was built for this security.")
+        try:
+            hist_doc = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raise NotFound("The price history for this security cannot be read.")
+        points = hist_doc.get("points") or []
+        if limit:
+            points = points[-max(1, int(limit)):]
+        data = _served(A.MarketHistorySeries, {
+            "isin": str(hist_doc.get("isin") or isin), "source": str(hist_doc.get("source") or "UNKNOWN"),
+            "price_basis": str(hist_doc.get("price_basis") or "UNKNOWN"),
+            "built_at_utc": hist_doc.get("built_at_utc") or doc.get("built_at_utc"),
+            "points": [_served(A.MarketHistoryPoint, {k: pt.get(k) for k in ("session", "close", "volume")}, p.name)
+                       for pt in points],
+            "note": "Closing prices only; no open/high/low is admitted, so no candlestick is drawn. The price basis is "
+                    "the source's own and is UNKNOWN unless stated.",
+        }, p.name)
+        return A.Envelope[A.MarketHistorySeries](meta=self._meta(), data=data)
+
+
+def _counts(doc: dict[str, Any]) -> dict[str, int]:
+    cards = doc.get("securities") or []
+    return {"securities": len(cards),
+            "equities": sum(1 for c in cards if c.get("instrument_type") == "EQUITY"),
+            "non_equity_instruments": sum(1 for c in cards if c.get("instrument_type") != "EQUITY"),
+            "with_quote": sum(1 for c in cards if (c.get("latest_quote") or {}).get("price") is not None),
+            "with_history": sum(1 for c in cards if (c.get("history") or {}).get("available")),
+            "with_financials": sum(1 for c in cards if c.get("financials")),
+            "needing_review": sum(1 for c in cards if "Needs review" in (c.get("display_labels") or []))}
+
+
+def _row(card: dict[str, Any]) -> dict[str, Any]:
+    q = card.get("latest_quote") or {}
+    tv = card.get("traded_value") or {}
+    states = card.get("states") or {}
+    return {
+        "isin": card.get("isin"), "name_en": card.get("name_en"),
+        "ticker": (card.get("provider_tickers") or {}).get("egx") or (card.get("provider_tickers") or {}).get("mubasher"),
+        "instrument_type": card.get("instrument_type") or "UNKNOWN", "currency": card.get("currency"),
+        "display_labels": card.get("display_labels") or [],
+        "last_price": q.get("price"), "session_label": q.get("session_label"), "age_days": q.get("age_days"),
+        "volume": (card.get("volume") or {}).get("value"), "traded_value": tv.get("amount"),
+        "traded_value_kind": tv.get("kind"),
+        "history_available": bool((card.get("history") or {}).get("available")),
+        "states_count": sum(len(v or []) for v in states.values() if isinstance(v, list)),
+    }
+
+
+__all__ = ["MarketService", "NOTES", "NO_HOME"]

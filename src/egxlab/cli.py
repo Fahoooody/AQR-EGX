@@ -391,6 +391,8 @@ def cmd_app(a):
     staging_home = Path(staging) if staging else None
     bridge = getattr(a, "bridge_home", None) or os.environ.get("EGXLAB_BRIDGE_HOME")
     bridge_home = Path(bridge) if bridge else None
+    market = getattr(a, "market_home", None) or os.environ.get("EGXLAB_MARKET_HOME")
+    market_home = Path(market) if market else ROOT / "data" / "market"
     if st.mode == "demo" and (getattr(a, "staging_home", None) or getattr(a, "bridge_home", None)):
         # those folders hold real research-only data, which a demo interface never shows
         print("Note: demo mode never shows the staging or bridge folders (they hold real research-only data), so those "
@@ -419,7 +421,8 @@ def cmd_app(a):
     if not (DIST / "index.html").exists():
         print("Note: the interface is not built yet (web/dist). The API runs; build the interface with "
               "`npm ci` then `npm run build` in the web folder.", file=sys.stderr)
-    app = create_app(st, port=port, collector_root=collector_root, staging_home=staging_home, bridge_home=bridge_home)
+    app = create_app(st, port=port, collector_root=collector_root, staging_home=staging_home, bridge_home=bridge_home,
+                     market_home=market_home)
     url = f"http://127.0.0.1:{port}/"
 
     def open_when_ready() -> None:
@@ -434,6 +437,56 @@ def cmd_app(a):
     if not a.no_browser:
         threading.Thread(target=open_when_ready, daemon=True).start()
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning", access_log=False)
+
+
+def cmd_market(a):
+    """Assemble the one snapshot the interface displays: collected quotes, history coverage, financial summaries,
+    announcements and every failure, with its source and time. Read-only on the collector; no provider is called and no
+    admission decision is made or changed."""
+    from egxlab.market.build import build, write_snapshot
+
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")     # Arabic names on a Windows console
+    root = a.collector_root or os.environ.get("EGXLAB_COLLECTOR_ROOT")
+    if not root:
+        sys.exit("--collector-root (or EGXLAB_COLLECTOR_ROOT) is required: it is the collector's data folder.")
+    if not (Path(root) / "captures").is_dir():
+        sys.exit(f"{root} does not look like the collector's data folder (no captures/).")
+    home = a.market_home or os.environ.get("EGXLAB_MARKET_HOME") or str(ROOT / "data" / "market")
+    units = Path(a.units) if a.units else ROOT / "config" / "mubasher_units.json"
+    now = None
+    if a.now:
+        try:
+            now = datetime.fromisoformat(a.now.replace("Z", "+00:00"))
+        except ValueError:
+            sys.exit(f"--now {a.now!r} is not an ISO timestamp.")
+    doc = build(Path(root), mubasher_export=a.mubasher_export,
+                units_path=units if units.is_file() else None, now=now)
+    path = write_snapshot(doc, home)
+    outcome = doc.get("outcome") or {}
+    code = int(outcome.get("exit_code") or 0)
+    if a.json:
+        # The document as published, not the pre-publication object: it carries published_at_utc as well.
+        print(json.dumps(json.loads(path.read_text(encoding="utf-8")), indent=1, default=str, ensure_ascii=False))
+    else:
+        c = doc["counts"]
+        print(f"Market snapshot {doc['built_at_utc']} -> {path}")
+        print(f"  outcome: {outcome.get('state', 'UNKNOWN')} (exit {code}); "
+              f"{'published' if outcome.get('publishable') else 'NOT published'}")
+        for reason in outcome.get("reasons") or []:
+            print(f"  ! {reason}")
+        print(f"  securities {c['securities']} ({c['equities']} equities, {c['non_equity_instruments']} other instruments)")
+        print(f"  with a quote {c['with_quote']}, with admitted history {c['with_history']}, "
+              f"with financial summaries {c['with_financials']}, needing review {c['needing_review']}")
+        for comp in doc["collection"]:
+            print(f"  [{comp['state']:<11}] {comp['label']}")
+            for e in comp.get("errors") or []:
+                print(f"      ! {e['text']}")
+            if comp.get("recovered"):
+                print(f"      ~ {comp['recovered']['rows']} rows recovered from retained pages "
+                      f"({comp['recovered']['captures']} failed capture(s))")
+    if code and not (code == 2 and getattr(a, "allow_partial", False)):
+        raise SystemExit(code)
 
 
 def cmd_library(a):
@@ -968,6 +1021,8 @@ def main(argv: list[str] | None = None) -> None:
                                           "(real mode only; or set EGXLAB_STAGING_HOME)")
     d.add_argument("--bridge-home", help="the offline collector bridge's integration home, shown read-only as status "
                                          "(real mode only; or set EGXLAB_BRIDGE_HOME)")
+    d.add_argument("--market-home", help="the built market snapshots shown by the market-data screen (or set "
+                                         "EGXLAB_MARKET_HOME; default <repo>/data/market)")
     d.set_defaults(fn=cmd_app)
     sub.add_parser("scheduled", help="daily run + backup + checkpoint (for Task Scheduler)").set_defaults(fn=cmd_scheduled)
     sub.add_parser("outcomes", help="score matured forward forecasts").set_defaults(fn=cmd_outcomes)
@@ -1050,6 +1105,20 @@ def main(argv: list[str] | None = None) -> None:
     sd.add_argument("--calendar", help="calendar CSV to rewrite (default: config/egx_calendar.csv)")
     sd.add_argument("--evidence-root", help="evidence root (default: the LIVE archive, or the owner-capture root with --owner-capture)")
     d.set_defaults(fn=cmd_staging)
+    d = sub.add_parser("market", help="market data: assemble the inspectable snapshot the interface displays (read-only "
+                                     "on the collector; no provider is called)")
+    msub = d.add_subparsers(dest="action", required=True)
+    md = msub.add_parser("build", help="build one append-only market snapshot from the collector's retained state and a "
+                                       "Mubasher capture exported by the information service")
+    md.add_argument("--collector-root", help="the collector's data folder (or EGXLAB_COLLECTOR_ROOT)")
+    md.add_argument("--mubasher-export", help="the information service's Mubasher capture (.json); optional")
+    md.add_argument("--units", help="the recorded unit determination (default: config/mubasher_units.json when present)")
+    md.add_argument("--market-home", help="where snapshots are kept (or EGXLAB_MARKET_HOME; default <repo>/data/market)")
+    md.add_argument("--now", help="ISO timestamp for the build (default: now, UTC)")
+    md.add_argument("--json", action="store_true", help="print the whole snapshot document")
+    md.add_argument("--allow-partial", action="store_true",
+                    help="exit 0 when the snapshot is PARTIAL (published, but a component is degraded); default exits 2")
+    d.set_defaults(fn=cmd_market)
     d = sub.add_parser("library", help="governed document library: add, permit, verify, list and ask (cited passages only)")
     lsub = d.add_subparsers(dest="action", required=True)
     ld = lsub.add_parser("add", help="add a .txt/.md/.html/.pdf file as a document or a new version of one")
