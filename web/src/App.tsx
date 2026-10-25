@@ -14,6 +14,7 @@ import "./simple/simple.css";
 const ResearchPage = lazy(() => import("./pages/Research").then((m) => ({ default: m.ResearchPage })));
 const SystemPage = lazy(() => import("./pages/System").then((m) => ({ default: m.SystemPage })));
 const WorkspacePage = lazy(() => import("./pages/Workspace").then((m) => ({ default: m.WorkspacePage })));
+const MarketDataPage = lazy(() => import("./pages/MarketData").then((m) => ({ default: m.MarketDataPage })));
 
 export interface PageProps {
   rid: string;
@@ -29,8 +30,14 @@ const NAV: { view: View; label: string; icon: string }[] = [
   { view: "stock", label: "Stock details", icon: "stock" },
   { view: "portfolio", label: "Portfolio", icon: "wallet" },
   { view: "research", label: "Research", icon: "flask" },
+  { view: "market", label: "Market data", icon: "doc" },
   { view: "system", label: "Data & system", icon: "server" },
 ];
+
+/** The heading a nav item sits under. "Collected data" groups the market snapshot with the data and system records. */
+const NAV_GROUP: Partial<Record<View, string>> = {
+  overview: "Overview", stock: "Account", research: "Insights & research", market: "Collected data",
+};
 
 type ThemeChoice = "system" | "light" | "dark";
 
@@ -149,7 +156,7 @@ export function App() {
           <div className="nav">
             {NAV.map((n) => (
               <div className="simple-nav-item" key={n.view}>
-              {n.view === "overview" ? <span className="simple-nav-label">Overview</span> : n.view === "stock" ? <span className="simple-nav-label">Account</span> : n.view === "research" ? <span className="simple-nav-label">Insights & research</span> : null}
+              {NAV_GROUP[n.view] ? <span className="simple-nav-label">{NAV_GROUP[n.view]}</span> : null}
               <a href={toSearch({ ...url, view: n.view })} aria-current={url.view === n.view ? "page" : undefined}
                 onClick={(e) => { e.preventDefault(); go({ view: n.view }, true); }}>
                 <Icon name={n.icon} /> <span>{n.label}</span>
@@ -212,7 +219,9 @@ export function App() {
                 not what the program knew when it first ran.
               </Note>
             ) : null}
-            {reports.error ? <ErrorBox error={reports.error} /> : null}
+            {/* The market view reads no report at all, so a home without a daily-report database must not present its
+                absence as a failure of the market data. Every view that does use reports still shows this. */}
+            {reports.error && url.view !== "market" ? <ErrorBox error={reports.error} /> : null}
             {reports.isLoading ? <Loading what="Loading reports" /> : null}
             {needsReport && reports.isSuccess && !list.length ? (
               <Empty title="No daily report yet" icon="doc">
@@ -239,6 +248,7 @@ export function App() {
               ) : null}
               {url.view === "workspace" && props ? <WorkspacePage {...props} /> : null}
               {url.view === "research" && mode ? <ResearchPage mode={mode} go={go} url={url} theme={theme} /> : null}
+              {url.view === "market" && mode ? <MarketDataPage url={url} go={go} theme={theme} /> : null}
               {url.view === "system" && mode ? <SystemPage rid={report?.report_id} theme={theme} mode={mode} go={go} url={url} /> : null}
             </Suspense>
           </div>

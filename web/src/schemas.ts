@@ -22,7 +22,7 @@ export const ReportRef = z.object({
 
 export const Context = z.enum([
   "REPORT_SNAPSHOT", "STORED_HISTORY", "LIVE_RECORDS", "RESEARCH", "SYSTEM", "STAGING_DESCRIPTIVE", "LIBRARY",
-  "SESSION", "PREFERENCES",
+  "SESSION", "PREFERENCES", "MARKET_DATA",
 ]);
 
 export const Meta = z.object({
@@ -548,6 +548,176 @@ export interface QuantRunBody {
   engine: string; panel: Record<string, unknown>; params: Record<string, unknown>; seed: number | null;
   costs: Record<string, number> | null; confirm: "RESEARCH_ONLY";
 }
+
+// --------------------------------------------------------------------------------- market data (collector + Mubasher)
+// Descriptive records read from the market snapshot (context ``MARKET_DATA``). Mirrors ``Market*`` in
+// src/egxlab/api/contracts.py. Every figure carries its own source, time and state, and a null stays null: nothing here is
+// admitted to a report, a forecast, a portfolio value, a backtest or a recommendation. A display label (``display_labels``)
+// is never the same field as ``admission.research_admission``; both are kept apart below.
+
+/** The state of the DATA a component produced — never the exit code of the step that produced it. */
+export const MarketComponentState = z.enum(["OK", "PARTIAL", "STALE", "FAILED", "BLOCKED", "UNAVAILABLE"]);
+
+export const MarketCoverage = z.object({
+  advertised: z.number().nullable().default(null), returned: z.number().nullable().default(null),
+  accepted: z.number().nullable().default(null), rejected: z.number().nullable().default(null),
+  rejected_reasons: z.record(z.string(), z.number()).default({}),
+});
+
+/** One collection component: what it last succeeded at, what it last attempted, and what is wrong with the data. */
+export const MarketComponent = z.object({
+  component: z.string(), label: z.string(), state: MarketComponentState,
+  latest_success: z.record(z.string(), z.unknown()).nullable().default(null),
+  latest_attempt: z.record(z.string(), z.unknown()).nullable().default(null),
+  freshness_days: z.number().nullable().default(null),
+  coverage: MarketCoverage.nullable().default(null),
+  recovered: z.record(z.string(), z.unknown()).nullable().default(null),
+  errors: z.array(z.object({ code: z.string(), text: z.string(), action: z.string().nullable().default(null) })).default([]),
+  notes: z.array(z.string()).default([]),
+});
+
+export const MarketCounts = z.object({
+  securities: z.number(), equities: z.number(), non_equity_instruments: z.number(), with_quote: z.number(),
+  with_history: z.number(), with_financials: z.number(), needing_review: z.number(),
+});
+
+/** ``available: false`` is a state of the world (no snapshot built yet), not an error page. */
+export const MarketStatus = z.object({
+  available: z.boolean(), reason: z.string().nullable().default(null),
+  built_at_utc: z.string().nullable().default(null), published_at_utc: z.string().nullable().default(null),
+  snapshot_file: z.string().nullable().default(null),
+  collection: z.array(MarketComponent).default([]), counts: MarketCounts.nullable().default(null),
+  notes: z.array(z.string()).default([]),
+});
+
+export const MarketQuote = z.object({
+  source: z.string(), price: Num, price_field: z.string(), session_label: day.nullable().default(null),
+  session_label_state: z.string().default("MISSING"), write_time: z.string().nullable().default(null),
+  collected_at_utc: z.string().nullable().default(null), age_days: z.number().nullable().default(null),
+  session_label_lag_days: z.number().nullable().default(null),
+  // FRESHNESS_UNKNOWN is an absence of a claim, not a bad value: the session label is never calendar-verified in this
+  // builder, so recency cannot be established. STALE remains for a quote known to be old.
+  state: z.enum(["FRESH", "STALE", "MISSING", "FRESHNESS_UNKNOWN"]).default("MISSING"),
+  source_url: z.string().nullable().default(null), raw_sha256: z.string().nullable().default(null),
+  capture: z.string().nullable().default(null),
+});
+
+export const MarketObservedNumber = z.object({
+  value: Num, state: z.string().default("MISSING"), source: z.string().nullable().default(null),
+});
+
+export const MarketTradedValue = z.object({
+  amount: Num, currency: z.string().nullable().default(null),
+  kind: z.enum(["ACTUAL_REPORTED", "ESTIMATE", "UNKNOWN"]).default("UNKNOWN"),
+  source: z.string().nullable().default(null), note: z.string().nullable().default(null),
+});
+
+export const MarketHistory = z.object({
+  available: z.boolean(), source: z.string().nullable().default(null),
+  first_session: day.nullable().default(null), last_session: day.nullable().default(null),
+  n_rows: z.number().nullable().default(null), price_basis: z.string().nullable().default(null),
+  quality: z.string().nullable().default(null), series_id: z.string().nullable().default(null),
+  notes: z.array(z.string()).default([]),
+});
+
+export const MarketFinancialRecord = z.object({
+  section: z.string(), label: z.string(), value: Num, value_raw: Num,
+});
+
+/** A statement: period, currency, units and scope each carry the basis they were established on. */
+export const MarketFinancialSummary = z.object({
+  issuer: z.string(), period_label_source: z.string(), period_kind: z.string(), period_kind_basis: z.string(),
+  fiscal_year: z.number().nullable().default(null), currency_label_source: z.string().nullable().default(null),
+  currency: z.string().nullable().default(null), units: z.string(), units_basis: z.string(),
+  units_evidence: z.record(z.string(), z.unknown()).nullable().default(null),
+  scope: z.string(), scope_basis: z.string(), records: z.array(MarketFinancialRecord).default([]),
+  document_urls: z.array(z.string()).default([]), collected_at_utc: z.string().nullable().default(null),
+  state: z.string(), state_reason: z.string().nullable().default(null),
+});
+
+export const MarketAnnouncement = z.object({
+  published_at: day.nullable().default(null), published_at_basis: z.string().default("UNKNOWN"), title: z.string(),
+  url: z.string().nullable().default(null), source: z.string(), issuer_hint: z.string().nullable().default(null),
+  classification: z.string(), verified: z.boolean().default(false), raw_sha256: z.string().nullable().default(null),
+});
+
+/** One corporate action. A date the source does not state stays null and is shown as "not stated", never inferred. */
+export const MarketCorporateAction = z.object({
+  kind: z.enum(["DIVIDEND", "BONUS", "SPLIT", "REVERSE_SPLIT", "RIGHTS", "UNKNOWN"]),
+  announced_at: day.nullable().default(null), ex_date: day.nullable().default(null),
+  record_date: day.nullable().default(null), payment_date: day.nullable().default(null),
+  entitlement: z.string().nullable().default(null),
+  ratio: z.union([z.string(), z.number()]).nullable().default(null), amount: Num,
+  currency: z.string().nullable().default(null), source: z.string().nullable().default(null),
+  url: z.string().nullable().default(null), state: z.string().default("PROPOSED"), note: z.string().nullable().default(null),
+});
+
+export const MarketSourceRef = z.object({
+  source: z.string(), kind: z.string(), url: z.string().nullable().default(null),
+  raw_sha256: z.string().nullable().default(null), fetched_at_utc: z.string().nullable().default(null),
+  verification: z.string().nullable().default(null),
+});
+
+export const MarketStates = z.object({
+  missing: z.array(z.string()).default([]), stale: z.array(z.string()).default([]),
+  conflicts: z.array(z.string()).default([]), quarantined: z.array(z.string()).default([]),
+  failed: z.array(z.string()).default([]),
+});
+
+/** The whole record for one security. ``derived`` is kept loose so a figure the screen does not know is not lost. */
+export const MarketSecurityCard = z.object({
+  isin: z.string(), name_en: z.string().nullable().default(null), name_ar: z.string().nullable().default(null),
+  instrument_type: z.string(), instrument_type_basis: z.string().default("UNRESOLVED"),
+  currency: z.string().nullable().default(null),
+  provider_tickers: z.record(z.string(), z.string().nullable()).default({}),
+  display_labels: z.array(z.string()).default([]), admission: z.record(z.string(), z.unknown()).default({}),
+  latest_quote: MarketQuote.nullable().default(null), volume: MarketObservedNumber.nullable().default(null),
+  traded_value: MarketTradedValue.nullable().default(null), trade_count: MarketObservedNumber.nullable().default(null),
+  derived: z.record(z.string(), z.unknown()).default({}), history: MarketHistory.nullable().default(null),
+  financials: z.array(MarketFinancialSummary).default([]), announcements: z.array(MarketAnnouncement).default([]),
+  corporate_actions: z.array(MarketCorporateAction).default([]), sources: z.array(MarketSourceRef).default([]),
+  states: MarketStates.default({ missing: [], stale: [], conflicts: [], quarantined: [], failed: [] }),
+  warnings: z.array(z.string()).default([]),
+});
+
+export const MarketSecurityRow = z.object({
+  isin: z.string(), name_en: z.string().nullable().default(null), ticker: z.string().nullable().default(null),
+  instrument_type: z.string(), currency: z.string().nullable().default(null),
+  display_labels: z.array(z.string()).default([]), last_price: Num.default(null), session_label: day.nullable().default(null),
+  age_days: z.number().nullable().default(null), volume: Num.default(null), traded_value: Num.default(null),
+  traded_value_kind: z.string().nullable().default(null), history_available: z.boolean().default(false),
+  states_count: z.number().default(0),
+});
+
+/** ``available: false`` is a state of the world (no snapshot built yet), not an error page. */
+export const MarketSecurityList = z.object({
+  total: z.number().nullish(), returned: z.number().nullish(), available: z.boolean().nullish(),
+  reason: z.string().nullish(), rows: z.array(MarketSecurityRow).default([]),
+});
+
+/** One dated close. Closing prices only: the source admits no open, high or low, so no candle is drawn. */
+export const MarketHistoryPoint = z.object({
+  session: day, close: Num, volume: Num.default(null),
+});
+
+/** The dated series behind one security's ``history`` block. A 404 means no history was built for this security. */
+export const MarketHistorySeries = z.object({
+  isin: z.string(), source: z.string(), price_basis: z.string().default("UNKNOWN"),
+  built_at_utc: z.string().nullable().default(null), points: z.array(MarketHistoryPoint).default([]),
+  note: z.string().nullable().default(null),
+});
+
+export type TMarketStatus = z.infer<typeof MarketStatus>;
+export type TMarketComponent = z.infer<typeof MarketComponent>;
+export type TMarketCounts = z.infer<typeof MarketCounts>;
+export type TMarketSecurityList = z.infer<typeof MarketSecurityList>;
+export type TMarketSecurityRow = z.infer<typeof MarketSecurityRow>;
+export type TMarketSecurityCard = z.infer<typeof MarketSecurityCard>;
+export type TMarketHistorySeries = z.infer<typeof MarketHistorySeries>;
+export type TMarketFinancialSummary = z.infer<typeof MarketFinancialSummary>;
+export type TMarketCorporateAction = z.infer<typeof MarketCorporateAction>;
+export type TMarketAnnouncement = z.infer<typeof MarketAnnouncement>;
+export type TMarketStates = z.infer<typeof MarketStates>;
 
 export type TMeta = z.infer<typeof Meta>;
 export type TPlain = z.infer<typeof Plain>;

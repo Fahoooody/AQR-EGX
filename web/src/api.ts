@@ -99,6 +99,18 @@ export const api = {
   candidates: () => get("/staging/candidates", S.CandidateList),
   candidate: (id: string) => get(`/staging/candidates/${enc(id)}`, S.CandidateDetail),
   candidateAction: (body: S.CandidateActionBody) => send("POST", "/actions/candidate", body, S.CandidateActionResult),
+  // Market data (CONTRACT.md §4). Read-only, and never part of a report: these three routes describe collected records.
+  marketStatus: () => get("/market/status", S.MarketStatus),
+  marketSecurities: (q = "", limit = 200, offset = 0) => {
+    const p = new URLSearchParams();
+    if (q) p.set("q", q);
+    p.set("limit", String(limit));
+    p.set("offset", String(offset));
+    return get(`/market/securities?${p.toString()}`, S.MarketSecurityList);
+  },
+  marketSecurity: (isin: string) => get(`/market/securities/${enc(isin)}`, S.MarketSecurityCard),
+  // The dated closes behind a card's `history` block. A 404 means no history was built for this security.
+  marketHistory: (isin: string, n = 250) => get(`/market/securities/${enc(isin)}/history?n=${n}`, S.MarketHistorySeries),
   library: () => get("/library", S.Library),
   libraryAsk: (q: string, asOf?: string, campaign?: string) => {
     const p = new URLSearchParams({ q });

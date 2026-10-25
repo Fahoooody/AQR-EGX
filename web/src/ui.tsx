@@ -190,6 +190,7 @@ export function ContextLine({ meta }: { meta: TMeta }) {
     LIVE_RECORDS: "Your records as they are now",
     RESEARCH: "Research records", SYSTEM: "System records, read now", STAGING_DESCRIPTIVE: "Research-only staging data",
     LIBRARY: "Preserved source documents", SESSION: "", PREFERENCES: "Saved interface layout",
+    MARKET_DATA: "Collected market information, read now",
   };
   return (
     <p className="tiny" style={{ margin: 0 }}>

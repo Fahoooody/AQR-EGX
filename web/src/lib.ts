@@ -73,7 +73,7 @@ export function agree(n: number, one: string, many: string): string {
 }
 
 // ------------------------------------------------------------------------------------------------ URL state
-export const VIEWS = ["overview", "stock", "portfolio", "research", "system", "workspace"] as const;
+export const VIEWS = ["overview", "stock", "portfolio", "research", "system", "workspace", "market"] as const;
 export type View = (typeof VIEWS)[number];
 
 /** Terminal workspaces (the desktop default). ``view`` still selects the page in the simple interface. */
@@ -91,11 +91,13 @@ export interface UrlState {
   panel?: string;
   /** A research-only staged series (real mode); kept apart from ``stock``, which is always a report security. */
   series?: string;
+  /** The security (ISIN) open on the Market data page. Never a report security: this page is not part of a report. */
+  market?: string;
   /** "simple" shows the five plain pages instead of the terminal. */
   ui?: "simple";
   /** Selections the address named but that are not valid identifiers; shown as unavailable, never replaced by a
    *  default. Never written back to the address bar; a deliberate new choice clears it. */
-  invalid?: ("report" | "stock" | "series")[];
+  invalid?: ("report" | "stock" | "series" | "market")[];
 }
 
 const ID = /^[A-Za-z0-9._:-]{1,80}$/;
@@ -121,6 +123,9 @@ export function parseUrl(search: string): UrlState {
   const se = q.get("series");
   if (se && ID.test(se)) st.series = se;
   else if (se) invalid.push("series");
+  const mk = q.get("market");
+  if (mk && ID.test(mk)) st.market = mk;
+  else if (mk) invalid.push("market");
   if (q.get("ui") === "simple") st.ui = "simple";
   if (invalid.length) st.invalid = invalid;
   return st;
@@ -135,6 +140,7 @@ export function toSearch(st: UrlState): string {
   if (st.ws) q.set("ws", st.ws);
   if (st.panel) q.set("panel", st.panel);
   if (st.series) q.set("series", st.series);
+  if (st.market) q.set("market", st.market);
   if (st.ui) q.set("ui", st.ui);
   return `?${q.toString()}`;
 }
