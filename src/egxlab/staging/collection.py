@@ -19,7 +19,10 @@ Raw bytes are re-hashed from the collector's content-addressed store (``raw/<aa>
 file is missing or does not match is staged with ``raw_verified`` False (admission then blocks it). The app then re-parses
 the raw payload itself and reconciles it with the staged rows in BOTH directions (``reconcile``): every usable raw record
 staged exactly once, every staged bar backed by one, every field equal with strict null semantics, and no field the source
-does not provide. Capture-level and row-level quality states are read together (``quality_state``): quarantine at either
+does not provide. A price the raw record itself shows as unusable — not a finite, strictly positive number — is expected as
+missing, because the collector refuses it too (``source_value``, the mirrored ``_number`` rule), and the number of such
+values is reported per field; a value the source does give as a usable price must still be staged, so the rule never
+excuses a collector error. Capture-level and row-level quality states are read together (``quality_state``): quarantine at either
 level, contradictory states and unrecognised states each block the series.
 
 Provenance (capture and attempt ids, URL, fetch time, HTTP date, mapping hash, parser/quality state) is kept in the series
@@ -58,7 +61,10 @@ from egxlab.staging.core import EgxCalendar, StagedBar, StagedIssue, StagedSerie
 from egxlab.staging.pilot import SRC_HISTORY, SRC_QUOTE, SRC_YAHOO, _ccy, _put_bar, _Rejects, ohlc_violation
 
 ADAPTER_VERSION = "collection-adapter/4"
-REPARSE_VERSION = "egxlab-reparse/2"         # the app's own parser of the collector's raw payloads (independent of the collector)
+REPARSE_VERSION = "egxlab-reparse/3"         # the app's own parser of the collector's raw payloads (independent of the collector)
+# /3: the expected value of a price field now follows the collector's source-value rule (``source_value``), so a price the raw
+# record itself shows as unusable is expected-missing instead of expected-verbatim. The re-parse's claim about a payload
+# changed, so it is a new derivation input: a home staged under /2 keeps its series and a re-import derives new ones.
 QUOTE_DERIVATION_VERSION = "quote-derivation/1"   # how a market-watch row becomes a quote series; a new version derives new series (old kept)
 BASIS_PATH = ROOT / "config" / "basis_determinations.json"
 ROW_STATES_STAGED = {"PARSED_RESEARCH_ONLY", "QUARANTINED"}
@@ -90,17 +96,39 @@ def _json(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
-def iter_captures(root: Path) -> Iterator[Capture]:
-    """Every capture folder with a provenance record, in folder (time) order. Missing optional files read as empty."""
-    for d in sorted((Path(root) / "captures").iterdir()):
+def iter_captures(root: Path, *, problems: list[dict[str, Any]] | None = None) -> Iterator[Capture]:
+    """Every capture folder with a provenance record, in folder (time) order. Missing optional files read as empty.
+
+    An unreadable ``provenance.json`` cannot describe a capture, so by default the enumeration refuses it (import must not
+    pretend it read the record). A read-only consumer such as the market builder passes ``problems``: the rest of the
+    captures are still enumerated and the unreadable folder is named as a gap, instead of one bad record killing the build.
+    """
+    caps = Path(root) / "captures"
+    if not caps.is_dir():
+        return
+    for d in sorted(caps.iterdir()):
         p = d / "provenance.json"
         if not d.is_dir() or not p.exists():
+            continue
+        try:
+            provenance = _json(p)
+        except (OSError, ValueError) as e:
+            if problems is None:
+                raise
+            problems.append({"capture": d.name, "code": "PROVENANCE_UNREADABLE",
+                             "error": f"{type(e).__name__}: {e}"})
+            continue
+        if not isinstance(provenance, dict):
+            if problems is None:
+                raise ValueError(f"{d.name}: provenance.json is not a JSON object")
+            problems.append({"capture": d.name, "code": "PROVENANCE_NOT_AN_OBJECT",
+                             "error": "provenance.json is not a JSON object"})
             continue
         rows: list[dict[str, str]] = []
         if (d / "rows.csv").exists():
             with (d / "rows.csv").open(encoding="utf-8-sig", newline="") as fh:
                 rows = list(csv.DictReader(fh))
-        yield Capture(d, _json(p), _json(d / "quality.json") if (d / "quality.json").exists() else None, rows,
+        yield Capture(d, provenance, _json(d / "quality.json") if (d / "quality.json").exists() else None, rows,
                       _json(d / "events.json") if (d / "events.json").exists() else [])
 
 
@@ -339,6 +367,30 @@ BAR_FIELDS = ("open", "high", "low", "close", "adj_close", "volume", "value_trad
 # Fields each raw format actually provides. Anything else on a staged bar was not in the source and fails reconciliation.
 FORMAT_FIELDS = {"egx price-volume-points": ("close", "volume"),
                  "yahoo chart": ("open", "high", "low", "close", "adj_close", "volume")}
+# The fields the collector validates as a TRADED PRICE (its ``_number`` refuses a non-positive or non-finite price); ``volume``
+# has its own rule there (non-negative, integral) and is not a price, so it is re-parsed as the source gives it.
+SOURCE_PRICE_FIELDS = ("open", "high", "low", "close", "adj_close")
+
+
+def source_value(field: str, value: Any) -> tuple[Any, bool]:
+    """One raw field value under the collector's own validity rule: (expected staged value, refused by the rule).
+
+    THE RULE IS MIRRORED, NOT RE-INVENTED. The collector's ``_number`` (``egx_collection_v1/inspect_data.py``, ~line 94)
+    accepts a price field ONLY as a finite, strictly positive Decimal: a null is flagged ``missing_<field>``; a non-numeric
+    value, NaN/Infinity, a zero or a negative price is refused, becomes None in the collector's row and is counted in the
+    capture's ``quality.json`` as ``invalid_<field>`` (a zero also as ``non_positive_<field>``). Staging therefore holds None
+    for exactly those values, so the independent re-parse must expect None for them too — otherwise the provider's negative
+    adjusted close reads as a difference the collector never made (capture ``20261023T173017779980Z_314``: 258 negative
+    ``adj_close`` values, ``quality.json`` ``issue_counts.invalid_adj_close == 258``).
+
+    The rule is applied to the RAW value only, so it can never excuse a collector error: a value the raw record shows as a
+    usable price must still be staged exactly, and a collector that dropped it is still a mismatch. A null stays a null and is
+    not counted (it is missing, not refused). ``volume`` and ``value_traded`` are passed through unchanged.
+    """
+    if field not in SOURCE_PRICE_FIELDS or value is None:
+        return value, False
+    v = _dec(value)
+    return (value, False) if v is not None and v > 0 else (None, True)
 
 
 def _num_eq(a: Any, b: Any) -> bool:
@@ -396,13 +448,17 @@ def parse_raw_payload(source: str, payload: bytes) -> dict[str, Any] | None:
     return None
 
 
-def expected_from_raw(raw: dict[str, Any], isin: str | None, fetched: date | None) -> tuple[dict[str, dict[str, Any]], dict[str, int], list[str]]:
+def expected_from_raw(raw: dict[str, Any], isin: str | None, fetched: date | None
+                      ) -> tuple[dict[str, dict[str, Any]], dict[str, int], list[str], dict[str, int]]:
     """What staging SHOULD contain, from the raw payload alone, under the adapter's own row rules: {date: fields} for every
-    usable record; rejected-record counts by reason (each reason shown by the raw record itself); and conflicts (several
-    records for one date with different values). Identical duplicates are staged once."""
+    usable record; rejected-record counts by reason (each reason shown by the raw record itself); conflicts (several records
+    for one date with different values); and, per field, how many source values ``source_value`` refused (the collector's
+    ``_number`` rule) — that last count is taken over every record of the payload, exactly as ``quality.json`` counts its
+    ``invalid_<field>`` flags, so the two parsers' numbers can be compared directly. Identical duplicates are staged once."""
     usable: dict[str, dict[str, Any]] = {}
     rejected: dict[str, int] = {}
     conflicts: list[str] = []
+    invalid: dict[str, int] = {}
     supported = FORMAT_FIELDS[raw["format"]]
     for r in raw["records"]:
         why = None
@@ -410,6 +466,13 @@ def expected_from_raw(raw: dict[str, Any], isin: str | None, fetched: date | Non
             d: date | None = date.fromisoformat(r["date"])
         except ValueError:
             d = None
+        # What this record would contribute, every price value the rule refuses already nulled (and counted).
+        vals: dict[str, Any] = {}
+        for f in supported:
+            v, refused = source_value(f, r.get(f))
+            vals[f] = v
+            if refused:
+                invalid[f] = invalid.get(f, 0) + 1
         if r.get("isin") is not None and r["isin"] != isin:
             why = "row_identity_mismatch"
         elif d is None:
@@ -419,15 +482,15 @@ def expected_from_raw(raw: dict[str, Any], isin: str | None, fetched: date | Non
         elif (_dec(r.get("close")) or 0) <= 0:
             why = "missing_or_nonpositive_close"
         if why is None and r["date"] in usable:
-            same = all(_num_eq(usable[r["date"]][f], r.get(f)) for f in supported)
+            same = all(_num_eq(usable[r["date"]][f], vals[f]) for f in supported)
             why = "duplicate_session" if same else "duplicate_session_conflict"
             if not same:
                 conflicts.append(f"{r['date']}: raw records {r['index']} and an earlier one disagree")
         if why:
             rejected[why] = rejected.get(why, 0) + 1
             continue
-        usable[r["date"]] = {f: r.get(f) for f in supported}
-    return usable, rejected, conflicts
+        usable[r["date"]] = vals
+    return usable, rejected, conflicts, invalid
 
 
 def reconcile(c: Capture, staged: list[StagedBar], raw: dict[str, Any] | None, *, isin: str | None = None,
@@ -439,12 +502,16 @@ def reconcile(c: Capture, staged: list[StagedBar], raw: dict[str, Any] | None, *
     * every staged bar comes from a usable raw record;
     * every field of every staged bar equals the raw value with strict null semantics (missing is not 0), and fields the
       source format does not provide are absent (no open/high/low/adj_close on the EGX close/volume route);
+    * a price field the raw record itself shows as unusable (not a finite, strictly positive number) is expected as missing,
+      because the collector refuses it too (``source_value``); those values are counted per field in
+      ``invalid_source_values``. A price the raw record gives as usable must still be staged, so a collector that dropped one
+      is still a mismatch;
     * the raw payload has no conflicting duplicate dates, and the collector's split events equal the raw ones.
 
     ``csv_fate`` (date -> why the derived CSV row was not staged) only describes an omission; it never excuses one."""
     if raw is None:
         return {"parser": REPARSE_VERSION, "status": "UNSUPPORTED", "detail": "raw payload missing or format unknown"}
-    usable, rejected, conflicts = expected_from_raw(raw, isin, fetched)
+    usable, rejected, conflicts, invalid = expected_from_raw(raw, isin, fetched)
     supported = set(FORMAT_FIELDS[raw["format"]])
     mism: list[str] = []
     by_day = {b.session.isoformat(): b for b in staged}
@@ -452,6 +519,12 @@ def reconcile(c: Capture, staged: list[StagedBar], raw: dict[str, Any] | None, *
     unexpected = sorted(set(by_day) - set(usable))
     mism += [f"{d}: usable raw record not staged ({(csv_fate or {}).get(d, 'no derived row')})" for d in omitted]
     mism += [f"{d}: staged but not a usable raw record" for d in unexpected]
+    # For the difference messages only (never for the verdict): the raw record a staged date came from, so a value the source
+    # gives but the rule refuses is reported as "unusable <value>", not as "missing".
+    raw_by_date: dict[str, dict[str, Any]] = {}
+    for rec in raw["records"]:
+        if rec.get("isin") is None or rec.get("isin") == isin:
+            raw_by_date.setdefault(rec["date"], rec)
     unsupported_seen: set[str] = set()
     for d in sorted(set(by_day) & set(usable)):
         b, r = by_day[d], usable[d]
@@ -462,7 +535,11 @@ def reconcile(c: Capture, staged: list[StagedBar], raw: dict[str, Any] | None, *
                     unsupported_seen.add(f)
                     mism.append(f"{d}: {f} {mine} not provided by the source ({raw['format']})")
             elif not _num_eq(mine, r.get(f)):
-                mism.append(f"{d}: {f} {'missing' if mine in (None, '') else mine} vs raw {'missing' if r.get(f) is None else r.get(f)}")
+                # ``r`` already carries the expected value under the source-value rule, so a positive price the collector
+                # dropped is still reported here (the rule nulls only what the raw record itself shows as unusable).
+                want, given = r.get(f), raw_by_date[d].get(f)
+                shown = "missing" if want is None and given is None else str(want) if want is not None else f"unusable {given}"
+                mism.append(f"{d}: {f} {'missing' if mine in (None, '') else mine} vs raw {shown}")
     ev_mism: list[str] = []
     if raw["format"] == "yahoo chart":
         mine_ev = sorted((e["date"], str(_dec(e["numerator"])), str(_dec(e["denominator"]))) for e in raw["events"])
@@ -473,7 +550,8 @@ def reconcile(c: Capture, staged: list[StagedBar], raw: dict[str, Any] | None, *
     raw_dates = {r["date"] for r in raw["records"]}
     return {"parser": REPARSE_VERSION, "format": raw["format"], "status": "MISMATCH" if (mism or ev_mism or conflicts) else "MATCH",
             "raw_records": len(raw["records"]), "raw_usable": len(usable), "raw_rejected": rejected, "staged_rows": len(staged),
-            "csv_rows": len(c.rows), "csv_rows_without_raw_date": sum(1 for r in c.rows if (r.get("date") or "")[:10] not in raw_dates),
+            "invalid_source_values": invalid, "csv_rows": len(c.rows),
+            "csv_rows_without_raw_date": sum(1 for r in c.rows if (r.get("date") or "")[:10] not in raw_dates),
             "omitted": len(omitted), "unexpected": len(unexpected), "unsupported_fields": sorted(unsupported_seen),
             "row_mismatches": len(mism), "raw_conflicts": conflicts[:5], "examples": mism[:5], "event_mismatches": ev_mism}
 

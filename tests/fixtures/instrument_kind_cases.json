@@ -1,0 +1,102 @@
+{
+  "schema": "aqr.instrument_kind_cases/1",
+  "note": "The one table both classifiers are held to. The collector writes these rows (collect.py::instrument_kind / instrument_kind_basis); the application reads and reclassifies them (egxlab/staging/market_watch.py). A disagreement here means one of the two would show a subscription right, a bond, an ETF or a fund certificate as an ordinary share — or a brokerage company as a bond. The copy in the collector package (fixtures/instrument_kind_cases.json) must be byte-identical; tests/unit/test_instrument_kind.py checks that when the package is on the machine.",
+  "cases": [
+    {
+      "id": "ordinary_share",
+      "why": "Nothing in the row describes an instrument other than a share; EQUITY is the fallback and its basis says so.",
+      "row": {"isin": "EGS60121C018", "reuters": "COMI.CA", "name": "Commercial International Bank-Egypt (CIB)", "typeName": "Ordinary Shares", "symbolType": "C"},
+      "kind": "EQUITY", "basis": "DEFAULT_EQUITY"
+    },
+    {
+      "id": "ordinary_share_without_a_type_field",
+      "why": "Most rows carry no typeName at all; the fallback must still be labelled as a fallback.",
+      "row": {"isin": "EGS48031C016", "reuters": "ETEL.CA", "name": "Telecom Egypt", "symbolType": "C"},
+      "kind": "EQUITY", "basis": "DEFAULT_EQUITY"
+    },
+    {
+      "id": "rights_by_lowercase_provider_token",
+      "why": "KORA_r1.CA is the subscription right whose lowercase token aborted the whole universe. The token alone is evidence.",
+      "row": {"isin": "EGS924O1C014", "reuters": "KORA_r1.CA", "name": "KORRA -1", "symbolType": "C"},
+      "kind": "RIGHTS", "basis": "SOURCE_NAME"
+    },
+    {
+      "id": "rights_by_name",
+      "why": "The source's name says subscription rights even when the token does not.",
+      "row": {"isin": "EGS924O1C015", "reuters": "KORA.CA", "name": "Subscription Rights Of KORRA -2", "symbolType": "C"},
+      "kind": "RIGHTS", "basis": "SOURCE_NAME"
+    },
+    {
+      "id": "rights_by_rights_of_phrase",
+      "why": "The provider uses 'Rights of' as well as 'Subscription rights'.",
+      "row": {"isin": "EGS924O1C016", "reuters": "XYZ.CA", "name": "Rights of XYZ Holdings", "symbolType": "C"},
+      "kind": "RIGHTS", "basis": "SOURCE_NAME"
+    },
+    {
+      "id": "rights_outranks_a_bond_type_name",
+      "why": "A rights instrument is not comparable with a bond either; the more specific identity wins.",
+      "row": {"isin": "EGS924O1C017", "reuters": "KORA_r2.CA", "name": "Subscription Rights Of KORRA -3", "typeName": "Bonds", "symbolType": "C"},
+      "kind": "RIGHTS", "basis": "SOURCE_NAME"
+    },
+    {
+      "id": "bond_by_source_type",
+      "why": "The only row in the 25 October universe that states a typeName is the real sukuk; typeName is what may decide BOND.",
+      "row": {"isin": "EGB69881L018", "reuters": "EGBKRSK01CV", "name": "Bokra Taskeek The First Issuance April 2032 V.R", "typeName": "Corporate Bonds", "symbolType": "B"},
+      "kind": "BOND", "basis": "SOURCE_TYPE_FIELD"
+    },
+    {
+      "id": "brokerage_company_named_bonds_is_not_a_bond",
+      "why": "EASB.CA is 'Egyptian Arabian (Themar) Comp. For Securities & Bonds Brok. EAC' — a brokerage COMPANY with an EGS share ISIN. A name-only bond rule put it in the bond bucket.",
+      "row": {"isin": "EGS681D1C010", "reuters": "EASB.CA", "name": "Egyptian Arabian(Themar)Comp. For Securities&Bonds Brok. EAC", "symbolType": "C"},
+      "kind": "EQUITY", "basis": "DEFAULT_EQUITY"
+    },
+    {
+      "id": "etf_by_name",
+      "why": "An index ETF is a fund instrument, not an ordinary share, and its price is not an equity price.",
+      "row": {"isin": "EGS69491M015", "reuters": "EGX30ETF.CA", "name": "EGX 30 INDEX ETF", "symbolType": "C"},
+      "kind": "FUND", "basis": "SOURCE_NAME"
+    },
+    {
+      "id": "etf_by_source_type_only",
+      "why": "A typeName of ETF alone must classify as FUND; the collector's earlier version checked etf in the name and token but not in typeName, while its basis function did — so the kind said EQUITY and its basis said the source's type field decided it.",
+      "row": {"isin": "EGS69491M016", "reuters": "TRK.CA", "name": "Market Tracker", "typeName": "ETF", "symbolType": "C"},
+      "kind": "FUND", "basis": "SOURCE_TYPE_FIELD"
+    },
+    {
+      "id": "exchange_traded_fund_type",
+      "why": "The longer spelling contains 'fund' in typeName and is a stated type, not a name inference.",
+      "row": {"isin": "EGS69491M017", "reuters": "XTF.CA", "name": "Market Tracker Two", "typeName": "Exchange Traded Fund", "symbolType": "C"},
+      "kind": "FUND", "basis": "SOURCE_TYPE_FIELD"
+    },
+    {
+      "id": "fund_certificate_by_name",
+      "why": "Fund certificates are a distinct instrument class; the exchange lists them with the same symbolType.",
+      "row": {"isin": "EGS69491M018", "reuters": "FCERT.CA", "name": "Egyptian Fund Certificate - Class A", "symbolType": "C"},
+      "kind": "FUND", "basis": "SOURCE_NAME"
+    },
+    {
+      "id": "mutual_fund_by_source_type",
+      "why": "A stated mutual-fund type decides FUND.",
+      "row": {"isin": "EGS69491M019", "reuters": "MF.CA", "name": "Alpha", "typeName": "Mutual Fund", "symbolType": "C"},
+      "kind": "FUND", "basis": "SOURCE_TYPE_FIELD"
+    },
+    {
+      "id": "investment_fund_by_name",
+      "why": "The provider writes the fund class into the name for some investment funds.",
+      "row": {"isin": "EGS69491M020", "reuters": "INVF.CA", "name": "Egyptian Investment Fund", "symbolType": "C"},
+      "kind": "FUND", "basis": "SOURCE_NAME"
+    },
+    {
+      "id": "empty_type_field_does_not_decide",
+      "why": "An empty typeName states nothing; it must not be read as a type.",
+      "row": {"isin": "EGS60121C019", "reuters": "CIB2.CA", "name": "Another Bank", "typeName": "", "symbolType": "C"},
+      "kind": "EQUITY", "basis": "DEFAULT_EQUITY"
+    },
+    {
+      "id": "missing_fields_default_to_equity",
+      "why": "A row the classifier cannot read must not raise; the identity rules reject it, and classification stays a labelled fallback.",
+      "row": {},
+      "kind": "EQUITY", "basis": "DEFAULT_EQUITY"
+    }
+  ]
+}

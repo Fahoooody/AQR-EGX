@@ -760,6 +760,10 @@ REAL = Path("C:/Users/mofah/Documents/ChatGPT/AQR/outputs/egx_collection_v1/data
 
 
 @pytest.mark.skipif(not (REAL / "captures").exists(), reason="the owner's collector state is not on this machine")
+# Its own budget, because it does real work at the scale of the owner's state: two imports of 381 captures / 2 551 series take
+# 327 s measured on this PC (211 s + 135 s), so the project's global 300 s would kill it mid-run and hide its assertion. The
+# budget is raised here rather than globally so no other test gets a longer leash than it needs; the test itself is unchanged.
+@pytest.mark.timeout(900)
 def test_real_collector_state_imports_idempotently_and_reconciles(tmp_path):
     s = _store(tmp_path)
     first = CL.import_collection(s, REAL)
@@ -778,6 +782,63 @@ def test_real_collector_state_imports_idempotently_and_reconciles(tmp_path):
         assert pc["row_mismatches"] == 0 and not pc["raw_conflicts"] and pc["event_mismatches"], h["capture"]
         issues = [json.loads(r[0]) for r in s.conn.execute("SELECT evidence FROM staged_issues WHERE kind='RAW_PARSE_MISMATCH'")]
         assert any(h["series_id"] in (e.get("series_ids") or []) for e in issues), h["capture"]
+
+
+def test_prices_the_raw_record_shows_as_unusable_are_expected_missing_not_differences(tmp_path):
+    """Capture 20261023T173017779980Z_314 (Yahoo EGBE.CA) reports 258 NEGATIVE adj_close values. The collector's own parser
+    (egx_collection_v1/inspect_data.py::_number) refuses a price that is not a finite, strictly positive number, so it staged
+    None for those 258 and recorded issue_counts.invalid_adj_close == 258; the app's re-parse kept the negative value and
+    reported 258 differences. The same rule now produces the EXPECTED value, and the number of refused values is recorded per
+    field — but only for values the raw record itself shows as unusable: a POSITIVE adj_close the collector dropped is still a
+    difference, so the check is not weakened. Synthetic payload in the provider's own format (no vendor data)."""
+    from egxlab.staging.core import CAIRO
+
+    days = sessions(date(2026, 1, 4), date(2026, 1, 15))
+    closes = ["10.5", "10.7", "11.0", "10.9", "11.2", "11.4", "11.1", "11.6", "11.8", "12.0"][:len(days)]
+    adj = [float(c) for c in closes]
+    adj[2], adj[5] = -0.20965903997421265, 0.0                 # the provider's own unusable adjusted closes: negative, zero
+    unusable = (2, 5)
+
+    def payload() -> bytes:
+        def ts(d: str) -> int:
+            return int(datetime.combine(date.fromisoformat(d), time(10), CAIRO).timestamp())
+        px = [float(c) for c in closes]
+        return json.dumps({"chart": {"result": [{"meta": {"currency": "USD", "instrumentType": "MUTUALFUND"},
+                                                 "timestamp": [ts(d) for d in days],
+                                                 "indicators": {"quote": [{"open": px, "high": px, "low": px, "close": px,
+                                                                           "volume": [1000] * len(days)}],
+                                                                "adjclose": [{"adjclose": adj}]},
+                                                 "events": {"splits": {}}}], "error": None}}).encode()
+
+    def capture(root: Path, name: str, blank_adj: tuple[int, ...]) -> Path:
+        """A collector state dir with one Yahoo backfill whose derived CSV holds None (empty) for the adj_close of ``blank_adj``."""
+        sha = _raw(root, payload())
+        rows = [{**r, "open": r["close"], "high": r["close"], "low": r["close"],
+                 "adj_close": "" if i in blank_adj else r["close"], "fetched_at_utc": FETCHED}
+                for i, r in enumerate(_rows(ISIN_A, list(zip(days, closes)), sha, ccy="USD"))]
+        _capture(root, name, {"source": "yahoo", "kind": "backfill", "isin": ISIN_A, "symbol": "AAAA.CA",
+                              "raw_sha256": sha, "fetched_at_utc": FETCHED, "url": "https://example.test/chart/AAAA.CA",
+                              "http_status": 200}, rows, HIST_COLS,
+                 {"status": "PARSED_RESEARCH_ONLY", "row_count": len(days)})
+        return root
+
+    def parse_check(root: Path, home: str) -> dict:
+        s = _store(tmp_path, home)
+        CL.import_collection(s, root)
+        ser = next(r for r in SC.series_rows(s, ISIN_A) if r["source"] == "YAHOO_CHART")
+        return json.loads(ser["payload"])["provenance"]["parse_check"]
+
+    # staged exactly as the collector stages it: the values its parser refuses are None, everything else is as reported
+    ok = parse_check(capture(tmp_path / "data", "20261023T173017779980Z_314", unusable), "home")
+    assert ok["status"] == "MATCH" and ok["row_mismatches"] == 0 and ok["event_mismatches"] == []
+    assert ok["invalid_source_values"] == {"adj_close": 2}                     # reported, not silently dropped
+    assert ok["raw_usable"] == ok["staged_rows"] == len(days) and ok["omitted"] == ok["unexpected"] == 0
+    # the counterexample: a POSITIVE adj_close that the collector nulled is a difference, so nothing was made weaker
+    bad = parse_check(capture(tmp_path / "bad", "20261023T173017779980Z_315", unusable + (3,)), "home2")
+    assert bad["status"] == "MISMATCH" and bad["row_mismatches"] == 1
+    assert bad["invalid_source_values"] == {"adj_close": 2}
+    assert f"{days[3]}: adj_close missing vs raw {float(closes[3])}" in bad["examples"], bad["examples"]
+
 
 
 # --------------------------------------------------------------------------- repeated market-watch pages (audit finding F1)
@@ -1039,8 +1100,10 @@ def test_history_series_ids_are_unchanged_by_the_quote_derivation(tmp_path, monk
     """The quote fix must not move any history identity. The calendar and basis determination are frozen so the id depends only on the
     adapter's history derivation. The id with market-watch snapshots present equals the id without them (the structural guard), and
     GOLDEN pins it. GOLDEN was ser_bfee827f42fccbf21eca under collection-adapter/3 (captured before the quote derivation); under /4 the
-    adapter version and event_selection_sha256 are identity inputs by design, so it is ser_b56762a709b9bc0ace9a (reverting those two
-    inputs reproduces the old value)."""
+    adapter version and event_selection_sha256 are identity inputs by design, so it became ser_b56762a709b9bc0ace9a (reverting those two
+    inputs reproduces the old value). It is ser_748635dfd0d3e83dc8f0 under egxlab-reparse/3, because the re-parse's EXPECTED values
+    changed — a price the raw record itself shows as unusable is now expected-missing, per the collector's own rule — and the parser
+    version is a derivation input by design. Nothing was weakened and no staged bar changed."""
     cal = SC.EgxCalendar(frozenset({date(2026, 1, 7)}), date(2026, 1, 1), date(2026, 12, 31), "UNVERIFIED", frozenset({date(2026, 10, 6)}))
     det = {"source": "EGX_PUBLIC_BETA", "status": "EMPIRICAL_EVENT_EVIDENCE", "meaning": "synthetic", "version": "frozen-1"}
     monkeypatch.setattr(SC.EgxCalendar, "load", classmethod(lambda cls, path=None: cal))
@@ -1055,7 +1118,8 @@ def test_history_series_ids_are_unchanged_by_the_quote_derivation(tmp_path, monk
     (hist,) = out["history_series"]
     assert CL.ADAPTER_VERSION == "collection-adapter/4" and hist["source"] == "EGX_PUBLIC_BETA"
     assert hist["series_id"] == CL.import_collection(_store(tmp_path, "plain"), plain)["history_series"][0]["series_id"]
-    assert hist["series_id"] == "ser_b56762a709b9bc0ace9a"
+    # Moved from ser_b56762a709b9bc0ace9a by egxlab-reparse/3 (the re-parse's expected values changed, see the docstring above).
+    assert hist["series_id"] == "ser_748635dfd0d3e83dc8f0"
 
 
 def _tree(root: Path) -> dict[str, tuple]:
