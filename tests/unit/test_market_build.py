@@ -171,7 +171,12 @@ def test_a_failed_component_does_not_hide_a_component_that_succeeded(real_build)
     assert by["egx_whole_market"]["errors"][0]["code"] == "SNAPSHOT_ABORTED"
     assert "Invalid market-watch source identifier" in by["egx_whole_market"]["errors"][0]["text"]
     assert by["egx_whole_market"]["latest_attempt"]["status"] == "failed"
-    assert by["egx_whole_market"]["recovered"]["available"] is True and by["egx_whole_market"]["recovered"]["rows"] > 0
+    recovered = by["egx_whole_market"]["recovered"]
+    assert recovered["available"] is True and recovered["rows"] > 0
+    # The same security appears in several failed captures. "rows" counts the distinct instruments recovered, never the sum
+    # across captures (which reported 1224 for a 224-security universe), so it cannot exceed the served universe.
+    assert recovered["captures"] >= 2
+    assert recovered["rows"] <= len(real_build["securities"])
     # ... while the components that did work still say so
     assert by["egx_price_history"]["state"] == "OK" and by["egx_price_history"]["latest_success"]["rows"] > 0
     assert by["mubasher"]["state"] == "PARTIAL" and by["mubasher"]["latest_success"]["rows"] > 0

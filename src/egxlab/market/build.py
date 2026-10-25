@@ -851,7 +851,11 @@ def _components(root: Path, observations: list[dict[str, Any]], history_egx: dic
     ok_with_rows = [o for o in ok if o.get("rows")]
     last_success = ok_with_rows[-1] if ok_with_rows else None
     last_any = observations[-1] if observations else None
-    recovered_rows = sum(len(o.get("rows") or []) for o in failed if o.get("rows"))
+    # Rows recovered from several failed captures are the same securities observed more than once, so the number reported
+    # must count distinct ISINs: summing per capture reported 1224 "rows" for a 224-security universe.
+    recovered_isins = {str(r.get("isin")) for o in failed for r in (o.get("rows") or [])
+                       if isinstance(r, dict) and r.get("isin")}
+    recovered_rows = len(recovered_isins)
     state = "UNAVAILABLE"
     if last_any is not None:
         # A failed latest attempt outranks staleness: the collector is discarding every run, and that is the headline even
@@ -892,7 +896,7 @@ def _components(root: Path, observations: list[dict[str, Any]], history_egx: dic
                                "failure is not cancelled by the recovery: the scheduled step still discards the universe."}
                       if recovered_rows else None),
         "errors": ([{"code": "SNAPSHOT_ABORTED", "text": f"The collector discarded the whole-market snapshot: {last_any.get('collector_error')}.",
-                     "action": "Install the reviewed collector replacement; until then the application recovers the retained pages."}]
+                     "action": "The application recovers the retained pages; the collector's failure stands until a run succeeds."}]
                    if last_any and last_any.get("collector_status") == "FAILED" else []) +
                   # Only the newest record changes the meaning of the data shown: it says the latest attempt is unknown.
                   # An older unreadable record is named in the notes instead, so a long-past corrupt folder cannot keep every
