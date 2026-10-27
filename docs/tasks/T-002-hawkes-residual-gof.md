@@ -1,8 +1,8 @@
 # T-002 — Independent verification of the delivered Hawkes residual-calibration repair
 
-Status: READY (prepared 2026-10-27 by the T-001 lead; not started). Qoder's continuation is delivered; the owner has not accepted it.
-Writer: none. This is a verification task. Engine code is read only; the verifier writes only the paths under Scope.
-Verifier: a client and model other than the Qoder continuation, which made the repair. Qoder's own tests and its subagent review are not independent acceptance.
+Status: IN PROGRESS (started 2026-10-27 by Claude Code). Qoder's continuation is delivered; the owner has not accepted it.
+Writer: Claude Code (desktop app, Code tab). Lead: Opus 5.5 (`claude-opus-5-5`), writes this file. Test author: Sonnet subagent, writes only `tests/unit/test_quant_hawkes_independent.py`. Never both at once. Engine code is read only.
+Verifier: Claude Code (Opus 5.5 lead + Sonnet 5.5 verifier subagent); separate Sonnet 5.5 reviewer subagent, read only. None of them is the Qoder continuation. Qoder's own tests and its subagent review are not independent acceptance.
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-002   Branch: task/T-002   Base: the T-001 setup commit S built from capture 2 (full SHA recorded in T-001's Log)
 Resources: test-home
 Frontend checks: not needed (no frontend change in scope; any needed change becomes a separate repair task)
@@ -58,6 +58,59 @@ All checks use the AGENTS.md form:
 - [ ] **Old behaviour detected.** The independent test fails against the pre-repair `hawkes.py` (hash above), run in
       a scratch checkout through verify.ps1.
 - [ ] Findings recorded under Review against the hashes above. Nothing is fixed inside this task.
+
+## Verification plan (recorded 2026-10-27 by the Opus lead, before any test was written)
+Authority: the Acceptance list above. Source under test: S `c2a4087f` (blobs re-verified 2026-10-27, all three equal).
+
+Repair claims, read from `hawkes.py` at blob `88aa3d9e`:
+- C1 default (`run`, L428-437): `resid_n_mc = 0` gives `pvalue None`, `kind "DESCRIPTIVE_ONLY"`, a `why`, and `ks_statistic`.
+- C2 calibration (`calibrate_residual_ks`, L191-243): plug-in parametric bootstrap. Each draw is simulated from the fitted
+  `(mu, alpha, beta)` on the same `[0, T)` with origin 0, refit with the same `fit` and `n_starts`, and the KS statistic
+  is recomputed. `p = (1 + #{T*_b >= T_obs}) / (1 + B_valid)`. Draws that are too short or refused are counted and
+  excluded from `B_valid`.
+- C3 withheld (L231-240): `B_valid < max(10, ceil(0.5 n_mc))` gives `pvalue None` and `kind "WITHHELD_INSUFFICIENT_DRAWS"`.
+- C4 refusal (`fit`, L252-257): a non-finite or negative time raises `MethodRefused`, which `run_experiment` stores as
+  REFUSED (workbench L353).
+
+Conventions: univariate exponential kernel, `lambda(t) = mu + alpha sum_{t_i<t} e^{-beta(t-t_i)}`; empty history at 0;
+`Lambda(t_i) = mu t_i + (alpha/beta) sum_{j<i} (1 - e^{-beta(t_i-t_j)})`; residual `u_i = 1 - exp(-(Lambda(t_i) - Lambda(t_{i-1})))`,
+`Lambda(t_0) = 0` (time-rescaling theorem, Ogata 1988; Brown et al. 2002).
+
+Independent references (none of them taken from `hawkes.py` or `test_quant_hawkes.py`):
+- R1, compensator: a hand computation on 3 events, plus `scipy.integrate.quad` of the piecewise intensity.
+- R2, KS distance: the order-statistic formula `D = max_i max(i/n - u_(i), u_(i) - (i-1)/n)`.
+- R3, null streams: a test-local simulator built on the cluster (immigrant/offspring) representation (Hawkes & Oakes
+  1974). This is a different algorithm from the engine's Ogata thinning, and with no immigrants before 0 it is exact
+  for the empty-history convention.
+- R4, p-value bookkeeping: inject known draw outcomes (monkeypatched simulator/fit inside the module) and compare with
+  `(1 + #)/(1 + B_valid)`, the counters and the withholding threshold edges, computed by hand.
+
+Deterministic checks (exact or 1e-9 relative): R1, R2, R4; C1 and C3 values; C4 through `fit`, and REFUSED (not
+FAILED) through `run_experiment` with the panel event extractor patched to return bad times. No workbench input
+route supplies raw event times, so this injection is labelled as such. The saved record is reloaded from `QuantHome`
+and its `ks_pvalue`, kind, note and `fit.residual_gof` are compared with what `run` returned.
+
+Statistical checks (seeded; the seeds, R and B are fixed in the test file and in this file before the first run):
+- S0 control: KS p-values at the TRUE parameters over R streams from R3 are U(0,1). This validates R3 and the
+  transform.
+- S1 original defect: the naive same-data `kstest` p-value over the same streams is not U(0,1). It is too large: the
+  rejection fraction at 0.10 is below the binomial lower limit.
+- S2 repair: calibrated p-values (B draws each) are compared with the discrete uniform on `{1/(B+1), ..., 1}`. Test:
+  a chi-square on equiprobable lattice bins, plus binomial checks of `P(p <= 0.1)` and `P(p <= 0.5)`.
+- S3 reproducibility: the same seed gives an identical dict. Two seeds differ by at most 4 sigma of the Monte Carlo
+  error `sqrt(2 p(1-p)/B)`.
+
+Tolerances: each statistical assertion uses level 0.001. A false alarm is then rare with fixed seeds, and the naive
+defect (Qoder measured 0/60 rejections at 5%, median p 0.80) is still detected with large margin. Primary result
+p-value in [0.001, 0.01): run one pre-declared confirmatory seed set and report the result as such. Runtime bound:
+the whole file under about 10 minutes on this host. R and B are chosen from a measured fit time, and the reduced
+power is stated.
+
+Verdict rules. Defect: a deterministic mismatch, S2 rejected at 0.001, a p-value presented when withheld or
+uncalibrated, or REFUSED recorded as FAILED. Inconclusive: S0 fails (the reference is broken) or the confirmatory set
+disagrees. Limitation, not a defect: plug-in bootstrap approximation, lattice p-values, power at the chosen R. The
+regression check passes only if specific assertions fail against the pre-repair file in an isolated clone. A
+collection error alone does not count.
 
 ## Outstanding programme work (recorded here so it is not lost; not part of T-002)
 - **`epo` has no independent review.** Qoder's P2 review of `epo.py` is a self-review by the agent that repaired it
