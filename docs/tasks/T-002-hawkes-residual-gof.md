@@ -1,6 +1,6 @@
 # T-002 — Independent verification of the delivered Hawkes residual-calibration repair
 
-Status: IN PROGRESS (started 2026-10-27 by Claude Code). Qoder's continuation is delivered; the owner has not accepted it.
+Status: VERIFIED WITHIN STATED BOUNDS, awaiting owner acceptance (2026-10-27, Claude Code). Four Low engine findings (F-1..F-4) proposed for a separate repair task. Delivery: `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-002\DELIVERY.md`. Qoder's continuation is delivered; the owner has not accepted it.
 Writer: Claude Code (desktop app, Code tab). Lead: Opus 5.5 (`claude-opus-5-5`), writes this file. Test author: Sonnet subagent, writes only `tests/unit/test_quant_hawkes_independent.py`. Never both at once. Engine code is read only.
 Verifier: Claude Code (Opus 5.5 lead + Sonnet 5.5 verifier subagent); separate Sonnet 5.5 reviewer subagent, read only. None of them is the Qoder continuation. Qoder's own tests and its subagent review are not independent acceptance.
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-002   Branch: task/T-002   Base: the T-001 setup commit S built from capture 2 (full SHA recorded in T-001's Log)
@@ -45,19 +45,19 @@ pilot.
 All checks use the AGENTS.md form:
 `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts\verify.ps1 -Task T-002 -CommandLine "python -m pytest tests/unit/test_quant_hawkes_independent.py"`
 
-- [ ] **Default output.** With `resid_n_mc = 0`, no p-value is presented as inferential: `ks_pvalue` is None, its
+- [x] **Default output.** (`test_c1_*`) With `resid_n_mc = 0`, no p-value is presented as inferential: `ks_pvalue` is None, its
       kind names the reason, and the statistic is present.
-- [ ] **Null calibration.** Simulate from known parameters, recording the seed, replications and Monte Carlo
+- [x] **Null calibration.** (S0/S1/S2; within the bounds under Review: one parameter point, power stated) Simulate from known parameters, recording the seed, replications and Monte Carlo
       standard error. The calibrated p-value is approximately uniform under the null, by a stated test and
       tolerance. The naive same-data p-value is not, which confirms the original defect.
-- [ ] **Withheld path.** With too few usable draws: p-value None, kind `WITHHELD_INSUFFICIENT_DRAWS`, a reason given.
-- [ ] **Input refusal.** Negative or non-finite event times are refused as a domain refusal (REFUSED, not FAILED)
+- [x] **Withheld path.** (`test_c2_withholding_threshold_edges`, `test_c3_*`) With too few usable draws: p-value None, kind `WITHHELD_INSUFFICIENT_DRAWS`, a reason given.
+- [x] **Input refusal.** (`test_c4_*`; through the workbench only by injection: no route supplies raw times) Negative or non-finite event times are refused as a domain refusal (REFUSED, not FAILED)
       through the workbench path.
-- [ ] **Reproducibility.** The same seed gives the same result; different seeds stay within the stated Monte Carlo error.
-- [ ] **Existing tests.** `tests/unit/test_quant_hawkes.py` still passes.
-- [ ] **Old behaviour detected.** The independent test fails against the pre-repair `hawkes.py` (hash above), run in
+- [x] **Reproducibility.** The same seed gives the same result; different seeds stay within the stated Monte Carlo error.
+- [x] **Existing tests.** `tests/unit/test_quant_hawkes.py` still passes.
+- [x] **Old behaviour detected.** The independent test fails against the pre-repair `hawkes.py` (hash above), run in
       a scratch checkout through verify.ps1.
-- [ ] Findings recorded under Review against the hashes above. Nothing is fixed inside this task.
+- [x] Findings recorded under Review against the hashes above. Nothing is fixed inside this task.
 
 ## Verification plan (recorded 2026-10-27 by the Opus lead, before any test was written)
 Authority: the Acceptance list above. Source under test: S `c2a4087f` (blobs re-verified 2026-10-27, all three equal).
@@ -131,6 +131,14 @@ This file.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-10-27 20:12 | FAIL (expected): 34 failed, 6 passed | pre-repair `hawkes.py` 57c9c6e9 in clone `outputs\tasks\T-002\prerepair_clone\repo` at S, detached; independent file e4056589 | `-ExpectBranch DETACHED -CommandLine "python -m pytest tests/unit/test_quant_hawkes_independent.py"` | `runs\20261027T201249064Z_0fb756_c2a4087f\stamp.json` |
+| 2026-10-27 20:09 | PASS, 40 passed (208.7 s) | e933f90 + independent file e4056589 (= e7e3ce8 content); hawkes bc06ffd8; egxlab from T-002 `src` | `python -m pytest tests/unit/test_quant_hawkes_independent.py` | `runs\20261027T200902249Z_a376f3_e933f906\stamp.json` |
+| 2026-10-27 20:08 | PASS, 4 passed | same; subset `-k` (wiring, calibrated, bookkeeping, s3) with `-s` | (subset) | `runs\20261027T200813198Z_aae598_e933f906\stamp.json` |
+| 2026-10-27 19:58 | FAIL (expected): 33 failed, 6 passed | pre-repair clone as above; independent file 97003947 | as above | `runs\20261027T195808338Z_cc1ad2_c2a4087f\stamp.json` |
+| 2026-10-27 19:49 | PASS, 150 passed, 1 warning | S + independent file 97003947 | selection: both Hawkes files + test_quant_core, test_api_quant, test_quant_study, test_quant_verification | `runs\20261027T194937754Z_895a45_c2a4087f\stamp.json` |
+| 2026-10-27 19:48 | PASS, 29 passed | S | `python -m pytest tests/unit/test_quant_hawkes.py` | `runs\20261027T194844651Z_fb4352_c2a4087f\stamp.json` |
+| 2026-10-27 19:44 | PASS, 39 passed (221.8 s) | S + independent file 97003947 | `python -m pytest tests/unit/test_quant_hawkes_independent.py` | `runs\20261027T194447092Z_10eca2_c2a4087f\stamp.json` |
+| 2026-10-27 19:35-19:44 | PASS (probes, subset) | S | timing, statistics and misc probes; deterministic subset | `runs\…193557037Z_5667e9`, `…193921417Z_1968a2`, `…193952117Z_f61439`, `…194431038Z_bd9360` |
 
 ## Observations
 | When | What was observed | By | Artifact |
@@ -140,10 +148,21 @@ This file.
 ## Review
 | Reviewed hashes / commit | Verifier (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
+| e933f90 (hawkes bc06ffd8, independent tests 97003947) | Claude Code / separate Sonnet reviewer subagent (`egx-code-reviewer`), read only; `verification\REVIEW_1.md` | #1 unsorted input to `residual_ks`/`calibrate_residual_ks` (Low, engine); #2 n_mc 1-9 always withheld with a false "only k of k" reason (Low, engine); #3 docstring L210-212 contradicts the `1+valid` denominator (Low, engine); #4 the calibrated kind lacks the plug-in caveat (Low, engine); #5 the calibrated `run` test accepts either kind and does not reload the artifact (test); #6 refit input and `run` wiring unchecked (test); #7 R/B/seeds not in this file before the first run (report); #8-#10 and doubts (a)-(d) are limitations | #1-#4 become F-1..F-4, repair handoff, not fixed here. #5 and #6 fixed in e7e3ce8 and rerun. #7 is a pre-registration deviation: R=500 (S0/S1), R=240, B=19, n_starts=2 and the seeds `default_rng([20261027, i])` and `777000+i` were fixed in the test-file docstring before the first full run (stamp 10eca2), not here. #8-#10 and (a)-(d) are limitations; the verdict is narrowed to "no gross miscalibration at one parameter point". |
+| e7e3ce8 (independent tests e4056589) | same reviewer, targeted re-review; `verification\REVIEW_2.md` | #5 and #6 closed; no new defect. Low notes: alpha not checked in the wiring test; seed design and RNG stream pinned; no new value-level pre-repair evidence; weak S3 power | accepted as notes, not changed |
 
 ## Log (newest first)
+- 2026-10-27 Claude Code (Opus 5.5 lead): verified within stated bounds.
+  - Haiku subagents: evidence inventory and references (`verification\T002_scout_inventory.md`, `T002_references.md`).
+  - Sonnet verifier: tests e933f90 -> e7e3ce8; notes `verification\VERIFIER_NOTES.md`.
+  - Separate Sonnet reviewer: REVIEW_1 and REVIEW_2.
+  - Engine untouched (bc06ffd8 throughout); main checkout `git status` empty before and after. Delivery: `DELIVERY.md`.
+  - Not run: the full repository suite.
+- 2026-10-27 Claude Code: started.
+  - Worktree clean on `task/T-002` at S c2a4087f; blobs and SHA-256 of all three paths equal the table; no other writer.
+  - Pre-repair source located (rev3 preservation tar member, SHA-256 verified).
 
 ## Next action
-Assign a verifier that is not the Qoder continuation (owner's choice of client/model), record it under Writer/Verifier,
-then in `C:\Users\mofah\Desktop\AQR-EGX-wt\T-002` re-verify the identities table against `S` and write
-`tests/unit/test_quant_hawkes_independent.py`. Not started.
+Owner: accept or reject T-002 as verified within the stated bounds (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-002\DELIVERY.md`).
+If accepted, open a Hawkes-only engine repair task for F-1..F-4 (see Review), and integrate `task/T-002` (tests only)
+when the owner says. Separate and outstanding: the full repository suite run and the independent `epo` review.
