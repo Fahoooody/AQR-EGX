@@ -157,6 +157,11 @@ This file. Every other change needs a new stamp.
 | 29f8764 (hawkes `2656c082`, test_quant_hawkes `d8116c3d`) | same reviewer, targeted re-review; `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-003\REVIEW_2.md` | F-4 now accurately bounds the claim; no overclaim, no concealed defect. GAP-1/2 and the other corrections are correct and tested. T-002 behaviour unchanged. Low: public `loglik` now raises instead of returning −inf for horizon ≤ last event (intended, invalid input only); a non-numeric horizon raises TypeError rather than MethodRefused (no run path reaches it); optional wording "with limited power". Failed attempts explained. **No blocking/high findings.** | Accepted as recorded Low notes; not changed. |
 
 ## Log (newest first)
+- 2026-10-28 Claude Code (Opus 5.5): the owner approved: "Yes, remove the T-002, T-003 and T-003-check worktrees with
+  git worktree remove; keep the branches."
+  - Before removal: all three were clean (T-003 held only generated `__pycache__`), and `task/T-002` and `task/T-003`
+    are ancestors of main.
+  - The worktrees are removed after this commit, without `--force`. The branches `task/T-002` and `task/T-003` stay.
 - 2026-10-28 00:55 Cairo, Claude Code (Opus 5.5, integrator named by the owner): integrated.
   - Merged main `ab3ec569` into `task/T-003` (`e5e6d68`; the only path brought in was T-001's task file).
   - Fast-forwarded `claude/egx-quant-lab-build-xrej1s` from `ab3ec569` to `e5e6d68`. The main checkout was clean before
@@ -174,6 +179,5 @@ This file. Every other change needs a new stamp.
   so that it is integrated with T-002. No worktree, no writer.
 
 ## Next action
-Owner: decide whether the worktrees `AQR-EGX-wt\T-002`, `AQR-EGX-wt\T-003` and `AQR-EGX-wt\T-003-check` may be removed
-with `git worktree remove`; the branches stay. Pushing needs the owner's approval for that push (D5). Not part of T-003,
+None for T-003 (worktrees removed on the owner's approval; branches kept). Pushing needs the owner's approval for that push (D5). Not part of T-003,
 and outstanding: the full repository suite run and the independent `epo` review.
