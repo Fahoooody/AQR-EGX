@@ -11,7 +11,7 @@ from egxlab.quant import factors as F
 from egxlab.quant import valuation as V
 from egxlab.quant.experiments import QuantHome
 from egxlab.quant.panel import ResearchPanel, sun_thu_sessions, synthetic_panel
-from egxlab.quant.workbench import run_experiment, validate_params
+from egxlab.quant.workbench import MethodRefused, run_experiment, validate_params
 
 
 def _fp(**kw):
@@ -78,8 +78,17 @@ def test_dcf_and_ddm_match_hand_arithmetic():
     assert ddm.summary["value_per_share"] == pytest.approx(20.0)                          # a perpetuity of 2 at 10%
     grid = res.artifacts["sensitivity_per_share"]
     assert grid.shape == (7, 7) and grid.iloc[3, 3] == pytest.approx(res.summary["value_per_share"])
-    with pytest.raises(ValueError, match="must exceed terminal growth"):
+    with pytest.raises(MethodRefused, match="must exceed terminal growth"):
         V.run(None, _vp(discount_rate=0.03, terminal_growth=0.03), None, None)
+
+
+def test_a_gordon_condition_break_is_recorded_as_a_refusal_not_a_failure(tmp_path):
+    """The parameter domain rejects r <= gt, so the register must say REFUSED (the method declined its inputs), not
+    FAILED (something broke). Found in the P4 walkthrough: the same input was filed as FAILED before this change."""
+    rec, new = run_experiment(QuantHome(tmp_path / "q"), "valuation", panel_spec={"kind": "none"},
+                              params={"discount_rate": 0.03, "terminal_growth": 0.03})
+    assert new and rec.status == "REFUSED"
+    assert rec.error == "discount rate 0.03 must exceed terminal growth 0.03 (Gordon terminal value)"
 
 
 def test_multiples_and_workbench_labelling(tmp_path):

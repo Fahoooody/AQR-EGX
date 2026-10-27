@@ -471,6 +471,9 @@ class QuantEngines(Model):
     available_panels: list[str]
     cost_fields: list[dict[str, Any]]
     capability_columns: list[str]
+    # engines the interface declares whose module failed to import, so the method is absent from this installation.
+    # An empty list is the only evidence that the catalogue is fully loaded; a missing engine is never silent.
+    unavailable: list[dict[str, str]] = Field(default_factory=list)
 
 
 class QuantExperimentList(Model):
@@ -487,6 +490,54 @@ class QuantCompare(Model):
     same_engine: bool
     same_panel: bool
     metrics: dict[str, dict[str, Any]]
+
+
+# ------------------------------------------------------------------ quant studies and presets (DR-014)
+class QuantPresetIn(Model):
+    """Save a named selection — data, methods, parameters and seeds — so the owner can reopen and re-run it.
+    Nothing executable is stored: a preset is data, validated against each engine's own spec on the server."""
+    name: str = Field(min_length=1, max_length=120)
+    description: str = Field(default="", max_length=2000)
+    panel: dict[str, Any] = Field(default_factory=dict)
+    members: list[dict[str, Any]] = Field(min_length=1, max_length=12)
+    feeds: list[dict[str, Any]] = Field(default_factory=list)
+    costs: dict[str, Any] | None = None
+    seed: StrictInt | None = None
+    confirm: Literal["RESEARCH_ONLY"]
+
+
+class QuantPresetSaved(Model):
+    ok: bool
+    message: str
+    preset_id: str | None = None
+    new: bool | None = None
+
+
+class QuantPresetList(Model):
+    presets: list[dict[str, Any]]
+
+
+class QuantStudyIn(Model):
+    """Run a saved preset: every member becomes its own experiment, plus one joint report."""
+    preset_id: str = Field(min_length=1, max_length=64)
+    confirm: Literal["RESEARCH_ONLY"]
+
+
+class QuantStudyRun(Model):
+    ok: bool
+    message: str
+    effect: str
+    study_id: str | None = None
+    new: bool | None = None
+    members: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class QuantStudyList(Model):
+    studies: list[dict[str, Any]]
+
+
+class QuantStudyDetail(Model):
+    study: dict[str, Any]
 
 
 # ----------------------------------------------------------------------------------------------- research

@@ -7,8 +7,17 @@ here is never executable and never reaches the ledger. A run without an explicit
   screened there and only there: Engle-Granger cointegration (statsmodels ``coint``) on log closes, the hedge ratio and
   intercept by OLS of log(A) on log(B), and the spread's half-life from an AR(1) fit. A pair qualifies with p-value
   <= ``pvalue_max`` and half-life within [``min_half_life``, ``max_half_life``]; the ``max_pairs`` lowest p-values are
-  traded. The number of pairs tested is reported (multiple testing is not corrected; the p-values are screening scores).
-  A pair with a withheld return (mask) or a gap in the training window is excluded, with the reason recorded.
+  traded. The number of pairs tested is reported and the family is accounted for: Holm-adjusted p-values over every
+  tested pair are reported beside the raw ones (selection still uses the raw p-value, a rule the summary records). A
+  pair with a withheld return (mask) or a gap in the training window is excluded, with the reason recorded.
+* **Half-life, units and uncertainty.** The spread's AR(1) is fitted in discrete form, s_t = c + phi s_{t-1} + e_t, so
+  ``phi`` is persistence **per retained session**, not per calendar day. Under an exact OU discretisation at regular
+  spacing d, phi = exp(-theta d), theta = -ln(phi)/d, and the half-life is ln(2)/theta. The screen reports the point
+  estimate, the OLS standard error of phi, a normal 95% interval transformed monotonically into half-lives, and a
+  calendar-day half-life only when session spacing is regular; with missing sessions or a long gap the per-observation
+  phi is not a calendar rate and no calendar figure is given. Near a unit root the estimate is ill-conditioned: the
+  interval can be unbounded, and selected pairs whose interval leaves the screening band are counted in the summary.
+  A half-life describes the fitted spread; it is never position sizing, a borrow assumption or a prediction.
 * **Signal.** z = (spread - mean) / sd with the training mean and sd (``zscore = fixed``) or a trailing window of past
   sessions only (``rolling``). Enter when |z| >= ``entry_z`` (short the rich leg, long the cheap leg), exit when z comes
   back inside ``exit_z``, stop out at |z| >= ``stop_z`` or after ``max_hold`` sessions. No signal on a masked session.
@@ -26,6 +35,7 @@ from __future__ import annotations
 
 import itertools
 import math
+from collections.abc import Sequence
 from datetime import date
 from typing import Any
 
@@ -37,7 +47,11 @@ from egxlab.quant.momentum import perf
 from egxlab.quant.panel import PanelRefused, ResearchPanel
 from egxlab.quant.workbench import EngineResult, EngineSpec, ParamSpec, register
 
-VERSION = "pairs-backtester/1"
+VERSION = "pairs-backtester/2"
+
+AR1_MIN_OBS = 10             # below this the AR(1) slope is not worth reporting a half-life for
+_REGULAR_GAP_RATIO = 4.0     # max gap / median gap above which session spacing is treated as irregular
+_Z95 = 1.959963984540054
 
 SPEC = EngineSpec(
     name="pairs", version=VERSION, title="Mean-reversion pairs backtester (hypothetical shorts)",
@@ -67,34 +81,121 @@ SPEC = EngineSpec(
         "HYPOTHETICAL: no verified EGX borrowing, short execution or margin; a short leg is never executable here and "
         "nothing reaches the ledger.",
         "Results are after modeled fees plus the stated spread, slippage, borrow and cash-rate ASSUMPTIONS.",
-        "Cointegration p-values over many pairs are screening scores; multiple testing is not corrected.",
+        "Cointegration p-values are screening scores over the tested family: raw and Holm-adjusted values are reported "
+        "(selection uses the raw p), and a p-value is not a probability of profit.",
+        "Half-life is an AR(1) point estimate on the training spread: its 95% interval can be wide or unbounded near a "
+        "unit root, so a pair inside the band can have an interval outside it (counted in the summary). Calendar-day "
+        "half-lives are only reported for regularly spaced sessions and use the mean gap.",
         "Fills at the next session's close cannot prove intraday execution; partial fills are not modeled.",
     ),
     capability={"backend_complete": "YES", "gui_complete": "YES (quant workbench)", "synthetic_verified": "YES",
                 "restricted_historical_tested": "NOT RUN (needs two SUITABLE_LIMITED histories; shorts hypothetical)",
-                "production_data_eligible": "NO", "investment_validated": "NO"})
+                "production_data_eligible": "NO", "investment_validated": "NO"},
+    family="strategy",
+    purpose=('Does a training-screened cointegrated pair revert often enough to pay its costs, and does the fitted relationship hold in the test window?'),
+    comparable=("oos_total_return", "oos_vol_ann", "oos_sharpe_ann", "oos_max_drawdown"))
+
+
+def ar1_diag(spread: np.ndarray, session_dates: Sequence[date] | None = None) -> dict[str, Any]:
+    """AR(1) persistence of a spread in per-observation units, with uncertainty and an optional calendar reading.
+
+    The fitted model is the discrete form ``s_t = c + phi s_{t-1} + e_t`` by OLS on levels — the same estimator as
+    ``statsmodels.tsa.ar_model.AutoReg(spread, 1, trend="c")`` (the tests check that agreement). ``phi`` is therefore
+    **per retained observation**, not per calendar day. Under an exact OU discretisation at constant spacing ``d``,
+    ``phi = exp(-theta d)``, so ``theta_per_obs = -ln(phi)`` and ``half_life = ln(2) / theta_per_obs``.
+
+    Calendar figures need ``session_dates``. They are only produced when the spacing is regular
+    (``max gap <= 4 * median gap``): with irregular gaps, one per-observation ``phi`` is not ``exp(-theta * mean gap)``
+    (Jensen's inequality), so converting through the mean gap would bias the rate and the calendar fields stay ``None``.
+    Even when regular, the calendar conversion uses the **mean** gap, which is an approximation whenever gaps differ
+    (e.g. weekend gaps): it is linearised, not an irregular-spacing OU fit.
+
+    Uncertainty: the OLS standard error of ``phi``, a normal 95% interval for ``phi`` transformed monotonically into
+    half-lives (so it is asymmetric in half-life units), and the delta-method standard error of the half-life. These
+    are asymptotic normal approximations and are poor near ``phi = 1``, where a half-life is heavy-tailed.
+
+    ``status`` is one of ``mean_reverting`` (0 < phi < 1), ``no_mean_reversion`` (phi >= 1: unit root or explosive),
+    ``oscillatory_or_inadmissible`` (phi <= 0, where ``-ln(phi)`` is not a decay rate), ``degenerate_constant`` (the
+    spread never moves, so the slope is unidentified), ``non_finite_input`` or ``insufficient_data``.
+    """
+    s = np.asarray(spread, dtype=float)
+    out: dict[str, Any] = {
+        "n_obs": int(len(s)), "status": "insufficient_data", "phi": None, "phi_se": None, "phi_ci95": (None, None),
+        "theta_per_obs": None, "half_life": None, "half_life_se": None, "half_life_ci95": (None, None),
+        "theta_per_day": None, "half_life_calendar_days": None, "mean_gap_days": None, "max_gap_days": None,
+        "spacing_regular": None,
+        "note": f"need at least {AR1_MIN_OBS} observations to fit an AR(1) spread"}
+    if len(s) < AR1_MIN_OBS:
+        return out
+    if not np.isfinite(s).all():
+        out.update(status="non_finite_input", note="the spread contains a non-finite value; no AR(1) fit is reported")
+        return out
+    if float(np.ptp(s)) == 0.0:
+        out.update(status="degenerate_constant",
+                   note="the spread never changes: its AR(1) slope and half-life are unidentified")
+        return out
+    x, y = s[:-1], np.diff(s)
+    X = np.column_stack([np.ones_like(x), x])
+    coef, *_ = np.linalg.lstsq(X, y, rcond=None)
+    resid = y - X @ coef
+    dof = max(len(y) - 2, 1)
+    se_g = math.sqrt(max(float(resid @ resid) / dof * np.linalg.inv(X.T @ X)[1, 1], 0.0))
+    phi = float(1.0 + coef[1])
+    out.update(phi=phi, phi_se=se_g, phi_ci95=(phi - _Z95 * se_g, phi + _Z95 * se_g))
+    if session_dates is not None:
+        dates = list(session_dates)
+        if len(dates) != len(s):
+            raise ValueError("session_dates must have one date per spread observation")
+        gaps = np.diff(np.array([d.toordinal() for d in dates], dtype=float))
+        if (gaps <= 0).any():
+            raise ValueError("session_dates must be strictly increasing")
+        med, mean, mx = float(np.median(gaps)), float(gaps.mean()), float(gaps.max())
+        out.update(mean_gap_days=mean, max_gap_days=mx, spacing_regular=bool(mx <= _REGULAR_GAP_RATIO * med))
+    if phi <= 0:
+        out.update(status="oscillatory_or_inadmissible",
+                   note="the fitted AR coefficient is not positive: the spread alternates sign, so -ln(phi) is not a "
+                        "decay rate and no half-life is reported")
+        return out
+    if phi >= 1:
+        out.update(status="no_mean_reversion",
+                   note=f"phi {phi:.4f} >= 1: a unit root or an explosive spread; no half-life exists")
+        return out
+    theta = -math.log(phi)
+    hl = math.log(2) / theta
+    lo, hi = out["phi_ci95"]
+    ci_lo = math.log(2) / -math.log(lo) if lo > 0 else 0.0          # the half-life tends to 0 as phi tends to 0
+    ci_hi = math.log(2) / -math.log(hi) if hi < 1 else None         # an interval reaching phi = 1 has no finite upper half-life
+    out.update(status="mean_reverting", theta_per_obs=float(theta), half_life=float(hl),
+               half_life_se=float(math.log(2) * se_g / (theta ** 2 * phi)), half_life_ci95=(ci_lo, ci_hi))
+    if out["spacing_regular"] is True:
+        out.update(theta_per_day=float(theta / out["mean_gap_days"]),
+                   half_life_calendar_days=float(hl * out["mean_gap_days"]),
+                   note="calendar figures convert the per-observation rate through the mean gap (calendar days)")
+    elif out["spacing_regular"] is False:
+        out["note"] = (f"spacing irregular (max gap {out['max_gap_days']:.0f} vs median gap): the fitted phi is per "
+                       "retained observation and a calendar-time theta is not identified from it, so the calendar "
+                       "fields are left empty")
+    return out
 
 
 def half_life(spread: np.ndarray) -> float | None:
-    """Half-life of an AR(1) spread: delta s_t = a + g s_{t-1}; hl = -ln 2 / ln(1 + g) when -1 < g < 0."""
-    s = np.asarray(spread, dtype=float)
-    if len(s) < 10:
-        return None
-    x, y = s[:-1], np.diff(s)
-    g = float(np.linalg.lstsq(np.column_stack([np.ones_like(x), x]), y, rcond=None)[0][1])
-    if not -1 < g < 0:
-        return None
-    return float(-math.log(2) / math.log(1 + g))
+    """Half-life in observations of an AR(1) spread (point estimate; see :func:`ar1_diag` for uncertainty)."""
+    return ar1_diag(spread)["half_life"]
 
 
-def fit_pair(la: np.ndarray, lb: np.ndarray) -> dict[str, Any]:
-    """Engle-Granger p-value, OLS hedge ratio (log A on log B), intercept, spread mean/sd and half-life."""
+def fit_pair(la: np.ndarray, lb: np.ndarray, session_dates: Sequence[date] | None = None) -> dict[str, Any]:
+    """Engle-Granger p-value, OLS hedge ratio (log A on log B), intercept, spread mean/sd and half-life diagnostics."""
     from statsmodels.tsa.stattools import coint
 
     alpha, beta = np.linalg.lstsq(np.column_stack([np.ones_like(lb), lb]), la, rcond=None)[0]
     spread = la - alpha - beta * lb
+    d = ar1_diag(spread, session_dates)
     return {"pvalue": float(coint(la, lb)[1]), "alpha": float(alpha), "beta": float(beta), "mean": float(spread.mean()),
-            "sd": float(spread.std(ddof=1)), "half_life": half_life(spread)}
+            "sd": float(spread.std(ddof=1)), "half_life": d["half_life"], "half_life_se": d["half_life_se"],
+            "half_life_ci95_low": d["half_life_ci95"][0], "half_life_ci95_high": d["half_life_ci95"][1],
+            "half_life_status": d["status"], "phi": d["phi"], "phi_se": d["phi_se"],
+            "half_life_calendar_days": d["half_life_calendar_days"], "spacing_mean_gap_days": d["mean_gap_days"],
+            "spacing_max_gap_days": d["max_gap_days"], "spacing_regular": d["spacing_regular"]}
 
 
 def _clean_window(panel: ResearchPanel, cols: list[str], rows: slice) -> str | None:
@@ -103,6 +204,16 @@ def _clean_window(panel: ResearchPanel, cols: list[str], rows: slice) -> str | N
     if panel.withheld[cols].iloc[rows].to_numpy(dtype=bool).any():
         return "withheld return (event or extreme-move mask) in the window"
     return None
+
+
+def _half_life_interval_leaves_band(f: dict[str, Any], p: dict[str, Any]) -> bool:
+    """True when the 95% interval of the training half-life is not contained in the screening band.
+
+    An open interval (``None`` on either side) is not contained in any finite band either, so it counts as leaving it."""
+    lo, hi = f.get("half_life_ci95_low"), f.get("half_life_ci95_high")
+    if lo is None or hi is None:
+        return True
+    return lo < p["min_half_life"] or hi > p["max_half_life"]
 
 
 def screen(panel: ResearchPanel, p: dict[str, Any], n_train: int) -> pd.DataFrame:
@@ -114,8 +225,10 @@ def screen(panel: ResearchPanel, p: dict[str, Any], n_train: int) -> pd.DataFram
         if why:
             rows.append({**rec, "reason": why})
             continue
-        f = fit_pair(np.log(panel.close[a].iloc[train].to_numpy(float)), np.log(panel.close[b].iloc[train].to_numpy(float)))
+        f = fit_pair(np.log(panel.close[a].iloc[train].to_numpy(float)),
+                     np.log(panel.close[b].iloc[train].to_numpy(float)), panel.sessions[train])
         rec.update(f)
+        rec["half_life_interval_leaves_band"] = _half_life_interval_leaves_band(f, p)
         hl = f["half_life"]
         if f["pvalue"] > p["pvalue_max"]:
             rec["reason"] = f"p-value {f['pvalue']:.4f} > {p['pvalue_max']}"
@@ -128,6 +241,15 @@ def screen(panel: ResearchPanel, p: dict[str, Any], n_train: int) -> pd.DataFram
         rows.append(rec)
     df = pd.DataFrame(rows)
     if len(df):
+        # family accounting (QRP-001): every pair with an Engle-Granger p-value is one test; Holm-adjust them all and
+        # report the adjusted values beside the raw ones. Selection below still uses the raw p-value — that rule is
+        # recorded in the summary rather than silently changed.
+        from statsmodels.stats.multitest import multipletests
+
+        df["pvalue_holm"] = np.nan
+        tested = df["pvalue"].notna()
+        if tested.any():
+            df.loc[tested, "pvalue_holm"] = multipletests(df.loc[tested, "pvalue"].to_numpy(float), method="holm")[1]
         q = df[df["reason"] == "qualified"].sort_values(["pvalue", "pair"]).head(p["max_pairs"])
         df.loc[q.index, "selected"] = True
         df.loc[q.index, "reason"] = "selected"
@@ -274,9 +396,14 @@ def stability(panel: ResearchPanel, sel: pd.DataFrame, n_train: int) -> pd.DataF
             rec["test_note"] = why
         else:
             f = fit_pair(np.log(panel.close[r["a"]].iloc[test].to_numpy(float)),
-                         np.log(panel.close[r["b"]].iloc[test].to_numpy(float)))
+                         np.log(panel.close[r["b"]].iloc[test].to_numpy(float)), panel.sessions[test])
             rec.update(test_beta=f["beta"], test_pvalue=f["pvalue"], test_half_life=f["half_life"],
-                       beta_change=f["beta"] - r["beta"], test_note="diagnostic re-estimate on the test window (not used)")
+                       test_half_life_status=f["half_life_status"], test_phi=f["phi"],
+                       beta_change=f["beta"] - r["beta"],
+                       # a diagnostic flag, not a trade action: a hedge ratio that moved by more than a quarter of its
+                       # training value means the test window is no longer the relationship the screen selected
+                       beta_change_flag=abs(f["beta"] - r["beta"]) > 0.25 * abs(r["beta"]),
+                       test_note="diagnostic re-estimate on the test window (not used)")
         out.append(rec)
     return pd.DataFrame(out)
 
@@ -297,11 +424,20 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: CostAss
     scr = screen(panel, p, n_train)
     data_excluded = int(scr["reason"].str.contains("gap|withheld").sum()) if len(scr) else 0
     sel = scr[scr["selected"]] if len(scr) else scr
+    tested = scr["pvalue"].notna() if "pvalue" in scr.columns else pd.Series(dtype=bool)
+    best_p = float(scr.loc[tested, "pvalue"].min()) if tested.any() else None
+    best_holm = float(scr.loc[tested, "pvalue_holm"].min()) if tested.any() else None
     base = {"pairs_tested": int(len(scr)) - data_excluded, "pairs_excluded_data": data_excluded,
             "pairs_selected": int(len(sel)), "train_first_session": panel.sessions[0].isoformat(),
             "train_last_session": panel.sessions[n_train - 1].isoformat(),
             "test_first_session": panel.sessions[n_train].isoformat(), "test_last_session": panel.sessions[-1].isoformat(),
-            "multiple_testing": "not corrected (screening p-values)", "status": "HYPOTHETICAL (shorts not executable)"}
+            "multiple_testing": ("Engle–Granger p-values are screening scores: Holm-adjusted p over the tested family is "
+                                 "reported and selection still uses the raw p (recorded, not silently changed)"),
+            "pair_search_family": f"{int(tested.sum())} pairs tested",
+            "best_pair_pvalue": best_p, "best_pair_pvalue_holm": best_holm,
+            "pairs_holm_below_0_05": int((scr.loc[tested, "pvalue_holm"] < 0.05).sum()) if tested.any() else 0,
+            "selected_half_life_interval_outside_band": int(sel["half_life_interval_leaves_band"].sum()) if len(sel) else 0,
+            "status": "HYPOTHETICAL (shorts not executable)"}
     if sel.empty:
         return EngineResult({**base, "note": "no pair passed the training screen; nothing traded"}, {"pair_screen": scr})
     test = slice(n_train, n)
@@ -323,4 +459,4 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: CostAss
                                   "stability": stability(panel, sel, n_train)})
 
 
-__all__ = ["SPEC", "run", "fit_pair", "half_life", "screen", "simulate", "stability"]
+__all__ = ["SPEC", "run", "fit_pair", "half_life", "ar1_diag", "screen", "simulate", "stability"]

@@ -18,6 +18,7 @@ from egxlab.api import contracts as A
 from egxlab.api.service import NotFound
 from egxlab.config import Settings, load_settings
 from egxlab.db.store import Store
+from egxlab.quant import study as ST
 from egxlab.quant import workbench as W
 from egxlab.quant.costs import CostAssumptions
 from egxlab.quant.experiments import QuantExperiment, QuantHome
@@ -74,7 +75,7 @@ class QuantService:
             engines.append(d)
         cost_fields = [{"name": f.name, "default": f.default, "help": COST_HELP[f.name]} for f in fields(CostAssumptions)]
         return A.QuantEngines(engines=engines, available_panels=avail + ["none"], cost_fields=cost_fields,
-                              capability_columns=list(W.CAPABILITY_COLUMNS))
+                              capability_columns=list(W.CAPABILITY_COLUMNS), unavailable=W.unavailable_engines())
 
     def experiments(self) -> A.QuantExperimentList:
         rows = []
@@ -135,7 +136,9 @@ class QuantService:
 
         engines = W.load_engines()
         if p.engine not in engines:
-            return refuse(f"unknown engine {p.engine!r}.")
+            why = W.ENGINE_LOAD_ERRORS.get(p.engine)
+            return refuse(f"unknown engine {p.engine!r}." if not why else
+                          f"engine {p.engine!r} is declared but not available: its module failed to import ({why}).")
         kind = p.panel.get("kind", "none")
         if kind not in self.available_panels() + ["none"]:
             return refuse(f"the {kind!r} panel is not available in this application.")
@@ -165,6 +168,87 @@ class QuantService:
             msg = f"Already recorded (same inputs): {rec.experiment_id} ({rec.status}). Not recomputed."
         return A.QuantRunResult(ok=ok, message=msg, effect=QUANT_EFFECT if ok else "", experiment_id=rec.experiment_id,
                                 status=rec.status, new=new, error=rec.error)
+
+    # ---------------------------------------------------------------------------------------- studies and presets
+    def presets(self) -> A.QuantPresetList:
+        rows = []
+        for r in ST.list_presets(self.home):
+            rows.append({"preset_id": r.preset_id, "name": r.name, "description": r.description,
+                         "created_at_utc": r.created_at_utc, "panel": r.panel, "costs": r.costs, "seed": r.seed,
+                         "members": [{"engine": m["engine"], "label": m["label"], "params": m["params"],
+                                      "seed": m.get("seed")} for m in r.members],
+                         "feeds": r.feeds})
+        return A.QuantPresetList(presets=rows)
+
+    def save_preset(self, p: A.QuantPresetIn) -> A.QuantPresetSaved:
+        demo_store = None
+        try:
+            if self.settings.mode == "demo" and self.settings.db_path.exists():
+                demo_store = Store.open_readonly(self.settings.db_path)
+            rec, new = ST.save_preset(self.home, name=p.name, description=p.description, panel=p.panel,
+                                      members=p.members, feeds=p.feeds, costs=p.costs, seed=p.seed,
+                                      demo_store=demo_store)
+        except (ValueError, TypeError) as e:
+            return A.QuantPresetSaved(ok=False, message=f"Refused (nothing saved): {e}")
+        finally:
+            if demo_store is not None:
+                demo_store.close()
+        return A.QuantPresetSaved(ok=True, preset_id=rec.preset_id, new=new,
+                                  message=("Preset saved: " if new else "Preset already saved (same selection): ")
+                                          + rec.preset_id)
+
+    def studies(self) -> A.QuantStudyList:
+        rows = []
+        for s in self.home.list_kind(ST.QuantStudy):
+            j = s.joint or {}
+            rows.append({"study_id": s.study_id, "preset_id": s.preset_id, "name": s.name,
+                         "created_at_utc": s.created_at_utc,
+                         "n_run": len(j.get("methods_run") or []), "n_not_run": len(j.get("methods_not_run") or []),
+                         "panel_consistent": (j.get("panel") or {}).get("consistent"),
+                         "members": [{"engine": m["engine"], "status": m["status"],
+                                      "experiment_id": m.get("experiment_id")} for m in s.members]})
+        return A.QuantStudyList(studies=rows)
+
+    def study(self, sid: str) -> A.QuantStudyDetail:
+        s = self.home.get_kind(ST.QuantStudy, sid)
+        if s is None:
+            raise NotFound("No such study.")
+        return A.QuantStudyDetail(study=s.model_dump(mode="json"))
+
+    def run_study(self, p: A.QuantStudyIn) -> A.QuantStudyRun:
+        preset = self.home.get_kind(ST.QuantPreset, p.preset_id)
+        if preset is None:
+            return A.QuantStudyRun(ok=False, message="Refused (nothing recorded): no such preset.", effect="")
+        demo_store = staging_store = None
+        try:
+            kind = (preset.panel or {}).get("kind", "none")
+            if kind not in self.available_panels() + ["none"]:
+                return A.QuantStudyRun(ok=False, effect="",
+                                       message=f"Refused (nothing recorded): the {kind!r} panel is not available here.")
+            if self.settings.mode == "demo" and self.settings.db_path.exists():
+                demo_store = Store.open_readonly(self.settings.db_path)
+            if self.settings.mode == "real" and kind == "staged":
+                db = self._staging_db()
+                if db is None or not db.exists():
+                    return A.QuantStudyRun(ok=False, effect="",
+                                           message="Refused (nothing recorded): the review home has no database yet.")
+                staging_store = Store.open_readonly(db)
+            try:
+                study, new = ST.run_study(self.home, preset, demo_store=demo_store, staging_store=staging_store)
+            except (ValueError, TypeError) as e:
+                return A.QuantStudyRun(ok=False, message=f"Refused (nothing recorded): {e}", effect="")
+        finally:
+            for s in (demo_store, staging_store):
+                if s is not None:
+                    s.close()
+        ran = [m for m in study.members if m["status"] == "SUCCEEDED"]
+        msg = (f"Study {study.study_id} recorded: {len(ran)} of {len(study.members)} methods ran."
+               + ("" if new else " Already recorded (same preset and members): not recomputed."))
+        return A.QuantStudyRun(ok=bool(ran), message=msg, effect=QUANT_EFFECT if ran else "",
+                               study_id=study.study_id, new=new,
+                               members=[{"engine": m["engine"], "label": m["label"], "status": m["status"],
+                                         "experiment_id": m.get("experiment_id"), "error": (m.get("error") or "")[:300]
+                                         or None} for m in study.members])
 
 
 __all__ = ["QuantService", "Conflict", "QUANT_EFFECT"]

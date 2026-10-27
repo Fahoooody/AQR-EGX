@@ -34,7 +34,7 @@ const ENGINE = {
   ],
 };
 const ENGINES = { meta: META, data: { engines: [ENGINE], available_panels: ["synthetic", "demo", "none"],
-  capability_columns: ["backend_complete", "investment_validated"],
+  capability_columns: ["backend_complete", "investment_validated"], unavailable: [],
   cost_fields: [{ name: "fee_profile", default: "owner-flat-egp2", help: "fee" }, { name: "spread_bps", default: 0, help: "half-spread" },
     { name: "borrow_bps_annual", default: null, help: "short borrow" }] } };
 
@@ -67,6 +67,17 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("quant workbench panel", () => {
+  it("names a declared method that is missing from this installation instead of showing a shorter list", async () => {
+    mocks.quantEngines.mockResolvedValue({ ...ENGINES, data: { ...ENGINES.data, unavailable: [
+      { module: "hawkes", engine: "hawkes", error: "ImportError: no backend" }] } });
+    mount();
+    const notes = await screen.findAllByRole("alert");
+    const text = notes.map((n) => n.textContent).join(" ");
+    expect(text).toContain("is missing 1 declared method");
+    expect(text).toContain("hawkes (ImportError: no backend)");
+    expect(text).toContain("nothing here was silently removed");
+  });
+
   it("builds the form from the engine spec with its defaults and offers only the available data sources", async () => {
     mount();
     await screen.findByRole("form", { name: "Run an experiment" });

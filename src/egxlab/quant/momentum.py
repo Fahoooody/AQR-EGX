@@ -89,7 +89,11 @@ SPEC = EngineSpec(
     ),
     capability={"backend_complete": "YES", "gui_complete": "YES (quant workbench)", "synthetic_verified": "YES",
                 "restricted_historical_tested": "SIGNAL_STUDY_ONLY (replay DISABLED by the execution gate)",
-                "production_data_eligible": "NO", "investment_validated": "NO"})
+                "production_data_eligible": "NO", "investment_validated": "NO"},
+    family="strategy",
+    purpose=("Does a cross-sectional or time-series momentum rule earn a return net of modeled costs out of sample, and "
+             "is that return distinguishable from the best of the variants tried?"),
+    comparable=("oos_sharpe_ann", "oos_max_drawdown"))
 
 
 def signal_expr(signal: str, lookback: int, skip: int) -> dict[str, Any]:

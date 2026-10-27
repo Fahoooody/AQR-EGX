@@ -44,6 +44,9 @@ def test_engines_list_momentum_with_params_costs_and_capabilities(tmp_path):
     assert {f["name"] for f in d["cost_fields"]} >= {"spread_bps", "slippage_bps", "impact_bps_at_full_volume",
                                                      "borrow_bps_annual", "fee_profile"}
     assert "investment_validated" in d["capability_columns"]
+    # the catalogue on screen is the catalogue that runs: nothing is missing from this install, and if it were the panel
+    # would say which method and why rather than show a shorter list
+    assert d["unavailable"] == []
 
 
 def test_demo_and_staged_panels_are_offered_only_where_they_are_allowed(tmp_path):

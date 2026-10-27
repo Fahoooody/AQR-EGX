@@ -553,6 +553,8 @@ def cmd_quant(a):
     q = QuantHome(quant_home_folder(Path(st.home), st.mode))
     if a.quant_action == "engines":
         print(json.dumps([spec.describe() for spec, _ in QW.load_engines().values()], indent=1))
+        for u in QW.unavailable_engines():
+            print(f"UNAVAILABLE engine {u['engine']}: {u['error']}", file=sys.stderr)
         return
     if a.quant_action == "run":
         panel = json.loads(a.panel or '{"kind": "none"}')

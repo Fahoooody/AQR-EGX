@@ -19,7 +19,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from egxlab.quant.workbench import EngineResult, EngineSpec, ParamSpec, register
+from egxlab.quant.workbench import EngineResult, EngineSpec, MethodRefused, ParamSpec, register
 
 VERSION = "valuation-scenarios/1"
 
@@ -55,13 +55,16 @@ SPEC = EngineSpec(
     ),
     capability={"backend_complete": "YES", "gui_complete": "YES (quant workbench)", "synthetic_verified": "YES",
                 "restricted_historical_tested": "NOT APPLICABLE (no admitted fundamentals)",
-                "production_data_eligible": "NO", "investment_validated": "NO"})
+                "production_data_eligible": "NO", "investment_validated": "NO"},
+    family="valuation",
+    purpose=('What do the recorded fundamentals imply under the stated valuation identities?'),
+    comparable=())
 
 
 def two_stage(base: float, g: float, years: int, gt: float, r: float, mid_year: bool) -> tuple[float, pd.DataFrame]:
     """Present value of ``years`` growing flows and a Gordon terminal value; the schedule of each flow's PV."""
     if r <= gt:
-        raise ValueError(f"discount rate {r} must exceed terminal growth {gt} (Gordon terminal value)")
+        raise MethodRefused(f"discount rate {r} must exceed terminal growth {gt} (Gordon terminal value)")
     rows, flow = [], base
     for t in range(1, years + 1):
         flow = flow * (1 + g)
@@ -108,7 +111,7 @@ def run(panel: Any, p: dict[str, Any], seed: int | None, cost: Any) -> EngineRes
     else:
         mult = np.asarray(p["peer_multiples"], dtype=float)
         if len(mult) < 1:
-            raise ValueError("give at least one peer multiple")
+            raise MethodRefused("give at least one peer multiple")
         qs = {"min": mult.min(), "q1": np.quantile(mult, 0.25), "median": np.median(mult), "q3": np.quantile(mult, 0.75),
               "max": mult.max()}
         rows = []

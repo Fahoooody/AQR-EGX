@@ -127,7 +127,10 @@ SPEC = EngineSpec(
     ),
     capability={"backend_complete": "YES", "gui_complete": "YES (quant workbench)", "synthetic_verified": "YES",
                 "restricted_historical_tested": "NOT APPLICABLE (no admitted quotes)",
-                "production_data_eligible": "NO", "investment_validated": "NO"})
+                "production_data_eligible": "NO", "investment_validated": "NO"},
+    family="pricing",
+    purpose=('What do the stated model inputs imply for price, Greeks and sensitivities?'),
+    comparable=())
 
 
 # ----------------------------------------------------------------------------------------------------------- helpers

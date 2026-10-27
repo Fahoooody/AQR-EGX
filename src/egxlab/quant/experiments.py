@@ -55,6 +55,23 @@ def experiment_id(engine: str, engine_version: str, panel_digest: str | None, pa
     return "qx_" + content_hash([EXPERIMENT_VERSION, engine, engine_version, panel_digest, params, seed, costs])[:24]
 
 
+def _replace_dir(src: Path, dst: Path, attempts: int = 10) -> None:
+    """``os.replace`` for a directory, retried briefly on PermissionError.
+
+    On Windows a scanner or indexer holding a handle on a just-written file fails the directory rename with WinError
+    5 (measured: the same save succeeded six times in a plain session and failed inside a longer pytest run, twice in
+    a row). The retry is bounded and the last error is re-raised, never swallowed: a genuine permission problem still
+    surfaces."""
+    for i in range(attempts):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if i == attempts - 1:
+                raise
+            time.sleep(0.02 * (i + 1))
+
+
 class QuantHome:
     """A folder holding the experiment register; opened with the writer lock only to save."""
 
@@ -130,7 +147,7 @@ class QuantHome:
             tmp.mkdir(parents=True)
             for fname, data in files.items():
                 (tmp / fname).write_bytes(data)
-            os.replace(tmp, final)
+            _replace_dir(tmp, final)
             rec = rec.model_copy(update={"artifacts": meta})
             with s.tx():
                 s.put(rec, id_field="experiment_id")
@@ -153,6 +170,42 @@ class QuantHome:
         if meta["kind"] != "table":
             raise ValueError(f"{name} is not a table")
         return pd.read_csv(io.BytesIO(data), index_col=0)
+
+    # ------------------------------------------------------- the same register, other record kinds (DR-014)
+    # A preset and a study live in the SAME register as the experiments they describe: one home, one writer lock,
+    # one append-only docs table. ``kind`` is the record class name, so no schema migration is needed and no second
+    # registry is created.
+    def put(self, rec: C.Record, id_field: str) -> tuple[C.Record, bool]:
+        """Append a non-experiment record (a preset or a study); an identical id is a no-op."""
+        self.folder.mkdir(parents=True, exist_ok=True)
+        s = self._open_locked()
+        try:
+            stored = s.get(type(rec), getattr(rec, id_field))
+            if stored is not None:
+                return stored, False
+            with s.tx():
+                s.put(rec, id_field=id_field)
+            return rec, True
+        finally:
+            s.close()
+
+    def get_kind(self, cls: type, rid: str) -> Any:
+        if not self.db.exists():
+            return None
+        s = self._open(False)
+        try:
+            return s.get(cls, rid)
+        finally:
+            s.close()
+
+    def list_kind(self, cls: type) -> list[Any]:
+        if not self.db.exists():
+            return []
+        s = self._open(False)
+        try:
+            return list(reversed(s.query(cls)))
+        finally:
+            s.close()
 
 
 def new_record(**kw: Any) -> QuantExperiment:

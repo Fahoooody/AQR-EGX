@@ -497,16 +497,25 @@ export const QuantParam = z.object({
   min: z.number().nullish(), max: z.number().nullish(), choices: z.array(z.unknown()).default([]),
 }).passthrough();
 
+/** The rest of the method contract (DR-014), as ``EngineSpec.describe`` sends it. All of it is optional on the server so
+ *  an engine written before the contract stays valid; the defaults here are the server's own defaults. */
 export const QuantEngine = z.object({
   name: z.string(), version: z.string(), title: z.string(), summary: z.string(), panel_kinds: z.array(z.string()),
   params: z.array(QuantParam), uses_costs: z.boolean(), limitations: z.array(z.string()),
   capability: z.record(z.string(), z.string()), min_assets: z.number().default(1), available_panels: z.array(z.string()),
+  family: z.string().default("core"), purpose: z.string().default(""), inputs: z.array(z.string()).default([]),
+  timing: z.string().default(""), produces: z.array(z.string()).default([]),
+  requires: z.array(z.string()).default([]), optional_requires: z.array(z.string()).default([]),
+  comparable: z.array(z.string()).default([]), evidence: z.string().default("IMPLEMENTED"),
 }).passthrough();
 
 export const QuantEngines = z.object({
   engines: z.array(QuantEngine), available_panels: z.array(z.string()),
   cost_fields: z.array(z.object({ name: z.string(), default: z.unknown().nullish(), help: z.string().default("") })),
   capability_columns: z.array(z.string()),
+  /** Declared engines whose module failed to import, so the method cannot run in this installation. A non-empty list
+   *  means the catalogue on screen is incomplete; the lab never shows a silently shorter one. */
+  unavailable: z.array(z.object({ module: z.string(), engine: z.string(), error: z.string() })).default([]),
 });
 
 export const QuantExperimentRow = z.object({
@@ -548,6 +557,135 @@ export interface QuantRunBody {
   engine: string; panel: Record<string, unknown>; params: Record<string, unknown>; seed: number | null;
   costs: Record<string, number> | null; confirm: "RESEARCH_ONLY";
 }
+
+// ------------------------------------------------------------------------ quant presets and studies (DR-014)
+// A *preset* is a saved, named selection (data, methods, parameters, seeds, costs); a *study* is the record of running
+// one, plus the joint report. Mirrors ``QuantPreset``/``QuantStudy``/``joint_report`` in src/egxlab/quant/study.py.
+// Everything shown on the study screen comes from these payloads: the browser never derives an agreement, a score or a
+// combined number of its own.
+
+export const QuantPresetMember = z.object({
+  engine: z.string(), label: z.string().default(""), params: z.record(z.string(), z.unknown()).default({}),
+  seed: z.number().nullish(),
+}).passthrough();
+
+export const QuantPresetRow = z.object({
+  preset_id: z.string(), name: z.string(), description: z.string().default(""), created_at_utc: z.string(),
+  panel: z.record(z.string(), z.unknown()).default({}), costs: z.record(z.string(), z.unknown()).nullish(),
+  seed: z.number().nullish(), members: z.array(QuantPresetMember).default([]),
+  feeds: z.array(z.record(z.string(), z.unknown())).default([]),
+}).passthrough();
+
+export const QuantPresetList = z.object({ presets: z.array(QuantPresetRow) });
+
+export const QuantPresetSaved = ActionResult.extend({
+  preset_id: z.string().nullish(), new: z.boolean().nullish(),
+});
+
+/** ``panel.origin`` is one origin string when every member shared it, and a list when they did not. */
+export const QuantJointPanel = z.object({
+  digests: z.array(z.string()).default([]),
+  origin: z.union([z.string(), z.array(z.string())]).nullish(),
+  consistent: z.boolean(),
+  note: z.string().default(""),
+}).passthrough();
+
+export const QuantJointRun = z.object({
+  member: z.number(), engine: z.string(), label: z.string().default(""), title: z.string().default(""),
+  family: z.string().default(""), purpose: z.string().default(""), evidence: z.string().default(""),
+  engine_version: z.string().nullish(), experiment_id: z.string().nullish(),
+  summary: z.record(z.string(), z.unknown()).default({}),
+}).passthrough();
+
+/** A member that did NOT succeed. ``status`` is the reason it is not a result: REFUSED, FAILED or NOT_RUN. */
+export const QuantJointNotRun = z.object({
+  member: z.number(), engine: z.string(), label: z.string().default(""), status: z.string(),
+  reason: z.string().nullish(), purpose: z.string().default(""), experiment_id: z.string().nullish(),
+}).passthrough();
+
+export const QuantComparisonValue = z.object({
+  engine: z.string(), experiment_id: z.string().nullish(), value: z.number(),
+}).passthrough();
+
+export const QuantComparison = z.object({
+  metric: z.string(), directional: z.boolean().default(false),
+  values: z.array(QuantComparisonValue).default([]),
+  min: z.number().nullish(), max: z.number().nullish(), spread: z.number().nullish(),
+  relative_spread: z.number().nullish(),
+  families: z.array(z.string()).default([]), alternatives: z.boolean().default(false),
+  verdict: z.string(), note: z.string().default(""),
+}).passthrough();
+
+export const QuantDependency = z.object({
+  from_member: z.number(), from_engine: z.string(), to_member: z.number(), to_engine: z.string(),
+  port: z.string(), declared: z.boolean().default(false), satisfied: z.boolean(),
+}).passthrough();
+
+export const QuantCorrelated = z.object({
+  engines: z.array(z.string()).default([]), reason: z.string(),
+}).passthrough();
+
+export const QuantJoint = z.object({
+  version: z.string().default(""),
+  preset_id: z.string().nullish(), name: z.string().nullish(),
+  panel: QuantJointPanel,
+  shared_assumptions: z.object({
+    costs: z.record(z.string(), z.unknown()).nullish(), preset_seed: z.number().nullish(),
+    note: z.string().default(""),
+  }).passthrough().nullish(),
+  methods_run: z.array(QuantJointRun).default([]),
+  methods_not_run: z.array(QuantJointNotRun).default([]),
+  output_dependencies: z.array(QuantDependency).default([]),
+  comparisons: z.array(QuantComparison).default([]),
+  correlated_evidence: z.array(QuantCorrelated).default([]),
+  evidence_states: z.record(z.string(), z.number()).default({}),
+  supported_conclusions: z.array(z.string()).default([]),
+  unanswered_questions: z.array(z.string()).default([]),
+  rules: z.array(z.string()).default([]),
+}).passthrough();
+
+export const QuantStudyMember = z.object({
+  engine: z.string(), label: z.string().default(""), status: z.string(),
+  experiment_id: z.string().nullish(), error: z.string().nullish(),
+  params: z.record(z.string(), z.unknown()).default({}), seed: z.number().nullish(),
+}).passthrough();
+
+export const QuantStudyRow = z.object({
+  study_id: z.string(), preset_id: z.string().nullish(), name: z.string(), created_at_utc: z.string(),
+  n_run: z.number().default(0), n_not_run: z.number().default(0), panel_consistent: z.boolean().nullish(),
+  members: z.array(z.object({ engine: z.string(), status: z.string(), experiment_id: z.string().nullish() })
+    .passthrough()).default([]),
+}).passthrough();
+
+export const QuantStudyList = z.object({ studies: z.array(QuantStudyRow) });
+
+export const QuantStudyDetail = z.object({
+  study: z.object({
+    study_id: z.string(), version: z.string().default(""), preset_id: z.string().nullish(), name: z.string(),
+    panel: z.record(z.string(), z.unknown()).nullish(), members: z.array(QuantStudyMember).default([]),
+    joint: QuantJoint, created_at_utc: z.string(), code_revision: z.string().default("unknown"),
+  }).passthrough(),
+});
+
+export const QuantStudyRun = ActionResult.extend({
+  study_id: z.string().nullish(), new: z.boolean().nullish(),
+  members: z.array(z.object({
+    engine: z.string(), label: z.string().default(""), status: z.string(),
+    experiment_id: z.string().nullish(), error: z.string().nullish(),
+  }).passthrough()).default([]),
+});
+
+/** The only keys quant-preset-save accepts. ``feeds`` may be empty: the server infers every edge a ``produces`` port
+ *  implies for a ``requires`` port and records whether it was declared or inferred. */
+export interface QuantPresetBody {
+  name: string; description: string; panel: Record<string, unknown>;
+  members: { engine: string; params: Record<string, unknown>; seed: number | null }[];
+  feeds: { from: number; to: number; port: string }[];
+  costs: Record<string, number> | null; seed: number | null; confirm: "RESEARCH_ONLY";
+}
+
+/** The only keys quant-study-run accepts: a saved preset, and the confirm literal. */
+export interface QuantStudyBody { preset_id: string; confirm: "RESEARCH_ONLY" }
 
 // --------------------------------------------------------------------------------- market data (collector + Mubasher)
 // Descriptive records read from the market snapshot (context ``MARKET_DATA``). Mirrors ``Market*`` in

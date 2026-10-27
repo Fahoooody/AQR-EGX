@@ -12,6 +12,7 @@ import pytest
 
 from egxlab.db.store import Store
 from egxlab.quant import panel as P
+from egxlab.quant import workbench as W
 from egxlab.quant.costs import CostAssumptions, CostRefused
 from egxlab.quant.experiments import QuantHome, new_record
 from egxlab.quant.workbench import (EngineResult, EngineSpec, ParamSpec, compare, register, run_experiment,
@@ -183,3 +184,42 @@ def test_demo_panel_masks_the_demo_split_and_unexplained_jumps(tmp_path):
     assert bool(p.withheld.at[split, fxe]) and np.isnan(p.returns().at[split, fxe])
     r = p.returns().stack().dropna()
     assert (r.abs() <= 0.25).all()
+
+
+def test_a_declared_engine_that_cannot_import_is_recorded_not_silently_skipped(monkeypatch, tmp_path):
+    """The registry used to skip a module missing its own file and crash on every other import failure, either way
+    leaving a shorter catalogue that said nothing about why. A failure is now named, and the other engines load."""
+    real = W.importlib.import_module
+
+    def fake(name: str):
+        if name.endswith(".ghost"):
+            raise ImportError("the numerical backend of the ghost engine is not installed")
+        return real(name)
+
+    monkeypatch.setattr(W.importlib, "import_module", fake)
+    monkeypatch.setattr(W, "ENGINE_MODULES", (*W.ENGINE_MODULES, "ghost"))
+    try:
+        engines = W.load_engines()
+        assert "momentum" in engines and "ghost" not in engines, "one broken module must not take the registry down"
+        assert W.unavailable_engines() == [{"module": "ghost", "engine": "ghost",
+                                            "error": "ImportError: the numerical backend of the ghost engine is "
+                                                     "not installed"}]
+        with pytest.raises(ValueError, match="unknown engine 'ghost'") as e:
+            run_experiment(QuantHome(tmp_path / "q"), "ghost", panel_spec={"kind": "none"}, params={})
+        assert "failed to import" in str(e.value)
+        # a name that was never declared is still refused, without an invented reason
+        with pytest.raises(ValueError, match="unknown engine 'nope'") as e:
+            run_experiment(QuantHome(tmp_path / "q"), "nope", panel_spec={"kind": "none"}, params={})
+        assert "failed to import" not in str(e.value)
+    finally:
+        monkeypatch.undo()
+    assert W.load_engines() is engines and W.unavailable_engines() == [], "the record reflects the last load"
+
+
+def test_every_declared_engine_module_loads():
+    """The catalogue the interface declares is the catalogue that runs: a silently absent method is a defect, so this
+    checks the claim for the real install rather than only for the stub above."""
+    engines = W.load_engines()
+    assert W.ENGINE_LOAD_ERRORS == {}, W.ENGINE_LOAD_ERRORS
+    # the registry also holds engines other tests registered, so check coverage of the declared catalogue, not its size
+    assert set(W.ENGINE_MODULES) <= set(engines), sorted(set(W.ENGINE_MODULES) - set(engines))

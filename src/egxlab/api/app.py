@@ -52,7 +52,7 @@ MAX_BODY = 128_000
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
        "font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 WRITE_ACTIONS = ["record-fill", "record-cash", "record-correction", "approve-strategy", "save-layout", "ml-build-dataset",
-                 "ml-run", "ml-tune", "candidate", "quant-run"]
+                 "ml-run", "ml-tune", "candidate", "quant-run", "quant-preset-save", "quant-study-run"]
 CANDIDATE_EFFECT = ("RESEARCH_ONLY: the staged histories feed no report, recommendation, portfolio value, order or "
                     "backtest. Price basis stays UNKNOWN.")
 ML_EFFECT = ("DEMO research record only: it feeds no report, strategy, gate, recommendation or order. Not investment "
@@ -476,6 +476,16 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
     def quant_run(_: Request, p: A.QuantRunIn) -> Any:
         return A.Envelope[A.QuantRunResult](meta=svc.meta("RESEARCH"), data=quant.run(p))
 
+    def quant_preset_save(_: Request, p: A.QuantPresetIn) -> Any:
+        return A.Envelope[A.QuantPresetSaved](meta=svc.meta("RESEARCH"), data=quant.save_preset(p))
+
+    def quant_study_run(_: Request, p: A.QuantStudyIn) -> Any:
+        return A.Envelope[A.QuantStudyRun](meta=svc.meta("RESEARCH"), data=quant.run_study(p))
+
+    def quant_study(request: Request) -> Any:
+        return A.Envelope[A.QuantStudyDetail](meta=svc.meta("RESEARCH"),
+                                              data=quant.study(request.path_params["study_id"]))
+
     # --------------------------------------------------------------- price-candidate histories (research only)
     def candidate_action(_: Request, p: A.CandidateActionIn) -> Any:
         """The owner's CLI steps (import, application raw check, reconciliation) on the SEPARATE review home, under its
@@ -590,7 +600,14 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
                                                               data=quant.detail(r.path_params["experiment_id"])))),
         R("/api/v1/quant/experiments/{experiment_id}/export/{artifact}", quant_export),
         R("/api/v1/quant/compare", read(quant_compare)),
+        R("/api/v1/quant/presets",
+          read(lambda r: A.Envelope[A.QuantPresetList](meta=svc.meta("RESEARCH"), data=quant.presets()))),
+        R("/api/v1/quant/studies",
+          read(lambda r: A.Envelope[A.QuantStudyList](meta=svc.meta("RESEARCH"), data=quant.studies()))),
+        R("/api/v1/quant/studies/{study_id}", read(quant_study)),
         R("/api/v1/actions/quant-run", write(A.QuantRunIn, quant_run), methods=["POST"]),
+        R("/api/v1/actions/quant-preset-save", write(A.QuantPresetIn, quant_preset_save), methods=["POST"]),
+        R("/api/v1/actions/quant-study-run", write(A.QuantStudyIn, quant_study_run), methods=["POST"]),
         R("/api/v1/actions/candidate", write(A.CandidateActionIn, candidate_action), methods=["POST"]),
         R("/api/{rest:path}", lambda r: _err(404, "not_found", "No such API endpoint."), methods=["GET", "POST", "PUT", "DELETE"]),
     ]

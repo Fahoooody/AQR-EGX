@@ -310,6 +310,7 @@ vi.mock("./api", async (orig) => {
             available_panels: ["synthetic"],
             cost_fields: [],
             capability_columns: ["implementation", "validation"],
+            unavailable: [],
           },
         }),
       quantExperiments: () =>

@@ -70,7 +70,10 @@ SPEC = EngineSpec(
     capability={"backend_complete": "YES", "gui_complete": "YES (quant workbench)", "synthetic_verified": "YES",
                 "restricted_historical_tested": "AVAILABLE only on SUITABLE_LIMITED staged panels (none in the v11 "
                                                 "home: BLOCKING DATE_CONFLICT)",
-                "production_data_eligible": "NO", "investment_validated": "NO"})
+                "production_data_eligible": "NO", "investment_validated": "NO"},
+    family="simulation",
+    purpose=("What is the distribution of a portfolio's outcome under the stated process assumptions, and how wide is it?"),
+    comparable=())
 
 
 # --------------------------------------------------------------------------------------------- scenario generators

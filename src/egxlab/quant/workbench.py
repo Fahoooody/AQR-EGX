@@ -24,10 +24,13 @@ from egxlab.quant.costs import CostAssumptions, CostRefused
 from egxlab.quant.experiments import QuantExperiment, QuantHome, experiment_id, new_record
 
 ENGINE_MODULES = ("momentum", "pairs", "montecarlo", "frontier", "options", "fixed_income", "factors", "valuation",
-                  "derivatives_lab")
+                  "derivatives_lab", "regression", "kalman", "tails", "covariance", "epo", "hawkes", "orderbook",
+                  "marketmaking", "execution")
 PANEL_KINDS = ("synthetic", "demo", "staged", "none")
 CAPABILITY_COLUMNS = ("backend_complete", "gui_complete", "synthetic_verified", "restricted_historical_tested",
                       "production_data_eligible", "investment_validated")
+# the method contract's evidence ladder: each state is a separate claim and none implies the next
+EVIDENCE_STATES = ("IMPLEMENTED", "NUMERICALLY_VERIFIED", "SYNTHETIC_ONLY", "REAL_DATA_TESTED", "INVESTMENT_VALIDATED")
 
 
 @dataclass(frozen=True)
@@ -87,12 +90,32 @@ class EngineSpec:
     capability: dict[str, str]
     min_assets: int = 1
     needs_context: bool = False       # run(..., context) receives {"qhome": QuantHome, "demo_store": Store | None}
+    # ---- the rest of the method contract (DR-014). All optional, so the engines written before it stay valid.
+    family: str = "core"              # grouping for the interface and for "these are not independent evidence"
+    purpose: str = ""                 # the mathematical question the method answers, in one sentence
+    inputs: tuple[str, ...] = ()      # what it reads from the panel, with units where a unit exists
+    timing: str = ""                  # frequency / timing / look-ahead assumption
+    produces: tuple[str, ...] = ()    # named output ports a downstream method may consume
+    requires: tuple[str, ...] = ()    # named ports this method consumes and cannot run without
+    optional_requires: tuple[str, ...] = ()   # ports it will use when a study supplies them, else falls back
+    comparable: tuple[str, ...] = ()  # summary keys whose meaning and units are identical across engines
+    evidence: str = "IMPLEMENTED"     # the strongest claim actually established (see EVIDENCE_STATES)
 
     def describe(self) -> dict[str, Any]:
         return {"name": self.name, "version": self.version, "title": self.title, "summary": self.summary,
                 "panel_kinds": list(self.panel_kinds), "params": [p.describe() for p in self.params],
                 "uses_costs": self.uses_costs, "limitations": list(self.limitations), "capability": self.capability,
-                "min_assets": self.min_assets}
+                "min_assets": self.min_assets, "family": self.family, "purpose": self.purpose,
+                "inputs": list(self.inputs), "timing": self.timing, "produces": list(self.produces),
+                "requires": list(self.requires), "optional_requires": list(self.optional_requires),
+                "comparable": list(self.comparable), "evidence": self.evidence}
+
+
+class MethodRefused(ValueError):
+    """The method declines to answer with the inputs it was given: too few observations, a degenerate series, an
+    undefined quantity, a parameter combination the mathematics cannot support. That is a REFUSAL, recorded as
+    REFUSED with its reason, and it is a different claim from a crash (FAILED). It subclasses ValueError so a caller
+    that only knows about ValueError still catches it."""
 
 
 @dataclass
@@ -103,6 +126,10 @@ class EngineResult:
 
 
 ENGINES: dict[str, tuple[EngineSpec, Callable[..., EngineResult]]] = {}
+# engine module name -> why it could not be imported, rebuilt by every load_engines() call. A declared engine that
+# fails to import is an absent capability, never a silent one: the reason stays here so the API, the CLI and
+# run_experiment can say which engine is missing and why instead of the registry quietly having one fewer entry.
+ENGINE_LOAD_ERRORS: dict[str, str] = {}
 
 
 def register(spec: EngineSpec) -> Callable[[Callable[..., EngineResult]], Callable[..., EngineResult]]:
@@ -110,6 +137,15 @@ def register(spec: EngineSpec) -> Callable[[Callable[..., EngineResult]], Callab
         raise ValueError(f"{spec.name}: unknown capability columns")
     if not set(spec.panel_kinds) <= set(PANEL_KINDS):
         raise ValueError(f"{spec.name}: unknown panel kind")
+    if spec.evidence not in EVIDENCE_STATES:
+        raise ValueError(f"{spec.name}: unknown evidence state {spec.evidence!r}")
+    if (spec.requires or spec.optional_requires) and not spec.needs_context:
+        # an engine that consumes upstream output must receive the context it arrives in, or it can never run
+        raise ValueError(f"{spec.name}: declares upstream port(s) but does not set needs_context")
+    if set(spec.requires) & set(spec.produces) or set(spec.optional_requires) & set(spec.produces):
+        raise ValueError(f"{spec.name}: a port cannot be both required and produced")
+    if set(spec.requires) & set(spec.optional_requires):
+        raise ValueError(f"{spec.name}: a port cannot be both required and optional")
 
     def deco(fn: Callable[..., EngineResult]) -> Callable[..., EngineResult]:
         ENGINES[spec.name] = (spec, fn)
@@ -118,13 +154,26 @@ def register(spec: EngineSpec) -> Callable[[Callable[..., EngineResult]], Callab
 
 
 def load_engines() -> dict[str, tuple[EngineSpec, Callable[..., EngineResult]]]:
+    """Import every declared engine module and return the registry.
+
+    A module that cannot be imported is recorded in ``ENGINE_LOAD_ERRORS`` with its reason and left out of the
+    registry; the other engines still load. Skipping one is therefore a visible missing capability, not a silent
+    reduction of the lab: ``unavailable_engines()`` reports it and ``run_experiment`` refuses by name."""
+    ENGINE_LOAD_ERRORS.clear()
     for m in ENGINE_MODULES:
         try:
             importlib.import_module(f"egxlab.quant.{m}")
-        except ModuleNotFoundError as e:
-            if e.name != f"egxlab.quant.{m}":
-                raise
+        except Exception as e:  # noqa: BLE001 - one broken engine must not take the whole registry down
+            ENGINE_LOAD_ERRORS[m] = f"{type(e).__name__}: {e}"
     return ENGINES
+
+
+def unavailable_engines() -> list[dict[str, str]]:
+    """Engines the interface declares that are not in the registry, with the import failure that removed them.
+
+    ``load_engines()`` must have run (it rebuilds the record on every call). An entry here means the method cannot be
+    run at all in this installation - which is a different claim from an engine that loads and then refuses."""
+    return [{"module": m, "engine": m, "error": ENGINE_LOAD_ERRORS[m]} for m in ENGINE_MODULES if m in ENGINE_LOAD_ERRORS]
 
 
 def validate_params(spec: EngineSpec, params: dict[str, Any]) -> dict[str, Any]:
@@ -145,6 +194,11 @@ ENGINE_DEPS = {
     "fixed_income": ("quant/options.py",), "derivatives_lab": ("quant/options.py", "quant/fixed_income.py"),
     "pairs": ("quant/momentum.py",), "frontier": ("quant/momentum.py", "quant/montecarlo.py"),
     "factors": ("quant/momentum.py",),
+    # engines added after DR-014: the modules whose code decides their numbers must be in their own digest, or an
+    # edit there would re-serve a stored result under the id the pre-edit code produced.
+    "covariance": ("quant/frontier.py",),
+    "epo": ("quant/covariance.py", "quant/frontier.py"),
+    "tails": ("research/stats.py",), "regression": ("research/stats.py",),
 }
 
 
@@ -235,27 +289,47 @@ def replay_panel_spec(record: Any) -> dict[str, Any]:
 def run_experiment(qhome: QuantHome, engine: str, *, panel_spec: dict[str, Any], params: dict[str, Any],
                    seed: int | None = None, costs: dict[str, Any] | None = None, demo_store: Any = None,
                    staging_store: Any = None, now: datetime | None = None,
-                   code_revision: str = "unknown") -> tuple[QuantExperiment, bool]:
-    """Run ``engine`` once and save the outcome (SUCCEEDED, REFUSED or FAILED). Same inputs -> the stored record."""
+                   code_revision: str = "unknown", upstream: dict[str, Any] | None = None
+                   ) -> tuple[QuantExperiment, bool]:
+    """Run ``engine`` once and save the outcome (SUCCEEDED, REFUSED or FAILED). Same inputs -> the stored record.
+
+    ``upstream`` carries the outputs of earlier methods in a study, keyed by the port names the engine declares in
+    ``requires``. It is part of the experiment's identity: an engine fed a different covariance is a different
+    experiment, never a silently reused one."""
     load_engines()
     if engine not in ENGINES:
-        raise ValueError(f"unknown engine {engine!r}")
+        why = ENGINE_LOAD_ERRORS.get(engine)
+        raise ValueError(f"unknown engine {engine!r}"
+                         + (f" - its module failed to import, so this method is not available: {why}" if why else
+                            " (not a declared engine module)"))
     spec, fn = ENGINES[engine]
     kind = panel_spec.get("kind", "none")
     if kind not in spec.panel_kinds:
         raise ValueError(f"{engine} accepts panels {list(spec.panel_kinds)}, not {kind!r}")
     p = validate_params(spec, params)
     seed = check_seed(seed)
+    up = dict(upstream or {})
+    missing = [r for r in spec.requires if r not in up]
+    if missing:
+        raise ValueError(f"{engine} needs upstream output(s) {missing}; nothing was supplied")
+    extra = [k for k in up if k not in spec.requires and k not in spec.optional_requires]
+    if extra:
+        raise ValueError(f"{engine} does not accept upstream output(s) {extra}")
     cost = CostAssumptions.from_params(costs or {}) if spec.uses_costs else None
     impl = implementation(engine)
     version = f"{spec.version}+{impl['source_sha256'][:12]}"
+    up_digest = {k: _upstream_digest(v) for k, v in sorted(up.items())}
+    # an engine with no upstream output hashes exactly as it did before composition existed, so every
+    # experiment saved earlier keeps its id
+    ident = {**p, "upstream": up_digest} if up_digest else dict(p)
     base = dict(engine=engine, engine_version=version, seed=seed, code_revision=code_revision,
                 capability=dict(spec.capability), costs=cost.describe() if cost else None)
     try:
         panel = build_panel(panel_spec, demo_store=demo_store, staging_store=staging_store, now=now)
     except P.PanelRefused as e:
         prm = {"panel_spec": panel_spec, **p}
-        eid = experiment_id(engine, version, None, prm, seed, base["costs"])
+        eid = experiment_id(engine, version, None, ({**prm, "upstream": up_digest} if up_digest else prm), seed,
+                            base["costs"])
         rec = new_record(experiment_id=eid, origin=str(kind).upper(), label="REFUSED", status="REFUSED", params=prm,
                          error=f"{e}" + (f" {e.reasons}" if e.reasons else ""), limitations=list(spec.limitations), **base)
         return qhome.save(rec, {"implementation": impl})
@@ -264,18 +338,19 @@ def run_experiment(qhome: QuantHome, engine: str, *, panel_spec: dict[str, Any],
     origin = panel.origin if panel is not None else "HYPOTHETICAL_INPUTS"
     label = panel.label if panel is not None else ("HYPOTHETICAL INPUTS: user-stated parameters, not market quotes, "
                                                    "listed instruments or executable prices")
-    eid = experiment_id(engine, version, panel.digest() if panel is not None else None, p, seed, base["costs"])
+    eid = experiment_id(engine, version, panel.digest() if panel is not None else None, ident, seed, base["costs"])
     common = dict(experiment_id=eid, origin=origin, label=label, params=p,
                   panel=panel.describe() if panel is not None else None, **base)
     old = qhome.get(eid)
     if old is not None:
         return old, False
     try:
-        res = fn(panel, p, seed, cost, {"qhome": qhome, "demo_store": demo_store}) if spec.needs_context else             fn(panel, p, seed, cost)
+        ctx = {"qhome": qhome, "demo_store": demo_store, "upstream": up}
+        res = fn(panel, p, seed, cost, ctx) if spec.needs_context else fn(panel, p, seed, cost)
         rec = new_record(status="SUCCEEDED", summary=res.summary, limitations=list(spec.limitations) + res.limitations,
                          **common)
         return qhome.save(rec, {**res.artifacts, "implementation": impl})
-    except (CostRefused, P.PanelRefused) as e:
+    except (CostRefused, P.PanelRefused, MethodRefused) as e:
         rec = new_record(status="REFUSED", error=str(e), limitations=list(spec.limitations), **common)
     except Exception as e:  # noqa: BLE001 - every attempt is recorded with its reason
         tb = "".join(traceback.format_exception(e)[-3:])[-1500:]
@@ -284,6 +359,18 @@ def run_experiment(qhome: QuantHome, engine: str, *, panel_spec: dict[str, Any],
         rec = new_record(status="FAILED", error=f"{type(e).__name__}: {e}\n{tb}", limitations=list(spec.limitations),
                          **{**common, "experiment_id": f"{eid}.failed{n_failed + 1}"})
     return qhome.save(rec, {"implementation": impl})
+
+
+def _upstream_digest(value: Any) -> str:
+    """A stable identity for an upstream output, so a study that fed a different covariance is a different experiment."""
+    import pandas as pd
+    from egxlab.contracts import content_hash
+
+    if isinstance(value, pd.DataFrame):
+        return content_hash({"frame": [[str(i)] + [format(float(v), ".12g") if isinstance(v, (int, float)) else str(v)
+                                                   for v in row] for i, row in zip(value.index, value.to_numpy())],
+                             "columns": [str(c) for c in value.columns]})
+    return content_hash(value)
 
 
 def compare(qhome: QuantHome, ids: list[str]) -> dict[str, Any]:
@@ -301,5 +388,6 @@ def compare(qhome: QuantHome, ids: list[str]) -> dict[str, Any]:
             "same_panel": len({(r.panel or {}).get("digest") for r in recs}) == 1, "metrics": rows}
 
 
-__all__ = ["ParamSpec", "EngineSpec", "EngineResult", "register", "load_engines", "validate_params", "build_panel",
-           "run_experiment", "compare", "implementation", "ENGINES", "CAPABILITY_COLUMNS"]
+__all__ = ["ParamSpec", "EngineSpec", "EngineResult", "MethodRefused", "register", "load_engines", "validate_params",
+           "build_panel", "run_experiment", "compare", "implementation", "ENGINES", "ENGINE_LOAD_ERRORS",
+           "unavailable_engines", "CAPABILITY_COLUMNS", "EVIDENCE_STATES"]

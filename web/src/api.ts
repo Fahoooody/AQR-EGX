@@ -132,6 +132,14 @@ export const api = {
   quantExperiment: (id: string) => get(`/quant/experiments/${enc(id)}`, S.QuantExperimentDetail),
   quantCompare: (ids: string[]) => get(`/quant/compare?ids=${ids.map(enc).join(",")}`, S.QuantCompare),
   quantRun: (body: S.QuantRunBody) => send("POST", "/actions/quant-run", body, S.QuantRunResult),
+  // Presets and multi-method studies (DR-014): the reads carry no token; both writes carry the session token and the
+  // RESEARCH_ONLY confirm literal, exactly like quant-run.
+  quantPresets: () => get("/quant/presets", S.QuantPresetList),
+  quantStudies: () => get("/quant/studies", S.QuantStudyList),
+  quantStudy: (id: string) => get(`/quant/studies/${enc(id)}`, S.QuantStudyDetail),
+  quantPresetSave: (body: S.QuantPresetBody) =>
+    send("POST", "/actions/quant-preset-save", body, S.QuantPresetSaved),
+  quantStudyRun: (body: S.QuantStudyBody) => send("POST", "/actions/quant-study-run", body, S.QuantStudyRun),
   quantExportUrl: (id: string, artifact: string) => `/api/v1/quant/experiments/${enc(id)}/export/${enc(artifact)}`,
   exportUrl: (rid: string, fmt: "md" | "html" | "json") => `/api/v1/reports/${enc(rid)}/export.${fmt}`,
 };

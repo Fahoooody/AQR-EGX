@@ -9,6 +9,11 @@
 * **Constraints:** long only (the lab has no shorting), per-asset bounds on the risky sleeve (concentration), a fixed
   cash sleeve, and an optional L1 turnover limit from the equal-weight starting portfolio. An infeasible target is
   reported as INFEASIBLE with the attainable range, never silently relaxed.
+* **Two sleeves, reported separately.** The stored ``weights`` frame has one row per asset that sums to
+  ``1 - cash_weight`` plus a ``CASH`` row. ``risky_*`` summary figures describe the asset sleeve alone (which sums to
+  1); ``total_*`` figures add the cash sleeve at the assumed ``cash_rate_annual`` with zero risk, so they follow from
+  the same weights by arithmetic and are not a second estimate. The frontier table and the ``estimates`` artifact are
+  the risky sleeve; scale by ``1 - cash_weight`` to read them as portfolio figures.
 * **Frontier:** minimum-variance return to the highest attainable return under the same constraints.
 * **Out of sample:** the chosen weights and three baselines (equal weight, inverse volatility, sample minimum variance)
   are held over the remaining sessions with periodic rebalancing, paying the modeled fee per traded asset and the
@@ -26,9 +31,9 @@ from egxlab.quant.costs import CostAssumptions
 from egxlab.quant.momentum import perf
 from egxlab.quant.montecarlo import wealth_paths
 from egxlab.quant.panel import ResearchPanel
-from egxlab.quant.workbench import EngineResult, EngineSpec, ParamSpec, register
+from egxlab.quant.workbench import EngineResult, EngineSpec, MethodRefused, ParamSpec, register
 
-VERSION = "efficient-frontier/1"
+VERSION = "efficient-frontier/2"
 PPY = 252
 
 SPEC = EngineSpec(
@@ -63,10 +68,15 @@ SPEC = EngineSpec(
         "Long only: the lab has no shorting or leverage. Out-of-sample figures are after modeled fees and ASSUMED "
         "spread/slippage, on the panel's data (synthetic, demo or restricted staged), not investment validation.",
         "Rows with a gap or withheld return are dropped from estimation and excluded from out-of-sample wealth.",
+        "risky_* and total_* figures describe the chosen weights on the TRAINING mean and covariance (plus the assumed "
+        "cash rate): they are in-sample descriptions, not performance. Only the oos_* figures are out of sample.",
     ),
     capability={"backend_complete": "YES", "gui_complete": "YES (quant workbench)", "synthetic_verified": "YES",
                 "restricted_historical_tested": "AVAILABLE only on SUITABLE_LIMITED staged panels",
-                "production_data_eligible": "NO", "investment_validated": "NO"})
+                "production_data_eligible": "NO", "investment_validated": "NO"},
+    family="portfolio",
+    purpose=('Given a training-only mean and covariance, which long-only allocation is efficient under the stated constraints, and does it beat the stated baselines out of sample after costs?'),
+    comparable=("oos_total_return", "oos_vol_ann", "oos_sharpe_ann", "oos_max_drawdown"))
 
 
 def complete(returns: pd.DataFrame) -> pd.DataFrame:
@@ -78,7 +88,7 @@ def estimate(train: pd.DataFrame, p: dict[str, Any]) -> tuple[pd.Series, pd.Data
     from pypfopt import risk_models as RM
 
     if len(train) < max(30, 2 * train.shape[1]):
-        raise ValueError(f"only {len(train)} complete training rows: too few to estimate a covariance")
+        raise MethodRefused(f"only {len(train)} complete training rows: too few to estimate a covariance")
     if p["expected_returns"] == "mean":
         mu = train.mean() * PPY
     else:
@@ -237,6 +247,41 @@ def baselines(train: pd.DataFrame) -> dict[str, pd.Series]:
             "sample_min_variance": pd.Series(ef.weights, index=train.columns, dtype=float).clip(lower=0)}
 
 
+SLEEVE_KEYS = ("risky_expected_return_ann", "risky_volatility_ann", "risky_sharpe_ann", "risky_max_weight",
+               "risky_effective_n", "risky_sum_weights", "cash_weight", "cash_return_assumed_ann",
+               "total_expected_return_ann", "total_volatility_ann", "total_sharpe_ann", "sharpe_excess_rate_ann")
+
+
+def sleeve_report(w: pd.Series, mu: pd.Series, cov: pd.DataFrame, cash_weight: float, cash_rate_ann: float,
+                  risk_free_rate: float) -> dict[str, Any]:
+    """Risky-sleeve and total-portfolio figures from one weight vector and the stated assumptions.
+
+    ``w`` sums to 1 over the risky assets; the ``CASH`` row of the stored weights is outside it. Cash is assumed to
+    earn ``cash_rate_ann`` with zero variance and zero covariance with every asset, so the total figures are arithmetic
+    rather than a second estimate: total return = (1 - c) r + c r_cash, total volatility = (1 - c) vol. Both Sharpe
+    ratios subtract the same ``risk_free_rate``, which is why they agree exactly when the cash rate equals it — holding
+    risk-free cash next to a portfolio scales its excess return and its volatility by the same (1 - c) and cannot
+    change its Sharpe. Reporting both makes the sleeve choice visible instead of silently rebasing the numbers."""
+    wv = w.to_numpy(dtype=float)
+    var = float(wv @ cov.to_numpy() @ wv)
+    vol = math.sqrt(max(var, 0.0))
+    ret = float(wv @ mu.to_numpy())
+    k = 1.0 - float(cash_weight)
+    tot_ret = k * ret + float(cash_weight) * float(cash_rate_ann)
+    tot_vol = k * vol
+    return {"risky_expected_return_ann": ret, "risky_volatility_ann": vol,
+            "risky_sharpe_ann": (ret - risk_free_rate) / vol if vol > 0 else None,
+            "risky_max_weight": float(wv.max()), "risky_effective_n": float(1 / (wv ** 2).sum()),
+            "risky_sum_weights": float(wv.sum()),
+            "cash_weight": float(cash_weight), "cash_return_assumed_ann": float(cash_rate_ann),
+            "total_expected_return_ann": tot_ret, "total_volatility_ann": tot_vol,
+            "total_sharpe_ann": (tot_ret - risk_free_rate) / tot_vol if tot_vol > 0 else None,
+            "sharpe_excess_rate_ann": float(risk_free_rate),
+            "sleeve_note": ("risky_* describe the sleeve that sums to 1 inside ``weights``; total_* add the CASH row at "
+                            "the assumed cash rate with zero risk; total_* and risky_* Sharpe agree when that cash rate "
+                            "is the excess rate used here")}
+
+
 def oos(test: pd.DataFrame, weights: dict[str, pd.Series], p: dict[str, Any], cost: CostAssumptions
         ) -> tuple[pd.DataFrame, pd.DataFrame]:
     rows = complete(test)
@@ -248,7 +293,7 @@ def oos(test: pd.DataFrame, weights: dict[str, pd.Series], p: dict[str, Any], co
         W, rc = wealth_paths(R, wv, sim, cost)
         curves[name] = W[0]
         table.append({"portfolio": name, **perf(pd.Series(W[0])), "rebalance_costs": rc["rebalance_costs_mean"],
-                      "turnover_from_equal_weight": float(np.abs(w.to_numpy() - 1 / len(w)).sum())})
+                      "risky_turnover_from_equal_weight": float(np.abs(w.to_numpy() - 1 / len(w)).sum())})
     idx = pd.Index(["start"] + [pd.Timestamp(d).date().isoformat() for d in rows.index], name="session")
     return pd.DataFrame(curves, index=idx), pd.DataFrame(table)
 
@@ -256,11 +301,11 @@ def oos(test: pd.DataFrame, weights: dict[str, pd.Series], p: dict[str, Any], co
 @register(SPEC)
 def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: CostAssumptions) -> EngineResult:
     if p["min_weight"] > p["max_weight"]:
-        raise ValueError("min_weight must not exceed max_weight")
+        raise MethodRefused("min_weight must not exceed max_weight")
     r = panel.returns().iloc[1:]
     n_train = int(len(r) * p["train_fraction"])
     if len(r) - n_train < 20:
-        raise ValueError("need at least 20 test sessions")
+        raise MethodRefused("need at least 20 test sessions")
     train_all, test = r.iloc[:n_train], r.iloc[n_train:]
     train = complete(train_all)
     mu, cov = estimate(train, p)
@@ -281,12 +326,8 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: CostAss
     weights = dict(base)
     if w is not None:
         wv = w.to_numpy()
-        vol = math.sqrt(max(float(wv @ cov.to_numpy() @ wv), 0.0))
-        ret = float(wv @ mu.to_numpy())
-        summary.update(expected_return_ann=ret, volatility_ann=vol,
-                       sharpe_ann=(ret - p["risk_free_rate"]) / vol if vol > 0 else None, max_weight_used=float(wv.max()),
-                       turnover_from_equal_weight=float(np.abs(wv - 1 / len(wv)).sum()),
-                       effective_n=float(1 / (wv ** 2).sum()))
+        summary.update(sleeve_report(w, mu, cov, p["cash_weight"], cost.cash_rate_annual, p["risk_free_rate"]),
+                       risky_turnover_from_equal_weight=float(np.abs(wv - 1 / len(wv)).sum()))
         weights = {"selected": w, **base}
     wt = pd.DataFrame({k: v.reindex(mu.index) * (1 - p["cash_weight"]) for k, v in weights.items()})
     wt.loc["CASH"] = p["cash_weight"]
@@ -301,4 +342,5 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: CostAss
     return EngineResult({k: (float(v) if isinstance(v, np.floating) else v) for k, v in summary.items()}, artifacts)
 
 
-__all__ = ["SPEC", "run", "estimate", "optimise", "frontier", "baselines", "attainable_return_range"]
+__all__ = ["SPEC", "run", "estimate", "optimise", "frontier", "baselines", "attainable_return_range",
+           "sleeve_report"]

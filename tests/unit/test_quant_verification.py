@@ -111,8 +111,12 @@ def test_max_sharpe_end_to_end_weights_and_summary_sharpe_are_consistent():
     cov = res.artifacts["covariance_ann"].reindex(index=risky.index, columns=risky.index).to_numpy()
     w = risky.to_numpy() / 0.9
     assert w.sum() == pytest.approx(1.0, abs=1e-9)
-    assert res.summary["sharpe_ann"] == pytest.approx((w @ mu - 0.0) / math.sqrt(w @ cov @ w), rel=1e-9)
-    assert res.summary["expected_return_ann"] == pytest.approx(w @ mu, rel=1e-9)
+    assert res.summary["risky_sharpe_ann"] == pytest.approx((w @ mu - 0.0) / math.sqrt(w @ cov @ w), rel=1e-9)
+    assert res.summary["risky_expected_return_ann"] == pytest.approx(w @ mu, rel=1e-9)
+    # the total figures are the same weights with the 10% cash sleeve added at the assumed 0% cash rate
+    assert res.summary["total_expected_return_ann"] == pytest.approx(0.9 * (w @ mu), rel=1e-9)
+    assert res.summary["total_volatility_ann"] == pytest.approx(0.9 * math.sqrt(w @ cov @ w), rel=1e-9)
+    assert res.summary["total_sharpe_ann"] == pytest.approx(res.summary["risky_sharpe_ann"], rel=1e-9)
 
 
 # ================================================================================================== 2. momentum
