@@ -88,6 +88,8 @@ needs a new stamp.
 | 4aa9324 | same reviewer, targeted re-review (appended to REVIEW_1.md) | **ACCEPT.** 11 mutants all killed (`mutate2.py`), including M3 (+1-row leak), M7, M10 and M11. All xfails fail on AssertionError. Residual Low: MP mode not in L1; the S4 pin depends on the NumPy stream | Residuals recorded in ACCEPTANCE.md; not blocking |
 
 ## Log (newest first)
+- 2026-10-28 lead: owner decided T-005 D-1 (refusal for `s <= 0` or gross exposure > 10) and D-2 (relabel, option a);
+  T-005 set READY, not started. D-3 open.
 - 2026-10-28 01:00 lead: re-review ACCEPT; assessment, acceptance map and T-005 (PROPOSED) written; status REVIEW.
 - 2026-10-28 00:51 lead: committed verifier round 2 as `4aa9324`; clean selection PASS (115 passed, 9 xfailed).
 - 2026-10-28 00:45 lead: REVIEW_1 received (ACCEPT WITH CHANGES); verifier round 2 requested.
@@ -95,8 +97,8 @@ needs a new stamp.
 - 2026-10-28 00:35 lead: pre-registration written; worktree created from `a699c53`.
 
 ## Next action
-Owner decides on T-005's decisions D-1 (the sign and leverage bound), D-2 (relabel or reimplement the anchored form)
-and D-3 (a separate study-window task for F-4).
+T-005 is READY (D-1 and D-2 decided 2026-10-28) and waits for the owner's word to start. D-3 (a separate study-window
+task for F-4) is still open.
 
 Independently, the owner may approve integrating `task/T-004` (test file and task records only, engine unchanged)
 into `claude/egx-quant-lab-build-xrej1s`. That integration is not acceptance of EPO.

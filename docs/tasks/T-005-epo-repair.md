@@ -1,6 +1,6 @@
 # T-005 — EPO repair: sign and leverage of the budget normalisation, anchored-form labelling (T-004 findings)
 
-Status: PROPOSED (prepared by T-004 as a file only; not started; needs the owner's go-ahead and the decisions below)
+Status: READY (opened by the owner 2026-10-28; not started: no worktree, no writer; D-1 and D-2 decided, D-3 open)
 Writer: none
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-005   Branch: task/T-005   Base: the integration commit current when it starts
 Resources: test-home
@@ -48,10 +48,19 @@ Out of scope: F-4 (the upstream window leak is in `study.py`; separate task, own
 - [ ] `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts\verify.ps1 -Task T-005 -CommandLine "python -m pytest tests/unit/test_quant_epo.py tests/unit/test_quant_epo_independent.py tests/unit/test_quant_covariance.py tests/unit/test_quant_frontier.py tests/unit/test_quant_study.py tests/unit/test_api_quant.py -rxX"` PASS on the final commit.
 - [ ] Separate read-only review of the final code-changing commit by a different model.
 
-## Owner decisions needed
-- D-1: the leverage/sign bound (proposal above).
-- D-2: relabel (a) or reimplement (b) the anchored form.
-- D-3: whether to open the F-4 study-window task.
+## Owner decisions
+- 2026-10-28 (Claude Code session that ran T-004): "D-2: relabel the anchored form as an AQR-lab construction
+  (option a). Accept the proposed sign/leverage refusal for D-1 (gross exposure <= 10). Open T-005 but do not start
+  it yet."
+  - D-1 as specified: when the budget-normalised weights would need non-positive implied risk aversion
+    (`s <= 0`), or gross exposure `sum|w| > 10` before any long-only or cap projection, return no weights, with
+    status DEGENERATE and a reason. This applies to the simple form and to the anchored form (gamma must be > 0).
+  - D-2 as specified: option (a), relabel only. The construction and its results do not change. The title, summary,
+    docstring L26 and the limitations say "anchor plus budget-normalised tilt (an AQR-lab construction, not the
+    Pedersen-Babu-Levine anchored EPO)". The A1/A2 strict xfails stay xfail with their reason updated.
+- Open: D-3, whether to open a separate `study.py` task for F-4.
 
 ## Next action
-Owner: answer D-1 and D-2, then assign a writer and create the worktree from the current integration commit.
+Owner: say when to start. Then the lead creates the `task/T-005` worktree from the integration commit current at that
+time (`claude/egx-quant-lab-build-xrej1s`, which does not yet contain T-004's tests unless `task/T-004` has been
+integrated first), names the writer, and writes the failing regression tests for D-1 first.
