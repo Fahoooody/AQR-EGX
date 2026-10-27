@@ -131,6 +131,8 @@ This file.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-10-27 20:22 | **PASS, 151 passed**, 1 warning (456 s); final regression selection | HEAD `e992061a`, 0 changed paths; hawkes bc06ffd8; independent tests e4056589; egxlab and ROOT from T-002 | both Hawkes files + test_quant_core, test_api_quant, test_quant_study, test_quant_verification | `runs\20261027T202226639Z_7d11a7_e992061a\stamp.json` |
+| 2026-10-27 20:14 | INVALID_STATE_CHANGED (proves nothing; 151 passed) | HEAD e7e3ce8 | same selection | `runs\20261027T201419390Z_520f6e_e7e3ce83\stamp.json`. Cause: the lead edited this tracked file during the run. Correction: commit the bookkeeping (e992061), then rerun the selection on a clean tree (row above). |
 | 2026-10-27 20:12 | FAIL (expected): 34 failed, 6 passed | pre-repair `hawkes.py` 57c9c6e9 in clone `outputs\tasks\T-002\prerepair_clone\repo` at S, detached; independent file e4056589 | `-ExpectBranch DETACHED -CommandLine "python -m pytest tests/unit/test_quant_hawkes_independent.py"` | `runs\20261027T201249064Z_0fb756_c2a4087f\stamp.json` |
 | 2026-10-27 20:09 | PASS, 40 passed (208.7 s) | e933f90 + independent file e4056589 (= e7e3ce8 content); hawkes bc06ffd8; egxlab from T-002 `src` | `python -m pytest tests/unit/test_quant_hawkes_independent.py` | `runs\20261027T200902249Z_a376f3_e933f906\stamp.json` |
 | 2026-10-27 20:08 | PASS, 4 passed | same; subset `-k` (wiring, calibrated, bookkeeping, s3) with `-s` | (subset) | `runs\20261027T200813198Z_aae598_e933f906\stamp.json` |
