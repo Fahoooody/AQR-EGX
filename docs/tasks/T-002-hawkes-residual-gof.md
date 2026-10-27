@@ -1,6 +1,6 @@
 # T-002 — Independent verification of the delivered Hawkes residual-calibration repair
 
-Status: ACCEPTED by the owner as verified within the stated bounds (2026-10-27 23:32 Cairo). Four Low engine findings (F-1..F-4) proposed for a separate repair task, not yet opened. Not integrated. Delivery: `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-002\DELIVERY.md`.
+Status: ACCEPTED by the owner as verified within the stated bounds (2026-10-27 23:32 Cairo). Four Low engine findings (F-1..F-4) handed to T-003 (PROPOSED, not started). Not integrated. Delivery: `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-002\DELIVERY.md`.
 Writer: Claude Code (desktop app, Code tab). Lead: Opus 5.5 (`claude-opus-5-5`), writes this file. Test author: Sonnet subagent, writes only `tests/unit/test_quant_hawkes_independent.py`. Never both at once. Engine code is read only.
 Verifier: Claude Code (Opus 5.5 lead + Sonnet 5.5 verifier subagent); separate Sonnet 5.5 reviewer subagent, read only. None of them is the Qoder continuation. Qoder's own tests and its subagent review are not independent acceptance.
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-002   Branch: task/T-002   Base: the T-001 setup commit S built from capture 2 (full SHA recorded in T-001's Log)
@@ -127,9 +127,11 @@ collection error alone does not count.
 - 2026-10-27 23:32 Cairo: "I accept T-002 as verified within the stated bounds. Record my acceptance in the task file."
   Accepted state: commit `e7f2a17` (independent tests e4056589, hawkes bc06ffd8 unchanged), the bounds and findings in
   Review and `DELIVERY.md`. The acceptance does not open the F-1..F-4 repair task or authorise integration or a push.
+- 2026-10-27 23:40 Cairo: "Open a Hawkes-only engine repair task for F-1 to F-4 (task file only, not started)."
+  Opened as `docs/tasks/T-003-hawkes-gof-input-and-labels.md` (PROPOSED, no worktree).
 
 ## Bookkeeping-only paths
-This file.
+This file, and `docs/tasks/T-003-hawkes-gof-input-and-labels.md`: its creation only, per the 23:40 owner decision.
 
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
@@ -157,6 +159,7 @@ This file.
 | e7e3ce8 (independent tests e4056589) | same reviewer, targeted re-review; `verification\REVIEW_2.md` | #5 and #6 closed; no new defect. Low notes: alpha not checked in the wiring test; seed design and RNG stream pinned; no new value-level pre-repair evidence; weak S3 power | accepted as notes, not changed |
 
 ## Log (newest first)
+- 2026-10-27 23:40 Cairo, Claude Code (Opus 5.5 lead): opened T-003 for F-1..F-4 as a task file only. Bookkeeping only.
 - 2026-10-27 23:32 Cairo, Claude Code (Opus 5.5 lead): recorded the owner's acceptance (Owner decisions). Bookkeeping only.
 - 2026-10-27 Claude Code (Opus 5.5 lead): verified within stated bounds.
   - Haiku subagents: evidence inventory and references (`verification\T002_scout_inventory.md`, `T002_references.md`).
@@ -169,6 +172,6 @@ This file.
   - Pre-repair source located (rev3 preservation tar member, SHA-256 verified).
 
 ## Next action
-Owner: decide whether to open a Hawkes-only engine repair task for F-1..F-4 (see Review), and when to integrate
-`task/T-002` (tests and this file only) into the main checkout's branch. Separate and outstanding: the full repository
+Owner: decide when to integrate `task/T-002` (the independent tests, this file and the T-003 task file) into the main
+checkout's branch. F-1..F-4 are tracked in T-003. Separate and outstanding: the full repository
 suite run and the independent `epo` review.
