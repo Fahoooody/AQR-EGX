@@ -97,6 +97,15 @@ Out of scope:
   - "Any necessary change to independent tests must be explained and separately reviewed; do not weaken their numerical
     expectations."
   - "integrate locally only when permitted by the recorded approval rules … Do not push."
+- 2026-10-28 00:47 Cairo (same session): "I name Claude Code (this session) as integrator for T-002 and T-003. Integrate
+  task/T-003 locally into claude/egx-quant-lab-build-xrej1s, run the post-integration check in a detached worktree, do
+  not push."
+  Procedure:
+  1. Merge the main branch (`ab3ec569`) into `task/T-003`; the only extra path is T-001's own task file.
+  2. Fast-forward `claude/egx-quant-lab-build-xrej1s` to that merge.
+  3. Run the six-file selection in `AQR-EGX-wt\T-003-check`, detached at the integrated commit, with `-ExpectBranch DETACHED`.
+  
+  No push. No worktree is removed without the owner's agreement.
 
 ## Implementation decisions (lead, 2026-10-27; routine, within the owner's decisions)
 - D-a, F-1: a single validator applies to `fit`, `compensator`, `transformed_residuals`, `residual_ks` and
