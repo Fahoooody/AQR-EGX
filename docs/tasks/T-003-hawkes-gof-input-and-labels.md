@@ -1,6 +1,6 @@
 # T-003 — Hawkes residual-GOF repair: input order and labelling (T-002 findings F-1 to F-4)
 
-Status: REVIEW: repaired, checked and independently reviewed (no blocking, high or medium findings). Awaiting the owner's integration; the owner has not named an integrator. Assessment: `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-003\ASSESSMENT.md`.
+Status: DONE: repaired, independently reviewed (no blocking, high or medium findings; review recorded below), integrated locally into `claude/egx-quant-lab-build-xrej1s` at `e5e6d68` (2026-10-28), post-integration check PASS. Not pushed. Assessment: `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-003\ASSESSMENT.md`.
 Writer: Claude Code / Opus 5.5 lead (this file only), since 2026-10-27 23:41 Cairo. Code and tests: a Sonnet implementer subagent (`egx-implementer`). Lead and implementer never write at the same time. Reviewer: a separate Sonnet subagent (`egx-code-reviewer`), read only, author of nothing it reviews.
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-003   Branch: task/T-003   Base: `78918b6207637a7004fa765d28b78c24025dea88` (`task/T-002` tip; T-002 is not integrated)
 Base check (2026-10-27): S `c2a4087f` is an ancestor of both the base and the main checkout's `ab3ec569`. The base is not in main. The base adds only the T-002 independent tests and the T-002/T-003 task files to S. No `task/T-003` branch or worktree existed before. T-002 and the main checkout were both clean. Blobs at the base:
@@ -131,6 +131,7 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-10-27 21:53 | **PASS, 199 passed, 1 warning; post-integration** | integrated commit `e5e6d68` in the detached `AQR-EGX-wt\T-003-check`, 0 changed paths; egxlab from that worktree | `-ExpectBranch DETACHED -CommandLine "python -m pytest` + the six-file selection `"` | `runs\20261027T215306808Z_2af944_e5e6d681\stamp.json` |
 | 2026-10-27 | **PASS, 199 passed, 1 warning**, final; clean tree | HEAD `29f8764` (reviewed commit), 0 changed paths; egxlab from T-003 | six-file selection (both Hawkes files, test_quant_core, test_api_quant, test_quant_study, test_quant_verification) | `runs\20261027T213324659Z_e610ac_29f87645\stamp.json` |
 | 2026-10-27 21:22 | PASS, 199 passed, 1 warning | e1abd7e + dirty = 29f8764 content | six-file selection | `runs\20261027T212208796Z_1e92cc_e1abd7e6\stamp.json` |
 | 2026-10-27 21:16 | PASS, 40 passed | same | `python -m pytest tests/unit/test_quant_hawkes_independent.py` | `runs\20261027T211621991Z_75bba0_e1abd7e6\stamp.json` |
@@ -156,6 +157,13 @@ This file. Every other change needs a new stamp.
 | 29f8764 (hawkes `2656c082`, test_quant_hawkes `d8116c3d`) | same reviewer, targeted re-review; `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-003\REVIEW_2.md` | F-4 now accurately bounds the claim; no overclaim, no concealed defect. GAP-1/2 and the other corrections are correct and tested. T-002 behaviour unchanged. Low: public `loglik` now raises instead of returning −inf for horizon ≤ last event (intended, invalid input only); a non-numeric horizon raises TypeError rather than MethodRefused (no run path reaches it); optional wording "with limited power". Failed attempts explained. **No blocking/high findings.** | Accepted as recorded Low notes; not changed. |
 
 ## Log (newest first)
+- 2026-10-28 00:55 Cairo, Claude Code (Opus 5.5, integrator named by the owner): integrated.
+  - Merged main `ab3ec569` into `task/T-003` (`e5e6d68`; the only path brought in was T-001's task file).
+  - Fast-forwarded `claude/egx-quant-lab-build-xrej1s` from `ab3ec569` to `e5e6d68`. The main checkout was clean before
+    and after. Changed paths vs `ab3ec569`: `hawkes.py`, `test_quant_hawkes.py`, `test_quant_hawkes_independent.py` and
+    the T-002/T-003 task files.
+  - Post-integration check PASS in the detached `AQR-EGX-wt\T-003-check` (Checks).
+  - Not pushed. No worktree removed.
 - 2026-10-28 Claude Code (Opus 5.5 lead): final assessment `ASSESSMENT.md`. Hawkes residual GOF technically accepted within the stated bounds. Not integrated: AGENTS.md requires the owner to integrate or name the integrator in this file, and no one is named. Not pushed.
 - 2026-10-27 Claude Code: review corrections 29f8764 (implementer), targeted re-review clean.
 - 2026-10-27 Claude Code: repair e1abd7e (Sonnet implementer; red then green); REVIEW_1.
@@ -166,6 +174,6 @@ This file. Every other change needs a new stamp.
   so that it is integrated with T-002. No worktree, no writer.
 
 ## Next action
-Owner: integrate `task/T-003` (it contains `task/T-002`) into the main checkout's branch, or name the worker who does
-in this file. Then run the six-file selection in a detached check worktree of the integrated commit, with
-`-ExpectBranch DETACHED` (AGENTS.md, Review and integration). Not part of T-003: the full repository suite and the `epo` review.
+Owner: decide whether the worktrees `AQR-EGX-wt\T-002`, `AQR-EGX-wt\T-003` and `AQR-EGX-wt\T-003-check` may be removed
+with `git worktree remove`; the branches stay. Pushing needs the owner's approval for that push (D5). Not part of T-003,
+and outstanding: the full repository suite run and the independent `epo` review.
