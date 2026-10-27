@@ -1,0 +1,544 @@
+"""T-004: independent verification of the EPO engine (``egxlab.quant.epo``).
+
+Sources and reference
+---------------------
+* Pedersen, Babu & Levine (2021), "Enhanced Portfolio Optimization", Financial Analysts Journal 77(2),
+  DOI 10.1080/0015198X.2020.1854543. The paper PDF was not machine-readable to the tools; the formulas below are
+  taken from the CRAN ``epo`` R implementation and agree with the CFA abstract (see
+  ``outputs/tasks/T-004/research/EPO_SOURCES.md`` and ``PREREGISTRATION.md`` s.2-s.4, written BEFORE these tests).
+  Reference (one shrinkage parameter w, ``V = diag(Sigma)``):
+      Sigma_w = (1 - w) Sigma + w V                     (= D[(1-w) R + w I]D)
+      simple:   x = Sigma_w^-1 s / lambda, lambda > 0, optionally normalised by sum(x)
+      anchored: x = Sigma_w^-1 [(1-w) gamma s + w V a],  gamma = sqrt(a' Sigma_w a) / sqrt(s' Sigma_w^-1 s) > 0
+  so w = 0 gives the mean-variance direction and w = 1 gives exactly the anchor a.
+* Economic invariant (independent of any source): a budget-constrained mean-variance investor with risk aversion
+  g > 0 solves  max mu'w - (g/2) w'Sigma w  s.t. 1'w = 1,  i.e.
+      w = w_gmv + (1/g) (Sigma^-1 mu - (1' Sigma^-1 mu) w_gmv).
+  The normalised tangency Sigma^-1 mu / (1' Sigma^-1 mu) is this solution with g = 1' Sigma^-1 mu and is a
+  positive-risk-aversion solution ONLY when 1' Sigma^-1 mu > 0.
+
+Conventions
+-----------
+* Every expected answer is hand algebra (derivations in the docstrings) or the numpy reference implementations in this
+  file (``ref_*``). No expected value is read from egxlab output. Where a test pins what the engine currently does
+  (``*_engine_pins_*``), the pin is the engine's observed value and says so; it exists so a defect is reproduced
+  positively and so a repair shows up as a deliberate change.
+* The engine's ``omega`` is the reference's ``w``; its ``phi`` has no reference counterpart (it cancels under budget
+  normalisation, tested in H5).
+* Weights are invariant to ``mu -> k mu``, ``Sigma -> c Sigma`` (k, c > 0): the annualisation factor cannot move them.
+* Tolerances: closed forms on matrices with condition number < 1e3 lose at most ~1e-13, so 1e-12 absolute; the
+  PyPortfolioOpt 1.6.0 comparison (R1) goes through cvxpy's interior-point solver, so 1e-5 on weights. Stochastic checks
+  use ``numpy.random.default_rng(20261028 + i)``; they are counts, reported in the assertion message, not p-values.
+* Defects the pre-registration predicted (S1, S2, S3, A1, A2) are written as the CORRECT behaviour with
+  ``xfail(strict=True)`` plus a companion plain test pinning the engine's current output. ``_cap_and_redistribute`` is a
+  non-public helper imported on purpose for C1/C2.
+"""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from egxlab.quant import epo as EP
+from egxlab.quant import study as S
+from egxlab.quant.costs import CostAssumptions
+from egxlab.quant.experiments import QuantHome
+from egxlab.quant.panel import ResearchPanel, synthetic_panel
+from egxlab.quant.workbench import MethodRefused, run_experiment, validate_params
+
+SIG = np.array([[0.04, 0.006], [0.006, 0.09]])
+MU2 = np.array([0.08, 0.10])
+
+
+def _p(**kw):
+    return validate_params(EP.SPEC, kw)
+
+
+# ------------------------------------------------------------------------------ reference implementations (numpy)
+def ref_sigma_w(sigma: np.ndarray, w: float) -> np.ndarray:
+    """CRAN epo: Sigma_w = (1-w) Sigma + w diag(Sigma)."""
+    return (1.0 - w) * sigma + w * np.diag(np.diag(sigma))
+
+
+def ref_simple(mu: np.ndarray, sigma: np.ndarray, w: float) -> np.ndarray:
+    x = np.linalg.solve(ref_sigma_w(sigma, w), mu)
+    return x / x.sum()
+
+
+def ref_anchored(s: np.ndarray, sigma: np.ndarray, a: np.ndarray, w: float) -> np.ndarray:
+    """CRAN epo anchored direction x (NOT normalised): Sigma_w^-1 [(1-w) gamma s + w V a]."""
+    sw = ref_sigma_w(sigma, w)
+    gamma = math.sqrt(a @ sw @ a) / math.sqrt(s @ np.linalg.solve(sw, s))
+    v = np.diag(np.diag(sigma))
+    return np.linalg.solve(sw, (1.0 - w) * gamma * s + w * (v @ a))
+
+
+def rand_spd(rng: np.random.Generator, n: int) -> np.ndarray:
+    a = rng.normal(size=(n, n))
+    return a @ a.T / n + 0.05 * np.eye(n)
+
+
+def _obs(label: str, value: object) -> None:
+    """Printed (visible with -s and in the verify.ps1 raw log) so the verifier log can quote observed engine values."""
+    print(f"OBS {label}: {value}")
+
+
+def _risky(res: object) -> pd.Series:
+    return res.artifacts["weights"]["epo"].drop("CASH")
+
+
+# =========================================================================================================== H1-H6
+def test_H1_hand_algebra_omega0():
+    """Sigma^-1 mu is proportional to [0.09*0.08 - 0.006*0.10, -0.006*0.08 + 0.04*0.10] = [0.0066, 0.00352], sum 0.01012,
+    so w = [15/23, 8/23]."""
+    w, d = EP.epo_weights(MU2, SIG, phi=0.0, omega=0.0)
+    assert d["status"] == "OPTIMAL"
+    assert np.abs(w - np.array([15 / 23, 8 / 23])).max() <= 1e-12
+    assert np.abs(w - ref_simple(MU2, SIG, 0.0)).max() <= 1e-12
+
+
+def test_H2_hand_algebra_omega1():
+    """omega = 1: V^-1 mu = [0.08/0.04, 0.10/0.09] = [2, 10/9] -> proportional to [18, 10] -> [9/14, 5/14]."""
+    w, d = EP.epo_weights(MU2, SIG, phi=0.0, omega=1.0)
+    assert d["status"] == "OPTIMAL"
+    assert np.abs(w - np.array([9 / 14, 5 / 14])).max() <= 1e-12
+
+
+def test_H3_hand_algebra_omega_half():
+    """omega = 0.5: off-diagonal 0.003, numerators [0.09*0.08 - 0.003*0.10, -0.003*0.08 + 0.04*0.10] = [0.0069, 0.00376]
+    (the determinant cancels), sum 0.01066."""
+    w, d = EP.epo_weights(MU2, SIG, phi=0.0, omega=0.5)
+    assert d["status"] == "OPTIMAL"
+    assert np.abs(w - np.array([0.0069, 0.00376]) / 0.01066).max() <= 1e-12
+
+
+def test_H4_shrinkage_identity_matches_correlation_form():
+    """(1-o) S + o diag(S) == D[(1-o) R + o I]D with D = diag(sqrt(diag S)), R the correlation matrix."""
+    rng = np.random.default_rng(20261028)
+    for _ in range(25):
+        s = rand_spd(rng, 5) * rng.uniform(0.5, 4.0, 5)[:, None] * rng.uniform(0.5, 4.0, 5)[None, :]
+        s = 0.5 * (s + s.T) + 5 * np.eye(5)
+        d = np.sqrt(np.diag(s))
+        r = s / np.outer(d, d)
+        for o in (0.0, 0.2, 0.5, 0.9, 1.0):
+            _, cov_s = EP.shrink(np.zeros(5), s, 0.0, o)
+            other = np.diag(d) @ ((1 - o) * r + o * np.eye(5)) @ np.diag(d)
+            assert np.abs(cov_s - other).max() <= 1e-14 * np.abs(s).max()
+
+
+def test_H5_phi_cancels_and_phi1_is_degenerate():
+    base, _ = EP.epo_weights(MU2, SIG, phi=0.0, omega=0.4)
+    for phi in (0.3, 0.9):
+        w, _ = EP.epo_weights(MU2, SIG, phi=phi, omega=0.4)
+        assert np.abs(w - base).max() <= 1e-12
+    w1, d1 = EP.epo_weights(MU2, SIG, phi=1.0, omega=0.4)
+    assert w1 is None and d1["status"] == "DEGENERATE"
+
+
+def test_H6_scale_invariance():
+    ref = ref_simple(MU2, SIG, 0.5)
+    for k, c in ((252.0, 252.0), (252.0, 7.3), (1e-3, 40.0)):
+        w, d = EP.epo_weights(MU2 * k, SIG * c, phi=0.0, omega=0.5)
+        assert d["status"] == "OPTIMAL" and np.abs(w - ref).max() <= 1e-12
+
+
+# =========================================================================================================== S1-S4
+S1_MU = np.array([-0.10, -0.20])
+S2_MU = np.array([0.05, -0.10])
+EYE04 = 0.04 * np.eye(2)
+
+
+@pytest.mark.xfail(strict=True, reason="T-004 F-1: all-negative means: normalised tangency has g = 1'Sigma^-1 mu < 0 "
+                                       "(negative risk aversion) but the engine returns OPTIMAL weights favouring the lower-mean asset")
+def test_S1_negative_means_must_not_favour_the_lower_mean_asset():
+    """Sigma = 0.04 I, mu = [-0.10, -0.20]. With g > 0, w = w_gmv + (1/g)(Sigma^-1 mu - s w_gmv) with w_gmv = [.5,.5]
+    and Sigma^-1 mu = [-2.5, -5]: the higher-mean asset (index 0) gets >= 0.5 for every g > 0. The engine must either
+    refuse or give w[0] >= 0.5."""
+    for long_only in (False, True):
+        w, d = EP.epo_weights(S1_MU, EYE04, phi=0.0, omega=0.0, long_only=long_only)
+        assert d["status"] != "OPTIMAL" or w[0] >= 0.5 - 1e-12, (long_only, w, d["status"])
+
+
+def test_S1_engine_pins_one_third_two_thirds_optimal():
+    """Observed (pin of the defect): tilt = [-2.5, -5], sum -7.5, w = [1/3, 2/3], status OPTIMAL, both long_only."""
+    for long_only in (False, True):
+        w, d = EP.epo_weights(S1_MU, EYE04, phi=0.0, omega=0.0, long_only=long_only)
+        _obs(f"S1 long_only={long_only}", (w.tolist(), d["status"]))
+        assert d["status"] == "OPTIMAL"
+        assert np.abs(w - np.array([1 / 3, 2 / 3])).max() <= 1e-12
+        assert d["tilt_sum"] == pytest.approx(-7.5, abs=1e-12)
+
+
+@pytest.mark.xfail(strict=True, reason="T-004 F-1: mixed means with 1'Sigma^-1 mu < 0: engine returns [-1, 2] / [0, 1], "
+                                       "i.e. nothing (or a short) in the only positive-mean asset")
+def test_S2_mixed_means_negative_budget_must_favour_the_higher_mean_asset():
+    """Sigma = 0.04 I, mu = [0.05, -0.10]: Sigma^-1 mu = [1.25, -2.5], sum -1.25 < 0. For any g > 0 asset 0 (higher
+    mean) must get > 0.5 (w_gmv = [.5,.5], tilt direction [1.25, -2.5] - (-1.25)[.5,.5] = [1.875, -1.875]/g)."""
+    for long_only in (False, True):
+        w, d = EP.epo_weights(S2_MU, EYE04, phi=0.0, omega=0.0, long_only=long_only)
+        assert d["status"] != "OPTIMAL" or w[0] > 0.5, (long_only, w)
+
+
+def test_S2_engine_pins_minus1_plus2_and_zero_one():
+    """w = Sigma^-1 mu / sum = [1.25, -2.5]/(-1.25) = [-1, 2]; long_only clip -> [0, 2] -> [0, 1]. Status OPTIMAL."""
+    w, d = EP.epo_weights(S2_MU, EYE04, phi=0.0, omega=0.0, long_only=False)
+    _obs("S2 long_only=False", (w.tolist(), d["status"]))
+    assert d["status"] == "OPTIMAL" and np.abs(w - np.array([-1.0, 2.0])).max() <= 1e-12
+    w2, d2 = EP.epo_weights(S2_MU, EYE04, phi=0.0, omega=0.0, long_only=True)
+    _obs("S2 long_only=True", (w2.tolist(), d2["status"]))
+    assert d2["status"] == "OPTIMAL" and np.abs(w2 - np.array([0.0, 1.0])).max() <= 1e-12
+
+
+def _negative_budget_panel(seed: int = 41) -> ResearchPanel:
+    """Two assets whose training sample means are exactly +0.00020/day and -0.00090/day, vol ~1%/day, so the training
+    window has 1' Sigma^-1 mu < 0 (checked in the test with plain numpy)."""
+    base = synthetic_panel(seed=1, n_assets=2, n_sessions=500)
+    rng = np.random.default_rng(seed)
+    z = rng.normal(0.0, 0.01, (499, 2))
+    r = np.array([0.0002, -0.0009]) + (z - z.mean(axis=0))
+    # the first 299 rows are the training rows; make THEIR mean exact
+    z_tr = z[:299] - z[:299].mean(axis=0)
+    r[:299] = np.array([0.0002, -0.0009]) + z_tr
+    prices = np.vstack([np.full(2, 100.0), 100.0 * np.cumprod(1.0 + r, axis=0)])
+    close = pd.DataFrame(prices, index=base.close.index, columns=base.close.columns)
+    return ResearchPanel("SYNTHETIC", close, base.withheld, base.volume)
+
+
+def _train_stats(panel: ResearchPanel, frac: float = 0.6) -> tuple[np.ndarray, np.ndarray]:
+    r = panel.returns().iloc[1:]
+    train = r.iloc[:int(len(r) * frac)].dropna()
+    return train.mean().to_numpy() * 252.0, np.cov(train.to_numpy(), rowvar=False, ddof=1) * 252.0
+
+
+def test_S2_default_run_pins_all_weight_on_the_negative_mean_asset():
+    """Full ``run`` with the DEFAULT params (long_only=True, omega=0.5) on a panel whose training window has
+    1'Sigma_s^-1 mu_s < 0. Expected value: my numpy evaluation of the engine's own formula (normalise, clip, renormalise)."""
+    panel = _negative_budget_panel()
+    mu, cov = _train_stats(panel)
+    sig_s = ref_sigma_w(cov, 0.5)
+    tilt = np.linalg.solve(sig_s, mu)
+    assert tilt.sum() < 0 and mu[0] > 0 > mu[1]                    # the premise: negative budget, asset 0 better
+    raw = tilt / tilt.sum()
+    clipped = np.clip(raw, 0, None)
+    expected = clipped / clipped.sum()
+    res = EP.run(panel, _p(), 0, CostAssumptions())
+    w = _risky(res).to_numpy()
+    _obs("S2 run default params: train mu_ann, raw weights, final weights, status",
+         (mu.tolist(), raw.tolist(), w.tolist(), res.summary["status"]))
+    assert res.summary["status"] == "OPTIMAL"
+    assert np.abs(w - expected).max() <= 1e-9
+    # observed defect: the entire risky sleeve is in the asset with the NEGATIVE mean
+    assert w[1] > 0.99 and w[0] < 0.01, (w, raw)
+
+
+@pytest.mark.xfail(strict=True, reason="T-004 F-1: default run (long_only=True) on a negative-budget training window "
+                                       "puts ~100% of the sleeve in the negative-mean asset")
+def test_S2_default_run_must_not_concentrate_in_the_negative_mean_asset():
+    panel = _negative_budget_panel()
+    mu, cov = _train_stats(panel)
+    assert np.linalg.solve(ref_sigma_w(cov, 0.5), mu).sum() < 0
+    res = EP.run(panel, _p(), 0, CostAssumptions())
+    w = _risky(res).to_numpy()
+    assert res.summary["status"] != "OPTIMAL" or w[0] >= 0.5, w
+
+
+A_EW = np.array([0.5, 0.5])
+
+
+@pytest.mark.xfail(strict=True, reason="T-004 F-2: anchored form with 1'Sigma^-1 mu < 0 gives gamma < 0 (reference gamma "
+                                       "is always > 0) and tilts against the signal")
+def test_S3_anchored_negative_budget_needs_positive_gamma_and_signal_aligned_tilt():
+    """S2 inputs, EW anchor, anchor_cash = 0.5. Reference gamma > 0 always. Engine: gamma = s/budget = -1.25/0.5 = -2.5."""
+    w, d = EP.epo_weights(S2_MU, EYE04, phi=0.0, omega=0.0, anchored=True, anchor_cash=0.5)
+    assert d["status"] != "OPTIMAL" or (d["gamma"] is None or d["gamma"] > 0)
+    assert d["status"] != "OPTIMAL" or w[0] > w[1], w
+
+
+def test_S3_engine_pins_negative_gamma_and_flipped_tilt():
+    """anchor = [.25,.25], tilt [1.25,-2.5], s = -1.25, budget .5: gamma = -2.5; w = [.25,.25] + tilt*(.5/-1.25)
+    = [.25 - .5, .25 + 1.0] = [-0.25, 1.25]; long_only clip -> [0, 1.25]/1.25 = [0, 1]."""
+    w, d = EP.epo_weights(S2_MU, EYE04, phi=0.0, omega=0.0, anchored=True, anchor_cash=0.5)
+    _obs("S3 long_only=False", (w.tolist(), d["gamma"], d["status"]))
+    assert d["status"] == "OPTIMAL" and d["gamma"] == pytest.approx(-2.5, abs=1e-12)
+    assert np.abs(w - np.array([-0.25, 1.25])).max() <= 1e-12
+    w2, d2 = EP.epo_weights(S2_MU, EYE04, phi=0.0, omega=0.0, anchored=True, anchor_cash=0.5, long_only=True)
+    assert d2["status"] == "OPTIMAL" and np.abs(w2 - np.array([0.0, 1.0])).max() <= 1e-12
+
+
+def _s4_counts() -> tuple[int, int, int, list[int]]:
+    n_neg = n_below = n_opt = 0
+    below_ids: list[int] = []
+    for i in range(200):
+        rng = np.random.default_rng(20261028 + i)
+        a = rng.normal(size=(4, 4))
+        sigma = a @ a.T / 4 + 0.01 * np.eye(4)
+        mu = rng.normal(0.0, 0.1, 4)
+        sig_s = ref_sigma_w(sigma, 0.5)
+        if np.linalg.solve(sig_s, mu).sum() >= 0:
+            continue
+        n_neg += 1
+        w, d = EP.epo_weights(mu, sigma, phi=0.0, omega=0.5, long_only=True)
+        if d["status"] != "OPTIMAL":
+            continue
+        n_opt += 1
+        if float(w @ mu) < float(np.full(4, 0.25) @ mu):
+            n_below += 1
+            below_ids.append(i)
+    return n_neg, n_opt, n_below, below_ids
+
+
+# S4 pinned counts (observed on first run; the computation is deterministic): see VERIFIER_LOG.md
+S4_EXPECTED = {"n_negative_budget": 91, "n_optimal": 91, "n_below_equal_weight": 91}
+
+
+def test_S4_counts_of_negative_budget_cases_below_equal_weight_pinned():
+    n_neg, n_opt, n_below, ids = _s4_counts()
+    _obs("S4", (n_neg, n_opt, n_below))
+    msg = f"S4 counts: negative-budget={n_neg}, engine OPTIMAL={n_opt}, raw return below equal weight={n_below}, ids={ids}"
+    assert {"n_negative_budget": n_neg, "n_optimal": n_opt, "n_below_equal_weight": n_below} == S4_EXPECTED, msg
+
+
+@pytest.mark.xfail(strict=True, reason="T-004 F-1: on negative-budget random cases the engine returns OPTIMAL weights whose "
+                                       "raw in-sample return is below equal weight (91/91 observed)")
+def test_S4_negative_budget_optimal_results_must_not_underperform_equal_weight_in_sample():
+    n_neg, n_opt, n_below, ids = _s4_counts()
+    assert n_below == 0, f"S4: {n_below} of {n_opt} OPTIMAL negative-budget cases (of {n_neg}) are below equal weight"
+
+
+# =========================================================================================================== A1-A2
+@pytest.mark.xfail(strict=True, reason="T-004 F-3: anchored form with a fully invested anchor returns the anchor for every "
+                                       "omega; the reference (CRAN epo) gives the MVO direction at omega = 0")
+def test_A1_anchored_full_investment_matches_reference_direction():
+    for omega, expected in ((0.0, [0.652, 0.348]), (0.5, [0.573, 0.427]), (1.0, [0.5, 0.5])):
+        x = ref_anchored(MU2, SIG, A_EW, omega)
+        assert np.abs(x / x.sum() - np.array(expected)).max() < 1e-3        # self-check of the reference vs the pre-registration
+        w, d = EP.epo_weights(MU2, SIG, phi=0.0, omega=omega, anchored=True, anchor_cash=0.0)
+        assert d["status"] == "OPTIMAL"
+        assert np.abs(w - x / x.sum()).max() <= 1e-8, (omega, w, x / x.sum())
+
+
+def test_A1_engine_pins_the_anchor_for_every_omega():
+    for omega in (0.0, 0.5, 1.0):
+        w, d = EP.epo_weights(MU2, SIG, phi=0.0, omega=omega, anchored=True, anchor_cash=0.0)
+        _obs(f"A1 omega={omega}", (w.tolist(), d["gamma"], d["status"]))
+        assert d["status"] == "OPTIMAL" and d["gamma"] is None
+        assert np.abs(w - A_EW).max() <= 1e-12
+
+
+def test_A1_reference_w1_is_exactly_the_anchor_and_w0_is_mvo():
+    """Sanity of my reference implementation (not of the engine)."""
+    assert np.abs(ref_anchored(MU2, SIG, A_EW, 1.0) - A_EW).max() <= 1e-12
+    x0 = ref_anchored(MU2, SIG, A_EW, 0.0)
+    assert np.abs(x0 / x0.sum() - np.array([15 / 23, 8 / 23])).max() <= 1e-12
+
+
+@pytest.mark.xfail(strict=True, reason="T-004 F-3: at omega = 1 the reference anchored portfolio is exactly the anchor; "
+                                       "the engine adds a tilt on top of it")
+def test_A2_anchored_omega1_must_be_exactly_the_anchor():
+    """Reference at w = 1: x = V^-1 (V a) = a = [.25,.25]. The engine's sleeve sums to 1, so the comparable statement is
+    that its weights are the anchor's direction [.5,.5]."""
+    anchor = np.array([0.25, 0.25])
+    assert np.abs(ref_anchored(MU2, SIG, anchor, 1.0) - anchor).max() <= 1e-12
+    w, d = EP.epo_weights(MU2, SIG, phi=0.0, omega=1.0, anchored=True, anchor_cash=0.5)
+    assert d["status"] == "OPTIMAL"
+    assert np.abs(w - anchor / anchor.sum()).max() <= 1e-12, w
+
+
+def test_A2_engine_pins_anchor_plus_tilt():
+    """omega = 1: tilt = V^-1 mu = [2, 10/9], sum 28/9, budget .5 -> w = [.25 + 2*(.5*9/28), .25 + (10/9)*(.5*9/28)]
+    = [.25 + 9/28, .25 + 5/28] = [4/7, 3/7]."""
+    w, d = EP.epo_weights(MU2, SIG, phi=0.0, omega=1.0, anchored=True, anchor_cash=0.5)
+    _obs("A2", (w.tolist(), d["gamma"]))
+    assert np.abs(w - np.array([4 / 7, 3 / 7])).max() <= 1e-12
+    assert d["gamma"] == pytest.approx((28 / 9) / 0.5, abs=1e-12)
+
+
+# =========================================================================================================== R1-R2
+def _r1_cases():
+    out = []
+    for i in range(40):
+        rng = np.random.default_rng(20261028 + 1000 + i)
+        sigma = rand_spd(rng, 4)
+        mu = rng.normal(0.05, 0.15, 4)
+        phi, omega = [(0.0, 0.0), (0.3, 0.5), (0.0, 0.7), (0.5, 0.2)][i % 4]
+        mu_s, sig_s = (1 - phi) * mu, ref_sigma_w(sigma, omega)
+        x = np.linalg.solve(sig_s, mu_s)
+        if x.sum() <= 0 or np.abs(x / x.sum()).max() >= 9.0 or mu_s.max() <= 0:
+            continue
+        out.append((mu, sigma, phi, omega))
+        if len(out) == 6:
+            break
+    return out
+
+
+def test_R1_matches_pyportfolioopt_max_sharpe_unconstrained():
+    from pypfopt import EfficientFrontier
+
+    cases = _r1_cases()
+    assert len(cases) >= 4
+    for mu, sigma, phi, omega in cases:
+        mu_s, sig_s = (1 - phi) * mu, ref_sigma_w(sigma, omega)
+        names = list("ABCD")
+        ef = EfficientFrontier(pd.Series(mu_s, index=names), pd.DataFrame(sig_s, index=names, columns=names),
+                               weight_bounds=(-10, 10))
+        ef.max_sharpe(risk_free_rate=0.0)
+        ppo = np.array([ef.clean_weights(rounding=None)[k] for k in names])
+        w, d = EP.epo_weights(mu, sigma, phi=phi, omega=omega, long_only=False)
+        assert d["status"] == "OPTIMAL"
+        assert np.abs(w - ppo).max() <= 1e-5, (phi, omega, w, ppo)
+
+
+def test_R2_long_only_clipping_differs_from_pyportfolioopt_constrained_optimum():
+    """Documented extension, not a defect: clip-and-renormalise is not the long-only max-Sharpe optimum."""
+    from pypfopt import EfficientFrontier
+
+    found = None
+    for i in range(200):
+        rng = np.random.default_rng(20261028 + 2000 + i)
+        sigma = rand_spd(rng, 4)
+        mu = rng.normal(0.05, 0.15, 4)
+        x = np.linalg.solve(ref_sigma_w(sigma, 0.3), mu)
+        if x.sum() > 0 and (x / x.sum()).min() < -0.15 and mu.max() > 0:
+            found = (mu, sigma)
+            break
+    assert found is not None
+    mu, sigma = found
+    names = list("ABCD")
+    ef = EfficientFrontier(pd.Series(mu, index=names), pd.DataFrame(ref_sigma_w(sigma, 0.3), index=names, columns=names),
+                           weight_bounds=(0, 1))
+    ef.max_sharpe(risk_free_rate=0.0)
+    ppo = np.array([ef.clean_weights(rounding=None)[k] for k in names])
+    w, d = EP.epo_weights(mu, sigma, phi=0.0, omega=0.3, long_only=True)
+    assert d["status"] == "OPTIMAL" and d["constrained_extension"] is True
+    gap = float(np.abs(w - ppo).max())
+    _obs("R2", (w.tolist(), ppo.tolist(), gap))
+    assert gap > 1e-3, f"R2 gap between engine clipped projection and PPO long-only max_sharpe = {gap:.6f}"
+
+
+# =========================================================================================================== C1-C2
+def test_C1_cap_hand_case():
+    """[.7,.2,.1] cap .5: excess .2 spread over [.2,.1] pro rata (2/3, 1/3): [.5, .2+.2*2/3, .1+.2/3] = [.5, 1/3, 1/6]."""
+    got = EP._cap_and_redistribute(np.array([0.7, 0.2, 0.1]), 0.5)
+    assert np.abs(got - np.array([0.5, 1 / 3, 1 / 6])).max() <= 1e-12
+
+
+def test_C2_cap_properties_on_random_feasible_cases():
+    rng = np.random.default_rng(20261028 + 3000)
+    for n, cap in ((4, 0.4), (6, 0.3), (10, 0.15), (5, 0.25)):
+        for _ in range(100):
+            w = rng.dirichlet(np.full(n, 0.4))
+            out = EP._cap_and_redistribute(w, cap)
+            assert abs(out.sum() - 1.0) <= 1e-10 and out.min() >= 0 and out.max() <= cap + 1e-10
+            # names that were never capped keep their mutual ratios (one common pro-rata factor)
+            free = (w < cap) & (out < cap - 1e-9) & (w > 0)
+            if free.sum() >= 2:
+                ratio = out[free] / w[free]
+                assert ratio.max() - ratio.min() <= 1e-9 * ratio.max()
+
+
+# =========================================================================================================== N1-N2
+def test_N1_duplicate_asset_is_undefined_unless_omega_positive():
+    cov = np.array([[0.04, 0.04, 0.01], [0.04, 0.04, 0.01], [0.01, 0.01, 0.09]])
+    mu = np.array([0.10, 0.10, 0.20])
+    w, d = EP.epo_weights(mu, cov, phi=0.0, omega=0.0)
+    assert w is None and d["status"] == "UNDEFINED"
+    w2, d2 = EP.epo_weights(mu, cov, phi=0.0, omega=0.5)
+    assert d2["status"] == "OPTIMAL" and np.isfinite(w2).all() and abs(w2.sum() - 1.0) <= 1e-12
+    ref = ref_simple(mu, cov, 0.5)
+    assert np.abs(w2 - ref).max() <= 1e-10
+
+
+def test_N2_non_finite_inputs_are_refused():
+    for bad in (np.nan, np.inf, -np.inf):
+        with pytest.raises(MethodRefused):
+            EP.epo_weights(np.array([0.1, bad]), SIG, phi=0.0, omega=0.0)
+    with pytest.raises(MethodRefused):
+        EP.epo_weights(MU2, np.array([[0.04, np.nan], [np.nan, 0.09]]), phi=0.0, omega=0.0)
+
+
+# =========================================================================================================== L1-L3
+def test_L1_test_window_returns_do_not_change_weights_or_in_sample_figures():
+    panel = synthetic_panel(seed=5, n_assets=4, n_sessions=500)
+    n_train = int(499 * 0.6)                       # returns rows 1..n_train are training; close rows <= n_train
+    later = panel.close.copy()
+    tail = later.iloc[n_train + 1:]
+    later.iloc[n_train + 1:] = tail.to_numpy() * np.linspace(1.0, 3.0, len(tail))[:, None]
+    other = ResearchPanel("SYNTHETIC", later, panel.withheld, panel.volume)
+    a = EP.run(panel, _p(), 0, CostAssumptions())
+    b = EP.run(other, _p(), 0, CostAssumptions())
+    pd.testing.assert_series_equal(a.artifacts["weights"]["epo"], b.artifacts["weights"]["epo"], check_exact=True)
+    for k in ("in_sample_return_ann", "in_sample_vol_ann", "in_sample_sharpe", "cov_condition_number"):
+        assert a.summary[k] == b.summary[k], k
+    assert a.summary["oos_total_return"] != b.summary["oos_total_return"]
+
+
+def test_L2_upstream_covariance_row_column_permutation_keeps_per_asset_weights():
+    panel = synthetic_panel(seed=6, n_assets=4, n_sessions=450)
+    cols = panel.securities
+    cov = pd.DataFrame(rand_spd(np.random.default_rng(20261028 + 4000), 4) * 0.1, index=cols, columns=cols)
+    perm = [cols[2], cols[0], cols[3], cols[1]]
+    params = _p(long_only=False, omega=0.3)
+    a = EP.run(panel, params, 0, CostAssumptions(), {"upstream": {"covariance_cleaned": cov}})
+    b = EP.run(panel, params, 0, CostAssumptions(), {"upstream": {"covariance_cleaned": cov.loc[perm, perm]}})
+    assert a.summary["covariance_source"] == b.summary["covariance_source"] == "upstream"
+    wa, wb = _risky(a), _risky(b)
+    assert np.abs(wa.to_numpy() - wb.reindex(wa.index).to_numpy()).max() <= 1e-12
+
+
+def test_L3_study_records_what_happens(tmp_path):
+    """The covariance member fits on 90% of the sessions, the EPO member trains on 60% but consumes the covariance
+    through the upstream port. The engine cannot see the upstream window (upstream_window_unknown), so the 90% fit
+    reaches EPO's 'training' covariance although it covers EPO's out-of-sample sessions. Documented leak route."""
+    home = QuantHome(tmp_path / "q")
+    panel = {"kind": "synthetic", "seed": 7, "n_assets": 6, "n_sessions": 500}
+    preset, _ = S.save_preset(
+        home, name="leak route", panel=panel,
+        members=[{"engine": "covariance", "params": {"train_fraction": 0.9}},
+                 {"engine": "epo", "params": {"train_fraction": 0.6, "long_only": False}}],
+        feeds=[{"from": "covariance", "to": "epo", "port": "covariance_cleaned"}])
+    study, _ = S.run_study(home, preset)
+    cov_m = next(m for m in study.members if m["engine"] == "covariance")
+    epo_m = next(m for m in study.members if m["engine"] == "epo")
+    msg = (f"L3: covariance status={cov_m['status']}; epo status={epo_m['status']} error={epo_m.get('error')} "
+           f"source={epo_m.get('summary', {}).get('covariance_source')} "
+           f"window_unknown={epo_m.get('summary', {}).get('upstream_window_unknown')} "
+           f"oos_total_return={epo_m.get('summary', {}).get('oos_total_return')}")
+    _obs("L3", msg)
+    assert cov_m["status"] == "SUCCEEDED", msg
+    # pinned: EPO is NOT refused; it uses the 0.9-window covariance as if it were its own training covariance
+    assert epo_m["status"] == "SUCCEEDED", msg
+    s = epo_m["summary"]
+    assert s["covariance_source"] == "upstream", msg
+    assert s["upstream_window_unknown"] is True, msg
+    assert "oos_total_return" in s and s["oos_total_return"] is not None and math.isfinite(s["oos_total_return"]), msg
+    assert s["n_train_rows"] < int(499 * 0.9), msg          # EPO's own window (0.6) is shorter than the covariance's
+
+
+# =========================================================================================================== P1
+def test_P1_saved_record_round_trips_status_and_summary(tmp_path):
+    q = QuantHome(tmp_path / "q")
+    ps = {"kind": "synthetic", "seed": 8, "n_assets": 5, "n_sessions": 500}
+    for params in ({"phi": 0.4, "omega": 0.6, "long_only": True},
+                   {"anchored": True, "anchor_cash": 0.3, "long_only": False, "omega": 0.2}):
+        rec, new = run_experiment(q, "epo", panel_spec=ps, params=params)
+        assert new and rec.status == "SUCCEEDED", rec.error
+        back = q.get(rec.experiment_id)
+        assert back is not None and back.status == rec.status
+        assert set(back.summary) == set(rec.summary)
+        for key in ("gamma", "status", "covariance_source", "cov_condition_number"):
+            assert key in back.summary, key
+            a, b = rec.summary[key], back.summary[key]
+            if isinstance(a, float):
+                assert b == pytest.approx(a, rel=1e-12), key
+            else:
+                assert a == b, key
+        for key, a in rec.summary.items():
+            b = back.summary[key]
+            if isinstance(a, float) and math.isfinite(a):
+                assert b == pytest.approx(a, rel=1e-12, abs=1e-15), key
+            elif not isinstance(a, float):
+                assert a == b, key
+        if params.get("anchored"):
+            assert back.summary["gamma"] is not None and back.summary["gamma"] > 0, back.summary["gamma"]
