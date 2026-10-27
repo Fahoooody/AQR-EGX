@@ -1,6 +1,6 @@
 # T-003 — Hawkes residual-GOF repair: input order and labelling (T-002 findings F-1 to F-4)
 
-Status: IN_PROGRESS (started 2026-10-27 23:41 Cairo)
+Status: REVIEW: repaired, checked and independently reviewed (no blocking, high or medium findings). Awaiting the owner's integration; the owner has not named an integrator. Assessment: `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-003\ASSESSMENT.md`.
 Writer: Claude Code / Opus 5.5 lead (this file only), since 2026-10-27 23:41 Cairo. Code and tests: a Sonnet implementer subagent (`egx-implementer`). Lead and implementer never write at the same time. Reviewer: a separate Sonnet subagent (`egx-code-reviewer`), read only, author of nothing it reviews.
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-003   Branch: task/T-003   Base: `78918b6207637a7004fa765d28b78c24025dea88` (`task/T-002` tip; T-002 is not integrated)
 Base check (2026-10-27): S `c2a4087f` is an ancestor of both the base and the main checkout's `ab3ec569`. The base is not in main. The base adds only the T-002 independent tests and the T-002/T-003 task files to S. No `task/T-003` branch or worktree existed before. T-002 and the main checkout were both clean. Blobs at the base:
@@ -68,20 +68,20 @@ Out of scope:
 - the `epo` review.
 
 ## Acceptance
-- [ ] F-1: unsorted, duplicate, negative and non-finite streams are refused by `residual_ks` and
+- [x] F-1: unsorted, duplicate, negative and non-finite streams are refused by `residual_ks` and
       `calibrate_residual_ks`, and by `compensator`/`transformed_residuals` if they stay public. T-002's reproduction
       becomes a refusal. Proved by a new regression test that fails on `bc06ffd8` and passes after the fix.
-- [ ] F-2: the reason text names the binding condition. `run_experiment` with `resid_n_mc` in 1-9 gives REFUSED (not
+- [x] F-2: the reason text names the binding condition. `run_experiment` with `resid_n_mc` in 1-9 gives REFUSED (not
       FAILED, not SUCCEEDED). `resid_n_mc = 0` and `>= 10` behave exactly as before. Proved by a regression test.
-- [ ] F-3: the docstring matches L241 (observation, with the diff).
-- [ ] F-4: the calibrated kind carries a non-empty note naming the plug-in null; the persisted record shows it after
+- [x] F-3: the docstring matches L241 (observation, with the diff).
+- [x] F-4: the calibrated kind carries a non-empty note naming the plug-in null; the persisted record shows it after
       a reload. Proved by a regression test.
-- [ ] Unchanged behaviour: `tests/unit/test_quant_hawkes_independent.py`, minus only the edits listed in the Log,
+- [x] Unchanged behaviour: `tests/unit/test_quant_hawkes_independent.py`, minus only the edits listed in the Log,
       passes. Proved by:
       `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts\verify.ps1 -Task T-003 -CommandLine "python -m pytest tests/unit/test_quant_hawkes_independent.py"`
-- [ ] Regression selection passes. Proved by:
+- [x] Regression selection passes. Proved by:
       `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts\verify.ps1 -Task T-003 -CommandLine "python -m pytest tests/unit/test_quant_hawkes.py tests/unit/test_quant_hawkes_independent.py tests/unit/test_quant_core.py tests/unit/test_api_quant.py tests/unit/test_quant_study.py tests/unit/test_quant_verification.py"`
-- [ ] A separate read-only review of the final code-changing commit, by a client or model other than its author, is
+- [x] A separate read-only review of the final code-changing commit, by a client or model other than its author, is
       recorded under Review.
 
 ## Owner decisions
@@ -122,6 +122,19 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-10-27 | **PASS, 199 passed, 1 warning**, final; clean tree | HEAD `29f8764` (reviewed commit), 0 changed paths; egxlab from T-003 | six-file selection (both Hawkes files, test_quant_core, test_api_quant, test_quant_study, test_quant_verification) | `runs\20261027T213324659Z_e610ac_29f87645\stamp.json` |
+| 2026-10-27 21:22 | PASS, 199 passed, 1 warning | e1abd7e + dirty = 29f8764 content | six-file selection | `runs\20261027T212208796Z_1e92cc_e1abd7e6\stamp.json` |
+| 2026-10-27 21:16 | PASS, 40 passed | same | `python -m pytest tests/unit/test_quant_hawkes_independent.py` | `runs\20261027T211621991Z_75bba0_e1abd7e6\stamp.json` |
+| 2026-10-27 21:15 | PASS, 77 passed | same | `python -m pytest tests/unit/test_quant_hawkes.py` | `runs\20261027T211542629Z_c89130_e1abd7e6\stamp.json` |
+| 2026-10-27 21:15 | PASS, 48 passed (twice) | same | `... test_quant_hawkes.py -k t003` | `runs\20261027T211501285Z_4f955b_e1abd7e6`, `…211523000Z_771476_e1abd7e6` |
+| 2026-10-27 21:14 | FAIL, 1 failed, 47 passed | review-correction draft | `-k t003` | `runs\20261027T211429312Z_9f1107_e1abd7e6`: test bug (missing `intensity_points` in a test helper); fixed in the test |
+| 2026-10-27 21:13 | FAIL, 2 failed, 46 passed | review-correction draft | `-k t003` | `runs\20261027T211346122Z_dad39d_e1abd7e6`: test bugs (exact float equality on an order-dependent sum; the same missing param); fixed in the tests, no source change |
+| 2026-10-27 20:59 | PASS, 193 passed, 1 warning | 8fca806 + dirty = e1abd7e content | six-file selection | `runs\20261027T205916303Z_4537d8_8fca806c\stamp.json` |
+| 2026-10-27 20:58 | PASS, 71 passed | same | `python -m pytest tests/unit/test_quant_hawkes.py` | `runs\20261027T205838062Z_2b4d3a_8fca806c\stamp.json` |
+| 2026-10-27 20:53 | PASS, 40 passed | same | `python -m pytest tests/unit/test_quant_hawkes_independent.py` | `runs\20261027T205330602Z_a8fcbd_8fca806c\stamp.json` |
+| 2026-10-27 20:48 | FAIL, 2 failed, 38 passed | first draft (note said "FITTED") | `python -m pytest tests/unit/test_quant_hawkes_independent.py` | `runs\20261027T204818030Z_af9474_8fca806c`: the source note was corrected; the test was not loosened |
+| 2026-10-27 20:47 | PASS, 71 passed | first draft | `python -m pytest tests/unit/test_quant_hawkes.py` | `runs\20261027T204726589Z_e194d8_8fca806c\stamp.json` |
+| 2026-10-27 20:45 | **RED as intended: FAIL, 39 failed, 3 passed** | 8fca806 engine (`88aa3d9e`) + new regression tests | `python -m pytest tests/unit/test_quant_hawkes.py -k t003` | `runs\20261027T204539670Z_ff6afe_8fca806c\stamp.json`: 31 DID NOT RAISE, 4 KeyError, 3 FAILED instead of REFUSED, 1 empty note; the 3 passes are controls |
 
 ## Observations
 | When | What was observed | By | Artifact |
@@ -130,14 +143,20 @@ This file. Every other change needs a new stamp.
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
+| e1abd7e (hawkes `91a1d660`) | Claude Code / separate Sonnet reviewer subagent (`egx-code-reviewer`), read only; `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-003\REVIEW_1.md` | No blocking or high findings; no mathematical defect. F-4: the mechanism is accurate but "approximately valid in large samples" is OVERSTATED: no theorem for Hawkes time-rescaled residuals, and T-002 measured one point only. GAP-1: public `loglik`/`intensity` unvalidated (Low). GAP-2: horizon/shape unvalidated; empty observed stream into calibrate (Low). Withheld message omits `required` when both bounds fail (Low). DESCRIPTIVE_ONLY lacks `resid_withheld_condition` (Low). Sorted-stream test accepts either kind (Low). Keep RESID_GOF_VERSION `/1` (lead decides). Notes: two wrong statements (line endings, "nothing committed"). | All accepted and fixed in 29f8764, except: `intensity` left unvalidated (its sum over `t_j < t` is order-independent; documented and tested); RESID_GOF_VERSION stays `/1` (lead decision: the computation is unchanged and the payload additive; experiment ids already change via the source hash, workbench L319-321). |
+| 29f8764 (hawkes `2656c082`, test_quant_hawkes `d8116c3d`) | same reviewer, targeted re-review; `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-003\REVIEW_2.md` | F-4 now accurately bounds the claim; no overclaim, no concealed defect. GAP-1/2 and the other corrections are correct and tested. T-002 behaviour unchanged. Low: public `loglik` now raises instead of returning −inf for horizon ≤ last event (intended, invalid input only); a non-numeric horizon raises TypeError rather than MethodRefused (no run path reaches it); optional wording "with limited power". Failed attempts explained. **No blocking/high findings.** | Accepted as recorded Low notes; not changed. |
 
 ## Log (newest first)
+- 2026-10-28 Claude Code (Opus 5.5 lead): final assessment `ASSESSMENT.md`. Hawkes residual GOF technically accepted within the stated bounds. Not integrated: AGENTS.md requires the owner to integrate or name the integrator in this file, and no one is named. Not pushed.
+- 2026-10-27 Claude Code: review corrections 29f8764 (implementer), targeted re-review clean.
+- 2026-10-27 Claude Code: repair e1abd7e (Sonnet implementer; red then green); REVIEW_1.
+- 2026-10-27 Claude Code: Haiku scout inventory of callers and test impact. Result: no src caller outside hawkes.py; `test_quant_hawkes.py:145` appends an out-of-order duplicate, and the independent C4 tests append bad values last, so the validator checks finite, negative and duplicate before order.
 - 2026-10-27 23:41 Cairo, Claude Code (Opus 5.5 lead): started. Created the worktree at `78918b6` after the base check
   in the header; recorded the owner decisions and the implementation decisions D-a to D-c.
 - 2026-10-27 23:40 Cairo, Claude Code (Opus 5.5): opened as PROPOSED from T-002's findings. Committed on `task/T-002`
   so that it is integrated with T-002. No worktree, no writer.
 
 ## Next action
-Owner: assign a writer (client and model), then create the worktree
-`git worktree add C:\Users\mofah\Desktop\AQR-EGX-wt\T-003 -b task/T-003 <base>`, with `<base>` as described in the
-header, and record the base SHA. The writer then reproduces F-1 and F-2 with failing tests first.
+Owner: integrate `task/T-003` (it contains `task/T-002`) into the main checkout's branch, or name the worker who does
+in this file. Then run the six-file selection in a detached check worktree of the integrated commit, with
+`-ExpectBranch DETACHED` (AGENTS.md, Review and integration). Not part of T-003: the full repository suite and the `epo` review.
