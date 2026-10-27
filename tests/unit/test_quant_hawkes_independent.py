@@ -202,10 +202,13 @@ def _scripted(monkeypatch, outcomes, *, n_mc, obs_fit=None, n_starts=3, seed=5):
         sims.append({"mu": mu, "alpha": alpha, "beta": beta, "horizon": horizon, "seed": seed})
         last["k"] = k
         if outcomes[k] == "short":
-            return np.linspace(0.5, 9.5, 5)
-        if outcomes[k] == "tie":
-            return obs_ev.copy()
-        return pool[k][0].copy()
+            arr = np.linspace(0.5, 9.5, 5)
+        elif outcomes[k] == "tie":
+            arr = obs_ev.copy()
+        else:
+            arr = pool[k][0].copy()
+        sims[-1]["events"] = arr.copy()
+        return arr
 
     def fake_fit(events, horizon, *, n_starts=4):
         k = last["k"]
@@ -249,6 +252,14 @@ def test_c2_bookkeeping_pvalue_counters_and_call_contract(monkeypatch):
     assert len(fits) == len(MIXED) - n_short
     assert all(f["horizon"] == BK_T and f["n_starts"] == 3 for f in fits)
     assert {f["k"] for f in fits} == {k for k, o in enumerate(MIXED) if o != "short"}
+    # each refit received exactly the stream returned by the matching simulate call, in order, and (except the scripted
+    # 'tie' draw, which IS the observed stream by construction) never the observed stream
+    obs_stream = _bk_observed()[0]
+    assert [f["k"] for f in fits] == sorted(f["k"] for f in fits)
+    for f in fits:
+        np.testing.assert_array_equal(f["events"], sims[f["k"]]["events"])
+        if MIXED[f["k"]] != "tie":
+            assert f["events"].shape != obs_stream.shape or not np.array_equal(f["events"], obs_stream)
     # p = (1 + #{T* >= T_obs}) / (1 + B_valid): ties count, computed by hand from the reference statistics
     for s in stats_ref.values():
         assert abs(s - obs_ref) > 1e-6, "scripted draws must not sit within rounding of the observed statistic"
@@ -331,19 +342,53 @@ def test_c2_calibrated_through_run_experiment_and_exact_retry(tmp_path):
     assert rec.status == "SUCCEEDED", rec.error
     s = rec.summary
     assert s["resid_n_mc"] == 12 and 0 <= s["resid_valid_draws"] <= 12
-    if s["ks_pvalue_kind"] == "parametric_bootstrap_calibrated":
-        v = s["resid_valid_draws"]
-        assert v >= 10 and s["ks_pvalue_note"] == ""
-        assert 1 / (v + 1) - 1e-12 <= s["ks_pvalue"] <= 1.0
-        assert s["ks_pvalue"] * (v + 1) == pytest.approx(round(s["ks_pvalue"] * (v + 1)), abs=1e-9)   # on the lattice
-    else:
-        assert s["ks_pvalue_kind"] == "WITHHELD_INSUFFICIENT_DRAWS" and s["ks_pvalue"] is None
+    assert s["ks_pvalue_kind"] == "parametric_bootstrap_calibrated", s      # deterministic for the fixed seed
+    v = s["resid_valid_draws"]
+    assert v >= 10 and s["ks_pvalue_note"] == ""
+    assert 1 / (v + 1) - 1e-12 <= s["ks_pvalue"] <= 1.0
+    assert s["ks_pvalue"] * (v + 1) == pytest.approx(round(s["ks_pvalue"] * (v + 1)), abs=1e-9)   # on the lattice
+    # the persisted "fit" artifact, read from a fresh handle, agrees with the summary
+    gof = json.loads(QuantHome(tmp_path / "a").artifact(rec.experiment_id, "fit")[0])["residual_gof"]
+    assert gof["pvalue"] == s["ks_pvalue"] and gof["kind"] == s["ks_pvalue_kind"]
+    assert gof["resid_n_mc"] == s["resid_n_mc"] and gof["resid_valid_draws"] == s["resid_valid_draws"]
+    assert gof["ks_statistic"] == pytest.approx(s["ks_statistic"], rel=1e-12)
     # same seed, independent home: identical summary (reproducibility through the workbench)
     rec2, _ = run_experiment(QuantHome(tmp_path / "b"), "hawkes", panel_spec={"kind": "none"}, params=p, seed=11)
     assert rec2.summary == rec.summary and rec2.experiment_id == rec.experiment_id
     # same home, same inputs: the stored record, not a recomputation
     rec3, created = run_experiment(QuantHome(tmp_path / "a"), "hawkes", panel_spec={"kind": "none"}, params=p, seed=11)
     assert created is False and rec3.summary == rec.summary
+
+
+def test_run_wires_calibrate_with_the_fitted_stream_horizon_and_params(tmp_path, monkeypatch):
+    """run -> calibrate_residual_ks wiring: same events as the fitted stream, horizon = n_sessions, n_mc, n_starts, seed."""
+    seen = []
+    real_cal, real_fit = H.calibrate_residual_ks, H.fit
+    fit_args = []
+
+    def spy_fit(events, horizon, *, n_starts=4):
+        fit_args.append((np.asarray(events).copy(), horizon, n_starts))
+        return real_fit(events, horizon, n_starts=n_starts)
+
+    def spy_cal(events, horizon, fitted, *, n_mc, seed, n_starts=4):
+        seen.append({"events": np.asarray(events).copy(), "horizon": horizon, "n_mc": n_mc, "seed": seed,
+                     "n_starts": n_starts, "fitted": dict(fitted)})
+        return real_cal(events, horizon, fitted, n_mc=n_mc, seed=seed, n_starts=n_starts)
+
+    monkeypatch.setattr(H, "fit", spy_fit)
+    monkeypatch.setattr(H, "calibrate_residual_ks", spy_cal)
+    qh = QuantHome(tmp_path / "q")
+    rec, _ = run_experiment(qh, "hawkes", panel_spec={"kind": "none"},
+                            params=_sim_params(resid_n_mc=11, n_starts=3, n_sessions=140), seed=23)
+    assert rec.status == "SUCCEEDED", rec.error
+    assert len(seen) == 1
+    c = seen[0]
+    saved = qh.table(rec.experiment_id, "events")["time"].to_numpy()
+    np.testing.assert_allclose(c["events"], saved, rtol=1e-12)
+    assert c["horizon"] == 140.0 and c["n_mc"] == 11 and c["n_starts"] == 3 and c["seed"] == 23
+    np.testing.assert_array_equal(fit_args[0][0], c["events"])             # fitted on the same stream it calibrates
+    assert fit_args[0][1:] == (140.0, 3)
+    assert c["fitted"]["mu"] == rec.summary["mu"] and c["fitted"]["beta"] == rec.summary["beta"]
 
 
 def test_c2_calibrate_same_seed_identical_dict_and_seed_changes_draws():
@@ -516,4 +561,5 @@ def test_s3_two_seeds_agree_within_monte_carlo_error():
     pooled = (a["pvalue"] + b["pvalue"]) / 2
     tol = max(4 * math.sqrt(2 * pooled * (1 - pooled) / B), 1 / (B + 1))
     assert abs(a["pvalue"] - b["pvalue"]) <= tol, (a["pvalue"], b["pvalue"], tol)
+    print(f"S3 p1={a['pvalue']} p2={b['pvalue']} pooled={pooled} tol={tol}")
     assert a["resid_seed"] != b["resid_seed"]
