@@ -129,6 +129,10 @@ collection error alone does not count.
   Review and `DELIVERY.md`. The acceptance does not open the F-1..F-4 repair task or authorise integration or a push.
 - 2026-10-27 23:40 Cairo: "Open a Hawkes-only engine repair task for F-1 to F-4 (task file only, not started)."
   Opened as `docs/tasks/T-003-hawkes-gof-input-and-labels.md` (PROPOSED, no worktree).
+- 2026-10-28 00:47 Cairo: "I name Claude Code (this session) as integrator for T-002 and T-003. Integrate task/T-003
+  locally into claude/egx-quant-lab-build-xrej1s, run the post-integration check in a detached worktree, do not push."
+  `task/T-003` contains every T-002 commit, so T-002 is integrated with it. The record of the integration is in the T-003
+  task file.
 
 ## Bookkeeping-only paths
 This file, and `docs/tasks/T-003-hawkes-gof-input-and-labels.md`: its creation only, per the 23:40 owner decision.
