@@ -41,7 +41,9 @@ one-parameter memory assumption; a power-law or multi-timescale kernel would fit
 (3) The likelihood assumes a stationary process over the window; a regime change inside it is not modelled. (4) The
 asymptotic standard errors are reported only when the observed information matrix is negative definite, and are a
 large-sample approximation — least reliable as the branching ratio approaches 1 or a bound is hit. (5) Event times are
-anchored at the window origin 0, so a stream with negative or non-finite times is refused rather than fitted as history.
+anchored at the window origin 0, so a stream with negative, non-finite, duplicate or unordered times, or an event at or
+after the horizon, is refused (never sorted or repaired) by every public function that takes events, rather than fitted
+as history.
 (6) Nothing here is a forecast of price direction.
 """
 from __future__ import annotations
@@ -87,7 +89,8 @@ SPEC = EngineSpec(
         ParamSpec("intensity_points", "int", 400, "points on the intensity artifact's time grid", 20, 5000),
         ParamSpec("n_starts", "int", 4, "deterministic optimiser starting points", 1, 8),
         ParamSpec("resid_n_mc", "int", 0, "Monte-Carlo refit draws calibrating the residual KS p-value (0 = report the "
-                                         "statistic as descriptive only; needs a seed)", 0, 500),
+                                         "statistic as descriptive only; otherwise 10-500, because a p-value needs "
+                                         "at least 10 usable draws; needs a seed)", 0, 500),
     ),
     uses_costs=False, min_assets=1,
     limitations=(
@@ -154,9 +157,33 @@ def loglik(events: np.ndarray, horizon: float, mu: float, alpha: float, beta: fl
     return float(np.sum(np.log(lam)) - float(mu) * float(horizon) - (float(alpha) / float(beta)) * tail)
 
 
-def compensator(events: np.ndarray, horizon: float, mu: float, alpha: float, beta: float) -> np.ndarray:
-    """``Lambda(t_i)`` for each event: the integrated intensity up to and including that event."""
+def _check_events(events: np.ndarray, horizon: float) -> np.ndarray:
+    """The single domain rule for an event stream, shared by every public function that takes one. Returns the events
+    as a float array, UNCHANGED (never sorted): a caller passing unordered times has a bug, and a silently sorted stream
+    would be fitted and tested as if it were the stream the caller meant."""
     ts = np.asarray(events, dtype=float)
+    if not np.isfinite(ts).all():
+        raise MethodRefused("the event stream has a non-finite time: a session that never happened cannot be fitted")
+    if ts.size and ts.min() < 0.0:
+        raise MethodRefused(f"the event times start at {ts.min():.6g}, before the window origin 0. The likelihood "
+                            f"integrates the intensity from 0 and anchors the history there, so a negative session "
+                            f"index would be fitted as a gap, not as history: re-base the stream or drop those events.")
+    if np.unique(ts).size < ts.size:
+        raise MethodRefused("event times must be strictly increasing: a duplicate timestamp cannot be two events")
+    if ts.size > 1 and np.any(np.diff(ts) <= 0):
+        i = int(np.argmax(np.diff(ts) <= 0)) + 1
+        raise MethodRefused(f"the event times are not in increasing order (index {i}: {ts[i]:.6g} follows "
+                            f"{ts[i - 1]:.6g}); they are refused rather than sorted, because an unordered stream "
+                            f"is a caller error, not a stream to repair")
+    if ts.size and not ts[-1] < horizon:
+        raise MethodRefused(f"the last event ({ts[-1]:.6g}) must fall inside the window [0, {horizon:.6g})")
+    return ts
+
+
+def compensator(events: np.ndarray, horizon: float, mu: float, alpha: float, beta: float) -> np.ndarray:
+    """``Lambda(t_i)`` for each event: the integrated intensity up to and including that event. Refuses an invalid
+    stream (see :func:`_check_events`)."""
+    ts = _check_events(events, horizon)
     if ts.size == 0:
         return np.empty(0)
     gaps = np.diff(ts, prepend=0.0)
@@ -179,12 +206,17 @@ def transformed_residuals(events: np.ndarray, horizon: float, mu: float, alpha: 
 
 
 RESID_GOF_VERSION = "hawkes-resid-gof/1"
+PLUG_IN_NOTE = ("the null is the exponential-kernel Hawkes process at the fitted (mu, alpha, beta): a plug-in "
+                "parametric bootstrap that accounts for estimating the three parameters by refitting every draw, "
+                "approximately valid in large samples, not exact. It does not test against other kernels or model "
+                "classes specifically, and it is conditional on the usable draws (their count is resid_valid_draws)")
 MIN_RESID_VALID_FRACTION = 0.5
+MIN_RESID_DRAWS = 10
 
 
 def residual_ks(events: np.ndarray, horizon: float, mu: float, alpha: float, beta: float) -> float:
     """The descriptive KS distance between the time-changed residuals and Uniform(0,1). No p-value: see
-    :func:`calibrate_residual_ks` for why the naive one is not usable."""
+    :func:`calibrate_residual_ks` for why the naive one is not usable. Refuses an invalid stream."""
     return float(stats.kstest(transformed_residuals(events, horizon, mu, alpha, beta), "uniform").statistic)
 
 
@@ -207,10 +239,17 @@ def calibrate_residual_ks(events: np.ndarray, horizon: float, fitted: dict[str, 
     bootstrap), and every draw is fitted under the same one-kernel assumption, so the calibration is only as good
     as the model class it is testing.
 
-    Draws the engine itself refuses - a stream too short to fit, or a refit whose branching ratio is not
-    subcritical - are counted, not silently dropped from the denominator; if fewer than
-    ``MIN_RESID_VALID_FRACTION`` of the requested draws are usable the p-value is withheld.
+    Draws the engine itself would refuse - a stream with fewer than ``MIN_EVENTS`` events, or a refit whose branching
+    ratio is not subcritical - are counted in ``resid_draws_too_short`` and ``resid_draws_non_stationary`` and are
+    EXCLUDED from ``B_valid``, so ``p = (1 + #{T*_b >= T_obs}) / (1 + B_valid)`` is taken over the usable draws only.
+    That mirrors the observed fit, which would itself be refused in those cases. The p-value is withheld
+    (``WITHHELD_INSUFFICIENT_DRAWS``) unless ``B_valid >= max(10, ceil(MIN_RESID_VALID_FRACTION * n_mc))``, and
+    ``resid_withheld_condition`` says which condition bound: ``min_draws_requested`` (``n_mc < 10``),
+    ``min_valid_draws`` (``n_mc >= 10`` but fewer than 10 usable) or ``valid_fraction`` (at least 10 usable but under
+    the fraction). The result is therefore conditional on the draws that were usable. Refuses an invalid observed
+    stream before anything is simulated.
     """
+    _check_events(events, horizon)
     obs = residual_ks(events, horizon, fitted["mu"], fitted["alpha"], fitted["beta"])
     rng = np.random.default_rng(seed)
     drawn: list[float] = []
@@ -228,39 +267,43 @@ def calibrate_residual_ks(events: np.ndarray, horizon: float, fitted: dict[str, 
             continue
         drawn.append(residual_ks(ev, horizon, fb["mu"], fb["alpha"], fb["beta"]))
     valid = len(drawn)
-    required = max(10, math.ceil(MIN_RESID_VALID_FRACTION * n_mc))
+    required = max(MIN_RESID_DRAWS, math.ceil(MIN_RESID_VALID_FRACTION * n_mc))
     out: dict[str, Any] = {"RESID_GOF_VERSION": RESID_GOF_VERSION, "ks_statistic": obs, "resid_n_mc": int(n_mc),
                            "resid_valid_draws": valid, "resid_draws_too_short": too_short,
                            "resid_draws_non_stationary": non_stationary, "resid_seed": int(seed),
                            "resid_n_starts": int(n_starts)}
     if valid < required:
-        out.update(pvalue=None, kind="WITHHELD_INSUFFICIENT_DRAWS",
-                   why=f"only {valid} of {n_mc} draws produced a refittable stationary process; a p-value from them "
-                       f"would not describe the procedure that was run")
+        if n_mc < MIN_RESID_DRAWS:
+            cond = "min_draws_requested"
+            reason = (f"only {n_mc} draws were requested and a p-value needs at least {MIN_RESID_DRAWS} usable draws "
+                      f"({valid} were usable)")
+        elif valid < MIN_RESID_DRAWS:
+            cond = "min_valid_draws"
+            reason = (f"only {valid} of {n_mc} draws produced a refittable stationary process, fewer than the "
+                      f"minimum of {MIN_RESID_DRAWS} usable draws")
+        else:
+            cond = "valid_fraction"
+            reason = (f"only {valid} of {n_mc} draws produced a refittable stationary process, under the "
+                      f"{MIN_RESID_VALID_FRACTION:.0%} usable fraction ({required} draws required)")
+        out.update(pvalue=None, kind="WITHHELD_INSUFFICIENT_DRAWS", resid_withheld_condition=cond,
+                   why=f"{reason}; a p-value from them would not describe the procedure that was run")
         return out
     out.update(pvalue=float((1 + sum(s >= obs for s in drawn)) / (1 + valid)),
-               kind="parametric_bootstrap_calibrated", why="")
+               kind="parametric_bootstrap_calibrated", resid_withheld_condition=None, why=PLUG_IN_NOTE)
     return out
 
 
 def fit(events: np.ndarray, horizon: float, *, n_starts: int = 4) -> dict[str, Any]:
     """Maximum likelihood over (mu, alpha, beta) in a log parametrisation, from several deterministic starts.
 
+    The events must already be finite, non-negative, strictly increasing and before the horizon: they are NOT sorted,
+    an unordered stream is refused (:func:`_check_events`).
+
     Refuses when the best fit is not subcritical: a branching ratio at or above 1 is not a stationary process and a
     number reported from it would be meaningless."""
-    ts = np.sort(np.asarray(events, dtype=float))
-    if not np.isfinite(ts).all():
-        raise MethodRefused("the event stream has a non-finite time: a session that never happened cannot be fitted")
-    if ts.size and ts[0] < 0.0:
-        raise MethodRefused(f"the event times start at {ts[0]:.6g}, before the window origin 0. The likelihood "
-                            f"integrates the intensity from 0 and anchors the history there, so a negative session "
-                            f"index would be fitted as a gap, not as history: re-base the stream or drop those events.")
+    ts = _check_events(events, horizon)
     if ts.size < MIN_EVENTS:
         raise MethodRefused(f"the Hawkes fit needs at least {MIN_EVENTS} events, got {ts.size}")
-    if ts.size > 1 and np.any(np.diff(ts) <= 0):
-        raise MethodRefused("event times must be strictly increasing: a duplicate timestamp cannot be two events")
-    if not ts[-1] < horizon:
-        raise MethodRefused(f"the last event ({ts[-1]:.6g}) must fall inside the window [0, {horizon:.6g})")
 
     obs_rate = ts.size / float(horizon)
     starts = []
@@ -398,6 +441,11 @@ def events_from_panel(panel: ResearchPanel, security: str, threshold_quantile: f
 # --------------------------------------------------------------------------------------------- the engine
 @register(SPEC)
 def run(panel: ResearchPanel | None, p: dict[str, Any], seed: int | None, cost: CostAssumptions) -> EngineResult:
+    n_mc = int(p["resid_n_mc"])
+    if 0 < n_mc < MIN_RESID_DRAWS:
+        raise MethodRefused(f"resid_n_mc={n_mc} cannot give a calibrated p-value: calibration needs 0 (descriptive "
+                            f"only) or at least {MIN_RESID_DRAWS} draws, because fewer than {MIN_RESID_DRAWS} usable "
+                            f"draws never produce one")
     if p["source"] == "simulated":
         if seed is None:
             raise MethodRefused("a simulated Hawkes stream needs a seed so the result is reproducible")
@@ -425,7 +473,6 @@ def run(panel: ResearchPanel | None, p: dict[str, Any], seed: int | None, cost: 
     poi = poisson_fit(events, horizon)
     resid = transformed_residuals(events, horizon, f["mu"], f["alpha"], f["beta"])
     ks_stat = float(stats.kstest(resid, "uniform").statistic)
-    n_mc = int(p["resid_n_mc"])
     if n_mc > 0 and seed is None:
         raise MethodRefused("a calibrated residual p-value needs a seed (its Monte-Carlo draws must be "
                             "reproducible): set a seed or leave resid_n_mc at 0 and read ks_statistic as descriptive")
@@ -498,10 +545,14 @@ def run(panel: ResearchPanel | None, p: dict[str, Any], seed: int | None, cost: 
                      "KS p-value for it is invalid because mu, alpha and beta were estimated on the tested stream "
                      "(measured: 0 rejections in 60 true-Hawkes reps at the 5% level). Set resid_n_mc with a seed for "
                      "a parametric-bootstrap-calibrated p-value.",
+                     "A calibrated p-value (resid_n_mc >= 10) is a plug-in parametric bootstrap under the fitted "
+                     "exponential-kernel Hawkes: it accounts for estimating mu, alpha and beta by refitting each draw, "
+                     "is approximately valid in large samples rather than exact, is conditional on the usable draws "
+                     "(resid_valid_draws), and is not a test against other kernels or model classes specifically.",
                      "Session-level events only: a daily panel cannot resolve intraday contagion."],
     )
 
 
 __all__ = ["SPEC", "run", "intensity", "loglik", "compensator", "transformed_residuals", "residual_ks",
            "calibrate_residual_ks", "fit", "poisson_fit", "simulate_hawkes", "events_from_panel",
-           "CONVENTION", "UNIT", "RESID_GOF_VERSION", "MIN_RESID_VALID_FRACTION"]
+           "CONVENTION", "UNIT", "RESID_GOF_VERSION", "MIN_RESID_VALID_FRACTION", "MIN_RESID_DRAWS", "PLUG_IN_NOTE"]

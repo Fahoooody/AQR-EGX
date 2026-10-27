@@ -265,7 +265,7 @@ def test_c2_bookkeeping_pvalue_counters_and_call_contract(monkeypatch):
         assert abs(s - obs_ref) > 1e-6, "scripted draws must not sit within rounding of the observed statistic"
     n_ge = sum(s >= obs_ref for s in stats_ref.values()) + MIXED.count("tie")
     assert 1 < n_ge < n_valid, "the script must exercise both sides of the observed statistic"
-    assert out["kind"] == "parametric_bootstrap_calibrated" and out["why"] == ""
+    assert out["kind"] == "parametric_bootstrap_calibrated" and out["why"].strip() and "fitted" in out["why"]
     assert out["pvalue"] == pytest.approx((1 + n_ge) / (1 + n_valid), rel=1e-12)
 
 
@@ -344,7 +344,7 @@ def test_c2_calibrated_through_run_experiment_and_exact_retry(tmp_path):
     assert s["resid_n_mc"] == 12 and 0 <= s["resid_valid_draws"] <= 12
     assert s["ks_pvalue_kind"] == "parametric_bootstrap_calibrated", s      # deterministic for the fixed seed
     v = s["resid_valid_draws"]
-    assert v >= 10 and s["ks_pvalue_note"] == ""
+    assert v >= 10 and s["ks_pvalue_note"].strip() and "fitted" in s["ks_pvalue_note"]
     assert 1 / (v + 1) - 1e-12 <= s["ks_pvalue"] <= 1.0
     assert s["ks_pvalue"] * (v + 1) == pytest.approx(round(s["ks_pvalue"] * (v + 1)), abs=1e-9)   # on the lattice
     # the persisted "fit" artifact, read from a fresh handle, agrees with the summary

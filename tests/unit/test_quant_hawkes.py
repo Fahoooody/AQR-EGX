@@ -313,3 +313,147 @@ def test_the_residual_gof_limitation_is_carried_on_every_record(tmp_path):
                             params={"source": "simulated", "n_sessions": 400, "n_starts": 2}, seed=4)
     assert rec.status == "SUCCEEDED", rec.error
     assert any("ks_pvalue" in x for x in rec.limitations), rec.limitations
+
+
+# ======================================================================================= T-003 regressions
+# F-1 input order, F-2 small resid_n_mc, F-4 plug-in disclosure. Wording is checked only through a few stable words.
+def _t003_valid_stream():
+    ev = H.simulate_hawkes(0.5, 0.6, 1.5, 150.0, seed=3)
+    assert ev.size >= 60 and np.all(np.diff(ev) > 0)
+    return ev
+
+
+_T003_FITTED = {"mu": 0.5, "alpha": 0.6, "beta": 1.5}
+_T003_CALLS = {
+    "fit": lambda ev, T: H.fit(ev, T, n_starts=1),
+    "compensator": lambda ev, T: H.compensator(ev, T, 0.5, 0.6, 1.5),
+    "transformed_residuals": lambda ev, T: H.transformed_residuals(ev, T, 0.5, 0.6, 1.5),
+    "residual_ks": lambda ev, T: H.residual_ks(ev, T, 0.5, 0.6, 1.5),
+    "calibrate_residual_ks": lambda ev, T: H.calibrate_residual_ks(ev, T, _T003_FITTED, n_mc=10, seed=1, n_starts=1),
+}
+
+
+@pytest.mark.parametrize("name", list(_T003_CALLS))
+@pytest.mark.parametrize("how", ["shuffled", "reversed"])
+def test_t003_an_unsorted_stream_is_refused_not_sorted(name, how):
+    ev = _t003_valid_stream()
+    ev = ev[::-1].copy() if how == "reversed" else np.random.default_rng(1).permutation(ev)
+    assert not np.all(np.diff(ev) > 0)
+    with pytest.raises(MethodRefused, match="increasing order"):
+        _T003_CALLS[name](ev, 150.0)
+
+
+def test_t003_the_sorted_stream_still_gives_a_calibrated_p_value():
+    """The T-002 reproduction: the shuffled copy used to come back 'calibrated'; the sorted one still does."""
+    ev = _t003_valid_stream()
+    f = H.fit(ev, 150.0, n_starts=2)
+    g = H.calibrate_residual_ks(ev, 150.0, f, n_mc=10, seed=1, n_starts=2)
+    assert g["kind"] in ("parametric_bootstrap_calibrated", "WITHHELD_INSUFFICIENT_DRAWS")
+    with pytest.raises(MethodRefused, match="increasing order"):
+        H.calibrate_residual_ks(np.random.default_rng(5).permutation(ev), 150.0, f, n_mc=10, seed=1, n_starts=2)
+
+
+@pytest.mark.parametrize("name", ["residual_ks", "calibrate_residual_ks", "compensator", "transformed_residuals"])
+@pytest.mark.parametrize("bad,regex", [("duplicate", "duplicate"), ("negative", "before the window origin"),
+                                       ("nan", "non-finite"), ("inf", "non-finite"), ("at_horizon", "inside the window")])
+def test_t003_duplicate_negative_non_finite_and_late_streams_are_refused(name, bad, regex):
+    ev = _t003_valid_stream()
+    if bad == "duplicate":
+        ev = np.insert(ev, 5, ev[5])
+    elif bad == "negative":
+        ev = np.concatenate(([-0.5], ev))
+    elif bad == "nan":
+        ev[7] = np.nan
+    elif bad == "inf":
+        ev[-1] = np.inf
+    else:
+        ev = np.concatenate((ev, [150.0]))
+    with pytest.raises(MethodRefused, match=regex):
+        _T003_CALLS[name](ev, 150.0)
+
+
+def test_t003_an_empty_stream_still_has_empty_residuals():
+    assert H.compensator(np.empty(0), 10.0, 0.5, 0.6, 1.5).size == 0
+    assert H.transformed_residuals(np.empty(0), 10.0, 0.5, 0.6, 1.5).size == 0
+
+
+def _t003_params(**over):
+    p = {"source": "simulated", "mu": 0.5, "alpha": 0.5, "beta": 1.0, "n_sessions": 150, "n_starts": 2,
+         "resid_n_mc": 0}
+    p.update(over)
+    return p
+
+
+@pytest.mark.parametrize("n_mc", [1, 5, 9])
+def test_t003_run_refuses_a_resid_n_mc_between_1_and_9_before_any_work(tmp_path, monkeypatch, n_mc):
+    def boom(*a, **k):
+        raise AssertionError("work started before the resid_n_mc refusal")
+    monkeypatch.setattr(H, "fit", boom)
+    monkeypatch.setattr(H, "simulate_hawkes", boom)
+    rec, _ = run_experiment(QuantHome(tmp_path / "q"), "hawkes", panel_spec={"kind": "none"},
+                            params=_t003_params(resid_n_mc=n_mc), seed=11)
+    assert rec.status == "REFUSED", (rec.status, rec.error)
+    assert "resid_n_mc" in rec.error and "10" in rec.error
+
+
+@pytest.mark.parametrize("n_mc", [0, 10])
+def test_t003_run_still_accepts_resid_n_mc_0_and_10(tmp_path, n_mc):
+    rec, _ = run_experiment(QuantHome(tmp_path / "q"), "hawkes", panel_spec={"kind": "none"},
+                            params=_t003_params(resid_n_mc=n_mc), seed=11)
+    assert rec.status == "SUCCEEDED", rec.error
+    assert rec.summary["resid_n_mc"] == n_mc
+
+
+def _t003_scripted(monkeypatch, outcomes, n_mc):
+    """calibrate_residual_ks with H.simulate_hawkes / H.fit scripted per draw: 'valid' or 'refused'."""
+    obs = np.sort(np.random.default_rng(777).uniform(0.0, 100.0, 40))
+    calls = []
+
+    def fake_sim(mu, alpha, beta, horizon, *, seed):
+        calls.append(1)
+        return np.linspace(0.5, 95.0, 40)
+
+    def fake_fit(events, horizon, *, n_starts=4):
+        if outcomes[len(calls) - 1] == "refused":
+            raise MethodRefused("scripted: not stationary")
+        return {"mu": 0.4, "alpha": 0.3, "beta": 1.1}
+
+    monkeypatch.setattr(H, "simulate_hawkes", fake_sim)
+    monkeypatch.setattr(H, "fit", fake_fit)
+    return H.calibrate_residual_ks(obs, 100.0, {"mu": 0.4, "alpha": 0.3, "beta": 1.1}, n_mc=n_mc, seed=5, n_starts=2)
+
+
+@pytest.mark.parametrize("n_mc,n_valid,condition", [
+    (5, 5, "min_draws_requested"), (20, 9, "min_valid_draws"), (40, 15, "valid_fraction")])
+def test_t003_the_withholding_reason_names_the_binding_condition(monkeypatch, n_mc, n_valid, condition):
+    out = _t003_scripted(monkeypatch, ["valid"] * n_valid + ["refused"] * (n_mc - n_valid), n_mc)
+    assert out["kind"] == "WITHHELD_INSUFFICIENT_DRAWS" and out["pvalue"] is None
+    assert out["resid_valid_draws"] == n_valid
+    assert out["resid_withheld_condition"] == condition
+    assert "would not describe" in out["why"]
+    if condition == "min_draws_requested":
+        assert "only 5 of 5" not in out["why"], "all draws were usable: the reason must not claim otherwise"
+
+
+def test_t003_the_reported_path_carries_a_plug_in_disclosure(monkeypatch):
+    out = _t003_scripted(monkeypatch, ["valid"] * 20, 20)
+    assert out["kind"] == "parametric_bootstrap_calibrated" and out["pvalue"] is not None
+    assert out["resid_withheld_condition"] is None
+    why = out["why"].lower()
+    assert why.strip() and "fitted" in why and "plug-in" in why and "resid_valid_draws" in why
+    assert "exact" not in why.replace("not exact", "")
+
+
+def test_t003_the_disclosure_is_persisted_and_the_limitation_is_listed(tmp_path):
+    home = QuantHome(tmp_path / "q")
+    rec, _ = run_experiment(home, "hawkes", panel_spec={"kind": "none"},
+                            params={"source": "simulated", "mu": 0.5, "alpha": 0.6, "beta": 1.5,
+                                    "n_sessions": 400, "n_starts": 2, "resid_n_mc": 20}, seed=21)
+    assert rec.status == "SUCCEEDED", rec.error
+    assert rec.summary["ks_pvalue_kind"] == "parametric_bootstrap_calibrated"
+    back = QuantHome(tmp_path / "q").get(rec.experiment_id)
+    note = back.summary["ks_pvalue_note"]
+    assert note.strip() and "fitted" in note.lower() and "plug-in" in note.lower()
+    gof = json.loads(QuantHome(tmp_path / "q").artifact(rec.experiment_id, "fit")[0])["residual_gof"]
+    assert gof["why"] == note
+    assert any("plug-in" in x.lower() for x in back.limitations), back.limitations
