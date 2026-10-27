@@ -1,6 +1,6 @@
 # T-002 — Independent verification of the delivered Hawkes residual-calibration repair
 
-Status: ACCEPTED by the owner as verified within the stated bounds (2026-10-27 23:32 Cairo). Status: DONE. Four Low engine findings (F-1..F-4) were repaired in T-003. Integrated with T-003 into `claude/egx-quant-lab-build-xrej1s` at `e5e6d68` (2026-10-28); the post-integration check is in T-003's Checks. Not pushed. Delivery: `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-002\DELIVERY.md`.
+Status: DONE (accepted by the owner as verified within the stated bounds, 2026-10-27 23:32 Cairo). Four Low engine findings (F-1..F-4) were repaired in T-003. Integrated with T-003 into `claude/egx-quant-lab-build-xrej1s` at `e5e6d68` (2026-10-28); the post-integration check is in T-003's Checks. Not pushed. Delivery: `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-002\DELIVERY.md`.
 Writer: Claude Code (desktop app, Code tab). Lead: Opus 5.5 (`claude-opus-5-5`), writes this file. Test author: Sonnet subagent, writes only `tests/unit/test_quant_hawkes_independent.py`. Never both at once. Engine code is read only.
 Verifier: Claude Code (Opus 5.5 lead + Sonnet 5.5 verifier subagent); separate Sonnet 5.5 reviewer subagent, read only. None of them is the Qoder continuation. Qoder's own tests and its subagent review are not independent acceptance.
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-002   Branch: task/T-002   Base: the T-001 setup commit S built from capture 2 (full SHA recorded in T-001's Log)
