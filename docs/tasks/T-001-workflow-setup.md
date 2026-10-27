@@ -1,7 +1,7 @@
 # T-001 — Adopt the agent workflow in AQR-EGX
 
-Status: REVIEW (setup installed and integrated 2026-10-27; independent review of the installed state: ACCEPT_WITH_NOTES).
-Not DONE: acceptance item 5 (client-loading observation) is NOT MET and needs the owner. It changes no installed file.
+Status: DONE (2026-10-27). Setup installed and integrated; installed state reviewed ACCEPT_WITH_NOTES; acceptance item 5
+(client loading) met on 2026-10-27 18:35–18:50 UTC and reviewed MET_WITH_NOTES. All acceptance items are met.
 Writer: Claude Code / claude-opus-5-5 (lead; ran every procedure phase and made every commit), 2026-10-27. Script
 repairs and Windows rehearsals: Claude Code subagent / claude-sonnet-5-5 (implementer). No other writer.
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-001   Branch: task/T-001   Base: 3e1f040afddaefa6653a9a255ecb97167a2511bb (baseline B)
@@ -43,10 +43,16 @@ Package applied: `outputs\workflow_setup_t001_rev7_20261027` (pin `PACKAGE_SHA25
 - [x] verify.ps1 PASS in this worktree, both shells — Checks table.
 - [x] verify.ps1 detects its failure cases on the installed worktree, both shells (INVALID_RUNTIME, INVALID_STATE_CHANGED
       ×2, INVALID_RESOURCES, REFUSED_MAIN_CHECKOUT without state hashing, REFUSED_PROTECTED_RESOURCE) — Checks table.
-- [ ] **NOT MET:** Claude Code loads both instruction files, and one non-Claude client reads `AGENTS.md`. No Claude Code,
-      Codex, Qoder or Gemini CLI is on this PC's PATH for a scripted probe, and this lead session's project folder is not a
-      task worktree. Needs an owner-started session in `AQR-EGX-wt\T-002` (Claude Code `/context` and one other client
-      quoting an AGENTS.md rule), saved under `outputs\tasks\T-001\observations\`.
+- [x] Claude Code loads both instruction files, and one non-Claude client reads `AGENTS.md` — observation in
+      `AQR-EGX-wt\T-002` (HEAD S, unchanged), `outputs\tasks\T-001\observations\OBSERVATION.md`. Automatic loading, with no
+      file opened during the check and an empty-folder negative control for each client:
+      - Claude Code 2.1.308 (bundled with the Claude desktop app; built-in tools disabled): `/context` Memory Files =
+        `T-002\CLAUDE.md` 3.4k and `T-002\AGENTS.md` 3.7k (AGENTS.md via `@AGENTS.md`); verbatim quotes match.
+      - Codex CLI 0.164.0-alpha.11.1 (bundled with the Codex desktop app; read-only sandbox; model `gpt-6.1-sol`): its
+        session rollout injects "AGENTS.md instructions for …\T-002" with the full file text before the prompt; no
+        command/tool events; verbatim quotes match.
+      (Correction: the earlier "NOT MET" entry assumed no client was reachable without a CLI on PATH; both binaries were
+      already installed with their desktop apps. Nothing was installed for this check.)
 - [x] Independent agent checked stamps, logs and history — Review table.
 - [x] Retire and Integrate complete: main clean at S; 56 files equal their retired copies ignoring CR (31 byte-identical,
       25 line endings only); detached check worktree of S PASS on both shells — Checks table.
@@ -113,6 +119,7 @@ Acceptance summaries: `outputs\workflow_setup_t001_delivery_20261027\real_run\ac
 | 2026-10-27 | rev7 review repairs; rehearsal 58/58 + prechecks 10/10 both shells, first attempt | Claude Code Sonnet 5.5 subagent | `outputs\workflow_setup_t001_rev7_20261027\demo\execution_evidence\EXECUTION_RECORD.md` |
 | 2026-10-27 16:03 UTC | Fresh Preflight on the real repo: 57 files equal capture 2; no `EGXLAB_*` set; no listener on 8799/8765; AQR app not running | Claude Code lead | `real_run\01_Preflight.log` |
 | 2026-10-27 16:05 UTC | First acceptance attempt refused by its own guard (operator passed -ScratchDir inside -OutRoot); nothing ran | Claude Code lead | `real_run\07_acceptance_ps51.attempt1_operator_error.log` |
+| 2026-10-27 18:35–18:50 UTC | Client loading in `AQR-EGX-wt\T-002`: Claude Code and Codex load the shared instructions automatically (failed attempts kept: Git Bash mangled `/context`; `codex exec` waited on stdin) | lead (Opus 5.5), Sonnet 5.5 executor, Haiku 5.5 checker | `outputs\tasks\T-001\observations\OBSERVATION.md` |
 | 2026-10-27 16:07:45–47 UTC | Retire → Integrate window ≈2 s; no app/process using the repo; collector task unchanged (next 20:30 Cairo) | Claude Code lead | `real_run\09_Retire.log`, `10_Integrate.log` |
 
 ## Review
@@ -122,6 +129,8 @@ Acceptance summaries: `outputs\workflow_setup_t001_delivery_20261027\real_run\ac
 | rev6 package + raw evidence | Claude Code subagent / claude-sonnet-5-5 (did not author scripts or fixes) | APPLY_PERMITTED_WITH_CONDITIONS; 0 blocking, 0 high, 6 medium, 10 low, 6 info | `outputs\workflow_setup_t001_delivery_20261027\REVIEW_DISPOSITIONS.md`; repaired in rev7 |
 | rev7 (targeted re-review) | same reviewer | APPLY_PERMITTED_WITH_CONDITIONS; 0 blocking/high; R7-01 medium (D7/D8 in record: done here) | `outputs\workflow_setup_t001_rev6_review_20261027\REREVIEW_rev7.md` |
 | installed setup + final evidence (S, this record draft) | same reviewer | ACCEPT_WITH_NOTES, no blocking: history, authorship, no push, preservation (57 copies, 30 moved, tar intact), stamps and this record verified; N1 status wording, N2 verdict here | N1/N2 applied in this file; `outputs\workflow_setup_t001_rev6_review_20261027\INSTALLED_REVIEW.md` |
+
+| acceptance item 5 evidence (`observations\`) | same reviewer (authored none of it) | MET_WITH_NOTES; notes low/info: prompt names section topics; Claude worktree run used sonnet-5-5 vs opus-5-5 elsewhere; Codex is an alpha build; control got a user-level SessionStart skill | accepted; `outputs\tasks\T-001\observations\REVIEW_item5.md` |
 
 Independence limitation: implementer and reviewer were both Sonnet 5.5 subagents of the same Claude Code session; the
 review is independent of authorship, not of model family.
@@ -134,9 +143,11 @@ review is independent of authorship, not of model family.
 - verify.ps1's import attestation is a probe in the same interpreter/env/cwd, not the test process itself.
 - After integration 25 restored files differ from their pre-T-001 working copies only in line endings (CRLF from
   `autocrlf=true`); content is identical. Retired byte-exact copies: `outputs\tasks\T-001\retired_main_checkout_copies\`.
-- Acceptance item 5 not met (above). Only the Hawkes test file was run; the full suite remains unrun.
+- Only the Hawkes test file was run; the full suite remains unrun.
+- Item 5 shows loading by the clients' bundled CLIs (Claude Code, Codex); other clients (Qoder, Antigravity, WorkBuddy) were not probed.
 
 ## Log (newest first)
+- 2026-10-27 Claude Code lead: acceptance item 5 met and reviewed; Status DONE (bookkeeping commit on task/T-001, main fast-forwarded).
 - 2026-10-27 Claude Code lead: RecordT001 (this file) as R on task/T-001; main fast-forwarded to R.
 - 2026-10-27 16:08 UTC Claude Code lead: detached check of S PASS both shells; CreateT002 at S.
 - 2026-10-27 16:07 UTC Claude Code lead: Retire, Integrate (main = S).
@@ -144,6 +155,5 @@ review is independent of authorship, not of model family.
 - 2026-10-27 16:03–16:04 UTC Claude Code lead: Preflight, A `5c7963ba`, B `3e1f040a`, CheckBaseline, S `c2a4087f`, CheckSetup.
 
 ## Next action
-Owner opens one Claude Code session and one non-Claude client (Qoder or Codex) in `C:\Users\mofah\Desktop\AQR-EGX-wt\T-002`
-and saves Claude's `/context` excerpt plus the other client's quotation of an AGENTS.md rule under
-`outputs\tasks\T-001\observations\` (acceptance item 5). The programme's next task is T-002 (READY, not started).
+None for T-001. The programme's next task is T-002 (READY, not started): the owner assigns a verifier that is not the
+Qoder continuation.
