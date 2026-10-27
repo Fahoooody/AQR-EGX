@@ -1,54 +1,55 @@
 # T-001 — Adopt the agent workflow in AQR-EGX
 
-Status: IN_PROGRESS
-Writer: Claude Code / claude-opus-5-5 (lead, runs the procedure), since 2026-10-27; implementation subagent Claude Code / claude-sonnet-5-5
+Status: REVIEW (setup installed and integrated 2026-10-27; independent review of the installed state: ACCEPT_WITH_NOTES).
+Not DONE: acceptance item 5 (client-loading observation) is NOT MET and needs the owner. It changes no installed file.
+Writer: Claude Code / claude-opus-5-5 (lead; ran every procedure phase and made every commit), 2026-10-27. Script
+repairs and Windows rehearsals: Claude Code subagent / claude-sonnet-5-5 (implementer). No other writer.
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-001   Branch: task/T-001   Base: 3e1f040afddaefa6653a9a255ecb97167a2511bb (baseline B)
 Resources: test-home
 Frontend checks: not needed (T-001 changes no frontend code; the D6 frontend path is exercised in T-002 or later)
 
 ## Goal
 Install the adopted workflow (vault note `Adopted Agent Workflow`, 2026-10-26) with the smallest set of files,
-preserving and correctly attributing the uncommitted work (re-captured after the Qoder continuation finishes), then
-create T-002 (provisional: independent verification of the Hawkes calibration repair). No implementation pilot is selected yet.
+preserving and correctly attributing the uncommitted work, then create T-002 (independent verification of the
+delivered Hawkes calibration repair). No implementation pilot is selected.
 
 ## Scope
-Editable: `AGENTS.md` (new), `CLAUDE.md` (four edits on top of baseline A), `docs/tasks/README.md`,
+Editable: `AGENTS.md` (new), `CLAUDE.md` (edits on top of baseline A), `docs/tasks/README.md`,
 `docs/tasks/T-001-workflow-setup.md`, `docs/tasks/T-002-hawkes-residual-gof.md`, `scripts/verify.ps1` (new).
-Refs created by the procedure: `baseline/2026-10-26-tooling` (A), `baseline/2026-10-27-quant-wip` (B), `task/T-001` (S),
-`task/T-002`.
+Refs created: `baseline/2026-10-26-tooling` (A), `baseline/2026-10-27-quant-wip` (B), `task/T-001` (S, then R), `task/T-002`.
 Explicit staging authorized: the 7 unit-A paths and 50 unit-B paths (capture 2) listed in the T-001 procedure (D2, D3).
-Read only: everything else.
 Out of scope: shared Python environment, repository Git config, line endings, hook registration, CI, PRs, dispatch,
 pushing, moving or deleting outputs folders.
 
-## History (normative)
-```
-e33872266e6e3d43907c31b919dd4ca02d80a1a3  claude/egx-quant-lab-build-xrej1s (main checkout HEAD on 2026-10-26)
- └ A  baseline/2026-10-26-tooling     HEAD + 7 unit-A paths        parent HEAD
-   └ B  baseline/2026-10-27-quant-wip  A + 50 unit-B paths          parent A
-     └ S  task/T-001                   B + 6 setup paths            parent B     -> main fast-forwards to S
-       └ task/T-002 worktree base = S
-```
+## Code identities (installed 2026-10-27, all local; nothing pushed)
+| Ref | Commit | Parent | Content |
+| --- | --- | --- | --- |
+| previous HEAD of `claude/egx-quant-lab-build-xrej1s` | `e33872266e6e3d43907c31b919dd4ca02d80a1a3` | — | unchanged |
+| A `baseline/2026-10-26-tooling` | `5c7963baf9c2d145d860396e507b6ba31395c2a7` (tree `55ec7f08bf036ec4448fc1966b894697530f6d9f`) | `e3387226…` | 7 unit-A paths, content-exact (blobs normalised by core.autocrlf; byte-exact copies in the preservation tar) |
+| B `baseline/2026-10-27-quant-wip` | `3e1f040afddaefa6653a9a255ecb97167a2511bb` (tree `f34bca628e557fecb2bba5a78ea138c5414c6f58`) | A | 50 unit-B paths, combined and **unreviewed** |
+| S `task/T-001` setup | `c2a4087f46cf115e36010e4edcce725a6ebe5833` | B | 6 setup paths |
+| R `task/T-001` record (this file's commit) | see `git log -1 task/T-001` | S | this file only (bookkeeping) |
+| `claude/egx-quant-lab-build-xrej1s` | fast-forwarded to S, then to R | — | main checkout clean |
+| `task/T-002` | `c2a4087f…` (S) | — | worktree `C:\Users\mofah\Desktop\AQR-EGX-wt\T-002`; not started |
+
+Author of A, B, S and R: `Fahd <mofahd2004@gmail.com>` (D4). The `Worker:` trailer names who ran the procedure, not who
+wrote the preserved content (authorship of unit B is unattributed; Qoder and the council campaign both edited it).
+Package applied: `outputs\workflow_setup_t001_rev7_20261027` (pin `PACKAGE_SHA256SUMS.txt`, 33 files).
 
 ## Acceptance
-- [ ] Procedure phases Preflight, BaselineA, BaselineB and CheckBaseline all complete — proved by: the procedure log
-      (observation, artifact `outputs\tasks\T-001\procedure\procedure.log`).
-- [ ] Setup and CheckSetup complete; S changes exactly the 6 setup paths — proved by: procedure log.
-- [ ] verify.ps1 PASS in this worktree — proved by:
-      `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts\verify.ps1 -Task T-001 -CommandLine "python -m pytest tests/unit/test_quant_hawkes.py"`
-      (later items use the same form; only the arguments shown change).
-- [ ] verify.ps1 detects its failure cases — proved by self-test stamps (`-SelfTest`):
-      - INVALID_RUNTIME with `-SelfTestPythonPath <src of a second disposable copy>`;
-      - INVALID_STATE_CHANGED when the command edits a tracked file;
-      - INVALID_STATE_CHANGED when the command writes under `data\`;
-      - INVALID_RESOURCES for a declared real-mode run whose config has no real mode;
-      - REFUSED_MAIN_CHECKOUT from the main checkout.
-- [ ] Claude Code loads both instruction files, and one non-Claude client reads `AGENTS.md` — observation with
-      artifacts: a `/context` excerpt and the other client's quoted rule, saved under `outputs\tasks\T-001\observations\`.
-- [ ] An independent agent checks the stamps, logs and history above, and its finding is recorded under Review.
-- [ ] Retire and Integrate complete: the main checkout is clean at S, and 56 files are unchanged ignoring CR —
-      proved by: procedure log; then one stamp in a detached check worktree of S
-      (`-ExpectBranch DETACHED`, same test as above).
+- [x] Preflight, BaselineA, BaselineB, CheckBaseline complete — `outputs\tasks\T-001\procedure\procedure.log`;
+      per-phase logs `outputs\workflow_setup_t001_delivery_20261027\real_run\01…04_*`.
+- [x] Setup and CheckSetup complete; S changes exactly the 6 setup paths — same logs, `05_Setup`, `06_CheckSetup`.
+- [x] verify.ps1 PASS in this worktree, both shells — Checks table.
+- [x] verify.ps1 detects its failure cases on the installed worktree, both shells (INVALID_RUNTIME, INVALID_STATE_CHANGED
+      ×2, INVALID_RESOURCES, REFUSED_MAIN_CHECKOUT without state hashing, REFUSED_PROTECTED_RESOURCE) — Checks table.
+- [ ] **NOT MET:** Claude Code loads both instruction files, and one non-Claude client reads `AGENTS.md`. No Claude Code,
+      Codex, Qoder or Gemini CLI is on this PC's PATH for a scripted probe, and this lead session's project folder is not a
+      task worktree. Needs an owner-started session in `AQR-EGX-wt\T-002` (Claude Code `/context` and one other client
+      quoting an AGENTS.md rule), saved under `outputs\tasks\T-001\observations\`.
+- [x] Independent agent checked stamps, logs and history — Review table.
+- [x] Retire and Integrate complete: main clean at S; 56 files equal their retired copies ignoring CR (31 byte-identical,
+      25 line endings only); detached check worktree of S PASS on both shells — Checks table.
 
 ## Owner decisions
 - 2026-10-26 "ok save this because we will follow this now on" — vault `Adopted Agent Workflow.md`.
@@ -63,42 +64,86 @@ e33872266e6e3d43907c31b919dd4ca02d80a1a3  claude/egx-quant-lab-build-xrej1s (mai
 - 2026-10-27 ~17:15 Cairo, owner in the Claude Code session: D1 "Yes, all stopped" (no other writer edits the main
   checkout until T-001 integration finishes); D4 identity `Fahd <mofahd2004@gmail.com>`. Record:
   `outputs\workflow_setup_t001_rev5_20261027\demo\execution_evidence\OWNER_FACTS_D1_D4.md`.
-
-## Prerequisites before any phase changes the repository
-- D1: the owner confirms that all writers (Qoder, WorkBuddy, council, others) have stopped. Qoder reported its continuation
-  finished on 2026-10-27; capture 2 found the tree quiet. Neither is the owner's confirmation.
-- D4: the owner's Git name and email.
-- Preflight passes against capture 2. If anything has changed since, re-capture first.
+- 2026-10-27, owner's T-001 execution request (Claude Code session), settled items quoted verbatim:
+  - D7 "Keep the saved protection hook inactive during this setup and state that limitation."
+  - D8 "Use a planned stop of AQR's application during integration if it is running." (It was not running; nothing was stopped.)
+  - "Preserve tooling and quant work separately; combined quant work is an unreviewed baseline, not accepted code."
+  - "No push without separate approval for that specific push; never force-push."
+  - "Frontend changes require checks in their worktree before integration; scoped npm ci is authorised when needed."
+  - Model allocation: Opus lead; Haiku for inventory/log summaries; Sonnet implementer; a separate Sonnet reviewer.
 
 ## Outstanding programme work (recorded; not part of T-001)
 - `epo` has no independent review: Qoder's P2 review of `epo.py` is a self-review (Qoder REMAINING_WORK §B2).
 - The full repository test suite has never been run on this tree. Qoder ran only the quant selection: 556 passed,
-  reported, not reproduced (REMAINING_WORK §B1).
-- Qoder's completion report is not independent acceptance of unit B. Unit B is preserved unreviewed.
+  reported, not reproduced (REMAINING_WORK §B1). T-001 ran only `tests/unit/test_quant_hawkes.py` (29 passed).
+- The broader engine acceptance audit is open. Unit B is preserved unreviewed; Qoder's completion report is not acceptance.
 
 ## Bookkeeping-only paths
 This file.
 
-## Checks (stamps only, newest first)
+## Checks (stamps only, newest first; stamp root `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-001\`)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-10-27 16:08:55 | PASS (29 passed), pwsh 7.6.8 | S `c2a4087f`, detached `AQR-EGX-wt\T-001-check`; egxlab from that worktree's `src`; test home in run folder; no config; demo | `-Task T-001 -CommandLine "python -m pytest tests/unit/test_quant_hawkes.py" -ExpectBranch DETACHED` | `runs\20261027T160855756Z_67c252_c2a4087f\stamp.json` |
+| 2026-10-27 16:08:30 | PASS (29 passed), powershell 5.1.26100 | same | same | `runs\20261027T160830117Z_408e4e_c2a4087f\stamp.json` |
+| 2026-10-27 16:07:08 | REFUSED_PROTECTED_RESOURCE (expected), pwsh | S, T-001 worktree | acceptance case g | `selftest\20261027T160708731Z_06dbd0_c2a4087f\stamp.json` |
+| 2026-10-27 16:07:07 | REFUSED_MAIN_CHECKOUT (expected; state_captured=false), pwsh | main checkout | acceptance case f | `selftest\20261027T160707755Z_950901_e3387226\stamp.json` |
+| 2026-10-27 16:07:06 | INVALID_RESOURCES (expected), pwsh | S | acceptance case e | `selftest\20261027T160706261Z_fcd140_c2a4087f\stamp.json` |
+| 2026-10-27 16:07:03 | INVALID_STATE_CHANGED (expected, data\), pwsh | S | acceptance case d | `selftest\20261027T160703772Z_f03c55_c2a4087f\stamp.json` |
+| 2026-10-27 16:07:01 | INVALID_STATE_CHANGED (expected, tracked file), pwsh | S | acceptance case c | `selftest\20261027T160701202Z_211132_c2a4087f\stamp.json` |
+| 2026-10-27 16:06:59 | INVALID_RUNTIME (expected; import from a second disposable clone), pwsh | S | acceptance case b | `selftest\20261027T160659720Z_182359_c2a4087f\stamp.json` |
+| 2026-10-27 16:06:22 | PASS, pwsh 7.6.8 | S, `AQR-EGX-wt\T-001`; egxlab `AQR-EGX-wt\T-001\src\egxlab\__init__.py`; ROOT = worktree; home in run folder; no config; demo | `python -m pytest tests/unit/test_quant_hawkes.py` | `runs\20261027T160622641Z_d0fa3e_c2a4087f\stamp.json` |
+| 2026-10-27 16:06:18 | REFUSED_PROTECTED_RESOURCE (expected), powershell 5.1 | S | case g | `selftest\20261027T160618692Z_f85778_c2a4087f\stamp.json` |
+| 2026-10-27 16:06:16 | REFUSED_MAIN_CHECKOUT (expected; state_captured=false), powershell 5.1 | main checkout | case f | `selftest\20261027T160616973Z_a75a64_e3387226\stamp.json` |
+| 2026-10-27 16:06:14 | INVALID_RESOURCES (expected), powershell 5.1 | S | case e | `selftest\20261027T160614167Z_1f74f0_c2a4087f\stamp.json` |
+| 2026-10-27 16:06:09 | INVALID_STATE_CHANGED (expected, data\), powershell 5.1 | S | case d | `selftest\20261027T160609743Z_9a32c7_c2a4087f\stamp.json` |
+| 2026-10-27 16:06:05 | INVALID_STATE_CHANGED (expected, tracked file), powershell 5.1 | S | case c | `selftest\20261027T160605201Z_9d6532_c2a4087f\stamp.json` |
+| 2026-10-27 16:06:02 | INVALID_RUNTIME (expected), powershell 5.1 | S | case b | `selftest\20261027T160602135Z_28b47b_c2a4087f\stamp.json` |
+| 2026-10-27 16:05:18 | PASS, powershell 5.1.26100 | S, `AQR-EGX-wt\T-001`; egxlab from the worktree; home in run folder; no config; demo | `python -m pytest tests/unit/test_quant_hawkes.py` | `runs\20261027T160518434Z_fb4257_c2a4087f\stamp.json` |
+
+Acceptance summaries: `outputs\workflow_setup_t001_delivery_20261027\real_run\acceptance_{ps51,ps7}\acceptance.md` (9/9 each).
 
 ## Observations
 | When | What was observed | By | Artifact |
 | --- | --- | --- | --- |
-| 2026-10-26 | Phase 0 inventory and preservation (predates the `outputs\tasks\` convention) | Claude | `outputs\workflow_setup_t001_20261026\` |
+| 2026-10-26 | Phase 0 inventory and preservation | Claude | `outputs\workflow_setup_t001_20261026\` |
 | 2026-10-27 13:22 UTC | Capture 2 (57 files) after Qoder's final checkpoint | Claude (read-only) | `outputs\workflow_setup_t001_capture2_20261027\` |
-| 2026-10-27 14:12–14:19 UTC | rev5 rehearsal executed on Windows: prechecks 10/10 both shells; full runs FAILED (P5, P8, StrictMode crash); real repo and vault unchanged | Claude Code lead (Opus 5.5) | `outputs\workflow_setup_t001_rev5_20261027\demo\execution_evidence\EXECUTION_RECORD.md` |
-| 2026-10-27 UTC | rev6 repairs and rehearsals on Windows (PS 5.1.26100 and 7.6.8); failed attempts preserved | Claude Code Sonnet subagent | `outputs\workflow_setup_t001_rev6_20261027\demo\execution_evidence\EXECUTION_RECORD.md` |
+| 2026-10-27 14:12–14:19 UTC | rev5 rehearsal on Windows: prechecks 10/10 both shells; full runs FAILED (P5, P8, StrictMode crash); real repo and vault unchanged | Claude Code lead (Opus 5.5) | `outputs\workflow_setup_t001_rev5_20261027\demo\execution_evidence\EXECUTION_RECORD.md` |
+| 2026-10-27 | rev6 repairs; 3 failed + 2 passing rehearsals (attempt 5 re-run after draft-doc edits); final 49/49 both shells | Claude Code Sonnet 5.5 subagent | `outputs\workflow_setup_t001_rev6_20261027\demo\execution_evidence\EXECUTION_RECORD.md` |
+| 2026-10-27 | rev7 review repairs; rehearsal 58/58 + prechecks 10/10 both shells, first attempt | Claude Code Sonnet 5.5 subagent | `outputs\workflow_setup_t001_rev7_20261027\demo\execution_evidence\EXECUTION_RECORD.md` |
+| 2026-10-27 16:03 UTC | Fresh Preflight on the real repo: 57 files equal capture 2; no `EGXLAB_*` set; no listener on 8799/8765; AQR app not running | Claude Code lead | `real_run\01_Preflight.log` |
+| 2026-10-27 16:05 UTC | First acceptance attempt refused by its own guard (operator passed -ScratchDir inside -OutRoot); nothing ran | Claude Code lead | `real_run\07_acceptance_ps51.attempt1_operator_error.log` |
+| 2026-10-27 16:07:45–47 UTC | Retire → Integrate window ≈2 s; no app/process using the repo; collector task unchanged (next 20:30 Cairo) | Claude Code lead | `real_run\09_Retire.log`, `10_Integrate.log` |
 
 ## Review
 | Reviewed item | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
-| Phase 0 package | WorkBuddy AI | 3 blockers, 4 high, 15 others | Revised in `workflow_setup_t001_rev2_20261027` (per-finding table in its REPORT.md) |
+| Phase 0 package | WorkBuddy AI | 3 blockers, 4 high, 15 others | Revised in `workflow_setup_t001_rev2_20261027` |
+| rev6 package + raw evidence | Claude Code subagent / claude-sonnet-5-5 (did not author scripts or fixes) | APPLY_PERMITTED_WITH_CONDITIONS; 0 blocking, 0 high, 6 medium, 10 low, 6 info | `outputs\workflow_setup_t001_delivery_20261027\REVIEW_DISPOSITIONS.md`; repaired in rev7 |
+| rev7 (targeted re-review) | same reviewer | APPLY_PERMITTED_WITH_CONDITIONS; 0 blocking/high; R7-01 medium (D7/D8 in record: done here) | `outputs\workflow_setup_t001_rev6_review_20261027\REREVIEW_rev7.md` |
+| installed setup + final evidence (S, this record draft) | same reviewer | ACCEPT_WITH_NOTES, no blocking: history, authorship, no push, preservation (57 copies, 30 moved, tar intact), stamps and this record verified; N1 status wording, N2 verdict here | N1/N2 applied in this file; `outputs\workflow_setup_t001_rev6_review_20261027\INSTALLED_REVIEW.md` |
+
+Independence limitation: implementer and reviewer were both Sonnet 5.5 subagents of the same Claude Code session; the
+review is independent of authorship, not of model family.
+
+## Limitations
+- The saved hook `.claude/hooks/protect_paths.py` is committed in A but **inactive** (D7): no client registers it.
+  Protection is instructions + verify.ps1 detection + review; detection does not prevent writes.
+- Unit A's `.claude/settings.json` (now committed) enables the third-party plugin `effortless@effortless` from GitHub
+  `HeyCubit/effortless` (unpinned) in every worktree. Preserved per D3; not approved by preserving it.
+- verify.ps1's import attestation is a probe in the same interpreter/env/cwd, not the test process itself.
+- After integration 25 restored files differ from their pre-T-001 working copies only in line endings (CRLF from
+  `autocrlf=true`); content is identical. Retired byte-exact copies: `outputs\tasks\T-001\retired_main_checkout_copies\`.
+- Acceptance item 5 not met (above). Only the Hawkes test file was run; the full suite remains unrun.
 
 ## Log (newest first)
-- (filled by the procedure's operator: phase, worker, SHAs A/B/S)
+- 2026-10-27 Claude Code lead: RecordT001 (this file) as R on task/T-001; main fast-forwarded to R.
+- 2026-10-27 16:08 UTC Claude Code lead: detached check of S PASS both shells; CreateT002 at S.
+- 2026-10-27 16:07 UTC Claude Code lead: Retire, Integrate (main = S).
+- 2026-10-27 16:05–16:07 UTC Claude Code lead: acceptance on installed worktree 9/9 both shells.
+- 2026-10-27 16:03–16:04 UTC Claude Code lead: Preflight, A `5c7963ba`, B `3e1f040a`, CheckBaseline, S `c2a4087f`, CheckSetup.
 
 ## Next action
-Run t001_acceptance.ps1 in this worktree under both shells, then Retire, Integrate, CreateT002 and RecordT001 per
-`outputs\workflow_setup_t001_rev6_20261027\PROCEDURE.md`.
+Owner opens one Claude Code session and one non-Claude client (Qoder or Codex) in `C:\Users\mofah\Desktop\AQR-EGX-wt\T-002`
+and saves Claude's `/context` excerpt plus the other client's quotation of an AGENTS.md rule under
+`outputs\tasks\T-001\observations\` (acceptance item 5). The programme's next task is T-002 (READY, not started).
