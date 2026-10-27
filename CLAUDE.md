@@ -1,5 +1,10 @@
 # EGX Quant Lab: project instructions for Claude Code
 
+@AGENTS.md
+
+The shared, tool-neutral rules are in `AGENTS.md` (imported above); they win for workflow, commands, commits and
+integration. This file adds only Claude Code specifics.
+
 Local research and decision support for EGX equities. Recommendations only: the owner invests manually; the lab never
 places orders or holds broker credentials. Investment validation is NOT VALIDATED; passing synthetic tests is not an
 investment edge.
@@ -19,15 +24,18 @@ investment edge.
 - Independent audit and review folders are read only: copy anything you need to run into a scratch folder.
 
 ## Working
-- Python: `C:\Users\mofah\AppData\Local\egx-py312\Scripts\python.exe` (and `egxlab.exe`); tests from the repo root:
-  `python -m pytest -q -p no:cacheprovider` (focused: add a path or `-k`). Frontend (`web/`): only if it changes.
+- Checks: only through `scripts\verify.ps1`, in the exact form shown in `AGENTS.md` ("Running checks: one command").
+  Never run bare `python -m pytest` or `egxlab.exe` in a task worktree: the shared interpreter
+  `C:\Users\mofah\AppData\Local\egx-py312\Scripts\python.exe` is verify.ps1's `-Python` default and imports the main
+  checkout without its override. Frontend (`web/`): only if it changes, after `npm ci` in the task worktree.
 - Line endings: `core.autocrlf=true`; compare committed evidence with `git cat-file -p HEAD:<path>`.
 - Simplicity (adapted from Ponytail, MIT, DietrichGebert/ponytail@9cc65d0): reuse existing code before adding any;
   make the smallest complete change and finish every caller, test and fixture it touches; no speculative options.
   Never simplify away financial validation, transaction boundaries, causality, exact retries, provenance or a
   meaningful test.
 - Bug fixes: reproduce first (a failing test), fix the shared code once, keep the regression.
-- Commits end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`; push normally, never force; no PR unless asked.
+- Commits Claude makes add `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` after the `Worker:` trailer.
+  Identity, message form and push rule: `AGENTS.md` (no push without the owner's approval). No PR unless asked.
 
 ## Delegation (only when it pays; small tasks are done directly)
 - Agents in `.claude/agents/`: `egx-scout` (Haiku, read-only discovery), `egx-implementer` (Sonnet, one bounded change
@@ -82,8 +90,8 @@ investment edge.
   (HEAD or working-tree hashes differ from its manifest). Rebuild only with `graphify extract . --code-only`; never
   `install`, `hook`, `label`, `add` or `cluster-only`.
 - **Development memory.** Obsidian is the primary project-memory navigator (owner decision, 2026-10-18).
-  Read `C:\Users\mofah\Documents\ChatGPT\AQR\knowledge\AQR-Lab\01 Project\AI Start Here.md`,
-  then `Project Snapshot.md`, `Active Work and Handoffs.md` and only task-relevant topic/source notes.
+  Read `C:\Users\mofah\Documents\ChatGPT\AQR\knowledge\AQR-Lab\1 Start Here\AI Agent Guide.md`,
+  then `2 Current Work\Current Status.md`, `2 Current Work\Active Work and Next Steps.md` and only task-relevant notes.
   Inspect original code and dated evidence before consequential changes; distinguish verified, reported and proposed.
   Save meaningful outcomes, owner decisions, checks, limitations and next steps back to the relevant vault note;
   update its current summary and link the exact handoff/evidence. Do not reread the whole vault or archive.
