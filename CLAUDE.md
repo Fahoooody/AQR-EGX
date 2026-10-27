@@ -37,7 +37,8 @@ investment edge.
   `checkpoint-handoff` (closing a milestone). Whole-project audits run only when explicitly requested.
 
 ## Model routing (owner instruction, 2026-10-10; it adds to the rules above and removes none of them)
-- **Opus:** the director, at medium effort ordinarily, higher only for one named hard problem. It does task
+- **Opus:** the director, at **medium effort only** (owner, 2026-10-17): never raised to high or above automatically
+  (see "Dev tooling"). It does task
   decomposition, architecture decisions, difficult debugging, statistical validity and financial safeguards, and it
   examines consequential changes and unresolved findings, without repeating completed investigations.
 - **Sonnet:** most implementation, ordinary debugging, tests and documentation (`egx-implementer`). A separate Sonnet
@@ -57,3 +58,40 @@ investment edge.
 - **Usage limit:** if one interrupts work, leave a short checkpoint (branch, commit, uncommitted changes, active
   processes, completed checks, open findings, exact next action). Never start a polling or waiting process for the
   reset; resume from the checkpoint at the next permitted continuation.
+
+## Dev tooling (owner instruction, 2026-10-16; record and rollback in the vault note `Dev tooling`)
+- **Effort (effortless plugin, Haiku judge).** Owner preference (2026-10-17, superseding the 2026-10-16 rules): the
+  Opus lead runs at **medium only**, never raised to high or above automatically. Effortless options pin
+  `effortFloor=medium` and `effortCeiling=medium` (Auto's picks are clamped to that range, `register.tsx` L4131), so
+  Auto may stay on; if the ceiling is ever found above medium, keep Auto off and the lead at `/effort medium`. A level
+  the owner names in a prompt is the owner's choice and is not automatic. Sonnet: bounded implementation and suitable
+  technical work. Haiku: simple inventory, searches and documentation. Automatic model switching stays **off**
+  (`modelAuto=off`); never enable it, Jev or helper effort. Review requirements are unchanged: the lead's own review
+  of consequential changes and the independent `egx-reviewer` review per milestone.
+- **Compaction and handoff.** Compaction uses the session model (`compactWith=session`) so the instructions below
+  apply. effortless Full handoff runs `session-checkpoint`; `docs/handoff/CLAUDE_CONTINUATION_HANDOFF.md` stays the
+  only handoff (no root `HANDOFF.md`).
+- **Concise replies.** Routine updates and worker summaries follow the rules of `.claude/skills/caveman` in plain,
+  readable English (articles allowed), with its exceptions. Code, errors, numbers, units, negations, citations and
+  uncertainty stay exact. Financial explanations, audit evidence, docs, commits and handoffs keep full detail.
+- **Code graph (Graphify, local, optional).** `graphify query|explain|path` from the repo root reads `graphify-out/`
+  (not committed). It is a navigation aid, never evidence. Required: (1) any complete caller or impact analysis uses
+  normal source search (Grep), because the graph misses module-alias calls (`B._open_nowrite`: 0 of 3 test callers)
+  and can merge same-named symbols (class `Snapshot` and function `snapshot` in `collector_bridge.py` became one node);
+  (2) before a consequential edit, read the actual source; (3) use normal search instead whenever the index is stale
+  (HEAD or working-tree hashes differ from its manifest). Rebuild only with `graphify extract . --code-only`; never
+  `install`, `hook`, `label`, `add` or `cluster-only`.
+- **Development memory.** Obsidian is the primary project-memory navigator (owner decision, 2026-10-18).
+  Read `C:\Users\mofah\Documents\ChatGPT\AQR\knowledge\AQR-Lab\01 Project\AI Start Here.md`,
+  then `Project Snapshot.md`, `Active Work and Handoffs.md` and only task-relevant topic/source notes.
+  Inspect original code and dated evidence before consequential changes; distinguish verified, reported and proposed.
+  Save meaningful outcomes, owner decisions, checks, limitations and next steps back to the relevant vault note;
+  update its current summary and link the exact handoff/evidence. Do not reread the whole vault or archive.
+  Hindsight automatic recall/retention is retired; historical memories are preserved in the vault, not current authority.
+  Do not bulk-import raw records, credentials, datasets or code copies. Repository evidence wins over summaries.
+
+## Compact instructions
+Keep: the active task and the owner's instructions verbatim; constraints in force (protected paths, financial
+boundaries, approvals, the effort rule); branch, HEAD and every uncommitted or untracked path; unresolved findings with
+ID, status and evidence path; exact commands, test counts and errors; worker models. Mark each claim verified,
+reported or proposed.

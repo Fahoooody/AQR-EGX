@@ -1,0 +1,13 @@
+{
+  "extraKnownMarketplaces": {
+    "effortless": {
+      "source": {
+        "source": "github",
+        "repo": "HeyCubit/effortless"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "effortless@effortless": true
+  }
+}
