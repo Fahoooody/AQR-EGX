@@ -1,8 +1,12 @@
 # T-003 — Hawkes residual-GOF repair: input order and labelling (T-002 findings F-1 to F-4)
 
-Status: PROPOSED (opened 2026-10-27 23:40 Cairo at the owner's request; not started, no worktree yet)
-Writer: none
-Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-003   Branch: task/T-003   Base: to be set when the worktree is created. It must contain T-002's commits (at least `e6fbf61`), so it is either the integration commit after T-002 is merged or `task/T-002`'s tip. Record the full SHA here.
+Status: IN_PROGRESS (started 2026-10-27 23:41 Cairo)
+Writer: Claude Code / Opus 5.5 lead (this file only), since 2026-10-27 23:41 Cairo. Code and tests: a Sonnet implementer subagent (`egx-implementer`). Lead and implementer never write at the same time. Reviewer: a separate Sonnet subagent (`egx-code-reviewer`), read only, author of nothing it reviews.
+Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-003   Branch: task/T-003   Base: `78918b6207637a7004fa765d28b78c24025dea88` (`task/T-002` tip; T-002 is not integrated)
+Base check (2026-10-27): S `c2a4087f` is an ancestor of both the base and the main checkout's `ab3ec569`. The base is not in main. The base adds only the T-002 independent tests and the T-002/T-003 task files to S. No `task/T-003` branch or worktree existed before. T-002 and the main checkout were both clean. Blobs at the base:
+- `hawkes.py` `88aa3d9e`;
+- `test_quant_hawkes.py` `d74153eb`;
+- `test_quant_hawkes_independent.py` `7cc00599` (working file SHA-256 `e4056589…` in T-002 with LF, CRLF here).
 Resources: test-home
 Frontend checks: not needed (no frontend change; the labels reach the UI only as data)
 
@@ -83,6 +87,34 @@ Out of scope:
 ## Owner decisions
 - 2026-10-27 23:40 Cairo: "Open a Hawkes-only engine repair task for F-1 to F-4 (task file only, not started)." —
   Claude Code session that ran T-002.
+- 2026-10-27 23:41 Cairo (same session): "Proceed with T-003: repair the four Hawkes findings, test the changes and
+  obtain independent review." Decisions:
+  - "F-1: reject unsorted event times explicitly. Do not silently sort them."
+  - "F-2: enforce resid_n_mc = 0 or ≥10 and give the correct withholding/refusal reason for the condition encountered."
+  - "F-3: correct the docstring to describe the actual algorithm."
+  - "F-4: disclose that the calibration null uses fitted parameters. The reviewer must determine whether that
+    disclosure accurately bounds the statistical claim; wording alone must not conceal a mathematical defect."
+  - "Any necessary change to independent tests must be explained and separately reviewed; do not weaken their numerical
+    expectations."
+  - "integrate locally only when permitted by the recorded approval rules … Do not push."
+
+## Implementation decisions (lead, 2026-10-27; routine, within the owner's decisions)
+- D-a, F-1: a single validator applies to `fit`, `compensator`, `transformed_residuals`, `residual_ks` and
+  `calibrate_residual_ks`. It checks, in this order: finite; no time below 0; strictly increasing (an unsorted or
+  duplicate stream is refused with a message that says so); the last event before the horizon. `fit` stops sorting.
+  This is the owner's "do not silently sort". The existing refusal messages are kept for the conditions they already
+  name.
+- D-b, F-2: `run` refuses `resid_n_mc` in 1-9 (`MethodRefused`, so REFUSED). `ParamSpec` stays `[0, 500]`, because one
+  range cannot say "0 or at least 10". A direct `calibrate_residual_ks` call with `n_mc < 10` stays a withholding
+  rather than an exception, so the T-002 bookkeeping tests that call it directly remain meaningful. The reason then
+  names the binding condition, and a new field `resid_withheld_condition` (`"min_draws_requested"`,
+  `"min_valid_draws"` or `"valid_fraction"`) says which one. Kinds keep their names.
+- D-c, F-4: the calibrated kind gets a non-empty `why`. It states that the null is the fitted exponential-kernel
+  Hawkes (a plug-in, approximately valid for large samples, not exact). It states that it accounts for estimating
+  mu, alpha and beta but not for the choice of model class. It also states the conditioning on usable draws. The run
+  limitations carry the same caveat.
+- Independent tests, expected edits: L268 (`why == ""`) changes to a positive assertion on the disclosure. Every other
+  numerical expectation stays. Any further edit is logged with its reason and reviewed separately.
 
 ## Bookkeeping-only paths
 This file. Every other change needs a new stamp.
@@ -100,6 +132,8 @@ This file. Every other change needs a new stamp.
 | --- | --- | --- | --- |
 
 ## Log (newest first)
+- 2026-10-27 23:41 Cairo, Claude Code (Opus 5.5 lead): started. Created the worktree at `78918b6` after the base check
+  in the header; recorded the owner decisions and the implementation decisions D-a to D-c.
 - 2026-10-27 23:40 Cairo, Claude Code (Opus 5.5): opened as PROPOSED from T-002's findings. Committed on `task/T-002`
   so that it is integrated with T-002. No worktree, no writer.
 
