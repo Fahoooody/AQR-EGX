@@ -118,7 +118,9 @@ SPEC = EngineSpec(
 
 # --------------------------------------------------------------------------------------------- core mathematics
 def intensity(t: float | np.ndarray, events: np.ndarray, mu: float, alpha: float, beta: float) -> Any:
-    """``lambda(t) = mu + alpha * sum_{t_i < t} exp(-beta (t - t_i))``, evaluated vectorised over ``t``."""
+    """``lambda(t) = mu + alpha * sum_{t_i < t} exp(-beta (t - t_i))``, evaluated vectorised over ``t``.
+
+    Deliberately NOT validated: the sum over ``t_i < t`` does not depend on the order of the events."""
     ts = np.asarray(events, dtype=float)
     tt = np.atleast_1d(np.asarray(t, dtype=float))
     if ts.size == 0:
@@ -133,7 +135,13 @@ def intensity(t: float | np.ndarray, events: np.ndarray, mu: float, alpha: float
 
 
 def loglik(events: np.ndarray, horizon: float, mu: float, alpha: float, beta: float) -> float:
-    """The closed-form log-likelihood. Returns ``-inf`` for a non-positive rate (the caller treats it as infeasible)."""
+    """The closed-form log-likelihood. Returns ``-inf`` for a non-positive rate (the caller treats it as infeasible).
+    Refuses an invalid stream (see :func:`_check_events`): the recursion below is only right for increasing times."""
+    return _loglik(_check_events(events, horizon), horizon, mu, alpha, beta)
+
+
+def _loglik(events: np.ndarray, horizon: float, mu: float, alpha: float, beta: float) -> float:
+    """:func:`loglik` without validation, for the optimiser and the Hessian, whose stream :func:`fit` already checked."""
     ts = np.asarray(events, dtype=float)
     if ts.size == 0:
         return -float(mu) * float(horizon) if mu > 0 else -math.inf
@@ -162,6 +170,10 @@ def _check_events(events: np.ndarray, horizon: float) -> np.ndarray:
     as a float array, UNCHANGED (never sorted): a caller passing unordered times has a bug, and a silently sorted stream
     would be fitted and tested as if it were the stream the caller meant."""
     ts = np.asarray(events, dtype=float)
+    if ts.ndim != 1:
+        raise MethodRefused(f"the event stream must be a 1-D array of times, got {ts.ndim} dimensions")
+    if not (math.isfinite(float(horizon)) and float(horizon) > 0.0):
+        raise MethodRefused(f"the window horizon must be finite and positive, got {horizon!r}")
     if not np.isfinite(ts).all():
         raise MethodRefused("the event stream has a non-finite time: a session that never happened cannot be fitted")
     if ts.size and ts.min() < 0.0:
@@ -208,8 +220,12 @@ def transformed_residuals(events: np.ndarray, horizon: float, mu: float, alpha: 
 RESID_GOF_VERSION = "hawkes-resid-gof/1"
 PLUG_IN_NOTE = ("the null is the exponential-kernel Hawkes process at the fitted (mu, alpha, beta): a plug-in "
                 "parametric bootstrap that accounts for estimating the three parameters by refitting every draw, "
-                "approximately valid in large samples, not exact. It does not test against other kernels or model "
-                "classes specifically, and it is conditional on the usable draws (their count is resid_valid_draws)")
+                "a large-sample approximation, not exact and not proved for this process: it was checked by "
+                "simulation only at branching ratio 0.5 with 150 sessions, and may be unreliable near criticality, "
+                "for short windows, for fits at a bound, or for integer-session panel times. It does not test against "
+                "other kernels or model classes specifically, and it is conditional on the usable draws (their count "
+                "is resid_valid_draws; inspect resid_draws_too_short and resid_draws_non_stationary for the excluded "
+                "ones)")
 MIN_RESID_VALID_FRACTION = 0.5
 MIN_RESID_DRAWS = 10
 
@@ -249,7 +265,9 @@ def calibrate_residual_ks(events: np.ndarray, horizon: float, fitted: dict[str, 
     the fraction). The result is therefore conditional on the draws that were usable. Refuses an invalid observed
     stream before anything is simulated.
     """
-    _check_events(events, horizon)
+    if _check_events(events, horizon).size < MIN_EVENTS:
+        raise MethodRefused(f"the observed stream has fewer than {MIN_EVENTS} events, so it could never have been "
+                            f"fitted and cannot be calibrated")
     obs = residual_ks(events, horizon, fitted["mu"], fitted["alpha"], fitted["beta"])
     rng = np.random.default_rng(seed)
     drawn: list[float] = []
@@ -280,7 +298,8 @@ def calibrate_residual_ks(events: np.ndarray, horizon: float, fitted: dict[str, 
         elif valid < MIN_RESID_DRAWS:
             cond = "min_valid_draws"
             reason = (f"only {valid} of {n_mc} draws produced a refittable stationary process, fewer than the "
-                      f"minimum of {MIN_RESID_DRAWS} usable draws")
+                      f"{required} usable draws required (at least {MIN_RESID_DRAWS} and "
+                      f"{MIN_RESID_VALID_FRACTION:.0%} of n_mc)")
         else:
             cond = "valid_fraction"
             reason = (f"only {valid} of {n_mc} draws produced a refittable stationary process, under the "
@@ -315,7 +334,7 @@ def fit(events: np.ndarray, horizon: float, *, n_starts: int = 4) -> dict[str, A
 
     def nll(theta: np.ndarray) -> float:
         mu, alpha, beta = np.exp(theta)
-        v = loglik(ts, horizon, mu, alpha, beta)
+        v = _loglik(ts, horizon, mu, alpha, beta)
         return 1e12 if not math.isfinite(v) else -v
 
     best: dict[str, Any] | None = None
@@ -348,7 +367,7 @@ def _standard_errors(ts: np.ndarray, horizon: float, mu: float, alpha: float, be
     Returns ``None`` when the Hessian is not negative definite: in that case the approximation does not hold and
     reporting numbers from it would be worse than reporting nothing."""
     def f(v: np.ndarray) -> float:
-        return loglik(ts, horizon, *np.abs(v))
+        return _loglik(ts, horizon, *np.abs(v))
 
     x0 = np.array([mu, alpha, beta], dtype=float)
     h = np.zeros((3, 3))
@@ -479,7 +498,8 @@ def run(panel: ResearchPanel | None, p: dict[str, Any], seed: int | None, cost: 
     gof = (calibrate_residual_ks(events, horizon, f, n_mc=n_mc, seed=seed, n_starts=int(p["n_starts"]))
            if n_mc > 0 else
            {"RESID_GOF_VERSION": RESID_GOF_VERSION, "ks_statistic": ks_stat, "pvalue": None,
-            "kind": "DESCRIPTIVE_ONLY", "resid_n_mc": 0, "resid_valid_draws": 0, "why":
+            "kind": "DESCRIPTIVE_ONLY", "resid_n_mc": 0, "resid_valid_draws": 0, "resid_withheld_condition": None,
+            "why":
             "no calibration was requested (resid_n_mc=0): ks_statistic is a distance, not a test, and the naive "
             "Uniform(0,1) p-value for it is invalid because mu, alpha and beta were estimated on this same stream"})
 
@@ -547,8 +567,11 @@ def run(panel: ResearchPanel | None, p: dict[str, Any], seed: int | None, cost: 
                      "a parametric-bootstrap-calibrated p-value.",
                      "A calibrated p-value (resid_n_mc >= 10) is a plug-in parametric bootstrap under the fitted "
                      "exponential-kernel Hawkes: it accounts for estimating mu, alpha and beta by refitting each draw, "
-                     "is approximately valid in large samples rather than exact, is conditional on the usable draws "
-                     "(resid_valid_draws), and is not a test against other kernels or model classes specifically.",
+                     "is a large-sample approximation, not exact and not proved for this process (checked by simulation "
+                     "only at branching ratio 0.5 with 150 sessions; possibly unreliable near criticality, for short "
+                     "windows, for fits at a bound or for integer-session panel times), is conditional on the usable "
+                     "draws (resid_valid_draws; inspect resid_draws_too_short and resid_draws_non_stationary), and is "
+                     "not a test against other kernels or model classes specifically.",
                      "Session-level events only: a daily panel cannot resolve intraday contagion."],
     )
 

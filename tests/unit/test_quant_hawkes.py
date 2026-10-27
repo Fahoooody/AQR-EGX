@@ -347,8 +347,8 @@ def test_t003_the_sorted_stream_still_gives_a_calibrated_p_value():
     """The T-002 reproduction: the shuffled copy used to come back 'calibrated'; the sorted one still does."""
     ev = _t003_valid_stream()
     f = H.fit(ev, 150.0, n_starts=2)
-    g = H.calibrate_residual_ks(ev, 150.0, f, n_mc=10, seed=1, n_starts=2)
-    assert g["kind"] in ("parametric_bootstrap_calibrated", "WITHHELD_INSUFFICIENT_DRAWS")
+    g = H.calibrate_residual_ks(ev, 150.0, f, n_mc=20, seed=1, n_starts=2)
+    assert g["kind"] == "parametric_bootstrap_calibrated" and 0.0 < g["pvalue"] <= 1.0
     with pytest.raises(MethodRefused, match="increasing order"):
         H.calibrate_residual_ks(np.random.default_rng(5).permutation(ev), 150.0, f, n_mc=10, seed=1, n_starts=2)
 
@@ -457,3 +457,58 @@ def test_t003_the_disclosure_is_persisted_and_the_limitation_is_listed(tmp_path)
     gof = json.loads(QuantHome(tmp_path / "q").artifact(rec.experiment_id, "fit")[0])["residual_gof"]
     assert gof["why"] == note
     assert any("plug-in" in x.lower() for x in back.limitations), back.limitations
+
+
+# --------------------------------------------------------------- T-003 review corrections
+def test_t003_the_disclosure_bounds_the_claim_and_does_not_assert_validity(tmp_path):
+    note = H.PLUG_IN_NOTE
+    assert "not exact" in note and "not proved" in note
+    assert "valid in large samples" not in note
+    assert "resid_draws_non_stationary" in note
+    rec, _ = run_experiment(QuantHome(tmp_path / "q"), "hawkes", panel_spec={"kind": "none"}, params=_t003_params(),
+                            seed=11)
+    lim = " ".join(rec.limitations)
+    assert "not exact" in lim and "not proved" in lim and "valid in large samples" not in lim
+
+
+def test_t003_loglik_refuses_an_unordered_stream_and_intensity_does_not_depend_on_order():
+    ev = _t003_valid_stream()
+    good = H.loglik(ev, 150.0, 0.5, 0.6, 1.5)
+    assert math.isfinite(good) and good < 0
+    with pytest.raises(MethodRefused, match="increasing order"):
+        H.loglik(ev[::-1].copy(), 150.0, 0.5, 0.6, 1.5)
+    shuffled = np.random.default_rng(2).permutation(ev)
+    t = np.linspace(0.0, 150.0, 37)
+    np.testing.assert_allclose(H.intensity(t, shuffled, 0.5, 0.6, 1.5), H.intensity(t, ev, 0.5, 0.6, 1.5), rtol=1e-12)
+
+
+def test_t003_a_non_1d_stream_and_a_bad_horizon_are_refused():
+    ev = _t003_valid_stream()
+    with pytest.raises(MethodRefused, match="1-D"):
+        H.residual_ks(ev.reshape(-1, 1), 150.0, 0.5, 0.6, 1.5)
+    for bad in (float("nan"), float("inf"), 0.0, -5.0):
+        for stream in (ev, np.empty(0)):
+            with pytest.raises(MethodRefused, match="horizon"):
+                H.compensator(stream, bad, 0.5, 0.6, 1.5)
+
+
+def test_t003_calibrate_refuses_an_observed_stream_too_short_to_have_been_fitted():
+    ev = np.arange(1.0, H.MIN_EVENTS)             # MIN_EVENTS - 1 valid events
+    for stream in (ev, np.empty(0)):
+        with pytest.raises(MethodRefused, match="fewer than"):
+            H.calibrate_residual_ks(stream, 100.0, _T003_FITTED, n_mc=10, seed=1, n_starts=1)
+
+
+def test_t003_the_reason_states_the_requirement_that_actually_binds(monkeypatch):
+    out = _t003_scripted(monkeypatch, ["valid"] * 9 + ["refused"] * 31, 40)
+    assert out["resid_withheld_condition"] == "min_valid_draws"
+    assert "20" in out["why"]
+
+
+def test_t003_the_descriptive_payload_carries_a_null_withheld_condition(tmp_path):
+    home = QuantHome(tmp_path / "q")
+    rec, _ = run_experiment(home, "hawkes", panel_spec={"kind": "none"}, params=_t003_params(), seed=11)
+    assert rec.status == "SUCCEEDED", rec.error
+    gof = json.loads(QuantHome(tmp_path / "q").artifact(rec.experiment_id, "fit")[0])["residual_gof"]
+    assert gof["kind"] == "DESCRIPTIVE_ONLY" and "resid_withheld_condition" in gof
+    assert gof["resid_withheld_condition"] is None
