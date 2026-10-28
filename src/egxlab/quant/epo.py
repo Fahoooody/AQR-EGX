@@ -1,4 +1,12 @@
-"""Enhanced Portfolio Optimization (catalogue QR-B09), Pedersen, Babu & Levine (2021).
+"""Enhanced Portfolio Optimization (catalogue QR-B09): the simple form follows Pedersen, Babu & Levine (2021); the
+anchored form is an AQR-lab anchor-plus-budget-tilt construction, not the Pedersen-Babu-Levine anchored EPO.
+
+Version history
+---------------
+* ``epo/3`` (T-005): the budget normalisation is refused when it implies non-positive risk aversion (``s <= 0``) or a
+  gross exposure above ``GROSS_EXPOSURE_LIMIT`` (AQR policy, see below); the unused anchor is no longer evaluated in the
+  simple form; the anchored form is relabelled as an AQR construction. Records saved under ``epo/2`` are unchanged.
+* ``epo/2``: earlier behaviour (OPTIMAL weights for ``s < 0`` and for a near-zero ``s``, T-004 findings F-1, F-2, F-6).
 
 The problem
 -----------
@@ -19,11 +27,15 @@ rows only. With two shrinkage intensities ``phi, omega in [0, 1]``:
 keeps only its diagonal, i.e. treats the assets as uncorrelated.
 
     (3) simple EPO              w ∝ Sigma_s^-1 mu_s,  normalised so that sum(w) = 1
-    (4) anchored EPO            w = w_anchor + (1/gamma) * Sigma_s^-1 mu_s
+    (4) AQR anchored form       w = w_anchor + (1/gamma) * Sigma_s^-1 mu_s
                                 with gamma solved from sum(w) = 1:
                                     gamma = sum(Sigma_s^-1 mu_s) / (1 - sum(w_anchor))
 
-(4) is the paper's prior-plus-tilt form: the anchor is what you would hold without a view, and the tilt is the
+(3) is the Pedersen-Babu-Levine simple-EPO direction whenever ``s = sum(Sigma_s^-1 mu_s) > 0``. (4) is **an AQR-lab
+construction (anchor plus budget tilt), not the Pedersen-Babu-Levine anchored EPO**: the published anchored form has
+reference endpoints (no shrinkage gives mean-variance, full shrinkage gives the anchor) that (4) does not have, and no
+claim of conformance to it is made (T-004 F-3, T-005 D-2; the summary says so with
+``published_method_conformance``). In (4) the anchor is what you would hold without a view, and the tilt is the
 mean-variance direction scaled to whatever budget the anchor leaves. Its limiting case is exact and worth stating:
 **when the anchor is already fully invested (sum(w_anchor) = 1) the budget constraint admits no tilt at all, so
 gamma is infinite and the anchored weights equal the anchor exactly.** This module returns the anchor unchanged in
@@ -44,11 +56,30 @@ the same factor - ``sum(Sigma_s^-1 mu_s)`` in (3), and ``gamma = sum(Sigma_s^-1 
 
 ``phi`` therefore bites only at ``phi = 1``, where the signal is *exactly* zero rather than merely scaled, and the
 simple form has no solution. This is a property of pinning gamma by ``sum(w) = 1``, which is the form specified for
-this engine; the paper uses phi with gamma held fixed as a stated risk aversion (its portfolios are then scaled to a
-target volatility, not normalised to a budget), and there phi does scale the tilt. The engine says so in the summary
-(``phi_cancels_under_budget_normalisation: true``) and the ``signal_shrinkage_path`` artifact carries
-``signal_l1 = ||Sigma_s^-1 mu_s||_1``, which *does* shrink with phi, next to weights that do not. A reader comparing
-flat phi-curves against the paper would otherwise conclude this engine is broken.
+this engine. A formulation that held gamma fixed as a stated risk aversion, rather than solving it from the budget,
+would let phi scale the tilt; this engine does not do that (whether the published method does is not claimed here).
+The engine says so in the summary (``phi_cancels_under_budget_normalisation: true``) and the
+``signal_shrinkage_path`` artifact carries ``signal_l1 = ||Sigma_s^-1 mu_s||_1``, which *does* shrink with phi, next to
+weights that do not. A reader comparing flat phi-curves against another EPO implementation would otherwise conclude
+this engine is broken.
+
+Sign and leverage of the budget normalisation (epo/3)
+-----------------------------------------------------
+Write ``tilt = Sigma_s^-1 mu_s`` and ``s = sum(tilt)``. The normalised tangency ``tilt / s`` is the budget-constrained
+mean-variance solution ``w_gmv + (1/g)(tilt - s w_gmv)`` with risk aversion ``g = s`` (the anchored form has
+``gamma = s / (1 - sum(w_anchor))``). It is a positive-risk-aversion solution **only when ``s > 0``**: when ``s < 0``
+it is a utility minimum that tilts against the signal, and as ``s -> 0+`` the weights grow without bound. The engine
+therefore refuses, in this order, and returns no weights:
+
+1. ``s <= 0`` (gamma <= 0 in the anchored form): DEGENERATE, ``refusal_rule = "non_positive_normalisation"``;
+2. a non-finite tilt, sum or weight vector: UNDEFINED;
+3. ``sum|w| > GROSS_EXPOSURE_LIMIT``: DEGENERATE, ``refusal_rule = "gross_exposure_limit"``.
+
+``GROSS_EXPOSURE_LIMIT = 10.0`` is an **AQR policy** (owner decision, 2026-10-28), not a mathematical result. It is
+exact and inclusive (exactly 10 is accepted, there is no tolerance band) and is applied to the unconstrained weights
+before the long-only and cap projections. Because ``|s| <= 1e-12 * sum|tilt|`` implies ``sum|w| >= 1e12``, this rule
+subsumes the earlier absolute ``DEGENERATE_TOL`` test (T-004 F-8) and is scale invariant. An anchored form whose anchor
+is already fully invested uses no tilt and returns the anchor, so no sign question arises.
 
 Long only is an extension, not the paper
 ----------------------------------------
@@ -86,7 +117,8 @@ zero volatility under the inverse-volatility anchor, a non-finite expected retur
 sessions, too few complete training rows for the covariance (the guard in ``frontier.estimate``, shared with the
 frontier and covariance engines), an upstream covariance fitted on a different universe. An EPO solution that simply
 cannot be formed - a
-singular shrunk covariance (``UNDEFINED``), an exactly zero signal (``DEGENERATE``), or a constraint set that cannot be
+singular shrunk covariance (``UNDEFINED``), an exactly zero signal or a refused normalisation (``DEGENERATE``, see
+above), or a constraint set that cannot be
 satisfied such as ``max_weight * n < 1`` (``INFEASIBLE``) - is **not** an exception: it is reported in the summary as
 ``status`` and ``reason``, the record is written SUCCEEDED, and the comparison set (equal weight, inverse volatility,
 minimum variance, maximum Sharpe) is still produced so a reader can see what the listed alternatives would have done.
@@ -109,27 +141,36 @@ from egxlab.quant.costs import CostAssumptions
 from egxlab.quant.panel import ResearchPanel
 from egxlab.quant.workbench import EngineResult, EngineSpec, MethodRefused, ParamSpec, register
 
-VERSION = "epo/2"
+VERSION = "epo/3"
 PPY = 252
 ANCHORS = ("equal_weight", "inverse_volatility")
 MODES = ("sample", "ledoit_wolf", "marchenko_pastur")
-DEGENERATE_TOL = 1e-12              # relative: a tilt this small relative to its own size cannot be normalised
+GROSS_EXPOSURE_LIMIT = 10.0         # AQR policy (not a theorem): sum|w| of the unconstrained weights, exact and inclusive
+CONFORMANCE = ("simple form: equals the Pedersen-Babu-Levine simple-EPO direction when sum(Sigma_s^-1 mu_s) > 0. "
+               "anchored form: an AQR anchor-plus-budget-tilt construction; conformance to the published anchored EPO "
+               "is not claimed.")
 COND_MAX = 1e12                     # beyond this the inverse amplifies rounding by >1e12: the weights are noise
 
 SPEC = EngineSpec(
-    name="epo", version=VERSION, title="Enhanced Portfolio Optimization (Pedersen-Babu-Levine)",
+    name="epo", version=VERSION,
+    title="Enhanced Portfolio Optimization (simple form after Pedersen-Babu-Levine; anchored form is an AQR construction)",
     summary=("Mean-variance weights with the signal shrunk by phi and the covariance shrunk towards its diagonal by "
-             "omega, in the paper's simple and anchored (prior-plus-tilt) forms, with a labelled long-only extension; "
-             "both shrinkage paths are in-sample diagnostics and the weights are compared with equal weight, inverse "
-             "volatility, minimum variance and the un-shrunk maximum-Sharpe portfolio out of sample after costs."),
+             "omega: the simple form follows Pedersen-Babu-Levine; the anchored form is an AQR-lab anchor-plus-budget-"
+             "tilt construction, not the Pedersen-Babu-Levine anchored EPO. A normalisation that implies non-positive "
+             "risk aversion or a gross exposure above the AQR policy limit of 10 is refused. A labelled long-only "
+             "extension is available; both shrinkage paths are in-sample diagnostics and the weights are compared "
+             "with equal weight, inverse volatility, minimum variance and the un-shrunk maximum-Sharpe portfolio out "
+             "of sample after costs."),
     panel_kinds=("synthetic", "demo", "staged"),
     params=(
         ParamSpec("phi", "float", 0.5, "signal shrinkage (1 - phi) applied to the expected returns", 0.0, 1.0),
         ParamSpec("omega", "float", 0.5, "covariance shrinkage towards diag(Sigma)", 0.0, 1.0),
-        ParamSpec("anchored", "bool", False, "use the anchored (prior-plus-tilt) form instead of the simple form"),
-        ParamSpec("anchor", "choice", "equal_weight", "the anchor portfolio (anchored form)", choices=ANCHORS),
-        ParamSpec("anchor_cash", "float", 0.0, "cash share of the anchor (0 = fully invested: the tilt is then zero)",
-                  0.0, 0.99),
+        ParamSpec("anchored", "bool", False, "use the AQR anchor-plus-budget-tilt construction instead of the simple "
+                                             "form (not the Pedersen-Babu-Levine anchored EPO)"),
+        ParamSpec("anchor", "choice", "equal_weight", "the anchor portfolio of the AQR anchored construction",
+                  choices=ANCHORS),
+        ParamSpec("anchor_cash", "float", 0.0, "cash share of the anchor in the AQR anchored construction (0 = fully "
+                                               "invested: the tilt is then zero)", 0.0, 0.99),
         ParamSpec("long_only", "bool", True, "clip negatives and renormalise (a constrained extension)"),
         ParamSpec("mode", "choice", "sample", "own covariance estimator (ignored when upstream supplies one)",
                   choices=MODES),
@@ -142,6 +183,13 @@ SPEC = EngineSpec(
     ),
     uses_costs=True, min_assets=2,
     limitations=(
+        "The anchored form is an AQR-lab anchor-plus-budget-tilt construction, not the Pedersen-Babu-Levine anchored "
+        "EPO: it lacks the published form's reference endpoints and conformance to the published method is not claimed "
+        "(T-004 F-3). The simple form equals the published simple-EPO direction when its normalisation sum is positive.",
+        "A normalisation sum s = 1'Sigma_s^-1 mu_s that is zero or negative (non-positive risk aversion, so the tilt "
+        "would point against the signal) is refused as DEGENERATE. A gross exposure sum|w| above 10, checked on the "
+        "unconstrained weights before any long-only or cap projection, is also refused. The limit of 10 is an AQR "
+        "policy, not a mathematical result; it is exact and inclusive.",
         "The long-only and concentration results are projections of the EPO solution onto the feasible set, not the "
         "solution of the constrained optimisation problem; the summary marks them constrained_extension: true.",
         "phi and omega are stated parameters, not estimated from the data: no cross-validation chooses them here, and "
@@ -257,7 +305,9 @@ def epo_weights(mu: np.ndarray, cov: np.ndarray, *, phi: float, omega: float, an
 
     Implements (3) or (4) of the module docstring exactly, then - if asked - the labelled constrained extension.
     Returns ``(weights, diagnosis)`` where the diagnosis carries ``status`` (OPTIMAL / DEGENERATE / INFEASIBLE /
-    UNDEFINED), ``reason``, ``gamma`` (None when it is infinite), ``tilt_sum`` and ``constrained_extension``."""
+    UNDEFINED), ``reason``, ``gamma`` (None when it is infinite), ``tilt_sum``, ``constrained_extension``,
+    ``refusal_rule`` (None, "non_positive_normalisation" or "gross_exposure_limit"), ``gross_exposure`` (sum|w| of the
+    unconstrained weights; None when none were formed) and ``gross_exposure_limit``."""
     mu_v = np.asarray(mu, dtype=float).ravel()
     cov_m = np.asarray(cov, dtype=float)
     n = len(mu_v)
@@ -266,11 +316,14 @@ def epo_weights(mu: np.ndarray, cov: np.ndarray, *, phi: float, omega: float, an
     if not np.isfinite(mu_v).all() or not np.isfinite(cov_m).all():
         raise MethodRefused("expected returns or covariance contain a non-finite value")
     mu_s, cov_s = shrink(mu_v, cov_m, phi, omega)
-    sd = np.sqrt(np.diag(cov_m))
-    w_anchor = anchor_portfolio(sd, anchor, anchor_cash)
+    # the anchor is evaluated only where it is used: the simple form must classify a zero-variance asset the same way
+    # whichever anchor is named (T-004 F-7)
+    w_anchor = anchor_portfolio(np.sqrt(np.diag(cov_m)), anchor, anchor_cash) if anchored else None
     diag: dict[str, Any] = {"status": "OPTIMAL", "reason": None, "gamma": None, "tilt_sum": None,
                             "tilt_l1": None, "constrained_extension": False, "phi": float(phi),
-                            "omega": float(omega), "anchor": anchor, "anchored": bool(anchored)}
+                            "omega": float(omega), "anchor": anchor, "anchored": bool(anchored),
+                            "refusal_rule": None, "gross_exposure": None,
+                            "gross_exposure_limit": GROSS_EXPOSURE_LIMIT}
     cond = _condition_number(cov_s)
     diag["cov_condition_number"] = cond
     if cond is None:
@@ -297,8 +350,13 @@ def epo_weights(mu: np.ndarray, cov: np.ndarray, *, phi: float, omega: float, an
     if not np.isfinite(tilt).all():
         diag.update(status="UNDEFINED", reason="Sigma_s^-1 mu_s is not finite (ill-conditioned covariance)")
         return None, diag
-    tilt_l1 = float(np.abs(tilt).sum())
-    s = float(tilt.sum())
+    with np.errstate(all="ignore"):
+        tilt_l1 = float(np.abs(tilt).sum())
+        s = float(tilt.sum())
+    if not math.isfinite(tilt_l1) or not math.isfinite(s):
+        diag.update(status="UNDEFINED", reason="the sum of Sigma_s^-1 mu_s overflows: the tilt is finite but its "
+                                               "normalisation is not defined")
+        return None, diag
     diag["tilt_sum"] = s
     diag["tilt_l1"] = tilt_l1
     zero_signal = tilt_l1 == 0.0
@@ -319,25 +377,41 @@ def epo_weights(mu: np.ndarray, cov: np.ndarray, *, phi: float, omega: float, an
         diag["reason"] = ("the shrunk signal is zero, so the anchored form returns the anchor exactly (gamma is "
                           "undefined)")
         return _finish(w, diag, long_only, max_weight, n)
-    if abs(s) <= DEGENERATE_TOL * max(1.0, tilt_l1):
-        diag.update(status="DEGENERATE",
-                    reason=f"sum(Sigma_s^-1 mu_s) = {s:.3e} is {abs(s) / tilt_l1:.1e} of the tilt's L1 size "
-                           f"{tilt_l1:.3e}: the normalisation of the simple EPO (and the scale gamma of the anchored "
-                           f"form) is undefined because the tilt has no net exposure")
-        return None, diag
     if anchored:
         budget = 1.0 - float(w_anchor.sum())
         if abs(budget) <= 1e-12:
             w = w_anchor.copy()
             diag["reason"] = ("the anchor is already fully invested (sum(w_anchor) = 1), so sum(w) = 1 admits no "
                               "tilt: gamma is infinite and the anchored form is the anchor exactly. Set anchor_cash "
-                              "> 0 for a prior-plus-tilt portfolio.")
+                              "> 0 for an anchor-plus-budget-tilt portfolio.")
             return _finish(w, diag, long_only, max_weight, n)
-        gamma = s / budget
-        diag["gamma"] = float(gamma)
-        w = w_anchor + tilt * (budget / s)          # algebraically w_anchor + (1/gamma) * tilt
+        scale, scale_name = s / budget, "gamma = sum(Sigma_s^-1 mu_s) / (1 - sum(w_anchor))"
+        diag["gamma"] = float(scale)
     else:
-        w = tilt / s
+        budget, scale, scale_name = 1.0, s, "g = sum(Sigma_s^-1 mu_s)"
+    # (1) a normalisation scale that is not positive is a risk aversion that is not positive: the normalised tilt would
+    # point against the signal (a utility minimum), so no weights are formed
+    if not scale > 0.0:
+        diag.update(status="DEGENERATE", refusal_rule="non_positive_normalisation",
+                    reason=f"sum(Sigma_s^-1 mu_s) = {s:.3e} and the implied risk aversion {scale_name} = {scale:.3e} "
+                           f"is not positive, so the normalised tilt would point against the signal; no weights are "
+                           f"reported")
+        return None, diag
+    with np.errstate(all="ignore"):
+        w = w_anchor + tilt * (budget / s) if anchored else tilt / s     # w_anchor + (1/gamma) * tilt, or tilt / s
+        gross = float(np.abs(w).sum())
+    # (2) a non-finite result is undefined
+    if not np.isfinite(w).all() or not math.isfinite(gross):
+        diag.update(status="UNDEFINED", reason="the normalised EPO weights are not finite")
+        return None, diag
+    # (3) AQR policy limit on the gross exposure of the unconstrained weights, before any projection
+    diag["gross_exposure"] = gross
+    if gross > GROSS_EXPOSURE_LIMIT:
+        diag.update(status="DEGENERATE", refusal_rule="gross_exposure_limit",
+                    reason=f"the unconstrained weights have gross exposure sum|w| = {gross:.6g}, above the AQR policy "
+                           f"limit of {GROSS_EXPOSURE_LIMIT:g}: sum(Sigma_s^-1 mu_s) = {s:.3e} is too small relative "
+                           f"to the tilt for a bounded portfolio; no weights are reported")
+        return None, diag
     return _finish(w, diag, long_only, max_weight, n)
 
 
@@ -402,7 +476,8 @@ def covariance_from(train: pd.DataFrame, mode: str) -> pd.DataFrame:
 
 
 def _in_sample(w: np.ndarray, mu: np.ndarray, cov: np.ndarray) -> dict[str, float | None]:
-    """In-sample diagnostics of ``w`` against the RAW mean and covariance (so phi and omega do not move the yardstick).
+    """In-sample diagnostics of ``w`` against the unshrunk training mean and covariance (so phi and omega do not move
+    the yardstick; "unshrunk" means before phi and omega, not that the covariance is the plain sample estimator).
     Explicitly in-sample: these numbers are not performance."""
     var = float(w @ cov @ w)
     vol = math.sqrt(max(var, 0.0))
@@ -480,7 +555,11 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: CostAss
         "phi": p["phi"], "omega": p["omega"], "anchor": p["anchor"], "anchored": p["anchored"],
         "anchor_cash": p["anchor_cash"], "long_only": p["long_only"], "max_weight": p["max_weight"],
         "constrained_extension": bool(diag["constrained_extension"]), "gamma": diag["gamma"],
-        "tilt_sum": diag["tilt_sum"], "mode": p["mode"],
+        "tilt_sum": diag["tilt_sum"], "mode": p["mode"], "refusal_rule": diag["refusal_rule"],
+        "gross_exposure": diag["gross_exposure"], "gross_exposure_limit": diag["gross_exposure_limit"],
+        "gross_exposure_limit_note": ("the limit is an AQR policy, not a mathematical result; it is exact and "
+                                      "inclusive and applies to the unconstrained weights before any projection"),
+        "published_method_conformance": CONFORMANCE,
         "cov_condition_number": diag.get("cov_condition_number"),
         "phi_cancels_under_budget_normalisation": True,
         "phi_note": ("mu_s = (1 - phi) mu is a positive multiple of mu and both normalisations divide by the same "
@@ -492,8 +571,11 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: CostAss
         "n_test_rows_used": int(usable_test.sum()),
         "n_test_rows_excluded_gap_or_mask": int((~usable_test).sum()),
         "cash_weight": p["cash_weight"],
-        "in_sample_note": "in_sample_* figures use the raw training mean and covariance: diagnostics, not performance",
+        "in_sample_note": ("in_sample_* figures use the unshrunk training mean and covariance (before phi and omega): "
+                           "diagnostics, not performance"),
     }
+    if p["anchored"]:
+        summary["anchored_construction"] = "aqr_anchor_plus_budget_tilt"
     if w is not None:
         summary.update({k: float(v) for k, v in _in_sample(w, mu_v, cov_v).items() if v is not None})
         summary.update(risky_sum_weights=float(w.sum()), risky_max_weight=float(w.max()),
@@ -508,7 +590,7 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: CostAss
                          "total_in_sample_* add the CASH row at the assumed cash rate with zero risk, so they follow "
                          "from the same weights by arithmetic"))
     # ---- the comparison set: the EPO portfolio plus the stated alternatives, all on the same training rows
-    anchor_w = anchor_portfolio(np.sqrt(np.diag(cov_v)), p["anchor"], p["anchor_cash"])
+    anchor_w = anchor_portfolio(np.sqrt(np.diag(cov_v)), p["anchor"], p["anchor_cash"])   # a baseline in its own right
     base = FR.baselines(train)
     weights: dict[str, pd.Series] = {"equal_weight": base["equal_weight"],
                                      "inverse_volatility": base["inverse_volatility"]}

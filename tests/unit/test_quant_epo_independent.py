@@ -29,9 +29,18 @@ Conventions
 * Tolerances: closed forms on matrices with condition number < 1e3 lose at most ~1e-13, so 1e-12 absolute; the
   PyPortfolioOpt 1.6.0 comparison (R1) goes through cvxpy's interior-point solver, so 1e-5 on weights. Stochastic checks
   use ``numpy.random.default_rng(20261028 + i)``; they are counts, reported in the assertion message, not p-values.
-* Defects the pre-registration predicted (S1, S2, S3, A1, A2) are written as the CORRECT behaviour with
-  ``xfail(strict=True)`` plus a companion plain test pinning the engine's current output. ``_cap_and_redistribute`` is a
+* Defects the pre-registration predicted (S1, S2, S3, A1, A2) were written as the CORRECT behaviour with
+  ``xfail(strict=True)`` plus a companion plain test pinning the engine's output. ``_cap_and_redistribute`` is a
   non-public helper imported on purpose for C1/C2.
+
+T-005 changes (D-e; the original failures are preserved in the T-004 stamps)
+----------------------------------------------------------------------------
+The file has three sections: "Published-method conformance" (A1/A2: strict xfails with UNCHANGED assertions, reason text
+relabelled under T-005 D-2), "AQR-construction verification" (the S/F tests of the engine's own construction) and
+"Engine invariants" (hand algebra, references, projections, causality, records). The F-1/F-2/F-6/F-7 strict xfails became
+plain tests with their assertions unchanged; their ``*_engine_pins_*`` companions, which pinned the old wrong outputs,
+now assert the refusal on the same inputs (each docstring says what it pinned before); the S4 count pin says all
+negative-sum cases are now DEGENERATE.
 """
 from __future__ import annotations
 
@@ -90,6 +99,7 @@ def _risky(res: object) -> pd.Series:
     return res.artifacts["weights"]["epo"].drop("CASH")
 
 
+# ################################################################################################ Engine invariants
 # =========================================================================================================== H1-H6
 def test_H1_hand_algebra_omega0():
     """Sigma^-1 mu is proportional to [0.09*0.08 - 0.006*0.10, -0.006*0.08 + 0.04*0.10] = [0.0066, 0.00352], sum 0.01012,
@@ -145,14 +155,13 @@ def test_H6_scale_invariance():
         assert d["status"] == "OPTIMAL" and np.abs(w - ref).max() <= 1e-12
 
 
+# ############################################################################ AQR-construction verification
 # =========================================================================================================== S1-S4
 S1_MU = np.array([-0.10, -0.20])
 S2_MU = np.array([0.05, -0.10])
 EYE04 = 0.04 * np.eye(2)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="T-004 F-1: all-negative means: normalised tangency has g = 1'Sigma^-1 mu < 0 "
-                                       "(negative risk aversion) but the engine returns OPTIMAL weights favouring the lower-mean asset")
 def test_S1_negative_means_must_not_favour_the_lower_mean_asset():
     """Sigma = 0.04 I, mu = [-0.10, -0.20]. With g > 0, w = w_gmv + (1/g)(Sigma^-1 mu - s w_gmv) with w_gmv = [.5,.5]
     and Sigma^-1 mu = [-2.5, -5]: the higher-mean asset (index 0) gets >= 0.5 for every g > 0. The engine must either
@@ -162,18 +171,16 @@ def test_S1_negative_means_must_not_favour_the_lower_mean_asset():
         assert d["status"] != "OPTIMAL" or w[0] >= 0.5 - 1e-12, (long_only, w, d["status"])
 
 
-def test_S1_engine_pins_one_third_two_thirds_optimal():
-    """Observed (pin of the defect): tilt = [-2.5, -5], sum -7.5, w = [1/3, 2/3], status OPTIMAL, both long_only."""
+def test_S1_engine_now_refuses_where_it_pinned_one_third_two_thirds():
+    """Same inputs as before. T-004 pinned: tilt = [-2.5, -5], sum -7.5, w = [1/3, 2/3], status OPTIMAL, both long_only.
+    T-005: the tilt sum is still -7.5 and the engine returns no weights, DEGENERATE (non-positive normalisation)."""
     for long_only in (False, True):
         w, d = EP.epo_weights(S1_MU, EYE04, phi=0.0, omega=0.0, long_only=long_only)
-        _obs(f"S1 long_only={long_only}", (w.tolist(), d["status"]))
-        assert d["status"] == "OPTIMAL"
-        assert np.abs(w - np.array([1 / 3, 2 / 3])).max() <= 1e-12
+        _obs(f"S1 long_only={long_only}", (w, d["status"]))
+        assert w is None and d["status"] == "DEGENERATE" and d["refusal_rule"] == "non_positive_normalisation"
         assert d["tilt_sum"] == pytest.approx(-7.5, abs=1e-12)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="T-004 F-1: mixed means with 1'Sigma^-1 mu < 0: engine returns [-1, 2] / [0, 1], "
-                                       "i.e. nothing (or a short) in the only positive-mean asset")
 def test_S2_mixed_means_negative_budget_must_favour_the_higher_mean_asset():
     """Sigma = 0.04 I, mu = [0.05, -0.10]: Sigma^-1 mu = [1.25, -2.5], sum -1.25 < 0. For any g > 0 asset 0 (higher
     mean) must get > 0.5 (w_gmv = [.5,.5], tilt direction [1.25, -2.5] - (-1.25)[.5,.5] = [1.875, -1.875]/g)."""
@@ -182,14 +189,15 @@ def test_S2_mixed_means_negative_budget_must_favour_the_higher_mean_asset():
         assert d["status"] != "OPTIMAL" or w[0] > 0.5, (long_only, w)
 
 
-def test_S2_engine_pins_minus1_plus2_and_zero_one():
-    """w = Sigma^-1 mu / sum = [1.25, -2.5]/(-1.25) = [-1, 2]; long_only clip -> [0, 2] -> [0, 1]. Status OPTIMAL."""
+def test_S2_engine_now_refuses_where_it_pinned_minus1_plus2_and_zero_one():
+    """Same inputs as before. T-004 pinned: w = Sigma^-1 mu / sum = [1.25, -2.5]/(-1.25) = [-1, 2]; long_only clip ->
+    [0, 2] -> [0, 1]; status OPTIMAL. T-005: sum = -1.25 < 0, so no weights and DEGENERATE in both cases."""
     w, d = EP.epo_weights(S2_MU, EYE04, phi=0.0, omega=0.0, long_only=False)
-    _obs("S2 long_only=False", (w.tolist(), d["status"]))
-    assert d["status"] == "OPTIMAL" and np.abs(w - np.array([-1.0, 2.0])).max() <= 1e-12
+    _obs("S2 long_only=False", (w, d["status"]))
+    assert w is None and d["status"] == "DEGENERATE" and d["refusal_rule"] == "non_positive_normalisation"
     w2, d2 = EP.epo_weights(S2_MU, EYE04, phi=0.0, omega=0.0, long_only=True)
-    _obs("S2 long_only=True", (w2.tolist(), d2["status"]))
-    assert d2["status"] == "OPTIMAL" and np.abs(w2 - np.array([0.0, 1.0])).max() <= 1e-12
+    _obs("S2 long_only=True", (w2, d2["status"]))
+    assert w2 is None and d2["status"] == "DEGENERATE" and d2["refusal_rule"] == "non_positive_normalisation"
 
 
 def _negative_budget_panel(seed: int = 41) -> ResearchPanel:
@@ -213,43 +221,33 @@ def _train_stats(panel: ResearchPanel, frac: float = 0.6) -> tuple[np.ndarray, n
     return train.mean().to_numpy() * 252.0, np.cov(train.to_numpy(), rowvar=False, ddof=1) * 252.0
 
 
-def test_S2_default_run_pins_all_weight_on_the_negative_mean_asset():
+def test_S2_default_run_now_refuses_where_it_pinned_all_weight_on_the_negative_mean_asset():
     """Full ``run`` with the DEFAULT params (long_only=True, omega=0.5) on a panel whose training window has
-    1'Sigma_s^-1 mu_s < 0. Expected value: my numpy evaluation of the engine's own formula (normalise, clip, renormalise)."""
+    1'Sigma_s^-1 mu_s < 0. T-004 pinned: status OPTIMAL with >99% of the risky sleeve in the NEGATIVE-mean asset
+    (my numpy evaluation of normalise, clip, renormalise). T-005: the premise is re-checked with plain numpy and the
+    run reports DEGENERATE with no epo weights; the comparison set is still produced."""
     panel = _negative_budget_panel()
     mu, cov = _train_stats(panel)
-    sig_s = ref_sigma_w(cov, 0.5)
-    tilt = np.linalg.solve(sig_s, mu)
+    tilt = np.linalg.solve(ref_sigma_w(cov, 0.5), mu)
     assert tilt.sum() < 0 and mu[0] > 0 > mu[1]                    # the premise: negative budget, asset 0 better
-    raw = tilt / tilt.sum()
-    clipped = np.clip(raw, 0, None)
-    expected = clipped / clipped.sum()
     res = EP.run(panel, _p(), 0, CostAssumptions())
-    w = _risky(res).to_numpy()
-    _obs("S2 run default params: train mu_ann, raw weights, final weights, status",
-         (mu.tolist(), raw.tolist(), w.tolist(), res.summary["status"]))
-    assert res.summary["status"] == "OPTIMAL"
-    assert np.abs(w - expected).max() <= 1e-9
-    # observed defect: the entire risky sleeve is in the asset with the NEGATIVE mean
-    assert w[1] > 0.99 and w[0] < 0.01, (w, raw)
+    _obs("S2 run default params: train mu_ann, status", (mu.tolist(), res.summary["status"]))
+    assert res.summary["status"] == "DEGENERATE" and res.summary["refusal_rule"] == "non_positive_normalisation"
+    assert "epo" not in res.artifacts["weights"].columns and "equal_weight" in res.artifacts["weights"].columns
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="T-004 F-1: default run (long_only=True) on a negative-budget training window "
-                                       "puts ~100% of the sleeve in the negative-mean asset")
 def test_S2_default_run_must_not_concentrate_in_the_negative_mean_asset():
     panel = _negative_budget_panel()
     mu, cov = _train_stats(panel)
     assert np.linalg.solve(ref_sigma_w(cov, 0.5), mu).sum() < 0
     res = EP.run(panel, _p(), 0, CostAssumptions())
-    w = _risky(res).to_numpy()
+    w = _risky(res).to_numpy() if "epo" in res.artifacts["weights"].columns else None   # T-005: none when refused
     assert res.summary["status"] != "OPTIMAL" or w[0] >= 0.5, w
 
 
 A_EW = np.array([0.5, 0.5])
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="T-004 F-2: anchored form with 1'Sigma^-1 mu < 0 gives gamma < 0 (reference gamma "
-                                       "is always > 0) and tilts against the signal")
 def test_S3_anchored_negative_budget_needs_positive_gamma_and_signal_aligned_tilt():
     """S2 inputs, EW anchor, anchor_cash = 0.5. Reference gamma > 0 always. Engine: gamma = s/budget = -1.25/0.5 = -2.5."""
     w, d = EP.epo_weights(S2_MU, EYE04, phi=0.0, omega=0.0, anchored=True, anchor_cash=0.5)
@@ -257,20 +255,20 @@ def test_S3_anchored_negative_budget_needs_positive_gamma_and_signal_aligned_til
     assert d["status"] != "OPTIMAL" or w[0] > w[1], w
 
 
-def test_S3_engine_pins_negative_gamma_and_flipped_tilt():
-    """anchor = [.25,.25], tilt [1.25,-2.5], s = -1.25, budget .5: gamma = -2.5; w = [.25,.25] + tilt*(.5/-1.25)
-    = [.25 - .5, .25 + 1.0] = [-0.25, 1.25]; long_only clip -> [0, 1.25]/1.25 = [0, 1]."""
+def test_S3_engine_now_refuses_where_it_pinned_negative_gamma_and_flipped_tilt():
+    """Same inputs as before. T-004 pinned: anchor = [.25,.25], tilt [1.25,-2.5], s = -1.25, budget .5: gamma = -2.5;
+    w = [.25 - .5, .25 + 1.0] = [-0.25, 1.25]; long_only -> [0, 1]; status OPTIMAL. T-005: gamma = s/budget = -2.5 is
+    not positive, so no weights and DEGENERATE in both cases."""
     w, d = EP.epo_weights(S2_MU, EYE04, phi=0.0, omega=0.0, anchored=True, anchor_cash=0.5)
-    _obs("S3 long_only=False", (w.tolist(), d["gamma"], d["status"]))
-    assert d["status"] == "OPTIMAL" and d["gamma"] == pytest.approx(-2.5, abs=1e-12)
-    assert np.abs(w - np.array([-0.25, 1.25])).max() <= 1e-12
+    _obs("S3 long_only=False", (w, d["gamma"], d["status"]))
+    assert w is None and d["status"] == "DEGENERATE" and d["refusal_rule"] == "non_positive_normalisation"
     w2, d2 = EP.epo_weights(S2_MU, EYE04, phi=0.0, omega=0.0, anchored=True, anchor_cash=0.5, long_only=True)
-    assert d2["status"] == "OPTIMAL" and np.abs(w2 - np.array([0.0, 1.0])).max() <= 1e-12
+    assert w2 is None and d2["status"] == "DEGENERATE" and d2["refusal_rule"] == "non_positive_normalisation"
 
 
 def _s4_scan() -> dict:
     """200 seeded cases (4 assets, Sigma = A A'/4 + .01 I, mu ~ N(0, .1^2), omega .5, phi 0) with 1'Sigma_s^-1 mu < 0."""
-    n_neg = n_opt = n_below_ew = n_bound_viol = n_bound_opt = 0
+    n_neg = n_opt = n_below_ew = n_bound_viol = n_bound_opt = n_degenerate = 0
     for i in range(200):
         rng = np.random.default_rng(20261028 + i)
         a = rng.normal(size=(4, 4))
@@ -281,6 +279,7 @@ def _s4_scan() -> dict:
             continue
         n_neg += 1
         w, d = EP.epo_weights(mu, sigma, phi=0.0, omega=0.5, long_only=True)
+        n_degenerate += int(d["status"] == "DEGENERATE" and w is None)
         if d["status"] == "OPTIMAL":
             n_opt += 1
             n_below_ew += int(float(w @ mu) < float(np.full(4, 0.25) @ mu))
@@ -290,15 +289,17 @@ def _s4_scan() -> dict:
         if d2["status"] == "OPTIMAL":
             n_bound_opt += 1
             n_bound_viol += int(float(w2 @ mu) < mu_gmv - 1e-12)
-    return {"n_negative_budget": n_neg, "n_optimal": n_opt, "n_below_equal_weight": n_below_ew,
-            "n_bound_optimal": n_bound_opt, "n_bound_violations": n_bound_viol}
+    return {"n_negative_budget": n_neg, "n_degenerate": n_degenerate, "n_optimal": n_opt,
+            "n_below_equal_weight": n_below_ew, "n_bound_optimal": n_bound_opt, "n_bound_violations": n_bound_viol}
 
 
 # S4 pinned counts: observed on the first run, deterministic for a given NumPy Generator (PCG64) stream. NumPy's policy
 # keeps Generator streams stable across versions for default_rng with integer seeds, but the pin is still an observation
 # of this environment, not an independent expectation; numpy's version is recorded in the failure message.
-S4_EXPECTED = {"n_negative_budget": 91, "n_optimal": 91, "n_below_equal_weight": 91,
-               "n_bound_optimal": 91, "n_bound_violations": 91}
+# T-004 pinned {91 negative-budget cases, 91 OPTIMAL, 91 below equal weight, 91 OPTIMAL unconstrained, 91 GMV-bound
+# violations}. T-005: the same 91 cases (the scan itself is unchanged), every one now DEGENERATE with no weights.
+S4_EXPECTED = {"n_negative_budget": 91, "n_degenerate": 91, "n_optimal": 0, "n_below_equal_weight": 0,
+               "n_bound_optimal": 0, "n_bound_violations": 0}
 
 
 def test_S4_counts_pinned_descriptive():
@@ -306,9 +307,6 @@ def test_S4_counts_pinned_descriptive():
     assert got == S4_EXPECTED, f"S4 counts {got} (numpy {np.__version__})"
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="T-004 F-1: on negative-budget random cases the engine returns "
-                   "OPTIMAL (long_only=False) weights whose expected return is BELOW the GMV portfolio's (every positive-risk-"
-                   "aversion budget solution is >= GMV by Cauchy-Schwarz); observed 91/91")
 def test_S4_negative_budget_optimal_results_must_respect_the_gmv_return_bound():
     """w = Sigma^-1 mu / s with s < 0 has w'mu = mu'Sigma^-1 mu / s <= s/c = mu_gmv (c = 1'Sigma^-1 1), whereas any
     g > 0 solution has w'mu >= mu_gmv."""
@@ -316,9 +314,14 @@ def test_S4_negative_budget_optimal_results_must_respect_the_gmv_return_bound():
     assert got["n_bound_violations"] == 0, f"S4 bound: {got} (numpy {np.__version__})"
 
 
+# ############################################################################ Published-method conformance
+# A1/A2 are the evidence that the anchored form is NOT the published anchored EPO. Their assertions are unchanged from
+# T-004; they stay strict xfails, so an engine that began to conform would fail loudly and the claim would have to be
+# revisited. T-005 D-2 relabelled the construction as an AQR one: conformance is not claimed.
 # =========================================================================================================== A1-A2
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="T-004 F-3: anchored form with a fully invested anchor returns the anchor for every "
-                                       "omega; the reference (CRAN epo) gives the MVO direction at omega = 0")
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="T-004 F-3, relabelled under T-005 D-2: published-method conformance not claimed. Anchored form "
+                      "with a fully invested anchor returns the anchor for every omega; the reference (CRAN epo) gives the "
+                      "MVO direction at omega = 0")
 def test_A1_anchored_full_investment_matches_reference_direction():
     for omega, expected in ((0.0, [0.652, 0.348]), (0.5, [0.573, 0.427]), (1.0, [0.5, 0.5])):
         x = ref_anchored(MU2, SIG, A_EW, omega)
@@ -343,8 +346,8 @@ def test_A1_reference_w1_is_exactly_the_anchor_and_w0_is_mvo():
     assert np.abs(x0 / x0.sum() - np.array([15 / 23, 8 / 23])).max() <= 1e-12
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="T-004 F-3: at omega = 1 the reference anchored portfolio is exactly the anchor; "
-                                       "the engine adds a tilt on top of it")
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="T-004 F-3, relabelled under T-005 D-2: published-method conformance not claimed. At omega = 1 "
+                      "the reference anchored portfolio is exactly the anchor; the engine adds a tilt on top of it")
 def test_A2_anchored_omega1_must_be_exactly_the_anchor():
     """Reference at w = 1: x = V^-1 (V a) = a = [.25,.25]. The engine's sleeve sums to 1, so the comparable statement is
     that its weights are the anchor's direction [.5,.5]."""
@@ -364,6 +367,7 @@ def test_A2_engine_pins_anchor_plus_tilt():
     assert d["gamma"] == pytest.approx((28 / 9) / 0.5, abs=1e-12)
 
 
+# ################################################################################################ Engine invariants
 # =========================================================================================================== R1-R2
 def _r1_cases():
     out = []
@@ -470,7 +474,7 @@ def test_N2_non_finite_inputs_are_refused():
 # =========================================================================================================== L1-L3
 @pytest.mark.parametrize("mode", ["sample", "ledoit_wolf"])
 def test_L1_test_window_returns_do_not_change_weights_or_in_sample_figures(mode):
-    panel = synthetic_panel(seed=5, n_assets=4, n_sessions=500)
+    panel = synthetic_panel(seed=8, n_assets=4, n_sessions=500)     # T-005: seed 5 has a negative budget (refused)
     n_train = int(499 * 0.6)                       # returns rows 1..n_train are training; close rows <= n_train
     later = panel.close.copy()
     tail = later.iloc[n_train + 1:]                # EVERY test row, including the first (factor 1.5 != 1 there)
@@ -491,7 +495,7 @@ def test_L1_test_window_returns_do_not_change_weights_or_in_sample_figures(mode)
 
 
 def test_L2_upstream_covariance_row_column_permutation_keeps_per_asset_weights():
-    panel = synthetic_panel(seed=6, n_assets=4, n_sessions=450)
+    panel = synthetic_panel(seed=8, n_assets=4, n_sessions=450)     # T-005: seed 6 with this covariance is refused
     cols = panel.securities
     cov = pd.DataFrame(rand_spd(np.random.default_rng(20261028 + 4000), 4) * 0.1, index=cols, columns=cols)
     perm = [cols[2], cols[0], cols[3], cols[1]]
@@ -508,7 +512,7 @@ def test_L3_study_records_what_happens(tmp_path):
     through the upstream port. The engine cannot see the upstream window (upstream_window_unknown), so the 90% fit
     reaches EPO's 'training' covariance although it covers EPO's out-of-sample sessions. Documented leak route."""
     home = QuantHome(tmp_path / "q")
-    panel = {"kind": "synthetic", "seed": 7, "n_assets": 6, "n_sessions": 500}
+    panel = {"kind": "synthetic", "seed": 8, "n_assets": 6, "n_sessions": 500}   # T-005: seed 7 is refused (s < 0)
     preset, _ = S.save_preset(
         home, name="leak route", panel=panel,
         members=[{"engine": "covariance", "params": {"train_fraction": 0.9}},
@@ -610,22 +614,21 @@ def test_I2_shrinkage_paths_against_reference():
 F6_MU = np.array([0.10, -0.10 + 1e-6])
 
 
-def test_F6_engine_pins_huge_leverage_for_a_near_zero_positive_budget():
-    """Sigma = 0.04 I, mu = [0.10, -0.10 + 1e-6]: tilt = mu/0.04 = [2.5, -2.5 + 2.5e-5], s = 2.5e-5 > 0, so
-    w = tilt / s = [1e5, 1 - 1e5] (leverage ~1e5). Observed: engine returns it with status OPTIMAL."""
+def test_F6_engine_now_refuses_where_it_pinned_huge_leverage_for_a_near_zero_positive_budget():
+    """Same inputs as before. T-004 pinned: Sigma = 0.04 I, mu = [0.10, -0.10 + 1e-6]: tilt = [2.5, -2.5 + 2.5e-5],
+    s = 2.5e-5 > 0, w = tilt / s = [1e5, 1 - 1e5] with status OPTIMAL; and the 1e9 case w = [1e9, ...]. T-005: s is
+    still 2.5e-5 > 0 but the gross exposure ~2e5 exceeds the AQR limit 10, so no weights and DEGENERATE."""
     w, d = EP.epo_weights(F6_MU, EYE04, phi=0.0, omega=0.0, long_only=False)
-    _obs("F6", (w.tolist(), d["status"], d["tilt_sum"]))
-    assert d["status"] == "OPTIMAL"
-    assert w[0] == pytest.approx(1e5, rel=1e-5) and w[1] == pytest.approx(1 - 1e5, rel=1e-5)
+    _obs("F6", (w, d["status"], d["tilt_sum"]))
+    assert w is None and d["status"] == "DEGENERATE" and d["refusal_rule"] == "gross_exposure_limit"
+    assert d["tilt_sum"] == pytest.approx(2.5e-5, rel=1e-3)
     # the reviewer's 1e9 case: mu = [0.05, -0.05 (1 - 1e-9)] -> s = 1.25e-9, w = [1e9, -(1-1e-9) 1e9]
     eps = 1e-9
     w2, d2 = EP.epo_weights(np.array([0.05, -0.05 * (1 - eps)]), EYE04, phi=0.0, omega=0.0, long_only=False)
-    _obs("F6 1e9", (w2.tolist(), d2["status"], d2["tilt_sum"]))
-    assert d2["status"] == "OPTIMAL" and w2[0] == pytest.approx(1e9, rel=1e-4)
+    _obs("F6 1e9", (w2, d2["status"], d2["tilt_sum"]))
+    assert w2 is None and d2["status"] == "DEGENERATE" and d2["refusal_rule"] == "gross_exposure_limit"
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="T-004 F-6: near-zero positive budget s gives OPTIMAL weights of "
-                   "magnitude 1e5 (1e9 at s=1e-9); the bound 10 is the repair's choice, any sane gross-leverage bound fails here")
 def test_F6_optimal_weights_must_have_bounded_leverage():
     w, d = EP.epo_weights(F6_MU, EYE04, phi=0.0, omega=0.0, long_only=False)
     assert d["status"] != "OPTIMAL" or np.abs(w).max() <= 10.0, (w, d["status"])
@@ -636,18 +639,20 @@ F7_COV = np.array([[0.04, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.09]])
 F7_MU = np.array([0.10, 0.10, 0.10])
 
 
-def test_F7_engine_pins_equal_weight_undefined_and_inverse_volatility_refused():
+def test_F7_engine_now_classifies_inverse_volatility_like_equal_weight_and_still_refuses_the_anchored_form():
     """Zero-variance asset 1. Equal-weight anchor: the simple form never uses the anchor and the shrunk covariance is
-    singular -> (None, UNDEFINED). Inverse-volatility anchor: anchor_portfolio is evaluated eagerly and raises."""
+    singular -> (None, UNDEFINED). T-004 pinned that the inverse-volatility anchor, evaluated eagerly, raised
+    MethodRefused even for the simple form. T-005: the simple form gives (None, UNDEFINED) for both anchors; the
+    anchored form, which does use the anchor, still raises MethodRefused."""
     w, d = EP.epo_weights(F7_MU, F7_COV, phi=0.0, omega=0.5, anchor="equal_weight", anchored=False)
     _obs("F7 equal_weight", (w, d["status"]))
     assert w is None and d["status"] == "UNDEFINED"
+    w2, d2 = EP.epo_weights(F7_MU, F7_COV, phi=0.0, omega=0.5, anchor="inverse_volatility", anchored=False)
+    assert w2 is None and d2["status"] == "UNDEFINED"
     with pytest.raises(MethodRefused):
-        EP.epo_weights(F7_MU, F7_COV, phi=0.0, omega=0.5, anchor="inverse_volatility", anchored=False)
+        EP.epo_weights(F7_MU, F7_COV, phi=0.0, omega=0.5, anchor="inverse_volatility", anchored=True)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="T-004 F-7: simple form with anchor=inverse_volatility raises "
-                   "MethodRefused on a zero-variance asset although the anchor is unused; equal_weight returns UNDEFINED")
 def test_F7_unused_anchor_must_not_change_the_classification():
     raised = False
     try:

@@ -143,8 +143,11 @@ def test_an_infeasible_constraint_set_is_reported_and_never_relaxed():
     w2, d2 = EP.epo_weights(mu, COV, phi=0.0, omega=0.0, long_only=False, max_weight=0.5)
     assert w2 is None and d2["status"] == "INFEASIBLE" and "short positions" in d2["reason"]
     # and the same refusal survives the engine: it is recorded, with no weights and no oos_* claim
-    panel = synthetic_panel(seed=3, n_assets=3, n_sessions=400)
+    # T-005: seed 3's training window has 1'Sigma_s^-1 mu_s < 0 and is now refused earlier (DEGENERATE) by the sign rule;
+    # seed 5 has a positive budget, so the infeasible cap is what is refused here
+    panel = synthetic_panel(seed=5, n_assets=3, n_sessions=400)
     res = EP.run(panel, _p(max_weight=0.2, long_only=True), 0, CostAssumptions())
+    assert res.summary["tilt_sum"] > 0
     assert res.summary["status"] == "INFEASIBLE" and "oos_total_return" not in res.summary
     assert "epo" not in res.artifacts["weights"].columns
 
@@ -165,13 +168,20 @@ def test_the_cap_projection_converges_on_every_feasible_set():
     got2 = EP._cap_and_redistribute(np.array([1.0, 0.0, 0.0, 0.0]), 0.5)
     assert np.abs(got2 - np.array([0.5, 1 / 6, 1 / 6, 1 / 6])).max() <= 1e-12
     # and the property itself, on 200 random feasible cases at three caps
+    # T-005: a draw whose normalisation is refused (non-positive sum, or gross exposure above the AQR limit) never reaches
+    # the projection; it is asserted to be refused for that reason and replaced, so each cap still sees 200 projections
     rng = np.random.default_rng(11)
     for n, cap in ((6, 0.4), (6, 0.3), (10, 0.2)):
-        for _ in range(200):
+        kept = 0
+        while kept < 200:
             A = rng.normal(size=(n, n))
             cov = A @ A.T / n + 1e-4 * np.eye(n)
             mu = rng.normal(0.15, 0.20, n)
             wts, d = EP.epo_weights(mu, cov, phi=0.0, omega=0.3, long_only=True, max_weight=cap)
+            if wts is None and d["refusal_rule"] is not None:
+                assert d["status"] == "DEGENERATE", d["reason"]
+                continue
+            kept += 1
             assert wts is not None, d["reason"]
             assert wts.sum() == pytest.approx(1.0, abs=1e-10)
             assert wts.min() >= 0.0 and wts.max() <= cap + 1e-12
@@ -186,7 +196,13 @@ def test_a_singular_covariance_is_refused_or_made_invertible_by_the_shrinkage():
     w, d = EP.epo_weights(MU, singular, phi=0.0, omega=0.0)
     assert w is None and d["status"] == "UNDEFINED"
     assert "singular" in d["reason"] and "omega" in d["reason"]            # actionable
-    for omega in (0.01, 0.2, 1.0):
+    # T-005: at omega = 0.01 the shrunk covariance is invertible but the weights are leveraged (gross exposure 14.1 by
+    # hand-checkable numpy below), so the AQR limit of 10 refuses them; they used to be reported OPTIMAL
+    tilt = np.linalg.solve(0.99 * singular + 0.01 * np.diag(np.diag(singular)), MU)
+    assert np.abs(tilt / tilt.sum()).sum() > 10.0
+    w1, d1 = EP.epo_weights(MU, singular, phi=0.0, omega=0.01, long_only=True)
+    assert w1 is None and d1["status"] == "DEGENERATE" and d1["refusal_rule"] == "gross_exposure_limit"
+    for omega in (0.2, 1.0):
         w2, d2 = EP.epo_weights(MU, singular, phi=0.0, omega=omega, long_only=True)
         assert d2["status"] == "OPTIMAL" and w2 is not None
         assert np.isfinite(w2).all()                                       # never a NaN weight
@@ -201,7 +217,12 @@ def test_a_numerically_singular_covariance_is_refused_not_amplified_into_a_numbe
     base = rng.normal(0.0, 0.01, (300, 4))
     base[:, 2] = base[:, 0] + base[:, 1]
     cov = np.cov(base, rowvar=False, ddof=1) * 252.0
-    mu = base.mean(axis=0) * 252.0
+    mu_noise = base.mean(axis=0) * 252.0
+    # T-005: the pure-noise sample means have 1'Sigma_s^-1 mu_s < 0 for every omega here, which the sign rule refuses;
+    # a daily drift of 0.001 on every asset (same covariance, so the same rank deficiency) gives a positive budget
+    mu = (base.mean(axis=0) + 0.001) * 252.0
+    w0, d0 = EP.epo_weights(mu_noise, cov, phi=0.0, omega=0.01)
+    assert w0 is None and d0["status"] == "DEGENERATE" and d0["refusal_rule"] == "non_positive_normalisation"
     assert np.linalg.cond(cov) > 1e15                    # solve does not raise on this
     w, d = EP.epo_weights(mu, cov, phi=0.0, omega=0.0)
     assert w is None and d["status"] == "UNDEFINED"
@@ -218,13 +239,20 @@ def test_a_numerically_singular_covariance_is_refused_not_amplified_into_a_numbe
 def test_a_zero_net_tilt_is_reported_with_its_ratio_not_as_an_absolute_zero():
     """Nearly collinear assets with a long-short signal: Sigma_s^-1 mu_s is huge and its sum nearly cancels. The
     status is DEGENERATE either way, but the reason must say *why* with the numbers that make the point - the old
-    text called 0.0966 "zero to numerical precision", which is simply false."""
+    text called 0.0966 "zero to numerical precision", which is simply false.
+
+    T-005: the relative DEGENERATE_TOL test was replaced by the sign and gross-exposure rules. The net exposure here is
+    rounding noise around zero (about 3e-8 against a tilt of 5e8), so which rule fires depends on the sign of that
+    noise; either is DEGENERATE with no weights, and the reason carries the numbers."""
     cov = np.array([[0.04, 0.04 * (1 - 1e-8)],
                     [0.04 * (1 - 1e-8), 0.04]])
     assert EP._condition_number(cov) < 1e12                     # inside the conditioning guard, so DEGENERATE is reached
     w, d = EP.epo_weights(np.array([0.1, -0.1]), cov, phi=0.0, omega=0.0)
     assert w is None and d["status"] == "DEGENERATE"
-    assert "of the tilt's L1 size" in d["reason"] and "zero to numerical precision" not in d["reason"]
+    assert d["refusal_rule"] in ("non_positive_normalisation", "gross_exposure_limit")
+    assert "sum(Sigma_s^-1 mu_s) =" in d["reason"] and "zero to numerical precision" not in d["reason"]
+    if d["refusal_rule"] == "gross_exposure_limit":
+        assert d["gross_exposure"] > 1e6 and d["gross_exposure_limit"] == 10.0
 
 
 # ---------------------------------------------------------------------- 7. composition through the upstream port
@@ -288,7 +316,7 @@ def test_increasing_omega_moves_the_weights_monotonically_towards_the_diagonal_s
 def test_the_engine_is_registered_and_reports_its_contract():
     load_engines()
     spec, fn = ENGINES["epo"]
-    assert spec.version == "epo/2" and spec.family == "portfolio" and fn is EP.run
+    assert spec.version == "epo/3" and spec.family == "portfolio" and fn is EP.run
     assert spec.produces == ("epo_weights",) and spec.optional_requires == ("covariance_cleaned",)
     assert spec.requires == () and spec.needs_context is True
     assert spec.comparable == ("oos_total_return", "oos_vol_ann", "oos_sharpe_ann", "oos_max_drawdown")
@@ -369,7 +397,7 @@ def test_every_declared_port_exists_as_an_artifact_of_that_name(tmp_path):
 def test_the_engine_uses_training_rows_only():
     from egxlab.quant.panel import ResearchPanel
 
-    panel = synthetic_panel(seed=5, n_assets=4, n_sessions=500)
+    panel = synthetic_panel(seed=8, n_assets=4, n_sessions=500)     # T-005: seed 5 has a negative budget (refused)
     n_train = int(499 * 0.6) + 1
     later = panel.close.copy()
     tail = later.iloc[n_train + 1:]
