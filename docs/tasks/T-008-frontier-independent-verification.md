@@ -52,6 +52,10 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first; under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-008\runs\`)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-10-28 07:05 | **PASS, 206 passed, 6 xfailed (4 T-008 + A1/A2), 3 warnings; clean** | HEAD `5152120`, 0 changed paths | nine-file Acceptance selection, `-rxX` | `runs\20261028T070540409Z_b744cb_51521203` |
+| 2026-10-28 07:04 | PASS, 46 passed, 4 xfailed | 451a1cc + untracked test file (= `5152120` content after a docstring edit) | test file alone | `runs\20261028T070401771Z_ec4a3f_451a1cc5` |
+| 2026-10-28 07:01 | PASS, 206 passed, 6 xfailed | same, dirty | Acceptance selection | `runs\20261028T070103009Z_67add6_451a1cc5` |
+| 2026-10-28 06:4x–06:59 | FAIL ×4 (verifier's own reference errors, corrected), 1 command-quoting error (proves nothing) | dirty | test file alone | stamps `f39a02`, `fcf907`, `fa28b8`, `90cf69`, `5ba289`; listed in `verification\VERIFIER_LOG.md` |
 
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
@@ -61,6 +65,15 @@ This file. Every other change needs a new stamp.
 1. covariance (MP cleaning, LW); 2. factors; 3. pairs; 4. kalman and regression.
 
 ## Log (newest first)
+- 2026-10-28 07:10 UTC lead: verifier tests committed as `5152120` (Sonnet verifier, general-purpose subagent,
+  model sonnet); clean Acceptance PASS. Verifier's conclusions (to be reviewed): H1 CONFIRMED (OOS figures exclude the
+  entry cost), H2 disclosed limitation with understated disclosure, H3 Low convention (OOS Sharpe has no rf), H4
+  REFUTED, H5 approximation (8.7e-6 of wealth in the case measured), H6 CONFIRMED (volatility-target floor quoted
+  without bounds), H7 conformance limitation (condensed linkage, not the d̃ reproduction; paper text not read), H8
+  REFUTED; extra F-X1 (target below min-variance return answered with min variance, OPTIMAL) and F-X2 (max Sharpe
+  with rf just below the best μ reported INFEASIBLE). LW/OAS = sklearn × 252 to 4.4e-16. Independent review requested
+  (`egx-code-reviewer`, Sonnet). Lead note for the review: F-X1 may be a disclosure issue rather than a defect.
+- 2026-10-28 lead: reference notes transcribed from the Haiku scout (`research\FRONTIER_SOURCES.md`).
 - 2026-10-28 lead: worktree created from `758c878`; pre-registration written (claims C1–C10, hypotheses H1–H8).
 
 ## Next action
