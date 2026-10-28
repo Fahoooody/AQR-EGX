@@ -1,6 +1,6 @@
 # T-021 — Default test suite isolated from live market data and collector files (from T-020 / T-007 D-pending)
 
-Status: DONE (2026-10-28): repaired and independently reviewed (final check of `c230ed3`: ACCEPT). Not integrated, not pushed.
+Status: DONE and INTEGRATED LOCALLY (2026-10-28): reviewed (final check of `c230ed3`: ACCEPT); fast-forwarded into `claude/egx-quant-lab-build-xrej1s` (`b889ce4` -> `52117f0`) on the owner's instruction. Not pushed. Full suite not yet rerun.
 Writer: Claude Code / Opus 5.5 lead (this file only), since 2026-10-28 19:00 Cairo. Code and tests: a Sonnet implementer
 subagent (`egx-implementer`), sole code writer in this worktree while it works. Reviewer: a separate Sonnet subagent
 (`egx-code-reviewer`), read only, author of nothing it reviews.
@@ -24,6 +24,7 @@ the collector-copy contract.
   5. Demonstrate that the repaired tests still detect incorrect behaviour, then run focused checks through verify.ps1 and obtain a separate review.
   Use Opus to coordinate, Sonnet to implement and a different Sonnet to review; Haiku may locate evidence. Follow the existing task/worktree and resource protections. Do not modify production stores, collector configuration, engine formulas or numerical acceptance criteria.
   Do not integrate or push under this instruction. Finish with the reviewed repair, actual verification evidence and a recommendation on whether a full-suite rerun is warranted. Keep the OAS conformance issue separately open."
+- 2026-10-28 (owner, chat): "Integrate locally" (answer to: integrate task/T-021 locally?).
 - Standing: no push (D5); no integration without a separate decision.
 
 ## Starting evidence (lead, 2026-10-28)
@@ -83,6 +84,7 @@ This file.
 ## Checks (stamps only, newest first; under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-021\runs\`)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-10-28 18:03 | **PASS, 228 passed, 25 live_data deselected; post-integration** | integrated `52117f0`, detached `AQR-EGX-wt\T-021-check`, 0 changed paths | Acceptance default selection + guard, `-ExpectBranch DETACHED` | `runs\20261028T180320117Z_5ddb8e_52117f0d` |
 | 2026-10-28 16:56 | PASS, 22 passed, 3 skipped ("live premise absent": newest whole-market attempt succeeded; no BOND kind in build or home), 210 deselected; read only | `c230ed3`, 0 changed paths | six files `-m live_data --live-data` | `runs61028T165611275Z_786f81_c230ed3d` |
 | 2026-10-28 16:55 | PASS, 18 passed (guard) | `c230ed3`, 0 changed paths | `tests/unit/test_default_suite_isolation.py` | `runs61028T165547560Z_c4b384_c230ed3d` |
 | 2026-10-28 16:54 | **PASS, 210 passed, 25 live_data deselected** (default) | `c230ed3`, 0 changed paths | Acceptance default selection | `runs61028T165453952Z_550649_c230ed3d` |
@@ -100,9 +102,10 @@ This file.
 | `c230ed3` | same reviewer, final check (reused stamps, no reruns) | **ACCEPT.** R1-R3 hold; src unchanged; dropped Mubasher-page test restored identical; added live test justified; FAIL stamp `c959c6` is a planted mutant | Closed |
 
 ## Log (newest first)
+- 2026-10-28 18:05 UTC lead: integration. Preconditions: main clean at `b889ce4` (ancestor of `task/T-021`, fast-forward); reviewed `c230ed3` is the last code-changing commit (only this file after it) with clean PASS stamps. `git merge --ff-only task/T-021`: `b889ce4` -> `52117f0` (11 files). Post-integration selection PASS (stamp above). Not pushed. `task/T-020`'s record is not on main (separate branch, bookkeeping only). Worktrees `T-021`, `T-021-check` left in place.
 - 2026-10-28 lead: final check ACCEPT of `c230ed3`; T-021 DONE. Open, separate: `test_price_candidate_adapter.py` `@v4` external-folder dependency (follow-up proposal, no ID yet); OAS F-M5 stays open. Full-suite rerun not run (owner: no full-suite run under this instruction).
 - 2026-10-28 19:00 Cairo lead: task opened on the owner's instruction; ID T-021 checked unused (task files, branches,
   worktrees and evidence folders go up to T-020); worktree from `b889ce4`.
 
 ## Next action
-Owner: decide whether to integrate `task/T-021` (`c230ed3`) locally; if integrated, run the Acceptance default selection in a detached check worktree, then one full-suite rerun (recommended: it is the only way to show the five T-007 failures are gone and no other test depended on the moved paths). Push only on approval.
+Owner: approve one full-suite rerun on integrated main in a detached check worktree (expected: the five T-007 failures absent from the default run; any other failure is new evidence). Push only on approval.
