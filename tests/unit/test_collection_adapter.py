@@ -6,12 +6,16 @@ Covers: idempotent and interrupted imports; raw-hash and parse reconciliation (a
 identity, currency and instrument conflicts and their scoping; quote/history disagreement; stale observations; corporate-
 action timing (fit, contradiction, oversized moves, gaps, overlaps); collector quarantine; revised determinations (new
 current derivative, previous kept); censored statistics. Counterexamples 1-5 of the external review of 1458296
-(C:/Users/mofah/Documents/ChatGPT/AQR/outputs/collector_review_20261006) are tests here, as are the counterexamples of the
+(the owner's collector_review_20261006 folder) are tests here, as are the counterexamples of the
 review of af99da3 (collector_review_af99da3): two-way raw reconciliation (deleted rows, invented OHLC, erased or altered
 volume), capture-level quarantine and contradictory quality, quality and calendar revisions in the derivative identity, and
 dated, gap-aware profile periods. The review of 41f5784 (collector_review_41f5784/calendar_edge.py) adds profile returns with an
-off-calendar or uncertain endpoint and a calendar status derived for the period. An optional check runs read-only against the
-owner's real collector state when it exists on this PC.
+off-calendar or uncertain endpoint and a calendar status derived for the period.
+
+T-021: every default test stays in ``tmp_path``. The import-idempotency and reconciliation rule that used to run only on the
+owner's real collector state (two imports of hundreds of captures, 730 s) runs by default on a small synthetic state shaped like
+it, and as a ``live_data`` check (``--live-data``, read only) on the real one: ``LIVE_COLLECTOR_ROOT`` is the one external path
+this module declares.
 """
 from __future__ import annotations
 
@@ -756,32 +760,70 @@ def test_collector_state_is_never_modified(tmp_path, collector):
     assert before == after
 
 
-REAL = Path("C:/Users/mofah/Documents/ChatGPT/AQR/outputs/egx_collection_v1/data")
+LIVE_COLLECTOR_ROOT = Path("C:/Users/mofah/Documents/ChatGPT/AQR/outputs/egx_collection_v1/data")
 
 
-@pytest.mark.skipif(not (REAL / "captures").exists(), reason="the owner's collector state is not on this machine")
-# Its own budget, because it does real work at the scale of the owner's state: two imports of 381 captures / 2 551 series take
-# 327 s measured on this PC (211 s + 135 s), so the project's global 300 s would kill it mid-run and hide its assertion. The
-# budget is raised here rather than globally so no other test gets a longer leash than it needs; the test itself is unchanged.
-@pytest.mark.timeout(900)
-def test_real_collector_state_imports_idempotently_and_reconciles(tmp_path):
+@pytest.fixture
+def reconciling_collector(tmp_path) -> Path:
+    """A synthetic state shaped like the owner's: two EGX histories that reconcile with their raw payloads, and a Yahoo history
+    whose raw payload disagrees with itself (it keys a 4:3 split at one day while the event's own date field says the next day,
+    as the real NCCW.CA payload did on 2026-10-09). Every raw file is intact, so every series is ``raw_verified``."""
+    root = tmp_path / "data"
+    a = list(zip(SESSIONS, CLOSES))
+    _egx_capture(root, "20261006T0001Z_1", ISIN_A, a)
+    _egx_capture(root, "20261006T0002Z_2", ISIN_B, [(d, "20") for d in SESSIONS[:30]])
+    split_day = "2026-09-08"
+    doc = json.loads(_yahoo_payload(a[:-2], [(split_day, 4, 3)]))
+    (key,) = doc["chart"]["result"][0]["events"]["splits"]
+    doc["chart"]["result"][0]["events"]["splits"][key]["date"] += 86400       # the event's own date is the day after its key
+    sha = _raw(root, json.dumps(doc).encode())
+    rows = [{**r, "open": r["close"], "high": r["close"], "low": r["close"], "adj_close": r["close"]}
+            for r in _rows(ISIN_A, a[:-2], sha, status="QUARANTINED")]
+    _capture(root, "20261006T0003Z_3", {"source": "yahoo", "kind": "backfill", "isin": ISIN_A, "symbol": "AAAA.CA",
+                                        "raw_sha256": sha, "fetched_at_utc": FETCHED, "url": "https://example.test/chart/AAAA.CA",
+                                        "http_status": 200}, rows, HIST_COLS,
+             {"status": "QUARANTINED", "errors": ["instrument_type_mismatch"]},
+             [{"event_kind": "SPLIT", "date": "2026-09-09", "numerator": 4, "denominator": 3}])   # the collector took the date field
+    return root
+
+
+def _check_a_collector_state_imports_idempotently_and_reconciles(tmp_path, root: Path):
     s = _store(tmp_path)
-    first = CL.import_collection(s, REAL)
-    again = CL.import_collection(s, REAL)
+    first = CL.import_collection(s, root)
+    again = CL.import_collection(s, root)
     assert first["series_inserted"] > 0 and again["series_inserted"] == 0 and again["issues_added"] == 0
     assert all(h["raw_verified"] for h in first["history_series"])
     # Every history reconciles two-way, except where the provider's raw event list disagrees with itself (2026-10-09: the
     # Yahoo NCCW.CA payload keys a 4:3 split at 2020-10-07 while the event's own date field says 2020-10-08). Such a
     # series has no row differences, but its event lists differ, and it is BLOCKED (RAW_PARSE_MISMATCH), never resolved
     # by picking one date.
+    disagreeing = 0
     for h in first["history_series"]:
         if h["parse_check"] == "MATCH":
             continue
+        disagreeing += 1
         payload = json.loads(s.conn.execute("SELECT payload FROM staged_series WHERE series_id=?", (h["series_id"],)).fetchone()[0])
         pc = payload["provenance"]["parse_check"]
         assert pc["row_mismatches"] == 0 and not pc["raw_conflicts"] and pc["event_mismatches"], h["capture"]
         issues = [json.loads(r[0]) for r in s.conn.execute("SELECT evidence FROM staged_issues WHERE kind='RAW_PARSE_MISMATCH'")]
         assert any(h["series_id"] in (e.get("series_ids") or []) for e in issues), h["capture"]
+    return first, disagreeing
+
+
+def test_a_collector_state_imports_idempotently_and_reconciles(tmp_path, reconciling_collector):
+    first, disagreeing = _check_a_collector_state_imports_idempotently_and_reconciles(tmp_path, reconciling_collector)
+    assert disagreeing == 1, [(h["source"], h["parse_check"], h["raw_verified"]) for h in first["history_series"]]  # the self-disagreeing Yahoo payload only
+    assert len(first["history_series"]) == 3
+
+
+@pytest.mark.live_data
+# Its own budget, because it does real work at the scale of the owner's state: two imports of 381 captures / 2 551 series take
+# 327 s measured on this PC (211 s + 135 s), so the project's global 300 s would kill it mid-run and hide its assertion. The
+# budget is raised here rather than globally so no other test gets a longer leash than it needs; the test itself is unchanged.
+@pytest.mark.timeout(900)
+def test_live_collector_state_imports_idempotently_and_reconciles(tmp_path):
+    """Reads ``LIVE_COLLECTOR_ROOT`` (read only; the import writes only the temporary store under ``tmp_path``)."""
+    _check_a_collector_state_imports_idempotently_and_reconciles(tmp_path, LIVE_COLLECTOR_ROOT)
 
 
 def test_prices_the_raw_record_shows_as_unusable_are_expected_missing_not_differences(tmp_path):

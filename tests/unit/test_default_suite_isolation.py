@@ -1,0 +1,134 @@
+"""The default suite must not read the owner's live market data or collector files (T-021).
+
+Mechanism (static, so it needs no machine state and cannot be skipped by a missing folder):
+
+* A string literal that points into the owner's output store (``Documents/ChatGPT/AQR/outputs``) or data home
+  (``Desktop/AQR-EGX/data``) is allowed only as the value of a MODULE-LEVEL constant whose name starts with ``LIVE_``.
+  Docstrings are exempt: they read nothing.
+* A ``LIVE_*`` name may be used only inside a function that is marked ``@pytest.mark.live_data`` or whose name starts with
+  ``live_`` / ``_live_`` (a live fixture or helper). A default test never mentions one.
+* A test that is not marked ``live_data`` must not request a fixture whose name starts with ``live_``.
+
+``conftest.py`` deselects ``live_data`` tests unless ``--live-data`` is given, so together the default suite reaches no
+external path. The scan is run on planted violations below so that the guard is shown to fail when it should.
+"""
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+
+import pytest
+
+TESTS = Path(__file__).resolve().parents[1]
+FORBIDDEN = ("documents/chatgpt/aqr/outputs", "desktop/aqr-egx/data")
+
+# Modules outside T-021's scope that still carry an external path. They are named here, with the reason, so the guard stays
+# green without hiding them; ``test_the_known_exceptions_are_still_violations`` fails once one is migrated, to force removal.
+KNOWN_UNMIGRATED = {
+    "unit/test_price_candidate_adapter.py": "reads the frozen v4 price candidate (V4 / @v4); not one of T-021's six files",
+}
+
+
+def _is_live_mark(node: ast.expr) -> bool:
+    return isinstance(node, ast.Attribute) and node.attr == "live_data" and isinstance(node.value, ast.Attribute) \
+        and node.value.attr == "mark"
+
+
+def violations(source: str) -> list[str]:
+    tree = ast.parse(source)
+    parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
+    docstrings = {id(n.body[0].value) for n in ast.walk(tree)
+                  if isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and n.body
+                  and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant)
+                  and isinstance(n.body[0].value.value, str)}
+    live_values: set[int] = set()
+    for n in tree.body:
+        targets = n.targets if isinstance(n, ast.Assign) else [n.target] if isinstance(n, ast.AnnAssign) else []
+        if targets and all(isinstance(t, ast.Name) and t.id.startswith("LIVE_") for t in targets):
+            live_values.update(id(d) for d in ast.walk(n))
+
+    def enclosing_functions(node: ast.AST) -> list[ast.FunctionDef]:
+        out = []
+        while node in parents:
+            node = parents[node]
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                out.append(node)
+        return out
+
+    def is_live(fn: ast.FunctionDef) -> bool:
+        return any(_is_live_mark(d) for d in fn.decorator_list) or fn.name.startswith(("live_", "_live_"))
+
+    found: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstrings:
+            text = node.value.lower().replace("\\", "/")
+            if any(f in text for f in FORBIDDEN) and id(node) not in live_values:
+                found.append(f"line {node.lineno}: an external path outside a module-level LIVE_* constant")
+        elif isinstance(node, ast.Name) and node.id.startswith("LIVE_") and isinstance(node.ctx, ast.Load):
+            if not any(is_live(f) for f in enclosing_functions(node)):
+                found.append(f"line {node.lineno}: {node.id} used outside a live_data test, live fixture or live helper")
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_"):
+            marked = any(_is_live_mark(d) for d in node.decorator_list)
+            args = [a.arg for a in node.args.args]
+            if not marked and any(a.startswith("live_") for a in args):
+                found.append(f"line {node.lineno}: {node.name} requests a live fixture but is not marked live_data")
+    return found
+
+
+def _modules() -> list[Path]:
+    """Every test module except this one, whose planted examples must name the paths they are testing for."""
+    return sorted(p for p in TESTS.rglob("*.py") if "__pycache__" not in p.parts and p != Path(__file__).resolve())
+
+
+def test_no_default_test_module_names_an_external_path_outside_a_live_context():
+    offenders = {}
+    for path in _modules():
+        rel = path.relative_to(TESTS).as_posix()
+        if rel in KNOWN_UNMIGRATED:
+            continue
+        found = violations(path.read_text(encoding="utf-8-sig"))
+        if found:
+            offenders[rel] = found
+    assert offenders == {}
+
+
+def test_the_known_exceptions_are_still_violations():
+    """An exception that no longer violates the rule is stale: remove it from ``KNOWN_UNMIGRATED``."""
+    for rel in KNOWN_UNMIGRATED:
+        assert violations((TESTS / rel).read_text(encoding="utf-8-sig")), f"{rel} is clean now; drop it from KNOWN_UNMIGRATED"
+
+
+def test_the_six_isolated_modules_declare_their_live_paths_in_live_constants():
+    declared = {}
+    for rel in ("unit/test_market_build.py", "unit/test_market_api.py", "unit/test_instrument_kind.py",
+                "unit/test_market_watch.py", "unit/test_collection_adapter.py", "unit/test_collector_bridge.py"):
+        tree = ast.parse((TESTS / rel).read_text(encoding="utf-8-sig"))
+        declared[rel] = sorted(t.id for n in tree.body if isinstance(n, ast.Assign) for t in n.targets
+                               if isinstance(t, ast.Name) and t.id.startswith("LIVE_"))
+    assert all(declared.values()), declared
+
+
+# --------------------------------------------------------------------------- the scan fails on a planted violation
+PLANT = "from pathlib import Path\n"
+
+
+@pytest.mark.parametrize("source", [
+    PLANT + 'ROOT = Path("C:/Users/mofah/Documents/ChatGPT/AQR/outputs/egx_collection_v1/data")\n',
+    PLANT + 'LIVE_ROOT = Path("x")\nROOT = Path(r"C:\\Users\\mofah\\Desktop\\AQR-EGX\\data")\n',
+    PLANT + 'def test_a():\n    p = Path("C:/Users/mofah/Documents/ChatGPT/AQR/outputs/x")\n',
+    PLANT + 'LIVE_ROOT = Path("C:/Users/mofah/Documents/ChatGPT/AQR/outputs/x")\n\ndef test_a():\n    assert LIVE_ROOT.exists()\n',
+    PLANT + 'def test_a(live_build):\n    pass\n',
+])
+def test_the_scan_detects_a_planted_violation(source):
+    assert violations(source), source
+
+
+@pytest.mark.parametrize("source", [
+    '"""Mentions C:/Users/mofah/Documents/ChatGPT/AQR/outputs in a docstring only."""\n',
+    'from pathlib import Path\nLIVE_ROOT = Path("C:/Users/mofah/Documents/ChatGPT/AQR/outputs/x")\n',
+    'import pytest\nLIVE_ROOT = "C:/Users/mofah/Desktop/AQR-EGX/data"\n\n@pytest.mark.live_data\ndef test_live_a():\n    assert LIVE_ROOT\n',
+    'LIVE_ROOT = "C:/Users/mofah/Desktop/AQR-EGX/data"\n\n@pytest.fixture\ndef live_state():\n    return LIVE_ROOT\n',
+    'import pytest\n\n@pytest.mark.live_data\ndef test_live_a(live_state):\n    pass\n',
+])
+def test_the_scan_accepts_a_declared_live_context(source):
+    assert violations(source) == [], source

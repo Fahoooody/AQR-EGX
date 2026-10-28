@@ -70,7 +70,8 @@ DDL = [
 ]
 LIVE_COLLECTOR_ROOT = Path(r"C:\Users\mofah\Documents\ChatGPT\AQR\outputs\egx_collection_v1")
 # The expansion package's original parser files: paths and hashes as copied into expansion_parsers (captured before any test patches them).
-LIVE_PARSER_ORIGINS = copy.deepcopy(XP.COPY_ORIGINS)
+PARSER_ORIGINS_AS_COPIED = copy.deepcopy(XP.COPY_ORIGINS)
+LIVE_PARSER_ORIGINS = PARSER_ORIGINS_AS_COPIED          # the live check reads the files these paths name
 # Pin of the fixture schema (see test_the_fixture_schema_is_the_pinned_one): sha256 of the sorted {name: whitespace-normalised sql} JSON.
 # Provenance: equal to the real manifest's sqlite_master as checked by the live check on 2026-10-28 (T-021).
 DDL_SHA256 = "84873a8da08bff366460abbb5763098dee810da6ad32f5acab4ed97299452bd6"
@@ -83,7 +84,7 @@ def stand_in_parser_origins(monkeypatch, tmp_path_factory):
     the owner's folder. Point the table at synthetic stand-ins (same keys, hashes and function lists, a path under tmp)."""
     base = tmp_path_factory.mktemp("parser_origins")
     stand_in = {}
-    for name, o in LIVE_PARSER_ORIGINS.items():
+    for name, o in PARSER_ORIGINS_AS_COPIED.items():
         f = base / name
         f.write_text(f"# synthetic stand-in for {name} (T-021): the original is read only by the live check\n", encoding="utf-8")
         stand_in[name] = {**o, "path": str(f)}
@@ -773,7 +774,7 @@ def test_the_command_line_entry_points(col, tmp_path, capsys):
 
 def test_the_parser_copy_is_labelled_and_free_of_network_code():
     src = Path(XP.__file__).read_text(encoding="utf-8")
-    for name, o in LIVE_PARSER_ORIGINS.items():
+    for name, o in PARSER_ORIGINS_AS_COPIED.items():
         assert o["path"] in src.replace("\\\\", "\\") and o["sha256_at_copy"] in src and all(f.split(" / ")[0] in src for f in o["functions"])
     tree_ = ast.parse(src)
     imported = {a.name.split(".")[0] for n in ast.walk(tree_) if isinstance(n, ast.Import) for a in n.names}
@@ -803,7 +804,7 @@ def test_the_bridge_reads_no_file_outside_the_synthetic_origins(tmp_path):
     """The default suite's isolation: the origin table the bridge consults points only at the stand-ins under tmp."""
     for name, o in XP.COPY_ORIGINS.items():
         assert Path(o["path"]).is_file() and Path(o["path"]).resolve().is_relative_to(tmp_path.parent.resolve()), (name, o["path"])
-        assert o["sha256_at_copy"] == LIVE_PARSER_ORIGINS[name]["sha256_at_copy"]      # hashes and functions are unchanged
+        assert o["sha256_at_copy"] == PARSER_ORIGINS_AS_COPIED[name]["sha256_at_copy"]      # hashes and functions are unchanged
 
 
 def _fixture_ddl_sql() -> dict[str, str]:
