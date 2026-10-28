@@ -39,12 +39,23 @@ This file.
 ## Checks (stamps only, newest first; under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-012\runs\`)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-10-28 08:17 | **PASS, 44 passed, 1 warning; clean** | HEAD `6a9d156`, 0 changed paths | Acceptance selection, `-rxX` | `runs\20261028T081724043Z_684272_6a9d1561` |
+| 2026-10-28 08:14–08:15 | PASS file 23 passed (`ae04b5`), Acceptance 44 (`db1acf`); earlier FAIL `0c28af`, `086a36` (verifier's own seed/shape/index errors) and PASS probe runs | f999db2 + untracked test file | file / Acceptance | VERIFIER_LOG.md |
 
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
 
 ## Log (newest first)
+- 2026-10-28 08:18 UTC lead: verifier (general-purpose subagent, model sonnet) tests committed as `6a9d156`; clean
+  PASS. Its conclusions (to be reviewed): no engine defect; Q1/Q2/Q5–Q9 confirmed (hand ledger to 1e-9; next-close
+  fills; rolling z excludes the signal session; no leakage; return base = first test close, so entry/exit costs are
+  inside the return — no analogue of T-008 F-H1). P044 rendered (hash = pin): θ = −ln φ per observation = κΔt; κ =
+  θ·252 to 1e-9; conventions differ (half-life ln2/θ vs τ = 1/κ; X is a log-price residual, not the paper's cumulated
+  return residual; sample mean/sd vs a/(1−b), σ_eq). Disclosures: Q3 Engle-Granger direction asymmetry (24.5 % of
+  passing simulated pairs pass one way only; selection flips with column order); β ≤ 0 rejected by rule; a stale
+  pending entry fills at retry; calendar conversion +2.8 %. Q4 calibration (separate claim): null rejection 0.0525
+  (400 RW pairs); power 0.33 (φ 0.95), 0.825 (φ 0.9). P004 UNRESOLVED (unread). Review requested.
 - 2026-10-28 lead: worktree created from `758c878`; pre-registration and frozen spec written; P003/P043/P044 re-hashed.
 
 ## Next action
