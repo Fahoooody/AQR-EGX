@@ -23,3 +23,18 @@ def fixture_obs(oid: str = "obs_fixture_1", **kw) -> C.SourceObservation:
     )
     base.update(kw)
     return C.SourceObservation(**base)
+
+
+def pytest_addoption(parser):
+    parser.addoption("--live-data", action="store_true", default=False,
+                     help="also run tests marked live_data: they read the owner's live market data and collector files (read only)")
+
+
+def pytest_collection_modifyitems(config, items):
+    """T-021: a live_data test reads mutable files outside the repository, so the default suite never runs it."""
+    if config.getoption("--live-data"):
+        return
+    live = [i for i in items if i.get_closest_marker("live_data")]
+    if live:
+        config.hook.pytest_deselected(items=live)
+        items[:] = [i for i in items if i not in live]

@@ -6,10 +6,14 @@ subscription right enters an equity view, a fund certificate is counted as a sha
 Brok." becomes a bond.
 
 The cases live in ``tests/fixtures/instrument_kind_cases.json``. The collector package carries a byte-identical copy; the
-last test here fails if the two drift while both are on this machine.
+live check here fails if the two drift. The fixture is byte-exact: ``.gitattributes`` marks it ``-text`` so no checkout
+converts its line endings, and a default test pins its SHA-256.
+
+Live check (``--live-data`` only, read only): ``LIVE_COLLECTOR_COPY`` below is the one external path this module declares.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -18,8 +22,11 @@ import pytest
 from egxlab.staging import market_watch as MW
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "instrument_kind_cases.json"
-COLLECTOR_COPY = Path("C:/Users/mofah/Documents/ChatGPT/AQR/outputs/aqr_market_data_foundation_20261025/"
-                      "collector_candidate/fixtures/instrument_kind_cases.json")
+LIVE_COLLECTOR_COPY = Path("C:/Users/mofah/Documents/ChatGPT/AQR/outputs/aqr_market_data_foundation_20261025/"
+                           "collector_candidate/fixtures/instrument_kind_cases.json")
+# Provenance of the pin: the committed blob HEAD:tests/fixtures/instrument_kind_cases.json (LF) and the collector copy at
+# LIVE_COLLECTOR_COPY both hashed to this value on 2026-10-28 (T-021). Update it only together with the collector copy.
+FIXTURE_SHA256 = "acdca821322397dd1ba600588acbb4c63404de6efb1b3ced952366ed459d12c2"
 CASES = json.loads(FIXTURE.read_text(encoding="utf-8"))["cases"]
 
 
@@ -50,7 +57,14 @@ def test_the_named_identities_stay_distinct():
     assert kinds["brokerage_company_named_bonds_is_not_a_bond"] == "EQUITY"      # EASB, by name alone
 
 
-@pytest.mark.skipif(not COLLECTOR_COPY.is_file(), reason="the collector candidate is not on this machine")
+def test_the_shared_table_is_the_exact_bytes_the_collector_copy_was_made_from():
+    """The contract is byte identity with the collector's copy. A checkout that converted line endings (CRLF) would change
+    these bytes and break that identity without any content change; ``.gitattributes`` forbids the conversion."""
+    assert hashlib.sha256(FIXTURE.read_bytes()).hexdigest() == FIXTURE_SHA256
+
+
+@pytest.mark.live_data
 def test_the_collector_copy_of_the_table_is_byte_identical():
-    assert COLLECTOR_COPY.read_bytes() == FIXTURE.read_bytes(), (
+    """Live check: reads ``LIVE_COLLECTOR_COPY`` (read only) and requires it to be byte-identical to the fixture."""
+    assert LIVE_COLLECTOR_COPY.read_bytes() == FIXTURE.read_bytes(), (
         "the collector's fixture and the application's have drifted; update both from one table")

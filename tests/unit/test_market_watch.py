@@ -11,9 +11,11 @@ The module under test is a RECOVERY, not a repair: the collector still discards 
 says so (``collector_status`` FAILED, ``source`` ``recovered_from_raw``). These tests hold it to that.
 
 Two kinds of test here:
-* synthetic captures in the collector's own on-disk format (page JSON + ``provenance.json`` + a content-addressed ``raw/``
-  store) — no vendor data in the repository;
-* an optional read-only check against the owner's real collector state, skipped when it is not on this machine.
+* default tests on synthetic captures in the collector's own on-disk format (page JSON + ``provenance.json`` + a
+  content-addressed ``raw/`` store) — no vendor data in the repository, nothing outside ``tmp_path``;
+* ``live_data`` checks (T-021): the same rules asserted against whatever the owner's real collector state holds, read only,
+  deselected unless ``--live-data`` is given. ``LIVE_COLLECTOR_ROOT`` below is the one external path this module declares; a
+  live check never pins a value the collector's data legitimately changes (a capture count, a security count, a name).
 """
 from __future__ import annotations
 
@@ -28,7 +30,7 @@ from egxlab.staging import market_watch as MW
 ISIN_A, ISIN_B, ISIN_C, ISIN_R, ISIN_X = ("EGS00000A011", "EGS00000B011", "EGS00000C011", "EGS00000R011", "EGS00000X011")
 DAY = "2026-10-25"
 FETCHED = "2026-10-25T17:30:05+00:00"
-REAL = Path("C:/Users/mofah/Documents/ChatGPT/AQR/outputs/egx_collection_v1/data")
+LIVE_COLLECTOR_ROOT = Path("C:/Users/mofah/Documents/ChatGPT/AQR/outputs/egx_collection_v1/data")
 
 
 # --------------------------------------------------------------------------- collector-format helpers
@@ -291,44 +293,185 @@ def test_the_capture_path_applies_the_same_row_rules_and_the_same_hash_check_as_
     assert [r["raw_verified"] for r in o["rows"]] == [False]
 
 
-# --------------------------------------------------------------------------- the owner's real collector state
-@pytest.mark.skipif(not (REAL / "captures").exists(), reason="the owner's collector state is not on this machine")
-def test_real_25_october_capture_recovers_the_whole_advertised_universe():
-    """``20261025T173005042033Z_358`` is the capture that finally advertised every page: 224 rows advertised, 224 returned,
-    224 accepted, none rejected, so the universe is complete — even though the collector itself threw the capture away."""
-    o = MW.read_snapshot_pages(REAL, REAL / "captures" / "20261025T173005042033Z_358")
-    assert len(o["rows"]) == 224
+# --------------------------------------------------------------------------- a synthetic universe recovered from failed captures
+def _isin(n: int) -> str:
+    return f"EGS{n:08d}1"
+
+
+def _universe_rows() -> list[dict]:
+    """Nine rows modelled on the real 25 October 2026 universe's variety (no vendor data): ordinary shares, the lowercase rights
+    token, a bond whose own ``typeName`` says so, an index ETF, two fund-certificate lines and a brokerage company whose name
+    contains "Bonds" (which is NOT a bond)."""
+    return [
+        item(isin=_isin(1), reuters="AAAA.CA", name="Alpha Ordinary Shares"),
+        item(isin=_isin(2), reuters="COMI.CA", name="Commercial International Bank-Egypt (CIB)"),
+        item(isin=_isin(3), reuters="KORA_r1.CA", name="Subscription Rights Of KORRA -1"),
+        item(isin=_isin(4), reuters="EGBKRSK01CV", name="Bokra Taskeek The First Issuance April 2032 V.R",
+             type_name="Corporate Bonds"),
+        item(isin=_isin(5), reuters="EGX30ETF.CA", name="EGX 30 INDEX ETF"),
+        item(isin=_isin(6), reuters="EGREF.CA", name="Egyptians Real Estate Fund Certificates"),
+        item(isin=_isin(7), reuters="KASABF.CA", name="Certificates Of Odin Egyptian Equity Investment Fund-KASAB"),
+        item(isin=_isin(8), reuters="EASB.CA", name="Egyptian Arabian(Themar)Comp. For Securities&Bonds Brok. EAC"),
+        item(isin=_isin(9), reuters="BBBB.CA", name="Beta Ordinary Shares"),
+    ]
+
+
+COMPLETE_CAPTURE, SHORT_CAPTURE = "20261025T173005042033Z_358", "20261024T173004495398Z_334"
+COLLECTOR_ERROR = "Invalid market-watch source identifier"
+
+
+@pytest.fixture
+def recovered_state(tmp_path) -> Path:
+    """Two failed snapshot captures (the collector's own error recorded, no ``rows.csv``), modelled on the real 24 and 25 October
+    ones. The newer retained every page of a nine-row market (three pages: 4+3+2 rows, nine advertised); the older retained
+    only two of its pages: six rows returned of eight advertised."""
+    root = tmp_path / "data"
+    rows = _universe_rows()
+    capture(root, COMPLETE_CAPTURE, [page(rows[:4], 9), page(rows[4:7], 9), page(rows[7:], 9)], error=COLLECTOR_ERROR)
+    capture(root, SHORT_CAPTURE, [page(rows[:3], 8), page(rows[4:7], 8)], error=COLLECTOR_ERROR, day_key="2026-10-24")
+    return root
+
+
+def _check_coverage_invariants(o: dict) -> None:
+    cov = o["coverage"]
+    assert cov["returned"] == cov["accepted"] + cov["rejected"]
+    assert cov["rejected"] == sum(cov["rejected_reasons"].values())
+    assert len(cov["rejected_rows"]) + cov["rejected_rows_truncated"] == cov["rejected"]
+
+
+def _check_complete_means_complete_and_a_shortfall_is_partial(o: dict) -> None:
+    cov = o["coverage"]
+    if cov["advertised"] is not None and cov["returned"] == cov["advertised"] and cov["rejected"] == 0:
+        assert cov["partial_universe"] is False
+    if cov["advertised"] is None or cov["returned"] < cov["advertised"] or cov["rejected"]:
+        assert cov["partial_universe"] is True
+
+
+def test_recovery_of_the_capture_that_advertised_every_page_is_a_complete_universe(recovered_state):
+    """Modelled on ``20261025T173005042033Z_358``, the real capture that finally advertised every page: every row advertised
+    was returned and accepted, none rejected, so the universe is complete — even though the collector itself threw the capture
+    away."""
+    o = MW.read_snapshot_pages(recovered_state, recovered_state / "captures" / COMPLETE_CAPTURE)
+    assert len(o["rows"]) == 9
     cov = o["coverage"]
     # Assert the INVARIANTS plus the numbers, not an exact dict: coverage legitimately carries the output-cap disclosure
     # (rejected_rows_listed / rejected_rows_truncated) as well, and pinning the whole dict made a disclosure improvement
     # look like a regression.
-    assert (cov["advertised"], cov["returned"], cov["accepted"], cov["rejected"]) == (224, 224, 224, 0)
+    assert (cov["advertised"], cov["returned"], cov["accepted"], cov["rejected"]) == (9, 9, 9, 0)
     assert cov["rejected_reasons"] == {} and cov["partial_universe"] is False
-    assert cov["returned"] == cov["accepted"] + cov["rejected"]
-    assert len(cov["rejected_rows"]) + cov["rejected_rows_truncated"] == cov["rejected"]
-    assert o["verification"] == ["RAW_HASH_MATCH"] and len(o["pages"]) == 5
+    _check_coverage_invariants(o)
+    assert o["verification"] == ["RAW_HASH_MATCH"] and len(o["pages"]) == 3
 
 
-@pytest.mark.skipif(not (REAL / "captures").exists(), reason="the owner's collector state is not on this machine")
-def test_real_24_october_capture_is_reported_partial_not_complete():
-    """``20261024T173004495398Z_334`` retained four pages for a 223-row market: 200 recovered of 223 advertised. The
-    shortfall is the point — it must be reported as a partial universe, never rounded up to "the market"."""
-    o = MW.read_snapshot_pages(REAL, REAL / "captures" / "20261024T173004495398Z_334")
-    assert len(o["rows"]) == 200
-    assert o["coverage"]["advertised"] == 223 and o["coverage"]["returned"] == 200
-    assert o["coverage"]["accepted"] == 200 and o["coverage"]["rejected"] == 0
+def test_a_recovery_short_of_the_advertised_count_is_reported_partial_not_complete(recovered_state):
+    """Modelled on ``20261024T173004495398Z_334`` (200 recovered of 223 advertised): the shortfall is the point — it must be
+    reported as a partial universe, never rounded up to "the market"."""
+    o = MW.read_snapshot_pages(recovered_state, recovered_state / "captures" / SHORT_CAPTURE)
+    assert len(o["rows"]) == 6
+    assert o["coverage"]["advertised"] == 8 and o["coverage"]["returned"] == 6
+    assert o["coverage"]["accepted"] == 6 and o["coverage"]["rejected"] == 0
     assert o["coverage"]["partial_universe"] is True
 
 
-@pytest.mark.skipif(not (REAL / "captures").exists(), reason="the owner's collector state is not on this machine")
-@pytest.mark.parametrize("name", ["20261025T173005042033Z_358", "20261024T173004495398Z_334"])
-def test_real_capture_keeps_the_collectors_own_error_on_the_observation(name):
+@pytest.mark.parametrize("name", [COMPLETE_CAPTURE, SHORT_CAPTURE])
+def test_recovery_keeps_the_collectors_own_error_on_the_observation(recovered_state, name):
     """Recovery is not absolution: the collector's own error text stays on the observation, and the status stays FAILED."""
-    o = MW.read_snapshot_pages(REAL, REAL / "captures" / name)
-    prov = json.loads((REAL / "captures" / name / "provenance.json").read_text(encoding="utf-8"))
+    o = MW.read_snapshot_pages(recovered_state, recovered_state / "captures" / name)
+    prov = json.loads((recovered_state / "captures" / name / "provenance.json").read_text(encoding="utf-8"))
     assert prov["error"] and o["collector_error"] == prov["error"]
     assert "identifier" in o["collector_error"].lower()          # the collector's message about the lowercase rights token
     assert o["collector_status"] == "FAILED" and o["source"] == "recovered_from_raw"
+
+
+def test_recovery_classifies_every_non_equity_from_the_sources_own_fields(recovered_state):
+    """The row that broke the collector is the subscription-rights instrument; it must not enter an equity view as one — and
+    neither must the other instruments whose own name or type field says they are not ordinary shares.
+
+    The expectation is derived from the page, not from a count the code reports: for each row the test reads the source's own
+    ``name``/``reuters``/``typeName`` and asserts the classification that those fields justify. A count is asserted too, but
+    only as a conservation check (every row is classified, none is dropped), so a reclassification cannot pass silently.
+    """
+    o = MW.read_snapshot_pages(recovered_state, recovered_state / "captures" / COMPLETE_CAPTURE)
+    by_ticker = {r["reuters"]: r for r in o["rows"]}
+
+    # The source's own words, for each instrument in the universe that is not an ordinary share.
+    assert [(r["isin"], r["reuters"]) for r in o["rows"] if r["instrument_kind"] == "RIGHTS"] == \
+        [(_isin(3), "KORA_r1.CA")]                                    # "Subscription Rights Of KORRA -1", token _r1
+    bond = by_ticker["EGBKRSK01CV"]
+    assert "bond" in str(bond.get("typeName") or "").lower() and bond["instrument_kind"] == "BOND"
+    for ticker in ("EGX30ETF.CA", "EGREF.CA", "KASABF.CA"):           # an index ETF and two fund-certificate lines
+        row = by_ticker[ticker]
+        assert row["instrument_kind"] == "FUND", (ticker, row["name"], row.get("typeName"))
+        assert any(w in str(row["name"]).lower() for w in ("etf", "fund", "certificate")), row["name"]
+
+    # Conservation: every one of the 9 rows carries one of the four kinds, and nothing is left UNKNOWN.
+    kinds = [r["instrument_kind"] for r in o["rows"]]
+    assert len(kinds) == 9 and set(kinds) == {"EQUITY", "FUND", "BOND", "RIGHTS"}
+    assert kinds.count("EQUITY") + kinds.count("FUND") + kinds.count("BOND") + kinds.count("RIGHTS") == 9
+
+    # The counterexample that keeps BOND off the name: a brokerage COMPANY whose name contains "Bonds" is not a bond.
+    assert by_ticker["EASB.CA"]["instrument_kind"] == "EQUITY"
+    assert MW.instrument_kind({"reuters": "EASB.CA",
+                               "name": "Egyptian Arabian(Themar)Comp. For Securities&Bonds Brok. EAC"}) == "EQUITY"
+
+
+def _equity_offenders(rows: list[dict]) -> list[tuple]:
+    return [(r["reuters"], r["name"], r.get("typeName")) for r in rows
+            if r["instrument_kind"] == "EQUITY"
+            and ("bond" in str(r.get("typeName") or "").lower()
+                 or any(w in str(r["name"]).lower() for w in ("etf", "fund certificate", "certificates of",
+                                                              "investment fund", "subscription rights")))]
+
+
+def test_no_row_the_source_describes_as_a_fund_or_a_bond_is_counted_as_an_equity(recovered_state):
+    """The invariant behind the classification test, stated so it holds for any future universe: a row whose own name or type
+    field says fund / ETF / certificate / bond must not be presented as an ordinary share."""
+    o = MW.read_snapshot_pages(recovered_state, recovered_state / "captures" / COMPLETE_CAPTURE)
+    assert _equity_offenders(o["rows"]) == []
+
+
+def _check_kind_and_basis_agree(observations: list[dict]) -> int:
+    checked = 0
+    for obs in observations:
+        for r in obs["rows"]:
+            checked += 1
+            assert (MW.instrument_kind(r) == "EQUITY") == (MW.instrument_kind_basis(r) == "DEFAULT_EQUITY"), \
+                (obs["capture"], r.get("reuters"), r.get("name"), r.get("typeName"))
+    return checked
+
+
+def test_kind_and_basis_never_disagree_on_any_retained_observation(recovered_state):
+    """The same invariant over every row of every retained snapshot capture, read through the public entry point (so both the
+    successful-capture path and the recovery path are covered), so a future divergence between the two copies of the
+    classification rules is caught on the whole retained state and not only on a handful of rows. One successful capture
+    (read from its own ``rows.csv``) is added to the two failed ones."""
+    ok = capture(recovered_state, "20261023T173004495398Z_001", [page([_universe_rows()[3]], 1)])
+    sha = json.loads((ok / "provenance.json").read_text(encoding="utf-8"))["requests"][0]["raw_sha256"]
+    write_rows_csv(ok, [csv_row(sha, isin=_isin(4), reuters="EGBKRSK01CV", name="Bokra Taskeek", typeName="Corporate Bonds"),
+                        csv_row(sha, isin=_isin(1), reuters="AAAA.CA", name="Alpha")],
+                   cols=ROWS_COLS + ["typeName"])
+    (ok / "quality.json").write_text(json.dumps({"status": "PARSED_RESEARCH_ONLY", "row_count": 2}), encoding="utf-8")
+    observations = MW.whole_market_observations(recovered_state)
+    assert [o["source"] for o in observations] == ["capture", "recovered_from_raw", "recovered_from_raw"]
+    assert _check_kind_and_basis_agree(observations) == 2 + 6 + 9      # the retained state really was swept, not skipped
+
+
+def _tree_state(root: Path) -> dict[str, tuple[int, int]]:
+    return {str(p.relative_to(root)): (p.stat().st_size, p.stat().st_mtime_ns) for p in root.rglob("*") if p.is_file()}
+
+
+def _provenance_hashes(root: Path) -> dict[str, str]:
+    return {d.name: hashlib.sha256((d / "provenance.json").read_bytes()).hexdigest()
+            for d in (root / "captures").iterdir() if (d / "provenance.json").is_file()}
+
+
+def test_reading_the_collector_state_does_not_modify_it(recovered_state):
+    """The collector's state is evidence. Reading it must not write, touch or lock anything: every file keeps its size and
+    modification time, plus content hashes of the capture records the read actually parses."""
+    before, before_prov = _tree_state(recovered_state), _provenance_hashes(recovered_state)
+    assert before and before_prov
+    MW.whole_market_observations(recovered_state)
+    assert _tree_state(recovered_state) == before and _provenance_hashes(recovered_state) == before_prov
 
 
 def test_a_successful_capture_with_no_rows_csv_is_reported_partial_not_complete(tmp_path):
@@ -394,51 +537,6 @@ def test_a_readable_non_snapshot_capture_is_not_a_whole_market_observation(tmp_p
     assert [(o["capture"], o["collector_status"]) for o in obs] == [("20261025T173005042033Z_358", "FAILED")]
 
 
-@pytest.mark.skipif(not (REAL / "captures").exists(), reason="the owner's collector state is not on this machine")
-def test_real_recovery_classifies_every_non_equity_from_the_sources_own_fields():
-    """The row that broke the collector is the subscription-rights instrument; it must not enter an equity view as one — and
-    neither must the other instruments whose own name or type field says they are not ordinary shares.
-
-    The expectation is derived from the page, not from a count the code reports: for each row the test reads the source's own
-    ``name``/``reuters``/``typeName`` and asserts the classification that those fields justify. A count is asserted too, but
-    only as a conservation check (every row is classified, none is dropped), so a reclassification cannot pass silently.
-    """
-    o = MW.read_snapshot_pages(REAL, REAL / "captures" / "20261025T173005042033Z_358")
-    by_ticker = {r["reuters"]: r for r in o["rows"]}
-
-    # The source's own words, for each instrument in the universe that is not an ordinary share.
-    assert [(r["isin"], r["reuters"]) for r in o["rows"] if r["instrument_kind"] == "RIGHTS"] == \
-        [("EGS924O1C014", "KORA_r1.CA")]                              # "Subscription Rights Of KORRA -1", token _r1
-    bond = by_ticker["EGBKRSK01CV"]
-    assert "bond" in str(bond.get("typeName") or "").lower() and bond["instrument_kind"] == "BOND"
-    for ticker in ("EGX30ETF.CA", "EGREF.CA", "KASABF.CA"):           # an index ETF and two fund-certificate lines
-        row = by_ticker[ticker]
-        assert row["instrument_kind"] == "FUND", (ticker, row["name"], row.get("typeName"))
-        assert any(w in str(row["name"]).lower() for w in ("etf", "fund", "certificate")), row["name"]
-
-    # Conservation: every one of the 224 rows carries one of the four kinds, and nothing is left UNKNOWN.
-    kinds = [r["instrument_kind"] for r in o["rows"]]
-    assert len(kinds) == 224 and set(kinds) == {"EQUITY", "FUND", "BOND", "RIGHTS"}
-    assert kinds.count("EQUITY") + kinds.count("FUND") + kinds.count("BOND") + kinds.count("RIGHTS") == 224
-
-    # The counterexample that keeps BOND off the name: a brokerage COMPANY whose name contains "Bonds" is not a bond.
-    assert MW.instrument_kind({"reuters": "EASB.CA",
-                               "name": "Egyptian Arabian(Themar)Comp. For Securities&Bonds Brok. EAC"}) == "EQUITY"
-
-
-@pytest.mark.skipif(not (REAL / "captures").exists(), reason="the owner's collector state is not on this machine")
-def test_no_row_the_source_describes_as_a_fund_or_a_bond_is_counted_as_an_equity():
-    """The invariant behind the count above, stated so it holds for any future universe: a row whose own name or type field
-    says fund / ETF / certificate / bond must not be presented as an ordinary share."""
-    o = MW.read_snapshot_pages(REAL, REAL / "captures" / "20261025T173005042033Z_358")
-    offenders = [(r["reuters"], r["name"], r.get("typeName")) for r in o["rows"]
-                 if r["instrument_kind"] == "EQUITY"
-                 and ("bond" in str(r.get("typeName") or "").lower()
-                      or any(w in str(r["name"]).lower() for w in ("etf", "fund certificate", "certificates of",
-                                                                   "investment fund", "subscription rights")))]
-    assert offenders == []
-
-
 @pytest.mark.parametrize("row", [
     {"reuters": "KORA_r1.CA", "name": "Anything At All"},
     {"reuters": "KORA.CA", "name": "Subscription Rights Of KORRA -1"},
@@ -458,33 +556,61 @@ def test_the_recorded_basis_agrees_with_the_recorded_kind(row):
     assert basis in ("SOURCE_NAME", "SOURCE_TYPE_FIELD", "DEFAULT_EQUITY")
 
 
-@pytest.mark.skipif(not (REAL / "captures").exists(), reason="the owner's collector state is not on this machine")
-def test_kind_and_basis_never_disagree_on_any_retained_observation():
-    """The same invariant over every row of every retained snapshot capture, read through the public entry point (so both the
-    successful-capture path and the recovery path are covered), so a future divergence between the two copies of the
-    classification rules is caught on real data and not only on eight rows."""
-    checked = 0
-    for obs in MW.whole_market_observations(REAL):
-        for r in obs["rows"]:
-            checked += 1
-            assert (MW.instrument_kind(r) == "EQUITY") == (MW.instrument_kind_basis(r) == "DEFAULT_EQUITY"), \
-                (obs["capture"], r.get("reuters"), r.get("name"), r.get("typeName"))
-    assert checked > 3000                                     # the retained state really was swept, not skipped
+# --------------------------------------------------------------------------- live checks: the owner's real collector state
+# Every check below is read only, marked ``live_data`` and run only with ``--live-data``. They assert the SAME rules as the
+# default tests above against whatever LIVE_COLLECTOR_ROOT holds; none pins a count, a name or a capture id.
+@pytest.fixture(scope="module")
+def live_observations() -> list[dict]:
+    return MW.whole_market_observations(LIVE_COLLECTOR_ROOT)
 
 
-@pytest.mark.skipif(not (REAL / "captures").exists(), reason="the owner's collector state is not on this machine")
-def test_real_state_reads_without_modifying_the_collector():
-    """The collector's state is evidence. Reading it must not write, touch or lock anything: every file keeps its size and
-    modification time (an 877 MB store is compared by (path, size, mtime_ns), plus content hashes of the capture records the
-    read actually parses)."""
-    def snapshot() -> dict[str, tuple[int, int]]:
-        return {str(p.relative_to(REAL)): (p.stat().st_size, p.stat().st_mtime_ns)
-                for p in REAL.rglob("*") if p.is_file()}
+@pytest.mark.live_data
+def test_live_recovered_captures_keep_their_coverage_invariants_and_never_round_a_shortfall_up(live_observations):
+    recovered = [o for o in live_observations if o["source"] == "recovered_from_raw"]
+    assert recovered, "no failed snapshot capture is retained, so there is nothing to recover"
+    for o in recovered:
+        _check_coverage_invariants(o)
+        _check_complete_means_complete_and_a_shortfall_is_partial(o)
+        if o["coverage"]["partial_universe"] is False:
+            assert o["verification"] == ["RAW_HASH_MATCH"] and o["pages"], o["capture"]
 
-    def provenance() -> dict[str, str]:
-        return {d.name: hashlib.sha256((d / "provenance.json").read_bytes()).hexdigest()
-                for d in (REAL / "captures").iterdir() if (d / "provenance.json").is_file()}
 
-    before, before_prov = snapshot(), provenance()
-    MW.whole_market_observations(REAL)
-    assert snapshot() == before and provenance() == before_prov
+@pytest.mark.live_data
+def test_live_recovered_captures_keep_the_collectors_own_error(live_observations):
+    recovered = [o for o in live_observations if o["source"] == "recovered_from_raw"]
+    assert recovered
+    for o in recovered:
+        prov = json.loads((LIVE_COLLECTOR_ROOT / "captures" / o["capture"] / "provenance.json").read_text(encoding="utf-8"))
+        assert prov["error"] and o["collector_error"] == prov["error"], o["capture"]
+        assert o["collector_status"] == "FAILED"
+
+
+@pytest.mark.live_data
+def test_live_every_row_carries_one_of_the_four_kinds_and_a_rights_row_is_never_an_equity(live_observations):
+    rows = [r for o in live_observations for r in o["rows"]]
+    assert rows
+    assert {r["instrument_kind"] for r in rows} <= {"EQUITY", "FUND", "BOND", "RIGHTS"}
+    for r in rows:
+        if "subscription rights" in str(r["name"]).lower() or MW.RIGHTS_TOKEN.search(str(r["reuters"])):
+            assert r["instrument_kind"] == "RIGHTS", (r["reuters"], r["name"])
+        elif "bond" in str(r.get("typeName") or "").lower():
+            assert r["instrument_kind"] == "BOND", (r["reuters"], r["name"])
+
+
+@pytest.mark.live_data
+def test_live_no_row_the_source_describes_as_a_fund_or_a_bond_is_counted_as_an_equity(live_observations):
+    assert _equity_offenders([r for o in live_observations for r in o["rows"]]) == []
+
+
+@pytest.mark.live_data
+def test_live_kind_and_basis_never_disagree_on_any_retained_observation(live_observations):
+    assert _check_kind_and_basis_agree(live_observations) == sum(len(o["rows"]) for o in live_observations) > 0
+
+
+@pytest.mark.live_data
+def test_live_state_reads_without_modifying_the_collector():
+    """Compared by (path, size, mtime_ns) plus content hashes of the capture records the read parses. The scheduled collector
+    may write while this runs; a difference is then a finding about concurrency, not a reason to edit the assertion."""
+    before, before_prov = _tree_state(LIVE_COLLECTOR_ROOT), _provenance_hashes(LIVE_COLLECTOR_ROOT)
+    MW.whole_market_observations(LIVE_COLLECTOR_ROOT)
+    assert _tree_state(LIVE_COLLECTOR_ROOT) == before and _provenance_hashes(LIVE_COLLECTOR_ROOT) == before_prov
