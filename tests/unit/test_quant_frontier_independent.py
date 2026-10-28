@@ -432,9 +432,10 @@ def _below_minvar_target():
 
 
 def _disclosed(d: dict) -> bool:
-    """The diagnosis states that the delivered figure differs from the target: a non-empty reason, or a key that names
-    the achieved / delivered value."""
-    return bool(d.get("reason")) or any(("achieved" in k or "delivered" in k) for k in d)
+    """The diagnosis states that the delivered figure differs from the target: a reason that mentions the target or the
+    achieved / delivered value, or a key that names the achieved / delivered value (not merely any non-empty string)."""
+    words = ("target", "achiev", "deliver")
+    return any(w in str(d.get("reason") or "").lower() for w in words) or any(("achiev" in k or "deliver" in k) for k in d)
 
 
 @pytest.mark.xfail(strict=True, raises=AssertionError,
@@ -471,7 +472,7 @@ def test_X1_pin_target_volatility_above_the_max_return_portfolio_delivers_it_wit
     w, d = FR.optimise(MU4, COV4, DUMMY_TRAIN, _p(objective="target_volatility", target_volatility=0.5))
     vol = math.sqrt(float(w.to_numpy() @ COV4.to_numpy() @ w.to_numpy()))
     assert d["status"] == "OPTIMAL" and d.get("reason") is None and not _disclosed(d)
-    assert w.to_numpy() == pytest.approx([0, 0, 0, 1], abs=1e-5)         # all weight on the highest mu (D, sd 0.35)
+    assert w.to_numpy() == pytest.approx([0, 0, 0, 1], abs=1e-6)         # all weight on the highest mu (D, sd 0.35)
     assert vol == pytest.approx(0.35, abs=1e-6) and vol < 0.5            # delivered 0.35 for a 0.50 request
 
 
@@ -1122,7 +1123,7 @@ def test_M6_target_volatility_above_the_max_return_portfolio_is_the_ev_rule_maxi
     pr = cp.Problem(cp.Maximize(MU4.to_numpy() @ x),
                     [cp.sum(x) == 1, x >= 0, cp.quad_form(x, cp.psd_wrap(COV4.to_numpy())) <= 0.25])
     pr.solve(solver=cp.CLARABEL, **TIGHT)
-    assert w.to_numpy() == pytest.approx(x.value, abs=1e-5) and float(w @ MU4) == pytest.approx(float(pr.value), abs=1e-6)
+    assert w.to_numpy() == pytest.approx(x.value, abs=1e-6) and float(w @ MU4) == pytest.approx(float(pr.value), abs=1e-6)
 
 
 def _eta_eq20(rho: float, q: int) -> float:
@@ -1163,3 +1164,26 @@ def test_M11_pin_perf_sharpe_is_the_iid_sqrt252_rule_and_overstates_an_ar1_annua
     assert eta == pytest.approx(12.972210, abs=1e-5) and eta / math.sqrt(252) == pytest.approx(0.81717, abs=1e-5)
     assert got / (eta * sr_daily) == pytest.approx(math.sqrt(252) / eta, rel=1e-9) and got > eta * sr_daily
     assert _eta_eq22(-0.2, 252) / math.sqrt(252) == pytest.approx(1.22373, abs=1e-5)
+
+
+# ======================================================================== guards: HRP constraints, test-session minimum
+@pytest.mark.parametrize("kw", [dict(min_weight=0.05), dict(max_weight=0.6), dict(max_turnover=0.5)])
+def test_C5_hrp_with_weight_or_turnover_constraints_is_unsupported_not_silently_unconstrained(kw):
+    w, d = FR.optimise(MU4, COV4, DUMMY_TRAIN, _p(objective="hrp", **kw))
+    assert w is None and d["status"] == "UNSUPPORTED" and "HRP" in d["reason"]
+    w, d = FR.optimise(MU4, COV4, DUMMY_TRAIN, _p(objective="hrp"))      # unconstrained is supported
+    assert d["status"] == "OPTIMAL" and w.sum() == pytest.approx(1.0, abs=1e-12)
+
+
+def test_C9_exactly_19_test_sessions_are_refused_and_20_accepted():
+    """train_fraction 0.7: 63 returns -> int(63 x 0.7) = 44 train, 19 test; 64 returns -> 44 train, 20 test."""
+    for n_close, ok in ((64, False), (65, True)):
+        r = n_close - 1
+        n_test = r - int(r * 0.7)
+        assert n_test == (20 if ok else 19)
+        panel = synthetic_panel(seed=2, n_assets=3, n_sessions=n_close)
+        if ok:
+            assert FR.run(panel, _p(train_fraction=0.7), 0, CostAssumptions()).summary["test_rows_used"] == 20
+        else:
+            with pytest.raises(MethodRefused, match="need at least 20 test sessions"):
+                FR.run(panel, _p(train_fraction=0.7), 0, CostAssumptions())
