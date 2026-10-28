@@ -35,6 +35,23 @@ Out of scope: any engine repair (a repair task is prepared as a file only, not s
   expand into the full lab audit." "Never interpret my absence as approval for an action outside this authorisation."
   The local-integration authorisation of 2026-10-28 named T-004..T-006; it is not assumed to extend to this task.
 
+- 2026-10-28 (owner, chat): "Read C:\Users\mofah\Documents\ChatGPT\AQR\outputs\paper_based_engine_verification_20261028\WORKER_HANDOFF.md
+  and incorporate its paper-conformance requirements into the existing verification tasks. Preserve completed
+  evidence, current task ownership and any stopping instruction. Do not change mathematics merely to pass tests;
+  distinguish published methods from custom variants." The handoff's T-008 item: P018 (HRP) is link-only; close the
+  gap or leave HRP conformance UNRESOLVED; never call the simplified hierarchical construction an exact reproduction
+  without proof. No pause instruction is in force; none is assumed lifted.
+
+## Paper-conformance requirements (amendment, 2026-10-28)
+- [x] Source pins with title/authors/version/hash/page and equation references:
+      `outputs\tasks\T-008\conformance\SOURCE_PINS.md` (shared with T-009). P018 and P011 are GAPS (link-only;
+      downloading needs the owner's approval).
+- [x] Frozen specification per submethod, implementation choices separate: `outputs\tasks\T-008\conformance\METHOD_SPEC.md`
+      (M1–M11), frozen before the paper-layer tests.
+- [ ] Method conformance records with bounded verdicts (CONFORMS_WITHIN_TESTED_SCOPE / DECLARED_VARIANT / DEFECT /
+      UNRESOLVED): `outputs\tasks\T-008\conformance\CONFORMANCE_RECORDS.md`, after the re-review.
+- [ ] The reviewer checks the specification → test → result chain.
+
 ## Acceptance
 - [x] Pre-registration of claims, references, hypotheses, expected answers and tolerances before tests:
       `outputs\tasks\T-008\PREREGISTRATION.md`.
@@ -60,11 +77,20 @@ This file. Every other change needs a new stamp.
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
+| 5152120 | Claude Code / separate Sonnet subagent (`egx-code-reviewer`), read only; `outputs\tasks\T-008\verification\REVIEW_1.md`, probes `review_probes\` | **ACCEPT WITH CHANGES**, no Blocking/High. Independence: no circularity. Agrees with H1–H6, H8, F-X2 and severities. M1: F-X1 is disclosure, and its xfail would reject a disclosed repair; symmetric vol-target slack untested. M2: H7 weights differ (≤ 0.0876) so by the pre-registration it is a finding, and the SPEC is silent. Tolerance comment cause wrong (not a flat face). 50 mutants: 36 killed, 2 equivalent, 12 survived (9 genuine gaps: HRP linkage method, zero-weight fee path ×2, range with turnover, summary rebalance cost, selected-weights wiring, estimate vol, plus HRP guard/20-session guard probably covered elsewhere) | Lead rulings: F-X1 → Low disclosure, xfail restated to accept refusal/exact/disclosure, vol slack added; H7 → F-H7 Medium conformance/labelling, pin only (paper unverified), owner decides relabel vs d̃; survivor tests and comment fix requested from the verifier (revision 1) |
 
 ## Later queue (owner-confirmed order; each gets its own task when T-008 closes)
 1. covariance (MP cleaning, LW); 2. factors; 3. pairs; 4. kalman and regression.
 
 ## Log (newest first)
+- 2026-10-28 07:45 UTC lead: verifier revisions 1 (review changes) and 2 (paper layer) received; stamps
+  `ec12b2` (FAIL, verifier's own H1 pin, fixed), `00075c`/`29f5df` (PASS, rev 1), `3dd890` (PASS, file: 61 passed,
+  8 xfailed), `6ce255` (PASS, Acceptance: 221 passed, 10 xfailed), all on 0ef3d7f + dirty test file. Paper layer
+  (renders checked by the verifier; hashes equal the pins): M4 Ledoit-Wolf = P013 eq. (14) on de-meaned rows to
+  7e-16; **M5 OAS differs from P015 eq. (23)** by 1.5–2.2 % per entry (intensity 0.0963 vs 0.1102 …), the engine
+  equals the simplified form without the 2/p terms (scikit-learn's) — new finding F-M5, strict xfail + pin; M6 the
+  F-X1 behaviour is Markowitz's E-V rule ("for given E or more"), disclosure gap only; M11 √252 Sharpe is P062's IID
+  rule (AR(1) ρ = 0.2 overstates by ≈ 22 %), disclosure pin. HRP stays UNRESOLVED (P018 unread).
 - 2026-10-28 07:10 UTC lead: verifier tests committed as `5152120` (Sonnet verifier, general-purpose subagent,
   model sonnet); clean Acceptance PASS. Verifier's conclusions (to be reviewed): H1 CONFIRMED (OOS figures exclude the
   entry cost), H2 disclosed limitation with understated disclosure, H3 Low convention (OOS Sharpe has no rf), H4

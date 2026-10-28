@@ -15,6 +15,20 @@ Group -> claim / hypothesis (ids from ``outputs/tasks/T-008/PREREGISTRATION.md``
   C9, C10, H1, H5   hand wealth path against ``wealth_paths`` and ``FR.oos``; entry-cost base; cost self-consistency
   H2           one missing close inside the test window
 
+Paper layer (T-008 conformance amendment; frozen spec ``outputs/tasks/T-008/conformance/METHOD_SPEC.md``; equations read on
+page renders, see VERIFIER_LOG.md "Revision 2")
+  M1-M3 (mean, EMA, sample covariance)   convention / standard: C2, C3 tests (no paper)
+  M4 ledoit_wolf   P013 eq. (14), Lemmas 3.2-3.5   test_M4_*   own numpy on DE-MEANED rows (declared adaptation: the paper
+                   assumes mean zero), not sklearn
+  M5 oracle_approximating   P015 eq. (23) (arXiv v1)   test_M5_*   own numpy; engine follows scikit-learn's simplified form
+  M6 min variance / target return / target volatility   P016 E-V rule   test_M6_*   own CVXPY with the rule's inequalities
+  M7 max Sharpe    numerical implementation, NO paper oracle here (dense scan / own change of variables only, C5, F-X2)
+  M8 HRP           UNRESOLVED: P018 (Lopez de Prado 2016) is link-only and was not read; the hand implementation (F-H7) checks
+                   the engine against its own documented procedure, not against the paper
+  M9 frontier sweep   P016 efficient set: C7 tests
+  M10 OOS accounting  AQR convention: C9 / H1 / H2 / H5 tests
+  M11 perf Sharpe     P062 eqs. (17), (20), (22)   test_M11_*   disclosure pin, not a defect test
+
 Confirmed defects follow the T-004 convention: a strict ``xfail(raises=AssertionError)`` asserting the CORRECT
 behaviour plus a passing pin of the current output with the measured magnitude.
 """
@@ -72,7 +86,7 @@ def _panel_from_returns(R: np.ndarray, cols: list[str]) -> ResearchPanel:
 TIGHT = dict(tol_gap_abs=1e-11, tol_gap_rel=1e-11, tol_feas=1e-11, max_iter=500)
 
 
-def _cvx(cov: pd.DataFrame, mu: pd.Series | None = None, *, lb=0.0, ub=1.0, turnover=None, target=None):
+def _cvx(cov: pd.DataFrame, mu: pd.Series | None = None, *, lb=0.0, ub=1.0, turnover=None, target=None, at_least=None):
     """Own CVXPY minimum-variance problem: min w'Sw, sum w = 1, lb <= w <= ub, optional L1 turnover from equal weight,
     optional mu'w = target."""
     n = len(cov)
@@ -82,6 +96,8 @@ def _cvx(cov: pd.DataFrame, mu: pd.Series | None = None, *, lb=0.0, ub=1.0, turn
         cons.append(cp.sum(cp.abs(w - 1.0 / n)) <= turnover)
     if target is not None:
         cons.append(mu.to_numpy() @ w == target)
+    if at_least is not None:                                             # the E-V rule: minimum V for given E OR MORE
+        cons.append(mu.to_numpy() @ w >= at_least)
     pr = cp.Problem(cp.Minimize(cp.quad_form(w, cp.psd_wrap(cov.to_numpy()))), cons)
     pr.solve(solver=cp.CLARABEL, **TIGHT)
     assert pr.status == "optimal"
@@ -319,8 +335,9 @@ def test_C5_target_volatility_matches_own_cvxpy_return_maximisation():
     pr.solve(solver=cp.CLARABEL, **TIGHT)
     assert d["status"] == "OPTIMAL"
     assert float(w @ MU4) == pytest.approx(float(pr.value), abs=1e-6)          # objective: pre-registered 1e-6 (measured 1e-9)
-    # weights: the objective is flat along the active face, so the engine's default solver tolerance shows up here:
-    # measured max |dw| = 1.14e-6 against the tight reference (above the pre-registered 1e-6; solver accuracy)
+    # weights: the solution is unique (linear objective, strictly convex feasible set). The measured max |dw| = 1.14e-6
+    # against the tight reference exceeds the pre-registered 1e-6: a ~1e-12 objective gap under the engine's default
+    # Clarabel tolerance is amplified through the square-root (volatility) constraint. Recorded as a deviation.
     assert w.to_numpy() == pytest.approx(x.value, abs=5e-6)
     assert math.sqrt(float(w.to_numpy() @ COV4.to_numpy() @ w.to_numpy())) == pytest.approx(tv, abs=1e-6)
 
@@ -414,23 +431,61 @@ def _below_minvar_target():
     return float(wmv @ MU4.to_numpy()), 0.09                            # 0.0913 min-variance return, target 0.09
 
 
+def _disclosed(d: dict) -> bool:
+    """The diagnosis states that the delivered figure differs from the target: a non-empty reason, or a key that names
+    the achieved / delivered value."""
+    return bool(d.get("reason")) or any(("achieved" in k or "delivered" in k) for k in d)
+
+
 @pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="T-008 F-X1: target_return below the minimum-variance return is answered with the "
-                          "minimum-variance portfolio (return above the target) and status OPTIMAL")
-def test_X1_target_return_below_min_variance_return_is_not_silently_replaced():
+                   reason="T-008 F-X1 (Low, disclosure): target_return below the minimum-variance return returns the "
+                          "minimum-variance portfolio (return above the target) with status OPTIMAL and no reason")
+def test_X1_target_return_slack_is_refused_met_or_disclosed():
     mv_ret, t = _below_minvar_target()
     assert t < mv_ret
     w, d = FR.optimise(MU4, COV4, DUMMY_TRAIN, _p(objective="target_return", target_return=t))
-    assert w is None or float(w @ MU4) == pytest.approx(t, abs=1e-6)
+    assert w is None or float(w @ MU4) == pytest.approx(t, abs=1e-6) or _disclosed(d)
 
 
 def test_X1_pin_target_below_min_variance_return_returns_min_variance_portfolio_with_status_optimal():
+    """F-X1 is a DISCLOSURE finding, not a wrong optimum: min variance s.t. return >= target is the standard efficient set."""
     mv_ret, t = _below_minvar_target()
     w, d = FR.optimise(MU4, COV4, DUMMY_TRAIN, _p(objective="target_return", target_return=t))
     assert d["status"] == "OPTIMAL" and d["attainable_return_min"] < t   # inside the LP range, so not refused
+    assert d.get("reason") is None and not _disclosed(d)
     assert float(w @ MU4) == pytest.approx(mv_ret, abs=1e-6)             # delivered 0.0913 for a 0.09 request
     ref, _ = _cvx(COV4)
     assert w.to_numpy() == pytest.approx(ref, abs=1e-6)
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="T-008 F-X1 (symmetric): target_volatility above the maximum-return portfolio's volatility "
+                          "returns that portfolio (volatility below the target) with status OPTIMAL and no reason")
+def test_X1_target_volatility_slack_is_refused_met_or_disclosed():
+    w, d = FR.optimise(MU4, COV4, DUMMY_TRAIN, _p(objective="target_volatility", target_volatility=0.5))
+    vol = math.sqrt(float(w.to_numpy() @ COV4.to_numpy() @ w.to_numpy())) if w is not None else None
+    assert w is None or vol == pytest.approx(0.5, abs=1e-6) or _disclosed(d)
+
+
+def test_X1_pin_target_volatility_above_the_max_return_portfolio_delivers_it_with_status_optimal():
+    w, d = FR.optimise(MU4, COV4, DUMMY_TRAIN, _p(objective="target_volatility", target_volatility=0.5))
+    vol = math.sqrt(float(w.to_numpy() @ COV4.to_numpy() @ w.to_numpy()))
+    assert d["status"] == "OPTIMAL" and d.get("reason") is None and not _disclosed(d)
+    assert w.to_numpy() == pytest.approx([0, 0, 0, 1], abs=1e-5)         # all weight on the highest mu (D, sd 0.35)
+    assert vol == pytest.approx(0.35, abs=1e-6) and vol < 0.5            # delivered 0.35 for a 0.50 request
+
+
+def test_C5_target_return_and_frontier_under_a_turnover_limit_use_the_turnover_constrained_range():
+    """Kills a range that ignores the turnover limit. Hand LP: move 0.05 of weight (L1 = 0.1) between the extreme assets
+    from equal weight: max = 0.1125 + 0.05 x (0.15 - 0.08), min = 0.1125 - 0.05 x 0.07."""
+    p = _p(max_turnover=0.1)
+    lo, hi = FR.attainable_return_range(MU4, p, np.full(4, 0.25))
+    assert (lo, hi) == pytest.approx((0.1125 - 0.0035, 0.1125 + 0.0035), abs=1e-6)
+    w, d = FR.optimise(MU4, COV4, DUMMY_TRAIN, _p(objective="target_return", target_return=0.12, max_turnover=0.1))
+    assert w is None and d["status"] == "INFEASIBLE" and "[0.1090, 0.1160]" in d["reason"]
+    f = FR.frontier(MU4, COV4, _p(max_turnover=0.1, frontier_points=5), 0.0)
+    assert len(f) == 5 and 0.116 - f["expected_return"].iloc[-1] < 2e-6
+    assert f["expected_return"].max() <= 0.116 + 1e-9
 
 
 # ======================================================================== C6 / H7: HRP
@@ -478,15 +533,6 @@ def _dist(cov: np.ndarray) -> np.ndarray:
     return d
 
 
-def _hrp_variants(cov_df: pd.DataFrame):
-    cov = cov_df.to_numpy()
-    d = _dist(cov)
-    d_tilde = np.sqrt(((d[:, None, :] - d[None, :, :]) ** 2).sum(axis=2))
-    o_cond = _ldp_quasi_diag(linkage(squareform(d, checks=False), method="single"))
-    o_tilde = _ldp_quasi_diag(linkage(squareform(d_tilde, checks=False), method="single"))
-    return (o_cond, _ldp_rec_bipart(cov, o_cond)), (o_tilde, _ldp_rec_bipart(cov, o_tilde))
-
-
 def test_C6_hrp_three_assets_matches_literal_hand_calculation():
     sd = np.array([0.1, 0.2, 0.3])
     corr = np.array([[1, .8, .1], [.8, 1, .1], [.1, .1, 1]])
@@ -504,48 +550,103 @@ def test_C6_hrp_three_assets_matches_literal_hand_calculation():
     got = FR.hrp_weights(train, cov)
     assert got.to_numpy() == pytest.approx([w_a, w_b, w_c], abs=1e-12)
     assert got.sum() == pytest.approx(1.0, abs=1e-15)
-    (o_cond, w_cond), (o_tilde, w_tilde) = _hrp_variants(cov)
-    assert o_cond == o_tilde == [2, 0, 1]
-    assert w_cond == pytest.approx([w_a, w_b, w_c], abs=1e-12) and w_tilde == pytest.approx(w_cond, abs=1e-12)
+    assert _naive_single_order(_dist(cov.to_numpy())) == [2, 0, 1]
+    assert _ldp_rec_bipart(cov.to_numpy(), [2, 0, 1]) == pytest.approx([w_a, w_b, w_c], abs=1e-12)
 
 
-CORR_H7 = np.array([[1.0, 0.7, 0.7, 0.1], [0.7, 1.0, 0.4, -0.1], [0.7, 0.4, 1.0, 0.2], [0.1, -0.1, 0.2, 1.0]])
+# tie-free 4-asset case (all six correlations distinct)
+CORR_H7 = np.array([[1.0, 0.65, 0.4, 0.55], [0.65, 1.0, 0.6, -0.05], [0.4, 0.6, 1.0, -0.25], [0.55, -0.05, -0.25, 1.0]])
+# tie-free 6-asset case where single and complete linkage give different leaf orders and weights
+CORR_H7_6 = np.array([[1.0, 0.53, -0.04, -0.15, 0.19, 0.42], [0.53, 1.0, 0.32, 0.07, 0.69, 0.47],
+                      [-0.04, 0.32, 1.0, -0.2, 0.11, 0.3], [-0.15, 0.07, -0.2, 1.0, 0.34, 0.56],
+                      [0.19, 0.69, 0.11, 0.34, 1.0, 0.28], [0.42, 0.47, 0.3, 0.56, 0.28, 1.0]])
 
 
-def _h7_cov():
-    sd = np.array([0.1, 0.2, 0.15, 0.3])
-    return pd.DataFrame(CORR_H7 * np.outer(sd, sd), index=NAMES4, columns=NAMES4)
+def _naive_single_order(d: np.ndarray) -> list[int]:
+    """Own single-linkage agglomeration (no SciPy): repeatedly merge the two clusters with the smallest minimum member
+    distance; the new cluster lists its children with the lower id first (SciPy / Lopez de Prado leaf convention)."""
+    n = len(d)
+    members = {i: [i] for i in range(n)}
+    kids: dict[int, tuple[int, int]] = {}
+    nxt = n
+    while len(members) > 1:
+        best = None
+        for a in sorted(members):
+            for b in sorted(members):
+                if a < b:
+                    dist = min(d[i, j] for i in members[a] for j in members[b])
+                    if best is None or dist < best[0]:
+                        best = (dist, a, b)
+        _, a, b = best
+        members[nxt] = members.pop(a) + members.pop(b)
+        kids[nxt] = (a, b)
+        nxt += 1
+
+    def leaves(i: int) -> list[int]:
+        return [i] if i < n else leaves(kids[i][0]) + leaves(kids[i][1])
+    return leaves(nxt - 1)
 
 
-def test_H7_hrp_four_assets_engine_equals_condensed_linkage_hand_implementation():
+def _h7_cov(corr=None, sd=(0.1, 0.2, 0.15, 0.3)):
+    corr = CORR_H7 if corr is None else corr
+    sd = np.array(sd)
+    idx = [f"A{i}" for i in range(len(sd))] if len(sd) != 4 else NAMES4
+    return pd.DataFrame(corr * np.outer(sd, sd), index=idx, columns=idx)
+
+
+def test_H7_hrp_four_assets_engine_equals_hand_single_linkage_order_and_weights():
+    """Hand merge order (distances sqrt((1-rho)/2)): d01 = 0.4183 first; then {0,1}+2 at d12 = 0.4472; then 3 joins at
+    d03 = 0.4743. Leaves (lower id first): [3, 2, 0, 1]. Derived without SciPy."""
     cov = _h7_cov()
-    (o_cond, w_cond), _ = _hrp_variants(cov)
+    d = _dist(cov.to_numpy())
+    assert d[0, 1] < d[1, 2] < d[0, 3] < min(d[0, 2], d[1, 3], d[2, 3])        # the hand ordering of the key distances
+    assert _naive_single_order(d) == [3, 2, 0, 1]
+    w_hand = _ldp_rec_bipart(cov.to_numpy(), [3, 2, 0, 1])
     got = FR.hrp_weights(DUMMY_TRAIN, cov)
-    assert got.to_numpy() == pytest.approx(w_cond, abs=1e-12)
-    assert o_cond == [3, 2, 0, 1]
+    assert got.to_numpy() == pytest.approx(w_hand, abs=1e-12)
     assert got.sum() == pytest.approx(1.0, abs=1e-15) and (got > 0).all()
 
 
-def test_H7_square_matrix_d_tilde_linkage_gives_a_different_leaf_order_and_materially_different_weights():
-    """DISCLOSED CONFORMANCE LIMITATION (not a repair target on this evidence alone): the engine clusters the condensed
-    correlation distance (as PyPortfolioOpt does); the reproductions of the 2016 snippet cluster Euclidean distances
-    between distance columns (d-tilde). The paper text itself was not retrieved (FRONTIER_SOURCES.md s.5), so parity
-    with the paper is neither claimed nor refuted. Measured on this 4-asset case: leaf orders [3,2,0,1] vs [3,1,0,2],
-    max |dw| = 0.0876 (weights 0.5007,0.1252,0.2993,0.0748 vs 0.4763,0.2160,0.2117,0.0960)."""
+def test_H7_six_assets_engine_follows_single_not_complete_linkage():
+    """Kills single -> complete: on this case the leaf orders are [2,3,5,0,1,4] (single) and [3,5,2,0,1,4] (complete) and
+    the weights differ (asset 2: 0.2200 vs 0.1759)."""
+    sd = (0.1, 0.2, 0.15, 0.3, 0.25, 0.12)
+    cov = _h7_cov(CORR_H7_6, sd)
+    d = _dist(cov.to_numpy())
+    order = _naive_single_order(d)
+    assert order == [2, 3, 5, 0, 1, 4]
+    got = FR.hrp_weights(pd.DataFrame(np.zeros((5, 6)), columns=cov.columns), cov).to_numpy()
+    assert got == pytest.approx(_ldp_rec_bipart(cov.to_numpy(), order), abs=1e-12)
+    complete = _ldp_quasi_diag(linkage(squareform(d, checks=False), method="complete"))
+    assert complete == [3, 5, 2, 0, 1, 4]
+    assert np.abs(got - _ldp_rec_bipart(cov.to_numpy(), complete)).max() > 0.03
+
+
+def test_F_H7_pin_engine_hrp_differs_from_the_square_matrix_d_tilde_reproduction_by_up_to_0p16():
+    """F-H7 (Medium, conformance / labelling; the owner decides: relabel the method or adopt d-tilde). The engine, labelled
+    'Lopez de Prado 2016', clusters the condensed correlation distance (as PyPortfolioOpt does). The reproductions of the
+    2016 snippet pass the square distance matrix to ``linkage``, i.e. cluster Euclidean distances between distance
+    columns (d-tilde). The SPEC limitations do not say so. The paper text was not retrieved (FRONTIER_SOURCES.md s.5),
+    so the correct weights are not established: pin only, no xfail. Measured on this 4-asset case: engine order [3,2,0,1],
+    d-tilde order [3,0,1,2]; weights 0.4337, 0.1084, 0.3663, 0.0916 vs 0.5892, 0.1243, 0.2210, 0.0655 (max |dw| 0.1555)."""
     cov = _h7_cov()
-    (o_cond, w_cond), (o_tilde, w_tilde) = _hrp_variants(cov)
+    c = cov.to_numpy()
+    d = _dist(c)
+    d_tilde = np.sqrt(((d[:, None, :] - d[None, :, :]) ** 2).sum(axis=2))
+    o_tilde = _ldp_quasi_diag(linkage(squareform(d_tilde, checks=False), method="single"))
+    w_tilde = _ldp_rec_bipart(c, o_tilde)
     got = FR.hrp_weights(DUMMY_TRAIN, cov).to_numpy()
-    assert o_tilde == [3, 1, 0, 2] and o_cond != o_tilde
-    assert np.abs(w_cond - w_tilde).max() > 0.05
-    assert np.abs(got - w_tilde).max() > 0.05                            # the engine does NOT reproduce the d-tilde order
-    assert w_tilde.sum() == pytest.approx(1.0, abs=1e-15)
+    assert o_tilde == [3, 0, 1, 2]
+    assert got == pytest.approx([0.4337, 0.1084, 0.3663, 0.0916], abs=5e-5)
+    assert w_tilde == pytest.approx([0.5892, 0.1243, 0.2210, 0.0655], abs=5e-5)
+    assert np.abs(got - w_tilde).max() == pytest.approx(0.1555, abs=1e-4)
 
 
 def test_C6_hrp_on_a_train_frame_uses_its_own_covariance_when_none_is_given():
     tr = _random_train(150, 4, 12)
     got = FR.hrp_weights(tr)
-    (o_cond, w_cond), _ = _hrp_variants(pd.DataFrame(np.cov(tr.to_numpy().T, ddof=1), columns=tr.columns, index=tr.columns))
-    assert got.to_numpy() == pytest.approx(w_cond, abs=1e-12)
+    c = np.cov(tr.to_numpy().T, ddof=1)
+    assert got.to_numpy() == pytest.approx(_ldp_rec_bipart(c, _naive_single_order(_dist(c))), abs=1e-12)
 
 
 # ======================================================================== C7: frontier
@@ -634,7 +735,7 @@ def _ref_wealth(returns: list[list[float]], w: list[float], init: float, every: 
                 cash_rate: float, exact_cost: bool = False):
     """Plain-Python session loop, written from the claim text (not from the engine): buy the allocation from cash paying
     fee x assets + bps x invested notional; each session grow positions and accrue cash; after session t (1-based) with
-    t % every == 0 and t < h, rebalance to w paying fee per traded asset + bps x |trade|, re-weighting the post-cost
+    t % every == 0 and t < h, rebalance to w paying fee per TRADED asset (untraded zero-weight names pay none) + bps x |trade|, re-weighting the post-cost
     value. ``exact_cost`` solves the cost self-consistently (cost on the trade actually executed)."""
     n, h = len(w), len(returns)
     c0 = fee * sum(1 for x in w if x > 0) + bps * sum(w) * init
@@ -648,12 +749,13 @@ def _ref_wealth(returns: list[list[float]], w: list[float], init: float, every: 
         cash *= 1 + d
         total = sum(hold) + cash
         if t % every == 0 and t < h:
+            k = sum(1 for i in range(n) if abs(total * w[i] - hold[i]) > 1e-9 * max(total, 1.0))   # assets traded
             if exact_cost:
                 cst = 0.0
                 for _ in range(200):
-                    cst = fee * n + bps * sum(abs((total - cst) * w[i] - hold[i]) for i in range(n))
+                    cst = fee * k + bps * sum(abs((total - cst) * w[i] - hold[i]) for i in range(n))
             else:
-                cst = fee * n + bps * sum(abs(total * w[i] - hold[i]) for i in range(n))
+                cst = fee * k + bps * sum(abs(total * w[i] - hold[i]) for i in range(n))
             after = total - cst
             hold = [after * x for x in w]
             cash = after * (1 - sum(w))
@@ -747,6 +849,11 @@ def test_H1_pin_oos_total_return_is_measured_from_the_post_entry_cost_value():
     correct = (ref[-1] - INIT) / INIT
     assert table.iloc[0]["total_return"] - correct == pytest.approx(5.8 * ref[-1] / (INIT * (INIT - 5.8)), abs=1e-12)
     assert table.iloc[0]["total_return"] - correct > 0.005               # ~0.0058 overstated here
+    # the same base shortcut reaches every figure measured on the curve: prepending the capital put in changes them
+    from egxlab.quant.momentum import perf
+    with_entry = perf(pd.Series(np.concatenate([[INIT], ref])))
+    for k in ("vol_ann", "sharpe_ann", "cagr"):          # (drawdown is unchanged on this path)
+        assert table.iloc[0][k] != pytest.approx(with_entry[k], rel=1e-6), k
     assert table.iloc[0]["rebalance_costs"] == pytest.approx(paid, abs=1e-9 * INIT) and paid > c0   # c0 IS in the cost line
 
 
@@ -831,10 +938,15 @@ def test_H2_pin_one_missing_close_excludes_two_rows_and_loses_the_assets_price_m
     full_gross = 0.5 * 1.10 + 0.5 * 1.001 ** (len(R) - n_train)
     assert full_gross / got_gross - 1 == pytest.approx(0.05027, abs=5e-5)
     assert (full_gross - got_gross) > 0.05
-    # rebalancing counts surviving rows, not sessions: with every=5 the event count differs (30 rows vs 32 sessions)
-    n_events_rows = len([t for t in range(1, h_used) if t % 5 == 0])
-    n_events_sessions = len([t for t in range(1, len(R) - n_train) if t % 5 == 0])
-    assert (n_events_rows, n_events_sessions) == (5, 6)
+    # rebalancing counts surviving rows, not sessions. Observed from the engine: spread 0, fee EGP 2, both assets are
+    # traded at every rebalance (A is flat while B drifts), so rebalance_costs = entry 2 x 2 + events x 2 x 2.
+    events = {}
+    for has_gap in (True, False):
+        pn, _, _, _ = _h2_panel(gap=has_gap)
+        out = FR.run(pn, _p(objective="hrp", rebalance_every=5), 0, CostAssumptions())
+        cst = out.artifacts["oos_comparison"].set_index("portfolio").loc["equal_weight", "rebalance_costs"]
+        events[has_gap] = (cst - 4.0) / 4.0
+    assert events == pytest.approx({True: 5.0, False: 6.0})   # 30 surviving rows -> 5 events; 32 sessions -> 6
 
 
 def test_H2_no_gap_panel_applies_every_session_and_counts_zero_exclusions():
@@ -875,3 +987,179 @@ def test_C9_run_wiring_summary_keys_weights_frame_and_cash_row():
     wt = res.artifacts["weights"]
     for col in wt.columns:
         assert wt[col].sum() == pytest.approx(1.0, abs=1e-6) and wt.loc["CASH", col] == pytest.approx(0.2)
+
+
+def test_C9_zero_weight_asset_pays_no_entry_or_rebalance_fee():
+    """Kills charging the fee on every asset instead of only traded / positive-weight ones."""
+    rng = np.random.default_rng(41)
+    test = pd.DataFrame(rng.normal(0.001, 0.01, (7, 3)), columns=list("ABC"), index=pd.bdate_range("2024-03-03", periods=7))
+    p = _p(initial_value=INIT, rebalance_every=3, cash_weight=0.0)
+    cost = CostAssumptions(spread_bps=5, slippage_bps=5)
+    wser = pd.Series([0.5, 0.5, 0.0], index=list("ABC"))
+    curves, table = FR.oos(test, {"x": wser}, p, cost)
+    ref, c0, paid, rebal = _ref_wealth(test.values.tolist(), [0.5, 0.5, 0.0], INIT, 3, FEE, 10 / 1e4, 0.0)
+    assert c0 == pytest.approx(2 * 2.0 + 10 / 1e4 * INIT, abs=1e-12)       # two fees, not three
+    assert len(rebal) == 2 and all(c < 3 * 2.0 + 10 / 1e4 * INIT for c in rebal)
+    assert curves["x"].to_numpy() == pytest.approx(ref, abs=1e-9 * INIT)
+    assert table.iloc[0]["rebalance_costs"] == pytest.approx(paid, abs=1e-9 * INIT)
+
+
+def test_C9_run_summary_values_equal_the_artifacts_and_the_hand_estimates():
+    """Kills: oos_rebalance_costs zeroed, selected replaced by equal weight, volatility_ann not an sd."""
+    panel = synthetic_panel(seed=9, n_assets=4, n_sessions=320)
+    cash = 0.15
+    res = FR.run(panel, _p(objective="min_variance", covariance="sample", cash_weight=cash), 0, CostAssumptions())
+    r = panel.returns().iloc[1:]
+    n_train = int(len(r) * 0.6)
+    train = r.iloc[:n_train].dropna()
+    cov_hand = np.cov(train.to_numpy().T, ddof=1) * PPY
+    est = res.artifacts["estimates"]
+    assert est["volatility_ann"].to_numpy() == pytest.approx(np.sqrt(np.diag(cov_hand)), rel=1e-12)
+    assert est["expected_return_ann"].to_numpy() == pytest.approx(train.to_numpy().mean(axis=0) * PPY, rel=1e-12)
+    ref_w, _ = _cvx(pd.DataFrame(cov_hand))
+    sel = res.artifacts["weights"]["selected"].drop("CASH")
+    assert sel.to_numpy() == pytest.approx(ref_w * (1 - cash), abs=1e-6)
+    assert np.abs(sel.to_numpy() - (1 - cash) / 4).max() > 0.01              # not the equal-weight portfolio
+    row = res.artifacts["oos_comparison"].set_index("portfolio").loc["selected"]
+    assert res.summary["oos_rebalance_costs"] == row["rebalance_costs"] and row["rebalance_costs"] >= 2.0
+    for k in ("total_return", "vol_ann", "sharpe_ann", "max_drawdown"):
+        assert res.summary[f"oos_{k}"] == row[k]
+    curve = res.artifacts["oos_wealth"]["selected"].to_numpy()
+    assert res.summary["oos_total_return"] == pytest.approx(curve[-1] / curve[0] - 1, abs=1e-12)
+
+
+# ======================================================================== paper layer (M4, M5, M6, M11)
+def _paper_inputs(seed: int, T: int, p: int) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
+    a = rng.normal(size=(p, p))
+    cov = (a @ a.T / p + 0.3 * np.eye(p)) * 1e-4
+    return pd.DataFrame(rng.multivariate_normal(np.full(p, 5e-4), cov, size=T))
+
+
+def _lw_eq14(X: np.ndarray):
+    """Ledoit-Wolf (2004) eq. (14) in numpy. Observations are the rows of X (the paper's columns); n = T, p = N.
+    Declared adaptation: the paper assumes mean-zero data, so the rows are de-meaned first. Norm ||A||^2 = tr(AA')/p."""
+    n, p = X.shape
+    Xc = X - X.mean(axis=0)
+    S = Xc.T @ Xc / n
+    nrm = lambda A: float(np.trace(A @ A.T)) / p                          # noqa: E731
+    m = float(np.trace(S)) / p                                            # Lemma 3.2: m = <S, I>
+    d2 = nrm(S - m * np.eye(p))                                           # Lemma 3.3
+    b_bar2 = sum(nrm(np.outer(x, x) - S) for x in Xc) / n ** 2            # Lemma 3.4
+    b2 = min(b_bar2, d2)
+    a2 = d2 - b2                                                          # Lemma 3.5
+    return b2 / d2 * m * np.eye(p) + a2 / d2 * S, b2 / d2
+
+
+def _oas_eq23(X: np.ndarray, *, paper: bool = True):
+    """Chen-Wiesel-Eldar-Hero eq. (23) (arXiv v1, page 8 render): rho = min(((1-2/p)Tr(S^2) + Tr^2(S)) /
+    ((n+1-2/p)(Tr(S^2) - Tr^2(S)/p)), 1); Sigma = (1-rho) S + rho (Tr S / p) I. ``paper=False`` drops the 2/p terms
+    (the form scikit-learn computes), used only to attribute the measured difference."""
+    n, p = X.shape
+    Xc = X - X.mean(axis=0)
+    S = Xc.T @ Xc / n
+    t1, t2 = float(np.trace(S @ S)), float(np.trace(S)) ** 2
+    c = 2.0 / p if paper else 0.0
+    rho = min(((1 - c) * t1 + t2) / ((n + 1 - c) * (t1 - t2 / p)), 1.0)
+    return (1 - rho) * S + rho * float(np.trace(S)) / p * np.eye(p), rho
+
+
+@pytest.mark.parametrize("seed,T,p", [(6, 120, 4), (1, 60, 6), (2, 40, 8)])
+def test_M4_ledoit_wolf_engine_equals_paper_eq14_on_demeaned_rows(seed, T, p):
+    X = _paper_inputs(seed, T, p)
+    _, cov = FR.estimate(X, _p(covariance="ledoit_wolf"))
+    ref, intensity = _lw_eq14(X.to_numpy())
+    assert 0 < intensity < 1                                              # the constraint b2 <= d2 is not what binds here
+    assert cov.to_numpy() / PPY == pytest.approx(ref, rel=1e-10)          # measured 2e-16 to 7e-16
+    assert np.abs(cov.to_numpy() / PPY / ref - 1).max() < 1e-10
+
+
+@pytest.mark.parametrize("seed,T,p", [(6, 120, 4), (1, 60, 6), (2, 40, 8)])
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="T-008 F-M5 (Low-Medium): oracle_approximating is not the paper's eq. (23); it follows "
+                          "scikit-learn's simplified rho (the 2/p terms dropped). Measured 1.5-2.2% max entry difference")
+def test_M5_oracle_approximating_engine_equals_paper_eq23(seed, T, p):
+    X = _paper_inputs(seed, T, p)
+    _, cov = FR.estimate(X, _p(covariance="oracle_approximating"))
+    ref, rho = _oas_eq23(X.to_numpy())
+    assert rho < 1                                                        # the cap is not active: the formulas can differ
+    assert cov.to_numpy() / PPY == pytest.approx(ref, rel=1e-10)
+
+
+@pytest.mark.parametrize("seed,T,p,paper_rho,sk_rho", [(6, 120, 4, 0.09629, 0.11022), (1, 60, 6, 0.18597, 0.19912),
+                                                       (2, 40, 8, 0.24986, 0.26101)])
+def test_M5_pin_engine_follows_the_simplified_form_and_differs_from_eq23_by_one_to_two_percent(seed, T, p, paper_rho, sk_rho):
+    """Attribution (no tuning): the engine equals the form with the 2/p terms dropped (rho = (Tr S^2 + Tr^2 S) /
+    ((n+1)(Tr S^2 - Tr^2 S / p)), what scikit-learn computes) to 1e-14, and differs from eq. (23) by 1.5-2.2% (max
+    entry, relative). Shrinkage intensities: eq. (23) 0.0963 / 0.1860 / 0.2499 against 0.1102 / 0.1991 / 0.2610."""
+    X = _paper_inputs(seed, T, p)
+    _, cov = FR.estimate(X, _p(covariance="oracle_approximating"))
+    simplified, rho_s = _oas_eq23(X.to_numpy(), paper=False)
+    paper, rho_p = _oas_eq23(X.to_numpy())
+    assert cov.to_numpy() / PPY == pytest.approx(simplified, rel=1e-10)
+    assert rho_p == pytest.approx(paper_rho, abs=5e-5) and rho_s == pytest.approx(sk_rho, abs=5e-5)
+    diff = np.abs(cov.to_numpy() / PPY / paper - 1).max()
+    assert 0.01 < diff < 0.03
+
+
+def test_M6_target_return_below_min_variance_return_is_the_ev_rule_minimum_v_for_E_or_more():
+    """Markowitz 1952 p. 82: efficient = minimum V for given E OR MORE, maximum E for given V OR LESS. The engine's
+    answer to a below-minimum-variance target is exactly that rule's answer (so F-X1 is a disclosure gap, not a wrong
+    optimum); an equality-constrained answer would be a different, dominated portfolio."""
+    mv_ret, t = _below_minvar_target()
+    w, d = FR.optimise(MU4, COV4, DUMMY_TRAIN, _p(objective="target_return", target_return=t))
+    ref, v_ge = _cvx(COV4, MU4, at_least=t)
+    assert w.to_numpy() == pytest.approx(ref, abs=1e-6)
+    assert float(w.to_numpy() @ COV4.to_numpy() @ w.to_numpy()) == pytest.approx(v_ge, rel=1e-6)
+    eq_w, v_eq = _cvx(COV4, MU4, target=t)
+    assert v_eq > v_ge * (1 + 1e-4)                                       # E = target exactly is dominated (more V, less E)
+    assert float(w @ MU4) > t and float(eq_w @ MU4) == pytest.approx(t, abs=1e-6)
+
+
+def test_M6_target_volatility_above_the_max_return_portfolio_is_the_ev_rule_maximum_e_for_v_or_less():
+    w, d = FR.optimise(MU4, COV4, DUMMY_TRAIN, _p(objective="target_volatility", target_volatility=0.5))
+    x = cp.Variable(4)
+    pr = cp.Problem(cp.Maximize(MU4.to_numpy() @ x),
+                    [cp.sum(x) == 1, x >= 0, cp.quad_form(x, cp.psd_wrap(COV4.to_numpy())) <= 0.25])
+    pr.solve(solver=cp.CLARABEL, **TIGHT)
+    assert w.to_numpy() == pytest.approx(x.value, abs=1e-5) and float(w @ MU4) == pytest.approx(float(pr.value), abs=1e-6)
+
+
+def _eta_eq20(rho: float, q: int) -> float:
+    return q / math.sqrt(q + 2 * sum((q - k) * rho ** k for k in range(1, q)))     # Lo (2002) eq. (20), rho_k = rho**k
+
+
+def _eta_eq22(rho: float, q: int) -> float:
+    return math.sqrt(q) * (1 + 2 * rho / (1 - rho) * (1 - (1 - rho ** q) / (q * (1 - rho)))) ** -0.5   # eq. (22)
+
+
+def test_M11_lo_eq22_matches_eq20_and_the_printed_table_2_entries():
+    for rho, q in ((0.2, 12), (-0.2, 12), (0.5, 36), (-0.5, 6)):
+        assert _eta_eq22(rho, q) == pytest.approx(_eta_eq20(rho, q), rel=1e-12)
+    # Table 2 as printed (page 41 render): rho = 20%, q = 12 -> 2.88; rho = -20%, q = 12 -> 4.17; 90%, 250 -> 3.70; IID q=12 -> 3.46
+    assert round(_eta_eq22(0.2, 12), 2) == 2.88 and round(_eta_eq22(-0.2, 12), 2) == 4.17
+    assert round(_eta_eq22(0.9, 250), 2) == 3.70 and round(_eta_eq22(0.0 + 1e-12, 12), 2) == 3.46
+
+
+def test_M11_pin_perf_sharpe_is_the_iid_sqrt252_rule_and_overstates_an_ar1_annual_sharpe():
+    """DISCLOSURE pin, not a defect: ``perf`` annualises with sqrt(252) (Lo eq. 17, valid for IID returns only). On an AR(1)
+    daily series with rho = 0.2 the eq. (20)/(22) scale factor for q = 252 is 12.97 instead of 15.87 (ratio 0.817), so a
+    sqrt(252)-annualised Sharpe overstates the time-aggregated one by 22%; for rho = -0.2 it understates (ratio 1.224).
+    The frontier SPEC does not state the IID assumption."""
+    from egxlab.quant.momentum import perf
+    rho, mu, sig_e, n = 0.2, 0.00005, 0.01, 20000
+    rng = np.random.default_rng(77)
+    eps = rng.normal(0.0, sig_e, n)
+    r = np.empty(n)
+    r[0] = mu
+    for t in range(1, n):
+        r[t] = mu + rho * (r[t - 1] - mu) + eps[t]                         # Lo eq. (21)
+    assert np.corrcoef(r[:-1], r[1:])[0, 1] == pytest.approx(rho, abs=0.02)   # known rho, recovered from the sample
+    equity = pd.Series(100.0 * np.concatenate([[1.0], np.cumprod(1 + r)]))
+    sr_daily = r.mean() / r.std(ddof=1)
+    got = perf(equity)["sharpe_ann"]
+    assert got == pytest.approx(math.sqrt(252) * sr_daily, rel=1e-9)         # perf = eq. (17) scaling, no rf, no AR adjustment
+    eta = _eta_eq22(rho, 252)
+    assert eta == pytest.approx(12.972210, abs=1e-5) and eta / math.sqrt(252) == pytest.approx(0.81717, abs=1e-5)
+    assert got / (eta * sr_daily) == pytest.approx(math.sqrt(252) / eta, rel=1e-9) and got > eta * sr_daily
+    assert _eta_eq22(-0.2, 252) / math.sqrt(252) == pytest.approx(1.22373, abs=1e-5)
