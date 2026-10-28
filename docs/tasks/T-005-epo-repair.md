@@ -1,6 +1,7 @@
 # T-005 — EPO repair: sign and leverage of the budget normalisation, anchored-form labelling (T-004 findings)
 
-Status: IN_PROGRESS
+Status: ACCEPTED: repaired, independently reviewed (re-review of `a29a35b`: ACCEPT, no blocking/high findings). Local
+integration under the owner's 2026-10-28 authorisation is recorded in the Log. Not pushed.
 Writer: Claude Code / Opus 5.5 lead (task files only), since 2026-10-28 Cairo. Code and tests: a Sonnet implementer
 subagent (`egx-implementer`), sole writer of code while it works. Reviewer: a separate Sonnet subagent
 (`egx-code-reviewer`), read only, author of nothing it reviews. Lead and implementer never write at the same time.
@@ -129,19 +130,23 @@ Editable:
 Read only: every other engine, `study.py`, `workbench.py`, `web/`, T-004 evidence, historical handoffs.
 
 ## Acceptance
-- [ ] RED first: the new and converted tests fail on the unchanged engine (`f12fa64` + tests only), with a stamp.
-- [ ] F-1/F-2/F-6/F-7 tests pass after the repair. A1/A2 remain strict xfail (published-method discrepancy preserved).
-- [ ] Six-file selection plus the new file PASS on the final commit:
+- [x] RED first: the new and converted tests fail on the unchanged engine (`f12fa64` + tests only), with a stamp.
+- [x] F-1/F-2/F-6/F-7 tests pass after the repair. A1/A2 remain strict xfail (published-method discrepancy preserved).
+- [x] Six-file selection plus the new file PASS on the final commit:
       `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts\verify.ps1 -Task T-005 -CommandLine "python -m pytest tests/unit/test_quant_epo.py tests/unit/test_quant_epo_independent.py tests/unit/test_quant_epo_t005.py tests/unit/test_quant_covariance.py tests/unit/test_quant_frontier.py tests/unit/test_quant_study.py tests/unit/test_api_quant.py -rxX"`
-- [ ] Separate read-only review of the final code-changing commit by a different model. It assesses tolerances and
+- [x] Separate read-only review of the final code-changing commit by a different model. It assesses tolerances and
       refusal/status semantics. Blocking/high findings are resolved and re-reviewed.
 
 ## Bookkeeping-only paths
-This file and `docs/tasks/T-006-study-upstream-window.md`. Every other change needs a new stamp.
+This file, `docs/tasks/T-006-study-upstream-window.md` and `docs/tasks/T-004-epo-independent-review.md` (status and
+log only). Every other change needs a new stamp.
 
 ## Checks (stamps only, newest first; under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-005\runs\`)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-10-28 00:19 | **PASS, 149 passed, 2 xfailed (A1/A2 strict), 1 warning; final, clean** | HEAD `a29a35b` (reviewed commit), 0 changed paths | seven-file selection (Acceptance) | `runs\20261028T001920081Z_b4119c_a29a35b1` |
+| 2026-10-28 00:17 | PASS, 149 passed, 2 xfailed | 3f0df00 + dirty = a29a35b content | same | `runs\20261028T001750365Z_6a1313_3f0df006` |
+| 2026-10-28 00:14 | PASS, 149 passed, 2 xfailed | round-2 draft before the cap-loop guard | same | `runs\20261028T001452467Z_b7ef48_3f0df006` |
 | 2026-10-28 00:08 | **PASS, 148 passed, 2 xfailed (A1/A2 strict), 1 warning; clean** | HEAD `3f0df00`, 0 changed paths | seven-file selection (Acceptance) | `runs\20261028T000809455Z_5679f7_3f0df006` |
 | 2026-10-28 00:06 | PASS, 148 passed, 2 xfailed | e6c46b6 + dirty = 3f0df00 content | same | `runs\20261028T000605481Z_aa10b6_e6c46b6d` |
 | 2026-10-28 00:00 | FAIL, 10 failed, 138 passed, 2 xfailed | intermediate | same | `runs\20261028T000037807Z_2d1651_e6c46b6d`: 10 old fixtures whose inputs the new rule legitimately refuses; edits listed in the Log |
@@ -150,8 +155,12 @@ This file and `docs/tasks/T-006-study-upstream-window.md`. Every other change ne
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
+| 3f0df00 | Claude Code / separate Sonnet subagent (`egx-code-reviewer`), read only; `outputs\tasks\T-005\REVIEW_1.md`, probe `review_probes\probe1.py` | **ACCEPT WITH CHANGES.** No blocking or high findings. Maths complete: in 20000 random draws, no OPTIMAL result had gross > 10 or a non-positive scale. The exact inclusive limit is defensible: 10.0 is accepted, 10+1ulp is refused. DEGENERATE + `refusal_rule` with record SUCCEEDED fits the documented classification. The test edits keep or strengthen meaning; the seed changes show earlier tests ran on inverted portfolios. Medium (ESCALATE): ~35% of random draws are now refused, the cost of the owner policy. Low: "prior-plus-tilt" at L42; an accepted-run test passed in both branches; negative gamma on refusal; the cap sweep did not count refusals; the S4 bound test was vacuous; [1.5e308,-1.5e308] UNDEFINED with s = 0. ESCALATE: the simple-form conformance claim rests on T-004 (CRAN; paper not read) | Medium: recorded as a SPEC limitation and in the docstring (owner policy, not a defect). Every Low item fixed in `a29a35b`: `normalisation_scale` with gamma None, classification order, an unconditional seed-8 test, refusals counted with a guard, a non-vacuous S4 (91/91 DEGENERATE). Conformance text cites CRAN, T-004 H1-H3/R1 and "paper text not read" |
+| a29a35b | same reviewer, targeted re-review (appended to REVIEW_1.md; `probe2.py`) | **ACCEPT.** Each disposition verified. The 20000-draw counts are unchanged (13092 OPTIMAL / 6908 DEGENERATE) with no bad case, and the boundary probes are unchanged. Residual note: `tilt_l1` may be inf in the diagnosis (used only for the zero-signal test). The reviewer also ran the EPO files with PYTHONPATH set to the worktree src: an observation, not a stamp | Accepted; residual recorded |
 
 ## Log (newest first)
+- 2026-10-28 00:25 lead: re-review ACCEPT; T-005 ACCEPTED (acceptance items met: RED stamp, repaired tests, clean
+  PASS on the reviewed commit, independent review and re-review).
 - 2026-10-28 00:10 lead: implementer (Sonnet `egx-implementer`) work committed as `3f0df00`.
   - Files: `epo.py`, `test_quant_epo.py`, `test_quant_epo_independent.py`, `test_quant_epo_t005.py` (new, 24 tests).
   - Edits to `test_quant_epo.py`, as the implementer reported them (detail in
@@ -177,4 +186,6 @@ This file and `docs/tasks/T-006-study-upstream-window.md`. Every other change ne
   (`egx-scout`) inventory saved as `outputs\tasks\T-005\INVENTORY.md`.
 
 ## Next action
-The Sonnet implementer writes the D-e tests and records the RED stamp, then implements D-a..D-d.
+1. Integrate `task/T-005` locally by fast-forwarding `claude/egx-quant-lab-build-xrej1s`, which also brings in T-004.
+2. Run the seven-file selection in a detached `AQR-EGX-wt\T-005-check` with `-ExpectBranch DETACHED`.
+3. Start T-006 from the T-005 tip.

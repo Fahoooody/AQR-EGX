@@ -1,6 +1,7 @@
 # T-004 — Independent technical review of the EPO engine (`src/egxlab/quant/epo.py`)
 
-Status: REVIEW. Verification is complete and independently reviewed (re-review of `4aa9324`: ACCEPT). Engine verdict:
+Status: DONE (2026-10-28): verification accepted by independent review; findings F-1/F-2/F-3/F-5..F-8 repaired or relabelled
+in T-005 (ACCEPTED); F-4 is T-006. Status at closing was: REVIEW. Verification is complete and independently reviewed (re-review of `4aa9324`: ACCEPT). Engine verdict:
 **REPAIR REQUIRED**. Simple-form EPO is verified only where `1'Sigma_s^-1 mu_s` is clearly positive; F-1/F-2 are High.
 Repair task prepared as a file only: `docs/tasks/T-005-epo-repair.md` (PROPOSED, not started). Not pushed, not integrated.
 Assessment: `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-004\ASSESSMENT.md`; acceptance map: `...\ACCEPTANCE.md`.
