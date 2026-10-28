@@ -68,14 +68,14 @@ Out of scope: engine formulas, numerical acceptance criteria and tolerances, the
    stamps record 0 changed paths beyond the committed state.
 
 ## Acceptance
-- [ ] Inventory of every external-path test with its disposition — artifact `outputs\tasks\T-021\INVENTORY.md`.
-- [ ] Default focused selection PASS with test-home on a clean commit:
+- [x] Inventory of every external-path test with its disposition — artifact `outputs\tasks\T-021\INVENTORY.md`.
+- [x] Default focused selection PASS with test-home on a clean commit:
   `verify.ps1 -Task T-021 -CommandLine "python -m pytest tests/unit/test_market_build.py tests/unit/test_market_api.py tests/unit/test_instrument_kind.py tests/unit/test_market_watch.py tests/unit/test_collection_adapter.py tests/unit/test_collector_bridge.py -rfEsxX -p no:randomly"`
-- [ ] The same selection collects 0 `live_data` tests by default and no default test reads an external path (shown by a
+- [x] The same selection collects 0 `live_data` tests by default and no default test reads an external path (shown by a
   check that fails when one does).
-- [ ] Live selection run once with `--live-data` (read only), result recorded whatever it is.
-- [ ] Mutation RED stamps for the rewritten tests — artifact `outputs\tasks\T-021\MUTATION_LOG.md`.
-- [ ] Separate review; blocking/high findings resolved.
+- [x] Live selection run once with `--live-data` (read only), result recorded whatever it is.
+- [x] Mutation RED stamps for the rewritten tests — artifact `outputs\tasks\T-021\MUTATION_LOG.md`.
+- [x] Separate review; blocking/high findings resolved.
 
 ## Bookkeeping-only paths
 This file.
