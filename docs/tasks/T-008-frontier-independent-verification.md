@@ -1,7 +1,7 @@
 # T-008 — Independent verification of the frontier engine and the shared out-of-sample accounting
 
 Status: DONE (2026-10-28): verification complete and independently reviewed (final check of `0d1544d`: ACCEPT).
-Verdict per submethod: `outputs	asks\T-008\conformance\CONFORMANCE_RECORDS.md`. Findings: F-H1 Medium (OOS figures
+Verdict per submethod: `outputs\tasks\T-008\conformance\CONFORMANCE_RECORDS.md`. Findings: F-H1 Medium (OOS figures
 exclude the entry cost), F-H7 Medium labelling (HRP UNRESOLVED; P018 not in the library), F-M5 Low (OAS is
 scikit-learn's simplified form, not P015 eq. 23), F-X1/vol slack, F-H6, F-X2, H2, H3/M11 Low. No High finding.
 Repair task prepared as a file only: `docs/tasks/T-011-frontier-accounting-and-disclosure-repair.md` (PROPOSED).
