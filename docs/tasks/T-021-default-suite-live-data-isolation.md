@@ -1,6 +1,6 @@
 # T-021 — Default test suite isolated from live market data and collector files (from T-020 / T-007 D-pending)
 
-Status: DONE and INTEGRATED LOCALLY (2026-10-28): reviewed (final check of `c230ed3`: ACCEPT); fast-forwarded into `claude/egx-quant-lab-build-xrej1s` (`b889ce4` -> `52117f0`) on the owner's instruction. Not pushed. Full suite not yet rerun.
+Status: DONE and INTEGRATED LOCALLY (2026-10-28): reviewed (final check of `c230ed3`: ACCEPT); fast-forwarded into `claude/egx-quant-lab-build-xrej1s` (`b889ce4` -> `52117f0`) on the owner's instruction. Not pushed. Full suite rerun on main `9c1a4fa`: **PASS, 2894 passed, 0 failed, 4 skipped, 5 xfailed, 25 live deselected**.
 Writer: Claude Code / Opus 5.5 lead (this file only), since 2026-10-28 19:00 Cairo. Code and tests: a Sonnet implementer
 subagent (`egx-implementer`), sole code writer in this worktree while it works. Reviewer: a separate Sonnet subagent
 (`egx-code-reviewer`), read only, author of nothing it reviews.
@@ -84,6 +84,7 @@ This file.
 ## Checks (stamps only, newest first; under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-021\runs\`)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-10-28 18:06 → 19:01 | **PASS (exit 0), full suite: 2894 passed, 0 failed, 4 skipped, 5 xfailed, 0 xpassed, 25 live_data deselected** (3297 s) | integrated main `9c1a4fa`, detached `AQR-EGX-wt\T-021-full-check`, 0 changed paths | `-ExpectBranch DETACHED -CommandLine "python -m pytest tests -rfEsxX -p no:randomly"` (same as T-020) | `runs\20261028T180627428Z_ef9785_9c1a4fa8` |
 | 2026-10-28 18:03 | **PASS, 228 passed, 25 live_data deselected; post-integration** | integrated `52117f0`, detached `AQR-EGX-wt\T-021-check`, 0 changed paths | Acceptance default selection + guard, `-ExpectBranch DETACHED` | `runs\20261028T180320117Z_5ddb8e_52117f0d` |
 | 2026-10-28 16:56 | PASS, 22 passed, 3 skipped ("live premise absent": newest whole-market attempt succeeded; no BOND kind in build or home), 210 deselected; read only | `c230ed3`, 0 changed paths | six files `-m live_data --live-data` | `runs61028T165611275Z_786f81_c230ed3d` |
 | 2026-10-28 16:55 | PASS, 18 passed (guard) | `c230ed3`, 0 changed paths | `tests/unit/test_default_suite_isolation.py` | `runs61028T165547560Z_c4b384_c230ed3d` |
@@ -94,6 +95,7 @@ This file.
 ## Observations
 | When | What was observed | By | Artifact |
 | --- | --- | --- | --- |
+| 2026-10-28 19:05 | Full-suite comparison with T-020 (`b889ce4`) by junit node id (lead script over both `junit.xml`): of T-020's 5 failures, 3 same-named market_build tests now pass on synthetic data and 2 (`test_instrument_kind::test_the_collector_copy_of_the_table_is_byte_identical`, `test_market_api::test_the_whole_real_snapshot_...`) were replaced by renamed default tests (pass) plus live checks (deselected). 12 T-020 ids absent (renamed or moved to live), 31 new ids passed (18 guard, 13 renamed defaults). Skips identical (3 POSIX, 1 symlink); xfails identical (EPO A1/A2, F-M5 x3), 0 xpass; no test that passed in T-020 fails now. Runtime 3297 s vs 4400 s. | lead | stamp above |
 
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
@@ -102,10 +104,11 @@ This file.
 | `c230ed3` | same reviewer, final check (reused stamps, no reruns) | **ACCEPT.** R1-R3 hold; src unchanged; dropped Mubasher-page test restored identical; added live test justified; FAIL stamp `c959c6` is a planted mutant | Closed |
 
 ## Log (newest first)
+- 2026-10-28 19:05 UTC lead: full suite on integrated main PASS (0 failed); the five T-007/T-020 failures are gone from the default run. Expected failures remain nonconformance evidence (OAS F-M5 open; EPO A1/A2).
 - 2026-10-28 18:05 UTC lead: integration. Preconditions: main clean at `b889ce4` (ancestor of `task/T-021`, fast-forward); reviewed `c230ed3` is the last code-changing commit (only this file after it) with clean PASS stamps. `git merge --ff-only task/T-021`: `b889ce4` -> `52117f0` (11 files). Post-integration selection PASS (stamp above). Not pushed. `task/T-020`'s record is not on main (separate branch, bookkeeping only). Worktrees `T-021`, `T-021-check` left in place.
 - 2026-10-28 lead: final check ACCEPT of `c230ed3`; T-021 DONE. Open, separate: `test_price_candidate_adapter.py` `@v4` external-folder dependency (follow-up proposal, no ID yet); OAS F-M5 stays open. Full-suite rerun not run (owner: no full-suite run under this instruction).
 - 2026-10-28 19:00 Cairo lead: task opened on the owner's instruction; ID T-021 checked unused (task files, branches,
   worktrees and evidence folders go up to T-020); worktree from `b889ce4`.
 
 ## Next action
-Owner: approve one full-suite rerun on integrated main in a detached check worktree (expected: the five T-007 failures absent from the default run; any other failure is new evidence). Push only on approval.
+Owner: decide whether to push `claude/egx-quant-lab-build-xrej1s` (`9c1a4fa` plus this record); separately, open the follow-up for `test_price_candidate_adapter.py`'s frozen-folder dependency. OAS F-M5 stays open.
