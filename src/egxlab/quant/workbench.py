@@ -289,13 +289,15 @@ def replay_panel_spec(record: Any) -> dict[str, Any]:
 def run_experiment(qhome: QuantHome, engine: str, *, panel_spec: dict[str, Any], params: dict[str, Any],
                    seed: int | None = None, costs: dict[str, Any] | None = None, demo_store: Any = None,
                    staging_store: Any = None, now: datetime | None = None,
-                   code_revision: str = "unknown", upstream: dict[str, Any] | None = None
-                   ) -> tuple[QuantExperiment, bool]:
+                   code_revision: str = "unknown", upstream: dict[str, Any] | None = None,
+                   upstream_provenance: dict[str, Any] | None = None) -> tuple[QuantExperiment, bool]:
     """Run ``engine`` once and save the outcome (SUCCEEDED, REFUSED or FAILED). Same inputs -> the stored record.
 
     ``upstream`` carries the outputs of earlier methods in a study, keyed by the port names the engine declares in
     ``requires``. It is part of the experiment's identity: an engine fed a different covariance is a different
-    experiment, never a silently reused one."""
+    experiment, never a silently reused one. ``upstream_provenance`` carries, per port, who produced it and on which
+    panel and rows (T-006); it is passed to the engine as ``context["upstream_provenance"]`` so the consumer can check
+    the information timing, and it is part of the identity too (a different producer is a different experiment)."""
     load_engines()
     if engine not in ENGINES:
         why = ENGINE_LOAD_ERRORS.get(engine)
@@ -318,17 +320,22 @@ def run_experiment(qhome: QuantHome, engine: str, *, panel_spec: dict[str, Any],
     cost = CostAssumptions.from_params(costs or {}) if spec.uses_costs else None
     impl = implementation(engine)
     version = f"{spec.version}+{impl['source_sha256'][:12]}"
+    prov = dict(upstream_provenance or {})
+    stray = [k for k in prov if k not in up]
+    if stray:
+        raise ValueError(f"{engine}: provenance given for port(s) {stray} that carry no upstream output")
     up_digest = {k: _upstream_digest(v) for k, v in sorted(up.items())}
     # an engine with no upstream output hashes exactly as it did before composition existed, so every
     # experiment saved earlier keeps its id
-    ident = {**p, "upstream": up_digest} if up_digest else dict(p)
+    up_ident = {"upstream": up_digest, **({"upstream_provenance": prov} if prov else {})}
+    ident = {**p, **up_ident} if up_digest else dict(p)
     base = dict(engine=engine, engine_version=version, seed=seed, code_revision=code_revision,
                 capability=dict(spec.capability), costs=cost.describe() if cost else None)
     try:
         panel = build_panel(panel_spec, demo_store=demo_store, staging_store=staging_store, now=now)
     except P.PanelRefused as e:
         prm = {"panel_spec": panel_spec, **p}
-        eid = experiment_id(engine, version, None, ({**prm, "upstream": up_digest} if up_digest else prm), seed,
+        eid = experiment_id(engine, version, None, ({**prm, **up_ident} if up_digest else prm), seed,
                             base["costs"])
         rec = new_record(experiment_id=eid, origin=str(kind).upper(), label="REFUSED", status="REFUSED", params=prm,
                          error=f"{e}" + (f" {e.reasons}" if e.reasons else ""), limitations=list(spec.limitations), **base)
@@ -345,7 +352,7 @@ def run_experiment(qhome: QuantHome, engine: str, *, panel_spec: dict[str, Any],
     if old is not None:
         return old, False
     try:
-        ctx = {"qhome": qhome, "demo_store": demo_store, "upstream": up}
+        ctx = {"qhome": qhome, "demo_store": demo_store, "upstream": up, "upstream_provenance": prov}
         res = fn(panel, p, seed, cost, ctx) if spec.needs_context else fn(panel, p, seed, cost)
         rec = new_record(status="SUCCEEDED", summary=res.summary, limitations=list(spec.limitations) + res.limitations,
                          **common)

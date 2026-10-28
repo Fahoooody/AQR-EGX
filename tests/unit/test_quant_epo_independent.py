@@ -502,17 +502,21 @@ def test_L2_upstream_covariance_row_column_permutation_keeps_per_asset_weights()
     cov = pd.DataFrame(rand_spd(np.random.default_rng(20261028 + 4000), 4) * 0.1, index=cols, columns=cols)
     perm = [cols[2], cols[0], cols[3], cols[1]]
     params = _p(long_only=False, omega=0.3)
-    a = EP.run(panel, params, 0, CostAssumptions(), {"upstream": {"covariance_cleaned": cov}})
-    b = EP.run(panel, params, 0, CostAssumptions(), {"upstream": {"covariance_cleaned": cov.loc[perm, perm]}})
+    last = pd.Timestamp(panel.returns().iloc[1:].index[int(449 * 0.6) - 1]).date().isoformat()   # epo's last training row
+    prov = {"covariance_cleaned": {"panel_digest": panel.digest(), "estimation_last_session": last}}
+    a = EP.run(panel, params, 0, CostAssumptions(), {"upstream": {"covariance_cleaned": cov}, "upstream_provenance": prov})
+    b = EP.run(panel, params, 0, CostAssumptions(),
+               {"upstream": {"covariance_cleaned": cov.loc[perm, perm]}, "upstream_provenance": prov})
     assert a.summary["covariance_source"] == b.summary["covariance_source"] == "upstream"
     wa, wb = _risky(a), _risky(b)
     assert np.abs(wa.to_numpy() - wb.reindex(wa.index).to_numpy()).max() <= 1e-12
 
 
 def test_L3_study_records_what_happens(tmp_path):
-    """The covariance member fits on 90% of the sessions, the EPO member trains on 60% but consumes the covariance
-    through the upstream port. The engine cannot see the upstream window (upstream_window_unknown), so the 90% fit
-    reaches EPO's 'training' covariance although it covers EPO's out-of-sample sessions. Documented leak route."""
+    """The covariance member fits on 90% of the sessions, the EPO member trains on 60% but would consume the covariance
+    through the upstream port. T-004 pinned this as SUCCEEDED with ``upstream_window_unknown: true`` (a documented leak:
+    the 90% fit covers EPO's out-of-sample sessions). T-006 repaired it: EPO now REFUSES the covariance because its
+    provenance shows an estimation window ending after EPO's own training window."""
     home = QuantHome(tmp_path / "q")
     panel = {"kind": "synthetic", "seed": 8, "n_assets": 6, "n_sessions": 500}   # T-005: seed 7 is refused (s < 0)
     preset, _ = S.save_preset(
@@ -523,20 +527,13 @@ def test_L3_study_records_what_happens(tmp_path):
     study, _ = S.run_study(home, preset)
     cov_m = next(m for m in study.members if m["engine"] == "covariance")
     epo_m = next(m for m in study.members if m["engine"] == "epo")
-    msg = (f"L3: covariance status={cov_m['status']}; epo status={epo_m['status']} error={epo_m.get('error')} "
-           f"source={epo_m.get('summary', {}).get('covariance_source')} "
-           f"window_unknown={epo_m.get('summary', {}).get('upstream_window_unknown')} "
-           f"oos_total_return={epo_m.get('summary', {}).get('oos_total_return')}")
+    msg = f"L3: covariance status={cov_m['status']}; epo status={epo_m['status']} error={epo_m.get('error')}"
     _obs("L3", msg)
     assert cov_m["status"] == "SUCCEEDED", msg
-    # pinned: EPO is NOT refused; it uses the 0.9-window covariance as if it were its own training covariance
-    assert epo_m["status"] == "SUCCEEDED", msg
-    s = epo_m["summary"]
-    assert s["covariance_source"] == "upstream", msg
-    assert s["upstream_window_unknown"] is True, msg
-    assert "oos_total_return" in s and s["oos_total_return"] is not None and math.isfinite(s["oos_total_return"]), msg
-    assert s["n_train_rows"] == int(499 * 0.6), msg          # EPO's own window is 0.6 of the 499 returns ...
-    assert cov_m["summary"]["n_train_rows"] == int(499 * 0.9), msg   # ... the covariance it consumed used 0.9: windows differ
+    assert epo_m["status"] == "REFUSED", msg
+    assert "training window" in epo_m["error"], msg
+    assert "oos_total_return" not in (epo_m.get("summary") or {}), msg
+    assert cov_m["summary"]["n_train_rows"] == int(499 * 0.9), msg   # the covariance really used 0.9 of the rows
 
 
 # =========================================================================================================== P1

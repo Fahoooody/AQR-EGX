@@ -3,6 +3,9 @@ anchored form is an AQR-lab anchor-plus-budget-tilt construction, not the Peders
 
 Version history
 ---------------
+* ``epo/4`` (T-006): an upstream ``covariance_cleaned`` is used only when its provenance proves it was estimated on the
+  same panel and no later than this engine's own last training session; otherwise the run is REFUSED. Accepted runs
+  record ``upstream_provenance`` and ``upstream_window_verified: true``; ``upstream_window_unknown`` is gone (T-004 F-4).
 * ``epo/3`` (T-005): the budget normalisation is refused when it implies non-positive risk aversion (``s <= 0``) or a
   gross exposure above ``GROSS_EXPOSURE_LIMIT`` (AQR policy, see below); the unused anchor is no longer evaluated in the
   simple form; the anchored form is relabelled as an AQR construction. Records saved under ``epo/2`` are unchanged.
@@ -110,9 +113,13 @@ What is and is not claimed
   ``C = A + B`` and condition 1.4e16 it returned a weight of 22.3 and the engine called it OPTIMAL.
 * Out-of-sample figures are after modeled fees and ASSUMED spread/slippage on the panel's own data, and are not
   investment validation.
-* An upstream covariance arrives without its estimation window. If the producing engine used a later training split
-  than this one, the covariance carries information from this engine's test window; that is recorded in the summary
-  as ``upstream_window_unknown: true`` and is a real look-ahead risk of composition, not a solved problem.
+* An upstream covariance must prove its information timing. A study passes, with the port, the producer's provenance
+  (experiment id, engine, version, panel digest, first and last estimation session, row count). This engine accepts
+  the covariance only if the panel digest equals its own and ``estimation_last_session`` is no later than its own last
+  training session; a covariance with no provenance, another panel, or a longer window (one that saw this engine's test
+  rows) is REFUSED. The accepted provenance is recorded as ``upstream_provenance`` with
+  ``upstream_window_verified: true``. The provenance is read from the producer's stored record by the study; a caller
+  of ``run_experiment`` that supplies it by hand asserts it, and the check cannot detect a false assertion.
 
 This module is deterministic: it draws no random numbers and ignores ``seed`` (recorded, not used).
 
@@ -147,7 +154,7 @@ from egxlab.quant.costs import CostAssumptions
 from egxlab.quant.panel import ResearchPanel
 from egxlab.quant.workbench import EngineResult, EngineSpec, MethodRefused, ParamSpec, register
 
-VERSION = "epo/3"
+VERSION = "epo/4"
 PPY = 252
 ANCHORS = ("equal_weight", "inverse_volatility")
 MODES = ("sample", "ledoit_wolf", "marchenko_pastur")
@@ -214,8 +221,9 @@ SPEC = EngineSpec(
         "solution) 3 times without the long-only projection and 20 times with it. The engine does not claim it.",
         "The expected returns are arithmetic sample means (the same estimator the frontier engine uses) and remain "
         "noisy; EPO shrinks that noise, it does not measure it.",
-        "An upstream covariance arrives without its estimation window: if it was fitted on a later training split "
-        "than this engine's, it contains information from this engine's test window.",
+        "An upstream covariance is accepted only with provenance showing the same panel and an estimation window ending "
+        "no later than this engine's last training session; the provenance is taken from the producer's stored record "
+        "in a study and is asserted, not re-derived, when supplied by hand.",
         "Out-of-sample figures are after modeled fees and ASSUMED spread/slippage on the panel's own data (synthetic, "
         "demo or restricted staged), not investment validation.",
     ),
@@ -544,6 +552,29 @@ def _upstream_covariance(up: dict[str, Any], columns: pd.Index) -> pd.DataFrame:
     return cov
 
 
+def _check_upstream_window(context: dict[str, Any] | None, panel: ResearchPanel,
+                           last_training_session: str) -> dict[str, Any]:
+    """The provenance of the upstream covariance, or a refusal: the covariance must come from this panel and must have
+    been estimated on rows no later than this engine's own last training session (T-004 F-4)."""
+    prov = ((context or {}).get("upstream_provenance") or {}).get("covariance_cleaned")
+    if not isinstance(prov, dict):
+        raise MethodRefused("the upstream covariance carries no provenance, so it cannot be shown to have been estimated "
+                            "inside this engine's training window; a study supplies it, a direct run must state it")
+    if prov.get("panel_digest") != panel.digest():
+        raise MethodRefused("the upstream covariance was estimated on a different panel "
+                            f"(digest {str(prov.get('panel_digest'))[:12]}, this run {panel.digest()[:12]}): its rows "
+                            "cannot be placed inside this engine's training window")
+    last = prov.get("estimation_last_session")
+    if not isinstance(last, str) or not last:
+        raise MethodRefused("the upstream covariance states no estimation window, so it cannot be shown to lie inside "
+                            "this engine's training window")
+    if last > last_training_session:
+        raise MethodRefused(f"the upstream covariance was estimated up to {last}, after this engine's training window "
+                            f"ends ({last_training_session}): it contains this engine's test sessions, so out-of-sample "
+                            "figures computed with it would use future information")
+    return dict(prov)
+
+
 @register(SPEC)
 def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: CostAssumptions,
         context: dict[str, Any] | None = None) -> EngineResult:
@@ -558,6 +589,8 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: CostAss
     mu, cov_sample = FR.estimate(train, fp)              # training-only mean and raw sample covariance
     source = "upstream" if "covariance_cleaned" in up else "own"
     cov = _upstream_covariance(up, mu.index) if source == "upstream" else covariance_from(train, p["mode"])
+    provenance = (_check_upstream_window(context, panel, CV.session_iso(train_all.index[-1]))
+                  if source == "upstream" else None)
     assets = [str(c) for c in mu.index]
     mu_v, cov_v = mu.to_numpy(), cov.to_numpy()
 
@@ -581,7 +614,8 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: CostAss
         "phi_note": ("mu_s = (1 - phi) mu is a positive multiple of mu and both normalisations divide by the same "
                      "factor, so the weights are invariant to phi for phi < 1; phi bites only at phi = 1 (zero "
                      "signal). signal_l1 in the shrinkage path does shrink with phi."),
-        "upstream_window_unknown": source == "upstream",
+        "upstream_provenance": {"covariance_cleaned": provenance} if provenance else None,
+        "upstream_window_verified": True if provenance else None,
         "n_assets": int(train.shape[1]), "n_train_rows": int(len(train)),
         "n_train_rows_dropped": int(len(train_all) - len(train)),
         "n_test_rows_used": int(usable_test.sum()),

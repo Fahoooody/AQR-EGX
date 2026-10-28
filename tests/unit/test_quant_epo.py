@@ -266,14 +266,19 @@ def test_the_upstream_covariance_port_changes_the_source_and_the_experiment_id(t
     params = {"phi": 0.0, "omega": 0.0, "long_only": False}
     own, new_own = run_experiment(q, "epo", panel_spec=ps, params=params)
     assert new_own and own.status == "SUCCEEDED", own.error
-    assert own.summary["covariance_source"] == "own" and own.summary["upstream_window_unknown"] is False
+    assert own.summary["covariance_source"] == "own" and own.summary["upstream_window_verified"] is None
     panel = synthetic_panel(seed=4, n_assets=5, n_sessions=500)
     cols = panel.securities
     upstream = pd.DataFrame(np.diag(np.full(5, 0.04)), index=cols, columns=cols)
+    n_train_rows = int(len(panel.returns().iloc[1:]) * 0.6)
+    last_train = pd.Timestamp(panel.returns().iloc[1:].index[n_train_rows - 1]).date().isoformat()
+    prov = {"covariance_cleaned": {"experiment_id": "producer", "engine": "covariance", "engine_version": "v",
+                                   "panel_digest": panel.digest(), "estimation_first_session": last_train,
+                                   "estimation_last_session": last_train, "n_rows": 1}}
     fed, new_fed = run_experiment(q, "epo", panel_spec=ps, params=params,
-                                  upstream={"covariance_cleaned": upstream})
+                                  upstream={"covariance_cleaned": upstream}, upstream_provenance=prov)
     assert new_fed and fed.status == "SUCCEEDED", fed.error
-    assert fed.summary["covariance_source"] == "upstream" and fed.summary["upstream_window_unknown"] is True
+    assert fed.summary["covariance_source"] == "upstream" and fed.summary["upstream_window_verified"] is True
     assert fed.experiment_id != own.experiment_id
     # the port really reached the solver: a diagonal 0.04*I covariance with omega = 0 gives w ∝ mu
     n_train = int(len(panel.returns().iloc[1:]) * 0.6)
@@ -320,7 +325,7 @@ def test_increasing_omega_moves_the_weights_monotonically_towards_the_diagonal_s
 def test_the_engine_is_registered_and_reports_its_contract():
     load_engines()
     spec, fn = ENGINES["epo"]
-    assert spec.version == "epo/3" and spec.family == "portfolio" and fn is EP.run
+    assert spec.version == "epo/4" and spec.family == "portfolio" and fn is EP.run
     assert spec.produces == ("epo_weights",) and spec.optional_requires == ("covariance_cleaned",)
     assert spec.requires == () and spec.needs_context is True
     assert spec.comparable == ("oos_total_return", "oos_vol_ann", "oos_sharpe_ann", "oos_max_drawdown")

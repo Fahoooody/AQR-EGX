@@ -10,6 +10,13 @@ weights. Random matrix theory gives the eigenvalue distribution of a *pure-noise
 matrices") observed that the eigenvalues of an equity correlation matrix inside that band carry no information and
 proposed removing them.
 
+Version history
+---------------
+* ``mp-cleaning/3`` (T-006): the summary states the estimation window (``estimation_first_session``,
+  ``estimation_last_session``; the row count is ``n_train_rows``) so a study can show that the published
+  ``covariance_cleaned`` lies inside a consuming method's training window. Numbers are unchanged.
+* ``mp-cleaning/2``: earlier behaviour.
+
 Conventions - read this before comparing with another implementation
 --------------------------------------------------------------------
 ``T`` is the number of usable **training** rows, ``N`` the number of assets. The aspect ratio is
@@ -88,9 +95,14 @@ from egxlab.quant.costs import CostAssumptions
 from egxlab.quant.panel import ResearchPanel
 from egxlab.quant.workbench import EngineResult, EngineSpec, MethodRefused, ParamSpec, register
 
-VERSION = "mp-cleaning/2"
+VERSION = "mp-cleaning/3"
 PPY = 252
 MODES = ("mp_cleaned", "sample", "ledoit_wolf")
+
+
+def session_iso(x: Any) -> str:
+    """A panel session label as an ISO date (the form estimation windows are stated and compared in)."""
+    return pd.Timestamp(x).date().isoformat()
 
 SPEC = EngineSpec(
     name="covariance", version=VERSION, title="Marchenko-Pastur covariance cleaning",
@@ -385,6 +397,10 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: CostAss
         "objective": p["objective"], "aspect_ratio_q": len(train) / train.shape[1],
         "n_assets": int(train.shape[1]), "n_train_rows": int(len(train)),
         "n_train_rows_dropped": int(len(train_all) - len(train)),
+        # the window the published covariance was estimated on (T-006): a consumer in a study checks it against ITS
+        # OWN training window before using covariance_cleaned
+        "estimation_first_session": session_iso(train.index[0]),
+        "estimation_last_session": session_iso(train.index[-1]),
         "n_test_rows_used": int(usable_test.sum()),
         "n_test_rows_excluded_gap_or_mask": int((~usable_test).sum()),
         "n_noise_eigenvalues": int(mp_rep["n_noise"]), "n_signal_eigenvalues": int(mp_rep["n_signal"]),

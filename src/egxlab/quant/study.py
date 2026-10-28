@@ -13,6 +13,11 @@ name. When member B requires port ``p`` and member A produces it, A runs first a
 ``context["upstream"]["p"]``. The upstream value is part of B's experiment id, so feeding B a different covariance
 produces a different, separately recorded experiment.
 
+Every upstream value travels with its **provenance** (``upstream_provenance``): the producer's experiment id, engine,
+version, panel digest and estimation window. The consumer, which alone knows its own training window, must refuse an
+upstream value that was not estimated on the same panel inside that window (T-006): a producer fitted on a longer
+window than its consumer's would hand the consumer's test rows to its "training" statistics.
+
 The joint report never averages unrelated outputs and never emits a universal score. It records which methods ran,
 which refused and why, what data and assumptions they shared, which declared dependencies were satisfied, where
 *comparable* metrics agree or disagree in sign, which members are correlated evidence rather than independent
@@ -263,6 +268,7 @@ def run_study(qhome: QuantHome, preset: QuantPreset, *, demo_store: Any = None, 
     order = _topological_order(ms, edges)
     by_index = {m["index"]: m for m in ms}
     produced: dict[str, Any] = {}                 # port -> the artifact a downstream member will receive
+    provenance: dict[str, dict[str, Any]] = {}    # port -> who produced it, on which panel and which rows
     records: dict[int, dict[str, Any]] = {}
     for i in order:
         m = by_index[i]
@@ -278,7 +284,8 @@ def run_study(qhome: QuantHome, preset: QuantPreset, *, demo_store: Any = None, 
             rec, new = W.run_experiment(qhome, m["engine"], panel_spec=preset.panel, params=m["params"],
                                         seed=m["seed"] if m["seed"] is not None else preset.seed,
                                         costs=preset.costs, demo_store=demo_store, staging_store=staging_store,
-                                        now=now, code_revision=code_revision, upstream=need)
+                                        now=now, code_revision=code_revision, upstream=need,
+                                        upstream_provenance={p: provenance[p] for p in need})
         except (ValueError, TypeError) as e:
             records[i] = {"engine": m["engine"], "label": m["label"], "params": m["params"], "seed": m["seed"],
                           "status": "REFUSED", "experiment_id": None, "error": f"{e}"}
@@ -292,6 +299,7 @@ def run_study(qhome: QuantHome, preset: QuantPreset, *, demo_store: Any = None, 
                 if port in rec.artifacts:
                     try:
                         produced[port] = _read_artifact(qhome, rec, port)
+                        provenance[port] = upstream_provenance(rec)
                     except (KeyError, ValueError, OSError):
                         pass                          # a missing port is reported, never silently faked
     member_ids = [records[i].get("experiment_id") for i in range(len(ms))]
@@ -305,6 +313,16 @@ def run_study(qhome: QuantHome, preset: QuantPreset, *, demo_store: Any = None, 
                        created_at_utc=utcnow().isoformat(), code_revision=code_revision)
     stored, new = qhome.put(study, "study_id")
     return stored, new
+
+
+def upstream_provenance(rec: Any) -> dict[str, Any]:
+    """What a consumer needs to place a producer's output in time: who made it, on which panel, from which rows. The
+    window comes from the producer's own summary (``None`` if the producer does not state one)."""
+    s = rec.summary
+    return {"experiment_id": rec.experiment_id, "engine": rec.engine, "engine_version": rec.engine_version,
+            "panel_digest": (rec.panel or {}).get("digest"),
+            "estimation_first_session": s.get("estimation_first_session"),
+            "estimation_last_session": s.get("estimation_last_session"), "n_rows": s.get("n_train_rows")}
 
 
 def _read_artifact(qhome: QuantHome, rec: Any, name: str) -> Any:
@@ -494,4 +512,4 @@ def joint_report(records: list[dict[str, Any]], members: list[dict[str, Any]],
 
 __all__ = ["QuantPreset", "QuantStudy", "PRESET_VERSION", "STUDY_VERSION", "JOINT_VERSION", "DIRECTIONAL",
            "MAX_MEMBERS", "validate_member", "validate_panel_spec", "resolve_feeds", "preset_id", "save_preset",
-           "list_presets", "run_study", "study_id", "joint_report"]
+           "list_presets", "run_study", "upstream_provenance", "study_id", "joint_report"]
