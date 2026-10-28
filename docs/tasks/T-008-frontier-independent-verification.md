@@ -1,6 +1,11 @@
 # T-008 — Independent verification of the frontier engine and the shared out-of-sample accounting
 
-Status: ACTIVE (verification; started 2026-10-28 on the owner's confirmation of the engine queue).
+Status: DONE (2026-10-28): verification complete and independently reviewed (final check of `0d1544d`: ACCEPT).
+Verdict per submethod: `outputs	asks\T-008\conformance\CONFORMANCE_RECORDS.md`. Findings: F-H1 Medium (OOS figures
+exclude the entry cost), F-H7 Medium labelling (HRP UNRESOLVED; P018 not in the library), F-M5 Low (OAS is
+scikit-learn's simplified form, not P015 eq. 23), F-X1/vol slack, F-H6, F-X2, H2, H3/M11 Low. No High finding.
+Repair task prepared as a file only: `docs/tasks/T-011-frontier-accounting-and-disclosure-repair.md` (PROPOSED).
+Not pushed, not integrated.
 Writer: Claude Code / Opus 5.5 lead (this file and the evidence folder). Verification tests: a Sonnet verifier
 subagent (sole writer of the test file while it works). Reviewer: a separate Sonnet subagent (`egx-code-reviewer`),
 read only, author of nothing it reviews. Lead and verifier never write at the same time.
@@ -48,20 +53,20 @@ Out of scope: any engine repair (a repair task is prepared as a file only, not s
       downloading needs the owner's approval).
 - [x] Frozen specification per submethod, implementation choices separate: `outputs\tasks\T-008\conformance\METHOD_SPEC.md`
       (M1–M11), frozen before the paper-layer tests.
-- [ ] Method conformance records with bounded verdicts (CONFORMS_WITHIN_TESTED_SCOPE / DECLARED_VARIANT / DEFECT /
+- [x] Method conformance records with bounded verdicts (CONFORMS_WITHIN_TESTED_SCOPE / DECLARED_VARIANT / DEFECT /
       UNRESOLVED): `outputs\tasks\T-008\conformance\CONFORMANCE_RECORDS.md`, after the re-review.
-- [ ] The reviewer checks the specification → test → result chain.
+- [x] The reviewer checks the specification → test → result chain.
 
 ## Acceptance
 - [x] Pre-registration of claims, references, hypotheses, expected answers and tolerances before tests:
       `outputs\tasks\T-008\PREREGISTRATION.md`.
-- [ ] External-reference notes: `outputs\tasks\T-008\research\FRONTIER_SOURCES.md`.
-- [ ] Independent tests run through verify.ps1; each confirmed defect pinned by a strict xfail
+- [x] External-reference notes: `outputs\tasks\T-008\research\FRONTIER_SOURCES.md`.
+- [x] Independent tests run through verify.ps1; each confirmed defect pinned by a strict xfail
       (`raises=AssertionError`) against the correct behaviour, plus a pin of current output.
-- [ ] Existing frontier/EPO/covariance/study/API selection passes on the unchanged engine:
+- [x] Existing frontier/EPO/covariance/study/API selection passes on the unchanged engine:
       `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts\verify.ps1 -Task T-008 -CommandLine "python -m pytest tests/unit/test_quant_frontier_independent.py tests/unit/test_quant_frontier.py tests/unit/test_quant_epo.py tests/unit/test_quant_epo_independent.py tests/unit/test_quant_epo_t005.py tests/unit/test_quant_covariance.py tests/unit/test_quant_study.py tests/unit/test_quant_study_t006.py tests/unit/test_api_quant.py -rxX"`
-- [ ] A separate read-only review of the tested commit, recorded under Review; blocking/high findings resolved.
-- [ ] Assessment, findings, verdict and next action under `outputs\tasks\T-008\`; repair task (if any) as a file only.
+- [x] A separate read-only review of the tested commit, recorded under Review; blocking/high findings resolved.
+- [x] Assessment, findings, verdict and next action under `outputs\tasks\T-008\`; repair task (if any) as a file only.
 
 ## Bookkeeping-only paths
 This file. Every other change needs a new stamp.
@@ -69,6 +74,10 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first; under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-008\runs\`)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-10-28 07:57 | **PASS, 225 passed, 10 xfailed (8 T-008 + A1/A2), 3 warnings; final, clean** | HEAD `0d1544d`, 0 changed paths | nine-file Acceptance selection, `-rxX` | `runs61028T075728809Z_a7b71c_0d1544de` |
+| 2026-10-28 07:52–07:53 | rev 3: PASS file 65 passed/8 xfailed (`870744`), Acceptance 225/10 (`1bc94b`) | a15f637 + dirty test file | | |
+| 2026-10-28 07:43 | **PASS, 221 passed, 10 xfailed; clean** | HEAD `a15f637` | Acceptance | `runs61028T074321990Z_7f632f_a15f6370` |
+| 2026-10-28 07:31–07:40 | revs 1–2: FAIL `ec12b2` (verifier's own H1 pin, fixed), PASS `00075c`, `29f5df`, `3dd890`, `6ce255` | 0ef3d7f + dirty | file / Acceptance | VERIFIER_LOG.md |
 | 2026-10-28 07:05 | **PASS, 206 passed, 6 xfailed (4 T-008 + A1/A2), 3 warnings; clean** | HEAD `5152120`, 0 changed paths | nine-file Acceptance selection, `-rxX` | `runs\20261028T070540409Z_b744cb_51521203` |
 | 2026-10-28 07:04 | PASS, 46 passed, 4 xfailed | 451a1cc + untracked test file (= `5152120` content after a docstring edit) | test file alone | `runs\20261028T070401771Z_ec4a3f_451a1cc5` |
 | 2026-10-28 07:01 | PASS, 206 passed, 6 xfailed | same, dirty | Acceptance selection | `runs\20261028T070103009Z_67add6_451a1cc5` |
@@ -78,11 +87,16 @@ This file. Every other change needs a new stamp.
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
 | 5152120 | Claude Code / separate Sonnet subagent (`egx-code-reviewer`), read only; `outputs\tasks\T-008\verification\REVIEW_1.md`, probes `review_probes\` | **ACCEPT WITH CHANGES**, no Blocking/High. Independence: no circularity. Agrees with H1–H6, H8, F-X2 and severities. M1: F-X1 is disclosure, and its xfail would reject a disclosed repair; symmetric vol-target slack untested. M2: H7 weights differ (≤ 0.0876) so by the pre-registration it is a finding, and the SPEC is silent. Tolerance comment cause wrong (not a flat face). 50 mutants: 36 killed, 2 equivalent, 12 survived (9 genuine gaps: HRP linkage method, zero-weight fee path ×2, range with turnover, summary rebalance cost, selected-weights wiring, estimate vol, plus HRP guard/20-session guard probably covered elsewhere) | Lead rulings: F-X1 → Low disclosure, xfail restated to accept refusal/exact/disclosure, vol slack added; H7 → F-H7 Medium conformance/labelling, pin only (paper unverified), owner decides relabel vs d̃; survivor tests and comment fix requested from the verifier (revision 1) |
+| a15f637 | same reviewer, targeted re-review + paper chain (rendered P013, P015, P016, P062 itself) | **ACCEPT WITH CHANGES**, all Low: m44/m49 survive; record two 1e-5 tolerances; tighten the F-X1 disclosure rule. Confirms M4 = P013 eq. (14), F-M5 attribution (sklearn's docstring says it differs from eq. 23; reviewer rates Low), M6 E-V rule, M11 η(q) | All fixed in revision 3 (`0d1544d`); F-M5 rated Low |
+| 0d1544d | same reviewer, final check | **ACCEPT.** Test-file-only diff, nothing loosened, m44/m49 killed, tolerances back to 1e-6 (measured 2.4e-9) | Closed. Escalations to the owner: D-a (OAS label/adopt), D-b (HRP label / obtain P018), SPEC IID note |
 
 ## Later queue (owner-confirmed order; each gets its own task when T-008 closes)
 1. covariance (MP cleaning, LW); 2. factors; 3. pairs; 4. kalman and regression.
 
 ## Log (newest first)
+- 2026-10-28 08:05 UTC lead: final check ACCEPT; T-008 DONE. Conformance records written; T-011 repair proposed as a
+  file only. Models: Haiku scout (sources, extraction), Sonnet verifier (general-purpose subagent), Sonnet reviewer
+  (`egx-code-reviewer`), Opus 5.5 lead at medium.
 - 2026-10-28 07:45 UTC lead: verifier revisions 1 (review changes) and 2 (paper layer) received; stamps
   `ec12b2` (FAIL, verifier's own H1 pin, fixed), `00075c`/`29f5df` (PASS, rev 1), `3dd890` (PASS, file: 61 passed,
   8 xfailed), `6ce255` (PASS, Acceptance: 221 passed, 10 xfailed), all on 0ef3d7f + dirty test file. Paper layer
@@ -103,4 +117,4 @@ This file. Every other change needs a new stamp.
 - 2026-10-28 lead: worktree created from `758c878`; pre-registration written (claims C1–C10, hypotheses H1–H8).
 
 ## Next action
-Gather external-reference notes (Haiku), then the Sonnet verifier writes the independent test file.
+Owner: decide D-a (F-M5) and D-b (F-H7) and whether to start T-011 (`docs/tasks/T-011-frontier-accounting-and-disclosure-repair.md`).
