@@ -285,6 +285,11 @@ def test_Q3_ticker_order_decides_whether_the_same_pair_is_selected():
             break
     else:                                                                   # pragma: no cover
         pytest.fail("no one-direction-only pair among 300 seeds (contradicts the Q3 simulation)")
+    from statsmodels.tsa.stattools import coint
+    # WIRING check (not a coint oracle): the engine's p-value is the forward call coint(la, lb) on [A earlier, B later], and on
+    # this pair it differs from the reverse call coint(lb, la), so a swapped argument order would be detected
+    assert PR.fit_pair(la, lb)["pvalue"] == coint(la, lb)[1]
+    assert PR.fit_pair(la, lb)["pvalue"] != coint(lb, la)[1] and coint(la, lb)[1] <= 0.05 < coint(lb, la)[1]
     close = pd.DataFrame({"AAA": np.exp(la), "BBB": np.exp(lb)}, index=pd.bdate_range("2024-01-01", periods=250))
     wh = pd.DataFrame(False, index=close.index, columns=close.columns)
     fwd = PR.screen(ResearchPanel("SYNTHETIC", close, wh), p, 250)
@@ -564,10 +569,29 @@ def test_Q7_run_level_return_base_is_the_first_test_close_before_any_trade():
     cv, tr, s = res.artifacts["equity_curve"], res.artifacts["trades"], res.summary
     assert tr["session"].min() > cv.index[0]
     assert s["oos_total_return"] == pytest.approx(s["final_equity"] / cv["equity"].iloc[0] - 1, abs=1e-12)
-    # costs sit inside final_equity: it falls short of the gross-of-cost reconstruction by exactly fees + spread/slippage
+    # cash reconciles with trades, costs, borrow and carry at the end whether or not a pair is open; equity = cash + long - short
     signed = np.where(tr["side"] == "BUY", -1.0, 1.0) * tr["quantity"] * tr["price"]
     flat_cash = 1_000_000 + signed.sum() - tr["costs"].sum() - s["borrow_total"] + s["cash_interest_total"]
-    assert float(cv["equity"].iloc[-1]) == pytest.approx(flat_cash, rel=1e-12) or cv["open_pairs"].iloc[-1] > 0
+    assert float(cv["cash"].iloc[-1]) == pytest.approx(flat_cash, rel=1e-12)
+    assert cv["equity"].to_numpy() == pytest.approx((cv["cash"] + cv["long_value"] - cv["short_liability"]).to_numpy(), rel=1e-12)
+
+
+def test_Q7_borrow_counts_calendar_days_across_a_weekend_hand_arithmetic():
+    """Short A held from the Friday Jan 5 fill to Friday Jan 12: 7 calendar days (3 across the weekend + 4 weekdays), on
+    1538 sh x 13.0 = 19994 at 800 bp: 19994 * 0.08 * 7 / 365 = 30.6757. A per-session count (5 sessions) would give 21.9. A and B
+    are flat after the entry, z stays 2.67 (no exit, max_hold 60)."""
+    A = [10, 10, 10, 12.8, 13, 13, 13, 13, 13, 13]
+    B = [100, 100, 100, 100, 99, 99, 99, 99, 99, 99]
+    tr, cv, st = _hand(A, B)
+    assert tr["session"].tolist() == ["2024-01-05"] * 2 and tr["quantity"].tolist() == [1538, 101]
+    assert cv["open_pairs"].tolist() == [0, 1, 1, 1, 1, 1, 1]
+    want = 1538 * 13.0 * 0.08 * 7 / 365.0
+    assert want == pytest.approx(30.6757260274, abs=1e-9)
+    assert st["borrow"] == pytest.approx(want, abs=1e-9)
+    # the weekend step alone: cash falls by the borrow of 3 days less the carry gain on (cash - short value)
+    c4, c5 = cv["cash"].iloc[1], cv["cash"].iloc[2]
+    b = 1538 * 13.0 * 0.08 * 3 / 365.0
+    assert c5 == pytest.approx(c4 - b + (c4 - b - 19994.0) * 0.10 * 3 / 365.0, abs=1e-9)
 
 
 # ======================================================================================================= Q6 rules (B5, B6)

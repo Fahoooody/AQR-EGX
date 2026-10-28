@@ -45,6 +45,7 @@ This file.
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
+| 6a9d156 | Claude Code / separate Sonnet subagent (`egx-code-reviewer`), read only; `outputs\tasks\T-012\verification\REVIEW_1.md`, probes `review_probes\` (interrupted once by the usage limit, resumed) | **ACCEPT WITH CHANGES**, no engine defect. 16 mutants: 14 killed; survivors: borrow forced to 1 day (no weekend-spanning short in the ledger) and `coint(lb, la)` (direction not pinned) — both Medium test gaps; vacuous `or open_pairs > 0` (Low); Q3 ">10 %" and Q4 power thresholds post hoc (Low); escalation: ticker-order asymmetry undisclosed. P044 mapping, P004 UNRESOLVED, the Q7 hand ledger and the entry-cost base all held | Lead rulings: ticker-order asymmetry and β ≤ 0 rule → Low disclosure findings for a repair proposal; post-hoc criteria recorded as such; test gaps sent to the verifier (revision 1) |
 
 ## Log (newest first)
 - 2026-10-28 08:18 UTC lead: verifier (general-purpose subagent, model sonnet) tests committed as `6a9d156`; clean
