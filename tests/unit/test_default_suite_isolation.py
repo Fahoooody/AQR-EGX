@@ -132,3 +132,10 @@ def test_the_scan_detects_a_planted_violation(source):
 ])
 def test_the_scan_accepts_a_declared_live_context(source):
     assert violations(source) == [], source
+
+
+def test_a_default_run_collects_no_live_data_test(request):
+    """The deselection in ``conftest.py`` works: unless ``--live-data`` was given, no collected item carries the marker."""
+    if request.config.getoption("--live-data"):
+        return
+    assert [i.nodeid for i in request.session.items if i.get_closest_marker("live_data")] == []

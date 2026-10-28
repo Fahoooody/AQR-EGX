@@ -73,7 +73,7 @@ LIVE_COLLECTOR_ROOT = Path(r"C:\Users\mofah\Documents\ChatGPT\AQR\outputs\egx_co
 PARSER_ORIGINS_AS_COPIED = copy.deepcopy(XP.COPY_ORIGINS)
 LIVE_PARSER_ORIGINS = PARSER_ORIGINS_AS_COPIED          # the live check reads the files these paths name
 # Pin of the fixture schema (see test_the_fixture_schema_is_the_pinned_one): sha256 of the sorted {name: whitespace-normalised sql} JSON.
-# Provenance: equal to the real manifest's sqlite_master as checked by the live check on 2026-10-28 (T-021).
+# Provenance: equal to the real manifest's sqlite_master as checked by the live check on 2026-10-28 (T-021 stamp 20261028T155230302Z_d70ae5_3791a2af).
 DDL_SHA256 = "84873a8da08bff366460abbb5763098dee810da6ad32f5acab4ed97299452bd6"
 
 
