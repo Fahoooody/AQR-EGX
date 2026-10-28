@@ -1,6 +1,7 @@
 # T-007 — Integration of T-004..T-006 and full repository regression
 
-Status: IN_PROGRESS
+Status: COMPLETE: T-004..T-006 integrated locally (`7b372d0`); full suite run and classified, 0 failures introduced. No code
+changed in this task. Not pushed. Open: D-pending (real-data tests) and the T-008 queue confirmation (owner).
 Writer: Claude Code / Opus 5.5 lead (this file only), since 2026-10-28 03:30 Cairo. No code changes are planned. A
 regression caused by T-004..T-006 would get its own implementer and reviewer, recorded here.
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-007   Branch: task/T-007   Base: `7b372d0efcd815df6cbac6646db269c7bdc18337`
@@ -46,9 +47,20 @@ Unrelated work is preserved:
 ## Checks (stamps only, newest first; under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-007\runs\`)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-10-28 01:34 → 02:10 | FAIL, **5 failed, 2788 passed, 4 skipped, 2 xfailed**, 1 warning (36 min 4 s) | **integrated** `7b372d0`, detached `T-007-check`, 0 changed paths | `-ExpectBranch DETACHED -CommandLine "python -m pytest tests -rfE -p no:randomly"` | `runs\20261028T013403814Z_8489c1_7b372d0e` |
 | 2026-10-27 23:53 → 2026-10-28 00:34 | FAIL, **5 failed, 2713 passed, 4 skipped**, 1 warning (40 min 41 s) | **baseline** `a699c53`, detached `BASE-a699c53-check`, 0 changed paths | `-ExpectBranch DETACHED -CommandLine "python -m pytest tests -rfE -p no:randomly"` | `runs\20261027T235331754Z_43c202_a699c534` |
 
-## Failure classification (baseline `a699c53`; all five pre-date T-004..T-006)
+## Result on the integrated commit
+- Introduced by this work: **0**.
+- The integrated run fails exactly the same 5 tests as the baseline. Its `E` assertion lines are byte-identical to
+  the baseline's (`diff` of the two run.log files, excluding temp paths: no difference).
+- Passed: 2713 → 2788 (+75: the T-004/T-005/T-006 test files).
+- xfailed: 0 → 2. These are A1/A2, the preserved published-method conformance evidence.
+- Skipped: 4 → 4.
+
+## Failure classification (both runs; all five pre-date T-004..T-006: confirmed pre-existing, environment/data)
+None of them touches quant code. They read the owner's live market home or the collector's copy. They need a
+separate task to decide how real-data tests should pin moving data (D-pending, below).
 | Test | Failure | Class | Evidence |
 | --- | --- | --- | --- |
 | `test_instrument_kind.py::test_the_collector_copy_of_the_table_is_byte_identical` | The collector's copy (LF) differs from the repo fixture (CRLF checkout) at byte 1 | environment (line endings of an external copy; `core.autocrlf=true`) | baseline run.log L40-52 |
@@ -57,8 +69,23 @@ Unrelated work is preserved:
 | `test_market_build.py::test_close_times_volume_is_an_estimate_and_never_occupies_the_reported_field` | COMI traded value 449203804.82 ≠ pinned 227167339.33 | environment/data (live snapshot) | run.log L91-107 |
 | `test_market_build.py::test_every_card_says_how_its_instrument_type_was_decided` | KeyError 'BOND' (no bond in today's snapshot) | environment/data | run.log L108-126 |
 
+## Open item (not repaired here: unrelated to T-004..T-006, so not silently expanded)
+- **D-pending: real-data tests pin facts about live data.** Four tests in `test_market_api.py`/`test_market_build.py`
+  assert specific facts about the owner's live built home: a BOND exists, `egx_whole_market` is FAILED, COMI's
+  traded value is a pinned figure. They fail whenever the collector refreshes. One test compares the collector's LF
+  copy with a CRLF checkout.
+- Repairing them changes what real-data tests mean. That is an owner/test-policy decision.
+- Recommendation:
+  - pin these tests to a frozen copy of one built snapshot (a fixture), instead of the live home;
+  - compare the collector copy after normalising line endings.
+- Not opened as a task tonight. It is recorded here and in START_HERE.
+
 ## Log (newest first)
+- 2026-10-28 02:12 UTC lead: integrated full suite FAIL with the same 5 pre-existing failures (identical assertions);
+  0 introduced. T-008 (frontier verification) prepared as PROPOSED, not started: no agreed lab-audit queue is recorded.
 - 2026-10-28 01:33 UTC lead: full suite started on `7b372d0` in `T-007-check`.
 
 ## Next action
-Record the integrated full-suite result here and classify each failure against the baseline.
+Owner:
+- confirm the engine-acceptance queue in `docs/tasks/T-008-frontier-independent-verification.md`;
+- decide D-pending (how real-data tests pin live data).
