@@ -159,6 +159,11 @@ log only). Every other change needs a new stamp.
 | a29a35b | same reviewer, targeted re-review (appended to REVIEW_1.md; `probe2.py`) | **ACCEPT.** Each disposition verified. The 20000-draw counts are unchanged (13092 OPTIMAL / 6908 DEGENERATE) with no bad case, and the boundary probes are unchanged. Residual note: `tilt_l1` may be inf in the diagnosis (used only for the zero-signal test). The reviewer also ran the EPO files with PYTHONPATH set to the worktree src: an observation, not a stamp | Accepted; residual recorded |
 
 ## Log (newest first)
+- 2026-10-28 00:27 UTC lead (integrator, owner authorisation 2026-10-28): `claude/egx-quant-lab-build-xrej1s` fast-forwarded
+  `a699c53` -> `33ec10d` (T-004 + T-005; main was clean; reviewed commit `a29a35b` is the last code-changing commit with a
+  clean PASS stamp; no listener on 8799/8765). Post-integration check in detached `AQR-EGX-wtT-005-check` at `33ec10d`:
+  **PASS, 149 passed, 2 xfailed**, `runs20261028T002659757Z_a57316_33ec10d7`. Not pushed. This line is recorded in
+  `task/T-006` (bookkeeping), because `task/T-005` is integrated.
 - 2026-10-28 00:25 lead: re-review ACCEPT; T-005 ACCEPTED (acceptance items met: RED stamp, repaired tests, clean
   PASS on the reviewed commit, independent review and re-review).
 - 2026-10-28 00:10 lead: implementer (Sonnet `egx-implementer`) work committed as `3f0df00`.

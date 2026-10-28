@@ -1,11 +1,32 @@
 # T-006 — Study composition: an upstream covariance fitted on a later window than its consumer (T-004 F-4)
 
-Status: READY (opened 2026-10-28 on the owner's instruction; repair queued after T-005, in its own branch/worktree)
-Writer: none yet
-Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-006   Branch: task/T-006   Base: the accepted `task/T-005` tip (so it keeps
-the T-004 independent tests and the T-005 EPO repair), recorded here when created
+Status: IN_PROGRESS
+Writer: Claude Code / Opus 5.5 lead (task files only), since 2026-10-28 02:30 Cairo. Code and tests: a Sonnet implementer
+subagent (`egx-implementer`), sole code writer while it works. Reviewer: a separate Sonnet subagent (`egx-code-reviewer`),
+read only, author of nothing it reviews.
+Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-006   Branch: task/T-006   Base: `33ec10d7f2180d4efe37164521b0d4c2219b1af8`
+(the integrated T-005 tip; it contains the T-004 independent tests and the T-005 EPO repair)
 Resources: test-home
-Frontend checks: decided when the repair is chosen (only if API/UI payloads change)
+Frontend checks: not needed unless the implementer changes an API payload or `web/` (none planned; new summary fields
+are rendered generically, T-005 `INVENTORY.md` §3–4)
+
+## Investigation and decided repair
+See `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-006\INVESTIGATION.md` (lead, 2026-10-28). In short:
+
+- Only `covariance -> epo` composes today.
+- The producer's estimation rows lie inside the consumer's training rows only if `int(N*tf_cov) <= int(N*tf_epo)` on
+  the same panel. Otherwise the covariance includes the consumer's test rows.
+- Nothing carries the producer's window today.
+
+The repair has three parts:
+1. Provenance travels with every upstream port from `run_study`: the producer's experiment id, engine, version, panel
+   digest and estimation window.
+2. `covariance` states its estimation window (first and last session, row count) in its summary (VERSION bump).
+3. `epo` refuses (REFUSED) an upstream covariance unless that provenance proves the same panel and an estimation end at
+   or before epo's own last training session. A run with no provenance is also refused. Accepted compositions record
+   the provenance and `upstream_window_verified: true` (VERSION bump).
+
+The computation itself must change: a warning or a label alone is not a repair (owner).
 
 ## Finding (T-004 F-4, Medium; `outputs\tasks\T-004\ASSESSMENT.md` §4, test `test_L3_*` in
 `tests/unit/test_quant_epo_independent.py`)
@@ -47,8 +68,21 @@ are not edited (research homes are protected); this restriction is the record. S
   the study.py covariance-window finding … Investigate the actual information-timing defect before choosing the
   repair … Do not merely suppress a warning or relabel a result if the computation uses future information."
 
+## Scope
+Editable:
+- `src/egxlab/quant/study.py`, `src/egxlab/quant/covariance.py` and `src/egxlab/quant/epo.py` (the upstream check
+  only);
+- `src/egxlab/quant/workbench.py` (only if provenance must pass through `run_experiment`);
+- tests: a new `tests/unit/test_quant_study_t006.py`; in `test_quant_epo.py`, `test_quant_epo_independent.py`,
+  `test_quant_covariance.py` and `test_quant_study.py`, only where the old leaking or provenance-free behaviour is
+  pinned, each edit logged with its reason.
+Read only: every other engine, API, `web/`.
+
+Selection command (Acceptance):
+`powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts\verify.ps1 -Task T-006 -CommandLine "python -m pytest tests/unit/test_quant_study_t006.py tests/unit/test_quant_study.py tests/unit/test_quant_epo.py tests/unit/test_quant_epo_independent.py tests/unit/test_quant_epo_t005.py tests/unit/test_quant_covariance.py tests/unit/test_quant_frontier.py tests/unit/test_api_quant.py -rxX"`
+
 ## Bookkeeping-only paths
-This file. Every other change needs a new stamp.
+This file and `docs/tasks/T-005-epo-repair.md` (integration log only). Every other change needs a new stamp.
 
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
@@ -59,7 +93,8 @@ This file. Every other change needs a new stamp.
 | --- | --- | --- | --- |
 
 ## Log (newest first)
+- 2026-10-28 02:30 lead: worktree created from the integrated `33ec10d`; investigation recorded; repair design fixed.
 - 2026-10-28 lead (Opus 5.5): task opened in `task/T-005` as bookkeeping; repair not started.
 
 ## Next action
-After T-005 is accepted: create `task/T-006` from the accepted `task/T-005` tip and investigate the window timing.
+The Sonnet implementer writes the regression and perturbation tests (RED stamp first), then implements the repair.
