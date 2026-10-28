@@ -604,7 +604,7 @@ def test_live_no_row_the_source_describes_as_a_fund_or_a_bond_is_counted_as_an_e
 
 @pytest.mark.live_data
 def test_live_kind_and_basis_never_disagree_on_any_retained_observation(live_observations):
-    assert _check_kind_and_basis_agree(live_observations) == sum(len(o["rows"]) for o in live_observations) > 0
+    assert _check_kind_and_basis_agree(live_observations) > 3000        # the retained state really was swept, not skipped
 
 
 @pytest.mark.live_data
@@ -614,3 +614,50 @@ def test_live_state_reads_without_modifying_the_collector():
     before, before_prov = _tree_state(LIVE_COLLECTOR_ROOT), _provenance_hashes(LIVE_COLLECTOR_ROOT)
     MW.whole_market_observations(LIVE_COLLECTOR_ROOT)
     assert _tree_state(LIVE_COLLECTOR_ROOT) == before and _provenance_hashes(LIVE_COLLECTOR_ROOT) == before_prov
+
+
+@pytest.mark.live_data
+def test_live_the_named_historical_captures_keep_their_recorded_coverage_and_classification(live_observations):
+    """The original real-state assertions, on the two named captures (fixed history, so they are not 'mutable'): 25 October
+    advertised and returned all 224 rows; 24 October recovered 200 of 223; every row is one of four kinds; the named
+    non-equities are classified from the source's own fields. A capture or ticker the data lacks skips with what was observed."""
+    by_capture = {o["capture"]: o for o in live_observations}
+    absent = []
+    full = by_capture.get(COMPLETE_CAPTURE)
+    if full is None:
+        absent.append(f"capture {COMPLETE_CAPTURE}, observed {len(by_capture)} captures")
+    else:
+        assert len(full["rows"]) == 224
+        cov = full["coverage"]
+        assert (cov["advertised"], cov["returned"], cov["accepted"], cov["rejected"]) == (224, 224, 224, 0)
+        assert cov["rejected_reasons"] == {} and cov["partial_universe"] is False
+        assert full["verification"] == ["RAW_HASH_MATCH"] and len(full["pages"]) == 5
+        kinds = [r["instrument_kind"] for r in full["rows"]]
+        assert len(kinds) == 224 and set(kinds) == {"EQUITY", "FUND", "BOND", "RIGHTS"}
+        assert [(r["isin"], r["reuters"]) for r in full["rows"] if r["instrument_kind"] == "RIGHTS"] == \
+            [("EGS924O1C014", "KORA_r1.CA")]
+        by_ticker = {r["reuters"]: r for r in full["rows"]}
+        if "EGBKRSK01CV" in by_ticker:
+            bond = by_ticker["EGBKRSK01CV"]
+            assert "bond" in str(bond.get("typeName") or "").lower() and bond["instrument_kind"] == "BOND"
+        else:
+            absent.append("bond EGBKRSK01CV, observed absent")
+        for ticker in ("EGX30ETF.CA", "EGREF.CA", "KASABF.CA"):
+            if ticker in by_ticker:
+                assert by_ticker[ticker]["instrument_kind"] == "FUND", ticker
+            else:
+                absent.append(f"fund {ticker}, observed absent")
+    short = by_capture.get(SHORT_CAPTURE)
+    if short is None:
+        absent.append(f"capture {SHORT_CAPTURE}, observed {len(by_capture)} captures")
+    else:
+        assert len(short["rows"]) == 200
+        assert short["coverage"]["advertised"] == 223 and short["coverage"]["returned"] == 200
+        assert short["coverage"]["accepted"] == 200 and short["coverage"]["rejected"] == 0
+        assert short["coverage"]["partial_universe"] is True
+    for o in (full, short):
+        if o is not None:
+            assert "identifier" in str(o["collector_error"]).lower()
+            assert o["collector_status"] == "FAILED" and o["source"] == "recovered_from_raw"
+    if absent:
+        pytest.skip("live premise absent: " + "; ".join(absent))

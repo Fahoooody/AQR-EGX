@@ -11,6 +11,11 @@ Mechanism (static, so it needs no machine state and cannot be skipped by a missi
 
 ``conftest.py`` deselects ``live_data`` tests unless ``--live-data`` is given, so together the default suite reaches no
 external path. The scan is run on planted violations below so that the guard is shown to fail when it should.
+
+Limits (it is a tripwire, not a proof): it reads literals and names, so it does NOT catch a path built dynamically (string
+concatenation, ``Path("C:/Users/...") / "Documents" / ...`` split across literals, ``Path.home()``), an environment variable, a
+default home chosen inside ``src``, or a ``live_``-named helper called from a default test. The behavioural guarantees are the
+``conftest.py`` deselection, the tmp-only fixtures, and the in-session check at the end of this module.
 """
 from __future__ import annotations
 
@@ -20,12 +25,15 @@ from pathlib import Path
 import pytest
 
 TESTS = Path(__file__).resolve().parents[1]
-FORBIDDEN = ("documents/chatgpt/aqr/outputs", "desktop/aqr-egx/data")
+# Whole-path forms, then the single segments that identify the owner's stores however a path is spelled.
+FORBIDDEN = ("documents/chatgpt/aqr/outputs", "desktop/aqr-egx/data", "chatgpt", "egx_collection_v1",
+             "aqr_market_data_foundation")
 
 # Modules outside T-021's scope that still carry an external path. They are named here, with the reason, so the guard stays
 # green without hiding them; ``test_the_known_exceptions_are_still_violations`` fails once one is migrated, to force removal.
 KNOWN_UNMIGRATED = {
     "unit/test_price_candidate_adapter.py": "reads the frozen v4 price candidate (V4 / @v4); not one of T-021's six files",
+    "unit/test_ca_notice.py": "line 445 uses the folder names egx_collection_v1 / Egx_Collection_V1 as path segments of a pure string classifier; it reads nothing",
 }
 
 
@@ -64,9 +72,11 @@ def violations(source: str) -> list[str]:
             text = node.value.lower().replace("\\", "/")
             if any(f in text for f in FORBIDDEN) and id(node) not in live_values:
                 found.append(f"line {node.lineno}: an external path outside a module-level LIVE_* constant")
-        elif isinstance(node, ast.Name) and node.id.startswith("LIVE_") and isinstance(node.ctx, ast.Load):
+        elif (isinstance(node, ast.Name) and node.id.startswith("LIVE_") and isinstance(node.ctx, ast.Load)) or \
+                (isinstance(node, ast.Attribute) and node.attr.startswith("LIVE_") and isinstance(node.ctx, ast.Load)):
+            name = node.id if isinstance(node, ast.Name) else node.attr
             if not any(is_live(f) for f in enclosing_functions(node)):
-                found.append(f"line {node.lineno}: {node.id} used outside a live_data test, live fixture or live helper")
+                found.append(f"line {node.lineno}: {name} used outside a live_data test, live fixture or live helper")
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_"):
             marked = any(_is_live_mark(d) for d in node.decorator_list)
             args = [a.arg for a in node.args.args]
@@ -118,6 +128,10 @@ PLANT = "from pathlib import Path\n"
     PLANT + 'def test_a():\n    p = Path("C:/Users/mofah/Documents/ChatGPT/AQR/outputs/x")\n',
     PLANT + 'LIVE_ROOT = Path("C:/Users/mofah/Documents/ChatGPT/AQR/outputs/x")\n\ndef test_a():\n    assert LIVE_ROOT.exists()\n',
     PLANT + 'def test_a(live_build):\n    pass\n',
+    PLANT + 'ROOT = Path.home() / "egx_collection_v1"\n',
+    PLANT + 'ROOT = Path("x") / "ChatGPT"\n',
+    PLANT + 'ROOT = "aqr_market_data_foundation_20261025"\n',
+    PLANT + 'import m\n\ndef test_a():\n    assert m.LIVE_ROOT\n',
 ])
 def test_the_scan_detects_a_planted_violation(source):
     assert violations(source), source

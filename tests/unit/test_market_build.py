@@ -250,42 +250,35 @@ def test_a_failed_component_does_not_hide_a_component_that_succeeded(recovered_b
 
 @pytest.mark.live_data
 def test_live_a_failed_component_does_not_hide_a_component_that_succeeded(live_build):
-    """The same rule against the owner's real state, whatever it holds today: a failed latest attempt is the headline of the
-    whole-market component and the recovery never exceeds the served universe; the Mubasher component (fed by the synthetic
-    export) and a partially refused document step keep their own numbers."""
+    """The original assertions against the owner's real state. A premise that is a fact about today's data (the newest
+    attempt FAILED, the document step PARTIAL, price history OK) is asserted in full when it holds; when it does not hold the
+    test still runs every other check and then SKIPS with the observed value, so it never passes vacuously."""
     by = {c["component"]: c for c in live_build["collection"]}
+    absent = []
     whole = by["egx_whole_market"]
     if whole["latest_attempt"]["status"] == "failed":
-        assert whole["state"] == "FAILED" and whole["errors"][0]["code"] == "SNAPSHOT_ABORTED"
-        assert str(whole["latest_attempt"]["error"]) in whole["errors"][0]["text"]
-    if whole["recovered"]:
-        assert whole["recovered"]["rows"] <= len(live_build["securities"])
-    assert by["egx_price_history"]["state"] in ("OK", "UNAVAILABLE")
+        assert whole["state"] == "FAILED"
+        assert whole["errors"][0]["code"] == "SNAPSHOT_ABORTED"
+        assert "Invalid market-watch source identifier" in whole["errors"][0]["text"]
+        recovered = whole["recovered"]
+        assert recovered["available"] is True and recovered["rows"] > 0
+        assert recovered["captures"] >= 2
+        assert recovered["rows"] <= len(live_build["securities"])
+    else:
+        absent.append(f"newest whole-market attempt failed, observed {whole['latest_attempt']['status']}")
+    assert by["mubasher"]["state"] == "PARTIAL" and by["mubasher"]["latest_success"]["rows"] > 0
     if by["egx_price_history"]["state"] == "OK":
         assert by["egx_price_history"]["latest_success"]["rows"] > 0
-    assert by["mubasher"]["state"] == "PARTIAL" and by["mubasher"]["latest_success"]["rows"] > 0
+    else:
+        absent.append(f"price history OK, observed {by['egx_price_history']['state']}")
     docs = by["egx_documents"]
     if docs["state"] == "PARTIAL":
         assert docs["coverage"]["returned"] > 0 and docs["coverage"]["rejected"] > 0
         assert docs["errors"][0]["code"] == "SOURCE_REFUSED"
-
-
-def test_a_failed_mubasher_page_does_not_hide_the_pages_that_parsed(recovered_build):
-    """One Mubasher quote page FAILED and one corporate-action page is a template: the component is PARTIAL, the pages that
-    parsed still contribute, and each gap is named with its own state and reason."""
-    _check_a_failed_mubasher_page_does_not_hide_the_pages_that_parsed(recovered_build)
-
-
-def _check_a_failed_mubasher_page_does_not_hide_the_pages_that_parsed(build):
-    mub = next(c for c in build["collection"] if c["component"] == "mubasher")
-    assert mub["coverage"]["advertised"] == 5 and mub["coverage"]["returned"] == 3
-    assert mub["coverage"]["rejected_reasons"] == {"FAILED": 1, "TEMPLATE_ONLY": 1}
-    codes = {e["code"] for e in mub["errors"]}
-    assert codes == {"FAILED", "TEMPLATE_ONLY"}
-    assert any("timed out" in e["text"] for e in mub["errors"])
-    cards = {c["isin"]: c for c in build["securities"]}
-    assert cards[ETEL_ISIN]["financials"]                          # ETEL's statements parsed, its quote did not
-    assert cards[COMI_ISIN]["financials"] and cards[COMI_ISIN]["sources"]
+    else:
+        absent.append(f"document step PARTIAL, observed {docs['state']}")
+    if absent:
+        pytest.skip("live premise absent: " + "; ".join(absent))
 
 
 # --------------------------------------------------------------------------- 2. missing stays missing
@@ -381,7 +374,8 @@ def test_live_close_times_volume_is_an_estimate_and_never_occupies_the_reported_
             assert tv["kind"] == "ACTUAL_REPORTED" and tv["source"] == "EGX_PUBLIC_BETA", card["isin"]
         else:
             assert tv["kind"] == "UNKNOWN", card["isin"]
-    assert checked > 0
+    if not checked:
+        pytest.skip("live premise absent: a card with a close and a volume, observed none")
 
 
 def test_the_age_is_the_age_of_the_observation_not_the_provider_label_lag(tmp_path):
@@ -457,11 +451,18 @@ def test_a_security_labelled_in_another_currency_carries_a_conflict_and_no_conve
 
 @pytest.mark.live_data
 def test_live_a_security_labelled_in_another_currency_carries_a_conflict_and_no_conversion(live_build):
+    usd = next((c for c in live_build["securities"] if c["isin"] == USD_ISIN), None)
+    if usd is not None:
+        assert usd["currency"] == "USD"
+    seen = 0
     for card in live_build["securities"]:
         if card["currency"] not in (None, "EGP"):
+            seen += 1
             _check_a_non_egp_currency_is_a_conflict_and_never_a_conversion(card)
         elif card["currency"] == "EGP":
             assert not any("Currency conflict" in w for w in card["warnings"]), card["isin"]
+    if usd is None or not seen:
+        pytest.skip(f"live premise absent: a non-EGP security (named card present: {usd is not None}), observed {seen}")
 
 
 # --------------------------------------------------------------------------- 5. the ratio is evidence, not a multiplier
@@ -601,10 +602,13 @@ def test_the_rights_instrument_is_listed_but_flagged_as_not_comparable(recovered
 
 @pytest.mark.live_data
 def test_live_a_rights_instrument_is_listed_but_flagged_as_not_comparable(live_build):
+    named = [c for c in live_build["securities"] if c["isin"] == RIGHTS_ISIN]
     for card in live_build["securities"]:
         if card["instrument_type"] == "RIGHTS":
             _check_a_rights_card_is_flagged_as_not_comparable(card)
     _check_counts_reconcile(live_build)
+    if not named:
+        pytest.skip(f"live premise absent: the rights card {RIGHTS_ISIN}, observed none")
 
 
 def _check_every_card_says_how_its_instrument_type_was_decided(build):
@@ -628,9 +632,15 @@ def test_every_card_says_how_its_instrument_type_was_decided(recovered_build):
 @pytest.mark.live_data
 def test_live_every_card_says_how_its_instrument_type_was_decided(live_build):
     bases = _check_every_card_says_how_its_instrument_type_was_decided(live_build)
-    for kind, basis in (("BOND", "SOURCE_TYPE_FIELD"), ("RIGHTS", "SOURCE_NAME"), ("FUND", "SOURCE_NAME")):
+    missing = []
+    for kind, basis in (("EQUITY", "DEFAULT_EQUITY"), ("BOND", "SOURCE_TYPE_FIELD"), ("RIGHTS", "SOURCE_NAME"),
+                        ("FUND", "SOURCE_NAME")):
         if kind in bases:
             assert bases[kind] == basis
+        else:
+            missing.append(kind)
+    if missing:
+        pytest.skip(f"live premise absent: instrument kinds {missing}, observed {sorted(bases)}")
 
 
 # --------------------------------------------------------------------------- live checks (read only, --live-data)

@@ -431,12 +431,12 @@ def wide_home(tmp_path_factory) -> Path:
     return home
 
 
-def _check_a_built_home_satisfies_its_contracts_through_the_endpoints(tmp_path, home):
+def _check_a_built_home_satisfies_its_contracts_through_the_endpoints(tmp_path, home, floor=0):
     """Serves ``home`` and validates every payload the endpoints return — including the list rows, which the view derives
     rather than copies. Returns (status, listing)."""
     c = _client(tmp_path, home)
     status = _get(c, "/api/v1/market/status", A.MarketStatus)
-    assert status.available is True and status.counts.securities > 0
+    assert status.available is True and status.counts.securities > floor
     listing = _get(c, "/api/v1/market/securities?limit=1000", A.MarketSecurityList)
     assert listing.total == listing.returned == status.counts.securities
     assert {r.instrument_type for r in listing.rows} >= {"EQUITY"}
@@ -466,8 +466,12 @@ def test_the_whole_wide_snapshot_satisfies_its_contracts_through_the_endpoints(w
 
 @pytest.mark.live_data
 def test_live_the_whole_real_snapshot_satisfies_its_contracts_through_the_endpoints(tmp_path):
-    """Reads ``LIVE_MARKET_HOME`` (read only) through the endpoints and validates every payload against its contract."""
-    _check_a_built_home_satisfies_its_contracts_through_the_endpoints(tmp_path, LIVE_MARKET_HOME)
+    """Reads ``LIVE_MARKET_HOME`` (read only) through the endpoints and validates every payload against its contract. The
+    original floor (more than 200 securities) is kept; a kind the data does not hold skips with the observed kinds."""
+    _status, listing = _check_a_built_home_satisfies_its_contracts_through_the_endpoints(tmp_path, LIVE_MARKET_HOME, floor=200)
+    kinds = {r.instrument_type for r in listing.rows}
+    if not {"EQUITY", "RIGHTS", "BOND"} <= kinds:
+        pytest.skip(f"live premise absent: kinds EQUITY, RIGHTS, BOND, observed {sorted(kinds)}")
 
 
 def _mubasher_export(folder: Path) -> Path:
