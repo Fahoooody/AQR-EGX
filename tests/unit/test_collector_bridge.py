@@ -1,9 +1,16 @@
 """Offline collector -> expansion-parser bridge. Synthetic collectors only (built in tmp_path with the real collector's CREATE TABLE
-statements); no network (a socket guard fails any non-loopback connect); the collector is never written."""
+statements); no network (a socket guard fails any non-loopback connect); the collector is never written.
+
+T-021: the default tests read nothing outside ``tmp_path``. The bridge fingerprints the expansion package's original parser files
+(``expansion_parsers.COPY_ORIGINS``) when they exist; ``stand_in_parser_origins`` points that table at synthetic stand-ins for
+every test. Two ``live_data`` checks (``--live-data``, read only) compare against the real files instead:
+``LIVE_COLLECTOR_ROOT`` (the collector's manifest schema) and ``LIVE_PARSER_ORIGINS`` (the expansion package's parser sources)
+are the external paths this module declares."""
 from __future__ import annotations
 
 import ast
 import contextlib
+import copy
 import hashlib
 import json
 import os
@@ -61,10 +68,28 @@ DDL = [
     "CREATE INDEX attempts_task_day ON attempts(task_id,cairo_day,origin)",
     "CREATE INDEX calls_source_day ON provider_calls(source,cairo_day)",
 ]
-REAL_MANIFEST = Path(r"C:\Users\mofah\Documents\ChatGPT\AQR\outputs\egx_collection_v1")
+LIVE_COLLECTOR_ROOT = Path(r"C:\Users\mofah\Documents\ChatGPT\AQR\outputs\egx_collection_v1")
+# The expansion package's original parser files: paths and hashes as copied into expansion_parsers (captured before any test patches them).
+LIVE_PARSER_ORIGINS = copy.deepcopy(XP.COPY_ORIGINS)
+# Pin of the fixture schema (see test_the_fixture_schema_is_the_pinned_one): sha256 of the sorted {name: whitespace-normalised sql} JSON.
+# Provenance: equal to the real manifest's sqlite_master as checked by the live check on 2026-10-28 (T-021).
+DDL_SHA256 = "84873a8da08bff366460abbb5763098dee810da6ad32f5acab4ed97299452bd6"
 
 
 # ------------------------------------------------------------------------------------------------ guards and helpers
+@pytest.fixture(autouse=True)
+def stand_in_parser_origins(monkeypatch, tmp_path_factory):
+    """The bridge hashes the expansion package's original parser files when they exist, so a default test would otherwise read
+    the owner's folder. Point the table at synthetic stand-ins (same keys, hashes and function lists, a path under tmp)."""
+    base = tmp_path_factory.mktemp("parser_origins")
+    stand_in = {}
+    for name, o in LIVE_PARSER_ORIGINS.items():
+        f = base / name
+        f.write_text(f"# synthetic stand-in for {name} (T-021): the original is read only by the live check\n", encoding="utf-8")
+        stand_in[name] = {**o, "path": str(f)}
+    monkeypatch.setattr(XP, "COPY_ORIGINS", stand_in)
+
+
 @pytest.fixture(autouse=True)
 def no_network(monkeypatch):
     """Fail any attempt to reach a non-loopback address (connect or name resolution)."""
@@ -746,17 +771,26 @@ def test_the_command_line_entry_points(col, tmp_path, capsys):
     assert "REFUSED" in capsys.readouterr().err
 
 
-def test_the_parser_copy_is_verbatim_labelled_and_free_of_network_code():
+def test_the_parser_copy_is_labelled_and_free_of_network_code():
     src = Path(XP.__file__).read_text(encoding="utf-8")
-    for name, o in XP.COPY_ORIGINS.items():
+    for name, o in LIVE_PARSER_ORIGINS.items():
         assert o["path"] in src.replace("\\\\", "\\") and o["sha256_at_copy"] in src and all(f.split(" / ")[0] in src for f in o["functions"])
     tree_ = ast.parse(src)
     imported = {a.name.split(".")[0] for n in ast.walk(tree_) if isinstance(n, ast.Import) for a in n.names}
     imported |= {n.module.split(".")[0] for n in ast.walk(tree_) if isinstance(n, ast.ImportFrom) and n.module}
     assert not imported & {"socket", "requests", "urllib", "http", "httpx", "ssl", "sqlite3", "subprocess"}
-    for fname, o in XP.COPY_ORIGINS.items():          # verbatim: compare with the original when it is present and unchanged since the copy
+
+
+@pytest.mark.live_data
+def test_live_the_parser_copy_is_verbatim_when_the_original_is_unchanged_since_the_copy():
+    """Reads the expansion package's original parser files (read only). Verbatim means every copied function or class has the
+    original's exact source; the comparison is made only when the original still hashes to ``sha256_at_copy``."""
+    src = Path(XP.__file__).read_text(encoding="utf-8")
+    tree_ = ast.parse(src)
+    for fname, o in LIVE_PARSER_ORIGINS.items():
         orig = Path(o["path"])
-        if not orig.is_file() or sha(orig.read_bytes()) != o["sha256_at_copy"]:
+        assert orig.is_file(), f"the original of {fname} is not at {orig}"
+        if sha(orig.read_bytes()) != o["sha256_at_copy"]:
             continue
         otree = ast.parse(orig.read_text(encoding="utf-8"))
         want = {n.name: ast.get_source_segment(orig.read_text(encoding="utf-8"), n) for n in ast.walk(otree)
@@ -765,17 +799,32 @@ def test_the_parser_copy_is_verbatim_labelled_and_free_of_network_code():
         assert want and all(got[k] == v for k, v in want.items())
 
 
-def test_the_fixture_schema_matches_the_real_collector_when_it_is_present(tmp_path):
-    real = REAL_MANIFEST / "data" / "manifest.sqlite"
-    if not real.is_file():
-        pytest.skip("the real collector is not on this machine")
-    with B.snapshot(REAL_MANIFEST) as snap:
-        real_sql = {r[0]: " ".join(r[1].split()) for r in snap.conn.execute("SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL")}
+def test_the_bridge_reads_no_file_outside_the_synthetic_origins(tmp_path):
+    """The default suite's isolation: the origin table the bridge consults points only at the stand-ins under tmp."""
+    for name, o in XP.COPY_ORIGINS.items():
+        assert Path(o["path"]).is_file() and Path(o["path"]).resolve().is_relative_to(tmp_path.parent.resolve()), (name, o["path"])
+        assert o["sha256_at_copy"] == LIVE_PARSER_ORIGINS[name]["sha256_at_copy"]      # hashes and functions are unchanged
+
+
+def _fixture_ddl_sql() -> dict[str, str]:
     mine = sqlite3.connect(":memory:")
     for d in DDL:
         mine.execute(d)
-    mine_sql = {r[0]: " ".join(r[1].split()) for r in mine.execute("SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL")}
-    assert mine_sql == real_sql
+    return {r[0]: " ".join(r[1].split()) for r in mine.execute("SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL")}
+
+
+def test_the_fixture_schema_is_the_pinned_one():
+    """The fixture's CREATE statements are the collector's own, copied. Pinning their hash stops a fixture edit from drifting
+    away from the real schema unnoticed; the live check below compares the real manifest itself."""
+    assert sha(json.dumps(_fixture_ddl_sql(), sort_keys=True).encode("utf-8")) == DDL_SHA256
+
+
+@pytest.mark.live_data
+def test_live_the_fixture_schema_matches_the_real_collector():
+    """Reads the real manifest through the bridge's read-only snapshot (``LIVE_COLLECTOR_ROOT``)."""
+    with B.snapshot(LIVE_COLLECTOR_ROOT) as snap:
+        real_sql = {r[0]: " ".join(r[1].split()) for r in snap.conn.execute("SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL")}
+    assert _fixture_ddl_sql() == real_sql
 
 
 def test_the_socket_guard_really_blocks_outside_connections():
