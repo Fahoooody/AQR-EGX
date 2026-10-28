@@ -1,47 +1,74 @@
 # T-011 — Frontier out-of-sample accounting and disclosure repair (from T-008)
 
-Status: PROPOSED (prepared 2026-10-28 by the T-008 lead as a file only; not started). Owner decisions D-a and D-b
-are needed before the labelling items; R1–R3 can start on the owner's go-ahead.
-Writer: none
-Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-011   Branch: task/T-011   Base: the integration commit current at start
+Status: ACTIVE (repair; started 2026-10-28 on the owner's instruction).
+Writer: Claude Code / Opus 5.5 lead (this file only). Code and tests: a Sonnet implementer subagent (`egx-implementer`),
+sole code writer while it works. Reviewer: a separate Sonnet subagent (`egx-code-reviewer`), read only, author of
+nothing it reviews.
+Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-011   Branch: task/T-011   Base: `79ead87` (task/T-008 tip = `758c878`
+plus T-008's independent tests and records; the same pattern as T-005 from task/T-004). Not integrated: local
+integration of T-011 is NOT authorised by the instruction below and needs a separate owner decision.
 Resources: test-home
-Frontend checks: needed only if an API payload or `web/` changes
+Frontend checks: needed only if an API payload or `web/` changes (none planned: summary keys are added, not renamed;
+the UI renders summary fields generically)
 
 ## Goal
-Repair the confirmed T-008 findings in `src/egxlab/quant/frontier.py` (and the shared `montecarlo.wealth_paths` path
-it calls) without changing any optimisation objective or estimator unless the owner decides so (D-a, D-b). Evidence:
-`outputs\tasks\T-008\conformance\CONFORMANCE_RECORDS.md`, `verification\VERIFIER_LOG.md`, `REVIEW_1.md`; tests at
-T-008 `0d1544d` (`tests/unit/test_quant_frontier_independent.py`).
+Repair the confirmed T-008 findings in `src/egxlab/quant/frontier.py` without changing any optimisation objective or
+estimator, and relabel OAS and HRP per the owner's decisions. Evidence: `outputs\tasks\T-008\conformance\CONFORMANCE_RECORDS.md`,
+`verification\VERIFIER_LOG.md`, `REVIEW_1.md`; tests at T-008 `0d1544d` (`tests/unit/test_quant_frontier_independent.py`).
+
+## Owner decisions
+- 2026-10-28 (owner, chat): "Start T-011 (frontier entry-cost and disclosure repair) under the same workflow. For D-a
+  and D-b take your recommendations: relabel OAS and HRP now."
+  - D-a = (a): relabel `oracle_approximating` as scikit-learn's simplified OAS, which differs from Chen et al. eq. (23);
+    the estimator is NOT changed and T-008's strict xfail on eq. (23) stays as nonconformance evidence.
+  - D-b = (a): relabel HRP as an AQR hierarchical construction in the HRP family (condensed-distance single linkage),
+    not shown to be López de Prado (2016)'s procedure (paper not in the library); the construction is NOT changed and
+    T-008's F-H7 pin stays.
+- Standing: no push; no integration without a separate decision; never weaken a test to manufacture a pass.
 
 ## Findings to repair
 | ID | Severity | Repair (computation, not just a label) | Acceptance |
 | --- | --- | --- | --- |
-| F-H1 | Medium | OOS figures (total return, CAGR, vol, Sharpe, drawdown) measured from the capital before the entry trade, so the entry cost is inside every figure; `rebalance_costs` unchanged. Keep `montecarlo.run` (already correct) untouched; change only the frontier OOS path or add an explicit start value. VERSION bump of every engine whose `oos_*` changes (frontier, covariance, epo — callers to be listed by search). | T-008 `test_H1_oos_total_return_includes_entry_cost` strict xfail passes (only the marker is removed; the assertion stays); the H1 pin is replaced, with the change logged |
-| F-X1 + vol slack | Low | When `target_return` is below the min-variance return (or `target_volatility` above the highest attainable), keep Markowitz's E-V answer and add an explicit diagnosis (`reason` naming the target and the delivered value, plus `delivered_return`/`delivered_volatility`) | the two F-X1 strict xfails pass as written |
-| F-H6 | Low | An unreachable volatility target states the LONG-ONLY floor under the actual bounds (own min-variance solve), not PyPortfolioOpt's unconstrained floor or a bare solver error | `test_H6_target_volatility_infeasible_reason_states_the_long_only_floor` passes |
-| F-X2 | Low | max Sharpe with rf just below the best μ: solve robustly (e.g. rescale the change of variables, or use the closed form when only one asset has a positive excess return) instead of reporting INFEASIBLE | the F-X2 strict xfail passes |
-| H2, H3/M11 | Low (disclosure) | SPEC limitations state: gap rows drop the real price move across the gap and rebalancing counts surviving rows; `oos_sharpe_ann` subtracts no rf and uses √252 (P062's IID rule) | a test that reads `SPEC.limitations` |
+| F-H1 | Medium | OOS figures (total return, CAGR, vol, Sharpe, drawdown) measured from the capital before the entry trade (`initial_value`), so the entry cost is inside every figure; `rebalance_costs` unchanged. Keep `montecarlo.wealth_paths` and `montecarlo.run` untouched; change only the frontier OOS path (e.g. the curve's `start` row = `initial_value`, the capital before trading). Bump VERSION of every engine whose `oos_*` changes: `efficient-frontier/3`; `covariance` (`mp-cleaning/4`) and `epo` (`epo/5`) call `FR.oos` and must be bumped too. | `test_H1_oos_total_return_includes_entry_cost` passes with only its xfail marker removed; `test_H1_pin_default_run_magnitude…` (which pins the old curve start) is replaced by a test of the new base, change logged |
+| F-X1 + vol slack | Low | Keep Markowitz's E-V answer; add an explicit diagnosis: `reason` naming the target and the delivered value, plus `delivered_return` / `delivered_volatility` keys | both F-X1 strict xfails pass as written |
+| F-H6 | Low | An unreachable volatility target states the LONG-ONLY floor under the actual bounds/turnover (own min-variance solve), not PyPortfolioOpt's unconstrained floor or a bare solver error | `test_H6_target_volatility_infeasible_reason_states_the_long_only_floor` passes as written |
+| F-X2 | Low | Max Sharpe with rf just below the best μ solved robustly (e.g. closed form when exactly one asset has a positive excess return, or a rescaled problem) | the F-X2 strict xfail passes as written |
+| H2, H3/M11 | Low | SPEC limitations: gap rows drop the real price move across the gap and rebalancing counts surviving rows; `oos_sharpe_ann` subtracts no rf and uses √252 (Lo 2002's IID rule) | new tests read `SPEC.limitations` |
+| D-a | (label) | OAS relabel in the module docstring, the `covariance` ParamSpec help and a limitation | new test reads the text; the F-M5 eq. (23) xfail stays strict |
+| D-b | (label) | HRP relabel in `hrp_weights`' docstring, the module docstring and a limitation; `SPEC.summary` wording | new test reads the text; the F-H7 pin stays |
 
-## Owner decisions needed (not to be assumed)
-- **D-a (F-M5, Low):** `oracle_approximating` is scikit-learn's simplified OAS, not P015 eq. (23) (1.5–2.2 % per
-  entry). Options: (a) relabel as "scikit-learn OAS (simplified; differs from Chen et al. eq. 23)"; (b) implement
-  eq. (23) as a new estimator version. Recommendation: (a) now; (b) only if the owner wants paper conformance.
-- **D-b (F-H7, Medium labelling):** HRP is labelled "Lopez de Prado 2016" but uses condensed-distance single linkage,
-  and the paper (P018) is not in the library. Options: (a) relabel as an AQR hierarchical construction in the HRP
-  family; (b) approve obtaining P018's full text (SSRN 2708678) so its conformance can be decided. Recommendation: (a)
-  now, (b) if HRP is to be claimed as the published method.
+Not repaired here (and not to be touched): F-M5 (OAS formula), F-H7 (HRP construction), H5 (cost approximation).
 
-## Scope (when started)
-Editable: `src/egxlab/quant/frontier.py`, the OOS start-value path in `src/egxlab/quant/montecarlo.py` only if needed,
-version constants of affected callers, and tests (`tests/unit/test_quant_frontier_independent.py`: xfail markers
-removed only for repaired findings; pins replaced with logged reasons; existing tests updated only where they pin the
-old base). Read only: everything else.
+## Scope
+Editable: `src/egxlab/quant/frontier.py`; the VERSION constants (and version-history docstring lines) of
+`src/egxlab/quant/covariance.py` and `src/egxlab/quant/epo.py` only; tests: `tests/unit/test_quant_frontier_independent.py`
+(xfail markers removed ONLY for the repaired findings, assertions unchanged; old-behaviour pins replaced with logged
+reasons), and existing tests in `test_quant_frontier.py`, `test_quant_covariance*.py`, `test_quant_epo*.py`,
+`test_quant_study*.py`, `test_api_quant.py` only where they pin a version string or the old OOS base — each edit
+logged with its reason. Read only: everything else (`montecarlo.py` included).
 
-## Acceptance (draft)
-- [ ] RED stamp first: the targeted strict xfails, run without their markers, fail on the base.
-- [ ] The repairs make them pass without editing their assertions; all other T-008 tests and the T-008 Acceptance
-      selection pass.
-- [ ] Separate reviewer; versioning recorded; old stored records not rewritten.
+Selection command (Acceptance):
+`powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts\verify.ps1 -Task T-011 -CommandLine "python -m pytest tests/unit/test_quant_frontier_independent.py tests/unit/test_quant_frontier.py tests/unit/test_quant_epo.py tests/unit/test_quant_epo_independent.py tests/unit/test_quant_epo_t005.py tests/unit/test_quant_covariance.py tests/unit/test_quant_study.py tests/unit/test_quant_study_t006.py tests/unit/test_api_quant.py -rxX"`
+
+## Acceptance
+- [ ] RED stamp first: the targeted strict xfails (H1, both F-X1, H6, X2) run without their markers fail on the base.
+- [ ] Repairs make them pass with the assertions unchanged; the F-M5 xfail stays (strict) and the F-H7 pin passes.
+- [ ] Selection PASS on a clean commit; versions bumped; old stored records not rewritten.
+- [ ] Separate review; blocking/high findings resolved.
+
+## Bookkeeping-only paths
+This file.
+
+## Checks (stamps only, newest first; under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-011\runs\`)
+| When (UTC) | Verdict | Tested identity | Command line | Stamp |
+| --- | --- | --- | --- | --- |
+
+## Review
+| Reviewed commit | Reviewer (client / model) | Findings | Disposition |
+| --- | --- | --- | --- |
+
+## Log (newest first)
+- 2026-10-28 lead: task activated on the owner's instruction (D-a, D-b = relabel); worktree created from `79ead87`.
 
 ## Next action
-Owner: approve starting R1–R3 (F-H1, F-X1/vol slack, F-H6, F-X2, disclosures) and decide D-a and D-b.
+Implementer: RED stamp, then the repairs and labels per the table.
