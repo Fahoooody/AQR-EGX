@@ -62,6 +62,9 @@ def test_s_negative_is_degenerate_for_both_forms_and_both_long_only_settings():
         wa, da = EP.epo_weights(S2_MU, EYE04, phi=0.0, omega=0.0, anchored=True, anchor_cash=0.5, long_only=long_only)
         assert wa is None and da["status"] == "DEGENERATE" and da["refusal_rule"] == "non_positive_normalisation"
         assert "gamma" in da["reason"]
+        # the negative scale stays visible under its own name; gamma is not reported for a refused normalisation
+        assert da["gamma"] is None and da["normalisation_scale"] == pytest.approx(-2.5, abs=1e-12)
+        assert d["normalisation_scale"] == pytest.approx(-1.25, abs=1e-12)
 
 
 def test_all_negative_means_are_refused():
@@ -157,6 +160,15 @@ def test_non_finite_tilt_is_undefined():
     assert w is None and d["status"] == "UNDEFINED" and d["refusal_rule"] is None
 
 
+def test_finite_tilt_with_zero_sum_and_overflowing_l1_is_non_positive_normalisation():
+    """Sigma = I, mu = [1.5e308, -1.5e308]: the tilt is finite, s = 1.5e308 - 1.5e308 = 0 exactly (so the scale is not
+    positive: DEGENERATE) although the L1 norm overflows. s, not L1, decides the classification."""
+    with np.errstate(all="ignore"):
+        w, d = _simple([1.5e308, -1.5e308])
+    assert d["tilt_sum"] == 0.0
+    assert w is None and d["status"] == "DEGENERATE" and d["refusal_rule"] == "non_positive_normalisation"
+
+
 def test_finite_tilt_with_overflowing_sum_is_undefined():
     """Sigma = I, mu = [1.5e308, 1.5e308]: the tilt is finite but its sum overflows to inf. Dividing by inf would give
     weights of zero that sum to 0, so this is UNDEFINED, not a normalisation."""
@@ -216,6 +228,7 @@ def test_run_on_the_negative_budget_panel_reports_the_refusal_and_keeps_the_comp
     s = res.summary
     assert s["status"] == "DEGENERATE" and s["refusal_rule"] == "non_positive_normalisation"
     assert s["gross_exposure_limit"] == 10.0 and "gross_exposure" in s and s["gross_exposure"] is None
+    assert s["normalisation_scale"] < 0 and s["normalisation_scale"] == s["tilt_sum"] and s["gamma"] is None
     wt = res.artifacts["weights"]
     assert "epo" not in wt.columns and {"equal_weight", "inverse_volatility"} <= set(wt.columns)
     for k in OOS_EPO_KEYS:
@@ -236,12 +249,12 @@ def test_run_experiment_records_the_refusal_as_succeeded(tmp_path, monkeypatch):
 
 
 def test_an_accepted_run_reports_the_exposure_and_a_null_refusal_rule():
-    res = EP.run(synthetic_panel(seed=5, n_assets=4, n_sessions=500), _p(), 0, CostAssumptions())
+    """Seed 8 (4 assets, 500 sessions, default parameters) has a positive budget (seed 5 does not, see test_quant_epo)."""
+    res = EP.run(synthetic_panel(seed=8, n_assets=4, n_sessions=500), _p(), 0, CostAssumptions())
     s = res.summary
-    if s["status"] == "OPTIMAL":
-        assert s["refusal_rule"] is None and 0.0 < s["gross_exposure"] <= 10.0 and s["gross_exposure_limit"] == 10.0
-    else:                                                                    # a refusal here would still carry its rule
-        assert s["refusal_rule"] in ("non_positive_normalisation", "gross_exposure_limit")
+    assert s["status"] == "OPTIMAL"
+    assert s["refusal_rule"] is None and isinstance(s["gross_exposure"], float) and 0.0 < s["gross_exposure"] <= 10.0
+    assert s["gross_exposure_limit"] == 10.0 and s["normalisation_scale"] == s["tilt_sum"] > 0
 
 
 def test_the_shrinkage_path_rows_show_refused_rows_as_degenerate_not_numbers():
@@ -291,6 +304,7 @@ def test_summary_carries_the_construction_label_and_the_conformance_statement():
     a = EP.run(panel, _p(anchored=True, anchor_cash=0.3, long_only=False, omega=0.2), 0, CostAssumptions()).summary
     assert a["anchored_construction"] == "aqr_anchor_plus_budget_tilt"
     assert "not claimed" in a["published_method_conformance"] and "AQR" in a["published_method_conformance"]
+    assert "CRAN" in a["published_method_conformance"] and "paper text itself was not read" in a["published_method_conformance"]
     b = EP.run(panel, _p(), 0, CostAssumptions()).summary
     assert "anchored_construction" not in b
     assert "simple" in b["published_method_conformance"] and "not claimed" in b["published_method_conformance"]
@@ -304,3 +318,5 @@ def test_the_api_engine_list_shows_the_relabelled_engine(tmp_path):
     assert e["version"] == "epo/3" and "AQR" in e["title"] and "AQR" in e["summary"]
     assert "AQR" in next(p for p in e["params"] if p["name"] == "anchored")["help"]
     assert any("AQR policy" in x for x in e["limitations"])
+    assert any("no EPO weights" in x and "DEGENERATE" in x for x in e["limitations"])
+    assert "prior-plus-tilt" not in EP.__doc__

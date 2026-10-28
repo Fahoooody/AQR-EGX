@@ -311,6 +311,8 @@ def test_S4_negative_budget_optimal_results_must_respect_the_gmv_return_bound():
     """w = Sigma^-1 mu / s with s < 0 has w'mu = mu'Sigma^-1 mu / s <= s/c = mu_gmv (c = 1'Sigma^-1 1), whereas any
     g > 0 solution has w'mu >= mu_gmv."""
     got = _s4_scan()
+    # non-vacuous: all 91 negative-budget cases exist and every one is refused, none reaches the bound check
+    assert got["n_negative_budget"] == 91 and got["n_degenerate"] == 91 and got["n_optimal"] == 0, got
     assert got["n_bound_violations"] == 0, f"S4 bound: {got} (numpy {np.__version__})"
 
 

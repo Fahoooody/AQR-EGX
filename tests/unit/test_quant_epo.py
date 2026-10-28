@@ -172,7 +172,7 @@ def test_the_cap_projection_converges_on_every_feasible_set():
     # the projection; it is asserted to be refused for that reason and replaced, so each cap still sees 200 projections
     rng = np.random.default_rng(11)
     for n, cap in ((6, 0.4), (6, 0.3), (10, 0.2)):
-        kept = 0
+        kept = refused = 0
         while kept < 200:
             A = rng.normal(size=(n, n))
             cov = A @ A.T / n + 1e-4 * np.eye(n)
@@ -180,11 +180,15 @@ def test_the_cap_projection_converges_on_every_feasible_set():
             wts, d = EP.epo_weights(mu, cov, phi=0.0, omega=0.3, long_only=True, max_weight=cap)
             if wts is None and d["refusal_rule"] is not None:
                 assert d["status"] == "DEGENERATE", d["reason"]
+                refused += 1
+                assert refused <= 200, f"n={n} cap={cap}: more than 200 refused draws"      # no endless loop
                 continue
             kept += 1
             assert wts is not None, d["reason"]
             assert wts.sum() == pytest.approx(1.0, abs=1e-10)
             assert wts.min() >= 0.0 and wts.max() <= cap + 1e-12
+        # refusals must stay a minority, so a regression that refuses everything cannot pass
+        assert refused < kept, f"n={n} cap={cap}: {refused} refused draws against {kept} projected"
 
 
 # ---------------------------------------------------------------------------------------------- 6. singular

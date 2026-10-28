@@ -142,12 +142,37 @@ This file and `docs/tasks/T-006-study-upstream-window.md`. Every other change ne
 ## Checks (stamps only, newest first; under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-005\runs\`)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-10-28 00:08 | **PASS, 148 passed, 2 xfailed (A1/A2 strict), 1 warning; clean** | HEAD `3f0df00`, 0 changed paths | seven-file selection (Acceptance) | `runs\20261028T000809455Z_5679f7_3f0df006` |
+| 2026-10-28 00:06 | PASS, 148 passed, 2 xfailed | e6c46b6 + dirty = 3f0df00 content | same | `runs\20261028T000605481Z_aa10b6_e6c46b6d` |
+| 2026-10-28 00:00 | FAIL, 10 failed, 138 passed, 2 xfailed | intermediate | same | `runs\20261028T000037807Z_2d1651_e6c46b6d`: 10 old fixtures whose inputs the new rule legitimately refuses; edits listed in the Log |
+| 2026-10-27 23:57 | **RED as intended: FAIL, 38 failed, 25 passed, 2 xfailed** | e6c46b6 engine (`epo/2`) + new/converted tests | `python -m pytest tests/unit/test_quant_epo_independent.py tests/unit/test_quant_epo_t005.py -rxX` | `runs\20261027T235720248Z_207d2b_e6c46b6d`: missing refusal_rule, OPTIMAL vs DEGENERATE, epo/2, no limit constant, S4 pin, F-7 raise; no collection errors |
 
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
 
 ## Log (newest first)
+- 2026-10-28 00:10 lead: implementer (Sonnet `egx-implementer`) work committed as `3f0df00`.
+  - Files: `epo.py`, `test_quant_epo.py`, `test_quant_epo_independent.py`, `test_quant_epo_t005.py` (new, 24 tests).
+  - Edits to `test_quant_epo.py`, as the implementer reported them (detail in
+    `outputs\tasks\T-005\IMPLEMENTER_LOG.md` and the implementer report):
+    1. `epo/2` becomes `epo/3`.
+    2. The zero-net-tilt test asserts DEGENERATE under either new rule, with the numbers in the reason. The old
+       wording came from the removed `DEGENERATE_TOL`.
+    3. The infeasible-cap test moves from seed 3 to seed 5, plus a premise `tilt_sum > 0`.
+    4. The cap-projection sweep asserts that each refused draw is DEGENERATE, then replaces it, until 200
+       projections per cap are checked.
+    5. The singular covariance at omega 0.01 is now asserted DEGENERATE by gross exposure: 14.1 > 10, computed in
+       numpy first.
+    6. The numerically singular test uses `mu = (mean + .001)*252`, and the noise-mean case is asserted refused.
+    7. The training-rows test moves from seed 5 to seed 8.
+  - Edits to the independent file:
+    - D-e as designed.
+    - Seeds 5/6/7 become 8 in L1/L2/L3: those synthetic panels now have s < 0. Before T-005 they produced inverted
+      portfolios, so earlier tests ran on them.
+    - The weight fetch in `test_S2_default_run_must_not_concentrate` is now conditional; the assertion is unchanged.
+  - A1/A2 assertions are unchanged.
+  - Independent review requested.
 - 2026-10-28 lead: worktree created from `f12fa64`; T-006 opened (bookkeeping); design D-a..D-e recorded. Haiku
   (`egx-scout`) inventory saved as `outputs\tasks\T-005\INVENTORY.md`.
 
