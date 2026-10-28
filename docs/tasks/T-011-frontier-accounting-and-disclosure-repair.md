@@ -1,6 +1,7 @@
 # T-011 — Frontier out-of-sample accounting and disclosure repair (from T-008)
 
-Status: ACTIVE (repair; started 2026-10-28 on the owner's instruction).
+Status: DONE (2026-10-28): repaired and independently reviewed (final check of `c8e907f`: ACCEPT). Not integrated,
+not pushed: local integration needs the owner's decision.
 Writer: Claude Code / Opus 5.5 lead (this file only). Code and tests: a Sonnet implementer subagent (`egx-implementer`),
 sole code writer while it works. Reviewer: a separate Sonnet subagent (`egx-code-reviewer`), read only, author of
 nothing it reviews.
@@ -51,10 +52,10 @@ Selection command (Acceptance):
 `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts\verify.ps1 -Task T-011 -CommandLine "python -m pytest tests/unit/test_quant_frontier_independent.py tests/unit/test_quant_frontier.py tests/unit/test_quant_epo.py tests/unit/test_quant_epo_independent.py tests/unit/test_quant_epo_t005.py tests/unit/test_quant_covariance.py tests/unit/test_quant_study.py tests/unit/test_quant_study_t006.py tests/unit/test_api_quant.py -rxX"`
 
 ## Acceptance
-- [ ] RED stamp first: the targeted strict xfails (H1, both F-X1, H6, X2) run without their markers fail on the base.
-- [ ] Repairs make them pass with the assertions unchanged; the F-M5 xfail stays (strict) and the F-H7 pin passes.
-- [ ] Selection PASS on a clean commit; versions bumped; old stored records not rewritten.
-- [ ] Separate review; blocking/high findings resolved.
+- [x] RED stamp first: the targeted strict xfails (H1, both F-X1, H6, X2) run without their markers fail on the base.
+- [x] Repairs make them pass with the assertions unchanged; the F-M5 xfail stays (strict) and the F-H7 pin passes.
+- [x] Selection PASS on a clean commit; versions bumped; old stored records not rewritten.
+- [x] Separate review; blocking/high findings resolved.
 
 ## Bookkeeping-only paths
 This file.
@@ -62,13 +63,18 @@ This file.
 ## Checks (stamps only, newest first; under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-011\runs\`)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-10-28 13:28 | **PASS, 242 passed, 5 xfailed; final, clean** | HEAD `c8e907f` | Acceptance selection | `runs\20261028T132852310Z_cfc824_c8e907f7` |
+| 2026-10-28 12:57 | PASS, 235 passed, 5 xfailed; clean | HEAD `7c76e84` | Acceptance selection | `runs\20261028T125734512Z_20ef42_7c76e84b` |
+| 2026-10-28 12:37 | **RED as intended: FAIL, 5 failed** (targeted tests, markers removed, base engine) | 4ecc83f + marker removal | targeted tests | `runs\20261028T123748062Z_91728b_4ecc83f0` |
 
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
 | 7c76e84 | Claude Code / separate Sonnet subagent (`egx-code-reviewer`, the T-008 reviewer; author of nothing here), read only; `outputs\tasks\T-011\REVIEW_1.md`, probes `review_probes\` | **ACCEPT WITH CHANGES**, no Blocking/High. F-H1 correct (same point count; rebalance_costs unchanged; covariance/epo version-only). Five targeted tests: markers only. Edits to T-008 tests legitimate, none weakened (two soft spots). `_max_sharpe` = true optimum (SLSQP scan, worst shortfall 2.1e-6). 25 mutants: 21 killed; survivors: max-Sharpe bounds dropped ×2, slack flagged always, solver-status check removed. Medium: max-Sharpe bounds untested in a binding case. Low: H6 floor self-compared; renormalise after clip; `user_limit` mapped to INFEASIBLE and undocumented; exact-target and non-optimal-branch tests missing; H2 curve[0] unasserted. Escalation: first OOS return carries the entry cost | Lead rulings: all items to the implementer (revision 1); non-optimal solver outcomes → existing status UNSUPPORTED with a reason plus a limitation; entry-cost convention accepted and to be stated in a limitation |
+| c8e907f | same reviewer, final check | **ACCEPT.** Mutants t11, t12, t16, t19 killed (t18 now equivalent); binding-bound expectations from own CVXPY with the bound shown active; status monkeypatch non-vacuous; nothing loosened | Closed |
 
 ## Log (newest first)
+- 2026-10-28 13:35 UTC lead: final check ACCEPT; T-011 DONE (repaired, reviewed, not integrated).
 - 2026-10-28 13:05 UTC lead: implementation committed as `7c76e84` (Sonnet `egx-implementer`); RED stamp
   `runs\20261028T123748062Z_91728b_4ecc83f0` (5 failed: the targeted tests with markers removed, base engine); clean
   stamp `runs\20261028T125734512Z_20ef42_7c76e84b` PASS 235 passed, 5 xfailed. Review ACCEPT WITH CHANGES; revision 1
@@ -76,4 +82,4 @@ This file.
 - 2026-10-28 lead: task activated on the owner's instruction (D-a, D-b = relabel); worktree created from `79ead87`.
 
 ## Next action
-Implementer: RED stamp, then the repairs and labels per the table.
+Owner: decide whether to integrate task/T-011 locally (it contains T-008's tests; base `79ead87`).
