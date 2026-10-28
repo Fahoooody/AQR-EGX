@@ -1,6 +1,6 @@
 # T-021 — Default test suite isolated from live market data and collector files (from T-020 / T-007 D-pending)
 
-Status: IN_PROGRESS
+Status: DONE (2026-10-28): repaired and independently reviewed (final check of `c230ed3`: ACCEPT). Not integrated, not pushed.
 Writer: Claude Code / Opus 5.5 lead (this file only), since 2026-10-28 19:00 Cairo. Code and tests: a Sonnet implementer
 subagent (`egx-implementer`), sole code writer in this worktree while it works. Reviewer: a separate Sonnet subagent
 (`egx-code-reviewer`), read only, author of nothing it reviews.
@@ -83,6 +83,11 @@ This file.
 ## Checks (stamps only, newest first; under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-021\runs\`)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-10-28 16:56 | PASS, 22 passed, 3 skipped ("live premise absent": newest whole-market attempt succeeded; no BOND kind in build or home), 210 deselected; read only | `c230ed3`, 0 changed paths | six files `-m live_data --live-data` | `runs61028T165611275Z_786f81_c230ed3d` |
+| 2026-10-28 16:55 | PASS, 18 passed (guard) | `c230ed3`, 0 changed paths | `tests/unit/test_default_suite_isolation.py` | `runs61028T165547560Z_c4b384_c230ed3d` |
+| 2026-10-28 16:54 | **PASS, 210 passed, 25 live_data deselected** (default) | `c230ed3`, 0 changed paths | Acceptance default selection | `runs61028T165453952Z_550649_c230ed3d` |
+| 2026-10-28 16:27 | PASS, 210 passed, 24 deselected (reviewer reproduction) | `0329239`, 0 changed paths | Acceptance default selection | `runs61028T162729946Z_23a213_03292398` |
+| 2026-10-28 16:08-16:19, 16:3x-16:54 | RED as intended: 32 mutants, 32 killed | mutants on `0329239` / `b24885f` / `c230ed3`, never committed | per `MUTATION_LOG.md` | `outputs	asks\T-021\MUTATION_LOG.md` |
 
 ## Observations
 | When | What was observed | By | Artifact |
@@ -91,10 +96,13 @@ This file.
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
+| `0329239` | Claude Code / separate Sonnet subagent (`egx-code-reviewer`, new instance, author of nothing here); `outputs	asks\T-021\REVIEW_1.md` | **ACCEPT WITH CHANGES**, no Blocking/High. Medium: live floors lowered (one tautological); Medium (escalated): live checks weaker than originals; Low: guard is a static literal scan; Low: new guard file outside Editable list; Low: `test_price_candidate_adapter.py` `@v4` tests skip without a frozen external folder; Low: fixtures use real public identifiers | Lead rulings R1 restore original floors, R2 original assertion when the data premise holds else a named skip, R3 guard hardening; new guard file approved; price-candidate and wording to follow-up |
+| `c230ed3` | same reviewer, final check (reused stamps, no reruns) | **ACCEPT.** R1-R3 hold; src unchanged; dropped Mubasher-page test restored identical; added live test justified; FAIL stamp `c959c6` is a planted mutant | Closed |
 
 ## Log (newest first)
+- 2026-10-28 lead: final check ACCEPT of `c230ed3`; T-021 DONE. Open, separate: `test_price_candidate_adapter.py` `@v4` external-folder dependency (follow-up proposal, no ID yet); OAS F-M5 stays open. Full-suite rerun not run (owner: no full-suite run under this instruction).
 - 2026-10-28 19:00 Cairo lead: task opened on the owner's instruction; ID T-021 checked unused (task files, branches,
   worktrees and evidence folders go up to T-020); worktree from `b889ce4`.
 
 ## Next action
-Implementer: produce `INVENTORY.md`, then implement per the design rules.
+Owner: decide whether to integrate `task/T-021` (`c230ed3`) locally; if integrated, run the Acceptance default selection in a detached check worktree, then one full-suite rerun (recommended: it is the only way to show the five T-007 failures are gone and no other test depended on the moved paths). Push only on approval.
