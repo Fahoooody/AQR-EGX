@@ -13,8 +13,12 @@ The behaviour under test, in the words of the endpoints:
 * the whole group is read-only: serving it changes neither the market home nor the collector's state.
 
 The served snapshot here is built by ``egxlab.market.build`` from a small synthetic collector state in the collector's own
-format, so the writer and the reader are checked against each other. One optional check validates every card of the owner's
-real built snapshot against the same contracts, skipped when that home is not on this machine.
+format, so the writer and the reader are checked against each other. Two more default checks validate a wider synthetic home
+(with a bond, an ETF and two histories) and a synthetic Mubasher export against the same contracts; both stay in ``tmp_path``.
+
+Live checks (T-021, ``--live-data`` only, read only): the same two rules asserted against the owner's real built snapshot and
+real Mubasher capture. ``LIVE_MARKET_HOME`` and ``LIVE_MUBASHER_CAPTURE`` are the only external paths this module declares; a
+live check pins no count, ISIN or kind that the owner's data legitimately changes.
 """
 from __future__ import annotations
 
@@ -44,9 +48,9 @@ DAY = "2026-10-25"
 FETCHED = "2026-10-25T17:30:05+00:00"
 
 COMI, ETEL, EGBE, KORA, HRHO = "EGS60121C018", "EGS48031C016", "EGS60182C010", "EGS924O1C014", "EGS69101C011"
-REAL_HOME = Path("C:/Users/mofah/Documents/ChatGPT/AQR/outputs/aqr_market_data_foundation_20261025/market_home")
-REAL_CAPTURE = Path("C:/Users/mofah/Documents/ChatGPT/AQR/outputs/aqr_market_data_foundation_20261025/mubasher/"
-                    "mubasher_capture_20261025T184517Z.json")
+LIVE_MARKET_HOME = Path("C:/Users/mofah/Documents/ChatGPT/AQR/outputs/aqr_market_data_foundation_20261025/market_home")
+LIVE_MUBASHER_CAPTURE = Path("C:/Users/mofah/Documents/ChatGPT/AQR/outputs/aqr_market_data_foundation_20261025/mubasher/"
+                             "mubasher_capture_20261025T184517Z.json")
 
 SNAPSHOT_COLS = ["isin", "reuters", "name", "currShort", "lastTradeDate", "writeTime", "lastPrice", "closePrice",
                  "openPrice", "prevClose", "high", "low", "volume", "value", "trades", "raw_sha256", "fetched_at_utc",
@@ -378,16 +382,140 @@ def test_serving_the_market_group_writes_nothing(market_home, collector, tmp_pat
     assert state() == before
 
 
-# --------------------------------------------------------------------------- the owner's real built snapshot
-@pytest.mark.skipif(not REAL_CAPTURE.is_file(), reason="the owner's Mubasher capture is not on this machine")
-def test_the_real_mubasher_capture_agrees_with_the_reader_and_the_contracts():
-    """Producer/consumer agreement, checked across the two repositories: the export the information service wrote uses only
-    the page kinds and parse states this reader accepts, every page re-hashes to the sha256 it declares, and every record it
-    emits satisfies the card contract. A new parse state in the producer would otherwise turn the whole Mubasher component
-    into an unexplained UNAVAILABLE; a field of a different type would otherwise turn one security's card into a 500."""
+# --------------------------------------------------------------------------- a wider built snapshot and a Mubasher export
+BOND, FUND, EXTRA = "EGS00BOND011", "EGS00ETF0011", "EGS00000A011"
+WIDE_COLS = SNAPSHOT_COLS + ["typeName"]
+
+
+def _history_capture(root: Path, name: str, isin: str, symbol: str, series: tuple) -> None:
+    payload = json.dumps({"data": [{"isinCode": isin, "tradeDate": f"{d}T00:00:00", "closePrice": c, "tradeVolume": v}
+                                   for d, c, v in series]}).encode()
+    sha = _raw(root, payload)
+    _capture(root, name, {"source": "egx", "kind": "backfill", "isin": isin, "symbol": symbol, "raw_sha256": sha,
+                          "fetched_at_utc": FETCHED, "http_status": 200},
+             [{"isin": isin, "symbol": symbol, "currency": "EGP", "date": d, "close": str(c), "volume": str(v),
+               "record_status": "PARSED_RESEARCH_ONLY", "raw_sha256": sha, "fetched_at_utc": FETCHED}
+              for d, c, v in series], HIST_COLS, {"status": "PARSED_RESEARCH_ONLY", "row_count": len(series),
+                                                  "raw_price_basis": "UNKNOWN"})
+
+
+@pytest.fixture(scope="module")
+def wide_home(tmp_path_factory) -> Path:
+    """The real built home's variety in miniature (Arabic name, a bond, a rights instrument, an ETF, a USD label, a missing
+    traded value, two histories): eight securities, synthetic, in the collector's own format and built by the real builder."""
+    root = tmp_path_factory.mktemp("wide") / "data"
+    rows = [_row(COMI, "COMI.CA", "Commercial International Bank-Egypt", "122.03", "1846236", "227167339.33"),
+            _row(ETEL, "ETEL.CA", "Telecom Egypt", "124.06", "3167675", ""),
+            _row(EGBE, "EGBE.CA", "Egyptian Gulf Bank", "5.5", "1000", "5500", ccy="US$"),
+            _row(KORA, "KORA_r1.CA", "Subscription Rights Of KORRA -1", "3.1", "5000", "15500"),
+            _row(HRHO, "HRHO.CA", "EFG Holding", "23.99", "1948801", "46131002.83"),
+            {**_row(BOND, "EGBKRSK01CV", "Bokra Taskeek The First Issuance V.R", "98", "10", "980"), "typeName": "Corporate Bonds"},
+            _row(FUND, "EGX30ETF.CA", "EGX 30 INDEX ETF", "30", "100", "3000"),
+            {**_row(EXTRA, "AAAA.CA", "Banque du Caire \u0627\u0644\u0628\u0646\u0643", "7", "0", "0"), "nameA": "\u0627\u0633\u0645"}]
+    kinds = {"KORA_r1.CA": "RIGHTS", "EGBKRSK01CV": "BOND", "EGX30ETF.CA": "FUND"}
+    payload = json.dumps({"totalCount": len(rows), "data": {"data": rows}}).encode()
+    sha = _raw(root, payload)
+    _capture(root, "20261025T173005042033Z_710",
+             {"source": "egx", "kind": "snapshot", "day_key": DAY, "fetched_at_utc": FETCHED, "origin": "network",
+              "requests": [{"call_id": 1, "url": "https://example.test/market-watch?Page=1", "http_status": 200,
+                            "raw_sha256": sha}]},
+             [{**r, "raw_sha256": sha, "fetched_at_utc": FETCHED, "source_url": "https://example.test/mw",
+               "instrument_kind": kinds.get(r["reuters"], "EQUITY"), "raw_verified": "True"} for r in rows],
+             WIDE_COLS, {"status": "PARSED_RESEARCH_ONLY", "row_count": len(rows)})
+    _history_capture(root, "20261024T173000000000Z_711", COMI, "COMI.CA",
+                     (("2026-10-21", 120.0, 1000), ("2026-10-22", 121.0, 1100), ("2026-10-23", 122.03, 1200)))
+    _history_capture(root, "20261024T173000000000Z_712", HRHO, "HRHO.CA",
+                     (("2026-10-22", 23.5, 900), ("2026-10-23", 23.99, 950)))
+    home = tmp_path_factory.mktemp("widehome") / "market_home"
+    write_snapshot(build(root, now=NOW), home)
+    return home
+
+
+def _check_a_built_home_satisfies_its_contracts_through_the_endpoints(tmp_path, home):
+    """Serves ``home`` and validates every payload the endpoints return — including the list rows, which the view derives
+    rather than copies. Returns (status, listing)."""
+    c = _client(tmp_path, home)
+    status = _get(c, "/api/v1/market/status", A.MarketStatus)
+    assert status.available is True and status.counts.securities > 0
+    listing = _get(c, "/api/v1/market/securities?limit=1000", A.MarketSecurityList)
+    assert listing.total == listing.returned == status.counts.securities
+    assert {r.instrument_type for r in listing.rows} >= {"EQUITY"}
+    for row in listing.rows:
+        assert row.instrument_type and row.isin
+    rights = [r.isin for r in listing.rows if r.instrument_type == "RIGHTS"][:1]
+    for isin in (listing.rows[0].isin, *rights):
+        card = _get(c, f"/api/v1/market/securities/{isin}", A.MarketSecurityCard)
+        assert card.admission["research_admission"] == "NOT_ADMITTED"
+    served = [r for r in listing.rows if r.history_available][:3]
+    assert served, "no security in the snapshot has a history"
+    for row in served:
+        series = _get(c, f"/api/v1/market/securities/{row.isin}/history?n=5", A.MarketHistorySeries)
+        assert 0 < len(series.points) <= 5 and all(p.session for p in series.points)
+    return status, listing
+
+
+def test_the_whole_wide_snapshot_satisfies_its_contracts_through_the_endpoints(wide_home, tmp_path):
+    """The five-security fixture cannot show that the contracts hold across every kind of row (an Arabic name, a bond, a rights
+    instrument, an ETF, nulls, several histories). This serves a wider synthetic home and validates every payload the endpoints
+    return. The owner's real home is the same rule at scale: see the live check below."""
+    status, listing = _check_a_built_home_satisfies_its_contracts_through_the_endpoints(tmp_path, wide_home)
+    assert status.counts.securities == 8                                  # the fixture's own size
+    assert {r.instrument_type for r in listing.rows} >= {"EQUITY", "RIGHTS", "BOND", "FUND"}
+    assert sum(1 for r in listing.rows if r.history_available) == 2
+
+
+@pytest.mark.live_data
+def test_live_the_whole_real_snapshot_satisfies_its_contracts_through_the_endpoints(tmp_path):
+    """Reads ``LIVE_MARKET_HOME`` (read only) through the endpoints and validates every payload against its contract."""
+    _check_a_built_home_satisfies_its_contracts_through_the_endpoints(tmp_path, LIVE_MARKET_HOME)
+
+
+def _mubasher_export(folder: Path) -> Path:
+    """A small ``aqr.mubasher.capture/1`` export in the producer's format (synthetic): a parsed quote, parsed statements, parsed
+    announcements and corporate actions with records, a corporate-action template, a failed quote and a no-data page, each with
+    its retained raw bytes under ``raw/``."""
+    (folder / "raw").mkdir(parents=True, exist_ok=True)
+
+    def page(kind: str, issuer: str, state: str, payload: dict, reason: str | None = None) -> dict:
+        body = f"<html><body>{issuer} {kind} {state}</body></html>".encode()
+        sha = hashlib.sha256(body).hexdigest()
+        (folder / "raw" / f"{sha}.html").write_bytes(body)
+        return {"kind": kind, "issuer": issuer, "url": f"https://example.test/{issuer}/{kind}",
+                "fetched_at_utc": "2026-10-25T18:45:00+00:00", "raw_sha256": sha, "raw_file": f"raw/{sha}.html",
+                "http_status": 200, "parse_state": state, "reason": reason, **payload}
+
+    announcement = {"published_at": "2026-10-20", "published_at_basis": "SOURCE_LABEL", "title": "Board meeting results",
+                    "url": "https://example.test/a1", "source": "MUBASHER", "issuer_hint": "COMI",
+                    "classification": "PROPOSED", "verified": False}
+    action = {"kind": "dividend", "ex_date": "2026-11-01", "record_date": "2026-11-03", "amount": 1.5, "currency": "EGP",
+              "source": "MUBASHER", "state": "PROPOSED"}
+    statements = {"statements": {"currency": None, "periods": [
+        {"label": "Fourth Quarter", "attachments": {},
+         "sections": [{"label": "Balance Sheet", "records": [{"label": "Total Assets", "values": {"2024": 1000.0, "2023": None}}]}]}]}}
+    doc = {"schema": "aqr.mubasher.capture/1", "captured_at_utc": "2026-10-25T18:45:17+00:00",
+           "adapter": "egx_service.adapters.mubasher/1.0.0", "source": {"name": "Mubasher", "admission": "RESEARCH_ONLY"},
+           "pages": [page("quote", "COMI", "PARSED", {"quote": {"last": 122.03, "turnover": 227167339.33, "volume": 1846236,
+                                                               "currency_label": "EGP"}}),
+                     page("statements", "COMI", "PARSED", statements),
+                     page("announcements", "COMI", "PARSED", {"announcements": [announcement],
+                                                              "documents": ["https://example.test/doc1.pdf"]}),
+                     page("corporate_actions", "COMI", "PARSED", {"corporate_actions": [action]}),
+                     page("corporate_actions", "ETEL", "TEMPLATE_ONLY", {}, reason="an unexpanded row template"),
+                     page("quote", "ETEL", "FAILED", {}, reason="the quote request timed out"),
+                     page("announcements", "ETEL", "NO_DATA", {"announcements": []})]}
+    path = folder / "mubasher_capture.json"
+    path.write_text(json.dumps(doc), encoding="utf-8")
+    return path
+
+
+def _check_a_mubasher_capture_agrees_with_the_reader_and_the_contracts(path: Path) -> None:
+    """Producer/consumer agreement: the export the information service wrote uses only the page kinds and parse states this
+    reader accepts, every page re-hashes to the sha256 it declares, and every record it emits satisfies the card contract. A
+    new parse state in the producer would otherwise turn the whole Mubasher component into an unexplained UNAVAILABLE; a field
+    of a different type would otherwise turn one security's card into a 500."""
     from egxlab.market import mubasher as MB
 
-    cap = MB.load_export(REAL_CAPTURE)
+    cap = MB.load_export(path)
     assert cap.schema == MB.SCHEMA and cap.adapter
     assert cap.pages, "the capture has no pages"
     for page in cap.pages:
@@ -405,24 +533,17 @@ def test_the_real_mubasher_capture_agrees_with_the_reader_and_the_contracts():
             A.MarketCorporateAction.model_validate({**rec, "kind": str(rec.get("kind") or "UNKNOWN").upper()})
 
 
-@pytest.mark.skipif(not REAL_HOME.is_dir(), reason="the owner's built market home is not on this machine")
-def test_the_whole_real_snapshot_satisfies_its_contracts_through_the_endpoints(tmp_path):
-    """The synthetic fixture cannot prove the contracts hold on real rows (Arabic names, a bond, a rights instrument, nulls,
-    142 histories). This serves the owner's real built home and validates every payload the endpoints return — including the
-    list rows, which the view derives rather than copies."""
-    c = _client(tmp_path, REAL_HOME)
-    status = _get(c, "/api/v1/market/status", A.MarketStatus)
-    assert status.available is True and status.counts.securities > 200
-    listing = _get(c, "/api/v1/market/securities?limit=1000", A.MarketSecurityList)
-    assert listing.total == listing.returned == status.counts.securities
-    assert {r.instrument_type for r in listing.rows} >= {"EQUITY", "RIGHTS", "BOND"}
-    for row in listing.rows:
-        assert row.instrument_type and row.isin
-    for isin in (listing.rows[0].isin, "EGS924O1C014"):
-        card = _get(c, f"/api/v1/market/securities/{isin}", A.MarketSecurityCard)
-        assert card.admission["research_admission"] == "NOT_ADMITTED"
-    served = [r for r in listing.rows if r.history_available][:3]
-    assert served, "no security in the real snapshot has a history"
-    for row in served:
-        series = _get(c, f"/api/v1/market/securities/{row.isin}/history?n=5", A.MarketHistorySeries)
-        assert 0 < len(series.points) <= 5 and all(p.session for p in series.points)
+def test_a_synthetic_mubasher_capture_agrees_with_the_reader_and_the_contracts(tmp_path):
+    export = _mubasher_export(tmp_path)
+    _check_a_mubasher_capture_agrees_with_the_reader_and_the_contracts(export)
+    from egxlab.market import mubasher as MB
+    cap = MB.load_export(export)
+    # the fixture really exercises every record path the check validates
+    assert len(list(cap.quote_rows())) == 1 and len(list(cap.announcements())) == 1
+    assert sum(len(p.documents("corporate_actions")) for p in cap.by_kind(MB.CORPORATE_ACTIONS)) == 1
+
+
+@pytest.mark.live_data
+def test_live_the_real_mubasher_capture_agrees_with_the_reader_and_the_contracts():
+    """Reads ``LIVE_MUBASHER_CAPTURE`` and its retained pages (read only); the cross-repository producer/consumer check."""
+    _check_a_mubasher_capture_agrees_with_the_reader_and_the_contracts(LIVE_MUBASHER_CAPTURE)
