@@ -299,7 +299,7 @@ def run_study(qhome: QuantHome, preset: QuantPreset, *, demo_store: Any = None, 
                 if port in rec.artifacts:
                     try:
                         produced[port] = _read_artifact(qhome, rec, port)
-                        provenance[port] = upstream_provenance(rec)
+                        provenance[port] = upstream_provenance(rec, produced[port])
                     except (KeyError, ValueError, OSError):
                         pass                          # a missing port is reported, never silently faked
     member_ids = [records[i].get("experiment_id") for i in range(len(ms))]
@@ -315,14 +315,16 @@ def run_study(qhome: QuantHome, preset: QuantPreset, *, demo_store: Any = None, 
     return stored, new
 
 
-def upstream_provenance(rec: Any) -> dict[str, Any]:
+def upstream_provenance(rec: Any, value: Any) -> dict[str, Any]:
     """What a consumer needs to place a producer's output in time: who made it, on which panel, from which rows. The
-    window comes from the producer's own summary (``None`` if the producer does not state one)."""
+    window comes from the producer's own summary (``None`` if the producer does not state one). ``artifact_digest`` binds
+    the record to the exact value handed to the consumer (the workbench's own upstream digest)."""
     s = rec.summary
     return {"experiment_id": rec.experiment_id, "engine": rec.engine, "engine_version": rec.engine_version,
             "panel_digest": (rec.panel or {}).get("digest"),
             "estimation_first_session": s.get("estimation_first_session"),
-            "estimation_last_session": s.get("estimation_last_session"), "n_rows": s.get("n_train_rows")}
+            "estimation_last_session": s.get("estimation_last_session"), "n_rows": s.get("n_train_rows"),
+            "artifact_digest": W._upstream_digest(value)}
 
 
 def _read_artifact(qhome: QuantHome, rec: Any, name: str) -> Any:

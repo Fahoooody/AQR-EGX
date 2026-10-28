@@ -129,7 +129,7 @@ def test_b_pre_repair_leak_with_a_longer_producer_window_is_now_refused_on_both_
 # ----------------------------------------------------------------------- (c) provenance on acceptance
 def test_c_accepted_composition_records_producer_and_window_provenance(tmp_path):
     panel = _panel()
-    _, cov_m, epo_m = _run(tmp_path, "c", 0.5, 0.6)
+    home, cov_m, epo_m = _run(tmp_path, "c", 0.5, 0.6)
     assert epo_m["status"] == "SUCCEEDED", epo_m.get("error")
     s = epo_m["summary"]
     prov = s["upstream_provenance"]["covariance_cleaned"]
@@ -140,6 +140,7 @@ def test_c_accepted_composition_records_producer_and_window_provenance(tmp_path)
     assert prov["panel_digest"] == panel.digest() == epo_m["panel_digest"] == cov_m["panel_digest"]
     assert (prov["estimation_first_session"], prov["estimation_last_session"], prov["n_rows"]) == (first, last, n)
     assert prov["estimation_last_session"] <= epo_last
+    assert prov["artifact_digest"] == W._upstream_digest(home.table(cov_m["experiment_id"], "covariance_cleaned"))
     assert s["upstream_window_verified"] is True
     assert "upstream_window_unknown" not in s
 
@@ -153,7 +154,9 @@ def _covariance_and_provenance(tmp_path):
     prov = {"experiment_id": rec.experiment_id, "engine": "covariance", "engine_version": rec.engine_version,
             "panel_digest": rec.panel["digest"], "estimation_first_session": first,
             "estimation_last_session": last, "n_rows": n}
-    return home, home.table(rec.experiment_id, "covariance_cleaned"), prov
+    cov = home.table(rec.experiment_id, "covariance_cleaned")
+    prov["artifact_digest"] = W._upstream_digest(cov)
+    return home, cov, prov
 
 
 def test_d_a_direct_run_without_provenance_is_refused(tmp_path):
@@ -173,6 +176,18 @@ def test_e_provenance_for_a_different_panel_is_refused(tmp_path):
                               upstream={"covariance_cleaned": cov},
                               upstream_provenance={"covariance_cleaned": {**prov, "panel_digest": "0" * 64}})
     assert bad.status == "REFUSED" and "panel" in bad.error, (bad.status, bad.error)
+
+
+def test_h_provenance_paired_with_a_different_matrix_or_without_a_digest_is_refused(tmp_path):
+    home, cov, prov = _covariance_and_provenance(tmp_path)
+    kw = dict(panel_spec=SPEC, params={"long_only": False})
+    scaled = W.run_experiment(home, "epo", upstream={"covariance_cleaned": cov * 1.01},
+                              upstream_provenance={"covariance_cleaned": prov}, **kw)[0]
+    assert scaled.status == "REFUSED" and "artifact_digest" in scaled.error and "differs" in scaled.error, scaled.error
+    no_digest = {k: v for k, v in prov.items() if k != "artifact_digest"}
+    missing = W.run_experiment(home, "epo", upstream={"covariance_cleaned": cov},
+                               upstream_provenance={"covariance_cleaned": no_digest}, **kw)[0]
+    assert missing.status == "REFUSED" and "no artifact_digest" in missing.error, missing.error
 
 
 def test_e_provenance_with_a_late_or_missing_window_is_refused(tmp_path):

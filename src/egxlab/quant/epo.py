@@ -118,8 +118,11 @@ What is and is not claimed
   the covariance only if the panel digest equals its own and ``estimation_last_session`` is no later than its own last
   training session; a covariance with no provenance, another panel, or a longer window (one that saw this engine's test
   rows) is REFUSED. The accepted provenance is recorded as ``upstream_provenance`` with
-  ``upstream_window_verified: true``. The provenance is read from the producer's stored record by the study; a caller
-  of ``run_experiment`` that supplies it by hand asserts it, and the check cannot detect a false assertion.
+  ``upstream_window_verified: true``. The provenance carries ``artifact_digest``, the workbench digest of the exact
+  matrix handed over; a matrix whose digest differs (or a provenance without one) is REFUSED, so the stated window
+  cannot be paired with another matrix. The provenance is read from the producer's stored record by the study; a
+  caller of ``run_experiment`` that supplies a self-consistent provenance by hand still asserts the window itself,
+  which the check cannot re-derive.
 
 This module is deterministic: it draws no random numbers and ignores ``seed`` (recorded, not used).
 
@@ -152,7 +155,7 @@ from egxlab.quant import covariance as CV
 from egxlab.quant import frontier as FR
 from egxlab.quant.costs import CostAssumptions
 from egxlab.quant.panel import ResearchPanel
-from egxlab.quant.workbench import EngineResult, EngineSpec, MethodRefused, ParamSpec, register
+from egxlab.quant.workbench import EngineResult, EngineSpec, MethodRefused, ParamSpec, _upstream_digest, register
 
 VERSION = "epo/4"
 PPY = 252
@@ -223,7 +226,7 @@ SPEC = EngineSpec(
         "noisy; EPO shrinks that noise, it does not measure it.",
         "An upstream covariance is accepted only with provenance showing the same panel and an estimation window ending "
         "no later than this engine's last training session; the provenance is taken from the producer's stored record "
-        "in a study and is asserted, not re-derived, when supplied by hand.",
+        "in a study and is asserted, not re-derived, when supplied by hand (its artifact digest must match the matrix).",
         "Out-of-sample figures are after modeled fees and ASSUMED spread/slippage on the panel's own data (synthetic, "
         "demo or restricted staged), not investment validation.",
     ),
@@ -552,7 +555,7 @@ def _upstream_covariance(up: dict[str, Any], columns: pd.Index) -> pd.DataFrame:
     return cov
 
 
-def _check_upstream_window(context: dict[str, Any] | None, panel: ResearchPanel,
+def _check_upstream_window(context: dict[str, Any] | None, raw: Any, panel: ResearchPanel,
                            last_training_session: str) -> dict[str, Any]:
     """The provenance of the upstream covariance, or a refusal: the covariance must come from this panel and must have
     been estimated on rows no later than this engine's own last training session (T-004 F-4)."""
@@ -564,6 +567,12 @@ def _check_upstream_window(context: dict[str, Any] | None, panel: ResearchPanel,
         raise MethodRefused("the upstream covariance was estimated on a different panel "
                             f"(digest {str(prov.get('panel_digest'))[:12]}, this run {panel.digest()[:12]}): its rows "
                             "cannot be placed inside this engine's training window")
+    got = _upstream_digest(raw)
+    if prov.get("artifact_digest") != got:
+        raise MethodRefused("the upstream covariance is not bound to its provenance: "
+                            + ("the provenance carries no artifact_digest" if not prov.get("artifact_digest") else
+                               f"artifact_digest {str(prov['artifact_digest'])[:12]} differs from the matrix received "
+                               f"({got[:12]})") + ", so the stated estimation window may describe another matrix")
     last = prov.get("estimation_last_session")
     if not isinstance(last, str) or not last:
         raise MethodRefused("the upstream covariance states no estimation window, so it cannot be shown to lie inside "
@@ -589,7 +598,7 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: CostAss
     mu, cov_sample = FR.estimate(train, fp)              # training-only mean and raw sample covariance
     source = "upstream" if "covariance_cleaned" in up else "own"
     cov = _upstream_covariance(up, mu.index) if source == "upstream" else covariance_from(train, p["mode"])
-    provenance = (_check_upstream_window(context, panel, CV.session_iso(train_all.index[-1]))
+    provenance = (_check_upstream_window(context, up["covariance_cleaned"], panel, CV.session_iso(train_all.index[-1]))
                   if source == "upstream" else None)
     assets = [str(c) for c in mu.index]
     mu_v, cov_v = mu.to_numpy(), cov.to_numpy()

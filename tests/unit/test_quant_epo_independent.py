@@ -503,10 +503,16 @@ def test_L2_upstream_covariance_row_column_permutation_keeps_per_asset_weights()
     perm = [cols[2], cols[0], cols[3], cols[1]]
     params = _p(long_only=False, omega=0.3)
     last = pd.Timestamp(panel.returns().iloc[1:].index[int(449 * 0.6) - 1]).date().isoformat()   # epo's last training row
-    prov = {"covariance_cleaned": {"panel_digest": panel.digest(), "estimation_last_session": last}}
-    a = EP.run(panel, params, 0, CostAssumptions(), {"upstream": {"covariance_cleaned": cov}, "upstream_provenance": prov})
-    b = EP.run(panel, params, 0, CostAssumptions(),
-               {"upstream": {"covariance_cleaned": cov.loc[perm, perm]}, "upstream_provenance": prov})
+    from egxlab.quant.workbench import _upstream_digest
+
+    def prov(m):      # each matrix carries the digest of itself, so the permuted one is still bound and ordering is tested
+        return {"covariance_cleaned": {"panel_digest": panel.digest(), "estimation_last_session": last,
+                                       "artifact_digest": _upstream_digest(m)}}
+    permuted = cov.loc[perm, perm]
+    a = EP.run(panel, params, 0, CostAssumptions(), {"upstream": {"covariance_cleaned": cov},
+                                                     "upstream_provenance": prov(cov)})
+    b = EP.run(panel, params, 0, CostAssumptions(), {"upstream": {"covariance_cleaned": permuted},
+                                                     "upstream_provenance": prov(permuted)})
     assert a.summary["covariance_source"] == b.summary["covariance_source"] == "upstream"
     wa, wb = _risky(a), _risky(b)
     assert np.abs(wa.to_numpy() - wb.reindex(wa.index).to_numpy()).max() <= 1e-12

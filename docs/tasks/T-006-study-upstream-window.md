@@ -87,12 +87,35 @@ This file and `docs/tasks/T-005-epo-repair.md` (integration log only). Every oth
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-10-28 00:39 | **PASS, 159 passed, 2 xfailed (A1/A2), 1 warning; clean** | HEAD `263ee08`, 0 changed paths | eight-file selection (Scope) | `runs\20261028T003927392Z_056aef_263ee083` |
+| 2026-10-28 00:37 | PASS, 159 passed, 2 xfailed | 3800fa0 + dirty = 263ee08 content | same | `runs\20261028T003728132Z_94772c_3800fa09` |
+| 2026-10-28 00:35 | FAIL, 3 failed | intermediate | same | `runs\20261028T003533318Z_b75183_3800fa09`: a test indexing bug and an API version pin; tests fixed |
+| 2026-10-28 00:33 | **RED as intended: FAIL, 10 failed, 0 passed** | 3800fa0 engine + new tests | `python -m pytest tests/unit/test_quant_study_t006.py -rxX` | `runs\20261028T003300294Z_31442a_3800fa09`: epo SUCCEEDED instead of REFUSED; missing provenance/estimation keys; TypeError on the new keyword (e, g). Pre-repair leak measured here: perturbing only rows after epo's training window changed epo weights by max abs 0.2496 |
+| 2026-10-28 00:31 | FAIL, 10 failed (invalid perturbation) | same | same | `runs\20261028T003156153Z_5413f7_3800fa09`: the test's perturbation started one row early (touched a training row); test corrected; its 0.2936 figure is void |
 
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
 
 ## Log (newest first)
+- 2026-10-28 00:40 UTC lead: implementer work (Sonnet `egx-implementer`) committed as `263ee08`.
+  - What changed:
+    - `covariance` (`mp-cleaning/3`) states `estimation_first_session`/`estimation_last_session`.
+    - `run_experiment` gains an optional per-port `upstream_provenance`. It is part of the experiment identity only
+      when given, so old ids are unchanged.
+    - `study.run_study` builds the provenance from the producer's stored record.
+    - `epo` (`epo/4`) refuses an upstream covariance unless the provenance proves the same panel digest and an
+      estimation end at or before its last training session. Accepted runs record `upstream_provenance` and
+      `upstream_window_verified: true`; `upstream_window_unknown` is removed.
+  - Existing-test edits (reasons in `outputs\tasks\T-006\IMPLEMENTER_LOG.md`):
+    - the covariance and epo version pins;
+    - the epo composition test now supplies valid provenance and asserts `upstream_window_verified`;
+    - independent L2 supplies provenance, so it still tests asset ordering only;
+    - independent L3 changes from pinning "SUCCEEDED with leak" to asserting REFUSED, with no `oos_*` and 449-row
+      producer evidence;
+    - `test_quant_epo_t005.py` version pins only: outside the listed scope, accepted by the lead as forced by the
+      required bump.
+  - Independent review requested.
 - 2026-10-28 02:30 lead: worktree created from the integrated `33ec10d`; investigation recorded; repair design fixed.
 - 2026-10-28 lead (Opus 5.5): task opened in `task/T-005` as bookkeeping; repair not started.
 

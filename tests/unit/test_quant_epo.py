@@ -12,7 +12,7 @@ from egxlab.quant import epo as EP
 from egxlab.quant.costs import CostAssumptions
 from egxlab.quant.experiments import QuantHome
 from egxlab.quant.panel import synthetic_panel
-from egxlab.quant.workbench import ENGINES, load_engines, run_experiment, validate_params
+from egxlab.quant.workbench import _upstream_digest, ENGINES, load_engines, run_experiment, validate_params
 
 MU = np.array([0.10, 0.20, 0.15])
 COV = np.array([[0.040, 0.006, 0.004],
@@ -274,7 +274,8 @@ def test_the_upstream_covariance_port_changes_the_source_and_the_experiment_id(t
     last_train = pd.Timestamp(panel.returns().iloc[1:].index[n_train_rows - 1]).date().isoformat()
     prov = {"covariance_cleaned": {"experiment_id": "producer", "engine": "covariance", "engine_version": "v",
                                    "panel_digest": panel.digest(), "estimation_first_session": last_train,
-                                   "estimation_last_session": last_train, "n_rows": 1}}
+                                   "estimation_last_session": last_train, "n_rows": 1,
+                                   "artifact_digest": _upstream_digest(upstream)}}
     fed, new_fed = run_experiment(q, "epo", panel_spec=ps, params=params,
                                   upstream={"covariance_cleaned": upstream}, upstream_provenance=prov)
     assert new_fed and fed.status == "SUCCEEDED", fed.error
