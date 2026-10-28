@@ -281,6 +281,25 @@ def test_live_a_failed_component_does_not_hide_a_component_that_succeeded(live_b
         pytest.skip("live premise absent: " + "; ".join(absent))
 
 
+def test_a_failed_mubasher_page_does_not_hide_the_pages_that_parsed(recovered_build):
+    """One Mubasher quote page FAILED and one corporate-action page is a template: the component is PARTIAL, the pages that
+    parsed still contribute, and each gap is named with its own state and reason."""
+    _check_a_failed_mubasher_page_does_not_hide_the_pages_that_parsed(recovered_build)
+
+
+def _check_a_failed_mubasher_page_does_not_hide_the_pages_that_parsed(build):
+    mub = next(c for c in build["collection"] if c["component"] == "mubasher")
+    assert mub["coverage"]["advertised"] == 5 and mub["coverage"]["returned"] == 3
+    assert mub["coverage"]["rejected_reasons"] == {"FAILED": 1, "TEMPLATE_ONLY": 1}
+    codes = {e["code"] for e in mub["errors"]}
+    assert codes == {"FAILED", "TEMPLATE_ONLY"}
+    assert any("timed out" in e["text"] for e in mub["errors"])
+    cards = {c["isin"]: c for c in build["securities"]}
+    assert cards[ETEL_ISIN]["financials"]                          # ETEL's statements parsed, its quote did not
+    assert cards[COMI_ISIN]["financials"] and cards[COMI_ISIN]["sources"]
+
+
+
 # --------------------------------------------------------------------------- 2. missing stays missing
 def test_a_missing_traded_value_is_null_and_a_reported_zero_is_zero(tiny_collector):
     """The two cases the schema exists to separate: a value the source did not report is None with kind UNKNOWN, and a value
