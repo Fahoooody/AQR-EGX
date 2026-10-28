@@ -66,8 +66,13 @@ This file.
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
+| 7c76e84 | Claude Code / separate Sonnet subagent (`egx-code-reviewer`, the T-008 reviewer; author of nothing here), read only; `outputs\tasks\T-011\REVIEW_1.md`, probes `review_probes\` | **ACCEPT WITH CHANGES**, no Blocking/High. F-H1 correct (same point count; rebalance_costs unchanged; covariance/epo version-only). Five targeted tests: markers only. Edits to T-008 tests legitimate, none weakened (two soft spots). `_max_sharpe` = true optimum (SLSQP scan, worst shortfall 2.1e-6). 25 mutants: 21 killed; survivors: max-Sharpe bounds dropped ×2, slack flagged always, solver-status check removed. Medium: max-Sharpe bounds untested in a binding case. Low: H6 floor self-compared; renormalise after clip; `user_limit` mapped to INFEASIBLE and undocumented; exact-target and non-optimal-branch tests missing; H2 curve[0] unasserted. Escalation: first OOS return carries the entry cost | Lead rulings: all items to the implementer (revision 1); non-optimal solver outcomes → existing status UNSUPPORTED with a reason plus a limitation; entry-cost convention accepted and to be stated in a limitation |
 
 ## Log (newest first)
+- 2026-10-28 13:05 UTC lead: implementation committed as `7c76e84` (Sonnet `egx-implementer`); RED stamp
+  `runs\20261028T123748062Z_91728b_4ecc83f0` (5 failed: the targeted tests with markers removed, base engine); clean
+  stamp `runs\20261028T125734512Z_20ef42_7c76e84b` PASS 235 passed, 5 xfailed. Review ACCEPT WITH CHANGES; revision 1
+  requested.
 - 2026-10-28 lead: task activated on the owner's instruction (D-a, D-b = relabel); worktree created from `79ead87`.
 
 ## Next action

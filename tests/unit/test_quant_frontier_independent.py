@@ -419,7 +419,9 @@ def test_H6_infeasible_target_volatility_no_longer_quotes_the_unconstrained_floo
         assert d["attainable_volatility_min"] == pytest.approx(floor_long_only, abs=1e-5)
     # the long-only floor is also honoured under a cap: the reason uses the capped floor, not the uncapped one
     capped = FR.optimise(MU4, cov, DUMMY_TRAIN, _p(objective="target_volatility", target_volatility=0.14, max_weight=0.4))[1]
-    assert capped["attainable_volatility_min"] > floor_long_only and f"{capped['attainable_volatility_min']:.4f}" in capped["reason"]
+    _, capped_var = _cvx(cov, ub=0.4)                                   # own CVXPY floor under the same cap (review F3b)
+    assert capped["attainable_volatility_min"] == pytest.approx(math.sqrt(capped_var), abs=1e-5)
+    assert capped["attainable_volatility_min"] > floor_long_only and f"{math.sqrt(capped_var):.4f}" in capped["reason"]
 
 
 # ----- target return below the minimum-variance return (inequality in PyPortfolioOpt's efficient_return)
@@ -933,7 +935,8 @@ def test_H2_pin_one_missing_close_excludes_two_rows_and_loses_the_assets_price_m
     h_used = len(R) - n_train - 2
     assert len(curve) == h_used + 1
     # surviving-row buy and hold: A is flat on every surviving row, B grows 0.001 per surviving row
-    got_gross = curve[-1] / (curve[0] - 4.0)       # T-011: curve[0] is the capital before the entry fee (EGP 2 x 2 assets)
+    assert curve[0] == 1_000_000.0                 # review F2: the start is the capital before the entry fee
+    got_gross = curve[-1] / (curve[0] - 4.0)      # T-011: curve[0] is the capital before the entry fee (EGP 2 x 2 assets)
     surv_gross = 0.5 * 1.0 + 0.5 * 1.001 ** h_used
     assert got_gross == pytest.approx(surv_gross, rel=1e-12)
     # the same book with the gap move applied (A: +10% over the two sessions; B: all 32 sessions)
@@ -957,6 +960,7 @@ def test_H2_no_gap_panel_applies_every_session_and_counts_zero_exclusions():
     assert res.summary["test_rows_excluded_gap_or_mask"] == 0
     curve = res.artifacts["oos_wealth"]["equal_weight"].to_numpy()
     full_gross = 0.5 * 1.10 + 0.5 * 1.001 ** (len(R) - n_train)
+    assert curve[0] == 1_000_000.0                 # review F2
     assert curve[-1] / (curve[0] - 4.0) == pytest.approx(full_gross, rel=1e-12)   # T-011: net of the EGP 4 entry fee
 
 
@@ -1227,3 +1231,76 @@ def test_T011_run_summary_carries_the_slack_diagnosis():
     s = FR.run(panel, _p(objective="target_return", target_return=t), 0, CostAssumptions()).summary
     assert s["status"] == "OPTIMAL" and f"target return {t}" in s["reason"]
     assert s["delivered_return"] == pytest.approx(mv["risky_expected_return_ann"], abs=1e-6) and s["delivered_volatility"] > 0
+
+
+# ======================================================================== T-011 revision 1 (review of 7c76e84)
+def _own_max_sharpe(rf, lb, ub):
+    y, k = cp.Variable(4), cp.Variable()
+    pr = cp.Problem(cp.Minimize(cp.quad_form(y, cp.psd_wrap(COV4.to_numpy()))),
+                    [(MU4.to_numpy() - rf) @ y == 1, cp.sum(y) == k, k >= 0, y >= lb * k, y <= ub * k])
+    pr.solve(solver=cp.CLARABEL, **TIGHT)
+    return y.value / k.value
+
+
+@pytest.mark.parametrize("lb,ub,binding", [(0.0, 0.35, lambda w: w.max()), (0.2, 1.0, lambda w: w.min())])
+def test_R1_max_sharpe_with_a_binding_cap_or_floor_matches_own_cvxpy(lb, ub, binding):
+    """Review F3a (kills `z <= max_weight*k` and `z >= min_weight*k` removed): the bound must bind, and the engine must
+    match an independent change-of-variables solve and have the higher Sharpe than the unconstrained optimum's clip."""
+    rf = 0.02
+    ref = _own_max_sharpe(rf, lb, ub)
+    assert binding(ref) == pytest.approx(ub if ub < 1 else lb, abs=1e-6)             # the bound is active in the reference
+    w, d = FR.optimise(MU4, COV4, DUMMY_TRAIN, _p(objective="max_sharpe", risk_free_rate=rf, min_weight=lb, max_weight=ub))
+    assert d["status"] == "OPTIMAL"
+    assert w.to_numpy() == pytest.approx(ref, abs=1e-6)
+    assert float(w.sum()) == pytest.approx(1.0, abs=1e-9)
+    assert w.min() >= lb - 1e-7 and w.max() <= ub + 1e-7
+
+    def sharpe(x):
+        return (float(x @ MU4.to_numpy()) - rf) / math.sqrt(float(x @ COV4.to_numpy() @ x))
+    assert sharpe(w.to_numpy()) == pytest.approx(sharpe(ref), rel=1e-6)
+
+
+def test_R1_max_sharpe_weights_sum_to_one_within_1e9_near_the_boundary_rf():
+    for rf in (0.147, 0.149, 0.1499):
+        w, d = FR.optimise(MU4, COV4, DUMMY_TRAIN, _p(objective="max_sharpe", risk_free_rate=rf))
+        assert d["status"] == "OPTIMAL" and float(w.sum()) == pytest.approx(1.0, abs=1e-9), rf
+
+
+def _force_quadratic_status(monkeypatch, status):
+    """Make the max-Sharpe (quadratic-objective) CVXPY solve report ``status``; the LP range solves stay real."""
+    real = cp.Problem.solve
+
+    def fake_solve(self, *a, **k):
+        out = real(self, *a, **k)
+        if not self.objective.args[0].is_affine():
+            self._status = status
+        return out
+    monkeypatch.setattr(cp.Problem, "solve", fake_solve)
+
+
+def test_R1_a_non_optimal_non_infeasible_solver_status_is_unsupported_not_infeasible(monkeypatch):
+    """Review F4b (kills the solver-status check removed): a status such as user_limit is neither a solution nor proof
+    of infeasibility; it is reported UNSUPPORTED, naming the status and the risk-free rate."""
+    _force_quadratic_status(monkeypatch, "user_limit")
+    w, d = FR.optimise(MU4, COV4, DUMMY_TRAIN, _p(objective="max_sharpe", risk_free_rate=0.149))
+    assert w is None and d["status"] == "UNSUPPORTED"
+    assert "user_limit" in d["reason"] and "0.149" in d["reason"] and "1e-5" in d["reason"]
+    assert any("within about 1e-5 of the best expected return" in s for s in FR.SPEC.limitations)
+
+
+def test_R1_a_solver_infeasible_status_stays_infeasible(monkeypatch):
+    _force_quadratic_status(monkeypatch, "infeasible")
+    w, d = FR.optimise(MU4, COV4, DUMMY_TRAIN, _p(objective="max_sharpe", risk_free_rate=0.02))
+    assert w is None and d["status"] == "INFEASIBLE"
+
+
+def test_R1_exactly_met_targets_carry_no_slack_reason_or_delivered_keys():
+    """Review F4b (kills slack flagged on every target): a target inside the efficient range is met, so no diagnosis."""
+    for p in (_p(objective="target_return", target_return=0.12), _p(objective="target_volatility", target_volatility=0.20)):
+        w, d = FR.optimise(MU4, COV4, DUMMY_TRAIN, p)
+        assert d["status"] == "OPTIMAL" and d.get("reason") is None
+        assert "delivered_return" not in d and "delivered_volatility" not in d
+
+
+def test_R1_entry_cost_convention_is_a_limitation():
+    assert any("first out-of-sample return is the first session's return net of the entry cost" in s for s in FR.SPEC.limitations)

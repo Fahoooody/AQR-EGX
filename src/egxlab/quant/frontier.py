@@ -97,6 +97,10 @@ SPEC = EngineSpec(
         "(2010) eq. (23) by about 1 to 2 percent; the estimator is labelled, not changed.",
         "objective=hrp is an AQR hierarchical construction in the HRP family (condensed-distance single linkage), not "
         "shown to be Lopez de Prado (2016)'s procedure; the paper is not in the library.",
+        "Maximum Sharpe with a risk-free rate within about 1e-5 of the best expected return may not be solved: the "
+        "solver's non-optimal outcome is reported as UNSUPPORTED with its status, not as an infeasible problem.",
+        "The first out-of-sample return is the first session's return net of the entry cost (curves start at "
+        "initial_value, the capital before the entry trade).",
         "A target return below the minimum-variance return, or a target volatility above the maximum-return portfolio's, "
         "returns the E-V efficient portfolio (minimum variance for the return OR MORE, maximum return for the "
         "volatility OR LESS) with a reason and delivered_return / delivered_volatility.",
@@ -282,9 +286,15 @@ def _max_sharpe(mu: pd.Series, cov: pd.DataFrame, p: dict[str, Any], diag: dict)
     pr = cp.Problem(cp.Minimize(cp.quad_form(z, cp.psd_wrap(cov.to_numpy()))),
                     [cp.sum(z) == k, (a / a.max()) @ z == 1, z >= p["min_weight"] * k, z <= p["max_weight"] * k])
     pr.solve()
-    if pr.status not in ("optimal", "optimal_inaccurate") or z.value is None or not k.value:
+    if pr.status in ("infeasible", "infeasible_inaccurate"):
         return None, {**diag, "status": "INFEASIBLE", "reason": f"maximum Sharpe solver status {pr.status}"}
-    return pd.Series(z.value / k.value, index=mu.index, dtype=float).clip(lower=0), {**diag, "status": "OPTIMAL"}
+    if pr.status not in ("optimal", "optimal_inaccurate") or z.value is None or not k.value:
+        return None, {**diag, "status": "UNSUPPORTED",
+                      "reason": f"maximum Sharpe solver status {pr.status} at risk-free rate {p['risk_free_rate']}: not "
+                                f"solved, and not shown infeasible (a rate within about 1e-5 of the best expected return "
+                                f"may not be solved)"}
+    w = pd.Series(z.value / k.value, index=mu.index, dtype=float).clip(lower=0)
+    return w / w.sum(), {**diag, "status": "OPTIMAL"}
 
 
 def frontier(mu: pd.Series, cov: pd.DataFrame, p: dict[str, Any], rf: float) -> pd.DataFrame:
