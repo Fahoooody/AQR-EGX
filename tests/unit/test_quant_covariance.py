@@ -298,7 +298,7 @@ def test_the_allocation_diagnostics_separate_the_cash_sleeve():
 def test_the_engine_is_registered_and_reports_its_contract():
     load_engines()
     spec, fn = ENGINES["covariance"]
-    assert spec.version == "mp-cleaning/3" and spec.family == "portfolio" and fn is CV.run
+    assert spec.version == "mp-cleaning/4" and spec.family == "portfolio" and fn is CV.run
     assert spec.produces == ("covariance_cleaned",)
     assert spec.comparable == ("oos_total_return", "oos_vol_ann", "oos_sharpe_ann", "oos_max_drawdown")
     assert spec.uses_costs is True and spec.min_assets == 2

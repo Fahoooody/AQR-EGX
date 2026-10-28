@@ -12,6 +12,8 @@ proposed removing them.
 
 Version history
 ---------------
+* ``mp-cleaning/4`` (T-011): the out-of-sample figures are measured from the capital before the entry trade (frontier
+  ``efficient-frontier/3``), so the entry cost is inside every ``oos_*`` figure. Cleaning arithmetic is unchanged.
 * ``mp-cleaning/3`` (T-006): the summary states the estimation window (``estimation_first_session``,
   ``estimation_last_session``; the row count is ``n_train_rows``) so a study can show that the published
   ``covariance_cleaned`` lies inside a consuming method's training window. Numbers are unchanged.
@@ -95,7 +97,7 @@ from egxlab.quant.costs import CostAssumptions
 from egxlab.quant.panel import ResearchPanel
 from egxlab.quant.workbench import EngineResult, EngineSpec, MethodRefused, ParamSpec, register
 
-VERSION = "mp-cleaning/3"
+VERSION = "mp-cleaning/4"
 PPY = 252
 MODES = ("mp_cleaned", "sample", "ledoit_wolf")
 

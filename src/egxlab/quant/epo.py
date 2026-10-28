@@ -3,6 +3,8 @@ anchored form is an AQR-lab anchor-plus-budget-tilt construction, not the Peders
 
 Version history
 ---------------
+* ``epo/5`` (T-011): the out-of-sample figures are measured from the capital before the entry trade (frontier
+  ``efficient-frontier/3``), so the entry cost is inside every ``oos_*`` figure. EPO arithmetic is unchanged.
 * ``epo/4`` (T-006): an upstream ``covariance_cleaned`` is used only when its provenance proves it was estimated on the
   same panel and no later than this engine's own last training session; otherwise the run is REFUSED. Accepted runs
   record ``upstream_provenance`` and ``upstream_window_verified: true``; ``upstream_window_unknown`` is gone (T-004 F-4).
@@ -157,7 +159,7 @@ from egxlab.quant.costs import CostAssumptions
 from egxlab.quant.panel import ResearchPanel
 from egxlab.quant.workbench import EngineResult, EngineSpec, MethodRefused, ParamSpec, _upstream_digest, register
 
-VERSION = "epo/4"
+VERSION = "epo/5"
 PPY = 252
 ANCHORS = ("equal_weight", "inverse_volatility")
 MODES = ("sample", "ledoit_wolf", "marchenko_pastur")

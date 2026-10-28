@@ -18,6 +18,22 @@
 * **Out of sample:** the chosen weights and three baselines (equal weight, inverse volatility, sample minimum variance)
   are held over the remaining sessions with periodic rebalancing, paying the modeled fee per traded asset and the
   assumed spread/slippage (``montecarlo.wealth_paths``). Test rows with a gap or mask are excluded and counted.
+  Every ``oos_*`` figure is measured from ``initial_value``, the capital BEFORE the entry trade, so the cost of buying
+  the first allocation is inside total return, CAGR, volatility, Sharpe and drawdown (``efficient-frontier/3``).
+
+Labels (T-011, owner decisions D-a and D-b; the estimators are unchanged)
+* ``oracle_approximating`` is scikit-learn's simplified OAS shrinkage (via PyPortfolioOpt). It differs from Chen et al.
+  (2010) eq. (23) by about 1 to 2 percent; the API value stays ``oracle_approximating``.
+* ``hrp`` is an AQR hierarchical construction in the HRP family (condensed-distance single linkage, quasi-diagonal
+  order, recursive bisection). It is not shown to be Lopez de Prado (2016)'s procedure (the paper is not in the library);
+  the API value stays ``hrp``.
+
+Version history
+* ``efficient-frontier/3`` (T-011): OOS figures measured from ``initial_value`` (entry cost included); a target return
+  or volatility that is slack under the E-V rule keeps its answer but is diagnosed (``reason``, ``delivered_return``,
+  ``delivered_volatility``); an unreachable volatility target states the long-only floor; maximum Sharpe is solved on a
+  rescaled problem so a risk-free rate just below the best expected return is feasible.
+* ``efficient-frontier/2``: earlier behaviour.
 """
 from __future__ import annotations
 
@@ -33,22 +49,26 @@ from egxlab.quant.montecarlo import wealth_paths
 from egxlab.quant.panel import ResearchPanel
 from egxlab.quant.workbench import EngineResult, EngineSpec, MethodRefused, ParamSpec, register
 
-VERSION = "efficient-frontier/2"
+VERSION = "efficient-frontier/3"
 PPY = 252
 
 SPEC = EngineSpec(
     name="frontier", version=VERSION, title="Efficient frontier portfolio optimizer",
     summary=("Training-only mean/covariance (with shrinkage), minimum variance, target return, maximum Sharpe where "
-             "valid, target volatility and HRP under long-only, concentration, cash and turnover constraints; frontier "
-             "and out-of-sample comparison with baselines after costs."),
+             "valid, target volatility and an AQR hierarchical construction in the HRP family (not shown to be Lopez "
+             "de Prado 2016) under long-only, concentration, cash and turnover constraints; frontier and "
+             "out-of-sample comparison with baselines after costs."),
     panel_kinds=("synthetic", "demo", "staged"),
     params=(
         ParamSpec("train_fraction", "float", 0.6, "share of sessions used for estimation", 0.2, 0.9),
         ParamSpec("expected_returns", "choice", "mean", "expected-return estimator", choices=("mean", "ema")),
         ParamSpec("ema_span", "int", 120, "EMA span in sessions", 5, 2000),
-        ParamSpec("covariance", "choice", "ledoit_wolf", "covariance estimator",
+        ParamSpec("covariance", "choice", "ledoit_wolf",
+                  "covariance estimator (oracle_approximating = scikit-learn's simplified OAS, not Chen et al. eq. 23)",
                   choices=("sample", "ledoit_wolf", "oracle_approximating")),
-        ParamSpec("objective", "choice", "min_variance", "optimisation objective",
+        ParamSpec("objective", "choice", "min_variance",
+                  "optimisation objective (hrp = AQR hierarchical construction in the HRP family, not shown to be "
+                  "Lopez de Prado 2016)",
                   choices=("min_variance", "target_return", "max_sharpe", "target_volatility", "hrp")),
         ParamSpec("target_return", "float", 0.10, "target annual return (target_return)", -1.0, 5.0),
         ParamSpec("target_volatility", "float", 0.20, "target annual volatility (target_volatility)", 0.001, 5.0),
@@ -68,6 +88,18 @@ SPEC = EngineSpec(
         "Long only: the lab has no shorting or leverage. Out-of-sample figures are after modeled fees and ASSUMED "
         "spread/slippage, on the panel's data (synthetic, demo or restricted staged), not investment validation.",
         "Rows with a gap or withheld return are dropped from estimation and excluded from out-of-sample wealth.",
+        "A missing close costs TWO excluded test rows (the gap return and the next), the held assets' price move across "
+        "the gap and the other assets' returns on those rows are dropped from wealth, and rebalancing counts surviving "
+        "rows, not sessions.",
+        "oos_sharpe_ann subtracts no risk-free rate and annualises with sqrt(252) (Lo 2002's IID rule), which overstates "
+        "an annual Sharpe under positive serial correlation; risky_/total_ Sharpe do subtract the risk-free rate.",
+        "covariance=oracle_approximating is scikit-learn's simplified OAS shrinkage, which differs from Chen et al. "
+        "(2010) eq. (23) by about 1 to 2 percent; the estimator is labelled, not changed.",
+        "objective=hrp is an AQR hierarchical construction in the HRP family (condensed-distance single linkage), not "
+        "shown to be Lopez de Prado (2016)'s procedure; the paper is not in the library.",
+        "A target return below the minimum-variance return, or a target volatility above the maximum-return portfolio's, "
+        "returns the E-V efficient portfolio (minimum variance for the return OR MORE, maximum return for the "
+        "volatility OR LESS) with a reason and delivered_return / delivered_volatility.",
         "risky_* and total_* figures describe the chosen weights on the TRAINING mean and covariance (plus the assumed "
         "cash rate): they are in-sample descriptions, not performance. Only the oos_* figures are out of sample.",
     ),
@@ -130,9 +162,10 @@ def attainable_return_range(mu: pd.Series, p: dict[str, Any], w0: np.ndarray) ->
 
 
 def hrp_weights(train: pd.DataFrame, cov_df: pd.DataFrame | None = None) -> pd.Series:
-    """Hierarchical risk parity (Lopez de Prado 2016) with public SciPy only: single-linkage clustering of the
-    correlation distance sqrt((1 - rho) / 2), quasi-diagonal order, recursive bisection by inverse-variance cluster
-    variance. (PyPortfolioOpt 1.6.0's HRPOpt calls a private SciPy constant that SciPy 1.18 removed.)"""
+    """An AQR hierarchical construction in the HRP family (not shown to be Lopez de Prado 2016's procedure; the paper is
+    not in the library), with public SciPy only: single-linkage clustering of the condensed correlation distance
+    sqrt((1 - rho) / 2), quasi-diagonal order, recursive bisection by inverse-variance cluster variance.
+    (PyPortfolioOpt 1.6.0's HRPOpt calls a private SciPy constant that SciPy 1.18 removed.)"""
     from scipy.cluster.hierarchy import leaves_list, linkage
     from scipy.spatial.distance import squareform
 
@@ -192,6 +225,14 @@ def optimise(mu: pd.Series, cov: pd.DataFrame, train: pd.DataFrame, p: dict[str,
     if obj == "max_sharpe" and not (mu > p["risk_free_rate"]).any():
         return None, {**diag, "status": "UNDEFINED", "reason": "maximum Sharpe is undefined: no asset's expected return "
                                                                "exceeds the risk-free rate"}
+    if obj == "target_volatility":
+        floor = _long_only_floor(mu, cov, p, w0)
+        if floor is not None:
+            diag["attainable_volatility_min"] = floor
+            if p["target_volatility"] < floor * (1 - 1e-7):
+                return None, {**diag, "status": "INFEASIBLE",
+                              "reason": f"target volatility {p['target_volatility']} is below the long-only minimum "
+                                        f"volatility {floor:.4f} attainable under the weight bounds and turnover limit"}
     ef = _ef(mu, cov, p, w0)
     try:
         if obj == "min_variance":
@@ -199,12 +240,51 @@ def optimise(mu: pd.Series, cov: pd.DataFrame, train: pd.DataFrame, p: dict[str,
         elif obj == "target_return":
             ef.efficient_return(p["target_return"])
         elif obj == "max_sharpe":
-            ef.max_sharpe(risk_free_rate=p["risk_free_rate"])
+            return _max_sharpe(mu, cov, p, diag)
         else:
             ef.efficient_risk(p["target_volatility"])
     except (OptimizationError, ValueError) as e:
         return None, {**diag, "status": "INFEASIBLE", "reason": f"{type(e).__name__}: {str(e)[:300]}"}
-    return pd.Series(ef.weights, index=mu.index, dtype=float).clip(lower=0), {**diag, "status": "OPTIMAL"}
+    out = pd.Series(ef.weights, index=mu.index, dtype=float).clip(lower=0)
+    delivered_r = float(out.to_numpy() @ mu.to_numpy())
+    delivered_v = math.sqrt(max(float(out.to_numpy() @ cov.to_numpy() @ out.to_numpy()), 0.0))
+    slack = None
+    if obj == "target_return" and delivered_r > p["target_return"] + 1e-6:
+        slack = (f"target return {p['target_return']} is below the minimum-variance return; the E-V rule (minimum "
+                 f"variance for the target return or more) delivers {delivered_r:.4f}")
+    elif obj == "target_volatility" and delivered_v < p["target_volatility"] - 1e-5:
+        slack = (f"target volatility {p['target_volatility']} is above the maximum-return portfolio's volatility; the "
+                 f"E-V rule (maximum return for the target volatility or less) delivers {delivered_v:.4f}")
+    if slack:
+        diag = {**diag, "reason": slack, "delivered_return": delivered_r, "delivered_volatility": delivered_v}
+    return out, {**diag, "status": "OPTIMAL"}
+
+
+def _long_only_floor(mu: pd.Series, cov: pd.DataFrame, p: dict[str, Any], w0: np.ndarray) -> float | None:
+    """Lowest volatility attainable under the actual bounds and turnover limit (own minimum-variance solve)."""
+    try:
+        ef = _ef(mu, cov, p, w0)
+        ef.min_volatility()
+        w = np.asarray(list(ef.weights))
+        return math.sqrt(max(float(w @ cov.to_numpy() @ w), 0.0))
+    except Exception:  # noqa: BLE001 - without a floor the solver's own message is reported
+        return None
+
+
+def _max_sharpe(mu: pd.Series, cov: pd.DataFrame, p: dict[str, Any], diag: dict) -> tuple[pd.Series | None, dict]:
+    """Maximum Sharpe by the Cornuejols-Tutuncu change of variables (as PyPortfolioOpt does) but rescaled by the best
+    excess return: z = y * max(mu - rf), so z stays O(1) however close the best mu is to the risk-free rate (the
+    unscaled y reaches 1 / (mu - rf) and the solver then reports infeasible). Weights are w = z / sum(z)."""
+    import cvxpy as cp
+
+    a = (mu - p["risk_free_rate"]).to_numpy(dtype=float)
+    z, k = cp.Variable(len(a)), cp.Variable(nonneg=True)
+    pr = cp.Problem(cp.Minimize(cp.quad_form(z, cp.psd_wrap(cov.to_numpy()))),
+                    [cp.sum(z) == k, (a / a.max()) @ z == 1, z >= p["min_weight"] * k, z <= p["max_weight"] * k])
+    pr.solve()
+    if pr.status not in ("optimal", "optimal_inaccurate") or z.value is None or not k.value:
+        return None, {**diag, "status": "INFEASIBLE", "reason": f"maximum Sharpe solver status {pr.status}"}
+    return pd.Series(z.value / k.value, index=mu.index, dtype=float).clip(lower=0), {**diag, "status": "OPTIMAL"}
 
 
 def frontier(mu: pd.Series, cov: pd.DataFrame, p: dict[str, Any], rf: float) -> pd.DataFrame:
@@ -291,8 +371,10 @@ def oos(test: pd.DataFrame, weights: dict[str, pd.Series], p: dict[str, Any], co
     for name, w in weights.items():
         wv = w.reindex(test.columns).to_numpy(dtype=float) * (1 - p["cash_weight"])
         W, rc = wealth_paths(R, wv, sim, cost)
-        curves[name] = W[0]
-        table.append({"portfolio": name, **perf(pd.Series(W[0])), "rebalance_costs": rc["rebalance_costs_mean"],
+        W0 = W[0].copy()
+        W0[0] = p["initial_value"]            # the capital before the entry trade: the entry cost is inside every figure
+        curves[name] = W0
+        table.append({"portfolio": name, **perf(pd.Series(W0)), "rebalance_costs": rc["rebalance_costs_mean"],
                       "risky_turnover_from_equal_weight": float(np.abs(w.to_numpy() - 1 / len(w)).sum())})
     idx = pd.Index(["start"] + [pd.Timestamp(d).date().isoformat() for d in rows.index], name="session")
     return pd.DataFrame(curves, index=idx), pd.DataFrame(table)
@@ -318,7 +400,9 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: CostAss
                                "test_rows_used": int(usable_test.sum()),
                                "test_rows_excluded_gap_or_mask": int((~usable_test).sum()),
                                "covariance": p["covariance"], "expected_returns": p["expected_returns"],
-                               "cash_weight": p["cash_weight"]}
+                               "cash_weight": p["cash_weight"],
+                               **{k: diag[k] for k in ("delivered_return", "delivered_volatility", "attainable_volatility_min")
+                                  if k in diag}}
     est = pd.DataFrame({"expected_return_ann": mu, "volatility_ann": np.sqrt(np.diag(cov.to_numpy()))}, index=mu.index)
     artifacts: dict[str, Any] = {"estimates": est, "covariance_ann": cov,
                                  "frontier": frontier(mu, cov, p, p["risk_free_rate"])}

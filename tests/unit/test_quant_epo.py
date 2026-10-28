@@ -326,7 +326,7 @@ def test_increasing_omega_moves_the_weights_monotonically_towards_the_diagonal_s
 def test_the_engine_is_registered_and_reports_its_contract():
     load_engines()
     spec, fn = ENGINES["epo"]
-    assert spec.version == "epo/4" and spec.family == "portfolio" and fn is EP.run
+    assert spec.version == "epo/5" and spec.family == "portfolio" and fn is EP.run
     assert spec.produces == ("epo_weights",) and spec.optional_requires == ("covariance_cleaned",)
     assert spec.requires == () and spec.needs_context is True
     assert spec.comparable == ("oos_total_return", "oos_vol_ann", "oos_sharpe_ann", "oos_max_drawdown")

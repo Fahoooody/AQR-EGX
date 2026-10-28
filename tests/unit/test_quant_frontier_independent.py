@@ -155,7 +155,8 @@ def test_H8_test_rows_do_not_move_mu_cov_or_weights_and_first_oos_return_is_firs
     # the first held-out return is the first session after the last training row: no overlap, no look-ahead
     cost = CostAssumptions()
     curve = a.artifacts["oos_wealth"]["equal_weight"]
-    first = curve.iloc[1] / curve.iloc[0] - 1                           # equal weight, first step has no rebalance
+    # T-011: curve[0] is now the capital before the entry trade; the entry fee is EGP 2 x 3 assets (no spread/slippage)
+    first = curve.iloc[1] / (curve.iloc[0] - 2.0 * 3) - 1               # equal weight, first step has no rebalance
     assert first == pytest.approx(R[n_train].mean(), abs=1e-12)
     assert curve.index[1] == base.close.index[n_train + 1].date().isoformat()
     assert curve.index[0] == "start" and len(curve) == N - n_train + 1
@@ -309,21 +310,18 @@ def test_C5_max_sharpe_undefined_unless_some_mu_exceeds_rf_including_the_equal_c
     assert d["status"] == "OPTIMAL" and w["D"] == pytest.approx(1.0, abs=1e-6)   # only D has a positive excess
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="T-008 F-X2: max_sharpe with the risk-free rate just below the best expected return "
-                          "(feasible: all weight on that asset) is reported INFEASIBLE by the solver")
 def test_X2_max_sharpe_with_rf_just_below_the_best_mu_is_feasible():
     w, d = FR.optimise(MU4, COV4, DUMMY_TRAIN, _p(objective="max_sharpe", risk_free_rate=0.149))
     assert d["status"] == "OPTIMAL" and w["D"] == pytest.approx(1.0, abs=1e-6)
 
 
-def test_X2_pin_max_sharpe_with_rf_just_below_the_best_mu_is_reported_infeasible_by_the_solver():
-    """LOW robustness finding: the change of variables scales y by 1/(mu_D - rf) = 1000 and the solver returns
-    'infeasible'; measured: rf = 0.147 solves; 0.149 (solver status user_limit) and 0.1499 (infeasible) do not."""
-    for rf in (0.149, 0.1499):
+def test_X2_max_sharpe_is_solved_for_every_rf_just_below_the_best_mu():
+    """T-011 (replaces the pin of INFEASIBLE at rf = 0.149 / 0.1499): the rescaled problem solves them all. With rf this
+    close to mu_D the others' excess returns are far more negative than any variance saving, so the optimum is all
+    weight on D (the same answer the dense-scan test finds at rf = 0.14)."""
+    for rf in (0.147, 0.149, 0.1499):
         w, d = FR.optimise(MU4, COV4, DUMMY_TRAIN, _p(objective="max_sharpe", risk_free_rate=rf))
-        assert w is None and d["status"] == "INFEASIBLE" and "OptimizationError" in d["reason"]   # user_limit / infeasible
-    assert FR.optimise(MU4, COV4, DUMMY_TRAIN, _p(objective="max_sharpe", risk_free_rate=0.147))[1]["status"] == "OPTIMAL"
+        assert d["status"] == "OPTIMAL" and w["D"] == pytest.approx(1.0, abs=1e-6), rf
 
 
 def test_C5_target_volatility_matches_own_cvxpy_return_maximisation():
@@ -401,9 +399,6 @@ def _h6_case():
     return cov, math.sqrt(obj), math.sqrt(1 / unc.sum()), unc_w
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="T-008 F-H6: an unreachable volatility target is reported against the UNCONSTRAINED floor "
-                          "(shorts allowed) or with a bare solver error; the long-only floor is never stated")
 def test_H6_target_volatility_infeasible_reason_states_the_long_only_floor():
     cov, floor_long_only, floor_unc, unc_w = _h6_case()
     assert (unc_w < 0).any() and floor_unc < floor_long_only - 0.01
@@ -413,15 +408,18 @@ def test_H6_target_volatility_infeasible_reason_states_the_long_only_floor():
         assert f"{floor_long_only:.3f}" in d["reason"], (tv, d["reason"])
 
 
-def test_H6_pin_current_messages_quote_the_unconstrained_floor_or_a_solver_error():
+def test_H6_infeasible_target_volatility_no_longer_quotes_the_unconstrained_floor_or_a_solver_error():
+    """T-011 (replaces the pin of the old messages): the reason states the long-only floor, the diagnosis carries it as
+    ``attainable_volatility_min``, and the unconstrained floor and the bare solver error are gone."""
     cov, floor_long_only, floor_unc, _ = _h6_case()
-    w, d = FR.optimise(MU4, cov, DUMMY_TRAIN, _p(objective="target_volatility", target_volatility=0.10))
-    assert f"The minimum volatility is {floor_unc:.3f}" in d["reason"]  # 0.116 <  true long-only floor 0.142
-    assert floor_long_only - floor_unc > 0.02
-    w, d = FR.optimise(MU4, cov, DUMMY_TRAIN, _p(objective="target_volatility", target_volatility=0.13))
-    assert "OptimizationError" in d["reason"] and "infeasible" in d["reason"]
-    # and the diagnosis dict carries a RETURN range only; no volatility range key exists
-    assert "attainable_return_min" in d and not any("vol" in k for k in d)
+    for tv in (0.10, 0.13):
+        w, d = FR.optimise(MU4, cov, DUMMY_TRAIN, _p(objective="target_volatility", target_volatility=tv))
+        assert w is None and d["status"] == "INFEASIBLE"
+        assert "The minimum volatility is" not in d["reason"] and "OptimizationError" not in d["reason"]
+        assert d["attainable_volatility_min"] == pytest.approx(floor_long_only, abs=1e-5)
+    # the long-only floor is also honoured under a cap: the reason uses the capped floor, not the uncapped one
+    capped = FR.optimise(MU4, cov, DUMMY_TRAIN, _p(objective="target_volatility", target_volatility=0.14, max_weight=0.4))[1]
+    assert capped["attainable_volatility_min"] > floor_long_only and f"{capped['attainable_volatility_min']:.4f}" in capped["reason"]
 
 
 # ----- target return below the minimum-variance return (inequality in PyPortfolioOpt's efficient_return)
@@ -438,9 +436,6 @@ def _disclosed(d: dict) -> bool:
     return any(w in str(d.get("reason") or "").lower() for w in words) or any(("achiev" in k or "deliver" in k) for k in d)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="T-008 F-X1 (Low, disclosure): target_return below the minimum-variance return returns the "
-                          "minimum-variance portfolio (return above the target) with status OPTIMAL and no reason")
 def test_X1_target_return_slack_is_refused_met_or_disclosed():
     mv_ret, t = _below_minvar_target()
     assert t < mv_ret
@@ -448,30 +443,32 @@ def test_X1_target_return_slack_is_refused_met_or_disclosed():
     assert w is None or float(w @ MU4) == pytest.approx(t, abs=1e-6) or _disclosed(d)
 
 
-def test_X1_pin_target_below_min_variance_return_returns_min_variance_portfolio_with_status_optimal():
-    """F-X1 is a DISCLOSURE finding, not a wrong optimum: min variance s.t. return >= target is the standard efficient set."""
+def test_X1_target_below_min_variance_return_keeps_the_ev_answer_and_diagnoses_it():
+    """T-011 (replaces the pin of reason None): F-X1 was a DISCLOSURE finding, not a wrong optimum. The E-V answer is
+    kept (status OPTIMAL, same weights) and now carries a reason naming the target and the delivered figures."""
     mv_ret, t = _below_minvar_target()
     w, d = FR.optimise(MU4, COV4, DUMMY_TRAIN, _p(objective="target_return", target_return=t))
     assert d["status"] == "OPTIMAL" and d["attainable_return_min"] < t   # inside the LP range, so not refused
-    assert d.get("reason") is None and not _disclosed(d)
+    assert "target return 0.09" in d["reason"] and f"{mv_ret:.4f}" in d["reason"]
+    assert d["delivered_return"] == pytest.approx(mv_ret, abs=1e-6)
+    assert d["delivered_volatility"] == pytest.approx(math.sqrt(float(w.to_numpy() @ COV4.to_numpy() @ w.to_numpy())), abs=1e-12)
     assert float(w @ MU4) == pytest.approx(mv_ret, abs=1e-6)             # delivered 0.0913 for a 0.09 request
     ref, _ = _cvx(COV4)
     assert w.to_numpy() == pytest.approx(ref, abs=1e-6)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="T-008 F-X1 (symmetric): target_volatility above the maximum-return portfolio's volatility "
-                          "returns that portfolio (volatility below the target) with status OPTIMAL and no reason")
 def test_X1_target_volatility_slack_is_refused_met_or_disclosed():
     w, d = FR.optimise(MU4, COV4, DUMMY_TRAIN, _p(objective="target_volatility", target_volatility=0.5))
     vol = math.sqrt(float(w.to_numpy() @ COV4.to_numpy() @ w.to_numpy())) if w is not None else None
     assert w is None or vol == pytest.approx(0.5, abs=1e-6) or _disclosed(d)
 
 
-def test_X1_pin_target_volatility_above_the_max_return_portfolio_delivers_it_with_status_optimal():
+def test_X1_target_volatility_above_the_max_return_portfolio_delivers_it_and_diagnoses_it():
+    """T-011 (replaces the pin of reason None): same answer, now with a reason and delivered figures."""
     w, d = FR.optimise(MU4, COV4, DUMMY_TRAIN, _p(objective="target_volatility", target_volatility=0.5))
     vol = math.sqrt(float(w.to_numpy() @ COV4.to_numpy() @ w.to_numpy()))
-    assert d["status"] == "OPTIMAL" and d.get("reason") is None and not _disclosed(d)
+    assert d["status"] == "OPTIMAL" and "target volatility 0.5" in d["reason"] and "0.3500" in d["reason"]
+    assert d["delivered_volatility"] == pytest.approx(0.35, abs=1e-6) and d["delivered_return"] == pytest.approx(0.15, abs=1e-6)
     assert w.to_numpy() == pytest.approx([0, 0, 0, 1], abs=1e-6)         # all weight on the highest mu (D, sd 0.35)
     assert vol == pytest.approx(0.35, abs=1e-6) and vol < 0.5            # delivered 0.35 for a 0.50 request
 
@@ -808,6 +805,8 @@ def test_C9_oos_table_and_curves_match_hand_path_and_perf_figures_by_hand():
     curves, table = FR.oos(test, weights, p, cost)
     w = np.array(W_RISKY) * (1 - CASH_W)
     ref, c0, paid, _ = _ref_wealth(test.values.tolist(), w.tolist(), INIT, 2, FEE, BPS, CASH_RATE)
+    ref = ref.copy()
+    ref[0] = INIT                       # T-011 (F-H1): the curve starts at the capital before the entry trade
     assert curves["x"].to_numpy() == pytest.approx(ref, abs=1e-9 * INIT)
     assert list(curves.index) == ["start"] + [d.date().isoformat() for d in test.index]
     row = table.iloc[0]
@@ -836,31 +835,28 @@ def test_C10_perf_by_hand_on_a_known_equity_curve():
     assert got["cagr"] == pytest.approx(1.10 ** (252 / 5) - 1, rel=1e-12)
 
 
-def test_H1_pin_oos_total_return_is_measured_from_the_post_entry_cost_value():
-    """Current behaviour: curve[0] = initial - entry cost, so total_return = V_T / (initial - c0) - 1 and the entry
-    cost never reaches the headline return, while ``rebalance_costs`` does include it. Measured (hand path):
-    c0 = 5.8 on 1000 -> engine 'total_return' is higher than the return on invested capital by ~0.58 percentage points
-    of the gain base (see assertions)."""
+def test_H1_new_base_every_oos_figure_is_measured_from_the_capital_before_the_entry_trade():
+    """T-011 (replaces the T-008 pin of curve[0] = initial - entry cost, c0 = 5.8 on 1000): the curve's start row is the
+    capital put in, the observation count is unchanged, and every perf figure equals perf() of that curve, so the
+    entry cost is inside total return, CAGR, volatility and Sharpe. ``rebalance_costs`` still includes c0."""
+    from egxlab.quant.momentum import perf
     test, p, cost = _hand_inputs()
     curves, table = FR.oos(test, {"x": pd.Series(W_RISKY, index=["A", "B"])}, p, cost)
     ref, c0, paid, _ = _ref_wealth(test.values.tolist(), (np.array(W_RISKY) * 0.9).tolist(), INIT, 2, FEE, BPS, CASH_RATE)
     assert c0 == pytest.approx(5.8, abs=1e-12)
-    assert curves["x"].iloc[0] == pytest.approx(INIT - 5.8, abs=1e-9)    # the "start" wealth is not the capital put in
-    assert table.iloc[0]["total_return"] == pytest.approx(ref[-1] / (INIT - c0) - 1, abs=1e-12)
-    correct = (ref[-1] - INIT) / INIT
-    assert table.iloc[0]["total_return"] - correct == pytest.approx(5.8 * ref[-1] / (INIT * (INIT - 5.8)), abs=1e-12)
-    assert table.iloc[0]["total_return"] - correct > 0.005               # ~0.0058 overstated here
-    # the same base shortcut reaches every figure measured on the curve: prepending the capital put in changes them
-    from egxlab.quant.momentum import perf
-    with_entry = perf(pd.Series(np.concatenate([[INIT], ref])))
-    for k in ("vol_ann", "sharpe_ann", "cagr"):          # (drawdown is unchanged on this path)
-        assert table.iloc[0][k] != pytest.approx(with_entry[k], rel=1e-6), k
+    assert curves["x"].iloc[0] == INIT and len(curves) == len(ref)       # same number of points: no extra observation
+    assert curves["x"].iloc[1:].to_numpy() == pytest.approx(ref[1:], abs=1e-9 * INIT)
+    base = ref.copy()
+    base[0] = INIT
+    want = perf(pd.Series(base))
+    for k in ("total_return", "cagr", "vol_ann", "sharpe_ann", "max_drawdown"):
+        assert table.iloc[0][k] == pytest.approx(want[k], abs=1e-12), k
+    old = ref[-1] / (INIT - c0) - 1                                      # the T-008 base, now gone
+    assert table.iloc[0]["total_return"] == pytest.approx((ref[-1] - INIT) / INIT, abs=1e-12)
+    assert old - table.iloc[0]["total_return"] > 0.005
     assert table.iloc[0]["rebalance_costs"] == pytest.approx(paid, abs=1e-9 * INIT) and paid > c0   # c0 IS in the cost line
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="T-008 F-H1: oos_total_return/cagr/vol/Sharpe/drawdown are measured from initial - entry cost, "
-                          "so the cost of buying the first allocation is excluded from every OOS figure")
 def test_H1_oos_total_return_includes_entry_cost():
     test, p, cost = _hand_inputs()
     curves, table = FR.oos(test, {"x": pd.Series(W_RISKY, index=["A", "B"])}, p, cost)
@@ -868,15 +864,20 @@ def test_H1_oos_total_return_includes_entry_cost():
     assert table.iloc[0]["total_return"] == pytest.approx((ref[-1] - INIT) / INIT, abs=1e-9)
 
 
-def test_H1_pin_default_run_magnitude_is_fee_only_and_assumed_bps_scale_it():
-    """Magnitude in a default run (fee EGP 2 x assets on EGP 1,000,000, no spread/slippage) is 1e-5 of capital (5 assets);
-    with an ASSUMED 25 bps spread+slippage it is ~25 bps of the invested fraction."""
+def test_H1_default_run_curve_starts_at_initial_value_and_entry_cost_is_fee_only_and_bps_scale_it():
+    """T-011 (replaces the pin of curve.iloc[0] = initial - cost). Magnitude of the entry cost in a default run (fee
+    EGP 2 x assets on EGP 1,000,000, no spread/slippage) is 1e-5 of capital (5 assets); with an ASSUMED 25 bps
+    spread+slippage it is ~25 bps of the invested fraction. With no rebalance in the window the cost line is the entry
+    cost alone, and it now sits inside the headline return."""
     panel = synthetic_panel(seed=3, n_assets=5, n_sessions=500)
     for bps_each, expected in ((0.0, 2.0 * 5 / 1e6), (12.5, 2.0 * 5 / 1e6 + 25 / 1e4)):
         cost = CostAssumptions(spread_bps=bps_each, slippage_bps=bps_each)
-        res = FR.run(panel, _p(objective="hrp"), 0, cost)
+        res = FR.run(panel, _p(objective="hrp", rebalance_every=250), 0, cost)
         curve = res.artifacts["oos_wealth"]["equal_weight"]
-        assert (1_000_000 - curve.iloc[0]) / 1_000_000 == pytest.approx(expected, rel=1e-9)
+        tab = res.artifacts["oos_comparison"].set_index("portfolio").loc["equal_weight"]
+        assert curve.iloc[0] == 1_000_000
+        assert tab["rebalance_costs"] / 1_000_000 == pytest.approx(expected, rel=1e-9)
+        assert tab["total_return"] == pytest.approx(curve.iloc[-1] / 1_000_000 - 1, abs=1e-12)
 
 
 def test_H5_pin_rebalance_cost_is_charged_on_the_pre_cost_trade_not_self_consistent():
@@ -932,7 +933,7 @@ def test_H2_pin_one_missing_close_excludes_two_rows_and_loses_the_assets_price_m
     h_used = len(R) - n_train - 2
     assert len(curve) == h_used + 1
     # surviving-row buy and hold: A is flat on every surviving row, B grows 0.001 per surviving row
-    got_gross = curve[-1] / curve[0]
+    got_gross = curve[-1] / (curve[0] - 4.0)       # T-011: curve[0] is the capital before the entry fee (EGP 2 x 2 assets)
     surv_gross = 0.5 * 1.0 + 0.5 * 1.001 ** h_used
     assert got_gross == pytest.approx(surv_gross, rel=1e-12)
     # the same book with the gap move applied (A: +10% over the two sessions; B: all 32 sessions)
@@ -956,7 +957,7 @@ def test_H2_no_gap_panel_applies_every_session_and_counts_zero_exclusions():
     assert res.summary["test_rows_excluded_gap_or_mask"] == 0
     curve = res.artifacts["oos_wealth"]["equal_weight"].to_numpy()
     full_gross = 0.5 * 1.10 + 0.5 * 1.001 ** (len(R) - n_train)
-    assert curve[-1] / curve[0] == pytest.approx(full_gross, rel=1e-12)
+    assert curve[-1] / (curve[0] - 4.0) == pytest.approx(full_gross, rel=1e-12)   # T-011: net of the EGP 4 entry fee
 
 
 # ======================================================================== C9 baselines and run wiring
@@ -1001,7 +1002,8 @@ def test_C9_zero_weight_asset_pays_no_entry_or_rebalance_fee():
     ref, c0, paid, rebal = _ref_wealth(test.values.tolist(), [0.5, 0.5, 0.0], INIT, 3, FEE, 10 / 1e4, 0.0)
     assert c0 == pytest.approx(2 * 2.0 + 10 / 1e4 * INIT, abs=1e-12)       # two fees, not three
     assert len(rebal) == 2 and all(c < 3 * 2.0 + 10 / 1e4 * INIT for c in rebal)
-    assert curves["x"].to_numpy() == pytest.approx(ref, abs=1e-9 * INIT)
+    assert curves["x"].iloc[0] == INIT                                      # T-011: start = capital before the entry trade
+    assert curves["x"].to_numpy()[1:] == pytest.approx(ref[1:], abs=1e-9 * INIT)
     assert table.iloc[0]["rebalance_costs"] == pytest.approx(paid, abs=1e-9 * INIT)
 
 
@@ -1187,3 +1189,41 @@ def test_C9_exactly_19_test_sessions_are_refused_and_20_accepted():
         else:
             with pytest.raises(MethodRefused, match="need at least 20 test sessions"):
                 FR.run(panel, _p(train_fraction=0.7), 0, CostAssumptions())
+
+
+# ======================================================================== T-011 disclosures and relabels (text tests)
+def _params():
+    return {s.name: s for s in FR.SPEC.params}
+
+
+def test_T011_version_and_history():
+    assert FR.VERSION == "efficient-frontier/3" == FR.SPEC.version
+    assert "efficient-frontier/3" in FR.__doc__ and "efficient-frontier/2" in FR.__doc__   # the history keeps the old one
+
+
+def test_T011_limitations_disclose_gap_rows_and_the_oos_sharpe_convention():
+    text = " ".join(FR.SPEC.limitations)
+    assert "TWO excluded test rows" in text and "price move across the gap" in text and "surviving rows" in text
+    assert "oos_sharpe_ann subtracts no risk-free rate" in text and "sqrt(252)" in text and "Lo 2002" in text
+
+
+def test_T011_oas_is_relabelled_in_docstring_help_and_limitations_but_the_api_value_stays():
+    assert "oracle_approximating" in _params()["covariance"].choices
+    assert "simplified OAS" in _params()["covariance"].help and "eq. 23" in _params()["covariance"].help
+    assert "simplified OAS" in FR.__doc__ and "Chen et al." in FR.__doc__
+    assert any("simplified OAS" in s and "eq. (23)" in s for s in FR.SPEC.limitations)
+
+
+def test_T011_hrp_is_relabelled_in_docstrings_summary_and_limitations_but_the_api_value_stays():
+    assert "hrp" in _params()["objective"].choices
+    for text in (FR.hrp_weights.__doc__, FR.__doc__, FR.SPEC.summary, _params()["objective"].help, " ".join(FR.SPEC.limitations)):
+        assert "HRP family" in text and "not shown to be Lopez de Prado" in text.replace("\n", " ")
+
+
+def test_T011_run_summary_carries_the_slack_diagnosis():
+    panel = synthetic_panel(seed=4, n_assets=4, n_sessions=300)
+    mv = FR.run(panel, _p(objective="min_variance"), 0, CostAssumptions()).summary
+    t = (mv["risky_expected_return_ann"] + mv["attainable_return_min"]) / 2          # inside the range, below the MV return
+    s = FR.run(panel, _p(objective="target_return", target_return=t), 0, CostAssumptions()).summary
+    assert s["status"] == "OPTIMAL" and f"target return {t}" in s["reason"]
+    assert s["delivered_return"] == pytest.approx(mv["risky_expected_return_ann"], abs=1e-6) and s["delivered_volatility"] > 0

@@ -245,7 +245,7 @@ def test_run_experiment_records_the_refusal_as_succeeded(tmp_path, monkeypatch):
                               params={})
     assert new and rec.status == "SUCCEEDED", rec.error
     assert rec.summary["status"] == "DEGENERATE" and rec.summary["refusal_rule"] == "non_positive_normalisation"
-    assert rec.engine_version.startswith("epo/4+")
+    assert rec.engine_version.startswith("epo/5+")
 
 
 def test_an_accepted_run_reports_the_exposure_and_a_null_refusal_rule():
@@ -266,8 +266,8 @@ def test_the_shrinkage_path_rows_show_refused_rows_as_degenerate_not_numbers():
 
 # ------------------------------------------------------------------------------------------------ labels and version
 def test_version_is_epo_4():
-    assert EP.VERSION == "epo/4" and EP.SPEC.version == "epo/4"
-    assert "epo/4" in EP.__doc__ and "epo/3" in EP.__doc__          # the history keeps the earlier version
+    assert EP.VERSION == "epo/5" and EP.SPEC.version == "epo/5"
+    assert "epo/5" in EP.__doc__ and "epo/4" in EP.__doc__ and "epo/3" in EP.__doc__          # the history keeps the earlier version
 
 
 def test_the_experiment_id_changes_with_the_engine_version():
@@ -315,7 +315,7 @@ def test_the_api_engine_list_shows_the_relabelled_engine(tmp_path):
     c = TestClient(create_app(st, port=8797, token="tok-q"), base_url="http://127.0.0.1:8797")
     d = c.get("/api/v1/quant/engines").json()["data"]
     e = next(x for x in d["engines"] if x["name"] == "epo")
-    assert e["version"] == "epo/4" and "AQR" in e["title"] and "AQR" in e["summary"]
+    assert e["version"] == "epo/5" and "AQR" in e["title"] and "AQR" in e["summary"]
     assert "AQR" in next(p for p in e["params"] if p["name"] == "anchored")["help"]
     assert any("AQR policy" in x for x in e["limitations"])
     assert any("no EPO weights" in x and "DEGENERATE" in x for x in e["limitations"])
