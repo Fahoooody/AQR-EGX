@@ -1,6 +1,8 @@
 # T-006 — Study composition: an upstream covariance fitted on a later window than its consumer (T-004 F-4)
 
-Status: IN_PROGRESS
+Status: ACCEPTED: repaired, independently reviewed (re-review of `d3fd6ff`: ACCEPT, no blocking/high findings). Local
+integration under the owner's 2026-10-28 authorisation is recorded in the Log. Not pushed. The acceptance restriction below
+still applies to composed-study records stored before `epo/4`.
 Writer: Claude Code / Opus 5.5 lead (task files only), since 2026-10-28 02:30 Cairo. Code and tests: a Sonnet implementer
 subagent (`egx-implementer`), sole code writer while it works. Reviewer: a separate Sonnet subagent (`egx-code-reviewer`),
 read only, author of nothing it reviews.
@@ -50,16 +52,16 @@ are not edited (research homes are protected); this restriction is the record. S
 (`covariance_source: "own"`) are not affected by F-4.
 
 ## Acceptance (draft; finalised by the writer after the investigation)
-- [ ] Investigation recorded: exactly which rows each producer and consumer use, on which panel, and whether any
+- [x] Investigation recorded: exactly which rows each producer and consumer use, on which panel, and whether any
       other port pair has the same timing defect.
-- [ ] Regression that fails on the pre-repair code: the L3 configuration no longer yields `oos_*` computed with a
+- [x] Regression that fails on the pre-repair code: the L3 configuration no longer yields `oos_*` computed with a
       covariance that saw the consumer's test rows.
-- [ ] Future-data perturbation check: changing panel rows after the consumer's training window leaves the consumer's
+- [x] Future-data perturbation check: changing panel rows after the consumer's training window leaves the consumer's
       weights and in-sample figures unchanged when composed through the study.
-- [ ] Legitimate composition (same panel, producer window inside the consumer's training window) still works, and the
+- [x] Legitimate composition (same panel, producer window inside the consumer's training window) still works, and the
       component/window provenance (producer experiment id, panel digest, training rows) is recorded in the consumer's
       summary.
-- [ ] verify.ps1 selection PASS; independent review; blocking/high findings resolved.
+- [x] verify.ps1 selection PASS; independent review; blocking/high findings resolved.
 
 ## Owner decisions
 - 2026-10-28 (owner, overnight instruction): "Also open a separate task for T-004 F-4 concerning study.py's
@@ -96,8 +98,12 @@ This file and `docs/tasks/T-005-epo-repair.md` (integration log only). Every oth
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
+| 263ee08 | Claude Code / separate Sonnet subagent (`egx-code-reviewer`), read only; `outputs\tasks\T-006\REVIEW_1.md`, probe `review_probes\probe1.py` | **ACCEPT WITH CHANGES**, no blocking or high findings. Timing rule sufficient: digest-equal panels have unique sorted session dates, so the ISO comparison is exact. The covariance and epo's own estimates use `train` only. The boundary is exact to one row: 0.6 accepted, 0.6014 refused, 0.599 accepted, and a one-row leak moves the covariance by 0.0162. No bypass: missing, non-dict or malformed provenance is REFUSED; old records cannot be reused by id. The perturbation test touches only post-window closes, with an OOS control. REFUSED semantics are right and no test edit weakens anything. **Medium:** provenance not bound to the delivered matrix | Fixed in `d3fd6ff`: `artifact_digest` (existing `_upstream_digest`) in the provenance; epo refuses when it is missing or mismatched (new `test_h`) |
+| d3fd6ff | same reviewer, targeted re-review (appended to REVIEW_1.md) | **ACCEPT.** The digest is computed on exactly the object used, before reindexing. Check order: panel digest, artifact digest, window. Probe rerun: boundary unchanged; A's provenance with B is REFUSED, A with A accepted. Residual Low (documented): a hand-built self-consistent provenance still asserts its own window; the digest is at 12 significant digits | Accepted; residuals recorded |
 
 ## Log (newest first)
+- 2026-10-28 00:50 UTC lead: re-review ACCEPT; T-006 ACCEPTED. Clean stamp on the reviewed commit `d3fd6ff`:
+  `runs\20261028T004611636Z_4d451e_d3fd6ff0`, 160 passed, 2 xfailed.
 - 2026-10-28 00:40 UTC lead: implementer work (Sonnet `egx-implementer`) committed as `263ee08`.
   - What changed:
     - `covariance` (`mp-cleaning/3`) states `estimation_first_session`/`estimation_last_session`.
@@ -120,4 +126,6 @@ This file and `docs/tasks/T-005-epo-repair.md` (integration log only). Every oth
 - 2026-10-28 lead (Opus 5.5): task opened in `task/T-005` as bookkeeping; repair not started.
 
 ## Next action
-The Sonnet implementer writes the regression and perturbation tests (RED stamp first), then implements the repair.
+1. Integrate `task/T-006` locally by fast-forwarding `claude/egx-quant-lab-build-xrej1s` from `33ec10d`.
+2. Run the eight-file selection in a detached `AQR-EGX-wt\T-006-check`.
+3. Run the full repository suite under T-007.
