@@ -1,6 +1,7 @@
 """Loader trial for the frozen price-integration candidate (``staging.price_candidate``). A synthetic candidate is built
-here for every counterexample (each must refuse the whole batch, writing nothing) and the positive control; the last
-tests read a COPY of the frozen v4 candidate when it is present on this machine. No network."""
+here for every counterexample (each must refuse the whole batch, writing nothing) and the positive control. The frozen v4
+candidate is read only by the explicitly selected integration checks at the end of this module (``--frozen-candidate``);
+no default test here touches it. No network."""
 from __future__ import annotations
 
 import csv
@@ -63,15 +64,16 @@ Mutate = Callable[[str, dict, dict, list], None]       # (key, index entry, vali
 
 
 def make_candidate(root: Path, mutate: Mutate | None = None, keys=("AAAA", "BBBB"), post=None, manifest_edit=None,
-                   capture_suffix: str = "") -> str:
+                   capture_suffix: str = "", ids: dict[str, tuple[str, str]] | None = None) -> str:
     """Write a synthetic candidate under ``root`` and return its manifest sha256. ``mutate`` edits a history's index
     entry, validation record and rows before the hashes are computed (a consistently re-hashed counterexample); ``post``
     edits a bars file's bytes and ``manifest_edit`` the manifest, before hashing."""
     vh = root / "validated_histories"
     vh.mkdir(parents=True, exist_ok=True)
     index, files = {}, {}
+    identities = IDS if ids is None else ids
     for key in keys:
-        sym, isin = IDS[key]
+        sym, isin = identities[key]
         raw, capture, captured = _sha(key.encode()), f"20260114T173000000000Z_{key}{capture_suffix}", "2026-01-14T17:30:01.000000+00:00"
         vols = ["1000", "", "0", "1200", "900", "1100", "1000", "2000"]   # NULL (missing) on 01-05, zero shares on 01-06
         rows = _bars(sym, isin, raw, capture, vols)
@@ -182,6 +184,54 @@ def _only(key_wanted, f):
     return lambda key, e, v, rows: f(e, v, rows) if key == key_wanted else None
 
 
+# ----------------------- portable coverage of the rules the frozen v4 checks exercised (synthetic, no external files)
+def test_each_history_keeps_its_own_return_mask_set(tmp_path, home):
+    root = tmp_path / "cand"
+    second = ["2026-01-08", *MASKS]
+
+    def extra(e, v, rows):
+        for x in (e, v):
+            x["masked_return_dates"] = list(second)
+            x["use_eligibility"]["close_only_research"]["required_masks"] = list(second)
+        _row(rows, "2026-01-08")["mask_return_on_date"] = "True"
+
+    load(home, root, make_candidate(root, _only("BBBB", extra)))
+    view = {h["symbol"]: h for h in PC.history_view(home)}
+    assert view["AAAA.CA"]["required_return_masks"] == MASKS and view["AAAA.CA"]["masked_rows"] == 1
+    assert view["BBBB.CA"]["required_return_masks"] == second and view["BBBB.CA"]["masked_rows"] == 2
+
+
+def test_the_eligibility_table_lists_every_history_and_import_refuses_a_denied_research_use(tmp_path, home):
+    root = tmp_path / "cand"
+    keys = ("AAAA", "BBBB", "CCCC")
+    ids = {**IDS, "CCCC": ("CCCC.CA", "EGS00000C017")}
+    digest = make_candidate(root, keys=keys, ids=ids, mutate=_only("CCCC", lambda e, v, rows: [
+        x["use_eligibility"]["close_only_research"].update(allowed=False, decision="RESTRICTED_POST_TRUNCATION_WITH_MASKS")
+        for x in (e, v)]))
+    table = PC.eligibility_table(root, expected_manifest_sha256=digest)
+    assert sorted(table) == list(keys)
+    for key, row in table.items():
+        for use in ("ohlc_replay", "recommendations", "portfolio_valuation", "orders", "production_backtest"):
+            assert row[use] == "DENIED", (key, use)
+        assert row["close_only_research"] == ("DENIED" if key == "CCCC" else "ALLOWED"), key
+    with pytest.raises(PC.CandidateRefused) as ex:     # the denied history refuses the batch; nothing is staged
+        load(home, root, digest, keys=("CCCC",), ids=ids)
+    assert (ex.value.code, ex.value.key) == ("USE_DENIED", "CCCC")
+    assert counts(home) == (0, 0, 0)
+
+
+def test_the_eligibility_table_refuses_a_validation_record_changed_after_the_manifest(tmp_path):
+    root = tmp_path / "cand"
+    digest = make_candidate(root)
+    p = root / "validated_histories" / "BBBB_EGX_PUBLIC_BETA_latest_validation.json"
+    b = p.read_bytes()
+    assert b'"origin": "saved_original"' in b
+    p.write_bytes(b.replace(b'"origin": "saved_original"', b'"origin": "derived"', 1))
+    with pytest.raises(PC.CandidateRefused) as ex:     # a forged eligibility file is refused before it is trusted
+        PC.eligibility_table(root, expected_manifest_sha256=digest)
+    assert (ex.value.code, ex.value.key) == ("FILE_HASH_MISMATCH", "BBBB")
+
+
 CASES = {
     "INDEX_ISIN": (_only("BBBB", lambda e, v, rows: e.update(canonical_isin="EGS00000Z999")), "IDENTITY_MISMATCH"),
     "VALIDATION_IDENTITY_INVALID": (_only("BBBB", lambda e, v, rows: v["identity"].update(valid=False)), "IDENTITY_MISMATCH"),
@@ -265,6 +315,13 @@ def test_manifest_digest_and_file_bytes_are_checked_before_anything_is_read(tmp_
     with pytest.raises(PC.CandidateRefused) as ex:
         load(home, root, digest, ids={"AAAA": IDS["AAAA"]})
     assert ex.value.code == "IDENTITY_NOT_PINNED"
+    manifest = root / "HASH_MANIFEST.json"
+    original = manifest.read_bytes()
+    manifest.write_bytes(original + b"\n")              # one added byte after the digest was taken
+    with pytest.raises(PC.CandidateRefused) as ex:
+        load(home, root, digest)
+    assert ex.value.code == "MANIFEST_DIGEST_MISMATCH"
+    manifest.write_bytes(original)
     assert counts(home) == (0, 0, 0)
 
 
