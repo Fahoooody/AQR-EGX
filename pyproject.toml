@@ -50,4 +50,4 @@ packages = ["src/egxlab"]
 testpaths = ["tests"]
 addopts = "-q"
 timeout = 300
-markers = ["invariant: required shared financial/statistical check from START_HERE", "slow: long-running", "live_data: reads the owner's live market data or collector files, read only; deselected unless --live-data is given"]
+markers = ["invariant: required shared financial/statistical check from START_HERE", "slow: long-running", "live_data: reads the owner's live market data or collector files, read only; deselected unless --live-data is given", "frozen_candidate: reads the frozen v4 price-candidate folder outside the repository, read only; deselected unless --frozen-candidate is given"]

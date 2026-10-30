@@ -1,6 +1,7 @@
 """Application raw verification, cross-source reconciliation and the provenance clarification of the price-candidate
 histories (``staging.candidate_integration``). A synthetic collector (manifest + content-addressed payloads, as in the
-bridge tests) and synthetic candidates only; the frozen v4 is read (never written) by the last test when present."""
+bridge tests) and synthetic candidates only; the frozen v4 is read (never written) by the last test, an explicitly
+selected integration check (``--frozen-candidate``) when it is present."""
 from __future__ import annotations
 
 import hashlib
@@ -20,7 +21,7 @@ from egxlab.staging.core import EgxCalendar, StagedBar, admission_report, bars_o
 from egxlab.staging.matrix import usage_matrix
 
 from tests.unit.test_collector_bridge import Col
-from tests.unit.test_price_candidate_adapter import DATES, IDS, V4, load, make_candidate, tree
+from tests.unit.test_price_candidate_adapter import (DATES, IDS, LIVE_FROZEN_V4, load, make_candidate, tree)
 
 NOW = datetime(2026, 1, 14, 18, 0, tzinfo=timezone.utc)
 CAPTURED = "2026-01-14T17:30:01.000000+00:00"
@@ -286,18 +287,20 @@ def test_clarification_separates_base_and_reviewed_checkpoint_and_never_writes_t
     assert tree(root) == before
 
 
-@pytest.mark.skipif(not V4.exists(), reason="frozen v4 candidate not on this machine")
+@pytest.mark.frozen_candidate
 def test_real_v4_clarification_is_computed_read_only():
-    before = tree(V4)
-    review = V4.parent / "review_price_candidate_7c2f830_20261016_ce365137"
-    c = CI.provenance_clarification(V4, reviewed_checkpoint="7c2f83030a9a493dc9703997c7fb87c61a956aa1",
+    if not (LIVE_FROZEN_V4 / "HASH_MANIFEST.json").is_file():
+        pytest.skip("frozen v4 candidate absent: explicit integration check --frozen-candidate")
+    before = tree(LIVE_FROZEN_V4)
+    review = LIVE_FROZEN_V4.parent / "review_price_candidate_7c2f830_20261016_ce365137"
+    c = CI.provenance_clarification(LIVE_FROZEN_V4, reviewed_checkpoint="7c2f83030a9a493dc9703997c7fb87c61a956aa1",
                                     review_dir=review if review.exists() else None)
     assert c.manifest_sha256 == PC.PINNED_MANIFEST_SHA256 and c.manifest_field_service_git_base_checkpoint == "6952d8c"
     assert c.input_source_file_count == 927
     if review.exists():
         assert c.reviewed_source_comparison["files"]["scripts/build_price_integration_candidate.py"] == \
             "IDENTICAL_AFTER_CRLF_NORMALISATION"
-    assert tree(V4) == before
+    assert tree(LIVE_FROZEN_V4) == before
 
 
 def test_staged_bar_conversion_round_trips(tmp_path, home):

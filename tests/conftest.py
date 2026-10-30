@@ -28,13 +28,18 @@ def fixture_obs(oid: str = "obs_fixture_1", **kw) -> C.SourceObservation:
 def pytest_addoption(parser):
     parser.addoption("--live-data", action="store_true", default=False,
                      help="also run tests marked live_data: they read the owner's live market data and collector files (read only)")
+    parser.addoption("--frozen-candidate", action="store_true", default=False,
+                     help="also run tests marked frozen_candidate: they read the frozen v4 price candidate outside the "
+                          "repository (read only)")
 
 
 def pytest_collection_modifyitems(config, items):
-    """T-021: a live_data test reads mutable files outside the repository, so the default suite never runs it."""
-    if config.getoption("--live-data"):
-        return
-    live = [i for i in items if i.get_closest_marker("live_data")]
-    if live:
-        config.hook.pytest_deselected(items=live)
-        items[:] = [i for i in items if i not in live]
+    """T-021/T-022: a test marked live_data or frozen_candidate reads files outside the repository, so the default suite
+    never runs it."""
+    deselected = []
+    for marker, option in (("live_data", "--live-data"), ("frozen_candidate", "--frozen-candidate")):
+        if not config.getoption(option):
+            deselected += [i for i in items if i.get_closest_marker(marker)]
+    if deselected:
+        config.hook.pytest_deselected(items=deselected)
+        items[:] = [i for i in items if i not in deselected]

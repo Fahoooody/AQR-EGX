@@ -21,7 +21,6 @@ from egxlab.staging import price_candidate as PC
 from egxlab.staging.core import EgxCalendar, StagedIssue, admission_report, bars_of, put_issue
 from egxlab.staging.matrix import usage_matrix
 
-V4 = Path(r"C:\Users\mofah\Documents\ChatGPT\AQR\outputs\egx_price_integration_candidate_v4_20261016")
 IDS = {"AAAA": ("AAAA.CA", "EGS00000A011"), "BBBB": ("BBBB.CA", "EGS00000B019")}
 # Sun..Thu sessions; 2026-01-11 (Sun) follows a weekend, 2026-01-13 is the masked "event" date
 DATES = ["2026-01-04", "2026-01-05", "2026-01-06", "2026-01-07", "2026-01-08", "2026-01-11", "2026-01-12", "2026-01-13"]
@@ -79,7 +78,7 @@ def make_candidate(root: Path, mutate: Mutate | None = None, keys=("AAAA", "BBBB
         rows = _bars(sym, isin, raw, capture, vols)
         el = _eligibility(MASKS)
         v = {"validator_version": PC.VALIDATOR_VERSION, "reparse_version": PC.REPARSE_VERSION, "capture_id": capture,
-             "source_id": "EGX_PUBLIC_BETA", "provider_owner": "egx_collection_v1", "origin": "saved_original",
+             "source_id": "EGX_PUBLIC_BETA", "provider_owner": "synthetic_provider", "origin": "saved_original",
              "is_point_in_time_labeled": False,
              "identity": {"valid": True, "status": "VALID_CANONICAL", "canonical_symbol": sym, "canonical_isin": isin,
                           "currency_code": "EGP"},
@@ -473,29 +472,33 @@ def test_existing_admission_and_matrix_gates_still_refuse(tmp_path, home):
         assert "raw payload not re-hashed" in r["reasons"]["research_close_only"]
 
 
-# --------------------------------------------------------------------------------------- the frozen v4 candidate
+# ------------------------------------------- the frozen v4 candidate (explicit integration check, never live data)
+# A frozen 2026-10-16 artifact outside the repository. Named LIVE_* so the default-suite guard sees an external path; every
+# use is inside a frozen_candidate test or a live_-named fixture, so no default test reaches it.
+LIVE_FROZEN_V4 = Path(r"C:\Users\mofah\Documents\ChatGPT\AQR\outputs\egx_price_integration_candidate_v4_20261016")
 NEEDED = ["HASH_MANIFEST.json", PC.INDEX] + [f"validated_histories/{k}_EGX_PUBLIC_BETA_latest_{x}"
                                              for k in ("ARAB", "COMI", "GGCC", "IFAP", "INFI", "LUTS", "MPCO", "ZMID")
                                              for x in ("bars.csv", "validation.json")]
-v4 = pytest.mark.skipif(not (V4 / "HASH_MANIFEST.json").is_file(), reason="frozen v4 candidate not on this machine")
 
 
 @pytest.fixture
-def v4_copy(tmp_path):
+def live_v4_copy(tmp_path):
+    if not (LIVE_FROZEN_V4 / "HASH_MANIFEST.json").is_file():
+        pytest.skip("frozen v4 candidate absent: explicit integration check --frozen-candidate")
     dst = tmp_path / "v4_copy"
     for rel in NEEDED:
         (dst / rel).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(V4 / rel, dst / rel)
+        shutil.copyfile(LIVE_FROZEN_V4 / rel, dst / rel)
     return dst
 
 
-@v4
-def test_frozen_v4_comi_infi_import_and_repeat(v4_copy, home):
-    a = PC.import_candidates(home, v4_copy)
+@pytest.mark.frozen_candidate
+def test_frozen_v4_comi_infi_import_and_repeat(live_v4_copy, home):
+    a = PC.import_candidates(home, live_v4_copy)
     assert a["manifest_sha256"] == PC.PINNED_MANIFEST_SHA256
     assert [(s["key"], s["rows"], s["new"]) for s in a["series"]] == [("COMI", 707, True), ("INFI", 709, True)]
     first = counts(home)
-    b = PC.import_candidates(home, v4_copy)
+    b = PC.import_candidates(home, live_v4_copy)
     assert (b["staged_new"], b["unchanged"], b["observations_new"]) == (0, 2, 0) and counts(home) == first == (2, 1416, 2)
     view = {h["symbol"]: h for h in PC.history_view(home)}
     assert view["COMI.CA"]["required_return_masks"] == ["2023-11-06", "2023-11-26", "2023-12-17", "2024-01-14", "2025-12-17"]
@@ -506,35 +509,35 @@ def test_frozen_v4_comi_infi_import_and_repeat(v4_copy, home):
         assert h["null_counts"]["adj_close"] == h["rows"] and h["known_at"].startswith("2026-10-13T17:30")
 
 
-@v4
-def test_frozen_v4_eligibility_luts_denied_and_ohlc_recommendations_denied_for_all_eight(v4_copy, home):
-    t = PC.eligibility_table(v4_copy)
+@pytest.mark.frozen_candidate
+def test_frozen_v4_eligibility_luts_denied_and_ohlc_recommendations_denied_for_all_eight(live_v4_copy, home):
+    t = PC.eligibility_table(live_v4_copy)
     assert sorted(t) == ["ARAB", "COMI", "GGCC", "IFAP", "INFI", "LUTS", "MPCO", "ZMID"]
     for key, row in t.items():
         for use in ("ohlc_replay", "recommendations", "portfolio_valuation", "orders", "production_backtest"):
             assert row[use] == "DENIED", (key, use)
         assert row["close_only_research"] == ("DENIED" if key == "LUTS" else "ALLOWED"), key
     with pytest.raises(PC.CandidateRefused) as ex:
-        PC.import_candidates(home, v4_copy, ("LUTS",), identities={"LUTS": ("LUTS.CA", "EGS07661C019")})
+        PC.import_candidates(home, live_v4_copy, ("LUTS",), identities={"LUTS": ("LUTS.CA", "EGS07661C019")})
     assert ex.value.code == "USE_DENIED"
     assert counts(home) == (0, 0, 0)
 
 
-@v4
-def test_frozen_v4_tampered_copy_is_refused(v4_copy, home):
-    bars = v4_copy / "validated_histories" / "INFI_EGX_PUBLIC_BETA_latest_bars.csv"
+@pytest.mark.frozen_candidate
+def test_frozen_v4_tampered_copy_is_refused(live_v4_copy, home):
+    bars = live_v4_copy / "validated_histories" / "INFI_EGX_PUBLIC_BETA_latest_bars.csv"
     b = bars.read_bytes()
     bars.write_bytes(b.replace(b",EGS01041C010,", b",EGS01041C011,", 1))
     with pytest.raises(PC.CandidateRefused) as ex:
-        PC.import_candidates(home, v4_copy)
+        PC.import_candidates(home, live_v4_copy)
     assert (ex.value.code, ex.value.key) == ("FILE_HASH_MISMATCH", "INFI")
     bars.write_bytes(b)
     with pytest.raises(PC.CandidateRefused) as ex:          # a wrong pinned identity refuses although the files are intact
-        PC.import_candidates(home, v4_copy, identities={**PC.TRIAL_IDENTITIES, "COMI": ("COMI.CA", "EGS60121C019")})
+        PC.import_candidates(home, live_v4_copy, identities={**PC.TRIAL_IDENTITIES, "COMI": ("COMI.CA", "EGS60121C019")})
     assert (ex.value.code, ex.value.key) == ("IDENTITY_MISMATCH", "COMI")
-    m = v4_copy / "HASH_MANIFEST.json"
+    m = live_v4_copy / "HASH_MANIFEST.json"
     m.write_bytes(m.read_bytes() + b"\n")
     with pytest.raises(PC.CandidateRefused) as ex:
-        PC.import_candidates(home, v4_copy)
+        PC.import_candidates(home, live_v4_copy)
     assert ex.value.code == "MANIFEST_DIGEST_MISMATCH"
     assert counts(home) == (0, 0, 0)

@@ -2,15 +2,18 @@
 
 Mechanism (static, so it needs no machine state and cannot be skipped by a missing folder):
 
-* A string literal that points into the owner's output store (``Documents/ChatGPT/AQR/outputs``) or data home
-  (``Desktop/AQR-EGX/data``) is allowed only as the value of a MODULE-LEVEL constant whose name starts with ``LIVE_``.
-  Docstrings are exempt: they read nothing.
-* A ``LIVE_*`` name may be used only inside a function that is marked ``@pytest.mark.live_data`` or whose name starts with
-  ``live_`` / ``_live_`` (a live fixture or helper). A default test never mentions one.
-* A test that is not marked ``live_data`` must not request a fixture whose name starts with ``live_``.
+* A string literal that points into the owner's output store (``Documents/ChatGPT/AQR/outputs``), data home
+  (``Desktop/AQR-EGX/data``) or the frozen v4 candidate under the output store is allowed only as the value of a
+  MODULE-LEVEL constant whose name starts with ``LIVE_``. Docstrings are exempt: they read nothing.
+* A ``LIVE_*`` name may be used only inside a function that is marked ``@pytest.mark.live_data`` or
+  ``@pytest.mark.frozen_candidate``, or whose name starts with ``live_`` / ``_live_`` (a live fixture or helper). A default
+  test never mentions one.
+* A test that is not marked ``live_data`` or ``frozen_candidate`` must not request a fixture whose name starts with
+  ``live_``.
 
-``conftest.py`` deselects ``live_data`` tests unless ``--live-data`` is given, so together the default suite reaches no
-external path. The scan is run on planted violations below so that the guard is shown to fail when it should.
+``conftest.py`` deselects ``live_data`` tests unless ``--live-data`` is given and ``frozen_candidate`` tests unless
+``--frozen-candidate`` is given, so together the default suite reaches no external path. The scan is run on planted
+violations below so that the guard is shown to fail when it should.
 
 Limits (it is a tripwire, not a proof): it reads literals and names, so it does NOT catch a path built dynamically (string
 concatenation, ``Path("C:/Users/...") / "Documents" / ...`` split across literals, ``Path.home()``), an environment variable, a
@@ -32,13 +35,13 @@ FORBIDDEN = ("documents/chatgpt/aqr/outputs", "desktop/aqr-egx/data", "chatgpt",
 # Modules outside T-021's scope that still carry an external path. They are named here, with the reason, so the guard stays
 # green without hiding them; ``test_the_known_exceptions_are_still_violations`` fails once one is migrated, to force removal.
 KNOWN_UNMIGRATED = {
-    "unit/test_price_candidate_adapter.py": "reads the frozen v4 price candidate (V4 / @v4); not one of T-021's six files",
     "unit/test_ca_notice.py": "line 445 uses the folder names egx_collection_v1 / Egx_Collection_V1 as path segments of a pure string classifier; it reads nothing",
 }
+EXTERNAL_MARKS = ("live_data", "frozen_candidate")
 
 
-def _is_live_mark(node: ast.expr) -> bool:
-    return isinstance(node, ast.Attribute) and node.attr == "live_data" and isinstance(node.value, ast.Attribute) \
+def _is_external_mark(node: ast.expr) -> bool:
+    return isinstance(node, ast.Attribute) and node.attr in EXTERNAL_MARKS and isinstance(node.value, ast.Attribute) \
         and node.value.attr == "mark"
 
 
@@ -63,8 +66,8 @@ def violations(source: str) -> list[str]:
                 out.append(node)
         return out
 
-    def is_live(fn: ast.FunctionDef) -> bool:
-        return any(_is_live_mark(d) for d in fn.decorator_list) or fn.name.startswith(("live_", "_live_"))
+    def is_external_context(fn: ast.FunctionDef) -> bool:
+        return any(_is_external_mark(d) for d in fn.decorator_list) or fn.name.startswith(("live_", "_live_"))
 
     found: list[str] = []
     for node in ast.walk(tree):
@@ -75,13 +78,14 @@ def violations(source: str) -> list[str]:
         elif (isinstance(node, ast.Name) and node.id.startswith("LIVE_") and isinstance(node.ctx, ast.Load)) or \
                 (isinstance(node, ast.Attribute) and node.attr.startswith("LIVE_") and isinstance(node.ctx, ast.Load)):
             name = node.id if isinstance(node, ast.Name) else node.attr
-            if not any(is_live(f) for f in enclosing_functions(node)):
-                found.append(f"line {node.lineno}: {name} used outside a live_data test, live fixture or live helper")
+            if not any(is_external_context(f) for f in enclosing_functions(node)):
+                found.append(f"line {node.lineno}: {name} used outside a live_data/frozen_candidate test or live helper")
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_"):
-            marked = any(_is_live_mark(d) for d in node.decorator_list)
+            marked = any(_is_external_mark(d) for d in node.decorator_list)
             args = [a.arg for a in node.args.args]
             if not marked and any(a.startswith("live_") for a in args):
-                found.append(f"line {node.lineno}: {node.name} requests a live fixture but is not marked live_data")
+                found.append(f"line {node.lineno}: {node.name} requests a live fixture but is not marked "
+                             f"live_data or frozen_candidate")
     return found
 
 
@@ -143,6 +147,10 @@ def test_the_scan_detects_a_planted_violation(source):
     'import pytest\nLIVE_ROOT = "C:/Users/mofah/Desktop/AQR-EGX/data"\n\n@pytest.mark.live_data\ndef test_live_a():\n    assert LIVE_ROOT\n',
     'LIVE_ROOT = "C:/Users/mofah/Desktop/AQR-EGX/data"\n\n@pytest.fixture\ndef live_state():\n    return LIVE_ROOT\n',
     'import pytest\n\n@pytest.mark.live_data\ndef test_live_a(live_state):\n    pass\n',
+    'import pytest\nLIVE_ROOT = "C:/Users/mofah/Documents/ChatGPT/AQR/outputs/x"\n\n'
+    '@pytest.mark.frozen_candidate\ndef test_frozen_a():\n    assert LIVE_ROOT\n',
+    'import pytest\nLIVE_ROOT = "C:/Users/mofah/Documents/ChatGPT/AQR/outputs/x"\n\n@pytest.fixture\n'
+    'def live_frozen():\n    return LIVE_ROOT\n\n@pytest.mark.frozen_candidate\ndef test_frozen_a(live_frozen):\n    pass\n',
 ])
 def test_the_scan_accepts_a_declared_live_context(source):
     assert violations(source) == [], source
@@ -153,3 +161,10 @@ def test_a_default_run_collects_no_live_data_test(request):
     if request.config.getoption("--live-data"):
         return
     assert [i.nodeid for i in request.session.items if i.get_closest_marker("live_data")] == []
+
+
+def test_a_default_run_collects_no_frozen_candidate_test(request):
+    """Unless ``--frozen-candidate`` was given, no collected item carries the frozen-artifact marker."""
+    if request.config.getoption("--frozen-candidate"):
+        return
+    assert [i.nodeid for i in request.session.items if i.get_closest_marker("frozen_candidate")] == []
