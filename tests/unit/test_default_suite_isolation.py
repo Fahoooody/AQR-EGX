@@ -15,10 +15,11 @@ Mechanism (static, so it needs no machine state and cannot be skipped by a missi
 ``--frozen-candidate`` is given, so together the default suite reaches no external path. The scan is run on planted
 violations below so that the guard is shown to fail when it should.
 
-Limits (it is a tripwire, not a proof): it reads literals and names, so it does NOT catch a path built dynamically (string
-concatenation, ``Path("C:/Users/...") / "Documents" / ...`` split across literals, ``Path.home()``), an environment variable, a
-default home chosen inside ``src``, a ``live_``-named helper called from a default test, or a ``LIVE_*`` constant imported
-under a different name (``from m import LIVE_ROOT as ROOT`` then used in a default test; the name is what is checked). The
+Limits (it is a tripwire, not a proof): it matches forbidden path segments in non-docstring string literals, so it does
+NOT catch a segment split by concatenation (``"Chat" + "GPT"``), a path chosen only from an environment variable or from
+outside ``tests`` (``src`` may choose a home), a ``live_``-named helper called from a default test (only fixture argument
+names are checked), or a ``LIVE_*`` constant imported under another name (``from m import LIVE_ROOT as ROOT``; the name is
+what is checked). A literal segment is caught however the path is assembled, including ``Path.home() / "ChatGPT"``. The
 behavioural guarantees are the ``conftest.py`` deselection, the tmp-only fixtures, and the in-session check at the end of
 this module.
 """
@@ -170,3 +171,42 @@ def test_a_default_run_collects_no_frozen_candidate_test(request):
     if request.config.getoption("--frozen-candidate"):
         return
     assert [i.nodeid for i in request.session.items if i.get_closest_marker("frozen_candidate")] == []
+
+
+def test_a_test_carrying_both_markers_is_deselected_and_reported_once():
+    """The two markers can coincide; ``pytest_collection_modifyitems`` must report such an item once, not twice."""
+    from tests import conftest as root
+
+    class Item:
+        def __init__(self, *marks):
+            self.marks = set(marks)
+
+        def get_closest_marker(self, name):
+            return object() if name in self.marks else None
+
+    class Hook:
+        def __init__(self):
+            self.reported = []
+
+        def pytest_deselected(self, items):
+            self.reported.extend(items)
+
+    class Config:
+        def __init__(self, enabled):
+            self.enabled, self.hook = enabled, Hook()
+
+        def getoption(self, name):
+            return self.enabled
+
+    both, live, frozen, plain = (Item("live_data", "frozen_candidate"), Item("live_data"),
+                                 Item("frozen_candidate"), Item())
+    items = [both, live, frozen, plain]
+    config = Config(False)
+    root.pytest_collection_modifyitems(config, items)
+    assert config.hook.reported == [both, live, frozen]
+    assert items == [plain]
+
+    items = [both, live, frozen, plain]
+    config = Config(True)
+    root.pytest_collection_modifyitems(config, items)
+    assert config.hook.reported == [] and items == [both, live, frozen, plain]

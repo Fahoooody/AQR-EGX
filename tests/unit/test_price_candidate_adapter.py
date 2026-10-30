@@ -483,13 +483,35 @@ NEEDED = ["HASH_MANIFEST.json", PC.INDEX] + [f"validated_histories/{k}_EGX_PUBLI
 
 @pytest.fixture
 def live_v4_copy(tmp_path):
-    if not (LIVE_FROZEN_V4 / "HASH_MANIFEST.json").is_file():
-        pytest.skip("frozen v4 candidate absent: explicit integration check --frozen-candidate")
+    live_v4_require()
     dst = tmp_path / "v4_copy"
     for rel in NEEDED:
         (dst / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(LIVE_FROZEN_V4 / rel, dst / rel)
     return dst
+
+
+def live_v4_require() -> None:
+    """The check is explicitly selected, so an absent folder means the artifact is not on this machine; a folder that is
+    present without its manifest is incomplete (``Candidate`` refuses it with ``MANIFEST_MISSING``) and must not skip."""
+    if not LIVE_FROZEN_V4.exists():
+        pytest.skip("frozen v4 candidate not available on this machine: explicit integration check --frozen-candidate")
+    if not (LIVE_FROZEN_V4 / "HASH_MANIFEST.json").is_file():
+        pytest.fail(f"frozen v4 candidate is present but incomplete: {LIVE_FROZEN_V4 / 'HASH_MANIFEST.json'} is missing")
+
+
+def test_live_v4_require_skips_an_absent_artifact_and_fails_an_incomplete_one(tmp_path, monkeypatch):
+    monkeypatch.setattr("tests.unit.test_price_candidate_adapter.LIVE_FROZEN_V4", tmp_path / "absent")
+    with pytest.raises(pytest.skip.Exception):
+        live_v4_require()
+    incomplete = tmp_path / "candidate"
+    incomplete.mkdir()
+    monkeypatch.setattr("tests.unit.test_price_candidate_adapter.LIVE_FROZEN_V4", incomplete)
+    with pytest.raises(pytest.fail.Exception) as ex:
+        live_v4_require()
+    assert "present but incomplete" in str(ex.value)
+    (incomplete / "HASH_MANIFEST.json").write_text("{}", encoding="utf-8")
+    live_v4_require()
 
 
 @pytest.mark.frozen_candidate

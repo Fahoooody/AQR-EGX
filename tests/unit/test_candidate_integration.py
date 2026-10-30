@@ -21,7 +21,8 @@ from egxlab.staging.core import EgxCalendar, StagedBar, admission_report, bars_o
 from egxlab.staging.matrix import usage_matrix
 
 from tests.unit.test_collector_bridge import Col
-from tests.unit.test_price_candidate_adapter import (DATES, IDS, LIVE_FROZEN_V4, load, make_candidate, tree)
+from tests.unit.test_price_candidate_adapter import (DATES, IDS, LIVE_FROZEN_V4, live_v4_require, load, make_candidate,
+                                                     tree)
 
 NOW = datetime(2026, 1, 14, 18, 0, tzinfo=timezone.utc)
 CAPTURED = "2026-01-14T17:30:01.000000+00:00"
@@ -289,8 +290,7 @@ def test_clarification_separates_base_and_reviewed_checkpoint_and_never_writes_t
 
 @pytest.mark.frozen_candidate
 def test_real_v4_clarification_is_computed_read_only():
-    if not (LIVE_FROZEN_V4 / "HASH_MANIFEST.json").is_file():
-        pytest.skip("frozen v4 candidate absent: explicit integration check --frozen-candidate")
+    live_v4_require()
     before = tree(LIVE_FROZEN_V4)
     review = LIVE_FROZEN_V4.parent / "review_price_candidate_7c2f830_20261016_ce365137"
     c = CI.provenance_clarification(LIVE_FROZEN_V4, reviewed_checkpoint="7c2f83030a9a493dc9703997c7fb87c61a956aa1",
