@@ -17,8 +17,10 @@ violations below so that the guard is shown to fail when it should.
 
 Limits (it is a tripwire, not a proof): it reads literals and names, so it does NOT catch a path built dynamically (string
 concatenation, ``Path("C:/Users/...") / "Documents" / ...`` split across literals, ``Path.home()``), an environment variable, a
-default home chosen inside ``src``, or a ``live_``-named helper called from a default test. The behavioural guarantees are the
-``conftest.py`` deselection, the tmp-only fixtures, and the in-session check at the end of this module.
+default home chosen inside ``src``, a ``live_``-named helper called from a default test, or a ``LIVE_*`` constant imported
+under a different name (``from m import LIVE_ROOT as ROOT`` then used in a default test; the name is what is checked). The
+behavioural guarantees are the ``conftest.py`` deselection, the tmp-only fixtures, and the in-session check at the end of
+this module.
 """
 from __future__ import annotations
 

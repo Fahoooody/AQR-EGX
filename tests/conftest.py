@@ -36,10 +36,12 @@ def pytest_addoption(parser):
 def pytest_collection_modifyitems(config, items):
     """T-021/T-022: a test marked live_data or frozen_candidate reads files outside the repository, so the default suite
     never runs it."""
-    deselected = []
+    deselected = {}
     for marker, option in (("live_data", "--live-data"), ("frozen_candidate", "--frozen-candidate")):
         if not config.getoption(option):
-            deselected += [i for i in items if i.get_closest_marker(marker)]
+            for i in items:
+                if i.get_closest_marker(marker):
+                    deselected[id(i)] = i          # one item carrying both markers is deselected and reported once
     if deselected:
-        config.hook.pytest_deselected(items=deselected)
-        items[:] = [i for i in items if i not in deselected]
+        config.hook.pytest_deselected(items=list(deselected.values()))
+        items[:] = [i for i in items if id(i) not in deselected]
