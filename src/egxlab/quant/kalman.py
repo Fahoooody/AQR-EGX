@@ -99,9 +99,9 @@ FILTER_COVERAGE_SCOPE = (
     "both scenarios while the RMSE against the true beta is several times larger under the step - the interval is "
     "the width of the estimation noise and never grows to cover a regime change, because a random walk with a "
     "training-window variance has no way to know one happened. The innovation column is the channel that "
-    "does react: its test-window standardised sd is far above 1 across the planted step and near 1 when the model "
-    "holds. The numeric figures printed here in an earlier version came from an unrecorded generator and are not "
-    "reproducible as stated; they are removed rather than restated.")
+    "does react: its test-window standardised sd rises far above the unit value the model implies across the "
+    "planted step. The numeric figures printed here in an earlier version came from an unrecorded generator and are "
+    "not reproducible as stated; they are removed rather than restated.")
 
 
 def _dtype_of(values) -> type:
