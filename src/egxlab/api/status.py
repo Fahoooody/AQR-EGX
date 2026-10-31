@@ -142,6 +142,9 @@ def _ai(svc: ReadService, s: Any) -> dict[str, Any]:
             "recent_usage": H.usage_rows(s, limit=30)}
 
 
+_ERROR_TEXT_LIMIT = 240          # one line of a child's error, or of the launcher's own, and no more
+
+
 def _step_note(step: dict[str, Any]) -> str:
     if step.get("exit_code") in (0, None) and not step.get("timed_out"):
         return ""
@@ -151,7 +154,7 @@ def _step_note(step: dict[str, Any]) -> str:
     except OSError:
         text = ""
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
-    return (lines[-1][:240] if lines else "No error text was recorded.")
+    return (lines[-1][: _ERROR_TEXT_LIMIT] if lines else "No error text was recorded.")
 
 
 # The launcher's own verdict, as `runs\<stamp>\run.json` records it since T-024. Only these states are read; anything
@@ -161,7 +164,6 @@ _SEVERE_LEAD = {
     "ERROR": "Collection finished, but the run reported an error.",
 }
 _OUTCOME_STATES = {"HEALTHY", "DEGRADED_MARKET_OUTPUT", "DEGRADED_OPTIONAL_SOURCE", *_SEVERE_LEAD}
-_ERROR_TEXT_LIMIT = 240          # the same cap _step_note applies to a child's last error line
 
 
 def _outcome_verdict(record: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
@@ -201,16 +203,20 @@ def _market_text(outcome: dict[str, Any]) -> str:
     """Why the market output is incomplete, from the structured fields rather than the free-text reasons.
 
     The launcher writes ``market_pipeline`` with the build's own state and whether it published; building the sentence
-    from those cannot drift from what the record says. A run whose verdict could not be read is *unverified*, which is
-    weaker than incomplete, so it says that instead.
+    from those cannot drift from what the record says. Only ``PARTIAL`` means "built, but incomplete": any other state
+    in a record the launcher called market-degraded contradicts itself, so the sentence reports the state it found and
+    claims neither completeness nor incompleteness.
     """
     pipeline = _pipeline(outcome)
-    if pipeline:
+    if pipeline and pipeline["state"] == "PARTIAL":
         published = pipeline.get("published")
-        tail = (f"The build reported {pipeline['state']} and published the snapshot." if published is True
-                else f"The build reported {pipeline['state']} and did not publish the snapshot." if published is False
-                else f"The build reported {pipeline['state']} and its publication state is not recorded.")
+        tail = (f"The build reported PARTIAL and published the snapshot." if published is True
+                else "The build reported PARTIAL and did not publish the snapshot." if published is False
+                else "The build reported PARTIAL and its publication state is not recorded.")
         lead = "Collection finished, but the market output is incomplete."
+    elif pipeline:
+        lead, tail = ("Collection finished, but the market output could not be verified.",
+                      f"The build reported {pipeline['state']}.")
     else:
         lead, tail = "Collection finished, but the market output could not be verified.", "The build left no readable verdict."
     optional = _names(outcome.get("optional_failed_steps"))
@@ -222,8 +228,9 @@ def _market_text(outcome: dict[str, Any]) -> str:
 def _optional_text(outcome: dict[str, Any], steps: list[Any]) -> str:
     """Why the optional source failed, naming the step and the exit code the step record already holds.
 
-    The sentence about the market half is only written when the record actually carries a market verdict saying it was
-    fine: a run with no pipeline step must not be told its market data is complete.
+    The sentence about the market half is only written when the record actually carries a market verdict saying the
+    build was fine and did not report itself unpublished: a run with no pipeline step must not be told its market
+    output is complete, and neither must one whose own verdict says otherwise.
     """
     codes = {s.step: s.exit_code for s in steps}
     named = [f"{name} exited {codes[name]}" if codes.get(name) is not None else name
@@ -231,24 +238,34 @@ def _optional_text(outcome: dict[str, Any], steps: list[Any]) -> str:
     text = (f"Collection finished, but an optional source failed: {', '.join(named)}." if named
             else "Collection finished, but an optional source failed.")
     pipeline = _pipeline(outcome)
-    if pipeline and pipeline["state"] == "OK":
+    if pipeline and pipeline["state"] == "OK" and pipeline.get("published") is not False:
         text += " The market output is complete."
     return text
 
 
-def _severe_text(state: str, outcome: dict[str, Any]) -> str:
-    """The critical and error wordings, with the launcher's first stated reason or its error text when it gives one."""
-    lead = _SEVERE_LEAD[state]
+def _severe_detail(state: str, outcome: dict[str, Any]) -> str:
+    """The launcher's own words for a critical or error run: its first reason, or its error text."""
     if state == "ERROR":
         error = outcome.get("error")
-        detail = _as_sentence(error[: _ERROR_TEXT_LIMIT]) if isinstance(error, str) else ""
-    else:
-        reasons = _names(outcome.get("reasons"))
-        detail = _as_sentence(reasons[0]) if reasons else ""
-    return f"{lead} {detail}".strip()
+        return _as_sentence(error[: _ERROR_TEXT_LIMIT]) if isinstance(error, str) else ""
+    reasons = _names(outcome.get("reasons"))
+    return _as_sentence(reasons[0]) if reasons else ""
+
+
+def _severe_text(state: str, outcome: dict[str, Any]) -> str:
+    return f"{_SEVERE_LEAD[state]} {_severe_detail(state, outcome)}".strip()
 
 
 def collector_runs(root: Path | None, limit: int = 6) -> list[A.CollectorRun]:
+    """The collector's own run records, newest first, each with the status a person reads.
+
+    The order is fixed. A record that cannot be read, and a record without a finish time, are both unfinished, whatever
+    they claim: the launcher writes its own outcome into an aborted run, and calling that finished would hide the
+    interruption. A finished run is then judged on its steps — none completed is FAILED, some failed is PARTIAL, all
+    clean is COMPLETE — and finally the launcher's verdict can only move it towards less healthy: a degraded verdict
+    makes a clean run PARTIAL, and a critical or error verdict adds its own reason to whatever the steps already said.
+    A record with no verdict this build recognises is judged on its steps alone, exactly as before the field existed.
+    """
     if root is None or not (root / "runs").is_dir():
         return []
     out = []
@@ -279,17 +296,26 @@ def collector_runs(root: Path | None, limit: int = 6) -> list[A.CollectorRun]:
             status, text = "PARTIAL", f"Partial: {len(bad)} of {len(steps)} steps failed ({', '.join(x.step for x in bad)})"
         else:
             status, text = "COMPLETE", f"All {len(steps)} steps exited normally (data quality is checked separately)"
-        # The verdict can only make a run look less healthy than its steps do, never more. Every step keeps its exit
-        # code and its log, so the detail behind the wording is still there.
-        if verdict and status in ("COMPLETE", "PARTIAL"):
+        # The verdict can only make a run look less healthy than its steps do, never more: a degraded verdict cannot
+        # lift a run whose steps failed, and every step keeps its exit code and its log.
+        if verdict:
             state, outcome = verdict
-            if state == "DEGRADED_MARKET_OUTPUT":
-                status, text = "PARTIAL", _market_text(outcome)
-            elif state == "DEGRADED_OPTIONAL_SOURCE":
-                status, text = "PARTIAL", _optional_text(outcome, steps)
-            elif state in ("CRITICAL", "ERROR") and status == "COMPLETE":
+            if state in ("DEGRADED_MARKET_OUTPUT", "DEGRADED_OPTIONAL_SOURCE") and status in ("COMPLETE", "PARTIAL"):
+                status = "PARTIAL"
+                text = _market_text(outcome) if state == "DEGRADED_MARKET_OUTPUT" else _optional_text(outcome, steps)
+            elif state == "CRITICAL":
+                if status == "COMPLETE":
+                    # No process failed, so the verdict is the only evidence that anything went wrong.
+                    status, text = "PARTIAL", _severe_text(state, outcome)
                 # With a failing step already visible, the step wording is the more specific one and stays.
-                status, text = "PARTIAL", _severe_text(state, outcome)
+            elif state == "ERROR":
+                detail = _severe_detail(state, outcome)
+                if status == "COMPLETE":
+                    status, text = "PARTIAL", _severe_text(state, outcome)
+                elif detail and detail not in text:
+                    # The launcher's own failure is never already in the step wording, so it is added to it: a crash
+                    # must not lose the reason it recorded.
+                    text = f"{text}{'' if text.endswith('.') else '.'} {detail}"
         out.append(A.CollectorRun(stamp=str(r.get("started_stamp_utc") or d.name), finished_at=r.get("finished_at_utc"),
                                   status=status, status_text=text, steps=steps, admission=r.get("admission"),
                                   production_eligible=r.get("production_eligible")))

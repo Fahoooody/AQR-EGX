@@ -41,7 +41,7 @@ function collector(status: string, statusText: string, exitCodes: Record<string,
 }
 
 const MARKET_TEXT = "Collection finished, but the market output is incomplete. The build reported PARTIAL and published the snapshot.";
-const OPTIONAL_TEXT = "Collection finished, but an optional source failed: public-document-sample exited 1. The market data is complete.";
+const OPTIONAL_TEXT = "Collection finished, but an optional source failed: public-document-sample exited 1. The market output is complete.";
 
 describe("the research-collector card", () => {
   it("shows a degraded market run as PARTIAL with its own explanation", () => {
@@ -88,6 +88,13 @@ describe("the research-collector card", () => {
   it("does not print an empty failure list when a failed run has no step records", () => {
     render(<CollectorSection col={collector("FAILED", "Failed: no step completed", {}, [])} />);
     expect(screen.queryByText(/Steps that failed/)).toBeNull();
+  });
+
+  it("does not claim a crashed run is still going", () => {
+    const crashed = "Not recorded as finished. Cannot find path 'C:\\collector\\collect.py' because it does not exist.";
+    render(<CollectorSection col={collector("RUNNING_OR_INTERRUPTED", crashed)} />);
+    expect(screen.getByText(crashed)).toBeTruthy();
+    expect(screen.queryByText(/still going/)).toBeNull();
   });
 
   it("still shows an unfinished run as not recorded as finished", () => {

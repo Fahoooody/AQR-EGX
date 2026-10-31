@@ -12,8 +12,10 @@ Precedence, in this order:
 
 1. no readable record            -> RUNNING_OR_INTERRUPTED
 2. no finished_at_utc            -> RUNNING_OR_INTERRUPTED, whatever `outcome` says (its error text is still carried)
-3. a recognised outcome          -> PARTIAL when the steps look clean or partly failed
-4. no outcome, or one this build cannot read -> the step-derived result, exactly as before
+3. the step record               -> FAILED when no step completed, PARTIAL when some failed, COMPLETE when all are clean
+4. the launcher's verdict        -> can only move that towards less healthy: a degraded verdict makes a clean or partly
+                                    failed run PARTIAL, and a critical or error verdict adds its own reason
+5. no outcome, or one this build cannot read -> step 3's result, exactly as before
 """
 from __future__ import annotations
 
@@ -132,6 +134,24 @@ def test_optional_source_degradation_claims_nothing_about_a_market_build_that_di
     assert run.status_text == "Collection finished, but an optional source failed: public-document-sample exited 1."
 
 
+def test_optional_source_degradation_claims_nothing_when_the_pipeline_did_not_succeed(tmp_path):
+    """A pipeline that ran and did not report OK is not evidence that the market output is complete."""
+    steps = [(n, 1 if n == "public-document-sample" else 0) for n, _ in CLEAN_STEPS]
+    outcome = _outcome("DEGRADED_OPTIONAL_SOURCE", pipeline={"state": "UNAVAILABLE", "exit_code": 4, "published": False},
+                       optional_failed=["public-document-sample"])
+    run = _one(_root(tmp_path, steps=steps, outcome=outcome))
+    assert run.status_text == "Collection finished, but an optional source failed: public-document-sample exited 1."
+
+
+def test_optional_source_degradation_claims_nothing_when_the_snapshot_was_not_published(tmp_path):
+    steps = [(n, 1 if n == "public-document-sample" else 0) for n, _ in CLEAN_STEPS]
+    outcome = _outcome("DEGRADED_OPTIONAL_SOURCE",
+                       pipeline={"state": "OK", "exit_code": 0, "published": False},
+                       optional_failed=["public-document-sample"])
+    run = _one(_root(tmp_path, steps=steps, outcome=outcome))
+    assert run.status_text == "Collection finished, but an optional source failed: public-document-sample exited 1."
+
+
 def test_optional_source_degradation_without_a_named_step_still_reads_as_a_sentence(tmp_path):
     outcome = _outcome("DEGRADED_OPTIONAL_SOURCE", pipeline=OK_PIPELINE)
     run = _one(_root(tmp_path, outcome=outcome))
@@ -170,6 +190,24 @@ def test_an_error_outcome_with_a_finish_time_is_not_complete(tmp_path):
     run = _one(_root(tmp_path, outcome=outcome))
     assert run.status == "PARTIAL"
     assert run.status_text == "Collection finished, but the run reported an error. The child could not be started."
+
+
+def test_an_error_outcome_with_no_step_records_keeps_the_launchers_reason(tmp_path):
+    """A pre-flight failure has a finish time and no steps: 'no step completed' alone would hide why."""
+    outcome = _outcome("ERROR", error="Run the documented plan/import setup before starting a batch.")
+    run = _one(_root(tmp_path, steps=[], outcome=outcome))
+    assert run.status == "FAILED"
+    assert run.status_text == ("Failed: no step completed."
+                               " Run the documented plan/import setup before starting a batch.")
+
+
+def test_an_inconsistent_market_verdict_is_not_called_incomplete(tmp_path):
+    """A record the launcher would not write: it says the market is degraded while its own pipeline says OK."""
+    outcome = _outcome("DEGRADED_MARKET_OUTPUT", pipeline={"state": "OK", "exit_code": 0, "published": True})
+    run = _one(_root(tmp_path, outcome=outcome))
+    assert run.status == "PARTIAL"
+    assert run.status_text == ("Collection finished, but the market output could not be verified."
+                               " The build reported OK.")
 
 
 # --------------------------------------------------------------------------------------------------- precedence

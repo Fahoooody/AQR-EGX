@@ -321,7 +321,9 @@ function CollectorRunCard({ run }: { run: CollectorRun }) {
         </div>
       ) : null}
       {run.status === "RUNNING_OR_INTERRUPTED" ? (
-        <p className="small muted" style={{ margin: 0 }}>The run is still going, or it was interrupted before it could record its end. Treat its data as unfinished.</p>
+        // No liveness claim: the sentence above already says what the record holds, which may be a launcher that
+        // stopped with an error rather than a run that is still going.
+        <p className="small muted" style={{ margin: 0 }}>This run has no recorded end, so treat its data as unfinished.</p>
       ) : null}
       <p className="small" style={{ margin: 0 }}>
         Collector's own admission result: {run.admission ?? "not recorded"}. Marked eligible for recommendations:{" "}
