@@ -1,4 +1,5 @@
-"""T-009 independent verification of ``egxlab.quant.covariance`` (``mp-cleaning/3``).
+"""T-009 independent verification of ``egxlab.quant.covariance`` (written against ``mp-cleaning/3``; repaired under
+T-016, now ``mp-cleaning/5``).
 
 Synthetic data only, no network. Every expected value comes from ``_ref_clean`` below (constant-residual-eigenvalue
 clipping written from numpy alone: Laloux, Cizeau, Bouchaud & Potters 1999; Lopez de Prado, Machine Learning for Asset
@@ -18,8 +19,8 @@ Group -> claim / hypothesis (ids from ``outputs/tasks/T-009/PREREGISTRATION.md``
   K6, G7        same rows, same mu, same optimiser; the duplicate-baseline drop
   G8 (K7)       the docstring's measured numbers
   G9            trace_preserved is an identity; diagonal_preserved is meaningful
-  F-1..F-3      confirmed deviations: strict xfail asserting the correct behaviour plus a passing pin with the measured
-                magnitude (T-004 convention)
+  F-1..F-3      confirmed deviations, repaired in T-016: the three control tests now run unmarked on the repaired
+                engine; the old defect pins are replaced by pins of the new behaviour
 
 Paper layer (revision 1; spec ``outputs/tasks/T-009/conformance/METHOD_SPEC.md``, source P012 = Laloux, Cizeau, Bouchaud
 & Potters, PRL 83(7) 1467-1470, 1999, checked against page renders; expected values come from the paper formulas)
@@ -528,20 +529,16 @@ def _dropped_with_perturbation(monkeypatch, d):
     return out
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="T-009 F-3: the duplicate-baseline drop uses np.allclose(atol=1e-12) with the DEFAULT "
-                          "rtol=1e-5, so a portfolio differing by 1e-7 per weight is dropped as 'the same'")
 def test_F3_a_baseline_one_part_in_ten_million_different_is_not_dropped(monkeypatch):
     assert _dropped_with_perturbation(monkeypatch, 1e-7) == []
 
 
-def test_F3_pin_current_tolerance_is_relative_1e5_not_absolute_1e12(monkeypatch):
-    """Pin of current behaviour. The effective tolerance per weight is 1e-12 + 1e-5 |w_baseline|: a 1e-7 change on
-    weights of order 0.1-0.2 (tolerance about 1e-6) is dropped, while 1e-3 is kept. Economic size: nil (1e-7 of
-    portfolio weight), so Low: a contract/labelling gap."""
-    assert _dropped_with_perturbation(monkeypatch, 1e-7) == ["sample_min_variance"]
+def test_F3_pin_absolute_tolerance_keeps_a_relative_size_perturbation(monkeypatch):
+    """Pin of the repaired behaviour (F-3, T-016). The drop is np.allclose(rtol=0, atol=1e-12): a 1e-7, 5e-6 or 1e-3
+    change per weight is a different portfolio and is kept; only a change at the 1e-13 level is within the contract."""
     assert _dropped_with_perturbation(monkeypatch, 5e-6) == []
     assert _dropped_with_perturbation(monkeypatch, 1e-3) == []
+    assert _dropped_with_perturbation(monkeypatch, 1e-13) == ["sample_min_variance"]
 
 
 # ============================================================ rank-deficiency flag and note (F-1, F-2) -- labelling
@@ -552,11 +549,11 @@ def _rank_panels():
             "affine": _panel(np.column_stack([r, 2 * r[:, 0] + 0.001]))}
 
 
-def test_F1_pin_flag_uses_uncentered_rank_so_an_affine_duplicate_reads_full_rank():
-    """Pin. asset6 = 2 * asset0 + 0.001 gives a singular sample covariance (smallest eigenvalue ~ 3e-17, N-1 positive
-    ones) but the UNCENTERED return matrix is full column rank, so ``train_rows_rank_deficient`` is False and the note
-    says 'full column rank'. A plain duplicate reads True. Magnitude: smallest covariance eigenvalue 3e-17 against a
-    next-smallest 2.1e-2, i.e. an exactly singular covariance reported as full rank."""
+def test_F1_pin_flag_reads_the_centred_rank_that_the_covariance_sees():
+    """Pin of the repaired behaviour (F-1, T-016). asset6 = 2 * asset0 + 0.001 has a singular centred sample
+    covariance (smallest eigenvalue ~ 3e-17 against a next-smallest 2.1e-2) and an UNCENTERED return matrix of full
+    column rank; the flag now follows the centred rank (5 < 6) for both panels, which is the matrix PyPortfolioOpt's
+    PSD check and the cleaner actually see."""
     panels = _rank_panels()
     flags, mins = {}, {}
     for name, panel in panels.items():
@@ -565,14 +562,11 @@ def test_F1_pin_flag_uses_uncentered_rank_so_an_affine_duplicate_reads_full_rank
         mins[name] = np.linalg.eigvalsh(res.artifacts["covariance_raw"].to_numpy())[:2]
         train = _own_train(panel)
         assert np.linalg.matrix_rank(train.to_numpy() - train.to_numpy().mean(axis=0)) == 5      # my own: centered
-    assert flags == {"duplicate": True, "affine": False}
+        assert "rank-deficient" in res.summary["covariance_raw_note"]
+    assert flags == {"duplicate": True, "affine": True}
     assert abs(mins["affine"][0]) < 1e-15 and mins["affine"][1] > 1e-2
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="T-009 F-1: train_rows_rank_deficient is computed on the uncentered return matrix, but the "
-                          "covariance (what PyPortfolioOpt's PSD check and the cleaner see) is centered; an affine "
-                          "duplicate (b = 2a + 0.001) is flagged full rank")
 def test_F1_flag_matches_the_rank_of_the_centered_training_matrix():
     for name, panel in _rank_panels().items():
         res = CV.run(panel, _p(), 0, CostAssumptions())
@@ -581,20 +575,18 @@ def test_F1_flag_matches_the_rank_of_the_centered_training_matrix():
         assert res.summary["train_rows_rank_deficient"] == centered_deficient, name
 
 
-def test_F2_pin_note_claims_an_amendment_that_did_not_happen():
-    """Pin. For the exact duplicate the note says covariance_raw is PPO's matrix 'AFTER that amendment, not an
-    untouched covariance of the data', yet covariance_raw equals numpy's plain sample covariance x 252 bit for bit
-    (max abs difference 0.0): no amendment occurred."""
+def test_F2_pin_note_reports_the_unchanged_sample_covariance():
+    """Pin of the repaired behaviour (F-2, T-016). For the exact duplicate the centred covariance is singular, but
+    PyPortfolioOpt's sample_cov returns it unchanged (covariance_raw equals numpy's plain sample covariance x 252 bit
+    for bit), so the note says so instead of claiming an amendment that did not happen."""
     panel = _rank_panels()["duplicate"]
     res = CV.run(panel, _p(), 0, CostAssumptions())
-    assert "AFTER that amendment" in res.summary["covariance_raw_note"]
+    assert "AFTER that amendment" not in res.summary["covariance_raw_note"]
+    assert "passed untouched" in res.summary["covariance_raw_note"]
     own = _own_cov(_own_train(panel))
     assert np.abs(res.artifacts["covariance_raw"].to_numpy() - own).max() <= 1e-15
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="T-009 F-2: covariance_raw_note says PPO amended the matrix when covariance_raw is "
-                          "identical to the plain sample covariance")
 def test_F2_note_does_not_claim_an_amendment_when_covariance_raw_is_untouched():
     panel = _rank_panels()["duplicate"]
     res = CV.run(panel, _p(), 0, CostAssumptions())
@@ -720,6 +712,9 @@ def test_G8_the_197_of_300_non_psd_figure_is_not_reproducible_and_the_mechanism_
         with pytest.raises(MethodRefused):
             CV.clean_correlation(a, 60)
     assert tot == 300 and bad == 149
+    # the module now labels the printed figure historical and not reproducible as stated (G8, repaired in T-016)
+    doc = " ".join((CV.__doc__ or "").split()) + " " + " ".join(CV.SPEC.limitations)
+    assert "historical" in doc.lower() and "not reproducible as stated" in doc
 
 
 # =========================================================================================== G9: the two flags
@@ -789,9 +784,10 @@ def test_P012_edges_with_explicit_sigma_squared_pin_S3_nominal_edge_only():
     # the paper's own example: N=406, T=1309, Q = 3.22, sigma^2 = 0.74 -> upper edge 0.74 * 2.0 vs engine 2.7
     assert 1309 / 406 == pytest.approx(3.22, abs=0.005)
     assert _p012_edges(1309, 406, 0.74)[0] == pytest.approx(0.74 * CV.mp_edges(1309, 406)[0], rel=1e-13)
-    # the docstring does not claim to fit sigma^2
-    doc = (CV.__doc__ or "").lower()
-    assert "adjustable" not in doc and "1 - lambda_max" not in doc and "fitted sigma" not in doc
+    # the docstring NAMES the nominal sigma^2 = 1 and disclaims the fitted refinement (S3, repaired in T-016)
+    doc = " ".join((CV.__doc__ or "").split()).lower()
+    assert "nominal" in doc and "sigma^2 = 1" in doc
+    assert "market mode" in doc and "not implemented" in doc
     # consequence on a planted one-factor panel (own counts from the paper formula): the market-mode fit sigma^2 = 1 - lambda_max/N reads many more
     # eigenvalues as signal than the engine (1, the planted count)
     y, _ = _planted(600, 20, 0)
@@ -838,17 +834,22 @@ def test_S4_band_is_one_sided_variant_of_P012s_two_sided_band():
     assert rep["cleaned_eigenvalues"] == pytest.approx(one_sided, abs=1e-13)
     assert np.abs(rep["cleaned_eigenvalues"] - two_sided).max() > 0.1
     assert rep["n_noise"] == 3
+    # the docstring states the one-sided rule and contrasts it with P012's two-sided band (S4, repaired in T-016)
+    doc = " ".join((CV.__doc__ or "").split()).lower()
+    assert "one-sided" in doc and "below ``lambda_minus``" in doc and "two-sided" in doc
 
 
-def test_F4_pin_docstring_overstates_what_P012_says():
-    """Statement-level check (METHOD_SPEC). Pin, no xfail: the wording repair goes to the repair proposal.
-    Module docstring: Laloux et al. 1999 'observed that the eigenvalues ... inside that band carry no information and
-    proposed removing them', and step 3 is 'the constant residual eigenvalue / clipping method of Laloux et al.'.
-    P012 (PDF p. 2, 3; printed 1468-1469), read on the page renders: the eigenvalues beyond the edge 'might contain
-    some information', the inside is treated as consistent with noise (94 per cent at a FITTED sigma^2 = 0.74), the
-    concluding paragraph merely says 'a better procedure would be' a constant eigenvalue for the noise band with the
-    trace preserved - a proposal, not removal, and no unit-diagonal rescale (that is Laloux et al. 2000 / Lopez de
-    Prado 2020, outside the library)."""
+def test_F4_pin_docstring_states_what_P012_actually_says():
+    """Statement-level check (METHOD_SPEC; repaired in T-016). P012 (PDF pp. 2-4, printed 1468-1469), read on the page
+    renders: in-band eigenvalues 'might contain some information', the inside is treated as consistent with noise (94
+    per cent at a FITTED sigma^2 = 0.74), and the concluding paragraph merely says 'a better procedure would be' a
+    constant eigenvalue for the noise band with the trace preserved - a proposal, not removal, and no unit-diagonal
+    rescale (that is Laloux et al. 2000 / Lopez de Prado 2020, outside the library). The docstring must say that and
+    must not attribute eigenvalue removal to P012."""
     doc = " ".join((CV.__doc__ or "").split())
-    assert "carry no information and proposed removing them" in doc
-    assert 'clipping method of Laloux et al.' in doc
+    assert "might contain some information" in doc
+    assert "a proposal, not a removal rule" in doc
+    assert "do not rescale to a unit diagonal" in doc
+    assert "follows later sources" in doc
+    assert "carry no information and proposed removing them" not in doc
+    assert "clipping method of Laloux et al." not in doc

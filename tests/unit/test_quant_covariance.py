@@ -298,7 +298,7 @@ def test_the_allocation_diagnostics_separate_the_cash_sleeve():
 def test_the_engine_is_registered_and_reports_its_contract():
     load_engines()
     spec, fn = ENGINES["covariance"]
-    assert spec.version == "mp-cleaning/4" and spec.family == "portfolio" and fn is CV.run
+    assert spec.version == "mp-cleaning/5" and spec.family == "portfolio" and fn is CV.run
     assert spec.produces == ("covariance_cleaned",)
     assert spec.comparable == ("oos_total_return", "oos_vol_ann", "oos_sharpe_ann", "oos_max_drawdown")
     assert spec.uses_costs is True and spec.min_assets == 2
@@ -392,8 +392,9 @@ def _non_psd_correlation(p_: int = 10, seed: int = 0) -> np.ndarray:
 def test_a_non_psd_input_is_refused_instead_of_returning_a_non_correlation():
     """The defect this closes: clip-then-renormalise does NOT repair a non-PSD matrix.
 
-    Measured on this host before the guard, 197 of 300 such inputs came back still non-PSD or with an entry outside
-    [-1, 1] (worst eigenvalue -0.0855, worst entry 1.0830) while claiming to be a cleaned correlation."""
+    A historical measurement on this host before the guard recorded 197 of 300 such inputs coming back still non-PSD
+    or with an entry outside [-1, 1] (worst eigenvalue -0.0855, worst entry 1.0830); that figure is not reproducible
+    as stated from any procedure in the repository and does not describe the guarded code."""
     c = _non_psd_correlation()
     with pytest.raises(MethodRefused, match="not a positive semi-definite correlation matrix"):
         CV.clean_correlation(c, 60)

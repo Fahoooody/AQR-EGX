@@ -6,12 +6,20 @@ Why
 The sample covariance of N assets from T sessions is a noisy estimator. When T is not much larger than N its
 eigenvalues spread far beyond the true ones, so a mean-variance optimiser fits noise and produces extreme, unstable
 weights. Random matrix theory gives the eigenvalue distribution of a *pure-noise* sample covariance matrix
-(Marchenko & Pastur 1967); Laloux, Cizeau, Bouchaud & Potters (1999, "Noise dressing of financial correlation
-matrices") observed that the eigenvalues of an equity correlation matrix inside that band carry no information and
-proposed removing them.
+(Marchenko & Pastur 1967). Laloux, Cizeau, Bouchaud & Potters (1999, "Noise dressing of financial correlation
+matrices") identify that band in an equity correlation matrix and treat the eigenvalues inside it as consistent with
+noise, while allowing that some of them "might contain some information". Their concluding suggestion is only that a
+better procedure *would be* a single constant eigenvalue for the band with the trace preserved - a proposal, not a
+removal rule - and they do not rescale to a unit diagonal. The clipping-plus-rescale algorithm implemented here
+follows later sources (Laloux et al. 2000; Lopez de Prado 2020), which are not in the verification library.
 
 Version history
 ---------------
+* ``mp-cleaning/5`` (T-016): ``train_rows_rank_deficient`` is computed on the CENTRED training matrix (the rank the
+  sample covariance and the cleaner actually see); ``covariance_raw_note`` claims a PyPortfolioOpt PSD amendment only
+  when that library changed the matrix; the duplicate-baseline drop uses an absolute tolerance; and the docstring
+  names the nominal ``sigma^2 = 1``, the one-sided band and the historical measurements. Cleaning arithmetic is
+  unchanged.
 * ``mp-cleaning/4`` (T-011): the out-of-sample figures are measured from the capital before the entry trade (frontier
   ``efficient-frontier/3``), so the entry cost is inside every ``oos_*`` figure. Cleaning arithmetic is unchanged.
 * ``mp-cleaning/3`` (T-006): the summary states the estimation window (``estimation_first_session``,
@@ -36,6 +44,11 @@ as q grows (many observations per asset: the noise band narrows onto 1). The roo
 than 1.21, a band so wide that every eigenvalue is noise and cleaning returns the identity. ``mp_edges`` is the single
 place q is formed, and ``spectrum`` reports the edges it used.
 
+The edges above are P012's expression with its **nominal ``sigma^2 = 1``**, i.e. for the correlation matrix of
+unit-variance standardised returns. P012 also treats the market mode separately and fits a smaller ``sigma^2`` (about
+0.85 on its data, 0.74 in its example); with a smaller value both edges shrink and more eigenvalues count as signal.
+**That refinement is NOT implemented here**: the engine always uses the nominal ``sigma^2 = 1``.
+
 When ``q < 1`` (more assets than training rows) the sample correlation matrix has rank at most T, so it carries N - T
 *exact* zero eigenvalues sitting below ``lambda_minus``, which is the edge of the *continuous* part of the limiting
 distribution. Those zeros are inside the band the rule replaces, so cleaning lifts them to the band average: on a
@@ -48,8 +61,11 @@ Method
 2. Eigendecompose ``C = V diag(lambda) V'`` (``numpy.linalg.eigh``; C is symmetric, so the eigenvector matrix is
    orthogonal and the reconstruction is exact up to floating point).
 3. **Noise band**: every eigenvalue ``lambda_i <= lambda_plus`` is noise. Replace those by their common average
-   (the "constant residual eigenvalue" / clipping method of Laloux et al.), keeping the eigenvalues above the edge.
-   Because the replaced values average to the values they replace, the sum of eigenvalues - the trace - is unchanged.
+   ("constant residual eigenvalue" clipping, the procedure P012 proposes in its concluding paragraph), keeping the
+   eigenvalues above the edge. Because the replaced values average to the values they replace, the sum of eigenvalues
+   - the trace - is unchanged. The rule is **one-sided**: it replaces every eigenvalue at or below ``lambda_plus``,
+   including one below ``lambda_minus``. P012's band is two-sided, ``lambda_minus <= lambda <= lambda_plus``; the
+   one-sided choice also lifts the exact zeros a rank-deficient sample has below ``lambda_minus`` (see above).
 4. Rebuild ``V diag(lambda_cleaned) V'`` and **rescale to unit diagonal** (``C / sqrt(diag C diag C')``): clipping
    raises the noise variance, which would leave a matrix that is not a correlation matrix; the rescale restores
    ``diag == 1``. This is a stated choice, not an accident: the alternative (no rescale) leaves diagonal entries
@@ -97,7 +113,7 @@ from egxlab.quant.costs import CostAssumptions
 from egxlab.quant.panel import ResearchPanel
 from egxlab.quant.workbench import EngineResult, EngineSpec, MethodRefused, ParamSpec, register
 
-VERSION = "mp-cleaning/4"
+VERSION = "mp-cleaning/5"
 PPY = 252
 MODES = ("mp_cleaned", "sample", "ledoit_wolf")
 
@@ -134,11 +150,13 @@ SPEC = EngineSpec(
         "non-stationary training window the edge is a heuristic threshold, not a distributional statement.",
         "Cleaning rewrites the correlations inside the noise band only: it cannot supply a missing factor, repair a "
         "stale or survivorship-biased price history, or make a sample that is singular in the true dependence usable.",
-        "Cleaning is a variance-reduction step, not an unconditional improvement. It was measured strictly better than "
-        "the raw sample correlation on i.i.d. nulls at every ratio tested (win-rate 1.00), but under a planted "
-        "one-factor structure it moves AWAY from the true correlation once q = T/N is large enough for the noise band "
-        "to sit under the signal (at N=20, T=600 the Frobenius error grew 0.6485 -> 1.3301). The gain holds when the "
-        "truth is flat inside the band; a panel with genuine low-rank dependence at high q is not that case.",
+        "Cleaning is a variance-reduction step, not an unconditional improvement. It was strictly better than the raw "
+        "sample correlation on every i.i.d. null tested (200 draws at each of seven ratios, win-rate 1.00), but under "
+        "a planted one-factor structure it moves AWAY from the true correlation once q = T/N is large enough for the "
+        "noise band to sit under the signal (at N=20, T=600 the Frobenius error rises from about 0.64 to 1.36 on the "
+        "in-repo generator). The historical 0.6485 -> 1.3301 figures predate the guard and have no recorded seed, so "
+        "they are indicative, not reproducible as stated. The gain holds when the truth is flat inside the band; a "
+        "panel with genuine low-rank dependence at high q is not that case.",
         "The cleaner refuses an input that is not positive semi-definite: MP band-averaging on a spectrum that already "
         "has negative eigenvalues returns a matrix that is neither PSD nor bounded by +-1, and a matrix like that is "
         "not a covariance of anything. Sample covariances of complete rows are PSD by construction, so the refusal "
@@ -207,11 +225,14 @@ def clean_correlation(corr: np.ndarray | pd.DataFrame, n_obs: int
 
     The input must be a POSITIVE SEMI-DEFINITE correlation matrix, and is checked for it. That is not pedantry: the
     band average is a statement about the noise eigenvalues of a valid spectrum, and a matrix with a genuinely
-    negative eigenvalue has no such thing. Pushing one through anyway produces an output that is neither PSD nor
-    bounded by +-1 - measured on this host, 197 of 300 hand-built non-PSD correlation matrices came back still
-    non-PSD, the worst with an off-diagonal of 1.083 and a smallest eigenvalue of -0.086, i.e. a matrix that is a
-    covariance of nothing. The engine's own inputs (the sample covariance of complete rows) are PSD by construction,
-    so the refusal marks a caller who supplied something else - a repaired, stale or hand-edited matrix."""
+    negative eigenvalue has no such thing. Pushing one through the unguarded algorithm can return a result that is
+    neither PSD nor bounded by +-1, i.e. a matrix that is a covariance of nothing. A historical measurement on this
+    host (taken before the guard) recorded 197 of 300 hand-built non-PSD matrices coming back invalid; that figure is
+    not reproducible as stated and does not describe the guarded code - the in-repo builder reproduces 0 of 300
+    invalid outputs, and invalid outputs need a much more indefinite input (149 of 300 on random unit-diagonal
+    matrices with entries in U(-1.5, 1.5)). The engine's own inputs (the sample covariance of complete rows) are PSD
+    by construction, so the refusal marks a caller who supplied something else - a repaired, stale or hand-edited
+    matrix."""
     c = np.asarray(corr, dtype=float)
     if c.ndim != 2 or c.shape[0] != c.shape[1] or c.shape[0] < 1:
         raise ValueError(f"a correlation matrix must be square, got shape {c.shape}")
@@ -262,8 +283,10 @@ def spectrum_table(corr: np.ndarray | pd.DataFrame, n_obs: int) -> pd.DataFrame:
     it was replaced by, and the returned matrix's own spectrum.
 
     ``cleaned_value`` is the eigenvalue the REBUILD uses; ``after_rescale`` is the spectrum of the matrix actually
-    handed back, because the final rescale to unit diagonal moves the signal eigenvalues too (measured on a planted
-    one-factor: top eigenvalue 9.420 -> 9.032, -4.1 per cent)."""
+    handed back, because the final rescale to unit diagonal moves the signal eigenvalues too. A historical
+    measurement on a planted one-factor gave a top eigenvalue 9.420 -> 9.032 (-4.1 per cent); it has no recorded
+    seed and reproduces in range only (-3.7 to -4.6 per cent across seeds), so those decimals are illustrative, not
+    reproducible as stated."""
     cleaned, rep = clean_correlation(corr, n_obs)
     lam = rep["eigenvalues"]
     return pd.DataFrame({"eigenvalue": lam, "lambda_minus": rep["lambda_minus"], "lambda_plus": rep["lambda_plus"],
@@ -371,16 +394,23 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: CostAss
     covs = {"sample": cov_sample, "mp_cleaned": covariance_for(train, "mp_cleaned"),
             "ledoit_wolf": covariance_for(train, "ledoit_wolf")}
     _, mp_rep = mp_clean_cov(cov_sample.to_numpy(), n_obs=len(train))
-    # what the "raw sample" label can honestly carry: the sample covariance is routed through PyPortfolioOpt, which
-    # amends a matrix whose PSD check fails. On full-rank training rows that never happens; on rank-deficient ones
-    # (a duplicated asset, an exact linear dependence) the artifact is PPO's amended matrix, not the raw one.
-    rank_deficient = bool(np.linalg.matrix_rank(train.to_numpy()) < min(train.shape))
-    raw_note = ("the training rows are rank-deficient, so PyPortfolioOpt's sample_cov amends the eigenvalues it finds "
-                "non-positive: covariance_raw is PPO's sample covariance AFTER that amendment, not an untouched "
-                "covariance of the data"
-                if rank_deficient else
-                "the training rows have full column rank, so PyPortfolioOpt's PSD check passes untouched and "
-                "covariance_raw is the sample covariance of exactly these rows")
+    # what the "raw sample" label can honestly carry: PPO's sample_cov amends a matrix only when its PSD check fails,
+    # which is a property of the matrix it was given, not of the rank alone. The rank that matters is the CENTRED
+    # training matrix's: that is the rank of the sample covariance the PSD check and the cleaner actually see.
+    centred_train = train.to_numpy() - train.to_numpy().mean(axis=0)
+    rank_deficient = bool(np.linalg.matrix_rank(centred_train) < min(train.shape))
+    plain_sample = (train.cov() * PPY).to_numpy()
+    amended = not np.allclose(cov_sample.to_numpy(), plain_sample, rtol=1e-12, atol=1e-15)
+    if amended:
+        raw_note = ("PyPortfolioOpt's sample_cov amended the eigenvalues it found non-positive: covariance_raw is "
+                    "PPO's sample covariance AFTER that amendment, not an untouched covariance of the data")
+    elif rank_deficient:
+        raw_note = ("the centred training matrix is rank-deficient, but PyPortfolioOpt's PSD check passed untouched: "
+                    "covariance_raw is the plain sample covariance of exactly these rows (the cleaner's band average "
+                    "is what regularises the zero eigenvalues)")
+    else:
+        raw_note = ("the training rows have full column rank, so PyPortfolioOpt's PSD check passes untouched and "
+                    "covariance_raw is the sample covariance of exactly these rows")
 
     alloc: dict[str, pd.Series] = {}
     diags = []
@@ -446,7 +476,8 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: CostAss
     # portfolio as two independent lines of evidence, so it is dropped and the fact is recorded
     dropped = []
     if "sample" in alloc and np.allclose(alloc["sample"].reindex(mu.index).to_numpy(),
-                                         base["sample_min_variance"].reindex(mu.index).to_numpy(), atol=1e-12):
+                                         base["sample_min_variance"].reindex(mu.index).to_numpy(),
+                                         rtol=0, atol=1e-12):
         dropped.append("sample_min_variance")
     weights.update({k: v for k, v in base.items() if k not in dropped})
     summary["duplicate_baselines_dropped"] = dropped
