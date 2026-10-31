@@ -730,7 +730,7 @@ def test_T018_item4_deterministic_pair_is_flagged_and_still_reports_the_exact_ra
     h = fit["train_sessions"]
     x = log_b - fit["regressor_centre_log_b"]
     resid = log_a[:h] - (fit["prior_mean_alpha"] + fit["prior_mean_beta"] * x[:h])
-    scale = max(1.0, float(np.max(np.abs(log_a))), float(np.max(np.abs(x))))
+    scale = max(1.0, float(np.max(np.abs(log_a[:h]))), float(np.max(np.abs(x[:h]))))
     assert float(np.sqrt(np.mean(resid ** 2))) <= 1e3 * np.finfo(float).eps * scale
 
 

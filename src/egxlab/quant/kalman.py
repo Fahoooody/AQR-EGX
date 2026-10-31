@@ -98,8 +98,7 @@ FILTER_COVERAGE_SCOPE = (
     "when beta really is constant, but at a much lower rate when beta steps, and the mean reported sd is the same in "
     "both scenarios while the RMSE against the true beta is several times larger under the step - the interval is "
     "the width of the estimation noise and never grows to cover a regime change, because a random walk with a "
-    "training-window variance has no way to know one happened. Fixing the hyper-parameters at their fitted values "
-    "instead of re-estimating them per replicate does not change that. The innovation column is the channel that "
+    "training-window variance has no way to know one happened. The innovation column is the channel that "
     "does react: its test-window standardised sd is far above 1 across the planted step and near 1 when the model "
     "holds. The numeric figures printed here in an earlier version came from an unrecorded generator and are not "
     "reproducible as stated; they are removed rather than restated.")
@@ -422,11 +421,12 @@ def _training_residual_at_float_floor(log_a: np.ndarray, x: np.ndarray, alpha: f
     """True when the training residuals ``log A - (alpha + beta x)`` are indistinguishable from zero at the float64
     unit roundoff, relative to the data's own scale.
 
-    The scale ``max(1, max|log A|, max|x|)`` is a log-price magnitude, so it is dimensionless and currency-invariant:
-    rescaling every price shifts ``log A`` and ``x`` by constants and cannot change whether the residual sits at the
-    floor. An absolute variance floor does not survive that test - a genuine planted pair with ``sigma_obs^2`` near
-    1e-11 has a meaningful interval and would be mislabelled degenerate. ``1e3 * eps`` (~2.2e-13) absorbs the
-    accumulation error of a least-squares residual while staying far below any real observation noise."""
+    The scale ``max(1, max|log A|, max|x|)`` is a log-price magnitude, so the test is scale-relative: rescaling every
+    price shifts ``log A`` and ``x`` by constants, and the threshold moves with them rather than the residual being
+    compared against an absolute variance. An absolute variance floor does not survive that test - a genuine planted
+    pair with ``sigma_obs^2`` near 1e-11 has a meaningful interval and would be mislabelled degenerate. ``1e3 * eps``
+    (~2.2e-13) absorbs the accumulation error of a least-squares residual while staying far below any real observation
+    noise."""
     y = np.asarray(log_a, dtype=float)
     xx = np.asarray(x, dtype=float)
     resid = y - (alpha + beta * xx)
