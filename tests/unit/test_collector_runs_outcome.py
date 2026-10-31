@@ -11,7 +11,7 @@ A run whose every step exited 0 must not read as a healthy collection when the b
 Precedence, in this order:
 
 1. no readable record            -> RUNNING_OR_INTERRUPTED
-2. no finished_at_utc            -> RUNNING_OR_INTERRUPTED, whatever `outcome` says
+2. no finished_at_utc            -> RUNNING_OR_INTERRUPTED, whatever `outcome` says (its error text is still carried)
 3. a recognised outcome          -> PARTIAL when the steps look clean or partly failed
 4. no outcome, or one this build cannot read -> the step-derived result, exactly as before
 """
@@ -23,25 +23,31 @@ from pathlib import Path
 from egxlab.api import status as status_api
 
 STAMP = "20261029T173004969Z"
-MARKET_TEXT = "Collection finished, but the market output is incomplete."
-OPTIONAL_TEXT = "Collection finished, but an optional source failed: public-document-sample exited 1. The market data is complete."
+MARKET_LEAD = "Collection finished, but the market output is incomplete."
+UNVERIFIED_LEAD = "Collection finished, but the market output could not be verified."
+OPTIONAL_TEXT = ("Collection finished, but an optional source failed: public-document-sample exited 1."
+                 " The market output is complete.")
 CRITICAL_TEXT = "Collection finished, but the run reported a critical failure. The market pipeline reported FAILED."
 
 CLEAN_STEPS = [
     ("egx-market-observation", 0), ("egx-history-refresh", 0), ("yahoo-history", 0), ("egx-history", 0),
     ("public-document-sample", 0), ("status", 0), ("collection-report", 0), ("market-pipeline", 0),
 ]
+OK_PIPELINE = {"state": "OK", "exit_code": 0, "published": True, "source": "printed run record"}
+
+# The launcher's exit code for each state, so a fixture cannot describe a record the launcher would never write.
+EXIT_CODES = {"HEALTHY": 0, "DEGRADED_OPTIONAL_SOURCE": 2, "DEGRADED_MARKET_OUTPUT": 3, "CRITICAL": 1, "ERROR": 4}
 
 
 def _outcome(state: str, *, pipeline: dict | None = None, optional_failed: list[str] | None = None,
-             reasons: list[str] | None = None) -> dict:
+             failed: list[str] | None = None, reasons: list[str] | None = None, error: str | None = None) -> dict:
     return {
-        "state": state, "exit_code": 3 if state.startswith("DEGRADED_MARKET") else 2,
-        "failed_steps": list(optional_failed or []),
+        "state": state, "exit_code": EXIT_CODES.get(state, 0),
+        "failed_steps": list(failed or []),
         "optional_failed_steps": list(optional_failed or []),
         "optional_steps": ["public-document-sample"],
         "market_pipeline": pipeline,
-        "degradations": [], "reasons": list(reasons or []), "error": None,
+        "degradations": [], "reasons": list(reasons or []), "error": error,
     }
 
 
@@ -77,16 +83,23 @@ def test_market_degraded_is_partial_with_the_market_wording(tmp_path):
                        pipeline={"state": "PARTIAL", "exit_code": 2, "published": True, "source": "printed run record"})
     run = _one(_root(tmp_path, outcome=outcome))
     assert run.status == "PARTIAL"
-    assert run.status_text == MARKET_TEXT + " The build reported PARTIAL and published the snapshot."
+    assert run.status_text == MARKET_LEAD + " The build reported PARTIAL and published the snapshot."
 
 
-def test_market_degraded_without_a_readable_verdict_says_so_and_names_the_optional_failure(tmp_path):
+def test_market_degraded_without_a_readable_verdict_is_unverified_not_incomplete(tmp_path):
+    """An unreadable verdict is weaker than an incomplete one, and the sentence must not overstate it."""
     steps = [(n, 1 if n == "public-document-sample" else 0) for n, _ in CLEAN_STEPS]
     outcome = _outcome("DEGRADED_MARKET_OUTPUT", pipeline=None, optional_failed=["public-document-sample"])
     run = _one(_root(tmp_path, steps=steps, outcome=outcome))
     assert run.status == "PARTIAL"
-    assert run.status_text == (MARKET_TEXT + " The build left no readable verdict."
-                               " The document source also failed: public-document-sample.")
+    assert run.status_text == (UNVERIFIED_LEAD + " The build left no readable verdict."
+                               " The optional source also failed: public-document-sample.")
+
+
+def test_market_degraded_without_a_publication_state_does_not_invent_one(tmp_path):
+    outcome = _outcome("DEGRADED_MARKET_OUTPUT", pipeline={"state": "PARTIAL", "exit_code": 2})
+    run = _one(_root(tmp_path, outcome=outcome))
+    assert run.status_text == MARKET_LEAD + " The build reported PARTIAL and its publication state is not recorded."
 
 
 def test_market_degraded_keeps_every_step_exit_code_and_log_path(tmp_path):
@@ -103,16 +116,30 @@ def test_market_degraded_keeps_every_step_exit_code_and_log_path(tmp_path):
 
 def test_optional_source_degradation_is_distinguished_from_healthy_completion(tmp_path):
     steps = [(n, 1 if n == "public-document-sample" else 0) for n, _ in CLEAN_STEPS]
-    outcome = _outcome("DEGRADED_OPTIONAL_SOURCE", optional_failed=["public-document-sample"],
+    outcome = _outcome("DEGRADED_OPTIONAL_SOURCE", pipeline=OK_PIPELINE, optional_failed=["public-document-sample"],
                        reasons=["optional step public-document-sample exited 1"])
     run = _one(_root(tmp_path, steps=steps, outcome=outcome))
     assert run.status == "PARTIAL"
     assert run.status_text == OPTIONAL_TEXT
 
 
-def test_healthy_run_still_reads_complete(tmp_path):
-    outcome = _outcome("HEALTHY", pipeline={"state": "OK", "exit_code": 0, "published": True, "source": "printed run record"})
+def test_optional_source_degradation_claims_nothing_about_a_market_build_that_did_not_run(tmp_path):
+    """A run with no pipeline step has no market verdict, so it must not be told its market output is complete."""
+    steps = [(n, 1 if n == "public-document-sample" else 0) for n, _ in CLEAN_STEPS if n != "market-pipeline"]
+    outcome = _outcome("DEGRADED_OPTIONAL_SOURCE", pipeline=None, optional_failed=["public-document-sample"])
+    run = _one(_root(tmp_path, steps=steps, outcome=outcome))
+    assert run.status == "PARTIAL"
+    assert run.status_text == "Collection finished, but an optional source failed: public-document-sample exited 1."
+
+
+def test_optional_source_degradation_without_a_named_step_still_reads_as_a_sentence(tmp_path):
+    outcome = _outcome("DEGRADED_OPTIONAL_SOURCE", pipeline=OK_PIPELINE)
     run = _one(_root(tmp_path, outcome=outcome))
+    assert run.status_text == "Collection finished, but an optional source failed. The market output is complete."
+
+
+def test_healthy_run_still_reads_complete(tmp_path):
+    run = _one(_root(tmp_path, outcome=_outcome("HEALTHY", pipeline=OK_PIPELINE)))
     assert run.status == "COMPLETE"
     assert run.status_text == "All 8 steps exited normally (data quality is checked separately)"
 
@@ -131,10 +158,18 @@ def test_a_critical_outcome_is_never_complete(tmp_path):
 def test_a_critical_outcome_with_failed_steps_keeps_the_step_wording(tmp_path):
     """When the steps themselves failed, the step evidence is what the page should show."""
     steps = [(n, 1 if n == "egx-market-observation" else 0) for n, _ in CLEAN_STEPS]
-    outcome = _outcome("CRITICAL", reasons=["required step egx-market-observation exited 1"])
+    outcome = _outcome("CRITICAL", failed=["egx-market-observation"], reasons=["required step egx-market-observation exited 1"])
     run = _one(_root(tmp_path, steps=steps, outcome=outcome))
     assert run.status == "PARTIAL"
     assert run.status_text == "Partial: 1 of 8 steps failed (egx-market-observation)"
+
+
+def test_an_error_outcome_with_a_finish_time_is_not_complete(tmp_path):
+    """Defensive: the launcher writes an ERROR record without a finish time, but a record that has one must still read."""
+    outcome = _outcome("ERROR", error="The child could not be started.")
+    run = _one(_root(tmp_path, outcome=outcome))
+    assert run.status == "PARTIAL"
+    assert run.status_text == "Collection finished, but the run reported an error. The child could not be started."
 
 
 # --------------------------------------------------------------------------------------------------- precedence
@@ -148,6 +183,15 @@ def test_a_missing_finish_time_beats_any_outcome(tmp_path):
     assert run.status_text == "Not recorded as finished"
 
 
+def test_a_missing_finish_time_carries_the_launchers_error_text(tmp_path):
+    """A crashed launcher and a run still in progress must not read identically: the reason is in the record."""
+    outcome = _outcome("ERROR", error="Cannot find path 'C:\\collector\\build_report.py' because it does not exist.")
+    run = _one(_root(tmp_path, outcome=outcome, finished=None))
+    assert run.status == "RUNNING_OR_INTERRUPTED"
+    assert run.status_text == ("Not recorded as finished. Cannot find path 'C:\\collector\\build_report.py'"
+                               " because it does not exist.")
+
+
 def test_an_unreadable_record_is_still_running_or_interrupted(tmp_path):
     run_dir = tmp_path / "runs" / STAMP
     run_dir.mkdir(parents=True)
@@ -156,6 +200,22 @@ def test_an_unreadable_record_is_still_running_or_interrupted(tmp_path):
     assert run.status == "RUNNING_OR_INTERRUPTED"
     assert run.status_text == "No readable run record (still running, or interrupted)"
     assert run.steps == []
+
+
+def test_an_outcome_does_not_rescue_a_run_whose_steps_all_failed(tmp_path):
+    """'No step completed' is the stronger statement and stays, whatever the verdict calls itself."""
+    steps = [(n, 1) for n, _ in CLEAN_STEPS]
+    outcome = _outcome("DEGRADED_MARKET_OUTPUT", pipeline={"state": "PARTIAL", "exit_code": 2, "published": True})
+    run = _one(_root(tmp_path, steps=steps, outcome=outcome))
+    assert run.status == "FAILED"
+    assert run.status_text == "Failed: no step completed"
+
+
+def test_an_outcome_without_any_step_record_does_not_read_complete(tmp_path):
+    outcome = _outcome("DEGRADED_MARKET_OUTPUT", pipeline={"state": "PARTIAL", "exit_code": 2, "published": True})
+    run = _one(_root(tmp_path, steps=[], outcome=outcome))
+    assert run.status == "FAILED"
+    assert run.status_text == "Failed: no step completed"
 
 
 # ------------------------------------------------------------------------------------------- historical and malformed
@@ -174,8 +234,7 @@ def test_a_legacy_clean_record_reads_complete(tmp_path):
 
 
 def test_an_unknown_outcome_state_falls_back_to_the_step_record(tmp_path):
-    outcome = _outcome("SOMETHING_THIS_BUILD_DOES_NOT_KNOW")
-    run = _one(_root(tmp_path, outcome=outcome))
+    run = _one(_root(tmp_path, outcome=_outcome("SOMETHING_THIS_BUILD_DOES_NOT_KNOW")))
     assert run.status == "COMPLETE"
     assert run.status_text == "All 8 steps exited normally (data quality is checked separately)"
 

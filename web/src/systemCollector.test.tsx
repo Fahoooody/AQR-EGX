@@ -20,7 +20,7 @@ const STEPS = [
   "public-document-sample", "status", "collection-report", "market-pipeline",
 ];
 
-function collector(status: string, statusText: string, exitCodes: Record<string, number> = {}): Collector {
+function collector(status: string, statusText: string, exitCodes: Record<string, number> = {}, names: string[] = STEPS): Collector {
   return {
     configured: true,
     root_name: "egx_collection_v1",
@@ -29,7 +29,7 @@ function collector(status: string, statusText: string, exitCodes: Record<string,
       finished_at: "2026-10-29T17:34:46Z",
       status: status as Collector["runs"][number]["status"],
       status_text: statusText,
-      steps: STEPS.map((step) => ({
+      steps: names.map((step) => ({
         step, exit_code: exitCodes[step] ?? 0, timed_out: false, note: "",
       })),
       admission: "RESEARCH_ONLY",
@@ -75,6 +75,19 @@ describe("the research-collector card", () => {
     render(<CollectorSection col={collector("COMPLETE", "All 8 steps exited normally (data quality is checked separately)")} />);
     expect(screen.getByText("All steps exited normally")).toBeTruthy();
     expect(screen.queryByText("Partial")).toBeNull();
+  });
+
+  it("still shows a failed run's failed steps", () => {
+    const allFailed = Object.fromEntries(STEPS.map((s) => [s, 1]));
+    render(<CollectorSection col={collector("FAILED", "Failed: no step completed", allFailed)} />);
+    // The words appear twice: in the pill and in the sentence under it.
+    expect(screen.getAllByText("Failed: no step completed").length).toBeGreaterThan(0);
+    expect(screen.getByText("Steps that failed")).toBeTruthy();
+  });
+
+  it("does not print an empty failure list when a failed run has no step records", () => {
+    render(<CollectorSection col={collector("FAILED", "Failed: no step completed", {}, [])} />);
+    expect(screen.queryByText(/Steps that failed/)).toBeNull();
   });
 
   it("still shows an unfinished run as not recorded as finished", () => {
