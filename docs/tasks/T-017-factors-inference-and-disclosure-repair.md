@@ -1,8 +1,9 @@
 # T-017 — Factors engine tie handling and inference disclosure repair (from T-010)
 
-Status: PROPOSED (prepared 2026-10-28 by the T-010 lead as a file only; scoped 2026-10-31 under the owner's D-d
-option (a), task file only, **no code changed**). Needs the owner's go-ahead.
-Writer: none
+Status: IN_PROGRESS (2026-10-31): owner approved the prepared scope with boundaries — F-1a and the listed disclosures
+only, F-1b deferred, the HAC estimator/bandwidth/reference/bounds and the F-2 assertion preserved. Work started from
+`1f36a75`; the reviewed T-010 independent tests are imported at blob `8d6a0ce`.
+Writer: Qoder Desktop / requested model unspecified (session default)
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-017   Branch: task/T-017   Base: `1f36a75` (the integration commit when
 this scope was written; re-check at start)
 Resources: test-home
@@ -18,6 +19,11 @@ and where its inference is not calibrated (J1, J2, J8, A12, F-2). Evidence:
 T-010 `feb5c13`.
 
 ## Owner decision
+- **2026-10-31 (owner, chat): approve the prepared scope with boundaries.** Implement F-1a and the listed disclosures;
+  defer F-1b (long-short selection); preserve the HAC estimator, bandwidth, reference distribution, calibration bounds
+  and the F-2 assertion — its strict expected failure remains evidence of the unresolved calibration limitation.
+  Import the reviewed T-010 tests with provenance; do not merge unrelated task branches; RED first; focused acceptance
+  and caller checks; separate read-only review; stop at REVIEW; no integration or push.
 - **2026-10-31 (owner, chat): D-d option (a) — disclose only for the HAC calibration limitation.** Keep the existing
   estimator, kernel, bandwidth and the statistical acceptance bound. The calibration defect stays **OPEN**: disclosure
   does not make its strict expected-failure test a conformance pass, and F-2's strict xfail must remain an xfail with
@@ -27,10 +33,10 @@ T-010 `feb5c13`.
 - Recovered queue for the rest of the programme: T-016's task file, corrected 2026-10-31.
 
 ## Scope freeze
-Changes: the two tie-dependent selectors in `factors.py`, the module / `SPEC` / `hac_mean` text, `VERSION`, and the
-factors tests listed under "Test pins". Not changed: factor definitions, forward returns, Spearman IC, `hac_mean`
-arithmetic, `overlap_lag`, the train/holdout split, Holm, the exposures OLS, family accounting, the J9 bound, or any
-summary key.
+Changes: `evaluate`'s bucket assignment (F-1a), the module / `SPEC` / `hac_mean` text, `VERSION`, and the factors tests
+listed under "Test pins". **F-1b (`long_short` tercile membership) is deferred by the owner.** Not changed: factor
+definitions, forward returns, Spearman IC, `hac_mean` arithmetic, `overlap_lag`, the train/holdout split, Holm, the
+exposures OLS, `long_short`, family accounting, the J9 bound, or any summary key.
 
 ## What D-d option (a) freezes (do not change)
 - Estimator: sample mean of the IC series; `t = mean / se_hac`.
@@ -97,7 +103,7 @@ All symbols are on one cross-section after the existing `ok` mask (finite factor
 | ID | Severity | Repair | Acceptance |
 | --- | --- | --- | --- |
 | F-1a | Low | midrank buckets in `evaluate` (conventions 1–2, 4–5) | `test_J6_spread_is_invariant_to_column_order_when_factor_values_tie` passes with its xfail marker removed and its assertion unchanged; the defect pin is replaced |
-| F-1b | Low (recommended) | midrank tercile membership in `long_short` (convention 3) | the same permutation property on a tied cross-section; the exposures oracle is updated to the same rule and still matches on the untied main panel |
+| F-1b | **Deferred** | midrank tercile membership in `long_short` (convention 3) | **not in this task** (owner deferred 2026-10-31); `long_short` stays unchanged |
 | F-2 | Medium (statistical calibration, **OPEN**) | disclosure only (D-d (a)) | the disclosure text is present and read by a test; the strict xfail `test_J9_declared_criterion_...` REMAINS xfail with its assertion and the 0.128 bound unchanged — it must not be converted to a pass |
 | J1, J2, J8, A12 | Low (disclosure) | text as above | a test reads the text and the old misleading wording is absent |
 
@@ -111,9 +117,6 @@ the text gains the calibration disclosure. No test pins the version string on th
 - `test_J6_pin_tie_breaking_by_column_order_measured`: currently pins the defect (+0.04 vs -0.04; 0.0 vs 0.2). Replace
   with a pin of the repaired rule (all-tied: NaN in both orders; partial tie: 0.2 in both orders) — the behaviour
   changed, so this pin moves with it.
-- `test_A12_J7_exposures_equal_own_normal_equations_and_own_long_short_construction`: if F-1b lands, its `own_exposures`
-  oracle switches from `argsort(kind="stable")` top-k to convention 3; on the untied main panel the numbers must not
-  move (record the measured max |diff|).
 - `test_J1_momentum_docstring_wording_pin_...` and
   `test_J2_nans_inside_the_window_shorten_the_sample_docstring_says_usable_returns`: reword their docstrings to the
   repaired text; their assertions (engine vs the old literal reading) stay.
@@ -124,9 +127,8 @@ the text gains the calibration disclosure. No test pins the version string on th
 ## Acceptance (corrected: disclosure is not conformance)
 The earlier draft said "the F-2 strict xfail passes only if the remedy meets the declared bound" and "all T-010 tests
 pass". Under option (a) there is no remedy, so those lines are replaced by the following.
-- [ ] RED first for F-1a (and F-1b if kept): the J6 xfail marker removed, the test fails on the unrepaired engine
-      (stamp recorded).
-- [ ] After the repair, the F-1a test passes with its assertion unchanged; the F-1b permutation check passes if kept.
+- [ ] RED first for F-1a: the J6 xfail marker removed, the test fails on the unrepaired engine (stamp recorded).
+- [ ] After the repair, the F-1a test passes with its assertion unchanged; `long_short` is untouched (F-1b deferred).
 - [ ] The factors acceptance selection (`tests/unit/test_quant_factors_independent.py`,
       `test_quant_factors_valuation.py`, `test_quant_momentum.py`, `test_api_quant.py`, `-rxX`) has **zero non-xfail
       failures**, and the expected xfail set is exactly `test_J9_declared_criterion_...` (F-2). `xfailed` is **not**
@@ -147,11 +149,14 @@ pass". Under option (a) there is no remedy, so those lines are replaced by the f
 | — | — | — | not started |
 
 ## Log (newest first)
+- 2026-10-31 start: owner approved the prepared scope with boundaries (F-1a and disclosures; F-1b deferred; HAC and F-2
+  frozen). Imported `task/T-010:tests/unit/test_quant_factors_independent.py` byte-identically (blob `8d6a0ce`, 1024
+  lines). No engine code changed yet.
 - 2026-10-31 preparation (no code changed): owner chose D-d option (a); the scope above freezes the HAC estimator,
   kernel, bandwidth and bound; the tie conventions and disclosure text are stated before coding; the draft acceptance
   wording that implied every calibration failure must become a pass is corrected. Opened this worktree from `1f36a75`
   with the task file only.
 
 ## Next action
-Owner: approve or decline this scope. If approved, implementation starts with F-1a (RED first), then F-1b if kept, then
-the disclosures, under D-d option (a). No code has been changed yet. No push.
+Writer: remove only the J6 xfail marker (assertion unchanged) and capture the RED stamp on the unrepaired engine through
+`verify.ps1`; then implement F-1a and the disclosures. No push.
