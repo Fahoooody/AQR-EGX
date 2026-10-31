@@ -923,8 +923,10 @@ never opened for writing.
 
 ## Next action
 
-**Owner:** agree (or not) to remove the `T-023` and `T-023-check` worktrees with `git worktree remove` (the branch
-stays), and decide separately on any push (D5). Integrated locally as `3841c26`; not pushed. Carried, not closed:
+**Owner:** decide separately on any push (D5). Integrated locally as `3841c26`; not pushed. Worktree removal: the
+owner agreed in chat on 2026-10-31 ("Remove both"); after this record is committed and the integration branch
+fast-forwarded to it, `T-023` and `T-023-check` are removed with `git worktree remove` (both clean, no untracked files);
+the branch `task/T-023` stays. Carried, not closed:
 Amendment A-1 (app-wide read-only sessions are deferred to the owner, and if ever built the gate must be the generic
 one over all write actions, never a saved-question-only carve-out); a terminal-shell *Saved questions* panel is not
 built and deferred; the reviewer's UNKNOWNs and the other limitations in *Observations* stand; the index and
