@@ -474,8 +474,11 @@ def test_the_served_sentence_cannot_be_omitted_or_left_empty(home, no_network):
     key = _key(_ask(c, question="Can the sentence go missing?").json()["data"]["message"])
     row = c.get(f"/api/v1/questions/{key.split('@')[0]}").json()["data"]["question"]
     for payload in ({k: v for k, v in row.items() if k != "effect_note"}, {**row, "effect_note": ""}):
-        with pytest.raises(ValidationError):
+        with pytest.raises(ValidationError) as err:
             A.SavedQuestionRow.model_validate(payload)
+        # the refusal must name *this* field: an error raised by any other clause would leave the sentence unpinned
+        # while the test still passed.
+        assert {e["loc"] for e in err.value.errors()} == {("effect_note",)}
 
 
 

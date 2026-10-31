@@ -213,13 +213,15 @@ describe("the Saved questions section", () => {
     expect(screen.queryByText(/Saved as your conclusion\./)).toBeNull();
   });
 
-  it("refuses a row whose sentence is missing rather than printing an empty note", () => {
-    // Serving the sentence is only single authorship if a row without it is loud. A missing field fails this schema, and
-    // api.ts turns a failed safeParse into a visible "unexpected shape (effect_note)" error naming the field
-    // (api.ts:30-33) instead of rendering a blank Note.
+  it("refuses a row whose sentence is missing or blank rather than printing an empty note", () => {
+    // Serving the sentence is only single authorship if a row that cannot say it is loud. Both shapes fail this schema —
+    // absent and empty — and api.ts turns a failed safeParse into a visible "unexpected shape (effect_note)" error naming
+    // the field (api.ts:30-33) instead of rendering a blank Note. The empty case is the one the service's own min_length
+    // already refuses: the page is the second lock, not the only one, and it refuses it because a blank note is silent.
     const stripped: Record<string, unknown> = { ...row() };
     delete stripped.effect_note;
     expect(() => SavedQuestionRow.parse(stripped)).toThrow();
+    expect(() => SavedQuestionRow.parse({ ...row(), effect_note: "" })).toThrow();
     expect(SavedQuestionRow.parse(row()).effect_note).toBe(SERVED);
   });
 

@@ -363,7 +363,9 @@ export const SavedQuestionRow = z.object({
   security_id: z.string().nullable().default(null),      // set only by a verified join, never by the caller
   security_label: z.string().nullable().default(null),
   join_status: JoinStatus.nullable().default(null), join_note: z.string().default(""),
-  effect_note: z.string(),                   // required: a row that cannot say what it does not do is a refused payload, not a blank
+  effect_note: z.string().min(1),        // required and never blank: a row that cannot say what it does not do is a refused
+                                         // payload, not an empty note. The service refuses the same shapes upstream
+                                         // (min_length=1); this is the second lock, at the boundary the reader sees.
   refs: z.array(SavedQuestionRefRow).default([]),
 });
 
