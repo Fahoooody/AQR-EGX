@@ -1,8 +1,8 @@
 # T-016 — Covariance engine labelling and small-fix repair (from T-009)
 
-Status: REVIEW (repair implemented and verified on `3803944`; separate read-only review pending). The repair changes
-wording, one flag's basis, one note condition, one test tolerance and the version string; it does not change the
-cleaning arithmetic.
+Status: DONE (2026-10-31): repair verified at the final code commit `3803944` and independently reviewed **ACCEPT**
+(bookkeeping `0be0e79`). The repair changes wording, one flag's basis, one note condition, one test tolerance and the
+version string; it does not change the cleaning arithmetic. Not integrated and not pushed.
 Writer: Qoder Desktop / requested model unspecified (session default)
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-016   Branch: task/T-016   Base: `c286a18` (the integration commit
 current at start, which already contains T-011's `mp-cleaning/4` and T-021/T-022; T-009's independent tests are not on
@@ -67,25 +67,33 @@ belongs to T-011's out-of-sample cost change and stays in the history. Old store
       defect pins were replaced, as recorded above).
 - [x] All T-009 tests and its Acceptance selection pass: 69 passed / 137 passed at `3803944`
       (`20261031T081323999Z_32c1bd_3803944a`).
-- [ ] A separate reviewer.
+- [x] A separate reviewer: AQR Auditor subagent, read only, **ACCEPT** at `3803944` (three Low findings, dispositions
+      below; it ran one focused check, 69 passed at `0be0e79`).
 
 ## Checks (stamps only, newest first; under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-016\runs\`)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-10-31 08:23 | PASS, 69 passed (run by the independent reviewer) | HEAD `0be0e79` (code-identical to `3803944`), 0 changed paths | independent + existing covariance files | `runs\20261031T082347114Z_d62f15_0be0e79e` |
 | 2026-10-31 08:13 | **PASS, 137 passed, 1 warning; clean, final** | HEAD `3803944`, 0 changed paths | Acceptance selection (7 files), `-rxX` | `runs\20261031T081323999Z_32c1bd_3803944a` |
 | 2026-10-31 08:12 | PASS, 69 passed | `4dc23a6` + dirty (2 paths) | independent + existing covariance files | `runs\20261031T081241820Z_770d5c_4dc23a69` |
 | 2026-10-31 08:10 | PASS, 137 passed, 1 warning; clean | HEAD `4dc23a6`, 0 changed paths | Acceptance selection (7 files), `-rxX` | `runs\20261031T081058686Z_75f6fa_4dc23a69` |
 | 2026-10-31 08:10 | PASS, 69 passed | `6770acf` + dirty (3 paths) | independent + existing covariance files | `runs\20261031T081023282Z_6d5f51_6770acf3` |
 | 2026-10-31 08:08 | FAIL, 3 failed — expected: the three OLD defect pins on the repaired engine (they pin the defect) | `6770acf` + dirty | F-1/F-2/F-3 old pins | `runs\20261031T080812920Z_c54a20_6770acf3` |
+| 2026-10-31 08:08 | FAIL, 1 failed — expected: the OLD F-1 pin (diagnostic, `--tb=long`) | `6770acf` + dirty (2 paths) | F-1 old pin alone | `runs\20261031T080835761Z_5be80e_6770acf3` |
 | 2026-10-31 08:08 | FAIL, 1 failed — expected: the OLD F-1 pin after the repair (diagnostic detail) | `6770acf` + dirty | F-1 old pin alone, `--tb=long` | `runs\20261031T080853480Z_9e81ab_6770acf3` |
 | 2026-10-31 08:06 | **FAIL (RED, intended), 3 failed** | `6770acf` + dirty test file (markers removed), unrepaired engine | F-1/F-2/F-3 controls, `-rxX` | `runs\20261031T080613989Z_360fe6_6770acf3` |
 
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
-| `3803944` | AQR Auditor subagent, read only (model chosen by the agent definition; not known to this session) | pending | pending |
+| `3803944` | AQR Auditor subagent, read only (model chosen by the agent definition; not known to this session) | **ACCEPT**. L-A: one of the eight run stamps was unrecorded (the `--tb=long` F-1 diagnostic). L-B: F-2's amendment boundary `(-1e-14, -1e-16)` is called "unchanged" although PPO would rebuild; effect <= 1e-14, immaterial. L-C: the S3 test dropped the old "1 - lambda_max" absence guard in favour of positive disclosure assertions. Confirmed: cleaning arithmetic byte-unchanged; F-1/F-2/F-3 logic sound (PPO input is exactly `train.cov()*252`); only xfail markers removed from the three controls; new wording tests fail on the old text; RED and final stamps match their claims; `mp-cleaning/5` required. | L-A: row added (08:08, `5be80e`). L-B: accepted and documented; the note is observability-true to the comparison tolerance, and no code changed after review. L-C: accepted as the disclosed replacement; the positive assertion `not implemented` carries the same guard. |
 
 ## Log (newest first)
+- 2026-10-31 reviewer (separate AQR Auditor subagent, read only): ACCEPT at `3803944`. Three Low findings: L-A one
+  unrecorded diagnostic stamp (recorded here); L-B the F-2 amendment-detection boundary `(-1e-14, -1e-16)` is
+  labelled unchanged (effect <= 1e-14, accepted, no code change after review); L-C the S3 test's old
+  "1 - lambda_max" absence guard was replaced by positive disclosure assertions (accepted, disclosed). It ran one
+  focused check: 69 passed at `0be0e79` (`20261031T082347114Z_d62f15_0be0e79e`).
 - 2026-10-31 writer: repair and verification done at `3803944`. F-1 computes the rank on the CENTRED training matrix
   (`matrix_rank(train - train.mean(axis=0)) < min(train.shape)`). F-2 compares PPO's `sample_cov` with
   `train.cov() * 252` (`rtol=1e-12, atol=1e-15`) and claims an amendment only when the matrix changed; a
@@ -102,5 +110,6 @@ belongs to T-011's out-of-sample cost change and stays in the history. Old store
   (blob `b174a48` = `task/T-009:tests/unit/test_quant_covariance_independent.py`).
 
 ## Next action
-Separate read-only review of `3803944` (the final code commit), checking the specification -> test -> result chain,
-then record the verdict here. No integration or push.
+Owner: integrate `task/T-016` (final code `3803944`, bookkeeping `0be0e79`) into the integration branch, or decline;
+then keep or remove the worktree. No push. The rest of the confirmed queue is blocked on owner decisions: T-017
+(factors, needs D-d), T-015 (pairs, needs D-c), T-019 (regression, needs D-e); T-018 (Kalman) needs approval only.
