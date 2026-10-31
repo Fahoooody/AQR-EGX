@@ -1,7 +1,15 @@
 # T-023 — Saved question: one optional, append-only conclusion record on the Research destination
 
-Status: **REVIEW** — implemented, tested (the full suite `PASS`es at the final code state) and reviewed four times by a
-reviewer who authored nothing in it; **not integrated and not pushed**, because the owner integrates (D5). Authorised
+Status: **DONE (2026-10-31).** Final code-changing commit `e02d70c` (fourth independent pass: ACCEPT WITH FINDINGS,
+0 Blocking / 0 High); full suite PASS at `c185123` (application bytes = `e02d70c`'s). **Locally integrated**
+(owner-authorised 2026-10-31) into `claude/egx-quant-lab-build-xrej1s` as the merge commit `3841c26` (parents `6e31b2f`
+= T-019 DONE record, `b05c20b` = this branch's REVIEW tip); no path overlap with T-017/T-018/T-019, so no conflict and
+no resolution. Post-integration T-023 acceptance, caller and frontend checks PASS on `3841c26` through
+`verify.ps1 -ExpectBranch DETACHED` in `AQR-EGX-wt\T-023-check`, imports resolving there. **Not pushed.** Amendment A-1
+stands; app-wide read-only sessions and a terminal *Saved questions* panel are deferred to the owner, not acceptance
+blockers; the disclosed limitations under *Observations* and *Next action* are kept. Earlier status, kept for the record:
+**REVIEW** — implemented, tested (the full suite `PASS`es at the final code state) and reviewed four times by a
+reviewer who authored nothing in it; not integrated and not pushed at that point, because the owner integrates (D5). Authorised
 for implementation by the owner on 2026-10-31 (chat, verbatim under *Owner
 decisions*). The design packet that proposed it stopped at "ready for owner approval before substantial application
 coding"; that approval has now been given, and this file is the live record from here on. Its provenance is
@@ -34,6 +42,8 @@ the branch list ends at `task/T-022`.
 
 Writer: **Qoder Desktop / requested model unspecified (session default), since 2026-10-31 12:46 Cairo** — one active
 writer, sole code author in this worktree; a reviewer writes only under Review (AGENTS.md, `docs\tasks\README.md`).
+Through REVIEW (last state committed at `b05c20b`, clean tree); **integration and the DONE record by Claude Code /
+claude-opus-5-5, owner-named integrator, 2026-10-31 19:10 Cairo** — no application code written by it. One active writer.
 Worktree: `C:\Users\mofah\Desktop\AQR-EGX-wt\T-023`   Branch: `task/T-023`
 Base: **`fcef4edb97265d82e4369ea360e41510b15a80ca`** — **re-measured at adoption, 2026-10-31 12:45 Cairo**, not
 inherited from the proposal. The main checkout is on `claude/egx-quant-lab-build-xrej1s` at that sha with
@@ -600,6 +610,11 @@ joined dossier view (R-20, until dep. 2 resolves), and per-revision deep links.
   listing / series stay distinct; ambiguity rendered, never resolved) and **R-36** (disposition is workflow; eligibility
   is a separate register; saving validates nothing).
 - Standing: no push without a decision for that push (D5); no integration without a separate decision.
+- 2026-10-31 (owner, chat) — **integration decision**: "Integrate task/T-023 locally. Do not push. … Integrate without
+  discarding either task. … After passing checks, record the integration through the task worktree, mark T-023 DONE and
+  update the vault milestone. Preserve all disclosed limitations and Amendment A-1. App-wide read-only sessions and a
+  terminal Saved Questions panel remain deferred, not acceptance blockers. Do not install T-024's launcher, alter
+  production data, push or remove worktrees."
 
 ## Bookkeeping-only paths
 
@@ -609,6 +624,13 @@ This file. Every other change needs a stamp.
 
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-10-31 17:16:18 | **PASS** (exit 0) — import resolution, post-integration | HEAD `3841c26` (integrated), detached, 0 changed paths | `python -c "import egxlab.research.question,egxlab.api.question_view,egxlab.api.app,egxlab.quant.regression,egxlab.quant.kalman,egxlab.quant.factors;…"` from `T-023-check` — printed `T-023-check\src\egxlab\research\question.py` and `T-023-check\src\egxlab\quant\regression.py` | `runs\20261031T171618236Z_61bbad_3841c26b\stamp.json` |
+| 2026-10-31 17:15:19 | **PASS** (exit 0) — whole frontend suite, post-integration | HEAD `3841c26`, detached, 0 changed paths; `npm ci` run in `T-023-check\web` first (own `node_modules`) | `npm --prefix web test` — **355 passed** in 28 files | `runs\20261031T171519491Z_7e3987_3841c26b\stamp.json` |
+| 2026-10-31 17:15:04 | **PASS** (exit 0) — Acceptance 5 page test, post-integration | HEAD `3841c26`, detached, 0 changed paths | `npm --prefix web test -- src/savedQuestion.test.tsx` — **21 passed** | `runs\20261031T171504701Z_698845_3841c26b\stamp.json` |
+| 2026-10-31 17:14:44 | **PASS** (exit 0) — Acceptance 5 typecheck, post-integration | HEAD `3841c26`, detached, 0 changed paths | `npm --prefix web run typecheck` (`tsc --noEmit` clean) | `runs\20261031T171444425Z_1fd7f8_3841c26b\stamp.json` |
+| 2026-10-31 17:13:36 | **PASS** (exit 0) — T-019's acceptance selection on the merged tree (presence of the other task, not a T-023 claim) | HEAD `3841c26`, detached, 0 changed paths | `python -m pytest tests/unit/test_quant_regression_independent.py tests/unit/test_quant_regression.py tests/unit/test_quant_regression_disclosure.py -rxX -p no:randomly` — **66 passed** | `runs\20261031T171336162Z_a68241_3841c26b\stamp.json` |
+| 2026-10-31 17:13:10 | **PASS** (exit 0) — Acceptance 6 callers, post-integration | HEAD `3841c26`, detached, 0 changed paths | `python -m pytest tests/unit/test_api_app.py tests/unit/test_identity_master.py tests/unit/test_store_marketdata.py tests/unit/test_library.py -rfEsxX -p no:randomly` — **52 passed, 1 warning** (Starlette `httpx` deprecation at `test_api_app.py:20`, pre-existing) | `runs\20261031T171310877Z_d08a48_3841c26b\stamp.json` |
+| 2026-10-31 17:12:48 | **PASS** (exit 0) — Acceptance 1–4 suites, post-integration | HEAD `3841c26`, detached, 0 changed paths | `python -m pytest tests/unit/test_saved_question_identity.py tests/unit/test_saved_question_store.py tests/unit/test_saved_question_contract.py tests/unit/test_api_saved_question.py -rfEsxX -p no:randomly` — **109 passed, 1 warning** (the same `test_api_saved_question.py:26` warning as at `e02d70c`) | `runs\20261031T171248006Z_09f2d9_3841c26b\stamp.json` |
 | 2026-10-31 16:41:57 | **PASS** (exit 0) — the full suite at the final code state | `c185123b` + dirty-digest `e3b0c442…` (**0 changed paths**) — a clean-tree stamp, and `state_differences` is empty, so nothing moved under the 30-minute run. The application under test is `e02d70c`'s: `git diff --name-only e02d70c c185123` = this file alone. | `python -m pytest tests -rfEsxX -p no:randomly` — **3057 identities: 3048 passed, 0 failed, 0 errors, 4 skipped, 5 xfailed, 29 deselected, 1 warning** in 1842.00 s (0:30:42). Against the untouched base's 2948 that is **+109 identities, 0 removed, 0 outcome changes**, all 109 passing; against the previous HEAD run (`b95137` at `87f1ab7`) it is **1 removed and 2 added** — the rename and the new sentence lock — with 0 outcome changes, and warnings back to 1 because `eea1b3a` repaired this slice's own `httpx` deprecation. Counts are from `junit.xml` and the run.log summary line. | `runs\20261031T161109085Z_804265_c185123b\stamp.json` |
 | 2026-10-31 16:45 | derived artifact, not a run | the two runs named above, plus `b95137` | `FULL_SUITE_COMPARISON.md` rewritten test-identity by test-identity, with the machine-readable listings beside it. It states in its own words that the base comparison's "0 removed" **cannot** see the rename, because both names live in a file this slice created, and reports the rename as 1 removed + 2 added in the intermediate diff instead of smoothing it. The `87f1ab7`-vs-base numbers it supersedes are kept in a *Superseded comparison* section rather than deleted. | `outputs\tasks\T-023\FULL_SUITE_COMPARISON.md` · `runs\comparison-c185123-vs-baeb33f6.txt` · `runs\comparison-c185123-vs-87f1ab7.txt` |
 | 2026-10-31 16:01:28 | **PASS** (exit 0) | `e02d70c0` + dirty-digest `e3b0c442…` (0 changed paths) | `node …\render\probe3.mjs` — re-run on purpose, because the reviewer of `4f28886` marked the original probe's output **UNKNOWN**: it had been read off stdout and never persisted. Its run.log now holds the answer on disk — `before` and `after Tab` are the same node (`idx 4`, `type date`, `ring "none 3px"`, `fv false`), and the next press lands on `idx 5` (`textarea`, `ring "solid 2px"`, `fv true`). Same node index across the press, ring collapsed while `document.activeElement` still names the host: that is the browser's date internals, not a lost app rule. Closes finding F-06. | `runs\20261031T160122103Z_de4166_e02d70c0\stamp.json` |
@@ -773,6 +795,28 @@ never opened for writing.
 
 ## Log (newest first)
 
+- 2026-10-31 19:18 Cairo integration (owner-authorised in chat, local only, no push; integrator Claude Code /
+  claude-opus-5-5): verified first that the main checkout was clean (`git status --porcelain` empty) on
+  `claude/egx-quant-lab-build-xrej1s` at `6e31b2f` (the T-019 DONE record), and the T-023 worktree clean on `task/T-023`
+  at `b05c20b`; that the *Review* table holds the fourth pass on `e02d70c` (ACCEPT WITH FINDINGS, 0 Blocking / 0 High) and
+  the full-suite stamp `20261031T161109085Z_804265_c185123b` is `PASS` on a clean tree at `c185123`; and that the two
+  successors of `e02d70c` (`c185123`, `b05c20b`) each change only this file, the one listed bookkeeping path. Relationship
+  measured, not assumed: merge base `fcef4ed`; the integration branch had moved 18 commits (T-017, T-018, T-019) touching
+  `quant\factors.py`, `quant\kalman.py`, `quant\regression.py`, their tests, one test fixture and three task files; T-023's
+  16 paths are disjoint from those (`comm -12` empty, `git merge-tree` clean), and neither side imports the other's
+  changed modules. Integrated as `git merge --no-ff` → **`3841c26`** (T-017's `defa9c0` precedent), no conflict, so no
+  resolution existed to review; `git diff b05c20b 3841c26` = only the integration side's 12 paths and
+  `git diff e02d70c 3841c26` over T-023's application and test paths is empty. `task/T-023` fast-forwarded to `3841c26`
+  in this worktree before this record. Post-integration through `verify.ps1 -ExpectBranch DETACHED` (test-home) in
+  `C:\Users\mofah\Desktop\AQR-EGX-wt\T-023-check` after `npm ci` in its `web\`: Acceptance 1–4 suites 109 passed,
+  callers 52 passed, T-019's selection 66 passed, typecheck clean, page test 21 passed, frontend suite 355 passed, import
+  probe resolving inside `T-023-check\src` (stamps `09f2d9`, `d08a48`, `a68241`, `1fd7f8`, `698845`, `7e3987`, `61bbad`);
+  every stamp 0 changed paths, `egxlab_file` in `T-023-check\src`, empty `state_differences` and protected-path maps. A
+  first import-probe attempt was refused by PowerShell parameter binding (quoting) before `verify.ps1` ran and wrote no
+  stamp; it is not counted. **Full suite not re-run**: the merge introduces no material change to T-023's code or its
+  callers, so the `c185123` stamp is reused. No production data, no installation (T-024's launcher untouched), no push;
+  the `T-023` and `T-023-check` worktrees are retained.
+
 - 2026-10-31 worker (Qoder Desktop): **the last condition closed, the fourth review caught a new claim of mine, and the
   task is at REVIEW.** One full-suite run at the clean tree of `c185123` — whose application bytes are `e02d70c`'s —
   finished `PASS` at 16:41:57 UTC: 3057 identities, 3048 passed, 0 failed, 0 errors, 4 skipped, 5 xfailed, 29
@@ -878,6 +922,14 @@ never opened for writing.
   table, which is what makes the migration answer "none".
 
 ## Next action
+
+**Owner:** agree (or not) to remove the `T-023` and `T-023-check` worktrees with `git worktree remove` (the branch
+stays), and decide separately on any push (D5). Integrated locally as `3841c26`; not pushed. Carried, not closed:
+Amendment A-1 (app-wide read-only sessions are deferred to the owner, and if ever built the gate must be the generic
+one over all write actions, never a saved-question-only carve-out); a terminal-shell *Saved questions* panel is not
+built and deferred; the reviewer's UNKNOWNs and the other limitations in *Observations* stand; the index and
+`schema_005_saved_question.sql` stay unwritten. Checks are software evidence only — no investment or production-data
+validation. The text below is the REVIEW-time record, kept as written.
 
 Acceptance steps **0–5 are done, stamped and ticked above** (each test-first, seen red through `verify.ps1` before the
 code existed, and 5 additionally proved by operating the rendered page, keyboard travel included), and both baselines
