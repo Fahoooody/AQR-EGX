@@ -1,10 +1,15 @@
 # T-018 — Kalman engine labelling and degenerate-input repair (from T-013)
 
-Status: REVIEW (2026-10-31). Implementation done on `task/T-018`; final code commit `ee9f8d0` (`33e51b3` ->
-`0e695b6` -> `ee9f8d0` after review fixes); no filter, likelihood or smoother equation changed. Two independent
-read-only review rounds: ACCEPT WITH CHANGES (resolved) then ACCEPT. Awaiting the owner's integration decision. No
-integration, no push.
-Writer: Qoder Desktop / requested model unspecified (session default), since 2026-10-31. One active writer.
+Status: DONE (2026-10-31). Final code commit `ee9f8d0` (`33e51b3` -> `0e695b6` -> `ee9f8d0` after review fixes);
+no filter, likelihood or smoother equation changed. Two independent read-only review rounds: ACCEPT WITH CHANGES
+(resolved) then ACCEPT. **Locally integrated** (owner-authorised 2026-10-31) into `claude/egx-quant-lab-build-xrej1s`
+as a fast-forward `e1926f1 -> 61b159c`; `src/` and `tests/` at `61b159c` equal `ee9f8d0`. Post-integration
+acceptance (51 passed) and caller (20 passed) selections PASS on `61b159c` through `verify.ps1` in a detached check
+worktree, imports resolving there. The branch tip after this bookkeeping record differs from the tested `61b159c`
+only in this task file. Not pushed. The Item 4 flag stays a diagnostic with a stated (uncalibrated) threshold, and the
+engine stays statistically unvalidated and `production_data_eligible = NO` (see Remaining limitations).
+Writer: Qoder Desktop / requested model unspecified (session default), since 2026-10-31, through review; integration
+and this record by Claude Code / claude-opus-5-5 (owner-named integrator, 2026-10-31). One active writer.
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-018   Branch: task/T-018   Base: `e1926f1` (the integration commit
 current at start, 2026-10-31; `git status --porcelain` in the main checkout empty)
 Resources: test-home
@@ -161,6 +166,8 @@ variance. It is not adopted. Measurements (2026-10-31, scratch probes against th
 ## Checks (stamps only, newest first; under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-018\runs\`)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-10-31 12:23 | **PASS, 20 passed, 1 warning (Starlette testclient/httpx deprecation, also in the pre-integration run); caller, post-integration** | HEAD `61b159c` (integrated), detached, 0 changed paths; `egxlab` from `T-018-check\src` | `test_api_quant.py test_quant_core.py`, from `T-018-check` | `runs\20261031T122330630Z_211e60_61b159c7` |
+| 2026-10-31 12:22 | **PASS, 51 passed; acceptance, post-integration** | HEAD `61b159c` (integrated), detached, 0 changed paths; `egxlab` from `T-018-check\src` | independent + `test_quant_kalman.py`, from `T-018-check` | `runs\20261031T122256057Z_2cb1ed_61b159c7` |
 | 2026-10-31 11:52 | **PASS, 20 passed; caller, final code tree** | HEAD `ee9f8d0` + 0 changed paths | `test_api_quant.py test_quant_core.py` | `runs\20261031T115254884Z_e9fc26_ee9f8d0e` |
 | 2026-10-31 11:52 | **PASS, 51 passed; acceptance, final reviewed tree** | HEAD `ee9f8d0` + 0 changed paths | independent + `test_quant_kalman.py` | `runs\20261031T115205434Z_c9e860_ee9f8d0e` |
 | 2026-10-31 11:51 | PASS, 51 passed; acceptance after the wording fix (pre-commit) | HEAD `0e695b6` + dirty `183226` | acceptance | `runs\20261031T115109160Z_183226_0e695b6b` |
@@ -182,6 +189,17 @@ variance. It is not adopted. Measurements (2026-10-31, scratch probes against th
 | `33e51b3` | AQR Auditor subagent (independent context; separate read-only agent; requested model unspecified, session default) | **ACCEPT WITH CHANGES** (no engine defect in the filter, likelihood or smoother). Medium: FILTER_COVERAGE_SCOPE claimed a fixed-hyper-parameter experiment T-013 never recorded. Minors: helper docstring overstated strict scale invariance; the R8 added pin was not itemized; policy said `str \| None` while the code always emits a note; the T-018 test mirror used a full-window scale | Medium and the docstring/mirror minors fixed in `0e695b6` (and `ee9f8d0`); policy revision and R8 pin recorded here; no assertion relaxed |
 
 ## Log (newest first)
+- 2026-10-31 12:25 integration (owner-authorised, local only; integrator Claude Code / claude-opus-5-5): the main
+  checkout was clean at `e1926f1`, which is `task/T-018`'s base; the T-018 worktree was clean at `61b159c`. Verified
+  first: the clean PASS stamps at `ee9f8d0` (acceptance 51, caller 20; 0 changed paths; imports from the T-018
+  worktree) and that `61b159c`, the only successor, changes only this task file. Integrated as a fast-forward
+  `e1926f1 -> 61b159c`, with no merge, conflict or resolution. Post-integration checks through `verify.ps1
+  -ExpectBranch DETACHED` (test-home) in `C:\Users\mofah\Desktop\AQR-EGX-wt\T-018-check`: acceptance 51 passed
+  (`20261031T122256057Z_2cb1ed_61b159c7`), caller 20 passed (`20261031T122330630Z_211e60_61b159c7`); counts from
+  junit.xml; both stamps 0 changed paths, `egxlab_file` and `pythonpath_used` inside `T-018-check\src`, no
+  protected-path warnings, no evidence violations. No direct PYTHONPATH run, no full suite (no new concern: the
+  integrated code equals the reviewed `ee9f8d0`), no production-data run, no push. The `T-018` and `T-018-check`
+  worktrees are retained pending the owner's agreement to remove them.
 - 2026-10-31 11:55 lead: review round 2 ACCEPT on `ee9f8d0`; task file updated with both reviews, dispositions, all
   stamps and the integration recommendation. STOP AT REVIEW.
 - 2026-10-31 11:50 lead: review round 1 (on `33e51b3`) returned ACCEPT WITH CHANGES. Medium: an unsupported
@@ -222,4 +240,7 @@ variance. It is not adopted. Measurements (2026-10-31, scratch probes against th
   No push; worktree removal only with the owner's agreement.
 
 ## Next action
-Owner: decide integration (recommended above). No further writer action; branch left at REVIEW.
+Owner: agree (or not) to remove the `T-018` and `T-018-check` worktrees with `git worktree remove` (the branch stays);
+decide separately on any push (D5). The remaining limitations in the REVIEW checkpoint stand unchanged: the Item 4
+flag is a diagnostic with a stated, uncalibrated 1e3*eps threshold (not a refusal); the coverage figures are
+qualitative only; the engine is not statistically validated and stays `production_data_eligible = NO`.
