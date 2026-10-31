@@ -247,7 +247,7 @@ def test_a_critical_outcome_with_every_step_failed_stays_failed(tmp_path):
 
 
 def test_an_unpublished_pipeline_does_not_claim_the_market_output_is_complete(tmp_path):
-    """A truthy non-boolean `published` is not the record saying it published."""
+    """Only a boolean `true` is the record saying it published; 1, 0 and an absent flag are not."""
     steps = [(n, 1 if n == "public-document-sample" else 0) for n, _ in CLEAN_STEPS]
     for index, published in enumerate((1, 0, None)):
         root = tmp_path / f"published-{index}"

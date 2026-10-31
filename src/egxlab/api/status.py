@@ -280,9 +280,9 @@ def collector_runs(root: Path | None, limit: int = 6) -> list[A.CollectorRun]:
     they claim: the launcher writes its own outcome into an aborted run, and calling that finished would hide the
     interruption. A finished run is then judged on its steps — none completed is FAILED, some failed is PARTIAL, all
     clean is COMPLETE — and finally the launcher's verdict can only move it towards less healthy: a degraded verdict
-    makes a clean run PARTIAL, a critical verdict can do the same when no step failed, and an error verdict also adds
-    the launcher's own message to whatever the steps said. A record with no verdict this build recognises is judged on
-    its steps alone, exactly as before the field existed.
+    makes a clean run PARTIAL, a critical verdict can do the same when no step failed, and an error verdict adds the
+    launcher's own message — to the step wording, or in place of it when no step failed. A record with no verdict this
+    build recognises is judged on its steps alone, exactly as before the field existed.
     """
     if root is None or not (root / "runs").is_dir():
         return []
