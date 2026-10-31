@@ -1,7 +1,13 @@
 # T-019 — Regression engine headline-selection and labelling repair (from T-014)
 
-Status: REVIEW
-Writer: Qoder Desktop / session model (the client exposes no model selector, so no model was requested or pinned), since 2026-10-31 15:35 Cairo
+Status: DONE (2026-10-31). Final reviewed code commit `cf002b2` (three independent review passes; the last APPROVE
+with no findings). **Locally integrated** (owner-authorised 2026-10-31) into `claude/egx-quant-lab-build-xrej1s` as a
+fast-forward `7e3ac45 -> d68bdbf`; `d68bdbf` differs from `cf002b2` only by adding this task file. Post-integration
+acceptance and caller selections PASS on `d68bdbf` through `verify.ps1 -ExpectBranch DETACHED` in a detached check
+worktree, imports resolving there. The branch tip after this bookkeeping record differs from the tested `d68bdbf` only
+in this task file. Not pushed. The calibration question stays OPEN; no selection adjustment; no investment or
+production-data validation (see Next action).
+Writer: Qoder Desktop / session model (the client exposes no model selector, so no model was requested or pinned), since 2026-10-31 15:35 Cairo, through review; integration and this record by Claude Code / claude-opus-5-5 (owner-named integrator, 2026-10-31). One active writer.
 Worktree: `C:\Users\mofah\Desktop\AQR-EGX-wt\T-019`   Branch: `task/T-019`   Base: `7e3ac45b96928505601987f61f273028aea52dd0`
 Resources: test-home
 Frontend checks: not needed — the repair is additive `summary` keys plus text; a grep over `web/src` on 2026-10-31 finds no
@@ -171,6 +177,11 @@ This file.
 ## Checks (stamps only, newest first; under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-019\runs\`)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-10-31T14:44:51Z | **PASS — 20 passed, 1 warning (Starlette testclient/httpx deprecation, as before); caller, post-integration** | HEAD `d68bdbf` (integrated), detached, 0 changed paths; `egxlab` from `T-019-check\src` | `python -m pytest tests/unit/test_api_quant.py tests/unit/test_quant_core.py`, from `T-019-check` | `20261031T144451436Z_d4089a_d68bdbf4` |
+| 2026-10-31T14:43:27Z | **PASS — 72 passed, 1 warning (same); acceptance with caller, post-integration** | HEAD `d68bdbf` (integrated), detached, 0 changed paths; `egxlab` from `T-019-check\src` | the four-file selection `-rxX`, from `T-019-check` | `20261031T144327925Z_da7089_d68bdbf4` |
+| 2026-10-31T14:42:29Z | **PASS — 66 passed; acceptance, post-integration** | HEAD `d68bdbf` (integrated), detached, 0 changed paths; `egxlab` from `T-019-check\src` | independent + unit + disclosure `-rxX`, from `T-019-check` | `20261031T144229184Z_0a7d4d_d68bdbf4` |
+| 2026-10-31T14:42:17Z | **PASS — 9 passed; disclosure, post-integration** | HEAD `d68bdbf` (integrated), detached, 0 changed paths; `egxlab` from `T-019-check\src` | disclosure `-rxX`, from `T-019-check` | `20261031T144217947Z_79f6d6_d68bdbf4` |
+| 2026-10-31T14:41:32Z | **PASS — 38 passed; imported T-014 tests, post-integration** | HEAD `d68bdbf` (integrated), detached, 0 changed paths; `egxlab` from `T-019-check\src` | independent `-rxX`, from `T-019-check` | `20261031T144132637Z_f4b4ec_d68bdbf4` |
 | 2026-10-31T14:22:24Z | PASS — 66 passed (review 3) | `cf002b2`; only this task file untracked | `python -m pytest tests/unit/test_quant_regression_independent.py tests/unit/test_quant_regression.py tests/unit/test_quant_regression_disclosure.py -rxX` | `20261031T142224014Z_e3ac28_cf002b22` |
 | 2026-10-31T14:22:03Z | PASS — 9 passed (review 3) | `cf002b2`; only this task file untracked | `python -m pytest tests/unit/test_quant_regression_disclosure.py -rxX` | `20261031T142203954Z_2e4f55_cf002b22` |
 | 2026-10-31T14:19:35Z | PASS — 20 passed, 1 warning | `cf002b2`; only this task file untracked | `python -m pytest tests/unit/test_api_quant.py tests/unit/test_quant_core.py` | `20261031T141935461Z_aaad63_cf002b22` |
@@ -213,6 +224,22 @@ This file.
 | `75b82dc1` (first code-changing commit, parent `7e3ac45`) | Qoder Desktop, separate read-only AQR Validator subagent (runtime reported model `qfmodel`) | APPROVE WITH FINDINGS. Scope, pin moves, labels and numeric invariance passed; adversarial in-memory mutations killed the pins. M1 (medium): h=1 figures attributed to `sel_probe.py` but measured by the `REVIEW_1.md` addendum (300 reps, n_boot=500). L1: 0.72/0.33 credited as "review probes" but from U7a. L2: "drive most of the excess" vs "largest single contributor at h=5". N1: `lambda_2` undefined in user text. N2/N3 notes: NUM1 compares pinned keys only; figures reproduce T-014. | All fixed in later text-only commits; no blocking finding. The calibration question itself remains OPEN by design. |
 
 ## Log (newest first)
+- 2026-10-31 16:46 Cairo integration (owner-authorised in chat, local only, no push; integrator Claude Code /
+  claude-opus-5-5): verified first that the main checkout was clean (`git status --porcelain` empty) at `7e3ac45`, this
+  task's base and an ancestor of `task/T-019`; that the T-019 worktree was clean at `d68bdbf` (only ignored
+  `.pytest_cache/`); that the Review table approves `cf002b2` with no findings (the review is recorded only here, no
+  separate review artifact under `outputs\tasks\T-019\`); that `cf002b2` is the last code-changing commit and its six
+  stamps (`274f3e`, `5ad989`, `17201b`, `aaad63`, `2e4f55`, `e3ac28`) are PASS with HEAD `cf002b2` before and after,
+  no state differences, imports from `T-019\src`, and exactly one changed path in every run: this task file untracked
+  (`??`, SHA-256 `7084192d…`), not a clean tree; and that `d68bdbf`, the only successor, adds only this task file (the
+  listed bookkeeping path; committed SHA-256 `68121c5c…`, the later Log/Checks edits). The `7e3ac45..cf002b2` engine
+  diff was read: docstring, `SPEC`/help text, `VERSION` and the two additive summary keys only. Integrated as a
+  fast-forward `7e3ac45 -> d68bdbf`, with no merge commit, conflict or resolution. Post-integration selections 1–5
+  through `verify.ps1 -ExpectBranch DETACHED` (test-home) in `C:\Users\mofah\Desktop\AQR-EGX-wt\T-019-check`: 38, 9,
+  66, 72 (1 warning) and 20 (1 warning) passed (stamps `f4b4ec`, `79f6d6`, `0a7d4d`, `da7089`, `d4089a`); counts from
+  junit.xml; every stamp 0 changed paths, `egxlab_file` and `pythonpath_used` inside `T-019-check\src`, no protected-path
+  warnings, no evidence violations. No full suite (no material issue: the integrated code equals the reviewed
+  `cf002b2`), no production-data run, no installation, no push. The `T-019` and `T-019-check` worktrees are retained.
 - 2026-10-31 16:23 Cairo writer: third independent pass APPROVES `cf002b2` with no findings; acceptance commands 2–5
   pass on that HEAD (`274f3e`, `5ad989`, `17201b`, `aaad63`); status set to REVIEW. The calibration question stays
   OPEN. Not integrated, not pushed, full suite not run.
@@ -233,8 +260,9 @@ This file.
   no other `task/T-019` branch or worktree); D-e (a) recorded above; implementation start.
 
 ## Next action
-Owner decision: integrate `cf002b2` (branch `task/T-019`, base `7e3ac45`) with the task record, or reject/send back.
-The writer stops here: nothing is integrated or pushed. Remaining limitations are the task's own: the calibration
+Owner: agree (or not) to remove the `T-019` and `T-019-check` worktrees with `git worktree remove` (the branch stays);
+decide separately on any push (D5). Integrated locally as above; not pushed. Remaining limitations are the task's own: the calibration
 question is OPEN (option (a) discloses, it does not fix), no selection adjustment or interval recalibration was done,
 the default h=5 / n_boot=1000 configuration was never calibrated, and the figures quoted are T-014's recorded probes
-(not reproduced here).
+(not reproduced here). The checks are software evidence only: the engine stays `investment_validated = NO` and
+`production_data_eligible = NO`; no investment or production-data validation was done.
