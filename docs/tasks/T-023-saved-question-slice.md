@@ -324,12 +324,12 @@ backable — the draft did not say so.
 
 ## Acceptance
 
-- [ ] **0. Measure the data before any UI claim.** In a test-home seeded from the existing demo fixtures, count:
+- [x] **0. Measure the data before any UI claim.** In a test-home seeded from the existing demo fixtures, count:
   `security_versions` rows with non-null `isin`; how many `security_id`s in the newest stored `DailyReport` resolve
   through it; how many collide. This packet records that number as **UNKNOWN** and makes no demo-coverage claim
   anywhere. — proved by: observation, artifact `outputs\tasks\T-023\IDENTITY_COVERAGE.md` (a script in the task folder,
   run against a temp store, output pasted).
-- [ ] **1. The filter refuses what the resolver would accept.** Six cases, each asserted on real `resolve()` output:
+- [x] **1. The filter refuses what the resolver would accept.** Six cases, each asserted on real `resolve()` output:
   (a) a ticker and a name input both return `NOT_A_KEY`, and a monkeypatched `rapidfuzz.process.extract` that raises
   proves the resolver is never entered for them; (b) a fixture whose alias scores ≥ 99 with a ≥ 5 margin — where
   `resolve()` returns `RESOLVED` — still returns `NOT_A_KEY` from `verified_join`; (c) **two distinct `security_id`s
@@ -342,16 +342,16 @@ backable — the draft did not say so.
   a hypothetical); (f) a single exact-ISIN security returns `JOINED` with that `security_id`. — proved by:
   `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts\verify.ps1 -Task T-023
   -CommandLine "python -m pytest tests/unit/test_saved_question_identity.py -rfEsxX -p no:randomly"`
-- [ ] **2. Append-only revisions, idempotent retry, no rewrite.** Saving the same content twice writes one row and the
+- [x] **2. Append-only revisions, idempotent retry, no rewrite.** Saving the same content twice writes one row and the
   second answer says it is already recorded; amending writes `@r2` and leaves `@r1` readable; a direct `UPDATE` and a
   `DELETE` on the row are refused by the trigger; `list_latest` returns `@r2` and not `@r1`. — proved by: `-Task T-023
   -CommandLine "python -m pytest tests/unit/test_saved_question_store.py -rfEsxX -p no:randomly"`
-- [ ] **3. The contract rejects what R-36 forbids.** `extra="forbid"` on every new model; `disposition` refuses
+- [x] **3. The contract rejects what R-36 forbids.** `extra="forbid"` on every new model; `disposition` refuses
   `"RESEARCH_ONLY"` and `"VERIFIED"` with a message naming the register mix; `ABANDONED` without a reason is refused;
   more than 20 refs refused; a 201-char question refused; an unknown `ref_kind` refused with the accepted five
   printed; `security_id` refused when it is not the value `verified_join` would return. — proved by: `-Task T-023
   -CommandLine "python -m pytest tests/unit/test_saved_question_contract.py -rfEsxX -p no:randomly"`
-- [ ] **4. The routes behave like the app's other routes.** 403 on a foreign Origin and on a wrong session token; 415
+- [x] **4. The routes behave like the app's other routes.** 403 on a foreign Origin and on a wrong session token; 415
   non-JSON; 413 above `MAX_BODY`; 422 with a plain message on an unknown field; `save-question` present in
   `Session.write_actions` (`api\contracts.py:881`) and absent-button for a read-only session; the success message
   contains the "does not validate a strategy … authorise trading" sentence; a malformed `thread_id` 404s before SQL;
@@ -496,6 +496,10 @@ This file. Every other change needs a stamp.
 
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-10-31 12:40:37 | **PASS** (exit 0) | `214a0a9e` + dirty (`api\app.py`, `api\contracts.py`, `api\question_view.py`, `research\question.py`, the new test) | the eight suites together — **160 passed** = the base's 52 + 73 from steps 1–3 + 35 new. The four named regression suites (`test_api_app`, `test_identity_master`, `test_store_marketdata`, `test_library`) pass unchanged after `app.py`, `api\contracts.py` and `Q.revisions` were touched. | `runs\20261031T124037818Z_b90d1b_214a0a9e\stamp.json` |
+| 2026-10-31 12:40:09 | **PASS** (exit 0) | `214a0a9e` + dirty | `python -m pytest tests/unit/test_api_saved_question.py -rfEsxX -p no:randomly` — **Acceptance 4: 35 passed** | `runs\20261031T124009984Z_d636da_214a0a9e\stamp.json` |
+| 2026-10-31 12:35:25 | **FAIL** (exit 1) | `214a0a9e` + dirty | same command line: 6 failed, 29 passed. Two were my own test bugs (a reason-bearing `ABANDONED` write in an earlier guard test made the "first save" a `@r2`; a question string compared without its trailing period), one was `C.DailyReport` — the record lives in `pipeline.py:59`, not `contracts.py`. The other three were decisions, recorded below: two keys naming two *different* securities (the row stays unresolved), the `NOT_CHECKED` note for a quant pointer that *was* checked and missed, and `_members()` comparing a `Literal` against a tuple plus `{None}`. | `runs\20261031T123525935Z_a81a26_214a0a9e\stamp.json` |
+| 2026-10-31 12:30:15 | **FAIL** (exit 2) — the required red step | `214a0a9e` + dirty | same command line: collection error, `ImportError: cannot import name 'question_view' from 'egxlab.api'` | `runs\20261031T123015708Z_b6654d_214a0a9e\stamp.json` |
 | 2026-10-31 12:15:04 | **PASS** (exit 0) | `e492f5ae` + dirty (`question.py`, its store test) | `python -m pytest tests/unit/test_saved_question_contract.py tests/unit/test_saved_question_identity.py tests/unit/test_saved_question_store.py tests/unit/test_api_app.py tests/unit/test_identity_master.py tests/unit/test_store_marketdata.py tests/unit/test_library.py -rfEsxX -p no:randomly` — **125 passed** = the base's 52 unchanged + 73 new (37 + 19 + 17) | `runs\20261031T121503618Z_3e5dd0_e492f5ae\stamp.json` |
 | 2026-10-31 12:14:47 | **PASS** (exit 0) | `e492f5ae` + dirty | `python -m pytest tests/unit/test_saved_question_store.py -rfEsxX -p no:randomly` — **Acceptance 2: 17 passed** | `runs\20261031T121446528Z_06cc5d_e492f5ae\stamp.json` |
 | 2026-10-31 12:12:20 | **FAIL** (exit 1) — the required red step | `e492f5ae` + dirty | same command line: 17 failed, `AttributeError` on `Q.save` / `Q.latest` / `Q.revisions` / `Q.list_latest` | `runs\20261031T121219476Z_0c1edf_e492f5ae\stamp.json` |
@@ -513,6 +517,10 @@ This file. Every other change needs a stamp.
 
 | When | What was observed | By | Artifact |
 | --- | --- | --- | --- |
+| 2026-10-31 14:40 +0200 | **A security pointer that never joined is `NOT_CHECKED`, not `NOT_FOUND` — this extends the pointer paragraph, which named only the quant case.** `check_ref("security", …)` looks a `security_id` up in `security_versions`. The text stored on a security line is what the owner typed — an ISIN, not an identity — so checking it verbatim would print `NOT_FOUND` beside a row that says `JOINED`, the exact misreport R-35 exists to prevent. The read therefore re-runs `verified_join` per line: a line that joined is checked against the joined `security_id` (prints `RESOLVED`), and a line that did not is `NOT_CHECKED` with a note saying there was no identity to look up, the join line carrying that state instead. The two vocabularies still never merge. | Qoder Desktop (writer) | `api\question_view.py::_ref_row` + 4 tests in `test_api_saved_question.py` |
+| 2026-10-31 14:40 +0200 | **`join_status` is a record-level projection, and `AMBIGUOUS` covers two shapes the stored row cannot tell apart.** One key held by two securities, and two keys each joining a *different* security, both leave `security_id` null at write time (`_build_refs` joins only one distinct security). At read the projection re-derives: any ambiguous line **or** more than one distinct join ⇒ `AMBIGUOUS`; otherwise any security line ⇒ `NOT_A_KEY`; no security line ⇒ the field is `null`, not a status. Disclosed because "the row's join state" is measured now rather than replayed from the write, and a reviewer comparing the row against `docs.security_id` alone would miss the second shape. | Qoder Desktop (writer) | `api\question_view.py::_join` |
+| 2026-10-31 14:40 +0200 | **`ActionResult` has nowhere to put the new `record_key`, and widening it was refused.** This file froze `SavedQuestionIn → Envelope[ActionResult]`, and `ActionResult` is `{ok, message, effect}` (`api\contracts.py:360`), so the thread id reaches the page only inside the message ("Recorded as t_…@r1"). The frontend must re-read `GET /api/v1/questions` to select what it just saved — safe, because the list is one head per thread, newest recording first. Recorded now because Acceptance 5's reopen/reload/Back test depends on that route, not on the response body. | Qoder Desktop (writer) | `api\app.py::save_question` + this file's API contract |
+| 2026-10-31 14:40 +0200 | Two small reuse facts from wiring the routes. `Q.revisions()` now reads through a new `Q.revisions_with_stamp()`: the detail view needs each revision's insert stamp, `docs.recorded_at` is a column and not a payload field, and two read paths for one thread would drift. Reads filter by the home's own origins exactly as `_campaigns()` and `library` already do (`pipeline.py:89` — demo shows `DEMO`+`FIXTURE`), and count what they exclude in `SavedQuestionList.excluded_other_origin` instead of hiding it. | Qoder Desktop (writer) | `research\question.py`, `api\question_view.py::list_questions` |
 | 2026-10-31 14:08 +0200 | **Acceptance 1(b) as written has no reachable fixture, and the refusal is stronger than claimed.** A fuzzy auto-resolve needs score ≥ 99, i.e. two strings equal bar ≤ 1 character in ~100. `verified_join`'s gate fixes the query at exactly 12 characters, and `fuzz.ratio` caps a 12-vs-12 comparison with one difference at 91.7 and a 12-vs-13 at 96.0. So **no input that passes the shape gate can ever reach the ≥ 99 auto-resolve branch** — the filter's `match == "isin"` clause is a second lock on a door the gate already shut. Proven three ways in the new suite instead of the one the file specified: a stubbed `process.extract` that returns 100 for every alias, where `resolve()` does come back `RESOLVED` on the fuzzy branch and `verified_join` still refuses it (the filter itself, isolated); a real 100-character name with one typo, which `resolve()` auto-resolves and the gate refuses before the resolver is entered; and the closest legal near-miss (12 characters, one difference), measured at < 99 and refused. Recorded because a reviewer checking the file's wording against the tests would otherwise find a case "missing" rather than superseded. | Qoder Desktop (writer) + `master.py:303` arithmetic | `runs\20261031T120816603Z_336304_184dc9f5\` |
 | 2026-10-31 13:55 +0200 | **A stated deviation, not a silent one.** Acceptance 3's last clause — "`security_id` refused when it is not the value `verified_join` would return" — cannot be proven in `test_saved_question_contract.py`: `SavedQuestion` is a pure model and `verified_join` needs a store, and the models the clause really guards (`SavedQuestionIn`) are born in step 4. It is proven in two places instead, each at the boundary that can actually be talked around: `save()` derives `security_id` **only** from `verified_join` and is tested to ignore any other value (`test_saved_question_store.py`), and the write model refuses the field outright — the caller cannot assert a join at all (`test_api_saved_question.py`). Refusing the field is the stronger form of "refused when it is not the value `verified_join` would return": there is no input, correct or otherwise, that reaches it. Recorded here because the owner's rule is that a reinterpretation is disclosed, and because a reviewer checking the clause against step 3's file alone would find it missing. | Qoder Desktop (writer) | this file + steps 2–4 |
 | 2026-10-31 | The reuse table and every cited line, re-opened at `c286a18`. `git diff --name-only dd84728 c286a18 -- src web` = **0 files**, so the draft's application citations survive; `verify.ps1` re-read for `-Task` (`:38`), `-Resources` (`:41`), `-ProtectedExternal` (`:48`), `-OutRoot` (`:49`), the branch rule (`:181`) and `REFUSED_ENVIRONMENT` (`:200`); `verify.ps1` does not read `docs/tasks/` at all, so the task file is a process convention, not a gate. | Product Design Lead | this file |
@@ -577,10 +585,12 @@ This file. Every other change needs a stamp.
 
 ## Next action
 
-Acceptance step 0 is **done and stamped** (see the Checks table and [`IDENTITY_COVERAGE.md`](../../IDENTITY_COVERAGE.md)),
-and both baselines are stamped at the untouched base `baeb33f6`, so the final full-suite comparison has a reference to
-diff against. Next: **Acceptance 3 — the contract**, test-first. `tests\unit\test_saved_question_contract.py` is written
-and seen to fail through `verify.ps1` before `SavedQuestion`/`Ref` exist in `src\egxlab\contracts.py`; then Acceptance 1
-(`verified_join`, `check_ref`), 2 (store reads/writes), 4 (API), 5 (frontend), the real-browser run, 6 (full suite vs the
-baseline `junit.xml` above) and 7 (independent reviewer). The index and `schema_005_saved_question.sql` stay unwritten
-unless a later measured scan cost justifies them; the step-0 count does not.
+Acceptance steps **0–4 are done, stamped and ticked above** (each test-first, seen red through `verify.ps1` before the
+code existed), and both baselines are stamped at the untouched base `baeb33f6`, so the final full-suite comparison has a
+reference to diff against. Next: **Acceptance 5 — the frontend**, test-first: `schemas.ts` for the four new served
+models, `lib.ts` for the `q` address key (field + guarded read + fifth `invalid` member + `toSearch` write that never
+emits an empty `q`), a `Saved questions` section in `pages\Research.tsx` printing the two vocabularies in separate
+badges, and `web\src\savedQuestion.test.tsx`; then the real-browser run on a spare port against a throwaway test home
+(saving, reopening, addressing, and the missing/ambiguous/refused states, as interactions and not only as screenshots),
+then 6 (full suite vs the baseline `junit.xml` above) and 7 (independent reviewer of the tested commit). The index and
+`schema_005_saved_question.sql` stay unwritten unless a later measured scan cost justifies them; the step-0 count does not.

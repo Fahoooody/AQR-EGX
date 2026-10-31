@@ -165,10 +165,18 @@ def save(store: Store, *, question: str, as_of_session: date, conclusion: str, d
 
 
 # --------------------------------------------------------------------------------------------- the reads
+def revisions_with_stamp(store: Store, thread_id: str) -> list[tuple[C.SavedQuestion, datetime]]:
+    """Every revision of one thread beside the ``docs.recorded_at`` it was inserted with, oldest revision first. The
+    stamp is a column, not a payload field, so it travels beside the record rather than being copied into it."""
+    rows = store.conn.execute("SELECT payload, recorded_at FROM docs WHERE kind='SavedQuestion' "
+                              "AND json_extract(payload,'$.thread_id')=?", (thread_id,)).fetchall()
+    return sorted(((C.SavedQuestion.model_validate_json(p), datetime.fromisoformat(r)) for p, r in rows),
+                  key=lambda t: t[0].revision)
+
+
 def revisions(store: Store, thread_id: str) -> list[C.SavedQuestion]:
     """Every revision of one thread, oldest first - the history the detail view prints."""
-    rows = store.query(C.SavedQuestion, where="json_extract(payload,'$.thread_id')=?", params=(thread_id,))
-    return sorted(rows, key=lambda r: r.revision)
+    return [r for r, _stamp in revisions_with_stamp(store, thread_id)]
 
 
 def latest(store: Store, thread_id: str) -> C.SavedQuestion | None:
