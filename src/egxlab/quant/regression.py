@@ -108,11 +108,12 @@ hyper-parameter grid is searched here — ``alpha`` and ``l1_ratio`` are stated 
 sweeps them must count the sweep as trials. (6) Synthetic or demo panels say nothing about any market; staged real data
 is restricted close-only research, and investment validation is NOT VALIDATED. (7) The headline candidate and the
 baseline it is compared with are both chosen on the test window they are scored on, and nothing here adjusts for that
-selection; ``beats_baseline_ic_ci`` is anti-conservative and is NOT a test of superiority. In the T-014 review probes
-(not re-measured by this task) it fired at 19%/21% against a nominal 2.5% at ``h=5`` and 10.3%/12.3% at ``h=1``, and a
-declared 0.95 interval at ``h=20`` with ``n_boot=200`` for ``baseline_previous`` covered a true information coefficient
-of zero only 0.72 of the time; overlapping targets are the largest single contributor to the excess at ``h=5``, not
-selection alone, and the calibration question is OPEN. (8) ``elastic_net`` is the naive elastic net of Zou
+selection; ``beats_baseline_ic_ci`` is anti-conservative and is NOT a test of superiority. In T-014's recorded
+probes and calibration test (not re-measured by this task) the flag fired at 19%/21% against a nominal 2.5% at
+``h=5`` and 10.3%/12.3% at ``h=1``, while the U7a calibration test measured a declared 0.95 interval at ``h=20`` with
+``n_boot=200`` for ``baseline_previous`` covering a true information coefficient of zero only 0.72 of the time;
+overlapping targets are the largest single contributor to the excess at ``h=5``, not selection alone, and the
+calibration question is OPEN. (8) ``elastic_net`` is the naive elastic net of Zou
 & Hastie (2005): the recorded coefficients are the uncorrected ones, and the paper's corrected estimate is
 ``(1 + lambda_2)`` times them.
 """
@@ -190,9 +191,10 @@ SPEC = EngineSpec(
         "research. No investment validation.",
         "The headline candidate and the baseline it is compared with are both selected on the test window they are "
         "scored on, and that selection is not adjusted for. beats_baseline_ic_ci is anti-conservative and is NOT a "
-        "test of superiority: in the T-014 review probes (not re-measured here) it fired at 19% and 21% against a "
-        "nominal 2.5% at h=5, and 10.3% and 12.3% at h=1, and a declared 0.95 interval at h=20 with n_boot=200 for "
-        "baseline_previous covered a true information coefficient of zero only 0.72 of the time. Overlapping targets "
+        "test of superiority: in T-014's recorded probes and calibration test (not re-measured here) the flag fired at "
+        "19% and 21% against a nominal 2.5% at h=5, and 10.3% and 12.3% at h=1, while U7a measured a declared 0.95 "
+        "interval at h=20 with n_boot=200 for baseline_previous covering a true information coefficient of zero only "
+        "0.72 of the time. Overlapping targets "
         "are the largest single contributor to the excess at h=5, not selection alone. The calibration question is OPEN.",
         "elastic_net is the naive elastic net of Zou & Hastie (2005): the coefficients are the uncorrected ones, and "
         "the paper's corrected estimate is (1 + lambda_2) times them. l1_ratio = 0 equals ridge only at "
