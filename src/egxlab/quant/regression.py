@@ -73,8 +73,9 @@ value, not a tuned one: no grid is searched, and a caller who sweeps ``alpha`` m
 ``n/(n + alpha)`` above); stated alone as "0 = ridge" it would overstate the equivalence. ``elastic_net`` is the
 **naive elastic net** of Zou & Hastie (2005), not their corrected estimate: it applies
 ``alpha * (l1_ratio * |beta|_1 + (1 - l1_ratio) / 2 * |beta|_2^2)`` directly, whereas the paper's corrected
-coefficients are ``(1 + lambda_2)`` times these (its design rescaling). Reading these coefficients against the
-paper's uncorrected table is consistent; against its corrected table it is not.
+coefficients are ``(1 + lambda_2)`` times these (its design rescaling), with
+``lambda_2 = alpha * (1 - l1_ratio)``. Reading these coefficients against the paper's uncorrected table is
+consistent; against its corrected table it is not.
 
 **Headline selection.** ``best_model``/``best_ic``/``best_ic_ci_*``/``oos_ic``/``oos_r2`` are the figures of the
 requested candidate with the highest information coefficient **on the test window**, and ``baseline_model`` is the
@@ -108,9 +109,10 @@ sweeps them must count the sweep as trials. (6) Synthetic or demo panels say not
 is restricted close-only research, and investment validation is NOT VALIDATED. (7) The headline candidate and the
 baseline it is compared with are both chosen on the test window they are scored on, and nothing here adjusts for that
 selection; ``beats_baseline_ic_ci`` is anti-conservative and is NOT a test of superiority. In the T-014 review probes
-(not re-measured by this task) a declared 0.95 interval at ``h=20`` with ``n_boot=200`` for ``baseline_previous``
-covered a true information coefficient of zero only 0.72 of the time, with overlapping targets the main driver and
-selection adding further excess; the calibration question is OPEN. (8) ``elastic_net`` is the naive elastic net of Zou
+(not re-measured by this task) it fired at 19%/21% against a nominal 2.5% at ``h=5`` and 10.3%/12.3% at ``h=1``, and a
+declared 0.95 interval at ``h=20`` with ``n_boot=200`` for ``baseline_previous`` covered a true information coefficient
+of zero only 0.72 of the time; overlapping targets are the largest single contributor to the excess at ``h=5``, not
+selection alone, and the calibration question is OPEN. (8) ``elastic_net`` is the naive elastic net of Zou
 & Hastie (2005): the recorded coefficients are the uncorrected ones, and the paper's corrected estimate is
 ``(1 + lambda_2)`` times them.
 """
@@ -167,7 +169,8 @@ SPEC = EngineSpec(
                   0.0, 1e6),
         ParamSpec("l1_ratio", "float", 0.5, "elastic net mixing (1 = lasso, 0 = ridge only when alpha_ridge = n * alpha); "
                                           "elastic_net is the naive elastic net of Zou & Hastie 2005, whose corrected "
-                                          "coefficients are (1 + lambda_2) times these", 0.0, 1.0),
+                                          "coefficients are (1 + lambda_2) times these, lambda_2 = alpha * (1 - l1_ratio)",
+                  0.0, 1.0),
         ParamSpec("refit_every", "int", 0, "0 = one fit; N = refit every N test sessions (each fit is a trial)", 0, 1000),
         ParamSpec("n_boot", "int", 1000, "block-bootstrap replications", 200, 10000),
         ParamSpec("block_len", "int", 20, "mean block length of the block bootstrap (sessions)", 1, 250),
@@ -187,9 +190,10 @@ SPEC = EngineSpec(
         "research. No investment validation.",
         "The headline candidate and the baseline it is compared with are both selected on the test window they are "
         "scored on, and that selection is not adjusted for. beats_baseline_ic_ci is anti-conservative and is NOT a "
-        "test of superiority: in the T-014 review probes (not re-measured here) a declared 0.95 interval at h=20 with "
-        "n_boot=200 for baseline_previous covered a true information coefficient of zero only 0.72 of the time, with "
-        "overlapping targets the main driver and selection adding further excess. The calibration question is OPEN.",
+        "test of superiority: in the T-014 review probes (not re-measured here) it fired at 19% and 21% against a "
+        "nominal 2.5% at h=5, and 10.3% and 12.3% at h=1, and a declared 0.95 interval at h=20 with n_boot=200 for "
+        "baseline_previous covered a true information coefficient of zero only 0.72 of the time. Overlapping targets "
+        "are the largest single contributor to the excess at h=5, not selection alone. The calibration question is OPEN.",
         "elastic_net is the naive elastic net of Zou & Hastie (2005): the coefficients are the uncorrected ones, and "
         "the paper's corrected estimate is (1 + lambda_2) times them. l1_ratio = 0 equals ridge only at "
         "alpha_ridge = n * alpha on the standardised training design.",
@@ -930,14 +934,15 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: Any) ->
         "percentile stationary-bootstrap interval on the selected candidate's information coefficient MINUS the "
         "selected baseline's, both chosen on the test window they are scored on, with no selection adjustment. Its "
         "measured null rejection rate is far above the nominal 2.5% one-sided size: 19% (candidate ols only) and 21% "
-        "(four candidates) over 150 replications at h=5 with n_boot=200 under a null whose true information "
-        "coefficient is zero, and 10-12% at h=1, with selecting the best of several candidates adding roughly 2-4 "
-        "points on top (T-014 review probes, sel_probe.py, not re-measured by this task). Overlapping targets - not "
-        "selection alone - drive most of the excess: with baseline_previous at h=20 and n_boot=200 a declared 0.95 "
-        "interval covered a true information coefficient of zero only 0.72 of the time (the IID interval 0.33). Those "
-        "probes cover only that configuration: the default h=5 with n_boot=1000 was not measured, and this is not a "
-        "calibration of the flag for other horizons, panels or model sets. Correcting the intervals is OPEN and is "
-        "not done by this record.")
+        "(four candidates) over 150 replications at h=5 with n_boot=200 (sel_probe.py), and 10.3% and 12.3% at h=1 "
+        "over 300 replications with n_boot=500 (T-014 REVIEW_1.md addendum), under a null whose true information "
+        "coefficient is zero, with selecting the best of several candidates adding roughly 2-4 points on top. Those "
+        "probes were not re-measured by this task. Overlapping targets - not selection alone - are the largest single "
+        "contributor to the excess at h=5: with baseline_previous at h=20 and n_boot=200 the U7a calibration test in "
+        "the T-014 independent suite measured a declared 0.95 interval covering a true information coefficient of zero "
+        "only 0.72 of the time (its IID interval 0.33). Those measurements cover only those configurations: the "
+        "default h=5 with n_boot=1000 was not measured, and this is not a calibration of the flag for other horizons, "
+        "panels or model sets. Correcting the intervals is OPEN and is not done by this record.")
     summary = _clean({
         "target": target, "horizon": h, "train_fraction": float(p["train_fraction"]),
         "n_usable_rows": int(n), "n_features": int(n_feat),
