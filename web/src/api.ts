@@ -90,6 +90,10 @@ export const api = {
   ledger: () => get("/ledger", S.Ledger),
   riskProfiles: (rid?: string) => get(`/risk-profiles${rid ? `?report=${enc(rid)}` : ""}`, S.RiskProfiles),
   research: () => get("/research", S.Research),
+  // The owner's saved questions (T-023). The address carries a thread id, never a record key, because a key holds "@".
+  questions: () => get("/questions", S.SavedQuestionList),
+  question: (threadId: string) => get(`/questions/${enc(threadId)}`, S.SavedQuestionDetail),
+  saveQuestion: (body: S.SavedQuestionBody) => send("POST", "/actions/save-question", body, S.ActionResult),
   system: (rid?: string) => get(`/system${rid ? `?report=${enc(rid)}` : ""}`, S.System),
   freshness: (window: number | "all") => get(`/system/freshness?window=${window}`, S.Freshness),
   stagingSummary: () => get("/staging/summary", S.StagingSummary),

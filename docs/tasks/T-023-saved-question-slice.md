@@ -366,6 +366,12 @@ backable — the draft did not say so.
   and Back, and a `record_key` with `@` in `q` is reported invalid rather than silently dropped. — proved by:
   `-Task T-023 -CommandLine "npm --prefix web run typecheck"` then `-Task T-023 -CommandLine "npm --prefix web test --
   src/savedQuestion.test.tsx"` (after `npm ci` in `web\`, in this worktree)
+  **Both named proofs are stamped PASS** (13:11:28 and 13:11:51 UTC, `e2e9b6e6` + dirty; 18 tests, and the whole frontend
+  suite 352 passed at 13:12:22). The checkbox stays open on purpose: this clause also asks that the address *survives
+  reload and Back*, and the jsdom run proves that only at the URL layer (`parseUrl` re-reads `q` from a fresh parse, and a
+  row click asks for `push: true`). The owner's instruction is that appearance and interaction be tested in the rendered
+  page and not inferred from source, so the live-browser run on a spare port against a throwaway test home is what closes
+  this box — see *Next action*.
 - [ ] **6. Nothing existing got worse.** `test_api_app.py`, `test_identity_master.py`, `test_store_marketdata.py`,
   `test_library.py`, the research and market suites pass unchanged; the default suite runs once at the end and is
   compared by junit node-id against a base run of the same commit, reporting counts rather than prose. No frozen
@@ -496,6 +502,11 @@ This file. Every other change needs a stamp.
 
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-10-31 13:12:22 | **PASS** (exit 0) | `e2e9b6e6` + dirty (6 changed paths, dirty-digest `7ac39519…`) | `npm --prefix web test` — the **whole frontend suite after the slice: 28 files, 352 passed, 0 failed.** No existing frontend test was edited. One React stderr line (`<div> cannot be a descendant of <p>`) fires in `modeChip.test.tsx`; its stack ends at `App.tsx:227`'s `Empty title="No daily report yet"`, a path this task does not touch — pre-existing, recorded rather than fixed here. | `runs\20261031T131222265Z_bd9d9d_e2e9b6e6\stamp.json` |
+| 2026-10-31 13:11:51 | **PASS** (exit 0) | `e2e9b6e6` + dirty (same digest) | `npm --prefix web test -- src/savedQuestion.test.tsx` — **18 passed.** The D6 rule is enforced by `verify.ps1` itself, not trusted: an npm command line is refused unless `web\node_modules` exists in *this* worktree and is not a reparse point (`verify.ps1:265-269`), so the PASS also proves the install is this worktree's own `npm ci`. | `runs\20261031T131151784Z_bb532b_e2e9b6e6\stamp.json` |
+| 2026-10-31 13:11:28 | **PASS** (exit 0) | `e2e9b6e6` + dirty (same digest) | `npm --prefix web run typecheck` — `tsc --noEmit` clean over `src/**`, which includes the test file (`tsconfig.json` `include: ["src", …]`). | `runs\20261031T131128249Z_92ab54_e2e9b6e6\stamp.json` |
+| 2026-10-31 13:06:40 | **FAIL** (exit 2) | `e2e9b6e6` + dirty (6 paths, digest `37cf0646…`) | same command line: 3 errors, all in the test — `Property 'select' does not exist on type 'UserEvent'`. user-event 14.6 has no `u.select`; the API is `u.selectOptions(element, value)`. Fixed in the test, no production line changed, and no assertion weakened (the option *values* — `ANSWERED`, `security`, `ABANDONED` — are the contract's own tokens, so the calls name exactly what the service stores). | `runs\20261031T130640862Z_feabda_e2e9b6e6\stamp.json` |
+| 2026-10-31 12:56:41 | **FAIL** (exit 1) — the required red step | `e2e9b6e6` + dirty (1 changed path — the test alone, which is the point) | `npm --prefix web test -- src/savedQuestion.test.tsx`: `Failed to resolve import ./pages/SavedQuestions from "src/savedQuestion.test.tsx"` | `runs\20261031T125641030Z_43c7dc_e2e9b6e6\stamp.json` |
 | 2026-10-31 12:40:37 | **PASS** (exit 0) | `214a0a9e` + dirty (`api\app.py`, `api\contracts.py`, `api\question_view.py`, `research\question.py`, the new test) | the eight suites together — **160 passed** = the base's 52 + 73 from steps 1–3 + 35 new. The four named regression suites (`test_api_app`, `test_identity_master`, `test_store_marketdata`, `test_library`) pass unchanged after `app.py`, `api\contracts.py` and `Q.revisions` were touched. | `runs\20261031T124037818Z_b90d1b_214a0a9e\stamp.json` |
 | 2026-10-31 12:40:09 | **PASS** (exit 0) | `214a0a9e` + dirty | `python -m pytest tests/unit/test_api_saved_question.py -rfEsxX -p no:randomly` — **Acceptance 4: 35 passed** | `runs\20261031T124009984Z_d636da_214a0a9e\stamp.json` |
 | 2026-10-31 12:35:25 | **FAIL** (exit 1) | `214a0a9e` + dirty | same command line: 6 failed, 29 passed. Two were my own test bugs (a reason-bearing `ABANDONED` write in an earlier guard test made the "first save" a `@r2`; a question string compared without its trailing period), one was `C.DailyReport` — the record lives in `pipeline.py:59`, not `contracts.py`. The other three were decisions, recorded below: two keys naming two *different* securities (the row stays unresolved), the `NOT_CHECKED` note for a quant pointer that *was* checked and missed, and `_members()` comparing a `Literal` against a tuple plus `{None}`. | `runs\20261031T123525935Z_a81a26_214a0a9e\stamp.json` |
@@ -517,6 +528,9 @@ This file. Every other change needs a stamp.
 
 | When | What was observed | By | Artifact |
 | --- | --- | --- | --- |
+| 2026-10-31 15:12 +0200 | **A named deviation in file layout, not a silent one.** Acceptance 5 says "a `Saved questions` section in `pages\Research.tsx`". The section is implemented in its own module, `web\src\pages\SavedQuestions.tsx`, and *rendered* in `pages\Research.tsx` — one import, one nav entry (`rs-questions`), and `<SavedQuestionsSection url={curUrl} go={go} mode={mode} />` immediately before `<LibrarySection />`. That is the page's existing precedent (`LibrarySection` lives in `pages\Library.tsx` for the same reason), and Research.tsx was already the largest page file. The clause's behaviour — what the user sees on the Research page — is unchanged; only the file that holds the component differs, so a reviewer diffing the acceptance line against `Research.tsx` alone finds the section by name, not by content. | Qoder Desktop (writer) | `web\src\pages\SavedQuestions.tsx` · `web\src\pages\Research.tsx:13` (import), `:691` (nav entry), `:832` (render) |
+| 2026-10-31 15:12 +0200 | **The frontend consequence of `ActionResult` having no record-key field.** After a successful write the section does two things, in this order: `invalidateQueries(["questions"])` and only then selects what the service says it wrote, by reading the thread out of the message (`/recorded as (t_[0-9a-f]{16})/i`) and pushing `{q: thread}`. A refused write (`ok: false`) does neither — no re-read, no address change — which is what the test "a refused write changes neither the list nor the address" asserts. The authoritative state still comes from `GET /api/v1/questions`, not from the response body; the message is used only as a pointer to which thread to re-open. | Qoder Desktop (writer) | `SavedQuestions.tsx::onSuccess` + `savedQuestion.test.tsx` |
+| 2026-10-31 15:12 +0200 | **How the two vocabularies are kept un-mergeable in the DOM, and why the badges read the way they do.** `join_status` and `pointer_status` are separate zod enums, rendered as two separate `role="group"` lines — *Security join* and *Stored pointers* — each headed by a `join` / `check` tag naming the vocabulary it belongs to, and each badge carries the bare label ("Not a key", "Resolved"). Tests then assert the cross-product is empty: a row whose pointer carries a join word, or whose join carries a pointer word, fails to parse, and `queryByText` for the other vocabulary's word in each group returns null. The badge labels are kept bare because DOM Testing Library's text matchers see only an element's *own* direct text nodes, never a descendant's — a label that embedded its vocabulary would make `getByText("Not a key")` ambiguous and the assertions would have to be weakened. | Qoder Desktop (writer) | `SavedQuestions.tsx::JoinLine`/`PointerLines` · `savedQuestion.test.tsx` "the two vocabularies are printed in their own lines, never merged" |
 | 2026-10-31 14:40 +0200 | **A security pointer that never joined is `NOT_CHECKED`, not `NOT_FOUND` — this extends the pointer paragraph, which named only the quant case.** `check_ref("security", …)` looks a `security_id` up in `security_versions`. The text stored on a security line is what the owner typed — an ISIN, not an identity — so checking it verbatim would print `NOT_FOUND` beside a row that says `JOINED`, the exact misreport R-35 exists to prevent. The read therefore re-runs `verified_join` per line: a line that joined is checked against the joined `security_id` (prints `RESOLVED`), and a line that did not is `NOT_CHECKED` with a note saying there was no identity to look up, the join line carrying that state instead. The two vocabularies still never merge. | Qoder Desktop (writer) | `api\question_view.py::_ref_row` + 4 tests in `test_api_saved_question.py` |
 | 2026-10-31 14:40 +0200 | **`join_status` is a record-level projection, and `AMBIGUOUS` covers two shapes the stored row cannot tell apart.** One key held by two securities, and two keys each joining a *different* security, both leave `security_id` null at write time (`_build_refs` joins only one distinct security). At read the projection re-derives: any ambiguous line **or** more than one distinct join ⇒ `AMBIGUOUS`; otherwise any security line ⇒ `NOT_A_KEY`; no security line ⇒ the field is `null`, not a status. Disclosed because "the row's join state" is measured now rather than replayed from the write, and a reviewer comparing the row against `docs.security_id` alone would miss the second shape. | Qoder Desktop (writer) | `api\question_view.py::_join` |
 | 2026-10-31 14:40 +0200 | **`ActionResult` has nowhere to put the new `record_key`, and widening it was refused.** This file froze `SavedQuestionIn → Envelope[ActionResult]`, and `ActionResult` is `{ok, message, effect}` (`api\contracts.py:360`), so the thread id reaches the page only inside the message ("Recorded as t_…@r1"). The frontend must re-read `GET /api/v1/questions` to select what it just saved — safe, because the list is one head per thread, newest recording first. Recorded now because Acceptance 5's reopen/reload/Back test depends on that route, not on the response body. | Qoder Desktop (writer) | `api\app.py::save_question` + this file's API contract |
@@ -571,6 +585,13 @@ This file. Every other change needs a stamp.
 
 ## Log (newest first)
 
+- 2026-10-31 worker (Qoder Desktop): **Acceptance 5's two named proofs stamped green.** The frontend slice is written
+  test-first at `e2e9b6e6`: `savedQuestion.test.tsx` seen red on its own (12:56:41, the component file did not exist yet),
+  then `npm --prefix web run typecheck` FAIL from three `u.select` calls (13:06:40, user-event 14 has only
+  `selectOptions`; fixed in the test, no assertion weakened), then typecheck PASS, the suite **18 passed**, and the whole
+  frontend suite **28 files · 352 passed** with no existing test edited. Six paths changed — `schemas.ts`, `api.ts`,
+  `lib.ts`, `pages\SavedQuestions.tsx` (new), `pages\Research.tsx`, `savedQuestion.test.tsx` (new) — no backend file, no
+  migration, no new dependency. The box itself stays open until the rendered page has been operated, per its own note.
 - 2026-10-31 lead: **review dispositioned, base re-stated to `fcef4ed`, screen drift repaired and listed.** The focused
   review returned READY WITH FINDINGS (0/4/4/1); its four High findings are closed — the address rule and Acceptance 1
   were already corrected against the same evidence, the screen was repaired rather than only listed (10-row drift table
@@ -587,10 +608,24 @@ This file. Every other change needs a stamp.
 
 Acceptance steps **0–4 are done, stamped and ticked above** (each test-first, seen red through `verify.ps1` before the
 code existed), and both baselines are stamped at the untouched base `baeb33f6`, so the final full-suite comparison has a
-reference to diff against. Next: **Acceptance 5 — the frontend**, test-first: `schemas.ts` for the four new served
-models, `lib.ts` for the `q` address key (field + guarded read + fifth `invalid` member + `toSearch` write that never
-emits an empty `q`), a `Saved questions` section in `pages\Research.tsx` printing the two vocabularies in separate
-badges, and `web\src\savedQuestion.test.tsx`; then the real-browser run on a spare port against a throwaway test home
-(saving, reopening, addressing, and the missing/ambiguous/refused states, as interactions and not only as screenshots),
-then 6 (full suite vs the baseline `junit.xml` above) and 7 (independent reviewer of the tested commit). The index and
-`schema_005_saved_question.sql` stay unwritten unless a later measured scan cost justifies them; the step-0 count does not.
+reference to diff against. **Acceptance 5 is implemented and its two named proofs are stamped PASS** — `runs\20261031T131128249Z_92ab54_e2e9b6e6`
+(typecheck), `runs\20261031T131151784Z_bb532b_e2e9b6e6` (the new suite, 18 tests) and
+`runs\20261031T131222265Z_bd9d9d_e2e9b6e6` (the whole frontend suite, 28 files · 352 tests); the file-layout deviation is
+disclosed in *Observations* and the box itself is still open. Next, in order:
+
+1. **Operate the rendered page** (the owner's condition on 5, and the only part of it jsdom cannot prove): `npm ci`
+   already satisfied, so build and serve the interface against a throwaway demo test home on a spare port — 8801, never
+   the owner's 8799 — and drive it as interactions: save a question, watch the thread open itself from the service's
+   message; re-open a thread by clicking its row; load `?view=research&q=<thread_id>` cold (reload) and press Back; put a
+   `record_key` (`t_…@r2`) in `q` and read the invalid-address announcement; exhibit the `NOT_FOUND`, `AMBIGUOUS` and
+   `NOT_CHECKED` states on a record that really has them. Screenshots illustrate; the interactions are the evidence.
+   Nothing in a live home is written and no frozen artifact is touched.
+2. **Acceptance 6** — `python -m pytest tests -rfEsxX -p no:randomly` once at the final commit, diffed by junit node-id
+   against the retained base run `runs\20261031T111353625Z_693c52_baeb33f6\junit.xml` (2948 testcases; 2939 passed, 4
+   skipped, 29 deselected, 5 xfailed), and `FULL_SUITE_COMPARISON.md` written from those two files.
+3. **Acceptance 7** — a reviewer who authored nothing here inspects the final code-changing commit and confirms the four
+   High findings of [`REVIEW_T-023.md`](REVIEW_T-023.md) stayed closed; then stop at **REVIEW** with the tested commit,
+   the verdict, representative screenshots and an integration recommendation. No integration, no push (D5).
+
+The index and `schema_005_saved_question.sql` stay unwritten unless a later measured scan cost justifies them; the step-0
+count does not.

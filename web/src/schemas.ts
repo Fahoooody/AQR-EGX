@@ -340,6 +340,50 @@ export const LibraryAnswer = z.object({
 
 export const ActionResult = z.object({ ok: z.boolean(), message: z.string(), effect: z.string() });
 
+// ------------------------------------------------------------------------------------------ the owner's saved questions (T-023)
+// Two status vocabularies, kept as two enums because they answer different questions and a screen that merged them into
+// one badge would misreport both: ``join_status`` (verified_join) says whether free text names exactly one security,
+// ``pointer_status`` (check_ref) says whether a stored reference still reaches a record. ``join_status`` is null when the
+// record carries no security line at all; ``pointer_status`` is never null.
+export const JoinStatus = z.enum(["JOINED", "AMBIGUOUS", "NOT_A_KEY"]);
+export const PointerStatus = z.enum(["RESOLVED", "NOT_FOUND", "NOT_CHECKED"]);
+export const QuestionDisposition = z.enum(["OPEN", "ANSWERED", "ABANDONED", "NOT_ACTIONABLE"]);
+export const RefKind = z.enum(["report", "security", "library", "memory", "quant"]);
+
+export const SavedQuestionRefRow = z.object({
+  ref_kind: RefKind, ref_id: z.string(), ref_digest: z.string(), pointer_status: PointerStatus,
+  pointer_note: z.string().default(""),
+});
+
+export const SavedQuestionRow = z.object({
+  thread_id: z.string(), record_key: z.string(), revision: z.number(), amends: z.string().nullable(),
+  question: z.string(), as_of_session: day, conclusion: z.string(), disposition: QuestionDisposition,
+  disposition_reason: z.string(), origin: z.string(),
+  recorded_at: z.string(),                 // the store's own insert stamp, not a copy of a payload field
+  security_id: z.string().nullable().default(null),      // set only by a verified join, never by the caller
+  security_label: z.string().nullable().default(null),
+  join_status: JoinStatus.nullable().default(null), join_note: z.string().default(""),
+  refs: z.array(SavedQuestionRefRow).default([]),
+});
+
+export const SavedQuestionList = z.object({
+  questions: z.array(SavedQuestionRow).default([]), excluded_other_origin: z.number().default(0),
+});
+
+export const SavedQuestionDetail = z.object({
+  question: SavedQuestionRow,                        // the head revision
+  history: z.array(SavedQuestionRow).default([]),    // every revision, oldest first
+});
+
+/** The write body (api/contracts.py ``SavedQuestionIn``): no ``security_id`` and no ``origin``, because the join is
+ *  derived by the service from the pointer lines and the origin is the home's own mode — neither is a caller's claim. */
+export interface SavedQuestionBody {
+  question: string; as_of_session: string; conclusion: string;
+  disposition: "OPEN" | "ANSWERED" | "ABANDONED" | "NOT_ACTIONABLE";
+  disposition_reason: string;
+  refs: { ref_kind: "report" | "security" | "library" | "memory" | "quant"; ref_id: string }[];
+}
+
 export const Layout = z.object({
   name: z.string(), layout: z.record(z.string(), z.unknown()).nullable(), saved_at: z.string().nullable(),
 });
@@ -868,6 +912,8 @@ export type TPriceHistory = z.infer<typeof PriceHistory>;
 export type TPortfolio = z.infer<typeof Portfolio>;
 export type TLedger = z.infer<typeof Ledger>;
 export type TResearch = z.infer<typeof Research>;
+export type TSavedQuestionRow = z.infer<typeof SavedQuestionRow>;
+export type TSavedQuestionRefRow = z.infer<typeof SavedQuestionRefRow>;
 export type TSystem = z.infer<typeof System>;
 export type TFreshness = z.infer<typeof Freshness>;
 export type TActionResult = z.infer<typeof ActionResult>;
