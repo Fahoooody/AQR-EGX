@@ -37,7 +37,8 @@ const MAX_REFS = 20;
 // the thread is read from there; the list is re-read because it is what the service says is stored.
 const NAMED_THREAD = /recorded as (t_[0-9a-f]{16})/i;
 
-const pinned = (digest: string) => (digest ? `${digest.slice(0, 12)}…` : "nothing pinned");
+// The line printing this already says "pinned", so the fallback is the object alone: "pinned nothing", never a repeat.
+const pinned = (digest: string) => (digest ? `${digest.slice(0, 12)}…` : "nothing");
 
 interface Props {
   url: UrlState;

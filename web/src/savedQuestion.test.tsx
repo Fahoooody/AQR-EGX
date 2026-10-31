@@ -159,6 +159,21 @@ describe("the Saved questions section", () => {
     expect(within(refs).getAllByText("check")).toHaveLength(2);
   });
 
+  it("says a pointer that pinned nothing pins nothing, without repeating the word", async () => {
+    // The live render of a free-text or missing pointer printed "· pinned nothing pinned": the fallback string carried
+    // the word the sentence already supplies. The copy is part of what the owner reads, so it is asserted here.
+    H.detail = detailEnvelope(row({
+      refs: [refRow({ ref_kind: "security", ref_id: "FXA", ref_digest: "", pointer_status: "NOT_CHECKED",
+        pointer_note: "Free text, not a resolved identity: nothing was looked up here." })],
+    }));
+    mount({ view: "research", q: THREAD });
+    const refs = await screen.findByRole("group", { name: /Stored pointers/i });
+    // "· pinned " and the digest are separate nodes, so the sentence is read off the line the way the browser renders it.
+    const li = within(refs).getByText("FXA").closest("li");
+    expect(li?.textContent).toMatch(/pinned nothing/);
+    expect(li?.textContent).not.toMatch(/nothing pinned/);
+  });
+
   it("says there is no security line rather than inventing a fourth join value", async () => {
     H.detail = detailEnvelope(row());
     mount({ view: "research", q: THREAD });
