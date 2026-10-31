@@ -1,7 +1,9 @@
 # T-018 — Kalman engine labelling and degenerate-input repair (from T-013)
 
-Status: REVIEW (2026-10-31). Implementation done on `task/T-018`; code commit `33e51b3`; no filter, likelihood or
-smoother equation changed. Awaiting the separate read-only review. No integration, no push.
+Status: REVIEW (2026-10-31). Implementation done on `task/T-018`; final code commit `ee9f8d0` (`33e51b3` ->
+`0e695b6` -> `ee9f8d0` after review fixes); no filter, likelihood or smoother equation changed. Two independent
+read-only review rounds: ACCEPT WITH CHANGES (resolved) then ACCEPT. Awaiting the owner's integration decision. No
+integration, no push.
 Writer: Qoder Desktop / requested model unspecified (session default), since 2026-10-31. One active writer.
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-018   Branch: task/T-018   Base: `e1926f1` (the integration commit
 current at start, 2026-10-31; `git status --porcelain` in the main checkout empty)
@@ -84,9 +86,14 @@ variance. It is not adopted. Measurements (2026-10-31, scratch probes against th
   not interpretable as uncertainty or as a model-comparison score. Refusal stays reserved for the computation being
   invalid: a non-positive-definite filtered covariance (existing `MethodRefused`) or no finite likelihood from any
   start (existing `MethodRefused`).
-- **Exposure.** `summary` and `fit` gain `observation_noise_degenerate` (bool) and `degenerate_note` (str | None);
-  `summary` also gains the already-computed `sigma_obs2_at_bound` (bool). `stability` appends the note when
-  degenerate. `SPEC.limitations` gains one sentence. No equation, no path column and no existing value changes.
+- **Exposure.** `summary` and `fit` gain `observation_noise_degenerate` (bool) and `degenerate_note` (str);
+  `summary` also gains the already-computed `sigma_obs2_at_bound` (bool). `stability` always appends the note, prefixed
+  `flag raised - ` when degenerate. `SPEC.limitations` gains one sentence. No equation, no path column and no existing
+  value changes.
+  - Revision (2026-10-31, review disposition): frozen text said `str | None` and "appends the note when degenerate".
+    The implementation always emits the note, stating which of the two states holds, because a reader should be told
+    the observation-noise state rather than infer it from an absent key; the degenerate-case text and the
+    `stability` prefix are unchanged. Recorded here after the first review raised the mismatch.
 
 ## Conventions for Items 1–3 (stated before coding)
 1. **Unsupported figures.** Remove every decimal figure that T-013 could not reproduce from its recorded
@@ -123,6 +130,10 @@ variance. It is not adopted. Measurements (2026-10-31, scratch probes against th
   ends with `"94.59" in K.FILTER_COVERAGE_SCOPE and "94.6%" in ...summary["stability"]`, which pins the DEFECT. Only
   that final assertion moves (to the absence of the decimals and the presence of the qualification); every
   qualitative measurement assertion above it is unchanged.
+- `tests/unit/test_quant_kalman_independent.py::test_R8_summary_keys_do_not_mix_filtered_and_smoothed_and_loglik_is_training_only`
+  gains one assertion (`summary["loglik_scope"]` present, equal to `fit["loglik_scope"]`, and naming the training
+  window). This is an ADDED pin (it fails with `KeyError` on the base), not a relaxation; itemized here after the
+  first review noted the omission.
 - No other assertion is relaxed or removed. The `sigma_obs2`/`eig` disclosure pin in
   `test_R1_near_deterministic_pair_matches_own_recursion_and_guard_disclosure` stays as written (the engine still
   does not refuse), and it will additionally exercise the new flag.
@@ -139,27 +150,44 @@ variance. It is not adopted. Measurements (2026-10-31, scratch probes against th
       file, 51 passed), and a relevant caller selection passes (workbench/API + registry: `test_api_quant.py`,
       `test_quant_core.py`, 20 passed). Stamps in the Checks table below, including clean-tree re-runs at the
       bookkeeping HEAD.
-- [ ] A separate read-only review of the final code-changing commit; substantive findings resolved with focused
-      rechecks.
+- [x] A separate read-only review of the final code-changing commit; substantive findings resolved with focused
+      rechecks. Round 1 on `33e51b3`: ACCEPT WITH CHANGES (one Medium, four Minors) -> fixed in `0e695b6` and `ee9f8d0`.
+      Round 2 on `0e695b6`/`ee9f8d0`: ACCEPT.
 - [x] Versioned `kalman-hedge/2`; historical outputs untouched (no stored record rewritten; no `web/` consumer and no
       test pins the version string).
-- [ ] Checkpoint at REVIEW with the tested identity, stamps, independent verdict, remaining limitations and
-      integration recommendation.
+- [x] Checkpoint at REVIEW with the tested identity, stamps, independent verdict, remaining limitations and
+      integration recommendation (below).
 
 ## Checks (stamps only, newest first; under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-018\runs\`)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
-| 2026-10-31 11:08 | **PASS, 20 passed; caller, final code tree** | HEAD `e1926f1` + dirty `62cdbe0` (4 changed paths: code, both test files, task file) | `test_api_quant.py test_quant_core.py` | `runs\20261031T110800678Z_5fedec_e1926f19` |
-| 2026-10-31 11:07 | **PASS, 51 passed; acceptance, final code tree** | HEAD `e1926f1` + dirty `62cdbe0` | independent + `test_quant_kalman.py` | `runs\20261031T110725953Z_5b84ad_e1926f19` |
+| 2026-10-31 11:52 | **PASS, 20 passed; caller, final code tree** | HEAD `ee9f8d0` + 0 changed paths | `test_api_quant.py test_quant_core.py` | `runs\20261031T115254884Z_e9fc26_ee9f8d0e` |
+| 2026-10-31 11:52 | **PASS, 51 passed; acceptance, final reviewed tree** | HEAD `ee9f8d0` + 0 changed paths | independent + `test_quant_kalman.py` | `runs\20261031T115205434Z_c9e860_ee9f8d0e` |
+| 2026-10-31 11:51 | PASS, 51 passed; acceptance after the wording fix (pre-commit) | HEAD `0e695b6` + dirty `183226` | acceptance | `runs\20261031T115109160Z_183226_0e695b6b` |
+| 2026-10-31 11:41 | **PASS, 20 passed; caller** | HEAD `0e695b6` + 0 changed paths | `test_api_quant.py test_quant_core.py` | `runs\20261031T114137111Z_6280e4_0e695b6b` |
+| 2026-10-31 11:40 | **PASS, 51 passed; acceptance** | HEAD `0e695b6` + 0 changed paths | acceptance | `runs\20261031T114038733Z_c11221_0e695b6b` |
+| 2026-10-31 11:40 | PASS, 20 passed; caller after the review fixes (pre-commit) | HEAD `66d0cda` + dirty `f57776` | caller | `runs\20261031T114008264Z_f57776_66d0cda1` |
+| 2026-10-31 11:38 | PASS, 51 passed; acceptance after the review fixes (pre-commit) | HEAD `66d0cda` + dirty `f10a9c` | acceptance | `runs\20261031T113858334Z_f10a9c_66d0cda1` |
+| 2026-10-31 11:10 | **PASS, 20 passed; caller, clean tree** | HEAD `66d0cda` + 0 changed paths | `test_api_quant.py test_quant_core.py` | `runs\20261031T111036931Z_bc6c9b_66d0cda1` |
+| 2026-10-31 11:10 | **PASS, 51 passed; acceptance, clean tree** | HEAD `66d0cda` + 0 changed paths | acceptance | `runs\20261031T111008200Z_78a969_66d0cda1` |
+| 2026-10-31 11:08 | PASS, 20 passed; caller on the code tree | HEAD `e1926f1` + dirty `62cdbe0` (4 changed paths) | caller | `runs\20261031T110800678Z_5fedec_e1926f19` |
+| 2026-10-31 11:07 | PASS, 51 passed; acceptance on the code tree | HEAD `e1926f1` + dirty `62cdbe0` | acceptance | `runs\20261031T110725953Z_5b84ad_e1926f19` |
 | 2026-10-31 11:00 | FAIL, 10 failed / 41 passed (the intended RED) | HEAD `e1926f1` + dirty `bc966b7` (3 changed paths) | acceptance, `--tb=line` | `runs\20261031T110009517Z_9e0d17_e1926f19` |
 | 2026-10-31 10:56 | PASS, 27 passed; provenance on the untouched base | HEAD `e1926f1` + dirty `89fb162` (task file + imported test file only; engine unmodified) | independent file alone | `runs\20261031T105639563Z_f57f32_e1926f19` |
 
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
-| (to fill) | | | |
+| `0e695b6` / `ee9f8d0` | AQR Auditor subagent (independent context; separate read-only agent; requested model unspecified, session default) | **ACCEPT.** `ee9f8d0` is text-only inside `FILTER_COVERAGE_SCOPE` and removes the innovation text's unrecorded constant-scenario value; all 33 unreproduced figures absent; 51 passed re-run with the worktree on `PYTHONPATH`; both clean stamps are 0-path PASS at `ee9f8d0`. Residual caveat (proposal-level, not a defect): under one branch of the R7 disjunction the constant-scenario innovation sd is not independently pinned by a recorded value | Accepted; the text now attributes the unit variance to the model rather than to a measurement |
+| `33e51b3` | AQR Auditor subagent (independent context; separate read-only agent; requested model unspecified, session default) | **ACCEPT WITH CHANGES** (no engine defect in the filter, likelihood or smoother). Medium: FILTER_COVERAGE_SCOPE claimed a fixed-hyper-parameter experiment T-013 never recorded. Minors: helper docstring overstated strict scale invariance; the R8 added pin was not itemized; policy said `str \| None` while the code always emits a note; the T-018 test mirror used a full-window scale | Medium and the docstring/mirror minors fixed in `0e695b6` (and `ee9f8d0`); policy revision and R8 pin recorded here; no assertion relaxed |
 
 ## Log (newest first)
+- 2026-10-31 11:55 lead: review round 2 ACCEPT on `ee9f8d0`; task file updated with both reviews, dispositions, all
+  stamps and the integration recommendation. STOP AT REVIEW.
+- 2026-10-31 11:50 lead: review round 1 (on `33e51b3`) returned ACCEPT WITH CHANGES. Medium: an unsupported
+  fixed-hyper-parameter claim removed in `0e695b6`. Minors: helper docstring reworded scale-relative, test mirror
+  sliced to the training window, R8 pin itemized, always-emitted `degenerate_note` recorded as a policy revision.
+  Follow-up `ee9f8d0` removed the last unrecorded constant-scenario innovation reading; clean stamps re-taken.
 - 2026-10-31 11:10 lead: implementation committed as `33e51b3` (`src/egxlab/quant/kalman.py`,
   `tests/unit/test_quant_kalman.py`, imported `tests/unit/test_quant_kalman_independent.py`). Acceptance 51 passed,
   caller 20 passed. Policy applied exactly as frozen: `observation_noise_degenerate` =
@@ -173,6 +201,25 @@ variance. It is not adopted. Measurements (2026-10-31, scratch probes against th
   float64 residual floor) and froze the Item 4 policy above before any code edit.
 - 2026-10-28 preparation (T-013 lead): proposal recorded as a file only.
 
+## Checkpoint (REVIEW)
+- **Tested identity.** Final code commit `ee9f8d0` on `task/T-018`; clean-tree PASS stamps
+  `20261031T115205434Z_c9e860_ee9f8d0e` (acceptance, 51 passed) and `20261031T115254884Z_e9fc26_ee9f8d0e` (caller,
+  20 passed), both `0 changed paths`. The engine file is byte-identical to `33e51b3`'s except the three review-fix
+  text changes; imports resolve from `C:\Users\mofah\Desktop\AQR-EGX-wt\T-018\src` (stamp `runtime.egxlab_file` and
+  `pythonpath_used`).
+- **Behaviour change.** Version `kalman-hedge/2`: additive `summary`/`fit` keys (`loglik_scope`,
+  `observation_noise_degenerate`, `degenerate_note`, and `sigma_obs2_at_bound` in the summary), qualified text, and
+  the degenerate-pair flag. No fitted value, no path column, no likelihood and no smoother output changes.
+- **Remaining limitations.** (1) The Item 4 flag is a diagnostic, not a refusal: the ratio is exact but the sd and
+  innovations are bound-limited on a degenerate pair, and the text says so. (2) The 1e3*eps threshold is a stated
+  numerical convention, not a calibrated test; it cannot distinguish a training window that is exactly affine from a
+  pair that is exactly affine throughout, and flags both. (3) The coverage direction is reproduced, not the original
+  decimals; the constant-scenario innovation sd is not independently re-measured (the text no longer claims it).
+  (4) No production-data run: the engine remains `production_data_eligible = NO`.
+- **Integration recommendation.** After owner approval, merge `task/T-018` (code commits `33e51b3`, `0e695b6`,
+  `ee9f8d0`, plus the bookkeeping commits) into the main checkout's integration branch, then re-run the acceptance
+  selection in a detached check worktree (`git worktree add ... -detach <sha>`, `verify.ps1 -ExpectBranch DETACHED`).
+  No push; worktree removal only with the owner's agreement.
+
 ## Next action
-Lead: independent read-only review of code commit `33e51b3` (different client/model); record verdict and disposition,
-then owner decides on integration.
+Owner: decide integration (recommended above). No further writer action; branch left at REVIEW.
