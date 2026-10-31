@@ -496,12 +496,18 @@ This file. Every other change needs a stamp.
 
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
-| — | none yet: this task has never been run, and the assignment that specified it forbids application implementation | — | — | — |
+| 2026-10-31 11:57:56 | **PASS** (exit 0) | `baeb33f6` + dirty (3 changed paths, dirty-digest `a3627e46…`: this file, `src\egxlab\contracts.py`, the new test) | four-suite regression after the contract landed — **52 passed**, exactly the base count above | `runs\20261031T115756197Z_4e6977_baeb33f6\stamp.json` |
+| 2026-10-31 11:55:32 | **PASS** (exit 0) | `baeb33f6` + dirty (same 3 paths) | `python -m pytest tests/unit/test_saved_question_contract.py -rfEsxX -p no:randomly` — **Acceptance 3: 37 passed** | `runs\20261031T115532501Z_c0813d_baeb33f6\stamp.json` |
+| 2026-10-31 11:52:29 → 11:54:59 | **FAIL** (exit 1) — the required red step, then two intermediate reds from my own test helper | `baeb33f6` + dirty | same command line: first **37 failed** (`SavedQuestion`/`Ref` did not exist yet — the point), then 2 and 1 failed while the helper `thread_id()` learned to mirror the model's own coercion of an ISO date string and a bare origin value. Both were helper bugs; no assertion was weakened to reach green. | `runs\20261031T115229433Z_20f8b4_baeb33f6\`, `…\5fcfe8…\`, `…\e1aff2…\stamp.json` |
+| 2026-10-31 11:13:55→11:46:40 | **PASS** (exit 0) | `baeb33f6` + clean tree (0 changed paths, before and after identical) | `python -m pytest tests -rfEsxX -p no:randomly` — **full-suite baseline at the untouched base**: 2939 passed, 4 skipped, 29 deselected, 5 xfailed, 0 failures, 0 errors, 1961.50 s. `junit.xml` (2948 testcases) is retained here for the Acceptance 6 node-id diff. | `runs\20261031T111353625Z_693c52_baeb33f6\stamp.json` |
+| 2026-10-31 11:13:38→11:13:52 | **PASS** (exit 0) | `baeb33f6` + clean tree | `python -m pytest tests/unit/test_api_app.py tests/unit/test_identity_master.py tests/unit/test_store_marketdata.py tests/unit/test_library.py -rfEsxX -p no:randomly` — **four-suite baseline at the untouched base**: 52 passed, 0 failures. These are the suites the slice touches (API envelope/write lock, `master.resolve`, `Store.put/query`, `LibraryVersion`). | `runs\20261031T111336298Z_d42738_baeb33f6\stamp.json` |
+| 2026-10-31 11:09:56→11:09:59 | **PASS** (exit 0) | `baeb33f6` + clean tree | `python C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-023\measure_identity_coverage.py` — Acceptance step 0, the ISIN-coverage measurement in a test home rebuilt from the demo fixtures. Counts and consequences: [`IDENTITY_COVERAGE.md`](../../IDENTITY_COVERAGE.md). | `runs\20261031T110954403Z_ecb6dc_baeb33f6\stamp.json` |
 
 ## Observations
 
 | When | What was observed | By | Artifact |
 | --- | --- | --- | --- |
+| 2026-10-31 13:55 +0200 | **A stated deviation, not a silent one.** Acceptance 3's last clause — "`security_id` refused when it is not the value `verified_join` would return" — cannot be proven in `test_saved_question_contract.py`: `SavedQuestion` is a pure model and `verified_join` needs a store, and the models the clause really guards (`SavedQuestionIn`) are born in step 4. It is proven in two places instead, each at the boundary that can actually be talked around: `save()` derives `security_id` **only** from `verified_join` and is tested to ignore any other value (`test_saved_question_store.py`), and the write model refuses the field outright — the caller cannot assert a join at all (`test_api_saved_question.py`). Refusing the field is the stronger form of "refused when it is not the value `verified_join` would return": there is no input, correct or otherwise, that reaches it. Recorded here because the owner's rule is that a reinterpretation is disclosed, and because a reviewer checking the clause against step 3's file alone would find it missing. | Qoder Desktop (writer) | this file + steps 2–4 |
 | 2026-10-31 | The reuse table and every cited line, re-opened at `c286a18`. `git diff --name-only dd84728 c286a18 -- src web` = **0 files**, so the draft's application citations survive; `verify.ps1` re-read for `-Task` (`:38`), `-Resources` (`:41`), `-ProtectedExternal` (`:48`), `-OutRoot` (`:49`), the branch rule (`:181`) and `REFUSED_ENVIRONMENT` (`:200`); `verify.ps1` does not read `docs/tasks/` at all, so the task file is a process convention, not a gate. | Product Design Lead | this file |
 | 2026-10-31 | **One focused independent review** of this contract and the saved-question screen, by the AQR Auditor agent, read-only, at base `c286a18`: **READY WITH FINDINGS**, 0 Blocking / 4 High / 4 Low / 1 Nit. Every finding dispositioned; two of the lead's own claims (the "`confirm` appears once" count and "`library_document` is unimplementable") proved false while writing the dispositions and are recorded rather than fixed quietly. | AQR Auditor + Product Design Lead | [`REVIEW_T-023.md`](REVIEW_T-023.md) |
 | 2026-10-31 | The tip moved **again** while the review was being dispositioned: `3e00526` → `fcef4ed` (two T-016 bookkeeping commits, 10:39 and 10:40 +0200). `git diff --name-only 3e00526 fcef4ed` = `docs\tasks\T-016-covariance-labelling-repair.md` only; `-- src web` **empty**, so no cited line moved and the review's own line verifications carry over unchanged. | Product Design Lead | `git log --oneline 3e00526..fcef4ed` |
@@ -564,7 +570,10 @@ This file. Every other change needs a stamp.
 
 ## Next action
 
-Committed the adoption of this file as bookkeeping, then run **Acceptance step 0** — the ISIN-coverage measurement in a
-test-home seeded from the demo fixtures — and write `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-023\
-IDENTITY_COVERAGE.md`. Every later claim about the refs panel, and the decision whether
-`schema_005_saved_question.sql` exists at all, depends on that count; it is UNKNOWN until the measurement runs.
+Acceptance step 0 is **done and stamped** (see the Checks table and [`IDENTITY_COVERAGE.md`](../../IDENTITY_COVERAGE.md)),
+and both baselines are stamped at the untouched base `baeb33f6`, so the final full-suite comparison has a reference to
+diff against. Next: **Acceptance 3 — the contract**, test-first. `tests\unit\test_saved_question_contract.py` is written
+and seen to fail through `verify.ps1` before `SavedQuestion`/`Ref` exist in `src\egxlab\contracts.py`; then Acceptance 1
+(`verified_join`, `check_ref`), 2 (store reads/writes), 4 (API), 5 (frontend), the real-browser run, 6 (full suite vs the
+baseline `junit.xml` above) and 7 (independent reviewer). The index and `schema_005_saved_question.sql` stay unwritten
+unless a later measured scan cost justifies them; the step-0 count does not.
