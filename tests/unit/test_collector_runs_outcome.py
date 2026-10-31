@@ -14,7 +14,8 @@ Precedence, in this order:
 2. no finished_at_utc            -> RUNNING_OR_INTERRUPTED, whatever `outcome` says (its error text is still carried)
 3. the step record               -> FAILED when no step completed, PARTIAL when some failed, COMPLETE when all are clean
 4. the launcher's verdict        -> can only move that towards less healthy: a degraded verdict makes a clean or partly
-                                    failed run PARTIAL, and a critical or error verdict adds its own reason
+                                    failed run PARTIAL, a critical verdict does the same when no step failed, and an
+                                    error verdict also adds the launcher's own message to the step wording
 5. no outcome, or one this build cannot read -> step 3's result, exactly as before
 """
 from __future__ import annotations
@@ -199,6 +200,30 @@ def test_an_error_outcome_with_no_step_records_keeps_the_launchers_reason(tmp_pa
     assert run.status == "FAILED"
     assert run.status_text == ("Failed: no step completed."
                                " Run the documented plan/import setup before starting a batch.")
+
+
+def test_an_error_outcome_adds_its_message_to_a_partly_failed_step_record(tmp_path):
+    """The step wording names what failed; the launcher's own message says why the run stopped."""
+    steps = [(n, 1 if n == "status" else 0) for n, _ in CLEAN_STEPS]
+    outcome = _outcome("ERROR", error="the child process could not be started")
+    run = _one(_root(tmp_path, steps=steps, outcome=outcome))
+    assert run.status == "PARTIAL"
+    assert run.status_text == ("Partial: 1 of 8 steps failed (status). The child process could not be started.")
+
+
+def test_an_error_outcome_without_error_text_falls_back_to_its_reasons(tmp_path):
+    outcome = _outcome("ERROR", reasons=["the launcher stopped before it reported an outcome"])
+    run = _one(_root(tmp_path, steps=[], outcome=outcome))
+    assert run.status == "FAILED"
+    assert run.status_text == ("Failed: no step completed."
+                               " The launcher stopped before it reported an outcome.")
+
+
+def test_a_publication_flag_that_is_not_a_boolean_is_not_read_as_one(tmp_path):
+    """`published: 1` is not the record saying it published; the sentence says the state is not recorded."""
+    outcome = _outcome("DEGRADED_MARKET_OUTPUT", pipeline={"state": "PARTIAL", "exit_code": 2, "published": 1})
+    run = _one(_root(tmp_path, outcome=outcome))
+    assert run.status_text == MARKET_LEAD + " The build reported PARTIAL and its publication state is not recorded."
 
 
 def test_an_inconsistent_market_verdict_is_not_called_incomplete(tmp_path):

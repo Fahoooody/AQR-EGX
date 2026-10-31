@@ -196,7 +196,15 @@ def _names(items: Any) -> list[str]:
 
 def _pipeline(outcome: dict[str, Any]) -> dict[str, Any] | None:
     pipeline = outcome.get("market_pipeline")
-    return pipeline if isinstance(pipeline, dict) and isinstance(pipeline.get("state"), str) else None
+    if isinstance(pipeline, dict) and isinstance(pipeline.get("state"), str) and pipeline["state"]:
+        return pipeline
+    return None
+
+
+def _published(pipeline: dict[str, Any]) -> bool | None:
+    """Whether the snapshot was published, when the record says so with an actual boolean."""
+    published = pipeline.get("published")
+    return published if isinstance(published, bool) else None
 
 
 def _market_text(outcome: dict[str, Any]) -> str:
@@ -209,8 +217,8 @@ def _market_text(outcome: dict[str, Any]) -> str:
     """
     pipeline = _pipeline(outcome)
     if pipeline and pipeline["state"] == "PARTIAL":
-        published = pipeline.get("published")
-        tail = (f"The build reported PARTIAL and published the snapshot." if published is True
+        published = _published(pipeline)
+        tail = ("The build reported PARTIAL and published the snapshot." if published is True
                 else "The build reported PARTIAL and did not publish the snapshot." if published is False
                 else "The build reported PARTIAL and its publication state is not recorded.")
         lead = "Collection finished, but the market output is incomplete."
@@ -229,8 +237,8 @@ def _optional_text(outcome: dict[str, Any], steps: list[Any]) -> str:
     """Why the optional source failed, naming the step and the exit code the step record already holds.
 
     The sentence about the market half is only written when the record actually carries a market verdict saying the
-    build was fine and did not report itself unpublished: a run with no pipeline step must not be told its market
-    output is complete, and neither must one whose own verdict says otherwise.
+    build was fine and published: a run with no pipeline step must not be told its market output is complete, and
+    neither must one whose own verdict says otherwise.
     """
     codes = {s.step: s.exit_code for s in steps}
     named = [f"{name} exited {codes[name]}" if codes.get(name) is not None else name
@@ -238,16 +246,17 @@ def _optional_text(outcome: dict[str, Any], steps: list[Any]) -> str:
     text = (f"Collection finished, but an optional source failed: {', '.join(named)}." if named
             else "Collection finished, but an optional source failed.")
     pipeline = _pipeline(outcome)
-    if pipeline and pipeline["state"] == "OK" and pipeline.get("published") is not False:
+    if pipeline and pipeline["state"] == "OK" and _published(pipeline) is True:
         text += " The market output is complete."
     return text
 
 
 def _severe_detail(state: str, outcome: dict[str, Any]) -> str:
-    """The launcher's own words for a critical or error run: its first reason, or its error text."""
+    """The launcher's own words for a critical or error run: its error text, else its first reason."""
     if state == "ERROR":
         error = outcome.get("error")
-        return _as_sentence(error[: _ERROR_TEXT_LIMIT]) if isinstance(error, str) else ""
+        if isinstance(error, str) and error.strip():
+            return _as_sentence(error.strip()[: _ERROR_TEXT_LIMIT])
     reasons = _names(outcome.get("reasons"))
     return _as_sentence(reasons[0]) if reasons else ""
 
@@ -263,8 +272,9 @@ def collector_runs(root: Path | None, limit: int = 6) -> list[A.CollectorRun]:
     they claim: the launcher writes its own outcome into an aborted run, and calling that finished would hide the
     interruption. A finished run is then judged on its steps — none completed is FAILED, some failed is PARTIAL, all
     clean is COMPLETE — and finally the launcher's verdict can only move it towards less healthy: a degraded verdict
-    makes a clean run PARTIAL, and a critical or error verdict adds its own reason to whatever the steps already said.
-    A record with no verdict this build recognises is judged on its steps alone, exactly as before the field existed.
+    makes a clean run PARTIAL, a critical verdict can do the same when no step failed, and an error verdict also adds
+    the launcher's own message to whatever the steps said. A record with no verdict this build recognises is judged on
+    its steps alone, exactly as before the field existed.
     """
     if root is None or not (root / "runs").is_dir():
         return []
@@ -287,9 +297,9 @@ def collector_runs(root: Path | None, limit: int = 6) -> list[A.CollectorRun]:
             # in the sentence, so a crash is not indistinguishable from a run that is still going.
             status, text = "RUNNING_OR_INTERRUPTED", "Not recorded as finished"
             if verdict and verdict[0] == "ERROR":
-                error = verdict[1].get("error")
-                if isinstance(error, str) and error.strip():
-                    text = f"{text}. {_as_sentence(error.strip()[: _ERROR_TEXT_LIMIT])}"
+                detail = _severe_detail("ERROR", verdict[1])
+                if detail:
+                    text = f"{text}. {detail}"
         elif not steps or len(bad) == len(steps):
             status, text = "FAILED", "Failed: no step completed"
         elif bad:
