@@ -94,6 +94,8 @@ This file.
 
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-10-31 16:22 | PASS (8 passed) — **post-integration** | merge of `task/T-024` into the integration head `6e31b2f`, merge commit `a49b38e` (throwaway worktree, since removed) | `npm --prefix web run test -- src/systemCollector.test.tsx` | `outputs\tasks\T-024\runs\20261031T162221332Z_c25e37_a49b38ed\stamp.json` |
+| 2026-10-31 16:21 | PASS (92 passed, 12 deselected) — **post-integration** | merge commit `a49b38e` | `python -m pytest tests/unit/test_collector_runs_outcome.py tests/unit/test_collector_outcome_contract.py tests/unit/test_api_app.py tests/unit/test_market_build.py` | `outputs\tasks\T-024\runs\20261031T162155428Z_379bff_a49b38ed\stamp.json` |
 | 2026-10-31 16:15 | PASS (342 tests) | `task/T-024` `37313ac`, worktree, frontend | `npm --prefix web run test` | `outputs\tasks\T-024\runs\20261031T161545392Z_b05ec5_37313ac6\stamp.json` |
 | 2026-10-31 16:14 | PASS (158 passed, 13 deselected) | `task/T-024` `37313ac`, worktree | `python -m pytest tests/unit/test_api_app.py tests/unit/test_collection_adapter.py tests/unit/test_market_build.py tests/unit/test_market_outcome.py tests/unit/test_collector_runs_outcome.py tests/unit/test_collector_outcome_contract.py` | `outputs\tasks\T-024\runs\20261031T161450226Z_f918b7_37313ac6\stamp.json` |
 | 2026-10-31 16:14 | PASS (27 passed) | `task/T-024` `37313ac` | `python -m pytest tests/unit/test_collector_runs_outcome.py` | `outputs\tasks\T-024\runs\20261031T161430924Z_489325_37313ac6\stamp.json` |
@@ -111,6 +113,7 @@ This file.
 | 2026-10-31 17:10 Cairo | The application's run list reported a degraded-market run as `COMPLETE` — the gap the extension closes | T-024 | `evidence\probes.txt` |
 | 2026-10-31 17:12 Cairo | A run that dies before the documents step leaves `egx_documents = UNAVAILABLE` under both launchers — pre-existing | T-024 | `TEST-EVIDENCE.md` §5 |
 | 2026-10-31 17:45 Cairo | T-023 is IN_PROGRESS in its own worktree and has changed `contracts.py`, `schemas.ts`, `api.ts`, `app.py` and its own tests. The four paths this task changes are disjoint from all of them, so the branch can be integrated without touching another worker's files | T-024 | `git diff --name-only 7e3ac45 task/T-023` |
+| 2026-10-31 18:20 Cairo | The integration branch moved from `7e3ac45` to `6e31b2f` while this task ran (T-019 integrated, `quant/regression.py` and its tests only). The merge of `task/T-024` onto it is clean — 6 files, no conflict — and the post-integration checks pass on the merge commit `a49b38e` | T-024 | the two post-integration stamps above |
 
 ## Review
 
