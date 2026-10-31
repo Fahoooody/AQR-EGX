@@ -357,7 +357,7 @@ backable — the draft did not say so.
   contains the "does not validate a strategy … authorise trading" sentence; a malformed `thread_id` 404s before SQL;
   a `quant` ref with no quant home reads back `NOT_CHECKED`, not `NOT_FOUND`. — proved by: `-Task T-023
   -CommandLine "python -m pytest tests/unit/test_api_saved_question.py -rfEsxX -p no:randomly"`
-- [ ] **5. The frontend compiles and the page shows the states.** A `Saved questions` section: the list, one open
+- [x] **5. The frontend compiles and the page shows the states.** A `Saved questions` section: the list, one open
   record (question · as-of · the security join printed with **its** vocabulary — `JOINED`/`AMBIGUOUS`/`NOT_A_KEY`, from
   `verified_join` — and each pointer printed with **its** vocabulary — `RESOLVED`/`NOT_FOUND`/`NOT_CHECKED`, from
   `check_ref`; the two are never merged into one badge · conclusion · disposition + reason · the effect sentence ·
@@ -367,11 +367,19 @@ backable — the draft did not say so.
   `-Task T-023 -CommandLine "npm --prefix web run typecheck"` then `-Task T-023 -CommandLine "npm --prefix web test --
   src/savedQuestion.test.tsx"` (after `npm ci` in `web\`, in this worktree)
   **Both named proofs are stamped PASS** (13:11:28 and 13:11:51 UTC, `e2e9b6e6` + dirty; 18 tests, and the whole frontend
-  suite 352 passed at 13:12:22). The checkbox stays open on purpose: this clause also asks that the address *survives
-  reload and Back*, and the jsdom run proves that only at the URL layer (`parseUrl` re-reads `q` from a fresh parse, and a
-  row click asks for `push: true`). The owner's instruction is that appearance and interaction be tested in the rendered
-  page and not inferred from source, so the live-browser run on a spare port against a throwaway test home is what closes
-  this box — see *Next action*.
+  suite 352 passed at 13:12:22), re-stamped after the repair below (13:57:19 and 13:56:58, 19 tests).
+  **The live-browser half is now run, and it is what closes this box**: 52/52 interaction checks over 11 steps on the
+  served page at `http://127.0.0.1:8801` — a spare port, the owner's 8799 never touched — against a throwaway test home
+  seeded by the stamped `demo --replay 3` run at 13:58:26, which held zero saved questions when the session began. Every
+  clause the jsdom run could only assert at the URL layer was done as an interaction: a mouse click on *Save this
+  question* opened the thread the service named in its message; a click on the list row put `q=<thread_id>` in the
+  address; the browser's Back returned to a URL without one; a cold reload of `?ui=simple&view=research&q=<thread_id>`
+  re-printed both status lines and the revision history; `q=<thread_id>%40r2` printed the invalid-address announcement,
+  loaded no record, and sent **no** detail request (counted on the network, not inferred). The empty state, the local
+  refusal before any request left the page, the identical retry answering `Already recorded as t_…@r1` with one revision
+  row, the ambiguous join, the `Not found` / `Not checked` pointers, and 390 px with nothing clipped are each in the
+  ledger with expected beside actual, and nine screenshots show the same page. Reading those screenshots found one defect
+  no static check could see — see *Observations*, "· pinned nothing pinned" — which was fixed test-first and re-rendered.
 - [ ] **6. Nothing existing got worse.** `test_api_app.py`, `test_identity_master.py`, `test_store_marketdata.py`,
   `test_library.py`, the research and market suites pass unchanged; the default suite runs once at the end and is
   compared by junit node-id against a base run of the same commit, reporting counts rather than prose. No frozen
@@ -502,6 +510,19 @@ This file. Every other change needs a stamp.
 
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-10-31 13:59:25 | **52/52 interaction checks over 11 steps** (harness ledger, not a verify.ps1 stamp — see the note under this table) | the bundle built at 13:57:52 from `581f662d` + dirty-digest `ad7f818b…` (2 changed paths), served on port 8801 over the test home stamped 13:58:26 | `node drive.mjs <out>` — headless Edge over CDP on `?ui=simple&view=research`: empty state, local refusal, a real save, the identical retry, a row click, the browser's Back, a cold reload of the deep link, a `record_key` in `q`, a five-pointer record whose join is ambiguous, the same page at 390 px, then the console and network for the whole session. 0 console errors or warnings, 0 failed API responses, 123 responses seen. | `outputs\tasks\T-023\render\run-20261031T135907Z\results.json` + 9 PNGs |
+| 2026-10-31 13:58:26 | **PASS** (exit 0) | `581f662d` + clean tree (0 changed paths) | `python -m egxlab.cli --mode demo demo --replay 3` — the throwaway home the live session above wrote into. It held **zero** saved questions when the session started, which is the precondition step 1's empty state needs; nothing outside this run dir was written. | `runs\20261031T135826796Z_df6a48_581f662d\stamp.json` |
+| 2026-10-31 13:57:52 | **PASS** (exit 0) | `581f662d` + dirty-digest `ad7f818b…` (2 changed paths) | `npm --prefix web run build` — the served bundle rebuilt with the copy fix, so the render run measured the fixed page. Two vite advisories printed and are disclosed rather than hidden: a chunk larger than 900 kB, and `INEFFECTIVE_DYNAMIC_IMPORT` on `src/pages/System.tsx` (statically imported by `terminal/panels/data.tsx` as well as dynamically by `App.tsx`). Both are pre-existing bundle-size notices, not build errors, and no gate failed. | `runs\20261031T135752033Z_bfda7b_581f662d\stamp.json` |
+| 2026-10-31 13:57:19 | **PASS** (exit 0) | `581f662d` + dirty-digest `ad7f818b…` | `npm --prefix web run typecheck` — `tsc --noEmit` clean over the fix and the new assertion. | `runs\20261031T135719303Z_927575_581f662d\stamp.json` |
+| 2026-10-31 13:56:58 | **PASS** (exit 0) | `581f662d` + dirty-digest `ad7f818b…` | `npm --prefix web test -- src/savedQuestion.test.tsx` — **19 passed** (the 18 already stamped green, plus the copy assertion the render run made necessary). | `runs\20261031T135658264Z_66994a_581f662d\stamp.json` |
+| 2026-10-31 13:56:16 | **FAIL** (exit 1) — the required red, and the one that names the defect | `581f662d` + dirty-digest `2712ed37…` (**1** changed path: the test only — the production line was deliberately reverted for this run) | same command line: `AssertionError: expected 'checksecurity FXA Not checked…' not to match /nothing pinned/`, received `· pinned nothing pinned`. The two reds below failed on the *test's* matcher, not on the app, so the fix was backed out and re-run to prove the assertion bites the copy itself before it was re-applied. | `runs\20261031T135616188Z_c9845f_581f662d\stamp.json` |
+| 2026-10-31 13:55:08 | **FAIL** (exit 1) | `581f662d` + dirty-digest `8b645a30…` (2 changed paths) | same command line: `TestingLibraryElementError: Unable to find an element with the text: /pinned nothing/` — "· pinned " and the digest are separate DOM nodes, so `getByText` cannot see the sentence. A test-side artifact, fixed by reading the line's `textContent`; no assertion was weakened and no production line changed by that repair. | `runs\20261031T135508419Z_1d433f_581f662d\stamp.json` |
+| 2026-10-31 13:54:23 | **FAIL** (exit 1) — the first write of the new assertion, before any fix existed | `581f662d` + dirty-digest `b92e2d42…` (1 changed path: the test) | same command line, the same matcher error. | `runs\20261031T135423056Z_79368f_581f662d\stamp.json` |
+| 2026-10-31 13:51:45 | **52/52 interaction checks**, and **the run that found the copy defect** (harness ledger) | the bundle built at 13:23 UTC from `581f662d` (clean tree), over the home stamped 13:50:39 | same driver, with the screenshots scrolled to their subject. Reading the PNGs (not the DOM asserts) is what surfaced `· pinned nothing pinned` on the three lines whose pointer pinned nothing — see *Observations*. Superseded as evidence of the fixed page by the 13:59:25 run above. | `outputs\tasks\T-023\render\run-20261031T135128Z\` |
+| 2026-10-31 13:50:39 | **PASS** (exit 0) | `581f662d` + clean tree | `python -m egxlab.cli --mode demo demo --replay 3` — the home the 13:51:45 session wrote into. | `runs\20261031T135039107Z_c66ff4_581f662d\stamp.json` |
+| 2026-10-31 13:48:42 | **50/50 interaction checks** (harness ledger) — the first green pass of the driver | the bundle built at 13:23 UTC from `581f662d`, over the home stamped 13:47:42 | same driver, before the two screenshot-scrolling checks existed. | `outputs\tasks\T-023\render\run-20261031T134828Z\results.json` |
+| 2026-10-31 13:47:42 | **PASS** (exit 0) | `581f662d` + clean tree | `python -m egxlab.cli --mode demo demo --replay 3` | `runs\20261031T134742859Z_2cd587_581f662d\stamp.json` |
+| 2026-10-31 13:37:07 | **36/39 interaction checks** — 3 failures, all three traced to the harness and none to the page (harness ledger) | the bundle built at 13:23 UTC from `581f662d`, over the home stamped 13:24:54 | same driver, first working pass. The three: (a) *Back still shows `q=`* — the identical-retry save had itself pushed a thread into history immediately before the entry Back returned to, so the previous entry legitimately carried one; fixed by ordering the run as fresh list → real row click → Back. (b) *record view missing after the click* — the read fired before React re-rendered; fixed by waiting on the join group instead of a timer. (c) *"exactly one pointer reported missing" counted 0* — every badge wraps an `<svg>`, so no badge is a DOM leaf and the leaf-count was always 0; replaced by comparing each printed line against the `pointer_status` the service served for it. | `outputs\tasks\T-023\render\results.json` |
 | 2026-10-31 13:12:22 | **PASS** (exit 0) | `e2e9b6e6` + dirty (6 changed paths, dirty-digest `7ac39519…`) | `npm --prefix web test` — the **whole frontend suite after the slice: 28 files, 352 passed, 0 failed.** No existing frontend test was edited. One React stderr line (`<div> cannot be a descendant of <p>`) fires in `modeChip.test.tsx`; its stack ends at `App.tsx:227`'s `Empty title="No daily report yet"`, a path this task does not touch — pre-existing, recorded rather than fixed here. | `runs\20261031T131222265Z_bd9d9d_e2e9b6e6\stamp.json` |
 | 2026-10-31 13:11:51 | **PASS** (exit 0) | `e2e9b6e6` + dirty (same digest) | `npm --prefix web test -- src/savedQuestion.test.tsx` — **18 passed.** The D6 rule is enforced by `verify.ps1` itself, not trusted: an npm command line is refused unless `web\node_modules` exists in *this* worktree and is not a reparse point (`verify.ps1:265-269`), so the PASS also proves the install is this worktree's own `npm ci`. | `runs\20261031T131151784Z_bb532b_e2e9b6e6\stamp.json` |
 | 2026-10-31 13:11:28 | **PASS** (exit 0) | `e2e9b6e6` + dirty (same digest) | `npm --prefix web run typecheck` — `tsc --noEmit` clean over `src/**`, which includes the test file (`tsconfig.json` `include: ["src", …]`). | `runs\20261031T131128249Z_92ab54_e2e9b6e6\stamp.json` |
@@ -524,10 +545,24 @@ This file. Every other change needs a stamp.
 | 2026-10-31 11:13:38→11:13:52 | **PASS** (exit 0) | `baeb33f6` + clean tree | `python -m pytest tests/unit/test_api_app.py tests/unit/test_identity_master.py tests/unit/test_store_marketdata.py tests/unit/test_library.py -rfEsxX -p no:randomly` — **four-suite baseline at the untouched base**: 52 passed, 0 failures. These are the suites the slice touches (API envelope/write lock, `master.resolve`, `Store.put/query`, `LibraryVersion`). | `runs\20261031T111336298Z_d42738_baeb33f6\stamp.json` |
 | 2026-10-31 11:09:56→11:09:59 | **PASS** (exit 0) | `baeb33f6` + clean tree | `python C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-023\measure_identity_coverage.py` — Acceptance step 0, the ISIN-coverage measurement in a test home rebuilt from the demo fixtures. Counts and consequences: [`IDENTITY_COVERAGE.md`](../../IDENTITY_COVERAGE.md). | `runs\20261031T110954403Z_ecb6dc_baeb33f6\stamp.json` |
 
+**Which rows are stamps and which are not.** Every row whose *Stamp* column points at `runs\<id>\stamp.json` was produced
+by `scripts\verify.ps1` and carries the identity that script computed (HEAD + dirty-digest + changed-path count). The four
+rows whose Stamp column points at `render\…` are the browser harness's own ledger: `drive.mjs` is a scratch driver that
+lives outside the repository, so it has no verify.ps1 stamp, and what it proves is recorded as expected-against-actual per
+check plus the PNGs. The commands the harness *depends* on — seeding the home it wrote into, building the bundle it served,
+and the test and typecheck runs against the page it measured — are all stamped rows. The harness wrote only into its own
+throwaway test home; the owner's app on port 8799, `data\`, `var\`, `backups\`, `secrets\` and every frozen artifact were
+never opened for writing.
+
 ## Observations
 
 | When | What was observed | By | Artifact |
 | --- | --- | --- | --- |
+| 2026-10-31 16:05 +0200 | **The section renders only in the simple shell — disclosed, and deferred to the owner rather than silently widened.** `App.tsx:72` picks the shell from the address: anything other than `ui=simple` returns `<Terminal>` (`App.tsx:139`), whose panels come from `terminal\registry.tsx`, and `terminal\panels\research.tsx` does not mount `ResearchPage`. So *Saved questions* exists at `?ui=simple&view=research` and nowhere in the terminal view, and every address the live run used carried `ui=simple` for that reason. The slice follows the split the codebase already documents in that panel's own header ("Approving a strategy stays on the simple Research page") instead of inventing a second surface for the same record. **A terminal panel for saved questions is not built here and is not retired either**: no owner decision asks the terminal to carry this record, and adding one would duplicate the two-vocabulary display and the address rule in a second shell. If the owner wants it, it is a follow-up task, not a gap in this one. | Qoder Desktop (writer) | `web\src\App.tsx:72`,`:139`,`:250` · `web\src\terminal\panels\research.tsx` · `render\drive.mjs` `PAGE` |
+| 2026-10-31 16:05 +0200 | **A copy defect only the rendered page shows: the pointer line printed "· pinned nothing pinned".** On a record whose pointer pinned nothing (free text, or a target absent from this home), the line read `… · pinned nothing pinned` — the fallback string carried the word the sentence around it already supplies. Found by *reading the screenshot* of the ambiguous-states record at 13:51:45, not by any assertion: no test covered that line's wording, and the badge assertions read the badge rather than the sentence. Fixed at `SavedQuestions.tsx:40` (the empty-digest fallback is now `nothing`), test-first — the red at 13:56:16 names the string, and the re-rendered page at 13:59:25 reads `· pinned nothing`. | Qoder Desktop (writer) | `render\run-20261031T135128Z\07-ambiguous-states-1440.png` (before) · `render\run-20261031T135907Z\07-ambiguous-states-1440.png` (after) · `savedQuestion.test.tsx` "says a pointer that pinned nothing pins nothing, without repeating the word" |
+| 2026-10-31 16:05 +0200 | **The expectation for each pointer badge comes from the service, not from a guess about the fixture.** The live run fetches `GET /api/v1/questions/<thread>` and, for each served row, asserts that exactly one printed line carries that `ref_id` and that the line carries that row's status label — so the run proves the page prints what the service answered rather than what the driver hoped. That is how `FXA` and the `quant` line were shown as `Not checked` (a ticker that never joined has no identity to look up; no quant home is configured) while the absent report prints `Not found`, and how a line carrying two status words would have been caught. | Qoder Desktop (writer) | `render\drive.mjs` step 9 · `render\run-20261031T135907Z\results.json` |
+| 2026-10-31 16:05 +0200 | **`innerText` drops glyphs in this headless Edge, and would have been read as an app defect.** The first passes printed "Saved que tion" and "Re earch" for headings the PNGs render correctly: with this font fallback `innerText` loses characters. Every assertion in the harness reads `textContent` instead (the DOM's own text, no layout involved), and the reason is recorded in the driver so a later reader does not "fix" it back. | Qoder Desktop (writer) | `render\drive.mjs` HELPERS comment · the two superseded ledgers at 13:37:07 and 13:48:42 |
+| 2026-10-31 16:05 +0200 | **`Page.captureScreenshot` takes the viewport, and this section sits 1285–2501 px down a long page.** The first nine screenshots were all of the Research header, which proves nothing about appearance. Each shot now scrolls its own subject into view before capture and the run records the scroll offset beside the file name (`03-record-1440.png@1285px`), with two checks added: no shot failed to find its subject, and every record and form shot is below the fold. | Qoder Desktop (writer) | `render\drive.mjs::shot` · `render\run-20261031T135907Z\results.json` `shots` |
 | 2026-10-31 15:12 +0200 | **A named deviation in file layout, not a silent one.** Acceptance 5 says "a `Saved questions` section in `pages\Research.tsx`". The section is implemented in its own module, `web\src\pages\SavedQuestions.tsx`, and *rendered* in `pages\Research.tsx` — one import, one nav entry (`rs-questions`), and `<SavedQuestionsSection url={curUrl} go={go} mode={mode} />` immediately before `<LibrarySection />`. That is the page's existing precedent (`LibrarySection` lives in `pages\Library.tsx` for the same reason), and Research.tsx was already the largest page file. The clause's behaviour — what the user sees on the Research page — is unchanged; only the file that holds the component differs, so a reviewer diffing the acceptance line against `Research.tsx` alone finds the section by name, not by content. | Qoder Desktop (writer) | `web\src\pages\SavedQuestions.tsx` · `web\src\pages\Research.tsx:13` (import), `:691` (nav entry), `:832` (render) |
 | 2026-10-31 15:12 +0200 | **The frontend consequence of `ActionResult` having no record-key field.** After a successful write the section does two things, in this order: `invalidateQueries(["questions"])` and only then selects what the service says it wrote, by reading the thread out of the message (`/recorded as (t_[0-9a-f]{16})/i`) and pushing `{q: thread}`. A refused write (`ok: false`) does neither — no re-read, no address change — which is what the test "a refused write changes neither the list nor the address" asserts. The authoritative state still comes from `GET /api/v1/questions`, not from the response body; the message is used only as a pointer to which thread to re-open. | Qoder Desktop (writer) | `SavedQuestions.tsx::onSuccess` + `savedQuestion.test.tsx` |
 | 2026-10-31 15:12 +0200 | **How the two vocabularies are kept un-mergeable in the DOM, and why the badges read the way they do.** `join_status` and `pointer_status` are separate zod enums, rendered as two separate `role="group"` lines — *Security join* and *Stored pointers* — each headed by a `join` / `check` tag naming the vocabulary it belongs to, and each badge carries the bare label ("Not a key", "Resolved"). Tests then assert the cross-product is empty: a row whose pointer carries a join word, or whose join carries a pointer word, fails to parse, and `queryByText` for the other vocabulary's word in each group returns null. The badge labels are kept bare because DOM Testing Library's text matchers see only an element's *own* direct text nodes, never a descendant's — a label that embedded its vocabulary would make `getByText("Not a key")` ambiguous and the assertions would have to be weakened. | Qoder Desktop (writer) | `SavedQuestions.tsx::JoinLine`/`PointerLines` · `savedQuestion.test.tsx` "the two vocabularies are printed in their own lines, never merged" |
@@ -585,6 +620,17 @@ This file. Every other change needs a stamp.
 
 ## Log (newest first)
 
+- 2026-10-31 worker (Qoder Desktop): **Acceptance 5 closed by operating the rendered page; one defect found there and
+  fixed.** The served bundle (`581f662d` + the copy repair, built 13:57:52) was driven in headless Edge over CDP on port
+  8801 against a stamped throwaway demo home: **52/52 interaction checks over 11 steps**, 0 console errors or warnings, 0
+  failed API responses, 9 screenshots with the scroll offset recorded beside each file. The run found
+  `· pinned nothing pinned` on the pointer lines — visible only in the rendered page — and repaired it test-first: the new
+  assertion seen red against the defect itself (13:56:16, production line deliberately reverted), then green (13:56:58,
+  **19 passed**), typecheck green (13:57:19), rebuilt and re-rendered (13:59:25). Committed as `bafb3d9`, 2 paths. Three
+  limitations are disclosed in *Observations* rather than absorbed: the section exists only in the `ui=simple` shell
+  (terminal panel deferred to the owner, not retired), `innerText` drops glyphs in this harness so every assertion reads
+  `textContent`, and viewport screenshots of a section 1285–2501 px down the page prove nothing until the subject is
+  scrolled in. **Nothing outside the task's own paths was written; no integration, no push.**
 - 2026-10-31 worker (Qoder Desktop): **Acceptance 5's two named proofs stamped green.** The frontend slice is written
   test-first at `e2e9b6e6`: `savedQuestion.test.tsx` seen red on its own (12:56:41, the component file did not exist yet),
   then `npm --prefix web run typecheck` FAIL from three `u.select` calls (13:06:40, user-event 14 has only
@@ -606,26 +652,22 @@ This file. Every other change needs a stamp.
 
 ## Next action
 
-Acceptance steps **0–4 are done, stamped and ticked above** (each test-first, seen red through `verify.ps1` before the
-code existed), and both baselines are stamped at the untouched base `baeb33f6`, so the final full-suite comparison has a
-reference to diff against. **Acceptance 5 is implemented and its two named proofs are stamped PASS** — `runs\20261031T131128249Z_92ab54_e2e9b6e6`
-(typecheck), `runs\20261031T131151784Z_bb532b_e2e9b6e6` (the new suite, 18 tests) and
-`runs\20261031T131222265Z_bd9d9d_e2e9b6e6` (the whole frontend suite, 28 files · 352 tests); the file-layout deviation is
-disclosed in *Observations* and the box itself is still open. Next, in order:
+Acceptance steps **0–5 are done, stamped and ticked above** (each test-first, seen red through `verify.ps1` before the
+code existed, and 5 additionally proved by operating the rendered page), and both baselines are stamped at the untouched
+base `baeb33f6`, so the final full-suite comparison has a reference to diff against. The commit chain on `task/T-023` is
+`baeb33f` → `184dc9f` → `e492f5a` → `214a0a9` → `e2e9b6e` (API) → `581f662` (frontend) → `bafb3d9` (the copy repair the
+render found). Next, in order:
 
-1. **Operate the rendered page** (the owner's condition on 5, and the only part of it jsdom cannot prove): `npm ci`
-   already satisfied, so build and serve the interface against a throwaway demo test home on a spare port — 8801, never
-   the owner's 8799 — and drive it as interactions: save a question, watch the thread open itself from the service's
-   message; re-open a thread by clicking its row; load `?view=research&q=<thread_id>` cold (reload) and press Back; put a
-   `record_key` (`t_…@r2`) in `q` and read the invalid-address announcement; exhibit the `NOT_FOUND`, `AMBIGUOUS` and
-   `NOT_CHECKED` states on a record that really has them. Screenshots illustrate; the interactions are the evidence.
-   Nothing in a live home is written and no frozen artifact is touched.
-2. **Acceptance 6** — `python -m pytest tests -rfEsxX -p no:randomly` once at the final commit, diffed by junit node-id
+1. **Acceptance 6** — `python -m pytest tests -rfEsxX -p no:randomly` once at the final commit, diffed by junit node-id
    against the retained base run `runs\20261031T111353625Z_693c52_baeb33f6\junit.xml` (2948 testcases; 2939 passed, 4
-   skipped, 29 deselected, 5 xfailed), and `FULL_SUITE_COMPARISON.md` written from those two files.
-3. **Acceptance 7** — a reviewer who authored nothing here inspects the final code-changing commit and confirms the four
+   skipped, 29 deselected, 5 xfailed), and `FULL_SUITE_COMPARISON.md` written from those two files. The frontend suite is
+   re-run whole at the same commit, because `bafb3d9` changed a page file after the 352-test run was stamped.
+2. **Acceptance 7** — a reviewer who authored nothing here inspects the final code-changing commit and confirms the four
    High findings of [`REVIEW_T-023.md`](REVIEW_T-023.md) stayed closed; then stop at **REVIEW** with the tested commit,
    the verdict, representative screenshots and an integration recommendation. No integration, no push (D5).
+
+One open question is being carried to that handoff rather than decided here: whether the terminal shell should also carry
+a *Saved questions* panel. It is not built in this slice and it is not retired — see *Observations*.
 
 The index and `schema_005_saved_question.sql` stay unwritten unless a later measured scan cost justifies them; the step-0
 count does not.
