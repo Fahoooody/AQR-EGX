@@ -1,7 +1,8 @@
 # T-016 — Covariance engine labelling and small-fix repair (from T-009)
 
-Status: IN_PROGRESS (opened 2026-10-31 from the recovered verification queue). The repair changes wording, one flag's
-basis, one note condition, one test tolerance and the version string; it does not change the cleaning arithmetic.
+Status: REVIEW (repair implemented and verified on `3803944`; separate read-only review pending). The repair changes
+wording, one flag's basis, one note condition, one test tolerance and the version string; it does not change the
+cleaning arithmetic.
 Writer: Qoder Desktop / requested model unspecified (session default)
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-016   Branch: task/T-016   Base: `c286a18` (the integration commit
 current at start, which already contains T-011's `mp-cleaning/4` and T-021/T-022; T-009's independent tests are not on
@@ -60,21 +61,46 @@ belongs to T-011's out-of-sample cost change and stays in the history. Old store
   string; it moves to `mp-cleaning/5`.
 
 ## Acceptance
-- [ ] RED stamp first for F-1/F-2/F-3 (markers removed, failing on the base); repairs pass without editing the
-      assertions; all T-009 tests and its Acceptance selection pass; a separate reviewer.
+- [x] RED stamp first for F-1/F-2/F-3 (markers removed, failing on the base): `20261031T080613989Z_360fe6_6770acf3`,
+      3 failed on the unrepaired engine at `6770acf`.
+- [x] Repairs pass without editing the three control assertions (only their xfail markers were removed; the three
+      defect pins were replaced, as recorded above).
+- [x] All T-009 tests and its Acceptance selection pass: 69 passed / 137 passed at `3803944`
+      (`20261031T081323999Z_32c1bd_3803944a`).
+- [ ] A separate reviewer.
 
 ## Checks (stamps only, newest first; under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-016\runs\`)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-10-31 08:13 | **PASS, 137 passed, 1 warning; clean, final** | HEAD `3803944`, 0 changed paths | Acceptance selection (7 files), `-rxX` | `runs\20261031T081323999Z_32c1bd_3803944a` |
+| 2026-10-31 08:12 | PASS, 69 passed | `4dc23a6` + dirty (2 paths) | independent + existing covariance files | `runs\20261031T081241820Z_770d5c_4dc23a69` |
+| 2026-10-31 08:10 | PASS, 137 passed, 1 warning; clean | HEAD `4dc23a6`, 0 changed paths | Acceptance selection (7 files), `-rxX` | `runs\20261031T081058686Z_75f6fa_4dc23a69` |
+| 2026-10-31 08:10 | PASS, 69 passed | `6770acf` + dirty (3 paths) | independent + existing covariance files | `runs\20261031T081023282Z_6d5f51_6770acf3` |
+| 2026-10-31 08:08 | FAIL, 3 failed — expected: the three OLD defect pins on the repaired engine (they pin the defect) | `6770acf` + dirty | F-1/F-2/F-3 old pins | `runs\20261031T080812920Z_c54a20_6770acf3` |
+| 2026-10-31 08:08 | FAIL, 1 failed — expected: the OLD F-1 pin after the repair (diagnostic detail) | `6770acf` + dirty | F-1 old pin alone, `--tb=long` | `runs\20261031T080853480Z_9e81ab_6770acf3` |
+| 2026-10-31 08:06 | **FAIL (RED, intended), 3 failed** | `6770acf` + dirty test file (markers removed), unrepaired engine | F-1/F-2/F-3 controls, `-rxX` | `runs\20261031T080613989Z_360fe6_6770acf3` |
 
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
+| `3803944` | AQR Auditor subagent, read only (model chosen by the agent definition; not known to this session) | pending | pending |
 
 ## Log (newest first)
+- 2026-10-31 writer: repair and verification done at `3803944`. F-1 computes the rank on the CENTRED training matrix
+  (`matrix_rank(train - train.mean(axis=0)) < min(train.shape)`). F-2 compares PPO's `sample_cov` with
+  `train.cov() * 252` (`rtol=1e-12, atol=1e-15`) and claims an amendment only when the matrix changed; a
+  rank-deficient but unchanged matrix now says so. F-3 uses `allclose(rtol=0, atol=1e-12)`. F-4/S3/S4/G8 reword the
+  module and function docstrings (P012 wording, nominal `sigma^2 = 1` vs the unimplemented fitted refinement,
+  one-sided band, historical figures). Version `mp-cleaning/5` because T-011 already owns `mp-cleaning/4`; the
+  version pin in `test_quant_covariance.py` moved with it. The old defect pins were replaced by pins of the repaired
+  behaviour; the three control assertions were untouched (markers only). Two interim FAIL runs (08:08) are the OLD
+  pins failing on the repaired engine, as designed, not regressions.
+- 2026-10-31 writer: RED stamp `20261031T080613989Z_360fe6_6770acf3`: the three controls failed on the unrepaired
+  engine after removing only their xfail markers.
 - 2026-10-31 writer: recovered the queue from task files; found T-011 already owns `mp-cleaning/4` and T-009's
   independent tests are only on `task/T-009`; opened this worktree from `c286a18` and imported the test file
   (blob `b174a48` = `task/T-009:tests/unit/test_quant_covariance_independent.py`).
 
 ## Next action
-Import the test file (done), remove the three repair xfail markers and record the RED stamp on the unrepaired engine.
+Separate read-only review of `3803944` (the final code commit), checking the specification -> test -> result chain,
+then record the verdict here. No integration or push.
