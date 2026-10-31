@@ -4,7 +4,9 @@ Status: DONE (2026-10-31): repair verified at the final code commit `3803944` an
 (bookkeeping `0be0e79`, `3e00526`). The repair changes wording, one flag's basis, one note condition, one test tolerance
 and the version string; it does not change the cleaning arithmetic. **Locally integrated** (owner-authorised
 2026-10-31) into `claude/egx-quant-lab-build-xrej1s` at `3e00526`, a fast-forward from `c286a18`; the post-integration
-acceptance selection passed on the integrated commit (`20261031T083423459Z_5f0cb2_3e00526e`, 137 passed). Not pushed.
+acceptance selection passed on the integrated commit (`20261031T083423459Z_5f0cb2_3e00526e`, 137 passed). The branch
+tip after this bookkeeping record is `1f36a75`, which differs from the tested `3e00526` only in this task file. Not
+pushed.
 Writer: Qoder Desktop / requested model unspecified (session default)
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-016   Branch: task/T-016   Base: `c286a18` (the integration commit
 current at start, which already contains T-011's `mp-cleaning/4` and T-021/T-022; T-009's independent tests are not on
@@ -110,7 +112,8 @@ belongs to T-011's out-of-sample cost change and stays in the history. Old store
   re-run on the integrated commit in the detached check worktree
   `C:\Users\mofah\Desktop\AQR-EGX-wt\T-016-check`: 137 passed, 1 warning, 0 changed paths, stamp
   `20261031T083423459Z_5f0cb2_3e00526e`. No push, no full suite. The `T-016` worktree is retained pending the owner's
-  agreement to remove it.
+  agreement to remove it. The integration tip after the bookkeeping record is `1f36a75`; only this task file differs
+  from the tested code identity `3e00526`.
 - 2026-10-31 reviewer (separate AQR Auditor subagent, read only): ACCEPT at `3803944`. Three Low findings: L-A one
   unrecorded diagnostic stamp (recorded here); L-B the F-2 amendment-detection boundary `(-1e-14, -1e-16)` is
   labelled unchanged (effect <= 1e-14, accepted, no code change after review); L-C the S3 test's old
