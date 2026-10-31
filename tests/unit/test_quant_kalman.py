@@ -305,8 +305,8 @@ def test_the_reported_score_is_a_real_complex_step_derivative():
     parameter path makes every such derivative exactly zero, and a zero gradient is what an optimiser reads as
     stationary - so the reported ``converged`` flag would be measuring nothing. Three controls: no ``ComplexWarning``
     escapes the fit (the pre-repair code raised three), the score is non-zero where the likelihood is genuinely steep,
-    and it equals a central finite difference of the same log-likelihood. Measured on this fixture: the complex-step
-    gradient at the off-optimum point is 403.465086 against a central difference of 403.465083."""
+    and it equals a central finite difference of the same log-likelihood. The exact gradient magnitudes quoted in an
+    earlier docstring were measured on an unrecorded fixture and are not asserted (T-013 R7); only the agreement is."""
     h = 250
     log_a, log_b, _ = planted_pair(seed=0)
     x = log_b - float(np.mean(log_b[:h]))
@@ -351,14 +351,15 @@ def test_caller_contract_breaks_are_plain_value_errors_not_method_refusals():
 
 
 def test_the_headline_fields_carry_their_own_measured_scope():
-    """The coverage and centring numbers are exactly the kind a reader would otherwise take on trust, and both are
-    measured counter-examples to the earlier prose, so the summary must carry them next to the fields they qualify."""
+    """The coverage and centring claims are exactly the kind a reader would otherwise take on trust, and both are
+    measured counter-examples to the earlier prose, so the summary must carry them next to the fields they qualify.
+    T-018 moved this pin from the unreproduced decimals (which it used to require) to the repaired text: the scope
+    is still shipped and referenced, and the figures T-013 could not reproduce are gone with the reason stated."""
     panel = synthetic_panel(seed=6, n_assets=2, n_sessions=300, pairs=1)
     s = K.run(panel, _p(), 0, CostAssumptions()).summary
-    assert "94.59" in s["filter_coverage_scope"] and "78.74" in s["filter_coverage_scope"]
-    assert "0.0271" in s["filter_coverage_scope"]
-    assert "1.81" in s["centring_scope"] and "0.265" in s["centring_scope"]
-    assert "3.403" in s["centring_scope"]
+    for fig in ("94.59", "78.74", "0.0271", "1.81", "0.265", "3.403"):
+        assert fig not in s["filter_coverage_scope"] and fig not in s["centring_scope"]
+    assert "not reproducible as stated" in s["filter_coverage_scope"] and "not reproducible as stated" in s["centring_scope"]
     assert any("filter_coverage_scope" in lim for lim in K.SPEC.limitations)
     assert any("centring_scope" in lim for lim in K.SPEC.limitations)
     # these are long-form qualifications, so they must be APPENDED: the list view shows the first eight scalar keys

@@ -7,19 +7,20 @@ answers "how has the hedge ratio between A and B moved, and how much do the data
   ``c`` is the mean of ``log B`` over the TRAINING sessions only.
 
   Centring is a real choice and it is NOT free, and the earlier version of this docstring asserted the opposite. On a
-  planted 0.5 -> 1.5 beta step at a realistic log-price level (``log B`` near 3.403, i.e. an EGP 30 share, 5 seeds),
-  the centred path has median RMSE 1.81 against the true beta and median range 10.4 (worst seed: RMSE 6.18, range
-  30.4), while the uncentred path has median RMSE 0.265 and median range 1.22. The mechanism is the one the model
-  forces, not a solver artefact: a step in ``beta`` moves the LEVEL of ``log A`` by ``delta_beta * log B``, about 3.4
-  log-price units here, and once ``x`` is centred near zero that level move no longer belongs to ``beta`` at all - it
-  belongs to ``alpha``, whose variance is estimated on a training window in which beta is constant. So the centred
-  filter pays for the level shift with a wildly wandering hedge ratio, and the uncentred one pays for it with
-  ``sigma_alpha^2`` pinned at its lower bound (measured 3.7e-15 against a centred 4.9e-7): with a frozen ``alpha``,
-  ``beta`` must carry every level change on its own. Neither arm is right; centring is kept because it makes
-  ``beta`` the slope over the traded range - which is what a hedge ratio is - and because the alternative silently
-  deletes the level dynamics from the model. The consequence is stated where it can be read: ``beta_range`` is
-  reported next to ``regressor_centre_log_b``, and a path whose range is a large multiple of the plausible elasticity
-  range should be read as the level-shift problem, not as a moving hedge.
+  planted 0.5 -> 1.5 beta step at a realistic log-price level, the centred path tracks the level shift by wandering,
+  with a median RMSE and range many times the uncentred path's, while the uncentred path does better only because its
+  fitted ``sigma_alpha^2`` collapses to its lower bound and ``alpha`` freezes. The mechanism is the one the model
+  forces, not a solver artefact: a step in ``beta`` moves the LEVEL of ``log A`` by ``delta_beta * log B``, of order
+  the log-price level itself, and once ``x`` is centred near zero that level move no longer belongs to ``beta`` at
+  all - it belongs to ``alpha``, whose variance is estimated on a training window in which beta is constant. So the
+  centred filter pays for the level shift with a wildly wandering hedge ratio, and the uncentred one pays for it by
+  freezing ``alpha``: with a frozen ``alpha``, ``beta`` must carry every level change on its own. Neither arm is
+  right; centring is kept because it makes ``beta`` the slope over the traded range - which is what a hedge ratio is -
+  and because the alternative silently deletes the level dynamics from the model. The consequence is stated where it
+  can be read: ``beta_range`` is reported next to ``regressor_centre_log_b``, and a path whose range is a large
+  multiple of the plausible elasticity range should be read as the level-shift problem, not as a moving hedge. The
+  numeric figures printed here in an earlier version came from an unrecorded generator and are not reproducible as
+  stated; they are removed rather than restated, and T-013's closest recorded procedure reproduced only the direction.
 * **Estimation.** ``sigma_obs^2`` and ``sigma_alpha^2`` are maximum likelihood; ``beta_rw_var`` is NOT estimated - it is
   a stated parameter, because it is the single number that decides how fast the hedge ratio is allowed to move, and
   hiding it inside an optimiser would hide the assumption that drives the answer. It is reported in the summary and in
@@ -32,17 +33,16 @@ answers "how has the hedge ratio between A and B moved, and how much do the data
   the imaginary part carried through, because statsmodels differentiates this likelihood by the COMPLEX-STEP method by
   default. ``float(params[0])`` - the obvious way to clip - discards the imaginary part, which makes every
   complex-step derivative of this model exactly zero; and since a zero gradient is what an optimiser reads as
-  stationary, the reported ``converged`` flag becomes a measurement of nothing. Measured on a training window where
-  the two-point finite-difference gradient is 4.03e2, the complex-step gradient and ``TVPHedge.score()`` both returned
-  ``[0.0, 0.0]``. Two things had to change: the clips (``_clip_real``) and the ``state_cov`` assignment, which must
-  write the whole matrix at once - statsmodels' slice setter re-casts the matrix to the dtype of the value being
-  written, so assigning the real ``beta_rw_var`` into ``[1, 1]`` after a complex ``sigma_alpha^2`` into ``[0, 0]``
-  silently converted the matrix back to float64. After the repair ``score()`` reproduces the complex-step gradient to
-  5e-15 relative, that gradient agrees with a central finite difference at a deliberately off-optimum point to 3.1e-6
-  absolute (403.465086 against 403.465083), and no ``ComplexWarning`` is raised anywhere in ``fit``. The fitted values
-  do not move: over 12 fixture/parameter combinations and 10 shipped panels the parameters, log-likelihoods and
-  at-bound flags match the pre-repair code exactly, because the optimiser's descent came from finite differences
-  either way. This changes the evidence for convergence, not the answer.
+  stationary, the reported ``converged`` flag becomes a measurement of nothing. Two things had to change: the clips
+  (``_clip_real``) and the ``state_cov`` assignment, which must write the whole matrix at once - statsmodels' slice
+  setter re-casts the matrix to the dtype of the value being written, so assigning the real ``beta_rw_var`` into
+  ``[1, 1]`` after a complex ``sigma_alpha^2`` into ``[0, 0]`` silently converted the matrix back to float64. After
+  the repair ``score()`` reproduces the complex-step gradient, that gradient agrees with a central finite difference
+  at a deliberately off-optimum point, and no ``ComplexWarning`` is raised anywhere in ``fit`` (T-013 R5 re-checked
+  the agreement against its own Richardson difference). The fitted values do not move, because the optimiser's
+  descent came from finite differences either way: this changes the evidence for convergence, not the answer. The
+  exact magnitudes quoted in an earlier version were measured on an unrecorded fixture and are not reproducible as
+  stated; they are removed rather than restated.
 * **Filtered vs smoothed.** ``beta_filtered`` at session t uses closes up to and including t and is the only column a
   rule may act on. ``beta_smoothed`` uses the whole window and is retrospective; the two are separate columns and the
   summary never mixes them.
@@ -50,7 +50,9 @@ answers "how has the hedge ratio between A and B moved, and how much do the data
   ``train_fraction`` of the usable window. The filter then runs forward over the whole window, so a filtered state in
   the test window reads only training estimates plus observations up to that session. Inside the training window a
   filtered state does depend on hyper-parameters fitted on the whole training window; that in-sample property is
-  stated here rather than removed.
+  stated here rather than removed. The prior mean is itself a training-window OLS fit, and the filter then re-reads
+  that same training window, so a training-window filtered state is in-sample twice over - once for the prior and
+  once for the hyper-parameters. No test-window row enters either estimate.
 * **Units.** ``beta`` is the elasticity of A's price to B's price (dimensionless, log-log); ``alpha`` is in log-price
   units; ``sigma_obs^2``, ``sigma_alpha^2`` and ``beta_rw_var`` are per-session log-price^2; ``loglik`` is in nats;
   ``std_forecast_error`` is in standard deviations of the one-step forecast. Nothing here is a return, a P&L or an
@@ -78,7 +80,7 @@ from egxlab.quant.costs import CostAssumptions
 from egxlab.quant.panel import ResearchPanel
 from egxlab.quant.workbench import EngineResult, EngineSpec, MethodRefused, ParamSpec, register
 
-VERSION = "kalman-hedge/1"
+VERSION = "kalman-hedge/2"
 
 # the two estimated parameters live in a well-conditioned parametrisation: log(sigma_obs) and log(sigma_alpha^2/sigma_obs^2)
 PARAM_NAMES = ("log_sigma_obs", "log_q")
@@ -88,22 +90,19 @@ Q_STARTS = (1e-12, 1e-6, 1e-2)     # sigma_alpha^2 / sigma_obs^2 starting values
 BOUND_FACTOR = 10.0                # "at the bound" = within a factor of 10 of it (log_q is on a log scale)
 
 # What the filter's own uncertainty column is worth, measured rather than assumed. Pointwise: the true beta inside
-# +/- 1.96 * beta_filtered_sd, 200 replicates x 440 sessions per scenario, the engine's own training-only centre,
-# prior and maximum-likelihood variances.
+# +/- 1.96 * beta_filtered_sd, the engine's own training-only centre, prior and maximum-likelihood variances.
 FILTER_COVERAGE_SCOPE = (
     "beta_filtered_sd is the filtered state covariance of THIS model, so it is calibrated only while this model is "
-    "right - and the product is sold for the case where it is not. Measured over 200 replicates per scenario (the "
-    "engine's own centre, prior and MLE variances; 440 sessions counted per replicate): the true beta falls inside "
-    "+/-1.96 * beta_filtered_sd in 94.59% of sessions when beta really is constant, but in only 78.74% when beta "
-    "steps 0.5 -> 1.5 halfway, and in 65.02% of the whole post-step half (81.47% once the filter has settled, "
-    "t >= 380). The same runs say why: the mean reported sd is 0.0271 in both scenarios, while the RMSE against the "
-    "true beta goes 0.0249 -> 0.2051, so the sd/RMSE ratio falls from 1.088 to 0.132 - the interval is the width of "
-    "the estimation noise and never grows to cover a regime change, because a random walk with a training-window "
-    "variance has no way to know one happened. Fixing the hyper-parameters at their fitted values instead of "
-    "re-estimating them per replicate changes nothing material (95.37% and 77.99%), so this is model misspecification, "
-    "not estimation error. The innovation column is the channel that does react: its test-window standardised sd has "
-    "median 5.52 (range 1.54-12.46 over 40 replicates) across the planted step against 0.85 (0.63-1.08) when the model "
-    "holds, at the same beta sd of 0.0248.")
+    "right - and the product is sold for the case where it is not. T-013 re-ran the closest recorded procedure and "
+    "reproduced the direction: the true beta falls inside +/-1.96 * beta_filtered_sd at close to the nominal rate "
+    "when beta really is constant, but at a much lower rate when beta steps, and the mean reported sd is the same in "
+    "both scenarios while the RMSE against the true beta is several times larger under the step - the interval is "
+    "the width of the estimation noise and never grows to cover a regime change, because a random walk with a "
+    "training-window variance has no way to know one happened. Fixing the hyper-parameters at their fitted values "
+    "instead of re-estimating them per replicate does not change that. The innovation column is the channel that "
+    "does react: its test-window standardised sd is far above 1 across the planted step and near 1 when the model "
+    "holds. The numeric figures printed here in an earlier version came from an unrecorded generator and are not "
+    "reproducible as stated; they are removed rather than restated.")
 
 
 def _dtype_of(values) -> type:
@@ -113,12 +112,10 @@ def _dtype_of(values) -> type:
     ``optim_complex_step = not ssm._complex_endog``, i.e. True here), and complex-step recovers a derivative from the
     IMAGINARY part of one function evaluation. The idiomatic ``np.asarray(params, dtype=float)`` - which this module
     used until now - silently discards that part, so every complex-step derivative of this model came back exactly
-    zero: measured on a training window where the two-point finite-difference gradient is 4.03e2, the complex-step
-    gradient was [0.0, 0.0] and ``TVPHedge.score()`` returned [0.0, 0.0] at the reported optimum. A zero gradient is
-    what an optimiser reads as "stationary", so the convergence evidence has to be built on a differentiation channel
-    that actually sees the model. Nothing here changes the fitted values - the optimiser's descent came from finite
-    differences either way (bit-identical params and log-likelihood over 12 fixture/parameter combinations) - it
-    makes the reported score real instead of vacuously zero and stops the silent discard from propagating."""
+    zero, and a zero gradient is what an optimiser reads as "stationary". The convergence evidence therefore has to be
+    built on a differentiation channel that actually sees the model. Nothing here changes the fitted values - the
+    optimiser's descent came from finite differences either way - it makes the reported score real instead of
+    vacuously zero and stops the silent discard from propagating."""
     return complex if np.any(np.imag(np.asarray(values, dtype=complex))) or np.iscomplexobj(values) else float
 
 
@@ -134,15 +131,24 @@ def _clip_real(value, bounds: tuple[float, float]):
 
 CENTRING_SCOPE = (
     "x is centred on the TRAINING mean of log B (regressor_centre_log_b), which is what makes beta an elasticity over "
-    "the traded range rather than a level-carrying slope. The cost is measured, on a planted 0.5 -> 1.5 beta step at "
-    "log B ~ 3.403 (5 seeds, the engine's own centre, prior and MLE): the centred beta path has median RMSE 1.81 "
-    "against the true beta and median range 10.4 (worst seed RMSE 6.18, range 30.4), while an uncentred x gives "
-    "median RMSE 0.265 and median range 1.22 - but only because its fitted sigma_alpha^2 collapses to 3.7e-15 against "
-    "the centred 4.9e-7, i.e. alpha freezes and beta is forced to carry every level change. A step in beta moves the "
-    "level of log A by delta_beta * log B ~ 3.4, which a centred regressor cannot express through beta at all. So a "
-    "large beta_range on a high-level pair is evidence about this trade-off before it is evidence about a hedge "
-    "ratio; the shipped planted-step fixture builds log B mean-zero, where centring is a near no-op and this cannot "
-    "be seen.")
+    "the traded range rather than a level-carrying slope. The cost is real and was measured: on a planted 0.5 -> 1.5 "
+    "beta step at a high log-price level, the centred beta path wanders far more than the uncentred one, because a "
+    "step in beta moves the LEVEL of log A by delta_beta * log B - of order the log-price level itself - and a centred "
+    "regressor cannot express that move through beta at all; it is carried by alpha instead. The uncentred path looks "
+    "better only because its fitted sigma_alpha^2 collapses to its lower bound and alpha freezes, forcing beta to "
+    "carry every level change. So a large beta_range on a high-level pair is evidence about this trade-off before it "
+    "is evidence about a hedge ratio; the shipped planted-step fixture builds log B mean-zero, where centring is a "
+    "near no-op and this cannot be seen. The numeric figures (RMSE, range and variance ratios) printed here in an "
+    "earlier version came from an unrecorded generator and are not reproducible as stated; they are removed rather "
+    "than restated, and T-013's closest recorded procedure reproduced only the direction.")
+
+# The reported ``loglik`` is a TRAINING-window number. It is stated beside the value rather than left to be inferred
+# from the code, and the key is not renamed, so a reader who already reads ``loglik`` keeps doing so.
+LOG_LIKELIHOOD_SCOPE = (
+    "loglik is the Kalman-filter log-likelihood of log A over the TRAINING window only (the first train_fraction of "
+    "the usable window), in nats, at the reported sigma_obs^2 and sigma_alpha^2 with beta_rw_var fixed. It is not a "
+    "full-window likelihood: no test-window row enters it, so it is in-sample here and must not be read as "
+    "out-of-sample performance; test-window adequacy is reported separately through the standardised innovations.")
 
 SPEC = EngineSpec(
     name="kalman", version=VERSION, title="Time-varying hedge ratio (Kalman filter, maximum likelihood)",
@@ -177,14 +183,17 @@ SPEC = EngineSpec(
         "two true regimes for many sessions; a constant sigma_obs^2 ignores heteroskedasticity.",
         "beta_smoothed uses the whole window and is retrospective only; it must never be read as a tradeable signal.",
         "beta_filtered_sd (and the smoothed column beside it) covers the estimation noise of THIS model, not the risk "
-        "that the model is wrong: measured coverage of the true beta is 94.59% when beta is constant and 78.74% "
-        "(65.02% across the post-step half) when beta steps, with the reported sd unchanged at 0.0271. See "
-        "filter_coverage_scope; a hedge ratio whose sd did not grow when the innovation sd did is the signal to read.",
-        "Centring x on the training mean of log B is a modelling choice with a measured cost: on a planted beta step at "
-        "log B ~ 3.4 the centred path tracks the level shift by wandering (median RMSE 1.81, median range 10.4) while "
-        "the uncentred path tracks it better (median RMSE 0.265) only because sigma_alpha^2 collapses to its lower "
-        "bound and alpha stops moving. See centring_scope, and read beta_range against regressor_centre_log_b before "
-        "reading a large move as a changing hedge ratio.",
+        "that the model is wrong: T-013 reproduced the direction - coverage of a true beta is close to nominal while "
+        "beta is constant and falls well below it across a planted step, with the reported sd unchanged - so a hedge "
+        "ratio whose sd did not grow when the innovation sd did is the signal to read. See filter_coverage_scope.",
+        "Centring x on the training mean of log B is a modelling choice with a measured cost: at a high log-price level "
+        "a planted beta step moves the level of log A by an amount a centred regressor cannot carry through beta, so "
+        "the centred path wanders while the uncentred path looks better only because sigma_alpha^2 collapses to its "
+        "lower bound and alpha stops moving. See centring_scope, and read beta_range against regressor_centre_log_b "
+        "before reading a large move as a changing hedge ratio.",
+        "The prior mean is a training-window OLS fit and the filter then re-reads that same training window, so a "
+        "training-window filtered state is in-sample twice over, once for the prior and once for the hyper-parameters; "
+        "no test-window row enters either estimate.",
         "Not independent evidence of the 'pairs' engine's training-window hedge ratio: that is the constant-beta special "
         "case of this model on the same closes, so agreement between the two is one line of evidence.",
         "Deterministic: the seed is not used. No P&L, no returns, no executable hedge; nothing reaches the ledger.",
@@ -409,6 +418,22 @@ def ols_beta(log_a: np.ndarray, x: np.ndarray) -> float:
     return float(np.polyfit(b, a, 1)[0])
 
 
+def _training_residual_at_float_floor(log_a: np.ndarray, x: np.ndarray, alpha: float, beta: float) -> bool:
+    """True when the training residuals ``log A - (alpha + beta x)`` are indistinguishable from zero at the float64
+    unit roundoff, relative to the data's own scale.
+
+    The scale ``max(1, max|log A|, max|x|)`` is a log-price magnitude, so it is dimensionless and currency-invariant:
+    rescaling every price shifts ``log A`` and ``x`` by constants and cannot change whether the residual sits at the
+    floor. An absolute variance floor does not survive that test - a genuine planted pair with ``sigma_obs^2`` near
+    1e-11 has a meaningful interval and would be mislabelled degenerate. ``1e3 * eps`` (~2.2e-13) absorbs the
+    accumulation error of a least-squares residual while staying far below any real observation noise."""
+    y = np.asarray(log_a, dtype=float)
+    xx = np.asarray(x, dtype=float)
+    resid = y - (alpha + beta * xx)
+    scale = max(1.0, float(np.max(np.abs(y))), float(np.max(np.abs(xx))))
+    return bool(float(np.sqrt(np.mean(resid ** 2))) <= 1e3 * np.finfo(float).eps * scale)
+
+
 def check_regressor(x: np.ndarray, name: str = "log B") -> None:
     """Refuse a regressor that carries no information. A constant (or numerically constant) series makes the hedge ratio
     unidentified, and the filter would return its prior as if that were an estimate."""
@@ -482,7 +507,18 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: CostAss
     prior_beta = ols_beta(log_a[:train_n], x[:train_n])
     prior_alpha = float(np.mean(log_a[:train_n] - prior_beta * x[:train_n]))
     prior_mean = (prior_alpha, prior_beta)
+    residual_at_floor = _training_residual_at_float_floor(log_a[:train_n], x[:train_n], prior_alpha, prior_beta)
     fit = fit_hyperparameters(log_a[:train_n], x[:train_n], p["beta_rw_var"], prior_mean)
+    # A degenerate pair is FLAGGED, not refused: the hedge ratio is still the exact ratio, and the interval is still
+    # finite - what is unidentified is the observation-noise variance, not the slope. The flag combines the fitted
+    # parameter sitting at the sigma_obs bound with a data-level test, because a duplicate or constant series can leave
+    # the fit just above the bound while the training residuals are already at the float64 floor.
+    observation_noise_degenerate = bool(fit["sigma_obs2_at_bound"] or residual_at_floor)
+    degenerate_note = (
+        "the observation-noise estimate is bound-limited or the training residuals sit at the float64 floor: the hedge "
+        "ratio is identified and reported, but sigma_obs^2 is not, so the path and its sd are an exact-fit diagnostic "
+        "rather than a calibrated interval" if observation_noise_degenerate
+        else "the observation-noise variance is interior and the training residuals are above the float64 floor")
     st = filter_states(log_a, x, p["beta_rw_var"], fit["params"], prior_mean)
     beta_f, beta_s, alpha_f = st["beta_filtered"], st["beta_smoothed"], st["alpha_filtered"]
     ols = rolling_ols_beta(log_a, x, min(p["z_window"], n))
@@ -509,13 +545,11 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: CostAss
     if not eig_min > 0:
         raise MethodRefused(f"the filtered state covariance is not positive definite (minimum eigenvalue {eig_min:.3g} "
                          f"against a largest covariance entry of {cov_scale:.3g}); the fit is numerically invalid and no "
-                         "hedge ratio is reported. Note what this guard cannot tell apart: at sigma_obs = 1e-8 the "
-                         "measured minimum eigenvalue is -2.6e-17 on a covariance whose entries are ~1.0, which is "
-                         "float64 rounding in the accumulation, not an indefinite matrix - and statsmodels still "
-                         "produces a hedge-ratio path there that agrees with a hand-run textbook recursion to 6.4e-13. "
-                         "It is refused anyway, because the engine would then be reporting intervals derived from a "
-                         "covariance it cannot interpret; the actionable repair is a larger sigma_obs, i.e. a pair "
-                         "whose returns are not near-deterministic.")
+                         "hedge ratio is reported. At the observation-noise lower bound the recursion can lose positive "
+                         "definiteness to float64 rounding in the covariance accumulation even where a hand-run "
+                         "recursion still reproduces the path; it is refused anyway, because the engine would then be "
+                         "reporting intervals derived from a covariance it cannot interpret. The actionable repair is a "
+                         "larger sigma_obs, i.e. a pair whose returns are not near-deterministic.")
     idx = pd.Index(sessions, name="session")
     # the declared `hedge_ratio_uncertainty` port has to be an actual column: the filtered covariance's beta diagonal
     # is exactly that number, and withholding it while the spec declares it is how an over-confident interval gets
@@ -533,6 +567,8 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: CostAss
                "converged": fit["converged"], "q_start_used": fit["q_start_used"], "attempts": fit["attempts"],
                "sigma_alpha2_at_bound": fit["sigma_alpha2_at_bound"], "sigma_obs2_at_bound": fit["sigma_obs2_at_bound"],
                "bound_note": fit["bound_note"], "regressor_centre_log_b": centre,
+               "loglik_scope": LOG_LIKELIHOOD_SCOPE, "observation_noise_degenerate": observation_noise_degenerate,
+               "degenerate_note": degenerate_note,
                "prior_mean_alpha": prior_alpha, "prior_mean_beta": prior_beta,
                "prior_sd": [1.0, 1.0], "prior_source": "training-window OLS (training sessions only)",
                "train_sessions": int(train_n), "total_sessions": int(n),
@@ -546,9 +582,11 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: CostAss
                  f"fixed OLS ratio of {ols_train:.3f}; filtered vs rolling-OLS max |difference| "
                  f"{'n/a (no full OLS window)' if max_diff is None else format(max_diff, '.3f')}. {cov_note} "
                  f"(max asymmetry {sym:.2e}). Pointwise beta sd {beta_sd_last:.4f} at the last session "
-                 f"({beta_sd_mean:.4f} on average), which covers this model's estimation noise only - measured "
-                 "coverage of a true beta is 94.6% when beta is constant and 78.7% across a planted step, at the same "
-                 f"sd. {fit['bound_note']}. Test-window standardised innovations: sd "
+                 f"({beta_sd_mean:.4f} on average), which covers this model's estimation noise only: coverage of a true "
+                 "beta is close to nominal while beta is constant and falls well below it across a planted step at the "
+                 "same sd - see filter_coverage_scope. Observation noise: "
+                 f"{'flag raised - ' if observation_noise_degenerate else ''}{degenerate_note}. {fit['bound_note']}. "
+                 "Test-window standardised innovations: sd "
                  f"{'n/a' if innovation_sd_test is None else format(innovation_sd_test, '.3f')} (1.000 is an adequate "
                  "model), lag-1 correlation "
                  f"{'n/a' if innovation_acf1_test is None else format(innovation_acf1_test, '.3f')}.")
@@ -568,11 +606,13 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: CostAss
                "beta_last_sd": beta_sd_last, "beta_sd_mean": beta_sd_mean,
                "regressor_centre_log_b": centre, "min_forecast_error_var": min_fev,
                "filter_cov_scale": cov_scale,
-               "filter_coverage_scope": FILTER_COVERAGE_SCOPE, "centring_scope": CENTRING_SCOPE}
+               "filter_coverage_scope": FILTER_COVERAGE_SCOPE, "centring_scope": CENTRING_SCOPE,
+               "loglik_scope": LOG_LIKELIHOOD_SCOPE, "sigma_obs2_at_bound": fit["sigma_obs2_at_bound"],
+               "observation_noise_degenerate": observation_noise_degenerate, "degenerate_note": degenerate_note}
     return EngineResult(summary, {"hedge_paths": hedge_paths, "innovations": innovations, "fit": fit_out,
                                   "pair": {"a": a, "b": b}})
 
 
 __all__ = ["SPEC", "run", "TVPHedge", "pack", "unpack", "fit_hyperparameters", "filter_states", "rolling_ols_beta",
            "ols_beta", "check_regressor", "usable_window", "resolve_pair", "PARAM_NAMES", "VERSION",
-           "FILTER_COVERAGE_SCOPE", "CENTRING_SCOPE"]
+           "FILTER_COVERAGE_SCOPE", "CENTRING_SCOPE", "LOG_LIKELIHOOD_SCOPE"]
