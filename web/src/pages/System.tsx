@@ -295,7 +295,7 @@ function CollectorRunCard({ run }: { run: CollectorRun }) {
           <div className="tiny">Finished: {run.finished_at ? ts(run.finished_at) : "not recorded"}</div>
         </div>
         {run.status === "COMPLETE" ? <Pill tone="good">All steps exited normally</Pill>
-          : run.status === "PARTIAL" ? <Pill tone="warn">Partial: some steps failed</Pill>
+          : run.status === "PARTIAL" ? <Pill tone="warn">Partial</Pill>
           : run.status === "FAILED" ? <Pill tone="bad">Failed: no step completed</Pill>
           : <Pill tone="neutral" icon="pause">Not recorded as finished</Pill>}
       </div>
@@ -305,7 +305,10 @@ function CollectorRunCard({ run }: { run: CollectorRun }) {
           That is all this says: no step ended with an error. Whether the data it collected is good enough to use is checked separately.
         </p>
       ) : null}
-      {run.status === "PARTIAL" || run.status === "FAILED" ? (
+      {/* A partial run does not always have a failed step: the collector reports a run whose every step exited 0 as
+          partial when the market build said its output was incomplete. Listing "steps that failed" with nothing under it
+          would contradict the sentence above, so the list appears only when there is something to list. */}
+      {(run.status === "PARTIAL" || run.status === "FAILED") && bad.length ? (
         <div>
           <p className="small" style={{ margin: 0, fontWeight: 600 }}>
             {run.status === "FAILED" ? "Steps that failed" : `Steps that failed (${bad.length} of ${run.steps.length})`}
