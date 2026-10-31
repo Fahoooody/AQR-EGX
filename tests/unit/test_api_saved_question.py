@@ -146,7 +146,7 @@ def test_a_wrong_session_token_is_refused(home, no_network):
 def test_a_non_json_body_is_refused(home, no_network):
     c, st = _client(home)
     before = _count(st)
-    r = c.post("/api/v1/actions/save-question", data="question=hello",
+    r = c.post("/api/v1/actions/save-question", content="question=hello",
                headers={"origin": ORIGIN, "x-egx-session": "tok-q", "content-type": "application/x-www-form-urlencoded"})
     assert r.status_code == 415 and r.json()["error"]["code"] == "content_type", r.text
     assert _count(st) == before
@@ -388,10 +388,15 @@ def test_save_question_is_a_write_action_on_its_own_route(home, no_network):
     assert "/api/v1/actions/save-question" in {getattr(r, "path", "") for r in app.routes}
 
 
-def test_the_session_advertises_the_actions_whose_buttons_it_offers(home, no_network):
-    """A read-only session is one whose list omits ``save-question``; the page hides the button from the list alone,
-    which the frontend test (Acceptance 5) proves. The application has no read-only mode yet, so this is the only
-    honest server-side half of that acceptance."""
+def test_the_session_advertises_save_question(home, no_network):
+    """Only that, and nothing more.
+
+    The acceptance clause "absent-button for a read-only session" is neither implemented nor tested here: the
+    application has no read-only session at all (``WRITE_ACTIONS`` is one constant list, returned verbatim at
+    ``api/app.py:186``) and no page reads ``write_actions``, so there is no state in which a button could be hidden.
+    The 403s this file does test are the Origin and session-token checks; they are not read-only permissions and are
+    not offered as evidence of any. The clause stands as proposed amendment A-1 in the task file, open until an
+    independent reviewer has assessed it."""
     c, _ = _client(home)
     actions = c.get("/api/v1/session").json()["data"]["write_actions"]
     assert actions == WRITE_ACTIONS and "save-question" in actions
@@ -446,6 +451,8 @@ def test_the_detail_of_a_saved_thread_returns_its_question_and_history(home, no_
     assert body["meta"]["context"] == "RESEARCH" and body["meta"]["demo"] is True
     d = body["data"]
     assert d["question"]["record_key"] == key and [h["record_key"] for h in d["history"]] == [key]
+    # The R-36 sentence is authored here and shipped in the row, so the page has no copy that could drift.
+    assert d["question"]["effect_note"] == QV.SAVED_SENTENCE
 
 
 # ------------------------------------------------------------- the served vocabularies cannot drift silently
@@ -475,4 +482,6 @@ def test_the_write_model_offers_nothing_the_record_refuses():
 def test_the_served_row_exposes_no_slot_for_another_register():
     for field in ("verified", "approved", "eligibility", "gate", "admission", "validation", "trade", "action"):
         assert not any(field in name.lower() for name in A.SavedQuestionRow.model_fields), field
-    assert SENTENCE in QV.SAVED_SENTENCE, "the page and the route quote one sentence, not two copies"
+    # This one line compares this test's copy with the route's constant. It says nothing about the page, which no
+    # Python test can reach: what the page prints is proved in web/src/savedQuestion.test.tsx.
+    assert SENTENCE in QV.SAVED_SENTENCE

@@ -98,6 +98,9 @@ class Questions:
                                   disposition_reason=rec.disposition_reason, origin=rec.origin.value,
                                   recorded_at=recorded_at, security_id=rec.security_id, security_label=label,
                                   join_status=status, join_note=note,
+                                  # The page prints this sentence rather than owning it: one author, so the words the
+                                  # owner reads about what the record does not do cannot drift from the route's.
+                                  effect_note=SAVED_SENTENCE,
                                   refs=[self._ref_row(s, r, rec, qh) for r in rec.refs])
 
     # --------------------------------------------------------------------------------------------- the reads

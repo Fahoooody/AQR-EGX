@@ -15,8 +15,6 @@ type Row = TSavedQuestionRow;
 type Disposition = Row["disposition"];
 type Kind = TSavedQuestionRefRow["ref_kind"];
 
-// The service's own sentence (api/question_view.py SAVED_SENTENCE), printed with every record.
-const EFFECT_SENTENCE = "Saved as your conclusion. It does not validate a strategy, change any gate, or authorise trading.";
 const JOIN: Record<NonNullable<Row["join_status"]>, { tone: Tone; label: string }> = {
   JOINED: { tone: "good", label: "Joined" }, AMBIGUOUS: { tone: "warn", label: "Ambiguous" },
   NOT_A_KEY: { tone: "neutral", label: "Not a key" },
@@ -104,7 +102,7 @@ function RecordView({ r, history }: { r: Row; history: Row[] }) {
         <Pill tone={DISPOSITION[r.disposition].tone}>{DISPOSITION[r.disposition].label}</Pill>
         {r.disposition_reason ? <span className="small">{r.disposition_reason}</span> : null}
       </div>
-      <Note tone="neutral" icon="check">{EFFECT_SENTENCE}</Note>
+      {r.effect_note ? <Note tone="neutral" icon="check">{r.effect_note}</Note> : null}
       <h3 style={{ margin: 0 }}>Revisions</h3>
       {/* A record key keeps its "@" and so stays text: only the thread id is ever an address. */}
       <ol aria-label="Revisions" className="points">

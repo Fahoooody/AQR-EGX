@@ -23,6 +23,8 @@ const ISIN = "EGS60182C010";
 const SENTENCE = "It does not validate a strategy, change any gate, or authorise trading.";
 const EFFECT = ("Nothing else changed: no report, gate, approval or order was touched and no number was computed. The "
   + "record is listed under Saved questions.");
+// What the route puts in ``effect_note`` for every row it serves (api/question_view.py SAVED_SENTENCE).
+const SERVED = `Saved as your conclusion. ${SENTENCE}`;
 
 const H = vi.hoisted(() => ({
   list: null as unknown, detail: null as unknown, result: null as unknown,
@@ -58,7 +60,7 @@ const row = (over: Record<string, unknown> = {}) => ({
   question: "Does the FX carry idea still hold after the devaluation?", as_of_session: "2026-01-05",
   conclusion: "Not on this lens: the session range is too short to say.", disposition: "OPEN", disposition_reason: "",
   origin: "DEMO", recorded_at: "2026-10-31T10:00:00+00:00",
-  security_id: null, security_label: null, join_status: null, join_note: "", refs: [], ...over,
+  security_id: null, security_label: null, join_status: null, join_note: "", effect_note: SERVED, refs: [], ...over,
 });
 
 const listEnvelope = (questions: unknown[], excluded_other_origin = 0) => ({
@@ -200,6 +202,15 @@ describe("the Saved questions section", () => {
     // @r1 is printed twice: as its own revision and as the key @r2 amends
     expect(screen.getAllByText(`${THREAD}@r1`)).toHaveLength(2);
     expect(screen.getAllByText(`${THREAD}@r2`)).toHaveLength(1);
+  });
+
+  it("prints the sentence the service sent and keeps no copy of its own", async () => {
+    // The page used to hold its own literal of the R-36 sentence, so route and page could drift apart unnoticed. Serving
+    // different words proves what is on screen comes from the payload: a page printing its own copy would fail here.
+    H.detail = detailEnvelope(row({ effect_note: "The service's words, and only the service's." }));
+    mount({ view: "research", q: THREAD });
+    expect(await screen.findByText("The service's words, and only the service's.")).toBeTruthy();
+    expect(screen.queryByText(/Saved as your conclusion\./)).toBeNull();
   });
 
   it("shows a record key as text and never as a link", async () => {

@@ -5,6 +5,9 @@ decisions*). The design packet that proposed it stopped at "ready for owner appr
 coding"; that approval has now been given, and this file is the live record from here on. Its provenance is
 `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\aqr_product_redesign_20261029\07_implementation\`, which holds the
 proposal, the focused review of it and the prototype screen; the packet is read-only to this task.
+**References marked "(packet)" or "(outside this repo)" are deliberately not links**: this file now lives under
+`docs\tasks\`, where those paths do not resolve, and a link that 404s is exactly the defect the plan review called H4.
+The packet root above is where each of them is found.
 
 **This file replaces `T-022-saved-question-slice.md`, which was mis-numbered.** Task id **T-023 checked unused at the
 current HEAD** — `docs\tasks\` at `fcef4ed` holds T-001…T-008, T-011, T-016, T-021 and T-022 (no T-009/T-010 file
@@ -273,10 +276,14 @@ record and no comparison id to invent.
 |---|---|---|---|
 | `/api/v1/questions` | GET | `Envelope[SavedQuestionList]` | latest revision per `thread_id`, newest first (the `heads()` pattern, `memory.py:226-234`); `svc.meta("RESEARCH", report, notes)` |
 | `/api/v1/questions/{thread_id}` | GET | `Envelope[SavedQuestionDetail]` | open `thread_id` (+ its revision history); `thread_id` matched against an explicit pattern before any SQL, as `ml_run_detail` does (`app.py:387`) |
-| `/api/v1/actions/save-question` | POST | `SavedQuestionIn` → `Envelope[ActionResult]` | `write(A.SavedQuestionIn, …)` (`app.py:135-167`): Origin allowlist `:137`, `x-egx-session` `:139-141`, JSON-only `:142`, `MAX_BODY = 128_000` `:51`, 422 with a plain message `:153-156`. `"save-question"` in `WRITE_ACTIONS` hides the button when the session may not write |
+| `/api/v1/actions/save-question` | POST | `SavedQuestionIn` → `Envelope[ActionResult]` | `write(A.SavedQuestionIn, …)` (`app.py:135-167`): Origin allowlist `:137`, `x-egx-session` `:139-141`, JSON-only `:142`, `MAX_BODY = 128_000` `:51`, 422 with a plain message `:153-156`. **Not** a claim about hiding anything: `WRITE_ACTIONS` is one constant list (`app.py:55`) returned verbatim (`:186`) and no page reads `write_actions`, so this route advertises `save-question` and refuses only a foreign Origin or a wrong token — see *Amendment A-1* |
 
 Success message: **"Saved as your conclusion. It does not validate a strategy, change any gate, or authorise
 trading."** Nothing is computed for these routes — no price, weight or metric is re-derived (R-19 stays unused here).
+That sentence is the **service's**, and since the review it is also served rather than echoed: `SavedQuestionRow`
+carries `effect_note`, filled from `question_view.SAVED_SENTENCE` in `_row()`, and the page prints it. The alternative —
+the page keeping its own copy, as it did at `581f662` — means the words that tell the owner what the record does **not**
+do can drift apart in two languages with no check able to see it, which is what Acceptance 3 exists to prevent.
 The lock message the app already prints (`uictions.py:24-25`) is reused **in shape, not word for word**: its final
 clause — "the same submission id makes the retry safe" — thanks a client token this record does not carry, so for
 `save-question` that clause states the derived `thread_id` rule instead. Copying the sentence verbatim would advertise
@@ -326,9 +333,14 @@ backable — the draft did not say so.
 
 - [x] **0. Measure the data before any UI claim.** In a test-home seeded from the existing demo fixtures, count:
   `security_versions` rows with non-null `isin`; how many `security_id`s in the newest stored `DailyReport` resolve
-  through it; how many collide. This packet records that number as **UNKNOWN** and makes no demo-coverage claim
-  anywhere. — proved by: observation, artifact `outputs\tasks\T-023\IDENTITY_COVERAGE.md` (a script in the task folder,
-  run against a temp store, output pasted).
+  through it; how many collide. **Measured 2026-10-31 11:09:54 UTC**, which replaces the **UNKNOWN** this packet
+  originally recorded: 12 `security_versions`, all 12 with a non-null `isin`, 8 distinct `security_id` (each with one),
+  8 distinct `isin`, **0 `isin` shared by more than one `security_id`**; the newest report
+  `rep_a3de0843b0f05e37bd68` (`as_of_session` 2025-08-18, origin `DEMO`) carries 8 distinct `security_id`, all 8 valid on
+  its own lens, and all 8 come back `JOINED` through `verified_join` (`AMBIGUOUS` 0, `NOT_A_KEY` 0). So a demo-coverage
+  claim is now made, and it is made only about the demo home. — proved by: stamped artifact
+  `outputs\tasks\T-023\IDENTITY_COVERAGE.md` from `runs\20261031T110954403Z_ecb6dc_baeb33f6` (`PASS`, exit 0, a script
+  in the task folder run against a temp store it deleted).
 - [x] **1. The filter refuses what the resolver would accept.** Six cases, each asserted on real `resolve()` output:
   (a) a ticker and a name input both return `NOT_A_KEY`, and a monkeypatched `rapidfuzz.process.extract` that raises
   proves the resolver is never entered for them; (b) a fixture whose alias scores ≥ 99 with a ≥ 5 margin — where
@@ -353,10 +365,15 @@ backable — the draft did not say so.
   -CommandLine "python -m pytest tests/unit/test_saved_question_contract.py -rfEsxX -p no:randomly"`
 - [x] **4. The routes behave like the app's other routes.** 403 on a foreign Origin and on a wrong session token; 415
   non-JSON; 413 above `MAX_BODY`; 422 with a plain message on an unknown field; `save-question` present in
-  `Session.write_actions` (`api\contracts.py:881`) and absent-button for a read-only session; the success message
+  `Session.write_actions` (`api\contracts.py:881`) ~~and absent-button for a read-only session~~; the success message
   contains the "does not validate a strategy … authorise trading" sentence; a malformed `thread_id` 404s before SQL;
   a `quant` ref with no quant home reads back `NOT_CHECKED`, not `NOT_FOUND`. — proved by: `-Task T-023
   -CommandLine "python -m pytest tests/unit/test_api_saved_question.py -rfEsxX -p no:randomly"`
+  **This box is ticked for every clause except one, and that one is not silently dropped**: the struck clause above is
+  quoted verbatim from the acceptance as written, and it describes behavior that was never implemented and is not
+  tested. It is carried as **Amendment A-1** below and **finding H-A remains OPEN** until the independent reviewer has
+  assessed the amendment. Nothing in this box or in A-1 rests on the two 403s: those are Origin and session-token
+  checks, and they are not read-only permissions.
 - [x] **5. The frontend compiles and the page shows the states.** A `Saved questions` section: the list, one open
   record (question · as-of · the security join printed with **its** vocabulary — `JOINED`/`AMBIGUOUS`/`NOT_A_KEY`, from
   `verified_join` — and each pointer printed with **its** vocabulary — `RESOLVED`/`NOT_FOUND`/`NOT_CHECKED`, from
@@ -389,12 +406,50 @@ backable — the draft did not say so.
 - [ ] **7. Separate review of the tested commit** by a reviewer who authored nothing in it, Blocking/High resolved
   before DONE. A worker may not mark this consequential task DONE alone (`docs\tasks\README.md:19`).
 
+## Amendment A-1, proposed and OPEN (the read-only-session clause of Acceptance 4)
+
+**Status: OPEN. Finding H-A stays open until an independent reviewer has assessed this amendment; the worker who wrote
+it is not the authority that accepts it.**
+
+The acceptance clause, quoted as written: *"…`save-question` present in `Session.write_actions`
+(`api\contracts.py:881`) and absent-button for a read-only session…"*. The second half was ticked at `87f1ab7` although
+neither the page nor any test implements it, and the test that comes closest said so in its own docstring while the
+acceptance box did not. That is a verification claim pointing at a proof that does not exist, and the independent review
+named it correctly as **H-A**.
+
+Why the clause is inapplicable to the application as it stands, measured at `87f1ab7`:
+
+- there is no read-only session to detect. `WRITE_ACTIONS` is one constant list (`api\app.py:55`) returned verbatim in
+  every session (`api\app.py:186`); no code path produces a shorter one, and no mode flag narrows it;
+- there is no consumer to feed. `write_actions` is declared in the browser schema (`web\src\schemas.ts:43`) and appears
+  nowhere in `web\src` outside test fixtures, so no page in the application hides or shows a control from it today;
+- the refusals that do exist are `403` on a foreign Origin and on a wrong session token (`api\app.py:139-142`). Those
+  checks are not read-only permissions and are not offered here as evidence of any.
+
+So implementing the clause would mean inventing a permission model — a state the server can never answer for, and one
+page reading a field no other page reads — which the owner's instruction to reuse existing facilities and not redesign
+the rest of the app rules out, and which the repository's own rule against machinery for scenarios that cannot happen
+rules out twice.
+
+**What is proposed instead**, as an amendment and not a quiet deletion:
+
+1. Acceptance 4 keeps the clause struck above, with this section attached, so the original wording stays readable and
+   its disposition is auditable;
+2. the capability the clause assumed, app-wide read-only sessions, is named here as **outside this slice** and is
+   **deferred to the owner** rather than retired: nothing existing is removed, because nothing existing was ever built;
+3. what the slice does prove about permissions is stated plainly: a foreign Origin and a wrong session token are refused
+   before the record is written, and `save-question` is advertised by the session.
+
+**Requested of the reviewer**: assess whether retiring this clause from the acceptance is sound rather than convenient,
+and whether a saved-question-specific gate would be right if the app ever grows read-only sessions. Until that
+assessment is recorded, H-A is open and this task cannot be marked DONE.
+
 ## Backend dependencies, named
 
 | # | dependency | status at `fcef4ed` | consequence |
 |---|---|---|---|
 | 1 | verified-only identity resolution | `resolve()` is text-first with fuzzy auto-resolve (`master.py:253,:303`); no `verified_only` parameter exists | ~10-line filter in `research\question.py`; `master.py` stays read-only |
-| 2 | `isin` on the served report security | absent from the report payload — `_brief()` builds `CardBrief(security_id,ticker,name_en,name_ar,…)` (`api\service.py:133-148`, `web\src\schemas.ts:59`) with no `isin`; the market side requires it and has no `security_id` (`schemas.ts:806`, `:823`) | the join is resolved at read time from `security_versions` (`ix_secv_isin`, `schema_001.sql:35`); if step 0 finds no coverage, every security pointer comes back `NOT_A_KEY` and the slice still ships — the page prints that, it does not upgrade it to a join |
+| 2 | `isin` on the served report security | absent from the report payload — `_brief()` builds `CardBrief(security_id,ticker,name_en,name_ar,…)` (`api\service.py:133-148`, `web\src\schemas.ts:59`) with no `isin`; the market side requires it and has no `security_id` (`schemas.ts:806`, `:823`) | the join is resolved at read time from `security_versions` (`ix_secv_isin`, `schema_001.sql:35`); if step 0 finds no coverage, every security pointer comes back `NOT_A_KEY` and the slice still ships — the page prints that, it does not upgrade it to a join. **Step 0 found coverage on the demo home** (8 of 8 keys `JOINED`, 0 collisions), so the branch is discharged there; it says nothing about a real home, which remains unmeasured |
 | 3 | a persisted comparison artefact | absent — `/quant/compare` derives (`api\quant_view.py:124-128`) | a comparison = 2–6 `quant` refs + the method note; a persisted comparison id is a separate later decision |
 | 4 | cross-store id checking | present but separate (`quant\experiments.py:3,:29,:75`) | `NOT_CHECKED` is required in the contract and on the page |
 | 5 | erasure of a saved record | impossible by design (`schema_001.sql:134-137`) | `ABANDONED` answers it; erasure needs an owner decision |
@@ -483,7 +538,7 @@ joined dossier view (R-20, until dep. 2 resolves), and per-revision deep links.
   Two clauses change the packet's framing: the file is now a live task (not a proposal), and the acceptance checks are
   now **run**, not merely stated. "Do not integrate or push" stands, so this task ends at `Status: REVIEW`.
 - 2026-10-30 (owner, chat) — the authority for this task, verbatim and in full at
-  [`../DECISIONS.md`](../DECISIONS.md) §2.0: "I choose D-25 option (b): retain the object-first navigation and add a
+  `DECISIONS.md` (packet) §2.0: "I choose D-25 option (b): retain the object-first navigation and add a
   lightweight, optional saved-question record linking evidence, experiments, comparisons and a written conclusion. For
   D-20, use an explicit identity mapping, reusing the existing identity system where suitable… Use verified
   identifiers; never silently join records through fuzzy names or tickers. Ambiguous mappings remain unresolved.
@@ -497,7 +552,7 @@ joined dossier view (R-20, until dep. 2 resolves), and per-revision deep links.
   resolver, migration, mandatory confirmation field or reference-kind enumeration. Keep legitimate provenance and
   identity safeguards… Produce one corrected, narrowly scoped implementation task with a current baseline, review
   dispositions and concrete acceptance checks. Stop before application changes. No integration or push."
-- Expanded into rulings in [`../DECISIONS.md`](../DECISIONS.md): **R-35** (verified identifiers only; security /
+- Expanded into rulings in `DECISIONS.md` (packet): **R-35** (verified identifiers only; security /
   listing / series stay distinct; ambiguity rendered, never resolved) and **R-36** (disposition is workflow; eligibility
   is a separate register; saving validates nothing).
 - Standing: no push without a decision for that push (D5); no integration without a separate decision.
@@ -510,8 +565,17 @@ This file. Every other change needs a stamp.
 
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
-| 2026-10-31 13:59:25 | **52/52 interaction checks over 11 steps** (harness ledger, not a verify.ps1 stamp — see the note under this table) | the bundle built at 13:57:52 from `581f662d` + dirty-digest `ad7f818b…` (2 changed paths), served on port 8801 over the test home stamped 13:58:26 | `node drive.mjs <out>` — headless Edge over CDP on `?ui=simple&view=research`: empty state, local refusal, a real save, the identical retry, a row click, the browser's Back, a cold reload of the deep link, a `record_key` in `q`, a five-pointer record whose join is ambiguous, the same page at 390 px, then the console and network for the whole session. 0 console errors or warnings, 0 failed API responses, 123 responses seen. | `outputs\tasks\T-023\render\run-20261031T135907Z\results.json` + 9 PNGs |
-| 2026-10-31 13:58:26 | **PASS** (exit 0) | `581f662d` + clean tree (0 changed paths) | `python -m egxlab.cli --mode demo demo --replay 3` — the throwaway home the live session above wrote into. It held **zero** saved questions when the session started, which is the precondition step 1's empty state needs; nothing outside this run dir was written. | `runs\20261031T135826796Z_df6a48_581f662d\stamp.json` |
+| 2026-10-31 14:50:15 | **PASS** (exit 0) | `87f1ab7d` + dirty-digest `3c289852…` (6 changed paths) | `python -m pytest tests/unit/test_api_saved_question.py tests/unit/test_saved_question_contract.py tests/unit/test_saved_question_identity.py tests/unit/test_saved_question_store.py -rfEsxX -p no:randomly` — **108 passed, 1 warning** in 10.49 s after the review repairs. The one warning is the repository's pre-existing `StarletteDeprecationWarning` at the `TestClient` import, not this slice's; the slice's own `httpx` `DeprecationWarning` is gone because `data=` became `content=`, the form the repo already uses at `tests/unit/test_api_app.py:94`. | `runs\20261031T145014299Z_d91605_87f1ab7d\stamp.json` |
+| 2026-10-31 14:50:04 | **PASS** (exit 0) | `87f1ab7d` + dirty-digest `3c289852…` (6 changed paths) | `npm --prefix web test -- src/savedQuestion.test.tsx` — **20 passed**: green again once the page prints the served `effect_note` instead of its own copy. | `runs\20261031T145003105Z_64716d_87f1ab7d\stamp.json` |
+| 2026-10-31 14:49:18 | **FAIL** (exit 1) — the required red that proves the new assertion bites | `87f1ab7d` + dirty-digest `7b0ff2bd…` (6 changed paths; only `SavedQuestions.tsx` differs from the row above) | same command line. The page's own literal was put back for this run alone, and the run failed on exactly one test: `the Saved questions section > prints the sentence the service sent and keeps no copy of its own`. A page holding its own copy is therefore falsified by the test, not merely disagreed with. | `runs\20261031T144916822Z_196b35_87f1ab7d\stamp.json` |
+| 2026-10-31 14:48:05 | **PASS** (exit 0) | `87f1ab7d` + dirty-digest `3c289852…` (6 changed paths) | `npm --prefix web test` — whole frontend suite, **354 passed** in 28 files (353 before, plus the served-sentence test). | `runs\20261031T144803810Z_8b8274_87f1ab7d\stamp.json` |
+| 2026-10-31 14:47:40 | **PASS** (exit 0) | `87f1ab7d` + dirty-digest `3c289852…` (6 changed paths) | `npm --prefix web run typecheck` — `tsc --noEmit` clean over the new `effect_note` field in `api\contracts.py`, `question_view.py`, `schemas.ts`, `SavedQuestions.tsx` and both test files. | `runs\20261031T144737648Z_c17b79_87f1ab7d\stamp.json` |
+| 2026-10-31 14:09:52 | **PASS** (exit 0) | `87f1ab7d` + dirty-digest `e3b0c442…` (**0** changed paths) | `python -m pytest tests -rfEsxX -p no:randomly` — the Acceptance 6 run, **Acceptance 6**: 3047 passed, 4 skipped, 29 deselected, 5 xfailed, 2 warnings, 1834.77 s (0:30:34). Diffed test by test against the retained base run `20261031T111353625Z_693c52_baeb33f6` (2948 identities): **108 added, 0 removed, 0 outcome changes on the shared 2948, 0 failures, 0 errors**; the skips and xfails are the same nine names in both runs. Counts, the per-module attribution of the 108 and the identity key used are in `FULL_SUITE_COMPARISON.md` (outside this repo, `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-023\`) with the raw listing at `runs\comparison-87f1ab7-vs-baeb33f6.txt`. The 2 warnings against the base run's 1 are disclosed there, and the slice's own one was repaired at 14:50:15 above. | `runs\20261031T140950562Z_b95137_87f1ab7d\stamp.json` |
+| 2026-10-31 14:09:00 | **PASS** (exit 0) | `87f1ab7d` + dirty-digest `e3b0c442…` (0 changed paths) | `npm --prefix web test` — the whole frontend suite re-run at HEAD after `bafb3d9` changed a page file: **353 passed**, 28 files, 33.78 s. This is the re-run the earlier 352-test stamp at `e2e9b6e6` could not stand in for. | `runs\20261031T140858789Z_c8a28c_87f1ab7d\stamp.json` |
+| 2026-10-31 13:59:25 | **52/52 interaction checks over 11 steps** (harness ledger, not a verify.ps1 stamp — see the note under this table) | the bundle built at 13:57:52 from `581f662d` + dirty-digest `ad7f818b…` (2 changed paths), served on port 8801 over the test home stamped 13:58:26 | `node drive.mjs <out>` — headless Edge over CDP on `?ui=simple&view=research`: empty state, local refusal, a real save, the identical retry, a row click, the browser's Back, a cold reload of the deep link, a `record_key` in `q`, a five-pointer record whose join is ambiguous, the same page at 390 px, then the console and network for the whole session. What the artifact persists is
+`consoleEntries: 0`, `failed: []`, `steps: 11` and `shots: 9`; a total response count was printed to the console during
+the run and **is not in `results.json`**, so no response total is claimed from this artifact. | `outputs\tasks\T-023\render\run-20261031T135907Z\results.json` + 9 PNGs |
+| 2026-10-31 13:58:26 | **PASS** (exit 0) | `581f662d` + dirty-digest `ad7f818b…` (2 changed paths: `web\src\pages\SavedQuestions.tsx` and `web\src\savedQuestion.test.tsx`, the copy fix awaiting its commit) | `python -m egxlab.cli --mode demo demo --replay 3` — the throwaway home the live session above wrote into. It held **zero** saved questions when the session started, which is the precondition step 1's empty state needs; nothing outside this run dir was written. *(This row previously read "clean tree (0 changed paths)", which the stamp contradicts; corrected against `stamp.json`, not against memory of the run.)* | `runs\20261031T135826796Z_df6a48_581f662d\stamp.json` |
 | 2026-10-31 13:57:52 | **PASS** (exit 0) | `581f662d` + dirty-digest `ad7f818b…` (2 changed paths) | `npm --prefix web run build` — the served bundle rebuilt with the copy fix, so the render run measured the fixed page. Two vite advisories printed and are disclosed rather than hidden: a chunk larger than 900 kB, and `INEFFECTIVE_DYNAMIC_IMPORT` on `src/pages/System.tsx` (statically imported by `terminal/panels/data.tsx` as well as dynamically by `App.tsx`). Both are pre-existing bundle-size notices, not build errors, and no gate failed. | `runs\20261031T135752033Z_bfda7b_581f662d\stamp.json` |
 | 2026-10-31 13:57:19 | **PASS** (exit 0) | `581f662d` + dirty-digest `ad7f818b…` | `npm --prefix web run typecheck` — `tsc --noEmit` clean over the fix and the new assertion. | `runs\20261031T135719303Z_927575_581f662d\stamp.json` |
 | 2026-10-31 13:56:58 | **PASS** (exit 0) | `581f662d` + dirty-digest `ad7f818b…` | `npm --prefix web test -- src/savedQuestion.test.tsx` — **19 passed** (the 18 already stamped green, plus the copy assertion the render run made necessary). | `runs\20261031T135658264Z_66994a_581f662d\stamp.json` |
@@ -543,7 +607,7 @@ This file. Every other change needs a stamp.
 | 2026-10-31 11:52:29 → 11:54:59 | **FAIL** (exit 1) — the required red step, then two intermediate reds from my own test helper | `baeb33f6` + dirty | same command line: first **37 failed** (`SavedQuestion`/`Ref` did not exist yet — the point), then 2 and 1 failed while the helper `thread_id()` learned to mirror the model's own coercion of an ISO date string and a bare origin value. Both were helper bugs; no assertion was weakened to reach green. | `runs\20261031T115229433Z_20f8b4_baeb33f6\`, `…\5fcfe8…\`, `…\e1aff2…\stamp.json` |
 | 2026-10-31 11:13:55→11:46:40 | **PASS** (exit 0) | `baeb33f6` + clean tree (0 changed paths, before and after identical) | `python -m pytest tests -rfEsxX -p no:randomly` — **full-suite baseline at the untouched base**: 2939 passed, 4 skipped, 29 deselected, 5 xfailed, 0 failures, 0 errors, 1961.50 s. `junit.xml` (2948 testcases) is retained here for the Acceptance 6 node-id diff. | `runs\20261031T111353625Z_693c52_baeb33f6\stamp.json` |
 | 2026-10-31 11:13:38→11:13:52 | **PASS** (exit 0) | `baeb33f6` + clean tree | `python -m pytest tests/unit/test_api_app.py tests/unit/test_identity_master.py tests/unit/test_store_marketdata.py tests/unit/test_library.py -rfEsxX -p no:randomly` — **four-suite baseline at the untouched base**: 52 passed, 0 failures. These are the suites the slice touches (API envelope/write lock, `master.resolve`, `Store.put/query`, `LibraryVersion`). | `runs\20261031T111336298Z_d42738_baeb33f6\stamp.json` |
-| 2026-10-31 11:09:56→11:09:59 | **PASS** (exit 0) | `baeb33f6` + clean tree | `python C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-023\measure_identity_coverage.py` — Acceptance step 0, the ISIN-coverage measurement in a test home rebuilt from the demo fixtures. Counts and consequences: [`IDENTITY_COVERAGE.md`](../../IDENTITY_COVERAGE.md). | `runs\20261031T110954403Z_ecb6dc_baeb33f6\stamp.json` |
+| 2026-10-31 11:09:56→11:09:59 | **PASS** (exit 0) | `baeb33f6` + clean tree | `python C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-023\measure_identity_coverage.py` — Acceptance step 0, the ISIN-coverage measurement in a test home rebuilt from the demo fixtures. Counts and consequences: `outputs\tasks\T-023\IDENTITY_COVERAGE.md` (outside this repo). | `runs\20261031T110954403Z_ecb6dc_baeb33f6\stamp.json` |
 
 **Which rows are stamps and which are not.** Every row whose *Stamp* column points at `runs\<id>\stamp.json` was produced
 by `scripts\verify.ps1` and carries the identity that script computed (HEAD + dirty-digest + changed-path count). The four
@@ -558,6 +622,10 @@ never opened for writing.
 
 | When | What was observed | By | Artifact |
 | --- | --- | --- | --- |
+| 2026-10-31 16:52 +0200 | **The R-36 sentence had two authors, and the fix was to give it one.** `SAVED_SENTENCE` lived in `api\question_view.py:25` *and* as a literal in `web\src\pages\SavedQuestions.tsx:19`; the test that asserted "the page and the route quote one sentence, not two copies" only compared the route's constant with the test's own copy, so the claim was never about the page. The independent review named it. Rather than re-word the claim, the row now carries the sentence: `SavedQuestionRow.effect_note`, filled from the route's constant in `_row()`, printed by the page, and the literal is gone. The frontend proof is deliberately adversarial: a record served with *different* words must show those words and must not show `Saved as your conclusion.` — so a page that kept its own copy fails, which is exactly what the red run at 14:49:18 shows. What is **not** claimed: no single test spans both layers. The API test proves the service authors the string, the frontend test proves the page prints what it was sent; read together they close the drift, and neither says what the other does. | Qoder Desktop (writer) + AQR Auditor | `runs\20261031T144916822Z_196b35_87f1ab7d` (FAIL, names the test) · `…T145003105Z_64716d…` (20 passed) · `…T145014299Z_d91605…` (108 passed) · `…T144737648Z_c17b79…` (typecheck) |
+| 2026-10-31 16:52 +0200 | **Keyboard order was probed, not tested, in the live run — disclosed here because the reviewer had to find the gap.** `drive.mjs` asserts clicks, addresses, served-vs-DOM parity and geometry; it contains no tab-order or focus-ring assertion, so the Acceptance 5 live evidence says nothing about keyboard travel through the section. The plan review had already conceded the same for the prototype (`REVIEW_T-023.md`: "Keyboard was probed, not audited"), and this task's earlier text carried that concession only for the prototype, which let the live run look broader than it is. It is not broader. Keyboard and focus-visible clearance in the served page remain **unmeasured**. | Qoder Desktop (writer) | `render\drive.mjs` (no focus or tab assertions) · `render\run-20261031T135907Z\results.json` |
+| 2026-10-31 16:52 +0200 | **A test identity changed after the full-suite comparison was written, and that is stated rather than smoothed over.** `test_the_session_advertises_the_actions_whose_buttons_it_offers` is now `test_the_session_advertises_save_question`: the old name asserted a button-gating behavior the application does not have, which is the same over-claim as H-A in a function name. `FULL_SUITE_COMPARISON.md` describes `87f1ab7d`, where the old name still ran and passed; the run at the repair commit shows the new name in its place. Nothing was renamed to make a diff look cleaner, and the comparison file was not quietly re-generated to hide it. | Qoder Desktop (writer) | `tests/unit/test_api_saved_question.py:391` · `runs\comparison-87f1ab7-vs-baeb33f6.txt` |
+| 2026-10-31 16:52 +0200 | **How a background run lied about finishing, and what proved it.** The full-suite command was launched as `powershell … -File scripts/verify.ps1 … > log 2>&1; echo "EXIT=$?"`, and the harness reported *completed, exit code 0* while the run was still going: the reported success was the trailing `echo`, not the check. The truth was three cheap facts — no `stamp.json` in the run dir, `verify.ps1` and its two pytest children alive since 16:09:52, and `basetemp` still being written. Waiting on the stamp file rather than on the shell is what made the second notification mean anything. **Any "completed" notice for a check whose stamp has not been written is not evidence that the check ran.** | Qoder Desktop (writer) | `runs\20261031T140950562Z_b95137_87f1ab7d\stamp.json` (written 14:40:32, `PASS`, exit 0) |
 | 2026-10-31 16:05 +0200 | **The section renders only in the simple shell — disclosed, and deferred to the owner rather than silently widened.** `App.tsx:72` picks the shell from the address: anything other than `ui=simple` returns `<Terminal>` (`App.tsx:139`), whose panels come from `terminal\registry.tsx`, and `terminal\panels\research.tsx` does not mount `ResearchPage`. So *Saved questions* exists at `?ui=simple&view=research` and nowhere in the terminal view, and every address the live run used carried `ui=simple` for that reason. The slice follows the split the codebase already documents in that panel's own header ("Approving a strategy stays on the simple Research page") instead of inventing a second surface for the same record. **A terminal panel for saved questions is not built here and is not retired either**: no owner decision asks the terminal to carry this record, and adding one would duplicate the two-vocabulary display and the address rule in a second shell. If the owner wants it, it is a follow-up task, not a gap in this one. | Qoder Desktop (writer) | `web\src\App.tsx:72`,`:139`,`:250` · `web\src\terminal\panels\research.tsx` · `render\drive.mjs` `PAGE` |
 | 2026-10-31 16:05 +0200 | **A copy defect only the rendered page shows: the pointer line printed "· pinned nothing pinned".** On a record whose pointer pinned nothing (free text, or a target absent from this home), the line read `… · pinned nothing pinned` — the fallback string carried the word the sentence around it already supplies. Found by *reading the screenshot* of the ambiguous-states record at 13:51:45, not by any assertion: no test covered that line's wording, and the badge assertions read the badge rather than the sentence. Fixed at `SavedQuestions.tsx:40` (the empty-digest fallback is now `nothing`), test-first — the red at 13:56:16 names the string, and the re-rendered page at 13:59:25 reads `· pinned nothing`. | Qoder Desktop (writer) | `render\run-20261031T135128Z\07-ambiguous-states-1440.png` (before) · `render\run-20261031T135907Z\07-ambiguous-states-1440.png` (after) · `savedQuestion.test.tsx` "says a pointer that pinned nothing pins nothing, without repeating the word" |
 | 2026-10-31 16:05 +0200 | **The expectation for each pointer badge comes from the service, not from a guess about the fixture.** The live run fetches `GET /api/v1/questions/<thread>` and, for each served row, asserts that exactly one printed line carries that `ref_id` and that the line carries that row's status label — so the run proves the page prints what the service answered rather than what the driver hoped. That is how `FXA` and the `quant` line were shown as `Not checked` (a ticker that never joined has no identity to look up; no quant home is configured) while the absent report prints `Not found`, and how a line carrying two status words would have been caught. | Qoder Desktop (writer) | `render\drive.mjs` step 9 · `render\run-20261031T135907Z\results.json` |
@@ -573,17 +641,18 @@ never opened for writing.
 | 2026-10-31 14:08 +0200 | **Acceptance 1(b) as written has no reachable fixture, and the refusal is stronger than claimed.** A fuzzy auto-resolve needs score ≥ 99, i.e. two strings equal bar ≤ 1 character in ~100. `verified_join`'s gate fixes the query at exactly 12 characters, and `fuzz.ratio` caps a 12-vs-12 comparison with one difference at 91.7 and a 12-vs-13 at 96.0. So **no input that passes the shape gate can ever reach the ≥ 99 auto-resolve branch** — the filter's `match == "isin"` clause is a second lock on a door the gate already shut. Proven three ways in the new suite instead of the one the file specified: a stubbed `process.extract` that returns 100 for every alias, where `resolve()` does come back `RESOLVED` on the fuzzy branch and `verified_join` still refuses it (the filter itself, isolated); a real 100-character name with one typo, which `resolve()` auto-resolves and the gate refuses before the resolver is entered; and the closest legal near-miss (12 characters, one difference), measured at < 99 and refused. Recorded because a reviewer checking the file's wording against the tests would otherwise find a case "missing" rather than superseded. | Qoder Desktop (writer) + `master.py:303` arithmetic | `runs\20261031T120816603Z_336304_184dc9f5\` |
 | 2026-10-31 13:55 +0200 | **A stated deviation, not a silent one.** Acceptance 3's last clause — "`security_id` refused when it is not the value `verified_join` would return" — cannot be proven in `test_saved_question_contract.py`: `SavedQuestion` is a pure model and `verified_join` needs a store, and the models the clause really guards (`SavedQuestionIn`) are born in step 4. It is proven in two places instead, each at the boundary that can actually be talked around: `save()` derives `security_id` **only** from `verified_join` and is tested to ignore any other value (`test_saved_question_store.py`), and the write model refuses the field outright — the caller cannot assert a join at all (`test_api_saved_question.py`). Refusing the field is the stronger form of "refused when it is not the value `verified_join` would return": there is no input, correct or otherwise, that reaches it. Recorded here because the owner's rule is that a reinterpretation is disclosed, and because a reviewer checking the clause against step 3's file alone would find it missing. | Qoder Desktop (writer) | this file + steps 2–4 |
 | 2026-10-31 | The reuse table and every cited line, re-opened at `c286a18`. `git diff --name-only dd84728 c286a18 -- src web` = **0 files**, so the draft's application citations survive; `verify.ps1` re-read for `-Task` (`:38`), `-Resources` (`:41`), `-ProtectedExternal` (`:48`), `-OutRoot` (`:49`), the branch rule (`:181`) and `REFUSED_ENVIRONMENT` (`:200`); `verify.ps1` does not read `docs/tasks/` at all, so the task file is a process convention, not a gate. | Product Design Lead | this file |
-| 2026-10-31 | **One focused independent review** of this contract and the saved-question screen, by the AQR Auditor agent, read-only, at base `c286a18`: **READY WITH FINDINGS**, 0 Blocking / 4 High / 4 Low / 1 Nit. Every finding dispositioned; two of the lead's own claims (the "`confirm` appears once" count and "`library_document` is unimplementable") proved false while writing the dispositions and are recorded rather than fixed quietly. | AQR Auditor + Product Design Lead | [`REVIEW_T-023.md`](REVIEW_T-023.md) |
+| 2026-10-31 | **One focused independent review** of this contract and the saved-question screen, by the AQR Auditor agent, read-only, at base `c286a18`: **READY WITH FINDINGS**, 0 Blocking / 4 High / 4 Low / 1 Nit. Every finding dispositioned; two of the lead's own claims (the "`confirm` appears once" count and "`library_document` is unimplementable") proved false while writing the dispositions and are recorded rather than fixed quietly. | AQR Auditor + Product Design Lead | `REVIEW_T-023.md` (packet) |
 | 2026-10-31 | The tip moved **again** while the review was being dispositioned: `3e00526` → `fcef4ed` (two T-016 bookkeeping commits, 10:39 and 10:40 +0200). `git diff --name-only 3e00526 fcef4ed` = `docs\tasks\T-016-covariance-labelling-repair.md` only; `-- src web` **empty**, so no cited line moved and the review's own line verifications carry over unchanged. | Product Design Lead | `git log --oneline 3e00526..fcef4ed` |
 | 2026-10-31 | T-023 is unused: `docs\tasks\` at HEAD holds T-001…T-008, T-011, T-021, T-022; every task file ever added on any ref is T-001…T-022; `git log --all --grep=T-023` empty; no `task/T-023` branch. | Product Design Lead | `git log --all --diff-filter=A --name-only -- docs/tasks/` |
-| 2026-10-30 (re-verified 2026-10-31) | The saved-question interaction as one rendered page (form, saved record with per-ref join status, unresolved and empty states): [`../03_prototype/saved-question/question.html`](../03_prototype/saved-question/question.html) — 5 datasets × 2 themes × 3 widths (48 runs) plus 8 state/control runs and a 5-run per-dataset heading recheck = **61 published runs**; see that folder's `RENDER.md` for the actual output and the defects rendering found. Re-published 31 October after the screen repairs below — `work/sq_final6` + `work/sq_state5` + `work/sq_asof4`, recorded in `RENDER.md` §9. | Product Design Lead | folder above |
-| 2026-10-31 11:37–11:39 +0200 | The screen repaired against this contract (five repairs, one of them removing a confirm control this file no longer specifies), then **re-rendered: 61 runs, 0 flagged, 0 console logs**, six PNGs read. Repairing the references field introduced a vertical clip at 390 px — the same defect class `RENDER.md` §5 item 7 records as fixed on 30 October — caught only by measurement and cured by re-breaking the content. Two of the packet's own checker expectations proved stale (a 5-row register count, and a mirror-parity check comparing a visibility-filtered count against an unfiltered one); both corrected in `work/sq_agg.cjs`, and the page's caption reworded to claim only what is now checked. | Product Design Lead | [`../03_prototype/saved-question/RENDER.md`](../03_prototype/saved-question/RENDER.md) §9 |
+| 2026-10-30 (re-verified 2026-10-31) | The saved-question interaction as one rendered page (form, saved record with per-ref join status, unresolved and empty states): `../03_prototype/saved-question/question.html` (packet) — 5 datasets × 2 themes × 3 widths (48 runs) plus 8 state/control runs and a 5-run per-dataset heading recheck = **61 published runs**; see that folder's `RENDER.md` for the actual output and the defects rendering found. Re-published 31 October after the screen repairs below — `work/sq_final6` + `work/sq_state5` + `work/sq_asof4`, recorded in `RENDER.md` §9. | Product Design Lead | folder above |
+| 2026-10-31 11:37–11:39 +0200 | The screen repaired against this contract (five repairs, one of them removing a confirm control this file no longer specifies), then **re-rendered: 61 runs, 0 flagged, 0 console logs**, six PNGs read. Repairing the references field introduced a vertical clip at 390 px — the same defect class `RENDER.md` §5 item 7 records as fixed on 30 October — caught only by measurement and cured by re-breaking the content. Two of the packet's own checker expectations proved stale (a 5-row register count, and a mirror-parity check comparing a visibility-filtered count against an unfiltered one); both corrected in `work/sq_agg.cjs`, and the page's caption reworded to claim only what is now checked. | Product Design Lead | `../03_prototype/saved-question/RENDER.md` (packet) §9 |
 
 ## Review
 
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
-| *no application commit* — this reviews a **proposal**, not code. Reviewed object: this file at the `c286a18` base plus [`../03_prototype/saved-question/question.html`](../03_prototype/saved-question/question.html) before repair. Reviewer: **AQR Auditor** (packet reviewer agent), read-only, 2026-10-31. | **READY WITH FINDINGS** · 0 Blocking · 4 High · 4 Low · 1 Nit · plus its own answers to (a) redundancy, (b) which safeguards are load-bearing, (c) screen-vs-contract both directions | **All 9 dispositioned** — H1–H4 repaired in the artefacts or closed by the record, L1–L4 and N1 corrected, (b) adopted. Verbatim report, per-finding proof, and the two claims of the lead's that the disposition work exposed as false: [`REVIEW_T-023.md`](REVIEW_T-023.md). Screen consequences in *Screen drift* above. |
+| `87f1ab7d` (HEAD; last code change `bafb3d9`) — the Acceptance 7 review of the **implementation**, not of the proposal. Reviewer: **AQR Auditor** (agent), read-only, 38 tool uses, 629 s, 2026-10-31 14:16 UTC; dispatched from Qoder Desktop with the session's default model, which is not selectable for a subagent here. **It ran no pytest, no npm, no `verify.ps1` and no app**, because a stamped full-suite run was in flight in this worktree and contention would have skewed it; every statement in its report is from reading files, read-only git and opening the render artifacts. | **READY WITH FINDINGS** · 0 Blocking · **1 High (H-A)** · 6 Low · and its own per-High closure table for the plan review's H1–H4 plus the five-kind enumeration, all judged **closed** in the built code, with the persistence, identity, three-vocabulary and API/URL sections judged sound and "no tautologies found except the harness's self-checks, honestly labeled" | **H-A OPEN** — see *Amendment A-1*: the acceptance clause was over-ticked, the reviewer's own reading of the source confirms nothing implements or tests it, and the disposition is a proposed amendment awaiting an independent assessment. The six Low findings are all accepted after being re-verified line by line (the dirty-state row, the un-persisted response total, the stale *UNKNOWN* at Acceptance 0, the packet-relative links, the duplicated sentence, the undisclosed keyboard gap); the sentence was repaired by making the service author it rather than by re-wording the claim, and each of the others is corrected above against its artifact. The worker's pre-check of the same conditions is recorded as *supporting* evidence only and was not treated as acceptance. |
+| *no application commit* — this reviews a **proposal**, not code. Reviewed object: this file at the `c286a18` base plus `../03_prototype/saved-question/question.html` (packet) before repair. Reviewer: **AQR Auditor** (packet reviewer agent), read-only, 2026-10-31. | **READY WITH FINDINGS** · 0 Blocking · 4 High · 4 Low · 1 Nit · plus its own answers to (a) redundancy, (b) which safeguards are load-bearing, (c) screen-vs-contract both directions | **All 9 dispositioned** — H1–H4 repaired in the artefacts or closed by the record, L1–L4 and N1 corrected, (b) adopted. Verbatim report, per-finding proof, and the two claims of the lead's that the disposition work exposed as false: `REVIEW_T-023.md` (packet). Screen consequences in *Screen drift* above. |
 
 ## Corrections to the superseded draft
 
@@ -619,6 +688,22 @@ never opened for writing.
     ingest observation).
 
 ## Log (newest first)
+
+- 2026-10-31 worker (Qoder Desktop): **Acceptance 6 run, Acceptance 7's first pass returned, and one of its findings is
+  about my own tick, not about the code.** The full suite at `87f1ab7` (clean tree, `PASS`, 30:34) adds 108 test
+  identities over the base and **removes or changes none**; the skips and xfails are the same nine names in both runs and
+  there are no failures or errors, all of it recorded test by test in `FULL_SUITE_COMPARISON.md`. The AQR Auditor then
+  read the branch without running anything, confirmed H1–H4 and the five-kind enumeration closed in the built code, and
+  raised **H-A**: Acceptance 4 was ticked for a clause — *"absent-button for a read-only session"* — that no code
+  implements and no test tests. It is right, and the correction is not to build a permission model the application does
+  not have: `WRITE_ACTIONS` is one constant list, nothing in `web\src` consumes `write_actions`, and the only refusals
+  are the Origin and token checks, which are not read-only permissions. The clause is kept, quoted verbatim, and carried
+  as **Amendment A-1** with **H-A OPEN** pending an independent assessment of that amendment. Five further reporting
+  defects it named were each re-verified against their artifact before being fixed here — the seed stamp that was
+  recorded clean but is not, a response total no artifact holds, an *UNKNOWN* that a measurement had already replaced,
+  links that do not resolve from `docs\tasks\`, and the keyboard gap. The duplicated R-36 sentence was repaired properly:
+  the service now sends `effect_note`, the page prints it, and the frontend test proves the page cannot be keeping its
+  own copy by serving it different words and watching it fail (14:49:18) before it passes (14:50:04).
 
 - 2026-10-31 worker (Qoder Desktop): **Acceptance 5 closed by operating the rendered page; one defect found there and
   fixed.** The served bundle (`581f662d` + the copy repair, built 13:57:52) was driven in headless Edge over CDP on port
@@ -656,18 +741,25 @@ Acceptance steps **0–5 are done, stamped and ticked above** (each test-first, 
 code existed, and 5 additionally proved by operating the rendered page), and both baselines are stamped at the untouched
 base `baeb33f6`, so the final full-suite comparison has a reference to diff against. The commit chain on `task/T-023` is
 `baeb33f` → `184dc9f` → `e492f5a` → `214a0a9` → `e2e9b6e` (API) → `581f662` (frontend) → `bafb3d9` (the copy repair the
-render found). Next, in order:
+render found) → `87f1ab7` (the rendered-page record), with the review repairs that follow it in the next commit.
+Acceptance 6 is **run** at `87f1ab7` (full suite `PASS`, 3047 passed / 4 skipped / 29 deselected / 5 xfailed; +108
+identities, 0 removed, 0 outcome changes — `FULL_SUITE_COMPARISON.md`), and Acceptance 7's first pass came back **READY
+WITH FINDINGS** with **H-A open**. Next, in order:
 
-1. **Acceptance 6** — `python -m pytest tests -rfEsxX -p no:randomly` once at the final commit, diffed by junit node-id
-   against the retained base run `runs\20261031T111353625Z_693c52_baeb33f6\junit.xml` (2948 testcases; 2939 passed, 4
-   skipped, 29 deselected, 5 xfailed), and `FULL_SUITE_COMPARISON.md` written from those two files. The frontend suite is
-   re-run whole at the same commit, because `bafb3d9` changed a page file after the 352-test run was stamped.
-2. **Acceptance 7** — a reviewer who authored nothing here inspects the final code-changing commit and confirms the four
-   High findings of [`REVIEW_T-023.md`](REVIEW_T-023.md) stayed closed; then stop at **REVIEW** with the tested commit,
-   the verdict, representative screenshots and an integration recommendation. No integration, no push (D5).
+1. **Focused re-review of the changed scope** — the six Low repairs, the `effect_note` contract field, and a verdict on
+   *Amendment A-1* specifically. **H-A does not close because the worker proposed the amendment;** it closes when the
+   reviewer has assessed it.
+2. **The full suite re-run at the repair commit**, compared the same way, because that commit changes application code
+   (`api\contracts.py`, `api\question_view.py`) and a prose comparison cannot stand in for it. If the re-review demands
+   further behavior changes, the affected checks run again and the suite runs at whatever commit ends up final — not
+   before.
+3. Then stop at **REVIEW** with the tested commit, the reviewer's verdict, representative screenshots and an integration
+   recommendation. No integration, no push (D5).
 
-One open question is being carried to that handoff rather than decided here: whether the terminal shell should also carry
-a *Saved questions* panel. It is not built in this slice and it is not retired — see *Observations*.
+Two questions are carried to that handoff rather than decided here: whether the terminal shell should also carry a
+*Saved questions* panel (not built, not retired — *Observations*), and whether the owner wants app-wide read-only
+sessions, which is the capability *Amendment A-1* removes from this task's acceptance and which nothing in this
+application provides today.
 
 The index and `schema_005_saved_question.sql` stay unwritten unless a later measured scan cost justifies them; the step-0
 count does not.
