@@ -11,7 +11,11 @@ and T-023 kept), no conflict; post-integration checks PASS on `731566b` in detac
 run of the new launcher (expected task result 2 while CIB_INDEX stays blocked, `INSTALL.md` §5). Not pushed.
 Writer: WorkBuddy / deepseek-v4.1-flash, since 2026-10-31 16:20 Cairo, through READY FOR INTEGRATION (last state
 committed at `00b6766`, clean tree); **integration, deployment and this record by Claude Code / claude-opus-5-5,
-owner-named deployer, 2026-10-31 19:31 Cairo** — no application or launcher code written by it. One active writer.
+owner-named deployer, 2026-10-31 19:31 Cairo** — no application or launcher code written by it; **post-deployment review
+record and documentation close-out by Qoder Desktop, owner-instructed in chat, 2026-10-31 20:38 Cairo — the host does
+not expose its model to that agent, so independence is claimed at client level only (a different client than WorkBuddy
+or Claude Code, model identity unknown, not asserted) — bookkeeping and delivery documents only, no code written by it.
+One active writer.
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-024   Branch: task/T-024   Base: 7e3ac45b96928505601987f61f273028aea52dd0
 Resources: test-home (the launcher is tested against stub children; the reader tests use synthetic records)
 Frontend checks: needed — `npm ci` run once in this worktree's `web\`, then `npm --prefix web run test` and
@@ -162,7 +166,8 @@ This file.
 | app `f625d6c` | independent agent context | NEEDS_FIX, 2 high, 2 medium, 4 low | repaired — round 6 |
 | app `37313ac` | independent agent context | ACCEPT_WITH_NOTES, 1 medium, 5 low, 2 nit | repaired in `d2bbf6a` |
 | app `d2bbf6a` **vs `37313ac`** | independent agent context | ACCEPT_WITH_NOTES, 3 low, 2 nit; **no earlier conclusion changed** | repaired in `821fe6c` |
-| app `821fe6c` | independent agent context | ACCEPT_WITH_NOTES, 3 comment/bookkeeping notes | repaired in `a4fb9da`, comment-only and **unreviewed** |
+| app `821fe6c` | independent agent context | ACCEPT_WITH_NOTES, 3 comment/bookkeeping notes | repaired in `a4fb9da`, comment-only and **unreviewed** (since reviewed — next row) |
+| deployed state — merge `731566b`, installed launcher `c7c3d262…`, `web\dist` `716572b7…`, delivery docs, and the `a4fb9da` diff | **Qoder Desktop / model not exposed by the host — different client (verified as a different product, not merely a different account or agent name); no model-diversity claim** | ACCEPT_WITH_NOTES: identities re-verified current; outcome table, RUNNING_OR_INTERRUPTED precedence, historical compatibility and card labels checked against the merged code and the installed file; notes — stale README/INSTALL status lines, backup folder without README, an overly broad CRLF/hash sentence, `task/T-024` now equals the integration head | notes 1-3 closed by the 20:38 documentation entry and the corrected delivery documents; note 4 recorded as benign; `a4fb9da` independently read and confirmed comment-only. Report: `outputs\tasks\T-024\QODER-POSTDEPLOY-REVIEW.md`; `REVIEW.md` kept unchanged |
 
 Same model family, so this does not meet `AGENTS.md`'s "different client or model" bar. Each round ran in a separate
 agent context with no access to the writer's reasoning; participation was real, and what it cannot claim is a different
@@ -171,15 +176,50 @@ owner's, and `a4fb9da` is comment-only and unreviewed.
 **At deployment (2026-10-31):** the owner authorised installing "the reviewed launcher candidate" with this disclosure in
 the record; the review bar above is unchanged by that. `a4fb9da` was read in full against `821fe6c` by the deployer and
 is two docstring edits — no executable line changed — so no further focused review was required by the owner's rule.
+**Post-deployment (2026-10-31 20:38 Cairo):** the AGENTS.md different-client requirement is met by the Qoder Desktop
+review of the deployed state recorded in the table above — a different client (disclosed as such; its model is not
+exposed by the host, so model diversity is not claimed, and diversity is not inferred from an account or agent name).
+It independently read the `a4fb9da` diff and confirmed it comment-only, closing the last unreviewed artefact on the
+branch. This closes the review-process gap; **operational closure is separate and still pending** — the first scheduled
+run under the new launcher has not been observed, and owner acceptance remains the owner's.
 
 ## Log (newest first)
+
+- 2026-10-31 20:38–20:45 Cairo documentation close-out and review record (owner-instructed in chat, local only, no
+  push; **Qoder Desktop** — host does not expose its model, so this claims client-level independence only, not model
+  diversity; no code written by it). **Review:** recorded the Qoder post-deployment review — **ACCEPT_WITH_NOTES** over
+  the deployed state, report saved at `outputs\tasks\T-024\QODER-POSTDEPLOY-REVIEW.md`; the original nine-round evidence
+  in `REVIEW.md` is preserved unchanged. It re-verified the deployed identities against current state (merge `731566b`,
+  bookkeeping `9a88796`, installed launcher `c7c3d262…` byte-identical to the tested candidate with only a `:$DATA`
+  stream, backup original `9e84f02e…`, blob identity of the merged code to the reviewed branch, `web\dist`
+  `716572b7…` referenced by `dist/index.html`, post-integration PASS stamps on `731566b`), checked the outcome table,
+  RUNNING_OR_INTERRUPTED precedence, historical-record compatibility and card labels against the merged code and the
+  installed launcher, and read the previously-unreviewed `a4fb9da` diff in full — two docstrings, no executable line.
+  **Documents corrected:** `outputs\tasks\T-024\README.md` and `INSTALL.md` status now say deployed, the procedure kept
+  as historical instructions, the pre-install `9e84f02e…` expected-value in §1 marked as the pre-install state distinct
+  from the currently installed `c7c3d262…`; the overly broad "four hashes are of the CRLF checkout" sentence is
+  corrected in the deployment entry above. The protected backup folder was **not touched** (its refused README stays
+  refused); its location and the rollback instructions are linked from the delivery index instead.
+  **No** code change, rebuild, test re-run, install, dry run, schedule change, worktree removal or push — this commit is
+  bookkeeping-only (task file), so no new stamp is required by AGENTS.md.
+  **Operational position at close-out (20:38 Cairo):** the first scheduled run under the new launcher had **not
+  happened** — task Ready, LastRun 2026-10-31 19:30:01 (pre-install, old launcher, LastTaskResult 1, next fire
+  2026-11-01 19:30), newest record `20261031T173003241Z` without an `outcome` field, no `data\launcher_errors\`. The
+  app-side reader was not exercised against the real collector because no `outcome`-bearing record exists yet; the
+  installed file has never executed in production. Software acceptance is separate from this pending operational
+  verification; the exact observation action is in Next action.
 
 - 2026-10-31 19:31–19:40 Cairo deployment (owner-authorised in chat, local only, no push; Claude Code /
   claude-opus-5-5). **Preconditions:** main checkout clean on `claude/egx-quant-lab-build-xrej1s` at `d7f7336`;
   `task/T-024` clean at `00b6766`; `a4fb9da` vs the round-9-reviewed `821fe6c` read in full — one docstring in
   `status.py` and one test docstring, **no behaviour change**, so no further review was needed; `3d9414c` and `00b6766`
   touch only this file. INSTALL.md's four file hashes are of the CRLF checkout and match the worktree files exactly
-  (two blobs differ only by line endings). **Step 1:** T-024's six paths disjoint from everything integrated since
+  (two blobs differ only by line endings). **[Corrected at the 2026-10-31 post-deployment review — measured
+  distinction: only the `status.py` and `System.tsx` hashes are the CRLF working bytes, identical in both checkouts;
+  the two test-file hashes are the task worktree's *LF* bytes — the main checkout's CRLF copies hash
+  `88365636…`/`E3CC8076…`, differing by line endings only. All four blobs are identical to the reviewed branch, so the
+  identity claim itself holds; the blanket "of the CRLF checkout" wording did not.
+  `outputs\tasks\T-024\QODER-POSTDEPLOY-REVIEW.md` note 3.]** **Step 1:** T-024's six paths disjoint from everything integrated since
   `7e3ac45` (`git merge-tree` clean) → `git merge --no-ff` = `731566b`, no conflict, so no resolution to review; T-024's
   paths byte-identical to the branch. Post-integration checks (rows above) all PASS. `web\dist` rebuilt with the existing
   dependencies. **Running app identified before restarting:** the only `egxlab … app` process was this session's own
@@ -215,11 +255,20 @@ is two docstring edits — no executable line changed — so no further focused 
 
 ## Next action
 
-**Observe the 2026-11-01 19:30 Cairo scheduled run** — the first under the new launcher: expected task result **2**,
-`run.json` `outcome.state = DEGRADED_OPTIONAL_SOURCE`, the documents step still failing in its own record, and the
-System card showing amber **Partial** with the optional-source sentence once the app is opened on the real home
-(`INSTALL.md` §5). Until then end-to-end behaviour is unobserved. Owner, separately: any push (D5); whether to remove the
-`T-024` and `T-024-check` worktrees; the four follow-ups in `INSTALL.md` §8.
+**Observe the first scheduled run under the new launcher — exact read-only action, for after 2026-11-01 19:30 Cairo
+(17:30 UTC) has completed** (task `Ready`, no `Run-Collection` process):
+1. `Get-ScheduledTask -TaskName EGX-Research-Collector-v1 | Get-ScheduledTaskInfo` — confirm `LastRunTime` is
+   2026-11-01 19:30 and record `LastTaskResult` as found.
+2. Read `…egx_collection_v1\data\runs\<newest stamp>\run.json`: `outcome.state`, `outcome.exit_code`, `finished_at_utc`,
+   `steps[].exit_code`; if no new run directory exists, check `data\launcher_errors\`.
+3. Cross-check the pipeline's own printed record and the snapshot's `egx_documents` component against the step records.
+4. Open the System page against the real home and read the card's pill and sentence for the new run.
+**Classify the evidence actually produced against the outcome table (`CONTRACT.md` §3, `INSTALL.md` §5) — do not treat
+any exit code as the expected one.** The documented expectation while CIB_INDEX stays blocked is result **2** /
+`DEGRADED_OPTIONAL_SOURCE` with the documents step still failing, but a different observed state is a finding to record
+and diagnose, not to force into the table. Until this observation is recorded in this file, end-to-end behaviour is
+unobserved and the task stays "deployed, operationally unverified". Owner, separately: any push (D5); whether to remove
+the `T-024` and `T-024-check` worktrees; the four follow-ups in `INSTALL.md` §8.
 
 **Rollback**, each half independent (`INSTALL.md` §6):
 - launcher — `Copy-Item C:\Users\mofah\Documents\ChatGPT\AQR\outputs\egx_collection_v1\backups\20261031T173825Z_pre_outcome_reporting\Run-Collection.ps1 C:\Users\mofah\Documents\ChatGPT\AQR\outputs\egx_collection_v1\Run-Collection.ps1 -Force`,
