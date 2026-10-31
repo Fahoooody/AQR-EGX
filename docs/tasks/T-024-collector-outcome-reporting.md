@@ -1,6 +1,7 @@
 # T-024 — Collector outcome reporting: distinguish healthy, degraded and critical runs
 
-Status: REVIEW — launcher candidate and application change prepared and tested, **not installed**, **not accepted**
+Status: **READY FOR INTEGRATION** — launcher candidate and application change reviewed, tested and rendered in a real
+browser; **not integrated, not installed, not pushed**. Two artefacts, one coordinated deployment (`INSTALL.md` §0).
 Writer: WorkBuddy / deepseek-v4.1-flash, since 2026-10-31 16:20 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-024   Branch: task/T-024   Base: 7e3ac45b96928505601987f61f273028aea52dd0
 Resources: test-home (the launcher is tested against stub children; the reader tests use synthetic records)
@@ -61,9 +62,16 @@ Application:
 Both:
 
 - [x] Every affected check re-run through `verify.ps1` — 158 python tests, 342 frontend tests, typecheck, matrix 33/33.
-- [x] A separate reviewer inspected the combined contract and the changed code — seven rounds, `REVIEW.md`; the last
-      returned ACCEPT_WITH_NOTES and its notes were applied afterwards in `d2bbf6a`, which is **not itself reviewed**.
-- [x] `INSTALL.md` carries the final identities and a rollback for each of the two artefacts.
+      After the last review fixes only the affected reader suite was re-run (30 passed); the full suites were not re-run
+      again, because the delta was comments plus three tests.
+- [x] A separate reviewer inspected the combined contract and the changed code — nine rounds, `REVIEW.md`. Round 7
+      reviewed `37313ac`; round 8 reviewed `d2bbf6a` as a delta and confirmed it changed no earlier conclusion; round 9
+      reviewed `821fe6c` and closed its four notes. `a4fb9da` is comment-only and **unreviewed**.
+- [x] The card was rendered in a real browser against synthetic records — healthy, PARTIAL with every step at zero,
+      failed, interrupted; pill, explanation, error reason and step list agree in all four. `BROWSER-CHECK.md`,
+      `evidence\browser\`.
+- [x] `INSTALL.md` carries the final identities, one coordinated deployment order with the temporary state between the
+      steps, and a separate rollback for each half.
 
 ## Owner decisions
 
@@ -94,6 +102,7 @@ This file.
 
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-10-31 17:06 | PASS (30 passed) | `task/T-024` `d86d136` + the review-8 fixes in the tree | `python -m pytest tests/unit/test_collector_runs_outcome.py` | `outputs\tasks\T-024\runs\20261031T170602842Z_a07f7e_d86d136f\stamp.json` |
 | 2026-10-31 16:22 | PASS (8 passed) — **post-integration** | merge of `task/T-024` into the integration head `6e31b2f`, merge commit `a49b38e` (throwaway worktree, since removed) | `npm --prefix web run test -- src/systemCollector.test.tsx` | `outputs\tasks\T-024\runs\20261031T162221332Z_c25e37_a49b38ed\stamp.json` |
 | 2026-10-31 16:21 | PASS (92 passed, 12 deselected) — **post-integration** | merge commit `a49b38e` | `python -m pytest tests/unit/test_collector_runs_outcome.py tests/unit/test_collector_outcome_contract.py tests/unit/test_api_app.py tests/unit/test_market_build.py` | `outputs\tasks\T-024\runs\20261031T162155428Z_379bff_a49b38ed\stamp.json` |
 | 2026-10-31 16:15 | PASS (342 tests) | `task/T-024` `37313ac`, worktree, frontend | `npm --prefix web run test` | `outputs\tasks\T-024\runs\20261031T161545392Z_b05ec5_37313ac6\stamp.json` |
@@ -114,6 +123,7 @@ This file.
 | 2026-10-31 17:12 Cairo | A run that dies before the documents step leaves `egx_documents = UNAVAILABLE` under both launchers — pre-existing | T-024 | `TEST-EVIDENCE.md` §5 |
 | 2026-10-31 17:45 Cairo | T-023 is IN_PROGRESS in its own worktree and has changed `contracts.py`, `schemas.ts`, `api.ts`, `app.py` and its own tests. The four paths this task changes are disjoint from all of them, so the branch can be integrated without touching another worker's files | T-024 | `git diff --name-only 7e3ac45 task/T-023` |
 | 2026-10-31 18:20 Cairo | The integration branch moved from `7e3ac45` to `6e31b2f` while this task ran (T-019 integrated, `quant/regression.py` and its tests only). The merge of `task/T-024` onto it is clean — 6 files, no conflict — and the post-integration checks pass on the merge commit `a49b38e` | T-024 | the two post-integration stamps above |
+| 2026-10-31 19:20 Cairo | The card was rendered by headless Chrome against four synthetic records: healthy → green "All steps exited normally"; PARTIAL with every step at 0 → amber "Partial" and the market sentence, **no** failed-step list; a failed step → amber "Partial", the step list and its exit code + stderr line; interrupted → neutral "Not recorded as finished" with the launcher's error and no liveness claim | T-024 | `BROWSER-CHECK.md`, `evidence\browser\system-page.png`/`.pdf`/`.txt`, `api-system.json` |
 
 ## Review
 
@@ -125,15 +135,24 @@ This file.
 | launcher `c7c3d262…` (final) | independent agent context | ACCEPT_WITH_NOTES, all documentation | repaired — round 4 |
 | app `ee31b0e` | independent agent context | NEEDS_FIX, 2 high, 4 medium, 4 low | repaired — round 5 |
 | app `f625d6c` | independent agent context | NEEDS_FIX, 2 high, 2 medium, 4 low | repaired — round 6 |
-| app `37313ac` | independent agent context | ACCEPT_WITH_NOTES, 1 medium, 5 low, 2 nit | repaired in `d2bbf6a`, **which is not itself reviewed** |
+| app `37313ac` | independent agent context | ACCEPT_WITH_NOTES, 1 medium, 5 low, 2 nit | repaired in `d2bbf6a` |
+| app `d2bbf6a` **vs `37313ac`** | independent agent context | ACCEPT_WITH_NOTES, 3 low, 2 nit; **no earlier conclusion changed** | repaired in `821fe6c` |
+| app `821fe6c` | independent agent context | ACCEPT_WITH_NOTES, 3 comment/bookkeeping notes | repaired in `a4fb9da`, comment-only and **unreviewed** |
 
-Same model family, so this does not meet `AGENTS.md`'s "different client or model" bar. The work is reviewed but **not
-accepted**; the owner is the accepting authority.
+Same model family, so this does not meet `AGENTS.md`'s "different client or model" bar. Each round ran in a separate
+agent context with no access to the writer's reasoning; participation was real, and what it cannot claim is a different
+client or model. The work is therefore **reviewed and ready for integration, not "accepted"** — acceptance is the
+owner's, and `a4fb9da` is comment-only and unreviewed.
 
 ## Log (newest first)
 
-- 2026-10-31 18:20 T-024 writer: scope extension closed — reader, card and 35 new tests green; documentation aligned to
-  `d2bbf6a`. Not installed, not pushed, not integrated.
+- 2026-10-31 19:40 T-024 writer: browser evidence recorded for all four card states; `INSTALL.md` rewritten as one
+  coordinated deployment (application first, launcher second) with the temporary state between the steps; task moved to
+  READY FOR INTEGRATION. Nothing integrated, installed, pushed or scheduled.
+- 2026-10-31 19:05 T-024 writer: round 9 notes applied (blank state is not a verdict, non-boolean `published`, a
+  CRITICAL all-failed test) and round 8's four notes closed with discriminating tests.
+- 2026-10-31 18:55 T-024 writer: round 8 reviewed `d2bbf6a` as a delta — no earlier conclusion changed.
+- 2026-10-31 18:20 T-024 writer: scope extension closed — reader, card and 35 new tests green; documentation aligned.
 - 2026-10-31 18:10 T-024 writer: round 7 notes applied (one error sentence, strict `published`, accurate docstrings),
   suites re-run.
 - 2026-10-31 17:55 T-024 writer: round 6 fixes — a crash keeps its reason, the card stops claiming liveness.
@@ -146,7 +165,8 @@ accepted**; the owner is the accepting authority.
 
 ## Next action
 
-Owner decides, in this order: (1) whether to install artefact A (the launcher) — `INSTALL.md` §2, hash gate
-`9e84f02e…` → `c7c3d262…`; (2) whether to integrate artefact B (the application) — `INSTALL.md` §3, branch `task/T-024`
-at `d2bbf6a`, then rebuild the frontend and restart. Either can be installed without the other. Before the next fire,
-confirm the launcher hash; after it, read `run.json`'s `outcome.state` and the card together.
+Owner deploys, in this order, from `INSTALL.md`: **step 1** — integrate `task/T-024` (head `a4fb9da`) into the branch the
+main checkout has checked out, `npm ci` + `npm run build` in `web\`, restart the application; **step 2** — check the
+installed launcher hash is still `9e84f02e…`, then replace it per §3 and confirm `c7c3d262…`. Between the steps nothing
+visible changes and the task still reports 1; after step 2 the next run should report 2 with the documents step still
+failing. Roll either half back independently per §6.
