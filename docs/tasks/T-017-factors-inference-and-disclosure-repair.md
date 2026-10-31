@@ -1,15 +1,16 @@
 # T-017 — Factors engine tie handling and inference disclosure repair (from T-010)
 
-Status: IN_PROGRESS (2026-10-31): owner approved the prepared scope with boundaries — F-1a and the listed disclosures
-only, F-1b deferred, the HAC estimator/bandwidth/reference/bounds and the F-2 assertion preserved. Work started from
-`1f36a75`; the reviewed T-010 independent tests are imported at blob `8d6a0ce`.
+Status: REVIEW (2026-10-31): repair implemented and tested at code commit `4bacd53` (base `1f36a75`); acceptance and
+caller selections PASS on the clean commit with exactly one xfail (the open F-2 criterion). Separate read-only review
+requested. No integration and no push.
 Writer: Qoder Desktop / requested model unspecified (session default)
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-017   Branch: task/T-017   Base: `1f36a75` (the integration commit when
 this scope was written; re-check at start)
 Resources: test-home
 Frontend checks: not needed (no API payload shape change; text and tied-cross-section values change)
-Tests: the T-010 independent test file is NOT on the integration branch; import it byte-identically from
-`task/T-010:tests/unit/test_quant_factors_independent.py` (record the blob at implementation start, as T-016 did).
+Tests: the T-010 independent test file is NOT on the integration branch; imported byte-identically from
+`task/T-010:tests/unit/test_quant_factors_independent.py` at blob `8d6a0ce` (1024 lines), then edited in `4bacd53`
+(F-1a pin and disclosure tests).
 
 ## Goal
 Repair the T-010 findings in `src/egxlab/quant/factors.py` (`factor-evaluation/2`) without changing the HAC estimator:
@@ -127,36 +128,62 @@ the text gains the calibration disclosure. No test pins the version string on th
 ## Acceptance (corrected: disclosure is not conformance)
 The earlier draft said "the F-2 strict xfail passes only if the remedy meets the declared bound" and "all T-010 tests
 pass". Under option (a) there is no remedy, so those lines are replaced by the following.
-- [ ] RED first for F-1a: the J6 xfail marker removed, the test fails on the unrepaired engine (stamp recorded).
-- [ ] After the repair, the F-1a test passes with its assertion unchanged; `long_short` is untouched (F-1b deferred).
-- [ ] The factors acceptance selection (`tests/unit/test_quant_factors_independent.py`,
+- [x] RED first for F-1a: the J6 xfail marker removed, the test fails on the unrepaired engine (stamp recorded;
+      `20261031T095148066Z_da4ff0_8872de2f`; the all-tied case separately at `20261031T095712753Z_7495db_8872de2f`).
+- [x] After the repair, the F-1a test passes with its assertion unchanged; `long_short` is untouched (F-1b deferred;
+      the diff touches only `evaluate`, text, `VERSION` and the `spread_mean` row guard).
+- [x] The factors acceptance selection (`tests/unit/test_quant_factors_independent.py`,
       `test_quant_factors_valuation.py`, `test_quant_momentum.py`, `test_api_quant.py`, `-rxX`) has **zero non-xfail
-      failures**, and the expected xfail set is exactly `test_J9_declared_criterion_...` (F-2). `xfailed` is **not**
-      `passed`: the calibration defect remains open and is not a conformance pass.
-- [ ] The xfail count is reported explicitly. An `xpassed` F-2, a removed F-2 marker, or a changed F-2 assertion is a
-      failure of this task.
-- [ ] The disclosure text is present and read by a test (J1, J2, J8, A12, F-2); the old misleading wording is absent.
-- [ ] A separate read-only review of the final code commit; version recorded; no full-suite run; no push.
+      failures** (clean `4bacd53`: 74 passed, 0 failed, 0 errored), and the expected xfail set is exactly
+      `test_J9_declared_criterion_...` (F-2). `xfailed` is **not** `passed`: the calibration defect remains open.
+- [x] The xfail count is reported explicitly (exactly 1, no XPASS) and the F-2 marker, assertion and bound are intact.
+- [x] The disclosure text is present and read by a test (J1, J2, J8, A12, F-2); the old misleading wording is absent.
+- [ ] A separate read-only review of the final code commit; version recorded; no full-suite run; no push. (Review of
+      `4bacd53` in progress; `factor-evaluation/3` recorded; no full suite run.)
 
 ## Checks (stamps only, newest first; under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-017\runs\`)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
-| — | none yet | — | — | not started |
+| 2026-10-31 10:14 | PASS, 50 passed | HEAD `4bacd53`, 0 changed paths | caller selection (4 files), `-rxX` | `runs\20261031T101413764Z_aa99ab_4bacd531` |
+| 2026-10-31 10:10 | **PASS, 75 tests: 74 passed, 1 xfailed, 0 failed, 0 errored; clean, final** | HEAD `4bacd53`, 0 changed paths | Acceptance selection (4 files), `-rxX` | `runs\20261031T101059433Z_0893d2_4bacd531` |
+| 2026-10-31 10:07 | PASS, 50 passed | `8872de2` + dirty (2 paths) | caller selection (4 files), `-rxX` | `runs\20261031T100724317Z_ea75ae_8872de2f` |
+| 2026-10-31 10:02 | PASS, 75 tests: 74 passed, 1 xfailed | `8872de2` + dirty (2 paths) | Acceptance selection, `-rxX` | `runs\20261031T100249286Z_d5fd77_8872de2f` |
+| 2026-10-31 09:59 | FAIL, 2 failed — **my own test-authoring errors** (a disclosure phrase split by a line wrap; `ic_summary` has 3 factor rows, not 34 sessions), not engine behaviour | `8872de2` + dirty | Acceptance selection, `-rxX` | `runs\20261031T095916927Z_9785b4_8872de2f` |
+| 2026-10-31 09:57 | FAIL (RED), 1 failed — expected: all-tied spread is 0.0, must be NaN | `8872de2` + dirty | `-k all_tied` | `runs\20261031T095712753Z_7495db_8872de2f` |
+| 2026-10-31 09:56 | FAIL (RED), 8 failed of 10 — expected: disclosures absent, J6 order-dependent, J1/J2 old wording | `8872de2` + dirty | `-k "T017 or J6 or J1 or J2"` | `runs\20261031T095650135Z_48f60a_8872de2f` |
+| 2026-10-31 09:51 | FAIL (RED), 1 failed of 3 — expected: J6 spread 0.04 vs −0.04, marker removed only | `8872de2` + dirty test file | `-k J6` | `runs\20261031T095148066Z_da4ff0_8872de2f` |
+| 2026-10-31 09:55 | no tests ran — a malformed command line (the `-k` expression was split by the wrapper); superseded by the 09:56 run | `8872de2` + dirty | `-k 'T017 or ...'` | `runs\20261031T095549521Z_015697_8872de2f` |
 
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
-| — | — | — | not started |
+| `4bacd53` | AQR Auditor subagent, read only, verdict requested | — | review in progress |
 
 ## Log (newest first)
+- 2026-10-31 writer: repair committed at `4bacd53` (two files). `evaluate` now uses `rank(method="average")` with
+  `bucket = ceil(r * q / m)` and computes the spread as bucket `q` minus bucket 1, NaN when either bucket is empty;
+  `_num` guards the `spread_mean` row value. Note: `ic_summary` is a float column, so pandas still stores NaN there —
+  the clause is a code-path convention, and the test asserts that no finite spread exists for an all-tied panel rather
+  than None-ness at the artifact boundary. Text: module docstring (J1, J2, spread/tie rule, F-2, J8, A12),
+  `SPEC.limitations` (liberal HAC + J8 sentence), `hac_mean` docstring (calibration, open). `VERSION` →
+  `factor-evaluation/3`. Unchanged: `long_short` (F-1b deferred), `hac_mean` arithmetic, `overlap_lag`, the
+  train/holdout split, Holm, the exposures OLS, family accounting and summary keys.
+- 2026-10-31 writer: clean acceptance on `4bacd53`: 75 tests, 74 passed, 1 xfailed
+  (`test_J9_declared_criterion_hac_rejection_within_twice_nominal_plus_two_mc_se`), 0 failed, 0 errored; no XPASS.
+  F-2 remains OPEN: its strict xfail, assertion and the 0.128 bound are unchanged, and the J9 pin still measures
+  0.3125 iid / 0.1458 HAC. Caller selection (research inference, study, registry order, ML workbench): 50 passed.
+- 2026-10-31 writer: RED captured on the unrepaired engine before any production edit — J6 with only its marker
+  removed (0.04 vs −0.04), then the disclosure tests and the all-tied case (spread 0.0, must be NaN). Two
+  test-authoring errors in my own new tests (a wrapped docstring phrase; an `ic_summary` row-count assumption) were
+  corrected before implementing; they are recorded in the Checks table as my errors, not engine failures.
 - 2026-10-31 start: owner approved the prepared scope with boundaries (F-1a and disclosures; F-1b deferred; HAC and F-2
   frozen). Imported `task/T-010:tests/unit/test_quant_factors_independent.py` byte-identically (blob `8d6a0ce`, 1024
-  lines). No engine code changed yet.
+  lines).
 - 2026-10-31 preparation (no code changed): owner chose D-d option (a); the scope above freezes the HAC estimator,
   kernel, bandwidth and bound; the tie conventions and disclosure text are stated before coding; the draft acceptance
   wording that implied every calibration failure must become a pass is corrected. Opened this worktree from `1f36a75`
   with the task file only.
 
 ## Next action
-Writer: remove only the J6 xfail marker (assertion unchanged) and capture the RED stamp on the unrepaired engine through
-`verify.ps1`; then implement F-1a and the disclosures. No push.
+Owner: await the separate review of `4bacd53`; then decide whether to integrate `task/T-017` into the integration
+branch (no push). F-2 stays open under D-d (a) and its xfail stays evidence, not a pass. F-1b remains deferred.
