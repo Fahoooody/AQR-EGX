@@ -14,6 +14,7 @@ import warnings
 from datetime import date
 
 import pytest
+from pydantic import ValidationError
 
 from egxlab import contracts as C
 from egxlab.config import load_settings
@@ -460,6 +461,22 @@ def _members(model, field):
     args = typing.get_args(model.model_fields[field].annotation)
     lit = next((a for a in args if typing.get_origin(a) is typing.Literal), None)
     return set(typing.get_args(lit)) if lit is not None else {a for a in args if a is not type(None)}
+
+
+def test_the_served_sentence_cannot_be_omitted_or_left_empty(home, no_network):
+    """The one sentence saying what this record does not do has no silent path.
+
+    Taking the row the route actually served and removing or blanking that one field isolates the constraint without
+    restating the payload: a row that cannot say it is refused at construction, so the page never has to print nothing
+    and never keeps a copy to fall back on.
+    """
+    c, _ = _client(home)
+    key = _key(_ask(c, question="Can the sentence go missing?").json()["data"]["message"])
+    row = c.get(f"/api/v1/questions/{key.split('@')[0]}").json()["data"]["question"]
+    for payload in ({k: v for k, v in row.items() if k != "effect_note"}, {**row, "effect_note": ""}):
+        with pytest.raises(ValidationError):
+            A.SavedQuestionRow.model_validate(payload)
+
 
 
 def test_the_served_join_and_pointer_vocabularies_are_the_service_tuples():

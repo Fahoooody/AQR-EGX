@@ -636,7 +636,8 @@ class SavedQuestionRow(Model):
     security_label: str | None = None
     join_status: Literal["JOINED", "AMBIGUOUS", "NOT_A_KEY"] | None = None
     join_note: str = ""
-    effect_note: str = ""                       # what the record does not do, in the service's own words
+    effect_note: str = Field(min_length=1)    # the service's own sentence on what the record does not do: no default and
+                                              # never empty, so a row that cannot say it fails rather than print nothing
     refs: list[SavedQuestionRefRow] = Field(default_factory=list)
 
 

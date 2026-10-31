@@ -213,6 +213,16 @@ describe("the Saved questions section", () => {
     expect(screen.queryByText(/Saved as your conclusion\./)).toBeNull();
   });
 
+  it("refuses a row whose sentence is missing rather than printing an empty note", () => {
+    // Serving the sentence is only single authorship if a row without it is loud. A missing field fails this schema, and
+    // api.ts turns a failed safeParse into a visible "unexpected shape (effect_note)" error naming the field
+    // (api.ts:30-33) instead of rendering a blank Note.
+    const stripped: Record<string, unknown> = { ...row() };
+    delete stripped.effect_note;
+    expect(() => SavedQuestionRow.parse(stripped)).toThrow();
+    expect(SavedQuestionRow.parse(row()).effect_note).toBe(SERVED);
+  });
+
   it("shows a record key as text and never as a link", async () => {
     H.detail = detailEnvelope(row(), [row(), row({ record_key: `${THREAD}@r2`, revision: 2, amends: `${THREAD}@r1` })]);
     mount({ view: "research", q: THREAD });

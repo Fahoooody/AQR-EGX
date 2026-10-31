@@ -363,7 +363,7 @@ export const SavedQuestionRow = z.object({
   security_id: z.string().nullable().default(null),      // set only by a verified join, never by the caller
   security_label: z.string().nullable().default(null),
   join_status: JoinStatus.nullable().default(null), join_note: z.string().default(""),
-  effect_note: z.string().default(""),             // the service's sentence about what the record does not do
+  effect_note: z.string(),                   // required: a row that cannot say what it does not do is a refused payload, not a blank
   refs: z.array(SavedQuestionRefRow).default([]),
 });
 

@@ -102,7 +102,7 @@ function RecordView({ r, history }: { r: Row; history: Row[] }) {
         <Pill tone={DISPOSITION[r.disposition].tone}>{DISPOSITION[r.disposition].label}</Pill>
         {r.disposition_reason ? <span className="small">{r.disposition_reason}</span> : null}
       </div>
-      {r.effect_note ? <Note tone="neutral" icon="check">{r.effect_note}</Note> : null}
+      <Note tone="neutral" icon="check">{r.effect_note}</Note>
       <h3 style={{ margin: 0 }}>Revisions</h3>
       {/* A record key keeps its "@" and so stays text: only the thread id is ever an address. */}
       <ol aria-label="Revisions" className="points">
