@@ -1,8 +1,17 @@
 # T-024 — Collector outcome reporting: distinguish healthy, degraded and critical runs
 
-Status: **READY FOR INTEGRATION** — launcher candidate and application change reviewed, tested and rendered in a real
-browser; **not integrated, not installed, not pushed**. Two artefacts, one coordinated deployment (`INSTALL.md` §0).
-Writer: WorkBuddy / deepseek-v4.1-flash, since 2026-10-31 16:20 Cairo
+Status: **DONE (2026-10-31) — deployed; first scheduled run under the new launcher NOT YET OBSERVED.** Every acceptance
+item below was already met at READY FOR INTEGRATION; the owner then authorised integration, rebuild and installation of
+the reviewed candidate (Owner decisions). **Step 1 (application):** merged `--no-ff` as `731566b` onto `d7f7336` (T-019
+and T-023 kept), no conflict; post-integration checks PASS on `731566b` in detached `AQR-EGX-wt\T-024-check`;
+`web\dist` rebuilt from it with the existing `node_modules`. **Step 2 (launcher):** installed 2026-10-31 17:38:25 UTC,
+`9e84f02e…1dd49` → `c7c3d262…57c966`, backup
+`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\egx_collection_v1\backups\20261031T173825Z_pre_outcome_reporting\`.
+**Pending observation, not an acceptance item:** the scheduled run of 2026-11-01 19:30 Cairo is the first end-to-end
+run of the new launcher (expected task result 2 while CIB_INDEX stays blocked, `INSTALL.md` §5). Not pushed.
+Writer: WorkBuddy / deepseek-v4.1-flash, since 2026-10-31 16:20 Cairo, through READY FOR INTEGRATION (last state
+committed at `00b6766`, clean tree); **integration, deployment and this record by Claude Code / claude-opus-5-5,
+owner-named deployer, 2026-10-31 19:31 Cairo** — no application or launcher code written by it. One active writer.
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-024   Branch: task/T-024   Base: 7e3ac45b96928505601987f61f273028aea52dd0
 Resources: test-home (the launcher is tested against stub children; the reader tests use synthetic records)
 Frontend checks: needed — `npm ci` run once in this worktree's `web\`, then `npm --prefix web run test` and
@@ -94,6 +103,12 @@ Both:
   avoid touching the frontend. Coordinate file ownership with T-023 before editing shared files. No unrelated redesign
   or installation."
 
+- 2026-10-31, chat, **deployment decision**: "Complete T-024's coordinated local deployment. This authorises
+  integration, rebuilding the app and installing the reviewed launcher candidate. Do not push or change the scheduled
+  task. … Do not launch a live collection merely to validate installation. Mark scheduled end-to-end behaviour as
+  awaiting the next normal run. … No unrelated fixes, dependency upgrades, production database edits, worktree cleanup
+  or push."
+
 ## Bookkeeping-only paths
 
 This file.
@@ -102,6 +117,13 @@ This file.
 
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-10-31 17:38 | **INSTALLED** — deployment record, not a stamp | installed launcher `9e84f02e681035bfbdfcb92a799abf4f306e7470c2b810c6746fef27cee1dd49` (= INSTALL.md's expected original) → backup hash identical → `c7c3d2624f2acbcc5fc6af373a135f73a2d26b0a035340a42251cdbbf857c966` (= tested candidate); collector idle (task Ready, 0 collector processes) | `Copy-Item` per `INSTALL.md` §3; afterwards a **parse-only** syntax check (`[Parser]::ParseFile`, 0 errors; the four parameters the task passes all declared), no `:Zone.Identifier` stream (RemoteSigned will not block it), and the task's action, arguments, working directory and trigger identical to the pre-change capture. `-DryRun` **not** run (the owner asked for a syntax check without executing the launcher) | backup folder `…\egx_collection_v1\backups\20261031T173825Z_pre_outcome_reporting\` (`Run-Collection.ps1`, `SHA256SUMS.txt`, `POST_CHANGE_SHA256SUMS.txt`) |
+| 2026-10-31 17:35 | **BUILT** — frontend, not a stamp | main checkout at `731566b`, `web/package.json` + lockfile unchanged since base, existing `node_modules` (no `npm ci`) | `npm --prefix web run build` → `assets/index-BqqAElb4.js` (sha256 `716572b784952f42…`), contains the T-024-only card sentence and T-023's *Saved questions*; served over HTTP with the same hash after restart (demo instance, port 8801) | — |
+| 2026-10-31 17:34 | PASS (363 tests, 29 files) — **post-integration, frontend** | HEAD `731566b` (integrated), detached, 0 changed paths; `npm ci` in `T-024-check\web` | `npm --prefix web run test` | `outputs\tasks\T-024\runs\20261031T173437548Z_b4a03e_731566bd\stamp.json` |
+| 2026-10-31 17:34 | PASS (typecheck) — **post-integration** | HEAD `731566b`, detached, 0 changed paths | `npm --prefix web run typecheck` | `outputs\tasks\T-024\runs\20261031T173423901Z_5314b5_731566bd\stamp.json` |
+| 2026-10-31 17:33 | PASS (175 passed, 1 warning) — **post-integration, T-023 + T-019 suites on the merged tree** | HEAD `731566b`, detached, 0 changed paths; **warning: external protected locations changed during the run** — the scheduled 19:30 Cairo collection was running and writes both | the four saved-question suites + the three regression suites, `-p no:randomly` | `outputs\tasks\T-024\runs\20261031T173334909Z_e329bd_731566bd\stamp.json` |
+| 2026-10-31 17:33 | PASS (161 passed, 13 deselected, 1 warning) — **post-integration, the recorded 158-test selection** (now 161 with round-9 tests) | HEAD `731566b`, detached, 0 changed paths | `python -m pytest tests/unit/test_api_app.py tests/unit/test_collection_adapter.py tests/unit/test_market_build.py tests/unit/test_market_outcome.py tests/unit/test_collector_runs_outcome.py tests/unit/test_collector_outcome_contract.py` | `outputs\tasks\T-024\runs\20261031T173308011Z_b7d9ed_731566bd\stamp.json` |
+| 2026-10-31 17:32 | PASS — import resolution, post-integration | HEAD `731566b`, detached, 0 changed paths | `python -c "import egxlab.api.status,egxlab.api.app,egxlab.research.question,egxlab.quant.regression;…"` → both printed paths inside `T-024-check\src` | `outputs\tasks\T-024\runs\20261031T173259960Z_8d347d_731566bd\stamp.json` |
 | 2026-10-31 17:27 | PASS (131 passed, 12 deselected) — **post-integration, current head** | merge of `task/T-024` into `d7f7336` (T-019 **and** T-023 integrated), merge commit `057b886`, throwaway worktree since removed | `python -m pytest tests/unit/test_collector_runs_outcome.py tests/unit/test_collector_outcome_contract.py tests/unit/test_api_app.py tests/unit/test_market_build.py tests/unit/test_api_saved_question.py` | `outputs\tasks\T-024\runs\20261031T172715744Z_7a17fe_057b886b\stamp.json` |
 | 2026-10-31 17:27 | PASS (29 tests) — **post-integration, current head** | merge commit `057b886` | `npm --prefix web run test -- src/systemCollector.test.tsx src/savedQuestion.test.tsx` | `outputs\tasks\T-024\runs\20261031T172740333Z_c46946_057b886b\stamp.json` |
 | 2026-10-31 17:25 | PASS (30 passed) | `task/T-024` `a4fb9da` | `python -m pytest tests/unit/test_collector_runs_outcome.py` | `outputs\tasks\T-024\runs\20261031T172527132Z_85d186_a4fb9dad\stamp.json` |
@@ -146,8 +168,33 @@ Same model family, so this does not meet `AGENTS.md`'s "different client or mode
 agent context with no access to the writer's reasoning; participation was real, and what it cannot claim is a different
 client or model. The work is therefore **reviewed and ready for integration, not "accepted"** — acceptance is the
 owner's, and `a4fb9da` is comment-only and unreviewed.
+**At deployment (2026-10-31):** the owner authorised installing "the reviewed launcher candidate" with this disclosure in
+the record; the review bar above is unchanged by that. `a4fb9da` was read in full against `821fe6c` by the deployer and
+is two docstring edits — no executable line changed — so no further focused review was required by the owner's rule.
 
 ## Log (newest first)
+
+- 2026-10-31 19:31–19:40 Cairo deployment (owner-authorised in chat, local only, no push; Claude Code /
+  claude-opus-5-5). **Preconditions:** main checkout clean on `claude/egx-quant-lab-build-xrej1s` at `d7f7336`;
+  `task/T-024` clean at `00b6766`; `a4fb9da` vs the round-9-reviewed `821fe6c` read in full — one docstring in
+  `status.py` and one test docstring, **no behaviour change**, so no further review was needed; `3d9414c` and `00b6766`
+  touch only this file. INSTALL.md's four file hashes are of the CRLF checkout and match the worktree files exactly
+  (two blobs differ only by line endings). **Step 1:** T-024's six paths disjoint from everything integrated since
+  `7e3ac45` (`git merge-tree` clean) → `git merge --no-ff` = `731566b`, no conflict, so no resolution to review; T-024's
+  paths byte-identical to the branch. Post-integration checks (rows above) all PASS. `web\dist` rebuilt with the existing
+  dependencies. **Running app identified before restarting:** the only `egxlab … app` process was this session's own
+  demo instance on 8801 (disposable home `demo-home-t023`, PIDs 23420/68784); no real-mode app was running, none was
+  started, and nothing else was stopped. That instance was restarted through `scripts\egx_app.cmd` and serves the new
+  bundle. The scheduled collection's own `market build` step (main checkout) imports no T-024 module, so the merge during
+  that run could not affect it. **Step 2:** the scheduled run was in progress at 19:32 (task Running since 19:30:01,
+  launcher PID 33288); waited read-only, without touching the schedule, until it ended at ~19:37 (task Ready, last
+  result 1 — the old launcher's expected result; next fire 2026-11-01 19:30). Two install attempts aborted in their
+  own pre-checks before any write (a `h` alias collision, then PowerShell's case-insensitive `$cand`/`$CAND`); the
+  installed hash and the absence of a backup folder were confirmed after each. Third attempt: hashes as in *Checks*,
+  installed 17:38:25 UTC. **Not done:** the backup-folder `README.md` that `INSTALL.md` §3 asks for was refused by this
+  repository's `protect_paths` hook (collector output is read only), and was not forced; its content is this entry and
+  the rollback below. No dry run, no live collection, no scheduled-task change, no push; `T-024` and `T-024-check`
+  worktrees retained.
 
 - 2026-10-31 19:40 T-024 writer: browser evidence recorded for all four card states; `INSTALL.md` rewritten as one
   coordinated deployment (application first, launcher second) with the temporary state between the steps; task moved to
@@ -168,7 +215,19 @@ owner's, and `a4fb9da` is comment-only and unreviewed.
 
 ## Next action
 
-Owner deploys, in this order, from `INSTALL.md`: **step 1** — integrate `task/T-024` (head `a4fb9da`) into the branch the
+**Observe the 2026-11-01 19:30 Cairo scheduled run** — the first under the new launcher: expected task result **2**,
+`run.json` `outcome.state = DEGRADED_OPTIONAL_SOURCE`, the documents step still failing in its own record, and the
+System card showing amber **Partial** with the optional-source sentence once the app is opened on the real home
+(`INSTALL.md` §5). Until then end-to-end behaviour is unobserved. Owner, separately: any push (D5); whether to remove the
+`T-024` and `T-024-check` worktrees; the four follow-ups in `INSTALL.md` §8.
+
+**Rollback**, each half independent (`INSTALL.md` §6):
+- launcher — `Copy-Item C:\Users\mofah\Documents\ChatGPT\AQR\outputs\egx_collection_v1\backups\20261031T173825Z_pre_outcome_reporting\Run-Collection.ps1 C:\Users\mofah\Documents\ChatGPT\AQR\outputs\egx_collection_v1\Run-Collection.ps1 -Force`,
+  then expect `9e84f02e681035bfbdfcb92a799abf4f306e7470c2b810c6746fef27cee1dd49`; do it while the task is not Running;
+- application — revert the merge `731566b` on the integration branch (`git revert -m 1 731566b`, a new commit), rebuild
+  `web\dist`, restart the app.
+
+The deployment order as prepared, kept as written: **step 1** — integrate `task/T-024` (head `a4fb9da`) into the branch the
 main checkout has checked out, `npm ci` + `npm run build` in `web\`, restart the application; **step 2** — check the
 installed launcher hash is still `9e84f02e…`, then replace it per §3 and confirm `c7c3d262…`. Between the steps nothing
 visible changes and the task still reports 1; after step 2 the next run should report 2 with the documents step still
