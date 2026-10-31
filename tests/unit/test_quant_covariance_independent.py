@@ -582,7 +582,7 @@ def test_F2_pin_note_reports_the_unchanged_sample_covariance():
     panel = _rank_panels()["duplicate"]
     res = CV.run(panel, _p(), 0, CostAssumptions())
     assert "AFTER that amendment" not in res.summary["covariance_raw_note"]
-    assert "passed untouched" in res.summary["covariance_raw_note"]
+    assert "returned the sample covariance unchanged" in res.summary["covariance_raw_note"]
     own = _own_cov(_own_train(panel))
     assert np.abs(res.artifacts["covariance_raw"].to_numpy() - own).max() <= 1e-15
 

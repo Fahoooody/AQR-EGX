@@ -405,9 +405,9 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: CostAss
         raw_note = ("PyPortfolioOpt's sample_cov amended the eigenvalues it found non-positive: covariance_raw is "
                     "PPO's sample covariance AFTER that amendment, not an untouched covariance of the data")
     elif rank_deficient:
-        raw_note = ("the centred training matrix is rank-deficient, but PyPortfolioOpt's PSD check passed untouched: "
-                    "covariance_raw is the plain sample covariance of exactly these rows (the cleaner's band average "
-                    "is what regularises the zero eigenvalues)")
+        raw_note = ("the centred training matrix is rank-deficient, but PyPortfolioOpt returned the sample covariance "
+                    "unchanged, so covariance_raw is the plain sample covariance of exactly these rows (the cleaner's "
+                    "band average is what regularises the zero eigenvalues)")
     else:
         raw_note = ("the training rows have full column rank, so PyPortfolioOpt's PSD check passes untouched and "
                     "covariance_raw is the sample covariance of exactly these rows")
