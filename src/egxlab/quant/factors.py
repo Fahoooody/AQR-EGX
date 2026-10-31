@@ -2,30 +2,44 @@
 
 Factors are computed for each session from closes (and volume) known at that session's close only:
 
-* ``momentum``: log return over ``lookback`` sessions ending ``skip`` sessions ago;
+* ``momentum``: the sum of the last ``lookback - skip`` daily log returns, i.e. the price ratio from
+  ``t - lookback`` to ``t - skip`` (the Jegadeesh–Titman 12-1 form); a gap or a withheld return inside that span makes
+  the value missing and it is never bridged;
 * ``reversal``: minus the log return over the last ``reversal_window`` sessions;
-* ``low_volatility``: minus the standard deviation of the last ``vol_window`` usable daily returns;
-* ``liquidity``: log of the median close x volume over ``vol_window`` sessions (NULL volume stays missing).
+* ``low_volatility``: minus the standard deviation (ddof=1) of the usable daily returns inside the last ``vol_window`` sessions
+  — withheld or missing returns inside that fixed window are skipped, so the sample can be shorter than ``vol_window``
+  (down to ``max(5, vol_window // 2)``), rather than reaching back for ``vol_window`` usable returns;
+* ``liquidity``: log of the median close x volume over the same fixed ``vol_window`` sessions (NULL volume stays
+  missing).
 
 Evaluation at every ``rebalance``-th session: Spearman rank IC against the forward return over each horizon in
 ``horizons`` (compounded from usable one-session returns only; a forward window with a gap or mask is excluded), the
-top-minus-bottom quantile spread, IC mean, t-statistic, hit rate and factor rank correlations.
+top-minus-bottom quantile spread, IC mean, t-statistic, hit rate and factor rank correlations. Quantile buckets use
+average (mid) ranks, so tied factor values are assigned as a function of the values, not of the column order; the
+spread is the mean forward return of bucket ``q`` minus that of bucket 1, and it is missing when either bucket is empty
+(for example when every name ties).
 
 **Inference.** IC series sampled every ``rebalance`` sessions overlap whenever ``h > rebalance``, which inflates an iid
 t-statistic. Both are reported: the iid t (``ic_t``) and a Newey–West (Bartlett-kernel) HAC t (``ic_t_hac``) with lag
 ``ceil(h / rebalance) - 1`` — zero, i.e. no overlap correction, when the horizons do not overlap. p-values refer to a
 zero mean IC and are **not** probabilities of profit. The factor x horizon family is declared: every combination
 evaluated appears in ``ic_summary`` (a combination with too few points is kept with that fact, not dropped), and
-Holm-adjusted p-values over the whole family are reported on the training window.
+Holm-adjusted p-values over the whole family are reported on the training window. The HAC t remains **liberal** for
+persistent factors at the default settings (pure noise, 240 replicates, h = 20, rebalance = 5: it rejects a true
+zero-mean IC 14.58 % of the time at the 5 % level against the declared 12.8 % bound; iid 31.25 %), so HAC p-values are
+**anti-conservative** and are an open statistical-calibration defect, not calibrated evidence.
 
 **Training and holdout.** The factor/horizon is chosen on the first ``train_fraction`` of sessions only; forward
 windows are truncated at the split so a training IC never reads a price from the holdout. The holdout IC for that one
 chosen combination is reported beside it and marked as already used: re-running this engine on the same panel reuses
-the holdout, so it is one-shot evidence.
+the holdout, so it is one-shot evidence. The summary's ``strongest_ic_*`` figures (mean, iid t, HAC t) are FULL-SAMPLE
+(training + holdout) for the train-selected combination; ``strongest_train_*`` are the training window only (they are
+what selects the combination) and ``strongest_holdout_*`` are the holdout only.
 
 Exposures: each security's time-series beta to each factor's long-short (top minus bottom tercile by the PREVIOUS
-session's factor) return and to the equal-weight market return, by OLS on complete rows. Descriptive research; no
-trades, no costs.
+session's factor) return and to the equal-weight market return, by OLS on complete rows. The market is
+``mean(skipna=False)``, so a date on which any security lacks a return leaves every regression and all securities
+report the same row count. Descriptive research; no trades, no costs.
 """
 from __future__ import annotations
 
@@ -40,7 +54,7 @@ from egxlab.quant.momentum import forward_returns
 from egxlab.quant.panel import ResearchPanel
 from egxlab.quant.workbench import EngineResult, EngineSpec, ParamSpec, register
 
-VERSION = "factor-evaluation/2"
+VERSION = "factor-evaluation/3"
 FACTORS = ("momentum", "reversal", "low_volatility", "liquidity")
 
 SPEC = EngineSpec(
@@ -62,9 +76,14 @@ SPEC = EngineSpec(
     limitations=(
         "Descriptive association with later returns: no trades, costs, capacity or execution; not a strategy result.",
         "Overlapping forward windows inflate the iid t (still shown): read the HAC (Newey–West) t, which uses lag "
-        "ceil(h/rebalance) - 1. No minimum-sample cut-off is imposed; a window with too few points says so.",
+        "ceil(h/rebalance) - 1. The HAC t is still liberal for persistent factors: on pure noise (240 replicates, "
+        "h=20, rebalance=5) it rejects a true zero-mean IC 14.58 % of the time at the 5 % level against the declared "
+        "12.8 % bound (iid 31.25 %), so HAC p-values are anti-conservative; this calibration defect is open. No "
+        "minimum-sample cut-off is imposed; a window with too few points says so.",
         "The factor/horizon is chosen on the training window only; the holdout is reported for that choice and is "
         "already used, so re-running on the same panel is not fresh evidence.",
+        "The summary's ``strongest_ic_*`` figures are FULL-SAMPLE (training + holdout) for the selected combination; "
+        "``strongest_train_*`` are the training window only and ``strongest_holdout_*`` the holdout only.",
         "Close-only factors; no fundamentals are used (no dated fundamental inputs are admitted).",
     ),
     capability={"backend_complete": "YES", "gui_complete": "YES (quant workbench)", "synthetic_verified": "YES",
@@ -98,11 +117,12 @@ def evaluate(f: pd.DataFrame, fwd: pd.DataFrame, rebalance: int, q: int) -> pd.D
         if ok.sum() < max(3, q):
             continue
         rho = sps.spearmanr(s[ok], y[ok]).statistic
-        ranks = s[ok].rank(method="first")
+        ranks = s[ok].rank(method="average")
         bucket = np.ceil(ranks / len(ranks) * q).astype(int)
+        top, bottom = y[ok][bucket == q], y[ok][bucket == 1]
+        spread = float(top.mean() - bottom.mean()) if len(top) and len(bottom) else float("nan")
         rows.append({"session": pd.Timestamp(d).date().isoformat(), "n": int(ok.sum()),
-                     "ic": float(rho) if np.isfinite(rho) else None,
-                     "spread": float(y[ok][bucket == q].mean() - y[ok][bucket == 1].mean())})
+                     "ic": float(rho) if np.isfinite(rho) else None, "spread": spread})
     return pd.DataFrame(rows, columns=["session", "n", "ic", "spread"])
 
 
@@ -125,6 +145,14 @@ def hac_mean(ic: pd.Series, lag: int) -> dict[str, Any]:
     The p-value is two-sided from a Student-t with ``n - 1`` degrees of freedom and tests a **zero mean IC**; it is not
     a probability that the factor is profitable. No minimum sample size is imposed: with fewer than two points no t is
     reported, and with ``n <= lag + 1`` a note says the HAC estimate is based on fewer points than lags.
+
+    **Calibration (open defect).** This estimator is still *liberal* for persistent factors at the default settings:
+    on pure noise (240 replicates, h=20, rebalance=5, n=64 IC points, L=3, Bartlett weights 0.75 / 0.50 / 0.25) the
+    5 % test rejects a true zero-mean IC 14.58 % of the time against the declared 0.128 bound (iid t 31.25 %). The
+    excess comes from Bartlett down-weighting of the true lag-1..3 autocovariances plus small-sample bias (rectangular
+    L=3: 9.6 %, still above nominal; Bartlett L=6: 12.1 %). Holm-adjusted p-values inherit it, so read HAC p-values as
+    anti-conservative (the true false-positive rate exceeds nominal), not as calibrated evidence. The estimator, lag
+    rule, reference distribution and bound are unchanged; the defect is disclosed, not repaired.
     """
     x = pd.Series(ic, dtype=float).dropna().to_numpy()
     n = len(x)
@@ -215,7 +243,7 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: Any) ->
                             "ic_t": _t(ev["ic"]) if len(ev) else None,
                             "ic_t_hac": full["t_hac"], "ic_p_hac": full["p_hac"],
                             "ic_hit_rate": float((ev["ic"].dropna() > 0).mean()) if ev["ic"].notna().any() else None,
-                            "spread_mean": float(ev["spread"].mean()) if len(ev) else None,
+                            "spread_mean": _num(ev["spread"].mean()) if len(ev) else None,
                             "hac_lag": lag, "overlap": "overlapping (iid t overstated)" if lag else "non-overlapping",
                             "train_points": tr["n"], "train_ic_mean": tr["mean"],
                             "train_ic_t_hac": tr["t_hac"], "train_ic_p_hac": tr["p_hac"],
