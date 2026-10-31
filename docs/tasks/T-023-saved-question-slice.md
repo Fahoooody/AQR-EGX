@@ -1,0 +1,570 @@
+# T-023 — Saved question: one optional, append-only conclusion record on the Research destination
+
+Status: **IN_PROGRESS** — authorised for implementation by the owner on 2026-10-31 (chat, verbatim under *Owner
+decisions*). The design packet that proposed it stopped at "ready for owner approval before substantial application
+coding"; that approval has now been given, and this file is the live record from here on. Its provenance is
+`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\aqr_product_redesign_20261029\07_implementation\`, which holds the
+proposal, the focused review of it and the prototype screen; the packet is read-only to this task.
+
+**This file replaces `T-022-saved-question-slice.md`, which was mis-numbered.** Task id **T-023 checked unused at the
+current HEAD** — `docs\tasks\` at `fcef4ed` holds T-001…T-008, T-011, T-016, T-021 and T-022 (no T-009/T-010 file
+survives at HEAD, though both were added on some ref); the union of every task file ever *added* on any ref
+(`git log --all --diff-filter=A -- docs/tasks/`) is **T-001…T-022**, so T-023 is above the whole register, not merely
+above the files present at HEAD; no `task/T-023` branch (the branch list ends at `task/T-022`), no `T-023` in any commit
+message (`git log --all --grep=T-023` empty) and no `T-023` string in any tracked file (`git grep -l T-023 HEAD` empty);
+`scripts\verify.ps1:38` accepts `^T-\d{3,}$`. The real **T-022 is a different, DONE task** (price-candidate test
+portability, `docs\tasks\T-022-price-candidate-test-portability.md`) and is not touched by this proposal, its base or
+its worktree.
+
+**Current task ownership, as at 2026-10-31.** The queue's newest item is **T-016** — DONE and integrated locally, which
+supersedes T-016's own line 21 ("this repair is the first unfinished, unowned item"). At the base, `docs\tasks\` holds
+README plus **T-001…T-008, T-011, T-016, T-021, T-022** (`git ls-tree --name-only HEAD docs/tasks/`) — no T-009/T-010
+file survives at HEAD. The four PROPOSED-but-unapproved siblings **T-015, T-017, T-018, T-019** are not in that tree:
+each was added as "a file only" on its own verification branch (`task/T-012`, `task/T-017`, `task/T-013`, `task/T-014`
+respectively, per `git log --all --diff-filter=A`), which is why they are siblings rather than the queue's next frontier.
+T-023 is a new sibling beside them, and unlike them it is a product-design task, not an engine repair. No worktree holds
+T-023: `git worktree list` at the base returns 32 entries, one per task id from T-001 through T-022 plus `-check`,
+`-base-check`, `-full-check` and `BASE-a699c53-check` variants, and none is T-023. No `task/T-023` branch exists either —
+the branch list ends at `task/T-022`.
+
+Writer: **Qoder Desktop / requested model unspecified (session default), since 2026-10-31 12:46 Cairo** — one active
+writer, sole code author in this worktree; a reviewer writes only under Review (AGENTS.md, `docs\tasks\README.md`).
+Worktree: `C:\Users\mofah\Desktop\AQR-EGX-wt\T-023`   Branch: `task/T-023`
+Base: **`fcef4edb97265d82e4369ea360e41510b15a80ca`** — **re-measured at adoption, 2026-10-31 12:45 Cairo**, not
+inherited from the proposal. The main checkout is on `claude/egx-quant-lab-build-xrej1s` at that sha with
+`git status --porcelain` empty, so the tip had **not** moved again since the proposal's own 11:10 measurement; the
+worktree was created from the sha (`git worktree add … -b task/T-023 fcef4ed…`, `git rev-parse HEAD` in it returns the
+full sha). Re-checks run at adoption, all clean: `git log --all --grep=T-023` empty, `git grep -l T-023 HEAD` empty, no
+`task/T-023` branch before this one, and `git worktree list` = **31** entries, none for T-023 (the proposal said 32;
+the count is re-stated from the measurement taken here, and the difference is in a number the proposal never needed to
+get right — no T-023 worktree existed under either count). Every task file at HEAD is DONE / ACCEPTED / COMPLETE, so no
+other task has an active writer.
+The proposal's citation-integrity proof still holds and is what lets the line numbers below be trusted:
+`git diff --name-only c286a18 3e00526 -- src web` = **one path**, `src\egxlab\quant\covariance.py` — a file this
+proposal neither edits nor cites — while `web/**` is unchanged; and
+`git diff --name-only 3e00526 fcef4ed` = **one path**, `docs\tasks\T-016-covariance-labelling-repair.md`, with
+`git diff --name-only 3e00526 fcef4ed -- src web` **empty**. **Therefore every application line number cited below,
+opened at `fcef4ed`, is the same number verified at `c286a18`** — the two commits between `3e00526` and `fcef4ed` are
+bookkeeping only (`git log --oneline 3e00526..fcef4ed` = the two T-016 records). The reuse table and the acceptance
+checks were re-opened at the new tip on 2026-10-31 and no citation moved; the identity, API and frontend lines the
+independent review verified at `c286a18` are the same bytes here.
+Resources: **test-home** (`verify.ps1 -Resources test-home`, `:41`; never `Desktop\AQR-EGX\data`, never
+`outputs\egx_collection_v1` — the latter is in `verify.ps1`'s `-ProtectedExternal` default, `:48`). Port **8801** or
+another free port, never 8799, never the owner's running app.
+Frontend checks: **needed** — `npm ci` inside this worktree's `web\`, then typecheck and the page test, before merging.
+**Done at adoption**: `npm ci` in `C:\Users\mofah\Desktop\AQR-EGX-wt\T-023\web` exited 0 and produced this worktree's
+own `web\node_modules` (a real directory, not a link — `verify.ps1:268` refuses a linked one for `npm` commands).
+
+## Goal
+
+Ship the one thing D-25(b) added: a **saved question** — an optional, addressable record that holds the question text,
+the lens it was asked under, pointers at artefacts that already exist, and a written conclusion with a workflow
+disposition and a reason. End-to-end through one representative slice: record class → store → API → address → Research
+page → save form. Everything else already approved (the joined dossier, per-artefact as-of, the reference panel as a
+navigation object) stays as built or as proposed.
+
+## What is reused, and what is genuinely new
+
+The owner's challenge was: "reuse existing persistence and verified-identity facilities where their contracts fit.
+Justify any new resolver, migration, mandatory confirmation field or reference-kind enumeration." Every line below was
+opened at `fcef4ed` (and again at `c286a18`, the tip the independent review measured).
+
+| need | reused facility (verified) | new code | why anything new exists at all |
+|---|---|---|---|
+| append-only typed storage | `docs(kind,id,security_id,as_of,origin,payload,payload_hash,recorded_at)`, `PRIMARY KEY (kind,id)` — `db\schema_001.sql:65-77`; `docs_no_update`/`docs_no_delete` — `:134-137`; `Store.put()` returns `False` for an identical retry and raises `IdempotencyConflict` for the same id with different content — `db\store.py:167-186` | **no storage code** | none. `Store.put` is the single writer and already does retry-safety and conflict detection. |
+| `as_of` and `security_id` columns | `put()` reads them out of the payload itself: `payload.get("security_id")` (`store.py:174`) and `as_of_session` as the `as_of` fallback (`store.py:176`) | none | Naming the fields exactly that is free; a `created_at` payload field is **dropped** — `docs.recorded_at` is already `utcnow()` (`store.py:184`). |
+| a versioned id | `_default_id()` builds `f"{profile_id}@{version}"` (`store.py:269-276`); campaign records pass `id_field="campaign_id"` explicitly (`research\campaign.py:272`) | `id_field="record_key"` only | `f"{thread_id}@r{revision}"` follows the `@`-suffix precedent instead of inventing a scheme. |
+| latest revision per question | `research\memory.py:217-234` — `versions()` (`:217-219`, a `store.query` filtered by `json_extract(payload,'$.entry_key')`), `head()` (`:222-224`) and `heads()` (`:226-234`, read all matching rows, then a Python dict reduce to the highest `version` per `entry_key`) do exactly "latest per key", unindexed | the same two steps, keyed on `$.thread_id` and `revision` | Same pattern, different key name. No new store method, no index. |
+| identity resolution | `identity\master.py:253` `resolve(store, text, on_date, …)` → ISIN → ticker → normalised alias → rapidfuzz; `Candidate.match ∈ "isin"\|"ticker"\|"alias"\|"fuzzy"` (`:75`); `ResolutionStatus` (`:64`); `Resolution(security_id,status,candidates,query,on_date,reason)` (`:79-90`) | **~10-line filter inside `research\question.py`** — *not* a new module | `resolve()` already distinguishes *how* it matched. R-35 needs a *policy about which match counts*, which is a filter, not a resolver. The superseded draft's `identity\verified.py` is deleted from this plan. |
+| reference shape | `memory.py:264-266` `_refs()` produces `{"kind": …, "id": …, "digest": r.digest()}`; `ResearchMemoryEntry.evidence_refs: list[dict[str,str]]` (class at `:86`, field at `:127`) | the same three fields, one `Literal` for `kind` | A digest-bearing pointer is existing house style. See the enumeration justification below. |
+| provenance | `C.Origin` (`contracts.py:31`), the write path's Origin allowlist (`api\app.py:137`), `svc.meta(context, report, notes)` (`api\service.py:86-88`), `Context` already contains `"RESEARCH"` (`api\contracts.py:24`) | none | The record inherits mode/origin/notes plumbing that exists. |
+| a persisted question record | **absent.** `LibraryAnswer` is built per response and never written (`api\app.py:229-254`; no `store.put` of it anywhere in `src\egxlab`), and `ResearchMemoryEntry` cannot hold a free-standing question: it requires `proposal_id` plus a machine-derived `observation` that its own module docstring forbids writing by hand ("derived only from the referenced ``ExperimentResult`` or ``ProposalRecord``. It cannot be written by hand, and ``verify`` re-derives it" — `memory.py:10-11`), and pins `scope: Literal["DEVELOPMENT_VALIDATION"]` with the note "final-period content is never memory" (`:100`) — a conclusion drawn on today's lens is excluded by the class itself. (`result_id` *is* optional, `:124` — the superseded draft's "requires a proposal + result" was wrong.) | `SavedQuestion(Record)` in `contracts.py` | This is the one new class, and it is new because nothing persisted exists to extend. |
+
+**Enumeration, justified.** `ref_kind` is a **5-value** `Literal` —
+`"report" | "security" | "library" | "memory" | "quant"` — down from the draft's 9, and one *above* the first pass of
+this correction, because the evidence for deleting `library_document` turned out to be half true (correction 6). Each
+value names one address space that already has ids and an existing accessor, so a pointer
+can be checked rather than admired: `report` → `DailyReport` (`pipeline.py:59`) is a `docs` kind read by
+`store.query(DailyReport)` (`ui\helpers.py:82-87`) and looked up by `report_id` in `Service._report`
+(`api\service.py:115-120`, which raises `NotFound`); `security` → `identity\master.versions_for(store, security_id)`
+(`:102`, reads the `security_versions` table); `memory` → a record of the main research store, checked with the existing
+one-liner `Store.get(cls, ref_id)` (`store.py:188-190`, `WHERE kind=? AND id=?`) over a fixed name→class map in
+`research\question.py` — `ResearchCampaign` (`campaign.py:75`), `EvidencePacket` (`evidence.py:305`),
+`ResearchMemoryEntry` (`memory.py:86`) and the four classes `_ID_FIELD` already enumerates (`memory.py:260-261`:
+`ProposalRecord`, `ExperimentResult`, `CritiqueRecord`, `TrialRecord`); `library` → the same `Store.get` check against
+`LibraryVersion` (`library.py:83`, `version_id` at `:84`); `quant` → `QuantHome`
+(`quant\experiments.py:75`, `DB_NAME="quant.sqlite"` `:29`), a **different database**. The set is closed because an
+unchecked kind stored forever is a permanently dangling pointer, and the API is the only writer (`api\app.py:135-167`)
+so the boundary is real. Dropped from the draft and why: `experiment`/`preset`/`study` collapse into `quant` (they share
+one home and one check); `campaign`/`packet` collapse into `memory` (they are classes in that map); `report` already
+covers what the draft called `finding` in prose — **there is no `Finding` record class in `src\egxlab`** (the only
+symbol is the exception `MeasuredFindingMismatch`, `memory.py:132`), so "finding" stays a printed word for a memory
+entry, never a stored kind. The draft's `library_document` survives as **`library`**, re-pointed at what is actually
+stored: a `LibraryVersion` — `store.put(version, id_field="version_id")` (`library.py:513`), read back by
+`library.versions(store, doc_key)` (`:374-375`) — so the id is a `version_id`, not a `doc_key` and not an *answer*:
+`LibraryAnswer` is built per response (`api\contracts.py:844-856`, its `answer` field commented "never composed in this
+version") and no `store.put` of it exists anywhere in `src\egxlab`. A pointer at an answer would be a pointer at nothing
+(dep. 6). The stored `kind` stays machine-stable
+while the UI prints its own words for it (as `_refs()` already keeps class names out of prose). The name `memory` is the
+subsystem's name, not the pointer's meaning; it is kept because the accessors, ids and the `docs` kind column all live
+there, and the page prints "research record" for it.
+
+**What is load-bearing, stated per safeguard (the independent review asked which are decoration).** The `disposition`
+`Literal` is load-bearing for R-36 — it is the only place an eligibility word can be refused before it reaches storage.
+The closed kind set is load-bearing for *checkability*: an open kind is a pointer no code can ever verify. The
+`match == "isin"` filter is the load-bearing R-35 guard. The 12-character shape pre-gate in front of it is
+**defense-in-depth, not the guard itself** — `resolve()` applies its own gate (`master.py:276`), and the two differ only
+where `.upper()` changes length (e.g. `ß`), where the pre-gate over-refuses, which is safe but must not be described as
+the identity rule. `ref_digest` on each pointer is **provenance hygiene** consistent with `_refs()`
+(`memory.py:264-266`) — it records which bytes the pointer was checked against — and is *not* an R-35 requirement; nobody
+should defend it later as identity work. The index is the one remaining optional piece and is gated on a measurement
+(step 0), not on a guess.
+
+**Confirmation field, rejected — with the evidence that refuted my own first argument.** The draft's mandatory
+`confirm: Literal["CONCLUSION_IS_NOT_VALIDATION"]` is **gone**, but not for the reason the corrected draft first gave:
+it claimed "`confirm` appears once in the whole API, on `approve`". That is **false** — a grep of `api\contracts.py` finds
+five confirmation fields, four of them literals: `QuantRunIn.confirm: Literal["RESEARCH_ONLY"]` (`:456`),
+`QuantPresetIn` (`:506`), `QuantStudyIn` (`:523`) and `CandidateActionIn` for `import|verify-raw|reconcile` (`:757`),
+plus `ApprovalIn.confirm: bool` (`:357`) consumed at `app.py:351-352`. So the app has **two different shapes** and each
+has to be declined on its own terms:
+- *The literal token is a scope limiter on execution, not a user acknowledgement.* Every one of the four sits on a model
+  whose docstring is about running an engine or changing the data home (`QuantRunIn`: "The engine, panel and parameters
+  are validated against the engine's own spec on the server; `confirm` must be the literal RESEARCH_ONLY"), and the
+  value it pins is a limit on **what the produced numbers may be used for**. Saving a question executes nothing, computes
+  nothing and touches no market data, so there is no result for the token to bound: it would be a checkbox with no
+  referent.
+- *The `approve` boolean is acknowledgement before granting.* Approving **grants** something — a strategy enters the
+  daily report — which is why it is the one place a human tick is load-bearing. A saved conclusion grants nothing (the
+  owner's own words: "Saving a conclusion does not validate a strategy or authorise trading"), so a tick would buy
+  friction and a false impression of a gate.
+What enforces R-36 instead is structural, and stated in the order the reviewer asked for: the `disposition` `Literal`
+has no eligibility value, so `"RESEARCH_ONLY"`/`"VERIFIED"` in that field are refused **by the type**; the app already
+keeps eligibility *derived and re-checked at the moment of use* rather than stored on a record (`eligibility()` inside
+`approve` reads `pk.approvable`/`approvable_reason` from the live status projection, `app.py:354-358`; the ledger checks
+eligibility only "for a genuinely new entry", `ops\entry.py:316`), so a stored eligibility word would be a second, stale
+copy of a thing the app computes — the conflation R-36 forbids; and the success line carries the effect sentence in the
+owner's words, the existing `EntryEffect` pattern (`CANDIDATE_EFFECT`/`ML_EFFECT`/`ENTRY_EFFECT`, `app.py:57-65`, printed
+by `_result` `:256-258`). A tick would not stop a reader from over-reading the record; an absent field plus a printed
+effect line does the work.
+
+**Migration, rejected by default.** No `schema_005_saved_question.sql` unless step 0 measures a scan cost; see
+*Migration implications*.
+
+## Scope
+
+**Editable** —
+- `src\egxlab\contracts.py` — add `SavedQuestion` (and its `Ref`) beside the other `Record` subclasses (base at
+  `:172-177` — `frozen=True, extra="forbid"`, `schema_version`, `.digest()` at `:176-177`).
+- `src\egxlab\research\question.py` — **new, the only new module**: `save()`, `latest()`, `list_latest()`,
+  `check_ref()` (with the fixed name→class map behind the `memory` and `library` kinds described above), and the
+  ~10-line `verified_join()` filter. This is the only place that opens a writer.
+- `src\egxlab\api\contracts.py` — `SavedQuestionIn`, `SavedQuestionRow`, `SavedQuestionList`, `SavedQuestionDetail`
+  (all `Model`, `extra="forbid"` — `:30-31`).
+- `src\egxlab\api\app.py` — one `SAVE_QUESTION_EFFECT` constant beside `:57-65`, one handler, one `WRITE_ACTIONS`
+  entry (`:54-56`), three `ROUTES` entries (`:552+`; read pattern `:595`, write `:608-611`).
+- `src\egxlab\api\service.py` — read projection for the three routes (no figure is recomputed).
+- `tests\unit\test_saved_question_contract.py`, `test_saved_question_identity.py`, `test_saved_question_store.py`,
+  `test_api_saved_question.py` — **new**; existing suites are extended, not replaced
+  (`test_api_app.py`, `test_identity_master.py`, `test_store_marketdata.py`, `test_library.py`).
+- `web\src\schemas.ts`, `web\src\api.ts` (registry `:80-145`, `api.action` `:123`), `web\src\lib.ts`,
+  `web\src\pages\Research.tsx`, `web\src\savedQuestion.test.tsx` (**new**). The `lib.ts` change is **four lines in
+  three functions**, and the third is the one a reader would otherwise miss: `q?: string` in `UrlState` (`:83-101`), a
+  read in `parseUrl` (`:106-132`) guarded by `ID.test` (`:103`) that falls back to **`invalid`** — which means widening
+  its union at `:100` from four names to five, `("report" | "stock" | "series" | "market" | "q")[]`, exactly as `series`
+  and `market` were added — and the key in `toSearch`'s one-by-one whitelist (`:134-146`). Without the union change a
+  bad `q` is silently dropped, which is the failure R-35 refuses in a different place.
+- Evidence for this task under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-023\`.
+- `src\egxlab\db\schema_005_saved_question.sql` — **only if** step 0 measures a scan worth an index; otherwise the file
+  is not created and `MIGRATIONS` (`store.py:28-29`) stays untouched.
+
+**Read only:** `src\egxlab\identity\master.py` (import from it — the ingest auto-resolve at `:303` is another owner's
+contract, and `ingest\csv_import.py:370,421,493` are its callers), `research\memory.py`, `ledger\`, `ops\entry.py`,
+`research\campaign.py`, `quant\`, `library.py`, every engine and pipeline module, `fixtures\**` (byte-exact),
+`docs\evidence\`, `data\`, `var\`, `backups\`, `secrets\`, `.env`, `outputs\egx_collection_v1`, and this packet's
+`03_prototype\**` and `06_validation\**`.
+**Out of scope:** the dossier's joined view (R-20 stands; this slice ships the record, not the joined page), the Inbox
+as front door, Reference nesting, density per destination, retiring either shell, changing `Campaign` or any persisted
+field, changing `resolve()`'s signature or thresholds, quant/ml engines, order routing, collector settings,
+CLI/Streamlit parity for the new action, `pages\Library.tsx` routing, and any framework, build, dependency or
+state-library change — the slice stays inside react-query + zod + the existing URL helpers.
+
+## Data contract
+
+`SavedQuestion(Record)` — frozen, `extra="forbid"`, money-free, tz-aware datetimes. Twelve payload fields.
+
+| field | type | rule | source |
+|---|---|---|---|
+| `record_key` | `str` | `f"{thread_id}@r{revision}"`; passed as `put(..., id_field="record_key")` | `store.py:167`, `:269-276` |
+| `thread_id` | `str` | `"t_" + content_hash([question, as_of_session.isoformat(), origin.value])[:16]` — the same construction `campaign_id` uses (`"cmp_" + content_hash([title, origin.value, end, now])[:16]`, `research\campaign.py:266`), **less its clock term**, so the hash is stable. Stable across revisions, and derived rather than issued, which is what makes a retry safe (see the note below) | `research\campaign.py:266` |
+| `revision` | `int` | ≥ 1; `1` when `amends` is null, else the amended record's `revision + 1`, read inside the same transaction. **Editing writes N+1; it never rewrites N** | `schema_001.sql:134-137`; `memory.py:250-253` (`_append` reads the newest seq and builds N+1 inside `store.tx()`, `:245-255`) |
+| `amends` | `str \| None` | the previous `record_key` | `memory.py` `supersedes` |
+| `question` | `str` | 1–200 chars, verbatim user text; never auto-filled from a ticker | — |
+| `as_of_session` | `date` | the lens the question was asked under; lands in `docs.as_of` with no extra code | `store.py:176` |
+| `security_id` | `str \| None` | set **only** when `verified_join` returned a join; lands in `docs.security_id` | `store.py:174` |
+| `refs` | `tuple[Ref, …]` | 0–20; each `{ref_kind, ref_id, ref_digest}`, `ref_digest` = `Record.digest()` when checkable, `""` when not | `memory.py:264-266` |
+| `conclusion` | `str` | 1–2000 chars, the user's own words | — |
+| `disposition` | `Literal["OPEN","ANSWERED","ABANDONED","NOT_ACTIONABLE"]` | **workflow only** (R-36): not `RESEARCH_ONLY`, not `SIGNAL_STUDY_ONLY`, not an approval, not a gate | — |
+| `disposition_reason` | `str` | required and ≥ 3 chars for `ABANDONED`/`NOT_ACTIONABLE`; optional otherwise | — |
+| `origin` | `C.Origin` | from the session's mode; a demo-home record is a demo record (`REAL` is for identified sources only, `contracts.py:32`) | `app.py:137` |
+
+**Why a derived `thread_id` instead of a client `submission_id`.** The draft carried `submission_id` (the ledger's rule,
+`ui\actions.py:50-60`) and issued the question id from client entropy at the same time — which cannot be retry-safe,
+because a double-click would draw *new* entropy and write a second identical question. Deriving the id from the
+question text, the lens and the origin makes the two collapse: the same content hits the same `(kind,id)`, and
+`put()`'s payload-hash comparison (`store.py:177-181` — identical hash ⇒ `return False`, different content ⇒
+`IdempotencyConflict`) answers "already recorded". The house precedent for "a restart must not write twice" is
+`_append()` (`memory.py:245-255`), and it settles idempotence a **different** way — `store.get()` then early return
+(`:247-249`), inside `store.tx()` — so the two mechanisms are not the same thing and are named separately here: this
+slice uses `put()`'s hash comparison because its id is derived from content, and the `get`-then-return pattern is
+available as the belt-and-braces version of the same guarantee. A ledger fill needs a client
+submission id because a *second identical fill is a different fact*; a second identical question is the same fact, so
+the content is the key. What is borrowed from `campaign.py:266` is the **shape** of the id, not its inputs: that hash
+includes `now.isoformat()`, so re-submitting a campaign title a second later legitimately makes a second campaign, and
+nothing clock-like may enter this one. The consequence is stated rather than hidden: **two questions with the same wording, the same
+lens and the same origin are one record by design** — an intentionally repeated question must differ in wording or in
+the as-of lens, and the UI says "already recorded, showing the existing thread" instead of writing a duplicate.
+This is the one place where the review changed the contract rather than the prose.
+
+Dropped from the superseded draft: `report_id` (it is a `report` ref), `created_at` (`docs.recorded_at` is already
+`utcnow()` at insert, `store.py:184`), `created_by` (the existing precedent is a parameter that defaults to the literal
+string `"owner"` — `research\campaign.py:89` declares it, `:237` supplies the default — so it carries no information in
+this single-owner app, and a real author field would need an identity the application does not have), `submission_id`
+(replaced by the derived `thread_id` above), and the `as_of` duplicate.
+
+**R-35 in code — the filter.** `verified_join(store, text, on_date) -> tuple[str | None, str]` in
+`research\question.py`, returning status `JOINED | AMBIGUOUS | NOT_A_KEY`:
+
+```python
+q = (text or "").strip()
+if len(q) != 12 or not q.isalnum():
+    return None, "NOT_A_KEY"        # a name or ticker is not a key; resolve() is never called
+res = master.resolve(store, q, on_date)
+if res.status is master.ResolutionStatus.RESOLVED and res.candidates \
+        and all(c.match == "isin" for c in res.candidates):
+    return res.security_id, "JOINED"
+if res.status is master.ResolutionStatus.AMBIGUOUS:
+    return None, "AMBIGUOUS"
+return None, "NOT_A_KEY"            # incl. a RESOLVED that came from alias/ticker/fuzzy
+```
+
+The shape test mirrors `resolve()`'s own ISIN gate (`master.py:276`) so a name or ticker never reaches the resolver,
+and the `match == "isin"` filter means even an ISIN-shaped string that misses and then fuzzy-auto-resolves (`:303`,
+≥ 99 with ≥ 5 margin) is refused. Two details the review caught and the code keeps: `res.candidates and` is written
+out because `all()` over an empty tuple is vacuously true (today `RESOLVED` always carries ≥ 1 candidate — `verdict()`
+builds it from the same list, `master.py:267-272` — so the guard is belt-and-braces, not a live defect), and the
+pre-gate tests `isalnum()` on the *stripped* text while `resolve()` tests it on `q.upper()` (`:275-276`), which differs only for a
+length-changing `upper()` (e.g. `ß` → `SS`); the direction of that difference over-refuses, so it cannot join
+something R-35 would forbid. **What changed from the draft:** the draft claimed "a guard test proves the two
+never meet" — that claim is false once `resolve()` is reused, because a *shape-passing but unknown* ISIN does fall
+through into the fuzzy branch. Acceptance 1 therefore tests the **filter**, not the call graph, and keeps a monkeypatch
+test only where it is true (a ticker/name input never calls rapidfuzz).
+
+**Pointer status, stated as behaviour.** A ref is checked at read time where its home is reachable: `report`/`library`/
+`security`/`memory` against the main store, `quant` against `QuantHome` **only if one is configured** (`quant\experiments.py:3`,
+`:29` — a second database). Unreachable ⇒ `NOT_CHECKED`, printed as "this pointer was not checked because no quant home
+is configured". Saving never fails because a second database is absent; showing never implies a check that did not
+happen. An `id` that is present but not found ⇒ `NOT_FOUND`, printed. A comparison is referenced as its 2–6 `quant`
+experiment refs — `/api/v1/quant/compare` derives on request (`api\quant_view.py:124-128`), so there is no comparison
+record and no comparison id to invent.
+
+## API contract
+
+| route | method | model | notes |
+|---|---|---|---|
+| `/api/v1/questions` | GET | `Envelope[SavedQuestionList]` | latest revision per `thread_id`, newest first (the `heads()` pattern, `memory.py:226-234`); `svc.meta("RESEARCH", report, notes)` |
+| `/api/v1/questions/{thread_id}` | GET | `Envelope[SavedQuestionDetail]` | open `thread_id` (+ its revision history); `thread_id` matched against an explicit pattern before any SQL, as `ml_run_detail` does (`app.py:387`) |
+| `/api/v1/actions/save-question` | POST | `SavedQuestionIn` → `Envelope[ActionResult]` | `write(A.SavedQuestionIn, …)` (`app.py:135-167`): Origin allowlist `:137`, `x-egx-session` `:139-141`, JSON-only `:142`, `MAX_BODY = 128_000` `:51`, 422 with a plain message `:153-156`. `"save-question"` in `WRITE_ACTIONS` hides the button when the session may not write |
+
+Success message: **"Saved as your conclusion. It does not validate a strategy, change any gate, or authorise
+trading."** Nothing is computed for these routes — no price, weight or metric is re-derived (R-19 stays unused here).
+The lock message the app already prints (`uictions.py:24-25`) is reused **in shape, not word for word**: its final
+clause — "the same submission id makes the retry safe" — thanks a client token this record does not carry, so for
+`save-question` that clause states the derived `thread_id` rule instead. Copying the sentence verbatim would advertise
+a field the contract refuses (`extra="forbid"`), which is exactly the kind of drift Acceptance 3 exists to catch.
+
+**Address rule, corrected twice.** Two claims in the draft were checked against `web\src\lib.ts` and one was wrong.
+`parseUrl` (`:106-132`) reads **exactly** the keys declared in `UrlState` (`:83-101`: `view`, `report`, `stock`, `h`,
+`ws`, `panel`, `series`, `market`, `ui`) — there is no `q` there today, so an unrecognised `?q=…` is **silently
+ignored**, not collected as invalid. (`invalid` is a closed union of four names, `:100`:
+`("report" | "stock" | "series" | "market")[]`.) Adding `q` is therefore a three-part change, stated as such: a
+`q?: string` field, a read in `parseUrl` guarded by `ID.test` **plus a fifth `invalid` member `"q"`** — the precedent
+is `series` and `market`, which do exactly this, and `market` is itself an ISIN-bearing key (`:96`) — and a write in
+`toSearch` (`:134-146`), which whitelists keys one by one. Scope lists the union line because a `q` that cannot be
+reported invalid would repeat the very silence R-35 refuses. The `record_key` cannot go in the address anyway: `ID` is
+`/^[A-Za-z0-9._:-]{1,80}$/` (`:103`) and `record_key` contains `@`, so the address carries **`thread_id`** (`t_` + 16
+hex, which passes) and the detail view lists revisions; deep-linking a specific revision is out of scope. Finally the
+link must use `go(patch, push=true)` (`web\src\App.tsx:109-116` is the only push/replace branch) or it is not
+backable — the draft did not say so.
+
+## Migration implications
+
+1. **Schema: none by default.** The record rides `docs`; `MIGRATIONS` (`store.py:28-29`) and `migrate()` (`:112-120`,
+   which records each applied name in `schema_migrations`) stay unchanged, so `Store.migrate()` is a no-op and every
+   existing home opens without a step. This is the
+   answer to "one additive record", and it is why the design uses `docs` rather than a table.
+2. **If step 0 shows a scan cost that matters**, `schema_005_saved_question.sql` adds one expression index and nothing
+   else — `CREATE INDEX IF NOT EXISTS ix_docs_question ON docs(json_extract(payload,'$.thread_id'))` — no table, no
+   ALTER, no data copy, one line appended to `MIGRATIONS`. Existing `docs` indexes
+   (`ix_docs_kind_asof`, `ix_docs_kind_sec`, `schema_001.sql:75-77`) serve `as_of` and `security_id` listing today;
+   the `heads()` precedent runs unindexed (`memory.py:226-234` — a full `store.query` plus a Python reduce).
+3. **No persisted field changes meaning.** `ResearchCampaign`, `SecurityVersion`, `MarketSecurityCard`,
+   `StagingSeriesRow` untouched (R-35, and the brief's boundary). **No backfill:** empty for every existing home on
+   first open, which is the point of additive.
+4. **Deleting is not available and is not faked.** `docs_no_delete` (`schema_001.sql:136-137`) means the interface
+   cannot remove a saved question; `ABANDONED` is the workflow answer. Erasure (adjacent to D-21) needs a new owner
+   decision and a new design — recorded so it is not discovered as a surprise.
+5. **The quarantine table is not used, deliberately.** `identity\master.resolve_or_quarantine()` (`:310`) files
+   *ingest observations* into `quarantine` (`schema_001.sql:79-87`). A user's unresolved pointer is not an ingest
+   observation; it stays printed on the record. Routing it there would mislabel a design state as an ingest defect.
+6. **Reversibility:** one worktree, no data migration, so revert = remove the code; the rows stay as a `docs` kind the
+   reverted app never asks for by class name (`Store.query` selects `kind = cls.__name__`, `store.py:192-196`), so they
+   are inert. Say this in the final commit message.
+7. **Two stores, one record.** `quant` refs are cross-database (`quant\experiments.py:3`); if the quant folder moves,
+   old pointers become `NOT_CHECKED`, never wrong.
+
+## Acceptance
+
+- [ ] **0. Measure the data before any UI claim.** In a test-home seeded from the existing demo fixtures, count:
+  `security_versions` rows with non-null `isin`; how many `security_id`s in the newest stored `DailyReport` resolve
+  through it; how many collide. This packet records that number as **UNKNOWN** and makes no demo-coverage claim
+  anywhere. — proved by: observation, artifact `outputs\tasks\T-023\IDENTITY_COVERAGE.md` (a script in the task folder,
+  run against a temp store, output pasted).
+- [ ] **1. The filter refuses what the resolver would accept.** Six cases, each asserted on real `resolve()` output:
+  (a) a ticker and a name input both return `NOT_A_KEY`, and a monkeypatched `rapidfuzz.process.extract` that raises
+  proves the resolver is never entered for them; (b) a fixture whose alias scores ≥ 99 with a ≥ 5 margin — where
+  `resolve()` returns `RESOLVED` — still returns `NOT_A_KEY` from `verified_join`; (c) **two distinct `security_id`s
+  sharing one `isin`** return `AMBIGUOUS` and join nothing (`resolve()`'s `verdict()` de-duplicates by `security_id`,
+  `master.py:268`, so this is the only way an ISIN can be ambiguous); (d) **two date-versions of the *same*
+  `security_id` sharing one `isin` return `JOINED`, not `AMBIGUOUS`** — a versioned history is not a collision, and a
+  filter that treated it as one would refuse every legitimate join; (e) a 12-character input of **Arabic-Indic digits**
+  — `str.isalnum()` accepts it, so the shape pre-gate lets it through to the ladder, and the `match == "isin"` filter
+  must still return `NOT_A_KEY` (this repo already has a documented Arabic-Indic digit trap, so this is a live case, not
+  a hypothetical); (f) a single exact-ISIN security returns `JOINED` with that `security_id`. — proved by:
+  `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts\verify.ps1 -Task T-023
+  -CommandLine "python -m pytest tests/unit/test_saved_question_identity.py -rfEsxX -p no:randomly"`
+- [ ] **2. Append-only revisions, idempotent retry, no rewrite.** Saving the same content twice writes one row and the
+  second answer says it is already recorded; amending writes `@r2` and leaves `@r1` readable; a direct `UPDATE` and a
+  `DELETE` on the row are refused by the trigger; `list_latest` returns `@r2` and not `@r1`. — proved by: `-Task T-023
+  -CommandLine "python -m pytest tests/unit/test_saved_question_store.py -rfEsxX -p no:randomly"`
+- [ ] **3. The contract rejects what R-36 forbids.** `extra="forbid"` on every new model; `disposition` refuses
+  `"RESEARCH_ONLY"` and `"VERIFIED"` with a message naming the register mix; `ABANDONED` without a reason is refused;
+  more than 20 refs refused; a 201-char question refused; an unknown `ref_kind` refused with the accepted five
+  printed; `security_id` refused when it is not the value `verified_join` would return. — proved by: `-Task T-023
+  -CommandLine "python -m pytest tests/unit/test_saved_question_contract.py -rfEsxX -p no:randomly"`
+- [ ] **4. The routes behave like the app's other routes.** 403 on a foreign Origin and on a wrong session token; 415
+  non-JSON; 413 above `MAX_BODY`; 422 with a plain message on an unknown field; `save-question` present in
+  `Session.write_actions` (`api\contracts.py:881`) and absent-button for a read-only session; the success message
+  contains the "does not validate a strategy … authorise trading" sentence; a malformed `thread_id` 404s before SQL;
+  a `quant` ref with no quant home reads back `NOT_CHECKED`, not `NOT_FOUND`. — proved by: `-Task T-023
+  -CommandLine "python -m pytest tests/unit/test_api_saved_question.py -rfEsxX -p no:randomly"`
+- [ ] **5. The frontend compiles and the page shows the states.** A `Saved questions` section: the list, one open
+  record (question · as-of · the security join printed with **its** vocabulary — `JOINED`/`AMBIGUOUS`/`NOT_A_KEY`, from
+  `verified_join` — and each pointer printed with **its** vocabulary — `RESOLVED`/`NOT_FOUND`/`NOT_CHECKED`, from
+  `check_ref`; the two are never merged into one badge · conclusion · disposition + reason · the effect sentence ·
+  revision history), and an empty state that names the condition and links to at least two other destinations.
+  `?view=research&q=<thread_id>` deep-links, survives reload
+  and Back, and a `record_key` with `@` in `q` is reported invalid rather than silently dropped. — proved by:
+  `-Task T-023 -CommandLine "npm --prefix web run typecheck"` then `-Task T-023 -CommandLine "npm --prefix web test --
+  src/savedQuestion.test.tsx"` (after `npm ci` in `web\`, in this worktree)
+- [ ] **6. Nothing existing got worse.** `test_api_app.py`, `test_identity_master.py`, `test_store_marketdata.py`,
+  `test_library.py`, the research and market suites pass unchanged; the default suite runs once at the end and is
+  compared by junit node-id against a base run of the same commit, reporting counts rather than prose. No frozen
+  artifact is touched and no live home is written (T-022's guard `test_default_suite_isolation.py` stays green). —
+  proved by: `-Task T-023 -CommandLine "python -m pytest tests -rfEsxX -p no:randomly"` plus artifact
+  `outputs\tasks\T-023\FULL_SUITE_COMPARISON.md`
+- [ ] **7. Separate review of the tested commit** by a reviewer who authored nothing in it, Blocking/High resolved
+  before DONE. A worker may not mark this consequential task DONE alone (`docs\tasks\README.md:19`).
+
+## Backend dependencies, named
+
+| # | dependency | status at `fcef4ed` | consequence |
+|---|---|---|---|
+| 1 | verified-only identity resolution | `resolve()` is text-first with fuzzy auto-resolve (`master.py:253,:303`); no `verified_only` parameter exists | ~10-line filter in `research\question.py`; `master.py` stays read-only |
+| 2 | `isin` on the served report security | absent from the report payload — `_brief()` builds `CardBrief(security_id,ticker,name_en,name_ar,…)` (`api\service.py:133-148`, `web\src\schemas.ts:59`) with no `isin`; the market side requires it and has no `security_id` (`schemas.ts:806`, `:823`) | the join is resolved at read time from `security_versions` (`ix_secv_isin`, `schema_001.sql:35`); if step 0 finds no coverage, every security pointer comes back `NOT_A_KEY` and the slice still ships — the page prints that, it does not upgrade it to a join |
+| 3 | a persisted comparison artefact | absent — `/quant/compare` derives (`api\quant_view.py:124-128`) | a comparison = 2–6 `quant` refs + the method note; a persisted comparison id is a separate later decision |
+| 4 | cross-store id checking | present but separate (`quant\experiments.py:3,:29,:75`) | `NOT_CHECKED` is required in the contract and on the page |
+| 5 | erasure of a saved record | impossible by design (`schema_001.sql:134-137`) | `ABANDONED` answers it; erasure needs an owner decision |
+| 6 | a persisted library **answer** | absent — `library_ask` says so itself, "Cited passages only… no model is called and nothing is stored" (`api\app.py:229-230`), and `LibraryAnswer` (`api\contracts.py:844-856`; `answer` is "never composed in this version") has no `store.put` anywhere, while a library **document version** *is* persisted (`library.py:513`, `id_field="version_id"`, read at `:374-375`) | the kind is `library` and points at a `version_id`; citing an answer is not deferred, it is outside the contract — there is nothing to cite |
+| 7 | CLI/Streamlit parity for the new action | `_with_writer` exists (`ui\actions.py:50-60,63-70`) | **deferred**; the API is the only writer, and the gap is recorded rather than papered over |
+| 8 | security / listing / series distinction preservation | staging already models it — `StagingSeriesRow(series_id,symbol,isin,listing_status,identity_flag)` (`api\contracts.py:681,:690,:693`), `instrument_type_basis` defaults `"UNRESOLVED"` (`schemas.ts:808`) | no new field; the record points at `security` ids and never merges a report security with a staged series — the frontend already refuses this (`terminal\context.tsx:13-20`) |
+
+## Screen drift (prototype ↔ contract)
+
+The focused review found the screen and the contract disagreeing (finding H3), and named the reason it matters:
+**this proposal protects `03_prototype\**` from the implementer while citing the screen as behaviour spec.** The
+prototype is this packet's own artefact, so the drift was *repaired in the screen* — inside the brief, which authorises
+"a small prototype extension … where needed to clarify behaviour" — and the list is kept anyway, because the render
+evidence is stale until re-published and because two contract states remain unexhibited.
+
+| # | What the screen showed | What the contract says | Disposition |
+|---|---|---|---|
+| 1 | a mandatory **Confirmation** checkbox, `value="CONCLUSION_IS_NOT_VALIDATION"` | no `confirm` field: all five app `confirm` fields guard a call that executes or grants (`api\contracts.py:357,:456,:506,:523,:757`) and this one does neither | **Repaired.** The checkbox is gone; the effect is a line on the commit bar — `0 gates touched` plus "nothing on this form computes a number, opens an approval or authorises a trade" — and the reason is printed under the form. |
+| 2 | nine kinds offered to the user (`experiment · preset · study · campaign · finding · packet · library_document · report · security`) | five kinds, each pinned to an existing address space | **Repaired.** The help now lists `report · security · library · memory · quant` as stored values, with "an unknown kind is refused (422), not defaulted". |
+| 3 | a record addressed `q_…@r2` in the URL | `ID` (`web\src\lib.ts:103`) excludes `@`, so the address carries **`thread_id`** and the detail view lists revisions | **Repaired.** The page address line and the error-state copy now speak of the thread; `record_key` (`t_…@r2`) appears only as the record's own key. |
+| 4 | "Saved by · fahd" | no author field: `created_by` was dropped (campaign's own default at `research\campaign.py:237` is `"owner"`, the field at `:89` has none), and the write path attributes a session, not a name | **Repaired.** Replaced by **Recorded when** and a new **Revisions** line; no name is printed as the record's author. |
+| 5 | `cmp-e77-e71` presented as an identifier of a stored reference | no comparison is persisted (`api\quant_view.py:124-128` derives 2–6 ids) | **Repaired.** The row reads "the pair e-77 + e-71 — **no stored id**", status `derived · nothing checked`, and `?artefact=cmp-e77-e71` is labelled *Compare's proposed address*, explicitly "an address, not a field of this record". |
+| 6 | one five-value status list (`joined / derived / not joined / not checkable / refused`) that mapped to **none** of the contract's values | two vocabularies: join `JOINED\|AMBIGUOUS\|NOT_A_KEY`, pointer check `RESOLVED\|NOT_FOUND\|NOT_CHECKED` | **Repaired.** Each status cell is prefixed with the vocabulary it belongs to (`join`, `check`, `derived`, `not stored`), the legend now lists both vocabularies with the contract's own values and says which this fixture shows, and the sparse note distinguishes `not checked` from `not found` from `refused`. |
+| 7 | four reference rows, none of them a report | `report` is one of the five kinds and the most-used pointer in the app | **Repaired.** A `report 9c41` row was added to the table **and** the mobile list mirror (six rows on both sides — the parity gate compares the row count and the set of link targets, not the sentences, since a table row and a card are different shapes by design: `RENDER.md` §9), which also gives the refused announcement a printed alternative. |
+| 8 | links to `07_implementation/T-022-saved-question-slice.md`, a file this correction removed | — | **Repaired in the screen; `RENDER.md`'s three forward links re-pointed.** Its earlier "86 links · 0 missing" is superseded by the run recorded under **Verification re-run** below: **31 files · 106 relative links · 0 missing**. |
+| 9 | `AMBIGUOUS` and a checked-`NOT_FOUND` pointer **never appear** | both are producible and required by the contract | **Recorded, not faked.** The fixture has no two securities sharing an ISIN and no dangling id, so showing either would make the record's own contents untrue. Both are named in the legend as values the grammar allows; exhibiting them is Acceptance 5's job on the real page. |
+| 10 | `library` and `memory` kinds have **no row** | both are valid kinds | **Recorded.** The fixture's question points at a report, a security and two quant runs; the two unused kinds appear in the legend and the form's help only. |
+
+**Render consequence, and the re-render.** `question.html` changed after its earlier 61 published runs, so those runs
+described markup that no longer exists. The screen was re-rendered — 48 grid + 8 state/control + 5 as-of runs against
+the same `aqr.css` anchor (`work/sq_final6`, `work/sq_state5`, `work/sq_asof4`: **61 runs, 0 flagged, 0 console
+logs**), and six PNGs were read rather than measured. The ten-screen matrix is untouched, because nothing in it changed.
+
+**A defect the repairs introduced, caught only by rendering.** Rewriting the references field made its second line wrap
+at 390 px, so the read-only `<textarea>` clipped vertically again — the same defect class `RENDER.md` §5 item 7 records
+as previously fixed (`q-refs scrollHeight 117 > clientHeight 95` in three runs of `work/sq_state3`). The content was
+re-broken into three short lines; `clipped=[]` at 1440, 1024 and 390 in the published runs. The aggregator's own
+expectations were wrong twice on the way (a stale 5-row count, and a parity check that compared a visibility-filtered
+table count against an unfiltered list count and so fired at every narrow run); both are corrected in
+`work/sq_agg.cjs` and disclosed in `RENDER.md` §9 rather than quietly fixed.
+
+**Verification re-run (31 October), after the last edit to the screen.**
+
+```
+node work/tools/static_check.cjs                                        → 10 files · 0 FAIL · 2 warn
+node work/tools/static_check.cjs --file …/saved-question/question.html   → 1 files · 0 FAIL · 0 warn
+node work/tools/arith_check.cjs                                         → arithmetic checks: 33 ok, 0 FAIL
+node work/links_check.cjs                                               → 31 files · 106 relative links · 0 missing
+```
+
+Evidence currency measured from the filesystem: `question.html` 2026-10-31 11:37:18 +0200; newest published run file
+11:38:48 (`sq_final6`), 11:39:00 (`sq_state5`), 11:39:08 (`sq_asof4`); `aqr.css` unchanged since 2026-10-29 23:03:29
++0200. **No check in this section was run against the application repository** — the acceptance checks below are what
+the implementer runs there, through `scripts\verify.ps1`.
+
+## Capability preservation
+
+Nothing is retired by this slice. Kept as built: the terminal and its panels (`terminal\registry.tsx:25-52`), the typed
+selection model, campaigns, findings, ML and quant workbenches on `pages\Research.tsx`, the library and its ask route,
+market and staging views, ledger entries, saved layouts (`api\layouts.py`). Touch-points with existing behaviour are two
+**additive registrations** (`WRITE_ACTIONS`, `ROUTES`) and three **field additions** (`UrlState.q`, the zod mirrors, the
+api methods), all inert until used. Rejected alternative, recorded so it is not re-litigated: a layouts-style mutable
+JSON file (`api\layouts.py:17-19,:45-67`, `svc.meta("PREFERENCES")` at `app.py:365-369`) — a conclusion is evidence
+about reasoning, not an interface preference, and a mutable file would let an amendment overwrite history. Explicit
+deferrals, each a visible decision: persisted comparison ids (dep. 3), record erasure (dep. 5), CLI parity (dep. 7), the
+joined dossier view (R-20, until dep. 2 resolves), and per-revision deep links.
+
+## Owner decisions
+
+- 2026-10-31 (owner, chat) — **authorisation to implement this slice**, verbatim in the operative clauses: "Authorise
+  implementation of the corrected T-023 saved-question slice … Read REVIEW_T-023.md and its dispositions first.
+  Recheck the actual repository HEAD, task-ID availability and active ownership before creating the task branch/worktree.
+  Do not assume fcef4ed is still current. Implement only this bounded slice: Reuse existing persistence and
+  identity facilities. Keep workflow status, research eligibility and investment validation separate. Preserve
+  security/listing/series identity distinctions. Never silently join records through ticker/name similarity. Do not add
+  the previously rejected migration, resolver or confirmation protocol without demonstrated necessity. … Use the task's
+  acceptance criteria, meaningful regression tests and verify.ps1. Planned outputs are expectations—not evidence that
+  checks ran. Inspect the rendered frontend with isolated synthetic resources. Verify saving, reopening, addressing and
+  displaying the record, including missing, ambiguous and refused references. Test actual interactions rather than
+  relying solely on static checks or screenshots. Follow the existing frontend dependency and worktree rules. Have a
+  separate reviewer inspect the final code-changing commit and confirm closure of the plan review's major findings.
+  Record actual reviewer participation, remaining limitations and all verification stamps. Resolve substantive findings
+  with focused rechecks. Do not redesign the rest of the app, change quantitative methods, touch production stores or
+  collector settings, integrate or push. Checkpoint after meaningful progress. Stop at REVIEW with the tested commit,
+  independent verdict, representative screenshots and integration recommendation."
+  Two clauses change the packet's framing: the file is now a live task (not a proposal), and the acceptance checks are
+  now **run**, not merely stated. "Do not integrate or push" stands, so this task ends at `Status: REVIEW`.
+- 2026-10-30 (owner, chat) — the authority for this task, verbatim and in full at
+  [`../DECISIONS.md`](../DECISIONS.md) §2.0: "I choose D-25 option (b): retain the object-first navigation and add a
+  lightweight, optional saved-question record linking evidence, experiments, comparisons and a written conclusion. For
+  D-20, use an explicit identity mapping, reusing the existing identity system where suitable… Use verified
+  identifiers; never silently join records through fuzzy names or tickers. Ambiguous mappings remain unresolved.
+  Separate the question's workflow status and conclusion from research-eligibility labels. Saving a conclusion does not
+  validate a strategy or authorise trading… Prepare one bounded implementation task for a representative end-to-end
+  slice… Do not turn this into a framework rewrite or a full-product implementation task."
+- 2026-10-31 (owner, chat) — the correction this file answers: "T-022 already exists and is DONE for test portability.
+  Find an unused task ID; rename and update the proposal without altering the existing T-022. Recheck the actual
+  integration HEAD and current task ownership. dd84728 is an outdated baseline… Challenge the implementation scope for
+  simplicity: reuse existing persistence and verified-identity facilities where their contracts fit. Justify any new
+  resolver, migration, mandatory confirmation field or reference-kind enumeration. Keep legitimate provenance and
+  identity safeguards… Produce one corrected, narrowly scoped implementation task with a current baseline, review
+  dispositions and concrete acceptance checks. Stop before application changes. No integration or push."
+- Expanded into rulings in [`../DECISIONS.md`](../DECISIONS.md): **R-35** (verified identifiers only; security /
+  listing / series stay distinct; ambiguity rendered, never resolved) and **R-36** (disposition is workflow; eligibility
+  is a separate register; saving validates nothing).
+- Standing: no push without a decision for that push (D5); no integration without a separate decision.
+
+## Bookkeeping-only paths
+
+This file. Every other change needs a stamp.
+
+## Checks (stamps only, newest first; under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-023\runs\`)
+
+| When (UTC) | Verdict | Tested identity | Command line | Stamp |
+| --- | --- | --- | --- | --- |
+| — | none yet: this task has never been run, and the assignment that specified it forbids application implementation | — | — | — |
+
+## Observations
+
+| When | What was observed | By | Artifact |
+| --- | --- | --- | --- |
+| 2026-10-31 | The reuse table and every cited line, re-opened at `c286a18`. `git diff --name-only dd84728 c286a18 -- src web` = **0 files**, so the draft's application citations survive; `verify.ps1` re-read for `-Task` (`:38`), `-Resources` (`:41`), `-ProtectedExternal` (`:48`), `-OutRoot` (`:49`), the branch rule (`:181`) and `REFUSED_ENVIRONMENT` (`:200`); `verify.ps1` does not read `docs/tasks/` at all, so the task file is a process convention, not a gate. | Product Design Lead | this file |
+| 2026-10-31 | **One focused independent review** of this contract and the saved-question screen, by the AQR Auditor agent, read-only, at base `c286a18`: **READY WITH FINDINGS**, 0 Blocking / 4 High / 4 Low / 1 Nit. Every finding dispositioned; two of the lead's own claims (the "`confirm` appears once" count and "`library_document` is unimplementable") proved false while writing the dispositions and are recorded rather than fixed quietly. | AQR Auditor + Product Design Lead | [`REVIEW_T-023.md`](REVIEW_T-023.md) |
+| 2026-10-31 | The tip moved **again** while the review was being dispositioned: `3e00526` → `fcef4ed` (two T-016 bookkeeping commits, 10:39 and 10:40 +0200). `git diff --name-only 3e00526 fcef4ed` = `docs\tasks\T-016-covariance-labelling-repair.md` only; `-- src web` **empty**, so no cited line moved and the review's own line verifications carry over unchanged. | Product Design Lead | `git log --oneline 3e00526..fcef4ed` |
+| 2026-10-31 | T-023 is unused: `docs\tasks\` at HEAD holds T-001…T-008, T-011, T-021, T-022; every task file ever added on any ref is T-001…T-022; `git log --all --grep=T-023` empty; no `task/T-023` branch. | Product Design Lead | `git log --all --diff-filter=A --name-only -- docs/tasks/` |
+| 2026-10-30 (re-verified 2026-10-31) | The saved-question interaction as one rendered page (form, saved record with per-ref join status, unresolved and empty states): [`../03_prototype/saved-question/question.html`](../03_prototype/saved-question/question.html) — 5 datasets × 2 themes × 3 widths (48 runs) plus 8 state/control runs and a 5-run per-dataset heading recheck = **61 published runs**; see that folder's `RENDER.md` for the actual output and the defects rendering found. Re-published 31 October after the screen repairs below — `work/sq_final6` + `work/sq_state5` + `work/sq_asof4`, recorded in `RENDER.md` §9. | Product Design Lead | folder above |
+| 2026-10-31 11:37–11:39 +0200 | The screen repaired against this contract (five repairs, one of them removing a confirm control this file no longer specifies), then **re-rendered: 61 runs, 0 flagged, 0 console logs**, six PNGs read. Repairing the references field introduced a vertical clip at 390 px — the same defect class `RENDER.md` §5 item 7 records as fixed on 30 October — caught only by measurement and cured by re-breaking the content. Two of the packet's own checker expectations proved stale (a 5-row register count, and a mirror-parity check comparing a visibility-filtered count against an unfiltered one); both corrected in `work/sq_agg.cjs`, and the page's caption reworded to claim only what is now checked. | Product Design Lead | [`../03_prototype/saved-question/RENDER.md`](../03_prototype/saved-question/RENDER.md) §9 |
+
+## Review
+
+| Reviewed commit | Reviewer (client / model) | Findings | Disposition |
+| --- | --- | --- | --- |
+| *no application commit* — this reviews a **proposal**, not code. Reviewed object: this file at the `c286a18` base plus [`../03_prototype/saved-question/question.html`](../03_prototype/saved-question/question.html) before repair. Reviewer: **AQR Auditor** (packet reviewer agent), read-only, 2026-10-31. | **READY WITH FINDINGS** · 0 Blocking · 4 High · 4 Low · 1 Nit · plus its own answers to (a) redundancy, (b) which safeguards are load-bearing, (c) screen-vs-contract both directions | **All 9 dispositioned** — H1–H4 repaired in the artefacts or closed by the record, L1–L4 and N1 corrected, (b) adopted. Verbatim report, per-finding proof, and the two claims of the lead's that the disposition work exposed as false: [`REVIEW_T-023.md`](REVIEW_T-023.md). Screen consequences in *Screen drift* above. |
+
+## Corrections to the superseded draft
+
+1. **Task id.** `T-022` collided with the DONE price-candidate-portability task; this is **T-023**, and the existing
+   T-022 file, branch, worktree and evidence are untouched.
+2. **Base, three times.** The draft's `dd84728` pre-dates T-022's integration, `c286a18` pre-dated T-016's tested tip
+   `3e00526`, and `3e00526` was overtaken by T-016's two bookkeeping commits before this sentence was written. The base is
+   **`fcef4ed`**, with both proofs: `git diff --name-only c286a18 3e00526 -- src web` = one non-cited path
+   (`src\egxlab\quant\covariance.py`), `web/**` unchanged; `git diff --name-only 3e00526 fcef4ed` = one task file, and
+   `-- src web` **empty**. The tip moving three times while one task file was being corrected is why the base block orders
+   the implementer to re-read it rather than inherit it.
+3. **No new resolver module.** `identity\verified.py` → a ~10-line `verified_join()` filter over `master.resolve()`,
+   because `Candidate.match` (`master.py:75`) already records *how* it matched.
+4. **No migration by default**, and the index is now conditioned on a measured scan cost (step 0), not on a guess.
+5. **No mandatory `confirm` token** — but the *argument* for it is now the true one. The corrected draft first said
+   "`confirm` appears once in the API"; re-grepping found **five** fields (`api\contracts.py:357,:456,:506,:523,:757`), so
+   the rejection rests on what each shape does — a scope limiter on execution, or an acknowledgement before granting —
+   and neither refers to saving text. See *Confirmation field, rejected*.
+6. **`ref_kind` 9 → 5** (`report`, `security`, `library`, `memory`, `quant`), each mapped to an existing address space
+   and checked through an existing accessor. The first pass of this correction cut it to 4 by deleting
+   `library_document` on the claim "the answer it points at is never persisted" — true of `LibraryAnswer`, **false of the
+   document**: `LibraryVersion` goes through `Store.put` with `id_field="version_id"` (`library.py:513`). The kind is
+   restored as `library`, pinned to `version_id` (dep. 6). `experiment`/`preset`/`study` still collapse into `quant` and
+   `campaign`/`packet` into `memory`, because those are classes in the same maps, not new address spaces, and
+   `finding` is not a class at all (`memory.py:132` is an exception, not a record).
+7. **The "never reaches fuzzy" claim was wrong** for a reused `resolve()`; it is replaced by a filter test on a
+   ≥ 99-margin fixture, and the monkeypatch assertion is narrowed to the inputs that really never reach it.
+8. **The URL would have broken.** `record_key`'s `@` fails `lib.ts:103`; the address carries `thread_id`, and
+   `push=true` is now stated.
+9. **Five payload fields dropped** (`report_id`, `created_at`, `created_by`, `submission_id`, the duplicate `as_of`) —
+   each already a `docs` column or a ref.
+10. **The `quarantine` table is explicitly not used** for an unresolved user pointer (mislabelling a design state as an
+    ingest observation).
+
+## Log (newest first)
+
+- 2026-10-31 lead: **review dispositioned, base re-stated to `fcef4ed`, screen drift repaired and listed.** The focused
+  review returned READY WITH FINDINGS (0/4/4/1); its four High findings are closed — the address rule and Acceptance 1
+  were already corrected against the same evidence, the screen was repaired rather than only listed (10-row drift table
+  above), and the broken T-022 links are re-pointed. Two of the lead's claims proved false in the process and are
+  recorded in the review file. `node work/tools/static_check.cjs --file …question.html` → 0 FAIL after repair. **No
+  application file touched; nothing integrated or pushed.**
+- 2026-10-31 lead: **re-numbered to T-023 and re-based to `c286a18`** on the owner's correction; scope reduced per the
+  reuse challenge (items 3–10 above); the record is 12 fields, one new module, zero migrations, zero new storage code.
+- 2026-10-30 lead: original draft (as T-022) written after the owner's D-25(b)/D-20 answers; design — an append-only
+  `docs` record with a revision chain — chosen over the layouts-style mutable JSON (`api\layouts.py`) and over a new
+  table, which is what makes the migration answer "none".
+
+## Next action
+
+Committed the adoption of this file as bookkeeping, then run **Acceptance step 0** — the ISIN-coverage measurement in a
+test-home seeded from the demo fixtures — and write `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-023\
+IDENTITY_COVERAGE.md`. Every later claim about the refs panel, and the decision whether
+`schema_005_saved_question.sql` exists at all, depends on that count; it is UNKNOWN until the measurement runs.
