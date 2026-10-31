@@ -19,6 +19,7 @@ from datetime import date, datetime
 from typing import Any, Generic, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr, field_validator
+from pydantic import model_validator
 
 API_VERSION = "egx-api/1"
 Context = Literal["REPORT_SNAPSHOT", "STORED_HISTORY", "LIVE_RECORDS", "RESEARCH", "SYSTEM", "STAGING_DESCRIPTIVE",
@@ -569,6 +570,85 @@ class Research(Model):
     approvals: list[dict[str, Any]]
     campaigns: list[dict[str, Any]]           # research.findings.campaign_summary, as built there
     current_strategy: str | None
+
+
+# --------------------------------------------------------------------------- the owner's saved questions (T-023)
+# The two status vocabularies below are the service's own words, not new ones, and they never merge into one badge:
+# ``join_status`` is ``research.question.JOIN_STATUSES`` (what ``verified_join`` made of the owner's free text) and
+# ``pointer_status`` is ``POINTER_STATUSES`` (whether a stored pointer still reaches a record). Neither is research
+# eligibility, a gate or a validation (R-36) - there is no field in this group that could say so.
+class RefIn(Model):
+    """One reference line as the form sends it: the kind, then the id or free text beside it. A ticker or a name typed
+    here is not a join; ``question_view`` runs the filter on it and reports what came back."""
+
+    ref_kind: Literal["report", "security", "library", "memory", "quant"]
+    ref_id: str = Field(min_length=1, max_length=200)
+
+
+class SavedQuestionIn(Model):
+    """The whole form. No ``security_id`` and no ``origin``: the join is derived from the pointers by
+    ``verified_join``, and the origin is the home's own mode - neither is something a caller may assert."""
+
+    question: str = Field(min_length=1, max_length=200)
+    as_of_session: date
+    conclusion: str = Field(min_length=1, max_length=2000)
+    disposition: Literal["OPEN", "ANSWERED", "ABANDONED", "NOT_ACTIONABLE"]
+    disposition_reason: str = Field("", max_length=500)
+    refs: list[RefIn] = Field(default_factory=list, max_length=20)
+
+    @field_validator("question")
+    @classmethod
+    def _owners_own_words(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("question must not be blank; it is never auto-filled from a ticker or a name")
+        return v
+
+    @model_validator(mode="after")
+    def _a_reason_for_a_closed_question(self) -> "SavedQuestionIn":
+        if self.disposition in ("ABANDONED", "NOT_ACTIONABLE") and len(self.disposition_reason.strip()) < 3:
+            raise ValueError(f"{self.disposition} needs a disposition_reason of at least 3 characters")
+        return self
+
+
+class SavedQuestionRefRow(Model):
+    ref_kind: str
+    ref_id: str
+    ref_digest: str
+    pointer_status: Literal["RESOLVED", "NOT_FOUND", "NOT_CHECKED"]
+    pointer_note: str = ""
+
+
+class SavedQuestionRow(Model):
+    """One saved question as stored, plus the two states the page prints beside it."""
+
+    thread_id: str
+    record_key: str
+    revision: int
+    amends: str | None = None
+    question: str
+    as_of_session: date
+    conclusion: str
+    disposition: Literal["OPEN", "ANSWERED", "ABANDONED", "NOT_ACTIONABLE"]
+    disposition_reason: str
+    origin: str
+    recorded_at: datetime                     # the store's own insert stamp, never a payload copy
+    security_id: str | None = None            # set only by a verified join
+    security_label: str | None = None
+    join_status: Literal["JOINED", "AMBIGUOUS", "NOT_A_KEY"] | None = None
+    join_note: str = ""
+    effect_note: str = Field(min_length=1)    # the service's own sentence on what the record does not do: no default and
+                                              # never empty, so a row that cannot say it fails rather than print nothing
+    refs: list[SavedQuestionRefRow] = Field(default_factory=list)
+
+
+class SavedQuestionList(Model):
+    questions: list[SavedQuestionRow] = Field(default_factory=list)
+    excluded_other_origin: int = 0
+
+
+class SavedQuestionDetail(Model):
+    question: SavedQuestionRow                # the head revision
+    history: list[SavedQuestionRow] = Field(default_factory=list)   # every revision, oldest first
 
 
 # ----------------------------------------------------------------------------------------------- system

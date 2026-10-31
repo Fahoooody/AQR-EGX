@@ -93,11 +93,14 @@ export interface UrlState {
   series?: string;
   /** The security (ISIN) open on the Market data page. Never a report security: this page is not part of a report. */
   market?: string;
+  /** The saved-question thread open on the Research page. A record key never fits: ``ID`` excludes ``@``, so
+   *  ``t_…@r2`` in this slot is reported invalid instead of quietly selecting another revision. */
+  q?: string;
   /** "simple" shows the five plain pages instead of the terminal. */
   ui?: "simple";
   /** Selections the address named but that are not valid identifiers; shown as unavailable, never replaced by a
    *  default. Never written back to the address bar; a deliberate new choice clears it. */
-  invalid?: ("report" | "stock" | "series" | "market")[];
+  invalid?: ("report" | "stock" | "series" | "market" | "q")[];
 }
 
 const ID = /^[A-Za-z0-9._:-]{1,80}$/;
@@ -126,6 +129,9 @@ export function parseUrl(search: string): UrlState {
   const mk = q.get("market");
   if (mk && ID.test(mk)) st.market = mk;
   else if (mk) invalid.push("market");
+  const qq = q.get("q");
+  if (qq && ID.test(qq)) st.q = qq;
+  else if (qq) invalid.push("q");
   if (q.get("ui") === "simple") st.ui = "simple";
   if (invalid.length) st.invalid = invalid;
   return st;
@@ -141,6 +147,7 @@ export function toSearch(st: UrlState): string {
   if (st.panel) q.set("panel", st.panel);
   if (st.series) q.set("series", st.series);
   if (st.market) q.set("market", st.market);
+  if (st.q) q.set("q", st.q);
   if (st.ui) q.set("ui", st.ui);
   return `?${q.toString()}`;
 }

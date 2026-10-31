@@ -39,6 +39,7 @@ from egxlab import contracts as C
 from egxlab.api import contracts as A
 from egxlab.api import layouts as LAY
 from egxlab.api import status as STATUS
+from egxlab.api.question_view import SAVED_EFFECT, Questions
 from egxlab.api.quant_view import Conflict, QuantService
 from egxlab.api.service import NotFound, ReadService, config_identity, home_identity, home_name
 from egxlab.api.staging_view import DEFAULT_CANDIDATE_PACKAGE, StagingService
@@ -52,7 +53,7 @@ MAX_BODY = 128_000
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
        "font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 WRITE_ACTIONS = ["record-fill", "record-cash", "record-correction", "approve-strategy", "save-layout", "ml-build-dataset",
-                 "ml-run", "ml-tune", "candidate", "quant-run", "quant-preset-save", "quant-study-run"]
+                 "ml-run", "ml-tune", "candidate", "quant-run", "quant-preset-save", "quant-study-run", "save-question"]
 CANDIDATE_EFFECT = ("RESEARCH_ONLY: the staged histories feed no report, recommendation, portfolio value, order or "
                     "backtest. Price basis stays UNKNOWN.")
 ML_EFFECT = ("DEMO research record only: it feeds no report, strategy, gate, recommendation or order. Not investment "
@@ -253,6 +254,15 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         return A.Envelope[A.LibraryAnswer](meta=svc.meta("LIBRARY"),
                                            data=A.LibraryAnswer(**ans.model_dump(), campaign_id=cid))
 
+    def question_list(_: Request) -> A.Envelope[A.SavedQuestionList]:
+        return A.Envelope[A.SavedQuestionList](meta=svc.meta("RESEARCH"), data=questions.list_questions())
+
+    def question_detail(request: Request) -> A.Envelope[A.SavedQuestionDetail]:
+        tid = request.path_params["thread_id"]
+        if not re.fullmatch(r"t_[0-9a-f]{16}", tid):
+            raise NotFound("No such question thread in this home.")
+        return A.Envelope[A.SavedQuestionDetail](meta=svc.meta("RESEARCH"), data=questions.detail(tid))
+
     # ------------------------------------------------------------------------------------------ writes
     def _result(ok: bool, msg: str, effect: str) -> A.Envelope[A.ActionResult]:
         return A.Envelope[A.ActionResult](meta=svc.meta("LIVE_RECORDS"), data=A.ActionResult(ok=ok, message=msg, effect=effect))
@@ -263,6 +273,7 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
 
     # what the owner records is labelled by the home: DEMO entries in a demo home, MANUAL (owner-entered) in a real one
     entry_origin = C.Origin.DEMO if settings.mode == "demo" else C.Origin.MANUAL
+    questions = Questions(svc, quant.home, entry_origin)   # its pointers reach the same second register quant does
 
     def _date_problem(d: date, what: str) -> str | None:
         # "the future" is judged by today's date in Cairo (the market's date), not the PC's own date, which can differ
@@ -361,6 +372,11 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         return _result(ok, msg, ("Approved. The daily report uses a strategy only when the daily lane can run it exactly "
                                  "as it was evaluated; otherwise the report names it as refused, with the reasons. Issued "
                                  "reports do not change. No order was placed.") if ok else "")
+
+    def save_question(_: Request, p: A.SavedQuestionIn) -> Any:
+        ok, msg = questions.record(p)
+        return A.Envelope[A.ActionResult](meta=svc.meta("RESEARCH"),
+                                          data=A.ActionResult(ok=ok, message=msg, effect=SAVED_EFFECT if ok else ""))
 
     def save_layout(request: Request, p: A.LayoutIn) -> Any:
         name = request.path_params["name"]
@@ -563,6 +579,8 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         R("/api/v1/ledger", read(lambda r: svc.ledger())),
         R("/api/v1/risk-profiles", read(lambda r: svc.risk_profiles(r.query_params.get("report")))),
         R("/api/v1/research", read(lambda r: STATUS.research(svc))),
+        R("/api/v1/questions", read(question_list)),
+        R("/api/v1/questions/{thread_id}", read(question_detail)),
         R("/api/v1/system", read(system)),
         R("/api/v1/system/freshness", read(lambda r: STATUS.freshness(svc, qp_int(r, "window", 60)))),
         R("/api/v1/staging/summary", read(lambda r: staging.summary())),
@@ -586,6 +604,7 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         R("/api/v1/actions/record-cash", write(A.CashIn, record_cash), methods=["POST"]),
         R("/api/v1/actions/record-correction", write(A.CorrectionIn, record_correction), methods=["POST"]),
         R("/api/v1/actions/approve-strategy", write(A.ApprovalIn, approve), methods=["POST"]),
+        R("/api/v1/actions/save-question", write(A.SavedQuestionIn, save_question), methods=["POST"]),
         R("/api/v1/ml", read(ml_overview)),
         R("/api/v1/ml/runs/{run_id}", read(ml_run_detail)),
         R("/api/v1/actions/ml-build-dataset", write(A.MLDatasetIn, ml_build_dataset), methods=["POST"]),

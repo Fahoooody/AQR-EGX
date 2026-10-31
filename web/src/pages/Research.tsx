@@ -1,5 +1,6 @@
 // Research: the strategy in use, recorded research findings (exploratory campaigns), strategies being tested, the checks
-// each result must pass, and the owner's approval. Everything here is a record of tests on past data; nothing trades.
+// each result must pass, the owner's approval, and the owner's own saved questions. Everything here is a record of tests on
+// past data; nothing trades.
 // Campaign records arrive as loosely typed objects, so they are validated here before use: a record that does not match
 // is reported as unreadable instead of being half-shown.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -9,6 +10,7 @@ import { api, ApiError } from "../api";
 import { day, num, stamp, toSearch, UNAVAILABLE, type UrlState } from "../lib";
 import { type Column, ContextLine, Empty, ErrorBox, Loading, Note, Pill, Section, Table, Tile } from "../ui";
 import { LibrarySection } from "./Library";
+import { SavedQuestionsSection } from "./SavedQuestions";
 import { SimplePageNav } from "../simple/SimplePageNav";
 import { TermCtx, type TermValue } from "../terminal/context";
 import { MlPanel } from "../terminal/panels/ml";
@@ -686,6 +688,7 @@ export function ResearchPage({ mode, go, url, theme = "dark" }: ResearchPageProp
         ["rs-strategies", "Strategies"],
         ["rs-results", "Results"],
         ["rs-approvals", "Approvals"],
+        ["rs-questions", "Saved questions"],
         ["rs-library", "Document library"],
       ]} />
       <Note tone="info" icon="flask">
@@ -825,6 +828,8 @@ export function ResearchPage({ mode, go, url, theme = "dark" }: ResearchPageProp
           <Table<Rec> rows={d.approvals} rowKey={(r) => cell(r, "Approval")} columns={approvalCols} />
         )}
       </Section>
+
+      <SavedQuestionsSection url={curUrl} go={go} mode={mode} />
 
       <LibrarySection />
     </div>

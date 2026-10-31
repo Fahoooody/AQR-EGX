@@ -537,3 +537,89 @@ class RiskProfile(Record):
     min_forecast_confidence: Literal["LOW", "MEDIUM", "HIGH"]
     allow_new_buys: bool = True
     notes: str = ""
+
+
+# ------------------------------------------------------------------ the owner's saved question
+class Ref(BaseModel):
+    """One pointer leaving a saved question. ``ref_digest`` is the pointed-at record's ``Record.digest()`` where
+    that record lives in this store, and ``""`` where it cannot be checked (a quant pointer with no quant home)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    ref_kind: Literal["report", "security", "library", "memory", "quant"]
+    ref_id: str
+    ref_digest: str = ""
+
+
+DISPOSITIONS = ("OPEN", "ANSWERED", "ABANDONED", "NOT_ACTIONABLE")
+
+
+def question_thread_id(question: str, as_of_session: date, origin: Origin) -> str:
+    """The thread's identity, derived rather than issued: ``campaign.py:266``'s construction with its clock term
+    removed, so the same question under the same lens and origin always lands on the same thread and a retry can
+    never mint a second copy of one fact."""
+    return "t_" + content_hash([question, as_of_session.isoformat(), origin.value])[:16]
+
+
+class SavedQuestion(Record):
+    """What the owner asked, when they asked it, and what they concluded. Purely the **workflow** register (R-36):
+    saving this validates nothing, changes no gate and authorises no trade - and there is no field here that could
+    claim otherwise. Append-only: an edit writes ``@r2`` beside ``@r1``, it never rewrites it."""
+
+    record_key: str
+    thread_id: str = Field(pattern=r"^t_[0-9a-f]{16}$")
+    revision: int = Field(ge=1)
+    amends: str | None = None
+    question: str = Field(min_length=1, max_length=200)
+    as_of_session: date
+    security_id: str | None = None          # only a verified join puts a value here (research/question.py)
+    refs: tuple[Ref, ...] = ()
+    conclusion: str = Field(min_length=1, max_length=2000)
+    disposition: Literal["OPEN", "ANSWERED", "ABANDONED", "NOT_ACTIONABLE"]
+    disposition_reason: str = ""
+    origin: Origin
+
+    @field_validator("disposition", mode="before")
+    @classmethod
+    def _workflow_vocabulary_only(cls, v: Any) -> Any:
+        if v not in DISPOSITIONS:
+            raise ValueError(
+                f"disposition {v!r} is not a workflow status. The registers are separate (R-36): research "
+                "eligibility and investment validation are recorded elsewhere and never here. Use OPEN, "
+                "ANSWERED, ABANDONED or NOT_ACTIONABLE.")
+        return v
+
+    @field_validator("question")
+    @classmethod
+    def _owners_own_words(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("question must not be blank, and is never auto-filled from a ticker or name")
+        return v
+
+    @field_validator("refs")
+    @classmethod
+    def _pointers_are_capped(cls, v: tuple[Ref, ...]) -> tuple[Ref, ...]:
+        if len(v) > 20:
+            raise ValueError(f"at most 20 refs (a saved question carries pointers, not an export): got {len(v)}")
+        return v
+
+    @field_validator("security_id")
+    @classmethod
+    def _a_join_or_nothing(cls, v: str | None) -> str | None:
+        if v is not None and not v.strip():
+            raise ValueError("security_id is either a verified join or absent; an empty string is neither")
+        return v
+
+    @model_validator(mode="after")
+    def _shape(self) -> "SavedQuestion":
+        if self.thread_id != question_thread_id(self.question, self.as_of_session, self.origin):
+            raise ValueError(f"thread_id {self.thread_id!r} is not the derivation of this question, lens and origin")
+        if self.record_key != f"{self.thread_id}@r{self.revision}":
+            raise ValueError(f"record_key must be {self.thread_id}@r{self.revision}")
+        expected_amends = None if self.revision == 1 else f"{self.thread_id}@r{self.revision - 1}"
+        if self.amends != expected_amends:
+            raise ValueError(f"revision {self.revision} amends {expected_amends!r}, not {self.amends!r}")
+        if self.disposition in ("ABANDONED", "NOT_ACTIONABLE") and len(self.disposition_reason.strip()) < 3:
+            raise ValueError(f"{self.disposition} needs a disposition_reason of at least 3 characters")
+        return self
+
