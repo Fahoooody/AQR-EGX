@@ -1,6 +1,7 @@
 # T-022 — Price-candidate default tests portable; frozen v4 artifact checks explicitly selected
 
-Status: REVIEW (final code-changing commit `4c305e8`; focused independent recheck READY FOR REVIEW; integration recommended, owner decision pending)
+Status: DONE and INTEGRATED LOCALLY (2026-10-31): final code `4c305e8` (independent recheck READY FOR REVIEW) fast-forwarded with its record `a4b9934` into `claude/egx-quant-lab-build-xrej1s` (`dd84728` -> `a4b9934`) on the owner's instruction; post-integration default selection + guard PASS, 103 passed, 4 deselected. Not pushed.
+Integrator: Claude Code / Opus 5.5, 2026-10-31 (this record only; no code change)
 Writer: Qoder Desktop / session default model (requested model unspecified), since 2026-10-30 07:40 Cairo (05:40 UTC)
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-022   Branch: task/T-022   Base: `dd847287dc44ae72d067a4f3dca245725890c733`
 Resources: test-home for every check; the frozen artifact is only read (copied to tmp), never written
@@ -44,6 +45,9 @@ writes, collector changes, package installation, integration and push; the froze
   remain read-only." — task message, 2026-10-30.
 - 2026-10-30 (owner, chat, demonstration): "Do not rename, delete or temporarily hide the owner's original folder to
   demonstrate this. Use isolated fixtures and an appropriate controlled test arrangement." — task message, 2026-10-30.
+- 2026-10-31 (owner, chat): "Authorise local integration of task/T-022, including final code commit 4c305e8 and its
+  bookkeeping record a4b9934. Do not push." Also: reuse the existing frozen-artifact evidence; no repeat live/frozen run
+  or full repository suite unless a new change or failure justifies it; leave worktree cleanup for later.
 - Standing (T-021): no push (D5); no integration without a separate decision.
 
 ## Starting evidence (writer, 2026-10-30)
@@ -63,6 +67,7 @@ This file.
 ## Checks (stamps only, newest first; under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-022\runs\`)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-10-31 07:53 | **PASS, 103 passed, 4 deselected** (81 default + 22 guard; the 4 `frozen_candidate` checks deselected); post-integration | integrated main `a4b9934` (code = `4c305e8`), detached `AQR-EGX-wt\T-022-check`, 0 changed paths | `-ExpectBranch DETACHED -CommandLine "python -m pytest tests/unit/test_price_candidate_adapter.py tests/unit/test_candidate_integration.py tests/unit/test_default_suite_isolation.py -rfEsxX"` | `20261031T075357444Z_812f52_a4b9934e` |
 | 2026-10-30 19:49 | **PASS, 5 passed, 59 deselected** | `4c305e8`, 0 changed paths | `-k "eligibility_table or own_return_mask or manifest_digest_and_file_bytes or live_v4_require" -v` (negative controls + frozen contract) | `20261030T194905198Z_f03aa0_4c305e81` |
 | 2026-10-30 19:48 | **PASS, MARKER-OVERLAP conftest@e5773f2=fails committed=passes** | `4c305e8`, 0 changed paths | `python …\outputs\tasks\T-022\check_marker_overlap_coverage.py` (differential coverage of the double-marker fix) | `20261030T194857388Z_688abd_4c305e81` |
 | 2026-10-30 19:48 | **FAIL, exit 1, MARKER-OVERLAP old=passes new=passes** | `4c305e8`, 0 changed paths | first version of the same script with the wrong baseline commit (`c3e736f`, which already contains the fix); probe error, superseded by `688abd` | `20261030T194840554Z_3cab86_4c305e81` |
@@ -109,6 +114,14 @@ This file.
 | `0c0d456` (doc-only delta `e5773f2`) | AQR Auditor — independent read-only agent; client/model identity not disclosed to the writer | READY FOR REVIEW, no blocking findings. Low: (1) the guard cannot see a `LIVE_*` constant imported under another name; (2) a test carrying both markers would be reported twice; (3) folder present but manifest absent now skips instead of erroring; (4) a stamp alone does not prove the frozen folder untouched (the wrapper's protected list omits it). | (1) stated in the guard's Limits; (2) fixed in `fdba4d4`; (3) accepted as deliberate (explicitly selected check); (4) accepted (`scripts\verify.ps1` is T-001 scope), independent digest and mtime recorded. Fixes re-verified at `fdba4d4` by `f00b33`,`3bb6c6`,`5a3d4b`,`a9cf20`,`d7ee3a`,`ea1133`. |
 
 ## Log (newest first)
+- 2026-10-31 07:55 UTC integrator: integration. Preconditions: main checkout clean at `dd84728`, which is the merge base
+  and an ancestor of `task/T-022` (fast-forward still possible; no commits on main since the base); `4c305e8` is the last
+  code-changing commit and every one of its seven stamps above is PASS on HEAD `4c305e8` with 0 changed paths (the
+  superseded probe FAIL `3cab86` aside); the only later commit `a4b9934` changes this file alone (`git diff 4c305e8 a4b9934`
+  outside it is empty). `git merge --ff-only task/T-022`: `dd84728` -> `a4b9934` (6 files), no conflicts. Post-integration
+  default selection + guard PASS (stamp `812f52`, same counts as the `babbdd` + `8b0c74` pair at `4c305e8`). Frozen-artifact
+  evidence reused, not rerun (`6c9cda` 4 passed, audit `a66fa5` 0 accesses, `f03aa0`); no full suite (owner). Not pushed.
+  Worktrees `T-022`, `T-022-base-check`, `T-022-check` left in place.
 - 2026-10-30 19:53 UTC writer: `4c305e8` fails an incomplete frozen candidate (absent still skips), adds the differential double-marker coverage and corrects the guard's Limits; seven stamps on it, one (the first probe with a wrong baseline) disclosed as a probe error; focused independent recheck READY FOR REVIEW at `4c305e8`; task stays REVIEW with an integration recommendation.
 - 2026-10-30 19:42 UTC writer: independent review recorded (READY FOR REVIEW, four Low); `fdba4d4` fixes two of them, documents one, accepts one; six checks at `fdba4d4` PASS with 0 changed paths; task back in REVIEW awaiting the owner.
 - 2026-10-30 19:35 UTC writer: final stamps on `0c0d456` (default 80/4, guard 21, frozen 4, audit 0 accesses + 1 control, callers 36, negative controls 4); task set to REVIEW; separate read-only review requested.
@@ -117,5 +130,5 @@ This file.
 - 2026-10-30 07:40 Cairo (05:40 UTC) writer: task opened; ID T-022 checked unused (no task file, branch, worktree or evidence folder); worktree from `dd84728`, the integration checkout's clean head; T-021 is an ancestor.
 
 ## Next action
-Recommend integrating `4c305e8` (branch `task/T-022`) into `AQR-EGX`. The owner decides; no push (D5) and no integration
-by the writer.
+Owner: decide when to remove the worktrees `AQR-EGX-wt\T-022`, `T-022-base-check` and `T-022-check` (`git worktree remove`;
+branch `task/T-022` stays). Push only on approval (D5).
