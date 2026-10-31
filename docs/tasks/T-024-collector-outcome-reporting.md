@@ -1,54 +1,90 @@
 # T-024 — Collector outcome reporting: distinguish healthy, degraded and critical runs
 
-Status: REVIEW — candidate prepared and tested, **not installed**, **not accepted**
+Status: REVIEW — launcher candidate and application change prepared and tested, **not installed**, **not accepted**
 Writer: WorkBuddy / deepseek-v4.1-flash, since 2026-10-31 16:20 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-024   Branch: task/T-024   Base: 7e3ac45b96928505601987f61f273028aea52dd0
-Resources: test-home (no app code runs; the candidate is a PowerShell launcher tested against stub children)
-Frontend checks: not needed (no web change)
+Resources: test-home (the launcher is tested against stub children; the reader tests use synthetic records)
+Frontend checks: needed — `npm ci` run once in this worktree's `web\`, then `npm --prefix web run test` and
+`npm --prefix web run typecheck` through `verify.ps1`
 
 ## Goal
 
-Make the collector's own result distinguish a healthy collection, a degraded one and a critical failure, without
-hiding any failed step and without changing what any existing consumer reads.
+Make the collector's own result distinguish a healthy collection, a degraded one and a critical failure — at the task
+result, in the run record, and on the screen that shows it — without hiding any failed step and without changing what
+any existing consumer reads.
 
 ## Scope
 
-Editable: `docs/tasks/T-024-collector-outcome-reporting.md` (this file), `tests/unit/test_collector_outcome_contract.py`.
+Editable:
+- `docs/tasks/T-024-collector-outcome-reporting.md` (this file)
+- `src/egxlab/api/status.py` — the run reader
+- `web/src/pages/System.tsx` — the collector run card
+- `tests/unit/test_collector_outcome_contract.py`, `tests/unit/test_collector_runs_outcome.py`
+- `web/src/systemCollector.test.tsx`
+
 Candidate artefact (outside the repository, never installed by this task):
 `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-024\candidate\Run-Collection.ps1`.
 
 Read only: the installed collector `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\egx_collection_v1` (its
 `Run-Collection.ps1`, `collect.py`, `collect_documents.py`, `build_report.py` and `data\runs\`), the scheduled task
 `\EGX-Research-Collector-v1`, `scripts\Run-Market-Pipeline.ps1`, `src\egxlab\market\build.py`,
-`src\egxlab\api\status.py`.
+`src\egxlab\api\contracts.py`, `web/src/schemas.ts`.
 
 Out of scope: count reconciliation (222/223/224), historical backfill, source-access repair (CIB_INDEX, Incapsula,
-Yahoo `INSTRUMENT_TYPE_MISMATCH`), the trigger's DST drift, `data\collector.lock`, any change to the scheduled task,
-any change to the application repository's code, and installation.
+Yahoo `INSTRUMENT_TYPE_MISMATCH`), the trigger's DST drift, `data\collector.lock`, the BOM and any other document-state
+repair (recorded separately in `BOM-NOTE.md`), any change to the scheduled task, and installation.
 
 ## Acceptance
 
+Launcher:
+
 - [x] An outcome table maps every run to exactly one of healthy / optional-source degraded / degraded market output /
-      critical / exception, with a distinct observable result — `outputs\tasks\T-024\candidate\CONTRACT.md` §3.
-- [x] The old failures are reproduced against the **installed** launcher, not asserted — matrix scenarios `OLD-*`
-      (exit 1 from the documents step alone; exit 0 for a PARTIAL pipeline).
-- [x] The repaired script produces the table's results, keeps every failed step with its real exit code, and writes
-      every step log — matrix scenarios `NEW-*`, 33/33 PASS.
-- [x] Existing consumers still read the record — `tests/unit/test_collector_outcome_contract.py`, 8 passed, PASS stamp.
-- [x] Installation and rollback are exact, with the SHA-256 of the files the patch was prepared against —
-      `outputs\tasks\T-024\INSTALL.md`.
-- [x] A separate reviewer inspected the final candidate — four rounds, `outputs\tasks\T-024\REVIEW.md`. Same model
-      family, so **reviewed but not accepted**; the verdict is recorded as `ACCEPT_WITH_NOTES`, never `ACCEPTED`.
+      critical / exception, with a distinct observable result — `candidate\CONTRACT.md` §3.
+- [x] The old failures are reproduced against the **installed** launcher, not asserted — matrix scenarios `OLD-*`.
+- [x] The repaired launcher produces the table's results, keeps every failed step with its real exit code, and writes
+      every step log — matrix 33/33 PASS.
+
+Application:
+
+- [x] The run reader recognises the new contract — `tests/unit/test_collector_runs_outcome.py`, written first and red
+      on the unchanged code (4 of the first 13 failed).
+- [x] Historical records without `outcome` read exactly as before — three tests pin the old strings.
+- [x] `RUNNING_OR_INTERRUPTED` precedence: a missing completion record does not become a completed `ERROR` — tested, and
+      the launcher's own error text is carried in the sentence instead.
+- [x] Degraded market output and optional-source degradation are visibly distinguished from healthy completion — the
+      card shows PARTIAL with a warning icon and a sentence naming which half is degraded; eight card tests.
+- [x] Step exit codes and logs stay available — asserted per step, and the card keeps its "All steps" table.
+- [x] Malformed and unknown outcomes never raise and never invent a verdict — six shapes tested.
+- [x] Wording, not just parsing — every reader test asserts `status_text` verbatim, and the card tests assert the pill's
+      word and the absence of a contradiction.
+
+Both:
+
+- [x] Every affected check re-run through `verify.ps1` — 158 python tests, 342 frontend tests, typecheck, matrix 33/33.
+- [x] A separate reviewer inspected the combined contract and the changed code — seven rounds, `REVIEW.md`; the last
+      returned ACCEPT_WITH_NOTES and its notes were applied afterwards in `d2bbf6a`, which is **not itself reviewed**.
+- [x] `INSTALL.md` carries the final identities and a rollback for each of the two artefacts.
 
 ## Owner decisions
 
 - 2026-10-31, chat: "Prepare and test a bounded repair to AQR's collector outcome reporting. … This authorises
   preparation and testing only. Do not replace the installed collector, change scheduled tasks, launch collection,
   stop unrelated processes, install dependencies, push or modify another worker's files."
-- 2026-10-31, chat: "Do not simply ignore the documents error or turn partial results into success." — so a degraded
-  run must not exit 0, and a `PARTIAL` build must not be recorded as a clean step.
+- 2026-10-31, chat: "Do not simply ignore the documents error or turn partial results into success."
 - 2026-10-31, chat: "If separate review is unavailable, label the candidate unreviewed rather than claiming acceptance."
-- 2026-10-31, chat: "Have a separate reviewer inspect the final candidate and tests."
+- 2026-10-31, chat, scope extension: "Teach the app's collection-run reader to recognise the new run.json outcome
+  contract. Preserve compatibility with historical records that lack outcome. Preserve RUNNING_OR_INTERRUPTED
+  precedence… Ensure degraded market output and optional-source degradation are visibly distinguished from healthy
+  completion. Keep actual step exit codes and logs available. Write failing tests first… Verify both the reader result
+  and the user-visible wording—not just parsing. Investigate the BOM issue separately… Obtain independent review of the
+  final combined reporting contract and changed code. Same-model-family review is allowed; disclose it accurately."
+- 2026-10-31, chat, on the card: "Show this run as **PARTIAL**, not COMPLETE or FAILED. Authorised scope extension:
+  update the backend status mapping and frontend collection-run card together. Pill: **PARTIAL**. Explanation:
+  'Collection finished, but the market output is incomplete.' Preserve the reported reason and step details… Use a
+  warning icon and text alongside colour. Keep RUNNING_OR_INTERRUPTED precedence and historical-record compatibility.
+  Add focused backend and frontend tests proving this exact case renders PARTIAL. Do not invent a success label to
+  avoid touching the frontend. Coordinate file ownership with T-023 before editing shared files. No unrelated redesign
+  or installation."
 
 ## Bookkeeping-only paths
 
@@ -58,44 +94,56 @@ This file.
 
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
-| 2026-10-31 15:25 | PASS (8 passed) | `HEAD 7e3ac45b` + dirty digest, worktree `task/T-024`, resources `test-home`/demo | `python -m pytest tests/unit/test_collector_outcome_contract.py` | `outputs\tasks\T-024\runs\20261031T152559210Z_054229_7e3ac45b\stamp.json` |
-| 2026-10-31 15:25 | PASS (33/33) — harness, not a stamp | candidate `c7c3d262…`, installed `9e84f02e…` unchanged after | `powershell -File tests\Invoke-OutcomeMatrix.ps1` | `outputs\tasks\T-024\evidence\matrix.json`, `MATRIX.md` |
+| 2026-10-31 16:15 | PASS (342 tests) | `task/T-024` `37313ac`, worktree, frontend | `npm --prefix web run test` | `outputs\tasks\T-024\runs\20261031T161545392Z_b05ec5_37313ac6\stamp.json` |
+| 2026-10-31 16:14 | PASS (158 passed, 13 deselected) | `task/T-024` `37313ac`, worktree | `python -m pytest tests/unit/test_api_app.py tests/unit/test_collection_adapter.py tests/unit/test_market_build.py tests/unit/test_market_outcome.py tests/unit/test_collector_runs_outcome.py tests/unit/test_collector_outcome_contract.py` | `outputs\tasks\T-024\runs\20261031T161450226Z_f918b7_37313ac6\stamp.json` |
+| 2026-10-31 16:14 | PASS (27 passed) | `task/T-024` `37313ac` | `python -m pytest tests/unit/test_collector_runs_outcome.py` | `outputs\tasks\T-024\runs\20261031T161430924Z_489325_37313ac6\stamp.json` |
+| 2026-10-31 16:08 | PASS (typecheck) | `task/T-024` `f625d6c` | `npm --prefix web run typecheck` | `outputs\tasks\T-024\runs\20261031T160831323Z_16bb42_f625d6c5\stamp.json` |
+| 2026-10-31 16:06 | PASS (8 passed) | `task/T-024` `f625d6c` | `npm --prefix web run test -- src/systemCollector.test.tsx` | `outputs\tasks\T-024\runs\20261031T160642925Z_fb3340_f625d6c5\stamp.json` |
+| 2026-10-31 15:48 | PASS (33/33) — harness, not a stamp | candidate `c7c3d262…`, installed `9e84f02e…` unchanged after | `powershell -File tests\Invoke-OutcomeMatrix.ps1` | `outputs\tasks\T-024\evidence\matrix.json` |
 
 ## Observations
 
 | When | What was observed | By | Artifact |
 | --- | --- | --- | --- |
 | 2026-10-31 14:35 Cairo | Task result 1 caused only by `public-document-sample`; `market-pipeline` recorded `exit 0` while its own record says `PARTIAL (exit 2)` | prior operational check | `outputs\aqr_collection_operational_check_20261031\REPORT.md` §4 |
-| 2026-10-31 16:40 Cairo | `egxlab.market.build` reads `runs\<latest>\run.json` steps for `public-document-sample`; `egxlab.api.status.collector_runs` derives PARTIAL from any nonzero step — the record cannot be cleaned up | T-024 | `CONTRACT.md` §2 |
-| 2026-10-31 17:05 Cairo | The installed `run.json` carries a UTF-8 BOM and `build.py` reads plain UTF-8, so `latest_attempt.exit_code` is always `None`. Pre-existing, documented, deliberately not changed | T-024 | `TEST-EVIDENCE.md` §6 |
-| 2026-10-31 17:10 Cairo | The application's run list still reports a degraded-market run as `COMPLETE`; measured with the real reader | T-024 | `evidence\probes.txt` |
-| 2026-10-31 17:12 Cairo | A run that dies before the documents step leaves `egx_documents = UNAVAILABLE` under **both** launchers — pre-existing, not introduced here | T-024 | `TEST-EVIDENCE.md` §5 |
+| 2026-10-31 16:40 Cairo | `egxlab.market.build` reads `runs\<latest>\run.json` steps; `collector_runs` derived PARTIAL from any nonzero step — the record cannot be cleaned up | T-024 | `CONTRACT.md` §2 |
+| 2026-10-31 17:05 Cairo | The installed `run.json` carries a UTF-8 BOM and `build.py` reads plain UTF-8, so the documents exit code is always `None` | T-024 | `BOM-NOTE.md` |
+| 2026-10-31 17:10 Cairo | The application's run list reported a degraded-market run as `COMPLETE` — the gap the extension closes | T-024 | `evidence\probes.txt` |
+| 2026-10-31 17:12 Cairo | A run that dies before the documents step leaves `egx_documents = UNAVAILABLE` under both launchers — pre-existing | T-024 | `TEST-EVIDENCE.md` §5 |
+| 2026-10-31 17:45 Cairo | T-023 is IN_PROGRESS in its own worktree and has changed `contracts.py`, `schemas.ts`, `api.ts`, `app.py` and its own tests. The four paths this task changes are disjoint from all of them, so the branch can be integrated without touching another worker's files | T-024 | `git diff --name-only 7e3ac45 task/T-023` |
 
 ## Review
 
 | Reviewed artefact | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
-| `1c17b798…` | independent agent context, same model family | 1 blocking, 3 high, 3 medium, 2 nit | all repaired or answered — `REVIEW.md` round 1 |
-| `908a1d40…` | independent agent context, same model family | 2 high, 4 medium | one repaired, one shown pre-existing, one repaired, one argued — round 2 |
-| `e48d5656…` | independent agent context, same model family | 1 high, 3 medium, 3 low | all repaired — round 3 |
-| `c7c3d262…` (final) | independent agent context, same model family | `ACCEPT_WITH_NOTES`; 1 blocking, 1 high, 2 medium, 2 low, 3 nit, all documentation | all repaired — round 4 |
+| launcher `1c17b798…` | independent agent context, same model family | 1 blocking, 3 high, 3 medium, 2 nit | repaired — `REVIEW.md` round 1 |
+| launcher `908a1d40…` | independent agent context | 2 high, 4 medium | one repaired, one shown pre-existing — round 2 |
+| launcher `e48d5656…` | independent agent context | 1 high, 3 medium, 3 low | repaired — round 3 |
+| launcher `c7c3d262…` (final) | independent agent context | ACCEPT_WITH_NOTES, all documentation | repaired — round 4 |
+| app `ee31b0e` | independent agent context | NEEDS_FIX, 2 high, 4 medium, 4 low | repaired — round 5 |
+| app `f625d6c` | independent agent context | NEEDS_FIX, 2 high, 2 medium, 4 low | repaired — round 6 |
+| app `37313ac` | independent agent context | ACCEPT_WITH_NOTES, 1 medium, 5 low, 2 nit | repaired in `d2bbf6a`, **which is not itself reviewed** |
 
-Not a different client or model, so this does not meet `AGENTS.md`'s review bar. The candidate is reviewed but **not
-accepted**.
+Same model family, so this does not meet `AGENTS.md`'s "different client or model" bar. The work is reviewed but **not
+accepted**; the owner is the accepting authority.
 
 ## Log (newest first)
 
-- 2026-10-31 17:30 T-024 writer: four review rounds closed, documentation aligned to the final hash, matrix 33/33 and
-  the reader tests 8/8 green. Not installed, not pushed.
-- 2026-10-31 17:15 T-024 writer: final verification review; every note repaired (hashes, counts, BOM rationale, ERROR and
-  CRITICAL rows, stamp↔filename test, follow-up warning).
-- 2026-10-31 16:50 T-024 writer: third review; parse cut fixed to match lines that are exactly `{`/`}`, nested-outcome
-  scenario added, probes made reproducible.
-- 2026-10-31 16:30 T-024 writer: second review; three-attempt parse, `launcher_errors` folder, `$egxRunPersisted`.
-- 2026-10-31 16:20 T-024 writer: task opened; ID checked unused on every ref; worktree created from `7e3ac45`.
+- 2026-10-31 18:20 T-024 writer: scope extension closed — reader, card and 35 new tests green; documentation aligned to
+  `d2bbf6a`. Not installed, not pushed, not integrated.
+- 2026-10-31 18:10 T-024 writer: round 7 notes applied (one error sentence, strict `published`, accurate docstrings),
+  suites re-run.
+- 2026-10-31 17:55 T-024 writer: round 6 fixes — a crash keeps its reason, the card stops claiming liveness.
+- 2026-10-31 17:40 T-024 writer: round 5 fixes — derived sentences, unverified wording, fixture exit codes, FAILED card
+  tests.
+- 2026-10-31 17:20 T-024 writer: reader and card implemented against failing tests; `npm ci` run once in the worktree.
+- 2026-10-31 17:10 T-024 writer: T-023 overlap checked before editing; no shared path.
+- 2026-10-31 17:00 T-024 writer: owner authorised the scope extension and chose PARTIAL with the market sentence.
+- 2026-10-31 16:20 T-024 writer: launcher candidate finished at REVIEW; task file opened; ID checked unused on every ref.
 
 ## Next action
 
-Owner reads `outputs\tasks\T-024\INSTALL.md`, checks the installed hash is still `9e84f02e…`, and decides whether to
-install the candidate; if yes, follow §2 and §3 there and confirm the installed hash becomes `c7c3d262…` before the next
-fire (19:30 Cairo).
+Owner decides, in this order: (1) whether to install artefact A (the launcher) — `INSTALL.md` §2, hash gate
+`9e84f02e…` → `c7c3d262…`; (2) whether to integrate artefact B (the application) — `INSTALL.md` §3, branch `task/T-024`
+at `d2bbf6a`, then rebuild the frontend and restart. Either can be installed without the other. Before the next fire,
+confirm the launcher hash; after it, read `run.json`'s `outcome.state` and the card together.
