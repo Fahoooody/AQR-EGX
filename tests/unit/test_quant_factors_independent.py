@@ -1,5 +1,6 @@
-"""T-010 independent verification of ``egxlab.quant.factors`` (``factor-evaluation/2``), with the forward-return and
-return helpers it calls (``momentum.forward_returns``, ``panel.returns`` / ``log_returns``).
+"""T-010 independent verification of ``egxlab.quant.factors`` (written against ``factor-evaluation/2``; repaired under
+T-017, now ``factor-evaluation/3``), with the forward-return and return helpers it calls
+(``momentum.forward_returns``, ``panel.returns`` / ``log_returns``).
 
 Synthetic or hand-built data only. Every expected value comes from a hand calculation, a plain-Python/numpy
 implementation written in this file (average-rank Spearman, integer-ceiling buckets, Holm step-down, Newey-West by a
@@ -11,11 +12,11 @@ used as a reference.
 Group -> frozen spec item (A1-A12) and hypothesis (J1-J9) of ``outputs/tasks/T-010/PREREGISTRATION_AND_SPEC.md``
   test_A1_*        A1, J1   momentum window = hand sum of lookback-skip log returns; docstring wording pinned
   test_A2_*        A2       reversal
-  test_A3_*        A3, J2   low volatility: window over sessions, min_periods, NaNs shorten the sample (docstring pinned)
+  test_A3_*        A3, J2   low volatility: window over sessions, min_periods, NaNs shorten the sample (disclosure repaired)
   test_A4_*        A4       liquidity (NULL volume, zero volume)
   test_A5_*        A5       forward return, gaps, masks
   test_A6_*        A6       rank IC: hand value, ties, threshold, sampling rows
-  test_A7_*, J6    A7       spread: hand value; tie-breaking depends on column order (F-1, strict xfail + pin)
+  test_A7_*, J6    A7       spread: hand value; average-rank buckets make tied values order-free (F-1a repaired in T-017)
   test_A8_*        A8       iid t
   test_A9_*, J3    A9       Newey-West: hand example, own quadratic form, P010 eq. (5), lag rule, Student-t df
   test_A10_*, J4   A10      train/holdout: own pipeline equality, perturbation, boundary for h = 1, 5, 20
@@ -40,7 +41,9 @@ Paper layer (conformance amendment; equations read on page renders, see VERIFIER
   Holm 1979, OLS.
 
 Confirmed defects follow the T-004 convention: a strict ``xfail(raises=AssertionError)`` asserting the CORRECT behaviour
-plus a passing pin of the current output with the measured magnitude.
+plus a passing pin of the current output with the measured magnitude. T-017 repaired F-1a (the J6 test now runs
+unmarked) and the disclosure text; F-2 remains an OPEN statistical-calibration defect and its strict xfail stays,
+assertion and bound unchanged.
 """
 from __future__ import annotations
 
@@ -269,9 +272,13 @@ def test_A1_J1_momentum_is_the_hand_sum_of_lookback_minus_skip_log_returns():
 
 
 def test_J1_momentum_docstring_wording_pin_window_is_lookback_minus_skip_returns():
-    """Convention / disclosure (no defect): the docstring says 'log return over lookback sessions ending skip ago',
-    which reads as ``lookback`` returns ending at t-skip. The engine sums lookback-skip returns (the JT '12-1' form:
-    the price ratio from t-lookback to t-skip). Quantified against the docstring's literal reading."""
+    """Convention (disclosure repaired in T-017): the docstring now states the sum of the last ``lookback - skip`` log
+    returns (the JT '12-1' form: the price ratio from t-lookback to t-skip) and that a gap or mask is never bridged.
+    The engine value is unchanged; it is checked against that hand window and against the old literal 'lookback
+    returns ending t-skip' reading the text used to suggest."""
+    doc = F.__doc__
+    assert "lookback - skip" in doc and "never bridged" in doc
+    assert "log return over ``lookback`` sessions ending ``skip``" not in doc
     lr, panel = _lr_panel()
     lookback, skip = 10, 3
     m = F.factor_panels(panel, _p(lookback=lookback, skip=skip))["momentum"].to_numpy()
@@ -343,9 +350,13 @@ def test_A3_low_volatility_is_minus_the_ddof1_std_with_min_periods():
     assert np.isnan(lv[4]).all() and not np.isnan(lv[5]).any()               # partial windows from 5 returns on
 
 
-def test_J2_nans_inside_the_window_shorten_the_sample_docstring_says_usable_returns():
-    """Convention / disclosure (no defect): withheld returns shrink the sample inside the window (still >= min_periods)
-    instead of reaching back for ``vol_window`` usable returns as the docstring says. Quantified."""
+def test_J2_nans_inside_the_window_shorten_the_sample_and_the_docstring_states_the_fixed_window():
+    """Convention (disclosure repaired in T-017): withheld returns shrink the sample inside the fixed session window
+    (still >= min_periods); the docstring now says so instead of claiming the last ``vol_window`` usable returns.
+    The engine value is unchanged; it is quantified against both readings."""
+    doc = F.__doc__
+    assert "usable daily returns inside the last ``vol_window`` sessions" in doc
+    assert "rather than reaching back for ``vol_window`` usable returns" in doc
     r, c = _simple_panel(T=40, N=2, seed=7)
     vw = 10
     wh = np.zeros(c.shape, dtype=bool)
@@ -355,7 +366,7 @@ def test_J2_nans_inside_the_window_shorten_the_sample_docstring_says_usable_retu
     inside = np.array([r[s, 0] for s in range(t - vw + 1, t + 1) if not wh[s, 0]])      # rows 6..15 minus 12..14
     assert len(inside) == 7
     np.testing.assert_allclose(lv[t, 0], -inside.std(ddof=1), atol=1e-12)
-    usable = [s for s in range(t, 0, -1) if not wh[s, 0]][:vw]               # docstring reading: last 10 usable returns
+    usable = [s for s in range(t, 0, -1) if not wh[s, 0]][:vw]               # old docstring reading (pre-T-017): last 10 usable
     docstring = -np.array([r[s, 0] for s in usable]).std(ddof=1)
     assert len(usable) == vw and usable[-1] == 3
     diff = abs(lv[t, 0] - docstring)
@@ -480,10 +491,6 @@ def _same_or_both_nan(a, b):
     return a == pytest.approx(b, abs=1e-12)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="T-010 F-1: with tied factor values the quantile spread depends on column order "
-                          "(rank method='first'): all-tied gives +0.04 vs -0.04, a partial tie across the bucket "
-                          "boundary gives 0.0 vs 0.2")
 def test_J6_spread_is_invariant_to_column_order_when_factor_values_tie():
     a = _tie_case(np.arange(6))
     b = _tie_case(np.arange(6)[::-1])
@@ -501,19 +508,18 @@ def test_J6_equality_helper_is_nan_aware():
     assert not _same_or_both_nan(nan, 0.1) and not _same_or_both_nan(0.1, nan) and not _same_or_both_nan(0.04, -0.04)
 
 
-def test_J6_pin_tie_breaking_by_column_order_measured():
-    """Pin of the current output (F-1, low severity, reachable on real data wherever returns tie, e.g. stale closes give
-    exactly equal zero momentum/reversal). All six factor values tied: IC is undefined (None) yet the spread is +0.04
-    in one column order and -0.04 in the reverse order; both equal the arbitrary 'last two minus first two' of the order."""
+def test_J6_pin_average_rank_buckets_make_tied_spreads_order_free():
+    """Pin of the repaired rule (F-1a, T-017): midranks make the spread a function of the values, not the column
+    order. All six factor values tied: every midrank is 3.5 and every bucket is 2, so buckets 1 and 3 are empty and
+    the spread is NaN in both orders (it was +0.04 / -0.04 before the repair). A partial tie across the q = 2 boundary
+    puts the tied pair in bucket 2, giving 0.2 in both orders (it was 0.0 vs 0.2). The rank IC is unchanged."""
     a, b = _tie_case(np.arange(6)), _tie_case(np.arange(6)[::-1])
     assert pd.isna(a["ic"]) and pd.isna(b["ic"])
-    assert a["spread"] == pytest.approx(0.04, abs=1e-12)
-    assert b["spread"] == pytest.approx(-0.04, abs=1e-12)
-    # partial tie straddling the bucket boundary (q = 2, ranks 1,2 | 3,4): swapping the two tied names' returns moves the
-    # spread from 0.0 to 0.2 while the rank IC (average ranks) is order-free
+    assert pd.isna(a["spread"]) and pd.isna(b["spread"])
+    # partial tie straddling the bucket boundary (q = 2, midranks 1 | 2.5, 2.5, 4): both orders give the same spread
     f, y = _frames([[1, 2, 2, 3]], [[.1, .4, .2, .3]])
     f3, y3 = _frames([[1, 2, 2, 3]], [[.1, .2, .4, .3]])
-    assert F.evaluate(f, y, 1, 2).loc[0, "spread"] == pytest.approx(0.0, abs=1e-12)
+    assert F.evaluate(f, y, 1, 2).loc[0, "spread"] == pytest.approx(0.2, abs=1e-12)
     assert F.evaluate(f3, y3, 1, 2).loc[0, "spread"] == pytest.approx(0.2, abs=1e-12)
     assert F.evaluate(f, y, 1, 2).loc[0, "ic"] == pytest.approx(own_spearman([1, 2, 2, 3], [.1, .4, .2, .3]), abs=1e-12)
 
@@ -840,6 +846,12 @@ def test_A12_complete_row_rule_drops_a_date_for_every_security_when_any_return_i
     assert 0.05 < loss < 0.6                                                   # measured loss for this panel recorded in the log
 
 
+def test_T017_A12_exposures_disclose_the_common_row_rule():
+    """Disclosure (A12): the docstring must state that the equal-weight market is ``mean(skipna=False)`` and that every
+    security therefore reports the same row count (a date with any missing return leaves every regression)."""
+    assert "skipna=False" in F.__doc__ and "same row count" in F.__doc__
+
+
 def test_A12_guard_boundary_29_rows_refused_30_rows_fitted():
     """4 factors + market -> max(30, 5+5) = 30 rows. With lookback L the first complete long-short date is L+1, so the
     number of rows is T - 1 - L for a gap-free panel (hand): T = 51, L = 20 gives 30; T = 50 gives 29."""
@@ -888,6 +900,37 @@ def test_J5_all_four_factors_are_causal_and_sensitive_where_they_should_be(t):
 
 
 # ------------------------------------------------------------------------------------------------ J8 selection / labels
+def test_T017_all_tied_cross_sections_report_no_spread():
+    """F-1a follow-through: average-rank buckets put an all-tied cross-section entirely in the middle bucket, so no
+    bucket 1 or q exists and every session's spread is NaN (it used to be an arbitrary +-0.04 that depended on column
+    order). ``evaluate`` is read directly; the ic_summary column then carries no finite spread. The row value passes
+    through ``_num`` before the frame; pandas stores a float column, so NaN (not a number) is what a caller sees."""
+    T, N = 40, 4
+    idx = pd.Index(pd.date_range("2024-01-01", periods=T, freq="D"), name="session")
+    cols = [f"A{i}" for i in range(N)]
+    close = pd.DataFrame(np.full((T, N), 100.0), index=idx, columns=cols)
+    withheld = pd.DataFrame(False, index=idx, columns=cols)
+    panel = ResearchPanel("SYNTHETIC", close, withheld)
+    p = _p(lookback=5, skip=0, reversal_window=5, vol_window=10, horizons=[1], rebalance=1,
+           quantiles=3, train_fraction=0.5)
+    ev = F.evaluate(F.factor_panels(panel, p)["momentum"], forward_returns(panel, 1), 1, 3)
+    assert len(ev) == T - 6                                              # rows 0-4 lack a factor, row 39 lacks a forward return
+    assert ev["spread"].isna().all()
+    res = F.run(panel, p, None, None)
+    ic = res.artifacts["ic_summary"]
+    assert set(ic["factor"]) == {"momentum", "reversal", "low_volatility"}   # no volume -> no liquidity row
+    assert pd.isna(pd.to_numeric(ic["spread_mean"], errors="coerce")).all()
+    assert res.summary["strongest_factor"] is None and res.summary["strongest_ic_mean"] is None
+
+
+def test_T017_J8_strongest_labels_name_full_sample_versus_training():
+    """Disclosure (J8): the docstring must say that ``strongest_ic_*`` are FULL-SAMPLE (training + holdout) figures and
+    that ``strongest_train_*`` are the training window only, so the two are not read as the same quantity."""
+    text = F.__doc__ + " " + " ".join(F.SPEC.limitations)
+    assert "FULL-SAMPLE" in text
+    assert "``strongest_train_*`` are the training window only" in text
+
+
 def test_J8_selection_is_argmax_of_abs_train_ic_mean_and_exactly_one_row():
     res = run_main()
     ic = res.artifacts["ic_summary"]
@@ -953,6 +996,17 @@ J9_SE = math.sqrt(J9_NOMINAL * (1 - J9_NOMINAL) / J9_REPS)
 J9_HAC_MAX = 2 * J9_NOMINAL + 2 * J9_SE            # declared before running (VERIFIER_LOG.md)
 J9_IID_MIN = J9_NOMINAL + 3 * J9_SE
 _J9 = {}
+
+
+def test_T017_F2_hac_calibration_is_disclosed_as_liberal_and_open():
+    """D-d option (a): disclosure only. The engine, kernel, bandwidth, reference distribution and the J9 bound are
+    unchanged; the text must state that the HAC t remains liberal for persistent factors at the default settings
+    (measured 14.58 % at nominal 5 %, declared bound 12.8 %) and that the defect is open."""
+    text = F.__doc__ + " " + (F.hac_mean.__doc__ or "") + " " + " ".join(F.SPEC.limitations)
+    assert "liberal" in text
+    assert "14.58" in text and "12.8" in text
+    assert "anti-conservative" in text
+    assert J9_HAC_MAX == pytest.approx(0.128, abs=1e-3)                      # 0.1281366: bound not moved by the disclosure
 
 
 def _j9_rates(factor, T, reps, h=20, reb=5, N=20):
