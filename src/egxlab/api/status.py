@@ -195,10 +195,14 @@ def _names(items: Any) -> list[str]:
 
 
 def _pipeline(outcome: dict[str, Any]) -> dict[str, Any] | None:
+    """The record's market verdict, when it holds one that names a state rather than an empty string."""
     pipeline = outcome.get("market_pipeline")
-    if isinstance(pipeline, dict) and isinstance(pipeline.get("state"), str) and pipeline["state"]:
-        return pipeline
-    return None
+    if not isinstance(pipeline, dict):
+        return None
+    state = pipeline.get("state")
+    if not isinstance(state, str) or not state.strip():
+        return None
+    return {**pipeline, "state": state.strip()}
 
 
 def _published(pipeline: dict[str, Any]) -> bool | None:
@@ -252,7 +256,11 @@ def _optional_text(outcome: dict[str, Any], steps: list[Any]) -> str:
 
 
 def _severe_detail(state: str, outcome: dict[str, Any]) -> str:
-    """The launcher's own words for a critical or error run: its error text, else its first reason."""
+    """The launcher's own words for a critical or error run.
+
+    An error record has an error text of its own; a critical record does not — it is a verdict about steps or a build —
+    so both fall back to the first stated reason.
+    """
     if state == "ERROR":
         error = outcome.get("error")
         if isinstance(error, str) and error.strip():

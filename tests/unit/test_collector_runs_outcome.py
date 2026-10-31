@@ -15,7 +15,8 @@ Precedence, in this order:
 3. the step record               -> FAILED when no step completed, PARTIAL when some failed, COMPLETE when all are clean
 4. the launcher's verdict        -> can only move that towards less healthy: a degraded verdict makes a clean or partly
                                     failed run PARTIAL, a critical verdict does the same when no step failed, and an
-                                    error verdict also adds the launcher's own message to the step wording
+                                    error verdict adds the launcher's own message — to the step wording, or in place of
+                                    it when no step failed
 5. no outcome, or one this build cannot read -> step 3's result, exactly as before
 """
 from __future__ import annotations
@@ -224,6 +225,37 @@ def test_a_publication_flag_that_is_not_a_boolean_is_not_read_as_one(tmp_path):
     outcome = _outcome("DEGRADED_MARKET_OUTPUT", pipeline={"state": "PARTIAL", "exit_code": 2, "published": 1})
     run = _one(_root(tmp_path, outcome=outcome))
     assert run.status_text == MARKET_LEAD + " The build reported PARTIAL and its publication state is not recorded."
+
+
+def test_a_pipeline_state_that_is_only_whitespace_is_not_a_verdict(tmp_path):
+    """`""` and `" "` name no state; the sentence must not become 'The build reported .'"""
+    for index, state in enumerate(("", "   ")):
+        root = tmp_path / f"blank-{index}"
+        outcome = _outcome("DEGRADED_MARKET_OUTPUT", pipeline={"state": state, "exit_code": 2, "published": True})
+        run = _one(_root(root, outcome=outcome))
+        assert run.status == "PARTIAL"
+        assert run.status_text == (UNVERIFIED_LEAD + " The build left no readable verdict.")
+
+
+def test_a_critical_outcome_with_every_step_failed_stays_failed(tmp_path):
+    """The strongest step statement wins; a critical verdict adds nothing to it."""
+    steps = [(n, 1) for n, _ in CLEAN_STEPS]
+    outcome = _outcome("CRITICAL", reasons=["required step egx-market-observation exited 1"])
+    run = _one(_root(tmp_path, steps=steps, outcome=outcome))
+    assert run.status == "FAILED"
+    assert run.status_text == "Failed: no step completed"
+
+
+def test_an_unpublished_pipeline_does_not_claim_the_market_output_is_complete(tmp_path):
+    """A truthy non-boolean `published` is not the record saying it published."""
+    steps = [(n, 1 if n == "public-document-sample" else 0) for n, _ in CLEAN_STEPS]
+    for index, published in enumerate((1, 0, None)):
+        root = tmp_path / f"published-{index}"
+        outcome = _outcome("DEGRADED_OPTIONAL_SOURCE",
+                           pipeline={"state": "OK", "exit_code": 0, "published": published},
+                           optional_failed=["public-document-sample"])
+        run = _one(_root(root, steps=steps, outcome=outcome))
+        assert run.status_text == "Collection finished, but an optional source failed: public-document-sample exited 1."
 
 
 def test_an_inconsistent_market_verdict_is_not_called_incomplete(tmp_path):
