@@ -37,8 +37,9 @@ exactly the same rows.
 
 **Overlapping targets.** With ``horizon > 1`` consecutive targets share sessions, so the effective sample is much
 smaller than the row count: a row count of 500 with ``horizon = 20`` carries roughly 25 independent observations. The
-row count is reported, the overlap is stated, and a **block bootstrap** (``research.stats.block_bootstrap_indices``,
-reused) gives the interval on the information coefficient and on the error differential. The block bootstrap is the
+row count is reported, the overlap is stated, and a **stationary block bootstrap** (Politis & Romano 1994;
+``research.stats.block_bootstrap_indices``, geometric block lengths with mean ``block_len`` and wrap-around, reused)
+gives the interval on the information coefficient and on the error differential. The block bootstrap is the
 mitigation, **not a cure**: it assumes stationarity and dependence that decays within ``block_len`` sessions, and the
 IID standard error reported beside it is invalid here (it under-covers, which the test suite measures).
 
@@ -67,6 +68,22 @@ on the standardised design ridge shrinks by roughly ``n/(n + alpha)`` at an orth
 correlation with the target is below ``alpha``, so ``alpha`` of order 0.01–0.1 bites. The default 0.05 is a stated
 value, not a tuned one: no grid is searched, and a caller who sweeps ``alpha`` must count the sweep as trials.
 
+``l1_ratio`` mixes the two penalties, and ``l1_ratio = 0`` is ridge only in the sense of ``Ridge``'s
+``alpha_ridge = n * alpha`` on this ``n``-row standardised design (the same orthogonal-design shrink
+``n/(n + alpha)`` above); stated alone as "0 = ridge" it would overstate the equivalence. ``elastic_net`` is the
+**naive elastic net** of Zou & Hastie (2005), not their corrected estimate: it applies
+``alpha * (l1_ratio * |beta|_1 + (1 - l1_ratio) / 2 * |beta|_2^2)`` directly, whereas the paper's corrected
+coefficients are ``(1 + lambda_2)`` times these (its design rescaling). Reading these coefficients against the
+paper's uncorrected table is consistent; against its corrected table it is not.
+
+**Headline selection.** ``best_model``/``best_ic``/``best_ic_ci_*``/``oos_ic``/``oos_r2`` are the figures of the
+requested candidate with the highest information coefficient **on the test window**, and ``baseline_model`` is the
+requested baseline with the highest one on the same window. The selection and the scoring therefore use the same
+rows, and the reported interval is the winner's own: it is not adjusted for the selection. With several candidates
+the maximum flatters the winner; with one candidate the candidate side selects nothing (the baseline side still
+selects). ``beats_baseline_ic_ci`` inherits both choices and is not a test of superiority; the limitations below
+state what was measured about it.
+
 **Units.** ``oos_r2`` is dimensionless (1 - SSE / SSE around the *test window's own mean*, so it can be negative);
 ``mae`` is in simple-return units per session-row; ``ic`` is a Spearman rank correlation in [-1, 1]; ``hit_rate`` is a
 share of rows where the sign of the forecast matches the sign of the realised return. Nothing here is EGP, a return, a
@@ -88,7 +105,14 @@ the ``trials`` artifact is the honest denominator for a deflated judgement made 
 ``horizon > 1`` the effective sample is smaller than the row count and the block interval is indicative. (5) No
 hyper-parameter grid is searched here — ``alpha`` and ``l1_ratio`` are stated values, not tuned ones; a caller who
 sweeps them must count the sweep as trials. (6) Synthetic or demo panels say nothing about any market; staged real data
-is restricted close-only research, and investment validation is NOT VALIDATED.
+is restricted close-only research, and investment validation is NOT VALIDATED. (7) The headline candidate and the
+baseline it is compared with are both chosen on the test window they are scored on, and nothing here adjusts for that
+selection; ``beats_baseline_ic_ci`` is anti-conservative and is NOT a test of superiority. In the T-014 review probes
+(not re-measured by this task) a declared 0.95 interval at ``h=20`` with ``n_boot=200`` for ``baseline_previous``
+covered a true information coefficient of zero only 0.72 of the time, with overlapping targets the main driver and
+selection adding further excess; the calibration question is OPEN. (8) ``elastic_net`` is the naive elastic net of Zou
+& Hastie (2005): the recorded coefficients are the uncorrected ones, and the paper's corrected estimate is
+``(1 + lambda_2)`` times them.
 """
 from __future__ import annotations
 
@@ -104,7 +128,7 @@ from egxlab.quant.panel import ResearchPanel
 from egxlab.quant.workbench import EngineResult, EngineSpec, MethodRefused, ParamSpec, register
 from egxlab.research.stats import block_bootstrap_indices
 
-VERSION = "regression-study/1"
+VERSION = "regression-study/2"
 MODEL_IDS = ("baseline_zero", "baseline_mean", "baseline_previous", "ols", "ridge", "lasso", "elastic_net")
 BASELINES = ("baseline_zero", "baseline_mean", "baseline_previous")
 LINEAR = ("ols", "ridge", "lasso", "elastic_net")
@@ -122,7 +146,9 @@ SPEC = EngineSpec(
              "split, train-only standardisation and an optional rolling origin) against zero, training-mean and "
              "naive-persistence baselines: out-of-sample R2, MAE, a Spearman information coefficient with a "
              "block-bootstrap interval, sign hit rate, the error differential against every baseline, and every fit "
-             "counted as a trial."),
+             "counted as a trial. The headline candidate and baseline are selected on the test window they are scored "
+             "on with no selection adjustment, and elastic_net is the naive Zou-Hastie form (the paper's corrected "
+             "coefficients are (1 + lambda_2) times the recorded ones)."),
     panel_kinds=("synthetic", "demo", "staged"),
     params=(
         ParamSpec("target", "str", "", "security whose forward return is the target (empty = the panel's first)"),
@@ -139,7 +165,9 @@ SPEC = EngineSpec(
         ParamSpec("mom_window", "int", 20, "sessions of the rolling momentum feature", 2, 250),
         ParamSpec("alpha", "float", 0.05, "regularisation strength on the standardised design (ridge/lasso/elastic net)",
                   0.0, 1e6),
-        ParamSpec("l1_ratio", "float", 0.5, "elastic net mixing (1 = lasso, 0 = ridge)", 0.0, 1.0),
+        ParamSpec("l1_ratio", "float", 0.5, "elastic net mixing (1 = lasso, 0 = ridge only when alpha_ridge = n * alpha); "
+                                          "elastic_net is the naive elastic net of Zou & Hastie 2005, whose corrected "
+                                          "coefficients are (1 + lambda_2) times these", 0.0, 1.0),
         ParamSpec("refit_every", "int", 0, "0 = one fit; N = refit every N test sessions (each fit is a trial)", 0, 1000),
         ParamSpec("n_boot", "int", 1000, "block-bootstrap replications", 200, 10000),
         ParamSpec("block_len", "int", 20, "mean block length of the block bootstrap (sessions)", 1, 250),
@@ -157,6 +185,14 @@ SPEC = EngineSpec(
         "about a later regime.",
         "Synthetic and demo panels say nothing about EGX securities; staged real data is restricted close-only "
         "research. No investment validation.",
+        "The headline candidate and the baseline it is compared with are both selected on the test window they are "
+        "scored on, and that selection is not adjusted for. beats_baseline_ic_ci is anti-conservative and is NOT a "
+        "test of superiority: in the T-014 review probes (not re-measured here) a declared 0.95 interval at h=20 with "
+        "n_boot=200 for baseline_previous covered a true information coefficient of zero only 0.72 of the time, with "
+        "overlapping targets the main driver and selection adding further excess. The calibration question is OPEN.",
+        "elastic_net is the naive elastic net of Zou & Hastie (2005): the coefficients are the uncorrected ones, and "
+        "the paper's corrected estimate is (1 + lambda_2) times them. l1_ratio = 0 equals ridge only at "
+        "alpha_ridge = n * alpha on the standardised training design.",
     ),
     capability={"backend_complete": "YES", "gui_complete": "YES (quant workbench)", "synthetic_verified": "YES",
                 "restricted_historical_tested": "NOT RUN (close-only staged panels can run it; none was run here)",
@@ -560,7 +596,9 @@ def fit_model(model_id: str, Xtr: np.ndarray, ytr: np.ndarray, Xte: np.ndarray, 
                        + (f", l1_ratio={l1_ratio!r}" if model_id == "elastic_net" else "")
                        + "); the reported coefficient is the equivalent RAW-scale slope, and no standard error is "
                          "reported because the penalised estimator's sampling distribution is not the OLS one. "
-                         + ident["identification_note"] + (f" With collinear columns the penalty picks among them: "
+                       + ("This is the NAIVE elastic net of Zou & Hastie (2005): the corrected estimate is "
+                          "(1 + lambda_2) times these coefficients. " if model_id == "elastic_net" else "")
+                       + ident["identification_note"] + (f" With collinear columns the penalty picks among them: "
                                                            f"which column gets the coefficient is a property of alpha "
                                                            f"and l1_ratio, not of the data."
                                                            if ident["rank_deficient"] else ""))
@@ -871,6 +909,35 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: Any) ->
 
     scored = [m for m in models if math.isfinite(float(ic[models.index(m)]))]
     not_scored = [m for m in models if m not in scored]
+    cand_txt, base_txt = ", ".join(cand_ids), ", ".join(base_ids)
+    if len(cand_ids) == 1:
+        headline_selection = (
+            f"best_model, best_ic, best_ic_ci_low/high, oos_ic and oos_r2 are the figures of the 1 candidate "
+            f"({cand_txt}): with 1 candidate the candidate side selects nothing, so only that candidate's own "
+            f"interval is reported and it is not adjusted. baseline_model and baseline_ic still select the baseline "
+            f"with the highest information coefficient on the same test window among the {len(base_ids)} requested "
+            f"baseline(s) ({base_txt}); that baseline selection is not adjusted either.")
+    else:
+        headline_selection = (
+            f"best_model, best_ic, best_ic_ci_low/high, oos_ic and oos_r2 are the figures of the single candidate "
+            f"with the highest Spearman information coefficient on the test window among the {len(cand_ids)} "
+            f"candidates ({cand_txt}); the reported interval is that winner's own and it is not adjusted for the "
+            f"selection. baseline_model and baseline_ic choose the baseline with the highest information coefficient "
+            f"on the same test window among the {len(base_ids)} requested baseline(s) ({base_txt}), also not "
+            f"adjusted.")
+    beats_baseline_ic_ci_note = (
+        "beats_baseline_ic_ci is anti-conservative and is NOT a test of superiority. It is the lower bound of a "
+        "percentile stationary-bootstrap interval on the selected candidate's information coefficient MINUS the "
+        "selected baseline's, both chosen on the test window they are scored on, with no selection adjustment. Its "
+        "measured null rejection rate is far above the nominal 2.5% one-sided size: 19% (candidate ols only) and 21% "
+        "(four candidates) over 150 replications at h=5 with n_boot=200 under a null whose true information "
+        "coefficient is zero, and 10-12% at h=1, with selecting the best of several candidates adding roughly 2-4 "
+        "points on top (T-014 review probes, sel_probe.py, not re-measured by this task). Overlapping targets - not "
+        "selection alone - drive most of the excess: with baseline_previous at h=20 and n_boot=200 a declared 0.95 "
+        "interval covered a true information coefficient of zero only 0.72 of the time (the IID interval 0.33). Those "
+        "probes cover only that configuration: the default h=5 with n_boot=1000 was not measured, and this is not a "
+        "calibration of the flag for other horizons, panels or model sets. Correcting the intervals is OPEN and is "
+        "not done by this record.")
     summary = _clean({
         "target": target, "horizon": h, "train_fraction": float(p["train_fraction"]),
         "n_usable_rows": int(n), "n_features": int(n_feat),
@@ -903,6 +970,8 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: Any) ->
         "best_vs_baseline_ic_diff": ic_diff,
         "ic_diff_ci_low": ic_diff_lo, "ic_diff_ci_high": ic_diff_hi,
         "beats_baseline_ic_ci": (bool(ic_diff_lo > 0) if math.isfinite(ic_diff_lo) else None),
+        "headline_selection": headline_selection,
+        "beats_baseline_ic_ci_note": beats_baseline_ic_ci_note,
         "oos_ic": float(ic[best_j]) if best_j is not None else float("nan"),
         "oos_r2": float(r2[best_j]) if best_j is not None else float("nan"),
         "ci_level": CI_LEVEL, "n_boot": int(p["n_boot"]), "block_len": int(p["block_len"]),
@@ -967,7 +1036,10 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: Any) ->
          OVERLAP_NOTE if h > 1 else "horizon 1: targets do not overlap.",
          "Coefficient standard errors are in-sample diagnostics of the fit under the classical homoskedastic "
          "convention, not out-of-sample evidence; they are valid only when the errors are independent and "
-         "homoskedastic, which the ols_first_fit_inference screen tests (see se_convention)."] + extra_limits)
+         "homoskedastic, which the ols_first_fit_inference screen tests (see se_convention).",
+         "The headline candidate and baseline are selected on the test window they are scored on, with no selection "
+         "adjustment, and beats_baseline_ic_ci is anti-conservative, not a test of superiority (see "
+         "beats_baseline_ic_ci_note)."] + extra_limits)
 
 
 __all__ = ["SPEC", "run", "feature_matrix", "study_rows", "forward_return", "trailing_return",
