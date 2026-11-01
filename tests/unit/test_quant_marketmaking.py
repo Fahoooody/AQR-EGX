@@ -259,7 +259,7 @@ def test_the_engine_runs_through_the_workbench_and_saves_its_artifacts(tmp_path)
     params = {"n_steps": 60, "horizon_minutes": 60.0, "n_paths": 120}
     rec, created = run_experiment(home, "marketmaking", panel_spec=spec, params=params, seed=2024)
     assert created and rec.status == "SUCCEEDED", rec.error
-    assert rec.engine_version.startswith("avellaneda-stoikov/1+")
+    assert rec.engine_version.startswith("avellaneda-stoikov/2+")
     for name in ("inventory_paths", "pnl_distribution", "quotes", "comparison"):
         assert name in rec.artifacts
     inv = home.table(rec.experiment_id, "inventory_paths")

@@ -35,6 +35,7 @@ reproduced here, and are recorded as an untested claim rather than asserted.
 """
 from __future__ import annotations
 
+import hashlib
 import math
 
 import numpy as np
@@ -119,8 +120,12 @@ def _eq18_distance(target: float, gamma: float, A: float = A_INTENSITY, kappa: f
 
 # --------------------------------------------------------------------------------------- checks
 def test_p0_the_engine_identity_under_test_is_pinned():
-    """A stamp is valid only for one engine identity; a silent version bump must show up as a failure."""
-    assert MM.VERSION == "avellaneda-stoikov/1"
+    """A stamp is valid only for one engine identity; a silent version bump must show up as a failure.
+
+    T-027 deliberately moved the identity from ``/1`` to ``/2``: the saved ``quotes.reservation`` artifact changed
+    (it is now the pre-fill reservation of its own row), while every trading output is unchanged. Experiment ids
+    include the engine version, so stored ``/1`` records are neither rewritten nor reinterpreted."""
+    assert MM.VERSION == "avellaneda-stoikov/2"
     assert "Avellaneda-Stoikov (2008)" in MM.CONVENTION
 
 
@@ -334,10 +339,12 @@ def test_p10_saved_quotes_table_reservation_column_belongs_to_the_quotes_in_the_
     """The saved ``quotes`` table must be internally consistent: its ``reservation`` column should be the
     reservation price for the bid/ask saved in that same row (P023 eqs. 25, 29-30).
 
-    This is the known defect this task reproduces.  ``_simulate`` appends the record after it has updated ``q``,
-    so ``reservation`` uses the POST-fill inventory while ``bid``/``ask``/delta columns use the PRE-fill inventory
-    that the quote was actually posted with.  The rows therefore disagree by ``lot * g sigma^2 (T-t)`` on every
-    row where a fill occurred.  Documented and left unfixed here: a production change is a separate repair task.
+    Regression for T-026 finding F-1, repaired in T-027.  ``_simulate`` updates ``q`` from the fill draws, so the
+    record used to be appended with the POST-fill inventory in ``reservation`` while ``bid``/``ask``/delta columns
+    used the PRE-fill inventory the quote was actually posted with.  The engine now captures the recorded path's
+    pre-fill inventory for the saved reservation only.  The reconstruction below is unchanged from the failing
+    version of this test: it derives the pre-fill inventory from ``inventory_after`` and the two fill flags, so a
+    regression would show the same ``lot * g sigma^2 (T-t)`` disagreement on every filled row.
     """
     quotes = MM.run(None, _params(), 20261101, None).artifacts["quotes"]
     mismatches = []
@@ -352,3 +359,80 @@ def test_p10_saved_quotes_table_reservation_column_belongs_to_the_quotes_in_the_
     assert not mismatches, (
         "saved reservation column uses post-fill inventory while the quotes use pre-fill inventory; "
         f"{len(mismatches)} of {len(quotes)} rows disagree, first five: {mismatches[:5]}")
+
+
+def _inventory_paths_digest(res) -> str:
+    inv = res.artifacts["inventory_paths"]
+    return hashlib.sha256(np.ascontiguousarray(inv.to_numpy(dtype=float)).tobytes()).hexdigest()
+
+
+def test_p11_reservation_repair_changes_no_trading_output_and_recording_can_be_disabled():
+    """T-027 before/after regression: the saved reservation fix must not move any trading number.
+
+    Every pinned value below is the PRE-repair output of ``avellaneda-stoikov/1`` at commit ``df83943``, seed
+    ``20261101``, captured through ``verify.ps1`` before the fix
+    (``outputs\\tasks\\T-027\\before_after\\pre_repair.json``, run ``20261101T144212896Z_241766_df83943a``); the same
+    capture after the fix proves the full objects are equal, and this test keeps the meaningful subset pinned so a
+    later change to the fill simulation, the quotes or the accounting fails here.  Whole-precision floats are
+    pinned on purpose: the seeded simulation is deterministic and any movement is a regression, not noise.
+
+    The second half exercises the recording branch directly: ``run`` always records path 0, so ``record_path=None``
+    is the only way to show that disabling recording leaves the trading outputs untouched and merely omits the
+    saved rows.
+    """
+    res = MM.run(None, _params(), 20261101, None)
+    s = res.summary
+    # Avellaneda-Stoikov trading outputs, pre-repair
+    assert s["mean_pnl"] == pytest.approx(57.04449731849978, rel=1e-12)
+    assert s["std_pnl"] == pytest.approx(6.5699289685046525, rel=1e-12)
+    assert s["mean_abs_inventory"] == pytest.approx(1.0646268656716418, rel=1e-12)
+    assert s["mean_fills"] == pytest.approx(85.4275, rel=1e-12)
+    # symmetric benchmark trading outputs, pre-repair
+    assert s["symmetric_mean_pnl"] == pytest.approx(60.05384364740958, rel=1e-12)
+    assert s["symmetric_std_pnl"] == pytest.approx(11.82087735178846, rel=1e-12)
+    assert s["symmetric_mean_abs_inventory"] == pytest.approx(4.180310945273631, rel=1e-12)
+    assert s["symmetric_mean_fills"] == pytest.approx(81.76, rel=1e-12)
+    assert s["inventory_reduction_vs_symmetric_pct"] == pytest.approx(74.53235226735138, rel=1e-12)
+    assert s["std_pnl_reduction_vs_symmetric_pct"] == pytest.approx(44.42097000938223, rel=1e-12)
+    # distribution percentiles, reconciliation and the floor counts
+    dist = res.artifacts["pnl_distribution"]
+    assert dist["avellaneda_stoikov"]["p05"] == pytest.approx(46.55276974950034, rel=1e-12)
+    assert dist["avellaneda_stoikov"]["p95"] == pytest.approx(68.10717107617667, rel=1e-12)
+    assert dist["symmetric_quoting"]["p05"] == pytest.approx(41.54217082913729, rel=1e-12)
+    assert dist["symmetric_quoting"]["p95"] == pytest.approx(78.7653315227741, rel=1e-12)
+    assert s["reconciliation_max_abs_error"] == 0.0
+    assert s["floored_quote_count_avellaneda_stoikov"] == 332
+    assert s["floored_quote_count_symmetric"] == 0
+    cmp = res.artifacts["comparison"]
+    assert list(cmp["strategy"]) == ["avellaneda_stoikov", "symmetric_quoting"]
+    assert float(cmp.loc[0, "max_abs_inventory"]) == 8.0
+    assert float(cmp.loc[1, "max_abs_inventory"]) == 27.0
+    assert float(cmp.loc[0, "sharpe_per_path"]) == pytest.approx(8.682665762744675, rel=1e-12)
+    assert float(cmp.loc[1, "sharpe_per_path"]) == pytest.approx(5.080320340040042, rel=1e-12)
+    # every column of the saved inventory-path table, pre-repair
+    assert _inventory_paths_digest(res) == \
+        "c3884f9960c0f06ca6d210cb32cfea61cfadc7754d17d32ad5e75b535e18a0d8"
+
+    # recording enabled vs disabled on exactly the inputs ``run`` uses
+    dt = HORIZON / N_STEPS
+    n_paths = 400
+    rng = np.random.default_rng(20261101)
+    mid = np.empty((n_paths, N_STEPS + 1))
+    mid[:, 0] = S0
+    np.cumsum(SIGMA * math.sqrt(dt) * rng.standard_normal((n_paths, N_STEPS)), axis=1, out=mid[:, 1:])
+    mid[:, 1:] += S0
+    ua = rng.random((n_paths, N_STEPS))
+    ub = rng.random((n_paths, N_STEPS))
+    common = dict(gamma=GAMMA, sigma=SIGMA, kappa=KAPPA, A=A_INTENSITY, q_max=10_000_000, lot=LOT,
+                  terminal="mark_at_mid")
+    for skew in (True, False):
+        recorded = MM._simulate(mid, ua, ub, dt, skew=skew, record_path=0, **common)
+        silent = MM._simulate(mid, ua, ub, dt, skew=skew, record_path=None, **common)
+        for key in ("pnl", "cash", "q_terminal", "mid_terminal", "liquidation_cost", "fills", "abs_inv",
+                    "inv_path", "time_avg_abs_inv"):
+            np.testing.assert_array_equal(recorded[key], silent[key], err_msg=f"{key} changed with recording")
+        assert recorded["floored_quotes"] == silent["floored_quotes"]
+        assert len(recorded["quotes"]) == N_STEPS and silent["quotes"] == []
+        # the recorded rows are path 0 of the same arrays
+        assert [row["mid"] for row in recorded["quotes"]] == mid[0, :-1].tolist()
+        assert [row["inventory_after"] for row in recorded["quotes"]] == recorded["inv_path"][0, 1:].tolist()
