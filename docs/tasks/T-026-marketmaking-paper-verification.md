@@ -1,6 +1,6 @@
 # T-026 — Independent paper-based verification of the Avellaneda–Stoikov market-making engine (P023)
 
-Status: REVIEW_REQUIRED (verification complete, one reproduced Low defect; independent review by a different client/model has NOT been obtained)
+Status: READY_FOR_INTEGRATION (verification complete; independent review recorded as ACCEPT_WITHIN_STATED_SCOPE with two Low disclosure findings applied; one reproduced Low saved-artifact defect, repaired separately in T-027)
 Writer: OpenCode / DeepSeek V4.1 Flash Free (`opencode/deepseek-v4.1-flash-free`), since 2026-11-01 16:05 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-026   Branch: task/T-026   Base: b9be0d05ec85732fd96648eda8b201b33392139f
 Resources: test-home
@@ -57,18 +57,21 @@ All checks use the AGENTS.md form from this worktree:
       price (`test_p5_*`).
 - [x] **P023 p. 223 limit.** As gamma -> 0 the quotes and spread collapse to the symmetric `1/kappa` / `2/kappa`
       values (`test_p6_*`).
-- [x] **Engine simulation.** On the paper's parameters, every recorded quote satisfies the spread and centring
-      identities, and a seeded Poisson-binomial count of symmetric-strategy fills is within 4 standard deviations of
-      the declared intensity (`test_p7_*`, `test_p8_*`).
+- [x] **Engine simulation.** On the paper's parameters, every recorded quote **on a non-floored row** satisfies the
+      spread and centring identities; the floor itself is asserted separately (`test_p7_*`). A seeded Poisson-binomial
+      count of **symmetric-strategy** fills at one parameter configuration is within 4 standard deviations of the
+      declared intensity (`test_p8_*`). This does not validate the state-dependent Avellaneda–Stoikov fills or the
+      simulator generally.
 - [x] **Declared variant.** The exact Poisson fill probability `1 - exp(-lambda dt)` is what the engine uses and is
       measurably different from the paper's first-order `lambda dt` at the paper's parameters (`test_p9_*`).
 - [x] **No silent repair.** `git diff b9be0d0 -- src` is empty; existing `tests/unit/test_quant_marketmaking.py`
       still passes (26 passed).
 - [x] **Checks are meaningful.** A planted mutation of the quote split and of the spread in an isolated clone is
       killed by the new tests (stamps below; mutation not left in the delivery).
-- [ ] **Independent review.** Required by AGENTS.md for a consequential numerical claim; a different client/model
-      must review the tested commit. This worker's model is not a different model, so this item is open and the
-      disposition is `REVIEW_REQUIRED`.
+- [x] **Independent review.** OpenCode / GLM-5.3 Flash Free (`opencode/glm-5.3-flash-free`, variant high), a
+      different model from the worker, reviewed the tested commit read only and returned
+      **ACCEPT_WITHIN_STATED_SCOPE** with two Low disclosure findings. The two reviewer stamps are listed under
+      Review; both were run through `verify.ps1` at `d652411`.
 - [x] **Recorded defect.** The reproduced saved-artifact defect is written up below (F-1) with a failing test and a
       proposed minimal repair; no engine code was changed.
 
@@ -137,9 +140,16 @@ Declared variants / unresolved:
   `lambda dt` (the paper's first-order value is about 10% larger at the t=0 quoted distance; `test_p9` asserts
   >5%). This is a variant, not a defect, but it is why the paper's Table 1/2/3 **profit** columns (65.0, 68.6, 31.4)
   are **not** reproduced and remain untested claims here.
-- Quotes at extreme inventory are floored at the mid by the engine; those rows are excluded from the identity check
-  (332 floored quote sides at the paper parameters) and the floor itself is asserted.
-- The saved-artifact defect F-1 above is reproduced but unfixed by design.
+- Quotes at extreme inventory are floored at the mid by the engine. The identity checks in `test_p5`/`test_p7` apply
+  only to non-floored rows; the floor itself is checked separately. At the paper parameters the simulation contains
+  **332 floored quote sides across all paths**; that is not the number of excluded **rows in the single recorded
+  path**, and neither figure should be read as the other.
+- The seeded fill-count check (`test_p8`, seed `20261101`, 4000 paths, `|z| < 4`) covers the **symmetric strategy at
+  one parameter configuration**. It is a sanity check of the Poisson-binomial draw, not validation of the
+  state-dependent Avellaneda–Stoikov fills and not general validation of the simulator.
+- The saved-artifact defect F-1 above is reproduced but unfixed in this task. It is repaired separately in T-027, so
+  the engine is **not** described here as fully verified: the closed-form claims are supported in the stated scope,
+  while the simulator and the exported `reservation` column retain the limits above.
 
 ## Observations
 
@@ -150,15 +160,18 @@ Declared variants / unresolved:
 | 2026-11-01 16:08 | The first run's three failures were mistakes in this worker's oracle, not in the engine: (a) I asserted `r_a - r_b = (1-2q) gamma sigma^2 tau`, but eqs. (6)–(7) give `gamma sigma^2 tau`, independent of `q`; (b) the eq. (18) root bracket `[0, 50]` excluded the negative distance that extreme inventory legitimately produces; (c) the `gamma -> 0` check used an absolute tolerance instead of the analytic `O(gamma)` bound. Fixed; the wrong run is kept as `a0c3ea`. | OpenCode | this file |
 | 2026-11-01 16:09 | F-1 reproduced: 71/200 saved rows have a `reservation` belonging to the post-fill inventory. The 10 other new tests pass on the same tree. | OpenCode | `d3c28b` stamp and `run.log` |
 | 2026-11-01 16:11 | Both planted mutations are killed even though the test file itself is unchanged: flipping the quote split fails p3/p5/p7; removing the spread's time term fails p4/p5/p7. The clones are outside the worktree and are evidence, not delivery. | OpenCode | `0a8e76`, `11a685` stamps |
+| 2026-11-01 16:20 | The independent reviewer re-ran the exact 14:12 selection and the p10 test at `d652411`; the selection PASSed and p10 FAILed with the same 71/200 rows and first mismatch as the worker's saved failure. | OpenCode / GLM-5.3 Flash Free | `5fca4f`, `4e1f90` stamps |
 
 ## Review
 
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
-| `26b4176136eb5095e39a37c9998b3899b1da1527` (test blob `d42183dada83a5a1283f8178c3ae1c05dd9d2985`) | **REVIEW_REQUIRED** — no different client/model was available in this session; the worker's own model (`opencode/deepseek-v4.1-flash-free`) cannot be its own independent reviewer, and no same-model subagent is claimed as independent | — | Not accepted. A different client/model must re-run the 14:12 selection, inspect F-1 and record a verdict here before this task can be closed. |
+| `26b4176136eb5095e39a37c9998b3899b1da1527` (test blob `d42183dada83a5a1283f8178c3ae1c05dd9d2985`), bookkeeping `d6524114ea0bdb42cb566b8c2b477f3095b99885` | **OpenCode / GLM-5.3 Flash Free** (`opencode/glm-5.3-flash-free`, variant high) — a different model from the worker (`opencode/deepseek-v4.1-flash-free`), read only; wrote no code | **ACCEPT_WITHIN_STATED_SCOPE.** Formula checks eqs. (3), (4)–(8), (18)–(20), (25), (29)–(30) and the published 1.49 / 1.35 / 3.02 anchors independently supported from P023; floored-quote exclusion bounded and the floor asserted; fill-count expectation correct for the symmetric strategy; profit columns correctly declared untested; F-1 independently reproduced identically (71/200, first mismatch `99.34893258323022` vs `99.74693258323022`, gap 0.398). **Two Low findings, no Medium/High:** (i) disclosure must say the fill-count check covers only the symmetric strategy at one seeded configuration and is not general simulator validation; (ii) task-file wording must distinguish non-floored quote identities from the separately asserted floor, and the 332 floored sides across the simulation from excluded rows in the recorded path. | Accepted with the two Low disclosure corrections applied in this bookkeeping commit; F-1 remains a separate repair (T-027). Both reviewer stamps recorded: `20261101T142000793Z_5fca4f_d6524114` (PASS, 10 passed / 1 deselected) and `20261101T142029815Z_4e1f90_d6524114` (FAIL, p10 only). |
 
 ## Log (newest first)
 
+- 2026-11-01 16:38 OpenCode: recorded the independent review in this bookkeeping commit — **ACCEPT_WITHIN_STATED_SCOPE** by OpenCode / GLM-5.3 Flash Free (different model, read only), both reviewer stamps, the two Low findings and their fixes. Corrected the acceptance and unresolved wording for non-floored rows versus the separately asserted floor, the 332 simulation side-count versus recorded-path rows, and the symmetric-strategy/one-configuration fill-count scope. F-1 and all original failures are preserved; T-026 marked `READY_FOR_INTEGRATION`.
+- 2026-11-01 16:20 OpenCode / GLM-5.3 Flash Free: independent read-only review completed; no code written. Verdict and both stamps recorded in the Review table above.
 - 2026-11-01 16:13 OpenCode: final checks recorded; the two mutation clones are retained under `outputs\tasks\T-026\mutation_m1|m2\repo` as evidence and are not part of the worktree. Task marked `REVIEW_REQUIRED`; independent review not obtained.
 - 2026-11-01 16:11 OpenCode: mutations planted one line at a time in isolated clones; both FAIL stamps captured; clean-tree PASS re-run for the new file and the existing author tests.
 - 2026-11-01 16:09 OpenCode: defect F-1 reproduced in the full-file run (`d3c28b`, 1 failed / 10 passed) and the defect-free selection passed (`36391c`, 10 passed / 1 deselected); both kept.
@@ -167,5 +180,5 @@ Declared variants / unresolved:
 
 ## Next action
 
-Open a separate repair task (suggested `T-027`) for F-1: capture `q_before` before the fill update in `_simulate`, use
-it for the saved `reservation` column, and promote `test_p10` out of the deselected set; no other change.
+T-027 is open for F-1: capture the recorded path's pre-fill inventory before the fill update in `_simulate`, use it
+for the saved `reservation` column only, and promote `test_p10` into the default selection; no other trading change.
