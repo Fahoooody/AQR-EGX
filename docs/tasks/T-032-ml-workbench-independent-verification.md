@@ -1,6 +1,6 @@
 # T-032 — Independent leakage and evaluation-integrity verification of the ML workbench (DR-010)
 
-Status: IN_PROGRESS
+Status: REVIEW (verification complete; two defects reproduced as strict xfails, no `src/` change; not pushed, not integrated)
 Writer: Claude Code / Sonnet 5.5 (verifier, sole writer of this worktree), since 2026-11-03 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-032   Branch: task/T-032   Base: 9ce59643 (`9ce5964`, T-012 merge into the integration branch)
 Resources: test-home
@@ -48,16 +48,16 @@ schemes. NOT pinned: R2oos, the monthly refit schedule, GKX's validation window 
 expanding-window folds, base-rate benchmark and AUC/Brier/ECE metrics are AQR conventions.
 
 ## Acceptance
-- [ ] Pre-registration committed before the tests (this file).
-- [ ] `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts\verify.ps1 -Task T-032 -CommandLine "python -m pytest tests/unit/test_ml_workbench_independent.py -p no:randomly -rfEsxX"` passes on a clean committed tree.
-- [ ] Existing engine tests pass unchanged:
+- [x] Pre-registration committed before the tests (this file).
+- [x] `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts\verify.ps1 -Task T-032 -CommandLine "python -m pytest tests/unit/test_ml_workbench_independent.py -p no:randomly -rfEsxX"` passes on a clean committed tree.
+- [x] Existing engine tests pass unchanged:
       `... -CommandLine "python -m pytest tests/unit/test_ml_workbench.py tests/unit/test_ml_tuning.py tests/unit/test_ml_lightgbm.py -p no:randomly -rfEsxX"`.
-- [ ] `... -CommandLine "python -m pytest tests/unit/test_default_suite_isolation.py -p no:randomly -rfEsxX"`: the only
+- [x] `... -CommandLine "python -m pytest tests/unit/test_default_suite_isolation.py -p no:randomly -rfEsxX"`: the only
       acceptable offender is `tests/unit/test_quant_factors_independent.py` (line 62, finding E-10, repaired
       separately in T-029). The new test file must not appear. This failure is known at base `9ce5964`.
-- [ ] Four artifact tags pinned by assertion: `ml-dataset/1`, `ml-models/1`, `ml-run/1`, `ml-tuning/1`.
-- [ ] Planted-mutation checks show each leakage test fails on a deliberately leaky implementation.
-- [ ] Conformance record and VERIFIER_LOG under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-032\conformance\`.
+- [x] Four artifact tags pinned by assertion: `ml-dataset/1`, `ml-models/1`, `ml-run/1`, `ml-tuning/1`.
+- [x] Planted-mutation checks show each leakage test fails on a deliberately leaky implementation.
+- [x] Conformance record and VERIFIER_LOG under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-032\conformance\`.
 
 ## Owner decisions
 - 2026-10-28 (owner, chat; copied from `docs/tasks/T-012-...md`): "Confirmed: run the proposed engine queue ... under the same workflow."
@@ -73,10 +73,16 @@ This file.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-02 23:46 | FAIL as expected: 1 failed, 21 passed; the only offender is `unit/test_quant_factors_independent.py` line 62 (E-10, T-029); this task's file is not listed | HEAD `cf2e55e`, clean | `python -m pytest tests/unit/test_default_suite_isolation.py -p no:randomly -rfEsxX` | `runs\20261102T234604544Z_2b5ef9_cf2e55e1` |
+| 2026-11-02 23:44 | PASS, 51 passed (existing ML tests, unchanged) | HEAD `cf2e55e`, clean | `python -m pytest tests/unit/test_ml_workbench.py tests/unit/test_ml_tuning.py tests/unit/test_ml_lightgbm.py -p no:randomly -rfEsxX` | `runs\20261102T234431573Z_be5f39_cf2e55e1` |
+| 2026-11-02 23:43 | PASS, 38 passed, 3 xfailed (strict), 6 warnings | HEAD `cf2e55e`, clean | `python -m pytest tests/unit/test_ml_workbench_independent.py -p no:randomly -rfEsxX` | `runs\20261102T234350110Z_bfebee_cf2e55e1` |
+
+(Stamp folders are under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-032\`.)
 
 ## Observations
 | When | What was observed | By | Artifact |
 | --- | --- | --- | --- |
+| 2026-11-03 | Conformance record, verifier log, probes (P053 extraction, infinity via the store) | verifier | `outputs\tasks\T-032\conformance\CONFORMANCE_RECORDS.md`, `VERIFIER_LOG.md`, `probes\` |
 
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
@@ -85,5 +91,22 @@ This file.
 ## Log (newest first)
 - 2026-11-03 verifier: worktree read, specification frozen; optional dependencies present (scikit-learn 1.9.1, lightgbm 4.7.0); no install performed.
 
+## Findings (for the director; repairs are separate tasks)
+- DEFECT-1 (Low/Medium, strict xfail x2): a `+inf` close (also `Decimal('Infinity')` through `put_bars`, which `validate_bar` accepts)
+  is not an `INVALID_VALUE` (`dataset.py` `bad` mask tests NaN and `<= 0` only), so the row whose label ends on it is LABELLED up from
+  an invalid price.
+- DEFECT-2 (Low, presentation, strict xfail): the only calibration disclosure reads "Forest probabilities ..."; LightGBM p(up) is also
+  uncalibrated and the same list labels it.
+- Disclosure, no change: embargo is 0 and not a parameter (T-025 B-3 stays an owner decision); a training label may end exactly on the
+  first test session (N rows per fold that a closed-interval purge would drop).
+- Observation (Low): holdout looks are per dataset id; a plain run on dataset A does not warn that dataset B's examined holdout lies in
+  A's research folds (only tuning does). ECE is stored but undocumented. `ml-tune` message omits the selection-bias statement
+  (it is in the result notes).
+- Signal strength of the planted panel was raised once after the first run showed the AR(1) 0.6 signal too weak for the declared skill
+  threshold (see VERIFIER_LOG.md); thresholds are loose bounds well below the observed values.
+
+## Log (continued)
+- 2026-11-03 verifier: tests `cf2e55e`; three stamps recorded; conformance record written.
+
 ## Next action
-Write `tests/unit/test_ml_workbench_independent.py` against the frozen specification, then stamp.
+Independent review of the commit that carries this file (tests at `cf2e55e`); then the director decides repair tasks for DEFECT-1 and DEFECT-2.
