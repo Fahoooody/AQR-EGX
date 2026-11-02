@@ -28,6 +28,19 @@ here is never executable and never reaches the ledger. A run without an explicit
   last close and counted); costs per executed leg order are the modeled fee plus assumed spread and slippage; the short
   leg pays the assumed borrow rate for the calendar days held; idle cash earns the assumed cash rate. Equity = cash +
   long value - short liability.
+* **Disclosed limits (T-012 measurements, synthetic data).** (1) *Ticker order:* the Engle-Granger test runs in one
+  direction only, log(A) on log(B) with A the earlier ticker in column order, so the selection can change with column
+  order: among simulated cointegrated pairs that pass in either direction, 24.5 % (26 of 106; phi 0.95, 250 sessions)
+  pass in one direction only. A symmetric screen is an open owner decision and is not
+  implemented. (2) *Hedge sign:* a non-positive hedge ratio (beta <= 0) is rejected even if the pair is cointegrated.
+  (3) *Stale entry:* a pending entry whose fill failed and is retried later fills at the retry session at whatever the
+  then-current z is, not at the z that triggered the signal. (4) *Half-life band:* ``min_half_life``/``max_half_life``
+  are in half-lives, ln(2)/theta, not P044's characteristic time tau = 1/kappa; P044's 30-session threshold
+  corresponds to a half-life of 20.8, so the default maximum of 60 admits tau up to 86.6 (about 2.9 times looser).
+  (5) *Calendar conversion:* the calendar-day half-life uses the mean gap, an approximation (about +2.8 % on
+  the measured case). (6) *Paper conformance:* conformance of the Engle-Granger screen to P004 is not established
+  (statsmodels ``coint`` is used, with its MacKinnon p-values rather than P004's tables; P004 gives no rule for the
+  regression direction).
 * **Out of sample.** Trading, metrics and the equity curve cover only the test window; stability compares the test
   window's own hedge ratio, cointegration p-value and half-life with the training estimates (diagnostic, not refit).
 """
@@ -47,7 +60,7 @@ from egxlab.quant.momentum import perf
 from egxlab.quant.panel import PanelRefused, ResearchPanel
 from egxlab.quant.workbench import EngineResult, EngineSpec, ParamSpec, register
 
-VERSION = "pairs-backtester/2"
+VERSION = "pairs-backtester/3"
 
 AR1_MIN_OBS = 10             # below this the AR(1) slope is not worth reporting a half-life for
 _REGULAR_GAP_RATIO = 4.0     # max gap / median gap above which session spacing is treated as irregular
@@ -86,6 +99,17 @@ SPEC = EngineSpec(
         "Half-life is an AR(1) point estimate on the training spread: its 95% interval can be wide or unbounded near a "
         "unit root, so a pair inside the band can have an interval outside it (counted in the summary). Calendar-day "
         "half-lives are only reported for regularly spaced sessions and use the mean gap.",
+        "Ticker order: the Engle-Granger test runs in one direction only (log A on log B, A the earlier ticker), so "
+        "selection can change with column order; on simulated pairs, 24.5% of those passing in either direction pass "
+        "in one direction only. A symmetric screen is an open owner decision, not implemented.",
+        "A non-positive hedge ratio (beta <= 0) is rejected even if the pair is cointegrated.",
+        "A pending entry whose fill failed and is retried later fills at the retry session at the then-current z, "
+        "whatever it is by then, not at the signalling z.",
+        "The half-life band is in half-lives, ln(2)/theta, not P044's tau = 1/kappa: P044's 30-session threshold is a "
+        "half-life of 20.8, and the default maximum of 60 admits tau up to 86.6 (about 2.9 times looser).",
+        "The calendar-day half-life uses the mean gap, an approximation (about +2.8% on the measured case).",
+        "Conformance of the Engle-Granger screen to P004 is not established (statsmodels coint is used, with MacKinnon "
+        "p-values; P004 gives no rule for the regression direction).",
         "Fills at the next session's close cannot prove intraday execution; partial fills are not modeled.",
     ),
     capability={"backend_complete": "YES", "gui_complete": "YES (quant workbench)", "synthetic_verified": "YES",
