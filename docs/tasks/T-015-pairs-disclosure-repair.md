@@ -1,6 +1,6 @@
 # T-015 — Pairs engine disclosure repair (from T-012)
 
-Status: REVIEW
+Status: DONE (disclosure-only; reviewed ACCEPT by Claude Code / Opus 5.5 at `f7677f5`; D-c still open with the owner)
 Writer: Claude Code / Sonnet 5.5, since 2026-11-03 01:40 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-015   Branch: task/T-015   Base: 44d35148065c666829a81ed11543dab99f90ef28
 Resources: test-home
@@ -62,6 +62,7 @@ This file. Every `src\` or `tests\` change needs its own stamp.
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
+| `f7677f5` (bookkeeping head `a874f08`) | Claude Code / Opus 5.5 (T-028 director; different model from the Sonnet writer; read only) | **ACCEPT.** `git diff 44d3514 f7677f5 -- src` is `pairs.py` only: docstring and `SPEC.limitations` text plus the `VERSION` line. Each disclosed behaviour checked against the code: `beta <= 0` rejection at `pairs.py:261`; a pending order whose fill fails is retried at the next session close without re-checking z and expires after `max_wait` (`pairs.py:350-358`); the calendar half-life uses `gaps.mean()` (`pairs.py:176,195-196`); the screen calls `statsmodels` `coint(la, lb)` one way (`pairs.py:217`). Numbers match the T-012 evidence as the writer recorded (26/106, 20.79, 0.1028). `/2 → /3` is justified because `workbench.py` saves `list(spec.limitations)`; no live test or caller pins `/2`. No findings. | Ready to integrate. D-c stays open with the owner. |
 
 ## Log (newest first)
 - 2026-11-03 01:50 Cairo, Claude Code / Sonnet 5.5: REVIEW. Tested `f7677f5`. `git diff 44d3514 --stat -- src`: pairs.py only, 25 insertions, 1 deletion; the deletion is the VERSION line, every other line is docstring or `SPEC.limitations` text.
@@ -70,4 +71,4 @@ This file. Every `src\` or `tests\` change needs its own stamp.
 - 2026-11-03 01:40 Cairo, Claude Code / Sonnet 5.5: started from 44d3514; task file filled.
 
 ## Next action
-Independent Opus review of the tested commit `f7677f5` (then this file's own commit); D-c stays open with the owner.
+Owner: decide D-c (a: keep the disclosed one-direction screen; b: a symmetric screen as a new method version with its own review). The T-028 director integrates `task/T-015` and runs the post-integration check.
