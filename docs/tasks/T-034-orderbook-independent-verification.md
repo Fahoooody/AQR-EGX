@@ -1,0 +1,78 @@
+# T-034 — Independent verification of the order-book simulation engine (`lob-sim/1`)
+
+Status: IN_PROGRESS
+Writer: Claude Code / Sonnet 5.5, since 2026-11-03 Cairo
+Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-034   Branch: task/T-034   Base: e111403583cf64c190f76b166b05cd29d1f23d21
+Resources: test-home
+Frontend checks: not needed (no frontend change in scope)
+
+## Goal
+Verify independently, against a reference matcher written for this task (not the engine as its own oracle), that
+`src/egxlab/quant/orderbook.py` (`lob-sim/1`, QR-B10) matches orders by price-then-time priority exactly as its docstring
+states, conserves lots, refuses what it says it refuses, and that its seeded synthetic generator draws what it declares.
+
+## Source position (frozen before comparing with engine output)
+- The engine docstring, SPEC and limitations cite no paper. `QR-B10` occurs only in `orderbook.py`. P025
+  (Cont–Stoikov–Talreja 2010) is link-only in `PAPER_REGISTER.csv` (register note: "Does not certify a particular
+  exchange matching implementation"); P026 (Cont–Kukanov–Stoikov, order-flow imbalance) is on disk. Neither defines FIFO
+  matching, and the engine computes no order-flow imbalance or queueing-model intensities. **Paper conformance: NOT
+  APPLICABLE.** The generator is a declared AQR construction (Poisson arrivals, `1 + Poisson(1.5)` tick offsets, 0.25
+  crossing probability, fair side); it is verified for what it declares, not against a paper. P026 hash recorded in the
+  conformance record for completeness only.
+
+## Frozen specification (from the docstring)
+1. Priority: best price first, then smaller arrival `seq`. A crossing limit walks levels while the limit is met, rests the
+   remainder; at most `max_levels` (0 = unlimited) distinct levels are touched. Fill price = passive order's price.
+2. Market remainder is never rested: counted in `total_cancelled` and separately in `total_unfilled_market_lots`.
+3. Expiry inclusive: an order with `expiry <= t` is removed before event `t` is matched, reported EXPIRED, never filled.
+4. Refusals (all `ValueError`): duplicate id; event time earlier than last; unknown id cancel; cancel before arrival; cancel of
+   a non-resting order; expiry not after arrival; off-tick price (Decimal, `100.005` at 0.01); off-lot or non-positive quantity.
+5. Conservation `submitted == filled + cancelled + expired + resting`, `filled` counts both sides; `conservation()` reads the book.
+6. Generator: `numpy.random.default_rng(seed)`; arrivals Poisson(`arrival_rate`)/session; limit offset `1 + Poisson(1.5)` ticks
+   from the last traded price (session anchor at session start), crossing side with probability 0.25; stated
+   `initial_price` must be on the tick grid, a derived one is snapped (half-even) and reported; the stream of session `t`
+   uses only closes at sessions `<= t`.
+
+## Scope
+Editable: `tests/unit/test_quant_orderbook_independent.py` (new), this file.
+Read only: `src/egxlab/quant/orderbook.py`, `tests/unit/test_quant_orderbook.py`, `src/egxlab/quant/workbench.py`.
+Out of scope: any `src/` change (a defect gets a strict xfail and a repair task), other engines, push, real data.
+
+## Acceptance
+- [ ] Randomised differential test against an independent list-based reference matcher: identical fills, resting book,
+      cancels, expiries, refusals over declared seeds — proved by:
+      `verify.ps1 -Task T-034 -CommandLine "python -m pytest tests/unit/test_quant_orderbook_independent.py -p no:randomly -rfEsxX"`
+- [ ] Planted mutations (LIFO tie order, worse-price-first, dropped partial remainder, counter-based conservation) are caught.
+- [ ] Rule checks, refusals, Decimal tick, conservation identity; generator checks with declared bands; registry/labels.
+- [ ] Existing `tests/unit/test_quant_orderbook.py` and `tests/unit/test_default_suite_isolation.py` PASS on the committed tree.
+
+## Owner decisions
+- 2026-11-03 "Local integration of accepted engine work is authorised by this assignment, subject to existing
+  repository gates. Pushing is not authorised." — owner assignment (chat), Phase 2.
+- 2026-11-03 "Historical EGX data acquisition is deferred … Verify mathematics and software using suitable synthetic
+  data, independent examples and permitted reference datasets." — owner assignment (chat).
+- 2026-11-01 "Missing historical EGX data must not block software or mathematical verification. Keep real-market and
+  investment validation explicitly pending." — owner brief §2 (quoted in T-025).
+- 2026-10-28 "yes do that" — approving paper-based independent verification of existing engines (vault
+  `Paper-Based Method Verification`).
+
+## Bookkeeping-only paths
+This file. Every other change needs a new stamp.
+
+## Checks (stamps only, newest first)
+| When (UTC) | Verdict | Tested identity | Command line | Stamp |
+| --- | --- | --- | --- | --- |
+
+## Observations
+| When | What was observed | By | Artifact |
+| --- | --- | --- | --- |
+
+## Review
+| Reviewed commit | Reviewer (client / model) | Findings | Disposition |
+| --- | --- | --- | --- |
+
+## Log (newest first)
+- 2026-11-03 Claude Code / Sonnet 5.5: task file created as pre-registration (spec and acceptance) before any test.
+
+## Next action
+Write `tests/unit/test_quant_orderbook_independent.py` and run it through verify.ps1.
