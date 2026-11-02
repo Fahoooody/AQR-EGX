@@ -131,10 +131,10 @@ This file. The test file is a code change and needs its own stamp.
 
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
-| 2026-11-03 01:46 | FAIL (expected at base; only offender `unit/test_quant_factors_independent.py` line 62, E-10) | `014d9ea` clean; 21 passed, 1 failed | `python -m pytest tests/unit/test_default_suite_isolation.py -p no:randomly -rfEsxX -q` | `outputs	asks\T-030uns\20261102T234620626Z_9de7ec_014d9eaa\stamp.json` |
-| 2026-11-03 01:44 | PASS | `014d9ea` clean; 23 passed | `python -m pytest tests/unit/test_quant_tails.py -p no:randomly -rfEsxX -q` | `outputs	asks\T-030uns\20261102T234450250Z_5c5224_014d9eaa\stamp.json` |
-| 2026-11-03 01:42 | PASS | `014d9ea` clean; 41 passed, 4 xfailed | `python -m pytest tests/unit/test_quant_tails_independent.py -p no:randomly -rfEsxX -q` | `outputs	asks\T-030uns\20261102T234217293Z_9898b3_014d9eaa\stamp.json` |
-| 2026-11-03 01:41 | FAIL (planted, meaningfulness): k-th Hill anchor patched into src in isolated clone `outputs	asks\T-030\mutation_m1epo` | `014d9ea` + one changed path; 7 failed | `python -m pytest tests/unit/test_quant_tails_independent.py -p no:randomly -rfEsxX -q` | `outputs	asks\T-030uns\20261102T234145868Z_80334b_4e54be76\stamp.json` |
+| 2026-11-03 01:46 | FAIL (expected at base; only offender `unit/test_quant_factors_independent.py` line 62, E-10) | `014d9ea` clean; 21 passed, 1 failed | `python -m pytest tests/unit/test_default_suite_isolation.py -p no:randomly -rfEsxX -q` | `outputs\tasks\T-030\runs\20261102T234620626Z_9de7ec_014d9eaa\stamp.json` |
+| 2026-11-03 01:44 | PASS | `014d9ea` clean; 23 passed | `python -m pytest tests/unit/test_quant_tails.py -p no:randomly -rfEsxX -q` | `outputs\tasks\T-030\runs\20261102T234450250Z_5c5224_014d9eaa\stamp.json` |
+| 2026-11-03 01:42 | PASS | `014d9ea` clean; 41 passed, 4 xfailed | `python -m pytest tests/unit/test_quant_tails_independent.py -p no:randomly -rfEsxX -q` | `outputs\tasks\T-030\runs\20261102T234217293Z_9898b3_014d9eaa\stamp.json` |
+| 2026-11-03 01:41 | FAIL (planted, meaningfulness): k-th Hill anchor patched into src in isolated clone `outputs\tasks\T-030\mutation_m1\repo` | `014d9ea` + one changed path; 7 failed | `python -m pytest tests/unit/test_quant_tails_independent.py -p no:randomly -rfEsxX -q` | `outputs\tasks\T-030\runs\20261102T234145868Z_80334b_4e54be76\stamp.json` |
 
 Stamp `20261102T234245503Z_7ba462_014d9eaa` is void (INVALID_STATE_CHANGED: the H3 script wrote a JSON file into the worktree).
 
@@ -142,7 +142,7 @@ Stamp `20261102T234245503Z_7ba462_014d9eaa` is void (INVALID_STATE_CHANGED: the 
 
 | When | What was observed | By | Artifact |
 | --- | --- | --- | --- |
-| 2026-11-03 | H3 calibration, exact Pareto(3) and GPD(0.3), R=200 each, n=500, gof_n_mc=99: not anti-conservative (rate p<0.05 = 0.022 vs limit 0.115; p<0.5 within band); conservative at 5%; 19/200 withheld by the screen | Claude Code / Sonnet 5.5 | `outputs	asks\T-030\study_h3_pareto3.json`, `study_h3_gpd03.json`, `study_h3.py` |
+| 2026-11-03 | H3 calibration, exact Pareto(3) and GPD(0.3), R=200 each, n=500, gof_n_mc=99: not anti-conservative (rate p<0.05 = 0.022 vs limit 0.115; p<0.5 within band); conservative at 5%; 19/200 withheld by the screen | Claude Code / Sonnet 5.5 | `outputs\tasks\T-030\study_h3_pareto3.json`, `study_h3_gpd03.json`, `study_h3.py` |
 
 ## Review
 
@@ -151,7 +151,7 @@ Stamp `20261102T234245503Z_7ba462_014d9eaa` is void (INVALID_STATE_CHANGED: the 
 
 ## Log (newest first)
 
-- 2026-11-03 01:50 Claude Code / Sonnet 5.5: verification complete, status REVIEW. DEFECT-1 (VaR printed for levels <= 1 - n_u/n; director: expected behaviour is no number plus an explicit reason, valid levels still returned; repair in T-036) and DEFECT-2 (Low, non-finite input to hill_estimate/gpd_fit) kept as strict xfails; src untouched. Base: isolation test fails only on the factors file (E-10, repaired in main 44d3514; branch not rebased). Hill (1975) UNRESOLVED; P020 ES equation unreadable in the library copy. Conformance record: outputs	asks\T-030\conformance\CONFORMANCE_RECORDS.md.
+- 2026-11-03 01:50 Claude Code / Sonnet 5.5: verification complete, status REVIEW. DEFECT-1 (VaR printed for levels <= 1 - n_u/n; director: expected behaviour is no number plus an explicit reason, valid levels still returned; repair in T-036) and DEFECT-2 (Low, non-finite input to hill_estimate/gpd_fit) kept as strict xfails; src untouched. Base: isolation test fails only on the factors file (E-10, repaired in main 44d3514; branch not rebased). Hill (1975) UNRESOLVED; P020 ES equation unreadable in the library copy. Conformance record: outputs\tasks\T-030\conformance\CONFORMANCE_RECORDS.md.
 
 - 2026-11-03 12:00 Claude Code / Sonnet 5.5: pre-registration written (spec S1-S10, simulation criteria H1-H3) before comparing any engine output.
 
