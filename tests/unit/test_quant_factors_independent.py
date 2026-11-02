@@ -59,7 +59,7 @@ from egxlab.quant import factors as F
 from egxlab.quant.momentum import forward_returns
 from egxlab.quant.panel import ResearchPanel, synthetic_panel
 
-P010 = Path(r"C:\Users\mofah\Documents\ChatGPT\AQR\outputs\quant_paper_library_20261028\pdfs\P010.pdf")
+LIVE_P010 = Path(r"C:\Users\mofah\Documents\ChatGPT\AQR\outputs\quant_paper_library_20261028\pdfs\P010.pdf")
 P010_SHA = "c93e71c778d5a84065aedd40c94ead23e4a2e68ee0b05938bb361fc7e97a8017"
 
 
@@ -589,11 +589,12 @@ def test_P010_positive_semidefinite_even_when_the_naive_truncated_estimator_is_n
     assert res["se_hac"] >= 0 and res["se_hac"] == pytest.approx(own_nw_se(x, L), rel=1e-12, abs=1e-14)
 
 
+@pytest.mark.live_data   # T-029: reads the paper library outside the repository, so only `--live-data` runs it
 def test_P010_source_hash_is_the_registered_one():
-    if not P010.exists():
+    if not LIVE_P010.exists():
         pytest.skip("paper library not available on this machine")
     import hashlib
-    assert hashlib.sha256(P010.read_bytes()).hexdigest() == P010_SHA
+    assert hashlib.sha256(LIVE_P010.read_bytes()).hexdigest() == P010_SHA
 
 
 def test_A9_edge_cases_few_points_nan_input_note_and_zero_variance():
