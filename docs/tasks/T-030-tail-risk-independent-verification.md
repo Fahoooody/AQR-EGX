@@ -1,0 +1,151 @@
+# T-030 — Independent paper-pinned verification of the Hill / EVT tail-risk engine (P020, P019 link-only)
+
+Status: IN_PROGRESS
+Writer: Claude Code / Sonnet 5.5, since 2026-11-03 12:00 Cairo
+Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-030   Branch: task/T-030   Base: 9ce59643e1c34643dd85293cebb05f106b537b07
+Resources: test-home
+Frontend checks: not needed (no frontend change in scope)
+
+## Goal
+
+Independently verify `src/egxlab/quant/tails.py` (`tail-risk/1`, `evt-gof/1`): the sign convention, the Hill estimator,
+the generalised-Pareto (GPD) fit, the GPD VaR and Expected Shortfall closed forms, the KS statistic, the Ljung-Box
+dependence screen, the two Monte-Carlo goodness-of-fit p-values, the threshold rules and the workbench path, against
+the primary source where one is on disk (P020) and against oracles derived by the verifier where not (P019). Engine code
+is read only. Results are synthetic; nothing here is EGX evidence or investment validation.
+
+## Sources and what is pinned
+
+| Id | Source | Status |
+| --- | --- | --- |
+| P020 | McNeil, A.J. and Frey, R., "Estimation of Tail-Related Risk Measures for Heteroscedastic Financial Time Series: an Extreme Value Approach", manuscript dated 19 June 1999 (journal: J. Empirical Finance 2000). Local PDF `...\outputs\quant_paper_library_20261028\pdfs\P020.pdf`, SHA-256 `9ab9f1149fe5acb8e9e6502e245676a855c4c629e3207179d4c0090acc465e03` (recomputed 2026-11-03; equals `PDF_HASHES.sha256`). | ON DISK. Read by page render (text layer is one word per line; MuPDF reports LZW stream errors). Equations read: GPD df (p.7, unnumbered), tail estimator (8), (9), quantile inversion (10) on p.8; Hill estimator and Hill quantile (13) on p.10; GPD mean-excess (14) on p.14; ES/quantile ratio and Table 3 on p.15. **The lower half of printed p.14 (the ES closed form that follows (14)) is blank in this copy (corrupt LZW stream); its equation number cannot be read.** |
+| P019 | Hill, B.M. (1975), "A simple general approach to inference about the tail of a distribution", Ann. Statist. 3(5), 1163-1174 | LINK-ONLY, not on disk. Paper conformance of the Hill estimator is **UNRESOLVED**; the estimator is verified against the verifier's own derivation and against P020's printed form of it (p.10). |
+| none | Ljung-Box (1978) portmanteau, Kolmogorov-Smirnov statistic, Rényi representation of exponential order statistics | Standard definitions with no paper in the library; own implementations, no paper-conformance claim. |
+
+## Frozen specification (written before any engine output was compared)
+
+S1 **Sign and units.** `L = -r` (simple return fraction). `xi` is the tail index of the right tail of `L`. VaR and ES are
+positive loss magnitudes, fraction of position value; returns are not demeaned. Hence `r = -L`: a left-heavy return
+series has large `xi`; a right-heavy one does not.
+
+S2 **Hill.** With losses sorted descending `L_(1) >= ... >= L_(n)`: `xi = (1/k) sum_{i=1..k} ln L_(i) - ln L_(k+1)`,
+`se = xi/sqrt(k)`. This is P020's printed form (p.10) with the threshold at the (k+1)-th order statistic. Domain: `2 <= k < n`
+and `L_(k+1) > 0`. Own derivation (Rényi): for an exact Pareto(alpha), `ln L_(i) - ln L_(k+1)` are, jointly, `xi * Exp`
+spacings, so `xi_hat ~ xi * Gamma(k,1)/k` for every `n > k`: mean `xi`, variance `xi^2/k`. That makes `se = xi/sqrt(k)`
+the exact standard deviation on exact Pareto data, not only an asymptotic. Scale invariance: `xi(c L) = xi(L)`, `c > 0`.
+Hill is **not** shift invariant (it is defined on positive losses), so a return series is not demeaned.
+
+S3 **GPD fit.** Exceedances `y = L - u` for `L > u` (strict), `loc = 0`, maximum likelihood for `(xi, beta)`,
+`beta > 0`. Original method (P020 p.7-8): ML on the `k` excesses over the (k+1)-th order statistic, `N = k`. AQR
+adaptation: the threshold is either the `threshold_quantile` of the losses (`quantile` mode, `k = #{L > u}`) or the
+(k+1)-th largest loss (`k` mode); the fit is `scipy.stats.genpareto.fit(floc=0)` (a library routine, so my comparison
+oracle is my own profile-likelihood maximiser, not scipy).
+
+S4 **VaR (P020 eq. (10)).** `VaR_p = u + (beta/xi) * ((n/n_u * (1-p))^(-xi) - 1)`, `xi = 0` limit `u - beta ln(n/n_u (1-p))`
+(P020's `k` is the engine's `n_u`, `z_(k+1)` is `u`). The paper states validity only for `p > 1 - k/n`, i.e. beyond the
+threshold. Own exact oracle: for a Pareto(alpha, xm) loss, `u = xm (n_u/n)^(-1/alpha)`, `xi = 1/alpha`, `beta = xi u` gives
+`VaR_p = xm (1-p)^(-1/alpha)` exactly.
+
+S5 **ES.** From P020 eq. (14) `E[W | W > w] = (w+beta)/(1-xi)` (`xi < 1`) and `Z - z_p | Z > z_p` GPD with scale
+`beta + xi (z_p - u)`: `ES_p = z_p + (beta + xi (z_p-u))/(1-xi) = VaR_p/(1-xi) + (beta - xi u)/(1-xi)` (my derivation; the
+paper's own numbered ES formula is unreadable in the local copy). Own numerical oracle: `ES_p = (1/(1-p)) int_p^1 VaR_s ds`
+by quadrature of the quantile function. Pareto closed form `ES_p = alpha/(alpha-1) VaR_p`. Refused for `xi >= 1`
+(P020 requires `xi < 1`).
+
+S6 **Unconditional, not conditional EVT.** P020's contribution is the two-stage GARCH filter plus EVT on residuals
+(its "conditional EVT"). The engine applies EVT directly to raw losses, which P020 calls "unconditional EVT" (p.9-10, Table 2)
+and describes as much less satisfactory for non-iid data. **Verdict class: DECLARED_VARIANT; the McNeil-Frey conditional
+method (AR-GARCH filter, eqs. (2)-(3) VaR/ES scaling `mu + sigma*z_q`) is NOT implemented and NOT verified here.**
+
+S7 **KS statistic.** `D = max_i max(i/m - F(y_(i)), F(y_(i)) - (i-1)/m)` against the fitted GPD, descriptive only.
+
+S8 **Ljung-Box screen.** `Q = n(n+2) sum_{h=1..H} rho_h^2/(n-h)`, `p = chi2.sf(Q, H)`, `H = 10`, applied to the exceedance
+indicator and to squared (mean-centred) losses; OR of two 0.05 tests; `UNDETERMINED` when fewer than 10 exceedances or
+fewer than `2H` body points.
+
+S9 **GOF p-values (calibration claim).** The engine claims two Monte-Carlo p-values. Statistical calibration is assessed by
+a declared-criteria study (below); a single seeded p-value is not calibration.
+
+S10 **Refusals.** Empty or non-finite returns; `k < 2`, `k >= n`, non-positive `L_(k+1)`; fewer than 10 exceedances;
+identical exceedances; `xi >= 1` for ES; missing seed; `min_obs`. A `ValueError` that is not a `MethodRefused` is a caller
+contract break (non-int `k`, bad level, bad mode).
+
+## Declared simulation criteria (fixed before running)
+
+Every Monte-Carlo test states its acceptance band as a multiple of the analytic standard error of the statistic. A band of
+4 standard errors has a two-sided false-alarm probability of about 6e-5 per assertion (normal approximation; the Gamma and
+binomial cases are checked by their exact moments). Seeds are fixed, so the suite is deterministic.
+
+* H1 Hill on exact Pareto(3), `n = 400`, `k = 40`, 2000 replications: mean within 4 `xi/sqrt(k*reps)` of `1/3`; variance ratio
+  `var/(xi^2/k)` within `1 +/- 4 sqrt((2 + 6/k)/reps)` (Gamma(k) variance-of-variance).
+* H2 GPD fit on exact GPD(xi = 0.3, beta = 1), `m = 2000` exceedances: `|xi_hat - xi| < 4 (1+xi)/sqrt(m)` and my own profile-likelihood maximiser
+  agrees with the engine's `xi_gpd`, `beta_gpd` to `1e-3` relative and has no higher log-likelihood than the engine's by more than `1e-6`.
+* H3 (calibration, run as a script, results in the conformance record): iid exact Pareto(3), `n = 500`, quantile 0.95, `gof_n_mc = 99`,
+  200 replications. Criterion for "not mis-calibrated at the 5% level": among non-withheld replications, the rate of `p < 0.05`
+  is at most `0.05 + 4 sqrt(0.05*0.95/R_eff)`; and rate of `p < 0.5` within `0.5 +/- 4 sqrt(0.25/R_eff)`. If the study is not run or any
+  criterion fails the status is NOT ESTABLISHED / DEFECT as the case may be.
+
+## Scope
+
+Editable: `tests/unit/test_quant_tails_independent.py` (new); this file.
+Read only: `src/egxlab/quant/tails.py`, `tests/unit/test_quant_tails.py`, `src/egxlab/quant/workbench.py`, P020, `scripts/verify.ps1`.
+Out of scope: any `src/` change (a defect becomes a strict xfail plus a report), the McNeil-Frey GARCH conditional method,
+real EGX data, integration, push.
+
+Out-of-repo deliverables (not committed): `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-030\conformance\CONFORMANCE_RECORDS.md`,
+`...\conformance\VERIFIER_LOG.md`, probe and study scripts under `...\outputs\tasks\T-030\`.
+
+## Acceptance
+
+All checks use: `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts\verify.ps1 -Task T-030 -CommandLine "python -m pytest <file> -p no:randomly -rfEsxX"`
+
+- [ ] S1 sign and units, scale invariance, shift non-invariance — `tests/unit/test_quant_tails_independent.py`
+- [ ] S2 Hill hand example, own implementation, order-statistic anchor (k+1) vs the k-th variant, Rényi exact moments H1
+- [ ] S3 GPD fit vs own profile-likelihood MLE, exact-GPD recovery H2
+- [ ] S4 VaR hand example, Pareto exact identity, `xi = 0` limit, `xi < 0`, domain `p <= 1 - n_u/n`
+- [ ] S5 ES vs quadrature, Pareto closed form, refusal at `xi >= 1`, units
+- [ ] S7 KS statistic vs own implementation
+- [ ] S8 Ljung-Box vs own implementation and chi-square
+- [ ] S9 GOF calibration study H3 reported (script) and bounded conclusion stated
+- [ ] S10 refusals; registry reachability and EngineResult labels
+- [ ] A planted mutation (anchor `k` instead of `k+1`; sign of `xi` in VaR) is killed by the new tests
+- [ ] `git diff 9ce59643 -- src` empty; existing `tests/unit/test_quant_tails.py` passes; `test_default_suite_isolation.py` fails ONLY on the
+      known base offender `tests/unit/test_quant_factors_independent.py` (finding E-10, repaired separately in T-029) and the new file is not named
+
+## Owner decisions
+
+- 2026-11-03 "Historical EGX data acquisition is deferred … Verify mathematics and software using suitable synthetic
+  data, independent examples and permitted reference datasets." — owner assignment (chat), quoted in T-028.
+- 2026-11-01 "Missing historical EGX data must not block software or mathematical verification. Keep real-market and
+  investment validation explicitly pending." — owner brief §2 (quoted in T-025, T-028).
+- 2026-10-28 "yes do that" — approving paper-based independent verification of existing engines (vault
+  `Paper-Based Method Verification`), quoted in T-028.
+- Open, not decided here: whether to fetch the link-only P019 (Hill 1975); until fetched, Hill paper conformance is UNRESOLVED
+  (T-028, "Open, not decided here").
+
+## Bookkeeping-only paths
+
+This file. The test file is a code change and needs its own stamp.
+
+## Checks (stamps only, newest first)
+
+| When (UTC) | Verdict | Tested identity | Command line | Stamp |
+| --- | --- | --- | --- | --- |
+
+## Observations
+
+| When | What was observed | By | Artifact |
+| --- | --- | --- | --- |
+
+## Review
+
+| Reviewed commit | Reviewer (client / model) | Findings | Disposition |
+| --- | --- | --- | --- |
+
+## Log (newest first)
+
+- 2026-11-03 12:00 Claude Code / Sonnet 5.5: pre-registration written (spec S1-S10, simulation criteria H1-H3) before comparing any engine output.
+
+## Next action
+
+Write `tests/unit/test_quant_tails_independent.py` from S1-S10 and run it through verify.ps1.
