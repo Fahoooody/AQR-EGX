@@ -87,9 +87,9 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
-| 2026-11-02 23:42 | FAIL (expected, only offender is E-10) | f8ac45f (clean) | `python -m pytest tests/unit/test_default_suite_isolation.py -p no:randomly -rfEsxX` (1 failed, 21 passed; sole offender `unit/test_quant_factors_independent.py` line 62, E-10, repaired in T-029; the new file does not appear) | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-031uns61102T234232214Z_54ec16_f8ac45f1\stamp.json |
-| 2026-11-02 23:42 | PASS | f8ac45f (clean) | `python -m pytest tests/unit/test_quant_montecarlo.py -p no:randomly -rfEsxX` (7 passed) | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-031uns61102T234214609Z_96ed52_f8ac45f1\stamp.json |
-| 2026-11-02 23:41 | PASS | f8ac45f (clean) | `python -m pytest tests/unit/test_quant_montecarlo_independent.py -p no:randomly -rfEsxX` (55 passed, 1 xfailed = DEFECT-1) | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-031uns61102T234149110Z_3c3b1c_f8ac45f1\stamp.json |
+| 2026-11-02 23:42 | FAIL (expected: only offender is E-10) | f8ac45f (clean) | `python -m pytest tests/unit/test_default_suite_isolation.py -p no:randomly -rfEsxX` (1 failed, 21 passed; sole offender `unit/test_quant_factors_independent.py` line 62, E-10, repaired in T-029; the new file does not appear) | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-031\runs\20261102T234232214Z_54ec16_f8ac45f1\stamp.json |
+| 2026-11-02 23:42 | PASS | f8ac45f (clean) | `python -m pytest tests/unit/test_quant_montecarlo.py -p no:randomly -rfEsxX` (7 passed) | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-031\runs\20261102T234214609Z_96ed52_f8ac45f1\stamp.json |
+| 2026-11-02 23:41 | PASS | f8ac45f (clean) | `python -m pytest tests/unit/test_quant_montecarlo_independent.py -p no:randomly -rfEsxX` (55 passed, 1 xfailed = DEFECT-1) | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-031\runs\20261102T234149110Z_3c3b1c_f8ac45f1\stamp.json |
 
 ## Observations
 | When | What was observed | By | Artifact |
