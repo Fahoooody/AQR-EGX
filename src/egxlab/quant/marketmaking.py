@@ -86,7 +86,9 @@ from egxlab.quant.costs import CostAssumptions
 from egxlab.quant.panel import ResearchPanel
 from egxlab.quant.workbench import EngineResult, EngineSpec, MethodRefused, ParamSpec, register
 
-VERSION = "avellaneda-stoikov/1"
+# /2 (T-027): the saved ``quotes.reservation`` column is the pre-fill reservation price of the quotes in its own row;
+# every trading output is unchanged. The version is part of the experiment id, so /1 records are not reinterpreted.
+VERSION = "avellaneda-stoikov/2"
 
 FILL_ASSUMPTION = (
     "Poisson: a quote at distance delta from the mid fills with intensity lambda(delta) = A * exp(-kappa * delta); "
@@ -228,6 +230,8 @@ def _simulate(mid: np.ndarray, ua: np.ndarray, ub: np.ndarray, dt: float, *, gam
         can_bid = q + lot <= q_max                     # buying increases q; blocked at the long limit
         fa = can_ask & (ua[:, k] < fill_probability(da, A, kappa, dt))
         fb = can_bid & (ub[:, k] < fill_probability(db, A, kappa, dt))
+        if record_path is not None:
+            q_record_before = float(q[record_path])   # the inventory the quotes in this row were posted with
         q = q - lot * fa + lot * fb
         cash = cash + lot * pa * fa - lot * pb * fb
         fills += fa.astype(np.int64) + fb.astype(np.int64)
@@ -235,7 +239,8 @@ def _simulate(mid: np.ndarray, ua: np.ndarray, ub: np.ndarray, dt: float, *, gam
         inv_path[:, k + 1] = q
         if record_path is not None:
             rec.append({"step": k, "minutes_elapsed": k * dt, "mid": float(s[record_path]),
-                        "reservation": float(reservation_price(s[record_path], q[record_path], gamma, sigma, remaining)),
+                        "reservation": float(reservation_price(s[record_path], q_record_before, gamma, sigma,
+                                                              remaining)),
                         "bid": float(pb[record_path]), "ask": float(pa[record_path]),
                         "spread": float(pa[record_path] - pb[record_path]),
                         "delta_ask_from_mid": float(da[record_path]), "delta_bid_from_mid": float(db[record_path]),
