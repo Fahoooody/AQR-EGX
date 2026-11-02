@@ -37,7 +37,7 @@ here is never executable and never reaches the ledger. A run without an explicit
   then-current z is, not at the z that triggered the signal. (4) *Half-life band:* ``min_half_life``/``max_half_life``
   are in half-lives, ln(2)/theta, not P044's characteristic time tau = 1/kappa; P044's 30-session threshold
   corresponds to a half-life of 20.8, so the default maximum of 60 admits tau up to 86.6 (about 2.9 times looser).
-  (5) *Calendar conversion:* the calendar-day half-life uses the mean session gap, an approximation (about +2.8 % on
+  (5) *Calendar conversion:* the calendar-day half-life uses the mean gap, an approximation (about +2.8 % on
   the measured case). (6) *Paper conformance:* conformance of the Engle-Granger screen to P004 is not established
   (statsmodels ``coint`` is used, with its MacKinnon p-values rather than P004's tables; P004 gives no rule for the
   regression direction).
