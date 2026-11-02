@@ -1,6 +1,6 @@
 # T-033 — Almgren-Chriss execution (`almgren-chriss/1`): independent verification
 
-Status: IN_PROGRESS
+Status: REVIEW
 Writer: Claude Code / Sonnet 5.5 (verifier), since 2026-11-03 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-033   Branch: task/T-033   Base: 44d35148065c666829a81ed11543dab99f90ef28 (integration head; the brief's `9ce59643` predates it, E-10 is repaired here)
 Resources: test-home
@@ -51,12 +51,12 @@ with lam inside the domain etaT > 0; (6) refusals for eta <= 0, gamma < 0, lam <
 
 ## Acceptance
 
-- [ ] New file passes in full — proved by: `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts\verify.ps1 -Task T-033 -CommandLine "python -m pytest tests/unit/test_quant_execution_independent.py -p no:randomly -rfEsxX"`
-- [ ] Existing engine tests pass — proved by: same form with `tests/unit/test_quant_execution.py`
-- [ ] Isolation rule passes (E-10 repaired) — proved by: same form with `tests/unit/test_default_suite_isolation.py`
-- [ ] A planted mutation (no gamma*tau/(2 eta) correction; tau in place of 1/tau; wrong variance index) makes a named key test fail
-- [ ] Defects, if any, reproduced as strict xfail and reported; `src/` untouched (`git diff 44d3514 -- src` empty)
-- [ ] Final stamps on a committed clean tree; status REVIEW
+- [x] New file passes in full — proved by: `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts\verify.ps1 -Task T-033 -CommandLine "python -m pytest tests/unit/test_quant_execution_independent.py -p no:randomly -rfEsxX"`
+- [x] Existing engine tests pass — proved by: same form with `tests/unit/test_quant_execution.py`
+- [x] Isolation rule passes (E-10 repaired) — proved by: same form with `tests/unit/test_default_suite_isolation.py`
+- [x] A planted mutation (no gamma*tau/(2 eta) correction; tau in place of 1/tau; wrong variance index) makes a named key test fail
+- [x] Defects, if any, reproduced as strict xfail and reported; `src/` untouched (`git diff 44d3514 -- src` empty)
+- [x] Final stamps on a committed clean tree; status REVIEW
 
 ## Owner decisions
 
@@ -78,17 +78,23 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-02 23:54 | PASS (22 passed) | clean tree, code commit af9cbf6 (0 changed paths) | `python -m pytest tests/unit/test_default_suite_isolation.py -p no:randomly -rfEsxX -q` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-033\runs\20261102T235459377Z_bc691a_af9cbf6c\stamp.json` |
+| 2026-11-02 23:54 | PASS (34 passed) | clean tree, code commit af9cbf6 (0 changed paths) | `python -m pytest tests/unit/test_quant_execution.py -p no:randomly -rfEsxX -q` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-033\runs\20261102T235440885Z_e1f828_af9cbf6c\stamp.json` |
+| 2026-11-02 23:54 | PASS (19 passed, 1 xfailed (DEFECT-1, strict)) | clean tree, code commit af9cbf6 (0 changed paths) | `python -m pytest tests/unit/test_quant_execution_independent.py -p no:randomly -rfEsxX -q` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-033\runs\20261102T235418809Z_d3e65d_af9cbf6c\stamp.json` |
 
 ## Observations
 | When | What was observed | By | Artifact |
 | --- | --- | --- | --- |
+| 2026-11-03 | Conformance record: verdicts, DEFECT-1, open questions | Sonnet 5.5 | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-033\conformance\CONFORMANCE_RECORDS.md` |
 
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
 
 ## Log (newest first)
+- 2026-11-03 Sonnet 5.5: three clean-tree stamps PASS at af9cbf6; conformance record and VERIFIER_LOG written outside the repo; status REVIEW. `git diff 44d3514 -- src` is empty.
+- 2026-11-03 Sonnet 5.5: tests committed (af9cbf6). The tau-for-1/tau mutant first SURVIVED because every parameter set had tau = 1; sets changed to tau in {0.5, 2} and the mutant is now killed (the existing engine test file also uses tau = 1 in its SMALL set).
 - 2026-11-03 Sonnet 5.5: pre-registration (spec + acceptance) written before any test.
 
 ## Next action
-Write `tests/unit/test_quant_execution_independent.py`, run the three stamps on a clean committed tree.
+Independent review of the code commit af9cbf6 (tests only; `src/` unchanged). Director decides whether DEFECT-1 opens a repair task.
