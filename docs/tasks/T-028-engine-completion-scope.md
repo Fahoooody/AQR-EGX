@@ -23,13 +23,14 @@ verification_20261028\COVERAGE_AND_SOURCE_PINS.csv` routing), and T-025's `FINDI
 | --- | --- | --- | --- | --- |
 | A1 | Integrate T-026 (A–S paper verification) + T-027 (reservation repair, `avellaneda-stoikov/2`) | T-027 | — | **Integrated** `0a1f799`; post-integration PASS (68 passed), stamp `outputs\tasks\T-027\runs\20261102T231858453Z_ef9c5f_0a1f7990` |
 | A2 | Integrate T-012 (reviewed pairs independent tests; T-025 C-1) | T-012 | — | **Integrated** `9ce5964`; pairs files pass, the one failure is E-10 (B1): stamp `outputs\tasks\T-012\runs\20261102T232123031Z_8835d8_9ce59643` |
-| B1 | E-10: default suite red — external P010 path outside a `LIVE_*` constant in `test_quant_factors_independent.py:62` | T-029 | — | open |
-| B2 | Pairs disclosures (T-012 Low findings), computation unchanged; D-c stays the owner's | T-015 | A2 | open (disclosure-only part; see Owner decisions) |
-| C1 | Hill/EVT tail risk (`quant/tails.py`, `tail-risk/1`, `evt-gof/1`): paper-pinned independent verification | T-030 | — | open |
-| C2 | Monte Carlo / stochastic simulation (`quant/montecarlo.py`, `montecarlo-risk/1`) | T-031 | — | open |
-| C3 | ML workbench (`research/ml/*`): leakage, preprocessing, alignment, tuning/evaluation separation, baselines, seeds, artifact identity | T-032 | — | open |
-| C4 | Almgren–Chriss execution (`quant/execution.py`, `almgren-chriss/1`) | T-033 | — | open |
-| C5 | Order-book simulation (`quant/orderbook.py`, `lob-sim/1`) | T-034 | — | open |
+| B1 | E-10: default suite red — external P010 path outside a `LIVE_*` constant in `test_quant_factors_independent.py:62` | T-029 | — | **Integrated** `ee42998` (+ record fix `44d3514`); Sonnet review ACCEPT; post-integration PASS stamp `outputs\tasks\T-029\runs\20261102T233620278Z_66d448_ee42998b` |
+| B2 | Pairs disclosures (T-012 Low findings), computation unchanged; D-c stays the owner's | T-015 | A2 | **Integrated** `e111403` (`pairs-backtester/3`); Opus review ACCEPT; post-integration PASS (74) stamp `outputs\tasks\T-015\runs\20261102T234757521Z_88085b_e1114035` |
+| C1 | Hill/EVT tail risk (`quant/tails.py`, `tail-risk/1`, `evt-gof/1`): paper-pinned independent verification | T-030 | — | verification at `014d9ea`; DEFECT-1 (VaR/ES printed outside the eq. (10) domain), DEFECT-2 (Low, non-finite inputs) reproduced as strict xfails; finishing the second calibration study |
+| C2 | Monte Carlo / stochastic simulation (`quant/montecarlo.py`, `montecarlo-risk/1`) | T-031 | — | REVIEW at `f8ac45f` (55 passed, 1 strict xfail: DEFECT-1 Low, ES drops an observation tied with the VaR quantile); Opus review running |
+| C3 | ML workbench (`research/ml/*`): leakage, preprocessing, alignment, tuning/evaluation separation, baselines, seeds, artifact identity | T-032 | — | REVIEW at `cf2e55e` (38 passed, 3 strict xfails: DEFECT-1 +inf close labelled, DEFECT-2 calibration disclosure names forests only); Opus review running |
+| C4 | Almgren–Chriss execution (`quant/execution.py`, `almgren-chriss/1`) | T-033 | — | verifier running from `44d3514` |
+| C5 | Order-book simulation (`quant/orderbook.py`, `lob-sim/1`) | T-034 | — | verifier running from `e111403` |
+| R1 | Repairs of defects reproduced in C1–C5 (one task per engine family, after each review) | T-036+ | the C-review | not opened yet |
 | C6 | Experiments, presets, study composition, joint analysis, registry reachability, saved-experiment reopen, engine refusals and labels (`quant/workbench.py`, `study.py`, `experiments.py`, quant API routes) | T-035 | C1–C5 code changes, if any | open |
 | F | Final acceptance: full backend suite + frontend checks on the integrated head, compared test-by-test with the T-025 baseline (`runs\20261101T143015805Z_430a4d_1bf39845`: 1 failed E-10, 3220 passed, 4 skipped, 29 deselected, 6 xfailed) | T-028 | all above | open |
 
@@ -90,10 +91,16 @@ This file. Every other change needs a stamp in its own task.
 
 ## Log (newest first)
 
+- 2026-11-03 01:55 Claude Code (Opus): T-029 and T-015 integrated with post-integration PASS; T-031/T-032 at REVIEW
+  (Opus `egx-reviewer` for each, the verifiers were Sonnet); T-033, T-034 dispatched; LOW deferred from the T-029
+  review: `pyproject.toml:53` `live_data` marker description should also name read-only files in the output store.
+  Verifiers T-030…T-032 quoted owner decisions from the brief because this record was not yet integrated; it is
+  readable on `task/T-028` and is integrated at the next bookkeeping merge.
+
 - 2026-11-03 01:20 Claude Code (Opus): integrated T-027 (`0a1f799`, includes T-026) and T-012 (`9ce5964`) after
   checking each gate (main clean; reviewed commit = last code commit with a PASS stamp; no `/1` pins left); scope and
   order recorded above; worktrees T-028, T-029, T-015 created from `9ce5964`.
 
 ## Next action
 
-Repair E-10 in T-029, then dispatch C1–C3 (at most three concurrent specialists).
+Take each C-task review as it lands: integrate ACCEPTed verification work, open one repair task per engine family for its reproduced defects, then T-035 and the final acceptance run (F).
