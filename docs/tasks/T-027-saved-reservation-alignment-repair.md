@@ -1,6 +1,6 @@
 # T-027 — Repair the saved `quotes.reservation` column so it belongs to the quotes in its own row
 
-Status: REVIEW (code repair and checks complete; independent review of `890706c` outstanding)
+Status: READY_FOR_INTEGRATION (repair reviewed as ACCEPT_WITHIN_STATED_SCOPE; two Low wording findings applied; owner integrates)
 Writer: OpenCode / DeepSeek V4.1 Flash Free (`opencode/deepseek-v4.1-flash-free`), since 2026-11-01 16:40 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-027   Branch: task/T-027   Base: df83943a26c8f04d302b22d72cdf68a2f08d59d1
 Resources: test-home
@@ -56,8 +56,9 @@ All checks run from this worktree through the AGENTS.md form:
       old records are neither rewritten nor reinterpreted). The two pins naming `/1` were updated explicitly:
       `test_p0` (which asserts the exact version on purpose) and the author test's `startswith("/1+")` pin. No
       stored record was touched.
-- [ ] **Independent review.** A different client/model reviews the exact code-changing commit read only; verdict
-      and stamp recorded. Without it the task stops at `REVIEW_REQUIRED`.
+- [x] **Independent review.** OpenCode / GLM-5.3 Flash Free (`opencode/glm-5.3-flash-free`, variant high), a
+      different model from the worker, reviewed `890706c` read only and returned **ACCEPT_WITHIN_STATED_SCOPE**
+      with two Low wording findings, both applied. The reviewer's stamps are recorded under Review.
 
 ## Owner decisions
 
@@ -84,10 +85,10 @@ F-1 as recorded by T-026 and independently reproduced by its reviewer: on the pa
 
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
-| 2026-11-02 07:20 | PASS | `890706c`, clean worktree; trading outputs identical, saved reservation corrected on 71/200 filled rows, 0/200 unfilled rows changed, 0 mismatches after, max correction error `1.10e-14` | `python outputs\tasks\T-027\before_after\capture.py …\post_repair.json …\pre_repair.json` (absolute paths) | `outputs\tasks\T-027\runs\20261102T072028622Z_00851d_890706ce\stamp.json` |
-| 2026-11-02 07:19 | PASS | `890706c`, clean worktree; relevant callers, 30 passed | `python -m pytest tests/unit/test_quant_study.py tests/unit/test_quant_study_t006.py -p no:randomly` | `outputs\tasks\T-027\runs\20261102T071913002Z_e336d5_890706ce\stamp.json` |
-| 2026-11-01 14:46 | PASS | `890706c`, clean worktree; existing author tests, 26 passed | `python -m pytest tests/unit/test_quant_marketmaking.py -p no:randomly` | `outputs\tasks\T-027\runs\20261101T144629283Z_276285_890706ce\stamp.json` |
-| 2026-11-01 14:46 | PASS | `890706c`, clean worktree; **full** paper file including p10, 12 passed | `python -m pytest tests/unit/test_quant_marketmaking_paper.py -p no:randomly` | `outputs\tasks\T-027\runs\20261101T144610888Z_152b1b_890706ce\stamp.json` |
+| 2026-11-02 07:20 | PASS | `890706c`, no tracked changes (untracked task file only); trading outputs identical, saved reservation corrected on 71/200 filled rows, 0/200 unfilled rows changed, 0 mismatches after, max correction error `1.10e-14` | `python outputs\tasks\T-027\before_after\capture.py …\post_repair.json …\pre_repair.json` (absolute paths) | `outputs\tasks\T-027\runs\20261102T072028622Z_00851d_890706ce\stamp.json` |
+| 2026-11-02 07:19 | PASS | `890706c`, no tracked changes (untracked task file only); relevant callers, 30 passed | `python -m pytest tests/unit/test_quant_study.py tests/unit/test_quant_study_t006.py -p no:randomly` | `outputs\tasks\T-027\runs\20261102T071913002Z_e336d5_890706ce\stamp.json` |
+| 2026-11-01 14:46 | PASS | `890706c`, no tracked changes (untracked task file only); existing author tests, 26 passed | `python -m pytest tests/unit/test_quant_marketmaking.py -p no:randomly` | `outputs\tasks\T-027\runs\20261101T144629283Z_276285_890706ce\stamp.json` |
+| 2026-11-01 14:46 | PASS | `890706c`, no tracked changes (untracked task file only); **full** paper file including p10, 12 passed | `python -m pytest tests/unit/test_quant_marketmaking_paper.py -p no:randomly` | `outputs\tasks\T-027\runs\20261101T144610888Z_152b1b_890706ce\stamp.json` |
 | 2026-11-01 14:44 | PASS (superseded by the 07:20 clean-commit stamp; same code, dirty worktree) | `df83943` + dirty digest, one file changed (`marketmaking.py`) and two tests; trading outputs identical, reservation corrected on 71 filled rows | same capture command | `outputs\tasks\T-027\runs\20261101T144403596Z_109296_df83943a\stamp.json` |
 | 2026-11-01 14:44 | PASS (superseded by the 14:46 clean-commit stamp; same code) | `df83943` + dirty digest; existing author tests, 26 passed | `python -m pytest tests/unit/test_quant_marketmaking.py -p no:randomly` | `outputs\tasks\T-027\runs\20261101T144422575Z_de3485_df83943a\stamp.json` |
 | 2026-11-01 14:44 | PASS (superseded by the 07:19 clean-commit stamp; same code) | `df83943` + dirty digest; callers, 30 passed | `python -m pytest tests/unit/test_quant_study.py tests/unit/test_quant_study_t006.py -p no:randomly` | `outputs\tasks\T-027\runs\20261101T144445795Z_244ef8_df83943a\stamp.json` |
@@ -99,6 +100,11 @@ One further stamp, `20261101T144344603Z_df04bd_df83943a`, is **void**: the worke
 sign error in its correction formula (`q_before - q_after` instead of `q_after - q_before`), so it reported a
 `0.796` discrepancy in the expected direction of a `0.398` correction. The harness was corrected outside the
 repository; the code under test was not changed, and the clean comparison stamp above supersedes it.
+
+Every worker stamp above was taken before this task file was committed, so its stamp identity is the named commit
+plus a dirty digest whose one changed path is this untracked task file. That is the exact state the stamp records;
+the engine and tests were exactly the named commit. The reviewer's two stamps were taken after `94c396f` with a
+zero-path dirty digest.
 
 ## Observations
 
@@ -114,9 +120,31 @@ repository; the code under test was not changed, and the clean comparison stamp 
 
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
+| `890706ce126c8743bc445655e9ca5f6fd0b940a0` (parent `df83943a26c8f04d302b22d72cdf68a2f08d59d1`); bookkeeping head `94c396f7e24bff920cb3d6823514e31bb4eb8680` differs only by this task file | **OpenCode / GLM-5.3 Flash Free** (`opencode/glm-5.3-flash-free`, variant high) — a different model from the worker (`opencode/deepseek-v4.1-flash-free`), read only; wrote no code and no repository file | **ACCEPT_WITHIN_STATED_SCOPE.** Verified: the scalar pre-fill capture sits under `record_path is not None`, immediately before the inventory update, and `inventory_after` stays post-fill; quotes, spread, fills, cash, P&L, inventory paths, floor counts, summary and comparison are numerically unchanged (the full inventory-table digest matches and the comparison would catch a trading change); p10's assertion is byte-identical to the failing version and p11 genuinely covers recording on and off with pins matching `pre_repair.json`; the `/2` bump is justified by the `workbench.py` experiment-id construction and both `/1` pins are updated. **Two Low findings, no Medium/High:** (i) the Checks table said "clean worktree" while those stamps carry this task file as one untracked changed path; (ii) the outside-repository `capture.py` docstring stated the correction with the sign reversed (its code was correct). | Both Low findings applied in this bookkeeping commit: the stamp identities are now described as "no tracked changes (untracked task file only)" with an explanatory note, and the harness docstring sign is corrected. Reviewer stamps: `20261102T072610862Z_bf458c_94c396f7` (PASS, full paper file, 12 passed) and `20261102T072631530Z_6c5199_94c396f7` (PASS, existing author tests, 26 passed), both at `94c396f` with a zero-path dirty digest. |
+
+## Remaining limitations
+
+- The engine is **not** fully verified. This task repaired one saved-artifact column; it did not re-open T-026's
+  scope. The paper's Table 1/2/3 **profit** columns remain untested claims, the fill-count check covers only the
+  symmetric strategy at one seeded configuration, and the closed-form quote identities exclude floored rows (the
+  floor is asserted separately).
+- The before/after row-level diff covers recorded path 0 only. Trading invariance for all 400 paths rests on the
+  full distribution, comparison and inventory-table digest comparisons, which match at full precision.
+- The before/after harness and the void FAIL stamp live outside the repository and are not pytest-covered; the
+  void stamp stays disclosed above. The harness's `1e-9` tolerances are sensible but do not pin the reservation
+  column to the digest level used for the inventory table.
+- "No stored record was rewritten" is a structural statement: the store is append-only, the version bump changes
+  new experiment ids, and the stamps show the worktree and protected external resources unchanged. The research
+  homes were not enumerated.
+- Everything here is a synthetic Poisson-fill simulation under stated assumptions; it is not investment validation
+  and not evidence of an EGX-tradeable strategy.
 
 ## Log (newest first)
 
+- 2026-11-02 07:27 OpenCode: recorded the independent **ACCEPT_WITHIN_STATED_SCOPE** review of `890706c` by
+  OpenCode / GLM-5.3 Flash Free (different model, read only), both reviewer stamps and the two Low findings; applied
+  both (stamp-identity wording and the harness docstring sign), added the remaining limitations, and marked this
+  task `READY_FOR_INTEGRATION`. No code changed after the reviewed commit.
 - 2026-11-02 07:21 OpenCode: clean-commit checks recorded (full paper file 12 passed, existing author tests 26
   passed, callers 30 passed, before/after comparison PASS); task file ready for independent review of `890706c`.
 - 2026-11-01 16:45 OpenCode: repair committed as `890706c` (`T-027: save the pre-fill reservation price in the
@@ -129,7 +157,6 @@ repository; the code under test was not changed, and the clean comparison stamp 
 
 ## Next action
 
-Obtain an independent read-only review of commit `890706c` by a different client/model: the engine diff, the
-before/after evidence (`outputs\tasks\T-027\before_after\`, stamps `241766` and `00851d`), the recording on/off
-test and the version bump. Record the verdict, findings and the reviewer's own stamps in this file; if no eligible
-reviewer is available, set Status to `REVIEW_REQUIRED` and stop.
+Owner: integrate `task/T-027` at reviewed commit `890706c` (plus the bookkeeping commit that records this review)
+into the branch checked out in the main checkout, after confirming that checkout is clean. This task stops at
+`READY_FOR_INTEGRATION`; it was not integrated or pushed here.
