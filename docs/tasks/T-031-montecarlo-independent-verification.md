@@ -1,6 +1,6 @@
 # T-031 — Independent paper-pinned verification of the Monte Carlo risk engine (`montecarlo-risk/1`)
 
-Status: IN_PROGRESS
+Status: REVIEW
 Writer: Claude Code / Sonnet 5.5, since 2026-11-03 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-031   Branch: task/T-031   Base: 9ce59643 (full sha: `git rev-parse 9ce59643`)
 Resources: test-home
@@ -65,16 +65,16 @@ Out of scope: any `src/` change, other engines, integration, push, real data, de
 All checks from this worktree root:
 `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts\verify.ps1 -Task T-031 -CommandLine "python -m pytest tests/unit/test_quant_montecarlo_independent.py -p no:randomly -rfEsxX"`
 
-- [ ] GBM moments, quantiles, variance of `ln W_T` and breach probabilities vs exact lognormal within 4 SE (single asset, portfolio, t).
-- [ ] Aggregation: `Var ln(W_k/W_0)` and the mean path in k, for several k.
-- [ ] Seed reproducibility, seed independence, no hidden global RNG state, no antithetic pairing.
-- [ ] Price-scale invariance; initial-value invariance of the buy-and-hold ratio.
-- [ ] Causality: result depends only on the rows supplied (cut at an as-of date; future rows perturbed).
-- [ ] Bootstrap: join rate, uniform start, lag-1 dependence property, gap respect.
-- [ ] VaR/ES by hand and against exact lognormal tail formulas; max drawdown vs brute force and an independent simulation.
-- [ ] Refusals; registry reachability; labels and units (rule 9).
-- [ ] Planted mutations (drift double-correction, t scaling, antithetic pairing) make the oracle fail.
-- [ ] Stamps on a committed clean tree: new file, `tests/unit/test_quant_montecarlo.py`, `tests/unit/test_default_suite_isolation.py` (only acceptable isolation offender: `tests/unit/test_quant_factors_independent.py` line 62, finding E-10 of T-010, repaired separately in T-029; the new file must not appear).
+- [x] GBM moments, quantiles, variance of `ln W_T` and breach probabilities vs exact lognormal within 4 SE (single asset, portfolio, t).
+- [x] Aggregation: `Var ln(W_k/W_0)` and the mean path in k, for several k.
+- [x] Seed reproducibility, seed independence, no hidden global RNG state, no antithetic pairing.
+- [x] Price-scale invariance; initial-value invariance of the buy-and-hold ratio.
+- [x] Causality: result depends only on the rows supplied (cut at an as-of date; future rows perturbed).
+- [x] Bootstrap: join rate, uniform start, lag-1 dependence property, gap respect.
+- [x] VaR/ES by hand and against exact lognormal tail formulas; max drawdown vs brute force and an independent simulation.
+- [x] Refusals; registry reachability; labels and units (rule 9).
+- [x] Planted mutations (drift double-correction, t scaling, antithetic pairing) make the oracle fail.
+- [x] Stamps on a committed clean tree: new file, `tests/unit/test_quant_montecarlo.py`, `tests/unit/test_default_suite_isolation.py` (only acceptable isolation offender: `tests/unit/test_quant_factors_independent.py` line 62, finding E-10 of T-010, repaired separately in T-029; the new file must not appear).
 
 ## Owner decisions
 
@@ -87,17 +87,23 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-02 23:42 | FAIL (expected, only offender is E-10) | f8ac45f (clean) | `python -m pytest tests/unit/test_default_suite_isolation.py -p no:randomly -rfEsxX` (1 failed, 21 passed; sole offender `unit/test_quant_factors_independent.py` line 62, E-10, repaired in T-029; the new file does not appear) | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-031uns61102T234232214Z_54ec16_f8ac45f1\stamp.json |
+| 2026-11-02 23:42 | PASS | f8ac45f (clean) | `python -m pytest tests/unit/test_quant_montecarlo.py -p no:randomly -rfEsxX` (7 passed) | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-031uns61102T234214609Z_96ed52_f8ac45f1\stamp.json |
+| 2026-11-02 23:41 | PASS | f8ac45f (clean) | `python -m pytest tests/unit/test_quant_montecarlo_independent.py -p no:randomly -rfEsxX` (55 passed, 1 xfailed = DEFECT-1) | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-031uns61102T234149110Z_3c3b1c_f8ac45f1\stamp.json |
 
 ## Observations
 | When | What was observed | By | Artifact |
 | --- | --- | --- | --- |
+| 2026-11-03 | `parametric_t` summary mean unstable (E[exp t] infinite; df 2.5 seed 3 gives 917.6), no limitation says so; worst-window/stress conventions (daily rebalanced, log-sum) not in labels; no as-of parameter | Claude Code / Sonnet 5.5 | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-031\conformance\CONFORMANCE_RECORDS.md (pinned by passing test `test_observation_student_t_terminal_mean_...`) |
 
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
 
 ## Log (newest first)
+- 2026-11-03 Claude Code / Sonnet 5.5: stamps recorded at f8ac45f; DEFECT-1 (Low) `var_es` float boundary reproduced as strict xfail (`test_defect_1_*`), repair needed in a separate task; conformance record and verifier log written outside the repo; status REVIEW.
+- 2026-11-03 Claude Code / Sonnet 5.5: tests written (55 passed, 1 xfailed) and committed f8ac45f.
 - 2026-11-03 Claude Code / Sonnet 5.5: pre-registration written (sources pinned, specification frozen, bands declared); tests not yet written.
 
 ## Next action
-Write `tests/unit/test_quant_montecarlo_independent.py` against the frozen specification and run it through verify.ps1.
+Independent review of f8ac45f (read-only): then a repair task for DEFECT-1 (`var_es` float boundary; remove the strict xfail marker in the same change) and optional disclosure additions (t-summary mean, stress conventions).
