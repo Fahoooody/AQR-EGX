@@ -1,6 +1,6 @@
 # T-034 — Independent verification of the order-book simulation engine (`lob-sim/1`)
 
-Status: REVIEW
+Status: DONE (verification; two Opus reviews, final director check ACCEPT at `32cbf16`; DEFECT-1..4 open → T-041)
 Writer: Claude Code / Sonnet 5.5, since 2026-11-03 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-034   Branch: task/T-034   Base: e111403583cf64c190f76b166b05cd29d1f23d21
 Resources: test-home
@@ -78,6 +78,9 @@ This file. Every other change needs a new stamp.
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
+| `935a141` (head `6df43e0`) | Claude Code / Opus 5.5 (`egx-reviewer`, read only; verifier Sonnet 5.5) — `outputs\tasks\T-034\review\REVIEW_1.md` | ACCEPT_WITH_CHANGES: (1) MEDIUM causality row wrong — `_reference_path` picks a security whose closes may start after t (probe P3: events ≤ t 152 → 0); (2) DEFECT-1 confirmed; (3) LOW refused non-resting cancel mutates clock/expiries, mirrored by RefBook; (4)(5) LOW docstring wording, unit-less lot/share keys; (6)(7) INFO alpha count, bins, mutant no-op | Director: (1) DEFECT-2 MEDIUM, (3) DEFECT-3 LOW (a refused event must not change state), (4)(5) DEFECT-4 LOW; applied in `57b61e4` |
+| `57b61e4` (head `379b765`) | same reviewer, re-review of changed scope — `review\REVIEW_2.md` | ACCEPT_WITH_CHANGES: each strict xfail XPASSes under its own simulated repair only. A LOW: the DEFECT-3 skip in `differential()` hid a wrongly accepted cancel (two mutants 0/60). B MEDIUM (repair planning): `test_quant_orderbook.py::test_the_run_refuses_and_records_the_events_it_cannot_honour` relies on DEFECT-1's refusals and fails under a correct repair. DEFECT-4 passes cleanly only with a units artifact (renaming keys breaks `test_quant_orderbook.py:303`) | A fixed in `32cbf16`. B: the director authorises T-041 to replace that test with one that triggers genuine refusals; T-041 implements DEFECT-4 as a units artifact |
+| `32cbf16` (changed lines `57b61e4..32cbf16`) | Claude Code / Opus 5.5 (T-028 director) | **ACCEPT.** The skip branch and the conservation skip now require a deep copy of the engine to REFUSE each flagged cancel; both planted mutants (`_CancelBeforeExpire`, `_CancelFilledOK`) are caught. Stamps 51 passed / 4 xfailed and 25 passed | DONE as a verification; integrated by the director; repairs → T-041 |
 
 ## Log (newest first)
 - 2026-11-03 Claude Code / Sonnet 5.5: REVIEW_2 finding A applied (skip asserts refusal; two cancel mutants); stamps at 32cbf16 (isolation stamp at 57b61e4 unchanged: no src change).
@@ -86,4 +89,4 @@ This file. Every other change needs a new stamp.
 - 2026-11-03 Claude Code / Sonnet 5.5: task file created as pre-registration (spec and acceptance) before any test.
 
 ## Next action
-director check of 32cbf16
+None in this task. DEFECT-1..4 are repaired in T-041.
