@@ -36,7 +36,9 @@ Parametric generators (`parametric_normal`, `parametric_t`):
 Bootstrap (`historical_block`): stationary bootstrap restricted to gap-free runs: block length Geometric(1/block_len)
 (mean `block_len`), start uniform over usable rows, block truncated at its run end and at the horizon. Derivation: a new
 block starts at every step `t >= 1` with probability `p = 1/block_len` (memoryless), so expected joins per path
-`= 1 + (H-1) p` away from truncation; the lag-1 autocorrelation of a bootstrapped series is `(1-p) rho_1`.
+`= 1 + (H-1) p` ONLY for one run much longer than the block (amended after review 1: with many short runs, blocks are
+cut at run ends, joins are more frequent and row inclusion is not uniform, DEFECT-2); the lag-1 autocorrelation of a
+bootstrapped series is `(1-p) rho_1` in the same long-run setting.
 Portfolio: buy and hold or constant-mix rebalance; initial purchase cost `c0 = fee*n_held + bps*sum(w)*V` (fee EGP 2 per
 order, OWNER_MODEL; assumed spread/slippage); `W_0 = V - c0`; terminal return `= W_T / V - 1` (cost included).
 Risk numbers: loss-positive empirical VaR = `-quantile_{1-level}` (linear interpolation), ES = `-mean(x <= q)`.
@@ -49,6 +51,11 @@ Variance reduction: none is declared. The engine must draw independently (no ant
 - Moment/quantile/probability checks: `|estimate - truth| <= 4 SE_theory`, with `SE_theory` from the exact distribution
   (not from the sample). Two-sided normal 4-sigma false-alarm probability = 6.3e-5 per check for a fresh seed. Seeds are
   fixed, so each test is deterministic and a pass is reproducible; a family of 5 comparisons has at most 3.2e-4.
+  Family-wise (Bonferroni) for the whole file: about 50 distinct 4-SE comparisons x 6.3e-5 plus 4 tests at p < 1e-4
+  (3 KS, 1 chi-square) = about 3.6e-3, relevant only if a seed or the numpy stream changes.
+- NOT pre-registered (post-registration design choices, each explained in a test comment; no stated false-alarm rate): bootstrap
+  join allowance 0.02, lag-1 tolerance 0.015, bootstrap-mean SE x sqrt(2 block_len), t-correlation SE x 1.5, dependence
+  tolerance 0.01, drawdown SE from the sample frequency, DEFECT-2 uniform band 0.01.
 - Two independent-simulation comparisons (engine vs my own numpy GBM): `|difference| <= 4 sqrt(SE1^2 + SE2^2)`.
 - Hand/analytic identities: `rel=1e-12`; scaling invariances: `rel=1e-9`.
 - This is software conformance of the sampling distribution under stated assumptions only. Calibration of the process to
@@ -78,7 +85,16 @@ All checks from this worktree root:
 
 ## Owner decisions
 
-- 2026-10-28 (owner-approved method, `outputs\paper_based_engine_verification_20261028\WORKER_HANDOFF.md`, as restated in `outputs\tasks\T-028\VERIFIER_BRIEF.md`): pin the primary source (local PDF, SHA-256, equations, pages); freeze the specification before comparing; independent oracles with declared acceptance criteria and a stated false-alarm rate; planted-mutation checks; one seeded simulation or one p-value is not calibration (calibration NOT ESTABLISHED unless a declared study is run); verdict per sub-method CONFORMS_WITHIN_TESTED_SCOPE / DECLARED_VARIANT / DEFECT / UNRESOLVED; do not change engine mathematics in a verification task. The T-028 decision list itself is held by the director; this entry is the brief's paraphrase, not a verbatim copy.
+Verbatim from `git show task/T-028:docs/tasks/T-028-engine-completion-scope.md`, section Owner decisions:
+- 2026-11-03 "Local integration of accepted engine work is authorised by this assignment, subject to existing
+  repository gates. Pushing is not authorised." — owner assignment (chat), Phase 2.
+- 2026-11-03 "Historical EGX data acquisition is deferred … Verify mathematics and software using suitable synthetic
+  data, independent examples and permitted reference datasets." — owner assignment (chat).
+- 2026-11-01 "Missing historical EGX data must not block software or mathematical verification. Keep real-market and
+  investment validation explicitly pending." — owner brief §2 (quoted in T-025).
+- 2026-10-28 "yes do that" — approving paper-based independent verification of existing engines (vault
+  `Paper-Based Method Verification`).
+(The method summary used in the pre-registration came from the T-028 verifier brief, not from this list.)
 
 ## Bookkeeping-only paths
 
@@ -87,23 +103,33 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
-| 2026-11-02 23:42 | FAIL (expected: only offender is E-10) | f8ac45f (clean) | `python -m pytest tests/unit/test_default_suite_isolation.py -p no:randomly -rfEsxX` (1 failed, 21 passed; sole offender `unit/test_quant_factors_independent.py` line 62, E-10, repaired in T-029; the new file does not appear) | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-031\runs\20261102T234232214Z_54ec16_f8ac45f1\stamp.json |
+| 2026-11-03 00:06 | FAIL (expected: only offender is E-10) | e6dadf7 (clean) | `python -m pytest tests/unit/test_default_suite_isolation.py -p no:randomly -rfEsxX` (1 failed, 21 passed; sole offender `unit/test_quant_factors_independent.py` line 62; the new file does not appear) | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-031\runs\20261103T000610879Z_844417_e6dadf7d\stamp.json |
+| 2026-11-03 00:05 | PASS | e6dadf7 (clean) | `python -m pytest tests/unit/test_quant_montecarlo.py -p no:randomly -rfEsxX` (7 passed) | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-031\runs\20261103T000557598Z_9f3da9_e6dadf7d\stamp.json |
+| 2026-11-03 00:05 | PASS | e6dadf7 (clean) | `python -m pytest tests/unit/test_quant_montecarlo_independent.py -p no:randomly -rfEsxX` (58 passed, 4 xfailed = DEFECT-1 x2, DEFECT-2, DEFECT-3) | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-031\runs\20261103T000526970Z_c0d3d4_e6dadf7d\stamp.json |
+| 2026-11-02 23:42 (superseded, f8ac45f) | FAIL (expected: only offender is E-10) | f8ac45f (clean) | `python -m pytest tests/unit/test_default_suite_isolation.py -p no:randomly -rfEsxX` (1 failed, 21 passed; sole offender `unit/test_quant_factors_independent.py` line 62, E-10, repaired in T-029; the new file does not appear) | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-031\runs\20261102T234232214Z_54ec16_f8ac45f1\stamp.json |
 | 2026-11-02 23:42 | PASS | f8ac45f (clean) | `python -m pytest tests/unit/test_quant_montecarlo.py -p no:randomly -rfEsxX` (7 passed) | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-031\runs\20261102T234214609Z_96ed52_f8ac45f1\stamp.json |
 | 2026-11-02 23:41 | PASS | f8ac45f (clean) | `python -m pytest tests/unit/test_quant_montecarlo_independent.py -p no:randomly -rfEsxX` (55 passed, 1 xfailed = DEFECT-1) | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-031\runs\20261102T234149110Z_3c3b1c_f8ac45f1\stamp.json |
 
 ## Observations
 | When | What was observed | By | Artifact |
 | --- | --- | --- | --- |
-| 2026-11-03 | `parametric_t` summary mean unstable (E[exp t] infinite; df 2.5 seed 3 gives 917.6), no limitation says so; worst-window/stress conventions (daily rebalanced, log-sum) not in labels; no as-of parameter | Claude Code / Sonnet 5.5 | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-031\conformance\CONFORMANCE_RECORDS.md (pinned by passing test `test_observation_student_t_terminal_mean_...`) |
+| 2026-11-03 | Worst-window/stress conventions (daily rebalanced, log-sum, cash ignored) are not in labels (LOW); no as-of parameter or sample end in the summary (INFO). The t-mean issue is now DEFECT-3. | Claude Code / Sonnet 5.5 | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-031\conformance\CONFORMANCE_RECORDS.md (pinned by passing test `test_observation_student_t_terminal_mean_...`) |
 
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
+| f8ac45f (head 6834627) | Claude Code / Opus 5.5 | ACCEPT_WITH_CHANGES: F1 rebalance/cost/cash checks had no power; F2 bootstrap non-uniform near gaps; F3 tests locking defects; F4 t-mean; F5 false-alarm accounting; F6 self-oracle and non-mutation. Record: outputs\tasks\T-031\review\REVIEW_1.md | Addressed in e6dadf7 (changed scope only needs re-review): F1 hand wealth-path test + 4 killed mutants; F2 DEFECT-2 strict xfail; F3 two locking tests deleted; F4 DEFECT-3 strict xfail; F5 stated here and in the test header; F6 own correlation construction, 365-day claim removed, DEFECT-1 large-n xfail added. |
+
+## Defects reproduced (strict xfails; repair needs a separate task that removes the markers)
+- DEFECT-1 (Low): `var_es` float boundary, `1 - level` rounds down; at ties, also at large n (n=1001, level 0.9). `test_defect_1_*`.
+- DEFECT-2 (MEDIUM): run-restricted bootstrap samples rows non-uniformly near gaps (runs of 5: shares 0.078 ... 0.308) and says nothing; repair may make it uniform or disclose it. `test_defect_2_*` asserts "uniform OR disclosed".
+- DEFECT-3 (LOW, presentation): parametric_t reports a mean of exp(t-distributed log return), which is infinite for every df. `test_defect_3_*` asserts disclosure or non-reporting.
 
 ## Log (newest first)
+- 2026-11-03 Claude Code / Sonnet 5.5: review-1 amendments committed e6dadf7 and re-stamped (58 passed, 4 xfailed; 7 passed; isolation only E-10). Owner decisions now verbatim from task/T-028.
 - 2026-11-03 Claude Code / Sonnet 5.5: stamps recorded at f8ac45f; DEFECT-1 (Low) `var_es` float boundary reproduced as strict xfail (`test_defect_1_*`), repair needed in a separate task; conformance record and verifier log written outside the repo; status REVIEW.
 - 2026-11-03 Claude Code / Sonnet 5.5: tests written (55 passed, 1 xfailed) and committed f8ac45f.
 - 2026-11-03 Claude Code / Sonnet 5.5: pre-registration written (sources pinned, specification frozen, bands declared); tests not yet written.
 
 ## Next action
-Independent review of f8ac45f (read-only): then a repair task for DEFECT-1 (`var_es` float boundary; remove the strict xfail marker in the same change) and optional disclosure additions (t-summary mean, stress conventions).
+Re-review of the head commit after this edit (changed scope only; tested identity e6dadf7). Then repair tasks for DEFECT-1, DEFECT-2, DEFECT-3 (each removes its own strict xfail marker; no passing test needs editing).
