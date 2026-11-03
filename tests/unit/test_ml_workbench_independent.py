@@ -39,8 +39,14 @@ Claim -> test map (spec items of docs/tasks/T-032-ml-workbench-independent-verif
   4  tuning vs final evaluation, holdout access
        test_4a_*  research scores are blind to holdout bars; tuning never looks; explicit holdout look is recorded
        test_4b_*  planted mutants: ignoring the label cut-off, tuning that examines the holdout
-       test_4c_*  regime flip: tuned research score is optimistic against the holdout (disclosed)
-  5  baseline: same rows, training-only rate, planted signal vs noise
+       test_4c_*  regime flip: the research-vs-holdout gap is BUILT IN by the flip (not evidence of selection optimism;
+                  magnitude of selection optimism NOT TESTED); only the presence of the SELECTION BIAS note is supported
+       test_4d_*  overlapping datasets (DEFECT-3, MEDIUM): per-dataset look counts hide a spent holdout (strict xfail)
+  5  baseline construction (same rows, training-only rate) plus ONE positive control at a strong signal chosen after
+     seeing results (AR 0.85; thresholds not in pre-registration b81f5e8): not a power or sensitivity claim
+  F3 test_1e_*  feature-availability half of the maturity rule (stray delayed bar; mutant dropping `ft <= cutoff`)
+  F2 test_3b_*  invalid price / volume (DEFECT-1: +inf close and +inf volume; reachable via direct put_bars / build_rows
+                only: the CSV import rejects non-finite values and DEMO data is finite)
   6  seeds: identical bytes for identical seeds, recorded different seeds, planted ignore-seed mutant
   7  refusals and invalid input
   8  identity: four tags, config in the record, reopening reproduces the stored predictions
@@ -337,6 +343,31 @@ def test_1b_the_unmutated_engine_passes_the_same_audit(sig, monkeypatch):
     assert _audit_with_window(monkeypatch, sig, W._window) == []
 
 
+def test_1e_feature_availability_maturity_is_exercised_and_a_mutant_dropping_it_is_caught(tmp_path, monkeypatch):
+    """Review F3. A bar 17 sessions before a fold start is delayed 20 days, so rows after it have features known AFTER
+    the cutoff while their labels are known BEFORE it. Only the `feature_available_at <= cutoff` half of the training
+    rule removes them; a mutant keeping only the label-clock test must be caught by the audit."""
+    base = make_panel(n_sec=6, n_sess=240, seed=12)
+    _, hold, own_folds = own_plan(base, 0.2, 4)
+    lo = own_folds[1][0]
+    p = make_panel(n_sec=6, n_sess=240, seed=12, stray={(3, lo - 17): 20})
+    assert np.array_equal(p.close, base.close)
+    st, ds, rows = build(tmp_path, p)
+    cutoff, train, _ = own_sets(p, lo, own_folds[1][1], hold, p.n_sess - 1)
+    only_feature = [(sc, i) for sc in range(p.n_sec) for i in range(LOOK, lo - H + 1)
+                    if lab_known(p, sc, i) <= cutoff < feat_known(p, sc, i)]
+    assert len(only_feature) >= 10 and not set(only_feature) & train          # affected rows exist and are purged
+    assert _audit_with_window(monkeypatch, (p, st, ds, rows), W._window) == []
+    real = W._window
+
+    def label_clock_only(lab, rows_, cut, start, end, labels_before=None):
+        tr, te, info = real(lab, rows_, cut, start, end, labels_before)
+        before = lab[lab["session"] < start]
+        return before[[lt <= cut for lt in before["label_available_at"]]], te, info     # `ft <= cutoff` dropped
+    bad = _audit_with_window(monkeypatch, (p, st, ds, rows), label_clock_only)
+    assert any("training set differs" in b for b in bad)
+
+
 def test_1c_purge_counts_and_the_boundary_label_that_ends_on_the_first_test_session(sig):
     """Purge is availability-based. Rows whose label ends AFTER the first test session are purged (h-1 sessions);
     the row whose label ends exactly ON it is kept. A closed-interval purge (label_end >= test_start) would also drop
@@ -610,6 +641,27 @@ def test_3b_an_infinite_close_in_the_store_never_produces_a_label(tmp_path):
     assert len(hit) == 0 or (hit["label_status"] != D.LABELLED).all()
 
 
+@pytest.mark.xfail(strict=True, reason="T-032 DEFECT-1 (volume variant): a +infinity volume gives volume_ratio_20 = 0.0 for "
+                                       "the next 20 rows, which stay LABELLED with a fabricated feature (dataset.py `bad` mask)")
+def test_3b_a_non_finite_volume_never_yields_a_labelled_row_with_a_fabricated_feature():
+    df, cal, _, _ = raw_bars(n=60, secs=("A", "B"), seed=3)
+    k = 30
+    df.loc[(df["security_id"] == "A") & (df["session"] == cal[k]), "volume"] = float("inf")
+    rows, excl = D.build_rows(df, [], horizon=3, knowledge="available")
+    after = rows[(rows["security_id"] == "A") & (rows["session"] > cal[k]) & (rows["session"] <= cal[k + 20])]
+    assert excl.get("INVALID_VALUE", 0) >= 1
+    assert not ((after["volume_ratio_20"] == 0.0) & (after["label_status"] == D.LABELLED)).any()
+
+
+def test_3b_pin_current_behaviour_of_the_volume_variant():
+    df, cal, _, _ = raw_bars(n=60, secs=("A", "B"), seed=3)
+    k = 30
+    df.loc[(df["security_id"] == "A") & (df["session"] == cal[k]), "volume"] = float("inf")
+    rows, _ = D.build_rows(df, [], horizon=3, knowledge="available")
+    after = rows[(rows["security_id"] == "A") & (rows["session"] > cal[k]) & (rows["session"] <= cal[k + 20])]
+    assert len(after) == 20 and (after["volume_ratio_20"] == 0.0).all() and (after["label_status"] == D.LABELLED).all()
+
+
 def test_3b_pin_current_behaviour_of_the_infinity_defect():
     df, cal, _, _ = raw_bars(n=60, secs=("A", "B"), seed=3)
     k = 40
@@ -704,7 +756,7 @@ def test_4a_an_explicit_holdout_run_is_a_recorded_look_and_a_repeat_is_not_a_new
         view = W.overview(s, "demo")
     d = next(x for x in view["datasets"] if x["dataset_id"] == ds.dataset_id)
     assert d["holdout_looks"] == 1
-    # the planted reversal: research skill of the tuned candidate is higher than its holdout skill (declared >= 0.01 gap)
+    # the gap is built in by the momentum -> reversal flip at the holdout start; it is NOT evidence of selection optimism
     skill_res = res.selected["comparison"]["brier_skill"]
     skill_hold = r1.summary["holdout"]["comparison"]["brier_skill"]
     assert skill_res > 0 and skill_hold < skill_res - 0.01
@@ -745,7 +797,7 @@ def test_4b_planted_mutation_ignoring_the_label_cut_off_makes_research_scores_de
 
 
 def test_4d_a_holdout_look_on_one_dataset_is_not_recorded_against_an_overlapping_dataset_of_the_same_bars(tmp_path):
-    """Observation (Low; DR-010 11.1 documents the repair for tuning only): looks are counted per dataset id. Examining
+    """Pin of current behaviour (see the DEFECT-3 xfail below; DR-010 11.1 repairs overlap for tuning only): looks are counted per dataset id. Examining
     the holdout of dataset B (fraction 0.3) spends outcomes that dataset A's (fraction 0.2) research folds then score;
     a plain run on A carries no warning, a tuning on A does."""
     p = make_panel(n_sec=6, n_sess=230, seed=9)
@@ -763,6 +815,23 @@ def test_4d_a_holdout_look_on_one_dataset_is_not_recorded_against_an_overlapping
         _, tres, _ = TU.tune(s, tmp_path, "demo", dataset_id=a.dataset_id, model_id="random_forest",
                              grid={"n_estimators": [20], "max_depth": [2, 3]}, n_folds=3, min_train_rows=100)
     assert tres.overlapping_examined_holdouts and any(n.startswith("WARNING") for n in tres.notes)
+
+
+@pytest.mark.xfail(strict=True, reason="T-032 DEFECT-3 (MEDIUM, rule 9): holdout looks are per dataset id; dataset A's holdout "
+                                       "lies inside dataset B's examined holdout yet A reports 0 looks and a holdout run on A "
+                                       "carries no warning")
+def test_4e_a_holdout_spent_through_an_overlapping_dataset_is_counted_and_warned(tmp_path):
+    p = make_panel(n_sec=6, n_sess=230, seed=9)
+    st = load_panel(tmp_path, p)
+    with Store.open(st.db_path) as s:
+        a, _ = W.build_dataset(s, tmp_path, "demo", horizon=H, holdout_fraction=0.2)
+        b, _ = W.build_dataset(s, tmp_path, "demo", horizon=H, holdout_fraction=0.3)
+        W.run(s, tmp_path, "demo", dataset_id=b.dataset_id, model_id="base_rate", min_train_rows=100, examine_holdout=True)
+        looks_a = W.holdout_looks(s, a.dataset_id)              # expected: overlap-aware, >= 1 (A's holdout is inside B's)
+        _, res, _ = W.run(s, tmp_path, "demo", dataset_id=a.dataset_id, model_id="base_rate", min_train_rows=100,
+                          examine_holdout=True)
+    text = " ".join(str(v) for v in res.model_dump().values()).lower()
+    assert looks_a >= 1 and ("overlap" in text or "warning" in text)
 
 
 def test_5_the_baseline_is_the_training_rate_on_the_same_rows_and_planted_signal_beats_it_but_noise_does_not(sig, tmp_path, monkeypatch):
@@ -783,7 +852,7 @@ def test_5_the_baseline_is_the_training_rate_on_the_same_rows_and_planted_signal
         assert f["baseline"]["auc"] == 0.5                               # a constant ranks all ties: no discrimination
     assert audit(p, ds, rows, folds, spy.calls) == []
     r = summary["research"]
-    assert r["comparison"]["brier_skill"] > 0.1 and r["model"]["auc"] > 0.7          # planted AR(1) signal is found
+    assert r["comparison"]["brier_skill"] > 0.1 and r["model"]["auc"] > 0.7          # single positive control, strength chosen post hoc; not a power claim
     pn = make_panel(n_sess=260, seed=2, ar=0.0)
     st2, ds2, rows2 = build(tmp_path, pn)
     r2 = W._evaluate(rows2, spec_for(ds2, rows2))[1]["research"]
