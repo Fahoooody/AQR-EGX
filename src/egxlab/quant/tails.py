@@ -688,6 +688,13 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: CostAss
     table = var_es_table(fit["xi_gpd"], fit["beta_gpd"], u, n, fit["n_exceedances"], list(p["var_levels"]))
     path = hill_path(losses, k_grid(n, p["k_grid_points"]), block_len=p["block_len"], n_boot=p["n_boot"],
                      level=p["ci_level"], seed=seed)
+    if table["var"].isna().all():
+        # Whole-run refusal (director rule, T-030): valid levels are kept, but when NO requested level lies on or beyond
+        # the validity bound there is nothing to report and the reason must not hide in an artifact note.
+        raise MethodRefused(f"no requested VaR/ES level is estimable: the levels {[float(v) for v in p['var_levels']]} all "
+                            f"lie below the validity bound 1 - n_u/n = {1.0 - fit['n_exceedances'] / n:.4g} (n_u="
+                            f"{fit['n_exceedances']}, n={n}). Request a level at or above the bound, or lower "
+                            "threshold_quantile / raise k_tail")
 
     def at(level: float, col: str) -> float | None:
         row = table[np.isclose(table["level"], level)]

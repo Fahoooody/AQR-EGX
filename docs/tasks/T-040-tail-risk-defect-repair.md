@@ -27,7 +27,8 @@ GARCH-filtered (conditional) EVT, real data, other engines.
 
 1. DEFECT-1. For a level p strictly below `1 - n_u/n` (tail probability `(n/n_u)(1-p) > 1`), `var_gpd` raises
    `MethodRefused` naming the bound; `var_es_table` already turns that into a row with `var=None, es=None` and the reason in
-   that row's own `note`. Per S4b (director, T-030 review 1) at exactly `p = 1 - n_u/n` the engine reports `u`; comparison uses
+   that row's own `note`. Whole-run clause (director rule, T-030; added after review 1 item A): if NO requested level has a VaR, `run`
+   raises `MethodRefused` naming the bound and the requested levels; with at least one valid level the run succeeds and keeps it. Per S4b (director, T-030 review 1) at exactly `p = 1 - n_u/n` the engine reports `u`; comparison uses
    a stated relative tolerance `1e-9` on the tail probability, because `(1000/50)*(1-0.95) = 1.0000000000000009`. Inside the
    tolerance band the result is clamped to `u` (not a hair below it). `run` fills `es_refused_reason` ONLY from rows that
    have a VaR but no ES (a real ES refusal, e.g. xi >= 1); a below-bound level keeps its reason in the level's own note.
@@ -78,8 +79,10 @@ This file. Every other change needs a new stamp.
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
+| `cd9f76e` (head `a27d70f`) | Claude Code / Opus 5.5 (`egx-reviewer`, read only) - `outputs	asks\T-040eview\REVIEW_1.md` | ACCEPT_WITH_CHANGES: A (MEDIUM) a run with no valid level succeeded with all VaR/ES empty and no summary reason; B (INFO) no DEFECT-3 line in the independent header map | A applied: `run` raises MethodRefused naming bound and levels when no level has a VaR; regressions for the all-invalid and the mixed case. B applied (header line only). |
 
 ## Log (newest first)
+- 2026-11-03 Claude Code / Sonnet 5.5: review 1 applied (item A whole-run refusal + 2 regressions, item B header line); spec line updated; re-stamped.
 - 2026-11-03 14:00 Claude Code / Sonnet 5.5: repair committed as cd9f76e; 7 xfails reproduced on the base then removed and passing; five stamps PASS on a clean tree. Disclosed: one version-pin literal in the independent file and two header-table words changed; no assertion edited.
 - 2026-11-03 13:40 Claude Code / Sonnet 5.5: task file written (pre-registration) before any src edit.
 

@@ -583,3 +583,21 @@ def test_the_limitations_state_unconditional_evt_and_the_validity_bound():
     text = " ".join(T.SPEC.limitations).lower()
     assert "unconditional" in text and "current volatility" in text and "garch" in text
     assert "1 - n_u/n" in text
+
+
+def test_a_run_where_no_requested_level_is_valid_is_refused_naming_the_bound_and_the_levels():
+    """T-040 review item A: 3000 sessions at threshold_quantile 0.995 give k = 15 and a bound of 0.995, so the default
+    levels 0.95 and 0.99 are both below it: refuse the run instead of succeeding with every VaR/ES empty."""
+    with pytest.raises(T.MethodRefused, match="no requested VaR/ES level") as e:
+        T.run(synthetic_panel(seed=3, n_assets=3, n_sessions=3000),
+              _p(gof_n_mc=0, n_boot=50, threshold_quantile=0.995), 1, CostAssumptions())
+    msg = str(e.value)
+    assert "0.995" in msg and "0.95" in msg and "0.99" in msg
+
+
+def test_a_mixed_run_still_returns_the_valid_levels():
+    res = _bound_run(var_levels=[0.95, 0.99, 0.999])             # bound 0.99: 0.95 refused, 0.99 and 0.999 valid
+    s = res.summary
+    assert s["var_95"] is None and s["var_99"] is not None and s["var_99"] > s["threshold"] - 1e-12
+    t = res.artifacts["var_es"].set_index("level")
+    assert pd.isna(t.loc[0.95, "var"]) and t.loc[0.999, "var"] > t.loc[0.99, "var"]

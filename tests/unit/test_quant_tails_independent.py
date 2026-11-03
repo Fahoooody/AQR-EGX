@@ -40,6 +40,7 @@ Claim -> test map (spec items S1-S10 and criteria H1-H3 of the task file)
   test_mut_*       planted mutations are caught by the same checks
   DEFECT-1  below-threshold VaR levels are not refused (P020 (10) needs q > 1 - n_u/n)           repaired T-040
   DEFECT-2  hill_estimate / gpd_fit accept non-finite losses silently (engine path is guarded)    repaired T-040
+  DEFECT-3  SPEC.limitations silent on unconditional EVT / volatility blindness                 repaired T-040
 """
 from __future__ import annotations
 
