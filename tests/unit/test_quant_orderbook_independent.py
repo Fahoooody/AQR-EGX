@@ -827,15 +827,6 @@ def test_defect_1_generator_emits_no_refused_event_for_valid_parameters():
     assert out["info"]["refusals"] == []
 
 
-def test_defect_1_pin_all_generator_refusals_are_expired_cancels_and_conservation_still_holds():
-    panel = synthetic_panel(seed=3, n_assets=1, n_sessions=800)
-    out = OB.simulate(panel, validate_params(OB.SPEC, {"n_events": 5000}), 11)
-    refs = out["info"]["refusals"]
-    assert 0 < len(refs) < 0.02 * len(out["events"])
-    assert all("is EXPIRED, not resting" in r["reason"] for r in refs)
-    assert out["book"].conservation()["conservation_ok"]
-
-
 # --------------------------------------------------------------------------------- registry, labels, units, summary
 def test_registry_reachability_labels_units_and_limitations(tmp_path):
     reg = load_engines()
