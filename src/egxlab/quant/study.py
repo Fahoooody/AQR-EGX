@@ -383,6 +383,9 @@ def _evidence_units(records: list[dict[str, Any]], engines: dict[str, tuple[W.En
     Two members belong to one unit when one consumes the other's output through a port (transitively), when they are
     runs of the same engine on the same panel, or when they belong to one method family. A unit is ONE line of
     evidence however many members it has. Returns (member -> unit id, unit id -> reasons, unit id -> cause kinds)."""
+    # Rule (director ruling a', T-043): the links are UNIONED transitively, so P (family fa) feeding C (fb), with D (fb)
+    # sharing only C's family, put P, C and D in ONE unit although D is related to P only through C. This is
+    # deliberately conservative: it can only merge units (under-count independent evidence), never overclaim.
     ran = [i for i, r in enumerate(records) if r.get("status") == "SUCCEEDED"]
     parent = {i: i for i in ran}
 

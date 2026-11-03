@@ -138,7 +138,7 @@ class QuantService:
         if p.engine not in engines:
             note = W.unavailable_note(p.engine)
             return refuse(f"unknown engine {p.engine!r}." if not note else
-                          f"engine {p.engine!r} is declared but not available{note}.")
+                          f"unknown engine {p.engine!r}{note}.")
         kind = p.panel.get("kind", "none")
         if kind not in self.available_panels() + ["none"]:
             return refuse(f"the {kind!r} panel is not available in this application.")
