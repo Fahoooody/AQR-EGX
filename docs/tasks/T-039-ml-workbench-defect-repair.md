@@ -1,6 +1,6 @@
 # T-039 — Repair of the ML workbench defects found by T-032 (DEFECT-1, DEFECT-2, DEFECT-3)
 
-Status: IN_PROGRESS
+Status: REVIEW
 Writer: Claude Code / Sonnet 5.5, since 2026-11-03 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-039   Branch: task/T-039   Base: eb2f681eecef76fa7f103166dee0abb968e857b9
 Resources: test-home
@@ -29,11 +29,11 @@ Out of scope: `validate_bar` / `put_bars` (the shared non-finite fix is recorded
 4. Version tags: moved where saved records change (see Log).
 
 ## Acceptance
-- [ ] Reproduced first: independent file at base = 5 xfailed — proved by: verify.ps1 -Task T-039 on the independent file.
-- [ ] The five strict xfail markers removed and the five tests pass.
-- [ ] Stamps PASS on a committed clean tree: `test_ml_workbench_independent.py`, `test_ml_workbench.py`,
+- [x] Reproduced first: independent file at base = 5 xfailed — proved by: verify.ps1 -Task T-039 on the independent file.
+- [x] The five strict xfail markers removed and the five tests pass.
+- [x] Stamps PASS on a committed clean tree: `test_ml_workbench_independent.py`, `test_ml_workbench.py`,
       `test_ml_tuning.py`, `test_ml_lightgbm.py`, `tests/unit/test_api_ml.py`, `test_default_suite_isolation.py`
-      (known offender `test_quant_factors_independent.py`, T-029, on the isolation test only).
+      (the isolation test passes at this base: 22 passed).
 
 ## Owner decisions
 Verbatim from `git show task/T-028:docs/tasks/T-028-engine-completion-scope.md` (Owner decisions):
@@ -53,6 +53,13 @@ This file.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-03 04:33 | PASS, 42 passed (5 former xfails now pass; no xfail left) | `a2ccd0a`, clean | `python -m pytest tests/unit/test_ml_workbench_independent.py -p no:randomly -rfEsxX` | `runs61103T043227991Z_84011e_a2ccd0a4` |
+| 2026-11-03 04:33 | PASS, 26 passed | `a2ccd0a`, clean | `... tests/unit/test_ml_workbench.py ...` | `runs61103T043228078Z_bb3db6_a2ccd0a4` |
+| 2026-11-03 04:33 | PASS, 30 passed | `a2ccd0a`, clean | `... tests/unit/test_ml_tuning.py ...` | `runs61103T043228071Z_ce8620_a2ccd0a4` |
+| 2026-11-03 04:33 | PASS, 3 passed | `a2ccd0a`, clean | `... tests/unit/test_ml_lightgbm.py ...` | `runs61103T043228071Z_66efd0_a2ccd0a4` |
+| 2026-11-03 04:33 | PASS, 15 passed (only API file touching ML routes) | `a2ccd0a`, clean | `... tests/unit/test_api_ml.py ...` | `runs61103T043228072Z_6efae7_a2ccd0a4` |
+| 2026-11-03 04:33 | PASS, 22 passed | `a2ccd0a`, clean | `... tests/unit/test_default_suite_isolation.py ...` | `runs61103T043228096Z_573cb7_a2ccd0a4` |
+| 2026-11-03 04:26 | PASS as reproduction: 37 passed, 5 xfailed (strict) at base | `0887ef1`, clean | independent file | `runs61103T042650852Z_4e5ad6_0887ef12` |
 
 ## Observations
 | When | What was observed | By | Artifact |
@@ -63,7 +70,20 @@ This file.
 | --- | --- | --- | --- |
 
 ## Log (newest first)
+- 2026-11-03 writer: repair `a2ccd0a`. dataset.py: `bad` mask adds `~np.isfinite` for close and volume. workbench.py: calibration
+  line names random forest and LightGBM and documents ECE; `own_holdout_looks` (old per-dataset count), `examined_overlaps`
+  (one scan, also used by tuning), overlap-aware `holdout_looks`, `holdout_warnings`; `MLRunResult.warnings` filled for holdout runs
+  (look counted; earlier own look; overlapping examined holdouts). tuning.py uses own counts and the shared scan (records unchanged).
+- Tags: `ml-dataset/1` to `/2` (rows of non-finite inputs change, definitions text); `ml-run/1` to `/2` (saved result gains `warnings`);
+  `ml-models/1` and `ml-tuning/1` unchanged (no saved shape or content change). Pins updated: test_8 in the independent file (literals
+  only; the mutation targets moved to `/3`/`/3` so they still differ from the live tag) -- DIRECTOR: this edits version literals in that file
+  beyond the marker lines, as the version-pin instruction required.
+- Existing-test edits: `test_ml_tuning.py` monkeypatch target `holdout_looks` -> `own_holdout_looks`; the overlap test now also asserts
+  B's overlap-aware count is 1 (its old `== 0` pinned the defect). New regressions in `test_ml_workbench.py`.
+- Not done (outside scope): the holdout-run API message in `src/egxlab/api/app.py` (`ml_run`) still says only "Run ... completed"; the
+  look/overlap warning is in `result.warnings` (visible in the run detail), not in that message. `MLRunDetail` in `api/contracts.py` has no
+  field for the live overlap list, so none was added. `validate_bar` unchanged (T-028).
 - 2026-11-03 writer: task file written before the change.
 
 ## Next action
-Reproduce the 5 xfails at base, then apply the repairs.
+Independent Opus review of the final tested commit `a2ccd0a`.
