@@ -1276,7 +1276,7 @@ def test_the_quant_routes_preset_study_and_reads(reg, tmp_path):
     # the catalogue lists the toy engines too (it is the registry), and still reports nothing unavailable
     eng = c.get("/api/v1/quant/engines").json()["data"]
     assert {e["name"] for e in eng["engines"]} >= set(REAL) | {"zz_p", "zz_c", "zz_k"} and eng["unavailable"] == []
-    assert all(e["capability"]["investment_validated"] == "NO" for e in eng["engines"])
+    assert all(e["capability"]["investment_validated"] == "NO" for e in eng["engines"] if e["name"] in REAL)   # other modules may register toy engines
     # an engine outside the panel it was offered is refused through quant-run with the accepted kinds named
     r = c.post("/api/v1/actions/quant-run", headers=HDR, json={"engine": "options", "panel": TOY_PANEL, "confirm": "RESEARCH_ONLY"}).json()["data"]
     assert r["ok"] is False and "accepts panels ['none']" in r["message"] and r["experiment_id"] is None
