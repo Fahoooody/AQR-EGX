@@ -95,7 +95,7 @@ from egxlab.quant.costs import CostAssumptions
 from egxlab.quant.panel import ResearchPanel
 from egxlab.quant.workbench import EngineResult, EngineSpec, MethodRefused, ParamSpec, register
 
-VERSION = "almgren-chriss/1"
+VERSION = "almgren-chriss/2"
 SESSIONS_PER_YEAR = 252
 
 CONVENTION = (
@@ -112,7 +112,7 @@ SPEC = EngineSpec(
     summary=("Discrete Almgren-Chriss liquidation: temporary and permanent impact separated, the closed-form schedule, "
              "the (expected cost, cost std) efficient frontier over risk aversion, the risk-neutral TWAP limit, the "
              "exact discrete optimum for comparison, and a seeded Monte Carlo check of the analytic cost moments."),
-    panel_kinds=("synthetic", "demo", "staged", "none"),
+    panel_kinds=("none",),   # the engine reads no panel: a data origin on its result would be a false claim
     params=(
         ParamSpec("n_slices", "int", 10, "number of intervals N the horizon is split into", 2, 500),
         ParamSpec("total_shares", "float", 100_000.0, "quantity to liquidate X (shares; fractional allowed)", 1.0, 1e12),
@@ -356,6 +356,13 @@ def run(panel: ResearchPanel | None, p: dict[str, Any], seed: int | None, cost: 
         raise MethodRefused("initial_price must be positive (EGP per share)")
 
     tau = T / N
+    if eta / tau <= gamma / 2.0:
+        raise MethodRefused(
+            f"eta/tau = {eta / tau:.6g} does not exceed gamma/2 = {gamma / 2.0:.6g} (eta = {eta:.6g}, tau = {tau:.6g} "
+            f"sessions, gamma = {gamma:.6g}): eta_tilde = eta/tau - gamma/2 must be positive. Outside that bound the "
+            "reported interior schedule and frontier are not a valid cost/risk trade-off (expected cost falls as risk "
+            "aversion rises; over sell-only schedules the minimum is to sell everything in slice 1). Use more slices "
+            "(n_slices), a shorter horizon_days, a lower gamma or a higher eta so that eta/tau > gamma/2")
     sigma = s0 * float(p["sigma_ann"]) / math.sqrt(SESSIONS_PER_YEAR)     # EGP/share per sqrt(session)
     notional = X * s0
     kappa = kappa_of(lam, sigma, eta)

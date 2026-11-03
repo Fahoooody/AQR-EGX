@@ -13,7 +13,7 @@ import pytest
 
 from egxlab.quant import execution as EX
 from egxlab.quant.experiments import QuantHome
-from egxlab.quant.workbench import run_experiment, validate_params
+from egxlab.quant.workbench import MethodRefused, run_experiment, validate_params
 
 # a small, hand-checkable parameter set (units: EGP, shares, sessions); kappa*tau = 0.30 so the schedule is a
 # moderate front-load rather than a degenerate "trade everything in the first slice"
@@ -123,6 +123,43 @@ def test_hand_computed_two_slice_case():
     twap_perm = gamma * (X / 2) * (X - X / 2)
     assert EX.expected_cost_parts(EX.twap_holdings(2, X), X, eta, gamma, tau) == pytest.approx(
         (twap_temp, twap_perm, twap_temp + twap_perm), rel=1e-15)
+
+
+# ------------------------------------------------------------------------------------------- 3b. tau != 1 (T-036)
+def _tau_cases():
+    """Temporary cost is (eta/tau) * sum n_k^2, so tau must matter. Hand values (gamma = 0, eta = 0.01):
+
+    * schedule x = (10, 6, 0), n = (4, 6), sum n^2 = 52: tau = 0.5 -> (0.01/0.5) * 52 = 1.04; tau = 2 -> (0.01/2) * 52 =
+      0.26.  (eta*tau in place of eta/tau would give 0.26 and 1.04 -- swapped -- and tau = 1 would give 0.52 either way.)
+    * TWAP, X = 100, N = 4, n_k = 25, sum n^2 = 2500, lam = 0: horizon 2 (tau = 0.5) -> 0.02 * 2500 = 50; horizon 8
+      (tau = 2) -> 0.005 * 2500 = 12.5, through run()'s own summary.
+    """
+    x = np.array([10.0, 6.0, 0.0])
+    for tau, hand in ((0.5, 1.04), (2.0, 0.26), (1.0, 0.52)):
+        assert EX.expected_cost_parts(x, 10.0, 0.01, 0.0, tau)[0] == pytest.approx(hand, rel=1e-12)
+    for horizon, hand in ((2.0, 50.0), (8.0, 12.5)):
+        s = EX.run(None, _p(gamma=0.0, lam=0.0, horizon_days=horizon, eta=0.01, n_slices=4), 0, None).summary
+        assert s["expected_cost_temporary"] == pytest.approx(hand, rel=1e-12)
+
+
+def test_temporary_cost_uses_eta_over_tau_at_tau_not_one_by_hand():
+    _tau_cases()
+
+
+def test_the_eta_times_tau_mutant_fails_the_tau_not_one_hand_cases(monkeypatch):
+    real = EX.expected_cost_parts
+
+    def mutant(x, total_shares, eta, gamma, tau):
+        temp, perm, _ = real(x, total_shares, eta, gamma, 1.0)           # (eta/1) sum n^2 ...
+        temp = temp * tau * tau                                           # ... times tau^2 = eta*tau instead of eta/tau
+        return temp, perm, temp + perm
+
+    monkeypatch.setattr(EX, "expected_cost_parts", mutant)
+    with pytest.raises(AssertionError):
+        _tau_cases()
+    # the same mutant is invisible at tau = 1, which is why every earlier case in this file missed it
+    x = np.array([10.0, 6.0, 0.0])
+    assert EX.expected_cost_parts(x, 10.0, 0.01, 0.0, 1.0)[0] == pytest.approx(0.52, rel=1e-12)
 
 
 # ------------------------------------------------------------------------------------------- 4. analytic vs MC
@@ -335,25 +372,31 @@ def test_a_missing_seed_is_refused_because_the_monte_carlo_check_needs_one():
         EX.run(None, _p(), None, None)
 
 
-def test_the_exact_discrete_schedule_is_reported_undefined_when_the_payback_exceeds_the_temporary_charge():
-    """eta/tau <= gamma/2 leaves no interior minimum in the discrete problem; the engine still reports the closed form
-    but says why the exact comparison is missing rather than inventing one."""
-    p = _p(eta=0.01, gamma=0.03, horizon_days=4.0, n_slices=4)      # eta/tau = 0.0025 < gamma/2 = 0.015
-    s = EX.run(None, p, 0, None).summary
-    assert s["exact_discrete_objective"] is None and s["closed_form_objective_gap"] is None
-    assert "no interior optimum" in s["exact_discrete_status"]
+def test_the_exact_discrete_schedule_is_undefined_and_run_refuses_when_the_payback_exceeds_the_temporary_charge():
+    """eta/tau <= gamma/2 leaves no valid interior optimum in the discrete problem. Since T-036 run() refuses (it used
+    to report the closed form with a status string); the exact-schedule function itself still raises."""
+    p = _p(eta=0.01, gamma=0.03, horizon_days=4.0, n_slices=4)      # eta/tau = 0.01 < gamma/2 = 0.015
+    with pytest.raises(MethodRefused, match=r"eta/tau = 0\.01 does not exceed gamma/2 = 0\.015"):   # T-036: run() refuses
+        EX.run(None, p, 0, None)
     with pytest.raises(ValueError, match="no interior optimum"):
         EX.exact_discrete_holdings(4, 100.0, 0.5, 0.01, 0.03, 0.5, 1.0)
 
 
 # ------------------------------------------------------------------------------------------- 10. workbench path
+def test_the_engine_declares_no_panel_so_a_data_panel_is_refused_by_the_workbench(tmp_path):
+    assert EX.SPEC.panel_kinds == ("none",) and EX.VERSION == "almgren-chriss/2"
+    with pytest.raises(ValueError, match="accepts panels"):
+        run_experiment(QuantHome(tmp_path / "q3"), "execution", panel_spec={"kind": "synthetic", "seed": 5,
+                                                                          "n_assets": 3, "n_sessions": 40},
+                       params={"n_slices": 6}, seed=1)
+
+
 def test_the_engine_runs_through_the_workbench_and_saves_its_artifacts(tmp_path):
     home = QuantHome(tmp_path / "q")
-    rec, created = run_experiment(home, "execution", panel_spec={"kind": "synthetic", "seed": 5, "n_assets": 3,
-                                                                "n_sessions": 40},
+    rec, created = run_experiment(home, "execution", panel_spec={"kind": "none"},
                                   params={"n_slices": 6, "total_shares": 50_000.0}, seed=2024)
     assert created and rec.status == "SUCCEEDED", rec.error
-    assert rec.engine == "execution" and rec.engine_version.startswith("almgren-chriss/1+")
+    assert rec.engine == "execution" and rec.engine_version.startswith("almgren-chriss/2+")
     for name in ("schedule", "frontier", "comparison", "schedule_exact_discrete"):
         assert name in rec.artifacts
     sched = home.table(rec.experiment_id, "schedule")
@@ -361,8 +404,7 @@ def test_the_engine_runs_through_the_workbench_and_saves_its_artifacts(tmp_path)
     assert sched["trade"].sum() == pytest.approx(50_000.0, rel=1e-12)
     assert rec.summary["convention"].startswith("discrete Almgren-Chriss")
     # the same inputs return the stored record (never a silent re-run)
-    again, created2 = run_experiment(home, "execution", panel_spec={"kind": "synthetic", "seed": 5, "n_assets": 3,
-                                                                   "n_sessions": 40},
+    again, created2 = run_experiment(home, "execution", panel_spec={"kind": "none"},
                                      params={"n_slices": 6, "total_shares": 50_000.0}, seed=2024)
     assert not created2 and again.experiment_id == rec.experiment_id
 
