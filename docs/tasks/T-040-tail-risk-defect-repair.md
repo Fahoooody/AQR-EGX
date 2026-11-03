@@ -1,6 +1,6 @@
 # T-040 — Repair of the Hill / EVT tail-risk defects found by T-030 (DEFECT-1, DEFECT-2, DEFECT-3)
 
-Status: IN_PROGRESS
+Status: REVIEW
 Writer: Claude Code / Sonnet 5.5, since 2026-11-03 13:40 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-040   Branch: task/T-040   Base: ca793036a1546f35393f47cb469221840dfbfafb
 Resources: test-home
@@ -39,10 +39,10 @@ GARCH-filtered (conditional) EVT, real data, other engines.
 
 ## Acceptance
 
-- [ ] Reproduce first: the independent file shows 7 xfailed on the base — proved by: verify.ps1 -Task T-040 -CommandLine "python -m pytest tests/unit/test_quant_tails_independent.py -p no:randomly -rfEsxX"
-- [ ] After the repair the seven xfail decorators are removed and those tests pass — same command, 0 xfailed
-- [ ] `tests/unit/test_quant_tails.py`, `test_api_quant.py`, `test_quant_study.py`, `test_default_suite_isolation.py` PASS
-- [ ] `git diff ca79303 -- src` touches only `tails.py`; no Hill/GPD/eq.(10)/(14)/default change
+- [x] Reproduce first: the independent file shows 7 xfailed on the base — proved by: verify.ps1 -Task T-040 -CommandLine "python -m pytest tests/unit/test_quant_tails_independent.py -p no:randomly -rfEsxX"
+- [x] After the repair the seven xfail decorators are removed and those tests pass — same command, 0 xfailed
+- [x] `tests/unit/test_quant_tails.py`, `test_api_quant.py`, `test_quant_study.py`, `test_default_suite_isolation.py` PASS
+- [x] `git diff ca79303 -- src` touches only `tails.py`; no Hill/GPD/eq.(10)/(14)/default change
 
 ## Owner decisions
 
@@ -64,6 +64,12 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-03 | PASS (22 passed) | cd9f76e (clean) | `tests/unit/test_default_suite_isolation.py` | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-040\runs\20261103T044514291Z_028144_cd9f76e0\stamp.json |
+| 2026-11-03 | PASS (19 passed) | cd9f76e (clean) | `tests/unit/test_quant_study.py` | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-040\runs\20261103T044425810Z_8638e4_cd9f76e0\stamp.json |
+| 2026-11-03 | PASS (6 passed) | cd9f76e (clean) | `tests/unit/test_api_quant.py` | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-040\runs\20261103T044403389Z_b7b2cb_cd9f76e0\stamp.json |
+| 2026-11-03 | PASS (31 passed) | cd9f76e (clean) | `tests/unit/test_quant_tails.py` | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-040\runs\20261103T044236953Z_17528c_cd9f76e0\stamp.json |
+| 2026-11-03 | PASS (48 passed, 0 xfailed) | cd9f76e (clean) | `tests/unit/test_quant_tails_independent.py` | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-040\runs\20261103T044215836Z_e9f5a5_cd9f76e0\stamp.json |
+| 2026-11-03 | PASS (41 passed, 7 xfailed = reproduction on base) | 3ba7cc1 | `tests/unit/test_quant_tails_independent.py` | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-040\runs\20261103T043904787Z_e28ece_3ba7cc1d\stamp.json |
 
 ## Observations
 | When | What was observed | By | Artifact |
@@ -74,7 +80,8 @@ This file. Every other change needs a new stamp.
 | --- | --- | --- | --- |
 
 ## Log (newest first)
+- 2026-11-03 14:00 Claude Code / Sonnet 5.5: repair committed as cd9f76e; 7 xfails reproduced on the base then removed and passing; five stamps PASS on a clean tree. Disclosed: one version-pin literal in the independent file and two header-table words changed; no assertion edited.
 - 2026-11-03 13:40 Claude Code / Sonnet 5.5: task file written (pre-registration) before any src edit.
 
 ## Next action
-Reproduce the 7 xfails on the base, then repair `tails.py`.
+independent Opus review of cd9f76e (src diff: `git diff ca79303 -- src`).
