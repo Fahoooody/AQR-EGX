@@ -589,10 +589,6 @@ def test_dependence_checks_are_the_estimated_pairwise_correlation_of_simulated_a
     assert len(lr) > 100
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="T-031 DEFECT-1 (Low): var_es computes the cut as quantile(x, 1 - level); 1 - 0.8 is 0.19999999999999996 "
-                          "in floating point, so the interpolated VaR lands 1e-17 BELOW the observation that sits exactly on "
-                          "it and that observation is dropped from 'mean loss at or beyond VaR' (ES 0.09 instead of 0.08)")
 def test_defect_1_es_includes_the_observation_that_sits_exactly_on_the_var_quantile():
     x = np.array([-.10, -.08, -.06, -.04, -.02, 0, .02, .04, .06, .08, .10])     # 11 points, level 0.8: position 10 * 0.2 = 2 exactly
     v, e = MC.var_es(x, 0.8)
@@ -605,9 +601,6 @@ def test_var_es_away_from_a_quantile_tie_is_the_hand_value():
     assert MC.var_es(x, 0.75)[1] == pytest.approx(0.08)                           # position 2.5: no tie, ES right
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="T-031 DEFECT-1 (Low): same float boundary at large n: n=1001, level 0.9: 1-0.9 rounds down, VaR "
-                          "lands below x[100] and ES averages 100 points instead of the 101 at or beyond VaR")
 def test_defect_1_also_occurs_at_large_n():
     x = np.arange(1001.0) / 1000.0 - 0.5                                          # sorted, position 1000 * 0.1 = 100 exactly
     v, e = MC.var_es(x, 0.9)
@@ -615,10 +608,6 @@ def test_defect_1_also_occurs_at_large_n():
     assert e == pytest.approx(-x[:101].mean(), rel=1e-12)                         # tail = the 101 points at or below x[100]
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="T-031 DEFECT-2 (MEDIUM): the run-restricted bootstrap starts blocks uniformly over rows and cuts them "
-                          "at the run end, so rows are not sampled uniformly (reviewer probe: runs of 5 give position shares "
-                          "0.078, 0.146, 0.208, 0.260, 0.308) and nothing in SPEC.limitations says so")
 def test_defect_2_row_inclusion_is_uniform_or_the_non_uniformity_is_disclosed():
     runs = [(6 * i, 6 * i + 4) for i in range(200)]                                # 200 runs of 5 sessions separated by a gap row
     idx, _ = MC.run_respecting_indices(runs, 200, 10.0, 400, np.random.default_rng(0))
@@ -629,10 +618,6 @@ def test_defect_2_row_inclusion_is_uniform_or_the_non_uniformity_is_disclosed():
     assert uniform or disclosed
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="T-031 DEFECT-3 (LOW, presentation): E[exp(t-distributed log return)] is infinite for every df, yet "
-                          "parametric_t reports terminal_return_mean and bands['mean'] as plain numbers (df 2.5 seed 3: 917.6) "
-                          "with no limitation or label")
 def test_defect_3_parametric_t_discloses_that_the_mean_wealth_is_not_an_expectation():
     panel = synthetic_panel(seed=24, n_assets=1, n_sessions=700, vol_ann=0.3)
     r = MC.run(panel, _p(method="parametric_t", t_df=5.0, horizon=20, n_paths=200), 1, CostAssumptions())
@@ -754,7 +739,7 @@ def test_refusals_engine_level():
 def test_registry_and_labels_never_present_a_simulated_frequency_as_a_probability(tmp_path):
     engines = WB.load_engines()
     spec, fn = engines["montecarlo"]
-    assert spec is MC.SPEC and fn is MC.run and spec.version == "montecarlo-risk/1"
+    assert spec is MC.SPEC and fn is MC.run and spec.version == "montecarlo-risk/2"
     lim = " ".join(spec.limitations).lower()
     assert "not probabilities of real outcomes" in lim and "neither is risk-neutral" in lim
     assert spec.capability["investment_validated"] == "NO" and spec.capability["production_data_eligible"] == "NO"

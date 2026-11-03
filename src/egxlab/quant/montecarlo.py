@@ -32,7 +32,7 @@ from egxlab.quant.costs import CostAssumptions
 from egxlab.quant.panel import ResearchPanel
 from egxlab.quant.workbench import EngineResult, EngineSpec, ParamSpec, register
 
-VERSION = "montecarlo-risk/1"
+VERSION = "montecarlo-risk/2"
 MAX_CELLS = 20_000_000
 PPY = 252
 
@@ -66,6 +66,21 @@ SPEC = EngineSpec(
         "Historical scenarios resample the panel's own usable sessions (survivorship and the sample's regime included); "
         "parametric scenarios are i.i.d. assumptions. Neither is risk-neutral derivative pricing.",
         "Rebalancing costs are the modeled fee per traded asset plus ASSUMED spread/slippage; no market impact.",
+        "Row inclusion in historical scenarios is non-uniform near gaps: the first rows after each gap (a run's start) are "
+        "drawn less often, the first at about 1/block_len of the rate of rows deep inside the run, recovering over about "
+        "block_len rows; all later rows, including a run end, share one higher rate. Blocks are truncated at the run end "
+        "and the sampling scheme is unchanged. The share of the sample affected grows with block_len times the number "
+        "of runs.",
+        "parametric_t: the exponential of a Student-t log return has no finite mean for any degrees of freedom, so the "
+        "mean terminal return and the mean wealth band are not an expectation and are not reported (null); the median, "
+        "percentiles, drawdowns, breach frequencies and VaR/ES are still reported.",
+        "Stress conventions: the historical worst window is the daily-rebalanced return of the whole portfolio at its "
+        "target weights, with cash earning nothing and no rebalancing costs; the parametric stress sums weighted log "
+        "returns over the horizon, ignoring drift and cash (and the cash rate), and takes a normal 2.326-sigma fall.",
+        "VaR/ES are empirical: VaR is the linearly interpolated (1 - level) quantile of the returns, and ES is the mean "
+        "of all returns at or below it; an observation tied with the quantile is included (the quantile position "
+        "(n-1)(1-level) is snapped to an integer within 1e-9 so that floating-point rounding of 1 - level cannot drop "
+        "it). Non-finite returns are refused.",
     ),
     capability={"backend_complete": "YES", "gui_complete": "YES (quant workbench)", "synthetic_verified": "YES",
                 "restricted_historical_tested": "AVAILABLE only on SUITABLE_LIMITED staged panels (none in the v11 "
@@ -183,8 +198,23 @@ def max_drawdowns(W: np.ndarray) -> np.ndarray:
 def var_es(x: np.ndarray, level: float) -> tuple[float, float]:
     """Loss-positive VaR and ES of returns ``x`` at ``level`` (empirical; ES = mean loss at or beyond VaR)."""
     x = np.asarray(x, dtype=float)
+    if not np.all(np.isfinite(x)):
+        # Refused rather than excluded: callers feed complete historical rows or simulated terminals, so a non-finite
+        # value means an overflow or bad input, and silently dropping it would understate the tail.
+        raise ValueError("VaR/ES input contains a non-finite value (NaN or inf)")
     q = float(np.quantile(x, 1 - level))
-    tail = x[x <= q]
+    # Convention: the tail is every observation at or below the interpolated quantile, ties included. 1 - level is not
+    # exact in floating point (1 - 0.8 = 0.19999999999999996), so the interpolated q can land ~1e-17 below an
+    # observation that sits exactly on the quantile and a bare ``x <= q`` would drop it. The tail is therefore counted
+    # in index space (scale-free, outliers cannot widen it): quantile position pos = (n-1)(1-level), snapped to an
+    # integer when within 1e-9 of one; with k = floor(pos) the cut is the order statistic x_(k), and the tail is every
+    # observation <= x_(k), so all ties with it are included. Without floating-point trouble this equals ``x <= q``:
+    # linear interpolation puts q in [x_(k), x_(k+1)], and q equals x_(k+1) only when pos is an integer (then k = pos
+    # and q = x_(k)) or when x_(k+1) = x_(k) (T-031 DEFECT-1).
+    pos = (len(x) - 1) * (1 - level)
+    if abs(pos - round(pos)) < 1e-9:
+        pos = float(round(pos))
+    tail = x[x <= np.sort(x)[int(math.floor(pos))]]
     return -q, (-float(tail.mean()) if len(tail) else -q)
 
 
@@ -252,7 +282,9 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: CostAss
     qs = [5, 25, 50, 75, 95]
     bands = pd.DataFrame(np.percentile(W, qs, axis=0).T, columns=[f"p{q}" for q in qs],
                          index=pd.Index(np.arange(W.shape[1]), name="step"))
-    bands["mean"] = W.mean(axis=0)
+    is_t = p["method"] == "parametric_t"
+    if not is_t:                       # E[exp(t log return)] is infinite: no mean is reported under parametric_t (DEFECT-3)
+        bands["mean"] = W.mean(axis=0)
     lvl = p["var_level"]
     hist = complete_rows(panel)
     hist_port = hist @ w if len(hist) else np.array([])
@@ -267,7 +299,7 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: CostAss
            "hist_port_acf1": _acf1_runs(runs), "hist_port_sq_acf1": _acf1_runs([x ** 2 for x in runs]),
            "sim_port_sq_acf1": float(np.mean([x for x in sq if x is not None])) if any(x is not None for x in sq) else None}
     summary = {"generator": gen["label"], "horizon": p["horizon"], "n_paths": p["n_paths"],
-               "terminal_return_mean": float(term.mean()), "terminal_return_p5": float(np.percentile(term, 5)),
+               "terminal_return_mean": None if is_t else float(term.mean()), "terminal_return_p5": float(np.percentile(term, 5)),
                "terminal_return_p50": float(np.percentile(term, 50)), "terminal_return_p95": float(np.percentile(term, 95)),
                "max_drawdown_p50": float(np.percentile(dd, 50)), "max_drawdown_p95": float(np.percentile(dd, 95)),
                "breach_drawdown_freq": float((dd >= p["drawdown_threshold"]).mean()),
@@ -277,6 +309,9 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: CostAss
                **{f"dep_{x}": v for x, v in dep.items()},
                "frequencies_note": "simulated frequencies under the stated generator; not real-world probabilities",
                "pricing_note": "real-world scenarios; not risk-neutral pricing"}
+    if is_t:
+        summary["terminal_return_mean_note"] = ("not reported: the mean of exp(t-distributed log return) is infinite, "
+                                                "so a sample mean is not an expectation; see the median and percentiles")
     grid = np.linspace(0.01, 0.99, 99)
     tq = pd.DataFrame({"terminal_return": np.quantile(term, grid), "max_drawdown": np.quantile(dd, grid)},
                       index=pd.Index(np.round(grid, 2), name="quantile"))

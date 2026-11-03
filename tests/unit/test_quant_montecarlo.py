@@ -104,3 +104,61 @@ def test_the_resource_bound_and_custom_weights_are_enforced():
         MC.run(panel, _p(n_paths=50_000, horizon=1260), 1, CostAssumptions())
     with pytest.raises(ValueError, match="custom_weights"):
         MC.run(panel, _p(weights="custom", custom_weights=[0.5, 0.5]), 1, CostAssumptions())
+
+
+# ------------------------------------------------------------------------------------------ T-038 regression tests
+def test_version_is_montecarlo_risk_2():
+    assert MC.VERSION == "montecarlo-risk/2" and MC.SPEC.version == "montecarlo-risk/2"
+
+
+def test_var_es_includes_observations_tied_with_the_quantile_despite_float_rounding():
+    x = np.array([-.10, -.08, -.06, -.04, -.02, 0, .02, .04, .06, .08, .10])
+    v, e = MC.var_es(x, 0.8)                                       # 1 - 0.8 = 0.19999999999999996: tie must still count
+    assert v == pytest.approx(0.06) and e == pytest.approx(0.08)
+    v, e = MC.var_es(x, 0.75)                                      # position 2.5, no tie: q = -0.05, tail {-.10, -.08, -.06}
+    assert v == pytest.approx(0.05) and e == pytest.approx(0.08)
+    assert MC.var_es(np.array([0.05, 0.05, 0.05]), 0.9) == (pytest.approx(-0.05), pytest.approx(-0.05))   # constant data
+
+
+def test_var_es_does_not_pull_in_an_observation_clearly_above_the_quantile():
+    x = np.array([-.10, -.08, -.06, -.04, -.02, 0, .02, .04, .06, .08, .10])
+    v, e = MC.var_es(x, 0.8)
+    assert -v < -.05                                                # -0.04 lies above the quantile -0.06: not in the tail
+    assert e < 0.0801
+
+
+def test_var_es_tail_is_scale_free_and_refuses_non_finite_input():
+    x = np.array([-.10, -.08, -.06, -.06 + 2e-9, -.02, 0, .02, .04, .06, .08, 1e4])   # level 0.8: pos 2 -> tail 3 smallest
+    v, e = MC.var_es(x, 0.8)
+    assert v == pytest.approx(0.06) and e == pytest.approx(0.08)                        # the 1e4 outlier must not widen it
+    y = np.arange(1001.0) / 1000.0 - 0.5
+    assert MC.var_es(y, 0.9)[1] == pytest.approx(-y[:101].mean(), rel=1e-12)
+    for bad in (np.inf, -np.inf, np.nan):
+        with pytest.raises(ValueError, match="non-finite"):
+            MC.var_es(np.array([-.1, 0.0, bad]), 0.9)
+
+
+def test_var_es_tail_includes_every_tie_with_the_order_statistic():
+    v, e = MC.var_es(np.array([-5.0, 0.0, 0.0, 0.0]), 0.5)       # pos 1.5, q = 0: tail is all four, ES = 5/4
+    assert v == pytest.approx(0.0, abs=1e-12) and e == pytest.approx(1.25)
+    x = np.array([-4.0, -2.0, -2.0, -2.0, 1.0, 3.0, 5.0, 7.0, 9.0, 11.0])   # level 0.6: pos 3.6, x_(3) = -2
+    v, e = MC.var_es(x, 0.6)                                      # q = -2 + 0.6 * 3 = -0.2; tail {-4,-2,-2,-2}: ES 10/4
+    assert v == pytest.approx(0.2) and e == pytest.approx(2.5)
+
+
+def test_parametric_t_does_not_report_a_mean_but_keeps_median_and_quantiles():
+    panel = synthetic_panel(seed=5, n_assets=2, n_sessions=300)
+    r = MC.run(panel, _p(method="parametric_t", t_df=3.0, horizon=20, n_paths=300), 1, CostAssumptions())
+    assert r.summary["terminal_return_mean"] is None and "infinite" in r.summary["terminal_return_mean_note"]
+    assert "mean" not in r.artifacts["wealth_bands"].columns
+    assert np.isfinite(r.summary["terminal_return_p50"]) and np.isfinite(r.summary["terminal_return_p95"])
+    n = MC.run(panel, _p(method="parametric_normal", horizon=20, n_paths=300), 1, CostAssumptions())
+    assert np.isfinite(n.summary["terminal_return_mean"]) and "mean" in n.artifacts["wealth_bands"].columns
+    assert "terminal_return_mean_note" not in n.summary
+
+
+def test_limitations_disclose_gap_nonuniformity_stress_conventions_and_the_t_mean():
+    lim = " ".join(MC.SPEC.limitations).lower()
+    for phrase in ("non-uniform", "run end", "daily-rebalanced", "ignoring drift and cash", "no finite mean", "ties"):
+        assert phrase in lim or phrase == "ties" and "tied" in lim, phrase
+
