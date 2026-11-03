@@ -62,6 +62,9 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-03 | PASS 22 passed | 57b61e4 | `python -m pytest tests/unit/test_default_suite_isolation.py -p no:randomly -rfEsxX` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-034\runs\20261103T044356331Z_fc29d5_57b61e40\stamp.json` |
+| 2026-11-03 | PASS 25 passed | 57b61e4 | `python -m pytest tests/unit/test_quant_orderbook.py -p no:randomly -rfEsxX` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-034\runs\20261103T044336069Z_6ffee1_57b61e40\stamp.json` |
+| 2026-11-03 | PASS 49 passed, 4 xfailed (DEFECT-1..4) | 57b61e4 | `python -m pytest tests/unit/test_quant_orderbook_independent.py -p no:randomly -rfEsxX` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-034\runs\20261103T043718024Z_9dd135_57b61e40\stamp.json` |
 | 2026-11-03 | PASS 22 passed | 935a141 | `python -m pytest tests/unit/test_default_suite_isolation.py -p no:randomly -rfEsxX` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-034\runs\\20261103T041858625Z_c09101_935a1412\stamp.json` |
 | 2026-11-03 | PASS 25 passed | 935a141 | `python -m pytest tests/unit/test_quant_orderbook.py -p no:randomly -rfEsxX` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-034\runs\\20261103T041843012Z_aa7125_935a1412\stamp.json` |
 | 2026-11-03 | PASS 48 passed, 1 xfailed (DEFECT-1) | 935a141 | `python -m pytest tests/unit/test_quant_orderbook_independent.py -p no:randomly -rfEsxX` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-034\runs\\20261103T041307903Z_8bb946_935a1412\stamp.json` |
@@ -75,8 +78,9 @@ This file. Every other change needs a new stamp.
 | --- | --- | --- | --- |
 
 ## Log (newest first)
+- 2026-11-03 Claude Code / Sonnet 5.5: amended after REVIEW_1 (ACCEPT_WITH_CHANGES): DEFECT-2 (MEDIUM causality), DEFECT-3, DEFECT-4 added as strict xfails; RefBook cancel rule now from the docstring; pooled chi-square bins; stamps at 57b61e4.
 - 2026-11-03 Claude Code / Sonnet 5.5: verification complete; DEFECT-1 (Low) reproduced as strict xfail, passing pin removed; status REVIEW.
 - 2026-11-03 Claude Code / Sonnet 5.5: task file created as pre-registration (spec and acceptance) before any test.
 
 ## Next action
-independent review of 935a141
+re-review of 57b61e4 (changed scope only)
