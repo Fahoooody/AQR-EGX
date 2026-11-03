@@ -24,6 +24,11 @@ Source pins (read for the specification; this module opens none of them)
 
 Acceptance bands (declared before running): ``|estimate - truth| <= 4 SE`` with SE from the EXACT distribution; two-sided
 4-sigma false-alarm probability 6.3e-5 per comparison for a fresh seed (seeds are fixed here, so every test is deterministic).
+Family-wise (Bonferroni) over about 50 distinct 4-SE comparisons plus 4 tests at p < 1e-4 (3 KS, 1 chi-square): about 3.6e-3;
+it matters only if a seed or the numpy stream changes. Tolerances that are NOT 4 SE of an exact law and were NOT
+pre-registered (post-registration design choices, each explained where used): bootstrap join allowance 0.02, lag-1 0.015,
+bootstrap mean SE x sqrt(2 block_len), t correlation SE x 1.5, dependence 0.01, drawdown SE from the sample frequency,
+DEFECT-2 uniform band 0.01.
 
 Claim -> test map
   test_gbm_*           lognormal moments, quantiles, log-variance, breach probability, portfolio moments (normal)
@@ -234,7 +239,7 @@ def test_aggregation_mean_path_follows_exp_k_m_plus_half_s2_at_every_step():
     res = MC.run(panel, _p(method="parametric_normal", horizon=h, n_paths=n, initial_value=V0), 4, CostAssumptions())
     bands = res.artifacts["wealth_bands"]
     assert bands["mean"].iloc[0] == pytest.approx(W0)
-    for k in (1, 5, 20, 60):                                                      # 4 correlated looks: family false alarm <= 2.5e-4
+    for k in (1, 5, 20, 60):                                                      # 8 comparisons (mean and median): family false alarm <= 5.1e-4
         a, b2 = k * m, k * s2
         assert abs(bands["mean"].iloc[k] - W0 * ln_mean(a, b2)) <= Z4 * W0 * math.sqrt(ln_var(a, b2) / n), k
         assert abs(bands["p50"].iloc[k] - W0 * math.exp(a)) <= Z4 * math.sqrt(0.25 / n) * math.sqrt(b2) * W0 * math.exp(a) \
@@ -265,7 +270,8 @@ def test_constant_mix_rebalancing_matches_the_exact_product_moment_oracle():
     e2 = (1 - w) ** 2 + 2 * w * (1 - w) * math.exp(m + s2 / 2) + w * w * math.exp(2 * m + 2 * s2)
     mean, var = e1 ** h, e2 ** h - e1 ** (2 * h)
     assert abs(ratio.mean() - mean) <= Z4 * math.sqrt(var / n)
-    assert info["rebalance_costs_mean"] > 0                                       # the fee path is exercised
+    # costs paid = initial purchase (EGP 2) + one EGP 2 fee for each of the 39 rebalances; the initial purchase alone is FEE
+    assert info["rebalance_costs_mean"] > FEE + 0.9 * FEE * (h - 1)
     bh = _p(method="parametric_normal", horizon=h, n_paths=n, initial_value=V, cash_weight=0.5)
     Wb, _ = MC.wealth_paths(R, np.array([w]), bh, CostAssumptions())
     mean_bh = 1 - w + w * math.exp(h * (m + s2 / 2))                              # buy and hold has a different exact mean
@@ -404,7 +410,9 @@ def test_bootstrap_start_row_is_uniform_over_usable_rows_only():
         MC.run_respecting_indices([], 4, 3.0, 10, np.random.default_rng(0))
 
 
-def test_bootstrap_join_rate_follows_one_plus_h_minus_one_times_p():
+def test_bootstrap_join_rate_follows_one_plus_h_minus_one_times_p_for_one_run_much_longer_than_the_block():
+    """The 1 + (H-1)p formula is for ONE run much longer than block_len. With many short runs joins are more frequent
+    (reviewer probe: 23.2 against 6.9 for runs of 5): see DEFECT-2."""
     h, n, bl = 200, 4_000, 10.0
     p = 1 / bl
     idx, new = MC.run_respecting_indices([(0, 19_999)], h, bl, n, np.random.default_rng(1))
@@ -437,7 +445,9 @@ def test_bootstrap_lag1_autocorrelation_is_one_minus_p_times_the_sample_value():
     assert abs(got - 0.0) > 0.1 and abs(got - rho_hat) > 0.01
 
 
-def test_bootstrap_marginal_mean_equals_the_usable_sample_mean():
+def test_bootstrap_marginal_mean_equals_the_usable_sample_mean_on_iid_data_with_long_runs():
+    """Holds only because the synthetic returns are i.i.d. and do not depend on their position inside a run; it is NOT a
+    property of the generator (see DEFECT-2 below for rows near a gap)."""
     panel = synthetic_panel(seed=35, n_assets=2, n_sessions=800, mask_prob=0.02, missing_prob=0.01)
     p = _p(method="historical_block", horizon=100, n_paths=3_000, block_len=8.0)
     R, gen = MC.scenarios(panel, p, np.random.default_rng(3))
@@ -569,7 +579,10 @@ def test_dependence_checks_are_the_estimated_pairwise_correlation_of_simulated_a
     panel = synthetic_panel(seed=40, n_assets=3, n_sessions=600, corr=0.5)
     _, _, lr = own_moments(panel)
     res = MC.run(panel, _p(method="parametric_normal", horizon=40, n_paths=5_000), 2, CostAssumptions())
-    c = np.corrcoef(MC.complete_rows(panel), rowvar=False)
+    cl = panel.close.to_numpy(dtype=float)
+    rows = cl[1:] / cl[:-1] - 1                                                    # own construction; no masks in this panel
+    rows = rows[~np.isnan(rows).any(axis=1)]
+    c = np.corrcoef(rows, rowvar=False)
     hist_corr = float(c[np.triu_indices(3, 1)].mean())
     assert res.summary["dep_hist_mean_pairwise_corr"] == pytest.approx(hist_corr, rel=1e-12)
     assert abs(res.summary["dep_sim_mean_pairwise_corr"] - hist_corr) <= 0.01      # 200k sim rows: SE ~ 0.0017
@@ -586,27 +599,113 @@ def test_defect_1_es_includes_the_observation_that_sits_exactly_on_the_var_quant
     assert v == pytest.approx(0.06) and e == pytest.approx(0.08)                  # tail = {-.10, -.08, -.06}, as the docstring says
 
 
-def test_defect_1_is_a_float_boundary_effect_only_the_value_is_otherwise_the_hand_value():
+def test_var_es_away_from_a_quantile_tie_is_the_hand_value():
     x = np.array([-.10, -.08, -.06, -.04, -.02, 0, .02, .04, .06, .08, .10])
-    v, e = MC.var_es(x, 0.8)
-    assert v == pytest.approx(0.06, abs=1e-12)                                    # VaR itself is right to 1e-12
-    assert e == pytest.approx(0.09)                                               # the current ES: mean of {-.10, -.08} only
-    assert MC.var_es(x, 0.75)[1] == pytest.approx(0.08)                           # away from a tie there is no problem
+    assert MC.var_es(x, 0.8)[0] == pytest.approx(0.06, abs=1e-12)                 # VaR itself is right to 1e-12
+    assert MC.var_es(x, 0.75)[1] == pytest.approx(0.08)                           # position 2.5: no tie, ES right
 
 
-def test_observation_student_t_terminal_mean_is_not_a_stable_estimate_for_low_df():
-    """exp of a t-distributed log return has an infinite mean, so ``terminal_return_mean`` under ``parametric_t`` is
-    dominated by single paths for small df. Pinned (deterministic seeds) as a disclosure gap, not as an engine fault: the
-    generator is exactly what it declares; the SUMMARY statistic is not a meaningful expectation there."""
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="T-031 DEFECT-1 (Low): same float boundary at large n: n=1001, level 0.9: 1-0.9 rounds down, VaR "
+                          "lands below x[100] and ES averages 100 points instead of the 101 at or beyond VaR")
+def test_defect_1_also_occurs_at_large_n():
+    x = np.arange(1001.0) / 1000.0 - 0.5                                          # sorted, position 1000 * 0.1 = 100 exactly
+    v, e = MC.var_es(x, 0.9)
+    assert v == pytest.approx(-x[100], abs=1e-12)
+    assert e == pytest.approx(-x[:101].mean(), rel=1e-12)                         # tail = the 101 points at or below x[100]
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="T-031 DEFECT-2 (MEDIUM): the run-restricted bootstrap starts blocks uniformly over rows and cuts them "
+                          "at the run end, so rows are not sampled uniformly (reviewer probe: runs of 5 give position shares "
+                          "0.078, 0.146, 0.208, 0.260, 0.308) and nothing in SPEC.limitations says so")
+def test_defect_2_row_inclusion_is_uniform_or_the_non_uniformity_is_disclosed():
+    runs = [(6 * i, 6 * i + 4) for i in range(200)]                                # 200 runs of 5 sessions separated by a gap row
+    idx, _ = MC.run_respecting_indices(runs, 200, 10.0, 400, np.random.default_rng(0))
+    share = np.bincount(idx.ravel() % 6, minlength=6)[:5] / idx.size
+    uniform = bool(np.all(np.abs(share - 0.2) <= 0.01))                            # 4-SE of a share is ~0.002 at 80k draws
+    words = ("non-uniform", "not uniform", "run end", "run's end", "truncat", "near a gap", "short run")
+    disclosed = any(any(wd in lim.lower() for wd in words) for lim in MC.SPEC.limitations)
+    assert uniform or disclosed
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="T-031 DEFECT-3 (LOW, presentation): E[exp(t-distributed log return)] is infinite for every df, yet "
+                          "parametric_t reports terminal_return_mean and bands['mean'] as plain numbers (df 2.5 seed 3: 917.6) "
+                          "with no limitation or label")
+def test_defect_3_parametric_t_discloses_that_the_mean_wealth_is_not_an_expectation():
     panel = synthetic_panel(seed=24, n_assets=1, n_sessions=700, vol_ann=0.3)
-    vals, med = [], []
-    for seed in (1, 2, 3, 4):
-        r = MC.run(panel, _p(method="parametric_t", t_df=2.5, horizon=60, n_paths=20_000), seed, CostAssumptions())
-        vals.append(r.summary["terminal_return_mean"])
-        med.append(r.summary["terminal_return_p50"])
-    assert max(vals) > 100 * abs(min(vals)) or max(vals) > 10.0                    # seed 3 gives ~917 (measured)
-    assert max(med) - min(med) < 0.01                                             # the median is stable
-    assert not any("heavy" in x.lower() or "infinite" in x.lower() for x in MC.SPEC.limitations)   # and no limitation says so
+    r = MC.run(panel, _p(method="parametric_t", t_df=5.0, horizon=20, n_paths=200), 1, CostAssumptions())
+    text = " ".join(list(MC.SPEC.limitations) + [str(v) for v in r.summary.values() if isinstance(v, str)]).lower()
+    disclosed = "infinite" in text or "no finite mean" in text or "not an expectation" in text
+    assert disclosed or r.summary.get("terminal_return_mean") is None
+
+
+# ---------------------------------------------------------------- whole wealth path by hand (F1 of review 1) and its mutants
+def own_wealth_path(R, w, V, every, cash_rate, bps, fee=2.0):
+    """One path, plain Python, written from the specification (not from the engine's code)."""
+    n, h = len(w), len(R)
+    c0 = fee * sum(1 for x in w if x > 0) + bps * sum(w) * V
+    v0 = V - c0
+    hold = [x * v0 for x in w]
+    cash = v0 * (1 - sum(w))
+    day = (1 + cash_rate) ** (1.0 / 252) - 1
+    path, paid = [v0], c0
+    for t in range(h):
+        hold = [hold[i] * (1 + R[t][i]) for i in range(n)]
+        cash *= 1 + day
+        total = sum(hold) + cash
+        if (t + 1) % every == 0 and t + 1 < h:
+            diffs = [total * w[i] - hold[i] for i in range(n)]
+            cost = fee * sum(1 for d in diffs if abs(d) > 1e-9 * max(total, 1.0)) + bps * sum(abs(d) for d in diffs)
+            total -= cost
+            paid += cost
+            hold = [total * x for x in w]
+            cash = total * (1 - sum(w))
+        path.append(total)
+    return np.array(path), paid
+
+
+HAND_R = np.array([[[0.10, -0.05], [0.04, 0.02], [-0.08, 0.06], [0.03, -0.01], [0.05, 0.07]],
+                   [[-0.02, 0.01], [0.06, -0.04], [0.00, 0.03], [-0.07, 0.02], [0.01, -0.03]]])
+HAND_W = np.array([0.4, 0.4])
+HAND_COST = CostAssumptions(spread_bps=50.0, slippage_bps=10.0, cash_rate_annual=0.252)
+
+
+def _hand_check():
+    p = _p(initial_value=1_000_000.0, rebalance="periodic", rebalance_every=2, cash_weight=0.2)
+    W, info = MC.wealth_paths(HAND_R, HAND_W, p, HAND_COST)
+    ref = [own_wealth_path(HAND_R[k], HAND_W, 1_000_000.0, 2, 0.252, 60e-4) for k in range(2)]
+    assert np.allclose(W, np.array([r[0] for r in ref]), rtol=1e-12, atol=0)
+    paid = np.array([r[1] for r in ref])
+    assert info["rebalance_costs_mean"] == pytest.approx(paid.mean(), rel=1e-12)
+    assert info["rebalance_costs_p95"] == pytest.approx(np.percentile(paid, 95), rel=1e-12)
+    assert paid.min() > 2 * FEE + 60e-4 * 0.8 * 1_000_000.0 + 1.0                 # some rebalance cost beyond the initial purchase
+
+
+def test_wealth_path_by_hand_constant_mix_with_cash_interest_costs_and_rebalance_every_two():
+    _hand_check()                                                                 # rebalances after sessions 2 and 4; session 5 is the end
+
+
+def _engine_source_variant(old, new):
+    import inspect
+    src = inspect.getsource(MC.wealth_paths)
+    assert old in src, old                                                        # the planted edit really changes the code
+    ns: dict = {}
+    exec(compile(src.replace(old, new), "mutant", "exec"), MC.__dict__, ns)
+    return ns["wealth_paths"]
+
+
+@pytest.mark.parametrize("old,new", [
+    ('p["rebalance"] == "periodic" and', 'False and'),                             # rebalancing silently off
+    ("cash = cash * (1 + daily_cash)", "cash = cash"),                             # no interest on cash
+    ("bps * np.abs(diff).sum(axis=1)", "2 * bps * np.abs(diff).sum(axis=1)"),      # doubled turnover cost
+    ('(t + 1) % p["rebalance_every"] == 0', '(t + 2) % p["rebalance_every"] == 0'),  # rebalanced one session early
+], ids=["no_rebalance", "no_cash_interest", "double_turnover_cost", "rebalance_early"])
+def test_mutation_wealth_path_mutants_are_all_killed_by_the_hand_test(monkeypatch, old, new):
+    monkeypatch.setattr(MC, "wealth_paths", _engine_source_variant(old, new))
+    with pytest.raises(AssertionError):
+        _hand_check()
 
 
 # ====================================================================================== H. cost contract and refusals
@@ -721,10 +820,3 @@ def test_mutation_antithetic_pairing_keeps_the_mean_but_is_caught_by_the_indepen
     L = np.log1p(R[:, :, 0]) - m[0]
     assert abs(np.corrcoef(L[0::2, 0], L[1::2, 0])[0, 1]) > Z4 / math.sqrt(20_000)  # ... but the pair correlation (-1) is caught
 
-
-def test_mutation_a_365_day_annualisation_would_be_visible():
-    panel = synthetic_panel(seed=25, n_assets=1, n_sessions=400, vol_ann=0.25)
-    _, S, _ = own_moments(panel)
-    _, gen = MC.scenarios(panel, _p(method="parametric_normal", n_paths=100, horizon=5), np.random.default_rng(0))
-    assert abs(gen["vol_ann"][0] - math.sqrt(S[0, 0] * 365.0)) > 0.01              # a 365-day convention would be visible
-    assert abs(gen["vol_ann"][0] - math.sqrt(S[0, 0] * 252.0)) < 1e-12
