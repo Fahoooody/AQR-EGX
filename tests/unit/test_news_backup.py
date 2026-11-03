@@ -48,6 +48,7 @@ def home(tmp_path):
 
 def _capture(st, s, body, *, key="egx-bulletin-1", url=URL, status=200, at=T0, **kw):
     kw.setdefault("retention_basis", "synthetic test material")
+    kw.setdefault("granted_by", "synthetic test harness")
     return cap.capture(s, st, source_id="fixture:egx-beta", url=url, body=body, requested_at=at,
                        responded_at=at + timedelta(seconds=2), run_id="run-1", status=status,
                        headers={"content-type": "text/html"}, doc_key=key, **kw)

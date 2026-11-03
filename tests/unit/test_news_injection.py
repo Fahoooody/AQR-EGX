@@ -45,6 +45,7 @@ def _tables(s):
 def _capture(st, s, body, *, url="https://example.invalid/bulletin/9", key="egx-bulletin-9", **kw):
     kw.setdefault("source_id", "fixture:egx-beta")
     kw.setdefault("retention_basis", "synthetic test material")
+    kw.setdefault("granted_by", "synthetic test harness")
     kw.setdefault("headers", {"content-type": "text/html"})
     kw.setdefault("requested_at", T0)
     kw.setdefault("responded_at", T0 + timedelta(seconds=2))

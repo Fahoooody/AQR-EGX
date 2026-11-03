@@ -150,12 +150,12 @@ def record_attempt(store: Store, attempt: FetchAttempt) -> bool:
 
 
 def capture(store: Store, settings: Settings, *, source_id: str, url: str, body: bytes,
-            requested_at: datetime, run_id: str, origin: C.Origin | None = None,
+            requested_at: datetime, run_id: str, granted_by: str, origin: C.Origin | None = None,
             status: int | None = None, responded_at: datetime | None = None, elapsed_s: float | None = None,
             headers: dict[str, str] | None = None, final_url: str | None = None, doc_key: str | None = None,
             error: str | None = None, notes: str | None = None, published_at: datetime | None = None,
             empty_test: Callable[[bytes, dict[str, str]], bool] | None = None, retain_bytes: bool = True,
-            granted_by: str = "owner", retention_basis: str = "unspecified", revision_reason: str | None = None,
+            retention_basis: str = "unspecified", revision_reason: str | None = None,
             source_identity: str | None = None, promote_uses: tuple[str, ...] = ("search",),
             declared_outcome: AttemptOutcome | None = None, discriminator: str = "") -> CaptureResult:
     """Store one attempt with its bytes, then promote it only if it is real content.
@@ -172,6 +172,10 @@ def capture(store: Store, settings: Settings, *, source_id: str, url: str, body:
     say how the bytes reached us without pretending a fetch happened, and the challenge and emptiness
     tests still get the last word. ``discriminator`` joins the observation id, so two drop zones that
     hold the same bytes at the same clock reading stay two observations rather than colliding.
+
+    ``granted_by`` has no default. A fetch path that answers nobody's grant question would otherwise
+    write an owner into the library's permission row, and an invented owner is the one label a later
+    reader cannot tell apart from a real decision.
     """
     # Provenance comes from the home unless the caller names a fixture/manual origin deliberately, so an
     # attempt row and the library version it may create can never disagree about what kind of material this is.

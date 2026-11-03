@@ -133,6 +133,7 @@ def test_a_source_certified_publication_time_is_kept_beside_availability_not_rep
 def test_a_failed_request_is_an_attempt_and_never_a_document(home):
     st, s, _ = home
     CP.capture(s, st, source_id="egx.missing", url="https://egx.invalid/listing", body=b"<html>Not Found</html>",
+               granted_by="synthetic test harness",
                requested_at=T1, run_id="run-1", status=404, responded_at=T1 + timedelta(seconds=2),
                headers={"content-type": "text/html; charset=utf-8"})
     H.derive(s, source_id="egx.missing", as_of=T2)
@@ -230,8 +231,45 @@ def test_the_counts_move_with_the_rows_and_the_digest_covers_every_section(home)
     after = X.snapshot(s, T2)
     assert after["counts"]["facts"] == len(after["facts"]) == 1
     assert after["digest"] != before["digest"]
-    payload = json.dumps(after, ensure_ascii=False)
-    assert "digest" in payload and json.loads(payload)["digest"] == after["digest"]
+    described = {k: v for k, v in after.items() if k != "digest"}
+    assert C.content_hash(described) == after["digest"], "the digest describes the body it is reported beside"
+
+
+# ------------------------------------------------------------------ the digest must see every section
+def test_no_section_of_the_snapshot_is_invisible_to_its_digest(home):
+    """A digest computed over part of the view would replay a silently-dropped section as an unchanged snapshot.
+
+    Each step adds state that belongs to one section, so the check is that no step leaves the digest where it
+    was and that each of the five count keys ends up different from the empty store's.
+    """
+    st, s, _ = home
+    empty = X.snapshot(s, T3)
+    assert empty["counts"] == {"facts": 0, "events": 0, "documents": 0, "sources": 0, "excluded": 0}
+    steps = []
+    add_doc(home, "d.txt", STATEMENT, now=T1)
+    steps.append(("documents", X.snapshot(s, T3)))
+    observe(s, "obs-1")
+    confirm(s, of_metric(propose(s, doc="cib-2025-fy"), "net_profit_or_loss"), at=T2)
+    steps.append(("facts", X.snapshot(s, T3)))
+    E.tag_document(s, observation_id="obs-1", text=STATEMENT, on_date=ON_DATE, available_at=T2, recorded_at=T2,
+                   issuer_text="Fictional Bank", origin=C.Origin.FIXTURE)
+    steps.append(("events", X.snapshot(s, T3)))
+    CP.capture(s, st, source_id="egx.missing", url="https://egx.invalid/listing", body=b"<html>Not Found</html>",
+               granted_by="synthetic test harness", requested_at=T1, run_id="run-1", status=404,
+               responded_at=T1 + timedelta(seconds=2), headers={"content-type": "text/html"})
+    H.derive(s, source_id="egx.missing", as_of=T3)
+    steps.append(("sources", X.snapshot(s, T3)))
+
+    previous = empty
+    for name, body in steps:
+        assert body["digest"] != previous["digest"], f"state added to {name} left the digest unchanged"
+        moved = [k for k in body["counts"] if body["counts"][k] != previous["counts"][k]]
+        assert name in moved, f"the step named for {name} moved {moved} instead"
+        previous = body
+    assert {k: v for k, v in previous["counts"].items() if v} == \
+           {"facts": 1, "events": 1, "documents": 1, "sources": 1, "excluded": 1}
+    for k, v in previous["counts"].items():
+        assert v != empty["counts"][k], f"{k} never entered a view this digest described"
 
 
 # ------------------------------------------------------------------ the engine-facing feed
@@ -339,8 +377,8 @@ def test_the_engine_payload_is_plain_json_and_each_row_traces_to_one_review(stor
     review = confirm(store, net, at=T2)
     X.publish(store, at=T2)
     payload = X.engine_payload(store, T2)
-    text = json.dumps(payload, ensure_ascii=False)
-    assert json.loads(text)["digest"] == payload["digest"]
+    assert C.content_hash({"v": X.EXPORT_VERSION, "rows": payload["rows"]}) == payload["digest"], \
+        "the feed's digest is described by the rows it carries, not by whatever the builder had in hand"
     row = payload["rows"][0]
     assert row["value"] == "1250.5" and row["verification"] == "VERIFIED"
     assert f"review:{review.review_id}" in row["citation"]

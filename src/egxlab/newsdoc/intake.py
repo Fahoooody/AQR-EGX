@@ -212,10 +212,13 @@ def intake_file(store: Store, settings: Settings, *, path: str | Path, source_id
     base = (f"registered as {key} version {res.version.version}"
             f"{' (a revision; the earlier version is still held)' if res.version.version > 1 else ''}")
     if replayed:
+        said = (f" The delivery was offered as a revision ({revision_reason.strip()!r}), but identical bytes make "
+                "no version, so that reason is stated here and nowhere in the library."
+                if (revision_reason or "").strip() else "")
         return IntakeResult(path=shown, source_id=source_id, intake_at=intake_at, status=IntakeStatus.REPLAYED,
                             reason=(f"already in the library as {key} version {res.version.version}; nothing was "
                                     f"overwritten and no new version was made, but this delivery is its own attempt "
-                                    f"row at {attempt.requested_at.isoformat()}"),
+                                    f"row at {attempt.requested_at.isoformat()}.{said}"),
                             doc_key=key, attempt=attempt, version=res.version, claim=claim)
     return IntakeResult(path=shown, source_id=source_id, intake_at=intake_at, status=IntakeStatus.HELD,
                         reason=(f"available_at is the intake instant {attempt.requested_at.isoformat()}; {base}; the "

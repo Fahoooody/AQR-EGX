@@ -273,9 +273,11 @@ def test_capture_refuses_to_declare_any_outcome_other_than_manual_intake(home):
     st, s, tmp = home
     with pytest.raises(ValueError, match="only MANUAL_INTAKE may be declared"):
         cap.capture(s, st, source_id=SOURCE, url="https://example.invalid/x.txt", body=STATEMENT.encode(),
+                    granted_by="synthetic test harness",
                     requested_at=T0, run_id=RUN, status=200, declared_outcome=AttemptOutcome.CONTENT)
     with pytest.raises(ValueError, match="no HTTP status"):
         cap.capture(s, st, source_id=SOURCE, url=f"manual://{SOURCE}/x.txt", body=STATEMENT.encode(),
+                    granted_by="synthetic test harness",
                     requested_at=T0, run_id=RUN, status=200, declared_outcome=AttemptOutcome.MANUAL_INTAKE)
     assert attempts(s) == [] and obs_count(s) == 0
 
@@ -293,6 +295,7 @@ def test_a_source_that_only_received_manual_files_is_unknown_not_healthy(home):
 def test_a_manual_drop_does_not_lift_a_blocked_route_out_of_blocked(home):
     st, s, tmp = home
     cap.capture(s, st, source_id=SOURCE, url="https://cib.invalid/ir", body=WAF_TEXT.encode(),
+                granted_by="synthetic test harness", retention_basis="synthetic test material",
                 requested_at=T0, responded_at=T0, run_id="probe-1", status=200, headers={"content-type": "text/html"})
     take(st, s, drop(tmp, "issuer-2025-fy.txt"), at=T_LATER)
     h = H.derive(s, source_id=SOURCE, as_of=T_LATER + timedelta(hours=1))
@@ -360,6 +363,46 @@ def test_changed_bytes_without_a_reason_keep_the_evidence_and_say_why_nothing_wa
     assert out.version is None and len(versions(s, "issuer-2025-fy")) == 1
     assert "not promoted to a library version" in out.reason and "give a reason" in out.reason
     assert out.attempt is not None and obs_count(s) == 2, "the restated page is held even though it is not registered"
+
+
+def test_identical_bytes_offered_as_a_revision_are_said_not_silently_dropped(home):
+    """A person can hand back the same file and call it a correction; the bytes decide, and the reason stays visible.
+
+    The library makes no version from identical bytes, so the revision reason would vanish if intake reported
+    only "already held". It reports the disagreement instead: the reason is on the result, the attempt row is
+    still written, and no version claims a change that the bytes do not show.
+    """
+    st, s, tmp = home
+    path = drop(tmp, "issuer-2025-fy.txt")
+    take(st, s, path)
+    out = take(st, s, path, at=T_LATER, revision_reason="issuer re-published the same PDF with a cover note")
+    assert out.status is I.IntakeStatus.REPLAYED
+    assert [v.version for v in versions(s, "issuer-2025-fy")] == [1]
+    assert versions(s, "issuer-2025-fy")[0].revision_reason is None
+    assert "offered as a revision" in out.reason and "issuer re-published the same PDF" in out.reason
+    assert len(attempts(s)) == 2, "the repeat delivery is still evidence that it was handed to us"
+
+
+def test_reverting_to_earlier_bytes_is_a_new_version_with_a_reason_not_a_replay(home):
+    """The replay test reads the *last* version, so old bytes coming back are a revision rather than a repeat.
+
+    That is the append-only rule working: v1 and v2 stay held and v3 says which bytes it is, so a reader can see
+    the document move back without any version being rewritten.
+    """
+    st, s, tmp = home
+    path = drop(tmp, "issuer-2025-fy.txt")
+    take(st, s, path)
+    v1 = path.read_bytes()
+    path.write_text(STATEMENT.replace("1,250", "1,254"), encoding="utf-8")
+    take(st, s, path, at=T_LATER, revision_reason="restated net profit")
+    path.write_bytes(v1)
+    out = take(st, s, path, at=T_LATER + timedelta(hours=3),
+               revision_reason="the restatement was withdrawn and the original figure stands")
+    assert out.status is I.IntakeStatus.HELD and out.version.version == 3
+    vs = versions(s, "issuer-2025-fy")
+    assert [v.version for v in vs] == [1, 2, 3]
+    assert vs[2].original_sha256 == vs[0].original_sha256 != vs[1].original_sha256
+    assert "a revision" in out.reason
 
 
 def test_an_original_that_fails_its_own_hash_is_refused_not_blindly_rewritten(home):

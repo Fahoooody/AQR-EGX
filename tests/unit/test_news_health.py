@@ -33,7 +33,7 @@ def _fetch(st, s, source_id, at, *, status=200, body=PAGE, error=None, headers=N
     return cap.capture(s, st, source_id=source_id, url=url or f"https://example.invalid/{source_id}", body=body,
                        requested_at=at, run_id="run-1", status=status, error=error,
                        headers=headers or ({"content-type": "text/html"} if body else {}),
-                       retention_basis="synthetic test material")
+                       granted_by="synthetic test harness", retention_basis="synthetic test material")
 
 
 def _health(s, source_id, as_of, **kw):

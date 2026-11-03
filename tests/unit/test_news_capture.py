@@ -48,6 +48,7 @@ def _capture(st, s, body, *, url=URL, at=T0, responded=None, status=200, headers
     if headers is None:
         headers = {"content-type": "text/html"}   # what the bytes claim to be decides the retained extension
     kw.setdefault("retention_basis", "synthetic test material")
+    kw.setdefault("granted_by", "synthetic test harness")
     return cap.capture(s, st, source_id="fixture:egx-beta", url=url, body=body, requested_at=at,
                        responded_at=responded if responded is not None else at + timedelta(seconds=2),
                        run_id=kw.pop("run_id", "run-1"), status=status, headers=headers, doc_key=key, **kw)
@@ -210,9 +211,25 @@ def test_an_attempt_row_cannot_be_edited_in_place(home):
 def test_naive_datetimes_are_refused_rather_than_silently_assumed(home):
     st, s = home
     with pytest.raises(Exception, match="timezone-aware"):
-        cap.capture(s, st, source_id="fixture:egx-beta", url=URL, body=PAGE_A,
+        cap.capture(s, st, source_id="fixture:egx-beta", url=URL, body=PAGE_A, granted_by="synthetic test harness",
                     requested_at=datetime(2026, 11, 3, 9, 0), run_id="run-1")
     assert _attempts(s) == []
+
+
+def test_a_fetch_caller_cannot_answer_the_grant_question_by_staying_silent(home):
+    """The library's permission row names who allowed the retention, so capture must not name them.
+
+    A default of ``"owner"`` here would put an owner decision into every fetch-derived document and no
+    later reader could tell it from the owner's real answer, so the parameter has no default at all and
+    the call does not compile until a caller takes responsibility for the bytes.
+    """
+    st, s = home
+    with pytest.raises(TypeError, match="granted_by"):
+        cap.capture(s, st, source_id="fixture:egx-beta", url=URL, body=PAGE_A,
+                    requested_at=T0, run_id="run-1", doc_key="egx-bulletin-1")
+    assert _attempts(s) == []
+    assert _obs_count(s) == 0
+    assert L.versions(s, "egx-bulletin-1") == []
 
 
 # --------------------------------------------------------------------- publication claims
