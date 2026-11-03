@@ -1,6 +1,6 @@
 # T-042 — ML workbench: research exposure of a holdout, and plain-words presentation of looks
 
-Status: REVIEW
+Status: DONE (Opus `egx-reviewer` ACCEPT_WITH_CHANGES at `7fb7a30`, fixes accepted by the Opus director at `3dc7a90`; the `ml.tsx` display remains a frontend follow-up needing `npm ci`)
 Writer: Claude Code / Sonnet 5.5, since 2026-11-03 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-042   Branch: task/T-042   Base: 8fdc8dbf1155ac339536db28708c621313b73252 (integration head incl. T-039)
 Resources: test-home
@@ -82,7 +82,8 @@ This file.
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
-| `7fb7a30` (head `4f70fc5`) | Claude Code / Opus 5.5 (`egx-reviewer`) -- `outputs	asks\T-042eview\REVIEW_1.md`, `probe_t042.py` | ACCEPT_WITH_CHANGES. F1 LOW upper bound stated as fact; F2 LOW unreadable dataset gave "scored by 0 research run(s) ()"; F3 INFO cost and as-of display; INFO selection-bias note missing from the ml-tune message. | F1 fixed in `3dc7a90`: entries carry `upper_bound`; texts say "up to N session(s)" (and "upper bound"/"planned") only when a contributing run has no completed result, exact wording otherwise. F2 fixed: entries carry `unknown`; own sentence "could not be determined (artifact missing or modified)". Optional fixed: ml-tune message includes the SELECTION BIAS note. F3 accepted as is (pilot scale). Regression tests added for each. The director checks directly. |
+| `7fb7a30` (head `4f70fc5`) | Claude Code / Opus 5.5 (`egx-reviewer`) -- `outputs\tasks\T-042\review\REVIEW_1.md`, `probe_t042.py` | ACCEPT_WITH_CHANGES. F1 LOW upper bound stated as fact; F2 LOW unreadable dataset gave "scored by 0 research run(s) ()"; F3 INFO cost and as-of display; INFO selection-bias note missing from the ml-tune message. | F1 fixed in `3dc7a90`: entries carry `upper_bound`; texts say "up to N session(s)" (and "upper bound"/"planned") only when a contributing run has no completed result, exact wording otherwise. F2 fixed: entries carry `unknown`; own sentence "could not be determined (artifact missing or modified)". Optional fixed: ml-tune message includes the SELECTION BIAS note. F3 accepted as is (pilot scale). Regression tests added for each. The director checks directly. |
+| `3dc7a90` (changed lines `7fb7a30..3dc7a90`) | Claude Code / Opus 5.5 (T-028 director; implementer Sonnet 5.5) | **ACCEPT.** Exposure entries carry `upper_bound` and `unknown`; up to N session(s) appears only when a contributing run has no completed result, the exact scored N wording otherwise; an unreadable exposing dataset gets its own sentence; ml-tune message includes the SELECTION BIAS note; the one existing expected dict gained only the additive `upper_bound: False` key. Stamps 31 / 34 / 15 PASS. | DONE; integrated by the director. |
 
 ## Log (newest first)
 - 2026-11-03 writer: review fixes `3dc7a90`. Existing test_research_on_a_later_dataset expected dict gained the additive key
@@ -108,4 +109,4 @@ This file.
 - 2026-11-03 writer: task file written before the change.
 
 ## Next action
-director check of `3dc7a90` (code); this bookkeeping commit follows it.
+None in this task (integrated by the T-028 director). Frontend follow-up, not engine scope: show `warnings`, `research_exposure` and the shared/own labels in `web/src/terminal/panels/ml.tsx` (needs `npm ci`).
