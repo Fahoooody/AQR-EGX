@@ -62,7 +62,7 @@ _PERIOD_LABELS = [
     (re.compile(r"الربع\s*الرابع|\bQ4\b|\b4Q\b", re.I), "Q4"),
     (re.compile(r"النصف\s*الأول|النصف\s*الاول|\bH1\b|first half", re.I), "H1"),
     (re.compile(r"النصف\s*الثاني|\bH2\b|second half", re.I), "H2"),
-    (re.compile(r"السنة المالية|السنوية|\bannual\b|full[- ]year|\bFY\b", re.I), "FY"),
+    (re.compile(r"السنة المالية|السنوية|العام\s*المالي|\bFY\b|full[- ]year|\bannual\b", re.I), "FY"),
 ]
 _YEARS = re.compile(r"(?:19|20)\d{2}")
 _STANDALONE = re.compile(
