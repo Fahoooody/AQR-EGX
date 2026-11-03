@@ -63,6 +63,7 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-03 21:19 | PASS (tests=1102, failures=0; polluting modules first) | `87d3397`, clean | `python -m pytest tests/unit/test_quant_core.py tests/unit/test_staged_panel_pinning.py tests/unit/test_quant_composition_independent.py tests/unit/test_quant_study.py tests/unit/test_quant_study_t006.py tests/unit/test_api_quant.py tests/unit/test_quant_verification.py tests/unit/test_default_suite_isolation.py -p no:randomly -q` | `outputs\tasks\T-043\runs\20261103T211923096Z_aa83d3_87d33972` |
 | 2026-11-03 20:41 | PASS (1138 tests, 0 failed, 10 skipped) | `4eb9f7a`, clean | `python -m pytest <every other tests/unit/test_quant_*.py engine file> -p no:randomly -q` | `outputs\tasks\T-043\runs\20261103T204120279Z_086625_4eb9f7a5` |
 | 2026-11-03 20:37 | PASS (1101 passed, 0 failed, 0 skipped/xfailed; polluting modules first) | `4eb9f7a`, clean | `python -m pytest tests/unit/test_quant_core.py tests/unit/test_staged_panel_pinning.py tests/unit/test_quant_composition_independent.py tests/unit/test_quant_study.py tests/unit/test_quant_study_t006.py tests/unit/test_api_quant.py tests/unit/test_quant_verification.py tests/unit/test_default_suite_isolation.py -p no:randomly -q` | `outputs\tasks\T-043\runs\20261103T203713965Z_c068df_4eb9f7a5` |
 | 2026-11-03 16:27 | Reproduction: PASS with 942 passed + 24 xfailed (966 tests, 24 skipped in junit) | `5fa0042` (base + this file), clean | `python -m pytest tests/unit/test_quant_composition_independent.py -p no:randomly -q` | `outputs\tasks\T-043\runs\20261103T162715721Z_c15ebb_5fa0042d` |
@@ -82,4 +83,4 @@ This file. Every other change needs a new stamp.
 - 2026-11-03 Claude Code / Sonnet 5.5: task file written and committed as pre-registration.
 
 ## Next action
-director check of <sha> (see the newest Checks row)
+director check of 87d3397
