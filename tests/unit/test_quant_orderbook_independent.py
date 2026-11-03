@@ -937,7 +937,7 @@ def test_registry_reachability_labels_units_and_limitations(tmp_path):
     reg = load_engines()
     assert "orderbook" in reg and reg["orderbook"][1] is OB.run
     d = reg["orderbook"][0].describe()
-    assert d["version"] == "lob-sim/1" and d["evidence"] == "SYNTHETIC_ONLY" and d["family"] == "microstructure"
+    assert d["version"] == "lob-sim/2" and d["evidence"] == "SYNTHETIC_ONLY" and d["family"] == "microstructure"
     assert d["capability"]["investment_validated"] == "NO" and d["capability"]["production_data_eligible"] == "NO"
     assert d["capability"]["restricted_historical_tested"].startswith("NO")
     text = " ".join(d["limitations"])
@@ -950,7 +950,7 @@ def test_registry_reachability_labels_units_and_limitations(tmp_path):
     q = QuantHome(tmp_path / "q")
     rec, new = run_experiment(q, "orderbook", panel_spec={"kind": "synthetic", "seed": 6, "n_assets": 1, "n_sessions": 200},
                               params={"n_events": 500, "arrival_rate": 4.0}, seed=5)
-    assert new and rec.status == "SUCCEEDED" and rec.engine_version.startswith("lob-sim/1")
+    assert new and rec.status == "SUCCEEDED" and rec.engine_version.startswith("lob-sim/2")
     assert rec.summary["price_note"].startswith("SYNTHETIC") and "not an executable" in rec.summary["result_basis"]
     assert "SYNTHETIC" in str(rec.origin).upper()           # the synthetic origin label travels with the record
 
