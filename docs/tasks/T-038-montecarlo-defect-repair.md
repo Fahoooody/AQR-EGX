@@ -1,6 +1,6 @@
 # T-038 — Repair of the Monte Carlo defects found in T-031 (`montecarlo-risk/1` → `/2`)
 
-Status: REVIEW
+Status: DONE (montecarlo-risk/2; Opus `egx-reviewer` ACCEPT_WITH_CHANGES at dc73bb0, fixes and the R3 correction accepted by the Opus director at d17a65a)
 Writer: Claude Code / Sonnet 5.5, since 2026-11-03 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-038   Branch: task/T-038   Base: 0d2ee1a4645c1c9d7fc89e0d2f28cff447f4b7d8
 Resources: test-home
@@ -76,6 +76,8 @@ This file. Every other change needs a new stamp.
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
 | dc73bb0 (head 99eab4e) | Claude Code / Opus 5.5 | ACCEPT_WITH_CHANGES: R1 MEDIUM gap limitation states wrong condition/pattern; R2 LOW stress sentence says asset sleeve; R3 LOW relative ES tolerance widened by outliers, inf gives ES=-inf; R4 INFO callers safe. Record: outputs\tasks\T-038\review\REVIEW_1.md | All three fixed in 8e76b27: R1 reworded (first rows after every gap under-drawn, run end not over-drawn, keyword non-uniform kept); R2 reworded (whole portfolio, cash earning nothing); R3 tail counted in index space (pos=(n-1)(1-level) snapped within 1e-9, tail = floor(pos)+1 smallest), non-finite input REFUSED (ValueError) not excluded, because callers pass complete historical rows or simulated terminals so non-finite means overflow/bad input and dropping it would understate the tail; regression tests added (1e4 outlier, 1001-point tie, non-finite). Awaiting director check of changed lines. |
+| 8e76b27 (changed lines `dc73bb0..8e76b27`) | Claude Code / Opus 5.5 (T-028 director; implementer Sonnet 5.5) | NEEDS_FIX: the index-space tail `sort(x)[:floor(pos)+1]` drops ties beyond the position, contradicting the stated "mean of all returns at or below it" (x = [-5,0,0,0], level 0.5: definition ES 1.25, code 2.5); ties are realistic for short-horizon historical resampling | Corrected in d17a65a |
+| d17a65a (changed lines `8e76b27..d17a65a`) | Claude Code / Opus 5.5 (T-028 director) | **ACCEPT.** Tail = `x[x <= sort(x)[floor(pos)]]`: cut at an actual order statistic (scale-free; an outlier cannot widen it), every tie included, equal to `x <= q` absent float trouble. Hand-checked: [-4,-2,-2,-2,1,3,5,7,9,11] at 0.6 → pos 3.6, x_(3) = -2, q = -2 + 0.6·3 = -0.2 → VaR 0.2, ES mean(-4,-2,-2,-2) = 2.5, as tested; [-5,0,0,0] → ES 1.25. Stamps 62/14/19 PASS. | DONE; integrated by the director. |
 
 ## Log (newest first)
 - 2026-11-03 Claude Code / Sonnet 5.5: director check of 8e76b27 corrected R3: the ES tail is now `x[x <= sort(x)[floor(pos)]]` (every tie with the k-th order statistic included; equals `x <= q` absent floating-point trouble because interpolation puts q in [x_(k), x_(k+1)] and q = x_(k+1) only if pos is an integer, then k = pos, or x_(k+1) = x_(k)). Counter-example [-5,0,0,0] level 0.5 now ES 1.25; hand-derived tied case added. Committed d17a65a, re-stamped PASS (62/14/19).
@@ -88,4 +90,4 @@ This file. Every other change needs a new stamp.
 - 2026-11-03 Claude Code / Sonnet 5.5: task file written (pre-registration of the repair decisions).
 
 ## Next action
-director check of d17a65a (changed lines only).
+None in this task (integrated by the T-028 director; post-integration check recorded in T-028).
