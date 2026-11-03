@@ -106,6 +106,7 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-03 16:10 | PASS (see counts in Log; review-2 fixes) | `a7d51e5` | `python -m pytest tests/unit/test_quant_composition_independent.py -p no:randomly -rfEsxX` | `outputs	asks\T-035uns61103T160940730Z_39d84a_a7d51e56` |
 | 2026-11-03 15:59 | PASS (22 passed) | `baf71bd` | `python -m pytest tests/unit/test_default_suite_isolation.py -p no:randomly -rfEsxX` | `outputs	asks\T-035uns61103T155950181Z_9fbc10_baf71bd8` |
 | 2026-11-03 15:58 | PASS (93 passed) | `baf71bd` | `python -m pytest tests/unit/test_quant_study.py tests/unit/test_quant_study_t006.py tests/unit/test_quant_core.py tests/unit/test_api_quant.py tests/unit/test_quant_verification.py -p no:randomly -rfEsxX` | `outputs	asks\T-035uns61103T155810702Z_a000e5_baf71bd8` |
 | 2026-11-03 15:56 | PASS (942 passed, 21 xfailed: DEFECT-1, 1b, 2; DEFECT-3 = 3 non-finite-int + 1 JSON Infinity + 3 huge-int + 8 API routes = 15; DEFECT-4; DEFECT-5 x2) | `baf71bd` | `python -m pytest tests/unit/test_quant_composition_independent.py -p no:randomly -rfEsxX` | `outputs	asks\T-035uns61103T155640339Z_d79957_baf71bd8` |
@@ -120,11 +121,14 @@ This file. Every other change needs a new stamp.
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
+| `634e89c` | Opus 5.5 egx-reviewer | REVIEW_1 ACCEPT_WITH_CHANGES (F1-F10) | applied at `baf71bd` |
+| `baf71bd` | Opus 5.5 egx-reviewer | REVIEW_2 (small fixes R2-1..3) | applied at `a7d51e5`; director checks directly, no further cycle |
 
 ## Log (newest first)
+- 2026-11-03 16:12 Claude Code / Sonnet 5.5: review-2 fixes at `a7d51e5`: DEFECT-5 xfails also assert the verdict is not AGREE_SIGN/DISAGREE_SIGN; DEFECT-3 gains n_sessions Infinity (quant-run, quant-preset-save) and the API.md note names n_sessions and limits the NaN remark to integer parameters; new DEFECT-6 strict xfail (declared engine that never registers is not listed unavailable and is called 'not a declared engine module'). Only the new file was re-stamped (existing files and isolation unchanged since baf71bd).
 - 2026-11-03 16:05 Claude Code / Sonnet 5.5: REVIEW_1 amendments applied at `baf71bd` (F1 one-unit xfails, confirmed with r2_repair_sim: variants G and P pass, W1 and W2 fail; F2 subset checks; F3 every OverflowError route; F4 closure oracle handles Import and relative imports; F5 DEFECT-5 zero sign and independent sign oracle; F7 disclosed; F8 deleted-engine mutation; F9 counts corrected; F10 API.md note). Rulings (a), (b), (c) adopted as specification for the repairs.
 - 2026-11-03 15:45 Claude Code / Sonnet 5.5: tests + docs/API.md committed (`634e89c`), three stamps PASS, status REVIEW. Versions are read from the SPEC, so the tests survive the T-036/T-038/T-039 version bumps.
 - 2026-11-03 Claude Code / Sonnet 5.5: task file written and committed as pre-registration; exploratory probes under `outputs\tasks\T-035\` (outside the repo).
 
 ## Next action
-re-review of baf71bd (changed scope only)
+director check of a7d51e5
