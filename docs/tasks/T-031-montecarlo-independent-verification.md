@@ -1,6 +1,6 @@
 # T-031 — Independent paper-pinned verification of the Monte Carlo risk engine (`montecarlo-risk/1`)
 
-Status: REVIEW
+Status: DONE (verification; re-review ACCEPT_WITHIN_STATED_SCOPE by Claude Code / Opus 5.5 at `e6dadf7`; DEFECT-1..3 open → T-038)
 Writer: Claude Code / Sonnet 5.5, since 2026-11-03 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-031   Branch: task/T-031   Base: 9ce59643 (full sha: `git rev-parse 9ce59643`)
 Resources: test-home
@@ -113,12 +113,13 @@ This file. Every other change needs a new stamp.
 ## Observations
 | When | What was observed | By | Artifact |
 | --- | --- | --- | --- |
-| 2026-11-03 | Worst-window/stress conventions (daily rebalanced, log-sum, cash ignored) are not in labels (LOW); no as-of parameter or sample end in the summary (INFO). The t-mean issue is now DEFECT-3. | Claude Code / Sonnet 5.5 | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-031\conformance\CONFORMANCE_RECORDS.md (pinned by passing test `test_observation_student_t_terminal_mean_...`) |
+| 2026-11-03 | Worst-window/stress conventions (daily rebalanced, log-sum, cash ignored) are not in labels (LOW); no as-of parameter or sample end in the summary (INFO). The t-mean issue is now DEFECT-3. | Claude Code / Sonnet 5.5 | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-031\conformance\CONFORMANCE_RECORDS.md (the t-mean case is now covered by the strict xfail `test_defect_3_*`; the earlier `test_observation_*` pin was removed in e6dadf7) |
 
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
 | f8ac45f (head 6834627) | Claude Code / Opus 5.5 | ACCEPT_WITH_CHANGES: F1 rebalance/cost/cash checks had no power; F2 bootstrap non-uniform near gaps; F3 tests locking defects; F4 t-mean; F5 false-alarm accounting; F6 self-oracle and non-mutation. Record: outputs\tasks\T-031\review\REVIEW_1.md | Addressed in e6dadf7 (changed scope only needs re-review): F1 hand wealth-path test + 4 killed mutants; F2 DEFECT-2 strict xfail; F3 two locking tests deleted; F4 DEFECT-3 strict xfail; F5 stated here and in the test header; F6 own correlation construction, 365-day claim removed, DEFECT-1 large-n xfail added. |
+| e6dadf7 (head ff3120f) | Claude Code / Opus 5.5 (`egx-reviewer`, re-review of changed scope; verifier Sonnet 5.5) — `outputs\tasks\T-031\review\REVIEW_2.md`, probes in `review\probe\` | **ACCEPT_WITHIN_STATED_SCOPE.** F1–F6 fixed (the new wealth-path test kills all four review-1 mutants; a correct ES fix flips both DEFECT-1 xfails; DEFECT-2/3 xfails flip on a correct repair). N1 LOW: DEFECT-2/3 xfails accept a disclosure only if it uses the tests' keywords, so a correct disclosure worded otherwise stays xfailing (visible, not silent). N2 INFO: stale Observations pointer. | N2 fixed in this bookkeeping commit. N1 carried into the Monte Carlo repair brief (T-038): its disclosures must use the keywords the strict xfails check. DONE as a verification; repairs → T-038. |
 
 ## Defects reproduced (strict xfails; repair needs a separate task that removes the markers)
 - DEFECT-1 (Low): `var_es` float boundary, `1 - level` rounds down; at ties, also at large n (n=1001, level 0.9). `test_defect_1_*`.
@@ -132,4 +133,4 @@ This file. Every other change needs a new stamp.
 - 2026-11-03 Claude Code / Sonnet 5.5: pre-registration written (sources pinned, specification frozen, bands declared); tests not yet written.
 
 ## Next action
-Re-review of the head commit after this edit (changed scope only; tested identity e6dadf7). Then repair tasks for DEFECT-1, DEFECT-2, DEFECT-3 (each removes its own strict xfail marker; no passing test needs editing).
+None in this task. DEFECT-1, DEFECT-2 and DEFECT-3 are repaired in T-038 (each repair removes its own strict xfail marker; no passing test needs editing).
