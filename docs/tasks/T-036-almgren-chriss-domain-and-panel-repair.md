@@ -59,6 +59,10 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-03 | PASS (19 passed) | clean tree, code commit 9d5bfc4 | `python -m pytest tests/unit/test_quant_study.py -p no:randomly -rfEsxX -q` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-036\runs\20261103T041755821Z_5041b5_9d5bfc46\stamp.json` |
+| 2026-11-03 | PASS (6 passed) | clean tree, code commit 9d5bfc4 | `python -m pytest tests/unit/test_api_quant.py -p no:randomly -rfEsxX -q` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-036\runs\20261103T041742056Z_c2cd38_9d5bfc46\stamp.json` |
+| 2026-11-03 | PASS (37 passed) | clean tree, code commit 9d5bfc4 | `python -m pytest tests/unit/test_quant_execution.py -p no:randomly -rfEsxX -q` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-036\runs\20261103T041730814Z_d55f16_9d5bfc46\stamp.json` |
+| 2026-11-03 | PASS (21 passed) | clean tree, code commit 9d5bfc4 | `python -m pytest tests/unit/test_quant_execution_independent.py -p no:randomly -rfEsxX -q` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-036\runs\20261103T041720079Z_80a556_9d5bfc46\stamp.json` |
 | 2026-11-03 | PASS (22 passed) | clean tree, code commit af8664d | `python -m pytest tests/unit/test_default_suite_isolation.py -p no:randomly -rfEsxX -q` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-036\runs\20261103T000917205Z_980e08_af8664d6\stamp.json` |
 | 2026-11-03 | PASS (19 passed) | clean tree, code commit af8664d | `python -m pytest tests/unit/test_quant_study.py -p no:randomly -rfEsxX -q` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-036\runs\20261103T000825942Z_50e4dd_af8664d6\stamp.json` |
 | 2026-11-03 | PASS (6 passed) | clean tree, code commit af8664d | `python -m pytest tests/unit/test_api_quant.py -p no:randomly -rfEsxX -q` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-036\runs\20261103T000808482Z_8afcc8_af8664d6\stamp.json` |
@@ -73,10 +77,12 @@ This file. Every other change needs a new stamp.
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
+| `af8664d` (head `5eb0fb7`) | Claude Code / Opus 5.5 (`egx-reviewer`) - `outputs\tasks\T-036\review\REVIEW_1.md` | ACCEPT_WITH_CHANGES. (1) LOW mutant computed eta*tau^2. (2) LOW refusal wording at equality. (3) INFO unreachable try/except. (4) INFO docstring/limitations lack the run() refusal. (5) INFO weak hint check. | (1) fixed: `temp * tau`, mutant values asserted (0.26/1.04). (2) fixed: "does not rise ... flat at eta_tilde = 0, falls for < 0; selling everything in slice 1 is a minimum, not unique at lam = 0". (4) fixed: sentence in SPEC.limitations and module docstring. (3), (5) left as is (optional). Fixes in `9d5bfc4`. |
 
 ## Log (newest first)
+- 2026-11-03 Sonnet 5.5: review fixes committed (9d5bfc4); four clean-tree stamps PASS; status REVIEW.
 - 2026-11-03 Sonnet 5.5: repairs committed (af8664d); five clean-tree stamps PASS; status REVIEW. Two existing tests that ran the engine inside the refused domain were rewritten to assert the refusal; the workbench test now passes panel `none`; tau != 1 cases and the eta*tau mutant test added (mutant fails them, passes at tau = 1). No web/ file references the engine.
 - 2026-11-03 Sonnet 5.5: task file written (pre-registration) before any change.
 
 ## Next action
-independent Opus review of af8664d (code commit); merge only after a recorded review.
+director check of 9d5bfc4 (changed lines only).
