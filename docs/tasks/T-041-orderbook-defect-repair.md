@@ -56,12 +56,12 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
-| 2026-11-03 | PASS 22 passed | a2c17cd | `python -m pytest tests/unit/test_default_suite_isolation.py -p no:randomly -rfEsxX` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-041\runs61103T160738052Z_50c397_a2c17cdc\stamp.json` |
-| 2026-11-03 | PASS 19 passed | a2c17cd | `python -m pytest tests/unit/test_quant_study.py -p no:randomly -rfEsxX` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-041\runs61103T160737869Z_5a69ec_a2c17cdc\stamp.json` |
-| 2026-11-03 | PASS 6 passed | a2c17cd | `python -m pytest tests/unit/test_api_quant.py -p no:randomly -rfEsxX` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-041\runs61103T160737725Z_3a5a80_a2c17cdc\stamp.json` |
-| 2026-11-03 | PASS 29 passed | a2c17cd | `python -m pytest tests/unit/test_quant_orderbook.py -p no:randomly -rfEsxX` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-041\runs61103T160737628Z_d360ca_a2c17cdc\stamp.json` |
-| 2026-11-03 | FAIL 54 passed, 1 failed (version pin `lob-sim/1`, see Log) | a2c17cd | `python -m pytest tests/unit/test_quant_orderbook_independent.py -p no:randomly -rfEsxX` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-041\runs61103T160737553Z_1af7c6_a2c17cdc\stamp.json` |
-| 2026-11-03 | PASS 51 passed, 4 xfailed (reproduction at base) | 0a0edb6 | `python -m pytest tests/unit/test_quant_orderbook_independent.py -p no:randomly -rfEsxX` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-041\runs61103T155848869Z_fce5f7_0a0edb6c\stamp.json` |
+| 2026-11-03 | PASS 22 passed | a2c17cd | `python -m pytest tests/unit/test_default_suite_isolation.py -p no:randomly -rfEsxX` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-041\runs\20261103T160738052Z_50c397_a2c17cdc\stamp.json` |
+| 2026-11-03 | PASS 19 passed | a2c17cd | `python -m pytest tests/unit/test_quant_study.py -p no:randomly -rfEsxX` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-041\runs\20261103T160737869Z_5a69ec_a2c17cdc\stamp.json` |
+| 2026-11-03 | PASS 6 passed | a2c17cd | `python -m pytest tests/unit/test_api_quant.py -p no:randomly -rfEsxX` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-041\runs\20261103T160737725Z_3a5a80_a2c17cdc\stamp.json` |
+| 2026-11-03 | PASS 29 passed | a2c17cd | `python -m pytest tests/unit/test_quant_orderbook.py -p no:randomly -rfEsxX` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-041\runs\20261103T160737628Z_d360ca_a2c17cdc\stamp.json` |
+| 2026-11-03 | FAIL 54 passed, 1 failed (version pin `lob-sim/1`, see Log) | a2c17cd | `python -m pytest tests/unit/test_quant_orderbook_independent.py -p no:randomly -rfEsxX` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-041\runs\20261103T160737553Z_1af7c6_a2c17cdc\stamp.json` |
+| 2026-11-03 | PASS 51 passed, 4 xfailed (reproduction at base) | 0a0edb6 | `python -m pytest tests/unit/test_quant_orderbook_independent.py -p no:randomly -rfEsxX` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-041\runs\20261103T155848869Z_fce5f7_0a0edb6c\stamp.json` |
 
 ## Observations
 | When | What was observed | By | Artifact |
