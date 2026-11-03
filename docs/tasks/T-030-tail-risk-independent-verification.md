@@ -46,6 +46,11 @@ S4 **VaR (P020 eq. (10)).** `VaR_p = u + (beta/xi) * ((n/n_u * (1-p))^(-xi) - 1)
 threshold. Own exact oracle: for a Pareto(alpha, xm) loss, `u = xm (n_u/n)^(-1/alpha)`, `xi = 1/alpha`, `beta = xi u` gives
 `VaR_p = xm (1-p)^(-1/alpha)` exactly.
 
+S4b **Boundary convention (director, after review 1).** P020 p.8 states the domain strictly (q > 1 - k/n). At exactly
+p = 1 - n_u/n eq. (10) reduces to u, the empirical quantile at that level, and the engine reports u there: a declared AQR
+convention, not the paper's. Only p strictly below 1 - n_u/n is "not estimable" (DEFECT-1); compare with exact arithmetic or a stated
+tolerance (p n >= n - n_u) so float error cannot flip the boundary.
+
 S5 **ES.** From P020 eq. (14) `E[W | W > w] = (w+beta)/(1-xi)` (`xi < 1`) and `Z - z_p | Z > z_p` GPD with scale
 `beta + xi (z_p - u)`: `ES_p = z_p + (beta + xi (z_p-u))/(1-xi) = VaR_p/(1-xi) + (beta - xi u)/(1-xi)` (my derivation; the
 paper's own numbered ES formula is unreadable in the local copy). Own numerical oracle: `ES_p = (1/(1-p)) int_p^1 VaR_s ds`
@@ -85,6 +90,10 @@ binomial cases are checked by their exact moments). Seeds are fixed, so the suit
   is at most `0.05 + 4 sqrt(0.05*0.95/R_eff)`; and rate of `p < 0.5` within `0.5 +/- 4 sqrt(0.25/R_eff)`. If the study is not run or any
   criterion fails the status is NOT ESTABLISHED / DEFECT as the case may be.
 
+Disclosure on H2 (review 1 item 4): the first test file loosened H2 (2e-3, a 1e-3 log-likelihood slack, an unregistered x1.5 on the beta
+band). Amended to the registered limits: 1e-3 relative on xi and beta with an absolute floor of 1e-4 on xi (one case has xi = 0, where
+a relative limit is meaningless; this floor is the only deviation) and 1e-6 on the log-likelihood; the x1.5 is removed.
+
 ## Scope
 
 Editable: `tests/unit/test_quant_tails_independent.py` (new); this file.
@@ -114,14 +123,22 @@ All checks use: `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -
 
 ## Owner decisions
 
+- 2026-11-03 "Local integration of accepted engine work is authorised by this assignment, subject to existing
+  repository gates. Pushing is not authorised." — owner assignment (chat), Phase 2.
 - 2026-11-03 "Historical EGX data acquisition is deferred … Verify mathematics and software using suitable synthetic
-  data, independent examples and permitted reference datasets." — owner assignment (chat), quoted in T-028.
+  data, independent examples and permitted reference datasets." — owner assignment (chat).
 - 2026-11-01 "Missing historical EGX data must not block software or mathematical verification. Keep real-market and
-  investment validation explicitly pending." — owner brief §2 (quoted in T-025, T-028).
+  investment validation explicitly pending." — owner brief §2 (quoted in T-025).
 - 2026-10-28 "yes do that" — approving paper-based independent verification of existing engines (vault
-  `Paper-Based Method Verification`), quoted in T-028.
-- Open, not decided here: whether to fetch the link-only P019 (Hill 1975); until fetched, Hill paper conformance is UNRESOLVED
-  (T-028, "Open, not decided here").
+  `Paper-Based Method Verification`).
+
+Open, not decided here (each remains disclosed in code and records): B-1 HAC calibration, B-2 headline selection,
+B-3 embargo default, D-c pairs ticker-order symmetry (T-015), G-1 AI-analysis claim, the T-025 review-independence
+judgement, and whether to fetch the three link-only primary sources (P019 Hill 1975, P024 Almgren–Chriss 2000, P025
+Cont–Stoikov–Talreja 2010). Until fetched, paper conformance for those sub-methods is UNRESOLVED and verification
+uses independent analytic oracles.
+
+(Quoted verbatim from `git show task/T-028:docs/tasks/T-028-engine-completion-scope.md`.)
 
 ## Bookkeeping-only paths
 
@@ -131,6 +148,11 @@ This file. The test file is a code change and needs its own stamp.
 
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-03 04:17 | FAIL (expected at base; only offender `unit/test_quant_factors_independent.py` line 62, E-10; main has the repair 44d3514, branch not rebased) | `1a00863` clean; 21 passed, 1 failed | `python -m pytest tests/unit/test_default_suite_isolation.py -p no:randomly -rfEsxX -q` | `outputs\tasks\T-030\runs\20261103T041750230Z_a58f43_1a008630\stamp.json` |
+| 2026-11-03 04:16 | PASS | `1a00863` clean; 23 passed | `python -m pytest tests/unit/test_quant_tails.py -p no:randomly -rfEsxX -q` | `outputs\tasks\T-030\runs\20261103T041643954Z_9bbce1_1a008630\stamp.json` |
+| 2026-11-03 04:16 | PASS | `1a00863` clean; 41 passed, 7 xfailed (DEFECT-1, DEFECT-3, DEFECT-2 x5) | `python -m pytest tests/unit/test_quant_tails_independent.py -p no:randomly -rfEsxX -q` | `outputs\tasks\T-030\runs\20261103T041627345Z_9d739d_1a008630\stamp.json` |
+| 2026-11-03 04:18 | FAIL (planted, meaningfulness): k-th Hill anchor patched into src in isolated clone `outputs\tasks\T-030\mutation_m1\repo`, new test file; 7 failed | `1a00863` test blob + one changed src path | `python -m pytest tests/unit/test_quant_tails_independent.py -p no:randomly -rfEsxX -q` | `outputs\tasks\T-030\runs\20261103T041813762Z_a7982c_3d26603b\stamp.json` |
+| (earlier rows, tested `014d9ea`, are superseded; see git history of this file) | | | | |
 | 2026-11-03 01:46 | FAIL (expected at base; only offender `unit/test_quant_factors_independent.py` line 62, E-10) | `014d9ea` clean; 21 passed, 1 failed | `python -m pytest tests/unit/test_default_suite_isolation.py -p no:randomly -rfEsxX -q` | `outputs\tasks\T-030\runs\20261102T234620626Z_9de7ec_014d9eaa\stamp.json` |
 | 2026-11-03 01:44 | PASS | `014d9ea` clean; 23 passed | `python -m pytest tests/unit/test_quant_tails.py -p no:randomly -rfEsxX -q` | `outputs\tasks\T-030\runs\20261102T234450250Z_5c5224_014d9eaa\stamp.json` |
 | 2026-11-03 01:42 | PASS | `014d9ea` clean; 41 passed, 4 xfailed | `python -m pytest tests/unit/test_quant_tails_independent.py -p no:randomly -rfEsxX -q` | `outputs\tasks\T-030\runs\20261102T234217293Z_9898b3_014d9eaa\stamp.json` |
@@ -142,7 +164,7 @@ Stamp `20261102T234245503Z_7ba462_014d9eaa` is void (INVALID_STATE_CHANGED: the 
 
 | When | What was observed | By | Artifact |
 | --- | --- | --- | --- |
-| 2026-11-03 | H3 calibration, exact Pareto(3) and GPD(0.3), R=200 each, n=500, gof_n_mc=99: not anti-conservative (rate p<0.05 = 0.022 vs limit 0.115; p<0.5 within band); conservative at 5%; 19/200 withheld by the screen | Claude Code / Sonnet 5.5 | `outputs\tasks\T-030\study_h3_pareto3.json`, `study_h3_gpd03.json`, `study_h3.py` |
+| 2026-11-03 | H3 calibration, ONE study: exact Pareto(3), R=200, n=500, gof_n_mc=99, 181 usable (19 withheld by the screen). Pre-registered criteria met: rate(p<0.05)=4/181=0.022 vs limit 0.115; rate(p<0.5)=0.414 within band. With 99 draws p<0.05 means p<=0.04 (nominal rate 0.04); 4/181 has P=0.147 under 0.04, so it is consistent with nominal, NOT shown conservative. The GPD(0.3) run shares the seeds and is a duplicate of the same draws (same 19 withheld), not an independent study. Calibration beyond this null is NOT ESTABLISHED. | Claude Code / Sonnet 5.5 | `outputs\tasks\T-030\study_h3_pareto3.json`, `study_h3_gpd03.json`, `study_h3.py` |
 
 ## Review
 
@@ -151,10 +173,12 @@ Stamp `20261102T234245503Z_7ba462_014d9eaa` is void (INVALID_STATE_CHANGED: the 
 
 ## Log (newest first)
 
+- 2026-11-03 04:20 Claude Code / Sonnet 5.5: review 1 (ACCEPT_WITH_CHANGES) applied, tests and docs only. Boundary convention recorded (p = bound reports u); DEFECT-1 xfail rewritten to strictly-below levels via run(threshold_quantile=0.99), asserting pd.isna / None plus a reason naming 0.99 and the valid level still returned; DEFECT-2 widened (hill_path, exceedance_dependence); DEFECT-3 (MEDIUM, presentation: SPEC.limitations silent on unconditional EVT and volatility blindness) added; the vacuous garch assertion and the passing test that pinned the defective output were deleted; H2 tightened to the registered limits; literals written as closed forms; the NaN panel now has gaps and the drop path is tested; H3 conclusion corrected. Tested commit `1a00863`.
+
 - 2026-11-03 01:50 Claude Code / Sonnet 5.5: verification complete, status REVIEW. DEFECT-1 (VaR printed for levels <= 1 - n_u/n; director: expected behaviour is no number plus an explicit reason, valid levels still returned; repair in T-036) and DEFECT-2 (Low, non-finite input to hill_estimate/gpd_fit) kept as strict xfails; src untouched. Base: isolation test fails only on the factors file (E-10, repaired in main 44d3514; branch not rebased). Hill (1975) UNRESOLVED; P020 ES equation unreadable in the library copy. Conformance record: outputs\tasks\T-030\conformance\CONFORMANCE_RECORDS.md.
 
 - 2026-11-03 12:00 Claude Code / Sonnet 5.5: pre-registration written (spec S1-S10, simulation criteria H1-H3) before comparing any engine output.
 
 ## Next action
 
-Independent review of the tested commit `014d9ea` (tests) plus this bookkeeping commit; then the director opens T-036 for DEFECT-1/DEFECT-2.
+re-review of `1a00863` (changed scope only); then the director opens T-036 for DEFECT-1, DEFECT-2 and DEFECT-3.
