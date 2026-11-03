@@ -306,13 +306,13 @@ def test_s3_gpd_fit_equals_my_profile_likelihood_mle_and_recovers_the_truth_H2(x
     fit = T.gpd_fit(x, u)
     assert fit["n_exceedances"] == m
     xi_o, beta_o = own_gpd_mle(y)
-    assert fit["xi_gpd"] == pytest.approx(xi_o, abs=2e-3)
-    assert fit["beta_gpd"] == pytest.approx(beta_o, rel=2e-3)
-    # the engine's optimum is a maximum: no worse than mine by more than a numerical hair
-    assert own_gpd_ll(y, fit["xi_gpd"], fit["beta_gpd"]) >= own_gpd_ll(y, xi_o, beta_o) - 1e-3
+    # pre-registered H2 limits: 1e-3 relative (an absolute 1e-4 floor on xi, which is ~0 in one case), log-likelihood 1e-6
+    assert fit["xi_gpd"] == pytest.approx(xi_o, rel=1e-3, abs=1e-4)
+    assert fit["beta_gpd"] == pytest.approx(beta_o, rel=1e-3)
+    assert own_gpd_ll(y, fit["xi_gpd"], fit["beta_gpd"]) >= own_gpd_ll(y, xi_o, beta_o) - 1e-6
     # H2 recovery: asymptotic sd(xi_hat) = (1+xi)/sqrt(m), sd(beta_hat) = beta sqrt(2(1+xi)/m) (Smith 1987 regular case xi > -1/2)
     assert abs(fit["xi_gpd"] - xi) < 4 * (1 + xi) / math.sqrt(m)
-    assert abs(fit["beta_gpd"] - beta) < 4 * beta * math.sqrt(2 * (1 + xi) / m) * 1.5
+    assert abs(fit["beta_gpd"] - beta) < 4 * beta * math.sqrt(2 * (1 + xi) / m)
     assert fit["threshold"] == u
 
 
@@ -328,7 +328,7 @@ def test_s3_exceedances_use_a_strict_inequality_and_count_n_u_exactly():
 def check_var_closed_form(var_fn):
     """P020 (10) by hand and the exact Pareto identity VaR_p = xm (1-p)^(-1/alpha)."""
     assert var_fn(0.5, 1.0, 2.0, 1000, 50, 0.99) == pytest.approx(2.0 * math.sqrt(5.0), abs=1e-12)    # tail 0.2: 2+2(sqrt5-1)
-    assert var_fn(0.25, 1.0, 2.0, 100, 10, 0.95) == pytest.approx(2.756828460010883, abs=1e-12)
+    assert var_fn(0.25, 1.0, 2.0, 100, 10, 0.95) == pytest.approx(2.0 + 4.0 * (0.5 ** -0.25 - 1.0), abs=1e-12)   # tail 0.5
     assert var_fn(0.0, 1.0, 2.0, 100, 10, 0.95) == pytest.approx(2.0 - math.log(0.5), abs=1e-12)    # exponential limit
     for alpha, xm in ((2.0, 1.0), (3.0, 0.5), (5.0, 2.0)):
         n, nu = 5000, 250
@@ -367,28 +367,38 @@ def test_s4_var_is_monotone_in_the_level_and_refuses_bad_arguments():
         T.var_gpd(0.3, 0.0, 2.0, 1000, 50, 0.99)                 # beta must be positive
 
 
+def test_s4_the_level_exactly_at_the_bound_reports_the_threshold_as_a_declared_convention():
+    """Director convention: at p = 1 - n_u/n eq. (10) reduces to u (the empirical quantile at that level); P020 p.8 states the
+    domain strictly (q > 1 - k/n), so the equality case is an AQR convention, not the paper. Only p strictly below is outside."""
+    for xi in (-0.2, 0.0, 0.4):
+        assert T.var_gpd(xi, 1.3, 2.0, 1000, 50, 0.95) == pytest.approx(2.0, abs=1e-9)
+
+
+def _bound_panel_run(seed=71):
+    """n = 1000 sessions, threshold_quantile 0.99 -> k = 10 exceedances, so the valid-level bound 1 - n_u/n is 0.99 and the
+    default headline level 0.95 lies strictly below it (a supported workbench setting)."""
+    r = 0.01 * np.random.default_rng(seed).standard_t(4, 1000) / math.sqrt(2.0)
+    return T.run(tail_panel(r), _p(threshold_quantile=0.99, gof_n_mc=0, n_boot=50), 5, CostAssumptions())
+
+
 @pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="T-030 DEFECT-1: P020 eq. (10) is valid only for p > 1 - n_u/n. For a requested level at or below that "
-                          "bound the engine must print no VaR/ES number and give an explicit reason naming the bound, while still "
-                          "returning the valid levels. var_es_table instead extrapolates the fitted GPD below its own threshold "
-                          "(VaR below u, even negative) with an empty note")
-def test_defect_1_a_level_at_or_below_the_threshold_exceedance_probability_is_not_estimable():
-    n, nu = 1000, 50                                             # bound 1 - nu/n = 0.95
-    table = T.var_es_table(0.3, 1.0, 2.0, n, nu, [0.5, 0.9, 0.95, 0.99])
-    rows = {round(r.level, 6): r for r in table.itertuples()}
-    for level in (0.5, 0.9, 0.95):                               # outside (at the boundary: tail probability 1, i.e. u itself)
-        row = rows[level]
-        assert row.var is None and row.es is None, f"level {level}: printed VaR {row.var!r} / ES {row.es!r}"
-        assert row.note and "0.95" in row.note, f"level {level}: no explicit reason naming the bound ({row.note!r})"
-    assert rows[0.99].var is not None and rows[0.99].var > 2.0     # the valid level is still returned
-
-
-def test_defect_1_evidence_the_extrapolated_var_is_below_its_own_threshold_and_can_be_negative():
-    """Pins the CURRENT behaviour the xfail above rejects, with its magnitude (kept so a later repair must change it)."""
-    t = T.var_es_table(0.3, 1.0, 2.0, 1000, 50, [0.5])
-    assert t.loc[0, "var"] < 2.0 and t.loc[0, "note"] == ""     # below the threshold 2.0, no note
-    neg = T.var_es_table(-0.3, 1.0, 2.0, 1000, 50, [0.5])
-    assert neg.loc[0, "var"] == pytest.approx(-1.3175410498962652, abs=1e-12)   # a negative 'loss'; ES then refused
+                   reason="T-030 DEFECT-1: P020 eq. (10) is valid only for p >= 1 - n_u/n (strict beyond the threshold; the "
+                          "equality case is the declared convention VaR = u). For p strictly below it the engine must print no "
+                          "VaR/ES number and give an explicit reason naming the bound, while still returning the valid levels. "
+                          "It extrapolates the fitted GPD below its own threshold with an empty note")
+def test_defect_1_a_level_strictly_below_the_threshold_exceedance_probability_is_not_estimable():
+    res = _bound_panel_run()
+    s = res.summary
+    assert s["k_used"] == 10 and s["n_obs"] == 1000               # precondition: the bound is 0.99
+    table = res.artifacts["var_es"].set_index("level")
+    row = table.loc[0.95]
+    assert pd.isna(row["var"]) and pd.isna(row["es"]), f"level 0.95 printed VaR {row['var']!r} / ES {row['es']!r}"
+    assert row["note"] and "0.99" in row["note"], f"no explicit reason naming the bound ({row['note']!r})"
+    assert s["var_95"] is None or pd.isna(s["var_95"])            # the headline field must not carry a number either
+    assert s["var_99"] is not None and s["var_99"] > s["threshold"] - 1e-12   # the valid level (== bound) is still returned
+    # the same at table level, with a deliberately extreme invalid level
+    t = T.var_es_table(-0.3, 1.0, 2.0, 1000, 50, [0.5, 0.99]).set_index("level")
+    assert pd.isna(t.loc[0.5, "var"]) and t.loc[0.5, "note"] and t.loc[0.99, "var"] > 2.0
 
 
 # ================================================================================ S5 Expected Shortfall
@@ -397,7 +407,7 @@ def check_es_closed_form(es_fn, var_fn):
     assert es_fn(v, 0.5, 1.0, 2.0) == pytest.approx(4.0 * math.sqrt(5.0), abs=1e-12)    # beta = xi u: ES = VaR/(1-xi)
     v2 = var_fn(0.25, 1.0, 2.0, 100, 10, 0.95)
     assert es_fn(v2, 0.25, 1.0, 2.0) == pytest.approx(v2 / 0.75 + 0.5 / 0.75, abs=1e-12)
-    assert es_fn(v2, 0.25, 1.0, 2.0) == pytest.approx(4.342437946681177, abs=1e-12)
+    assert es_fn(v2, 0.25, 1.0, 2.0) == pytest.approx((2.0 + 4.0 * (0.5 ** -0.25 - 1.0) + 0.5) / 0.75, abs=1e-12)
     for alpha in (1.5, 2.0, 4.0):                                # Pareto: ES_p = alpha/(alpha-1) VaR_p
         n, nu, xm = 4000, 200, 1.0
         u, xi = xm * (nu / n) ** (-1.0 / alpha), 1.0 / alpha
@@ -484,7 +494,14 @@ def test_s6_the_engine_is_unconditional_evt_not_the_mcneil_frey_garch_method():
     b = T.run(tail_panel(r[rng.permutation(1200)]), _p(gof_n_mc=0, n_boot=50), 1, CostAssumptions()).summary
     for key in ("threshold", "k_used", "xi_hill", "xi_gpd", "beta_gpd", "var_95", "var_99", "es_95", "es_99"):
         assert a[key] == pytest.approx(b[key], rel=1e-9), key
-    assert not any("garch" in str(a[key]).lower() for key in ("convention", "series_label"))
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="T-030 DEFECT-3 (MEDIUM, presentation): SPEC.limitations never says the engine is unconditional EVT (no "
+                          "GARCH filter, P020 p.9) or that its VaR/ES do not respond to current volatility")
+def test_defect_3_the_limitations_disclose_unconditional_evt_and_volatility_blindness():
+    text = " ".join(T.SPEC.limitations).lower()
+    assert "unconditional" in text and "current volatility" in text
 
 
 # ================================================================================ S7 KS statistic
@@ -591,8 +608,14 @@ def test_s10_the_engine_refuses_through_the_registry_and_the_panel_needs_a_seed(
         T.run(panel, _p(min_obs=5000), 0, CostAssumptions())
     with pytest.raises(MethodRefused, match="var_levels"):
         T.run(panel, {**_p(), "var_levels": []}, 0, CostAssumptions())
-    nanpanel = tail_panel(0.01 * np.random.default_rng(1).standard_normal(300))
-    assert T.portfolio_returns(nanpanel)[1] == 0
+    gap = tail_panel(0.01 * np.random.default_rng(2).standard_normal(700))
+    close = gap.close.copy()
+    close.iloc[[50, 120], 0] = np.nan                         # two missing closes: returns at t and t+1 are NaN, so 4 rows
+    gapped = ResearchPanel(origin="SYNTHETIC", close=close, withheld=gap.withheld)
+    port, dropped = T.portfolio_returns(gapped)
+    assert dropped == 4 and len(port) == 700 - 4 and port.notna().all()
+    res = T.run(gapped, _p(gof_n_mc=0, n_boot=50), 1, CostAssumptions())
+    assert res.summary["rows_dropped_gap_or_mask"] == 4 and res.summary["n_obs"] == 696
 
 
 def test_s10_the_engine_is_reachable_through_the_workbench_and_its_labels_are_honest(tmp_path):
@@ -686,3 +709,29 @@ def test_defect_2_hill_estimate_must_refuse_a_non_finite_loss(bad):
                           "reporting n_observations that include the NaN")
 def test_defect_2_gpd_fit_must_refuse_a_nan_loss():
     assert _refuses(lambda: T.gpd_fit(_with(None, 0, np.nan), 80.0)), "a NaN loss was silently dropped"
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="T-030 DEFECT-2: hill_path keeps a NaN Hill index, a finite bootstrap interval and an empty note for a "
+                          "series containing NaN")
+def test_defect_2_hill_path_must_refuse_or_explain_a_nan_loss():
+    x = _with(None, 0, np.nan)
+    try:
+        df = T.hill_path(x, [10], block_len=5.0, n_boot=50, level=0.9, seed=1)
+    except ValueError:
+        return
+    row = df.iloc[0]
+    assert (row["xi"] is None or pd.isna(row["xi"])) and row["note"], \
+        f"xi={row['xi']!r} ci=({row['ci_low']!r},{row['ci_high']!r}) note={row['note']!r}"
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="T-030 DEFECT-2: exceedance_dependence reports status SCREENED for a series containing NaN")
+def test_defect_2_exceedance_dependence_must_refuse_or_not_screen_a_nan_loss():
+    x = np.abs(np.random.default_rng(3).standard_normal(400))
+    x[5] = np.nan
+    try:
+        rec = T.exceedance_dependence(x, 1.5)
+    except ValueError:
+        return
+    assert rec["status"] != "SCREENED" and rec["note"], f"status {rec['status']!r}"
