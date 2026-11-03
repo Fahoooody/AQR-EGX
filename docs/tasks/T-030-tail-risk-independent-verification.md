@@ -1,6 +1,6 @@
 # T-030 — Independent paper-pinned verification of the Hill / EVT tail-risk engine (P020, P019 link-only)
 
-Status: DONE (verification; re-review ACCEPT_WITHIN_STATED_SCOPE by Claude Code / Opus 5.5 at `1a00863`; DEFECT-1..3 open → T-037)
+Status: DONE (verification; re-review ACCEPT_WITHIN_STATED_SCOPE by Claude Code / Opus 5.5 at `1a00863`; DEFECT-1..3 open → T-040)
 Writer: Claude Code / Sonnet 5.5, since 2026-11-03 12:00 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-030   Branch: task/T-030   Base: 9ce59643e1c34643dd85293cebb05f106b537b07
 Resources: test-home
@@ -171,11 +171,11 @@ Stamp `20261102T234245503Z_7ba462_014d9eaa` is void (INVALID_STATE_CHANGED: the 
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
 | `014d9ea` (head `6a4e064`) | Claude Code / Opus 5.5 (`egx-reviewer`, read only; verifier Sonnet 5.5) — `outputs\tasks\T-030\review\REVIEW_1.md` | ACCEPT_WITH_CHANGES: (1) HIGH DEFECT-1 confirmed (a default-like run prints var_95 below the threshold); (2) the xfail could not pass after a correct repair (NaN cell); (3) boundary rule vs S6 needs a decision; (4) H2 tolerances looser than registered; (5) H3 overclaimed (99-draw discreteness, duplicate study); (6) unconditional EVT undisclosed; (7) DEFECT-2 wider; (8) engine literals; (9) NaN panel had no NaN | Director ruled (3): at exactly p = 1 − n_u/n report u (declared convention), strictly below "not estimable". All nine applied in `1a00863`. |
-| `1a00863` (head `9da136b`) | Claude Code / Opus 5.5 (`egx-reviewer`, re-review of changed scope) — `outputs\tasks\T-030\review\REVIEW_2.md`, `probe_repair2.py`; stamps `runs\20261103T043416811Z_88f79b` (7 xfails pass under simulated repairs) and `runs\20261103T042244003Z_bffb44` (same 7 fail without) | **ACCEPT_WITHIN_STATED_SCOPE.** Every strict xfail passes under a correct repair and fails without one; equality test and S6 pass under the repair; note (1000/50)·(1 − 0.95) = 1.0000000000000009, so the repair needs a tolerance at the bound. Leftovers: INFO `CONFORMANCE_RECORDS.md:70` "nulls"; LOW DEFECT-3 xfail pins the words "unconditional"/"current volatility"; INFO `tails.py:669,700` fills `es_refused_reason` from the first table note, so a DEFECT-1 reason would appear under the ES-refusal label. | DONE as a verification; integrated by the director. The two LOW/INFO repair notes are carried into the tails repair task **T-037**. |
+| `1a00863` (head `9da136b`) | Claude Code / Opus 5.5 (`egx-reviewer`, re-review of changed scope) — `outputs\tasks\T-030\review\REVIEW_2.md`, `probe_repair2.py`; stamps `runs\20261103T043416811Z_88f79b` (7 xfails pass under simulated repairs) and `runs\20261103T042244003Z_bffb44` (same 7 fail without) | **ACCEPT_WITHIN_STATED_SCOPE.** Every strict xfail passes under a correct repair and fails without one; equality test and S6 pass under the repair; note (1000/50)·(1 − 0.95) = 1.0000000000000009, so the repair needs a tolerance at the bound. Leftovers: INFO `CONFORMANCE_RECORDS.md:70` "nulls"; LOW DEFECT-3 xfail pins the words "unconditional"/"current volatility"; INFO `tails.py:669,700` fills `es_refused_reason` from the first table note, so a DEFECT-1 reason would appear under the ES-refusal label. | DONE as a verification; integrated by the director. The two LOW/INFO repair notes are carried into the tails repair task **T-040**. |
 
 ## Log (newest first)
 
-- 2026-11-03 06:45 Cairo Claude Code / Opus 5.5 (T-028 director): both reviews recorded; DONE; repair task renamed T-037 (T-036 became the Almgren–Chriss repair).
+- 2026-11-03 06:45 Cairo Claude Code / Opus 5.5 (T-028 director): both reviews recorded; DONE; repair task is T-040 (T-036 is the Almgren–Chriss repair; T-037 belongs to another worker's news task).
 
 - 2026-11-03 04:20 Claude Code / Sonnet 5.5: review 1 (ACCEPT_WITH_CHANGES) applied, tests and docs only. Boundary convention recorded (p = bound reports u); DEFECT-1 xfail rewritten to strictly-below levels via run(threshold_quantile=0.99), asserting pd.isna / None plus a reason naming 0.99 and the valid level still returned; DEFECT-2 widened (hill_path, exceedance_dependence); DEFECT-3 (MEDIUM, presentation: SPEC.limitations silent on unconditional EVT and volatility blindness) added; the vacuous garch assertion and the passing test that pinned the defective output were deleted; H2 tightened to the registered limits; literals written as closed forms; the NaN panel now has gaps and the drop path is tested; H3 conclusion corrected. Tested commit `1a00863`.
 
@@ -185,4 +185,4 @@ Stamp `20261102T234245503Z_7ba462_014d9eaa` is void (INVALID_STATE_CHANGED: the 
 
 ## Next action
 
-None in this task. DEFECT-1, DEFECT-2 and DEFECT-3 are repaired in T-037 (the tails repair; T-036 is the Almgren–Chriss repair).
+None in this task. DEFECT-1, DEFECT-2 and DEFECT-3 are repaired in T-040 (the tails repair).
