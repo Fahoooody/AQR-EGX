@@ -129,6 +129,50 @@ def test_a_revision_without_a_reason_is_kept_as_an_attempt_and_version_one_survi
     assert len(_attempts(s)) == 2                                        # the refused promotion is still evidence
 
 
+def test_a_revision_granted_under_a_new_name_replaces_the_governing_grant(home):
+    """A restatement's grant has to reach the permission rows, because the newest row decides retrieval.
+
+    ``library.add_document`` writes a permission only while a document has none, so the second grant a
+    caller states used to vanish: the revised document stayed governed by whoever allowed the *first*
+    version, and ``library.eligible`` reads its uses off the newest row. Narrowing the grant to
+    ``search`` at v2 therefore had to change what an assistant-context question is allowed to see.
+    """
+    st, s = home
+    _capture(st, s, PAGE_A, granted_by="Alice, issuer IR officer, 2026-11-03",
+             promote_uses=("search", "assistant_context"))
+    v2 = _capture(st, s, PAGE_B, at=T0 + timedelta(hours=1), revision_reason="the source republished the page",
+                  granted_by="Bob, new compliance lead, 2026-12-13", promote_uses=("search",))
+    assert v2.version.version == 2
+    perms = L.permissions(s, "egx-bulletin-1")
+    assert [p.granted_by for p in perms] == ["Alice, issuer IR officer, 2026-11-03",
+                                             "Bob, new compliance lead, 2026-12-13"]
+    assert perms[-1].supersedes == perms[0].permission_id
+    assert "revision grant recorded" in v2.attempt.notes and "Alice" in v2.attempt.notes
+    cut = T0 + timedelta(hours=2)
+    search, why_search = L.eligible(s, st, L.Scope(as_of=cut, use="search"))
+    assistant, why_assistant = L.eligible(s, st, L.Scope(as_of=cut, use="assistant_context"))
+    assert [v.doc_key for v in search] == ["egx-bulletin-1"]
+    assert assistant == [] and why_assistant["NO_PERMISSION"] == 1, why_assistant
+
+
+def test_a_revision_under_the_same_grant_records_no_duplicate_permission(home):
+    """The correction must not turn every restatement into a new permission row: same grant, same rows.
+
+    Without this, a page refetched and revised weekly under one standing grant accumulates a permission
+    history that reads like a grant was renegotiated each time.
+    """
+    st, s = home
+    _capture(st, s, PAGE_A, granted_by="Fatma, financial-sector analyst, 2026-11-03")
+    v2 = _capture(st, s, PAGE_B, at=T0 + timedelta(hours=1), revision_reason="the source republished the page",
+                  granted_by="Fatma, financial-sector analyst, 2026-11-03")
+    assert v2.version.version == 2
+    assert len(L.permissions(s, "egx-bulletin-1")) == 1
+    assert "revision grant" not in (v2.attempt.notes or "")
+    v3 = _capture(st, s, PAGE_A, at=T0 + timedelta(hours=2), revision_reason="the source reverted the page",
+                  granted_by="Fatma, financial-sector analyst, 2026-11-03")
+    assert v3.version.version == 3 and len(L.permissions(s, "egx-bulletin-1")) == 1
+
+
 # --------------------------------------------------------------------- what may never be promoted
 def test_a_challenge_page_that_arrives_as_http_200_is_recorded_but_never_becomes_evidence(home):
     st, s = home

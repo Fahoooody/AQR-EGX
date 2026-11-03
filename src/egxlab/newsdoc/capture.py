@@ -227,6 +227,12 @@ def capture(store: Store, settings: Settings, *, source_id: str, url: str, body:
                                        uses=list(promote_uses), reason=revision_reason, now=responded_at)
             version = res.version
             fields["doc_key"] = doc_key
+            if version is not None and version.version > 1:
+                gnote = record_revision_grant(store, doc_key=doc_key, granted_by=granted_by,
+                                              retention_basis=retention_basis, promote_uses=promote_uses,
+                                              now=responded_at)
+                if gnote:
+                    fields["notes"] = "; ".join(x for x in (fields["notes"], gnote) if x)
         except library.LibraryError as err:
             # The bytes and the observation are already held; the document simply is not registered.
             # Dropping the attempt here would be the silent loss this module exists to prevent.
@@ -239,6 +245,37 @@ def capture(store: Store, settings: Settings, *, source_id: str, url: str, body:
     attempt = FetchAttempt(**fields)
     record_attempt(store, attempt)
     return CaptureResult(attempt=attempt, outcome=outcome, observation=obs, version=version)
+
+
+def record_revision_grant(store: Store, *, doc_key: str, granted_by: str, retention_basis: str,
+                          promote_uses: tuple[str, ...], now: datetime | None) -> str | None:
+    """Record the grant a *revision* was delivered under, and return what the attempt row should say.
+
+    ``library.add_document`` writes a permission only while a document has none (library.py:529), so the
+    name a v2 restatement is granted under is otherwise dropped without a trace. That is not cosmetic:
+    retrieval takes the uses from the *newest* permission row (library.py:586), so an unrecorded v2 grant
+    leaves the v1 holder governing every later use of the revised document. ``library.py`` is governed code
+    this task may not change, so the correction happens on this side of the call.
+
+    Returns ``None`` when the stated grant already matches the newest row, so a document restated several
+    times under one grant accumulates no duplicate rows.
+    """
+    hist = library.permissions(store, doc_key)
+    last = hist[-1] if hist else None
+    wanted = sorted(u for u in promote_uses if u in library.USES)
+    if last is not None and (last.granted_by, last.basis, sorted(last.uses)) == (
+            granted_by.strip(), retention_basis.strip(), wanted):
+        return None
+    try:
+        perm = library.set_permission(store, doc_key, uses=list(promote_uses), granted_by=granted_by,
+                                      basis=retention_basis, now=now)
+    except library.LibraryError as err:
+        # The version is already stored; saying so on the attempt beats losing the attempt to the raise.
+        return (f"revision grant NOT recorded ({type(err).__name__}: {err}); "
+                f"the grant on row seq {last.seq if last else '-'} still governs retrieval")
+    return (f"revision grant recorded (permission seq {perm.seq}); it now governs retrieval uses, "
+            f"replacing {last.granted_by!r}" if last is not None
+            else f"revision grant recorded (permission seq {perm.seq})")
 
 
 def parse_publication_claim(store: Store, *, source_id: str, raw_value: str, observed_at: datetime,
