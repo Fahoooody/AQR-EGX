@@ -25,13 +25,20 @@ Claim -> test map
   G5 no future closes                                 test_no_future_closes_*
   G6 driver stream replayed through the reference     test_driver_stream_*
   R  registry, labels, units, limitations             test_registry_*, test_summary_*
-  Defect DEFECT-1 (generator cancels an order that expires at the same event -> REFUSED)  strict xfail.
+  Causality control that passes: test_causality_availability_* (blanking later closes of the reference security).
+  Defects (strict xfail, asserting the correct behaviour): DEFECT-1 generator cancels an order that expires at the same
+  event (REFUSED); DEFECT-2 reference security chosen with look-ahead (causality, MEDIUM); DEFECT-3 a refused cancel of a
+  non-resting order still moves the clock and expires orders (LOW); DEFECT-4 summary lot/share quantities carry no unit
+  (LOW, presentation).  Wording finding without a test: the docstring says limit offsets are 'behind the touch' and that a
+  'through' order 'crosses'; the code measures offsets from the LAST TRADED PRICE and 15.3 % of limit orders trade on
+  arrival (review probe P5), so 'crosses' is inaccurate (wording fix in the repair).
 
 Declared simulation criteria (all tests use fixed seeds, so the verdict is deterministic; the false-alarm rate is the
 probability that a correct engine would breach the band for an unlucky seed):
   G2 mean per session within 4.5 standard errors (two-sided 6.8e-6), variance/mean within 4.5 sd of the chi-square
      dispersion index; Poisson pmf chi-square at alpha 1e-4.  G3 chi-square at alpha 1e-4, proportions within 4.5 sd.
-  About 25 such checks -> family false-alarm rate below 5e-4.
+  Budget: 4 tests at 1e-4 (two pmf chi-squares, offsets chi-square, Mann-Whitney) + 11 at 6.8e-6 (8 arrival checks, offset
+  mean, through share, side share) -> family-wise false-alarm rate about 4.8e-4. Offsets chi-square bins are 0..6 and 7+.
 """
 from __future__ import annotations
 
@@ -149,15 +156,26 @@ class RefBook:
             o["status"] = "RESTING"
         return (o["status"], lots - o["rem"], o["rem"], len(prices_seen), tuple(self.fills[n_fill0:]))
 
+    def would_refuse_nonresting(self, order_id: str, time: int) -> bool:
+        """True when a cancel at ``time`` would be refused only because the order is not live then (filled, cancelled,
+        expired, or reaching its expiry at ``time``). Written from the docstring rule, not from the engine: the previous
+        version of this class MIRRORED the engine and moved the clock before refusing (see DEFECT-3)."""
+        o = self._find(order_id)
+        if o is None or time < o["time"] or (self.last is not None and time < self.last):
+            return False
+        return o["status"] != "RESTING" or (o["expiry"] is not None and o["expiry"] <= time)
+
     def cancel(self, order_id, *, time):
         o = self._find(order_id)
         if o is None:
             raise ValueError("unknown id")
         if time < o["time"]:
             raise ValueError("cancel before arrival")
-        self._adv(time)                 # the engine moves its clock (and expires) before it refuses a non-resting cancel
-        if o["status"] != "RESTING":
+        if self.would_refuse_nonresting(order_id, time):      # a refusal leaves the book unchanged (as every other one)
             raise ValueError("not resting")
+        if self.last is not None and time < self.last:
+            raise ValueError("time goes backwards")
+        self._adv(time)
         o["status"] = "CANCELLED"
         self.cancel_explicit += o["rem"]
         self.cancelled.append((order_id, time, o["rem"]))
@@ -292,12 +310,15 @@ def differential(make_engine, seeds) -> tuple[int, dict[str, int]]:
     divergence, feature coverage counters)."""
     bad = 0
     cov = dict(events=0, refused=0, partial_passive=0, multi_level=0, level_capped=0, expiries=0, mkt_unfilled=0,
-               cancels_ok=0, fills=0, crossing_limit_rested=0)
+               cancels_ok=0, fills=0, crossing_limit_rested=0, skipped_nonresting_cancel=0)
     for s in seeds:
         tick, lot, events = make_stream(s)
         eng, ref = make_engine(tick, lot), RefBook(tick, lot)
         diverged = False
         for op, kw in events:
+            if op == "cancel" and ref.would_refuse_nonresting(kw["order_id"], kw["time"]):
+                cov["skipped_nonresting_cancel"] += 1        # DEFECT-3 territory: engine and spec differ; xfail below
+                continue
             a, b = _run_one(eng, op, dict(kw)), _run_one(ref, op, dict(kw))
             cov["events"] += 1
             cov["refused"] += a[0] == "REFUSED"
@@ -334,10 +355,10 @@ def test_differential_400_seeded_streams_match_the_reference_exactly():
     bad, cov = differential(_real, DIFF_SEEDS)
     assert bad == 0
     # the streams must actually exercise the rules (guards against a vacuous comparison)
-    assert cov["events"] == 100_000
+    assert cov["events"] + cov["skipped_nonresting_cancel"] == 100_000 and cov["skipped_nonresting_cancel"] > 500
     assert cov["fills"] > 20_000 and cov["multi_level"] > 1_000 and cov["level_capped"] > 200
     assert cov["partial_passive"] > 100 and cov["expiries"] > 3_000 and cov["mkt_unfilled"] > 1_000
-    assert cov["cancels_ok"] > 1_000 and cov["refused"] > 10_000 and cov["crossing_limit_rested"] > 1_000
+    assert cov["cancels_ok"] > 1_000 and cov["refused"] > 8_000 and cov["crossing_limit_rested"] > 1_000
 
 
 # ------------------------------------------------------------------------------------------------ planted mutations
@@ -419,11 +440,6 @@ def test_mutant_expiry_exclusive_instead_of_inclusive_is_caught():
 
 def test_mutant_market_remainder_resting_is_caught():
     class Mut(OB.OrderBook):
-        def submit(self, **kw):
-            if kw.get("kind") == "MARKET":                                   # a market remainder rests at the last fill
-                kw = dict(kw)
-            return super().submit(**kw)
-
         def _match(self, agg, max_levels):
             w = super()._match(agg, max_levels)
             if agg.kind == "MARKET" and agg.remaining_lots > 0 and self.fills:
@@ -575,6 +591,8 @@ def test_conservation_identity_holds_on_every_stream_and_reads_the_book():
         tick, lot, events = make_stream(s)
         eng, ref = OB.OrderBook(tick=tick, lot=lot), RefBook(tick, lot)
         for op, kw in events:
+            if op == "cancel" and ref.would_refuse_nonresting(kw["order_id"], kw["time"]):
+                continue                                         # DEFECT-3 territory (engine moves its clock)
             _run_one(eng, op, dict(kw))
             _run_one(ref, op, dict(kw))
             c = eng.conservation()
@@ -688,9 +706,9 @@ def test_generator_offsets_crossing_share_and_side_follow_the_declared_distribut
     assert (lim["d"] != 0).all()                                                     # offsets are >= 1 tick, never 0
     k = lim["d"].abs() - 1                                                           # should be Poisson(1.5)
     through = ((lim["side"] == "BUY") & (lim["d"] > 0)) | ((lim["side"] == "SELL") & (lim["d"] < 0))
-    # Poisson(1.5) chi-square, bins 0..7, 8+ pooled, alpha 1e-4
-    obs = np.array([np.sum(k == j) for j in range(8)] + [np.sum(k >= 8)], dtype=float)
-    pm = sps.poisson.pmf(range(8), 1.5)
+    # Poisson(1.5) chi-square, bins 0..6, 7+ pooled (expected counts >= 5), alpha 1e-4
+    obs = np.array([np.sum(k == j) for j in range(7)] + [np.sum(k >= 7)], dtype=float)
+    pm = sps.poisson.pmf(range(7), 1.5)
     exp = n * np.append(pm, 1 - pm.sum())
     assert ((obs - exp) ** 2 / exp).sum() < sps.chi2.ppf(1 - 1e-4, df=len(obs) - 1)
     assert abs(k.mean() - 1.5) <= 4.5 * math.sqrt(1.5 / n)
@@ -805,7 +823,7 @@ def test_driver_stream_replayed_through_the_reference_matcher_gives_identical_fi
         elif e["type"] == "CANCEL":
             c = next(cancels)
             ref.cancel(c["order_id"], time=int(e["time"]))
-    ref._adv(book.last_time)                                            # the engine also moved its clock on refused events
+    ref._adv(book.last_time)                                            # the engine also moved its clock on refused events (DEFECT-3)
     ev_, rv = engine_view(book), ref_view(ref)
     assert [f[1:] for f in ev_["fills"]] == [f[1:] for f in rv["fills"]] and len(rv["fills"]) > 50
     assert ev_["book"] == rv["book"] and ev_["counters"] == rv["counters"]
@@ -825,6 +843,71 @@ def test_defect_1_generator_emits_no_refused_event_for_valid_parameters():
     panel = synthetic_panel(seed=3, n_assets=1, n_sessions=800)
     out = OB.simulate(panel, validate_params(OB.SPEC, {"n_events": 5000}), 11)
     assert out["info"]["refusals"] == []
+
+
+def _g(summary: dict[str, Any], base: str) -> Any:
+    """A lot counter under its current name or a unit-suffixed one (a DEFECT-4 repair may rename it)."""
+    return summary[base] if base in summary else summary[base + "_lots"]
+
+
+def test_causality_availability_of_later_closes_of_the_reference_does_not_change_earlier_events():
+    """Changes WHETHER a close is present (not its scale): blank every close of the reference security after session t."""
+    panel = synthetic_panel(seed=12, n_assets=2, n_sessions=240)
+    p = validate_params(OB.SPEC, {"n_events": 20_000, "arrival_rate": 4.0})
+    t_idx = 120
+    gone = panel.close.copy()
+    gone.iloc[t_idx + 1:, 0] = np.nan
+    a, b = OB.simulate(panel, p, 4), OB.simulate(_with_closes(panel, gone), p, 4)
+    cut = panel.sessions[t_idx].isoformat()
+    pd.testing.assert_frame_equal(a["events"][a["events"]["session"] <= cut], b["events"][b["events"]["session"] <= cut])
+    assert b["info"]["reference_security"] == a["info"]["reference_security"] == "SYN01" and len(b["events"]) < len(a["events"])
+
+
+def _late_listing_panels() -> tuple[ResearchPanel, ResearchPanel, str]:
+    idx = pd.date_range("2025-01-05", periods=40, freq="D")
+    only_b = pd.DataFrame({"AAA": np.full(40, np.nan), "BBB": np.linspace(50, 60, 40)}, index=idx)
+    late_a = only_b.copy()
+    late_a.iloc[30:, 0] = 80.0                                       # AAA lists only AFTER session 29
+    mk = lambda c: ResearchPanel("SYNTHETIC", c, pd.DataFrame(False, index=idx, columns=c.columns), None, {}, {})
+    return mk(only_b), mk(late_a), idx[29].date().isoformat()
+
+
+@pytest.mark.xfail(strict=True, reason="T-034 DEFECT-2 (MEDIUM, causality): _reference_path takes the first security with a "
+                   "usable close ANYWHERE in the panel, so a security whose closes start after session t becomes the "
+                   "reference and every event at or before t changes (152 events become 0 in the reproduction)")
+def test_defect_2_events_up_to_t_depend_only_on_data_available_up_to_t():
+    p0, p1, cut = _late_listing_panels()
+    pp = validate_params(OB.SPEC, {"n_events": 2000, "arrival_rate": 5.0})
+    e0, e1 = OB.simulate(p0, pp, 1)["events"], OB.simulate(p1, pp, 1)["events"]
+    assert len(e0[e0["session"] <= cut]) > 50
+    pd.testing.assert_frame_equal(e0[e0["session"] <= cut], e1[e1["session"] <= cut])
+
+
+@pytest.mark.xfail(strict=True, reason="T-034 DEFECT-3 (LOW): a refused cancel of an order that is not resting still moves "
+                   "last_time forward and expires orders, so a later in-order event is refused; every other refusal leaves "
+                   "the book unchanged")
+def test_defect_3_a_refused_cancel_of_a_non_resting_order_leaves_the_book_unchanged():
+    b = OB.OrderBook(tick=0.01)
+    b.submit(order_id="a", side="BUY", quantity=1, price=9.0, time=1)
+    b.submit(order_id="m", side="SELL", quantity=1, time=2, kind="MARKET")        # fills a
+    b.submit(order_id="e", side="SELL", quantity=1, price=20.0, time=3, expiry=50)
+    before = (engine_view(b), b.last_time)
+    with pytest.raises(ValueError):
+        b.cancel("a", time=100)
+    assert (engine_view(b), b.last_time) == before
+    b.submit(order_id="z", side="BUY", quantity=1, price=9.0, time=60)             # in order relative to the last accepted event
+
+
+@pytest.mark.xfail(strict=True, reason="T-034 DEFECT-4 (LOW, presentation): summary quantities in lots (total_submitted, "
+                   "total_filled, total_resting, total_cancelled*, total_expired) and in shares (shares_traded) carry no "
+                   "unit in the key and no units map is saved; derivatives_lab saves a 'units' artifact")
+def test_defect_4_summary_lot_and_share_quantities_carry_their_unit():
+    panel = synthetic_panel(seed=21, n_assets=1, n_sessions=60)
+    r = OB.run(panel, validate_params(OB.SPEC, {"n_events": 300, "lot": 10}), 3, None)
+    units = str(r.artifacts.get("units", "")).lower()
+    for key in ("total_submitted", "total_filled", "total_resting", "total_cancelled", "total_expired"):
+        name = next((k for k in r.summary if k == key or k.startswith(key + "_lots")), None)
+        assert name is not None and (name.endswith("_lots") or ("lot" in units and key in units)), key
 
 
 # --------------------------------------------------------------------------------- registry, labels, units, summary
@@ -858,8 +941,8 @@ def test_summary_numbers_equal_independent_recomputation_and_unit_labelling():
         r = OB.run(panel, p, 31, None)
         s, ev, fills, snaps = r.summary, r.artifacts["events"], r.artifacts["fills"], r.artifacts["book_snapshots"]
         sub = ev[ev["type"].isin(["LIMIT", "MARKET"])]
-        assert s["total_submitted"] == int((sub["quantity"] // lot).sum())              # lots, from the event table
-        assert s["total_filled"] == 2 * int((fills["quantity"] // lot).sum())            # both sides, in lots
+        assert _g(s, "total_submitted") == int((sub["quantity"] // lot).sum())              # lots, from the event table
+        assert _g(s, "total_filled") == 2 * int((fills["quantity"] // lot).sum())            # both sides, in lots
         assert s["shares_traded"] == int(fills["quantity"].sum())                        # shares
         assert s["vwap"] == pytest.approx(float((fills["price"] * fills["quantity"]).sum() / fills["quantity"].sum()),
                                           rel=1e-12)
@@ -869,8 +952,5 @@ def test_summary_numbers_equal_independent_recomputation_and_unit_labelling():
         assert s["max_depth_levels_used"] == top < 50
         assert s["tick"] == 0.01 and s["lot"] == lot and s["conservation_ok"] is True
         assert s["n_events"] == len(ev) and s["n_fills"] == len(fills)
-        assert s["total_cancelled"] == s["total_cancelled_explicit"] + s["total_unfilled_market_lots"]
+        assert _g(s, "total_cancelled") == _g(s, "total_cancelled_explicit") + s["total_unfilled_market_lots"]
         assert set(snaps["side"]) <= {"BID", "ASK"}
-        # OBSERVATION (presentation, Low): total_* counters are LOTS, shares_traded is SHARES, with no unit in the key
-        if lot > 1:
-            assert s["total_submitted"] * lot != s["shares_traded"]
