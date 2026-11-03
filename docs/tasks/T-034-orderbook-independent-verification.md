@@ -1,6 +1,6 @@
 # T-034 — Independent verification of the order-book simulation engine (`lob-sim/1`)
 
-Status: IN_PROGRESS
+Status: REVIEW
 Writer: Claude Code / Sonnet 5.5, since 2026-11-03 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-034   Branch: task/T-034   Base: e111403583cf64c190f76b166b05cd29d1f23d21
 Resources: test-home
@@ -39,12 +39,12 @@ Read only: `src/egxlab/quant/orderbook.py`, `tests/unit/test_quant_orderbook.py`
 Out of scope: any `src/` change (a defect gets a strict xfail and a repair task), other engines, push, real data.
 
 ## Acceptance
-- [ ] Randomised differential test against an independent list-based reference matcher: identical fills, resting book,
+- [x] Randomised differential test against an independent list-based reference matcher: identical fills, resting book,
       cancels, expiries, refusals over declared seeds — proved by:
       `verify.ps1 -Task T-034 -CommandLine "python -m pytest tests/unit/test_quant_orderbook_independent.py -p no:randomly -rfEsxX"`
-- [ ] Planted mutations (LIFO tie order, worse-price-first, dropped partial remainder, counter-based conservation) are caught.
-- [ ] Rule checks, refusals, Decimal tick, conservation identity; generator checks with declared bands; registry/labels.
-- [ ] Existing `tests/unit/test_quant_orderbook.py` and `tests/unit/test_default_suite_isolation.py` PASS on the committed tree.
+- [x] Planted mutations (LIFO tie order, worse-price-first, dropped partial remainder, counter-based conservation) are caught.
+- [x] Rule checks, refusals, Decimal tick, conservation identity; generator checks with declared bands; registry/labels.
+- [x] Existing `tests/unit/test_quant_orderbook.py` and `tests/unit/test_default_suite_isolation.py` PASS on the committed tree.
 
 ## Owner decisions
 - 2026-11-03 "Local integration of accepted engine work is authorised by this assignment, subject to existing
@@ -62,6 +62,9 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-03 | PASS 22 passed | 935a141 | `python -m pytest tests/unit/test_default_suite_isolation.py -p no:randomly -rfEsxX` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-034\runs\\20261103T041858625Z_c09101_935a1412\stamp.json` |
+| 2026-11-03 | PASS 25 passed | 935a141 | `python -m pytest tests/unit/test_quant_orderbook.py -p no:randomly -rfEsxX` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-034\runs\\20261103T041843012Z_aa7125_935a1412\stamp.json` |
+| 2026-11-03 | PASS 48 passed, 1 xfailed (DEFECT-1) | 935a141 | `python -m pytest tests/unit/test_quant_orderbook_independent.py -p no:randomly -rfEsxX` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-034\runs\\20261103T041307903Z_8bb946_935a1412\stamp.json` |
 
 ## Observations
 | When | What was observed | By | Artifact |
@@ -72,7 +75,8 @@ This file. Every other change needs a new stamp.
 | --- | --- | --- | --- |
 
 ## Log (newest first)
+- 2026-11-03 Claude Code / Sonnet 5.5: verification complete; DEFECT-1 (Low) reproduced as strict xfail, passing pin removed; status REVIEW.
 - 2026-11-03 Claude Code / Sonnet 5.5: task file created as pre-registration (spec and acceptance) before any test.
 
 ## Next action
-Write `tests/unit/test_quant_orderbook_independent.py` and run it through verify.ps1.
+independent review of 935a141
