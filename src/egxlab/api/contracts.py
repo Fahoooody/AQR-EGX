@@ -434,7 +434,9 @@ class MLRunDetail(Model):
     result: dict[str, Any] | None
     dataset: dict[str, Any] | None
     artifact_check: str | None = None         # "OK", or why the stored predictions no longer match their hash
-    holdout_looks: int
+    holdout_looks: int                        # = holdout_looks_shared (kept for compatibility)
+    holdout_looks_shared: int | None = None   # overlap-aware: own looks plus overlapping datasets' examined holdouts
+    holdout_looks_own: int | None = None      # this dataset only
     limitations: list[str]
 
 
@@ -442,7 +444,9 @@ class MLTuningDetail(Model):
     tuning: dict[str, Any]
     results: list[dict[str, Any]]             # append-only, numbered r1, r2, ...
     status: str
-    holdout_looks: int
+    holdout_looks: int                        # = holdout_looks_shared (kept for compatibility)
+    holdout_looks_shared: int | None = None
+    holdout_looks_own: int | None = None
 
 
 # ------------------------------------------------------------------------------------- quant workbench (DR-011)

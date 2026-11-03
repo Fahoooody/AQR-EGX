@@ -418,3 +418,76 @@ def test_the_api_reports_server_side_refusals_and_real_mode_never_takes_the_lock
     d = c2.post("/api/v1/actions/ml-tune", headers=HDR, json={
         "dataset_id": ds, "model_id": "random_forest", "grid": {"max_depth": [2]}}).json()["data"]
     assert not d["ok"] and "DEMO data" in d["message"]
+
+
+# ------------------------------------------------------------------ T-042: exposure, messages and look labels
+def test_a_tuning_on_a_later_dataset_records_and_shows_its_research_exposure_of_an_older_holdout(home):
+    h, st = home
+    with Store.open(st.db_path) as s:
+        a = W.build_dataset(s, h, "demo", horizon=5, holdout_fraction=0.3)[0]
+        b = W.build_dataset(s, h, "demo", horizon=5, holdout_fraction=0.1)[0]
+        spec, res, _ = T.tune(s, h, "demo", dataset_id=b.dataset_id, model_id="random_forest",
+                              grid={"n_estimators": [20], "max_depth": [2, 3]})
+        exp = W.research_exposure(s, a, h, "demo")
+        assert len(exp) == 1 and exp[0]["dataset_id"] == b.dataset_id and exp[0]["sessions"] > 0
+        assert exp[0]["tuning_ids"] == [spec.tuning_id] and sorted(exp[0]["run_ids"]) == sorted(t["run_id"] for t in res.trials)
+        note = next(n for n in res.notes if n.startswith("RESEARCH EXPOSURE"))
+        assert a.dataset_id in note and f"{exp[0]['sessions']} session(s)" in note and "not a holdout look" in note
+        assert W.holdout_looks(s, a.dataset_id) == 0 and res.overlapping_examined_holdouts == []
+        det = T.tuning_detail(s, spec.tuning_id)
+        assert det["holdout_looks_shared"] == W.holdout_looks(s, b.dataset_id) and det["holdout_looks_own"] == 0
+        r0 = det["results"][0]
+        assert (r0["holdout_looks_own_before"], r0["holdout_looks_own_after"]) == (0, 0)
+        assert "holdout_looks_before" in r0                                   # the saved names are unchanged
+        W.run(s, h, "demo", dataset_id=a.dataset_id, model_id="base_rate", examine_holdout=True)
+        det = T.tuning_detail(s, spec.tuning_id)
+        assert det["holdout_looks"] == det["holdout_looks_shared"] == 1 and det["holdout_looks_own"] == 0
+
+
+def test_the_action_messages_say_the_looks_overlaps_and_exposure_in_plain_words(home):
+    h, st = home
+    c, _ = _client(h)
+    mk = lambda f: c.post("/api/v1/actions/ml-build-dataset", headers=HDR, json={"holdout_fraction": f}).json()["data"]["dataset_id"]
+    a, b = mk(0.3), mk(0.1)
+    run = lambda ds, **kw: c.post("/api/v1/actions/ml-run", headers=HDR, json={"dataset_id": ds, "model_id": "base_rate", **kw}).json()["data"]
+    r = run(b)                                                      # research on B scores sessions inside A's holdout
+    assert r["ok"] and a in r["message"] and "research exposure" in r["message"] and "not a holdout look" in r["message"]
+    t = c.post("/api/v1/actions/ml-tune", headers=HDR, json={"dataset_id": b, "model_id": "random_forest", "n_folds": 3,
+                                                             "grid": {"n_estimators": [20], "max_depth": [2, 3]}}).json()["data"]
+    assert t["ok"] and "The holdout was not examined" in t["message"]
+    assert a in t["message"] and "research exposure" in t["message"]
+    first = run(a, examine_holdout=True)                            # A's holdout: a look, already exposed to B's research
+    assert first["ok"] and "counted as a holdout look" in first["message"] and "exposed to research" in first["message"]
+    assert b in first["message"]
+    second = run(b, examine_holdout=True)                           # B's holdout: overlaps A's examined holdout
+    assert "counted as a holdout look" in second["message"] and "overlap" in second["message"] and a in second["message"]
+    assert run(a, examine_holdout=True)["message"].startswith("Already completed")     # a repeat adds no look and says so
+    t2 = c.post("/api/v1/actions/ml-tune", headers=HDR, json={"dataset_id": b, "model_id": "random_forest", "n_folds": 3,
+                                                              "grid": {"n_estimators": [20], "max_depth": [2, 4]}}).json()["data"]
+    assert "WARNING" in t2["message"] and "share sessions" in t2["message"]       # the examined overlap reaches the message
+
+
+def test_both_look_counts_are_labelled_shared_and_own_in_the_api(home):
+    h, st = home
+    c, _ = _client(h)
+    a = c.post("/api/v1/actions/ml-build-dataset", headers=HDR, json={"holdout_fraction": 0.3}).json()["data"]["dataset_id"]
+    b = c.post("/api/v1/actions/ml-build-dataset", headers=HDR, json={"holdout_fraction": 0.1}).json()["data"]["dataset_id"]
+    r = c.post("/api/v1/actions/ml-run", headers=HDR, json={"dataset_id": a, "model_id": "base_rate",
+                                                            "examine_holdout": True}).json()["data"]
+    over = c.get("/api/v1/ml").json()["data"]
+    rows = {d["dataset_id"]: d for d in over["datasets"]}
+    assert (rows[a]["holdout_looks_shared"], rows[a]["holdout_looks_own"]) == (1, 1)
+    assert (rows[b]["holdout_looks_shared"], rows[b]["holdout_looks_own"]) == (1, 0)     # A's look reaches B, B has none of its own
+    assert rows[b]["holdout_looks"] == rows[b]["holdout_looks_shared"]
+    det = c.get(f"/api/v1/ml/runs/{r['run_id']}").json()["data"]
+    assert (det["holdout_looks_shared"], det["holdout_looks_own"]) == (1, 1) and det["holdout_looks"] == 1
+    assert det["dataset"]["research_exposure"] == []
+
+
+def test_the_tune_message_includes_the_selection_bias_note(home):
+    h, st = home
+    c, _ = _client(h)
+    ds = c.post("/api/v1/actions/ml-build-dataset", headers=HDR, json={}).json()["data"]["dataset_id"]
+    t = c.post("/api/v1/actions/ml-tune", headers=HDR, json={"dataset_id": ds, "model_id": "random_forest", "n_folds": 3,
+                                                             "grid": {"n_estimators": [20], "max_depth": [2, 3]}}).json()["data"]
+    assert "SELECTION BIAS" in t["message"] and "The holdout was not examined" in t["message"]

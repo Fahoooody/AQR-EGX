@@ -390,7 +390,7 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         from egxlab.research.ml import tuning as TU
         from egxlab.research.ml import workbench as W
         with svc.store() as s:
-            data = {**W.overview(s, svc.mode), "tunings": TU.tunings(s)}
+            data = {**W.overview(s, svc.mode, home=settings.home), "tunings": TU.tunings(s)}
         kinds = {mid: {k: v.get("type") for k, v in spec["params"].model_json_schema().get("properties", {}).items()}
                  for mid, spec in M.CATALOGUE.items()}           # "integer" | "number" | "string": the GUI's decimal entry
         data["catalogue"] = [{**c, "params": [{**p, "type": kinds[c["model_id"]].get(p["name"])} for p in c["params"]]}
@@ -454,9 +454,16 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
             got.update(run_id=spec.run_id, status=res.status)
             if not new:
                 return True, f"Already completed (same inputs, settings and implementation): {spec.run_id}. Not recomputed."
+            said = list(res.warnings)                   # holdout runs: the look counted, earlier or overlapping looks, exposure
+            if spec.holdout is None:                    # a research run: which holdouts it scored sessions of
+                ds = s.get(W.MLDataset, p.dataset_id)
+                exposed = W.exposed_holdouts(s, ds, settings.home, settings.mode, {spec.run_id}) if ds else []
+                if exposed:
+                    said.append(W.exposure_note(exposed, "this run's research folds"))
+            tail = (" " + " ".join(said)) if said else ""
             if res.status == "FAILED":
-                return False, f"Run {spec.run_id} failed and was recorded as FAILED: {res.error}"
-            return True, f"Run {spec.run_id} completed ({res.summary.get('folds_evaluated', 0)} folds evaluated)."
+                return False, f"Run {spec.run_id} failed and was recorded as FAILED: {res.error}{tail}"
+            return True, f"Run {spec.run_id} completed ({res.summary.get('folds_evaluated', 0)} folds evaluated).{tail}"
         return _ml(go, got)
 
     def ml_tune(_: Request, p: A.MLTuneIn) -> Any:
@@ -471,8 +478,10 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
             if not new:
                 return True, f"Already completed (same grid, settings and implementation): {spec.tuning_id}. Not recomputed."
             pick = (f"candidate {res.selected['candidate_index']} selected" if res.selected else "nothing selected")
+            warned = [n for n in res.notes if n.startswith(("WARNING", "RESEARCH EXPOSURE", "SELECTION BIAS"))]   # in plain words
+            tail = (" " + " ".join(warned)) if warned else ""
             return res.status == "COMPLETED", (f"Tuning {spec.tuning_id} {res.status.lower()}: {res.n_trials} trials, "
-                                               f"{pick}. The holdout was not examined.")
+                                               f"{pick}. The holdout was not examined.{tail}")
         return _ml(go, got)
 
     # ------------------------------------------------------------- quant workbench (DR-011, separate register)

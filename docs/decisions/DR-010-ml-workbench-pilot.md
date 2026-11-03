@@ -310,3 +310,26 @@ the single-run code (`run_spec`, `_window`, `_evaluate`, `metrics`) is unchanged
 - **API/GUI:** the overview adds each catalogue parameter's JSON-schema type (`integer`, `number`, `string`), computed in
   `api/app.py` (`models.py` stays unchanged); the browser accepts decimals for `number` parameters in both the run and the
   tuning forms.
+
+## 12. Amendment 2026-11-03: shared holdout looks and research exposure (T-039, T-042)
+
+This section is appended; no earlier text is changed. Where section 5 says a look "counts as a look on the dataset" and
+section 11 says holdout looks are "counted per dataset id", the current behaviour is the following.
+
+- **Holdout looks are overlap-aware (T-039).** `own_holdout_looks` is the number of attempts that evaluated this dataset's
+  holdout. `holdout_looks` ("shared") is the own count plus the own counts of every other dataset of the same origin whose
+  holdout sessions (`holdout_start .. data_end`) overlap this one. Looks are shared by overlapping sessions, not by dataset id.
+  Tuning keeps comparing own counts (its invariant) and still lists examined overlapping holdouts. A holdout run stores
+  `warnings` in its result: that it counted as a look, earlier own looks, and overlapping examined holdouts. `ml-run/2`.
+- **Research exposure is recorded (T-042).** A research run or tuning on dataset B scores sessions (its folds' test
+  sessions). Where those lie inside dataset A's holdout window, A's holdout has been exposed to research even though nobody ran
+  it. This is recorded separately from looks: it is computed on read from the stored runs (no new saved record) and shown in
+  A's overview row and run detail as `research_exposure` (exposing dataset, distinct session count, run ids, tuning ids), in a
+  tuning result's notes, in the `ml-run` / `ml-tune` action messages, and as a warning on a later holdout run on A. It is not
+  added to `holdout_looks`. Warning only: a holdout is never blocked. A research run that has no completed result is counted
+  by its planned fold windows, an upper bound.
+- **Labels.** The API calls the two look counts `holdout_looks_shared` (overlap-aware; `holdout_looks` keeps this value) and
+  `holdout_looks_own` (this dataset only); a tuning result's saved `holdout_looks_before/after` are own counts and are also
+  returned as `holdout_looks_own_before/after`.
+- Purge and embargo are unchanged (the embargo default, B-3, remains an owner decision). The browser panel does not yet render
+  `warnings` or `research_exposure`; that needs a frontend task.

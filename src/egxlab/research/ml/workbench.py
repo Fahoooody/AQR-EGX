@@ -470,7 +470,8 @@ def run(store: Store, home: Path, mode: str, *, dataset_id: str, model_id: str, 
         if r is not None and r.status == "COMPLETED":
             return spec, r, False
     n = (prior[-1].attempt if prior else 0) + 1
-    warnings = holdout_warnings(store, ds, own_holdout_looks(store, dataset_id)) if spec.holdout else []
+    warnings = (holdout_warnings(store, ds, own_holdout_looks(store, dataset_id), home=home, mode=mode)
+                if spec.holdout else [])
     att = MLRunAttempt(attempt_id=f"{spec.run_id}.a{n}", run_id=spec.run_id, origin=spec.origin, attempt=n,
                        started_at=utcnow())
     store.put(att, id_field="attempt_id")
@@ -519,8 +520,10 @@ def holdout_looks(store: Store, dataset_id: str) -> int:
     return own if ds is None else own + sum(o["looks"] for o in examined_overlaps(store, ds, ds.holdout_start))
 
 
-def holdout_warnings(store: Store, ds: MLDataset, own_before: int) -> list[str]:
-    """What a holdout run must say: it counts as a look, and an earlier own or overlapping look spent this holdout."""
+def holdout_warnings(store: Store, ds: MLDataset, own_before: int, *, home: Path | None = None,
+                     mode: str = "demo") -> list[str]:
+    """What a holdout run must say: it counts as a look, an earlier own or overlapping look spent this holdout, and (with a
+    ``home`` to read the datasets from) research on another dataset already scored sessions inside it."""
     out = ["This run examined the holdout and counted as a holdout look; the holdout is no longer untouched."]
     if own_before:
         out.append(f"WARNING: this dataset's holdout was already examined {own_before} time(s) before this run.")
@@ -529,7 +532,140 @@ def holdout_warnings(store: Store, ds: MLDataset, own_before: int) -> list[str]:
         out.append(f"WARNING: dataset(s) {', '.join(o['dataset_id'] for o in over)} overlap this dataset's holdout sessions "
                    f"and their holdout was examined ({sum(o['looks'] for o in over)} look(s)); this holdout is not an "
                    "untouched test.")
+    if home is not None:
+        for e in research_exposure(store, ds, home, mode):
+            if e.get("unknown"):
+                out.append(f"WARNING: research exposure of this holdout from dataset {e['dataset_id']} could not be "
+                           "determined (artifact missing or modified); treat this holdout as possibly exposed.")
+                continue
+            what = ("were planned to be scored (a run without a completed result counts its planned folds) by"
+                    if e.get("upper_bound") else "were scored by")
+            out.append(f"WARNING: this holdout was already exposed to research on dataset {e['dataset_id']}: "
+                       f"{_sessions_text(e['sessions'], e.get('upper_bound'))} inside it {what} {len(e['run_ids'])} "
+                       f"research run(s) ({', '.join(e['run_ids'])}); this is a research exposure, not a holdout look, but "
+                       "this holdout is not an untouched test for anything selected on that dataset.")
     return out
+
+
+# --------------------------------------------------------------------------------------- research exposure (T-042)
+def _sessions_text(n: int | None, upper_bound: bool | None = False) -> str:
+    if n is None:
+        return "an unknown number of sessions"
+    return f"up to {n} session(s)" if upper_bound else f"{n} session(s)"
+
+
+def _scored_sessions(store: Store, home: Path, mode: str, b: MLDataset,
+                     run_ids: set[str] | None = None) -> tuple[dict[str, set[date]], set[str]] | None:
+    """For every research (no-holdout) run of dataset ``b`` that has an attempt: the sessions its folds scored (evaluated
+    folds of its completed result; a run without one is counted by its planned fold windows, an upper bound). ``None`` when
+    the dataset's rows cannot be read back."""
+    runs = [r for r in store.query(MLRun, where="json_extract(payload,'$.dataset_id')=?", params=(b.dataset_id,))
+            if r.holdout is None and attempts(store, r.run_id) and (run_ids is None or r.run_id in run_ids)]
+    if not runs:
+        return {}, set()
+    try:
+        rows = load_rows(home, mode, b)
+    except WorkbenchRefused:
+        return None
+    lab = rows[rows["label_status"] == D.LABELLED]
+    lab = lab[[e < b.holdout_start for e in lab["label_end"]]]          # research test rows end before the holdout
+    sessions = sorted(set(lab["session"]))
+    out: dict[str, set[date]] = {}
+    bound: set[str] = set()                       # runs counted by planned windows (no completed result)
+    for r in runs:
+        done = [x for x in results(store, r.run_id).values() if x.status == "COMPLETED"]
+        if done:
+            wins = [(f["test_first"], f["test_last"]) for f in done[0].folds
+                    if f.get("set") == "fold" and not f.get("skipped") and f.get("test_first")]
+        else:
+            bound.add(r.run_id)
+            wins = [(f["test_start"], f["test_end"]) for f in r.folds]
+        spans = [(date.fromisoformat(str(x)), date.fromisoformat(str(y))) for x, y in wins]
+        out[r.run_id] = {s for s in sessions if any(x <= s <= y for x, y in spans)}
+    return out, bound
+
+
+def _tuning_ids(store: Store, dataset_id: str, run_ids: set[str]) -> list[str]:
+    from egxlab.research.ml import tuning as TU            # deferred: tuning imports this module
+    out = []
+    for t in store.query(TU.MLTuning, where="json_extract(payload,'$.dataset_id')=?", params=(dataset_id,)):
+        if any(tr["run_id"] in run_ids for res in TU.results(store, t.tuning_id) for tr in res.trials):
+            out.append(t.tuning_id)
+    return sorted(out)
+
+
+def _exposure(store: Store, b: MLDataset, a: MLDataset, scored: tuple[dict[str, set[date]], set[str]] | None) -> dict[str, Any] | None:
+    """What dataset ``b``'s research scored inside dataset ``a``'s holdout window (``holdout_start .. data_end``)."""
+    if scored is None:
+        return {"dataset_id": b.dataset_id, "sessions": None, "run_ids": [], "tuning_ids": [], "unknown": True,
+                "upper_bound": False}
+    scored, bound = scored
+    inside = {rid: {s for s in ss if a.holdout_start <= s <= a.data_end} for rid, ss in scored.items()}
+    inside = {rid: ss for rid, ss in inside.items() if ss}
+    if not inside:
+        return None
+    return {"dataset_id": b.dataset_id, "sessions": len(set().union(*inside.values())), "run_ids": sorted(inside),
+            "upper_bound": bool(bound & set(inside)), "tuning_ids": _tuning_ids(store, b.dataset_id, set(inside))}
+
+
+def _could_reach(b: MLDataset, a: MLDataset) -> bool:
+    """Cheap pre-check: b's research region (first session .. its holdout start) can meet a's holdout window."""
+    return (b.dataset_id != a.dataset_id and b.origin == a.origin and b.first_session <= a.data_end
+            and b.holdout_start > a.holdout_start)
+
+
+def research_exposure(store: Store, ds: MLDataset, home: Path, mode: str) -> list[dict[str, Any]]:
+    """Research exposure of ``ds``'s holdout (rule 9: access is recorded and consumes independence): per other dataset whose
+    research runs or tunings scored sessions inside ``ds``'s holdout window, the distinct session count, the run ids and the
+    tuning ids. This is NOT a holdout look and is not part of ``holdout_looks``; it is read from the stored runs."""
+    out = []
+    for b in sorted(store.query(MLDataset), key=lambda x: x.dataset_id):
+        if _could_reach(b, ds):
+            e = _exposure(store, b, ds, _scored_sessions(store, home, mode, b))
+            if e:
+                out.append(e)
+    return out
+
+
+def exposed_holdouts(store: Store, b: MLDataset, home: Path, mode: str,
+                     run_ids: set[str] | None = None) -> list[dict[str, Any]]:
+    """The reverse view: which other datasets' holdout windows did ``b``'s research runs (optionally only ``run_ids``) score
+    sessions inside. Each entry names the exposed dataset in ``dataset_id``."""
+    others = [a for a in sorted(store.query(MLDataset), key=lambda x: x.dataset_id) if _could_reach(b, a)]
+    if not others:
+        return []
+    scored = _scored_sessions(store, home, mode, b, run_ids)
+    out = []
+    for a in others:
+        e = _exposure(store, b, a, scored)
+        if e:
+            out.append({**e, "dataset_id": a.dataset_id})
+    return out
+
+
+def exposure_note(exposed: list[dict[str, Any]], subject: str) -> str:
+    """The plain-words record of what ``subject`` (a run or tuning) scored inside other datasets' holdouts."""
+    known = [e for e in exposed if not e.get("unknown")]
+    unknown = [e for e in exposed if e.get("unknown")]
+    parts = "; ".join(f"{_sessions_text(e['sessions'], e.get('upper_bound'))} inside the holdout of dataset "
+                      f"{e['dataset_id']}" for e in known)
+    text = "RESEARCH EXPOSURE:"
+    if known:
+        text += (f" {subject} scored {parts}"
+                 + (" (an upper bound: planned folds of a run without a completed result)"
+                    if any(e.get("upper_bound") for e in known) else "")
+                 + "; this is a research exposure, not a holdout look, but that holdout is no longer independent of the "
+                   "selection made here.")
+    if unknown:
+        text += (f" Research exposure of the holdout of dataset {', '.join(e['dataset_id'] for e in unknown)} could not be "
+                 "determined (artifact missing or modified); treat it as possibly exposed.")
+    return text
+
+
+def _looks(store: Store, dataset_id: str) -> dict[str, int]:
+    """Both look counts, labelled: shared (overlap-aware) and own (this dataset only); ``holdout_looks`` = shared."""
+    shared = holdout_looks(store, dataset_id)
+    return {"holdout_looks": shared, "holdout_looks_shared": shared, "holdout_looks_own": own_holdout_looks(store, dataset_id)}
 
 
 def run_view(store: Store, spec: MLRun, now: datetime | None = None) -> dict[str, Any]:
@@ -547,7 +683,7 @@ def run_view(store: Store, spec: MLRun, now: datetime | None = None) -> dict[str
             "result": latest.model_dump(mode="json") if latest else None}
 
 
-def overview(store: Store, mode: str) -> dict[str, Any]:
+def overview(store: Store, mode: str, home: Path | None = None) -> dict[str, Any]:
     datasets = sorted(store.query(MLDataset), key=lambda d: d.built_at, reverse=True)
     run_rows = []
     for r in store.query(MLRun):
@@ -561,7 +697,8 @@ def overview(store: Store, mode: str) -> dict[str, Any]:
     run_rows.sort(key=lambda x: x["started_at"] or "", reverse=True)
     return {"pilot": "DEMO research workbench (DR-010)", "available": mode == "demo",
             "refusal": None if mode == "demo" else PILOT_ONLY,
-            "datasets": [{**d.model_dump(mode="json"), "holdout_looks": holdout_looks(store, d.dataset_id),
+            "datasets": [{**d.model_dump(mode="json"), **_looks(store, d.dataset_id),
+                          "research_exposure": research_exposure(store, d, home, mode) if home is not None else None,
                           "variations": sum(1 for r in run_rows if r["dataset_id"] == d.dataset_id)}
                          for d in datasets],
             "runs": run_rows, "catalogue": M.catalogue_view(), "threshold": M.THRESHOLD,
@@ -587,13 +724,15 @@ def run_detail(store: Store, run_id: str, *, home: Path, mode: str) -> dict[str,
     ds = store.get(MLDataset, spec.dataset_id)
     v = run_view(store, spec)
     res = v["result"] or {}
-    return {**v, "dataset": ds.model_dump(mode="json") if ds else None,
+    dataset = ({**ds.model_dump(mode="json"), "research_exposure": research_exposure(store, ds, home, mode)}
+               if ds else None)
+    return {**v, "dataset": dataset,
             "artifact_check": artifact_check(home, mode, res.get("artifact"), res.get("artifact_sha256")),
-            "holdout_looks": holdout_looks(store, spec.dataset_id), "limitations": LIMITATIONS}
+            **_looks(store, spec.dataset_id), "limitations": LIMITATIONS}
 
 
 __all__ = ["RUN_VERSION", "MAX_ATTEMPT_SECONDS", "LIMITATIONS", "PILOT_ONLY", "WorkbenchRefused", "MLDataset", "MLRun",
            "MLRunAttempt", "MLRunResult", "ml_root", "read_artifact", "code_sha256", "implementation", "build_dataset",
            "load_rows", "plan_folds", "plan_holdout", "metrics", "comparison", "run_spec", "run", "attempts", "results",
            "attempt_status", "own_holdout_looks", "examined_overlaps", "holdout_looks",
-           "holdout_warnings", "run_view", "overview", "run_detail"]
+           "holdout_warnings", "research_exposure", "exposed_holdouts", "exposure_note", "run_view", "overview", "run_detail"]

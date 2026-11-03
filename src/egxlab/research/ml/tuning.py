@@ -156,8 +156,12 @@ def tuning_detail(store: Store, tuning_id: str) -> dict[str, Any] | None:
     if spec is None:
         return None
     res = results(store, tuning_id)
-    return {"tuning": spec.model_dump(mode="json"), "results": [r.model_dump(mode="json") for r in res],
-            "status": res[-1].status if res else "NOT_STARTED", "holdout_looks": W.holdout_looks(store, spec.dataset_id)}
+    shared, own = W.holdout_looks(store, spec.dataset_id), W.own_holdout_looks(store, spec.dataset_id)
+    results_json = [{**r.model_dump(mode="json"), "holdout_looks_own_before": r.holdout_looks_before,
+                     "holdout_looks_own_after": r.holdout_looks_after} for r in res]   # the saved before/after are own counts
+    return {"tuning": spec.model_dump(mode="json"), "results": results_json,
+            "status": res[-1].status if res else "NOT_STARTED", "holdout_looks": shared,
+            "holdout_looks_shared": shared, "holdout_looks_own": own}
 
 
 # --------------------------------------------------------------------------------------------------- tuning
@@ -244,6 +248,9 @@ def tune(store: Store, home: Path, mode: str, *, dataset_id: str, model_id: str,
     if overlapping:
         notes.append(OVERLAP_WARNING.format(ids=", ".join(o["dataset_id"] for o in overlapping),
                                             looks=sum(o["looks"] for o in overlapping)))
+    exposed = W.exposed_holdouts(store, ds, home, mode, {t["run_id"] for t in trials})
+    if exposed:
+        notes.append(W.exposure_note(exposed, "this tuning's research folds"))
     result = MLTuningResult(
         result_id=f"{tid}.r{len(prior) + 1}", tuning_id=tid, origin=spec.origin, number=len(prior) + 1,
         status="COMPLETED" if all(t["status"] == "COMPLETED" for t in trials) else "PARTIAL", finished_at=utcnow(),
