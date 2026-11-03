@@ -13,9 +13,13 @@ record for the statement PDFs says their storage permission is **NOT_ESTABLISHED
 
 Owner of the bytes: this task's probe session. Authority for the full row set (including request times in UTC
 and Africa/Cairo, and a note per request) is `outputs/aqr_news_evidence_20261103/manifest.csv`; the files
-themselves are `outputs/aqr_news_evidence_20261103/raw/<n>_<host>_<path>.<ext>`. Five of these routes are
-registered as named gaps in `src/egxlab/ingest/sources.py` (`egx.beta_disclosures`, `egx.xbrl`, `cibeg.ir`,
-`mubasher.api`, `enterpriseam.wp_rest`) with `config/source_permissions.csv` mirroring each as `UNDECIDED`.
+themselves are `outputs/aqr_news_evidence_20261103/raw/<n>_<host>_<path>.<ext>`. Four routes in this table are
+registered as named gaps in `src/egxlab/ingest/sources.py` (`egx.beta_disclosures` rows 1-4 and 6-7,
+`enterpriseam.wp_rest` rows 8-11, `cibeg.ir` rows 12-14, `mubasher.api` row 15) with
+`config/source_permissions.csv` mirroring each as `UNDECIDED`. A fifth registered gap, `egx.xbrl`, appears in no
+row: no route was located from this machine, so no request to one was made and it is registered with `url=None`
+and that reason recorded (`sources.py:97`) — which is why the register holds five rows while this table covers
+four.
 
 | n | URL | status | bytes | sha256 | registered as |
 | --- | --- | --- | --- | --- | --- |
@@ -55,8 +59,8 @@ task's `SHA256SUMS.txt`.
 | `024_jufo_annual_report_2025.pdf` | 4,780,241 | `f5f3abab2d167c78bf46f7f4ea6941259c72cc900d87b4f09ea26f9f4cdf711d` | decoy, 0 cells — English headings, body in images |
 
 The five scored documents are 15,194,886 bytes together. The acquisition folder holds 30 files /
-60,572,484 bytes — 10 PDFs (57,382,734 bytes) plus 20 supporting HTML/JSON route captures
-(3,189,750 bytes).
+60,572,484 bytes — 10 PDFs (57,382,734 bytes) plus 20 supporting route captures (15 `.html`, 3 `.json`, 2 `.txt`;
+3,189,750 bytes).
 `probe_summary.csv` (961 bytes, sha256 `8b21422a1987bb6d…` prefix) carries the per-file text-layer census for all
 ten PDFs, and it produced the corpus's most consequential fact: **0 Arabic-Indic digits in the native text layer
 of every one of the ten documents** (`pages_with_any_arabic_indic_digit = 0` throughout), and 0 Arabic letters in
@@ -88,11 +92,16 @@ statistical sample of anything, and no number here is a reliability claim about 
 which is the 7 document-page pairs above — four distinct PDF page numbers, not seven pages of one document.
 
 **Known artifact conflict, unresolved deliberately:** `out/reference.json` (file mtime 2026-11-03 04:22:47
-Africa/Cairo = 02:22:47 UTC) was produced by an
-earlier revision of `scripts/build_reference.py` (mtime 04:42:53 Cairo = 02:42:53 UTC), which cites ~12 zoom-16/24 re-read
-renders that appear nowhere in the delivered JSON and states that a re-read corrected two agent misreads in the
-doc-013 equity block. Re-running the builder would change at least two excluded blocks. The delivered JSON is
-the oracle the scores use; the conflict is owner-decision-pending as `T037-03`.
+Africa/Cairo = 02:22:47 UTC) was produced by an earlier revision of `scripts/build_reference.py` (mtime
+04:42:53 Cairo = 02:42:53 UTC). The difference is measurable, not inferred: the current builder cites **15**
+re-read renders (14 at zoom 16/24 plus `013_p04_eq23a_z12.png`; 20 such files exist in `renders/`) and **none of
+the 15 appears anywhere in the delivered JSON**, and the builder's `CA_FOOT_2023` pins the 2023 current-asset
+leaf at **29,102,824** where the delivered JSON still carries the agent's earlier **29,602,824** reading — a
+correction the builder says it made from `013_p04_cust23_z16.png` after the JSON was written. So re-running the
+builder would change *adopted cells and their footing identities*, not the exclusions: its `EXCLUDED` list and
+the JSON's `excluded_readings` are both 4 blocks over docs 013, 013, 011, 024. The delivered JSON is the oracle
+the scores use; the conflict is owner-decision-pending as `T037-03`, and no cell from either revision is
+owner-confirmed.
 
 ## 4. Why none of this is committed into `fixtures/news_20261103/`
 
@@ -106,8 +115,8 @@ The acquisition record for the statement PDFs — `outputs/deepseek_statement_do
   `Disallow: /*.pdf$` was fetched **after** the PDFs were downloaded — the record states the documents were
   obtained from a route the site asks crawlers not to fetch.
 
-Committing 15.2 MB (the five scored PDFs), 19.9 MB (all six PDFs this index lists) or the folder's whole
-60.6 MB into a shared
+Committing 15.19 MB (15,194,886 bytes — the five scored PDFs), 19.98 MB (19,975,127 bytes — all six PDFs this
+index lists) or the folder's whole 60.6 MB into a shared
 repository would be redistribution under a basis the record itself calls unestablished, and the bytes would
 then propagate to every other worktree of `AQR-EGX` — including the one running the quantitative-engine work
 in parallel — and into any later push. The assignment's rules point the other way: do not equate accessibility
@@ -125,3 +134,28 @@ Nothing about the bytes themselves (they are outside by design), but everything 
 size and role above is checkable with `certutil -hashfile <path> SHA256` or `hashlib.sha256(open(p,'rb').read())`
 on a machine that holds the folder, and the scorecard denominators in section 3 are quoted in the record so a
 reviewer can compare them against `out/scorecard.csv` rather than against prose.
+
+## 6. Corrections appended after the first commit (`dab5796`)
+
+This file is append-only, so a corrected line keeps its superseded wording here rather than rewriting history.
+All five were found by re-running the recomputation script and by an independent review against the artifacts,
+not by re-reading the prose. Nothing was deleted: each correction narrows or fixes a count.
+
+1. **Section 1, route count.** Was: *"Five of these routes are registered as named gaps in
+   `src/egxlab/ingest/sources.py` (`egx.beta_disclosures`, `egx.xbrl`, `cibeg.ir`, `mubasher.api`,
+   `enterpriseam.wp_rest`) with `config/source_permissions.csv` mirroring each as `UNDECIDED`."* Now: four of
+   the fifteen probed rows map to register gaps, and `egx.xbrl` is a
+   fifth registered gap that appears in **no** probe row, because no route was located from this machine. The
+   old sentence made it look as though every registered gap had a probe behind it.
+2. **Section 2, folder composition.** Was: *"20 supporting HTML/JSON route captures"*. Now: *"15 `.html`, 3
+   `.json`, 2 `.txt`"* — the two `.txt` captures were folded into neither extension named, so the stated
+   composition did not add up to the stated 20.
+3. **Section 3, builder re-read renders.** Was: *"cites ~12 zoom-16/24 re-read renders"*. Now: **15** (14 at zoom
+   16/24 plus one zoom-12), counted from the builder source, and still none of them in the delivered JSON.
+4. **Section 3, what re-running the builder would change.** Was: *"Re-running the builder would change at least
+   two excluded blocks."* That is wrong in kind: the builder's `EXCLUDED` list and the JSON's
+   `excluded_readings` are both 4 blocks over docs 013, 013, 011 and 024, so the exclusions would not move. What
+   would change is the *adopted cells and their footing identities* — `CA_FOOT_2023` pins the 2023 current-asset
+   leaf at 29,102,824 where the delivered JSON still carries the agent's 29,602,824.
+5. **Section 4, MB rounding.** Was: *"15.2 MB (the five scored PDFs), 19.9 MB (all six PDFs this index lists)"*.
+   Now exact bytes alongside the decimal, because 19,975,127 rounds to 20.0 MB, not 19.9.
