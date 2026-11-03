@@ -65,6 +65,9 @@ This file.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-03 20:52 | PASS, 15 passed | `3dc7a90`, clean | `python -m pytest tests/unit/test_api_ml.py -p no:randomly -rfEsxX` | `20261103T205232349Z_4eceeb_3dc7a90c` |
+| 2026-11-03 20:50 | PASS, 34 passed (+1 selection-bias message test) | `3dc7a90`, clean | `... tests/unit/test_ml_tuning.py ...` | `20261103T205054876Z_67c447_3dc7a90c` |
+| 2026-11-03 20:49 | PASS, 31 passed (+2 new: upper bound, unknown) | `3dc7a90`, clean | `... tests/unit/test_ml_workbench.py ...` | `20261103T204956320Z_7bf4a5_3dc7a90c` |
 | 2026-11-03 16:3x | PASS, 22 passed | `7fb7a30`, clean | `python -m pytest tests/unit/test_default_suite_isolation.py -p no:randomly -rfEsxX` | `20261103T163204411Z_13247e_7fb7a302` |
 | 2026-11-03 16:3x | PASS, 15 passed | `7fb7a30`, clean | `python -m pytest tests/unit/test_api_ml.py -p no:randomly -rfEsxX` | `20261103T163147103Z_bfaba5_7fb7a302` |
 | 2026-11-03 16:3x | PASS, 3 passed | `7fb7a30`, clean | `python -m pytest tests/unit/test_ml_lightgbm.py -p no:randomly -rfEsxX` | `20261103T163135300Z_dd507f_7fb7a302` |
@@ -79,8 +82,11 @@ This file.
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
+| `7fb7a30` (head `4f70fc5`) | Claude Code / Opus 5.5 (`egx-reviewer`) -- `outputs	asks\T-042eview\REVIEW_1.md`, `probe_t042.py` | ACCEPT_WITH_CHANGES. F1 LOW upper bound stated as fact; F2 LOW unreadable dataset gave "scored by 0 research run(s) ()"; F3 INFO cost and as-of display; INFO selection-bias note missing from the ml-tune message. | F1 fixed in `3dc7a90`: entries carry `upper_bound`; texts say "up to N session(s)" (and "upper bound"/"planned") only when a contributing run has no completed result, exact wording otherwise. F2 fixed: entries carry `unknown`; own sentence "could not be determined (artifact missing or modified)". Optional fixed: ml-tune message includes the SELECTION BIAS note. F3 accepted as is (pilot scale). Regression tests added for each. The director checks directly. |
 
 ## Log (newest first)
+- 2026-11-03 writer: review fixes `3dc7a90`. Existing test_research_on_a_later_dataset expected dict gained the additive key
+  `upper_bound: False` (the entry shape grew; no assertion weakened).
 - 2026-11-03 writer: code commit `7fb7a30`. The six new tests were red first (AttributeError: no `research_exposure`; no
   `holdout_looks_shared`; messages without warnings) and pass after the change. workbench.py: `research_exposure` (A's view),
   `exposed_holdouts` (B's view), `exposure_note`, `holdout_warnings(..., home, mode)`, `overview(..., home)`, `run_detail` gets
@@ -102,4 +108,4 @@ This file.
 - 2026-11-03 writer: task file written before the change.
 
 ## Next action
-independent Opus review of `7fb7a30` (code); this bookkeeping commit follows it.
+director check of `3dc7a90` (code); this bookkeeping commit follows it.
