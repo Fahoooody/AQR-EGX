@@ -60,12 +60,18 @@ expanding-window folds, base-rate benchmark and AUC/Brier/ECE metrics are AQR co
 - [x] Conformance record and VERIFIER_LOG under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-032\conformance\`.
 
 ## Owner decisions
-- 2026-10-28 (owner, chat; copied from `docs/tasks/T-012-...md`): "Confirmed: run the proposed engine queue ... under the same workflow."
-- 2026-10-28 (owner, paper-conformance amendment, `outputs\paper_based_engine_verification_20261028\WORKER_HANDOFF.md`, as quoted in T-012): "Do not change mathematics merely to pass tests; distinguish published methods from custom variants."
-- Open, not decided here: T-025 finding B-3 (embargo default 0 is an OWNER decision, `outputs\tasks\T-025\FINDINGS_REGISTER.md`).
-  This task tests what the workbench does and discloses it; it changes no default (the workbench has no embargo parameter).
-- T-028's own owner-decision list is not in this worktree or in `outputs\tasks\T-028\` (only `VERIFIER_BRIEF.md` is
-  there); the brief's hard rules are followed instead.
+Verbatim from `git show task/T-028:docs/tasks/T-028-engine-completion-scope.md` (Owner decisions):
+- 2026-11-03 "Local integration of accepted engine work is authorised by this assignment, subject to existing
+  repository gates. Pushing is not authorised." — owner assignment (chat), Phase 2.
+- 2026-11-03 "Historical EGX data acquisition is deferred … Verify mathematics and software using suitable synthetic
+  data, independent examples and permitted reference datasets." — owner assignment (chat).
+- 2026-11-01 "Missing historical EGX data must not block software or mathematical verification. Keep real-market and
+  investment validation explicitly pending." — owner brief §2 (quoted in T-025).
+- 2026-10-28 "yes do that" — approving paper-based independent verification of existing engines (vault
+  `Paper-Based Method Verification`).
+- Open, not decided here (T-028): B-3 embargo default (T-025 `FINDINGS_REGISTER.md`). This task discloses what the workbench
+  does and changes no default (the workbench has no embargo parameter).
+- Also recorded earlier: 2026-10-28 "Do not change mathematics merely to pass tests; distinguish published methods from custom variants." (WORKER_HANDOFF, as quoted in T-012).
 
 ## Bookkeeping-only paths
 This file.
@@ -73,7 +79,10 @@ This file.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
-| 2026-11-02 23:46 | FAIL as expected: 1 failed, 21 passed; the only offender is `unit/test_quant_factors_independent.py` line 62 (E-10, T-029); this task's file is not listed | HEAD `cf2e55e`, clean | `python -m pytest tests/unit/test_default_suite_isolation.py -p no:randomly -rfEsxX` | `runs\20261102T234604544Z_2b5ef9_cf2e55e1` |
+| 2026-11-03 00:05 | FAIL as expected at base `9ce5964`: 1 failed, 21 passed; only offender `unit/test_quant_factors_independent.py` line 62 (E-10, T-029); this file not listed | HEAD `f83cc46`, clean | isolation test, `-p no:randomly -rfEsxX` | `runs\20261103T000454818Z_10a7b9_f83cc463` |
+| 2026-11-03 00:02 | PASS, 51 passed (existing ML tests) | HEAD `f83cc46`, clean | the three existing ML files | `runs\20261103T000234270Z_691826_f83cc463` |
+| 2026-11-03 00:01 | PASS, 40 passed, 5 xfailed (strict) | HEAD `f83cc46`, clean | new file | `runs\20261103T000113733Z_e80b12_f83cc463` |
+| (superseded) 2026-11-02 23:46 | FAIL as expected: 1 failed, 21 passed; the only offender is `unit/test_quant_factors_independent.py` line 62 (E-10, T-029); this task's file is not listed | HEAD `cf2e55e`, clean | `python -m pytest tests/unit/test_default_suite_isolation.py -p no:randomly -rfEsxX` | `runs\20261102T234604544Z_2b5ef9_cf2e55e1` |
 | 2026-11-02 23:44 | PASS, 51 passed (existing ML tests, unchanged) | HEAD `cf2e55e`, clean | `python -m pytest tests/unit/test_ml_workbench.py tests/unit/test_ml_tuning.py tests/unit/test_ml_lightgbm.py -p no:randomly -rfEsxX` | `runs\20261102T234431573Z_be5f39_cf2e55e1` |
 | 2026-11-02 23:43 | PASS, 38 passed, 3 xfailed (strict), 6 warnings | HEAD `cf2e55e`, clean | `python -m pytest tests/unit/test_ml_workbench_independent.py -p no:randomly -rfEsxX` | `runs\20261102T234350110Z_bfebee_cf2e55e1` |
 
@@ -87,6 +96,7 @@ This file.
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
+| cf2e55e (head 739fb6d) | Claude Code / Opus 5.5, `outputs\tasks\T-032\review\REVIEW_1.md` | ACCEPT_WITH_CHANGES: F1 overlapping-holdout looks (now DEFECT-3, MEDIUM); F2 DEFECT-1 also covers volume, reachability narrower; F3 feature-clock maturity not exercised; F4 4c gap built in; F5 item 5 post-hoc positive control | Amendment `f83cc46`: DEFECT-3 xfail, volume xfail, test_1e mutant, relabels (records amended), owner decisions quoted. Re-review of changed scope only |
 
 ## Log (newest first)
 - 2026-11-03 verifier: worktree read, specification frozen; optional dependencies present (scikit-learn 1.9.1, lightgbm 4.7.0); no install performed.
@@ -108,5 +118,12 @@ This file.
 ## Log (continued)
 - 2026-11-03 verifier: tests `cf2e55e`; three stamps recorded; conformance record written.
 
+## Amendment 1 (post-review, tests `f83cc46`)
+- DEFECT-3 (MEDIUM, rule 9): holdout looks are per dataset id; A's holdout inside B's examined holdout: A reports 0 looks, no warning (strict xfail `test_4e`; 4d pins current behaviour).
+- DEFECT-1 widened to +inf volume (strict xfail). Reachable only via direct `put_bars` / `build_rows` (CSV import rejects non-finite values; DEMO data is finite).
+- Observation for a separate market-data task, not tested: `validate_bar` accepts `Decimal('Infinity')` and raises on `Decimal('NaN')` instead of quarantining.
+- F3: `test_1e` adds a stray delayed bar so a cutoff falls between feature and label times; the mutant dropping `ft <= cutoff` is caught.
+- Relabels (F4/F5): 4c = disclosure present, selection-optimism magnitude NOT TESTED (gap built in by the regime flip); item 5 = baseline construction plus one post-hoc positive control, no power claim. Numeric thresholds were not in pre-registration `b81f5e8`.
+
 ## Next action
-Independent review of the commit that carries this file (tests at `cf2e55e`); then the director decides repair tasks for DEFECT-1 and DEFECT-2.
+Re-review of `<sha of the commit carrying this file>` (changed scope only: test_1e, test_3b volume, test_4e, relabels); then the director opens repair tasks for DEFECT-1/2/3.
