@@ -151,14 +151,17 @@ def test_the_eta_times_tau_mutant_fails_the_tau_not_one_hand_cases(monkeypatch):
 
     def mutant(x, total_shares, eta, gamma, tau):
         temp, perm, _ = real(x, total_shares, eta, gamma, 1.0)           # (eta/1) sum n^2 ...
-        temp = temp * tau * tau                                           # ... times tau^2 = eta*tau instead of eta/tau
+        temp = temp * tau                                                 # ... times tau = eta*tau instead of eta/tau
         return temp, perm, temp + perm
 
     monkeypatch.setattr(EX, "expected_cost_parts", mutant)
+    x = np.array([10.0, 6.0, 0.0])
+    # the mutant values are exactly eta*tau*sum n^2 (the swapped hand values of the docstring)
+    assert EX.expected_cost_parts(x, 10.0, 0.01, 0.0, 0.5)[0] == pytest.approx(0.26, rel=1e-12)
+    assert EX.expected_cost_parts(x, 10.0, 0.01, 0.0, 2.0)[0] == pytest.approx(1.04, rel=1e-12)
     with pytest.raises(AssertionError):
         _tau_cases()
     # the same mutant is invisible at tau = 1, which is why every earlier case in this file missed it
-    x = np.array([10.0, 6.0, 0.0])
     assert EX.expected_cost_parts(x, 10.0, 0.01, 0.0, 1.0)[0] == pytest.approx(0.52, rel=1e-12)
 
 

@@ -71,6 +71,9 @@ schedules are computed and both objectives are reported (``exact_discrete_object
 ``closed_form_objective_gap``); the closed form is the reported ``schedule`` because it is the catalogue's definition,
 and the gap makes the discretisation error an output rather than an assumption.
 
+**Domain.** ``run()`` refuses (``MethodRefused``) when ``eta/tau <= gamma/2`` (``eta_tilde <= 0``, equality included):
+there the reported interior schedule and frontier are not a valid cost/risk trade-off (T-033 DEFECT-1, repaired in T-036).
+
 **Units are part of the result.** ``total_shares`` in shares (fractional shares are allowed and stated as such: the
 model is continuous in quantity and does not model lot sizes), ``initial_price`` in EGP/share, ``sigma_ann`` as an
 annualised return volatility (dimensionless), ``sigma`` in EGP/share/sqrt(session), ``eta`` in EGP*session/share^2,
@@ -137,6 +140,8 @@ SPEC = EngineSpec(
         "The reported schedule is the continuous closed form, not the exact discrete optimum: the objective gap is "
         "reported so the discretisation error is visible.",
         "No parameter is estimated from data; results are properties of the stated assumptions only.",
+        "run() refuses when eta/tau <= gamma/2 (eta_tilde <= 0): there the interior schedule and frontier are not a "
+        "valid cost/risk trade-off. Use more slices, a shorter horizon, a lower gamma or a higher eta.",
     ),
     capability={"backend_complete": "YES", "gui_complete": "YES (quant workbench)", "synthetic_verified": "YES",
                 "restricted_historical_tested": "NOT RUN (the model reads no market data)",
@@ -360,8 +365,9 @@ def run(panel: ResearchPanel | None, p: dict[str, Any], seed: int | None, cost: 
         raise MethodRefused(
             f"eta/tau = {eta / tau:.6g} does not exceed gamma/2 = {gamma / 2.0:.6g} (eta = {eta:.6g}, tau = {tau:.6g} "
             f"sessions, gamma = {gamma:.6g}): eta_tilde = eta/tau - gamma/2 must be positive. Outside that bound the "
-            "reported interior schedule and frontier are not a valid cost/risk trade-off (expected cost falls as risk "
-            "aversion rises; over sell-only schedules the minimum is to sell everything in slice 1). Use more slices "
+            "reported interior schedule and frontier are not a valid cost/risk trade-off (expected cost does not rise as "
+            "risk aversion rises: it is flat at eta_tilde = 0 and falls for eta_tilde < 0; over sell-only schedules "
+            "selling everything in slice 1 is a minimum, not unique at lam = 0). Use more slices "
             "(n_slices), a shorter horizon_days, a lower gamma or a higher eta so that eta/tau > gamma/2")
     sigma = s0 * float(p["sigma_ann"]) / math.sqrt(SESSIONS_PER_YEAR)     # EGP/share per sqrt(session)
     notional = X * s0
