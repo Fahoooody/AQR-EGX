@@ -1,6 +1,6 @@
 # T-043 — Repair of the composition, registry and parameter defects found by T-035 (DEFECT-1, 1b, 2, 3, 4, 5, 6)
 
-Status: REVIEW
+Status: DONE (joint-analysis/2; Opus `egx-reviewer` ACCEPT_WITH_CHANGES at `4eb9f7a`, fixes accepted by the Opus director at `87d3397`)
 Writer: Claude Code / Sonnet 5.5 (implementer, sole writer of this worktree), since 2026-11-03 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-043   Branch: task/T-043   Base: 0ad076216f0b500a8c888a0c7610644f18ee16f8 (`0ad0762`, integration head incl. T-035)
 Resources: test-home
@@ -76,6 +76,7 @@ This file. Every other change needs a new stamp.
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
 | `4eb9f7a` | Claude Code / Opus 5.5 (independent reviewer) | ACCEPT_WITH_CHANGES, two small items: (1) pin the bridging case and state the conservative union rule; (2) LOW: quant-run refusal repeated "declared but not available" | Director ruling (a'): same-family merging and the transitive union of port and family links into one evidence unit are ACCEPTED (they can only under-count, never overclaim). Both items applied; the director checks directly, no further review cycle. |
+| `87d3397` (changed lines `4eb9f7a..87d3397`) | Claude Code / Opus 5.5 (T-028 director; implementer Sonnet 5.5). Review text saved by the director: `outputs\tasks\T-043\review\REVIEW_1.md` | **ACCEPT.** quant-run refusal now reads once (`unknown engine 'x'{note}.`); the rule comment at `_evidence_units` states the transitive union and its conservative direction; the new test pins P→C plus D-in-C's-family as one evidence unit saying "one line of evidence". No other line changed. Stamp `runs\20261103T211923096Z_aa83d3_87d33972` PASS (1102 tests, polluting modules first). | DONE; integrated by the director. |
 
 ## Log (newest first)
 - 2026-11-03 Claude Code / Sonnet 5.5: review items applied. Rule (a'): evidence-unit links (port edges, same engine and panel, same family) are unioned transitively, so a member related to another only through a bridge is in the same unit; this is conservative (it can only under-count independent evidence, never overclaim); stated in a comment at `_evidence_units` and pinned by `test_a_member_related_to_the_producer_only_through_a_bridge_is_one_unit` in `tests/unit/test_quant_study.py`. The quant-run refusal now reads `unknown engine 'x' - <reason>.` (the reason appears once). Stash slip recorded: a stray `git stash` was run once during a digest probe and `git stash pop` followed at once; the reviewer confirmed nothing was lost (reflog; stash 47c953c had the same src as 4eb9f7a).
@@ -83,4 +84,4 @@ This file. Every other change needs a new stamp.
 - 2026-11-03 Claude Code / Sonnet 5.5: task file written and committed as pre-registration.
 
 ## Next action
-director check of 87d3397
+None in this task (integrated by the T-028 director). F6 (NOT_RUN reason wording) stays UNRESOLVED from T-035; the web panel does not yet display `evidence_units` (frontend follow-up).
