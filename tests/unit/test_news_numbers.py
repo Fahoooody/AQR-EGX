@@ -28,6 +28,7 @@ BILLION = "\u0645\u0644\u064a\u0627\u0631"
 THOUSAND = "\u0623\u0644\u0641"
 EGP_AR = "\u062c\u0646\u064a\u0647"
 Q1_AR = "\u0627\u0644\u0631\u0628\u0639 \u0627\u0644\u0623\u0648\u0644"
+FY_AR = "\u0627\u0644\u0639\u0627\u0645 \u0627\u0644\u0645\u0627\u0644\u064a"
 CONSOLIDATED_AR = "\u0627\u0644\u0645\u062c\u0645\u0639\u0629"
 STANDALONE_AR = "\u063a\u064a\u0631 " + CONSOLIDATED_AR
 SHARES_AR = "\u0623\u0633\u0647\u0645"
@@ -49,6 +50,7 @@ def test_the_arabic_escapes_in_this_file_are_the_characters_they_claim():
     for ch, name in named.items():
         assert unicodedata.name(ch) == name, (ch, unicodedata.name(ch))
     assert unicodedata.name(MILLION[0]) == "ARABIC LETTER MEEM"
+    assert unicodedata.name(FY_AR[0]) == "ARABIC LETTER ALEF"
     assert unicodedata.name(SHARES_AR[0]) == "ARABIC LETTER ALEF WITH HAMZA ABOVE"
 
 
@@ -181,6 +183,18 @@ def test_a_period_needs_a_label_and_exactly_one_year_and_says_why_when_it_has_no
     period, reason = detect_period("revenue in 2026 was higher")
     assert period is None and reason and "the reporting period is not stated" in reason
     assert detect_period("nothing dated here") == (None, None)
+
+
+def test_a_year_printed_in_arabic_indic_digits_is_still_the_year_of_the_period():
+    """The year is folded before it is matched; a filing that prints ٢٠٢٥ names the same date as 2025."""
+    assert detect_period(FY_AR + " " + ar("2025")) == ("2025-FY", None)
+    txt = "announced profit of " + ar("1250") + " " + MILLION + " " + EGP_AR + " in " + FY_AR + " " + ar("2025")
+    found = first_numbers(txt)
+    assert [str(n.value) for n in found] == ["1250", "2025"], "the year is flagged as a date, never deleted"
+    assert found[0].digit_script is DigitScript.ARABIC_INDIC
+    assert found[0].unit == "EGP millions"
+    assert found[1].note == LIKELY_YEAR_NOTE
+    assert detect_period(Q1_AR + " " + ar("2025") + " vs " + ar("2024"))[0] is None
 
 
 def test_scope_checks_standalone_first_because_the_negation_contains_the_plain_word():

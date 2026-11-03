@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal, InvalidOperation
 
 from egxlab.newsdoc.records import DigitScript, ReportScope
@@ -96,6 +96,7 @@ class NumberReading:
     currency: str | None
     percent: bool
     note: str | None = None       # why a value could not be read, or why it is ambiguous
+    span: tuple[int, int] | None = None   # offsets in the text it was read from; None for a bare token
 
 
 def classify_digits(text: str) -> DigitScript:
@@ -178,8 +179,12 @@ def _clean_parts(body: str) -> tuple[str, str, str, str | None]:
 
 
 def looks_like_year(token: str, context: str) -> bool:
-    """A bare four-digit year sitting in the same phrase as a period label is a date, not an amount."""
-    if not _BARE_YEAR.fullmatch(token):
+    """A bare four-digit year sitting in the same phrase as a period label is a date, not an amount.
+
+    Both digit systems count. A filing that prints its year in Arabic-Indic digits names the same date,
+    and a rule that reads only ASCII years would let it pass as an amount.
+    """
+    if not _BARE_YEAR.fullmatch(normalize_digits(token)):
         return False
     return any(rx.search(context) for rx, _ in _PERIOD_LABELS)
 
@@ -286,9 +291,13 @@ def detect_unit(token: str, context: str = "") -> tuple[str | None, str | None]:
 
 
 def detect_period(text: str) -> tuple[str | None, str | None]:
-    """A period label plus the reason it is or is not usable: a bare year is not a period."""
+    """A period label plus the reason it is or is not usable: a bare year is not a period.
+
+    Years are found after folding both Arabic digit systems, so "العام المالي ٢٠٢٥" yields the same
+    "2025-FY" as the Western printing. The label itself is matched in the text as printed.
+    """
     label = next((name for rx, name in _PERIOD_LABELS if rx.search(text)), None)
-    distinct = sorted(set(_YEARS.findall(text)))
+    distinct = sorted(set(_YEARS.findall(normalize_digits(text))))
     if label and len(distinct) == 1:
         return f"{distinct[0]}-{label}", None
     if label and len(distinct) > 1:
@@ -309,8 +318,10 @@ def detect_scope(text: str) -> ReportScope:
     return ReportScope.UNKNOWN
 
 
-def first_numbers(text: str, *, limit: int = 20, context_window: int = 60) -> list[NumberReading]:
+def first_numbers(text: str, *, limit: int | None = 20, context_window: int = 60) -> list[NumberReading]:
     """Every quantity token in document order, each read with the text around it as context.
+
+    ``limit=None`` returns all of them, which is what a caller that must report a denominator needs.
 
     Digits inside a quarter or half label are left to ``detect_period``; reading "1" out of "Q1" as a
     quantity is how a table row turns into a phantom fact. A money figure glued to its currency symbol
@@ -322,7 +333,7 @@ def first_numbers(text: str, *, limit: int = 20, context_window: int = 60) -> li
         if _is_period_label_digit(text[max(0, m.start() - 3):m.start()], text[m.end():m.end() + 3]):
             continue
         ctx = text[max(0, m.start() - context_window):min(len(text), m.end() + context_window)]
-        out.append(parse_number(m.group(0), context=ctx))
-        if len(out) == limit:
+        out.append(replace(parse_number(m.group(0), context=ctx), span=(m.start(), m.end())))
+        if limit is not None and len(out) == limit:
             break
     return out

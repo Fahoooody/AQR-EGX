@@ -208,7 +208,7 @@ class FactCandidate(Record):
     observation_id: str
     doc_key: str | None = None
     page: int | None = None
-    anchor: str | None = None             # "char:1234-1290" or "bbox:312,188,540,204"
+    anchor: str | None = None             # "char:1234-1290", "bbox:312,188,540,204" or "cell:row=..|col=.."
     row_label: str | None = None
     column_label: str | None = None
     security_id: str | None = None
