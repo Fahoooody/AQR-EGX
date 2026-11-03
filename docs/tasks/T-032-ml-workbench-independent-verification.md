@@ -1,6 +1,6 @@
 # T-032 — Independent leakage and evaluation-integrity verification of the ML workbench (DR-010)
 
-Status: REVIEW (verification complete; two defects reproduced as strict xfails, no `src/` change; not pushed, not integrated)
+Status: DONE (verification; two Opus reviews, final changed-lines check ACCEPT by the director at `022c27e`; DEFECT-1..3 reproduced as strict xfails, no `src/` change; repairs → T-039)
 Writer: Claude Code / Sonnet 5.5 (verifier, sole writer of this worktree), since 2026-11-03 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-032   Branch: task/T-032   Base: 9ce59643 (`9ce5964`, T-012 merge into the integration branch)
 Resources: test-home
@@ -100,6 +100,8 @@ This file.
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
 | cf2e55e (head 739fb6d) | Claude Code / Opus 5.5, `outputs\tasks\T-032\review\REVIEW_1.md` | ACCEPT_WITH_CHANGES: F1 overlapping-holdout looks (now DEFECT-3, MEDIUM); F2 DEFECT-1 also covers volume, reachability narrower; F3 feature-clock maturity not exercised; F4 4c gap built in; F5 item 5 post-hoc positive control | Amendment `f83cc46`: DEFECT-3 xfail, volume xfail, test_1e mutant, relabels (records amended), owner decisions quoted. Re-review of changed scope only |
+| 3ced9ed (head 6a8c528) | Claude Code / Opus 5.5 (`egx-reviewer`, re-review of changed scope), `outputs\tasks\T-032\review\REVIEW_2.md`, simulated-repair trees `review\tree_*` | ACCEPT_WITH_CHANGES: F1–F5 confirmed fixed; every strict xfail passes under a simulated correct repair. R2-1 LOW: the store-route DEFECT-1 xfail would stay failing if only `validate_bar` were fixed. R2-2 LOW: `test_9_ece` still pinned the absence of an ECE disclosure. R2-3/R2-4 INFO: required repair shape for test_4e; stale wording | All four applied in `022c27e` (tests) and the task file |
+| 022c27e (changed lines `3ced9ed..022c27e` only) | Claude Code / Opus 5.5 (T-028 director; verifier Sonnet 5.5) | **ACCEPT.** The store-route xfail now accepts either correct route (quarantined revision keeping the label from the original finite close, or no LABELLED row); the ECE pin assertion is removed; no other test line changed. Stamp `runs\20261103T042056732Z_004abb_022c27e1` (37 passed, 5 xfailed) | DONE as a verification; integrated by the director; repairs → T-039 |
 
 ## Log (newest first)
 - 2026-11-03 verifier: worktree read, specification frozen; optional dependencies present (scikit-learn 1.9.1, lightgbm 4.7.0); no install performed.
@@ -141,4 +143,4 @@ This file.
 - Stamp: new file 37 passed, 5 xfailed, `runs\20261103T042056732Z_004abb_022c27e1` (clean tree `022c27e`). Other files unchanged since `3ced9ed`.
 
 ## Next action
-Director check of `022c27e` (tests; the head after it only changes this file); then the director opens repair tasks for DEFECT-1/2/3.
+None in this task. DEFECT-1/2/3 are repaired in T-039; the shared `validate_bar` non-finite issue is recorded in T-028 as a market-data dependency (not engine scope).
