@@ -204,6 +204,23 @@ def test_a_registry_with_a_deleted_engine_is_caught(monkeypatch, tmp_path):
     assert "frontier" not in {e["name"] for e in c.get("/api/v1/quant/engines").json()["data"]["engines"]}
 
 
+@pytest.mark.xfail(strict=True, reason="T-035 DEFECT-6 (presentation): a declared engine module that imports but never registers "
+                                       "is in neither the registry nor unavailable_engines() (which lists import failures "
+                                       "only), so /quant/engines does not say it is missing, and run_experiment calls it "
+                                       "'not a declared engine module' although it is declared")
+def test_defect6_a_declared_engine_that_is_not_registered_is_listed_as_unavailable_with_a_reason(monkeypatch, tmp_path):
+    W.load_engines()
+    monkeypatch.setattr(W, "ENGINES", {k: v for k, v in W.ENGINES.items() if k != "frontier"})
+    W.load_engines()                                           # what the API does on every listing
+    assert "frontier" in {u["engine"] for u in W.unavailable_engines()}
+    assert all(u["error"] for u in W.unavailable_engines() if u["engine"] == "frontier")
+    c, _ = _client(tmp_path / "h")
+    assert "frontier" in {u["engine"] for u in c.get("/api/v1/quant/engines").json()["data"]["unavailable"]}
+    with pytest.raises(ValueError) as e:
+        W.run_experiment(QuantHome(tmp_path / "q"), "frontier", panel_spec=REAL_PANEL, params={}, costs=COSTS)
+    assert "not a declared engine module" not in str(e.value)
+
+
 def test_the_declared_catalogue_is_the_t028_scope_and_loads_cleanly():
     assert set(W.ENGINE_MODULES) == DECLARED and len(W.ENGINE_MODULES) == 18
     W.load_engines()
@@ -515,6 +532,7 @@ def _post_text(c, url, body):
 _RUN = '{{"engine":"momentum","panel":{panel},"params":{params},"seed":1,"confirm":"RESEARCH_ONLY"}}'
 _PANEL = '{"kind":"synthetic","seed":5,"n_assets":4,"n_sessions":150}'
 _PANEL_INF = '{"kind":"synthetic","seed":5,"n_assets":Infinity,"n_sessions":150}'
+_PANEL_SESS_INF = '{"kind":"synthetic","seed":5,"n_assets":4,"n_sessions":Infinity}'
 _PARAMS = '{"mode":"signal_study","horizon":5,"lookback":20}'
 _PRESET = ('{{"name":"d3","panel":{panel},"members":[{{"engine":"momentum","params":{params}}}],'
            '"confirm":"RESEARCH_ONLY"}}')
@@ -523,10 +541,12 @@ DEFECT3_ROUTES = [
     ("quant-run", _RUN.format(panel=_PANEL, params='{"cash_buffer":' + HUGE + "}"), "cash_buffer"),
     ("quant-run", _RUN.format(panel=_PANEL, params='{"grid_top_k":[' + HUGE + "]}"), "grid_top_k"),
     ("quant-run", _RUN.format(panel=_PANEL_INF, params=_PARAMS), "n_assets"),
+    ("quant-run", _RUN.format(panel=_PANEL_SESS_INF, params=_PARAMS), "n_sessions"),
     ("quant-run", _RUN.format(panel=_PANEL, params='{"lookback":NaN}'), "lookback"),
     ("quant-preset-save", _PRESET.format(panel=_PANEL, params='{"lookback":' + HUGE + "}"), "lookback"),
     ("quant-preset-save", _PRESET.format(panel=_PANEL, params='{"lookback":Infinity}'), "lookback"),
     ("quant-preset-save", _PRESET.format(panel=_PANEL_INF, params=_PARAMS), "n_assets"),
+    ("quant-preset-save", _PRESET.format(panel=_PANEL_SESS_INF, params=_PARAMS), "n_sessions"),
 ]
 
 
@@ -1095,6 +1115,7 @@ def test_defect5_a_zero_is_not_a_sign_and_is_not_counted_as_agreement(reg, home,
         _const(reg, f"zz_z{i}", f"famz{i}", v)
     _, study = _study(home, [{"engine": f"zz_z{i}"} for i in range(len(values))])
     text = _units(study)
+    assert study.joint["comparisons"][0]["verdict"] not in ("AGREE_SIGN", "DISAGREE_SIGN"), "a zero has no sign"
     assert "consistent evidence" not in text and not MANY.search(text), text
 
 
