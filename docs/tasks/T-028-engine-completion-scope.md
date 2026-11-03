@@ -25,12 +25,12 @@ verification_20261028\COVERAGE_AND_SOURCE_PINS.csv` routing), and T-025's `FINDI
 | A2 | Integrate T-012 (reviewed pairs independent tests; T-025 C-1) | T-012 | — | **Integrated** `9ce5964`; pairs files pass, the one failure is E-10 (B1): stamp `outputs\tasks\T-012\runs\20261102T232123031Z_8835d8_9ce59643` |
 | B1 | E-10: default suite red — external P010 path outside a `LIVE_*` constant in `test_quant_factors_independent.py:62` | T-029 | — | **Integrated** `ee42998` (+ record fix `44d3514`); Sonnet review ACCEPT; post-integration PASS stamp `outputs\tasks\T-029\runs\20261102T233620278Z_66d448_ee42998b` |
 | B2 | Pairs disclosures (T-012 Low findings), computation unchanged; D-c stays the owner's | T-015 | A2 | **Integrated** `e111403` (`pairs-backtester/3`); Opus review ACCEPT; post-integration PASS (74) stamp `outputs\tasks\T-015\runs\20261102T234757521Z_88085b_e1114035` |
-| C1 | Hill/EVT tail risk (`quant/tails.py`, `tail-risk/1`, `evt-gof/1`): paper-pinned independent verification | T-030 | — | verification at `014d9ea`; DEFECT-1 (VaR/ES printed outside the eq. (10) domain), DEFECT-2 (Low, non-finite inputs) reproduced as strict xfails; finishing the second calibration study |
-| C2 | Monte Carlo / stochastic simulation (`quant/montecarlo.py`, `montecarlo-risk/1`) | T-031 | — | REVIEW at `f8ac45f` (55 passed, 1 strict xfail: DEFECT-1 Low, ES drops an observation tied with the VaR quantile); Opus review running |
-| C3 | ML workbench (`research/ml/*`): leakage, preprocessing, alignment, tuning/evaluation separation, baselines, seeds, artifact identity | T-032 | — | REVIEW at `cf2e55e` (38 passed, 3 strict xfails: DEFECT-1 +inf close labelled, DEFECT-2 calibration disclosure names forests only); Opus review running |
-| C4 | Almgren–Chriss execution (`quant/execution.py`, `almgren-chriss/1`) | T-033 | — | verifier running from `44d3514` |
-| C5 | Order-book simulation (`quant/orderbook.py`, `lob-sim/1`) | T-034 | — | verifier running from `e111403` |
-| R1 | Repairs of defects reproduced in C1–C5 (one task per engine family, after each review) | T-036+ | the C-review | not opened yet |
+| C1 | Hill/EVT tail risk (`quant/tails.py`, `tail-risk/1`, `evt-gof/1`): paper-pinned independent verification | T-030 | — | review 1 ACCEPT_WITH_CHANGES at `014d9ea` (Opus); amendment in progress. Director ruling: at exactly p = 1 − n_u/n eq. (10) reduces to the threshold u, reported as a declared convention; only p strictly below is not estimable. DEFECT-1 (HIGH per review: VaR below the threshold printed), DEFECT-2 (Low, non-finite inputs, wider), DEFECT-3 (Medium, unconditional EVT undisclosed) → repair T-037 |
+| C2 | Monte Carlo / stochastic simulation (`quant/montecarlo.py`, `montecarlo-risk/1`) | T-031 | — | review 1 ACCEPT_WITH_CHANGES; amended at `e6dadf7` (58 passed, 4 strict xfails: DEFECT-1 Low ES tie ×2, DEFECT-2 Medium run-end bootstrap non-uniformity undisclosed, DEFECT-3 Low t-mean infinite undisclosed); Opus re-review running → repair T-038 |
+| C3 | ML workbench (`research/ml/*`): leakage, preprocessing, alignment, tuning/evaluation separation, baselines, seeds, artifact identity | T-032 | — | review 1 ACCEPT_WITH_CHANGES; amended at `3ced9ed` (37 passed, 5 strict xfails: DEFECT-1 non-finite close/volume, DEFECT-2 calibration wording, DEFECT-3 Medium holdout looks not overlap-aware); Opus re-review running → repair T-039. Dependency recorded, not done: `validate_bar` accepts ±Infinity and raises on NaN (market-data code, outside engine scope) |
+| C4 | Almgren–Chriss execution (`quant/execution.py`, `almgren-chriss/1`) | T-033 | — | **Integrated** `d2d3bcc`; Opus review ACCEPT_WITHIN_STATED_SCOPE; post-integration PASS (75 passed, 1 xfailed) `outputs\tasks\T-033\runs\20261103T000416536Z_3ee634_d2d3bcc8` |
+| C5 | Order-book simulation (`quant/orderbook.py`, `lob-sim/1`) | T-034 | — | verifier interrupted by the usage limit 2026-11-03 ~02:15 Cairo, resumed |
+| R1 | Repairs: T-036 Almgren–Chriss (refuse η̃ ≤ 0, `panel_kinds=(none,)`, `almgren-chriss/2`); T-037 tails, T-038 Monte Carlo, T-039 ML (opened after each C-review closes) | T-036…T-039 | the C-review | T-036 at REVIEW `af8664d` (all 5 stamps PASS), Opus review running |
 | C6 | Experiments, presets, study composition, joint analysis, registry reachability, saved-experiment reopen, engine refusals and labels (`quant/workbench.py`, `study.py`, `experiments.py`, quant API routes) | T-035 | C1–C5 code changes, if any | open |
 | F | Final acceptance: full backend suite + frontend checks on the integrated head, compared test-by-test with the T-025 baseline (`runs\20261101T143015805Z_430a4d_1bf39845`: 1 failed E-10, 3220 passed, 4 skipped, 29 deselected, 6 xfailed) | T-028 | all above | open |
 
@@ -90,6 +90,8 @@ This file. Every other change needs a stamp in its own task.
 | --- | --- | --- | --- |
 
 ## Log (newest first)
+
+- 2026-11-03 06:15 Cairo Claude Code (Opus): checkpoint after the usage-limit interruption. Integrated: T-033 (`d2d3bcc`). Running: T-030 amendment, T-031/T-032 Opus re-reviews, T-036 Opus review, T-034 verifier (resumed). Rule applied to every C-task: no passing test may pin output a strict xfail declares defective.
 
 - 2026-11-03 01:55 Claude Code (Opus): T-029 and T-015 integrated with post-integration PASS; T-031/T-032 at REVIEW
   (Opus `egx-reviewer` for each, the verifiers were Sonnet); T-033, T-034 dispatched; LOW deferred from the T-029
