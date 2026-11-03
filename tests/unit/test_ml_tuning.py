@@ -482,3 +482,12 @@ def test_both_look_counts_are_labelled_shared_and_own_in_the_api(home):
     det = c.get(f"/api/v1/ml/runs/{r['run_id']}").json()["data"]
     assert (det["holdout_looks_shared"], det["holdout_looks_own"]) == (1, 1) and det["holdout_looks"] == 1
     assert det["dataset"]["research_exposure"] == []
+
+
+def test_the_tune_message_includes_the_selection_bias_note(home):
+    h, st = home
+    c, _ = _client(h)
+    ds = c.post("/api/v1/actions/ml-build-dataset", headers=HDR, json={}).json()["data"]["dataset_id"]
+    t = c.post("/api/v1/actions/ml-tune", headers=HDR, json={"dataset_id": ds, "model_id": "random_forest", "n_folds": 3,
+                                                             "grid": {"n_estimators": [20], "max_depth": [2, 3]}}).json()["data"]
+    assert "SELECTION BIAS" in t["message"] and "The holdout was not examined" in t["message"]

@@ -534,27 +534,35 @@ def holdout_warnings(store: Store, ds: MLDataset, own_before: int, *, home: Path
                    "untouched test.")
     if home is not None:
         for e in research_exposure(store, ds, home, mode):
+            if e.get("unknown"):
+                out.append(f"WARNING: research exposure of this holdout from dataset {e['dataset_id']} could not be "
+                           "determined (artifact missing or modified); treat this holdout as possibly exposed.")
+                continue
+            what = ("were planned to be scored (a run without a completed result counts its planned folds) by"
+                    if e.get("upper_bound") else "were scored by")
             out.append(f"WARNING: this holdout was already exposed to research on dataset {e['dataset_id']}: "
-                       f"{_sessions_text(e['sessions'])} inside it were scored by {len(e['run_ids'])} research run(s) "
-                       f"({', '.join(e['run_ids'])}); this is a research exposure, not a holdout look, but this holdout "
-                       "is not an untouched test for anything selected on that dataset.")
+                       f"{_sessions_text(e['sessions'], e.get('upper_bound'))} inside it {what} {len(e['run_ids'])} "
+                       f"research run(s) ({', '.join(e['run_ids'])}); this is a research exposure, not a holdout look, but "
+                       "this holdout is not an untouched test for anything selected on that dataset.")
     return out
 
 
 # --------------------------------------------------------------------------------------- research exposure (T-042)
-def _sessions_text(n: int | None) -> str:
-    return "an unknown number of sessions" if n is None else f"{n} session(s)"
+def _sessions_text(n: int | None, upper_bound: bool | None = False) -> str:
+    if n is None:
+        return "an unknown number of sessions"
+    return f"up to {n} session(s)" if upper_bound else f"{n} session(s)"
 
 
 def _scored_sessions(store: Store, home: Path, mode: str, b: MLDataset,
-                     run_ids: set[str] | None = None) -> dict[str, set[date]] | None:
+                     run_ids: set[str] | None = None) -> tuple[dict[str, set[date]], set[str]] | None:
     """For every research (no-holdout) run of dataset ``b`` that has an attempt: the sessions its folds scored (evaluated
     folds of its completed result; a run without one is counted by its planned fold windows, an upper bound). ``None`` when
     the dataset's rows cannot be read back."""
     runs = [r for r in store.query(MLRun, where="json_extract(payload,'$.dataset_id')=?", params=(b.dataset_id,))
             if r.holdout is None and attempts(store, r.run_id) and (run_ids is None or r.run_id in run_ids)]
     if not runs:
-        return {}
+        return {}, set()
     try:
         rows = load_rows(home, mode, b)
     except WorkbenchRefused:
@@ -563,16 +571,18 @@ def _scored_sessions(store: Store, home: Path, mode: str, b: MLDataset,
     lab = lab[[e < b.holdout_start for e in lab["label_end"]]]          # research test rows end before the holdout
     sessions = sorted(set(lab["session"]))
     out: dict[str, set[date]] = {}
+    bound: set[str] = set()                       # runs counted by planned windows (no completed result)
     for r in runs:
         done = [x for x in results(store, r.run_id).values() if x.status == "COMPLETED"]
         if done:
             wins = [(f["test_first"], f["test_last"]) for f in done[0].folds
                     if f.get("set") == "fold" and not f.get("skipped") and f.get("test_first")]
         else:
+            bound.add(r.run_id)
             wins = [(f["test_start"], f["test_end"]) for f in r.folds]
         spans = [(date.fromisoformat(str(x)), date.fromisoformat(str(y))) for x, y in wins]
         out[r.run_id] = {s for s in sessions if any(x <= s <= y for x, y in spans)}
-    return out
+    return out, bound
 
 
 def _tuning_ids(store: Store, dataset_id: str, run_ids: set[str]) -> list[str]:
@@ -584,16 +594,18 @@ def _tuning_ids(store: Store, dataset_id: str, run_ids: set[str]) -> list[str]:
     return sorted(out)
 
 
-def _exposure(store: Store, b: MLDataset, a: MLDataset, scored: dict[str, set[date]] | None) -> dict[str, Any] | None:
+def _exposure(store: Store, b: MLDataset, a: MLDataset, scored: tuple[dict[str, set[date]], set[str]] | None) -> dict[str, Any] | None:
     """What dataset ``b``'s research scored inside dataset ``a``'s holdout window (``holdout_start .. data_end``)."""
     if scored is None:
-        return {"dataset_id": b.dataset_id, "sessions": None, "run_ids": [], "tuning_ids": []}
+        return {"dataset_id": b.dataset_id, "sessions": None, "run_ids": [], "tuning_ids": [], "unknown": True,
+                "upper_bound": False}
+    scored, bound = scored
     inside = {rid: {s for s in ss if a.holdout_start <= s <= a.data_end} for rid, ss in scored.items()}
     inside = {rid: ss for rid, ss in inside.items() if ss}
     if not inside:
         return None
     return {"dataset_id": b.dataset_id, "sessions": len(set().union(*inside.values())), "run_ids": sorted(inside),
-            "tuning_ids": _tuning_ids(store, b.dataset_id, set(inside))}
+            "upper_bound": bool(bound & set(inside)), "tuning_ids": _tuning_ids(store, b.dataset_id, set(inside))}
 
 
 def _could_reach(b: MLDataset, a: MLDataset) -> bool:
@@ -633,9 +645,21 @@ def exposed_holdouts(store: Store, b: MLDataset, home: Path, mode: str,
 
 def exposure_note(exposed: list[dict[str, Any]], subject: str) -> str:
     """The plain-words record of what ``subject`` (a run or tuning) scored inside other datasets' holdouts."""
-    parts = "; ".join(f"{_sessions_text(e['sessions'])} inside the holdout of dataset {e['dataset_id']}" for e in exposed)
-    return (f"RESEARCH EXPOSURE: {subject} scored {parts}; this is a research exposure, not a holdout look, but that "
-            "holdout is no longer independent of the selection made here.")
+    known = [e for e in exposed if not e.get("unknown")]
+    unknown = [e for e in exposed if e.get("unknown")]
+    parts = "; ".join(f"{_sessions_text(e['sessions'], e.get('upper_bound'))} inside the holdout of dataset "
+                      f"{e['dataset_id']}" for e in known)
+    text = "RESEARCH EXPOSURE:"
+    if known:
+        text += (f" {subject} scored {parts}"
+                 + (" (an upper bound: planned folds of a run without a completed result)"
+                    if any(e.get("upper_bound") for e in known) else "")
+                 + "; this is a research exposure, not a holdout look, but that holdout is no longer independent of the "
+                   "selection made here.")
+    if unknown:
+        text += (f" Research exposure of the holdout of dataset {', '.join(e['dataset_id'] for e in unknown)} could not be "
+                 "determined (artifact missing or modified); treat it as possibly exposed.")
+    return text
 
 
 def _looks(store: Store, dataset_id: str) -> dict[str, int]:

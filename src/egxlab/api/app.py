@@ -478,7 +478,7 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
             if not new:
                 return True, f"Already completed (same grid, settings and implementation): {spec.tuning_id}. Not recomputed."
             pick = (f"candidate {res.selected['candidate_index']} selected" if res.selected else "nothing selected")
-            warned = [n for n in res.notes if n.startswith(("WARNING", "RESEARCH EXPOSURE"))]   # in plain words
+            warned = [n for n in res.notes if n.startswith(("WARNING", "RESEARCH EXPOSURE", "SELECTION BIAS"))]   # in plain words
             tail = (" " + " ".join(warned)) if warned else ""
             return res.status == "COMPLETED", (f"Tuning {spec.tuning_id} {res.status.lower()}: {res.n_trials} trials, "
                                                f"{pick}. The holdout was not examined.{tail}")

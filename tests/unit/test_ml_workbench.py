@@ -469,7 +469,8 @@ def test_research_on_a_later_dataset_is_recorded_as_exposure_of_an_older_holdout
         spec_a, _, _ = W.run(s, h, "demo", dataset_id=a.dataset_id, model_id="base_rate")
         inside = {d for d in _scored_sessions(h, res_b) if a.holdout_start <= d <= a.data_end}   # independent oracle
         assert inside                                                  # the scenario really exposes A's holdout
-        expected = [{"dataset_id": b.dataset_id, "sessions": len(inside), "run_ids": [spec_b.run_id], "tuning_ids": []}]
+        expected = [{"dataset_id": b.dataset_id, "sessions": len(inside), "run_ids": [spec_b.run_id], "upper_bound": False,
+                     "tuning_ids": []}]
         assert W.research_exposure(s, a, h, "demo") == expected
         assert W.research_exposure(s, b, h, "demo") == []             # A's research ends before B's holdout starts
         assert (W.own_holdout_looks(s, a.dataset_id), W.holdout_looks(s, a.dataset_id)) == (0, 0)   # not a look
@@ -508,3 +509,45 @@ def test_exposed_holdouts_names_the_datasets_a_research_run_scored_sessions_of(h
         got = W.exposed_holdouts(s, b, h, "demo")
         assert [(g["dataset_id"], g["sessions"] > 0) for g in got] == [(a.dataset_id, True)]
         assert W.exposed_holdouts(s, a, h, "demo") == []
+
+
+def test_an_upper_bound_exposure_says_up_to_and_a_completed_one_keeps_the_exact_wording(home, monkeypatch):
+    """T-042 review F1: a run without a completed result counts its planned windows, so the text must say 'up to N'."""
+    h, st = home
+    with _open(st) as s:
+        a, _ = W.build_dataset(s, h, "demo", horizon=5, holdout_fraction=0.3)
+        b, _ = W.build_dataset(s, h, "demo", horizon=5, holdout_fraction=0.1)
+        _, ok, _ = W.run(s, h, "demo", dataset_id=b.dataset_id, model_id="base_rate")
+        exact = W.research_exposure(s, a, h, "demo")
+        assert exact[0]["upper_bound"] is False
+        note = W.exposure_note(W.exposed_holdouts(s, b, h, "demo"), "this run")
+        assert f"scored {exact[0]['sessions']} session(s)" in note and "up to" not in note and "upper bound" not in note
+        w = next(x for x in W.holdout_warnings(s, a, 0, home=h, mode="demo") if "exposed to research" in x)
+        assert f"{exact[0]['sessions']} session(s) inside it were scored by" in w and "up to" not in w
+        monkeypatch.setattr(M, "fit_predict", lambda *x, **k: (_ for _ in ()).throw(RuntimeError("boom")))
+        spec_f, res_f, _ = W.run(s, h, "demo", dataset_id=b.dataset_id, model_id="random_forest", params=SMALL_RF)
+        assert res_f.status == "FAILED"
+        up = W.research_exposure(s, a, h, "demo")[0]
+        assert up["upper_bound"] is True and spec_f.run_id in up["run_ids"]
+        note = W.exposure_note(W.exposed_holdouts(s, b, h, "demo", {spec_f.run_id}), "this run")
+        assert f"scored up to {up['sessions']} session(s)" in note and "upper bound" in note
+        w = next(x for x in W.holdout_warnings(s, a, 0, home=h, mode="demo") if "exposed to research" in x)
+        assert f"up to {up['sessions']} session(s)" in w and "planned" in w
+
+
+def test_an_unreadable_exposing_dataset_is_unknown_with_its_own_sentence(home):
+    """T-042 review F2: a missing or modified artifact must not read as 'scored by 0 research run(s) ()'."""
+    h, st = home
+    with _open(st) as s:
+        a, _ = W.build_dataset(s, h, "demo", horizon=5, holdout_fraction=0.3)
+        b, _ = W.build_dataset(s, h, "demo", horizon=5, holdout_fraction=0.1)
+        W.run(s, h, "demo", dataset_id=b.dataset_id, model_id="base_rate")
+        art = W.ml_root(h, "demo") / b.artifact
+        art.write_bytes(art.read_bytes() + b"tampered")
+        exp = W.research_exposure(s, a, h, "demo")
+        assert len(exp) == 1 and exp[0]["unknown"] is True and exp[0]["sessions"] is None
+        w = [x for x in W.holdout_warnings(s, a, 0, home=h, mode="demo") if b.dataset_id in x]
+        assert len(w) == 1 and "could not be determined (artifact missing or modified)" in w[0]
+        assert "0 research run" not in w[0] and "()" not in w[0]
+        note = W.exposure_note(W.exposed_holdouts(s, b, h, "demo"), "this run")
+        assert "could not be determined (artifact missing or modified)" in note and a.dataset_id in note
