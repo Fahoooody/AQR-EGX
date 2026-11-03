@@ -86,7 +86,10 @@ This file. Every other change needs a new stamp.
 
 | When | What was observed | By | Artifact |
 | --- | --- | --- | --- |
-| 2026-11-03 02:00 | PASS | `task/T-037` @ `9f3cdbd` + dirty-digest `60403210…7473b` (6 changed paths: this file, `src/egxlab/library.py`, `src/egxlab/newsdoc/{__init__,records,capture}.py`, `tests/unit/test_news_capture.py`); python 3.12.14, `egxlab` → `…\AQR-EGX-wt\T-037\src`, test-home | `python -m pytest tests/unit/test_news_capture.py` → 27 passed | `…\outputs	asks\T-037uns61103T020019609Z_b37dba_9f3cdbd1` |
+| 2026-11-03 02:07 | FAIL | `task/T-037` @ `46366b1`; test-home | `python -m pytest tests/unit/test_news_health.py` → 8 failed, 6 passed (stale threshold was 168 *days* not 7; test bodies lacked a real WAF marker) | `…\outputs	asks\T-037uns61103T020700279Z_cbe601_46366b1c` |
+| 2026-11-03 02:08 | PASS | `task/T-037` @ `46366b1` (clean tree); python 3.12.14, `egxlab` → `…\AQR-EGX-wt\T-037\src`, test-home | `python -m pytest tests/unit/test_news_health.py tests/unit/test_news_capture.py` → 41 passed | `…\outputs	asks\T-037uns61103T020830213Z_6e7231_46366b1c` |
+| 2026-11-03 02:00 | PASS | `task/T-037` @ `9f3cdbd` + dirty-digest `60403210…7473b` (6 changed paths: this file, `src/egxlab/library.py`, `src/egxlab/newsdoc/{__init__,records,capture}.py`, `tests/unit/test_news_capture.py`); python 3.12.14, `egxlab` → `…\AQR-EGX-wt\T-037\src`, test-home | `python -m pytest tests/unit/test_news_capture.py` → 27 passed | `…\outputs	asks\T-037
+uns61103T020019609Z_b37dba_9f3cdbd1` |
 | 2026-11-03 03:17 | ZIP SHA-256 `5554433…352af4` verified by certutil and by python hashlib; 113 entries / 101 files extracted to a new dated folder, no overwrite | Qoder Desktop | `outputs\aqr_news_research_package_20261103\PROVENANCE.md` |
 | 2026-11-03 03:33 | Repo capability inventory at `d2d3bcc` (read-only scout, spot-checked by the writer): capture/provenance, polite transport, budgets, identity master, library version/permission store, migrations, run-verdict contract all EXIST. Real gaps: attempt log for failed/challenged fetches, per-source health, event tags, watched-folder driver, fact candidate→confirmed, backup coverage for byte stores, PIT export | Qoder Desktop / session model (Explore scout) + writer grep checks | `outputs\aqr_news_foundation_20261103\REUSE_GAP_MATRIX.md` |
 | 2026-11-03 03:34 | First-hand source access, 16 HTTP(S) transactions, ≥3 s spacing, no evasion: EGX beta partially reachable (12 disclosures embedded with naive `dateStamp`; robots/sitemap blocked by F5 BIG-IP ASM; attachments XHR-only); `www.egx.com.eg` TLS reset ×2; Enterprise WP REST fully reachable (70,150 posts, `date`+`date_gmt`, no challenge); CIB IR behind Imperva challenge; Mubasher robots `Disallow: /api/`, not collected; EGX XBRL UNKNOWN | Qoder Desktop / session model (source investigator) | `outputs\aqr_news_evidence_20261103\FINDINGS.md` + `raw/`, `meta/`, `manifest.csv` |
@@ -94,6 +97,8 @@ This file. Every other change needs a new stamp.
 | 2026-11-03 03:41 | A reusable, intact PaddleOCR venv exists at `outputs\claude_paddleocr_arabic_trial_20261024\env\` (892 MB, `Scripts\python.exe` present) with both pinned models under `models\`; no new install is needed for an OCR arm | Qoder Desktop | `…\claude_paddleocr_arabic_trial_20261024\ENVIRONMENT_AND_PROVENANCE.md` |
 | 2026-11-03 04:00 | Capture slice implemented and tested (27 green): `FetchAttempt`/`PublicationClaim` records plus `newsdoc.capture` promotion rules. Two real defects found by the tests and fixed — a bare `YYYY-MM-DD` stamp was being read as midnight instead of end-of-day Cairo, and an impossible date (`2026-13-40`) raised instead of being recorded UNPARSEABLE. | Qoder Desktop | `src/egxlab/newsdoc/`, `tests/unit/test_news_capture.py` |
 | 2026-11-03 04:00 | `library.add_document` derives `available_at` from the `published_at` it is given, so capture never passes the page's printed date: a source-stated time becomes a `PublicationClaim` row and the document stays available from the moment we held it. A revision without a reason is retained as an attempt only — v1 survives, nothing is overwritten. | Qoder Desktop | REUSE_GAP_MATRIX.md §1, `tests/unit/test_news_capture.py` |
+| 2026-11-03 04:08 | Source health landed (`newsdoc/health.py`) and is derived only from `FetchAttempt` rows: UNKNOWN when nothing was tried, BLOCKED only when the source refused us (challenge / robots / 401-403-407), STALE only when the newest attempt failed *and* the last usable content is older than the threshold, DEGRADED for reachable-but-empty or mixed windows, HEALTHY only when every attempt in the window returned content. Every record names its attempt ids and the reason is an evidence sentence. | Qoder Desktop | `tests/unit/test_news_health.py` |
+| 2026-11-03 04:08 | Two defects found by the health tests, not by reading the code: `DEFAULT_STALE_HOURS` was being passed as `timedelta(days=…)`, making the stale threshold 168 days, and a synthetic block page that did not contain a real vendor marker was promoted as CONTENT — the marker list is byte-anchored, so the test body was wrong as well as the code being wrong. Both fixed; the FAIL stamp above is kept on record. | Qoder Desktop | stamp `20261103T020700279Z_cbe601_46366b1c` |
 
 ## Review
 
@@ -102,6 +107,8 @@ This file. Every other change needs a new stamp.
 
 ## Log (newest first)
 
+- 2026-11-03 04:08 Qoder Desktop: capture slice committed (`46366b1`); health slice written on top of it — 41 tests green under the harness
+  (`20261103T020830213Z_6e7231_46366b1c`) after one honest FAIL run.
 - 2026-11-03 04:00 Qoder Desktop: capture/provenance slice landed — `library.keep_bytes` made public, `newsdoc/records.py` and
   `newsdoc/capture.py` written, 27 unit tests green under the harness (stamp `20261103T020019609Z_b37dba_9f3cdbd1`). A1/A2/A3
   ticked from the existing artifacts; A6/A7 ticked from this run.
@@ -110,6 +117,6 @@ This file. Every other change needs a new stamp.
 
 ## Next action
 
-Add `src/egxlab/newsdoc/health.py` — per-source `SourceHealth` derived only from recorded attempts (healthy /
-degraded / blocked / stale / unknown, with the window and the attempt ids it rests on) — and prove it with
-`tests/unit/test_news_health.py` run through `verify.ps1 -Task T-037`.
+Add `src/egxlab/newsdoc/events.py` — rule-first event tagging (dividend / results / capital action / trading status / governance) that links
+through the existing security master and stores MATCHED / AMBIGUOUS / UNMATCHED as states rather than guesses — proved by
+`tests/unit/test_news_events.py` run through `verify.ps1 -Task T-037`.
