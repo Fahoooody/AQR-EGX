@@ -7,11 +7,12 @@ from __future__ import annotations
 import math
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from egxlab.quant import orderbook as OB
 from egxlab.quant.experiments import QuantHome
-from egxlab.quant.panel import synthetic_panel
+from egxlab.quant.panel import ResearchPanel, synthetic_panel
 from egxlab.quant.workbench import ENGINES, load_engines, run_experiment, validate_params
 
 
@@ -216,14 +217,60 @@ def test_conservation_holds_exactly_on_a_long_seeded_run():
 
 
 def test_the_run_refuses_and_records_the_events_it_cannot_honour():
+    # T-041 (director-authorised replacement, T-034 Review row 2 finding B): the refusals used to come from the generator
+    # cancelling orders that had just expired (DEFECT-1, repaired). The source is now genuinely invalid events: with a
+    # price of 3 ticks, passive buys are priced at or below zero ticks, which the book refuses as non-positive prices.
     panel = synthetic_panel(seed=3, n_assets=1, n_sessions=120)
-    res = OB.run(panel, _p(n_events=400, arrival_rate=6.0, cancel_prob=0.5, expiry_sessions=1), 2, None)
+    res = OB.run(panel, _p(n_events=400, arrival_rate=6.0, cancel_prob=0.5, expiry_sessions=1, initial_price=0.03), 2, None)
     events = res.artifacts["events"]
     refused = events[events["status"] == "REFUSED"]
     assert res.summary["n_refused"] == len(refused) > 0
     assert all(note for note in refused["note"])
+    assert all("not positive" in note for note in refused["note"])
     assert len(res.artifacts["summary_counts"]["refusals"]) == len(refused)
     assert res.summary["conservation_ok"] is True
+
+
+def test_no_intended_cancel_is_refused_as_expired_and_valid_parameters_give_no_refusals():
+    panel = synthetic_panel(seed=3, n_assets=1, n_sessions=120)
+    res = OB.run(panel, _p(n_events=400, arrival_rate=6.0, cancel_prob=0.5, expiry_sessions=1), 2, None)
+    assert res.summary["n_refused"] == 0 and res.summary["n_cancelled"] > 0 and res.summary["n_expired"] > 0
+
+
+def test_a_refused_cancel_of_a_non_resting_order_leaves_the_book_unchanged():
+    b = OB.OrderBook(tick=0.01)
+    b.submit(order_id="a", side="BUY", quantity=1, price=9.0, time=1)
+    b.submit(order_id="m", side="SELL", quantity=1, time=2, kind="MARKET")               # fills a
+    b.submit(order_id="e", side="SELL", quantity=1, price=20.0, time=3, expiry=50)
+    for oid in ("a", "e"):                                                               # filled / expires at the cancel time
+        before = (b.last_time, b.total_expired, list(b.expired), b.resting_ids())
+        with pytest.raises(ValueError):
+            b.cancel(oid, time=100)
+        assert (b.last_time, b.total_expired, list(b.expired), b.resting_ids()) == before
+    b.submit(order_id="z", side="BUY", quantity=1, price=9.0, time=60)                   # still in order
+    assert b.orders["e"].status == "EXPIRED"
+
+
+def test_the_reference_security_is_the_earliest_usable_one_and_ignores_later_listings():
+    idx = pd.date_range("2025-01-05", periods=40, freq="D")
+    closes = pd.DataFrame({"AAA": np.full(40, np.nan), "BBB": np.linspace(50, 60, 40)}, index=idx)
+    late = closes.copy()
+    late.iloc[30:, 0] = 80.0
+    mk = lambda c: ResearchPanel("SYNTHETIC", c, pd.DataFrame(False, index=idx, columns=c.columns), None, {}, {})
+    assert OB._reference_path(mk(closes))[0] == "BBB" == OB._reference_path(mk(late))[0]
+    both = closes.copy()
+    both.iloc[:, 0] = np.linspace(10, 20, 40)
+    assert OB._reference_path(mk(both))[0] == "AAA"                                       # a tie goes to column order
+
+
+def test_the_units_artifact_states_lots_versus_shares_for_every_quantity():
+    panel = synthetic_panel(seed=21, n_assets=1, n_sessions=60)
+    r = OB.run(panel, _p(n_events=300, lot=10), 3, None)
+    u = r.artifacts["units"]
+    for key in ("total_submitted", "total_filled", "total_resting", "total_cancelled", "total_cancelled_explicit",
+                "total_unfilled_market_lots", "total_expired", "filled_buy_lots", "filled_sell_lots"):
+        assert "lots" in u[key] and key in r.summary, key
+    assert u["shares_traded"].startswith("shares") and r.summary["shares_traded"] == 10 * (r.summary["total_filled"] // 2)
 
 
 # ------------------------------------------------------------------------------------------------ 9. determinism
@@ -286,7 +333,7 @@ def test_the_depth_snapshot_aggregates_a_level_and_is_deterministic():
 def test_the_engine_is_registered_and_reports_its_contract():
     load_engines()
     spec, fn = ENGINES["orderbook"]
-    assert spec.version == "lob-sim/1" and spec.family == "microstructure" and fn is OB.run
+    assert spec.version == "lob-sim/2" and spec.family == "microstructure" and fn is OB.run
     assert spec.uses_costs is False and spec.panel_kinds == ("synthetic", "demo", "staged")
     assert {q.name for q in spec.params} == {"n_events", "tick", "lot", "initial_price", "arrival_rate",
                                              "market_order_share", "cancel_prob", "order_size_lots", "depth_levels",

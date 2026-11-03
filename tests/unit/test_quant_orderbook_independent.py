@@ -870,10 +870,6 @@ def test_driver_stream_replayed_through_the_reference_matcher_gives_identical_fi
     assert np.allclose(fr["price"], [float(Decimal(f[2]) * Decimal(str(tick))) for f in rv["fills"]], rtol=0, atol=0)
 
 
-@pytest.mark.xfail(strict=True, reason="T-034 DEFECT-1: the generator picks a cancel target from the pre-expiry book, so an "
-                   "order that expires at that very event is cancelled after it expired and the event is logged REFUSED "
-                   "('is EXPIRED, not resting'); with default parameters about 1 in 10 intended cancels is lost "
-                   "(29 of 272 on seed 11, 800 sessions)")
 def test_defect_1_generator_emits_no_refused_event_for_valid_parameters():
     panel = synthetic_panel(seed=3, n_assets=1, n_sessions=800)
     out = OB.simulate(panel, validate_params(OB.SPEC, {"n_events": 5000}), 11)
@@ -907,9 +903,6 @@ def _late_listing_panels() -> tuple[ResearchPanel, ResearchPanel, str]:
     return mk(only_b), mk(late_a), idx[29].date().isoformat()
 
 
-@pytest.mark.xfail(strict=True, reason="T-034 DEFECT-2 (MEDIUM, causality): _reference_path takes the first security with a "
-                   "usable close ANYWHERE in the panel, so a security whose closes start after session t becomes the "
-                   "reference and every event at or before t changes (152 events become 0 in the reproduction)")
 def test_defect_2_events_up_to_t_depend_only_on_data_available_up_to_t():
     p0, p1, cut = _late_listing_panels()
     pp = validate_params(OB.SPEC, {"n_events": 2000, "arrival_rate": 5.0})
@@ -918,9 +911,6 @@ def test_defect_2_events_up_to_t_depend_only_on_data_available_up_to_t():
     pd.testing.assert_frame_equal(e0[e0["session"] <= cut], e1[e1["session"] <= cut])
 
 
-@pytest.mark.xfail(strict=True, reason="T-034 DEFECT-3 (LOW): a refused cancel of an order that is not resting still moves "
-                   "last_time forward and expires orders, so a later in-order event is refused; every other refusal leaves "
-                   "the book unchanged")
 def test_defect_3_a_refused_cancel_of_a_non_resting_order_leaves_the_book_unchanged():
     b = OB.OrderBook(tick=0.01)
     b.submit(order_id="a", side="BUY", quantity=1, price=9.0, time=1)
@@ -933,9 +923,6 @@ def test_defect_3_a_refused_cancel_of_a_non_resting_order_leaves_the_book_unchan
     b.submit(order_id="z", side="BUY", quantity=1, price=9.0, time=60)             # in order relative to the last accepted event
 
 
-@pytest.mark.xfail(strict=True, reason="T-034 DEFECT-4 (LOW, presentation): summary quantities in lots (total_submitted, "
-                   "total_filled, total_resting, total_cancelled*, total_expired) and in shares (shares_traded) carry no "
-                   "unit in the key and no units map is saved; derivatives_lab saves a 'units' artifact")
 def test_defect_4_summary_lot_and_share_quantities_carry_their_unit():
     panel = synthetic_panel(seed=21, n_assets=1, n_sessions=60)
     r = OB.run(panel, validate_params(OB.SPEC, {"n_events": 300, "lot": 10}), 3, None)
