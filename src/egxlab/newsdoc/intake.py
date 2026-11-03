@@ -229,7 +229,8 @@ def intake_file(store: Store, settings: Settings, *, path: str | Path, source_id
 
 def intake_dir(store: Store, settings: Settings, *, drop_dir: str | Path, source_id: str, run_id: str,
                intake_at: datetime, granted_by: str, retention_basis: str, source_identity: str,
-               key_from: Callable[[Path], str] | None = None, discriminator: str | None = None) -> IntakeScan:
+               key_from: Callable[[Path], str] | None = None, discriminator: str | None = None,
+               revision_reason: str | None = None) -> IntakeScan:
     """Walk one folder once and take every file in it, reporting each outcome.
 
     This is the whole of the "watched folder" story under this assignment: the caller decides when to
@@ -237,6 +238,11 @@ def intake_dir(store: Store, settings: Settings, *, drop_dir: str | Path, source
     name without its extension, which is the library's own key rule and so adds no identifier scheme.
     The default ``discriminator`` is the folder's name, which is what separates two zones that receive
     the same bytes at the same reading of the clock.
+
+    ``revision_reason`` is forwarded to every file in the folder, which is honest only when the whole
+    drop is one restatement (an issuer re-issuing a corrected set). A folder mixing revisions with first
+    deliveries needs :func:`intake_file` per file, because a reason belonging to one document must not be
+    recorded against another.
     """
     root = Path(drop_dir)
     zone = discriminator if discriminator is not None else root.name
@@ -258,5 +264,6 @@ def intake_dir(store: Store, settings: Settings, *, drop_dir: str | Path, source
         key = None if key_from is None else (key_from(p) or "")
         results.append(intake_file(store, settings, path=p, source_id=source_id, run_id=run_id,
                                    intake_at=intake_at, granted_by=granted_by, retention_basis=retention_basis,
-                                   source_identity=source_identity, doc_key=key or None, discriminator=zone))
+                                   source_identity=source_identity, doc_key=key or None, discriminator=zone,
+                                   revision_reason=revision_reason))
     return IntakeScan(source_id=source_id, intake_at=intake_at, results=tuple(results))

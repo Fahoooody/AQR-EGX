@@ -501,6 +501,24 @@ def test_a_second_scan_of_an_unchanged_folder_holds_nothing_new_and_eats_nothing
     assert len(versions(s, "aaa")) == len(versions(s, "bbb")) == 1
 
 
+def test_a_folder_offered_as_a_revision_reaches_the_files_and_not_only_the_single_file_arm(home):
+    """``intake_file`` discloses a revision reason the bytes refused to act on; a folder scan must not lose it.
+
+    The watched-folder arm is the one a person with a restated set actually uses, so if ``intake_dir`` did not
+    forward ``revision_reason`` the disclosure would exist only on the path nobody walks, and a repeat delivery
+    would be reported as a plain replay.
+    """
+    st, s, tmp = home
+    drop(tmp, "aaa.txt")
+    I.intake_dir(s, st, drop_dir=tmp / "drop", source_id=SOURCE, run_id=RUN, intake_at=T0, **GRANT)
+    second = I.intake_dir(s, st, drop_dir=tmp / "drop", source_id=SOURCE, run_id=RUN, intake_at=T_LATER,
+                          revision_reason="issuer re-issued the set with a corrected statement date", **GRANT)
+    assert second.counts == {"seen": 1, "REPLAYED": 1}
+    assert "offered as a revision" in second.results[0].reason
+    assert "corrected statement date" in second.results[0].reason
+    assert len(versions(s, "aaa")) == 1, "unchanged bytes still make no version, folder arm or not"
+
+
 def test_a_scan_never_returns_a_label_without_its_counts(home):
     st, s, tmp = home
     drop(tmp, "aaa.txt")

@@ -239,8 +239,10 @@ def test_the_counts_move_with_the_rows_and_the_digest_covers_every_section(home)
 def test_no_section_of_the_snapshot_is_invisible_to_its_digest(home):
     """A digest computed over part of the view would replay a silently-dropped section as an unchanged snapshot.
 
-    Each step adds state that belongs to one section, so the check is that no step leaves the digest where it
-    was and that each of the five count keys ends up different from the empty store's.
+    Two things have to hold, and only the first is a state question: each step adds state that belongs to one
+    counted section, so no step may leave the digest where it was; and every key in the body must contribute to
+    the digest, which no amount of state change can prove for the constants (``vocabulary``, ``policy``,
+    ``rule_version``, ``notes``) — so those are proved by dropping each key and watching the hash move.
     """
     st, s, _ = home
     empty = X.snapshot(s, T3)
@@ -265,11 +267,24 @@ def test_no_section_of_the_snapshot_is_invisible_to_its_digest(home):
         assert body["digest"] != previous["digest"], f"state added to {name} left the digest unchanged"
         moved = [k for k in body["counts"] if body["counts"][k] != previous["counts"][k]]
         assert name in moved, f"the step named for {name} moved {moved} instead"
+        assert C.content_hash({k: v for k, v in body.items() if k != "digest"}) == body["digest"]
         previous = body
     assert {k: v for k, v in previous["counts"].items() if v} == \
            {"facts": 1, "events": 1, "documents": 1, "sources": 1, "excluded": 1}
     for k, v in previous["counts"].items():
         assert v != empty["counts"][k], f"{k} never entered a view this digest described"
+
+    # The half the state cannot reach: a key the builder left out of the hash would be silently replaceable, so
+    # every key of the body — including the constants above — has to change the digest when it is dropped.
+    full = previous
+    for key in full:
+        if key == "digest":
+            continue
+        assert C.content_hash({k: v for k, v in full.items() if k not in ("digest", key)}) != full["digest"], \
+            f"{key} could change and the digest would not know"
+    assert set(full) == {"export_version", "as_of", "vocabulary", "policy", "rule_version", "facts", "events",
+                         "documents", "sources", "excluded", "notes", "counts", "digest"}, \
+        "a new snapshot section is a new digest obligation, so adding one must be said here as well"
 
 
 # ------------------------------------------------------------------ the engine-facing feed

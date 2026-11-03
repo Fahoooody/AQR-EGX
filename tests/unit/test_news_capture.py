@@ -232,6 +232,22 @@ def test_a_fetch_caller_cannot_answer_the_grant_question_by_staying_silent(home)
     assert L.versions(s, "egx-bulletin-1") == []
 
 
+def test_the_grant_the_caller_named_is_the_grant_the_library_records(home):
+    """Requiring the parameter is half the gate; the other half is that its value is not swapped.
+
+    A caller can pass a real name and the module can still file the permission row under something else —
+    an early version of this code wrote ``"owner"`` there for every fetch, which is a fabricated owner
+    decision no later reader can spot. So the string the caller hands over has to reach the row verbatim.
+    """
+    st, s = home
+    res = _capture(st, s, PAGE_A, granted_by="Fatma, financial-sector analyst, 2026-11-03")
+    assert res.version is not None
+    perms = L.permissions(s, "egx-bulletin-1")
+    assert len(perms) == 1
+    assert perms[0].granted_by == "Fatma, financial-sector analyst, 2026-11-03"
+    assert "owner" not in perms[0].granted_by.lower()
+
+
 # --------------------------------------------------------------------- publication claims
 def test_a_source_stated_time_is_kept_as_a_claim_with_its_ambiguity_written_down(home):
     st, s = home
