@@ -1,6 +1,6 @@
 # T-041 — Repair of order-book defects DEFECT-1..4 (`lob-sim/1` → `lob-sim/2`)
 
-Status: BLOCKED (one assertion in the independent file needs the director)
+Status: REVIEW
 Writer: Claude Code / Sonnet 5.5, since 2026-11-03 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-041   Branch: task/T-041   Base: 5025861 (full sha recorded below)
 Resources: test-home
@@ -56,6 +56,7 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-03 | PASS 55 passed | 1690c4d | `python -m pytest tests/unit/test_quant_orderbook_independent.py -p no:randomly -rfEsxX` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-041\runs\20261103T161604286Z_ad9c6f_1690c4de\stamp.json` |
 | 2026-11-03 | PASS 22 passed | a2c17cd | `python -m pytest tests/unit/test_default_suite_isolation.py -p no:randomly -rfEsxX` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-041\runs\20261103T160738052Z_50c397_a2c17cdc\stamp.json` |
 | 2026-11-03 | PASS 19 passed | a2c17cd | `python -m pytest tests/unit/test_quant_study.py -p no:randomly -rfEsxX` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-041\runs\20261103T160737869Z_5a69ec_a2c17cdc\stamp.json` |
 | 2026-11-03 | PASS 6 passed | a2c17cd | `python -m pytest tests/unit/test_api_quant.py -p no:randomly -rfEsxX` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-041\runs\20261103T160737725Z_3a5a80_a2c17cdc\stamp.json` |
@@ -72,8 +73,9 @@ This file. Every other change needs a new stamp.
 | --- | --- | --- | --- |
 
 ## Log (newest first)
+- 2026-11-03 Claude Code / Sonnet 5.5: director authorised (via coordinator) changing the two `lob-sim/1` identity pins at :940 and :953 of the independent file to `lob-sim/2` (same precedent as T-038/T-040); done in 1690c4d, nothing else touched; independent file 55 passed. Other stamps are at a2c17cd (the only later change is those two literals in the independent file).
 - 2026-11-03 Claude Code / Sonnet 5.5: repairs 1-6 committed in a2c17cd; the four former xfails pass (54 of 55 in the independent file). BLOCKED: `test_registry_reachability_labels_units_and_limitations` (not an xfail) asserts `d["version"] == "lob-sim/1"` and `rec.engine_version.startswith("lob-sim/1")` (lines 940, 953); the required VERSION bump makes it fail and the scope forbids editing an assertion. Authorisation to change those two literals to `lob-sim/2` is requested; nothing else fails.
 - 2026-11-03 Claude Code / Sonnet 5.5: task file created (pre-registration).
 
 ## Next action
-Director: authorise changing the two `lob-sim/1` literals in `tests/unit/test_quant_orderbook_independent.py` (lines 940, 953) to `lob-sim/2`; then rerun that file, set REVIEW and request independent Opus review of the resulting commit.
+independent Opus review of 1690c4d
