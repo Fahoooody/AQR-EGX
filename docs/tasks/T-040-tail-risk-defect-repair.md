@@ -1,6 +1,6 @@
 # T-040 — Repair of the Hill / EVT tail-risk defects found by T-030 (DEFECT-1, DEFECT-2, DEFECT-3)
 
-Status: REVIEW
+Status: DONE (tail-risk/2; Opus `egx-reviewer` ACCEPT_WITH_CHANGES at `cd9f76e`, fix accepted by the Opus director at `44984d9`)
 Writer: Claude Code / Sonnet 5.5, since 2026-11-03 13:40 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-040   Branch: task/T-040   Base: ca793036a1546f35393f47cb469221840dfbfafb
 Resources: test-home
@@ -83,6 +83,7 @@ This file. Every other change needs a new stamp.
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
 | `cd9f76e` (head `a27d70f`) | Claude Code / Opus 5.5 (`egx-reviewer`, read only) - `outputs\tasks\T-040\review\REVIEW_1.md` | ACCEPT_WITH_CHANGES: A (MEDIUM) a run with no valid level succeeded with all VaR/ES empty and no summary reason; B (INFO) no DEFECT-3 line in the independent header map | A applied: `run` raises MethodRefused naming bound and levels when no level has a VaR; regressions for the all-invalid and the mixed case. B applied (header line only). |
+| `44984d9` (changed lines `cd9f76e..44984d9`) | Claude Code / Opus 5.5 (T-028 director) | **ACCEPT.** One guard in `run`: `table["var"].isna().all()` → MethodRefused naming the levels, the bound 1 − n_u/n, n_u and n; both remedies in the message (lower `threshold_quantile`, raise `k_tail`) raise n_u and so lower the bound. No computational line changed. Stamps 48 / 33 / 19 PASS. | DONE; integrated by the director (post-integration check covers `test_api_quant.py` and the isolation test). |
 
 ## Log (newest first)
 - 2026-11-03 Claude Code / Sonnet 5.5: review 1 applied (item A whole-run refusal + 2 regressions, item B header line); spec line updated; re-stamped.
@@ -90,4 +91,4 @@ This file. Every other change needs a new stamp.
 - 2026-11-03 13:40 Claude Code / Sonnet 5.5: task file written (pre-registration) before any src edit.
 
 ## Next action
-director check of 44984d9 (changed lines only).
+None in this task (integrated by the T-028 director; post-integration check recorded in T-028).
