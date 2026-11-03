@@ -52,6 +52,11 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-03 04:38 | PASS | 8e76b27 (clean) | `python -m pytest tests/unit/test_quant_study_t006.py -p no:randomly -rfEsxX` (11 passed) | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-038\runs\20261103T043801055Z_0b65ae_8e76b271\stamp.json |
+| 2026-11-03 04:37 | PASS | 8e76b27 (clean) | `python -m pytest tests/unit/test_quant_study.py -p no:randomly -rfEsxX` (19 passed) | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-038\runs\20261103T043707782Z_8bc98c_8e76b271\stamp.json |
+| 2026-11-03 04:36 | PASS | 8e76b27 (clean) | `python -m pytest tests/unit/test_api_quant.py -p no:randomly -rfEsxX` (6 passed) | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-038\runs\20261103T043647805Z_7a56d7_8e76b271\stamp.json |
+| 2026-11-03 04:36 | PASS | 8e76b27 (clean) | `python -m pytest tests/unit/test_quant_montecarlo.py -p no:randomly -rfEsxX` (13 passed) | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-038\runs\20261103T043631237Z_b5025f_8e76b271\stamp.json |
+| 2026-11-03 04:35 | PASS | 8e76b27 (clean) | `python -m pytest tests/unit/test_quant_montecarlo_independent.py -p no:randomly -rfEsxX` (62 passed, 0 xfailed) | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-038\runs\20261103T043558228Z_bb1b23_8e76b271\stamp.json |
 | 2026-11-03 04:29 | PASS | dc73bb0 (clean) | `python -m pytest tests/unit/test_default_suite_isolation.py -p no:randomly -rfEsxX` (22 passed) | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-038\runs\20261103T042944815Z_076b25_dc73bb03\stamp.json |
 | 2026-11-03 04:29 | PASS | dc73bb0 (clean) | `python -m pytest tests/unit/test_quant_study_t006.py -p no:randomly -rfEsxX` (11 passed) | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-038\runs\20261103T042911231Z_8774b3_dc73bb03\stamp.json |
 | 2026-11-03 04:28 | PASS | dc73bb0 (clean) | `python -m pytest tests/unit/test_quant_study.py -p no:randomly -rfEsxX` (19 passed) | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-038\runs\20261103T042832278Z_b38177_dc73bb03\stamp.json |
@@ -67,8 +72,10 @@ This file. Every other change needs a new stamp.
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
+| dc73bb0 (head 99eab4e) | Claude Code / Opus 5.5 | ACCEPT_WITH_CHANGES: R1 MEDIUM gap limitation states wrong condition/pattern; R2 LOW stress sentence says asset sleeve; R3 LOW relative ES tolerance widened by outliers, inf gives ES=-inf; R4 INFO callers safe. Record: outputs	asks\T-038eview\REVIEW_1.md | All three fixed in 8e76b27: R1 reworded (first rows after every gap under-drawn, run end not over-drawn, keyword non-uniform kept); R2 reworded (whole portfolio, cash earning nothing); R3 tail counted in index space (pos=(n-1)(1-level) snapped within 1e-9, tail = floor(pos)+1 smallest), non-finite input REFUSED (ValueError) not excluded, because callers pass complete historical rows or simulated terminals so non-finite means overflow/bad input and dropping it would understate the tail; regression tests added (1e4 outlier, 1001-point tie, non-finite). Awaiting director check of changed lines. |
 
 ## Log (newest first)
+- 2026-11-03 Claude Code / Sonnet 5.5: review-1 fixes R1-R3 committed 8e76b27, re-stamped all PASS (62/13/6/19/11); status REVIEW.
 - 2026-11-03 Claude Code / Sonnet 5.5: repair committed dc73bb0 (montecarlo-risk/2) and stamped; all PASS on a clean tree; status REVIEW.
   DEFECT-1: `var_es` tail = `x <= q + 1e-12*max|x|` (ties at the quantile included), convention in a code comment and in SPEC.limitations.
   DEFECT-2: disclosed in SPEC.limitations (non-uniform near gaps; run-start rows drawn less, run-end rows more when runs are shorter than the block length); scheme unchanged.
@@ -77,4 +84,4 @@ This file. Every other change needs a new stamp.
 - 2026-11-03 Claude Code / Sonnet 5.5: task file written (pre-registration of the repair decisions).
 
 ## Next action
-independent Opus review of dc73bb0 (head of task/T-038 after this bookkeeping commit).
+director check of 8e76b27 (changed lines only).
