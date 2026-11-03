@@ -37,6 +37,7 @@ Evidence is not a ladder to be climbed by implication: a study that ran only on 
 from __future__ import annotations
 
 import json
+import math
 from datetime import datetime
 from typing import Any
 
@@ -50,7 +51,7 @@ from egxlab.quant.experiments import QuantHome
 
 PRESET_VERSION = "quant-preset/1"
 STUDY_VERSION = "quant-study/1"
-JOINT_VERSION = "joint-analysis/1"
+JOINT_VERSION = "joint-analysis/2"   # /2 (T-043): evidence units, exact zero has no sign, non-finite values not compared
 MAX_MEMBERS = 12
 
 # summary keys whose SIGN carries the claim. A shared key outside this set is reported as values only: two methods
@@ -102,9 +103,7 @@ def validate_member(m: dict[str, Any], engines: dict[str, tuple[W.EngineSpec, An
         raise ValueError(f"member {index}: unknown field(s) {unknown}")
     engine = m.get("engine")
     if engine not in engines:
-        why = W.ENGINE_LOAD_ERRORS.get(str(engine))
-        raise ValueError(f"member {index}: unknown engine {engine!r}"
-                         + (f" (declared but its module failed to import: {why})" if why else ""))
+        raise ValueError(f"member {index}: unknown engine {engine!r}" + W.unavailable_note(str(engine), short=True))
     spec, _ = engines[engine]
     params = W.validate_params(spec, m.get("params") or {})
     seed = W.check_seed(m.get("seed"), f"member {index} seed")
@@ -286,7 +285,7 @@ def run_study(qhome: QuantHome, preset: QuantPreset, *, demo_store: Any = None, 
                                         costs=preset.costs, demo_store=demo_store, staging_store=staging_store,
                                         now=now, code_revision=code_revision, upstream=need,
                                         upstream_provenance={p: provenance[p] for p in need})
-        except (ValueError, TypeError) as e:
+        except (ValueError, TypeError, OverflowError) as e:
             records[i] = {"engine": m["engine"], "label": m["label"], "params": m["params"], "seed": m["seed"],
                           "status": "REFUSED", "experiment_id": None, "error": f"{e}"}
             continue
@@ -341,8 +340,21 @@ def _panel_from(records: dict[int, dict[str, Any]]) -> dict[str, Any] | None:
 
 
 # ------------------------------------------------------------------------------------------------ joint report
+def _finite_value(record: dict[str, Any], key: str) -> float | None:
+    """A member's number for ``key``, or None when it is absent, not a number, or not finite. NaN is a missing
+    number, never a zero: it has no sign and must not enter an agreement count."""
+    v = (record.get("summary") or {}).get(key)
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    f = float(v)
+    return f if math.isfinite(f) else None
+
+
 def _classify(values: list[float], directional: bool) -> tuple[str, str]:
-    """The verdict for one comparable metric, and why. Never a score."""
+    """The verdict for one comparable metric, and why. Never a score.
+
+    An exact zero has no sign (T-043, director ruling c): it is neither agreement nor disagreement, is not counted,
+    and a metric whose only signed value is one member's cannot be called consistent."""
     if not values:
         return "NO_VALUE", "no member reported this metric"
     if not directional:
@@ -350,11 +362,67 @@ def _classify(values: list[float], directional: bool) -> tuple[str, str]:
                                "verdict is attached")
     pos = [v for v in values if v > 0]
     neg = [v for v in values if v < 0]
+    zeros = len(values) - len(pos) - len(neg)
     if pos and neg:
         return "DISAGREE_SIGN", "the methods reporting it disagree in sign"
     if not pos and not neg:
         return "NO_SIGNAL", "every method reporting it is exactly zero"
-    return "AGREE_SIGN", "the methods reporting it agree in sign"
+    if len(pos) + len(neg) == 1:
+        return "NO_SIGN_COMPARISON", ("only one method reports a non-zero value; an exact zero has no sign, so no "
+                                      "agreement and no disagreement can be asserted")
+    why = "the methods reporting it agree in sign"
+    if zeros:
+        why += f"; {zeros} exactly-zero value(s) have no sign and are not counted"
+    return "AGREE_SIGN", why
+
+
+def _evidence_units(records: list[dict[str, Any]], engines: dict[str, tuple[W.EngineSpec, Any]],
+                    edges: list[dict[str, Any]]) -> tuple[dict[int, int], dict[int, list[str]], dict[int, set[str]]]:
+    """Group the members that ran into evidence units (T-043, director ruling a).
+
+    Two members belong to one unit when one consumes the other's output through a port (transitively), when they are
+    runs of the same engine on the same panel, or when they belong to one method family. A unit is ONE line of
+    evidence however many members it has. Returns (member -> unit id, unit id -> reasons, unit id -> cause kinds)."""
+    ran = [i for i, r in enumerate(records) if r.get("status") == "SUCCEEDED"]
+    parent = {i: i for i in ran}
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    links: list[tuple[int, int, str, str]] = []
+    for e in edges:
+        if e["from"] in parent and e["to"] in parent:
+            a, b = records[e["from"]], records[e["to"]]
+            links.append((e["from"], e["to"], "output dependency",
+                          f"{b['engine']} consumes {a['engine']}'s {e['port']} output: the two results share their "
+                          f"inputs and cannot be counted as separate evidence"))
+    same_run: dict[tuple[str, Any], list[int]] = {}
+    fam: dict[str, list[int]] = {}
+    for i in ran:
+        same_run.setdefault((records[i]["engine"], records[i].get("panel_digest")), []).append(i)
+        fam.setdefault(engines[records[i]["engine"]][0].family, []).append(i)
+    for (eng, _), ms in sorted(same_run.items(), key=lambda kv: kv[1]):
+        for a, b in zip(ms, ms[1:]):
+            links.append((a, b, "repeated runs of one engine",
+                          f"repeated runs of {eng} on the same panel are one line of evidence, not separate methods"))
+    for k, ms in sorted(fam.items(), key=lambda kv: kv[1]):
+        for a, b in zip(ms, ms[1:]):
+            links.append((a, b, "same method family",
+                          f"same method family ({k}): their results are not independent confirmations of each other"))
+    for a, b, _, _ in links:
+        parent[find(a)] = find(b)
+    unit = {i: find(i) for i in ran}
+    reasons: dict[int, list[str]] = {}
+    kinds: dict[int, set[str]] = {}
+    for a, _, kind, why in links:
+        u = unit[a]
+        if why not in reasons.setdefault(u, []):
+            reasons[u].append(why)
+        kinds.setdefault(u, set()).add(kind)
+    return unit, reasons, kinds
 
 
 def joint_report(records: list[dict[str, Any]], members: list[dict[str, Any]],
@@ -387,13 +455,19 @@ def joint_report(records: list[dict[str, Any]], members: list[dict[str, Any]],
         for k in engines[r["engine"]][0].comparable:
             declarers.setdefault(k, set()).add(r["engine"])
     shared_keys = sorted(k for k, v in declarers.items() if len(v) >= 2)
+    unit_of, unit_reasons, unit_kinds = _evidence_units(records, engines, edges)
     comparisons = []
+    compared_members: dict[str, list[int]] = {}          # metric -> member index of each entry of its "values"
+    non_finite: list[str] = []
     for key in shared_keys:
-        def _num(r, k=key):
-            v = (r.get("summary") or {}).get(k)
-            return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
-        vals = [(r["engine"], r.get("experiment_id"), _num(r)) for r in ran
-                if r["engine"] in declarers[key] and _num(r) is not None]
+        idx = [i for i, r in enumerate(records) if r.get("status") == "SUCCEEDED" and r["engine"] in declarers[key]]
+        for i in idx:
+            raw = (records[i].get("summary") or {}).get(key)
+            if isinstance(raw, (int, float)) and not isinstance(raw, bool) and _finite_value(records[i], key) is None:
+                non_finite.append(f"{records[i]['engine']} reported a non-finite value for {key}: it is not compared "
+                                  f"(a missing number is not a zero and has no sign).")
+        idx = [i for i in idx if _finite_value(records[i], key) is not None]
+        vals = [(records[i]["engine"], records[i].get("experiment_id"), _finite_value(records[i], key)) for i in idx]
         if len(vals) < 2:
             continue
         numbers = [float(v) for _, _, v in vals]
@@ -405,25 +479,23 @@ def joint_report(records: list[dict[str, Any]], members: list[dict[str, Any]],
         if len(fams) > 1:
             why += ("; these are different methods' own measurements on the same data, not two estimates of one "
                     "quantity")
+        compared_members[key] = idx
         comparisons.append({"metric": key, "directional": key in DIRECTIONAL,
                             "values": [{"engine": e, "experiment_id": x, "value": v} for e, x, v in vals],
                             "min": lo, "max": hi, "spread": span, "relative_spread": span / denom,
                             "families": sorted(fams), "alternatives": len(fams) == 1,
                             "verdict": verdict, "note": why})
 
-    # correlated evidence: same family, or one method's output feeding another
-    fam: dict[str, list[str]] = {}
-    for r in ran:
-        fam.setdefault(engines[r["engine"]][0].family, []).append(r["engine"])
-    correlated = [{"engines": sorted(set(v)), "reason": f"same method family ({k}): their results are not "
-                                                        f"independent confirmations of each other"}
-                  for k, v in sorted(fam.items()) if len(set(v)) > 1]
-    for e in edges:
-        a, b = records[e["from"]], records[e["to"]]
-        if a.get("status") == "SUCCEEDED" and b.get("status") == "SUCCEEDED":
-            correlated.append({"engines": [a["engine"], b["engine"]],
-                               "reason": f"{b['engine']} consumes {a['engine']}'s {e['port']} output: the two results "
-                                         f"share their inputs and cannot be counted as separate evidence"})
+    # evidence units: members joined by a port (transitively), repeated runs of one engine on one panel, or one
+    # family are ONE line of evidence. correlated_evidence lists each such group once, with every reason.
+    groups: dict[int, list[int]] = {}
+    for i, u in unit_of.items():
+        groups.setdefault(u, []).append(i)
+    evidence_units = [{"members": sorted(ms), "engines": sorted({records[i]["engine"] for i in ms})}
+                      for _, ms in sorted(groups.items(), key=lambda kv: min(kv[1]))]
+    correlated = [{"engines": sorted({records[i]["engine"] for i in ms}), "members": sorted(ms),
+                   "reason": "; ".join(unit_reasons[u])}
+                  for u, ms in sorted(groups.items(), key=lambda kv: min(kv[1])) if len(ms) > 1 and u in unit_reasons]
 
     dependencies = [{"from_member": e["from"], "from_engine": records[e["from"]]["engine"],
                      "to_member": e["to"], "to_engine": records[e["to"]]["engine"], "port": e["port"],
@@ -440,15 +512,25 @@ def joint_report(records: list[dict[str, Any]], members: list[dict[str, Any]],
             supported.append(f"No supported conclusion about {c['metric']}: the methods that report it disagree in "
                              f"sign ({shown}). The disagreement is itself the finding, not a tie to be broken.")
         elif c["verdict"] == "AGREE_SIGN":
-            fams = {engines[v["engine"]][0].family for v in c["values"]}
-            if len(fams) == 1:
-                supported.append(f"{c['metric']} agrees in sign across {len(c['values'])} methods, but they are all "
-                                 f"in the {sorted(fams)[0]} family and share the same panel: this is one line of "
-                                 f"evidence reported twice, not independent confirmation.")
+            # only members with a sign are counted (an exact zero has none), and a unit is counted once
+            signed = [i for i, v in zip(compared_members[c["metric"]], c["values"]) if v["value"] != 0]
+            units = {unit_of[i] for i in signed}
+            if len(units) == 1:
+                u = next(iter(units))
+                n = len(signed)
+                cause = ", ".join(sorted(unit_kinds.get(u, {"same method family"})))
+                supported.append(f"{c['metric']} agrees in sign for {n} members, but they form one line of evidence "
+                                 f"({cause}) on the same panel: this is one line of evidence reported "
+                                 f"{'twice' if n == 2 else str(n) + ' times'}, not independent confirmation.")
             else:
-                supported.append(f"{c['metric']} agrees in sign across {len(c['values'])} methods from "
-                                 f"{len(fams)} families on the same panel. That is consistent evidence under the "
-                                 f"study's assumptions; it is not out-of-sample validation and not market evidence.")
+                supported.append(f"{c['metric']} agrees in sign across {len(units)} independent evidence units "
+                                 f"({len(signed)} members; members of one unit are counted once) on the same panel. "
+                                 f"That is consistent evidence under the study's assumptions; it is not out-of-sample "
+                                 f"validation and not market evidence.")
+        elif c["verdict"] == "NO_SIGN_COMPARISON":
+            supported.append(f"No supported conclusion about {c['metric']}: only one method reports a non-zero value "
+                             f"and an exact zero has no sign, so the study can say neither that the methods agree "
+                             f"nor that they disagree.")
         elif c["verdict"] == "NO_SIGNAL":
             supported.append(f"{c['metric']} is zero for every method that reports it: this study provides no "
                              f"evidence on that question either way.")
@@ -456,10 +538,9 @@ def joint_report(records: list[dict[str, Any]], members: list[dict[str, Any]],
         spec = engines[r["engine"]][0]
         why = (r.get("error") or r.get("status") or "unknown").split("\n")[0][:300]
         unanswered.append(f"{spec.purpose or spec.title} is unanswered: {r['engine']} did not run ({r['status']}) — {why}")
+    unanswered.extend(sorted(set(non_finite)))
     only_one = [k for k in shared_keys
-                if sum(1 for r in ran if r["engine"] in declarers[k]
-                       and isinstance((r.get("summary") or {}).get(k), (int, float))
-                       and not isinstance((r.get("summary") or {}).get(k), bool)) == 1]
+                if sum(1 for r in ran if r["engine"] in declarers[k] and _finite_value(r, k) is not None) == 1]
     for k in only_one:
         unanswered.append(f"{k} was reported by only one method: nothing in this study corroborates or contradicts it.")
     if len(ran) < 2:
@@ -501,13 +582,15 @@ def joint_report(records: list[dict[str, Any]], members: list[dict[str, Any]],
         "output_dependencies": dependencies,
         "comparisons": comparisons,
         "correlated_evidence": correlated,
+        "evidence_units": evidence_units,
         "evidence_states": evidence_counts,
         "supported_conclusions": supported,
         "unanswered_questions": unanswered,
         "rules": ["Outputs are never averaged and no universal score is produced.",
                   "Only metrics declared comparable by both engines are compared.",
                   "Sign agreement is classified only for directional performance measures.",
-                  "Methods in one family, or linked by a declared output dependency, are correlated evidence.",
+                  "Methods in one family, linked by a declared output dependency (transitively), or repeated runs of one engine on one panel form ONE evidence unit; a unit is counted once.",
+                  "An exact zero has no sign: it is neither agreement nor disagreement and is not counted.",
                   "Synthetic results say nothing about any market; investment validation is NOT VALIDATED."],
     }
 

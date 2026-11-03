@@ -1,6 +1,6 @@
 # T-043 — Repair of the composition, registry and parameter defects found by T-035 (DEFECT-1, 1b, 2, 3, 4, 5, 6)
 
-Status: IN_PROGRESS
+Status: REVIEW
 Writer: Claude Code / Sonnet 5.5 (implementer, sole writer of this worktree), since 2026-11-03 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-043   Branch: task/T-043   Base: 0ad076216f0b500a8c888a0c7610644f18ee16f8 (`0ad0762`, integration head incl. T-035)
 Resources: test-home
@@ -73,7 +73,8 @@ This file. Every other change needs a new stamp.
 | --- | --- | --- | --- |
 
 ## Log (newest first)
+- 2026-11-03 Claude Code / Sonnet 5.5: repairs done. joint_report: evidence units (union of port edges, same engine+panel, same family), `correlated_evidence` one entry per group (+`members`), new `evidence_units`; `_classify`: exact zero has no sign (new verdict NO_SIGN_COMPARISON when one signed value), non-finite values not compared and listed as unanswered; `ParamSpec.check`/`build_panel` refuse OverflowError/inf/nan naming the field (API routes also catch OverflowError as a backstop); `implementation()` hashes the full quant import closure (new files appended after the existing order); `load_engines()` records declared-but-unregistered modules in `ENGINE_LOAD_ERRORS` (shown by `unavailable_engines()`); `joint-analysis/2`; `quant-study/1` and `quant-experiment/1` kept (record shapes unchanged). The 24 xfail decorators removed; the only other edits in the independent file are the `joint-analysis/1`->`/2` pin literals (the `/3` in the monkeypatch of the study-id test). Because workbench.py itself changed, EVERY engine's source digest and so experiment id changes (old records are not rewritten). Slip: one `git stash` was run and popped immediately (tree restored, nothing lost).
 - 2026-11-03 Claude Code / Sonnet 5.5: task file written and committed as pre-registration.
 
 ## Next action
-Reproduce the 24 xfails on the base tree, then repair.
+independent Opus review of <sha> (see Review table once the stamps are recorded).
