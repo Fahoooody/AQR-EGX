@@ -105,15 +105,20 @@ This file.
 - 2026-11-03 verifier: worktree read, specification frozen; optional dependencies present (scikit-learn 1.9.1, lightgbm 4.7.0); no install performed.
 
 ## Findings (for the director; repairs are separate tasks)
-- DEFECT-1 (Low/Medium, strict xfail x2): a `+inf` close (also `Decimal('Infinity')` through `put_bars`, which `validate_bar` accepts)
-  is not an `INVALID_VALUE` (`dataset.py` `bad` mask tests NaN and `<= 0` only), so the row whose label ends on it is LABELLED up from
-  an invalid price.
+- DEFECT-1 (Low, strict xfail x3: close via `build_rows`, close via the store, volume): a `+inf` close or volume (also `Decimal('Infinity')`
+  through direct `put_bars`, which `validate_bar` accepts) is not an `INVALID_VALUE` (`dataset.py` `bad` mask tests NaN and `<= 0`
+  only), so a row is LABELLED from an invalid price or gets `volume_ratio_20 = 0.0`. Reachable only via direct `put_bars` / `build_rows`.
+  The store-route xfail passes after either repair: dataset.py excludes the row, or `validate_bar` quarantines the bar (quarantined == 1
+  and the label equals the one from the original finite close). The two `build_rows` xfails need the dataset.py repair.
+- DEFECT-3 (MEDIUM, rule 9, strict xfail `test_4e`): holdout looks are per dataset id. For `test_4e` to pass, a repair must (a) count
+  overlapping datasets' examined holdouts inside `holdout_looks` (A's count is at least 1 once B's overlapping holdout is examined), and
+  (b) put the word "overlap" or "warning" in the result of a holdout run (`MLRunResult`). A separate function or a warning only in
+  `run_detail` leaves the test red.
 - DEFECT-2 (Low, presentation, strict xfail): the only calibration disclosure reads "Forest probabilities ..."; LightGBM p(up) is also
   uncalibrated and the same list labels it.
 - Disclosure, no change: embargo is 0 and not a parameter (T-025 B-3 stays an owner decision); a training label may end exactly on the
   first test session (N rows per fold that a closed-interval purge would drop).
-- Observation (Low): holdout looks are per dataset id; a plain run on dataset A does not warn that dataset B's examined holdout lies in
-  A's research folds (only tuning does). ECE is stored but undocumented. `ml-tune` message omits the selection-bias statement
+- Observation (Low): ECE is stored but undocumented (no test pins this). `ml-tune` message omits the selection-bias statement
   (it is in the result notes).
 - Signal strength of the planted panel was raised once after the first run showed the AR(1) 0.6 signal too weak for the declared skill
   threshold (see VERIFIER_LOG.md); thresholds are loose bounds well below the observed values.
@@ -122,7 +127,7 @@ This file.
 - 2026-11-03 verifier: tests `cf2e55e`; three stamps recorded; conformance record written.
 
 ## Amendment 1 (post-review, tests `f83cc46`)
-- DEFECT-3 (MEDIUM, rule 9): holdout looks are per dataset id; A's holdout inside B's examined holdout: A reports 0 looks, no warning (strict xfail `test_4e`; 4d pins current behaviour).
+- DEFECT-3 (MEDIUM, rule 9): holdout looks are per dataset id; A's holdout inside B's examined holdout: A reports 0 looks, no warning (strict xfail `test_4e`; `test_4d` asserts only that a tuning warns, no pin of the defect).
 - DEFECT-1 widened to +inf volume (strict xfail). Reachable only via direct `put_bars` / `build_rows` (CSV import rejects non-finite values; DEMO data is finite).
 - Observation for a separate market-data task, not tested: `validate_bar` accepts `Decimal('Infinity')` and raises on `Decimal('NaN')` instead of quarantining.
 - F3: `test_1e` adds a stray delayed bar so a cutoff falls between feature and label times; the mutant dropping `ft <= cutoff` is caught.
@@ -131,5 +136,9 @@ This file.
 ## Amendment 2 (tests `3ced9ed`)
 - Director rule: no passing test asserts output that a strict xfail declares defective. Removed the pins for DEFECT-1 (+inf close, +inf volume), DEFECT-2 and DEFECT-3 (`test_4d` kept only its correct tuning-warning part). Only the strict xfails remain. Log: 2026-11-03 amendment 2 stamped on `3ced9ed`.
 
+## Amendment 3 (tests `022c27e`, review 2 fixes)
+- R2-1: the store-route DEFECT-1 xfail also accepts the market-data repair. R2-2: the ECE-undocumented assertion is dropped. R2-3/R2-4: wording above corrected.
+- Stamp: new file 37 passed, 5 xfailed, `runs\20261103T042056732Z_004abb_022c27e1` (clean tree `022c27e`). Other files unchanged since `3ced9ed`.
+
 ## Next action
-Re-review of `<sha of the commit carrying this file>` (changed scope only: test_1e, test_3b volume, test_4e, relabels); then the director opens repair tasks for DEFECT-1/2/3.
+Director check of `022c27e` (tests; the head after it only changes this file); then the director opens repair tasks for DEFECT-1/2/3.
