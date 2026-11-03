@@ -1,6 +1,6 @@
 # T-041 — Repair of order-book defects DEFECT-1..4 (`lob-sim/1` → `lob-sim/2`)
 
-Status: REVIEW
+Status: DONE (lob-sim/2; reviewed ACCEPT by Claude Code / Opus 5.5 at `a2c17cd` + `1690c4d`)
 Writer: Claude Code / Sonnet 5.5, since 2026-11-03 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-041   Branch: task/T-041   Base: 5025861 (full sha recorded below)
 Resources: test-home
@@ -71,11 +71,13 @@ This file. Every other change needs a new stamp.
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
+| `a2c17cd` + `1690c4d` (head `b4b051f`) | Claude Code / Opus 5.5 (`egx-reviewer`, read only; implementer Sonnet 5.5) — `outputs\tasks\T-041\review\REVIEW_1.md`; stamps `runs\20261103T162932420Z_4f18a4_b4b051fa` (84 passed), `runs\20261103T162817205Z_5bd49a_b4b051fa` (probes) | **ACCEPT.** DEFECT-1: RNG stream identical to base without expiry on 6 seeds, first differs exactly where the live-order filter removes a candidate; 0 refusals; generator distribution tests pass. DEFECT-2: probe P3 152/152 events ≤ t in both panels; 40 randomised staggered-listing panels, 0 trials where data after t changed events ≤ t. DEFECT-3: eight kinds of refused cancel leave the full state unchanged. DEFECT-4: units artifact covers every lot/share quantity, no key renamed, docstring fixed. Replacement refusal source genuinely invalid (46/400 non-positive prices). Matching core (`_match`, `submit`, `_advance`, `_fill`, tick/lot conversion) not in the diff. LOW: comment at `tests/unit/test_quant_orderbook.py:222` says the book refuses them (the driver's guard does). INFO: four count keys have no units entry; the independent file header still says lob-sim/1. | DONE; integrated by the T-028 director. LOW/INFO wording items recorded, not repaired (no behaviour; no further cycle). |
 
 ## Log (newest first)
+- 2026-11-03 22:40 Cairo Claude Code / Opus 5.5 (T-028 director): Opus review ACCEPT recorded; DONE.
 - 2026-11-03 Claude Code / Sonnet 5.5: director authorised (via coordinator) changing the two `lob-sim/1` identity pins at :940 and :953 of the independent file to `lob-sim/2` (same precedent as T-038/T-040); done in 1690c4d, nothing else touched; independent file 55 passed. Other stamps are at a2c17cd (the only later change is those two literals in the independent file).
 - 2026-11-03 Claude Code / Sonnet 5.5: repairs 1-6 committed in a2c17cd; the four former xfails pass (54 of 55 in the independent file). BLOCKED: `test_registry_reachability_labels_units_and_limitations` (not an xfail) asserts `d["version"] == "lob-sim/1"` and `rec.engine_version.startswith("lob-sim/1")` (lines 940, 953); the required VERSION bump makes it fail and the scope forbids editing an assertion. Authorisation to change those two literals to `lob-sim/2` is requested; nothing else fails.
 - 2026-11-03 Claude Code / Sonnet 5.5: task file created (pre-registration).
 
 ## Next action
-independent Opus review of 1690c4d
+None in this task (integrated by the T-028 director; post-integration check recorded in T-028).
