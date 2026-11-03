@@ -653,23 +653,6 @@ def test_3b_a_non_finite_volume_never_yields_a_labelled_row_with_a_fabricated_fe
     assert not ((after["volume_ratio_20"] == 0.0) & (after["label_status"] == D.LABELLED)).any()
 
 
-def test_3b_pin_current_behaviour_of_the_volume_variant():
-    df, cal, _, _ = raw_bars(n=60, secs=("A", "B"), seed=3)
-    k = 30
-    df.loc[(df["security_id"] == "A") & (df["session"] == cal[k]), "volume"] = float("inf")
-    rows, _ = D.build_rows(df, [], horizon=3, knowledge="available")
-    after = rows[(rows["security_id"] == "A") & (rows["session"] > cal[k]) & (rows["session"] <= cal[k + 20])]
-    assert len(after) == 20 and (after["volume_ratio_20"] == 0.0).all() and (after["label_status"] == D.LABELLED).all()
-
-
-def test_3b_pin_current_behaviour_of_the_infinity_defect():
-    df, cal, _, _ = raw_bars(n=60, secs=("A", "B"), seed=3)
-    k = 40
-    df.loc[(df["security_id"] == "A") & (df["session"] == cal[k]), "close"] = float("inf")
-    rows, _ = D.build_rows(df, [], horizon=3, knowledge="available")
-    bad = rows[(rows["security_id"] == "A") & (rows["label_end"] == cal[k])]
-    assert len(bad) == 1 and bad.iloc[0]["label_status"] == D.LABELLED and int(bad.iloc[0][D.LABEL_ID]) == 1
-
 
 # ============================================================================================== item 4 / 5
 def tune_grid():
@@ -796,10 +779,9 @@ def test_4b_planted_mutation_ignoring_the_label_cut_off_makes_research_scores_de
     assert pooled("a") != pooled("b")
 
 
-def test_4d_a_holdout_look_on_one_dataset_is_not_recorded_against_an_overlapping_dataset_of_the_same_bars(tmp_path):
-    """Pin of current behaviour (see the DEFECT-3 xfail below; DR-010 11.1 repairs overlap for tuning only): looks are counted per dataset id. Examining
-    the holdout of dataset B (fraction 0.3) spends outcomes that dataset A's (fraction 0.2) research folds then score;
-    a plain run on A carries no warning, a tuning on A does."""
+def test_4d_a_tuning_warns_when_another_datasets_examined_holdout_overlaps(tmp_path):
+    """Correct behaviour only (DR-010 11.1): examining the holdout of dataset B (fraction 0.3) is a look on B, and a tuning
+    on the overlapping dataset A (0.2) records and warns of it. The gap for plain runs is the DEFECT-3 xfail (test_4e)."""
     p = make_panel(n_sec=6, n_sess=230, seed=9)
     st = load_panel(tmp_path, p)
     with Store.open(st.db_path) as s:
@@ -807,11 +789,7 @@ def test_4d_a_holdout_look_on_one_dataset_is_not_recorded_against_an_overlapping
         b, _ = W.build_dataset(s, tmp_path, "demo", horizon=H, holdout_fraction=0.3)
         assert b.holdout_start < a.holdout_start and a.dataset_id != b.dataset_id
         W.run(s, tmp_path, "demo", dataset_id=b.dataset_id, model_id="base_rate", min_train_rows=100, examine_holdout=True)
-        assert W.holdout_looks(s, b.dataset_id) == 1 and W.holdout_looks(s, a.dataset_id) == 0
-        spec, res, _ = W.run(s, tmp_path, "demo", dataset_id=a.dataset_id, model_id="base_rate", min_train_rows=100)
-        scored = {pd.Timestamp(x).date() for x in pd.read_csv(W.ml_root(tmp_path, "demo") / res.artifact)["session"]}
-        assert any(d >= b.holdout_start for d in scored)                 # A's research scored B's examined holdout window
-        assert not any("overlap" in k.lower() or "examined" in k.lower() for k in res.summary)
+        assert W.holdout_looks(s, b.dataset_id) == 1
         _, tres, _ = TU.tune(s, tmp_path, "demo", dataset_id=a.dataset_id, model_id="random_forest",
                              grid={"n_estimators": [20], "max_depth": [2, 3]}, n_folds=3, min_train_rows=100)
     assert tres.overlapping_examined_holdouts and any(n.startswith("WARNING") for n in tres.notes)
@@ -1067,9 +1045,6 @@ def test_9_the_uncalibrated_probability_disclosure_covers_every_probability_prod
     assert "lightgbm" in line or "all models" in line or "model probabilities" in line or "boosted" in line
 
 
-def test_9_pin_current_calibration_wording():
-    line = [s for s in W.LIMITATIONS if "calibrat" in s.lower()][0]
-    assert line.startswith("Forest probabilities are raw vote shares, not calibrated confidence")
 
 
 def test_9_ece_is_computed_but_has_no_disclosure_and_metrics_carry_their_threshold_in_the_record(sig):
