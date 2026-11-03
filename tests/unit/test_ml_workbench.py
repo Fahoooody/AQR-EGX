@@ -450,3 +450,61 @@ def test_a_holdout_run_says_it_counted_and_overlapping_looks_are_shared(home):
         assert W.holdout_looks(s, a.dataset_id) == 2                             # symmetric: B's look spends A's holdout too
         far = W.examined_overlaps(s, s.get(W.MLDataset, a.dataset_id), a.data_end + timedelta(days=1))
         assert far == []                                                         # nothing reaches past the data end
+
+
+# ----------------------------------------------------------------------------- T-042: research exposure of a holdout
+def _scored_sessions(home_dir, res):
+    p = _pred(home_dir, res)
+    return {date.fromisoformat(str(x)[:10]) for x in p.loc[p["set"] == "fold", "session"]}
+
+
+def test_research_on_a_later_dataset_is_recorded_as_exposure_of_an_older_holdout_and_warned(home):
+    """T-039 review F1: B's research folds score sessions inside A's holdout; nothing counted or warned it. The exposure is a
+    separate record (not a look), shown with A, and a later holdout run on A warns."""
+    h, st = home
+    with _open(st) as s:
+        a, _ = W.build_dataset(s, h, "demo", horizon=5, holdout_fraction=0.3)
+        b, _ = W.build_dataset(s, h, "demo", horizon=5, holdout_fraction=0.1)
+        spec_b, res_b, _ = W.run(s, h, "demo", dataset_id=b.dataset_id, model_id="base_rate")
+        spec_a, _, _ = W.run(s, h, "demo", dataset_id=a.dataset_id, model_id="base_rate")
+        inside = {d for d in _scored_sessions(h, res_b) if a.holdout_start <= d <= a.data_end}   # independent oracle
+        assert inside                                                  # the scenario really exposes A's holdout
+        expected = [{"dataset_id": b.dataset_id, "sessions": len(inside), "run_ids": [spec_b.run_id], "tuning_ids": []}]
+        assert W.research_exposure(s, a, h, "demo") == expected
+        assert W.research_exposure(s, b, h, "demo") == []             # A's research ends before B's holdout starts
+        assert (W.own_holdout_looks(s, a.dataset_id), W.holdout_looks(s, a.dataset_id)) == (0, 0)   # not a look
+        view = W.overview(s, "demo", home=h)
+        rows = {d["dataset_id"]: d for d in view["datasets"]}
+        assert rows[a.dataset_id]["research_exposure"] == expected and rows[b.dataset_id]["research_exposure"] == []
+        assert rows[a.dataset_id]["holdout_looks_shared"] == 0 and rows[a.dataset_id]["holdout_looks_own"] == 0
+        det = W.run_detail(s, spec_a.run_id, home=h, mode="demo")
+        assert det["dataset"]["research_exposure"] == expected
+        _, held, _ = W.run(s, h, "demo", dataset_id=a.dataset_id, model_id="base_rate", examine_holdout=True)
+        msg = next(w for w in held.warnings if "exposed to research" in w)
+        assert b.dataset_id in msg and spec_b.run_id in msg and f"{len(inside)} session(s)" in msg
+        assert "counted as a holdout look" in held.warnings[0]
+        assert W.own_holdout_looks(s, a.dataset_id) == 1             # still exactly one look: exposure added none
+
+
+def test_a_failed_research_run_counts_its_planned_windows_as_an_upper_bound(home, monkeypatch):
+    h, st = home
+    with _open(st) as s:
+        a, _ = W.build_dataset(s, h, "demo", horizon=5, holdout_fraction=0.3)
+        b, _ = W.build_dataset(s, h, "demo", horizon=5, holdout_fraction=0.1)
+        monkeypatch.setattr(M, "fit_predict", lambda *x, **k: (_ for _ in ()).throw(RuntimeError("boom")))
+        spec_b, res_b, _ = W.run(s, h, "demo", dataset_id=b.dataset_id, model_id="base_rate")
+        assert res_b.status == "FAILED"
+        exp = W.research_exposure(s, a, h, "demo")
+        assert [(e["dataset_id"], e["run_ids"]) for e in exp] == [(b.dataset_id, [spec_b.run_id])] and exp[0]["sessions"] > 0
+
+
+def test_exposed_holdouts_names_the_datasets_a_research_run_scored_sessions_of(home):
+    h, st = home
+    with _open(st) as s:
+        a, _ = W.build_dataset(s, h, "demo", horizon=5, holdout_fraction=0.3)
+        b, _ = W.build_dataset(s, h, "demo", horizon=5, holdout_fraction=0.1)
+        assert W.exposed_holdouts(s, b, h, "demo") == []             # nothing run yet
+        W.run(s, h, "demo", dataset_id=b.dataset_id, model_id="base_rate")
+        got = W.exposed_holdouts(s, b, h, "demo")
+        assert [(g["dataset_id"], g["sessions"] > 0) for g in got] == [(a.dataset_id, True)]
+        assert W.exposed_holdouts(s, a, h, "demo") == []
