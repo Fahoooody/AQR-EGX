@@ -1,6 +1,6 @@
 # T-036 — Almgren-Chriss repair: domain refusal, panel label, tau != 1 test (`almgren-chriss/1` → `/2`)
 
-Status: IN_PROGRESS
+Status: REVIEW
 Writer: Claude Code / Sonnet 5.5, since 2026-11-03 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-036   Branch: task/T-036   Base: d2d3bcc862ce12c6580b8316dff0c1e96983c5ac
 Resources: test-home
@@ -33,11 +33,11 @@ or higher eta). The saved artifact and behaviour change, so the version is bumpe
 
 ## Acceptance
 
-- [ ] strict xfail reproduced first (XFAIL), then replaced by a passing refusal test plus boundary tests (equality; just inside) — proved by: verify.ps1 `python -m pytest tests/unit/test_quant_execution_independent.py -p no:randomly -rfEsxX`
-- [ ] tau = 0.5 and 2 hand cases; the eta*tau-for-eta/tau mutant fails there — proved by: `tests/unit/test_quant_execution.py` stamp and a monkeypatch mutation test
-- [ ] `panel_kinds == ("none",)`; every caller/test updated — proved by: the stamps below
-- [ ] `almgren-chriss/2` pins — proved by the same stamps
-- [ ] Stamps on a committed clean tree: test_quant_execution_independent.py, test_quant_execution.py, test_api_quant.py, test_quant_study.py, test_default_suite_isolation.py
+- [x] strict xfail reproduced first (XFAIL), then replaced by a passing refusal test plus boundary tests (equality; just inside) — proved by: verify.ps1 `python -m pytest tests/unit/test_quant_execution_independent.py -p no:randomly -rfEsxX`
+- [x] tau = 0.5 and 2 hand cases; the eta*tau-for-eta/tau mutant fails there — proved by: `tests/unit/test_quant_execution.py` stamp and a monkeypatch mutation test
+- [x] `panel_kinds == ("none",)`; every caller/test updated — proved by: the stamps below
+- [x] `almgren-chriss/2` pins — proved by the same stamps
+- [x] Stamps on a committed clean tree: test_quant_execution_independent.py, test_quant_execution.py, test_api_quant.py, test_quant_study.py, test_default_suite_isolation.py
 
 ## Owner decisions
 
@@ -59,6 +59,12 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-03 | PASS (22 passed) | clean tree, code commit af8664d | `python -m pytest tests/unit/test_default_suite_isolation.py -p no:randomly -rfEsxX -q` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-036\runs\20261103T000917205Z_980e08_af8664d6\stamp.json` |
+| 2026-11-03 | PASS (19 passed) | clean tree, code commit af8664d | `python -m pytest tests/unit/test_quant_study.py -p no:randomly -rfEsxX -q` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-036\runs\20261103T000825942Z_50e4dd_af8664d6\stamp.json` |
+| 2026-11-03 | PASS (6 passed) | clean tree, code commit af8664d | `python -m pytest tests/unit/test_api_quant.py -p no:randomly -rfEsxX -q` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-036\runs\20261103T000808482Z_8afcc8_af8664d6\stamp.json` |
+| 2026-11-03 | PASS (37 passed) | clean tree, code commit af8664d | `python -m pytest tests/unit/test_quant_execution.py -p no:randomly -rfEsxX -q` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-036\runs\20261103T000757694Z_f50d54_af8664d6\stamp.json` |
+| 2026-11-03 | PASS (21 passed, 0 xfailed) | clean tree, code commit af8664d | `python -m pytest tests/unit/test_quant_execution_independent.py -p no:randomly -rfEsxX -q` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-036\runs\20261103T000746768Z_67a401_af8664d6\stamp.json` |
+| 2026-11-03 | FAIL-FIRST: PASS (19 passed, 1 xfailed = DEFECT-1 strict, i.e. defect reproduced before the repair) | clean tree, 11e6fa0 (pre-repair) | `python -m pytest tests/unit/test_quant_execution_independent.py -p no:randomly -rfEsxX -q` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-036\runs\20261103T000614145Z_43189c_11e6fa0f\stamp.json` |
 
 ## Observations
 | When | What was observed | By | Artifact |
@@ -69,7 +75,8 @@ This file. Every other change needs a new stamp.
 | --- | --- | --- | --- |
 
 ## Log (newest first)
+- 2026-11-03 Sonnet 5.5: repairs committed (af8664d); five clean-tree stamps PASS; status REVIEW. Two existing tests that ran the engine inside the refused domain were rewritten to assert the refusal; the workbench test now passes panel `none`; tau != 1 cases and the eta*tau mutant test added (mutant fails them, passes at tau = 1). No web/ file references the engine.
 - 2026-11-03 Sonnet 5.5: task file written (pre-registration) before any change.
 
 ## Next action
-Reproduce DEFECT-1 (run the strict xfail), then implement the repairs.
+independent Opus review of af8664d (code commit); merge only after a recorded review.
