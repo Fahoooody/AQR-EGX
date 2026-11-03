@@ -1,6 +1,6 @@
 # T-035 — Independent verification of engine composition, the workbench registry and the quant API (DR-011, DR-014)
 
-Status: IN_PROGRESS (pre-registration; tests follow)
+Status: REVIEW (verification; DEFECT-1..4 reproduced as strict xfails, no `src/` change; repairs to be opened by the director)
 Writer: Claude Code / Sonnet 5.5 (verifier, sole writer of this worktree), since 2026-11-03 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-035   Branch: task/T-035   Base: eb2f681eecef76fa7f103166dee0abb968e857b9 (`eb2f681`, integration head)
 Resources: test-home
@@ -78,16 +78,16 @@ Items and verdict vocabulary: CONFORMS_WITHIN_TESTED_SCOPE / DEFECT / UNRESOLVED
 6 joint analysis, 7 API documentation, 8 API write/read routes of the quant workbench.
 
 ## Acceptance
-- [ ] Pre-registration committed before the tests (this file).
-- [ ] `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts\verify.ps1 -Task T-035 -CommandLine "python -m pytest tests/unit/test_quant_composition_independent.py -p no:randomly -rfEsxX"` passes on a clean committed tree (defects are strict xfails).
-- [ ] Existing tests pass unchanged:
+- [x] Pre-registration committed before the tests (this file).
+- [x] `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts\verify.ps1 -Task T-035 -CommandLine "python -m pytest tests/unit/test_quant_composition_independent.py -p no:randomly -rfEsxX"` passes on a clean committed tree (defects are strict xfails).
+- [x] Existing tests pass unchanged:
       `... -CommandLine "python -m pytest tests/unit/test_quant_study.py tests/unit/test_quant_study_t006.py tests/unit/test_quant_core.py tests/unit/test_api_quant.py tests/unit/test_quant_verification.py -p no:randomly -rfEsxX"`.
-- [ ] `... -CommandLine "python -m pytest tests/unit/test_default_suite_isolation.py -p no:randomly -rfEsxX"` PASSES at base `eb2f681`; the new test file must not appear.
-- [ ] Four artifact tags pinned by assertion: `quant-experiment/1`, `quant-preset/1`, `quant-study/1`, `joint-analysis/1`.
-- [ ] Planted-mutation checks show the version/source-change, tamper and sign-logic checks fail on a wrong implementation.
-- [ ] No passing test asserts an output that a strict xfail declares defective.
-- [ ] `docs/API.md` lists every route of `create_app` (method, path, purpose, whether it writes); a test fails if a route is missing from the document.
-- [ ] Conformance record and VERIFIER_LOG under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-035\conformance\`.
+- [x] `... -CommandLine "python -m pytest tests/unit/test_default_suite_isolation.py -p no:randomly -rfEsxX"` PASSES at base `eb2f681`; the new test file must not appear.
+- [x] Four artifact tags pinned by assertion: `quant-experiment/1`, `quant-preset/1`, `quant-study/1`, `joint-analysis/1`.
+- [x] Planted-mutation checks show the version/source-change, tamper and sign-logic checks fail on a wrong implementation.
+- [x] No passing test asserts an output that a strict xfail declares defective.
+- [x] `docs/API.md` lists every route of `create_app` (method, path, purpose, whether it writes); a test fails if a route is missing from the document.
+- [x] Conformance record and VERIFIER_LOG under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-035\conformance\`.
 
 ## Owner decisions
 Quoted verbatim from `git show task/T-028:docs/tasks/T-028-engine-completion-scope.md`:
@@ -106,6 +106,9 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-03 15:38 | PASS (941 passed, 8 xfailed = DEFECT-1, 1b, 2, 3 x4, 3b, 4) | `634e89c` | `python -m pytest tests/unit/test_quant_composition_independent.py -p no:randomly -rfEsxX` | `outputs	asks\T-035uns61103T153834404Z_b6ac63_634e89c8` |
+| 2026-11-03 15:40 | PASS (93 passed) | `634e89c` | `python -m pytest tests/unit/test_quant_study.py tests/unit/test_quant_study_t006.py tests/unit/test_quant_core.py tests/unit/test_api_quant.py tests/unit/test_quant_verification.py -p no:randomly -rfEsxX` | `outputs	asks\T-035uns61103T153925492Z_8a9f16_634e89c8` |
+| 2026-11-03 15:41 | PASS (22 passed) | `634e89c` | `python -m pytest tests/unit/test_default_suite_isolation.py -p no:randomly -rfEsxX` | `outputs	asks\T-035uns61103T154035430Z_f9c1f3_634e89c8` |
 
 ## Observations
 | When | What was observed | By | Artifact |
@@ -116,7 +119,8 @@ This file. Every other change needs a new stamp.
 | --- | --- | --- | --- |
 
 ## Log (newest first)
+- 2026-11-03 15:45 Claude Code / Sonnet 5.5: tests + docs/API.md committed (`634e89c`), three stamps PASS, status REVIEW. Versions are read from the SPEC, so the tests survive the T-036/T-038/T-039 version bumps.
 - 2026-11-03 Claude Code / Sonnet 5.5: task file written and committed as pre-registration; exploratory probes under `outputs\tasks\T-035\` (outside the repo).
 
 ## Next action
-Write `tests/unit/test_quant_composition_independent.py` per the frozen specification, then the `docs/API.md` additions.
+Independent review of the commit that carries these stamps (tip of task/T-035); then the director opens repair tasks for DEFECT-1..4 (see conformance record).
