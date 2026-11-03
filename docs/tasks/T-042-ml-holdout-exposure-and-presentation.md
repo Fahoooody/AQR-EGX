@@ -1,6 +1,6 @@
 # T-042 — ML workbench: research exposure of a holdout, and plain-words presentation of looks
 
-Status: IN PROGRESS
+Status: REVIEW
 Writer: Claude Code / Sonnet 5.5, since 2026-11-03 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-042   Branch: task/T-042   Base: 8fdc8dbf1155ac339536db28708c621313b73252 (integration head incl. T-039)
 Resources: test-home
@@ -43,8 +43,8 @@ Out of scope: `web/` (record: UI display of the new fields needs a frontend task
    existing `warnings` / `notes` lists carry the text, so no saved shape changes. (Decision recorded in the Log.)
 
 ## Acceptance
-- [ ] Each item reproduced first by a failing test, kept as regression.
-- [ ] Stamps PASS on a committed clean tree: `test_ml_workbench_independent.py`, `test_ml_workbench.py`, `test_ml_tuning.py`,
+- [x] Each item reproduced first by a failing test, kept as regression.
+- [x] Stamps PASS on a committed clean tree: `test_ml_workbench_independent.py`, `test_ml_workbench.py`, `test_ml_tuning.py`,
       `test_ml_lightgbm.py`, `tests/unit/test_api_ml.py`, `test_default_suite_isolation.py`.
 
 ## Owner decisions
@@ -65,6 +65,12 @@ This file.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-03 16:3x | PASS, 22 passed | `7fb7a30`, clean | `python -m pytest tests/unit/test_default_suite_isolation.py -p no:randomly -rfEsxX` | `20261103T163204411Z_13247e_7fb7a302` |
+| 2026-11-03 16:3x | PASS, 15 passed | `7fb7a30`, clean | `python -m pytest tests/unit/test_api_ml.py -p no:randomly -rfEsxX` | `20261103T163147103Z_bfaba5_7fb7a302` |
+| 2026-11-03 16:3x | PASS, 3 passed | `7fb7a30`, clean | `python -m pytest tests/unit/test_ml_lightgbm.py -p no:randomly -rfEsxX` | `20261103T163135300Z_dd507f_7fb7a302` |
+| 2026-11-03 16:3x | PASS, 33 passed (30 + 3 new, incl. API messages and labels) | `7fb7a30`, clean | `python -m pytest tests/unit/test_ml_tuning.py -p no:randomly -rfEsxX` | `20261103T163025532Z_aad13e_7fb7a302` |
+| 2026-11-03 16:3x | PASS, 29 passed (26 + 3 new) | `7fb7a30`, clean | `python -m pytest tests/unit/test_ml_workbench.py -p no:randomly -rfEsxX` | `20261103T162947942Z_6dd328_7fb7a302` |
+| 2026-11-03 16:3x | PASS, 42 passed | `7fb7a30`, clean | `python -m pytest tests/unit/test_ml_workbench_independent.py -p no:randomly -rfEsxX` | `20261103T162855957Z_022039_7fb7a302` |
 
 ## Observations
 | When | What was observed | By | Artifact |
@@ -75,7 +81,25 @@ This file.
 | --- | --- | --- | --- |
 
 ## Log (newest first)
+- 2026-11-03 writer: code commit `7fb7a30`. The six new tests were red first (AttributeError: no `research_exposure`; no
+  `holdout_looks_shared`; messages without warnings) and pass after the change. workbench.py: `research_exposure` (A's view),
+  `exposed_holdouts` (B's view), `exposure_note`, `holdout_warnings(..., home, mode)`, `overview(..., home)`, `run_detail` gets
+  `dataset.research_exposure`, `_looks` labels. Scored sessions = labelled rows of B with session in an evaluated fold's
+  `test_first..test_last` and `label_end < B.holdout_start`, inside A's `holdout_start..data_end`; independent oracle in the test
+  = the `set=="fold"` sessions of B's predictions artifact. A run without a completed result counts its planned fold windows
+  (upper bound). tuning.py: a tuning result's notes gain "RESEARCH EXPOSURE: ..." (this tuning's trials only); `tuning_detail`
+  gains `holdout_looks_shared/own` and per-result `holdout_looks_own_before/after`. app.py: only message text and passing
+  `home` to `overview`. contracts.py: `holdout_looks_shared/own` (optional) on `MLRunDetail` and `MLTuningDetail` (extra=forbid
+  made these fields necessary); `research_exposure` rides inside the existing `dataset` dict, so no field for it.
+- Version decision: `ml-run/2` and `ml-tuning/1` unchanged. No saved record's shape changed: exposure is computed on read; the
+  existing `MLRunResult.warnings` and `MLTuningResult.notes` lists carry the new text. Run and tuning ids change anyway through
+  the implementation hash. A research run's `warnings` stays `[]` (existing test: research runs are not looks); its exposure is
+  in the action message and in A's views.
+- Existing tests were not edited (only appended to). The `plain.warnings == []` assertion still holds.
+- Follow-up (not done, out of scope): the browser panel (`web/src/terminal/panels/ml.tsx`) still renders neither `warnings`,
+  `research_exposure` nor the shared/own labels; needs a frontend task with `npm ci`. Failed-run exposure is an upper bound.
+  Exposure is recomputed on each overview/detail read (loads the exposing dataset's CSV); fine for the pilot's dataset counts.
 - 2026-11-03 writer: task file written before the change.
 
 ## Next action
-Write the failing tests, then the change.
+independent Opus review of `7fb7a30` (code); this bookkeeping commit follows it.
