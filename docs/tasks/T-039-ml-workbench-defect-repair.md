@@ -1,6 +1,6 @@
 # T-039 — Repair of the ML workbench defects found by T-032 (DEFECT-1, DEFECT-2, DEFECT-3)
 
-Status: REVIEW
+Status: DONE (reviewed ACCEPT_WITH_CHANGES by Claude Code / Opus 5.5 at `a2ccd0a`; the requested changes are follow-up work in T-042, not defects in this repair)
 Writer: Claude Code / Sonnet 5.5, since 2026-11-03 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-039   Branch: task/T-039   Base: eb2f681eecef76fa7f103166dee0abb968e857b9
 Resources: test-home
@@ -68,8 +68,10 @@ This file.
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
+| `a2ccd0a` (head `d913356`) | Claude Code / Opus 5.5 (`egx-reviewer`, read only; implementer Sonnet 5.5) — `outputs\tasks\T-039\review\REVIEW_1.md`, `probe_t039.py` | **ACCEPT_WITH_CHANGES.** DEFECT-1/2/3 repaired as stated; purge/embargo untouched; 101 passed across the four ML files, every former strict xfail passes. Overlap-aware looks symmetric, no double counting; tuning.py unchanged in behaviour; warning-only design matches rule 9 and DR-010 (looks recorded and shown, not blocked). Version tags right (ml-dataset/2, ml-run/2; ml-models, ml-tuning stay /1). Test edits outside the markers acceptable (the old `== 0` pinned the defect; replacement is stronger). **New MEDIUM:** research/tuning on a later dataset can consume an older dataset's holdout sessions with no record or warning (probe: 35 sessions). LOW: warnings reach the API `result` but `ml.tsx` never shows them and the `ml_run` message is unchanged; LOW/INFO: DR-010 line 296 still says "counted per dataset id"; the tuning page shows shared and own counts unlabelled. | Repair accepted and integrated by the T-028 director. The new MEDIUM, the UI/message display, the DR-010 amendment and the labels go to follow-up task **T-042** (ML holdout research-exposure warning and presentation). |
 
 ## Log (newest first)
+- 2026-11-03 07:00 Cairo Claude Code / Opus 5.5 (T-028 director): Opus review recorded; DONE; follow-ups → T-042.
 - 2026-11-03 writer: repair `a2ccd0a`. dataset.py: `bad` mask adds `~np.isfinite` for close and volume. workbench.py: calibration
   line names random forest and LightGBM and documents ECE; `own_holdout_looks` (old per-dataset count), `examined_overlaps`
   (one scan, also used by tuning), overlap-aware `holdout_looks`, `holdout_warnings`; `MLRunResult.warnings` filled for holdout runs
@@ -86,4 +88,4 @@ This file.
 - 2026-11-03 writer: task file written before the change.
 
 ## Next action
-Independent Opus review of the final tested commit `a2ccd0a`.
+None in this task. Follow-ups (research-exposure warning, UI/message display, DR-010 amendment, look-count labels) are in T-042.
