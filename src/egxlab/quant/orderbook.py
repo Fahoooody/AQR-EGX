@@ -31,10 +31,16 @@ The driver (``simulate``) builds the event stream from the panel's own closes: t
 close-to-close return path carried from ``initial_price`` (a STATED ``initial_price`` must be a whole multiple of
 ``tick`` and is refused otherwise; a DERIVED one — the panel's first usable close — is snapped to the nearest tick and
 the value actually used is reported as ``initial_price_used``), arrivals are Poisson(``arrival_rate``) per session on an
-integer time grid, a limit order is priced ``1 + Poisson(1.5)`` ticks away from the last traded price (behind the touch,
-or with probability 0.25 through it so the order crosses), sizes are exactly ``order_size_lots`` lots, and a fraction
-``cancel_prob`` of events cancels a resting order instead of arriving. Everything comes from
+integer time grid, a limit order is priced ``1 + Poisson(1.5)`` ticks away from the LAST TRADED PRICE (not from the
+touch): on the passive side of it (a buy below, a sell above) or, with probability 0.25, on the aggressive side of it
+(a buy above, a sell below), where the order crosses only if that price reaches the opposite touch. Sizes are exactly ``order_size_lots`` lots, and a fraction
+``cancel_prob`` of events cancels a resting order instead of arriving; its target is chosen from the orders still
+live at that event time (an order whose expiry is reached at that very event is not a candidate). Everything comes from
 ``numpy.random.default_rng(seed)``.
+
+Units of the summary (also saved as the ``units`` artifact; keys are not renamed): ``total_*`` order counters,
+``filled_buy_lots``, ``filled_sell_lots`` and ``total_unfilled_market_lots`` are in LOTS; ``shares_traded`` is in SHARES
+(lots x ``lot``); ``vwap`` and ``initial_price_used`` are EGP per share; ``mean_spread_ticks`` is in ticks.
 
 Limitations: **daily bars cannot validate intraday or order-book behaviour**. This is a generic FIFO core, not the EGX
 rulebook: no opening or closing auction, no circuit breakers, no price limits, no hidden or iceberg quantity, no
@@ -56,7 +62,7 @@ from egxlab.quant.costs import CostAssumptions
 from egxlab.quant.panel import ResearchPanel
 from egxlab.quant.workbench import EngineResult, EngineSpec, MethodRefused, ParamSpec, register
 
-VERSION = "lob-sim/1"
+VERSION = "lob-sim/2"
 SIDES = ("BUY", "SELL")
 KINDS = ("LIMIT", "MARKET")
 SLOTS_PER_SESSION = 10_000        # integer event-time slots inside one session (the synthetic clock)
@@ -412,7 +418,8 @@ class OrderBook:
 
     def cancel(self, order_id: str, *, time: int) -> dict[str, Any]:
         """Cancel a resting order by id. An unknown id, a cancel timestamped before the order's own arrival, and a
-        cancel of an order that is not resting (already filled, cancelled or expired) are all refused."""
+        cancel of an order that is not resting (already filled, cancelled or expired, including one whose expiry is reached at
+        the cancel time) are all refused, and a refusal leaves the book exactly as it was: no clock advance, no expiries."""
         o = self.orders.get(order_id)
         if o is None:
             raise MethodRefused(f"unknown order id {order_id!r}: there is nothing to cancel")
@@ -420,9 +427,13 @@ class OrderBook:
         if t < o.time:
             raise MethodRefused(f"cancel time {t} precedes order {order_id!r}'s own arrival time {o.time}: an order cannot "
                              "be cancelled before it exists")
-        self._advance(t)
-        if not o.resting:
-            raise MethodRefused(f"order {order_id!r} is {o.status}, not resting: there is nothing to cancel")
+        if self.last_time is not None and t < self.last_time:        # refuse before any state changes (see _advance)
+            raise MethodRefused(f"event time {t} is earlier than the last processed event time {self.last_time}: the event "
+                             "stream must be non-decreasing")
+        if not o.resting or (o.expiry is not None and o.expiry <= t):
+            status = o.status if not o.resting else "EXPIRED"
+            raise MethodRefused(f"order {order_id!r} is {status}, not resting: there is nothing to cancel")
+        self._advance(t)                                              # only an accepted cancel moves the clock
         self._remove_resting(o)
         o.status = "CANCELLED"
         self.total_cancelled_explicit += o.remaining_lots
@@ -432,19 +443,27 @@ class OrderBook:
 
 # ----------------------------------------------------------------------------------------------- the synthetic driver
 def _reference_path(panel: ResearchPanel) -> tuple[str, list[tuple[int, float]], int, int]:
-    """The first security with a usable close, its (row position, close) pairs, and the masked/missing session counts.
+    """The reference security, its (row position, close) pairs, and the masked/missing session counts.
 
     A close is usable when it is present and the return ending on that session is not withheld: the panel's mask says
-    that price change may not be used, and a session anchor is a price change."""
+    that price change may not be used, and a session anchor is a price change.
+
+    Causality rule: the reference is the security with the EARLIEST first usable close (ties go to the panel's column
+    order). Whether a security is usable by session t depends only on data up to t, so the choice made for any event at or
+    before t never depends on a close that appears after t (choosing "the first security with a usable close anywhere"
+    would let a security that lists after t replace the reference and rewrite earlier events)."""
+    best: tuple[int, str, list[tuple[int, float]], int, int] | None = None
     for sec in panel.securities:
         col = panel.close[sec].to_numpy(dtype=float)
         mask = panel.withheld[sec].to_numpy(dtype=bool)
         present = np.isfinite(col)
         usable = [(i, float(v)) for i, v in enumerate(col) if present[i] and not mask[i]]
-        if usable:
-            return sec, usable, int((present & mask).sum()), int((~present).sum())
-    raise MethodRefused("no security has a usable close: the synthetic order stream is built from the panel's own closes, "
-                     "so a panel with no usable close cannot drive a book")
+        if usable and (best is None or usable[0][0] < best[0]):
+            best = (usable[0][0], sec, usable, int((present & mask).sum()), int((~present).sum()))
+    if best is None:
+        raise MethodRefused("no security has a usable close: the synthetic order stream is built from the panel's own closes, "
+                         "so a panel with no usable close cannot drive a book")
+    return best[1], best[2], best[3], best[4]
 
 
 def simulate(panel: ResearchPanel, p: dict[str, Any], seed: int | None) -> dict[str, Any]:
@@ -487,7 +506,9 @@ def simulate(panel: ResearchPanel, p: dict[str, Any], seed: int | None) -> dict[
                                    "type": "", "side": "", "price": None, "quantity": None, "status": "",
                                    "filled": 0, "remaining": 0, "levels_walked": 0, "note": ""}
             try:
-                ids = book.resting_ids()
+                # cancel targets are the orders still live AT t: one whose expiry is reached at t is removed before the
+                # event, so it is not a candidate (otherwise the intended cancel would be refused as EXPIRED)
+                ids = [x for x in book.resting_ids() if book.orders[x].expiry is None or book.orders[x].expiry > t]
                 if ids and rng.random() < float(p["cancel_prob"]):
                     oid = ids[int(rng.integers(len(ids)))]
                     o = book.orders[oid]
@@ -554,6 +575,22 @@ def _fills_frame(book: OrderBook, tick: float) -> pd.DataFrame:
 
 
 # --------------------------------------------------------------------------------------------------- the engine
+def _units(lot: int) -> dict[str, Any]:
+    """Lots versus shares for every summary quantity (the summary keys keep their names; this map states the unit)."""
+    lots = "lots (1 lot = `lot` shares)"
+    out = {k: lots for k in ("total_submitted", "total_filled", "total_resting", "total_cancelled",
+                             "total_cancelled_explicit", "total_unfilled_market_lots", "total_expired",
+                             "filled_buy_lots", "filled_sell_lots")}
+    out.update({"shares_traded": f"shares (= traded lots x lot, lot = {lot})",
+                "n_events / n_fills / n_refused / n_cancelled / n_expired": "event or order COUNTS (not lots, not shares)",
+                "total_filled_note": "counts both sides of every match, so total_filled = filled_buy_lots + filled_sell_lots "
+                                     "= 2 x traded lots",
+                "vwap / initial_price_used": "EGP per share (synthetic)", "mean_spread_ticks": "ticks",
+                "tick": "EGP per tick", "lot": "shares per lot",
+                "events.quantity / fills.quantity / book_snapshots.quantity": "shares"})
+    return out
+
+
 @register(SPEC)
 def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: CostAssumptions) -> EngineResult:
     out = simulate(panel, p, seed)
@@ -589,7 +626,7 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: CostAss
               "n_expired": summary["n_expired"], "refusals": info["refusals"],
               "cancels": book.cancelled, "expiries": book.expired}
     return EngineResult(summary, {"events": out["events"], "fills": fills, "book_snapshots": out["book_snapshots"],
-                                  "summary_counts": counts})
+                                  "summary_counts": counts, "units": _units(int(p["lot"]))})
 
 
 __all__ = ["SPEC", "run", "OrderBook", "Order", "Fill", "simulate", "to_ticks", "to_lots", "to_price",
