@@ -1,4 +1,4 @@
-"""Independent verification of ``almgren-chriss/1`` (``egxlab.quant.execution``), task T-033.
+"""Independent verification of ``almgren-chriss/2`` (``egxlab.quant.execution``), task T-033 (domain tests updated in T-036).
 
 SOURCE PINS
   * P024 Almgren & Chriss (2000), "Optimal Execution of Portfolio Transactions": LINK-ONLY in the paper library
@@ -28,14 +28,14 @@ CLAIM -> TEST
   C8 frontier monotone and convex ........................... test_frontier_*
   C9 units and conversions .................................. test_units_*
   C10 refusals .............................................. test_refusals_*
-  C11 domain eta/tau <= gamma/2 ............................. test_domain_*  (DEFECT-1 reproduced as strict xfail)
+  C11 domain eta/tau <= gamma/2 ............................. test_domain_*  (DEFECT-1: reproduced as strict xfail in T-033, repaired in T-036: run() refuses)
   C12 registry reachability, labels, no EGX claim ........... test_registry_*
   C13 planted mutations make the key checks fail ............ test_planted_mutation_*
 
 DECLARED TOLERANCES. Algebraic identities: relative 1e-9 (the variance is a difference of ~1e3-size shortfalls, so its
 floating error is ~1e-13 relative; 1e-9 leaves four orders of margin). Monte Carlo: mean within 4 standard errors and
 standard deviation within 4 asymptotic standard errors sqrt(1/(2(M-1))) sd (the cost is Gaussian, so this is exact for
-the sd of a normal sample); per check the false-alarm rate is 2*Phi(-4) = 6.3e-5, 12 such checks ~ 7.6e-4; the seeds are
+the sd of a normal sample); per check the false-alarm rate is 2*Phi(-4) = 6.3e-5, 18 such checks ~ 1.1e-3; the seeds are
 fixed, so the run is deterministic and the rate describes a different seed.
 """
 from __future__ import annotations
@@ -464,9 +464,9 @@ def _domain_params():
     return _p(eta=1e-4, gamma=1e-3, lam=0.01)
 
 
-def test_domain_exact_discrete_problem_is_nonconvex_and_disclosed_when_eta_tilde_is_not_positive():
-    """C11 (current behaviour, pinned): outside etaT > 0 my Hessian has a negative eigenvalue (no minimum) and the engine
-    omits the exact schedule with an explicit status instead of an invented optimum."""
+def test_domain_hessian_is_indefinite_outside_eta_tilde_positive_and_run_refuses():
+    """C11: outside etaT > 0 my Hessian has a negative eigenvalue (the interior stationary point is not a minimum), and
+    since T-036 run() refuses instead of reporting a schedule and a status string."""
     p = _domain_params()
     tau, sigma = _derived(p)
     et = p["eta"] / tau - 0.5 * p["gamma"]
@@ -476,31 +476,49 @@ def test_domain_exact_discrete_problem_is_nonconvex_and_disclosed_when_eta_tilde
     T = 2 * np.eye(m) - np.eye(m, k=1) - np.eye(m, k=-1)
     H = 2 * (et * T + p["lam"] * sigma ** 2 * tau * np.eye(m))
     assert np.linalg.eigvalsh(H).min() < 0
-    res = EX.run(None, p, 1, None)
-    assert res.summary["exact_discrete_objective"] is None
-    assert "no interior optimum" in res.summary["exact_discrete_status"]
-    assert "schedule_exact_discrete" not in res.artifacts
+    with pytest.raises(MethodRefused):
+        EX.run(None, p, 1, None)
 
 
-@pytest.mark.xfail(strict=True, reason="T-033 DEFECT-1: with eta/tau < gamma/2 run() does not refuse; it reports a "
-                   "'frontier' on which expected cost FALLS as risk aversion rises (no trade-off) and an "
-                   "'objective_improvement_vs_twap', although the discrete problem has no minimum. Only a status string "
-                   "flags it.")
-def test_domain_frontier_must_not_present_a_non_tradeoff_outside_the_domain():
-    """Expected behaviour (judgement recorded in the T-033 conformance record): either refuse or keep the frontier
-    cost non-decreasing in lam. Reproduction: eta/tau = 1e-4, gamma/2 = 5e-4 gives E falling 4.0 -> 1.0 as lam rises."""
-    try:
-        res = EX.run(None, _domain_params(), 1, None)
-    except MethodRefused:
-        return
-    assert (res.artifacts["frontier"]["expected_cost"].diff().dropna() >= 0).all()
+def test_domain_run_refuses_outside_eta_tilde_positive_with_an_actionable_message():
+    """DEFECT-1 (T-033, strict xfail there) repaired in T-036. With eta/tau <= gamma/2 the reported interior sinh schedule
+    and frontier are NOT a valid cost/risk trade-off (reproduction: eta/tau = 1e-4, gamma/2 = 5e-4 gave expected cost
+    falling 4.0 -> 1.0 as lam rose, and an 'improvement vs TWAP'). Correction recorded by the review: over sell-only
+    schedules a minimum DOES exist (sell everything in slice 1), so the defect is the invalid reported trade-off, not
+    'no minimum'. The refusal names eta/tau, gamma/2, the bound and the parameters to change."""
+    p = _domain_params()
+    tau = p["horizon_days"] / p["n_slices"]
+    with pytest.raises(MethodRefused) as ei:
+        EX.run(None, p, 1, None)
+    msg = str(ei.value)
+    assert f"eta/tau = {p['eta'] / tau:.6g}" in msg and f"gamma/2 = {p['gamma'] / 2:.6g}" in msg
+    assert "eta/tau > gamma/2" in msg
+    for hint in ("n_slices", "horizon_days", "gamma", "eta"):
+        assert hint in msg
+
+
+def test_domain_boundary_equality_is_refused_and_just_inside_runs_with_a_proper_tradeoff():
+    """eta/tau == gamma/2 exactly (eta_tilde = 0) is refused; eta/tau just above runs and its frontier is a genuine
+    trade-off (cost non-decreasing, std non-increasing in lam)."""
+    base = _p()
+    tau = base["horizon_days"] / base["n_slices"]
+    gamma = 1e-3
+    eta_eq = 0.5 * gamma * tau                                          # eta/tau == gamma/2 (exact in binary: 0.5*g*tau)
+    assert eta_eq / tau == pytest.approx(gamma / 2, rel=1e-15)
+    with pytest.raises(MethodRefused):
+        EX.run(None, _p(eta=eta_eq, gamma=gamma, lam=0.01), 1, None)
+    inside = EX.run(None, _p(eta=eta_eq * (1 + 1e-6), gamma=gamma, lam=0.01), 1, None)
+    fr = inside.artifacts["frontier"]
+    assert (fr["expected_cost"].diff().dropna() >= -1e-12).all()
+    assert (fr["cost_std"].diff().dropna() <= 1e-12).all()
+    assert inside.summary["exact_discrete_objective"] is not None
 
 
 # --------------------------------------------------------------------------------------------- C12 registry
 def test_registry_reachability_labels_and_no_egx_claim(tmp_path):
     assert "execution" in load_engines()
     spec = load_engines()["execution"][0]
-    assert spec.version == "almgren-chriss/1" and spec.uses_costs is False
+    assert spec.version == "almgren-chriss/2" and spec.uses_costs is False
     desc = " ".join(p["help"] if "help" in p else str(p) for p in spec.describe()["params"])
     assert "EGP*session/share^2" in desc and "EGP/share^2" in desc and "1/EGP" in desc
     home = QuantHome(tmp_path / "q")

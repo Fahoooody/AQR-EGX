@@ -71,6 +71,9 @@ schedules are computed and both objectives are reported (``exact_discrete_object
 ``closed_form_objective_gap``); the closed form is the reported ``schedule`` because it is the catalogue's definition,
 and the gap makes the discretisation error an output rather than an assumption.
 
+**Domain.** ``run()`` refuses (``MethodRefused``) when ``eta/tau <= gamma/2`` (``eta_tilde <= 0``, equality included):
+there the reported interior schedule and frontier are not a valid cost/risk trade-off (T-033 DEFECT-1, repaired in T-036).
+
 **Units are part of the result.** ``total_shares`` in shares (fractional shares are allowed and stated as such: the
 model is continuous in quantity and does not model lot sizes), ``initial_price`` in EGP/share, ``sigma_ann`` as an
 annualised return volatility (dimensionless), ``sigma`` in EGP/share/sqrt(session), ``eta`` in EGP*session/share^2,
@@ -95,7 +98,7 @@ from egxlab.quant.costs import CostAssumptions
 from egxlab.quant.panel import ResearchPanel
 from egxlab.quant.workbench import EngineResult, EngineSpec, MethodRefused, ParamSpec, register
 
-VERSION = "almgren-chriss/1"
+VERSION = "almgren-chriss/2"
 SESSIONS_PER_YEAR = 252
 
 CONVENTION = (
@@ -112,7 +115,7 @@ SPEC = EngineSpec(
     summary=("Discrete Almgren-Chriss liquidation: temporary and permanent impact separated, the closed-form schedule, "
              "the (expected cost, cost std) efficient frontier over risk aversion, the risk-neutral TWAP limit, the "
              "exact discrete optimum for comparison, and a seeded Monte Carlo check of the analytic cost moments."),
-    panel_kinds=("synthetic", "demo", "staged", "none"),
+    panel_kinds=("none",),   # the engine reads no panel: a data origin on its result would be a false claim
     params=(
         ParamSpec("n_slices", "int", 10, "number of intervals N the horizon is split into", 2, 500),
         ParamSpec("total_shares", "float", 100_000.0, "quantity to liquidate X (shares; fractional allowed)", 1.0, 1e12),
@@ -137,6 +140,8 @@ SPEC = EngineSpec(
         "The reported schedule is the continuous closed form, not the exact discrete optimum: the objective gap is "
         "reported so the discretisation error is visible.",
         "No parameter is estimated from data; results are properties of the stated assumptions only.",
+        "run() refuses when eta/tau <= gamma/2 (eta_tilde <= 0): there the interior schedule and frontier are not a "
+        "valid cost/risk trade-off. Use more slices, a shorter horizon, a lower gamma or a higher eta.",
     ),
     capability={"backend_complete": "YES", "gui_complete": "YES (quant workbench)", "synthetic_verified": "YES",
                 "restricted_historical_tested": "NOT RUN (the model reads no market data)",
@@ -356,6 +361,14 @@ def run(panel: ResearchPanel | None, p: dict[str, Any], seed: int | None, cost: 
         raise MethodRefused("initial_price must be positive (EGP per share)")
 
     tau = T / N
+    if eta / tau <= gamma / 2.0:
+        raise MethodRefused(
+            f"eta/tau = {eta / tau:.6g} does not exceed gamma/2 = {gamma / 2.0:.6g} (eta = {eta:.6g}, tau = {tau:.6g} "
+            f"sessions, gamma = {gamma:.6g}): eta_tilde = eta/tau - gamma/2 must be positive. Outside that bound the "
+            "reported interior schedule and frontier are not a valid cost/risk trade-off (expected cost does not rise as "
+            "risk aversion rises: it is flat at eta_tilde = 0 and falls for eta_tilde < 0; over sell-only schedules "
+            "selling everything in slice 1 is a minimum, not unique at lam = 0). Use more slices "
+            "(n_slices), a shorter horizon_days, a lower gamma or a higher eta so that eta/tau > gamma/2")
     sigma = s0 * float(p["sigma_ann"]) / math.sqrt(SESSIONS_PER_YEAR)     # EGP/share per sqrt(session)
     notional = X * s0
     kappa = kappa_of(lam, sigma, eta)
