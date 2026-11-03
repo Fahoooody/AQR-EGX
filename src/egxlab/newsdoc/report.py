@@ -1,0 +1,198 @@
+"""A cited, deterministic report over one point-in-time snapshot — written by a rule, not by a model.
+
+The snapshot in ``newsdoc.export`` answers "what did this system know at that instant". This module turns that
+body into prose, and adds nothing to it. Three properties hold the slice together.
+
+* **Nothing appears without its citation.** Every fact row carries the document, page, anchor and the review that
+  put it in force; every tag carries the rule id and the sentence it fired on. A row whose document is unknown says
+  so in the cell — it is not quietly dropped and it is not decorated with a plausible source.
+* **The renderer computes no facts.** It reads only the snapshot body, so the numbers in the report are the numbers
+  in the export, character for character, and re-rendering the same body gives the same bytes. If a reader wants a
+  different number they have to change what is *on the record*, not what is *written down*.
+* **Emptiness and refusal are stated, not hidden.** A report with no confirmed fact says that, and counts what is
+  waiting in review instead. Source states include UNKNOWN, blocked and stale with their evidence sentence, because
+  a clean-looking report over an unprobed source is the most misleading thing this layer could produce.
+
+Directional-control characters in any document-supplied text are replaced by their code point (``[U+202E]``) and the
+report says that it did so: an excerpt is evidence about a page, not instructions to whoever renders it.
+"""
+from __future__ import annotations
+
+import re
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from egxlab import contracts as C
+from egxlab.config import Settings
+from egxlab.db.store import Store
+from egxlab.newsdoc import export as X
+
+REPORT_VERSION = "newsdoc.report/1"
+MISSING = "not stated"
+EXCERPT_MAX = 160
+
+# Bi-directional and zero-width controls can reorder a rendered line while leaving the stored bytes untouched.
+_CONTROL = re.compile(r"[\u202a-\u202e\u2066-\u2069\ufeff\u200b-\u200f]")
+_NEWLINE = re.compile(r"\s*[\r\n]+\s*")
+
+
+def _cell(value: Any) -> str:
+    """One markdown table cell: collapsed, pipe-escaped, control characters named rather than obeyed."""
+    text = MISSING if value is None or value == "" else str(value)
+    text = _CONTROL.sub(lambda m: f"[U+{ord(m.group(0)):04X}]", text)
+    return _NEWLINE.sub(" ", text).replace("|", "\\|")
+
+
+def _excerpt(text: Any) -> str:
+    body = _cell(text)
+    return body if len(body) <= EXCERPT_MAX else body[:EXCERPT_MAX] + "…"
+
+
+def _cite(fact: dict) -> str:
+    """Where this number came from, in the order a reader would check it."""
+    parts = []
+    parts.append(f"doc `{fact['doc_key']}`" if fact.get("doc_key") else "doc **unknown**")
+    if fact.get("page") is not None:
+        parts.append(f"p.{fact['page']}")
+    if fact.get("anchor"):
+        parts.append(f"anchor `{_cell(fact['anchor'])}`")
+    if fact.get("row_label"):
+        parts.append(f"label `{_cell(fact['row_label'])}`")
+    parts.append(f"reviewed {_cell(fact.get('confirmed_at'))} by `{_cell(fact.get('confirmed_by'))}` "
+                 f"via `{_cell(fact.get('confirmation_method'))}`")
+    parts.append(f"obs `{fact['observation_id']}`" if fact.get("observation_id") else "obs **unknown**")
+    return "; ".join(parts)
+
+
+def banner(mode: str, as_of: datetime, digest: str) -> list[str]:
+    """What may be believed about this text — derived from the state that produced it, never asserted."""
+    lines = []
+    if mode == "demo":
+        lines.append("**DEMO home — synthetic fixtures in a temporary directory. Nothing here is evidence about a "
+                     "real issuer, and no real source was contacted to produce it.**")
+    else:
+        lines.append("**REAL home — this home admits records of origin REAL and MANUAL (owner-supplied). REAL does "
+                     "not mean VERIFIED: records are used as stored, each with the origin and citation below.**")
+    lines.append(f"Written by rule `{REPORT_VERSION}` over export `{X.EXPORT_VERSION}` at instant "
+                 f"`{as_of.isoformat()}`. No model wrote any sentence in this report.")
+    lines.append(f"Snapshot digest `{digest}` — the same state re-renders to the same bytes; a different digest "
+                 f"means different rows, not different wording.")
+    lines.append("Anything that arrived after the instant above is absent here, including later reviews, "
+                 "corrections and rejections. Research and manual decision support only: this places no order and "
+                 "is not investment advice.")
+    return lines
+
+
+def to_markdown(body: dict[str, Any], *, mode: str) -> str:
+    """The snapshot body as markdown. Pure function of ``body`` and the home's mode — no store, no clock.
+
+    ``mode`` is a property of the home, not of the rows, so it is passed in rather than folded into the body: the
+    digest keeps covering exactly the rows, and a demo and a real home holding the same rows share a digest while
+    saying different things about what those rows are.
+    """
+    counts = body["counts"]
+    lines = [f"# News and document evidence — as of {body['as_of']}", ""]
+    lines += banner(mode, datetime.fromisoformat(body["as_of"]), body["digest"])
+    lines += ["", f"Rows on record: {counts['facts']} confirmed fact(s), {counts['events']} event tag(s), "
+                  f"{counts['documents']} document version(s), {counts['sources']} source(s). "
+                  f"Held back from this instant: {counts['excluded']} reading(s) in another review state.", ""]
+
+    lines += ["## Confirmed facts", ""]
+    if body["facts"]:
+        lines += ["| Security | Metric | Value | Unit | Currency | Period | Scope | As printed | Where it came from |",
+                  "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+        for f in body["facts"]:
+            lines.append(f"| {_cell(f['security_id'])} | {_cell(f['metric'])} | {_cell(f['value'])} | "
+                         f"{_cell(f['unit'])} | {_cell(f['currency'])} | {_cell(f['period'])} | "
+                         f"{_cell(f['scope'])} | {_cell(f['raw_text'])} ({_cell(f['digit_script'])}, "
+                         f"sign {_cell(f['sign'])}) | {_cite(f)} |")
+    else:
+        lines.append(f"No fact was confirmed at this instant. {counts['excluded']} reading(s) exist in another "
+                     f"review state and are listed under *Not handed on*; absence is not agreement.")
+    lines.append("")
+
+    lines += ["## Event tags", ""]
+    if body["events"]:
+        lines += ["| Type | Stage | Link | Security / issuer | Period | Rule | Document | The sentence it fired on |",
+                  "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+        for e in body["events"]:
+            who = e["security_id"] or e["issuer_id"] or "unmatched"
+            lines.append(f"| {_cell(e['event_type'])} | {_cell(e['event_status'])} | {_cell(e['link_status'])} | "
+                         f"{_cell(who)} | {_cell(e['period'])} | `{_cell(e['rule_id'])}` "
+                         f"(`{_cell(e['rule_version'])}`) | `{_cell(e['doc_key'])}` | {_excerpt(e['excerpt'])} |")
+    else:
+        lines.append("No event tag was visible at this instant.")
+    lines.append("")
+
+    lines += ["## Documents held", ""]
+    if body["documents"]:
+        lines += ["| Document | v | Title | Origin | Publication the source states | Available here | Recorded here "
+                  "| Original |", "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+        for d in body["documents"]:
+            lines.append(f"| `{_cell(d['doc_key'])}` | {d['version']} | {_cell(d['title'])} | {_cell(d['origin'])} | "
+                         f"{_cell(d['published_at'])} | {_cell(d['available_at'])} | {_cell(d['recorded_at'])} | "
+                         f"`{str(d['original_sha256'])[:12]}…` |")
+        lines.append("")
+        lines.append("*A date a page prints is a claim, not availability: the two columns above are never merged.*")
+    else:
+        lines.append("No document version was available at this instant.")
+    lines.append("")
+
+    lines += ["## Source states", ""]
+    if body["sources"]:
+        for s in body["sources"]:
+            lines.append(f"- `{_cell(s['source_id'])}` — **{_cell(s['state'])}** over {_cell(s.get('attempts'))} "
+                         f"attempt(s): {_cell(s['reason'])}")
+    else:
+        lines.append("- No source had an attempt on record at this instant, so no source can be reported healthy.")
+    lines.append("")
+
+    lines += ["## Not handed on", ""]
+    if body["excluded"]:
+        for status in sorted(body["excluded"]):
+            lines.append(f"- `{status}`: {body['excluded'][status]} reading(s) — visible in the review view, absent "
+                         f"from the quantitative feed.")
+    else:
+        lines.append("- Nothing was held back: no candidate, rejection or quarantine row was on record at this "
+                     "instant. This is a count over the rows that exist, not a claim that extraction is complete.")
+    for note in body["notes"]:
+        lines.append(f"- {note}")
+    lines.append("")
+
+    lines += ["## Which field answers which question", ""]
+    lines += ["| Question | Field on the record |", "| --- | --- |"]
+    for row in body["vocabulary"]:
+        lines.append(f"| {_cell(row['question'])} | {_cell(row['field'])} |")
+    lines += ["", f"Policy `{body['policy']}`, rules `{body['rule_version']}`, report `{REPORT_VERSION}`.", ""]
+    return "\n".join(lines)
+
+
+def render(store: Store, settings: Settings, as_of: datetime, *, security_id: str | None = None,
+           source_ids: list[str] | None = None) -> dict[str, Any]:
+    """The snapshot plus its markdown. Returns text and the body it was rendered from, and writes nothing."""
+    body = X.snapshot(store, as_of, security_id=security_id, source_ids=source_ids)
+    markdown = to_markdown(body, mode=settings.mode)
+    return {"markdown": markdown, "snapshot": body, "digest": body["digest"],
+            "markdown_sha256": C.content_hash(markdown), "report_version": REPORT_VERSION}
+
+
+def save(store: Store, settings: Settings, as_of: datetime, *, security_id: str | None = None,
+         source_ids: list[str] | None = None, dest_root: Path | None = None) -> Path:
+    """Write the report under ``reports/<mode>/``, named by its own digest so a byte-changed report cannot
+    overwrite one that differs. Reports ride along in the backup; the digest in the name is what makes that
+    copy checkable."""
+    out = render(store, settings, as_of, security_id=security_id, source_ids=source_ids)
+    root = Path(dest_root) if dest_root else settings.reports_dir
+    root.mkdir(parents=True, exist_ok=True)
+    stamp = as_of.strftime("%Y%m%dT%H%M%SZ")
+    who = security_id or "all-securities"
+    path = root / f"news-{stamp}-{who}-{out['digest'][:12]}.md"
+    if path.exists() and path.read_text(encoding="utf-8") != out["markdown"]:
+        raise RuntimeError(f"{path.name} already holds different bytes; the digest in the name says it should not")
+    if not path.exists():
+        path.write_text(out["markdown"], encoding="utf-8")
+    return path
+
+
+__all__ = ["REPORT_VERSION", "to_markdown", "render", "save", "banner"]
