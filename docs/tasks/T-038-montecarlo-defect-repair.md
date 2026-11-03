@@ -1,6 +1,6 @@
 # T-038 — Repair of the Monte Carlo defects found in T-031 (`montecarlo-risk/1` → `/2`)
 
-Status: IN_PROGRESS
+Status: REVIEW
 Writer: Claude Code / Sonnet 5.5, since 2026-11-03 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-038   Branch: task/T-038   Base: 0d2ee1a4645c1c9d7fc89e0d2f28cff447f4b7d8
 Resources: test-home
@@ -52,6 +52,13 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-03 04:29 | PASS | dc73bb0 (clean) | `python -m pytest tests/unit/test_default_suite_isolation.py -p no:randomly -rfEsxX` (22 passed) | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-038\runs\20261103T042944815Z_076b25_dc73bb03\stamp.json |
+| 2026-11-03 04:29 | PASS | dc73bb0 (clean) | `python -m pytest tests/unit/test_quant_study_t006.py -p no:randomly -rfEsxX` (11 passed) | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-038\runs\20261103T042911231Z_8774b3_dc73bb03\stamp.json |
+| 2026-11-03 04:28 | PASS | dc73bb0 (clean) | `python -m pytest tests/unit/test_quant_study.py -p no:randomly -rfEsxX` (19 passed) | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-038\runs\20261103T042832278Z_b38177_dc73bb03\stamp.json |
+| 2026-11-03 04:28 | PASS | dc73bb0 (clean) | `python -m pytest tests/unit/test_api_quant.py -p no:randomly -rfEsxX` (6 passed) | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-038\runs\20261103T042814864Z_bbff5e_dc73bb03\stamp.json |
+| 2026-11-03 04:27 | PASS | dc73bb0 (clean) | `python -m pytest tests/unit/test_quant_montecarlo.py -p no:randomly -rfEsxX` (12 passed: 7 old + 5 new) | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-038\runs\20261103T042756664Z_9a412d_dc73bb03\stamp.json |
+| 2026-11-03 04:27 | PASS | dc73bb0 (clean) | `python -m pytest tests/unit/test_quant_montecarlo_independent.py -p no:randomly -rfEsxX` (62 passed, 0 xfailed) | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-038\runs\20261103T042731356Z_807ffe_dc73bb03\stamp.json |
+| 2026-11-03 04:24 | PASS (reproduction before any src change) | 657498c (clean) | `python -m pytest tests/unit/test_quant_montecarlo_independent.py -p no:randomly -rfEsxX` (58 passed, 4 xfailed = DEFECT-1 x2, -2, -3) | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-038\runs\20261103T042400538Z_4b92b5_657498c7\stamp.json |
 
 ## Observations
 | When | What was observed | By | Artifact |
@@ -62,7 +69,12 @@ This file. Every other change needs a new stamp.
 | --- | --- | --- | --- |
 
 ## Log (newest first)
+- 2026-11-03 Claude Code / Sonnet 5.5: repair committed dc73bb0 (montecarlo-risk/2) and stamped; all PASS on a clean tree; status REVIEW.
+  DEFECT-1: `var_es` tail = `x <= q + 1e-12*max|x|` (ties at the quantile included), convention in a code comment and in SPEC.limitations.
+  DEFECT-2: disclosed in SPEC.limitations (non-uniform near gaps; run-start rows drawn less, run-end rows more when runs are shorter than the block length); scheme unchanged.
+  DEFECT-3: option "report None" chosen: `terminal_return_mean` is None under parametric_t with `terminal_return_mean_note`, the `bands['mean']` column is omitted, median/quantiles kept, plus a SPEC.limitations sentence. Callers checked (grep of src, web/src, tests): the only readers of `terminal_return_mean` are montecarlo.py and the independent tests (parametric_normal only); `wealth_bands` has no src reader besides the generic artifact viewer; `api/quant_view.py` and `workbench` compare pass summary values through and already handle None (hist_1session_var may be None); `web/src/terminal/panels/quant.tsx` renders null as n/a; study does not read these keys (`comparable` is empty). No frontend change.
+  Stress conventions sentence added. Version pin: the registry test's literal `montecarlo-risk/1` in the independent file was changed to `/2` (the only non-decorator edit there, forced by decision 5).
 - 2026-11-03 Claude Code / Sonnet 5.5: task file written (pre-registration of the repair decisions).
 
 ## Next action
-Reproduce the 4 xfails by stamp, then repair `src/egxlab/quant/montecarlo.py`.
+independent Opus review of dc73bb0 (head of task/T-038 after this bookkeeping commit).
