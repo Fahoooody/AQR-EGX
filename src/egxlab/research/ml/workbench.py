@@ -1,4 +1,4 @@
-"""Workbench runs (``ml-run/1``): chronological, purged evaluation of an approved model against the training base rate.
+"""Workbench runs (``ml-run/2``): chronological, purged evaluation of an approved model against the training base rate.
 
 **Datasets** are built only from DEMO bars of a DEMO home (real-data fitting is outside this pilot) and stored as an
 immutable record plus a CSV artifact whose SHA-256 the record holds. Reading an artifact re-checks the hash.
@@ -38,7 +38,7 @@ from egxlab.marketdata import bars_asof
 from egxlab.research.ml import dataset as D
 from egxlab.research.ml import models as M
 
-RUN_VERSION = "ml-run/1"
+RUN_VERSION = "ml-run/2"
 MAX_ATTEMPT_SECONDS = 900
 MAX_ROWS = 200_000
 FEATURE_COLS = list(D.FEATURES)
@@ -50,9 +50,12 @@ LIMITATIONS = [
     "liquidity or position sizing are modelled.",
     "Research only: no result feeds the daily report, a strategy, a gate, a recommendation or an order.",
     "Folds reuse one dataset; comparing many settings on the same folds overstates the best of them.",
-    "Once the holdout has been examined it is no longer untouched; the number of looks is shown with the dataset.",
+    "Once the holdout has been examined it is no longer untouched; the number of looks is shown with the dataset and "
+    "includes looks at any other dataset whose holdout sessions overlap it.",
     "Out-of-bag accuracy is a diagnostic only, never chronological out-of-sample evidence.",
-    "Forest probabilities are raw vote shares, not calibrated confidence; no calibration is fitted.",
+    "Model probabilities (random forest vote shares and LightGBM p(up)) are raw, not calibrated confidence; no "
+    "calibration is fitted. ECE (10 equal-width probability bins; |mean p - observed up rate| weighted by bin share) "
+    "diagnoses that miscalibration and does not correct it.",
     "No embargo is added: features use only sessions up to t, and a training row is used only when its features and "
     "its outcome were both known at the fold cutoff, so no training label ends after the cutoff (one may end exactly "
     "at the first test session, whose close is known then); overlapping labels inside the training set remain "
@@ -128,6 +131,7 @@ class MLRunResult(C.Record):
     finished_at: datetime
     folds: list[dict[str, Any]] = []
     summary: dict[str, Any] = {}
+    warnings: list[str] = []           # holdout runs: that the run counted as a look, and any earlier or overlapping look
     artifact: str | None = None
     artifact_sha256: str | None = None
     error: str | None = None
@@ -466,6 +470,7 @@ def run(store: Store, home: Path, mode: str, *, dataset_id: str, model_id: str, 
         if r is not None and r.status == "COMPLETED":
             return spec, r, False
     n = (prior[-1].attempt if prior else 0) + 1
+    warnings = holdout_warnings(store, ds, own_holdout_looks(store, dataset_id)) if spec.holdout else []
     att = MLRunAttempt(attempt_id=f"{spec.run_id}.a{n}", run_id=spec.run_id, origin=spec.origin, attempt=n,
                        started_at=utcnow())
     store.put(att, id_field="attempt_id")
@@ -476,21 +481,55 @@ def run(store: Store, home: Path, mode: str, *, dataset_id: str, model_id: str, 
         _write_artifact(ml_root(home, mode), rel, data)
         res = MLRunResult(result_id=f"{att.attempt_id}.result", attempt_id=att.attempt_id, run_id=spec.run_id,
                           origin=spec.origin, status="COMPLETED", finished_at=utcnow(), folds=folds, summary=summary,
-                          artifact=rel, artifact_sha256=D.sha256(data))
+                          warnings=warnings, artifact=rel, artifact_sha256=D.sha256(data))
     except Exception as e:  # noqa: BLE001 - recorded as this attempt's FAILED result, never hidden
         res = MLRunResult(result_id=f"{att.attempt_id}.result", attempt_id=att.attempt_id, run_id=spec.run_id,
                           origin=spec.origin, status="FAILED", finished_at=utcnow(),
-                          error=f"{type(e).__name__}: {str(e)[:500]}")
+                          warnings=warnings, error=f"{type(e).__name__}: {str(e)[:500]}")
     store.put(res, id_field="result_id")
     return spec, res, True
 
 
 # ------------------------------------------------------------------------------------------------ reads
-def holdout_looks(store: Store, dataset_id: str) -> int:
+def own_holdout_looks(store: Store, dataset_id: str) -> int:
     """Attempts that evaluated this dataset's holdout (failed and interrupted attempts may have looked too)."""
     examined = {r.run_id for r in store.query(MLRun, where="json_extract(payload,'$.dataset_id')=?", params=(dataset_id,))
                 if r.holdout}
     return sum(len(attempts(store, rid)) for rid in examined)
+
+
+def examined_overlaps(store: Store, ds: MLDataset, since: date) -> list[dict[str, Any]]:
+    """Other datasets of the same origin whose holdout sessions (holdout_start .. data_end) reach ``since`` .. ``ds.data_end``
+    and whose holdout was examined (``since`` is the holdout start for a holdout, the first session for a selection)."""
+    out = []
+    for other in store.query(MLDataset):
+        looks = own_holdout_looks(store, other.dataset_id)
+        if (other.dataset_id != ds.dataset_id and other.origin == ds.origin and looks > 0
+                and other.holdout_start <= ds.data_end and other.data_end >= since):
+            out.append({"dataset_id": other.dataset_id, "holdout_start": other.holdout_start.isoformat(),
+                        "data_end": other.data_end.isoformat(), "looks": looks})
+    return out
+
+
+def holdout_looks(store: Store, dataset_id: str) -> int:
+    """Holdout looks that spend this dataset's holdout: its own attempts plus the examined holdouts of every other
+    dataset whose holdout sessions overlap it (looks are shared by overlapping sessions, not per dataset id)."""
+    ds = store.get(MLDataset, dataset_id)
+    own = own_holdout_looks(store, dataset_id)
+    return own if ds is None else own + sum(o["looks"] for o in examined_overlaps(store, ds, ds.holdout_start))
+
+
+def holdout_warnings(store: Store, ds: MLDataset, own_before: int) -> list[str]:
+    """What a holdout run must say: it counts as a look, and an earlier own or overlapping look spent this holdout."""
+    out = ["This run examined the holdout and counted as a holdout look; the holdout is no longer untouched."]
+    if own_before:
+        out.append(f"WARNING: this dataset's holdout was already examined {own_before} time(s) before this run.")
+    over = examined_overlaps(store, ds, ds.holdout_start)
+    if over:
+        out.append(f"WARNING: dataset(s) {', '.join(o['dataset_id'] for o in over)} overlap this dataset's holdout sessions "
+                   f"and their holdout was examined ({sum(o['looks'] for o in over)} look(s)); this holdout is not an "
+                   "untouched test.")
+    return out
 
 
 def run_view(store: Store, spec: MLRun, now: datetime | None = None) -> dict[str, Any]:
@@ -556,4 +595,5 @@ def run_detail(store: Store, run_id: str, *, home: Path, mode: str) -> dict[str,
 __all__ = ["RUN_VERSION", "MAX_ATTEMPT_SECONDS", "LIMITATIONS", "PILOT_ONLY", "WorkbenchRefused", "MLDataset", "MLRun",
            "MLRunAttempt", "MLRunResult", "ml_root", "read_artifact", "code_sha256", "implementation", "build_dataset",
            "load_rows", "plan_folds", "plan_holdout", "metrics", "comparison", "run_spec", "run", "attempts", "results",
-           "attempt_status", "holdout_looks", "run_view", "overview", "run_detail"]
+           "attempt_status", "own_holdout_looks", "examined_overlaps", "holdout_looks",
+           "holdout_warnings", "run_view", "overview", "run_detail"]

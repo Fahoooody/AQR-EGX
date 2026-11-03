@@ -251,7 +251,7 @@ def test_the_holdout_invariant_is_an_explicit_check_on_every_trial_run(home, mon
         def peek(*a, **k):
             return real(*a, **{**k, "examine_holdout": True})
         monkeypatch.setattr(W, "run", peek)
-        monkeypatch.setattr(W, "holdout_looks", lambda *a, **k: 0)
+        monkeypatch.setattr(W, "own_holdout_looks", lambda *a, **k: 0)
         with pytest.raises(AssertionError, match="holdout"):
             T.tune(s, h, "demo", dataset_id=ds.dataset_id, model_id="random_forest",
                    grid={"n_estimators": [20], "max_depth": [2]})
@@ -322,7 +322,8 @@ def test_an_examined_holdout_of_an_overlapping_dataset_is_recorded_and_warned(ho
         _, clean, _ = T.tune(s, h, "demo", dataset_id=b.dataset_id, model_id="random_forest", grid=grid)
         assert clean.overlapping_examined_holdouts == [] and not any("share sessions" in n for n in clean.notes)
         W.run(s, h, "demo", dataset_id=a.dataset_id, model_id="base_rate", examine_holdout=True)
-        assert W.holdout_looks(s, a.dataset_id) == 1 and W.holdout_looks(s, b.dataset_id) == 0
+        assert W.holdout_looks(s, a.dataset_id) == 1 and W.own_holdout_looks(s, b.dataset_id) == 0
+        assert W.holdout_looks(s, b.dataset_id) == 1                           # overlap-aware: A's examined holdout reaches B
         _, res, _ = T.tune(s, h, "demo", dataset_id=b.dataset_id, model_id="random_forest", grid={**grid, "max_depth": [3]})
         assert res.holdout_looks_before == 0                                   # B's own count does not see A's look
         assert res.overlapping_examined_holdouts == [{"dataset_id": a.dataset_id, "holdout_start": a.holdout_start.isoformat(),

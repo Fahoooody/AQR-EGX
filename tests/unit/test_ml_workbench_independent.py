@@ -612,8 +612,6 @@ def test_3a_the_evaluation_layer_trusts_its_rows_so_a_leaky_dataset_would_score_
     assert dirty > clean + 0.1 and dirty > 0.9
 
 
-@pytest.mark.xfail(strict=True, reason="T-032 DEFECT-1: a +infinity close is not an INVALID_VALUE; it can end a label "
-                                       "window and yields label 1 from an invalid price (dataset.py `bad` mask)")
 def test_3b_a_non_finite_close_never_produces_a_label():
     df, cal, _, _ = raw_bars(n=60, secs=("A", "B"), seed=3)
     k = 40
@@ -624,8 +622,6 @@ def test_3b_a_non_finite_close_never_produces_a_label():
     assert excl.get("INVALID_VALUE", 0) >= 1
 
 
-@pytest.mark.xfail(strict=True, reason="T-032 DEFECT-1 (store route): a Decimal('Infinity') close passes validate_bar and "
-                                       "put_bars, and the dataset labels the row that ends on it")
 def test_3b_an_infinite_close_in_the_store_never_produces_a_label(tmp_path):
     p = make_panel(n_sec=4, n_sess=80, seed=3)
     st = load_panel(tmp_path, p)
@@ -645,8 +641,6 @@ def test_3b_an_infinite_close_in_the_store_never_produces_a_label(tmp_path):
     assert market_data_route or dataset_route
 
 
-@pytest.mark.xfail(strict=True, reason="T-032 DEFECT-1 (volume variant): a +infinity volume gives volume_ratio_20 = 0.0 for "
-                                       "the next 20 rows, which stay LABELLED with a fabricated feature (dataset.py `bad` mask)")
 def test_3b_a_non_finite_volume_never_yields_a_labelled_row_with_a_fabricated_feature():
     df, cal, _, _ = raw_bars(n=60, secs=("A", "B"), seed=3)
     k = 30
@@ -799,9 +793,6 @@ def test_4d_a_tuning_warns_when_another_datasets_examined_holdout_overlaps(tmp_p
     assert tres.overlapping_examined_holdouts and any(n.startswith("WARNING") for n in tres.notes)
 
 
-@pytest.mark.xfail(strict=True, reason="T-032 DEFECT-3 (MEDIUM, rule 9): holdout looks are per dataset id; dataset A's holdout "
-                                       "lies inside dataset B's examined holdout yet A reports 0 looks and a holdout run on A "
-                                       "carries no warning")
 def test_4e_a_holdout_spent_through_an_overlapping_dataset_is_counted_and_warned(tmp_path):
     p = make_panel(n_sec=6, n_sess=230, seed=9)
     st = load_panel(tmp_path, p)
@@ -952,20 +943,20 @@ def test_7_invalid_inputs_get_explicit_exclusions_not_silent_values():
 # ============================================================================================== item 8
 def test_8_the_four_artifact_tags_are_pinned():
     assert (D.DATASET_VERSION, M.MODELS_VERSION, W.RUN_VERSION, TU.TUNING_VERSION) == \
-        ("ml-dataset/1", "ml-models/1", "ml-run/1", "ml-tuning/1")
+        ("ml-dataset/2", "ml-models/1", "ml-run/2", "ml-tuning/1")
 
 
 def test_8_tags_and_configuration_are_in_the_saved_records_and_change_the_identity(tmp_path, monkeypatch):
     p = make_panel(n_sec=8, n_sess=220, seed=6)
     st, ds, rows = build(tmp_path, p)
-    assert ds.version == "ml-dataset/1" and ds.definitions["version"] == "ml-dataset/1"
+    assert ds.version == "ml-dataset/2" and ds.definitions["version"] == "ml-dataset/2"
     with Store.open(st.db_path) as s:
         spec, res, _ = W.run(s, tmp_path, "demo", dataset_id=ds.dataset_id, model_id="random_forest", params=RF, min_train_rows=100)
         _, _, tres = None, None, TU.tune(s, tmp_path, "demo", dataset_id=ds.dataset_id, model_id="random_forest",
                                          grid={"n_estimators": [20], "max_depth": [2, 3]}, n_folds=3, min_train_rows=100)
         stored = s.get(W.MLRun, spec.run_id)
         tun = s.get(TU.MLTuning, tres[0].tuning_id)
-    assert stored.version == "ml-run/1" and stored.models_version == "ml-models/1" and tun.version == "ml-tuning/1"
+    assert stored.version == "ml-run/2" and stored.models_version == "ml-models/1" and tun.version == "ml-tuning/1"
     assert stored.params == M.validate_params("random_forest", RF) and stored.params["seed"] == 11
     assert stored.threshold == M.THRESHOLD == 0.5 and stored.min_train_rows == 100 and len(stored.folds) == 4
     assert all({"train_cutoff", "test_start", "test_end"} <= set(f) for f in stored.folds)
@@ -982,11 +973,11 @@ def test_8_tags_and_configuration_are_in_the_saved_records_and_change_the_identi
     assert W.run_spec(ds, rows, model_id="random_forest", params=RF, n_folds=4, min_train_rows=100,
                       examine_holdout=False).run_id != spec.run_id
     monkeypatch.undo()
-    monkeypatch.setattr(W, "RUN_VERSION", "ml-run/2")
+    monkeypatch.setattr(W, "RUN_VERSION", "ml-run/3")
     assert W.run_spec(ds, rows, model_id="random_forest", params=RF, n_folds=4, min_train_rows=100,
                       examine_holdout=False).run_id != spec.run_id
     monkeypatch.undo()
-    monkeypatch.setattr(D, "DATASET_VERSION", "ml-dataset/2")
+    monkeypatch.setattr(D, "DATASET_VERSION", "ml-dataset/3")
     assert D.dataset_id(ds.rows_sha256, D.definitions(H), ds.holdout_start, ds.source) != ds.dataset_id
     monkeypatch.undo()
     monkeypatch.setitem(D.FEATURES, "ret_1", "close(t) / close(t-1) - 1 (changed)")
@@ -1039,9 +1030,6 @@ def test_9_no_unsupported_performance_or_edge_wording_and_the_required_disclosur
     assert "SELECTION BIAS" in TU.BIAS_NOTE and "no multiple-testing correction" in TU.BIAS_NOTE
 
 
-@pytest.mark.xfail(strict=True, reason="T-032 DEFECT-2 (Low, presentation): the only calibration disclosure names 'Forest "
-                                       "probabilities'; the approved LightGBM model also emits uncalibrated p(up) that the "
-                                       "run view labels with the same limitations list")
 def test_9_the_uncalibrated_probability_disclosure_covers_every_probability_producing_model():
     ids = [m for m, s in M.CATALOGUE.items() if s["kind"] == "CANDIDATE"]
     assert set(ids) == {"random_forest", "lightgbm"}
