@@ -58,7 +58,7 @@ Numbers are passed as stored (decimal strings or floats). `null` means unavailab
 | `/api/v1/quant/experiments`, `/api/v1/quant/experiments/{experiment_id}` | saved experiments of the separate quant register, newest first, with up to eight scalar summary values each; one experiment with its record and artifact contents (tables truncated at 5000 rows). An artifact whose bytes no longer match the recorded sha256 is refused with 409, never served |
 | `/api/v1/quant/experiments/{experiment_id}/export/{artifact}` | one artifact of a saved experiment as a CSV or JSON download, after the same sha256 check (404 if the experiment or artifact does not exist, 409 if it no longer matches) |
 | `/api/v1/quant/compare?ids=a,b,...` | side-by-side summaries of 2 to 6 different saved experiments, with engines, origins and panel digests shown (`same_engine`, `same_panel`) |
-| `/api/v1/quant/presets`, `/api/v1/quant/studies`, `/api/v1/quant/studies/{study_id}` | saved presets (named panel, methods, parameters, seeds, costs, feeds), recorded studies (members and counts of methods that ran and did not run), and one study with its members and joint report (`joint-analysis/1`) |
+| `/api/v1/quant/presets`, `/api/v1/quant/studies`, `/api/v1/quant/studies/{study_id}` | saved presets (named panel, methods, parameters, seeds, costs, feeds), recorded studies (members and counts of methods that ran and did not run), and one study with its members and joint report (`joint-analysis/2`) |
 | `/api/v1/library` | catalogue: versions, permission, sensitivity, origin; assistant state; campaigns for scoping |
 | `/api/v1/library/ask?q=&as_of=YYYY-MM-DD&campaign=` | cited passages or an abstention, with what was left out before searching and why |
 | `/api/v1/layouts/{name}` | a saved layout of this mode (`name`: `^[a-z0-9][a-z0-9-]{0,39}$`) |
@@ -97,7 +97,7 @@ Accepted only when all of these hold, otherwise refused before anything runs:
 
 The quant actions (`quant-run`, `quant-preset-save`, `quant-study-run`) write to the separate quant register through its own
 writer lock, never to the ledger or a report home, and need `confirm: "RESEARCH_ONLY"` in the body (any other value is a 422).
-Known defect (T-035 DEFECT-3, not yet repaired): a non-finite or oversized number in a quant request (JSON `Infinity`, an integer literal beyond float range, in `params` or in the panel's `n_assets` or `n_sessions`) currently crashes with HTTP 500 `internal` on `quant-run` and `quant-preset-save` instead of an `ok: false` refusal that names the parameter; `NaN` for an integer parameter is refused without naming the parameter. Nothing is recorded in either case.
+A non-finite or oversized number in a quant request (JSON `Infinity`, `NaN`, an integer literal beyond float range, in `params` or in the panel's `n_assets` or `n_sessions`) is refused on `quant-run` and `quant-preset-save` with `ok: false` and a message that names the field; nothing is recorded (repaired in T-043).
 The other actions each reuse the existing controlled writer (`egxlab.ui.actions`): it opens the writer lock only for the action, is
 idempotent per `submission_id` (a retry answers "Already recorded"; the same id with different values is refused and
 nothing is recorded), and returns `{ok, message, effect}`. If the daily job holds the lock, nothing is recorded and the

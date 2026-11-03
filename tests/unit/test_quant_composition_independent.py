@@ -204,10 +204,6 @@ def test_a_registry_with_a_deleted_engine_is_caught(monkeypatch, tmp_path):
     assert "frontier" not in {e["name"] for e in c.get("/api/v1/quant/engines").json()["data"]["engines"]}
 
 
-@pytest.mark.xfail(strict=True, reason="T-035 DEFECT-6 (presentation): a declared engine module that imports but never registers "
-                                       "is in neither the registry nor unavailable_engines() (which lists import failures "
-                                       "only), so /quant/engines does not say it is missing, and run_experiment calls it "
-                                       "'not a declared engine module' although it is declared")
 def test_defect6_a_declared_engine_that_is_not_registered_is_listed_as_unavailable_with_a_reason(monkeypatch, tmp_path):
     W.load_engines()
     monkeypatch.setattr(W, "ENGINES", {k: v for k, v in W.ENGINES.items() if k != "frontier"})
@@ -490,18 +486,12 @@ def test_a_bad_request_is_refused_through_the_api_with_nothing_recorded(tmp_path
 
 
 # --- DEFECT-3: a non-finite value for an integer parameter is not refused as an ordinary ValueError naming it
-@pytest.mark.xfail(strict=True, reason="T-035 DEFECT-3: ParamSpec('int').check(inf) raises OverflowError and check(nan) "
-                                       "raises a ValueError that does not name the parameter ('cannot convert float NaN to "
-                                       "integer'); every other bad value is a ValueError naming the parameter")
 @pytest.mark.parametrize("v", [float("inf"), float("-inf"), float("nan")])
 def test_defect3_nonfinite_int_parameter_is_a_valueerror_naming_the_parameter(v):
     with pytest.raises(ValueError, match="lookback"):
         SPECS["momentum"].params[2].check(v)
 
 
-@pytest.mark.xfail(strict=True, reason="T-035 DEFECT-3: a JSON body with Infinity for an integer parameter reaches ParamSpec "
-                                       "as float('inf') -> OverflowError -> HTTP 500 'Not saved: an unexpected error' instead "
-                                       "of the usual 'Refused (nothing recorded)' answer")
 def test_defect3_json_infinity_for_an_int_parameter_is_a_refusal_not_a_500(tmp_path):
     c, _ = _client(tmp_path)
     body = ('{"engine":"momentum","panel":{"kind":"synthetic","seed":5,"n_assets":4,"n_sessions":150},'
@@ -514,9 +504,6 @@ def test_defect3_json_infinity_for_an_int_parameter_is_a_refusal_not_a_500(tmp_p
 HUGE = "1" + "0" * 400                                   # a JSON integer literal beyond float range
 
 
-@pytest.mark.xfail(strict=True, reason="T-035 DEFECT-3: an integer literal beyond float range (10**400) raises OverflowError "
-                                       "in ParamSpec.check for int, float and list_float parameters, not a ValueError "
-                                       "naming the parameter")
 @pytest.mark.parametrize("engine,pname,value", [("momentum", "lookback", 10 ** 400), ("momentum", "cash_buffer", 10 ** 400),
                                                 ("momentum", "grid_top_k", [10 ** 400])])
 def test_defect3_huge_integers_are_a_valueerror_naming_the_parameter(engine, pname, value):
@@ -550,10 +537,6 @@ DEFECT3_ROUTES = [
 ]
 
 
-@pytest.mark.xfail(strict=True, reason="T-035 DEFECT-3: every OverflowError route (huge integer literal on int/float/list_float "
-                                       "parameters, panel n_assets Infinity, NaN, and quant-preset-save with any of them) "
-                                       "must be a refusal naming the parameter (4xx or ok:false), never an HTTP 500 or an "
-                                       "unnamed message")
 @pytest.mark.parametrize("url,body,pname", DEFECT3_ROUTES,
                          ids=[f"{u}-{n}-{i}" for i, (u, _, n) in enumerate(DEFECT3_ROUTES)])
 def test_defect3_every_overflow_route_is_a_named_refusal_not_a_500(tmp_path, url, body, pname):
@@ -804,11 +787,6 @@ def test_direct_quant_imports_are_in_the_digest(name):
     assert {d for d in direct if (pkg / d).exists()} <= set(W.implementation(name)["files"])
 
 
-@pytest.mark.xfail(strict=True, reason="T-035 DEFECT-4: the source digest of an engine omits quant modules that its own "
-                                       "imports reach transitively (covariance and epo import frontier, which imports "
-                                       "momentum and montecarlo; only frontier is listed), so an edit to momentum.py or "
-                                       "montecarlo.py would not change their experiment ids and a stale result would be "
-                                       "re-served as current")
 def test_defect4_the_digest_covers_the_quant_modules_an_engine_reaches():
     for name in REAL:
         assert _quant_closure(name) <= set(W.implementation(name)["files"]) | {f"quant/{name}.py"}, name
@@ -1059,10 +1037,6 @@ def test_dependent_members_are_recorded_as_correlated(reg, home):
     assert all(d["satisfied"] for d in study.joint["output_dependencies"])
 
 
-@pytest.mark.xfail(strict=True, reason="T-035 DEFECT-1: when member B consumes member A's output, correlated_evidence says "
-                                       "they 'cannot be counted as separate evidence', but the supported conclusion still "
-                                       "reports 'agrees in sign across 2 methods from 2 families ... consistent evidence', "
-                                       "counting the derived result as a second independent family")
 def test_defect1_a_derived_result_is_not_counted_as_a_second_family(reg, home):
     _dep_engines(reg)
     _, study = _study(home, [{"engine": "zz_p"}, {"engine": "zz_c"}])
@@ -1071,8 +1045,6 @@ def test_defect1_a_derived_result_is_not_counted_as_a_second_family(reg, home):
     assert "one line of evidence" in text and not MANY.search(text), text      # director ruling (a): one evidence unit
 
 
-@pytest.mark.xfail(strict=True, reason="T-035 DEFECT-1b: in a chain A -> B -> C the report flags (A,B) and (B,C) but not (A,C), "
-                                       "and still counts 3 families; C is derived from A through B")
 def test_defect1_a_transitive_dependence_is_recorded_and_not_counted(reg, home):
     _producer(reg, "zz_p", "fa")
 
@@ -1091,9 +1063,6 @@ def test_defect1_a_transitive_dependence_is_recorded_and_not_counted(reg, home):
     assert "one line of evidence" in text and not MANY.search(text), text
 
 
-@pytest.mark.xfail(strict=True, reason="T-035 DEFECT-2: the same engine run twice on one panel (two members differing only in "
-                                       "parameters) is not listed in correlated_evidence and is counted as two methods: "
-                                       "'agrees in sign across 3 methods from 2 families'")
 def test_defect2_two_runs_of_one_engine_are_not_independent_methods(reg, home):
     _const(reg, "zz_x", "fx", 0.2)
     _const(reg, "zz_y", "fy", 0.3)
@@ -1106,9 +1075,6 @@ def test_defect2_two_runs_of_one_engine_are_not_independent_methods(reg, home):
     assert re.search(r"(from|across) 2 ", text) and not re.search(r"(from|across) ([3-9]|\d{2,}) ", text), text
 
 
-@pytest.mark.xfail(strict=True, reason="T-035 DEFECT-5 (director ruling c): an exact zero has no sign, but (0, +0.4) is "
-                                       "reported AGREE_SIGN 'across 2 methods from 2 families ... consistent evidence' "
-                                       "and (0, 0, +0.4) as 3 methods from 3 families")
 @pytest.mark.parametrize("values", [(0.0, 0.4), (0.0, 0.0, 0.4)])
 def test_defect5_a_zero_is_not_a_sign_and_is_not_counted_as_agreement(reg, home, values):
     for i, v in enumerate(values):
@@ -1159,12 +1125,12 @@ def test_evidence_states_are_counted_never_raised(reg, home):
 # ====================================================================================== pinned tags
 def test_artifact_tags_are_pinned(reg, home):
     assert X.EXPERIMENT_VERSION == "quant-experiment/1" and S.PRESET_VERSION == "quant-preset/1"
-    assert S.STUDY_VERSION == "quant-study/1" and S.JOINT_VERSION == "joint-analysis/1"
+    assert S.STUDY_VERSION == "quant-study/1" and S.JOINT_VERSION == "joint-analysis/2"
     _const(reg, "zz_t1", "f1", 0.1)
     preset, study = _study(home, [{"engine": "zz_t1"}])
     exp = home.get(study.members[0]["experiment_id"])
     assert (exp.version, preset.version, study.version, study.joint["version"]) == (
-        "quant-experiment/1", "quant-preset/1", "quant-study/1", "joint-analysis/1")
+        "quant-experiment/1", "quant-preset/1", "quant-study/1", "joint-analysis/2")
 
 
 def test_ids_follow_their_stated_formulae(reg, home, monkeypatch):
@@ -1173,10 +1139,10 @@ def test_ids_follow_their_stated_formulae(reg, home, monkeypatch):
     assert preset.preset_id == "qp_" + content_hash(["quant-preset/1", preset.name, preset.panel, preset.members,
                                                      preset.feeds, preset.costs, preset.seed])[:24]
     ids = [m["experiment_id"] for m in study.members]
-    assert study.study_id == "qs_" + content_hash(["quant-study/1", "joint-analysis/1", preset.preset_id, ids])[:24]
+    assert study.study_id == "qs_" + content_hash(["quant-study/1", "joint-analysis/2", preset.preset_id, ids])[:24]
     # a different joint-analysis version is a different study, never a silent rewrite of the old one
     with monkeypatch.context() as m:
-        m.setattr(S, "JOINT_VERSION", "joint-analysis/2")
+        m.setattr(S, "JOINT_VERSION", "joint-analysis/3")
         assert S.study_id(preset, ids) != study.study_id
     # the same preset and members: the stored study, no second row
     again, new = S.run_study(home, preset)
@@ -1268,7 +1234,7 @@ def test_the_quant_routes_preset_study_and_reads(reg, tmp_path):
     lst = c.get("/api/v1/quant/studies").json()["data"]["studies"]
     assert [x["study_id"] for x in lst] == [s["study_id"]] and lst[0]["n_run"] == 3 and lst[0]["n_not_run"] == 1
     det = c.get(f"/api/v1/quant/studies/{s['study_id']}").json()["data"]["study"]
-    assert det["version"] == "quant-study/1" and det["joint"]["version"] == "joint-analysis/1"
+    assert det["version"] == "quant-study/1" and det["joint"]["version"] == "joint-analysis/2"
     assert [m["engine"] for m in det["joint"]["methods_not_run"]] == ["options"]
     assert c.get("/api/v1/quant/studies/qs_nope").status_code == 404
     assert c.get("/api/v1/quant/presets").json()["data"]["presets"][0]["feeds"][0]["port"] == "frame"

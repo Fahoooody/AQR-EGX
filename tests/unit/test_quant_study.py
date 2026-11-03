@@ -132,6 +132,43 @@ def test_a_declared_port_is_actually_fed_to_the_consumer(ported_engines, tmp_pat
     assert any("consumes" in c["reason"] for c in study.joint["correlated_evidence"])
 
 
+def test_a_member_related_to_the_producer_only_through_a_bridge_is_one_unit(tmp_path):
+    """Ruling (a'): P (family fa) feeds C (fb) through a port; D (fb) shares only C's family. Links are unioned
+    transitively, so P, C and D are ONE evidence unit and the conclusion says one line of evidence. The rule can only
+    under-count independent evidence, never overclaim."""
+    home = _home(tmp_path)
+    names = []
+
+    def add(spec, fn):
+        W.register(spec)(fn)
+        names.append(spec.name)
+
+    def producer(panel, p, seed, cost):
+        return EngineResult({"oos_sharpe_ann": 0.4}, {"frame": pd.DataFrame({"v": [1.0, 2.0, 3.0]})})
+
+    def consumer(panel, p, seed, cost, ctx):
+        return EngineResult({"oos_sharpe_ann": 0.3}, {})
+
+    def other(panel, p, seed, cost):
+        return EngineResult({"oos_sharpe_ann": 0.2}, {})
+    try:
+        add(_spec("zz_bp", produces=("frame",), comparable=("oos_sharpe_ann",), family="fa"), producer)
+        add(_spec("zz_bc", requires=("frame",), comparable=("oos_sharpe_ann",), family="fb"), consumer)
+        add(_spec("zz_bd", comparable=("oos_sharpe_ann",), family="fb"), other)
+        preset, _ = S.save_preset(home, name="bridge", panel={"kind": "synthetic", "seed": 2, "n_assets": 3,
+                                                              "n_sessions": 40},
+                                  members=[{"engine": "zz_bp"}, {"engine": "zz_bc"}, {"engine": "zz_bd"}],
+                                  feeds=[{"from": "zz_bp", "to": "zz_bc", "port": "frame"}])
+        study, _ = S.run_study(home, preset)
+    finally:
+        for n in names:
+            W.ENGINES.pop(n, None)
+    assert [m["status"] for m in study.members] == ["SUCCEEDED"] * 3
+    assert [u["members"] for u in study.joint["evidence_units"]] == [[0, 1, 2]]
+    text = " ".join(study.joint["supported_conclusions"])
+    assert "one line of evidence" in text and "independent evidence units" not in text, text
+
+
 def test_the_same_consumer_with_a_different_upstream_is_a_different_experiment(ported_engines, tmp_path):
     home = _home(tmp_path)
     panel = {"kind": "synthetic", "seed": 3, "n_assets": 3, "n_sessions": 60}

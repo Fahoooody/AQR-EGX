@@ -136,9 +136,9 @@ class QuantService:
 
         engines = W.load_engines()
         if p.engine not in engines:
-            why = W.ENGINE_LOAD_ERRORS.get(p.engine)
-            return refuse(f"unknown engine {p.engine!r}." if not why else
-                          f"engine {p.engine!r} is declared but not available: its module failed to import ({why}).")
+            note = W.unavailable_note(p.engine)
+            return refuse(f"unknown engine {p.engine!r}." if not note else
+                          f"unknown engine {p.engine!r}{note}.")
         kind = p.panel.get("kind", "none")
         if kind not in self.available_panels() + ["none"]:
             return refuse(f"the {kind!r} panel is not available in this application.")
@@ -155,7 +155,7 @@ class QuantService:
                 rec, new = W.run_experiment(self.home, p.engine, panel_spec=p.panel, params=p.params, seed=p.seed,
                                             costs=p.costs, demo_store=demo_store, staging_store=staging_store,
                                             code_revision="unknown")
-            except (ValueError, TypeError) as e:
+            except (ValueError, TypeError, OverflowError) as e:   # OverflowError: backstop, never an HTTP 500
                 return refuse(str(e))
         finally:
             for s in (demo_store, staging_store):
@@ -188,7 +188,7 @@ class QuantService:
             rec, new = ST.save_preset(self.home, name=p.name, description=p.description, panel=p.panel,
                                       members=p.members, feeds=p.feeds, costs=p.costs, seed=p.seed,
                                       demo_store=demo_store)
-        except (ValueError, TypeError) as e:
+        except (ValueError, TypeError, OverflowError) as e:
             return A.QuantPresetSaved(ok=False, message=f"Refused (nothing saved): {e}")
         finally:
             if demo_store is not None:
@@ -235,7 +235,7 @@ class QuantService:
                 staging_store = Store.open_readonly(db)
             try:
                 study, new = ST.run_study(self.home, preset, demo_store=demo_store, staging_store=staging_store)
-            except (ValueError, TypeError) as e:
+            except (ValueError, TypeError, OverflowError) as e:
                 return A.QuantStudyRun(ok=False, message=f"Refused (nothing recorded): {e}", effect="")
         finally:
             for s in (demo_store, staging_store):

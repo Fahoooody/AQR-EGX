@@ -8,6 +8,7 @@ builds the panel, runs the engine, and saves the result, a refusal or a failure 
 """
 from __future__ import annotations
 
+import ast
 import hashlib
 import importlib
 import importlib.metadata as md
@@ -43,15 +44,29 @@ class ParamSpec:
     max: float | None = None
     choices: tuple[Any, ...] = ()
 
+    def _finite(self, v: Any) -> float:
+        """``v`` as a finite float. A number beyond float range (an integer literal such as 10**400), inf, -inf and
+        NaN are refused as a ValueError naming this parameter, never an OverflowError that the API turns into a 500."""
+        try:
+            f = float(v)
+        except OverflowError:
+            raise ValueError(f"{self.name} must be a finite number (this one is beyond the range of a float)") from None
+        if not math.isfinite(f):
+            raise ValueError(f"{self.name} must be a finite number")
+        return f
+
     def check(self, v: Any) -> Any:
         if self.kind == "int":
-            if isinstance(v, bool) or not isinstance(v, (int, float)) or float(v) != int(v):
+            if isinstance(v, bool) or not isinstance(v, (int, float)):
+                raise ValueError(f"{self.name} must be an integer")
+            f = self._finite(v)
+            if isinstance(v, float) and f != int(f):
                 raise ValueError(f"{self.name} must be an integer")
             v = int(v)
         elif self.kind == "float":
-            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(float(v)):
+            if isinstance(v, bool) or not isinstance(v, (int, float)):
                 raise ValueError(f"{self.name} must be a finite number")
-            v = float(v)
+            v = self._finite(v)
         elif self.kind == "bool":
             if not isinstance(v, bool):
                 raise ValueError(f"{self.name} must be true or false")
@@ -130,6 +145,20 @@ ENGINES: dict[str, tuple[EngineSpec, Callable[..., EngineResult]]] = {}
 # fails to import is an absent capability, never a silent one: the reason stays here so the API, the CLI and
 # run_experiment can say which engine is missing and why instead of the registry quietly having one fewer entry.
 ENGINE_LOAD_ERRORS: dict[str, str] = {}
+NOT_REGISTERED = "NotRegistered"      # reason prefix: the module imported but did not register its declared engine
+
+
+def unavailable_note(engine: str, *, short: bool = False) -> str:
+    """The sentence that says why a declared engine cannot run, or "" when it was never declared. An import failure
+    and a missing registration are different reasons and are worded differently."""
+    why = ENGINE_LOAD_ERRORS.get(engine)
+    if not why:
+        return ""
+    if why.startswith(NOT_REGISTERED):
+        return (f" (declared but not registered: {why})" if short else
+                f" - this method is declared but not available, because it is not registered: {why}")
+    return (f" (declared but its module failed to import: {why})" if short else
+            f" - its module failed to import, so this method is not available: {why}")
 
 
 def register(spec: EngineSpec) -> Callable[[Callable[..., EngineResult]], Callable[..., EngineResult]]:
@@ -165,6 +194,10 @@ def load_engines() -> dict[str, tuple[EngineSpec, Callable[..., EngineResult]]]:
             importlib.import_module(f"egxlab.quant.{m}")
         except Exception as e:  # noqa: BLE001 - one broken engine must not take the whole registry down
             ENGINE_LOAD_ERRORS[m] = f"{type(e).__name__}: {e}"
+    for m in ENGINE_MODULES:
+        # a module that imports cleanly but registers nothing under its declared name is just as absent (T-035 DEFECT-6)
+        if m not in ENGINES and m not in ENGINE_LOAD_ERRORS:
+            ENGINE_LOAD_ERRORS[m] = NOT_REGISTERED + f" (the module egxlab.quant.{m} imported but registered no engine named {m!r})"
     return ENGINES
 
 
@@ -202,12 +235,62 @@ ENGINE_DEPS = {
 }
 
 
+def _quant_imports(pkg: Path, rel: str) -> list[str]:
+    """The quant modules (``quant/x.py``) that the file ``rel`` imports, wherever the import statement sits:
+    ``from egxlab.quant import x``, ``from egxlab.quant.x import y``, ``import egxlab.quant.x`` and relative forms."""
+    try:
+        tree = ast.parse((pkg / rel).read_bytes().decode("utf-8"))
+    except (OSError, SyntaxError, UnicodeDecodeError):
+        return []                                  # an unreadable file is simply not followed; it is hashed as listed
+    found: list[str] = []
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Import):
+            for a in n.names:
+                parts = a.name.split(".")
+                if parts[:2] == ["egxlab", "quant"] and len(parts) >= 3:
+                    found.append(parts[2])
+        elif isinstance(n, ast.ImportFrom):
+            parts = (n.module or "").split(".") if n.module else []
+            if n.level == 0 and parts[:2] == ["egxlab", "quant"]:
+                parts = parts[2:]
+            elif n.level == 1 and rel.startswith("quant/"):
+                pass                               # `from . import x` / `from .x import y` inside the quant package
+            elif n.level == 2 and rel.startswith("quant/") and parts[:1] == ["quant"]:
+                parts = parts[1:]                  # `from ..quant import x` / `from ..quant.x import y`
+            else:
+                continue
+            if parts:
+                found.append(parts[0])
+            else:
+                found += [a.name for a in n.names]
+    return [f"quant/{m}.py" for m in found if m.isidentifier() and (pkg / "quant" / f"{m}.py").exists()]
+
+
+def quant_import_closure(pkg: Path, seeds: list[str]) -> list[str]:
+    """Every ``quant/*.py`` file reachable from ``seeds`` through imports within ``egxlab.quant`` (the seeds included),
+    in a deterministic order: the seeds first as given, then the rest sorted by name."""
+    seen: set[str] = set()
+    todo = [f for f in seeds if f.startswith("quant/")]
+    while todo:
+        rel = todo.pop()
+        if rel in seen:
+            continue
+        seen.add(rel)
+        todo += _quant_imports(pkg, rel)
+    return [f for f in seeds if f in seen] + sorted(seen - set(seeds))
+
+
 def implementation(engine: str) -> dict[str, Any]:
-    """Source sha256 of the engine, the quant core and every module its results depend on, and the versions of the
-    numerical libraries. A change in any of them gives a new experiment id (never a stale stored result)."""
+    """Source sha256 of the engine, the quant core, every module its results depend on and EVERY quant module they
+    import, directly or transitively (T-043), and the versions of the numerical libraries. A change in any of them gives
+    a new experiment id (never a stale stored result).
+
+    Files that were already listed keep their position, so an engine whose import closure adds nothing keeps the digest
+    it had; the modules the closure adds are appended sorted by name."""
     pkg = Path(__file__).resolve().parents[1]
     files = [f"quant/{f}" for f in ("panel.py", "costs.py", "experiments.py", "workbench.py", f"{engine}.py")]
     files += [f for f in SHARED_DEPS + ENGINE_DEPS.get(engine, ()) if f not in files]
+    files = files + [f for f in quant_import_closure(pkg, files) if f not in files]
     h = hashlib.sha256()
     for f in files:
         p = pkg / f
@@ -252,7 +335,19 @@ def build_panel(spec: dict[str, Any], *, demo_store: Any = None, staging_store: 
         if "seed" not in kw:
             raise ValueError("a synthetic panel needs a seed")
         check_seed(kw["seed"], "the synthetic panel seed")
-        if not 1 <= int(kw.get("n_assets", 8)) <= 60 or not 3 <= int(kw.get("n_sessions", 500)) <= 5000:
+        sizes = {}
+        for field_name, default in (("n_assets", 8), ("n_sessions", 500)):
+            raw = kw.get(field_name, default)
+            if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+                raise ValueError(f"{field_name} must be a whole number")
+            try:
+                ok = math.isfinite(float(raw)) and float(raw) == int(raw)
+            except OverflowError:
+                ok = False
+            if not ok:
+                raise ValueError(f"{field_name} must be a finite whole number (got {raw!r})")
+            sizes[field_name] = int(raw)
+        if not 1 <= sizes["n_assets"] <= 60 or not 3 <= sizes["n_sessions"] <= 5000:
             raise ValueError("synthetic panel size out of range (1-60 assets, 3-5000 sessions)")
         return P.synthetic_panel(**kw)
     if kind == "demo":
@@ -300,10 +395,7 @@ def run_experiment(qhome: QuantHome, engine: str, *, panel_spec: dict[str, Any],
     the information timing, and it is part of the identity too (a different producer is a different experiment)."""
     load_engines()
     if engine not in ENGINES:
-        why = ENGINE_LOAD_ERRORS.get(engine)
-        raise ValueError(f"unknown engine {engine!r}"
-                         + (f" - its module failed to import, so this method is not available: {why}" if why else
-                            " (not a declared engine module)"))
+        raise ValueError(f"unknown engine {engine!r}" + (unavailable_note(engine) or " (not a declared engine module)"))
     spec, fn = ENGINES[engine]
     kind = panel_spec.get("kind", "none")
     if kind not in spec.panel_kinds:
