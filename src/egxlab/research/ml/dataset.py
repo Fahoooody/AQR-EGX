@@ -1,4 +1,4 @@
-"""Versioned research datasets (``ml-dataset/1``): causal features and dated direction labels, counted in sessions.
+"""Versioned research datasets (``ml-dataset/2``): causal features and dated direction labels, counted in sessions.
 
 Rows are (security, session t). Everything is measured on the exchange session calendar of the source (the sessions on
 which any security of the source has a bar), never by counting a security's own rows:
@@ -31,7 +31,7 @@ import pandas as pd
 from egxlab import contracts as C
 from egxlab.contracts import content_hash
 
-DATASET_VERSION = "ml-dataset/1"
+DATASET_VERSION = "ml-dataset/2"
 LOOKBACK = 20
 FEATURES: dict[str, str] = {
     "ret_1": "close(t) / close(t-1) - 1",
@@ -85,7 +85,8 @@ def build_rows(bars: pd.DataFrame, actions: Sequence[C.CorporateAction], *, hori
     close = pd.to_numeric(df["close"], errors="coerce")
     vol = pd.to_numeric(df["volume"], errors="coerce")
     known = pd.Series([_utc(v) for v in df[clock]], index=df.index, dtype=object)
-    bad = close.isna() | (close <= 0) | vol.isna() | (vol < 0) | known.isna()
+    bad = (close.isna() | ~np.isfinite(close.astype(float)) | (close <= 0) | vol.isna()
+           | ~np.isfinite(vol.astype(float)) | (vol < 0) | known.isna())      # +-inf and NaN are never a price or volume
     if bad.any():
         count("INVALID_VALUE", int(bad.sum()))
         df, close, vol, known = df[~bad], close[~bad], vol[~bad], known[~bad]
@@ -214,7 +215,7 @@ def definitions(horizon: int) -> dict[str, Any]:
                       "definition": f"1 if close(t + {horizon} exchange sessions) > close(t), else 0; outcomes not yet "
                                     f"known are {TAIL}, never a class"},
             "calendar": "exchange sessions = sessions on which any security of the source has a bar",
-            "exclusions": "missing session, no trade (volume 0), invalid value, duplicate row or a corporate action in "
+            "exclusions": "missing session, no trade (volume 0), invalid or non-finite value, duplicate row or a corporate action in "
                           "a feature or label window; gaps are never bridged",
             "actions": [a.value for a in ACTION_TYPES]}
 

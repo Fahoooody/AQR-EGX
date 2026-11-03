@@ -410,3 +410,43 @@ def test_the_pilot_writes_only_research_records_and_refuses_real_mode(home, no_n
     assert changed == {"MLDataset", "MLRun", "MLRunAttempt", "MLRunResult"}
     written = {p.relative_to(h).parts[:3] for p in h.rglob("*") if p.is_file() and p.suffix == ".csv"}
     assert written == {("research", "ml", "demo")}
+
+
+# ------------------------------------------------------------------------------------- T-039 regressions
+@pytest.mark.parametrize("column,bad", [("close", float("inf")), ("close", float("-inf")), ("close", float("nan")),
+                                        ("volume", float("inf")), ("volume", float("-inf")), ("volume", float("nan"))])
+def test_a_non_finite_close_or_volume_is_an_invalid_value_and_never_labels_or_feeds_a_row(column, bad):
+    df, cal = _bars(60)
+    k = 30
+    df.loc[(df["security_id"] == "A") & (df["session"] == cal[k]), column] = bad
+    rows, excl = _rows(df, h=3)
+    assert excl["INVALID_VALUE"] == 1
+    a = rows[rows["security_id"] == "A"]
+    touched = a[(a["session"] >= cal[k]) & (a["session"] <= cal[k + 20])]       # feature window holds the bad session
+    assert (touched["session"] != cal[k]).all()
+    assert (a[a["label_end"] == cal[k]]["label_status"] != D.LABELLED).all()
+    assert np.isfinite(rows[list(D.FEATURES)].to_numpy(dtype=float)).all()
+    assert not ((a["session"] > cal[k]) & (a["session"] <= cal[k + 20]) & (a["label_status"] == D.LABELLED)).any()
+
+
+def test_the_calibration_disclosure_covers_every_model_and_documents_ece():
+    line = next(x for x in W.LIMITATIONS if "calibrat" in x.lower())
+    assert "random forest" in line and "LightGBM" in line and "not calibrated" in line and "ECE" in line
+
+
+def test_a_holdout_run_says_it_counted_and_overlapping_looks_are_shared(home):
+    h, st = home
+    with _open(st) as s:
+        a, _ = W.build_dataset(s, h, "demo", horizon=5, holdout_fraction=0.3)
+        b, _ = W.build_dataset(s, h, "demo", horizon=5, holdout_fraction=0.1)
+        _, first, _ = W.run(s, h, "demo", dataset_id=a.dataset_id, model_id="base_rate", examine_holdout=True)
+        assert len(first.warnings) == 1 and "counted as a holdout look" in first.warnings[0]
+        assert (W.own_holdout_looks(s, b.dataset_id), W.holdout_looks(s, b.dataset_id)) == (0, 1)
+        _, plain, _ = W.run(s, h, "demo", dataset_id=b.dataset_id, model_id="base_rate")
+        assert plain.warnings == []                                              # research runs are not looks
+        _, second, _ = W.run(s, h, "demo", dataset_id=b.dataset_id, model_id="base_rate", examine_holdout=True)
+        assert any("overlap" in w and a.dataset_id in w and "1 look(s)" in w for w in second.warnings)
+        assert (W.own_holdout_looks(s, b.dataset_id), W.holdout_looks(s, b.dataset_id)) == (1, 2)
+        assert W.holdout_looks(s, a.dataset_id) == 2                             # symmetric: B's look spends A's holdout too
+        far = W.examined_overlaps(s, s.get(W.MLDataset, a.dataset_id), a.data_end + timedelta(days=1))
+        assert far == []                                                         # nothing reaches past the data end

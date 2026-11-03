@@ -206,21 +206,15 @@ def tune(store: Store, home: Path, mode: str, *, dataset_id: str, model_id: str,
     prior = results(store, tid)
     if prior and prior[-1].status == "COMPLETED":
         return spec, prior[-1], False
-    looks_before = W.holdout_looks(store, dataset_id)
-    overlapping = []                    # other datasets on shared sessions whose holdout was examined (looks are per dataset id)
-    for other in store.query(W.MLDataset):
-        looks = W.holdout_looks(store, other.dataset_id)
-        if (other.dataset_id != dataset_id and other.origin == ds.origin and looks > 0
-                and other.holdout_start <= ds.data_end and other.data_end >= ds.first_session):
-            overlapping.append({"dataset_id": other.dataset_id, "holdout_start": other.holdout_start.isoformat(),
-                                "data_end": other.data_end.isoformat(), "looks": looks})
+    looks_before = W.own_holdout_looks(store, dataset_id)
+    overlapping = W.examined_overlaps(store, ds, ds.first_session)   # other datasets on shared sessions, holdout examined
     trials, held_out = [], True
     for i, params in enumerate(spec.candidates):
         run, res, _ = W.run(store, home, mode, dataset_id=dataset_id, model_id=model_id, params=params, n_folds=n_folds,
                             min_train_rows=min_train_rows, examine_holdout=False)
         held_out = held_out and run.holdout is None
         trials.append(_trial(i, params, run, res, objective))
-    looks_after = W.holdout_looks(store, dataset_id)
+    looks_after = W.own_holdout_looks(store, dataset_id)
     if looks_after != looks_before or not held_out:        # an explicit check: an assert would vanish under python -O
         raise AssertionError("tuning must never examine the holdout")
     scored = [t for t in trials if t["status"] == "COMPLETED" and t["objective_value"] is not None]
