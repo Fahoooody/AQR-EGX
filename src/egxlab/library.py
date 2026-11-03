@@ -219,6 +219,17 @@ def original_path(settings: Settings, sha256: str, extension: str) -> Path:
     return library_dir(settings) / "originals" / f"{sha256}{extension}"
 
 
+def keep_bytes(settings: Settings, raw: bytes, *, extension: str = ".bin") -> tuple[str, Path]:
+    """Store raw bytes content-addressed and return (sha256, path). Public entry for capture code.
+
+    Holding a byte here does NOT make it a library document: only ``add_document`` creates a
+    ``LibraryVersion`` that search or the assistant can see. Failed, challenged and empty responses
+    are retained this way as evidence of an attempt without being promoted to content.
+    """
+    sha = content_hash(raw)
+    return sha, _keep_original(settings, sha, extension, raw)
+
+
 def _origin(settings: Settings) -> C.Origin:
     return C.Origin.DEMO if settings.mode == "demo" else C.Origin.REAL
 

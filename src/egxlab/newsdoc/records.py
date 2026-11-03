@@ -1,0 +1,254 @@
+"""Records for the news and document evidence boundary.
+
+Everything here is append-only and idempotent through ``Store.put``: a repeated observation is a new
+row, never an edit of an old one. Two clocks from ``docs/WORKER_RULES.md`` rule 2 are the only
+decision-relevant times; publication time is a *source claim* until a certified source establishes it.
+"""
+from __future__ import annotations
+
+from datetime import datetime
+from decimal import Decimal
+from enum import Enum
+from typing import Literal
+
+from pydantic import field_validator
+
+from egxlab import contracts as C
+from egxlab.contracts import Record, content_hash
+
+
+def _aware(v: datetime | None) -> datetime | None:
+    if v is not None and v.tzinfo is None:
+        raise ValueError("datetimes must be timezone-aware")
+    return v
+
+
+class AttemptOutcome(str, Enum):
+    """What a fetch attempt actually produced. Only ``CONTENT`` may be promoted to evidence."""
+
+    CONTENT = "CONTENT"                       # 2xx, non-empty, not a challenge or empty template
+    EMPTY_TEMPLATE = "EMPTY_TEMPLATE"         # 2xx but a placeholder / zero-item shell
+    CHALLENGE = "CHALLENGE"                   # WAF, bot or JS challenge page
+    REDIRECT = "REDIRECT"                     # terminal redirect / not followed
+    THROTTLED = "THROTTLED"                   # 429 or Retry-After
+    TIMEOUT = "TIMEOUT"
+    TRANSPORT_ERROR = "TRANSPORT_ERROR"       # TLS reset, DNS, connection refused
+    HTTP_ERROR = "HTTP_ERROR"                 # other 4xx/5xx
+    ROBOTS_DISALLOWED = "ROBOTS_DISALLOWED"   # refused before the request was made
+    BUDGET_EXHAUSTED = "BUDGET_EXHAUSTED"     # source budget or cooldown stopped it
+    ERROR = "ERROR"                           # anything else we had to record rather than swallow
+
+    @property
+    def is_content(self) -> bool:
+        return self is AttemptOutcome.CONTENT
+
+
+class SourceState(str, Enum):
+    """Per-source operational health. ``UNKNOWN`` is a real state, never reported as healthy."""
+
+    HEALTHY = "HEALTHY"
+    DEGRADED = "DEGRADED"
+    BLOCKED = "BLOCKED"
+    STALE = "STALE"
+    UNKNOWN = "UNKNOWN"
+
+
+class LinkStatus(str, Enum):
+    MATCHED = "MATCHED"
+    AMBIGUOUS = "AMBIGUOUS"
+    UNMATCHED = "UNMATCHED"
+    NOT_APPLICABLE = "NOT_APPLICABLE"
+
+
+class EventType(str, Enum):
+    DIVIDEND = "DIVIDEND"
+    RESULTS = "RESULTS"
+    CAPITAL_ACTION = "CAPITAL_ACTION"
+    TRADING_STATUS = "TRADING_STATUS"
+    GOVERNANCE = "GOVERNANCE"
+    OTHER = "OTHER"
+
+
+class EventStatus(str, Enum):
+    ANNOUNCED = "ANNOUNCED"
+    APPROVED = "APPROVED"
+    EFFECTIVE = "EFFECTIVE"
+    WITHDRAWN = "WITHDRAWN"
+    UNKNOWN = "UNKNOWN"
+
+
+class FactStatus(str, Enum):
+    CANDIDATE = "CANDIDATE"
+    CONFIRMED = "CONFIRMED"
+    REJECTED = "REJECTED"
+    QUARANTINED = "QUARANTINED"
+
+
+class ReportScope(str, Enum):
+    """Reporting scope of a stated figure. A wrong scope can pass every arithmetic check, so it is stored."""
+
+    CONSOLIDATED = "CONSOLIDATED"
+    STANDALONE = "STANDALONE"
+    UNKNOWN = "UNKNOWN"
+
+
+class DigitScript(str, Enum):
+    WESTERN = "WESTERN"
+    ARABIC_INDIC = "ARABIC_INDIC"
+    MIXED = "MIXED"
+    UNKNOWN = "UNKNOWN"
+
+
+class FetchAttempt(Record):
+    """One append-only record per fetch attempt, including failures and repeat observations."""
+
+    attempt_id: str
+    run_id: str
+    source_id: str
+    origin: C.Origin
+    url: str
+    final_url: str | None = None
+    requested_at: datetime
+    responded_at: datetime | None = None
+    elapsed_s: float | None = None
+    http_status: int | None = None
+    outcome: AttemptOutcome
+    content_sha: str | None = None
+    raw_relpath: str | None = None        # content-addressed original, relative to the home; None when not retained
+    bytes: int | None = None
+    headers: dict[str, str] = {}
+    challenge_marker: str | None = None
+    error: str | None = None
+    observation_id: str | None = None
+    doc_key: str | None = None
+    notes: str | None = None
+
+    _v = field_validator("requested_at", "responded_at")(_aware)
+
+    @staticmethod
+    def make_id(*, source_id: str, url: str, requested_at: datetime, content_sha: str | None) -> str:
+        return "fa_" + content_hash({"s": source_id, "u": url, "at": requested_at.isoformat(), "h": content_sha})[:24]
+
+
+class PublicationClaim(Record):
+    """A source-stated publication time, kept separate from any clock this system can vouch for."""
+
+    claim_id: str
+    source_id: str
+    origin: C.Origin
+    observed_at: datetime                 # when this system read the claim
+    raw_value: str                        # exactly as printed/emitted, unnormalised
+    parsed_at: datetime | None = None     # our best parse, None when it cannot be parsed
+    timezone_basis: Literal["EXPLICIT_OFFSET", "EXPLICIT_Z", "NAIVE_ASSERTED", "NAIVE_UNKNOWN", "UNPARSEABLE"] = "NAIVE_UNKNOWN"
+    ambiguity: str | None = None          # e.g. "no offset in the field; EGX beta server assumed Africa/Cairo"
+    evidence_span: str | None = None
+
+    _v = field_validator("observed_at", "parsed_at")(_aware)
+
+    @staticmethod
+    def make_id(*, source_id: str, raw_value: str, observed_at: datetime) -> str:
+        return "pc_" + content_hash({"s": source_id, "r": raw_value, "at": observed_at.isoformat()})[:24]
+
+
+class SourceHealth(Record):
+    """Per-source health derived from attempt evidence only, with the window it covers."""
+
+    health_id: str
+    source_id: str
+    origin: C.Origin
+    as_of: datetime
+    window_from: datetime | None = None
+    state: SourceState
+    attempts: int = 0
+    by_outcome: dict[str, int] = {}
+    last_content_at: datetime | None = None
+    last_error: str | None = None
+    coverage_note: str | None = None      # what this source does NOT cover, stated plainly
+    basis_attempts: tuple[str, ...] = ()  # attempt ids the judgement rests on
+    reason: str = ""
+
+    _v = field_validator("as_of", "window_from", "last_content_at")(_aware)
+
+    @staticmethod
+    def make_id(*, source_id: str, as_of: datetime, state: SourceState, attempts: int) -> str:
+        return "sh_" + content_hash({"s": source_id, "at": as_of.isoformat(), "st": state.value, "n": attempts})[:24]
+
+
+class DocumentEvent(Record):
+    """A rule-tagged event on a captured document. Attribution (``link_status``) and event status stay separate."""
+
+    event_id: str
+    origin: C.Origin
+    doc_key: str | None = None
+    observation_id: str
+    event_type: EventType
+    event_key: str                        # dedupe key built only from what was known at tag time
+    link_status: LinkStatus = LinkStatus.NOT_APPLICABLE
+    security_id: str | None = None
+    issuer_id: str | None = None
+    event_status: EventStatus = EventStatus.UNKNOWN
+    period: str | None = None
+    effective_at: datetime | None = None
+    available_at: datetime
+    recorded_at: datetime
+    rule_id: str
+    rule_version: str
+    excerpt: str | None = None
+    supersedes: str | None = None
+    notes: str | None = None
+
+    _v = field_validator("effective_at", "available_at", "recorded_at")(_aware)
+
+
+class FactCandidate(Record):
+    """An extracted number with its anchor. Immutable: a review decision is a separate appended record."""
+
+    fact_id: str
+    origin: C.Origin
+    observation_id: str
+    doc_key: str | None = None
+    page: int | None = None
+    anchor: str | None = None             # "char:1234-1290" or "bbox:312,188,540,204"
+    row_label: str | None = None
+    column_label: str | None = None
+    security_id: str | None = None
+    metric: str
+    value: Decimal
+    unit: str | None = None               # "EGP", "EGP thousands", "shares", "%"
+    currency: str | None = None
+    period: str | None = None
+    scope: ReportScope = ReportScope.UNKNOWN
+    sign: Literal["POSITIVE", "NEGATIVE", "UNKNOWN"] = "UNKNOWN"
+    digit_script: DigitScript = DigitScript.UNKNOWN
+    raw_text: str                         # exactly as extracted, before normalisation
+    extraction_method: str
+    method_detail: str | None = None      # engine, version, language, settings when OCR was used
+    available_at: datetime
+    recorded_at: datetime
+
+    _v = field_validator("available_at", "recorded_at")(_aware)
+
+    @staticmethod
+    def make_id(*, observation_id: str, metric: str, period: str | None, scope: ReportScope, page: int | None,
+                anchor: str | None, value: Decimal) -> str:
+        return "fc_" + content_hash({"o": observation_id, "m": metric, "p": period, "sc": scope.value,
+                                     "pg": page, "a": anchor, "v": str(value)})[:24]
+
+
+class FactReview(Record):
+    """An append-only review decision about a candidate. Never mutates the candidate row."""
+
+    review_id: str
+    fact_id: str
+    decision: FactStatus                  # CONFIRMED / REJECTED / QUARANTINED
+    method: Literal["OWNER_TYPED", "HUMAN_REVIEW", "AUTO_RULE", "SECOND_ENGINE_AGREEMENT", "ARITHMETIC_IDENTITY"]
+    by: str
+    at: datetime
+    corrected_value: Decimal | None = None
+    note: str | None = None
+
+    _v = field_validator("at")(_aware)
+
+    @staticmethod
+    def make_id(*, fact_id: str, at: datetime, decision: FactStatus, by: str) -> str:
+        return "fr_" + content_hash({"f": fact_id, "at": at.isoformat(), "d": decision.value, "b": by})[:24]
