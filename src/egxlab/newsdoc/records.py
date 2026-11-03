@@ -37,10 +37,21 @@ class AttemptOutcome(str, Enum):
     ROBOTS_DISALLOWED = "ROBOTS_DISALLOWED"   # refused before the request was made
     BUDGET_EXHAUSTED = "BUDGET_EXHAUSTED"     # source budget or cooldown stopped it
     ERROR = "ERROR"                           # anything else we had to record rather than swallow
+    MANUAL_INTAKE = "MANUAL_INTAKE"           # a human handed us the file; it says nothing about any route
 
     @property
     def is_content(self) -> bool:
+        """Usable material that arrived *from the route*. This is the only outcome that claims the route works."""
         return self is AttemptOutcome.CONTENT
+
+    @property
+    def is_promotable(self) -> bool:
+        """May become an observation and, with a document key, a library version.
+
+        ``MANUAL_INTAKE`` qualifies as material while staying out of ``is_content``, so a file a human
+        supplied can be used as evidence without ever being read as a working feed.
+        """
+        return self in (AttemptOutcome.CONTENT, AttemptOutcome.MANUAL_INTAKE)
 
 
 class SourceState(str, Enum):

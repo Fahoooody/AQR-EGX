@@ -2,8 +2,11 @@
 
 The rule this module exists to enforce is that an attempt is never the same thing as evidence. A
 blocked, challenged, throttled, empty or redirected response is recorded with its bytes and stays
-``valid_content = False``; only ``AttemptOutcome.CONTENT`` can be promoted to a ``SourceObservation``
-and, when a document key is supplied, to a versioned library document.
+``valid_content = False``; only ``AttemptOutcome.CONTENT`` says the route delivered usable material,
+and only an outcome in ``AttemptOutcome.is_promotable`` (CONTENT, or MANUAL_INTAKE for a file a human
+supplied) may be promoted to a ``SourceObservation`` and, when a document key is supplied, to a
+versioned library document. The two sets are deliberately different: manual material is evidence
+about the company, never evidence about the feed.
 """
 from __future__ import annotations
 
@@ -106,6 +109,23 @@ def classify(status: int | None, body: bytes, headers: dict[str, str], *,
     return AttemptOutcome.CONTENT, None
 
 
+def classify_declared(body: bytes, headers: dict[str, str], *,
+                      empty_test: Callable[[bytes, dict[str, str]], bool] | None = None) -> tuple[AttemptOutcome, str | None]:
+    """Decide what a human-supplied file actually contains.
+
+    A declaration of provenance is allowed; a declaration of quality is not. The two tests that a
+    block page or a hollow shell cannot be talked around still run, so a caller who claims
+    ``MANUAL_INTAKE`` for a WAF page saved from a browser gets CHALLENGE, and one who claims it for
+    an empty template gets EMPTY_TEMPLATE. Nothing here can upgrade an outcome.
+    """
+    vendor = find_challenge(body)
+    if vendor:
+        return AttemptOutcome.CHALLENGE, vendor
+    if looks_empty(body) or (empty_test is not None and empty_test(body, headers)):
+        return AttemptOutcome.EMPTY_TEMPLATE, None
+    return AttemptOutcome.MANUAL_INTAKE, None
+
+
 @dataclass(frozen=True)
 class CaptureResult:
     attempt: FetchAttempt
@@ -115,7 +135,13 @@ class CaptureResult:
 
     @property
     def valid_content(self) -> bool:
+        """Did the route itself deliver usable content? A manual file answers no, and that is the point."""
         return self.outcome.is_content
+
+    @property
+    def evidence_held(self) -> bool:
+        """Do we hold promotable material from this attempt, whatever brought it?"""
+        return self.observation is not None
 
 
 def record_attempt(store: Store, attempt: FetchAttempt) -> bool:
@@ -130,7 +156,8 @@ def capture(store: Store, settings: Settings, *, source_id: str, url: str, body:
             error: str | None = None, notes: str | None = None, published_at: datetime | None = None,
             empty_test: Callable[[bytes, dict[str, str]], bool] | None = None, retain_bytes: bool = True,
             granted_by: str = "owner", retention_basis: str = "unspecified", revision_reason: str | None = None,
-            source_identity: str | None = None, promote_uses: tuple[str, ...] = ("search",)) -> CaptureResult:
+            source_identity: str | None = None, promote_uses: tuple[str, ...] = ("search",),
+            declared_outcome: AttemptOutcome | None = None, discriminator: str = "") -> CaptureResult:
     """Store one attempt with its bytes, then promote it only if it is real content.
 
     ``doc_key`` is what makes a repeat observation a *new version* rather than an overwrite: the same
@@ -140,14 +167,26 @@ def capture(store: Store, settings: Settings, *, source_id: str, url: str, body:
     not passed to the library (the library would derive ``available_at`` from it), because a
     source-stated publication time is a claim until a certified source establishes it. Record that
     claim with ``parse_publication_claim``; the document stays available from the moment we held it.
+
+    ``declared_outcome`` exists for manual intake and accepts only ``MANUAL_INTAKE``: it lets a caller
+    say how the bytes reached us without pretending a fetch happened, and the challenge and emptiness
+    tests still get the last word. ``discriminator`` joins the observation id, so two drop zones that
+    hold the same bytes at the same clock reading stay two observations rather than colliding.
     """
     # Provenance comes from the home unless the caller names a fixture/manual origin deliberately, so an
     # attempt row and the library version it may create can never disagree about what kind of material this is.
     origin = origin or (C.Origin.DEMO if settings.mode == "demo" else C.Origin.REAL)
     hdrs = dict(headers or {})
-    outcome, vendor = classify(status, body, hdrs, empty_test=empty_test)
-    if outcome is AttemptOutcome.TRANSPORT_ERROR and error:
-        outcome = _ERROR_OUTCOMES.get(error.split(":", 1)[0].strip().lower(), outcome)
+    if declared_outcome is not None:
+        if declared_outcome is not AttemptOutcome.MANUAL_INTAKE:
+            raise ValueError("only MANUAL_INTAKE may be declared: every other outcome is decided by what the bytes contain")
+        if status is not None:
+            raise ValueError("a manually supplied file has no HTTP status; recording one would claim a request we did not make")
+        outcome, vendor = classify_declared(body, hdrs, empty_test=empty_test)
+    else:
+        outcome, vendor = classify(status, body, hdrs, empty_test=empty_test)
+        if outcome is AttemptOutcome.TRANSPORT_ERROR and error:
+            outcome = _ERROR_OUTCOMES.get(error.split(":", 1)[0].strip().lower(), outcome)
     sha: str | None = None
     relpath: str | None = None
     path = None
@@ -161,15 +200,16 @@ def capture(store: Store, settings: Settings, *, source_id: str, url: str, body:
         outcome=outcome, content_sha=sha, raw_relpath=relpath, bytes=len(body) if body else 0, headers=hdrs,
         challenge_marker=vendor, error=error, notes=notes)
 
-    if not outcome.is_content:
+    if not outcome.is_promotable:
         attempt = FetchAttempt(**fields)
         record_attempt(store, attempt)
         return CaptureResult(attempt=attempt, outcome=outcome)
 
-    obs = make_observation(body, kind="fetch", origin=origin, source_id=source_id,
+    obs = make_observation(body, kind="intake" if outcome is AttemptOutcome.MANUAL_INTAKE else "fetch",
+                           origin=origin, source_id=source_id,
                            source_identity=source_identity or final_url or url, fetched_at=responded_at or requested_at,
                            parser_version=PARSER_VERSION, published_at=published_at, source_url=final_url or url,
-                           retention_basis=retention_basis, evidence_span=None)
+                           retention_basis=retention_basis, evidence_span=None, discriminator=discriminator)
     store.put_observation(obs)
     fields["observation_id"] = obs.observation_id
 

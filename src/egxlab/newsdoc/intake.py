@@ -1,0 +1,259 @@
+"""Manual and watched intake: the route for a source we cannot reach.
+
+A blocked source stays a recorded gap, and a gap needs a permitted alternative rather than a workaround:
+a person who is allowed to hold the file puts it in a folder and this module takes it from there. What
+intake deliberately does *not* do is borrow the authority of a fetch. The instant the file reached us is
+the only clock that becomes ``available_at``; a date printed on the page or typed by the owner is
+recorded as a ``PublicationClaim`` and stays a claim, because we did not see the publication happen.
+
+Every file that is looked at gets exactly one row: held, replayed, retained-but-not-registered, or
+refused with its reason. A scan therefore reports counts and never an unqualified "all complete", and
+the folder is walked once per call — no watcher, no schedule, nothing recurring installed here.
+
+The promotion rule is inherited, not reimplemented: intake calls ``capture.capture`` with a declared
+``MANUAL_INTAKE`` outcome, so the byte store, the observation, the governed library and the attempt log
+stay the single set of stores they already are.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+from enum import Enum
+from pathlib import Path
+from typing import Callable
+
+from egxlab import contracts as C
+from egxlab import library
+from egxlab.config import Settings
+from egxlab.db.store import IdempotencyConflict, Store
+from egxlab.newsdoc import capture
+from egxlab.newsdoc.records import AttemptOutcome, FetchAttempt, PublicationClaim
+
+INTAKE_VERSION = "newsdoc.intake/1"
+_SCHEME = "manual"
+
+
+class IntakeStatus(str, Enum):
+    """What became of one file. ``REFUSED`` is always paired with a reason that says what to change."""
+
+    HELD = "HELD"                                   # an observation, and a new library version
+    REPLAYED = "REPLAYED"                           # already held at this key; the repeat is an attempt row only
+    RETAINED_NOT_REGISTERED = "RETAINED_NOT_REGISTERED"  # bytes and observation kept, the library refused the document
+    REFUSED = "REFUSED"                             # nothing was written
+
+
+@dataclass(frozen=True)
+class IntakeResult:
+    path: str
+    source_id: str
+    intake_at: datetime
+    status: IntakeStatus
+    reason: str
+    doc_key: str | None = None
+    attempt: FetchAttempt | None = None
+    version: library.LibraryVersion | None = None
+    claim: PublicationClaim | None = None
+
+
+@dataclass(frozen=True)
+class IntakeScan:
+    """One walk of one drop folder. The results are in file-name order, so two scans of one folder agree."""
+
+    source_id: str
+    intake_at: datetime
+    results: tuple[IntakeResult, ...]
+
+    @property
+    def counts(self) -> dict[str, int]:
+        out = {"seen": len(self.results)}
+        for r in self.results:
+            out[r.status.value] = out.get(r.status.value, 0) + 1
+        return out
+
+    @property
+    def refusals(self) -> tuple[IntakeResult, ...]:
+        return tuple(r for r in self.results if r.status is IntakeStatus.REFUSED)
+
+    def summary(self) -> str:
+        """Counts first, then every refusal with its reason. Nothing is left out of the sentence."""
+        if not self.results:
+            return "the drop folder held nothing: 0 file(s) seen, nothing held, nothing refused"
+        by = sorted((k, v) for k, v in self.counts.items() if k != "seen")
+        text = ", ".join(f"{v} {k.lower()}" for k, v in by)
+        refused = self.refusals
+        tail = ""
+        if refused:
+            tail = "; refused — " + " | ".join(f"`{r.path}` {r.reason}" for r in refused)
+        return f"{len(self.results)} file(s) seen in one scan: {text}{tail}"
+
+
+def _refusal(path: str, source_id: str, intake_at: datetime, reason: str, *, doc_key: str | None = None,
+             attempt: FetchAttempt | None = None) -> IntakeResult:
+    return IntakeResult(path=path, source_id=source_id, intake_at=intake_at, status=IntakeStatus.REFUSED,
+                        reason=reason, doc_key=doc_key, attempt=attempt)
+
+
+def _url_for(source_id: str, name: str, zone: str) -> str:
+    """Where the bytes came from, in a scheme that cannot be mistaken for a request we made.
+
+    The file name is kept because it is what the person who dropped it saw. The drop zone is part of the
+    string when one is named: two zones that receive the same file at the same reading of the clock are
+    two deliveries, and a provenance that left the zone out would give them one id and one row.
+    """
+    return f"{_SCHEME}://{source_id}/{zone}/{name}" if zone else f"{_SCHEME}://{source_id}/{name}"
+
+
+def _provenance_gap(*, granted_by: str | None, retention_basis: str | None, source_identity: str | None,
+                   run_id: str | None) -> str | None:
+    """Intake has no defaults for the three answers that make a file usable, so name the missing one."""
+    for name, value in (("granted_by", granted_by), ("retention_basis", retention_basis),
+                        ("source_identity", source_identity), ("run_id", run_id)):
+        if not (value or "").strip():
+            return (f"{name} is blank: intake writes nothing on trust — say who allows the use, on what basis, "
+                    "where the file came from and under which run")
+    return None
+
+
+def _read(path: Path) -> tuple[bytes | None, str | None]:
+    if not path.exists():
+        return None, f"no such file at {path}"
+    if not path.is_file():
+        return None, f"{path} is not a regular file; intake does not walk into it"
+    ext = path.suffix.lower()
+    if ext not in library.TYPES:
+        return None, (f"unsupported type '{ext or '(none)'}': intake would hold bytes that can never become a library "
+                      f"document (accepted: {', '.join(sorted(library.TYPES))})")
+    try:
+        raw = path.read_bytes()
+    except OSError as err:
+        return None, f"unreadable: {type(err).__name__}: {err}"
+    if not raw.strip():
+        return None, "the file has no bytes"
+    if len(raw) > library.MAX_BYTES:
+        return None, f"the file is larger than {library.MAX_BYTES // 1_000_000} MB"
+    return raw, None
+
+
+def intake_file(store: Store, settings: Settings, *, path: str | Path, source_id: str, run_id: str,
+                intake_at: datetime, granted_by: str, retention_basis: str, source_identity: str,
+                doc_key: str | None = None, published_claim: str | None = None, revision_reason: str | None = None,
+                discriminator: str = "", empty_test: Callable[[bytes, dict[str, str]], bool] | None = None) -> IntakeResult:
+    """Take one file a person supplied, through the same capture path a fetch uses.
+
+    ``intake_at`` is when *we* got it. It is the only clock that can make the document available; a date
+    the page prints or the owner types goes to ``published_claim`` and becomes a ``PublicationClaim``,
+    never ``available_at``. ``discriminator`` separates two drop zones that hold the same bytes at the
+    same instant: the observation id does not carry a path, so without it the two would collide.
+    """
+    p = Path(path)
+    shown = p.as_posix()
+    gap = _provenance_gap(granted_by=granted_by, retention_basis=retention_basis,
+                          source_identity=source_identity, run_id=run_id)
+    if gap:
+        return _refusal(shown, source_id, intake_at, gap)
+    if intake_at.tzinfo is None or intake_at.tzinfo.utcoffset(intake_at) is None:
+        return _refusal(shown, source_id, intake_at,
+                        "the intake instant must be timezone-aware; a naive clock reading cannot become anyone's "
+                        "available_at")
+    raw, why = _read(p)
+    if raw is None:
+        return _refusal(shown, source_id, intake_at, why)
+    key = (doc_key or p.stem).strip()
+    if not library.KEY.match(key):
+        return _refusal(shown, source_id, intake_at,
+                        f"'{key}' is not a document key: 2-80 characters of lowercase letters, digits, dots, dashes "
+                        "or underscores, starting with a letter or digit")
+
+    # A repeat of bytes the library already holds at this key is reported as a replay rather than as new
+    # evidence. The check only reads the catalogue: capture and add_document still decide what is written.
+    prior = library.versions(store, key)
+    sha = C.content_hash(raw)
+    replayed = bool(prior) and prior[-1].original_sha256 == sha
+
+    try:
+        res = capture.capture(store, settings, source_id=source_id, url=_url_for(source_id, p.name, discriminator),
+                              body=raw, requested_at=intake_at, run_id=run_id, responded_at=intake_at,
+                              origin=C.Origin.MANUAL, status=None,
+                              headers={"content-type": library.TYPES[p.suffix.lower()]}, doc_key=key,
+                              granted_by=granted_by, retention_basis=retention_basis, revision_reason=revision_reason,
+                              source_identity=source_identity,
+                              notes=f"intake {INTAKE_VERSION}: handed to us by a person; no request was made to any source",
+                              declared_outcome=AttemptOutcome.MANUAL_INTAKE, discriminator=discriminator,
+                              retain_bytes=True, empty_test=empty_test)
+    except IdempotencyConflict as err:
+        return _refusal(shown, source_id, intake_at,
+                        f"{err} — a row with this id already exists and says something else, so intake refuses rather "
+                        "than merging two deliveries into one id; name the drop zone with `discriminator`",
+                        doc_key=key)
+    except library.LibraryError as err:
+        return _refusal(shown, source_id, intake_at, f"the byte store refused: {err}", doc_key=key)
+    except OSError as err:
+        return _refusal(shown, source_id, intake_at, f"the byte store is unwritable: {type(err).__name__}: {err}",
+                        doc_key=key)
+
+    claim: PublicationClaim | None = None
+    if (published_claim or "").strip():
+        claim = capture.parse_publication_claim(store, source_id=source_id, raw_value=published_claim,
+                                                observed_at=intake_at, origin=C.Origin.MANUAL)
+
+    attempt = res.attempt
+    if not res.evidence_held:
+        marker = f" (vendor marker {attempt.challenge_marker})" if attempt.challenge_marker else ""
+        return _refusal(shown, source_id, intake_at,
+                        f"the file is not usable material: {attempt.outcome.value}{marker}. The attempt row is on "
+                        "record, so the refusal is evidence rather than a gap in it",
+                        doc_key=key, attempt=attempt)
+
+    if res.version is None:
+        return IntakeResult(path=shown, source_id=source_id, intake_at=intake_at,
+                            status=IntakeStatus.RETAINED_NOT_REGISTERED,
+                            reason=attempt.notes or "bytes and observation retained; the library registered nothing",
+                            doc_key=key, attempt=attempt, claim=claim)
+    base = (f"registered as {key} version {res.version.version}"
+            f"{' (a revision; the earlier version is still held)' if res.version.version > 1 else ''}")
+    if replayed:
+        return IntakeResult(path=shown, source_id=source_id, intake_at=intake_at, status=IntakeStatus.REPLAYED,
+                            reason=(f"already in the library as {key} version {res.version.version}; nothing was "
+                                    f"overwritten and no new version was made, but this delivery is its own attempt "
+                                    f"row at {attempt.requested_at.isoformat()}"),
+                            doc_key=key, attempt=attempt, version=res.version, claim=claim)
+    return IntakeResult(path=shown, source_id=source_id, intake_at=intake_at, status=IntakeStatus.HELD,
+                        reason=(f"available_at is the intake instant {attempt.requested_at.isoformat()}; {base}; the "
+                                "attempt and the observation say MANUAL, and the library version is filed under the "
+                                f"home's own origin ({res.version.origin.value})"),
+                        doc_key=key, attempt=attempt, version=res.version, claim=claim)
+
+
+def intake_dir(store: Store, settings: Settings, *, drop_dir: str | Path, source_id: str, run_id: str,
+               intake_at: datetime, granted_by: str, retention_basis: str, source_identity: str,
+               key_from: Callable[[Path], str] | None = None, discriminator: str | None = None) -> IntakeScan:
+    """Walk one folder once and take every file in it, reporting each outcome.
+
+    This is the whole of the "watched folder" story under this assignment: the caller decides when to
+    look, and nothing here registers a timer, a service or a schedule. ``key_from`` defaults to the file
+    name without its extension, which is the library's own key rule and so adds no identifier scheme.
+    The default ``discriminator`` is the folder's name, which is what separates two zones that receive
+    the same bytes at the same reading of the clock.
+    """
+    root = Path(drop_dir)
+    zone = discriminator if discriminator is not None else root.name
+    build = _provenance_gap(granted_by=granted_by, retention_basis=retention_basis,
+                            source_identity=source_identity, run_id=run_id)
+    if build:
+        return IntakeScan(source_id=source_id, intake_at=intake_at,
+                          results=(_refusal(root.as_posix(), source_id, intake_at, build),))
+    if not root.exists():
+        return IntakeScan(source_id=source_id, intake_at=intake_at,
+                          results=(_refusal(root.as_posix(), source_id, intake_at, f"no drop folder at {root}"),))
+    if not root.is_dir():
+        return IntakeScan(source_id=source_id, intake_at=intake_at,
+                          results=(_refusal(root.as_posix(), source_id, intake_at, f"{root} is not a folder"),))
+
+    entries = sorted((p for p in root.iterdir()), key=lambda p: p.name)
+    results: list[IntakeResult] = []
+    for p in entries:
+        key = None if key_from is None else (key_from(p) or "")
+        results.append(intake_file(store, settings, path=p, source_id=source_id, run_id=run_id,
+                                   intake_at=intake_at, granted_by=granted_by, retention_basis=retention_basis,
+                                   source_identity=source_identity, doc_key=key or None, discriminator=zone))
+    return IntakeScan(source_id=source_id, intake_at=intake_at, results=tuple(results))

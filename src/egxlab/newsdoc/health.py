@@ -44,7 +44,23 @@ def _blocked(attempts: list[FetchAttempt]) -> list[FetchAttempt]:
 
 def decide(attempts: list[FetchAttempt], *, as_of: datetime,
            stale_after: timedelta = timedelta(days=7)) -> tuple[SourceState, str]:
-    """State plus the evidence sentence that justifies it. Pure: the same rows always give the same answer."""
+    """State plus the evidence sentence that justifies it. Pure: the same rows always give the same answer.
+
+    Manual intake is excluded from the judgement. A file a human handed us is material about the issuer;
+    it is not evidence that the route reached anyone, and folding it in would let a busy drop folder read
+    as a healthy feed.
+    """
+    manual = [a for a in attempts if a.outcome is AttemptOutcome.MANUAL_INTAKE]
+    route = [a for a in attempts if a.outcome is not AttemptOutcome.MANUAL_INTAKE]
+    state, reason = _decide_route(route, as_of=as_of, stale_after=stale_after)
+    if manual:
+        reason += (f"; {len(manual)} manual intake attempt(s) in the window are excluded from this judgement "
+                   "— a file a human handed us is not evidence that the route works")
+    return state, reason
+
+
+def _decide_route(attempts: list[FetchAttempt], *, as_of: datetime,
+                  stale_after: timedelta = timedelta(days=7)) -> tuple[SourceState, str]:
     if not attempts:
         return SourceState.UNKNOWN, "no fetch attempt recorded for this source in the window; absence of evidence is not health"
 

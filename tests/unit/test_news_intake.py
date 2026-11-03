@@ -1,0 +1,507 @@
+"""Manual and watched intake: the route for a source we cannot reach, and the discipline that it borrows nothing.
+
+A person who is allowed to hold a filing drops it in a folder; intake takes it from there through the same
+capture path a fetch uses. The tests here exist to pin the asymmetry that makes that honest rather than a
+shortcut: manual material becomes evidence about the issuer, and never evidence about a feed. So the
+intake instant is the only clock that can make a document available, a typed or printed date stays a
+``PublicationClaim``, ``valid_content`` stays false while ``evidence_held`` is true, source health refuses
+to read a busy drop folder as a working route, and a saved block page is still a block page no matter what
+the caller declared.
+
+Everything here is synthetic material written into a temporary home. No network, no model, no real
+publisher content, and no schedule: a scan is one walk of one folder, called by whoever calls it.
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+import shutil
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+from egxlab import contracts as C
+from egxlab import library as L
+from egxlab.config import load_settings
+from egxlab.db.store import Store
+from egxlab.newsdoc import capture as cap
+from egxlab.newsdoc import health as H
+from egxlab.newsdoc import intake as I
+from egxlab.newsdoc.records import AttemptOutcome, FetchAttempt, PublicationClaim
+
+CAIRO = timezone(timedelta(hours=2))
+T0 = datetime(2026, 11, 3, 9, 0, tzinfo=CAIRO)
+T_LATER = T0 + timedelta(hours=6)
+
+SOURCE = "manual:cib-ir"
+RUN = "intake-run-1"
+STATEMENT = "Consolidated results for the year ended 31 December 2025. Net profit EGP 1,250 million.\n"
+WAF_TEXT = ("<html><head><title>Request Rejected</title></head><body>The requested URL was rejected by the web"
+            " application firewall. Quote the following support ID: <b>987654321</b></body></html>")
+SHELL_HTML = ("<html><head><script>var x = 1;</script></head><body>   </body></html>")
+
+GRANT = dict(granted_by="Owner", retention_basis="synthetic test material", source_identity="Fictional Issuer IR")
+
+
+@pytest.fixture
+def home(tmp_path):
+    st = load_settings(None, home=tmp_path)
+    s = Store.open(st.db_path)
+    yield st, s, tmp_path
+    s.close()
+
+
+def drop(tmp_path, name, text=STATEMENT) -> Path:
+    p = Path(tmp_path) / "drop" / name
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text, encoding="utf-8")
+    return p
+
+
+def take(st, s, path, *, at=T0, **kw) -> I.IntakeResult:
+    for name in ("granted_by", "retention_basis", "source_identity"):
+        kw.setdefault(name, GRANT[name])
+    return I.intake_file(s, st, path=path, source_id=kw.pop("source_id", SOURCE),
+                         run_id=kw.pop("run_id", RUN), intake_at=at, **kw)
+
+
+def attempts(store):
+    return store.query(FetchAttempt)
+
+
+def obs_count(store):
+    return store.conn.execute("SELECT COUNT(*) AS n FROM observations").fetchone()["n"]
+
+
+def versions(store, key):
+    return L.versions(store, key)
+
+
+def originals(st):
+    return sorted(p.name for p in (L.library_dir(st) / "originals").glob("*"))
+
+
+# ------------------------------------------------------------------------------- nothing is taken on trust
+@pytest.mark.parametrize("missing", ["granted_by", "retention_basis", "source_identity", "run_id"])
+def test_intake_writes_nothing_until_every_answer_is_stated(home, missing):
+    st, s, tmp = home
+    path = drop(tmp, "issuer-2025-fy.txt")
+    kw = {**GRANT, "run_id": RUN}
+    kw[missing] = "   "
+    out = take(st, s, path, **kw)
+    assert out.status is I.IntakeStatus.REFUSED
+    assert out.reason.startswith(f"{missing} is blank")
+    assert attempts(s) == [] and obs_count(s) == 0 and versions(s, "issuer-2025-fy") == []
+    assert originals(st) == [], "a refusal must not leave bytes in the store"
+
+
+def test_a_blank_answer_names_the_field_that_is_missing_rather_than_the_first_one_it_tried(home):
+    st, s, tmp = home
+    out = take(st, s, drop(tmp, "issuer-2025-fy.txt"), granted_by="", retention_basis="", source_identity="")
+    assert "granted_by is blank" in out.reason and "on trust" in out.reason
+
+
+def test_a_naive_intake_instant_is_refused_because_it_cannot_become_availability(home):
+    st, s, tmp = home
+    out = take(st, s, drop(tmp, "issuer-2025-fy.txt"), at=datetime(2026, 11, 3, 9, 0))
+    assert out.status is I.IntakeStatus.REFUSED
+    assert "timezone-aware" in out.reason and "available_at" in out.reason
+    assert attempts(s) == [] and originals(st) == []
+
+
+# ------------------------------------------------------------------------------------------------- the file
+def test_an_unsupported_type_is_refused_with_the_accepted_list(home):
+    st, s, tmp = home
+    out = take(st, s, drop(tmp, "issuer-2025-fy.docx", "text that would parse"))
+    assert out.status is I.IntakeStatus.REFUSED
+    assert ".docx" in out.reason and ".pdf" in out.reason
+    assert originals(st) == []
+
+
+def test_a_file_with_no_bytes_is_refused_rather_than_held_as_content(home):
+    st, s, tmp = home
+    out = take(st, s, drop(tmp, "issuer-2025-fy.txt", "   \n"))
+    assert out.status is I.IntakeStatus.REFUSED and "no bytes" in out.reason
+    assert obs_count(s) == 0
+
+
+def test_a_missing_file_and_a_subfolder_are_each_refused_by_name(home):
+    st, s, tmp = home
+    missing = take(st, s, Path(tmp) / "drop" / "never-arrived.txt")
+    assert missing.status is I.IntakeStatus.REFUSED and "no such file" in missing.reason
+    drop(tmp, "sub/nested.txt")
+    folder = take(st, s, Path(tmp) / "drop" / "sub")
+    assert folder.status is I.IntakeStatus.REFUSED and "not a regular file" in folder.reason
+
+
+def test_the_file_name_is_the_key_and_a_name_that_breaks_the_rule_is_refused(home):
+    st, s, tmp = home
+    out = take(st, s, drop(tmp, "Issuer 2025 FY.txt"))
+    assert out.status is I.IntakeStatus.REFUSED
+    assert "'Issuer 2025 FY'" in out.reason and "lowercase" in out.reason
+    assert versions(s, "Issuer 2025 FY") == []
+
+
+def test_an_oversized_file_is_refused_before_anything_is_written(home, tmp_path, monkeypatch):
+    st, s, tmp = home
+    path = drop(tmp, "issuer-2025-fy.txt")
+    path.write_bytes(b"0" * 40)
+    monkeypatch.setattr(L, "MAX_BYTES", 16)
+    out = take(st, s, path)
+    assert out.status is I.IntakeStatus.REFUSED and "larger than" in out.reason
+    assert originals(st) == []
+
+
+# ----------------------------------------------------------------------------------- what one held file writes
+def test_a_held_file_writes_one_attempt_one_observation_and_version_one(home):
+    st, s, tmp = home
+    path = drop(tmp, "issuer-2025-fy.txt")
+    out = take(st, s, path)
+    assert out.status is I.IntakeStatus.HELD
+    assert len(attempts(s)) == 1 and obs_count(s) == 1 and len(versions(s, "issuer-2025-fy")) == 1
+    a = out.attempt
+    assert a.outcome is AttemptOutcome.MANUAL_INTAKE and a.outcome.is_promotable
+    assert a.origin is C.Origin.MANUAL
+    assert s.get_observation(a.observation_id).origin is C.Origin.MANUAL
+    # the bytes we hold are exactly the bytes the person gave us, not a re-encoding of them
+    assert (st.home / a.raw_relpath).read_bytes() == path.read_bytes()
+    assert a.content_sha == hashlib.sha256(path.read_bytes()).hexdigest() == out.version.original_sha256
+
+
+def test_the_record_says_a_person_brought_this_and_never_claims_a_request_was_made(home):
+    st, s, tmp = home
+    a = take(st, s, drop(tmp, "issuer-2025-fy.txt")).attempt
+    assert a.url == f"manual://{SOURCE}/issuer-2025-fy.txt"
+    assert a.http_status is None and a.final_url is None
+    assert "no request was made" in a.notes
+
+
+def test_manual_material_is_usable_without_ever_reading_as_a_working_route(home):
+    st, s, tmp = home
+    out = take(st, s, drop(tmp, "issuer-2025-fy.txt"))
+    assert out.attempt.outcome.is_promotable and not out.attempt.outcome.is_content
+    assert out.status is I.IntakeStatus.HELD, "the held file is the evidence that promotable material landed"
+    # the two capture answers must disagree, and the disagreement is the whole design
+    assert cap.CaptureResult(attempt=out.attempt, outcome=out.attempt.outcome).valid_content is False
+    assert cap.CaptureResult(attempt=out.attempt, outcome=out.attempt.outcome,
+                             observation=s.get_observation(out.attempt.observation_id)).evidence_held is True
+    assert AttemptOutcome.CHALLENGE.is_promotable is False
+
+
+def test_a_real_fetch_that_never_arrived_is_still_not_promotable(home):
+    """The declared branch is the only thing that makes manual bytes promotable; a status-less fetch stays a failure."""
+    st, s, tmp = home
+    body = drop(tmp, "issuer-2025-fy.txt").read_bytes()
+    res = cap.capture(s, st, source_id=SOURCE, url="https://example.invalid/x.txt", body=body,
+                      requested_at=T0, run_id=RUN, status=None, doc_key="never", **GRANT)
+    assert res.outcome is AttemptOutcome.TRANSPORT_ERROR
+    assert res.evidence_held is False and res.version is None and obs_count(s) == 0
+
+
+def test_the_grant_and_basis_are_recorded_rather_than_assumed(home):
+    st, s, tmp = home
+    take(st, s, drop(tmp, "issuer-2025-fy.txt"), granted_by="Owner", retention_basis="owner-held copy, search only")
+    perms = L.permissions(s, "issuer-2025-fy")
+    assert len(perms) == 1
+    assert perms[0].granted_by == "Owner" and perms[0].basis == "owner-held copy, search only"
+
+
+# ---------------------------------------------------------------------- the clock: intake instant only, ever
+def test_the_intake_instant_is_the_only_clock_that_makes_the_document_available(home):
+    st, s, tmp = home
+    out = take(st, s, drop(tmp, "issuer-2025-fy.txt"), published_claim="2025-12-31")
+    v = out.version
+    assert v.available_at == T0 and v.recorded_at == T0
+    assert v.published_at is None, "a date a page prints or a person types never becomes the library's publication time"
+
+
+def test_a_typed_date_becomes_a_claim_with_its_ambiguity_written_down(home):
+    st, s, tmp = home
+    out = take(st, s, drop(tmp, "issuer-2025-fy.txt"), published_claim="2025-12-31")
+    claim = out.claim
+    assert claim is not None and claim.origin is C.Origin.MANUAL
+    assert claim.raw_value == "2025-12-31" and claim.timezone_basis == "NAIVE_ASSERTED"
+    assert "date only" in claim.ambiguity
+    assert claim.parsed_at == cap.end_of_day_cairo(date(2025, 12, 31))
+    assert claim.observed_at == T0
+    assert s.query(PublicationClaim) == [claim]
+
+
+def test_an_unparseable_typed_date_is_recorded_as_unparseable_rather_than_dropped(home):
+    st, s, tmp = home
+    out = take(st, s, drop(tmp, "issuer-2025-fy.txt"), published_claim="31/02/2025")
+    assert out.status is I.IntakeStatus.HELD
+    assert out.claim.timezone_basis == "UNPARSEABLE" and out.claim.parsed_at is None
+    assert "impossible date" in out.claim.ambiguity
+    assert len(s.query(PublicationClaim)) == 1
+
+
+def test_a_claimed_date_after_the_intake_is_flagged_as_impossible_in_the_claim(home):
+    st, s, tmp = home
+    out = take(st, s, drop(tmp, "issuer-2025-fy.txt"), published_claim="2027-01-01")
+    assert "after we observed it" in out.claim.ambiguity
+
+
+def test_no_claim_is_written_when_the_person_did_not_offer_a_date(home):
+    st, s, tmp = home
+    out = take(st, s, drop(tmp, "issuer-2025-fy.txt"))
+    assert out.claim is None and s.query(PublicationClaim) == []
+
+
+# --------------------------------------------------------------------- a declaration cannot buy a promotion
+def test_a_block_page_saved_from_a_browser_is_refused_even_though_it_was_declared_manual(home):
+    st, s, tmp = home
+    out = take(st, s, drop(tmp, "issuer-2025-fy.txt", WAF_TEXT))
+    assert out.status is I.IntakeStatus.REFUSED
+    assert out.attempt.outcome is AttemptOutcome.CHALLENGE
+    assert out.attempt.challenge_marker == "F5_BIGIP_ASM"
+    assert "F5_BIGIP_ASM" in out.reason
+    assert obs_count(s) == 0 and versions(s, "issuer-2025-fy") == []
+    assert len(attempts(s)) == 1, "the refusal is on the record as evidence of what the folder held"
+
+
+def test_an_empty_shell_is_refused_as_an_empty_template_not_as_material(home):
+    st, s, tmp = home
+    out = take(st, s, drop(tmp, "issuer-2025-fy.html", SHELL_HTML))
+    assert out.status is I.IntakeStatus.REFUSED and out.attempt.outcome is AttemptOutcome.EMPTY_TEMPLATE
+    assert obs_count(s) == 0
+
+
+def test_capture_refuses_to_declare_any_outcome_other_than_manual_intake(home):
+    st, s, tmp = home
+    with pytest.raises(ValueError, match="only MANUAL_INTAKE may be declared"):
+        cap.capture(s, st, source_id=SOURCE, url="https://example.invalid/x.txt", body=STATEMENT.encode(),
+                    requested_at=T0, run_id=RUN, status=200, declared_outcome=AttemptOutcome.CONTENT)
+    with pytest.raises(ValueError, match="no HTTP status"):
+        cap.capture(s, st, source_id=SOURCE, url=f"manual://{SOURCE}/x.txt", body=STATEMENT.encode(),
+                    requested_at=T0, run_id=RUN, status=200, declared_outcome=AttemptOutcome.MANUAL_INTAKE)
+    assert attempts(s) == [] and obs_count(s) == 0
+
+
+# --------------------------------------------------------------------- health must not read a folder as a feed
+def test_a_source_that_only_received_manual_files_is_unknown_not_healthy(home):
+    st, s, tmp = home
+    take(st, s, drop(tmp, "issuer-2025-fy.txt"))
+    h = H.derive(s, source_id=SOURCE, as_of=T_LATER)
+    assert h.state is H.SourceState.UNKNOWN
+    assert "excluded from this judgement" in h.reason
+    assert h.by_outcome == {"MANUAL_INTAKE": 1}, "the manual rows are counted, they are just not believed about the route"
+
+
+def test_a_manual_drop_does_not_lift_a_blocked_route_out_of_blocked(home):
+    st, s, tmp = home
+    cap.capture(s, st, source_id=SOURCE, url="https://cib.invalid/ir", body=WAF_TEXT.encode(),
+                requested_at=T0, responded_at=T0, run_id="probe-1", status=200, headers={"content-type": "text/html"})
+    take(st, s, drop(tmp, "issuer-2025-fy.txt"), at=T_LATER)
+    h = H.derive(s, source_id=SOURCE, as_of=T_LATER + timedelta(hours=1))
+    assert h.state is H.SourceState.BLOCKED
+    assert "excluded from this judgement" in h.reason
+    assert h.attempts == 2 and h.by_outcome == {"CHALLENGE": 1, "MANUAL_INTAKE": 1}
+
+
+def test_a_manual_drop_does_not_change_a_healthy_route_either(home):
+    st, s, tmp = home
+    cap.capture(s, st, source_id=SOURCE, url="https://cib.invalid/ir.txt", body=STATEMENT.encode(),
+                requested_at=T0, responded_at=T0, run_id="probe-1", status=200, headers={"content-type": "text/plain"},
+                **GRANT)
+    path = drop(tmp, "issuer-2025-fy.txt")
+    take(st, s, path, source_id="manual:another", at=T_LATER)
+    take(st, s, path, source_id="manual:another", at=T_LATER + timedelta(minutes=1))
+    h = H.derive(s, source_id=SOURCE, as_of=T_LATER + timedelta(hours=1))
+    assert h.state is H.SourceState.HEALTHY and "excluded" not in h.reason and h.attempts == 1
+    other = H.derive(s, source_id="manual:another", as_of=T_LATER + timedelta(hours=1))
+    assert other.state is H.SourceState.UNKNOWN and "2 manual intake attempt" in other.reason
+
+
+# ------------------------------------------------------------------------------ repeats must not rewrite history
+def test_the_same_file_dropped_twice_is_one_version_and_two_attempt_rows(home):
+    st, s, tmp = home
+    path = drop(tmp, "issuer-2025-fy.txt")
+    first = take(st, s, path)
+    second = take(st, s, path, at=T_LATER)
+    assert first.status is I.IntakeStatus.HELD and second.status is I.IntakeStatus.REPLAYED
+    vs = versions(s, "issuer-2025-fy")
+    assert [v.version for v in vs] == [1]
+    assert vs[0].original_sha256 == hashlib.sha256(path.read_bytes()).hexdigest()
+    assert "nothing was overwritten" in second.reason
+    assert len(attempts(s)) == 2
+    assert {a.attempt_id for a in attempts(s)} == {first.attempt.attempt_id, second.attempt.attempt_id}
+    # each delivery is its own observation — that is the append-only rule capture already follows — while the
+    # library holds one version of one document, so nothing is counted twice as material
+    assert obs_count(s) == 2 and first.attempt.observation_id != second.attempt.observation_id
+
+
+def test_changed_bytes_need_a_reason_and_make_a_new_version_without_touching_the_first(home):
+    st, s, tmp = home
+    path = drop(tmp, "issuer-2025-fy.txt")
+    take(st, s, path)
+    first_bytes = path.read_bytes()
+    path.write_text(STATEMENT.replace("1,250", "1,254"), encoding="utf-8")
+    out = take(st, s, path, at=T_LATER, revision_reason="restated net profit in the signed filing")
+    assert out.status is I.IntakeStatus.HELD and out.version.version == 2
+    assert "a revision" in out.reason
+    vs = versions(s, "issuer-2025-fy")
+    assert [v.version for v in vs] == [1, 2]
+    assert vs[0].original_sha256 == hashlib.sha256(first_bytes).hexdigest()
+    assert vs[1].original_sha256 == hashlib.sha256(path.read_bytes()).hexdigest() != vs[0].original_sha256
+    assert vs[1].revision_reason == "restated net profit in the signed filing"
+    assert (st.home / f"library/demo/originals/{vs[0].original_sha256}.txt").read_bytes() == first_bytes
+
+
+def test_changed_bytes_without_a_reason_keep_the_evidence_and_say_why_nothing_was_registered(home):
+    st, s, tmp = home
+    path = drop(tmp, "issuer-2025-fy.txt")
+    take(st, s, path)
+    path.write_text(STATEMENT.replace("1,250", "1,254"), encoding="utf-8")
+    out = take(st, s, path, at=T_LATER)
+    assert out.status is I.IntakeStatus.RETAINED_NOT_REGISTERED
+    assert out.version is None and len(versions(s, "issuer-2025-fy")) == 1
+    assert "not promoted to a library version" in out.reason and "give a reason" in out.reason
+    assert out.attempt is not None and obs_count(s) == 2, "the restated page is held even though it is not registered"
+
+
+def test_an_original_that_fails_its_own_hash_is_refused_not_blindly_rewritten(home):
+    """Same bytes, different hash on disk: intake names the byte-store refusal instead of trusting either."""
+    st, s, tmp = home
+    path = drop(tmp, "issuer-2025-fy.txt")
+    held = take(st, s, path)
+    stored = st.home / held.attempt.raw_relpath
+    os.chmod(stored, 0o600)
+    stored.write_bytes(b"somebody edited the original")
+    os.chmod(stored, 0o400)
+    out = take(st, s, path, at=T_LATER)
+    assert out.status is I.IntakeStatus.REFUSED
+    assert "fails its hash check" in out.reason
+    assert obs_count(s) == 1, "the corrupt store is refused before a second observation is written"
+
+
+# -------------------------------------------------------------------------------- the id collision, answered
+def test_two_deliveries_that_would_share_an_observation_id_are_refused_rather_than_merged(home):
+    st, s, tmp = home
+    path = drop(tmp, "issuer-2025-fy.txt")
+    first = take(st, s, path, source_identity="Fictional Issuer IR")
+    assert first.status is I.IntakeStatus.HELD
+    # same bytes, same instant, same source id, same file name: the id is identical while the payload is not,
+    # because the observation keeps the identity of who sent it.
+    clash = take(st, s, path, source_identity="A different desk at the same issuer")
+    assert clash.status is I.IntakeStatus.REFUSED
+    assert "discriminator" in clash.reason and "refuses" in clash.reason
+    assert obs_count(s) == 1 and len(attempts(s)) == 1
+    assert s.get_observation(first.attempt.observation_id).source_identity == "Fictional Issuer IR"
+
+
+def test_a_named_drop_zone_keeps_two_deliveries_apart(home):
+    st, s, tmp = home
+    path = drop(tmp, "issuer-2025-fy.txt")
+    a = take(st, s, path, discriminator="inbox-ciro", source_identity="Fictional Issuer IR")
+    b = take(st, s, path, discriminator="inbox-email", source_identity="A different desk at the same issuer")
+    assert a.status is I.IntakeStatus.HELD and b.status is I.IntakeStatus.REPLAYED
+    assert obs_count(s) == 2 and len(attempts(s)) == 2
+    assert a.attempt.observation_id != b.attempt.observation_id
+    assert len(versions(s, "issuer-2025-fy")) == 1, "one file, one document: two zones do not make two filings"
+
+
+# ------------------------------------------------------------------------------------------- the folder scan
+def test_a_scan_reports_every_file_it_saw_with_counts_and_reasons(home):
+    st, s, tmp = home
+    drop(tmp, "aaa-good.txt")
+    drop(tmp, "bbb-blocked.txt", WAF_TEXT)
+    drop(tmp, "ccc-empty.txt", "")
+    drop(tmp, "ddd-unsupported.docx", "whatever")
+    scan = I.intake_dir(s, st, drop_dir=tmp / "drop", source_id=SOURCE, run_id=RUN, intake_at=T0, **GRANT)
+    assert scan.counts == {"seen": 4, "HELD": 1, "REFUSED": 3}
+    text = scan.summary()
+    assert "4 file(s) seen in one scan" in text
+    for name in ("bbb-blocked.txt", "ccc-empty.txt", "ddd-unsupported.docx"):
+        assert name in text, f"{name} was seen and must be named"
+    assert len(attempts(s)) == 2, "the empty and unsupported files were refused before any write"
+    assert obs_count(s) == 1 and len(versions(s, "aaa-good")) == 1
+
+
+def test_a_subfolder_is_refused_by_name_instead_of_skipped(home):
+    st, s, tmp = home
+    drop(tmp, "aaa-good.txt")
+    (Path(tmp) / "drop" / "nested").mkdir()
+    scan = I.intake_dir(s, st, drop_dir=tmp / "drop", source_id=SOURCE, run_id=RUN, intake_at=T0, **GRANT)
+    assert scan.counts["seen"] == 2
+    assert any(r.path.endswith("/nested") and "not a regular file" in r.reason for r in scan.refusals)
+
+
+def test_the_folder_name_is_the_default_discriminator_so_two_zones_cannot_collide(home):
+    st, s, tmp = home
+    inbox = drop(tmp, "issuer-2025-fy.txt")
+    first_dir = I.intake_dir(s, st, drop_dir=tmp / "drop", source_id=SOURCE, run_id=RUN, intake_at=T0, **GRANT)
+    assert first_dir.results[0].status is I.IntakeStatus.HELD
+
+    other = Path(tmp) / "drop2"
+    other.mkdir()
+    shutil.copy2(inbox, other / inbox.name)
+    second = I.intake_dir(s, st, drop_dir=other, source_id=SOURCE, run_id=RUN, intake_at=T0, **GRANT)
+    assert second.results[0].status is I.IntakeStatus.REPLAYED, "one file is still one document in the library"
+    assert obs_count(s) == 2 and len(versions(s, "issuer-2025-fy")) == 1
+    assert first_dir.results[0].attempt.observation_id != second.results[0].attempt.observation_id
+
+
+def test_a_second_scan_of_an_unchanged_folder_holds_nothing_new_and_eats_nothing(home):
+    st, s, tmp = home
+    drop(tmp, "aaa.txt")
+    drop(tmp, "bbb.txt", "Revenue EGP 3,400 million for the year ended 31 December 2025.\n")
+    first = I.intake_dir(s, st, drop_dir=tmp / "drop", source_id=SOURCE, run_id=RUN, intake_at=T0, **GRANT)
+    second = I.intake_dir(s, st, drop_dir=tmp / "drop", source_id=SOURCE, run_id=RUN, intake_at=T_LATER, **GRANT)
+    assert first.counts == {"seen": 2, "HELD": 2}
+    assert second.counts == {"seen": 2, "REPLAYED": 2}
+    assert "HELD" not in second.counts
+    assert sorted(p.name for p in (tmp / "drop").iterdir()) == ["aaa.txt", "bbb.txt"], "intake does not consume the folder"
+    assert len(attempts(s)) == 4
+    assert len(versions(s, "aaa")) == len(versions(s, "bbb")) == 1
+
+
+def test_a_scan_never_returns_a_label_without_its_counts(home):
+    st, s, tmp = home
+    drop(tmp, "aaa.txt")
+    scan = I.intake_dir(s, st, drop_dir=tmp / "drop", source_id=SOURCE, run_id=RUN, intake_at=T0, **GRANT)
+    for forbidden in ("all complete", "complete", "finished", "done", "ok"):
+        assert forbidden not in scan.summary().lower(), forbidden
+    assert "1 file(s) seen" in scan.summary() and "1 held" in scan.summary()
+
+
+def test_an_empty_folder_and_a_missing_folder_are_stated_as_they_are(home):
+    st, s, tmp = home
+    (tmp / "drop").mkdir()
+    empty = I.intake_dir(s, st, drop_dir=tmp / "drop", source_id=SOURCE, run_id=RUN, intake_at=T0, **GRANT)
+    assert empty.counts == {"seen": 0} and "0 file(s) seen" in empty.summary()
+    missing = I.intake_dir(s, st, drop_dir=tmp / "nope", source_id=SOURCE, run_id=RUN, intake_at=T0, **GRANT)
+    assert missing.counts == {"seen": 1, "REFUSED": 1}
+    assert "no drop folder" in missing.summary()
+
+
+def test_a_scan_without_the_grant_refuses_once_rather_than_reading_the_folder(home):
+    st, s, tmp = home
+    drop(tmp, "aaa.txt")
+    scan = I.intake_dir(s, st, drop_dir=tmp / "drop", source_id=SOURCE, run_id=RUN, intake_at=T0,
+                        granted_by="", retention_basis=GRANT["retention_basis"],
+                        source_identity=GRANT["source_identity"])
+    assert scan.counts == {"seen": 1, "REFUSED": 1}
+    assert attempts(s) == [] and obs_count(s) == 0
+    assert "granted_by is blank" in scan.summary()
+
+
+# ---------------------------------------------------------------------- nothing here may run by itself
+def test_the_module_exposes_no_way_to_run_unattended():
+    banned = re.compile(r"sched|watch|loop|timer|daemon|cron|forever|poll|start|serve", re.I)
+    exposed = [name for name in vars(I) if not name.startswith("_") and not banned.search(name)]
+    assert set(exposed) <= {"INTAKE_VERSION", "IntakeStatus", "IntakeResult", "IntakeScan", "intake_file",
+                           "intake_dir", "dataclass", "datetime", "Path", "Callable", "Enum", "annotations",
+                           "C", "library", "Settings", "Store", "IdempotencyConflict", "capture",
+                           "AttemptOutcome", "FetchAttempt", "PublicationClaim"}
+    assert not [name for name in vars(I) if banned.search(name)], f"{name} would be a recurring entry point"
+
+
+def test_a_held_manual_file_is_filed_under_the_homes_origin_and_says_so(home):
+    st, s, tmp = home
+    out = take(st, s, drop(tmp, "issuer-2025-fy.txt"))
+    assert out.version.origin is C.Origin.DEMO, "the home decides the library's origin; intake does not claim REAL"
+    assert out.attempt.origin is C.Origin.MANUAL
+    assert "MANUAL" in out.reason and "DEMO" in out.reason
