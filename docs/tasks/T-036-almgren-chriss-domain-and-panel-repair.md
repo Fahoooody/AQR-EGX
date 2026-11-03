@@ -1,6 +1,6 @@
 # T-036 — Almgren-Chriss repair: domain refusal, panel label, tau != 1 test (`almgren-chriss/1` → `/2`)
 
-Status: REVIEW
+Status: DONE (reviewed: Opus `egx-reviewer` ACCEPT_WITH_CHANGES at `af8664d`, fixes `9d5bfc4` accepted by the Opus director)
 Writer: Claude Code / Sonnet 5.5, since 2026-11-03 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-036   Branch: task/T-036   Base: d2d3bcc862ce12c6580b8316dff0c1e96983c5ac
 Resources: test-home
@@ -78,6 +78,7 @@ This file. Every other change needs a new stamp.
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
 | `af8664d` (head `5eb0fb7`) | Claude Code / Opus 5.5 (`egx-reviewer`) - `outputs\tasks\T-036\review\REVIEW_1.md` | ACCEPT_WITH_CHANGES. (1) LOW mutant computed eta*tau^2. (2) LOW refusal wording at equality. (3) INFO unreachable try/except. (4) INFO docstring/limitations lack the run() refusal. (5) INFO weak hint check. | (1) fixed: `temp * tau`, mutant values asserted (0.26/1.04). (2) fixed: "does not rise ... flat at eta_tilde = 0, falls for < 0; selling everything in slice 1 is a minimum, not unique at lam = 0". (4) fixed: sentence in SPEC.limitations and module docstring. (3), (5) left as is (optional). Fixes in `9d5bfc4`. |
+| `9d5bfc4` (changed lines `af8664d..9d5bfc4` only) | Claude Code / Opus 5.5 (T-028 director; implementer was Sonnet 5.5) | **ACCEPT.** Mutant now η·τ·Σn²: with x = (10, 6, 0), Σn² = 52, η = 0.01 → 0.26 at τ = 0.5 and 1.04 at τ = 2 (the true η/τ values swapped), 0.52 at τ = 1, as asserted. Refusal text accurate at η̃ = 0 (flat) and η̃ < 0 (falling). Domain sentence present in `SPEC.limitations` and the module docstring. No computational line changed in the fix commit. | DONE; integrated by the director. |
 
 ## Log (newest first)
 - 2026-11-03 Sonnet 5.5: review fixes committed (9d5bfc4); four clean-tree stamps PASS; status REVIEW.
@@ -85,4 +86,4 @@ This file. Every other change needs a new stamp.
 - 2026-11-03 Sonnet 5.5: task file written (pre-registration) before any change.
 
 ## Next action
-director check of 9d5bfc4 (changed lines only).
+None in this task (integrated by the T-028 director; post-integration check recorded in T-028).
