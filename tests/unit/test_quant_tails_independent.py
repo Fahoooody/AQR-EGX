@@ -38,8 +38,8 @@ Claim -> test map (spec items S1-S10 and criteria H1-H3 of the task file)
   test_s9_*   S9   Monte-Carlo p-value mechanics (calibration itself: study H3, see the conformance record)
   test_s10_*  S10  refusals, registry reachability, labels
   test_mut_*       planted mutations are caught by the same checks
-  DEFECT-1  below-threshold VaR levels are not refused (P020 (10) needs q > 1 - n_u/n)           strict xfail
-  DEFECT-2  hill_estimate / gpd_fit accept non-finite losses silently (engine path is guarded)    strict xfail
+  DEFECT-1  below-threshold VaR levels are not refused (P020 (10) needs q > 1 - n_u/n)           repaired T-040
+  DEFECT-2  hill_estimate / gpd_fit accept non-finite losses silently (engine path is guarded)    repaired T-040
 """
 from __future__ import annotations
 
@@ -381,11 +381,6 @@ def _bound_panel_run(seed=71):
     return T.run(tail_panel(r), _p(threshold_quantile=0.99, gof_n_mc=0, n_boot=50), 5, CostAssumptions())
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="T-030 DEFECT-1: P020 eq. (10) is valid only for p >= 1 - n_u/n (strict beyond the threshold; the "
-                          "equality case is the declared convention VaR = u). For p strictly below it the engine must print no "
-                          "VaR/ES number and give an explicit reason naming the bound, while still returning the valid levels. "
-                          "It extrapolates the fitted GPD below its own threshold with an empty note")
 def test_defect_1_a_level_strictly_below_the_threshold_exceedance_probability_is_not_estimable():
     res = _bound_panel_run()
     s = res.summary
@@ -496,9 +491,6 @@ def test_s6_the_engine_is_unconditional_evt_not_the_mcneil_frey_garch_method():
         assert a[key] == pytest.approx(b[key], rel=1e-9), key
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="T-030 DEFECT-3 (MEDIUM, presentation): SPEC.limitations never says the engine is unconditional EVT (no "
-                          "GARCH filter, P020 p.9) or that its VaR/ES do not respond to current volatility")
 def test_defect_3_the_limitations_disclose_unconditional_evt_and_volatility_blindness():
     text = " ".join(T.SPEC.limitations).lower()
     assert "unconditional" in text and "current volatility" in text
@@ -622,7 +614,7 @@ def test_s10_the_engine_is_reachable_through_the_workbench_and_its_labels_are_ho
     reg = W.load_engines()
     assert "tails" in reg and reg["tails"][0] is T.SPEC
     spec = T.SPEC
-    assert spec.version == "tail-risk/1" and T.GOF_VERSION == "evt-gof/1" and spec.evidence == "IMPLEMENTED"
+    assert spec.version == "tail-risk/2" and T.GOF_VERSION == "evt-gof/1" and spec.evidence == "IMPLEMENTED"
     assert spec.family == "risk" and spec.uses_costs is False
     assert spec.capability["investment_validated"] == "NO" and spec.capability["production_data_eligible"] == "NO"
     assert any("IID Hill standard error is NOT valid" in s for s in spec.limitations)
@@ -696,24 +688,15 @@ def _with(a, idx, val):
     return b
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="T-030 DEFECT-2: hill_estimate accepts a non-finite loss and returns NaN/inf as an estimate; "
-                          "to_losses refuses non-finite returns, so the engine path is guarded but the public helper is not")
 @pytest.mark.parametrize("bad", [np.nan, np.inf])
 def test_defect_2_hill_estimate_must_refuse_a_non_finite_loss(bad):
     assert _refuses(lambda: T.hill_estimate(_with(None, 0, bad), 10)), "a non-finite loss produced an estimate"
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="T-030 DEFECT-2: gpd_fit silently drops a NaN loss (NaN > threshold is False) and fits the rest, "
-                          "reporting n_observations that include the NaN")
 def test_defect_2_gpd_fit_must_refuse_a_nan_loss():
     assert _refuses(lambda: T.gpd_fit(_with(None, 0, np.nan), 80.0)), "a NaN loss was silently dropped"
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="T-030 DEFECT-2: hill_path keeps a NaN Hill index, a finite bootstrap interval and an empty note for a "
-                          "series containing NaN")
 def test_defect_2_hill_path_must_refuse_or_explain_a_nan_loss():
     x = _with(None, 0, np.nan)
     try:
@@ -725,8 +708,6 @@ def test_defect_2_hill_path_must_refuse_or_explain_a_nan_loss():
         f"xi={row['xi']!r} ci=({row['ci_low']!r},{row['ci_high']!r}) note={row['note']!r}"
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="T-030 DEFECT-2: exceedance_dependence reports status SCREENED for a series containing NaN")
 def test_defect_2_exceedance_dependence_must_refuse_or_not_screen_a_nan_loss():
     x = np.abs(np.random.default_rng(3).standard_normal(400))
     x[5] = np.nan

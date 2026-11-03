@@ -514,3 +514,72 @@ def test_hill_and_gpd_cover_the_same_observations_and_the_anchor_is_reported():
 
     with pytest.raises(T.MethodRefused, match="1 <= k <"):
         T.hill_anchor(np.array([3.0, 2.0, 1.0]), 3)
+
+
+# ------------------------------------------------------------------------- T-040 repairs (DEFECT-1, DEFECT-2, DEFECT-3)
+def _bound_run(seed=71, **over):
+    """n = 1000 sessions at threshold_quantile 0.99 -> k = 10, so the validity bound 1 - n_u/n is 0.99."""
+    from egxlab.quant.panel import ResearchPanel
+    r = 0.01 * np.random.default_rng(seed).standard_t(4, 1000) / math.sqrt(2.0)
+    close = 100.0 * np.concatenate([[1.0], np.cumprod(1.0 + r)])
+    idx = pd.date_range("2018-01-01", periods=len(close), freq="B")
+    df = pd.DataFrame({"A": close}, index=idx)
+    panel = ResearchPanel(origin="SYNTHETIC", close=df, withheld=pd.DataFrame(False, index=idx, columns=df.columns))
+    return T.run(panel, _p(threshold_quantile=0.99, gof_n_mc=0, n_boot=50, **over), 5, CostAssumptions())
+
+
+def test_versions_after_the_t040_repair():
+    assert T.VERSION == "tail-risk/2" and T.SPEC.version == "tail-risk/2"
+    assert T.GOF_VERSION == "evt-gof/1"                          # the GOF output did not change
+
+
+def test_a_level_exactly_on_the_validity_bound_reports_the_threshold_despite_float_error():
+    assert (1000 / 50) * (1 - 0.95) > 1.0                       # the float error that a naive `> 1` test would trip on
+    for xi in (-0.2, 0.0, 0.3):
+        assert T.var_gpd(xi, 1.0, 2.0, 1000, 50, 0.95) == 2.0   # S4b: VaR = u exactly on the bound (not a hair below)
+    with pytest.raises(T.MethodRefused, match="0.95") as e:
+        T.var_gpd(0.3, 1.0, 2.0, 1000, 50, 0.94)                 # strictly below: not estimable, bound named
+    assert "validity bound" in str(e.value)
+
+
+def test_a_below_bound_level_keeps_its_reason_in_its_own_note_not_under_the_es_label():
+    res = _bound_run()
+    s = res.summary
+    t = res.artifacts["var_es"].set_index("level")
+    assert pd.isna(t.loc[0.95, "var"]) and "0.99" in t.loc[0.95, "note"]
+    assert s["var_95"] is None and s["es_95"] is None
+    assert s["var_99"] is not None                               # the valid level is kept
+    assert s["es_refused_reason"] is None, "a below-bound level must not surface as an ES refusal"
+
+
+def test_a_real_es_refusal_still_surfaces_under_the_es_label(monkeypatch):
+    orig = T.gpd_fit
+
+    def heavy(*a, **kw):
+        out = orig(*a, **kw)
+        out["xi_gpd"] = 1.2
+        return out
+    monkeypatch.setattr(T, "gpd_fit", heavy)
+    s = _bound_run().summary
+    assert s["xi_ge_1"] is True and s["es_refused_reason"] and "infinite" in s["es_refused_reason"]
+    assert "validity bound" not in s["es_refused_reason"]      # the below-bound level 0.95 is a different reason
+
+
+@pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf])
+def test_public_helpers_refuse_a_non_finite_loss(bad):
+    x = np.arange(1.0, 401.0)
+    x[3] = bad
+    with pytest.raises(T.MethodRefused, match="non-finite"):
+        T.hill_estimate(x, 10)
+    with pytest.raises(T.MethodRefused, match="non-finite"):
+        T.gpd_fit(x, 350.0)
+    with pytest.raises(T.MethodRefused, match="non-finite"):
+        T.hill_path(x, [10], block_len=5.0, n_boot=50, level=0.9, seed=1)
+    with pytest.raises(T.MethodRefused, match="non-finite"):
+        T.exceedance_dependence(x, 350.0)
+
+
+def test_the_limitations_state_unconditional_evt_and_the_validity_bound():
+    text = " ".join(T.SPEC.limitations).lower()
+    assert "unconditional" in text and "current volatility" in text and "garch" in text
+    assert "1 - n_u/n" in text

@@ -17,7 +17,7 @@ the T-030 tests are the oracle. (The task number T-037 belongs to another worker
 ## Scope
 
 Editable: `src/egxlab/quant/tails.py`; in `tests/unit/test_quant_tails_independent.py` only the removal of the seven
-`@pytest.mark.xfail(strict=True, ...)` decorator lines (and the matching header table lines) — never an assertion;
+`@pytest.mark.xfail(strict=True, ...)` decorator lines (and the matching header table lines) — never an assertion, plus the single version-pin literal `tail-risk/1` -> `tail-risk/2` in `test_s10_the_engine_is_reachable_...` (a pin made stale by the mandated bump, disclosed here);
 `tests/unit/test_quant_tails.py` (new regressions, version pins); this file.
 Read only: everything else.
 Out of scope: any change to the Hill estimator, GPD fit, eq. (10)/(14), defaults, `GOF_VERSION` (unless GOF output changes),
