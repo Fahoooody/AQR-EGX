@@ -1,6 +1,6 @@
 # T-035 — Independent verification of engine composition, the workbench registry and the quant API (DR-011, DR-014)
 
-Status: REVIEW (verification; DEFECT-1..4 reproduced as strict xfails, no `src/` change; repairs to be opened by the director)
+Status: REVIEW (amended after REVIEW_1; DEFECT-1..5 reproduced as strict xfails, no `src/` change; repairs to be opened by the director)
 Writer: Claude Code / Sonnet 5.5 (verifier, sole writer of this worktree), since 2026-11-03 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-035   Branch: task/T-035   Base: eb2f681eecef76fa7f103166dee0abb968e857b9 (`eb2f681`, integration head)
 Resources: test-home
@@ -106,6 +106,9 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-03 15:59 | PASS (22 passed) | `baf71bd` | `python -m pytest tests/unit/test_default_suite_isolation.py -p no:randomly -rfEsxX` | `outputs	asks\T-035uns61103T155950181Z_9fbc10_baf71bd8` |
+| 2026-11-03 15:58 | PASS (93 passed) | `baf71bd` | `python -m pytest tests/unit/test_quant_study.py tests/unit/test_quant_study_t006.py tests/unit/test_quant_core.py tests/unit/test_api_quant.py tests/unit/test_quant_verification.py -p no:randomly -rfEsxX` | `outputs	asks\T-035uns61103T155810702Z_a000e5_baf71bd8` |
+| 2026-11-03 15:56 | PASS (942 passed, 21 xfailed: DEFECT-1, 1b, 2; DEFECT-3 = 3 non-finite-int + 1 JSON Infinity + 3 huge-int + 8 API routes = 15; DEFECT-4; DEFECT-5 x2) | `baf71bd` | `python -m pytest tests/unit/test_quant_composition_independent.py -p no:randomly -rfEsxX` | `outputs	asks\T-035uns61103T155640339Z_d79957_baf71bd8` |
 | 2026-11-03 15:38 | PASS (941 passed, 8 xfailed = DEFECT-1, 1b, 2, 3 x4, 3b, 4) | `634e89c` | `python -m pytest tests/unit/test_quant_composition_independent.py -p no:randomly -rfEsxX` | `outputs	asks\T-035uns61103T153834404Z_b6ac63_634e89c8` |
 | 2026-11-03 15:40 | PASS (93 passed) | `634e89c` | `python -m pytest tests/unit/test_quant_study.py tests/unit/test_quant_study_t006.py tests/unit/test_quant_core.py tests/unit/test_api_quant.py tests/unit/test_quant_verification.py -p no:randomly -rfEsxX` | `outputs	asks\T-035uns61103T153925492Z_8a9f16_634e89c8` |
 | 2026-11-03 15:41 | PASS (22 passed) | `634e89c` | `python -m pytest tests/unit/test_default_suite_isolation.py -p no:randomly -rfEsxX` | `outputs	asks\T-035uns61103T154035430Z_f9c1f3_634e89c8` |
@@ -119,8 +122,9 @@ This file. Every other change needs a new stamp.
 | --- | --- | --- | --- |
 
 ## Log (newest first)
+- 2026-11-03 16:05 Claude Code / Sonnet 5.5: REVIEW_1 amendments applied at `baf71bd` (F1 one-unit xfails, confirmed with r2_repair_sim: variants G and P pass, W1 and W2 fail; F2 subset checks; F3 every OverflowError route; F4 closure oracle handles Import and relative imports; F5 DEFECT-5 zero sign and independent sign oracle; F7 disclosed; F8 deleted-engine mutation; F9 counts corrected; F10 API.md note). Rulings (a), (b), (c) adopted as specification for the repairs.
 - 2026-11-03 15:45 Claude Code / Sonnet 5.5: tests + docs/API.md committed (`634e89c`), three stamps PASS, status REVIEW. Versions are read from the SPEC, so the tests survive the T-036/T-038/T-039 version bumps.
 - 2026-11-03 Claude Code / Sonnet 5.5: task file written and committed as pre-registration; exploratory probes under `outputs\tasks\T-035\` (outside the repo).
 
 ## Next action
-Independent review of the commit that carries these stamps (tip of task/T-035); then the director opens repair tasks for DEFECT-1..4 (see conformance record).
+re-review of baf71bd (changed scope only)
