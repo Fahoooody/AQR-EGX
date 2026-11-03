@@ -1,6 +1,6 @@
 # T-033 — Almgren-Chriss execution (`almgren-chriss/1`): independent verification
 
-Status: REVIEW
+Status: DONE (verification; reviewed ACCEPT_WITHIN_STATED_SCOPE by Claude Code / Opus 5.5 at `af9cbf6`; DEFECT-1 open → T-036)
 Writer: Claude Code / Sonnet 5.5 (verifier), since 2026-11-03 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-033   Branch: task/T-033   Base: 44d35148065c666829a81ed11543dab99f90ef28 (integration head; the brief's `9ce59643` predates it, E-10 is repaired here)
 Resources: test-home
@@ -90,11 +90,13 @@ This file. Every other change needs a new stamp.
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
+| `af9cbf6` (bookkeeping head `e95a49f`) | Claude Code / Opus 5.5 (`egx-reviewer`, read only; verifier was Sonnet 5.5) — `outputs\tasks\T-033\review\REVIEW_1.md`, probes `probe_r1.py`, `probe_r2.py`, re-run stamp `runs\20261103T000112845Z_208997_e95a49ff` (19 passed, 1 xfailed) | **ACCEPT_WITHIN_STATED_SCOPE.** Oracle independence, hand cases (N=3: 58 + 10.4 = 68.4, Var 5800), FOCs/tridiagonal system/cosh identity/indexing, the disclosed continuous-sinh variant, refinement orders, MC band arithmetic and mutations all CONFIRMED. (1) **MEDIUM DEFECT-1 CONFIRMED** (`execution.py:372-391,426`): an allowed default change (`horizon_days=250`) gives η/τ < γ/2, `run()` succeeds, reports 90.8 % improvement vs TWAP and a "frontier" whose cost and std both fall; equality (`horizon_days=100`) the same. Correction: over sell-only schedules (what `_enforce` imposes) a minimum exists (all-in-slice-1, J=800 < reported 1111.8); the "no minimum" wording in the xfail/C11 is too strong. Repair: refuse when η̃ ≤ 0. (2) LOW: the engine reads no panel yet accepts synthetic/demo/staged kinds and stamps their origin/ISINs on a result that used no data; fix `panel_kinds=("none",)`. (3) LOW: the existing `test_quant_execution.py` passes 34/34 with η·τ for η/τ (all τ = 1). (4) INFO: docstring says 12 checks, 18 run. | Verification accepted and integrated. All src findings go to repair task **T-036** (refusal when η̃ ≤ 0, `panel_kinds=("none",)`, version bump, τ ≠ 1 case in the existing tests, soften "no minimum", fix the check count). |
 
 ## Log (newest first)
+- 2026-11-03 02:10 Claude Code / Opus 5.5 (T-028 director): Opus review ACCEPT_WITHIN_STATED_SCOPE recorded; DONE as a verification; repairs → T-036.
 - 2026-11-03 Sonnet 5.5: three clean-tree stamps PASS at af9cbf6; conformance record and VERIFIER_LOG written outside the repo; status REVIEW. `git diff 44d3514 -- src` is empty.
 - 2026-11-03 Sonnet 5.5: tests committed (af9cbf6). The tau-for-1/tau mutant first SURVIVED because every parameter set had tau = 1; sets changed to tau in {0.5, 2} and the mutant is now killed (the existing engine test file also uses tau = 1 in its SMALL set).
 - 2026-11-03 Sonnet 5.5: pre-registration (spec + acceptance) written before any test.
 
 ## Next action
-Independent review of the code commit af9cbf6 (tests only; `src/` unchanged). Director decides whether DEFECT-1 opens a repair task.
+None in this task. DEFECT-1 and the review's LOW findings are repaired in T-036; owner: optionally supply P024 so paper conformance can be resolved.
