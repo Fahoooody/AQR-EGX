@@ -79,7 +79,10 @@ This file.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
-| 2026-11-03 00:05 | FAIL as expected at base `9ce5964`: 1 failed, 21 passed; only offender `unit/test_quant_factors_independent.py` line 62 (E-10, T-029); this file not listed | HEAD `f83cc46`, clean | isolation test, `-p no:randomly -rfEsxX` | `runs\20261103T000454818Z_10a7b9_f83cc463` |
+| 2026-11-03 00:09 | FAIL as expected at base `9ce5964`: 1 failed, 21 passed; only offender `unit/test_quant_factors_independent.py` (E-10); this file not listed | HEAD `3ced9ed`, clean | isolation test, `-p no:randomly -rfEsxX` | `runs\20261103T000907753Z_71699c_3ced9ed3` |
+| 2026-11-03 00:07 | PASS, 51 passed (existing ML tests) | HEAD `3ced9ed`, clean | the three existing ML files | `runs\20261103T000731957Z_2eeeda_3ced9ed3` |
+| 2026-11-03 00:06 | PASS, 37 passed, 5 xfailed (strict); defect pins removed | HEAD `3ced9ed`, clean | new file | `runs\20261103T000641695Z_9fe245_3ced9ed3` |
+| (superseded, f83cc46) 2026-11-03 00:05 | FAIL as expected at base `9ce5964`: 1 failed, 21 passed; only offender `unit/test_quant_factors_independent.py` line 62 (E-10, T-029); this file not listed | HEAD `f83cc46`, clean | isolation test, `-p no:randomly -rfEsxX` | `runs\20261103T000454818Z_10a7b9_f83cc463` |
 | 2026-11-03 00:02 | PASS, 51 passed (existing ML tests) | HEAD `f83cc46`, clean | the three existing ML files | `runs\20261103T000234270Z_691826_f83cc463` |
 | 2026-11-03 00:01 | PASS, 40 passed, 5 xfailed (strict) | HEAD `f83cc46`, clean | new file | `runs\20261103T000113733Z_e80b12_f83cc463` |
 | (superseded) 2026-11-02 23:46 | FAIL as expected: 1 failed, 21 passed; the only offender is `unit/test_quant_factors_independent.py` line 62 (E-10, T-029); this task's file is not listed | HEAD `cf2e55e`, clean | `python -m pytest tests/unit/test_default_suite_isolation.py -p no:randomly -rfEsxX` | `runs\20261102T234604544Z_2b5ef9_cf2e55e1` |
@@ -124,6 +127,9 @@ This file.
 - Observation for a separate market-data task, not tested: `validate_bar` accepts `Decimal('Infinity')` and raises on `Decimal('NaN')` instead of quarantining.
 - F3: `test_1e` adds a stray delayed bar so a cutoff falls between feature and label times; the mutant dropping `ft <= cutoff` is caught.
 - Relabels (F4/F5): 4c = disclosure present, selection-optimism magnitude NOT TESTED (gap built in by the regime flip); item 5 = baseline construction plus one post-hoc positive control, no power claim. Numeric thresholds were not in pre-registration `b81f5e8`.
+
+## Amendment 2 (tests `3ced9ed`)
+- Director rule: no passing test asserts output that a strict xfail declares defective. Removed the pins for DEFECT-1 (+inf close, +inf volume), DEFECT-2 and DEFECT-3 (`test_4d` kept only its correct tuning-warning part). Only the strict xfails remain. Log: 2026-11-03 amendment 2 stamped on `3ced9ed`.
 
 ## Next action
 Re-review of `<sha of the commit carrying this file>` (changed scope only: test_1e, test_3b volume, test_4e, relabels); then the director opens repair tasks for DEFECT-1/2/3.
