@@ -42,6 +42,7 @@ probability that a correct engine would breach the band for an unlucky seed):
 """
 from __future__ import annotations
 
+import copy
 import dataclasses
 import math
 import random
@@ -318,6 +319,9 @@ def differential(make_engine, seeds) -> tuple[int, dict[str, int]]:
         for op, kw in events:
             if op == "cancel" and ref.would_refuse_nonresting(kw["order_id"], kw["time"]):
                 cov["skipped_nonresting_cancel"] += 1        # DEFECT-3 territory: engine and spec differ; xfail below
+                if _run_one(copy.deepcopy(eng), op, dict(kw))[0] != "REFUSED":
+                    diverged = True                           # the skip must not hide a cancel the engine wrongly ACCEPTS
+                    break
                 continue
             a, b = _run_one(eng, op, dict(kw)), _run_one(ref, op, dict(kw))
             cov["events"] += 1
@@ -436,6 +440,36 @@ def test_mutant_expiry_exclusive_instead_of_inclusive_is_caught():
             self.last_time = t
     bad, _ = differential(lambda t, l: Mut(tick=t, lot=l), range(5000, 5060))
     assert bad > 10
+
+
+class _CancelBeforeExpire(OB.OrderBook):
+    """Cancels an order that reaches its expiry at the cancel's own time (checks 'resting' before expiring)."""
+    def cancel(self, order_id, *, time):
+        o = self.orders.get(order_id)
+        if o is not None and o.resting and o.expiry is not None and o.expiry <= time and time >= o.time                 and (self.last_time is None or time >= self.last_time):
+            self._remove_resting(o)
+            o.status = "CANCELLED"
+            self.total_cancelled_explicit += o.remaining_lots
+            self.cancelled.append({"order_id": order_id, "time": time, "lots": o.remaining_lots})
+            self.last_time = time
+            return {"order_id": order_id, "status": "CANCELLED", "lots": o.remaining_lots}
+        return super().cancel(order_id, time=time)
+
+
+class _CancelFilledOK(OB.OrderBook):
+    """Accepts a cancel of a FILLED order."""
+    def cancel(self, order_id, *, time):
+        o = self.orders.get(order_id)
+        if o is not None and o.status == "FILLED" and time >= o.time:
+            self.cancelled.append({"order_id": order_id, "time": time, "lots": 0})
+            return {"order_id": order_id, "status": "CANCELLED", "lots": 0}
+        return super().cancel(order_id, time=time)
+
+
+@pytest.mark.parametrize("cls", [_CancelBeforeExpire, _CancelFilledOK])
+def test_mutant_wrongly_accepted_non_resting_cancel_is_caught_despite_the_defect_3_skip(cls):
+    bad, cov = differential(lambda t, l: cls(tick=t, lot=l), range(5000, 5060))
+    assert bad > 0 and cov["skipped_nonresting_cancel"] > 0
 
 
 def test_mutant_market_remainder_resting_is_caught():
@@ -592,6 +626,7 @@ def test_conservation_identity_holds_on_every_stream_and_reads_the_book():
         eng, ref = OB.OrderBook(tick=tick, lot=lot), RefBook(tick, lot)
         for op, kw in events:
             if op == "cancel" and ref.would_refuse_nonresting(kw["order_id"], kw["time"]):
+                assert _run_one(copy.deepcopy(eng), op, dict(kw))[0] == "REFUSED"
                 continue                                         # DEFECT-3 territory (engine moves its clock)
             _run_one(eng, op, dict(kw))
             _run_one(ref, op, dict(kw))
