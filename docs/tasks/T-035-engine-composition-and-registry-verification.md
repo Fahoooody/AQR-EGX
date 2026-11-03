@@ -1,6 +1,6 @@
 # T-035 — Independent verification of engine composition, the workbench registry and the quant API (DR-011, DR-014)
 
-Status: REVIEW (amended after REVIEW_1; DEFECT-1..5 reproduced as strict xfails, no `src/` change; repairs to be opened by the director)
+Status: DONE (verification; two Opus reviews, final director check ACCEPT at `a7d51e5`; DEFECT-1..6 reproduced as strict xfails, no `src/` change; repairs → T-043)
 Writer: Claude Code / Sonnet 5.5 (verifier, sole writer of this worktree), since 2026-11-03 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-035   Branch: task/T-035   Base: eb2f681eecef76fa7f103166dee0abb968e857b9 (`eb2f681`, integration head)
 Resources: test-home
@@ -123,6 +123,7 @@ This file. Every other change needs a new stamp.
 | --- | --- | --- | --- |
 | `634e89c` | Opus 5.5 egx-reviewer | REVIEW_1 ACCEPT_WITH_CHANGES (F1-F10) | applied at `baf71bd` |
 | `baf71bd` | Opus 5.5 egx-reviewer | REVIEW_2 (small fixes R2-1..3) | applied at `a7d51e5`; director checks directly, no further cycle |
+| `a7d51e5` (changed lines `baf71bd..a7d51e5`) | Claude Code / Opus 5.5 (T-028 director; verifier Sonnet 5.5). Reviews saved by the director: `outputs\tasks\T-035\review\REVIEW_1.md`, `REVIEW_2.md` (the reviewer's harness refuses report files) | **ACCEPT.** DEFECT-5 xfails now also assert the verdict is neither AGREE_SIGN nor DISAGREE_SIGN; two `n_sessions: Infinity` DEFECT-3 routes added; DEFECT-6 strict xfail for a declared engine that imports but never registers (listed as unavailable with a reason; not called "not a declared engine module"); API.md note names `n_sessions` and limits the NaN remark to integers. Stamp 942 passed / 24 xfailed. Rulings (a) one evidence unit per port-connected group or repeated engine run on one panel, (b) digest over the full `egxlab.quant` import closure, (c) an exact zero has no sign — are the repair specification. | DONE as a verification; integrated by the director; repairs → T-043. |
 
 ## Log (newest first)
 - 2026-11-03 16:12 Claude Code / Sonnet 5.5: review-2 fixes at `a7d51e5`: DEFECT-5 xfails also assert the verdict is not AGREE_SIGN/DISAGREE_SIGN; DEFECT-3 gains n_sessions Infinity (quant-run, quant-preset-save) and the API.md note names n_sessions and limits the NaN remark to integer parameters; new DEFECT-6 strict xfail (declared engine that never registers is not listed unavailable and is called 'not a declared engine module'). Only the new file was re-stamped (existing files and isolation unchanged since baf71bd).
@@ -131,4 +132,4 @@ This file. Every other change needs a new stamp.
 - 2026-11-03 Claude Code / Sonnet 5.5: task file written and committed as pre-registration; exploratory probes under `outputs\tasks\T-035\` (outside the repo).
 
 ## Next action
-director check of a7d51e5
+None in this task. DEFECT-1/1b/2/3/4/5/6 are repaired in T-043; F6 (NOT_RUN reason wording) stays UNRESOLVED.
