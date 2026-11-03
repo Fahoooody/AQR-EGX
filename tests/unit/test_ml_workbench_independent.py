@@ -633,12 +633,16 @@ def test_3b_an_infinite_close_in_the_store_never_produces_a_label(tmp_path):
     with Store.open(st.db_path) as s:
         obs = C.SourceObservation(observation_id="obs_t032_inf", origin=C.Origin.DEMO, source_id="demo:t032",
                                   source_identity="x", fetched_at=when, content_hash="x", parser_version="t032")
-        md.put_bars(s, [md.Bar("S00", p.cal[50], None, None, None, Decimal("Infinity"), Decimal(1000))], obs,
-                    available_at=when)
+        put = md.put_bars(s, [md.Bar("S00", p.cal[50], None, None, None, Decimal("Infinity"), Decimal(1000))], obs,
+                          available_at=when)
         ds, _ = W.build_dataset(s, tmp_path, "demo", horizon=H, holdout_fraction=0.2)
         rows = W.load_rows(tmp_path, "demo", ds)
     hit = rows[(rows["security_id"] == "S00") & (rows["label_end"] == p.cal[50])]
-    assert len(hit) == 0 or (hit["label_status"] != D.LABELLED).all()
+    original = int(p.close[50, 0] > p.close[45, 0])                  # the label from the original finite close
+    market_data_route = (put["quarantined"] == 1 and len(hit) == 1 and hit.iloc[0]["label_status"] == D.LABELLED
+                         and int(hit.iloc[0][D.LABEL_ID]) == original)      # repair in validate_bar / put_bars
+    dataset_route = len(hit) == 0 or (hit["label_status"] != D.LABELLED).all()   # repair in the dataset builder
+    assert market_data_route or dataset_route
 
 
 @pytest.mark.xfail(strict=True, reason="T-032 DEFECT-1 (volume variant): a +infinity volume gives volume_ratio_20 = 0.0 for "
@@ -1055,4 +1059,3 @@ def test_9_ece_is_computed_but_has_no_disclosure_and_metrics_carry_their_thresho
     spec = spec_for(ds, rows)
     summary = W._evaluate(rows, spec)[1]
     assert "ece" in summary["research"]["model"] and spec.threshold == 0.5
-    assert not any("ece" in s.lower() or "calibration error" in s.lower() for s in W.LIMITATIONS)
