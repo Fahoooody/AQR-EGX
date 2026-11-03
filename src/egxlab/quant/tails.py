@@ -76,8 +76,11 @@ from egxlab.quant.panel import ResearchPanel
 from egxlab.quant.workbench import EngineResult, EngineSpec, MethodRefused, ParamSpec, register
 from egxlab.research.stats import bootstrap_ci
 
-VERSION = "tail-risk/1"
+VERSION = "tail-risk/2"
 GOF_VERSION = "evt-gof/1"
+# Relative tolerance on the tail probability (n/n_u)(1-p) when testing a VaR level against the validity bound
+# 1 - n_u/n: (1000/50)*(1-0.95) evaluates to 1.0000000000000009, which must count as ON the bound, not below it.
+BOUND_TOLERANCE = 1e-9
 CONVENTION = ("losses = -returns; xi is the tail index of the RIGHT tail of losses = the LEFT tail of returns; "
               "var and es are POSITIVE loss magnitudes as a fraction of position value (0.05 = a 5% loss)")
 MIN_EXCEEDANCES = 10            # fewer than this and neither the Hill SE nor the GPD fit means anything
@@ -170,6 +173,14 @@ SPEC = EngineSpec(
         "is detected, both p-values are withheld rather than reported as if the observations were independent.",
         "Not independent evidence of the 'montecarlo' engine's hist_1session_var/hist_1session_es: that is the empirical "
         "counterpart of this EVT estimate on the same panel, so agreement between them is one line of evidence.",
+        "This is UNCONDITIONAL extreme-value theory applied to raw losses (McNeil and Frey, 1999, p.9-10). Their "
+        "conditional method first filters the returns with an AR-GARCH model and applies EVT to the standardised "
+        "residuals; that GARCH-filtered step is NOT implemented here, so VaR and ES do not respond to current "
+        "volatility: after a calm month and after a turbulent one the same sample gives the same number. P020 finds the "
+        "unconditional form much less satisfactory for non-iid returns.",
+        "A VaR/ES level below 1 - n_u/n (the exceedance probability of the threshold) lies outside what the fitted tail "
+        "covers, so it is reported as not estimable with the bound named in that level's note, not extrapolated; a level "
+        "exactly at the bound reports the threshold itself.",
         "No investment validation and nothing reaches the ledger.",
     ),
     capability={"backend_complete": "YES", "gui_complete": "YES (quant workbench)",
@@ -191,6 +202,14 @@ def to_losses(returns) -> np.ndarray:
     return -r
 
 
+def _require_finite(x: np.ndarray, who: str) -> None:
+    """The public helpers refuse a non-finite loss instead of returning NaN/inf or silently dropping it (NaN > u is
+    False, so a NaN would otherwise vanish from the exceedances while still counting as an observation)."""
+    if not np.all(np.isfinite(x)):
+        raise MethodRefused(f"{who} needs finite losses but the series has {int(np.sum(~np.isfinite(x)))} non-finite "
+                            "value(s) (NaN or inf); drop or mask them before estimating a tail")
+
+
 # ----------------------------------------------------------------------------------------------- Hill estimator
 def hill_estimate(losses, k: int) -> tuple[float, float]:
     """Hill tail index and its IID asymptotic standard error from the ``k`` largest losses.
@@ -198,7 +217,9 @@ def hill_estimate(losses, k: int) -> tuple[float, float]:
     ``xi = (1/k) * sum_{i=1..k} log(L_(i) / L_(k+1))``, ``se = xi / sqrt(k)``. The standard error assumes independent
     observations; on dependent returns it under-covers and the caller must report a block-bootstrap interval too.
     """
-    s = np.sort(np.asarray(losses, dtype=float).ravel())[::-1]
+    arr = np.asarray(losses, dtype=float).ravel()
+    _require_finite(arr, "hill_estimate")
+    s = np.sort(arr)[::-1]
     if not isinstance(k, (int, np.integer)) or isinstance(k, bool):
         raise ValueError(f"k must be an int or np.integer, got {k!r}")
     if k < 2:
@@ -283,6 +304,7 @@ def exceedance_dependence(losses, threshold: float, *, alpha: float = DEPENDENCE
     extremes arriving together, not the persistence parameter the name suggests.
     """
     x = np.asarray(losses, dtype=float).ravel()
+    _require_finite(x, "exceedance_dependence")
     ind = (x > threshold).astype(float)
     n, nu = len(x), int(ind.sum())
     rec: dict[str, Any] = {"n": n, "n_exceedances": nu, "max_lag": int(max_lag), "screen_alpha": float(alpha),
@@ -393,6 +415,7 @@ def gpd_fit(losses, threshold: float, *, selection: dict[str, Any] | None = None
     fixed-threshold one, and ``ks_pvalue_kind`` says which. Both are withheld if the exceedances are serially dependent.
     """
     x = np.asarray(losses, dtype=float).ravel()
+    _require_finite(x, "gpd_fit")
     ex = x[x > threshold] - threshold
     if len(ex) < MIN_EXCEEDANCES:
         raise MethodRefused(f"only {len(ex)} losses exceed the threshold {threshold:.6g}: at least {MIN_EXCEEDANCES} are "
@@ -476,6 +499,13 @@ def var_gpd(xi: float, beta: float, threshold: float, n: int, n_exceedances: int
     tail_prob = (n / n_exceedances) * (1.0 - level)
     if tail_prob <= 0:
         raise MethodRefused(f"level {level} is beyond the fitted tail (tail probability {tail_prob:.3g})")
+    if tail_prob > 1.0 + BOUND_TOLERANCE:
+        raise MethodRefused(f"level {level:g} is below the validity bound 1 - n_u/n = {1.0 - n_exceedances / n:.4g}: the "
+                            "fitted tail only covers levels beyond the threshold's exceedance probability, so VaR and ES "
+                            "are not estimable there. Choose a level at or above the bound, or lower the threshold "
+                            "(threshold_quantile / k_tail)")
+    if tail_prob > 1.0:                      # on the bound within float error: P020 eq. (10) reduces to u (S4b convention)
+        return float(threshold)
     if abs(xi) < 1e-12:
         return float(threshold - beta * math.log(tail_prob))
     return float(threshold + (beta / xi) * (tail_prob ** (-xi) - 1.0))
@@ -568,6 +598,7 @@ def hill_path(losses, ks: list[int], *, block_len: float, n_boot: int, level: fl
     its IID standard error and the block-bootstrap interval. A row whose bootstrap is degenerate keeps its IID columns
     and leaves the interval empty, with the reason in ``note``."""
     x = np.asarray(losses, dtype=float).ravel()
+    _require_finite(x, "hill_path")
     s = np.sort(x)[::-1]
     rows = []
     for k in ks:
@@ -657,6 +688,13 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: CostAss
     table = var_es_table(fit["xi_gpd"], fit["beta_gpd"], u, n, fit["n_exceedances"], list(p["var_levels"]))
     path = hill_path(losses, k_grid(n, p["k_grid_points"]), block_len=p["block_len"], n_boot=p["n_boot"],
                      level=p["ci_level"], seed=seed)
+    if table["var"].isna().all():
+        # Whole-run refusal (director rule, T-030): valid levels are kept, but when NO requested level lies on or beyond
+        # the validity bound there is nothing to report and the reason must not hide in an artifact note.
+        raise MethodRefused(f"no requested VaR/ES level is estimable: the levels {[float(v) for v in p['var_levels']]} all "
+                            f"lie below the validity bound 1 - n_u/n = {1.0 - fit['n_exceedances'] / n:.4g} (n_u="
+                            f"{fit['n_exceedances']}, n={n}). Request a level at or above the bound, or lower "
+                            "threshold_quantile / raise k_tail")
 
     def at(level: float, col: str) -> float | None:
         row = table[np.isclose(table["level"], level)]
@@ -666,7 +704,10 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: CostAss
         return None if v is None or (isinstance(v, float) and not math.isfinite(v)) else float(v)
 
     xi_ge_1 = bool(fit["xi_gpd"] >= 1.0)
-    es_note = next((n_ for n_ in table["note"] if n_), "")
+    # Only a real ES refusal (a level whose VaR exists but whose ES does not, e.g. xi >= 1) belongs under the ES label; a
+    # level refused for lying below the validity bound keeps its reason in its own note.
+    es_note = next((str(r["note"]) for _, r in table.iterrows()
+                    if r["note"] and pd.notna(r["var"]) and pd.isna(r["es"])), "")
     z = float(sps.norm.ppf(0.5 + 0.5 * p["ci_level"]))          # the normal quantile of the stated level
     iid_vs_boot = (f"the IID interval [{xi_hill - z * se_iid:.4f}, {xi_hill + z * se_iid:.4f}] assumes independent "
                    "observations and under-covers on dependent returns; the block-bootstrap interval "
