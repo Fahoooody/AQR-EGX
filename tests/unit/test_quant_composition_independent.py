@@ -48,6 +48,8 @@ Claim -> test map (frozen specification: ``docs/tasks/T-035-engine-composition-a
  7 docs/API.md: test_every_api_route_is_documented_as_read_or_write, test_write_action_names_match_the_session_list
  8 the quant routes: test_the_quant_routes_preset_study_and_reads
 
+Review amendments (REVIEW_1, director rulings a-c): the DEFECT-1/1b/2 xfails assert the one-evidence-unit conclusion; DEFECT-5 (zero has no sign); DEFECT-3 covers every OverflowError route; a registry with a deleted engine is a planted mutation. The id oracles (experiment, preset, study) rebuild the stated formulae but reuse the engine's own content_hash/canonical_json (disclosed); the source-digest oracle is fully independent. About 82% of the passes are ParamSpec parametrisations.
+
 Declared limits: ML model mathematics and leakage are T-032; each engine's mathematics is its own verification task;
 statistical calibration, real-data and investment-validation claims are NOT ESTABLISHED here.
 """
@@ -169,16 +171,43 @@ def _check_partition(preset, study):
         assert m["status"] in ("REFUSED", "FAILED", "NOT_RUN") and m["reason"], m
 
 
+MANY = re.compile(r"(from|across) ([2-9]|\d{2,}) (families|methods|independent)")
+
+
+def _units(study):
+    """The conclusion text(s) of the joint report."""
+    return " ".join(study.joint["supported_conclusions"])
+
+
 def _client(tmp_path, mode="demo"):
     st = load_settings(None, home=tmp_path, mode=mode)
     return TestClient(create_app(st, port=PORT, token="tok-t35"), base_url=ORIGIN), st
 
 
 # ======================================================================================== 1 registry
+def _catalogue_gaps():
+    """Declared engines that are neither registered nor reported as unavailable (a silently shorter catalogue)."""
+    reported = {u["engine"] for u in W.unavailable_engines()}
+    return sorted(n for n in W.ENGINE_MODULES if n not in W.ENGINES and n not in reported)
+
+
+def test_a_registry_with_a_deleted_engine_is_caught(monkeypatch, tmp_path):
+    """Planted mutation: drop one engine from the registry; the catalogue check must name it, run_experiment must
+    refuse it, and the API listing must lack it (so the check is not vacuous)."""
+    W.load_engines()
+    assert _catalogue_gaps() == []
+    monkeypatch.setattr(W, "ENGINES", {k: v for k, v in W.ENGINES.items() if k != "frontier"})
+    assert _catalogue_gaps() == ["frontier"]
+    with pytest.raises(ValueError, match="unknown engine 'frontier'"):
+        W.run_experiment(QuantHome(tmp_path / "q"), "frontier", panel_spec=REAL_PANEL, params={}, costs=COSTS)
+    c, _ = _client(tmp_path / "h")
+    assert "frontier" not in {e["name"] for e in c.get("/api/v1/quant/engines").json()["data"]["engines"]}
+
+
 def test_the_declared_catalogue_is_the_t028_scope_and_loads_cleanly():
     assert set(W.ENGINE_MODULES) == DECLARED and len(W.ENGINE_MODULES) == 18
     W.load_engines()
-    assert W.ENGINE_LOAD_ERRORS == {} and W.unavailable_engines() == []
+    assert W.ENGINE_LOAD_ERRORS == {} and W.unavailable_engines() == [] and _catalogue_gaps() == []
     for n in T028_SCOPE:
         assert n in W.ENGINES and W.ENGINES[n][0].name == n, n
     for n in REAL:
@@ -465,6 +494,57 @@ def test_defect3_json_infinity_for_an_int_parameter_is_a_refusal_not_a_500(tmp_p
     assert r.json()["data"]["message"].startswith("Refused (nothing recorded)")
 
 
+HUGE = "1" + "0" * 400                                   # a JSON integer literal beyond float range
+
+
+@pytest.mark.xfail(strict=True, reason="T-035 DEFECT-3: an integer literal beyond float range (10**400) raises OverflowError "
+                                       "in ParamSpec.check for int, float and list_float parameters, not a ValueError "
+                                       "naming the parameter")
+@pytest.mark.parametrize("engine,pname,value", [("momentum", "lookback", 10 ** 400), ("momentum", "cash_buffer", 10 ** 400),
+                                                ("momentum", "grid_top_k", [10 ** 400])])
+def test_defect3_huge_integers_are_a_valueerror_naming_the_parameter(engine, pname, value):
+    p = next(x for x in SPECS[engine].params if x.name == pname)
+    with pytest.raises(ValueError, match=pname):
+        p.check(value)
+
+
+def _post_text(c, url, body):
+    return c.post(f"/api/v1/actions/{url}", headers={**HDR, "content-type": "application/json"}, content=body)
+
+
+_RUN = '{{"engine":"momentum","panel":{panel},"params":{params},"seed":1,"confirm":"RESEARCH_ONLY"}}'
+_PANEL = '{"kind":"synthetic","seed":5,"n_assets":4,"n_sessions":150}'
+_PANEL_INF = '{"kind":"synthetic","seed":5,"n_assets":Infinity,"n_sessions":150}'
+_PARAMS = '{"mode":"signal_study","horizon":5,"lookback":20}'
+_PRESET = ('{{"name":"d3","panel":{panel},"members":[{{"engine":"momentum","params":{params}}}],'
+           '"confirm":"RESEARCH_ONLY"}}')
+DEFECT3_ROUTES = [
+    ("quant-run", _RUN.format(panel=_PANEL, params='{"lookback":' + HUGE + "}"), "lookback"),
+    ("quant-run", _RUN.format(panel=_PANEL, params='{"cash_buffer":' + HUGE + "}"), "cash_buffer"),
+    ("quant-run", _RUN.format(panel=_PANEL, params='{"grid_top_k":[' + HUGE + "]}"), "grid_top_k"),
+    ("quant-run", _RUN.format(panel=_PANEL_INF, params=_PARAMS), "n_assets"),
+    ("quant-run", _RUN.format(panel=_PANEL, params='{"lookback":NaN}'), "lookback"),
+    ("quant-preset-save", _PRESET.format(panel=_PANEL, params='{"lookback":' + HUGE + "}"), "lookback"),
+    ("quant-preset-save", _PRESET.format(panel=_PANEL, params='{"lookback":Infinity}'), "lookback"),
+    ("quant-preset-save", _PRESET.format(panel=_PANEL_INF, params=_PARAMS), "n_assets"),
+]
+
+
+@pytest.mark.xfail(strict=True, reason="T-035 DEFECT-3: every OverflowError route (huge integer literal on int/float/list_float "
+                                       "parameters, panel n_assets Infinity, NaN, and quant-preset-save with any of them) "
+                                       "must be a refusal naming the parameter (4xx or ok:false), never an HTTP 500 or an "
+                                       "unnamed message")
+@pytest.mark.parametrize("url,body,pname", DEFECT3_ROUTES,
+                         ids=[f"{u}-{n}-{i}" for i, (u, _, n) in enumerate(DEFECT3_ROUTES)])
+def test_defect3_every_overflow_route_is_a_named_refusal_not_a_500(tmp_path, url, body, pname):
+    c, st = _client(tmp_path)
+    r = _post_text(c, url, body)
+    assert r.status_code < 500, r.text
+    assert pname in r.text, r.text
+    if r.status_code == 200:
+        assert r.json()["data"]["ok"] is False
+
+
 # ==================================================================================== 3 presentation
 @pytest.mark.parametrize("name", REAL)
 def test_every_result_is_labelled_versioned_limited_and_not_investment_validated(runs, name):
@@ -681,6 +761,14 @@ def _quant_closure(name):
                 todo += [f"quant/{a.name}.py" for a in n.names]
             elif isinstance(n, ast.ImportFrom) and n.module and n.module.startswith("egxlab.quant."):
                 todo.append("quant/" + n.module.split(".")[2] + ".py")
+            elif isinstance(n, ast.Import):
+                todo += ["quant/" + a.name.split(".")[2] + ".py" for a in n.names
+                         if a.name.startswith("egxlab.quant.") and a.name.count(".") >= 2]
+            elif isinstance(n, ast.ImportFrom) and n.level and rel.startswith("quant/"):
+                if n.module is None:
+                    todo += [f"quant/{a.name}.py" for a in n.names]
+                else:
+                    todo.append("quant/" + n.module.split(".")[0] + ".py")
     return seen
 
 
@@ -902,7 +990,7 @@ def test_sign_verdicts_match_a_hand_table(reg, home, values, want):
     if want == "DISAGREE_SIGN":
         assert "No supported conclusion about oos_sharpe_ann" in text and "disagree in sign" in text
     elif want == "AGREE_SIGN":
-        assert f"across {len(values)} methods from {len(values)} families" in text
+        assert re.search(rf"(from|across) {len(values)} ", text), text            # the count, not one fixed wording
     else:
         assert "is zero for every method" in text
     _check_partition(preset, study)
@@ -936,7 +1024,7 @@ def test_independent_members_count_as_independent_families(reg, home):
         _const(reg, f"zz_i{i}", f"fam{i}", 0.1 * (i + 1))
     _, study = _study(home, [{"engine": f"zz_i{i}"} for i in range(3)])
     assert study.joint["correlated_evidence"] == []
-    assert "across 3 methods from 3 families" in " ".join(study.joint["supported_conclusions"])
+    assert re.search(r"(from|across) 3 ", " ".join(study.joint["supported_conclusions"]))
 
 
 def _dep_engines(reg):
@@ -947,9 +1035,7 @@ def _dep_engines(reg):
 def test_dependent_members_are_recorded_as_correlated(reg, home):
     _dep_engines(reg)
     _, study = _study(home, [{"engine": "zz_p"}, {"engine": "zz_c"}])
-    pairs = [(set(c["engines"]), c["reason"]) for c in study.joint["correlated_evidence"]]
-    assert ({"zz_p", "zz_c"}, "zz_c consumes zz_p's frame output: the two results share their inputs and cannot be "
-                              "counted as separate evidence") in pairs
+    assert any({"zz_p", "zz_c"} <= set(c["engines"]) and c["reason"] for c in study.joint["correlated_evidence"])
     assert all(d["satisfied"] for d in study.joint["output_dependencies"])
 
 
@@ -961,8 +1047,8 @@ def test_defect1_a_derived_result_is_not_counted_as_a_second_family(reg, home):
     _dep_engines(reg)
     _, study = _study(home, [{"engine": "zz_p"}, {"engine": "zz_c"}])
     assert study.joint["comparisons"][0]["verdict"] == "AGREE_SIGN"
-    text = " ".join(study.joint["supported_conclusions"])
-    assert "from 2 families" not in text and "consistent evidence" not in text
+    text = _units(study)
+    assert "one line of evidence" in text and not MANY.search(text), text      # director ruling (a): one evidence unit
 
 
 @pytest.mark.xfail(strict=True, reason="T-035 DEFECT-1b: in a chain A -> B -> C the report flags (A,B) and (B,C) but not (A,C), "
@@ -979,9 +1065,10 @@ def test_defect1_a_transitive_dependence_is_recorded_and_not_counted(reg, home):
     reg(_spec("zz_l", family="fl", requires=("frame2",), comparable=("oos_sharpe_ann",)), last)
     _, study = _study(home, [{"engine": "zz_p"}, {"engine": "zz_m"}, {"engine": "zz_l"}])
     flagged = [set(c["engines"]) for c in study.joint["correlated_evidence"]]
-    assert {"zz_p", "zz_m"} in flagged and {"zz_m", "zz_l"} in flagged        # the two direct links are recorded
-    assert {"zz_p", "zz_l"} in flagged
-    assert "from 3 families" not in " ".join(study.joint["supported_conclusions"])
+    for pair in ({"zz_p", "zz_m"}, {"zz_m", "zz_l"}, {"zz_p", "zz_l"}):         # grouped or pairwise reporting both pass
+        assert any(pair <= f for f in flagged), pair
+    text = _units(study)
+    assert "one line of evidence" in text and not MANY.search(text), text
 
 
 @pytest.mark.xfail(strict=True, reason="T-035 DEFECT-2: the same engine run twice on one panel (two members differing only in "
@@ -995,7 +1082,20 @@ def test_defect2_two_runs_of_one_engine_are_not_independent_methods(reg, home):
     ids = [m["experiment_id"] for m in study.members]
     assert len(set(ids)) == 3 and len({m["panel_digest"] for m in study.members}) == 1     # distinct runs, one panel
     assert any("zz_x" in c["engines"] for c in study.joint["correlated_evidence"])
-    assert "across 3 methods" not in " ".join(study.joint["supported_conclusions"])
+    text = _units(study)                                  # ruling (a): the two zz_x runs are ONE unit, so 2 units agree
+    assert re.search(r"(from|across) 2 ", text) and not re.search(r"(from|across) ([3-9]|\d{2,}) ", text), text
+
+
+@pytest.mark.xfail(strict=True, reason="T-035 DEFECT-5 (director ruling c): an exact zero has no sign, but (0, +0.4) is "
+                                       "reported AGREE_SIGN 'across 2 methods from 2 families ... consistent evidence' "
+                                       "and (0, 0, +0.4) as 3 methods from 3 families")
+@pytest.mark.parametrize("values", [(0.0, 0.4), (0.0, 0.0, 0.4)])
+def test_defect5_a_zero_is_not_a_sign_and_is_not_counted_as_agreement(reg, home, values):
+    for i, v in enumerate(values):
+        _const(reg, f"zz_z{i}", f"famz{i}", v)
+    _, study = _study(home, [{"engine": f"zz_z{i}"} for i in range(len(values))])
+    text = _units(study)
+    assert "consistent evidence" not in text and not MANY.search(text), text
 
 
 def test_a_real_study_agrees_with_the_sign_of_its_members_own_numbers(tmp_path):
@@ -1007,12 +1107,18 @@ def test_a_real_study_agrees_with_the_sign_of_its_members_own_numbers(tmp_path):
     for c in study.joint["comparisons"]:
         stored = [qh.get(v["experiment_id"]).summary[c["metric"]] for v in c["values"]]       # numbers from the registry
         assert [v["value"] for v in c["values"]] == pytest.approx(stored)
-        if c["directional"]:
-            want = ("DISAGREE_SIGN" if min(stored) < 0 < max(stored) else
-                    "NO_SIGNAL" if not any(stored) else "AGREE_SIGN")
+        signs = np.sign(stored)                  # my own sign function; the zero rule is not taken from the engine
+        pos, neg = int((signs > 0).sum()), int((signs < 0).sum())
+        if not c["directional"]:
+            assert c["verdict"] == "VALUES_ONLY", (c["metric"], stored)
+        elif pos and neg:
+            assert c["verdict"] == "DISAGREE_SIGN", (c["metric"], stored)
+        elif not pos and not neg:
+            assert c["verdict"] == "NO_SIGNAL", (c["metric"], stored)
+        elif 0 in stored:
+            pass                                 # mixed zero: governed by ruling (c), asserted only in the defect5 xfail
         else:
-            want = "VALUES_ONLY"
-        assert c["verdict"] == want, (c["metric"], stored)
+            assert c["verdict"] == "AGREE_SIGN", (c["metric"], stored)
     assert {m["engine"] for m in study.joint["methods_run"]} == {"pairs", "frontier"}
     _check_partition(preset, study)
 

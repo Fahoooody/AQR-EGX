@@ -97,6 +97,7 @@ Accepted only when all of these hold, otherwise refused before anything runs:
 
 The quant actions (`quant-run`, `quant-preset-save`, `quant-study-run`) write to the separate quant register through its own
 writer lock, never to the ledger or a report home, and need `confirm: "RESEARCH_ONLY"` in the body (any other value is a 422).
+Known defect (T-035 DEFECT-3, not yet repaired): a non-finite or oversized number in a quant request (JSON `Infinity`, an integer literal beyond float range, in `params` or in the panel's `n_assets`) currently crashes with HTTP 500 `internal` on `quant-run` and `quant-preset-save` instead of an `ok: false` refusal that names the parameter; `NaN` is refused but without naming it. Nothing is recorded in either case.
 The other actions each reuse the existing controlled writer (`egxlab.ui.actions`): it opens the writer lock only for the action, is
 idempotent per `submission_id` (a retry answers "Already recorded"; the same id with different values is refused and
 nothing is recorded), and returns `{ok, message, effect}`. If the daily job holds the lock, nothing is recorded and the
