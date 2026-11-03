@@ -66,19 +66,21 @@ SPEC = EngineSpec(
         "Historical scenarios resample the panel's own usable sessions (survivorship and the sample's regime included); "
         "parametric scenarios are i.i.d. assumptions. Neither is risk-neutral derivative pricing.",
         "Rebalancing costs are the modeled fee per traded asset plus ASSUMED spread/slippage; no market impact.",
-        "Historical scenarios start each block at a uniformly chosen usable row and truncate it at the end of its gap-free "
-        "run, so row inclusion is non-uniform near gaps: when runs are shorter than the block length, rows just after a "
-        "gap (a run's start) are drawn less often and rows just before a gap (a run end) more often; the sampling scheme "
-        "is unchanged and the effect grows with the number of short runs.",
+        "Row inclusion in historical scenarios is non-uniform near gaps: the first rows after each gap (a run's start) are "
+        "drawn less often, the first at about 1/block_len of the rate of rows deep inside the run, recovering over about "
+        "block_len rows; all later rows, including a run end, share one higher rate. Blocks are truncated at the run end "
+        "and the sampling scheme is unchanged. The share of the sample affected grows with block_len times the number "
+        "of runs.",
         "parametric_t: the exponential of a Student-t log return has no finite mean for any degrees of freedom, so the "
         "mean terminal return and the mean wealth band are not an expectation and are not reported (null); the median, "
         "percentiles, drawdowns, breach frequencies and VaR/ES are still reported.",
-        "Stress conventions: the historical worst window is the daily-rebalanced return of the target weights over the "
-        "asset sleeve, ignoring cash and rebalancing costs; the parametric stress sums weighted log returns over the "
-        "horizon, ignoring drift and cash, and takes a normal 2.326-sigma fall.",
+        "Stress conventions: the historical worst window is the daily-rebalanced return of the whole portfolio at its "
+        "target weights, with cash earning nothing and no rebalancing costs; the parametric stress sums weighted log "
+        "returns over the horizon, ignoring drift and cash (and the cash rate), and takes a normal 2.326-sigma fall.",
         "VaR/ES are empirical: VaR is the linearly interpolated (1 - level) quantile of the returns, and ES is the mean "
-        "of all returns at or below it; an observation tied with the quantile is included (compared with a relative "
-        "tolerance of 1e-12 so that floating-point rounding of 1 - level cannot drop it).",
+        "of all returns at or below it; an observation tied with the quantile is included (the quantile position "
+        "(n-1)(1-level) is snapped to an integer within 1e-9 so that floating-point rounding of 1 - level cannot drop "
+        "it). Non-finite returns are refused.",
     ),
     capability={"backend_complete": "YES", "gui_complete": "YES (quant workbench)", "synthetic_verified": "YES",
                 "restricted_historical_tested": "AVAILABLE only on SUITABLE_LIMITED staged panels (none in the v11 "
@@ -196,13 +198,20 @@ def max_drawdowns(W: np.ndarray) -> np.ndarray:
 def var_es(x: np.ndarray, level: float) -> tuple[float, float]:
     """Loss-positive VaR and ES of returns ``x`` at ``level`` (empirical; ES = mean loss at or beyond VaR)."""
     x = np.asarray(x, dtype=float)
+    if not np.all(np.isfinite(x)):
+        # Refused rather than excluded: callers feed complete historical rows or simulated terminals, so a non-finite
+        # value means an overflow or bad input, and silently dropping it would understate the tail.
+        raise ValueError("VaR/ES input contains a non-finite value (NaN or inf)")
     q = float(np.quantile(x, 1 - level))
     # Convention: the tail is every observation at or below the interpolated quantile, ties included. 1 - level is not
     # exact in floating point (1 - 0.8 = 0.19999999999999996), so the interpolated q can land ~1e-17 below an
-    # observation that sits exactly on the quantile and a bare ``x <= q`` would drop it. A relative tolerance of 1e-12
-    # of the data scale restores the tie (T-031 DEFECT-1).
-    tol = 1e-12 * max(float(np.max(np.abs(x))), 1e-300)
-    tail = x[x <= q + tol]
+    # observation that sits exactly on the quantile and a bare ``x <= q`` would drop it. The tail is therefore counted
+    # in index space (scale-free, outliers cannot widen it): quantile position pos = (n-1)(1-level), snapped to an
+    # integer when within 1e-9 of one; the tail is the floor(pos)+1 smallest observations (T-031 DEFECT-1).
+    pos = (len(x) - 1) * (1 - level)
+    if abs(pos - round(pos)) < 1e-9:
+        pos = float(round(pos))
+    tail = np.sort(x)[:int(math.floor(pos)) + 1]
     return -q, (-float(tail.mean()) if len(tail) else -q)
 
 

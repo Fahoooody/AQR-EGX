@@ -127,6 +127,17 @@ def test_var_es_does_not_pull_in_an_observation_clearly_above_the_quantile():
     assert e < 0.0801
 
 
+def test_var_es_tail_is_scale_free_and_refuses_non_finite_input():
+    x = np.array([-.10, -.08, -.06, -.06 + 2e-9, -.02, 0, .02, .04, .06, .08, 1e4])   # level 0.8: pos 2 -> tail 3 smallest
+    v, e = MC.var_es(x, 0.8)
+    assert v == pytest.approx(0.06) and e == pytest.approx(0.08)                        # the 1e4 outlier must not widen it
+    y = np.arange(1001.0) / 1000.0 - 0.5
+    assert MC.var_es(y, 0.9)[1] == pytest.approx(-y[:101].mean(), rel=1e-12)
+    for bad in (np.inf, -np.inf, np.nan):
+        with pytest.raises(ValueError, match="non-finite"):
+            MC.var_es(np.array([-.1, 0.0, bad]), 0.9)
+
+
 def test_parametric_t_does_not_report_a_mean_but_keeps_median_and_quantiles():
     panel = synthetic_panel(seed=5, n_assets=2, n_sessions=300)
     r = MC.run(panel, _p(method="parametric_t", t_df=3.0, horizon=20, n_paths=300), 1, CostAssumptions())
