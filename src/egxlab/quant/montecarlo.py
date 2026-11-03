@@ -207,11 +207,14 @@ def var_es(x: np.ndarray, level: float) -> tuple[float, float]:
     # exact in floating point (1 - 0.8 = 0.19999999999999996), so the interpolated q can land ~1e-17 below an
     # observation that sits exactly on the quantile and a bare ``x <= q`` would drop it. The tail is therefore counted
     # in index space (scale-free, outliers cannot widen it): quantile position pos = (n-1)(1-level), snapped to an
-    # integer when within 1e-9 of one; the tail is the floor(pos)+1 smallest observations (T-031 DEFECT-1).
+    # integer when within 1e-9 of one; with k = floor(pos) the cut is the order statistic x_(k), and the tail is every
+    # observation <= x_(k), so all ties with it are included. Without floating-point trouble this equals ``x <= q``:
+    # linear interpolation puts q in [x_(k), x_(k+1)], and q equals x_(k+1) only when pos is an integer (then k = pos
+    # and q = x_(k)) or when x_(k+1) = x_(k) (T-031 DEFECT-1).
     pos = (len(x) - 1) * (1 - level)
     if abs(pos - round(pos)) < 1e-9:
         pos = float(round(pos))
-    tail = np.sort(x)[:int(math.floor(pos)) + 1]
+    tail = x[x <= np.sort(x)[int(math.floor(pos))]]
     return -q, (-float(tail.mean()) if len(tail) else -q)
 
 

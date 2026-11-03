@@ -138,6 +138,14 @@ def test_var_es_tail_is_scale_free_and_refuses_non_finite_input():
             MC.var_es(np.array([-.1, 0.0, bad]), 0.9)
 
 
+def test_var_es_tail_includes_every_tie_with_the_order_statistic():
+    v, e = MC.var_es(np.array([-5.0, 0.0, 0.0, 0.0]), 0.5)       # pos 1.5, q = 0: tail is all four, ES = 5/4
+    assert v == pytest.approx(0.0, abs=1e-12) and e == pytest.approx(1.25)
+    x = np.array([-4.0, -2.0, -2.0, -2.0, 1.0, 3.0, 5.0, 7.0, 9.0, 11.0])   # level 0.6: pos 3.6, x_(3) = -2
+    v, e = MC.var_es(x, 0.6)                                      # q = -2 + 0.6 * 3 = -0.2; tail {-4,-2,-2,-2}: ES 10/4
+    assert v == pytest.approx(0.2) and e == pytest.approx(2.5)
+
+
 def test_parametric_t_does_not_report_a_mean_but_keeps_median_and_quantiles():
     panel = synthetic_panel(seed=5, n_assets=2, n_sessions=300)
     r = MC.run(panel, _p(method="parametric_t", t_df=3.0, horizon=20, n_paths=300), 1, CostAssumptions())
