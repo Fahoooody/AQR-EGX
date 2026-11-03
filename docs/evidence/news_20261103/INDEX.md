@@ -139,7 +139,10 @@ reviewer can compare them against `out/scorecard.csv` rather than against prose.
 
 This file is append-only, so a corrected line keeps its superseded wording here rather than rewriting history.
 All five were found by re-running the recomputation script and by an independent review against the artifacts,
-not by re-reading the prose. Nothing was deleted: each correction narrows or fixes a count.
+not by re-reading the prose. Four of the five narrow or fix a count; the fifth changes what a claim rests on.
+Item 3 as first written failed to quote the whole of the sentence it replaced, and a third independent review
+caught that: the missing clause is restored below. So this list has been corrected as well as appended to, and
+saying "nothing was deleted" about the corrections themselves would have been wrong.
 
 1. **Section 1, route count.** Was: *"Five of these routes are registered as named gaps in
    `src/egxlab/ingest/sources.py` (`egx.beta_disclosures`, `egx.xbrl`, `cibeg.ir`, `mubasher.api`,
@@ -150,8 +153,16 @@ not by re-reading the prose. Nothing was deleted: each correction narrows or fix
 2. **Section 2, folder composition.** Was: *"20 supporting HTML/JSON route captures"*. Now: *"15 `.html`, 3
    `.json`, 2 `.txt`"* — the two `.txt` captures were folded into neither extension named, so the stated
    composition did not add up to the stated 20.
-3. **Section 3, builder re-read renders.** Was: *"cites ~12 zoom-16/24 re-read renders"*. Now: **15** (14 at zoom
-   16/24 plus one zoom-12), counted from the builder source, and still none of them in the delivered JSON.
+3. **Section 3, builder re-read renders.** Was: *"cites ~12 zoom-16/24 re-read renders that appear nowhere in the
+   delivered JSON and states that a re-read corrected two agent misreads in the doc-013 equity block"*. Now:
+   **15** (14 at zoom 16/24 plus one zoom-12), counted from the builder source, and still none of them in the
+   delivered JSON. The second half of the superseded sentence was kept out of the first version of this
+   correction; it is accurate and belongs here — `scripts/build_reference.py:580-589` records that the doc-013
+   equity leaves were first read at zoom 5/10, did not foot (residual 1,000,500 for 2024 and 500 for 2023), were
+   parked as unresolved rather than forced, and that the zoom-16/24 re-read corrected **two** reads (legal
+   reserve 2024 = 3,733,490, where U+0663 was read as U+0662; general reserve = 426,558 in both columns, where
+   two U+0665 loops were read as one U+0660 dot). Those corrections are what make the printed equity totals foot
+   in both columns.
 4. **Section 3, what re-running the builder would change.** Was: *"Re-running the builder would change at least
    two excluded blocks."* That is wrong in kind: the builder's `EXCLUDED` list and the JSON's
    `excluded_readings` are both 4 blocks over docs 013, 013, 011 and 024, so the exclusions would not move. What
