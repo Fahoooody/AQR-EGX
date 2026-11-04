@@ -83,6 +83,14 @@ def test_E1_nu_rule_matches_the_exact_integer_rule_including_the_rounding_cases(
     assert oracle_nu(3) == 0
 
 
+def test_E1_the_nu_guard_matters_at_n_1000_and_n_3375():
+    """0.4 n^(2/3) is 39.99999999999999 at n = 1000 and 89.99999999999999 at n = 3375 in floating point; without the
+    1e-9 guard in ewc_mean this test fails (nu would be 39 and 89). n = 125 is exact and does not exercise the guard."""
+    assert oracle_nu(1000) == 40 and oracle_nu(3375) == 90
+    for n, nu in ((1000, 40), (3375, 90)):
+        assert F.ewc_mean(pd.Series(np.random.default_rng(n).normal(size=n)))["df"] == nu
+
+
 def test_E1_too_few_points_gives_no_t_and_says_so():
     for n in (2, 3):
         r = F.ewc_mean(pd.Series(np.random.default_rng(n).normal(size=n)))
@@ -186,8 +194,11 @@ def test_E5_fresh_seed_ewc_rejection_within_nominal_plus_three_mc_se(factor):
 
 @pytest.mark.timeout(1800)
 def test_E6_informational_other_designs_and_power_no_pass_fail_beyond_sanity():
-    """Informational (rates printed). Sanity bound only: 0 < rate < 0.5 for the null designs; for the planted-effect
-    power design, 0 < rate <= 1."""
+    """Informational and data-dependent (rates printed); not evidence of equal power. The power design is the
+    implementer's: a first drift sd of 0.0007 was near null and was replaced by 0.002 after seeing that, and 40
+    replications (MC se about 0.08) cannot tell EWC from Newey-West power; the review's 200 fresh replications gave EWC
+    0.490 against Newey-West 0.665 (raw). Sanity bound only: 0 < rate < 0.5 for the null designs; for the
+    planted-effect power design, 0 < rate <= 1."""
     a = _rates(["reversal"], 400, 30, 910_000)["reversal"]
     b = _rates(["momentum"], 160, 40, 910_000)["momentum"]
     print(f"\nE6 reversal T=400 reps={a[2]}: EWC {a[0]:.4f}, Newey-West {a[1]:.4f}")

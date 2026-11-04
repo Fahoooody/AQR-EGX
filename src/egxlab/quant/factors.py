@@ -27,12 +27,20 @@ of IC points only, not on the horizon, and the EWC test is applied whether or no
 zero mean IC and are **not** probabilities of profit. The factor x horizon family is declared: every combination
 evaluated appears in ``ic_summary`` (a combination with too few points is kept with that fact, not dropped), and
 Holm-adjusted p-values over the whole family are reported on the training window. Calibration (T-044 simulations,
-tests/unit/test_quant_factors_ewc.py): 4.86 % / 5.40 % rejection of a true zero mean at the 5 % level for iid ICs with
-n = 20 / 64, 5.00 % on the J9 persistent-factor design (momentum, h = 20, rebalance = 5, T = 400) and 5.90 % / 5.20 %
-(momentum / low_volatility) in 1,000 fresh replications, established only for these designs. The previous Newey–West
-t(n-1) test (``hac_mean``, retained but no longer used for the reported p-values) was **liberal** (14.58 % on the J9
-design against the declared 12.8 % bound; iid 31.25 %) and **anti-conservative**; that defect (T-010 F-2) is repaired
-for the reported inference by the EWC test.
+tests/unit/test_quant_factors_ewc.py and the review probes of stamps 002c43, 99f360, bcc990): the EWC test is **reduced
+to nominal at the measured designs with L = ceil(h / rebalance) - 1 <= 3 and reduced but not removed at longer
+overlap**. At the 5 % level a true zero mean IC is rejected 4.86 % / 5.40 % for iid Gaussian ICs with n = 20 / 64
+(20,000 replications each; not a panel design) and, on pure-noise momentum panels with T = 400, 5.00 % on the J9
+design (h = 20, rebalance = 5; 240 replications; the former Newey–West t: 14.58 %) and 5.90 % / 5.20 % (momentum /
+low_volatility, 1,000 fresh replications). On the J9 design the training window alone (n = 40, nu = 4, which is what the
+Holm family uses) rejects 6.5 % (600 replications). At long overlap it rejects 8.0 % (h = 60, rebalance = 5), 7.0 % (h =
+120, rebalance = 5) and 8.0 % (h = 20, rebalance = 1), against 20.0 / 28.6 / 12.0 % for the former Newey–West t (300 to
+500 replications): read those p-values, and the Holm p-values built on them, as somewhat **anti-conservative**. Power
+is lower than the former test's (planted-drift panel, seeds 0-29: training Holm p < 1e-3 on 53 % of seeds under EWC,
+100 % under Newey–West). The former Newey–West t(n-1) test (``hac_mean``, retained but no longer used for the reported
+p-values) was **liberal** (14.58 % on the J9 design against the declared 12.8 % bound; iid 31.25 %) and
+**anti-conservative**; that defect (T-010 F-2) is reduced for the reported inference, and the long-overlap residual
+stays open.
 
 **Training and holdout.** The factor/horizon is chosen on the first ``train_fraction`` of sessions only; forward
 windows are truncated at the split so a training IC never reads a price from the holdout. The holdout IC for that one
@@ -49,6 +57,7 @@ report the same row count. Descriptive research; no trades, no costs.
 from __future__ import annotations
 
 import math
+import sys
 from typing import Any
 
 import numpy as np
@@ -82,12 +91,18 @@ SPEC = EngineSpec(
         "Descriptive association with later returns: no trades, costs, capacity or execution; not a strategy result.",
         "Overlapping forward windows inflate the iid t (still shown): read the HAC t, the equal-weighted cosine (EWC) "
         "test of Lazarus-Lewis-Stock-Watson (2018) with nu = floor(0.4 n^(2/3)) cosine terms and a Student-t(nu) p-value "
-        "(nu does not depend on the horizon). Measured on pure-noise panels it rejects a true zero-mean IC 4.86 % / "
-        "5.40 % (iid ICs, n = 20 / 64), 5.00 % (the J9 persistent-factor design, where the former Newey-West t rejected "
-        "14.58 % against a declared 12.8 % bound, i.e. it was liberal and anti-conservative) and 5.90 % / 5.20 % "
-        "(momentum / low_volatility, 1,000 replications) at the 5 % level; calibration is established only for these "
-        "designs, and power is lower than the former test's. No minimum-sample cut-off is imposed; a window with too "
-        "few points (nu < 1) says so.",
+        "(nu does not depend on the horizon). At the 5 % level it is reduced to nominal at the measured designs with "
+        "L = ceil(h/rebalance) - 1 <= 3 and reduced but not removed at longer overlap. Rejection of a true zero mean "
+        "IC: 4.86 % / 5.40 % for iid Gaussian ICs (n = 20 / 64); on pure-noise momentum panels (T = 400) 5.00 % on the "
+        "J9 design (h = 20, rebalance = 5; the former Newey-West t: 14.58 % against a declared 12.8 % bound, liberal "
+        "and anti-conservative), 5.90 % / 5.20 % (momentum / low_volatility, 1,000 replications) and 6.5 % for the "
+        "training window alone (n = 40, nu = 4; 600 replications); 8.0 % (h = 60, rebalance = 5), 7.0 % (h = 120, "
+        "rebalance = 5) and 8.0 % (h = 20, rebalance = 1) at long overlap against 20.0 / 28.6 / 12.0 % for Newey-West "
+        "(300-500 replications), so those p-values and the Holm p-values built on them are somewhat anti-conservative. "
+        "Power is lower than the former test's (planted-drift panel, seeds 0-29: training Holm p < 1e-3 on 53 % under "
+        "EWC, 100 % under Newey-West). Calibration is established only for the designs measured. A window with a "
+        "numerically zero EWC variance or too few points (nu < 1) reports no t and says so; no other minimum-sample "
+        "cut-off is imposed.",
         "The factor/horizon is chosen on the training window only; the holdout is reported for that choice and is "
         "already used, so re-running on the same panel is not fresh evidence.",
         "The summary's ``strongest_ic_*`` figures are FULL-SAMPLE (training + holdout) for the selected combination; "
@@ -193,15 +208,27 @@ def ewc_mean(ic: pd.Series) -> dict[str, Any]:
     """Mean IC with the equal-weighted cosine (EWC) HAR t-test of Lazarus, Lewis, Stock & Watson (2018), eq. (10).
 
     On the finite points ``x_1..x_n``: ``nu = floor(0.4 n^(2/3))`` (rounded down; a 1e-9 guard keeps exact cases such
-    as n = 125 -> 10 from falling to 9 through floating point), ``lam_j = sqrt(2/n) sum_t (x_t - mean)
-    cos(pi j (t - 1/2) / n)`` for ``j = 1..nu``, ``omega = mean_j lam_j^2``, ``se = sqrt(omega / n)``, ``t = mean / se``
-    and a two-sided p from Student-t with ``nu`` degrees of freedom (the fixed-b reference, exact for iid normal data).
-    ``nu`` depends on ``n`` only, not on the forecast horizon or the overlap. Returns the keys of ``hac_mean`` (without
-    ``lag``) plus ``lam``, ``omega``, ``df`` (= nu) and ``method`` = ``"EWC"``; ``se_hac`` / ``t_hac`` / ``p_hac`` are the
-    EWC figures. With fewer than two points, or ``nu < 1`` (n <= 3), no t is reported and a note says why. The p-value
-    tests a **zero mean IC**; it is not a probability that the factor is profitable.
+    as n = 1000 -> 40 and n = 3375 -> 90 from falling to 39 and 89 through floating point), ``lam_j = sqrt(2/n)
+    sum_t (x_t - mean) cos(pi j (t - 1/2) / n)`` for ``j = 1..nu``, ``omega = mean_j lam_j^2``, ``se = sqrt(omega / n)``,
+    ``t = mean / se`` and a two-sided p from Student-t with ``nu`` degrees of freedom (the fixed-b reference, exact for
+    iid normal data). ``nu`` depends on ``n`` only, not on the forecast horizon or the overlap. Returns the keys of
+    ``hac_mean`` (without ``lag``) plus ``lam``, ``omega``, ``df`` (= nu) and ``method`` = ``"EWC"``; ``se_hac`` /
+    ``t_hac`` / ``p_hac`` are the EWC figures. With fewer than two points, or ``nu < 1`` (n <= 3), no t is reported and
+    a note says why; likewise when ``omega <= (1e-12)^2 max(d'd / n, tiny)`` (a constant or palindromic series whose
+    variance is zero in exact arithmetic), so floating-point noise never becomes a huge t. The p-value tests a **zero
+    mean IC**; it is not a probability that the factor is profitable.
 
-    **Calibration.** Measured by the seeded simulations of tests/unit/test_quant_factors_ewc.py (T-044; pure-noise panels, N = 20, T = 400, h = 20, rebalance = 5): iid Gaussian ICs reject a true zero mean 4.86 % (n = 20) and 5.40 % (n = 64) of the time at the 5 % level (20,000 replications each); on panels with a persistent factor the EWC test rejects 5.00 % (momentum, 240 replications, the J9 design where the Newey–West t rejects 14.58 %), 5.90 % (momentum) and 5.20 % (low_volatility) in 1,000 fresh replications; a short sample (momentum, T = 160, about 20 IC points, nu = 2) rejects 5.0 % (40 replications) against 20.0 % for the Newey–West t. Calibration is established only for these designs; nu does not depend on the horizon h, and power is lower than the Newey–West t's would suggest (a planted drift that Newey–West t(n-1) judged at Holm p < 1e-3 reaches Holm p = 0.02 under EWC).
+    **Calibration.** Reduced to nominal at the measured designs with L = ceil(h / rebalance) - 1 <= 3 and reduced but
+    not removed at longer overlap (``nu`` ignores h). At the 5 % level (tests/unit/test_quant_factors_ewc.py; review
+    probes, stamps 002c43, 99f360, bcc990): iid Gaussian ICs 4.86 % (n = 20) and 5.40 % (n = 64), 20,000 replications
+    each; pure-noise momentum panels, T = 400, N = 20, h = 20, rebalance = 5: 5.00 % (240 replications, the J9 design,
+    where the Newey–West t rejects 14.58 %), 5.90 % (momentum) and 5.20 % (low_volatility) in 1,000 fresh replications,
+    6.5 % for the training window alone (n = 40, nu = 4; 600 replications); long overlap 8.0 % (h = 60, rebalance = 5),
+    7.0 % (h = 120, rebalance = 5), 8.0 % (h = 20, rebalance = 1) against 20.0 / 28.6 / 12.0 % for Newey–West, so those
+    p-values are somewhat anti-conservative. A short sample (momentum, T = 160, 16 IC points, nu = 2) rejected 5.0 %
+    (2 of 40 replications; nearly uninformative) against 20.0 % for Newey–West. Power is lower than Newey–West's:
+    on the planted-drift panel (seeds 0-29) the training Holm p is below 1e-3 on 53 % of seeds under EWC and on 100 %
+    under Newey–West.
     """
     x = pd.Series(ic, dtype=float).dropna().to_numpy()
     n = len(x)
@@ -221,8 +248,12 @@ def ewc_mean(ic: pd.Series) -> dict[str, Any]:
     cos = np.cos(math.pi * np.outer(np.arange(1, nu + 1), np.arange(1, n + 1) - 0.5) / n)
     lam = math.sqrt(2.0 / n) * (cos @ d)
     omega = float(np.mean(lam ** 2))
+    out.update(lam=[float(v) for v in lam], omega=omega)
+    if omega <= (1e-12) ** 2 * max(float(d @ d) / n, sys.float_info.min):
+        out["note"] = "the EWC variance is numerically zero (constant or symmetric series): no HAC t-statistic"
+        return out
     se = math.sqrt(omega / n)
-    out.update(lam=[float(v) for v in lam], omega=omega, se_hac=se, t_hac=(out["mean"] / se) if se > 0 else None)
+    out.update(se_hac=se, t_hac=out["mean"] / se)
     if out["t_hac"] is not None:
         out["p_hac"] = float(2.0 * sps.t.sf(abs(out["t_hac"]), df=nu))
     return out
@@ -351,7 +382,9 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: Any) ->
                "family_size": int(tested.sum()),
                "ic_inference_policy": ("equal-weighted cosine (EWC) HAR t-test, Lazarus-Lewis-Stock-Watson (2018) eq. (10): "
                                        "nu = floor(0.4 n^(2/3)) cosine terms per window (independent of the horizon), "
-                                       "Student-t with nu degrees of freedom; applied whether or not horizons overlap"),
+                                       "Student-t with nu degrees of freedom; applied whether or not horizons overlap; "
+                                       "reduced to nominal at the measured designs with L = ceil(h/rebalance) - 1 <= 3, "
+                                       "reduced but not removed at longer overlap (p-values somewhat anti-conservative)"),
                "holdout_note": ("the holdout is reported once, for the train-selected combination; re-running this engine "
                                 "on the same panel reuses it, so it is marked as used evidence"),
                "withheld_returns_in_panel": int(panel.withheld.to_numpy(dtype=bool).sum()),

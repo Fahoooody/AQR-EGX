@@ -709,7 +709,8 @@ P_REB1 = _p(lookback=30, skip=5, reversal_window=4, vol_window=20, horizons=[1, 
 
 @pytest.mark.parametrize("key,p,panel", [("main", MP, MAIN), ("reb1", P_REB1, SMALL)])
 def test_A5_A6_A8_A9_A10_engine_table_equals_own_end_to_end_pipeline(key, p, panel):
-    """Factors (A1-A4 per-cell loops), forward returns (A5), IC and spread (A6, A7), iid t (A8), NW t and p (A9), the
+    """Factors (A1-A4 per-cell loops), forward returns (A5), IC and spread (A6, A7), iid t (A8), the EWC t and p (own double-loop transcription; T-044, was NW in
+    T-010), the
     train truncation and phase of the holdout sampling (A10) all recomputed in this file from raw closes. For
     rebalance = 1 and h in {1, 5, 20} every possible train boundary row is evaluated, so an off-by-one in the
     truncation changes train_points / train_ic_mean."""
@@ -984,6 +985,8 @@ def test_J8_pin_strongest_ic_figures_are_full_sample_including_the_holdout_not_t
     i = int(np.nanargmax(np.abs(mine["train_ic_mean"].to_numpy(float))))
     assert res.summary["strongest_ic_mean"] == pytest.approx(mine.loc[i, "ic_mean"], rel=1e-10)
     assert res.summary["strongest_ic_t_hac"] == pytest.approx(mine.loc[i, "ic_t_hac"], rel=1e-10)
+    assert mine.loc[i, "holdout_ic_t_hac"] is not None and np.isfinite(mine.loc[i, "holdout_ic_t_hac"])
+    assert res.summary["strongest_holdout_ic_t_hac"] == pytest.approx(mine.loc[i, "holdout_ic_t_hac"], rel=1e-10)
     assert res.summary["strongest_ic_mean"] != pytest.approx(res.summary["strongest_train_ic_mean"], abs=1e-6)
     pert = F.run(_perturb(MAIN, slice(n_train, None), seed=9), p, None, None)
     assert pert.summary["strongest_factor"] == res.summary["strongest_factor"]
@@ -1035,9 +1038,19 @@ def test_T017_F2_hac_calibration_is_disclosed_as_liberal_and_the_repair_is_state
     assert "14.58" in text and "12.8" in text
     assert "anti-conservative" in text
     assert "no longer used for the engine's reported p-values" in F.hac_mean.__doc__
-    for needle in ("equal-weighted cosine", "Lazarus", "floor(0.4 n^(2/3))", "4.86", "5.40", "5.00", "5.90", "5.20"):
-        assert needle in F.__doc__, needle
-    assert "5.00" in F.ewc_mean.__doc__ and "Lazarus" in F.ewc_mean.__doc__
+    mod = " ".join(F.__doc__.split())
+    ewc = " ".join(F.ewc_mean.__doc__.split())
+    lim = " ".join(" ".join(F.SPEC.limitations).split())
+    for where in (mod, ewc, lim):
+        where = where.replace("Reduced to nominal", "reduced to nominal").replace("h/rebalance", "h / rebalance")
+        for needle in ("reduced to nominal at the measured designs with L = ceil(h / rebalance) - 1 <= 3",
+                       "reduced but not removed at longer overlap", "6.5 %", "8.0 %", "7.0 %", "20.0 / 28.6 / 12.0 %",
+                       "53 %", "anti-conservative", "4.86 %", "5.40 %", "5.00 %", "5.90 %", "5.20 %"):
+            assert needle in where, needle
+    assert "equal-weighted cosine" in mod and "Lazarus" in mod and "floor(0.4 n^(2/3))" in mod
+    assert "Lazarus" in ewc and "16 IC points" in ewc and "nearly uninformative" in ewc and "about 20" not in ewc
+    for where in (mod, ewc, lim, " ".join(F.hac_mean.__doc__.split())):
+        assert "repaired" not in where
     assert J9_HAC_MAX == pytest.approx(0.128, abs=1e-3)                      # 0.1281366: bound not moved by the disclosure
 
 
