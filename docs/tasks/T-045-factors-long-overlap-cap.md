@@ -1,7 +1,6 @@
 # T-045 — Size-first cap on EWC cosine terms at long overlap (B-1a)
 
-Status: IMPLEMENTED, awaiting review (pre-registered criteria E1-E8 met on the stamped runs below; full suite and review not yet run;
-B-1a is not declared closed here)
+Status: REVIEW (ACCEPT_WITH_CHANGES at 88907b5; rulings RR1–RR8 being applied; full suite not yet run)
 Writer: Claude Code / Opus 5.5 (director) for this pre-registration; then Claude Code / Sonnet 5.5 (implementer, sole
 writer of this worktree) from the hand-over recorded in the Log
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-045   Branch: task/T-045   Base: e777919 (integration head, T-044 DONE)
@@ -140,6 +139,9 @@ This file. Every other change needs a new stamp.
 | 2026-11-04 | E2 grid: the director's probe grid (K in 15 values, n = 2K..200 every integer, then 225..1000 step 25; 2,915 cells with nu >= 1), not every n in 2K..1000 for every K in 2..60. Independent matrix code (triangular covariance), same minimum 0.663 at (120, 60, 1) and worst predicted rate 0.0613. | Claude Code / Sonnet 5.5 | `test_E2_capped_ratio_is_at_least_066_on_the_whole_grid` |
 | 2026-11-04 | Existing assertions changed (besides the `/5` pins and the R6 oracle): in `test_quant_research_inference.py::test_a_null_panel_...` the `hac_df` assertion now reads `min(_nu(points), points // 8)` (K = 4 at h = 20, rebalance = 5) instead of `_nu(points)`, and two comments that said nu does not depend on the horizon were rewritten. The behaviour did not change at those n (the cap does not bind), and the assertion that h = 5 and h = 20 give equal `hac_df` is unchanged. No existing assertion failed. | Claude Code / Sonnet 5.5 | commit 93919d8 |
 
+| 2026-11-04 | Correction (RR7): stamp `580bcb` records verdict FAIL with 1 changed path, not INVALID as its Checks row says. It was a usage error (exit 4, no test ran), so it proves nothing either way. | Claude Code / Opus 5.5 | stamp `580bcb` |
+| 2026-11-04 | Correction (RR7): D7's uncapped 0.1160 in the E4 table is a 500-replication draw and was not reproduced: fresh 5000 replications give 8.64 % [7.89, 9.45] (direction stands). D3 0.0340 and D8 0.0400 likewise: fresh 5.03 % and 6.10 %. The E4 table stands as the pre-registered record. | Claude Code / Opus 5.5 | review stamp `857d88`, `REVIEW_1.md` |
+
 ## Measured results (all from the stamps above; fresh seeds 970000 and up; no constant, bound, design, seed or replication count was changed)
 Implementation: `ewc_mean(ic, windows=1)`, `nu = min(floor(0.4 n^(2/3) + 1e-9), n // (2 windows))`, no floor at 1; `run` passes
 `windows = overlap_lag(h, rebalance) + 1` to the full, training and holdout windows; `VERSION = "factor-evaluation/5"`.
@@ -217,8 +219,39 @@ Not yet run: the full suite (the director runs it after review).
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
+| `88907b5` | Claude Code / Opus 5.5 `egx-reviewer` (independent; implementer Sonnet 5.5). Text saved by the director: `outputs\tasks\T-045\review\REVIEW_1.md` | **ACCEPT_WITH_CHANGES; no code defect.** F1 M an untested row wins selection, undisclosed (76.9 % on one null design); F2 M a 200-replication power figure in the text; F3 M no warning that a long-horizon non-rejection is not evidence of no effect; F4 M nu = 1 rows shrink other rows' Holm power, undisclosed; F5 L "exact predictions"; F6 L grid and per-design figures read too strong; F7 L three surviving mutations; F8 L record mismatches; F9 L the note does not name the window. Rule, K, wiring, size claims and Holm validity confirmed. | Rulings RR1–RR8 below; fixes handed back to the implementer. |
+
+## Director rulings after review (2026-11-04; appended; R1–R6 and E1–E8 above are not rewritten)
+- RR1 (F1). Selection stays out of scope. The text states that the selected row may have no test or nu = 1, because long
+  horizons have noisier means and selection is on `|train_ic_mean|`, and gives the measured figures. New summary key
+  `strongest_inference_note`: null when the selected row has both a training and a holdout test, otherwise that row's note(s). This
+  is the only addition to R2's "no new column" (it is a summary key, not a column). The selection flaw is a named follow-up, **S-1**,
+  for the owner.
+- RR2 (F2, F3). The h = 20, rebalance = 1 size-adjusted clause and "about nothing" are withdrawn: the text cites stamp 441564 (fresh, 4000
+  null and 2000 drift replications): h = 60, rebalance = 5 size-adjusted 21.6 % against 37.5 % at drift sd 0.002, 47.3 % against 81.9 %
+  at 0.003; h = 20, rebalance = 1 57.0 % against 62.5 %. The text states plainly that **a long-horizon non-rejection is not evidence of
+  no effect**, and that on that generator the uncapped test was already near size (null 5.25 %), so the cost bought little there. The
+  E5 record above stays; it is labelled 200-replication and superseded for text purposes.
+- RR3 (F4). Disclosed, with the figures (46.2 % against 53.2 %; best row's Holm p 1.33 times larger). nu = 1 rows stay in the family:
+  changing that needs a new pre-registration. FWER validity is stated with stamp 826669.
+- RR4 (F5, F6, INFO). "exact predictions" becomes "approximate predictions" (the variance ratio is exact, the rate is a pure-scale
+  approximation). The grid is stated as run, citing stamp 7ca2e5. Per-design figures state T and replications. The headline size figure
+  is the fresh one: 5.39 % [5.04, 5.76] pooled over D2, D5, D7 at 5000 replications each, stamp 857d88, against 7.72 % uncapped.
+  "Stable" becomes the range 0.66 to 0.90. D3 3.4 % and D8 4.0 % are not presented as conservative (fresh 5.03 % and 6.10 %). The text
+  states that T-044's h = 120, T = 400 design now has no test (n = 44 < 48). This task's "about 1/24" derivation line stays as written; it
+  is an upper bound.
+- RR5 (F7). Three tests, written first and failing on the mutation: cap uses finite n when NaN points exist with `windows > 1`; selection
+  picks the largest `|train_ic_mean|` even when that row has no test and other rows do; a holdout note is not lost.
+- RR6 (F9). `inference_note` names the window ("training: ...", "holdout: ...") and keeps both when both fire. The full-sample note may
+  stay out of this column. Pin it.
+- RR7 (F8). Record corrections are appended in Observations; the Checks rows are not rewritten.
+- RR8 (B-1a status). All pre-registered criteria are met. **B-1a closes for the measured N = 20 Gaussian designs, at about 5.4 %, not exactly 5 %.
+  It is not closed for fat tails (Student-t3, D2: 6.47 % [5.64, 7.40], interval excludes 5 %), for N = 6 (6.37 %), or for panels not
+  measured (common factor, slowly varying true IC, name-level gaps).** The text states this, cites stamp 5d6597 and marks those two
+  measurements as outside the pre-registration. Rule constants and bounds are unchanged; version stays `/5`.
 
 ## Log (newest first)
+- 2026-11-04 Claude Code / Opus 5.5 (director): review saved; rulings RR1–RR8 appended; fixes handed back to the implementer.
 - 2026-11-04 Claude Code / Sonnet 5.5 (implementer): R1-R6 implemented in `factors.py` (commit 93919d8, text in 88907b5, the last
   code-changing commit); E1 and E6 tests written first and failing on the old `ewc_mean` (stamp 104954056); E2-E5 measured, all within
   the pre-registered bounds; E7 probe run; four factors files and the five caller files stamped PASS on clean 88907b5. Nothing was
