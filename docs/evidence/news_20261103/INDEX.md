@@ -170,3 +170,38 @@ saying "nothing was deleted" about the corrections themselves would have been wr
    leaf at 29,102,824 where the delivered JSON still carries the agent's 29,602,824.
 5. **Section 4, MB rounding.** Was: *"15.2 MB (the five scored PDFs), 19.9 MB (all six PDFs this index lists)"*.
    Now exact bytes alongside the decimal, because 19,975,127 rounds to 20.0 MB, not 19.9.
+## 7. Identifier alias — the news workstream now calls this task `N-01` (appended 2026-11-04, nothing above changed)
+
+The task that produced this index is **`N-01`** in the news workstream. It is still **`T-037`** everywhere the shared
+tooling speaks, and that duplication is not drift left unexplained: `scripts/verify.ps1:38` validates `-Task` against
+`^T-\d{3,}$` (so `N-01` is refused at the parameter block), `:174` puts every stamp under `<OutRoot>\<Task>\<kind>\<stampId>`,
+`:181` defaults the expected branch to `task/<Task>`, and `docs/tasks/README.md:3` defines the task ID as "`T-` plus
+three or more digits". Changing the identifier those tools use is a shared-tooling change this task does not own, so
+`T-037` is kept as the **legacy alias** and `N-01` is the news workstream's name for the same single task.
+
+| news ID | legacy ID | title (verbatim from the record's first line) | branch | commits | where the legacy ID is frozen |
+| --- | --- | --- | --- | --- | --- |
+| `N-01` | `T-037` | "T-037 — News and document evidence foundation (phase 1: evidence, then first usable pipe)" | `task/T-037` (worktree `C:\Users\mofah\Desktop\AQR-EGX-wt\T-037`) | base `d2d3bcc`; branch tip when this table was written `33870a1`; 30 commits on this branch carry `T-037` in the subject, from `9f3cdbd` onward | this file's title line; `docs/tasks/T-037-news-document-evidence-foundation.md`; every `stamp.json` `task` field and every directory under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-037\`; every commit subject on `task/T-037` |
+
+No second news task exists to number, and that is a checked fact rather than an assumption: `ls docs/tasks/` gives 24
+records in this worktree and 36 in the main checkout, and exactly one of them is news-titled (`T-037`, which is not in
+the main checkout at all — `git ls-files docs/tasks | grep -c T-037` returns 0 there, because nothing of this branch has
+been integrated). `git branch -a | grep -i news` returns nothing. `grep -rInE "\bN-[0-9]{2}\b" docs src scripts config
+tests` returns **0** hits, so `N-01` was free when it was taken and `N-02` onward are **unassigned**, not reserved by
+anyone else. The deferred slices (sentiment, stance, narrative, embeddings, autonomous reports) live inside the same
+record under `## Deferred work` and would receive `N-02`, `N-03`, … only if the owner opens separate records for them;
+they were not given numbers here, because inventing task records is not bookkeeping.
+
+Which root each quoted path sits in, because `outputs\` alone is ambiguous on this machine and this index cites both:
+- `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\` — the research package `aqr_news_research_package_20261103`, the
+  route probes `aqr_news_evidence_20261103`, the extraction scorecard `aqr_news_extraction_eval_20261103`, the statement
+  corpus `deepseek_statement_documents_20261019` (§2), the harness stamps `tasks\T-037\`, and the design notes
+  `aqr_news_foundation_20261103\ARCHITECTURE.md` and `REUSE_GAP_MATRIX.md`.
+- `C:\Users\mofah\Desktop\AQR-EGX-wt\outputs\aqr_news_foundation_20261103\_scratch\` — the verification and mutation
+  controls (`_verify_index.py`, `_stamp_census.py`, `_mutate_repair.py`, `_mutate_v2grant.py`, `_probe_v2grant.py`) and
+  their run captures.
+
+Nothing was moved, renamed or deleted for this alias: no folder path, no branch, no committed blob above this section.
+The bytes §1–§6 index are the same bytes; only the task's name changed, and only forward-looking. What a reader should
+**not** infer from `N-01`: that the T-numbered history below it was rewritten (it was not), that a shared tool now
+accepts `N-` (it does not — see `verify.ps1:38`), or that the news workstream has several tasks (it has one).
