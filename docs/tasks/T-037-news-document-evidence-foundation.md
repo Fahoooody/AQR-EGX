@@ -697,6 +697,15 @@ bookkeeping commit that carries this paragraph sits on top of it and changes onl
 Status is unchanged below the mapping: `REVIEW_REQUIRED`, nothing integrated, nothing pushed, no call site wired, no
 schedule touched, no collector replaced, no production data written.
 
+**One-page version of this section, written for the reviewer and re-verified when it was written:**
+`C:\Users\mofah\Desktop\AQR-EGX-wt\outputs\aqr_news_foundation_20261103\RE_REVIEW_REQUEST_N01_B70B844.md`. It carries the
+same five blocker→code→control→test mappings, the five stamps, the three things deliberately not repaired, and the exact A4
+owner inputs. Two things it proves that this file does not restate: the 21 controls were **re-run fresh on 2026-11-04 at the
+record tip** (`_scratch\_redcheck_6c887b2.txt` — 21/21 anchors unique, 19/19 CAUGHT in `redcheck_b70b844.py` and 2/2 in
+`control_fullfile_b70b844.py`, `git status` clean afterwards, so the tree reviewed is the tree that was stamped), and the tip's
+code is the reviewed code at the object level — `git rev-parse <c>^{tree}:src` returns
+`f53e43c4510d227e49b2871b29edd38e0c2c9435` for `b70b844`, `9a9ca66` and this paragraph's own commit alike.
+
 What to review, in the order the five findings were asked for. Each line names the code, the control that proves the test
 detects the failure, and the test the control is paired with — so a reviewer can re-run one claim in minutes rather than
 re-read the whole diff.
