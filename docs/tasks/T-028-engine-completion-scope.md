@@ -1,6 +1,6 @@
 # T-028 — Research and ML engine completion: scope, dependency order and acceptance
 
-Status: REVIEW (every unit below is integrated after its own independent review; final full-suite acceptance PASS at `d6a94a7`; this coordination record changes no code — the owner accepts the workstream)
+Status: DONE (accepted by the owner 2026-11-04; every unit below is integrated after its own independent review; final full-suite acceptance PASS at `d6a94a7`; not pushed; the open owner items below stay open)
 Writer: Claude Code / Opus 5.5 (director: scope, dependency order, integration, adjudication), since 2026-11-03 01:20 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-028   Branch: task/T-028   Base: 9ce59643 (integration head after the T-027 and T-012 merges)
 Resources: test-home
@@ -72,6 +72,9 @@ worker's task, untouched), OCR, product redesign; historical EGX data.
 
 ## Owner decisions
 
+- 2026-11-04 "Accept it" — owner (chat), in reply to "Do you accept the engine-completion workstream as recorded in
+  T-028?" Accepts the workstream as recorded at `bf39a33`; decides none of the open items below and does not authorise
+  a push.
 - 2026-11-03 "Local integration of accepted engine work is authorised by this assignment, subject to existing
   repository gates. Pushing is not authorised." — owner assignment (chat), Phase 2.
 - 2026-11-03 "Historical EGX data acquisition is deferred … Verify mathematics and software using suitable synthetic
@@ -135,10 +138,12 @@ Per-unit post-integration stamps are recorded in each task file and in the Scope
 
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
-| each unit's tested commit (see its task file) | Opus 5.5 `egx-reviewer` for all Sonnet-authored units; Sonnet 5.5 for the director's T-029; the director (Opus) for changed-lines checks after review fixes | recorded per task | This coordination record itself changes no code; the owner decides whether the workstream is accepted. |
+| each unit's tested commit (see its task file) | Opus 5.5 `egx-reviewer` for all Sonnet-authored units; Sonnet 5.5 for the director's T-029; the director (Opus) for changed-lines checks after review fixes | recorded per task | This coordination record itself changes no code. Owner accepted the workstream 2026-11-04 ("Accept it"). |
 
 ## Log (newest first)
 
+- 2026-11-04 Claude Code (Opus): owner accepted the workstream ("Accept it"); status DONE; open owner items unchanged;
+  nothing pushed.
 - 2026-11-04 00:15 Cairo Claude Code (Opus): T-041, T-042, T-043 integrated (`84884ef`, `0dc0127`, `d6a94a7`); final
   full-suite acceptance PASS at `d6a94a7` (4499 passed, 0 failed) compared test by test with the T-025 baseline; status
   REVIEW for owner acceptance; nothing pushed.
@@ -153,5 +158,6 @@ Per-unit post-integration stamps are recorded in each task file and in the Scope
 
 ## Next action
 
-Owner: accept or return the workstream on the evidence above; then decide the open items (B-1, B-2, B-3, D-c, G-1, the
-T-025 review independence, and whether to fetch P019/P024/P025), and whether the integration branch is pushed.
+None in this task (accepted 2026-11-04). Owner, outside this task: decide the open items (B-1 first, then B-2, B-3,
+D-c, G-1, the T-025 review independence, and whether to fetch P019/P024/P025), and whether the integration branch is
+pushed.
