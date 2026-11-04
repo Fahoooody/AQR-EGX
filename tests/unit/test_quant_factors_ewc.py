@@ -238,3 +238,21 @@ def test_version_columns_and_retained_newey_west_exports():
     assert row["ic_t_hac"] == e["t_hac"] and row["ic_p_hac"] == e["p_hac"] and row["hac_df"] == e["df"] == oracle_nu(e["n"])
     assert "ic_lag_policy" not in res.summary and "Lazarus" in res.summary["ic_inference_policy"]
     assert F.hac_mean(ev, 3)["lag"] == 3 and F.overlap_lag(20, 5) == 3
+
+
+# ------------------------------------------------------------------------------------------------ RR2 numerically zero variance
+@pytest.mark.parametrize("x", [[1, .5, .5, 1], [0.1] * 20, [0.0] * 20, [0.2, 0.5, 0.1, 0.5, 0.2], [0.3, 0.1, 0.9, 0.9, 0.1, 0.3]],
+                         ids=["1-.5-.5-1", "const-0.1", "zeros", "palindrome-n5", "palindrome-n6"])
+def test_RR2_a_numerically_zero_variance_gives_no_t_and_a_note(x):
+    """The variance is zero in exact arithmetic (constant series, or a palindrome whose first cosine is orthogonal to
+    it); floating-point noise must not turn it into a huge t and a p near 1e-17."""
+    r = F.ewc_mean(pd.Series(x, dtype=float))
+    assert r["t_hac"] is None and r["p_hac"] is None
+    assert "numerically zero" in r["note"]
+
+
+def test_RR2_control_a_genuine_series_scaled_down_keeps_its_t():
+    x = np.random.default_rng(11).normal(0.3, 1.0, 30)
+    a, b = F.ewc_mean(pd.Series(x)), F.ewc_mean(pd.Series(x * 1e-6))
+    assert b["t_hac"] is not None and b["note"] is None
+    assert b["t_hac"] == pytest.approx(a["t_hac"], rel=1e-9) and b["p_hac"] == pytest.approx(a["p_hac"], rel=1e-9)
