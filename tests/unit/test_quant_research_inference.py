@@ -127,6 +127,7 @@ def test_a_planted_effect_is_chosen_on_training_and_confirmed_on_the_holdout():
 _DRIFT_P = dict(lookback=10, skip=0, horizons=[5, 20], rebalance=5)
 
 
+@pytest.mark.timeout(900)        # 30 engine runs: 210 s in the full suite, above the repo's 300 s under load
 def test_planted_effect_is_significant_after_holm_on_every_one_of_thirty_seeds():
     """T-044 RR3: the former `Holm < 1e-3` was a magnitude reachable under the t(n-1) reference. EWC with nu = 9 needs
     |t| >= 6.16 for it, so missing it is an expected power cost, not a defect; the stable claim is Holm < 0.05."""
