@@ -1,6 +1,6 @@
 # T-045 — Size-first cap on EWC cosine terms at long overlap (B-1a)
 
-Status: REVIEW (ACCEPT_WITH_CHANGES at 88907b5; rulings RR1–RR8 being applied; full suite not yet run)
+Status: REVIEW FIXES APPLIED (RR1–RR8, last code-changing commit 98dfb38); awaiting re-check and the full suite
 Writer: Claude Code / Opus 5.5 (director) for this pre-registration; then Claude Code / Sonnet 5.5 (implementer, sole
 writer of this worktree) from the hand-over recorded in the Log
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-045   Branch: task/T-045   Base: e777919 (integration head, T-044 DONE)
@@ -118,6 +118,10 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-04 14:13 | PASS | HEAD 98dfb38 clean (last code-changing commit, review fixes RR1-RR8) | callers: the five files as above (94 tests, all passed) | `20261104T141317732Z_b5900b_98dfb38c` |
+| 2026-11-04 14:13 | PASS | HEAD 98dfb38 clean | four factors files `-p no:randomly -q -s -rx` (142 collected by the collect-only stamp `20261104T151337978Z_264220_98dfb38c`: 141 passed, 1 strict xfail, the Newey-West J9, unchanged) | `20261104T141315985Z_eaa447_98dfb38c` |
+| 2026-11-04 14:00 | PASS | HEAD 98dfb38 clean | E7 probe extended with the reviewer's M01, M07, M14 (adapted to the post-RR6 source) and the RR tests; baseline 0 failures; every one of 10 mutations fails (M01: RR5a; M07: RR5b and RR1; M14: RR5c and RR6) | `20261104T135506036Z_a311dd_98dfb38c` |
+| 2026-11-04 13:51 | FAIL (RR6 and RR1 first, as intended) | HEAD 8898e76 clean (wip tests only, code of 93919d8 era) | `... test_quant_factors_overlap.py -k RR -p no:randomly -q`: `test_RR6_...` and `test_RR1_...` fail; RR5a, RR5b, RR5c pass on the unmutated code | `20261104T135118834Z_d3802a_8898e762` |
 | 2026-11-04 11:50 | PASS | HEAD 88907b5 clean (collection only: 137 tests, 4 files) | `python -m pytest <four factors files> -p no:randomly --collect-only -q` | `20261104T115049422Z_3738b1_88907b59` |
 | 2026-11-04 11:13 | PASS | HEAD 88907b5 clean (last code-changing commit) | callers: `python -m pytest tests/unit/test_quant_core.py tests/unit/test_quant_study.py tests/unit/test_quant_study_t006.py tests/unit/test_api_quant.py tests/unit/test_quant_verification.py -p no:randomly -q` (94 tests, all passed) | `20261104T111348823Z_257b73_88907b59` |
 | 2026-11-04 11:13 | PASS | HEAD 88907b5 clean | four factors files `... -p no:randomly -q -s -rx` (137 tests: 136 passed, 1 strict xfail = the Newey-West J9, unchanged; verify.ps1 hides the pytest summary line, counts from collection and the progress dots) | `20261104T111345574Z_db4692_88907b59` |
@@ -138,6 +142,7 @@ This file. Every other change needs a new stamp.
 | 2026-11-04 | D3 and the other E4 designs use `vol_window=20` and `reversal_window=5` (the T-044 recipe `q7_overlap_probe.py`); the pre-registration did not state `vol_window`. D7 uses the engine defaults for lookback (120) and skip (5), `vol_window` 20. | Claude Code / Sonnet 5.5 | test file |
 | 2026-11-04 | E2 grid: the director's probe grid (K in 15 values, n = 2K..200 every integer, then 225..1000 step 25; 2,915 cells with nu >= 1), not every n in 2K..1000 for every K in 2..60. Independent matrix code (triangular covariance), same minimum 0.663 at (120, 60, 1) and worst predicted rate 0.0613. | Claude Code / Sonnet 5.5 | `test_E2_capped_ratio_is_at_least_066_on_the_whole_grid` |
 | 2026-11-04 | Existing assertions changed (besides the `/5` pins and the R6 oracle): in `test_quant_research_inference.py::test_a_null_panel_...` the `hac_df` assertion now reads `min(_nu(points), points // 8)` (K = 4 at h = 20, rebalance = 5) instead of `_nu(points)`, and two comments that said nu does not depend on the horizon were rewritten. The behaviour did not change at those n (the cap does not bind), and the assertion that h = 5 and h = 20 give equal `hac_df` is unchanged. No existing assertion failed. | Claude Code / Sonnet 5.5 | commit 93919d8 |
+| 2026-11-04 | Corrections (RR7): stamp `20261104T111328508Z_580bcb_93919d85` carries the verdict FAIL with 1 changed path in its record (usage error, exit 4, no test ran); the Checks row calls it INVALID and says HEAD 93919d8 and stays as written. D7's uncapped 11.6 % in the E4 table is luck (fresh uncapped 8.64 % at 5,000 replications, stamp 857d88); the direction stands. | Claude Code / Sonnet 5.5 | review F8, Q3 |
 
 | 2026-11-04 | Correction (RR7): stamp `580bcb` records verdict FAIL with 1 changed path, not INVALID as its Checks row says. It was a usage error (exit 4, no test ran), so it proves nothing either way. | Claude Code / Opus 5.5 | stamp `580bcb` |
 | 2026-11-04 | Correction (RR7): D7's uncapped 0.1160 in the E4 table is a 500-replication draw and was not reproduced: fresh 5000 replications give 8.64 % [7.89, 9.45] (direction stands). D3 0.0340 and D8 0.0400 likewise: fresh 5.03 % and 6.10 %. The E4 table stands as the pre-registered record. | Claude Code / Opus 5.5 | review stamp `857d88`, `REVIEW_1.md` |
@@ -216,6 +221,26 @@ E8: no passing test pins a defective output; no strict xfail was added or remove
 long tests carry `pytest.mark.timeout` (E2 grid 1800 s, each E3 design 1800 s, each E4 design and the pooled test 3600 s, E5 3600 s).
 Not yet run: the full suite (the director runs it after review).
 
+## Results note after review (implementer, 2026-11-04; RR1-RR8 applied; nothing above is rewritten)
+- RR5: `test_RR5a_*` (cap uses finite n with NaN points at `windows` 6), `test_RR5b_*` (planted-drift design, seed 973003: the selected
+  row is the largest `|train_ic_mean|` and has no training test while 4 of 6 rows have one), `test_RR5c_*` (a holdout-only missing
+  test keeps its note). They pass on the unmutated code; the extended E7 probe shows M01 fails RR5a, M07 fails RR5b (and RR1), M14
+  fails RR5c (and RR6). Stamp `20261104T135506036Z_a311dd_98dfb38c`.
+- RR6: `inference_note` is now `"training: <note>"`, `"holdout: <note>"` or both joined by `"; "`, null when neither window has a note;
+  the full-sample note is not in the column. `test_RR6_*` failed first (stamp 135118834).
+- RR1: new summary key `strongest_inference_note` (the selected row's `inference_note`, null when both windows have a test);
+  `test_RR1_*` failed first. No existing contract test enumerated the summary keys; none changed.
+- Text (RR1-RR4, RR8): module docstring (Inference, Calibration, new Selection and the Holm family paragraphs), `ewc_mean` docstring,
+  `SPEC.limitations` and `ic_inference_policy`. Superseded sentences were replaced: "keeps the variance bias stable" now says the ratio
+  is 0.66 to 0.90, "exact predictions" is "approximate predictions", the 200-replication power clause is replaced by stamp 441564, the
+  4.93 % pooled figure is no longer the headline (5.39 % [5.04, 5.76], stamp 857d88, is). The two outside-pre-registration
+  measurements (Student-t3 6.47 %, N = 6 6.37 %, stamp 5d6597) are marked as such. B-1a is stated closed only for the measured N = 20
+  Gaussian designs at about 5.4 %. Stamp ids cited in the text: 857d88, 5d6597, 441564, 826669, 7ca2e5, 078812 (review runs) and
+  ded151, 57eabf, 15df20 (this task's E3, E4, E2 stamps).
+- Needles: `test_T017_F2_*` and the other text-reading tests pass unchanged; no needle was loosened. The T-044 long-overlap figures
+  (8.0 / 7.0 / 8.0 %, 20.0 / 28.6 / 12.0 %) stay in the texts, labelled as measured before the cap.
+- Small note: the module docstring cites the 2,915-cell grid as run (stamp 15df20) and the reviewer's wider grid (7ca2e5) beside it.
+
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
@@ -251,6 +276,9 @@ Not yet run: the full suite (the director runs it after review).
   measurements as outside the pre-registration. Rule constants and bounds are unchanged; version stays `/5`.
 
 ## Log (newest first)
+- 2026-11-04 Claude Code / Sonnet 5.5 (implementer): RR1-RR8 applied. wip tests 8898e76 (RR6 and RR1 failed first), code and text
+  98dfb38 (the last code-changing commit); extended E7 probe 10 of 10 mutations fail; four factors files (142 tests: 141 passed,
+  1 strict xfail) and the five caller files (94 passed) PASS on clean 98dfb38. Full suite not run. Not pushed or merged.
 - 2026-11-04 Claude Code / Opus 5.5 (director): review saved; rulings RR1–RR8 appended; fixes handed back to the implementer.
 - 2026-11-04 Claude Code / Sonnet 5.5 (implementer): R1-R6 implemented in `factors.py` (commit 93919d8, text in 88907b5, the last
   code-changing commit); E1 and E6 tests written first and failing on the old `ewc_mean` (stamp 104954056); E2-E5 measured, all within
@@ -261,7 +289,7 @@ Not yet run: the full suite (the director runs it after review).
   acceptance designs or seeds exists. Hand-over to the implementer follows the commit of this file.
 
 ## Next action
-Director: run the full suite on the committed tree, then an independent read-only review of the last code-changing commit 88907b5
-(or the bookkeeping head that follows it, which changes only this file); decide whether the E3/E4 results close B-1a. Integration
-needs the owner's yes for this task (none given).
+Director: run the full suite on the committed tree, then a read-only re-check of the last code-changing commit 98dfb38 (the
+bookkeeping head that follows it changes only this file); decide the status of B-1a within RR8's limits; open S-1 (selection) for
+the owner. Integration needs the owner's yes for this task (none given).
 (Before the hand-over this line read: Implementer: reproduce first (E1 fails on the current `ewc_mean`, FAIL stamp), then R1–R6, then E3–E5 numbers, then stamps.)
