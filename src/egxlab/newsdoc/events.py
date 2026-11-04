@@ -290,12 +290,16 @@ _SEMANTIC = ("event_type", "link_status", "security_id", "issuer_id", "event_sta
 def tag_document(store: Store, *, observation_id: str, text: str, on_date: date, available_at: datetime,
                  recorded_at: datetime, issuer_text: str | None = None, doc_key: str | None = None,
                  origin: C.Origin = C.Origin.FIXTURE, period: str | None = None,
-                 effective_at: datetime | None = None, notes: str | None = None) -> TagResult:
+                 effective_at: datetime | None = None, notes: str | None = None,
+                 persisted_at: datetime | None = None) -> TagResult:
     """Tag one captured document: link the issuer as of ``on_date``, then append the events the rules support.
 
     ``issuer_text`` is never inferred from the body when the caller does not supply it — a document that
     names no issuer is recorded as UNMATCHED rather than matched by a guess taken from a number or a
     mention. ``available_at`` is when this tag became usable; ``recorded_at`` is when it was written.
+    ``persisted_at`` is the instant this system actually stored the row: a tag re-derived from an old page
+    today carries that page's ``available_at`` but today's write clock, and a point-in-time view may not
+    place it before the later of the two.
     """
     hits = scan(text)
     if not hits:
@@ -339,7 +343,7 @@ def tag_document(store: Store, *, observation_id: str, text: str, on_date: date,
         event_id = _event_id(event_key_value=key, doc_key=doc_key, observation_id=observation_id, **fields)
         event = DocumentEvent(event_id=event_id, doc_key=doc_key, observation_id=observation_id,
                               event_key=key, rule_version=RULE_VERSION, excerpt=hit.excerpt,
-                              available_at=available_at, recorded_at=recorded_at,
+                              available_at=available_at, recorded_at=recorded_at, persisted_at=persisted_at,
                               supersedes=prior.event_id if prior else None,
                               notes="; ".join(x for x in (notes, f"rule: {hit.rule_id} on {hit.keyword!r}",
                                                            f"status: {hit.status_basis}",
@@ -362,14 +366,16 @@ def visible(store: Store, as_of: datetime, *, security_id: str | None = None) ->
     was written — after ``as_of`` never appears, so neither a later correction nor a late backfill can
     leak backwards into an earlier view. ``recorded_at`` is filtered here for the same reason
     ``library.eligible`` filters it (``library.py:575``): a tag whose ``available_at`` was set to a past
-    date is not evidence that this system held the tag then.
+    date is not evidence that this system held the tag then. ``usable_at`` is filtered alongside it because
+    a re-tag of an old page carries that page's availability and today's write clock, and the later of the
+    two is the earliest instant this system may claim to have known the tag.
 
     Currency follows the ``supersedes`` chain rather than the key, because a resolution *changes* the key
     (the identity component moves from the unresolved query to the security): grouping by ``event_key``
     alone would report one real event twice, once as UNMATCHED and once as MATCHED, and both as current.
     """
     rows = [e for e in store.query(DocumentEvent, security_id=security_id)
-            if e.available_at <= as_of and e.recorded_at <= as_of]
+            if e.available_at <= as_of and e.usable_at <= as_of]
     superseded = {e.supersedes for e in rows if e.supersedes}
     rows = [e for e in rows if e.event_id not in superseded]
     latest: dict[str, DocumentEvent] = {}

@@ -263,6 +263,132 @@ def test_a_tag_recorded_after_the_cutoff_is_invisible_to_an_earlier_view(home):
     assert X.snapshot(s, T3)["events"], "the same tag is visible at its own instant"
 
 
+# ------------------------------------------------------- the trusted write clock (blocker 5, Claude 9f154c9)
+def deliver(home, body, *, key="cib-2025-fy", at=T1, persisted_at=None, uses=("search",), granted_by="Owner",
+            source_id="fixture:egx-beta", url="https://example.invalid/bulletin/1", **kw):
+    """One delivery through the real capture path, with the caller's clocks and, when given, the write clock.
+
+    ``persisted_at`` is the trusted instant: what a worker would take from ``utcnow()`` when the row actually
+    landed. ``recorded_at`` and ``available_at`` are the clocks the *delivery* declares, and a late-arriving
+    retry declares an old one — which is exactly the leak the review reproduced.
+    """
+    st, s, _ = home
+    return CP.capture(s, st, source_id=source_id, url=url, body=body, requested_at=at, responded_at=at,
+                      status=200, run_id="run-1", granted_by=granted_by, retention_basis="synthetic test material",
+                      source_identity="Test Issuer IR", doc_key=key, headers={"content-type": "text/plain"},
+                      promote_uses=uses, persisted_at=persisted_at, **kw)
+
+
+def test_a_late_retry_of_an_old_delivery_is_absent_from_the_instant_it_claims(home):
+    """A document is usable here from the later of its delivery clock and the moment this system actually wrote it."""
+    st, s, _ = home
+    res = deliver(home, STATEMENT.encode(), at=T1, persisted_at=T3)
+    assert res.version.available_at == res.version.recorded_at == T3, "the write clock bounds the library row"
+    assert X.snapshot(s, T2)["documents"] == [], "the retry had not happened yet at T2, whatever its page says"
+    late = X.snapshot(s, T3)["documents"]
+    assert [d["doc_key"] for d in late] == ["cib-2025-fy"]
+    assert "No document version was available at this instant" in R.render(s, st, T2)["markdown"]
+
+
+def test_a_review_written_late_with_an_earlier_declared_date_reaches_no_earlier_view(home):
+    """The engine-facing feed is the same guarantee: a confirmation this system had not yet made is not a fact."""
+    st, s, _ = home
+    observe(s, "obs-1")
+    cand = of_metric(F.propose(s, observation_id="obs-1", text=STATEMENT, available_at=T1, recorded_at=T1,
+                               doc_key=None), "net_profit_or_loss")
+    F.confirm_by_owner(s, fact_id=cand.fact_id, by="owner", at=T1, persisted_at=T3)
+    early = X.snapshot(s, T2)
+    assert early["facts"] == [] and early["excluded"] == {"candidate": 2}, early["excluded"]
+    assert X.publish(s, at=T2).created == (), "a publish pass at T2 cannot see a T3 write"
+    assert X.claims_at(s, T2) == [] and X.engine_payload(s, T2)["rows"] == []
+    at_t3 = X.snapshot(s, T3)
+    assert [r["fact_id"] for r in at_t3["facts"]] == [cand.fact_id]
+    assert at_t3["excluded"] == {"candidate": 1}, "the other reading is still an open candidate at T3"
+    assert len(X.publish(s, at=T3).created) == 1
+    assert X.claims_at(s, T2) == [], "the claim written later still keeps its write clock, not its declared one"
+
+
+def test_a_candidate_written_late_is_absent_from_an_earlier_instant_even_with_the_page_already_there(home):
+    """Both halves of the review's case: the extraction *and* the document it cites arrived late."""
+    st, s, _ = home
+    observe(s, "obs-1")
+    add_doc(home, "early.txt", STATEMENT, now=T1, key="early-doc")
+    F.propose(s, observation_id="obs-1", text=STATEMENT, available_at=T1, recorded_at=T1, doc_key="early-doc",
+              persisted_at=T3)
+    assert X.snapshot(s, T2)["facts"] == [] and X.snapshot(s, T2)["counts"]["excluded"] == 0
+    assert X.snapshot(s, T2)["excluded"] == {}, "not even the open count may reach back"
+    assert X.snapshot(s, T3)["counts"]["excluded"] == 2
+
+
+def test_a_tag_written_late_with_an_earlier_available_at_is_absent_from_an_earlier_view(home):
+    st, s, _ = home
+    observe(s, "obs-1")
+    E.tag_document(s, observation_id="obs-1", text=STATEMENT, on_date=ON_DATE, available_at=T1, recorded_at=T1,
+                   issuer_text="Fictional Bank", origin=C.Origin.FIXTURE, persisted_at=T3)
+    assert X.snapshot(s, T2)["events"] == [] and X.snapshot(s, T2)["counts"]["events"] == 0
+    assert X.snapshot(s, T3)["events"], "the same tag is readable at its own write instant"
+
+
+def test_a_grant_written_late_does_not_move_an_earlier_view_or_the_feed_under_it(home):
+    """The gate is read as it stood at the instant, so a permission row written later cannot widen or narrow history."""
+    st, s, _ = home
+    deliver(home, STATEMENT.encode(), at=T1, uses=("search", "assistant_context"))
+    observe(s, "obs-1")
+    cand = of_metric(propose(s, obs="obs-1", at=T1, doc="cib-2025-fy"), "net_profit_or_loss")
+    confirm(s, cand, at=T1)
+    deliver(home, STATEMENT.replace("1,250.5", "1,254.0").encode(), at=T2, revision_reason="restated",
+            uses=("search",), persisted_at=T3)
+    assert len(X.publish(s, at=T2, use="search").created) == 1, "the feed under the older instant has a row to hide"
+    for use in ("search", "assistant_context"):
+        body = X.snapshot(s, T2, use=use)
+        assert [d["doc_key"] for d in body["documents"]] == ["cib-2025-fy"], use
+        assert len(body["facts"]) == 1, f"{use}: {body['access']}"
+        assert len(X.claims_at(s, T2, use=use)) == 1, use
+    later = X.snapshot(s, T3, use="assistant_context")
+    assert later["facts"] == [] and later["access"]["withheld"]["facts"] == 1, "the narrowing does reach T3"
+    assert X.claims_at(s, T3, use="assistant_context") == []
+
+
+def test_a_source_health_view_ignores_an_attempt_this_system_had_not_recorded_yet(home):
+    """The window a health judgement covers is a claim about the source; the write clock is a fact about us."""
+    st, s, _ = home
+    deliver(home, STATEMENT.encode(), at=T1, persisted_at=T3)
+    early = H.derive(s, source_id="fixture:egx-beta", as_of=T2, record=False, origin=C.Origin.DEMO)
+    assert early.state is SourceState.UNKNOWN and early.attempts == 0, early.reason
+    assert X.snapshot(s, T2)["sources"] == [], "an attempt not yet written is not even a source to report"
+    late = H.derive(s, source_id="fixture:egx-beta", as_of=T3, record=False)
+    assert late.attempts == 1 and late.state is SourceState.HEALTHY, late.reason
+    assert [r["source_id"] for r in X.snapshot(s, T3)["sources"]] == ["fixture:egx-beta"]
+
+
+def test_a_row_with_no_write_clock_is_counted_as_unbounded_rather_than_assumed_safe(home):
+    """The guarantee binds a row that carries the clock; a row that does not is bounded only by what it declares.
+
+    Silence here would be the leak wearing a different coat: a report that said "nothing later than this instant
+    appears" over rows written with no write clock would be claiming a property the record cannot support.
+    """
+    st, s, _ = home
+    observe(s, "obs-1")
+    add_doc(home, "no-clock.txt", STATEMENT, now=T1, key="no-clock")
+    propose(s, obs="obs-1", at=T1, doc="no-clock")
+    body = X.snapshot(s, T2)
+    assert body["persistence"]["unbounded"] > 0 and body["persistence"]["bounded"] == 0, body["persistence"]
+    assert any("no write clock" in note for note in body["notes"]), body["notes"]
+
+    deliver(home, STATEMENT.encode(), key="clocked", at=T1, persisted_at=T3)
+    assert X.snapshot(s, T2)["counts"]["documents"] == 1, "the clocked document is still absent at T2"
+    bounded = X.snapshot(s, T3)
+    assert bounded["persistence"]["bounded"] >= 1, bounded["persistence"]
+
+
+def test_the_write_clock_is_part_of_the_vocabulary_the_report_answers(home):
+    joined = " ".join(f"{q} {f}" for q, f in X.VOCABULARY).lower()
+    assert "persisted_at" in joined, "the trusted write instant has a named field, not a implied one"
+    body = X.snapshot(home[1], T2)
+    assert any("persisted_at" in f.lower() for _q, f in X.VOCABULARY)
+    assert any("persisted_at" in row["field"] for row in body["vocabulary"])
+
+
 def test_late_arrivals_leave_the_earlier_snapshot_report_and_digest_byte_identical(home):
     """Rebuilding an issued report after the world moved must give the bytes it gave then, digest included.
 
@@ -581,7 +707,7 @@ def test_no_section_of_the_snapshot_is_invisible_to_its_digest(home):
         assert C.content_hash({k: v for k, v in full.items() if k not in ("digest", key)}) != full["digest"], \
             f"{key} could change and the digest would not know"
     assert set(full) == {"export_version", "as_of", "vocabulary", "policy", "rule_version", "facts", "events",
-                         "documents", "sources", "excluded", "access", "notes", "counts", "digest"}, \
+                         "documents", "sources", "excluded", "access", "notes", "counts", "persistence", "digest"}, \
         "a new snapshot section is a new digest obligation, so adding one must be said here as well"
 
 

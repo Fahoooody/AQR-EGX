@@ -15,12 +15,19 @@ invents a third clock:
   ran the extractor;
 * the time a review put that extraction in force — ``FactReview.at`` / ``.method`` / ``.by``;
 * the time a tag became usable — ``DocumentEvent.available_at``;
+* the time *this system* actually wrote each of those rows — ``persisted_at``, the trusted write clock. It is a
+  third kind of clock, not a third value of the declared ones: a retry of yesterday's page legitimately carries
+  yesterday's ``available_at`` and today's write instant, and a view at an earlier instant is bounded by the
+  later of the two. ``usable_at`` on each record is that later-of-two, and every filter below uses it;
 * and the time a snapshot is allowed to see — the ``as_of`` argument, and nothing else.
 
 So a source publication date never makes a document available, and a failed listing request never implies we
 saw a document. ``snapshot`` answers "what did this system know at that instant", which for a decision this
 system issued is bounded by ``recorded_at`` as well as ``available_at`` — the same two-clock rule
-``news.news_spans`` already applies, reused here rather than re-derived.
+``news.news_spans`` already applies, reused here rather than re-derived. The write clock joins that bound for the
+newsdoc rows that carry it, and ``persistence`` counts the rows that do not instead of assuming them safe. The
+one record in this view with no write clock is ``SourceHealth``: its window is a claim about the source, so its
+attempts are bounded by the attempts' own clocks and the health row is reported with the instant it names.
 
 Access is part of knowing. A view is built for one stated ``use`` and gated by the library's own records as they
 stood at that instant — the mark on the version in force then, and the permission row recorded by then — so a
@@ -50,7 +57,8 @@ from egxlab.library import LibraryPermission, LibraryVersion, USES
 from egxlab.newsdoc import events as E
 from egxlab.newsdoc import facts as F
 from egxlab.newsdoc import health as H
-from egxlab.newsdoc.records import FactStatus, FetchAttempt, SourceHealth
+from egxlab.newsdoc.records import (DocumentEvent, FactCandidate, FactReview, FactStatus, FetchAttempt,
+                                    SourceHealth, usable_from)
 
 EXPORT_VERSION = "newsdoc.export/1"
 CLAIM_TYPE = "financial_fact"      # the literal contracts.EvidenceClaim already reserves for this feed
@@ -65,8 +73,10 @@ VOCABULARY: tuple[tuple[str, str], ...] = (
     ("when an extraction became usable", "FactCandidate.available_at + extraction_method / method_detail"),
     ("when a review put a fact in force", "FactReview.at + .method + .by"),
     ("when a tag became usable", "DocumentEvent.available_at / .recorded_at"),
-    ("what a snapshot may see", "the as_of argument, filtered on available_at and recorded_at"),
-    ("what a decision this system issued may use", "recorded_at as well as available_at (WORKER_RULES rule 2)"),
+    ("when this system actually wrote a row", "persisted_at on the attempt, candidate, review and tag rows; a view "
+                                             "bounds them at usable_at, the later of that and the declared clock"),
+    ("what a snapshot may see", "the as_of argument, filtered on available_at and usable_at"),
+    ("what a decision this system issued may use", "usable_at as well as available_at (WORKER_RULES rule 2)"),
     ("what this use was allowed to show", "access: LibraryVersion.sensitivity of the version in force + the "
                                           "newest LibraryPermission recorded by the cutoff (never a later one)"),
 )
@@ -120,10 +130,16 @@ def event_rows(store: Store, as_of: datetime, *, security_id: str | None = None)
 
 
 def source_rows(store: Store, as_of: datetime, *, source_ids: list[str] | None = None) -> list[dict]:
-    """Per-source state as it stood at ``as_of``, plus an explicit UNKNOWN for a source nothing was tried from."""
+    """Per-source state as it stood at ``as_of``, plus an explicit UNKNOWN for a source nothing was tried from.
+
+    A source enters the list only through an attempt this system had *written* by the cutoff — ``usable_at``, not
+    ``requested_at`` — so a re-recorded old attempt cannot populate a source that was not yet on the record. The
+    health row itself carries no write clock: ``newsdoc.health`` rebuilds it from the bounded attempts at the
+    instant it is asked, and a row already on the record is read at the instant of its own window.
+    """
     ids = source_ids
     if ids is None:
-        ids = sorted({a.source_id for a in store.query(FetchAttempt) if a.requested_at <= as_of})
+        ids = sorted({a.source_id for a in store.query(FetchAttempt) if a.usable_at <= as_of})
     rows: list[dict] = []
     for sid in ids:
         latest: SourceHealth | None = H.latest(store, sid, as_of=as_of)
@@ -246,6 +262,23 @@ def _gate(rows: list[dict], view: AccessView) -> tuple[list[dict], int, int, dic
     return kept, withheld, ungoverned, reasons
 
 
+# ------------------------------------------------------------------ how much of this view the write clock bounds
+def persistence(store: Store, as_of: datetime) -> dict[str, int]:
+    """Rows in this view bounded by a trusted write clock, and rows that have none.
+
+    A row with ``persisted_at`` is bounded at ``usable_at`` no matter what its declared clocks say, so the
+    promise "nothing later than this instant appears here" is supported for it. A row without one is bounded only
+    by what its caller declared, which a late retry can declare honestly and wrongly. Counting both, and saying
+    which is which, is the difference between a guarantee and an assumption — and this counts the rows the view
+    rests on, including the candidates sitting behind ``excluded`` and the attempts behind the source list.
+    """
+    rows = [r for r in (list(store.query(DocumentEvent)) + list(store.query(FactCandidate))
+                        + list(store.query(FactReview)) + list(store.query(FetchAttempt)))
+            if r.usable_at <= as_of]
+    bounded = sum(1 for r in rows if r.persisted_at is not None)
+    return {"bounded": bounded, "unbounded": len(rows) - bounded}
+
+
 # ------------------------------------------------------------------ the snapshot
 def snapshot(store: Store, as_of: datetime, *, security_id: str | None = None,
              source_ids: list[str] | None = None, use: str = USE_DEFAULT) -> dict[str, Any]:
@@ -284,12 +317,23 @@ def snapshot(store: Store, as_of: datetime, *, security_id: str | None = None,
     if facts_free or events_free:
         notes.append(f"{facts_free + events_free} row(s) cite no library document, so no grant governs them: they "
                      f"are counted as ungoverned rather than reported as permitted")
+    bounded_rows = persistence(store, as_of)
+    if bounded_rows["unbounded"]:
+        notes.append(f"{bounded_rows['unbounded']} row(s) in the state behind this view carry no write clock "
+                     f"(persisted_at), so they are bounded only by the clocks their writer declared; the promise "
+                     f"that nothing later than this instant appears is supported outright for the "
+                     f"{bounded_rows['bounded']} row(s) that do carry one")
+    if sources:
+        notes.append(f"{len(sources)} source state(s) come from newsdoc.health, whose record carries no write "
+                     f"clock: the attempts inside each window are bounded here, and the health row states the "
+                     f"instant its own window covers")
     body: dict[str, Any] = {
         "export_version": EXPORT_VERSION, "as_of": as_of.isoformat(),
         "vocabulary": [{"question": q, "field": f} for q, f in VOCABULARY],
         "policy": F.POLICY_VERSION, "rule_version": E.RULE_VERSION,
         "facts": facts, "events": events, "documents": documents, "sources": sources,
         "excluded": excluded,
+        "persistence": bounded_rows,
         "access": {"use": use, "withheld": {"documents": docs_cut, "facts": facts_cut, "events": events_cut},
                    "documents": withheld, "ungoverned": {"facts": facts_free, "events": events_free}},
         "notes": notes,
@@ -367,9 +411,11 @@ def publish(store: Store, *, at: datetime, security_id: str | None = None,
             use: str = USE_DEFAULT) -> PublishResult:
     """Write one claim per fact confirmed at ``at`` and allowed for ``use``, and nothing for anything else.
 
-    ``recorded_at`` on the claim is the review's own instant, not the moment this function happens to run: the
-    claim states a decision this system made then, and the publish clock is inside the citation. That is what
-    keeps a rebuild reproducible while ``claims_at`` still refuses to show a T3 confirmation to a T2 reader.
+    ``recorded_at`` on the claim is the review's own usable instant — the later of the date the review declares
+    and the write clock it carries — not the moment this function happens to run: the claim states a decision
+    this system made then, and the publish clock is inside the citation. That is what keeps a rebuild reproducible
+    while ``claims_at`` still refuses to show a T3 confirmation to a T2 reader, even when the confirmation is
+    dated T1 and re-run today.
     A candidate whose observation row is absent is refused, not published with a dangling provenance pointer.
     A candidate whose document this ``use`` may not show is refused for the same reason and says which document
     and which rule: a ``VERIFIED`` financial fact is the one door the quantitative role reads, so a restricted
@@ -398,7 +444,8 @@ def publish(store: Store, *, at: datetime, security_id: str | None = None,
                                           f"cannot cite a source this system never held"))
             continue
         priors = _prior_claims(store, cand.fact_id)
-        newest = max((p for p in priors if p.recorded_at <= review.at), key=lambda p: p.recorded_at, default=None)
+        reviewed_at = usable_from(review.at, review.persisted_at)
+        newest = max((p for p in priors if p.recorded_at <= reviewed_at), key=lambda p: p.recorded_at, default=None)
         if newest is not None and str(newest.value) == str(entry.value):
             replayed.append(newest.claim_id)
             continue
@@ -406,7 +453,7 @@ def publish(store: Store, *, at: datetime, security_id: str | None = None,
             claim_id=_claim_id(cand, review, entry.value), observation_id=cand.observation_id, origin=cand.origin,
             claim_type=CLAIM_TYPE, security_id=cand.security_id, period=cand.period, metric=cand.metric,
             value=entry.value, unit=cand.unit, currency=cand.currency, available_at=cand.available_at,
-            recorded_at=review.at, evidence_span=_span_for(cand, review), verification=C.Verification.VERIFIED,
+            recorded_at=reviewed_at, evidence_span=_span_for(cand, review), verification=C.Verification.VERIFIED,
             supersedes=newest.claim_id if newest else None)
         if store.put(claim, id_field="claim_id", as_of=review.at.date()):
             created.append(claim.claim_id)
@@ -471,4 +518,4 @@ def engine_payload(store: Store, cutoff: datetime, *, security_ids: set[str] | N
 
 __all__ = ["EXPORT_VERSION", "CLAIM_TYPE", "USE_DEFAULT", "VOCABULARY", "PublishResult", "AccessView",
            "document_rows", "event_rows", "source_rows", "access_view", "snapshot", "canonical", "facts_csv",
-           "publish", "claims_at", "engine_payload"]
+           "publish", "claims_at", "engine_payload", "persistence"]

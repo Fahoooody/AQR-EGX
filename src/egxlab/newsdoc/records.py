@@ -23,6 +23,29 @@ def _aware(v: datetime | None) -> datetime | None:
     return v
 
 
+def usable_from(declared: datetime | None, persisted_at: datetime | None) -> datetime | None:
+    """The later of the instant a row declares and the instant this system actually wrote it.
+
+    ``available_at`` and ``recorded_at`` are clocks the *caller* states: they come from the delivery, the
+    extraction run or the review, and a late retry legitimately carries an old one. ``persisted_at`` is the
+    trusted write instant the caller took from the persistence clock when the row landed. A view at an earlier
+    instant is bounded by the later of the two, because a row this system had not yet written is not evidence
+    it held — the same conclusion ``library.eligible`` reaches for a historical scope (``library.py:575``).
+
+    Rows written before this field existed carry ``None`` and keep the declared clock alone, which is why
+    ``newsdoc.export`` reports them as unbounded rather than assuming the guarantee.
+
+    The field is supplied by the writer, so it is a convention until a caller enforces it: ``Store.put`` stamps
+    its own envelope column (``docs.recorded_at``) from the same persistence clock and nothing in a payload can
+    change that. A reviewer can therefore compare the declared ``persisted_at`` with the envelope and see a lie;
+    making the envelope the source of truth for reads would be a change to governed ``db/store.py``, not to this
+    module.
+    """
+    if declared is None or (persisted_at is not None and persisted_at > declared):
+        return persisted_at
+    return declared
+
+
 class AttemptOutcome(str, Enum):
     """What a fetch attempt actually produced. Only ``CONTENT`` may be promoted to evidence."""
 
@@ -133,8 +156,14 @@ class FetchAttempt(Record):
     observation_id: str | None = None
     doc_key: str | None = None
     notes: str | None = None
+    persisted_at: datetime | None = None    # this system's own write clock, not a clock the delivery states
 
-    _v = field_validator("requested_at", "responded_at")(_aware)
+    _v = field_validator("requested_at", "responded_at", "persisted_at")(_aware)
+
+    @property
+    def usable_at(self) -> datetime:
+        """The earliest instant a point-in-time view may place this delivery at."""
+        return usable_from(self.requested_at, self.persisted_at)
 
     @staticmethod
     def make_id(*, source_id: str, url: str, requested_at: datetime, content_sha: str | None) -> str:
@@ -207,8 +236,14 @@ class DocumentEvent(Record):
     excerpt: str | None = None
     supersedes: str | None = None
     notes: str | None = None
+    persisted_at: datetime | None = None     # this system's own write clock, not the tag's declared one
 
-    _v = field_validator("effective_at", "available_at", "recorded_at")(_aware)
+    _v = field_validator("effective_at", "available_at", "recorded_at", "persisted_at")(_aware)
+
+    @property
+    def usable_at(self) -> datetime:
+        """The earliest instant a point-in-time view may place this tag at."""
+        return usable_from(self.recorded_at, self.persisted_at)
 
 
 class FactCandidate(Record):
@@ -236,8 +271,14 @@ class FactCandidate(Record):
     method_detail: str | None = None      # engine, version, language, settings when OCR was used
     available_at: datetime
     recorded_at: datetime
+    persisted_at: datetime | None = None     # this system's own write clock, not the run's declared one
 
-    _v = field_validator("available_at", "recorded_at")(_aware)
+    _v = field_validator("available_at", "recorded_at", "persisted_at")(_aware)
+
+    @property
+    def usable_at(self) -> datetime:
+        """The earliest instant a point-in-time view may place this reading at."""
+        return usable_from(self.recorded_at, self.persisted_at)
 
     @staticmethod
     def make_id(*, observation_id: str, metric: str, period: str | None, scope: ReportScope, page: int | None,
@@ -257,8 +298,14 @@ class FactReview(Record):
     at: datetime
     corrected_value: Decimal | None = None
     note: str | None = None
+    persisted_at: datetime | None = None     # this system's own write clock, not the decision's declared instant
 
-    _v = field_validator("at")(_aware)
+    _v = field_validator("at", "persisted_at")(_aware)
+
+    @property
+    def usable_at(self) -> datetime:
+        """The earliest instant a point-in-time view may place this decision at."""
+        return usable_from(self.at, self.persisted_at)
 
     @staticmethod
     def make_id(*, fact_id: str, at: datetime, decision: FactStatus, by: str) -> str:

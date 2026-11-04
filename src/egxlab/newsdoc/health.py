@@ -22,9 +22,15 @@ _MAX_BASIS = 400
 
 def attempts_for(store: Store, source_id: str, *, as_of: datetime,
                  window_from: datetime | None = None) -> list[FetchAttempt]:
-    """Attempts this system had recorded for one source at ``as_of`` — nothing recorded later counts."""
+    """Attempts this system had recorded for one source at ``as_of`` — nothing recorded later counts.
+
+    The bound is the attempt's ``usable_at`` — the later of the time the delivery declares and the instant
+    this system actually wrote the row — so a retry re-recorded today with yesterday's timestamp cannot make
+    yesterday's health judgement look busier, or healthier, than it was. The ``window_from`` floor stays on
+    the declared clock: it describes the slice of *source* history under review, not our own write order.
+    """
     rows = store.query(FetchAttempt, where="json_extract(payload,'$.source_id') = ?", params=(source_id,))
-    out = [a for a in rows if a.requested_at <= as_of and (window_from is None or a.requested_at >= window_from)]
+    out = [a for a in rows if a.usable_at <= as_of and (window_from is None or a.requested_at >= window_from)]
     return sorted(out, key=lambda a: (a.requested_at, a.attempt_id))
 
 

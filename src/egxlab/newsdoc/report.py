@@ -81,9 +81,19 @@ def banner(mode: str, as_of: datetime, digest: str) -> list[str]:
                  f"`{as_of.isoformat()}`. No model wrote any sentence in this report.")
     lines.append(f"Snapshot digest `{digest}` — the same state re-renders to the same bytes; a different digest "
                  f"means different rows, not different wording.")
-    lines.append("Anything that arrived after the instant above is absent here, including later reviews, "
-                 "corrections and rejections. Research and manual decision support only: this places no order and "
-                 "is not investment advice.")
+    lines.append("Anything this system wrote after the instant above is absent here for the rows that carry a "
+                 "write clock (`persisted_at`): documents, extractions, reviews, tags and attempts are each placed "
+                 "no earlier than the later of the clock they declare and the clock they were written at, so a "
+                 "later review, correction or rejection cannot reach back. Counts of the rows this view rests on "
+                 "that carry no write clock appear under *Not handed on* — for those the bound is the clock their "
+                 "writer declared, and this report says which is which instead of claiming more. Source-health "
+                 "rows are in that second group: their state is derived from the bounded attempts of the window, "
+                 "while the health record itself carries the window's instant, not a write clock.")
+    lines.append("That is a guarantee about *later writes*, not about *current restrictions*: an access change "
+                 "that happened after this instant can change what a report newly rendered at this instant is "
+                 "allowed to show, even though it rewrote no row here. Check the standing grant before reusing an "
+                 "issued report.")
+    lines.append("Research and manual decision support only: this places no order and is not investment advice.")
     return lines
 
 

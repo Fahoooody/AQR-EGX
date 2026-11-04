@@ -17,7 +17,7 @@ import pytest
 from egxlab import contracts as C
 from egxlab import library as L
 from egxlab.config import load_settings
-from egxlab.db.store import Store
+from egxlab.db.store import IdempotencyConflict, Store
 from egxlab.newsdoc import capture as cap
 from egxlab.newsdoc.records import AttemptOutcome, FetchAttempt, PublicationClaim
 
@@ -423,6 +423,207 @@ def test_an_unstated_basis_keeps_the_basis_on_the_record(home):
     assert len(L.permissions(s, "egx-bulletin-1")) == 1
     assert L.permissions(s, "egx-bulletin-1")[0].basis == "licence 12, search only"
     assert "licence 12, search only" in out.attempt.notes, "the note quotes the basis on the record, not the default"
+
+
+# ------------------------------------------------- the grant that authorises nothing (blocker 1, Claude 9f154c9)
+def test_a_revision_for_a_use_the_standing_grant_never_allowed_is_never_registered(home):
+    """A revision stated for one use the record does not allow used to arrive readable for a use it never named.
+
+    ``_decide_grant`` intersected the stated uses with the grant and handed the empty result on: the version was
+    still created, and because the library's grant is a document-level row, the new revision came back for
+    ``search`` — a use this delivery never asked for and no owner ever joined to these bytes. Registering nothing
+    is the only in-scope reading of "the revision must remain inaccessible for both uses": the bytes and the
+    observation stay held, and the attempt row says why the document did not move.
+    """
+    st, s = home
+    v1 = _capture(st, s, PAGE_A, granted_by=ALICE, promote_uses=("search",)).version
+    out = _capture(st, s, PAGE_B, at=T0 + timedelta(hours=1), revision_reason="the source republished the page",
+                   granted_by=BOB, promote_uses=("assistant_context",))
+    assert out.version is None, "an empty intersection makes no revision"
+    assert [v.version for v in L.versions(s, "egx-bulletin-1")] == [1]
+    assert [p.uses for p in L.permissions(s, "egx-bulletin-1")] == [["search"]], "no grant was written for a use refused"
+    assert len(_attempts(s)) == 2 and _obs_count(s) == 2, "the delivery is evidence even though the document did not move"
+    assert out.grant_declined and "share nothing" in out.attempt.notes and "assistant_context" in out.attempt.notes
+    held_search, _ = L.eligible(s, st, L.Scope(as_of=T0 + timedelta(hours=2), use="search"))
+    assert [v.version for v in held_search] == [1], "the refused revision is not readable for search either"
+    held_assistant, why = L.eligible(s, st, L.Scope(as_of=T0 + timedelta(hours=2), use="assistant_context"))
+    assert held_assistant == [] and why["NO_PERMISSION"] == 1, why
+
+
+def test_a_revision_offered_for_no_use_at_all_is_refused_against_a_standing_grant(home):
+    """The same arithmetic with an empty stated list: intersecting nothing with something is still nothing."""
+    st, s = home
+    _capture(st, s, PAGE_A, granted_by=ALICE, promote_uses=("search",))
+    out = _capture(st, s, PAGE_B, at=T0 + timedelta(hours=1), revision_reason="the source republished the page",
+                   granted_by=BOB, promote_uses=())
+    assert out.version is None and [v.version for v in L.versions(s, "egx-bulletin-1")] == [1]
+    assert "share nothing" in out.attempt.notes
+
+
+def test_a_first_delivery_that_states_no_uses_registers_an_inaccessible_document(home):
+    """With no grant on the record there is nothing to intersect: the empty list is taken as stated, and it holds.
+
+    This is the direction that cannot leak — the document arrives governed by a row that names no use — so it is
+    reported as held rather than refused. Per-revision inaccessibility is the governed ``library.py`` question.
+    """
+    st, s = home
+    out = _capture(st, s, PAGE_A, granted_by=ALICE, promote_uses=())
+    assert out.version is not None and out.version.version == 1
+    assert [p.uses for p in L.permissions(s, "egx-bulletin-1")] == [[]]
+    for use in ("search", "assistant_context"):
+        held, why = L.eligible(s, st, L.Scope(as_of=T0 + timedelta(hours=1), use=use))
+        assert held == [] and why["NO_PERMISSION"] == 1, use
+
+
+# --------------------------------------------- the mark that arrived as nothing (blocker 2, Claude 9f154c9)
+def test_a_mark_spelt_with_the_wrong_case_or_a_stray_space_is_the_mark_it_names(home):
+    """``"Restricted"`` and ``"holdout "`` matched no mark, so the stated answer was dropped and the document stayed normal."""
+    st, s = home
+    out = _capture(st, s, PAGE_A, granted_by=ALICE, sensitivity="Restricted")
+    assert out.version.sensitivity == "restricted", "the mark the caller stated is the mark on the record"
+    tighter = _capture(st, s, PAGE_B, at=T0 + timedelta(hours=1), revision_reason="held back at the issuer's request",
+                       granted_by=ALICE, sensitivity="holdout ")
+    assert tighter.version.sensitivity == "holdout"
+    blocked, why = L.eligible(s, st, L.Scope(as_of=T0 + timedelta(hours=2), use="search"))
+    assert blocked == [] and why["HOLDOUT"] == 1
+
+
+@pytest.mark.parametrize("stated", ["confidential", "re stricted", "internal-only", ""],
+                         ids=["unknown-word", "unknown-internal-space", "unknown-hyphenated", "blank"])
+def test_an_unrecognised_mark_is_refused_before_anything_is_written(home, stated):
+    """A mark this system cannot name is not a mark: refusing the call is the only reading that cannot downgrade.
+
+    Folding case and surrounding space is courtesy — ``"Restricted"`` and ``"holdout "`` name a real mark (the
+    test above). A value that names none is not a spelling problem to guess through: the library scale is
+    ``normal``/``restricted``/``holdout``, and the one default that would make this call succeed is the silent
+    ``normal`` that leaked the page.
+    """
+    st, s = home
+    _capture(st, s, PAGE_A, granted_by=ALICE)
+    with pytest.raises(ValueError, match="sensitivity"):
+        _capture(st, s, PAGE_B, at=T0 + timedelta(hours=1), revision_reason="the source republished the page",
+                 granted_by=ALICE, sensitivity=stated)
+    assert [v.version for v in L.versions(s, "egx-bulletin-1")] == [1], "the bad call registered no revision"
+    assert len(L.permissions(s, "egx-bulletin-1")) == 1
+    assert len(_attempts(s)) == 1 and _obs_count(s) == 1, "a refused call leaves no attempt row either"
+
+
+def test_a_normalised_mark_still_cannot_reset_a_stricter_one(home):
+    """Normalising the spelling must not turn a loose statement into a lifting of the standing mark."""
+    st, s = home
+    _capture(st, s, PAGE_A, granted_by=ALICE, sensitivity="holdout")
+    out = _capture(st, s, PAGE_B, at=T0 + timedelta(hours=1), revision_reason="the source republished the page",
+                   granted_by=ALICE, sensitivity="Restricted")
+    assert out.version.sensitivity == "holdout"
+    assert "was not reset" in out.attempt.notes
+
+
+# ------------------------------------------ the retry that rewrote history (blocker 3, Claude 9f154c9)
+def test_a_stale_retry_of_an_older_delivery_adds_no_version_after_a_newer_one(home):
+    """The attempt row is the delivery's identity, so it has to be read before the library is touched.
+
+    Reading it after ``add_document`` meant a late-arriving retry of the v2 delivery re-registered the v2 bytes as
+    a fourth version — the document moving backwards on the strength of an old clock — and then collided with its
+    own attempt row. The retry now resolves to what that delivery did, and the library does not move.
+    """
+    st, s = home
+    _capture(st, s, PAGE_A, granted_by=ALICE, promote_uses=BOTH)
+    at_v2 = T0 + timedelta(hours=1)
+    made = _capture(st, s, PAGE_B, at=at_v2, revision_reason="the source republished the page",
+                    granted_by=BOB, promote_uses=("search",))
+    _capture(st, s, PAGE_A, at=T0 + timedelta(hours=2), revision_reason="the source reverted the page",
+             granted_by=BOB, promote_uses=("search",))
+    retry = _capture(st, s, PAGE_B, at=at_v2, revision_reason="the source republished the page",
+                     granted_by=BOB, promote_uses=("search",))
+    assert retry.resolved_from_record is True
+    assert retry.attempt.attempt_id == made.attempt.attempt_id
+    assert retry.version.version == 2, "the retry reports the version that delivery actually made"
+    assert [v.version for v in L.versions(s, "egx-bulletin-1")] == [1, 2, 3], "a late retry adds no fourth version"
+    assert len(L.permissions(s, "egx-bulletin-1")) == 2
+    assert len(_attempts(s)) == 3 and _obs_count(s) == 3
+
+
+def test_a_restart_under_a_new_run_id_resolves_to_the_recorded_outcome(home):
+    """``attempt_id`` names the delivery, not the run that carried it: a restart is the same delivery."""
+    st, s = home
+    made = _capture(st, s, PAGE_A, granted_by=ALICE, promote_uses=BOTH)
+    again = _capture(st, s, PAGE_A, granted_by=ALICE, promote_uses=BOTH, run_id="run-2")
+    assert again.resolved_from_record is True
+    assert again.attempt.attempt_id == made.attempt.attempt_id
+    assert again.attempt.run_id == "run-1", "the recorded row keeps the run that wrote it; nothing is edited"
+    assert len(_attempts(s)) == 1 and _obs_count(s) == 1
+    assert len(L.versions(s, "egx-bulletin-1")) == 1 and len(L.permissions(s, "egx-bulletin-1")) == 1
+
+
+def test_a_retry_after_the_owner_withdrew_access_reopens_nothing(home):
+    """Retry coverage the review asked to keep: a withdrawal must survive the delivery that arrived under it.
+
+    The retry resolves from the record, so it cannot restate a use the owner took away, cannot add a permission
+    row, and cannot make the revised bytes readable for either use.
+    """
+    st, s = home
+    _capture(st, s, PAGE_A, granted_by=ALICE, promote_uses=BOTH)
+    L.set_permission(s, "egx-bulletin-1", uses=[], granted_by=ALICE, basis="withdrawn at the issuer's request",
+                     now=T0 + timedelta(minutes=30))
+    made = _capture(st, s, PAGE_B, at=T0 + timedelta(hours=1), revision_reason="the source republished the page",
+                    granted_by=BOB, promote_uses=BOTH)
+    assert made.version.version == 2, "the bytes are still held: the correction is to access, not to retention"
+    retry = _capture(st, s, PAGE_B, at=T0 + timedelta(hours=1), revision_reason="the source republished the page",
+                     granted_by=BOB, promote_uses=BOTH)
+    assert retry.resolved_from_record is True
+    perms = L.permissions(s, "egx-bulletin-1")
+    assert len(perms) == 2 and perms[-1].uses == []
+    assert len(L.versions(s, "egx-bulletin-1")) == 2
+    for use in ("search", "assistant_context"):
+        held, why = L.eligible(s, st, L.Scope(as_of=T0 + timedelta(hours=3), use=use))
+        assert held == [] and why["NO_PERMISSION"] == 1, use
+
+
+def test_a_retry_of_a_delivery_the_rollback_undid_still_makes_the_revision(home):
+    """The other half of the same change: resolving reads the *committed* record, and a rollback left none."""
+    st, s = home
+    _capture(st, s, PAGE_A, granted_by=ALICE, promote_uses=BOTH)
+    other = _hold_write_lock(s)
+    try:
+        with pytest.raises(cap.CaptureWriteError, match="nothing from it was committed"):
+            _capture(st, s, PAGE_B, at=T0 + timedelta(hours=1), revision_reason="the source republished the page",
+                     granted_by=BOB, promote_uses=("search",))
+    finally:
+        _release_write_lock(other)
+    made = _capture(st, s, PAGE_B, at=T0 + timedelta(hours=1), revision_reason="the source republished the page",
+                    granted_by=BOB, promote_uses=("search",))
+    assert made.resolved_from_record is False and made.version.version == 2
+    assert len(_attempts(s)) == 2 and [p.granted_by for p in L.permissions(s, "egx-bulletin-1")] == [ALICE, BOB]
+
+
+def test_a_basis_longer_than_the_library_field_matches_its_own_row(home):
+    """``_put_permission`` stores ``basis.strip()[:300]``; comparing the untruncated string never matched, so every
+    restatement under one long licence appended another permission row that read like a fresh grant."""
+    st, s = home
+    long_basis = "licence " + ("group compliance approval, " * 20)
+    _capture(st, s, PAGE_A, granted_by=ALICE, retention_basis=long_basis, promote_uses=("search",))
+    out = _capture(st, s, PAGE_B, at=T0 + timedelta(hours=1), revision_reason="the source republished the page",
+                   granted_by=ALICE, retention_basis=long_basis, promote_uses=("search",))
+    perms = L.permissions(s, "egx-bulletin-1")
+    assert len(perms) == 1, f"one grant, one row: {len(perms)} rows for {long_basis[:30]}…"
+    assert perms[0].basis == long_basis.strip()[:300]
+    assert out.resolved_from_record is False and out.version.version == 2
+
+
+def test_the_same_clock_with_a_different_delivery_is_still_a_collision(home):
+    """Resolution is not forgiveness: a repeat that says something else about the delivery is refused outright.
+
+    Different bytes at the same instant are a different id and take the normal revision rules (the tests above);
+    the same id with a different *response* — here a different responded_at — is two claims about one moment, and
+    the store has always refused to merge them. Nothing is written either way.
+    """
+    st, s = home
+    _capture(st, s, PAGE_A, granted_by=ALICE)
+    with pytest.raises(IdempotencyConflict, match="already on the record"):
+        _capture(st, s, PAGE_A, granted_by=ALICE, responded=T0 + timedelta(seconds=9))
+    assert len(_attempts(s)) == 1 and _obs_count(s) == 1
+    assert [v.version for v in L.versions(s, "egx-bulletin-1")] == [1]
+    assert len(L.permissions(s, "egx-bulletin-1")) == 1
 
 
 # --------------------------------------------------------------------- what may never be promoted

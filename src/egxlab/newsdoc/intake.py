@@ -6,10 +6,12 @@ intake deliberately does *not* do is borrow the authority of a fetch. The instan
 the only clock that becomes ``available_at``; a date printed on the page or typed by the owner is
 recorded as a ``PublicationClaim`` and stays a claim, because we did not see the publication happen.
 
-Every file that is looked at gets exactly one row: held, replayed, retained-but-not-registered, or
+Every file that is looked at gets exactly one row: held, replayed, retained-but-not-registered, partial, or
 refused with its reason. The one exception is a delivery the store itself refused, which rolls back whole
 and writes nothing so that re-running it can succeed; the scan reports it as a refusal naming the file. A
-scan therefore reports counts and never an unqualified "all complete", and the folder is walked once per
+follow-up write outside that transaction — the ``PublicationClaim`` for a date the page prints — can fail on
+its own while the delivery stands, which is reported as ``PARTIAL`` rather than as a whole intake. A scan
+therefore reports counts and never an unqualified "all complete", and the folder is walked once per
 call — no watcher, no schedule, nothing recurring installed here.
 
 The promotion rule is inherited, not reimplemented: intake calls ``capture.capture`` with a declared
@@ -20,10 +22,11 @@ re-drop of a corrected file carries the standing grant forward instead of quietl
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
+import sqlite3
 from typing import Callable
 
 from egxlab import contracts as C
@@ -43,6 +46,7 @@ class IntakeStatus(str, Enum):
     HELD = "HELD"                                   # an observation, and a new library version
     REPLAYED = "REPLAYED"                           # already held at this key; the repeat is an attempt row only
     RETAINED_NOT_REGISTERED = "RETAINED_NOT_REGISTERED"  # bytes and observation kept, the library refused the document
+    PARTIAL = "PARTIAL"                             # part of the delivery is on the record and part is not
     REFUSED = "REFUSED"                             # nothing was written
 
 
@@ -78,16 +82,23 @@ class IntakeScan:
     def refusals(self) -> tuple[IntakeResult, ...]:
         return tuple(r for r in self.results if r.status is IntakeStatus.REFUSED)
 
+    @property
+    def partials(self) -> tuple[IntakeResult, ...]:
+        """Files whose delivery is only partly on the record — the half that is missing says what to re-run."""
+        return tuple(r for r in self.results if r.status is IntakeStatus.PARTIAL)
+
     def summary(self) -> str:
-        """Counts first, then every refusal with its reason. Nothing is left out of the sentence."""
+        """Counts first, then every refusal and every partial with its reason. Nothing is left out of the sentence."""
         if not self.results:
             return "the drop folder held nothing: 0 file(s) seen, nothing held, nothing refused"
         by = sorted((k, v) for k, v in self.counts.items() if k != "seen")
         text = ", ".join(f"{v} {k.lower()}" for k, v in by)
-        refused = self.refusals
         tail = ""
+        refused = self.refusals
         if refused:
-            tail = "; refused — " + " | ".join(f"`{r.path}` {r.reason}" for r in refused)
+            tail += "; refused — " + " | ".join(f"`{r.path}` {r.reason}" for r in refused)
+        if self.partials:
+            tail += "; partial — " + " | ".join(f"`{r.path}` {r.reason}" for r in self.partials)
         return f"{len(self.results)} file(s) seen in one scan: {text}{tail}"
 
 
@@ -95,6 +106,17 @@ def _refusal(path: str, source_id: str, intake_at: datetime, reason: str, *, doc
              attempt: FetchAttempt | None = None) -> IntakeResult:
     return IntakeResult(path=path, source_id=source_id, intake_at=intake_at, status=IntakeStatus.REFUSED,
                         reason=reason, doc_key=doc_key, attempt=attempt)
+
+
+def _finished(res: IntakeResult, claim_gap: str | None) -> IntakeResult:
+    """Say so when only part of a delivery is on the record.
+
+    ``HELD`` would be a lie over a missing claim and ``REFUSED`` would deny a document that is genuinely held, so
+    the state names both halves and the reason says which one a re-run completes.
+    """
+    if claim_gap is None:
+        return res
+    return replace(res, status=IntakeStatus.PARTIAL, reason=f"{res.reason} Partial: {claim_gap}")
 
 
 def _url_for(source_id: str, name: str, zone: str) -> str:
@@ -209,23 +231,34 @@ def intake_file(store: Store, settings: Settings, *, path: str | Path, source_id
                         doc_key=key)
 
     claim: PublicationClaim | None = None
+    claim_gap: str | None = None
     if (published_claim or "").strip():
-        claim = capture.parse_publication_claim(store, source_id=source_id, raw_value=published_claim,
-                                                observed_at=intake_at, origin=C.Origin.MANUAL)
+        # A deliberately separate follow-up write: a date the page prints is a claim about the source, not part of
+        # the delivery, so capture does not carry it in its transaction. That also means it can fail on its own,
+        # and a half-recorded delivery reported as whole is the silent loss this module exists to prevent.
+        try:
+            claim = capture.parse_publication_claim(store, source_id=source_id, raw_value=published_claim,
+                                                    observed_at=intake_at, origin=C.Origin.MANUAL)
+        except sqlite3.Error as err:
+            claim_gap = (f"the publication claim {published_claim!r} is not recorded — the store refused that "
+                         f"follow-up write ({type(err).__name__}: {err}) while the delivery itself stands on the "
+                         f"record; re-run the same intake to complete it")
 
     attempt = res.attempt
     if not res.evidence_held:
         marker = f" (vendor marker {attempt.challenge_marker})" if attempt.challenge_marker else ""
         return _refusal(shown, source_id, intake_at,
                         f"the file is not usable material: {attempt.outcome.value}{marker}. The attempt row is on "
-                        "record, so the refusal is evidence rather than a gap in it",
+                        "record, so the refusal is evidence rather than a gap in it"
+                        + (f"; {claim_gap}" if claim_gap else ""),
                         doc_key=key, attempt=attempt)
 
     if res.version is None:
-        return IntakeResult(path=shown, source_id=source_id, intake_at=intake_at,
-                            status=IntakeStatus.RETAINED_NOT_REGISTERED,
-                            reason=attempt.notes or "bytes and observation retained; the library registered nothing",
-                            doc_key=key, attempt=attempt, claim=claim)
+        return _finished(IntakeResult(path=shown, source_id=source_id, intake_at=intake_at,
+                                      status=IntakeStatus.RETAINED_NOT_REGISTERED,
+                                      reason=attempt.notes or "bytes and observation retained; the library "
+                                             "registered nothing",
+                                      doc_key=key, attempt=attempt, claim=claim), claim_gap)
     access = f" Access: {res.grant_note}." if res.grant_declined and res.grant_note else ""
     base = (f"registered as {key} version {res.version.version}"
             f"{' (a revision; the earlier version is still held)' if res.version.version > 1 else ''}")
@@ -233,16 +266,21 @@ def intake_file(store: Store, settings: Settings, *, path: str | Path, source_id
         said = (f" The delivery was offered as a revision ({revision_reason.strip()!r}), but identical bytes make "
                 "no version, so that reason is stated here and nowhere in the library."
                 if (revision_reason or "").strip() else "")
-        return IntakeResult(path=shown, source_id=source_id, intake_at=intake_at, status=IntakeStatus.REPLAYED,
-                            reason=(f"already in the library as {key} version {res.version.version}; nothing was "
-                                    f"overwritten and no new version was made, but this delivery is its own attempt "
-                                    f"row at {attempt.requested_at.isoformat()}.{said}{access}"),
-                            doc_key=key, attempt=attempt, version=res.version, claim=claim)
-    return IntakeResult(path=shown, source_id=source_id, intake_at=intake_at, status=IntakeStatus.HELD,
-                        reason=(f"available_at is the intake instant {attempt.requested_at.isoformat()}; {base}; the "
-                                "attempt and the observation say MANUAL, and the library version is filed under the "
-                                f"home's own origin ({res.version.origin.value}).{access}"),
-                        doc_key=key, attempt=attempt, version=res.version, claim=claim)
+        where = (f"this exact delivery is already on the record as attempt {attempt.attempt_id}, so the retry added "
+                 f"no attempt row, no version and no permission row" if res.resolved_from_record else
+                 f"this delivery is its own attempt row at {attempt.requested_at.isoformat()}")
+        return _finished(IntakeResult(path=shown, source_id=source_id, intake_at=intake_at,
+                                      status=IntakeStatus.REPLAYED,
+                                      reason=(f"already in the library as {key} version {res.version.version}; "
+                                              f"nothing was overwritten and no new version was made, but {where}."
+                                              f"{said}{access}"),
+                                      doc_key=key, attempt=attempt, version=res.version, claim=claim), claim_gap)
+    return _finished(IntakeResult(path=shown, source_id=source_id, intake_at=intake_at, status=IntakeStatus.HELD,
+                                  reason=(f"available_at is the intake instant {attempt.requested_at.isoformat()}; "
+                                          f"{base}; the attempt and the observation say MANUAL, and the library "
+                                          f"version is filed under the home's own origin "
+                                          f"({res.version.origin.value}).{access}"),
+                                  doc_key=key, attempt=attempt, version=res.version, claim=claim), claim_gap)
 
 
 def intake_dir(store: Store, settings: Settings, *, drop_dir: str | Path, source_id: str, run_id: str,

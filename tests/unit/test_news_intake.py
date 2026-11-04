@@ -498,6 +498,90 @@ def test_a_folder_the_store_refused_is_reported_file_by_file_not_stopped_at_the_
     assert [len(versions(s, k)) for k in ("aaa", "bbb", "ccc")] == [1, 1, 1]
 
 
+def test_a_locked_store_refuses_a_file_that_could_never_be_promoted_too(home):
+    """Blocker 4: the rejected-capture arm wrote its attempt row outside the transaction and without a guard.
+
+    A WAF page saved into the drop folder is refused before any library write, so the only row it makes is the
+    attempt — and a locked store turned that one write into an uncaught ``sqlite3.OperationalError`` that stopped
+    the whole scan. Every file still has to be accounted for, including the ones that were never going to become
+    documents.
+    """
+    st, s, tmp = home
+    drop(tmp, "aaa.txt")
+    drop(tmp, "waf-page.html", WAF_TEXT)
+    other = _hold_write_lock(s)
+    try:
+        blocked = I.intake_dir(s, st, drop_dir=tmp / "drop", source_id=SOURCE, run_id=RUN, intake_at=T0, **GRANT)
+    finally:
+        _release_write_lock(other)
+    assert blocked.counts == {"seen": 2, "REFUSED": 2}, blocked.summary()
+    assert attempts(s) == [] and obs_count(s) == 0, "the refused scan wrote nothing anywhere"
+    text = blocked.summary()
+    for name in ("aaa.txt", "waf-page.html"):
+        assert name in text, f"{name} was seen and must be named"
+
+    again = I.intake_dir(s, st, drop_dir=tmp / "drop", source_id=SOURCE, run_id=RUN, intake_at=T0 + timedelta(hours=1),
+                         **GRANT)
+    assert again.counts == {"seen": 2, "HELD": 1, "REFUSED": 1}, again.summary()
+    refused = [r for r in again.results if r.status is I.IntakeStatus.REFUSED][0]
+    assert "CHALLENGE" in refused.reason and "waf-page" in refused.path
+    assert len(attempts(s)) == 2 and len(versions(s, "aaa")) == 1
+
+
+def test_a_publication_claim_the_store_refused_is_a_partial_intake_not_a_held_file(home):
+    """The claim is a deliberately separate follow-up write, so its failure has to be said out loud.
+
+    Capture commits the delivery in one transaction; the ``PublicationClaim`` is then written on its own, because
+    a printed date is a claim about the source rather than part of the delivery. When that second write fails the
+    document genuinely is held and the claim genuinely is missing — reporting plain ``HELD`` would lose the gap,
+    and reporting ``REFUSED`` would deny a document that is on the record. ``PARTIAL`` names both halves and the
+    re-run that completes them.
+    """
+    st, s, tmp = home
+    path = drop(tmp, "issuer-2025-fy.txt")
+    held = take(st, s, path)
+    assert held.status is I.IntakeStatus.HELD
+    other = _hold_write_lock(s)
+    try:
+        out = take(st, s, path, published_claim="2025-12-31")
+    finally:
+        _release_write_lock(other)
+    assert out.status is I.IntakeStatus.PARTIAL, out.reason
+    assert "publication claim" in out.reason and "not recorded" in out.reason
+    assert s.query(PublicationClaim) == []
+    assert len(attempts(s)) == 1 and len(versions(s, "issuer-2025-fy")) == 1
+    assert len(L.permissions(s, "issuer-2025-fy")) == 1, "a refused follow-up write touches no grant either"
+
+    done = take(st, s, path, published_claim="2025-12-31")
+    assert done.status is I.IntakeStatus.REPLAYED and done.claim is not None
+    claims = s.query(PublicationClaim)
+    assert len(claims) == 1 and claims[0].parsed_at is not None
+    assert len(attempts(s)) == 1 and len(versions(s, "issuer-2025-fy")) == 1, "the retry completed without duplicating"
+    assert "already on the record" in done.reason
+
+
+def test_a_scan_reports_a_partial_file_as_partial(home):
+    """A scan's counts are how the person watching the drop zone learns what to re-run, so the new state rides them.
+
+    ``intake_dir`` takes no folder-wide publication date — a printed date belongs to one file, not to a set — so
+    the two results here are real deliveries assembled into the one walk that would have made them.
+    """
+    st, s, tmp = home
+    path = drop(tmp, "aaa.txt")
+    take(st, s, path)
+    other = _hold_write_lock(s)
+    try:
+        partial = take(st, s, path, published_claim="2025-12-31")
+    finally:
+        _release_write_lock(other)
+    held = take(st, s, drop(tmp, "bbb.txt"), at=T_LATER)
+    scan = I.IntakeScan(source_id=SOURCE, intake_at=T0, results=(partial, held))
+    assert scan.counts == {"seen": 2, "PARTIAL": 1, "HELD": 1}
+    text = scan.summary()
+    assert "1 partial" in text and "aaa.txt" in text and "publication claim" in text
+    assert "all complete" not in text.lower()
+
+
 def test_intake_reports_the_grant_a_restated_file_could_not_record(home):
     """Finding 2, reporting half: the file is held, and the reason says the access decision did not move."""
     st, s, tmp = home
@@ -649,9 +733,9 @@ def test_the_module_exposes_no_way_to_run_unattended():
     banned = re.compile(r"sched|watch|loop|timer|daemon|cron|forever|poll|start|serve", re.I)
     exposed = [name for name in vars(I) if not name.startswith("_") and not banned.search(name)]
     assert set(exposed) <= {"INTAKE_VERSION", "IntakeStatus", "IntakeResult", "IntakeScan", "intake_file",
-                           "intake_dir", "dataclass", "datetime", "Path", "Callable", "Enum", "annotations",
-                           "C", "library", "Settings", "Store", "IdempotencyConflict", "capture",
-                           "AttemptOutcome", "FetchAttempt", "PublicationClaim"}
+                           "intake_dir", "dataclass", "replace", "datetime", "Path", "Callable", "Enum",
+                           "annotations", "C", "library", "Settings", "Store", "IdempotencyConflict", "capture",
+                           "sqlite3", "AttemptOutcome", "FetchAttempt", "PublicationClaim"}
     assert not [name for name in vars(I) if banned.search(name)], f"{name} would be a recurring entry point"
 
 
