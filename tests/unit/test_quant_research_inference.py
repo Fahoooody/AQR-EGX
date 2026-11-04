@@ -14,6 +14,7 @@ from statsmodels.tsa.stattools import coint
 from egxlab.quant import factors as F
 from egxlab.quant import pairs as PR
 from egxlab.quant.costs import CostAssumptions
+from egxlab.quant.momentum import forward_returns
 from egxlab.quant.panel import ResearchPanel, sun_thu_sessions, synthetic_panel
 from egxlab.quant.workbench import validate_params
 
@@ -27,6 +28,14 @@ def _fp(**kw):
 
 def _pp(**kw):
     return validate_params(PR.SPEC, {"max_pairs": 2, **kw})
+
+
+def _nu(n: int) -> int:
+    """floor(0.4 n^(2/3)) by the exact integer rule (largest k with 125 k^3 <= 8 n^2)."""
+    k = 0
+    while 125 * (k + 1) ** 3 <= 8 * int(n) ** 2:
+        k += 1
+    return k
 
 
 def _panel_from_returns(r: np.ndarray, start="2023-01-01") -> ResearchPanel:
@@ -95,12 +104,13 @@ def test_a_null_panel_produces_no_significant_training_ic_and_overlap_inflates_t
     assert res.summary["strongest_train_ic_p_holm"] > 0.05
     mom = ic[ic["factor"] == "momentum"].set_index("horizon")
     # h = 20 with a 5-session sampling: four overlapping windows per observation -> lag 3
-    assert mom.loc[20, "hac_lag"] == 3 and mom.loc[20, "overlap"].startswith("overlapping")
+    assert mom.loc[20, "overlap"].startswith("overlapping") and "hac_lag" not in ic.columns
+    for col, pts in (("hac_df", "points"), ("train_hac_df", "train_points"), ("holdout_hac_df", "holdout_points")):
+        assert mom.loc[20, col] == _nu(mom.loc[20, pts]) > 0                  # nu = floor(0.4 n^(2/3)), no horizon term
     assert abs(mom.loc[20, "ic_t"]) > 1.96 > abs(mom.loc[20, "ic_t_hac"])  # the iid t would have claimed significance
     assert abs(mom.loc[20, "ic_t_hac"]) < 0.75 * abs(mom.loc[20, "ic_t"])
-    # h = 5 with the same sampling does not overlap: lag 0 and the two tests agree
-    assert mom.loc[5, "hac_lag"] == 0 and mom.loc[5, "overlap"] == "non-overlapping"
-    assert abs(mom.loc[5, "ic_t_hac"]) == pytest.approx(abs(mom.loc[5, "ic_t"]), rel=0.02)
+    # h = 5 with the same sampling does not overlap (labelled so); EWC is applied the same way, with nu independent of h
+    assert mom.loc[5, "overlap"] == "non-overlapping" and mom.loc[5, "hac_df"] == mom.loc[20, "hac_df"]
 
 
 # ------------------------------------------------------------------------------------ engine: planted and holdout
@@ -108,10 +118,46 @@ def test_a_planted_effect_is_chosen_on_training_and_confirmed_on_the_holdout():
     res = F.run(_drift_panel(holdout_only=False), _fp(lookback=10, skip=0, horizons=[5, 20], rebalance=5), None, None)
     s = res.summary
     assert s["strongest_factor"] == "momentum h20"
-    assert s["strongest_train_ic_p_holm"] < 1e-3 and s["strongest_train_ic_mean"] > 0.1
+    assert s["strongest_train_ic_p_holm"] < 0.05 and s["strongest_train_ic_mean"] > 0.1   # EWC: measured Holm p 0.0205
     assert s["strongest_holdout_ic_mean"] > 0.1 and s["strongest_holdout_ic_t_hac"] > 2
     assert s["strongest_factor_selected_on"].startswith("training window only")
     assert "reuses it" in s["holdout_note"]                              # the holdout is marked as already used
+
+
+_DRIFT_P = dict(lookback=10, skip=0, horizons=[5, 20], rebalance=5)
+
+
+def test_planted_effect_is_significant_after_holm_on_every_one_of_thirty_seeds():
+    """T-044 RR3: the former `Holm < 1e-3` was a magnitude reachable under the t(n-1) reference. EWC with nu = 9 needs
+    |t| >= 6.16 for it, so missing it is an expected power cost, not a defect; the stable claim is Holm < 0.05."""
+    for seed in range(30):
+        res = F.run(_drift_panel(holdout_only=False, seed=seed), _fp(**_DRIFT_P), None, None)
+        assert res.summary["strongest_train_ic_p_holm"] < 0.05, seed
+
+
+def test_planted_effect_seed_zero_pin_ewc_nu_t_and_holm_and_newey_west_stays_below_1e_minus_3():
+    panel = _drift_panel(holdout_only=False, seed=0)
+    res = F.run(panel, _fp(**_DRIFT_P), None, None)
+    ic = res.artifacts["ic_summary"]
+    sel = ic[ic["selected_on_training"]].iloc[0]
+    assert (sel["factor"], int(sel["horizon"])) == ("momentum", 20)
+    assert sel["train_points"] == 120 and sel["train_hac_df"] == 9
+    assert sel["train_ic_t_hac"] == pytest.approx(3.937, abs=2e-3)
+    assert res.summary["strongest_train_ic_p_holm"] == pytest.approx(0.0205, abs=5e-4)
+    # Newey-West (hac_mean, lag 3) on the same selected training series, substituted into the same Holm family of 6
+    p = _fp(**_DRIFT_P)
+    n_train = int(len(panel.sessions) * p["train_fraction"])
+    fwd = forward_returns(panel, 20)
+    fwd_train = fwd.iloc[:n_train].copy()
+    fwd_train.iloc[max(0, n_train - 20):] = np.nan
+    f = F.factor_panels(panel, p)["momentum"]
+    series = F.evaluate(f.iloc[:n_train], fwd_train, 5, 3)["ic"]
+    nw = F.hac_mean(series, F.overlap_lag(20, 5))
+    raw = ic["train_ic_p_hac"].to_numpy(float).copy()
+    assert len(raw) == 6
+    raw[int(sel.name)] = nw["p_hac"]
+    holm_nw = multipletests(raw, method="holm")[1][int(sel.name)]
+    assert nw["t_hac"] > sel["train_ic_t_hac"] and holm_nw < 1e-3        # measured about 2.02e-5
 
 
 def test_structure_that_exists_only_after_the_split_cannot_enter_the_training_choice():
@@ -132,7 +178,7 @@ def test_later_data_cannot_change_a_training_statistic_or_the_choice():
     other = ResearchPanel("SYNTHETIC", later, panel.withheld, panel.volume)
     a = F.run(panel, _fp(lookback=40, skip=2, horizons=[1, 5, 20], rebalance=5), None, None)
     b = F.run(other, _fp(lookback=40, skip=2, horizons=[1, 5, 20], rebalance=5), None, None)
-    cols = ["train_points", "train_ic_mean", "train_ic_t_hac", "train_ic_p_hac", "train_ic_p_holm", "hac_lag"]
+    cols = ["train_points", "train_ic_mean", "train_ic_t_hac", "train_ic_p_hac", "train_ic_p_holm", "train_hac_df"]
     pd.testing.assert_frame_equal(a.artifacts["ic_summary"][cols], b.artifacts["ic_summary"][cols])
     for k in ("strongest_factor", "strongest_train_ic_mean", "strongest_train_ic_p_holm"):
         assert a.summary[k] == b.summary[k]
@@ -149,7 +195,8 @@ def test_the_searched_family_is_declared_and_holm_adjusted():
     assert np.all(ic["train_ic_p_holm"].to_numpy() >= raw - 1e-15)       # Holm never lowers a p-value
     assert ic["train_ic_p_holm"].to_numpy() == pytest.approx(multipletests(raw, method="holm")[1], rel=1e-12)
     assert s["train_sessions"] + s["holdout_sessions"] == 700 and s["train_sessions"] == 420
-    assert ic["selected_on_training"].sum() == 1 and "ceil(h/rebalance)" in s["ic_lag_policy"]
+    assert ic["selected_on_training"].sum() == 1 and "EWC" in s["ic_inference_policy"]
+    assert "ic_lag_policy" not in s and "0.4 n^(2/3)" in s["ic_inference_policy"]
     assert "not to profitability" in s["note"]
 
 

@@ -20,14 +20,27 @@ spread is the mean forward return of bucket ``q`` minus that of bucket 1, and it
 (for example when every name ties).
 
 **Inference.** IC series sampled every ``rebalance`` sessions overlap whenever ``h > rebalance``, which inflates an iid
-t-statistic. Both are reported: the iid t (``ic_t``) and a Newey–West (Bartlett-kernel) HAC t (``ic_t_hac``) with lag
-``ceil(h / rebalance) - 1`` — zero, i.e. no overlap correction, when the horizons do not overlap. p-values refer to a
+t-statistic. Both are reported: the iid t (``ic_t``) and a heteroskedasticity- and autocorrelation-robust t
+(``ic_t_hac``) from the equal-weighted cosine (EWC) test of Lazarus, Lewis, Stock & Watson (2018), eq. (10), with
+``nu = floor(0.4 n^(2/3))`` cosine terms (``hac_df``) and a Student-t(nu) p-value (``ic_p_hac``); nu depends on the number
+of IC points only, not on the horizon, and the EWC test is applied whether or not horizons overlap. p-values refer to a
 zero mean IC and are **not** probabilities of profit. The factor x horizon family is declared: every combination
 evaluated appears in ``ic_summary`` (a combination with too few points is kept with that fact, not dropped), and
-Holm-adjusted p-values over the whole family are reported on the training window. The HAC t remains **liberal** for
-persistent factors at the default settings (pure noise, 240 replicates, h = 20, rebalance = 5: it rejects a true
-zero-mean IC 14.58 % of the time at the 5 % level against the declared 12.8 % bound; iid 31.25 %), so HAC p-values are
-**anti-conservative** and are an open statistical-calibration defect, not calibrated evidence.
+Holm-adjusted p-values over the whole family are reported on the training window. Calibration (T-044 simulations,
+tests/unit/test_quant_factors_ewc.py and the review probes of stamps 002c43, 99f360, bcc990): the EWC test is **reduced
+to nominal at the measured designs with L = ceil(h / rebalance) - 1 <= 3 and reduced but not removed at longer
+overlap**. At the 5 % level a true zero mean IC is rejected 4.86 % / 5.40 % for iid Gaussian ICs with n = 20 / 64
+(20,000 replications each; not a panel design) and, on pure-noise momentum panels with T = 400, 5.00 % on the J9
+design (h = 20, rebalance = 5; 240 replications; the former Newey–West t: 14.58 %) and 5.90 % / 5.20 % (momentum /
+low_volatility, 1,000 fresh replications). On the J9 design the training window alone (n = 40, nu = 4, which is what the
+Holm family uses) rejects 6.5 % (600 replications). At long overlap it rejects 8.0 % (h = 60, rebalance = 5), 7.0 % (h =
+120, rebalance = 5) and 8.0 % (h = 20, rebalance = 1), against 20.0 / 28.6 / 12.0 % for the former Newey–West t (300 to
+500 replications): read those p-values, and the Holm p-values built on them, as somewhat **anti-conservative**. Power
+is lower than the former test's (planted-drift panel, seeds 0-29: training Holm p < 1e-3 on 53 % of seeds under EWC,
+100 % under Newey–West). The former Newey–West t(n-1) test (``hac_mean``, retained but no longer used for the reported
+p-values) was **liberal** (14.58 % on the J9 design against the declared 12.8 % bound; iid 31.25 %) and
+**anti-conservative**; that defect (T-010 F-2) is reduced for the reported inference, and the long-overlap residual
+stays open.
 
 **Training and holdout.** The factor/horizon is chosen on the first ``train_fraction`` of sessions only; forward
 windows are truncated at the split so a training IC never reads a price from the holdout. The holdout IC for that one
@@ -44,6 +57,7 @@ report the same row count. Descriptive research; no trades, no costs.
 from __future__ import annotations
 
 import math
+import sys
 from typing import Any
 
 import numpy as np
@@ -54,13 +68,13 @@ from egxlab.quant.momentum import forward_returns
 from egxlab.quant.panel import ResearchPanel
 from egxlab.quant.workbench import EngineResult, EngineSpec, ParamSpec, register
 
-VERSION = "factor-evaluation/3"
+VERSION = "factor-evaluation/4"
 FACTORS = ("momentum", "reversal", "low_volatility", "liquidity")
 
 SPEC = EngineSpec(
     name="factors", version=VERSION, title="Factor evaluation and exposures",
     summary=("Causal close-only factors (momentum, reversal, low volatility, liquidity): rank IC by horizon with iid and "
-             "Newey–West t-statistics, quantile spreads, factor correlations and per-security exposures."),
+             "equal-weighted cosine (EWC) HAR t-statistics, quantile spreads, factor correlations and per-security exposures."),
     panel_kinds=("synthetic", "demo", "staged"),
     params=(
         ParamSpec("lookback", "int", 120, "momentum lookback (sessions)", 5, 500),
@@ -75,11 +89,20 @@ SPEC = EngineSpec(
     uses_costs=False, min_assets=3,
     limitations=(
         "Descriptive association with later returns: no trades, costs, capacity or execution; not a strategy result.",
-        "Overlapping forward windows inflate the iid t (still shown): read the HAC (Newey–West) t, which uses lag "
-        "ceil(h/rebalance) - 1. The HAC t is still liberal for persistent factors: on pure noise (240 replicates, "
-        "h=20, rebalance=5) it rejects a true zero-mean IC 14.58 % of the time at the 5 % level against the declared "
-        "12.8 % bound (iid 31.25 %), so HAC p-values are anti-conservative; this calibration defect is open. No "
-        "minimum-sample cut-off is imposed; a window with too few points says so.",
+        "Overlapping forward windows inflate the iid t (still shown): read the HAC t, the equal-weighted cosine (EWC) "
+        "test of Lazarus-Lewis-Stock-Watson (2018) with nu = floor(0.4 n^(2/3)) cosine terms and a Student-t(nu) p-value "
+        "(nu does not depend on the horizon). At the 5 % level it is reduced to nominal at the measured designs with "
+        "L = ceil(h/rebalance) - 1 <= 3 and reduced but not removed at longer overlap. Rejection of a true zero mean "
+        "IC: 4.86 % / 5.40 % for iid Gaussian ICs (n = 20 / 64); on pure-noise momentum panels (T = 400) 5.00 % on the "
+        "J9 design (h = 20, rebalance = 5; the former Newey-West t: 14.58 % against a declared 12.8 % bound, liberal "
+        "and anti-conservative), 5.90 % / 5.20 % (momentum / low_volatility, 1,000 replications) and 6.5 % for the "
+        "training window alone (n = 40, nu = 4; 600 replications); 8.0 % (h = 60, rebalance = 5), 7.0 % (h = 120, "
+        "rebalance = 5) and 8.0 % (h = 20, rebalance = 1) at long overlap against 20.0 / 28.6 / 12.0 % for Newey-West "
+        "(300-500 replications), so those p-values and the Holm p-values built on them are somewhat anti-conservative. "
+        "Power is lower than the former test's (planted-drift panel, seeds 0-29: training Holm p < 1e-3 on 53 % under "
+        "EWC, 100 % under Newey-West). Calibration is established only for the designs measured. A window with a "
+        "numerically zero EWC variance or too few points (nu < 1) reports no t and says so; no other minimum-sample "
+        "cut-off is imposed.",
         "The factor/horizon is chosen on the training window only; the holdout is reported for that choice and is "
         "already used, so re-running on the same panel is not fresh evidence.",
         "The summary's ``strongest_ic_*`` figures are FULL-SAMPLE (training + holdout) for the selected combination; "
@@ -135,6 +158,9 @@ def _t(x: pd.Series) -> float | None:
 def hac_mean(ic: pd.Series, lag: int) -> dict[str, Any]:
     """Mean IC with an iid t and a Newey–West (Bartlett) HAC t for ``lag`` lags.
 
+    Retained and exported (P010-conformant) but **no longer used for the engine's reported p-values**: since
+    ``factor-evaluation/4`` the engine reports :func:`ewc_mean` (T-044).
+
     The IC series is sampled every ``rebalance`` sessions; with a forward horizon ``h > rebalance`` consecutive ICs
     share ``h - rebalance`` sessions of forward return and are positively autocorrelated, so the iid standard error is
     too small. The HAC variance of the mean is
@@ -146,13 +172,13 @@ def hac_mean(ic: pd.Series, lag: int) -> dict[str, Any]:
     a probability that the factor is profitable. No minimum sample size is imposed: with fewer than two points no t is
     reported, and with ``n <= lag + 1`` a note says the HAC estimate is based on fewer points than lags.
 
-    **Calibration (open defect).** This estimator is still *liberal* for persistent factors at the default settings:
+    **Calibration (defect of this estimator, motivating the move to EWC).** This estimator is *liberal* for persistent factors at the default settings:
     on pure noise (240 replicates, h=20, rebalance=5, n=64 IC points, L=3, Bartlett weights 0.75 / 0.50 / 0.25) the
     5 % test rejects a true zero-mean IC 14.58 % of the time against the declared 0.128 bound (iid t 31.25 %). The
     excess comes from Bartlett down-weighting of the true lag-1..3 autocovariances plus small-sample bias (rectangular
     L=3: 9.6 %, still above nominal; Bartlett L=6: 12.1 %). Holm-adjusted p-values inherit it, so read HAC p-values as
     anti-conservative (the true false-positive rate exceeds nominal), not as calibrated evidence. The estimator, lag
-    rule, reference distribution and bound are unchanged; the defect is disclosed, not repaired.
+    rule, reference distribution and bound are unchanged here; the engine's reported inference no longer uses it.
     """
     x = pd.Series(ic, dtype=float).dropna().to_numpy()
     n = len(x)
@@ -175,6 +201,61 @@ def hac_mean(ic: pd.Series, lag: int) -> dict[str, Any]:
         out["p_hac"] = float(2.0 * sps.t.sf(abs(out["t_hac"]), df=n - 1))
     if n <= int(lag) + 1:
         out["note"] = f"{n} IC points for {int(lag)} lags: the HAC estimate rests on fewer points than lags"
+    return out
+
+
+def ewc_mean(ic: pd.Series) -> dict[str, Any]:
+    """Mean IC with the equal-weighted cosine (EWC) HAR t-test of Lazarus, Lewis, Stock & Watson (2018), eq. (10).
+
+    On the finite points ``x_1..x_n``: ``nu = floor(0.4 n^(2/3))`` (rounded down; a 1e-9 guard keeps exact cases such
+    as n = 1000 -> 40 and n = 3375 -> 90 from falling to 39 and 89 through floating point), ``lam_j = sqrt(2/n)
+    sum_t (x_t - mean) cos(pi j (t - 1/2) / n)`` for ``j = 1..nu``, ``omega = mean_j lam_j^2``, ``se = sqrt(omega / n)``,
+    ``t = mean / se`` and a two-sided p from Student-t with ``nu`` degrees of freedom (the fixed-b reference, exact for
+    iid normal data). ``nu`` depends on ``n`` only, not on the forecast horizon or the overlap. Returns the keys of
+    ``hac_mean`` (without ``lag``) plus ``lam``, ``omega``, ``df`` (= nu) and ``method`` = ``"EWC"``; ``se_hac`` /
+    ``t_hac`` / ``p_hac`` are the EWC figures. With fewer than two points, or ``nu < 1`` (n <= 3), no t is reported and
+    a note says why; likewise when ``omega <= (1e-12)^2 max(d'd / n, tiny)`` (a constant or palindromic series whose
+    variance is zero in exact arithmetic), so floating-point noise never becomes a huge t. The p-value tests a **zero
+    mean IC**; it is not a probability that the factor is profitable.
+
+    **Calibration.** Reduced to nominal at the measured designs with L = ceil(h / rebalance) - 1 <= 3 and reduced but
+    not removed at longer overlap (``nu`` ignores h). At the 5 % level (tests/unit/test_quant_factors_ewc.py; review
+    probes, stamps 002c43, 99f360, bcc990): iid Gaussian ICs 4.86 % (n = 20) and 5.40 % (n = 64), 20,000 replications
+    each; pure-noise momentum panels, T = 400, N = 20, h = 20, rebalance = 5: 5.00 % (240 replications, the J9 design,
+    where the Newey–West t rejects 14.58 %), 5.90 % (momentum) and 5.20 % (low_volatility) in 1,000 fresh replications,
+    6.5 % for the training window alone (n = 40, nu = 4; 600 replications); long overlap 8.0 % (h = 60, rebalance = 5),
+    7.0 % (h = 120, rebalance = 5), 8.0 % (h = 20, rebalance = 1) against 20.0 / 28.6 / 12.0 % for Newey–West, so those
+    p-values are somewhat anti-conservative. A short sample (momentum, T = 160, 16 IC points, nu = 2) rejected 5.0 %
+    (2 of 40 replications; nearly uninformative) against 20.0 % for Newey–West. Power is lower than Newey–West's:
+    on the planted-drift panel (seeds 0-29) the training Holm p is below 1e-3 on 53 % of seeds under EWC and on 100 %
+    under Newey–West.
+    """
+    x = pd.Series(ic, dtype=float).dropna().to_numpy()
+    n = len(x)
+    out: dict[str, Any] = {"n": n, "mean": float(x.mean()) if n else None, "se_iid": None, "t_iid": None, "se_hac": None,
+                           "t_hac": None, "p_hac": None, "df": 0, "lam": [], "omega": None, "method": "EWC", "note": None}
+    if n < 2:
+        out["note"] = "fewer than two IC points: no t-statistic"
+        return out
+    se_iid = float(x.std(ddof=1)) / math.sqrt(n)
+    out.update(se_iid=se_iid, t_iid=(out["mean"] / se_iid) if se_iid > 0 else None)
+    nu = int(math.floor(0.4 * n ** (2.0 / 3.0) + 1e-9))
+    out["df"] = nu
+    if nu < 1:
+        out["note"] = f"{n} IC points: no cosine terms (nu = floor(0.4 n^(2/3)) = 0), so no HAC t-statistic"
+        return out
+    d = x - x.mean()
+    cos = np.cos(math.pi * np.outer(np.arange(1, nu + 1), np.arange(1, n + 1) - 0.5) / n)
+    lam = math.sqrt(2.0 / n) * (cos @ d)
+    omega = float(np.mean(lam ** 2))
+    out.update(lam=[float(v) for v in lam], omega=omega)
+    if omega <= (1e-12) ** 2 * max(float(d @ d) / n, sys.float_info.min):
+        out["note"] = "the EWC variance is numerically zero (constant or symmetric series): no HAC t-statistic"
+        return out
+    se = math.sqrt(omega / n)
+    out.update(se_hac=se, t_hac=out["mean"] / se)
+    if out["t_hac"] is not None:
+        out["p_hac"] = float(2.0 * sps.t.sf(abs(out["t_hac"]), df=nu))
     return out
 
 
@@ -231,24 +312,24 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: Any) ->
         fwd_train = fwd.iloc[:n_train].copy()
         fwd_train.iloc[max(0, n_train - h):] = np.nan
         fwd_hold = fwd.iloc[n_train:]
-        lag = overlap_lag(h, p["rebalance"])
+        lag = overlap_lag(h, p["rebalance"])               # labels overlap only; the EWC test does not use it
         for name, f in fp.items():
             ev = evaluate(f, fwd, p["rebalance"], p["quantiles"])
             series[f"{name}_h{h}"] = ev
-            full = hac_mean(ev["ic"], lag)
-            tr = hac_mean(evaluate(f.iloc[:n_train], fwd_train, p["rebalance"], p["quantiles"])["ic"], lag)
-            ho = hac_mean(evaluate(f.iloc[n_train:], fwd_hold, p["rebalance"], p["quantiles"])["ic"], lag)
+            full = ewc_mean(ev["ic"])
+            tr = ewc_mean(evaluate(f.iloc[:n_train], fwd_train, p["rebalance"], p["quantiles"])["ic"])
+            ho = ewc_mean(evaluate(f.iloc[n_train:], fwd_hold, p["rebalance"], p["quantiles"])["ic"])
             ic_rows.append({"factor": name, "horizon": h, "points": len(ev),
                             "ic_mean": float(ev["ic"].dropna().mean()) if ev["ic"].notna().any() else None,
                             "ic_t": _t(ev["ic"]) if len(ev) else None,
                             "ic_t_hac": full["t_hac"], "ic_p_hac": full["p_hac"],
                             "ic_hit_rate": float((ev["ic"].dropna() > 0).mean()) if ev["ic"].notna().any() else None,
                             "spread_mean": _num(ev["spread"].mean()) if len(ev) else None,
-                            "hac_lag": lag, "overlap": "overlapping (iid t overstated)" if lag else "non-overlapping",
-                            "train_points": tr["n"], "train_ic_mean": tr["mean"],
+                            "hac_df": full["df"], "overlap": "overlapping (iid t overstated)" if lag else "non-overlapping",
+                            "train_points": tr["n"], "train_ic_mean": tr["mean"], "train_hac_df": tr["df"],
                             "train_ic_t_hac": tr["t_hac"], "train_ic_p_hac": tr["p_hac"],
                             "holdout_points": ho["n"], "holdout_ic_mean": ho["mean"],
-                            "holdout_ic_t_hac": ho["t_hac"],
+                            "holdout_ic_t_hac": ho["t_hac"], "holdout_hac_df": ho["df"],
                             "inference_note": tr["note"] or ho["note"]})
     ic = pd.DataFrame(ic_rows)
     # family accounting: the searched family is every factor x horizon combination in this run
@@ -297,9 +378,13 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: Any) ->
                "train_last_session": sessions[n_train - 1].isoformat(),
                "holdout_first_session": sessions[n_train].isoformat(),
                "search_family": (f"{len(fp)} factors x {len(horizons)} horizons = {len(ic)} combinations; "
-                                 f"{int(tested.sum())} with a training HAC p; Holm-adjusted over that family"),
+                                 f"{int(tested.sum())} with a training EWC p; Holm-adjusted over that family"),
                "family_size": int(tested.sum()),
-               "ic_lag_policy": "Newey–West lag = ceil(h/rebalance) - 1 (0 when the horizon does not overlap)",
+               "ic_inference_policy": ("equal-weighted cosine (EWC) HAR t-test, Lazarus-Lewis-Stock-Watson (2018) eq. (10): "
+                                       "nu = floor(0.4 n^(2/3)) cosine terms per window (independent of the horizon), "
+                                       "Student-t with nu degrees of freedom; applied whether or not horizons overlap; "
+                                       "reduced to nominal at the measured designs with L = ceil(h/rebalance) - 1 <= 3, "
+                                       "reduced but not removed at longer overlap (p-values somewhat anti-conservative)"),
                "holdout_note": ("the holdout is reported once, for the train-selected combination; re-running this engine "
                                 "on the same panel reuses it, so it is marked as used evidence"),
                "withheld_returns_in_panel": int(panel.withheld.to_numpy(dtype=bool).sum()),
@@ -311,4 +396,4 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: Any) ->
                                   **{f"ic_series_{k}": v.set_index("session") for k, v in series.items() if len(v)}})
 
 
-__all__ = ["SPEC", "run", "factor_panels", "evaluate", "long_short", "hac_mean", "overlap_lag", "FACTORS"]
+__all__ = ["SPEC", "run", "factor_panels", "evaluate", "long_short", "hac_mean", "ewc_mean", "overlap_lag", "FACTORS"]

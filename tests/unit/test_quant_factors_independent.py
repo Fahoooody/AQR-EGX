@@ -1,5 +1,5 @@
 """T-010 independent verification of ``egxlab.quant.factors`` (written against ``factor-evaluation/2``; repaired under
-T-017, now ``factor-evaluation/3``), with the forward-return and return helpers it calls
+T-017; engine inference moved to EWC in T-044, now ``factor-evaluation/4``), with the forward-return and return helpers it calls
 (``momentum.forward_returns``, ``panel.returns`` / ``log_returns``).
 
 Synthetic or hand-built data only. Every expected value comes from a hand calculation, a plain-Python/numpy
@@ -185,15 +185,42 @@ def own_ic_series(f, fwd, reb, q):
     return rows, ic, spr
 
 
-def own_summary(ic, lag):
+def own_nu(n):
+    """floor(0.4 n^(2/3)) by the exact integer rule: largest k with 125 k^3 <= 8 n^2."""
+    k = 0
+    while 125 * (k + 1) ** 3 <= 8 * n * n:
+        k += 1
+    return k
+
+
+def own_ewc_se(x):
+    """Equal-weighted cosine standard error of the mean, LLSW (2018) eq. (10) transcribed literally (double loop);
+    returns (se, nu). Independent of ``ewc_mean``."""
+    n = len(x)
+    nu = own_nu(n)
+    m = sum(x) / n
+    lam2 = 0.0
+    for j in range(1, nu + 1):
+        s = 0.0
+        for t in range(1, n + 1):
+            s += (x[t - 1] - m) * math.cos(math.pi * j * (t - 0.5) / n)
+        lam2 += (math.sqrt(2.0 / n) * s) ** 2
+    return math.sqrt(lam2 / nu / n), nu
+
+
+def own_summary(ic):
+    """Own end-to-end inference of the engine's reported columns: the EWC t and its t(nu) p (nu depends on n only)."""
     x = np.array([v for v in ic if v is not None], dtype=float)
     n = len(x)
     if n < 2:
-        return {"n": n, "mean": float(x.mean()) if n else None, "t_hac": None, "p_hac": None}
-    se = own_nw_se(x, lag)
+        return {"n": n, "mean": float(x.mean()) if n else None, "t_hac": None, "p_hac": None, "df": 0}
+    nu = own_nu(n)
+    if nu < 1:
+        return {"n": n, "mean": float(x.mean()), "t_hac": None, "p_hac": None, "df": 0}
+    se, nu = own_ewc_se(list(x))
     t = x.mean() / se if se > 0 else None
-    return {"n": n, "mean": float(x.mean()), "t_hac": t,
-            "p_hac": None if t is None else float(2 * sps.t.sf(abs(t), df=n - 1))}
+    return {"n": n, "mean": float(x.mean()), "t_hac": t, "df": nu,
+            "p_hac": None if t is None else float(2 * sps.t.sf(abs(t), df=nu))}
 
 
 def make_panel(c, wh=None, v=None):
@@ -652,20 +679,20 @@ def own_engine_table(panel, p):
         fwd = own_forward(c, wh, h)
         fwd_tr = fwd[:n_train].copy()
         fwd_tr[max(0, n_train - h):] = np.nan                                  # no training window reads a holdout price
-        lag = F.overlap_lag(h, reb)
         for name, f in fac.items():
             rows, ic, spr = own_ic_series(f, fwd, reb, q)
             _, ic_tr, _ = own_ic_series(f[:n_train], fwd_tr, reb, q)
             _, ic_ho, _ = own_ic_series(f[n_train:], fwd[n_train:], reb, q)
-            full = own_summary(ic, lag)
-            tr, ho = own_summary(ic_tr, lag), own_summary(ic_ho, lag)
+            full = own_summary(ic)
+            tr, ho = own_summary(ic_tr), own_summary(ic_ho)
             x = np.array([a for a in ic if a is not None])
             out.append({"factor": name, "horizon": h, "points": len(rows), "ic_mean": full["mean"], "ic_t_hac": full["t_hac"],
                         "ic_p_hac": full["p_hac"], "ic_t": (x.mean() / (x.std(ddof=1) / math.sqrt(len(x)))) if len(x) > 1 and x.std(ddof=1) > 0 else None,
                         "ic_hit_rate": float((x > 0).mean()), "spread_mean": float(np.mean(spr)),
                         "train_points": tr["n"], "train_ic_mean": tr["mean"], "train_ic_t_hac": tr["t_hac"],
                         "train_ic_p_hac": tr["p_hac"], "holdout_points": ho["n"], "holdout_ic_mean": ho["mean"],
-                        "holdout_ic_t_hac": ho["t_hac"], "hac_lag": lag})
+                        "holdout_ic_t_hac": ho["t_hac"], "hac_df": full["df"], "train_hac_df": tr["df"],
+                        "holdout_hac_df": ho["df"]})
     return pd.DataFrame(out), fac
 
 
@@ -682,7 +709,8 @@ P_REB1 = _p(lookback=30, skip=5, reversal_window=4, vol_window=20, horizons=[1, 
 
 @pytest.mark.parametrize("key,p,panel", [("main", MP, MAIN), ("reb1", P_REB1, SMALL)])
 def test_A5_A6_A8_A9_A10_engine_table_equals_own_end_to_end_pipeline(key, p, panel):
-    """Factors (A1-A4 per-cell loops), forward returns (A5), IC and spread (A6, A7), iid t (A8), NW t and p (A9), the
+    """Factors (A1-A4 per-cell loops), forward returns (A5), IC and spread (A6, A7), iid t (A8), the EWC t and p (own double-loop transcription; T-044, was NW in
+    T-010), the
     train truncation and phase of the holdout sampling (A10) all recomputed in this file from raw closes. For
     rebalance = 1 and h in {1, 5, 20} every possible train boundary row is evaluated, so an off-by-one in the
     truncation changes train_points / train_ic_mean."""
@@ -690,7 +718,7 @@ def test_A5_A6_A8_A9_A10_engine_table_equals_own_end_to_end_pipeline(key, p, pan
     ic = res.artifacts["ic_summary"]
     mine, _ = own_engine_table(panel, p)
     assert list(ic["factor"]) == list(mine["factor"]) and list(ic["horizon"]) == list(mine["horizon"])
-    for col in ("points", "train_points", "holdout_points", "hac_lag"):
+    for col in ("points", "train_points", "holdout_points", "hac_df", "train_hac_df", "holdout_hac_df"):
         assert list(ic[col]) == list(mine[col]), col
     for col in ("ic_mean", "ic_t", "ic_t_hac", "ic_p_hac", "ic_hit_rate", "spread_mean", "train_ic_mean", "train_ic_t_hac",
                 "train_ic_p_hac", "holdout_ic_mean", "holdout_ic_t_hac"):
@@ -708,7 +736,7 @@ def test_A1_to_A4_factor_panels_equal_own_per_cell_loops_on_the_main_panel():
 
 # ------------------------------------------------------------------------------------------------ A10 / J4
 def _train_cols(ic):
-    cols = [c for c in ic.columns if c.startswith("train_") or c in ("selected_on_training", "hac_lag")]
+    cols = [c for c in ic.columns if c.startswith("train_") or c in ("selected_on_training", "hac_df")]
     return ic[cols]
 
 
@@ -957,6 +985,8 @@ def test_J8_pin_strongest_ic_figures_are_full_sample_including_the_holdout_not_t
     i = int(np.nanargmax(np.abs(mine["train_ic_mean"].to_numpy(float))))
     assert res.summary["strongest_ic_mean"] == pytest.approx(mine.loc[i, "ic_mean"], rel=1e-10)
     assert res.summary["strongest_ic_t_hac"] == pytest.approx(mine.loc[i, "ic_t_hac"], rel=1e-10)
+    assert mine.loc[i, "holdout_ic_t_hac"] is not None and np.isfinite(mine.loc[i, "holdout_ic_t_hac"])
+    assert res.summary["strongest_holdout_ic_t_hac"] == pytest.approx(mine.loc[i, "holdout_ic_t_hac"], rel=1e-10)
     assert res.summary["strongest_ic_mean"] != pytest.approx(res.summary["strongest_train_ic_mean"], abs=1e-6)
     pert = F.run(_perturb(MAIN, slice(n_train, None), seed=9), p, None, None)
     assert pert.summary["strongest_factor"] == res.summary["strongest_factor"]
@@ -999,14 +1029,28 @@ J9_IID_MIN = J9_NOMINAL + 3 * J9_SE
 _J9 = {}
 
 
-def test_T017_F2_hac_calibration_is_disclosed_as_liberal_and_open():
-    """D-d option (a): disclosure only. The engine, kernel, bandwidth, reference distribution and the J9 bound are
-    unchanged; the text must state that the HAC t remains liberal for persistent factors at the default settings
-    (measured 14.58 % at nominal 5 %, declared bound 12.8 %) and that the defect is open."""
+def test_T017_F2_hac_calibration_is_disclosed_as_liberal_and_the_repair_is_stated():
+    """The retained Newey-West estimator is still liberal for persistent factors at the default settings (measured
+    14.58 % at nominal 5 %, declared bound 12.8 %); since T-044 the text attributes that to ``hac_mean`` and states the
+    EWC repair of the engine's reported inference with its measured rates (4.86 / 5.40 / 5.00 / 5.90 / 5.20 %)."""
     text = F.__doc__ + " " + (F.hac_mean.__doc__ or "") + " " + " ".join(F.SPEC.limitations)
     assert "liberal" in text
     assert "14.58" in text and "12.8" in text
     assert "anti-conservative" in text
+    assert "no longer used for the engine's reported p-values" in F.hac_mean.__doc__
+    mod = " ".join(F.__doc__.split())
+    ewc = " ".join(F.ewc_mean.__doc__.split())
+    lim = " ".join(" ".join(F.SPEC.limitations).split())
+    for where in (mod, ewc, lim):
+        where = where.replace("Reduced to nominal", "reduced to nominal").replace("h/rebalance", "h / rebalance")
+        for needle in ("reduced to nominal at the measured designs with L = ceil(h / rebalance) - 1 <= 3",
+                       "reduced but not removed at longer overlap", "6.5 %", "8.0 %", "7.0 %", "20.0 / 28.6 / 12.0 %",
+                       "53 %", "anti-conservative", "4.86 %", "5.40 %", "5.00 %", "5.90 %", "5.20 %"):
+            assert needle in where, needle
+    assert "equal-weighted cosine" in mod and "Lazarus" in mod and "floor(0.4 n^(2/3))" in mod
+    assert "Lazarus" in ewc and "16 IC points" in ewc and "nearly uninformative" in ewc and "about 20" not in ewc
+    for where in (mod, ewc, lim, " ".join(F.hac_mean.__doc__.split())):
+        assert "repaired" not in where
     assert J9_HAC_MAX == pytest.approx(0.128, abs=1e-3)                      # 0.1281366: bound not moved by the disclosure
 
 
