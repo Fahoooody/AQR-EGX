@@ -26,7 +26,7 @@ t-statistic. Both are reported: the iid t (``ic_t``) and a heteroskedasticity- a
 overlapping forward windows per IC point, and a Student-t(nu) p-value (``ic_p_hac``). The cap ``n // (2 K)`` is this
 project's own rule, derived from the curvature of the triangular autocorrelation that overlap creates; it is **not the
 paper's**, whose rules are limited to persistence no greater than an AR(1) with rho = 0.7 (overlap of K >= 10 windows is
-beyond that). It keeps the expected variance ratio between 0.66 and 0.90. There is no floor at nu = 1: a window with ``n < 2 K`` IC
+beyond that). It keeps the expected variance ratio at or above 0.66, against 0.26 uncapped at (n, K) = (44, 24). There is no floor at nu = 1: a window with ``n < 2 K`` IC
 points shows no test (null t and p, a note naming n and K), and a row with no test leaves the Holm family. nu = 1 has almost
 no power. The training window's own n sets the Holm p, so the cap binds harder there than on the full sample. The EWC test
 is applied whether or not horizons overlap. p-values refer to a zero mean IC and are **not** probabilities of profit. The
@@ -48,7 +48,7 @@ variance ratio is exact, the rate a pure-scale approximation), and 5.39 % [5.04,
 designs (momentum 60/5, T = 400, h = 60; T = 800, h = 120; default lookback, T = 500, h = 60; 5,000 replications each, fresh seeds,
 stamp 857d88), against 7.72 % uncapped. The eight pre-registered designs (500 replications each) gave 3.4-5.8 %, 4.93 % pooled (stamp
 57eabf); the low D3 and D8 figures were noise (fresh 5.03 % and 6.10 %), so the test is not shown to be conservative anywhere. The
-expected variance over the true variance ranges 0.66 to 0.90 (2,915-cell grid, K = 2..60, stamp 15df20; a wider 25,016-cell grid gives
+expected variance over the true variance is at least 0.66 (2,915-cell grid, K = 2..60, stamp 15df20; a wider 25,016-cell grid gives
 minimum 0.663 and worst predicted rate 6.13 %, stamp 7ca2e5), so the size is about 5.4 %, not exactly 5 %. **Outside the
 pre-registration** (stamp 5d6597, 3,000 replications each): Student-t3 noise rejects 6.47 % [5.64, 7.40] (interval excludes 5 %) at T = 400,
 h = 60, and N = 6 rejects 6.37 %. Not measured: a common factor, a slowly varying true IC, name-level gaps. T-044's h = 120, T = 400
@@ -132,7 +132,7 @@ SPEC = EngineSpec(
         "rebalance = 1) at long overlap against 20.0 / 28.6 / 12.0 % for Newey-West (300-500 replications). With the cap "
         "(T-045; criteria fixed beforehand and met): 5.51-6.11 % on Gaussian K-window means (20,000 replications; approximate "
         "predictions 5.69-6.13 %) and 5.39 % [5.04, 5.76] pooled over three N = 20 noise-panel designs (5,000 replications "
-        "each; 7.72 % uncapped), i.e. about 5.4 %, not exactly 5 %; the expected variance ratio is 0.66 to 0.90. Outside the "
+        "each; 7.72 % uncapped), i.e. about 5.4 %, not exactly 5 %; the expected variance ratio is at least 0.66. Outside the "
         "pre-registration: Student-t3 noise 6.47 % [5.64, 7.40] and N = 6 6.37 %; a common factor, a slowly varying true IC and "
         "name-level gaps were not measured. Power is lower than the uncapped rule's at long overlap (21.6 % against 37.5 % "
         "size-adjusted at h = 60, rebalance = 5) and than the former test's (planted-drift panel, seeds 0-29: training Holm p "
