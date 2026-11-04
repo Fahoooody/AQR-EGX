@@ -450,3 +450,85 @@ def test_E5_informational_power_capped_against_uncapped_no_pass_fail_beyond_sani
               f"raw uncapped {raw['unc'] / valid:.4f}; size-adjusted capped {adj['cap'] / valid:.4f} (crit {crit['cap']:.2f}), "
               f"uncapped {adj['unc'] / valid:.4f} (crit {crit['unc']:.2f}); seeds 990000+ null, 991000+ drift")
         assert valid > 0 and 0.0 < raw["cap"] / valid < 1.0 and 0.0 < raw["unc"] / valid < 1.0
+
+
+# ------------------------------------------------------------------------------------------------ RR5 / RR6 / RR1 review fixes
+def _planted(seed: int, sd: float = 0.002, T: int = 260, N: int = 12) -> ResearchPanel:
+    """Persistent cross-sectional drift redrawn every 60 sessions: longer horizons carry the larger IC mean."""
+    rng = np.random.default_rng(seed)
+    r, drift = np.zeros((T, N)), np.zeros(N)
+    for t in range(T):
+        if t % 60 == 0:
+            drift = rng.normal(0, sd, N)
+        r[t] = drift + rng.normal(0, 0.02, N)
+    return _panel_of(100.0 * np.exp(np.cumsum(r, axis=0)))
+
+
+RR_P = dict(lookback=10, skip=0, reversal_window=5, vol_window=20, rebalance=5)
+
+
+def test_RR5a_the_cap_uses_the_finite_n_when_nan_points_exist():
+    x = np.random.default_rng(4).normal(0.02, 0.1, 60)
+    x[[3, 9, 15, 21, 27, 33, 39, 45, 51, 57, 58, 59]] = np.nan                      # 48 finite points of 60
+    r = F.ewc_mean(pd.Series(x), windows=6)
+    assert r["n"] == 48 and r["df"] == oracle_nu(48, 6) == 4                        # 48 // 12; len(x) // 12 would give 5
+    assert F.ewc_mean(pd.Series(x[~np.isnan(x)]), windows=6) == r
+
+
+def test_RR5b_selection_is_the_largest_abs_train_ic_mean_even_when_that_row_has_no_test():
+    panel, p = _planted(973_003), _p(**RR_P, horizons=[5, 60])
+    res = F.run(panel, p, None, None)
+    ic = res.artifacts["ic_summary"]
+    own = [abs(float(_own_windows(panel, p, r["factor"], int(r["horizon"]))[1].dropna().mean())) for _, r in ic.iterrows()]
+    i = int(np.argmax(own))
+    sel = ic[ic["selected_on_training"]]
+    assert len(sel) == 1 and sel.index[0] == i and sel.iloc[0]["horizon"] == 60
+    assert sel.iloc[0]["train_hac_df"] == 0 and 0 < int(ic["train_ic_p_hac"].notna().sum()) < len(ic)   # others are tested
+    assert res.summary["strongest_train_ic_p_holm"] is None and res.summary["strongest_train_ic_mean"] == sel.iloc[0]["train_ic_mean"]
+
+
+def test_RR5c_a_holdout_note_is_not_lost_when_only_the_holdout_has_no_test():
+    p = _p(**RR_P, horizons=[40])                                                    # K = 8: holdout n = 8 < 16, training n >= 16
+    ic = F.run(_e6_panel(), p, None, None).artifacts["ic_summary"]
+    rows = ic[(ic["train_hac_df"] >= 1) & (ic["holdout_hac_df"] == 0)]
+    assert len(rows) >= 1
+    for note in rows["inference_note"]:
+        assert isinstance(note, str) and note
+
+
+def test_RR6_inference_note_names_the_window_and_keeps_both_notes():
+    panel, p = _e6_panel(), _p(**RR_P, horizons=[5, 40, 60])
+    ic = F.run(panel, p, None, None).artifacts["ic_summary"]
+    kinds = set()
+    for _, row in ic.iterrows():
+        tr_ok, ho_ok = row["train_hac_df"] >= 1, row["holdout_hac_df"] >= 1
+        note = row["inference_note"]
+        if tr_ok and ho_ok:
+            assert note is None or pd.isna(note)
+            continue
+        K = _own_k(int(row["horizon"]), 5)
+        _, tr, ho = _own_windows(panel, p, row["factor"], int(row["horizon"]))
+        if not tr_ok and not ho_ok:
+            kinds.add("both")
+            head, tail = note.split("; holdout: ")
+            assert head.startswith("training: ") and str(int(tr.notna().sum())) in head
+            assert str(int(ho.notna().sum())) in tail or "fewer than two" in tail
+        elif not tr_ok:
+            kinds.add("train")
+            assert note.startswith("training: ") and "holdout" not in note and str(K) in note
+        else:
+            kinds.add("hold")
+            assert note.startswith("holdout: ") and "training" not in note
+    assert kinds == {"both", "train", "hold"} or kinds >= {"both", "hold"}, kinds
+
+
+def test_RR1_strongest_inference_note_is_null_with_two_tests_and_the_rows_note_otherwise():
+    both = F.run(_planted(973_001), _p(**RR_P, horizons=[5, 60]), None, None)
+    s = both.artifacts["ic_summary"].query("selected_on_training").iloc[0]
+    assert s["train_hac_df"] >= 1 and s["holdout_hac_df"] >= 1
+    assert "strongest_inference_note" in both.summary and both.summary["strongest_inference_note"] is None
+    none = F.run(_planted(973_003), _p(**RR_P, horizons=[5, 60]), None, None)
+    s = none.artifacts["ic_summary"].query("selected_on_training").iloc[0]
+    assert s["train_hac_df"] == 0
+    assert none.summary["strongest_inference_note"] == s["inference_note"]
+    assert none.summary["strongest_inference_note"].startswith("training: ")
