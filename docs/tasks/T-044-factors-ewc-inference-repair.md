@@ -106,6 +106,9 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-04 09:35 | PASS (NW J9 xfail only; every other test passed) | `3a60c69` clean, task worktree | `python -m pytest tests/unit/test_quant_factors_independent.py tests/unit/test_quant_research_inference.py tests/unit/test_quant_factors_ewc.py -p no:randomly -q -s -rx` | `outputs\tasks\T-044\runs\20261104T093546309Z_1e5a36_3a60c693` |
+| 2026-11-04 09:29 | PASS (callers) | `76da4cc` detached check worktree | `python -m pytest tests/unit/test_quant_core.py tests/unit/test_quant_study.py tests/unit/test_quant_study_t006.py tests/unit/test_api_quant.py tests/unit/test_quant_verification.py -p no:randomly -q` | `outputs\tasks\T-044\runs\20261104T092926183Z_19d775_76da4cc5` |
+| 2026-11-04 09:21 | **FAIL** — pytest killed by the repo's 300 s timeout in `test_planted_effect_is_significant_after_holm_on_every_one_of_thirty_seeds`; `test_quant_factors_ewc.py` never ran | `76da4cc` detached check worktree | factors command as above | `outputs\tasks\T-044\runs\20261104T092100699Z_839430_76da4cc5` |
 | 2026-11-04 06:14 | **PASS** — full suite, 4524 passed, 4 skipped, 30 deselected, 6 xfailed, 0 failed (3025 s) | `07eabf3` (code `52ec49b`), clean | `python -m pytest tests -rfEsxX -p no:randomly` | `outputs\tasks\T-044\runs\20261104T061423007Z_0ddc59_07eabf3f` |
 | 2026-11-04 05:56 | PASS (94 passed) | 52ec49b clean | `python -m pytest tests/unit/test_quant_core.py tests/unit/test_quant_study.py tests/unit/test_quant_study_t006.py tests/unit/test_api_quant.py tests/unit/test_quant_verification.py -p no:randomly -q` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-044\runs\20261104T055630542Z_7a75f1_52ec49b9\stamp.json` |
 | 2026-11-04 05:58 | PASS (89 passed, 1 xfailed = the NW J9 xfail only) | 52ec49b clean | `python -m pytest tests/unit/test_quant_factors_independent.py tests/unit/test_quant_research_inference.py tests/unit/test_quant_factors_ewc.py -p no:randomly -q -s -rx` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-044\runs\20261104T055824435Z_5511f1_52ec49b9\stamp.json` |
@@ -119,6 +122,8 @@ This file. Every other change needs a new stamp.
 | When | What was observed | By | Artifact |
 | --- | --- | --- | --- |
 | 2026-11-04 04:06 UTC | A first download from `nber.org/.../w23285.pdf` was the wrong paper (Acemoglu–Restrepo, "Robots and Jobs"; the director misremembered the number). Kept, renamed `MISTAKEN_DOWNLOAD_Acemoglu_Restrepo_w23285_not_a_source.pdf`, not used; the owner may delete it. | Claude Code / Opus 5.5 | `outputs\tasks\T-044\sources\` |
+
+| 2026-11-04 09:29 UTC | The post-integration check at `76da4cc` failed on time, not on a result: the RR3 test (30 engine runs, 210.5 s in the full suite's junit.xml) had no timeout marker, and the repo-wide 300 s limit killed pytest, so the EWC file (E1, E3–E5) did not run there. Unrelated CPU work was running (machine load sampled at 6–77 % afterwards; two `python -` processes, PIDs 4588 and 32300, not started by this task and left alone). Merging before the check found this was within the rules; the defect was in the director's RR3 ruling, which set no time budget. Fix: `3a60c69` adds `@pytest.mark.timeout(900)` only; no threshold, seed or assertion changed. | Claude Code / Opus 5.5 | stamp `839430` |
 
 ## Measured results (stamp 20261104T043837560Z_ea1636_d5bf2ea6)
 - E1 PASS (oracles: scipy DCT-II ortho and literal double loop; nu = exact integer rule for n = 4..400; n = 125 -> 10, n = 3 -> 0).
@@ -161,6 +166,7 @@ This file. Every other change needs a new stamp.
 | --- | --- | --- | --- |
 | `d5bf2ea` (with the director's added question on long overlap) | Claude Code / Opus 5.5 `egx-reviewer` (independent; implementer Sonnet 5.5). Text saved by the director: `outputs\tasks\T-044\review\REVIEW_1.md` | **ACCEPT_WITH_CHANGES.** F1 M calibration text too broad (long overlap 7–8 %, training window 6.5 %); F2 M numerically zero variance gives p about 1e-17; F3 M E7 threshold changed; F4 L nu guard untested; F5 L "equal power" unsupported; F6 L text inaccuracies; F7 L holdout summary unpinned. Formula, oracles, wiring and causality confirmed. | Rulings RR1–RR6 below; all fixes applied by the implementer; director checks changed lines. |
 | `52ec49b` (changed lines `d5bf2ea..52ec49b`) | Claude Code / Opus 5.5 (T-044 director; implementer Sonnet 5.5) | **ACCEPT.** RR1–RR6 applied: guard and regressions reproduce-first (stamp acb38d FAIL, then PASS); this task's xfail gone, the NW J9 xfail intact; the replacement test covers 30 seeds and keeps NW < 1e-3 on the same data; no duplicated code from the implementer's splice slip. The ruling's `sys.float_info.tiny` does not exist (director's error); `sys.float_info.min` is correct. Stamps 5511f1 (90 tests: 89 passed, 1 xfailed) and 7a75f1 (94 passed), both clean at `52ec49b`. | No further review cycle. |
+| `3a60c69` (the one-line time budget; author Opus 5.5) | Claude Code / Sonnet 5.5 `egx-code-reviewer` (read-only, independent of the author) | **ACCEPT.** One added line; no threshold, seed, assertion or source change; marker form matches the neighbours and the config accepts it; the traceback shows ordinary numerical work, not a hang; only this test file and this task file differ from `52ec49b`. | No change needed. |
 
 ## Director rulings after review (2026-11-04; appended; R1–R6 and E1–E8 above are not rewritten)
 - RR1 (F1, long overlap). B-1 closes **only for the measured designs with `L = ceil(h/rebalance) - 1 <= 3`**. Long overlap
@@ -184,6 +190,8 @@ This file. Every other change needs a new stamp.
 - RR6 (F7). Pin `strongest_holdout_ic_t_hac` against the table.
 
 ## Log (newest first)
+- 2026-11-04 Claude Code / Opus 5.5 (director): merged at 76da4cc; check FAIL on time (839430); time budget 3a60c69 reviewed
+  and stamped PASS (1e5a36); recorded here before the second merge.
 - 2026-11-04 Claude Code / Opus 5.5 (director): owner said "Yes, merge it"; integration gates checked: main checkout clean,
   integration head fc01c74 is the merge base, only this file changed after the reviewed commit 52ec49b.
 - 2026-11-04 Claude Code / Opus 5.5 (director): changed lines d5bf2ea..52ec49b checked and accepted; full suite started.
@@ -200,4 +208,4 @@ This file. Every other change needs a new stamp.
   hashed; implementation to be handed to Sonnet 5.5.
 
 ## Next action
-Merge task/T-044 into `claude/egx-quant-lab-build-xrej1s` (owner: "Yes, merge it"), rerun the acceptance stamps in a detached check worktree, then close this task. The owner still decides B-1a.
+Merge 3a60c69 and this record into `claude/egx-quant-lab-build-xrej1s`, rerun both acceptance stamps in the detached check worktree, then close this task. The owner still decides B-1a.
