@@ -1,6 +1,6 @@
 # T-044 — Repair of the factors HAC calibration defect (B-1 / T-010 F-2) with the EWC test
 
-Status: REVIEW (reviewed; director ACCEPT of 52ec49b; full suite PASS; integration waits for the owner; B-1 closed only for L <= 3, B-1a open)
+Status: DONE (integrated locally at 7a803da on the owner's "Yes, merge it"; not pushed; B-1 closed only for L <= 3, B-1a open for the owner)
 Writer: Claude Code / Opus 5.5 (director) for this pre-registration; then Claude Code / Sonnet 5.5 (implementer, sole
 writer of this worktree) from the hand-over recorded in the Log
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-044   Branch: task/T-044   Base: fc01c74 (integration head, T-028 accepted)
@@ -106,6 +106,8 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-04 10:11 | **PASS** — post-integration acceptance, callers | `7a803da` detached check worktree `T-044-check` | the callers command below | `outputs\tasks\T-044\runs\20261104T101111768Z_76dcb0_7a803daa` |
+| 2026-11-04 09:54 | **PASS** — post-integration acceptance, factors (NW J9 xfail only; E3 0.0486 / 0.0540, E4 0.0500, E5 0.0590 / 0.0520, same as before) | `7a803da` detached check worktree `T-044-check` | the factors command below | `outputs\tasks\T-044\runs\20261104T095410945Z_681c24_7a803daa` |
 | 2026-11-04 09:35 | PASS (NW J9 xfail only; every other test passed) | `3a60c69` clean, task worktree | `python -m pytest tests/unit/test_quant_factors_independent.py tests/unit/test_quant_research_inference.py tests/unit/test_quant_factors_ewc.py -p no:randomly -q -s -rx` | `outputs\tasks\T-044\runs\20261104T093546309Z_1e5a36_3a60c693` |
 | 2026-11-04 09:29 | PASS (callers) | `76da4cc` detached check worktree | `python -m pytest tests/unit/test_quant_core.py tests/unit/test_quant_study.py tests/unit/test_quant_study_t006.py tests/unit/test_api_quant.py tests/unit/test_quant_verification.py -p no:randomly -q` | `outputs\tasks\T-044\runs\20261104T092926183Z_19d775_76da4cc5` |
 | 2026-11-04 09:21 | **FAIL** — pytest killed by the repo's 300 s timeout in `test_planted_effect_is_significant_after_holm_on_every_one_of_thirty_seeds`; `test_quant_factors_ewc.py` never ran | `76da4cc` detached check worktree | factors command as above | `outputs\tasks\T-044\runs\20261104T092100699Z_839430_76da4cc5` |
@@ -190,6 +192,8 @@ This file. Every other change needs a new stamp.
 - RR6 (F7). Pin `strongest_holdout_ic_t_hac` against the table.
 
 ## Log (newest first)
+- 2026-11-04 Claude Code / Opus 5.5 (director): second merge 7a803da; both acceptance stamps PASS there (681c24, 76dcb0); task
+  DONE. The full suite was not rerun after 07eabf3: the only later non-record change is the one-line timeout marker 3a60c69.
 - 2026-11-04 Claude Code / Opus 5.5 (director): merged at 76da4cc; check FAIL on time (839430); time budget 3a60c69 reviewed
   and stamped PASS (1e5a36); recorded here before the second merge.
 - 2026-11-04 Claude Code / Opus 5.5 (director): owner said "Yes, merge it"; integration gates checked: main checkout clean,
@@ -208,4 +212,4 @@ This file. Every other change needs a new stamp.
   hashed; implementation to be handed to Sonnet 5.5.
 
 ## Next action
-Merge 3a60c69 and this record into `claude/egx-quant-lab-build-xrej1s`, rerun both acceptance stamps in the detached check worktree, then close this task. The owner still decides B-1a.
+None on this task. The owner decides B-1a (long overlap), any push, and whether worktrees `T-044` and `T-044-check` are removed.
