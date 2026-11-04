@@ -1,6 +1,6 @@
 # T-044 — Repair of the factors HAC calibration defect (B-1 / T-010 F-2) with the EWC test
 
-Status: REVIEW (reviewed; director ACCEPT of 52ec49b; full-suite check next; integration waits for the owner; B-1 closed only for L <= 3, B-1a open)
+Status: REVIEW (reviewed; director ACCEPT of 52ec49b; full suite PASS; integration waits for the owner; B-1 closed only for L <= 3, B-1a open)
 Writer: Claude Code / Opus 5.5 (director) for this pre-registration; then Claude Code / Sonnet 5.5 (implementer, sole
 writer of this worktree) from the hand-over recorded in the Log
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-044   Branch: task/T-044   Base: fc01c74 (integration head, T-028 accepted)
@@ -103,6 +103,7 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-04 06:14 | **PASS** — full suite, 4524 passed, 4 skipped, 30 deselected, 6 xfailed, 0 failed (3025 s) | `07eabf3` (code `52ec49b`), clean | `python -m pytest tests -rfEsxX -p no:randomly` | `outputs\tasks\T-044\runs\20261104T061423007Z_0ddc59_07eabf3f` |
 | 2026-11-04 05:56 | PASS (94 passed) | 52ec49b clean | `python -m pytest tests/unit/test_quant_core.py tests/unit/test_quant_study.py tests/unit/test_quant_study_t006.py tests/unit/test_api_quant.py tests/unit/test_quant_verification.py -p no:randomly -q` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-044\runs\20261104T055630542Z_7a75f1_52ec49b9\stamp.json` |
 | 2026-11-04 05:58 | PASS (89 passed, 1 xfailed = the NW J9 xfail only) | 52ec49b clean | `python -m pytest tests/unit/test_quant_factors_independent.py tests/unit/test_quant_research_inference.py tests/unit/test_quant_factors_ewc.py -p no:randomly -q -s -rx` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-044\runs\20261104T055824435Z_5511f1_52ec49b9\stamp.json` |
 | 2026-11-04 05:44 | FAIL (RR2 regressions first: 5 failed, no zero-variance guard) | 60a363a clean (wip) | `python -m pytest tests/unit/test_quant_factors_ewc.py -p no:randomly -q -k RR2` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-044\runs\20261104T054411196Z_acb38d_60a363a5\stamp.json` |
@@ -194,4 +195,4 @@ This file. Every other change needs a new stamp.
   hashed; implementation to be handed to Sonnet 5.5.
 
 ## Next action
-Director: full suite on this tree; then the owner decides whether T-044 is integrated locally (no integrator is named for this task yet) and decides B-1a.
+Full suite PASS. The owner decides whether T-044 is integrated locally (no integrator is named for this task yet) and decides B-1a.
