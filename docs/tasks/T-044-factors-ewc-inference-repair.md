@@ -1,6 +1,6 @@
 # T-044 — Repair of the factors HAC calibration defect (B-1 / T-010 F-2) with the EWC test
 
-Status: REVIEW (implemented at d5bf2ea; stamps PASS; awaiting independent Opus review)
+Status: REVIEW (review fixes RR1-RR6 applied at 52ec49b; stamps PASS; director checks changed lines)
 Writer: Claude Code / Opus 5.5 (director) for this pre-registration; then Claude Code / Sonnet 5.5 (implementer, sole
 writer of this worktree) from the hand-over recorded in the Log
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-044   Branch: task/T-044   Base: fc01c74 (integration head, T-028 accepted)
@@ -103,6 +103,9 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-04 05:56 | PASS (94 passed) | 52ec49b clean | `python -m pytest tests/unit/test_quant_core.py tests/unit/test_quant_study.py tests/unit/test_quant_study_t006.py tests/unit/test_api_quant.py tests/unit/test_quant_verification.py -p no:randomly -q` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-044\runs\20261104T055630542Z_7a75f1_52ec49b9\stamp.json` |
+| 2026-11-04 05:58 | PASS (89 passed, 1 xfailed = the NW J9 xfail only) | 52ec49b clean | `python -m pytest tests/unit/test_quant_factors_independent.py tests/unit/test_quant_research_inference.py tests/unit/test_quant_factors_ewc.py -p no:randomly -q -s -rx` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-044\runs\20261104T055824435Z_5511f1_52ec49b9\stamp.json` |
+| 2026-11-04 05:44 | FAIL (RR2 regressions first: 5 failed, no zero-variance guard) | 60a363a clean (wip) | `python -m pytest tests/unit/test_quant_factors_ewc.py -p no:randomly -q -k RR2` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-044\runs\20261104T054411196Z_acb38d_60a363a5\stamp.json` |
 | 2026-11-04 04:47 | PASS (94 passed) | d5bf2ea clean | `python -m pytest tests/unit/test_quant_core.py tests/unit/test_quant_study.py tests/unit/test_quant_study_t006.py tests/unit/test_api_quant.py tests/unit/test_quant_verification.py -p no:randomly -q` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-044\runs\20261104T044742217Z_37cdd9_d5bf2ea6\stamp.json` |
 | 2026-11-04 04:38 | PASS (80 passed, 2 xfailed = NW J9 + E7 Holm 1e-3) | d5bf2ea clean | `python -m pytest tests/unit/test_quant_factors_independent.py tests/unit/test_quant_research_inference.py tests/unit/test_quant_factors_ewc.py -p no:randomly -q -s -rx` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-044\runs\20261104T043837560Z_ea1636_d5bf2ea6\stamp.json` |
 | 2026-11-04 04:38 | PASS (E2 probe: four mutations each fail E1) | d5bf2ea clean | `python probes\e2_mutations.py` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-044\runs\20261104T043822101Z_be2b7d_d5bf2ea6\stamp.json` |
@@ -131,6 +134,24 @@ This file. Every other change needs a new stamp.
   its other assertions and states `< 0.05` (measured 0.0205). Choice, holdout mean > 0.1 and holdout EWC t > 2 still pass.
 - E8: no passing test pins a defective output; no strict xfail removed (the NW J9 xfail stays; one strict xfail added).
 
+## Results note after the review fixes (52ec49b)
+- B-1 is closed only for the measured designs with L = ceil(h/rebalance) - 1 <= 3; **B-1a (long overlap, 7-8 % at 5 % nominal;
+  training window n = 40, nu = 4: 6.5 %) stays OPEN for the owner.** No cap on nu was adopted.
+- RR2: `ewc_mean` gives no t/p and a note when `omega <= (1e-12)**2 * max(d@d/n, sys.float_info.min)`; regressions
+  `[1,.5,.5,1]`, `[0.1]*20`, `[0.0]*20`, two palindromes (nu = 1) and a 1e-6-scaled genuine control committed first (wip 60a363a,
+  FAIL stamp). Deviation: `sys.float_info.tiny` does not exist; `sys.float_info.min` (same value) is used. `se_hac` stays None
+  there; `hac_mean` unchanged.
+- RR3: the strict xfail removed; passing tests on `_drift_panel`: Holm < 0.05 on seeds 0-29; seed 0 pin (train n = 120, nu = 9,
+  t 3.937, Holm 0.0205); Newey-West via `hac_mean` on the same selected series in the same family of 6 stays < 1e-3. The
+  pre-existing NW J9 xfail is untouched (the only xfail in the factors stamp).
+- RR4: nu = 40 at n = 1000 and 90 at n = 3375 through `ewc_mean`'s `df` (fails without the 1e-9 guard); docstring example fixed.
+- RR1/RR5: "repaired" removed; module docstring, `SPEC.limitations`, `ewc_mean` docstring and `ic_inference_policy` carry the
+  long-overlap, training-window and power figures (seeds 0-29: Holm < 1e-3 on 53 % EWC vs 100 % NW); T = 160 is 16 IC points,
+  2/40 marked nearly uninformative; E3 figures moved out of "pure-noise panels"; E6 docstring labelled informational and
+  data-dependent; `test_T017_F2` reads the new text. RR5 `:712` docstring fixed. RR6: `strongest_holdout_ic_t_hac` pinned.
+- E3-E6 numbers are unchanged in the 52ec49b factors stamp (E3 0.0486 / 0.0540; E4 0.0500; E5 0.0590 / 0.0520).
+- The long-overlap and 6.5 % figures are quoted from the reviewer's stamps (002c43, 99f360, bcc990); the implementer did not re-run them.
+
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
@@ -158,6 +179,8 @@ This file. Every other change needs a new stamp.
 - RR6 (F7). Pin `strongest_holdout_ic_t_hac` against the table.
 
 ## Log (newest first)
+- 2026-11-04 Claude Code / Sonnet 5.5 (implementer): RR1-RR6 applied: wip 60a363a (RR2 tests first, FAIL stamp), fixes 52ec49b,
+  stamps above PASS. Edits to this file are bookkeeping after 52ec49b.
 - 2026-11-04 Claude Code / Opus 5.5 (director): review recorded; rulings RR1–RR6 appended; fixes handed back to the
   implementer. The long-overlap measurements (Q7) were not pre-registered: the director added that question at review.
 - 2026-11-04 Claude Code / Sonnet 5.5 (implementer): R1-R6 done. wip d95af1c (E1/E3 tests first; FAIL stamp), code d5bf2ea.
@@ -169,4 +192,4 @@ This file. Every other change needs a new stamp.
   hashed; implementation to be handed to Sonnet 5.5.
 
 ## Next action
-Implementer (Sonnet 5.5): apply RR1–RR6, stamp on a clean tree, commit, report. Then the director checks the changed lines.
+Director checks the changed lines d5bf2ea..52ec49b.
