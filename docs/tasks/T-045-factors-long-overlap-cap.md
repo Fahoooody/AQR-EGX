@@ -1,6 +1,7 @@
 # T-045 — Size-first cap on EWC cosine terms at long overlap (B-1a)
 
-Status: PRE-REGISTERED (no result of this rule on the acceptance designs or seeds exists yet)
+Status: IMPLEMENTED, awaiting review (pre-registered criteria E1-E8 met on the stamped runs below; full suite and review not yet run;
+B-1a is not declared closed here)
 Writer: Claude Code / Opus 5.5 (director) for this pre-registration; then Claude Code / Sonnet 5.5 (implementer, sole
 writer of this worktree) from the hand-over recorded in the Log
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-045   Branch: task/T-045   Base: e777919 (integration head, T-044 DONE)
@@ -118,18 +119,116 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-04 11:50 | PASS | HEAD 88907b5 clean (collection only: 137 tests, 4 files) | `python -m pytest <four factors files> -p no:randomly --collect-only -q` | `20261104T115049422Z_3738b1_88907b59` |
+| 2026-11-04 11:13 | PASS | HEAD 88907b5 clean (last code-changing commit) | callers: `python -m pytest tests/unit/test_quant_core.py tests/unit/test_quant_study.py tests/unit/test_quant_study_t006.py tests/unit/test_api_quant.py tests/unit/test_quant_verification.py -p no:randomly -q` (94 tests, all passed) | `20261104T111348823Z_257b73_88907b59` |
+| 2026-11-04 11:13 | PASS | HEAD 88907b5 clean | four factors files `... -p no:randomly -q -s -rx` (137 tests: 136 passed, 1 strict xfail = the Newey-West J9, unchanged; verify.ps1 hides the pytest summary line, counts from collection and the progress dots) | `20261104T111345574Z_db4692_88907b59` |
+| 2026-11-04 10:55 | PASS | HEAD 93919d8 clean | E7 mutation probe `python C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-045\probes\e7_mutations.py` (not committed) | `20261104T105544734Z_98213b_93919d85` |
+| 2026-11-04 10:55 | PASS | HEAD 93919d8 clean | `... test_quant_factors_overlap.py -k E5 -p no:randomly -q -s` | `20261104T105521333Z_4bd0ce_93919d85` |
+| 2026-11-04 10:55 | PASS | HEAD 93919d8 clean | `... -k E4 ...` (8 designs + pooled) | `20261104T105519656Z_57eabf_93919d85` |
+| 2026-11-04 10:55 | PASS | HEAD 93919d8 clean | `... -k E3 ...` (6 designs) | `20261104T105512529Z_ded151_93919d85` |
+| 2026-11-04 10:54 | PASS | HEAD 930148a + 4 modified tracked files (implementation not yet committed) | `... -k E2 ...` | `20261104T105421137Z_15df20_930148a2` |
+| 2026-11-04 10:51 | PASS | HEAD 930148a + 4 modified tracked files | `... test_quant_factors_overlap.py -p no:randomly -q` (E1 and E6; 24 tests at that point) | `20261104T105100922Z_974897_930148a2` |
+| 2026-11-04 10:49 | FAIL (reproduction) | HEAD 930148a clean (E1 and E6 tests only, current `ewc_mean`) | `... test_quant_factors_overlap.py -p no:randomly -q`: every E1 test with `windows` and the E6 engine and version tests fail (`windows` is not an argument; version is /4) | `20261104T104954056Z_a6dcbc_930148a2` |
+| 2026-11-04 11:13 | INVALID (usage error, proves nothing) | HEAD 93919d8 | my own malformed `-k` expression (exit 4: "file or directory not found: or"); no test ran | `20261104T111328508Z_580bcb_93919d85` |
 
 ## Observations
 | When | What was observed | By | Artifact |
 | --- | --- | --- | --- |
+| 2026-11-04 | E3, E4, E5 and E7 ran on the clean tree 93919d8, before the R5 text commit 88907b5; 88907b5 changes only docstrings, `SPEC.limitations` and the `ic_inference_policy` string in `factors.py`. The final four-file stamp reran every E1-E6 test on 88907b5 and printed identical E2, E3, E4 and E5 numbers. | Claude Code / Sonnet 5.5 | stamps `20261104T111345574Z_db4692_88907b59`, `...105512529Z_ded151_93919d85`, `...105519656Z_57eabf_93919d85` |
+| 2026-11-04 | The E5 null replications use seeds 990000+, the same integer range as E4's D2 (seeds 990000+). E5 uses a different generator (drift redrawn every 60 sessions, momentum 10/0), so the panels are not the same, and E5 is informational only. | Claude Code / Sonnet 5.5 | test file |
+| 2026-11-04 | D3 and the other E4 designs use `vol_window=20` and `reversal_window=5` (the T-044 recipe `q7_overlap_probe.py`); the pre-registration did not state `vol_window`. D7 uses the engine defaults for lookback (120) and skip (5), `vol_window` 20. | Claude Code / Sonnet 5.5 | test file |
+| 2026-11-04 | E2 grid: the director's probe grid (K in 15 values, n = 2K..200 every integer, then 225..1000 step 25; 2,915 cells with nu >= 1), not every n in 2K..1000 for every K in 2..60. Independent matrix code (triangular covariance), same minimum 0.663 at (120, 60, 1) and worst predicted rate 0.0613. | Claude Code / Sonnet 5.5 | `test_E2_capped_ratio_is_at_least_066_on_the_whole_grid` |
+| 2026-11-04 | Existing assertions changed (besides the `/5` pins and the R6 oracle): in `test_quant_research_inference.py::test_a_null_panel_...` the `hac_df` assertion now reads `min(_nu(points), points // 8)` (K = 4 at h = 20, rebalance = 5) instead of `_nu(points)`, and two comments that said nu does not depend on the horizon were rewritten. The behaviour did not change at those n (the cap does not bind), and the assertion that h = 5 and h = 20 give equal `hac_df` is unchanged. No existing assertion failed. | Claude Code / Sonnet 5.5 | commit 93919d8 |
+
+## Measured results (all from the stamps above; fresh seeds 970000 and up; no constant, bound, design, seed or replication count was changed)
+Implementation: `ewc_mean(ic, windows=1)`, `nu = min(floor(0.4 n^(2/3) + 1e-9), n // (2 windows))`, no floor at 1; `run` passes
+`windows = overlap_lag(h, rebalance) + 1` to the full, training and holdout windows; `VERSION = "factor-evaluation/5"`.
+
+E1 conformance (`test_E1_*`): all pass. The 15-row hand table matches the engine and the double-loop oracle (lam, omega, se, t, p, df,
+rel 1e-10); `windows=1` equals the exact-integer T-044 rule for every n in 2..5000; where the cap does not bind (8 sample sizes, every K from 1 to 29
+where it does not bind) `windows=K` output equals `windows=1` exactly; `windows` 0 and -1 raise ValueError; two distinct notes (the cap note
+names n and K).
+
+E2 exact bias (no simulation), `E[omega_hat] / (n Var(mean))`: capped (60,8) nu 3: 0.894; (56,12) nu 2: 0.844; (124,24) nu 2: 0.864;
+(320,20) nu 8: 0.904; (24,12) nu 1: 0.665; all >= 0.66 and equal to the pre-registered table. Grid minimum 0.663 at (n,K,nu) = (120,60,1),
+worst predicted rate 0.0613 (2,915 cells). Control, uncapped: (56,12) nu 5: 0.637 (< 0.65); (44,24) nu 4: 0.262 (< 0.30).
+
+E3 Gaussian triangular series, 20,000 replications, seeds 970000+, bound 0.0707 (all pass; none above 0.0613 + 3 MC se = 0.0659, so no
+prediction miss):
+
+| (n, K) | nu | Measured 5 % rate | Bound | Predicted | Result |
+| --- | --- | --- | --- | --- | --- |
+| (60, 8) | 3 | 0.0588 | 0.0707 | 0.0573 | pass |
+| (56, 12) | 2 | 0.0606 | 0.0707 | 0.0585 | pass |
+| (124, 24) | 2 | 0.0579 | 0.0707 | 0.0572 | pass |
+| (320, 20) | 8 | 0.0600 | 0.0707 | 0.0597 | pass |
+| (24, 12) | 1 | 0.0611 | 0.0707 | 0.0613 | pass |
+| (32, 12) | 1 | 0.0551 | 0.0707 | 0.0569 | pass |
+
+E4 noise panels (N = 20, sigma 0.02, 500 replications each, seeds 980000 + 10000 i), bound 0.0792 per design; capped is the rule,
+uncapped (`windows=1`) is the control on the same seeds; no replication lacked a test:
+
+| Design | Factor, T, h, rebalance | mean n | mean nu | Capped | Bound | Uncapped control | Result |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| D1 | momentum 60/5, 400, 40, 5 | 60.0 | 3 | 0.0580 | 0.0792 | 0.0580 | pass |
+| D2 | momentum 60/5, 400, 60, 5 | 56.0 | 2 | 0.0580 | 0.0792 | 0.0860 | pass |
+| D3 | low_volatility, 400, 60, 5 | 66.0 | 2 | 0.0340 | 0.0792 | 0.0580 | pass |
+| D4 | momentum 60/5, 600, 60, 10 | 48.0 | 4 | 0.0400 | 0.0792 | 0.0560 | pass |
+| D5 | momentum 60/5, 800, 120, 5 | 124.0 | 2 | 0.0540 | 0.0792 | 0.0660 | pass |
+| D6 | momentum 60/5, 400, 20, 1 | 320.0 | 8 | 0.0520 | 0.0792 | 0.0740 | pass |
+| D7 | momentum default (120/5), 500, 60, 5 | 64.0 | 2 | 0.0580 | 0.0792 | 0.1160 | pass |
+| D8 | momentum 60/5, 600, 60, 5, training window only | 60.0 | 2 | 0.0400 | 0.0792 | 0.0660 | pass |
+| Pooled | 8 designs, 4,000 replications | | | 0.0493 | 0.0603 | 0.0725 | pass |
+
+Lower side (rates below nominal): D3 0.034, D4 0.040 and D8 0.040 are below 0.05; at 500 replications the MC se is 0.0097, so each is
+about 1 to 1.7 se below nominal and none is distinguishable from nominal alone, but the pooled capped rate 0.0493 is not above nominal
+either. The one-sided check of conservativeness was not pre-registered and is not claimed.
+
+E5 power (informational, 200 replications, planted drift sd 0.002, data-dependent; null seeds 990000+, drift seeds 991000+):
+h = 60, rebalance = 5 (K = 12): raw capped 0.160, raw uncapped 0.340; size-adjusted (own empirical 5 % |t| critical value from 200
+null replications: capped 4.11, uncapped 2.43) capped 0.190, uncapped 0.350. h = 20, rebalance = 1 (K = 20): raw capped 0.560, raw
+uncapped 0.635; size-adjusted (crit 2.09 and 2.17) capped 0.615, uncapped 0.605. So the cap costs power at h = 60 and about nothing
+after size adjustment at h = 20, rebalance = 1; the size-adjusted figures rest on 200-replication critical values (rough).
+
+E6 engine (`test_E6_*`): pass. A training window with n = 23 < 2K = 24 (h = 60, rebalance = 5) shows null train t, p and Holm p and its
+note, while the same row's full sample (n = 39) shows a test with nu 1; the rows without a train test leave `family_size` (it equals
+the number of rows with a training p) and Holm over the tested rows equals `multipletests` on them; with h = 120 every window has
+n < 2K, the selected row reports null p without error and `family_size` is 0. T-044's designs (K <= 4, cap not binding, h in 1, 5, 20
+on a 700-session panel) give t and p equal to the independent double loop at the T-044 nu for the full, training and holdout windows.
+The existing seed-0 pin (train n = 120, nu 9, t 3.937, Holm 0.0205) and the 30-seed Holm < 0.05 test pass unchanged.
+
+E7 mutation probe (script `outputs\tasks\T-045\probes\e7_mutations.py`, run on in-memory copies of `factors.py`; baseline 0 failures;
+the tracked tree was not edited): every mutation fails E1, E2 or E6.
+
+| Mutation | Failing tests | Caught by |
+| --- | --- | --- |
+| `n // windows` | 5 | E1, E2 |
+| `n // (2*windows + 1)` | 5 | E1, E2 |
+| `max` for `min` | 10 | E1, E2 |
+| `lag` for `lag + 1` in `run` (literal) | 2 (ValueError for h <= rebalance) | E6 |
+| `max(1, lag)` for `lag + 1` in `run` | 1 | E6 |
+| full-sample n for the training window | 1 | E6 |
+| floor at nu = 1 | 5 | E1, E6 |
+
+E8: no passing test pins a defective output; no strict xfail was added or removed (one strict xfail, the Newey-West J9, remains); the
+long tests carry `pytest.mark.timeout` (E2 grid 1800 s, each E3 design 1800 s, each E4 design and the pooled test 3600 s, E5 3600 s).
+Not yet run: the full suite (the director runs it after review).
 
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
 
 ## Log (newest first)
+- 2026-11-04 Claude Code / Sonnet 5.5 (implementer): R1-R6 implemented in `factors.py` (commit 93919d8, text in 88907b5, the last
+  code-changing commit); E1 and E6 tests written first and failing on the old `ewc_mean` (stamp 104954056); E2-E5 measured, all within
+  the pre-registered bounds; E7 probe run; four factors files and the five caller files stamped PASS on clean 88907b5. Nothing was
+  pushed or merged. The R5 text reports the stamped numbers, labels the T-044 figures as measured before the cap, and says the
+  criteria were met on the designs measured only; it does not call B-1a closed.
 - 2026-11-04 Claude Code / Opus 5.5 (director): task pre-registered from the owner's two decisions; no capped result on the
   acceptance designs or seeds exists. Hand-over to the implementer follows the commit of this file.
 
 ## Next action
-Implementer: reproduce first (E1 fails on the current `ewc_mean`, FAIL stamp), then R1–R6, then E3–E5 numbers, then stamps.
+Director: run the full suite on the committed tree, then an independent read-only review of the last code-changing commit 88907b5
+(or the bookkeeping head that follows it, which changes only this file); decide whether the E3/E4 results close B-1a. Integration
+needs the owner's yes for this task (none given).
+(Before the hand-over this line read: Implementer: reproduce first (E1 fails on the current `ewc_mean`, FAIL stamp), then R1–R6, then E3–E5 numbers, then stamps.)
