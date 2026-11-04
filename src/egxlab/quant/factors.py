@@ -22,25 +22,42 @@ spread is the mean forward return of bucket ``q`` minus that of bucket 1, and it
 **Inference.** IC series sampled every ``rebalance`` sessions overlap whenever ``h > rebalance``, which inflates an iid
 t-statistic. Both are reported: the iid t (``ic_t``) and a heteroskedasticity- and autocorrelation-robust t
 (``ic_t_hac``) from the equal-weighted cosine (EWC) test of Lazarus, Lewis, Stock & Watson (2018), eq. (10), with
-``nu = floor(0.4 n^(2/3))`` cosine terms (``hac_df``) and a Student-t(nu) p-value (``ic_p_hac``); nu depends on the number
-of IC points only, not on the horizon, and the EWC test is applied whether or not horizons overlap. p-values refer to a
-zero mean IC and are **not** probabilities of profit. The factor x horizon family is declared: every combination
-evaluated appears in ``ic_summary`` (a combination with too few points is kept with that fact, not dropped), and
-Holm-adjusted p-values over the whole family are reported on the training window. Calibration (T-044 simulations,
-tests/unit/test_quant_factors_ewc.py and the review probes of stamps 002c43, 99f360, bcc990): the EWC test is **reduced
-to nominal at the measured designs with L = ceil(h / rebalance) - 1 <= 3 and reduced but not removed at longer
-overlap**. At the 5 % level a true zero mean IC is rejected 4.86 % / 5.40 % for iid Gaussian ICs with n = 20 / 64
-(20,000 replications each; not a panel design) and, on pure-noise momentum panels with T = 400, 5.00 % on the J9
-design (h = 20, rebalance = 5; 240 replications; the former Newey–West t: 14.58 %) and 5.90 % / 5.20 % (momentum /
-low_volatility, 1,000 fresh replications). On the J9 design the training window alone (n = 40, nu = 4, which is what the
-Holm family uses) rejects 6.5 % (600 replications). At long overlap it rejects 8.0 % (h = 60, rebalance = 5), 7.0 % (h =
-120, rebalance = 5) and 8.0 % (h = 20, rebalance = 1), against 20.0 / 28.6 / 12.0 % for the former Newey–West t (300 to
-500 replications): read those p-values, and the Holm p-values built on them, as somewhat **anti-conservative**. Power
-is lower than the former test's (planted-drift panel, seeds 0-29: training Holm p < 1e-3 on 53 % of seeds under EWC,
-100 % under Newey–West). The former Newey–West t(n-1) test (``hac_mean``, retained but no longer used for the reported
-p-values) was **liberal** (14.58 % on the J9 design against the declared 12.8 % bound; iid 31.25 %) and
-**anti-conservative**; that defect (T-010 F-2) is reduced for the reported inference, and the long-overlap residual
-stays open.
+``nu = min(floor(0.4 n^(2/3)), n // (2 K))`` cosine terms (``hac_df``), ``K = ceil(h / rebalance)`` the number of
+overlapping forward windows per IC point, and a Student-t(nu) p-value (``ic_p_hac``). The cap ``n // (2 K)`` is this
+project's own rule, derived from the curvature of the triangular autocorrelation that overlap creates; it is **not the
+paper's**, whose rules are limited to persistence no greater than an AR(1) with rho = 0.7 (overlap of K >= 10 windows is
+beyond that). It keeps the variance bias stable across designs. There is no floor at nu = 1: a window with ``n < 2 K`` IC
+points shows no test (null t and p, a note naming n and K), and a row with no test leaves the Holm family. nu = 1 has almost
+no power. The training window's own n sets the Holm p, so the cap binds harder there than on the full sample. The EWC test
+is applied whether or not horizons overlap. p-values refer to a zero mean IC and are **not** probabilities of profit. The
+factor x horizon family is declared: every combination evaluated appears in ``ic_summary`` (a combination with too few
+points is kept with that fact, not dropped), and Holm-adjusted p-values over the tested rows of the family are reported on
+the training window.
+
+**Calibration.** T-044 (``factor-evaluation/4``, before the cap) measured the EWC test **reduced to nominal at the
+measured designs with L = ceil(h / rebalance) - 1 <= 3 and reduced but not removed at longer overlap**: a true zero mean
+IC was rejected at the 5 % level 4.86 % / 5.40 % for iid Gaussian ICs with n = 20 / 64 (20,000 replications each; not a
+panel design) and, on pure-noise momentum panels with T = 400, 5.00 % on the J9 design (h = 20, rebalance = 5; 240
+replications; the former Newey–West t: 14.58 %) and 5.90 % / 5.20 % (momentum / low_volatility, 1,000 fresh replications);
+6.5 % for the training window alone (n = 40, nu = 4; 600 replications). Before the cap, at long overlap it rejected 8.0 %
+(h = 60, rebalance = 5), 7.0 % (h = 120, rebalance = 5) and 8.0 % (h = 20, rebalance = 1), against 20.0 / 28.6 / 12.0 % for
+the former Newey–West t (300 to 500 replications). The cap (T-045, ``factor-evaluation/5``) was then measured on fresh
+seeds, with criteria fixed beforehand (tests/unit/test_quant_factors_overlap.py): on Gaussian series whose points are the
+mean of K iid normals (20,000 replications each) the 5 % test rejected 5.88 % (n = 60, K = 8), 6.06 % (56, 12), 5.79 %
+(124, 24), 6.00 % (320, 20), 6.11 % (24, 12) and 5.51 % (32, 12), against exact predictions of 5.73 / 5.85 / 5.72 / 5.97 /
+6.13 / 5.69 %; the exact expected variance over the true variance is at least 0.663 on the grid K = 2..60, n = 2K..1000, so
+the test is still slightly liberal by design (worst predicted rate 6.13 %). On pure-noise panels (N = 20, 500 replications
+each) the rejection was 5.8 % (momentum, h = 40, rebalance = 5), 5.8 % (h = 60, 5), 3.4 % (low_volatility, h = 60, 5),
+4.0 % (h = 60, rebalance = 10), 5.4 % (h = 120, 5), 5.2 % (h = 20, rebalance = 1), 5.8 % (default lookback, h = 60, 5) and
+4.0 % for the training window alone (h = 60, 5), 4.93 % pooled over 4,000 replications against 7.25 % for the uncapped rule
+on the same seeds. These pre-registered criteria were met on the designs measured; calibration is established for those
+designs only. Power is lower than the uncapped rule's at long overlap (planted drift, 200 replications, data-dependent:
+16 % against 34 % raw at h = 60, rebalance = 5, 19 % against 35 % size-adjusted; 56 % against 64 % raw and 62 % against
+60 % size-adjusted at h = 20, rebalance = 1) and was lower than the former Newey–West test's (planted-drift panel, seeds
+0-29: training Holm p < 1e-3 on 53 % of seeds under EWC, 100 % under Newey–West). The former Newey–West t(n-1) test
+(``hac_mean``, retained but no longer used for the reported p-values) was **liberal** (14.58 % on the J9 design against the
+declared 12.8 % bound; iid 31.25 %) and **anti-conservative**; that defect (T-010 F-2) is reduced for the reported
+inference.
 
 **Training and holdout.** The factor/horizon is chosen on the first ``train_fraction`` of sessions only; forward
 windows are truncated at the split so a training IC never reads a price from the holdout. The holdout IC for that one
@@ -90,20 +107,28 @@ SPEC = EngineSpec(
     limitations=(
         "Descriptive association with later returns: no trades, costs, capacity or execution; not a strategy result.",
         "Overlapping forward windows inflate the iid t (still shown): read the HAC t, the equal-weighted cosine (EWC) "
-        "test of Lazarus-Lewis-Stock-Watson (2018) with nu = floor(0.4 n^(2/3)) cosine terms and a Student-t(nu) p-value "
-        "(nu does not depend on the horizon). At the 5 % level it is reduced to nominal at the measured designs with "
-        "L = ceil(h/rebalance) - 1 <= 3 and reduced but not removed at longer overlap. Rejection of a true zero mean "
-        "IC: 4.86 % / 5.40 % for iid Gaussian ICs (n = 20 / 64); on pure-noise momentum panels (T = 400) 5.00 % on the "
-        "J9 design (h = 20, rebalance = 5; the former Newey-West t: 14.58 % against a declared 12.8 % bound, liberal "
-        "and anti-conservative), 5.90 % / 5.20 % (momentum / low_volatility, 1,000 replications) and 6.5 % for the "
-        "training window alone (n = 40, nu = 4; 600 replications); 8.0 % (h = 60, rebalance = 5), 7.0 % (h = 120, "
-        "rebalance = 5) and 8.0 % (h = 20, rebalance = 1) at long overlap against 20.0 / 28.6 / 12.0 % for Newey-West "
-        "(300-500 replications), so those p-values and the Holm p-values built on them are somewhat anti-conservative. "
-        "Power is lower than the former test's (planted-drift panel, seeds 0-29: training Holm p < 1e-3 on 53 % under "
-        "EWC, 100 % under Newey-West). Calibration is established only for the designs measured. A window with a "
-        "numerically zero EWC variance or too few points (nu < 1) reports no t and says so; no other minimum-sample "
+        "test of Lazarus-Lewis-Stock-Watson (2018) with nu = min(floor(0.4 n^(2/3)), n // (2 K)) cosine terms, K = "
+        "ceil(h/rebalance) the overlapping windows per IC point, and a Student-t(nu) p-value. The cap n // (2 K) is the "
+        "project's own rule, derived from curvature, not the paper's; there is no floor at nu = 1, so a window with n < 2 K "
+        "IC points shows no test (null t and p, a note) and leaves the Holm family; nu = 1 has almost no power; the "
+        "training window's n sets the Holm p, so the cap binds harder there than on the full sample. T-044 (before the cap) "
+        "measured the test reduced to nominal at the measured designs with L = ceil(h/rebalance) - 1 <= 3 and reduced but "
+        "not removed at longer overlap. Rejection of a true zero mean IC: 4.86 % / 5.40 % for iid Gaussian ICs (n = 20 / "
+        "64); on pure-noise momentum panels (T = 400) 5.00 % on the J9 design (h = 20, rebalance = 5; the former "
+        "Newey-West t: 14.58 % against a declared 12.8 % bound, liberal and anti-conservative), 5.90 % / 5.20 % "
+        "(momentum / low_volatility, 1,000 replications) and 6.5 % for the training window alone (n = 40, nu = 4; 600 "
+        "replications); before the cap 8.0 % (h = 60, rebalance = 5), 7.0 % (h = 120, rebalance = 5) and 8.0 % (h = 20, "
+        "rebalance = 1) at long overlap against 20.0 / 28.6 / 12.0 % for Newey-West (300-500 replications). With the cap "
+        "(T-045, fresh seeds): 5.51-6.11 % on Gaussian K-window means (20,000 replications; exact predictions 5.69-6.13 %), "
+        "3.4-5.8 % per design and 4.93 % pooled (4,000 replications) on eight pure-noise panel designs against 7.25 % "
+        "uncapped on the same seeds; the pre-registered criteria were met on those designs only, and the exact variance "
+        "bias (expected over true variance at least 0.663 on K = 2..60) leaves the test slightly liberal. Power is lower "
+        "than the uncapped rule's at long overlap (16 % against 34 % raw at h = 60, rebalance = 5; data-dependent) and "
+        "than the former test's (planted-drift panel, seeds 0-29: training Holm p < 1e-3 on 53 % under EWC, 100 % under "
+        "Newey-West). Calibration is established only for the designs measured. A window with a numerically zero EWC "
+        "variance, too few points (floor(0.4 n^(2/3)) = 0) or n < 2 K reports no t and says so; no other minimum-sample "
         "cut-off is imposed.",
-        "The factor/horizon is chosen on the training window only; the holdout is reported for that choice and is "
+                "The factor/horizon is chosen on the training window only; the holdout is reported for that choice and is "
         "already used, so re-running on the same panel is not fresh evidence.",
         "The summary's ``strongest_ic_*`` figures are FULL-SAMPLE (training + holdout) for the selected combination; "
         "``strongest_train_*`` are the training window only and ``strongest_holdout_*`` the holdout only.",
@@ -159,7 +184,7 @@ def hac_mean(ic: pd.Series, lag: int) -> dict[str, Any]:
     """Mean IC with an iid t and a Newey–West (Bartlett) HAC t for ``lag`` lags.
 
     Retained and exported (P010-conformant) but **no longer used for the engine's reported p-values**: since
-    ``factor-evaluation/4`` the engine reports :func:`ewc_mean` (T-044).
+    ``factor-evaluation/4`` the engine reports :func:`ewc_mean` (T-044), with the T-045 cap on its cosine terms from ``/5``.
 
     The IC series is sampled every ``rebalance`` sessions; with a forward horizon ``h > rebalance`` consecutive ICs
     share ``h - rebalance`` sessions of forward return and are positively autocorrelated, so the iid standard error is
@@ -207,28 +232,37 @@ def hac_mean(ic: pd.Series, lag: int) -> dict[str, Any]:
 def ewc_mean(ic: pd.Series, windows: int = 1) -> dict[str, Any]:
     """Mean IC with the equal-weighted cosine (EWC) HAR t-test of Lazarus, Lewis, Stock & Watson (2018), eq. (10).
 
-    On the finite points ``x_1..x_n``: ``nu = floor(0.4 n^(2/3))`` (rounded down; a 1e-9 guard keeps exact cases such
-    as n = 1000 -> 40 and n = 3375 -> 90 from falling to 39 and 89 through floating point), ``lam_j = sqrt(2/n)
-    sum_t (x_t - mean) cos(pi j (t - 1/2) / n)`` for ``j = 1..nu``, ``omega = mean_j lam_j^2``, ``se = sqrt(omega / n)``,
-    ``t = mean / se`` and a two-sided p from Student-t with ``nu`` degrees of freedom (the fixed-b reference, exact for
-    iid normal data). ``nu`` depends on ``n`` only, not on the forecast horizon or the overlap. Returns the keys of
-    ``hac_mean`` (without ``lag``) plus ``lam``, ``omega``, ``df`` (= nu) and ``method`` = ``"EWC"``; ``se_hac`` /
-    ``t_hac`` / ``p_hac`` are the EWC figures. With fewer than two points, or ``nu < 1`` (n <= 3), no t is reported and
-    a note says why; likewise when ``omega <= (1e-12)^2 max(d'd / n, tiny)`` (a constant or palindromic series whose
-    variance is zero in exact arithmetic), so floating-point noise never becomes a huge t. The p-value tests a **zero
-    mean IC**; it is not a probability that the factor is profitable.
+    On the finite points ``x_1..x_n``: ``nu = min(floor(0.4 n^(2/3)), n // (2 K))`` with ``K = windows`` (the floor is
+    rounded down; a 1e-9 guard keeps exact cases such as n = 1000 -> 40 and n = 3375 -> 90 from falling to 39 and 89 through
+    floating point), ``lam_j = sqrt(2/n) sum_t (x_t - mean) cos(pi j (t - 1/2) / n)`` for ``j = 1..nu``, ``omega =
+    mean_j lam_j^2``, ``se = sqrt(omega / n)``, ``t = mean / se`` and a two-sided p from Student-t with ``nu`` degrees of
+    freedom (the fixed-b reference, exact for iid normal data). ``windows`` is the number of overlapping forward windows per
+    point (the engine passes ``overlap_lag(h, rebalance) + 1``); the default 1 is the T-044 rule. The cap is the project's own
+    rule, derived from curvature, **not the paper's** (see the module docstring); there is no floor at nu = 1, so ``n < 2 K``
+    gives no test, and nu = 1 has almost no power. ``windows < 1`` raises ValueError. Returns the keys of ``hac_mean``
+    (without ``lag``) plus ``lam``, ``omega``, ``df`` (= nu) and ``method`` = ``"EWC"``; ``se_hac`` / ``t_hac`` / ``p_hac``
+    are the EWC figures. With fewer than two points, or ``floor(0.4 n^(2/3)) = 0`` (n <= 3), or a cap that leaves ``nu = 0``,
+    no t is reported and a note says why (the cap note names n and K); likewise when ``omega <= (1e-12)^2 max(d'd / n,
+    tiny)`` (a constant or palindromic series whose variance is zero in exact arithmetic), so floating-point noise never
+    becomes a huge t. The p-value tests a **zero mean IC**; it is not a probability that the factor is profitable.
 
-    **Calibration.** Reduced to nominal at the measured designs with L = ceil(h / rebalance) - 1 <= 3 and reduced but
-    not removed at longer overlap (``nu`` ignores h). At the 5 % level (tests/unit/test_quant_factors_ewc.py; review
-    probes, stamps 002c43, 99f360, bcc990): iid Gaussian ICs 4.86 % (n = 20) and 5.40 % (n = 64), 20,000 replications
-    each; pure-noise momentum panels, T = 400, N = 20, h = 20, rebalance = 5: 5.00 % (240 replications, the J9 design,
-    where the Newey–West t rejects 14.58 %), 5.90 % (momentum) and 5.20 % (low_volatility) in 1,000 fresh replications,
-    6.5 % for the training window alone (n = 40, nu = 4; 600 replications); long overlap 8.0 % (h = 60, rebalance = 5),
-    7.0 % (h = 120, rebalance = 5), 8.0 % (h = 20, rebalance = 1) against 20.0 / 28.6 / 12.0 % for Newey–West, so those
-    p-values are somewhat anti-conservative. A short sample (momentum, T = 160, 16 IC points, nu = 2) rejected 5.0 %
-    (2 of 40 replications; nearly uninformative) against 20.0 % for Newey–West. Power is lower than Newey–West's:
-    on the planted-drift panel (seeds 0-29) the training Holm p is below 1e-3 on 53 % of seeds under EWC and on 100 %
-    under Newey–West.
+    **Calibration.** At ``windows = 1`` (T-044, ``factor-evaluation/4``) the test is reduced to nominal at the measured
+    designs with L = ceil(h / rebalance) - 1 <= 3 and reduced but not removed at longer overlap, which the cap addresses.
+    Before the cap, at the 5 % level (tests/unit/test_quant_factors_ewc.py; review probes, stamps 002c43, 99f360, bcc990):
+    iid Gaussian ICs 4.86 % (n = 20) and 5.40 % (n = 64), 20,000 replications each; pure-noise momentum panels, T = 400,
+    N = 20, h = 20, rebalance = 5: 5.00 % (240 replications, the J9 design, where the Newey–West t rejects 14.58 %), 5.90 %
+    (momentum) and 5.20 % (low_volatility) in 1,000 fresh replications, 6.5 % for the training window alone (n = 40, nu = 4;
+    600 replications); long overlap 8.0 % (h = 60, rebalance = 5), 7.0 % (h = 120, rebalance = 5), 8.0 % (h = 20,
+    rebalance = 1) against 20.0 / 28.6 / 12.0 % for Newey–West, so those p-values were somewhat anti-conservative. A short
+    sample (momentum, T = 160, 16 IC points, nu = 2) rejected 5.0 % (2 of 40 replications; nearly uninformative) against
+    20.0 % for Newey–West. With the cap (T-045, tests/unit/test_quant_factors_overlap.py, fresh seeds, criteria fixed
+    beforehand): Gaussian series of K-window means (20,000 replications) 5.51-6.11 % across (n, K) = (60, 8), (56, 12),
+    (124, 24), (320, 20), (24, 12), (32, 12), against exact predictions of 5.69-6.13 %; pure-noise panels (500 replications
+    per design, eight designs) 3.4-5.8 % per design and 4.93 % pooled over 4,000 replications, against 7.25 % uncapped on
+    the same seeds. The exact expected variance over the true variance is at least 0.663 on the grid K = 2..60, n = 2K..1000,
+    so the test remains slightly liberal by design. Power is lower than the uncapped rule's at long overlap and than
+    Newey–West's: on the planted-drift panel (seeds 0-29) the training Holm p is below 1e-3 on 53 % of seeds under EWC (T-044
+    figure) and on 100 % under Newey–West.
     """
     if windows < 1:
         raise ValueError("windows must be at least 1")
@@ -388,11 +422,15 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: Any) ->
                                  f"{int(tested.sum())} with a training EWC p; Holm-adjusted over that family"),
                "family_size": int(tested.sum()),
                "ic_inference_policy": ("equal-weighted cosine (EWC) HAR t-test, Lazarus-Lewis-Stock-Watson (2018) eq. (10): "
-                                       "nu = floor(0.4 n^(2/3)) cosine terms per window (independent of the horizon), "
-                                       "Student-t with nu degrees of freedom; applied whether or not horizons overlap; "
-                                       "reduced to nominal at the measured designs with L = ceil(h/rebalance) - 1 <= 3, "
-                                       "reduced but not removed at longer overlap (p-values somewhat anti-conservative)"),
-               "holdout_note": ("the holdout is reported once, for the train-selected combination; re-running this engine "
+                                       "nu = min(floor(0.4 n^(2/3)), n // (2 K)) cosine terms per window, K = ceil(h/rebalance) "
+                                       "overlapping windows per IC point; the cap is the project's own rule, derived from "
+                                       "curvature, not the paper's; no floor at nu = 1, so n < 2 K shows no test and the row "
+                                       "leaves the Holm family; Student-t with nu degrees of freedom; applied whether or not "
+                                       "horizons overlap; T-045 pre-registered criteria met on the measured designs only "
+                                       "(5.51-6.11 % Gaussian K-window means; 4.93 % pooled on eight noise-panel designs; "
+                                       "T-044 long-overlap figures of 7-8 % were measured before the cap); nu = 1 has almost "
+                                       "no power; the training window's n sets the Holm p"),
+                              "holdout_note": ("the holdout is reported once, for the train-selected combination; re-running this engine "
                                 "on the same panel reuses it, so it is marked as used evidence"),
                "withheld_returns_in_panel": int(panel.withheld.to_numpy(dtype=bool).sum()),
                "note": "descriptive association; p-values refer to a zero mean IC, not to profitability"}
