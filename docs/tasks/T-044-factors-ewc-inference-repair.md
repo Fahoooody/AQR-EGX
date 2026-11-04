@@ -1,6 +1,6 @@
 # T-044 — Repair of the factors HAC calibration defect (B-1 / T-010 F-2) with the EWC test
 
-Status: REVIEW (review fixes RR1-RR6 applied at 52ec49b; stamps PASS; director checks changed lines)
+Status: REVIEW (reviewed; director ACCEPT of 52ec49b; full-suite check next; integration waits for the owner; B-1 closed only for L <= 3, B-1a open)
 Writer: Claude Code / Opus 5.5 (director) for this pre-registration; then Claude Code / Sonnet 5.5 (implementer, sole
 writer of this worktree) from the hand-over recorded in the Log
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-044   Branch: task/T-044   Base: fc01c74 (integration head, T-028 accepted)
@@ -156,6 +156,7 @@ This file. Every other change needs a new stamp.
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
 | `d5bf2ea` (with the director's added question on long overlap) | Claude Code / Opus 5.5 `egx-reviewer` (independent; implementer Sonnet 5.5). Text saved by the director: `outputs\tasks\T-044\review\REVIEW_1.md` | **ACCEPT_WITH_CHANGES.** F1 M calibration text too broad (long overlap 7–8 %, training window 6.5 %); F2 M numerically zero variance gives p about 1e-17; F3 M E7 threshold changed; F4 L nu guard untested; F5 L "equal power" unsupported; F6 L text inaccuracies; F7 L holdout summary unpinned. Formula, oracles, wiring and causality confirmed. | Rulings RR1–RR6 below; all fixes applied by the implementer; director checks changed lines. |
+| `52ec49b` (changed lines `d5bf2ea..52ec49b`) | Claude Code / Opus 5.5 (T-044 director; implementer Sonnet 5.5) | **ACCEPT.** RR1–RR6 applied: guard and regressions reproduce-first (stamp acb38d FAIL, then PASS); this task's xfail gone, the NW J9 xfail intact; the replacement test covers 30 seeds and keeps NW < 1e-3 on the same data; no duplicated code from the implementer's splice slip. The ruling's `sys.float_info.tiny` does not exist (director's error); `sys.float_info.min` is correct. Stamps 5511f1 (90 tests: 89 passed, 1 xfailed) and 7a75f1 (94 passed), both clean at `52ec49b`. | No further review cycle. |
 
 ## Director rulings after review (2026-11-04; appended; R1–R6 and E1–E8 above are not rewritten)
 - RR1 (F1, long overlap). B-1 closes **only for the measured designs with `L = ceil(h/rebalance) - 1 <= 3`**. Long overlap
@@ -179,6 +180,7 @@ This file. Every other change needs a new stamp.
 - RR6 (F7). Pin `strongest_holdout_ic_t_hac` against the table.
 
 ## Log (newest first)
+- 2026-11-04 Claude Code / Opus 5.5 (director): changed lines d5bf2ea..52ec49b checked and accepted; full suite started.
 - 2026-11-04 Claude Code / Sonnet 5.5 (implementer): RR1-RR6 applied: wip 60a363a (RR2 tests first, FAIL stamp), fixes 52ec49b,
   stamps above PASS. Edits to this file are bookkeeping after 52ec49b.
 - 2026-11-04 Claude Code / Opus 5.5 (director): review recorded; rulings RR1–RR6 appended; fixes handed back to the
@@ -192,4 +194,4 @@ This file. Every other change needs a new stamp.
   hashed; implementation to be handed to Sonnet 5.5.
 
 ## Next action
-Director checks the changed lines d5bf2ea..52ec49b.
+Director: full suite on this tree; then the owner decides whether T-044 is integrated locally (no integrator is named for this task yet) and decides B-1a.
