@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import sqlite3
 import stat
 from datetime import datetime, timedelta, timezone
 
@@ -147,7 +148,8 @@ def test_a_revision_granted_under_a_new_name_replaces_the_governing_grant(home):
     assert [p.granted_by for p in perms] == ["Alice, issuer IR officer, 2026-11-03",
                                              "Bob, new compliance lead, 2026-12-13"]
     assert perms[-1].supersedes == perms[0].permission_id
-    assert "revision grant recorded" in v2.attempt.notes and "Alice" in v2.attempt.notes
+    assert "governing grant" in v2.attempt.notes and "Bob, new compliance lead" in v2.attempt.notes, \
+        "the attempt row names the grant that now governs retrieval for this document"
     cut = T0 + timedelta(hours=2)
     search, why_search = L.eligible(s, st, L.Scope(as_of=cut, use="search"))
     assistant, why_assistant = L.eligible(s, st, L.Scope(as_of=cut, use="assistant_context"))
@@ -159,7 +161,9 @@ def test_a_revision_under_the_same_grant_records_no_duplicate_permission(home):
     """The correction must not turn every restatement into a new permission row: same grant, same rows.
 
     Without this, a page refetched and revised weekly under one standing grant accumulates a permission
-    history that reads like a grant was renegotiated each time.
+    history that reads like a grant was renegotiated each time. The attempt row still carries the
+    *governing* grant, because the note is what makes a retry byte-identical — see
+    :func:`test_retrying_a_revision_that_changed_the_grant_changes_nothing`.
     """
     st, s = home
     _capture(st, s, PAGE_A, granted_by="Fatma, financial-sector analyst, 2026-11-03")
@@ -167,10 +171,258 @@ def test_a_revision_under_the_same_grant_records_no_duplicate_permission(home):
                   granted_by="Fatma, financial-sector analyst, 2026-11-03")
     assert v2.version.version == 2
     assert len(L.permissions(s, "egx-bulletin-1")) == 1
-    assert "revision grant" not in (v2.attempt.notes or "")
+    assert "governing grant" in (v2.attempt.notes or "") and "retrieval was not widened" not in v2.attempt.notes
     v3 = _capture(st, s, PAGE_A, at=T0 + timedelta(hours=2), revision_reason="the source reverted the page",
                   granted_by="Fatma, financial-sector analyst, 2026-11-03")
     assert v3.version.version == 3 and len(L.permissions(s, "egx-bulletin-1")) == 1
+
+
+# ------------------------------------------------------------- the grant a revision carries (N-01 repair)
+ALICE = "Alice, issuer IR officer, 2026-11-03"
+BOB = "Bob, new compliance lead, 2026-12-13"
+BOTH = ("search", "assistant_context")
+
+
+def _hold_write_lock(store):
+    """Take the database's write lock from another connection, the way a second process would.
+
+    No fault injection here: ``BEGIN IMMEDIATE`` plus a write really does make every later write on this
+    handle wait and then fail, which is the condition the reviewer reproduced by hand. The busy timeout is
+    shortened so the test measures the rollback rather than the wait.
+    """
+    store.conn.execute("PRAGMA busy_timeout=200")
+    other = sqlite3.connect(store.path, isolation_level=None)
+    other.execute("BEGIN IMMEDIATE")
+    other.execute("CREATE TABLE _another_writer_holds_this (x)")
+    return other
+
+
+def _release_write_lock(other):
+    other.execute("ROLLBACK")
+    other.close()
+
+
+def test_a_revision_that_cannot_record_its_grant_makes_no_version_at_all(home):
+    """Finding 1: the version and its grant were two commits, so a locked write left v2 live under v1's grant.
+
+    That is the dangerous direction — a document retrievable for a use its newest holder never got, with no
+    row saying who exposed it. One transaction means one answer: either the revision and its grant are both
+    on the record, or neither is, and the earlier version stays exactly as it was.
+    """
+    st, s = home
+    v1 = _capture(st, s, PAGE_A, granted_by=ALICE, promote_uses=BOTH).version
+    other = _hold_write_lock(s)
+    try:
+        with pytest.raises(cap.CaptureWriteError, match="nothing from it was committed"):
+            _capture(st, s, PAGE_B, at=T0 + timedelta(hours=1), revision_reason="the source republished the page",
+                     granted_by=BOB, promote_uses=("search",))
+    finally:
+        _release_write_lock(other)
+    assert [v.version for v in L.versions(s, "egx-bulletin-1")] == [1], "no half-written revision"
+    assert len(L.permissions(s, "egx-bulletin-1")) == 1
+    held, _ = L.eligible(s, st, L.Scope(as_of=T0 + timedelta(hours=2), use="assistant_context"))
+    assert [v.version_id for v in held] == [v1.version_id], "the revision is not retrievable under the old grant"
+    assert len(_attempts(s)) == 1 and _obs_count(s) == 1, "the failed delivery wrote no attempt or observation either"
+
+
+def test_a_failure_at_the_grant_write_rolls_the_revision_back_with_it(home, monkeypatch):
+    """The exact shape of finding 1: the grant write breaks, after the version was already written.
+
+    A real lock fails at ``BEGIN IMMEDIATE`` and proves nothing landed; this fault proves the other half —
+    that a version written inside the transaction does not outlive its grant. Disclosed as a fault injected
+    in the process running this test, not a storage condition reproduced from outside.
+    """
+    st, s = home
+    _capture(st, s, PAGE_A, granted_by=ALICE, promote_uses=BOTH)
+
+    def locked(*args, **kwargs):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(L, "set_permission", locked)
+    with pytest.raises(cap.CaptureWriteError, match="nothing from it was committed"):
+        _capture(st, s, PAGE_B, at=T0 + timedelta(hours=1), revision_reason="the source republished the page",
+                 granted_by=BOB, promote_uses=("search",))
+    assert [v.version for v in L.versions(s, "egx-bulletin-1")] == [1]
+    assert len(_attempts(s)) == 1 and _obs_count(s) == 1 and len(L.permissions(s, "egx-bulletin-1")) == 1
+
+
+def test_the_same_delivery_writes_once_when_the_store_is_writable_again(home):
+    """Finding 3, the rollback half: a rolled-back delivery leaves nothing that a retry could collide with."""
+    st, s = home
+    _capture(st, s, PAGE_A, granted_by=ALICE, promote_uses=BOTH)
+    other = _hold_write_lock(s)
+    try:
+        with pytest.raises(cap.CaptureWriteError):
+            _capture(st, s, PAGE_B, at=T0 + timedelta(hours=1), revision_reason="the source republished the page",
+                     granted_by=BOB, promote_uses=("search",))
+    finally:
+        _release_write_lock(other)
+    made = _capture(st, s, PAGE_B, at=T0 + timedelta(hours=1), revision_reason="the source republished the page",
+                    granted_by=BOB, promote_uses=("search",))
+    assert made.version.version == 2
+    assert [p.granted_by for p in L.permissions(s, "egx-bulletin-1")] == [ALICE, BOB]
+    assert len(_attempts(s)) == 2 and _obs_count(s) == 2, "one row set for the delivery that landed"
+
+
+def test_retrying_a_revision_that_changed_the_grant_changes_nothing(home):
+    """Finding 3: the note used to describe the *act*, so the identical retry described a different act and lost.
+
+    ``store.put`` is append-only: the same id with a different payload is an ``IdempotencyConflict``. A note
+    that reads "grant recorded, replacing Alice" can only be written once, so a restart after success used
+    to refuse the document forever. The note is now a reading of the state left on the record, which a retry
+    reproduces exactly.
+    """
+    st, s = home
+    _capture(st, s, PAGE_A, granted_by=ALICE, promote_uses=BOTH)
+    made = _capture(st, s, PAGE_B, at=T0 + timedelta(hours=1), revision_reason="the source republished the page",
+                    granted_by=BOB, promote_uses=("search",))
+    retry = _capture(st, s, PAGE_B, at=T0 + timedelta(hours=1), revision_reason="the source republished the page",
+                     granted_by=BOB, promote_uses=("search",))
+    assert retry.attempt.attempt_id == made.attempt.attempt_id
+    assert retry.attempt.notes == made.attempt.notes
+    assert len(_attempts(s)) == 2 and len(L.permissions(s, "egx-bulletin-1")) == 2
+    assert len(L.versions(s, "egx-bulletin-1")) == 2 and _obs_count(s) == 2
+
+
+def test_a_replay_of_held_bytes_changes_no_grant_at_any_version(home):
+    """Finding 2: the check was ``version > 1``, not ``a version was made`` — so a re-fetch could move the grant.
+
+    A delivery of bytes the library already holds makes no version, so it has no business restating who may
+    use the document. The grant it names is reported, not applied.
+    """
+    st, s = home
+    _capture(st, s, PAGE_A, granted_by=ALICE, promote_uses=BOTH)
+    _capture(st, s, PAGE_B, at=T0 + timedelta(hours=1), revision_reason="the source republished the page",
+             granted_by=BOB, promote_uses=("search",))
+    again = _capture(st, s, PAGE_B, at=T0 + timedelta(hours=5), granted_by="Zoe, who nobody asked")
+    assert again.version.version == 2 and len(L.versions(s, "egx-bulletin-1")) == 2
+    perms = L.permissions(s, "egx-bulletin-1")
+    assert len(perms) == 2 and perms[-1].granted_by == BOB, "the replay wrote no permission row"
+    assert "made no version" in again.attempt.notes and "Zoe" in again.attempt.notes
+    held, _ = L.eligible(s, st, L.Scope(as_of=T0 + timedelta(hours=6), use="search"))
+    assert [v.version for v in held] == [2]
+
+
+def test_a_replay_under_a_different_stated_grant_says_it_recorded_nothing(home):
+    """The version-1 half of the same defect: an identical re-fetch used to drop a new grant silently."""
+    st, s = home
+    _capture(st, s, PAGE_A, granted_by=ALICE, promote_uses=("search",))
+    again = _capture(st, s, PAGE_A, at=T0 + timedelta(hours=3), granted_by="Mona, claims a wider grant",
+                    promote_uses=BOTH)
+    assert again.version.version == 1
+    assert len(L.permissions(s, "egx-bulletin-1")) == 1
+    assert "nothing was recorded" in again.attempt.notes and "assistant_context" in again.attempt.notes, \
+        "the attempt row says what was asked for and what was not done with it"
+    blocked, why = L.eligible(s, st, L.Scope(as_of=T0 + timedelta(hours=4), use="assistant_context"))
+    assert blocked == [] and why["NO_PERMISSION"] == 1, "a replay cannot hand the assistant a document Alice never gave it"
+
+
+def test_a_restatement_cannot_reopen_a_document_the_owner_withdrew(home):
+    """Owner policy: a withdrawal stays in force until the owner lifts it — a restatement is not a lifting."""
+    st, s = home
+    _capture(st, s, PAGE_A, granted_by=ALICE, promote_uses=BOTH)
+    L.set_permission(s, "egx-bulletin-1", uses=[], granted_by=ALICE,
+                     basis="withdrawn at the issuer's request", now=T0 + timedelta(minutes=30))
+    out = _capture(st, s, PAGE_B, at=T0 + timedelta(hours=1), revision_reason="the source republished the page",
+                   granted_by=BOB, promote_uses=BOTH)
+    assert out.version.version == 2, "the bytes are still held: the correction is to access, not to retention"
+    perms = L.permissions(s, "egx-bulletin-1")
+    assert len(perms) == 2 and perms[-1].uses == []
+    assert "grants no use at all" in out.attempt.notes
+    for use in ("search", "assistant_context"):
+        held, why = L.eligible(s, st, L.Scope(as_of=T0 + timedelta(hours=2), use=use))
+        assert held == [] and why["NO_PERMISSION"] == 1, use
+
+
+def test_a_stated_grant_cannot_widen_what_retrieval_may_do(home):
+    """Owner policy: routine capture and restatements cannot widen access — only the owner's own record can."""
+    st, s = home
+    _capture(st, s, PAGE_A, granted_by=ALICE, promote_uses=("search",))
+    out = _capture(st, s, PAGE_B, at=T0 + timedelta(hours=1), revision_reason="the source republished the page",
+                   granted_by=BOB, promote_uses=BOTH)
+    assert out.version.version == 2
+    assert len(L.permissions(s, "egx-bulletin-1")) == 1, "nothing was recorded, because what was stated is not allowed"
+    assert "retrieval was not widened" in out.attempt.notes
+    blocked, why = L.eligible(s, st, L.Scope(as_of=T0 + timedelta(hours=2), use="assistant_context"))
+    assert blocked == [] and why["NO_PERMISSION"] == 1
+    # and the refusal is not retroactive magic either: the search grant the owner already gave still works
+    held, _ = L.eligible(s, st, L.Scope(as_of=T0 + timedelta(hours=2), use="search"))
+    assert [v.version for v in held] == [2]
+
+
+def test_an_unstated_grant_carries_forward_rather_than_defaulting_to_search(home):
+    """Should-fix 7: a restatement that names no uses used to narrow every document to ``search``.
+
+    A weekly re-fetch under a standing two-use grant silently took the assistant's document away. An absent
+    answer is now read as the same answer as the row on the record, so capture cannot narrow by silence.
+    """
+    st, s = home
+    _capture(st, s, PAGE_A, granted_by=ALICE, promote_uses=BOTH)
+    out = _capture(st, s, PAGE_B, at=T0 + timedelta(hours=1), revision_reason="the source republished the page",
+                   granted_by=ALICE)
+    assert out.version.version == 2 and len(L.permissions(s, "egx-bulletin-1")) == 1
+    held, _ = L.eligible(s, st, L.Scope(as_of=T0 + timedelta(hours=2), use="assistant_context"))
+    assert [v.version for v in held] == [2], "the standing grant still covers the assistant"
+
+
+def test_a_routine_restatement_cannot_reset_a_restricted_mark(home):
+    """Should-fix 5: capture never passed a sensitivity, so every restatement re-marked the document normal."""
+    st, s = home
+    _, path = L.keep_bytes(st, PAGE_A, extension=".html")
+    L.add_document(s, st, path, doc_key="egx-bulletin-1", source="https://example.invalid/bulletin/1",
+                   granted_by=ALICE, basis="restricted at the issuer's request", sensitivity="restricted",
+                   uses=["search"], now=T0)
+    out = _capture(st, s, PAGE_B, at=T0 + timedelta(hours=1), revision_reason="the source republished the page",
+                   granted_by=ALICE, promote_uses=("search",))
+    assert out.version.version == 2
+    assert out.version.sensitivity == "restricted", "a restatement inherits the mark; it does not clear it"
+    blocked, why = L.eligible(s, st, L.Scope(as_of=T0 + timedelta(hours=2), use="search"))
+    assert blocked == [] and why["RESTRICTED"] == 1
+    # a restatement may still tighten a mark, which is the direction that cannot leak anything
+    tighter = _capture(st, s, PAGE_A, at=T0 + timedelta(hours=3), revision_reason="held back at the issuer's request",
+                       granted_by=ALICE, promote_uses=("search",), sensitivity="holdout")
+    assert tighter.version.sensitivity == "holdout"
+
+
+def test_an_unknown_use_is_refused_before_it_can_withdraw_anything(home):
+    """The library filters unknown uses away, so a typo used to arrive as a withdrawal rather than an error."""
+    st, s = home
+    _capture(st, s, PAGE_A, granted_by=ALICE, promote_uses=("search",))
+    with pytest.raises(ValueError, match="unknown use"):
+        _capture(st, s, PAGE_B, at=T0 + timedelta(hours=1), revision_reason="the source republished the page",
+                 granted_by=ALICE, promote_uses=("search", "assistant"))
+    assert len(L.versions(s, "egx-bulletin-1")) == 1 and len(L.permissions(s, "egx-bulletin-1")) == 1
+    assert len(_attempts(s)) == 1 and _obs_count(s) == 1
+    held, _ = L.eligible(s, st, L.Scope(as_of=T0 + timedelta(hours=2), use="search"))
+    assert [v.version for v in held] == [1], "the document is still where the owner left it"
+
+
+def test_the_truncated_name_on_the_row_is_what_a_retry_is_compared_to(home):
+    """Should-fix 8: the comparison used the untruncated string, so a long name never matched its own row.
+
+    ``library._put_permission`` stores ``granted_by[:120]`` and ``basis[:300]``; comparing the caller's full
+    string against that row found a difference every time and appended a new permission row per delivery.
+    """
+    st, s = home
+    long_name = "Amine, " + "group financial control, " * 20          # past the library's 120-character field
+    first = _capture(st, s, PAGE_A, granted_by=long_name, promote_uses=("search",))
+    assert first.version.version == 1 and len(L.permissions(s, "egx-bulletin-1")) == 1
+    again = _capture(st, s, PAGE_B, at=T0 + timedelta(hours=1), revision_reason="the source republished the page",
+                     granted_by=long_name, promote_uses=("search",))
+    assert again.version.version == 2
+    perms = L.permissions(s, "egx-bulletin-1")
+    assert len(perms) == 1, f"one grant, one row: {[p.granted_by[:40] for p in perms]}"
+
+
+def test_an_unstated_basis_keeps_the_basis_on_the_record(home):
+    """Should-fix 8, second half: capture's ``"unspecified"`` default used to overwrite a stated licence."""
+    st, s = home
+    _capture(st, s, PAGE_A, granted_by=ALICE, retention_basis="licence 12, search only", promote_uses=("search",))
+    out = _capture(st, s, PAGE_B, at=T0 + timedelta(hours=1), revision_reason="the source republished the page",
+                   granted_by=ALICE, retention_basis="unspecified")
+    assert len(L.permissions(s, "egx-bulletin-1")) == 1
+    assert L.permissions(s, "egx-bulletin-1")[0].basis == "licence 12, search only"
+    assert "licence 12, search only" in out.attempt.notes, "the note quotes the basis on the record, not the default"
 
 
 # --------------------------------------------------------------------- what may never be promoted

@@ -373,10 +373,14 @@ def confirm_by_second_engine(store: Store, *, fact_id: str, other_raw: str, othe
 
 # ------------------------------------------------------------------ views
 def review_view(store: Store, as_of: datetime, *, security_id: str | None = None) -> tuple[FactView, ...]:
-    """Every candidate available at ``as_of`` with the state it held then — including the unconfirmed ones."""
+    """Every candidate this system had written and made usable by ``as_of``, with the state it held then —
+    including the unconfirmed ones. Both clocks are filtered, as ``library.eligible`` filters them
+    (``library.py:575``): a candidate extracted after the cutoff is absent from an earlier view whatever
+    its ``available_at`` claims, because the review state and the open count would otherwise be edited by
+    a run that had not happened yet."""
     out = []
     for cand in store.query(FactCandidate, security_id=security_id):
-        if cand.available_at > as_of:
+        if cand.available_at > as_of or cand.recorded_at > as_of:
             continue
         status, row = state_of(store, cand.fact_id, as_of=as_of)
         out.append(FactView(cand, status, row))

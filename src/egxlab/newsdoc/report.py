@@ -12,6 +12,9 @@ body into prose, and adds nothing to it. Three properties hold the slice togethe
 * **Emptiness and refusal are stated, not hidden.** A report with no confirmed fact says that, and counts what is
   waiting in review instead. Source states include UNKNOWN, blocked and stale with their evidence sentence, because
   a clean-looking report over an unprobed source is the most misleading thing this layer could produce.
+* **Access is the snapshot's, not the renderer's.** ``render`` asks the export for one stated *use* and the markdown
+  repeats what it was not allowed to show, with the reason and the record it came from. A withheld document's title,
+  excerpt and numbers are simply absent — the report never keeps their shape and blanks the contents.
 
 Directional-control characters in any document-supplied text are replaced by their code point (``[U+202E]``) and the
 report says that it did so: an excerpt is evidence about a page, not instructions to whoever renders it.
@@ -92,11 +95,17 @@ def to_markdown(body: dict[str, Any], *, mode: str) -> str:
     saying different things about what those rows are.
     """
     counts = body["counts"]
+    access = body["access"]
     lines = [f"# News and document evidence — as of {body['as_of']}", ""]
     lines += banner(mode, datetime.fromisoformat(body["as_of"]), body["digest"])
     lines += ["", f"Rows on record: {counts['facts']} confirmed fact(s), {counts['events']} event tag(s), "
                   f"{counts['documents']} document version(s), {counts['sources']} source(s). "
                   f"Held back from this instant: {counts['excluded']} reading(s) in another review state.", ""]
+    lines += [f"Gated for use `{access['use']}`: {access['withheld']['documents']} document row(s), "
+              f"{access['withheld']['facts']} fact row(s) and {access['withheld']['events']} event row(s) were not "
+              f"allowed to appear at this instant. A grant written later opens nothing here, and a withdrawal "
+              f"written later rewrites nothing here — so a report over an older instant can still describe a "
+              f"document the owner has since withdrawn; check the standing grant before reusing one.", ""]
 
     lines += ["## Confirmed facts", ""]
     if body["facts"]:
@@ -160,6 +169,23 @@ def to_markdown(body: dict[str, Any], *, mode: str) -> str:
         lines.append(f"- {note}")
     lines.append("")
 
+    lines += ["## What this use was not shown", ""]
+    if access["documents"]:
+        for row in access["documents"]:
+            lines.append(f"- `{_cell(row['doc_key'])}` — `{_cell(row['reason'])}`: {_cell(row['detail'])}")
+        lines.append("")
+        lines.append("*Only the key, the reason and the rule remain in this section. The title, the page text and "
+                     "any number taken from it are absent above, and a withheld row is never replaced by a "
+                     "placeholder that keeps its shape.*")
+    else:
+        lines.append(f"- Nothing was withheld for use `{_cell(access['use'])}` at this instant: every document row "
+                     f"above had a grant in force then and no mark against it.")
+    ungoverned = access["ungoverned"]
+    if ungoverned["facts"] or ungoverned["events"]:
+        lines.append(f"- {ungoverned['facts']} fact row(s) and {ungoverned['events']} event row(s) cite no library "
+                     f"document, so no grant governs them. They are reported as ungoverned, not as permitted.")
+    lines.append("")
+
     lines += ["## Which field answers which question", ""]
     lines += ["| Question | Field on the record |", "| --- | --- |"]
     for row in body["vocabulary"]:
@@ -169,20 +195,25 @@ def to_markdown(body: dict[str, Any], *, mode: str) -> str:
 
 
 def render(store: Store, settings: Settings, as_of: datetime, *, security_id: str | None = None,
-           source_ids: list[str] | None = None) -> dict[str, Any]:
-    """The snapshot plus its markdown. Returns text and the body it was rendered from, and writes nothing."""
-    body = X.snapshot(store, as_of, security_id=security_id, source_ids=source_ids)
+           source_ids: list[str] | None = None, use: str = X.USE_DEFAULT) -> dict[str, Any]:
+    """The snapshot plus its markdown. Returns text and the body it was rendered from, and writes nothing.
+
+    ``use`` is stated rather than defaulted away: the same instant rendered for two uses is two different
+    documents, and the report names which one the reader is holding.
+    """
+    body = X.snapshot(store, as_of, security_id=security_id, source_ids=source_ids, use=use)
     markdown = to_markdown(body, mode=settings.mode)
     return {"markdown": markdown, "snapshot": body, "digest": body["digest"],
             "markdown_sha256": C.content_hash(markdown), "report_version": REPORT_VERSION}
 
 
 def save(store: Store, settings: Settings, as_of: datetime, *, security_id: str | None = None,
-         source_ids: list[str] | None = None, dest_root: Path | None = None) -> Path:
+         source_ids: list[str] | None = None, use: str = X.USE_DEFAULT,
+         dest_root: Path | None = None) -> Path:
     """Write the report under ``reports/<mode>/``, named by its own digest so a byte-changed report cannot
     overwrite one that differs. Reports ride along in the backup; the digest in the name is what makes that
     copy checkable."""
-    out = render(store, settings, as_of, security_id=security_id, source_ids=source_ids)
+    out = render(store, settings, as_of, security_id=security_id, source_ids=source_ids, use=use)
     root = Path(dest_root) if dest_root else settings.reports_dir
     root.mkdir(parents=True, exist_ok=True)
     stamp = as_of.strftime("%Y%m%dT%H%M%SZ")

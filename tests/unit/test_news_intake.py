@@ -17,6 +17,7 @@ import hashlib
 import os
 import re
 import shutil
+import sqlite3
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -444,6 +445,100 @@ def test_a_named_drop_zone_keeps_two_deliveries_apart(home):
     assert obs_count(s) == 2 and len(attempts(s)) == 2
     assert a.attempt.observation_id != b.attempt.observation_id
     assert len(versions(s, "issuer-2025-fy")) == 1, "one file, one document: two zones do not make two filings"
+
+
+# ------------------------------------------------------------------- the grant a hand-in carries (N-01 repair)
+ALICE = "Alice, issuer IR officer, 2026-11-03"
+BOB = "Bob, new compliance lead, 2026-12-13"
+
+
+def _hold_write_lock(store):
+    """The real SQLite write lock, held from another connection: no monkeypatching of the failure."""
+    store.conn.execute("PRAGMA busy_timeout=200")
+    other = sqlite3.connect(store.path, isolation_level=None)
+    other.execute("BEGIN IMMEDIATE")
+    other.execute("CREATE TABLE _another_writer_holds_this (x)")
+    return other
+
+
+def _release_write_lock(other):
+    other.execute("ROLLBACK")
+    other.close()
+
+
+def test_a_folder_the_store_refused_is_reported_file_by_file_not_stopped_at_the_first(home):
+    """Finding 1, folder half: an uncaught write error used to abort the scan mid-folder, silently.
+
+    The person watching the drop zone needs to know which of the day's files landed. A locked store refuses
+    every one of them, so every one is reported, and the same scan run again once the store is writable
+    takes all three — a rolled-back delivery leaves nothing a retry collides with.
+    """
+    st, s, tmp = home
+    drop(tmp, "aaa.txt")
+    drop(tmp, "bbb.txt", "Revenue EGP 3,400 million for the year ended 31 December 2025.\n")
+    drop(tmp, "ccc.txt", "Total assets EGP 9,100 million for the year ended 31 December 2025.\n")
+    other = _hold_write_lock(s)
+    try:
+        blocked = I.intake_dir(s, st, drop_dir=tmp / "drop", source_id=SOURCE, run_id=RUN, intake_at=T0, **GRANT)
+    finally:
+        _release_write_lock(other)
+    assert blocked.counts == {"seen": 3, "REFUSED": 3}
+    text = blocked.summary()
+    for name in ("aaa.txt", "bbb.txt", "ccc.txt"):
+        assert name in text, f"{name} was seen and must be named"
+    assert "the store refused" in text and "Re-run" in text
+    assert attempts(s) == [] and obs_count(s) == 0 and versions(s, "aaa") == []
+    assert versions(s, "bbb") == [] and versions(s, "ccc") == []
+    assert len(originals(st)) == 3, ("the retained bytes stay — an orphan file is what the byte store already "
+                                     "calls harmless — while nothing in the database refers to them")
+
+    taken = I.intake_dir(s, st, drop_dir=tmp / "drop", source_id=SOURCE, run_id=RUN, intake_at=T0, **GRANT)
+    assert taken.counts == {"seen": 3, "HELD": 3}
+    assert len(attempts(s)) == 3 and obs_count(s) == 3
+    assert [len(versions(s, k)) for k in ("aaa", "bbb", "ccc")] == [1, 1, 1]
+
+
+def test_intake_reports_the_grant_a_restated_file_could_not_record(home):
+    """Finding 2, reporting half: the file is held, and the reason says the access decision did not move."""
+    st, s, tmp = home
+    path = drop(tmp, "issuer-2025-fy.txt")
+    take(st, s, path, granted_by=ALICE, promote_uses=("search", "assistant_context"))
+    L.set_permission(s, "issuer-2025-fy", uses=[], granted_by=ALICE,
+                     basis="withdrawn at the issuer's request", now=T0 + timedelta(minutes=30))
+    path.write_text(STATEMENT.replace("1,250", "1,254"), encoding="utf-8")
+    out = take(st, s, path, at=T_LATER, granted_by=BOB, revision_reason="restated net profit",
+               promote_uses=("search", "assistant_context"))
+    assert out.status is I.IntakeStatus.HELD and out.version.version == 2
+    assert "grants no use at all" in out.reason, out.reason
+    held, _ = L.eligible(s, st, L.Scope(as_of=T_LATER + timedelta(hours=1), use="search"))
+    assert held == [], "the withdrawal the owner wrote still governs the restated document"
+
+
+def test_a_restatement_handed_in_without_a_new_grant_keeps_the_standing_one(home):
+    """Should-fix 7: a folder re-drop of a corrected file used to narrow every document to ``search``."""
+    st, s, tmp = home
+    path = drop(tmp, "issuer-2025-fy.txt")
+    take(st, s, path, granted_by=ALICE, promote_uses=("search", "assistant_context"))
+    path.write_text(STATEMENT.replace("1,250", "1,254"), encoding="utf-8")
+    out = take(st, s, path, at=T_LATER, granted_by=ALICE, revision_reason="restated net profit")
+    assert out.version.version == 2
+    assert len(L.permissions(s, "issuer-2025-fy")) == 1, "no row, because no grant changed"
+    held, _ = L.eligible(s, st, L.Scope(as_of=T_LATER + timedelta(hours=1), use="assistant_context"))
+    assert [v.version for v in held] == [2]
+
+
+def test_a_hand_in_can_narrow_a_grant_when_the_person_states_it(home):
+    st, s, tmp = home
+    path = drop(tmp, "issuer-2025-fy.txt")
+    take(st, s, path, granted_by=ALICE, promote_uses=("search", "assistant_context"))
+    path.write_text(STATEMENT.replace("1,250", "1,254"), encoding="utf-8")
+    out = take(st, s, path, at=T_LATER, granted_by=BOB, revision_reason="restated net profit",
+               promote_uses=("search",))
+    assert out.version.version == 2
+    perms = L.permissions(s, "issuer-2025-fy")
+    assert [p.granted_by for p in perms] == [ALICE, BOB] and perms[-1].uses == ["search"]
+    blocked, why = L.eligible(s, st, L.Scope(as_of=T_LATER + timedelta(hours=1), use="assistant_context"))
+    assert blocked == [] and why["NO_PERMISSION"] == 1
 
 
 # ------------------------------------------------------------------------------------------- the folder scan

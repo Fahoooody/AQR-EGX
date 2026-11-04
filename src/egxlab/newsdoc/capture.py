@@ -11,6 +11,7 @@ about the company, never evidence about the feed.
 from __future__ import annotations
 
 import re
+import sqlite3
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Callable
@@ -126,12 +127,29 @@ def classify_declared(body: bytes, headers: dict[str, str], *,
     return AttemptOutcome.MANUAL_INTAKE, None
 
 
+_MARKS = ("normal", "restricted", "holdout")     # the library's own scale, loosest first
+
+
+class CaptureWriteError(RuntimeError):
+    """The store refused a write this delivery was making, so nothing from it is on the record.
+
+    Version and grant used to be two commits, and a locked grant write left the revised document retrievable
+    under the *previous* grant: reproduced before this repair (``_scratch/n01_f1_reproduce.py``) with v2 served
+    for ``assistant_context`` after the caller had narrowed the grant to ``search``, with no attempt row and
+    nothing on the record saying who exposed it. One transaction is the fix, so a failed delivery keeps only
+    its retained bytes on disk — which the library already treats as harmless — and the same delivery can be
+    captured again without colliding with a half-written predecessor.
+    """
+
+
 @dataclass(frozen=True)
 class CaptureResult:
     attempt: FetchAttempt
     outcome: AttemptOutcome
     observation: C.SourceObservation | None = None
     version: library.LibraryVersion | None = None
+    grant_note: str | None = None
+    grant_declined: bool = False
 
     @property
     def valid_content(self) -> bool:
@@ -156,7 +174,8 @@ def capture(store: Store, settings: Settings, *, source_id: str, url: str, body:
             error: str | None = None, notes: str | None = None, published_at: datetime | None = None,
             empty_test: Callable[[bytes, dict[str, str]], bool] | None = None, retain_bytes: bool = True,
             retention_basis: str = "unspecified", revision_reason: str | None = None,
-            source_identity: str | None = None, promote_uses: tuple[str, ...] = ("search",),
+            source_identity: str | None = None, promote_uses: tuple[str, ...] | None = None,
+            sensitivity: str | None = None,
             declared_outcome: AttemptOutcome | None = None, discriminator: str = "") -> CaptureResult:
     """Store one attempt with its bytes, then promote it only if it is real content.
 
@@ -176,6 +195,13 @@ def capture(store: Store, settings: Settings, *, source_id: str, url: str, body:
     ``granted_by`` has no default. A fetch path that answers nobody's grant question would otherwise
     write an owner into the library's permission row, and an invented owner is the one label a later
     reader cannot tell apart from a real decision.
+
+    ``promote_uses`` and ``sensitivity`` say what a *restatement* was delivered under. Unstated, they carry
+    the grant and the mark already on the record forward: a weekly re-fetch that defaulted to
+    ``("search", "normal")`` used to narrow a standing two-use grant and clear a restricted mark by saying
+    nothing. Stated, they can tighten but never widen — see :func:`_decide_grant` for the owner rules, and
+    :func:`_apply_grant` for what reaches the attempt row. A version, its grant, its observation and its
+    attempt row are written in one transaction, so a delivery either appears whole or not at all.
     """
     # Provenance comes from the home unless the caller names a fixture/manual origin deliberately, so an
     # attempt row and the library version it may create can never disagree about what kind of material this is.
@@ -209,73 +235,140 @@ def capture(store: Store, settings: Settings, *, source_id: str, url: str, body:
         record_attempt(store, attempt)
         return CaptureResult(attempt=attempt, outcome=outcome)
 
+    if doc_key is not None and promote_uses is not None:
+        bad = [u for u in promote_uses if u not in library.USES]
+        if bad:
+            # The library filters unknown uses away, so a typo here would arrive as a withdrawal rather than
+            # an error: refusing the call is the only reading that keeps the grant on the record intact.
+            raise ValueError(f"unknown use(s) {', '.join(bad)}: capture will not narrow a document's access "
+                             f"to the library's list on the strength of a value that is not on it")
     obs = make_observation(body, kind="intake" if outcome is AttemptOutcome.MANUAL_INTAKE else "fetch",
                            origin=origin, source_id=source_id,
                            source_identity=source_identity or final_url or url, fetched_at=responded_at or requested_at,
                            parser_version=PARSER_VERSION, published_at=published_at, source_url=final_url or url,
                            retention_basis=retention_basis, evidence_span=None, discriminator=discriminator)
-    store.put_observation(obs)
     fields["observation_id"] = obs.observation_id
-
     version = None
     blocked: str | None = None
-    if doc_key is not None and path is not None and path.suffix.lower() in library.TYPES:
-        try:
-            res = library.add_document(store, settings, path, doc_key=doc_key,
-                                       source=source_identity or final_url or url, granted_by=granted_by,
-                                       basis=retention_basis, source_url=final_url or url,
-                                       uses=list(promote_uses), reason=revision_reason, now=responded_at)
-            version = res.version
-            fields["doc_key"] = doc_key
-            if version is not None and version.version > 1:
-                gnote = record_revision_grant(store, doc_key=doc_key, granted_by=granted_by,
-                                              retention_basis=retention_basis, promote_uses=promote_uses,
-                                              now=responded_at)
-                if gnote:
-                    fields["notes"] = "; ".join(x for x in (fields["notes"], gnote) if x)
-        except library.LibraryError as err:
-            # The bytes and the observation are already held; the document simply is not registered.
-            # Dropping the attempt here would be the silent loss this module exists to prevent.
-            blocked = f"{type(err).__name__}: {err}"
-    # A body we cannot register as a library document (json, xml, pdf-with-no-promotion) still keeps its
-    # bytes and its observation; the attempt row records that fact instead of silently dropping it.
-    if doc_key is not None and version is None:
-        why = blocked or ("no retained bytes" if path is None else "extension is not a library document type")
-        fields["notes"] = "; ".join(x for x in (notes, f"bytes and observation retained, not promoted to a library version ({why})") if x)
-    attempt = FetchAttempt(**fields)
-    record_attempt(store, attempt)
-    return CaptureResult(attempt=attempt, outcome=outcome, observation=obs, version=version)
+    grant_note: str | None = None
+    grant_declined = False
+    promotable = doc_key is not None and path is not None and path.suffix.lower() in library.TYPES
+    try:
+        with store.tx():
+            store.put_observation(obs)
+            if promotable:
+                decision = _decide_grant(store, doc_key=doc_key, granted_by=granted_by,
+                                         retention_basis=retention_basis, promote_uses=promote_uses,
+                                         sensitivity=sensitivity)
+                try:
+                    res = library.add_document(store, settings, path, doc_key=doc_key,
+                                               source=source_identity or final_url or url, granted_by=granted_by,
+                                               basis=decision["basis"], source_url=final_url or url,
+                                               uses=list(decision["uses"]), sensitivity=decision["sensitivity"],
+                                               reason=revision_reason, now=responded_at)
+                    version = res.version
+                    fields["doc_key"] = doc_key
+                except library.LibraryError as err:
+                    # The bytes and the observation are already held; the document simply is not registered.
+                    # Dropping the attempt here would be the silent loss this module exists to prevent.
+                    blocked = f"{type(err).__name__}: {err}"
+                if version is not None:
+                    grant_note, grant_declined = _apply_grant(store, doc_key=doc_key, decision=decision,
+                                                              created=res.created, now=responded_at)
+                    fields["notes"] = "; ".join(x for x in (fields["notes"], grant_note) if x)
+            elif doc_key is not None:
+                # A body we cannot register (json, xml) still keeps its bytes and its observation; the attempt
+                # row records that fact instead of silently dropping it.
+                blocked = "no retained bytes" if path is None else "extension is not a library document type"
+            if doc_key is not None and version is None:
+                fields["notes"] = "; ".join(x for x in (notes, f"bytes and observation retained, not promoted "
+                                                              f"to a library version ({blocked})") if x)
+            attempt = FetchAttempt(**fields)
+            record_attempt(store, attempt)
+    except sqlite3.Error as err:
+        raise CaptureWriteError(f"the store refused this delivery's write, so nothing from it was committed "
+                                f"({type(err).__name__}: {err}); the retained bytes stay on disk and the same "
+                                f"delivery can be captured again") from err
+    return CaptureResult(attempt=attempt, outcome=outcome, observation=obs, version=version,
+                         grant_note=grant_note, grant_declined=grant_declined)
 
 
-def record_revision_grant(store: Store, *, doc_key: str, granted_by: str, retention_basis: str,
-                          promote_uses: tuple[str, ...], now: datetime | None) -> str | None:
-    """Record the grant a *revision* was delivered under, and return what the attempt row should say.
+def _decide_grant(store: Store, *, doc_key: str, granted_by: str, retention_basis: str,
+                  promote_uses: tuple[str, ...] | None, sensitivity: str | None) -> dict:
+    """What this delivery may record as the document's grant, after the owner's standing rules are applied.
 
-    ``library.add_document`` writes a permission only while a document has none (library.py:529), so the
-    name a v2 restatement is granted under is otherwise dropped without a trace. That is not cosmetic:
-    retrieval takes the uses from the *newest* permission row (library.py:586), so an unrecorded v2 grant
-    leaves the v1 holder governing every later use of the revised document. ``library.py`` is governed code
-    this task may not change, so the correction happens on this side of the call.
+    ``library.add_document`` writes a permission only while a document has none (library.py:529), while
+    retrieval takes its uses from the *newest* row (library.py:586) and its mark from the newest version
+    (library.py:579). So the grant a restatement is delivered under has to be recorded, and three rules
+    decide how far it reaches — each of them the owner's answer, not this module's preference:
 
-    Returns ``None`` when the stated grant already matches the newest row, so a document restated several
-    times under one grant accumulates no duplicate rows.
+    * **no widening**: a routine capture or restatement cannot add a use the record does not already allow;
+    * **no lifting**: a row that grants no use at all is an owner withdrawal and stays in force until the
+      owner appends a grant that does;
+    * **no resetting**: a mark on the record (``restricted``, ``holdout``) is inherited by the next version,
+      because a re-capture that says nothing about sensitivity would otherwise reopen the document.
+
+    An unstated answer is read as "the same as the row on the record", which is what stops a weekly
+    re-fetch from narrowing a standing grant by silence.
     """
     hist = library.permissions(store, doc_key)
-    last = hist[-1] if hist else None
-    wanted = sorted(u for u in promote_uses if u in library.USES)
-    if last is not None and (last.granted_by, last.basis, sorted(last.uses)) == (
-            granted_by.strip(), retention_basis.strip(), wanted):
-        return None
-    try:
-        perm = library.set_permission(store, doc_key, uses=list(promote_uses), granted_by=granted_by,
-                                      basis=retention_basis, now=now)
-    except library.LibraryError as err:
-        # The version is already stored; saying so on the attempt beats losing the attempt to the raise.
-        return (f"revision grant NOT recorded ({type(err).__name__}: {err}); "
-                f"the grant on row seq {last.seq if last else '-'} still governs retrieval")
-    return (f"revision grant recorded (permission seq {perm.seq}); it now governs retrieval uses, "
-            f"replacing {last.granted_by!r}" if last is not None
-            else f"revision grant recorded (permission seq {perm.seq})")
+    gov = hist[-1] if hist else None
+    versions = library.versions(store, doc_key)
+    mark_on_record = versions[-1].sensitivity if versions else "normal"
+    stated_uses = list(promote_uses) if promote_uses is not None else (list(gov.uses) if gov else ["search"])
+    uses = [u for u in library.USES if u in stated_uses]
+    basis = retention_basis.strip()
+    if gov is not None and basis == "unspecified":
+        basis = gov.basis           # capture's default is not an answer, and must not replace one
+    mark = mark_on_record
+    tightened = sensitivity if (sensitivity in _MARKS and _MARKS.index(sensitivity)
+                                >= _MARKS.index(mark_on_record)) else None
+    if tightened:
+        mark = sensitivity
+    loosened = sensitivity if (sensitivity in _MARKS and _MARKS.index(sensitivity)
+                               < _MARKS.index(mark_on_record)) else None
+    return dict(uses=[u for u in uses if gov is None or u in gov.uses], basis=basis,
+                granted_by=granted_by.strip()[:120], sensitivity=mark,
+                widened=[u for u in uses if gov is not None and u not in gov.uses],
+                loosened=loosened, gov=gov)
+
+
+def _apply_grant(store: Store, *, doc_key: str, decision: dict, created: bool,
+                 now: datetime | None) -> tuple[str, bool]:
+    """Write what the decision allows, then say what now governs retrieval for this document.
+
+    Returns ``(note, declined)``. The note describes the state left on the record rather than the act of
+    writing it, so re-running an identical delivery — after a restart, or after a write that rolled back —
+    reproduces the same bytes in the attempt row instead of raising ``IdempotencyConflict`` forever. The
+    comparison is against what the library actually stored (it truncates ``granted_by`` to 120 characters
+    and ``basis`` to 300), so a long name matches its own row and adds no duplicate.
+    """
+    gov = decision["gov"]
+    clauses: list[str] = []
+    differs = (decision["uses"] != list(gov.uses) or decision["granted_by"] != gov.granted_by
+               or decision["basis"] != gov.basis) if gov is not None else False
+    if gov is not None:
+        if not gov.uses:
+            clauses.append(f"seq {gov.seq} by {gov.granted_by!r} grants no use at all: an owner withdrawal stays "
+                           "in force until the owner lifts it, so this delivery records no grant")
+        elif decision["widened"]:
+            clauses.append(f"the stated uses {decision['widened']} are not in the grant on the record; retrieval "
+                           "was not widened and nothing was recorded")
+        elif differs and created:
+            library.set_permission(store, doc_key, uses=list(decision["uses"]),
+                                   granted_by=decision["granted_by"], basis=decision["basis"], now=now)
+        elif differs:
+            clauses.append(f"this delivery stated {decision['granted_by']!r} for {decision['uses']} but made no "
+                           "version, so its grant was not recorded")
+    if decision["loosened"]:
+        clauses.append(f"stated sensitivity {decision['loosened']!r} is looser than the mark already on this "
+                       f"document ({decision['sensitivity']!r}); it was not reset")
+    perms = library.permissions(store, doc_key)
+    versions = library.versions(store, doc_key)
+    last = perms[-1]
+    state = (f"governing grant: permission seq {last.seq} by {last.granted_by!r} for {list(last.uses)} "
+             f"(basis {last.basis!r}); newest version marked {versions[-1].sensitivity!r}")
+    return ((state + " — " + "; ".join(clauses)) if clauses else state), bool(clauses)
 
 
 def parse_publication_claim(store: Store, *, source_id: str, raw_value: str, observed_at: datetime,

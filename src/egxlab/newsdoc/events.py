@@ -358,10 +358,20 @@ def tag_document(store: Store, *, observation_id: str, text: str, on_date: date,
 def visible(store: Store, as_of: datetime, *, security_id: str | None = None) -> tuple[DocumentEvent, ...]:
     """The events the system knew about at ``as_of``, one per event key.
 
-    A superseded row is not shown as the current state, and a row that only became available after
-    ``as_of`` never appears — so a later correction cannot leak backwards into an earlier view.
+    A superseded row is not shown as the current state, and a row that only became available — or only
+    was written — after ``as_of`` never appears, so neither a later correction nor a late backfill can
+    leak backwards into an earlier view. ``recorded_at`` is filtered here for the same reason
+    ``library.eligible`` filters it (``library.py:575``): a tag whose ``available_at`` was set to a past
+    date is not evidence that this system held the tag then.
+
+    Currency follows the ``supersedes`` chain rather than the key, because a resolution *changes* the key
+    (the identity component moves from the unresolved query to the security): grouping by ``event_key``
+    alone would report one real event twice, once as UNMATCHED and once as MATCHED, and both as current.
     """
-    rows = [e for e in store.query(DocumentEvent, security_id=security_id) if e.available_at <= as_of]
+    rows = [e for e in store.query(DocumentEvent, security_id=security_id)
+            if e.available_at <= as_of and e.recorded_at <= as_of]
+    superseded = {e.supersedes for e in rows if e.supersedes}
+    rows = [e for e in rows if e.event_id not in superseded]
     latest: dict[str, DocumentEvent] = {}
     for e in rows:
         current = latest.get(e.event_key)

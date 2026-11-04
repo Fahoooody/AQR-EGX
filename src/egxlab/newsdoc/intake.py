@@ -7,12 +7,16 @@ the only clock that becomes ``available_at``; a date printed on the page or type
 recorded as a ``PublicationClaim`` and stays a claim, because we did not see the publication happen.
 
 Every file that is looked at gets exactly one row: held, replayed, retained-but-not-registered, or
-refused with its reason. A scan therefore reports counts and never an unqualified "all complete", and
-the folder is walked once per call — no watcher, no schedule, nothing recurring installed here.
+refused with its reason. The one exception is a delivery the store itself refused, which rolls back whole
+and writes nothing so that re-running it can succeed; the scan reports it as a refusal naming the file. A
+scan therefore reports counts and never an unqualified "all complete", and the folder is walked once per
+call — no watcher, no schedule, nothing recurring installed here.
 
 The promotion rule is inherited, not reimplemented: intake calls ``capture.capture`` with a declared
 ``MANUAL_INTAKE`` outcome, so the byte store, the observation, the governed library and the attempt log
-stay the single set of stores they already are.
+stay the single set of stores they already are. The access rules come with it: a hand-in can narrow a
+grant and tighten a mark, cannot widen either, and cannot lift a withdrawal the owner wrote — so a folder
+re-drop of a corrected file carries the standing grant forward instead of quietly defaulting it away.
 """
 from __future__ import annotations
 
@@ -137,6 +141,7 @@ def _read(path: Path) -> tuple[bytes | None, str | None]:
 def intake_file(store: Store, settings: Settings, *, path: str | Path, source_id: str, run_id: str,
                 intake_at: datetime, granted_by: str, retention_basis: str, source_identity: str,
                 doc_key: str | None = None, published_claim: str | None = None, revision_reason: str | None = None,
+                promote_uses: tuple[str, ...] | None = None, sensitivity: str | None = None,
                 discriminator: str = "", empty_test: Callable[[bytes, dict[str, str]], bool] | None = None) -> IntakeResult:
     """Take one file a person supplied, through the same capture path a fetch uses.
 
@@ -144,6 +149,11 @@ def intake_file(store: Store, settings: Settings, *, path: str | Path, source_id
     the page prints or the owner types goes to ``published_claim`` and becomes a ``PublicationClaim``,
     never ``available_at``. ``discriminator`` separates two drop zones that hold the same bytes at the
     same instant: the observation id does not carry a path, so without it the two would collide.
+
+    ``promote_uses`` and ``sensitivity`` are the grant this hand-in is delivered under, and they are the
+    caller's answer rather than intake's: left unset they carry whatever the document already has, which is
+    what makes a corrected re-drop safe. Setting them can only tighten (see ``newsdoc.capture``), and a
+    statement the record does not allow is reported on the result instead of being applied.
     """
     p = Path(path)
     shown = p.as_posix()
@@ -176,10 +186,17 @@ def intake_file(store: Store, settings: Settings, *, path: str | Path, source_id
                               origin=C.Origin.MANUAL, status=None,
                               headers={"content-type": library.TYPES[p.suffix.lower()]}, doc_key=key,
                               granted_by=granted_by, retention_basis=retention_basis, revision_reason=revision_reason,
-                              source_identity=source_identity,
+                              source_identity=source_identity, promote_uses=promote_uses,
+                              sensitivity=sensitivity,
                               notes=f"intake {INTAKE_VERSION}: handed to us by a person; no request was made to any source",
                               declared_outcome=AttemptOutcome.MANUAL_INTAKE, discriminator=discriminator,
                               retain_bytes=True, empty_test=empty_test)
+    except capture.CaptureWriteError as err:
+        return _refusal(shown, source_id, intake_at,
+                        f"the store refused this delivery, so nothing from it is on the record: {err}. Re-run "
+                        "the same intake once the store is writable — a rolled-back delivery leaves nothing for a "
+                        "retry to collide with",
+                        doc_key=key)
     except IdempotencyConflict as err:
         return _refusal(shown, source_id, intake_at,
                         f"{err} — a row with this id already exists and says something else, so intake refuses rather "
@@ -209,6 +226,7 @@ def intake_file(store: Store, settings: Settings, *, path: str | Path, source_id
                             status=IntakeStatus.RETAINED_NOT_REGISTERED,
                             reason=attempt.notes or "bytes and observation retained; the library registered nothing",
                             doc_key=key, attempt=attempt, claim=claim)
+    access = f" Access: {res.grant_note}." if res.grant_declined and res.grant_note else ""
     base = (f"registered as {key} version {res.version.version}"
             f"{' (a revision; the earlier version is still held)' if res.version.version > 1 else ''}")
     if replayed:
@@ -218,12 +236,12 @@ def intake_file(store: Store, settings: Settings, *, path: str | Path, source_id
         return IntakeResult(path=shown, source_id=source_id, intake_at=intake_at, status=IntakeStatus.REPLAYED,
                             reason=(f"already in the library as {key} version {res.version.version}; nothing was "
                                     f"overwritten and no new version was made, but this delivery is its own attempt "
-                                    f"row at {attempt.requested_at.isoformat()}.{said}"),
+                                    f"row at {attempt.requested_at.isoformat()}.{said}{access}"),
                             doc_key=key, attempt=attempt, version=res.version, claim=claim)
     return IntakeResult(path=shown, source_id=source_id, intake_at=intake_at, status=IntakeStatus.HELD,
                         reason=(f"available_at is the intake instant {attempt.requested_at.isoformat()}; {base}; the "
                                 "attempt and the observation say MANUAL, and the library version is filed under the "
-                                f"home's own origin ({res.version.origin.value})"),
+                                f"home's own origin ({res.version.origin.value}).{access}"),
                         doc_key=key, attempt=attempt, version=res.version, claim=claim)
 
 
