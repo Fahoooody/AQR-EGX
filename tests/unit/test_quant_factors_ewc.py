@@ -1,4 +1,4 @@
-"""T-044 acceptance of the equal-weighted cosine (EWC) HAC test in ``egxlab.quant.factors`` (``factor-evaluation/4``).
+"""T-044 acceptance of the equal-weighted cosine (EWC) HAC test in ``egxlab.quant.factors`` (``factor-evaluation/5`` since T-045; the T-044 calibration below was measured at ``/4``).
 
 Source: Lazarus, Lewis, Stock & Watson (2018), "HAR Inference: Recommendations for Practice", JBES 36(4), eq. (10):
 ``Lam_j = sqrt(2/T) sum_t z_t cos(pi j (t - 1/2) / T)``, ``Omega = (1/B) sum_{j=1..B} Lam_j Lam_j'``, ``B = nu =
@@ -236,7 +236,7 @@ def _power(reps, seed0, T=400, N=20, h=20, reb=5):
 
 # ------------------------------------------------------------------------------------------------ R2 / R3 / R4 engine
 def test_version_columns_and_retained_newey_west_exports():
-    assert F.VERSION == F.SPEC.version == "factor-evaluation/4"
+    assert F.VERSION == F.SPEC.version == "factor-evaluation/5"
     assert {"hac_mean", "ewc_mean", "overlap_lag"} <= set(F.__all__)
     panel = _noise_panel(100.0 * np.exp(np.cumsum(np.random.default_rng(3).normal(0, 0.02, (300, 8)), axis=0)))
     res = F.run(panel, _p(lookback=60, skip=5, horizons=[5, 20], rebalance=5), None, None)

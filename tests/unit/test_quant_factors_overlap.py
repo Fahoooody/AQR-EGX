@@ -236,3 +236,217 @@ def test_E6_t044_designs_with_the_cap_not_binding_equal_the_t044_rule_and_the_do
 
 def test_E6_version_is_5():
     assert F.VERSION == F.SPEC.version == "factor-evaluation/5"
+
+
+# ------------------------------------------------------------------------------------------------ E2 exact bias
+def exact_ratio(n: int, K: int, nu: int) -> float:
+    """E[omega_hat] / (n Var(mean)) for z_t = mean of K iid normals, from the triangular covariance C[s, t] =
+    max(0, 1 - |s - t| / K) (scale cancels). Independent of ``ewc_mean``: the cosine vectors c_j are built here, and
+    E[lam_j^2] = (2 / n) c_j' C c_j because every c_j (j >= 1) is orthogonal to the constant, so demeaning drops out."""
+    idx = np.arange(n)
+    C = np.maximum(0.0, 1.0 - np.abs(idx[:, None] - idx[None, :]) / K)
+    c = np.cos(math.pi * np.outer(np.arange(1, nu + 1), idx + 0.5) / n)
+    num = float(np.mean((2.0 / n) * np.sum((c @ C) * c, axis=1)))
+    return num / (float(np.ones(n) @ C @ np.ones(n)) / n)
+
+
+def predicted_rate(nu: int, ratio: float) -> float:
+    """P(|t_nu| > crit_nu * sqrt(ratio)): treats the variance bias as a pure scale (an approximation)."""
+    return float(2.0 * sps.t.sf(sps.t.isf(0.025, nu) * math.sqrt(ratio), nu))
+
+
+def _engine_nu(n: int, K: int) -> int:
+    return F.ewc_mean(pd.Series(np.random.default_rng(n * 100 + K).normal(size=n)), windows=K)["df"]
+
+
+E2_DESIGNS = {(60, 8): 0.894, (56, 12): 0.844, (124, 24): 0.864, (320, 20): 0.904, (24, 12): 0.665}
+
+
+@pytest.mark.parametrize("n,K", sorted(E2_DESIGNS))
+def test_E2_capped_variance_ratio_at_the_declared_designs(n, K):
+    nu = _engine_nu(n, K)
+    assert nu == oracle_nu(n, K) >= 1
+    r = exact_ratio(n, K, nu)
+    print(f"\nE2 n={n} K={K} nu={nu}: E[omega_hat]/omega = {r:.3f} (pre-registered table {E2_DESIGNS[(n, K)]}); "
+          f"predicted 5 % rate {predicted_rate(nu, r):.4f}")
+    assert r >= 0.66 and r == pytest.approx(E2_DESIGNS[(n, K)], abs=2e-3)
+
+
+def test_E2_control_the_uncapped_rule_has_the_defect_the_measure_detects():
+    r1, r2 = exact_ratio(56, 12, oracle_nu0(56)), exact_ratio(44, 24, oracle_nu0(44))
+    print(f"\nE2 control uncapped: (56,12) nu={oracle_nu0(56)} ratio {r1:.3f}; (44,24) nu={oracle_nu0(44)} ratio {r2:.3f}")
+    assert r1 < 0.65 and r2 < 0.30
+
+
+@pytest.mark.timeout(1800)
+def test_E2_capped_ratio_is_at_least_066_on_the_whole_grid():
+    worst, worst_rate, cells = (9.0, None), (0.0, None), 0
+    for K in (2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 30, 40, 50, 60):
+        for n in sorted(set(range(max(4, 2 * K), 201)) | set(range(200, 1001, 25))):
+            nu = oracle_nu(n, K)
+            if nu < 1:
+                continue
+            assert F.ewc_mean(pd.Series(np.random.default_rng(n).normal(size=n)), windows=K)["df"] == nu
+            r = exact_ratio(n, K, nu)
+            cells += 1
+            worst = min(worst, (r, (n, K, nu)))
+            worst_rate = max(worst_rate, (predicted_rate(nu, r), (n, K, nu)), key=lambda a: a[0])
+    print(f"\nE2 grid ({cells} cells, K in 15 values, n = 2K..1000): min ratio {worst[0]:.3f} at (n,K,nu)={worst[1]}; "
+          f"worst predicted rate {worst_rate[0]:.4f} at {worst_rate[1]}")
+    assert worst[0] >= 0.66
+
+
+# ------------------------------------------------------------------------------------------------ E3 Gaussian triangular
+E3_DESIGNS = [(60, 8), (56, 12), (124, 24), (320, 20), (24, 12), (32, 12)]
+E3_REPS = 20_000
+E3_BOUND = 0.0707
+_E3: dict = {}
+
+
+def _e3_rate(n: int, K: int) -> float:
+    if (n, K) not in _E3:
+        rej = valid = 0
+        for rep in range(E3_REPS):
+            e = np.random.default_rng(970_000 + rep).normal(size=n + K - 1)
+            z = np.convolve(e, np.ones(K) / K, mode="valid")                  # each z_t is the mean of K iid normals
+            r = F.ewc_mean(pd.Series(z), windows=K)
+            if r["p_hac"] is None:
+                continue
+            valid += 1
+            rej += r["p_hac"] < 0.05
+        assert valid == E3_REPS
+        _E3[(n, K)] = rej / valid
+    return _E3[(n, K)]
+
+
+@pytest.mark.timeout(1800)
+@pytest.mark.parametrize("n,K", E3_DESIGNS)
+def test_E3_gaussian_triangular_series_rejection_within_the_bound(n, K):
+    rate = _e3_rate(n, K)
+    nu = oracle_nu(n, K)
+    pred = predicted_rate(nu, exact_ratio(n, K, nu))
+    se = math.sqrt(0.05 * 0.95 / E3_REPS)
+    miss = f"  PREDICTION MISS (above 0.0613 + 3 MC se = {0.0613 + 3 * se:.4f})" if rate > 0.0613 + 3 * se else ""
+    print(f"\nE3 n={n} K={K} nu={nu} reps={E3_REPS} seeds 970000+: 5 % rejection {rate:.4f}, bound {E3_BOUND}, "
+          f"predicted {pred:.4f}{miss}")
+    assert rate <= E3_BOUND, f"rejection {rate:.4f} above the pre-registered bound {E3_BOUND}"
+
+
+# ------------------------------------------------------------------------------------------------ E4 noise panels
+E4_REPS = 500
+E4_DESIGNS = {  # name: (factor, params, T, h, rebalance, training window only)
+    "D1": ("momentum", dict(lookback=60, skip=5), 400, 40, 5, False),
+    "D2": ("momentum", dict(lookback=60, skip=5), 400, 60, 5, False),
+    "D3": ("low_volatility", dict(lookback=60, skip=5), 400, 60, 5, False),
+    "D4": ("momentum", dict(lookback=60, skip=5), 600, 60, 10, False),
+    "D5": ("momentum", dict(lookback=60, skip=5), 800, 120, 5, False),
+    "D6": ("momentum", dict(lookback=60, skip=5), 400, 20, 1, False),
+    "D7": ("momentum", dict(), 500, 60, 5, False),                      # the engine's default lookback and skip
+    "D8": ("momentum", dict(lookback=60, skip=5), 600, 60, 5, True),    # training window as `run` builds it
+}
+_E4: dict = {}
+
+
+def _e4(i: int, name: str):
+    """(capped rejections, uncapped rejections, valid, no-test reps, mean n, mean nu) for one design."""
+    if name in _E4:
+        return _E4[name]
+    factor, kw, T, h, reb, train_only = E4_DESIGNS[name]
+    p = _p(vol_window=20, reversal_window=5, **kw)
+    K = F.overlap_lag(h, reb) + 1
+    cap = unc = valid = notest = 0
+    ns, nus = [], []
+    for rep in range(E4_REPS):
+        panel = _noise(np.random.default_rng(980_000 + 10_000 * i + rep), T)
+        f = F.factor_panels(panel, p)[factor]
+        fwd = forward_returns(panel, h)
+        if train_only:
+            n_train = int(T * p["train_fraction"])
+            fwd_train = fwd.iloc[:n_train].copy()
+            fwd_train.iloc[max(0, n_train - h):] = np.nan
+            ic = F.evaluate(f.iloc[:n_train], fwd_train, reb, p["quantiles"])["ic"]
+        else:
+            ic = F.evaluate(f, fwd, reb, p["quantiles"])["ic"]
+        a, b = F.ewc_mean(ic, windows=K), F.ewc_mean(ic)
+        if a["p_hac"] is None or b["p_hac"] is None:
+            notest += 1
+            continue
+        valid += 1
+        cap += a["p_hac"] < 0.05
+        unc += b["p_hac"] < 0.05
+        ns.append(a["n"])
+        nus.append(a["df"])
+    _E4[name] = (cap, unc, valid, notest, float(np.mean(ns)), float(np.mean(nus)))
+    return _E4[name]
+
+
+E4_BOUND = 0.05 + 3 * math.sqrt(0.05 * 0.95 / E4_REPS)                     # 0.0792
+E4_POOLED_BOUND = 0.05 + 3 * math.sqrt(0.05 * 0.95 / (8 * E4_REPS))        # 0.0603
+
+
+@pytest.mark.timeout(3600)
+@pytest.mark.parametrize("i,name", list(enumerate(E4_DESIGNS)))
+def test_E4_noise_panel_rejection_within_the_bound(i, name):
+    cap, unc, valid, notest, n, nu = _e4(i, name)
+    factor, kw, T, h, reb, train_only = E4_DESIGNS[name]
+    print(f"\nE4 {name} {factor} {kw} T={T} h={h} reb={reb}{' training window' if train_only else ''}: reps={valid} "
+          f"seeds {980_000 + 10_000 * i}+ n~{n:.1f} nu~{nu:.2f}: capped 5 % rejection {cap / valid:.4f} (bound {E4_BOUND:.4f}), "
+          f"uncapped control {unc / valid:.4f}, no-test reps {notest}")
+    assert valid == E4_REPS
+    assert cap / valid <= E4_BOUND, f"{name}: capped rejection {cap / valid:.4f} above the bound {E4_BOUND:.4f}"
+
+
+@pytest.mark.timeout(3600)
+def test_E4_pooled_rejection_over_the_eight_designs_within_the_bound():
+    res = [_e4(i, name) for i, name in enumerate(E4_DESIGNS)]
+    cap, unc, valid = (sum(r[k] for r in res) for k in (0, 1, 2))
+    print(f"\nE4 pooled over 8 designs: reps={valid}: capped {cap / valid:.4f} (bound {E4_POOLED_BOUND:.4f}), "
+          f"uncapped control {unc / valid:.4f}")
+    assert valid == 8 * E4_REPS
+    assert cap / valid <= E4_POOLED_BOUND, f"pooled capped rejection {cap / valid:.4f} above {E4_POOLED_BOUND:.4f}"
+
+
+# ------------------------------------------------------------------------------------------------ E5 power (informational)
+def _drift_ic(seed, sd, h, reb, T=400, N=20):
+    p = _p(lookback=10, skip=0, reversal_window=5, vol_window=20)
+    rng = np.random.default_rng(seed)
+    r, drift = np.zeros((T, N)), np.zeros(N)
+    for t in range(T):
+        if t % 60 == 0:
+            drift = rng.normal(0, sd, N)
+        r[t] = drift + rng.normal(0, 0.02, N)
+    panel = _panel_of(100.0 * np.exp(np.cumsum(r, axis=0)))
+    return F.evaluate(F.factor_panels(panel, p)["momentum"], forward_returns(panel, h), reb, 3)["ic"]
+
+
+@pytest.mark.timeout(3600)
+def test_E5_informational_power_capped_against_uncapped_no_pass_fail_beyond_sanity():
+    """Informational and data-dependent: planted persistent cross-sectional drift (sd 0.002 per 60 sessions), T = 400,
+    N = 20, momentum 10/0, 200 replications. Size-adjusted power uses each test's own empirical 5 % |t| critical value
+    from 200 null replications (drift sd 0), because raw power of a test that over-rejects is not a fair comparison."""
+    reps = 200
+    for h, reb in ((60, 5), (20, 1)):
+        K = F.overlap_lag(h, reb) + 1
+        null_t = {"cap": [], "unc": []}
+        for rep in range(reps):
+            ic = _drift_ic(990_000 + rep, 0.0, h, reb)
+            null_t["cap"].append(abs(F.ewc_mean(ic, windows=K)["t_hac"] or 0.0))
+            null_t["unc"].append(abs(F.ewc_mean(ic)["t_hac"] or 0.0))
+        crit = {k: float(np.quantile(v, 0.95)) for k, v in null_t.items()}
+        raw = {"cap": 0, "unc": 0}
+        adj = {"cap": 0, "unc": 0}
+        valid = 0
+        for rep in range(reps):
+            ic = _drift_ic(991_000 + rep, 0.002, h, reb)
+            a, b = F.ewc_mean(ic, windows=K), F.ewc_mean(ic)
+            if a["p_hac"] is None or b["p_hac"] is None:
+                continue
+            valid += 1
+            raw["cap"] += a["p_hac"] < 0.05
+            raw["unc"] += b["p_hac"] < 0.05
+            adj["cap"] += abs(a["t_hac"]) > crit["cap"]
+            adj["unc"] += abs(b["t_hac"]) > crit["unc"]
+        print(f"\nE5 power h={h} reb={reb} K={K} reps={valid} (data-dependent): raw capped {raw['cap'] / valid:.4f}, "
+              f"raw uncapped {raw['unc'] / valid:.4f}; size-adjusted capped {adj['cap'] / valid:.4f} (crit {crit['cap']:.2f}), "
+              f"uncapped {adj['unc'] / valid:.4f} (crit {crit['unc']:.2f}); seeds 990000+ null, 991000+ drift")
+        assert valid > 0 and 0.0 < raw["cap"] / valid < 1.0 and 0.0 < raw["unc"] / valid < 1.0

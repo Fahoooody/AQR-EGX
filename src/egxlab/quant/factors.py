@@ -68,7 +68,7 @@ from egxlab.quant.momentum import forward_returns
 from egxlab.quant.panel import ResearchPanel
 from egxlab.quant.workbench import EngineResult, EngineSpec, ParamSpec, register
 
-VERSION = "factor-evaluation/4"
+VERSION = "factor-evaluation/5"
 FACTORS = ("momentum", "reversal", "low_volatility", "liquidity")
 
 SPEC = EngineSpec(
@@ -204,7 +204,7 @@ def hac_mean(ic: pd.Series, lag: int) -> dict[str, Any]:
     return out
 
 
-def ewc_mean(ic: pd.Series) -> dict[str, Any]:
+def ewc_mean(ic: pd.Series, windows: int = 1) -> dict[str, Any]:
     """Mean IC with the equal-weighted cosine (EWC) HAR t-test of Lazarus, Lewis, Stock & Watson (2018), eq. (10).
 
     On the finite points ``x_1..x_n``: ``nu = floor(0.4 n^(2/3))`` (rounded down; a 1e-9 guard keeps exact cases such
@@ -230,6 +230,8 @@ def ewc_mean(ic: pd.Series) -> dict[str, Any]:
     on the planted-drift panel (seeds 0-29) the training Holm p is below 1e-3 on 53 % of seeds under EWC and on 100 %
     under Newey–West.
     """
+    if windows < 1:
+        raise ValueError("windows must be at least 1")
     x = pd.Series(ic, dtype=float).dropna().to_numpy()
     n = len(x)
     out: dict[str, Any] = {"n": n, "mean": float(x.mean()) if n else None, "se_iid": None, "t_iid": None, "se_hac": None,
@@ -240,9 +242,14 @@ def ewc_mean(ic: pd.Series) -> dict[str, Any]:
     se_iid = float(x.std(ddof=1)) / math.sqrt(n)
     out.update(se_iid=se_iid, t_iid=(out["mean"] / se_iid) if se_iid > 0 else None)
     nu = int(math.floor(0.4 * n ** (2.0 / 3.0) + 1e-9))
-    out["df"] = nu
     if nu < 1:
         out["note"] = f"{n} IC points: no cosine terms (nu = floor(0.4 n^(2/3)) = 0), so no HAC t-statistic"
+        return out
+    nu = min(nu, n // (2 * windows))                  # size-first cap; no floor at 1 (T-045)
+    out["df"] = nu
+    if nu < 1:
+        out["note"] = (f"{n} IC points for {windows} overlapping windows: the cap n // (2K) leaves no cosine terms, "
+                       "so no HAC t-statistic")
         return out
     d = x - x.mean()
     cos = np.cos(math.pi * np.outer(np.arange(1, nu + 1), np.arange(1, n + 1) - 0.5) / n)
@@ -312,13 +319,13 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: Any) ->
         fwd_train = fwd.iloc[:n_train].copy()
         fwd_train.iloc[max(0, n_train - h):] = np.nan
         fwd_hold = fwd.iloc[n_train:]
-        lag = overlap_lag(h, p["rebalance"])               # labels overlap only; the EWC test does not use it
+        lag = overlap_lag(h, p["rebalance"])               # K = lag + 1 overlapping windows per IC point caps nu
         for name, f in fp.items():
             ev = evaluate(f, fwd, p["rebalance"], p["quantiles"])
             series[f"{name}_h{h}"] = ev
-            full = ewc_mean(ev["ic"])
-            tr = ewc_mean(evaluate(f.iloc[:n_train], fwd_train, p["rebalance"], p["quantiles"])["ic"])
-            ho = ewc_mean(evaluate(f.iloc[n_train:], fwd_hold, p["rebalance"], p["quantiles"])["ic"])
+            full = ewc_mean(ev["ic"], windows=lag + 1)
+            tr = ewc_mean(evaluate(f.iloc[:n_train], fwd_train, p["rebalance"], p["quantiles"])["ic"], windows=lag + 1)
+            ho = ewc_mean(evaluate(f.iloc[n_train:], fwd_hold, p["rebalance"], p["quantiles"])["ic"], windows=lag + 1)
             ic_rows.append({"factor": name, "horizon": h, "points": len(ev),
                             "ic_mean": float(ev["ic"].dropna().mean()) if ev["ic"].notna().any() else None,
                             "ic_t": _t(ev["ic"]) if len(ev) else None,

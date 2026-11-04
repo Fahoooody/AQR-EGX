@@ -1,5 +1,5 @@
 """T-010 independent verification of ``egxlab.quant.factors`` (written against ``factor-evaluation/2``; repaired under
-T-017; engine inference moved to EWC in T-044, now ``factor-evaluation/4``), with the forward-return and return helpers it calls
+T-017; engine inference moved to EWC in T-044, now ``factor-evaluation/5``, with the T-045 cap on the cosine terms), with the forward-return and return helpers it calls
 (``momentum.forward_returns``, ``panel.returns`` / ``log_returns``).
 
 Synthetic or hand-built data only. Every expected value comes from a hand calculation, a plain-Python/numpy
@@ -193,11 +193,24 @@ def own_nu(n):
     return k
 
 
-def own_ewc_se(x):
+def own_windows(h, reb):
+    """K = number of overlapping forward windows per IC point: the count of j >= 0 with j * reb < h (T-045). Own code."""
+    k = 0
+    while k * reb < h:
+        k += 1
+    return k
+
+
+def own_capped_nu(n, windows):
+    """T-045 rule written here: min(floor(0.4 n^(2/3)), n // (2 K)); never calls ``ewc_mean``."""
+    return min(own_nu(n), n // (2 * windows))
+
+
+def own_ewc_se(x, windows=1):
     """Equal-weighted cosine standard error of the mean, LLSW (2018) eq. (10) transcribed literally (double loop);
     returns (se, nu). Independent of ``ewc_mean``."""
     n = len(x)
-    nu = own_nu(n)
+    nu = own_capped_nu(n, windows)
     m = sum(x) / n
     lam2 = 0.0
     for j in range(1, nu + 1):
@@ -208,16 +221,17 @@ def own_ewc_se(x):
     return math.sqrt(lam2 / nu / n), nu
 
 
-def own_summary(ic):
-    """Own end-to-end inference of the engine's reported columns: the EWC t and its t(nu) p (nu depends on n only)."""
+def own_summary(ic, windows=1):
+    """Own end-to-end inference of the engine's reported columns: the EWC t and its t(nu) p, with nu capped by
+    n // (2 K) for K overlapping windows (T-045), each window using its own n."""
     x = np.array([v for v in ic if v is not None], dtype=float)
     n = len(x)
     if n < 2:
         return {"n": n, "mean": float(x.mean()) if n else None, "t_hac": None, "p_hac": None, "df": 0}
-    nu = own_nu(n)
+    nu = own_capped_nu(n, windows)
     if nu < 1:
         return {"n": n, "mean": float(x.mean()), "t_hac": None, "p_hac": None, "df": 0}
-    se, nu = own_ewc_se(list(x))
+    se, nu = own_ewc_se(list(x), windows)
     t = x.mean() / se if se > 0 else None
     return {"n": n, "mean": float(x.mean()), "t_hac": t, "df": nu,
             "p_hac": None if t is None else float(2 * sps.t.sf(abs(t), df=nu))}
@@ -676,6 +690,7 @@ def own_engine_table(panel, p):
     reb, q = p["rebalance"], p["quantiles"]
     out = []
     for h in sorted({int(x) for x in p["horizons"]}):
+        K = own_windows(h, reb)
         fwd = own_forward(c, wh, h)
         fwd_tr = fwd[:n_train].copy()
         fwd_tr[max(0, n_train - h):] = np.nan                                  # no training window reads a holdout price
@@ -683,8 +698,8 @@ def own_engine_table(panel, p):
             rows, ic, spr = own_ic_series(f, fwd, reb, q)
             _, ic_tr, _ = own_ic_series(f[:n_train], fwd_tr, reb, q)
             _, ic_ho, _ = own_ic_series(f[n_train:], fwd[n_train:], reb, q)
-            full = own_summary(ic)
-            tr, ho = own_summary(ic_tr), own_summary(ic_ho)
+            full = own_summary(ic, K)
+            tr, ho = own_summary(ic_tr, K), own_summary(ic_ho, K)
             x = np.array([a for a in ic if a is not None])
             out.append({"factor": name, "horizon": h, "points": len(rows), "ic_mean": full["mean"], "ic_t_hac": full["t_hac"],
                         "ic_p_hac": full["p_hac"], "ic_t": (x.mean() / (x.std(ddof=1) / math.sqrt(len(x)))) if len(x) > 1 and x.std(ddof=1) > 0 else None,

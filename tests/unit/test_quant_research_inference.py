@@ -106,10 +106,12 @@ def test_a_null_panel_produces_no_significant_training_ic_and_overlap_inflates_t
     # h = 20 with a 5-session sampling: four overlapping windows per observation -> lag 3
     assert mom.loc[20, "overlap"].startswith("overlapping") and "hac_lag" not in ic.columns
     for col, pts in (("hac_df", "points"), ("train_hac_df", "train_points"), ("holdout_hac_df", "holdout_points")):
-        assert mom.loc[20, col] == _nu(mom.loc[20, pts]) > 0                  # nu = floor(0.4 n^(2/3)), no horizon term
+        # nu = min(floor(0.4 n^(2/3)), n // (2 K)) with K = 4 overlapping windows (h = 20, rebalance = 5; T-045)
+        assert mom.loc[20, col] == min(_nu(mom.loc[20, pts]), int(mom.loc[20, pts]) // 8) > 0
     assert abs(mom.loc[20, "ic_t"]) > 1.96 > abs(mom.loc[20, "ic_t_hac"])  # the iid t would have claimed significance
     assert abs(mom.loc[20, "ic_t_hac"]) < 0.75 * abs(mom.loc[20, "ic_t"])
-    # h = 5 with the same sampling does not overlap (labelled so); EWC is applied the same way, with nu independent of h
+    # h = 5 with the same sampling does not overlap (labelled so); EWC is applied the same way (K = 1, so the cap
+    # n // 2 does not bind), and at these n the cap n // 8 does not bind at h = 20 either, so the nu are equal
     assert mom.loc[5, "overlap"] == "non-overlapping" and mom.loc[5, "hac_df"] == mom.loc[20, "hac_df"]
 
 
