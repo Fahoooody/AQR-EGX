@@ -96,6 +96,9 @@ director and reviewer judge it strictly better than Newey–West on the same see
   can be checked against it.
 - 2026-11-03 "Local integration of accepted engine work is authorised by this assignment, subject to existing
   repository gates. Pushing is not authorised." — owner assignment (chat), quoted in T-028.
+- 2026-11-04 "Yes, merge it" — owner (chat), in reply to "Should I merge T-044 into the integration branch locally?".
+  This names Claude Code / Opus 5.5 (director) as integrator of T-044. It does not decide B-1a and does not authorise a
+  push.
 
 ## Bookkeeping-only paths
 This file. Every other change needs a new stamp.
@@ -181,6 +184,8 @@ This file. Every other change needs a new stamp.
 - RR6 (F7). Pin `strongest_holdout_ic_t_hac` against the table.
 
 ## Log (newest first)
+- 2026-11-04 Claude Code / Opus 5.5 (director): owner said "Yes, merge it"; integration gates checked: main checkout clean,
+  integration head fc01c74 is the merge base, only this file changed after the reviewed commit 52ec49b.
 - 2026-11-04 Claude Code / Opus 5.5 (director): changed lines d5bf2ea..52ec49b checked and accepted; full suite started.
 - 2026-11-04 Claude Code / Sonnet 5.5 (implementer): RR1-RR6 applied: wip 60a363a (RR2 tests first, FAIL stamp), fixes 52ec49b,
   stamps above PASS. Edits to this file are bookkeeping after 52ec49b.
@@ -195,4 +200,4 @@ This file. Every other change needs a new stamp.
   hashed; implementation to be handed to Sonnet 5.5.
 
 ## Next action
-Full suite PASS. The owner decides whether T-044 is integrated locally (no integrator is named for this task yet) and decides B-1a.
+Merge task/T-044 into `claude/egx-quant-lab-build-xrej1s` (owner: "Yes, merge it"), rerun the acceptance stamps in a detached check worktree, then close this task. The owner still decides B-1a.
