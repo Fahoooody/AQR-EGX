@@ -134,8 +134,32 @@ This file. Every other change needs a new stamp.
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
+| `d5bf2ea` (with the director's added question on long overlap) | Claude Code / Opus 5.5 `egx-reviewer` (independent; implementer Sonnet 5.5). Text saved by the director: `outputs\tasks\T-044\review\REVIEW_1.md` | **ACCEPT_WITH_CHANGES.** F1 M calibration text too broad (long overlap 7–8 %, training window 6.5 %); F2 M numerically zero variance gives p about 1e-17; F3 M E7 threshold changed; F4 L nu guard untested; F5 L "equal power" unsupported; F6 L text inaccuracies; F7 L holdout summary unpinned. Formula, oracles, wiring and causality confirmed. | Rulings RR1–RR6 below; all fixes applied by the implementer; director checks changed lines. |
+
+## Director rulings after review (2026-11-04; appended; R1–R6 and E1–E8 above are not rewritten)
+- RR1 (F1, long overlap). B-1 closes **only for the measured designs with `L = ceil(h/rebalance) - 1 <= 3`**. Long overlap
+  (7–8 % at 5 % nominal) is a named residual, **B-1a**, open for the owner. The word "repaired" goes; the text states
+  "reduced to nominal at the measured designs with L <= 3 and reduced but not removed at longer overlap", the long-overlap
+  figures and the training-window figure (n = 40, nu = 4: 6.5 %). No cap on nu is adopted: it was not pre-registered, and at
+  k = 1 it has almost no power. The numbers cite this task's stamps 002c43, 99f360, bcc990.
+- RR2 (F2). `ewc_mean` reports no t, with a note, when `omega <= (1e-12)**2 * max(d@d/n, sys.float_info.tiny)`, as the
+  reviewer proposed; the director checked it on constant, palindromic, zero and genuine low-variance series. `hac_mean`
+  stays unchanged (R3).
+- RR3 (F3, Q5). **E7 was not met as written, and that stands in the record:** the planted test's threshold was changed,
+  which E7 forbade. Ruling: `< 1e-3` was a magnitude reachable under the former t(n-1) reference, and missing it is an
+  expected power cost of a smaller nu, not a defect (needed |t| 6.16 under t(9), 3.89 under t(119); seeds 0-29: EWC Holm
+  < 1e-3 on 53 %, Newey-West on 100 %, both < 0.05 on 100 %). This task's own strict xfail is removed because it would
+  read as an open defect; this is a deliberate departure from the literal E8, which is kept for the pre-existing
+  Newey-West J9 xfail. It is replaced by a stronger passing test: Holm < 0.05 on all of seeds 0-29, a pin of seed 0's nu,
+  t and Holm, and Newey-West on the same panel staying below 1e-3, which keeps the original assertion's meaning.
+- RR4 (F4). Test the guard at n = 1000 and n = 3375 by a check that fails without it; correct the docstring example.
+- RR5 (F5, F6). E6 is labelled informational and data-dependent, and "equal power" is withdrawn: 200 fresh reps at drift sd
+  0.002 give EWC 0.490 against Newey-West 0.665. Text corrections as listed in F6.
+- RR6 (F7). Pin `strongest_holdout_ic_t_hac` against the table.
 
 ## Log (newest first)
+- 2026-11-04 Claude Code / Opus 5.5 (director): review recorded; rulings RR1–RR6 appended; fixes handed back to the
+  implementer. The long-overlap measurements (Q7) were not pre-registered: the director added that question at review.
 - 2026-11-04 Claude Code / Sonnet 5.5 (implementer): R1-R6 done. wip d95af1c (E1/E3 tests first; FAIL stamp), code d5bf2ea.
   `ewc_mean` added; engine reports EWC; `hac_lag` -> `hac_df` / `train_hac_df` / `holdout_hac_df`; `ic_lag_policy` ->
   `ic_inference_policy`; VERSION `factor-evaluation/4`; texts carry the stamped numbers; own-pipeline oracle recomputes EWC with
@@ -145,5 +169,4 @@ This file. Every other change needs a new stamp.
   hashed; implementation to be handed to Sonnet 5.5.
 
 ## Next action
-Independent Opus review of the last code-changing commit d5bf2ea (read-only); director to rule on the E7 deviation (planted
-effect Holm p 0.0205 under EWC versus the original < 1e-3, kept as a strict xfail) and on B-1 closure.
+Implementer (Sonnet 5.5): apply RR1–RR6, stamp on a clean tree, commit, report. Then the director checks the changed lines.
