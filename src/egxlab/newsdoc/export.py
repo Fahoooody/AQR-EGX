@@ -25,9 +25,12 @@ So a source publication date never makes a document available, and a failed list
 saw a document. ``snapshot`` answers "what did this system know at that instant", which for a decision this
 system issued is bounded by ``recorded_at`` as well as ``available_at`` — the same two-clock rule
 ``news.news_spans`` already applies, reused here rather than re-derived. The write clock joins that bound for the
-newsdoc rows that carry it, and ``persistence`` counts the rows that do not instead of assuming them safe. The
-one record in this view with no write clock is ``SourceHealth``: its window is a claim about the source, so its
-attempts are bounded by the attempts' own clocks and the health row is reported with the instant it names.
+newsdoc rows that carry it, and ``persistence`` counts the rows that do not instead of assuming them safe. Two
+groups in this view have no write-clock column of their own: ``SourceHealth``, whose window is a claim about the
+source, so its attempts are bounded by the attempts' own clocks and the health row is reported with the instant it
+names (counted in ``no_column``); and the library version and permission rows the document list and the access
+gate are built from, which ``capture`` stamps from the trusted clock but a manual filing declares (counted in
+``declared_only``).
 
 Access is part of knowing, and it is read on two different axes that must not be collapsed into one. A view is
 built for one stated ``use``; the *evidence* axis decides which rows existed at the instant (available and
@@ -337,13 +340,17 @@ def _gate(rows: list[dict], view: AccessView) -> tuple[list[dict], int, int, dic
 def persistence(store: Store, as_of: datetime) -> dict[str, int]:
     """How much of the state behind this view the trusted write clock actually bounds.
 
-    Three populations, each named for what it is:
+    Four populations, each named for what it is:
 
     * ``bounded`` — newsdoc rows inside the view (``usable_at <= as_of``) carrying a ``persisted_at`` this system
       stamped itself. For these the promise "nothing later than this instant appears here" holds outright;
-    * ``unbounded`` — newsdoc rows inside the view with no write clock, so bounded only by what their writer
-      declared. Every writer in this package stamps the clock now, so these are rows a store already held from
-      before it, and the view says so instead of assuming them safe;
+    * ``unbounded`` — rows of those same four types inside the view with no write clock, so bounded only by what
+      their writer declared. Every writer of these types stamps the clock, so a row counted here is one the store
+      already held from before the field existed, and the view says so instead of assuming it safe;
+    * ``no_column`` — the source-health rows this view shows. ``SourceHealth`` has no write-clock field at all:
+      ``newsdoc.health`` derives state from the bounded attempts as of the instant it is asked, and a row already
+      on the record states the window it covers, so counting these separately keeps the attempt bound from being
+      read as a bound on the health record itself;
     * ``declared_only`` — the library rows the document list and the access gate are built from. The library's
       records have no write-clock field at all: ``newsdoc.capture`` sets their ``recorded_at`` from the trusted
       clock, but a ``library add`` through the command line declares its own instant, and permission rows sit
@@ -354,9 +361,11 @@ def persistence(store: Store, as_of: datetime) -> dict[str, int]:
                         + list(store.query(FactReview)) + list(store.query(FetchAttempt)))
             if r.usable_at <= as_of]
     bounded = sum(1 for r in rows if r.persisted_at is not None)
+    health = sum(1 for sid in sorted({h.source_id for h in store.query(SourceHealth) if h.as_of <= as_of})
+                 if H.latest(store, sid, as_of=as_of) is not None)
     declared = sum(1 for r in list(store.query(LibraryVersion)) + list(store.query(LibraryPermission))
                    if r.recorded_at <= as_of)
-    return {"bounded": bounded, "unbounded": len(rows) - bounded, "declared_only": declared}
+    return {"bounded": bounded, "unbounded": len(rows) - bounded, "no_column": health, "declared_only": declared}
 
 
 # ------------------------------------------------------------------ the snapshot
@@ -424,9 +433,10 @@ def snapshot(store: Store, as_of: datetime, *, security_id: str | None = None,
                      f"have no write-clock field at all, so they are bounded by the recorded_at their writer gave "
                      f"it — the instant capture stamps from the trusted clock, but a manual filing declares its own")
     if sources:
-        notes.append(f"{len(sources)} source state(s) come from newsdoc.health, whose record carries no write "
-                     f"clock: the attempts inside each window are bounded here, and the health row states the "
-                     f"instant its own window covers")
+        notes.append(f"{bounded_rows['no_column']} source state(s) of the {len(sources)} shown here come from "
+                     f"newsdoc.health, whose record carries no write-clock column at all: the attempts inside each "
+                     f"window are bounded by their own clocks here, and the health row states the instant its "
+                     f"window covers, not the instant it was derived")
     body: dict[str, Any] = {
         "export_version": EXPORT_VERSION, "as_of": as_of.isoformat(),
         "vocabulary": [{"question": q, "field": f} for q, f in VOCABULARY],

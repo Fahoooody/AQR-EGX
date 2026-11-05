@@ -474,11 +474,103 @@ def test_the_write_clock_is_part_of_the_vocabulary_the_report_answers(home):
     assert any("persisted_at" in row["field"] for row in body["vocabulary"])
 
 
+def test_every_surface_loses_rows_whose_only_later_clock_is_the_one_this_system_wrote(home, clock):
+    """The write clock is the *only* bound here, on all three surfaces at once.
+
+    Every declared clock on these rows says T1 — the extraction's availability, its recorded instant, the tag's
+    and the review's own dates — so a reader at T2 would see all of it if the view consulted declared time alone.
+    What keeps them out is ``persisted_at``, stamped at T3 inside each writer. This is the case the review asked to
+    reproduce on the snapshot, the report and the engine feed *separately*: the report has to render the same bytes
+    it rendered before those rows existed, and the feed has to keep its digest, because a reader who was handed
+    either one at T2 cannot be shown a document this system had not written yet.
+    """
+    st, s, _ = home
+    observe(s, "obs-1")
+    add_doc(home, "d.txt", STATEMENT, key="surface-doc", now=T1)
+    first_cand = of_metric(propose(s, doc="surface-doc", at=T1), "net_profit_or_loss")
+    confirm(s, first_cand, at=T1)
+    assert len(X.publish(s, at=T2).created) == 1, "one confirmed row is the baseline the later writes may not touch"
+
+    snap_body, snap_digest = X.canonical(X.snapshot(s, T2)), X.snapshot(s, T2)["digest"]
+    report_sha = R.render(s, st, T2)["markdown_sha256"]
+    feed = X.engine_payload(s, T2)
+
+    clock.at(T3)
+    observe(s, "obs-2")
+    late_cand = of_metric(propose(s, obs="obs-2", doc="surface-doc", at=T1), "revenue")
+    E.tag_document(s, observation_id="obs-1", text=STATEMENT, on_date=ON_DATE, available_at=T1, recorded_at=T1,
+                   issuer_text="Fictional Bank", origin=C.Origin.FIXTURE)
+    F.confirm_by_owner(s, fact_id=late_cand.fact_id, by="owner", at=T1)
+
+    after = X.snapshot(s, T2)
+    assert X.canonical(after) == snap_body, "a row written after the instant cannot enter it, whatever it declares"
+    assert after["digest"] == snap_digest
+    assert R.render(s, st, T2)["markdown_sha256"] == report_sha, "the report a T2 reader was handed still renders alike"
+    assert X.engine_payload(s, T2)["digest"] == feed["digest"], "and the feed did not gain a row either"
+    assert len(X.claims_at(s, T2)) == 1, "only the review already written at T1 backs a T2 claim"
+
+    at_t3 = X.snapshot(s, T3)
+    assert len(at_t3["facts"]) == 2 and at_t3["events"], "the same three writes are visible at their own instant"
+    assert len(X.publish(s, at=T3).created) == 1, "the late confirmation reaches the feed only at T3"
+    assert X.canonical(X.snapshot(s, T2)) == snap_body, "and publishing at T3 still leaves the T2 view untouched"
+
+
+def test_the_engine_feed_is_bounded_by_the_write_clock_when_every_declared_clock_says_earlier(home, clock):
+    """One row, one surface, one bound: a confirmation dated T1 and written at T3 is not a T2 fact.
+
+    Stated apart from the snapshot case because the feed is what a quantitative run consumes, and a run handed a
+    claim this system had not yet written would carry the leak into the engine, where nothing downstream can see it.
+    """
+    st, s, _ = home
+    observe(s, "obs-1")
+    add_doc(home, "feed.txt", STATEMENT, key="feed-doc", now=T1)
+    clock.at(T3)
+    cand = of_metric(propose(s, doc="feed-doc", at=T1), "net_profit_or_loss")
+    F.confirm_by_owner(s, fact_id=cand.fact_id, by="owner", at=T1)
+
+    assert X.engine_payload(s, T2)["rows"] == [], "the declared date alone would have handed this row out"
+    assert X.claims_at(s, T2) == []
+    assert X.publish(s, at=T2).created == (), "a publish pass at T2 has nothing to write"
+    assert X.snapshot(s, T2)["facts"] == [] and X.snapshot(s, T2)["excluded"] == {}
+    assert len(X.publish(s, at=T3).created) == 1
+    rows = X.engine_payload(s, T3)["rows"]
+    assert len(rows) == 1 and rows[0]["recorded_at"] == T3.isoformat(), rows
+
+
+def test_the_health_rows_a_view_shows_are_counted_as_rows_with_no_write_clock_column(home, clock):
+    """Counting what is bounded means naming the rows the guarantee does not reach, not leaving them out.
+
+    ``SourceHealth`` has no ``persisted_at`` column, so a view cannot vouch for when the judgement was written —
+    only for the attempts inside its window, which are bounded by their own clocks. Before any health row is on the
+    record the count is zero even though the view may still show sources (a source with no usable attempt is
+    reported as UNKNOWN, and UNKNOWN is not a record); after one is recorded, the count says so in words.
+    """
+    st, s, _ = home
+    deliver(home, STATEMENT.encode(), at=T1)
+    body = X.snapshot(s, T3)
+    assert body["sources"] and body["persistence"]["no_column"] == 0, \
+        "the source is listed from its attempt, but no health row has been recorded yet"
+
+    H.derive(s, source_id="fixture:egx-beta", as_of=T2, record=True, origin=C.Origin.DEMO)
+    shown = X.snapshot(s, T3)
+    assert [r["source_id"] for r in shown["sources"] if "health_id" in r] == ["fixture:egx-beta"]
+    assert shown["persistence"]["no_column"] == 1, shown["persistence"]
+    note = [n for n in shown["notes"] if "newsdoc.health" in n]
+    assert len(note) == 1 and note[0].startswith("1 source state(s) of the 1 shown here"), shown["notes"]
+    assert "no write-clock column at all" in note[0], note[0]
+    assert X.snapshot(s, T1)["persistence"]["no_column"] == 0, \
+        "a health row whose window starts later is not a row this instant shows"
+
+
 def test_late_arrivals_leave_the_earlier_snapshot_report_and_digest_byte_identical(home):
     """Rebuilding an issued report after the world moved must give the bytes it gave then, digest included.
 
     A digest that moves is not cosmetic: ``newsdoc.report.save`` names the file by the digest, so a shifted digest
     means the earlier report was silently edited by state that did not exist when it was written.
+
+    What this test bounds is the *declared* clocks — ``available_at``/``recorded_at`` say ``T3``, and the default
+    pin leaves the write clock inert. The same three surfaces under a late write with an early declaration are in
+    :func:`test_every_surface_loses_rows_whose_only_later_clock_is_the_one_this_system_wrote`.
     """
     st, s, _ = home
     observe(s, "obs-1")
@@ -502,7 +594,12 @@ def test_late_arrivals_leave_the_earlier_snapshot_report_and_digest_byte_identic
 
 
 def test_the_engine_feed_keeps_the_same_line_the_snapshot_keeps(home):
-    """The claim feed and the snapshot are two views of one rule: a reader at T1 sees what was on the record at T1."""
+    """The claim feed and the snapshot are two views of one rule: a reader at T1 sees what was on the record at T1.
+
+    The rows here declare ``recorded_at=T3``, so at the default (inert) write-clock pin this is the *declared* clock
+    doing the bounding; :func:`test_the_engine_feed_is_bounded_by_the_write_clock_when_every_declared_clock_says_earlier`
+    moves the pin and covers the other clock.
+    """
     st, s, _ = home
     observe(s, "obs-1")
     cand = of_metric(F.propose(s, observation_id="obs-1", text=STATEMENT, available_at=T1, recorded_at=T3, doc_key=None),

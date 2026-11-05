@@ -39,12 +39,19 @@ def usable_from(declared: datetime | None, persisted_at: datetime | None) -> dat
     written is not evidence it held — the same conclusion ``library.eligible`` reaches for a historical scope
     (``library.py:575``).
 
-    Rows written before the write clock existed carry ``None`` and keep the declared clock alone. That is the
-    only way a row can be unbounded, and ``newsdoc.export.persistence`` counts them rather than assuming the
-    guarantee for them.
+    Rows written before the write clock existed carry ``None`` and keep the declared clock alone. Among the four
+    row types that carry the field — attempt, candidate, review and tag — that is the only way a row can be
+    unbounded, and ``newsdoc.export.persistence`` counts them rather than assuming the guarantee for them.
 
-    Every newsdoc writer stamps the field itself (:func:`write_clock`, taken inside the write path), so no
-    caller states it. ``Store.put`` stamps its own envelope column (``docs.recorded_at``) from the same clock,
+    The field is not on every row this package writes, and saying otherwise would be the overclaim this module
+    exists to avoid. ``PublicationClaim`` (a date a source states) and ``SourceHealth`` (a judgement about a
+    window) have no write-clock column, and no library record has one; ``newsdoc.capture`` sets those rows'
+    ``recorded_at`` from this same clock, but a filing made outside capture declares its own instant, so
+    ``persistence`` counts them as ``declared_only`` rather than folding them into the bounded promise.
+
+    Every writer of a row that does carry the field stamps it itself (:func:`write_clock`, taken inside the write
+    path), so no caller states it. ``Store.put`` stamps its own envelope column (``docs.recorded_at``) from the
+    same clock,
     so a reviewer can compare the payload's ``persisted_at`` with the envelope and see a lie. Making the
     envelope the source of truth for reads would be a change to governed ``db/store.py``, not to this module.
     """

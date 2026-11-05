@@ -288,6 +288,37 @@ def test_the_banner_says_who_wrote_it_and_what_it_is_not(home):
     assert "Snapshot digest" in text
 
 
+def test_the_banner_bounds_only_the_rows_that_carry_a_write_clock(home):
+    """The banner promises the clock for four row types and counts the rest — it may not claim more."""
+    text = rendered(home)["markdown"]
+    assert "attempts, extractions, reviews and tags" in text
+    assert "Document and permission rows carry no such column" in text
+    assert "counted separately rather than promised" in text
+    low = text.lower()
+    for overclaim in ("every row carries a write clock", "all rows are bounded by persisted_at",
+                      "every writer in this package stamps"):
+        assert overclaim not in low, overclaim
+
+
+def test_a_review_written_after_the_instant_is_absent_from_the_reports_table(home, clock):
+    """A decision dated before the cutoff but written after it cannot enter the report it claims to describe."""
+    _, store, _ = home
+    add_doc(home)
+    observe(store)
+    result = propose(store)
+    net, rev = of_metric(result, "net_profit_or_loss"), of_metric(result, "revenue")
+    confirm(store, net)
+    before = rendered(home)
+    assert len(table_body(before["markdown"], "Confirmed facts")) == 1
+
+    clock.at(T3)
+    late = confirm(store, rev, at=T1)
+    assert late.at == T1 and late.persisted_at == T3, "the row declares the earlier date and carries the later write"
+    assert rendered(home)["markdown"] == before["markdown"], "the T2 report does not gain a row it did not hold"
+    assert rendered(home, at=T3)["markdown"] != before["markdown"], "at the write instant the row is reported"
+    assert len(table_body(rendered(home, at=T3)["markdown"], "Confirmed facts")) == 2
+
+
 def test_the_mode_is_a_claim_about_the_home_not_a_row_so_the_digest_still_covers_rows(home):
     _, store, _ = home
     two_facts(home, store)

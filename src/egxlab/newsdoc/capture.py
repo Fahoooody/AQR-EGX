@@ -438,8 +438,11 @@ def _recorded_version(store: Store, recorded: FetchAttempt) -> tuple[library.Lib
     else the document had reached — often the very version this delivery superseded. The attempt row names the
     version it produced, so the answer comes from the record instead of from a guess.
 
-    Returns ``(version, evidence)``. ``LEGACY_UNNAMED`` says the row predates the version binding: nothing was
-    invented for it, and the caller is told the record does not say.
+    Returns ``(version, evidence)`` with one of four answers, each a different thing the record can say.
+    ``ATTEMPT_ROW`` — the row names the version this delivery made. ``NO_VERSION_NAMED`` — the row cites this
+    document but predates the binding between a delivery and what it produced, so nothing is invented for it.
+    ``VERSION_ROW_MISSING`` — the row names a version id and that version is not in the store. ``NOT_REGISTERED``
+    — this delivery was never for a library document, so there is no version to recover.
     """
     if recorded.version_id is None:
         return (None, "NO_VERSION_NAMED") if recorded.doc_key else (None, "NOT_REGISTERED")

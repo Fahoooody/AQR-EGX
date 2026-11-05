@@ -19,6 +19,7 @@ from egxlab import library as L
 from egxlab.config import load_settings
 from egxlab.db.store import IdempotencyConflict, Store
 from egxlab.newsdoc import capture as cap
+from egxlab.newsdoc import export as X
 from egxlab.newsdoc.records import AttemptOutcome, FetchAttempt, PublicationClaim, put_clocked
 
 CAIRO = timezone(timedelta(hours=2))  # Africa/Cairo offset on the capture date used below
@@ -789,6 +790,19 @@ def test_a_challenge_page_that_arrives_as_http_200_is_recorded_but_never_becomes
     assert not res.valid_content and res.observation is None and res.version is None
     assert _obs_count(s) == 0 and L.versions(s, "egx-bulletin-1") == []
     assert res.attempt.content_sha and (st.home / res.attempt.raw_relpath).read_bytes() == WAF_200
+
+
+def test_a_refusal_written_after_the_instant_is_stamped_and_reaches_no_earlier_view(home, clock):
+    """The non-promotable branch stamps the same trusted clock, so a late refusal cannot count as earlier evidence."""
+    st, s = home
+    landed = T0 + timedelta(hours=6)
+    clock.at(landed)
+    res = _capture(st, s, WAF_200, at=T0)
+    assert res.outcome is AttemptOutcome.CHALLENGE
+    assert res.attempt.persisted_at == landed and res.attempt.requested_at == T0
+    assert res.attempt.usable_at == landed, "the row is placed at the write, not at the clock the delivery declares"
+    assert X.persistence(s, T0 + timedelta(hours=1))["bounded"] == 0, "not on the record yet, so not counted either"
+    assert X.persistence(s, landed)["bounded"] == 1
 
 
 @pytest.mark.parametrize("body,status,headers,error,expected", [

@@ -34,8 +34,10 @@ class WriteClock:
     def unstamped(self) -> None:
         """Write rows as a writer with no clock would: the state of a store built before the field existed.
 
-        Nothing in production can reach this — every newsdoc writer stamps — so it exists only to let a test
-        say what a view does when the trusted instant is genuinely absent, rather than assuming it never is.
+        Nothing in production can reach this for the four row types that carry the field (attempt, candidate,
+        review, tag) — each of those writers stamps — so it exists only to let a test say what a view does when
+        the trusted instant is genuinely absent, rather than assuming it never is. Rows with no such column
+        (``SourceHealth``, ``PublicationClaim``, the library records) are not this fixture's to stamp.
         """
         self._state["now"] = None
 
@@ -47,7 +49,11 @@ class WriteClock:
 
 @pytest.fixture(autouse=True)
 def clock(monkeypatch):
-    """Pin the trusted write clock every newsdoc writer stamps its rows with.
+    """Pin the trusted write clock that the four clocked newsdoc row types are stamped with.
+
+    Attempt, candidate, review and tag rows take their ``persisted_at`` from this function; rows with no such
+    column (``SourceHealth``, ``PublicationClaim``, the library records) are unaffected by it, and
+    ``newsdoc.export.persistence`` counts those separately rather than letting this fixture imply a promise.
 
     Production reads the real instant — that is the whole point of the field — so leaving it real here would
     bound every synthetic row at today's date and make the point-in-time suite pass or fail on the calendar.

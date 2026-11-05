@@ -28,6 +28,7 @@ from egxlab import library as L
 from egxlab.config import load_settings
 from egxlab.db.store import Store
 from egxlab.newsdoc import capture as cap
+from egxlab.newsdoc import export as X
 from egxlab.newsdoc import health as H
 from egxlab.newsdoc import intake as I
 from egxlab.newsdoc.records import AttemptOutcome, FetchAttempt, PublicationClaim
@@ -745,3 +746,63 @@ def test_a_held_manual_file_is_filed_under_the_homes_origin_and_says_so(home):
     assert out.version.origin is C.Origin.DEMO, "the home decides the library's origin; intake does not claim REAL"
     assert out.attempt.origin is C.Origin.MANUAL
     assert "MANUAL" in out.reason and "DEMO" in out.reason
+
+
+# --------------------------------------------------- the write clock on the route a person hands material in
+def test_a_hand_in_is_placed_at_the_instant_it_landed_not_the_instant_the_caller_stated(home, clock):
+    """Intake borrows no clock from the fetch path, so it must carry its own write instant.
+
+    ``intake_at`` is a statement about the folder — "this is when the person says it arrived" — and a person can
+    state it wrong or restate an old drop under an old date. The three times here are deliberately three different
+    things: what the caller declared, when this system wrote the row, and what an earlier view is therefore allowed
+    to show. Nothing in this file asserted the middle one before, which made the whole manual route rest on capture's
+    tests to prove it stamps at all.
+    """
+    st, s, tmp = home
+    clock.at(T_LATER)
+    out = take(st, s, drop(tmp, "issuer-2025-fy.txt"), at=T0)
+    assert out.status is I.IntakeStatus.HELD, out.reason
+    assert out.attempt.persisted_at == T_LATER, "the writer stamped the instant it landed, not the instant stated"
+    assert out.attempt.requested_at == out.attempt.responded_at == T0, "the declared clocks stay what the caller gave"
+    assert out.version.available_at == out.version.recorded_at == T_LATER, "and the library row is bounded by it"
+
+    assert X.snapshot(s, T0 + timedelta(hours=1))["documents"] == [], \
+        "a view an hour after the stated instant cannot show material this system had not written yet"
+    assert [d["doc_key"] for d in X.snapshot(s, T_LATER)["documents"]] == ["issuer-2025-fy"]
+
+
+def test_a_scan_stamps_every_file_with_the_instant_the_scan_wrote_it(home, clock):
+    """The folder arm goes through the same seam, file by file, and the scan is one writer."""
+    st, s, tmp = home
+    drop(tmp, "aaa-2025.txt")
+    drop(tmp, "bbb-2025.txt", "Consolidated results for the year ended 31 December 2024. Net profit EGP 1,180 million.\n")
+    clock.at(T_LATER)
+    scan = I.intake_dir(s, st, drop_dir=tmp / "drop", source_id=SOURCE, run_id=RUN, intake_at=T0, **GRANT)
+    assert scan.counts == {"seen": 2, "HELD": 2}, scan.summary()
+    rows = attempts(s)
+    assert len(rows) == 2
+    assert {a.persisted_at for a in rows} == {T_LATER}, "every file in the scan carries the scan's write instant"
+    assert {a.requested_at for a in rows} == {T0}, "while each still declares the intake instant the caller gave"
+    assert X.snapshot(s, T0 + timedelta(hours=1))["documents"] == []
+    assert len(X.snapshot(s, T_LATER)["documents"]) == 2
+
+
+def test_a_typed_publication_date_stays_a_claim_while_the_write_clock_bounds_the_view(home, clock):
+    """Three times, three jobs: the date the page prints, the intake instant, and the instant this system wrote.
+
+    A typed "31 December 2024" is the most tempting way to make a hand-in look older than it is, and the claim
+    record exists to keep that temptation honest: it is stored, cited and never used as availability. The bound a
+    view applies to the document is the write clock, so the typed date cannot pull the file into an earlier instant.
+    """
+    st, s, tmp = home
+    clock.at(T_LATER)
+    out = take(st, s, drop(tmp, "issuer-2024-fy.txt"), at=T0, published_claim="31 December 2024")
+    assert out.status is I.IntakeStatus.HELD, out.reason
+    assert out.claim is not None and out.claim.raw_value == "31 December 2024"
+    assert out.claim.observed_at == T0, "the claim states when we read it, which is the declared intake instant"
+    assert out.attempt.persisted_at == T_LATER
+    assert out.version.available_at == T_LATER, "and no typed date moved the document's availability"
+
+    early = X.snapshot(s, T0 + timedelta(hours=1))
+    assert early["documents"] == [] and early["counts"]["documents"] == 0
+    assert len([c for c in s.query(PublicationClaim)]) == 1, "the claim is on the record even while the view is empty"

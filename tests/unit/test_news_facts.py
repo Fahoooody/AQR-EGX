@@ -16,7 +16,7 @@ import pytest
 
 from egxlab import contracts as C
 from egxlab.config import load_settings
-from egxlab.db.store import Store
+from egxlab.db.store import IdempotencyConflict, Store
 from egxlab.newsdoc import facts as F
 from egxlab.newsdoc import numbers as N
 from egxlab.newsdoc.records import DigitScript, FactCandidate, FactReview, FactStatus, ReportScope
@@ -353,6 +353,27 @@ def test_a_later_rejection_does_not_erase_the_confirmation_that_was_true(store):
     F.reject(store, fact_id=net.fact_id, by="owner", at=T3, note="comparative column, not this year")
     assert len(F.export_rows(store, T2)) == 1, "the engine's earlier snapshot must reproduce, not be edited"
     assert F.export_rows(store, T3) == []
+
+
+def test_a_review_entered_again_later_keeps_the_instant_it_first_landed(store, clock):
+    """A retry whose only change is the write clock resolves to the first row; a changed decision still conflicts."""
+    net = by_metric(prop(store, EN_STATEMENT), "net_profit_or_loss")
+    clock.at(T2)
+    first = F.confirm_by_owner(store, fact_id=net.fact_id, by="owner", at=T1)
+    assert first.at == T1 and first.persisted_at == T2, "the declared date and the write date are separate fields"
+    assert F.state_of(store, net.fact_id, as_of=T1)[0] is FactStatus.CANDIDATE, "a view before it landed saw nothing"
+    assert F.export_rows(store, T1) == [] and len(F.export_rows(store, T2)) == 1
+
+    clock.at(T3)
+    again = F.confirm_by_owner(store, fact_id=net.fact_id, by="owner", at=T1)
+    assert again.review_id == first.review_id and again.persisted_at == T2
+    assert len(store.query(FactReview)) == 1, "the retry is the same decision, not a second one"
+    assert len(F.export_rows(store, T2)) == 1, "and the earlier view is unchanged by it"
+
+    with pytest.raises(IdempotencyConflict):
+        F.confirm_by_owner(store, fact_id=net.fact_id, by="owner", at=T1, typed_value="1,300")
+    kept = store.query(FactReview)
+    assert len(kept) == 1 and kept[0].corrected_value is None, "a genuinely different claim about one id is refused"
 
 
 def test_an_extraction_that_arrived_later_is_absent_from_the_earlier_view(store):
