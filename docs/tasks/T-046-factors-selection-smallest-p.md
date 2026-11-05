@@ -1,6 +1,6 @@
 # T-046 — Select the strongest factor and horizon by smallest training p (S-1)
 
-Status: REVIEW (ACCEPT_WITH_CHANGES at c2fc589; rulings RR1–RR9 being applied; full suite not yet run)
+Status: AWAITING OWNER MERGE DECISION (full suite PASS at 03f258a; review fixes accepted at f962fe0; not merged, not pushed)
 Writer: Claude Code / Opus 5.5 (director) for this pre-registration; then Claude Code / Sonnet 5.5 (implementer, sole
 writer of this worktree) from the hand-over recorded in the Log
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-046   Branch: task/T-046   Base: 2fa0cfc (integration head, T-045 DONE)
@@ -85,6 +85,7 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-05 23:41 | **PASS** — full suite: 4593 passed, 0 failed, 4 skipped, 30 deselected, 6 xfailed, 4383 s; state_differences empty; compared test by test with T-045's `full_b5e92bd_junit.xml`: 0 status changes, the same 6 xfails and 4 skips, 20 added and 4 removed, all of them the new selection tests and the renames listed in Observations | `03f258a` clean (only this file changed after `f962fe0`) | `python -m pytest tests -rfEsxX -p no:randomly --junitxml=...\outputs\tasks\T-046\full_03f258a_junit.xml` | `...\20261105T222753923Z_1803ac_03f258ae` |
 | 2026-11-05 18:03 | **PASS** — callers (94 tests, 0 failures) | `f962fe0` clean (last code-changing commit) | the five caller files `-p no:randomly -q` | `outputs\tasks\T-046\runs\20261105T175805798Z_e9b677_f962fe03` |
 | 2026-11-05 18:03 | **PASS** — five factors files with `-s -rx` (159 tests, 0 failures, 1 strict xfail = the Newey-West J9; S2/S3/S5 numbers identical to `464dac`) | `f962fe0` clean | as the 15:02 row | `...\20261105T175805798Z_bfdc65_f962fe03` |
 | 2026-11-05 18:03 | **PASS** — review-fix mutant probe `probes\rr_mutants.py` (not committed): baseline 0 failing of 4; p rounded to 2 dp caught by the hand-table test; cut at the split removed caught by the later-data test; **cut one session short NOT caught** (survives) | `f962fe0` clean | `python ...\probes\rr_mutants.py` | `...\20261105T175805822Z_893de6_f962fe03` |
@@ -126,6 +127,7 @@ Notes. (a) S3's new-rule column is 100 % presumably because the h = 120 rows hav
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
 | `c2fc589` | Claude Code / Opus 5.5 `egx-reviewer` (independent; implementer Sonnet 5.5). Text saved by the director: `outputs\tasks\T-046\review\REVIEW_1.md` | **ACCEPT_WITH_CHANGES; no financial or causal defect.** F1 H a 187 s test has no timeout and timed out at 300 s (d5b740), so S8 was not met; F2 M the mechanical "100 %" ships in the text; F3 M the long-horizon cost of the rule is undisclosed; F4 M T-044's later-data test cannot see a leak across the split; F5 L S2/S3/S5 measure the rule through the test's own helper; F6 L "p rounded to 2 dp" survives; F7 L two summary strings describe a row on the no-selection path; F8 L a text stamp is on a dirty tree. | Rulings RR1–RR9 below. |
+| `f962fe0` (fixes `7132d75`, `f962fe0`) | Claude Code / Opus 5.5 (director, a different model from the implementer, Sonnet 5.5; **not an independent review:** the director wrote the rulings RR1–RR9 and the pre-registration) | ACCEPT after reading the changed lines. RR1–RR8 applied. The mutant "cut one session short" survives the later-data test only; review stamp `701cb8` shows the emulation, J8 and pin tests catch it. No second reviewer read `f962fe0`, unlike T-044's and T-045's fix commits. | Accepted; stated to the owner with the merge question. |
 
 ## Director rulings after review (2026-11-05; appended; R1–R6 and S1–S8 above are not rewritten)
 - RR1 (F1). `@pytest.mark.timeout(1200)` on the identity test; keep the test and its `seen >= 30` guard. **S8 was not met at `c2fc589`**, and that stands in the record.
@@ -159,6 +161,7 @@ Notes. (a) S3's new-rule column is 100 % presumably because the h = 120 rows hav
 - RR2/RR3/RR8. The module docstring, `SPEC.limitations` and `ic_inference_policy` drop the "100 % / 100 %" figure, cite `464dac`, give the review's figures (stamp `c09508`) marked outside the pre-registration, and state the cost. Changed existing test: only the later-data test (RR4). No bound, design, seed or replication count changed; VERSION stays `/6`.
 
 ## Log (newest first)
+- 2026-11-06 Claude Code / Opus 5.5 (director): full suite PASS at `03f258a` (stamp `1803ac`), compared with T-045's baseline: 0 status changes. Review row for `f962fe0` recorded. S-1 closes for the noise-selection defect only (RR9), on merge. Not pushed, not merged.
 - 2026-11-05 Claude Code / Sonnet 5.5 (implementer): review fixes RR1-RR8 applied. Commits `7132d75` (tests), `f962fe0` (code and text; last code-changing). Stamps `989fb3` FAIL (RR7 first), `bfdc65`, `e9b677`, `893de6` on `f962fe0`. Mutant "cut one session short" survives (see the note above). Full suite not run. Not pushed, not merged.
 - 2026-11-05 Claude Code / Opus 5.5 (director): review saved; rulings RR1–RR9 appended; fixes handed back to the implementer.
 - 2026-11-05 Claude Code / Sonnet 5.5 (implementer): R1-R6 implemented. Commits: `877d428` (wip: S1, S6, emulation and S2/S3/S5 tests; reproduction FAIL `91da0f`), `c2fc589` (the rule in `factors.py`: two selection lines, the no-selection note, `strongest_factor_selected_on`, VERSION, the R5 text; test moves). Focused stamps PASS on `c2fc589`: five factors files (`464dac`), callers (`d4c02e`), S7 probe (`da7a30`). S2, S3, S5 all met (table above). Full suite not run (not asked of the implementer). Not pushed, not merged.
@@ -166,6 +169,5 @@ Notes. (a) S3's new-rule column is 100 % presumably because the h = 120 rows hav
   acceptance designs or seeds exists. Hand-over to the implementer follows the commit of this file.
 
 ## Next action
-Director: run the full suite on the committed clean tree (the last code-changing commit is `f962fe0`; this file's later commits are
-bookkeeping), then order the independent review of `c2fc589` (selection rule, S2/S3/S5 emulation, the R5 text), then ask the owner
-whether to merge. S-1 can close only after the review.
+Owner: decide whether T-046 merges into the integration branch locally. No merge without that yes. After a yes, the director records
+it here, merges `task/T-046` with --no-ff, runs acceptance in a detached `T-046-check` worktree, then closes this task and updates the vault.
