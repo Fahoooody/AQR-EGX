@@ -1,7 +1,6 @@
 # T-046 — Select the strongest factor and horizon by smallest training p (S-1)
 
-Status: IMPLEMENTED at `c2fc589` (last code-changing commit); S1-S7 met, focused stamps PASS on the committed clean tree; the full suite,
-the independent review and the owner's merge decision are still to come. (Was: PRE-REGISTERED.)
+Status: REVIEW (ACCEPT_WITH_CHANGES at c2fc589; rulings RR1–RR9 being applied; full suite not yet run)
 Writer: Claude Code / Opus 5.5 (director) for this pre-registration; then Claude Code / Sonnet 5.5 (implementer, sole
 writer of this worktree) from the hand-over recorded in the Log
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-046   Branch: task/T-046   Base: 2fa0cfc (integration head, T-045 DONE)
@@ -122,8 +121,33 @@ Notes. (a) S3's new-rule column is 100 % presumably because the h = 120 rows hav
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
+| `c2fc589` | Claude Code / Opus 5.5 `egx-reviewer` (independent; implementer Sonnet 5.5). Text saved by the director: `outputs\tasks\T-046\review\REVIEW_1.md` | **ACCEPT_WITH_CHANGES; no financial or causal defect.** F1 H a 187 s test has no timeout and timed out at 300 s (d5b740), so S8 was not met; F2 M the mechanical "100 %" ships in the text; F3 M the long-horizon cost of the rule is undisclosed; F4 M T-044's later-data test cannot see a leak across the split; F5 L S2/S3/S5 measure the rule through the test's own helper; F6 L "p rounded to 2 dp" survives; F7 L two summary strings describe a row on the no-selection path; F8 L a text stamp is on a dirty tree. | Rulings RR1–RR9 below. |
+
+## Director rulings after review (2026-11-05; appended; R1–R6 and S1–S8 above are not rewritten)
+- RR1 (F1). `@pytest.mark.timeout(1200)` on the identity test; keep the test and its `seen >= 30` guard. **S8 was not met at `c2fc589`**, and that stands in the record.
+  It repeats T-044's failure, which S8 existed to prevent.
+- RR2 (F2, S3). **S3 is met by construction and is uninformative:** h = 120 had no training test at T = 400 (nu = 0 in 300 of 300 replications), so it could not win. This was
+  the director's design error. The bound stands. The text drops the "100 % / 100 %" figure, says h = 120 cannot be selected at T = 400, and cites the review's post-hoc
+  testable designs (stamp c09508, 1000 replications, outside the pre-registration): a row at h != 120 87.3 % against 50.4 % (T = 600, sd .002), 97.7 % against 83.0 % (sd .003).
+- RR3 (F3). The text states the cost, citing stamp c09508 and marking it outside the pre-registration: the rule names the single largest-effect row less often at every testable
+  design (momentum h20 40.5 % against 81.3 % at T = 600, sd .003), and a real long-horizon effect is often not selected (18.0 % against 96.2 % at T = 750, nu = 1, on the reviewer's
+  own design with a large effect), while the former rule's figure means little because it picks h = 120 81.7 % on pure noise. **The selected row can have half the
+  effect of another row (selected mean smaller in 66.2 % of one design). "Strongest" being short is not evidence that long horizons have nothing: read `ic_summary`.**
+  This is surfaced to the owner before any merge. The key names are not changed in this task.
+- RR4 (F4). `test_quant_research_inference.py`'s later-data test gets a name-specific perturbation of rows >= n_train, including volume. A probe must show it now fails on both mutants:
+  the cut at the split removed, and the cut one session short. If the second cannot be caught because rebalance sampling skips that row, record that.
+- RR5 (F5). Recorded: S2, S3, S5 measure the rule through the test's helper, tied to `run` by S1, J8 and the emulation test. The measured-results text says so.
+- RR6 (F6). The hand table gets a row with p 0.044 before one with 0.041; the probe shows the 2 dp mutant now fails.
+- RR7 (F7). On the no-selection path `holdout_note` and `strongest_factor_selected_on` state that nothing was selected. Pin it.
+- RR8 (F8). The text cites `464dac`, not `e4a87e`.
+- RR9 (S-1 status). S2 and S5 are confirmed on fresh seeds: h = 120's null share 37.8 % against 81.7 %, holdout rejection 3.9 %, and no factor systematically favoured. S-1 closes for the
+  noise-selection defect only. It does not show the rule picks the largest effect; it does not.
+- Scope slip recorded: the director's Scope omitted `tests/unit/test_quant_factors_ewc.py`, whose version pin R4 required; the one-line change is accepted.
+- The reviewer's own process notes are in `REVIEW_1.md`, including one bare `python -` heredoc that ran no project code, and verify warnings that `data` and the collector output changed
+  during its runs (not attributable; no writes by the reviewer).
 
 ## Log (newest first)
+- 2026-11-05 Claude Code / Opus 5.5 (director): review saved; rulings RR1–RR9 appended; fixes handed back to the implementer.
 - 2026-11-05 Claude Code / Sonnet 5.5 (implementer): R1-R6 implemented. Commits: `877d428` (wip: S1, S6, emulation and S2/S3/S5 tests; reproduction FAIL `91da0f`), `c2fc589` (the rule in `factors.py`: two selection lines, the no-selection note, `strongest_factor_selected_on`, VERSION, the R5 text; test moves). Focused stamps PASS on `c2fc589`: five factors files (`464dac`), callers (`d4c02e`), S7 probe (`da7a30`). S2, S3, S5 all met (table above). Full suite not run (not asked of the implementer). Not pushed, not merged.
 - 2026-11-05 Claude Code / Opus 5.5 (director): task pre-registered from the owner's two decisions; no result of this rule on the
   acceptance designs or seeds exists. Hand-over to the implementer follows the commit of this file.
