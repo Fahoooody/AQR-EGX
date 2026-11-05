@@ -1,6 +1,7 @@
 # T-046 — Select the strongest factor and horizon by smallest training p (S-1)
 
-Status: PRE-REGISTERED (no result of this rule on the acceptance designs or seeds exists yet)
+Status: IMPLEMENTED at `c2fc589` (last code-changing commit); S1-S7 met, focused stamps PASS on the committed clean tree; the full suite,
+the independent review and the owner's merge decision are still to come. (Was: PRE-REGISTERED.)
 Writer: Claude Code / Opus 5.5 (director) for this pre-registration; then Claude Code / Sonnet 5.5 (implementer, sole
 writer of this worktree) from the hand-over recorded in the Log
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-046   Branch: task/T-046   Base: 2fa0cfc (integration head, T-045 DONE)
@@ -85,18 +86,49 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-05 15:02 | **PASS** — callers: `tests/unit/test_quant_core.py test_quant_study.py test_quant_study_t006.py test_api_quant.py test_quant_verification.py` (94 tests, 0 failures) | `c2fc589` clean (last code-changing commit) | `python -m pytest <the five files> -p no:randomly -q` | `outputs\tasks\T-046\runs\20261105T150235341Z_d4c02e_c2fc589b` |
+| 2026-11-05 15:02 | **PASS** — five factors files, S1-S6 incl. S2, S3, S5 numbers (159 tests, 0 failures, 1 strict xfail = the Newey-West J9, unchanged) | `c2fc589` clean | `python -m pytest tests/unit/test_quant_factors_selection.py ..._independent.py ..._overlap.py test_quant_research_inference.py test_quant_factors_ewc.py -p no:randomly -q -s -rx` | `...\20261105T150235341Z_464dac_c2fc589b` |
+| 2026-11-05 15:02 | **PASS** — S7 mutation probe, rerun on the committed tree; baseline 0 failures, all 5 mutations fail | `c2fc589` clean | `python ...\outputs\tasks\T-046\probes\s7_mutations.py` (not committed) | `...\20261105T150235341Z_da7a30_c2fc589b` |
+| 2026-11-05 14:40 | PASS — S7 probe, first run (same result) | `877d428` + uncommitted edits | as above | `...\20261105T144028240Z_ff8a82_877d4286` |
+| 2026-11-05 14:21 | PASS — S2, S3 (both sd), S5 and the emulation-equality test | `877d428` + uncommitted edits (factors.py selection lines, test moves; docstrings not yet written) | `... test_quant_factors_selection.py -p no:randomly -q -s -k "S2 or S3 or S5 or emulation"` | `...\20261105T142102516Z_e4a87e_877d4286` |
+| 2026-11-05 14:21 | FAIL (as intended at that point) — only `test_S6_the_selection_text_states_the_rule...` failed; the R5 text was not yet written; every other selection, independent, overlap, research-inference and EWC test passed | `877d428` + uncommitted edits | the five factors files with `-k "not S2 and not S3 and not S5"` | `...\20261105T142102516Z_5bd6e0_877d4286` |
+| 2026-11-05 14:16 | FAIL (my test bug, proves nothing about the rule) — `-x` stopped at `test_S6_a_holdout_only_note...`: the test's expected note repeated the prefix "holdout: " that `run` adds. Test fixed. | `877d428` + uncommitted edits | the five factors files, `-x` | `...\20261105T141639725Z_1dd450_877d4286` |
+| 2026-11-05 14:14 | **FAIL (reproduction on the former rule)** — 9 of 9 S1 and S6 tests fail (`-k "S1 or S6"`): the literal table, the tie, Holm identity, no-tested-row, holdout note, version, text | `877d428` clean | `... test_quant_factors_selection.py -p no:randomly -q -k "S1 or S6"` | `...\20261105T141427993Z_91da0f_877d4286` |
 
 ## Observations
 | When | What was observed | By | Artifact |
 | --- | --- | --- | --- |
+| 2026-11-05 | Existing tests changed (R6), all because they pinned the former rule or the version: (1) `test_quant_factors_independent.py::test_J8_selection_is_argmax_of_abs_train_ic_mean_and_exactly_one_row` became `test_J8_selection_is_the_smallest_training_p_among_tested_rows_and_exactly_one_row`, parametrised over three panels (MAIN, SMALL, a new `synthetic_panel(seed=17, 6 assets, 240 sessions)`), with a new own-code `own_argmin_train_p` and the Holm comparison restricted to tested rows plus "equals the family minimum"; (2) `test_J8_pin_strongest_ic_figures...` now takes the row from `own_argmin_train_p` (assertions unchanged); (3) `test_quant_factors_overlap.py::test_E6_a_selected_row_with_no_test_reports_null_p_without_error` became `test_E6_with_no_tested_row_nothing_is_selected_and_every_strongest_figure_is_null` (R2 on the same design); (4) `test_RR5b_selection_is_the_largest_abs...` became `test_RR5b_a_row_with_no_test_is_not_selected_even_when_it_has_the_largest_abs_train_ic_mean` (same panel and design: the former rule's row is untested and is not selected; the selected row is the smallest tested training p); (5) `test_RR1_strongest_inference_note...`: the second half, which selected a row with no training test and checked a training note, now checks on the same two panels that the selected row has a training test and the note is null or a holdout note; (6) version pins `/5` -> `/6` in `test_E6_version_is_6` (overlap) and, outside the Scope list but required by R4, `test_quant_factors_ewc.py::test_version_columns_and_retained_newey_west_exports` (one line). `test_quant_research_inference.py` needed no change: its planted-effect assertions (`momentum h20`, Holm 0.0205 at seed 0, Holm < 0.05 on seeds 0-29) all pass under the new rule. No planted-effect assertion failed or was loosened. | Claude Code / Sonnet 5.5 | commits 877d428, c2fc589 |
+| 2026-11-05 | S1's hand table is run through the real `run` by replacing `ewc_mean` with a literal table (monkeypatch; rows in `run`'s call order full / training / holdout), so the engine's own selection sees only hand-written numbers. The table has two NaN rows (one with the largest and one with the most negative mean), and a tie at 0.04 between rows 2 and 3 (row 2 expected). The holdout t differs by row (1 + i) so a ranking that read it would show. | Claude Code / Sonnet 5.5 | `test_quant_factors_selection.py` |
+| 2026-11-05 | The fast emulation (`fast_ic` in the new test file, the T-045 review probe's) equals `F.run` on three seeds (T = 600 horizons 5, 20, 120; T = 750 horizons 5, 20) for training p, t, mean, df and holdout t and df, every row; the holdout p is checked as the same function of (t, df). S2/S3/S5 use the emulation; no pre-registered number came from `run` directly except S1, S4's identity (40 noise panels through `run`) and S6. | Claude Code / Sonnet 5.5 | `test_the_fast_emulation_equals_run_for_every_row_on_three_seeds` |
+| 2026-11-05 | S4: no new simulation; the test asserts, on 40 noise panels through `run` (seeds 3950000+, T = 400, horizons 5, 20, 60), that the selected row's Holm p equals the family minimum and that "selected Holm < 0.05" equals "any Holm < 0.05". | Claude Code / Sonnet 5.5 | `test_S1_identity_selected_holm_below_005_iff_any_holm_below_005_on_noise_panels` |
+| 2026-11-05 | The first reproduction stamp (`91da0f`) was run with `-k "S1 or S6"` on a commit that already contained the S2/S3/S5 and emulation tests (they were not selected). The S2/S3/S5 numbers were first produced after the rule was implemented; none was seen before the code and tests were fixed. S3's H != 120 column for the new rule is 500/500 at both sd (the new rule never selected h = 120 there), so its gap equals 1 minus the former rule's share. | Claude Code / Sonnet 5.5 | stamps above |
+
+## Measured results (stamp `464dac` on `c2fc589`; the same numbers came from `e4a87e`; no bound, design, seed or replication count was changed)
+| Criterion | Design | Measured | Bound | Former rule, same seeds | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| S2 | null, horizons 5, 20, 120, T = 600, 500 reps, seeds 3000000+ | h = 120 selected 34.4 % [30.4, 38.7] (172/500); h = 5 33.4 %, h = 20 32.2 %; no replication without a tested row; every selected row has a training test | h = 120 <= 0.45; gap to the former rule >= 0.15; each horizon >= 0.15 | h = 120 81.0 % [77.3, 84.2] (405/500); gap 0.466; former rule's selected row untested in 0/500 here | met |
+| S3 sd 0.002 | `part_select` generator, horizons 5, 20, 120, T = 400, 500 reps, seeds 3100000+ | selected at h != 120: 100.0 % [99.2, 100.0] (500/500); 0 reps without a tested row | gap >= 0.10 | 39.0 % [34.8, 43.3] (195/500); gap 0.610 | met |
+| S3 sd 0.003 | same, seeds 3200000+ | 100.0 % [99.2, 100.0] (500/500); 0 reps without a tested row | gap >= 0.10 | 70.2 % [66.0, 74.0] (351/500); gap 0.298 | met |
+| S5 | null, horizons 5, 20, T = 750, 500 reps, seeds 3300000+ | selected row's 5 % holdout rejection 5.2 % [3.6, 7.5] (26/500); 0 reps without a holdout test, 0 without a tested row | <= 0.0792 | 5.4 % [3.7, 7.7] (27/500) | met |
+| S1 | literal hand table (NaN rows, a tie), own-pipeline argmin on 3 panels, Holm identity | all pass (stamp `464dac`) | exact | the 9 S1/S6 tests failed on the former rule (`91da0f`) | met |
+| S4 | identity on 40 noise panels | holds; family-wise error carried over from T-045's stamp `826669` | identity | n/a | met |
+| S6 | no tested row, later-data invariance, holdout-only note, T-044/T-045 pins, Holm < 0.05 on seeds 0-29 | all pass | pass | n/a | met |
+| S7 | five mutations (see Checks, stamps `ff8a82` and `da7a30`) | `idxmax` for `idxmin`: fails 5 (S1 x3, S6 holdout-note, S2-fast); former `|mean|` rule: fails 7; full-sample `ic_p_hac` for the training p: fails 5; holdout t in the ranking: fails 3 (S1 literal, S1 tie, S2-fast); R2 falls back to the mean: fails 2 (both S6 no-tested-row tests) | each fails at least one | n/a | met |
+| S8 | no strict xfail added or removed (the Newey-West J9 stays); S2, S3 (two parameters) and S5 carry `pytest.mark.timeout(1800)` | | | | met |
+
+Notes. (a) S3's new-rule column is 100 % presumably because the h = 120 rows have no training test at T = 400 (training IC points fewer than 2K = 48; not counted separately here), so the rule cannot select them; that follows from the T-045 cap and the design, not from this rule's ranking, and the bound is a gap to the former rule, which is met. S3 therefore does not show the rule choosing the planted factor or horizon among tested rows. (b) The shares are close to equal at T = 600 (about one third each), but this is not guaranteed: correlated rows win less than their count suggests. (c) The planted-effect assertions in `test_quant_research_inference.py` all passed unchanged. (d) Not measured: other panel designs, a common factor, heavier tails, unequal horizons, or T-045's other designs under the new rule.
 
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
 
 ## Log (newest first)
+- 2026-11-05 Claude Code / Sonnet 5.5 (implementer): R1-R6 implemented. Commits: `877d428` (wip: S1, S6, emulation and S2/S3/S5 tests; reproduction FAIL `91da0f`), `c2fc589` (the rule in `factors.py`: two selection lines, the no-selection note, `strongest_factor_selected_on`, VERSION, the R5 text; test moves). Focused stamps PASS on `c2fc589`: five factors files (`464dac`), callers (`d4c02e`), S7 probe (`da7a30`). S2, S3, S5 all met (table above). Full suite not run (not asked of the implementer). Not pushed, not merged.
 - 2026-11-05 Claude Code / Opus 5.5 (director): task pre-registered from the owner's two decisions; no result of this rule on the
   acceptance designs or seeds exists. Hand-over to the implementer follows the commit of this file.
 
 ## Next action
-Implementer: reproduce first (S1 fails on the current rule, FAIL stamp), then R1–R6, then S2–S5 numbers, then stamps.
+Director: run the full suite on the committed clean tree (the last code-changing commit is `c2fc589`; this file's later commits are
+bookkeeping), then order the independent review of `c2fc589` (selection rule, S2/S3/S5 emulation, the R5 text), then ask the owner
+whether to merge. S-1 can close only after the review.
