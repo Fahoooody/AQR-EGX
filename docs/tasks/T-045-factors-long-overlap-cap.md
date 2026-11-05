@@ -146,6 +146,7 @@ This file. Every other change needs a new stamp.
 
 | 2026-11-04 | Correction (RR7): stamp `580bcb` records verdict FAIL with 1 changed path, not INVALID as its Checks row says. It was a usage error (exit 4, no test ran), so it proves nothing either way. | Claude Code / Opus 5.5 | stamp `580bcb` |
 | 2026-11-04 | Correction (RR7): D7's uncapped 0.1160 in the E4 table is a 500-replication draw and was not reproduced: fresh 5000 replications give 8.64 % [7.89, 9.45] (direction stands). D3 0.0340 and D8 0.0400 likewise: fresh 5.03 % and 6.10 %. The E4 table stands as the pre-registered record. | Claude Code / Opus 5.5 | review stamp `857d88`, `REVIEW_1.md` |
+| 2026-11-04 17:16–19:07 local | **The full-suite run on 656ab94 is not evidence, pass or fail.** pytest printed 130 failed, 4411 passed, 4 skipped, 30 deselected, 6 xfailed, 35 errors, and verify.ps1 wrote no `stamp.json`, so the folder has no verdict. The session restarted during the run. All 165 bad tests launch a subprocess; failures start 783 s in and run to the end; 126 carry exit 3221225794 (0xC0000142), "No process is on the other end of the pipe" on the console buffer, or empty JSON output; the other 39 show the same empty output. All 165 passed at T-044's baseline; no factors test is among them; all 4534 baseline tests are present plus the 52 new ones. Likely cause: the run lost its console at the restart. This is a diagnosis from the log; the rerun tests it. | Claude Code / Opus 5.5 | `outputs\tasks\T-045\runs\20261104T151653042Z_713722_656ab946\run.log`, `outputs\tasks\T-045\full_656ab94_junit.xml` |
 
 ## Measured results (all from the stamps above; fresh seeds 970000 and up; no constant, bound, design, seed or replication count was changed)
 Implementation: `ewc_mean(ic, windows=1)`, `nu = min(floor(0.4 n^(2/3) + 1e-9), n // (2 windows))`, no floor at 1; `run` passes
@@ -245,6 +246,8 @@ Not yet run: the full suite (the director runs it after review).
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
 | `88907b5` | Claude Code / Opus 5.5 `egx-reviewer` (independent; implementer Sonnet 5.5). Text saved by the director: `outputs\tasks\T-045\review\REVIEW_1.md` | **ACCEPT_WITH_CHANGES; no code defect.** F1 M an untested row wins selection, undisclosed (76.9 % on one null design); F2 M a 200-replication power figure in the text; F3 M no warning that a long-horizon non-rejection is not evidence of no effect; F4 M nu = 1 rows shrink other rows' Holm power, undisclosed; F5 L "exact predictions"; F6 L grid and per-design figures read too strong; F7 L three surviving mutations; F8 L record mismatches; F9 L the note does not name the window. Rule, K, wiring, size claims and Holm validity confirmed. | Rulings RR1–RR8 below; fixes handed back to the implementer. |
+| `98dfb38` (changed lines `def7dd9..98dfb38`) | Claude Code / Opus 5.5 (T-045 director; implementer Sonnet 5.5) | **ACCEPT, with one director text correction (`656ab94`, RR9).** Code limited to `inference_note` and `strongest_inference_note`; figures match the stamps; M01, M07, M14 caught. | No further Opus cycle. |
+| `656ab94` (range `def7dd9..656ab94`; the last commit is the director's) | Claude Code / Sonnet 5.5 `egx-code-reviewer` (read-only) | **ACCEPT_WITH_CHANGES; all LOW.** 1 `strongest_inference_note` could become NaN under pandas 3; 2 `test_RR6` passes with no training-only row, `test_RR5c` does not check the prefix; 3 the task file still says 0.66 to 0.90 in two places. | RR9 below. |
 
 ## Director rulings after review (2026-11-04; appended; R1–R6 and E1–E8 above are not rewritten)
 - RR1 (F1). Selection stays out of scope. The text states that the selected row may have no test or nu = 1, because long
@@ -274,8 +277,14 @@ Not yet run: the full suite (the director runs it after review).
   It is not closed for fat tails (Student-t3, D2: 6.47 % [5.64, 7.40], interval excludes 5 %), for N = 6 (6.37 %), or for panels not
   measured (common factor, slowly varying true IC, name-level gaps).** The text states this, cites stamp 5d6597 and marks those two
   measurements as outside the pre-registration. Rule constants and bounds are unchanged; version stays `/5`.
+- RR9 (2026-11-05, line review of `656ab94`). Correction to RR4: "0.66 to 0.90" was the director's error, not a general range (K = 4, n = 64 gives
+  0.937). The claim is a floor of 0.66, against 0.26 uncapped at (44, 24); the wording in RR4 and in the Results note stands as history and
+  `factors.py` carries the floor. Finding 1: no change, pandas 2.3.3 is installed, no upgrade is in scope, and `test_RR1` would catch a NaN. Finding 2:
+  tests tightened and a training-only case added.
 
 ## Log (newest first)
+- 2026-11-05 Claude Code / Opus 5.5 (director): text correction 656ab94, line review recorded, RR9 appended, tests tightened; the full-suite
+  run on 656ab94 ended without a stamp (Observations), so the suite is rerun on the final tree.
 - 2026-11-04 Claude Code / Sonnet 5.5 (implementer): RR1-RR8 applied. wip tests 8898e76 (RR6 and RR1 failed first), code and text
   98dfb38 (the last code-changing commit); extended E7 probe 10 of 10 mutations fail; four factors files (142 tests: 141 passed,
   1 strict xfail) and the five caller files (94 passed) PASS on clean 98dfb38. Full suite not run. Not pushed or merged.
