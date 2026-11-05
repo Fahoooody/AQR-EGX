@@ -68,11 +68,17 @@ and the mean is reported beside it. A row with no training test is never selecte
 ``strongest_*`` figure is null and ``strongest_inference_note`` says so. The former rule (T-045 and earlier: largest
 ``|train_ic_mean|``, tested or not) favoured noisy long horizons: horizons 5, 20, 120, T = 400, pure noise, the selected row was
 untested 76.9 % [74.2, 79.4] (stamp 078812); the T-045 selection figures describe the former rule only. Measured for the new rule
-(bounds fixed beforehand, all met; N = 20, 500 replications each on a fast emulation equal to ``run``, stamp e4a87e; former rule on
-the same seeds): pure noise, T = 600, horizons 5, 20, 120: h = 120 selected 34.4 % [30.4, 38.7] (bound <= 45 %; former rule 81.0 %),
-h = 5 and h = 20 33.4 % and 32.2 %; planted effect, T = 400, drift sd 0.002 / 0.003: a row at h != 120 selected 100 % / 100 % against
-39.0 % / 70.2 %; the selected row's holdout test rejected a true zero mean IC 5.2 % [3.6, 7.5] (T = 750, horizons 5, 20; bound
-<= 7.92 %). Shares are not equal across rows: rows of one factor at nearby horizons are correlated. The summary key
+(bounds fixed beforehand, N = 20, 500 replications each on a fast emulation equal to ``run``, stamp 464dac; former rule on the same
+seeds): pure noise, T = 600, horizons 5, 20, 120: h = 120 selected 34.4 % [30.4, 38.7] (bound <= 45 %; former rule 81.0 %), h = 5 and
+h = 20 33.4 % and 32.2 %; the selected row's holdout test rejected a true zero mean IC 5.2 % [3.6, 7.5] (T = 750, horizons 5, 20;
+bound <= 7.92 %). The planted-effect criterion (T = 400) is met by construction and uninformative: h = 120 has no training test
+there, so it cannot be selected. **Outside the pre-registration** (post-hoc review, stamp c09508, 1,000 replications): where h = 120
+is testable, a row at h != 120 is selected 87.3 % against 50.4 % for the former rule (T = 600, drift sd 0.002) and 97.7 % against
+83.0 % (sd 0.003). **The cost:** the rule names the single largest-effect row less often (momentum h20 40.5 % against 81.3 %, T = 600,
+sd 0.003), and a real long-horizon effect is often not selected (18.0 % against 96.2 % at T = 750, nu = 1, a large effect, the
+reviewer's design); the former rule's figure means little, since it picks h = 120 81.7 % on pure noise. The selected row can have half
+the effect of another (its mean was smaller in 66.2 % of one design). A short "strongest" is not evidence that long horizons have
+nothing: read ``ic_summary``. Shares are not equal across rows: rows of one factor at nearby horizons are correlated. The summary key
 ``strongest_inference_note`` is null when the selected row has both a training and a holdout test, otherwise that row's note (only a
 holdout note can occur); ``inference_note`` names the window ("training: ...", "holdout: ..."). Rows with nu = 1 stay in the Holm
 family and cost the other rows power (P(any nu >= 2 row has Holm p < 0.05) 46.2 % against 53.2 % without them; the best row's Holm p
@@ -150,7 +156,11 @@ SPEC = EngineSpec(
         "row; with no tested row nothing is selected and ``strongest_inference_note`` says so. The former rule (largest "
         "|train_ic_mean|) selected an untested row in 76.9 % of pure-noise runs on horizons 5, 20, 120 at T = 400; the T-045 "
         "selection figures describe that rule. New rule, pure noise, T = 600: h = 120 selected 34.4 % (former rule 81.0 %); selected "
-        "row's holdout test 5.2 % at the 5 % level (T = 750); N = 20, 500 replications. nu = 1 rows stay in the Holm family and "
+        "row's holdout test 5.2 % at the 5 % level (T = 750); N = 20, 500 replications (stamp 464dac). The planted-effect "
+        "criterion at T = 400 is uninformative (h = 120 has no training test there). Outside the pre-registration (stamp c09508): "
+        "the rule names the single largest-effect row less often (momentum h20 40.5 % against 81.3 %, T = 600, sd 0.003) and a "
+        "real long-horizon effect is often not selected (18.0 % against 96.2 %, T = 750, nu = 1); the selected row can have "
+        "half the effect of another; read ``ic_summary``. nu = 1 rows stay in the Holm family and "
         "cost other rows power (46.2 % against 53.2 %). Calibration is established only for the designs measured. A window with a numerically zero EWC "
         "variance, too few points (floor(0.4 n^(2/3)) = 0) or n < 2 K reports no t and says so; no other minimum-sample "
         "cut-off is imposed.",
@@ -435,7 +445,8 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: Any) ->
                "strongest_ic_mean": None if best is None else _num(best["ic_mean"]),
                "strongest_ic_t": None if best is None else _num(best["ic_t"]),
                "strongest_ic_t_hac": None if best is None else _num(best["ic_t_hac"]),
-               "strongest_factor_selected_on": ("training window only: the tested row with the smallest training p, not the largest "
+               "strongest_factor_selected_on": ("nothing selected: no row has a training test" if best is None else
+                                                "training window only: the tested row with the smallest training p, not the largest "
                                                 "effect (holdout reported once, not used to choose)"),
                "strongest_train_ic_mean": None if best is None else _num(best["train_ic_mean"]),
                "strongest_train_ic_t_hac": None if best is None else _num(best["train_ic_t_hac"]),
@@ -462,9 +473,12 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: Any) ->
                                        "the pre-registration; T-044 long-overlap figures of 7-8 % predate the cap); nu = 1 "
                                        "has almost no power and a long-horizon non-rejection is not evidence of no effect; "
                                        "the selected row is the tested row with the smallest training p (not the largest effect; "
-                                       "none selected without a tested row, see strongest_inference_note); "
+                                       "none selected without a tested row, see strongest_inference_note; it can have half "
+                                       "the effect of another row and often misses a real long-horizon effect, stamp c09508, "
+                                       "outside the pre-registration: read ic_summary); "
                                        "the training window's n sets the Holm p"),
-               "holdout_note": ("the holdout is reported once, for the train-selected combination; re-running this engine "
+               "holdout_note": ("nothing was selected, so no holdout is reported for a chosen combination" if best is None else
+                                "the holdout is reported once, for the train-selected combination; re-running this engine "
                                 "on the same panel reuses it, so it is marked as used evidence"),
                "withheld_returns_in_panel": int(panel.withheld.to_numpy(dtype=bool).sum()),
                "note": "descriptive association; p-values refer to a zero mean IC, not to profitability"}
