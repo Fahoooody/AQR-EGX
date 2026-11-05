@@ -123,9 +123,9 @@ def test_the_fast_emulation_equals_run_for_every_row_on_three_seeds():
 
 # ------------------------------------------------------------------------------------------------ S1 conformance
 def _literal_table_run(monkeypatch, table, horizons=(5, 20)):
-    """Run ``run`` with ``ewc_mean`` replaced by a literal table: row i gets the (mean, p) of ``table[i]`` as its training
-    figures, in ``run``'s call order (full sample, training, holdout) per row. The engine's own selection then sees only
-    these numbers."""
+    """Run ``run`` with ``ewc_mean`` replaced by a literal table: row i gets the (mean, p, holdout note) of ``table[i]`` as its
+    training and holdout figures, in ``run``'s call order (full sample, training, holdout) per row. The holdout t differs
+    by row (1 + i), so a ranking that read it would show. The engine's own selection then sees only these numbers."""
     calls = iter(range(10 ** 6))
 
     def fake(ic, windows=1):
@@ -136,7 +136,7 @@ def _literal_table_run(monkeypatch, table, horizons=(5, 20)):
             return dict(n=40, mean=mean, t_hac=None if p is None else 2.0, p_hac=p, df=0 if p is None else 4,
                         note="training: no test" if p is None else None)
         if which == 2:
-            return dict(n=20, mean=0.01, t_hac=None if hold_note else 1.0, p_hac=None, df=0 if hold_note else 3, note=hold_note)
+            return dict(n=20, mean=0.01, t_hac=None if hold_note else 1.0 + i, p_hac=None, df=0 if hold_note else 3, note=hold_note)
         return dict(n=60, mean=0.02, t_hac=1.5, p_hac=0.2, df=5, note=None)
 
     monkeypatch.setattr(F, "ewc_mean", fake)
@@ -220,7 +220,7 @@ def test_S6_no_tested_row_on_the_real_engine_runs_without_error():
 
 
 def test_S6_a_holdout_only_note_reaches_strongest_inference_note(monkeypatch):
-    table = [(0.05, 0.30, None)] * 2 + [(0.02, 0.01, "holdout: 20 IC points for 4 overlapping windows")] + [(0.05, 0.30, None)] * 3
+    table = [(0.05, 0.30, None)] * 2 + [(0.02, 0.01, "20 IC points for 4 overlapping windows")] + [(0.05, 0.30, None)] * 3
     res = _literal_table_run(monkeypatch, table)
     assert res.summary["strongest_factor"] == "low_volatility h5"
     assert res.summary["strongest_inference_note"] == "holdout: 20 IC points for 4 overlapping windows"

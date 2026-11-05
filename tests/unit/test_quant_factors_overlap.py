@@ -199,16 +199,16 @@ def test_E6_a_row_with_n_below_2K_has_no_test_leaves_the_family_and_each_window_
     np.testing.assert_allclose(ic.loc[tested, "train_ic_p_holm"].to_numpy(float), holm, rtol=1e-12)
 
 
-def test_E6_a_selected_row_with_no_test_reports_null_p_without_error():
+def test_E6_with_no_tested_row_nothing_is_selected_and_every_strongest_figure_is_null():
     panel = _e6_panel()
     res = F.run(panel, _p(**E6_P, horizons=[120]), None, None)       # K = 24: every window of this panel has n < 2K
     ic = res.artifacts["ic_summary"]
-    sel = ic[ic["selected_on_training"]].iloc[0]
-    assert sel["train_hac_df"] == 0 and ic["train_ic_p_hac"].isna().all() and res.summary["family_size"] == 0
-    assert pd.notna(sel["train_ic_mean"]) and sel["inference_note"]
-    assert res.summary["strongest_train_ic_p_hac"] is None and res.summary["strongest_train_ic_p_holm"] is None
-    assert res.summary["strongest_train_ic_t_hac"] is None
-    assert res.summary["strongest_train_ic_mean"] == sel["train_ic_mean"]               # the selection rule is unchanged
+    assert ic["train_hac_df"].eq(0).all() and ic["train_ic_p_hac"].isna().all() and res.summary["family_size"] == 0
+    assert ic["train_ic_mean"].notna().all() and not ic["selected_on_training"].any()      # T-046 R2: a mean alone cannot select
+    s = res.summary
+    assert s["strongest_factor"] is None and s["strongest_train_ic_mean"] is None and s["strongest_ic_mean"] is None
+    assert s["strongest_train_ic_p_hac"] is None and s["strongest_train_ic_p_holm"] is None and s["strongest_train_ic_t_hac"] is None
+    assert "no row has a training test" in s["strongest_inference_note"]
 
 
 def test_E6_t044_designs_with_the_cap_not_binding_equal_the_t044_rule_and_the_double_loop():
@@ -234,8 +234,8 @@ def test_E6_t044_designs_with_the_cap_not_binding_equal_the_t044_rule_and_the_do
     assert seen == len(ic) * 3 > 0
 
 
-def test_E6_version_is_5():
-    assert F.VERSION == F.SPEC.version == "factor-evaluation/5"
+def test_E6_version_is_6():
+    assert F.VERSION == F.SPEC.version == "factor-evaluation/6"
 
 
 # ------------------------------------------------------------------------------------------------ E2 exact bias
@@ -475,16 +475,19 @@ def test_RR5a_the_cap_uses_the_finite_n_when_nan_points_exist():
     assert F.ewc_mean(pd.Series(x[~np.isnan(x)]), windows=6) == r
 
 
-def test_RR5b_selection_is_the_largest_abs_train_ic_mean_even_when_that_row_has_no_test():
+def test_RR5b_a_row_with_no_test_is_not_selected_even_when_it_has_the_largest_abs_train_ic_mean():
+    """T-046 (was: the selection was the largest |mean|, tested or not). Same panel and design as before."""
     panel, p = _planted(973_003), _p(**RR_P, horizons=[5, 60])
     res = F.run(panel, p, None, None)
     ic = res.artifacts["ic_summary"]
     own = [abs(float(_own_windows(panel, p, r["factor"], int(r["horizon"]))[1].dropna().mean())) for _, r in ic.iterrows()]
-    i = int(np.argmax(own))
+    big = int(np.argmax(own))                                                          # the former rule's row
+    assert ic.loc[big, "horizon"] == 60 and ic.loc[big, "train_hac_df"] == 0 and 0 < int(ic["train_ic_p_hac"].notna().sum()) < len(ic)
     sel = ic[ic["selected_on_training"]]
-    assert len(sel) == 1 and sel.index[0] == i and sel.iloc[0]["horizon"] == 60
-    assert sel.iloc[0]["train_hac_df"] == 0 and 0 < int(ic["train_ic_p_hac"].notna().sum()) < len(ic)   # others are tested
-    assert res.summary["strongest_train_ic_p_holm"] is None and res.summary["strongest_train_ic_mean"] == sel.iloc[0]["train_ic_mean"]
+    assert len(sel) == 1 and sel.index[0] != big and sel.iloc[0]["train_hac_df"] >= 1
+    tested = ic["train_ic_p_hac"].notna()
+    assert sel.index[0] == ic.loc[tested, "train_ic_p_hac"].idxmin()                    # table p-values are checked against the oracle in E6
+    assert res.summary["strongest_train_ic_p_holm"] == sel.iloc[0]["train_ic_p_holm"]
 
 
 def test_RR5c_a_holdout_note_is_not_lost_when_only_the_holdout_has_no_test():
@@ -536,8 +539,11 @@ def test_RR1_strongest_inference_note_is_null_with_two_tests_and_the_rows_note_o
     s = both.artifacts["ic_summary"].query("selected_on_training").iloc[0]
     assert s["train_hac_df"] >= 1 and s["holdout_hac_df"] >= 1
     assert "strongest_inference_note" in both.summary and both.summary["strongest_inference_note"] is None
-    none = F.run(_planted(973_003), _p(**RR_P, horizons=[5, 60]), None, None)
-    s = none.artifacts["ic_summary"].query("selected_on_training").iloc[0]
-    assert s["train_hac_df"] == 0
-    assert none.summary["strongest_inference_note"] == s["inference_note"]
-    assert none.summary["strongest_inference_note"].startswith("training: ")
+    # T-046: a selected row always has a training test, so only a holdout note can appear; the cases of a training note
+    # on a selected row no longer exist (a holdout-only note reaching the summary: test_quant_factors_selection.py, S6)
+    for seed in (973_001, 973_003):
+        r = F.run(_planted(seed), _p(**RR_P, horizons=[5, 60]), None, None)
+        s = r.artifacts["ic_summary"].query("selected_on_training").iloc[0]
+        assert s["train_hac_df"] >= 1
+        assert r.summary["strongest_inference_note"] == (s["inference_note"] if pd.notna(s["inference_note"]) else None)
+        assert r.summary["strongest_inference_note"] is None or r.summary["strongest_inference_note"].startswith("holdout: ")
