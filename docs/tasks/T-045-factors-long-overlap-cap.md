@@ -1,6 +1,6 @@
 # T-045 — Size-first cap on EWC cosine terms at long overlap (B-1a)
 
-Status: REVIEW (rulings RR1–RR9 applied; full suite to be rerun; the run on 656ab94 is not evidence, see Observations)
+Status: REVIEW (reviewed; full suite PASS at b5e92bd; integration waits for the owner; B-1a closed only within RR8's limits; S-1 open)
 Writer: Claude Code / Opus 5.5 (director) for this pre-registration; then Claude Code / Sonnet 5.5 (implementer, sole
 writer of this worktree) from the hand-over recorded in the Log
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-045   Branch: task/T-045   Base: e777919 (integration head, T-044 DONE)
