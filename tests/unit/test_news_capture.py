@@ -19,7 +19,7 @@ from egxlab import library as L
 from egxlab.config import load_settings
 from egxlab.db.store import IdempotencyConflict, Store
 from egxlab.newsdoc import capture as cap
-from egxlab.newsdoc.records import AttemptOutcome, FetchAttempt, PublicationClaim
+from egxlab.newsdoc.records import AttemptOutcome, FetchAttempt, PublicationClaim, put_clocked
 
 CAIRO = timezone(timedelta(hours=2))  # Africa/Cairo offset on the capture date used below
 T0 = datetime(2026, 11, 3, 9, 0, tzinfo=CAIRO)
@@ -729,6 +729,28 @@ def test_an_identical_retry_that_lands_at_a_later_instant_is_a_retry_not_a_confl
     assert retry.version.version == 1 and retry.version.version_id == made.version.version_id
     assert len(_attempts(s)) == 1 and _obs_count(s) == 1
     assert len(L.versions(s, "egx-bulletin-1")) == 1 and len(L.permissions(s, "egx-bulletin-1")) == 1
+
+
+def test_a_row_re_offered_with_only_a_later_write_instant_is_the_same_claim(home):
+    """``put_clocked`` is the layer under ``_resolved``: only the write instant may differ, anything else is a conflict.
+
+    A completed delivery normally never reaches this, because ``_resolved`` answers from the attempt row before
+    any write. The layer is what keeps the store's own idempotency rule from firing for a writer that re-runs
+    without that short-circuit — the same extraction over the same page an hour later is the same claim at a
+    later instant, and ``Store.put`` would read the newer ``persisted_at`` as a second, different claim about one
+    id and raise. The instant kept is the first one, because that is the instant from which the evidence has
+    genuinely been on the record, and a view before the retry has to be able to find it.
+    """
+    st, s = home
+    row = FetchAttempt(attempt_id="fa_layer_1", run_id="run-1", source_id="egx", origin=C.Origin.DEMO, url=URL,
+                       requested_at=T0, outcome=AttemptOutcome.CONTENT, content_sha="a" * 64, persisted_at=T0)
+    assert put_clocked(s, row, id_field="attempt_id").attempt_id == "fa_layer_1"
+    later = row.model_copy(update={"persisted_at": T0 + timedelta(days=2)})
+    kept = put_clocked(s, later, id_field="attempt_id")
+    assert kept.persisted_at == T0, "the retry does not move the instant the evidence landed"
+    with pytest.raises(IdempotencyConflict):
+        put_clocked(s, row.model_copy(update={"error": "a different claim about the same id"}),
+                    id_field="attempt_id")
 
 
 def test_a_retry_of_a_delayed_delivery_answers_with_the_version_it_made_not_the_one_its_clock_shows(home, clock):
