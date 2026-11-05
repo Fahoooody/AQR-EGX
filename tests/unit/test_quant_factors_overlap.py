@@ -519,7 +519,16 @@ def test_RR6_inference_note_names_the_window_and_keeps_both_notes():
         else:
             kinds.add("hold")
             assert note.startswith("holdout: ") and "training" not in note
-    assert kinds == {"both", "train", "hold"} or kinds >= {"both", "hold"}, kinds
+    assert kinds >= {"both", "hold"}, kinds
+
+
+def test_RR6_a_training_only_note_names_training_and_not_the_holdout():
+    p = _p(**RR_P, horizons=[40], train_fraction=0.3)                                # K = 8: training n < 16, holdout n >= 16
+    ic = F.run(_e6_panel(), p, None, None).artifacts["ic_summary"]
+    rows = ic[(ic["train_hac_df"] == 0) & (ic["holdout_hac_df"] >= 1)]
+    assert len(rows) >= 1
+    for note in rows["inference_note"]:
+        assert note.startswith("training: ") and "holdout" not in note and "8" in note
 
 
 def test_RR1_strongest_inference_note_is_null_with_two_tests_and_the_rows_note_otherwise():
