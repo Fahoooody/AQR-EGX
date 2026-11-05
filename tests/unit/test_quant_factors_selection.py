@@ -146,10 +146,10 @@ def _literal_table_run(monkeypatch, table, horizons=(5, 20)):
 
 
 # rows in run's order: h5 momentum, reversal, low_volatility; h20 momentum, reversal, low_volatility.  (mean, train p, holdout note)
-_HAND = [(0.05, 0.30, None),       # 0 tested
+_HAND = [(0.05, 0.044, None),      # 0 tested; 0.044 before 0.041: a p rounded to 2 dp would tie rows 0, 2, 3 and take this one (RR6)
          (0.90, None, None),       # 1 largest |mean| of all, no training test: must not be chosen
-         (0.02, 0.04, None),       # 2 smallest p (tied with 3, first in table order wins)
-         (0.03, 0.04, None),       # 3 tie
+         (0.02, 0.041, None),      # 2 smallest p (tied with 3, first in table order wins)
+         (0.03, 0.041, None),      # 3 tie
          (0.06, 0.50, None),       # 4
          (-0.95, None, None)]      # 5 untested, mean most negative
 
@@ -161,8 +161,8 @@ def test_S1_literal_table_picks_the_smallest_training_p_first_on_ties_and_never_
     assert list(ic["selected_on_training"]) == [False, False, True, False, False, False]
     s = res.summary
     assert s["strongest_factor"] == "low_volatility h5"
-    assert s["strongest_train_ic_p_hac"] == 0.04 and s["strongest_train_ic_mean"] == 0.02
-    assert s["strongest_train_ic_p_holm"] == pytest.approx(0.16)                # 4 tested, 4 x 0.04
+    assert s["strongest_train_ic_p_hac"] == 0.041 and s["strongest_train_ic_mean"] == 0.02
+    assert s["strongest_train_ic_p_holm"] == pytest.approx(0.164)               # 4 tested, 4 x 0.041
     assert s["family_size"] == 4
     assert "smallest training p" in s["strongest_factor_selected_on"] and "training window only" in s["strongest_factor_selected_on"]
 
@@ -181,6 +181,7 @@ def test_S1_the_tie_takes_the_first_row_in_table_order(monkeypatch):
     assert res.summary["strongest_factor"] == "reversal h5"
 
 
+@pytest.mark.timeout(1200)       # 40 engine runs with 12 rows at T = 400: 187 s alone, above the repo's 300 s under load (RR1)
 def test_S1_identity_selected_holm_below_005_iff_any_holm_below_005_on_noise_panels():
     """S4's identity: the selected row's Holm p is the family minimum, so 'selected Holm < 0.05' is 'any Holm < 0.05'."""
     seen = 0
@@ -208,6 +209,7 @@ def test_S6_no_tested_row_selects_nothing_and_says_so(monkeypatch):
             assert v is None, k
     assert "no row has a training test" in s["strongest_inference_note"]
     assert s["family_size"] == 0
+    _assert_nothing_selected_strings(s)
 
 
 def test_S6_no_tested_row_on_the_real_engine_runs_without_error():
@@ -217,6 +219,13 @@ def test_S6_no_tested_row_on_the_real_engine_runs_without_error():
     assert ic["train_ic_p_hac"].isna().all() and ic["train_ic_mean"].notna().any()
     assert not ic["selected_on_training"].any() and res.summary["strongest_factor"] is None
     assert "no row has a training test" in res.summary["strongest_inference_note"]
+    _assert_nothing_selected_strings(res.summary)
+
+
+def _assert_nothing_selected_strings(s):
+    """RR7: with no selection, the two strings that describe 'the selected row' say that nothing was selected."""
+    assert "nothing was selected" in s["holdout_note"] and "reported once" not in s["holdout_note"]
+    assert "nothing selected" in s["strongest_factor_selected_on"] and "smallest training p" not in s["strongest_factor_selected_on"]
 
 
 def test_S6_a_holdout_only_note_reaches_strongest_inference_note(monkeypatch):
