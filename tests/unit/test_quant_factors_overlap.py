@@ -493,7 +493,7 @@ def test_RR5c_a_holdout_note_is_not_lost_when_only_the_holdout_has_no_test():
     rows = ic[(ic["train_hac_df"] >= 1) & (ic["holdout_hac_df"] == 0)]
     assert len(rows) >= 1
     for note in rows["inference_note"]:
-        assert isinstance(note, str) and note
+        assert isinstance(note, str) and note.startswith("holdout: ") and "training" not in note
 
 
 def test_RR6_inference_note_names_the_window_and_keeps_both_notes():
