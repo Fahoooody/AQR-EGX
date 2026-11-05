@@ -1,6 +1,6 @@
 # T-045 — Size-first cap on EWC cosine terms at long overlap (B-1a)
 
-Status: REVIEW (reviewed; full suite PASS at b5e92bd; integration waits for the owner; B-1a closed only within RR8's limits; S-1 open)
+Status: DONE (integrated locally at b5bf39c on the owner's "Yes, merge it"; not pushed; B-1a closed only within RR8's limits; S-1 open for the owner)
 Writer: Claude Code / Opus 5.5 (director) for this pre-registration; then Claude Code / Sonnet 5.5 (implementer, sole
 writer of this worktree) from the hand-over recorded in the Log
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-045   Branch: task/T-045   Base: e777919 (integration head, T-044 DONE)
@@ -120,6 +120,8 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-05 13:19 | **PASS** — post-integration acceptance, callers | `b5bf39c` detached check worktree `T-045-check` | the callers command below | `outputs\tasks\T-045\runs\20261105T131916851Z_b035a8_b5bf39cf` |
+| 2026-11-05 12:35 | **PASS** — post-integration acceptance, four factors files (NW J9 xfail only) | `b5bf39c` detached check worktree `T-045-check` | the factors command below | `outputs\tasks\T-045\runs\20261105T123517840Z_54d816_b5bf39cf` |
 | 2026-11-05 11:13 | **PASS** — full suite, 4577 passed, 4 skipped, 30 deselected, 6 xfailed, 0 failed (4695 s); same 6 xfails and 4 skips as T-044; 4524 baseline passes + 53 new | `b5e92bd` clean; last code or test change `df26a14` | `python -m pytest tests -rfEsxX -p no:randomly --junitxml=...\full_b5e92bd_junit.xml` | `outputs\tasks\T-045\runs\20261105T111340065Z_92712d_b5e92bdc` |
 | 2026-11-05 11:13 | PASS (7 RR tests, including the tightened RR5c and the new training-only RR6) | `b5e92bd` clean | `python -m pytest tests/unit/test_quant_factors_overlap.py -k RR -p no:randomly -q` | `outputs\tasks\T-045\runs\20261105T111307323Z_3ec184_b5e92bdc` |
 | 2026-11-04 14:13 | PASS | HEAD 98dfb38 clean (last code-changing commit, review fixes RR1-RR8) | callers: the five files as above (94 tests, all passed) | `20261104T141317732Z_b5900b_98dfb38c` |
@@ -288,6 +290,8 @@ Not yet run: the full suite (the director runs it after review).
   tests tightened and a training-only case added.
 
 ## Log (newest first)
+- 2026-11-05 Claude Code / Opus 5.5 (director): merged at b5bf39c, tree equal to the task tip; both acceptance stamps PASS there (54d816, b035a8);
+  task DONE. Not pushed.
 - 2026-11-05 Claude Code / Opus 5.5 (director): owner said "Yes, merge it"; gates checked: main checkout clean, integration head e777919 is the
   merge base, the last code or test commit df26a14 is reviewed and stamped.
 - 2026-11-05 Claude Code / Opus 5.5 (director): full suite PASS at b5e92bd (stamp 92712d). All 165 tests that failed in the run on 656ab94
@@ -307,6 +311,5 @@ Not yet run: the full suite (the director runs it after review).
   acceptance designs or seeds exists. Hand-over to the implementer follows the commit of this file.
 
 ## Next action
-Merge task/T-045 into `claude/egx-quant-lab-build-xrej1s` (owner: "Yes, merge it"), rerun both acceptance stamps in a detached check worktree,
-then close this task and update the vault. The owner still decides S-1.
+None on this task. The owner decides S-1 (selection), any push, and whether worktrees `T-045` and `T-045-check` are removed.
 (Before the hand-over this line read: Implementer: reproduce first (E1 fails on the current `ewc_mean`, FAIL stamp), then R1–R6, then E3–E5 numbers, then stamps.)
