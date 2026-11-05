@@ -30,6 +30,7 @@ from egxlab.contracts import content_hash
 from egxlab.db.store import Store
 from egxlab.identity import master as M
 from egxlab.newsdoc import identity as I
+from egxlab.newsdoc import records
 from egxlab.newsdoc.numbers import detect_period
 from egxlab.newsdoc.records import DocumentEvent, EventType, EventStatus, LinkStatus
 
@@ -290,17 +291,18 @@ _SEMANTIC = ("event_type", "link_status", "security_id", "issuer_id", "event_sta
 def tag_document(store: Store, *, observation_id: str, text: str, on_date: date, available_at: datetime,
                  recorded_at: datetime, issuer_text: str | None = None, doc_key: str | None = None,
                  origin: C.Origin = C.Origin.FIXTURE, period: str | None = None,
-                 effective_at: datetime | None = None, notes: str | None = None,
-                 persisted_at: datetime | None = None) -> TagResult:
+                 effective_at: datetime | None = None, notes: str | None = None) -> TagResult:
     """Tag one captured document: link the issuer as of ``on_date``, then append the events the rules support.
 
     ``issuer_text`` is never inferred from the body when the caller does not supply it — a document that
     names no issuer is recorded as UNMATCHED rather than matched by a guess taken from a number or a
-    mention. ``available_at`` is when this tag became usable; ``recorded_at`` is when it was written.
-    ``persisted_at`` is the instant this system actually stored the row: a tag re-derived from an old page
-    today carries that page's ``available_at`` but today's write clock, and a point-in-time view may not
-    place it before the later of the two.
+    mention. ``available_at`` is when this tag became usable; ``recorded_at`` is when the run says it was
+    written. The write clock is a third instant and the caller does not supply it: :func:`records.write_clock`
+    is read once for the tag run, so a tag re-derived from an old page today carries that page's
+    ``available_at`` but today's write clock, and a point-in-time view may not place it before the later of
+    the two.
     """
+    persisted = records.write_clock()
     hits = scan(text)
     if not hits:
         return TagResult((), (), None, (), "no event rule fired on this text; nothing was tagged and no issuer "
@@ -343,7 +345,7 @@ def tag_document(store: Store, *, observation_id: str, text: str, on_date: date,
         event_id = _event_id(event_key_value=key, doc_key=doc_key, observation_id=observation_id, **fields)
         event = DocumentEvent(event_id=event_id, doc_key=doc_key, observation_id=observation_id,
                               event_key=key, rule_version=RULE_VERSION, excerpt=hit.excerpt,
-                              available_at=available_at, recorded_at=recorded_at, persisted_at=persisted_at,
+                              available_at=available_at, recorded_at=recorded_at, persisted_at=persisted,
                               supersedes=prior.event_id if prior else None,
                               notes="; ".join(x for x in (notes, f"rule: {hit.rule_id} on {hit.keyword!r}",
                                                            f"status: {hit.status_basis}",
@@ -351,8 +353,7 @@ def tag_document(store: Store, *, observation_id: str, text: str, on_date: date,
                                                            (f"quarantine: {link.quarantine_id}" if link.quarantine_id else None),
                                                            changed) if x),
                               **fields)
-        store.put(event, id_field="event_id", as_of=available_at.date())
-        events.append(event)
+        events.append(records.put_clocked(store, event, id_field="event_id", as_of=available_at.date()))
     return TagResult(tuple(events), hits, link, tuple(deduped),
                      f"{len(hits)} rule(s) fired; issuer '{issuer_text or ''}' -> {link.status.value}"
                      + (f" ({link.security_id})" if link.security_id else "")

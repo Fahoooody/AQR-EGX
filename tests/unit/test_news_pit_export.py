@@ -37,6 +37,7 @@ START = date(2020, 1, 1)
 T1 = datetime(2026, 11, 3, 9, 0, tzinfo=CAIRO)
 T2 = T1 + timedelta(hours=4)
 T3 = T1 + timedelta(days=2)
+T4 = T3 + timedelta(days=1)
 ON_DATE = date(2026, 11, 3)
 
 STATEMENT = """Consolidated Financial Statements
@@ -151,6 +152,8 @@ def test_the_source_view_says_unknown_when_nothing_was_judged(store):
     row = X.source_rows(store, T2, source_ids=["never.tried"])[0]
     assert row["state"] == "UNKNOWN"
     assert "UNKNOWN" in row["reason"] and "not as healthy" in row["reason"]
+    assert "usable" in row["reason"] and "instant this system wrote it" in row["reason"], \
+        "the sentence names the clock that bound the attempt, not merely that nothing was found"
 
 
 # ------------------------------------------------------------------ the direction of time
@@ -264,25 +267,28 @@ def test_a_tag_recorded_after_the_cutoff_is_invisible_to_an_earlier_view(home):
 
 
 # ------------------------------------------------------- the trusted write clock (blocker 5, Claude 9f154c9)
-def deliver(home, body, *, key="cib-2025-fy", at=T1, persisted_at=None, uses=("search",), granted_by="Owner",
+def deliver(home, body, *, key="cib-2025-fy", at=T1, uses=("search",), granted_by="Owner",
             source_id="fixture:egx-beta", url="https://example.invalid/bulletin/1", **kw):
-    """One delivery through the real capture path, with the caller's clocks and, when given, the write clock.
+    """One delivery through the real capture path, on the clocks the delivery declares.
 
-    ``persisted_at`` is the trusted instant: what a worker would take from ``utcnow()`` when the row actually
-    landed. ``recorded_at`` and ``available_at`` are the clocks the *delivery* declares, and a late-arriving
-    retry declares an old one — which is exactly the leak the review reproduced.
+    The write clock is not this helper's to state — production reads it inside ``capture`` and so does the test,
+    through the pinned ``clock`` fixture. A test that wants a late arrival moves that clock forward before
+    calling, which is the only way to ask "what if this row had not been written yet?" without the suite
+    depending on today's date.
     """
     st, s, _ = home
     return CP.capture(s, st, source_id=source_id, url=url, body=body, requested_at=at, responded_at=at,
                       status=200, run_id="run-1", granted_by=granted_by, retention_basis="synthetic test material",
                       source_identity="Test Issuer IR", doc_key=key, headers={"content-type": "text/plain"},
-                      promote_uses=uses, persisted_at=persisted_at, **kw)
+                      promote_uses=uses, **kw)
 
 
-def test_a_late_retry_of_an_old_delivery_is_absent_from_the_instant_it_claims(home):
+def test_a_late_retry_of_an_old_delivery_is_absent_from_the_instant_it_claims(home, clock):
     """A document is usable here from the later of its delivery clock and the moment this system actually wrote it."""
     st, s, _ = home
-    res = deliver(home, STATEMENT.encode(), at=T1, persisted_at=T3)
+    clock.at(T3)
+    res = deliver(home, STATEMENT.encode(), at=T1)
+    assert res.attempt.persisted_at == T3, "the writer stamped the instant the row landed, not the one the page claims"
     assert res.version.available_at == res.version.recorded_at == T3, "the write clock bounds the library row"
     assert X.snapshot(s, T2)["documents"] == [], "the retry had not happened yet at T2, whatever its page says"
     late = X.snapshot(s, T3)["documents"]
@@ -290,13 +296,14 @@ def test_a_late_retry_of_an_old_delivery_is_absent_from_the_instant_it_claims(ho
     assert "No document version was available at this instant" in R.render(s, st, T2)["markdown"]
 
 
-def test_a_review_written_late_with_an_earlier_declared_date_reaches_no_earlier_view(home):
+def test_a_review_written_late_with_an_earlier_declared_date_reaches_no_earlier_view(home, clock):
     """The engine-facing feed is the same guarantee: a confirmation this system had not yet made is not a fact."""
     st, s, _ = home
     observe(s, "obs-1")
     cand = of_metric(F.propose(s, observation_id="obs-1", text=STATEMENT, available_at=T1, recorded_at=T1,
                                doc_key=None), "net_profit_or_loss")
-    F.confirm_by_owner(s, fact_id=cand.fact_id, by="owner", at=T1, persisted_at=T3)
+    clock.at(T3)
+    F.confirm_by_owner(s, fact_id=cand.fact_id, by="owner", at=T1)
     early = X.snapshot(s, T2)
     assert early["facts"] == [] and early["excluded"] == {"candidate": 2}, early["excluded"]
     assert X.publish(s, at=T2).created == (), "a publish pass at T2 cannot see a T3 write"
@@ -308,51 +315,94 @@ def test_a_review_written_late_with_an_earlier_declared_date_reaches_no_earlier_
     assert X.claims_at(s, T2) == [], "the claim written later still keeps its write clock, not its declared one"
 
 
-def test_a_candidate_written_late_is_absent_from_an_earlier_instant_even_with_the_page_already_there(home):
+def test_a_candidate_written_late_is_absent_from_an_earlier_instant_even_with_the_page_already_there(home, clock):
     """Both halves of the review's case: the extraction *and* the document it cites arrived late."""
     st, s, _ = home
     observe(s, "obs-1")
     add_doc(home, "early.txt", STATEMENT, now=T1, key="early-doc")
-    F.propose(s, observation_id="obs-1", text=STATEMENT, available_at=T1, recorded_at=T1, doc_key="early-doc",
-              persisted_at=T3)
+    clock.at(T3)
+    F.propose(s, observation_id="obs-1", text=STATEMENT, available_at=T1, recorded_at=T1, doc_key="early-doc")
     assert X.snapshot(s, T2)["facts"] == [] and X.snapshot(s, T2)["counts"]["excluded"] == 0
     assert X.snapshot(s, T2)["excluded"] == {}, "not even the open count may reach back"
     assert X.snapshot(s, T3)["counts"]["excluded"] == 2
 
 
-def test_a_tag_written_late_with_an_earlier_available_at_is_absent_from_an_earlier_view(home):
+def test_a_tag_written_late_with_an_earlier_available_at_is_absent_from_an_earlier_view(home, clock):
     st, s, _ = home
     observe(s, "obs-1")
+    clock.at(T3)
     E.tag_document(s, observation_id="obs-1", text=STATEMENT, on_date=ON_DATE, available_at=T1, recorded_at=T1,
-                   issuer_text="Fictional Bank", origin=C.Origin.FIXTURE, persisted_at=T3)
+                   issuer_text="Fictional Bank", origin=C.Origin.FIXTURE)
     assert X.snapshot(s, T2)["events"] == [] and X.snapshot(s, T2)["counts"]["events"] == 0
     assert X.snapshot(s, T3)["events"], "the same tag is readable at its own write instant"
 
 
-def test_a_grant_written_late_does_not_move_an_earlier_view_or_the_feed_under_it(home):
-    """The gate is read as it stood at the instant, so a permission row written later cannot widen or narrow history."""
+def test_a_grant_written_late_does_not_open_an_earlier_view(home, clock):
+    """Historical evidence inclusion, tested on its own: a permission row arriving later widens nothing.
+
+    The delivery at T3 restates the page and carries a *wider* grant; the instant under the reader's question is
+    T2, where the grant in force covered ``search`` alone. Both the served and the audit reading refuse the wider
+    use, so the axis a caller chooses can only take rows away, never hand them back.
+    """
+    st, s, _ = home
+    deliver(home, STATEMENT.encode(), at=T1, uses=("search",))
+    observe(s, "obs-1")
+    cand = of_metric(propose(s, obs="obs-1", at=T1, doc="cib-2025-fy"), "net_profit_or_loss")
+    confirm(s, cand, at=T1)
+    assert len(X.publish(s, at=T1, use="search").created) == 1, "a row exists for the gate to refuse or keep"
+    clock.at(T3)
+    deliver(home, STATEMENT.replace("1,250.5", "1,254.0").encode(), at=T2, revision_reason="restated",
+            uses=("search", "assistant_context"))
+    for enforce in (True, False):
+        body = X.snapshot(s, T2, use="assistant_context", enforce_current=enforce)
+        assert body["documents"] == [] and body["facts"] == []
+        assert withheld(body) == {"cib-2025-fy": "USE_NOT_GRANTED"}, f"enforce_current={enforce}"
+        assert X.claims_at(s, T2, use="assistant_context", enforce_current=enforce) == []
+    for enforce in (True, False):
+        assert len(X.snapshot(s, T2, use="search", enforce_current=enforce)["facts"]) == 1, \
+            "the use the instant did grant keeps its row on both readings"
+        assert len(X.claims_at(s, T2, use="search", enforce_current=enforce)) == 1
+
+
+def test_a_narrowing_written_late_holds_an_older_view_back_when_it_is_served_now(home, clock):
+    """Current access, tested apart from inclusion: a grant taken back since applies to a historical view today.
+
+    The same instant, the same rows, two callers. The one being served now gets the document withheld and the
+    reason names the standing record; the one reproducing an issued artifact gets the bytes it had, with the
+    section that says it is an audit reading. Nothing in the store changes between them.
+    """
     st, s, _ = home
     deliver(home, STATEMENT.encode(), at=T1, uses=("search", "assistant_context"))
     observe(s, "obs-1")
     cand = of_metric(propose(s, obs="obs-1", at=T1, doc="cib-2025-fy"), "net_profit_or_loss")
     confirm(s, cand, at=T1)
+    assert len(X.publish(s, at=T1, use="assistant_context").created) == 1
+    clock.at(T3)
     deliver(home, STATEMENT.replace("1,250.5", "1,254.0").encode(), at=T2, revision_reason="restated",
-            uses=("search",), persisted_at=T3)
-    assert len(X.publish(s, at=T2, use="search").created) == 1, "the feed under the older instant has a row to hide"
-    for use in ("search", "assistant_context"):
-        body = X.snapshot(s, T2, use=use)
-        assert [d["doc_key"] for d in body["documents"]] == ["cib-2025-fy"], use
-        assert len(body["facts"]) == 1, f"{use}: {body['access']}"
-        assert len(X.claims_at(s, T2, use=use)) == 1, use
-    later = X.snapshot(s, T3, use="assistant_context")
-    assert later["facts"] == [] and later["access"]["withheld"]["facts"] == 1, "the narrowing does reach T3"
-    assert X.claims_at(s, T3, use="assistant_context") == []
+            uses=("search",))
+
+    body = X.snapshot(s, T2, use="assistant_context")
+    assert body["documents"] == [] and body["facts"] == [] and body["access"]["withheld"] == {
+        "documents": 1, "facts": 1, "events": 0}, body["access"]
+    assert withheld(body) == {"cib-2025-fy": "NOW_USE_NOT_GRANTED"}
+    assert "narrowing" in body["access"]["documents"][0]["detail"]
+    assert body["access"]["axis"] == "served" and body["access"]["by_standing_record"] == 1
+    assert any("restriction the record carries" in n for n in body["notes"])
+    assert X.claims_at(s, T2, use="assistant_context") == []
+    assert X.engine_payload(s, T2, use="assistant_context")["rows"] == []
+
+    issued = X.snapshot(s, T2, use="assistant_context", enforce_current=False)
+    assert [d["doc_key"] for d in issued["documents"]] == ["cib-2025-fy"] and len(issued["facts"]) == 1
+    assert issued["access"]["axis"] == "audit reproduction" and issued["access"]["by_standing_record"] == 0
+    assert len(X.claims_at(s, T2, use="assistant_context", enforce_current=False)) == 1
+    assert len(claims(s)) == 1, "the narrowing deleted and edited nothing: it changed who is shown the row"
 
 
-def test_a_source_health_view_ignores_an_attempt_this_system_had_not_recorded_yet(home):
+def test_a_source_health_view_ignores_an_attempt_this_system_had_not_recorded_yet(home, clock):
     """The window a health judgement covers is a claim about the source; the write clock is a fact about us."""
     st, s, _ = home
-    deliver(home, STATEMENT.encode(), at=T1, persisted_at=T3)
+    clock.at(T3)
+    deliver(home, STATEMENT.encode(), at=T1)
     early = H.derive(s, source_id="fixture:egx-beta", as_of=T2, record=False, origin=C.Origin.DEMO)
     assert early.state is SourceState.UNKNOWN and early.attempts == 0, early.reason
     assert X.snapshot(s, T2)["sources"] == [], "an attempt not yet written is not even a source to report"
@@ -361,24 +411,59 @@ def test_a_source_health_view_ignores_an_attempt_this_system_had_not_recorded_ye
     assert [r["source_id"] for r in X.snapshot(s, T3)["sources"]] == ["fixture:egx-beta"]
 
 
-def test_a_row_with_no_write_clock_is_counted_as_unbounded_rather_than_assumed_safe(home):
+def test_a_row_written_before_the_write_clock_exists_is_counted_as_unbounded_rather_than_assumed_safe(home, clock):
     """The guarantee binds a row that carries the clock; a row that does not is bounded only by what it declares.
 
-    Silence here would be the leak wearing a different coat: a report that said "nothing later than this instant
-    appears" over rows written with no write clock would be claiming a property the record cannot support.
+    Every writer stamps now, so the only rows without a clock are ones a store already held from before it —
+    and silence about them would be the leak wearing a different coat: a report claiming "nothing later than
+    this instant appears" over a row whose write instant is unknown would be claiming a property the record
+    cannot support. The row is kept, counted, and named.
     """
     st, s, _ = home
     observe(s, "obs-1")
     add_doc(home, "no-clock.txt", STATEMENT, now=T1, key="no-clock")
-    propose(s, obs="obs-1", at=T1, doc="no-clock")
+    clock.unstamped()
+    legacy = propose(s, obs="obs-1", at=T1, doc="no-clock").candidates[0]
+    clock.epoch()
     body = X.snapshot(s, T2)
     assert body["persistence"]["unbounded"] > 0 and body["persistence"]["bounded"] == 0, body["persistence"]
     assert any("no write clock" in note for note in body["notes"]), body["notes"]
 
-    deliver(home, STATEMENT.encode(), key="clocked", at=T1, persisted_at=T3)
+    clock.at(T3)
+    deliver(home, STATEMENT.encode(), key="clocked", at=T1)
     assert X.snapshot(s, T2)["counts"]["documents"] == 1, "the clocked document is still absent at T2"
     bounded = X.snapshot(s, T3)
     assert bounded["persistence"]["bounded"] >= 1, bounded["persistence"]
+    assert legacy.persisted_at is None, "a row the store held before the clock exists stays without one"
+    assert X.snapshot(s, T2)["excluded"] == {"candidate": 2}, ("an unbounded row is still bounded by what it "
+                                                               "declared, so it reaches the earlier view — which "
+                                                               "is why the note counts it rather than vouching for it")
+
+
+def test_the_library_rows_behind_a_view_are_counted_as_declared_only(home, clock):
+    """The write clock bounds the rows this package writes, and the report says where its reach stops.
+
+    ``persistence`` counts three populations, because one number would be a claim the record cannot support: the
+    newsdoc rows bounded by a clock this system stamped, the rows it has with no clock at all, and the library
+    rows the document list and the access gate are built from — which have no clock field to carry. A filing made
+    through the library's own path declares its ``recorded_at``; capture sets it from the trusted clock. Both are
+    true statements, but only the second is one the view can vouch for.
+    """
+    st, s, _ = home
+    add_doc(home, "d.txt", STATEMENT, now=T1)
+    observe(s, "obs-1")
+    clock.at(T3)
+    propose(s, obs="obs-1", at=T1, doc="d.txt")
+    deliver(home, STATEMENT.replace("1,250.5", "1,254.0").encode(), key="other-doc", at=T3)
+    body = X.snapshot(s, T3)
+    assert body["persistence"]["bounded"] == 3, \
+        f"two extractions and the delivery attempt, all stamped by the writer: {body['persistence']}"
+    assert body["persistence"]["unbounded"] == 0, body["persistence"]
+    assert body["persistence"]["declared_only"] >= 4, \
+        "two version rows and two permission rows, none of which carries a write clock"
+    assert any("no write-clock field" in n for n in body["notes"]), body["notes"]
+    row = [r for r in body["vocabulary"] if "access" in r["field"]][0]
+    assert "standing" in row["field"] and "evidence" in row["field"], row
 
 
 def test_the_write_clock_is_part_of_the_vocabulary_the_report_answers(home):
@@ -523,10 +608,20 @@ def test_a_document_whose_only_version_arrived_after_the_instant_is_refused_for_
 
 
 def test_an_owner_withdrawal_hides_the_document_from_every_view_rendered_after_it(home):
+    """A withdrawal binds the view served today at *every* cutoff, and the instant it describes for audit.
+
+    The withdrawn text has more than one door out: the title in the document list, the number in the fact table,
+    the sentence in the event excerpt. The gate closes the document, so all three go with it, and the counts say
+    how many rows left through that door rather than leaving the reader to guess at an empty table.
+    """
     st, s, _ = home
     add_doc(home, "w.txt", STATEMENT)
     observe(s, "obs-1")
     confirm(s, of_metric(propose(s, doc="cib-2025-fy"), "net_profit_or_loss"), at=T1)
+    E.tag_document(s, observation_id="obs-1", text=STATEMENT, on_date=ON_DATE, available_at=T1, recorded_at=T1,
+                   issuer_text="Fictional Bank", origin=C.Origin.FIXTURE, doc_key="cib-2025-fy")
+    issued = X.snapshot(s, T2)
+    assert issued["documents"] and issued["facts"] and issued["events"], "granted, so all three sections are full"
     L.set_permission(s, "cib-2025-fy", uses=[], granted_by="Owner",
                      basis="owner withdrew the grant on request", now=T3)
     body = X.snapshot(s, T3)
@@ -534,34 +629,121 @@ def test_an_owner_withdrawal_hides_the_document_from_every_view_rendered_after_i
     assert withheld(body) == {"cib-2025-fy": "WITHDRAWN"}
     assert "no use at all" in body["access"]["documents"][0]["detail"]
 
+    served = X.snapshot(s, T2)
+    assert served["documents"] == [] and served["facts"] == [] and served["events"] == []
+    assert withheld(served) == {"cib-2025-fy": "NOW_WITHDRAWN"}
+    assert served["access"]["withheld"] == {"documents": 1, "facts": 1, "events": 1}, served["access"]
+    md = R.render(s, st, T2)["markdown"]
+    for leak in ("Consolidated Financial Statements", "1,250.5", "3,400"):
+        assert leak not in md, f"{leak!r} reached a report served after the withdrawal"
+    audit = X.snapshot(s, T2, enforce_current=False)
+    assert (audit["documents"], audit["facts"], audit["events"]) == (issued["documents"], issued["facts"],
+                                                                     issued["events"]), \
+        "the rows an earlier serving issued are still reproducible, unchanged, for audit"
+    assert audit["counts"] == issued["counts"] and audit["access"]["axis"] == "audit reproduction"
+    assert audit["digest"] != issued["digest"], "the body names the axis that produced it, so an audit reading " \
+                                                "cannot be passed off as a served one"
 
-def test_a_later_grant_or_withdrawal_cannot_rewrite_an_earlier_snapshot_or_report(home):
-    """Direction of time applies to permission records too: they arrive, and an arrival is after the cutoff or not.
 
-    This is what makes the previous two tests honest rather than a leak: a grant given at T3 does not open the T2
-    view (so a new revision can never retroactively broaden access), and a withdrawal at T3 does not reach back and
-    edit a view the system already issued. Both halves keep the digest and the rendered bytes.
+def test_a_mark_added_after_the_instant_holds_an_older_view_back_when_it_is_served_now(home):
+    """A restrictive mark is a standing restriction, not a footnote to the version it landed on.
+
+    The page in force at T2 was normal; the restatement that arrived at T3 is marked ``restricted``. A view served
+    today at T2 must not hand on the marked material's title, its numbers or the sentence a tag fired on, while
+    the audit reading of the same instant still shows what was issued then. At T3 the refusal comes from the
+    instant's own reading, so the reason code differs and says which axis spoke.
+    """
+    st, s, _ = home
+    add_doc(home, "m1.txt", STATEMENT, key="cib-2025-fy")
+    observe(s, "obs-1")
+    res = propose(s, obs="obs-1", at=T1, doc="cib-2025-fy")
+    for metric in ("revenue", "net_profit_or_loss"):
+        confirm(s, of_metric(res, metric), at=T1)
+    E.tag_document(s, observation_id="obs-1", text=STATEMENT, on_date=ON_DATE, available_at=T1, recorded_at=T1,
+                   issuer_text="Fictional Bank", origin=C.Origin.FIXTURE, doc_key="cib-2025-fy")
+    issued = X.snapshot(s, T2)
+    assert len(issued["documents"]) == 1 and len(issued["facts"]) == 2 and len(issued["events"]) == 1
+
+    add_doc(home, "m2.txt", STATEMENT.replace("1,250.5", "1,254.0"), key="cib-2025-fy", now=T3,
+            sensitivity="restricted", reason="owner marked the restatement restricted")
+    served = X.snapshot(s, T2)
+    assert served["documents"] == [] and served["facts"] == [] and served["events"] == []
+    assert withheld(served) == {"cib-2025-fy": "NOW_RESTRICTED"}
+    assert served["access"]["withheld"] == {"documents": 1, "facts": 2, "events": 1}, served["access"]
+    md = R.render(s, st, T2)["markdown"]
+    for leak in ("Consolidated Financial Statements", "1,250.5", "3,400"):
+        assert leak not in md, f"{leak!r} reached a report served after the mark"
+    assert "RESTRICTED" in md, "and the report says what it held back instead of going quiet"
+
+    at_the_mark = X.snapshot(s, T3)
+    assert withheld(at_the_mark) == {"cib-2025-fy": "RESTRICTED"}, "at T3 the instant itself refuses: no NOW_* needed"
+    assert X.snapshot(s, T2, enforce_current=False)["facts"], "the audit reading of T2 keeps the rows it issued"
+
+
+def test_an_issued_report_stays_on_disk_unchanged_while_a_later_serving_is_written_beside_it(home):
+    """Preserving an artifact and enforcing today's restriction on it are two jobs, and the file names keep both.
+
+    A report is saved under its own digest, so a view that changed because of an access change cannot overwrite
+    the file already issued — it lands as a second file. The first file's bytes are the audit record; the second
+    is what this system will hand a reader now.
+    """
+    st, s, _ = home
+    add_doc(home, "f.txt", STATEMENT)
+    observe(s, "obs-1")
+    confirm(s, of_metric(propose(s, doc="cib-2025-fy"), "net_profit_or_loss"), at=T1)
+    first_path = R.save(s, st, T2)
+    first_text = first_path.read_text(encoding="utf-8")
+    L.set_permission(s, "cib-2025-fy", uses=[], granted_by="Owner", basis="withdrawn", now=T3)
+
+    second_path = R.save(s, st, T2)
+    assert second_path != first_path, "the withheld view is a different artifact, not an edit of the old one"
+    assert first_path.read_text(encoding="utf-8") == first_text, "the issued bytes are untouched"
+    assert "Consolidated Financial Statements" in first_text and "1,250.5" in first_text
+    second_text = second_path.read_text(encoding="utf-8")
+    assert "Consolidated Financial Statements" not in second_text and "1,250.5" not in second_text
+    assert "NOW_WITHDRAWN" in second_text and "served" in second_text
+    audit_text = R.render(s, st, T2, enforce_current=False)["markdown"]
+    assert "audit reproduction" in audit_text, "the reproduction says what it is, so it cannot be mistaken for a " \
+                                               "report to hand on"
+
+
+def test_a_later_grant_cannot_rewrite_an_earlier_snapshot_or_report(home):
+    """Direction of time applies to permission records too, on both axes, when the instant already refused.
+
+    A grant given at T3 for a use the T2 instant did not have does not open that view on either reading, so a new
+    revision can never retroactively broaden access and the issued bytes and digest stay reproducible. The
+    document is withheld for the *instant's* reason, not a standing one: an access change can only ever take rows
+    away from a served view, never move the reason a historical reading already had.
     """
     st, s, _ = home
     add_doc(home, "g.txt", STATEMENT)
     observe(s, "obs-1")
     confirm(s, of_metric(propose(s, doc="cib-2025-fy"), "net_profit_or_loss"), at=T1)
-    first = X.snapshot(s, T2, use="assistant_context")
-    assert first["documents"] == [] and withheld(first) == {"cib-2025-fy": "USE_NOT_GRANTED"}
+    first = {enforce: X.snapshot(s, T2, use="assistant_context", enforce_current=enforce)
+             for enforce in (True, False)}
+    assert first[True]["documents"] == [] and withheld(first[True]) == {"cib-2025-fy": "USE_NOT_GRANTED"}
+    assert first[False]["access"]["axis"] == "audit reproduction", (
+        "the audit body names itself; the rows under it are the same because nothing was withheld by the record "
+        "as it stands")
     before_report = R.render(s, st, T2, use="assistant_context")["markdown_sha256"]
 
     L.set_permission(s, "cib-2025-fy", uses=["search", "assistant_context"], granted_by="Owner",
                      basis="owner widened the grant", now=T3)
-    again = X.snapshot(s, T2, use="assistant_context")
-    assert again == first and again["digest"] == first["digest"], "a T3 grant must not open a T2 view"
+    for enforce in (True, False):
+        again = X.snapshot(s, T2, use="assistant_context", enforce_current=enforce)
+        assert again == first[enforce] and again["digest"] == first[enforce]["digest"], \
+            "a T3 grant must not open a T2 view, on either reading"
+        assert X.claims_at(s, T2, use="assistant_context", enforce_current=enforce) == []
     assert R.render(s, st, T2, use="assistant_context")["markdown_sha256"] == before_report
-    widened = X.snapshot(s, T3, use="assistant_context")
-    assert len(widened["documents"]) == 1 and widened["access"]["withheld"] == {"documents": 0, "facts": 0,
-                                                                               "events": 0}
+    assert len(X.snapshot(s, T3, use="assistant_context")["documents"]) == 1, "the widening reaches its own instant"
 
-    L.set_permission(s, "cib-2025-fy", uses=[], granted_by="Owner", basis="withdrawn again", now=T3 + timedelta(days=1))
-    assert X.snapshot(s, T2, use="assistant_context") == again, \
-        "and a later withdrawal leaves the earlier instant it was never part of"
+    L.set_permission(s, "cib-2025-fy", uses=[], granted_by="Owner", basis="withdrawn again", now=T4)
+    for enforce in (True, False):
+        served = X.snapshot(s, T2, use="assistant_context", enforce_current=enforce)
+        assert withheld(served) == {"cib-2025-fy": "USE_NOT_GRANTED"}, \
+            "the instant's own refusal still speaks first: a withdrawal after it cannot re-reason a refused view"
+        assert served == first[enforce], "and the bytes each reading issued are unchanged, because nothing was " \
+                                         "being handed on under either axis"
 
 
 # ------------------------------------------------------------------ the gate on the engine-facing feed
@@ -578,7 +760,12 @@ def test_publish_refuses_a_fact_whose_document_the_use_does_not_allow(home):
 
 
 def test_an_owner_withdrawal_hides_the_feed_from_later_readers_without_editing_the_record(home):
-    """Append-only means the claim stays; what changes is which readers may use it, and that is the gate's job."""
+    """Append-only means the claim stays; what changes is who may be handed it, and that is the gate's job.
+
+    A run asking for the feed *now*, at an older cutoff, is refused: the withdrawal is on the record and the
+    numbers came off a page the owner took back. The same question asked as an audit reproduction still returns
+    the row, and the claim itself is untouched in both readings.
+    """
     st, s, _ = home
     add_doc(home, "h.txt", STATEMENT)
     observe(s, "obs-1")
@@ -587,11 +774,15 @@ def test_an_owner_withdrawal_hides_the_feed_from_later_readers_without_editing_t
     L.set_permission(s, "cib-2025-fy", uses=[], granted_by="Owner", basis="withdrawn after publication", now=T3)
 
     assert len(claims(s)) == 1, "nothing is deleted and no claim is edited"
-    before_withdrawal = X.engine_payload(s, T2)
-    assert len(X.claims_at(s, T2)) == 1, "the reader at T2 still reads what the system told them then"
-    assert X.claims_at(s, T3) == [], "the same reader at T3 may not act on material the owner withdrew"
-    assert X.engine_payload(s, T3)["rows"] == []
-    assert X.engine_payload(s, T2) == before_withdrawal, "the withdrawal changes T3's feed, not T2's"
+    served = X.engine_payload(s, T2)
+    assert served["rows"] == [] and served["withheld_claims"] == 1 and served["access_axis"] == \
+        "served (instant + standing record)", "a gated feed must not read like a small one"
+    assert X.claims_at(s, T2) == [], "a run served today does not act on material the owner withdrew"
+    audit = X.engine_payload(s, T2, enforce_current=False)
+    assert audit["access_axis"] == "audit reproduction (instant only)"
+    assert len(audit["rows"]) == 1 and audit["withheld_claims"] == 0, "the row an earlier serving handed is audited"
+    assert len(X.claims_at(s, T2, enforce_current=False)) == 1
+    assert X.engine_payload(s, T3)["rows"] == [] and X.claims_at(s, T3) == []
     after = X.publish(s, at=T3)
     assert after.created == () and len(after.refused) == 1
     assert "claims_at" in after.refused[0][1], "the pass says the earlier claim stays and who can no longer read it"
@@ -614,15 +805,16 @@ def test_the_report_carries_no_word_from_a_withheld_document_and_says_what_it_wi
     assert R.render(s, st, T2)["markdown_sha256"] == out["markdown_sha256"], "a gate must not be a coin flip"
 
 
-def test_the_live_library_path_still_reads_the_newest_grant_at_a_historical_cutoff(home):
-    """Characterisation, not endorsement: this is the governed-code gap the export does not inherit.
+def test_the_live_library_path_still_widens_an_earlier_scope_with_a_later_grant(home):
+    """Characterisation, not endorsement: the governed path reads one axis, the export reads two.
 
     ``library.eligible`` filters both clocks but takes ``ps[-1]`` and ``latest.sensitivity`` from whatever the
-    store holds *now* (``library.py:579``, ``:586``), so a grant or a mark written after the cutoff changes what
-    a historical scope sees. That is deliberate for a withdrawal (a page taken back should not come back for an
-    old date) and it is *not* the rule an issued snapshot can follow, because the snapshot's whole claim is that
-    rebuilding an earlier instant gives the bytes it gave then. The two readings cannot both hold in one call, so
-    the export gates on its own view and the library change is isolated for owner approval — see the task record.
+    store holds *now* (``library.py:579``, ``:586``), so a grant written after the cutoff changes what a
+    historical scope sees. For a *restriction* that is the behavior this export now copies — see the standing
+    axis above — and the governed path has no way to ask the other question at all, because an issued snapshot's
+    whole claim is that rebuilding an earlier instant gives the bytes it gave then. The export keeps both readings
+    and names which one produced a body; making the library's own live path do the same is the governed change
+    held for owner approval (see the task record).
     """
     st, s, tmp = home
     add_doc(home, "l.txt", STATEMENT, uses=["assistant_context"])
@@ -633,8 +825,9 @@ def test_the_live_library_path_still_reads_the_newest_grant_at_a_historical_cuto
                      now=T3)
     after = L.eligible(s, st, scope)
     assert [v.doc_key for v in after[0]] == ["cib-2025-fy"], \
-        "the live path now answers a T2 question with a T3 grant — the divergence to be decided, not hidden"
-    assert X.snapshot(s, T2)["documents"] == [], "the export keeps the cutoff it was given"
+        "the live path answers a T2 question with a T3 grant — the widening an issued view cannot allow"
+    assert X.snapshot(s, T2)["documents"] == [], "the export keeps the cutoff it was given, on both axes"
+    assert X.snapshot(s, T2, enforce_current=False)["documents"] == []
 
 
 def test_a_citation_cut_to_length_still_carries_the_document_the_gate_reads(home):
@@ -657,6 +850,8 @@ def test_a_citation_cut_to_length_still_carries_the_document_the_gate_reads(home
     assert len(X.claims_at(s, T2)) == 1
     L.set_permission(s, "cib-2025-fy", uses=[], granted_by="Owner", basis="withdrawn", now=T3)
     assert X.claims_at(s, T3) == [], "a cut-off citation must not read as 'no document behind this number'"
+    assert X.claims_at(s, T2) == [], "and the withdrawal reaches a feed served now for the older instant too"
+    assert len(X.claims_at(s, T2, enforce_current=False)) == 1, "while the row itself stays on the record"
 
 
 # ------------------------------------------------------------------ the digest must see every section

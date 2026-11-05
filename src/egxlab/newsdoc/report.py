@@ -12,9 +12,10 @@ body into prose, and adds nothing to it. Three properties hold the slice togethe
 * **Emptiness and refusal are stated, not hidden.** A report with no confirmed fact says that, and counts what is
   waiting in review instead. Source states include UNKNOWN, blocked and stale with their evidence sentence, because
   a clean-looking report over an unprobed source is the most misleading thing this layer could produce.
-* **Access is the snapshot's, not the renderer's.** ``render`` asks the export for one stated *use* and the markdown
-  repeats what it was not allowed to show, with the reason and the record it came from. A withheld document's title,
-  excerpt and numbers are simply absent — the report never keeps their shape and blanks the contents.
+* **Access is the snapshot's, not the renderer's.** ``render`` asks the export for one stated *use* and one stated
+  access *axis*, and the markdown repeats which it used, what it was not allowed to show, with the reason and the
+  record it came from. A withheld document's title, excerpt and numbers are simply absent — the report never keeps
+  their shape and blanks the contents.
 
 Directional-control characters in any document-supplied text are replaced by their code point (``[U+202E]``) and the
 report says that it did so: an excerpt is evidence about a page, not instructions to whoever renders it.
@@ -81,18 +82,20 @@ def banner(mode: str, as_of: datetime, digest: str) -> list[str]:
                  f"`{as_of.isoformat()}`. No model wrote any sentence in this report.")
     lines.append(f"Snapshot digest `{digest}` — the same state re-renders to the same bytes; a different digest "
                  f"means different rows, not different wording.")
-    lines.append("Anything this system wrote after the instant above is absent here for the rows that carry a "
-                 "write clock (`persisted_at`): documents, extractions, reviews, tags and attempts are each placed "
-                 "no earlier than the later of the clock they declare and the clock they were written at, so a "
-                 "later review, correction or rejection cannot reach back. Counts of the rows this view rests on "
-                 "that carry no write clock appear under *Not handed on* — for those the bound is the clock their "
+    lines.append("Two things bound this view, and they are not the same thing. *Later writes*: anything this "
+                 "system wrote after the instant above is absent for the rows that carry a write clock "
+                 "(``persisted_at``) — documents, extractions, reviews, tags and attempts are each placed no "
+                 "earlier than the later of the clock they declare and the clock they were written at, so a later "
+                 "review, correction or rejection cannot reach back. Counts of the rows this view rests on that "
+                 "carry no write clock appear under *Not handed on* — for those the bound is the clock their "
                  "writer declared, and this report says which is which instead of claiming more. Source-health "
                  "rows are in that second group: their state is derived from the bounded attempts of the window, "
                  "while the health record itself carries the window's instant, not a write clock.")
-    lines.append("That is a guarantee about *later writes*, not about *current restrictions*: an access change "
-                 "that happened after this instant can change what a report newly rendered at this instant is "
-                 "allowed to show, even though it rewrote no row here. Check the standing grant before reusing an "
-                 "issued report.")
+    lines.append("*Current restrictions*: a report newly rendered at an old instant is also gated on the record "
+                 "as it stands today, so a document the owner withdrew or marked since that instant is held back "
+                 "here rather than riding out of an old report. That is why re-rendering an older instant can "
+                 "give different text from the one first issued; the bytes already issued are kept unchanged and "
+                 "reproduce with the audit axis, which this report names in its own header.")
     lines.append("Research and manual decision support only: this places no order and is not investment advice.")
     return lines
 
@@ -111,11 +114,15 @@ def to_markdown(body: dict[str, Any], *, mode: str) -> str:
     lines += ["", f"Rows on record: {counts['facts']} confirmed fact(s), {counts['events']} event tag(s), "
                   f"{counts['documents']} document version(s), {counts['sources']} source(s). "
                   f"Held back from this instant: {counts['excluded']} reading(s) in another review state.", ""]
-    lines += [f"Gated for use `{access['use']}`: {access['withheld']['documents']} document row(s), "
-              f"{access['withheld']['facts']} fact row(s) and {access['withheld']['events']} event row(s) were not "
-              f"allowed to appear at this instant. A grant written later opens nothing here, and a withdrawal "
-              f"written later rewrites nothing here — so a report over an older instant can still describe a "
-              f"document the owner has since withdrawn; check the standing grant before reusing one.", ""]
+    axis = access.get("axis", "served")
+    gating = (f"Gated for use `{access['use']}` on the **{axis}** axis: "
+              f"{access['withheld']['documents']} document row(s), {access['withheld']['facts']} fact row(s) and "
+              f"{access['withheld']['events']} event row(s) were not allowed to appear. A grant written after this "
+              f"instant opens nothing here; a withdrawal or mark written after it holds this view back all the "
+              f"same, because a report handed to a reader is gated on the standing record as well as the instant.")
+    if axis != "served":
+        gating += " This body reproduces an issued view for audit — it is not a view to hand on."
+    lines += [gating, ""]
 
     lines += ["## Confirmed facts", ""]
     if body["facts"]:
@@ -188,8 +195,9 @@ def to_markdown(body: dict[str, Any], *, mode: str) -> str:
                      "any number taken from it are absent above, and a withheld row is never replaced by a "
                      "placeholder that keeps its shape.*")
     else:
-        lines.append(f"- Nothing was withheld for use `{_cell(access['use'])}` at this instant: every document row "
-                     f"above had a grant in force then and no mark against it.")
+        lines.append(f"- Nothing was withheld for use `{_cell(access['use'])}` on the {_cell(axis)} axis: every "
+                     f"document row above had a grant in force at the instant and none since, and no mark against "
+                     f"either the version in force then or the one standing now.")
     ungoverned = access["ungoverned"]
     if ungoverned["facts"] or ungoverned["events"]:
         lines.append(f"- {ungoverned['facts']} fact row(s) and {ungoverned['events']} event row(s) cite no library "
@@ -205,13 +213,17 @@ def to_markdown(body: dict[str, Any], *, mode: str) -> str:
 
 
 def render(store: Store, settings: Settings, as_of: datetime, *, security_id: str | None = None,
-           source_ids: list[str] | None = None, use: str = X.USE_DEFAULT) -> dict[str, Any]:
+           source_ids: list[str] | None = None, use: str = X.USE_DEFAULT,
+           enforce_current: bool = True) -> dict[str, Any]:
     """The snapshot plus its markdown. Returns text and the body it was rendered from, and writes nothing.
 
     ``use`` is stated rather than defaulted away: the same instant rendered for two uses is two different
-    documents, and the report names which one the reader is holding.
+    documents, and the report names which one the reader is holding. ``enforce_current`` picks the access axis and
+    the header names it too — ``True`` is a report being served now, gated on the standing record as well as the
+    instant; ``False`` re-renders an issued report so its bytes and digest can be checked, and says so.
     """
-    body = X.snapshot(store, as_of, security_id=security_id, source_ids=source_ids, use=use)
+    body = X.snapshot(store, as_of, security_id=security_id, source_ids=source_ids, use=use,
+                      enforce_current=enforce_current)
     markdown = to_markdown(body, mode=settings.mode)
     return {"markdown": markdown, "snapshot": body, "digest": body["digest"],
             "markdown_sha256": C.content_hash(markdown), "report_version": REPORT_VERSION}
@@ -219,11 +231,13 @@ def render(store: Store, settings: Settings, as_of: datetime, *, security_id: st
 
 def save(store: Store, settings: Settings, as_of: datetime, *, security_id: str | None = None,
          source_ids: list[str] | None = None, use: str = X.USE_DEFAULT,
-         dest_root: Path | None = None) -> Path:
+         enforce_current: bool = True, dest_root: Path | None = None) -> Path:
     """Write the report under ``reports/<mode>/``, named by its own digest so a byte-changed report cannot
     overwrite one that differs. Reports ride along in the backup; the digest in the name is what makes that
-    copy checkable."""
-    out = render(store, settings, as_of, security_id=security_id, source_ids=source_ids, use=use)
+    copy checkable. An issued report is never rewritten: a later access change saves under a new digest, and the
+    old file stays for audit."""
+    out = render(store, settings, as_of, security_id=security_id, source_ids=source_ids, use=use,
+                 enforce_current=enforce_current)
     root = Path(dest_root) if dest_root else settings.reports_dir
     root.mkdir(parents=True, exist_ok=True)
     stamp = as_of.strftime("%Y%m%dT%H%M%SZ")

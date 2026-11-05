@@ -29,14 +29,20 @@ newsdoc rows that carry it, and ``persistence`` counts the rows that do not inst
 one record in this view with no write clock is ``SourceHealth``: its window is a claim about the source, so its
 attempts are bounded by the attempts' own clocks and the health row is reported with the instant it names.
 
-Access is part of knowing. A view is built for one stated ``use`` and gated by the library's own records as they
-stood at that instant — the mark on the version in force then, and the permission row recorded by then — so a
-restricted or holdout page contributes nothing to the document list, the fact rows, the event excerpts or the
-engine feed, and an owner withdrawal hides what it covered from every view rendered after it. Two properties
-decide the shape of that gate: a later grant must not open an earlier view (``library``'s newest-row reading
-would allow exactly that), and a later withdrawal must not reach back and edit a view already issued. What was
-withheld is counted, with the reason, in the ``access`` section the digest covers — an absence nobody can see is
-the same thing as a row quietly dropped.
+Access is part of knowing, and it is read on two different axes that must not be collapsed into one. A view is
+built for one stated ``use``; the *evidence* axis decides which rows existed at the instant (available and
+recorded by then, the version in force then, the grant recorded by then) and the *standing* axis decides what the
+record as it exists today permits. Serving a view — a report requested now, a feed handed to a run now — applies
+both, so a document the owner withdrew or marked after the instant contributes nothing to the list, the fact rows,
+the event excerpts or the engine feed even though the reader asked for an older instant: the withheld text would
+otherwise ride out of an old report. Reproducing an artifact already issued — checking the bytes and the digest an
+earlier request produced — applies the evidence axis alone, which is the only reading under which that check is
+possible at all. Two properties follow from keeping the axes apart rather than choosing between them: a grant
+given after the instant never opens an earlier view (the evidence axis still has to allow it, so the standing
+axis can only narrow), and a withdrawal after the instant never rewrites an issued artifact (its bytes stay
+reproducible through the audit axis while every new serving of them is gated). What was withheld, on which axis,
+and why is counted in the ``access`` section the digest covers — an absence nobody can see is the same thing as a
+row quietly dropped.
 
 The engine-facing half is deliberately the existing shape: a confirmed fact becomes a
 ``contracts.EvidenceClaim`` with ``claim_type="financial_fact"`` and ``verification=VERIFIED``, because that is
@@ -77,8 +83,11 @@ VOCABULARY: tuple[tuple[str, str], ...] = (
                                              "bounds them at usable_at, the later of that and the declared clock"),
     ("what a snapshot may see", "the as_of argument, filtered on available_at and usable_at"),
     ("what a decision this system issued may use", "usable_at as well as available_at (WORKER_RULES rule 2)"),
-    ("what this use was allowed to show", "access: LibraryVersion.sensitivity of the version in force + the "
-                                          "newest LibraryPermission recorded by the cutoff (never a later one)"),
+    ("what a view was allowed to show", "access: two axes. evidence — LibraryVersion.sensitivity of the version in "
+                                        "force plus the newest LibraryPermission recorded by the cutoff; standing — "
+                                        "the newest version's mark and the newest permission on the record today. "
+                                        "A served view applies both (it can only narrow); an issued artifact is "
+                                        "reproduced with the evidence axis alone"),
 )
 
 
@@ -132,10 +141,11 @@ def event_rows(store: Store, as_of: datetime, *, security_id: str | None = None)
 def source_rows(store: Store, as_of: datetime, *, source_ids: list[str] | None = None) -> list[dict]:
     """Per-source state as it stood at ``as_of``, plus an explicit UNKNOWN for a source nothing was tried from.
 
-    A source enters the list only through an attempt this system had *written* by the cutoff — ``usable_at``, not
-    ``requested_at`` — so a re-recorded old attempt cannot populate a source that was not yet on the record. The
-    health row itself carries no write clock: ``newsdoc.health`` rebuilds it from the bounded attempts at the
-    instant it is asked, and a row already on the record is read at the instant of its own window.
+    A source enters the list only through an attempt this system had *written* by the cutoff — ``usable_at``, the
+    later of ``requested_at``/``responded_at`` and the write clock, not ``requested_at`` alone — so a re-recorded
+    old attempt cannot populate a source that was not yet on the record. The health row itself carries no write
+    clock: ``newsdoc.health`` rebuilds it from the bounded attempts at the instant it is asked, and a row already
+    on the record is read at the instant of its own window.
     """
     ids = source_ids
     if ids is None:
@@ -145,8 +155,9 @@ def source_rows(store: Store, as_of: datetime, *, source_ids: list[str] | None =
         latest: SourceHealth | None = H.latest(store, sid, as_of=as_of)
         if latest is None:
             rows.append({"source_id": sid, "state": "UNKNOWN", "as_of": _iso(as_of), "attempts": 0,
-                         "reason": "no attempt row for this source was available at this instant; "
-                                   "absence of evidence is recorded as UNKNOWN, not as healthy"})
+                         "reason": "no attempt row for this source was usable at this instant — usable means the "
+                                   "later of the clocks the delivery declared and the instant this system wrote it "
+                                   "— so absence of evidence is recorded as UNKNOWN, not as healthy"})
             continue
         rows.append({"source_id": sid, "state": latest.state.value, "health_id": latest.health_id,
                      "as_of": _iso(latest.as_of), "window_from": _iso(latest.window_from),
@@ -160,12 +171,22 @@ def source_rows(store: Store, as_of: datetime, *, source_ids: list[str] | None =
 # ------------------------------------------------------------------ what one stated use may show
 @dataclass(frozen=True)
 class AccessView:
-    """The library documents one use may show at one instant, and the reason each other one may not."""
+    """The library documents one use may show, on both axes, and the reason each other one may not.
+
+    ``standing`` says which axes the view consulted: ``True`` is a view being *served* now (evidence at the
+    instant plus the record as it stands today), ``False`` is an issued artifact being *reproduced* (evidence at
+    the instant alone, which is the only reading under which its digest can be checked).
+    """
 
     use: str
     as_of: datetime
+    standing: bool = True
     allowed: dict[str, str] = field(default_factory=dict)           # doc_key -> version id in force then
     withheld: dict[str, tuple[str, str]] = field(default_factory=dict)   # doc_key -> (reason code, sentence)
+
+    @property
+    def axis(self) -> str:
+        return "evidence at the instant + standing record" if self.standing else "evidence at the instant only"
 
     def verdict(self, doc_key: str | None) -> tuple[str, str]:
         """``(allowed|withheld|ungoverned, reason)`` for one row that cites ``doc_key``.
@@ -185,19 +206,63 @@ class AccessView:
         return self.withheld[doc_key][1]
 
 
-def access_view(store: Store, as_of: datetime, *, use: str = USE_DEFAULT) -> AccessView:
-    """The gate, read from the records that existed at ``as_of`` — not from whatever the store holds now.
+def _standing_refusal(versions: list[LibraryVersion], permissions: list[LibraryPermission], key: str,
+                      *, use: str) -> tuple[str, str] | None:
+    """What the record as it stands *today* refuses for ``key``, or ``None`` when it permits the use.
 
-    ``library.eligible`` is the rule this copies (``library.py:563``), with three differences, each forced by the
-    fact that a snapshot is an issued record rather than a live question:
+    This is ``library.eligible``'s reading (``library.py:563``): the newest version's mark alongside the mark of
+    the version the view is built on, and the newest permission row of all time. It can only ever narrow a view
+    the evidence axis already allowed — a wider standing grant reaching an earlier instant is refused by that
+    axis before this function is consulted, so the standing axis never widens history.
+    """
+    vs = sorted((v for v in versions if v.doc_key == key), key=lambda v: v.version)
+    latest = vs[-1]
+    if latest.sensitivity != "normal":
+        return (f"NOW_{latest.sensitivity.upper()}",
+                f"version {latest.version} of {key!r} is marked {latest.sensitivity!r} on the record as it stands "
+                f"now, although the version in force at this instant was not: this view is being served today, so "
+                f"{latest.sensitivity} text is not handed on")
+    ps = sorted((p for p in permissions if p.doc_key == key), key=lambda p: p.seq)
+    if not ps:
+        return ("NOW_NO_PERMISSION",
+                f"the record as it stands now holds no permission row for {key!r} at all, so this view is served "
+                f"without a grant behind it")
+    now = ps[-1]
+    if not now.uses:
+        return ("NOW_WITHDRAWN",
+                f"permission seq {now.seq} (by {now.granted_by!r}, recorded {now.recorded_at.isoformat()}) grants "
+                f"no use at all: the owner took this document back after the instant this view describes, and a "
+                f"withdrawal applies to every view served from then on. Reproduce the issued bytes with "
+                f"enforce_current=False.")
+    if use not in now.uses:
+        return ("NOW_USE_NOT_GRANTED",
+                f"permission seq {now.seq} (by {now.granted_by!r}) grants {list(now.uses)}, which does not include "
+                f"{use!r}, although the grant in force at this instant did: the narrowing is part of the record "
+                f"this view is served from. Reproduce the issued bytes with enforce_current=False.")
+    return None
+
+
+def access_view(store: Store, as_of: datetime, *, use: str = USE_DEFAULT,
+                enforce_current: bool = True) -> AccessView:
+    """The gate for a view of ``as_of``: the evidence axis always, and the standing record unless asked not to.
+
+    The evidence half copies ``library.eligible`` (``library.py:563``), with three differences, each forced by the
+    fact that a snapshot is a record someone may hold rather than a live question:
 
     * the governing permission is the newest row **recorded at or before the cutoff**, not ``ps[-1]`` of all time.
-      Reading the newest row would let a grant written later open an earlier view — precisely the retroactive
-      widening the owner policy forbids — and would let a later withdrawal rewrite a snapshot already handed out;
-    * the mark is the one on the **version in force then**, not ``latest.sensitivity``. A restatement written
-      after the instant must not reset an earlier mark, in either direction;
+      That reading alone would let a grant written later open an earlier view — precisely the retroactive
+      widening the owner policy forbids — and would let a page stay readable after the owner took it back;
+    * the mark is the one on the **version in force then**. A restatement written after the instant must not reset
+      an earlier mark, in either direction;
     * the origin scope is not applied. The export answers about one home's own store, whose mode is uniform, while
       ``ask`` can be pointed at a scope; the report states the home's mode in its banner instead.
+
+    ``enforce_current=True`` then puts the standing record over that view, so a withdrawal or a restrictive mark
+    arriving later hides the document from a historical output being served now. It can only take rows away: an
+    instant the evidence axis refused stays refused for the reason it was refused, and the reason codes named
+    ``NOW_*`` are the ones the standing record alone produced. ``enforce_current=False`` is the audit reading, for
+    a caller who has to prove what an issued report said — it is not a way to serve withdrawn text, and the
+    ``access`` section of every body says which axis produced it.
     """
     if use not in USES:
         raise ValueError(f"unknown use {use!r}: the library knows {list(USES)}")
@@ -238,7 +303,13 @@ def access_view(store: Store, as_of: datetime, *, use: str = USE_DEFAULT) -> Acc
                              f"does not include {use!r}")
             continue
         allowed[key] = chosen.version_id
-    return AccessView(use=use, as_of=as_of, allowed=allowed, withheld=withheld)
+    if enforce_current:
+        for key in sorted(allowed):
+            refusal = _standing_refusal(versions, permissions, key, use=use)
+            if refusal is not None:
+                withheld[key] = refusal
+                del allowed[key]
+    return AccessView(use=use, as_of=as_of, standing=enforce_current, allowed=allowed, withheld=withheld)
 
 
 def _gate(rows: list[dict], view: AccessView) -> tuple[list[dict], int, int, dict[str, str]]:
@@ -264,32 +335,48 @@ def _gate(rows: list[dict], view: AccessView) -> tuple[list[dict], int, int, dic
 
 # ------------------------------------------------------------------ how much of this view the write clock bounds
 def persistence(store: Store, as_of: datetime) -> dict[str, int]:
-    """Rows in this view bounded by a trusted write clock, and rows that have none.
+    """How much of the state behind this view the trusted write clock actually bounds.
 
-    A row with ``persisted_at`` is bounded at ``usable_at`` no matter what its declared clocks say, so the
-    promise "nothing later than this instant appears here" is supported for it. A row without one is bounded only
-    by what its caller declared, which a late retry can declare honestly and wrongly. Counting both, and saying
-    which is which, is the difference between a guarantee and an assumption — and this counts the rows the view
-    rests on, including the candidates sitting behind ``excluded`` and the attempts behind the source list.
+    Three populations, each named for what it is:
+
+    * ``bounded`` — newsdoc rows inside the view (``usable_at <= as_of``) carrying a ``persisted_at`` this system
+      stamped itself. For these the promise "nothing later than this instant appears here" holds outright;
+    * ``unbounded`` — newsdoc rows inside the view with no write clock, so bounded only by what their writer
+      declared. Every writer in this package stamps the clock now, so these are rows a store already held from
+      before it, and the view says so instead of assuming them safe;
+    * ``declared_only`` — the library rows the document list and the access gate are built from. The library's
+      records have no write-clock field at all: ``newsdoc.capture`` sets their ``recorded_at`` from the trusted
+      clock, but a ``library add`` through the command line declares its own instant, and permission rows sit
+      outside this package entirely. The count makes the boundary of the guarantee visible rather than implying
+      that it covers the whole view.
     """
     rows = [r for r in (list(store.query(DocumentEvent)) + list(store.query(FactCandidate))
                         + list(store.query(FactReview)) + list(store.query(FetchAttempt)))
             if r.usable_at <= as_of]
     bounded = sum(1 for r in rows if r.persisted_at is not None)
-    return {"bounded": bounded, "unbounded": len(rows) - bounded}
+    declared = sum(1 for r in list(store.query(LibraryVersion)) + list(store.query(LibraryPermission))
+                   if r.recorded_at <= as_of)
+    return {"bounded": bounded, "unbounded": len(rows) - bounded, "declared_only": declared}
 
 
 # ------------------------------------------------------------------ the snapshot
 def snapshot(store: Store, as_of: datetime, *, security_id: str | None = None,
-             source_ids: list[str] | None = None, use: str = USE_DEFAULT) -> dict[str, Any]:
-    """What this system knew at ``as_of`` and this ``use`` was allowed to show — and what it chose not to hand on.
+             source_ids: list[str] | None = None, use: str = USE_DEFAULT,
+             enforce_current: bool = True) -> dict[str, Any]:
+    """What this system knew at ``as_of`` and this ``use`` is allowed to show — and what it chose not to hand on.
 
     Every list is ordered by its own timestamps and then by id, and the digest covers the whole payload, so two
     runs over the same state are byte-identical and any later arrival that changes this view is visible as a
     different digest rather than a silent edit. The ``access`` section is inside that payload on purpose: a gate
     the digest could not see would let a withheld row come back as an unchanged snapshot.
+
+    ``enforce_current`` chooses the axis, and the body records which one produced it. ``True`` (the default, and
+    the only reading a caller should hand to a reader) gates on the record as it stands today as well as the
+    record as it stood then, so material withdrawn or marked since is absent from a historical view served now.
+    ``False`` is the audit reading, for reproducing an artifact already issued; naming it in the body is what
+    keeps the two from being mistaken for each other.
     """
-    view = access_view(store, as_of, use=use)
+    view = access_view(store, as_of, use=use, enforce_current=enforce_current)
     documents, docs_cut, _, doc_reasons = _gate(document_rows(store, as_of), view)
     facts, facts_cut, facts_free, fact_reasons = _gate(F.export_rows(store, as_of, security_id=security_id), view)
     events, events_cut, events_free, event_reasons = _gate(
@@ -305,12 +392,21 @@ def snapshot(store: Store, as_of: datetime, *, security_id: str | None = None,
         seen.update(reason_map)
     withheld = [{"doc_key": key, "reason": view.withheld[key][0], "detail": view.reason_for(key)}
                 for key in sorted(seen)]
+    by_standing = sorted(key for key in seen if view.withheld[key][0].startswith("NOW_"))
     notes = [f"{unattributed} confirmed fact row(s) carry no security id; they are exported unattributed "
              f"rather than linked by a guess",
              "tokens whose printed row label matches no known metric are never stored as rows; each "
              "extraction reports them with its own line (see newsdoc.facts.propose)",
              "a source-stated publication date is a claim on the record, not availability: see "
              "PublicationClaim and the published_at/available_at pair on every document row"]
+    if by_standing:
+        notes.append(f"{len(by_standing)} document(s) were readable at this instant but are held back because of a "
+                     f"restriction the record carries *now*: this view is served today, not reproduced. Ask with "
+                     f"enforce_current=False to reproduce the bytes an earlier serving issued")
+    if not view.standing:
+        notes.append("this body is an audit reproduction: it was gated on the records that existed at the instant "
+                     "alone, so it can be compared with bytes already issued but it is not a view to hand on "
+                     "while the standing grant says otherwise")
     if withheld:
         notes.append(f"use {use!r} was not allowed to show {len(withheld)} document(s) at this instant: the rows "
                      f"they carry are absent above and only the counts and reasons in access remain")
@@ -323,6 +419,10 @@ def snapshot(store: Store, as_of: datetime, *, security_id: str | None = None,
                      f"(persisted_at), so they are bounded only by the clocks their writer declared; the promise "
                      f"that nothing later than this instant appears is supported outright for the "
                      f"{bounded_rows['bounded']} row(s) that do carry one")
+    if bounded_rows["declared_only"]:
+        notes.append(f"{bounded_rows['declared_only']} library row(s) behind the document list and the access gate "
+                     f"have no write-clock field at all, so they are bounded by the recorded_at their writer gave "
+                     f"it — the instant capture stamps from the trusted clock, but a manual filing declares its own")
     if sources:
         notes.append(f"{len(sources)} source state(s) come from newsdoc.health, whose record carries no write "
                      f"clock: the attempts inside each window are bounded here, and the health row states the "
@@ -334,8 +434,11 @@ def snapshot(store: Store, as_of: datetime, *, security_id: str | None = None,
         "facts": facts, "events": events, "documents": documents, "sources": sources,
         "excluded": excluded,
         "persistence": bounded_rows,
-        "access": {"use": use, "withheld": {"documents": docs_cut, "facts": facts_cut, "events": events_cut},
-                   "documents": withheld, "ungoverned": {"facts": facts_free, "events": events_free}},
+        "access": {"use": use, "axis": "served" if view.standing else "audit reproduction",
+                   "governed_by": view.axis,
+                   "withheld": {"documents": docs_cut, "facts": facts_cut, "events": events_cut},
+                   "documents": withheld, "by_standing_record": len(by_standing),
+                   "ungoverned": {"facts": facts_free, "events": events_free}},
         "notes": notes,
     }
     body["counts"] = {"facts": len(facts), "events": len(events), "documents": len(documents),
@@ -408,7 +511,7 @@ def _prior_claims(store: Store, fact_id: str) -> list[C.EvidenceClaim]:
 
 
 def publish(store: Store, *, at: datetime, security_id: str | None = None,
-            use: str = USE_DEFAULT) -> PublishResult:
+            use: str = USE_DEFAULT, enforce_current: bool = True) -> PublishResult:
     """Write one claim per fact confirmed at ``at`` and allowed for ``use``, and nothing for anything else.
 
     ``recorded_at`` on the claim is the review's own usable instant — the later of the date the review declares
@@ -419,21 +522,25 @@ def publish(store: Store, *, at: datetime, security_id: str | None = None,
     A candidate whose observation row is absent is refused, not published with a dangling provenance pointer.
     A candidate whose document this ``use`` may not show is refused for the same reason and says which document
     and which rule: a ``VERIFIED`` financial fact is the one door the quantitative role reads, so a restricted
-    page must not walk through it as a number after being stopped as a sentence.
+    page must not walk through it as a number after being stopped as a sentence. Because this writes into the
+    present, the standing record is consulted by default: a page the owner took back is not published now, even
+    for a confirmation dated before the withdrawal.
     """
     created: list[str] = []
     replayed: list[str] = []
     refused: list[tuple[str, str]] = []
-    view = access_view(store, at, use=use)
+    view = access_view(store, at, use=use, enforce_current=enforce_current)
     for entry in F.confirmed(store, at, security_id=security_id):
         cand, review = entry.candidate, entry.review
         verdict, reason = view.verdict(cand.doc_key)
         if verdict == "withheld":
             kept = len(_prior_claims(store, cand.fact_id))
-            refused.append((cand.fact_id, f"{cand.doc_key!r} is not usable for {use!r} at this instant "
+            refused.append((cand.fact_id, f"{cand.doc_key!r} is not usable for {use!r} as this pass is gated "
                                           f"({reason} — {view.reason_for(cand.doc_key)}); no claim was written" +
-                                          (f", and the {kept} claim(s) already on the record stay there but are "
-                                           f"hidden from any reader at or after the access change by claims_at"
+                                          (f", and the {kept} claim(s) already on the record stay there untouched "
+                                           f"but are hidden by claims_at from every reader now, including one "
+                                           f"asking for the earlier instant, because a served feed is gated on "
+                                           f"the standing record as well as the instant"
                                            if kept else "")))
             continue
         if review is None:
@@ -477,29 +584,33 @@ def _claims_on_record(store: Store, cutoff: datetime, *, security_ids: set[str] 
 
 
 def claims_at(store: Store, cutoff: datetime, *, security_ids: set[str] | None = None,
-              ignore_recorded: bool = False, use: str = USE_DEFAULT) -> list[C.EvidenceClaim]:
-    """The financial-fact feed a reader at ``cutoff`` may use for ``use``.
+              ignore_recorded: bool = False, use: str = USE_DEFAULT,
+              enforce_current: bool = True) -> list[C.EvidenceClaim]:
+    """The financial-fact feed a reader at ``cutoff`` may be handed for ``use``.
 
     Same two-clock rule as ``news.news_spans``: a claim must be both available and recorded by then unless the
     caller is deliberately rebuilding history, which is stated in the parameter name rather than assumed. On top
-    of that, the document the citation names is gated as it stood at ``cutoff`` — so an owner withdrawal hides
-    the claim from later readers without deleting or editing anything, and a grant given later does not hand the
-    claim back to an earlier reader. ``ignore_recorded`` relaxes the clock, never the gate.
+    of that, the document the citation names is gated on both access axes — as it stood at ``cutoff`` *and* as it
+    stands now — so an owner withdrawal hides the claim from every reader served after it, whoever asks for which
+    instant, while a grant given later does not hand the claim back to an earlier reader. Pass
+    ``enforce_current=False`` only to reproduce what an earlier serving showed: the claim rows themselves are
+    never edited or deleted by any of this. ``ignore_recorded`` relaxes the clock, never the gate.
     """
-    view = access_view(store, cutoff, use=use)
+    view = access_view(store, cutoff, use=use, enforce_current=enforce_current)
     return [c for c in _claims_on_record(store, cutoff, security_ids=security_ids, ignore_recorded=ignore_recorded)
             if view.verdict(_doc_of(c.evidence_span))[0] != "withheld"]
 
 
 def engine_payload(store: Store, cutoff: datetime, *, security_ids: set[str] | None = None,
-                   use: str = USE_DEFAULT) -> dict[str, Any]:
+                   use: str = USE_DEFAULT, enforce_current: bool = True) -> dict[str, Any]:
     """The hand-off a quantitative run can consume: rows of plain values, each traceable to one review.
 
     Nothing here computes a feature, a forecast or a position — the engine's mathematics stays in the engine.
     The count of claims the gate held back travels with the rows, so a consumer can tell a gated feed from a
-    small one; the digest still describes exactly the rows handed over.
+    small one; the digest still describes exactly the rows handed over. The payload also names which access axis
+    produced it, because a run handed an audit reproduction is not a run handed today's feed.
     """
-    view = access_view(store, cutoff, use=use)
+    view = access_view(store, cutoff, use=use, enforce_current=enforce_current)
     on_record = _claims_on_record(store, cutoff, security_ids=security_ids)
     visible = [c for c in on_record if view.verdict(_doc_of(c.evidence_span))[0] != "withheld"]
     rows = []
@@ -512,6 +623,8 @@ def engine_payload(store: Store, cutoff: datetime, *, security_ids: set[str] | N
                      "citation": c.evidence_span})
     hidden = len(on_record) - len(visible)
     return {"feed_version": EXPORT_VERSION, "cutoff": cutoff.isoformat(), "claim_type": CLAIM_TYPE, "use": use,
+            "access_axis": "served (instant + standing record)" if view.standing
+                           else "audit reproduction (instant only)",
             "rows": rows, "withheld_claims": hidden,
             "digest": C.content_hash({"v": EXPORT_VERSION, "rows": rows})}
 

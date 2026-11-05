@@ -22,6 +22,7 @@ from egxlab import library
 from egxlab.config import Settings
 from egxlab.db.store import IdempotencyConflict, Store
 from egxlab.extract.common import end_of_day_cairo, make_observation
+from egxlab.newsdoc import records
 from egxlab.newsdoc.records import AttemptOutcome, FetchAttempt, PublicationClaim, usable_from
 from egxlab.contracts import utcnow
 
@@ -173,6 +174,14 @@ class CaptureResult:
     grant_note: str | None = None
     grant_declined: bool = False
     resolved_from_record: bool = False
+    # Where ``version`` came from on a resolved retry: the attempt row naming it (ATTEMPT_ROW), no version ever
+    # being recorded for that key (NOT_REGISTERED), a row written before the attempt carried one
+    # (NO_VERSION_NAMED), or a row naming one the store no longer holds (VERSION_ROW_MISSING). Empty otherwise.
+    version_evidence: str = ""
+    # The sentence saying why an otherwise promotable delivery registered nothing because the record could not
+    # place it after the version it would revise. ``None`` when the delivery was registered or refused for
+    # another reason.
+    order_refused: str | None = None
 
     @property
     def valid_content(self) -> bool:
@@ -235,14 +244,6 @@ def _resolved(store: Store, fields: dict, obs: C.SourceObservation | None) -> Fe
     return recorded
 
 
-def _version_then(store: Store, doc_key: str | None, *, at: datetime | None) -> library.LibraryVersion | None:
-    """The version this document had reached at ``at`` — what a resolved delivery reports instead of re-making."""
-    if doc_key is None:
-        return None
-    vs = [v for v in library.versions(store, doc_key) if at is None or v.recorded_at <= at]
-    return vs[-1] if vs else None
-
-
 def capture(store: Store, settings: Settings, *, source_id: str, url: str, body: bytes,
             requested_at: datetime, run_id: str, granted_by: str, origin: C.Origin | None = None,
             status: int | None = None, responded_at: datetime | None = None, elapsed_s: float | None = None,
@@ -253,7 +254,7 @@ def capture(store: Store, settings: Settings, *, source_id: str, url: str, body:
             source_identity: str | None = None, promote_uses: tuple[str, ...] | None = None,
             sensitivity: str | None = None,
             declared_outcome: AttemptOutcome | None = None, discriminator: str = "",
-            persisted_at: datetime | None = None) -> CaptureResult:
+            expected_predecessor: str | None = None) -> CaptureResult:
     """Store one attempt with its bytes, then promote it only if it is real content.
 
     ``doc_key`` is what makes a repeat observation a *new version* rather than an overwrite: the same
@@ -280,16 +281,22 @@ def capture(store: Store, settings: Settings, *, source_id: str, url: str, body:
     :func:`_apply_grant` for what reaches the attempt row. A version, its grant, its observation and its
     attempt row are written in one transaction, so a delivery either appears whole or not at all.
 
-    ``persisted_at`` is this system's own write clock — what the caller read from the persistence clock when
-    the row actually landed. The delivery's clocks (``requested_at`` / ``responded_at``) say when the source
-    answer arrived, and a retry of an old delivery legitimately carries an old one; the library rows are
-    therefore written at the later of the two, so a document this system only recorded on Thursday is not
-    visible in a view of Tuesday. Left unset, the declared clock stands alone and the export reports the row as
-    unbounded rather than assuming the guarantee.
+    The write clock is taken here, not passed in: ``records.write_clock()`` is read when the row lands, so no
+    caller can declare that it recorded an old delivery earlier than it did. The delivery's own clocks
+    (``requested_at`` / ``responded_at``) still say when the source answer arrived, and a retry of an old
+    delivery legitimately carries an old one; the library rows are written at the later of the two, so a
+    document this system only recorded on Thursday is not visible in a view of Tuesday.
+
+    ``expected_predecessor`` is the ordering signal for a caller that knows which library version this delivery
+    revises. Without it, a delivery that answered *earlier* than a version already on the record is not
+    registered: its bytes, observation and attempt row are retained and the conflict is stated on the record,
+    because registering it would move the document back to older text on a clock the record has already passed
+    (see :func:`_order_blocker`).
 
     A delivery whose attempt row is already on the record resolves to that row and changes nothing: no second
-    version, no restated grant, no reopened access (see :func:`_resolved`). A row with the same id that says
-    something different is refused outright.
+    version, no restated grant, no reopened access (see :func:`_resolved`), and the version it made is read
+    back from that row rather than guessed from the delivery's clock. A row with the same id that says something
+    different is refused outright.
     """
     # Provenance comes from the home unless the caller names a fixture/manual origin deliberately, so an
     # attempt row and the library version it may create can never disagree about what kind of material this is.
@@ -317,14 +324,14 @@ def capture(store: Store, settings: Settings, *, source_id: str, url: str, body:
         run_id=run_id, source_id=source_id, origin=origin, url=url, final_url=final_url,
         requested_at=requested_at, responded_at=responded_at, elapsed_s=elapsed_s, http_status=status,
         outcome=outcome, content_sha=sha, raw_relpath=relpath, bytes=len(body) if body else 0, headers=hdrs,
-        challenge_marker=vendor, error=error, notes=notes, persisted_at=persisted_at)
+        challenge_marker=vendor, error=error, notes=notes)
 
     if not outcome.is_promotable:
         try:
             recorded = _resolved(store, fields, None)
             if recorded is not None:
                 return CaptureResult(attempt=recorded, outcome=recorded.outcome, resolved_from_record=True)
-            attempt = FetchAttempt(**fields)
+            attempt = FetchAttempt(**fields, persisted_at=records.write_clock())
             record_attempt(store, attempt)
         except sqlite3.Error as err:
             raise CaptureWriteError(f"the store refused this delivery's attempt row, so nothing from it is on the "
@@ -345,26 +352,37 @@ def capture(store: Store, settings: Settings, *, source_id: str, url: str, body:
                            parser_version=PARSER_VERSION, published_at=published_at, source_url=final_url or url,
                            retention_basis=retention_basis, evidence_span=None, discriminator=discriminator)
     fields["observation_id"] = obs.observation_id
-    # The clock a library row is written at: the delivery's own instant, held back to whenever this system
-    # actually recorded it. Retrieval reads these rows as they stand now, so this is where the write clock
-    # binds — a newsdoc row can carry both clocks and be filtered at read time, a governed library row cannot.
-    written_at = usable_from(responded_at or requested_at, persisted_at)
     recorded = _resolved(store, fields, obs)
     if recorded is not None:
+        version, evidence = _recorded_version(store, recorded)
         return CaptureResult(attempt=recorded, outcome=recorded.outcome,
                              observation=store.get_observation(recorded.observation_id) if recorded.observation_id
                              else None,
-                             version=_version_then(store, recorded.doc_key, at=recorded.responded_at),
-                             resolved_from_record=True)
+                             version=version, version_evidence=evidence, resolved_from_record=True)
+    # The write clock is read once, here, and it is not the caller's to state: the attempt row and every library
+    # row this delivery makes carry the same instant, and a delivery may declare when the source answered but not
+    # when this system recorded it. Retrieval reads the governed library rows as they stand now, so this is where
+    # the write clock binds — a newsdoc row can carry both clocks and be filtered at read time, a library row
+    # cannot, so its two clocks are set to the later of the delivery's instant and this one.
+    persisted = records.write_clock()
+    written_at = usable_from(responded_at or requested_at, persisted)
     version = None
     blocked: str | None = None
     grant_note: str | None = None
     grant_declined = False
+    stale: str | None = None
     promotable = doc_key is not None and path is not None and path.suffix.lower() in library.TYPES
     try:
         with store.tx():
             store.put_observation(obs)
             if promotable:
+                stale = _order_blocker(store, doc_key=doc_key, delivered_at=responded_at or requested_at,
+                                       expected_predecessor=expected_predecessor)
+            if promotable and stale is not None:
+                # The bytes and the observation are kept, the attempt row is written, and the document does not
+                # move: an ordering this system cannot establish is a thing to review, not a thing to overwrite.
+                fields["notes"] = "; ".join(x for x in (notes, stale) if x)
+            elif promotable:
                 decision = _decide_grant(store, doc_key=doc_key, granted_by=granted_by,
                                          retention_basis=retention_basis, promote_uses=promote_uses,
                                          sensitivity=stated_mark)
@@ -384,6 +402,9 @@ def capture(store: Store, settings: Settings, *, source_id: str, url: str, body:
                                                    reason=revision_reason, now=written_at)
                         version = res.version
                         fields["doc_key"] = doc_key
+                        # Durable evidence of what this delivery produced: the retry of a delivery that took its
+                        # time answers with the version it made, not with whatever the document had reached.
+                        fields["version_id"] = version.version_id
                     except library.LibraryError as err:
                         # The bytes and the observation are already held; the document simply is not registered.
                         # Dropping the attempt here would be the silent loss this module exists to prevent.
@@ -396,17 +417,76 @@ def capture(store: Store, settings: Settings, *, source_id: str, url: str, body:
                 # A body we cannot register (json, xml) still keeps its bytes and its observation; the attempt
                 # row records that fact instead of silently dropping it.
                 blocked = "no retained bytes" if path is None else "extension is not a library document type"
-            if doc_key is not None and version is None and not grant_declined:
+            if doc_key is not None and version is None and not grant_declined and stale is None:
                 fields["notes"] = "; ".join(x for x in (notes, f"bytes and observation retained, not promoted "
                                                               f"to a library version ({blocked})") if x)
-            attempt = FetchAttempt(**fields)
+            attempt = FetchAttempt(**fields, persisted_at=persisted)
             record_attempt(store, attempt)
     except sqlite3.Error as err:
         raise CaptureWriteError(f"the store refused this delivery's write, so nothing from it was committed "
                                 f"({type(err).__name__}: {err}); the retained bytes stay on disk and the same "
                                 f"delivery can be captured again") from err
     return CaptureResult(attempt=attempt, outcome=outcome, observation=obs, version=version,
-                         grant_note=grant_note, grant_declined=grant_declined)
+                         grant_note=grant_note, grant_declined=grant_declined, order_refused=stale)
+
+
+def _recorded_version(store: Store, recorded: FetchAttempt) -> tuple[library.LibraryVersion | None, str]:
+    """The version a completed delivery made, read off its own attempt row.
+
+    The delivery's clock cannot answer this. A delayed delivery's version is *recorded* at the write instant,
+    which is later than the instant printed on the delivery, so versions filtered by that instant return whatever
+    else the document had reached — often the very version this delivery superseded. The attempt row names the
+    version it produced, so the answer comes from the record instead of from a guess.
+
+    Returns ``(version, evidence)``. ``LEGACY_UNNAMED`` says the row predates the version binding: nothing was
+    invented for it, and the caller is told the record does not say.
+    """
+    if recorded.version_id is None:
+        return (None, "NO_VERSION_NAMED") if recorded.doc_key else (None, "NOT_REGISTERED")
+    version = store.get(library.LibraryVersion, recorded.version_id)
+    if version is None:
+        # The version row and the attempt row are written in one transaction, so this can only mean a store that
+        # was edited behind our back. Saying so beats answering with a version found by the clock.
+        return None, "VERSION_ROW_MISSING"
+    return version, "ATTEMPT_ROW"
+
+
+def _order_blocker(store: Store, *, doc_key: str, delivered_at: datetime,
+                   expected_predecessor: str | None) -> str | None:
+    """Why this delivery may not restate the document, or ``None`` when the record says it may.
+
+    A delivery owns one ordering fact: the instant its answer arrived. The record owns another: the newest version
+    and the instant *this system* wrote it. When the answer is older than the version already on the record, this
+    delivery is a late arrival, and registering it would put the document back to older text while its version
+    number moves forward — the state a reader cannot tell apart from a genuine restatement. So the order has to be
+    established before anything is written, in one of two ways:
+
+    * the caller names the version it is revising (``expected_predecessor``), and that version is the newest on the
+      record. This is the shape a pipeline knows and a page does not: the caller read the chain, so the chain is
+      what it answers about;
+    * the record itself puts this delivery after the newest version's write instant, which is what an ordinary
+      re-fetch of a restated page looks like.
+
+    A date printed on the page is not one of them. ``published_at`` stays a source claim here, exactly as it does
+    everywhere else in this module, because a page that says March does not prove anyone received it in March.
+    """
+    newest = library.versions(store, doc_key)
+    newest = newest[-1] if newest else None
+    if newest is None:
+        return None                       # nothing on the record to be behind
+    if expected_predecessor is not None:
+        if expected_predecessor == newest.version_id:
+            return None
+        return (f"this delivery names {expected_predecessor!r} as the version it revises, but the newest version of "
+                f"{doc_key!r} on the record is version {newest.version} ({newest.version_id!r}, written "
+                f"{newest.recorded_at.isoformat()}), so the chain it expects is not the chain this system holds and "
+                f"nothing was registered")
+    if newest.recorded_at > delivered_at:
+        return (f"this delivery answered at {delivered_at.isoformat()}, before version {newest.version} of "
+                f"{doc_key!r} was written at {newest.recorded_at.isoformat()}, so the record already holds a newer "
+                "revision and this arrival cannot establish that it is the later one: the bytes and the observation "
+                "are retained for review, and no version was registered")
+    return None
 
 
 def _decide_grant(store: Store, *, doc_key: str, granted_by: str, retention_basis: str,

@@ -1,11 +1,62 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from egxlab import contracts as C
 from egxlab.db.store import Store
+from egxlab.newsdoc import records
+
+# Before any fixture timeline in this suite, so a pinned write clock bounds nothing a row did not already
+# declare. A test that wants a late write says so with ``clock.at(...)`` rather than by stamping the row itself.
+WRITE_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
+class WriteClock:
+    """The instant ``newsdoc.records.write_clock()`` reports, which a test may move forward."""
+
+    def __init__(self, state: dict) -> None:
+        self._state = state
+
+    @property
+    def now(self) -> datetime | None:
+        return self._state["now"]
+
+    def at(self, when: datetime) -> datetime:
+        self._state["now"] = when
+        return when
+
+    def advance(self, by: timedelta) -> datetime:
+        self._state["now"] = self._state["now"] + by
+        return self._state["now"]
+
+    def unstamped(self) -> None:
+        """Write rows as a writer with no clock would: the state of a store built before the field existed.
+
+        Nothing in production can reach this — every newsdoc writer stamps — so it exists only to let a test
+        say what a view does when the trusted instant is genuinely absent, rather than assuming it never is.
+        """
+        self._state["now"] = None
+
+    def epoch(self) -> datetime:
+        """Restore the default pin: a write so early that only the declared clocks bound the row."""
+        self._state["now"] = WRITE_EPOCH
+        return WRITE_EPOCH
+
+
+@pytest.fixture(autouse=True)
+def clock(monkeypatch):
+    """Pin the trusted write clock every newsdoc writer stamps its rows with.
+
+    Production reads the real instant — that is the whole point of the field — so leaving it real here would
+    bound every synthetic row at today's date and make the point-in-time suite pass or fail on the calendar.
+    The pin keeps the write path under test (the writer still stamps, the reader still bounds); it only makes
+    the instant a thing the test decides.
+    """
+    state = {"now": WRITE_EPOCH}
+    monkeypatch.setattr(records, "write_clock", lambda: state["now"])
+    yield WriteClock(state)
 
 
 @pytest.fixture

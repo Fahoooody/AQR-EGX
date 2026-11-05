@@ -253,6 +253,29 @@ def intake_file(store: Store, settings: Settings, *, path: str | Path, source_id
                         + (f"; {claim_gap}" if claim_gap else ""),
                         doc_key=key, attempt=attempt)
 
+    if res.order_refused is not None:
+        # The bytes and the observation are held and the attempt row says what happened; the document is left
+        # where the record put it. A delivery whose order cannot be established is retained for review, not
+        # written into the chain on a guess — restate it with `expected_predecessor` once the chain is known.
+        return _finished(IntakeResult(path=shown, source_id=source_id, intake_at=intake_at,
+                                      status=IntakeStatus.RETAINED_NOT_REGISTERED,
+                                      reason=f"held for review, not registered: {res.order_refused}",
+                                      doc_key=key, attempt=attempt, claim=claim), claim_gap)
+    if res.version is None and res.version_evidence in ("NO_VERSION_NAMED", "VERSION_ROW_MISSING"):
+        # The delivery is on the record and cites this key, but the record names no version for it: the row was
+        # written before capture bound a delivery to what it produced, or the version row it points at is gone.
+        # The document may well be registered — what is missing is any evidence of what *this* delivery made, and
+        # picking a version by its clock would invent an answer the record does not hold.
+        missing = ("the attempt row names no version (it predates the binding between a delivery and what it made)"
+                   if res.version_evidence == "NO_VERSION_NAMED" else
+                   f"the version row it names ({attempt.version_id!r}) is not in the store")
+        return _finished(IntakeResult(path=shown, source_id=source_id, intake_at=intake_at,
+                                      status=IntakeStatus.PARTIAL,
+                                      reason=(f"already on the record as attempt {attempt.attempt_id} for {key}, but "
+                                              f"{missing}, so this call cannot say which version the delivery "
+                                              "produced: nothing new was written and no version was inferred from a "
+                                              "clock. Re-drop the file as a revision if a new version is intended."),
+                                      doc_key=key, attempt=attempt, claim=claim), claim_gap)
     if res.version is None:
         return _finished(IntakeResult(path=shown, source_id=source_id, intake_at=intake_at,
                                       status=IntakeStatus.RETAINED_NOT_REGISTERED,

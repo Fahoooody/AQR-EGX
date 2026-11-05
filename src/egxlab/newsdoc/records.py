@@ -1,20 +1,26 @@
 """Records for the news and document evidence boundary.
 
 Everything here is append-only and idempotent through ``Store.put``: a repeated observation is a new
-row, never an edit of an old one. Two clocks from ``docs/WORKER_RULES.md`` rule 2 are the only
-decision-relevant times; publication time is a *source claim* until a certified source establishes it.
+row, never an edit of an old one. ``docs/WORKER_RULES.md`` rule 2 gives two *declared* clocks, publication
+and availability, and publication time stays a *source claim* until a certified source establishes it. A third
+clock is not declared at all: ``persisted_at`` is the instant this system wrote the row, read from
+:func:`write_clock` inside the writer, and it is what bounds a point-in-time view against evidence the view
+could not have held.
 """
 from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
 from enum import Enum
-from typing import Literal
+from typing import Any, Literal, TypeVar
 
 from pydantic import field_validator
 
 from egxlab import contracts as C
 from egxlab.contracts import Record, content_hash
+from egxlab.db.store import Store
+
+_R = TypeVar("_R", bound=Record)
 
 
 def _aware(v: datetime | None) -> datetime | None:
@@ -28,22 +34,61 @@ def usable_from(declared: datetime | None, persisted_at: datetime | None) -> dat
 
     ``available_at`` and ``recorded_at`` are clocks the *caller* states: they come from the delivery, the
     extraction run or the review, and a late retry legitimately carries an old one. ``persisted_at`` is the
-    trusted write instant the caller took from the persistence clock when the row landed. A view at an earlier
-    instant is bounded by the later of the two, because a row this system had not yet written is not evidence
-    it held — the same conclusion ``library.eligible`` reaches for a historical scope (``library.py:575``).
+    trusted write instant, and a caller cannot state it — :func:`write_clock` reads it when the row lands. A
+    view at an earlier instant is bounded by the later of the two, because a row this system had not yet
+    written is not evidence it held — the same conclusion ``library.eligible`` reaches for a historical scope
+    (``library.py:575``).
 
-    Rows written before this field existed carry ``None`` and keep the declared clock alone, which is why
-    ``newsdoc.export`` reports them as unbounded rather than assuming the guarantee.
+    Rows written before the write clock existed carry ``None`` and keep the declared clock alone. That is the
+    only way a row can be unbounded, and ``newsdoc.export.persistence`` counts them rather than assuming the
+    guarantee for them.
 
-    The field is supplied by the writer, so it is a convention until a caller enforces it: ``Store.put`` stamps
-    its own envelope column (``docs.recorded_at``) from the same persistence clock and nothing in a payload can
-    change that. A reviewer can therefore compare the declared ``persisted_at`` with the envelope and see a lie;
-    making the envelope the source of truth for reads would be a change to governed ``db/store.py``, not to this
-    module.
+    Every newsdoc writer stamps the field itself (:func:`write_clock`, taken inside the write path), so no
+    caller states it. ``Store.put`` stamps its own envelope column (``docs.recorded_at``) from the same clock,
+    so a reviewer can compare the payload's ``persisted_at`` with the envelope and see a lie. Making the
+    envelope the source of truth for reads would be a change to governed ``db/store.py``, not to this module.
     """
     if declared is None or (persisted_at is not None and persisted_at > declared):
         return persisted_at
     return declared
+
+
+def write_clock() -> datetime:
+    """The instant this system is writing, read when the row lands.
+
+    This is the only place a newsdoc writer gets a persistence timestamp, and it is the same clock
+    ``Store.put`` stamps its envelope with (``egxlab.contracts.utcnow``). No writer takes it from a caller: a
+    delivery may declare when the source answered, but the moment we recorded it is not a thing the delivery
+    can know. Tests pin or advance this function instead of declaring the instant row by row.
+    """
+    return C.utcnow()
+
+
+def put_clocked(store: Store, rec: _R, *, id_field: str, as_of: Any = None) -> _R:
+    """Append a writer-stamped row, resolving a same-content retry against the row already on the record.
+
+    ``persisted_at`` is a fact about this system, not about the evidence: re-running an extraction over the
+    same page gives the same claim at a later instant, and the later instant is not a different claim. Letting
+    ``Store.put`` see that difference would raise ``IdempotencyConflict`` on a retry whose only change is the
+    clock — the failure the reviewer named. The row this system wrote *first* is the one kept, because that is
+    the instant from which the evidence has genuinely been on the record, and a view before the retry needs
+    that answer rather than the new one.
+
+    Anything else that differs — the value, the label, the anchor, the decision — is a second claim about one
+    id and is not forgiven: it goes to ``Store.put``, which raises with the record's own wording.
+    """
+    payload = rec.model_dump(mode="json")
+    before = store.get(type(rec), payload[id_field])
+    if before is not None:
+        held = before.model_dump(mode="json")
+        if _substance(payload) == _substance(held):
+            return before
+    store.put(rec, id_field=id_field, as_of=as_of)
+    return rec
+
+
+def _substance(payload: dict) -> dict:
+    return {k: v for k, v in payload.items() if k != "persisted_at"}
 
 
 class AttemptOutcome(str, Enum):
@@ -155,8 +200,9 @@ class FetchAttempt(Record):
     error: str | None = None
     observation_id: str | None = None
     doc_key: str | None = None
+    version_id: str | None = None         # the library version this delivery made, when it made one
     notes: str | None = None
-    persisted_at: datetime | None = None    # this system's own write clock, not a clock the delivery states
+    persisted_at: datetime | None = None    # stamped by the writer from records.write_clock(), never declared
 
     _v = field_validator("requested_at", "responded_at", "persisted_at")(_aware)
 

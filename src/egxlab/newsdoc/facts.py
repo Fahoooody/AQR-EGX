@@ -27,6 +27,7 @@ from decimal import Decimal
 from egxlab import contracts as C
 from egxlab.db.store import Store
 from egxlab.newsdoc import numbers as N
+from egxlab.newsdoc import records
 from egxlab.newsdoc.events import fold
 from egxlab.newsdoc.records import FactCandidate, FactReview, FactStatus, ReportScope, usable_from
 
@@ -167,18 +168,21 @@ def propose(store: Store, *, observation_id: str, text: str, available_at: datet
             doc_key: str | None = None, page: int | None = None, security_id: str | None = None,
             origin: C.Origin = C.Origin.FIXTURE, cells: tuple[TableCell, ...] | None = None,
             max_numbers: int | None = None, extraction_method: str = "native_text_line",
-            method_prefix: str | None = None, persisted_at: datetime | None = None) -> ProposalResult:
+            method_prefix: str | None = None) -> ProposalResult:
     """Read one document's numbers into candidates. Idempotent: the same reading gives the same ids.
 
     Text intake proposes only figures whose printed row label maps to a known metric; the rest are returned
     as ``unmapped`` with their line, so the count is on the record instead of quietly lost. Cell intake
     proposes every cell it is handed, because there the caller — not this module — asserted what the row is.
 
-    ``persisted_at`` is this system's own write clock. An extractor re-run over an old page declares the old
-    ``recorded_at`` and is right to, but a view at an earlier instant must not gain a row this system had not
-    yet written, so the reads bound on the later of the two (``review_view``). The declared clock stays in the
-    row: the two answers are different facts and neither overwrites the other.
+    The write clock is taken here, from :func:`records.write_clock`, at one instant for the whole run: an
+    extractor re-run over an old page declares the old ``recorded_at`` and is right to, but a view at an
+    earlier instant must not gain rows this system had not yet written, so the reads bound on the later of the
+    two (``review_view``). A caller cannot supply that instant — it is a fact about us, not about the page —
+    and the declared clock stays in the row alongside it, because the two answers are different facts and
+    neither overwrites the other.
     """
+    persisted = records.write_clock()
     items: list[tuple[str, str | None, str | None, int | None, str, str, str]] = []
     readings = N.first_numbers(text, limit=None) if text else []
     unmapped: list[tuple[str, str]] = []
@@ -228,9 +232,8 @@ def propose(store: Store, *, observation_id: str, text: str, available_at: datet
             value=reading.value, unit=reading.unit, currency=reading.currency, period=period, scope=scope,
             sign=reading.sign, digit_script=reading.digit_script, raw_text=raw,
             extraction_method=method_label, method_detail=detail,
-            available_at=available_at, recorded_at=recorded_at, persisted_at=persisted_at)
-        store.put(cand, id_field="fact_id", as_of=available_at.date())
-        candidates.append(cand)
+            available_at=available_at, recorded_at=recorded_at, persisted_at=persisted)
+        candidates.append(records.put_clocked(store, cand, id_field="fact_id", as_of=available_at.date()))
 
     conflicts = _conflicts(store, observation_id)
     reason = (f"{scanned} numeric token(s) scanned from {kind}, {len(candidates)} candidate(s) recorded, "
@@ -280,13 +283,15 @@ def _candidate(store: Store, fact_id: str) -> FactCandidate:
 
 
 def review(store: Store, *, fact_id: str, decision: FactStatus, method: str, by: str, at: datetime,
-           corrected_value: Decimal | None = None, note: str | None = None,
-           persisted_at: datetime | None = None) -> FactReview:
+           corrected_value: Decimal | None = None, note: str | None = None) -> FactReview:
     """Append one review decision. The candidate row is never touched.
 
-    ``persisted_at`` is this system's own write clock, and it is kept separate from ``at`` rather than folded
-    into it: a decision re-entered late about an earlier review keeps the earlier date as the fact it records,
-    and the write clock is what bounds a view of the instant before it landed.
+    The write clock is stamped here, from :func:`records.write_clock`, and kept separate from ``at`` rather than
+    folded into it: a decision re-entered late about an earlier review keeps the earlier date as the fact it
+    records, and the write clock is what bounds a view of the instant before it landed. A caller cannot supply
+    that instant — ``at`` is the decision's own date, and letting a caller also state when we wrote it is the
+    leak this closes (a backdated review arriving today would otherwise read as though it had been on the
+    record for weeks).
     """
     cand = _candidate(store, fact_id)
     if method not in REVIEW_METHODS:
@@ -296,13 +301,12 @@ def review(store: Store, *, fact_id: str, decision: FactStatus, method: str, by:
                               f"{at.isoformat()}; a decision cannot predate the evidence it decides on")
     row = FactReview(review_id=FactReview.make_id(fact_id=fact_id, at=at, decision=decision, by=by),
                      fact_id=fact_id, decision=decision, method=method, by=by, at=at,
-                     corrected_value=corrected_value, note=note, persisted_at=persisted_at)
-    store.put(row, id_field="review_id", as_of=at.date())
-    return row
+                     corrected_value=corrected_value, note=note, persisted_at=records.write_clock())
+    return records.put_clocked(store, row, id_field="review_id", as_of=at.date())
 
 
 def confirm_by_owner(store: Store, *, fact_id: str, by: str, at: datetime, typed_value: str | None = None,
-                     note: str | None = None, persisted_at: datetime | None = None) -> FactReview:
+                     note: str | None = None) -> FactReview:
     """A human types the value. Typed digits in either script are read the same way as printed ones.
 
     A typed figure that disagrees with the extraction is stored as ``corrected_value`` on the review, so both
@@ -321,28 +325,25 @@ def confirm_by_owner(store: Store, *, fact_id: str, by: str, at: datetime, typed
             basis = (f"{POLICY_VERSION}; owner typed {typed_value!r} -> {corrected}, which replaces the extracted "
                      f"{cand.value} without editing the candidate row")
     return review(store, fact_id=fact_id, decision=FactStatus.CONFIRMED, method="OWNER_TYPED", by=by, at=at,
-                  corrected_value=corrected, note="; ".join(x for x in (basis, note) if x),
-                  persisted_at=persisted_at)
+                  corrected_value=corrected, note="; ".join(x for x in (basis, note) if x))
 
 
-def reject(store: Store, *, fact_id: str, by: str, at: datetime, note: str,
-           persisted_at: datetime | None = None) -> FactReview:
+def reject(store: Store, *, fact_id: str, by: str, at: datetime, note: str) -> FactReview:
     if not (note or "").strip():
         raise FactPolicyError("a rejection needs a reason on the record")
     return review(store, fact_id=fact_id, decision=FactStatus.REJECTED, method="HUMAN_REVIEW", by=by, at=at,
-                  note=f"{POLICY_VERSION}; {note}", persisted_at=persisted_at)
+                  note=f"{POLICY_VERSION}; {note}")
 
 
-def quarantine(store: Store, *, fact_id: str, by: str, at: datetime, note: str,
-               persisted_at: datetime | None = None) -> FactReview:
+def quarantine(store: Store, *, fact_id: str, by: str, at: datetime, note: str) -> FactReview:
     if not (note or "").strip():
         raise FactPolicyError("a quarantine needs a reason on the record")
     return review(store, fact_id=fact_id, decision=FactStatus.QUARANTINED, method="HUMAN_REVIEW", by=by, at=at,
-                  note=f"{POLICY_VERSION}; {note}", persisted_at=persisted_at)
+                  note=f"{POLICY_VERSION}; {note}")
 
 
 def confirm_by_identity(store: Store, *, total_fact_id: str, component_fact_ids: tuple[str, ...], by: str,
-                        at: datetime, persisted_at: datetime | None = None) -> FactReview:
+                        at: datetime) -> FactReview:
     """Confirm a printed total because already-confirmed components add up to it exactly.
 
     Exact ``Decimal`` equality, no tolerance: a footing that only approximately closes is a reading that
@@ -371,11 +372,11 @@ def confirm_by_identity(store: Store, *, total_fact_id: str, component_fact_ids:
                               "foot, so the disagreement stays unresolved instead of being confirmed")
     return review(store, fact_id=total_fact_id, decision=FactStatus.CONFIRMED, method="ARITHMETIC_IDENTITY", by=by,
                   at=at, note=f"{POLICY_VERSION}; {len(parts)} confirmed component(s) sum exactly to {summed} "
-                              f"({', '.join(sorted(component_fact_ids))})", persisted_at=persisted_at)
+                              f"({', '.join(sorted(component_fact_ids))})")
 
 
 def confirm_by_second_engine(store: Store, *, fact_id: str, other_raw: str, other_method: str, by: str,
-                             at: datetime, persisted_at: datetime | None = None) -> FactReview:
+                             at: datetime) -> FactReview:
     """Confirm a value that an independent reading of the same cell reproduced exactly."""
     cand = _candidate(store, fact_id)
     other = N.parse_number(other_raw, context=cand.row_label or "")
@@ -387,8 +388,7 @@ def confirm_by_second_engine(store: Store, *, fact_id: str, other_raw: str, othe
     if not (other_method or "").strip():
         raise FactPolicyError("the second engine must be named for its agreement to mean anything")
     return review(store, fact_id=fact_id, decision=FactStatus.CONFIRMED, method="SECOND_ENGINE_AGREEMENT", by=by,
-                  at=at, note=f"{POLICY_VERSION}; {other_method} read {other_raw!r} -> {other.value}, the same value",
-                  persisted_at=persisted_at)
+                  at=at, note=f"{POLICY_VERSION}; {other_method} read {other_raw!r} -> {other.value}, the same value")
 
 
 # ------------------------------------------------------------------ views
