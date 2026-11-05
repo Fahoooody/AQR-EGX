@@ -111,6 +111,8 @@ is changed after a result is seen**; a new constant needs a new pre-registration
 - 2026-11-04 "Size-first cap (Recommended)" — owner (chat), choosing among: the size-first cap `nu = min(0.4 n^(2/3), floor(n/2K))`,
   with rows where n < 2K showing no test; the paper's curvature scaling; disclosure only.
 - Standing: pushing is not authorised. Integration needs the owner's yes for this task; none has been given.
+- 2026-11-05 "Yes, merge it" — owner (chat), in reply to "Should I merge T-045 into the integration branch locally?". This names Claude Code /
+  Opus 5.5 (director) as integrator of T-045. It does not decide S-1 and does not authorise a push.
 
 ## Bookkeeping-only paths
 This file. Every other change needs a new stamp.
@@ -250,6 +252,7 @@ Not yet run: the full suite (the director runs it after review).
 | `88907b5` | Claude Code / Opus 5.5 `egx-reviewer` (independent; implementer Sonnet 5.5). Text saved by the director: `outputs\tasks\T-045\review\REVIEW_1.md` | **ACCEPT_WITH_CHANGES; no code defect.** F1 M an untested row wins selection, undisclosed (76.9 % on one null design); F2 M a 200-replication power figure in the text; F3 M no warning that a long-horizon non-rejection is not evidence of no effect; F4 M nu = 1 rows shrink other rows' Holm power, undisclosed; F5 L "exact predictions"; F6 L grid and per-design figures read too strong; F7 L three surviving mutations; F8 L record mismatches; F9 L the note does not name the window. Rule, K, wiring, size claims and Holm validity confirmed. | Rulings RR1–RR8 below; fixes handed back to the implementer. |
 | `98dfb38` (changed lines `def7dd9..98dfb38`) | Claude Code / Opus 5.5 (T-045 director; implementer Sonnet 5.5) | **ACCEPT, with one director text correction (`656ab94`, RR9).** Code limited to `inference_note` and `strongest_inference_note`; figures match the stamps; M01, M07, M14 caught. | No further Opus cycle. |
 | `656ab94` (range `def7dd9..656ab94`; the last commit is the director's) | Claude Code / Sonnet 5.5 `egx-code-reviewer` (read-only) | **ACCEPT_WITH_CHANGES; all LOW.** 1 `strongest_inference_note` could become NaN under pandas 3; 2 `test_RR6` passes with no training-only row, `test_RR5c` does not check the prefix; 3 the task file still says 0.66 to 0.90 in two places. | RR9 below. |
+| `df26a14` (range `656ab94..df26a14`, tests only; author Opus 5.5) | Claude Code / Sonnet 5.5 `egx-code-reviewer` (read-only, static) | **ACCEPT.** Nothing under `src/` changed; no assertion weakened; the new test is not vacuous. Optional, not taken: `"for 8 overlapping windows" in note` would be tighter than `"8" in note`. | No change; `df26a14` is the last code or test change, stamped by 92712d at `b5e92bd`. |
 
 ## Director rulings after review (2026-11-04; appended; R1–R6 and E1–E8 above are not rewritten)
 - RR1 (F1). Selection stays out of scope. The text states that the selected row may have no test or nu = 1, because long
@@ -285,6 +288,8 @@ Not yet run: the full suite (the director runs it after review).
   tests tightened and a training-only case added.
 
 ## Log (newest first)
+- 2026-11-05 Claude Code / Opus 5.5 (director): owner said "Yes, merge it"; gates checked: main checkout clean, integration head e777919 is the
+  merge base, the last code or test commit df26a14 is reviewed and stamped.
 - 2026-11-05 Claude Code / Opus 5.5 (director): full suite PASS at b5e92bd (stamp 92712d). All 165 tests that failed in the run on 656ab94
   pass with no code change, which supports the console-loss diagnosis in Observations. Not merged: integration waits for the owner.
 - 2026-11-05 Claude Code / Opus 5.5 (director): text correction 656ab94, line review recorded, RR9 appended, tests tightened; the full-suite
@@ -302,6 +307,6 @@ Not yet run: the full suite (the director runs it after review).
   acceptance designs or seeds exists. Hand-over to the implementer follows the commit of this file.
 
 ## Next action
-The owner decides whether T-045 is integrated locally (none given yet) and whether S-1 (selection) is taken. After a yes: merge, rerun
-the two acceptance stamps in a detached check worktree, then close this task and update the vault.
+Merge task/T-045 into `claude/egx-quant-lab-build-xrej1s` (owner: "Yes, merge it"), rerun both acceptance stamps in a detached check worktree,
+then close this task and update the vault. The owner still decides S-1.
 (Before the hand-over this line read: Implementer: reproduce first (E1 fails on the current `ewc_mean`, FAIL stamp), then R1–R6, then E3–E5 numbers, then stamps.)
