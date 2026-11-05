@@ -85,6 +85,10 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-05 18:03 | **PASS** — callers (94 tests, 0 failures) | `f962fe0` clean (last code-changing commit) | the five caller files `-p no:randomly -q` | `outputs\tasks\T-046\runs\20261105T175805798Z_e9b677_f962fe03` |
+| 2026-11-05 18:03 | **PASS** — five factors files with `-s -rx` (159 tests, 0 failures, 1 strict xfail = the Newey-West J9; S2/S3/S5 numbers identical to `464dac`) | `f962fe0` clean | as the 15:02 row | `...\20261105T175805798Z_bfdc65_f962fe03` |
+| 2026-11-05 18:03 | **PASS** — review-fix mutant probe `probes\rr_mutants.py` (not committed): baseline 0 failing of 4; p rounded to 2 dp caught by the hand-table test; cut at the split removed caught by the later-data test; **cut one session short NOT caught** (survives) | `f962fe0` clean | `python ...\probes\rr_mutants.py` | `...\20261105T175805822Z_893de6_f962fe03` |
+| 2026-11-05 17:56 | **FAIL (RR7 pin first, as intended)** — `test_S6_no_tested_row_selects_nothing_and_says_so` and `test_S6_no_tested_row_on_the_real_engine_runs_without_error` fail on `holdout_note`; the RR6 hand table (with the 0.044 row), the rewritten later-data test and the other selected tests pass on the unchanged code | `7132d75` clean | `... test_quant_factors_selection.py test_quant_research_inference.py -k "S6 or S1_literal or S1_the or later_data"` | `...\20261105T175612483Z_989fb3_7132d75e` |
 | 2026-11-05 15:02 | **PASS** — callers: `tests/unit/test_quant_core.py test_quant_study.py test_quant_study_t006.py test_api_quant.py test_quant_verification.py` (94 tests, 0 failures) | `c2fc589` clean (last code-changing commit) | `python -m pytest <the five files> -p no:randomly -q` | `outputs\tasks\T-046\runs\20261105T150235341Z_d4c02e_c2fc589b` |
 | 2026-11-05 15:02 | **PASS** — five factors files, S1-S6 incl. S2, S3, S5 numbers (159 tests, 0 failures, 1 strict xfail = the Newey-West J9, unchanged) | `c2fc589` clean | `python -m pytest tests/unit/test_quant_factors_selection.py ..._independent.py ..._overlap.py test_quant_research_inference.py test_quant_factors_ewc.py -p no:randomly -q -s -rx` | `...\20261105T150235341Z_464dac_c2fc589b` |
 | 2026-11-05 15:02 | **PASS** — S7 mutation probe, rerun on the committed tree; baseline 0 failures, all 5 mutations fail | `c2fc589` clean | `python ...\outputs\tasks\T-046\probes\s7_mutations.py` (not committed) | `...\20261105T150235341Z_da7a30_c2fc589b` |
@@ -146,13 +150,22 @@ Notes. (a) S3's new-rule column is 100 % presumably because the h = 120 rows hav
 - The reviewer's own process notes are in `REVIEW_1.md`, including one bare `python -` heredoc that ran no project code, and verify warnings that `data` and the collector output changed
   during its runs (not attributable; no writes by the reviewer).
 
+## Results note after review (appended; the Measured results table above is not rewritten)
+- RR5. S2, S3 and S5 measure the rule through the test file's own helper (`pick_smallest_p`, `table_rows`); that helper is tied to `run` by S1 (literal table through `run`), J8 (own-pipeline argmin on three panels) and the emulation-equality test.
+- RR2. **S3 is met by construction and is uninformative** (h = 120 had no training test at T = 400, so it could not win); the 100 % figures are no evidence about the rule. **S8 was not met at `c2fc589`**: the identity test (187 s) had no timeout and timed out at 300 s (review stamp d5b740). It now carries `pytest.mark.timeout(1200)`; the five-file stamp `bfdc65` passed on `f962fe0`.
+- RR4. The later-data test now rewrites every close and volume from `n_train` on with name-specific noise. The mutant "forward windows not cut at the split" is caught by it. **The mutant "cut one session short" is not caught, and I did not change the design to catch it:** in this test `n_train = int(700 * 0.7) = 489`, rebalance is 5, the horizons are 1, 5, 20, and the one uncut row of each horizon (rows 488, 484, 469) is not on the rebalance grid (0, 5, 10, ...), so no sampled IC reads the perturbed session. The reviewer's design (T = 750, `n_train` = 525) sampled it.
+- RR6. The hand table's row 0 now has p 0.044 (it was 0.30) and rows 2 and 3 have p 0.041 (were 0.04): a p rounded to 2 dp ties rows 0, 2, 3 and picks row 0; the mutant is caught. The table keeps six rows, so no row was added; one was changed.
+- RR7. With no selection `holdout_note` reads "nothing was selected, so no holdout is reported for a chosen combination" and `strongest_factor_selected_on` reads "nothing selected: no row has a training test"; both are pinned in the two no-tested-row tests (first failure `989fb3`).
+- RR2/RR3/RR8. The module docstring, `SPEC.limitations` and `ic_inference_policy` drop the "100 % / 100 %" figure, cite `464dac`, give the review's figures (stamp `c09508`) marked outside the pre-registration, and state the cost. Changed existing test: only the later-data test (RR4). No bound, design, seed or replication count changed; VERSION stays `/6`.
+
 ## Log (newest first)
+- 2026-11-05 Claude Code / Sonnet 5.5 (implementer): review fixes RR1-RR8 applied. Commits `7132d75` (tests), `f962fe0` (code and text; last code-changing). Stamps `989fb3` FAIL (RR7 first), `bfdc65`, `e9b677`, `893de6` on `f962fe0`. Mutant "cut one session short" survives (see the note above). Full suite not run. Not pushed, not merged.
 - 2026-11-05 Claude Code / Opus 5.5 (director): review saved; rulings RR1–RR9 appended; fixes handed back to the implementer.
 - 2026-11-05 Claude Code / Sonnet 5.5 (implementer): R1-R6 implemented. Commits: `877d428` (wip: S1, S6, emulation and S2/S3/S5 tests; reproduction FAIL `91da0f`), `c2fc589` (the rule in `factors.py`: two selection lines, the no-selection note, `strongest_factor_selected_on`, VERSION, the R5 text; test moves). Focused stamps PASS on `c2fc589`: five factors files (`464dac`), callers (`d4c02e`), S7 probe (`da7a30`). S2, S3, S5 all met (table above). Full suite not run (not asked of the implementer). Not pushed, not merged.
 - 2026-11-05 Claude Code / Opus 5.5 (director): task pre-registered from the owner's two decisions; no result of this rule on the
   acceptance designs or seeds exists. Hand-over to the implementer follows the commit of this file.
 
 ## Next action
-Director: run the full suite on the committed clean tree (the last code-changing commit is `c2fc589`; this file's later commits are
+Director: run the full suite on the committed clean tree (the last code-changing commit is `f962fe0`; this file's later commits are
 bookkeeping), then order the independent review of `c2fc589` (selection rule, S2/S3/S5 emulation, the R5 text), then ask the owner
 whether to merge. S-1 can close only after the review.
