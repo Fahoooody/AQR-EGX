@@ -260,6 +260,58 @@ def test_the_clock_pin_is_installed_for_news_tests_and_for_nobody_else():
     assert unpinned.production() >= C.utcnow() - timedelta(minutes=5), "and the real clock is what it reports"
 
 
+def test_a_news_test_that_parametrizes_clock_is_refused_at_collection():
+    """The guard that makes condition 1 safe, driven over the three item shapes the hook actually sees.
+
+    The autouse ``clock`` fixture is what bounds every synthetic news row. A test that parametrizes a parameter
+    named ``clock`` is handed that value instead of the fixture, so the pin stops applying to precisely the test
+    that believes it has one — a loss no assertion in that test can see. The hook therefore refuses it at
+    collection. It must still leave the same parameter alone outside the news suite, where
+    ``tests/invariants/test_bars_asof_instants.py`` uses the name for a bar-assembly clock, and it must not reach
+    for a nodeid that the deselection path's stub items do not carry: the first version of this guard did exactly
+    that and failed a suite test far from news.
+    """
+    from tests import conftest as root
+
+    class Item:
+        def __init__(self, *, nodeid=None, params=None, marks=()):
+            self.marks = set(marks)
+            if nodeid is not None:
+                self.nodeid = nodeid
+            if params is not None:
+                self.callspec = type("CallSpec", (), {"params": params})()
+
+        def get_closest_marker(self, name):
+            return object() if name in self.marks else None
+
+    class Hook:
+        def __init__(self):
+            self.reported = []
+
+        def pytest_deselected(self, items):
+            self.reported.extend(items)
+
+    class Config:
+        def __init__(self):
+            self.hook = Hook()
+
+        def getoption(self, name):
+            return False
+
+    with pytest.raises(pytest.UsageError, match="parametrizes 'clock'"):
+        root.pytest_collection_modifyitems(
+            Config(), [Item(nodeid=f"tests/unit/{NEWS_TEST_PREFIX}capture.py::t", params={"clock": "available"})])
+
+    elsewhere = Item(nodeid="tests/invariants/test_bars_asof_instants.py::t", params={"clock": "available"})
+    root.pytest_collection_modifyitems(Config(), [elsewhere])
+    assert elsewhere.callspec.params == {"clock": "available"}, "a non-news test keeps the parameter it already means"
+
+    bare = Item(marks=("live_data",))       # the deselection shape: no nodeid, no callspec, nothing to shadow
+    items = [bare]
+    root.pytest_collection_modifyitems(Config(), items)
+    assert items == [], "the guard must not interrupt the deselection this hook also performs"
+
+
 def _mentions_newsdoc(node: ast.AST) -> bool:
     if isinstance(node, ast.ImportFrom):
         return "newsdoc" in (node.module or "") or any("newsdoc" in (a.name or "") for a in node.names)
