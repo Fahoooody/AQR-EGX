@@ -61,6 +61,12 @@ describe("lit.css scope", () => {
     for (const p of repoint) expect(p.selector).toContain(':root[data-look="lit"][data-theme="dark"]');
   });
 
+  it("styles nothing of the existing application outside an explicit dark theme", () => {
+    const beyondRoot = parts.filter((p) => p.selector.startsWith(":root") && p.selector !== ':root[data-look="lit"]');
+    expect(beyondRoot.length).toBeGreaterThanOrEqual(4);
+    for (const p of beyondRoot) expect(p.selector).toContain(':root[data-look="lit"][data-theme="dark"]');
+  });
+
   it("does not depend on an absent theme, which script treats as the operating system's choice", () => {
     expect(CLEAN).not.toContain(":not([data-theme");
   });

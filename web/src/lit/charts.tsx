@@ -132,7 +132,8 @@ export function TickGauge({ label, ticks = 50, value, requirement, segments, mis
     stops.push({ to: sum, tone: s.tone });
   }
   if (sum > 1 + 1e-9) sharesValid = false;
-  if (!sharesValid || (value !== undefined && !inUnit(value)) || (requirement !== undefined && !inUnit(requirement))) {
+  const noReading = value === undefined && !segments?.length;
+  if (noReading || !sharesValid || (value !== undefined && !inUnit(value)) || (requirement !== undefined && !inUnit(requirement))) {
     return <NotAvailable reason={missingReason} />;
   }
   const spoke = (f: number, outer: number) => {
@@ -183,9 +184,9 @@ export function PillBars({ items, name, height = 132, selected, onSelect }: {
       {items.map((t) => {
         const has = usable(t.value), text = has ? t.text : UNAVAILABLE;
         const sel = selected === t.key;
-        // Bars grow away from the zero line, so even a 2 px minimum stays on the correct side of it.
-        const zero = y(0), bar = has ? Math.max(2, Math.abs(y(t.value as number) - zero)) : 0;
-        const top = has && (t.value as number) >= 0 ? zero - bar : zero;
+        // Bars grow away from the zero line, so even a 2 px minimum stays on the correct side of it. A recorded zero sits on it.
+        const zero = y(0), v = t.value as number, bar = has ? Math.max(2, Math.abs(y(v) - zero)) : 0;
+        const top = v > 0 ? zero - bar : v < 0 ? zero : zero - bar / 2;
         const body = (
           <>
             <span className="l-tube-v">{text}</span>

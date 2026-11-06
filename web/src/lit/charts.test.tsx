@@ -136,6 +136,12 @@ describe("TickGauge", () => {
     expect(container.querySelectorAll("line").length).toBeGreaterThan(0);
   });
 
+  it.each([[undefined], [[]]])("states an absent reading in words when given segments %s and no value", (segments) => {
+    const { container } = render(<TickGauge label="A" segments={segments} missingReason="No value was stored." />);
+    expect(screen.getByText("No value was stored.")).toBeTruthy();
+    expect(container.querySelector("line")).toBeNull();
+  });
+
   it.each([[null], [1.4], [-0.1], [Number.NaN]])("states a missing or impossible value %s in words instead of an empty gauge", (value) => {
     const { container } = render(<TickGauge label="A" value={value} missingReason="No value was stored." />);
     expect(screen.getByText("Not available")).toBeTruthy();
@@ -193,7 +199,7 @@ describe("PillBars", () => {
   it("draws on a shared zero baseline with height proportional to value", () => {
     const { container } = render(<PillBars name="Folds" height={100} items={items} />);
     const fills = [...container.querySelectorAll<HTMLElement>("[data-mark=fill]")];
-    expect(fills.map((f) => [f.style.top, f.style.height])).toEqual([["0px", "75px"], ["75px", "25px"], ["73px", "2px"]]);
+    expect(fills.map((f) => [f.style.top, f.style.height])).toEqual([["0px", "75px"], ["75px", "25px"], ["74px", "2px"]]);
   });
 
   it("keeps a tiny value on the correct side of zero", () => {
