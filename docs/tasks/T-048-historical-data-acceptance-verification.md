@@ -110,6 +110,7 @@ nine stamps `20261106T104637119Z_24662f_2ecfcf10` … `20261106T110755467Z_93a02
 
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-06 13:56 | PASS | `HEAD 721f14fe… (0 changed paths)` | `python <r2>\checker\run_bundle.py --packet-root <r2> --run-id r2_final_03` | `runs\20261106T135621301Z_30a5d5_721f14fe\stamp.json` — **definitive** delivered chain, root identity `8d989c74…`, 10/10, 551 cells |
 | 2026-11-06 13:49 | **FAIL (expected)** | `HEAD 8758a1ea… (0 changed paths)` | `python <r2>\checker\run_bundle.py --packet-root <r2> --run-id r2_final_01` | `runs\20261106T134938747Z_c11e68_8758a1ea\stamp.json` — negative control: reuse of an existing run ID refused, nothing overwritten |
 | 2026-11-06 13:48 | PASS | `HEAD 8758a1ea… (0 changed paths)` | `python <r2>\checker\run_bundle.py --packet-root <r2> --run-id r2_final_02` | `runs\20261106T134825552Z_17ae9d_8758a1ea\stamp.json` — bundle 2, 10/10, root identity `2b8b407a…` |
 | 2026-11-06 13:47 | PASS | `HEAD 8758a1ea… (0 changed paths)` | `python <r2>\checker\run_bundle.py --packet-root <r2> --run-id r2_final_01` | `runs\20261106T134707017Z_955516_8758a1ea\stamp.json` — bundle 1, 10/10, 551 scored cells, root identity `2b8b407a…` |
@@ -120,6 +121,11 @@ nine stamps `20261106T104637119Z_24662f_2ecfcf10` … `20261106T110755467Z_93a02
 Exact per-run identities, preserved manifests and stamp/log copies: `<r2>\evidence\runs\INDEX.md`,
 `<r2>\evidence\runs\<run-id>\RUN_IDENTITY.json`. All r2 runs: `resources.ok=true`, `runtime_ok=true`,
 `state_differences=[]`, `environment.unexpected=[]`, CPython 3.12.14.
+Bundles 1–2 precede a documentation count correction that changed `MANIFEST.sha256`; their per-run
+ledgers remain valid and unchanged, but **bundle 3** is the definitive identity for the delivered
+static chain (`MANIFEST.sha256` `cf5a350b…`, `INPUTS_FINAL.sha256` `cdd6f517…`,
+`FINAL_EVIDENCE.sha256` `43230202…`). See `<r2>\evidence\runs\INDEX.md`. HEAD changed from `8758a1ea`
+to `721f14fe` only through bookkeeping commits of this task record; no code or fixture lives in git.
 
 ## Observations
 
@@ -142,6 +148,8 @@ Exact per-run identities, preserved manifests and stamp/log copies: `<r2>\eviden
 
 ## Log (newest first, times from the stamps)
 
+- 2026-11-06 13:56 WorkBuddy AI: documentation count correction; `MANIFEST.sha256` regenerated and definitive
+  bundle 3 run (PASS, root identity `8d989c74…`). Bundles 1–2 preserved against their earlier manifest.
 - 2026-11-06 13:50 WorkBuddy AI: r2 complete. Two identity-bound bundles PASS (10/10 regression, 551 scored cells,
   identical root identity `2b8b407a…`), GREEN reviewer reproducers PASS, negative-control FAIL preserved. Status
   `REVIEW_REQUIRED`; focused re-review requested from Claude; no integration, push or admission.
