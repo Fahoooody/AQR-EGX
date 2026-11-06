@@ -1,8 +1,12 @@
 # T-046 — Select the strongest factor and horizon by smallest training p (S-1)
 
 Status: DONE (integrated locally at ab9e3d3 on the owner's "Yes, merge it"; not pushed; S-1 closed for the noise-selection defect only, RR9)
+2026-11-07: the independent final-repair review of `f962fe0` is now recorded in Review (ACCEPT_WITH_NOTES, no blocking findings); DONE/integrated status unchanged — an additional review record, not a new integration.
 Writer: Claude Code / Opus 5.5 (director) for this pre-registration; then Claude Code / Sonnet 5.5 (implementer, sole
 writer of this worktree) from the hand-over recorded in the Log
+2026-11-07: Qoder Desktop is the temporary bookkeeping-only writer of this file, solely to record that review; no implementation
+authorship. No active writer was found: status DONE, last recorded activity the 2026-11-06 merge, and the review's own ownership
+check recorded no competing owner.
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-046   Branch: task/T-046   Base: 2fa0cfc (integration head, T-045 DONE)
 Resources: test-home
 Frontend checks: not needed (no file under `web/` is touched; grep finds no reader of `strongest_*` or `selected_on_training` in
@@ -133,6 +137,21 @@ Notes. (a) S3's new-rule column is 100 % presumably because the h = 120 rows hav
 | --- | --- | --- | --- |
 | `c2fc589` | Claude Code / Opus 5.5 `egx-reviewer` (independent; implementer Sonnet 5.5). Text saved by the director: `outputs\tasks\T-046\review\REVIEW_1.md` | **ACCEPT_WITH_CHANGES; no financial or causal defect.** F1 H a 187 s test has no timeout and timed out at 300 s (d5b740), so S8 was not met; F2 M the mechanical "100 %" ships in the text; F3 M the long-horizon cost of the rule is undisclosed; F4 M T-044's later-data test cannot see a leak across the split; F5 L S2/S3/S5 measure the rule through the test's own helper; F6 L "p rounded to 2 dp" survives; F7 L two summary strings describe a row on the no-selection path; F8 L a text stamp is on a dirty tree. | Rulings RR1–RR9 below. |
 | `f962fe0` (fixes `7132d75`, `f962fe0`) | Claude Code / Opus 5.5 (director, a different model from the implementer, Sonnet 5.5; **not an independent review:** the director wrote the rulings RR1–RR9 and the pre-registration) | ACCEPT after reading the changed lines. RR1–RR8 applied. The mutant "cut one session short" survives the later-data test only; review stamp `701cb8` shows the emulation, J8 and pin tests catch it. No second reviewer read `f962fe0`, unlike T-044's and T-045's fix commits. | Accepted; stated to the owner with the merge question. |
+| `f962fe0` (full `f962fe032fb3832581650d18aeab6f7359585f52`) | Qoder Desktop; underlying model not exposed in the report (the owner separately reports selecting Sonus). Independent: a different client from the implementation (Claude Code / Sonnet 5.5) and from the director rulings (Claude Code / Opus 5.5). | **ACCEPT_WITH_NOTES; no blocking findings.** No tests rerun — the reviewer inspected retained evidence (read-only Git/diff checks, source and record inspection, retained stamps/JUnit comparison, input hashing). Non-blocking qualifications N1/N2 in the dated addendum below. | Accepted 2026-11-07; the missing independent final-repair review is now supplied. Artifact path and SHA-256 in the addendum below. |
+
+### Independent final-repair review (appended 2026-11-07; bookkeeping only, no implementation change)
+- Reviewed commit: `f962fe032fb3832581650d18aeab6f7359585f52` (`f962fe0`, the last code-changing commit; repairs on top of baseline `c2fc589b9b6fad7397b878231c391aa446c16b04`).
+- Verdict: **ACCEPT_WITH_NOTES; no blocking findings.** Independent acceptance of the repairs; not investment validation or a new full-suite certification.
+- Reviewer: Qoder Desktop. The underlying model is not exposed in the report; the owner separately reports selecting Sonus. Different-client independence from the implementation (Claude Code / Sonnet 5.5) and from the director's rulings and pre-registration (Claude Code / Opus 5.5); no participation in either.
+- Review path: `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\aqr_T046_final_repair_review_20261107\REVIEW.md`
+  SHA-256: `2ad5b008b484720146d822b8ebd91542dd5e5b8ead59717b9316897dbb7b60dd` (the folder also holds `EVIDENCE_CHECK.json`, `INPUT_MANIFEST.json`, `VERIFICATION.json`).
+- No tests were rerun. The reviewer executed only read-only Git identity/diff checks, source and record inspection, structured extraction/comparison of retained stamps and JUnit, and input hashing.
+- Dated correction: the 2026-11-06 row above stating "No second reviewer read `f962fe0`" was accurate when written. That missing independent final-repair review is now supplied by this record; the director's ACCEPT row stands as history.
+- Non-blocking qualifications (recorded; no repository code or text change):
+  - N1 (LOW; RR9 claim precision): no statistically detected factor imbalance in the tested design does not prove no preference. The retained c09508 factor-uniformity test reports p = 0.1228; "no factor systematically favoured" must be read that narrowly when communicating closure.
+  - N2 (LOW; RR3 denominator attribution): the c09508 simulation examples have different denominators. The 18.0%/96.2% comparison uses 600 replications; the 81.7% noise control uses 1,200; "mean smaller in 66.2%" is 265/400 and concerns absolute observed training means, not known population effects. The "1,000 replications" introduction applies to Q1 only. The numbers are accurate; label their individual denominators when reusing the paragraph.
+- Preserved limitations: the RR4 off-by-one test-coverage limitation stands — the rewritten later-data test catches the cut-at-split mutant but not the "cut one session short" mutant (at n_train = 489 the leaked rows 488/484/469 are off the rebalance-5 grid); the older 701cb8 emulation/J8/seed-zero evidence catches it but was not re-executed on the final commit, and the rewritten test alone is not an off-by-one guard. RR9 closure stays noise-selection-only: it does not establish largest-effect identification, uniform selection, or investment performance.
+- Status unchanged: DONE, integrated locally at `ab9e3d3`, not pushed. This is an additional review record, not a new integration; no source, test or evidence file changed.
 
 ## Director rulings after review (2026-11-05; appended; R1–R6 and S1–S8 above are not rewritten)
 - RR1 (F1). `@pytest.mark.timeout(1200)` on the identity test; keep the test and its `seen >= 30` guard. **S8 was not met at `c2fc589`**, and that stands in the record.
@@ -166,6 +185,7 @@ Notes. (a) S3's new-rule column is 100 % presumably because the h = 120 rows hav
 - RR2/RR3/RR8. The module docstring, `SPEC.limitations` and `ic_inference_policy` drop the "100 % / 100 %" figure, cite `464dac`, give the review's figures (stamp `c09508`) marked outside the pre-registration, and state the cost. Changed existing test: only the later-data test (RR4). No bound, design, seed or replication count changed; VERSION stays `/6`.
 
 ## Log (newest first)
+- 2026-11-07 Qoder Desktop (temporary bookkeeping-only writer; no implementation authorship): recorded the existing independent final-repair review of `f962fe0` — ACCEPT_WITH_NOTES, no blocking findings; N1/N2 qualifications and the preserved RR4/RR9 limitations appended under Review, artifact SHA-256 recorded. Worktree was clean at `c62ad26` before the edit; no active writer found. No tests rerun, no source change, no integration, no push. The integration checkout does not yet contain this record commit.
 - 2026-11-06 Claude Code / Opus 5.5 (director): merged at `ab9e3d3`, tree equal to the task tip; both acceptance stamps PASS there (`b115fd`, `2e9f65`); status DONE. Not pushed. Worktrees `T-046` and `T-046-check` stay until the owner agrees to remove them.
 - 2026-11-06 Claude Code / Opus 5.5 (director): owner said "Yes, merge it"; gates checked: main checkout clean, integration head `2fa0cfc` is the merge base, the last code or test commit `f962fe0` is reviewed and stamped, only this file changed after it.
 - 2026-11-06 Claude Code / Opus 5.5 (director): full suite PASS at `03f258a` (stamp `1803ac`), compared with T-045's baseline: 0 status changes. Review row for `f962fe0` recorded. S-1 closes for the noise-selection defect only (RR9), on merge. Not pushed, not merged.
@@ -176,4 +196,4 @@ Notes. (a) S3's new-rule column is 100 % presumably because the h = 120 rows hav
   acceptance designs or seeds exists. Hand-over to the implementer follows the commit of this file.
 
 ## Next action
-None for the director. Owner: any push, and whether worktrees `T-046` and `T-046-check` are removed.
+None for the director. Owner: receive the 2026-11-07 review-record bookkeeping commit from `task/T-046` into the integration checkout (the integration branch does not yet contain it); any push; and whether worktrees `T-046` and `T-046-check` are removed.
