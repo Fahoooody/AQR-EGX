@@ -332,3 +332,17 @@ table.dt .dim { color: var(--t-text-3); }
 .tw ul.points { margin: 2px 0 6px; padding-left: 18px; }
 .tw ul.points li { margin: 2px 0; }
 .dt-wrap:focus-visible { outline: 2px solid var(--t-focus); outline-offset: -2px; }
+
+/* ---------------------------------------------------------------- T-049: ML holdout/exposure interpretation
+   Scoped to the ML workflow; uses the existing terminal tokens and components, no new palette. */
+.ml-interpret { margin: 2px 0 10px; }
+.ml-interpret > .ml-interpret-detail > summary { cursor: pointer; }
+.ml-interpret .ml-exposure { margin: 4px 0 8px; }
+.ml-interpret .ml-exposure p { margin: 2px 0; }
+.ml-interpret .kv-t dd, .ml-interpret code.ml-id { overflow-wrap: anywhere; word-break: break-word; }
+.ml-interpret code.ml-id { font-size: 11.5px; }
+@media (max-width: 899px) {
+  .ml-interpret .kv-t { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .ml-interpret .kv-t dd { margin: 0 0 6px; }
+  .ml-interpret .t-metrics > div { flex-basis: 100%; }
+}

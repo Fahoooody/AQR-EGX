@@ -115,6 +115,137 @@ function failure(e: unknown): Outcome {
   return { ok: false, effect: "", message: e instanceof ApiError || e instanceof Error ? e.message : String(e) };
 }
 
+// -------------------------------------------------------------- T-042 field presentation (T-049)
+// These values are read, never recomputed. The backend defines what a look is; the UI only explains it.
+type MaybeNum = number | null | undefined;
+type Exposure = z.infer<typeof S.MlResearchExposure>;
+
+/** An absent or legacy field is an unknown record, never a measured zero. */
+function Count({ v }: { v: MaybeNum }) {
+  return v === null || v === undefined ? <span className="dim">Not recorded</span> : <>{whole(v)}</>;
+}
+function countText(v: MaybeNum): string {
+  return v === null || v === undefined ? "Not recorded" : whole(v);
+}
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+function sessionNoun(n: number): string {
+  return n === 1 ? "session" : "sessions";
+}
+
+/** Ids stay in <code> so a researcher can copy them, but live inside a disclosure. */
+function IdList({ ids }: { ids: string[] | null | undefined }) {
+  if (!ids?.length) return <span className="dim">None recorded</span>;
+  return <>{ids.map((id, i) => <Fragment key={id}>{i ? " " : null}<code className="ml-id">{id}</code></Fragment>)}</>;
+}
+
+function ExposureEntry({ e }: { e: Exposure }) {
+  const n = e.sessions;
+  const measure = e.unknown
+    ? "exposure could not be determined (the dataset's artifact is missing or modified); treat this holdout as possibly exposed"
+    : n === null || n === undefined
+      ? "the number of exposed sessions was not recorded"
+      : e.upper_bound
+        ? `up to ${n} holdout ${sessionNoun(n)} were scored (upper bound: a contributing run had no completed result, so its planned folds were counted)`
+        : `${n} holdout ${sessionNoun(n)} were scored (exact, from completed results)`;
+  return (
+    <div className="ml-exposure">
+      <p>Dataset <code className="ml-id">{e.dataset_id}</code>: {measure}.</p>
+      <details>
+        <summary>Provenance ids</summary>
+        <div className="inner">
+          <dl className="kv-t">
+            <dt>Research runs</dt><dd><IdList ids={e.run_ids} /></dd>
+            <dt>Tunings</dt><dd><IdList ids={e.tuning_ids} /></dd>
+          </dl>
+        </div>
+      </details>
+    </div>
+  );
+}
+
+function ExposureList({ exposure, supplied }: { exposure: Exposure[] | null | undefined; supplied: boolean }) {
+  if (!supplied) {
+    return <p className="dim small">This endpoint does not return research_exposure. The tuning's notes below carry any exposure warning.</p>;
+  }
+  if (exposure === null || exposure === undefined) {
+    return <p className="dim small">Research exposure was not recorded for this dataset (a legacy record). That is unknown, not zero.</p>;
+  }
+  if (!exposure.length) {
+    return <p className="dim small">No research exposure was recorded. That is a record, not proof of independence.</p>;
+  }
+  return <>{exposure.map((e) => <ExposureEntry key={e.dataset_id} e={e} />)}</>;
+}
+
+/** The compact headline plus the full explanation behind one native, keyboard-operable disclosure. */
+function LookCounts({ id, own, shared, compatibility, exposure, exposureSupplied, overlaps }: {
+  id: string; own: MaybeNum; shared: MaybeNum; compatibility: MaybeNum;
+  exposure: Exposure[] | null | undefined; exposureSupplied: boolean;
+  overlaps?: (Rec | null | undefined)[] | null | undefined;
+}) {
+  const exposureCount = !exposureSupplied
+    ? <span className="dim">Not supplied here</span>
+    : exposure === null || exposure === undefined
+      ? <span className="dim">Not recorded</span>
+      : exposure.length ? <>{plural(exposure.length, "dataset")}</> : <>None recorded</>;
+  return (
+    <section className="ml-interpret" aria-label={`Holdout use and research exposure for ${id}`}>
+      <Metrics items={[
+        { label: "This dataset's holdout looks", value: <Count v={own} /> },
+        { label: "Overlap-aware holdout looks", value: <Count v={shared} />, sub: "own + overlapping datasets" },
+        { label: "Research exposure", value: exposureCount },
+      ]} />
+      <p className="dim small">Shared looks include this dataset's looks plus looks on other datasets whose holdout sessions overlap it. Research exposure is separate and is not a holdout look.</p>
+      <details className="ml-interpret-detail">
+        <summary>What these counts mean, and provenance</summary>
+        <div className="inner">
+          <dl className="kv-t">
+            <dt>Own looks</dt><dd>Attempts that evaluated this dataset's holdout.</dd>
+            <dt>Overlap-aware (shared) looks</dt><dd>Own looks plus the own looks of other datasets of the same origin whose holdout sessions overlap this one. These are two views of one count, not numbers to add.</dd>
+            <dt>holdout_looks (compatibility)</dt><dd><Count v={compatibility} /> — the current API returns the overlap-aware value under this older key, kept for readers built before the split.</dd>
+            <dt>Research exposure (separate)</dt><dd>Sessions inside this holdout scored by research runs or tunings on another dataset. Recorded separately, never counted as a look; exact or a documented upper bound.</dd>
+          </dl>
+          <SubHead>Research exposure of this holdout (not holdout looks)</SubHead>
+          <ExposureList exposure={exposure} supplied={exposureSupplied} />
+          {overlaps?.length ? (
+            <>
+              <SubHead>Examined overlapping holdouts</SubHead>
+              <DTable label={`Examined overlapping holdouts for ${id}`} rows={overlaps.filter((o): o is Rec => !!o)}
+                rowKey={(o) => text(o.dataset_id)} empty="None recorded."
+                cols={[
+                  { key: "d", label: "Dataset", render: (o) => <code className="ml-id">{text(o.dataset_id)}</code> },
+                  { key: "w", label: "Holdout window", render: (o) => range(o.holdout_start as string | undefined, o.data_end as string | undefined) },
+                  { key: "l", label: "Own looks", num: true, render: (o) => <Count v={asNum(o.looks)} /> },
+                ]} />
+            </>
+          ) : null}
+          <p className="foot">A recorded zero does not prove that this holdout is untouched. A research-exposure warning does not invalidate a strategy. Passing software tests does not establish investment performance.</p>
+        </div>
+      </details>
+    </section>
+  );
+}
+
+/** Stored warnings / tuning notes, verbatim. An empty list is a record, not an all-clear. */
+function InterpretationNotes({ items }: { items: (string | null | undefined)[] | null | undefined }) {
+  const notes = (items ?? []).filter((n): n is string => typeof n === "string" && n.trim() !== "");
+  return (
+    <>
+      <SubHead>Warnings and notes that affect interpretation</SubHead>
+      {notes.length
+        ? notes.map((n, i) => <Note key={i} tone="warn">{n}</Note>)
+        : <p className="dim small">No warnings or notes were stored with this result. That is a record, not proof of independence.</p>}
+    </>
+  );
+}
+
+const RUN_TYPE = {
+  research: { label: "Research run", sub: "research folds only; the holdout was not examined", kind: "plain" as const },
+  holdout: { label: "Holdout evaluation", sub: "this run examined the holdout and counted as a look", kind: "warn" as const },
+  tuning: { label: "Tuning run", sub: "research folds only; the holdout is never examined", kind: "plain" as const },
+};
+
 // ------------------------------------------------------------------------------------------------ scores
 const SCORES: { key: "accuracy" | "brier" | "log_loss" | "auc"; label: string }[] = [
   { key: "accuracy", label: "Accuracy" }, { key: "brier", label: "Brier score" }, { key: "log_loss", label: "Log loss" }, { key: "auc", label: "AUC" },
@@ -203,7 +334,7 @@ function BuildForm() {
 
 // ------------------------------------------------------------------------------------------------ datasets
 function Counts({ d }: { d: Dataset }) {
-  const c = d.counts as Rec;
+  const c = (d.counts ?? {}) as Rec;   // a legacy dataset may have no counts block at all
   return (
     <Metrics items={[
       { label: "Rows", value: whole(c.rows) },
@@ -220,7 +351,8 @@ function Counts({ d }: { d: Dataset }) {
 }
 
 function DatasetBlock({ d, open }: { d: Dataset; open: boolean }) {
-  const excl = Object.entries(d.exclusions as Rec).map(([reason, n]) => ({ reason, n }));
+  // A legacy dataset may have no exclusions object at all; Object.entries(undefined) would throw.
+  const excl = Object.entries((d.exclusions ?? {}) as Rec).map(([reason, n]) => ({ reason, n }));
   const obs = (d.source?.observations ?? []) as Rec[];
   return (
     <details open={open} className="ml-dataset" style={{ border: "1px solid var(--t-divider)", borderRadius: 4, padding: "4px 10px", marginBottom: 8 }}>
@@ -231,11 +363,12 @@ function DatasetBlock({ d, open }: { d: Dataset; open: boolean }) {
           <dt>Sessions</dt><dd>{range(d.first_session, d.data_end)}</dd>
           <dt>Holdout starts</dt><dd>{day(d.holdout_start)} (fraction {d.holdout_fraction === null || d.holdout_fraction === undefined ? UNAVAILABLE : d.holdout_fraction})</dd>
           <dt>Knowledge cutoff</dt><dd>{ts(d.cutoff)}{d.knowledge ? ` (${d.knowledge})` : ""}</dd>
-          <dt>Holdout looks</dt><dd>{d.holdout_looks}</dd>
-          <dt>Variations tried</dt><dd>{d.variations}</dd>
+          <dt>Variations tried</dt><dd>{countText(d.variations)}</dd>
           <dt>Built</dt><dd>{ts(d.built_at)}</dd>
         </dl>
         <Counts d={d} />
+        <LookCounts id={d.dataset_id} own={d.holdout_looks_own} shared={d.holdout_looks_shared}
+          compatibility={d.holdout_looks} exposure={d.research_exposure} exposureSupplied />
         <SubHead>Exclusions (reason to count)</SubHead>
         <DTable label={`Exclusions of ${d.dataset_id}`} rows={excl} rowKey={(r) => r.reason} empty="No rows were excluded."
           cols={[{ key: "r", label: "Reason", render: (r) => <code>{r.reason}</code> }, { key: "n", label: "Rows", num: true, render: (r) => whole(r.n) }]} />
@@ -352,6 +485,7 @@ function RunForm({ wb, onRan }: { wb: Workbench; onRan: (runId: string) => void 
           Examine the holdout
         </label>
         <span id="ml-holdout-note" className="dim small">Each look is counted; after the first look the holdout is no longer untouched.</span>
+        <p className="dim small">Overlap-aware looks and research exposure are explained beside each dataset; neither is inferred from a zero here.</p>
       </div>
       {problem ? <p role="alert" className="dim">{problem}</p> : null}
       <div><button className="btn primary" type="submit" disabled={m.isPending}>{m.isPending ? "Running…" : "Run model"}</button></div>
@@ -441,6 +575,8 @@ function TuneForm({ wb, onTuned }: { wb: Workbench; onTuned: (id: string) => voi
     <form className="stack" style={{ gap: 8 }} onSubmit={submit} noValidate aria-label="Bounded tuning">
       <p className="dim small">Every candidate is an ordinary run on the research folds only; the holdout is never examined. Leave a
         parameter empty to keep its default. The seed is not tuned.</p>
+      <p className="dim small">Research folds can still score sessions that lie inside another dataset's holdout. That research exposure
+        is recorded in the tuning's notes, separately from holdout looks.</p>
       <div className="grid3">
         <label className="field">Tuning dataset
           <select value={dataset.dataset_id} onChange={(e) => setDatasetId(e.target.value)}>
@@ -496,6 +632,9 @@ function TuningDetailView({ d }: { d: z.infer<typeof S.MlTuningDetail> }) {
   const t = d.tuning;
   if (!latest) return <Note tone="warn">No result is stored for this tuning yet.</Note>;
   const chosen = latest.selected?.candidate_index;
+  // The additive T-042 keys are the same OWN counts; the saved before/after stay as the compatibility read.
+  const before = latest.holdout_looks_own_before ?? latest.holdout_looks_before;
+  const after = latest.holdout_looks_own_after ?? latest.holdout_looks_after;
   const cols: Col<z.infer<typeof S.MlTrial>>[] = [
     { key: "i", label: "Candidate", num: true, render: (r) => r.candidate_index },
     { key: "p", label: "Parameters", cls: "wrap", render: (r) => params(r.params as Rec) },
@@ -508,14 +647,19 @@ function TuningDetailView({ d }: { d: z.infer<typeof S.MlTuningDetail> }) {
   return (
     <div>
       <Metrics items={[
+        { label: "Run type", value: <Chip kind={RUN_TYPE.tuning.kind}>{RUN_TYPE.tuning.label}</Chip>, sub: RUN_TYPE.tuning.sub },
         { label: "Status", value: <StatusMark status={latest.status} /> },
         { label: "Trials", value: whole(latest.n_trials) },
         { label: "Result", value: `r${latest.number} of ${d.results.length}` },
-        { label: "Holdout looks (dataset)", value: whole(d.holdout_looks), sub: `before ${latest.holdout_looks_before}, after ${latest.holdout_looks_after}` },
+        { label: "Own looks before / after tuning", value: `${countText(before)} → ${countText(after)}`,
+          sub: "saved before/after are own counts" },
         { label: "Research runs on this dataset", value: whole((latest.research_runs_on_dataset as Rec | null | undefined)?.total),
-          sub: `${latest.tunings_on_dataset ?? 0} tuning(s)` },
+          sub: `${countText(latest.tunings_on_dataset)} tuning(s)` },
       ]} />
-      {latest.notes.map((n, i) => <Note key={i} tone="warn">{n}</Note>)}
+      <LookCounts id={t.tuning_id} own={d.holdout_looks_own} shared={d.holdout_looks_shared}
+        compatibility={d.holdout_looks} exposure={undefined} exposureSupplied={false}
+        overlaps={latest.overlapping_examined_holdouts} />
+      <InterpretationNotes items={latest.notes} />
       <p>{latest.selection_reason}</p>
       <DTable cols={cols} rows={latest.trials} rowKey={(r) => String(r.candidate_index)} label="Tuning trials" />
       <SubHead>Declared before any fit</SubHead>
@@ -548,6 +692,7 @@ function RunsTable({ runs, selected, onSelect }: { runs: RunRow[]; selected: str
     { key: "a", label: "Attempts", num: true, render: (r) => r.attempts },
     { key: "f", label: "Folds", num: true, render: (r) => r.folds },
     { key: "h", label: "Holdout examined", render: (r) => (r.holdout_examined ? "Yes" : "No") },
+    { key: "t", label: "Run type", render: (r) => (r.holdout_examined ? RUN_TYPE.holdout.label : RUN_TYPE.research.label) },
     ...SCORES.map((s): Col<RunRow> => ({
       key: s.key, label: `${s.label} (model / baseline)`, num: true,
       render: (r) => <Pair model={r.research?.model?.[s.key]} base={r.research?.baseline?.[s.key]}
@@ -606,15 +751,19 @@ function RunDetailView({ d }: { d: RunDetail }) {
   const folds = result?.folds ?? [];
   const summary = result?.summary;
   const hasHoldout = !!run.holdout;
+  const type = hasHoldout ? RUN_TYPE.holdout : RUN_TYPE.research;
   return (
     <div>
       <Metrics items={[
+        { label: "Run type", value: <Chip kind={type.kind}>{type.label}</Chip>, sub: type.sub },
         { label: "Status", value: <StatusMark status={d.status} /> },
         { label: "Model", value: run.model_id },
         { label: "Folds evaluated", value: whole(summary?.folds_evaluated), sub: summary?.folds_skipped ? `${summary.folds_skipped} skipped` : undefined },
-        { label: "Holdout looks (dataset)", value: whole(d.holdout_looks) },
         { label: "Threshold", value: run.threshold === null || run.threshold === undefined ? UNAVAILABLE : String(run.threshold) },
       ]} />
+      <LookCounts id={run.run_id} own={d.holdout_looks_own} shared={d.holdout_looks_shared}
+        compatibility={d.holdout_looks} exposure={d.dataset?.research_exposure} exposureSupplied={!!d.dataset} />
+      <InterpretationNotes items={result?.warnings} />
       {!result ? <Note tone="warn">No result is stored for this run{d.status === "IN_PROGRESS" ? " yet" : ""}. The planned windows are listed below.</Note> : null}
       {result?.error ? <Note tone="bad">The run failed: {result.error}</Note> : null}
 
@@ -741,6 +890,19 @@ export function MlPanel() {
       ) : wb.tunings.length ? <p className="dim">Select a tuning to see its trials.</p> : null}
 
       <h4>Definitions and limitations</h4>
+      <details>
+        <summary>What this workbench actually supports</summary>
+        <div className="inner">
+          <p className="dim small">Only the server's approved catalogue can be run; this panel offers no other model: {wb.catalogue.length
+            ? wb.catalogue.map((c) => `${c.title} (${c.model_id})`).join(" · ")
+            : "the server lists no approved model"}.</p>
+          <p className="dim small">Splits are expanding-window folds over the labelled research sessions. Training rows whose label or
+            features were not known at the fold cutoff are purged and counted. No embargo is applied; the embargo default remains a
+            separate, open owner decision. Purging and embargo are distinct.</p>
+          <p className="dim small">Tuning selects on research folds only and never examines a holdout. DEMO research only: no result
+            here is investment validation.</p>
+        </div>
+      </details>
       <details>
         <summary>Features</summary>
         <div className="inner"><dl className="kv-t">{wb.feature_definitions.map((f) => <Fragment key={f.id}><dt><code>{f.id}</code></dt><dd>{f.definition}</dd></Fragment>)}</dl></div>
