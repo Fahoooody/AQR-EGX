@@ -1,6 +1,6 @@
 # T-050 — Lit Instrument: scoped token layer and primitives behind a switch
 
-Status: REVIEW (implementation, focused and full checks complete; separate review not yet done, so not DONE and not integrated)
+Status: REVIEW (implementation and checks complete; separate review of d0fe62c recorded, no open blocker or major; awaiting the owner merge decision, so not DONE and not integrated)
 Writer: Claude Code / claude-opus-5-5, since 2026-11-06 21:27 Cairo   (sole active writer; no handover pending)
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-050   Branch: task/T-050   Base: 2ecfcf10f8366e6c503df0762f87285ac9081a07
 Resources: test-home
@@ -71,7 +71,7 @@ This file. Every other change needs a new stamp.
 | --- | --- | --- | --- |
 | 2026-11-07 00:00 Cairo | Demo page in headless Edge at 1440, 1024 and 390 on the 44ed229 source: no document overflow. With `data-theme` removed, `--bg` falls back to the existing value. d0fe62c moves a recorded zero bar by 1 px and was not re-rendered. | Claude Code / claude-opus-5-5 | `outputs\tasks\T-050\observations\demo-1440.png`, `demo-1024.png`, `demo-390.png` |
 | 2026-11-06 23:45 Cairo | Demo page at 390, before the review fixes: four bars share one plot top (1887), no console errors. | Claude Code / claude-opus-5-5 | `outputs\tasks\T-050\observations\bars-390.png` |
-| 2026-11-06 23:45 Cairo | Built app on an isolated demo home, port 8801, server stopped afterwards. Off: `data-look` null and pink accent unchanged by eye. On: terminal re-coloured, layout and values unchanged by eye, at 1440 and 390. | Claude Code / claude-opus-5-5 | `outputs	asksT-050observationspp-off-1440.png`, `app-lit-1440.png`, `app-lit-390.png` |
+| 2026-11-06 23:45 Cairo | Built app on an isolated demo home, port 8801, server stopped afterwards, at c532a22 source. Off: `data-look` null and pink accent unchanged by eye. On: terminal re-coloured, layout and values unchanged by eye, at 1440 and 390. Not re-rendered after the theme gate changed; the terminal always sets an explicit theme, so the gate change should not affect it. | Claude Code / claude-opus-5-5 | `outputs	asksT-050observationspp-off-1440.png`, `app-lit-1440.png`, `app-lit-390.png` |
 | 2026-11-06 | Not checked: other destinations and Simple View with the look on; contrast on real gradient pixels for these components (token pairs only, against flat bases); screen reader, real touch, other browsers. | Claude Code / claude-opus-5-5 | none |
 
 ## Review
