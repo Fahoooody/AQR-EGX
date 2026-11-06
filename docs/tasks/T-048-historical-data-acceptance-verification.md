@@ -1,6 +1,6 @@
 # T-048 — Bounded verification of the historical market-data acceptance pack
 
-Status: REVIEW_REQUIRED (r2 repairs complete, focused checks PASS, focused re-review requested from Claude. Not DONE, not accepted.)
+Status: REVIEW_REQUIRED (r2 repairs complete; bundle 4 re-closes the delivered chain after a late LF manifest correction. Focused checks PASS, focused re-review requested from Claude. Not DONE, not accepted, not integrated or pushed.)
 Writer: WorkBuddy AI / claude-opus-6, since 2026-11-06 12:45 Cairo   (sole active writer; no handover)
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-048   Branch: task/T-048   Base: 2ecfcf10f8366e6c503df0762f87285ac9081a07
 Resources: declared — config `<r2>\resources\egxlab.toml`, home `<r2>\resources\home`, mode `demo`.
@@ -110,7 +110,8 @@ nine stamps `20261106T104637119Z_24662f_2ecfcf10` … `20261106T110755467Z_93a02
 
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
-| 2026-11-06 13:56 | PASS | `HEAD 721f14fe… (0 changed paths)` | `python <r2>\checker\run_bundle.py --packet-root <r2> --run-id r2_final_03` | `runs\20261106T135621301Z_30a5d5_721f14fe\stamp.json` — **definitive** delivered chain, root identity `8d989c74…`, 10/10, 551 cells |
+| 2026-11-06 21:30 | PASS | `HEAD 029a4df4… (0 changed paths)` | `python <r2>\checker\run_bundle.py --packet-root <r2> --run-id r2_final_04` | `runs\20261106T213019352Z_9d4606_029a4df4\stamp.json` — **definitive** delivered chain (LF manifests), root identity `3c006a3e…`, 10/10, 551 cells, before/after identical, 23 declared inputs |
+| 2026-11-06 13:56 | PASS | `HEAD 721f14fe… (0 changed paths)` | `python <r2>\checker\run_bundle.py --packet-root <r2> --run-id r2_final_03` | `runs\20261106T135621301Z_30a5d5_721f14fe\stamp.json` — superseded by bundle 4, root identity `8d989c74…`, 10/10, 551 cells |
 | 2026-11-06 13:49 | **FAIL (expected)** | `HEAD 8758a1ea… (0 changed paths)` | `python <r2>\checker\run_bundle.py --packet-root <r2> --run-id r2_final_01` | `runs\20261106T134938747Z_c11e68_8758a1ea\stamp.json` — negative control: reuse of an existing run ID refused, nothing overwritten |
 | 2026-11-06 13:48 | PASS | `HEAD 8758a1ea… (0 changed paths)` | `python <r2>\checker\run_bundle.py --packet-root <r2> --run-id r2_final_02` | `runs\20261106T134825552Z_17ae9d_8758a1ea\stamp.json` — bundle 2, 10/10, root identity `2b8b407a…` |
 | 2026-11-06 13:47 | PASS | `HEAD 8758a1ea… (0 changed paths)` | `python <r2>\checker\run_bundle.py --packet-root <r2> --run-id r2_final_01` | `runs\20261106T134707017Z_955516_8758a1ea\stamp.json` — bundle 1, 10/10, 551 scored cells, root identity `2b8b407a…` |
@@ -121,11 +122,16 @@ nine stamps `20261106T104637119Z_24662f_2ecfcf10` … `20261106T110755467Z_93a02
 Exact per-run identities, preserved manifests and stamp/log copies: `<r2>\evidence\runs\INDEX.md`,
 `<r2>\evidence\runs\<run-id>\RUN_IDENTITY.json`. All r2 runs: `resources.ok=true`, `runtime_ok=true`,
 `state_differences=[]`, `environment.unexpected=[]`, CPython 3.12.14.
-Bundles 1–2 precede a documentation count correction that changed `MANIFEST.sha256`; their per-run
-ledgers remain valid and unchanged, but **bundle 3** is the definitive identity for the delivered
-static chain (`MANIFEST.sha256` `cf5a350b…`, `INPUTS_FINAL.sha256` `cdd6f517…`,
-`FINAL_EVIDENCE.sha256` `43230202…`). See `<r2>\evidence\runs\INDEX.md`. HEAD changed from `8758a1ea`
-to `721f14fe` only through bookkeeping commits of this task record; no code or fixture lives in git.
+Bundles 1–2 precede a documentation count correction; bundle 3 precedes a late portability correction
+(`Path.write_text()` emitted CRLF into `INPUTS_FINAL.sha256` and per-run ledgers, so plain
+`sha256sum -c` failed although `identity.verify_ledger()` was unaffected). `run_bundle.py` now writes
+ledger bytes, the root manifest was regenerated with LF, and **bundle 4 is the definitive identity for
+the delivered static chain**: `MANIFEST.sha256` `23722e26…`, `INPUTS_FINAL.sha256` `f655dec0…`,
+`FINAL_EVIDENCE.sha256` `43230202…`, root identity `3c006a3e8c55f313c…`. All four delivered manifests
+verify with plain `sha256sum -c`; bundles 1–3 per-run ledgers are preserved unchanged (CRLF). Full
+disposition in `<r2>\RESULTS.md` "Post-bundle-3 correction" and `<r2>\evidence\runs\INDEX.md`. HEAD
+changed `8758a1ea` → `721f14fe` → `029a4df4` only through bookkeeping commits of this task record;
+no code or fixture lives in git. No expectation, verdict or matrix cell was weakened.
 
 ## Observations
 
@@ -138,6 +144,7 @@ to `721f14fe` only through bookkeeping commits of this task record; no code or f
 | 2026-11-06 | Focused regression 10/10 on both bundles; 13/13 constant mutants killed; 24/24 sampled previously-unchecked matrix cells enforced; 507 cells scored | WorkBuddy AI | `<r2>\evidence\runs\r2_final_01\regression.json`, `score.json` |
 | 2026-11-06 | Both bundles have identical declared-input ledger sha256 `0d5898bd…` and root identity `2b8b407a…`; before/after verification identical; reuse of a run ID is refused | WorkBuddy AI | `<r2>\evidence\runs\INDEX.md`, `RUN_IDENTITY.json`, `VERIFICATION.json` |
 | 2026-11-06 | Corrections to mistaken expectations are all strengthenings (`PASS → UNKNOWN/WARNING`, 43 → 507 cells, 4 → 6 verdicts); S04 `FAIL` retained, x1000 reason removed | WorkBuddy AI | `<r2>\REVIEW_DISPOSITIONS.md`, `fixtures\expected\EXPECTED_OUTCOMES.json` → `corrections` |
+| 2026-11-06 | Late integrity sweep: `sha256sum -c INPUTS_FINAL.sha256` failed on CRLF trailing bytes; bundles 1–3 ledgers had 25 CR bytes each and were left immutable; bundle 4 ledger has 0 CR bytes and passes plain `sha256sum -c` | WorkBuddy AI | `<r2>\RESULTS.md` "Post-bundle-3 correction", `<r2>\checker\CHECKER_README.md` "Hash manifest line endings", `<r2>\evidence\runs\INDEX.md` |
 
 ## Review
 
@@ -148,7 +155,12 @@ to `721f14fe` only through bookkeeping commits of this task record; no code or f
 
 ## Log (newest first, times from the stamps)
 
-- 2026-11-06 13:56 WorkBuddy AI: documentation count correction; `MANIFEST.sha256` regenerated and definitive
+- 2026-11-06 21:30 WorkBuddy AI: post-handover integrity sweep found CRLF in Python-written hash ledgers.
+  Fixed `run_bundle.py` to write bytes, regenerated `INPUTS_FINAL.sha256` and `MANIFEST.sha256` with LF,
+  corrected `RESULTS.md` / `REREVIEW_REQUEST_CLAUDE.md` / `CHECKER_README.md`, and ran definitive bundle 4
+  (PASS, root identity `3c006a3e…`, 10/10 regression, 551 cells, before/after identical). Historical
+  bundles 1–3 ledgers untouched. Status remains `REVIEW_REQUIRED`; still not accepted.
+- 2026-11-06 13:56 WorkBuddy AI: documentation count correction; `MANIFEST.sha256` regenerated and
   bundle 3 run (PASS, root identity `8d989c74…`). Bundles 1–2 preserved against their earlier manifest.
 - 2026-11-06 13:50 WorkBuddy AI: r2 complete. Two identity-bound bundles PASS (10/10 regression, 551 scored cells,
   identical root identity `2b8b407a…`), GREEN reviewer reproducers PASS, negative-control FAIL preserved. Status
