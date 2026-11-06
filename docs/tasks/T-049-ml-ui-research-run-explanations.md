@@ -1,7 +1,7 @@
 # T-049 — ML workbench UI: explain research runs, holdout looks, overlapping exposure and model capabilities
 
-Status: REVIEW_REQUIRED (implementation, tests, typecheck, build and browser verification complete; no genuinely separate authorised reviewer was available, so this task is NOT DONE and is not integrated)
-Writer: WorkBuddy AI / claude-opus-6, since 2026-11-06 14:08 Cairo   (sole active writer; no handover pending)
+Status: REVIEW (independent review ACCEPT_WITHIN_STATED_SCOPE of 4d8bdc9 recorded 2026-11-07; accepted and ready for owner integration; not DONE and not integrated)
+Writer: Qoder Desktop / model not exposed by host, since 2026-11-07   (record-only bookkeeping per owner assignment 2026-11-07; implementation writer WorkBuddy AI / claude-opus-6 handed over at REVIEW_REQUIRED; this writer is authorised no code edits)
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-049   Branch: task/T-049   Base: 2ecfcf10f8366e6c503df0762f87285ac9081a07 (clean integration head, T-046 merged)
 Resources: test-home
 Frontend checks: needed — `npm ci` in this worktree's `web\` (D6), then focused Vitest / typecheck / build through `scripts\verify.ps1`; no other install; never link or copy another checkout's `node_modules`.
@@ -28,7 +28,7 @@ Out of scope: backend numerical code, factor selection, inference, model trainin
 - [x] `verify.ps1 -Task T-049 -CommandLine "npm --prefix web run typecheck"` PASS — stamp `20261106T123247463Z_28a474_4d8bdc96`.
 - [x] `verify.ps1 -Task T-049 -CommandLine "npm --prefix web run build"` PASS — stamp `20261106T123331088Z_f693a7_4d8bdc96`.
 - [x] Browser verification: RUN, not NOT_RUN — nine screenshots of an isolated DEMO home at 1440×1000 and 390×900, listed in Observations with exact states and widths.
-- [ ] Independent review of the final code commit by a genuinely separate authorised reviewer — **NOT DONE.** No separate client/model was available (Qoder owns N-01/T-037; Claude owns the T-048 review). Status stays REVIEW_REQUIRED; see `outputs\tasks\T-049\review\REVIEW_REQUEST.md`.
+- [x] Independent review of the final code commit by a genuinely separate authorised reviewer — **DONE 2026-11-07.** Qoder Desktop (different client from the WorkBuddy AI implementation; underlying model not exposed by host, so model-level independence is unverified) reviewed `4d8bdc96d1074ba5f24810cb1069b681bf550007` read-only and returned **ACCEPT_WITHIN_STATED_SCOPE**. Verdict, findings and executed evidence: `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\aqr_ml_ui_review_T049_20261106\REVIEW.md`, SHA-256 `1cda9642a8fecfc451b6b51836a9110d548d5fbe0e70b1d16c1e5b561b291a42` (hash re-verified 2026-11-07). Findings dispositions are recorded in §Review; status is accepted and ready for owner integration, not DONE and not integrated.
 
 ## Owner decisions
 
@@ -38,6 +38,11 @@ Verbatim from the 2026-11-06 owner assignment (chat):
 - 2026-11-06 "No installs except the repository-authorised npm ci inside this task worktree. Never copy or link another checkout's node_modules." — owner assignment (chat).
 - 2026-11-06 "Stop at REVIEW_REQUIRED if independent review is unavailable. Do not mark the task DONE merely because your tests pass." — owner assignment (chat).
 - 2026-11-06 "Do not interrupt, edit or absorb those assignments." (Qoder N-01/T-037; Claude T-048 review) — owner assignment (chat).
+- 2026-11-07 "Complete T-049's acceptance bookkeeping and prepare a concrete local-integration brief. Do not integrate yet." — owner assignment (chat). Establishes Qoder Desktop as exclusive record-only writer; no code edits.
+- 2026-11-07 "F-1 LOW: acknowledge… Defer this small copy correction explicitly; do not silently fix code after acceptance." — owner assignment (chat).
+- 2026-11-07 "F-2 LOW: correct the current 'pre-existing flake' claim to 'observed timeout followed by successful rerun; pre-existing status not established.' Preserve historical evidence." — owner assignment (chat).
+- 2026-11-07 "Commit only authorised bookkeeping changes. Keep implementation identity unchanged." — owner assignment (chat).
+- 2026-11-07 "Keep status accepted/ready for integration according to the existing task vocabulary—not DONE or integrated. No code edits, repeated review, new full-suite run, merge, push or worktree removal. Stop with the integration brief." — owner assignment (chat).
 - Prior, still binding: 2026-11-03 "Pushing is not authorised." — T-028 Owner decisions, quoted in T-042.
 
 ## Bookkeeping-only paths
@@ -65,10 +70,11 @@ this task worktree; `npm --prefix web ls --parseable` printed `...\T-049\web\nod
 
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-06 22:04 | PASS, 3 files / 33 tests (reviewer re-run) | `2a966a4`, clean — tree byte-identical to `4d8bdc9` in all 7 code files (post-candidate commits are bookkeeping-only) | `npm --prefix web run test -- src/terminal/panels/ml.test.tsx src/mlHoldoutSchemas.test.ts src/pages/mlCapabilityCopy.test.tsx` | `20261106T220401813Z_41a56e_2a966a4e` — run by Qoder Desktop independent review |
 | 2026-11-06 12:34 | PASS, 31 files / 384 tests | `4d8bdc9`, clean | `npm --prefix web run test` | `20261106T123446146Z_aae79d_4d8bdc96` |
 | 2026-11-06 12:33 | PASS | `4d8bdc9`, clean | `npm --prefix web run build` | `20261106T123331088Z_f693a7_4d8bdc96` |
 | 2026-11-06 12:32 | PASS | `4d8bdc9`, clean | `npm --prefix web run typecheck` | `20261106T123247463Z_28a474_4d8bdc96` |
-| 2026-11-06 12:31 | **FAIL** — 1 unrelated 5000 ms timeout in `src/entryForms.reload.test.tsx` under 31-worker contention; 383 passed. Kept, not hidden. Re-run below is PASS. | `4d8bdc9`, clean | `npm --prefix web run test` | `20261106T123130865Z_ecd45b_4d8bdc96` |
+| 2026-11-06 12:31 | **FAIL** — 1 observed 5000 ms timeout in `src/entryForms.reload.test.tsx` under 31-worker contention, followed by successful re-run; pre-existing status not established (F-2 disposition 2026-11-07); 383 passed. Kept, not hidden. Re-run above is PASS. | `4d8bdc9`, clean | `npm --prefix web run test` | `20261106T123130865Z_ecd45b_4d8bdc96` |
 | 2026-11-06 12:30 | PASS, 3 files / 33 tests | `4d8bdc9`, clean | `npm --prefix web run test -- src/terminal/panels/ml.test.tsx src/mlHoldoutSchemas.test.ts src/pages/mlCapabilityCopy.test.tsx` | `20261106T123051678Z_4d55d3_4d8bdc96` |
 | 2026-11-06 12:30 | PASS (module paths all inside `T-049\web\node_modules`) | `4d8bdc9`, clean | `npm --prefix web ls --parseable vitest zod typescript` | `20261106T123042028Z_3726f7_4d8bdc96` |
 | 2026-11-06 12:16 | **FAIL (retained failing regression)** — 14 failed / 16 passed: the new tests for the missing shared/own split, `research_exposure`, warnings, absent-field handling and the capability copy all fail on the unmodified UI. | `e91bafc` + dirty tree containing only the new tests | `npm --prefix web run test -- src/terminal/panels/ml.test.tsx src/mlHoldoutSchemas.test.ts src/pages/mlCapabilityCopy.test.tsx` | `20261106T121630163Z_965981_e91bafc0` |
@@ -101,12 +107,12 @@ the failing regression and fixed. No backend, purge/embargo, data, policy or int
 | 2026-11-06 | **Browser verification RUN** (not a stamp): installed headless Chrome driven over CDP with Node's built-in WebSocket; no extra install. Isolated fresh DEMO home at `outputs\aqr_ml_ui_browser_T049_20261106\home`, app on `127.0.0.1:8801` (stopped afterwards), `PYTHONPATH` = this worktree's `src`. Nine screenshots at **1440×1000** (dataset overview, exposure explained, holdout run detail, tuning detail, capability support) and **390×900** (panel top, explained/scrolled, run detail, tuning detail). Rendered DOM confirmed own 1 / shared 2, "1 dataset" exposure, the exact `94 holdout sessions were scored (exact, from completed results)` wording, three stored warnings, "Not supplied here" for the tuning endpoint, the no-embargo capability sentence, and all three caveats. At 390×900 `document.documentElement.scrollWidth > innerWidth` = false and the ML panel's own `scrollWidth > clientWidth` = false. | WorkBuddy AI / claude-opus-6 | `outputs\aqr_ml_ui_browser_T049_20261106\BROWSER_VERIFICATION.md`, `screenshots\01…09_*.png`, `cdp_capture.mjs`, `seed_ml_demo.py`, `seed_ml_tuning.py` |
 | 2026-11-06 | Labelled synthetic DEMO records used only for browser inspection (not a production result): 2 datasets (own 1 / shared 2 each), one dataset with exact 94-session research exposure, 5 runs, 1 tuning with 3 notes; catalogue confirmed as `base_rate`, `random_forest`, `lightgbm`. Upper-bound and `unknown` exposure states were NOT present in this home; they are covered by labelled synthetic DOM tests only. | WorkBuddy AI / claude-opus-6 | `outputs\aqr_ml_ui_browser_T049_20261106\seed_ml_demo.py`, `seed_ml_tuning.py`, `BROWSER_VERIFICATION.md` §What browser verification does NOT prove |
 | 2026-11-06 | `git diff --name-only 2ecfcf1..4d8bdc9` = 7 `web/` paths only; no `src/egxlab/`, `docs/decisions/`, `config/`, `fixtures/` or other task record was modified. Integration checkout stays clean at `2ecfcf1`; no push, merge or worktree removal. | WorkBuddy AI / claude-opus-6 | `git status`, `git diff --name-only`, `outputs\tasks\T-049\review\REVIEW_REQUEST.md` |
+| 2026-11-06 (review) | **Reviewer browser verification RUN** — executed, not inspected: seeded labelled synthetic DEMO homes using the worktree's own backend functions, including the two states the writer had not observed — **upper_bound** exposure (an attempt without a COMPLETED result → 94 planned sessions shown as an upper bound) and **unknown** exposure (rows artifact made unreadable in the scratch home). Rendered at 1440×1000 and 390×900; native `<summary>` disclosures toggled by **Enter** (with `\r` text payload) and **Space**; `:focus-visible` outline solid 2px; no horizontal document overflow at 390 px. Review-owned app on port **8812**, stopped afterwards; no other worker's process touched. Screenshot race noted as finding F-4 (r01 not evidence of the open state; r02/r03 authoritative). | Qoder Desktop / model not exposed by host (independent review) | `outputs\aqr_ml_ui_review_T049_20261106\browser_check\` — `shots\r02_…390x900.png`, `shots\r03_…1440x1000.png`, `browser_results.json`, `enter_probe2.json`, seed/capture scripts, `REVIEW.md` §browser |
+| 2026-11-07 (bookkeeping) | Review artifact identity re-verified before recording: `REVIEW.md` SHA-256 `1cda9642a8fecfc451b6b51836a9110d548d5fbe0e70b1d16c1e5b561b291a42` matches the delivered review; `INPUT_HASHES.txt` digests for REVIEW_REQUEST.md, BROWSER_VERIFICATION.md and the pre-edit task record (`0939455e…421c`) all re-checked OK; reviewer stamp `20261106T220401813Z_41a56e_2a966a4e` inspected (PASS, 3 files / 33 tests, clean `2a966a4`). Branch state: `task/T-049` tip `2a966a4` is 6 commits ahead of integration head `2ecfcf1`, 0 behind; all post-`4d8bdc9` commits bookkeeping-only. | Qoder Desktop / model not exposed by host (record-only bookkeeping) | `outputs\aqr_ml_ui_review_T049_20261106\REVIEW.md`, `INPUT_HASHES.txt`, `MANIFEST.txt`; `git log --format='%H %s'`, `git diff --name-only` |
 
 ## Remaining limitations
 
-- **Independent review is missing.** Status is REVIEW_REQUIRED; the task is not DONE and not integrated. The owner must
-  name a genuinely separate, authorised client/model. Qoder (N-01/T-037) and Claude (T-048 review) are occupied with
-  their own assignments and were not interrupted; a same-model subagent or the writer's own second pass was not used.
+- **Independent review is recorded; model-level independence is unverified.** Qoder Desktop (a different client from the WorkBuddy AI / claude-opus-6 implementation) reviewed `4d8bdc9` read-only on 2026-11-06 and returned ACCEPT_WITHIN_STATED_SCOPE (recorded 2026-11-07; see §Review). The host does not expose the reviewer's underlying model, so different-client independence is established but same-model risk cannot be excluded. Status is accepted and ready for owner integration; the task is not DONE and not integrated.
 - **Investment validation is NOT established.** Everything here is presentation of DEMO research records. Passing
   software tests, and the browser screenshots, are software evidence only (AGENTS.md:4). No live collection,
   production data, spending, account change or paid model fallback occurred.
@@ -116,33 +122,46 @@ the failing regression and fixed. No backend, purge/embargo, data, policy or int
 - **The tuning endpoint has no `research_exposure` field.** That view says "Not supplied here" and relies on the
   tuning result's notes for any exposure warning. No API presentation adapter was changed; making the field available
   there would be a backend/API change and is out of scope.
-- **Browser gaps:** upper-bound and `unknown` exposure states were not visually observed (DOM tests only); native
-  `<summary>` Enter/Space traversal was not exercised in headless Chrome (focusability and click toggling were); dense
-  `DTable` fold/trial tables scroll horizontally inside their own `.dt-wrap` at 390 px, an existing design-system
-  behaviour that was not changed. DOM tests are not visual-quality proof.
-- **One unrelated flaky test:** `src/entryForms.reload.test.tsx` timed out once at 5000 ms under 31-worker harness
-  contention (stamp `20261106T123130865Z_ecd45b_4d8bdc96`) and passed on the immediate re-run. Both stamps are kept;
-  the flake is pre-existing and outside this task's scope.
+- **Browser gaps closed by the reviewer; one design-system behaviour remains.** The reviewer executed browser checks
+  (2026-11-06, port 8812, isolated seeded DEMO homes) that observed upper-bound and `unknown` exposure rendering at
+  1440×1000 and 390×900, Enter/Space disclosure toggling, a visible `:focus-visible` ring and no horizontal overflow —
+  artifacts in `outputs\aqr_ml_ui_review_T049_20261106\browser_check\`. Still true: dense `DTable` fold/trial tables
+  scroll horizontally inside their own `.dt-wrap` at 390 px, an existing design-system behaviour that was not changed.
+- **Deferred copy correction (review finding F-1, LOW).** The tuning-specific "not supplied here" wording in
+  `ExposureList` (`ml.tsx:170`) also appears when a run's dataset record is missing (`ml.tsx:765`,
+  `exposureSupplied={!!d.dataset}`). Owner disposition 2026-11-07: acknowledged and explicitly deferred; no code was
+  changed after acceptance. A future copy-only task should distinguish "endpoint does not supply exposure" from
+  "dataset record missing".
+- **One observed test timeout, pre-existing status not established (F-2 disposition 2026-11-07):**
+  `src/entryForms.reload.test.tsx` timed out once at 5000 ms under 31-worker harness contention (stamp
+  `20261106T123130865Z_ecd45b_4d8bdc96`) and passed on the immediate re-run. Both stamps are kept. The earlier claim
+  that the flake is "pre-existing" was not established and has been corrected per the owner's disposition; whether it
+  predates this task is UNKNOWN.
 
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
+| `4d8bdc96d1074ba5f24810cb1069b681bf550007` (reviewed 2026-11-06; recorded 2026-11-07) | Qoder Desktop / model not exposed by host — different client from the WorkBuddy AI / claude-opus-6 implementation; model-level independence unverified | F-1 LOW (tuning-specific "not supplied here" wording reused when a run's dataset record is missing, `ml.tsx:170`/`:765`); F-2 LOW (unproven "pre-existing flake" claim in this record); F-3 INFO (holdout chip's "counted as a look" sub derives from the planned-holdout flag; a holdout-flagged run with zero attempts asserts a look while the backend counts 0 — negligible edge, `ml.tsx:245,754`); F-4 INFO (screenshot r01 closed-state race; r02/r03 authoritative) | **ACCEPT_WITHIN_STATED_SCOPE.** F-1: acknowledged, copy correction explicitly deferred by owner 2026-11-07, no post-acceptance code change. F-2: claim corrected to "observed timeout followed by successful rerun; pre-existing status not established"; both historical stamps preserved. F-3/F-4: noted, no action required. |
 
-**No independent review has occurred.** A genuinely separate, authorised reviewer was unavailable in this session, so
-the writer stops at REVIEW_REQUIRED and does not mark this task DONE. The focused request, the independence constraint
-and the eight review questions are saved at
-`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-049\review\REVIEW_REQUEST.md`; the reviewer's dated verdict
-belongs in `REVIEW_1.md` in that folder and then in the table above. The writer did not substitute its own second pass
-or a same-model subagent.
+**Independent review recorded.** Full verdict, per-question answers, executed-vs-inspected disclosure and limitations:
+`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\aqr_ml_ui_review_T049_20261106\REVIEW.md`
+(SHA-256 `1cda9642a8fecfc451b6b51836a9110d548d5fbe0e70b1d16c1e5b561b291a42`, re-verified 2026-11-07). The reviewer
+re-ran the focused 33 tests through `scripts\verify.ps1` (PASS stamp `20261106T220401813Z_41a56e_2a966a4e` at clean
+`2a966a4`, code byte-identical to `4d8bdc9`) and executed the browser checks listed in Observations. The earlier
+request remains at `outputs\tasks\T-049\review\REVIEW_REQUEST.md` for provenance. Status stays accepted/ready for
+owner integration per the task vocabulary — not DONE and not integrated; only the owner decides integration.
 
 ## Log (newest first)
+- 2026-11-07 bookkeeping writer (Qoder Desktop, record-only): acceptance recorded — review path/SHA-256, reviewer identity and different-client independence (model unverified), reviewer's focused 33-test PASS stamp, executed browser checks, F-1 deferred copy correction, F-2 claim corrected with historical stamps preserved, F-3/F-4 noted. Status REVIEW (accepted/ready for owner integration; not DONE, not integrated). Bookkeeping-only commit; implementation identity `4d8bdc9` unchanged.
+- 2026-11-07 ownership: per owner assignment (chat), exclusive record-only writer handover from WorkBuddy AI / claude-opus-6 (handed over at REVIEW_REQUIRED 2026-11-06) to Qoder Desktop / model not exposed by host. Review artifact and branch state confirmed before editing; pre-edit task record SHA-256 `0939455e6b29d3d5c102702c201291114bcecb9da0b43d1ee24d9993bfd1421c` matches the review's INPUT_HASHES.txt.
+- 2026-11-06 22:04 reviewer (Qoder Desktop, read-only independent review): ACCEPT_WITHIN_STATED_SCOPE of `4d8bdc9` delivered at `outputs\aqr_ml_ui_review_T049_20261106\REVIEW.md`; focused re-run PASS stamp `20261106T220401813Z_41a56e_2a966a4e`; browser checks executed on review-owned port 8812 (stopped afterwards).
 - 2026-11-06 14:52 writer: record completed — REVIEW_REQUIRED, checks/stamps, delivered identities, change summary, browser evidence, remaining limitations and review request. Bookkeeping-only commit.
 - 2026-11-06 14:50 writer: browser verification RUN. Nine screenshots at 1440×1000 and 390×900 over an isolated DEMO home on port 8801; server stopped. `BROWSER_VERIFICATION.md` records exact states, widths and gaps.
-- 2026-11-06 12:34 writer: full-suite PASS at clean `4d8bdc9` after one unrelated 5000 ms flake; typecheck and build PASS; focused 33 tests PASS; module-resolution PASS. All stamps linked above.
+- 2026-11-06 12:34 writer: full-suite PASS at clean `4d8bdc9` after one observed 5000 ms timeout and successful re-run (pre-existing status not established; corrected 2026-11-07 per F-2); typecheck and build PASS; focused 33 tests PASS; module-resolution PASS. All stamps linked above.
 - 2026-11-06 12:30 writer: code commit `4d8bdc9` (7 `web/` files). Two real legacy-shape crashes (`Object.entries(undefined)` in `DatasetBlock` and `Counts`) were reproduced by the failing regression and repaired; the regression remains.
 - 2026-11-06 12:16 writer: retained failing regression (14 failed / 16 passed) before any repair, at `e91bafc` with only the new tests dirty. `npm ci` run once in this worktree's `web\`; `node_modules` is a real directory, not a link.
 - 2026-11-06 14:08 writer: bounded discovery, ID census, branch/worktree from clean `2ecfcf1`, task file written. Base recorded above. Integration checkout untouched.
 - 2026-11-06 14:08 writer: no API presentation-adapter change was needed; every field the UI needs already exists in the T-042 payloads. No adapter was changed.
 
 ## Next action
-The owner names a genuinely separate, authorised reviewer (a different client/model from WorkBuddy AI / claude-opus-6) to perform the read-only review of `4d8bdc96d1074ba5f24810cb1069b681bf550007` against `outputs\tasks\T-049\review\REVIEW_REQUEST.md`, records the dated verdict and disposition in §Review, and only then decides on integration; the writer performs no integration, push or worktree removal.
+The owner names an integrator and integrates `task/T-049` into `claude/egx-quant-lab-build-xrej1s` per the integration brief at `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\aqr_ml_ui_review_T049_20261106\INTEGRATION_BRIEF.md` (proposed: owner-named integrator runs `git merge --no-ff task/T-049` from the clean main checkout, then a detached `T-049-check` worktree runs the post-integration acceptance commands through `scripts\verify.ps1 -Task T-049 -ExpectBranch DETACHED`). No push (2026-11-03 decision still binding), no worktree removal by the writer, and the task stays not DONE / not integrated until the owner decides. The deferred F-1 copy correction needs its own future copy-only task if the owner wants it.
