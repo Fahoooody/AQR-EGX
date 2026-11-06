@@ -1,6 +1,6 @@
 # T-046 — Select the strongest factor and horizon by smallest training p (S-1)
 
-Status: AWAITING OWNER MERGE DECISION (full suite PASS at 03f258a; review fixes accepted at f962fe0; not merged, not pushed)
+Status: INTEGRATING on the owner's "Yes, merge it" (full suite PASS at 03f258a; review fixes accepted at f962fe0; not pushed)
 Writer: Claude Code / Opus 5.5 (director) for this pre-registration; then Claude Code / Sonnet 5.5 (implementer, sole
 writer of this worktree) from the hand-over recorded in the Log
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-046   Branch: task/T-046   Base: 2fa0cfc (integration head, T-045 DONE)
@@ -78,6 +78,9 @@ than the former rule on the same seeds, and S-1 stays OPEN for that design. **No
 - 2026-11-05 "Smallest training p (Recommended)" — owner (chat), choosing among: smallest training p among tested rows; largest mean among
   tested rows; largest |t| among tested rows; no change.
 - Standing: pushing is not authorised. Integration needs the owner's yes for this task; none has been given.
+- 2026-11-06 "Yes, merge it" — owner (chat), in reply to "Should I merge T-046 into the integration branch locally?", after being told the
+  trade-off, S3, and that `f962fe0` had no independent review. This names Claude Code / Opus 5.5 (director) as integrator of T-046. It
+  does not authorise a push.
 
 ## Bookkeeping-only paths
 This file. Every other change needs a new stamp.
@@ -161,6 +164,7 @@ Notes. (a) S3's new-rule column is 100 % presumably because the h = 120 rows hav
 - RR2/RR3/RR8. The module docstring, `SPEC.limitations` and `ic_inference_policy` drop the "100 % / 100 %" figure, cite `464dac`, give the review's figures (stamp `c09508`) marked outside the pre-registration, and state the cost. Changed existing test: only the later-data test (RR4). No bound, design, seed or replication count changed; VERSION stays `/6`.
 
 ## Log (newest first)
+- 2026-11-06 Claude Code / Opus 5.5 (director): owner said "Yes, merge it"; gates checked: main checkout clean, integration head `2fa0cfc` is the merge base, the last code or test commit `f962fe0` is reviewed and stamped, only this file changed after it.
 - 2026-11-06 Claude Code / Opus 5.5 (director): full suite PASS at `03f258a` (stamp `1803ac`), compared with T-045's baseline: 0 status changes. Review row for `f962fe0` recorded. S-1 closes for the noise-selection defect only (RR9), on merge. Not pushed, not merged.
 - 2026-11-05 Claude Code / Sonnet 5.5 (implementer): review fixes RR1-RR8 applied. Commits `7132d75` (tests), `f962fe0` (code and text; last code-changing). Stamps `989fb3` FAIL (RR7 first), `bfdc65`, `e9b677`, `893de6` on `f962fe0`. Mutant "cut one session short" survives (see the note above). Full suite not run. Not pushed, not merged.
 - 2026-11-05 Claude Code / Opus 5.5 (director): review saved; rulings RR1–RR9 appended; fixes handed back to the implementer.
@@ -169,5 +173,4 @@ Notes. (a) S3's new-rule column is 100 % presumably because the h = 120 rows hav
   acceptance designs or seeds exists. Hand-over to the implementer follows the commit of this file.
 
 ## Next action
-Owner: decide whether T-046 merges into the integration branch locally. No merge without that yes. After a yes, the director records
-it here, merges `task/T-046` with --no-ff, runs acceptance in a detached `T-046-check` worktree, then closes this task and updates the vault.
+Director: merge `task/T-046` with --no-ff, run acceptance in a detached `T-046-check` worktree, then close this task and update the vault.
