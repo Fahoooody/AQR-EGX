@@ -1,6 +1,6 @@
 # T-050 — Lit Instrument: scoped token layer and primitives behind a switch
 
-Status: REVIEW (implementation and checks complete; separate review of d0fe62c recorded, no open blocker or major; awaiting the owner merge decision, so not DONE and not integrated)
+Status: REVIEW (implementation and checks complete; separate review of d0fe62c recorded, no open blocker or major; on hold until T-049 integrates, by owner decision; not DONE and not integrated)
 Writer: Claude Code / claude-opus-5-5, since 2026-11-06 21:27 Cairo   (sole active writer; no handover pending)
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-050   Branch: task/T-050   Base: 2ecfcf10f8366e6c503df0762f87285ac9081a07
 Resources: test-home
@@ -30,6 +30,7 @@ Out of scope: migrating any screen (Phases 2 to 5); the ribbon and timeline char
 
 ## Owner decisions
 
+- 2026-11-07 "Wait for T-049" — owner (chat), on merging T-050: merge only after T-049 integrates.
 - 2026-11-06 "Start Phase 1" — owner (chat, Claude Code session).
 - 2026-11-06 "Accept direction" — owner (chat), on the Lit Instrument direction.
 - 2026-11-06 "Accept all three" — owner (chat), on: withhold annualised figures below 120 sessions; keep "before costs" as a labelled arithmetic add-back in the inspection block; new pages dark only, the terminal keeps its light theme for now.
@@ -94,4 +95,4 @@ Design consequence of the fix: with the System theme the look re-points nothing,
 
 ## Next action
 
-Owner decides whether to merge task/T-050 into the integration branch, and who does it. Merge after T-049 if possible, then run the post-integration check in a detached worktree. Phase 2 starts only after T-049 integrates.
+When T-049 has integrated, the owner gives the go-ahead and names the integrator; then merge task/T-050 into the integration branch and run the post-integration check in a detached worktree. Do not merge before that. Phase 2 also waits for T-049.
