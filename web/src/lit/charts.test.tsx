@@ -27,6 +27,13 @@ describe("seriesPaths", () => {
   it("treats NaN as missing", () => {
     expect(go([Number.NaN, 2, 3]).lines).toEqual(["M 10.00 2.00 L 20.00 3.00"]);
   });
+
+  it("breaks the line at a hole in a sparse array", () => {
+    const sparse: (number | null)[] = [1, 2];
+    sparse[3] = 4;
+    sparse[4] = 5;
+    expect(go(sparse).lines).toEqual(["M 0.00 1.00 L 10.00 2.00", "M 30.00 4.00 L 40.00 5.00"]);
+  });
 });
 
 describe("ScrubChart", () => {
@@ -52,6 +59,18 @@ describe("ScrubChart", () => {
     expect(s.getAttribute("aria-valuenow")).toBe("0");
     fireEvent.keyDown(s, { key: "End" });
     expect(s.getAttribute("aria-valuenow")).toBe("3");
+  });
+
+  it("leaves browser shortcuts alone", () => {
+    render(chart([1, 2, 3, 4]));
+    const s = screen.getByRole("slider");
+    expect(fireEvent.keyDown(s, { key: "ArrowLeft", altKey: true })).toBe(true);
+    expect(s.getAttribute("aria-valuenow")).toBe("3");
+  });
+
+  it("prints the scale, so a small move cannot pass as a large one", () => {
+    const { container } = render(chart([100, 100.5, null, 100.25]));
+    expect(container.querySelector(".l-scale")?.textContent).toBe("Scale 100.00 to 100.50");
   });
 
   it("shows the tooltip while scrubbing and closes it with Escape", () => {
@@ -102,32 +121,66 @@ describe("ScrubChart", () => {
 
 describe("TickGauge", () => {
   const lit = (c: HTMLElement) => c.querySelectorAll("[data-lit=true]").length;
+  const toned = (c: HTMLElement, tone: string) => c.querySelectorAll(`[data-tone=${tone}]`).length;
 
-  it("lights ticks in proportion to a probability", () => {
-    const { container } = render(<TickGauge label="DSR" ticks={50} value={0.5} />);
-    expect(lit(container)).toBe(26);
+  it("gives each tick an equal share, so ticks are exactly proportional", () => {
+    expect(render(<TickGauge label="A" ticks={50} value={0.5} />).container.querySelectorAll("line")).toHaveLength(50);
+    expect(lit(render(<TickGauge label="B" ticks={50} value={0.5} />).container)).toBe(25);
+    expect(lit(render(<TickGauge label="C" ticks={50} value={0.82} />).container)).toBe(41);
+    expect(lit(render(<TickGauge label="D" ticks={50} value={1} />).container)).toBe(50);
   });
 
-  it("lights nothing for a missing or impossible value", () => {
-    const a = render(<TickGauge label="A" value={null} />);
-    expect(lit(a.container)).toBe(0);
-    const b = render(<TickGauge label="B" value={1.4} />);
-    expect(lit(b.container)).toBe(0);
+  it("lights nothing for a real zero, and still draws the gauge", () => {
+    const { container } = render(<TickGauge label="A" value={0} />);
+    expect(lit(container)).toBe(0);
+    expect(container.querySelectorAll("line").length).toBeGreaterThan(0);
   });
 
-  it("marks one requirement tick", () => {
-    const { container } = render(<TickGauge label="DSR" ticks={50} value={0.5} requirement={0.9} />);
-    expect(container.querySelectorAll(".l-gauge-req")).toHaveLength(1);
+  it.each([[null], [1.4], [-0.1], [Number.NaN]])("states a missing or impossible value %s in words instead of an empty gauge", (value) => {
+    const { container } = render(<TickGauge label="A" value={value} missingReason="No value was stored." />);
+    expect(screen.getByText("Not available")).toBeTruthy();
+    expect(screen.getByText("No value was stored.")).toBeTruthy();
+    expect(container.querySelector("line")).toBeNull();
+  });
+
+  it.each([[0.95], [0.99], [0.75], [0.55], [0.51], [0.9], [0.05]])("draws requirement %s at its exact angle", (requirement) => {
+    const { container } = render(<TickGauge label="DSR" value={0.5} requirement={requirement} />);
+    const marks = container.querySelectorAll(".l-gauge-req");
+    expect(marks).toHaveLength(1);
+    const a = Math.PI * (1 - requirement);
+    expect(Number(marks[0]?.getAttribute("x2"))).toBeCloseTo(130 + 127 * Math.cos(a), 1);
+    expect(Number(marks[0]?.getAttribute("y2"))).toBeCloseTo(130 - 127 * Math.sin(a), 1);
+  });
+
+  it("splits a composition without favouring the first segment", () => {
+    const { container } = render(<TickGauge label="Mix" ticks={50} segments={[{ name: "A", share: 0.5, tone: "a" }, { name: "B", share: 0.5, tone: "c" }]} />);
+    expect(toned(container, "a")).toBe(25);
+    expect(toned(container, "c")).toBe(25);
+  });
+
+  it("gives a 2% share one tick and a 0% share none", () => {
+    const { container } = render(<TickGauge label="Mix" ticks={50} segments={[{ name: "Z", share: 0, tone: "b" }, { name: "A", share: 0.02, tone: "a" }, { name: "B", share: 0.98, tone: "c" }]} />);
+    expect(toned(container, "b")).toBe(0);
+    expect(toned(container, "a")).toBe(1);
+    expect(toned(container, "c")).toBe(49);
   });
 
   it("does not light past the end of an incomplete composition", () => {
     const { container } = render(<TickGauge label="Mix" ticks={50} segments={[{ name: "A", share: 0.5, tone: "a" }]} />);
-    expect(lit(container)).toBe(26);
+    expect(lit(container)).toBe(25);
   });
 
-  it("carries its meaning in a label", () => {
-    render(<TickGauge label="Deflated Sharpe 0.82" value={0.82} />);
-    expect(screen.getByRole("img", { name: "Deflated Sharpe 0.82" })).toBeTruthy();
+  it.each([[[0.7, 0.7]], [[-0.1, 0.5]], [[Number.NaN, 0.5]]])("refuses impossible shares %s", (shares) => {
+    const { container } = render(<TickGauge label="Mix" missingReason="Shares did not add up." segments={shares.map((share, i) => ({ name: `S${i}`, share, tone: "a" as const }))} />);
+    expect(screen.getByText("Shares did not add up.")).toBeTruthy();
+    expect(container.querySelector("line")).toBeNull();
+  });
+
+  it("carries its meaning in a label and keeps centre text outside the image", () => {
+    render(<TickGauge label="Deflated Sharpe 0.82" value={0.82}><span>0.82</span></TickGauge>);
+    const img = screen.getByRole("img", { name: "Deflated Sharpe 0.82" });
+    expect(img.textContent).not.toContain("0.82");
+    expect(screen.getByText("0.82")).toBeTruthy();
   });
 });
 
@@ -140,7 +193,17 @@ describe("PillBars", () => {
   it("draws on a shared zero baseline with height proportional to value", () => {
     const { container } = render(<PillBars name="Folds" height={100} items={items} />);
     const fills = [...container.querySelectorAll<HTMLElement>("[data-mark=fill]")];
-    expect(fills.map((f) => [f.style.top, f.style.height])).toEqual([["0px", "75px"], ["75px", "25px"], ["75px", "2px"]]);
+    expect(fills.map((f) => [f.style.top, f.style.height])).toEqual([["0px", "75px"], ["75px", "25px"], ["73px", "2px"]]);
+  });
+
+  it("keeps a tiny value on the correct side of zero", () => {
+    const { container } = render(<PillBars name="Folds" height={100} items={[
+      { key: "a", label: "A", value: 100, text: "100" }, { key: "b", label: "B", value: -100, text: "−100" },
+      { key: "c", label: "C", value: 0.001, text: "0.001" }, { key: "d", label: "D", value: -0.001, text: "−0.001" },
+    ]} />);
+    const fills = [...container.querySelectorAll<HTMLElement>("[data-mark=fill]")];
+    expect(fills[2]?.style.top).toBe("48px");
+    expect(fills[3]?.style.top).toBe("50px");
   });
 
   it("draws no bar and prints not available for a missing value, whatever text was passed", () => {

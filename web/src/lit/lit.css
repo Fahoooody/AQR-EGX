@@ -3,8 +3,10 @@
    glyph and a word.
 
    Scope: tokens and re-pointing apply only under :root[data-look="lit"], set by look.ts and off by default. Re-pointing
-   also yields to an explicit light theme, because this look is dark only. Component classes all start with .l- and appear
-   only in markup from primitives.tsx and charts.tsx. lit.test.ts enforces this. */
+   also needs an explicit dark theme, because this look is dark only. The System theme removes data-theme and script then
+   resolves it from the operating system, so an absent attribute must not count as dark: Dockview and nested containers
+   could turn light under dark variables. Component classes all start with .l- and appear only in markup from
+   primitives.tsx and charts.tsx. lit.test.ts enforces this. */
 
 :root[data-look="lit"] {
   --l-ink: #f6f4ff; --l-ink-2: #d0cde3;
@@ -24,8 +26,8 @@
 }
 
 /* Existing pages and Simple View take the palette. Layout, density and components stay theirs. */
-:root[data-look="lit"]:not([data-theme="light"]),
-:root[data-look="lit"]:not([data-theme="light"]) .simple-ui {
+:root[data-look="lit"][data-theme="dark"],
+:root[data-look="lit"][data-theme="dark"] .simple-ui {
   --bg: #0a0914; --surface: #17152e; --surface-2: #1f1c3a; --border: #2e2b4a;
   --text: #f6f4ff; --text-2: #d0cde3; --text-3: #b9b5d0;
   --accent: #f6f4ff; --accent-text: #14122a; --accent-soft: rgb(212 245 90 / 14%);
@@ -37,16 +39,16 @@
   --radius: 16px; --shadow: inset 0 1px 0 rgb(255 255 255 / 16%), inset 0 0 0 1px rgb(255 255 255 / 8%);
   color-scheme: dark;
 }
-:root[data-look="lit"]:not([data-theme="light"]) body {
+:root[data-look="lit"][data-theme="dark"] body {
   background: radial-gradient(1100px 620px at 78% -8%, #2a2170 0%, transparent 62%),
     radial-gradient(900px 560px at 4% 2%, #1b1547 0%, transparent 60%), #0a0914;
   background-repeat: no-repeat; background-attachment: fixed;
 }
-:root[data-look="lit"]:not([data-theme="light"]) .simple-ui { background: transparent; }
+:root[data-look="lit"][data-theme="dark"] .simple-ui { background: transparent; }
 
 /* The terminal takes tokens only (Dockview panels are not bento). Its accent also paints price lines and report chips,
    so it is neutral: lime stays reserved for selection (the soft fill) and for the focus ring. */
-:root[data-look="lit"]:not([data-theme="light"]) .term {
+:root[data-look="lit"][data-theme="dark"] .term {
   --t-page: #0a0914; --t-chrome: #100e20; --t-panel: #14122a; --t-panel-head: #14122a; --t-input: #0d0b1c; --t-raise: #1d1a36;
   --t-hover: #24213f; --t-active: #2c2850; --t-divider: #2a2745; --t-border: #38345a; --t-border-strong: #4d4973;
   --t-text: #f6f4ff; --t-text-strong: #ffffff; --t-text-2: #d0cde3; --t-text-3: #b9b5d0;

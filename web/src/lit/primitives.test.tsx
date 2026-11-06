@@ -27,6 +27,12 @@ describe("Figure", () => {
     expect(container.textContent).not.toMatch(/\d/);
   });
 
+  it("says not available when an untyped source passes undefined", () => {
+    const fromUntyped = { value: undefined, reason: "Field absent." } as unknown as { value: null; reason: string };
+    render(<Figure label="Sharpe" period="Sep" basis="Out of sample" {...fromUntyped} />);
+    expect(screen.getByText("Not available")).toBeTruthy();
+  });
+
   it("refuses incomplete figures at compile time", () => {
     const refused = [
       // @ts-expect-error a figure must state its basis

@@ -28,7 +28,7 @@ export function seriesPaths(values: (number | null)[], x: (i: number) => number,
     else lines.push(`M ${run.map(at).join(" L ")}`);
     run = [];
   };
-  values.forEach((v, i) => { if (usable(v)) run.push(i); else flush(); });
+  for (let i = 0; i < values.length; i++) { if (usable(values[i])) run.push(i); else flush(); }
   flush();
   return { lines, dots };
 }
@@ -65,6 +65,7 @@ export function ScrubChart({ label, x, series, format, zeroBased, height = 180, 
     setTip(true);
   };
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return; // browser shortcuts, such as Alt+Left
     const big = Math.max(5, Math.round(n / 12));
     const to: Record<string, number> = {
       ArrowLeft: i - 1, ArrowDown: i - 1, ArrowRight: i + 1, ArrowUp: i + 1, PageDown: i - big, PageUp: i + big, Home: 0, End: n - 1,
@@ -104,6 +105,7 @@ export function ScrubChart({ label, x, series, format, zeroBased, height = 180, 
           onPointerMove={onPointer} onPointerLeave={() => setTip(false)} onBlur={() => setTip(false)} />
       </div>
       <p className="l-readout"><b>{when}</b>{series.map((s) => <span key={s.name}> · {s.name} <b>{shown(s, i)}</b></span>)}</p>
+      <p className="l-figmeta l-scale">Scale {format(scale.lo)} to {format(scale.hi)}</p>
     </div>
   );
 }
@@ -112,32 +114,50 @@ export interface GaugeSegment { name: string; share: number; tone: MarkTone }
 
 const TONE_COLOUR: Record<MarkTone, string> = { line: "var(--l-c-line)", a: "var(--l-c-a)", b: "var(--l-c-b)", c: "var(--l-c-c)" };
 
+const inUnit = (v: number | null | undefined): v is number => usable(v) && v >= 0 && v <= 1;
+
 /** For a bounded quantity only: a probability (`value`, with an optional `requirement`) or a composition of shares
- * (`segments`). A value outside 0 to 1 is not drawn, because no tick position could represent it. */
-export function TickGauge({ label, ticks = 50, value, requirement, segments, children }: {
-  label: string; ticks?: number; value?: number | null; requirement?: number; segments?: GaugeSegment[]; children?: ReactNode;
+ * (`segments`). Each tick stands for an equal share at the middle of its slot, so `ticks` of them cover the range exactly,
+ * and the requirement is its own mark at its exact position. An input that no position could represent is stated in
+ * words: an empty gauge would read as a real zero. */
+export function TickGauge({ label, ticks = 50, value, requirement, segments, missingReason = "No value was stored.", children }: {
+  label: string; ticks?: number; value?: number | null; requirement?: number; segments?: GaugeSegment[]; missingReason?: string; children?: ReactNode;
 }) {
   const R = 118, r0 = 94, cx = 130, cy = 130;
-  const v = usable(value) && value >= 0 && value <= 1 ? value : null;
   const stops: { to: number; tone: MarkTone }[] = [];
-  let sum = 0;
-  for (const s of segments ?? []) { sum += s.share; stops.push({ to: sum, tone: s.tone }); }
+  let sum = 0, sharesValid = true;
+  for (const s of segments ?? []) {
+    if (!inUnit(s.share)) sharesValid = false;
+    sum += s.share;
+    stops.push({ to: sum, tone: s.tone });
+  }
+  if (sum > 1 + 1e-9) sharesValid = false;
+  if (!sharesValid || (value !== undefined && !inUnit(value)) || (requirement !== undefined && !inUnit(requirement))) {
+    return <NotAvailable reason={missingReason} />;
+  }
+  const spoke = (f: number, outer: number) => {
+    const a = Math.PI * (1 - f);
+    return {
+      x1: (cx + r0 * Math.cos(a)).toFixed(2), y1: (cy - r0 * Math.sin(a)).toFixed(2),
+      x2: (cx + outer * Math.cos(a)).toFixed(2), y2: (cy - outer * Math.sin(a)).toFixed(2),
+    };
+  };
   const lines = [];
-  for (let k = 0; k <= ticks; k++) {
-    const f = k / ticks, a = Math.PI * (1 - f), eps = 1e-9;
-    const isReq = requirement !== undefined && Math.abs(f - requirement) < 0.5 / ticks;
-    const stop = stops.find((q) => f <= q.to + eps);
-    const on = v !== null && f <= v + eps;
-    const R2 = isReq ? R + 9 : R;
+  for (let k = 0; k < ticks; k++) {
+    const f = (k + 0.5) / ticks;
+    const stop = stops.find((q) => f < q.to);
+    const on = typeof value === "number" && f < value;
     lines.push(
-      <line key={k} x1={(cx + r0 * Math.cos(a)).toFixed(1)} y1={(cy - r0 * Math.sin(a)).toFixed(1)} x2={(cx + R2 * Math.cos(a)).toFixed(1)}
-        y2={(cy - R2 * Math.sin(a)).toFixed(1)} className={`l-gauge-tick${on ? " l-gauge-on" : ""}${isReq ? " l-gauge-req" : ""}`}
-        data-lit={on || stop ? "true" : undefined} style={stop ? { stroke: TONE_COLOUR[stop.tone] } : undefined} />,
+      <line key={k} {...spoke(f, R)} className={`l-gauge-tick${on ? " l-gauge-on" : ""}`} data-lit={on || stop ? "true" : undefined}
+        data-tone={stop?.tone} style={stop ? { stroke: TONE_COLOUR[stop.tone] } : undefined} />,
     );
   }
   return (
-    <div className="l-gauge" role="img" aria-label={label}>
-      <svg viewBox="-4 0 268 142" aria-hidden="true">{lines}</svg>
+    <div className="l-gauge">
+      <svg viewBox="-4 0 268 142" role="img" aria-label={label}>
+        {lines}
+        {requirement !== undefined ? <line {...spoke(requirement, R + 9)} className="l-gauge-tick l-gauge-req" /> : null}
+      </svg>
       {children ? <div className="l-gauge-c">{children}</div> : null}
     </div>
   );
@@ -163,14 +183,16 @@ export function PillBars({ items, name, height = 132, selected, onSelect }: {
       {items.map((t) => {
         const has = usable(t.value), text = has ? t.text : UNAVAILABLE;
         const sel = selected === t.key;
-        const top = has ? y(Math.max(t.value as number, 0)) : 0, bottom = has ? y(Math.min(t.value as number, 0)) : 0;
+        // Bars grow away from the zero line, so even a 2 px minimum stays on the correct side of it.
+        const zero = y(0), bar = has ? Math.max(2, Math.abs(y(t.value as number) - zero)) : 0;
+        const top = has && (t.value as number) >= 0 ? zero - bar : zero;
         const body = (
           <>
             <span className="l-tube-v">{text}</span>
             <span className="l-plot" style={{ height }}>
               <span className="l-track" />
-              <span className="l-zero" style={{ top: y(0) }} />
-              {has ? <span className={`l-fill${sel ? " l-fill-sel" : ""}`} data-mark="fill" style={{ top, height: Math.max(2, bottom - top) }} /> : null}
+              <span className="l-zero" style={{ top: zero }} />
+              {has ? <span className={`l-fill${sel ? " l-fill-sel" : ""}`} data-mark="fill" style={{ top, height: bar }} /> : null}
             </span>
             <span>{t.label}</span>
           </>

@@ -63,7 +63,7 @@ export function Figure(p: FigureProps) {
   return (
     <div>
       <div className="l-lab">{p.label}</div>
-      {p.value === null ? <NotAvailable reason={p.reason} /> : (
+      {p.value === null || p.value === undefined ? <NotAvailable reason={p.reason ?? "No value was supplied."} /> : (
         <div className={p.size === "hero" ? "l-hero" : "l-val"}>{p.value}{p.unit ? <span className="l-u">{p.unit}</span> : null}</div>
       )}
       <p className="l-figmeta">{p.period} · {p.basis}</p>
