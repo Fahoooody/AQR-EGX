@@ -26,6 +26,7 @@ from egxlab.db.store import Store
 from egxlab.newsdoc import capture as cap
 from egxlab.newsdoc.records import FetchAttempt
 from egxlab.ops import backup
+from tests.newsdelivery import chain_claim
 
 CAIRO = timezone(timedelta(hours=2))
 T0 = datetime(2026, 11, 3, 9, 0, tzinfo=CAIRO)
@@ -46,9 +47,13 @@ def home(tmp_path):
     s.close()
 
 
-def _capture(st, s, body, *, key="egx-bulletin-1", url=URL, status=200, at=T0, **kw):
+def _capture(st, s, body, *, key="egx-bulletin-1", url=URL, status=200, at=T0, claim=True, **kw):
+    """Deliver one page the way a fetcher that has read the chain does (see ``tests/newsdelivery.py``)."""
     kw.setdefault("retention_basis", "synthetic test material")
     kw.setdefault("granted_by", "synthetic test harness")
+    if claim and "expected_predecessor" not in kw:
+        kw["expected_predecessor"] = chain_claim(s, source_id="fixture:egx-beta", url=url,
+                                                 requested_at=at, body=body, doc_key=key)
     return cap.capture(s, st, source_id="fixture:egx-beta", url=url, body=body, requested_at=at,
                        responded_at=at + timedelta(seconds=2), run_id="run-1", status=status,
                        headers={"content-type": "text/html"}, doc_key=key, **kw)

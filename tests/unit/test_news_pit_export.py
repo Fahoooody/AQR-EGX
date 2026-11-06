@@ -11,6 +11,7 @@ Synthetic documents in a temporary home. No network, no model, no production sto
 from __future__ import annotations
 
 import csv
+import inspect
 import io
 import json
 from datetime import date, datetime, timedelta, timezone
@@ -31,6 +32,7 @@ from egxlab.newsdoc import facts as F
 from egxlab.newsdoc import health as H
 from egxlab.newsdoc import report as R
 from egxlab.newsdoc.records import LinkStatus, SourceState
+from tests.newsdelivery import chain_claim
 
 CAIRO = timezone(timedelta(hours=2))
 START = date(2020, 1, 1)
@@ -45,6 +47,10 @@ For the full year 2025
 Revenue 3,400 million EGP
 Net profit 1,250.5 million EGP
 """
+
+# The records-only reading is reached by naming an ask, not by leaving a flag at a default. One module-level ask
+# keeps the reconstructions in this file comparable — the identity of a records-only body includes who requested it.
+AUDIT = X.AuditRequest(requested_by="Owner's audit", purpose="check what the grants in force at the instant permitted")
 
 
 @pytest.fixture
@@ -268,15 +274,22 @@ def test_a_tag_recorded_after_the_cutoff_is_invisible_to_an_earlier_view(home):
 
 # ------------------------------------------------------- the trusted write clock (blocker 5, Claude 9f154c9)
 def deliver(home, body, *, key="cib-2025-fy", at=T1, uses=("search",), granted_by="Owner",
-            source_id="fixture:egx-beta", url="https://example.invalid/bulletin/1", **kw):
+            source_id="fixture:egx-beta", url="https://example.invalid/bulletin/1", claim=True, **kw):
     """One delivery through the real capture path, on the clocks the delivery declares.
 
     The write clock is not this helper's to state — production reads it inside ``capture`` and so does the test,
     through the pinned ``clock`` fixture. A test that wants a late arrival moves that clock forward before
     calling, which is the only way to ask "what if this row had not been written yet?" without the suite
     depending on today's date.
+
+    ``claim`` carries the ordering answer a fetcher that has read the chain gives (see
+    ``tests/newsdelivery.py``): for a document the record already holds, that claim — and not any clock the
+    delivery declares — is what lets a restatement register. ``claim=False`` is the refused shape.
     """
     st, s, _ = home
+    if claim and "expected_predecessor" not in kw:
+        kw["expected_predecessor"] = chain_claim(s, source_id=source_id, url=url, requested_at=at,
+                                                 body=body, doc_key=key)
     return CP.capture(s, st, source_id=source_id, url=url, body=body, requested_at=at, responded_at=at,
                       status=200, run_id="run-1", granted_by=granted_by, retention_basis="synthetic test material",
                       source_identity="Test Issuer IR", doc_key=key, headers={"content-type": "text/plain"},
@@ -307,12 +320,12 @@ def test_a_review_written_late_with_an_earlier_declared_date_reaches_no_earlier_
     early = X.snapshot(s, T2)
     assert early["facts"] == [] and early["excluded"] == {"candidate": 2}, early["excluded"]
     assert X.publish(s, at=T2).created == (), "a publish pass at T2 cannot see a T3 write"
-    assert X.claims_at(s, T2) == [] and X.engine_payload(s, T2)["rows"] == []
+    assert X.claims_at(s, T2).claims == () and X.engine_payload(s, T2)["rows"] == []
     at_t3 = X.snapshot(s, T3)
     assert [r["fact_id"] for r in at_t3["facts"]] == [cand.fact_id]
     assert at_t3["excluded"] == {"candidate": 1}, "the other reading is still an open candidate at T3"
     assert len(X.publish(s, at=T3).created) == 1
-    assert X.claims_at(s, T2) == [], "the claim written later still keeps its write clock, not its declared one"
+    assert X.claims_at(s, T2).claims == (), "the claim written later still keeps its write clock, not its declared one"
 
 
 def test_a_candidate_written_late_is_absent_from_an_earlier_instant_even_with_the_page_already_there(home, clock):
@@ -341,8 +354,8 @@ def test_a_grant_written_late_does_not_open_an_earlier_view(home, clock):
     """Historical evidence inclusion, tested on its own: a permission row arriving later widens nothing.
 
     The delivery at T3 restates the page and carries a *wider* grant; the instant under the reader's question is
-    T2, where the grant in force covered ``search`` alone. Both the served and the audit reading refuse the wider
-    use, so the axis a caller chooses can only take rows away, never hand them back.
+    T2, where the grant in force covered ``search`` alone. Both the served view and the records-only reconstruction
+    refuse the wider use, so the axis a caller chooses can only take rows away, never hand them back.
     """
     st, s, _ = home
     deliver(home, STATEMENT.encode(), at=T1, uses=("search",))
@@ -353,23 +366,24 @@ def test_a_grant_written_late_does_not_open_an_earlier_view(home, clock):
     clock.at(T3)
     deliver(home, STATEMENT.replace("1,250.5", "1,254.0").encode(), at=T2, revision_reason="restated",
             uses=("search", "assistant_context"))
-    for enforce in (True, False):
-        body = X.snapshot(s, T2, use="assistant_context", enforce_current=enforce)
+    for ask in (None, AUDIT):
+        body = X.snapshot(s, T2, use="assistant_context", records_only=ask)
         assert body["documents"] == [] and body["facts"] == []
-        assert withheld(body) == {"cib-2025-fy": "USE_NOT_GRANTED"}, f"enforce_current={enforce}"
-        assert X.claims_at(s, T2, use="assistant_context", enforce_current=enforce) == []
-    for enforce in (True, False):
-        assert len(X.snapshot(s, T2, use="search", enforce_current=enforce)["facts"]) == 1, \
+        assert withheld(body) == {"cib-2025-fy": "USE_NOT_GRANTED"}, f"records_only={ask}"
+        assert X.claims_at(s, T2, use="assistant_context", records_only=ask).claims == ()
+    for ask in (None, AUDIT):
+        assert len(X.snapshot(s, T2, use="search", records_only=ask)["facts"]) == 1, \
             "the use the instant did grant keeps its row on both readings"
-        assert len(X.claims_at(s, T2, use="search", enforce_current=enforce)) == 1
+        assert len(X.claims_at(s, T2, use="search", records_only=ask).claims) == 1
 
 
 def test_a_narrowing_written_late_holds_an_older_view_back_when_it_is_served_now(home, clock):
     """Current access, tested apart from inclusion: a grant taken back since applies to a historical view today.
 
     The same instant, the same rows, two callers. The one being served now gets the document withheld and the
-    reason names the standing record; the one reproducing an issued artifact gets the bytes it had, with the
-    section that says it is an audit reading. Nothing in the store changes between them.
+    reason names the standing record; the one who asked for the records-only reconstruction gets the rows the
+    instant's own grant permitted, with the section that says what the reading is and who requested it. Nothing in
+    the store changes between them, and the reconstruction is not the issued artifact — its digest differs.
     """
     st, s, _ = home
     deliver(home, STATEMENT.encode(), at=T1, uses=("search", "assistant_context"))
@@ -388,14 +402,17 @@ def test_a_narrowing_written_late_holds_an_older_view_back_when_it_is_served_now
     assert "narrowing" in body["access"]["documents"][0]["detail"]
     assert body["access"]["axis"] == "served" and body["access"]["by_standing_record"] == 1
     assert any("restriction the record carries" in n for n in body["notes"])
-    assert X.claims_at(s, T2, use="assistant_context") == []
+    assert X.claims_at(s, T2, use="assistant_context").claims == ()
     assert X.engine_payload(s, T2, use="assistant_context")["rows"] == []
 
-    issued = X.snapshot(s, T2, use="assistant_context", enforce_current=False)
+    issued = X.snapshot(s, T2, use="assistant_context", records_only=AUDIT)
     assert [d["doc_key"] for d in issued["documents"]] == ["cib-2025-fy"] and len(issued["facts"]) == 1
-    assert issued["access"]["axis"] == "audit reproduction" and issued["access"]["by_standing_record"] == 0
-    assert len(X.claims_at(s, T2, use="assistant_context", enforce_current=False)) == 1
+    assert issued["access"]["axis"] == "records-only reconstruction" and issued["access"]["by_standing_record"] == 0
+    assert issued["access"]["requested_by"] == "Owner's audit"
+    assert len(X.claims_at(s, T2, use="assistant_context", records_only=AUDIT).claims) == 1
     assert len(claims(s)) == 1, "the narrowing deleted and edited nothing: it changed who is shown the row"
+    assert issued["digest"] != body["digest"], "the two readings of one instant are two artifacts, not one body " \
+                                               "with a footnote"
 
 
 def test_a_source_health_view_ignores_an_attempt_this_system_had_not_recorded_yet(home, clock):
@@ -507,7 +524,9 @@ def test_every_surface_loses_rows_whose_only_later_clock_is_the_one_this_system_
     assert after["digest"] == snap_digest
     assert R.render(s, st, T2)["markdown_sha256"] == report_sha, "the report a T2 reader was handed still renders alike"
     assert X.engine_payload(s, T2)["digest"] == feed["digest"], "and the feed did not gain a row either"
-    assert len(X.claims_at(s, T2)) == 1, "only the review already written at T1 backs a T2 claim"
+    assert len(X.claims_at(s, T2).claims) == 1, "only the review already written at T1 backs a T2 claim"
+    assert X.claims_at(s, T2).digest == X.engine_payload(s, T2)["digest"], \
+        "the labelled feed and the payload are one answer in two encodings, so they carry one identity"
 
     at_t3 = X.snapshot(s, T3)
     assert len(at_t3["facts"]) == 2 and at_t3["events"], "the same three writes are visible at their own instant"
@@ -529,7 +548,7 @@ def test_the_engine_feed_is_bounded_by_the_write_clock_when_every_declared_clock
     F.confirm_by_owner(s, fact_id=cand.fact_id, by="owner", at=T1)
 
     assert X.engine_payload(s, T2)["rows"] == [], "the declared date alone would have handed this row out"
-    assert X.claims_at(s, T2) == []
+    assert X.claims_at(s, T2).claims == ()
     assert X.publish(s, at=T2).created == (), "a publish pass at T2 has nothing to write"
     assert X.snapshot(s, T2)["facts"] == [] and X.snapshot(s, T2)["excluded"] == {}
     assert len(X.publish(s, at=T3).created) == 1
@@ -543,23 +562,61 @@ def test_the_health_rows_a_view_shows_are_counted_as_rows_with_no_write_clock_co
     ``SourceHealth`` has no ``persisted_at`` column, so a view cannot vouch for when the judgement was written —
     only for the attempts inside its window, which are bounded by their own clocks. Before any health row is on the
     record the count is zero even though the view may still show sources (a source with no usable attempt is
-    reported as UNKNOWN, and UNKNOWN is not a record); after one is recorded, the count says so in words.
+    reported as UNKNOWN, and UNKNOWN is not a record); after one is recorded, the count says so in words. The
+    population is a sum over ``no_column_of``, so this row reads the health entry rather than the total.
     """
     st, s, _ = home
     deliver(home, STATEMENT.encode(), at=T1)
     body = X.snapshot(s, T3)
-    assert body["sources"] and body["persistence"]["no_column"] == 0, \
+    assert body["sources"] and body["persistence"]["no_column_of"]["source_health"] == 0, \
         "the source is listed from its attempt, but no health row has been recorded yet"
 
     H.derive(s, source_id="fixture:egx-beta", as_of=T2, record=True, origin=C.Origin.DEMO)
     shown = X.snapshot(s, T3)
     assert [r["source_id"] for r in shown["sources"] if "health_id" in r] == ["fixture:egx-beta"]
-    assert shown["persistence"]["no_column"] == 1, shown["persistence"]
+    assert shown["persistence"]["no_column_of"]["source_health"] == 1, shown["persistence"]
+    assert shown["persistence"]["no_column"] == sum(shown["persistence"]["no_column_of"].values())
     note = [n for n in shown["notes"] if "newsdoc.health" in n]
     assert len(note) == 1 and note[0].startswith("1 source state(s) of the 1 shown here"), shown["notes"]
     assert "no write-clock column at all" in note[0], note[0]
-    assert X.snapshot(s, T1)["persistence"]["no_column"] == 0, \
+    assert X.snapshot(s, T1)["persistence"]["no_column_of"]["source_health"] == 0, \
         "a health row whose window starts later is not a row this instant shows"
+
+
+def test_the_two_claim_types_behind_a_view_are_counted_as_rows_with_no_write_clock_too(home, clock):
+    """G3-2: the counts named every row the guarantee reaches and silently skipped two it does not.
+
+    A publication claim is a date the source printed, held in ``PublicationClaim`` with the instant this system
+    read it; a feed row is the shared ``contracts.EvidenceClaim``, whose clocks are the ``available_at`` and
+    ``recorded_at`` the publisher passed. Neither type has a ``persisted_at`` column, so neither is bounded by a
+    clock this system read for itself — and before this test they appeared in *no* population at all, which left
+    the snapshot free to imply that the whole view was bounded. They are counted now, named in their own entry of
+    ``no_column_of``, and the note says which of the three kinds each count belongs to.
+    """
+    st, s, _ = home
+    clock.at(T3)
+    observe(s, "obs-1")
+    add_doc(home, "clockless.txt", STATEMENT, key="clockless", now=T1)
+    cand = of_metric(propose(s, doc="clockless", at=T1), "net_profit_or_loss")
+    confirm(s, cand, at=T2)
+
+    before = X.snapshot(s, T2)
+    assert before["persistence"]["no_column_of"] == {"source_health": 0, "publication_claims": 0, "feed_claims": 0}, \
+        before["persistence"]
+    assert not [n for n in before["notes"] if "publication claim" in n], "nothing is reported that is not on the record"
+
+    claim = CP.parse_publication_claim(s, source_id="fixture:egx-beta", raw_value="2026-03-31", observed_at=T3)
+    published = X.publish(s, at=T3)
+    assert claim is not None and len(published.created) == 1, published
+
+    body = X.snapshot(s, T3)
+    kinds = body["persistence"]["no_column_of"]
+    assert kinds["publication_claims"] == 1 and kinds["feed_claims"] == 1, kinds
+    assert body["persistence"]["no_column"] == sum(kinds.values()), body["persistence"]
+    note = [n for n in body["notes"] if "publication claim(s)" in n]
+    assert len(note) == 1 and "1 publication claim(s) and 1 feed claim(s)" in note[0], body["notes"]
+    assert "no write-clock column either" in note[0], note[0]
+    assert body["facts"], "the feed row and its claim are real rows of this view, not a fixture beside it"
 
 
 def test_late_arrivals_leave_the_earlier_snapshot_report_and_digest_byte_identical(home):
@@ -610,7 +667,9 @@ def test_the_engine_feed_keeps_the_same_line_the_snapshot_keeps(home):
     feed_before = X.engine_payload(s, T2)
     run = X.publish(s, at=T3)
     assert len(run.created) == 1, run.reason
-    assert X.claims_at(s, T2) == [], "the feed a reader at T2 may use stays empty"
+    assert X.claims_at(s, T2).claims == (), "the feed a reader at T2 may use stays empty"
+    assert X.claims_at(s, T2).withheld == 0, "nothing was gated here: the row was not on the record yet, which is " \
+                                             "a different fact and the feed keeps the two apart"
     assert X.engine_payload(s, T2)["digest"] == feed_before["digest"], "publishing later must not move an earlier feed"
     assert X.engine_payload(s, T2)["rows"] == []
     at_t3 = X.engine_payload(s, T3)
@@ -733,13 +792,14 @@ def test_an_owner_withdrawal_hides_the_document_from_every_view_rendered_after_i
     md = R.render(s, st, T2)["markdown"]
     for leak in ("Consolidated Financial Statements", "1,250.5", "3,400"):
         assert leak not in md, f"{leak!r} reached a report served after the withdrawal"
-    audit = X.snapshot(s, T2, enforce_current=False)
+    audit = X.snapshot(s, T2, records_only=AUDIT)
     assert (audit["documents"], audit["facts"], audit["events"]) == (issued["documents"], issued["facts"],
                                                                      issued["events"]), \
-        "the rows an earlier serving issued are still reproducible, unchanged, for audit"
-    assert audit["counts"] == issued["counts"] and audit["access"]["axis"] == "audit reproduction"
-    assert audit["digest"] != issued["digest"], "the body names the axis that produced it, so an audit reading " \
-                                                "cannot be passed off as a served one"
+        "the rows an earlier serving showed are still reachable for a caller who names the ask, because the " \
+        "withdrawal narrows who is served, not what the record holds"
+    assert audit["counts"] == issued["counts"] and audit["access"]["axis"] == "records-only reconstruction"
+    assert audit["digest"] != issued["digest"], "the body names the axis and the ask that produced it, so a " \
+                                                "reconstruction cannot be passed off as the served one"
 
 
 def test_a_mark_added_after_the_instant_holds_an_older_view_back_when_it_is_served_now(home):
@@ -774,20 +834,25 @@ def test_a_mark_added_after_the_instant_holds_an_older_view_back_when_it_is_serv
 
     at_the_mark = X.snapshot(s, T3)
     assert withheld(at_the_mark) == {"cib-2025-fy": "RESTRICTED"}, "at T3 the instant itself refuses: no NOW_* needed"
-    assert X.snapshot(s, T2, enforce_current=False)["facts"], "the audit reading of T2 keeps the rows it issued"
+    assert X.snapshot(s, T2, records_only=AUDIT)["facts"], \
+        "the records-only reading of T2 keeps the rows that instant permitted, mark on the later one aside"
 
 
 def test_an_issued_report_stays_on_disk_unchanged_while_a_later_serving_is_written_beside_it(home):
     """Preserving an artifact and enforcing today's restriction on it are two jobs, and the file names keep both.
 
     A report is saved under its own digest, so a view that changed because of an access change cannot overwrite
-    the file already issued — it lands as a second file. The first file's bytes are the audit record; the second
-    is what this system will hand a reader now.
+    the file already issued — it lands as a second file. The first file's bytes are the audit record; the second is
+    what this system will hand a reader now. Reproducing the first is a read of that file (:func:`replay`), not a
+    second serving and not a reconstruction: the withdrawal cannot edit bytes already issued, and no new call can
+    put them back into circulation as a fresh report.
     """
     st, s, _ = home
     add_doc(home, "f.txt", STATEMENT)
     observe(s, "obs-1")
     confirm(s, of_metric(propose(s, doc="cib-2025-fy"), "net_profit_or_loss"), at=T1)
+    issued = R.render(s, st, T2)
+    issued_digest, issued_sha = issued["digest"], issued["markdown_sha256"]
     first_path = R.save(s, st, T2)
     first_text = first_path.read_text(encoding="utf-8")
     L.set_permission(s, "cib-2025-fy", uses=[], granted_by="Owner", basis="withdrawn", now=T3)
@@ -799,9 +864,15 @@ def test_an_issued_report_stays_on_disk_unchanged_while_a_later_serving_is_writt
     second_text = second_path.read_text(encoding="utf-8")
     assert "Consolidated Financial Statements" not in second_text and "1,250.5" not in second_text
     assert "NOW_WITHDRAWN" in second_text and "served" in second_text
-    audit_text = R.render(s, st, T2, enforce_current=False)["markdown"]
-    assert "audit reproduction" in audit_text, "the reproduction says what it is, so it cannot be mistaken for a " \
-                                               "report to hand on"
+    audit_text = R.to_markdown(X.snapshot(s, T2, records_only=AUDIT), mode=st.mode)
+    assert "records-only reconstruction" in audit_text, "the reconstruction says what it is, so it cannot be " \
+                                                        "mistaken for a report to hand on"
+    replay = R.replay(st, issued_digest)
+    assert replay["markdown"] == first_text and replay["markdown_sha256"] == issued_sha, \
+        "the issued bytes come back exactly, from the file"
+    assert replay["axis"] == "served", "and it carries the axis of the pass that issued it, not a new one"
+    with pytest.raises(ValueError, match="render"):
+        R.render(s, st, T2, records_only=AUDIT)
 
 
 def test_a_later_grant_cannot_rewrite_an_earlier_snapshot_or_report(home):
@@ -816,31 +887,30 @@ def test_a_later_grant_cannot_rewrite_an_earlier_snapshot_or_report(home):
     add_doc(home, "g.txt", STATEMENT)
     observe(s, "obs-1")
     confirm(s, of_metric(propose(s, doc="cib-2025-fy"), "net_profit_or_loss"), at=T1)
-    first = {enforce: X.snapshot(s, T2, use="assistant_context", enforce_current=enforce)
-             for enforce in (True, False)}
-    assert first[True]["documents"] == [] and withheld(first[True]) == {"cib-2025-fy": "USE_NOT_GRANTED"}
-    assert first[False]["access"]["axis"] == "audit reproduction", (
-        "the audit body names itself; the rows under it are the same because nothing was withheld by the record "
-        "as it stands")
+    first = {ask: X.snapshot(s, T2, use="assistant_context", records_only=ask) for ask in (None, AUDIT)}
+    assert first[None]["documents"] == [] and withheld(first[None]) == {"cib-2025-fy": "USE_NOT_GRANTED"}
+    assert first[AUDIT]["access"]["axis"] == "records-only reconstruction", (
+        "the reconstruction names itself; the rows under it are the same because nothing was withheld by the "
+        "record as it stands")
     before_report = R.render(s, st, T2, use="assistant_context")["markdown_sha256"]
 
     L.set_permission(s, "cib-2025-fy", uses=["search", "assistant_context"], granted_by="Owner",
                      basis="owner widened the grant", now=T3)
-    for enforce in (True, False):
-        again = X.snapshot(s, T2, use="assistant_context", enforce_current=enforce)
-        assert again == first[enforce] and again["digest"] == first[enforce]["digest"], \
+    for ask in (None, AUDIT):
+        again = X.snapshot(s, T2, use="assistant_context", records_only=ask)
+        assert again == first[ask] and again["digest"] == first[ask]["digest"], \
             "a T3 grant must not open a T2 view, on either reading"
-        assert X.claims_at(s, T2, use="assistant_context", enforce_current=enforce) == []
+        assert X.claims_at(s, T2, use="assistant_context", records_only=ask).claims == ()
     assert R.render(s, st, T2, use="assistant_context")["markdown_sha256"] == before_report
     assert len(X.snapshot(s, T3, use="assistant_context")["documents"]) == 1, "the widening reaches its own instant"
 
     L.set_permission(s, "cib-2025-fy", uses=[], granted_by="Owner", basis="withdrawn again", now=T4)
-    for enforce in (True, False):
-        served = X.snapshot(s, T2, use="assistant_context", enforce_current=enforce)
+    for ask in (None, AUDIT):
+        served = X.snapshot(s, T2, use="assistant_context", records_only=ask)
         assert withheld(served) == {"cib-2025-fy": "USE_NOT_GRANTED"}, \
             "the instant's own refusal still speaks first: a withdrawal after it cannot re-reason a refused view"
-        assert served == first[enforce], "and the bytes each reading issued are unchanged, because nothing was " \
-                                         "being handed on under either axis"
+        assert served == first[ask], "and the bytes each reading produced are unchanged, because nothing was " \
+                                     "being handed on under either axis"
 
 
 # ------------------------------------------------------------------ the gate on the engine-facing feed
@@ -860,8 +930,9 @@ def test_an_owner_withdrawal_hides_the_feed_from_later_readers_without_editing_t
     """Append-only means the claim stays; what changes is who may be handed it, and that is the gate's job.
 
     A run asking for the feed *now*, at an older cutoff, is refused: the withdrawal is on the record and the
-    numbers came off a page the owner took back. The same question asked as an audit reproduction still returns
-    the row, and the claim itself is untouched in both readings.
+    numbers came off a page the owner took back. The same question asked as a records-only reconstruction still
+    returns the row, and the claim itself is untouched in both readings. Re-running the publish pass afterwards,
+    at either instant, writes nothing — the withdrawal is not a reason the rows can be re-issued.
     """
     st, s, _ = home
     add_doc(home, "h.txt", STATEMENT)
@@ -872,14 +943,16 @@ def test_an_owner_withdrawal_hides_the_feed_from_later_readers_without_editing_t
 
     assert len(claims(s)) == 1, "nothing is deleted and no claim is edited"
     served = X.engine_payload(s, T2)
-    assert served["rows"] == [] and served["withheld_claims"] == 1 and served["access_axis"] == \
-        "served (instant + standing record)", "a gated feed must not read like a small one"
-    assert X.claims_at(s, T2) == [], "a run served today does not act on material the owner withdrew"
-    audit = X.engine_payload(s, T2, enforce_current=False)
-    assert audit["access_axis"] == "audit reproduction (instant only)"
+    assert served["rows"] == [] and served["withheld_claims"] == 1 and served["axis"] == "served", \
+        "a gated feed must not read like a small one"
+    assert served["governed_by"] == "evidence at the instant + standing record"
+    assert X.claims_at(s, T2).claims == (), "a run served today does not act on material the owner withdrew"
+    audit = X.engine_payload(s, T2, records_only=AUDIT)
+    assert audit["axis"] == "records-only reconstruction" and audit["requested_by"] == "Owner's audit"
     assert len(audit["rows"]) == 1 and audit["withheld_claims"] == 0, "the row an earlier serving handed is audited"
-    assert len(X.claims_at(s, T2, enforce_current=False)) == 1
-    assert X.engine_payload(s, T3)["rows"] == [] and X.claims_at(s, T3) == []
+    assert audit["digest"] != served["digest"], "identical-looking feeds on different axes are different answers"
+    assert len(X.claims_at(s, T2, records_only=AUDIT).claims) == 1
+    assert X.engine_payload(s, T3)["rows"] == [] and X.claims_at(s, T3).claims == ()
     after = X.publish(s, at=T3)
     assert after.created == () and len(after.refused) == 1
     assert "claims_at" in after.refused[0][1], "the pass says the earlier claim stays and who can no longer read it"
@@ -908,10 +981,10 @@ def test_the_live_library_path_still_widens_an_earlier_scope_with_a_later_grant(
     ``library.eligible`` filters both clocks but takes ``ps[-1]`` and ``latest.sensitivity`` from whatever the
     store holds *now* (``library.py:579``, ``:586``), so a grant written after the cutoff changes what a
     historical scope sees. For a *restriction* that is the behavior this export now copies — see the standing
-    axis above — and the governed path has no way to ask the other question at all, because an issued snapshot's
-    whole claim is that rebuilding an earlier instant gives the bytes it gave then. The export keeps both readings
-    and names which one produced a body; making the library's own live path do the same is the governed change
-    held for owner approval (see the task record).
+    axis above — and the governed path has no way to ask the other question at all, because a live scope that
+    silently reopened an earlier instant would answer a different question from the one asked. The export keeps
+    both readings, names which one produced a body, and requires an ask to take the second; making the library's
+    own live path do the same is the governed change held for owner approval (see the task record).
     """
     st, s, tmp = home
     add_doc(home, "l.txt", STATEMENT, uses=["assistant_context"])
@@ -924,7 +997,7 @@ def test_the_live_library_path_still_widens_an_earlier_scope_with_a_later_grant(
     assert [v.doc_key for v in after[0]] == ["cib-2025-fy"], \
         "the live path answers a T2 question with a T3 grant — the widening an issued view cannot allow"
     assert X.snapshot(s, T2)["documents"] == [], "the export keeps the cutoff it was given, on both axes"
-    assert X.snapshot(s, T2, enforce_current=False)["documents"] == []
+    assert X.snapshot(s, T2, records_only=AUDIT)["documents"] == []
 
 
 def test_a_citation_cut_to_length_still_carries_the_document_the_gate_reads(home):
@@ -944,11 +1017,12 @@ def test_a_citation_cut_to_length_still_carries_the_document_the_gate_reads(home
     assert len(X.publish(s, at=T1).created) == 1
     claim = claims(s)[0]
     assert len(claim.evidence_span) == X.SPAN_MAX, "this citation really is at the cap"
-    assert len(X.claims_at(s, T2)) == 1
+    assert len(X.claims_at(s, T2).claims) == 1
     L.set_permission(s, "cib-2025-fy", uses=[], granted_by="Owner", basis="withdrawn", now=T3)
-    assert X.claims_at(s, T3) == [], "a cut-off citation must not read as 'no document behind this number'"
-    assert X.claims_at(s, T2) == [], "and the withdrawal reaches a feed served now for the older instant too"
-    assert len(X.claims_at(s, T2, enforce_current=False)) == 1, "while the row itself stays on the record"
+    assert X.claims_at(s, T3).claims == (), "a cut-off citation must not read as 'no document behind this number'"
+    assert X.claims_at(s, T2).claims == (), "and the withdrawal reaches a feed served now for the older instant too"
+    assert X.claims_at(s, T2).withheld == 1, "the feed says one row was gated rather than that none existed"
+    assert len(X.claims_at(s, T2, records_only=AUDIT).claims) == 1, "while the row itself stays on the record"
 
 
 # ------------------------------------------------------------------ the digest must see every section
@@ -1034,10 +1108,12 @@ def test_claims_at_refuses_a_confirmation_the_reader_could_not_have_had(store):
     net = of_metric(propose(store), "net_profit_or_loss")
     confirm(store, net, at=T3)
     X.publish(store, at=T3)
-    assert X.claims_at(store, T2) == [], "recorded_at T3 is not available knowledge at T2"
-    assert len(X.claims_at(store, T3)) == 1
+    assert X.claims_at(store, T2).claims == (), "recorded_at T3 is not available knowledge at T2"
+    assert len(X.claims_at(store, T3).claims) == 1
     rebuilt = X.claims_at(store, T2, ignore_recorded=True)
-    assert len(rebuilt) == 1, "an explicit history rebuild is allowed, and only through the named parameter"
+    assert len(rebuilt.claims) == 1, "an explicit history rebuild is allowed, and only through the named parameter"
+    assert rebuilt.digest != X.claims_at(store, T2).digest, \
+        "the relaxed clock changes which rows a reader is told about, so it cannot share the gated feed's identity"
 
 
 def test_publishing_twice_creates_nothing_and_says_it_replayed(store):
@@ -1078,7 +1154,7 @@ def test_a_correction_supersedes_the_earlier_claim_instead_of_editing_it(store):
     assert new.supersedes == old.claim_id and new.value == Decimal("1300")
     kept = [c for c in claims(store) if c.claim_id == old.claim_id][0]
     assert kept.value == Decimal("1250.5"), "the claim the engine used at T2 still reads what it read then"
-    assert [c.value for c in X.claims_at(store, T2)] == [Decimal("1250.5")]
+    assert [c.value for c in X.claims_at(store, T2).claims] == [Decimal("1250.5")]
 
 
 def test_a_fact_with_no_observation_row_is_refused_not_published(store):
@@ -1097,8 +1173,9 @@ def test_a_confirmed_fact_for_an_unlinked_issuer_is_exported_unattributed_not_gu
     X.publish(store, at=T2)
     claim = claims(store)[0]
     assert claim.security_id is None
-    assert X.claims_at(store, T2, security_ids={"EGX0001"}) == []
-    assert len(X.claims_at(store, T2, security_ids={None})) == 1, "absence is a value the reader can ask about"
+    assert X.claims_at(store, T2, security_ids={"EGX0001"}).claims == ()
+    assert len(X.claims_at(store, T2, security_ids={None}).claims) == 1, \
+        "absence is a value the reader can ask about"
     assert "unattributed" in X.snapshot(store, T2)["notes"][0]
 
 
@@ -1108,8 +1185,11 @@ def test_the_engine_payload_is_plain_json_and_each_row_traces_to_one_review(stor
     review = confirm(store, net, at=T2)
     X.publish(store, at=T2)
     payload = X.engine_payload(store, T2)
-    assert C.content_hash({"v": X.EXPORT_VERSION, "rows": payload["rows"]}) == payload["digest"], \
-        "the feed's digest is described by the rows it carries, not by whatever the builder had in hand"
+    assert payload["digest"] == X.claims_at(store, T2).digest, \
+        "the payload and the labelled feed are one answer in two encodings: one identity, not two claims about it"
+    assert payload["digest"] != C.content_hash({"v": X.EXPORT_VERSION, "rows": payload["rows"]}), (
+        "the feed's identity is more than its rows — use, cutoff, axis and ask are inside it, so a feed cannot be "
+        "re-labelled as another axis by hashing the numbers alone")
     row = payload["rows"][0]
     assert row["value"] == "1250.5" and row["verification"] == "VERIFIED"
     assert f"review:{review.review_id}" in row["citation"]
@@ -1148,3 +1228,301 @@ def test_nothing_in_the_export_reaches_a_quantitative_function(store):
     for forbidden in ("import egxlab.quant", "from egxlab.quant", "from egxlab.features", "from egxlab.forecast",
                       "from egxlab.portfolio", "from egxlab.execution"):
         assert forbidden not in text
+
+
+# ------------------------------------------------------------------ issuing, reconstructing, reproducing (G4-1, G4-3)
+def test_an_issued_report_is_reproduced_from_its_file_and_a_reconstruction_is_not_that(home):
+    """Three operations that used to be one flag, separated until each can be told from the others.
+
+    ``save`` issues, ``replay`` reads back what was issued, and an :class:`AuditRequest` reads the instant's own
+    grants. The middle one consults nothing but the file — not the store, not today's access record — which is the
+    only reason it can honestly say *these* bytes went out then. A reconstruction that happens to carry the same
+    rows is a different artifact with a different digest, and asking to replay it is the question this answers with
+    "we never issued that".
+    """
+    st, s, _ = home
+    add_doc(home, "r.txt", STATEMENT)
+    observe(s, "obs-1")
+    confirm(s, of_metric(propose(s, doc="cib-2025-fy"), "net_profit_or_loss"), at=T1)
+    issued = R.render(s, st, T2)
+    path = R.save(s, st, T2)
+
+    back = R.replay(st, issued["digest"])
+    assert back["markdown"] == issued["markdown"] and back["digest"] == issued["digest"]
+    assert back["snapshot"] == issued["snapshot"] and back["path"] == path
+    assert back["identity"] == {"as_of": T2.isoformat(), "use": "search", "security_id": None, "source_ids": None}
+    assert back["axis"] == "served" and "reproduced exactly" in back["reason"]
+    assert R.replay(st, issued["digest"][:12])["digest"] == issued["digest"], \
+        "the short form a filename carries names the same artifact"
+
+    recon = X.snapshot(s, T2, records_only=AUDIT)
+    assert (recon["documents"], recon["facts"]) == (issued["snapshot"]["documents"], issued["snapshot"]["facts"]), \
+        "with nothing taken back, the two readings really do carry the same rows"
+    assert recon["digest"] != issued["digest"], "and are still different artifacts, because identity is not rows"
+    with pytest.raises(R.ReportReplayError, match="never issued"):
+        R.replay(st, recon["digest"])
+
+    L.set_permission(s, "cib-2025-fy", uses=[], granted_by="Owner", basis="withdrawn", now=T3)
+    again = R.replay(st, issued["digest"])
+    assert again["markdown"] == issued["markdown"], "a withdrawal since cannot edit bytes already issued"
+    assert R.render(s, st, T2)["markdown"] != issued["markdown"], "while a fresh serving of the same instant does " \
+                                                                  "change — which is why it is not a reproduction"
+    path.write_text("tampered", encoding="utf-8")
+    with pytest.raises(R.ReportReplayError, match="the file changed"):
+        R.replay(st, issued["digest"])
+
+
+def test_replay_refuses_every_way_an_artifact_cannot_be_attributed_to_one_issuance(home):
+    """A missing envelope, a truncated handle or a digest nobody issued is answered with a refusal, never a substitute.
+
+    The tempting failure is to compute *something* when the file cannot be checked: a re-render would be a new
+    serving wearing the old artifact's name, and a digest with no file behind it is a claim about an issuance that
+    never happened.
+    """
+    st, s, _ = home
+    add_doc(home, "e.txt", STATEMENT)
+    issued = R.render(s, st, T2)
+    path = R.save(s, st, T2)
+    envelope = path.with_suffix(".json")
+    assert envelope.exists()
+
+    with pytest.raises(R.ReportReplayError, match="not a report identity"):
+        R.replay(st, issued["digest"][:11])
+    with pytest.raises(R.ReportReplayError, match="not a report identity"):
+        R.replay(st, "not-hex-at-all-0000000000")
+    with pytest.raises(R.ReportReplayError, match="never issued"):
+        R.replay(st, C.content_hash({"nothing": "issued"}))
+
+    envelope.unlink()
+    with pytest.raises(R.ReportReplayError, match="no .*beside it"):
+        R.replay(st, issued["digest"])
+
+
+def test_an_edited_stored_body_is_refused_even_when_the_markdown_still_renders(home):
+    """The body is checked by hash, not by whether the prose happens to print the field that changed.
+
+    ``persistence`` — how many rows are bounded by a write clock this system read — is in the body and not in the
+    rendered page, so editing it leaves the markdown byte-identical and a re-render check passes it. That is the
+    whole reason the envelope's digest is re-computed over the stored body: an artifact whose accounting was quietly
+    rewritten must not come back labelled "reproduced exactly".
+    """
+    st, s, _ = home
+    add_doc(home, "p.txt", STATEMENT)
+    issued = R.render(s, st, T2)
+    path = R.save(s, st, T2)
+    envelope_path = path.with_suffix(".json")
+    envelope = json.loads(envelope_path.read_text(encoding="utf-8"))
+    assert R.replay(st, issued["digest"])["digest"] == issued["digest"], "before the edit, replay works"
+
+    tampered = dict(envelope["snapshot"], persistence={"bounded": 0, "unbounded": 999, "no_column": 0})
+    markdown = path.read_text(encoding="utf-8")
+    assert R.to_markdown(tampered, mode=st.mode) == markdown, \
+        "this field is not printed, so only the digest over the body can see the edit"
+    envelope_path.write_text(json.dumps(dict(envelope, snapshot=tampered), ensure_ascii=False), encoding="utf-8")
+
+    with pytest.raises(R.ReportReplayError, match="edited after issue"):
+        R.replay(st, issued["digest"])
+
+
+def test_a_rewritten_markdown_is_refused_by_its_own_hash(home):
+    """The other direction of the same promise: text on disk that does not hash to what was recorded."""
+    st, s, _ = home
+    add_doc(home, "q.txt", STATEMENT)
+    issued = R.render(s, st, T2)
+    path = R.save(s, st, T2)
+    path.write_text(path.read_text(encoding="utf-8") + "\nEverything was withheld.\n", encoding="utf-8")
+
+    with pytest.raises(R.ReportReplayError, match="the file changed"):
+        R.replay(st, issued["digest"])
+
+
+def test_a_reconstruction_may_show_rows_that_were_never_issued_and_says_so(home):
+    """G4-3's other half: the reconstruction is not bound to what got handed out, so it must not claim to be.
+
+    A document the record holds and the instant granted has rows in a reconstruction even if no report and no
+    publish pass ever ran for it. That is what makes it useful for checking the grants and what makes it dangerous
+    as an artifact, so the body itself carries the sentence that separates the two.
+    """
+    st, s, _ = home
+    add_doc(home, "n.txt", STATEMENT)
+    observe(s, "obs-1")
+    confirm(s, of_metric(propose(s, doc="cib-2025-fy"), "net_profit_or_loss"), at=T1)
+    assert list(s.query(C.EvidenceClaim)) == [], "no publish pass ran, so nothing was issued to the engine"
+
+    recon = X.snapshot(s, T2, records_only=AUDIT)
+    assert len(recon["documents"]) == 1 and len(recon["facts"]) == 1
+    assert recon["access"]["axis"] == "records-only reconstruction"
+    assert any("not a reproduction of an issued artifact" in n for n in recon["notes"]), recon["notes"]
+    assert any("cannot be saved as a report or published as a claim" in n for n in recon["notes"])
+    md = R.to_markdown(recon, mode=st.mode)
+    for leak in ("not a serving", "records-only reconstruction", "Owner's audit"):
+        assert leak in md, leak
+    with pytest.raises(R.ReportReplayError, match="never issued"):
+        R.replay(st, recon["digest"])
+
+
+# ------------------------------------------------------------------ no bypass reaches an issuance (G4-2, G4-5)
+def test_no_call_takes_a_bypass_flag_any_more(home):
+    """The removed keyword is a contract, not a convention: the old call shape must not keep working quietly.
+
+    ``**kwargs`` plumbing would let ``enforce_current=False`` through as an ignored option, which is worse than a
+    TypeError because every caller would keep its old behaviour and no test would notice. So the keyword is
+    rejected where it used to live, the signatures state what is left, and the source is read for the word itself —
+    a note to whoever adds it back that removing the bypass was the finding.
+    """
+    st, s, _ = home
+    add_doc(home, "b.txt", STATEMENT)
+    for fn, args in ((X.snapshot, (s, T2)), (X.claims_at, (s, T2)), (X.engine_payload, (s, T2))):
+        with pytest.raises(TypeError, match="enforce_current"):
+            fn(*args, enforce_current=False)
+    for fn, args in ((R.render, (s, st, T2)), (R.save, (s, st, T2))):
+        with pytest.raises(TypeError, match="enforce_current"):
+            fn(*args, enforce_current=False)
+        with pytest.raises(ValueError, match="replay"):
+            fn(*args, records_only=AUDIT)
+
+    assert sorted(inspect.signature(X.publish).parameters) == ["at", "security_id", "store", "use"], \
+        "publish writes into the present, so the standing record is always consulted and no axis is selectable"
+    here = Path(__file__).resolve().parents[2] / "src" / "egxlab" / "newsdoc"
+    for name in ("export.py", "report.py"):
+        assert "enforce_current" not in (here / name).read_text(encoding="utf-8"), name
+
+
+def test_an_ask_is_a_thing_with_two_answers_not_a_boolean(home):
+    """A records-only reading is authorised by what it can say, and a blank is not an answer.
+
+    Both fields have to be filled in, because the point of the ask is that the body can name who requested it and
+    what it checks; an empty string would let a caller take the un-narrowed reading for no reason at all, which is
+    the bypass this replaces in a different coat.
+    """
+    st, s, _ = home
+    for blank in ("", "   ", "\n"):
+        with pytest.raises(ValueError, match="is a serving"):
+            X.AuditRequest(requested_by=blank, purpose="check the grant in force")
+        with pytest.raises(ValueError, match="is a serving"):
+            X.AuditRequest(requested_by="Owner's audit", purpose=blank)
+    with pytest.raises(ValueError, match="is a serving"):
+        X.snapshot(s, T2, records_only=X.AuditRequest(requested_by="Owner's audit", purpose=""))
+    ask = X.AuditRequest(requested_by="Owner's audit", purpose="check the grant in force")
+    body = X.snapshot(s, T2, records_only=ask)
+    assert body["access"]["requested_by"] == "Owner's audit" and body["access"]["purpose"] == "check the grant in force"
+
+
+def test_publishing_at_an_old_instant_after_a_withdrawal_writes_no_verified_claim(home):
+    """G4-5: the default publish path has no way to reach the un-narrowed reading, at any cutoff.
+
+    Two documents, one withdrawn and one left granted, in the same pass — so the refusal is the gate speaking and
+    not an unrelated failure to find the row. Without the control a mutant that simply skipped the standing axis
+    in ``publish`` would look like a pass that wrote nothing for both.
+    """
+    st, s, _ = home
+    add_doc(home, "w1.txt", STATEMENT, key="withdrawn-doc")
+    add_doc(home, "w2.txt", STATEMENT, key="granted-doc")
+    # Two observations, one per document: one candidate per (observation, metric, period), so a second extraction of
+    # the same figure from the same observation would collide rather than stand for the other page.
+    for oid, key in (("obs-1", "withdrawn-doc"), ("obs-2", "granted-doc")):
+        observe(s, oid)
+        confirm(s, of_metric(propose(s, obs=oid, at=T1, doc=key), "net_profit_or_loss"), at=T1)
+    L.set_permission(s, "withdrawn-doc", uses=[], granted_by="Owner", basis="withdrawn", now=T3)
+
+    run = X.publish(s, at=T2)
+    assert len(run.created) == 1 and set(run.created) == {c.claim_id for c in claims(s)}, \
+        "the granted document still publishes at the old instant, and it is the only row written"
+    assert X.snapshot(s, T2)["documents"], "and the granted key is readable"
+    assert len(run.refused) == 1 and "withdrawn-doc" in run.refused[0][1]
+    assert "NOW_WITHDRAWN" in run.refused[0][1], "the refusal names the standing record, not the instant"
+    second = X.publish(s, at=T2)
+    assert second.created == () and len(second.replayed) == 1 and len(second.refused) == 1, \
+        "a second pass recognises the granted row it already wrote and still refuses the withdrawn one"
+    assert len(claims(s)) == 1, "and no retry of an old instant widens the feed"
+    with pytest.raises(TypeError, match="enforce_current"):
+        X.publish(s, at=T2, enforce_current=False)
+
+
+# ------------------------------------------------------------------ the feed says which reading it is (G4-4)
+def test_the_feed_identity_covers_the_axis_and_the_ask_as_well_as_the_rows(home):
+    """Same rows, same instant, same use, different readings — and no way to pass one off as the other.
+
+    A digest over the rows alone lets a records-only feed be presented as a served one whenever the gate happens
+    not to bite, which is the common case. So the axis, the use, the cutoff and the ask are inside the identity,
+    and the two surfaces that hand these rows out — the labelled feed and the engine payload — compute it once.
+
+    Deleting the ``axis`` key from that hash is not testable here and is not a defect: an axis is decided by whether
+    an ask is present, and both of its fields are already in the hash, so the rows-only control in
+    ``test_the_engine_payload_is_plain_json_and_each_row_traces_to_one_review`` is the assertion that carries the
+    weight.
+    """
+    st, s, _ = home
+    add_doc(home, "i.txt", STATEMENT)
+    observe(s, "obs-1")
+    confirm(s, of_metric(propose(s, doc="cib-2025-fy"), "net_profit_or_loss"), at=T1)
+    assert len(X.publish(s, at=T2).created) == 1
+
+    served = X.claims_at(s, T2)
+    recon = X.claims_at(s, T2, records_only=AUDIT)
+    other = X.claims_at(s, T2, records_only=X.AuditRequest(requested_by="Compliance", purpose="check the mark"))
+    assert served.claims == recon.claims, "nothing was taken back, so the rows really are identical"
+    assert served.axis == "served" and recon.axis == "records-only reconstruction"
+    assert served.requested_by is None and recon.requested_by == "Owner's audit"
+    assert served.digest != recon.digest, "identical rows on different axes are different answers"
+    assert recon.digest != other.digest, "and different asks are different readings even on the same axis"
+    assert served.withheld == recon.withheld == 0
+    for ask, feed in ((None, served), (AUDIT, recon)):
+        payload = X.engine_payload(s, T2, records_only=ask)
+        assert payload["digest"] == feed.digest, "one identity for one feed, computed in one place"
+        assert payload["rows"] == [X._feed_row(c) for c in feed.claims]
+        assert payload["axis"] == feed.axis and payload["governed_by"] == (
+            "evidence at the instant + standing record" if ask is None else "evidence at the instant only")
+
+
+def test_a_normal_later_version_does_not_make_a_marked_version_readable(home):
+    """G4-6, the half this package owns: a mark travels with the version that carries it, not with the key.
+
+    The key-level gate asks about the version in force at the instant and the one standing now, and both are the
+    normal restatement — so on its own it would list the marked version's title as a row of an allowed key, an
+    absence nobody counted. Only the *title in the list* is closed here. Fact and event rows cite the document key
+    and never a version id, so the body says plainly that it cannot claim every number under the key came from an
+    unmarked version; who may read the text of a marked revision at all is the library's question, and the governed
+    answer is the held Gate 5 candidate.
+    """
+    st, s, _ = home
+    marked_text = "RESTRICTED WORKING NOTE\nNet profit 1,250.5 million EGP\n"
+    add_doc(home, "v1.txt", marked_text, key="cib-2025-fy", now=T1, sensitivity="restricted",
+            reason="owner marked this revision restricted")
+    add_doc(home, "v2.txt", STATEMENT, key="cib-2025-fy", now=T1 + timedelta(hours=1),
+            reason="owner restated the page as a normal revision")
+
+    rows = X.document_rows(s, T2)
+    assert [r["version"] for r in rows] == [1, 2], "both versions are on the record at the instant, un-gated"
+    body = X.snapshot(s, T2)
+    assert [d["version"] for d in body["documents"]] == [2], "the marked row leaves the list the use may read"
+    assert body["access"]["withheld"]["documents"] == 1
+    assert body["access"]["marked_versions"] == [
+        {"doc_key": "cib-2025-fy", "version": 1, "version_id": rows[0]["version_id"], "mark": "restricted"}]
+    assert withheld(body) == {}, "the key itself is not refused: this is a version-level hold, not a withdrawal"
+    assert body["access"]["by_standing_record"] == 0
+
+    md = R.render(s, st, T2)["markdown"]
+    assert "RESTRICTED WORKING NOTE" not in md, "the title is the leak, and the title is gone"
+    assert "Consolidated Financial Statements" in md
+    assert "marked `restricted`" in md, "the report names the version it held back instead of going quiet"
+    assert "never a version id" in md, "and states the limit of what the hold covers"
+
+
+def test_the_labeled_feed_refuses_to_be_mistaken_for_a_list(home):
+    """A feed-shaped return that quietly supported ``len()`` or ``== []`` would make a gated feed look a small one.
+
+    The rows moved onto ``.claims`` and the type stopped being a tuple on purpose: a consumer that compares it to
+    ``[]`` gets ``False`` rather than an empty-looking answer, and one that calls ``len()`` gets a TypeError rather
+    than the number of fields on the label. Both mistakes used to be silent.
+    """
+    st, s, _ = home
+    feed = X.claims_at(s, T2)
+    assert feed.claims == () and feed.withheld == 0
+    assert feed != [] and feed != (), "a feed never compares equal to a list, so an empty check cannot pass quietly"
+    with pytest.raises(TypeError, match="no len"):
+        len(feed)
+    with pytest.raises(TypeError):
+        list(feed)
+    assert [c.claim_id for c in feed.claims] == []
+

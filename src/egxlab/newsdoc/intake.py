@@ -70,6 +70,9 @@ class IntakeScan:
     source_id: str
     intake_at: datetime
     results: tuple[IntakeResult, ...]
+    # Document keys named in ``expected_predecessors`` that no file in this folder resolved to. A claim nobody
+    # carried is a claim somebody believes they made, so it is reported rather than quietly dropped.
+    unused_predecessors: tuple[str, ...] = ()
 
     @property
     def counts(self) -> dict[str, int]:
@@ -90,7 +93,9 @@ class IntakeScan:
     def summary(self) -> str:
         """Counts first, then every refusal and every partial with its reason. Nothing is left out of the sentence."""
         if not self.results:
-            return "the drop folder held nothing: 0 file(s) seen, nothing held, nothing refused"
+            return ("the drop folder held nothing: 0 file(s) seen, nothing held, nothing refused"
+                    + (f"; the ordering claims named for {', '.join(self.unused_predecessors)} were carried by no "
+                       "file in it" if self.unused_predecessors else ""))
         by = sorted((k, v) for k, v in self.counts.items() if k != "seen")
         text = ", ".join(f"{v} {k.lower()}" for k, v in by)
         tail = ""
@@ -99,6 +104,9 @@ class IntakeScan:
             tail += "; refused — " + " | ".join(f"`{r.path}` {r.reason}" for r in refused)
         if self.partials:
             tail += "; partial — " + " | ".join(f"`{r.path}` {r.reason}" for r in self.partials)
+        if self.unused_predecessors:
+            tail += ("; named as a predecessor by no file — "
+                     + ", ".join(f"`{k}`" for k in self.unused_predecessors))
         return f"{len(self.results)} file(s) seen in one scan: {text}{tail}"
 
 
@@ -164,13 +172,21 @@ def intake_file(store: Store, settings: Settings, *, path: str | Path, source_id
                 intake_at: datetime, granted_by: str, retention_basis: str, source_identity: str,
                 doc_key: str | None = None, published_claim: str | None = None, revision_reason: str | None = None,
                 promote_uses: tuple[str, ...] | None = None, sensitivity: str | None = None,
-                discriminator: str = "", empty_test: Callable[[bytes, dict[str, str]], bool] | None = None) -> IntakeResult:
+                discriminator: str = "", expected_predecessor: str | None = None,
+                empty_test: Callable[[bytes, dict[str, str]], bool] | None = None) -> IntakeResult:
     """Take one file a person supplied, through the same capture path a fetch uses.
 
     ``intake_at`` is when *we* got it. It is the only clock that can make the document available; a date
     the page prints or the owner types goes to ``published_claim`` and becomes a ``PublicationClaim``,
     never ``available_at``. ``discriminator`` separates two drop zones that hold the same bytes at the
     same instant: the observation id does not carry a path, so without it the two would collide.
+
+    ``expected_predecessor`` is the library version this hand-in revises, for a document the record already
+    holds. It is inherited by capture, where it is the only ordering signal a revision is accepted on: intake
+    is precisely the route by which old material arrives late — a folder of 2024 filings dropped in 2026 — so
+    a hand-in that says nothing about the chain is retained and reported rather than written into it. Whoever
+    dropped the file can answer the question, and the refusal states the version id that answers it, so the
+    same delivery re-dropped with that id registers; the refusal row stays on the record either way.
 
     ``promote_uses`` and ``sensitivity`` are the grant this hand-in is delivered under, and they are the
     caller's answer rather than intake's: left unset they carry whatever the document already has, which is
@@ -212,6 +228,7 @@ def intake_file(store: Store, settings: Settings, *, path: str | Path, source_id
                               sensitivity=sensitivity,
                               notes=f"intake {INTAKE_VERSION}: handed to us by a person; no request was made to any source",
                               declared_outcome=AttemptOutcome.MANUAL_INTAKE, discriminator=discriminator,
+                              expected_predecessor=expected_predecessor,
                               retain_bytes=True, empty_test=empty_test)
     except capture.CaptureWriteError as err:
         return _refusal(shown, source_id, intake_at,
@@ -256,7 +273,8 @@ def intake_file(store: Store, settings: Settings, *, path: str | Path, source_id
     if res.order_refused is not None:
         # The bytes and the observation are held and the attempt row says what happened; the document is left
         # where the record put it. A delivery whose order cannot be established is retained for review, not
-        # written into the chain on a guess — restate it with `expected_predecessor` once the chain is known.
+        # written into the chain on a guess — and the refusal names the version id that answers the question, so
+        # the same file re-dropped with `expected_predecessor` registers and this row stays on the record.
         return _finished(IntakeResult(path=shown, source_id=source_id, intake_at=intake_at,
                                       status=IntakeStatus.RETAINED_NOT_REGISTERED,
                                       reason=f"held for review, not registered: {res.order_refused}",
@@ -309,7 +327,8 @@ def intake_file(store: Store, settings: Settings, *, path: str | Path, source_id
 def intake_dir(store: Store, settings: Settings, *, drop_dir: str | Path, source_id: str, run_id: str,
                intake_at: datetime, granted_by: str, retention_basis: str, source_identity: str,
                key_from: Callable[[Path], str] | None = None, discriminator: str | None = None,
-               revision_reason: str | None = None) -> IntakeScan:
+               revision_reason: str | None = None,
+               expected_predecessors: dict[str, str] | None = None) -> IntakeScan:
     """Walk one folder once and take every file in it, reporting each outcome.
 
     This is the whole of the "watched folder" story under this assignment: the caller decides when to
@@ -322,6 +341,13 @@ def intake_dir(store: Store, settings: Settings, *, drop_dir: str | Path, source
     drop is one restatement (an issuer re-issuing a corrected set). A folder mixing revisions with first
     deliveries needs :func:`intake_file` per file, because a reason belonging to one document must not be
     recorded against another.
+
+    ``expected_predecessors`` carries :func:`intake_file`'s ordering claim per document key — the chain read
+    in advance, keyed by the same key ``key_from`` produces. A file whose key is not in it is delivered with
+    no claim: for a document the record already holds that is a retention plus a refusal naming the version
+    id to answer with, never a silent move of the document backwards. A map keyed by a document the folder
+    does not hold is reported as such rather than dropped, because a claim nobody used is a claim somebody
+    believes they made.
     """
     root = Path(drop_dir)
     zone = discriminator if discriminator is not None else root.name
@@ -338,11 +364,15 @@ def intake_dir(store: Store, settings: Settings, *, drop_dir: str | Path, source
                           results=(_refusal(root.as_posix(), source_id, intake_at, f"{root} is not a folder"),))
 
     entries = sorted((p for p in root.iterdir()), key=lambda p: p.name)
+    claims = dict(expected_predecessors or {})
     results: list[IntakeResult] = []
     for p in entries:
         key = None if key_from is None else (key_from(p) or "")
+        resolved = (key or p.stem).strip()          # the same key rule intake_file applies to this file
         results.append(intake_file(store, settings, path=p, source_id=source_id, run_id=run_id,
                                    intake_at=intake_at, granted_by=granted_by, retention_basis=retention_basis,
                                    source_identity=source_identity, doc_key=key or None, discriminator=zone,
-                                   revision_reason=revision_reason))
-    return IntakeScan(source_id=source_id, intake_at=intake_at, results=tuple(results))
+                                   revision_reason=revision_reason, expected_predecessor=claims.get(resolved)))
+        claims.pop(resolved, None)
+    return IntakeScan(source_id=source_id, intake_at=intake_at, results=tuple(results),
+                      unused_predecessors=tuple(sorted(claims)))

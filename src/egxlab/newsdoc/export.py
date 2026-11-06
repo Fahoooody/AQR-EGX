@@ -35,17 +35,23 @@ gate are built from, which ``capture`` stamps from the trusted clock but a manua
 Access is part of knowing, and it is read on two different axes that must not be collapsed into one. A view is
 built for one stated ``use``; the *evidence* axis decides which rows existed at the instant (available and
 recorded by then, the version in force then, the grant recorded by then) and the *standing* axis decides what the
-record as it exists today permits. Serving a view — a report requested now, a feed handed to a run now — applies
-both, so a document the owner withdrew or marked after the instant contributes nothing to the list, the fact rows,
-the event excerpts or the engine feed even though the reader asked for an older instant: the withheld text would
-otherwise ride out of an old report. Reproducing an artifact already issued — checking the bytes and the digest an
-earlier request produced — applies the evidence axis alone, which is the only reading under which that check is
-possible at all. Two properties follow from keeping the axes apart rather than choosing between them: a grant
-given after the instant never opens an earlier view (the evidence axis still has to allow it, so the standing
-axis can only narrow), and a withdrawal after the instant never rewrites an issued artifact (its bytes stay
-reproducible through the audit axis while every new serving of them is gated). What was withheld, on which axis,
-and why is counted in the ``access`` section the digest covers — an absence nobody can see is the same thing as a
-row quietly dropped.
+record as it exists today permits. Serving a view — a report requested now, a feed handed to a run now, a claim
+published now — applies both, so a document the owner withdrew or marked after the instant contributes nothing to
+the list, the fact rows, the event excerpts or the engine feed even though the reader asked for an older instant:
+the withheld text would otherwise ride out of an old report. Reconstructing what the instant itself permitted
+applies the evidence axis alone, and only to a caller who names who is asking and why (:class:`AuditRequest`).
+
+Reconstruction and reproduction are not the same operation, and the difference is the reason both axes are named in
+the body. A reconstruction is a new read: it carries its own axis label, its own note, its requester and its own
+digest, so it is never the bytes an earlier request produced — and it can show rows that were never issued to
+anyone, because the instant's grants say what *could* have been served, not what was. The bytes that were issued
+are the files in the reports directory, and reproducing them means reading those files back by their digest
+(:func:`egxlab.newsdoc.report.replay`), which refuses a digest it has never issued rather than recomputing a
+look-alike. Two properties still follow from keeping the axes apart: a grant given after the instant never opens
+an earlier view (the evidence axis has to allow it first, so the standing axis can only narrow), and a withdrawal
+after the instant never rewrites an issued artifact (the file stays on disk exactly as it was written, while every
+new serving of the same instant is gated). What was withheld, on which axis, and why is counted in the ``access``
+section the digest covers — an absence nobody can see is the same thing as a row quietly dropped.
 
 The engine-facing half is deliberately the existing shape: a confirmed fact becomes a
 ``contracts.EvidenceClaim`` with ``claim_type="financial_fact"`` and ``verification=VERIFIED``, because that is
@@ -67,7 +73,7 @@ from egxlab.newsdoc import events as E
 from egxlab.newsdoc import facts as F
 from egxlab.newsdoc import health as H
 from egxlab.newsdoc.records import (DocumentEvent, FactCandidate, FactReview, FactStatus, FetchAttempt,
-                                    SourceHealth, usable_from)
+                                    PublicationClaim, SourceHealth, usable_from)
 
 EXPORT_VERSION = "newsdoc.export/1"
 CLAIM_TYPE = "financial_fact"      # the literal contracts.EvidenceClaim already reserves for this feed
@@ -173,22 +179,62 @@ def source_rows(store: Store, as_of: datetime, *, source_ids: list[str] | None =
 
 # ------------------------------------------------------------------ what one stated use may show
 @dataclass(frozen=True)
+class AuditRequest:
+    """Who asked for a records-only reading of an instant, and what they are checking — both required, both checked.
+
+    This is the only way to reach the reading that the standing record does not narrow, and it exists as a named
+    object rather than a boolean so that the request cannot be made by leaving a flag at its default or by typing
+    ``False`` at a call site. A blank answer is not an authorisation: a reader who cannot say who is asking and what
+    they are checking is asking for a serving, and a serving is gated on the record as it stands today.
+
+    It does not authorise anything either. It records the ask, carries it into the body (so the digest of a
+    records-only reading names it), and it is what the refusal sentences can point back to. Producing bytes that a
+    reader may hand on is a different operation — :func:`egxlab.newsdoc.report.replay`, which reads the artifact that
+    was actually issued.
+    """
+
+    requested_by: str
+    purpose: str
+
+    def __post_init__(self) -> None:
+        asked = {"requested_by": "who is asking", "purpose": "what is being checked"}
+        for name, what in asked.items():
+            if not (getattr(self, name) or "").strip():
+                raise ValueError(f"a records-only reading needs {name} to say {what}; a blank {name} is a "
+                                 f"serving, and a serving is gated on the record as it stands today")
+
+
+@dataclass(frozen=True)
 class AccessView:
     """The library documents one use may show, on both axes, and the reason each other one may not.
 
-    ``standing`` says which axes the view consulted: ``True`` is a view being *served* now (evidence at the
-    instant plus the record as it stands today), ``False`` is an issued artifact being *reproduced* (evidence at
-    the instant alone, which is the only reading under which its digest can be checked).
+    ``standing`` says which axes the view consulted: ``True`` is a view being *served* now (evidence at the instant
+    plus the record as it stands today), ``False`` is a *records-only reconstruction* — the grants and marks the
+    instant itself carried, consulted because someone named who asked and why. The second is not a way to reproduce
+    an issued report: an issued body also carries the axis and the reasons of the pass that wrote it, so a
+    reconstruction is a different artifact with a different digest. The bytes that were issued are reproduced from
+    the file in the reports directory, by :func:`egxlab.newsdoc.report.replay`.
     """
 
     use: str
     as_of: datetime
-    standing: bool = True
+    records_only: AuditRequest | None = None
     allowed: dict[str, str] = field(default_factory=dict)           # doc_key -> version id in force then
     withheld: dict[str, tuple[str, str]] = field(default_factory=dict)   # doc_key -> (reason code, sentence)
+    marked_versions: dict[str, str] = field(default_factory=dict)   # version id -> the mark that version itself carries
+
+    @property
+    def standing(self) -> bool:
+        return self.records_only is None
 
     @property
     def axis(self) -> str:
+        """The short name a consumer labels this answer with — what the test and the payload both call it."""
+        return "served" if self.standing else "records-only reconstruction"
+
+    @property
+    def governed_by(self) -> str:
+        """The clocks the view actually consulted, spelled out — the ``axis`` name is too short to govern with."""
         return "evidence at the instant + standing record" if self.standing else "evidence at the instant only"
 
     def verdict(self, doc_key: str | None) -> tuple[str, str]:
@@ -235,19 +281,19 @@ def _standing_refusal(versions: list[LibraryVersion], permissions: list[LibraryP
         return ("NOW_WITHDRAWN",
                 f"permission seq {now.seq} (by {now.granted_by!r}, recorded {now.recorded_at.isoformat()}) grants "
                 f"no use at all: the owner took this document back after the instant this view describes, and a "
-                f"withdrawal applies to every view served from then on. Reproduce the issued bytes with "
-                f"enforce_current=False.")
+                f"withdrawal applies to every view served from then on. What was handed out before it stays on "
+                f"disk as it was issued; reading those bytes back is newsdoc.report.replay, not another serving.")
     if use not in now.uses:
         return ("NOW_USE_NOT_GRANTED",
                 f"permission seq {now.seq} (by {now.granted_by!r}) grants {list(now.uses)}, which does not include "
                 f"{use!r}, although the grant in force at this instant did: the narrowing is part of the record "
-                f"this view is served from. Reproduce the issued bytes with enforce_current=False.")
+                f"this view is served from, so this use cannot be served at this instant today.")
     return None
 
 
 def access_view(store: Store, as_of: datetime, *, use: str = USE_DEFAULT,
-                enforce_current: bool = True) -> AccessView:
-    """The gate for a view of ``as_of``: the evidence axis always, and the standing record unless asked not to.
+                records_only: AuditRequest | None = None) -> AccessView:
+    """The gate for a view of ``as_of``: the evidence axis always, and the standing record unless the ask is bounded.
 
     The evidence half copies ``library.eligible`` (``library.py:563``), with three differences, each forced by the
     fact that a snapshot is a record someone may hold rather than a live question:
@@ -260,17 +306,29 @@ def access_view(store: Store, as_of: datetime, *, use: str = USE_DEFAULT,
     * the origin scope is not applied. The export answers about one home's own store, whose mode is uniform, while
       ``ask`` can be pointed at a scope; the report states the home's mode in its banner instead.
 
-    ``enforce_current=True`` then puts the standing record over that view, so a withdrawal or a restrictive mark
-    arriving later hides the document from a historical output being served now. It can only take rows away: an
-    instant the evidence axis refused stays refused for the reason it was refused, and the reason codes named
-    ``NOW_*`` are the ones the standing record alone produced. ``enforce_current=False`` is the audit reading, for
-    a caller who has to prove what an issued report said — it is not a way to serve withdrawn text, and the
-    ``access`` section of every body says which axis produced it.
+    ``records_only=None`` (the default, and the only reading a caller may hand to a reader) then puts the standing
+    record over that view, so a withdrawal or a restrictive mark arriving later hides the document from a
+    historical output being served now. It can only ever take rows away: an instant the evidence axis refused
+    stays refused for the reason it was refused, and the reason codes named ``NOW_*`` are the ones the standing
+    record alone produced.
+
+    A :class:`AuditRequest` asks for the evidence axis alone — the *records-only reconstruction*, for a caller who
+    has to establish what the grants in force at that instant permitted. It is not a reproduction of an issued
+    artifact and does not claim to be one: the reconstruction names who asked and why inside the payload, so its
+    digest is its own. It never widens what the instant itself refused, and it does not make a saved report, a
+    published claim or a served feed possible — see :func:`egxlab.newsdoc.report.save` and ``publish``.
+
+    ``marked_versions`` is a third thing, neither axis: a version whose own record says ``restricted`` or
+    ``holdout`` is named here whatever the key-level gate concluded, because the document list would otherwise
+    print that version's title on the strength of a *later* version being normal. ``newsdoc.export.snapshot`` keeps
+    those rows out of the list and accounts for them; who may read the text itself is the library's question.
     """
     if use not in USES:
         raise ValueError(f"unknown use {use!r}: the library knows {list(USES)}")
     versions = store.query(LibraryVersion)
     permissions = store.query(LibraryPermission)
+    marked = {v.version_id: v.sensitivity for v in versions
+              if v.sensitivity != "normal" and v.available_at <= as_of and v.recorded_at <= as_of}
     allowed: dict[str, str] = {}
     withheld: dict[str, tuple[str, str]] = {}
     for key in sorted({v.doc_key for v in versions}):
@@ -306,13 +364,14 @@ def access_view(store: Store, as_of: datetime, *, use: str = USE_DEFAULT,
                              f"does not include {use!r}")
             continue
         allowed[key] = chosen.version_id
-    if enforce_current:
+    if records_only is None:
         for key in sorted(allowed):
             refusal = _standing_refusal(versions, permissions, key, use=use)
             if refusal is not None:
                 withheld[key] = refusal
                 del allowed[key]
-    return AccessView(use=use, as_of=as_of, standing=enforce_current, allowed=allowed, withheld=withheld)
+    return AccessView(use=use, as_of=as_of, records_only=records_only, allowed=allowed, withheld=withheld,
+                      marked_versions=marked)
 
 
 def _gate(rows: list[dict], view: AccessView) -> tuple[list[dict], int, int, dict[str, str]]:
@@ -336,6 +395,31 @@ def _gate(rows: list[dict], view: AccessView) -> tuple[list[dict], int, int, dic
     return kept, withheld, ungoverned, reasons
 
 
+def _marked_back(rows: list[dict], view: AccessView) -> tuple[list[dict], list[dict]]:
+    """Document rows split by the mark each row's *own version* carries: ``(shown, held)``.
+
+    The key-level gate asks about the version in force at the instant and the one standing now. Neither question
+    reaches an older row of the same key, so a document whose v1 was written ``restricted`` and whose v2 is normal
+    would otherwise print v1's title in the list with nothing counted as withheld — the leak G4-6 named. Only rows
+    for a key the view allows pass through here: a key already refused is accounted for once, by its own reason,
+    and its versions must not be counted twice.
+
+    What this closes is the title in the list. Rows *citing* a marked version — a fact number or an event excerpt —
+    cite the document key and an observation, never a version id, so no field on them says which version they were
+    read from; that binding is not invented here, and whether a marked revision also holds the key back is the
+    governed question the held Gate 5 candidate speaks to. The limit is stated in the snapshot's notes rather than
+    assumed away.
+    """
+    shown: list[dict] = []
+    held: list[dict] = []
+    for row in rows:
+        if row["version_id"] in view.marked_versions and row["doc_key"] not in view.withheld:
+            held.append(row)
+        else:
+            shown.append(row)
+    return shown, held
+
+
 # ------------------------------------------------------------------ how much of this view the write clock bounds
 def persistence(store: Store, as_of: datetime) -> dict[str, int]:
     """How much of the state behind this view the trusted write clock actually bounds.
@@ -347,10 +431,18 @@ def persistence(store: Store, as_of: datetime) -> dict[str, int]:
     * ``unbounded`` — rows of those same four types inside the view with no write clock, so bounded only by what
       their writer declared. Every writer of these types stamps the clock, so a row counted here is one the store
       already held from before the field existed, and the view says so instead of assuming it safe;
-    * ``no_column`` — the source-health rows this view shows. ``SourceHealth`` has no write-clock field at all:
-      ``newsdoc.health`` derives state from the bounded attempts as of the instant it is asked, and a row already
-      on the record states the window it covers, so counting these separately keeps the attempt bound from being
-      read as a bound on the health record itself;
+    * ``no_column`` — the rows this view reaches whose record type has no write-clock field at all, summed over
+      the three kinds named in ``no_column_of``:
+      ``source_health`` — ``SourceHealth`` has no write-clock field: ``newsdoc.health`` derives state from the
+      bounded attempts as of the instant it is asked, and a row already on the record states the window it
+      covers, so counting these separately keeps the attempt bound from being read as a bound on the health
+      record itself;
+      ``publication_claims`` — a date the source printed, kept in ``PublicationClaim`` with the instant this
+      system read it; the row carries no persistence column, so what bounds it in a view is the document row it
+      was read for, not the claim itself;
+      ``feed_claims`` — the ``financial_fact`` ``EvidenceClaim`` rows this package publishes. They are a shared
+      record type from ``egxlab.contracts``, stamped only with the store's own envelope, which no newsdoc filter
+      reads, so a feed row is bounded by the confirmation behind it rather than by a clock of its own;
     * ``declared_only`` — the library rows the document list and the access gate are built from. The library's
       records have no write-clock field at all: ``newsdoc.capture`` sets their ``recorded_at`` from the trusted
       clock, but a ``library add`` through the command line declares its own instant, and permission rows sit
@@ -363,15 +455,21 @@ def persistence(store: Store, as_of: datetime) -> dict[str, int]:
     bounded = sum(1 for r in rows if r.persisted_at is not None)
     health = sum(1 for sid in sorted({h.source_id for h in store.query(SourceHealth) if h.as_of <= as_of})
                  if H.latest(store, sid, as_of=as_of) is not None)
+    claims = sum(1 for c in store.query(PublicationClaim) if c.observed_at <= as_of)
+    feed = sum(1 for c in store.query(C.EvidenceClaim, where="json_extract(payload,'$.claim_type') = ?",
+                                      params=(CLAIM_TYPE,))
+               if c.recorded_at <= as_of)
     declared = sum(1 for r in list(store.query(LibraryVersion)) + list(store.query(LibraryPermission))
                    if r.recorded_at <= as_of)
-    return {"bounded": bounded, "unbounded": len(rows) - bounded, "no_column": health, "declared_only": declared}
+    no_column = {"source_health": health, "publication_claims": claims, "feed_claims": feed}
+    return {"bounded": bounded, "unbounded": len(rows) - bounded, "no_column": sum(no_column.values()),
+            "no_column_of": no_column, "declared_only": declared}
 
 
 # ------------------------------------------------------------------ the snapshot
 def snapshot(store: Store, as_of: datetime, *, security_id: str | None = None,
              source_ids: list[str] | None = None, use: str = USE_DEFAULT,
-             enforce_current: bool = True) -> dict[str, Any]:
+             records_only: AuditRequest | None = None) -> dict[str, Any]:
     """What this system knew at ``as_of`` and this ``use`` is allowed to show — and what it chose not to hand on.
 
     Every list is ordered by its own timestamps and then by id, and the digest covers the whole payload, so two
@@ -379,14 +477,19 @@ def snapshot(store: Store, as_of: datetime, *, security_id: str | None = None,
     different digest rather than a silent edit. The ``access`` section is inside that payload on purpose: a gate
     the digest could not see would let a withheld row come back as an unchanged snapshot.
 
-    ``enforce_current`` chooses the axis, and the body records which one produced it. ``True`` (the default, and
-    the only reading a caller should hand to a reader) gates on the record as it stands today as well as the
-    record as it stood then, so material withdrawn or marked since is absent from a historical view served now.
-    ``False`` is the audit reading, for reproducing an artifact already issued; naming it in the body is what
-    keeps the two from being mistaken for each other.
+    The default, and the only reading a caller may hand to a reader, gates on the record as it stands today as well
+    as the record as it stood then, so material withdrawn or marked since is absent from a historical view served
+    now. :class:`AuditRequest` asks for the records-only reconstruction instead — what the grants and marks in
+    force at that instant permitted, with the standing record not consulted — and it is a separate operation from
+    reproducing an artifact that was issued. A reconstruction is never those bytes: it names the axis and the ask
+    inside the payload, so its digest is its own, and it can show rows that were never issued to anyone. The
+    artifact actually handed out is read back by :func:`egxlab.newsdoc.report.replay`, by its digest, and refuses a
+    digest that was never issued rather than recomputing a look-alike.
     """
-    view = access_view(store, as_of, use=use, enforce_current=enforce_current)
+    view = access_view(store, as_of, use=use, records_only=records_only)
     documents, docs_cut, _, doc_reasons = _gate(document_rows(store, as_of), view)
+    documents, marked_docs = _marked_back(documents, view)
+    docs_cut += len(marked_docs)
     facts, facts_cut, facts_free, fact_reasons = _gate(F.export_rows(store, as_of, security_id=security_id), view)
     events, events_cut, events_free, event_reasons = _gate(
         event_rows(store, as_of, security_id=security_id), view)
@@ -410,12 +513,24 @@ def snapshot(store: Store, as_of: datetime, *, security_id: str | None = None,
              "PublicationClaim and the published_at/available_at pair on every document row"]
     if by_standing:
         notes.append(f"{len(by_standing)} document(s) were readable at this instant but are held back because of a "
-                     f"restriction the record carries *now*: this view is served today, not reproduced. Ask with "
-                     f"enforce_current=False to reproduce the bytes an earlier serving issued")
-    if not view.standing:
-        notes.append("this body is an audit reproduction: it was gated on the records that existed at the instant "
-                     "alone, so it can be compared with bytes already issued but it is not a view to hand on "
-                     "while the standing grant says otherwise")
+                     f"restriction the record carries *now*: this view is served today, not reproduced. The bytes "
+                     f"an earlier serving issued are on disk and are read back by newsdoc.report.replay with their "
+                     f"digest; what the instant's own grants permitted is a records-only reconstruction, a separate "
+                     f"ask that names who requested it and what it checks, and neither of those is a new serving")
+    if view.records_only is not None:
+        notes.append(f"this body is a records-only reconstruction, asked for by {view.records_only.requested_by!r} "
+                     f"to check {view.records_only.purpose!r}: it was gated on the records that existed at the "
+                     f"instant alone, so it says what the grants in force then permitted — not what was ever issued "
+                     f"to anyone. It is not a view to hand on while the standing record says otherwise, it is not a "
+                     f"reproduction of an issued artifact (this sentence is inside its own digest), and it cannot "
+                     f"be saved as a report or published as a claim")
+    if marked_docs:
+        notes.append(f"{len(marked_docs)} version(s) shown by the key-level gate carry a restrictive mark on their "
+                     f"own row, so their titles are held out of the document list and counted in "
+                     f"access.marked_versions: a later normal version of the same key does not make a marked "
+                     f"version's title readable. Fact and event rows cite the document key, never a version id, so "
+                     f"this counts the titles held back and cannot claim that every number behind this key came "
+                     f"from an unmarked version")
     if withheld:
         notes.append(f"use {use!r} was not allowed to show {len(withheld)} document(s) at this instant: the rows "
                      f"they carry are absent above and only the counts and reasons in access remain")
@@ -432,11 +547,19 @@ def snapshot(store: Store, as_of: datetime, *, security_id: str | None = None,
         notes.append(f"{bounded_rows['declared_only']} library row(s) behind the document list and the access gate "
                      f"have no write-clock field at all, so they are bounded by the recorded_at their writer gave "
                      f"it — the instant capture stamps from the trusted clock, but a manual filing declares its own")
+    clockless = bounded_rows["no_column_of"]
     if sources:
-        notes.append(f"{bounded_rows['no_column']} source state(s) of the {len(sources)} shown here come from "
+        notes.append(f"{clockless['source_health']} source state(s) of the {len(sources)} shown here come from "
                      f"newsdoc.health, whose record carries no write-clock column at all: the attempts inside each "
                      f"window are bounded by their own clocks here, and the health row states the instant its "
                      f"window covers, not the instant it was derived")
+    if clockless["publication_claims"] or clockless["feed_claims"]:
+        notes.append(f"{clockless['publication_claims']} publication claim(s) and {clockless['feed_claims']} feed "
+                     f"claim(s) behind this view sit in record types with no write-clock column either — "
+                     f"PublicationClaim records the instant the date was read, and the shared EvidenceClaim row "
+                     f"only the available_at and recorded_at its publisher passed — so neither is bounded by a "
+                     f"clock this system read for itself, and both are counted here rather than in the promise "
+                     f"above")
     body: dict[str, Any] = {
         "export_version": EXPORT_VERSION, "as_of": as_of.isoformat(),
         "vocabulary": [{"question": q, "field": f} for q, f in VOCABULARY],
@@ -444,10 +567,15 @@ def snapshot(store: Store, as_of: datetime, *, security_id: str | None = None,
         "facts": facts, "events": events, "documents": documents, "sources": sources,
         "excluded": excluded,
         "persistence": bounded_rows,
-        "access": {"use": use, "axis": "served" if view.standing else "audit reproduction",
-                   "governed_by": view.axis,
+        "access": {"use": use, "axis": view.axis,
+                   "requested_by": view.records_only.requested_by if view.records_only else None,
+                   "purpose": view.records_only.purpose if view.records_only else None,
+                   "governed_by": view.governed_by,
                    "withheld": {"documents": docs_cut, "facts": facts_cut, "events": events_cut},
                    "documents": withheld, "by_standing_record": len(by_standing),
+                   "marked_versions": [{"doc_key": r["doc_key"], "version": r["version"],
+                                        "version_id": r["version_id"], "mark": view.marked_versions[r["version_id"]]}
+                                       for r in marked_docs],
                    "ungoverned": {"facts": facts_free, "events": events_free}},
         "notes": notes,
     }
@@ -521,7 +649,7 @@ def _prior_claims(store: Store, fact_id: str) -> list[C.EvidenceClaim]:
 
 
 def publish(store: Store, *, at: datetime, security_id: str | None = None,
-            use: str = USE_DEFAULT, enforce_current: bool = True) -> PublishResult:
+            use: str = USE_DEFAULT) -> PublishResult:
     """Write one claim per fact confirmed at ``at`` and allowed for ``use``, and nothing for anything else.
 
     ``recorded_at`` on the claim is the review's own usable instant — the later of the date the review declares
@@ -532,14 +660,19 @@ def publish(store: Store, *, at: datetime, security_id: str | None = None,
     A candidate whose observation row is absent is refused, not published with a dangling provenance pointer.
     A candidate whose document this ``use`` may not show is refused for the same reason and says which document
     and which rule: a ``VERIFIED`` financial fact is the one door the quantitative role reads, so a restricted
-    page must not walk through it as a number after being stopped as a sentence. Because this writes into the
-    present, the standing record is consulted by default: a page the owner took back is not published now, even
-    for a confirmation dated before the withdrawal.
+    page must not walk through it as a number after being stopped as a sentence.
+
+    There is no access-axis parameter here, and that is deliberate. Publishing writes a new ``VERIFIED`` claim into
+    the present, so the standing record is always consulted: a page the owner took back or marked is not published
+    now, even for a confirmation dated before the withdrawal. A reconstruction of what an earlier instant permitted
+    is a reading, not an issuance — :class:`AuditRequest` reaches it, and nothing that takes one writes a claim. An
+    older feed that was already issued stays where it was issued (``report.replay`` reads those bytes back); no
+    call here can create a second one.
     """
     created: list[str] = []
     replayed: list[str] = []
     refused: list[tuple[str, str]] = []
-    view = access_view(store, at, use=use, enforce_current=enforce_current)
+    view = access_view(store, at, use=use)
     for entry in F.confirmed(store, at, security_id=security_id):
         cand, review = entry.candidate, entry.review
         verdict, reason = view.verdict(cand.doc_key)
@@ -593,52 +726,109 @@ def _claims_on_record(store: Store, cutoff: datetime, *, security_ids: set[str] 
     return sorted(rows, key=lambda c: (c.available_at, c.recorded_at, c.claim_id))
 
 
+def _feed_identity(*, use: str, cutoff: datetime, view: AccessView, rows: list[dict]) -> str:
+    """The one hash that says which feed these rows are — rows, and everything that decided which rows they are.
+
+    The axis and the ask belong in it, not beside it. Two feeds carrying identical rows on different axes are
+    different answers to different questions, and a digest that described only the rows would let one be passed off
+    as the other — which is what made an earlier feed digest unreadable as an identity.
+    """
+    return C.content_hash({"v": EXPORT_VERSION, "use": use, "cutoff": cutoff.isoformat(),
+                           "axis": view.axis,
+                           "requested_by": view.records_only.requested_by if view.records_only else None,
+                           "purpose": view.records_only.purpose if view.records_only else None,
+                           "rows": rows})
+
+
+def _feed_row(c: C.EvidenceClaim) -> dict[str, Any]:
+    """One published claim as the feed states it — the row shape the identity digest is computed over.
+
+    ``claims_at`` and ``engine_payload`` share it deliberately: two surfaces describing the same feed have to
+    produce the same digest, or "same rows" would be a claim each of them makes on its own terms.
+    """
+    return {"claim_id": c.claim_id, "security_id": c.security_id, "metric": c.metric,
+            "period": c.period, "value": str(c.value) if c.value is not None else None,
+            "unit": c.unit, "currency": c.currency, "available_at": c.available_at.isoformat(),
+            "recorded_at": c.recorded_at.isoformat(), "observation_id": c.observation_id,
+            "origin": c.origin.value, "verification": c.verification.value, "supersedes": c.supersedes,
+            "citation": c.evidence_span}
+
+
+@dataclass(frozen=True)
+class FeedAt:
+    """The financial-fact rows a reader was handed, with the identity of the reading that produced them.
+
+    A bare list of claims cannot say which axis gated it, for which use, or whether someone asked for a
+    reconstruction; the rows are only half an answer. ``digest`` is
+    :func:`_feed_identity`, so a caller can tell whether two feeds are the same feed rather than merely the same
+    numbers, and ``withheld`` tells a gated feed from a small one.
+
+    Deliberately *not* a tuple or a list. A caller that writes ``claims_at(store, t) == []`` or
+    ``len(claims_at(store, t))`` against a tuple-shaped result gets a quiet, wrong answer — the length of the
+    label, not of the feed — and a gated feed would read as a small one. This type has no length and does not
+    compare equal to a list, so both mistakes raise or fail at the call site; the rows are at ``.claims``.
+    """
+
+    claims: tuple[C.EvidenceClaim, ...]
+    cutoff: datetime
+    use: str
+    axis: str
+    requested_by: str | None
+    purpose: str | None
+    withheld: int
+    digest: str
+
+
 def claims_at(store: Store, cutoff: datetime, *, security_ids: set[str] | None = None,
               ignore_recorded: bool = False, use: str = USE_DEFAULT,
-              enforce_current: bool = True) -> list[C.EvidenceClaim]:
-    """The financial-fact feed a reader at ``cutoff`` may be handed for ``use``.
+              records_only: AuditRequest | None = None) -> FeedAt:
+    """The financial-fact feed a reader at ``cutoff`` may be handed for ``use``, labelled with the reading that made it.
 
     Same two-clock rule as ``news.news_spans``: a claim must be both available and recorded by then unless the
     caller is deliberately rebuilding history, which is stated in the parameter name rather than assumed. On top
     of that, the document the citation names is gated on both access axes — as it stood at ``cutoff`` *and* as it
     stands now — so an owner withdrawal hides the claim from every reader served after it, whoever asks for which
-    instant, while a grant given later does not hand the claim back to an earlier reader. Pass
-    ``enforce_current=False`` only to reproduce what an earlier serving showed: the claim rows themselves are
-    never edited or deleted by any of this. ``ignore_recorded`` relaxes the clock, never the gate.
+    instant, while a grant given later does not hand the claim back to an earlier reader.
+
+    ``records_only`` is the records-only reconstruction of the instant's own grants and has to answer for itself:
+    the ask is named on the result and inside its digest. The claim rows themselves are never edited or deleted by
+    any of this, and no reading — on either axis — writes one; an issued feed is reproduced from the artifact, not
+    re-derived (``egxlab.newsdoc.report.replay``). ``ignore_recorded`` relaxes the clock, never the gate.
     """
-    view = access_view(store, cutoff, use=use, enforce_current=enforce_current)
-    return [c for c in _claims_on_record(store, cutoff, security_ids=security_ids, ignore_recorded=ignore_recorded)
-            if view.verdict(_doc_of(c.evidence_span))[0] != "withheld"]
+    view = access_view(store, cutoff, use=use, records_only=records_only)
+    on_record = _claims_on_record(store, cutoff, security_ids=security_ids, ignore_recorded=ignore_recorded)
+    visible = [c for c in on_record if view.verdict(_doc_of(c.evidence_span))[0] != "withheld"]
+    return FeedAt(claims=tuple(visible), cutoff=cutoff, use=use, axis=view.axis,
+                  requested_by=view.records_only.requested_by if view.records_only else None,
+                  purpose=view.records_only.purpose if view.records_only else None,
+                  withheld=len(on_record) - len(visible),
+                  digest=_feed_identity(use=use, cutoff=cutoff, view=view,
+                                        rows=[_feed_row(c) for c in visible]))
 
 
 def engine_payload(store: Store, cutoff: datetime, *, security_ids: set[str] | None = None,
-                   use: str = USE_DEFAULT, enforce_current: bool = True) -> dict[str, Any]:
+                   use: str = USE_DEFAULT, records_only: AuditRequest | None = None) -> dict[str, Any]:
     """The hand-off a quantitative run can consume: rows of plain values, each traceable to one review.
 
     Nothing here computes a feature, a forecast or a position — the engine's mathematics stays in the engine.
     The count of claims the gate held back travels with the rows, so a consumer can tell a gated feed from a
-    small one; the digest still describes exactly the rows handed over. The payload also names which access axis
-    produced it, because a run handed an audit reproduction is not a run handed today's feed.
+    small one.
+
+    The rows and the digest come from :func:`claims_at` rather than from a second reading of the store: this
+    payload and that feed are the same answer in two encodings, and two implementations of one gate could drift
+    into agreeing on the rows while disagreeing on what identifies them. The axis is named beside the rows and put
+    inside the digest, because a run handed a records-only reconstruction is not a run handed today's feed.
     """
-    view = access_view(store, cutoff, use=use, enforce_current=enforce_current)
-    on_record = _claims_on_record(store, cutoff, security_ids=security_ids)
-    visible = [c for c in on_record if view.verdict(_doc_of(c.evidence_span))[0] != "withheld"]
-    rows = []
-    for c in visible:
-        rows.append({"claim_id": c.claim_id, "security_id": c.security_id, "metric": c.metric,
-                     "period": c.period, "value": str(c.value) if c.value is not None else None,
-                     "unit": c.unit, "currency": c.currency, "available_at": c.available_at.isoformat(),
-                     "recorded_at": c.recorded_at.isoformat(), "observation_id": c.observation_id,
-                     "origin": c.origin.value, "verification": c.verification.value, "supersedes": c.supersedes,
-                     "citation": c.evidence_span})
-    hidden = len(on_record) - len(visible)
-    return {"feed_version": EXPORT_VERSION, "cutoff": cutoff.isoformat(), "claim_type": CLAIM_TYPE, "use": use,
-            "access_axis": "served (instant + standing record)" if view.standing
-                           else "audit reproduction (instant only)",
-            "rows": rows, "withheld_claims": hidden,
-            "digest": C.content_hash({"v": EXPORT_VERSION, "rows": rows})}
+    feed = claims_at(store, cutoff, security_ids=security_ids, use=use, records_only=records_only)
+    view = access_view(store, cutoff, use=use, records_only=records_only)
+    return {"feed_version": EXPORT_VERSION, "cutoff": cutoff.isoformat(), "claim_type": CLAIM_TYPE,
+            "use": feed.use, "axis": feed.axis, "governed_by": view.governed_by,
+            "requested_by": feed.requested_by, "purpose": feed.purpose,
+            "rows": [_feed_row(c) for c in feed.claims], "withheld_claims": feed.withheld,
+            "digest": feed.digest}
 
 
 __all__ = ["EXPORT_VERSION", "CLAIM_TYPE", "USE_DEFAULT", "VOCABULARY", "PublishResult", "AccessView",
+           "AuditRequest", "FeedAt",
            "document_rows", "event_rows", "source_rows", "access_view", "snapshot", "canonical", "facts_csv",
            "publish", "claims_at", "engine_payload", "persistence"]

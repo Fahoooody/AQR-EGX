@@ -32,6 +32,8 @@ from egxlab.newsdoc import export as X
 from egxlab.newsdoc import health as H
 from egxlab.newsdoc import intake as I
 from egxlab.newsdoc.records import AttemptOutcome, FetchAttempt, PublicationClaim
+from tests.conftest import WRITE_EPOCH
+from tests.newsdelivery import chain_claim
 
 CAIRO = timezone(timedelta(hours=2))
 T0 = datetime(2026, 11, 3, 9, 0, tzinfo=CAIRO)
@@ -62,9 +64,21 @@ def drop(tmp_path, name, text=STATEMENT) -> Path:
     return p
 
 
-def take(st, s, path, *, at=T0, **kw) -> I.IntakeResult:
+def take(st, s, path, *, at=T0, claim=True, **kw) -> I.IntakeResult:
+    """Hand one file in the way a person who has looked at the record does.
+
+    A corrected re-drop revises a document the record already holds, and G2-1 is the rule that the hand-in has to
+    *say* which version it revises: the intake instant is a clock the caller declares, so it can no more put a
+    delivery after the head than a fetch's ``responded_at`` can. ``claim=False`` is the refused shape the review
+    found, and a test that wants to name some other version passes ``expected_predecessor`` itself.
+    """
     for name in ("granted_by", "retention_basis", "source_identity"):
         kw.setdefault(name, GRANT[name])
+    file = Path(path)
+    if claim and "expected_predecessor" not in kw and file.is_file():
+        kw["expected_predecessor"] = chain_claim(
+            s, source_id=kw.get("source_id", SOURCE), requested_at=at, body=file.read_bytes(),
+            doc_key=(kw.get("doc_key") or file.stem).strip(), file_name=file.name)
     return I.intake_file(s, st, path=path, source_id=kw.pop("source_id", SOURCE),
                          run_id=kw.pop("run_id", RUN), intake_at=at, **kw)
 
@@ -405,6 +419,76 @@ def test_reverting_to_earlier_bytes_is_a_new_version_with_a_reason_not_a_replay(
     assert [v.version for v in vs] == [1, 2, 3]
     assert vs[2].original_sha256 == vs[0].original_sha256 != vs[1].original_sha256
     assert "a revision" in out.reason
+
+
+def test_a_hand_in_that_names_no_predecessor_is_refused_and_a_claimed_re_drop_registers(home):
+    """G2-2's second half, closed: the route a person hands material in carries the same ordering contract.
+
+    ``intake.py`` used to tell the reader to re-offer with ``expected_predecessor`` while ``intake_file`` had no
+    such parameter, so the advice could not be followed on the only route where historic material actually
+    arrives. Both arms are on the signature now, and the verdict is the chain's, not the calendar's: naming
+    nothing is refused, naming a version the record does not hold as the head is refused too, and naming the head
+    registers — each refusal quoting the version id the person has to read off the record and re-offer.
+    """
+    st, s, tmp = home
+    path = drop(tmp, "issuer-2025-fy.txt")
+    take(st, s, path)
+    path.write_text(STATEMENT.replace("1,250", "1,254"), encoding="utf-8")
+    refused = take(st, s, path, at=T_LATER, claim=False, revision_reason="restated net profit")
+    assert refused.status is I.IntakeStatus.RETAINED_NOT_REGISTERED
+    assert "no predecessor" in refused.reason, refused.reason
+    assert [v.version for v in versions(s, "issuer-2025-fy")] == [1], "the hand-in moved the document on a guess"
+    head = versions(s, "issuer-2025-fy")[0]
+    assert head.version_id in refused.reason, "and the refusal says which version to name"
+    wrong = take(st, s, path, at=T_LATER + timedelta(minutes=5), revision_reason="restated net profit",
+                 expected_predecessor="libv_some_version_this_record_does_not_hold")
+    assert wrong.status is I.IntakeStatus.RETAINED_NOT_REGISTERED and "names" in wrong.reason
+    assert [v.version for v in versions(s, "issuer-2025-fy")] == [1]
+    right = take(st, s, path, at=T_LATER + timedelta(minutes=10), revision_reason="restated net profit",
+                 expected_predecessor=head.version_id)
+    assert right.status is I.IntakeStatus.HELD and right.version.version == 2
+    assert [v.version for v in versions(s, "issuer-2025-fy")] == [1, 2]
+    assert len(attempts(s)) == 4, "every claim about one moment stays on the record, including the refused ones"
+
+
+def test_the_ordering_verdict_does_not_change_with_the_instant_the_writes_used(home, clock):
+    """G2-2: the same historic revision used to register under the 1970 pin and be refused under today's date.
+
+    That gap was not a bug in a corner case — it was the ordering rule reading the write clock, which a test
+    fixture can move and an operator cannot. The repair makes the verdict the chain's instead of the calendar's,
+    so the honest regression is one scenario run twice inside a single test: once with the pin, once with
+    ``records.write_clock()`` answering for real, which under the old rule is the refusing side. Every status,
+    version number and refusal kind has to come out the same, and the write instants have to come out different
+    — otherwise the second run proved nothing about the real clock. The two runs use their own documents and
+    their own figures, because the record refuses to merge two deliveries that would share an observation id
+    while saying different things, and that rule is tested on its own above.
+    """
+    def run(key: str, drop_name: str, figure: str) -> list[tuple]:
+        path = drop(tmp_path, drop_name, STATEMENT.replace("1,250", figure))
+        first = take(st, s, path, at=T0, doc_key=key)
+        path.write_text(STATEMENT.replace("1,250", figure.replace("5", "6")), encoding="utf-8")
+        head = versions(s, key)[0]
+        bare = take(st, s, path, at=T_LATER, doc_key=key, claim=False, revision_reason="restated net profit")
+        claimed = take(st, s, path, at=T_LATER + timedelta(minutes=10), doc_key=key,
+                       revision_reason="restated net profit", expected_predecessor=head.version_id)
+        return [(r.status.value, r.version.version if r.version else None,
+                 "no predecessor" in (r.reason or "") or "names" in (r.reason or ""))
+                for r in (first, bare, claimed)]
+
+    st, s, tmp_path = home
+    pinned = run("issuer-pinned", "issuer-pinned.txt", "1,250")
+    assert [a.persisted_at for a in attempts(s)] == [clock.now] * 3, "the pinned run wrote at the 1970 pin"
+    wrote_at = clock.production()
+    real = run("issuer-real", "issuer-real.txt", "1,251")
+    stamped = {a.doc_key: a.persisted_at for a in attempts(s) if a.doc_key}
+    assert real == pinned, "the order a delivery claims is the answer; the write instant is not part of it"
+    assert pinned[1][2] and real[1][2], "the unclaimed revision is refused on both clocks, not only the pin"
+    assert [v.version for v in versions(s, "issuer-real")] == [1, 2]
+    assert stamped["issuer-pinned"] == WRITE_EPOCH < wrote_at <= stamped["issuer-real"] <= C.utcnow(), \
+        "handing the clock back changed the instants, which is what makes the second run evidence"
+    assert versions(s, "issuer-pinned")[-1].recorded_at == T_LATER + timedelta(minutes=10)
+    assert versions(s, "issuer-real")[-1].recorded_at > T_LATER, \
+        "the same delivery is bounded by today's write under the real clock and by the declared instant under the pin"
 
 
 def test_an_original_that_fails_its_own_hash_is_refused_not_blindly_rewritten(home):

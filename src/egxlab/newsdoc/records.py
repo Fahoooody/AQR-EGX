@@ -208,6 +208,8 @@ class FetchAttempt(Record):
     observation_id: str | None = None
     doc_key: str | None = None
     version_id: str | None = None         # the library version this delivery made, when it made one
+    expected_predecessor: str | None = None   # the version this delivery claimed to revise, as its caller named it
+    order_refused: str | None = None      # the sentence saying why a promotable delivery registered no version
     notes: str | None = None
     persisted_at: datetime | None = None    # stamped by the writer from records.write_clock(), never declared
 
@@ -219,8 +221,20 @@ class FetchAttempt(Record):
         return usable_from(self.requested_at, self.persisted_at)
 
     @staticmethod
-    def make_id(*, source_id: str, url: str, requested_at: datetime, content_sha: str | None) -> str:
-        return "fa_" + content_hash({"s": source_id, "u": url, "at": requested_at.isoformat(), "h": content_sha})[:24]
+    def make_id(*, source_id: str, url: str, requested_at: datetime, content_sha: str | None,
+                expected_predecessor: str | None = None) -> str:
+        """The identity of one delivery claim.
+
+        ``expected_predecessor`` belongs here because which head a delivery answers is part of what it asserts,
+        not bookkeeping about the call: the same bytes at the same instant, offered against two different states
+        of the chain, are two claims — and the second is how a delivery the record refused gets registered once
+        someone has actually read the chain. Leaving it out would resolve that re-offer against the refusal row
+        and make a refusal permanent, which is a different thing from refusing to guess.
+        """
+        claim = {"s": source_id, "u": url, "at": requested_at.isoformat(), "h": content_sha}
+        if expected_predecessor:
+            claim["p"] = expected_predecessor
+        return "fa_" + content_hash(claim)[:24]
 
 
 class PublicationClaim(Record):

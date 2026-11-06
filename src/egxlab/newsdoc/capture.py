@@ -195,7 +195,19 @@ class CaptureResult:
 
 
 def record_attempt(store: Store, attempt: FetchAttempt) -> bool:
-    """Append one attempt row. Idempotent: an identical retry changes nothing, a different one is a new row."""
+    """Append one attempt row. Idempotent: an identical retry changes nothing, a different one is a new row.
+
+    ``capture`` is the entry point a delivery should use, and this is the row writer underneath it. The
+    distinction matters for one field. No parameter of ``capture``, ``intake_file`` or ``intake_dir`` can carry a
+    persistence instant — each reads ``records.write_clock()`` itself — so a caller that comes past them with a
+    hand-built row is not adjusting a delivery, it is *being* the writer, and the clock is its to read. That is
+    why a row arriving with no instant is stamped here rather than written unbounded: an omission should not turn
+    into a row no cutoff can bound. A row that does carry one is written as it came, because the store keeps both
+    this payload and its own envelope (``db/store.py``), so a claimed write time stays checkable — and refutable —
+    against the envelope instead of being silently repaired on the way in.
+    """
+    if attempt.persisted_at is None:
+        attempt = attempt.model_copy(update={"persisted_at": records.write_clock()})
     return store.put(attempt, id_field="attempt_id", as_of=attempt.requested_at.date())
 
 
@@ -287,11 +299,13 @@ def capture(store: Store, settings: Settings, *, source_id: str, url: str, body:
     delivery legitimately carries an old one; the library rows are written at the later of the two, so a
     document this system only recorded on Thursday is not visible in a view of Tuesday.
 
-    ``expected_predecessor`` is the ordering signal for a caller that knows which library version this delivery
-    revises. Without it, a delivery that answered *earlier* than a version already on the record is not
-    registered: its bytes, observation and attempt row are retained and the conflict is stated on the record,
-    because registering it would move the document back to older text on a clock the record has already passed
-    (see :func:`_order_blocker`).
+    ``expected_predecessor`` is how a caller that has read the chain says which library version this delivery
+    revises, and for a document the record already holds it is the only ordering signal this module accepts: a
+    claim naming the current head registers, any other claim — or no claim — retains the bytes and the
+    observation, writes the attempt row, states the conflict on the record and registers no version (see
+    :func:`_order_blocker`). The clock the delivery declares is not that signal. It can still refuse a delivery,
+    because a delivery that says it answered before the head was written has told us something worth honouring;
+    it can never authorise moving the document backwards, because the delivery writes it.
 
     A delivery whose attempt row is already on the record resolves to that row and changes nothing: no second
     version, no restated grant, no reopened access (see :func:`_resolved`), and the version it made is read
@@ -320,11 +334,12 @@ def capture(store: Store, settings: Settings, *, source_id: str, url: str, body:
         sha, path = library.keep_bytes(settings, body, extension=extension_for(hdrs, url))
         relpath = path.relative_to(settings.home).as_posix()
     fields = dict(
-        attempt_id=FetchAttempt.make_id(source_id=source_id, url=url, requested_at=requested_at, content_sha=sha),
+        attempt_id=FetchAttempt.make_id(source_id=source_id, url=url, requested_at=requested_at, content_sha=sha,
+                                        expected_predecessor=expected_predecessor),
         run_id=run_id, source_id=source_id, origin=origin, url=url, final_url=final_url,
         requested_at=requested_at, responded_at=responded_at, elapsed_s=elapsed_s, http_status=status,
         outcome=outcome, content_sha=sha, raw_relpath=relpath, bytes=len(body) if body else 0, headers=hdrs,
-        challenge_marker=vendor, error=error, notes=notes)
+        challenge_marker=vendor, error=error, notes=notes, expected_predecessor=expected_predecessor)
 
     if not outcome.is_promotable:
         try:
@@ -358,7 +373,10 @@ def capture(store: Store, settings: Settings, *, source_id: str, url: str, body:
         return CaptureResult(attempt=recorded, outcome=recorded.outcome,
                              observation=store.get_observation(recorded.observation_id) if recorded.observation_id
                              else None,
-                             version=version, version_evidence=evidence, resolved_from_record=True)
+                             version=version, version_evidence=evidence, resolved_from_record=True,
+                             # A refusal is not a completed delivery: the sentence the record carries is the answer
+                             # this call has to give, or the retry reads its own history as silence.
+                             order_refused=recorded.order_refused)
     # The write clock is read once, here, and it is not the caller's to state: the attempt row and every library
     # row this delivery makes carry the same instant, and a delivery may declare when the source answered but not
     # when this system recorded it. Retrieval reads the governed library rows as they stand now, so this is where
@@ -377,10 +395,13 @@ def capture(store: Store, settings: Settings, *, source_id: str, url: str, body:
             store.put_observation(obs)
             if promotable:
                 stale = _order_blocker(store, doc_key=doc_key, delivered_at=responded_at or requested_at,
-                                       expected_predecessor=expected_predecessor)
+                                       expected_predecessor=expected_predecessor, arriving_sha=sha)
             if promotable and stale is not None:
                 # The bytes and the observation are kept, the attempt row is written, and the document does not
                 # move: an ordering this system cannot establish is a thing to review, not a thing to overwrite.
+                # The row names the document it refused, so a reader asking what happened to this key sees the
+                # refusal rather than a gap where the delivery was.
+                fields["doc_key"] = doc_key
                 fields["notes"] = "; ".join(x for x in (notes, stale) if x)
             elif promotable:
                 decision = _decide_grant(store, doc_key=doc_key, granted_by=granted_by,
@@ -420,7 +441,7 @@ def capture(store: Store, settings: Settings, *, source_id: str, url: str, body:
             if doc_key is not None and version is None and not grant_declined and stale is None:
                 fields["notes"] = "; ".join(x for x in (notes, f"bytes and observation retained, not promoted "
                                                               f"to a library version ({blocked})") if x)
-            attempt = FetchAttempt(**fields, persisted_at=persisted)
+            attempt = FetchAttempt(**fields, persisted_at=persisted, order_refused=stale)
             record_attempt(store, attempt)
     except sqlite3.Error as err:
         raise CaptureWriteError(f"the store refused this delivery's write, so nothing from it was committed "
@@ -438,12 +459,18 @@ def _recorded_version(store: Store, recorded: FetchAttempt) -> tuple[library.Lib
     else the document had reached — often the very version this delivery superseded. The attempt row names the
     version it produced, so the answer comes from the record instead of from a guess.
 
-    Returns ``(version, evidence)`` with one of four answers, each a different thing the record can say.
+    Returns ``(version, evidence)`` with one of five answers, each a different thing the record can say.
     ``ATTEMPT_ROW`` — the row names the version this delivery made. ``NO_VERSION_NAMED`` — the row cites this
     document but predates the binding between a delivery and what it produced, so nothing is invented for it.
-    ``VERSION_ROW_MISSING`` — the row names a version id and that version is not in the store. ``NOT_REGISTERED``
-    — this delivery was never for a library document, so there is no version to recover.
+    ``VERSION_ROW_MISSING`` — the row names a version id and that version is not in the store. ``ORDER_REFUSED``
+    — the delivery was promotable for a library document and the record set no version because the order could
+    not be established; the refusal sentence itself rides on the row, so a retry reports it rather than going
+    quiet. ``NOT_REGISTERED`` — the row names no version and no ordering refusal, so this delivery produced no
+    library document: it carried no document key, or its bytes could never be one — the attempt's own ``notes``
+    say which.
     """
+    if recorded.order_refused:
+        return None, "ORDER_REFUSED"
     if recorded.version_id is None:
         return (None, "NO_VERSION_NAMED") if recorded.doc_key else (None, "NOT_REGISTERED")
     version = store.get(library.LibraryVersion, recorded.version_id)
@@ -454,42 +481,63 @@ def _recorded_version(store: Store, recorded: FetchAttempt) -> tuple[library.Lib
     return version, "ATTEMPT_ROW"
 
 
-def _order_blocker(store: Store, *, doc_key: str, delivered_at: datetime,
-                   expected_predecessor: str | None) -> str | None:
+def _order_blocker(store: Store, *, doc_key: str, delivered_at: datetime | None, expected_predecessor: str | None,
+                   arriving_sha: str | None) -> str | None:
     """Why this delivery may not restate the document, or ``None`` when the record says it may.
 
-    A delivery owns one ordering fact: the instant its answer arrived. The record owns another: the newest version
-    and the instant *this system* wrote it. When the answer is older than the version already on the record, this
-    delivery is a late arrival, and registering it would put the document back to older text while its version
-    number moves forward — the state a reader cannot tell apart from a genuine restatement. So the order has to be
-    established before anything is written, in one of two ways:
+    One ordering fact is trustworthy and one is not, and the repair of G2-1 is this module acting on that
+    difference instead of hedging it. The untrustworthy one is the instant the delivery declares:
+    ``responded_at`` is not in ``attempt_id``, nothing checks it against a request this system made, and a caller
+    who wants an old page adopted can write any value it likes. Used as a *refusal* that clock is harmless — it
+    can only ever make the record stricter, which is why a late arrival has always been retained rather than
+    registered. Used as an *authorisation* it is the whole gate: whoever re-offers superseded bytes decides
+    whether the document moves backwards. So no clock a delivery declares can authorise a revision.
 
-    * the caller names the version it is revising (``expected_predecessor``), and that version is the newest on the
-      record. This is the shape a pipeline knows and a page does not: the caller read the chain, so the chain is
-      what it answers about;
-    * the record itself puts this delivery after the newest version's write instant, which is what an ordinary
-      re-fetch of a restated page looks like.
+    The trustworthy one is the chain. ``expected_predecessor`` is a compare-and-swap against the record's own
+    head, in the same shape ``Store.put`` already uses for a row: the caller says which version it read and is
+    revising, and the record checks that claim against what it holds. A claim that matches the head registers;
+    a claim that names some other version is refused, because that chain is not the chain this system holds;
+    and a delivery that names nothing is refused whatever its clock says, with its bytes and observation kept for
+    review and the head's version id written into the refusal so the caller can read the chain and re-offer.
 
-    A date printed on the page is not one of them. ``published_at`` stays a source claim here, exactly as it does
-    everywhere else in this module, because a page that says March does not prove anyone received it in March.
+    That is the honest limit, stated rather than papered over: this system cannot tell a genuine late arrival of
+    old bytes from a replay, because both are the same bytes with a claim attached. What it refuses is to
+    *invent* the order. A document moving back to earlier text is then always a move somebody named — the
+    deliberate revert of v1 bytes onto a v2 document is the same operation and passes for the same reason.
+
+    A date printed on the page is still not an ordering fact either: ``published_at`` stays a source claim,
+    exactly as it does everywhere else in this module, because a page that says March does not prove anyone
+    received it in March.
+
+    One case needs no claim at all: bytes that *are* the head. A weekly re-fetch of a page nobody restated
+    moves nothing backwards — the library records it as a replay of the version already there — so refusing it
+    would punish the ordinary delivery to guard against the dishonest one, and the guard would buy nothing.
     """
     newest = library.versions(store, doc_key)
     newest = newest[-1] if newest else None
     if newest is None:
         return None                       # nothing on the record to be behind
+    if arriving_sha is not None and newest.original_sha256 == arriving_sha:
+        return None                       # the head itself: a replay, and nothing moves backwards
+    head = f"version {newest.version} of {doc_key!r} ({newest.version_id!r}, written {newest.recorded_at.isoformat()})"
     if expected_predecessor is not None:
         if expected_predecessor == newest.version_id:
             return None
         return (f"this delivery names {expected_predecessor!r} as the version it revises, but the newest version of "
-                f"{doc_key!r} on the record is version {newest.version} ({newest.version_id!r}, written "
-                f"{newest.recorded_at.isoformat()}), so the chain it expects is not the chain this system holds and "
-                f"nothing was registered")
-    if newest.recorded_at > delivered_at:
-        return (f"this delivery answered at {delivered_at.isoformat()}, before version {newest.version} of "
-                f"{doc_key!r} was written at {newest.recorded_at.isoformat()}, so the record already holds a newer "
-                "revision and this arrival cannot establish that it is the later one: the bytes and the observation "
-                "are retained for review, and no version was registered")
-    return None
+                f"{doc_key!r} on the record is {head}, so the chain it expects is not the chain this system holds "
+                "and nothing was registered")
+    detail = ""
+    if delivered_at is not None:
+        detail = (f"It answered at {delivered_at.isoformat()}, before that version was written; a clock this system "
+                  "did not observe can neither place this delivery after the head nor be held against it. "
+                  if newest.recorded_at > delivered_at else
+                  f"It answered at {delivered_at.isoformat()}, later than that version was written, and a declared "
+                  "instant that looks later proves nothing: the same bytes can be re-offered with any clock. ")
+    return (f"this delivery names no predecessor, so nothing on the record places it after {head}. A revision that "
+            "cannot say which version it revises would move the document on the strength of a clock the delivery "
+            f"declares, and this module does not accept that. {detail}The bytes and the observation are retained "
+            f"for review, and no version was registered. To register it, re-offer the delivery with "
+            f"expected_predecessor={newest.version_id!r}.")
 
 
 def _decide_grant(store: Store, *, doc_key: str, granted_by: str, retention_basis: str,

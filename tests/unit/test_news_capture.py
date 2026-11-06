@@ -21,6 +21,7 @@ from egxlab.db.store import IdempotencyConflict, Store
 from egxlab.newsdoc import capture as cap
 from egxlab.newsdoc import export as X
 from egxlab.newsdoc.records import AttemptOutcome, FetchAttempt, PublicationClaim, put_clocked
+from tests.newsdelivery import chain_claim
 
 CAIRO = timezone(timedelta(hours=2))  # Africa/Cairo offset on the capture date used below
 T0 = datetime(2026, 11, 3, 9, 0, tzinfo=CAIRO)
@@ -46,11 +47,24 @@ def home(tmp_path):
     s.close()
 
 
-def _capture(st, s, body, *, url=URL, at=T0, responded=None, status=200, headers=None, key="egx-bulletin-1", **kw):
+def _capture(st, s, body, *, url=URL, at=T0, responded=None, status=200, headers=None, key="egx-bulletin-1",
+             claim=True, **kw):
+    """Deliver one page the way a fetcher that has read the chain does.
+
+    ``claim`` is the G2-1 contract in one word: a delivery that *revises* a document the record already holds has
+    to say which version it revises, because no clock the delivery declares can establish that it is the later
+    one (see ``tests/newsdelivery.chain_claim`` for the two cases that need no claim). The tests that need the
+    refused shape pass ``claim=False`` and are then testing exactly the case the review found; a test that wants to
+    name some other version, or the head as it stands at a later moment, passes ``expected_predecessor`` itself. A
+    first delivery to a key has no head to name, so there is no claim to carry.
+    """
     if headers is None:
         headers = {"content-type": "text/html"}   # what the bytes claim to be decides the retained extension
     kw.setdefault("retention_basis", "synthetic test material")
     kw.setdefault("granted_by", "synthetic test harness")
+    if claim and "expected_predecessor" not in kw and kw.get("retain_bytes", True):
+        kw["expected_predecessor"] = chain_claim(s, source_id="fixture:egx-beta", url=url,
+                                                 requested_at=at, body=body, doc_key=key)
     return cap.capture(s, st, source_id="fixture:egx-beta", url=url, body=body, requested_at=at,
                        responded_at=responded if responded is not None else at + timedelta(seconds=2),
                        run_id=kw.pop("run_id", "run-1"), status=status, headers=headers, doc_key=key, **kw)
@@ -627,14 +641,58 @@ def test_the_same_clock_with_a_different_delivery_is_still_a_collision(home):
     assert len(L.permissions(s, "egx-bulletin-1")) == 1
 
 
+def test_a_retry_that_declares_a_later_answer_cannot_authorise_replacing_the_head(home):
+    """G2-1 (Claude Code review of `d4765ce`): the review's probe, written as the regression it lacked.
+
+    Same state as the test above — B's write dies before its attempt row commits, D lands — and then B comes
+    back *declaring a later answer* instead of an earlier one. What the record knows has not changed: it never
+    took B, and it holds D. The only thing that changed is a timestamp the caller wrote, and a timestamp the
+    delivery declares is the one thing this module says elsewhere it will not believe: ``responded_at`` is not
+    in ``attempt_id``, so a re-offer can pick any value it likes. If that value decides whether the document
+    moves backwards, then whoever re-offers the old bytes decides it — and the refusal the case above records
+    becomes a formality anyone can lift by editing a field.
+
+    So the ordering cannot rest on the declared clock at all. What it can rest on is the predecessor the
+    caller names after reading the chain (see the test below), which the record can check against its own
+    head. A delivery that names nothing is refused whatever clock it carries, and the clock is not what makes
+    it a refusal.
+    """
+    st, s = home
+    _capture(st, s, PAGE_A, granted_by=ALICE, promote_uses=BOTH)                       # version 1
+    other = _hold_write_lock(s)
+    try:
+        with pytest.raises(cap.CaptureWriteError, match="nothing from it was committed"):
+            _capture(st, s, PAGE_B, at=T0 + timedelta(hours=1), revision_reason="the source republished the page",
+                     granted_by=BOB, promote_uses=("search",))
+    finally:
+        _release_write_lock(other)
+    _capture(st, s, PAGE_A.replace(b"1,234", b"1,270"), at=T0 + timedelta(hours=2),
+             revision_reason="the quarter closed", granted_by=BOB, promote_uses=("search",))
+    assert [v.version for v in L.versions(s, "egx-bulletin-1")] == [1, 2]
+
+    replay = _capture(st, s, PAGE_B, at=T0 + timedelta(hours=1), responded=T0 + timedelta(hours=7),
+                      revision_reason="the source republished the page", granted_by=BOB,
+                      promote_uses=("search",), claim=False)
+    assert replay.resolved_from_record is False
+    assert replay.version is None, ("a caller-declared `responded_at` moved the document back to superseded text: "
+                                    f"the record now holds version {replay.version.version if replay.version else '?'} "
+                                    "and the head is B's older page")
+    assert replay.order_refused, replay.order_refused
+    assert "predecessor" in replay.order_refused, f"the refusal must name the claim a caller can supply: {replay.order_refused}"
+    assert [v.version for v in L.versions(s, "egx-bulletin-1")] == [1, 2], "the retry put the document back to older text"
+    assert replay.attempt.notes and "predecessor" in replay.attempt.notes, "the refusal is on the record, not only in the return"
+    assert (st.home / replay.attempt.raw_relpath).read_bytes() == PAGE_B, "retained for review, not thrown away"
+    assert len(_attempts(s)) == 3 and _obs_count(s) == 3
+
+
 # ------------------------------------------------ the retry the review asked for (gate 2, Claude 9f154c9)
 def test_a_retry_of_a_rolled_back_delivery_does_not_restore_older_content_once_a_newer_one_landed(home):
     """B's write died before its attempt row committed, D landed, and B came back — the order is now unprovable.
 
-    Nothing on the record says B was ever taken, so the attempt-row resolution cannot help, and registering its
-    bytes would move the document back to older text on the strength of a clock the delivery declares. The
-    delivery is retained and reported instead: bytes, observation and attempt row on the record, document where
-    the record left it.
+    Nothing on the record says B was ever taken, so the attempt-row resolution cannot help, and no clock B carries
+    can say it is the later delivery: B retried at its own instant names the chain it read, which was v1, and v1
+    is not the head. The delivery is retained and reported instead — bytes, observation and attempt row on the
+    record, document where the record left it — and the refusal says the version id that would let it register.
     """
     st, s = home
     _capture(st, s, PAGE_A, granted_by=ALICE, promote_uses=BOTH)                       # version 1
@@ -649,12 +707,12 @@ def test_a_retry_of_a_rolled_back_delivery_does_not_restore_older_content_once_a
                      revision_reason="the quarter closed", granted_by=BOB, promote_uses=("search",))
     assert newer.version.version == 2
     stale = _capture(st, s, PAGE_B, at=T0 + timedelta(hours=1), revision_reason="the source republished the page",
-                     granted_by=BOB, promote_uses=("search",))
+                     granted_by=BOB, promote_uses=("search",), claim=False)
     assert stale.resolved_from_record is False and stale.version is None
-    assert stale.order_refused and "answered at" in stale.order_refused, stale.order_refused
+    assert stale.order_refused and "no predecessor" in stale.order_refused, stale.order_refused
     assert [v.version for v in L.versions(s, "egx-bulletin-1")] == [1, 2], "the retry put the document back to older text"
     assert len(L.permissions(s, "egx-bulletin-1")) == 2
-    assert stale.attempt.notes and "answered at" in stale.attempt.notes, "the refusal is on the record, not only in the return"
+    assert stale.attempt.notes and "no predecessor" in stale.attempt.notes, "the refusal is on the record, not only in the return"
     assert (st.home / stale.attempt.raw_relpath).read_bytes() == PAGE_B, "retained for review, not thrown away"
     assert len(_attempts(s)) == 3 and _obs_count(s) == 3
 
@@ -663,9 +721,9 @@ def test_an_ordering_the_caller_can_name_is_the_one_ordering_the_delivery_cannot
     """``expected_predecessor`` is a trusted ordering signal: the caller read the chain and says which head it revised.
 
     A page cannot say it arrived after another page, and this module will not treat a printed date as one, so a
-    delivery whose answer predates the head's write instant is refused — until the caller, who has read the
-    record, names the version it is restating. Naming a version that is *not* the head is refused too: that is a
-    chain the record does not hold.
+    revision that names nothing is refused — the delivery's own clock can only make the record stricter, never
+    looser. Naming the head registers. Naming a version that is *not* the head is refused too: that is a chain
+    the record does not hold, and the caller is asked to read it and re-offer.
     """
     st, s = home
     v1 = _capture(st, s, PAGE_A, granted_by=ALICE, promote_uses=BOTH)
@@ -674,8 +732,10 @@ def test_an_ordering_the_caller_can_name_is_the_one_ordering_the_delivery_cannot
                   revision_reason="the quarter closed", granted_by=BOB, promote_uses=("search",))
     assert v2.version.version == 2 and v2.version.recorded_at == T0 + timedelta(hours=6)
     at_hours = dict(revision_reason="the source republished the page", granted_by=BOB, promote_uses=("search",))
-    bare = _capture(st, s, PAGE_B, at=T0 + timedelta(hours=5), **at_hours)
-    assert bare.version is None and bare.order_refused and "answered at" in bare.order_refused, "older than the head's write"
+    bare = _capture(st, s, PAGE_B, at=T0 + timedelta(hours=5), claim=False, **at_hours)
+    assert bare.version is None and bare.order_refused and "no predecessor" in bare.order_refused, \
+        "a revision that names nothing is refused whatever its clock says"
+    assert "answered at" in bare.order_refused, "and the record says which clock it looked at, too"
     wrong = _capture(st, s, PAGE_B, at=T0 + timedelta(hours=5, minutes=10), expected_predecessor=v1.version.version_id,
                      **at_hours)
     assert wrong.version is None and wrong.order_refused and "names" in wrong.order_refused
@@ -687,28 +747,45 @@ def test_an_ordering_the_caller_can_name_is_the_one_ordering_the_delivery_cannot
     assert right.version.supersedes == v2.version.version_id
 
 
-def test_a_delivery_the_record_refused_stays_refused_when_the_same_delivery_is_offered_again(home, clock):
-    """A retry does not get a second order to answer: the refusal is the outcome of that delivery.
+def test_a_delivery_the_record_refused_stays_refused_and_a_claimed_re_offer_recovers_it(home, clock):
+    """G2-2's second sentence: a refused delivery used to be un-re-offerable, and the refusal was not reported back.
 
     The attempt row is the delivery's identity, and the row on the record says no version was made. Re-running
-    it — with or without a predecessor named — resolves to that answer rather than writing a second claim about
-    one moment. The way forward is a fresh delivery at its own instant, which is what a fetcher does next cycle.
+    that same delivery answers with its own refusal rather than writing a second claim about one moment, and it
+    answers with ``ORDER_REFUSED`` — the earlier code said ``NOT_REGISTERED``, which reads like a body the
+    library would not hold rather than an order this system could not establish.
+
+    Recovery is a different claim, not the same one retried: ``expected_predecessor`` is part of what a delivery
+    asserts, so a re-offer that names the head is a delivery the record has not seen, and it registers. The
+    refusal row stays on the record either way — an append-only history of the order that could not be
+    established is not something the later success should erase.
     """
     st, s = home
     v1 = _capture(st, s, PAGE_A, granted_by=ALICE, promote_uses=BOTH)
     clock.at(T0 + timedelta(hours=6))
-    _capture(st, s, PAGE_A.replace(b"1,234", b"1,270"), at=T0 + timedelta(hours=2),
-             revision_reason="the quarter closed", granted_by=BOB, promote_uses=("search",))
+    head = _capture(st, s, PAGE_A.replace(b"1,234", b"1,270"), at=T0 + timedelta(hours=2),
+                    revision_reason="the quarter closed", granted_by=BOB, promote_uses=("search",))
     refused = _capture(st, s, PAGE_B, at=T0 + timedelta(hours=5), granted_by=BOB, promote_uses=("search",),
-                       revision_reason="the source republished the page")
+                       revision_reason="the source republished the page", claim=False)
     assert refused.version is None and refused.order_refused
     again = _capture(st, s, PAGE_B, at=T0 + timedelta(hours=5), granted_by=BOB, promote_uses=("search",),
-                     revision_reason="the source republished the page",
-                     expected_predecessor=L.versions(s, "egx-bulletin-1")[-1].version_id)
+                     revision_reason="the source republished the page", claim=False)
     assert again.resolved_from_record is True and again.version is None
-    assert again.version_evidence == "NOT_REGISTERED", again.version_evidence
+    assert again.order_refused == refused.order_refused, "the refusal on the record is the answer the retry gives"
+    assert again.version_evidence == "ORDER_REFUSED", again.version_evidence
     assert [v.version for v in L.versions(s, "egx-bulletin-1")] == [1, 2]
-    assert len(_attempts(s)) == 3, "the retry added no row either"
+    assert len(_attempts(s)) == 3, "the unclaimed retry added no row"
+
+    recovered = _capture(st, s, PAGE_B, at=T0 + timedelta(hours=5), granted_by=BOB, promote_uses=("search",),
+                         revision_reason="the source republished the page",
+                         expected_predecessor=head.version.version_id)
+    assert recovered.resolved_from_record is False and recovered.version.version == 3
+    assert recovered.order_refused is None
+    assert recovered.version.supersedes == head.version.version_id
+    assert [v.version for v in L.versions(s, "egx-bulletin-1")] == [1, 2, 3]
+    assert len(_attempts(s)) == 4, "the refusal row is kept: recovery appends, it does not repair"
+    held = [a for a in _attempts(s) if a.order_refused]
+    assert [a.attempt_id for a in held] == [refused.attempt.attempt_id], "the refusal is still the record's answer to that delivery"
 
 
 def test_an_identical_retry_that_lands_at_a_later_instant_is_a_retry_not_a_conflict(home, clock):
