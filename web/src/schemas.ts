@@ -424,6 +424,19 @@ export const MlScore = z.object({
   model: MlMetrics.nullish(), baseline: MlMetrics.nullish(), comparison: MlComparison.nullish(),
 }).passthrough();
 
+/** T-042: one other dataset's research that scored sessions inside this dataset's holdout window. Recorded separately
+ *  from holdout looks. `sessions === null` / `unknown` means the measurement could not be made; `upper_bound` means a
+ *  contributing run had no completed result and its planned folds were counted instead. Absent keys stay unknown: a
+ *  legacy record must never be read as a measured zero. */
+export const MlResearchExposure = z.object({
+  dataset_id: z.string(),
+  sessions: z.number().nullish(),
+  run_ids: z.array(z.string()).nullish(),
+  tuning_ids: z.array(z.string()).nullish(),
+  upper_bound: z.boolean().nullish(),
+  unknown: z.boolean().nullish(),
+}).passthrough();
+
 export const MlDataset = z.object({
   dataset_id: z.string(), origin: z.string().nullish(), knowledge: z.string().nullish(), cutoff: z.string().nullish(),
   first_session: z.string().nullish(), data_end: z.string().nullish(), horizon: z.number(), holdout_fraction: z.number().nullish(),
@@ -431,7 +444,13 @@ export const MlDataset = z.object({
   counts: Rec.default({}), exclusions: Rec.default({}),
   source: z.object({ observations: z.array(Rec).default([]) }).passthrough().nullish(),
   rows_sha256: z.string().nullish(), code_sha256: z.string().nullish(), artifact: z.string().nullish(),
-  holdout_looks: z.number().default(0), variations: z.number().default(0),
+  // holdout_looks is the compatibility key (the overlap-aware value in the current API). The T-042 split fields are
+  // optional because the backend declares them nullable; absent = legacy/unmeasured, NOT a measured zero.
+  holdout_looks: z.number().nullish(),
+  holdout_looks_shared: z.number().nullish(),
+  holdout_looks_own: z.number().nullish(),
+  research_exposure: z.array(MlResearchExposure).nullish(),
+  variations: z.number().nullish(),
 }).passthrough();
 
 export const MlRunRow = z.object({
@@ -470,6 +489,7 @@ export const MlRunResult = z.object({
     folds_evaluated: Metric, folds_skipped: Metric, research: MlScore.nullish(), holdout: MlScore.nullish(),
   }).passthrough().nullish(),
   artifact: z.string().nullish(), artifact_sha256: z.string().nullish(), error: z.string().nullish(),
+  warnings: z.array(z.string()).nullish(),   // T-042: plain-words look / overlap / exposure warnings for a holdout run
 }).passthrough();
 
 export const MlAttempt = z.object({
@@ -487,9 +507,11 @@ export const MlRunDetail = z.object({
   attempts: z.array(MlAttempt),
   status: z.string(),
   result: MlRunResult.nullable(),
-  dataset: MlDataset.nullable(),
+  dataset: MlDataset.nullable(),            // carries dataset.research_exposure (T-042)
   artifact_check: z.string().nullish(),     // "OK", or why the stored predictions no longer match their hash
-  holdout_looks: z.number(),
+  holdout_looks: z.number().nullish(),      // compatibility: the overlap-aware shared value
+  holdout_looks_shared: z.number().nullish(),   // overlap-aware: own + examined overlapping datasets' own looks
+  holdout_looks_own: z.number().nullish(),      // this dataset only
   limitations: z.array(z.string()),
 });
 
@@ -505,7 +527,10 @@ export const MlTuningResult = z.object({
   selected: z.object({ candidate_index: z.number(), params: Rec.default({}), run_id: z.string(), objective_value: Metric,
     comparison: MlComparison.nullish() }).passthrough().nullable(),
   selection_reason: z.string(), objective_range: Rec.nullish(),
-  holdout_looks_before: z.number(), holdout_looks_after: z.number(), notes: z.array(z.string()),
+  // The saved before/after are OWN counts; T-042 also returns them under these additive, explicitly named keys.
+  holdout_looks_before: z.number().nullish(), holdout_looks_after: z.number().nullish(),
+  holdout_looks_own_before: z.number().nullish(), holdout_looks_own_after: z.number().nullish(),
+  notes: z.array(z.string()).nullish(),
   research_runs_on_dataset: Rec.nullish(), tunings_on_dataset: z.number().nullish(),
   overlapping_examined_holdouts: z.array(Rec).nullish(),
 }).passthrough();
@@ -515,7 +540,10 @@ export const MlTuningDetail = z.object({
     tuning_id: z.string(), dataset_id: z.string(), model_id: z.string(), objective: z.string(), direction: z.string(),
     selection_rule: z.string(), grid: Rec.default({}), n_folds: z.number(), min_train_rows: z.number(),
   }).passthrough(),
-  results: z.array(MlTuningResult), status: z.string(), holdout_looks: z.number(),
+  results: z.array(MlTuningResult), status: z.string(),
+  holdout_looks: z.number().nullish(),             // compatibility: the overlap-aware shared value
+  holdout_looks_shared: z.number().nullish(),
+  holdout_looks_own: z.number().nullish(),
 });
 
 /** The write actions answer with the ids they made, which the plain action result does not carry. */

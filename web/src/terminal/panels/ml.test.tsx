@@ -334,3 +334,226 @@ describe("Bounded tuning", () => {
     expect(screen.getByText("candidate 1 has the lower brier (0.26) among 2 scored of 3 trials")).toBeTruthy();
   });
 });
+
+// -----------------------------------------------------------------------------------------------------------------
+// T-049: holdout use, overlapping exposure and warnings. Every fixture below is labelled SYNTHETIC and is shaped like
+// the T-042 API payloads; none is a stored record or a production result. DOM tests are not visual-quality evidence.
+// -----------------------------------------------------------------------------------------------------------------
+const FIXTURE_LABEL = "SYNTHETIC T-049 fixture";
+const EXPOSURE_EXACT = {
+  dataset_id: "mld_bbb_synthetic", sessions: 3, run_ids: ["mlr_b1_synthetic", "mlr_b2_synthetic"],
+  tuning_ids: ["mlt_b1_synthetic"], upper_bound: false,
+};
+const EXPOSURE_BOUND = {
+  dataset_id: "mld_ccc_synthetic", sessions: 4, run_ids: ["mlr_c1_synthetic"], tuning_ids: [], upper_bound: true,
+};
+const EXPOSURE_UNKNOWN = {
+  dataset_id: "mld_ddd_synthetic", sessions: null, run_ids: [], tuning_ids: [], unknown: true, upper_bound: false,
+};
+const LOOKED = {
+  ...DATASET, holdout_looks: 5, holdout_looks_shared: 5, holdout_looks_own: 2,
+  research_exposure: [EXPOSURE_EXACT],
+};
+const LEGACY = { dataset_id: "mld_legacy_synthetic", horizon: 5 };   // a record with no T-042 fields at all
+const ZEROED = { ...DATASET, holdout_looks: 0, holdout_looks_shared: 0, holdout_looks_own: 0, research_exposure: [] };
+const HOLDOUT_WARNINGS = [
+  "WARNING: this dataset's holdout was already examined 1 time(s) before this run.",
+  "WARNING: this holdout was already exposed to research on dataset mld_bbb_synthetic: 3 session(s) inside it were "
+    + "scored by 2 research run(s); this is a research exposure, not a holdout look.",
+];
+
+/** The visible value paired with a metric label in the design system's metric strip. */
+function metric(region: HTMLElement, label: string): string {
+  return within(region).getByText(label).closest("div")?.querySelector("dd")?.textContent ?? "";
+}
+const regionName = (id: string) => `Holdout use and research exposure for ${id}`;
+
+describe("T-049 holdout use and research exposure (SYNTHETIC fixtures)", () => {
+  it("shows own and overlap-aware looks as two different counts and never adds them together", async () => {
+    expect(FIXTURE_LABEL).toContain("SYNTHETIC");
+    mocks.ml.mockResolvedValue(WB({ datasets: [LOOKED] }));
+    mount();
+    const region = await screen.findByRole("region", { name: regionName("mld_aaa") });
+    expect(metric(region, "This dataset's holdout looks")).toContain("2");
+    expect(metric(region, "Overlap-aware holdout looks")).toContain("5");
+    expect(metric(region, "Overlap-aware holdout looks")).not.toContain("7");
+    expect(region.textContent).toMatch(/not a holdout look/i);
+    expect(region.textContent).toContain("holdout_looks (compatibility)");
+  });
+
+  it("keeps research exposure separate from looks, with the exact measure and provenance ids available", async () => {
+    mocks.ml.mockResolvedValue(WB({ datasets: [LOOKED] }));
+    mount();
+    const region = await screen.findByRole("region", { name: regionName("mld_aaa") });
+    expect(metric(region, "Research exposure")).toMatch(/1 dataset/);
+    expect(region.textContent).toMatch(/3 holdout sessions were scored \(exact, from completed results\)/);
+    expect(region.textContent).toContain("mld_bbb_synthetic");
+    expect(within(region).getByText("mlr_b1_synthetic").closest("code")).toBeTruthy();
+    expect(within(region).getByText("mlt_b1_synthetic").closest("code")).toBeTruthy();
+    expect(metric(region, "Overlap-aware holdout looks")).toContain("5");   // exposure was not added
+    expect(metric(region, "This dataset's holdout looks")).toContain("2");
+  });
+
+  it("labels an upper bound and an unknown exposure differently from an exact measure", async () => {
+    mocks.ml.mockResolvedValue(WB({ datasets: [{ ...LOOKED, research_exposure: [EXPOSURE_BOUND, EXPOSURE_UNKNOWN] }] }));
+    mount();
+    const region = await screen.findByRole("region", { name: regionName("mld_aaa") });
+    expect(metric(region, "Research exposure")).toMatch(/2 datasets/);
+    expect(region.textContent).toMatch(/up to 4 holdout sessions were scored \(upper bound/);
+    expect(region.textContent).toMatch(/could not be determined/);
+    expect(region.textContent).toMatch(/possibly exposed/);
+    expect(region.textContent).not.toMatch(/were scored \(exact, from completed results\)/);
+  });
+
+  it("does not turn absent/legacy fields into a measured zero", async () => {
+    mocks.ml.mockResolvedValue(WB({ datasets: [LEGACY] }));
+    mount();
+    const region = await screen.findByRole("region", { name: regionName("mld_legacy_synthetic") });
+    expect(metric(region, "This dataset's holdout looks")).toContain("Not recorded");
+    expect(metric(region, "Overlap-aware holdout looks")).toContain("Not recorded");
+    expect(metric(region, "Research exposure")).toContain("Not recorded");
+    const counts = [...region.querySelectorAll("dl.t-metrics dd")].map((x) => x.textContent ?? "").join(" | ");
+    expect(counts).not.toMatch(/\b0\b/);
+  });
+
+  it("shows a measured zero without claiming independence or investment performance", async () => {
+    mocks.ml.mockResolvedValue(WB({ datasets: [ZEROED] }));
+    mount();
+    const region = await screen.findByRole("region", { name: regionName("mld_aaa") });
+    expect(metric(region, "This dataset's holdout looks")).toContain("0");
+    expect(metric(region, "Overlap-aware holdout looks")).toContain("0");
+    expect(metric(region, "Research exposure")).toContain("None recorded");
+    expect(region.textContent).toMatch(/does not prove that this holdout is untouched/);
+    expect(region.textContent).toMatch(/does not invalidate a strategy/);
+    expect(region.textContent).toMatch(/does not establish investment performance/);
+  });
+
+  it("labels a holdout evaluation and shows the run's stored warnings verbatim", async () => {
+    mocks.ml.mockResolvedValue(WB({ datasets: [LOOKED] }));
+    mocks.mlRun.mockResolvedValue(DETAIL({
+      run: { ...DETAIL().data.run, holdout: { test_start: "2025-04-22", test_end: "2025-08-18" } },
+      dataset: LOOKED,
+      holdout_looks: 5, holdout_looks_shared: 5, holdout_looks_own: 2,
+      result: { ...DETAIL().data.result, warnings: HOLDOUT_WARNINGS },
+    }));
+    mount();
+    fireEvent.click(await screen.findByText("mlr_111"));
+    expect(await screen.findByText("Holdout evaluation")).toBeTruthy();
+    expect(screen.getByText("Warnings and notes that affect interpretation")).toBeTruthy();
+    for (const w of HOLDOUT_WARNINGS) expect(screen.getByText(w)).toBeTruthy();
+    const region = await screen.findByRole("region", { name: regionName("mlr_111") });
+    expect(metric(region, "This dataset's holdout looks")).toContain("2");
+    expect(region.textContent).toContain("mld_bbb_synthetic");
+  });
+
+  it("labels a research run, and treats a legacy detail with no warnings as unknown rather than safe", async () => {
+    mocks.ml.mockResolvedValue(WB());
+    mocks.mlRun.mockResolvedValue(DETAIL());      // no shared/own, no warnings (legacy shape)
+    mount();
+    fireEvent.click(await screen.findByText("mlr_111"));
+    const region = await screen.findByRole("region", { name: regionName("mlr_111") });   // wait for the async detail
+    expect((await screen.findAllByText("Research run")).length).toBeGreaterThan(0);   // table column + run detail chip
+    expect(screen.getByText(/No warnings or notes were stored with this result\. That is a record, not proof of independence\./)).toBeTruthy();
+    expect(metric(region, "This dataset's holdout looks")).toContain("Not recorded");
+    expect(metric(region, "Overlap-aware holdout looks")).toContain("Not recorded");
+  });
+
+  it("labels a tuning run and shows own before/after, shared looks, overlap provenance and notes", async () => {
+    const base = TUNING().data;
+    const tuned = {
+      ...base, holdout_looks: 5, holdout_looks_shared: 5, holdout_looks_own: 2,
+      results: [{ ...base.results[0]!, holdout_looks_own_before: 2, holdout_looks_own_after: 2,
+        overlapping_examined_holdouts: [{ dataset_id: "mld_zzz_synthetic", holdout_start: "2025-03-01", data_end: "2025-08-18", looks: 3 }] }],
+    };
+    mocks.ml.mockResolvedValue(WB({ tunings: [TUNING_ROW] }));
+    mocks.mlTuning.mockResolvedValue({ meta: META, data: tuned });
+    mount();
+    fireEvent.click(await screen.findByText("mlt_111"));
+    expect(await screen.findByText("Tuning run")).toBeTruthy();
+    expect(screen.getByText(BIAS)).toBeTruthy();
+    expect(screen.getByText(WARN)).toBeTruthy();
+    const region = await screen.findByRole("region", { name: regionName("mlt_111") });
+    expect(metric(region, "This dataset's holdout looks")).toContain("2");
+    expect(metric(region, "Overlap-aware holdout looks")).toContain("5");
+    expect(metric(region, "Research exposure")).toContain("Not supplied here");
+    expect(screen.getByText(/2 → 2/)).toBeTruthy();
+    expect(region.textContent).toContain("mld_zzz_synthetic");
+  });
+
+  it("shows loading, empty and error states without inventing counts", async () => {
+    mocks.ml.mockReturnValue(new Promise(() => {}));
+    mount();
+    expect(await screen.findByText("Loading the ML workbench…")).toBeTruthy();
+    cleanup();
+
+    mocks.ml.mockRejectedValue(new Error("synthetic network failure"));
+    mount();
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: regionName("mld_aaa") })).toBeNull();
+    cleanup();
+
+    mocks.ml.mockResolvedValue(WB({ datasets: [], runs: [] }));
+    mount();
+    expect(await screen.findByText("No dataset has been built yet.")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: regionName("mld_aaa") })).toBeNull();
+  });
+
+  it("keeps the explanation in a native, keyboard-focusable disclosure and long ids in wrapping code", async () => {
+    mocks.ml.mockResolvedValue(WB({ datasets: [LOOKED] }));
+    mount();
+    const region = await screen.findByRole("region", { name: regionName("mld_aaa") });
+    const summary = within(region).getByText("What these counts mean, and provenance");
+    expect(summary.tagName).toBe("SUMMARY");
+    expect((summary as HTMLElement).tabIndex).toBe(0);
+    (summary as HTMLElement).focus();
+    expect(document.activeElement).toBe(summary);
+    const disclosure = summary.closest("details")!;
+    expect(disclosure.open).toBe(false);
+    fireEvent.click(summary);
+    expect(disclosure.open).toBe(true);
+    expect(region.querySelector("dl.t-metrics")).toBeTruthy();     // the wrapping design-system metric strip
+    expect(region.querySelector("table")).toBeNull();            // counts are not a fixed-width table
+    expect(within(region).getByText("mlr_b2_synthetic").closest("code")).toBeTruthy();
+  });
+
+  it("shows an unmeasured exposure as unmeasured, not as an exact zero", async () => {
+    const unmeasured = { dataset_id: "mld_eee_synthetic", sessions: null, run_ids: [], tuning_ids: [], upper_bound: false };
+    mocks.ml.mockResolvedValue(WB({ datasets: [{ ...LOOKED, research_exposure: [unmeasured] }] }));
+    mount();
+    const region = await screen.findByRole("region", { name: regionName("mld_aaa") });
+    expect(region.textContent).toMatch(/the number of exposed sessions was not recorded/);
+    expect(region.textContent).not.toMatch(/were scored \(exact, from completed results\)/);
+  });
+
+  it("shows the stored notice when a tuning has no result, with no invented counts", async () => {
+    mocks.ml.mockResolvedValue(WB({ tunings: [TUNING_ROW] }));
+    mocks.mlTuning.mockResolvedValue({ meta: META, data: { ...TUNING().data, results: [] } });
+    mount();
+    fireEvent.click(await screen.findByText("mlt_111"));
+    expect(await screen.findByText("No result is stored for this tuning yet.")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: regionName("mlt_111") })).toBeNull();
+  });
+
+  it("shows loading and error states for a selected run and a selected tuning", async () => {
+    mocks.ml.mockResolvedValue(WB());
+    mocks.mlRun.mockReturnValue(new Promise(() => {}));
+    mount();
+    fireEvent.click(await screen.findByText("mlr_111"));
+    expect(await screen.findByText("Loading the stored run…")).toBeTruthy();
+    cleanup();
+
+    mocks.ml.mockResolvedValue(WB());
+    mocks.mlRun.mockRejectedValue(new Error("synthetic run detail failure"));
+    mount();
+    fireEvent.click(await screen.findByText("mlr_111"));
+    expect(await screen.findByText(/This panel could not be shown\./)).toBeTruthy();
+    expect(screen.getByText(/synthetic run detail failure/)).toBeTruthy();
+    cleanup();
+
+    mocks.ml.mockResolvedValue(WB({ tunings: [TUNING_ROW] }));
+    mocks.mlTuning.mockReturnValue(new Promise(() => {}));
+    mount();
+    fireEvent.click(await screen.findByText("mlt_111"));
+    expect(await screen.findByText("Loading the stored tuning…")).toBeTruthy();
+  });
+});

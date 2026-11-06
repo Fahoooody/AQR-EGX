@@ -19,6 +19,12 @@ import { QuantPanel } from "../terminal/panels/quant";
 type Tone = "good" | "warn" | "bad" | "neutral" | "info";
 type Rec = Record<string, unknown>;
 
+/** T-049: the ML workbench's capability sentence, stated from the server catalogue and DR-010's split implementation.
+ *  CATALOGUE is base_rate / random_forest / lightgbm; folds are expanding-window and purged, with no embargo. */
+export const ML_CAPABILITY_COPY = "Build versioned demonstration datasets, run the three approved catalogue models "
+  + "(a training base rate, a random forest and gradient-boosted trees) on expanding-window purged folds without an "
+  + "embargo, and inspect stored runs.";
+
 // ------------------------------------------------------------------------------------------------ record shapes
 const Cited = z.object({ id: z.string(), title: z.string(), iteration: z.number().nullable(), campaign_id: z.string().nullable() });
 
@@ -735,7 +741,7 @@ export function ResearchPage({ mode, go, url, theme = "dark" }: ResearchPageProp
             <p className="small" style={{ margin: 0 }}>
               {mode === "real"
                 ? "Restricted in REAL mode: the ML workbench runs only in a DEMO home until admitted real price series and governance gates exist."
-                : "Build versioned demonstration datasets, run approved linear/tree/ranking models with purged walk-forward splits, and inspect stored runs."}
+                : ML_CAPABILITY_COPY}
             </p>
             <div className="row">
               <button type="button" className="btn" aria-pressed={wb === "ml"}
