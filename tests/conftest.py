@@ -168,8 +168,12 @@ def pytest_addoption(parser):
 def pytest_collection_modifyitems(config, items):
     """T-021/T-022: a test marked live_data or frozen_candidate reads files outside the repository, so the default suite
     never runs it."""
+    # ``getattr`` on the nodeid because this hook is shared with the live-data/frozen-candidate deselection, whose
+    # existing test drives it with stub items that have no nodeid — reaching for it there broke
+    # test_default_suite_isolation.py in the full suite before this line was written.
     shadowed = [i.nodeid for i in items
-                if is_news_test(i.nodeid) and "clock" in (getattr(getattr(i, "callspec", None), "params", None) or {})]
+                if "clock" in (getattr(getattr(i, "callspec", None), "params", None) or {})
+                and is_news_test(getattr(i, "nodeid", ""))]
     if shadowed:
         raise pytest.UsageError(
             "a news test parametrizes 'clock', which is the write-clock fixture: the param would be handed to the "
