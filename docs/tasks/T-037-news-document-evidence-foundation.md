@@ -359,6 +359,15 @@ order book, Almgren-Chriss) plus T-024 collector outcome reporting. This task to
   because `scripts\` is outside `## Scope`, so committing it into the repo is an owner decision. **A4 stays `PENDING` and
   its real-fixture check stays unrun through the verification harness** until those answers arrive; nothing here was
   stamped, because no test in the repo changed and the harness stamps pytest runs, not this gate.
+- 2026-11-06 **Owner decision: `tests/conftest.py` is authorised as a scope addition to N-01, on two conditions.** The
+  owner chose "Approve, limit" in the Claude Code session that re-reviewed `d4765ce` (delivery tip `7d61a4d`). Commits
+  `be160af` and `d4765ce` changed this file outside `## Scope`'s editable list; this entry is the owner decision that was
+  missing. (1) The write-clock pin applies only to news tests, so non-news tests no longer depend on it or on importing
+  `newsdoc`. (2) A test runs the real `records.write_clock()`, including ordering under the real clock. Before narrowing,
+  check for tests that reach `newsdoc` indirectly: the count of 11 `tests/unit/test_news_*.py` files is a search by name.
+  **Neither condition is met yet.** The ruling settles scope only: it closes no gate, changes no code and leaves the
+  status `REVIEW_REQUIRED`. The Log row saying this file was outside the list "in all three" commits stays as written and
+  is corrected here: `c08393e` did not touch it.
 
 ## Bookkeeping-only paths
 
