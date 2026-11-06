@@ -1,7 +1,7 @@
 # T-049 — ML workbench UI: explain research runs, holdout looks, overlapping exposure and model capabilities
 
 Status: REVIEW (independent review ACCEPT_WITHIN_STATED_SCOPE of 4d8bdc9 recorded 2026-11-07; accepted and ready for owner integration; not DONE and not integrated)
-Writer: Qoder Desktop / model not exposed by host, since 2026-11-07   (record-only bookkeeping per owner assignment 2026-11-07; implementation writer WorkBuddy AI / claude-opus-6 handed over at REVIEW_REQUIRED; this writer is authorised no code edits)
+Writer: Qoder Desktop / model not exposed by host, since 2026-11-07   (owner-named integrator per owner assignment 2026-11-07; earlier record-only bookkeeping handover complete; implementation writer WorkBuddy AI / claude-opus-6 handed over at REVIEW_REQUIRED; integration authorised, no code edits)
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-049   Branch: task/T-049   Base: 2ecfcf10f8366e6c503df0762f87285ac9081a07 (clean integration head, T-046 merged)
 Resources: test-home
 Frontend checks: needed — `npm ci` in this worktree's `web\` (D6), then focused Vitest / typecheck / build through `scripts\verify.ps1`; no other install; never link or copy another checkout's `node_modules`.
@@ -43,6 +43,12 @@ Verbatim from the 2026-11-06 owner assignment (chat):
 - 2026-11-07 "F-2 LOW: correct the current 'pre-existing flake' claim to 'observed timeout followed by successful rerun; pre-existing status not established.' Preserve historical evidence." — owner assignment (chat).
 - 2026-11-07 "Commit only authorised bookkeeping changes. Keep implementation identity unchanged." — owner assignment (chat).
 - 2026-11-07 "Keep status accepted/ready for integration according to the existing task vocabulary—not DONE or integrated. No code edits, repeated review, new full-suite run, merge, push or worktree removal. Stop with the integration brief." — owner assignment (chat).
+- 2026-11-07 "You are now the owner-named integrator for T-049. Integrate it locally, verify it, and record completion. Do not push." — owner assignment (chat).
+- 2026-11-07 "Integrate task/T-049 using the brief's explicit merge method if the current branch relationship still supports it. Preserve unrelated work. If substantive conflicts or unreviewed code changes appear, stop and report them." — owner assignment (chat).
+- 2026-11-07 "T-050 remains separate and waiting. Do not modify or integrate it." — owner assignment (chat).
+- 2026-11-07 "Run T-049's acceptance checks from an isolated detached T-049-check worktree at the integrated commit, through verify.ps1 with -ExpectBranch DETACHED. Use the recorded frontend acceptance commands; no unrelated full Python-suite run." — owner assignment (chat).
+- 2026-11-07 "Mark T-049 DONE and integrated locally, not pushed." / "Update the dated vault milestone." — owner assignment (chat), conditional on acceptance passing.
+- 2026-11-07 "Keep all worktrees and branches. No push, cleanup or extra feature work." — owner assignment (chat).
 - Prior, still binding: 2026-11-03 "Pushing is not authorised." — T-028 Owner decisions, quoted in T-042.
 
 ## Bookkeeping-only paths
@@ -152,6 +158,7 @@ request remains at `outputs\tasks\T-049\review\REVIEW_REQUEST.md` for provenance
 owner integration per the task vocabulary — not DONE and not integrated; only the owner decides integration.
 
 ## Log (newest first)
+- 2026-11-07 integrator (Qoder Desktop): owner named this client integrator (chat). State rechecked read-only before acting: main checkout clean at `2ecfcf1` on `claude/egx-quant-lab-build-xrej1s`; `task/T-049` clean at `ec363c0`, 7 ahead / 0 behind; `git diff --name-only 4d8bdc9..HEAD` = this task file only; REVIEW.md SHA-256 `1cda9642…291a42` matches; no `T-049-check` worktree exists; T-050 untouched at `65d1091`. Authorisation recorded in Owner decisions; next: `git merge --no-ff task/T-049` per INTEGRATION_BRIEF.md, then detached acceptance checks.
 - 2026-11-07 bookkeeping writer (Qoder Desktop, record-only): acceptance recorded — review path/SHA-256, reviewer identity and different-client independence (model unverified), reviewer's focused 33-test PASS stamp, executed browser checks, F-1 deferred copy correction, F-2 claim corrected with historical stamps preserved, F-3/F-4 noted. Status REVIEW (accepted/ready for owner integration; not DONE, not integrated). Bookkeeping-only commit; implementation identity `4d8bdc9` unchanged.
 - 2026-11-07 ownership: per owner assignment (chat), exclusive record-only writer handover from WorkBuddy AI / claude-opus-6 (handed over at REVIEW_REQUIRED 2026-11-06) to Qoder Desktop / model not exposed by host. Review artifact and branch state confirmed before editing; pre-edit task record SHA-256 `0939455e6b29d3d5c102702c201291114bcecb9da0b43d1ee24d9993bfd1421c` matches the review's INPUT_HASHES.txt.
 - 2026-11-06 22:04 reviewer (Qoder Desktop, read-only independent review): ACCEPT_WITHIN_STATED_SCOPE of `4d8bdc9` delivered at `outputs\aqr_ml_ui_review_T049_20261106\REVIEW.md`; focused re-run PASS stamp `20261106T220401813Z_41a56e_2a966a4e`; browser checks executed on review-owned port 8812 (stopped afterwards).
