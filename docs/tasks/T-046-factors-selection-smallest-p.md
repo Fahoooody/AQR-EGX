@@ -1,6 +1,6 @@
 # T-046 — Select the strongest factor and horizon by smallest training p (S-1)
 
-Status: INTEGRATING on the owner's "Yes, merge it" (full suite PASS at 03f258a; review fixes accepted at f962fe0; not pushed)
+Status: DONE (integrated locally at ab9e3d3 on the owner's "Yes, merge it"; not pushed; S-1 closed for the noise-selection defect only, RR9)
 Writer: Claude Code / Opus 5.5 (director) for this pre-registration; then Claude Code / Sonnet 5.5 (implementer, sole
 writer of this worktree) from the hand-over recorded in the Log
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-046   Branch: task/T-046   Base: 2fa0cfc (integration head, T-045 DONE)
@@ -88,6 +88,8 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-06 03:59 | **PASS** — post-integration acceptance, callers | `ab9e3d3` detached check worktree `T-046-check` | the five caller files `-p no:randomly -q` | `outputs\tasks\T-046\runs\20261106T035809541Z_2e9f65_ab9e3d32` |
+| 2026-11-06 03:58 | **PASS** — post-integration acceptance, five factors files (Newey-West J9 strict xfail only) | `ab9e3d3` detached check worktree `T-046-check` | the five factors files `-p no:randomly -q -rx` | `...\20261106T031953485Z_b115fd_ab9e3d32` |
 | 2026-11-05 23:41 | **PASS** — full suite: 4593 passed, 0 failed, 4 skipped, 30 deselected, 6 xfailed, 4383 s; state_differences empty; compared test by test with T-045's `full_b5e92bd_junit.xml`: 0 status changes, the same 6 xfails and 4 skips, 20 added and 4 removed, all of them the new selection tests and the renames listed in Observations | `03f258a` clean (only this file changed after `f962fe0`) | `python -m pytest tests -rfEsxX -p no:randomly --junitxml=...\outputs\tasks\T-046\full_03f258a_junit.xml` | `...\20261105T222753923Z_1803ac_03f258ae` |
 | 2026-11-05 18:03 | **PASS** — callers (94 tests, 0 failures) | `f962fe0` clean (last code-changing commit) | the five caller files `-p no:randomly -q` | `outputs\tasks\T-046\runs\20261105T175805798Z_e9b677_f962fe03` |
 | 2026-11-05 18:03 | **PASS** — five factors files with `-s -rx` (159 tests, 0 failures, 1 strict xfail = the Newey-West J9; S2/S3/S5 numbers identical to `464dac`) | `f962fe0` clean | as the 15:02 row | `...\20261105T175805798Z_bfdc65_f962fe03` |
@@ -164,6 +166,7 @@ Notes. (a) S3's new-rule column is 100 % presumably because the h = 120 rows hav
 - RR2/RR3/RR8. The module docstring, `SPEC.limitations` and `ic_inference_policy` drop the "100 % / 100 %" figure, cite `464dac`, give the review's figures (stamp `c09508`) marked outside the pre-registration, and state the cost. Changed existing test: only the later-data test (RR4). No bound, design, seed or replication count changed; VERSION stays `/6`.
 
 ## Log (newest first)
+- 2026-11-06 Claude Code / Opus 5.5 (director): merged at `ab9e3d3`, tree equal to the task tip; both acceptance stamps PASS there (`b115fd`, `2e9f65`); status DONE. Not pushed. Worktrees `T-046` and `T-046-check` stay until the owner agrees to remove them.
 - 2026-11-06 Claude Code / Opus 5.5 (director): owner said "Yes, merge it"; gates checked: main checkout clean, integration head `2fa0cfc` is the merge base, the last code or test commit `f962fe0` is reviewed and stamped, only this file changed after it.
 - 2026-11-06 Claude Code / Opus 5.5 (director): full suite PASS at `03f258a` (stamp `1803ac`), compared with T-045's baseline: 0 status changes. Review row for `f962fe0` recorded. S-1 closes for the noise-selection defect only (RR9), on merge. Not pushed, not merged.
 - 2026-11-05 Claude Code / Sonnet 5.5 (implementer): review fixes RR1-RR8 applied. Commits `7132d75` (tests), `f962fe0` (code and text; last code-changing). Stamps `989fb3` FAIL (RR7 first), `bfdc65`, `e9b677`, `893de6` on `f962fe0`. Mutant "cut one session short" survives (see the note above). Full suite not run. Not pushed, not merged.
@@ -173,4 +176,4 @@ Notes. (a) S3's new-rule column is 100 % presumably because the h = 120 rows hav
   acceptance designs or seeds exists. Hand-over to the implementer follows the commit of this file.
 
 ## Next action
-Director: merge `task/T-046` with --no-ff, run acceptance in a detached `T-046-check` worktree, then close this task and update the vault.
+None for the director. Owner: any push, and whether worktrees `T-046` and `T-046-check` are removed.
