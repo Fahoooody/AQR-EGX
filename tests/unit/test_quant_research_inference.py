@@ -176,9 +176,14 @@ def test_structure_that_exists_only_after_the_split_cannot_enter_the_training_ch
 def test_later_data_cannot_change_a_training_statistic_or_the_choice():
     panel = synthetic_panel(seed=5, n_assets=10, n_sessions=700, corr=0.1)
     n_train = int(700 * 0.7)
+    # T-046 RR4: a name-specific rewrite of every close and volume from n_train on (a uniform x3 keeps every cross-sectional
+    # rank, so it could not show a forward window that reads across the split); the rows before n_train are untouched
+    rng = np.random.default_rng(4_950_001)
     later = panel.close.copy()
-    later.iloc[n_train:] = later.iloc[n_train:].to_numpy() * 3.0
-    other = ResearchPanel("SYNTHETIC", later, panel.withheld, panel.volume)
+    later.iloc[n_train:] = later.iloc[n_train:].to_numpy() * np.exp(rng.normal(0, 0.3, later.iloc[n_train:].shape))
+    vol = panel.volume.copy()
+    vol.iloc[n_train:] = rng.lognormal(10, 3, vol.iloc[n_train:].shape)
+    other = ResearchPanel("SYNTHETIC", later, panel.withheld, vol)
     a = F.run(panel, _fp(lookback=40, skip=2, horizons=[1, 5, 20], rebalance=5), None, None)
     b = F.run(other, _fp(lookback=40, skip=2, horizons=[1, 5, 20], rebalance=5), None, None)
     cols = ["train_points", "train_ic_mean", "train_ic_t_hac", "train_ic_p_hac", "train_ic_p_holm", "train_hac_df"]

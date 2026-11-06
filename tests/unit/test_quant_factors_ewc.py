@@ -236,7 +236,7 @@ def _power(reps, seed0, T=400, N=20, h=20, reb=5):
 
 # ------------------------------------------------------------------------------------------------ R2 / R3 / R4 engine
 def test_version_columns_and_retained_newey_west_exports():
-    assert F.VERSION == F.SPEC.version == "factor-evaluation/5"
+    assert F.VERSION == F.SPEC.version == "factor-evaluation/6"
     assert {"hac_mean", "ewc_mean", "overlap_lag"} <= set(F.__all__)
     panel = _noise_panel(100.0 * np.exp(np.cumsum(np.random.default_rng(3).normal(0, 0.02, (300, 8)), axis=0)))
     res = F.run(panel, _p(lookback=60, skip=5, horizons=[5, 20], rebalance=5), None, None)

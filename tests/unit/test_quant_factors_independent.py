@@ -1,5 +1,5 @@
 """T-010 independent verification of ``egxlab.quant.factors`` (written against ``factor-evaluation/2``; repaired under
-T-017; engine inference moved to EWC in T-044, now ``factor-evaluation/5``, with the T-045 cap on the cosine terms), with the forward-return and return helpers it calls
+T-017; engine inference moved to EWC in T-044, the T-045 cap on the cosine terms, and now ``factor-evaluation/6``, T-046 selection by smallest training p), with the forward-return and return helpers it calls
 (``momentum.forward_returns``, ``panel.returns`` / ``log_returns``).
 
 Synthetic or hand-built data only. Every expected value comes from a hand calculation, a plain-Python/numpy
@@ -975,16 +975,34 @@ def test_T017_J8_strongest_labels_name_full_sample_versus_training():
     assert "``strongest_train_*`` are the training window only" in text
 
 
-def test_J8_selection_is_argmax_of_abs_train_ic_mean_and_exactly_one_row():
-    res = run_main()
+def own_argmin_train_p(mine):
+    """T-046 oracle: the first row, in table order, with the smallest training p among rows that have one."""
+    p = mine["train_ic_p_hac"].to_numpy(float)
+    best = None
+    for i, v in enumerate(p):
+        if not np.isnan(v) and (best is None or v < p[best]):
+            best = i
+    return best
+
+
+@pytest.mark.parametrize("key,p,panel", [("main", MP, MAIN), ("reb1", P_REB1, SMALL),
+                                         ("t046", _p(lookback=20, skip=2, reversal_window=4, vol_window=20, horizons=[1, 5, 20],
+                                                     rebalance=2), synthetic_panel(seed=17, n_assets=6, n_sessions=240))])
+def test_J8_selection_is_the_smallest_training_p_among_tested_rows_and_exactly_one_row(key, p, panel):
+    """T-046 (was: argmax of |train_ic_mean|). The argmin is computed here from the own-pipeline table, on three panels."""
+    res = run_main(p, panel, key)
     ic = res.artifacts["ic_summary"]
-    mine, _ = own_engine_table(MAIN, MP)
-    i = int(np.nanargmax(np.abs(mine["train_ic_mean"].to_numpy(float))))
-    assert ic["selected_on_training"].sum() == 1 and bool(ic.loc[i, "selected_on_training"])
+    mine, _ = own_engine_table(panel, p)
+    i = own_argmin_train_p(mine)
+    assert i is not None and ic["selected_on_training"].sum() == 1 and bool(ic.loc[i, "selected_on_training"])
     assert res.summary["strongest_factor"] == f"{mine.loc[i, 'factor']} h{int(mine.loc[i, 'horizon'])}"
     assert res.summary["strongest_train_ic_mean"] == pytest.approx(mine.loc[i, "train_ic_mean"], rel=1e-10)
     assert res.summary["strongest_holdout_ic_mean"] == pytest.approx(mine.loc[i, "holdout_ic_mean"], rel=1e-10)
-    assert res.summary["strongest_train_ic_p_holm"] == pytest.approx(own_holm(mine["train_ic_p_hac"].to_numpy(float))[i], rel=1e-9)
+    pv = mine["train_ic_p_hac"].to_numpy(float)
+    ok = ~np.isnan(pv)
+    holm = own_holm(pv[ok])
+    assert res.summary["strongest_train_ic_p_holm"] == pytest.approx(holm[ok[:i].sum()], rel=1e-9)
+    assert res.summary["strongest_train_ic_p_holm"] == pytest.approx(holm.min(), rel=1e-9)         # the family's smallest Holm p
 
 
 def test_J8_pin_strongest_ic_figures_are_full_sample_including_the_holdout_not_training_only():
@@ -997,7 +1015,7 @@ def test_J8_pin_strongest_ic_figures_are_full_sample_including_the_holdout_not_t
     n_train = int(len(MAIN.sessions) * 0.7)
     res = F.run(MAIN, p, None, None)
     mine, _ = own_engine_table(MAIN, p)
-    i = int(np.nanargmax(np.abs(mine["train_ic_mean"].to_numpy(float))))
+    i = own_argmin_train_p(mine)
     assert res.summary["strongest_ic_mean"] == pytest.approx(mine.loc[i, "ic_mean"], rel=1e-10)
     assert res.summary["strongest_ic_t_hac"] == pytest.approx(mine.loc[i, "ic_t_hac"], rel=1e-10)
     assert mine.loc[i, "holdout_ic_t_hac"] is not None and np.isfinite(mine.loc[i, "holdout_ic_t_hac"])
