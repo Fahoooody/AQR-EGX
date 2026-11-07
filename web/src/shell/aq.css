@@ -115,6 +115,8 @@
 .ob a.aq-ev-link { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 4px 12px; border-radius: 13px;
   background: rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.2); color: #fff; font-weight: 600; text-decoration: none; }
 .ob a.aq-ev-link:hover { border-color: rgba(255,255,255,.6); }
+/* a Research record an evidence link lands on stops below the sticky top bar instead of under it */
+.aq .ob [id^="rs-"] { scroll-margin-top: 92px; }
 /* the stock finder's summary names the shown security */
 .aq .ob details.aq-finder > summary strong { font-weight: 700; }
 .aq-mt-auto { margin-top: auto; }
