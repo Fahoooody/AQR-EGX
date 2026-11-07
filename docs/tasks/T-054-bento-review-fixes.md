@@ -1,7 +1,7 @@
 # T-054 — Design-review fixes for the Finance Bento app: dated change, honest hero chart, Stock chart first, strategy evidence link, phone navigation
 
-Status: REVIEW (code complete at ecef00b, checks PASS there, independent re-review ACCEPT; awaiting the owner's local integration approval; not pushed)
-Writer: none (paused 2026-11-07; was Claude Code / claude-opus-5-5)
+Status: INTEGRATING (owner approved a local merge on 2026-11-07; code at ecef00b, checks PASS, independent re-review ACCEPT; not pushed)
+Writer: Claude Code / claude-opus-5-5 (owner-named integrator)
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-054   Branch: task/T-054   Base: 52ce9d6 (integration head; contains the T-053 merge 564973c; later commits touch only the T-048 task record)
 Resources: test-home (checks). Browser observation: copies of the T-053 DEMO homes in the session scratchpad, served on port 8801
 Frontend checks: needed: npm ci in this worktree's web\, checked before merging
@@ -34,6 +34,7 @@ Out of scope: backend, API, schema, engine or data changes; new dependencies; th
 
 ## Owner decisions
 
+- 2026-11-07 "Yes, integrate it" — owner (chat), answering "Integrate T-054 into the main branch locally?". Names Claude Code / claude-opus-5-5 as integrator for a local merge into `claude/egx-quant-lab-build-xrej1s`. Push is not included.
 - 2026-11-07 Owner chose all five review findings for implementation, with this wording for finding 4: "Name the strategy attached to the selected report and link to its matching Research evidence when available. Show an honest missing-evidence state otherwise. Label demo approvals so they don’t read as owner approvals or passed gates." Finding 5: "Yes, include it". — owner (chat). Review source: the design review of build `74dfbb5` in this session (captures in the session scratchpad `design-review`).
 
 ## Bookkeeping-only paths
@@ -88,4 +89,4 @@ This file. Every other change needs a new stamp.
 
 ## Next action
 
-Owner: approve or decline local integration of `task/T-054` into `claude/egx-quant-lab-build-xrej1s`, naming the integrator.
+Integrator: merge `task/T-054` into `claude/egx-quant-lab-build-xrej1s` locally and run acceptance in a detached check worktree.
