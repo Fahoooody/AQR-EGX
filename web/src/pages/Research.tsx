@@ -8,7 +8,9 @@ import { Fragment, useMemo, useState, type FormEvent, type ReactNode } from "rea
 import { z } from "zod";
 import { api, ApiError } from "../api";
 import { day, num, stamp, toSearch, UNAVAILABLE, type UrlState } from "../lib";
-import { type Column, ContextLine, Empty, ErrorBox, Loading, Note, Pill, Section, Table, Tile } from "../ui";
+import { type Column, ContextLine, Empty, ErrorBox, Icon, Loading, Note, Pill, Section, Table, Tile } from "../ui";
+import { BCard, BHead, BPage } from "../shell/Bento";
+import { TickStrip } from "./overview/charts";
 import { LibrarySection } from "./Library";
 import { SavedQuestionsSection } from "./SavedQuestions";
 import { SimplePageNav } from "../simple/SimplePageNav";
@@ -681,13 +683,42 @@ export function ResearchPage({ mode, go, url, theme = "dark" }: ResearchPageProp
   const quantHref = toSearch({ ...curUrl, view: "terminal", ws: "research", panel: "quant" });
   const mlHref = toSearch({ ...curUrl, view: "terminal", ws: "research", panel: "ml" });
 
+  const passed = d.packets.filter((p) => p.all_passed).length;
+  const approvedPackets = d.packets.filter((p) => p.approved).length;
   return (
-    <div className="stack">
-      <header>
-        <h1>Research</h1>
-        <p className="muted" style={{ margin: 0 }}>Recorded experiments, strategies being tested, how they did, and whether they passed the checks.</p>
-        <ContextLine meta={meta} />
-      </header>
+    <BPage title="Research" sub={`Recorded experiments and their checks · ${mode === "demo" ? "DEMO data, fictional companies" : "research records"}`}>
+      <p className="ob-muted">Recorded experiments, strategies being tested, how they did, and whether they passed the checks.</p>
+      <ContextLine meta={meta} />
+      <div className="ob-grid">
+        {/* the strategy the daily report uses, and what research has recorded */}
+        <BCard tone="pink" span="aq-span-8" tall={1} id="rs-strategy" title="Strategy used by the daily report">
+          <BHead id="rs-strategy" title="Strategy used by the daily report" side={<span className="ob-legend"><i />As recorded now</span>} />
+          <p className="aq-fig-l">{d.current_strategy ?? "None approved"}</p>
+          <p className="ob-muted">{d.current_strategy
+            ? <>The suggestions in the latest daily report come from the strategy <strong>{d.current_strategy}</strong>.{mode === "demo" ? " It runs on demo data and is not validated." : ""}</>
+            : <><strong>None approved (baseline forecasts only).</strong> The latest daily report shows only simple baseline forecasts and makes no buy or sell selection.</>}</p>
+          <div className="aq-counts">
+            {([["Campaigns", d.campaigns.length], ["Strategies registered", d.strategies.length], ["Finished results", d.packets.length], ["Approvals", d.approvals.length]] as const).map(([k, v]) => (
+              <div key={k}><span className="ob-big ob-big-s">{v}</span><span className="ob-muted">{k}</span></div>
+            ))}
+          </div>
+          <p className="ob-muted ob-fine"><strong>Tests on past data, not promises.</strong> Results describe what would have happened on stored history; nothing here places an order.</p>
+        </BCard>
+
+        <BCard tone="graph" span="aq-span-4" tall={1} id="rs-checks" title="Result checks">
+          <BHead id="rs-checks" title="Result checks" side={<span className="ob-chip ob-chip-soft">{d.packets.length} {d.packets.length === 1 ? "result" : "results"}</span>} />
+          {d.packets.length ? <>
+            <p className="aq-fig-l">{passed}<span className="ob-unit"> of {d.packets.length}</span></p>
+            <p className="ob-muted">finished results passed every gate</p>
+            <TickStrip share={passed / d.packets.length} ticks={40} tall={8} />
+            <div className="ob-list">
+              <div className="ob-row ob-li"><i className="ob-sw ob-sw-a" /><span className="ob-li-k">Passed every gate</span><span className="ob-mono ob-li-v">{passed}</span></div>
+              <div className="ob-row ob-li ob-rule"><i className="ob-sw ob-sw-b" /><span className="ob-li-k">Approved by the owner</span><span className="ob-mono ob-li-v">{approvedPackets}</span></div>
+            </div>
+          </> : <div className="ob-na"><b>No finished results yet</b><span>A result appears after a strategy's test runs are complete.</span></div>}
+          <a className="ob-wide-btn" href="#rs-results"><Icon name="flask" size={16} /><span>Review results and approvals</span><Icon name="arrow" size={14} /></a>
+        </BCard>
+      </div>
       <SimplePageNav links={[
         ["rs-workbenches", "Workbenches"],
         ["rs-findings", "Findings"],
@@ -709,10 +740,10 @@ export function ResearchPage({ mode, go, url, theme = "dark" }: ResearchPageProp
           fixed income/FX, factor evaluation, valuation scenarios, theoretical derivatives and demonstration ML datasets. Research
           calculations never place orders or alter daily reports.
         </p>
-        <div className="grid2">
-          <div className="card stack" style={{ gap: 8 }}>
-            <div className="row" style={{ justifyContent: "space-between" }}>
-              <h3 style={{ margin: 0 }}>Quant workbench</h3>
+        <div className="ob-grid">
+          <BCard tone="blue" span="aq-span-6" id="rs-wb-quant" title="Quant workbench" flow>
+            <div className="ob-row ob-between ob-wrap">
+              <h3 id="rs-wb-quant-t" className="ob-ttl">Quant workbench</h3>
               <Pill tone="info">Synthetic · Demo · Eligible staged data</Pill>
             </div>
             <p className="small" style={{ margin: 0 }}>
@@ -731,11 +762,11 @@ export function ResearchPage({ mode, go, url, theme = "dark" }: ResearchPageProp
                 Open Quant workbench in Terminal
               </a>
             </div>
-          </div>
+          </BCard>
 
-          <div className="card stack" style={{ gap: 8 }}>
-            <div className="row" style={{ justifyContent: "space-between" }}>
-              <h3 style={{ margin: 0 }}>ML workbench</h3>
+          <BCard tone="green" span="aq-span-6" id="rs-wb-ml" title="ML workbench" flow>
+            <div className="ob-row ob-between ob-wrap">
+              <h3 id="rs-wb-ml-t" className="ob-ttl">ML workbench</h3>
               <Pill tone="warn" icon="warn">{mode === "real" ? "DEMO research only (restricted in REAL mode)" : "DEMO research only"}</Pill>
             </div>
             <p className="small" style={{ margin: 0 }}>
@@ -753,29 +784,15 @@ export function ResearchPage({ mode, go, url, theme = "dark" }: ResearchPageProp
                 Open ML workbench in Terminal
               </a>
             </div>
-          </div>
+          </BCard>
         </div>
         {wb !== "none" ? (
           <TermCtx.Provider value={termCtx}>
-            <div className="card" data-theme={termTheme} style={{ padding: 12 }}>
+            <div className="card aq-workbench" data-theme={termTheme} style={{ padding: 12 }}>
               {wb === "quant" ? <QuantPanel /> : <MlPanel />}
             </div>
           </TermCtx.Provider>
         ) : null}
-      </Section>
-
-      <Section title="Strategy used by the daily report" id="rs-strategy">
-        {d.current_strategy ? (
-          <Note tone="neutral" icon="flask">
-            The suggestions in the latest daily report come from the strategy <strong>{d.current_strategy}</strong>.
-            {mode === "demo" ? " It runs on demo data and is not validated." : ""}
-          </Note>
-        ) : (
-          <Note tone="neutral" icon="flask">
-            <strong>None approved (baseline forecasts only).</strong> The latest daily report shows only simple baseline forecasts and makes no
-            buy or sell selection.
-          </Note>
-        )}
       </Section>
 
       <Section title="Research findings" id="rs-findings">
@@ -838,6 +855,6 @@ export function ResearchPage({ mode, go, url, theme = "dark" }: ResearchPageProp
       <SavedQuestionsSection url={curUrl} go={go} mode={mode} />
 
       <LibrarySection />
-    </div>
+    </BPage>
   );
 }

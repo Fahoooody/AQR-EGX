@@ -17,6 +17,8 @@ import type {
   TMarketSecurityRow, TMarketStates,
 } from "../schemas";
 import { SimplePageNav } from "../simple/SimplePageNav";
+import { BCard, BHead, BPage } from "../shell/Bento";
+import { TickStrip } from "./overview/charts";
 import {
   ArabicName, type Column, Empty, ErrorBox, Loading, Note, Pill, Section, SourceAddress, Table, Tile,
 } from "../ui";
@@ -725,10 +727,10 @@ function SecurityDetail({ isin, invalid, theme }: { isin: string; invalid: boole
   const d = q.data.data;
   return (
     <div className="stack">
-      <div className="card stack" style={{ gap: 10 }}>
-        <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
-          <div>
-            <h2 style={{ margin: 0 }}>{d.name_en ?? d.isin}</h2>
+      <div className="ob-grid"><BCard tone="copper" span="aq-span-12" id="md-sec" title={d.name_en ?? d.isin} flow>
+        <div className="ob-row ob-between ob-wrap" style={{ alignItems: "flex-start" }}>
+          <div className="aq-head-l">
+            <h2 id="md-sec-t" className="ob-ttl aq-fig">{d.name_en ?? d.isin}</h2>
             {d.name_ar ? <div><ArabicName text={d.name_ar} /></div> : null}
             <div className="tiny">ISIN <code>{d.isin}</code> · currency {d.currency ?? NOT_STATED}</div>
           </div>
@@ -749,7 +751,7 @@ function SecurityDetail({ isin, invalid, theme }: { isin: string; invalid: boole
         {d.warnings.length ? (
           <Note tone="warn" icon="warn"><ul className="points small">{d.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul></Note>
         ) : null}
-      </div>
+      </BCard></div>
 
       <SimplePageNav links={[
         ["md-quote", "Price"], ["md-history", "Price history"], ["md-numbers", "Volume & value"],
@@ -854,15 +856,39 @@ export function MarketDataPage({ url, go, theme }: {
     },
   ];
 
+  const sd = status.data?.data;
+  const okParts = sd ? sd.collection.filter((c) => c.state === "OK").length : 0;
+  const counts = sd?.counts ?? null;
   return (
-    <div className="stack">
-      <header>
-        <h1>Market data</h1>
-        <p className="tiny" style={{ margin: 0 }}>
-          Collected market records, read now from the market snapshot. This page is separate from the daily reports: it
-          shows what was collected and what is wrong with it, not what any report used.
-        </p>
-      </header>
+    <BPage title="Market data" sub="Collected market records, read now · separate from the daily reports"
+      ctrls={<button type="button" className="ob-link-btn aq-ctrl-btn" onClick={() => void refresh()} disabled={status.isFetching}
+        title="Re-read the snapshot this application serves. This does not run a collection or a build.">{refreshing ? "Refreshing…" : "Refresh"}</button>}>
+      <p className="tiny" style={{ margin: 0 }}>
+        Collected market records, read now from the market snapshot. This page is separate from the daily reports: it
+        shows what was collected and what is wrong with it, not what any report used.
+      </p>
+
+      <div className="ob-grid">
+        {/* the job of this page: what was collected, and how fresh and complete it is */}
+        <BCard tone="lime" span="aq-span-8" tall={2} id="md-snap" title="Market snapshot">
+          <BHead id="md-snap" title="Market snapshot" side={<span className="ob-chip">{sd?.available ? "Served" : sd ? "Not served" : "…"}</span>} />
+          {status.isLoading ? <p className="ob-muted" role="status">Checking the market snapshot…</p> : !sd ? <p className="ob-muted">The snapshot status could not be read.</p>
+            : sd.available ? <>
+              <div className="ob-row ob-figrow"><span className="aq-fig-l">{counts ? num(counts.securities, 0) : UNAVAILABLE}</span>
+                <span className="ob-muted">instruments collected{counts ? ` · ${counts.equities} ordinary shares, ${counts.non_equity_instruments} other instruments` : ""}</span></div>
+              <p className="ob-muted">{okParts} of {sd.collection.length} collection {sd.collection.length === 1 ? "component reports" : "components report"} OK · built {stamp(sd.built_at_utc)}</p>
+              <TickStrip share={sd.collection.length ? okParts / sd.collection.length : 0} ticks={48} tall={8} />
+            </> : <div className="ob-na ob-na-left"><b>Not served yet</b><span>No collected snapshot is available to this home. Collection status below says why and what to run.</span></div>}
+        </BCard>
+        <BCard tone="graph" span="aq-span-4" tall={2} id="md-cover" title="Coverage">
+          <BHead id="md-cover" title="Coverage" />
+          {counts ? <div className="ob-list ob-list-tight">
+            {([["With a price observation", counts.with_quote], ["With a price history", counts.with_history], ["With a financial summary", counts.with_financials], ["Needing review", counts.needing_review]] as const).map(([k, v], i) => (
+              <div key={k} className={`ob-row ob-li${i ? " ob-rule" : ""}`}><span className="ob-li-k">{k}</span><span className="ob-mono ob-li-v">{v} of {counts.securities}</span></div>
+            ))}
+          </div> : <div className="ob-na ob-na-left"><b>Not available</b><span>{sd && !sd.available ? "No snapshot is served, so nothing is counted." : "The snapshot carries no counts."}</span></div>}
+        </BCard>
+      </div>
 
       <Note tone="warn" icon="block">
         <strong>Display labels only.</strong> “Observed”, “Checked” and “Needs review” describe the evidence behind a
@@ -874,15 +900,9 @@ export function MarketDataPage({ url, go, theme }: {
       </Note>
 
       <Section title="Collection status" id="md-status">
-        <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-          <span className="tiny">
-            Read from the running service. Refresh re-reads the snapshot it serves; it does not collect or build anything.
-          </span>
-          <button type="button" className="btn small" onClick={() => void refresh()} disabled={status.isFetching}
-            title="Re-read the snapshot this application serves. This does not run a collection or a build.">
-            {refreshing ? "Refreshing…" : "Refresh"}
-          </button>
-        </div>
+        <span className="tiny">
+          Read from the running service. Refresh (at the top of this page) re-reads the snapshot it serves; it does not collect or build anything.
+        </span>
         {status.isLoading ? <Loading what="Checking the market snapshot" /> : null}
         {status.error ? <ErrorBox error={status.error} /> : null}
         {status.data ? (
@@ -901,16 +921,6 @@ export function MarketDataPage({ url, go, theme }: {
               </p>
               {status.data.data.notes.length ? (
                 <ul className="points tiny">{status.data.data.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>
-              ) : null}
-              {status.data.data.counts ? (
-                <div className="tiles">
-                  <Tile label="Securities" value={status.data.data.counts.securities}
-                    help={`${status.data.data.counts.equities} ordinary shares, ${status.data.data.counts.non_equity_instruments} other instruments.`} />
-                  <Tile label="With a price observation" value={status.data.data.counts.with_quote} />
-                  <Tile label="With a price history" value={status.data.data.counts.with_history} />
-                  <Tile label="With a financial summary" value={status.data.data.counts.with_financials} />
-                  <Tile label="Needing review" value={status.data.data.counts.needing_review} />
-                </div>
               ) : null}
               {status.data.data.collection.length ? (
                 <div className="market-strip">
@@ -982,6 +992,6 @@ export function MarketDataPage({ url, go, theme }: {
             financial summaries, announcements, corporate actions, sources and the states recorded against it.
           </Empty>
       ) : null}
-    </div>
+    </BPage>
   );
 }

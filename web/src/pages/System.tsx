@@ -6,10 +6,12 @@ import { z } from "zod";
 import { api } from "../api";
 import { StagingSection } from "./Staging";
 import { SimplePageNav } from "../simple/SimplePageNav";
+import { BCard, BHead, BPage } from "../shell/Bento";
+import { TickStrip } from "./overview/charts";
 import { day, num, share, stamp, toSearch, UNAVAILABLE, type UrlState } from "../lib";
 import { Num, type TSystem } from "../schemas";
 import {
-  type Column, ContextLine, Empty, ErrorBox, Loading, SourceAddress, Note, PlainList, Pill, PriceStatus, Section, Table, Tile,
+  type Column, ContextLine, Empty, ErrorBox, Icon, Loading, SourceAddress, Note, PlainList, Pill, PriceStatus, Section, Table, Tile,
 } from "../ui";
 import { TermCtx, type TermValue } from "../terminal/context";
 import { CandidatesPanel } from "../terminal/panels/candidates";
@@ -634,26 +636,73 @@ export function SystemPage({ rid, theme, mode, go, url }: SystemPageProps) {
   if (q.isLoading) return <Loading what="Loading system records" />;
   if (q.error || !q.data) {
     return (
-      <div className="stack">
-        <header><h1>Data &amp; system</h1></header>
+      <BPage title="Data & system" sub="System records could not be read">
         <ErrorBox error={q.error} />
         <StagingSection theme={theme} />
-      </div>
+      </BPage>
     );
   }
   const { meta, data: d } = q.data;
   const c = d.counts;
   const candHref = toSearch({ ...curUrl, view: "terminal", ws: "data", panel: "candidates" });
+  const lastRun = d.runs.find((r) => r.kind === "daily_report") ?? d.runs[0];
+  const mem = d.memory_problems;
+  const lastCollect = d.collector.runs[0];
   return (
-    <div className="stack">
-      <header>
-        <h1>Data &amp; system</h1>
-        <p className="muted" style={{ margin: 0 }}>
-          What the recommendations rest on, what is missing, and whether the program itself is healthy.
-          {meta.report ? <> Counts and reasons are for the daily report of <strong>{day(meta.report.as_of_session)}</strong>.</> : null}
-        </p>
-        <ContextLine meta={meta} />
-      </header>
+    <BPage title="Data & system" sub={meta.report ? `Report ${day(meta.report.as_of_session)} · system records read now` : "System records read now"}>
+      <p className="ob-muted">
+        What the recommendations rest on, what is missing, and whether the program itself is healthy.
+        {meta.report ? <> Counts and reasons are for the daily report of <strong>{day(meta.report.as_of_session)}</strong>.</> : null}
+      </p>
+      <ContextLine meta={meta} />
+      <div className="ob-grid">
+        {/* what the report rests on */}
+        <BCard tone="green" span="aq-span-8" tall={2} id="sys-data" title="Data behind the report">
+          <BHead id="sys-data" title="Data behind the report" side={<span className="ob-legend"><i />{meta.report ? `Report ${day(meta.report.as_of_session)}` : "No report"}</span>} />
+          {c ? <>
+            <div className="ob-row ob-figrow"><span className="aq-fig-l">{share(c.fresh, c.in_report)}</span><span className="ob-muted">securities have a current price (the latest price is from the expected session)</span></div>
+            <TickStrip share={c.in_report ? c.fresh / c.in_report : 0} ticks={48} tall={8} />
+            <div className="aq-counts">
+              {([["Old price", c.stale, "The latest stored price is older than expected."], ["No price", c.no_price, "No usable price is stored."],
+                ["No recommendation", c.abstentions, "Required information is missing, so the system makes no call."]] as const).map(([k, v, help]) => (
+                <div key={k} title={help}><span className="ob-big ob-big-s">{share(v, c.in_report)}</span><span className="ob-muted">{k}</span></div>
+              ))}
+            </div>
+          </> : <div className="ob-na ob-na-left"><b>No report counts</b><span>Counts come from an issued daily report; none is open.</span></div>}
+        </BCard>
+
+        <BCard tone="graph" span="aq-span-4" tall={2} id="sys-glance" title="System health">
+          <BHead id="sys-glance" title="System health" />
+          <div className="ob-list ob-list-tight">
+            <div className="ob-row ob-li"><i className="ob-tile">R</i><span className="ob-li-k">Last daily report run</span><span className="ob-li-v">{lastRun ? <RunPill status={lastRun.status} /> : UNAVAILABLE}</span></div>
+            <div className="ob-row ob-li ob-rule"><i className="ob-tile">L</i><span className="ob-li-k">Records integrity</span><span className="ob-li-v">{d.ledger_chain_ok ? <Pill tone="good">Intact</Pill> : <Pill tone="bad">Broken</Pill>}</span></div>
+            <div className="ob-row ob-li ob-rule"><i className="ob-tile">M</i><span className="ob-li-k">Research memory</span><span className="ob-li-v">{mem < 0 ? <Pill tone="warn">Could not be checked</Pill> : mem === 0 ? <Pill tone="good">No problems</Pill> : <Pill tone="bad">{mem} {mem === 1 ? "problem" : "problems"}</Pill>}</span></div>
+            <div className="ob-row ob-li ob-rule"><i className="ob-tile">B</i><span className="ob-li-k">Latest backup</span><span className="ob-li-v">{d.latest_backup_age_days === null ? <Pill tone="warn">{d.backups.length ? "Date not readable" : "No backup found"}</Pill> : ageText(d.latest_backup_age_days)}</span></div>
+          </div>
+          <a className="ob-wide-btn" href="#sys-health"><Icon name="server" size={16} /><span>Run history and backups</span><Icon name="arrow" size={14} /></a>
+        </BCard>
+
+        <BCard tone="glass" span="ob-kpi" tall={2} id="sys-k-block" title="Blocked securities">
+          <BHead id="sys-k-block" cap title="Withheld recommendations" />
+          <div className="ob-kpi-fig"><span className="ob-big ob-big-s">{d.blockers.length}</span></div>
+          <p className="ob-kpi-foot">{d.blockers.length === 1 ? "Reason" : "Reasons"} a recommendation was withheld in this report. <a href="#sys-blockers">See blockers</a></p>
+        </BCard>
+        <BCard tone="glass" span="ob-kpi" tall={2} id="sys-k-quar" title="Open quarantine">
+          <BHead id="sys-k-quar" cap title="Open quarantine" />
+          <div className="ob-kpi-fig"><span className="ob-big ob-big-s">{d.quarantine_open}</span></div>
+          <p className="ob-kpi-foot">Records held back because their identity, time or unit is ambiguous.</p>
+        </BCard>
+        <BCard tone="glass" span="ob-kpi" tall={2} id="sys-k-src" title="Data sources">
+          <BHead id="sys-k-src" cap title="Data sources" />
+          <div className="ob-kpi-fig"><span className="ob-big ob-big-s">{d.sources.length}</span></div>
+          <p className="ob-kpi-foot">Sources recorded for this home. <a href="#sys-sources">Sources</a></p>
+        </BCard>
+        <BCard tone="lime" span="ob-kpi" tall={2} id="sys-k-col" title="Collector">
+          <BHead id="sys-k-col" cap title="Collector" side={<span className="ob-chip">{d.collector.configured ? "Configured" : "Not configured"}</span>} />
+          <div className="ob-kpi-fig"><span className="ob-big ob-big-s">{lastCollect ? lastCollect.status_text : "No run"}</span></div>
+          <p className="ob-kpi-foot">{lastCollect?.finished_at ? `Last run finished ${ts(lastCollect.finished_at)}` : "No collector run is recorded for this home."}</p>
+        </BCard>
+      </div>
       <SimplePageNav links={[
         ["sys-blockers", "Blockers"],
         ["sys-fresh", "Price freshness"],
@@ -663,14 +712,6 @@ export function SystemPage({ rid, theme, mode, go, url }: SystemPageProps) {
         ["sys-ai", "AI assistance"],
         ["sys-candidates", "Candidate histories"],
       ]} />
-      {c ? (
-        <div className="tiles">
-          <Tile label="Current price" value={share(c.fresh, c.in_report)} help="The latest price is from the expected session." />
-          <Tile label="Old price" value={share(c.stale, c.in_report)} help="The latest stored price is older than expected." />
-          <Tile label="No price" value={share(c.no_price, c.in_report)} help="No usable price is stored." />
-          <Tile label="No recommendation" value={share(c.abstentions, c.in_report)} help="Required information is missing, so the system makes no call." />
-        </div>
-      ) : null}
 
       <BlockersSection d={d} rid={rid} />
       <FreshnessSection />
@@ -713,6 +754,6 @@ export function SystemPage({ rid, theme, mode, go, url }: SystemPageProps) {
       </Section>
 
       <StagingSection theme={theme} />
-    </div>
+    </BPage>
   );
 }

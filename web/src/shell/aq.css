@@ -137,6 +137,34 @@
 .aq .ob .ob-card:not(.ob-glass) .tiny, .aq .ob .ob-card:not(.ob-glass) .muted { color: rgba(255,255,255,.78); }
 .aq .ob .ob-card:not(.ob-glass) a { color: #fff; }
 .ob .ob-empty-chart span { font-weight: 500; font-size: 12.5px; max-width: 460px; }
+/* secondary text on a gradient card stays light enough to read on the card's own colour */
+.aq .ob .ob-card:not(.ob-glass) { --text: #fff; --text-2: rgba(255,255,255,.86); --text-3: rgba(255,255,255,.78); }
+.ob a.ob-wide-btn { text-decoration: none; }
+
+/* a row of counts inside a card: thin figures over captions */
+.ob .aq-counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 12px; margin-top: auto; }
+.ob .aq-counts > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+/* a page's header buttons, on the canvas */
+.ob .ob-top .aq-ctrl-btn { height: 36px; padding: 0 14px; border-radius: 14px; background: var(--ob-seg); color: var(--ob-text);
+  border: 1px solid var(--ob-glass-b); font: 600 12.5px inherit; }
+.ob .ob-top .aq-ctrl-btn:disabled { opacity: .5; cursor: default; }
+.ob .ob-top .aq-ctrl-btn:hover:not(:disabled) { border-color: var(--ob-2); }
+/* the Research workbench, opened inline */
+.aq .ob .aq-workbench { padding: 14px !important; }
+/* the Advanced workspace dock: rounded panel cards on the canvas, as in the terminal */
+.aq .ob .aq-dock { border: 0; background: transparent; overflow: visible; }
+.aq-dock .dockview-theme-dark, .aq-dock .dockview-theme-light {
+  --dv-background-color: transparent; --dv-separator-border: transparent; --dv-sash-color: transparent;
+  --dv-active-sash-color: var(--ob-acc); --dv-tab-divider-color: transparent;
+  --dv-group-view-background-color: var(--surface); --dv-tabs-and-actions-container-background-color: var(--surface);
+  --dv-activegroup-visiblepanel-tab-background-color: var(--surface); --dv-inactivegroup-visiblepanel-tab-background-color: var(--surface);
+  --dv-activegroup-hiddenpanel-tab-background-color: var(--surface); --dv-inactivegroup-hiddenpanel-tab-background-color: var(--surface);
+  --dv-tabs-and-actions-container-height: 34px; --dv-tabs-and-actions-container-font-size: 12.5px;
+}
+.aq-dock .dv-groupview { border: 1px solid var(--ob-glass-b); border-radius: 20px; overflow: hidden; }
+.aq-dock .dv-tab { font-weight: 600; padding: 0 12px; }
+.aq-dock .dv-tab.dv-active-tab { box-shadow: inset 0 -2px 0 var(--ob-acc); }
+.aq-dock .dv-split-view-container > .dv-view-container > .dv-view { padding: 4px; }
 
 /* a page part reused inside a narrow panel (Advanced workspace) stacks its cards by its own width */
 .aq-sec { container-type: inline-size; }

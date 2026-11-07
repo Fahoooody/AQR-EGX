@@ -7,8 +7,9 @@ import "dockview-react/dist/styles/dockview.css";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type FunctionComponent } from "react";
 import type { PageProps } from "../App";
 import { api } from "../api";
-import { money, num, qty, share, stamp, UNAVAILABLE } from "../lib";
+import { day, money, num, qty, share, stamp, UNAVAILABLE } from "../lib";
 import { ContextLine, ErrorBox, Loading, Note, Pill, PriceStatus, Table, Tile } from "../ui";
+import { BPage } from "../shell/Bento";
 import { SecurityPanel, StockFinder } from "./Stock";
 
 const LAYOUT = "advanced";
@@ -163,24 +164,19 @@ export function WorkspacePage(props: PageProps) {
   if (saved.isLoading) return <Loading what="Loading your workspace" />;
   return (
     <Ctx.Provider value={props}>
-      <div className="stack" style={{ gap: 10 }}>
-        <div className="row" style={{ justifyContent: "space-between" }}>
-          <div>
-            <h1 style={{ marginBottom: 0 }}>Advanced workspace</h1>
-            <p className="tiny" style={{ margin: 0 }}>Drag panel tabs to rearrange them. Selecting a security in any panel opens it in the Security panel. {status}</p>
-          </div>
-          <div className="row">
-            <button type="button" className="btn small" onClick={() => void save()}>Save layout</button>
-            <button type="button" className="btn small" onClick={() => { if (apiRef.current) { defaultLayout(apiRef.current); void save(); } }}>
-              Reset layout
-            </button>
-          </div>
-        </div>
-        <Note tone="neutral">Designed for a large screen. On a phone, use the five simple pages instead.</Note>
-        <div className="workspace-host">
+      <BPage title="Advanced workspace" sub={`Report ${day(props.report.as_of_session)} · ${props.mode === "demo" ? "DEMO data, fictional companies" : "your recorded data"}`}
+        ctrls={<>
+          <button type="button" className="ob-link-btn aq-ctrl-btn" onClick={() => void save()}>Save layout</button>
+          <button type="button" className="ob-link-btn aq-ctrl-btn" onClick={() => { if (apiRef.current) { defaultLayout(apiRef.current); void save(); } }}>
+            Reset layout
+          </button>
+        </>}>
+        <p className="tiny" style={{ margin: 0 }}>Drag panel tabs to rearrange them. Selecting a security in any panel opens it in the Security panel. {status}</p>
+        <Note tone="neutral">Designed for a large screen. On a phone, open the destination pages from the home screen instead.</Note>
+        <div className="workspace-host aq-dock">
           <DockviewReact components={COMPONENTS} onReady={onReady} theme={props.theme === "dark" ? themeDark : themeLight} />
         </div>
-      </div>
+      </BPage>
     </Ctx.Provider>
   );
 }
