@@ -2,7 +2,7 @@
 // A report the address names but that does not exist (or is not a valid identifier) is never replaced silently by the
 // latest report: the latest is shown with a visible note (review of the F4 repair). Network layer mocked; narrow screen.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const META = { api_version: "egx-api/1", mode: "demo", demo: true, origins: [], context: "SESSION",
@@ -52,11 +52,42 @@ describe("a report named in the address that is not available", () => {
     await screen.findAllByText(/Report 18 Aug 2025/);
     expect(screen.queryByText(/report in the address/i)).toBeNull();
   });
-  it("opens a new Simple View page at the top and moves keyboard focus to its content", async () => {
-    open("?ui=simple&view=overview");
-    fireEvent.click(screen.getByRole("link", { name: "Stock details" }));
+  it("opens a destination from its home widget at the top and moves keyboard focus to its content", async () => {
+    open("");
+    fireEvent.click(await screen.findByRole("link", { name: "Stock details" }));
     await screen.findByRole("heading", { name: "No securities in this report" });
+    expect(window.location.search).toBe("?view=stock");
     expect(window.scrollTo).toHaveBeenCalledWith({ top: 0, left: 0, behavior: "instant" });
     expect(document.activeElement).toBe(document.getElementById("main"));
+  });
+});
+
+describe("the widget home (T-053)", () => {
+  it("is the first screen: one link per destination and no sidebar", async () => {
+    open("");
+    expect(await screen.findByRole("heading", { level: 1, name: "Home" })).toBeTruthy();
+    for (const n of ["Overview", "Stock details", "Portfolio", "Research", "Market data", "Data & system", "Advanced workspace", "Terminal"]) {
+      expect(screen.getByRole("link", { name: n })).toBeTruthy();
+    }
+    expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
+  });
+
+  it("returns home from a destination with the top bar, and the browser's back step reopens the destination", async () => {
+    open("?view=portfolio");
+    fireEvent.click(await screen.findByRole("link", { name: "Home" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Home" })).toBeTruthy();
+    expect(window.location.search).toBe("?view=home");
+    window.history.pushState(null, "", "/?view=portfolio");          // what Back restores
+    fireEvent(window, new PopStateEvent("popstate"));
+    await waitFor(() => expect(screen.queryByRole("heading", { level: 1, name: "Home" })).toBeNull());
+    expect(screen.getByText("Portfolio", { selector: ".aq-crumb strong" })).toBeTruthy();
+  });
+
+  it("keeps old addresses working: Simple View pages and terminal workspaces", async () => {
+    open("?ui=simple&view=portfolio");
+    expect(await screen.findByText("Portfolio", { selector: ".aq-crumb strong" })).toBeTruthy();
+    cleanup();
+    open("?view=overview&ws=data");
+    expect(await screen.findByRole("tab", { name: "Data" })).toBeTruthy();
   });
 });

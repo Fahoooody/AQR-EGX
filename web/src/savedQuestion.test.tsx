@@ -108,7 +108,7 @@ describe("the q address key", () => {
     // a record key (t_…@r2) cannot ride in the address: ID excludes "@" (lib.ts), so it is named, not dropped
     expect(parseUrl(`?view=research&q=${THREAD}%40r2`)).toEqual({ view: "research", invalid: ["q"] });
     expect(toSearch({ view: "research" })).toBe("?view=research");
-    expect(parseUrl("?q=")).toEqual({ view: "overview" });
+    expect(parseUrl("?q=")).toEqual({ view: "home" });
     expect(parseUrl(toSearch({ view: "research", ws: "research", q: THREAD }))).toEqual({
       view: "research", ws: "research", q: THREAD,
     });

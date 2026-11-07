@@ -514,14 +514,14 @@ describe("2. Panel discoverability and saved-layout compatibility", () => {
     expect(screen.getByText(/Initial funding/i)).toBeTruthy();
 
     // 4. Switch to Daily / Market and back to Data: customized layout + opened panel both survive round-trip navigation
-    fireEvent.click(screen.getByRole("link", { name: "Daily / Market" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Daily / Market" }));
     expect(await screen.findByText(/The watchlist shows the securities of an issued daily report/i)).toBeTruthy();
     const updatedDataLayout = h.savedLayouts.get("term-data")?.layout as { panels?: Record<string, unknown> };
     expect(Object.keys(updatedDataLayout?.panels ?? {})).toEqual(
       expect.arrayContaining(["status", "staged", "ledger", "candidates"]),
     );
 
-    fireEvent.click(screen.getByRole("link", { name: "Data" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Data" }));
     expect(await screen.findByText(/price_candidate_v4/i)).toBeTruthy();
     expect(await screen.findByText(/Initial funding/i)).toBeTruthy();
   }, FULL_APP_TIMEOUT_MS);
@@ -575,7 +575,7 @@ describe("2. Panel discoverability and saved-layout compatibility", () => {
     expect(h.savedLayouts.has("term-market")).toBe(false);
 
     // 3. Return to Market, then Market -> Portfolio / Record cash / ledger
-    fireEvent.click(screen.getByRole("link", { name: "Daily / Market" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Daily / Market" }));
     await screen.findByText(/The watchlist shows the securities of an issued daily report/i);
 
     fireEvent.click(screen.getAllByRole("button", { name: "Record cash / ledger" })[0]!);

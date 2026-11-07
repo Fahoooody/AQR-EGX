@@ -59,7 +59,7 @@ function Harness({ m }: { m: "demo" | "real" }) {
   const [url, setUrl] = useState<UrlState>({ view: "overview", ws: "market" });
   return (
     <Terminal url={url} go={(p) => setUrl((u) => ({ ...u, ...p }))} mode={m} homeName="test" reports={[REPORT]} report={REPORT}
-      reportsReady theme="dark" setTheme={() => undefined} />
+      reportsReady theme="dark" />
   );
 }
 

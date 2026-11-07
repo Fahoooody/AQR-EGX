@@ -63,23 +63,25 @@
 .ob .ob-in { position: relative; height: 100%; padding: 22px 24px; display: flex; flex-direction: column; gap: 10px; }
 .ob .ob-glass { background: var(--ob-glass); border: 1px solid var(--ob-glass-b); color: var(--ob-text); }
 .ob .ob-plain { padding: 18px 20px; border-radius: 24px; }
-.ob .ob-blue .ob-g { background: linear-gradient(180deg, #8f7bf0 0%, #2e43ff 36%, #2e43ff 74%, #6d7dff 100%); }
+/* T-053: the stops are deepened (same hues) so white text on every gradient card meets WCAG AA (4.5:1 at the lightest
+   stop, measured on the rendered cards); the lime card instead carries near-black text on a bright lime fill. */
+.ob .ob-blue .ob-g { background: linear-gradient(180deg, #7666c7 0%, #2e43ff 36%, #2e43ff 74%, #5c6ad8 100%); }
 .ob .ob-blue .ob-core { background: #05082a; }
-.ob .ob-graph .ob-g { background: linear-gradient(180deg, #7c7c8a 0%, #3a3a44 36%, #3a3a44 74%, #55555f 100%); }
+.ob .ob-graph .ob-g { background: linear-gradient(180deg, #747481 0%, #3a3a44 36%, #3a3a44 74%, #55555f 100%); }
 .ob .ob-graph .ob-core { background: #060608; }
-.ob .ob-pink .ob-g { background: linear-gradient(180deg, #f27fb4 0%, #ff2a85 36%, #ff2a85 74%, #ff6aa8 100%); }
+.ob .ob-pink .ob-g { background: linear-gradient(180deg, #ab5a7f 0%, #db2472 36%, #db2472 74%, #bc4e7c 100%); }
 .ob .ob-pink .ob-core { background: #3a031c; }
-.ob .ob-copper .ob-g { background: linear-gradient(180deg, #d99a70 0%, #c2683a 36%, #c2683a 74%, #dc8a5c 100%); }
+.ob .ob-copper .ob-g { background: linear-gradient(180deg, #976b4e 0%, #b05e34 36%, #b05e34 74%, #a26644 100%); }
 .ob .ob-copper .ob-core { background: #1d0b05; }
-.ob .ob-green .ob-g { background: linear-gradient(180deg, #74c49f 0%, #36956f 36%, #36956f 74%, #58b58c 100%); }
+.ob .ob-green .ob-g { background: linear-gradient(180deg, #4b7f67 0%, #2f8361 36%, #2f8361 74%, #3e8063 100%); }
 .ob .ob-green .ob-core { background: #061d15; }
-.ob .ob-lime .ob-g { background: linear-gradient(180deg, #d5e86a 0%, #a3c400 36%, #a3c400 74%, #c9e03a 100%); }
-.ob .ob-lime .ob-core { background: #121700; }
+.ob .ob-lime .ob-g { background: linear-gradient(180deg, #e2f27a 0%, #c8e21c 36%, #c8e21c 74%, #d9ee4a 100%); }
+.ob .ob-lime .ob-core { background: #a9c400; }
 
 .ob .ob-ttl { font-size: 18px; font-weight: 650; letter-spacing: -.02em; }
 .ob .ob-cap { font-size: 11.5px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--ob-2); }
 .ob .ob-card:not(.ob-glass) .ob-cap { color: rgba(255,255,255,.82); }
-.ob .ob-card:not(.ob-glass) .ob-muted { color: rgba(255,255,255,.74); }
+.ob .ob-card:not(.ob-glass) .ob-muted { color: rgba(255,255,255,.9); }
 .ob .ob-sub { margin-top: 4px; }
 .ob .ob-big { font-size: 40px; font-weight: 250; letter-spacing: -.04em; line-height: 1; }
 .ob .ob-big-s { font-size: 34px; }
@@ -88,7 +90,7 @@
 .ob .ob-chip-soft { background: rgba(255,255,255,.14); }
 .ob .ob-acc { color: var(--ob-acc); font-weight: 650; }
 .ob .ob-card:not(.ob-glass) .ob-acc { color: #E8FF1F; }
-.ob .ob-legend { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: rgba(255,255,255,.8); }
+.ob .ob-legend { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: rgba(255,255,255,.9); }
 .ob .ob-legend i { width: 8px; height: 8px; border-radius: 50%; background: #fff; }
 .ob .ob-fine { font-size: 11px; margin-top: auto; }
 
@@ -156,7 +158,15 @@
 .ob .ob-na-left { place-items: start; text-align: left; padding: 10px 0; }
 
 /* key figures */
-.ob .ob-lime { color: #fff; }
+/* the lime card: near-black text on the bright fill (T-053 contrast); its accents turn dark too */
+.ob .ob-lime { color: #0b0b0c; }
+.ob .ob-lime .ob-cap, .ob .ob-lime .ob-kpi-foot, .ob .ob-lime .ob-muted, .ob .ob-lime .ob-legend, .ob .ob-lime .ob-unit,
+.ob .ob-lime .ob-na { color: rgba(11,11,12,.8) !important; }
+.ob .ob-lime .ob-acc { color: #0b0b0c !important; }
+.ob .ob-lime .ob-legend i { background: #0b0b0c; }
+.ob .ob-lime .ob-rim { box-shadow: inset 0 1px 0 rgba(255,255,255,.5), inset 0 0 0 1px rgba(0,0,0,.06); }
+.ob .ob-lime .ob-strip { stroke: rgba(11,11,12,.22) !important; }
+.ob .ob-lime .ob-strip.on { stroke: #0b0b0c !important; }
 .ob .ob-kpi-fig { display: flex; align-items: center; gap: 10px; margin-top: auto; }
 .ob .ob-kpi-fig .ob-big { font-size: clamp(30px, 2.6vw, 40px); white-space: nowrap; }
 .ob .ob-list-tight .ob-li { height: auto; min-height: 36px; padding: 5px 0; }

@@ -30,16 +30,29 @@ describe("address bar state", () => {
   });
   it("ignores unknown keys and rejects unsafe values, remembering which requested selections were invalid", () => {
     const st = parseUrl("?view=nope&report=<script>&stock=a%20b&h=-3&token=secret");
-    expect(st).toEqual({ view: "overview", invalid: ["report", "stock"] });   // never silently replaced by a default
+    expect(st).toEqual({ view: "home", invalid: ["report", "stock"] });   // never silently replaced by a default
     expect(toSearch(st)).not.toContain("token");
     expect(toSearch(st)).not.toContain("invalid");
     expect(parseUrl("?series=%3Cx%3E").invalid).toEqual(["series"]);
     expect(parseUrl("?stock=DEMO-FXA").invalid).toBeUndefined();
   });
-  it("round-trips the terminal workspace, the simple-view switch and a staged series", () => {
-    const st = { view: "overview" as const, ws: "data" as const, series: "stg:expansion:COMI", ui: "simple" as const };
+  it("round-trips the terminal workspace and a staged series", () => {
+    const st = { view: "terminal" as const, ws: "data" as const, series: "stg:expansion:COMI" };
     expect(parseUrl(toSearch(st))).toEqual(st);
-    expect(parseUrl("?ws=bogus&ui=fancy")).toEqual({ view: "overview" });
+    expect(parseUrl("?ws=bogus&ui=fancy")).toEqual({ view: "home" });
+  });
+  it("opens the widget home for an empty address and keeps addresses from before T-053 working", () => {
+    expect(parseUrl("")).toEqual({ view: "home" });
+    // Simple View: ui=simple chose the plain pages; its view still names the page, Overview when none is given
+    expect(parseUrl("?ui=simple")).toEqual({ view: "overview" });
+    expect(parseUrl("?ui=simple&view=market&market=EGS123")).toEqual({ view: "market", market: "EGS123" });
+    expect(parseUrl("?ui=simple&view=overview&ws=data")).toEqual({ view: "overview", ws: "data" });
+    // the terminal was the first screen: its addresses carried a workspace or panel with no view or view=overview
+    expect(parseUrl("?ws=data")).toEqual({ view: "terminal", ws: "data" });
+    expect(parseUrl("?view=overview&ws=research&panel=ml")).toEqual({ view: "terminal", ws: "research", panel: "ml" });
+    expect(parseUrl("?panel=quant")).toEqual({ view: "terminal", panel: "quant" });
+    // the flag is never written back
+    expect(toSearch(parseUrl("?ui=simple&view=stock"))).toBe("?view=stock");
   });
 });
 

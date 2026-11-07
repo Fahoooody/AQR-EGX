@@ -1,5 +1,7 @@
-// The EGX Quant Lab terminal: the desktop default. A compact rail, a global toolbar with search, workspace tabs, a dock
-// of movable panels (dockview, MIT) linked to one selection, a right-side assistant dock and a status bar. Each
+// The EGX Quant Lab terminal, one destination of the widget home (T-053). Inside the app's shared top bar (home, report,
+// mode, theme) it keeps its own working header: the linked-selection search, the assistant, Add panel and Reset layout;
+// then workspace tabs, a dock of movable panels (dockview, MIT) linked to one selection, a right-side assistant dock and
+// a status bar, styled in the Overview's Finance Bento cards. Each
 // workspace's arrangement is an interface preference saved by the local service for this home and mode only (never a
 // financial record); nothing is saved just by opening a workspace, and a reset can be undone. Narrow screens show one
 // panel at a time. Nothing on this screen calls a market source, the collector or a model.
@@ -13,15 +15,14 @@ import {
   type Dispatch, type FunctionComponent, type ReactNode, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState,
 } from "react";
 import { api } from "../api";
-import { day, matches, stamp, toSearch, type UrlState, WORKSPACES, type WorkspaceId } from "../lib";
+import { day, matches, stamp, type UrlState, WORKSPACES, type WorkspaceId } from "../lib";
 import type { TReportRef } from "../schemas";
-import { Icon } from "../ui";
 import { Assistant } from "./Assistant";
 import {
   describeUnresolved, TermCtx, type TermValue, useReportSecurities, useSelect, useSelection, useSelectionState, useStagedList, useTerm,
 } from "./context";
 import { Chip, Dot, TEmpty, TIcon, TLoading } from "./kit";
-import { applyStarter, openIn, PANELS, starterPanels, WS_ICON, WS_LABEL } from "./registry";
+import { applyStarter, openIn, PANELS, starterPanels, WS_LABEL } from "./registry";
 import "./terminal.css";
 
 export interface TerminalProps {
@@ -32,12 +33,10 @@ export interface TerminalProps {
   reports: TReportRef[];
   report?: TReportRef;
   reportsReady: boolean;
+  /** The app's effective theme; the shared top bar switches it. */
   theme: "dark" | "light";
-  setTheme: (t: "dark" | "light") => void;
   /** Says that the report the address named is not available and the latest is shown instead (never silent). */
   reportNote?: string | null;
-  /** Choose a report deliberately (clears an invalid report from the address). */
-  onPickReport?: (rid: string) => void;
 }
 
 const COMPONENTS: Record<string, FunctionComponent<IDockviewPanelProps>> = Object.fromEntries(
@@ -297,7 +296,7 @@ function AddPanel({ dock, ws, onOpen }: { dock: DockviewApi | null; ws: Workspac
 
 // ------------------------------------------------------------------------------------------------ the terminal
 export function Terminal(props: TerminalProps) {
-  const { url, go, mode, reports, report, theme, setTheme, homeName, reportsReady, reportNote, onPickReport } = props;
+  const { url, go, mode, report, theme, homeName, reportsReady, reportNote } = props;
   const ws: WorkspaceId = url.ws ?? "market";
   const narrow = useMedia("(max-width: 899px)");
   const [assist, setAssist] = useState(false);
@@ -333,56 +332,30 @@ export function Terminal(props: TerminalProps) {
   const urlPanel = url.panel && PANELS[url.panel] ? url.panel : undefined;
   const singleId = single[ws] && PANELS[single[ws]!] ? single[ws]! : urlPanel ?? pickList[0]!;
   const Single = PANELS[singleId]!.comp;
-  const wsHref = (w: WorkspaceId) => toSearch({ ...url, ws: w, panel: undefined });
-
   return (
     <TermCtx.Provider value={value}>
       <div className="term" data-ws={ws}>
         <a className="skip" href="#t-dock">Skip to panels</a>
-        <nav className="t-rail" aria-label="Workspaces">
-          <div className="logo" aria-hidden="true">EGX</div>
-          {WORKSPACES.map((w) => (
-            <a key={w} href={wsHref(w)} aria-current={w === ws ? "page" : undefined} aria-label={WS_LABEL[w]} title={WS_LABEL[w]}
-              onClick={(e) => { e.preventDefault(); go({ ws: w, panel: undefined }, true); }}>
-              <Icon name={WS_ICON[w]} size={18} />
-            </a>
-          ))}
-          <span className="grow" />
-          <button type="button" className="wide-only" aria-pressed={assist} aria-label="Assistant and library" title="Assistant and library"
-            onClick={() => setAssist((x) => !x)}><TIcon name="book" size={18} /></button>
-          <a className="wide-only" href={toSearch({ ...url, ui: "simple" })} title="Simple view (plain pages)" aria-label="Simple view"
-            onClick={(e) => { e.preventDefault(); go({ ui: "simple" }, true); }}><Icon name="doc" size={18} /></a>
-        </nav>
-
         <header className="t-toolbar">
-          <span className="t-brand"><span className="long">EGX Quant Lab</span><span className="short" aria-hidden="true">EGX</span>
-            <small className="wide-only">terminal</small></span>
+          <div className="t-brand">
+            <h1>Terminal</h1>
+            <span className="wide-only">{report ? `Report ${day(report.as_of_session)}` : "No daily report"} · {mode === "demo" ? "DEMO, fictional" : "suggestions only"}</span>
+          </div>
           <Search />
           <span className="t-spacer" />
-          {reports.length ? (
-            <select className="t-select wide-only" aria-label="Daily report" value={report?.report_id ?? ""}
-              onChange={(e) => (onPickReport ? onPickReport(e.target.value) : go({ report: e.target.value }, true))}>
-              {reports.map((r) => (
-                <option key={r.report_id} value={r.report_id}>
-                  Report {day(r.as_of_session)} · {r.profile_label ?? r.profile_id ?? "profile"}{r.is_latest ? " (latest)" : ""}
-                </option>
-              ))}
-            </select>
-          ) : null}
           {report && !report.is_latest ? <Chip kind="warn" title="Its suggestions may be out of date">Older report</Chip> : null}
-          <Chip kind={mode} title={mode === "demo" ? "Fictional companies and assumed rules: nothing here is evidence or advice"
-            : "Suggestions only: you place every order yourself; this program never trades"}>
-            {mode === "demo" ? "DEMO" : "REAL"}<span className="wide-only">{mode === "demo" ? " · fictional" : " · suggestions only"}</span>
-          </Chip>
-          <button type="button" className="t-iconbtn" aria-pressed={assist} onClick={() => setAssist((x) => !x)}>
-            <TIcon name="chat" size={15} /><span className="wide-only">Assistant</span>
+          <button type="button" className="t-iconbtn" aria-pressed={assist} aria-label="Assistant and library" title="Assistant and library"
+            onClick={() => setAssist((x) => !x)}>
+            <TIcon name="chat" size={15} /><span className="wide-only" aria-hidden="true">Assistant</span>
           </button>
-          <button type="button" className="t-iconbtn" aria-label={theme === "dark" ? "Use the light theme" : "Use the dark theme"}
-            title={theme === "dark" ? "Light theme" : "Dark theme"} onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
-            <TIcon name={theme === "dark" ? "sun" : "moon"} size={15} />
-          </button>
-          <a className="t-iconbtn outline wide-only" href={toSearch({ ...url, ui: "simple" })}
-            onClick={(e) => { e.preventDefault(); go({ ui: "simple" }, true); }}>Simple view</a>
+          {!narrow ? (
+            <>
+              <AddPanel dock={dock} ws={ws} onOpen={openPanel} />
+              <button type="button" className="t-iconbtn outline wide-only" onClick={reset} title="Put back this workspace's starter layout (can be undone)">
+                <TIcon name="reset" size={14} />Reset layout
+              </button>
+            </>
+          ) : null}
         </header>
 
         <div className="t-tabs">
@@ -413,14 +386,6 @@ export function Terminal(props: TerminalProps) {
               {msg.undo ? <button type="button" className="t-iconbtn" style={{ height: 20, marginLeft: 4 }} onClick={msg.undo}>Undo</button> : null}
             </span>
           ) : null}
-          {!narrow ? (
-            <>
-              <AddPanel dock={dock} ws={ws} onOpen={openPanel} />
-              <button type="button" className="t-iconbtn wide-only" onClick={reset} title="Put back this workspace's starter layout (can be undone)">
-                <TIcon name="reset" size={14} />Reset layout
-              </button>
-            </>
-          ) : null}
         </div>
 
         {narrow ? (
@@ -437,13 +402,13 @@ export function Terminal(props: TerminalProps) {
           </div>
         ) : null}
 
-        <main id="t-dock" className="t-dock" tabIndex={-1} aria-label={`${WS_LABEL[ws]} panels`}>
+        <div id="t-dock" className="t-dock" role="region" tabIndex={-1} aria-label={`${WS_LABEL[ws]} panels`}>
           {narrow ? (
             <div className="t-single"><Single /></div>
           ) : (
             <Dock key={ws} ws={ws} onApi={setReadyDock} setMsg={setMsg} />
           )}
-        </main>
+        </div>
 
         {assist ? <Assistant onClose={() => setAssist(false)} /> : null}
 

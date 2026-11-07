@@ -50,6 +50,17 @@ describe("sidebar mode chip", () => {
     await screen.findByText(/DEMO: fictional companies/);
     expect(container.querySelector(".simple-mode")?.textContent).toBe("Demo account");
   });
+  it("the widget home works with no daily report: every destination stays reachable and says why it has no preview", async () => {
+    h.mode = "demo";
+    window.history.replaceState(null, "", "/");
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={qc}><App /></QueryClientProvider>);
+    expect(await screen.findByText(/No daily report yet ·/)).toBeTruthy();
+    for (const n of ["Overview", "Stock details", "Portfolio", "Research", "Market data", "Data & system", "Advanced workspace", "Terminal"]) {
+      expect(screen.getByRole("link", { name: n })).toBeTruthy();
+    }
+    expect(screen.getAllByText(/Needs an issued daily report; none is stored yet/).length).toBeGreaterThan(0);
+  });
   it("claims no mode while the session is loading", () => {
     h.mode = "pending";
     const { container } = open();

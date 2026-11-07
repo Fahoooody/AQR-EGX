@@ -206,14 +206,14 @@ export function GatesPanel() {
       ctx={<>
         <MetaChip meta={meta} /><span>{d.packets.length} {d.packets.length === 1 ? "result" : "results"}</span>
         <span style={{ flex: 1 }} />
-        <a className="t-iconbtn outline" href={toSearch({ ...url, ui: "simple", view: "research" })}
-          onClick={(e) => { e.preventDefault(); go({ ui: "simple", view: "research" }, true); }}>
-          Open approvals in the simple view
+        <a className="t-iconbtn outline" href={toSearch({ ...url, view: "research", ws: undefined, panel: undefined })}
+          onClick={(e) => { e.preventDefault(); go({ view: "research" }, true); }}>
+          Open approvals on the Research page
         </a>
       </>}>
       <Note tone="info" icon="flask">
         <strong>Tests on past data, not promises.</strong> A strategy can be used by a daily report only if every check passes and the
-        owner approves it. This panel only shows the checks and the approval state; approving is done in the simple view, affects only
+        owner approves it. This panel only shows the checks and the approval state; approving is done on the Research page, affects only
         the next daily report and never places an order.
       </Note>
       <h4>Checks a strategy must pass before it can be used</h4>
