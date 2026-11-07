@@ -4,41 +4,50 @@ import type { PageProps } from "../App";
 import { api } from "../api";
 import { agree, day, money, num, pct, qty, share, toNumber } from "../lib";
 import type { TCardBrief } from "../schemas";
-import { ActionBadge, ArabicName, ContextLine, Empty, ErrorBox, Icon, PriceStatus, SourceAddress, Loading, Note, PlainList, Section, Tile } from "../ui";
-import { SimpleChart } from "../simple/SimpleChart";
+import { ActionBadge, ArabicName, ContextLine, ErrorBox, Icon, SourceAddress, Loading, Note, PlainList, Section, Tile } from "../ui";
 import { SimpleAssistant } from "../simple/SimpleAssistant";
+import { CapsuleLegend, Capsules, DotFigure, Sparkline, StreamChart, TickGauge, TickStrip, type Capsule } from "./overview/charts";
+import "./overview/bento.css";
 
-function AssetCard({ card, rid, onOpen }: { card: TCardBrief; rid: string; onOpen: () => void }) {
-  const prices = useQuery({ queryKey: ["simple-prices", rid, card.security_id], queryFn: () => api.prices(rid, card.security_id, 30) });
-  return <article className="card simple-asset">
-    <div className="simple-card-heading"><span className="simple-asset-name"><span className="simple-asset-icon">{card.ticker.slice(0, 1)}</span>{card.ticker}<span className="tiny">/ {card.currency}</span></span><button type="button" className="btn small" aria-label={`View ${card.ticker} details`} onClick={onOpen}>Details</button></div>
-    <strong className="simple-asset-price">{money(card.price, card.currency)}</strong>
-    <div className="simple-asset-meta"><PriceStatus status={card.price_status} /><span className="tiny">{day(card.price_session)}</span></div>
-    <p className="tiny simple-asset-company" dir="auto">{card.display_name}</p>
-    {prices.isLoading ? <div className="simple-chart-empty compact" role="status">Loading stored closes…</div> : prices.error ? <ErrorBox error={prices.error} /> : <SimpleChart points={(prices.data?.data.points ?? []).map((p) => ({ date: p.session, value: p.close }))} label={`${card.ticker} stored closes`} compact currency={card.currency} />}
-    <span className="tiny">Stored closing prices</span>
-  </article>;
+// Overview in the Finance Bento composition (T-052). Every figure is a stored value from the Overview, portfolio
+// history, securities or price reads, or a derivation this file states next to it. Missing values say why.
+
+const ACTION_ORDER = ["BUY", "HOLD", "WATCH", "REDUCE", "SELL", "AVOID", "ABSTAIN"];
+const rank = (k: string) => { const i = ACTION_ORDER.indexOf(k); return i < 0 ? ACTION_ORDER.length : i; };
+const PAGE = 3;
+
+/** Whole-percent share that never rounds an incomplete part up to 100% (or a non-zero part down to 0%). */
+export function floorPct(part: number, whole: number): number {
+  if (whole <= 0) return 0;
+  const p = Math.floor((part / whole) * 100);
+  return part > 0 && p === 0 ? 1 : p;
 }
 
-function OpportunityCard({ c, primary, onOpen }: { c: TCardBrief; primary: number; onOpen: () => void }) {
-  return (
-    <div className="card stack" style={{ gap: 6 }}>
-      <div className="row" style={{ justifyContent: "space-between" }}>
-        <div>
-          <strong>{c.ticker}</strong> · {c.display_name} {c.name_en ? <ArabicName text={c.name_ar} /> : null}
-        </div>
-        <ActionBadge action={c.action} label={c.action_label} />
-      </div>
-      {c.action === "BUY" ? (
-        <p className="small" style={{ margin: 0 }}>
-          {c.net_opportunity !== null
-            ? <>Middle forecast after modeled fees: <strong>{pct(c.net_opportunity)}</strong> over {primary} trading sessions. A forecast, not a promise.</>
-            : "No after-fee estimate is stored (no trade size)."}
-        </p>
-      ) : <PlainList items={c.reasons} max={1} showCategory={false} />}
-      <div><button type="button" className="btn small" aria-label={`View ${c.ticker} recommendation`} onClick={onOpen}>Open details</button></div>
+function AssetRow({ card, rid, onOpen, first }: { card: TCardBrief; rid: string; onOpen: () => void; first: boolean }) {
+  const prices = useQuery({ queryKey: ["simple-prices", rid, card.security_id], queryFn: () => api.prices(rid, card.security_id, 30) });
+  const closes = (prices.data?.data.points ?? []).map((p) => p.close);
+  const status = card.price_status === "CURRENT" ? "Current" : card.price_status === "STALE" ? "Old price" : "No price";
+  return <div className={`ob-row ob-asset${first ? "" : " ob-rule"}`}>
+    <div className="ob-asset-name"><strong>{card.ticker}</strong><span className="ob-muted" dir="auto" title={card.display_name}>{card.display_name}</span></div>
+    {prices.isLoading ? <span className="ob-muted ob-spark-empty" role="status">Loading…</span> : prices.error ? <span className="ob-muted ob-spark-empty">Closes unavailable</span> : <Sparkline values={closes} w={72} />}
+    <div className="ob-asset-price"><span className="ob-mono">{money(card.price, card.currency)}</span><span className="ob-mono ob-muted">{status} · {day(card.price_session)}</span></div>
+    <button type="button" className="ob-icon-btn" aria-label={`View ${card.ticker} details`} onClick={onOpen}><Icon name="arrow" size={14} /></button>
+  </div>;
+}
+
+function OpportunityRow({ c, primary, onOpen, first }: { c: TCardBrief; primary: number; onOpen: () => void; first: boolean }) {
+  return <div className={`ob-opp${first ? "" : " ob-rule"}`}>
+    <div className="ob-opp-head">
+      <span className="ob-opp-name"><strong>{c.ticker}</strong> <span dir="auto">{c.display_name}</span>{c.name_en ? <> <ArabicName text={c.name_ar} /></> : null}</span>
+      <ActionBadge action={c.action} label={c.action_label} />
     </div>
-  );
+    <div className="ob-opp-body">
+      {c.action === "BUY"
+        ? <p>{c.net_opportunity !== null ? <>Middle forecast after modeled fees: <strong className="ob-mono">{pct(c.net_opportunity)}</strong> over {primary} trading sessions. A forecast, not a promise.</> : "No after-fee estimate is stored (no trade size)."}</p>
+        : <PlainList items={c.reasons} max={1} showCategory={false} />}
+      <button type="button" className="ob-pill-btn" aria-label={`View ${c.ticker} recommendation`} onClick={onOpen}>Open details</button>
+    </div>
+  </div>;
 }
 
 export function OverviewPage({ rid, report, go }: PageProps) {
@@ -52,81 +61,211 @@ export function OverviewPage({ rid, report, go }: PageProps) {
   if (q.isLoading) return <Loading what="Loading the report" />;
   if (q.error || !q.data) return <ErrorBox error={q.error} />;
   const { meta, data: d } = q.data;
-  const c = d.counts;
+  const c = d.counts, b = d.book;
   const open = (sid: string) => go({ view: "stock", stock: sid }, true);
+  const asOf = day(report.as_of_session);
+
   // The history endpoint keeps the newest report per session. The selected report supplies its own last point,
   // so a later report for the same session cannot replace the snapshot the owner chose.
   const history = (equity.data?.data ?? []).filter((p) => p.session < report.as_of_session);
-  const selectedEquity = toNumber(d.book.equity);
+  const selectedEquity = toNumber(b.equity);
   if (selectedEquity !== null) history.push({ session: report.as_of_session, equity: selectedEquity, report_id: rid });
   const points = (historyRange === "30" ? history.slice(-30) : history).map((p) => ({ date: p.session, value: p.equity }));
+  const first = points[0], last = points[points.length - 1];
+  const change = first && last && points.length > 1 ? last.value - first.value : null;
+  const changePct = change !== null && first && first.value > 0 ? change / first.value : null;
+
+  // Allocation: the stored book components of the stored total (equity = settled cash + pending + receivables + holdings).
+  const hv = toNumber(b.holdings_value), cs = toNumber(b.cash_settled), pn = toNumber(b.pending_net), rc = toNumber(b.receivables);
+  const canSplit = selectedEquity !== null && selectedEquity > 0 && hv !== null && cs !== null;
+  const other = (pn ?? 0) + (rc ?? 0);
+  const segs = canSplit ? [{ share: hv / selectedEquity, tone: "a" as const }, { share: cs / selectedEquity, tone: "b" as const }, { share: Math.max(0, other) / selectedEquity, tone: "c" as const }] : [];
+  const holdingsPct = canSplit ? floorPct(hv, selectedEquity) : null;
+  const partPct = (v: number | null) => (canSplit && v !== null && v >= 0 ? `${floorPct(v, selectedEquity)}%` : "");
+
   const allAssets = securities.data?.data.securities ?? [];
-  const lastAssetPage = Math.max(0, Math.ceil(allAssets.length / 3) - 1);
+  const lastAssetPage = Math.max(0, Math.ceil(allAssets.length / PAGE) - 1);
   const assetPage = assetPosition.rid === rid ? Math.min(assetPosition.page, lastAssetPage) : 0;
-  const assets = allAssets.slice(assetPage * 3, assetPage * 3 + 3);
-  const coverage = c.in_report ? Math.floor(c.fresh / c.in_report * 100) : 0;
+  const assets = allAssets.slice(assetPage * PAGE, assetPage * PAGE + PAGE);
+  const coverage = floorPct(c.fresh, c.in_report);
+  const recPct = floorPct(c.recommendations, c.in_report), fcPct = floorPct(c.forecast_supported, c.in_report);
+
+  // Recommendation actions across the report's securities, counted from the stored cards; labels are the stored ones.
+  const byAction = new Map<string, Capsule>();
+  for (const s of allAssets) {
+    const key = s.action || "UNKNOWN";
+    const cur = byAction.get(key) ?? { key, label: s.action_label || "Not stated", count: 0, accent: key === "BUY" };
+    cur.count += 1; byAction.set(key, cur);
+  }
+  const capsules = [...byAction.values()].sort((x, y) => rank(x.key) - rank(y.key));
+  const shownOpps = allOpportunities ? d.opportunities : d.opportunities.slice(0, 3);
+
   return (
-    <div className="stack simple-overview">
-      <header className="simple-welcome">
-        <div><p className="muted small">Your investment workspace</p><h1>Overview</h1></div>
-        <div className="simple-report-date"><span className="simple-live-dot" /><span>Report · {day(report.as_of_session)}</span></div>
+    <div className="ob">
+      <header className="ob-top">
+        <div className="ob-title"><h1>Overview</h1><span>Report {asOf} · {meta.demo ? "DEMO data, fictional companies" : "your recorded data"}</span></div>
+        <div className="ob-ctrls">
+          <div className="ob-seg" role="group" aria-label="Portfolio history range">
+            <button type="button" aria-pressed={historyRange === "30"} onClick={() => setHistoryRange("30")}>30 reports</button>
+            <button type="button" aria-pressed={historyRange === "all"} onClick={() => setHistoryRange("all")}>All</button>
+          </div>
+          <div className="ob-seg ob-seg-static" title="All values are in Egyptian pounds as stored. The app does not convert currencies."><span>EGP</span></div>
+        </div>
       </header>
       {d.all_blocked ? <Note tone="warn" icon="block"><strong>No recommendations in this report.</strong> Required information is missing. <button type="button" className="btn small" onClick={() => go({ view: "system" }, true)}>Review data & system</button></Note> : null}
-      <div className="simple-dashboard">
-      <div className="simple-dashboard-main stack">
-        <div className="simple-hero-grid">
-          <section className="card simple-portfolio" aria-labelledby="simple-portfolio-title">
-            <div className="simple-card-heading"><span id="simple-portfolio-title" className="muted small">My portfolio</span><label className="simple-period"><span className="sr-only">Portfolio history range</span><select value={historyRange} onChange={(e) => setHistoryRange(e.target.value)}><option value="30">Last 30 reports</option><option value="all">All history</option></select></label></div>
-            <div className="simple-total">{num(d.book.equity)}{selectedEquity !== null ? <span>EGP</span> : null}</div>
-            <p className="tiny">Total value as recorded in this daily report</p>
-            {equity.isLoading ? <div className="simple-chart-empty" role="status">Loading recorded values…</div> : equity.error ? <ErrorBox error={equity.error} /> : <SimpleChart points={points} label="Recorded portfolio value" />}
-            {!d.book.positions && d.book.equity === null ? <p className="small muted">No holdings or cash recorded yet. Record them on the Portfolio page.</p> : null}
-          </section>
-          <section className="card simple-balance" aria-labelledby="simple-balance-title">
-            <div className="simple-card-heading"><span id="simple-balance-title" className="muted small">Available cash</span><Icon name="wallet" size={18} /></div>
-            <strong className="simple-balance-total">{money(d.book.available_cash)}</strong>
-            <div className="simple-balance-item"><span className="simple-currency-icon">E£</span><div><span className="tiny">Settled cash</span><strong>{money(d.book.cash_settled)}</strong></div></div>
-            <div className="simple-balance-item"><span className="simple-currency-icon violet"><Icon name="stock" size={16} /></span><div><span className="tiny">Holdings value</span><strong>{money(d.book.holdings_value)}</strong></div></div>
-            <button type="button" className="simple-open-portfolio" onClick={() => go({ view: "portfolio" }, true)}><Icon name="wallet" size={18} /><span>View my portfolio</span><Icon name="arrow" size={16} /></button>
-          </section>
-        </div>
-        <div className="simple-summary-grid">
-          <section className="card simple-readiness" aria-labelledby="simple-readiness-title"><div className="simple-card-heading"><span id="simple-readiness-title" className="tiny">Current price coverage</span><button type="button" className="btn small" aria-label="Review price coverage" onClick={() => go({ view: "system" }, true)}>Review</button></div><strong>{share(c.fresh, c.in_report)} <span className="tiny">securities</span></strong><div className="simple-meter" role="meter" aria-label="Securities with a current price" aria-valuemin={0} aria-valuemax={c.in_report || 1} aria-valuenow={c.fresh}><span style={{ width: `${coverage}%` }} /></div><p className="tiny simple-coverage-note">{c.stale} old · {c.no_price} missing price</p></section>
-          <section className="card simple-wallet" aria-labelledby="simple-wallet-title"><div><span id="simple-wallet-title" className="tiny">My holdings</span><strong>{d.book.positions} <span className="tiny">positions</span></strong></div><div><span className="tiny">Realised gains / losses</span><strong>{money(d.book.realized_pnl)}</strong></div><div><span className="tiny">Recorded fees</span><strong>{money(d.book.fees_total)}</strong></div></section>
-        </div>
-        {d.holdings_need_attention.length ? (
-          <Section title="Check these holdings" id="ov-attn">
-            {d.holdings_need_attention.map((h) => (
-              <div key={h.security_id} className="card row" style={{ justifyContent: "space-between" }}>
-                <div>
-                  <strong>{h.ticker}</strong> · {h.display_name}: you hold {qty(h.held_shares)} shares
-                  <PlainList items={h.reasons} max={3} showCategory={false} />
-                </div>
-                <button type="button" className="btn small" aria-label={`Review ${h.ticker} holding`} onClick={() => open(h.security_id)}>Open details</button>
+
+      <div className="ob-grid">
+        {/* hero: recorded portfolio value */}
+        <section className="ob-card ob-h1 ob-blue ob-hero" aria-labelledby="ob-hero-t">
+          <div className="ob-g" /><div className="ob-core" />
+          <div className="ob-in">
+            <div className="ob-row ob-between ob-wrap"><h2 id="ob-hero-t" className="ob-ttl">Portfolio value</h2><span className="ob-legend"><i />Recorded in daily reports · EGP</span></div>
+            <div className="ob-row ob-figrow">
+              <div className="ob-total">{selectedEquity !== null ? <><span className="sr-only">{money(b.equity)}</span><DotFigure text={Math.round(selectedEquity).toLocaleString("en-US").replace("-", "−")} /><span className="ob-unit" aria-hidden="true">EGP</span></> : <span className="ob-na-big">{num(b.equity)}</span>}</div>
+              <div className="ob-delta">
+                {change !== null ? <><span className="ob-mono ob-acc">{change >= 0 ? "↑" : "↓"} {money(Math.abs(change))}{changePct !== null ? ` (${pct(changePct)})` : ""}</span>
+                  <span className="ob-muted">Change in recorded value, {day(first!.date)} to {day(last!.date)}. Includes deposits and withdrawals.</span></>
+                  : <span className="ob-muted">{selectedEquity === null ? "No total value is stored in this report." : "A change needs two recorded values."}</span>}
+              </div>
+            </div>
+            {equity.isLoading ? <div className="ob-empty-chart" role="status">Loading recorded values…</div> : equity.error ? <ErrorBox error={equity.error} /> : <StreamChart points={points} label="Recorded portfolio value" />}
+          </div><div className="ob-rim" />
+        </section>
+
+        {/* allocation of the stored total */}
+        <section className="ob-card ob-h1 ob-graph ob-alloc" aria-labelledby="ob-alloc-t">
+          <div className="ob-g" /><div className="ob-core" />
+          <div className="ob-in">
+            <div className="ob-row ob-between"><h2 id="ob-alloc-t" className="ob-ttl">Allocation</h2><span className="ob-chip ob-chip-soft">{qty(b.positions)} {b.positions === 1 ? "position" : "positions"}</span></div>
+            {canSplit ? <TickGauge segments={segs}><strong>{holdingsPct}<sup>%</sup></strong><span>in holdings</span></TickGauge>
+              : <div className="ob-na"><b>Not available</b><span>{selectedEquity === null || selectedEquity <= 0 ? "No positive total value is stored in this report." : "Holdings could not be valued: a held security has no stored price."}</span></div>}
+            <div className="ob-list">
+              {([["Holdings value", hv, "a"], ["Settled cash", cs, "b"], ["Pending, net", pn, "c"], ["Receivables", rc, "c"]] as const).map(([k, v, t], i) => (
+                <div key={k} className={`ob-row ob-li${i ? " ob-rule" : ""}`}><i className={`ob-sw ob-sw-${t}`} /><span className="ob-li-k">{k}</span><span className="ob-mono ob-muted ob-li-p">{partPct(v)}</span><span className="ob-mono ob-li-v">{money(v)}</span></div>
+              ))}
+            </div>
+            <button type="button" className="ob-wide-btn" onClick={() => go({ view: "portfolio" }, true)}><Icon name="wallet" size={16} /><span>View my portfolio</span><Icon name="arrow" size={14} /></button>
+          </div><div className="ob-rim" />
+        </section>
+
+        {/* key figures */}
+        <section className="ob-card ob-h2 ob-kpi ob-lime" aria-labelledby="ob-cash-t">
+          <div className="ob-g" /><div className="ob-core" />
+          <div className="ob-in">
+            <div className="ob-row ob-between"><h2 id="ob-cash-t" className="ob-cap">Available cash</h2><span className="ob-chip">EGP</span></div>
+            <div className="ob-kpi-fig"><Icon name="wallet" size={26} /><span className="ob-big">{num(b.available_cash)}</span></div>
+            <p className="ob-kpi-foot">Settled cash {money(b.cash_settled)} · as of {asOf}</p>
+          </div><div className="ob-rim" />
+        </section>
+
+        <section className="ob-card ob-h2 ob-kpi ob-glass" aria-labelledby="ob-cov-t">
+          <div className="ob-in">
+            <div className="ob-row ob-between"><h2 id="ob-cov-t" className="ob-cap">Current prices</h2><button type="button" className="ob-link-btn" aria-label="Review price coverage" onClick={() => go({ view: "system" }, true)}>Review</button></div>
+            <div className="ob-row ob-between ob-base"><span className="ob-big ob-big-s">{share(c.fresh, c.in_report)}</span><span className="ob-mono ob-kpi-side">{coverage}%</span></div>
+            <div className="ob-strip-wrap" role="meter" aria-label="Securities with a current price" aria-valuemin={0} aria-valuemax={c.in_report || 1} aria-valuenow={c.fresh}>
+              <svg role="img" aria-label={`${coverage}% of securities have a current price`} className="sr-only" />
+              <TickStrip share={c.in_report ? c.fresh / c.in_report : 0} />
+            </div>
+            <p className="ob-kpi-foot">{c.stale} old · {c.no_price} missing price</p>
+          </div>
+        </section>
+
+        <section className="ob-card ob-h2 ob-kpi ob-glass" aria-labelledby="ob-hold-t">
+          <div className="ob-in">
+            <div className="ob-row ob-between"><h2 id="ob-hold-t" className="ob-cap">My holdings</h2><span className="ob-mono ob-muted">{money(b.holdings_value)}</span></div>
+            <div className="ob-list ob-list-tight">
+              {([["P", "Positions", qty(b.positions)], ["R", "Realised gains / losses", money(b.realized_pnl)], ["F", "Recorded fees", money(b.fees_total)]] as const).map(([l, k, v], i) => (
+                <div key={k} className={`ob-row ob-li${i ? " ob-rule" : ""}`}><i className="ob-tile">{l}</i><span className="ob-li-k">{k}</span><span className="ob-mono ob-li-v">{v}</span></div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="ob-card ob-h2 ob-kpi ob-glass" aria-labelledby="ob-res-t">
+          <div className="ob-in">
+            <div className="ob-row ob-between"><h2 id="ob-res-t" className="ob-cap">At a glance</h2><span className="ob-muted">{c.in_report} securities</span></div>
+            {([["With a recommendation", c.recommendations, recPct], ["Forecast supported", c.forecast_supported, fcPct]] as const).map(([k, v, p]) => (
+              <div key={k} className="ob-goal" title={`${p}% of securities in this report`}>
+                <div className="ob-row ob-between"><span>{k}</span><span className="ob-mono">{share(v, c.in_report)}</span></div>
+                <TickStrip share={c.in_report ? v / c.in_report : 0} ticks={40} tall={8} />
               </div>
             ))}
-          </Section>
-        ) : null}
+            <div className="ob-row ob-between ob-kpi-foot"><span>{d.holdings_need_attention.length ? <a href="#ov-attn">{d.holdings_need_attention.length} {d.holdings_need_attention.length === 1 ? "holding needs" : "holdings need"} a closer look</a> : "No holdings flagged"}</span><button type="button" className="ob-link-btn" onClick={() => go({ view: "research" }, true)}>Explore research</button></div>
+          </div>
+        </section>
 
-        <Section title="Followed assets" id="ov-assets" actions={<div className="row simple-asset-controls">{allAssets.length > 3 ? <><button type="button" className="btn small" aria-label="Previous assets" disabled={assetPage === 0} onClick={() => setAssetPosition({ rid, page: assetPage - 1 })}>‹</button><button type="button" className="btn small" aria-label="Next assets" disabled={assetPage === lastAssetPage} onClick={() => setAssetPosition({ rid, page: assetPage + 1 })}>›</button></> : null}<button type="button" className="btn small" onClick={() => go({ view: "stock", stock: undefined }, true)}>View all <Icon name="arrow" size={14} /></button></div>}>
-          {allAssets.length ? <p className="tiny" role="status" style={{ margin: 0 }}>Showing {assetPage * 3 + 1}–{assetPage * 3 + assets.length} of {allAssets.length} assets</p> : null}
-          {securities.isLoading ? <Loading what="Loading assets" /> : securities.error ? <ErrorBox error={securities.error} /> : !assets.length ? <Empty title="No assets in this report" icon="stock" /> : <div className="simple-assets">{assets.map((card) => <AssetCard key={card.security_id} card={card} rid={rid} onOpen={() => open(card.security_id)} />)}</div>}
-        </Section>
-        <Section title="Opportunities" id="ov-opps">
-          {!d.opportunities.length ? <Empty title="No buy or sell suggestions" icon="block">Nothing in this report reached a buy, sell or reduce suggestion. Securities without enough data get no recommendation instead of a guess.</Empty> : <div className="simple-opportunities">{(allOpportunities ? d.opportunities : d.opportunities.slice(0, 6)).map((o) => <OpportunityCard key={o.security_id} c={o} primary={d.primary_horizon} onOpen={() => open(o.security_id)} />)}</div>}
-          {d.opportunities.length > 6 ? <button type="button" className="btn small" aria-expanded={allOpportunities} onClick={() => setAllOpportunities(!allOpportunities)}>{allOpportunities ? "Show fewer suggestions" : `Show all ${d.opportunities.length} suggestions`}</button> : null}
-          <p className="tiny">Suggestions only. EGX Quant Lab never places orders; you decide and trade at your broker. {d.cost_model_label}</p>
-        </Section>
-        {d.book.warnings.map((w, i) => <Note key={i} tone="warn">{w}</Note>)}
+        {/* supporting cards */}
+        <section className="ob-card ob-h3 ob-pink ob-opps" aria-labelledby="ob-opps-t">
+          <div className="ob-g" /><div className="ob-core" />
+          <div className="ob-in ob-flow">
+            <div className="ob-row ob-between"><div><h2 id="ob-opps-t" className="ob-ttl">Opportunities</h2><p className="ob-muted ob-sub">{d.opportunities.length} buy, sell or reduce {d.opportunities.length === 1 ? "suggestion" : "suggestions"} · horizon {d.primary_horizon} sessions</p></div></div>
+            {!d.opportunities.length ? <div className="ob-na ob-na-left"><b>No buy or sell suggestions</b><span>Nothing in this report reached a buy, sell or reduce suggestion. Securities without enough data get no recommendation instead of a guess.</span></div>
+              : <div className="ob-opps-list">{shownOpps.map((o, i) => <OpportunityRow key={o.security_id} c={o} primary={d.primary_horizon} first={i === 0} onOpen={() => open(o.security_id)} />)}</div>}
+            {d.opportunities.length > 3 ? <button type="button" className="ob-pill-btn ob-more" aria-expanded={allOpportunities} onClick={() => setAllOpportunities(!allOpportunities)}>{allOpportunities ? "Show fewer suggestions" : `Show all ${d.opportunities.length} suggestions`}</button> : null}
+            <p className="ob-muted ob-fine">Suggestions only. EGX Quant Lab never places orders; you decide and trade at your broker. {d.cost_model_label}</p>
+          </div><div className="ob-rim" />
+        </section>
+
+        <section className="ob-card ob-h3 ob-copper ob-assets" aria-labelledby="ob-assets-t">
+          <div className="ob-g" /><div className="ob-core" />
+          <div className="ob-in ob-flow">
+            <div className="ob-row ob-between"><h2 id="ob-assets-t" className="ob-ttl">Followed assets</h2><span className="ob-muted">Last 30 stored closes</span></div>
+            <div className="ob-row ob-between ob-base"><span className="ob-big">{allAssets.length}</span><span className="ob-muted">{share(c.fresh, c.in_report)} with a current price</span></div>
+            {c.in_report ? <div className="ob-split" aria-hidden="true">
+              <div className="ob-split-bar">{[c.fresh, c.stale, c.no_price].map((v, i) => v ? <span key={i} style={{ flexGrow: v }} className={`ob-split-${i}`} /> : null)}</div>
+              <div className="ob-split-l ob-mono"><span>Current {c.fresh}</span><span>Old {c.stale}</span><span>Missing {c.no_price}</span></div>
+            </div> : null}
+            {securities.isLoading ? <Loading what="Loading assets" /> : securities.error ? <ErrorBox error={securities.error} /> : !assets.length
+              ? <div className="ob-na ob-na-left"><b>No assets in this report</b><span>The report lists no followed securities.</span></div>
+              : <div className="ob-assets-list">{assets.map((card, i) => <AssetRow key={card.security_id} card={card} rid={rid} first={i === 0} onOpen={() => open(card.security_id)} />)}</div>}
+            <div className="ob-row ob-between ob-pager">
+              <span className="ob-muted" role="status">{allAssets.length ? `Showing ${assetPage * PAGE + 1}–${assetPage * PAGE + assets.length} of ${allAssets.length}` : ""}</span>
+              <span className="ob-row">{allAssets.length > PAGE ? <><button type="button" className="ob-icon-btn" aria-label="Previous assets" disabled={assetPage === 0} onClick={() => setAssetPosition({ rid, page: assetPage - 1 })}>‹</button><button type="button" className="ob-icon-btn" aria-label="Next assets" disabled={assetPage === lastAssetPage} onClick={() => setAssetPosition({ rid, page: assetPage + 1 })}>›</button></> : null}
+                <button type="button" className="ob-pill-btn" onClick={() => go({ view: "stock", stock: undefined }, true)}>View all</button></span>
+            </div>
+          </div><div className="ob-rim" />
+        </section>
+
+        <section className="ob-card ob-h3 ob-green ob-actions" aria-labelledby="ob-act-t">
+          <div className="ob-g" /><div className="ob-core" />
+          <div className="ob-in ob-flow">
+            <h2 id="ob-act-t" className="ob-ttl">Recommendations</h2>
+            <div className="ob-base"><span className="ob-big ob-big-s">{share(c.recommendations, c.in_report)}</span></div>
+            <p className="ob-muted ob-sub">Securities by stored action in this report</p>
+            {securities.isLoading ? <Loading what="Counting actions" /> : capsules.length ? <>
+              <Capsules items={capsules} />
+              <CapsuleLegend items={capsules} />
+              <p className="sr-only">{capsules.map((x) => `${x.label}: ${x.count}`).join(", ")}</p>
+            </> : <div className="ob-na ob-na-left"><b>Not available</b><span>No securities are listed in this report.</span></div>}
+          </div><div className="ob-rim" />
+        </section>
       </div>
-      <aside className="simple-dashboard-aside stack" aria-label="Report insights and library">
-        <section className="card simple-brief" aria-labelledby="simple-brief-title"><span className="simple-brief-badge"><i />Daily research</span><h2 id="simple-brief-title">Your report at a glance</h2><p className="small muted">{d.holdings_need_attention.length ? <a href="#ov-attn">{d.holdings_need_attention.length} {d.holdings_need_attention.length === 1 ? "holding needs" : "holdings need"} a closer look.</a> : "No holdings flagged for review in this report."}</p><div className="simple-brief-counts"><span><strong>{c.in_report}</strong> securities</span><span><strong>{c.recommendations}</strong> recommendations</span></div><button type="button" className="btn primary" onClick={() => go({ view: "research" }, true)}>Explore research <Icon name="arrow" size={16} /></button></section>
-        <section className="card simple-coverage" aria-labelledby="simple-coverage-title"><h2 id="simple-coverage-title">Data status</h2><p className="tiny">Current prices in this report</p><div className="simple-gauge"><svg viewBox="0 0 240 145" role="img" aria-label={`${coverage}% of securities have a current price`}><defs><linearGradient id="coverage-gradient"><stop stopColor="var(--accent)" /><stop offset="1" stopColor="var(--accent)" /></linearGradient></defs><path d="M20 125 A100 100 0 0 1 220 125" pathLength="100" fill="none" className="simple-gauge-track" strokeWidth="17" /><path d="M20 125 A100 100 0 0 1 220 125" pathLength="100" fill="none" stroke="url(#coverage-gradient)" strokeWidth="17" strokeDasharray={`${coverage} 100`} /><path d="M42 125 A78 78 0 0 1 198 125" fill="none" className="simple-gauge-ticks" strokeWidth="5" strokeDasharray="1 9" /></svg><div><strong>{coverage}%</strong><span>{share(c.fresh, c.in_report)} current</span></div></div><div className="simple-profile"><span className="tiny">Investment style</span><strong>{report.profile_label ?? report.profile_id ?? "Not recorded"}</strong></div></section>
-        <SimpleAssistant onOpenLibrary={() => go({ view: "research" }, true)} />
-      </aside>
+
+      {points.length ? <details className="ob-details"><summary>View recorded portfolio values ({points.length})</summary><div className="table-wrap"><table><thead><tr><th scope="col">Date</th><th scope="col" className="num">Value (EGP)</th></tr></thead><tbody>{points.map((p) => <tr key={p.date}><td>{day(p.date)}</td><td className="num">{money(p.value)}</td></tr>)}</tbody></table></div></details> : null}
+      {!b.positions && b.equity === null ? <p className="small muted">No holdings or cash recorded yet. Record them on the Portfolio page.</p> : null}
+
+      {d.holdings_need_attention.length ? (
+        <Section title="Check these holdings" id="ov-attn">
+          {d.holdings_need_attention.map((h) => (
+            <div key={h.security_id} className="ob-card ob-glass ob-plain ob-row ob-between">
+              <div>
+                <strong>{h.ticker}</strong> · <span dir="auto">{h.display_name}</span>: you hold {qty(h.held_shares)} shares
+                <PlainList items={h.reasons} max={3} showCategory={false} />
+              </div>
+              <button type="button" className="btn small" aria-label={`Review ${h.ticker} holding`} onClick={() => open(h.security_id)}>Open details</button>
+            </div>
+          ))}
+        </Section>
+      ) : null}
+      {b.warnings.map((w, i) => <Note key={i} tone="warn">{w}</Note>)}
+
+      <div className="ob-lower">
+        <div className="ob-card ob-glass ob-plain"><SimpleAssistant onOpenLibrary={() => go({ view: "research" }, true)} /></div>
+        <div className="ob-card ob-glass ob-plain ob-profile"><span className="ob-cap">Investment style</span><strong>{report.profile_label ?? report.profile_id ?? "Not recorded"}</strong><p className="ob-muted">{report.strategy ? `Strategy: ${report.strategy}` : "No strategy approved: baseline forecasts only."}</p></div>
       </div>
+
       <ContextLine meta={meta} />
-      <details className="simple-data-details"><summary>Report checks & data status</summary><div className="inner stack">
+      <details className="ob-details"><summary>Report checks & data status</summary><div className="inner stack">
       <Section title="Data status" id="ov-status">
         <div className="tiles">
           <Tile label="Securities in this report" value={c.in_report} help={`Followed universe as stored: ${c.universe}.`} />
@@ -156,13 +295,12 @@ export function OverviewPage({ rid, report, go }: PageProps) {
           </details>
         ) : null}
       </Section>
-
       </div></details>
 
       <Section title="News about followed companies" id="ov-news">
         {!d.news.length ? <p className="muted small">No news linked to followed companies in this report.</p> : null}
         {(allNews ? d.news : d.news.slice(0, 8)).map((x, i) => (
-          <div key={i} className="card stack" style={{ gap: 4 }}>
+          <div key={i} className="ob-card ob-glass ob-plain stack" style={{ gap: 4 }}>
             <div><strong>{x.ticker}</strong> · {x.company}</div>
             <div dir="auto">{x.fact}</div>
             <div className="tiny">
@@ -174,7 +312,7 @@ export function OverviewPage({ rid, report, go }: PageProps) {
         {d.news.length > 8 ? <button type="button" className="btn small" aria-expanded={allNews} onClick={() => setAllNews(!allNews)}>{allNews ? "Show fewer news items" : `Show all ${d.news.length} news items`}</button> : null}
       </Section>
 
-      <details>
+      <details className="ob-details">
         <summary>About this report and export</summary>
         <div className="inner stack" style={{ gap: 10 }}>
           {d.narrative ? <p className="small">{d.narrative} <span className="tiny">({d.narrative_source === "template" ? "standard text" : d.narrative_source})</span></p> : null}
