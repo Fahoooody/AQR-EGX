@@ -125,7 +125,7 @@
 .ob .aq-kv dd { margin: 0; font-weight: 600; text-align: right; overflow-wrap: anywhere; }
 
 /* a dated line chart on a gradient card: white line and labels on the card's own colour (charts.tsx reads these) */
-.ob .aq-on-grad { --chart-bg: rgba(0,0,0,0); --chart-grid: rgba(255,255,255,.12); --text-2: rgba(255,255,255,.82);
+.aq .ob .ob-card.aq-on-grad { --chart-bg: rgba(0,0,0,0); --chart-grid: rgba(255,255,255,.12); --text-2: rgba(255,255,255,.82);
   --text-3: rgba(255,255,255,.6); --accent: #ffffff; --border: rgba(255,255,255,.22); --surface-2: rgba(0,0,0,.65); }
 .ob .aq-chart { margin-top: auto; display: flex; flex-direction: column; gap: 6px; }
 .ob .aq-chart .chart-box { border-radius: 14px; }
@@ -137,9 +137,22 @@
 .aq .ob .ob-card:not(.ob-glass) .tiny, .aq .ob .ob-card:not(.ob-glass) .muted { color: rgba(255,255,255,.9); }
 .aq .ob .ob-card:not(.ob-glass) a { color: #fff; }
 .ob .ob-empty-chart span { font-weight: 500; font-size: 12.5px; max-width: 460px; }
-/* secondary text on a gradient card stays light enough to read on the card's own colour */
-.aq .ob .ob-card:not(.ob-glass) { --text: #fff; --text-2: rgba(255,255,255,.92); --text-3: rgba(255,255,255,.9);
-  --ob-2: rgba(255,255,255,.92); --ob-3: rgba(255,255,255,.9); }
+/* A gradient card is the same in both themes: its text is white, and everything nested in it (notes, pills, tables,
+   inputs, details, glass panels) takes the dark theme's colours on translucent dark fills, so nothing light sits under
+   white text when the page itself is light (review of f1f4056, finding 1). */
+.aq .ob .ob-card:not(.ob-glass) {
+  --text: #fff; --text-2: rgba(255,255,255,.92); --text-3: rgba(255,255,255,.9);
+  --ob-text: #fff; --ob-2: rgba(255,255,255,.92); --ob-3: rgba(255,255,255,.9);
+  --ob-glass: rgba(0,0,0,.24); --ob-glass-b: rgba(255,255,255,.16); --ob-rule: rgba(255,255,255,.14); --ob-seg: rgba(0,0,0,.32);
+  --ob-seg-on: #fff; --ob-seg-on-t: #0b0b0c; --ob-acc: #e8ff1f;
+  --surface: rgba(0,0,0,.3); --surface-2: rgba(0,0,0,.36); --border: rgba(255,255,255,.18); --aq-input: rgba(0,0,0,.34);
+  --accent: #e8ff1f; --accent-text: #000; --accent-soft: rgba(0,0,0,.36); --focus: #fff;
+  --good: #7ee0a3; --good-soft: rgba(0,0,0,.4); --warn: #ffd27a; --warn-soft: rgba(0,0,0,.4);
+  --bad: #ff9a90; --bad-soft: rgba(0,0,0,.42); --neutral-soft: rgba(0,0,0,.36);
+  --real: #b5d0ff; --real-bg: rgba(0,0,0,.4); --demo: #ffd27a; --demo-bg: rgba(0,0,0,.4);
+  color-scheme: dark;
+}
+.aq .ob .ob-card:not(.ob-glass) .note { color: #fff; }
 .ob a.ob-wide-btn { text-decoration: none; }
 /* the lime card carries near-black text (bento.css) */
 .aq .ob .ob-card.ob-lime, .ob a.aq-widget.ob-lime { color: #0b0b0c; --text: #0b0b0c; --text-2: rgba(11,11,12,.82); --text-3: rgba(11,11,12,.76);
