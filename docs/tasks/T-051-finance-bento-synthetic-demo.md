@@ -23,7 +23,7 @@ Out of scope: any application screen or route; connecting real, ledger or report
 - [x] The component mounts, escapes its title, honours `credit`, and clears itself on unmount — proved by: `verify.ps1 -CommandLine "npm --prefix web run test"`.
 - [x] Full frontend suite PASS — proved by: the same run.
 - [x] Demo renders at 1440, 1024 and 390 px with no document overflow and no console errors, and the page says it is synthetic — proved by: observation with saved artifacts.
-- [ ] Licence confirmed by the owner before any integration — proved by: an Owner decisions entry. OPEN.
+- [x] Licence confirmed by the owner before any integration — proved by: the 2026-11-07 "Confirm it's MIT" entry under Owner decisions.
 
 ## Deviations from the pasted source
 
@@ -39,13 +39,15 @@ Kept as pasted: the remaining component code, the credit badge, and the demo's G
 
 ## Limits for any use beyond this demo
 
-- Licence unconfirmed; see `docs/REUSE_AND_LICENCES.md`.
+- Licence: MIT on the owner's confirmation; no agent saw a licence file. See `docs/REUSE_AND_LICENCES.md`.
 - Hard-coded figures that ignore `data`: `+$3,240` (stays in dollars in EUR mode, observed), `↑ 2.4%`, `↑ 1.8%`, `2 active`, `Target 60/40`, the tooltip year `2026`, free cash as 42% of fiat, runway at 2,100 a month, and a fixed 0.92 EUR rate. These break rule 10 (numbers belong to software) on any real screen.
 - `data` strings such as payment and goal names reach `innerHTML` unescaped; only title, subtitle and avatar are escaped. Safe for the constants here, unsafe for stored text.
 - The accepted Lit Instrument direction rejects a currency switch and colour by asset class, and the lab has no crypto. This component does not fit a real screen without a redesign.
 - Geist does not load under the application's CSP (`font-src 'self'`); text falls back to system fonts.
 
 ## Owner decisions
+
+- 2026-11-07 "Confirm it's MIT" — owner (chat), answering "Is the Finance Bento source licensed for this repo?". This confirms the licence only; it does not authorise integration or push.
 
 - 2026-11-07 "This chat is for the AQR Lab React UI. My next message is the full master prompt for the component I want you to integrate. Use it as written, and use any images I attach as the visual reference. The repo is at `C:\Users\mofah\Desktop\AQR-EGX`. Once you receive the prompt, follow the repo's task and worktree rules." — owner (chat). The next message carried the component and demo source. No images were attached.
 
@@ -92,4 +94,4 @@ This file. Every other change needs a new stamp.
 
 ## Next action
 
-Owner: confirm the licence of the Finance Bento source and record the decision here, then choose whether this demo entry is integrated or stays on `task/T-051`.
+Owner: choose whether this demo entry is integrated (and name the integrator) or stays on `task/T-051`.

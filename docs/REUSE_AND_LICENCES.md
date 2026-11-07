@@ -23,11 +23,11 @@ No OpenBB component, layout code, image, licence key or commercial dependency is
 are our own, built on dockview-react (MIT, below). The side-by-side comparisons that include OpenBB's images are kept out of
 Git (`data/evidence_local/terminal_compare/`).
 
-## Third-party component on a task branch, licence unconfirmed (T-051, 7 November 2026)
+## Third-party component on a task branch (T-051, 7 November 2026)
 
 | Source | Version | Licence | What is held | Status |
 |---|---|---|---|---|
-| "Finance Bento" by Vasnev.art, source pasted by the owner | not stated | **Unconfirmed.** `21st.dev/@romanvasnev/components/finance-bento` shows `License: mit`, with no licence file seen. `craftwork.design/product/finance-bento/` sells a template of that name, whose licence restricts sharing. How the two relate is unknown (`outputs\aqr_finance_bento_direction_20261106_1417\VISUAL_DIRECTION.md` section 6) | `web/src/components/ui/finance-bento.tsx` and a synthetic demo entry; credit badge kept | On `task/T-051` only, outside the application build. The owner confirms the licence before integration. |
+| "Finance Bento" by Vasnev.art, source pasted by the owner from `21st.dev/@romanvasnev/components/finance-bento` | not stated | **MIT, owner-confirmed 7 November 2026** ("Confirm it's MIT", T-051 Owner decisions). The 21st.dev listing shows `License: mit`; no licence file was seen by an agent. A paid template of the same name exists at `craftwork.design/product/finance-bento/` under other terms; the owner's confirmation covers the 21st.dev source used here | `web/src/components/ui/finance-bento.tsx` and a synthetic demo entry; credit badge kept as attribution | On `task/T-051` only, outside the application build. Not integrated. |
 
 ## Candidate reuse, recorded only (not used)
 
