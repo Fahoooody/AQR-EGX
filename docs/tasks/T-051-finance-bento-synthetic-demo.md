@@ -70,6 +70,7 @@ This file. Every other change needs a new stamp.
 
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-07 09:34 | PASS | `cd9350a` (docs-only change since `b31532c`), clean | `npm --prefix web run test` | `20261107T093408766Z_4d4438_cd9350ab` |
 | 2026-11-07 08:57 | PASS, 596 tests | `b31532c`, clean | `npm --prefix web run test` | `20261107T085740804Z_22c7bd_b31532c0` |
 | 2026-11-07 08:57 | PASS | `b31532c`, clean | `npm --prefix web run build` | `20261107T085727619Z_176f0b_b31532c0` |
 | 2026-11-07 08:57 | PASS | `b31532c`, clean | `npm --prefix web run typecheck` | `20261107T085713547Z_003562_b31532c0` |
@@ -88,6 +89,8 @@ This file. Every other change needs a new stamp.
 | --- | --- | --- | --- |
 
 ## Log (newest first)
+
+- 2026-11-07 Claude Code / claude-opus-5-5: recorded the owner's MIT confirmation in this file and `docs/REUSE_AND_LICENCES.md` at `cd9350a`; test re-stamped PASS there. Not integrated, not pushed.
 
 - 2026-11-07 Claude Code / claude-opus-5-5: component, demo, alias and reuse record committed at `b31532c`; typecheck, build and test PASS there. No separate review was run: demo-only, no numerical or financial change. Not integrated, not pushed.
 - 2026-11-07 Claude Code / claude-opus-5-5: task created from clean base `40b7243`; no uncommitted changes to inherit.
