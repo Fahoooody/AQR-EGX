@@ -15,6 +15,8 @@ import type { Tone } from "./Bento";
 export interface HomeProps {
   report?: TReportRef;
   reportsReady: boolean;
+  /** The reports read failed (its error is shown under the top bar); the home still works. */
+  reportsFailed?: boolean;
   mode: "demo" | "real";
   url: UrlState;
   go: (patch: Partial<UrlState>, push?: boolean) => void;
@@ -212,13 +214,13 @@ function TerminalPreview() {
 }
 
 // ------------------------------------------------------------------------------------------------ home
-export function Home({ report, reportsReady, mode, url, go }: HomeProps) {
+export function Home({ report, reportsReady, reportsFailed, mode, url, go }: HomeProps) {
   const w = { url, go };
   return (
     <div className="ob aq-page aq-home">
       <header className="ob-top">
         <div className="ob-title"><h1>Home</h1>
-          <span>{report ? `Report ${day(report.as_of_session)}` : reportsReady ? "No daily report yet" : "Loading reports…"} · {mode === "demo" ? "DEMO data, fictional companies" : "your recorded data"}</span></div>
+          <span>{report ? `Report ${day(report.as_of_session)}` : reportsFailed ? "Daily reports could not be read" : reportsReady ? "No daily report yet" : "Loading reports…"} · {mode === "demo" ? "DEMO data, fictional companies" : "your recorded data"}</span></div>
         <span className="ob-ccy" title="All values are in Egyptian pounds as stored. The app does not convert currencies.">Values in EGP</span>
       </header>
       <div className="ob-grid">

@@ -213,7 +213,7 @@ export function App() {
         ) : null}
         {!mode ? (session.error ? <ErrorBox error={session.error} /> : <Loading what="Starting EGX Quant Lab" />) : null}
         <Suspense fallback={<Loading />}>
-          {url.view === "home" && mode ? <Home report={report} reportsReady={reports.isSuccess} mode={mode} url={url} go={go} /> : null}
+          {url.view === "home" && mode ? <Home report={report} reportsReady={reports.isSuccess} reportsFailed={reports.isError} mode={mode} url={url} go={go} /> : null}
           {terminal && mode ? (
             <Terminal url={url} go={go} mode={mode} homeName={session.data?.data.home_name} reports={list} report={report}
               reportsReady={reports.isSuccess} theme={theme === "light" ? "light" : "dark"} />
