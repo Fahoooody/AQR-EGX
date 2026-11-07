@@ -1,6 +1,6 @@
 # T-048 — Bounded verification of the historical market-data acceptance pack
 
-Status: REVIEW_REQUIRED (r3 repairs of the four re-review blockers complete; definitive bundle 4 PASS with 8/8 focused regression. Second independent re-review requested. Not DONE, not accepted, not integrated or pushed.)
+Status: OWNER_ACCEPTED_SYNTHETIC_SCOPE (owner accepted r3 within its synthetic test scope on 2026-11-07 21:41 GMT+2; independent re-review verdict: all four blockers R-01…R-04 CLOSED, R-05…R-09 addressed with disclosed limits. Not DONE, not integrated, not pushed — local integration is a separate step.)
 Writer: WorkBuddy AI / claude-opus-6, since 2026-11-06 12:45 Cairo   (sole active writer; no handover)
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-048   Branch: task/T-048   Base: 2ecfcf10f8366e6c503df0762f87285ac9081a07
 Resources: declared — config `<r3>\resources\egxlab.toml`, home `<r3>\resources\home`, mode `demo` (a byte-identical copy of the r2 declaration; both outside the main checkout).
@@ -88,18 +88,19 @@ Out of scope:
       through `verify.ps1`; RED evidence preserved.
 - [x] Focused re-review request for Claude prepared (`<r2>\REREVIEW_REQUEST_CLAUDE.md`); status `REVIEW_REQUIRED`.
 
-### r3 criteria — for the independent reviewer to verify (deliberately left unchecked)
+### r3 criteria — verified by the independent re-review and accepted by the owner within synthetic scope
 
-- [ ] R-01: no threshold alone produces `FAIL`; rounded/adjusted data is not blocked; `A13` uses
+- [x] R-01: no threshold alone produces `FAIL`; rounded/adjusted data is not blocked; `A13` uses
       configured scale factors and reports `UNKNOWN` for short series.
-- [ ] R-02: no blank or impossible cell silently passes; `INVALID` vs `UNKNOWN` vs `NOT_APPLICABLE`
+- [x] R-02: no blank or impossible cell silently passes; `INVALID` vs `UNKNOWN` vs `NOT_APPLICABLE`
       are distinct and reason-bearing.
-- [ ] R-03: all references resolve through dated `security_id`; the `action_id` rule is implemented.
-- [ ] R-04: `NOT_APPLICABLE` is reachable; missing/invalid outcomes match `RULES` and the contract.
-- [ ] R-05…R-09 dispositions are honest, including the disclosed R-07 and stray-file limits.
-- [ ] Expectation corrections (two `FAIL → WARNING`) are disclosed and no genuine `FAIL` was lost.
-- [ ] Second independent re-review completed and owner acceptance — **deliberately open**; this
-      writer does not accept its own repairs or mark the task DONE.
+- [x] R-03: all references resolve through dated `security_id`; the `action_id` rule is implemented.
+- [x] R-04: `NOT_APPLICABLE` is reachable; missing/invalid outcomes match `RULES` and the contract.
+- [x] R-05…R-09 dispositions are honest, including the disclosed R-07 and stray-file limits.
+- [x] Expectation corrections (two `FAIL → WARNING`) are disclosed and no genuine `FAIL` was lost.
+- [x] Second independent re-review completed and owner acceptance — verified by
+      `REVIEW_T048_r3_20261107.md` (§7 addendum, model clarification); the writer did not self-accept,
+      the owner did. Scope: synthetic fixtures only; not an admission or investment validation.
 
 ## Owner decisions
 
@@ -118,6 +119,11 @@ Out of scope:
   repairs with focused regression checks, then return the candidate location, verification results and any
   remaining limits. Leave it ready for independent re-review." — owner request. Honoured: r3 created as a
   separate revision, seven focused stamps, no full suite/installs/integration/push, status `REVIEW_REQUIRED`.
+- 2026-11-07 "Accept T-048 r3 within its synthetic test scope. Record the independent re-review verdict (four
+  blockers CLOSED) and link the §7 addendum in the task record. Use the model clarification: HY4 ran the 51
+  probes, HY3 verified the retained results; the original report uses a generic 'Claude' label. Preserve the
+  report and the disclosed limits." — owner request (this acceptance). Status → OWNER_ACCEPTED_SYNTHETIC_SCOPE;
+  local integration is a separate step and was not performed.
 
 ## Bookkeeping-only paths
 
@@ -224,10 +230,15 @@ stale count (R-09).
 | --- | --- | --- | --- |
 | r1 candidate (hash-pinned, outside git) | Claude Code / claude-opus-5-5 | **CHANGES_REQUIRED**, F-01…F-12 | All 12 addressed in r2 with evidence; RED and GREEN reproductions preserved. |
 | r2 candidate (hash-pinned, outside git) | Claude Code / claude-opus-5-5 | **CHANGES_REQUIRED**, R-01…R-09 (R-01…R-04 blocking) | Review linked above (sha256 `860bd836…`), stamped check `20261106T221315863Z_7a1e8b_044d56e3`. All nine addressed in `<r3>\REVIEW_DISPOSITIONS.md`; four blockers repaired, R-07 partly fixed and disclosed. |
-| r3 candidate (hash-pinned, outside git) | Claude (second focused re-review requested) | **not yet reviewed** | `<r3>\REREVIEW_REQUEST.md` (ten questions). This writer does not accept its own repairs, resolve its own findings or mark the task DONE. |
+| r3 candidate (hash-pinned, outside git) | Independent read-only re-review (WorkBuddy AI; **HY4 ran the 51-case GREEN probe, HY3 verified the retained results**; the report uses a generic "Claude" label) | **four blockers CLOSED** (R-01…R-04); R-05…R-09 addressed with disclosed limits | `REVIEW_T048_r3_20261107.md` (verdict §1, model clarification & handoff §7 addendum). Synthetic-only scope; not an admission or investment validation. Owner accepted in synthetic scope 2026-11-07 21:41. |
 
 ## Log (newest first, times from the stamps)
 
+- 2026-11-07 21:41 Owner (recorded by WorkBuddy AI): r3 accepted within synthetic test scope. Independent
+  re-review verdict recorded — four blockers R-01…R-04 CLOSED, R-05…R-09 addressed with disclosed limits.
+  Model clarification noted (the report uses a generic "Claude" label): HY4 ran the 51-case GREEN probe,
+  HY3 verified the retained results. Addendum §7 linked in task record. Status → OWNER_ACCEPTED_SYNTHETIC_SCOPE;
+  local integration is separate and was not performed.
 - 2026-11-07 15:08 WorkBuddy AI: r3 complete. Definitive bundle 4 PASS (root identity `8cca44a1…`,
   8/8 focused regression, 964 scorer checks, 67 samples, G01 PASS). Seven r3 stamps: RED, GREEN,
   bundles 1–4 and a negative-control FAIL. R-01…R-04 repaired; R-05/R-06/R-08/R-09 fixed;
@@ -256,8 +267,10 @@ stale count (R-09).
 
 ## Next action
 
-Hand `<r3>\REREVIEW_REQUEST.md` to Claude (or another independent read-only reviewer) for a focused
-re-review of the **ten** questions listed there, with findings recorded in the reviewer's own folder
-and linked from the Review section above. The earlier r2 request `<r2>\REREVIEW_REQUEST_CLAUDE.md`
-contained **twelve** questions (the "eleven" slip is corrected) and has been answered by the linked
-re-review. The writer does not resolve its own findings, accept its own repairs or mark the task DONE.
+r3 re-review is complete and owner-accepted within synthetic scope (see Review section and
+`REVIEW_T048_r3_20261107.md`, §7 addendum for the HY4/HY3 model clarification). The four blockers
+R-01…R-04 are CLOSED; R-05…R-09 are addressed with the residual scope honestly disclosed (declaration
+dependence, whole-series constant scaling, R-07 semantic campaign not re-run, stray-file caveat,
+unrecoverable r2 bundle 1–3 chain bytes, synthetic-only data). **Local integration (and any real-data
+or admission work) is the separate next step and has not been performed.** The writer does not resolve
+its own findings or mark the task DONE.
