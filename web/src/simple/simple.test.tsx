@@ -68,7 +68,7 @@ describe("Simple View report boundaries", () => {
     data.book.equity = "not-a-number";
     const { container } = mount(<OverviewPage rid="chosen" report={report} go={vi.fn()} url={{ view: "overview", ui: "simple" }} theme="dark" mode="real" />);
     await screen.findByRole("heading", { name: "Overview" });
-    expect(container.querySelector(".simple-total")?.textContent).toBe("Not available");
+    expect(container.querySelector(".ob-total")?.textContent).toBe("Not available");
   });
   it("does not substitute a later same-day value when the chosen snapshot has no value", async () => {
     data.book.equity = null;
