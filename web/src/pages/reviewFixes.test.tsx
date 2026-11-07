@@ -142,7 +142,7 @@ describe("4. the strategy behind a suggestion and its evidence", () => {
     const box = await screen.findByRole("group", { name: "Strategy behind this suggestion" });
     expect(within(box).getByText(STRATEGY)).toBeTruthy();
     expect(await within(box).findByText("Demo approval only.")).toBeTruthy();
-    expect(within(box).getByText(/not an owner approval, and its gates were not passed/)).toBeTruthy();
+    expect(within(box).getByText(/not an owner approval, and no passed gates are recorded for it/)).toBeTruthy();
     expect(within(box).getByText("No recorded test result")).toBeTruthy();
     const link = within(box).getByRole("link", { name: /See the approval record/ });
     expect(link.getAttribute("href")).toBe("?view=research#rs-approvals");
@@ -179,6 +179,16 @@ describe("4. the strategy behind a suggestion and its evidence", () => {
     expect(ev.ownerApproval).toBeNull();
     expect(ev.demoApproval).not.toBeNull();
   });
+  it("Research lands on an anchor announced after its records are already shown (a second visit)", async () => {
+    window.history.replaceState(null, "", "/?view=research");
+    wrap(<ResearchPage mode="demo" url={{ view: "research" }} go={go} />);
+    await screen.findByRole("region", { name: "Strategy used by the daily report" });
+    expect(document.activeElement?.id).not.toBe("rs-approvals");
+    window.history.replaceState(null, "", "/?view=research#rs-approvals");
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    expect(document.activeElement?.id).toBe("rs-approvals");
+    window.history.replaceState(null, "", "/");
+  });
   it("Research counts owner approvals only and marks the demo record", async () => {
     wrap(<ResearchPage mode="demo" url={{ view: "research" }} go={go} />);
     const hero = await screen.findByRole("region", { name: "Strategy used by the daily report" });
@@ -200,7 +210,7 @@ describe("5. the home puts Stock details and Research right after the portfolio"
   it("calls a strategy used through a demo approval what it is", async () => {
     wrap(<Home report={REPORT} reportsReady mode="demo" url={{ view: "home" }} go={go} />);
     const w = await screen.findByRole("link", { name: "Research" });
-    expect(await within(w).findByText(`${STRATEGY} · demo approval, gates not passed`)).toBeTruthy();
+    expect(await within(w).findByText(`${STRATEGY} · demo approval, no gate evidence`)).toBeTruthy();
     expect(within(w).queryByText("Approved strategy")).toBeNull();
   });
 });

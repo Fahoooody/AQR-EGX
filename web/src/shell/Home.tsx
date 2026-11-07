@@ -148,7 +148,7 @@ function ResearchPreview() {
   const passed = d.packets.filter((p) => p.all_passed).length;
   const ev = d.current_strategy ? evidenceFor(d.current_strategy, d) : null;
   // T-054: a strategy in use through a demo approval is never called "approved"
-  const kind = !ev ? "" : ev.ownerApproval ? " · owner approval" : ev.demoApproval ? " · demo approval, gates not passed" : "";
+  const kind = !ev ? "" : ev.ownerApproval ? " · owner approval" : ev.demoApproval ? " · demo approval, no gate evidence" : "";
   return (
     <>
       <div className="ob-row ob-between ob-base"><span className="ob-big ob-big-s">{d.campaigns.length}</span><span className="ob-muted">research {d.campaigns.length === 1 ? "campaign" : "campaigns"} recorded</span></div>

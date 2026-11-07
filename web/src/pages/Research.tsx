@@ -659,16 +659,23 @@ export function ResearchPage({ mode, go, url, theme = "dark" }: ResearchPageProp
   }), [q.data]);
   // An evidence link from a recommendation (strategyEvidence.tsx) lands here with an anchor: once the records are shown,
   // scroll to the matching result or the approvals and move focus there, so keyboard and screen-reader users land too.
+  // It runs when the records first show and again whenever the anchor is announced (hashchange), so a second visit with
+  // the records already read lands too (review of a2f3f4d, finding 1).
   const loaded = !!q.data;
   useEffect(() => {
     if (!loaded) return;
-    const id = decodeURIComponent(window.location.hash.slice(1));
-    if (!id.startsWith("rs-")) return;
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.scrollIntoView?.({ block: "start" });
-    if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
-    el.focus({ preventScroll: true });
+    const land = () => {
+      const id = decodeURIComponent(window.location.hash.slice(1));
+      if (!id.startsWith("rs-")) return;
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.scrollIntoView?.({ block: "start" });
+      if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
+      el.focus({ preventScroll: true });
+    };
+    land();
+    window.addEventListener("hashchange", land);
+    return () => window.removeEventListener("hashchange", land);
   }, [loaded]);
   if (q.isLoading) return <Loading what="Loading research records" />;
   if (q.error || !q.data) return <ErrorBox error={q.error} />;
@@ -689,7 +696,7 @@ export function ResearchPage({ mode, go, url, theme = "dark" }: ResearchPageProp
     { key: "s", label: "Strategy", render: (r) => cell(r, "Strategy") },
     // T-054: a demo or fixture approval never reads as the owner's, nor as a result that passed the gates
     { key: "k", label: "Kind", render: (r) => (isDemoApproval(r)
-      ? <><Pill tone="warn">Demo record</Pill><div className="tiny">Not an owner approval; its gates were not passed.</div></>
+      ? <><Pill tone="warn">Demo record</Pill><div className="tiny">Not an owner approval; no passed gates are recorded for it.</div></>
       : <Pill tone="good">Owner approval</Pill>) },
     { key: "b", label: "Approved by", render: (r) => cell(r, "Approved by") },
     { key: "w", label: "When", render: (r) => ts(typeof r["At"] === "string" ? r["At"] : null) },
@@ -720,7 +727,7 @@ export function ResearchPage({ mode, go, url, theme = "dark" }: ResearchPageProp
             : <><strong>None approved (baseline forecasts only).</strong> The latest daily report shows only simple baseline forecasts and makes no buy or sell selection.</>}</p>
           {ev ? <p className="ob-muted">
             <strong>Evidence for it:</strong> {ev.packets.length ? `${ev.passed} of ${ev.packets.length} recorded results passed every gate. ` : "no recorded test result. "}
-            {ev.ownerApproval ? "Approved by the owner." : ev.demoApproval ? "Its approval is a demo record: not an owner approval, and its gates were not passed." : "No approval is recorded for it."}{" "}
+            {ev.ownerApproval ? "Approved by the owner." : ev.demoApproval ? "Its approval is a demo record: not an owner approval, and no passed gates are recorded for it." : "No approval is recorded for it."}{" "}
             {ev.packets[0] ? <a href={`#${packetAnchor(ev.packets[0].packet_id)}`}>See its result checks</a> : null}
             {ev.packets[0] && ev.approvals.length ? " · " : null}
             {ev.approvals.length ? <a href={`#${APPROVALS_ANCHOR}`}>See the approval record</a> : null}
@@ -730,7 +737,7 @@ export function ResearchPage({ mode, go, url, theme = "dark" }: ResearchPageProp
               <div key={k}><span className="ob-big ob-big-s">{v}</span><span className="ob-muted">{k}</span></div>
             ))}
           </div>
-          {demoApprovals ? <p className="ob-muted ob-fine">Not counted: {demoApprovals} demo {demoApprovals === 1 ? "approval" : "approvals"}, which {demoApprovals === 1 ? "is" : "are"} not owner {demoApprovals === 1 ? "approval" : "approvals"} and did not pass the gates.</p> : null}
+          {demoApprovals ? <p className="ob-muted ob-fine">Not counted: {demoApprovals} demo {demoApprovals === 1 ? "approval" : "approvals"}, which {demoApprovals === 1 ? "is" : "are"} not owner {demoApprovals === 1 ? "approval" : "approvals"} and {demoApprovals === 1 ? "has" : "have"} no passed gates recorded.</p> : null}
           <p className="ob-muted ob-fine"><strong>Tests on past data, not promises.</strong> Results describe what would have happened on stored history; nothing here places an order.</p>
         </BCard>
 

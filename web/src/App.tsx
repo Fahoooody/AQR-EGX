@@ -190,7 +190,7 @@ export function App() {
         {reportNote ? <Note tone="warn" icon="warn">{reportNote}</Note> : null}
         {report && !report.is_latest ? (
           <Note tone="warn" icon="warn">
-            <ShortLong short={`Older report (${day(report.as_of_session)}): suggestions may be out of date.`}
+            <ShortLong short={`Older report (${day(report.as_of_session)}): may be out of date.`}
               long={`You are viewing an older report (${day(report.as_of_session)}, issued ${stamp(report.issued_at)}). Its suggestions may be out of date; the newest report is first in the list.`} />
           </Note>
         ) : null}

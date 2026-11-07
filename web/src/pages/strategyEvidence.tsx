@@ -56,7 +56,12 @@ function openAt(e: React.MouseEvent, go: (patch: Partial<UrlState>, push?: boole
   if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
   e.preventDefault();
   go({ view: "research", stock: undefined }, true);
-  window.setTimeout(() => window.history.replaceState(window.history.state, "", `${window.location.search}#${anchor}`), 0);
+  // Then announce the anchor: the Research page listens for it, so it lands even when it mounts with its records already
+  // read (a second visit; review of a2f3f4d, finding 1), as well as when it reads them after mounting.
+  window.setTimeout(() => {
+    window.history.replaceState(window.history.state, "", `${window.location.search}#${anchor}`);
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  }, 0);
 }
 
 /** "Strategy behind this suggestion": shown on a security's Recommendation card. */
@@ -81,7 +86,7 @@ export function StrategyEvidence({ report, url, go }: { report: TReportRef; url:
       {ev.packets.length ? <p><strong>{share(ev.passed, ev.packets.length)}</strong> recorded {ev.packets.length === 1 ? "result" : "results"} for this strategy passed every gate.</p>
         : <p><strong>No recorded test result</strong> for this strategy: there are no result checks to show.</p>}
       {ev.ownerApproval ? <p>Approved by {text(ev.ownerApproval, "Approved by") || "the owner"} on {approvedOn(ev.ownerApproval)}.</p>
-        : ev.demoApproval ? <p><strong>Demo approval only.</strong> It is not an owner approval, and its gates were not passed.</p>
+        : ev.demoApproval ? <p><strong>Demo approval only.</strong> It is not an owner approval, and no passed gates are recorded for it.</p>
           : <p>No approval is recorded for this strategy.</p>}
       <div className="aq-ev-links">
         {first ? link(packetAnchor(first.packet_id), "See its result checks") : null}
