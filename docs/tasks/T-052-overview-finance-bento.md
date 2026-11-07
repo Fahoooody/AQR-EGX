@@ -1,7 +1,7 @@
 # T-052 — Overview rebuilt in the Finance Bento design, on real AQR data
 
-Status: INTEGRATING (owner approved a local merge on 2026-11-07; code at c8ab55e, checks PASS, independent re-review ACCEPT_WITH_MINOR; not pushed)
-Writer: Claude Code / claude-opus-5-5 (owner-named integrator)
+Status: DONE (integrated locally at 2039bf0 on the owner's instruction; post-integration acceptance PASS there; not pushed)
+Writer: none (closed 2026-11-07; was Claude Code / claude-opus-5-5, also the owner-named integrator)
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-052   Branch: task/T-052   Base: b69fa62d6435a9af0fd05851adad9d9d602f0a56
 Resources: test-home (checks). Screenshots: DEMO homes built by `egxlab --mode demo demo` under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-052\homes` (outside the repository), served on port 8801
 Frontend checks: needed: npm ci in this worktree's web\, checked before merging
@@ -53,6 +53,9 @@ This file. Every other change needs a new stamp.
 
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-07 13:48 | PASS, 37 files / 608 tests | merge `2039bf0`, detached T-052-check, clean | `npm --prefix web run test` | `20261107T134847257Z_c9d78a_2039bf01` |
+| 2026-11-07 13:48 | PASS | merge `2039bf0`, detached T-052-check, clean | `npm --prefix web run build` | `20261107T134828879Z_047e9b_2039bf01` |
+| 2026-11-07 13:48 | PASS | merge `2039bf0`, detached T-052-check, clean | `npm --prefix web run typecheck` | `20261107T134808641Z_1f3665_2039bf01` |
 | 2026-11-07 10:31 | PASS, 37 files / 608 tests | `c8ab55e`, clean | `npm --prefix web run test` | `20261107T103115578Z_10f5b8_c8ab55e1` |
 | 2026-11-07 10:30 | PASS | `c8ab55e`, clean | `npm --prefix web run build` | `20261107T103056655Z_ed24fe_c8ab55e1` |
 | 2026-11-07 10:30 | PASS | `c8ab55e`, clean | `npm --prefix web run typecheck` | `20261107T103034105Z_7f6654_c8ab55e1` |
@@ -76,10 +79,12 @@ This file. Every other change needs a new stamp.
 
 ## Log (newest first)
 
+- 2026-11-07 Claude Code / claude-opus-5-5 (owner-named integrator): merged at `2039bf0` (parents `b69fa62`, `e0d8d7c`), no conflict; the integration checkout was clean at `b69fa62`, T-052's own base, and `c8ab55e` is the last change outside this file, stamped PASS. Acceptance in detached T-052-check: typecheck, build and test (37 files, 608 tests) PASS. The T-051 standalone demo entry is present in the merged tree. Closed DONE. Not pushed; branches and worktrees kept.
+
 - 2026-11-07 Claude Code / claude-opus-5-5: bento Overview at `6ca3dd9`, review fixes at `c8ab55e`; typecheck, build and 608 tests PASS there; re-review ACCEPT_WITH_MINOR. One test selector changed in `simple.test.tsx` (`.simple-total` to `.ob-total`), same invariant. The T-051 demo entry is untouched. Not integrated, not pushed.
 
 - 2026-11-07 Claude Code / claude-opus-5-5: task created from clean base `b69fa62`; no uncommitted changes to inherit. "Overview" is the Simple View page; the Terminal is the default UI and stays unchanged.
 
 ## Next action
 
-Integrator: merge `task/T-052` into `claude/egx-quant-lab-build-xrej1s` locally and run acceptance in a detached check worktree.
+None for this task. Owner: any push, and whether worktrees T-052 and T-052-check are removed. Unchecked items stay as listed under Observations (real-mode data, System theme under OS light, screen reader, touch, other browsers, gradient contrast, full RTL).
