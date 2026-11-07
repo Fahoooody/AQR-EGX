@@ -47,6 +47,8 @@ Kept as pasted: the remaining component code, the credit badge, and the demo's G
 
 ## Owner decisions
 
+- 2026-11-07 "Yes, integrate it" — owner (chat), answering "Integrate the Finance Bento demo into the main branch?". Names Claude Code / claude-opus-5-5 as integrator for a local merge into `claude/egx-quant-lab-build-xrej1s`. Push is not included.
+
 - 2026-11-07 "Confirm it's MIT" — owner (chat), answering "Is the Finance Bento source licensed for this repo?". This confirms the licence only; it does not authorise integration or push.
 
 - 2026-11-07 "This chat is for the AQR Lab React UI. My next message is the full master prompt for the component I want you to integrate. Use it as written, and use any images I attach as the visual reference. The repo is at `C:\Users\mofah\Desktop\AQR-EGX`. Once you receive the prompt, follow the repo's task and worktree rules." — owner (chat). The next message carried the component and demo source. No images were attached.
