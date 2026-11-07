@@ -15,7 +15,7 @@ vi.mock("../../api", async (orig) => {
   const real = await orig<typeof import("../../api")>();
   return { ...real, api: { ...real.api, ...mocks } };
 });
-import { OverviewPage, floorPct } from "../Overview";
+import { OverviewPage, floorPct, pctLabel } from "../Overview";
 import { compact, monotonePath } from "./charts";
 
 const card = (i: number, action: string, label: string, extra: Partial<TCardBrief> = {}): TCardBrief => ({
@@ -74,6 +74,19 @@ describe("bento Overview figures", () => {
     expect(within(alloc).getByText("500.00 EGP")).toBeTruthy();
     expect(within(alloc).getByText("2 positions")).toBeTruthy();
   });
+  it("states no change when the chosen report stores no total, even with older history", async () => {
+    data.book.equity = null;
+    mount();
+    const hero = await screen.findByRole("region", { name: "Portfolio value" });
+    expect(within(hero).getByText("No total value is stored in this report.")).toBeTruthy();
+    expect(within(hero).queryByText(/Includes deposits and withdrawals/)).toBeNull();
+  });
+  it("names missing settled cash, not holdings, as the reason the split is unavailable", async () => {
+    data.book.cash_settled = null;
+    mount();
+    const alloc = await screen.findByRole("region", { name: "Allocation" });
+    expect(within(alloc).getByText("Settled cash is not stored in this report.")).toBeTruthy();
+  });
   it("says why the allocation is missing when holdings could not be valued", async () => {
     data.book.holdings_value = null;
     mount();
@@ -113,11 +126,13 @@ describe("bento Overview actions", () => {
 });
 
 describe("bento helpers", () => {
-  it("never rounds an incomplete share up to 100% or a non-zero share down to 0%", () => {
+  it("rounds shares down, never up to 100%, and prints a small non-zero share as <1%", () => {
     expect(floorPct(199, 200)).toBe(99);
-    expect(floorPct(1, 1000)).toBe(1);
-    expect(floorPct(0, 10)).toBe(0);
+    expect(floorPct(1, 1000)).toBe(0);
     expect(floorPct(5, 0)).toBe(0);
+    expect(pctLabel(5000, 1124321.83)).toBe("<1%");
+    expect(pctLabel(0, 10)).toBe("0%");
+    expect(pctLabel(695690, 1124321.83)).toBe("61%");
   });
   it("draws curves that stay within the stored values", () => {
     const P: [number, number][] = [[0, 10], [10, 0], [20, 0], [30, 20]];

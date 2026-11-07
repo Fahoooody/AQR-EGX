@@ -16,11 +16,16 @@ const ACTION_ORDER = ["BUY", "HOLD", "WATCH", "REDUCE", "SELL", "AVOID", "ABSTAI
 const rank = (k: string) => { const i = ACTION_ORDER.indexOf(k); return i < 0 ? ACTION_ORDER.length : i; };
 const PAGE = 3;
 
-/** Whole-percent share that never rounds an incomplete part up to 100% (or a non-zero part down to 0%). */
+/** Whole-percent share, rounded down, so an incomplete part never reads as 100%. */
 export function floorPct(part: number, whole: number): number {
   if (whole <= 0) return 0;
-  const p = Math.floor((part / whole) * 100);
-  return part > 0 && p === 0 ? 1 : p;
+  return Math.floor((part / whole) * 100);
+}
+
+/** The printed share: rounded down, and "<1%" for a non-zero part below one percent, never "0%" or "1%". */
+export function pctLabel(part: number, whole: number): string {
+  const p = floorPct(part, whole);
+  return part > 0 && p === 0 ? "<1%" : `${p}%`;
 }
 
 function AssetRow({ card, rid, onOpen, first }: { card: TCardBrief; rid: string; onOpen: () => void; first: boolean }) {
@@ -29,7 +34,7 @@ function AssetRow({ card, rid, onOpen, first }: { card: TCardBrief; rid: string;
   const status = card.price_status === "CURRENT" ? "Current" : card.price_status === "STALE" ? "Old price" : "No price";
   return <div className={`ob-row ob-asset${first ? "" : " ob-rule"}`}>
     <div className="ob-asset-name"><strong>{card.ticker}</strong><span className="ob-muted" dir="auto" title={card.display_name}>{card.display_name}</span></div>
-    {prices.isLoading ? <span className="ob-muted ob-spark-empty" role="status">Loading…</span> : prices.error ? <span className="ob-muted ob-spark-empty">Closes unavailable</span> : <Sparkline values={closes} w={72} />}
+    {prices.isLoading ? <span className="ob-muted ob-spark-empty" role="status">Loading…</span> : prices.error ? <span className="ob-muted ob-spark-empty">Closes unavailable</span> : <Sparkline values={closes} w={60} />}
     <div className="ob-asset-price"><span className="ob-mono">{money(card.price, card.currency)}</span><span className="ob-mono ob-muted">{status} · {day(card.price_session)}</span></div>
     <button type="button" className="ob-icon-btn" aria-label={`View ${card.ticker} details`} onClick={onOpen}><Icon name="arrow" size={14} /></button>
   </div>;
@@ -72,7 +77,8 @@ export function OverviewPage({ rid, report, go }: PageProps) {
   if (selectedEquity !== null) history.push({ session: report.as_of_session, equity: selectedEquity, report_id: rid });
   const points = (historyRange === "30" ? history.slice(-30) : history).map((p) => ({ date: p.session, value: p.equity }));
   const first = points[0], last = points[points.length - 1];
-  const change = first && last && points.length > 1 ? last.value - first.value : null;
+  // No change is stated when the chosen report stores no total: the series would end at an earlier report.
+  const change = selectedEquity !== null && first && last && points.length > 1 ? last.value - first.value : null;
   const changePct = change !== null && first && first.value > 0 ? change / first.value : null;
 
   // Allocation: the stored book components of the stored total (equity = settled cash + pending + receivables + holdings).
@@ -81,7 +87,9 @@ export function OverviewPage({ rid, report, go }: PageProps) {
   const other = (pn ?? 0) + (rc ?? 0);
   const segs = canSplit ? [{ share: hv / selectedEquity, tone: "a" as const }, { share: cs / selectedEquity, tone: "b" as const }, { share: Math.max(0, other) / selectedEquity, tone: "c" as const }] : [];
   const holdingsPct = canSplit ? floorPct(hv, selectedEquity) : null;
-  const partPct = (v: number | null) => (canSplit && v !== null && v >= 0 ? `${floorPct(v, selectedEquity)}%` : "");
+  const partPct = (v: number | null) => (canSplit && v !== null && v >= 0 ? pctLabel(v, selectedEquity) : "");
+  const splitReason = selectedEquity === null || selectedEquity <= 0 ? "No positive total value is stored in this report."
+    : hv === null ? "Holdings could not be valued: a held security has no stored price." : "Settled cash is not stored in this report.";
 
   const allAssets = securities.data?.data.securities ?? [];
   const lastAssetPage = Math.max(0, Math.ceil(allAssets.length / PAGE) - 1);
@@ -109,7 +117,7 @@ export function OverviewPage({ rid, report, go }: PageProps) {
             <button type="button" aria-pressed={historyRange === "30"} onClick={() => setHistoryRange("30")}>30 reports</button>
             <button type="button" aria-pressed={historyRange === "all"} onClick={() => setHistoryRange("all")}>All</button>
           </div>
-          <div className="ob-seg ob-seg-static" title="All values are in Egyptian pounds as stored. The app does not convert currencies."><span>EGP</span></div>
+          <span className="ob-ccy" title="All values are in Egyptian pounds as stored. The app does not convert currencies.">Values in EGP</span>
         </div>
       </header>
       {d.all_blocked ? <Note tone="warn" icon="block"><strong>No recommendations in this report.</strong> Required information is missing. <button type="button" className="btn small" onClick={() => go({ view: "system" }, true)}>Review data & system</button></Note> : null}
@@ -138,12 +146,13 @@ export function OverviewPage({ rid, report, go }: PageProps) {
           <div className="ob-in">
             <div className="ob-row ob-between"><h2 id="ob-alloc-t" className="ob-ttl">Allocation</h2><span className="ob-chip ob-chip-soft">{qty(b.positions)} {b.positions === 1 ? "position" : "positions"}</span></div>
             {canSplit ? <TickGauge segments={segs}><strong>{holdingsPct}<sup>%</sup></strong><span>in holdings</span></TickGauge>
-              : <div className="ob-na"><b>Not available</b><span>{selectedEquity === null || selectedEquity <= 0 ? "No positive total value is stored in this report." : "Holdings could not be valued: a held security has no stored price."}</span></div>}
+              : <div className="ob-na"><b>Not available</b><span>{splitReason}</span></div>}
             <div className="ob-list">
               {([["Holdings value", hv, "a"], ["Settled cash", cs, "b"], ["Pending, net", pn, "c"], ["Receivables", rc, "c"]] as const).map(([k, v, t], i) => (
                 <div key={k} className={`ob-row ob-li${i ? " ob-rule" : ""}`}><i className={`ob-sw ob-sw-${t}`} /><span className="ob-li-k">{k}</span><span className="ob-mono ob-muted ob-li-p">{partPct(v)}</span><span className="ob-mono ob-li-v">{money(v)}</span></div>
               ))}
             </div>
+            {canSplit ? <p className="ob-muted ob-fine">Shares of the stored total, whole percent rounded down.</p> : null}
             <button type="button" className="ob-wide-btn" onClick={() => go({ view: "portfolio" }, true)}><Icon name="wallet" size={16} /><span>View my portfolio</span><Icon name="arrow" size={14} /></button>
           </div><div className="ob-rim" />
         </section>
@@ -195,7 +204,7 @@ export function OverviewPage({ rid, report, go }: PageProps) {
         </section>
 
         {/* supporting cards */}
-        <section className="ob-card ob-h3 ob-pink ob-opps" aria-labelledby="ob-opps-t">
+        <section className="ob-card ob-h3 ob-pink ob-opps" id="ov-opps" aria-labelledby="ob-opps-t">
           <div className="ob-g" /><div className="ob-core" />
           <div className="ob-in ob-flow">
             <div className="ob-row ob-between"><div><h2 id="ob-opps-t" className="ob-ttl">Opportunities</h2><p className="ob-muted ob-sub">{d.opportunities.length} buy, sell or reduce {d.opportunities.length === 1 ? "suggestion" : "suggestions"} · horizon {d.primary_horizon} sessions</p></div></div>
@@ -206,11 +215,11 @@ export function OverviewPage({ rid, report, go }: PageProps) {
           </div><div className="ob-rim" />
         </section>
 
-        <section className="ob-card ob-h3 ob-copper ob-assets" aria-labelledby="ob-assets-t">
+        <section className="ob-card ob-h3 ob-copper ob-assets" id="ov-assets" aria-labelledby="ob-assets-t">
           <div className="ob-g" /><div className="ob-core" />
           <div className="ob-in ob-flow">
             <div className="ob-row ob-between"><h2 id="ob-assets-t" className="ob-ttl">Followed assets</h2><span className="ob-muted">Last 30 stored closes</span></div>
-            <div className="ob-row ob-between ob-base"><span className="ob-big">{allAssets.length}</span><span className="ob-muted">{share(c.fresh, c.in_report)} with a current price</span></div>
+            <div className="ob-row ob-between ob-base"><span className="ob-big">{allAssets.length}</span><span className="ob-muted">securities in this report · {c.universe} in the followed universe</span></div>
             {c.in_report ? <div className="ob-split" aria-hidden="true">
               <div className="ob-split-bar">{[c.fresh, c.stale, c.no_price].map((v, i) => v ? <span key={i} style={{ flexGrow: v }} className={`ob-split-${i}`} /> : null)}</div>
               <div className="ob-split-l ob-mono"><span>Current {c.fresh}</span><span>Old {c.stale}</span><span>Missing {c.no_price}</span></div>

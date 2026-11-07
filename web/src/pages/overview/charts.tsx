@@ -27,7 +27,7 @@ const GLYPH: Record<string, string[]> = {
   "4": ["00010", "00110", "01010", "10010", "11111", "00010", "00010"], "5": ["11111", "10000", "11110", "00001", "00001", "10001", "01110"],
   "6": ["00110", "01000", "10000", "11110", "10001", "10001", "01110"], "7": ["11111", "00001", "00010", "00100", "01000", "01000", "01000"],
   "8": ["01110", "10001", "10001", "01110", "10001", "10001", "01110"], "9": ["01110", "10001", "10001", "01111", "00001", "00010", "01100"],
-  ",": ["0", "0", "0", "0", "0", "1", "1"], ".": ["0", "0", "0", "0", "0", "0", "1"], [MINUS]: ["000", "000", "000", "111", "000", "000", "000"],
+  ",": ["00", "00", "00", "00", "01", "01", "10"], ".": ["0", "0", "0", "0", "0", "0", "1"], [MINUS]: ["000", "000", "000", "111", "000", "000", "000"],
   " ": ["00", "00", "00", "00", "00", "00", "00"],
 };
 
@@ -91,7 +91,8 @@ export function StreamChart({ points, label, currency = "EGP" }: { points: Value
   const floor = mn - (mx - mn) * 0.9;
   const thick = (v: number) => (mx === floor ? half * 0.45 : half * (0.16 + 0.5 * (v - floor) / (mx - floor)));
   const times = points.map((p) => Date.parse(p.date)), t0 = times[0]!, t1 = times[times.length - 1]!;
-  const X = (i: number) => (t1 === t0 ? W / 2 : -20 + ((times[i]! - t0) / (t1 - t0)) * (W + 40));
+  // Every point, the last included, sits inside the drawing at its true date position.
+  const X = (i: number) => (t1 === t0 ? W / 2 : 24 + ((times[i]! - t0) / (t1 - t0)) * (W - 48));
   const upper: [number, number][] = points.map((p, i) => [X(i), mid - thick(p.value)]);
   const lower: [number, number][] = points.map((p, i) => [X(i), mid + thick(p.value)]);
   const band = points.length > 1 ? `${monotonePath(upper)} ${monotonePath([...lower].reverse(), false)} Z` : "";
@@ -101,7 +102,6 @@ export function StreamChart({ points, label, currency = "EGP" }: { points: Value
   const active = hover !== null && hover < n ? hover : selectedIndex >= 0 ? selectedIndex : n - 1;
   const point = points[active]!;
   const choose = (i: number) => { setHover(null); setSelected(points[i]!.date); };
-  const clampX = (x: number) => Math.min(W - 44, Math.max(44, x));
   return <figure className="ob-stream">
     <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img"
       aria-label={`${label}: ${n} recorded values, ${day(points[0]!.date)} to ${day(points[n - 1]!.date)}. First ${money(points[0]!.value, currency)}, last ${money(points[n - 1]!.value, currency)}.`}
@@ -119,16 +119,16 @@ export function StreamChart({ points, label, currency = "EGP" }: { points: Value
         <linearGradient id={`${id}-b`} gradientUnits="userSpaceOnUse" x1="0" x2="0" y1={mid - half} y2={mid + half}><stop offset=".2" stopColor="#FFB37A" /><stop offset=".33" stopColor="#FFB37A" /><stop offset=".335" stopColor="#A9B2FF" /><stop offset=".43" stopColor="#A9B2FF" /><stop offset=".435" stopColor="#ffffff" /><stop offset=".565" stopColor="#ffffff" /><stop offset=".57" stopColor="#A9B2FF" /><stop offset=".665" stopColor="#A9B2FF" /><stop offset=".67" stopColor="#FFB37A" /><stop offset=".8" stopColor="#FFB37A" /></linearGradient>
       </defs>
       {band ? <path d={band} fill={`url(#${id}-b)`} mask={`url(#${id}-m)`} /> : <circle cx={W / 2} cy={mid} r={10} fill="#fff" />}
-      {marks.map((i) => {
-        const x = clampX(X(i));
-        return <g key={i} className="ob-mark">
-          <line x1={x} x2={x} y1={top - 4} y2={H - bot + 4} />
-          <rect x={x - 40} y={top - 15} width={80} height={24} rx={12} /><text x={x} y={top + 1.5} textAnchor="middle" className="ob-mark-v">{compact(points[i]!.value)}</text>
-          <rect x={x - 34} y={H - bot - 9} width={68} height={24} rx={12} /><text x={x} y={H - bot + 7.5} textAnchor="middle" className="ob-mark-d">{shortDay(points[i]!.date)}</text>
-        </g>;
-      })}
+      {marks.map((i) => <line key={i} className="ob-mark-line" x1={X(i)} x2={X(i)} y1={top - 4} y2={H - bot + 4} />)}
       {n > 1 ? <line x1={X(active)} x2={X(active)} y1={top} y2={H - bot} className="ob-cursor" /> : null}
     </svg>
+    {/* marker labels are HTML over the drawing, so the stretched drawing never distorts their text */}
+    <div className="ob-marks" aria-hidden="true">{marks.map((i) => {
+      // centred on its point, except near an edge, where the label is anchored to that edge so it never overhangs
+      const f = X(i) / W;
+      const style = f > 0.88 ? { right: 8, alignItems: "flex-end", transform: "none" } : f < 0.12 ? { left: 8, alignItems: "flex-start", transform: "none" } : { left: `${f * 100}%` };
+      return <span key={i} style={style}><b className="ob-mark-v">{compact(points[i]!.value)}</b><b className="ob-mark-d">{shortDay(points[i]!.date)}</b></span>;
+    })}</div>
     <figcaption className="ob-stream-foot">
       <span className="ob-stream-caption">{day(point.date)} <strong>{money(point.value, currency)}</strong></span>
       {n > 1 ? <span className="ob-scrub">
