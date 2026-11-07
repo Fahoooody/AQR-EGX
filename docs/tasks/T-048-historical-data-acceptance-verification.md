@@ -1,6 +1,6 @@
 # T-048 — Bounded verification of the historical market-data acceptance pack
 
-Status: OWNER_ACCEPTED_SYNTHETIC_SCOPE (owner accepted r3 within its synthetic test scope on 2026-11-07 21:41 GMT+2; independent re-review verdict: all four blockers R-01…R-04 CLOSED, R-05…R-09 addressed with disclosed limits. Not DONE, not integrated, not pushed — local integration is a separate step.)
+Status: CLOSED_SYNTHETIC_SCOPE (owner accepted and integrated r3 within synthetic scope on 2026-11-07 21:45 GMT+2; merged task/T-048@8b01aee as fd39105 into claude/egx-quant-lab-build-xrej1s. Only docs/tasks/T-048-historical-data-acceptance-verification.md added — no code, fixture or evidence in git. External checker packet, review evidence, branches and worktrees preserved. Synthetic-only; not a product-code integration or admission.)
 Writer: WorkBuddy AI / claude-opus-6, since 2026-11-06 12:45 Cairo   (sole active writer; no handover)
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-048   Branch: task/T-048   Base: 2ecfcf10f8366e6c503df0762f87285ac9081a07
 Resources: declared — config `<r3>\resources\egxlab.toml`, home `<r3>\resources\home`, mode `demo` (a byte-identical copy of the r2 declaration; both outside the main checkout).
@@ -234,6 +234,11 @@ stale count (R-09).
 
 ## Log (newest first, times from the stamps)
 
+- 2026-11-07 21:45 Integrator (WorkBuddy AI, named by owner): T-048 integrated and closed within synthetic
+  scope. Merged task/T-048@8b01aee (bookkeeping-only r3 closure record) into
+  claude/egx-quant-lab-build-xrej1s as fd39105 via `git merge --no-ff`; only
+  docs/tasks/T-048-historical-data-acceptance-verification.md added. Branch history preserved; no push;
+  external checker packet, review evidence, all branches and worktrees intact. Status → CLOSED_SYNTHETIC_SCOPE.
 - 2026-11-07 21:41 Owner (recorded by WorkBuddy AI): r3 accepted within synthetic test scope. Independent
   re-review verdict recorded — four blockers R-01…R-04 CLOSED, R-05…R-09 addressed with disclosed limits.
   Model clarification noted (the report uses a generic "Claude" label): HY4 ran the 51-case GREEN probe,
@@ -267,10 +272,8 @@ stale count (R-09).
 
 ## Next action
 
-r3 re-review is complete and owner-accepted within synthetic scope (see Review section and
-`REVIEW_T048_r3_20261107.md`, §7 addendum for the HY4/HY3 model clarification). The four blockers
-R-01…R-04 are CLOSED; R-05…R-09 are addressed with the residual scope honestly disclosed (declaration
-dependence, whole-series constant scaling, R-07 semantic campaign not re-run, stray-file caveat,
-unrecoverable r2 bundle 1–3 chain bytes, synthetic-only data). **Local integration (and any real-data
-or admission work) is the separate next step and has not been performed.** The writer does not resolve
-its own findings or mark the task DONE.
+T-048 is **closed within synthetic scope** (merged as fd39105 into claude/egx-quant-lab-build-xrej1s;
+see Review section and `REVIEW_T048_r3_20261107.md`, §7 addendum for the HY4/HY3 model clarification).
+The four blockers R-01…R-04 are CLOSED; R-05…R-09 are addressed with residual scope disclosed. Any
+integration of the external checker into product code, real-data work, or admission remains out of scope
+and is a separate owner decision. The writer does not resolve its own findings or mark product Done.
