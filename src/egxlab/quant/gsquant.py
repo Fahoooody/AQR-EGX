@@ -9,7 +9,9 @@ declared and visibly unavailable; the rest of the lab is unaffected. Only the of
 * ``volatility(r, w, returns_type=None, annualization_factor=252)``: realized volatility, sample std (N-1), annualized
   and in PERCENT (GS convention). The factor is passed explicitly because EGX holiday gaps make GS's spacing
   auto-detection raise.
-* ``max_drawdown(close)``: rolling peak-to-trough drawdown as a NEGATIVE ratio (GS convention), full series.
+* ``max_drawdown(close)``: rolling peak-to-trough drawdown as a NEGATIVE ratio (GS convention), full series, on the
+  RAW close path: withheld sessions stay in the price path, so a split or spike can dominate it (disclosed in the
+  saved limitations and the provider artifact).
 * ``mean`` / ``std`` / ``zscores`` of the masked returns over the rolling window.
 
 GS rolling windows compute from the observations present in the window (their min_periods=0) and drop the ramp-up;
@@ -53,6 +55,10 @@ SPEC = EngineSpec(
         "GS conventions preserved: realized volatility is annualized percent (sample std x sqrt(252) x 100); max "
         "drawdown is a negative ratio; rolling windows compute from the observations present in the window (GS "
         "min_periods=0) after the ramp-up is dropped. Masked or missing returns are excluded, never filled.",
+        "max_drawdown is computed by GS on the RAW close path, including sessions whose returns are withheld "
+        "(corporate actions, extreme moves): a split or spike in the raw closes can dominate the reported drawdown. "
+        "Returns, volatility and rolling statistics use only unmasked returns; a missing-close session carries the "
+        "window's worst drawdown (GS rolling min skips NaN), not an observation of that session.",
         "Wiring, conventions and provenance are verified; Goldman's formulas are not re-derived or benchmarked.",
         "No transaction costs, fees or borrow are applied: AQR's cost assumptions and MarketRuleVersion contracts "
         "are unchanged (Engine Settings work is separate).",
@@ -121,6 +127,10 @@ def run(panel: ResearchPanel, p: dict[str, Any], seed: int | None, cost: Any) ->
                               "rolling_zscore": "gs_quant.timeseries.zscores"},
                 "conventions": {"volatility": "sample std (N-1) x sqrt(annualization_factor) x 100, percent",
                                 "max_drawdown": "rolling peak-to-trough, negative ratio",
+                                "max_drawdown_input": "RAW closes, unmasked: withheld sessions (splits, extreme "
+                                                      "moves) stay in the price path and can dominate the drawdown",
+                                "missing_close_sessions": "the rolling drawdown carries the window's worst value "
+                                                          "across a missing-close session (GS min skips NaN)",
                                 "rolling_windows": "GS Window(w, w): ramp-up dropped; min_periods=0 within the window",
                                 "withheld_returns": "masked to NaN after GS returns(); never filled"}}
     limitations = []

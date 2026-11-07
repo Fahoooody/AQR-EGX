@@ -125,8 +125,8 @@ def test_gs_conventions_percent_vol_negative_drawdown_and_session_dates():
 
 
 @needs_gs
-def test_withheld_extreme_move_never_leaks_into_the_statistics():
-    # the spike's ending returns are withheld; the usable statistics must not see a 90x move
+def test_withheld_extreme_move_return_statistics_exclude_it_and_drawdown_discloses_the_raw_path():
+    # the spike's ending returns are withheld; the usable return statistics must not see a 90x move
     p = _panel({"A": [10, 11, 1000, 12, 13, 14, 15, 16]},
                {"A": [False, False, True, True, False, False, False, False]})
     res = _run_direct(p, window=3)
@@ -135,10 +135,16 @@ def test_withheld_extreme_move_never_leaks_into_the_statistics():
     assert r.dropna().abs().max() < 0.5
     assert res.artifacts["realized_vol_ann_pct"]["A"].dropna().max() < 100   # a leaked spike would be thousands of %
     assert res.artifacts["rolling_mean"]["A"].dropna().abs().max() < 0.5
+    # GS max_drawdown runs on the RAW close path by design: the 1000 -> 12 collapse IS the worst drawdown, and the
+    # saved result must say so rather than let a consumer read it as an unmasked-return statistic
+    assert res.artifacts["per_security"].loc["A", "max_drawdown"] == pytest.approx(12 / 1000 - 1)
+    spec = W.ENGINES["gsquant"][0]
+    assert any("RAW close path" in lim and "withheld" in lim for lim in spec.limitations)
+    assert "RAW closes, unmasked" in res.artifacts["provider"]["conventions"]["max_drawdown_input"]
 
 
 @needs_gs
-def test_missing_close_stays_missing_in_every_artifact():
+def test_missing_close_never_becomes_a_return_and_gs_window_conventions_hold():
     p = _panel({"A": [10, 11, np.nan, 12, 13, 14, 15, 16]})
     res = _run_direct(p, window=3)
     # the return contract is the admission-critical part: a gap never becomes a one-session return
@@ -188,6 +194,8 @@ def test_saved_provenance_provider_version_and_reproducibility(tmp_path):
     assert prov["package"] == "gs-quant" and prov["package_version"] == gs_quant.__version__
     assert prov["pinned_release"] == "2.2.5" and prov["version_matches_pin"] is True
     assert prov["gs_session_required"] is False
+    assert any("RAW close path" in lim for lim in rec.limitations)     # the drawdown disclosure is persisted
+    assert "min skips NaN" in prov["conventions"]["missing_close_sessions"]
     again, reused = W.run_experiment(q, "gsquant", panel_spec=PANEL_SPEC, params={"window": 21}, seed=None)
     assert not reused and again.experiment_id == rec.experiment_id
     other, _ = W.run_experiment(q, "gsquant", panel_spec=PANEL_SPEC, params={"window": 10}, seed=None)
