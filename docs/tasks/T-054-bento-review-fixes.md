@@ -1,7 +1,7 @@
 # T-054 — Design-review fixes for the Finance Bento app: dated change, honest hero chart, Stock chart first, strategy evidence link, phone navigation
 
-Status: INTEGRATING (owner approved a local merge on 2026-11-07; code at ecef00b, checks PASS, independent re-review ACCEPT; not pushed)
-Writer: Claude Code / claude-opus-5-5 (owner-named integrator)
+Status: DONE (integrated locally at c005e14 on the owner's instruction; post-integration acceptance PASS there; not pushed)
+Writer: none (closed 2026-11-07; was Claude Code / claude-opus-5-5, also the owner-named integrator)
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-054   Branch: task/T-054   Base: 52ce9d6 (integration head; contains the T-053 merge 564973c; later commits touch only the T-048 task record)
 Resources: test-home (checks). Browser observation: copies of the T-053 DEMO homes in the session scratchpad, served on port 8801
 Frontend checks: needed: npm ci in this worktree's web\, checked before merging
@@ -57,6 +57,9 @@ This file. Every other change needs a new stamp.
 
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-07 20:39 | PASS, 38 files / 628 tests | merge `c005e14`, detached T-054-check, clean | `npm --prefix web run test` | `20261107T203913248Z_764a73_c005e149` |
+| 2026-11-07 20:38 | PASS | merge `c005e14`, detached T-054-check, clean | `npm --prefix web run build` | `20261107T203853178Z_e3e9a9_c005e149` |
+| 2026-11-07 20:38 | PASS | merge `c005e14`, detached T-054-check, clean | `npm --prefix web run typecheck` | `20261107T203834007Z_30687b_c005e149` |
 | 2026-11-07 20:34 | PASS, 38 files / 628 tests | `ecef00b`, clean | `npm --prefix web run test` | `20261107T203437959Z_c6aa52_ecef00b4` |
 | 2026-11-07 20:34 | PASS | `ecef00b`, clean | `npm --prefix web run build` | `20261107T203416998Z_26e23a_ecef00b4` |
 | 2026-11-07 20:33 | PASS | `ecef00b`, clean | `npm --prefix web run typecheck` | `20261107T203357444Z_1d2ee2_ecef00b4` |
@@ -83,10 +86,12 @@ This file. Every other change needs a new stamp.
 
 ## Log (newest first)
 
+- 2026-11-07 Claude Code / claude-opus-5-5 (owner-named integrator): merged at `c005e14` (parents `52ce9d6`, `6be647b`), no conflict; the integration checkout was clean at `52ce9d6`, T-054's own base, and `ecef00b` is the last change outside this file, stamped PASS. Acceptance in detached T-054-check: typecheck, build and test (38 files, 628 tests) PASS. The T-051 standalone demo entry is present in the merged tree. Closed DONE. Not pushed; branches and worktrees kept.
+
 - 2026-11-07 Claude Code / claude-opus-5-5: fixes at `0dbabcc`, scroll margin `a2f3f4d`, review fixes `ecef00b`. Typecheck, build and 628 tests PASS on `ecef00b`; re-review ACCEPT. Shared change helper `pages/overview/valueHistory.ts`; strategy evidence `pages/strategyEvidence.tsx`; Portfolio's value series now ends at the selected report (before, it included later reports). No backend, API or data change. Not integrated, not pushed.
 
 - 2026-11-07 Claude Code / claude-opus-5-5: task created from clean base `52ce9d6`; no uncommitted changes to inherit.
 
 ## Next action
 
-Integrator: merge `task/T-054` into `claude/egx-quant-lab-build-xrej1s` locally and run acceptance in a detached check worktree.
+None for this task. Owner: any push, and whether worktrees T-054 and T-054-check are removed. Unchecked items stay as listed under Observations (real-mode data, screen reader, touch, other browsers, Auto theme under OS light, full RTL, a strategy with recorded results in the running app).
