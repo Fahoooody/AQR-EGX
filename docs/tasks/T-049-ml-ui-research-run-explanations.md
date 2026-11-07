@@ -1,6 +1,6 @@
 # T-049 — ML workbench UI: explain research runs, holdout looks, overlapping exposure and model capabilities
 
-Status: REVIEW (independent review ACCEPT_WITHIN_STATED_SCOPE of 4d8bdc9 recorded 2026-11-07; accepted and ready for owner integration; not DONE and not integrated)
+Status: DONE (independent review ACCEPT_WITHIN_STATED_SCOPE of 4d8bdc9 recorded 2026-11-07; integrated locally 2026-11-07 at merge `9f1f4e79c4427585bac603d88fcf1177fc7b5f7e` on `claude/egx-quant-lab-build-xrej1s`; detached T-049-check acceptance PASS; not pushed)
 Writer: Qoder Desktop / model not exposed by host, since 2026-11-07   (owner-named integrator per owner assignment 2026-11-07; earlier record-only bookkeeping handover complete; implementation writer WorkBuddy AI / claude-opus-6 handed over at REVIEW_REQUIRED; integration authorised, no code edits)
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-049   Branch: task/T-049   Base: 2ecfcf10f8366e6c503df0762f87285ac9081a07 (clean integration head, T-046 merged)
 Resources: test-home
@@ -76,6 +76,9 @@ this task worktree; `npm --prefix web ls --parseable` printed `...\T-049\web\nod
 
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-06 22:54 | PASS — post-integration acceptance, detached `T-049-check` | `9f1f4e7`, clean (0 changed paths) | `npm --prefix web run build` | `20261106T225441216Z_ea386a_9f1f4e79` |
+| 2026-11-06 22:54 | PASS — post-integration acceptance, detached `T-049-check` | `9f1f4e7`, clean (0 changed paths) | `npm --prefix web run typecheck` | `20261106T225419467Z_e995be_9f1f4e79` |
+| 2026-11-06 22:53 | PASS, 3 files / 33 tests — post-integration acceptance, detached `T-049-check` | `9f1f4e7`, clean (0 changed paths) | `npm --prefix web run test -- src/terminal/panels/ml.test.tsx src/mlHoldoutSchemas.test.ts src/pages/mlCapabilityCopy.test.tsx` | `20261106T225358171Z_351339_9f1f4e79` |
 | 2026-11-06 22:04 | PASS, 3 files / 33 tests (reviewer re-run) | `2a966a4`, clean — tree byte-identical to `4d8bdc9` in all 7 code files (post-candidate commits are bookkeeping-only) | `npm --prefix web run test -- src/terminal/panels/ml.test.tsx src/mlHoldoutSchemas.test.ts src/pages/mlCapabilityCopy.test.tsx` | `20261106T220401813Z_41a56e_2a966a4e` — run by Qoder Desktop independent review |
 | 2026-11-06 12:34 | PASS, 31 files / 384 tests | `4d8bdc9`, clean | `npm --prefix web run test` | `20261106T123446146Z_aae79d_4d8bdc96` |
 | 2026-11-06 12:33 | PASS | `4d8bdc9`, clean | `npm --prefix web run build` | `20261106T123331088Z_f693a7_4d8bdc96` |
@@ -118,7 +121,7 @@ the failing regression and fixed. No backend, purge/embargo, data, policy or int
 
 ## Remaining limitations
 
-- **Independent review is recorded; model-level independence is unverified.** Qoder Desktop (a different client from the WorkBuddy AI / claude-opus-6 implementation) reviewed `4d8bdc9` read-only on 2026-11-06 and returned ACCEPT_WITHIN_STATED_SCOPE (recorded 2026-11-07; see §Review). The host does not expose the reviewer's underlying model, so different-client independence is established but same-model risk cannot be excluded. Status is accepted and ready for owner integration; the task is not DONE and not integrated.
+- **Independent review is recorded; model-level independence is unverified.** Qoder Desktop (a different client from the WorkBuddy AI / claude-opus-6 implementation) reviewed `4d8bdc9` read-only on 2026-11-06 and returned ACCEPT_WITHIN_STATED_SCOPE (recorded 2026-11-07; see §Review). The host does not expose the reviewer's underlying model, so different-client independence is established but same-model risk cannot be excluded. Status: DONE — integrated locally 2026-11-07 (merge `9f1f4e7`), not pushed.
 - **Investment validation is NOT established.** Everything here is presentation of DEMO research records. Passing
   software tests, and the browser screenshots, are software evidence only (AGENTS.md:4). No live collection,
   production data, spending, account change or paid model fallback occurred.
@@ -154,10 +157,18 @@ the failing regression and fixed. No backend, purge/embargo, data, policy or int
 (SHA-256 `1cda9642a8fecfc451b6b51836a9110d548d5fbe0e70b1d16c1e5b561b291a42`, re-verified 2026-11-07). The reviewer
 re-ran the focused 33 tests through `scripts\verify.ps1` (PASS stamp `20261106T220401813Z_41a56e_2a966a4e` at clean
 `2a966a4`, code byte-identical to `4d8bdc9`) and executed the browser checks listed in Observations. The earlier
-request remains at `outputs\tasks\T-049\review\REVIEW_REQUEST.md` for provenance. Status stays accepted/ready for
-owner integration per the task vocabulary — not DONE and not integrated; only the owner decides integration.
+request remains at `outputs\tasks\T-049\review\REVIEW_REQUEST.md` for provenance.
+
+**Integration (owner decision 2026-11-07, executed by the owner-named integrator).** `task/T-049` (tip `150bd2d`,
+bookkeeping-only successors of the reviewed code) merged `--no-ff` into `claude/egx-quant-lab-build-xrej1s` →
+`9f1f4e79c4427585bac603d88fcf1177fc7b5f7e` (parents `2ecfcf1` + `150bd2d`); the merged `web/` tree is byte-identical
+to reviewed `4d8bdc9` (`git diff 4d8bdc9 9f1f4e7 -- web/` empty). Post-integration acceptance in the detached
+`T-049-check` worktree at `9f1f4e7` (npm ci per D6; verify.ps1 `-ExpectBranch DETACHED`): focused 3 files / 33 tests
+PASS, typecheck PASS, build PASS — stamps in Checks, all clean-tree with zero state differences. DONE, integrated
+locally, **not pushed**. T-050 untouched; all worktrees and branches kept.
 
 ## Log (newest first)
+- 2026-11-07 integrator: **DONE, integrated locally, not pushed.** `git merge --no-ff task/T-049` (tip `150bd2d`) from the clean main checkout → `9f1f4e79c4427585bac603d88fcf1177fc7b5f7e` (parents `2ecfcf1` + `150bd2d`), no conflicts; merged `web/` tree byte-identical to reviewed `4d8bdc9`. Detached `T-049-check` worktree at `9f1f4e7`: `npm ci` (D6, 102 packages), then verify.ps1 `-ExpectBranch DETACHED` — focused 3 files / 33 tests PASS (`20261106T225358171Z_351339_9f1f4e79`), typecheck PASS (`20261106T225419467Z_e995be_9f1f4e79`), build PASS (`20261106T225441216Z_ea386a_9f1f4e79`); all stamps clean-tree, zero state differences, no boundary violations. No monitored file was edited while checks ran. F-1 deferred-copy limitation preserved. T-050 untouched at `65d1091`; all worktrees and branches kept. Closing record committed on the task branch and merged into the integration branch (T-046 precedent).
 - 2026-11-07 integrator (Qoder Desktop): owner named this client integrator (chat). State rechecked read-only before acting: main checkout clean at `2ecfcf1` on `claude/egx-quant-lab-build-xrej1s`; `task/T-049` clean at `ec363c0`, 7 ahead / 0 behind; `git diff --name-only 4d8bdc9..HEAD` = this task file only; REVIEW.md SHA-256 `1cda9642…291a42` matches; no `T-049-check` worktree exists; T-050 untouched at `65d1091`. Authorisation recorded in Owner decisions; next: `git merge --no-ff task/T-049` per INTEGRATION_BRIEF.md, then detached acceptance checks.
 - 2026-11-07 bookkeeping writer (Qoder Desktop, record-only): acceptance recorded — review path/SHA-256, reviewer identity and different-client independence (model unverified), reviewer's focused 33-test PASS stamp, executed browser checks, F-1 deferred copy correction, F-2 claim corrected with historical stamps preserved, F-3/F-4 noted. Status REVIEW (accepted/ready for owner integration; not DONE, not integrated). Bookkeeping-only commit; implementation identity `4d8bdc9` unchanged.
 - 2026-11-07 ownership: per owner assignment (chat), exclusive record-only writer handover from WorkBuddy AI / claude-opus-6 (handed over at REVIEW_REQUIRED 2026-11-06) to Qoder Desktop / model not exposed by host. Review artifact and branch state confirmed before editing; pre-edit task record SHA-256 `0939455e6b29d3d5c102702c201291114bcecb9da0b43d1ee24d9993bfd1421c` matches the review's INPUT_HASHES.txt.
@@ -171,4 +182,4 @@ owner integration per the task vocabulary — not DONE and not integrated; only 
 - 2026-11-06 14:08 writer: no API presentation-adapter change was needed; every field the UI needs already exists in the T-042 payloads. No adapter was changed.
 
 ## Next action
-The owner names an integrator and integrates `task/T-049` into `claude/egx-quant-lab-build-xrej1s` per the integration brief at `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\aqr_ml_ui_review_T049_20261106\INTEGRATION_BRIEF.md` (proposed: owner-named integrator runs `git merge --no-ff task/T-049` from the clean main checkout, then a detached `T-049-check` worktree runs the post-integration acceptance commands through `scripts\verify.ps1 -Task T-049 -ExpectBranch DETACHED`). No push (2026-11-03 decision still binding), no worktree removal by the writer, and the task stays not DONE / not integrated until the owner decides. The deferred F-1 copy correction needs its own future copy-only task if the owner wants it.
+None required for T-049 itself — DONE and integrated locally, not pushed. Owner decisions remaining: any push (2026-11-03 "Pushing is not authorised" still binding); whether worktrees `T-049` and `T-049-check` are removed (only with owner agreement, AGENTS.md:128; branches stay); whether the deferred F-1 copy correction gets its own copy-only task. T-050 remains separate and waiting — not modified, not integrated.
