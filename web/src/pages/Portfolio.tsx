@@ -3,11 +3,13 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { DEMO_DATE_NOTE, defaultEntryDate } from "../dates";
 import { CashForm, CorrectionForm, RECOVERY_NOTE, TradeForm } from "../entryForms";
-import { DatedLine } from "../charts";
-import { day, FUNDING_LABEL, money, num, qty, UNAVAILABLE, type UrlState } from "../lib";
+import { day, FUNDING_LABEL, money, num, pct, qty, toNumber, UNAVAILABLE, type UrlState } from "../lib";
 import type { TReportRef } from "../schemas";
-import { type Column, ContextLine, Empty, ErrorBox, Loading, Note, PriceStatus, Section, Table, Tile } from "../ui";
+import { type Column, ContextLine, Empty, ErrorBox, Icon, Loading, Note, PriceStatus, Section, Table } from "../ui";
 import { SimplePageNav } from "../simple/SimplePageNav";
+import { BCard, BHead, BPage } from "../shell/Bento";
+import { floorPct, pctLabel } from "./Overview";
+import { StreamChart, TickGauge } from "./overview/charts";
 
 type FormKind = "trade" | "cash" | "correction";
 
@@ -20,7 +22,7 @@ export interface PortfolioPageProps {
   mode: "demo" | "real";
 }
 
-export function PortfolioPage({ rid, report, theme, mode, go }: PortfolioPageProps) {
+export function PortfolioPage({ rid, report, mode, go }: PortfolioPageProps) {
   const pf = useQuery({ queryKey: ["portfolio", rid], queryFn: () => api.portfolio(rid!), enabled: !!rid });
   const secs = useQuery({ queryKey: ["securities", rid], queryFn: () => api.securities(rid!), enabled: !!rid });
   const ledger = useQuery({ queryKey: ["ledger"], queryFn: api.ledger });
@@ -57,38 +59,91 @@ export function PortfolioPage({ rid, report, theme, mode, go }: PortfolioPagePro
     { key: "status", label: "Status", render: (r) => r.status || "" },
     { key: "note", label: "Note", render: (r) => r.note, hidePhone: true },
   ];
+  // Performance: the total value stored in each daily report (the series the Overview uses), with its change. The change
+  // includes deposits and withdrawals, so it is not an investment return.
+  const firstEq = eqPoints[0], lastEq = eqPoints[eqPoints.length - 1];
+  const eqChange = eqPoints.length > 1 ? lastEq!.value - firstEq!.value : null;
+  const eqChangePct = eqChange !== null && firstEq!.value > 0 ? eqChange / firstEq!.value : null;
+  // Allocation: the stored parts of the stored total (equity = settled cash + pending + receivables + holdings).
+  const b = d?.book;
+  const tv = toNumber(b?.equity), hv = toNumber(b?.holdings_value), cs = toNumber(b?.cash_settled);
+  const pn = toNumber(b?.pending_net), rc = toNumber(b?.receivables);
+  const canSplit = tv !== null && tv > 0 && hv !== null && cs !== null;
+  const part = (v: number | null) => (canSplit && v !== null && v >= 0 ? pctLabel(v, tv) : "");
+  const splitReason = !b ? "Allocation is a report snapshot; no daily report is open." : tv === null || tv <= 0 ? "No positive total value is stored in this report."
+    : hv === null ? "Holdings could not be valued: a held security has no stored price." : "Settled cash is not stored in this report.";
   return (
-    <div className="stack">
-      <header>
-        <h1>Portfolio</h1>
-        <p className="muted" style={{ margin: 0 }}>
-          {report
-            ? <>Your holdings and cash as recorded in the report for <strong>{day(report.as_of_session)}</strong>.</>
-            : "Your live recorded ledger, cash entry and risk profiles. Report-based holdings and suggestions appear after a daily report is issued."}
-        </p>
-        {pf.data ? <ContextLine meta={pf.data.meta} /> : ledger.data ? <ContextLine meta={ledger.data.meta} /> : null}
-      </header>
+    <BPage title="Portfolio" sub={report ? `Report ${day(report.as_of_session)} · ${mode === "demo" ? "DEMO data, fictional companies" : "your recorded data"}` : "Live records · no daily report yet"}
+      ctrls={<span className="ob-ccy" title="All values are in Egyptian pounds as stored. The app does not convert currencies.">Values in EGP</span>}>
+      <p className="ob-muted">
+        {report
+          ? <>Your holdings and cash as recorded in the report for <strong>{day(report.as_of_session)}</strong>.</>
+          : "Your live recorded ledger, cash entry and risk profiles. Report-based holdings and suggestions appear after a daily report is issued."}
+      </p>
+      {pf.data ? <ContextLine meta={pf.data.meta} /> : ledger.data ? <ContextLine meta={ledger.data.meta} /> : null}
+      {rid && pf.error ? <ErrorBox error={pf.error} /> : null}
+
+      <div className="ob-grid">
+        {/* performance leads */}
+        <BCard tone="blue" span="ob-hero" tall={1} id="pf-perf" title="Total value">
+          <BHead id="pf-perf" title="Total value" side={<span className="ob-legend"><i />Recorded in daily reports · EGP</span>} />
+          <div className="ob-row ob-figrow">
+            <div className="ob-total"><span className="aq-fig-l">{b ? num(b.equity) : UNAVAILABLE}</span>{tv !== null ? <span className="ob-unit">EGP</span> : null}</div>
+            <div className="ob-delta">
+              {eqChange !== null ? <span className="ob-mono ob-acc">{eqChange >= 0 ? "↑" : "↓"} {money(Math.abs(eqChange))}{eqChangePct !== null ? ` (${pct(eqChangePct)})` : ""}</span> : null}
+              <span className="ob-muted">{b ? "Cash plus holdings at the report's prices." : "No report snapshot is open."}
+                {eqChange !== null ? ` Change across the stored reports, ${day(firstEq!.date)} to ${day(lastEq!.date)}; includes deposits and withdrawals.` : ""}</span>
+            </div>
+          </div>
+          {equity.isLoading ? <div className="ob-empty-chart" role="status">Loading recorded values…</div> : equity.error ? <ErrorBox error={equity.error} />
+            : eqPoints.length >= 2 ? <StreamChart points={eqPoints} label="Total value in each stored report" />
+            : <div className="ob-empty-chart"><b>Value history not available</b><span>{eqPoints.length === 1
+              ? `Only one report with a recorded total value is stored (${money(eqPoints[0]!.value)} on ${day(eqPoints[0]!.date)}); at least two reports are needed to draw a value-history line.`
+              : "No daily report with a recorded total value is stored yet; value history is drawn once at least two reports have been issued."}</span></div>}
+        </BCard>
+
+        <BCard tone="graph" span="ob-alloc" tall={1} id="pf-alloc" title="Allocation">
+          <BHead id="pf-alloc" title="Allocation" side={b ? <span className="ob-chip ob-chip-soft">{qty(b.positions)} {b.positions === 1 ? "position" : "positions"}</span> : null} />
+          {canSplit ? <TickGauge segments={[{ share: hv / tv, tone: "a" }, { share: cs / tv, tone: "b" }, { share: Math.max(0, (pn ?? 0) + (rc ?? 0)) / tv, tone: "c" }]}>
+            <strong>{floorPct(hv, tv)}<sup>%</sup></strong><span>in holdings</span></TickGauge>
+            : <div className="ob-na"><b>Not available</b><span>{splitReason}</span></div>}
+          <div className="ob-list">
+            {([["Holdings value", b?.holdings_value, hv, "a", ""], ["Settled cash", b?.cash_settled, cs, "b", ""],
+              ["Waiting to settle", b?.pending_net, pn, "c", "Trades recorded but not yet settled."], ["Dividends due", b?.receivables, rc, "c", "Announced but not yet received."]] as const).map(([k, raw, v, t, help], i) => (
+              <div key={k} className={`ob-row ob-li${i ? " ob-rule" : ""}`} title={help || undefined}><i className={`ob-sw ob-sw-${t}`} /><span className="ob-li-k">{k}</span>
+                <span className="ob-mono ob-muted ob-li-p">{part(v)}</span><span className="ob-mono ob-li-v">{b ? money(raw) : UNAVAILABLE}</span></div>
+            ))}
+          </div>
+          {canSplit ? <p className="ob-muted ob-fine">Shares of the stored total, whole percent rounded down.</p> : null}
+        </BCard>
+
+        <BCard tone="lime" span="ob-kpi" tall={2} id="pf-cash" title="Available cash">
+          <BHead id="pf-cash" cap title="Available cash" side={<span className="ob-chip">EGP</span>} />
+          <div className="ob-kpi-fig"><Icon name="wallet" size={26} /><span className="ob-big">{b ? num(b.available_cash) : UNAVAILABLE}</span></div>
+          <p className="ob-kpi-foot">Settled cash not reserved for pending trades.</p>
+        </BCard>
+        <BCard tone="glass" span="ob-kpi" tall={2} id="pf-pnl" title="Realised gains or losses">
+          <BHead id="pf-pnl" cap title="Realised gains or losses" />
+          <div className="ob-kpi-fig"><span className="ob-big ob-big-s">{b ? num(b.realized_pnl) : UNAVAILABLE}</span></div>
+          <p className="ob-kpi-foot">EGP, from completed sales.</p>
+        </BCard>
+        <BCard tone="glass" span="ob-kpi" tall={2} id="pf-fees" title="Fees paid">
+          <BHead id="pf-fees" cap title="Fees paid" />
+          <div className="ob-kpi-fig"><span className="ob-big ob-big-s">{b ? num(b.fees_total) : UNAVAILABLE}</span></div>
+          <p className="ob-kpi-foot">EGP, fees you recorded.</p>
+        </BCard>
+        <BCard tone="glass" span="ob-kpi" tall={2} id="pf-led" title="Recorded entries">
+          <BHead id="pf-led" cap title="Recorded entries" />
+          <div className="ob-kpi-fig"><span className="ob-big ob-big-s">{ledger.isLoading ? "…" : ledger.error ? UNAVAILABLE : allRows.length}</span></div>
+          <p className="ob-kpi-foot">Your live ledger, read now. Works without a daily report.</p>
+        </BCard>
+      </div>
+      {d ? d.book.warnings.map((w, i) => <Note key={i} tone="warn">{w}</Note>) : null}
       <SimplePageNav links={[["pf-hold", "Holdings"], ["pf-prop", "Suggestions"], ["pf-forms", "Record a transaction"], ["pf-hist", "History"]]} />
       <Note tone="info" icon="wallet">
         EGX Quant Lab never places orders. You buy and sell at your broker, then record what happened here so these figures
         stay right. {d?.entries_note ?? "Your recorded cash and ledger entries are stored immediately in your local records."}
       </Note>
-      {rid && pf.error ? <ErrorBox error={pf.error} /> : null}
-      {d ? (
-        <>
-          <div className="tiles">
-            <Tile label="Total value" value={money(d.book.equity)} help="Cash plus holdings at the report's prices." />
-            <Tile label="Available cash" value={money(d.book.available_cash)} help="Settled cash not reserved for pending trades." />
-            <Tile label="Holdings value" value={money(d.book.holdings_value)} />
-            <Tile label="Settled cash" value={money(d.book.cash_settled)} />
-            <Tile label="Waiting to settle" value={money(d.book.pending_net)} help="Trades recorded but not yet settled." />
-            <Tile label="Dividends due" value={money(d.book.receivables)} help="Announced but not yet received." />
-            <Tile label="Realised gains or losses" value={money(d.book.realized_pnl)} help="From completed sales." />
-            <Tile label="Fees paid" value={money(d.book.fees_total)} help="Fees you recorded." />
-          </div>
-          {d.book.warnings.map((w, i) => <Note key={i} tone="warn">{w}</Note>)}
-        </>
-      ) : null}
 
       <Section title="Holdings" id="pf-hold">
         {!rid ? (
@@ -161,17 +216,16 @@ export function PortfolioPage({ rid, report, theme, mode, go }: PortfolioPagePro
       </Section>
 
       <Section title="History" id="pf-hist">
-        {eqPoints.length >= 2 ? (
-          <>
-            <h3>Total value in each stored report</h3>
-            <DatedLine points={eqPoints} theme={theme} label="Total value per stored report" valueLabel="Total value (EGP)" />
-          </>
-        ) : equity.data ? (
-          <p className="small muted" style={{ margin: 0 }}>
-            {eqPoints.length === 1
-              ? `Only one report with a recorded total value is stored (${money(eqPoints[0]!.value)} on ${day(eqPoints[0]!.date)}); at least two reports are needed to draw a value-history line.`
-              : "No daily report with a recorded total value is stored yet; value history is drawn once at least two reports have been issued."}
-          </p>
+        {eqPoints.length ? (
+          <details>
+            <summary>Total value in each stored report ({eqPoints.length})</summary>
+            <div className="inner table-wrap" style={{ maxHeight: 280, overflowY: "auto" }}>
+              <table>
+                <thead><tr><th scope="col">Date</th><th scope="col" className="num">Total value (EGP)</th></tr></thead>
+                <tbody>{[...eqPoints].reverse().map((p) => <tr key={p.date}><td>{day(p.date)}</td><td className="num">{money(p.value)}</td></tr>)}</tbody>
+              </table>
+            </div>
+          </details>
         ) : null}
         {ledger.isLoading ? <Loading what="Loading your records" /> : ledger.error ? <ErrorBox error={ledger.error} /> : (
           <>
@@ -225,6 +279,6 @@ export function PortfolioPage({ rid, report, theme, mode, go }: PortfolioPagePro
           ) : <Loading />}
         </div>
       </details>
-    </div>
+    </BPage>
   );
 }

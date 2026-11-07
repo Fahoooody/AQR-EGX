@@ -124,6 +124,28 @@
 .ob .ob-card:not(.ob-glass) .aq-kv dt { color: rgba(255,255,255,.74); }
 .ob .aq-kv dd { margin: 0; font-weight: 600; text-align: right; overflow-wrap: anywhere; }
 
+/* a dated line chart on a gradient card: white line and labels on the card's own colour (charts.tsx reads these) */
+.ob .aq-on-grad { --chart-bg: rgba(0,0,0,0); --chart-grid: rgba(255,255,255,.12); --text-2: rgba(255,255,255,.82);
+  --text-3: rgba(255,255,255,.6); --accent: #ffffff; --border: rgba(255,255,255,.22); --surface-2: rgba(0,0,0,.65); }
+.ob .aq-chart { margin-top: auto; display: flex; flex-direction: column; gap: 6px; }
+.ob .aq-chart .chart-box { border-radius: 14px; }
+.ob .aq-chart .ob-fine p, .ob .aq-chart .ob-fine .tiny { margin: 0; color: inherit; }
+.aq .ob .ob-card:not(.ob-glass) details { background: rgba(0,0,0,.25); border-color: rgba(255,255,255,.18); color: #fff; }
+.aq .ob .ob-card:not(.ob-glass) .table-wrap { background: rgba(0,0,0,.2); border-color: rgba(255,255,255,.16); }
+.aq .ob .ob-card:not(.ob-glass) th { color: rgba(255,255,255,.75); }
+.aq .ob .ob-card:not(.ob-glass) td, .aq .ob .ob-card:not(.ob-glass) th { border-color: rgba(255,255,255,.14); }
+.aq .ob .ob-card:not(.ob-glass) .tiny, .aq .ob .ob-card:not(.ob-glass) .muted { color: rgba(255,255,255,.78); }
+.aq .ob .ob-card:not(.ob-glass) a { color: #fff; }
+.ob .ob-empty-chart span { font-weight: 500; font-size: 12.5px; max-width: 460px; }
+
+/* a page part reused inside a narrow panel (Advanced workspace) stacks its cards by its own width */
+.aq-sec { container-type: inline-size; }
+@container (max-width: 900px) {
+  .aq-sec .ob-grid > * { grid-column: span 12 !important; }
+  .aq-sec .ob-grid > .ob-kpi { grid-column: span 6 !important; }
+}
+@container (max-width: 520px) { .aq-sec .ob-grid > .ob-kpi { grid-column: span 12 !important; } }
+
 /* ---------------------------------------------------------------- the shared building blocks, in the Overview's look */
 .aq .ob { color: var(--ob-text); }
 .aq .ob h2:not([class]), .aq .ob h3:not([class]) { color: var(--ob-text); letter-spacing: -.02em; }
