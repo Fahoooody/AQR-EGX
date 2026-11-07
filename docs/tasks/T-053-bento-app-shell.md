@@ -1,7 +1,7 @@
 # T-053 — Whole interface in the Finance Bento design: widget home, shared shell, every destination
 
-Status: REVIEW (code complete at 40c5f26, checks PASS there, independent re-review ACCEPT_WITH_MINOR; awaiting the owner's local integration approval; not pushed)
-Writer: none (paused 2026-11-07; was Claude Code / claude-opus-5-5)
+Status: INTEGRATING (owner approved a local merge on 2026-11-07; code at 40c5f26, checks PASS, independent re-review ACCEPT_WITH_MINOR; not pushed)
+Writer: Claude Code / claude-opus-5-5 (owner-named integrator)
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-053   Branch: task/T-053   Base: 5357dc9 (integration head after T-052's closing record; contains the T-052 merge 2039bf0)
 Resources: test-home (checks). Browser observation: DEMO homes built by `egxlab --mode demo demo` under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-053\homes` (outside the repository), served on port 8801
 Frontend checks: needed: npm ci in this worktree's web\, checked before merging
@@ -32,6 +32,7 @@ Out of scope: backend, API, schema, engine or data changes; new dependencies; re
 
 ## Owner decisions
 
+- 2026-11-07 "Yes, integrate it" — owner (chat), answering "Integrate T-053 into the main branch locally?". Names Claude Code / claude-opus-5-5 as integrator for a local merge into `claude/egx-quant-lab-build-xrej1s`. Push is not included.
 - 2026-11-07 "Redesign the entire AQR interface around the Finance Bento Overview you just built. … When I open AQR, I want a home made of clickable widgets, with no permanent sidebar. … A compact top bar should let me return home and use the app's global controls. Keep direct links and browser back and forward working. … A new launcher that opens the old screens unchanged is incomplete. … Leave the work on its task branch for local integration approval." — owner (chat). This changes the default first screen from the Terminal to the widget home.
 
 ## Bookkeeping-only paths
@@ -83,4 +84,4 @@ This file. Every other change needs a new stamp.
 
 ## Next action
 
-Owner: approve or decline local integration of `task/T-053` into `claude/egx-quant-lab-build-xrej1s`, naming the integrator.
+Integrator: merge `task/T-053` into `claude/egx-quant-lab-build-xrej1s` locally and run acceptance in a detached check worktree.
