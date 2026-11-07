@@ -1,7 +1,7 @@
 # T-052 — Overview rebuilt in the Finance Bento design, on real AQR data
 
-Status: REVIEW (code complete at c8ab55e, checks PASS, independent re-review ACCEPT_WITH_MINOR; awaiting the owner's local integration approval; not pushed)
-Writer: none (paused 2026-11-07; was Claude Code / claude-opus-5-5)
+Status: INTEGRATING (owner approved a local merge on 2026-11-07; code at c8ab55e, checks PASS, independent re-review ACCEPT_WITH_MINOR; not pushed)
+Writer: Claude Code / claude-opus-5-5 (owner-named integrator)
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-052   Branch: task/T-052   Base: b69fa62d6435a9af0fd05851adad9d9d602f0a56
 Resources: test-home (checks). Screenshots: DEMO homes built by `egxlab --mode demo demo` under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-052\homes` (outside the repository), served on port 8801
 Frontend checks: needed: npm ci in this worktree's web\, checked before merging
@@ -28,6 +28,7 @@ Out of scope: the Terminal (the default UI) and every other screen; backend, API
 
 ## Owner decisions
 
+- 2026-11-07 "Yes, integrate it" — owner (chat), answering "Integrate T-052 into the main branch locally?". Names Claude Code / claude-opus-5-5 as integrator for a local merge into `claude/egx-quant-lab-build-xrej1s`. Push is not included.
 - 2026-11-07 "For Overview, Finance Bento supersedes the earlier Lit Instrument visual direction. Keep other screens scoped out." — owner (chat).
 - 2026-11-07 "Map the design to AQR's actual data. … Use an honest unavailable or empty state for anything the app can't supply. The reference's crypto, household goals, sample returns, and currency conversion are demo content." — owner (chat).
 - 2026-11-07 "Leave the work on its task branch for local integration approval. Keep the standalone demo available." — owner (chat).
@@ -81,4 +82,4 @@ This file. Every other change needs a new stamp.
 
 ## Next action
 
-Owner: approve or decline local integration of `task/T-052` into `claude/egx-quant-lab-build-xrej1s`, naming the integrator.
+Integrator: merge `task/T-052` into `claude/egx-quant-lab-build-xrej1s` locally and run acceptance in a detached check worktree.
