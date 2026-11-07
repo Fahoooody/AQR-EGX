@@ -1,7 +1,7 @@
 # T-051 — Finance Bento component as a synthetic demo entry
 
-Status: IN_PROGRESS
-Writer: Claude Code / claude-opus-5-5, since 2026-11-07 Cairo
+Status: REVIEW (code complete at b31532c, checks PASS; licence and any review or integration are the owner's; not pushed)
+Writer: none (paused 2026-11-07; was Claude Code / claude-opus-5-5)
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-051   Branch: task/T-051   Base: 40b7243a081e48933af162cbe8229d25283aa74f
 Resources: test-home
 Frontend checks: needed: npm ci in this worktree's web\, checked before merging
@@ -18,12 +18,32 @@ Out of scope: any application screen or route; connecting real, ledger or report
 
 ## Acceptance
 
-- [ ] The component sits at `web/src/components/ui/finance-bento.tsx` and the demo imports it as `@/components/ui/finance-bento` — proved by: `verify.ps1 -CommandLine "npm --prefix web run typecheck"`.
-- [ ] The application build still emits only the application entry; no bento code enters `web/dist` — proved by: `verify.ps1 -CommandLine "npm --prefix web run build"` and an observation of `web/dist`.
-- [ ] The component mounts, escapes its title, honours `credit`, and clears itself on unmount — proved by: `verify.ps1 -CommandLine "npm --prefix web run test"`.
-- [ ] Full frontend suite PASS — proved by: the same run.
-- [ ] Demo renders at 1440, 1024 and 390 px with no document overflow and no console errors, and the page says it is synthetic — proved by: observation with saved artifacts.
+- [x] The component sits at `web/src/components/ui/finance-bento.tsx` and the demo imports it as `@/components/ui/finance-bento` — proved by: `verify.ps1 -CommandLine "npm --prefix web run typecheck"`.
+- [x] The application build still emits only the application entry; no bento code enters `web/dist` — proved by: `verify.ps1 -CommandLine "npm --prefix web run build"` and an observation of `web/dist`.
+- [x] The component mounts, escapes its title, honours `credit`, and clears itself on unmount — proved by: `verify.ps1 -CommandLine "npm --prefix web run test"`.
+- [x] Full frontend suite PASS — proved by: the same run.
+- [x] Demo renders at 1440, 1024 and 390 px with no document overflow and no console errors, and the page says it is synthetic — proved by: observation with saved artifacts.
 - [ ] Licence confirmed by the owner before any integration — proved by: an Owner decisions entry. OPEN.
+
+## Deviations from the pasted source
+
+| File | Change | Why |
+| --- | --- | --- |
+| `finance-bento.tsx` | `// @ts-nocheck` moved above `"use client"` | As pasted, TypeScript ignored it: 165 strict-mode errors, because the pragma must precede the first statement |
+| `finance-bento.tsx` | `FinanceBento` parameter typed `FinanceBentoProps` | Without it callers get an inferred type that requires `avatar` and `style` |
+| `demo.tsx` | Tailwind classes replaced by inline styles | Tailwind is not in this repository and is out of scope. The `sm:` padding step is dropped |
+| `demo.tsx` | Subtitle says "Synthetic demo data, not AQR records" | `docs/WORKER_RULES.md` rule 4 |
+| `demo.tsx` | `AVATAR` and `avatarAlt` left out | A third party's photo of a real person; the prop is optional, and a hand-retyped base64 blob could not be verified |
+
+Kept as pasted: the remaining component code, the credit badge, and the demo's Google Fonts link (the dev server has no CSP, and the application's CSP would block it).
+
+## Limits for any use beyond this demo
+
+- Licence unconfirmed; see `docs/REUSE_AND_LICENCES.md`.
+- Hard-coded figures that ignore `data`: `+$3,240` (stays in dollars in EUR mode, observed), `↑ 2.4%`, `↑ 1.8%`, `2 active`, `Target 60/40`, the tooltip year `2026`, free cash as 42% of fiat, runway at 2,100 a month, and a fixed 0.92 EUR rate. These break rule 10 (numbers belong to software) on any real screen.
+- `data` strings such as payment and goal names reach `innerHTML` unescaped; only title, subtitle and avatar are escaped. Safe for the constants here, unsafe for stored text.
+- The accepted Lit Instrument direction rejects a currency switch and colour by asset class, and the lab has no crypto. This component does not fit a real screen without a redesign.
+- Geist does not load under the application's CSP (`font-src 'self'`); text falls back to system fonts.
 
 ## Owner decisions
 
@@ -48,11 +68,17 @@ This file. Every other change needs a new stamp.
 
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-07 08:57 | PASS, 596 tests | `b31532c`, clean | `npm --prefix web run test` | `20261107T085740804Z_22c7bd_b31532c0` |
+| 2026-11-07 08:57 | PASS | `b31532c`, clean | `npm --prefix web run build` | `20261107T085727619Z_176f0b_b31532c0` |
+| 2026-11-07 08:57 | PASS | `b31532c`, clean | `npm --prefix web run typecheck` | `20261107T085713547Z_003562_b31532c0` |
 
 ## Observations
 
 | When | What was observed | By | Artifact |
 | --- | --- | --- | --- |
+| 2026-11-07 10:58 Cairo | `web/dist` after the stamped build: `index.html` is the only HTML file, and no bundle contains `fpb-c` or `vasnev`. | Claude Code / claude-opus-5-5 | none (command output in the session) |
+| 2026-11-07 10:50 Cairo | Vite dev server, port 8801, on the source committed as `b31532c`; server stopped afterwards. 1440 in the browser pane, settled: all nine cards, Stocks fills and Goals ticks drawn. No overflow at 1440 (scrollWidth 1425 inside 1440), 1024 (1009 of 1009) and 390 (390 of 390); no clipped card at 1024 or 390; no console error. All, EUR, 1M and 3M each updated the figures, and exposed `+$3,240` unchanged in EUR. At 390, `SOL 12%` runs slightly past its bar, inside the card. | Claude Code / claude-opus-5-5 | `outputs\tasks\T-051\observations` (`demo-1440.png`, `demo-1024.png`, `demo-390-top.jpg`, `demo-390-middle.jpg`, `demo-390-lower.jpg`) |
+| 2026-11-07 10:50 Cairo | Limits of those renders. The pane stopped advancing CSS transitions at emulated sizes: cards read opacity 0 after 22 s while timers ran, so this was not measured as app behaviour. The 390 shots therefore inject a test-only style that disables transitions. `demo-1024.png` and `demo-1440.png` are headless Edge captures frozen mid-animation by virtual time, so they prove layout only. Paint cost, screen reader, keyboard sweep, contrast and other browsers were not checked. The page was not served under the application's CSP. | Claude Code / claude-opus-5-5 | same folder |
 
 ## Review
 
@@ -61,8 +87,9 @@ This file. Every other change needs a new stamp.
 
 ## Log (newest first)
 
+- 2026-11-07 Claude Code / claude-opus-5-5: component, demo, alias and reuse record committed at `b31532c`; typecheck, build and test PASS there. No separate review was run: demo-only, no numerical or financial change. Not integrated, not pushed.
 - 2026-11-07 Claude Code / claude-opus-5-5: task created from clean base `40b7243`; no uncommitted changes to inherit.
 
 ## Next action
 
-Add the component at `web/src/components/ui/finance-bento.tsx` and run the typecheck through verify.ps1.
+Owner: confirm the licence of the Finance Bento source and record the decision here, then choose whether this demo entry is integrated or stays on `task/T-051`.
