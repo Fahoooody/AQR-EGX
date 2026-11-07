@@ -7,6 +7,7 @@ import type { TCardBrief } from "../schemas";
 import { ActionBadge, ArabicName, ContextLine, ErrorBox, Icon, SourceAddress, Loading, Note, PlainList, Section, Tile } from "../ui";
 import { SimpleAssistant } from "../simple/SimpleAssistant";
 import { CapsuleLegend, Capsules, DotFigure, Sparkline, StreamChart, TickGauge, TickStrip, type Capsule } from "./overview/charts";
+import { changeFigure, changeSentence, DEFAULT_RANGE, valueChange, valueSeries, type ValueRange } from "./overview/valueHistory";
 import "./overview/bento.css";
 
 // Overview in the Finance Bento composition (T-052). Every figure is a stored value from the Overview, portfolio
@@ -59,7 +60,7 @@ export function OverviewPage({ rid, report, go }: PageProps) {
   const q = useQuery({ queryKey: ["overview", rid], queryFn: () => api.overview(rid) });
   const securities = useQuery({ queryKey: ["securities", rid], queryFn: () => api.securities(rid) });
   const equity = useQuery({ queryKey: ["equity"], queryFn: api.equity });
-  const [historyRange, setHistoryRange] = useState("30");
+  const [historyRange, setHistoryRange] = useState<ValueRange>(DEFAULT_RANGE);
   const [assetPosition, setAssetPosition] = useState({ rid, page: 0 });
   const [allOpportunities, setAllOpportunities] = useState(false);
   const [allNews, setAllNews] = useState(false);
@@ -70,16 +71,12 @@ export function OverviewPage({ rid, report, go }: PageProps) {
   const open = (sid: string) => go({ view: "stock", stock: sid }, true);
   const asOf = day(report.as_of_session);
 
-  // The history endpoint keeps the newest report per session. The selected report supplies its own last point,
-  // so a later report for the same session cannot replace the snapshot the owner chose.
-  const history = (equity.data?.data ?? []).filter((p) => p.session < report.as_of_session);
+  // The same series and change as the widget home and the Portfolio page (overview/valueHistory.ts): sessions before the
+  // selected report, then the selected report's own total, so a later report cannot replace the snapshot the owner chose.
   const selectedEquity = toNumber(b.equity);
-  if (selectedEquity !== null) history.push({ session: report.as_of_session, equity: selectedEquity, report_id: rid });
-  const points = (historyRange === "30" ? history.slice(-30) : history).map((p) => ({ date: p.session, value: p.equity }));
-  const first = points[0], last = points[points.length - 1];
-  // No change is stated when the chosen report stores no total: the series would end at an earlier report.
-  const change = selectedEquity !== null && first && last && points.length > 1 ? last.value - first.value : null;
-  const changePct = change !== null && first && first.value > 0 ? change / first.value : null;
+  const points = valueSeries(equity.data?.data, report.as_of_session, selectedEquity, historyRange);
+  // No change is stated when the chosen report stores no total: the series is then empty.
+  const vc = valueChange(points);
 
   // Allocation: the stored book components of the stored total (equity = settled cash + pending + receivables + holdings).
   const hv = toNumber(b.holdings_value), cs = toNumber(b.cash_settled), pn = toNumber(b.pending_net), rc = toNumber(b.receivables);
@@ -129,10 +126,10 @@ export function OverviewPage({ rid, report, go }: PageProps) {
           <div className="ob-in">
             <div className="ob-row ob-between ob-wrap"><h2 id="ob-hero-t" className="ob-ttl">Portfolio value</h2><span className="ob-legend"><i />Recorded in daily reports · EGP</span></div>
             <div className="ob-row ob-figrow">
-              <div className="ob-total">{selectedEquity !== null ? <><span className="sr-only">{money(b.equity)}</span><DotFigure text={Math.round(selectedEquity).toLocaleString("en-US").replace("-", "−")} /><span className="ob-unit" aria-hidden="true">EGP</span></> : <span className="ob-na-big">{num(b.equity)}</span>}</div>
+              <div className="ob-total">{selectedEquity !== null ? <><span className="sr-only">{money(b.equity)}</span><DotFigure text={num(b.equity).replace("-", "−")} /><span className="ob-unit" aria-hidden="true">EGP</span></> : <span className="ob-na-big">{num(b.equity)}</span>}</div>
               <div className="ob-delta">
-                {change !== null ? <><span className="ob-mono ob-acc">{change >= 0 ? "↑" : "↓"} {money(Math.abs(change))}{changePct !== null ? ` (${pct(changePct)})` : ""}</span>
-                  <span className="ob-muted">Change in recorded value, {day(first!.date)} to {day(last!.date)}. Includes deposits and withdrawals.</span></>
+                {vc !== null ? <><span className="ob-mono ob-acc">{changeFigure(vc)}</span>
+                  <span className="ob-muted">{changeSentence(vc)}</span></>
                   : <span className="ob-muted">{selectedEquity === null ? "No total value is stored in this report." : "A change needs two recorded values."}</span>}
               </div>
             </div>

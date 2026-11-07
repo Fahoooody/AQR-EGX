@@ -4,13 +4,14 @@
 // Campaign records arrive as loosely typed objects, so they are validated here before use: a record that does not match
 // is reported as unreadable instead of being half-shown.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Fragment, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { z } from "zod";
 import { api, ApiError } from "../api";
 import { day, num, stamp, toSearch, UNAVAILABLE, type UrlState } from "../lib";
 import { type Column, ContextLine, Empty, ErrorBox, Icon, Loading, Note, Pill, Section, Table, Tile } from "../ui";
 import { BCard, BHead, BPage } from "../shell/Bento";
 import { TickStrip } from "./overview/charts";
+import { APPROVALS_ANCHOR, evidenceFor, isDemoApproval, packetAnchor } from "./strategyEvidence";
 import { LibrarySection } from "./Library";
 import { SavedQuestionsSection } from "./SavedQuestions";
 import { SimplePageNav } from "../simple/SimplePageNav";
@@ -586,7 +587,7 @@ function PacketCard({ p, approvals }: { p: Packet; approvals: Rec[] }) {
     },
   ];
   return (
-    <div className="card stack">
+    <div className="card stack" id={packetAnchor(p.packet_id)} tabIndex={-1}>
       <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
         <div style={{ minWidth: 0, overflowWrap: "anywhere" }}>
           <h3 style={{ margin: 0 }}>{p.strategy_version}</h3>
@@ -656,6 +657,26 @@ export function ResearchPage({ mode, go, url, theme = "dark" }: ResearchPageProp
     const t = c["title"];
     return { ok: false as const, title: typeof t === "string" ? t : "a campaign", where: p.error.issues[0]?.path.join(".") ?? "" };
   }), [q.data]);
+  // An evidence link from a recommendation (strategyEvidence.tsx) lands here with an anchor: once the records are shown,
+  // scroll to the matching result or the approvals and move focus there, so keyboard and screen-reader users land too.
+  // It runs when the records first show and again whenever the anchor is announced (hashchange), so a second visit with
+  // the records already read lands too (review of a2f3f4d, finding 1).
+  const loaded = !!q.data;
+  useEffect(() => {
+    if (!loaded) return;
+    const land = () => {
+      const id = decodeURIComponent(window.location.hash.slice(1));
+      if (!id.startsWith("rs-")) return;
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.scrollIntoView?.({ block: "start" });
+      if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
+      el.focus({ preventScroll: true });
+    };
+    land();
+    window.addEventListener("hashchange", land);
+    return () => window.removeEventListener("hashchange", land);
+  }, [loaded]);
   if (q.isLoading) return <Loading what="Loading research records" />;
   if (q.error || !q.data) return <ErrorBox error={q.error} />;
   const { meta, data: d } = q.data;
@@ -673,6 +694,10 @@ export function ResearchPage({ mode, go, url, theme = "dark" }: ResearchPageProp
   ];
   const approvalCols: Column<Rec>[] = [
     { key: "s", label: "Strategy", render: (r) => cell(r, "Strategy") },
+    // T-054: a demo or fixture approval never reads as the owner's, nor as a result that passed the gates
+    { key: "k", label: "Kind", render: (r) => (isDemoApproval(r)
+      ? <><Pill tone="warn">Demo record</Pill><div className="tiny">Not an owner approval; no passed gates are recorded for it.</div></>
+      : <Pill tone="good">Owner approval</Pill>) },
     { key: "b", label: "Approved by", render: (r) => cell(r, "Approved by") },
     { key: "w", label: "When", render: (r) => ts(typeof r["At"] === "string" ? r["At"] : null) },
     { key: "o", label: "Data", render: (r) => cell(r, "Origin"), hidePhone: true },
@@ -685,6 +710,9 @@ export function ResearchPage({ mode, go, url, theme = "dark" }: ResearchPageProp
 
   const passed = d.packets.filter((p) => p.all_passed).length;
   const approvedPackets = d.packets.filter((p) => p.approved).length;
+  const demoApprovals = d.approvals.filter(isDemoApproval).length;
+  const ownerApprovals = d.approvals.length - demoApprovals;
+  const ev = d.current_strategy ? evidenceFor(d.current_strategy, d) : null;
   return (
     <BPage title="Research" sub={`Recorded experiments and their checks · ${mode === "demo" ? "DEMO data, fictional companies" : "research records"}`}>
       <p className="ob-muted">Recorded experiments, strategies being tested, how they did, and whether they passed the checks.</p>
@@ -697,11 +725,19 @@ export function ResearchPage({ mode, go, url, theme = "dark" }: ResearchPageProp
           <p className="ob-muted">{d.current_strategy
             ? <>The suggestions in the latest daily report come from the strategy <strong>{d.current_strategy}</strong>.{mode === "demo" ? " It runs on demo data and is not validated." : ""}</>
             : <><strong>None approved (baseline forecasts only).</strong> The latest daily report shows only simple baseline forecasts and makes no buy or sell selection.</>}</p>
+          {ev ? <p className="ob-muted">
+            <strong>Evidence for it:</strong> {ev.packets.length ? `${ev.passed} of ${ev.packets.length} recorded results passed every gate. ` : "no recorded test result. "}
+            {ev.ownerApproval ? "Approved by the owner." : ev.demoApproval ? "Its approval is a demo record: not an owner approval, and no passed gates are recorded for it." : "No approval is recorded for it."}{" "}
+            {ev.packets[0] ? <a href={`#${packetAnchor(ev.packets[0].packet_id)}`}>See its result checks</a> : null}
+            {ev.packets[0] && ev.approvals.length ? " · " : null}
+            {ev.approvals.length ? <a href={`#${APPROVALS_ANCHOR}`}>See the approval record</a> : null}
+          </p> : null}
           <div className="aq-counts">
-            {([["Campaigns", d.campaigns.length], ["Strategies registered", d.strategies.length], ["Finished results", d.packets.length], ["Approvals", d.approvals.length]] as const).map(([k, v]) => (
+            {([["Campaigns", d.campaigns.length], ["Strategy ideas under test", d.strategies.length], ["Finished results", d.packets.length], ["Owner approvals", ownerApprovals]] as const).map(([k, v]) => (
               <div key={k}><span className="ob-big ob-big-s">{v}</span><span className="ob-muted">{k}</span></div>
             ))}
           </div>
+          {demoApprovals ? <p className="ob-muted ob-fine">Not counted: {demoApprovals} demo {demoApprovals === 1 ? "approval" : "approvals"}, which {demoApprovals === 1 ? "is" : "are"} not owner {demoApprovals === 1 ? "approval" : "approvals"} and {demoApprovals === 1 ? "has" : "have"} no passed gates recorded.</p> : null}
           <p className="ob-muted ob-fine"><strong>Tests on past data, not promises.</strong> Results describe what would have happened on stored history; nothing here places an order.</p>
         </BCard>
 

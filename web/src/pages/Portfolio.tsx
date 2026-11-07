@@ -3,13 +3,14 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { DEMO_DATE_NOTE, defaultEntryDate } from "../dates";
 import { CashForm, CorrectionForm, RECOVERY_NOTE, TradeForm } from "../entryForms";
-import { day, FUNDING_LABEL, money, num, pct, qty, toNumber, UNAVAILABLE, type UrlState } from "../lib";
+import { day, FUNDING_LABEL, money, num, qty, toNumber, UNAVAILABLE, type UrlState } from "../lib";
 import type { TReportRef } from "../schemas";
 import { type Column, ContextLine, Empty, ErrorBox, Icon, Loading, Note, PriceStatus, Section, Table } from "../ui";
 import { SimplePageNav } from "../simple/SimplePageNav";
 import { BCard, BHead, BPage } from "../shell/Bento";
 import { floorPct, pctLabel } from "./Overview";
 import { StreamChart, TickGauge } from "./overview/charts";
+import { changeFigure, changeSentence, DEFAULT_RANGE, valueChange, valueSeries, type ValueRange } from "./overview/valueHistory";
 
 type FormKind = "trade" | "cash" | "correction";
 
@@ -42,7 +43,7 @@ export function PortfolioPage({ rid, report, mode, go }: PortfolioPageProps) {
   useEffect(() => { if (loaded) setKept({ rid, list: loaded }); }, [loaded, rid]);
   const options = loaded ?? (kept && kept.rid === rid ? kept.list : null);
   const secList = options ?? [];
-  const eqPoints = useMemo(() => (equity.data?.data ?? []).map((p) => ({ date: p.session, value: p.equity })), [equity.data]);
+  const [range, setRange] = useState<ValueRange>(DEFAULT_RANGE);
   if (rid && pf.isLoading) return <Loading what="Loading the portfolio" />;
   const d = pf.data?.data;
   // New entries start on today's date in Cairo (real) or the demo report's session (demo), never on a past report's date.
@@ -59,14 +60,13 @@ export function PortfolioPage({ rid, report, mode, go }: PortfolioPageProps) {
     { key: "status", label: "Status", render: (r) => r.status || "" },
     { key: "note", label: "Note", render: (r) => r.note, hidePhone: true },
   ];
-  // Performance: the total value stored in each daily report (the series the Overview uses), with its change. The change
-  // includes deposits and withdrawals, so it is not an investment return.
-  const firstEq = eqPoints[0], lastEq = eqPoints[eqPoints.length - 1];
-  const eqChange = eqPoints.length > 1 ? lastEq!.value - firstEq!.value : null;
-  const eqChangePct = eqChange !== null && firstEq!.value > 0 ? eqChange / firstEq!.value : null;
   // Allocation: the stored parts of the stored total (equity = settled cash + pending + receivables + holdings).
   const b = d?.book;
   const tv = toNumber(b?.equity), hv = toNumber(b?.holdings_value), cs = toNumber(b?.cash_settled);
+  // Performance: the same series, window and change as the Overview and the widget home (overview/valueHistory.ts),
+  // ending at the selected report. The change includes deposits and withdrawals, so it is not an investment return.
+  const eqPoints = report ? valueSeries(equity.data?.data, report.as_of_session, tv, range) : [];
+  const vc = valueChange(eqPoints);
   const pn = toNumber(b?.pending_net), rc = toNumber(b?.receivables);
   const canSplit = tv !== null && tv > 0 && hv !== null && cs !== null;
   const part = (v: number | null) => (canSplit && v !== null && v >= 0 ? pctLabel(v, tv) : "");
@@ -74,7 +74,10 @@ export function PortfolioPage({ rid, report, mode, go }: PortfolioPageProps) {
     : hv === null ? "Holdings could not be valued: a held security has no stored price." : "Settled cash is not stored in this report.";
   return (
     <BPage title="Portfolio" sub={report ? `Report ${day(report.as_of_session)} · ${mode === "demo" ? "DEMO data, fictional companies" : "your recorded data"}` : "Live records · no daily report yet"}
-      ctrls={<span className="ob-ccy" title="All values are in Egyptian pounds as stored. The app does not convert currencies.">Values in EGP</span>}>
+      ctrls={<>{report ? <div className="ob-seg" role="group" aria-label="Portfolio history range">
+        <button type="button" aria-pressed={range === "30"} onClick={() => setRange("30")}>30 reports</button>
+        <button type="button" aria-pressed={range === "all"} onClick={() => setRange("all")}>All</button>
+      </div> : null}<span className="ob-ccy" title="All values are in Egyptian pounds as stored. The app does not convert currencies.">Values in EGP</span></>}>
       <p className="ob-muted">
         {report
           ? <>Your holdings and cash as recorded in the report for <strong>{day(report.as_of_session)}</strong>.</>
@@ -90,15 +93,16 @@ export function PortfolioPage({ rid, report, mode, go }: PortfolioPageProps) {
           <div className="ob-row ob-figrow">
             <div className="ob-total"><span className="aq-fig-l">{b ? num(b.equity) : UNAVAILABLE}</span>{tv !== null ? <span className="ob-unit">EGP</span> : null}</div>
             <div className="ob-delta">
-              {eqChange !== null ? <span className="ob-mono ob-acc">{eqChange >= 0 ? "↑" : "↓"} {money(Math.abs(eqChange))}{eqChangePct !== null ? ` (${pct(eqChangePct)})` : ""}</span> : null}
+              {vc !== null ? <span className="ob-mono ob-acc">{changeFigure(vc)}</span> : null}
               <span className="ob-muted">{b ? "Cash plus holdings at the report's prices." : "No report snapshot is open."}
-                {eqChange !== null ? ` Change across the stored reports, ${day(firstEq!.date)} to ${day(lastEq!.date)}; includes deposits and withdrawals.` : ""}</span>
+                {vc !== null ? ` ${changeSentence(vc)}` : ""}</span>
             </div>
           </div>
           {equity.isLoading ? <div className="ob-empty-chart" role="status">Loading recorded values…</div> : equity.error ? <ErrorBox error={equity.error} />
             : eqPoints.length >= 2 ? <StreamChart points={eqPoints} label="Total value in each stored report" />
             : <div className="ob-empty-chart"><b>Value history not available</b><span>{eqPoints.length === 1
               ? `Only one report with a recorded total value is stored (${money(eqPoints[0]!.value)} on ${day(eqPoints[0]!.date)}); at least two reports are needed to draw a value-history line.`
+              : report && tv === null ? "This report stores no total value, so no value-history line can end at it."
               : "No daily report with a recorded total value is stored yet; value history is drawn once at least two reports have been issued."}</span></div>}
         </BCard>
 

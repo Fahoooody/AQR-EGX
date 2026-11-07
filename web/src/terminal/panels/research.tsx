@@ -11,6 +11,7 @@ import { day, num, stamp, toSearch, UNAVAILABLE } from "../../lib";
 import type { LibraryDoc, TResearch } from "../../schemas";
 import { Icon, Note, Pill, SourceAddress } from "../../ui";
 import { useTerm } from "../context";
+import { evidenceFor, isDemoApproval } from "../../pages/strategyEvidence";
 import { Chip, type Col, DTable, MetaChip, Metrics, Pane, TEmpty, TError, TLoading } from "../kit";
 
 type Tone = "good" | "warn" | "bad" | "neutral" | "info";
@@ -128,6 +129,8 @@ export function StrategiesPanel() {
         <Note tone="neutral" icon="flask">
           The suggestions in the latest daily report come from the strategy <strong>{d.current_strategy}</strong>.
           {mode === "demo" ? " It runs on demo data and is not validated." : ""}
+          {(() => { const ev = evidenceFor(d.current_strategy, d);
+            return !ev.ownerApproval && ev.demoApproval ? " Its approval is a demo record, not an owner approval, and no passed gates are recorded for it." : ""; })()}
         </Note>
       ) : (
         <Note tone="neutral" icon="flask">
@@ -181,7 +184,10 @@ function PacketBlock({ p, approvals }: { p: Packet; approvals: Rec[] }) {
       <dl className="kv-t" style={{ marginTop: 8 }}>
         <dt>Approval</dt>
         <dd>
-          {p.approved && active
+          {p.approved && active && isDemoApproval(active)
+            // T-054: a demo or fixture approval never shows as the owner's
+            ? <><Pill tone="warn">Demo record</Pill> Not an owner approval ({cell(active, "Approved by")}). Demo daily reports use this strategy.</>
+            : p.approved && active
             ? <><Pill tone="good" icon="check">Approved</Pill> by {cell(active, "Approved by")} on {ts(typeof active["At"] === "string" ? active["At"] : null)}.
               Daily reports issued after that use this strategy; earlier reports do not change.</>
             : p.approved

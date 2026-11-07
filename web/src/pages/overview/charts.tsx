@@ -115,8 +115,9 @@ export function StreamChart({ points, label, currency = "EGP" }: { points: Value
       <defs>
         <linearGradient id={`${id}-f`} x1="0" x2="1"><stop offset="0" stopColor="#fff" stopOpacity="0" /><stop offset=".22" stopColor="#fff" stopOpacity="1" /></linearGradient>
         <mask id={`${id}-m`}><rect width={W} height={H} fill={`url(#${id}-f)`} /></mask>
-        {/* bands fixed around the centre line: a white core, then lavender, then a peach rim, as in the reference */}
-        <linearGradient id={`${id}-b`} gradientUnits="userSpaceOnUse" x1="0" x2="0" y1={mid - half} y2={mid + half}><stop offset=".2" stopColor="#FFB37A" /><stop offset=".33" stopColor="#FFB37A" /><stop offset=".335" stopColor="#A9B2FF" /><stop offset=".43" stopColor="#A9B2FF" /><stop offset=".435" stopColor="#ffffff" /><stop offset=".565" stopColor="#ffffff" /><stop offset=".57" stopColor="#A9B2FF" /><stop offset=".665" stopColor="#A9B2FF" /><stop offset=".67" stopColor="#FFB37A" /><stop offset=".8" stopColor="#FFB37A" /></linearGradient>
+        {/* bands fixed around the centre line, kept from the reference's layered look but in white only (T-054): the
+            Allocation legend beside this chart gives lavender and peach meanings, so hues here would read as a breakdown */}
+        <linearGradient id={`${id}-b`} gradientUnits="userSpaceOnUse" x1="0" x2="0" y1={mid - half} y2={mid + half}><stop offset=".2" stopColor="#fff" stopOpacity=".32" /><stop offset=".33" stopColor="#fff" stopOpacity=".32" /><stop offset=".335" stopColor="#fff" stopOpacity=".6" /><stop offset=".43" stopColor="#fff" stopOpacity=".6" /><stop offset=".435" stopColor="#fff" /><stop offset=".565" stopColor="#fff" /><stop offset=".57" stopColor="#fff" stopOpacity=".6" /><stop offset=".665" stopColor="#fff" stopOpacity=".6" /><stop offset=".67" stopColor="#fff" stopOpacity=".32" /><stop offset=".8" stopColor="#fff" stopOpacity=".32" /></linearGradient>
       </defs>
       {band ? <path d={band} fill={`url(#${id}-b)`} mask={`url(#${id}-m)`} /> : <circle cx={W / 2} cy={mid} r={10} fill="#fff" />}
       {marks.map((i) => <line key={i} className="ob-mark-line" x1={X(i)} x2={X(i)} y1={top - 4} y2={H - bot + 4} />)}
@@ -137,6 +138,7 @@ export function StreamChart({ points, label, currency = "EGP" }: { points: Value
           aria-valuetext={`${day(point.date)}, ${money(point.value, currency)}`} onChange={(e) => choose(Number(e.target.value))} /></label>
         <button type="button" aria-label="Next recorded value" disabled={active === n - 1} onClick={() => choose(active + 1)}>›</button>
       </span> : null}
+      {n > 1 ? <span className="ob-stream-note">One series: the band's height shows the value above a baseline near the lowest recorded value, not from zero, so small changes look larger. The labels carry the figures.</span> : null}
     </figcaption>
   </figure>;
 }
