@@ -1,6 +1,6 @@
 # T-050 — Lit Instrument: scoped token layer and primitives behind a switch
 
-Status: REVIEW (implementation and checks complete; separate review of d0fe62c recorded, no open blocker or major; on hold until T-049 integrates, by owner decision; not DONE and not integrated)
+Status: REVIEW (implementation and checks complete; separate review of d0fe62c reconciled, no open blocker or major; T-049 integrated; integration authorised by the owner, in progress; not DONE)
 Writer: Claude Code / claude-opus-5-5, since 2026-11-06 21:27 Cairo   (sole active writer; no handover pending)
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-050   Branch: task/T-050   Base: 2ecfcf10f8366e6c503df0762f87285ac9081a07
 Resources: test-home
@@ -26,10 +26,11 @@ Out of scope: migrating any screen (Phases 2 to 5); the ribbon and timeline char
 - [x] Charts are readable without hovering, and operable by keyboard — proved by: the test run.
 - [x] Full frontend suite, typecheck and build PASS — proved by: verify.ps1 stamps.
 - [x] Demo page renders at 1440, 1024 and 390 px with no document overflow and no console errors — proved by: observation with saved artifacts.
-- [ ] Separate read-only review of the final code commit — proved by: Review section.
+- [x] Separate read-only review of the final code commit — proved by: Review section. Reconciled 2026-11-07 against the reviewers' own logs: `d0fe62c` was reviewed as a diff from `44ed229`, and with the two earlier rows the reviews cover the whole range `2ecfcf1..d0fe62c` with no gap. Sonnet 5.5 is a different model from the writer (Opus 5.5), which meets the AGENTS.md rule "a different client or model"; it is not a different client.
 
 ## Owner decisions
 
+- 2026-11-07 "I name you as integrator for T-050 and authorize its local integration now that T-049 is integrated. I also authorize bringing in the T-046 review record afterward as a separate local bookkeeping change. Both operations are local only. Keep all branches and worktrees. Phase 2 is outside this assignment." — owner (chat).
 - 2026-11-07 "Wait for T-049" — owner (chat), on merging T-050: merge only after T-049 integrates.
 - 2026-11-06 "Start Phase 1" — owner (chat, Claude Code session).
 - 2026-11-06 "Accept direction" — owner (chat), on the Lit Instrument direction.
@@ -83,12 +84,13 @@ This file. Every other change needs a new stamp.
 | `44ed229` (diff from c532a22) | Claude Code subagent / Sonnet 5.5, read-only | No blocker or major; all repairs held. Minors: absent gauge value drew an empty ring; recorded zero bar sat 2 px above the line; scope test ignored non-variable rules; a value under half a tick lights nothing; ticks count not validated; first paint has no theme for one frame | First three fixed in d0fe62c. Others accepted: the centre text carries small values, and the base theme already behaves this way on first paint |
 | `c532a22` | Claude Code subagent / Sonnet 5.5, read-only | 2 major: requirement mark vanished for 0.95, 0.99, 0.75, 0.55, 0.51; System theme with OS light mixed JS-light with CSS-dark. 11 minor | Both majors fixed in 44ed229, with failing tests first. Minors fixed there: tick share bias, impossible inputs, centre text inside role img, printed scale, near-zero bar sign, sparse holes, undefined Figure value, Alt+Left, scope test holes. Accepted: empty strings pass the Figure types; `role="alert"` kept on Notice to match the existing `Note`; primitives are dark only, so Phase 2 must give them a dark container |
 
-Limits: reviewers read code and ran only arithmetic, and did not run tests or render. All three are one model from the same vendor as the writer's client, not a different client.
+Limits, checked 2026-11-07 against the three reviewers' logs. Client: Claude Code subagents of the writer's own session, type general-purpose, dispatched with the writer's own prompts. Model: `claude-sonnet-5-5` on every turn of all three; the writer is `claude-opus-5-5`. So a different model, the same client and vendor. Read-only was an instruction, not an enforced sandbox: the subagent type could have written. The logs show only shell calls plus the closing report, all reads (git, sed, cat, grep), with no Write or Edit call. None ran tests, typecheck or a build, and none rendered anything. The c532a22 and 44ed229 reviewers also ran `node -e` arithmetic; the d0fe62c reviewer ran none. The d0fe62c reviewer read the diff and the code around it, and only the first stamp's header, and did not examine callers outside the diff. The c532a22 prompt pointed to the saved renders, but its log shows no image opened.
 
 Design consequence of the fix: with the System theme the look re-points nothing, even when the operating system is dark. Only an explicit dark theme takes the look.
 
 ## Log (newest first)
 
+- 2026-11-07 Claude Code / claude-opus-5-5 (owner-named integrator): reconciled the review box against the reviewers' logs and corrected the Limits text, which overstated what every reviewer ran. Gates before merging: integration checkout clean at `6c6ea11` (contains T-049), `d0fe62c` is the last code commit, reviewed and stamped; `0339c1a`, `fe4e28a`, `507c531`, `65d1091` change only this file; in-memory merge has no conflict, and T-049 and T-050 share no changed path.
 - 2026-11-07 00:15 Claude Code / claude-opus-5-5: Sonnet review of c532a22 found 2 major and 11 minor; repaired in 44ed229 and d0fe62c with failing tests first, each re-stamped and re-checked. Artifact paths in Observations repaired.
 - 2026-11-06 23:50 Claude Code / claude-opus-5-5: rendering found leaked global table and details styles, wrapped row dates, and a wrapped label that broke the shared bar baseline at 390; the terminal accent put lime on price lines. All fixed before c532a22. Ribbon and timeline left to Phases 2 and 3 as scoped.
 - 2026-11-06 21:27 Claude Code / claude-opus-5-5: task created from clean base; no uncommitted changes to inherit. Commit ab01f45 is empty because of a shell quoting error; the next commit holds the record.
