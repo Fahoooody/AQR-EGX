@@ -1,18 +1,18 @@
-/* EGX Quant Lab terminal (desktop default).
+/* EGX Quant Lab terminal, a destination of the widget home (T-053).
  *
- * Colour values are adapted from OpenBB Workspace's design tokens (terminalpro/src/styles/tokens.css at commit be00e95,
- * Apache License 2.0, Copyright OpenBB; see docs/REUSE_AND_LICENCES.md). Only values were reused; the layout and every
- * component here are our own. Inside .term the application's variables are re-pointed at these tokens, so the shared
- * tables, pills and notes take the terminal look. Dark is the default; [data-theme="light"] selects the light theme.
- * The dark values follow the owner's chart reference (2026-10-16): black canvas, charcoal panels, muted pink #da8aa0 for
- * selection, active tabs and rising prices, grey #9c9c9c for falling prices; danger stays a separate red.
+ * The light theme's neutral values are adapted from OpenBB Workspace's design tokens (terminalpro/src/styles/tokens.css
+ * at commit be00e95, Apache License 2.0, Copyright OpenBB; see docs/REUSE_AND_LICENCES.md). Only values were reused; the
+ * layout and every component here are our own. Inside .term the application's variables are re-pointed at these tokens,
+ * so the shared tables, pills and notes take the terminal look. The theme follows the app's top bar.
+ * Since T-053 the canvas, panel cards and accent follow the approved Finance Bento Overview: a black canvas with rounded
+ * charcoal panel cards and the Overview's lime accent for selection and active tabs. Rising prices stay muted pink
+ * #da8aa0 and falling prices grey #9c9c9c (owner's chart reference, 2026-10-16); danger stays a separate red.
  */
 .term {
-  /* dark terminal: black canvas, charcoal panels (owner's reference) */
   --t-page: #000000;          /* canvas and the gaps between panels */
-  --t-chrome: #0a0a0b;        /* rail, toolbar, status bar */
-  --t-panel: #111113;         /* the panels */
-  --t-panel-head: #111113;    /* panel header = panel body */
+  --t-chrome: transparent;    /* header, tabs and status bar sit on the canvas */
+  --t-panel: #111114;         /* the panel cards (the Overview's glass card on black) */
+  --t-panel-head: #111114;    /* panel header = panel body */
   --t-input: #050506;         /* inputs sit darker than the panel */
   --t-raise: #1a1a1d;         /* table header */
   --t-hover: #1f1f23;
@@ -24,11 +24,11 @@
   --t-text-strong: #ffffff;
   --t-text-2: #a9a9b0;
   --t-text-3: #8b8b92;        /* 5.6:1 on the panel */
-  --t-accent: #da8aa0;        /* muted pink: selection, active tabs, primary accents */
-  --t-accent-strong: #da8aa0; /* filled accent (logo, primary button); text on it is --t-on-accent */
+  --t-accent: #e8ff1f;        /* the Overview's lime: selection, active tabs, primary accents */
+  --t-accent-strong: #e8ff1f; /* filled accent (primary button); text on it is --t-on-accent */
   --t-on-accent: #000000;
-  --t-accent-soft: color-mix(in srgb, #da8aa0 17%, transparent);
-  --t-focus: #f4f4f6;         /* keyboard focus: white, distinct from selection (pink) and danger (red) */
+  --t-accent-soft: color-mix(in srgb, #e8ff1f 14%, transparent);
+  --t-focus: #f4f4f6;         /* keyboard focus: white, distinct from selection (lime) and danger (red) */
   --t-up: #da8aa0;            /* rising price (reference bullish) */
   --t-down: #9c9c9c;          /* falling price (reference bearish) */
   --t-chart-bg: #000000;
@@ -46,59 +46,53 @@
   --good-soft: color-mix(in srgb, var(--t-good) 14%, transparent); --warn-soft: color-mix(in srgb, var(--t-warn) 14%, transparent);
   --bad-soft: color-mix(in srgb, var(--t-bad) 14%, transparent); --neutral-soft: var(--t-raise);
   --focus: var(--t-focus); --up: var(--t-up); --down: var(--t-down); --chart-bg: var(--t-chart-bg);
-  --chart-grid: var(--t-chart-grid); --radius: 6px; --shadow: none;
+  --chart-grid: var(--t-chart-grid); --radius: 10px; --shadow: none;
   --font: "Inter", "Segoe UI", system-ui, -apple-system, "Noto Sans", "Noto Sans Arabic", Tahoma, Arial, sans-serif;
   color-scheme: dark;
 }
 :root[data-theme="light"] .term {
-  --t-page: #ebecf0; --t-chrome: #ffffff; --t-panel: #ffffff; --t-panel-head: #ffffff; --t-input: #f7f8f9; --t-raise: #f3f4f7;
-  --t-hover: #ebecf0; --t-active: #e6eef7; --t-divider: #e4e7ec; --t-border: #d6dce5; --t-border-strong: #d0d5dd; --t-text: #354055; --t-text-strong: #1e2939;
-  --t-text-2: #5b6578; --t-text-3: #667085; --t-accent: #0077b3; --t-accent-strong: #006699; --t-on-accent: #ffffff;
-  --t-accent-soft: color-mix(in srgb, #0077b3 10%, transparent); --t-focus: #0077b3; --t-up: #15803d; --t-down: #b91c1c;
+  --t-page: #eceef3; --t-chrome: transparent; --t-panel: #ffffff; --t-panel-head: #ffffff; --t-input: #f7f8f9; --t-raise: #f3f4f7;
+  --t-hover: #ebecf0; --t-active: #e9edd6; --t-divider: #e4e7ec; --t-border: #d6dce5; --t-border-strong: #c3c9d2; --t-text: #354055; --t-text-strong: #0d0f14;
+  --t-text-2: #5b6578; --t-text-3: #667085; --t-accent: #4d5c00; --t-accent-strong: #4d5c00; --t-on-accent: #ffffff;
+  --t-accent-soft: color-mix(in srgb, #4d5c00 12%, transparent); --t-focus: #0d0f14; --t-up: #15803d; --t-down: #b91c1c;
   --t-chart-bg: #ffffff; --t-chart-grid: #eef0f3; --t-good: #15803d; --t-warn: #ba6509; --t-bad: #b91c1c;
   --t-info: #065592; --t-stage: #6b3fb5; color-scheme: light;
 }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) .term {
+    --t-page: #eceef3; --t-chrome: transparent; --t-panel: #ffffff; --t-panel-head: #ffffff; --t-input: #f7f8f9; --t-raise: #f3f4f7;
+    --t-hover: #ebecf0; --t-active: #e9edd6; --t-divider: #e4e7ec; --t-border: #d6dce5; --t-border-strong: #c3c9d2; --t-text: #354055; --t-text-strong: #0d0f14;
+    --t-text-2: #5b6578; --t-text-3: #667085; --t-accent: #4d5c00; --t-accent-strong: #4d5c00; --t-on-accent: #ffffff;
+    --t-accent-soft: color-mix(in srgb, #4d5c00 12%, transparent); --t-focus: #0d0f14; --t-up: #15803d; --t-down: #b91c1c;
+    --t-chart-bg: #ffffff; --t-chart-grid: #eef0f3; --t-good: #15803d; --t-warn: #ba6509; --t-bad: #b91c1c;
+    --t-info: #065592; --t-stage: #6b3fb5; color-scheme: light;
+  }
+}
 
+/* The terminal fills the page below the app's top bar, as one rounded bento canvas (the Overview's .ob canvas). */
 .term {
-  position: fixed; inset: 0; display: grid; background: var(--t-page); color: var(--t-text);
-  grid-template-columns: 48px minmax(0, 1fr) auto; grid-template-rows: 40px 32px minmax(0, 1fr) 22px;
+  position: relative; flex: 1 1 auto; min-height: 0; display: grid; background: var(--t-page); color: var(--t-text);
+  grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 10px;
+  padding: 16px 18px 12px; border-radius: 28px;
   font-family: var(--font); font-size: 12.5px; line-height: 1.4; overflow: hidden;
 }
 .term button { font: inherit; color: inherit; }
 .term .num, .term td.num { font-variant-numeric: tabular-nums; }
 .term :focus-visible { outline: 2px solid var(--t-focus); outline-offset: 1px; border-radius: 4px; }
 
-/* ---------------------------------------------------------------- navigation rail */
-.t-rail {
-  grid-row: 1 / 5; grid-column: 1; background: var(--t-chrome); border-right: 1px solid var(--t-divider);
-  display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0;
-}
-.t-rail .logo { width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; margin-bottom: 8px;
-  background: var(--t-accent-strong); color: var(--t-on-accent); font-weight: 800; font-size: 10.5px; letter-spacing: -0.02em; }
-.t-rail button, .t-rail a {
-  width: 36px; height: 36px; border-radius: 6px; display: grid; place-items: center; border: 0; background: transparent;
-  color: var(--t-text-2); cursor: pointer; text-decoration: none; position: relative;
-}
-.t-rail button:hover, .t-rail a:hover { background: var(--t-hover); color: var(--t-text-strong); }
-.t-rail [aria-current="page"] { background: var(--t-active); color: var(--t-accent); }
-.t-rail [aria-current="page"]::before { content: ""; position: absolute; left: -6px; top: 8px; bottom: 8px; width: 2px;
-  border-radius: 2px; background: var(--t-accent); }
-.t-rail .grow { flex: 1; }
-
-/* ---------------------------------------------------------------- global toolbar */
+/* ---------------------------------------------------------------- working header */
 .t-toolbar {
-  grid-row: 1; grid-column: 2 / 4; display: flex; align-items: center; gap: 10px; padding: 0 10px;
-  background: var(--t-chrome); border-bottom: 1px solid var(--t-divider); min-width: 0;
+  grid-row: 1; grid-column: 1 / 3; display: flex; align-items: center; gap: 10px; min-width: 0; flex-wrap: wrap; row-gap: 8px;
 }
-.t-brand { font-weight: 700; color: var(--t-text-strong); white-space: nowrap; font-size: 13px; }
-.t-brand small { font-weight: 500; color: var(--t-text-3); margin-left: 6px; }
-.t-brand .short { display: none; }
-.t-search { position: relative; flex: 0 1 380px; min-width: 140px; }
+.t-brand { display: flex; align-items: baseline; gap: 12px; white-space: nowrap; min-width: 0; }
+.t-brand h1 { margin: 0; font-size: 28px; font-weight: 700; letter-spacing: -.03em; color: var(--t-text-strong); }
+.t-brand span { font-size: 15px; font-weight: 500; color: var(--t-text-3); letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; }
+.t-search { position: relative; flex: 0 1 380px; min-width: 160px; }
 .t-search input {
-  width: 100%; height: 28px; border-radius: 6px; border: 1px solid var(--t-border); background: var(--t-input);
-  color: var(--t-text); padding: 0 34px 0 28px; font-size: 12.5px;
+  width: 100%; height: 36px; border-radius: 14px; border: 1px solid var(--t-border); background: var(--t-panel);
+  color: var(--t-text); padding: 0 34px 0 32px; font-size: 12.5px;
 }
-.t-search > svg { position: absolute; left: 8px; top: 7px; color: var(--t-text-3); pointer-events: none; }
+.t-search > svg { position: absolute; left: 11px; top: 11px; color: var(--t-text-3); pointer-events: none; }
 .t-search kbd { position: absolute; right: 6px; top: 5px; font-size: 10.5px; color: var(--t-text-3); border: 1px solid var(--t-border);
   border-radius: 4px; padding: 0 4px; background: var(--t-panel); font-family: inherit; }
 .t-results {
@@ -132,13 +126,15 @@
 .t-iconbtn.outline { border-color: var(--t-border); }
 
 /* ---------------------------------------------------------------- workspace tabs */
-.t-tabs { grid-row: 2; grid-column: 2; display: flex; align-items: stretch; gap: 2px; padding: 0 8px; min-width: 0; position: relative;
-  background: var(--t-page); border-bottom: 1px solid var(--t-divider); }
-.t-tabs [role="tablist"] { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
-.t-tabs [role="tab"] { border: 0; background: transparent; color: var(--t-text-2); padding: 0 12px; cursor: pointer; font-size: 12.5px;
-  font-weight: 500; white-space: nowrap; border-bottom: 2px solid transparent; }
+/* the Overview's segmented control: a rounded track, the active workspace filled */
+.t-tabs { grid-row: 2; grid-column: 1 / 3; display: flex; align-items: center; gap: 8px; min-width: 0; position: relative; }
+.t-tabs [role="tablist"] { display: flex; gap: 2px; padding: 3px; overflow-x: auto; scrollbar-width: none; min-width: 0;
+  border-radius: 14px; background: color-mix(in srgb, var(--t-text) 8%, transparent); border: 1px solid var(--t-border); }
+.t-tabs [role="tab"] { border: 0; background: transparent; color: var(--t-text-2); height: 30px; padding: 0 14px; cursor: pointer;
+  font-size: 12.5px; font-weight: 600; white-space: nowrap; border-radius: 11px; }
 .t-tabs [role="tab"]:hover { color: var(--t-text-strong); }
-.t-tabs [role="tab"][aria-selected="true"] { color: var(--t-accent); border-bottom-color: var(--t-accent); }
+.t-tabs [role="tab"][aria-selected="true"] { color: var(--t-page); background: var(--t-text-strong); }
+:root[data-theme="light"] .t-tabs [role="tab"][aria-selected="true"] { color: #fff; }
 .t-tabs .t-iconbtn { align-self: center; height: 24px; font-size: 11.5px; }
 .t-tabs .t-saved { align-self: center; font-size: 11px; color: var(--t-text-3); white-space: nowrap; margin-right: 6px; }
 .t-menu { position: absolute; z-index: 60; min-width: 240px; border-radius: 6px; background: var(--t-panel-head);
@@ -150,7 +146,7 @@
 .t-menu .hint { padding: 6px 8px; color: var(--t-text-3); font-size: 11.5px; }
 
 /* ---------------------------------------------------------------- dock (dockview, MIT) */
-.t-dock { grid-row: 3; grid-column: 2; min-width: 0; min-height: 0; padding: 8px; background: var(--t-page); position: relative; }
+.t-dock { grid-row: 3; grid-column: 1; min-width: 0; min-height: 0; padding: 0; background: var(--t-page); position: relative; }
 .t-dock .dockview-theme-dark, .t-dock .dockview-theme-light {
   --dv-background-color: var(--t-page);
   --dv-paneview-active-outline-color: var(--t-accent);
@@ -178,7 +174,7 @@
   --dv-floating-box-shadow: 0 8px 28px rgb(0 0 0 / 40%);
   background: var(--t-page);
 }
-.t-dock .dv-groupview { border: 1px solid var(--t-divider); border-radius: 8px; overflow: hidden; }
+.t-dock .dv-groupview { border: 1px solid var(--t-border); border-radius: 20px; overflow: hidden; }
 .t-dock .dv-groupview.dv-active-group { border-color: var(--t-border-strong); }
 .t-dock .dv-tabs-and-actions-container { border-bottom: 0; padding-left: 4px; }
 .t-dock .dv-tab { padding: 0 10px; font-weight: 600; letter-spacing: 0.01em; }
@@ -264,8 +260,8 @@ table.dt .dim { color: var(--t-text-3); }
 .t-status-dot.bad { background: var(--t-bad); } .t-status-dot.none { background: var(--t-text-3); }
 
 /* ---------------------------------------------------------------- assistant drawer */
-.t-assist { grid-row: 2 / 4; grid-column: 3; width: 340px; background: var(--t-chrome); border-left: 1px solid var(--t-divider);
-  display: flex; flex-direction: column; min-height: 0; }
+.t-assist { grid-row: 3; grid-column: 2; width: 340px; background: var(--t-panel); border: 1px solid var(--t-border);
+  border-radius: 20px; overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
 .t-assist > header { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 6px 0 10px; border-bottom: 1px solid var(--t-divider);
   font-weight: 700; color: var(--t-text-strong); }
 .t-assist .body { flex: 1; overflow: auto; padding: 10px; display: flex; flex-direction: column; gap: 10px; }
@@ -277,36 +273,30 @@ table.dt .dim { color: var(--t-text-3); }
 .t-cite .src { font-size: 11px; color: var(--t-text-3); }
 
 /* ---------------------------------------------------------------- status bar */
-.t-status { grid-row: 4; grid-column: 2 / 4; display: flex; align-items: center; gap: 14px; padding: 0 10px; font-size: 11px;
-  color: var(--t-text-3); background: var(--t-chrome); border-top: 1px solid var(--t-divider); white-space: nowrap; overflow: hidden; }
+.t-status { grid-row: 4; grid-column: 1 / 3; display: flex; align-items: center; gap: 14px; padding: 0 4px; font-size: 11px;
+  color: var(--t-text-3); background: var(--t-chrome); white-space: nowrap; overflow: hidden; min-height: 18px; }
 .t-status .ok { color: var(--t-good); }
 .t-status .w { color: var(--t-warn); }
 
 /* ---------------------------------------------------------------- narrow screens: one panel at a time */
 .t-panelpick { display: none; }
 @media (max-width: 899px) {
-  .term { grid-template-columns: minmax(0, 1fr); grid-template-rows: 44px 34px 40px minmax(0, 1fr) 52px; }
-  .t-rail { grid-row: 5; grid-column: 1; flex-direction: row; justify-content: space-around; border-right: 0;
-    border-top: 1px solid var(--t-divider); padding: 0 4px; }
-  .t-rail .logo, .t-rail .grow, .t-rail .wide-only { display: none; }
-  .t-rail button, .t-rail a { width: 44px; height: 44px; }
-  .t-rail [aria-current="page"]::before { left: 10px; right: 10px; top: auto; bottom: 0; width: auto; height: 2px; }
-  .t-toolbar { grid-row: 1; grid-column: 1; gap: 6px; padding: 0 8px; }
+  .term { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto minmax(0, 1fr); padding: 14px 12px 12px;
+    border-radius: 22px; gap: 8px; }
+  .t-toolbar { grid-row: 1; grid-column: 1; gap: 8px; }
   .t-toolbar .wide-only { display: none; }
-  .t-brand .long { display: none; }
-  .t-brand .short { display: inline; }
+  .t-brand h1 { font-size: 24px; }
   .t-chip .wide-only { display: none; }
-  .t-search { flex: 1; }
+  .t-search { flex: 1 1 100%; order: 3; }
   .t-tabs { grid-row: 2; grid-column: 1; }
   .t-tabs .wide-only { display: none; }
-  .t-panelpick { grid-row: 3; grid-column: 1; display: flex; gap: 6px; align-items: center; padding: 4px 8px; background: var(--t-page);
-    border-bottom: 1px solid var(--t-divider); }
-  .t-panelpick select { flex: 1; height: 32px; border-radius: 6px; border: 1px solid var(--t-border); background: var(--t-panel);
-    color: var(--t-text); padding: 0 8px; font-size: 13px; }
+  .t-panelpick { grid-row: 3; grid-column: 1; display: flex; gap: 6px; align-items: center; }
+  .t-panelpick select { flex: 1; height: 40px; border-radius: 14px; border: 1px solid var(--t-border); background: var(--t-panel);
+    color: var(--t-text); padding: 0 10px; font-size: 14px; }
   .t-dock { grid-row: 4; grid-column: 1; padding: 0; }
-  .t-single { height: 100%; }
+  .t-single { height: 100%; border: 1px solid var(--t-border); border-radius: 20px; overflow: hidden; }
   .t-status { display: none; }
-  .t-assist { position: fixed; inset: 44px 0 52px 0; width: auto; z-index: 70; }
+  .t-assist { position: fixed; inset: 64px 8px 8px 8px; width: auto; z-index: 70; }
   .tw { padding: 10px 12px; font-size: 13px; }
   table.dt { font-size: 12.5px; }
   table.dt td, table.dt th { padding: 7px 8px; }
@@ -317,7 +307,7 @@ table.dt .dim { color: var(--t-text-3); }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0);
   white-space: nowrap; border: 0; }
 .term-boot { position: fixed; inset: 0; display: grid; place-items: center; background: #0c0c0e; color: #9da5b2; padding: 16px; }
-.term .skip:focus { left: 56px; top: 6px; z-index: 90; background: var(--t-panel-head); color: var(--t-text); }
+.term .skip:focus { left: 16px; top: 6px; z-index: 90; background: var(--t-panel-head); color: var(--t-text); }
 
 /* ---------------------------------------------------------------- simple-view sections reused inside panels: dense, no nested cards */
 .tw section { gap: 6px !important; margin-bottom: 10px; }

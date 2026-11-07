@@ -615,7 +615,7 @@ export function SystemPage({ rid, theme, mode, go, url }: SystemPageProps) {
   const q = useQuery({ queryKey: ["system", rid ?? null], queryFn: () => api.system(rid), refetchInterval: 60_000 });
   const [showCandidates, setShowCandidates] = useState(false);
   const effMode: "demo" | "real" = mode ?? q.data?.meta.mode ?? "real";
-  const curUrl: UrlState = useMemo(() => url ?? { view: "system", ui: "simple" }, [url]);
+  const curUrl: UrlState = useMemo(() => url ?? { view: "system" }, [url]);
   const termTheme: "dark" | "light" = theme === "light" ? "light" : "dark";
   const termCtx: TermValue = useMemo(() => ({
     mode: effMode,
@@ -627,7 +627,7 @@ export function SystemPage({ rid, theme, mode, go, url }: SystemPageProps) {
     reportsReady: true,
     openPanel: (id: string) => {
       if (id === "candidates") setShowCandidates(true);
-      else go?.({ ui: undefined, ws: "data", panel: id }, true);
+      else go?.({ view: "terminal", ws: "data", panel: id }, true);
     },
   }), [effMode, termTheme, curUrl, go, rid]);
 
@@ -643,7 +643,7 @@ export function SystemPage({ rid, theme, mode, go, url }: SystemPageProps) {
   }
   const { meta, data: d } = q.data;
   const c = d.counts;
-  const candHref = toSearch({ ...curUrl, ui: undefined, ws: "data", panel: "candidates" });
+  const candHref = toSearch({ ...curUrl, view: "terminal", ws: "data", panel: "candidates" });
   return (
     <div className="stack">
       <header>
@@ -696,7 +696,7 @@ export function SystemPage({ rid, theme, mode, go, url }: SystemPageProps) {
               {showCandidates ? "Hide Candidate histories" : "Open Candidate histories here"}
             </button>
             <a className="btn" href={candHref}
-              onClick={(e) => { e.preventDefault(); go?.({ ui: undefined, ws: "data", panel: "candidates" }, true); }}>
+              onClick={(e) => { e.preventDefault(); go?.({ view: "terminal", ws: "data", panel: "candidates" }, true); }}>
               Open Candidate histories in Terminal
             </a>
           </div>

@@ -25,7 +25,7 @@ const card = (i: number, action: string, label: string, extra: Partial<TCardBrie
 
 function mount(go = vi.fn()) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
-  render(<QueryClientProvider client={client}><OverviewPage rid="r2" report={report} go={go} url={{ view: "overview", ui: "simple" }} theme="dark" mode="demo" /></QueryClientProvider>);
+  render(<QueryClientProvider client={client}><OverviewPage rid="r2" report={report} go={go} url={{ view: "overview" }} theme="dark" mode="demo" /></QueryClientProvider>);
   return go;
 }
 

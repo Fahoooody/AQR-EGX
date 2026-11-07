@@ -47,33 +47,33 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe("Simple View report boundaries", () => {
   it("ends history at the chosen snapshot, excluding later sessions and a later report on the same day", async () => {
-    mount(<OverviewPage rid="chosen" report={report} go={vi.fn()} url={{ view: "overview", ui: "simple" }} theme="dark" mode="real" />);
+    mount(<OverviewPage rid="chosen" report={report} go={vi.fn()} url={{ view: "overview" }} theme="dark" mode="real" />);
     const chart = await screen.findByRole("img", { name: /Recorded portfolio value: 2 recorded values/ });
     expect(chart.getAttribute("aria-label")).toContain("last 1,000.00 EGP");
     expect(chart.getAttribute("aria-label")).not.toMatch(/999,999|888,888|9 Oct/);
   });
   it("keeps no-recommendation status visible even while detailed checks are collapsed", async () => {
-    mount(<OverviewPage rid="chosen" report={report} go={vi.fn()} url={{ view: "overview", ui: "simple" }} theme="dark" mode="real" />);
+    mount(<OverviewPage rid="chosen" report={report} go={vi.fn()} url={{ view: "overview" }} theme="dark" mode="real" />);
     const warnings = await screen.findAllByText("No recommendations in this report.");
     expect(warnings.some((w) => !w.closest("details"))).toBe(true);
     expect(screen.getByRole("meter").getAttribute("aria-valuenow")).toBe("0");
   });
   it("never rounds incomplete price coverage up to 100%", async () => {
     data.counts = { ...data.counts, in_report: 200, fresh: 199, stale: 1, no_price: 0 };
-    mount(<OverviewPage rid="chosen" report={report} go={vi.fn()} url={{ view: "overview", ui: "simple" }} theme="dark" mode="real" />);
+    mount(<OverviewPage rid="chosen" report={report} go={vi.fn()} url={{ view: "overview" }} theme="dark" mode="real" />);
     expect(await screen.findByRole("img", { name: "99% of securities have a current price" })).toBeTruthy();
     expect(screen.queryByText("100%")).toBeNull();
   });
   it("shows no currency unit when the stored total value cannot be read", async () => {
     data.book.equity = "not-a-number";
-    const { container } = mount(<OverviewPage rid="chosen" report={report} go={vi.fn()} url={{ view: "overview", ui: "simple" }} theme="dark" mode="real" />);
+    const { container } = mount(<OverviewPage rid="chosen" report={report} go={vi.fn()} url={{ view: "overview" }} theme="dark" mode="real" />);
     await screen.findByRole("heading", { name: "Overview" });
     expect(container.querySelector(".ob-total")?.textContent).toBe("Not available");
   });
   it("does not substitute a later same-day value when the chosen snapshot has no value", async () => {
     data.book.equity = null;
     mocks.equity.mockResolvedValue({ data: [{ session: "2026-10-08", equity: 999999, report_id: "same-day-later" }] });
-    mount(<OverviewPage rid="chosen" report={report} go={vi.fn()} url={{ view: "overview", ui: "simple" }} theme="dark" mode="real" />);
+    mount(<OverviewPage rid="chosen" report={report} go={vi.fn()} url={{ view: "overview" }} theme="dark" mode="real" />);
     await screen.findByText("No recorded history yet");
     expect(screen.queryByRole("img", { name: /Recorded portfolio value:/ })).toBeNull();
     expect(screen.getAllByText("Not available").length).toBeGreaterThan(0);
@@ -164,7 +164,7 @@ describe("Simple View asset browsing", () => {
       currency: "EGP", price: "12", price_status: "CURRENT", price_session: "2026-10-08" }));
     mocks.securities.mockResolvedValue({ data: { securities: cards } });
     const go = vi.fn();
-    mount(<OverviewPage rid="chosen" report={report} go={go} url={{ view: "overview", stock: "SEC-5", ui: "simple" }} theme="dark" mode="real" />);
+    mount(<OverviewPage rid="chosen" report={report} go={go} url={{ view: "overview", stock: "SEC-5" }} theme="dark" mode="real" />);
     const assets = await screen.findByRole("region", { name: "Followed assets" });
     await within(assets).findByText("Asset 0");
     fireEvent.click(within(assets).getByRole("button", { name: "Next assets" }));

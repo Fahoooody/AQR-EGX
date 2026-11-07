@@ -73,10 +73,11 @@ export function agree(n: number, one: string, many: string): string {
 }
 
 // ------------------------------------------------------------------------------------------------ URL state
-export const VIEWS = ["overview", "stock", "portfolio", "research", "system", "workspace", "market"] as const;
+/** ``home`` is the widget home, the first screen (T-053); ``terminal`` is the dense panel workspace. */
+export const VIEWS = ["home", "overview", "stock", "portfolio", "research", "system", "workspace", "market", "terminal"] as const;
 export type View = (typeof VIEWS)[number];
 
-/** Terminal workspaces (the desktop default). ``view`` still selects the page in the simple interface. */
+/** Terminal workspaces, inside the ``terminal`` view. */
 export const WORKSPACES = ["market", "company", "portfolio", "research", "data"] as const;
 export type WorkspaceId = (typeof WORKSPACES)[number];
 
@@ -96,8 +97,6 @@ export interface UrlState {
   /** The saved-question thread open on the Research page. A record key never fits: ``ID`` excludes ``@``, so
    *  ``t_…@r2`` in this slot is reported invalid instead of quietly selecting another revision. */
   q?: string;
-  /** "simple" shows the five plain pages instead of the terminal. */
-  ui?: "simple";
   /** Selections the address named but that are not valid identifiers; shown as unavailable, never replaced by a
    *  default. Never written back to the address bar; a deliberate new choice clears it. */
   invalid?: ("report" | "stock" | "series" | "market" | "q")[];
@@ -105,11 +104,20 @@ export interface UrlState {
 
 const ID = /^[A-Za-z0-9._:-]{1,80}$/;
 
-/** Only these keys are read from or written to the address bar; nothing secret ever is. */
+/** Only these keys are read from or written to the address bar; nothing secret ever is.
+ *
+ *  Addresses from before T-053 keep working. ``ui=simple`` chose the plain pages: its ``view`` still names the page
+ *  (Overview when none is given), and the flag is not written back. Without that flag the terminal was the first
+ *  screen and its addresses carried ``ws`` or ``panel`` with no view or ``view=overview``: those still open the terminal.
+ *  An address with nothing usable opens the widget home. */
 export function parseUrl(search: string): UrlState {
   const q = new URLSearchParams(search);
   const v = q.get("view");
-  const st: UrlState = { view: (VIEWS as readonly string[]).includes(v ?? "") ? (v as View) : "overview" };
+  const simple = q.get("ui") === "simple";
+  const known = (VIEWS as readonly string[]).includes(v ?? "");
+  const legacyTerminal = !simple && (!known || v === "overview")
+    && ((WORKSPACES as readonly string[]).includes(q.get("ws") ?? "") || ID.test(q.get("panel") ?? ""));
+  const st: UrlState = { view: legacyTerminal ? "terminal" : known ? (v as View) : simple ? "overview" : "home" };
   const r = q.get("report");
   const invalid: NonNullable<UrlState["invalid"]> = [];
   if (r && ID.test(r)) st.report = r;
@@ -132,7 +140,6 @@ export function parseUrl(search: string): UrlState {
   const qq = q.get("q");
   if (qq && ID.test(qq)) st.q = qq;
   else if (qq) invalid.push("q");
-  if (q.get("ui") === "simple") st.ui = "simple";
   if (invalid.length) st.invalid = invalid;
   return st;
 }
@@ -148,7 +155,6 @@ export function toSearch(st: UrlState): string {
   if (st.series) q.set("series", st.series);
   if (st.market) q.set("market", st.market);
   if (st.q) q.set("q", st.q);
-  if (st.ui) q.set("ui", st.ui);
   return `?${q.toString()}`;
 }
 

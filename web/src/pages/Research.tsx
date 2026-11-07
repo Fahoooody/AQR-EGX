@@ -634,7 +634,7 @@ export interface ResearchPageProps {
 export function ResearchPage({ mode, go, url, theme = "dark" }: ResearchPageProps) {
   const q = useQuery({ queryKey: ["research"], queryFn: api.research });
   const [wb, setWb] = useState<"none" | "quant" | "ml">("none");
-  const curUrl: UrlState = useMemo(() => url ?? { view: "research", ui: "simple" }, [url]);
+  const curUrl: UrlState = useMemo(() => url ?? { view: "research" }, [url]);
   const termTheme: "dark" | "light" = theme === "light" ? "light" : "dark";
   const termCtx: TermValue = useMemo(() => ({
     mode,
@@ -645,7 +645,7 @@ export function ResearchPage({ mode, go, url, theme = "dark" }: ResearchPageProp
     reportsReady: true,
     openPanel: (id: string) => {
       if (id === "quant" || id === "ml") setWb(id);
-      else go?.({ ui: undefined, ws: "research", panel: id }, true);
+      else go?.({ view: "terminal", ws: "research", panel: id }, true);
     },
   }), [mode, termTheme, curUrl, go]);
   const camps = useMemo(() => (q.data?.data.campaigns ?? []).map((c) => {
@@ -678,8 +678,8 @@ export function ResearchPage({ mode, go, url, theme = "dark" }: ResearchPageProp
     { key: "t", label: "Statement", render: (r) => cell(r, "Statement"), hidePhone: true },
   ];
 
-  const quantHref = toSearch({ ...curUrl, ui: undefined, ws: "research", panel: "quant" });
-  const mlHref = toSearch({ ...curUrl, ui: undefined, ws: "research", panel: "ml" });
+  const quantHref = toSearch({ ...curUrl, view: "terminal", ws: "research", panel: "quant" });
+  const mlHref = toSearch({ ...curUrl, view: "terminal", ws: "research", panel: "ml" });
 
   return (
     <div className="stack">
@@ -727,7 +727,7 @@ export function ResearchPage({ mode, go, url, theme = "dark" }: ResearchPageProp
                 {wb === "quant" ? "Hide Quant workbench" : "Open Quant workbench here"}
               </button>
               <a className="btn" href={quantHref}
-                onClick={(e) => { e.preventDefault(); go?.({ ui: undefined, ws: "research", panel: "quant" }, true); }}>
+                onClick={(e) => { e.preventDefault(); go?.({ view: "terminal", ws: "research", panel: "quant" }, true); }}>
                 Open Quant workbench in Terminal
               </a>
             </div>
@@ -749,7 +749,7 @@ export function ResearchPage({ mode, go, url, theme = "dark" }: ResearchPageProp
                 {wb === "ml" ? "Hide ML workbench" : "Open ML workbench here"}
               </button>
               <a className="btn" href={mlHref}
-                onClick={(e) => { e.preventDefault(); go?.({ ui: undefined, ws: "research", panel: "ml" }, true); }}>
+                onClick={(e) => { e.preventDefault(); go?.({ view: "terminal", ws: "research", panel: "ml" }, true); }}>
                 Open ML workbench in Terminal
               </a>
             </div>
