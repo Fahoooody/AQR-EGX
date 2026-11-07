@@ -11,6 +11,7 @@ import { day, money, num, qty, share, stamp, UNAVAILABLE } from "../lib";
 import { ContextLine, ErrorBox, Loading, Note, Pill, PriceStatus, Table, Tile } from "../ui";
 import { BPage } from "../shell/Bento";
 import { SecurityPanel, StockFinder } from "./Stock";
+import { StrategyEvidence } from "./strategyEvidence";
 
 const LAYOUT = "advanced";
 const Ctx = createContext<PageProps | null>(null);
@@ -45,14 +46,14 @@ function FinderPanel() {
 }
 
 function SecurityDetailPanel() {
-  const { rid, url, theme } = usePage();
+  const { rid, report, url, go, theme } = usePage();
   const list = useQuery({ queryKey: ["securities", rid], queryFn: () => api.securities(rid) });
   const sid = url.stock ?? list.data?.data.securities[0]?.security_id;
   const q = useQuery({ queryKey: ["security", rid, sid], queryFn: () => api.security(rid, sid!), enabled: !!sid });
   if (!sid) return <div className="panel-body muted small">Pick a security in the finder.</div>;
   if (q.isLoading) return <Loading />;
   if (q.error || !q.data) return <ErrorBox error={q.error} />;
-  return <div className="panel-body"><SecurityPanel d={q.data.data} rid={rid} theme={theme} /></div>;
+  return <div className="panel-body"><SecurityPanel d={q.data.data} rid={rid} theme={theme} evidence={<StrategyEvidence report={report} url={url} go={go} />} /></div>;
 }
 
 function HoldingsPanel() {

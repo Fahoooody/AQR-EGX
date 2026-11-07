@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import type { PageProps } from "../App";
+import { StrategyEvidence } from "./strategyEvidence";
 import { api } from "../api";
 import { DatedLine, ForecastRecord, RangeBars } from "../charts";
 import { day, matches, money, num, pct, qty, UNAVAILABLE } from "../lib";
@@ -68,7 +69,7 @@ export function StockFinder({ cards, selected, onPick }: { cards: TCardBrief[]; 
 /** One security in the Overview's card system (T-053): the price chart leads, the recommendation sits beside it, then
  *  key figures, the forecast and review conditions, risk and news. Full width on Stock details; inside a narrow panel of
  *  the Advanced workspace a container query stacks the cards. Every figure is the stored one, or says it is missing. */
-export function SecurityPanel({ d, rid, theme }: { d: TSecurityDetail; rid: string; theme: string }) {
+export function SecurityPanel({ d, rid, theme, evidence }: { d: TSecurityDetail; rid: string; theme: string; evidence?: ReactNode }) {
   const c = d.card;
   const primary = d.forecasts.find((f) => f.horizon === d.primary_horizon);
   const hasPrimary = !!primary && primary.kind !== "none" && primary.kind !== "abstained";
@@ -120,6 +121,7 @@ export function SecurityPanel({ d, rid, theme }: { d: TSecurityDetail; rid: stri
             </Note>
           ) : null}
           {rt?.fees ? <p className="ob-muted ob-fine">Modeled fees for buying and later selling this size: {rt.fees} EGP ({rt.orders ?? "?"} orders). {d.cost_model_label}</p> : null}
+          {evidence}
         </BCard>
 
         {/* key figures */}
@@ -250,12 +252,15 @@ export function StockPage({ rid, report, url, go, theme }: PageProps) {
       ctrls={<span className="ob-ccy" title="Prices are shown in the currency stored with each security. The app does not convert currencies.">Values as stored</span>}>
       <ContextLine meta={list.data.meta} />
       {unavailable ? <Note tone="warn">{unavailable} Choose a security below; no other security is shown in its place.</Note> : null}
-      <details open={!url.stock || !!unavailable}>
-        <summary>Find a security ({cards.length} in this report)</summary>
+      {/* The price chart leads (T-054): the finder stays closed whenever a security is shown, the first one included, and
+          opens only when there is none to show. Its summary names the shown security so the choice stays visible. */}
+      <details className="aq-finder" open={!sid || !!unavailable}>
+        <summary>{sid ? <>Showing <strong>{cards.find((c) => c.security_id === sid)?.ticker ?? sid}</strong> · Find another security ({cards.length} in this report)</>
+          : <>Find a security ({cards.length} in this report)</>}</summary>
         <div className="inner"><StockFinder cards={cards} selected={sid} onPick={pick} /></div>
       </details>
       {detail.isLoading ? <Loading what="Loading the security" /> : detail.error ? <ErrorBox error={detail.error} />
-        : detail.data ? <SecurityPanel d={detail.data.data} rid={rid} theme={theme} /> : null}
+        : detail.data ? <SecurityPanel d={detail.data.data} rid={rid} theme={theme} evidence={<StrategyEvidence report={report} url={url} go={go} />} /> : null}
     </BPage>
   );
 }

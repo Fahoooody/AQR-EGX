@@ -9,6 +9,8 @@ import type { TReportRef } from "../schemas";
 import { Icon } from "../ui";
 import { floorPct } from "../pages/Overview";
 import { Sparkline, TickGauge, TickStrip } from "../pages/overview/charts";
+import { changeFigure, changeSentence, valueChange, valueSeries } from "../pages/overview/valueHistory";
+import { evidenceFor } from "../pages/strategyEvidence";
 import { PANELS, WS_LABEL } from "../terminal/registry";
 import type { Tone } from "./Bento";
 
@@ -67,21 +69,19 @@ function OverviewPreview({ report }: { report: TReportRef }) {
   if (ov.isLoading) return <Wait />;
   if (ov.error || !ov.data) return <Why title="Preview not available">{errText(ov.error)}</Why>;
   const total = toNumber(ov.data.data.book.equity);
-  // the same series as the Overview: stored values before this report's session, then this report's own total
-  const hist = (eq.data?.data ?? []).filter((p) => p.session < report.as_of_session).map((p) => p.equity);
-  if (total !== null) hist.push(total);
-  const pts = total !== null ? hist.slice(-30) : [];
-  const change = pts.length > 1 ? pts[pts.length - 1]! - pts[0]! : null;
+  // the same series, window and change as the Overview's default view (pages/overview/valueHistory.ts)
+  const pts = valueSeries(eq.data?.data, report.as_of_session, total);
+  const vc = valueChange(pts);
   return (
     <>
       <div className="ob-row ob-figrow">
         <span className="ob-big aq-hero-fig">{num(ov.data.data.book.equity)}</span>
         {total !== null ? <span className="ob-unit">EGP</span> : null}
         <span className="ob-muted aq-hero-delta">{total === null ? "No total value is stored in this report."
-          : change === null ? (eq.isLoading ? "Loading recorded values…" : "A change needs two recorded values.")
-            : <><span className="ob-acc ob-mono">{change >= 0 ? "↑" : "↓"} {money(Math.abs(change))}</span> over the last {pts.length} recorded values; includes deposits and withdrawals</>}</span>
+          : vc === null ? (eq.isLoading ? "Loading recorded values…" : "A change needs two recorded values.")
+            : <><span className="ob-acc ob-mono">{changeFigure(vc)}</span> {changeSentence(vc)}</>}</span>
       </div>
-      {pts.length > 1 ? <div className="aq-spark-wide"><Sparkline values={pts} w={640} h={96} /></div> : null}
+      {vc !== null ? <div className="aq-spark-wide"><Sparkline values={pts.map((p) => p.value)} w={640} h={96} /></div> : null}
       <p className="ob-muted">Portfolio value recorded in daily reports · {ov.data.data.counts.in_report} securities in the report of {day(report.as_of_session)}</p>
     </>
   );
@@ -146,11 +146,14 @@ function ResearchPreview() {
   if (r.error || !r.data) return <Why title="Preview not available">{errText(r.error)}</Why>;
   const d = r.data.data;
   const passed = d.packets.filter((p) => p.all_passed).length;
+  const ev = d.current_strategy ? evidenceFor(d.current_strategy, d) : null;
+  // T-054: a strategy in use through a demo approval is never called "approved"
+  const kind = !ev ? "" : ev.ownerApproval ? " · owner approval" : ev.demoApproval ? " · demo approval, gates not passed" : "";
   return (
     <>
       <div className="ob-row ob-between ob-base"><span className="ob-big ob-big-s">{d.campaigns.length}</span><span className="ob-muted">research {d.campaigns.length === 1 ? "campaign" : "campaigns"} recorded</span></div>
       <div className="ob-list ob-list-tight">
-        <div className="ob-row ob-li"><i className="ob-tile">S</i><span className="ob-li-k">Approved strategy</span><span className="ob-li-v aq-li-text">{d.current_strategy ?? "None: baseline forecasts only"}</span></div>
+        <div className="ob-row ob-li"><i className="ob-tile">S</i><span className="ob-li-k">Strategy in use</span><span className="ob-li-v aq-li-text">{d.current_strategy ? `${d.current_strategy}${kind}` : "None: baseline forecasts only"}</span></div>
         <div className="ob-row ob-li ob-rule"><i className="ob-tile">P</i><span className="ob-li-k">Evidence packets passing every gate</span><span className="ob-mono ob-li-v">{share(passed, d.packets.length)}</span></div>
         <div className="ob-row ob-li ob-rule"><i className="ob-tile">Q</i><span className="ob-li-k">Saved questions</span><span className="ob-mono ob-li-v">{qs.isLoading ? "…" : qs.error || !qs.data ? "Not available" : qs.data.data.questions.length}</span></div>
       </div>
@@ -231,11 +234,13 @@ export function Home({ report, reportsReady, reportsFailed, mode, url, go }: Hom
         <Widget view="portfolio" tone="graph" span="ob-alloc aq-w-tall" title="Portfolio" icon="wallet" {...w}>
           <PortfolioPreview report={report} />
         </Widget>
+        {/* T-054: Stock details and Research come right after the portfolio (in reading, keyboard and phone order alike);
+            the data, workspace and terminal widgets follow. Desktop rows stay full: 3 + 6 + 3, then 3 + 3 + 6 columns. */}
+        <Widget view="stock" tone="copper" span="ob-kpi" title="Stock details" icon="stock" {...w}><StockPreview report={report} /></Widget>
+        <Widget view="research" tone="pink" span="aq-w-half" title="Research" icon="flask" {...w}><ResearchPreview /></Widget>
         <Widget view="market" tone="lime" span="ob-kpi" title="Market data" icon="doc" {...w}><MarketPreview /></Widget>
         <Widget view="system" tone="glass" span="ob-kpi" title="Data & system" icon="server" {...w}><SystemPreview report={report} /></Widget>
         <Widget view="workspace" tone="glass" span="ob-kpi" title="Advanced workspace" icon="grid" {...w}><WorkspacePreview report={report} /></Widget>
-        <Widget view="stock" tone="copper" span="ob-kpi" title="Stock details" icon="stock" {...w}><StockPreview report={report} /></Widget>
-        <Widget view="research" tone="pink" span="aq-w-half" title="Research" icon="flask" {...w}><ResearchPreview /></Widget>
         <Widget view="terminal" tone="green" span="aq-w-half" title="Terminal" icon="grid" {...w}><TerminalPreview /></Widget>
       </div>
       <p className="ob-muted aq-home-foot">Suggestions only. EGX Quant Lab never places orders; you decide and trade at your broker.</p>

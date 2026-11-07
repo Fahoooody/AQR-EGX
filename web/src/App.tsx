@@ -40,6 +40,11 @@ export const DESTINATIONS: { view: View; label: string; icon: string }[] = [
   { view: "terminal", label: "Terminal", icon: "grid" },
 ];
 
+/** A notice's full sentence, with a one-line version shown instead on a phone; assistive tech always reads the full one. */
+function ShortLong({ short, long }: { short: string; long: string }) {
+  return <span className="aq-sl"><span className="aq-long">{long}</span><span className="aq-short" aria-hidden="true">{short}</span></span>;
+}
+
 type ThemeChoice = "system" | "light" | "dark";
 
 function storedTheme(): ThemeChoice {
@@ -136,14 +141,20 @@ export function App() {
     // the terminal keeps its own dense panel styles, so only the pages take Simple View's shared component rules
     <div className={terminal ? "aq" : "aq simple-ui"} data-view={url.view}>
       <a className="skip" href="#main">Skip to content</a>
+      {/* Two groups (T-054): the way home and the page name, then the tools. On a wide screen both groups are transparent
+          to layout, so the bar is one row as before; on a phone the first group is a slim row that stays at the top while
+          the page scrolls, and the tools scroll away with the page. */}
       <header className="aq-bar">
-        <a className="aq-brand" href={homeHref} onClick={goHome} aria-label="EGX Quant Lab: home">
-          <span className="simple-brand-mark"><Icon name="stock" size={15} /></span><span className="aq-brand-name">EGX Quant Lab</span>
-        </a>
-        <nav className="aq-crumb" aria-label="Location">
-          <a href={homeHref} onClick={goHome} aria-label="Home" aria-current={url.view === "home" ? "page" : undefined}><Icon name="grid" size={14} /><span>Home</span></a>
-          {here ? <><span aria-hidden="true">/</span><strong aria-current="page"><Icon name={here.icon} size={14} /> {here.label}</strong></> : null}
-        </nav>
+        <div className="aq-bar-nav">
+          <a className="aq-brand" href={homeHref} onClick={goHome} aria-label="EGX Quant Lab: home">
+            <span className="simple-brand-mark"><Icon name="stock" size={15} /></span><span className="aq-brand-name">EGX Quant Lab</span>
+          </a>
+          <nav className="aq-crumb" aria-label="Location">
+            <a href={homeHref} onClick={goHome} aria-label="Home" aria-current={url.view === "home" ? "page" : undefined}><Icon name="grid" size={14} /><span>Home</span></a>
+            {here ? <><span aria-hidden="true">/</span><strong aria-current="page"><Icon name={here.icon} size={14} /> {here.label}</strong></> : null}
+          </nav>
+        </div>
+        <div className="aq-bar-tools">
         {!terminal ? <SimpleSearch rid={report?.report_id} go={go} /> : <span className="aq-grow" />}
         <div className="aq-ctrls">
           {list.length ? (
@@ -168,21 +179,25 @@ export function App() {
             </button>
           ))}
         </div>
+        </div>
       </header>
 
       <div className="aq-notes">
-        {mode ? <div className={`banner ${mode}`} role="status"><Icon name={mode === "demo" ? "warn" : "info"} size={14} /><span>{mode === "demo" ? "DEMO: fictional companies and assumed rules. Nothing here is evidence or advice." : "REAL MODE: suggestions only. You place every order yourself; this program never trades."}</span></div> : null}
+        {/* On a phone each notice shows a one-line version; the full sentence stays for screen readers (T-054). */}
+        {mode ? <div className={`banner ${mode}`} role="status"><Icon name={mode === "demo" ? "warn" : "info"} size={14} />
+          {mode === "demo" ? <ShortLong short="DEMO: fictional data. Not evidence or advice." long="DEMO: fictional companies and assumed rules. Nothing here is evidence or advice." />
+            : <ShortLong short="REAL MODE: you place every order; this only suggests." long="REAL MODE: suggestions only. You place every order yourself; this program never trades." />}</div> : null}
         {reportNote ? <Note tone="warn" icon="warn">{reportNote}</Note> : null}
         {report && !report.is_latest ? (
           <Note tone="warn" icon="warn">
-            You are viewing an older report ({day(report.as_of_session)}, issued {stamp(report.issued_at)}). Its
-            suggestions may be out of date; the newest report is first in the list.
+            <ShortLong short={`Older report (${day(report.as_of_session)}): suggestions may be out of date.`}
+              long={`You are viewing an older report (${day(report.as_of_session)}, issued ${stamp(report.issued_at)}). Its suggestions may be out of date; the newest report is first in the list.`} />
           </Note>
         ) : null}
         {report?.clock && report.clock !== "recorded" ? (
           <Note tone="neutral">
-            This report was rebuilt from stored data with the “{report.clock}” clock (what was available at each date),
-            not what the program knew when it first ran.
+            <ShortLong short={`Rebuilt from stored data (“${report.clock}” clock).`}
+              long={`This report was rebuilt from stored data with the “${report.clock}” clock (what was available at each date), not what the program knew when it first ran.`} />
           </Note>
         ) : null}
         {/* The market view reads no report at all, so a home without a daily-report database must not present its
