@@ -1,7 +1,7 @@
 # T-051 — Finance Bento component as a synthetic demo entry
 
-Status: REVIEW (code complete at b31532c, checks PASS; licence and any review or integration are the owner's; not pushed)
-Writer: none (paused 2026-11-07; was Claude Code / claude-opus-5-5)
+Status: DONE (integrated locally at ef669d3 on the owner's instruction; post-integration acceptance PASS there; not pushed; demo entry only, outside the application build)
+Writer: none (closed 2026-11-07; was Claude Code / claude-opus-5-5, also the owner-named integrator)
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-051   Branch: task/T-051   Base: 40b7243a081e48933af162cbe8229d25283aa74f
 Resources: test-home
 Frontend checks: needed: npm ci in this worktree's web\, checked before merging
@@ -72,6 +72,9 @@ This file. Every other change needs a new stamp.
 
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-07 09:37 | PASS, 596 tests | merge `ef669d3`, detached T-051-check, clean | `npm --prefix web run test` | `20261107T093724883Z_746b4a_ef669d3f` |
+| 2026-11-07 09:37 | PASS | merge `ef669d3`, detached T-051-check, clean | `npm --prefix web run build` | `20261107T093709622Z_2345d4_ef669d3f` |
+| 2026-11-07 09:36 | PASS | merge `ef669d3`, detached T-051-check, clean | `npm --prefix web run typecheck` | `20261107T093655927Z_94dd0a_ef669d3f` |
 | 2026-11-07 09:34 | PASS | `cd9350a` (docs-only change since `b31532c`), clean | `npm --prefix web run test` | `20261107T093408766Z_4d4438_cd9350ab` |
 | 2026-11-07 08:57 | PASS, 596 tests | `b31532c`, clean | `npm --prefix web run test` | `20261107T085740804Z_22c7bd_b31532c0` |
 | 2026-11-07 08:57 | PASS | `b31532c`, clean | `npm --prefix web run build` | `20261107T085727619Z_176f0b_b31532c0` |
@@ -92,6 +95,8 @@ This file. Every other change needs a new stamp.
 
 ## Log (newest first)
 
+- 2026-11-07 Claude Code / claude-opus-5-5 (owner-named integrator): merged at `ef669d3` (parents `40b7243`, `fd2c91c`), no conflict; the integration checkout was clean at `40b7243`, T-051's own base, and `cd9350a` is the last change outside this file, stamped PASS. Acceptance in detached T-051-check: typecheck, build and test PASS; `web/dist` again holds only `index.html` and no bento code. No separate review: the change is a demo entry with no numerical, financial, data or application-screen effect, so the AGENTS.md review rule for consequential changes does not apply. Closed DONE. Not pushed; branches and worktrees kept.
+
 - 2026-11-07 Claude Code / claude-opus-5-5: recorded the owner's MIT confirmation in this file and `docs/REUSE_AND_LICENCES.md` at `cd9350a`; test re-stamped PASS there. Not integrated, not pushed.
 
 - 2026-11-07 Claude Code / claude-opus-5-5: component, demo, alias and reuse record committed at `b31532c`; typecheck, build and test PASS there. No separate review was run: demo-only, no numerical or financial change. Not integrated, not pushed.
@@ -99,4 +104,4 @@ This file. Every other change needs a new stamp.
 
 ## Next action
 
-Owner: choose whether this demo entry is integrated (and name the integrator) or stays on `task/T-051`.
+None for this task. Owner: any push, and whether worktrees T-051 and T-051-check are removed. Any use on a real screen needs its own task (see Limits).
