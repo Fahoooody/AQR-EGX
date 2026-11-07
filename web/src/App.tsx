@@ -141,7 +141,7 @@ export function App() {
           <span className="simple-brand-mark"><Icon name="stock" size={15} /></span><span className="aq-brand-name">EGX Quant Lab</span>
         </a>
         <nav className="aq-crumb" aria-label="Location">
-          <a href={homeHref} onClick={goHome} aria-current={url.view === "home" ? "page" : undefined}><Icon name="grid" size={14} /><span>Home</span></a>
+          <a href={homeHref} onClick={goHome} aria-label="Home" aria-current={url.view === "home" ? "page" : undefined}><Icon name="grid" size={14} /><span>Home</span></a>
           {here ? <><span aria-hidden="true">/</span><strong aria-current="page"><Icon name={here.icon} size={14} /> {here.label}</strong></> : null}
         </nav>
         {!terminal ? <SimpleSearch rid={report?.report_id} go={go} /> : <span className="aq-grow" />}
@@ -160,13 +160,13 @@ export function App() {
           ) : null}
           {mode ? <span className={`aq-mode ${mode}`} title={session.data?.data.home_name ? `Workspace: ${session.data.data.home_name}` : undefined}>
             <span className="simple-mode"><i />{mode === "real" ? "Real mode" : "Demo account"}</span></span> : null}
-          <div className="seg aq-theme" role="group" aria-label="Colour theme">
-            {(["system", "light", "dark"] as ThemeChoice[]).map((t) => (
-              <button key={t} type="button" aria-pressed={themeChoice === t} onClick={() => setThemeChoice(t)}>
-                {t === "system" ? "Auto" : t === "light" ? "Light" : "Dark"}
-              </button>
-            ))}
-          </div>
+        </div>
+        <div className="seg aq-theme" role="group" aria-label="Colour theme">
+          {(["system", "light", "dark"] as ThemeChoice[]).map((t) => (
+            <button key={t} type="button" aria-pressed={themeChoice === t} onClick={() => setThemeChoice(t)}>
+              {t === "system" ? "Auto" : t === "light" ? "Light" : "Dark"}
+            </button>
+          ))}
         </div>
       </header>
 
