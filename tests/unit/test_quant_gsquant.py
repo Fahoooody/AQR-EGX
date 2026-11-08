@@ -155,6 +155,10 @@ def test_missing_close_never_becomes_a_return_and_gs_window_conventions_hold():
     dd = res.artifacts["max_drawdown"]["A"]
     assert (dd.dropna() <= 0).all()
     assert res.artifacts["per_security"].loc["A", "max_drawdown"] == pytest.approx(float(dd.min()))
+    # falsify the carry-forward wording on a falling path: the gap session must carry the prior running worst
+    q = _panel({"A": [10, 9, np.nan, 8, 8.5, 9]})
+    dd2 = _run_direct(q, window=3).artifacts["max_drawdown"]["A"]
+    assert dd2.iloc[1] == pytest.approx(-0.1) and dd2.iloc[2] == pytest.approx(-0.1)
 
 
 @needs_gs
