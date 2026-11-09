@@ -3,6 +3,7 @@
 // a profile does not set is shown as "Not set", never as zero. No profile is called verified, and nothing here selects
 // or edits one.
 import { useQuery } from "@tanstack/react-query";
+import { Fragment } from "react";
 import { api } from "../api";
 import type { TFeeProfiles } from "../schemas";
 import { ErrorBox, Loading, Note, Pill, Section } from "../ui";
@@ -75,16 +76,17 @@ function ProfileCard({ p }: { p: Profile }) {
         </div>
       </div>
       <p className="small" style={{ margin: 0 }}>{p.label}</p>
+      {/* the house two-column term grid (styles.css .kv): dt/dd must be its direct children; it stacks on phones */}
       <dl className="kv" style={{ margin: 0 }}>
         {terms(p).map(([k, v]) => (
-          <div key={k} className="row" style={{ gap: 8 }}><dt className="muted small" style={{ minWidth: 150 }}>{k}</dt><dd style={{ margin: 0 }}>{v}</dd></div>
+          <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>
         ))}
         {excluded.length ? (
-          <div className="row" style={{ gap: 8 }}><dt className="muted small" style={{ minWidth: 150 }}>Not included</dt>
-            <dd style={{ margin: 0 }} className="small">{excluded.join(", ")} (excluded by the profile, not evidence they are zero)</dd></div>
+          <><dt>Not included</dt>
+            <dd className="small" style={{ fontWeight: 400 }}>{excluded.join(", ")} (excluded by the profile, not evidence they are zero)</dd></>
         ) : null}
-        <div className="row" style={{ gap: 8 }}><dt className="muted small" style={{ minWidth: 150 }}>Result identity</dt>
-          <dd style={{ margin: 0 }}><code style={{ overflowWrap: "anywhere" }}>{p.identity}</code></dd></div>
+        <dt>Result identity</dt>
+        <dd><code>{p.identity}</code></dd>
       </dl>
       <ul className="points" aria-label={`Where ${p.profile_id} can be used`}>
         {PATHS.map(([key, label]) => {
