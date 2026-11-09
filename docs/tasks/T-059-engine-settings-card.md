@@ -1,6 +1,6 @@
 # T-059 — Engine Settings slice 3: read-only fee-profile card on Data & system
 
-Status: REVIEW (independent review ACCEPT on final code bd54710; integration authorised 2026-11-09)
+Status: DONE (integrated locally 2026-11-09 at 2bc85f8 on the owner's "Yes, integrate T-059"; detached acceptance PASS; not pushed)
 Writer: Claude Code / Opus 5.5, since 2026-11-09 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-059   Branch: task/T-059   Base: b7303e5
 Resources: test-home
@@ -56,6 +56,7 @@ C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-059\runs\. The full vitest 
 
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-09 15:29-15:30 | PASS POST-INTEGRATION: typecheck, test (39 files, 636 passed), build | DETACHED merge 2bc85f8f, 0 changed paths, npm ci in T-059-check\web | verify.ps1 -Task T-059 -ExpectBranch DETACHED -CommandLine "npm --prefix web run typecheck" / "... test" / "... build" (worktree T-059-check) | runs/20261109T152926454Z_7c0e0d_2bc85f8f, runs/20261109T152945523Z_e27d61_2bc85f8f, runs/20261109T153017547Z_58e1a8_2bc85f8f |
 | 2026-11-09 15:24 | PASS FINAL (built) | CLEAN HEAD bd54710c | verify.ps1 -Task T-059 -CommandLine "npm --prefix web run build" | runs/20261109T152439632Z_6659b6_bd54710c |
 | 2026-11-09 15:24 | PASS FINAL (39 files, 636 tests passed) | CLEAN HEAD bd54710c | verify.ps1 -Task T-059 -CommandLine "npm --prefix web run test" | runs/20261109T152409634Z_ad1f85_bd54710c |
 | 2026-11-09 15:23 | PASS FINAL (tsc --noEmit) | CLEAN HEAD bd54710c | verify.ps1 -Task T-059 -CommandLine "npm --prefix web run typecheck" | runs/20261109T152353970Z_9166d3_bd54710c |
@@ -84,11 +85,12 @@ the writer's and the model is different (writer: Opus 5.5). Reports are under ou
 | bd54710 (final code) | same | ACCEPT. The restored guard cannot hide a run path | Report: REVIEW_bd54710.md |
 
 ## Log (newest first)
+- 2026-11-09 Claude Code / Opus 5.5 (integrator): owner said "Yes, integrate T-059". Merged --no-ff as 2bc85f8 (code
+  identical to bd54710); detached T-059-check acceptance PASS (typecheck, 636 tests, build).
 - 2026-11-09 Claude Code / Opus 5.5: final code bd54710; FINAL clean stamps typecheck, 636 tests and build PASS;
   browser observation at desktop and 390 px; review ACCEPT_WITH_MINOR, fixed, then ACCEPT twice. Status REVIEW.
 - 2026-11-09 Claude Code / Opus 5.5: task created at base b7303e5; worktree task/T-059.
 
 ## Next action
-Owner decision: integrate task/T-059 (final code bd54710; the branch tip is this record) into
-claude/egx-quant-lab-build-xrej1s. Then rerun typecheck, test and build in a detached `T-059-check` worktree with
-`-ExpectBranch DETACHED` (npm ci there first). Product next: the per-home editable profile store (Engine Settings slice 4).
+Owner decisions only: whether to push the integration branch (D5) and whether worktrees T-059 and T-059-check are
+removed. Product next: the per-home editable profile store (Engine Settings slice 4).
