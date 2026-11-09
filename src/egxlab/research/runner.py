@@ -38,7 +38,7 @@ from egxlab import contracts as C
 from egxlab.contracts import content_hash, utcnow
 from egxlab.db.store import ReadOnlyStore, Store
 from egxlab.execution import definition as DEF
-from egxlab.execution.fees import cost_model, get_profile, scale_rulebook_fees
+from egxlab.execution.fees import cost_model, get_profile, pin_home_profiles, scale_rulebook_fees
 from egxlab.execution.replay import ReplayParams, simulate
 from egxlab.execution.rules import LAB_SCOPE, RuleBook, TradeContext
 from egxlab.features.spec import expr_from_formula, lookback
@@ -394,6 +394,7 @@ def run_hypothesis(store_ro: Store, writer: Store, hypothesis: C.Hypothesis, *, 
                    code_revision: str, gate_spec: REG.GateSpec | None = None) -> RunOutcome:
     if not writer.writable:
         raise ReadOnlyStore("run_hypothesis needs a writable writer handle for TrialRecords")
+    store_ro = pin_home_profiles(store_ro)      # one home fee-profile version for every pricing and recording site
     cfg = {**DEFAULT_CONFIG, **config}
     gate_spec = gate_spec or REG.GateSpec(gate_spec_id="default", origin=C.Origin(cfg["origin"]))
     fam, hid = hypothesis.family, hypothesis.hypothesis_id

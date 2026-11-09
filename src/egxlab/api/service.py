@@ -6,6 +6,7 @@ Every read opens a read-only store handle for the duration of the call (no write
 from __future__ import annotations
 
 import json
+import sqlite3
 import threading
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
@@ -411,6 +412,14 @@ class ReadService:
 
         ro = Store.open_readonly(self.settings.db_path) if self.settings.db_path.exists() else None
         try:
+            if ro is not None:
+                try:
+                    ro = F.pin_home_profiles(ro)   # one read, so identities and version counts agree
+                except sqlite3.OperationalError as e:
+                    if "no such table" not in str(e):  # locked or damaged: a fault, never "no home profiles"
+                        raise
+                    ro.close()                         # a file without the store's tables yet holds no home profiles
+                    ro = None
             try:
                 profiles = F.load_profiles(store=ro)
             except F.CostProfileError as e:    # a broken shipped config is a server fault, not a bad request

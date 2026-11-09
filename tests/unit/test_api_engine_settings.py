@@ -170,3 +170,18 @@ def test_an_invalid_home_profile_is_refused_and_nothing_is_saved(tmp_path, bad):
     r = c.post(SAVE, json={**HOME, **bad}, headers=W)
     assert r.status_code == 200 and r.json()["data"]["ok"] is False and r.json()["data"]["message"].startswith("Refused")
     assert not any(p["source"] == "home" for p in c.get(URL).json()["data"]["profiles"])
+
+
+def test_review_4_a_database_file_without_tables_lists_the_shipped_profiles(tmp_path):
+    import sqlite3
+
+    c, st = client(tmp_path)
+    st.db_path.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(st.db_path)
+    con.execute("CREATE TABLE unrelated (x)")            # a file that exists but is not yet a store
+    con.commit()
+    con.close()
+    r = c.get(URL)
+    assert r.status_code == 200, r.text
+    got = rows(r.json())
+    assert set(got) == set(F.load_profiles()) and all(p["source"] == "shipped" for p in got.values())

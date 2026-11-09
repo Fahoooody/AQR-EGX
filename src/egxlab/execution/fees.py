@@ -176,7 +176,9 @@ def _load(path: str) -> dict[str, FeeProfile]:
 # place. They are visible only to a caller that passes that home's store; a caller without it does not know a ``home-``
 # id and raises (fail closed), so no run is ever priced with a substitute.
 HOME_PREFIX = "home-"
-_HOME_ID = re.compile(r"home-[a-z0-9][a-z0-9.-]{0,47}")
+_HOME_ID = re.compile(r"home-[a-z0-9][a-z0-9.-]{0,46}")          # 52 characters at most, as documented
+_CURRENCY = re.compile(r"[A-Z]{3}")
+_CHARGING_KEYS = ("fixed_per_order", "buy_rate", "sell_rate", "min_per_order")
 HOME_KEYS = ("label", "currency", "fixed_per_order", "buy_rate", "sell_rate", "min_per_order", "max_per_order",
              "effective_from", "excluded")
 
@@ -215,6 +217,29 @@ def _home_profiles(store: Any) -> dict[str, FeeProfile]:
     return {pid: _home_profile(r) for pid, r in latest.items()}
 
 
+class _PinnedHomeProfiles:
+    """A store whose saved home fee-profile versions are frozen as first read; every other read passes through. One run
+    resolves its profile at several sites (pricing, the recorded description, the cost identity, the rules in force), so
+    a save made while it runs must not let them disagree (T-060 review 5)."""
+
+    def __init__(self, store: Any) -> None:
+        self._store = store
+        self._rows = tuple(store.query(UserFeeProfile))
+
+    def query(self, cls: Any, **kw: Any) -> list[Any]:
+        if cls is UserFeeProfile and not kw:
+            return list(self._rows)
+        return self._store.query(cls, **kw)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._store, name)
+
+
+def pin_home_profiles(store: Any) -> Any:
+    """``store`` with its home fee profiles frozen for the rest of one run (idempotent; ``None`` stays ``None``)."""
+    return store if store is None or isinstance(store, _PinnedHomeProfiles) else _PinnedHomeProfiles(store)
+
+
 def _normalise(definition: Mapping[str, Any]) -> dict[str, Any]:
     unknown = sorted(set(definition) - set(HOME_KEYS) - {"profile_id"})
     if unknown:
@@ -226,13 +251,21 @@ def _normalise(definition: Mapping[str, Any]) -> dict[str, Any]:
             continue
         if k == "excluded":
             out[k] = [str(x) for x in v]
-        elif k in ("label", "currency", "effective_from"):
+        elif k == "currency":
+            ccy = str(v).strip().upper()
+            if not _CURRENCY.fullmatch(ccy):
+                raise CostProfileError(f"currency {v!r} must be a three-letter ISO code such as EGP")
+            out[k] = ccy
+        elif k in ("label", "effective_from"):
             out[k] = str(v).strip()
         else:
             try:
-                out[k] = str(Decimal(str(v).strip()).normalize())
+                d = Decimal(str(v).strip())
             except InvalidOperation:
                 raise CostProfileError(f"{k} {v!r} is not a decimal number") from None
+            if not d.is_finite():
+                raise CostProfileError(f"{k} {v!r} is not a finite decimal number")
+            out[k] = format(d.normalize(), "f")          # plain notation: "10", never "1E+1"
     return out
 
 
@@ -250,6 +283,10 @@ def save_user_fee_profile(store: Any, definition: Mapping[str, Any], *, saved_at
     norm = _normalise(definition)
     if not norm.get("label"):
         raise CostProfileError("a home profile needs a label that says what it models")
+    if not any(Decimal(norm[k]) > 0 for k in _CHARGING_KEYS if k in norm):
+        # owner decision pending (T-060 review, ESCALATE): a silent zero-cost model would flatter results
+        raise CostProfileError(f"a home profile must set at least one fee term above zero ({', '.join(_CHARGING_KEYS)}); "
+                               "a zero-cost profile is not accepted")
     versions = home_versions(store, pid)
     if versions and versions[-1].definition == norm:
         return versions[-1], False
