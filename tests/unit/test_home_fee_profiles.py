@@ -168,6 +168,23 @@ def test_non_finite_numbers_are_refused(store, bad):
         F.save_user_fee_profile(store, {**BASE, "buy_rate": bad}, saved_at=T1)
 
 
+def test_minus_zero_is_zero_so_a_resave_adds_no_version(store):
+    F.save_user_fee_profile(store, {**BASE, "fixed_per_order": "0"}, saved_at=T1)
+    _, new = F.save_user_fee_profile(store, {**BASE, "fixed_per_order": "-0.00"}, saved_at=T2)
+    assert not new and count(store) == 1
+
+
+def test_a_copied_pin_does_not_recurse():
+    import copy
+
+    class S:
+        def query(self, cls, **kw):
+            return []
+
+    pinned = F.pin_home_profiles(S())
+    assert copy.copy(pinned).query(F.UserFeeProfile) == []
+
+
 def test_review_6_the_id_is_at_most_52_characters(store):
     ok = "home-" + "a" * 47
     assert len(ok) == 52
@@ -200,7 +217,9 @@ RESOLVERS = {"cost_model", "cost_model_for", "get_profile", "cost_identity", "ru
 @pytest.mark.parametrize("rel", ["pipeline.py", "research/runner.py", "research/loop.py"])
 def test_every_profile_lookup_in_the_run_paths_passes_the_store(rel):
     """A home profile resolves only with its store, so a call site that forgets ``store`` would fail for home profiles
-    (or, for a shipped id, silently skip the home). Each lookup in these run paths must pass one (T-060 review)."""
+    (or, for a shipped id, silently skip the home). Each lookup in these run paths must pass one (T-060 review).
+    Name-based: an aliased import or a ``store=None`` keyword would pass it, so the end-to-end research run below is the
+    behavioural proof; the research loop resolves through its writer store, which the writer lock keeps from changing."""
     tree = ast.parse((SRC / rel).read_text(encoding="utf-8"))
     calls = []
     for node in ast.walk(tree):

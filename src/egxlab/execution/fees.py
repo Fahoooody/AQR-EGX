@@ -232,6 +232,8 @@ class _PinnedHomeProfiles:
         return self._store.query(cls, **kw)
 
     def __getattr__(self, name: str) -> Any:
+        if name.startswith("_"):             # never recurse through a half-built copy (copy/pickle skip __init__)
+            raise AttributeError(name)
         return getattr(self._store, name)
 
 
@@ -265,7 +267,7 @@ def _normalise(definition: Mapping[str, Any]) -> dict[str, Any]:
                 raise CostProfileError(f"{k} {v!r} is not a decimal number") from None
             if not d.is_finite():
                 raise CostProfileError(f"{k} {v!r} is not a finite decimal number")
-            out[k] = format(d.normalize(), "f")          # plain notation: "10", never "1E+1"
+            out[k] = "0" if d == 0 else format(d.normalize(), "f")   # plain notation ("10", never "1E+1"); "-0" is "0"
     return out
 
 
