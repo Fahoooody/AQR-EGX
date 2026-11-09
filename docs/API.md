@@ -45,6 +45,7 @@ Numbers are passed as stored (decimal strings or floats). `null` means unavailab
 | `/api/v1/portfolio/history` | equity per stored report |
 | `/api/v1/ledger` | ledger rows now, which entries can still be corrected |
 | `/api/v1/risk-profiles?report=` | available profiles; which one a report used (changing it never changes issued reports) |
+| `/api/v1/engine-settings/fee-profiles` | read only (since 9 Nov 2026, T-058): every modeled-fee profile in `config/fee_profiles.json` with its unaltered `description` (the dict `cost_identity` hashes), `identity` (`<id>@<sha16>`, what a result is bound to), `status` (OWNER_MODEL, RULEBOOK or SCENARIO; none is a verified tariff by itself), whether it is this home's configured `cost_profile` (an unknown configured id is reported, never defaulted), and `usable_in` per run path (replay; quant panel simulators, which apply only a fixed per-order fee). `editable` is false: profiles change only by editing the config file |
 | `/api/v1/research` | campaigns, strategies, packets with server-computed approvability, approvals |
 | `/api/v1/system?report=` | blockers, sources, quarantine, runs, collector runs and the scheduled task (partial runs shown as partial), health, AI settings |
 | `/api/v1/system/freshness?window=60\|all` | price freshness per security |

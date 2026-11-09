@@ -401,6 +401,49 @@ class ReadService:
                                              "does not promise higher returns. Requesting a new report from this screen is "
                                              "not available yet.")))
 
+    # ------------------------------------------------------------------ engine settings (read only)
+    def fee_profiles(self) -> A.Envelope[A.FeeProfiles]:
+        """Every modeled-fee profile with the identity results bind to and the run paths that can apply it. Reads only
+        ``config/fee_profiles.json``; never opens the store and never changes which profile a run uses."""
+        from egxlab.execution.definition import cost_identity
+        from egxlab.execution.fees import CostProfileError, load_profiles
+
+        try:
+            profiles = load_profiles()
+        except CostProfileError as e:      # a broken shipped config is a server fault, not a bad request
+            raise RuntimeError(f"fee profile configuration is invalid: {e}") from None
+        configured = str(getattr(self.settings, "cost_profile", "") or "")
+        known = configured in profiles
+        replay_note = {
+            "flat_per_order": "Applied per executed order ID by replay, research runs and daily reports.",
+            "scenario": ("Applied per executed order ID by replay, research runs and daily reports; a trade before the "
+                         "effective date or in another currency is an unknown term and blocks."),
+            "rule_schedule": ("Prices from VERIFIED RuleBook cost rules; any missing required component blocks the run "
+                              "instead of costing zero."),
+        }
+        rows = []
+        for pid in sorted(profiles):
+            p = profiles[pid]
+            flat = p.kind == "flat_per_order" and p.fixed_per_order is not None
+            rows.append(A.FeeProfileRow(
+                profile_id=pid, kind=p.kind, status=p.status, label=p.label, identity=cost_identity(pid),
+                is_configured_default=pid == configured, requires_context=list(p.requires_context),
+                description=p.describe(),
+                usable_in={"replay": A.RunPathSupport(supported=True, note=replay_note[p.kind]),
+                           "quant_panel": A.RunPathSupport(
+                               supported=flat,
+                               note=("The quant panel simulators charge this fixed amount per executed order." if flat
+                                     else "Refused by the quant panel simulators, which apply only a fixed per-order fee; "
+                                          "use replay or a research run."))}))
+        return A.Envelope[A.FeeProfiles](meta=self.meta("SYSTEM"), data=A.FeeProfiles(
+            profiles=rows, configured_profile=configured, configured_known=known,
+            configured_note=(f"This home's runs use {configured} unless a run names another profile." if known else
+                             f"This home is configured with {configured!r}, which is not a known fee profile: runs that "
+                             "need fees refuse to start rather than fall back to a default."),
+            editable=False,
+            edit_note=("Profiles are read-only here. Today a profile changes only by editing config/fee_profiles.json; "
+                       "every edit changes its identity, and saved results keep the identity they ran with.")))
+
     # ------------------------------------------------------------------ export
     def export(self, report_id: str, fmt: str) -> tuple[bytes, str, str]:
         from egxlab.report.render import to_html, to_markdown

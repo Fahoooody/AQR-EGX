@@ -1,0 +1,98 @@
+"""Engine Settings, read-only fee-profile view (T-058): every profile the lab prices with, its exact description and the
+identity results are bound to, the home's configured default, and which run paths can apply it. Demo home only."""
+from __future__ import annotations
+
+import hashlib
+from dataclasses import replace
+
+import pytest
+
+from egxlab.config import load_settings
+from egxlab.execution import fees as F
+from egxlab.execution.definition import cost_identity
+
+pytest.importorskip("starlette")
+pytest.importorskip("httpx")
+from starlette.testclient import TestClient  # noqa: E402
+
+from egxlab.api.app import WRITE_ACTIONS, create_app  # noqa: E402
+
+PORT = 8801
+ORIGIN = f"http://127.0.0.1:{PORT}"
+URL = "/api/v1/engine-settings/fee-profiles"
+
+
+def client(tmp_path, **overrides):
+    st = replace(load_settings(None, home=tmp_path, mode="demo"), **overrides)
+    return TestClient(create_app(st, port=PORT, token="tok"), base_url=ORIGIN), st
+
+
+def rows(body) -> dict[str, dict]:
+    return {r["profile_id"]: r for r in body["data"]["profiles"]}
+
+
+def test_every_profile_is_listed_with_its_exact_description_and_identity(tmp_path):
+    c, _ = client(tmp_path)
+    r = c.get(URL)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["meta"]["context"] == "SYSTEM" and body["meta"]["mode"] == "demo"
+    got = rows(body)
+    shipped = F.load_profiles()
+    assert set(got) == set(shipped)
+    for pid, p in shipped.items():
+        assert got[pid]["description"] == p.describe()                      # the dict the identity hashes, unaltered
+        assert got[pid]["identity"] == cost_identity(pid)
+        assert got[pid]["kind"] == p.kind and got[pid]["status"] == p.status and got[pid]["label"] == p.label
+    assert got["scenario-pct-1.1"]["description"]["buy_rate"] == "0.011"
+    assert got["scenario-pct-1.1"]["description"]["effective_from"] == "2026-11-07"
+
+
+def test_the_configured_default_is_marked(tmp_path):
+    c, st = client(tmp_path)
+    data = c.get(URL).json()["data"]
+    assert data["configured_profile"] == st.cost_profile == "owner-flat-egp2" and data["configured_known"] is True
+    assert [r["profile_id"] for r in data["profiles"] if r["is_configured_default"]] == ["owner-flat-egp2"]
+
+
+def test_an_unknown_configured_profile_is_reported_not_defaulted(tmp_path):
+    c, _ = client(tmp_path, cost_profile="no-such-profile")
+    data = c.get(URL).json()["data"]
+    assert data["configured_profile"] == "no-such-profile" and data["configured_known"] is False
+    assert not any(r["is_configured_default"] for r in data["profiles"])
+    assert "no-such-profile" in data["configured_note"]
+
+
+def test_usable_in_tells_the_truth_about_each_run_path(tmp_path):
+    from egxlab.quant.costs import CostAssumptions, CostRefused
+
+    c, _ = client(tmp_path)
+    got = rows(c.get(URL).json())
+    for pid, row in got.items():
+        try:
+            CostAssumptions(fee_profile=pid).fee_per_order
+            accepted = True
+        except CostRefused:
+            accepted = False
+        assert row["usable_in"]["quant_panel"]["supported"] is accepted, pid  # matches what the simulator actually does
+        assert row["usable_in"]["replay"]["supported"] is True
+    assert "VERIFIED" in got["rulebook"]["usable_in"]["replay"]["note"]           # schedule profiles need evidenced rules
+    assert got["egx-broker-schedule"]["requires_context"] == ["broker", "plan"]
+
+
+def test_profiles_are_not_editable_here_and_say_how_they_change(tmp_path):
+    c, _ = client(tmp_path)
+    data = c.get(URL).json()["data"]
+    assert data["editable"] is False
+    assert "config/fee_profiles.json" in data["edit_note"] and "identity" in data["edit_note"]
+
+
+def test_the_view_is_read_only(tmp_path):
+    c, st = client(tmp_path)
+    c.get("/api/v1/session")                                                  # opens the home first
+    before = hashlib.sha256(st.db_path.read_bytes()).hexdigest() if st.db_path.exists() else None
+    assert c.get(URL).status_code == 200
+    after = hashlib.sha256(st.db_path.read_bytes()).hexdigest() if st.db_path.exists() else None
+    assert before == after
+    assert not any("fee" in a or "engine" in a for a in WRITE_ACTIONS)
+    assert c.post(URL, json={}, headers={"origin": ORIGIN, "x-egx-session": "tok"}).status_code in (404, 405)
