@@ -101,6 +101,7 @@ function ProfileCard({ p }: { p: Profile }) {
       <ul className="points" aria-label={`Where ${p.profile_id} can be used`}>
         {paths.map(([key, label]) => {
           const u = p.usable_in[key];
+          if (!u) return null;                        // keys come from the object itself; this only satisfies the type
           return (
             <li key={key}>
               {u.supported ? <Pill tone="good">{label}: usable</Pill> : <Pill tone="neutral" icon="block">{label}: not supported</Pill>}
