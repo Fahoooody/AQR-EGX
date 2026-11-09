@@ -50,7 +50,7 @@ profile a run uses.
 This file. Every other change needs a new stamp.
 
 ## Checks (stamps only, newest first)
-Shared interpreter, test-home resources; stamps under C:UsersmofahDocumentsChatGPTAQRoutputs	asksT-058uns.
+Shared interpreter, test-home resources; stamps under C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-058\runs\.
 "Broad" = every tests/unit/test_api_*.py file, test_market_api.py, test_fee_scenario_profiles.py and all of tests/invariants.
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
