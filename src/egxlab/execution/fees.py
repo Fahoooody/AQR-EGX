@@ -18,12 +18,13 @@ actions stay in the execution simulation, and fees already entered in the ACTUAL
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field, replace
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Iterable, Literal, Protocol, Sequence
+from typing import Any, Iterable, Literal, Mapping, Protocol, Sequence
 
 from egxlab import contracts as C
 from egxlab.config import ROOT
@@ -170,15 +171,154 @@ def _load(path: str) -> dict[str, FeeProfile]:
     return out
 
 
-def load_profiles(path: str | Path | None = None) -> dict[str, FeeProfile]:
-    return dict(_load(str(path or PROFILES_PATH)))
+# ----------------------------------------------------------------------------------------- home profiles (T-060)
+# Owner-entered SCENARIO profiles kept in a home's own store: append-only, one record per version, never edited in
+# place. They are visible only to a caller that passes that home's store; a caller without it does not know a ``home-``
+# id and raises (fail closed), so no run is ever priced with a substitute.
+HOME_PREFIX = "home-"
+_HOME_ID = re.compile(r"home-[a-z0-9][a-z0-9.-]{0,46}")          # 52 characters at most, as documented
+_CURRENCY = re.compile(r"[A-Z]{3}")
+_CHARGING_KEYS = ("fixed_per_order", "buy_rate", "sell_rate", "min_per_order")
+HOME_KEYS = ("label", "currency", "fixed_per_order", "buy_rate", "sell_rate", "min_per_order", "max_per_order",
+             "effective_from", "excluded")
 
 
-def get_profile(profile_id: str | None = None, path: str | Path | None = None) -> FeeProfile:
+class UserFeeProfile(C.Record):
+    record_id: str                       # <profile_id>@v<version>
+    profile_id: str
+    version: int
+    saved_at: datetime
+    origin: C.Origin = C.Origin.MANUAL
+    definition: dict[str, Any]           # the owner's terms (HOME_KEYS only), as saved
+
+
+def _home_profile(rec: UserFeeProfile) -> FeeProfile:
+    d = dict(rec.definition)
+    label = str(d.get("label") or "").strip()
+    if not label.upper().startswith("SCENARIO"):
+        label = f"SCENARIO: {label}"
+    return FeeProfile.from_dict({
+        **d, "label": label, "profile_id": rec.profile_id, "kind": "scenario", "status": SCENARIO,
+        "version": str(rec.version),
+        "provenance": (f"Owner-entered scenario saved in this home (version {rec.version}, saved "
+                       f"{rec.saved_at.isoformat()}); an editable assumption, not a verified fee schedule.")})
+
+
+def home_versions(store: Any, profile_id: str) -> list[UserFeeProfile]:
+    """Every saved version of one home profile, oldest first."""
+    return sorted((r for r in store.query(UserFeeProfile) if r.profile_id == profile_id), key=lambda r: r.version)
+
+
+def _home_profiles(store: Any) -> dict[str, FeeProfile]:
+    latest: dict[str, UserFeeProfile] = {}
+    for r in store.query(UserFeeProfile):
+        if r.profile_id not in latest or r.version > latest[r.profile_id].version:
+            latest[r.profile_id] = r
+    return {pid: _home_profile(r) for pid, r in latest.items()}
+
+
+class _PinnedHomeProfiles:
+    """A store whose saved home fee-profile versions are frozen as first read; every other read passes through. One run
+    resolves its profile at several sites (pricing, the recorded description, the cost identity, the rules in force), so
+    a save made while it runs must not let them disagree (T-060 review 5)."""
+
+    def __init__(self, store: Any) -> None:
+        self._store = store
+        self._rows = tuple(store.query(UserFeeProfile))
+
+    def query(self, cls: Any, **kw: Any) -> list[Any]:
+        if cls is UserFeeProfile and not kw:
+            return list(self._rows)
+        return self._store.query(cls, **kw)
+
+    def __getattr__(self, name: str) -> Any:
+        if name.startswith("_"):             # never recurse through a half-built copy (copy/pickle skip __init__)
+            raise AttributeError(name)
+        return getattr(self._store, name)
+
+
+def pin_home_profiles(store: Any) -> Any:
+    """``store`` with its home fee profiles frozen for the rest of one run (idempotent; ``None`` stays ``None``)."""
+    return store if store is None or isinstance(store, _PinnedHomeProfiles) else _PinnedHomeProfiles(store)
+
+
+def _normalise(definition: Mapping[str, Any]) -> dict[str, Any]:
+    unknown = sorted(set(definition) - set(HOME_KEYS) - {"profile_id"})
+    if unknown:
+        raise CostProfileError(f"a home profile takes only {', '.join(HOME_KEYS)}; got {', '.join(unknown)}")
+    out: dict[str, Any] = {}
+    for k in HOME_KEYS:
+        v = definition.get(k)
+        if v is None or (isinstance(v, str) and v.strip() == ""):
+            continue
+        if k == "excluded":
+            out[k] = [str(x) for x in v]
+        elif k == "currency":
+            ccy = str(v).strip().upper()
+            if not _CURRENCY.fullmatch(ccy):
+                raise CostProfileError(f"currency {v!r} must be a three-letter ISO code such as EGP")
+            out[k] = ccy
+        elif k in ("label", "effective_from"):
+            out[k] = str(v).strip()
+        else:
+            try:
+                d = Decimal(str(v).strip())
+            except InvalidOperation:
+                raise CostProfileError(f"{k} {v!r} is not a decimal number") from None
+            if not d.is_finite():
+                raise CostProfileError(f"{k} {v!r} is not a finite decimal number")
+            out[k] = "0" if d == 0 else format(d.normalize(), "f")   # plain notation ("10", never "1E+1"); "-0" is "0"
+    return out
+
+
+def save_user_fee_profile(store: Any, definition: Mapping[str, Any], *, saved_at: datetime) -> tuple[UserFeeProfile, bool]:
+    """Append a home profile version. Returns (record, new): an identical save returns the latest version unchanged; any
+    change appends version n+1. Validated as a SCENARIO profile before anything is written."""
+    if saved_at.utcoffset() is None:
+        raise ValueError("saved_at must be timezone-aware")
+    pid = str(definition.get("profile_id") or "")
+    if not _HOME_ID.fullmatch(pid):
+        raise CostProfileError(f"a home profile id must look like {HOME_PREFIX}<lowercase letters, digits, '.' or '-'> "
+                               f"(at most 52 characters); got {pid!r}")
+    if pid in load_profiles():
+        raise CostProfileError(f"{pid} is a shipped profile and cannot be replaced from a home")
+    norm = _normalise(definition)
+    if not norm.get("label"):
+        raise CostProfileError("a home profile needs a label that says what it models")
+    if not any(Decimal(norm[k]) > 0 for k in _CHARGING_KEYS if k in norm):
+        # owner decision pending (T-060 review, ESCALATE): a silent zero-cost model would flatter results
+        raise CostProfileError(f"a home profile must set at least one fee term above zero ({', '.join(_CHARGING_KEYS)}); "
+                               "a zero-cost profile is not accepted")
+    versions = home_versions(store, pid)
+    if versions and versions[-1].definition == norm:
+        return versions[-1], False
+    version = versions[-1].version + 1 if versions else 1
+    rec = UserFeeProfile(record_id=f"{pid}@v{version}", profile_id=pid, version=version, saved_at=saved_at, definition=norm)
+    _home_profile(rec)                   # raises CostProfileError on any invalid term, before the write
+    with store.tx():
+        store.put(rec, id_field="record_id")
+    return rec, True
+
+
+def load_profiles(path: str | Path | None = None, store: Any = None) -> dict[str, FeeProfile]:
+    """Shipped profiles, plus the latest version of each home profile when the home's ``store`` is given."""
+    out = dict(_load(str(path or PROFILES_PATH)))
+    if store is not None:
+        home = _home_profiles(store)
+        clash = sorted(set(home) & set(out))
+        if clash:
+            raise CostProfileError(f"home profile(s) {', '.join(clash)} collide with shipped profiles")
+        out.update(home)
+    return out
+
+
+def get_profile(profile_id: str | None = None, path: str | Path | None = None, store: Any = None) -> FeeProfile:
     pid = profile_id or DEFAULT_PROFILE
-    profiles = load_profiles(path)
+    profiles = load_profiles(path, store)
     if pid not in profiles:
-        raise CostProfileError(f"unknown fee profile {pid!r} (known: {', '.join(sorted(profiles))})")
+        hint = (" (a home profile is visible only with its home's store)" if pid.startswith(HOME_PREFIX) and store is None
+                else "")
+        raise CostProfileError(f"unknown fee profile {pid!r}{hint} (known: {', '.join(sorted(profiles))})")
     return profiles[pid]
 
 
@@ -382,8 +522,8 @@ class RuleScheduleFee:
         return replace(self, rulebook=scale_rulebook_fees(self.rulebook, multiplier))
 
 
-def cost_model(profile: FeeProfile | str | None, rulebook: RuleBook) -> CostModel:
-    p = profile if isinstance(profile, FeeProfile) else get_profile(profile)
+def cost_model(profile: FeeProfile | str | None, rulebook: RuleBook, store: Any = None) -> CostModel:
+    p = profile if isinstance(profile, FeeProfile) else get_profile(profile, store=store)
     if p.kind == "flat_per_order":
         return FlatOrderFee(p)
     if p.kind == "scenario":
@@ -391,9 +531,9 @@ def cost_model(profile: FeeProfile | str | None, rulebook: RuleBook) -> CostMode
     return RuleScheduleFee(p, rulebook)
 
 
-def cost_model_for(settings: Any, rulebook: RuleBook) -> CostModel:
-    """The configured profile (``settings.cost_profile``; default ``owner-flat-egp2``)."""
-    return cost_model(getattr(settings, "cost_profile", None) or DEFAULT_PROFILE, rulebook)
+def cost_model_for(settings: Any, rulebook: RuleBook, store: Any = None) -> CostModel:
+    """The configured profile (``settings.cost_profile``; default ``owner-flat-egp2``); a home profile needs ``store``."""
+    return cost_model(getattr(settings, "cost_profile", None) or DEFAULT_PROFILE, rulebook, store=store)
 
 
 def round_trip(model: CostModel, quantity: Decimal, price: Decimal, on_date: date, ctx: TradeContext | None = None
@@ -405,5 +545,6 @@ def round_trip(model: CostModel, quantity: Decimal, price: Decimal, on_date: dat
 
 
 __all__ = ["CostModel", "CostProfileError", "DEFAULT_PROFILE", "FeeProfile", "FlatOrderFee", "OWNER_MODEL", "RESULT_BASIS",
-           "RuleScheduleFee", "SCENARIO", "ScenarioOrderFee", "cost_model", "cost_model_for", "get_profile", "load_profiles", "round_trip",
+           "RuleScheduleFee", "SCENARIO", "ScenarioOrderFee", "UserFeeProfile", "HOME_PREFIX", "home_versions",
+           "save_user_fee_profile", "cost_model", "cost_model_for", "get_profile", "load_profiles", "round_trip",
            "scale_rulebook_fees"]

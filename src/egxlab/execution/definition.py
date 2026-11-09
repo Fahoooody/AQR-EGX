@@ -480,16 +480,17 @@ def scope_context(body: Mapping[str, Any]) -> TradeContext:
     return LAB_SCOPE.with_(currency="EGP", broker=ex.get("broker"), plan=ex.get("broker_plan"))
 
 
-def cost_identity(profile_id: str) -> str:
-    """``<profile id>@<sha16 of its description>``: a profile edited under the same name is a different cost model."""
+def cost_identity(profile_id: str, store: Any = None) -> str:
+    """``<profile id>@<sha16 of its description>``: a profile edited under the same name is a different cost model. A home
+    profile (T-060) resolves only with its home's ``store``; without it the lookup raises rather than guessing."""
     from egxlab.execution.fees import get_profile
 
-    p = get_profile(profile_id)
+    p = get_profile(profile_id, store=store)
     return f"{p.profile_id}@{content_hash(p.describe())[:16]}"
 
 
 def rules_in_force(rulebook: RuleBook, on_date: date, ctx: TradeContext,
-                   cost_profile: str | None = None) -> dict[str, str]:
+                   cost_profile: str | None = None, store: Any = None) -> dict[str, str]:
     """Rule type -> ``<rule_id>@<content sha16>`` of the version applying on ``on_date`` in ``ctx`` (or ``UNKNOWN``), and,
     with ``cost_profile``, its identity (``COST_PROFILE``) plus, for a profile that prices from RuleBook schedules, those
     cost rules. Rules a profile does not read are not part of the definition (an unrelated rule never refuses)."""
@@ -499,8 +500,8 @@ def rules_in_force(rulebook: RuleBook, on_date: date, ctx: TradeContext,
     out: dict[str, str] = {}
     types = REPLAY_RULE_TYPES
     if cost_profile is not None:
-        out["COST_PROFILE"] = cost_identity(cost_profile)
-        if get_profile(cost_profile).kind == "rule_schedule":
+        out["COST_PROFILE"] = cost_identity(cost_profile, store=store)
+        if get_profile(cost_profile, store=store).kind == "rule_schedule":
             types = types + tuple(COST_RULES)
     for rt in types:
         try:
@@ -514,7 +515,7 @@ def rules_in_force(rulebook: RuleBook, on_date: date, ctx: TradeContext,
 
 def deployment_problems(body: Mapping[str, Any], evaluated_rules: Mapping[str, str], *, origin: C.Origin,
                         cost_profile: str, broker: str | None, plan: str | None, rulebook: RuleBook,
-                        on_date: date) -> list[str]:
+                        on_date: date, store: Any = None) -> list[str]:
     """Why the daily lane must not deploy this evaluated definition on ``on_date`` (empty: it may). Immutable evidence is
     never re-judged here: later unrelated records are irrelevant; only the scoped inputs the deployment itself would use
     are compared with the evaluated ones."""
@@ -532,7 +533,7 @@ def deployment_problems(body: Mapping[str, Any], evaluated_rules: Mapping[str, s
     if ex.get("knowledge") != "recorded":
         out.append(f"DEPLOYMENT_KNOWLEDGE_MISMATCH: evaluated on the {ex.get('knowledge')} clock; the daily lane decides on "
                    "the recorded clock")
-    now = rules_in_force(rulebook, on_date, scope_context(body), cost_profile=ex.get("cost_profile"))
+    now = rules_in_force(rulebook, on_date, scope_context(body), cost_profile=ex.get("cost_profile"), store=store)
     diff = sorted(k for k in set(evaluated_rules) | set(now) if evaluated_rules.get(k) != now.get(k))
     if diff:
         out.append("EXECUTION_RULES_CHANGED: " + "; ".join(f"{k}: evaluated {evaluated_rules.get(k)}, now {now.get(k)}"

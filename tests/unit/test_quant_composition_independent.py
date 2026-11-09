@@ -1185,7 +1185,7 @@ def test_every_api_route_is_documented_as_read_or_write(tmp_path):
             missing.append((method, path))
     assert missing == [], f"undocumented routes (T-025 D-2): {missing}"
     writes = [p for m, p in routes if m != "GET"]
-    assert len(writes) == 13 and sum(1 for p in writes if p.startswith("/api/v1/actions/")) == 12
+    assert len(writes) == 14 and sum(1 for p in writes if p.startswith("/api/v1/actions/")) == 13  # T-060: fee-profile-save
 
 
 def test_write_action_names_match_the_session_list(tmp_path):

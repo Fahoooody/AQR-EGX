@@ -99,3 +99,17 @@ def submit_approval(db_path: Path, *, packet_id: str, approved_by: str, statemen
         rec = registry.approve(s, packet_id, approved_by=approved_by, statement=statement)
         return True, f"Approved: {rec.approval_id} (origin {rec.origin.value})."
     return _with_writer(db_path, go)
+
+
+def submit_fee_profile(db_path: Path, definition: dict, *, saved_at) -> tuple[bool, str]:
+    """Save a home SCENARIO fee profile (T-060): an identical save adds nothing, a change adds a new version, and every
+    earlier version stays stored. Invalid terms are refused before anything is written."""
+    from egxlab.execution.fees import save_user_fee_profile
+
+    def go(s: Store) -> tuple[bool, str]:
+        rec, new = save_user_fee_profile(s, definition, saved_at=saved_at)
+        if not new:
+            return True, f"Already saved: {rec.profile_id} version {rec.version} has exactly these terms. Nothing was added."
+        return True, (f"Saved {rec.profile_id} version {rec.version}. Runs that name it from now on use this version; "
+                      "results already recorded keep the version they ran with.")
+    return _with_writer(db_path, go)
