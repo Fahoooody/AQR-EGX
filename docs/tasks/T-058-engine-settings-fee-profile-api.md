@@ -1,6 +1,6 @@
 # T-058 — Engine Settings slice 2: read-only fee-profile API
 
-Status: IN_PROGRESS
+Status: REVIEW (independent review ACCEPT on final code 17b61dc; awaiting owner integration decision)
 Writer: Claude Code / Opus 5.5, since 2026-11-09 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-058   Branch: task/T-058   Base: 06c73ab
 Resources: test-home
@@ -26,15 +26,15 @@ Out of scope: any write or edit endpoint; a per-home profile store (needs a home
 profile a run uses.
 
 ## Acceptance
-- [ ] The endpoint lists every profile in config/fee_profiles.json with `describe()` unchanged and
+- [x] The endpoint lists every profile in config/fee_profiles.json with `describe()` unchanged and
   `identity == execution.definition.cost_identity(profile_id)`.
-- [ ] The home's configured `cost_profile` is marked; an unknown configured id is reported, not hidden or defaulted.
-- [ ] `usable_in` is truthful: replay for every kind (rule_schedule only with the rules it requires); the quant panel
+- [x] The home's configured `cost_profile` is marked; an unknown configured id is reported, not hidden or defaulted.
+- [x] `usable_in` is truthful: replay for every kind (rule_schedule only with the rules it requires); the quant panel
   simulator only for flat_per_order (CostRefused otherwise).
-- [ ] `editable` is false with a plain note saying how profiles change today and that saved results keep the identity
+- [x] `editable` is false with a plain note saying how profiles change today and that saved results keep the identity
   they ran with.
-- [ ] Read only: the database file is byte-identical after the call; the route is not a write action.
-- [ ] Proved by: verify.ps1 -Task T-058 -CommandLine "python -m pytest tests/unit/test_api_engine_settings.py
+- [x] Read only: the database file is byte-identical after the call; the route is not a write action.
+- [x] Proved by: verify.ps1 -Task T-058 -CommandLine "python -m pytest tests/unit/test_api_engine_settings.py
   tests/unit/test_api_app.py tests/unit/test_fee_scenario_profiles.py"
 
 ## Owner decisions
@@ -50,8 +50,15 @@ profile a run uses.
 This file. Every other change needs a new stamp.
 
 ## Checks (stamps only, newest first)
+Shared interpreter, test-home resources; stamps under C:UsersmofahDocumentsChatGPTAQRoutputs	asksT-058uns.
+"Broad" = every tests/unit/test_api_*.py file, test_market_api.py, test_fee_scenario_profiles.py and all of tests/invariants.
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-09 14:44 | PASS FINAL (774 tests: 771 passed, 3 skipped) | CLEAN HEAD 17b61dc7 | verify.ps1 -Task T-058 -CommandLine "python -m pytest <broad> -q" | runs/20261109T144450475Z_ca611c_17b61dc7 |
+| 2026-11-09 14:44 | PASS (9 passed) | HEAD e4a8859 + review fixes (committed as 17b61dc) | verify.ps1 -Task T-058 -CommandLine "python -m pytest tests/unit/test_api_engine_settings.py -q" | runs/20261109T144413769Z_25589c_e4a88592 |
+| 2026-11-09 14:43 | FAIL (1 of 9: my new test matched "research runs" case-sensitively; the note says "Research runs". Test corrected, code unchanged) | same | same | runs/20261109T144352044Z_ad8941_e4a88592 |
+| 2026-11-09 14:34 | PASS (771 tests: 768 passed, 3 skipped) | CLEAN HEAD e4a88592 | verify.ps1 -Task T-058 -CommandLine "python -m pytest <broad> -q" | runs/20261109T143455169Z_ae4f49_e4a88592 |
+| 2026-11-09 14:33 | PASS (62 passed, 0 skipped: the importorskip guards did not skip) | HEAD 06c73ab + implementation (committed as e4a8859) | verify.ps1 -Task T-058 -CommandLine "python -m pytest <acceptance files> -q" | runs/20261109T143354868Z_76132a_06c73ab4 |
 
 ## Observations
 | When | What was observed | By | Artifact |
@@ -60,9 +67,16 @@ This file. Every other change needs a new stamp.
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
+| e4a8859 | Claude Code egx-code-reviewer / Sonnet 5.5, read-only (writer: Opus 5.5) | ACCEPT_WITH_MINOR. MAJOR-1: configured_note said "this home's runs use {configured}", but only the daily pipeline reads Settings.cost_profile (pipeline.py:231/233/275/896); research runs use cfg cost_profile with default owner-flat-egp2 (research/runner.py:70/202). MINOR-2: the rule_schedule note said VERIFIED, but demo allows FIXTURE/DEMO rules (pipeline.py:95). MINOR-3: no broken-config test. NIT-4: an empty setting was reported as unknown, although cost_model_for defaults it | All fixed in 17b61dc with tests (notes name only the paths that read the setting; mode-aware rule note; 500 test; empty means default). Report: outputs	asksT-058REVIEW_e4a8859.md |
+| 17b61dc (final code) | same | ACCEPT. NIT: "replays" could read "standalone replays" (the daily report's own replays use the configured profile) | Not changed: the note already says the daily report uses the configured profile, and editing now would move the code past the reviewed commit. Report: outputs	asksT-058REVIEW_17b61dc.md |
 
 ## Log (newest first)
+- 2026-11-09 Claude Code / Opus 5.5: final code 17b61dc; FINAL clean stamp ca611c PASS (771 passed, 3 skipped); review
+  ACCEPT_WITH_MINOR, fixed, then ACCEPT. Status REVIEW.
 - 2026-11-09 Claude Code / Opus 5.5: task created at base 06c73ab; worktree task/T-058.
 
 ## Next action
-Implement the contract, service method and route with tests, then run the acceptance command.
+Owner decision: integrate task/T-058 (final code 17b61dc; the branch tip is this record) into
+claude/egx-quant-lab-build-xrej1s. Then rerun the FINAL command in a detached `T-058-check` worktree with
+`-ExpectBranch DETACHED`. Product next (slice 3): web/ schema and a read-only Engine Settings card consuming this
+endpoint (npm ci in its worktree); then the per-home editable store.
