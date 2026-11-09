@@ -20,7 +20,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field, replace
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable, Literal, Protocol, Sequence
@@ -44,7 +44,7 @@ class CostProfileError(ValueError):
 @dataclass(frozen=True)
 class FeeProfile:
     profile_id: str
-    kind: Literal["flat_per_order", "rule_schedule"]
+    kind: Literal["flat_per_order", "rule_schedule", "scenario"]
     status: str
     label: str
     result_basis: str = RESULT_BASIS
@@ -54,17 +54,50 @@ class FeeProfile:
     requires_context: tuple[str, ...] = ()
     excluded: tuple[str, ...] = ()
     provenance: str = ""
+    # scenario kind only (None elsewhere, and absent from describe() for the other kinds so their identity is unchanged)
+    version: str | None = None
+    effective_from: date | None = None
+    buy_rate: Decimal | None = None             # fraction of executed trade value (0.011 = 1.1 %)
+    sell_rate: Decimal | None = None
+    min_per_order: Decimal | None = None
+    max_per_order: Decimal | None = None
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> "FeeProfile":
         kind = d.get("kind")
-        if kind not in ("flat_per_order", "rule_schedule"):
+        if kind not in ("flat_per_order", "rule_schedule", "scenario"):
             raise CostProfileError(f"fee profile {d.get('profile_id')!r}: unknown kind {kind!r}")
+        pid = d.get("profile_id")
+
+        def dec(key: str) -> Decimal | None:
+            v = d.get(key)
+            if v is None:
+                return None
+            try:
+                x = Decimal(str(v))
+            except InvalidOperation:
+                raise CostProfileError(f"fee profile {pid}: {key} {v!r} is not a decimal number") from None
+            if not x.is_finite():
+                raise CostProfileError(f"fee profile {pid}: {key} {v!r} is not finite")
+            return x
+
+        eff = d.get("effective_from")
+        if eff is not None:
+            try:
+                eff = date.fromisoformat(str(eff))
+            except ValueError:
+                raise CostProfileError(f"fee profile {pid}: effective_from {eff!r} is not an ISO date") from None
         p = cls(profile_id=str(d["profile_id"]), kind=kind, status=str(d["status"]), label=str(d["label"]),
                 result_basis=str(d.get("result_basis", RESULT_BASIS)), currency=d.get("currency"),
-                fixed_per_order=None if d.get("fixed_per_order") is None else Decimal(str(d["fixed_per_order"])),
+                fixed_per_order=dec("fixed_per_order"),
                 required=tuple(d.get("required", ())), requires_context=tuple(d.get("requires_context", ())),
-                excluded=tuple(d.get("excluded", ())), provenance=str(d.get("provenance", "")))
+                excluded=tuple(d.get("excluded", ())), provenance=str(d.get("provenance", "")),
+                **({} if kind != "scenario" else dict(
+                    version=None if d.get("version") is None else str(d["version"]), effective_from=eff,
+                    buy_rate=dec("buy_rate"), sell_rate=dec("sell_rate"), min_per_order=dec("min_per_order"),
+                    max_per_order=dec("max_per_order"))))
+        if kind == "scenario":
+            _check_scenario(p)
         if kind == "flat_per_order":
             if p.fixed_per_order is None or p.fixed_per_order < 0 or not p.currency:
                 raise CostProfileError(f"fee profile {p.profile_id}: flat_per_order needs currency and fixed_per_order >= 0")
@@ -76,11 +109,53 @@ class FeeProfile:
         return p
 
     def describe(self) -> dict[str, Any]:
-        """What the report shows about the fee model."""
-        return {"profile_id": self.profile_id, "kind": self.kind, "status": self.status, "label": self.label,
-                "result_basis": self.result_basis, "currency": self.currency,
-                "fixed_per_order": None if self.fixed_per_order is None else str(self.fixed_per_order),
-                "required": list(self.required), "excluded": list(self.excluded), "provenance": self.provenance}
+        """What the report shows about the fee model (hashed by ``definition.cost_identity``: keys for the original
+        kinds must not change)."""
+        out = {"profile_id": self.profile_id, "kind": self.kind, "status": self.status, "label": self.label,
+               "result_basis": self.result_basis, "currency": self.currency,
+               "fixed_per_order": None if self.fixed_per_order is None else str(self.fixed_per_order),
+               "required": list(self.required), "excluded": list(self.excluded), "provenance": self.provenance}
+        if self.kind == "scenario":
+            s = lambda v: None if v is None else str(v)  # noqa: E731
+            out.update({"version": self.version, "effective_from": self.effective_from.isoformat(),
+                        "buy_rate": s(self.buy_rate), "sell_rate": s(self.sell_rate),
+                        "min_per_order": s(self.min_per_order), "max_per_order": s(self.max_per_order),
+                        "formula": SCENARIO_FORMULA, "units": {
+                            "fixed_per_order": f"{self.currency} per executed order ID",
+                            "buy_rate": "fraction of executed trade value on BUY orders (0.011 = 1.1 %)",
+                            "sell_rate": "fraction of executed trade value on SELL orders (0.011 = 1.1 %)",
+                            "min_per_order": f"{self.currency} per executed order ID (floor)",
+                            "max_per_order": f"{self.currency} per executed order ID (cap)"}})
+        return out
+
+
+SCENARIO = "SCENARIO"
+SCENARIO_FORMULA = ("per executed order ID: min(max(fixed + rate[side] x executed value, minimum), maximum); "
+                    "an order with no execution costs 0; no rounding is applied")
+
+
+def _check_scenario(p: FeeProfile) -> None:
+    def bad(msg: str) -> CostProfileError:
+        return CostProfileError(f"fee profile {p.profile_id}: {msg}")
+
+    if p.status != SCENARIO:
+        raise bad(f"a scenario profile's status must be SCENARIO (got {p.status!r}); it is never a verified tariff")
+    if not p.currency:
+        raise bad("scenario needs a currency")
+    if not p.version:
+        raise bad("scenario needs a version (each edit is a new version)")
+    if p.effective_from is None:
+        raise bad("scenario needs an effective_from date")
+    for k in ("fixed_per_order", "min_per_order", "max_per_order", "buy_rate", "sell_rate"):
+        v = getattr(p, k)
+        if v is not None and v < 0:
+            raise bad(f"{k} must be >= 0")
+    for k in ("buy_rate", "sell_rate"):
+        v = getattr(p, k)
+        if v is not None and v >= 1:
+            raise bad(f"{k} {v} is a fraction of trade value and must be < 1 (0.011 means 1.1 %)")
+    if p.max_per_order is not None and p.max_per_order < (p.min_per_order or ZERO):
+        raise bad("max_per_order must be >= min_per_order")
 
 
 @lru_cache(maxsize=8)
@@ -180,6 +255,84 @@ class FlatOrderFee:
         return replace(self, multiplier=self.multiplier * Decimal(str(multiplier)))
 
 
+@dataclass(frozen=True)
+class ScenarioOrderFee:
+    """A SCENARIO profile (an editable assumption, never a verified tariff): per executed order ID,
+    ``min(max(fixed + rate[side] x executed value, minimum), maximum)``. Charged once per order however many partial
+    fills; each fill is attributed the increase in the order charge it causes, so the parts sum exactly to the charge
+    and an earlier fill's part never changes when later fills arrive (replay books fill by fill). A trade before ``effective_from`` or in another currency is an unknown term: it raises in strict mode and
+    is listed as unknown and costed at zero otherwise. ``required`` is ignored (other fees are outside the scenario)."""
+
+    profile: FeeProfile
+    multiplier: Decimal = Decimal(1)
+
+    @property
+    def rule_id(self) -> str:
+        p = self.profile
+        return f"fee_profile:{p.profile_id}@{p.version}" + ("" if self.multiplier == 1 else f"*x{self.multiplier}")
+
+    @property
+    def component(self) -> str:
+        return f"{C.RuleType.COMMISSION.value}:scenario"
+
+    def charge(self, side: str, executed_value: Decimal) -> Decimal:
+        p = self.profile
+        rate = (p.buy_rate if side == "BUY" else p.sell_rate) or ZERO
+        fee = max((p.fixed_per_order or ZERO) + rate * executed_value, p.min_per_order or ZERO)
+        if p.max_per_order is not None:
+            fee = min(fee, p.max_per_order)
+        return fee * self.multiplier
+
+    def order_costs(self, side, executions, ctx=None, *, strict=True, required=None, placed_on=None,
+                    intended_notional=None, closed=False) -> OrderCostBreakdown:
+        ex = _executions(side, executions)
+        p = self.profile
+        when = placed_on or (min(s for _, _, s in ex) if ex else date.min)
+        ccy = (ctx or LAB_SCOPE).currency
+        problem = None
+        if ex and p.effective_from is not None and min(s for _, _, s in ex) < p.effective_from:
+            problem = f"fee profile {p.profile_id}@{p.version} is effective from {p.effective_from}; execution on {when}"
+        elif ccy is not None and ccy != p.currency:
+            problem = f"fee profile {p.profile_id} is {p.currency}-denominated; trade currency {ccy}"
+        notionals = [q * px for q, px, _ in ex]
+        total_value = sum(notionals, ZERO)
+        unknown: tuple[str, ...] = ()
+        fee = self.charge(side, total_value) if ex else ZERO
+        if problem is not None:
+            if strict:
+                raise UnknownRule(C.RuleType.COMMISSION, when, problem)
+            unknown, fee = (self.component,), ZERO
+        # incremental attribution: fill k carries charge(value through k) - charge(value through k-1). Replay books
+        # executions[-1] of the cumulative order at each fill, so earlier parts must not move as fills arrive; the parts
+        # telescope to the order charge exactly and are >= 0 because the charge never falls as executed value grows
+        shares: list[Decimal] = []
+        if problem is None:
+            cum, prev = ZERO, ZERO
+            for n in notionals:
+                cum += n
+                now = self.charge(side, cum)
+                shares.append(now - prev)
+                prev = now
+        else:
+            shares = [ZERO] * len(notionals)
+        execs = [ExecutionCost(k, q, px, s, notionals[k],
+                               (CostLine(self.component, C.RuleType.COMMISSION, self.rule_id, "order", "attribution",
+                                         shares[k], k),))
+                 for k, (q, px, s) in enumerate(ex)]
+        lines = ((CostLine(self.component, C.RuleType.COMMISSION, self.rule_id, "order", "charge", fee),) if ex else ())
+        return OrderCostBreakdown(side, tuple(execs), lines, (self.rule_id,) if ex else (), unknown,
+                                  None if intended_notional is None else D(intended_notional))
+
+    def costs(self, side, quantity, price, on_date, ctx=None, *, strict=True, required=None) -> CostBreakdown:
+        ex = [(D(quantity), D(price), on_date)] if quantity > 0 else []
+        oc = self.order_costs(side, ex, ctx, strict=strict, placed_on=on_date)
+        return CostBreakdown(side, D(quantity), D(price), D(quantity) * D(price), oc.total, ZERO, ZERO,
+                             oc.rule_ids, oc.unknown, oc.lines)
+
+    def scaled(self, multiplier: float) -> "ScenarioOrderFee":
+        return replace(self, multiplier=self.multiplier * Decimal(str(multiplier)))
+
+
 def scale_rulebook_fees(rb: RuleBook, multiplier: float) -> RuleBook:
     """Copy of ``rb`` with every money/rate term of COMMISSION / EXCHANGE_FEE / TAX multiplied (cost stress);
     fee level and refund policy unchanged. Stored rule versions are untouched; a local simulation assumption."""
@@ -233,6 +386,8 @@ def cost_model(profile: FeeProfile | str | None, rulebook: RuleBook) -> CostMode
     p = profile if isinstance(profile, FeeProfile) else get_profile(profile)
     if p.kind == "flat_per_order":
         return FlatOrderFee(p)
+    if p.kind == "scenario":
+        return ScenarioOrderFee(p)
     return RuleScheduleFee(p, rulebook)
 
 
@@ -250,5 +405,5 @@ def round_trip(model: CostModel, quantity: Decimal, price: Decimal, on_date: dat
 
 
 __all__ = ["CostModel", "CostProfileError", "DEFAULT_PROFILE", "FeeProfile", "FlatOrderFee", "OWNER_MODEL", "RESULT_BASIS",
-           "RuleScheduleFee", "cost_model", "cost_model_for", "get_profile", "load_profiles", "round_trip",
+           "RuleScheduleFee", "SCENARIO", "ScenarioOrderFee", "cost_model", "cost_model_for", "get_profile", "load_profiles", "round_trip",
            "scale_rulebook_fees"]

@@ -34,6 +34,46 @@
       "required": ["COMMISSION:brokerage", "EXCHANGE_FEE:EGX", "EXCHANGE_FEE:MCDR", "EXCHANGE_FEE:FRA", "EXCHANGE_FEE:IPF", "TAX"],
       "requires_context": ["broker", "plan"],
       "provenance": "Mandatory-obligation inventory from the milestone-4 review (docs/handoff/review_m4/README.md, finding 1). An exemption must be an evidenced explicit zero rule, never an absent row. Broker and plan come only from owner settings."
+    },
+    {
+      "profile_id": "scenario-flat-egp3",
+      "kind": "scenario",
+      "status": "SCENARIO",
+      "version": "1",
+      "effective_from": "2026-11-07",
+      "currency": "EGP",
+      "fixed_per_order": "3.00",
+      "label": "SCENARIO: EGP 3 per executed order (editable example, not a verified fee schedule); other fees excluded.",
+      "result_basis": "after modeled fees",
+      "excluded": ["percentage brokerage", "EGX fee", "MCDR fee", "FRA fee", "investor protection fund / risk insurance", "stamp duty", "custody", "subscription", "plan discounts"],
+      "provenance": "Founder direction of 2026-11-07 (vault: Owner Decisions and Memory Policy, 'Competition shorting and editable engine settings'): EGP 2, 3 or 4 per order and 1.1 percent of trade value are editable examples, not verified fee schedules."
+    },
+    {
+      "profile_id": "scenario-flat-egp4",
+      "kind": "scenario",
+      "status": "SCENARIO",
+      "version": "1",
+      "effective_from": "2026-11-07",
+      "currency": "EGP",
+      "fixed_per_order": "4.00",
+      "label": "SCENARIO: EGP 4 per executed order (editable example, not a verified fee schedule); other fees excluded.",
+      "result_basis": "after modeled fees",
+      "excluded": ["percentage brokerage", "EGX fee", "MCDR fee", "FRA fee", "investor protection fund / risk insurance", "stamp duty", "custody", "subscription", "plan discounts"],
+      "provenance": "Founder direction of 2026-11-07 (vault: Owner Decisions and Memory Policy, 'Competition shorting and editable engine settings'): EGP 2, 3 or 4 per order and 1.1 percent of trade value are editable examples, not verified fee schedules."
+    },
+    {
+      "profile_id": "scenario-pct-1.1",
+      "kind": "scenario",
+      "status": "SCENARIO",
+      "version": "1",
+      "effective_from": "2026-11-07",
+      "currency": "EGP",
+      "buy_rate": "0.011",
+      "sell_rate": "0.011",
+      "label": "SCENARIO: 1.1% of executed trade value per order, each side (editable example, not a verified fee schedule); other fees excluded.",
+      "result_basis": "after modeled fees",
+      "excluded": ["EGX fee", "MCDR fee", "FRA fee", "investor protection fund / risk insurance", "stamp duty", "custody", "subscription", "plan discounts"],
+      "provenance": "Founder direction of 2026-11-07 (vault: Owner Decisions and Memory Policy, 'Competition shorting and editable engine settings'): EGP 2, 3 or 4 per order and 1.1 percent of trade value are editable examples, not verified fee schedules."
     }
   ]
 }
