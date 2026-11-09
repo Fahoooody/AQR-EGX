@@ -587,6 +587,7 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         R("/api/v1/portfolio/history", read(lambda r: svc.equity_history())),
         R("/api/v1/ledger", read(lambda r: svc.ledger())),
         R("/api/v1/risk-profiles", read(lambda r: svc.risk_profiles(r.query_params.get("report")))),
+        R("/api/v1/engine-settings/fee-profiles", read(lambda r: svc.fee_profiles())),
         R("/api/v1/research", read(lambda r: STATUS.research(svc))),
         R("/api/v1/questions", read(question_list)),
         R("/api/v1/questions/{thread_id}", read(question_detail)),

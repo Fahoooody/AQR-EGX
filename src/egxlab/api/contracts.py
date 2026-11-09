@@ -309,6 +309,35 @@ class RiskProfiles(Model):
     change_note: str
 
 
+# --------------------------------------------------------------------------- engine settings (read only, T-058)
+class RunPathSupport(Model):
+    supported: bool
+    note: str
+
+
+class FeeProfileRow(Model):
+    """One modeled-fee profile exactly as runs see it. ``description`` is ``FeeProfile.describe()`` unaltered: it is the
+    dict ``execution.definition.cost_identity`` hashes, so ``identity`` names the exact terms a result was bound to."""
+    profile_id: str
+    kind: str
+    status: str                               # OWNER_MODEL | RULEBOOK | SCENARIO; never a verified tariff by itself
+    label: str
+    identity: str                             # <profile_id>@<sha16 of description>
+    is_configured_default: bool
+    requires_context: list[str]
+    description: dict[str, Any]
+    usable_in: dict[str, RunPathSupport]      # "replay", "quant_panel"
+
+
+class FeeProfiles(Model):
+    profiles: list[FeeProfileRow]
+    configured_profile: str                   # the home's Settings.cost_profile, as configured
+    configured_known: bool
+    configured_note: str
+    editable: bool
+    edit_note: str
+
+
 # ----------------------------------------------------------------------------------------------- actions
 class FillIn(Model):
     side: Literal["BUY", "SELL"]
