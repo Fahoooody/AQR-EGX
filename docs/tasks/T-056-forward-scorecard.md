@@ -1,6 +1,6 @@
 # T-056 — Forward scorecard: frozen dated selections and as-of outcome evaluation (synthetic slice)
 
-Status: REVIEW (independent review ACCEPT on final code f43942b; integration authorised 2026-11-09)
+Status: DONE (integrated locally 2026-11-09 at 3288ff7 on the owner's "Yes, integrate both"; detached acceptance PASS; not pushed)
 Writer: Claude Code / Opus 5.5, since 2026-11-09 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-056   Branch: task/T-056   Base: 869e88e035517d29470a70f764ab0ee31bba93cc
 Resources: test-home
@@ -66,6 +66,7 @@ the acceptance selection plus all of tests/invariants and the quant registry tes
 
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-09 13:40 | PASS POST-INTEGRATION (650 tests: 647 passed, 3 skipped) | DETACHED merge 3288ff79, 0 changed paths (contains T-055 merge ff8b1df) | verify.ps1 -Task T-056 -ExpectBranch DETACHED -CommandLine "python -m pytest tests/unit/test_research_scorecard.py tests/invariants tests/unit/test_quant_core.py -q" (worktree T-056-check) | runs/20261109T134019975Z_7c5106_3288ff79 |
 | 2026-11-09 13:27 | PASS FINAL (650 tests, 647 passed, 3 skipped, 0 failed) | CLEAN HEAD f43942ba | verify.ps1 -Task T-056 -CommandLine "python -m pytest tests/unit/test_research_scorecard.py tests/invariants tests/unit/test_quant_core.py -q" | runs/20261109T132740172Z_21f72b_f43942ba |
 | 2026-11-09 13:27 | PASS (29 passed) | HEAD 3f4f5d1 + re-review fixes (committed as f43942b) | verify.ps1 -Task T-056 -CommandLine "python -m pytest tests/unit/test_research_scorecard.py -q" | runs/20261109T132712369Z_265fd3_3f4f5d1a |
 | 2026-11-09 13:21 | PASS (634 tests, 631 passed, 3 skipped) | CLEAN HEAD 3f4f5d1a | verify.ps1 -Task T-056 -CommandLine "python -m pytest tests/unit/test_research_scorecard.py tests/invariants -q" | runs/20261109T132103892Z_1c2e62_3f4f5d1a |
@@ -103,12 +104,14 @@ The owner may require a separate cross-client review before integration (precede
    schedule is a separate, authorised step.
 
 ## Log (newest first)
+- 2026-11-09 Claude Code / Opus 5.5 (integrator): owner said "Yes, integrate both". Merged --no-ff after T-055 as
+  3288ff7 (scorecard files identical to f43942b); detached T-056-check acceptance PASS (647 passed, 3 skipped).
 - 2026-11-09 Claude Code / Opus 5.5: final code f43942b. FINAL clean stamp 21f72b PASS (647 passed, 3 skipped).
   Review ACCEPT after two fix rounds. Status REVIEW.
 - 2026-11-09 Claude Code / Opus 5.5: implementation 705fe04, review fixes 3f4f5d1, re-review fixes f43942b.
 - 2026-11-09 Claude Code / Opus 5.5: task created at base 869e88e; worktree task/T-056.
 
 ## Next action
-Owner decision: name an integrator to merge task/T-056 (final code f43942b; branch tip is this record) into
-claude/egx-quant-lab-build-xrej1s, optionally after a cross-client review. Then rerun the FINAL command in a detached
-`T-056-check` worktree with `-ExpectBranch DETACHED`.
+Owner decisions only: whether to push the integration branch (D5) and whether worktrees T-056 and T-056-check are
+removed. Product follow-ups are separate tasks: API/UI exposure of the scorecard, and a T-057 cost profile to replace
+the free-text cost assumption. The first real forward run stays gated by the list above.
