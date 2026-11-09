@@ -32,6 +32,9 @@ ml = ["scikit-learn>=1.9,<2"]   # offline research workbench pilot (DR-010): the
 # Apache-2.0 (CVXPY and its solvers OSQP, Clarabel, SCS; HiGHS MIT)
 quant = ["statsmodels==0.15.0", "arch==8.0.0", "PyPortfolioOpt==1.6.0", "cvxpy==1.9.3", "QuantLib==1.44",
          "lightgbm==4.7.0"]
+# GS Quant provider (T-055): Goldman Sachs' open-source analytics, Apache-2.0; public release 2.2.5 (2026-11-06).
+# Offline timeseries functions only; no credentials, no gs_quant.backtests (upstream issue #375).
+gsquant = ["gs-quant==2.2.5"]
 
 [dependency-groups]
 dev = ["pytest>=8.2", "hypothesis>=6.100", "pytest-timeout>=2.3"]

@@ -26,7 +26,7 @@ from egxlab.quant.experiments import QuantExperiment, QuantHome, experiment_id, 
 
 ENGINE_MODULES = ("momentum", "pairs", "montecarlo", "frontier", "options", "fixed_income", "factors", "valuation",
                   "derivatives_lab", "regression", "kalman", "tails", "covariance", "epo", "hawkes", "orderbook",
-                  "marketmaking", "execution")
+                  "marketmaking", "execution", "gsquant")
 PANEL_KINDS = ("synthetic", "demo", "staged", "none")
 CAPABILITY_COLUMNS = ("backend_complete", "gui_complete", "synthetic_verified", "restricted_historical_tested",
                       "production_data_eligible", "investment_validated")
@@ -298,7 +298,7 @@ def implementation(engine: str) -> dict[str, Any]:
             h.update(f.encode() + b"\0" + p.read_bytes().replace(b"\r\n", b"\n"))
     out: dict[str, Any] = {"source_sha256": h.hexdigest(), "files": files}
     for lib in ("numpy", "pandas", "scipy", "statsmodels", "arch", "PyPortfolioOpt", "cvxpy", "QuantLib", "scikit-learn",
-                "lightgbm"):
+                "lightgbm", "gs-quant"):
         try:
             out[lib] = md.version(lib)
         except md.PackageNotFoundError:

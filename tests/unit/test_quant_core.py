@@ -201,9 +201,12 @@ def test_a_declared_engine_that_cannot_import_is_recorded_not_silently_skipped(m
     try:
         engines = W.load_engines()
         assert "momentum" in engines and "ghost" not in engines, "one broken module must not take the registry down"
-        assert W.unavailable_engines() == [{"module": "ghost", "engine": "ghost",
-                                            "error": "ImportError: the numerical backend of the ghost engine is "
-                                                     "not installed"}]
+        # the optional GS Quant provider may already be legitimately absent (T-055); ghost must be recorded alongside
+        assert all(u["module"] == "gsquant" and "gs-quant" in u["error"] for u in W.unavailable_engines()
+                   if u["module"] != "ghost")
+        assert [u for u in W.unavailable_engines() if u["module"] != "gsquant"] == [
+            {"module": "ghost", "engine": "ghost",
+             "error": "ImportError: the numerical backend of the ghost engine is not installed"}]
         with pytest.raises(ValueError, match="unknown engine 'ghost'") as e:
             run_experiment(QuantHome(tmp_path / "q"), "ghost", panel_spec={"kind": "none"}, params={})
         assert "failed to import" in str(e.value)
@@ -213,13 +216,19 @@ def test_a_declared_engine_that_cannot_import_is_recorded_not_silently_skipped(m
         assert "failed to import" not in str(e.value)
     finally:
         monkeypatch.undo()
-    assert W.load_engines() is engines and W.unavailable_engines() == [], "the record reflects the last load"
+    assert W.load_engines() is engines
+    # only the optional GS Quant provider (T-055) may legitimately be absent, and only naming its package
+    assert all(u["module"] == "gsquant" and "gs-quant" in u["error"] for u in W.unavailable_engines()), \
+        "the record reflects the last load"
 
 
 def test_every_declared_engine_module_loads():
     """The catalogue the interface declares is the catalogue that runs: a silently absent method is a defect, so this
     checks the claim for the real install rather than only for the stub above."""
     engines = W.load_engines()
-    assert W.ENGINE_LOAD_ERRORS == {}, W.ENGINE_LOAD_ERRORS
+    # the one legitimate load failure is the optional GS Quant provider without its package (T-055)
+    assert set(W.ENGINE_LOAD_ERRORS) <= {"gsquant"}, W.ENGINE_LOAD_ERRORS
+    assert all("gs-quant" in v for v in W.ENGINE_LOAD_ERRORS.values())
     # the registry also holds engines other tests registered, so check coverage of the declared catalogue, not its size
-    assert set(W.ENGINE_MODULES) <= set(engines), sorted(set(W.ENGINE_MODULES) - set(engines))
+    assert set(W.ENGINE_MODULES) - set(W.ENGINE_LOAD_ERRORS) <= set(engines), \
+        sorted(set(W.ENGINE_MODULES) - set(W.ENGINE_LOAD_ERRORS) - set(engines))

@@ -86,13 +86,15 @@ PORT = 8791
 ORIGIN = f"http://127.0.0.1:{PORT}"
 HDR = {"origin": ORIGIN, "x-egx-session": "tok-t35"}
 
-# the T-028 scope plus the five engines that need no panel or price data
+# the T-028 scope plus the five engines that need no panel or price data, plus the optional GS Quant provider (T-055)
 T028_SCOPE = ("frontier", "epo", "covariance", "factors", "regression", "kalman", "pairs", "hawkes", "tails",
               "montecarlo", "execution", "orderbook", "marketmaking")
-DECLARED = set(T028_SCOPE) | {"momentum", "options", "fixed_income", "valuation", "derivatives_lab"}
+DECLARED = set(T028_SCOPE) | {"momentum", "options", "fixed_income", "valuation", "derivatives_lab", "gsquant"}
 
 W.load_engines()
-REAL = tuple(n for n in W.ENGINE_MODULES)          # other test modules may leave their own toy engines in the registry
+# REAL is the declared catalogue that actually loaded: the optional GS Quant provider is absent when its package is
+# not installed, and that is a reported unavailable method, not a silent gap (T-055).
+REAL = tuple(n for n in W.ENGINE_MODULES if n not in W.ENGINE_LOAD_ERRORS)
 SPECS = {n: W.ENGINES[n][0] for n in REAL}
 
 REAL_PANEL = {"kind": "synthetic", "seed": 11, "n_assets": 6, "n_sessions": 600, "pairs": 3, "pair_half_life": 8}
@@ -218,9 +220,11 @@ def test_defect6_a_declared_engine_that_is_not_registered_is_listed_as_unavailab
 
 
 def test_the_declared_catalogue_is_the_t028_scope_and_loads_cleanly():
-    assert set(W.ENGINE_MODULES) == DECLARED and len(W.ENGINE_MODULES) == 18
+    assert set(W.ENGINE_MODULES) == DECLARED and len(W.ENGINE_MODULES) == 19
     W.load_engines()
-    assert W.ENGINE_LOAD_ERRORS == {} and W.unavailable_engines() == [] and _catalogue_gaps() == []
+    # the one legitimate load failure is the optional GS Quant provider without its package (T-055)
+    assert set(W.ENGINE_LOAD_ERRORS) <= {"gsquant"} and all("gs-quant" in v for v in W.ENGINE_LOAD_ERRORS.values())
+    assert all(u["engine"] == "gsquant" for u in W.unavailable_engines()) and _catalogue_gaps() == []
     for n in T028_SCOPE:
         assert n in W.ENGINES and W.ENGINES[n][0].name == n, n
     for n in REAL:
@@ -1239,9 +1243,10 @@ def test_the_quant_routes_preset_study_and_reads(reg, tmp_path):
     assert c.get("/api/v1/quant/studies/qs_nope").status_code == 404
     assert c.get("/api/v1/quant/presets").json()["data"]["presets"][0]["feeds"][0]["port"] == "frame"
     assert hashlib.sha256(home.db.read_bytes()).hexdigest() == before, "reading changes nothing"
-    # the catalogue lists the toy engines too (it is the registry), and still reports nothing unavailable
+    # the catalogue lists the toy engines too (it is the registry); only the optional GS Quant provider may be absent
     eng = c.get("/api/v1/quant/engines").json()["data"]
-    assert {e["name"] for e in eng["engines"]} >= set(REAL) | {"zz_p", "zz_c", "zz_k"} and eng["unavailable"] == []
+    assert {e["name"] for e in eng["engines"]} >= set(REAL) | {"zz_p", "zz_c", "zz_k"}
+    assert all(u["engine"] == "gsquant" and "gs-quant" in u["error"] for u in eng["unavailable"])
     assert all(e["capability"]["investment_validated"] == "NO" for e in eng["engines"] if e["name"] in REAL)   # other modules may register toy engines
     # an engine outside the panel it was offered is refused through quant-run with the accepted kinds named
     r = c.post("/api/v1/actions/quant-run", headers=HDR, json={"engine": "options", "panel": TOY_PANEL, "confirm": "RESEARCH_ONLY"}).json()["data"]
