@@ -259,8 +259,8 @@ class FlatOrderFee:
 class ScenarioOrderFee:
     """A SCENARIO profile (an editable assumption, never a verified tariff): per executed order ID,
     ``min(max(fixed + rate[side] x executed value, minimum), maximum)``. Charged once per order however many partial
-    fills; attributed to the fills by executed value (the last fill takes the exact remainder, so the parts sum to the
-    charge). A trade before ``effective_from`` or in another currency is an unknown term: it raises in strict mode and
+    fills; each fill is attributed the increase in the order charge it causes, so the parts sum exactly to the charge
+    and an earlier fill's part never changes when later fills arrive (replay books fill by fill). A trade before ``effective_from`` or in another currency is an unknown term: it raises in strict mode and
     is listed as unknown and costed at zero otherwise. ``required`` is ignored (other fees are outside the scenario)."""
 
     profile: FeeProfile
@@ -302,12 +302,19 @@ class ScenarioOrderFee:
             if strict:
                 raise UnknownRule(C.RuleType.COMMISSION, when, problem)
             unknown, fee = (self.component,), ZERO
+        # incremental attribution: fill k carries charge(value through k) - charge(value through k-1). Replay books
+        # executions[-1] of the cumulative order at each fill, so earlier parts must not move as fills arrive; the parts
+        # telescope to the order charge exactly and are >= 0 because the charge never falls as executed value grows
         shares: list[Decimal] = []
-        for k, n in enumerate(notionals):
-            if k == len(notionals) - 1:
-                shares.append(fee - sum(shares, ZERO))
-            else:
-                shares.append(fee * n / total_value if total_value else (fee if k == 0 else ZERO))
+        if problem is None:
+            cum, prev = ZERO, ZERO
+            for n in notionals:
+                cum += n
+                now = self.charge(side, cum)
+                shares.append(now - prev)
+                prev = now
+        else:
+            shares = [ZERO] * len(notionals)
         execs = [ExecutionCost(k, q, px, s, notionals[k],
                                (CostLine(self.component, C.RuleType.COMMISSION, self.rule_id, "order", "attribution",
                                          shares[k], k),))

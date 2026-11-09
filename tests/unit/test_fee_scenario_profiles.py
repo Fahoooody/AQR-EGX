@@ -104,14 +104,37 @@ def test_one_charge_per_executed_order_across_partial_fills_and_exact_attributio
     assert oc.total == D("13.011")
     assert sum((e.total for e in oc.executions), D(0)) == oc.total
     assert len([x for x in oc.lines if x.kind == "charge"]) == 1
-    # attributed by executed value: the first fill carries 300/1001 of the charge
-    assert oc.executions[0].total == oc.total * D(300) / D("1001.00")
+    # attributed incrementally: the first fill carries the charge of a 300-value order, 2 + 3.30 = 5.30 (above the 5 floor)
+    assert oc.executions[0].total == D("5.30")
 
 
-def test_attributions_sum_exactly_when_the_split_does_not_divide():
+@pytest.mark.parametrize("kw", [
+    {"fixed_per_order": "3"}, {"buy_rate": "0.011"}, {"fixed_per_order": "2", "buy_rate": "0.001", "min_per_order": "5"},
+    {"fixed_per_order": "2", "buy_rate": "0.01", "max_per_order": "6"},
+])
+def test_review_1_replay_booking_fill_by_fill_charges_the_order_once(kw):
+    """Replay books ``order_costs(prior + [fill]).executions[-1]`` at each fill (execution/replay.py). The parts booked
+    that way must sum to the order's charge, and an earlier fill's part must not change when later fills arrive."""
+    m = model(**kw)
+    fills = [(D(10), D(10), S), (D(30), D(10), S), (D(25), D("10.40"), date(2026, 11, 11))]
+    booked, prior_parts = D(0), []
+    for k in range(1, len(fills) + 1):
+        oc = m.order_costs("BUY", fills[:k])
+        parts = [e.total for e in oc.executions]
+        assert parts[:-1] == prior_parts and all(x >= 0 for x in parts)
+        booked += parts[-1]
+        prior_parts = parts
+    assert booked == m.order_costs("BUY", fills).total
+
+
+def test_attributions_sum_exactly_and_the_cap_binds_across_fills():
     m = model(fixed_per_order="1")
-    oc = m.order_costs("SELL", [(D(1), D(1), S)] * 3)                 # EGP 1 over three equal fills
-    assert sum((e.total for e in oc.executions), D(0)) == D(1) == oc.total
+    oc = m.order_costs("SELL", [(D(1), D(1), S)] * 3)                 # EGP 1 over three equal fills: all on the first
+    assert [e.total for e in oc.executions] == [D(1), D(0), D(0)] and oc.total == D(1)
+    capped = model(buy_rate="0.01", max_per_order="6").order_costs("BUY", [(D(40), D(10), S), (D(40), D(10), S)])
+    assert [e.total for e in capped.executions] == [D(4), D(2)] and capped.total == D(6)   # 4.00, then 8.00 -> cap 6
+    zero = model(fixed_per_order="2").order_costs("BUY", [(D(5), D(0), S), (D(5), D(3), S)])  # zero-price fill
+    assert [e.total for e in zero.executions] == [D(2), D(0)] and zero.total == D(2)
 
 
 def test_no_execution_costs_nothing():
