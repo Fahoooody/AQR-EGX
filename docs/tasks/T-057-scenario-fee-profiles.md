@@ -1,6 +1,6 @@
 # T-057 — Engine Settings slice 1: versioned scenario fee profiles (fixed, percentage, minimum, maximum)
 
-Status: REVIEW (independent review ACCEPT on final code a1ddf41; integration authorised 2026-11-09)
+Status: DONE (integrated locally 2026-11-09 at cfa97f3 on the owner's "Yes, integrate T-057"; detached acceptance PASS; not pushed)
 Writer: Claude Code / Opus 5.5, since 2026-11-09 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-057   Branch: task/T-057   Base: 492178bcc8f12e9a090a5c1d527c69cad67c8624
 Resources: test-home
@@ -66,6 +66,7 @@ test_quant_montecarlo_independent.py and all of tests/invariants (every test fil
 
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-09 14:16 | PASS POST-INTEGRATION (errors="0" failures="0" skipped="3" tests="753" ) | DETACHED merge cfa97f34, 0 changed paths | verify.ps1 -Task T-057 -ExpectBranch DETACHED -CommandLine "python -m pytest <broad> -q" (worktree T-057-check) | runs/20261109T141612141Z_7139d6_cfa97f34 |
 | 2026-11-09 14:07 | PASS FINAL (753 tests: 750 passed, 3 skipped) | CLEAN HEAD a1ddf415 | verify.ps1 -Task T-057 -CommandLine "python -m pytest <broad> -q" | runs/20261109T140710160Z_3b8c8e_a1ddf415 |
 | 2026-11-09 14:06 | PASS (30 passed) | HEAD 2efff06 + incremental-attribution fix (committed as a1ddf41) | verify.ps1 -Task T-057 -CommandLine "python -m pytest tests/unit/test_fee_scenario_profiles.py -q" | runs/20261109T140638719Z_afb1dc_2efff066 |
 | 2026-11-09 14:06 | FAIL as intended (4 of 30): review MAJOR-1 reproduced. Replay-shaped booking overcharged the fixed, min and max cases; the old first-fill share assertion was replaced | HEAD 2efff06 + new regression tests only | same as 14:06 | runs/20261109T140610966Z_4b69f3_2efff066 |
@@ -91,6 +92,8 @@ the writer's and the model is different (writer: Opus 5.5).
 | a1ddf41 (final code) | same | ACCEPT. No new findings | Report: outputs\tasks\T-057\REVIEW_a1ddf41.md |
 
 ## Log (newest first)
+- 2026-11-09 Claude Code / Opus 5.5 (integrator): owner said "Yes, integrate T-057". Merged --no-ff as cfa97f3 (code
+  identical to a1ddf41); detached T-057-check acceptance PASS.
 - 2026-11-09 Claude Code / Opus 5.5: final code a1ddf41, FINAL clean stamp 3b8c8e PASS (750 passed, 3 skipped).
   Review REWORK, fixed, then ACCEPT. Status REVIEW.
 - 2026-11-09 Claude Code / Opus 5.5: task created at base 492178b; worktree task/T-057.
@@ -102,6 +105,5 @@ percentage profiles in quant/costs.py (deliberately left refused; a change there
 Spread, slippage, fill and settlement assumption profiles. Short-enabled profiles, which need the owner to amend rule 7.
 
 ## Next action
-Owner decision: integrate task/T-057 (final code a1ddf41; the branch tip is this record) into
-claude/egx-quant-lab-build-xrej1s, optionally after a cross-client review. Then rerun the FINAL command in a detached
-`T-057-check` worktree with `-ExpectBranch DETACHED`.
+Owner decisions only: whether to push the integration branch (D5) and whether worktrees T-057 and T-057-check are
+removed. The product follow-ups are the next Engine Settings slices listed under "Not yet done".
