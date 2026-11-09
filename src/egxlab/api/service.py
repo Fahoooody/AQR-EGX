@@ -406,20 +406,22 @@ class ReadService:
         """Every modeled-fee profile with the identity results bind to and the run paths that can apply it. Reads only
         ``config/fee_profiles.json``; never opens the store and never changes which profile a run uses."""
         from egxlab.execution.definition import cost_identity
-        from egxlab.execution.fees import CostProfileError, load_profiles
+        from egxlab.execution import fees as F
 
         try:
-            profiles = load_profiles()
-        except CostProfileError as e:      # a broken shipped config is a server fault, not a bad request
+            profiles = F.load_profiles()
+        except F.CostProfileError as e:    # a broken shipped config is a server fault, not a bad request
             raise RuntimeError(f"fee profile configuration is invalid: {e}") from None
-        configured = str(getattr(self.settings, "cost_profile", "") or "")
+        # empty means the default, exactly as execution.fees.cost_model_for resolves it
+        configured = str(getattr(self.settings, "cost_profile", None) or F.DEFAULT_PROFILE)
         known = configured in profiles
         replay_note = {
             "flat_per_order": "Applied per executed order ID by replay, research runs and daily reports.",
             "scenario": ("Applied per executed order ID by replay, research runs and daily reports; a trade before the "
                          "effective date or in another currency is an unknown term and blocks."),
-            "rule_schedule": ("Prices from VERIFIED RuleBook cost rules; any missing required component blocks the run "
-                              "instead of costing zero."),
+            "rule_schedule": ("Prices from RuleBook cost rules usable in the run's mode (REAL needs VERIFIED primary "
+                              "evidence; demo may use FIXTURE or DEMO rules); any missing required component blocks the "
+                              "run instead of costing zero."),
         }
         rows = []
         for pid in sorted(profiles):
@@ -437,9 +439,12 @@ class ReadService:
                                           "use replay or a research run."))}))
         return A.Envelope[A.FeeProfiles](meta=self.meta("SYSTEM"), data=A.FeeProfiles(
             profiles=rows, configured_profile=configured, configured_known=known,
-            configured_note=(f"This home's runs use {configured} unless a run names another profile." if known else
-                             f"This home is configured with {configured!r}, which is not a known fee profile: runs that "
-                             "need fees refuse to start rather than fall back to a default."),
+            configured_note=(
+                (f"This home's daily report and its strategy checks use {configured}. Research runs and replays use "
+                 f"the profile named in their own configuration (default {F.DEFAULT_PROFILE}).") if known else
+                (f"This home is configured with {configured!r}, which is not a known fee profile: the daily report "
+                 f"refuses to start rather than fall back to a default. Research runs and replays use the profile "
+                 f"named in their own configuration (default {F.DEFAULT_PROFILE}).")),
             editable=False,
             edit_note=("Profiles are read-only here. Today a profile changes only by editing config/fee_profiles.json; "
                        "every edit changes its identity, and saved results keep the identity they ran with.")))

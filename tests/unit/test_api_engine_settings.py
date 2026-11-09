@@ -76,8 +76,37 @@ def test_usable_in_tells_the_truth_about_each_run_path(tmp_path):
             accepted = False
         assert row["usable_in"]["quant_panel"]["supported"] is accepted, pid  # matches what the simulator actually does
         assert row["usable_in"]["replay"]["supported"] is True
-    assert "VERIFIED" in got["rulebook"]["usable_in"]["replay"]["note"]           # schedule profiles need evidenced rules
+    note = got["rulebook"]["usable_in"]["replay"]["note"]
+    assert "run's mode" in note and "REAL needs VERIFIED" in note                 # demo replay may use FIXTURE/DEMO rules
     assert got["egx-broker-schedule"]["requires_context"] == ["broker", "plan"]
+
+
+def test_review_1_the_configured_note_names_only_the_paths_that_read_the_setting(tmp_path):
+    """Settings.cost_profile is read by the daily pipeline only; research runs name their own profile (default
+    owner-flat-egp2). The note must not claim more."""
+    c, _ = client(tmp_path, cost_profile="scenario-flat-egp3")
+    data = c.get(URL).json()["data"]
+    assert "daily report" in data["configured_note"] and "research runs" in data["configured_note"].lower()
+    assert "owner-flat-egp2" in data["configured_note"]
+    assert "unless a run names another profile" not in data["configured_note"]
+    unknown = client(tmp_path, cost_profile="no-such-profile")[0].get(URL).json()["data"]["configured_note"]
+    assert "daily report refuses to start" in unknown and "runs that need fees" not in unknown
+
+
+def test_review_4_an_empty_setting_means_the_default_profile_as_cost_model_for_does(tmp_path):
+    c, _ = client(tmp_path, cost_profile="")
+    data = c.get(URL).json()["data"]
+    assert data["configured_profile"] == F.DEFAULT_PROFILE and data["configured_known"] is True
+
+
+def test_review_3_a_broken_profile_config_is_a_server_fault(tmp_path, monkeypatch):
+    def broken(path=None):
+        raise F.CostProfileError("duplicate fee profile x")
+
+    monkeypatch.setattr(F, "load_profiles", broken)
+    c, _ = client(tmp_path)
+    r = c.get(URL)
+    assert r.status_code == 500 and r.json()["error"]["code"] == "internal"
 
 
 def test_profiles_are_not_editable_here_and_say_how_they_change(tmp_path):
