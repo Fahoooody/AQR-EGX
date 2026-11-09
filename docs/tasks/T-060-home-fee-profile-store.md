@@ -1,6 +1,6 @@
 # T-060 — Engine Settings slice 4: editable per-home scenario fee profiles (store, resolution, save action)
 
-Status: REVIEW
+Status: DONE
 Writer: Claude Code / Opus 5.5, since 2026-11-09 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-060   Branch: task/T-060   Base: e8bec3b
 Resources: test-home
@@ -72,6 +72,7 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-09 22:16 | PASS (4727 tests, 19 skipped, 0 failed), integration acceptance | 7853ae2 (merge), detached `AQR-EGX-wt\T-060-check`, -ExpectBranch DETACHED | `python -m pytest -q -p no:cacheprovider` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-060\runs\20261109T221607121Z_825bb3_7853ae28\stamp.json` |
 | 2026-11-09 17:59 | PASS (4727 tests, 19 skipped, 0 failed) | 7456870, clean | `python -m pytest -q -p no:cacheprovider` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-060\runs\20261109T175924232Z_604cc3_74568704\stamp.json` |
 | 2026-11-09 17:58 | PASS (focused) | 16e1300 + re-review minors (uncommitted, then 7456870) | `python -m pytest -q -p no:cacheprovider tests/unit/test_home_fee_profiles.py tests/unit/test_api_engine_settings.py` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-060\runs\20261109T175850579Z_872656_16e13000\stamp.json` |
 | 2026-11-09 16:56 | PASS (4725 tests, 19 skipped, 0 failed) | 16e1300, clean | `python -m pytest -q -p no:cacheprovider` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-060\runs\20261109T165642927Z_dc376f_16e13000\stamp.json` |
@@ -91,11 +92,12 @@ This file. Every other change needs a new stamp.
 | 3287692 | Claude Code subagent (egx-code-reviewer) / Sonnet 5.5, read-only | ACCEPT_WITH_MINOR: MAJOR/ESCALATE zero-fee profile saves as a legal model; MINOR exponent notation ("10" becomes "1E+1"); MINOR currency case; MINOR listing 500 on a table-less database; MINOR profile resolved per site in a run; NIT id 53 vs 52 characters; test gaps on store threading. Report `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-060\REVIEW_3287692.md` | All fixed in 16e1300. Zero-fee: refused (at least one fee term above zero); allowing an explicit zero-cost profile is an open OWNER decision. Per-site resolution: `pin_home_profiles` in `run_hypothesis`. Store threading: AST guard and end-to-end DEMO run with a mid-run save. |
 
 ## Log (newest first)
+- 2026-11-10 Claude Code / Opus 5.5: integrated locally, merge 7853ae2 (code identical to 7456870); detached acceptance PASS; DONE. Not pushed.
 - 2026-11-10 Claude Code / Opus 5.5: 7456870 confirmed ACCEPT; integration authorised by the owner.
 - 2026-11-09 Claude Code / Opus 5.5: 3287692 slice, 16e1300 review fixes, 7456870 re-review minors; full suite PASS on
   7456870; status REVIEW. Integration waits for the owner to name the integrator.
 - 2026-11-09 Claude Code / Opus 5.5: task created at base e8bec3b; worktree task/T-060.
 
 ## Next action
-Owner: name the integrator for T-060 (reviewed and stamped commit 7456870). Open owner decision: whether an explicit
-zero-cost home profile may ever be saved (refused today).
+None for T-060. Owner: removal of worktrees T-060 and T-060-check; whether an explicit zero-cost home profile may be saved.
+Next slice: Engine Settings slice 5 (editing form UI over fee-profile-save).
