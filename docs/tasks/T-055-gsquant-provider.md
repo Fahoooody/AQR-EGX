@@ -1,6 +1,6 @@
 # T-055 — GS Quant optional provider (first slice) + capability map
 
-Status: REVIEW (integration authorised 2026-11-09; integrator Claude Code / Opus 5.5)
+Status: DONE (integrated locally 2026-11-09 at ff8b1df on the owner's "Yes, integrate both"; detached acceptance PASS; not pushed)
 Writer: Qoder / session-default (requested model not stated), since 2026-11-07 21:44 Cairo
 Integrator: Claude Code / Opus 5.5, named by the owner 2026-11-09 (bookkeeping edits only; no code change)
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-055   Branch: task/T-055   Base: 869e88e035517d29470a70f764ab0ee31bba93cc
@@ -96,6 +96,8 @@ tests/unit/test_quant_core.py tests/unit/test_quant_composition_independent.py.
 
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-09 13:38 | PASS POST-INTEGRATION (1009 tests: 1008 passed, 1 skipped) | DETACHED merge ff8b1df9, 0 changed paths, isolated env T-055-env (gs-quant 2.2.5 present) | verify.ps1 -Task T-055 -ExpectBranch DETACHED -Python <T-055-env> -CommandLine "python -m pytest <four files> -q" (worktree T-055-check) | runs/20261109T133836094Z_743758_ff8b1df9 |
+| 2026-11-09 13:37 | PASS POST-INTEGRATION (997 tests: 988 passed, 9 skipped) | DETACHED merge ff8b1df9, 0 changed paths, shared interpreter (gs-quant absent) | verify.ps1 -Task T-055 -ExpectBranch DETACHED -CommandLine "python -m pytest <four files> -q" (worktree T-055-check) | runs/20261109T133719472Z_40fec5_ff8b1df9 |
 | 2026-11-08 03:43 | PASS (1008 passed, 1 skipped) FINAL | isolated env, four files, CLEAN HEAD c7f60ed6 | verify.ps1 -Task T-055 -Python <T-055-env> -CommandLine "python -m pytest <four files>" | runs/20261108T034315110Z_4bea14_c7f60ed6 |
 | 2026-11-08 03:42 | PASS (988 passed, 9 skipped) FINAL | shared interpreter, four files, CLEAN HEAD c7f60ed6 | verify.ps1 -Task T-055 -CommandLine "python -m pytest <four files>" | runs/20261108T034207483Z_7ccaf1_c7f60ed6 |
 | 2026-11-08 03:39 | PASS (10 passed, 1 skipped) | isolated env, test_quant_gsquant.py, HEAD 5fe9920 + carry-forward test (committed as c7f60ed) | verify.ps1 -Task T-055 -Python <T-055-env> -CommandLine "python -m pytest tests/unit/test_quant_gsquant.py" | runs/20261108T033923504Z_c610a9_5fe99204 |
@@ -127,6 +129,9 @@ Stamps live under C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-055\runs\
 | 5fe9920 (follow-up) | same reviewer, read-only (diff, files, both stamp.json + junit + run.log) | All findings CLOSED; no new defects; one non-blocking proposal: falsify the carry-forward wording on a falling path. Verdict ACCEPT | Proposal implemented test-only in c7f60ed (dd at the gap session must equal the prior running worst -0.1); FINAL stamps re-taken at clean c7f60ed6. Reviewer caveat noted: records saved pre-5fe9920 under identical eids lack the new limitation (worktree scratch only; no frozen artifact affected) |
 
 ## Log (newest first)
+- 2026-11-09 Claude Code / Opus 5.5 (integrator): owner said "Yes, integrate both". Codex review recorded; merged --no-ff
+  into claude/egx-quant-lab-build-xrej1s as ff8b1df (code identical to c7f60ed); detached T-055-check acceptance PASS
+  with the package absent (988 passed / 9 skipped) and present (1008 passed / 1 skipped), matching the FINAL stamps.
 - 2026-11-08 Qoder: review cycle complete. Initial review of a9330e7 (same-client Qoder "AQR Auditor" subagent)
   returned REWORK (narrow): MAJOR-1 raw-close drawdown disclosure. Fixed in 5fe9920; follow-up review verdict ACCEPT
   with all findings CLOSED. Reviewer's non-blocking carry-forward test proposal implemented in c7f60ed. FINAL stamps
@@ -140,9 +145,7 @@ Stamps live under C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-055\runs\
   GS Quant work found; capability research done (2.2.5 pinned as target).
 
 ## Next action
-Owner decision: integrate task/T-055 (final code HEAD c7f60ed) into claude/egx-quant-lab-build-xrej1s, optionally
-after a cross-client read-only review (this task's review was a same-client Qoder subagent, verdict ACCEPT — see
-Review table). To enable the provider in an install: owner-sanctioned `uv sync --extra gsquant` (the worker did not
-touch the shared interpreter; package-present evidence lives in the task-local T-055-env venv). Engine Settings TCA
-decision remains separate: GS transaction models are user-parameterized with no data-driven estimator, so AQR
-costs/MarketRuleVersion stay authoritative (docs/research/gs_quant_2.2.5_capability_map.md).
+Owner decisions only: whether to push the integration branch (D5), whether to enable the extra in the shared install
+(`uv sync --extra gsquant`, an owner step), and whether worktrees T-055, T-055-check and the venv T-055-env are removed.
+Integration note (Codex note 1): this merge changes shared workbench.py, so repeated quant requests can get new
+experiment IDs; earlier records stay addressable by their old IDs.
