@@ -61,7 +61,9 @@ describe("fractionToPercent", () => {
     expect(fractionToPercent("0.1")).toBe("10");
     expect(fractionToPercent("0")).toBe("0");
     expect(fractionToPercent("1")).toBe("100");
-    expect(fractionToPercent("abc")).toBeNull();
+    expect(fractionToPercent("0.10")).toBe("10");
+    expect(fractionToPercent("00.5")).toBe("50");
+    for (const odd of ["abc", ".5", "-0.01", "1e-3", "1E-7", ""]) expect(fractionToPercent(odd)).toBeNull();
   });
 });
 
@@ -76,7 +78,7 @@ describe("fee profiles card", () => {
     expect(pct.getByText("1.1% of executed trade value")).toBeTruthy();
     expect(pct.getByText("1.25% of executed trade value")).toBeTruthy();
     expect(pct.getByText("EGP 500 per executed order")).toBeTruthy();
-    expect(pct.getAllByText("Not set").length).toBe(2);                      // fixed amount and minimum
+    expect(pct.getAllByText("Not set (adds nothing)").length).toBe(2);       // fixed amount and minimum
     expect(pct.getByText("2026-11-07")).toBeTruthy();
     expect(pct.queryByText(/EGP 0\b/)).toBeNull();
     const flat = within(card("owner-flat-egp2"));
@@ -91,8 +93,8 @@ describe("fee profiles card", () => {
     show();
     const flat = within(await screen.findByRole("article", { name: "owner-flat-egp2" }));
     expect(flat.getByText("owner-flat-egp2@0123456789abcdef")).toBeTruthy();
-    expect(flat.getByText("This home's default")).toBeTruthy();
-    expect(within(card("scenario-pct-1.1")).queryByText("This home's default")).toBeNull();
+    expect(flat.getByText("Default for this home's daily report")).toBeTruthy();
+    expect(within(card("scenario-pct-1.1")).queryByText("Default for this home's daily report")).toBeNull();
     const pct = within(card("scenario-pct-1.1"));
     expect(pct.getByText("Quant panel simulators: not supported")).toBeTruthy();
     expect(pct.getByText("Replay, research runs and daily reports: usable")).toBeTruthy();
@@ -103,7 +105,9 @@ describe("fee profiles card", () => {
     const { container } = show();
     await screen.findByRole("article", { name: "owner-flat-egp2" });
     expect(screen.getAllByText(/not a verified tariff/).length).toBe(2);
-    expect(container.textContent ?? "").not.toMatch(/\bVerified\b(?! tariff)/);
+    // every "verified" on the card is the negation "not a verified tariff" (any case)
+    const text = container.textContent ?? "";
+    expect((text.match(/verified/gi) ?? []).length).toBe((text.match(/not a verified tariff/gi) ?? []).length);
     expect(screen.queryAllByRole("button")).toHaveLength(0);
     expect(container.querySelectorAll("input, select, textarea")).toHaveLength(0);
     expect(screen.getByText(/config\/fee_profiles\.json/)).toBeTruthy();
@@ -116,7 +120,21 @@ describe("fee profiles card", () => {
     show();
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(note);
-    expect(screen.queryByText("This home's default")).toBeNull();
+    expect(screen.queryByText("Default for this home's daily report")).toBeNull();
+  });
+
+  it("review: an unset maximum reads as no cap, an unread rate keeps its unit, unknown status and run paths are shown", async () => {
+    const odd = profile("odd profile", "scenario", "NEW_STATUS", { currency: "EGP", fixed_per_order: "1", buy_rate: "1E-7",
+      sell_rate: null, min_per_order: null, max_per_order: null, effective_from: null, version: null },
+      { usable_in: { replay: REPLAY, quant_panel: REFUSED, future_path: { supported: false, note: "added later" } } });
+    feeProfiles.mockImplementation(() => Promise.resolve({ meta: META, data: { ...DATA, profiles: [odd] } }));
+    show();
+    const c = within(await screen.findByRole("article", { name: "odd profile" }));    // a name with a space still labels it
+    expect(c.getByText("Not set (no cap)")).toBeTruthy();
+    expect(c.getByText("1E-7 (as a fraction of executed trade value)")).toBeTruthy();
+    expect(c.getAllByText("Not stated").length).toBe(2);                     // effective date and version
+    expect(c.getByText("NEW_STATUS (status not described here)")).toBeTruthy();
+    expect(c.getByText("future_path: not supported")).toBeTruthy();
   });
 
   it("shows a contained error when the read fails", async () => {

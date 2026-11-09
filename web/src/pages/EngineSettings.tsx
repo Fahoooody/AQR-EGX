@@ -3,14 +3,18 @@
 // a profile does not set is shown as "Not set", never as zero. No profile is called verified, and nothing here selects
 // or edits one.
 import { useQuery } from "@tanstack/react-query";
-import { Fragment } from "react";
+import { Fragment, useId } from "react";
 import { api } from "../api";
 import type { TFeeProfiles } from "../schemas";
 import { ErrorBox, Loading, Note, Pill, Section } from "../ui";
 
 type Profile = TFeeProfiles["profiles"][number];
 
-const NOT_SET = "Not set";
+// What the fee engine does with a term a profile leaves out (execution/fees.py ScenarioOrderFee.charge): an unset amount or
+// rate adds nothing and an unset maximum means no cap. Said in words, never shown as a zero figure.
+const NOT_SET = "Not set (adds nothing)";
+const NO_CAP = "Not set (no cap)";
+const NOT_STATED = "Not stated";
 
 const STATUS: Record<string, { text: string; tone: "info" | "neutral" | "warn" }> = {
   OWNER_MODEL: { text: "Owner's modeling assumption (not a verified tariff)", tone: "info" },
@@ -34,17 +38,18 @@ function str(v: unknown): string | null {
   return typeof v === "string" && v !== "" ? v : null;
 }
 
-function money(d: Record<string, unknown>, key: string, unit: string): string {
+function money(d: Record<string, unknown>, key: string, unit: string, unset = NOT_SET): string {
   const v = str(d[key]);
   const ccy = str(d.currency) ?? "";
-  return v === null ? NOT_SET : `${ccy} ${v} ${unit}`.trim();
+  return v === null ? unset : `${ccy} ${v} ${unit}`.trim();
 }
 
 function rate(d: Record<string, unknown>, key: string): string {
   const v = str(d[key]);
   if (v === null) return NOT_SET;
   const pct = fractionToPercent(v);
-  return pct === null ? v : `${pct}% of executed trade value`;
+  // a form the converter does not read (e.g. "1E-7") is shown as given, with its unit, never re-computed
+  return pct === null ? `${v} (as a fraction of executed trade value)` : `${pct}% of executed trade value`;
 }
 
 function terms(p: Profile): [string, string][] {
@@ -57,21 +62,26 @@ function terms(p: Profile): [string, string][] {
   const rows: [string, string][] = [["Fixed amount", money(d, "fixed_per_order", "per executed order")]];
   if (p.kind === "scenario") {
     rows.push(["Buy", rate(d, "buy_rate")], ["Sell", rate(d, "sell_rate")],
-      ["Minimum", money(d, "min_per_order", "per executed order")], ["Maximum", money(d, "max_per_order", "per executed order")],
-      ["Effective from", str(d.effective_from) ?? NOT_SET], ["Version", str(d.version) ?? NOT_SET]);
+      ["Minimum", money(d, "min_per_order", "per executed order")],
+      ["Maximum", money(d, "max_per_order", "per executed order", NO_CAP)],
+      ["Effective from", str(d.effective_from) ?? NOT_STATED], ["Version", str(d.version) ?? NOT_STATED]);
   }
   return rows;
 }
 
 function ProfileCard({ p }: { p: Profile }) {
-  const st = STATUS[p.status] ?? { text: p.status, tone: "neutral" as const };
+  const headId = useId();
+  const st = STATUS[p.status] ?? { text: `${p.status} (status not described here)`, tone: "neutral" as const };
   const excluded = Array.isArray(p.description.excluded) ? (p.description.excluded as unknown[]).map(String) : [];
+  // known run paths first with plain labels, then any path the server adds, under its own key (never silently dropped)
+  const paths: [string, string][] = [...PATHS.filter(([k]) => k in p.usable_in),
+    ...Object.keys(p.usable_in).filter((k) => !PATHS.some(([pk]) => pk === k)).map((k) => [k, k] as [string, string])];
   return (
-    <article className="card stack" style={{ gap: 8 }} aria-labelledby={`fee-${p.profile_id}`}>
+    <article className="card stack" style={{ gap: 8 }} aria-labelledby={headId} data-profile={p.profile_id}>
       <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
-        <h3 id={`fee-${p.profile_id}`} style={{ margin: 0 }}>{p.profile_id}</h3>
+        <h3 id={headId} style={{ margin: 0 }}>{p.profile_id}</h3>
         <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
-          {p.is_configured_default ? <Pill tone="neutral" icon="check">This home's default</Pill> : null}
+          {p.is_configured_default ? <Pill tone="neutral" icon="check">Default for this home's daily report</Pill> : null}
           <Pill tone={st.tone}>{st.text}</Pill>
         </div>
       </div>
@@ -89,9 +99,8 @@ function ProfileCard({ p }: { p: Profile }) {
         <dd><code>{p.identity}</code></dd>
       </dl>
       <ul className="points" aria-label={`Where ${p.profile_id} can be used`}>
-        {PATHS.map(([key, label]) => {
+        {paths.map(([key, label]) => {
           const u = p.usable_in[key];
-          if (!u) return null;
           return (
             <li key={key}>
               {u.supported ? <Pill tone="good">{label}: usable</Pill> : <Pill tone="neutral" icon="block">{label}: not supported</Pill>}
