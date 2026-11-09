@@ -1,6 +1,6 @@
 # T-060 — Engine Settings slice 4: editable per-home scenario fee profiles (store, resolution, save action)
 
-Status: IN_PROGRESS
+Status: REVIEW
 Writer: Claude Code / Opus 5.5, since 2026-11-09 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-060   Branch: task/T-060   Base: e8bec3b
 Resources: test-home
@@ -70,6 +70,12 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-09 17:59 | PASS (4727 tests, 19 skipped, 0 failed) | 7456870, clean | `python -m pytest -q -p no:cacheprovider` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-060\runs\20261109T175924232Z_604cc3_74568704\stamp.json` |
+| 2026-11-09 17:58 | PASS (focused) | 16e1300 + re-review minors (uncommitted, then 7456870) | `python -m pytest -q -p no:cacheprovider tests/unit/test_home_fee_profiles.py tests/unit/test_api_engine_settings.py` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-060\runs\20261109T175850579Z_872656_16e13000\stamp.json` |
+| 2026-11-09 16:56 | PASS (4725 tests, 19 skipped, 0 failed) | 16e1300, clean | `python -m pytest -q -p no:cacheprovider` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-060\runs\20261109T165642927Z_dc376f_16e13000\stamp.json` |
+| 2026-11-09 16:55 | PASS (52 tests, 0 skipped) | 3287692 + review fixes (uncommitted, then 16e1300) | focused: test_home_fee_profiles.py, test_api_engine_settings.py | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-060\runs\20261109T165549252Z_6b04b5_3287692b\stamp.json` |
+| 2026-11-09 15:42 | FAIL: test_every_api_route_is_documented_as_read_or_write (write-route count pin 13/12; the new save action makes 14/13, updated in 16e1300) | 3287692, clean | `python -m pytest -q -p no:cacheprovider` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-060\runs\20261109T154248174Z_ca017a_3287692b\stamp.json` |
+| 2026-11-09 15:41 | PASS (focused) | e8bec3b + slice changes (uncommitted, then 3287692) | focused home-profile and engine-settings tests | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-060\runs\20261109T154133266Z_b9b327_e8bec3b3\stamp.json` |
 
 ## Observations
 | When | What was observed | By | Artifact |
@@ -78,9 +84,14 @@ This file. Every other change needs a new stamp.
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
+| 16e1300 | Claude Code subagent (egx-code-reviewer) / Sonnet 5.5, read-only | ACCEPT_WITH_MINOR: all six earlier findings resolved; MINOR pin `__getattr__` recursion on copy; MINOR the research loop resolves through the writer store (safe: the writer lock blocks saves); AST guard is name-based; NIT "-0" stored apart from "0". Report `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-060\REVIEW_16e1300.md` | Fixed in 7456870 (guard; zero stored as "0"; the guard's limits documented, the end-to-end run is the behavioural proof). The loop is left on the writer store, with the reason recorded. |
+| 3287692 | Claude Code subagent (egx-code-reviewer) / Sonnet 5.5, read-only | ACCEPT_WITH_MINOR: MAJOR/ESCALATE zero-fee profile saves as a legal model; MINOR exponent notation ("10" becomes "1E+1"); MINOR currency case; MINOR listing 500 on a table-less database; MINOR profile resolved per site in a run; NIT id 53 vs 52 characters; test gaps on store threading. Report `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-060\REVIEW_3287692.md` | All fixed in 16e1300. Zero-fee: refused (at least one fee term above zero); allowing an explicit zero-cost profile is an open OWNER decision. Per-site resolution: `pin_home_profiles` in `run_hypothesis`. Store threading: AST guard and end-to-end DEMO run with a mid-run save. |
 
 ## Log (newest first)
+- 2026-11-09 Claude Code / Opus 5.5: 3287692 slice, 16e1300 review fixes, 7456870 re-review minors; full suite PASS on
+  7456870; status REVIEW. Integration waits for the owner to name the integrator.
 - 2026-11-09 Claude Code / Opus 5.5: task created at base e8bec3b; worktree task/T-060.
 
 ## Next action
-Implement the store and resolution in execution/fees.py and definition.py with tests, then thread the callers.
+Owner: name the integrator for T-060 (reviewed and stamped commit 7456870). Open owner decision: whether an explicit
+zero-cost home profile may ever be saved (refused today).
