@@ -1,6 +1,6 @@
 # T-056 — Forward scorecard: frozen dated selections and as-of outcome evaluation (synthetic slice)
 
-Status: REVIEW (independent review ACCEPT on final code f43942b; awaiting owner integration decision)
+Status: REVIEW (independent review ACCEPT on final code f43942b; integration authorised 2026-11-09)
 Writer: Claude Code / Opus 5.5, since 2026-11-09 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-056   Branch: task/T-056   Base: 869e88e035517d29470a70f764ab0ee31bba93cc
 Resources: test-home
@@ -50,6 +50,8 @@ short positions (WORKER_RULES rule 7 is unamended; directions here are LONG / FL
 - 2026-11-07 founder direction (vault, Owner Decisions and Memory Policy): competition permits shorting; editable cost
   profiles; save engine version and effective settings with each result. Not applied to shorting here: repo rule 7
   unamended.
+- 2026-11-09 "Yes, integrate both" — owner, Claude Code session, answering "Shall I integrate T-055 and T-056
+  locally as the named integrator?" (names Claude Code / Opus 5.5 integrator; local integration only, no push)
 - ID verification 2026-11-09: no docs/tasks/T-056-* on any local branch, no branch or worktree T-056, no
   outputs\tasks\T-056, no T-056 mention in the vault (writer's check).
 
