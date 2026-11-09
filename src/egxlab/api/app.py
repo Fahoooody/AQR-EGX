@@ -53,7 +53,11 @@ MAX_BODY = 128_000
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
        "font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 WRITE_ACTIONS = ["record-fill", "record-cash", "record-correction", "approve-strategy", "save-layout", "ml-build-dataset",
-                 "ml-run", "ml-tune", "candidate", "quant-run", "quant-preset-save", "quant-study-run", "save-question"]
+                 "ml-run", "ml-tune", "candidate", "quant-run", "quant-preset-save", "quant-study-run", "save-question",
+                 "fee-profile-save"]
+FEE_PROFILE_EFFECT = ("SCENARIO ASSUMPTION saved in this home: runs that name this profile from now on use the new "
+                      "version; results already recorded keep the version they ran with. Not a verified fee schedule, "
+                      "and it changes no ledger entry.")
 CANDIDATE_EFFECT = ("RESEARCH_ONLY: the staged histories feed no report, recommendation, portfolio value, order or "
                     "backtest. Price basis stays UNKNOWN.")
 ML_EFFECT = ("DEMO research record only: it feeds no report, strategy, gate, recommendation or order. Not investment "
@@ -378,6 +382,14 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         return A.Envelope[A.ActionResult](meta=svc.meta("RESEARCH"),
                                           data=A.ActionResult(ok=ok, message=msg, effect=SAVED_EFFECT if ok else ""))
 
+    def save_fee_profile(_: Request, p: A.FeeProfileIn) -> Any:
+        from egxlab.contracts import utcnow
+        from egxlab.ui import actions
+
+        ok, msg = actions.submit_fee_profile(settings.db_path, p.model_dump(mode="json"), saved_at=utcnow())
+        return A.Envelope[A.ActionResult](meta=svc.meta("SYSTEM"),
+                                          data=A.ActionResult(ok=ok, message=msg, effect=FEE_PROFILE_EFFECT if ok else ""))
+
     def save_layout(request: Request, p: A.LayoutIn) -> Any:
         name = request.path_params["name"]
         rec = LAY.put(settings.home, svc.mode, name, p.layout)
@@ -615,6 +627,7 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         R("/api/v1/actions/record-correction", write(A.CorrectionIn, record_correction), methods=["POST"]),
         R("/api/v1/actions/approve-strategy", write(A.ApprovalIn, approve), methods=["POST"]),
         R("/api/v1/actions/save-question", write(A.SavedQuestionIn, save_question), methods=["POST"]),
+        R("/api/v1/actions/fee-profile-save", write(A.FeeProfileIn, save_fee_profile), methods=["POST"]),
         R("/api/v1/ml", read(ml_overview)),
         R("/api/v1/ml/runs/{run_id}", read(ml_run_detail)),
         R("/api/v1/actions/ml-build-dataset", write(A.MLDatasetIn, ml_build_dataset), methods=["POST"]),

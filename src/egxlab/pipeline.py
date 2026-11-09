@@ -228,7 +228,7 @@ def _run_daily(store: Store, settings: Settings, started: list[str], *, as_of: d
         try:
             # the scoped deployment context a daily-lane/2 definition is compared with: this lane's data origin, cost
             # profile, broker and plan, and the market rules in force on the decision date (never today's whole database)
-            deployment = dict(origin=origin, cost_profile=settings.cost_profile, broker=settings.broker,
+            deployment = dict(origin=origin, cost_profile=settings.cost_profile, broker=settings.broker, store=store,
                               plan=settings.broker_plan, rulebook=rulebook_for(store, mode), on_date=as_of)
             strategy_problems = SB.daily_use_problems(store, approval, mode=mode, cost_profile=settings.cost_profile,
                                                       deployment=deployment)
@@ -272,7 +272,7 @@ def _run_daily(store: Store, settings: Settings, started: list[str], *, as_of: d
     universe = guarded("universe", lambda: [sid for sid in master.universe(store, as_of)
                                             if (v := master.version_on(store, sid, as_of)) is not None and v.origin in allowed], []) or []
     rb = rulebook_for(store, mode)
-    fee_model = cost_model_for(settings, rb)       # modeled order fees (default: EGP 2 per executed order)
+    fee_model = cost_model_for(settings, rb, store=store)   # modeled order fees (default: EGP 2 per executed order)
     settlement = SettlementPolicy.from_rulebook(rb, calendar)
 
     # ---- ledger (actual lane) -----------------------------------------------------------------
@@ -894,7 +894,7 @@ def definition_paper_step(store: Store, settings: Settings, approval: Any, rb: R
         if s != as_of:      # a catch-up decision: the deployment must hold on its own session too
             refused = DEF.deployment_problems(body, spec.get("evaluated_rules") or {}, origin=origin,
                                               cost_profile=settings.cost_profile, broker=settings.broker,
-                                              plan=settings.broker_plan, rulebook=rb, on_date=s)
+                                              plan=settings.broker_plan, rulebook=rb, on_date=s, store=store)
             if refused:
                 out["refused"] = refused
                 return None

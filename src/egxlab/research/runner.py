@@ -199,7 +199,7 @@ class _Context:
         self.closes = self.bars.pivot(index="session", columns="security_id", values="close").sort_index()
         rules = [r for r in store_ro.query(C.MarketRuleVersion)]
         self.rulebook = RuleBook(rules, allow_origins=frozenset(C.Origin(o) for o in cfg["allow_rule_origins"]))
-        self.cost_model = cost_model(cfg["cost_profile"], self.rulebook)
+        self.cost_model = cost_model(cfg["cost_profile"], self.rulebook, store=store_ro)
         self.actions = [a for a in store_ro.query(C.CorporateAction) if a.origin == self.origin]
         self._xs: dict[tuple[date, int], DEF.DecisionInputs] = {}
         self._uni: dict[date, list[str]] = {}
@@ -402,7 +402,7 @@ def run_hypothesis(store_ro: Store, writer: Store, hypothesis: C.Hypothesis, *, 
     origin = C.Origin(cfg["origin"])
     pit = {"knowledge": cfg["knowledge"], "decision_cutoff": "last 23:59:59 Africa/Cairo of the rebalance session (final occurrence if the wall time repeats)",
            "fills": "next eligible session (execution.replay)",
-           "cost_model": get_profile(cfg["cost_profile"]).describe(),
+           "cost_model": get_profile(cfg["cost_profile"], store=store_ro).describe(),
            "labelled_retrospective": cfg["knowledge"] == "available"}
     common = dict(code_revision=code_revision, seed=seed, origin=origin)
     ctx_box: dict[str, Any] = {"data_hash": "unavailable", "rules": [], "universe": "unavailable", "availability": "unavailable"}
@@ -481,7 +481,7 @@ def run_hypothesis(store_ro: Store, writer: Store, hypothesis: C.Hypothesis, *, 
             evidence={"availability_sha256": ctx.availability_hash(research_end),
                       "calendar_sha256": content_hash([d.isoformat() for d in research_cal]),
                       "actions_sha256": ctx.actions_hash(research_end),
-                      "cost_identity": DEF.cost_identity(cfg["cost_profile"])})
+                      "cost_identity": DEF.cost_identity(cfg["cost_profile"], store=store_ro)})
         common_cfg.update(comparison_context=context, comparison_context_hash=content_hash(context))
 
         def diagnostics(r: Any) -> dict[str, Any]:
@@ -515,7 +515,7 @@ def run_hypothesis(store_ro: Store, writer: Store, hypothesis: C.Hypothesis, *, 
             pcfg.update(unit=sched.unit, selection_rule=sched.selection, schedule=sched.body(),
                         schedule_hash=sched.schedule_hash,
                         rules_in_force=DEF.rules_in_force(ctx.rulebook, research_end, DEF.scope_context(cands[0]),
-                                                          cost_profile=cfg["cost_profile"]))
+                                                          cost_profile=cfg["cost_profile"], store=store_ro))
             mult = float(cfg["cost_stress"])
             if not math.isfinite(mult) or mult <= 0:
                 raise ValueError(f"cost_stress must be a finite positive multiplier, got {cfg['cost_stress']!r}")

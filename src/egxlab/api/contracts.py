@@ -327,6 +327,8 @@ class FeeProfileRow(Model):
     requires_context: list[str]
     description: dict[str, Any]
     usable_in: dict[str, RunPathSupport]      # "replay", "quant_panel"
+    source: Literal["shipped", "home"] = "shipped"   # home: an owner-entered profile saved in this home (T-060)
+    versions: int | None = None               # home profiles: how many versions are stored (the latest is shown)
 
 
 class FeeProfiles(Model):
@@ -334,8 +336,23 @@ class FeeProfiles(Model):
     configured_profile: str                   # the home's Settings.cost_profile, as configured
     configured_known: bool
     configured_note: str
-    editable: bool
+    editable: bool                            # home SCENARIO profiles can be saved with POST /api/v1/actions/fee-profile-save
     edit_note: str
+
+
+class FeeProfileIn(Model):
+    """A home SCENARIO fee profile (T-060). Amounts are decimal strings in ``currency`` per executed order; rates are
+    fractions of executed trade value (0.011 = 1.1 %). Each save that changes a term adds a new version."""
+    profile_id: str = Field(min_length=6, max_length=52)        # must start with "home-"
+    label: str = Field(min_length=1, max_length=200)
+    currency: str = Field(default="EGP", min_length=3, max_length=3)
+    fixed_per_order: str | None = Field(default=None, max_length=32)
+    buy_rate: str | None = Field(default=None, max_length=32)
+    sell_rate: str | None = Field(default=None, max_length=32)
+    min_per_order: str | None = Field(default=None, max_length=32)
+    max_per_order: str | None = Field(default=None, max_length=32)
+    effective_from: date
+    excluded: list[str] = Field(default_factory=list, max_length=30)
 
 
 # ----------------------------------------------------------------------------------------------- actions

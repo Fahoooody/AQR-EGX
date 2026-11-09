@@ -403,15 +403,23 @@ class ReadService:
 
     # ------------------------------------------------------------------ engine settings (read only)
     def fee_profiles(self) -> A.Envelope[A.FeeProfiles]:
-        """Every modeled-fee profile with the identity results bind to and the run paths that can apply it. Reads only
-        ``config/fee_profiles.json``; never opens the store and never changes which profile a run uses."""
+        """Every modeled-fee profile with the identity results bind to and the run paths that can apply it: the shipped
+        ``config/fee_profiles.json`` plus this home's saved SCENARIO profiles (T-060), read through a read-only handle
+        (no store is created). Never changes which profile a run uses."""
         from egxlab.execution.definition import cost_identity
         from egxlab.execution import fees as F
 
+        ro = Store.open_readonly(self.settings.db_path) if self.settings.db_path.exists() else None
         try:
-            profiles = F.load_profiles()
-        except F.CostProfileError as e:    # a broken shipped config is a server fault, not a bad request
-            raise RuntimeError(f"fee profile configuration is invalid: {e}") from None
+            try:
+                profiles = F.load_profiles(store=ro)
+            except F.CostProfileError as e:    # a broken shipped config is a server fault, not a bad request
+                raise RuntimeError(f"fee profile configuration is invalid: {e}") from None
+            identities = {pid: cost_identity(pid, store=ro) for pid in profiles}
+            versions = {pid: len(F.home_versions(ro, pid)) for pid in profiles if pid.startswith(F.HOME_PREFIX)} if ro else {}
+        finally:
+            if ro is not None:
+                ro.close()
         # empty means the default, exactly as execution.fees.cost_model_for resolves it
         configured = str(getattr(self.settings, "cost_profile", None) or F.DEFAULT_PROFILE)
         known = configured in profiles
@@ -428,7 +436,8 @@ class ReadService:
             p = profiles[pid]
             flat = p.kind == "flat_per_order" and p.fixed_per_order is not None
             rows.append(A.FeeProfileRow(
-                profile_id=pid, kind=p.kind, status=p.status, label=p.label, identity=cost_identity(pid),
+                source="home" if pid.startswith(F.HOME_PREFIX) else "shipped", versions=versions.get(pid),
+                profile_id=pid, kind=p.kind, status=p.status, label=p.label, identity=identities[pid],
                 is_configured_default=pid == configured, requires_context=list(p.requires_context),
                 description=p.describe(),
                 usable_in={"replay": A.RunPathSupport(supported=True, note=replay_note[p.kind]),
@@ -445,9 +454,10 @@ class ReadService:
                 (f"This home is configured with {configured!r}, which is not a known fee profile: the daily report "
                  f"refuses to start rather than fall back to a default. Research runs and replays use the profile "
                  f"named in their own configuration (default {F.DEFAULT_PROFILE}).")),
-            editable=False,
-            edit_note=("Profiles are read-only here. Today a profile changes only by editing config/fee_profiles.json; "
-                       "every edit changes its identity, and saved results keep the identity they ran with.")))
+            editable=True,
+            edit_note=("Shipped profiles change only by editing config/fee_profiles.json. Scenario profiles named home-... "
+                       "are saved in this home: each change adds a new version and keeps the earlier ones. Every edit "
+                       "changes a profile's identity, and saved results keep the identity they ran with.")))
 
     # ------------------------------------------------------------------ export
     def export(self, report_id: str, fmt: str) -> tuple[bytes, str, str]:

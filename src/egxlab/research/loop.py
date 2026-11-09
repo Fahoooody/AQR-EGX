@@ -426,11 +426,11 @@ def validate_proposal(store: Store, camp: CP.ResearchCampaign, it: int, packet: 
                run_config=run_config, **ids)
 
 
-def _hypothesis(prop: CP.ProposalRecord, camp: CP.ResearchCampaign) -> C.Hypothesis:
+def _hypothesis(prop: CP.ProposalRecord, camp: CP.ResearchCampaign, store: Store | None = None) -> C.Hypothesis:
     raw = prop.raw or {}
     rc = prop.run_config or {}
     variants = EV.strategy_variants(rc.get("params"), rc.get("grid"))
-    label = get_profile(camp.base_config.get("cost_profile")).label
+    label = get_profile(camp.base_config.get("cost_profile"), store=store).label
     return C.Hypothesis(
         hypothesis_id=prop.hypothesis_id, family=prop.family, parent_id=prop.parent_hypothesis, title=str(raw["title"])[:200],
         sources=list(prop.cited),
@@ -485,7 +485,7 @@ def _result(store: Store, camp: CP.ResearchCampaign, prop: CP.ProposalRecord, ru
     else:
         regimes = {"definition": RG.DEFINITION, "rows": [],
                    "note": "per-session returns unavailable (technical error, or the run finished before an interruption)"}
-    prof = get_profile(camp.base_config.get("cost_profile"))
+    prof = get_profile(camp.base_config.get("cost_profile"), store=store)
     limits = []
     if camp.origin != C.Origin.REAL:
         limits.append(f"origin {camp.origin.value}: fictional data and assumed rules; not evidence about any market")
@@ -659,7 +659,7 @@ def _iteration(store: Store, ro: Store, camp: CP.ResearchCampaign, it: int, resu
     if prop.status != "ACCEPTED":
         mem = MEM.append_for_iteration(store, camp, prop, None, None, now=clock())
         return IterationOutcome(it, resumed, prop.status, None, STOP_FOR.get(prop.status), 0, mem.memory_id)
-    h = _hypothesis(prop, camp)
+    h = _hypothesis(prop, camp, store)
     REG.register_hypothesis(store, h)
     if REG.hypothesis_status(store, h.hypothesis_id) == C.HypothesisStatus.QUEUED:
         REG.set_status(store, h.hypothesis_id, C.HypothesisStatus.FROZEN, "Exploratory loop",

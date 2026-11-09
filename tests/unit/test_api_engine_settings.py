@@ -109,11 +109,12 @@ def test_review_3_a_broken_profile_config_is_a_server_fault(tmp_path, monkeypatc
     assert r.status_code == 500 and r.json()["error"]["code"] == "internal"
 
 
-def test_profiles_are_not_editable_here_and_say_how_they_change(tmp_path):
+def test_the_edit_note_says_how_each_kind_of_profile_changes(tmp_path):
+    # T-060: home scenario profiles are now saved through fee-profile-save; shipped ones still change only in the file
     c, _ = client(tmp_path)
     data = c.get(URL).json()["data"]
-    assert data["editable"] is False
-    assert "config/fee_profiles.json" in data["edit_note"] and "identity" in data["edit_note"]
+    assert data["editable"] is True
+    assert "config/fee_profiles.json" in data["edit_note"] and "home-" in data["edit_note"] and "identity" in data["edit_note"]
 
 
 def test_the_view_is_read_only(tmp_path):
@@ -123,5 +124,49 @@ def test_the_view_is_read_only(tmp_path):
     assert c.get(URL).status_code == 200
     after = hashlib.sha256(st.db_path.read_bytes()).hexdigest() if st.db_path.exists() else None
     assert before == after
-    assert not any("fee" in a or "engine" in a for a in WRITE_ACTIONS)
+    # the only fee write is the separate save action (T-060); this listing itself takes no POST
+    assert [a for a in WRITE_ACTIONS if "fee" in a or "engine" in a] == ["fee-profile-save"]
     assert c.post(URL, json={}, headers={"origin": ORIGIN, "x-egx-session": "tok"}).status_code in (404, 405)
+
+
+# ------------------------------------------------------------------------------------------- home profiles (T-060)
+SAVE = "/api/v1/actions/fee-profile-save"
+W = {"origin": ORIGIN, "x-egx-session": "tok"}
+HOME = {"profile_id": "home-broker-a", "label": "Broker A: 0.15% each side, minimum EGP 5", "buy_rate": "0.0015",
+        "sell_rate": "0.0015", "min_per_order": "5", "effective_from": "2026-11-01"}
+
+
+def test_saving_needs_this_page_s_origin_and_session(tmp_path):
+    c, st = client(tmp_path)
+    assert c.post(SAVE, json=HOME).status_code == 403
+    assert c.post(SAVE, json=HOME, headers={"origin": ORIGIN, "x-egx-session": "wrong"}).status_code == 403
+    assert not st.db_path.exists() or not any(r["profile_id"] == "home-broker-a" for r in c.get(URL).json()["data"]["profiles"])
+
+
+def test_a_saved_home_profile_is_listed_with_its_identity_and_each_edit_adds_a_version(tmp_path):
+    from egxlab.db.store import Store
+
+    c, st = client(tmp_path)
+    r = c.post(SAVE, json=HOME, headers=W).json()["data"]
+    assert r["ok"] is True and "version 1" in r["message"] and "SCENARIO ASSUMPTION" in r["effect"]
+    again = c.post(SAVE, json=HOME, headers=W).json()["data"]
+    assert again["ok"] is True and "Already saved" in again["message"]
+    row = rows(c.get(URL).json())["home-broker-a"]
+    with Store.open_readonly(st.db_path) as s:
+        ident_v1 = cost_identity("home-broker-a", store=s)
+    assert row["source"] == "home" and row["versions"] == 1 and row["identity"] == ident_v1
+    assert row["status"] == "SCENARIO" and row["description"]["version"] == "1"
+    assert row["usable_in"]["quant_panel"]["supported"] is False
+    assert rows(c.get(URL).json())["owner-flat-egp2"]["source"] == "shipped"
+    r2 = c.post(SAVE, json={**HOME, "buy_rate": "0.002"}, headers=W).json()["data"]
+    assert r2["ok"] is True and "version 2" in r2["message"]
+    row2 = rows(c.get(URL).json())["home-broker-a"]
+    assert row2["versions"] == 2 and row2["identity"] != ident_v1 and row2["description"]["buy_rate"] == "0.002"
+
+
+@pytest.mark.parametrize("bad", [{"profile_id": "broker-a1"}, {"buy_rate": "1.5"}, {"max_per_order": "1"}])
+def test_an_invalid_home_profile_is_refused_and_nothing_is_saved(tmp_path, bad):
+    c, _ = client(tmp_path)
+    r = c.post(SAVE, json={**HOME, **bad}, headers=W)
+    assert r.status_code == 200 and r.json()["data"]["ok"] is False and r.json()["data"]["message"].startswith("Refused")
+    assert not any(p["source"] == "home" for p in c.get(URL).json()["data"]["profiles"])
