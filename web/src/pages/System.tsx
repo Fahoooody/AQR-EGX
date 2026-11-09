@@ -4,6 +4,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useMemo, useState, type ReactNode } from "react";
 import { z } from "zod";
 import { api } from "../api";
+import { FeeProfilesSection } from "./EngineSettings";
 import { StagingSection } from "./Staging";
 import { SimplePageNav } from "../simple/SimplePageNav";
 import { BCard, BHead, BPage } from "../shell/Bento";
@@ -709,6 +710,7 @@ export function SystemPage({ rid, theme, mode, go, url }: SystemPageProps) {
         ["sys-sources", "Sources"],
         ["sys-collector", "Collector"],
         ["sys-health", "Health"],
+        ["sys-engine", "Fee profiles"],
         ["sys-ai", "AI assistance"],
         ["sys-candidates", "Candidate histories"],
       ]} />
@@ -719,6 +721,7 @@ export function SystemPage({ rid, theme, mode, go, url }: SystemPageProps) {
       <QuarantineSection d={d} />
       <CollectorSection col={d.collector} />
       <HealthSection d={d} />
+      <FeeProfilesSection />
       <AiSection raw={d.ai} />
 
       <Section title="Candidate histories (research-only)" id="sys-candidates">
