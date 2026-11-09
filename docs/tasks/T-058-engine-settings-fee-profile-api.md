@@ -1,6 +1,6 @@
 # T-058 — Engine Settings slice 2: read-only fee-profile API
 
-Status: REVIEW (independent review ACCEPT on final code 17b61dc; integration authorised 2026-11-09)
+Status: DONE (integrated locally 2026-11-09 at 55f2251 on the owner's "Yes, integrate T-058"; detached acceptance PASS; not pushed)
 Writer: Claude Code / Opus 5.5, since 2026-11-09 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-058   Branch: task/T-058   Base: 06c73ab
 Resources: test-home
@@ -56,6 +56,7 @@ Shared interpreter, test-home resources; stamps under C:\Users\mofah\Documents\C
 "Broad" = every tests/unit/test_api_*.py file, test_market_api.py, test_fee_scenario_profiles.py and all of tests/invariants.
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-09 14:58 | PASS POST-INTEGRATION (errors="0" failures="0" skipped="3" tests="774" ) | DETACHED merge 55f22519, 0 changed paths | verify.ps1 -Task T-058 -ExpectBranch DETACHED -CommandLine "python -m pytest <broad> -q" (worktree T-058-check) | runs/20261109T145757485Z_e5989b_55f22519 |
 | 2026-11-09 14:44 | PASS FINAL (774 tests: 771 passed, 3 skipped) | CLEAN HEAD 17b61dc7 | verify.ps1 -Task T-058 -CommandLine "python -m pytest <broad> -q" | runs/20261109T144450475Z_ca611c_17b61dc7 |
 | 2026-11-09 14:44 | PASS (9 passed) | HEAD e4a8859 + review fixes (committed as 17b61dc) | verify.ps1 -Task T-058 -CommandLine "python -m pytest tests/unit/test_api_engine_settings.py -q" | runs/20261109T144413769Z_25589c_e4a88592 |
 | 2026-11-09 14:43 | FAIL (1 of 9: my new test matched "research runs" case-sensitively; the note says "Research runs". Test corrected, code unchanged) | same | same | runs/20261109T144352044Z_ad8941_e4a88592 |
@@ -73,12 +74,12 @@ Shared interpreter, test-home resources; stamps under C:\Users\mofah\Documents\C
 | 17b61dc (final code) | same | ACCEPT. NIT: "replays" could read "standalone replays" (the daily report's own replays use the configured profile) | Not changed: the note already says the daily report uses the configured profile, and editing now would move the code past the reviewed commit. Report: outputs\tasks\T-058\REVIEW_17b61dc.md |
 
 ## Log (newest first)
+- 2026-11-09 Claude Code / Opus 5.5 (integrator): owner said "Yes, integrate T-058". Merged --no-ff as 55f2251 (code
+  identical to 17b61dc); detached T-058-check acceptance PASS.
 - 2026-11-09 Claude Code / Opus 5.5: final code 17b61dc; FINAL clean stamp ca611c PASS (771 passed, 3 skipped); review
   ACCEPT_WITH_MINOR, fixed, then ACCEPT. Status REVIEW.
 - 2026-11-09 Claude Code / Opus 5.5: task created at base 06c73ab; worktree task/T-058.
 
 ## Next action
-Owner decision: integrate task/T-058 (final code 17b61dc; the branch tip is this record) into
-claude/egx-quant-lab-build-xrej1s. Then rerun the FINAL command in a detached `T-058-check` worktree with
-`-ExpectBranch DETACHED`. Product next (slice 3): web/ schema and a read-only Engine Settings card consuming this
-endpoint (npm ci in its worktree); then the per-home editable store.
+Owner decisions only: whether to push the integration branch (D5) and whether worktrees T-058 and T-058-check are
+removed. Product next: Engine Settings slice 3 (web/ schema and a read-only settings card that consumes this endpoint).
