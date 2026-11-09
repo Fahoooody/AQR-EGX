@@ -57,6 +57,8 @@ shorting terms (rule 7); changing which profile a home is configured with.
   research and API files.
 
 ## Owner decisions
+- 2026-11-10 "Yes, integrate T-060" — owner, Claude Code session: names Claude Code / Opus 5.5 integrator of 7456870
+  (record de63e4a and this record) into claude/egx-quant-lab-build-xrej1s.
 - 2026-11-09 "Engine Settings slice 4" — owner, Claude Code session, choosing the next slice.
 - 2026-11-07 founder direction (vault): "Changing costs, rules or exposed strategy parameters is a UI operation and does
   not require source edits." and "Editing a profile affects future runs while historical runs retain their original
@@ -84,10 +86,12 @@ This file. Every other change needs a new stamp.
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
+| 7456870 | Claude Code subagent (egx-code-reviewer) / Sonnet 5.5, read-only | ACCEPT (confirmation of the re-review minors; reasoned from the diff). `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-060\REVIEW_16e1300.md`, section "Confirmation on 7456870" | Reviewed commit equals the last code-changing commit. |
 | 16e1300 | Claude Code subagent (egx-code-reviewer) / Sonnet 5.5, read-only | ACCEPT_WITH_MINOR: all six earlier findings resolved; MINOR pin `__getattr__` recursion on copy; MINOR the research loop resolves through the writer store (safe: the writer lock blocks saves); AST guard is name-based; NIT "-0" stored apart from "0". Report `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-060\REVIEW_16e1300.md` | Fixed in 7456870 (guard; zero stored as "0"; the guard's limits documented, the end-to-end run is the behavioural proof). The loop is left on the writer store, with the reason recorded. |
 | 3287692 | Claude Code subagent (egx-code-reviewer) / Sonnet 5.5, read-only | ACCEPT_WITH_MINOR: MAJOR/ESCALATE zero-fee profile saves as a legal model; MINOR exponent notation ("10" becomes "1E+1"); MINOR currency case; MINOR listing 500 on a table-less database; MINOR profile resolved per site in a run; NIT id 53 vs 52 characters; test gaps on store threading. Report `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-060\REVIEW_3287692.md` | All fixed in 16e1300. Zero-fee: refused (at least one fee term above zero); allowing an explicit zero-cost profile is an open OWNER decision. Per-site resolution: `pin_home_profiles` in `run_hypothesis`. Store threading: AST guard and end-to-end DEMO run with a mid-run save. |
 
 ## Log (newest first)
+- 2026-11-10 Claude Code / Opus 5.5: 7456870 confirmed ACCEPT; integration authorised by the owner.
 - 2026-11-09 Claude Code / Opus 5.5: 3287692 slice, 16e1300 review fixes, 7456870 re-review minors; full suite PASS on
   7456870; status REVIEW. Integration waits for the owner to name the integrator.
 - 2026-11-09 Claude Code / Opus 5.5: task created at base e8bec3b; worktree task/T-060.
