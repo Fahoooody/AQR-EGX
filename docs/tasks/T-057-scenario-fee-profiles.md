@@ -1,6 +1,6 @@
 # T-057 — Engine Settings slice 1: versioned scenario fee profiles (fixed, percentage, minimum, maximum)
 
-Status: REVIEW (independent review ACCEPT on final code a1ddf41; awaiting owner integration decision)
+Status: REVIEW (independent review ACCEPT on final code a1ddf41; integration authorised 2026-11-09)
 Writer: Claude Code / Opus 5.5, since 2026-11-09 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-057   Branch: task/T-057   Base: 492178bcc8f12e9a090a5c1d527c69cad67c8624
 Resources: test-home
@@ -42,6 +42,8 @@ non-flat profiles via `CostRefused`, unchanged); spread, slippage, borrow and ma
 ## Owner decisions
 - 2026-11-09 "Yes, start T-057" — owner, Claude Code session, answering "Start T-057 Engine Settings cost profiles
   next?"
+- 2026-11-09 "Yes, integrate T-057" — owner, Claude Code session, answering "Shall I integrate T-057 locally as the
+  named integrator?" (names Claude Code / Opus 5.5 integrator; local integration only, no push)
 - 2026-11-09 campaign brief: "Build editable Engine Settings in small, usable slices. Start with reusable fee, cost
   and trading-rule profiles visible when a user configures or inspects a run. Record the effective date, source,
   units, assumptions and profile version. Bind the exact profile and engine version to saved results. Support fixed
