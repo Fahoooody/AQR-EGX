@@ -1,7 +1,8 @@
 # T-055 — GS Quant optional provider (first slice) + capability map
 
-Status: REVIEW
+Status: REVIEW (integration authorised 2026-11-09; integrator Claude Code / Opus 5.5)
 Writer: Qoder / session-default (requested model not stated), since 2026-11-07 21:44 Cairo
+Integrator: Claude Code / Opus 5.5, named by the owner 2026-11-09 (bookkeeping edits only; no code change)
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-055   Branch: task/T-055   Base: 869e88e035517d29470a70f764ab0ee31bba93cc
 Resources: test-home
 Frontend checks: not needed (the quant panel renders the engine catalogue, parameter grids and the unavailable note
@@ -63,6 +64,9 @@ and the separate Engine Settings work); re-deriving or benchmarking Goldman's fo
 - 2026-11-07 "Verify the wiring through the normal workbench entry point in an isolated environment. Check input dates,
   units, missing data, offline operation, and saved-result provenance. Skip re-deriving or benchmarking Goldman's
   formulas." — owner request, Qoder session
+- 2026-11-09 "Yes, integrate both" — owner, Claude Code session, answering "Shall I integrate T-055 and T-056
+  locally as the named integrator?" (names Claude Code / Opus 5.5 integrator of task/T-055 and task/T-056; local
+  integration only, no push, no shared-install change)
 - 2026-11-07 ID verification: no docs/tasks/T-055-*, no branch task/T-055, no worktree T-055 existed before creation;
   no "gs-quant"/"Goldman" overlap found in docs/tasks, docs/decisions, src or web/src (writer's check, this session).
 
@@ -119,6 +123,7 @@ Stamps live under C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-055\runs\
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
 | a9330e7 (initial) | Qoder subagent "AQR Auditor" — SAME client, session-default model; NOT a different-client/model review (none available in this session; owner may require a cross-client pass before DONE) | MAJOR-1: raw-close max_drawdown input undisclosed in saved results; MINOR-1: dirty-tree stamps don't bind content bytes; MINOR-2: carry-forward absent from persisted conventions; MINOR-3: experiment id ignores gs-quant version; NIT-1 overselling test name; NIT-2 uv-sync hint; NIT-3 offline test guards call only. Verdict REWORK (narrow) | MAJOR-1 + MINOR-2 fixed in 5fe9920 (spec limitation persisted in every record, provider conventions keys, non-vacuous withheld-spike drawdown test); MINOR-1 closed by clean-HEAD re-stamps; NIT-1 renamed; MINOR-3 accepted (consistent with the lab's id scheme for all libraries; version_matches_pin + mismatch limitation mitigate); NIT-2 kept (owner-facing install guidance; the AGENTS.md prohibition governs worker execution, and a test asserts the hint); NIT-3 accepted as documented |
+| c7f60ed (final code; record tip f7a7792) | Codex — DIFFERENT client, cross-client read-only review, 2026-11-08 | ACCEPT_WITH_NOTES within the pinned optional research-provider scope. Notes: (1) the 5fe9920 disclosure edit changes the GS Quant source digest, and this integration changes shared workbench.py, which is in every quant engine's source digest, so a repeated request after integration can create a new experiment ID for an existing engine (old records stay addressable by their old IDs); (2) the experiment ID does not include the library version, and a cached result can be returned before the version-mismatch warning is computed, so keep 2.2.5 pinned and review any upgrade separately; (3) 252-session annualisation, no EGX fees, financing or borrow; AQR rule profiles stay the source of costs. No tests rerun by the reviewer; both FINAL stamps checked | Recorded by the integrator 2026-11-09. Notes accepted as integration notes, no code change. Review: C:\Users\mofah\Documents\ChatGPT\AQR\outputs\aqr_handoff_followups_20261108\T055_REVIEW.md |
 | 5fe9920 (follow-up) | same reviewer, read-only (diff, files, both stamp.json + junit + run.log) | All findings CLOSED; no new defects; one non-blocking proposal: falsify the carry-forward wording on a falling path. Verdict ACCEPT | Proposal implemented test-only in c7f60ed (dd at the gap session must equal the prior running worst -0.1); FINAL stamps re-taken at clean c7f60ed6. Reviewer caveat noted: records saved pre-5fe9920 under identical eids lack the new limitation (worktree scratch only; no frozen artifact affected) |
 
 ## Log (newest first)
