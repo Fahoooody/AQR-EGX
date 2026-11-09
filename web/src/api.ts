@@ -89,6 +89,7 @@ export const api = {
   equity: () => get("/portfolio/history", S.EquityPoints),
   ledger: () => get("/ledger", S.Ledger),
   riskProfiles: (rid?: string) => get(`/risk-profiles${rid ? `?report=${enc(rid)}` : ""}`, S.RiskProfiles),
+  feeProfiles: () => get("/engine-settings/fee-profiles", S.FeeProfiles),
   research: () => get("/research", S.Research),
   // The owner's saved questions (T-023). The address carries a thread id, never a record key, because a key holds "@".
   questions: () => get("/questions", S.SavedQuestionList),

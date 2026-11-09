@@ -152,6 +152,21 @@ export const RiskProfiles = z.object({
   report_profile: z.record(z.string(), z.unknown()).nullable(), change_supported: z.boolean(), change_note: z.string(),
 });
 
+// Engine Settings (T-058/T-059): modeled-fee profiles, read only. ``description`` is the server's FeeProfile.describe(),
+// the exact dict the result identity hashes; the page reads known keys from it and never re-derives a term.
+const RunPath = z.object({ supported: z.boolean(), note: z.string() });
+export const FeeProfiles = z.object({
+  profiles: z.array(z.object({
+    profile_id: z.string(), kind: z.string(), status: z.string(), label: z.string(), identity: z.string(),
+    is_configured_default: z.boolean(), requires_context: z.array(z.string()),
+    description: z.record(z.string(), z.unknown()),
+    usable_in: z.record(z.string(), RunPath),
+  })),
+  configured_profile: z.string(), configured_known: z.boolean(), configured_note: z.string(),
+  editable: z.boolean(), edit_note: z.string(),
+});
+export type TFeeProfiles = z.infer<typeof FeeProfiles>;
+
 export const GateRow = z.object({
   name: z.string(), title: z.string(), explain: z.string(), passed: z.boolean(), value: z.unknown(),
   threshold: z.unknown(), note: z.string(),
