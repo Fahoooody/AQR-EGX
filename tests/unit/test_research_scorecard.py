@@ -381,3 +381,26 @@ def test_review_7_a_stale_correction_is_refused_clearly(store, clock):
     with pytest.raises(ValueError, match="STALE_CORRECTION"):
         freeze(store, clock, supersedes=first.selection_id, correction_reason="two", issued_at=t(8, 22),
                stored_at=t(8, 22))
+    # re-review M1: re-running the identical correction is still a no-op
+    again = freeze(store, clock, supersedes=first.selection_id, correction_reason="one", issued_at=t(8, 21),
+                   stored_at=t(8, 21))
+    assert again.selection_id == "sc-demo@2026-10-08#r1"
+
+
+def test_rereview_2_a_flat_entry_on_an_unverified_exit_bar_is_withheld(store, clock):
+    seed_anchor(store, clock, real=True)
+    sel = freeze(store, clock, origin=C.Origin.REAL, directions={"FX-A": "FLAT"}, baseline_directions={"FX-A": "FLAT"})
+    clock["now"] = t(13, 16)
+    put_bars(store, [bar("FX-A", date(2026, 10, 13), "11")], fixture_obs("a13u", origin=C.Origin.REAL),
+             available_at=t(13, 16))                                          # REAL but UNVERIFIED exit bar
+    rep = SC.evaluate(store, sel.selection_id, as_of=t(13, 17), calendar=CAL)
+    assert by_sec(rep)["FX-A"].status == "MATURED" and not by_sec(rep)["FX-A"].bars_verified
+    assert rep.evidence_class == "FORWARD_WITHHELD"
+
+
+def test_rereview_3_an_all_abstained_selection_says_nothing_is_scoreable(store, clock):
+    seed_anchor(store, clock, real=True)
+    sel = freeze(store, clock, origin=C.Origin.REAL, directions={"FX-A": ("ABSTAIN", "no signal")},
+                 baseline_directions={"FX-A": ("ABSTAIN", "no signal")})
+    rep = SC.evaluate(store, sel.selection_id, as_of=t(13, 17), calendar=CAL)
+    assert rep.evidence_class == "FORWARD_PENDING" and "nothing scoreable" in rep.evidence_reasons[0]

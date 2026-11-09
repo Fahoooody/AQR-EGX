@@ -193,9 +193,6 @@ def freeze_selection(store: Store, *, scorecard_id: str, process_frozen_at: date
         if issued_at <= prior.issued_at:
             raise ValueError("a correction must be issued after the selection it supersedes")
         latest = selection_history(store, scorecard_id, anchor_session)[-1]
-        if latest.selection_id != prior.selection_id:
-            raise ValueError(f"STALE_CORRECTION: {supersedes} is already superseded; the latest revision is "
-                             f"{latest.selection_id}")
         revision = prior.revision + 1
     elif correction_reason is not None:
         raise ValueError("a correction reason needs the selection it supersedes")
@@ -207,6 +204,11 @@ def freeze_selection(store: Store, *, scorecard_id: str, process_frozen_at: date
         model_config_hash=model_config_hash, engine_version=engine_version, baseline_model_id=baseline_model_id,
         cost=cost, entries=tuple(_entry(store, s, directions[s], anchor_session, issued_at) for s in secs),
         baseline_entries=tuple(_entry(store, s, baseline_directions[s], anchor_session, issued_at) for s in secs))
+    if supersedes is not None and latest.selection_id != supersedes:
+        if store.get(ScorecardSelection, sel.selection_id) == sel:
+            return sel                                     # identical re-freeze of an existing correction: no-op
+        raise ValueError(f"STALE_CORRECTION: {supersedes} is already superseded; the latest revision is "
+                         f"{latest.selection_id}")
     with store.tx():
         store.put(sel, id_field="selection_id")
     return sel
@@ -270,8 +272,7 @@ def _score(store: Store, sel: ScorecardSelection, e: SelectionEntry, *, as_of: d
     def out(status: Status, reason: str | None = None, ev=None, xv=None, g=None, n=None, fw=None):
         used = [b for b in (_version(store, e.security_id, sel.anchor_session, e.input_bar_version), entry, exit_)
                 if b is not None]
-        if e.direction == "FLAT":
-            used = used[:1]                     # cash: only the anchor input is used
+        # FLAT (cash) has a zero return, but its forward status rests on the exit-bar observation, so it counts too
         return EntryOutcome(e.security_id, e.direction, status, reason, ev, xv, g, n,
                             fw.status if fw else None, fw.reasons if fw else (), fw.version if fw else None,
                             tuple(sorted({b[3] for b in used})),
@@ -340,6 +341,8 @@ def evaluate(store: Store, selection_id: str, *, as_of: datetime, calendar) -> S
         why.append("the selection or a price bar it uses is FIXTURE/DEMO")
     elif not matured and not any(x.status == "UNAVAILABLE" for x in ents):
         evidence = "FORWARD_PENDING"
+        if as_of >= matures_at:
+            why.append("nothing scoreable: every entry abstained")
     else:
         if sel.origin != C.Origin.REAL:
             why.append(f"selection origin {sel.origin.value} is not REAL")
