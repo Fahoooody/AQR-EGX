@@ -42,15 +42,20 @@ def bar(sec: str, d: date, close: str | None) -> Bar:
     return Bar(sec, d, v, v, v, v, Decimal("1000"))
 
 
-def put(store, clock, when: datetime, sec: str, d: date, close: str | None, oid: str) -> None:
+REAL_BARS = {"origin": C.Origin.REAL, "verification": C.Verification.VERIFIED}   # synthetic rows labelled as real ones
+
+
+def put(store, clock, when: datetime, sec: str, d: date, close: str | None, oid: str, real: bool = False) -> None:
     clock["now"] = when
-    put_bars(store, [bar(sec, d, close)], fixture_obs(oid), available_at=when)
+    obs = fixture_obs(oid, origin=C.Origin.REAL) if real else fixture_obs(oid)
+    put_bars(store, [bar(sec, d, close)], obs, available_at=when,
+             verification=C.Verification.VERIFIED if real else C.Verification.UNVERIFIED)
 
 
-def seed_anchor(store, clock) -> None:
-    put(store, clock, t(8, 16), "FX-A", date(2026, 10, 8), "10", "a8")
-    put(store, clock, t(8, 16), "FX-B", date(2026, 10, 8), "20", "b8")
-    put(store, clock, t(8, 16), "FX-C", date(2026, 10, 8), "30", "c8")
+def seed_anchor(store, clock, real: bool = False) -> None:
+    put(store, clock, t(8, 16), "FX-A", date(2026, 10, 8), "10", "a8", real)
+    put(store, clock, t(8, 16), "FX-B", date(2026, 10, 8), "20", "b8", real)
+    put(store, clock, t(8, 16), "FX-C", date(2026, 10, 8), "30", "c8", real)
 
 
 def freeze(store, clock, **kw) -> SC.ScorecardSelection:
@@ -64,12 +69,14 @@ def freeze(store, clock, **kw) -> SC.ScorecardSelection:
     return SC.freeze_selection(store, **base)
 
 
-def seed_outcomes(store, clock) -> None:
+def seed_outcomes(store, clock, real: bool = False, skip: tuple[str, ...] = ()) -> None:
     # issued Thu 8 Oct 20:00 -> first eligible fill Sun 11 Oct (after anchor and after the Cairo issue date);
     # exit two sessions later: Tue 13 Oct
     for sec, c11, c13, oid in (("FX-A", "10", "11", "a"), ("FX-B", "20", "22", "b"), ("FX-C", "30", "60", "c")):
-        put(store, clock, t(11, 16), sec, date(2026, 10, 11), c11, oid + "11")
-        put(store, clock, t(13, 16), sec, date(2026, 10, 13), c13, oid + "13")
+        if sec in skip:
+            continue
+        put(store, clock, t(11, 16), sec, date(2026, 10, 11), c11, oid + "11", real)
+        put(store, clock, t(13, 16), sec, date(2026, 10, 13), c13, oid + "13", real)
 
 
 def by_sec(rep: SC.ScorecardReport) -> dict[str, SC.EntryOutcome]:
@@ -110,7 +117,7 @@ def test_a_position_without_a_held_input_must_abstain_explicitly(store, clock):
 
 def test_shorts_are_not_accepted_while_repo_rule_7_is_unamended(store, clock):
     seed_anchor(store, clock)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="is not LONG, FLAT"):
         freeze(store, clock, directions={"FX-A": "SHORT"}, baseline_directions={"FX-A": "LONG"})
 
 
@@ -122,8 +129,17 @@ def test_baseline_must_cover_the_same_securities(store, clock):
 
 def test_naive_times_are_refused(store, clock):
     seed_anchor(store, clock)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="timezone-aware"):
         freeze(store, clock, issued_at=datetime(2026, 10, 8, 20, 0))
+
+
+def test_the_selection_id_is_bound_to_its_slot_and_scorecard_ids_cannot_forge_one(store, clock):
+    seed_anchor(store, clock)
+    sel = freeze(store, clock)
+    with pytest.raises(ValueError, match="slot id"):
+        SC.ScorecardSelection(**{**sel.model_dump(), "selection_id": "sc-demo@2026-10-08#r5"})
+    with pytest.raises(ValueError, match="neither"):
+        freeze(store, clock, scorecard_id="sc@2026-10-08#r0")
 
 
 # --------------------------------------------------------------------------------------------- no rewrites
@@ -258,10 +274,12 @@ def test_fixture_results_are_software_verification_only_and_carry_forward_eligib
 
 
 def test_real_origin_is_forward_evidence_only_when_every_matured_entry_is_prospective(store, clock):
-    seed_anchor(store, clock)
+    seed_anchor(store, clock, real=True)
     sel = freeze(store, clock, origin=C.Origin.REAL)
-    seed_outcomes(store, clock)
-    assert SC.evaluate(store, sel.selection_id, as_of=t(13, 17), calendar=CAL).evidence_class == "FORWARD_PROSPECTIVE"
+    seed_outcomes(store, clock, real=True)
+    ok = SC.evaluate(store, sel.selection_id, as_of=t(13, 17), calendar=CAL)
+    assert ok.evidence_class == "FORWARD_PROSPECTIVE" and ok.evidence_reasons == ()
+    assert by_sec(ok)["FX-A"].bar_origins == ("REAL",) and by_sec(ok)["FX-A"].bars_verified
     unverified = EgxCalendar(holidays=frozenset(), covered_from=date(2026, 1, 1), covered_to=date(2026, 12, 31),
                              verification="CONFLICT")
     rep = SC.evaluate(store, sel.selection_id, as_of=t(13, 17), calendar=unverified)
@@ -272,6 +290,94 @@ def test_real_origin_is_forward_evidence_only_when_every_matured_entry_is_prospe
 
 
 def test_no_matured_entries_is_not_forward_evidence(store, clock):
-    seed_anchor(store, clock)
+    seed_anchor(store, clock, real=True)
     sel = freeze(store, clock, origin=C.Origin.REAL)
     assert SC.evaluate(store, sel.selection_id, as_of=t(9, 9), calendar=CAL).evidence_class == "FORWARD_PENDING"
+
+
+# --------------------------------------------------------------- review of 705fe04 (Sonnet 5.5): regressions
+
+
+def test_review_1_a_real_selection_on_fixture_bars_is_software_verification_only(store, clock):
+    seed_anchor(store, clock)                                   # FIXTURE bars
+    sel = freeze(store, clock, origin=C.Origin.REAL)
+    seed_outcomes(store, clock)
+    rep = SC.evaluate(store, sel.selection_id, as_of=t(13, 17), calendar=CAL)
+    assert rep.evidence_class == "SOFTWARE_VERIFICATION_ONLY" and "FIXTURE/DEMO" in rep.evidence_reasons[0]
+
+
+def test_review_1_unverified_real_bars_and_manual_origin_are_withheld(store, clock):
+    seed_anchor(store, clock, real=True)
+    sel = freeze(store, clock, origin=C.Origin.REAL)
+    for sec, c11, c13, oid in (("FX-A", "10", "11", "a"), ("FX-B", "20", "22", "b"), ("FX-C", "30", "60", "c")):
+        clock["now"] = t(11, 16)
+        put_bars(store, [bar(sec, date(2026, 10, 11), c11)], fixture_obs(oid + "11", origin=C.Origin.REAL),
+                 available_at=t(11, 16))                         # REAL but UNVERIFIED
+        clock["now"] = t(13, 16)
+        put_bars(store, [bar(sec, date(2026, 10, 13), c13)], fixture_obs(oid + "13", origin=C.Origin.REAL),
+                 available_at=t(13, 16))
+    rep = SC.evaluate(store, sel.selection_id, as_of=t(13, 17), calendar=CAL)
+    assert rep.evidence_class == "FORWARD_WITHHELD" and any("not VERIFIED" in r for r in rep.evidence_reasons)
+    man = freeze(store, clock, scorecard_id="sc-manual", origin=C.Origin.MANUAL)
+    rep = SC.evaluate(store, man.selection_id, as_of=t(13, 17), calendar=CAL)
+    assert rep.evidence_class == "FORWARD_WITHHELD" and any("not REAL" in r for r in rep.evidence_reasons)
+
+
+def test_review_2_unavailable_entries_withhold_forward_evidence_no_survivor_mean(store, clock):
+    seed_anchor(store, clock, real=True)
+    sel = freeze(store, clock, origin=C.Origin.REAL, directions={"FX-A": "LONG", "FX-B": "LONG", "FX-C": "LONG"})
+    seed_outcomes(store, clock, real=True, skip=("FX-B", "FX-C"))
+    rep = SC.evaluate(store, sel.selection_id, as_of=t(13, 17), calendar=CAL)
+    assert rep.counts == {"PENDING": 0, "MATURED": 1, "ABSTAINED": 0, "UNAVAILABLE": 2}
+    assert rep.evidence_class == "FORWARD_WITHHELD" and any("survivors" in r for r in rep.evidence_reasons)
+
+
+def test_review_8_an_unavailable_baseline_slot_gives_no_baseline_mean(store, clock):
+    seed_anchor(store, clock, real=True)
+    sel = freeze(store, clock, origin=C.Origin.REAL, directions={"FX-A": "LONG", "FX-B": "FLAT", "FX-C": "FLAT"})
+    seed_outcomes(store, clock, real=True, skip=("FX-B",))
+    rep = SC.evaluate(store, sel.selection_id, as_of=t(13, 17), calendar=CAL)
+    assert by_sec(rep)["FX-B"].status == "MATURED"                        # cash needs no price
+    assert {b.security_id: b.status for b in rep.baseline_entries}["FX-B"] == "UNAVAILABLE"
+    assert rep.baseline_mean_net_return is None and rep.evidence_class == "FORWARD_WITHHELD"
+
+
+def test_review_3_a_real_correction_after_the_outcome_is_not_forward_evidence(store, clock):
+    seed_anchor(store, clock, real=True)
+    first = freeze(store, clock, origin=C.Origin.REAL)
+    seed_outcomes(store, clock, real=True)
+    late = freeze(store, clock, origin=C.Origin.REAL, supersedes=first.selection_id, correction_reason="hindsight",
+                  issued_at=t(13, 18), stored_at=t(13, 18))
+    rep = SC.evaluate(store, late.selection_id, as_of=t(18, 17), calendar=CAL)
+    assert rep.evidence_class != "FORWARD_PROSPECTIVE"
+    assert rep.entry_session == date(2026, 10, 14)                     # it cannot reach the 11-13 Oct outcome
+
+
+def test_review_3_a_backdated_issue_time_gains_no_earlier_fill(store, clock):
+    seed_anchor(store, clock, real=True)
+    seed_outcomes(store, clock, real=True)
+    # claims issue 8 Oct 20:00 but is stored on Tue 13 Oct after the close: it fills from 14 Oct, not 11 Oct
+    sel = freeze(store, clock, origin=C.Origin.REAL, stored_at=t(13, 18))
+    rep = SC.evaluate(store, sel.selection_id, as_of=t(13, 19), calendar=CAL)
+    assert rep.entry_session == date(2026, 10, 14)
+    assert rep.counts["MATURED"] == 0 and rep.mean_net_return is None and rep.evidence_class == "FORWARD_PENDING"
+
+
+def test_review_5_the_report_names_a_correction_stored_by_as_of(store, clock):
+    seed_anchor(store, clock)
+    first = freeze(store, clock)
+    fix = freeze(store, clock, supersedes=first.selection_id, correction_reason="typo", issued_at=t(9, 9),
+                 stored_at=t(9, 9))
+    seed_outcomes(store, clock)
+    assert SC.evaluate(store, first.selection_id, as_of=t(9, 8), calendar=CAL).superseded_by is None
+    assert SC.evaluate(store, first.selection_id, as_of=t(13, 17), calendar=CAL).superseded_by == fix.selection_id
+    assert SC.evaluate(store, fix.selection_id, as_of=t(13, 17), calendar=CAL).superseded_by is None
+
+
+def test_review_7_a_stale_correction_is_refused_clearly(store, clock):
+    seed_anchor(store, clock)
+    first = freeze(store, clock)
+    freeze(store, clock, supersedes=first.selection_id, correction_reason="one", issued_at=t(8, 21), stored_at=t(8, 21))
+    with pytest.raises(ValueError, match="STALE_CORRECTION"):
+        freeze(store, clock, supersedes=first.selection_id, correction_reason="two", issued_at=t(8, 22),
+               stored_at=t(8, 22))

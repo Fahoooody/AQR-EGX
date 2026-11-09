@@ -111,6 +111,10 @@ class ScorecardSelection(C.Record):
 
     @model_validator(mode="after")
     def _v(self) -> "ScorecardSelection":
+        if "@" in self.scorecard_id or "#" in self.scorecard_id or not self.scorecard_id.strip():
+            raise ValueError("scorecard_id must be non-empty and contain neither '@' nor '#'")
+        if self.selection_id != slot_id(self.scorecard_id, self.anchor_session, self.revision):
+            raise ValueError("selection_id must equal its slot id <scorecard>@<anchor>#r<revision>")
         if self.horizon_sessions < 1:
             raise ValueError("horizon_sessions must be >= 1")
         if self.issued_at <= self.process_frozen_at:
@@ -126,13 +130,22 @@ def slot_id(scorecard_id: str, anchor_session: date, revision: int) -> str:
     return f"{scorecard_id}@{anchor_session.isoformat()}#r{revision}"
 
 
-def _bar_versions(store: Store, security_id: str, session: date) -> list[tuple[int, Decimal | None, datetime]]:
-    rows = store.conn.execute("SELECT version, close, recorded_at FROM price_bars WHERE security_id=? AND session=? "
-                              "ORDER BY version", (security_id, session.isoformat())).fetchall()
-    return [(int(v), Decimal(str(c)) if c is not None else None, datetime.fromisoformat(r)) for v, c, r in rows]
+BarRow = tuple[int, "Decimal | None", datetime, str, str]   # version, close, recorded_at, origin, verification
 
 
-def _held(store: Store, security_id: str, session: date, at: datetime) -> tuple[int, Decimal | None, datetime] | None:
+def _bar_versions(store: Store, security_id: str, session: date) -> list[BarRow]:
+    rows = store.conn.execute("SELECT version, close, recorded_at, origin, verification FROM price_bars "
+                              "WHERE security_id=? AND session=? ORDER BY version",
+                              (security_id, session.isoformat())).fetchall()
+    return [(int(v), Decimal(str(c)) if c is not None else None, datetime.fromisoformat(r), o, vf)
+            for v, c, r, o, vf in rows]
+
+
+def _version(store: Store, security_id: str, session: date, version: int | None) -> BarRow | None:
+    return next((x for x in _bar_versions(store, security_id, session) if x[0] == version), None)
+
+
+def _held(store: Store, security_id: str, session: date, at: datetime) -> BarRow | None:
     """The bar version current at ``at`` (instants compared, not ISO text), or None if none was recorded by then."""
     vs = [x for x in _bar_versions(store, security_id, session) if x[2] <= at]
     return vs[-1] if vs else None
@@ -179,6 +192,10 @@ def freeze_selection(store: Store, *, scorecard_id: str, process_frozen_at: date
             raise ValueError("a correction needs a reason")
         if issued_at <= prior.issued_at:
             raise ValueError("a correction must be issued after the selection it supersedes")
+        latest = selection_history(store, scorecard_id, anchor_session)[-1]
+        if latest.selection_id != prior.selection_id:
+            raise ValueError(f"STALE_CORRECTION: {supersedes} is already superseded; the latest revision is "
+                             f"{latest.selection_id}")
         revision = prior.revision + 1
     elif correction_reason is not None:
         raise ValueError("a correction reason needs the selection it supersedes")
@@ -214,6 +231,8 @@ class EntryOutcome:
     forward_status: str | None
     forward_reasons: tuple[str, ...]
     forward_version: str | None
+    bar_origins: tuple[str, ...] = ()          # origins of the anchor/entry/exit bar versions used
+    bars_verified: bool = False                # every bar used is VERIFIED
 
 
 @dataclass(frozen=True)
@@ -231,6 +250,8 @@ class ScorecardReport:
     mean_net_return: Decimal | None            # over MATURED selection entries
     baseline_mean_net_return: Decimal | None   # baseline over the same matured slots
     evidence_class: str        # SOFTWARE_VERIFICATION_ONLY | FORWARD_PENDING | FORWARD_WITHHELD | FORWARD_PROSPECTIVE
+    evidence_reasons: tuple[str, ...]
+    superseded_by: str | None  # a later revision of this slot stored by as_of, if any
     historical_evaluation: str
     limitations: tuple[str, ...]
 
@@ -244,9 +265,17 @@ def _entry_session(cal, anchor: date, issued_at: datetime) -> date:
 
 def _score(store: Store, sel: ScorecardSelection, e: SelectionEntry, *, as_of: datetime, stored_at: datetime,
            entry_s: date, exit_s: date, matures_at: datetime, verified: bool | None) -> EntryOutcome:
+    entry = exit_ = None
+
     def out(status: Status, reason: str | None = None, ev=None, xv=None, g=None, n=None, fw=None):
+        used = [b for b in (_version(store, e.security_id, sel.anchor_session, e.input_bar_version), entry, exit_)
+                if b is not None]
+        if e.direction == "FLAT":
+            used = used[:1]                     # cash: only the anchor input is used
         return EntryOutcome(e.security_id, e.direction, status, reason, ev, xv, g, n,
-                            fw.status if fw else None, fw.reasons if fw else (), fw.version if fw else None)
+                            fw.status if fw else None, fw.reasons if fw else (), fw.version if fw else None,
+                            tuple(sorted({b[3] for b in used})),
+                            bool(used) and all(b[4] == C.Verification.VERIFIED.value for b in used))
 
     if e.direction == "ABSTAIN":
         return out("ABSTAINED", e.abstain_reason)
@@ -265,8 +294,9 @@ def _score(store: Store, sel: ScorecardSelection, e: SelectionEntry, *, as_of: d
     if missing:
         return out("UNAVAILABLE", "no usable close held by as_of for " + ", ".join(missing),
                    entry[0] if entry else None, exit_[0] if exit_ else None)
-    if entry[1] <= 0:
-        return out("UNAVAILABLE", f"non-positive entry close on {entry_s}", entry[0], exit_[0])
+    for s, b in ((entry_s, entry), (exit_s, exit_)):
+        if b[1] <= 0:      # put_bars quarantines these; kept so no other writer can score a -100% fill
+            return out("UNAVAILABLE", f"non-positive close on {s}", entry[0], exit_[0])
     gross = exit_[1] / entry[1] - 1
     return out("MATURED", None, entry[0], exit_[0], gross, gross - sel.cost.round_trip_bps / BPS, fw)
 
@@ -286,7 +316,8 @@ def evaluate(store: Store, selection_id: str, *, as_of: datetime, calendar) -> S
     stored_at = datetime.fromisoformat(row[0])
     if stored_at > as_of:
         raise ValueError(f"NOT_YET_STORED: {selection_id} was stored at {stored_at.isoformat()}, after as_of")
-    entry_s = _entry_session(calendar, sel.anchor_session, sel.issued_at)
+    # a selection counts from the later of its issue and storage times: a backdated issue time gains no earlier fill
+    entry_s = _entry_session(calendar, sel.anchor_session, max(sel.issued_at, stored_at))
     exit_s = entry_s
     for _ in range(sel.horizon_sessions):
         exit_s = calendar.next_session(exit_s)
@@ -301,14 +332,32 @@ def evaluate(store: Store, selection_id: str, *, as_of: datetime, calendar) -> S
     base_on_slots = [b for b in base if b.security_id in matured]
     baseline_mean = (_mean([b.net_return for b in base_on_slots])
                      if base_on_slots and all(b.status == "MATURED" for b in base_on_slots) else None)
-    if sel.origin in (C.Origin.FIXTURE, C.Origin.DEMO):
+    synthetic = {C.Origin.FIXTURE.value, C.Origin.DEMO.value}
+    used = [x for x in ents + base if x.status != "ABSTAINED"]
+    why: list[str] = []
+    if sel.origin.value in synthetic or any(set(x.bar_origins) & synthetic for x in used):
         evidence = "SOFTWARE_VERIFICATION_ONLY"
-    elif not matured:
+        why.append("the selection or a price bar it uses is FIXTURE/DEMO")
+    elif not matured and not any(x.status == "UNAVAILABLE" for x in ents):
         evidence = "FORWARD_PENDING"
-    elif all(e.forward_status == "PROSPECTIVE" for e in ents if e.status == "MATURED"):
-        evidence = "FORWARD_PROSPECTIVE"
     else:
-        evidence = "FORWARD_WITHHELD"
+        if sel.origin != C.Origin.REAL:
+            why.append(f"selection origin {sel.origin.value} is not REAL")
+        if any(x.status == "UNAVAILABLE" for x in used):
+            why.append("UNAVAILABLE entries or baseline slots: a mean over the survivors could overstate")
+        if any(x.status == "MATURED" and x.forward_status != "PROSPECTIVE" for x in used):
+            why.append("a matured entry or baseline slot is not PROSPECTIVE under forward-evidence/1")
+        if any(x.status == "MATURED" and not x.bars_verified for x in used):
+            why.append("a price bar used is not VERIFIED")
+        evidence = "FORWARD_WITHHELD" if why else "FORWARD_PROSPECTIVE"
+    later = [s for s in selection_history(store, sel.scorecard_id, sel.anchor_session)
+             if s.supersedes == selection_id]
+    superseded_by = None
+    if later:
+        r = store.conn.execute("SELECT recorded_at FROM docs WHERE kind='ScorecardSelection' AND id=?",
+                               (later[0].selection_id,)).fetchone()
+        if datetime.fromisoformat(r[0]) <= as_of:
+            superseded_by = later[0].selection_id
     prov = calendar.provisional_reasons(entry_s, exit_s)
     limitations = LIMITATIONS + (f"cost: {sel.cost.round_trip_bps} bps round trip ({sel.cost.basis})",) + tuple(
         f"PROVISIONAL session count: {p}" for p in prov)
@@ -316,7 +365,8 @@ def evaluate(store: Store, selection_id: str, *, as_of: datetime, calendar) -> S
         contract_version=CONTRACT_VERSION, selection_id=selection_id, origin=sel.origin.value, as_of=as_of,
         entry_session=entry_s, exit_session=exit_s, matures_at=matures_at, counts=counts, entries=ents,
         baseline_entries=base, mean_net_return=_mean([e.net_return for e in ents if e.status == "MATURED"]),
-        baseline_mean_net_return=baseline_mean, evidence_class=evidence,
+        baseline_mean_net_return=baseline_mean, evidence_class=evidence, evidence_reasons=tuple(why),
+        superseded_by=superseded_by,
         historical_evaluation="NOT_APPLICABLE: a forward scorecard scores frozen selections forward; it does not "
                               "evaluate history",
         limitations=limitations)
