@@ -1,6 +1,6 @@
 # T-059 — Engine Settings slice 3: read-only fee-profile card on Data & system
 
-Status: REVIEW (independent review ACCEPT on final code bd54710; awaiting owner integration decision)
+Status: REVIEW (independent review ACCEPT on final code bd54710; integration authorised 2026-11-09)
 Writer: Claude Code / Opus 5.5, since 2026-11-09 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-059   Branch: task/T-059   Base: b7303e5
 Resources: test-home
@@ -37,6 +37,8 @@ destinations, restyling.
   "npm --prefix web run test", plus observations of the integrated view at desktop and 390 px widths.
 
 ## Owner decisions
+- 2026-11-09 "Yes, integrate T-059" — owner, Claude Code session, answering "Shall I integrate T-059 locally as the
+  named integrator?" (names Claude Code / Opus 5.5 integrator; local integration only, no push)
 - 2026-11-09 "Yes, start slice 3" — owner, Claude Code session, answering "Start Engine Settings slice 3, the settings
   card in the UI?"
 - 2026-11-09 campaign brief: "Start with reusable fee, cost and trading-rule profiles visible when a user configures or
