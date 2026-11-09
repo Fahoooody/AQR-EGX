@@ -161,11 +161,21 @@ export const FeeProfiles = z.object({
     is_configured_default: z.boolean(), requires_context: z.array(z.string()),
     description: z.record(z.string(), z.unknown()),
     usable_in: z.record(z.string(), RunPath),
+    // T-060: "home" = an owner-entered SCENARIO profile saved in this home (editable, append-only versions); anything else
+    // is treated as shipped and is never offered for editing
+    source: z.string().default("shipped"), versions: z.number().int().nullish(),
   })),
   configured_profile: z.string(), configured_known: z.boolean(), configured_note: z.string(),
   editable: z.boolean(), edit_note: z.string(),
 });
 export type TFeeProfiles = z.infer<typeof FeeProfiles>;
+/** POST /actions/fee-profile-save (T-060 FeeProfileIn): amounts are decimal strings in ``currency`` per executed order,
+ * rates are fractions of executed trade value ("0.011" = 1.1 %). Omitted terms are not set. */
+export interface FeeProfileBody {
+  profile_id: string; label: string; currency: string; effective_from: string;
+  fixed_per_order?: string; buy_rate?: string; sell_rate?: string; min_per_order?: string; max_per_order?: string;
+  excluded?: string[];
+}
 
 export const GateRow = z.object({
   name: z.string(), title: z.string(), explain: z.string(), passed: z.boolean(), value: z.unknown(),

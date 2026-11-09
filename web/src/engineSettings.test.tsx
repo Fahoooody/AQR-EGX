@@ -3,7 +3,7 @@
 // terms in plain words with units (never a float-rounded percentage, never a zero for a term that is not set), the
 // identity a result is bound to, the default marker, where each profile can be used, and that nothing edits a profile.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const META = { api_version: "egx-api/1", mode: "demo", demo: true, origins: [], context: "SYSTEM",
@@ -34,15 +34,24 @@ const DATA = {
 
 const ok = () => Promise.resolve({ meta: META, data: DATA } as unknown);
 const feeProfiles = vi.fn(ok);
+const HOME_ID = "home-id-a";
+const sessionOk = () => Promise.resolve({ meta: META, data: { home_id: HOME_ID, mode: "demo", token: "t" } } as unknown);
+const session = vi.fn(sessionOk);
+const saveFeeProfile = vi.fn((_body: unknown, _home: string) =>
+  Promise.resolve({ meta: META, data: { ok: true, message: "Saved home-broker-a version 2.", effect: "SCENARIO ASSUMPTION saved." } } as unknown));
 vi.mock("./api", async (orig) => {
   const real = await orig<typeof import("./api")>();
-  return { ...real, api: { ...real.api, feeProfiles: () => feeProfiles() } };
+  return { ...real, api: { ...real.api, feeProfiles: () => feeProfiles(), session: () => session(),
+    saveFeeProfile: (b: unknown, h: string) => saveFeeProfile(b, h) } };
 });
 
 import { FeeProfiles } from "./schemas";
-import { FeeProfilesSection, fractionToPercent } from "./pages/EngineSettings";
+import { BLANK, bodyOf, cmpDecimal, draftOf, FeeProfilesSection, fractionToPercent, percentToFraction } from "./pages/EngineSettings";
 
-afterEach(() => { cleanup(); feeProfiles.mockReset(); feeProfiles.mockImplementation(ok); });
+afterEach(() => {
+  cleanup(); feeProfiles.mockReset(); feeProfiles.mockImplementation(ok); session.mockReset();
+  session.mockImplementation(sessionOk); saveFeeProfile.mockClear();
+});
 
 function show() {
   return render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -142,5 +151,146 @@ describe("fee profiles card", () => {
     show();
     expect((await screen.findByRole("alert")).textContent).toContain("This part could not be shown.");
     expect(screen.getByRole("heading", { name: "Engine settings: fee profiles" })).toBeTruthy();
+  });
+});
+
+// ------------------------------------------------------------------------------------------- edit form (T-061)
+const HOME = profile("home-broker-a", "scenario", "SCENARIO", { label: "SCENARIO: Broker A", currency: "EGP",
+  fixed_per_order: null, buy_rate: "0.0015", sell_rate: "0.0015", min_per_order: "5", max_per_order: null,
+  effective_from: "2026-11-01", version: "2", excluded: [] }, { source: "home", versions: 2, label: "SCENARIO: Broker A" });
+const EDITABLE = { ...DATA, editable: true, edit_note: "Shipped profiles change only in config/fee_profiles.json; home- profiles are saved here.",
+  profiles: [...DATA.profiles.map((p) => ({ ...p, source: "shipped", versions: null })), HOME] };
+const editable = () => Promise.resolve({ meta: META, data: EDITABLE } as unknown);
+
+function form() {
+  return within(screen.getByRole("form", { name: "Save a scenario fee profile for this home" }));
+}
+function type(label: string | RegExp, value: string) {
+  fireEvent.change(form().getByLabelText(label), { target: { value } });
+}
+
+describe("percent and decimal strings", () => {
+  it("percentToFraction is the exact inverse of fractionToPercent", () => {
+    const cases: [string, string][] = [["1.1", "0.011"], ["0.15", "0.0015"], ["100", "1"], ["50", "0.5"], ["0", "0"],
+      ["12.5", "0.125"], ["0.001", "0.00001"], ["007", "0.07"], ["1.25", "0.0125"]];
+    for (const [pct, frac] of cases) {
+      expect(percentToFraction(pct)).toBe(frac);
+      expect(fractionToPercent(frac)).toBe(pct.replace(/^0+(?=\d)/, ""));
+    }
+    for (const odd of ["", "abc", "-1", ".5", "1e2", "1,5"]) expect(percentToFraction(odd)).toBeNull();
+  });
+
+  it("cmpDecimal compares without floating point", () => {
+    expect(cmpDecimal("10", "9.99")).toBe(1);
+    expect(cmpDecimal("5", "5.000")).toBe(0);
+    expect(cmpDecimal("0.1", "0.10000000000000001")).toBe(-1);
+    expect(cmpDecimal("007", "7")).toBe(0);
+  });
+});
+
+describe("bodyOf asks the service's rules first", () => {
+  const base = { ...BLANK, suffix: "broker-a", label: "Broker A", effective: "2026-11-01", buyPct: "0.15" };
+  it("builds the exact body, rates as fractions and currency upper-cased", () => {
+    expect(bodyOf({ ...base, currency: "egp", sellPct: "0.175", min: "5" })).toEqual({ body: {
+      profile_id: "home-broker-a", label: "Broker A", currency: "EGP", effective_from: "2026-11-01",
+      buy_rate: "0.0015", sell_rate: "0.00175", min_per_order: "5" } });
+  });
+  it.each([
+    [{ suffix: "Broker" }, "lowercase"], [{ suffix: "a".repeat(48) }, "47"], [{ label: " " }, "label"],
+    [{ currency: "EG" }, "three-letter"], [{ effective: "" }, "date"], [{ buyPct: "abc" }, "plain percentage"],
+    [{ buyPct: "100" }, "below 100%"], [{ min: "5", max: "4" }, "maximum cannot be below"], [{ fixed: "2,5" }, "plain number"],
+    [{ buyPct: "" }, "at least one fee above zero"], [{ buyPct: "0", fixed: "0.00", max: "50" }, "at least one fee above zero"],
+  ])("refuses %o", (change, msg) => {
+    const r = bodyOf({ ...base, ...change });
+    expect("refusal" in r && r.refusal).toContain(msg);
+  });
+  it("re-reading a saved profile gives back the same terms, without the service's SCENARIO prefix", () => {
+    const d = draftOf(HOME as never);
+    expect(d).toMatchObject({ suffix: "broker-a", label: "Broker A", buyPct: "0.15", sellPct: "0.15", min: "5", max: "", effective: "2026-11-01" });
+    expect(bodyOf(d)).toEqual({ body: { profile_id: "home-broker-a", label: "Broker A", currency: "EGP",
+      effective_from: "2026-11-01", buy_rate: "0.0015", sell_rate: "0.0015", min_per_order: "5" } });
+  });
+});
+
+describe("the edit form", () => {
+  it("is shown only when the service says profiles are editable, and only home profiles get an edit control", async () => {
+    feeProfiles.mockImplementation(editable);
+    show();
+    const home = within(await screen.findByRole("article", { name: "home-broker-a" }));
+    expect(home.getByText("Saved in this home · 2 versions")).toBeTruthy();
+    expect(home.getByRole("button", { name: "Edit home-broker-a" })).toBeTruthy();
+    for (const id of ["owner-flat-egp2", "scenario-pct-1.1", "egx-broker-schedule"]) {
+      expect(within(card(id)).queryByRole("button")).toBeNull();
+      expect(within(card(id)).queryByText(/Saved in this home/)).toBeNull();
+    }
+    expect(form().getByRole("button", { name: "Save scenario profile" })).toBeTruthy();
+  });
+
+  it("Edit fills the form; the exact values are shown and sent to this home", async () => {
+    feeProfiles.mockImplementation(editable);
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit home-broker-a" }));
+    expect((form().getByLabelText("Buy (% of trade value)") as HTMLInputElement).value).toBe("0.15");
+    expect((form().getByLabelText("Label: what it models") as HTMLInputElement).value).toBe("Broker A");
+    type("Buy (% of trade value)", "0.2");
+    expect(form().getByText(/buy_rate=0\.002 /)).toBeTruthy();
+    const save = form().getByRole("button", { name: "Save scenario profile" }) as HTMLButtonElement;
+    await vi.waitFor(() => expect(save.disabled).toBe(false));            // enabled once the session is known
+    const before = feeProfiles.mock.calls.length;
+    fireEvent.click(save);
+    await screen.findByText("Saved home-broker-a version 2.");
+    expect(saveFeeProfile).toHaveBeenCalledWith({ profile_id: "home-broker-a", label: "Broker A", currency: "EGP",
+      effective_from: "2026-11-01", buy_rate: "0.002", sell_rate: "0.0015", min_per_order: "5" }, HOME_ID);
+    expect(screen.getByText("SCENARIO ASSUMPTION saved.")).toBeTruthy();
+    await vi.waitFor(() => expect(feeProfiles.mock.calls.length).toBeGreaterThan(before));   // the list is read again
+    fireEvent.click(screen.getByRole("button", { name: "Edit home-broker-a" }));           // observation 2026-11-10
+    await vi.waitFor(() => expect(screen.queryByText("Saved home-broker-a version 2.")).toBeNull());
+  });
+
+  it("an untouched form invites input instead of warning", async () => {
+    feeProfiles.mockImplementation(editable);
+    show();
+    await screen.findByRole("article", { name: "home-broker-a" });
+    expect(form().getByText(/Fill in a name, a label/)).toBeTruthy();
+    expect(form().queryByText(/Not ready to save/)).toBeNull();
+  });
+
+  it("shows a refusal as given and does not re-read the list", async () => {
+    feeProfiles.mockImplementation(editable);
+    saveFeeProfile.mockImplementationOnce(() => Promise.resolve({ meta: META,
+      data: { ok: false, message: "Refused: home-owner-flat-egp2 is a shipped profile.", effect: "" } }));
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit home-broker-a" }));
+    const save = form().getByRole("button", { name: "Save scenario profile" }) as HTMLButtonElement;
+    await vi.waitFor(() => expect(save.disabled).toBe(false));
+    const before = feeProfiles.mock.calls.length;
+    fireEvent.click(save);
+    await screen.findByText("Refused: home-owner-flat-egp2 is a shipped profile.");
+    expect(feeProfiles.mock.calls.length).toBe(before);
+  });
+
+  it("a zero-cost profile cannot be sent, and says why", async () => {
+    feeProfiles.mockImplementation(editable);
+    show();
+    await screen.findByRole("article", { name: "home-broker-a" });
+    type("Profile name (after home-)", "free");
+    type("Label: what it models", "Free trading");
+    type("Applies from", "2026-11-01");
+    type(/^Maximum/, "10");
+    expect(form().getByText(/A zero-cost profile is not accepted/)).toBeTruthy();
+    expect((form().getByRole("button", { name: "Save scenario profile" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(saveFeeProfile).not.toHaveBeenCalled();
+  });
+
+  it("nothing is sent before the service's session (and so its home) is known", async () => {
+    feeProfiles.mockImplementation(editable);
+    session.mockImplementation(() => new Promise(() => {}));
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit home-broker-a" }));
+    expect(form().getByText(/Waiting for the local service's session/)).toBeTruthy();
+    const save = form().getByRole("button", { name: "Save scenario profile" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.click(save);
+    expect(saveFeeProfile).not.toHaveBeenCalled();
   });
 });
