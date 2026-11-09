@@ -1,6 +1,6 @@
 # T-058 — Engine Settings slice 2: read-only fee-profile API
 
-Status: REVIEW (independent review ACCEPT on final code 17b61dc; awaiting owner integration decision)
+Status: REVIEW (independent review ACCEPT on final code 17b61dc; integration authorised 2026-11-09)
 Writer: Claude Code / Opus 5.5, since 2026-11-09 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-058   Branch: task/T-058   Base: 06c73ab
 Resources: test-home
@@ -39,6 +39,8 @@ profile a run uses.
 
 ## Owner decisions
 - 2026-11-09 "Engine Settings slice 2" — owner, Claude Code session, choosing the next slice.
+- 2026-11-09 "Yes, integrate T-058" — owner, Claude Code session, answering "Shall I integrate T-058 locally as the
+  named integrator?" (names Claude Code / Opus 5.5 integrator; local integration only, no push)
 - 2026-11-09 campaign brief: "Start with reusable fee, cost and trading-rule profiles visible when a user configures or
   inspects a run. Record the effective date, source, units, assumptions and profile version." — owner campaign brief
 - Writer's scoping decision (recorded for review): the per-home editable store is split out because `get_profile` is
