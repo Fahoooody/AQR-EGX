@@ -16,7 +16,8 @@ check of each is not practical or repeatable. Instead the e2e check measures the
 2. Hide all text on the page (transparent colour and fill, no text shadow), scroll the node into view and screenshot the
    area of its own text (the client rects of its direct text nodes); decode the pixels in the page (canvas).
 3. The node's measured ratio is the minimum over those background pixels; anything painted over the text (a decorative
-   rim, a chart line) is part of that sample, which can only lower the ratio. Nodes the method cannot measure (no
+   rim, a chart line) is part of that sample, and decorations drawn in the text colour are hidden with it, so the sample
+   approximates the real background (review F2). Nodes the method cannot measure (no
    visible text box, gradient-filled text, unparsed colour, frame or shadow-root target) are rule
    `color-contrast-unmeasured` in the same exact ledger comparison, so they are never passed silently.
 4. Measured failures count as rule `color-contrast-measured` in the existing exact ledger comparison, so a failure must

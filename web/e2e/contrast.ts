@@ -70,8 +70,10 @@ export interface NodeResult {
   fg?: string; fg_alpha?: number; worst_bg?: string; font_px?: number; weight?: number; pixels?: number;
 }
 
-/** Text hidden everywhere, so a screenshot shows only what is around the text: what is behind it and anything painted
- *  over it (a decorative rim, a chart line). Both count as background, which can only lower the measured ratio. */
+/** Text hidden everywhere, so a screenshot shows what is around the text: what is behind it and anything painted over
+ *  it (a decorative rim, a chart line), all counted as background. Approximate in two ways (review of 445be67, F2): an
+ *  overlay painted over the text is sampled instead of what lies under it, and `color: transparent` also hides
+ *  decorations drawn in the text colour (currentColor borders, shadows, SVG strokes). */
 const HIDE_TEXT = "*, *::before, *::after { color: transparent !important; -webkit-text-fill-color: transparent !important;"
   + " text-shadow: none !important; caret-color: transparent !important; }";
 
