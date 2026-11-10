@@ -10,15 +10,6 @@
     { "view": "workspace", "width": "desktop", "rule": "nested-interactive", "nodes": 5, "finding": "nested interactive controls" },
     { "view": "terminal", "width": "desktop", "rule": "nested-interactive", "nodes": 5, "finding": "nested interactive controls" },
 
-    { "view": "home", "width": "phone", "rule": "select-name", "nodes": 1, "finding": "mobile report selector has no accessible name" },
-    { "view": "overview", "width": "phone", "rule": "select-name", "nodes": 1, "finding": "mobile report selector has no accessible name" },
-    { "view": "stock", "width": "phone", "rule": "select-name", "nodes": 1, "finding": "mobile report selector has no accessible name" },
-    { "view": "portfolio", "width": "phone", "rule": "select-name", "nodes": 1, "finding": "mobile report selector has no accessible name" },
-    { "view": "research", "width": "phone", "rule": "select-name", "nodes": 1, "finding": "mobile report selector has no accessible name" },
-    { "view": "market", "width": "phone", "rule": "select-name", "nodes": 1, "finding": "mobile report selector has no accessible name" },
-    { "view": "system", "width": "phone", "rule": "select-name", "nodes": 1, "finding": "mobile report selector has no accessible name" },
-    { "view": "workspace", "width": "phone", "rule": "select-name", "nodes": 1, "finding": "mobile report selector has no accessible name" },
-    { "view": "terminal", "width": "phone", "rule": "select-name", "nodes": 1, "finding": "mobile report selector has no accessible name" },
 
     { "view": "stock", "width": "phone", "rule": "scrollable-region-focusable", "nodes": 1, "finding": "scrollable data region not keyboard-operable" },
     { "view": "portfolio", "width": "phone", "rule": "scrollable-region-focusable", "nodes": 1, "finding": "scrollable data region not keyboard-operable" },
