@@ -1,6 +1,6 @@
 # T-065 — Name the mobile report selector
 
-Status: ACTIVE
+Status: REVIEW
 Writer: Claude Code / Opus 5.5, since 2026-11-10 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-065   Branch: task/T-065   Base: 089843a
 Resources: test-home (the e2e check seeds its own DEMO home in the run folder; never port 8799)
@@ -21,11 +21,11 @@ Read only: everything else.
 Out of scope: the other three accessibility findings; the selector's visible design.
 
 ## Acceptance
-- [ ] Reproduced first: with the nine entries removed and the CSS unchanged, the e2e check fails on `select-name` for
+- [x] Reproduced first: with the nine entries removed and the CSS unchanged, the e2e check fails on `select-name` for
   every phone view.
-- [ ] After the CSS change the e2e check passes with no `select-name` violation on any view at either width, no
+- [x] After the CSS change the e2e check passes with no `select-name` violation on any view at either width, no
   document overflow at 390 px, and the desktop label still visible.
-- [ ] Typecheck, build and vitest pass.
+- [x] Typecheck, build and vitest pass.
 
 ## Owner decisions
 - 2026-11-10 "Name the selector" (owner, Claude Code session, answering "Which slice comes next?").
@@ -37,17 +37,22 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-10 06:27-06:30 | PASS: typecheck; test (39 files, 663 passed); build; e2e (25 passed, no select-name on any view) | f5ec6b3, clean | npm --prefix web run typecheck / test / build / e2e | cc13d6, 9b5c76, 358da3, 29892c (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-065\runs\20261110T062827195Z_29892c_f5ec6b3a`) |
+| 2026-11-10 06:25 | FAIL as intended (reproduction): ledger entries removed, CSS unchanged; the 9 phone scans failed with only "new finding: select-name on 1 node(s)" | 089843a + the ledger edit (uncommitted) | npm --prefix web run e2e | a6bb56 |
 
 ## Observations
 | When | What was observed | By | Artifact |
 | --- | --- | --- | --- |
+| 2026-11-10 | Screenshots of run 29892c: at 390 px the bar is unchanged (the selector fills its row, no visible label); at 1440 px "Daily report" still shows beside the selector. Not checked: a screen reader, real touch, light theme | Claude Code / Opus 5.5 | `...\29892c_f5ec6b3a\e2e\screenshots\phone-home.png`, `desktop-home.png` |
 
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
+| f5ec6b3 | Claude Code subagent (egx-code-reviewer) / Sonnet 5.5, read-only | ACCEPT_WITH_MINOR, no defect (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-065\REVIEW_f5ec6b3.md`). Confirmed: the hidden span is out of flex flow (no gap slot), overflow 0 in all 18 scans, desktop rule unchanged, the only user of `.aq-report span` is App.tsx, exactly the nine entries removed (20 to 11), remaining violations equal the ledger. Minor: the CSS repeats the `.sr-only` declarations rather than reusing the class | Minor kept as is: reuse would need a className change in App.tsx, and aq.css already inlines the same pattern (L292). Reviewed commit equals the last code-changing commit. |
 
 ## Log (newest first)
+- 2026-11-10 Claude Code / Opus 5.5: f5ec6b3 fix with reproduction first; stamps PASS; review ACCEPT_WITH_MINOR; status REVIEW.
 - 2026-11-10 Claude Code / Opus 5.5: task created at base 089843a; worktree task/T-065.
 
 ## Next action
-Writer: remove the ledger entries, reproduce the failure, then change the CSS.
+Owner: name the integrator for T-065 (reviewed and stamped commit f5ec6b3).
