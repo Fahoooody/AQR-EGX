@@ -49,23 +49,23 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
-| 2026-11-10T02:23Z | PASS (FINAL, 932: 929 passed, 3 skipped) | HEAD 4018933 + 0 changed paths | `python -m pytest tests/unit/test_calendar_evidence_2026_t062.py tests/unit/test_calendar_correction_2026.py tests/unit/test_admission_evidence.py tests/unit/test_staging_core.py tests/unit/test_snapshot_session_evidence.py tests/unit/test_collection_adapter.py tests/unit/test_price_candidate_adapter.py tests/unit/test_price_candidate_integration.py tests/unit/test_candidate_integration.py tests/unit/test_staging_pilot.py tests/unit/test_ca_notice.py tests/unit/test_owner_capture.py tests/invariants -q` | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-062\runs61110T022314457Z_3ff835_4018933f |
-| 2026-11-10T02:10Z | PASS (932: 929 passed, 3 skipped) | HEAD 460449e + 0 changed paths | same | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-062\runs61110T021017429Z_d474a5_460449e3 |
-| 2026-11-10T02:01Z | PASS | 2c2fa77 + uncommitted T-062 changes | same | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-062\runs61110T020112377Z_5c9bc3_2c2fa77c |
-| 2026-11-10T01:57Z | PASS (12) | 2c2fa77 + uncommitted | `python -m pytest tests/unit/test_calendar_evidence_2026_t062.py tests/unit/test_calendar_correction_2026.py -q` | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-062\runs61110T015727773Z_1ea87c_2c2fa77c |
-| 2026-11-10T01:51Z | PASS (baseline, before edits) | 2c2fa77 clean | calendar/admission/staging subset | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-062\runs61110T015140082Z_4f84d8_2c2fa77c |
+| 2026-11-10T02:23Z | PASS (FINAL, 932: 929 passed, 3 skipped) | HEAD 4018933 + 0 changed paths | `python -m pytest tests/unit/test_calendar_evidence_2026_t062.py tests/unit/test_calendar_correction_2026.py tests/unit/test_admission_evidence.py tests/unit/test_staging_core.py tests/unit/test_snapshot_session_evidence.py tests/unit/test_collection_adapter.py tests/unit/test_price_candidate_adapter.py tests/unit/test_price_candidate_integration.py tests/unit/test_candidate_integration.py tests/unit/test_staging_pilot.py tests/unit/test_ca_notice.py tests/unit/test_owner_capture.py tests/invariants -q` | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-062\runs\20261110T022314457Z_3ff835_4018933f |
+| 2026-11-10T02:10Z | PASS (932: 929 passed, 3 skipped) | HEAD 460449e + 0 changed paths | same | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-062\runs\20261110T021017429Z_d474a5_460449e3 |
+| 2026-11-10T02:01Z | PASS | 2c2fa77 + uncommitted T-062 changes | same | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-062\runs\20261110T020112377Z_5c9bc3_2c2fa77c |
+| 2026-11-10T01:57Z | PASS (12) | 2c2fa77 + uncommitted | `python -m pytest tests/unit/test_calendar_evidence_2026_t062.py tests/unit/test_calendar_correction_2026.py -q` | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-062\runs\20261110T015727773Z_1ea87c_2c2fa77c |
+| 2026-11-10T01:51Z | PASS (baseline, before edits) | 2c2fa77 clean | calendar/admission/staging subset | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-062\runs\20261110T015140082Z_4f84d8_2c2fa77c |
 
 ## Observations
 | When | What was observed | By | Artifact |
 | --- | --- | --- | --- |
-| 2026-11-10 | EGX robots.txt connection reset (01:47:45Z); no EGX page fetched | Sonnet research worker | outputs	asks\T-062esearch\INDEX.csv |
-| 2026-11-10 | 20 captures re-hashed by the lead, all match INDEX.csv; decisive notice sentences read in page text | Claude Code / Opus 5.5 | outputs	asks\T-062esearch\captures\ |
-| 2026-11-10 | Bars (v14 copy, 89 ISINs, to 2026-10-14): 0 on all 18 holidays; sessions >=84/89 | Claude Code / Opus 5.5 | outputs	asks\T-062esearcharsars2026_v14.csv |
+| 2026-11-10 | EGX robots.txt connection reset (01:47:45Z); no EGX page fetched | Sonnet research worker | outputs\tasks\T-062\research\INDEX.csv |
+| 2026-11-10 | 20 captures re-hashed by the lead, all match INDEX.csv; decisive notice sentences read in page text | Claude Code / Opus 5.5 | outputs\tasks\T-062\research\captures\ |
+| 2026-11-10 | Bars (v14 copy, 89 ISINs, to 2026-10-14): 0 on all 18 holidays; sessions >=84/89 | Claude Code / Opus 5.5 | outputs\tasks\T-062\research\bars\bars2026_v14.csv |
 
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
-| 460449e | Claude Code subagent egx-code-reviewer / Sonnet (requested sonnet) | ACCEPT_WITH_NOTES; no HIGH; MEDIUM: 28 Apr report uncaptured, source URLs only outside repo; LOW: loose bar wording, no DST-transition-day probe, tzdata unpinned, scheduled-vs-confirmed prose only, verbatim uncheckable, task tables empty | MEDIUMs and bar wording fixed in 4018933; tzdata/DST-day probe left as LOW (not in calendar scope); tables filled here. Record outputs	asks\T-062eview\REVIEW.md |
+| 460449e | Claude Code subagent egx-code-reviewer / Sonnet (requested sonnet) | ACCEPT_WITH_NOTES; no HIGH; MEDIUM: 28 Apr report uncaptured, source URLs only outside repo; LOW: loose bar wording, no DST-transition-day probe, tzdata unpinned, scheduled-vs-confirmed prose only, verbatim uncheckable, task tables empty | MEDIUMs and bar wording fixed in 4018933; tzdata/DST-day probe left as LOW (not in calendar scope); tables filled here. Record outputs\tasks\T-062\review\REVIEW.md |
 | 4018933 | same reviewer / Sonnet (confirmation) | ACCEPT: diff only the research note; 20 URLs and prefixes match INDEX.csv; bar claim matches | none needed |
 
 ## Log (newest first)
