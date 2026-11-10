@@ -10,6 +10,7 @@ import { api } from "../api";
 import { day, money, num, qty, share, stamp, UNAVAILABLE } from "../lib";
 import { ContextLine, ErrorBox, Loading, Note, Pill, PriceStatus, Table, Tile } from "../ui";
 import { BPage } from "../shell/Bento";
+import { ScrollRegion } from "../scrollRegion";
 import { SecurityPanel, StockFinder } from "./Stock";
 import { StrategyEvidence } from "./strategyEvidence";
 
@@ -24,7 +25,7 @@ function ReportPanel() {
   if (q.error || !q.data) return <ErrorBox error={q.error} />;
   const c = q.data.data.counts;
   return (
-    <div className="panel-body stack" style={{ gap: 10 }}>
+    <ScrollRegion className="panel-body stack" style={{ gap: 10 }} label={TITLES.report}>
       <ContextLine meta={q.data.meta} />
       <p className="small" style={{ margin: 0 }}>Profile {report.profile_label ?? report.profile_id}; strategy {report.strategy ?? "none approved"}.</p>
       <div className="tiles">
@@ -33,7 +34,7 @@ function ReportPanel() {
         <Tile label="With a recommendation" value={share(c.recommendations, c.in_report)} />
       </div>
       {q.data.data.all_blocked ? <Note tone="warn" icon="block">No recommendations: every security lacks required information.</Note> : null}
-    </div>
+    </ScrollRegion>
   );
 }
 
@@ -42,7 +43,7 @@ function FinderPanel() {
   const q = useQuery({ queryKey: ["securities", rid], queryFn: () => api.securities(rid) });
   if (q.isLoading) return <Loading />;
   if (q.error || !q.data) return <ErrorBox error={q.error} />;
-  return <div className="panel-body"><StockFinder cards={q.data.data.securities} selected={url.stock} onPick={(s) => go({ stock: s })} /></div>;
+  return <ScrollRegion className="panel-body" label={TITLES.finder}><StockFinder cards={q.data.data.securities} selected={url.stock} onPick={(s) => go({ stock: s })} /></ScrollRegion>;
 }
 
 function SecurityDetailPanel() {
@@ -50,10 +51,10 @@ function SecurityDetailPanel() {
   const list = useQuery({ queryKey: ["securities", rid], queryFn: () => api.securities(rid) });
   const sid = url.stock ?? list.data?.data.securities[0]?.security_id;
   const q = useQuery({ queryKey: ["security", rid, sid], queryFn: () => api.security(rid, sid!), enabled: !!sid });
-  if (!sid) return <div className="panel-body muted small">Pick a security in the finder.</div>;
+  if (!sid) return <ScrollRegion className="panel-body muted small" label={TITLES.security}>Pick a security in the finder.</ScrollRegion>;
   if (q.isLoading) return <Loading />;
   if (q.error || !q.data) return <ErrorBox error={q.error} />;
-  return <div className="panel-body"><SecurityPanel d={q.data.data} rid={rid} theme={theme} evidence={<StrategyEvidence report={report} url={url} go={go} />} /></div>;
+  return <ScrollRegion className="panel-body" label={TITLES.security}><SecurityPanel d={q.data.data} rid={rid} theme={theme} evidence={<StrategyEvidence report={report} url={url} go={go} />} /></ScrollRegion>;
 }
 
 function HoldingsPanel() {
@@ -63,7 +64,7 @@ function HoldingsPanel() {
   if (q.error || !q.data) return <ErrorBox error={q.error} />;
   const d = q.data.data;
   return (
-    <div className="panel-body stack" style={{ gap: 10 }}>
+    <ScrollRegion className="panel-body stack" style={{ gap: 10 }} label={TITLES.holdings}>
       <div className="tiles">
         <Tile label="Total value" value={money(d.book.equity)} />
         <Tile label="Available cash" value={money(d.book.available_cash)} />
@@ -76,7 +77,7 @@ function HoldingsPanel() {
           { key: "st", label: "Price", render: (p) => <PriceStatus status={p.price_status} /> },
         ]} />
       <p className="tiny">As recorded in this report. Recording trades is on the Portfolio page.</p>
-    </div>
+    </ScrollRegion>
   );
 }
 
@@ -86,7 +87,7 @@ function ResearchPanel() {
   if (q.error || !q.data) return <ErrorBox error={q.error} />;
   const d = q.data.data;
   return (
-    <div className="panel-body stack" style={{ gap: 8 }}>
+    <ScrollRegion className="panel-body stack" style={{ gap: 8 }} label={TITLES.research}>
       <p className="small" style={{ margin: 0 }}>Strategy used by the daily report: <strong>{d.current_strategy ?? "none approved"}</strong></p>
       {d.campaigns.length ? d.campaigns.map((c) => {
         const r = c as { campaign_id: string; title: string; demo: boolean; last_stop: string; experiments: unknown[] };
@@ -98,7 +99,7 @@ function ResearchPanel() {
         );
       }) : <p className="muted small">No research campaigns in this home.</p>}
       <p className="tiny">Results are tests on past data, not promises. Details and approval are on the Research page.</p>
-    </div>
+    </ScrollRegion>
   );
 }
 

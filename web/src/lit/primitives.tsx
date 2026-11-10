@@ -1,7 +1,8 @@
 // Lit Instrument primitives. Presentation only: every value arrives formatted from stored records, and nothing here
 // computes a financial number. Missing stays missing, and meaning is never carried by colour alone.
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useId, useRef, type ReactNode } from "react";
 import { UNAVAILABLE } from "../lib";
+import { useScrolls } from "../scrollRegion";
 import type { Column } from "../ui";
 
 export type Regime = "recorded" | "simulated" | "research" | "holdout" | "new";
@@ -132,17 +133,7 @@ export function DataTable<R>({ columns, rows, rowKey, caption, empty }: {
   columns: LitColumn<R>[]; rows: R[]; rowKey: (r: R) => string; caption: string; empty: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [scrolls, setScrolls] = useState(false);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const check = () => setScrolls(el.scrollWidth > el.clientWidth);
-    check();
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(check);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [rows, columns]);
+  const scrolls = useScrolls(ref);
   if (!rows.length) return <p className="l-muted l-small">{empty}</p>;
   return (
     <div>

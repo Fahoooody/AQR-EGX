@@ -9,6 +9,7 @@ import { SimpleAssistant } from "../simple/SimpleAssistant";
 import { CapsuleLegend, Capsules, DotFigure, Sparkline, StreamChart, TickGauge, TickStrip, type Capsule } from "./overview/charts";
 import { changeFigure, changeSentence, DEFAULT_RANGE, valueChange, valueSeries, type ValueRange } from "./overview/valueHistory";
 import "./overview/bento.css";
+import { ScrollRegion } from "../scrollRegion";
 
 // Overview in the Finance Bento composition (T-052). Every figure is a stored value from the Overview, portfolio
 // history, securities or price reads, or a derivation this file states next to it. Missing values say why.
@@ -247,7 +248,7 @@ export function OverviewPage({ rid, report, go }: PageProps) {
         </section>
       </div>
 
-      {points.length ? <details className="ob-details"><summary>View recorded portfolio values ({points.length})</summary><div className="table-wrap"><table><thead><tr><th scope="col">Date</th><th scope="col" className="num">Value (EGP)</th></tr></thead><tbody>{points.map((p) => <tr key={p.date}><td>{day(p.date)}</td><td className="num">{money(p.value)}</td></tr>)}</tbody></table></div></details> : null}
+      {points.length ? <details className="ob-details"><summary>View recorded portfolio values ({points.length})</summary><ScrollRegion className="table-wrap" label="Recorded portfolio values"><table><thead><tr><th scope="col">Date</th><th scope="col" className="num">Value (EGP)</th></tr></thead><tbody>{points.map((p) => <tr key={p.date}><td>{day(p.date)}</td><td className="num">{money(p.value)}</td></tr>)}</tbody></table></ScrollRegion></details> : null}
       {!b.positions && b.equity === null ? <p className="small muted">No holdings or cash recorded yet. Record them on the Portfolio page.</p> : null}
 
       {d.holdings_need_attention.length ? (

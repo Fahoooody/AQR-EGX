@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import { day, money } from "../lib";
+import { ScrollRegion } from "../scrollRegion";
 
 export interface SimplePoint { date: string; value: number }
 
@@ -51,6 +52,6 @@ export function SimpleChart({ points, label, currency = "EGP", compact = false }
       <button type="button" className="btn small" aria-label="Next recorded value" disabled={active === points.length - 1} onClick={() => choose(active + 1)}>›</button>
     </div></> : null}
     {!compact ? <div className="simple-chart-dates"><span>{day(points[0]!.date)}</span><span>Recorded portfolio value</span><span>{day(points[points.length - 1]!.date)}</span></div> : null}
-    {!compact ? <details className="simple-chart-values"><summary>View recorded values</summary><div className="table-wrap"><table><thead><tr><th scope="col">Date</th><th scope="col" className="num">Value ({currency})</th></tr></thead><tbody>{points.map((p) => <tr key={p.date}><td>{day(p.date)}</td><td className="num">{money(p.value, currency)}</td></tr>)}</tbody></table></div></details> : null}
+    {!compact ? <details className="simple-chart-values"><summary>View recorded values</summary><ScrollRegion className="table-wrap" label="Recorded values"><table><thead><tr><th scope="col">Date</th><th scope="col" className="num">Value ({currency})</th></tr></thead><tbody>{points.map((p) => <tr key={p.date}><td>{day(p.date)}</td><td className="num">{money(p.value, currency)}</td></tr>)}</tbody></table></ScrollRegion></details> : null}
   </figure>;
 }
