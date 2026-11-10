@@ -46,7 +46,7 @@ vi.mock("./api", async (orig) => {
 });
 
 import { FeeProfiles } from "./schemas";
-import { BLANK, bodyOf, cmpDecimal, draftOf, FeeProfilesSection, fractionToPercent, percentToFraction } from "./pages/EngineSettings";
+import { BLANK, bodyOf, cmpDecimal, draftOf, FeeProfilesSection, fractionToPercent, percentToFraction, plainDecimal } from "./pages/EngineSettings";
 
 afterEach(() => {
   cleanup(); feeProfiles.mockReset(); feeProfiles.mockImplementation(ok); session.mockReset();
@@ -180,6 +180,18 @@ describe("percent and decimal strings", () => {
     for (const odd of ["", "abc", "-1", ".5", "1e2", "1,5"]) expect(percentToFraction(odd)).toBeNull();
   });
 
+  it("plainDecimal reads the service's exponent form back as plain digits (review 6)", () => {
+    expect(plainDecimal("1E-7")).toBe("0.0000001");
+    expect(plainDecimal("1.5E+2")).toBe("150");
+    expect(plainDecimal("2.5E-1")).toBe("0.25");
+    expect(plainDecimal("1E+1")).toBe("10");
+    expect(plainDecimal("0.0015")).toBe("0.0015");                     // already plain: unchanged
+    const d = draftOf(profile("home-tiny", "scenario", "SCENARIO", { label: "Tiny", currency: "EGP", buy_rate: "1E-7",
+      fixed_per_order: "2", effective_from: "2026-11-01" }, { source: "home" }) as never);
+    expect(d.buyPct).toBe("0.00001");
+    expect(bodyOf(d)).toMatchObject({ body: { buy_rate: "0.0000001", fixed_per_order: "2" } });
+  });
+
   it("cmpDecimal compares without floating point", () => {
     expect(cmpDecimal("10", "9.99")).toBe(1);
     expect(cmpDecimal("5", "5.000")).toBe(0);
@@ -200,6 +212,8 @@ describe("bodyOf asks the service's rules first", () => {
     [{ currency: "EG" }, "three-letter"], [{ effective: "" }, "date"], [{ buyPct: "abc" }, "plain percentage"],
     [{ buyPct: "100" }, "below 100%"], [{ min: "5", max: "4" }, "maximum cannot be below"], [{ fixed: "2,5" }, "plain number"],
     [{ buyPct: "" }, "at least one fee above zero"], [{ buyPct: "0", fixed: "0.00", max: "50" }, "at least one fee above zero"],
+    [{ max: "0" }, "maximum must be above zero"], [{ max: "0.00", min: "" }, "maximum must be above zero"],   // review 1
+    [{ buyPct: "0." + "1".repeat(31) }, "more than 32 characters"],                                        // review 7
   ])("refuses %o", (change, msg) => {
     const r = bodyOf({ ...base, ...change });
     expect("refusal" in r && r.refusal).toContain(msg);
@@ -245,6 +259,34 @@ describe("the edit form", () => {
     await vi.waitFor(() => expect(feeProfiles.mock.calls.length).toBeGreaterThan(before));   // the list is read again
     fireEvent.click(screen.getByRole("button", { name: "Edit home-broker-a" }));           // observation 2026-11-10
     await vi.waitFor(() => expect(screen.queryByText("Saved home-broker-a version 2.")).toBeNull());
+  });
+
+  it("review 3: typing clears an earlier answer, and Edit and Clear wait while a save is in flight", async () => {
+    feeProfiles.mockImplementation(editable);
+    let finish: (v: unknown) => void = () => {};
+    saveFeeProfile.mockImplementationOnce(() => new Promise((r) => { finish = r; }));
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit home-broker-a" }));
+    const save = form().getByRole("button", { name: "Save scenario profile" }) as HTMLButtonElement;
+    await vi.waitFor(() => expect(save.disabled).toBe(false));
+    fireEvent.click(save);
+    await vi.waitFor(() => expect((screen.getByRole("button", { name: "Edit home-broker-a" }) as HTMLButtonElement).disabled).toBe(true));
+    expect((form().getByRole("button", { name: "Clear form" }) as HTMLButtonElement).disabled).toBe(true);
+    finish({ meta: META, data: { ok: true, message: "Saved home-broker-a version 3.", effect: "" } });
+    expect((await screen.findByRole("status")).textContent).toContain("Saved home-broker-a version 3.");   // announced
+    await vi.waitFor(() => expect((screen.getByRole("button", { name: "Edit home-broker-a" }) as HTMLButtonElement).disabled).toBe(false));
+    type("Minimum (EGP per order)", "7");
+    expect(screen.queryByText("Saved home-broker-a version 3.")).toBeNull();
+  });
+
+  it("review 4: the not-ready hint is not an alert and describes the save button", async () => {
+    feeProfiles.mockImplementation(editable);
+    show();
+    await screen.findByRole("article", { name: "home-broker-a" });
+    type("Profile name (after home-)", "x");
+    expect(screen.queryByRole("alert")).toBeNull();
+    const hint = form().getByText(/Not ready to save/).closest("p") as HTMLElement;
+    expect(form().getByRole("button", { name: "Save scenario profile" }).getAttribute("aria-describedby")).toBe(hint.id);
   });
 
   it("an untouched form invites input instead of warning", async () => {

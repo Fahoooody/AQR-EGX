@@ -21,7 +21,10 @@ Editable:
 - web/src/api.ts (api.saveFeeProfile, FeeProfileBody)
 - web/src/pages/EngineSettings.tsx (edit form; "Edit" on home profiles; source and version count shown)
 - web/src/engineSettings.test.tsx (form tests)
-Read only: everything else, including the Python API (T-060 contract), the bento shell and other destinations.
+- src/egxlab/execution/fees.py and tests/unit/test_home_fee_profiles.py (added 2026-11-10 by the writer's ruling on
+  the review's ESCALATE: a scenario maximum of zero is a zero-cost model and is refused, server and form alike; the
+  full Python suite is stamped for this)
+Read only: everything else, including the rest of the Python API (T-060 contract), the bento shell and other destinations.
 Out of scope: editing or selecting shipped profiles, choosing the configured default, excluded components, rule
 schedules, deleting a profile (versions are append-only), any backend change.
 
