@@ -13,11 +13,13 @@ terminal table row, whose background is the lime selection tint (`--t-accent-sof
 panel (3.48:1 on an even row's base), light 4.14:1; WCAG AA needs 4.5:1. Fix: in a selected row, dim cells use
 `--t-text-2` (dark 5.66:1, light 4.88:1), keeping them quieter than the row's main text. Remove the ledger entry, so the
 ledger has no entries.
+Also found while checking hover: dim cells on a hovered row in the light theme are 4.21:1 (dark 4.85:1); the same rule
+covers hovered rows (`--t-text-2`: light 4.97:1, dark 7.03:1).
 
 ## Scope
 Editable:
 - docs/tasks/T-068-terminal-selected-row-contrast.md (this file)
-- web/src/terminal/terminal.css (one rule for dim cells in a selected row)
+- web/src/terminal/terminal.css (one rule for dim cells in a selected or hovered row)
 - web/e2e/known-a11y.json (remove the last entry)
 Read only: everything else.
 Out of scope: the axe "incomplete" contrast nodes (gradient surfaces; manual check stays open); the main app's tables.
@@ -26,8 +28,8 @@ Out of scope: the axe "incomplete" contrast nodes (gradient surfaces; manual che
 - [ ] Reproduced first: with the entry removed and the code unchanged, the e2e check fails on `color-contrast` for
   exactly Terminal at phone width (1 node).
 - [ ] After the change the e2e check passes with an empty ledger and no new finding.
-- [ ] Dim cells in a selected row reach at least 4.5:1 in dark and light themes (computed from the tokens); unselected
-  rows are unchanged.
+- [ ] Dim cells in a selected or hovered row reach at least 4.5:1 in dark and light themes (computed from the
+  tokens); other rows are unchanged.
 - [ ] Typecheck, build and vitest pass.
 
 ## Owner decisions
