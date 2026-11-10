@@ -42,6 +42,9 @@ admission or gate change, new research homes, 2027 rows.
 - 2026-11-10 "Update the calendar in the task worktree. Reuse AQR's existing schema, loader and confirmation
   workflow. Apply supported corrections and retain explicit uncertainty for missing or conflicting evidence. [...]
   Leave integration to the owner or named integrator." — owner, Claude Code session (side-task brief)
+- 2026-11-10 "Yes, integrate both" (owner, Claude Code session, answering "Shall I integrate T-063 and T-062 first,
+  then build the run-pinning view?"): Claude Code / Opus 5.5 is the integrator; merge task/T-062 (reviewed code
+  commit 4018933) into claude/egx-quant-lab-build-xrej1s locally. No push.
 
 ## Bookkeeping-only paths
 This file. Every other change needs a new stamp.
@@ -74,4 +77,4 @@ This file. Every other change needs a new stamp.
   campaign item owns it; the campaign lists a verified calendar only as a dependency).
 
 ## Next action
-Owner: decide integration of task/T-062 (reviewed code commit 4018933, FINAL PASS) or name an integrator. Separately, for any row to become VERIFIED_OWNER_CAPTURE (research only), the owner saves EGX's own notice pages in a browser (start with https://egx.com.eg/en/Trading_calendar.aspx) and runs `egxlab rules owner-capture` then `egxlab staging calendar-confirm --owner-capture` per row; a VERIFIED calendar still needs a LIVE capture, impossible while EGX resets this PC's connections. Before 2027-01-01 the coverage row needs 2027 evidence.
+Claude Code / Opus 5.5: merge task/T-062, then run the acceptance checks on the merge commit in a detached check worktree.
