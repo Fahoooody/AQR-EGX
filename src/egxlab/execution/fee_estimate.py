@@ -146,7 +146,7 @@ class FeeEstimate:
                 "executions": [{"quantity": str(q), "price": str(p), "session": s.isoformat(), "value": str(q * p)}
                                for q, p, s in self.executions],
                 "notional": str(self.notional), "components": [c.as_dict() for c in self.components],
-                "usable_total": str(self.usable_total), "complete": self.complete, "unresolved": list(self.unresolved),
+                "usable_total": str(self.usable_total.quantize(Decimal("0.01"))), "complete": self.complete, "unresolved": list(self.unresolved),
                 "what_if_low": None if rng is None else str(rng[0]), "what_if_high": None if rng is None else str(rng[1]),
                 "identity": self.identity}
 
@@ -189,22 +189,35 @@ def _what_if(r: C.MarketRuleVersion, rt: C.RuleType, comp: str | None, side: str
         return _version(r, None, (), e.detail or str(e))
 
 
-def _top_tier(rules: Sequence[C.MarketRuleVersion], rt: C.RuleType, comp: str | None, on: date, ctx: TradeContext
-              ) -> tuple[list[C.MarketRuleVersion], list[str]]:
-    """The versions RuleBook's selection would weigh for (rt, comp) on ``on`` in ``ctx``: effective, not excluded,
-    scope matching the context, most specific, latest effective_from. Also the context attributes they need but lack."""
-    spellings = component_spellings(rt, comp)
+def _top_tier(rules: Sequence[C.MarketRuleVersion], rt: C.RuleType, comp: str | None, on: date, ctx: TradeContext,
+              allow: Iterable[C.Origin]) -> tuple[list[C.MarketRuleVersion], list[str]]:
+    """The versions RuleBook's selection would weigh for (rt, comp) on ``on`` in ``ctx``: allowed origin, effective,
+    not excluded, scope matching the context, most specific, latest effective_from - per spelling of the obligation.
+    When versions under two alias spellings both apply, RuleBook.get refuses a duplicate obligation (AmbiguousRule), so
+    every spelling's top tier is returned and the caller reports a CONFLICT. Also the context attributes they lack."""
+    allowed = frozenset(allow)
+    tops: list[C.MarketRuleVersion] = []
+    undecided: set[str] = set()
+    for sp in component_spellings(rt, comp):
+        t, need = _top_tier_spelling(rules, rt, sp, on, ctx, allowed)
+        tops.extend(t)
+        undecided.update(need)
+    return tops, sorted(undecided)
+
+
+def _top_tier_spelling(rules: Sequence[C.MarketRuleVersion], rt: C.RuleType, spelling: str | None, on: date,
+                       ctx: TradeContext, allowed: frozenset[C.Origin]) -> tuple[list[C.MarketRuleVersion], list[str]]:
     match: list[tuple[C.MarketRuleVersion, int]] = []
     undecided: set[str] = set()
     for r in rules:
-        if r.rule_type != rt or r.verification in EXCLUDED or r.effective_from > on or \
+        if r.rule_type != rt or r.origin not in allowed or r.verification in EXCLUDED or r.effective_from > on or \
                 (r.effective_to is not None and on >= r.effective_to):
             continue
         try:
             sc = parse_scope(r.scope)
         except ScopeError:
             continue
-        if sc.get("component") not in spellings:
+        if sc.get("component") != spelling:
             continue
         need, mismatch = [], False
         for k, v in sc.constraints:
@@ -297,7 +310,9 @@ def estimate(rules: Sequence[C.MarketRuleVersion], *, side: Literal["BUY", "SELL
                 out.append(ComponentEstimate(label, rt.value, required, "MISSING", None,
                                              (_version(used, None, (), e.detail or str(e)),), e.detail or str(e)))
             continue
-        top, need = _top_tier(rules, rt, comp, placed_on, ctx)
+        top, need = _top_tier(rules, rt, comp, placed_on, ctx, allow)
+        if not top and not need and not required:
+            continue   # an optional component with no version for this context (e.g. another plan's row) is not owed
         if need and not top:
             out.append(ComponentEstimate(label, rt.value, required, "MISSING", None, (),
                                          f"applicability unknown: choose a {' and a '.join(need)}"))
@@ -330,6 +345,8 @@ def catalogue_rules(path: Any) -> list[C.MarketRuleVersion]:
     with Path(path).open(encoding="utf-8", newline="") as fh:
         for r in csv.DictReader(fh):
             try:
+                if (r.get("verification") or "").strip().upper() in ("REJECTED", "SUPERSEDED", "QUARANTINED"):
+                    continue   # never a candidate (RuleBook excludes these versions too)
                 src = (r.get("primary_source") or "").strip() or None
                 verified = (r.get("verification") or "").strip().upper() == "VERIFIED" and bool(src) and \
                     C.PRIMARY_EVIDENCE_RE.search(src or "") is not None

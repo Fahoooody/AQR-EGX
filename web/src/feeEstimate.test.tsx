@@ -61,6 +61,7 @@ describe("broker fee estimate", () => {
     show();
     const brk = within(await screen.findByRole("article", { name: "COMMISSION:brokerage" }));
     expect(brk.getByText("Unverified candidate (what-if only)")).toBeTruthy();
+    expect(brk.getByText(/What-if only: EGP 7\.00 \(not counted in the total\)/)).toBeTruthy();
     expect(brk.getAllByText(/EGP 7\.00/).length).toBeGreaterThan(0);
     const egx = within(screen.getByRole("article", { name: "EXCHANGE_FEE:EGX" }));
     expect(egx.getByText("Verified (primary evidence)")).toBeTruthy();
@@ -83,6 +84,24 @@ describe("broker fee estimate", () => {
     expect(mcdr.getByText("mcdr-a@0123456789abcdef")).toBeTruthy();
     expect(mcdr.getByText("mcdr-b@0123456789abcdef")).toBeTruthy();
     expect(mcdr.getByText(/Each reading below; the estimate picks none/)).toBeTruthy();
+  });
+
+  it("never calls a demo-rule total verified, and shows a what-if range when readings conflict", async () => {
+    const demo = { ...DATA, mode: "demo", complete: true, unresolved: [], usable_total: "7.00", what_if_low: "5.00",
+      what_if_high: "7.00", components: [comp("COMMISSION:brokerage", "FIXTURE", "7.00", [version("fx", "7.00", { origin: "FIXTURE" })])] };
+    getMock.mockImplementationOnce(() => Promise.resolve({ meta: META, data: demo } as unknown));
+    show();
+    const totals = within(await screen.findByLabelText("Totals"));
+    expect(totals.getByText("Complete with demo rules (not verified)")).toBeTruthy();
+    expect(totals.queryByText("Complete")).toBeNull();
+    expect(totals.getByText(/EGP 5\.00 to EGP 7\.00/)).toBeTruthy();
+  });
+
+  it("shows the server's refusal instead of figures", async () => {
+    getMock.mockImplementationOnce(() => Promise.reject(new Error("trade_date must be YYYY-MM-DD")));
+    show();
+    expect(await screen.findByText(/trade_date must be YYYY-MM-DD/)).toBeTruthy();
+    expect(screen.queryByLabelText("Totals")).toBeNull();
   });
 
   it("sends the chosen broker, plan, date, side and fills", async () => {

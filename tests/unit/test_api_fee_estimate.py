@@ -93,7 +93,7 @@ def test_catalogue_lane_never_counts_unverified_rows(tmp_path):
                            "fills": "500@10.00"})
     assert r.status_code == 200, r.text
     d = r.json()["data"]
-    assert d["source"] == "catalogue" and d["usable_total"] == "0" and d["complete"] is False
+    assert d["source"] == "catalogue" and d["usable_total"] == "0.00" and d["complete"] is False
     assert all(x["status"] in ("UNVERIFIED", "CONFLICT", "MISSING") for x in d["components"])
     trader = c.get(URL, params={"source": "catalogue", "broker": "thndr", "plan": "trader", "trade_date": "2026-11-10",
                                 "fills": "500@10.00"}).json()
@@ -109,7 +109,10 @@ def test_configured_broker_and_plan_are_the_defaults(tmp_path):
 @pytest.mark.parametrize("params", [{"fills": "500@10.00"}, {"trade_date": "2026-13-01", "fills": "500@10.00"},
                                     {"trade_date": "2026-11-10", "fills": "abc"}, {"trade_date": "2026-11-10", "fills": "0@10"},
                                     {"trade_date": "2026-11-10", "fills": "500@10", "side": "SHORT"},
-                                    {"trade_date": "2026-11-10", "fills": "500@10", "source": "web"}])
+                                    {"trade_date": "2026-11-10", "fills": "500@10", "source": "web"},
+                                    {"trade_date": "2026-11-10", "fills": "1E30@10"},
+                                    {"trade_date": "2026-11-10", "fills": "500@1E9"},
+                                    {"trade_date": "2026-11-10", "fills": "500@10.0000001"}])
 def test_bad_requests_are_400(tmp_path, params):
     c, _ = client(tmp_path)
     assert c.get(URL, params=params).status_code == 400

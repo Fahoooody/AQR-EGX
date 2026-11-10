@@ -71,7 +71,9 @@ function ComponentRow({ c }: { c: TComponent }) {
         <Pill tone={s.tone}>{s.text}</Pill>
       </div>
       <div className="small">
-        {c.status === "CONFLICT" ? "Each reading below; the estimate picks none." : money(c.amount)}
+        {c.status === "CONFLICT" ? "Each reading below; the estimate picks none."
+          : c.status === "UNVERIFIED" && c.amount !== null ? `What-if only: ${money(c.amount)} (not counted in the total)`
+            : money(c.amount)}
         {c.reason ? <> · {c.reason}</> : null}
       </div>
       {c.versions.map((v) => (
@@ -130,14 +132,17 @@ export function FeeEstimateSection() {
             <div className="stack" style={{ gap: 8 }}>{d.components.map((c) => <ComponentRow key={c.component} c={c} />)}</div>
             <div className="card stack" style={{ gap: 4 }} aria-label="Totals">
               <div><strong>Total from usable terms: EGP {d.usable_total}</strong> {d.complete
-                ? <Pill tone="good">Complete</Pill>
+                ? d.components.some((c) => c.status === "FIXTURE")
+                  ? <Pill tone="neutral">Complete with demo rules (not verified)</Pill>
+                  : <Pill tone="good">Complete</Pill>
                 : <Pill tone="warn">{`Incomplete: ${d.unresolved.length} term${d.unresolved.length === 1 ? "" : "s"} unresolved`}</Pill>}</div>
               <div className="small">{d.what_if_low === null
                 ? "No what-if total: at least one term is missing, so no figure covers the whole order."
                 : d.what_if_low === d.what_if_high
                   ? `What-if total with unverified candidates: EGP ${d.what_if_low}`
                   : `What-if total with unverified candidates and conflicting readings: EGP ${d.what_if_low} to EGP ${d.what_if_high}`}</div>
-              <div className="small">Estimate identity <code>{d.identity}</code>. A saved run records the same version identities.</div>
+              <div className="small">Estimate identity <code>{d.identity}</code>. A run priced with the egx-broker-schedule
+                profile records these same version identities; runs on other fee profiles record their profile's identity instead.</div>
             </div>
             <Note tone="warn">Not represented: <ul style={{ margin: 0 }}>{d.unsupported.map((u) => <li key={u}>{u}</li>)}</ul></Note>
           </>

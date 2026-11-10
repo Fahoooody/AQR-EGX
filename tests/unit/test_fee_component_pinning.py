@@ -73,6 +73,29 @@ def test_later_revision_cannot_change_an_earlier_run():
 
 
 @pytest.mark.invariant
+def test_another_plans_optional_component_is_not_pinned():
+    """Review F3: a named component that does not apply to the run's context and is not required is not part of the
+    definition, so adding such a row later never refuses an earlier evaluation."""
+    extra = rule("trader-extra", C.RuleType.EXCHANGE_FEE, "market=EGX;broker=thndr;plan=trader;component=platform",
+                 {"level": "order", "fixed": "1"}, date(2026, 8, 18))
+    before = DEF.rules_in_force(RuleBook(schedule()), date(2026, 11, 10), CTX, cost_profile="egx-broker-schedule")
+    after = DEF.rules_in_force(RuleBook(schedule() + [extra]), date(2026, 11, 10), CTX, cost_profile="egx-broker-schedule")
+    assert after == before and "EXCHANGE_FEE:platform" not in after
+
+
+@pytest.mark.invariant
+def test_a_backdated_correction_is_detected_never_absorbed():
+    """A corrected version effective on or before the run day changes the recomputed identity, so deployment_problems
+    reports EXECUTION_RULES_CHANGED against the identities the run stored; the stored run itself is never rewritten."""
+    run_day = date(2026, 11, 10)
+    stored = DEF.rules_in_force(RuleBook(schedule()), run_day, CTX, cost_profile="egx-broker-schedule")
+    fix = rule("brk-v1b", C.RuleType.COMMISSION, "market=EGX;broker=thndr;plan=standard;component=brokerage",
+               {"level": "order", "rate": "0.001", "min": "2"}, date(2026, 9, 1))
+    now = DEF.rules_in_force(RuleBook(schedule() + [fix]), run_day, CTX, cost_profile="egx-broker-schedule")
+    assert now["COMMISSION:brokerage"].startswith("brk-v1b@") and stored["COMMISSION:brokerage"].startswith("brk-v1@")
+
+
+@pytest.mark.invariant
 def test_profiles_that_do_not_price_from_rules_pin_no_component_keys():
     rb = RuleBook(schedule())
     flat = DEF.rules_in_force(rb, date(2026, 11, 10), CTX, cost_profile="owner-flat-egp2")

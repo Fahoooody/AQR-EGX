@@ -499,6 +499,10 @@ class ReadService:
                 raise ValueError(f"fill {part.strip()!r} must be quantity@price") from None
             if not sep or not qd.is_finite() or not pd_.is_finite() or qd <= 0 or pd_ <= 0:
                 raise ValueError(f"fill {part.strip()!r} must be a positive quantity@price")
+            # bounds keep every amount inside Decimal's money quantization (a 1E30 quantity would fail there, a 500)
+            if qd > Decimal("1e12") or pd_ > Decimal("1e7") or qd.as_tuple().exponent < -6 or pd_.as_tuple().exponent < -6:  # type: ignore[operator]
+                raise ValueError(f"fill {part.strip()!r} is out of range (quantity up to 10^12, price up to 10^7, "
+                                 "at most 6 decimal places)")
             execs.append((qd, pd_, day))
         if not execs or len(execs) > 50:
             raise ValueError("give between 1 and 50 fills as quantity@price, separated by commas")

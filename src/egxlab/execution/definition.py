@@ -495,7 +495,7 @@ def rules_in_force(rulebook: RuleBook, on_date: date, ctx: TradeContext,
     with ``cost_profile``, its identity (``COST_PROFILE``) plus, for a profile that prices from RuleBook schedules, those
     cost rules. Rules a profile does not read are not part of the definition (an unrelated rule never refuses)."""
     from egxlab.execution.fees import get_profile
-    from egxlab.execution.rules import COST_RULES, _parse_required
+    from egxlab.execution.rules import COST_RULES, NotApplicable, _parse_required
 
     out: dict[str, str] = {}
     types = REPLAY_RULE_TYPES
@@ -518,12 +518,19 @@ def rules_in_force(rulebook: RuleBook, on_date: date, ctx: TradeContext,
         # unnamed component), so each named component the schedule prices with - every one with a version on the date
         # plus every obligation the profile requires - is pinned as ``TYPE:component``; an unusable or absent one is
         # pinned UNKNOWN, never omitted. A book with no named components adds no key (earlier identities unchanged).
+        # A named component that does not apply to this context (e.g. another plan's row) and is not required is not part
+        # of the definition, so an unrelated row never refuses a deployment.
         _, req_comps = _parse_required(schedule.required)
         for rt in COST_RULES:
-            comps = {c for c in rulebook._components(rt, on_date) if c is not None} | {c for t, c in req_comps if t == rt}
+            required = {c for t, c in req_comps if t == rt}
+            comps = {c for c in rulebook._components(rt, on_date) if c is not None} | required
             for comp in sorted(comps):
                 try:
                     r = rulebook.get(rt, on_date, ctx, component=comp)
+                except NotApplicable:
+                    if comp in required:
+                        out[f"{rt.value}:{comp}"] = "UNKNOWN"
+                    continue
                 except UnknownRule:
                     out[f"{rt.value}:{comp}"] = "UNKNOWN"
                     continue
