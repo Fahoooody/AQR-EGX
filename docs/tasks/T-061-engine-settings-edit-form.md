@@ -1,6 +1,6 @@
 # T-061 — Engine Settings slice 5: edit form for home SCENARIO fee profiles
 
-Status: REVIEW
+Status: DONE
 Writer: Claude Code / Opus 5.5, since 2026-11-10 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-061   Branch: task/T-061   Base: 2c2fa77
 Resources: test-home
@@ -59,6 +59,7 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-10 02:29-03:59 | PASS DETACHED ACCEPTANCE: typecheck; test (39 files, 663 passed); build; pytest (4729 tests, 19 skipped, 0 failed, 0 errors) | 4706b3d (integration merge, code identical to 06b711d), detached worktree AQR-EGX-wt\T-061-check, -ExpectBranch DETACHED | same four | 2eafbc, bd6133, e304c8, 1e9416 (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-061\runs\20261110T023105346Z_1e9416_4706b3db`) |
 | 2026-11-10 01:05-02:01 | PASS FINAL: typecheck; test (39 files, 663 passed); build; pytest (4729 tests, 19 skipped, 0 failed) | 06b711d, clean | npm --prefix web run typecheck / test / build; python -m pytest -q -p no:cacheprovider | 0d0231, 9315a6, 7f27ab, 695d53 (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-061\runs\20261110T010519529Z_695d53_06b711d6`) |
 | 2026-11-10 00:04-01:01 | PASS: typecheck; test (663 passed); build; pytest | de4a344, clean | same four | e8f3e6, aecd6b, 18115d, ecb978 |
 | 2026-11-10 00:00-00:01 | FAIL then PASS: the zero-maximum regression test failed before the fees.py fix, passed after | ef33542 + fix (uncommitted) | python -m pytest tests/unit/test_home_fee_profiles.py ... | e2c5f2 (FAIL), 427bde (PASS) |
@@ -78,8 +79,9 @@ This file. Every other change needs a new stamp.
 | ef33542 | same reviewer | ACCEPT_WITH_MINOR: ESCALATE a zero maximum bypasses the zero-cost refusal (UI and server); session query lacks staleTime Infinity; stale answer; alert on every keystroke; label prefix round trip; exponent forms; 32-character limit; test gaps | Writer's ruling: a zero maximum is refused (fees.py _check_scenario and bodyOf; regression test failed first). All others fixed in de4a344, except the label-prefix limit, which is documented in draftOf. |
 
 ## Log (newest first)
+- 2026-11-10 Claude Code / Opus 5.5: integrated locally, merge 4706b3d (code identical to 06b711d); detached acceptance PASS; DONE. Not pushed.
 - 2026-11-10 Claude Code / Opus 5.5: ef33542 form; de4a344 review fixes, including the zero-maximum refusal; 06b711d re-review minors. Final stamps PASS on 06b711d; status REVIEW.
 - 2026-11-10 Claude Code / Opus 5.5: task created at base 2c2fa77; worktree task/T-061.
 
 ## Next action
-Owner: name the integrator for T-061 (reviewed and stamped commit 06b711d).
+Owner: agree to remove the worktrees AQR-EGX-wt\T-061 and AQR-EGX-wt\T-061-check (branch task/T-061 stays); push awaits the owner's approval.
