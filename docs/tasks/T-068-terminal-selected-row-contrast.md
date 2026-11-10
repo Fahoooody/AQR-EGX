@@ -35,6 +35,8 @@ Out of scope: the axe "incomplete" contrast nodes (gradient surfaces; manual che
 ## Owner decisions
 - 2026-11-10 "Contrast repair" (owner, Claude Code session, answering "Which slice comes next?").
 - ID verification 2026-11-10: no T-068 on any branch, worktree, task file or outputs folder (writer's check).
+- 2026-11-10 "Yes, integrate T-068" (owner, Claude Code session): Claude Code / Opus 5.5 is the integrator; merge
+  task/T-068 (reviewed and stamped code commit 0f52eee) into claude/egx-quant-lab-build-xrej1s locally. No push.
 
 ## Bookkeeping-only paths
 This file. Every other change needs a new stamp.
@@ -59,4 +61,4 @@ This file. Every other change needs a new stamp.
 - 2026-11-10 Claude Code / Opus 5.5: task created at base 44ad38f; worktree task/T-068.
 
 ## Next action
-Owner: name the integrator for T-068 (reviewed and stamped commit 0f52eee).
+Claude Code / Opus 5.5: merge task/T-068, then run the acceptance checks on the merge commit in a detached check worktree.
