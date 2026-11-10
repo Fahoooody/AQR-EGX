@@ -55,6 +55,9 @@ amortisation (recorded as an unsupported component if evidenced).
 - 2026-11-10 "Deliver the first broker profile that can be verified. Keep a clear backlog for the others." — owner
   brief for this side task (chat).
 - 2026-11-10 "Agreement with Esthmr alone does not verify a tariff." — owner brief (chat).
+- 2026-11-10 "Yes, integrate both" (owner, Claude Code session, answering "Shall I integrate T-063 and T-062 first,
+  then build the run-pinning view?"): Claude Code / Opus 5.5 is the integrator; merge task/T-063 (reviewed code
+  commit 5ab5d4f) into claude/egx-quant-lab-build-xrej1s locally. No push.
 
 ## Bookkeeping-only paths
 This file. Every other change needs a new stamp.
@@ -103,7 +106,4 @@ Stamps live in `outputs\tasks\T-063\runs\<stamp id>\stamp.json`.
   pins cost types with component=None only, so component-scoped broker schedules pin UNKNOWN (to be proved by test).
 
 ## Next action
-Owner: decide integration of task/T-063 at 5ab5d4f (integration not done by this worker), and whether to accept the
-competing Thndr standard catalogue row (EVIDENCE_PACKET.md, "Proposed catalogue change"). To make Thndr standard
-VERIFIED: one redacted standard-plan contract note, then `egxlab rules verify-public`, `egxlab rules confirm --rule-id
-pub-comm-thndr-egp2-plus-01pct`, then import into the real home (exact steps in EVIDENCE_PACKET.md).
+Claude Code / Opus 5.5: merge task/T-063, then run the acceptance checks on the merge commit in a detached check worktree.
