@@ -1,6 +1,6 @@
 # T-064 — Repeatable Playwright + axe frontend check
 
-Status: ACTIVE
+Status: REVIEW
 Writer: Claude Code / Opus 5.5, since 2026-11-10 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-064   Branch: task/T-064   Base: 405b9db
 Resources: test-home (the check seeds a fresh DEMO home inside verify.ps1's run home; never port 8799)
@@ -26,17 +26,17 @@ Out of scope: fixing findings, screen-reader, touch, light theme, RTL, non-defau
 gradients, browser downloads (the installed Microsoft Edge is used through Playwright's `msedge` channel).
 
 ## Acceptance
-- [ ] `npm --prefix web run e2e` through verify.ps1 seeds a DEMO home under the run's EGXLAB_HOME, serves this
+- [x] `npm --prefix web run e2e` through verify.ps1 seeds a DEMO home under the run's EGXLAB_HOME, serves this
   worktree's build on a free local port (refusing unless PYTHONPATH is this worktree's src), and scans 18 view/width
   pairs with axe WCAG 2.x A/AA tags.
-- [ ] Each scan asserts the address names the view and the main level-1 heading is the view's name; no document
+- [x] Each scan asserts the address names the view and the main level-1 heading is the view's name; no document
   horizontal overflow; no uncaught page error.
-- [ ] Results (one JSON per scan, a summary, screenshots) are written under the run folder, never into the worktree.
-- [ ] A violation not in `web/e2e/known-a11y.json` fails; a known entry with more nodes fails; a known entry no longer
+- [x] Results (one JSON per scan, a summary, screenshots) are written under the run folder, never into the worktree.
+- [x] A violation not in `web/e2e/known-a11y.json` fails; a known entry with more nodes fails; a known entry no longer
   found fails with "repaired: remove it from the ledger".
-- [ ] The ledger is seeded from a run at the base commit and its entries are compared with the 2026-11-08 baseline's
+- [x] The ledger is seeded from a run at the base commit and its entries are compared with the 2026-11-08 baseline's
   four finding classes; differences (axe 4.10.3 there, 4.13.0 here) are recorded.
-- [ ] Typecheck, build and vitest still pass (vitest does not pick up e2e files).
+- [x] Typecheck, build and vitest still pass (vitest does not pick up e2e files).
 
 ## Owner decisions
 - 2026-11-10 "Playwright+axe check" (owner, Claude Code session, answering "Which slice comes next?").
@@ -51,6 +51,7 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-10 05:52-05:54 | PASS FINAL: typecheck; test (39 files, 663 passed); build; e2e (25 passed: 18 scans, 6 ledger cases, ledger validation; 59.6 s); no app server left running | 5fdda62, clean | npm --prefix web run typecheck / test / build / e2e | 0c3809, 14c2e5, 93ec9d, 0b0a92 (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-064\runs\20261110T055310832Z_0b0a92_5fdda62a`) |
 | 2026-11-10 05:46-05:49 | PASS: typecheck; test (39 files, 663 passed); build; e2e (23 passed: 18 scans + 5 ledger cases, 58.2 s) | 220f496, clean | npm --prefix web run typecheck / test / build / e2e | d75c8d, afc9ac, e261e6, 8422d9 (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-064\runs\20261110T054746874Z_8422d9_220f4966\e2e\summary.json`) |
 | 2026-11-10 05:44 | PASS: e2e, 18 passed with the seeded ledger | 405b9db + uncommitted web/e2e, package pins | npm --prefix web run e2e | 269784 |
 | 2026-11-10 05:42 | FAIL as intended: empty ledger, 12 of 18 scans failed on their findings (the real "new finding fails" path); the ledger was seeded from this run | 405b9db + uncommitted | npm --prefix web run e2e | dd4497 |
@@ -64,9 +65,12 @@ This file. Every other change needs a new stamp.
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
+| 5fdda62 | Claude Code subagent (egx-code-reviewer) / Sonnet 5.5, read-only | ACCEPT, no remaining findings (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-064\REVIEW_220f496.md`, "Confirmation on 5fdda62") | Reviewed commit equals the last code-changing commit. |
+| 220f496 | same reviewer | ACCEPT_WITH_MINOR, 7 minors: (1) kill stops only the launcher; (2) home view and a single h1 not asserted; (3) networkidle without reduced motion; (4) ledger entries not validated; (5) axe incomplete not gated; (6) hardcoded interpreter, fetch without timeout; (7) e2e not typechecked | (1)-(4) and the fetch timeouts fixed in 5fdda62. Recorded: (5) deliberate, undecided results stay a manual item; (6) the interpreter is verify.ps1's -Python default; (7) no @types/node in the project; networkidle kept; an orphan server remains possible only if verify.ps1 or Node is killed before teardown. |
 
 ## Log (newest first)
+- 2026-11-10 Claude Code / Opus 5.5: 220f496 check and ledger; 5fdda62 review minors. Final stamps PASS on 5fdda62; status REVIEW.
 - 2026-11-10 Claude Code / Opus 5.5: task created at base 405b9db; worktree task/T-064; dev dependencies pinned.
 
 ## Next action
-Writer: write web/e2e (config, setup, check, ledger) and run it through verify.ps1.
+Owner: name the integrator for T-064 (reviewed and stamped commit 5fdda62).
