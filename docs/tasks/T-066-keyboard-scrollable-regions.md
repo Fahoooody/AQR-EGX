@@ -38,6 +38,8 @@ Out of scope: nested interactive controls and contrast (separate findings); the 
 - [x] Typecheck, build and vitest pass.
 
 ## Owner decisions
+- 2026-11-10 "Yes, integrate T-066" (owner, Claude Code session): names Claude Code / Opus 5.5 integrator of 22b48dc
+  (records 05a62df and this one) into claude/egx-quant-lab-build-xrej1s. Local integration only, no push.
 - 2026-11-10 "Scrollable regions" (owner, Claude Code session, answering "Which slice comes next?").
 - ID verification 2026-11-10: no T-066 on any branch, worktree or outputs folder (writer's check).
 
