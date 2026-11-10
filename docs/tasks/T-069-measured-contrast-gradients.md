@@ -15,8 +15,10 @@ check of each is not practical or repeatable. Instead the e2e check measures the
    size and weight; the requirement is 3:1 for large text (at least 24 px, or 18.66 px at weight 700 or more), else 4.5:1.
 2. Hide all text on the page (transparent colour and fill, no text shadow), scroll the node into view and screenshot the
    area of its own text (the client rects of its direct text nodes); decode the pixels in the page (canvas).
-3. The node's measured ratio is the minimum over those background pixels. Nodes the method cannot measure (no visible
-   text box, gradient-filled text) are counted separately and listed, never passed silently.
+3. The node's measured ratio is the minimum over those background pixels; anything painted over the text (a decorative
+   rim, a chart line) is part of that sample, which can only lower the ratio. Nodes the method cannot measure (no
+   visible text box, gradient-filled text, unparsed colour, frame or shadow-root target) are rule
+   `color-contrast-unmeasured` in the same exact ledger comparison, so they are never passed silently.
 4. Measured failures count as rule `color-contrast-measured` in the existing exact ledger comparison, so a failure must
    be repaired or listed in `web/e2e/known-a11y.json`, and the per-node results are written to each scan's JSON.
 Then the lowest measured nodes are inspected in the browser by eye. Failures found are repaired here if small, or
@@ -40,11 +42,11 @@ Read only: everything else.
 Out of scope: the light theme (the e2e check scans the dark scheme only); non-text contrast (WCAG 1.4.11).
 
 ## Acceptance
-- [ ] Every axe-incomplete `color-contrast` node in every scan is measured or counted as unmeasurable with its reason.
-- [ ] The helpers (luminance, ratio, alpha compositing, large-text threshold) have unit checks.
-- [ ] e2e passes: no measured failure except those listed in the ledger; results written to each scan's JSON.
-- [ ] The lowest measured nodes are inspected by eye at phone width and recorded under Observations.
-- [ ] Typecheck, build and vitest pass.
+- [x] Every axe-incomplete `color-contrast` node in every scan is measured or counted as unmeasurable with its reason.
+- [x] The helpers (luminance, ratio, alpha compositing, large-text threshold) have unit checks.
+- [x] e2e passes: no measured failure except those listed in the ledger; results written to each scan's JSON.
+- [x] The lowest measured nodes are inspected by eye at phone width and recorded under Observations.
+- [x] Typecheck, build and vitest pass.
 
 ## Owner decisions
 - 2026-11-10 "Manual contrast check" (owner, Claude Code session, answering "Which slice comes next?"). The writer chose
@@ -57,17 +59,23 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-10 16:27-16:31 | PASS: typecheck; test (41 files, 674 passed); build; e2e (30 passed: 18 scans + 7 ledger + 5 helper checks; 778 of 778 axe-undecided nodes measured, 0 fail, 0 unmeasurable, lowest 4.53:1 against 4.5); tsc --strict on web/e2e/contrast.ts and contrast.e2e.ts (the repo typecheck covers src only) | 445be67, clean | npm --prefix web run typecheck / test / build / e2e; npm --prefix web exec -- tsc --noEmit --strict ... web/e2e/contrast.ts web/e2e/contrast.e2e.ts | 138d4e, e6ba26, fc3c32, 7c7d41 (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-069\runs\20261110T162818995Z_7c7d41_445be679`), 6f6eba |
+| 2026-11-10 16:30-16:31 | FAIL, not a code result: two tsc attempts with wrong paths or a missing @types/node | 445be67 | tsc variants | 78f6b7, 407733, 0ea247 |
+| 2026-11-10 16:23 | FAIL as intended (reproduction): harness committed, CSS at base; 18 measured failures in 10 scans, 0 unmeasurable: `.ob-legend` 4.27-4.49, `.ob-kpi-foot` 4.43, gradient-card `.ob-muted` 4.41/4.49, `.ob-chip-soft` 3.96-4.43, lime `.aq-open` 4.44, phone workspace `#dv-tab-3` 3.09 | 109efe5, clean | npm --prefix web run e2e | 1c055c |
+| 2026-11-10 16:11-16:20 | Development runs (uncommitted, measurement being corrected): fd08f9 FAIL (24 fails incl. 3 false 1:1 from an ellipsis-clipped box, 24 "covered" chart labels); dc800e PASS but invalid (hit-testing every element made a decorative rim "cover" 700+ nodes and unmeasurable did not fail: fixed by dropping the cover test and gating unmeasurable); 3d3de1 PASS with the repairs | 19b66e0 + uncommitted | npm --prefix web run e2e | fd08f9, dc800e, 3d3de1 |
 
 ## Observations
 | When | What was observed | By | Artifact |
 | --- | --- | --- | --- |
+| 2026-11-10 16:35-16:40 UTC | This worktree's build (445be67) on port 8801, scratch DEMO home, browser pane at 390x844, dark. Overview: the "4 positions" chip is white on a dark tint, legend and the chart's value/date pills clearly readable; the three "Fixture ..." names are ellipsis-truncated next to a white sparkline (the first run's 1:1 was the unclipped box). Advanced workspace: the hidden "Holdings" tab (`#dv-tab-3`) is 62% white (about 7.6:1), the visible tabs of inactive groups dockview's #8f8f8f. Home: the lime card's "Open" label on 55% black is clearly readable. Server stopped. Not checked: light theme, desktop width by eye, a screen reader | Claude Code / Opus 5.5 | none |
 
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
 
 ## Log (newest first)
+- 2026-11-10 Claude Code / Opus 5.5: 109efe5 pixel measurement in the e2e check (reproduced 18 real failures); 445be67 CSS repairs; all stamps PASS; observed at phone width.
 - 2026-11-10 Claude Code / Opus 5.5: task created at base 19b66e0; worktree task/T-069.
 
 ## Next action
-Claude Code / Opus 5.5: write the measurement helpers and step, then run e2e.
+Claude Code / Opus 5.5: independent review of 445be67 (base 19b66e0).
