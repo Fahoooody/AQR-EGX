@@ -28,6 +28,8 @@ Out of scope: the other three accessibility findings; the selector's visible des
 - [x] Typecheck, build and vitest pass.
 
 ## Owner decisions
+- 2026-11-10 "Yes, integrate T-065" (owner, Claude Code session): names Claude Code / Opus 5.5 integrator of f5ec6b3
+  (records 9bbad00 and this one) into claude/egx-quant-lab-build-xrej1s. Local integration only, no push.
 - 2026-11-10 "Name the selector" (owner, Claude Code session, answering "Which slice comes next?").
 - ID verification 2026-11-10: no T-065 on any branch, worktree or outputs folder (writer's check).
 
