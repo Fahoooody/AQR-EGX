@@ -90,6 +90,9 @@ export const api = {
   ledger: () => get("/ledger", S.Ledger),
   riskProfiles: (rid?: string) => get(`/risk-profiles${rid ? `?report=${enc(rid)}` : ""}`, S.RiskProfiles),
   feeProfiles: () => get("/engine-settings/fee-profiles", S.FeeProfiles),
+  // T-060/T-061: saves a home SCENARIO profile version; not sent when the service now serves another home
+  saveFeeProfile: (body: S.FeeProfileBody, expectHome: string) =>
+    send("POST", "/actions/fee-profile-save", body, S.ActionResult, expectHome),
   research: () => get("/research", S.Research),
   // The owner's saved questions (T-023). The address carries a thread id, never a record key, because a key holds "@".
   questions: () => get("/questions", S.SavedQuestionList),

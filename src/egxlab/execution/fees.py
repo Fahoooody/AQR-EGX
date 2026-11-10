@@ -155,6 +155,9 @@ def _check_scenario(p: FeeProfile) -> None:
         v = getattr(p, k)
         if v is not None and v >= 1:
             raise bad(f"{k} {v} is a fraction of trade value and must be < 1 (0.011 means 1.1 %)")
+    if p.max_per_order is not None and p.max_per_order <= 0:
+        # a zero cap charges nothing on every order whatever the other terms say (T-061 review): set no cap instead
+        raise bad("max_per_order must be above zero when set (leave it unset for no cap)")
     if p.max_per_order is not None and p.max_per_order < (p.min_per_order or ZERO):
         raise bad("max_per_order must be >= min_per_order")
 

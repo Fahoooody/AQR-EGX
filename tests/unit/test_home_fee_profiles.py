@@ -150,6 +150,15 @@ def test_review_3_currency_is_upper_cased_and_must_be_a_three_letter_code(store)
             F.save_user_fee_profile(store, {**BASE, "currency": bad}, saved_at=T2)
 
 
+@pytest.mark.parametrize("cap", ["0", "0.00"])
+def test_t061_a_zero_maximum_is_a_zero_cost_profile_and_is_refused(store, cap):
+    """T-061 review (ESCALATE, ruled by the lead): buy 0.15 % capped at 0 charges nothing on every order, the same harm
+    as a profile with no fee term. A maximum, when set, must be above zero."""
+    with pytest.raises(F.CostProfileError, match="max_per_order must be above zero"):
+        F.save_user_fee_profile(store, {**BASE, "min_per_order": None, "max_per_order": cap}, saved_at=T1)
+    assert count(store) == 0
+
+
 @pytest.mark.parametrize("terms", [
     {},                                                                    # no fee term at all
     {"buy_rate": "0", "sell_rate": "0", "min_per_order": "0", "fixed_per_order": "0"},
