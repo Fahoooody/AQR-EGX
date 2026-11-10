@@ -1,6 +1,6 @@
 # T-063 — Engine Settings: EGX broker fee estimate by broker, plan and trade date (verified vs unresolved)
 
-Status: REVIEW
+Status: DONE
 Writer: Claude Code / Opus 5.5 (director; research and review delegated to Sonnet subagents, read only), since 2026-11-10 03:53 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-063   Branch: task/T-063   Base: 2c2fa77ce71cdf1c459a38a5bfb16848f10c9ec4
 Resources: test-home
@@ -66,6 +66,8 @@ This file. Every other change needs a new stamp.
 Stamps live in `outputs\tasks\T-063\runs\<stamp id>\stamp.json`.
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-10 17:05-18:38 | PASS (detached acceptance on the integrated head): full pytest 4784 (0 failed, 19 skipped) | 252571d (T-062 merge 2401c5d + T-063 merge 252571d), detached check worktree T-063-check, -ExpectBranch DETACHED | python -m pytest -q -p no:cacheprovider | d0768f (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-063\runs\20261110T170502489Z_d0768f_252571d0`) |
+| 2026-11-10 17:05-17:09 | PASS (detached acceptance on the integrated head): typecheck; vitest (42 files, 680 passed); build; e2e (30 passed; 778 measured, 0 fail, 0 unmeasurable; ledger empty) | 252571d, detached check worktree T-063-check, -ExpectBranch DETACHED | npm --prefix web run typecheck / test / build / e2e | cfa34c, 6a904c, 74c1f9, d56f64 (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-063\runs\20261110T170712282Z_d56f64_252571d0`) |
 | 2026-11-10 02:26 | PASS | 5ab5d4f, clean | python -m pytest -q -p no:cacheprovider (full suite) | 20261110T022628624Z_fab63c_5ab5d4f4 |
 | 2026-11-10 02:26 | PASS | 5ab5d4f, clean | npm --prefix web run build | 20261110T022607140Z_88002b_5ab5d4f4 |
 | 2026-11-10 02:25 | PASS | 5ab5d4f, clean | npm --prefix web run test (full vitest) | 20261110T022521288Z_d438fe_5ab5d4f4 |
@@ -93,6 +95,9 @@ Stamps live in `outputs\tasks\T-063\runs\<stamp id>\stamp.json`.
 | 76da79e | Claude Code / Sonnet subagent, read only (evidence + code) | CHANGES_REQUIRED: F1–F12 | F1–F4, F6–F10 fixed and F12 tests added in 5ab5d4f. F5 (a bad-scope sibling hides the cause) left as backlog. F11 (catalogue still shows Thndr standard without a conflict row) left to the owner: the change breaks invariants/test_fee_schedule.py. outputs/tasks/T-063/REVIEW_76da79e.md |
 
 ## Log (newest first)
+- 2026-11-10 Claude Code / Opus 5.5: owner authorised integration (37bda22); merged as 252571d after T-062 (2401c5d);
+  every file's patch equals the reviewed 2c2fa77..5ab5d4f patch outside docs/tasks; detached acceptance PASS
+  (typecheck, vitest 680, build, e2e 30, full pytest 4784); status DONE. Not pushed.
 - 2026-11-10 04:30 Claude Code / Opus 5.5: full checks PASS on 5ab5d4f (typecheck, vitest, build, full pytest); both
   reviews recorded. Status REVIEW. Behaviour change for the integrator: `rules_in_force` now pins
   `TYPE:component` keys for egx-broker-schedule runs, so evaluations stored before this change report
@@ -106,4 +111,11 @@ Stamps live in `outputs\tasks\T-063\runs\<stamp id>\stamp.json`.
   pins cost types with component=None only, so component-scoped broker schedules pin UNKNOWN (to be proved by test).
 
 ## Next action
-Claude Code / Opus 5.5: merge task/T-063, then run the acceptance checks on the merge commit in a detached check worktree.
+Owner:
+- decide whether to remove the T-063 and T-063-check worktrees (branch task/T-063 stays). No push without approval.
+- (open since review, restored here) whether to accept the competing Thndr standard catalogue row (EVIDENCE_PACKET.md,
+  "Proposed catalogue change"). To make Thndr standard VERIFIED: one redacted standard-plan contract note, then
+  `egxlab rules verify-public`, `egxlab rules confirm --rule-id pub-comm-thndr-egp2-plus-01pct`, then import into the
+  real home (exact steps in EVIDENCE_PACKET.md).
+Integrator note (in force on the integration branch): evaluations stored under the egx-broker-schedule profile before
+this change report EXECUTION_RULES_CHANGED and need re-evaluation; other profiles keep their keys.
