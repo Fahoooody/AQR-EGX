@@ -279,6 +279,8 @@ function ProfileForm({ draft, setDraft, homeId, formRef, loaded }: {
         profile; saving changed terms under an existing name adds a new version with a new result identity. Runs that
         name it use the newest version from then on; results already recorded keep the version they ran with.
       </p>
+      {/* the terms are locked while a save is in flight, so its answer always describes what is in the form */}
+      <fieldset className="stack" disabled={save.isPending} style={{ gap: 8, border: 0, padding: 0, margin: 0, minWidth: 0 }}>
       <label className="field">
         Profile name (after home-)
         <input value={draft.suffix} maxLength={47} spellCheck={false} autoCapitalize="off" placeholder="broker-a"
@@ -324,6 +326,7 @@ function ProfileForm({ draft, setDraft, homeId, formRef, loaded }: {
           </label>
         </div>
       </fieldset>
+      </fieldset>
       {draft.excluded.length ? (
         <p className="small" style={{ margin: 0 }}>
           Kept as saved: {draft.excluded.join(", ")} (excluded by the profile, not evidence they are zero).
@@ -345,13 +348,16 @@ function ProfileForm({ draft, setDraft, homeId, formRef, loaded }: {
           onClick={() => { setDraft(() => BLANK); setAnswer(null); reset(); }}>Clear form</button>
       </div>
       {save.error ? <ErrorBox error={save.error} /> : null}
+      {/* a saved answer is announced politely; a refusal is a warn Note, already an alert, so it stays outside the
+          status region and is announced once */}
       <div role="status" aria-live="polite">
-        {answer ? (
-          <Note tone={answer.ok ? "good" : "warn"}>
+        {answer?.ok ? (
+          <Note tone="good">
             {answer.message}{answer.effect ? <><br /><span className="small">{answer.effect}</span></> : null}
           </Note>
         ) : null}
       </div>
+      {answer && !answer.ok ? <Note tone="warn">{answer.message}</Note> : null}
     </form>
   );
 }

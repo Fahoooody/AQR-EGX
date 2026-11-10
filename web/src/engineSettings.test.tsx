@@ -272,6 +272,7 @@ describe("the edit form", () => {
     fireEvent.click(save);
     await vi.waitFor(() => expect((screen.getByRole("button", { name: "Edit home-broker-a" }) as HTMLButtonElement).disabled).toBe(true));
     expect((form().getByRole("button", { name: "Clear form" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((form().getByLabelText("Minimum (EGP per order)") as HTMLInputElement).matches(":disabled")).toBe(true);
     finish({ meta: META, data: { ok: true, message: "Saved home-broker-a version 3.", effect: "" } });
     expect((await screen.findByRole("status")).textContent).toContain("Saved home-broker-a version 3.");   // announced
     await vi.waitFor(() => expect((screen.getByRole("button", { name: "Edit home-broker-a" }) as HTMLButtonElement).disabled).toBe(false));
@@ -309,6 +310,9 @@ describe("the edit form", () => {
     fireEvent.click(save);
     await screen.findByText("Refused: home-owner-flat-egp2 is a shipped profile.");
     expect(feeProfiles.mock.calls.length).toBe(before);
+    // announced once, as an alert, not again by the polite status region (re-review d)
+    expect(screen.getByRole("alert").textContent).toContain("Refused: home-owner-flat-egp2");
+    expect(screen.getByRole("status").textContent).toBe("");
   });
 
   it("a zero-cost profile cannot be sent, and says why", async () => {
