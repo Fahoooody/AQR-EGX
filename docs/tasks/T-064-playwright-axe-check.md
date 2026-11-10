@@ -1,0 +1,67 @@
+# T-064 — Repeatable Playwright + axe frontend check
+
+Status: ACTIVE
+Writer: Claude Code / Opus 5.5, since 2026-11-10 Cairo
+Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-064   Branch: task/T-064   Base: 405b9db
+Resources: test-home (the check seeds a fresh DEMO home inside verify.ps1's run home; never port 8799)
+Frontend checks: needed. npm ci in this worktree's web\ (D6); typecheck, build, the full vitest suite and the new
+e2e check through verify.ps1.
+
+## Goal
+Turn the 2026-11-08 one-off browser baseline (`outputs\aqr_open_source_trials_20261108\bench_ui.py`, `ui_axe.json`)
+into a repeatable check in the repository: pinned tool versions, an isolated DEMO home, every one of the nine views at
+desktop (1440x900) and phone (390x844) widths, the destination route and level-1 heading asserted, results retained
+outside the worktree, new accessibility findings failing the check and known findings tracked in a ledger until they
+are repaired (and failing the check once repaired, so the ledger is kept honest).
+
+## Scope
+Editable:
+- docs/tasks/T-064-playwright-axe-check.md (this file)
+- web/package.json, web/package-lock.json (exact dev pins: @playwright/test 1.63.0, playwright-core 1.63.0,
+  @axe-core/playwright 4.13.0; one playwright-core version resolves)
+- web/e2e/** (Playwright config, global setup, the check, the known-findings ledger)
+Read only: everything else. The four accessibility findings themselves are repaired in later slices, each removing its
+ledger entries.
+Out of scope: fixing findings, screen-reader, touch, light theme, RTL, non-default app states, manual contrast over
+gradients, browser downloads (the installed Microsoft Edge is used through Playwright's `msedge` channel).
+
+## Acceptance
+- [ ] `npm --prefix web run e2e` through verify.ps1 seeds a DEMO home under the run's EGXLAB_HOME, serves this
+  worktree's build on a free local port (refusing unless PYTHONPATH is this worktree's src), and scans 18 view/width
+  pairs with axe WCAG 2.x A/AA tags.
+- [ ] Each scan asserts the address names the view and the main level-1 heading is the view's name; no document
+  horizontal overflow; no uncaught page error.
+- [ ] Results (one JSON per scan, a summary, screenshots) are written under the run folder, never into the worktree.
+- [ ] A violation not in `web/e2e/known-a11y.json` fails; a known entry with more nodes fails; a known entry no longer
+  found fails with "repaired: remove it from the ledger".
+- [ ] The ledger is seeded from a run at the base commit and its entries are compared with the 2026-11-08 baseline's
+  four finding classes; differences (axe 4.10.3 there, 4.13.0 here) are recorded.
+- [ ] Typecheck, build and vitest still pass (vitest does not pick up e2e files).
+
+## Owner decisions
+- 2026-11-10 "Playwright+axe check" (owner, Claude Code session, answering "Which slice comes next?").
+- ID verification 2026-11-10: T-062 and T-063 are another writer's (branches and worktrees exist); no T-064 on any
+  branch, worktree, outputs folder or vault note (writer's check).
+- Dependencies: packages came from the public npm registry (tarballs from the local npm cache where present); no
+  browser download, no shared-install change.
+
+## Bookkeeping-only paths
+This file. Every other change needs a new stamp.
+
+## Checks (stamps only, newest first)
+| When (UTC) | Verdict | Tested identity | Command line | Stamp |
+| --- | --- | --- | --- | --- |
+
+## Observations
+| When | What was observed | By | Artifact |
+| --- | --- | --- | --- |
+
+## Review
+| Reviewed commit | Reviewer (client / model) | Findings | Disposition |
+| --- | --- | --- | --- |
+
+## Log (newest first)
+- 2026-11-10 Claude Code / Opus 5.5: task created at base 405b9db; worktree task/T-064; dev dependencies pinned.
+
+## Next action
+Writer: write web/e2e (config, setup, check, ledger) and run it through verify.ps1.
