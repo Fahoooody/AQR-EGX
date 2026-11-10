@@ -1,6 +1,6 @@
 # T-061 — Engine Settings slice 5: edit form for home SCENARIO fee profiles
 
-Status: IN_PROGRESS
+Status: REVIEW
 Writer: Claude Code / Opus 5.5, since 2026-11-10 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-061   Branch: task/T-061   Base: 2c2fa77
 Resources: test-home
@@ -29,17 +29,17 @@ Out of scope: editing or selecting shipped profiles, choosing the configured def
 schedules, deleting a profile (versions are append-only), any backend change.
 
 ## Acceptance
-- [ ] A form creates a `home-` profile: id suffix, label, currency, fixed amount, buy and sell percent, minimum,
+- [x] A form creates a `home-` profile: id suffix, label, currency, fixed amount, buy and sell percent, minimum,
   maximum, effective date. Percent input is converted to the stored fraction by string arithmetic (no float), and the
   page shows the exact values it will send.
-- [ ] "Edit" on a home profile pre-fills the form from its saved description; shipped profiles have no edit control.
-- [ ] The rules the service enforces are asked locally first (id form, label, at least one fee term above zero,
+- [x] "Edit" on a home profile pre-fills the form from its saved description; shipped profiles have no edit control.
+- [x] The rules the service enforces are asked locally first (id form, label, at least one fee term above zero,
   rates below 100 %, maximum not below minimum); the service still decides, and its message and effect are shown as
   given. A refused save writes nothing and does not reload.
-- [ ] The save is not sent if the service now serves another home than the page was opened for.
-- [ ] A successful save re-reads the profile list; the card shows "Saved in this home", the version count and the
+- [x] The save is not sent if the service now serves another home than the page was opened for.
+- [x] A successful save re-reads the profile list; the card shows "Saved in this home", the version count and the
   new identity.
-- [ ] Proved by: verify.ps1 -Task T-061 -CommandLine "npm --prefix web run typecheck", "npm --prefix web run build",
+- [x] Proved by: verify.ps1 -Task T-061 -CommandLine "npm --prefix web run typecheck", "npm --prefix web run build",
   "npm --prefix web run test", plus observations at desktop and 390 px against a scratchpad demo home.
 
 ## Owner decisions
@@ -57,17 +57,27 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-10 01:05-02:01 | PASS FINAL: typecheck; test (39 files, 663 passed); build; pytest (4729 tests, 19 skipped, 0 failed) | 06b711d, clean | npm --prefix web run typecheck / test / build; python -m pytest -q -p no:cacheprovider | 0d0231, 9315a6, 7f27ab, 695d53 (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-061\runs\20261110T010519529Z_695d53_06b711d6`) |
+| 2026-11-10 00:04-01:01 | PASS: typecheck; test (663 passed); build; pytest | de4a344, clean | same four | e8f3e6, aecd6b, 18115d, ecb978 |
+| 2026-11-10 00:00-00:01 | FAIL then PASS: the zero-maximum regression test failed before the fees.py fix, passed after | ef33542 + fix (uncommitted) | python -m pytest tests/unit/test_home_fee_profiles.py ... | e2c5f2 (FAIL), 427bde (PASS) |
+| 2026-11-09 23:56-23:57 | PASS: typecheck; test (39 files, 657 passed); build | ef33542, clean | npm --prefix web run typecheck / test / build | b6652b, c8c94a, d99214 |
 
 ## Observations
 | When | What was observed | By | Artifact |
 | --- | --- | --- | --- |
+| 2026-11-09 23:52-00:00 UTC | The worktree's build served by `egxlab app --port 8801` (worktree src on PYTHONPATH, `--mode demo --home` a fresh 10-session DEMO home in the session scratchpad), Claude desktop browser pane. Created home-broker-a through the form (preview showed buy_rate=0.0015): version 1, identity home-broker-a@615b3af3d68154ee. Unchanged resave: "Already saved ... Nothing was added". Minimum 5 to 6: version 2, identity home-broker-a@765049da064c41c5, card "2 versions". At 390 px: no horizontal overflow (scrollWidth 390). Defects found and fixed: a stale answer after Edit, and a warning on the untouched form. Server stopped. Seen, not in scope: on an unchanged resave the server's effect line still says the profile was saved (T-060 wording, app.py FEE_PROFILE_EFFECT) | Claude Code / Opus 5.5 | none |
+| 2026-11-10 | Not checked: a real-mode home, light theme, a screen reader, real touch, other browsers. The browser look was on ef33542; the later commits changed only form state, roles and validation, covered by tests | Claude Code / Opus 5.5 | none |
 
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
+| 06b711d | Claude Code subagent (egx-code-reviewer) / Sonnet 5.5, read-only | ACCEPT, no findings (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-061\REVIEW_ef33542.md`, "Confirmation on 06b711d") | Reviewed commit equals the last code-changing commit. |
+| de4a344 | same reviewer | ACCEPT_WITH_MINOR: (a) a home holding a max-0 version saved under T-060 would now fail to load its home profiles; (c) inputs editable during a save; (d) a refusal announced twice | (a) recorded, no load-time exception: the save action was integrated locally the same day and never pushed, and failing closed is the safe direction. (c), (d) fixed in 06b711d. |
+| ef33542 | same reviewer | ACCEPT_WITH_MINOR: ESCALATE a zero maximum bypasses the zero-cost refusal (UI and server); session query lacks staleTime Infinity; stale answer; alert on every keystroke; label prefix round trip; exponent forms; 32-character limit; test gaps | Writer's ruling: a zero maximum is refused (fees.py _check_scenario and bodyOf; regression test failed first). All others fixed in de4a344, except the label-prefix limit, which is documented in draftOf. |
 
 ## Log (newest first)
+- 2026-11-10 Claude Code / Opus 5.5: ef33542 form; de4a344 review fixes, including the zero-maximum refusal; 06b711d re-review minors. Final stamps PASS on 06b711d; status REVIEW.
 - 2026-11-10 Claude Code / Opus 5.5: task created at base 2c2fa77; worktree task/T-061.
 
 ## Next action
-Implement the form in web/src/pages/EngineSettings.tsx with tests.
+Owner: name the integrator for T-061 (reviewed and stamped commit 06b711d).
