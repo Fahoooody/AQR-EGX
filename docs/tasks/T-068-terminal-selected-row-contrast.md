@@ -25,12 +25,12 @@ Read only: everything else.
 Out of scope: the axe "incomplete" contrast nodes (gradient surfaces; manual check stays open); the main app's tables.
 
 ## Acceptance
-- [ ] Reproduced first: with the entry removed and the code unchanged, the e2e check fails on `color-contrast` for
+- [x] Reproduced first: with the entry removed and the code unchanged, the e2e check fails on `color-contrast` for
   exactly Terminal at phone width (1 node).
-- [ ] After the change the e2e check passes with an empty ledger and no new finding.
-- [ ] Dim cells in a selected or hovered row reach at least 4.5:1 in dark and light themes (computed from the
+- [x] After the change the e2e check passes with an empty ledger and no new finding.
+- [x] Dim cells in a selected or hovered row reach at least 4.5:1 in dark and light themes (computed from the
   tokens); other rows are unchanged.
-- [ ] Typecheck, build and vitest pass.
+- [x] Typecheck, build and vitest pass.
 
 ## Owner decisions
 - 2026-11-10 "Contrast repair" (owner, Claude Code session, answering "Which slice comes next?").
@@ -42,6 +42,8 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-10 13:44-13:47 | PASS: typecheck; test (41 files, 674 passed); build; e2e (25 passed; empty ledger; versus T-067 stamp f03020 the only scan difference is the Terminal phone violation gone, its 8 incomplete contrast nodes unchanged) | 0f52eee, clean | npm --prefix web run typecheck / test / build / e2e | 116df5, 8dd851, e1bcc0, 0e47c9 (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-068\runs\20261110T134608255Z_0e47c9_0f52eeec`) |
+| 2026-11-10 13:42 | FAIL as intended (reproduction): ledger emptied, code unchanged; only Terminal phone failed, "new finding: color-contrast on 1 node(s)" (`.clickable:nth-child(1) > .dim`) | e7115a7 + the ledger edit (uncommitted) | npm --prefix web run e2e | 9d2a5b |
 
 ## Observations
 | When | What was observed | By | Artifact |
