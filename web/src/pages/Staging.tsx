@@ -7,6 +7,7 @@ import { api, ApiError } from "../api";
 import { DatedLine } from "../charts";
 import { day, matches, stamp } from "../lib";
 import { type Column, ContextLine, ErrorBox, Loading, Note, Pill, Section, Table, Tile } from "../ui";
+import { ScrollRegion } from "../scrollRegion";
 
 type Rec = Record<string, unknown>;
 
@@ -144,10 +145,10 @@ export function StagingSection({ theme }: { theme: string }) {
         Find a staged history (symbol or ISIN)
         <input type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder="e.g. COMI or EGS6" />
       </label>
-      <div style={{ maxHeight: 300, overflowY: "auto" }}>
+      <ScrollRegion style={{ maxHeight: 300, overflowY: "auto" }} label="Staged histories">
         <Table rowKey={(r) => r.series_id} rows={rows} columns={cols} onRow={(r) => setPick(r.series_id)} selected={pick ?? undefined}
           empty={list.isLoading ? "Loading…" : "No staged history matches."} />
-      </div>
+      </ScrollRegion>
       {pick ? <SeriesDetail id={pick} theme={theme} /> : <p className="tiny">Select a history to see its dated closing prices and lineage.</p>}
     </Section>
   );

@@ -59,10 +59,10 @@ export function StockFinder({ cards, selected, onPick }: { cards: TCardBrief[]; 
         {text || action || status || held ? <button type="button" className="btn small" onClick={() => { setText(""); setAction(""); setStatus(""); setHeld(false); }}>Clear filters</button> : null}
       </div>
       <p className="tiny" style={{ margin: 0 }} aria-live="polite">Showing {shown.length} of {cards.length}. Select a row to open it.</p>
-      <div style={{ maxHeight: 360, overflowY: "auto" }}>
+      <ScrollRegion style={{ maxHeight: 360, overflowY: "auto" }} label="Securities">
         <Table columns={cols} rows={shown} rowKey={(c) => c.security_id} onRow={(c) => onPick(c.security_id)} selected={selected}
           empty="No security matches this search." />
-      </div>
+      </ScrollRegion>
     </div>
   );
 }

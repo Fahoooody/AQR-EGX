@@ -2,19 +2,48 @@
 // T-066: a container that scrolls takes keyboard focus and is a named region; one that does not adds no tab stop.
 // jsdom has no layout, so each test sets the sizes the browser would report.
 import { act, cleanup, render } from "@testing-library/react";
+import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ScrollRegion } from "./scrollRegion";
+import { ScrollRegion, useScrolls } from "./scrollRegion";
 
 let size = { sw: 100, cw: 100, sh: 50, ch: 50 };
 const observers: (() => void)[] = [];
+let observed = new Set<Element>();
 
 beforeEach(() => {
   size = { sw: 100, cw: 100, sh: 50, ch: 50 };
   observers.length = 0;
+  observed = new Set();
   for (const [prop, key] of [["scrollWidth", "sw"], ["clientWidth", "cw"], ["scrollHeight", "sh"], ["clientHeight", "ch"]] as const) {
     vi.spyOn(HTMLElement.prototype, prop, "get").mockImplementation(() => size[key]);
   }
-  vi.stubGlobal("ResizeObserver", class { constructor(cb: () => void) { observers.push(cb); } observe() {} disconnect() {} });
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(cb: () => void) { observers.push(cb); }
+    observe(el: Element) { observed.add(el); }
+    disconnect() {}
+  });
+});
+
+/** Like DataTable: renders nothing until its rows arrive, then a container with two children. */
+function Late({ show }: { show: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const scrolls = useScrolls(ref);
+  return show ? <div ref={ref} data-scrolls={String(scrolls)}><p>a</p><p>b</p></div> : null;
+}
+
+describe("useScrolls", () => {
+  it("observes an element that first renders later, and every one of its children", () => {
+    const { container, rerender } = render(<Late show={false} />);
+    expect(observed.size).toBe(0);
+    rerender(<Late show />);
+    const el = container.firstElementChild as HTMLElement;
+    expect(observed.has(el)).toBe(true);
+    for (const child of Array.from(el.children)) expect(observed.has(child)).toBe(true);
+    expect(el.dataset.scrolls).toBe("false");
+    size.sw = 300;
+    act(() => observers.forEach((cb) => cb()));
+    expect(el.dataset.scrolls).toBe("true");
+  });
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 

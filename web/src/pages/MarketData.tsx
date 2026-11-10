@@ -973,10 +973,10 @@ export function MarketDataPage({ url, go, theme }: {
             </Note>
           ) : null}
           {list.error ? <ErrorBox error={list.error} /> : (
-            <div style={{ maxHeight: 420, overflowY: "auto" }}>
+            <ScrollRegion style={{ maxHeight: 420, overflowY: "auto" }} label="Instruments in this snapshot">
               <Table columns={cols} rows={rows} rowKey={(r) => r.isin} onRow={pick} selected={url.market}
                 empty={list.isLoading ? "Loading…" : q ? "No instrument matches this search." : "The snapshot lists no securities."} />
-            </div>
+            </ScrollRegion>
           )}
           <p className="tiny" style={{ margin: 0 }}>
             Traded value is the value the source reported for the session. A figure marked “estimate” is close × volume
