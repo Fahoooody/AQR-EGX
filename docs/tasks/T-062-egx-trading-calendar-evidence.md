@@ -1,6 +1,6 @@
 # T-062 — EGX trading calendar 2026: evidence review and supported corrections
 
-Status: REVIEW
+Status: DONE
 Writer: Claude Code / Opus 5.5, since 2026-11-10 03:47 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-062   Branch: task/T-062   Base: 2c2fa77ce71cdf1c459a38a5bfb16848f10c9ec4
 Resources: test-home
@@ -52,6 +52,8 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-10 17:09 | PASS (detached acceptance on the integrated head): 41 passed | 252571d, detached check worktree T-063-check, -ExpectBranch DETACHED | python -m pytest tests/unit/test_calendar_evidence_2026_t062.py tests/unit/test_calendar_correction_2026.py tests/unit/test_admission_evidence.py tests/unit/test_staging_core.py tests/unit/test_snapshot_session_evidence.py -q -p no:cacheprovider | d1a22c (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-062\runs\20261110T170935863Z_d1a22c_252571d0`) |
+| 2026-11-10 17:05-18:38 | PASS (detached acceptance on the integrated head): full pytest 4784 (0 failed, 19 skipped) | 252571d (T-062 merge 2401c5d + T-063 merge 252571d), detached check worktree T-063-check, -ExpectBranch DETACHED | python -m pytest -q -p no:cacheprovider | d0768f (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-063\runs\20261110T170502489Z_d0768f_252571d0`) (filed under T-063; covers this task's tests too) |
 | 2026-11-10T02:23Z | PASS (FINAL, 932: 929 passed, 3 skipped) | HEAD 4018933 + 0 changed paths | `python -m pytest tests/unit/test_calendar_evidence_2026_t062.py tests/unit/test_calendar_correction_2026.py tests/unit/test_admission_evidence.py tests/unit/test_staging_core.py tests/unit/test_snapshot_session_evidence.py tests/unit/test_collection_adapter.py tests/unit/test_price_candidate_adapter.py tests/unit/test_price_candidate_integration.py tests/unit/test_candidate_integration.py tests/unit/test_staging_pilot.py tests/unit/test_ca_notice.py tests/unit/test_owner_capture.py tests/invariants -q` | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-062\runs\20261110T022314457Z_3ff835_4018933f |
 | 2026-11-10T02:10Z | PASS (932: 929 passed, 3 skipped) | HEAD 460449e + 0 changed paths | same | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-062\runs\20261110T021017429Z_d474a5_460449e3 |
 | 2026-11-10T02:01Z | PASS | 2c2fa77 + uncommitted T-062 changes | same | C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-062\runs\20261110T020112377Z_5c9bc3_2c2fa77c |
@@ -72,9 +74,12 @@ This file. Every other change needs a new stamp.
 | 4018933 | same reviewer / Sonnet (confirmation) | ACCEPT: diff only the research note; 20 URLs and prefixes match INDEX.csv; bar claim matches | none needed |
 
 ## Log (newest first)
+- 2026-11-10 Claude Code / Opus 5.5: owner authorised integration (c291395); merged as 2401c5d (files identical to reviewed
+  4018933 outside docs/tasks); detached acceptance PASS on the integrated head 252571d (subset d1a22c, full pytest
+  d0768f); status DONE. Calendar status remains UNVERIFIED. Not pushed.
 - 2026-11-10 04:25 Claude Code / Opus 5.5: FINAL PASS on 4018933, review ACCEPT; status REVIEW. Calendar status remains UNVERIFIED (not VERIFIED).
 - 2026-11-10 03:47 Claude Code / Opus 5.5: worktree created from 2c2fa77; calendar unowned (no task file, branch or
   campaign item owns it; the campaign lists a verified calendar only as a dependency).
 
 ## Next action
-Claude Code / Opus 5.5: merge task/T-062, then run the acceptance checks on the merge commit in a detached check worktree.
+Owner: decide whether to remove the T-062 worktree (branch task/T-062 stays). No push without approval.
