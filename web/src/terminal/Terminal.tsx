@@ -11,6 +11,7 @@ import {
   type IDockviewPanelProps, type IWatermarkPanelProps, type SerializedDockview,
 } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
+import { PanelTab } from "../dockTab";
 import {
   type Dispatch, type FunctionComponent, type ReactNode, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState,
 } from "react";
@@ -180,7 +181,7 @@ function Dock({ ws, onApi, setMsg }: { ws: WorkspaceId; onApi: Dispatch<SetState
   if (saved.isLoading) return <TLoading what="Loading your layout" />;
   return (
     <DockviewReact components={COMPONENTS} onReady={onReady} theme={theme === "light" ? LIGHT : DARK}
-      rightHeaderActionsComponent={HeadActions} watermarkComponent={Watermark} />
+      rightHeaderActionsComponent={HeadActions} watermarkComponent={Watermark} defaultTabComponent={PanelTab} />
   );
 }
 

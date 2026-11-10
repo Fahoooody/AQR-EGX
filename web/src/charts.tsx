@@ -54,8 +54,11 @@ export function DatedLine({ points, label, theme, valueLabel = "Close (EGP)", he
   const last = points[points.length - 1]!;
   return (
     <figure style={{ margin: 0, ...(height !== undefined ? { height, display: "flex", flexDirection: "column" } : {}) }}>
-      <div ref={box} className="chart-box" role="img" style={height !== undefined ? { flex: 1, minHeight: 120, height: "auto" } : undefined}
+      {/* The description is a sibling, not the chart's host: the chart library puts its attribution link inside the host,
+          and a link inside an image cannot be reached as a link (T-067; axe nested-interactive). */}
+      <span role="img"
         aria-label={`${label}: ${points.length} dated values from ${day(first.date)} (${first.value.toFixed(2)}) to ${day(last.date)} (${last.value.toFixed(2)}).`} />
+      <div ref={box} className="chart-box" style={height !== undefined ? { flex: 1, minHeight: 120, height: "auto" } : undefined} />
       {table ? <details style={{ marginTop: 8 }}>
         <summary>Show these values as a table</summary>
         <ScrollRegion className="inner table-wrap" style={{ maxHeight: 280, overflowY: "auto" }} label={`${label}: values`}>

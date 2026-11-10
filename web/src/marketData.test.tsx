@@ -457,5 +457,13 @@ describe("the market-data screen", () => {
     expect(label).toContain("2 dated values");
     expect(label).toContain("125.15");
     expect(label).not.toContain("0.00)");
+    // T-067: the description is not on the chart's host, where the library puts its attribution link (a link inside an
+    // image cannot be reached); the host is a plain container
+    const host = document.querySelector(".chart-box");
+    expect(host).not.toBeNull();
+    expect(chart).not.toBe(host);
+    expect(chart.contains(host)).toBe(false);
+    expect(host?.hasAttribute("role")).toBe(false);
+    expect(host?.hasAttribute("aria-label")).toBe(false);
   });
 });
