@@ -1,6 +1,6 @@
 # T-067 — Resolve nested interactive controls
 
-Status: REVIEW
+Status: DONE
 Writer: Claude Code / Opus 5.5, since 2026-11-10 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-067   Branch: task/T-067   Base: e9f257d
 Resources: test-home (the e2e check seeds its own DEMO home in the run folder; never port 8799)
@@ -54,6 +54,7 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-10 09:41-09:43 | PASS (detached acceptance on the integrated merge): typecheck; test (41 files, 674 passed); build; e2e (25 passed) | f09cf2e, detached check worktree T-067-check, -ExpectBranch DETACHED | npm --prefix web run typecheck / test / build / e2e | 138941, 048444, 228448, f03020 (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-067\runs\20261110T094223923Z_f03020_f09cf2ec`) |
 | 2026-11-10 07:09-07:12 | PASS: typecheck; test (41 files, 674 passed); build; e2e (25 passed; no nested-interactive; only the Terminal phone contrast entry remains) | c252a19, clean | npm --prefix web run typecheck / test / build / e2e | 5b90da, 5d36f0, a4d088, bf8ab7 (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-067\runs\20261110T071041316Z_bf8ab7_c252a190`) |
 | 2026-11-10 07:07-07:08 | FAIL then PASS: vitest, the new PanelTab test's mock lacked `onDidChangePinned`; mock fixed (no product change) | e9f257d + the uncommitted change | npm --prefix web run test | 09fddb (FAIL), d01e31 (PASS) |
 | 2026-11-10 07:02 | FAIL as intended (reproduction): ledger entries removed, code unchanged; exactly Stock (both widths), Advanced workspace (both) and Terminal (desktop) failed, only "new finding: nested-interactive" (1, 5, 1, 5, 5 nodes) | e9f257d + the ledger edit (uncommitted) | npm --prefix web run e2e | 4fd8b3 |
@@ -70,9 +71,9 @@ This file. Every other change needs a new stamp.
 | c252a19 | Claude Code subagent (egx-code-reviewer) / Sonnet 5.5, read-only | ACCEPT_WITH_MINOR, no blocking defect (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-067\REVIEW_c252a19.md`). LOW: hideClose also removes middle-click close on a tab. LOW: the header Close closes the group's active panel only (activate a tab first). INFO: the PanelTab test would fail without hideClose; it covers unpinned tabs. Confirmed: the labelled empty span trips no rule (only contrast incompletes, as before); createChart is used only in charts.tsx; no selector relied on the tab close control; TITLES precedes CloseActive; the remaining violation equals the one remaining ledger entry | Both LOW recorded, no change: middle-click close is lost by design (closing is in the group header, reachable by keyboard); closing the active panel matches the terminal's existing header Close. Reviewed commit equals the last code-changing commit. |
 
 ## Log (newest first)
+- 2026-11-10 Claude Code / Opus 5.5: owner authorised integration (061a2c8); merged as f09cf2e (code identical to c252a19 outside docs/tasks); detached acceptance PASS; status DONE. Not pushed.
 - 2026-11-10 Claude Code / Opus 5.5: c252a19 chart description beside the host and tabs without a close control, with reproduction first; stamps PASS; observed in the browser; review ACCEPT_WITH_MINOR (recorded); status REVIEW.
 - 2026-11-10 Claude Code / Opus 5.5: task created at base e9f257d; worktree task/T-067.
 
 ## Next action
-Claude Code / Opus 5.5: merge task/T-067 into claude/egx-quant-lab-build-xrej1s, then run the acceptance checks on the
-merge commit in a detached check worktree.
+Owner: decide whether to remove the T-067 and T-067-check worktrees (branch task/T-067 stays). No push without approval.
