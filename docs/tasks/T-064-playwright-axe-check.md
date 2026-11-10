@@ -39,6 +39,8 @@ gradients, browser downloads (the installed Microsoft Edge is used through Playw
 - [x] Typecheck, build and vitest still pass (vitest does not pick up e2e files).
 
 ## Owner decisions
+- 2026-11-10 "Yes, integrate T-064" (owner, Claude Code session): names Claude Code / Opus 5.5 integrator of 5fdda62
+  (records a7c1889 and this one) into claude/egx-quant-lab-build-xrej1s. Local integration only, no push.
 - 2026-11-10 "Playwright+axe check" (owner, Claude Code session, answering "Which slice comes next?").
 - ID verification 2026-11-10: T-062 and T-063 are another writer's (branches and worktrees exist); no T-064 on any
   branch, worktree, outputs folder or vault note (writer's check).
