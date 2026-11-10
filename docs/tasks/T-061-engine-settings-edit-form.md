@@ -43,6 +43,8 @@ schedules, deleting a profile (versions are append-only), any backend change.
   "npm --prefix web run test", plus observations at desktop and 390 px against a scratchpad demo home.
 
 ## Owner decisions
+- 2026-11-10 "Yes, integrate T-061" (owner, Claude Code session): names Claude Code / Opus 5.5 integrator of 06b711d
+  (records 14a5d7d and this one) into claude/egx-quant-lab-build-xrej1s. Local integration only, no push.
 - 2026-11-10 "Yes, start slice 5" — owner, Claude Code session, answering "Start Engine Settings slice 5, the editing
   form UI?"
 - 2026-11-07 founder direction (vault): "Changing costs, rules or exposed strategy parameters is a UI operation and does
