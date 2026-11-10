@@ -94,7 +94,7 @@
 .aq-widget-body { display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; min-height: 0; }
 .aq-widget-foot { margin-top: auto; }
 .aq-open { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 11px; border-radius: 13px; font-size: 12px;
-  font-weight: 600; background: rgba(0,0,0,.45); color: #fff; white-space: nowrap; flex: 0 0 auto; }
+  font-weight: 600; background: rgba(0,0,0,.55); color: #fff; white-space: nowrap; flex: 0 0 auto; } /* T-069: .45 gave 3.96:1 on lime */
 .ob-glass .aq-open { background: var(--ob-seg); color: var(--ob-text); border: 1px solid var(--ob-glass-b); }
 .ob .aq-w-tall { min-height: 380px; }
 .ob .aq-w-half { grid-column: span 6; min-height: 240px; }
@@ -196,6 +196,8 @@
   --dv-activegroup-visiblepanel-tab-background-color: var(--surface); --dv-inactivegroup-visiblepanel-tab-background-color: var(--surface);
   --dv-activegroup-hiddenpanel-tab-background-color: var(--surface); --dv-inactivegroup-hiddenpanel-tab-background-color: var(--surface);
   --dv-tabs-and-actions-container-height: 34px; --dv-tabs-and-actions-container-font-size: 12.5px;
+  /* T-069: dockview's default for a hidden panel's tab in an inactive group (#626262) is 3.09:1 on the surface */
+  --dv-activegroup-hiddenpanel-tab-color: var(--ob-2); --dv-inactivegroup-hiddenpanel-tab-color: var(--ob-2);
 }
 .aq-dock .dv-groupview { border: 1px solid var(--ob-glass-b); border-radius: 20px; overflow: hidden; }
 .aq-dock .dv-tab { font-weight: 600; padding: 0 12px; }

@@ -81,16 +81,18 @@
 .ob .ob-ttl { font-size: 18px; font-weight: 650; letter-spacing: -.02em; }
 .ob .ob-cap { font-size: 11.5px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--ob-2); }
 .ob .ob-card:not(.ob-glass) .ob-cap { color: rgba(255,255,255,.82); }
-.ob .ob-card:not(.ob-glass) .ob-muted { color: rgba(255,255,255,.9); }
+/* T-069: secondary text, legends and KPI footers on gradient cards are opaque white: at 82-90% white they measured
+   4.27-4.49:1 over the lightest gradient stops. */
+.ob .ob-card:not(.ob-glass) .ob-muted { color: #fff; }
 .ob .ob-sub { margin-top: 4px; }
 .ob .ob-big { font-size: 40px; font-weight: 250; letter-spacing: -.04em; line-height: 1; }
 .ob .ob-big-s { font-size: 34px; }
 .ob .ob-base { align-items: baseline; }
 .ob .ob-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 11px; background: rgba(0,0,0,.85); color: #fff; font: 600 11px ui-monospace, Consolas, monospace; white-space: nowrap; }
-.ob .ob-chip-soft { background: rgba(255,255,255,.14); }
+.ob .ob-chip-soft { background: rgba(0,0,0,.32); } /* T-069: a light tint left white text at 3.96:1 on bright stops */
 .ob .ob-acc { color: var(--ob-acc); font-weight: 650; }
 .ob .ob-card:not(.ob-glass) .ob-acc { color: #E8FF1F; }
-.ob .ob-legend { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: rgba(255,255,255,.9); }
+.ob .ob-legend { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: #fff; }
 .ob .ob-legend i { width: 8px; height: 8px; border-radius: 50%; background: #fff; }
 .ob .ob-fine { font-size: 11px; margin-top: auto; }
 
@@ -175,7 +177,7 @@
 .ob .ob-goal .ob-row > span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ob .ob-kpi-foot.ob-row { gap: 8px; margin-top: 2px; }
 .ob .ob-kpi-foot { font-size: 11.5px; color: var(--ob-3); }
-.ob .ob-card:not(.ob-glass) .ob-kpi-foot { color: rgba(255,255,255,.82); }
+.ob .ob-card:not(.ob-glass) .ob-kpi-foot { color: #fff; }
 .ob .ob-kpi-foot a { color: inherit; text-decoration: underline; }
 .ob .ob-kpi-side { font-size: 20px; font-weight: 500; }
 .ob .ob-strip-wrap { margin-top: auto; }
