@@ -25,6 +25,8 @@ export default defineConfig({
     channel: "msedge",
     headless: true,
     colorScheme: "dark",
+    // Settled frames for axe and screenshots (fewer timing-dependent contrast and visibility results).
+    reducedMotion: "reduce",
     trace: "off",
     screenshot: "off",
     video: "off",

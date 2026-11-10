@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { compareWithLedger, type Known } from "./ledger";
+import { compareWithLedger, ledgerProblems, type Known } from "./ledger";
 import { OUT } from "./playwright.config";
 
 // T-064: every destination at desktop and phone widths. A scan fails when the route or the main level-1 heading is
@@ -22,6 +22,10 @@ const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 const LEDGER = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "known-a11y.json"), "utf-8")) as
   { version: number; axe: string; entries: Known[] };
+
+test("the known-findings ledger names only scanned views and widths, once each", () => {
+  expect(ledgerProblems(LEDGER.entries, VIEWS.map(([r]) => r), WIDTHS.map((w) => w.width))).toEqual([]);
+});
 
 for (const w of WIDTHS) {
   test.describe(`${w.width} ${w.viewport.width}x${w.viewport.height}`, () => {
@@ -42,8 +46,11 @@ for (const w of WIDTHS) {
           await expect(link).toHaveCount(1);
           await link.click({ timeout: 10_000 });
           await expect.poll(() => new URL(page.url()).searchParams.get("view")).toBe(route);
+        } else {
+          expect(new URL(page.url()).searchParams.get("view") ?? "home").toBe("home");
         }
         await page.locator("main").getByRole("heading", { name: heading, exact: true, level: 1 }).waitFor({ timeout: 15_000 });
+        await expect(page.locator("main").getByRole("heading", { level: 1 }), "exactly one level-1 heading").toHaveCount(1);
         await page.waitForLoadState("networkidle", { timeout: 15_000 });
 
         const axe = await new AxeBuilder({ page }).withTags(TAGS).analyze();

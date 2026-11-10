@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { compareWithLedger, type Known } from "./ledger";
+import { compareWithLedger, ledgerProblems, type Known } from "./ledger";
 
 // T-064: the ledger comparison's failure paths, proved without a browser.
 const E: Known[] = [
@@ -23,6 +23,20 @@ test.describe("ledger comparison", () => {
   test("fewer nodes fail until the ledger count is lowered", () => {
     expect(scan([["select-name", 1], ["nested-interactive", 1]]))
       .toEqual(["nested-interactive: 1 nodes, ledger says 2 (partly repaired: lower the ledger count)"]);
+  });
+  test("entries the check would never compare are refused", () => {
+    expect(ledgerProblems(E, ["stock", "home"], ["phone", "desktop"])).toEqual([]);
+    const bad: Known[] = [
+      { view: "stok", width: "phone", rule: "a", nodes: 1, finding: "" },
+      { view: "stock", width: "tablet", rule: "b", nodes: 1, finding: "" },
+      { view: "stock", width: "phone", rule: "c", nodes: 0, finding: "" },
+      { view: "stock", width: "phone", rule: "d", nodes: 1, finding: "" },
+      { view: "stock", width: "phone", rule: "d", nodes: 2, finding: "" },
+    ];
+    expect(ledgerProblems(bad, ["stock"], ["phone"])).toEqual([
+      "stok/phone/a: unknown view", "stock/tablet/b: unknown width",
+      "stock/phone/c: nodes must be a whole number of at least 1", "stock/phone/d: duplicate entry",
+    ]);
   });
   test("a known rule no longer found fails until it is removed from the ledger", () => {
     expect(scan([["nested-interactive", 2]])).toEqual(["select-name: repaired: remove it from the ledger (selector name)"]);

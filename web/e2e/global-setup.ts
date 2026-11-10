@@ -54,8 +54,9 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   server.on("exit", (code) => { exited = code ?? -1; });
 
   const stop = async () => {
-    if (exited === null) {
-      server.kill();
+    if (exited === null && server.pid) {
+      // The whole process tree: the interpreter launcher may have started the server as a child process.
+      spawnSync("taskkill", ["/PID", String(server.pid), "/T", "/F"], { windowsHide: true });
       await new Promise((r) => setTimeout(r, 1000));
     }
     fs.closeSync(log);
@@ -66,11 +67,11 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     let ready = false;
     for (let i = 0; i < 180 && !ready; i++) {
       if (exited !== null) throw new Error(`app exited with ${exited}; see ${path.join(OUT, "server.log")}`);
-      try { ready = (await fetch(url)).ok; } catch { /* not listening yet */ }
+      try { ready = (await fetch(url, { signal: AbortSignal.timeout(2000) })).ok; } catch { /* not listening yet */ }
       if (!ready) await new Promise((r) => setTimeout(r, 500));
     }
     if (!ready) throw new Error("app did not become ready");
-    const session = await (await fetch(`${url}api/v1/session`)).json() as { data?: { mode?: string } };
+    const session = await (await fetch(`${url}api/v1/session`, { signal: AbortSignal.timeout(10_000) })).json() as { data?: { mode?: string } };
     if (session.data?.mode !== "demo") throw new Error(`the app serves mode "${session.data?.mode}", expected demo`);
   } catch (e) {
     await stop();

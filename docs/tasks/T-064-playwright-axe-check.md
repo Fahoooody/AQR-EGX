@@ -51,10 +51,15 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-10 05:46-05:49 | PASS: typecheck; test (39 files, 663 passed); build; e2e (23 passed: 18 scans + 5 ledger cases, 58.2 s) | 220f496, clean | npm --prefix web run typecheck / test / build / e2e | d75c8d, afc9ac, e261e6, 8422d9 (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-064\runs\20261110T054746874Z_8422d9_220f4966\e2e\summary.json`) |
+| 2026-11-10 05:44 | PASS: e2e, 18 passed with the seeded ledger | 405b9db + uncommitted web/e2e, package pins | npm --prefix web run e2e | 269784 |
+| 2026-11-10 05:42 | FAIL as intended: empty ledger, 12 of 18 scans failed on their findings (the real "new finding fails" path); the ledger was seeded from this run | 405b9db + uncommitted | npm --prefix web run e2e | dd4497 |
+| 2026-11-10 05:41 | FAIL: setup read the session mode outside the API envelope (`data.mode`); fixed | 405b9db + uncommitted | npm --prefix web run e2e | 6a057d |
 
 ## Observations
 | When | What was observed | By | Artifact |
 | --- | --- | --- | --- |
+| 2026-11-10 | Ledger vs the 2026-11-08 baseline (axe 4.10.3): the same 20 view/width/rule entries and node counts, except the phone Advanced workspace color-contrast node (dockview tab `#dv-tab-3`), which axe 4.13.0 reports as incomplete (29 incomplete contrast nodes on that view) rather than a violation. Undecided, not repaired: the manual contrast item stays open. Not covered: screen reader, touch, light theme, RTL, other app states; the e2e TypeScript is transpiled by Playwright but not typechecked by tsc (no @types/node in the project) | Claude Code / Opus 5.5 | `outputs\tasks\T-064\runs\20261110T054202846Z_dd4497_405b9db0\e2e\scans` |
 
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
