@@ -77,4 +77,4 @@ This file. Every other change needs a new stamp.
 - 2026-11-10 Claude Code / Opus 5.5: task created at base 405b9db; worktree task/T-064; dev dependencies pinned.
 
 ## Next action
-Owner: agree to remove the worktrees AQR-EGX-wtT-064 and AQR-EGX-wtT-064-check (branch task/T-064 stays); push awaits the owner's approval.
+Owner: agree to remove the worktrees AQR-EGX-wt\T-064 and AQR-EGX-wt\T-064-check (branch task/T-064 stays); push awaits the owner's approval.
