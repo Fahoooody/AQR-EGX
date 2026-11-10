@@ -45,6 +45,8 @@ Out of scope: the remaining contrast finding; the terminal's other controls.
 ## Owner decisions
 - 2026-11-10 "Nested controls" (owner, Claude Code session, answering "Which slice comes next?").
 - ID verification 2026-11-10: no T-067 on any branch, worktree or outputs folder (writer's check).
+- 2026-11-10 "Yes, integrate T-067" (owner, Claude Code session): Claude Code / Opus 5.5 is the integrator; merge
+  task/T-067 (reviewed and stamped code commit c252a19) into claude/egx-quant-lab-build-xrej1s locally. No push.
 
 ## Bookkeeping-only paths
 This file. Every other change needs a new stamp.
@@ -72,4 +74,5 @@ This file. Every other change needs a new stamp.
 - 2026-11-10 Claude Code / Opus 5.5: task created at base e9f257d; worktree task/T-067.
 
 ## Next action
-Owner: name the integrator for T-067 (reviewed and stamped commit c252a19).
+Claude Code / Opus 5.5: merge task/T-067 into claude/egx-quant-lab-build-xrej1s, then run the acceptance checks on the
+merge commit in a detached check worktree.
