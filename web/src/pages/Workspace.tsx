@@ -2,7 +2,9 @@
 // Panels show exactly what the simple pages show (same API, same wording); only the arrangement differs. The layout is an
 // interface preference stored by the local service (never a financial record).
 import { useQuery } from "@tanstack/react-query";
-import { DockviewReact, themeDark, themeLight, type DockviewApi, type DockviewReadyEvent, type IDockviewPanelProps } from "dockview-react";
+import {
+  DockviewReact, themeDark, themeLight, type DockviewApi, type DockviewReadyEvent, type IDockviewHeaderActionsProps, type IDockviewPanelProps,
+} from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type FunctionComponent } from "react";
 import type { PageProps } from "../App";
@@ -11,6 +13,7 @@ import { day, money, num, qty, share, stamp, UNAVAILABLE } from "../lib";
 import { ContextLine, ErrorBox, Loading, Note, Pill, PriceStatus, Table, Tile } from "../ui";
 import { BPage } from "../shell/Bento";
 import { ScrollRegion } from "../scrollRegion";
+import { PanelTab } from "../dockTab";
 import { SecurityPanel, StockFinder } from "./Stock";
 import { StrategyEvidence } from "./strategyEvidence";
 
@@ -110,6 +113,20 @@ const TITLES: Record<string, string> = {
   report: "Report status", finder: "Find a security", security: "Security", holdings: "Holdings", research: "Research",
 };
 
+/** Closes the group's active panel. It sits in the group header, outside the tab list, because a control inside a tab
+ *  cannot be reached (T-067). Reset layout brings a closed panel back. */
+export function CloseActive({ activePanel }: IDockviewHeaderActionsProps) {
+  if (!activePanel) return null;
+  const title = TITLES[activePanel.id] ?? activePanel.title ?? "panel";
+  return (
+    <div className="aq-dock-actions">
+      <button type="button" aria-label={`Close ${title}`} title="Close (Reset layout puts it back)" onClick={() => activePanel.api.close()}>
+        <span aria-hidden="true">×</span>
+      </button>
+    </div>
+  );
+}
+
 function defaultLayout(a: DockviewApi) {
   a.clear();
   a.addPanel({ id: "finder", component: "finder", title: TITLES.finder });
@@ -176,7 +193,8 @@ export function WorkspacePage(props: PageProps) {
         <p className="tiny" style={{ margin: 0 }}>Drag panel tabs to rearrange them. Selecting a security in any panel opens it in the Security panel. {status}</p>
         <Note tone="neutral">Designed for a large screen. On a phone, open the destination pages from the home screen instead.</Note>
         <div className="workspace-host aq-dock">
-          <DockviewReact components={COMPONENTS} onReady={onReady} theme={props.theme === "dark" ? themeDark : themeLight} />
+          <DockviewReact components={COMPONENTS} onReady={onReady} theme={props.theme === "dark" ? themeDark : themeLight}
+            defaultTabComponent={PanelTab} rightHeaderActionsComponent={CloseActive} />
         </div>
       </BPage>
     </Ctx.Provider>

@@ -6,14 +6,9 @@
     "Each entry is exact: a new rule, more nodes, fewer nodes or a missing rule fails the check. A repair removes or lowers its entries in the same commit."
   ],
   "entries": [
-    { "view": "stock", "width": "desktop", "rule": "nested-interactive", "nodes": 1, "finding": "nested interactive controls" },
-    { "view": "workspace", "width": "desktop", "rule": "nested-interactive", "nodes": 5, "finding": "nested interactive controls" },
-    { "view": "terminal", "width": "desktop", "rule": "nested-interactive", "nodes": 5, "finding": "nested interactive controls" },
 
 
 
-    { "view": "stock", "width": "phone", "rule": "nested-interactive", "nodes": 1, "finding": "nested interactive controls" },
-    { "view": "workspace", "width": "phone", "rule": "nested-interactive", "nodes": 5, "finding": "nested interactive controls" },
 
     { "view": "terminal", "width": "phone", "rule": "color-contrast", "nodes": 1, "finding": "mobile contrast ('.clickable:nth-child(1) > .dim')" }
   ]
