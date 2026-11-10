@@ -1,6 +1,6 @@
 # T-066 — Make scrollable data regions keyboard-operable
 
-Status: ACTIVE
+Status: REVIEW
 Writer: Claude Code / Opus 5.5, since 2026-11-10 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-066   Branch: task/T-066   Base: f8dd415
 Resources: test-home (the e2e check seeds its own DEMO home in the run folder; never port 8799)
@@ -28,14 +28,14 @@ Read only: everything else.
 Out of scope: nested interactive controls and contrast (separate findings); the terminal's own panels.
 
 ## Acceptance
-- [ ] Reproduced first: with the nine entries removed and the code unchanged, the e2e check fails on
+- [x] Reproduced first: with the nine entries removed and the code unchanged, the e2e check fails on
   `scrollable-region-focusable` for exactly the five phone views.
-- [ ] A container that scrolls (either axis) has tabIndex 0, role region and a name (its label, or its section's
+- [x] A container that scrolls (either axis) has tabIndex 0, role region and a name (its label, or its section's
   heading); one that does not scroll has none of these. Unit tests cover both and the re-check on resize.
-- [ ] After the change the e2e check passes with no `scrollable-region-focusable` violation and no new finding.
-- [ ] Keyboard observation at 390 px: Tab reaches a scrolling table, the focus ring is visible, arrow keys scroll it,
+- [x] After the change the e2e check passes with no `scrollable-region-focusable` violation and no new finding.
+- [x] Keyboard observation at 390 px: Tab reaches a scrolling table, the focus ring is visible, arrow keys scroll it,
   Tab leaves it.
-- [ ] Typecheck, build and vitest pass.
+- [x] Typecheck, build and vitest pass.
 
 ## Owner decisions
 - 2026-11-10 "Scrollable regions" (owner, Claude Code session, answering "Which slice comes next?").
@@ -47,6 +47,7 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-10 06:51-06:54 | PASS FINAL: typecheck; test (40 files, 671 passed); build; e2e (25 passed; remaining violations equal the six remaining ledger entries) | 22b48dc, clean | npm --prefix web run typecheck / test / build / e2e | f5a73a, d0d91b, 523be6, 0b7c0d (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-066\runs\20261110T065233118Z_0b7c0d_22b48dc6`) |
 | 2026-11-10 06:44-06:47 | PASS: typecheck; test (40 files, 670 passed: 663 + 7 ScrollRegion); build; e2e (25 passed, no scrollable-region-focusable, no new finding) | 3a63cd6, clean | npm --prefix web run typecheck / test / build / e2e | f0e61f, 5ed470, eb1b0e, fab160 (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-066\runs\20261110T064524897Z_fab160_3a63cd62`) |
 | 2026-11-10 06:43 | PASS: typecheck; test (670 passed) | f8dd415 + the uncommitted change | npm --prefix web run typecheck / test | ff1c8a, fd15a6 |
 | 2026-11-10 06:38 | FAIL as intended (reproduction): ledger entries removed, code unchanged; exactly the 5 phone views failed, only "new finding: scrollable-region-focusable" (portfolio 1, research 2, stock 1, system 2, workspace 3) | f8dd415 + the ledger edit (uncommitted) | npm --prefix web run e2e | 164f66 |
@@ -60,9 +61,12 @@ This file. Every other change needs a new stamp.
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
+| 22b48dc | Claude Code subagent (egx-code-reviewer) / Sonnet 5.5, read-only | ACCEPT, no remaining findings (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-066\REVIEW_3a63cd6.md`, "Confirmation on 22b48dc"); phone and desktop violations in 0b7c0d equal the six remaining ledger entries | Reviewed commit equals the last code-changing commit. |
+| 3a63cd6 | same reviewer | ACCEPT_WITH_MINOR: (1) MEDIUM three max-height list containers missed (Stock.tsx:62, Staging.tsx:147, MarketData.tsx:976); (2) DataTable empty-then-loaded never observed; (3) only the first child observed; (4) heading looked up only on label change | All four fixed in 22b48dc (Staging.tsx added to scope); new test for (2) and (3). |
 
 ## Log (newest first)
+- 2026-11-10 Claude Code / Opus 5.5: 3a63cd6 ScrollRegion with reproduction first; 22b48dc review fixes. Final stamps PASS on 22b48dc; keyboard observed at 390 px; status REVIEW.
 - 2026-11-10 Claude Code / Opus 5.5: task created at base f8dd415; worktree task/T-066.
 
 ## Next action
-Writer: remove the ledger entries, reproduce the failure, then add ScrollRegion and switch the callers.
+Owner: name the integrator for T-066 (reviewed and stamped commit 22b48dc).
