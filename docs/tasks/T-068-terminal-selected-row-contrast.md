@@ -1,6 +1,6 @@
 # T-068 — Terminal selected-row contrast
 
-Status: IN PROGRESS
+Status: REVIEW
 Writer: Claude Code / Opus 5.5, since 2026-11-10 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-068   Branch: task/T-068   Base: 44ad38f
 Resources: test-home (the e2e check seeds its own DEMO home in the run folder; never port 8799)
@@ -10,7 +10,7 @@ Frontend checks: needed. npm ci in this worktree's web\ (D6); typecheck, build, 
 The last T-064 ledger entry: axe `color-contrast` on the Terminal at phone width, 1 node
 (`.clickable:nth-child(1) > .dim`). Suspected cause, from the stylesheet: a `.dim` cell (`--t-text-3`) in a selected
 terminal table row, whose background is the lime selection tint (`--t-accent-soft`). Computed: dark 3.91:1 on the
-panel (3.48:1 on an even row's base), light 4.14:1; WCAG AA needs 4.5:1. Fix: in a selected row, dim cells use
+panel (a selected row replaces the even-row tint, so this is the only selected case), light 4.14:1; WCAG AA needs 4.5:1. Fix: in a selected row, dim cells use
 `--t-text-2` (dark 5.66:1, light 4.88:1), keeping them quieter than the row's main text. Remove the ledger entry, so the
 ledger has no entries.
 Also found while checking hover: dim cells on a hovered row in the light theme are 4.21:1 (dark 4.85:1); the same rule
@@ -52,9 +52,11 @@ This file. Every other change needs a new stamp.
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
+| 0f52eee | Claude Code subagent (egx-code-reviewer) / Sonnet 5.5, read-only | ACCEPT_WITH_MINOR, no defect (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-068\REVIEW_0f52eee.md`). Confirmed: the new rule wins the cascade (no other rule colours `.dim` in table.dt); contrast with --t-text-2: dark 5.64 selected / 7.03 hover, light 4.89 / 4.97 (--t-text-3 was 3.89 / 4.85 and 4.15 / 4.21); hover wins over selection and both pass; empty ledger handled; all 18 scans have no violations. MINOR: task file status and the even-row figure; MINOR: the first ledger note is historical seed text | Task-file items corrected in this record. Ledger note left unchanged (the file is a test input; the note stays accurate as history, and the second note states the rule). Not checked by the reviewer: colours other than .dim on the tints. Reviewed commit equals the last code-changing commit. |
 
 ## Log (newest first)
+- 2026-11-10 Claude Code / Opus 5.5: 0f52eee selected/hovered dim cells use --t-text-2, ledger empty, reproduction first; stamps PASS; review ACCEPT_WITH_MINOR (recorded); status REVIEW. Not observed in a browser (computed contrast and axe only).
 - 2026-11-10 Claude Code / Opus 5.5: task created at base 44ad38f; worktree task/T-068.
 
 ## Next action
-Claude Code / Opus 5.5: remove the ledger entry and reproduce the e2e failure.
+Owner: name the integrator for T-068 (reviewed and stamped commit 0f52eee).
