@@ -1,6 +1,6 @@
 # T-069 — Measure contrast where axe cannot decide (gradient surfaces)
 
-Status: REVIEW
+Status: DONE
 Writer: Claude Code / Opus 5.5, since 2026-11-10 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-069   Branch: task/T-069   Base: 19b66e0
 Resources: test-home (the e2e check seeds its own DEMO home in the run folder; never port 8799)
@@ -62,6 +62,7 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-10 16:48-16:51 | PASS (detached acceptance on the integrated merge): typecheck; test (41 files, 674 passed); build; e2e (30 passed; 778 measured, 0 fail, 0 unmeasurable; ledger empty) | df815d7, detached check worktree T-069-check, -ExpectBranch DETACHED | npm --prefix web run typecheck / test / build / e2e | 6c091c, eabb8b, 8d8885, 63b49e (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-069\runs\20261110T164947951Z_63b49e_df815d74`) |
 | 2026-11-10 16:36-16:38 | PASS: e2e (30 passed; 778 measured, 0 fail, 0 unmeasurable); tsc --strict on the two new e2e files | 357470f (comment-only change after review), clean | npm --prefix web run e2e; npm --prefix web exec -- tsc ... | d95586 (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-069\runs\20261110T163614879Z_d95586_357470f0`), 58e5fd |
 | 2026-11-10 16:27-16:31 | PASS: typecheck; test (41 files, 674 passed); build; e2e (30 passed: 18 scans + 7 ledger + 5 helper checks; 778 of 778 axe-undecided nodes measured, 0 fail, 0 unmeasurable, lowest 4.53:1 against 4.5); tsc --strict on web/e2e/contrast.ts and contrast.e2e.ts (the repo typecheck covers src only) | 445be67, clean | npm --prefix web run typecheck / test / build / e2e; npm --prefix web exec -- tsc --noEmit --strict ... web/e2e/contrast.ts web/e2e/contrast.e2e.ts | 138d4e, e6ba26, fc3c32, 7c7d41 (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-069\runs\20261110T162818995Z_7c7d41_445be679`), 6f6eba |
 | 2026-11-10 16:30-16:31 | FAIL, not a code result: two tsc attempts with wrong paths or a missing @types/node | 445be67 | tsc variants | 78f6b7, 407733, 0ea247 |
@@ -79,9 +80,10 @@ This file. Every other change needs a new stamp.
 | 445be67, follow-up 357470f | Claude Code subagent (egx-code-reviewer) / Sonnet 5.5, read-only | ACCEPT_WITH_MINOR, no blocking defect (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-069\REVIEW_445be67.md`). F1 LOW: text larger than the viewport is measured only where visible, unflagged. F2 LOW: the "can only lower" claim was wrong (an overlay is sampled instead of what is under it; `color: transparent` also hides currentColor decorations). F3 INFO: ancestor opacity applied to the text alpha is a first-order approximation. F4 INFO: unit checks cover the helpers, not the in-page logic; no permanent negative control. F5 INFO: lowest node 4.53:1. F6 INFO: opaque white removes the muted hierarchy on gradient cards. Confirmed: parsing, ratio, compositing, the large-text rule, no node passes unmeasured, ordering, ledger gating, CSS scope in both themes (dock `--ob-2` 7.62:1 dark, 6.71:1 light), evidence 7c7d41 and 1c055c. Follow-up 357470f CONFIRMED comment-only | F2 fixed in 357470f (comment and Goal wording; reviewer confirmed). F1 recorded: no current node near it (minimum 44 sampled pixels); a follow-up only if long text appears. F3, F5, F6 recorded, no change. F4 recorded: the reproduction run 1c055c is the negative control. Last code-changing commit 357470f is the confirmed one. |
 
 ## Log (newest first)
+- 2026-11-10 Claude Code / Opus 5.5: owner authorised integration (dd2604e); merged as df815d7 (code identical to 357470f outside docs/tasks); detached acceptance PASS; status DONE. Not pushed.
 - 2026-11-10 Claude Code / Opus 5.5: review ACCEPT_WITH_MINOR; F2 fixed in 357470f (comment only, confirmed, stamps PASS); status REVIEW.
 - 2026-11-10 Claude Code / Opus 5.5: 109efe5 pixel measurement in the e2e check (reproduced 18 real failures); 445be67 CSS repairs; all stamps PASS; observed at phone width.
 - 2026-11-10 Claude Code / Opus 5.5: task created at base 19b66e0; worktree task/T-069.
 
 ## Next action
-Claude Code / Opus 5.5: merge task/T-069, then run the acceptance checks on the merge commit in a detached check worktree.
+Owner: decide whether to remove the T-069 and T-069-check worktrees (branch task/T-069 stays). No push without approval.
