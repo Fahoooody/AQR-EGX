@@ -19,6 +19,7 @@ import type {
 import { SimplePageNav } from "../simple/SimplePageNav";
 import { BCard, BHead, BPage } from "../shell/Bento";
 import { TickStrip } from "./overview/charts";
+import { ScrollRegion } from "../scrollRegion";
 import {
   ArabicName, type Column, Empty, ErrorBox, Loading, Note, Pill, Section, SourceAddress, Table, Tile,
 } from "../ui";
@@ -568,7 +569,7 @@ function FinancialsBlock({ items }: { items: TMarketFinancialSummary[] }) {
           {f.state_reason && f.units_basis !== "INFERRED_FROM_CROSS_CATEGORY_RATIO"
             ? <p className="tiny" style={{ margin: 0 }}>{f.state_reason}</p> : null}
           {f.records.length ? (
-            <div className="table-wrap">
+            <ScrollRegion className="table-wrap" label="Figures as printed by the source">
               <table>
                 <caption className="tiny" style={{ textAlign: "left", padding: "6px 12px" }}>
                   Figures as printed by the source, in the units stated above. A value the source did not state is shown as
@@ -587,7 +588,7 @@ function FinancialsBlock({ items }: { items: TMarketFinancialSummary[] }) {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ScrollRegion>
           ) : <p className="tiny" style={{ margin: 0 }}>No line items were read from this statement.</p>}
           {f.document_urls.length ? (
             <div className="stack" style={{ gap: 2 }}>

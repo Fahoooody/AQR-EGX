@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { ApiError } from "./api";
 import type { TMeta, TPlain } from "./schemas";
 import { day, stamp } from "./lib";
+import { ScrollRegion } from "./scrollRegion";
 
 type Tone = "good" | "warn" | "bad" | "neutral" | "info";
 
@@ -132,7 +133,7 @@ export function Table<R>({ columns, rows, rowKey, onRow, selected, caption, empt
 }) {
   if (!rows.length) return <p className="muted small">{empty}</p>;
   return (
-    <div className="table-wrap">
+    <ScrollRegion className="table-wrap" label={caption}>
       <table>
         {caption ? <caption className="tiny" style={{ textAlign: "left", padding: "6px 12px" }}>{caption}</caption> : null}
         <thead>
@@ -159,7 +160,7 @@ export function Table<R>({ columns, rows, rowKey, onRow, selected, caption, empt
           })}
         </tbody>
       </table>
-    </div>
+    </ScrollRegion>
   );
 }
 

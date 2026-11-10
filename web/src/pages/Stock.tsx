@@ -8,6 +8,7 @@ import { day, matches, money, num, pct, qty, UNAVAILABLE } from "../lib";
 import type { TCardBrief, TSecurityDetail } from "../schemas";
 import { BCard, BHead, BPage } from "../shell/Bento";
 import { SimplePageNav } from "../simple/SimplePageNav";
+import { ScrollRegion } from "../scrollRegion";
 import {
   ActionBadge, ArabicName, type Column, ContextLine, Empty, ErrorBox, SourceAddress, Loading, Note, PlainList, PriceStatus, Table,
 } from "../ui";
@@ -158,7 +159,7 @@ export function SecurityPanel({ d, rid, theme, evidence }: { d: TSecurityDetail;
                 <Note tone="warn">This security has no recommendation because required information is missing. The forecast below is stored but unverified: treat it as background only.</Note>
               ) : null}
               <RangeBars forecasts={d.forecasts} />
-              <div className="table-wrap">
+              <ScrollRegion className="table-wrap" label="Forecast by horizon">
                 <table>
                   <thead>
                     <tr><th scope="col">Horizon</th><th scope="col">What is stored</th><th scope="col" className="num">Middle</th>
@@ -176,7 +177,7 @@ export function SecurityPanel({ d, rid, theme, evidence }: { d: TSecurityDetail;
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </ScrollRegion>
               <p className="tiny">{d.forecast_note}{primary && primary.anchor !== null ? ` Compared with the last price used (${money(primary.anchor)}).` : ""}{" "}
                 Prices can and do end outside these ranges, and the past may not repeat.</p>
               {c.net_opportunity !== null ? <p className="small">Middle forecast after modeled fees ({d.primary_horizon} sessions): <strong>{pct(c.net_opportunity)}</strong>. {d.cost_model_label}</p> : null}

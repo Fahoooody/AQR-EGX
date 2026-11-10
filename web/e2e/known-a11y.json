@@ -11,11 +11,6 @@
     { "view": "terminal", "width": "desktop", "rule": "nested-interactive", "nodes": 5, "finding": "nested interactive controls" },
 
 
-    { "view": "stock", "width": "phone", "rule": "scrollable-region-focusable", "nodes": 1, "finding": "scrollable data region not keyboard-operable" },
-    { "view": "portfolio", "width": "phone", "rule": "scrollable-region-focusable", "nodes": 1, "finding": "scrollable data region not keyboard-operable" },
-    { "view": "research", "width": "phone", "rule": "scrollable-region-focusable", "nodes": 2, "finding": "scrollable data region not keyboard-operable" },
-    { "view": "system", "width": "phone", "rule": "scrollable-region-focusable", "nodes": 2, "finding": "scrollable data region not keyboard-operable" },
-    { "view": "workspace", "width": "phone", "rule": "scrollable-region-focusable", "nodes": 3, "finding": "scrollable data region not keyboard-operable" },
 
     { "view": "stock", "width": "phone", "rule": "nested-interactive", "nodes": 1, "finding": "nested interactive controls" },
     { "view": "workspace", "width": "phone", "rule": "nested-interactive", "nodes": 5, "finding": "nested interactive controls" },

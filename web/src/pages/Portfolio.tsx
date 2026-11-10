@@ -10,6 +10,7 @@ import { SimplePageNav } from "../simple/SimplePageNav";
 import { BCard, BHead, BPage } from "../shell/Bento";
 import { floorPct, pctLabel } from "./Overview";
 import { StreamChart, TickGauge } from "./overview/charts";
+import { ScrollRegion } from "../scrollRegion";
 import { changeFigure, changeSentence, DEFAULT_RANGE, valueChange, valueSeries, type ValueRange } from "./overview/valueHistory";
 
 type FormKind = "trade" | "cash" | "correction";
@@ -223,12 +224,12 @@ export function PortfolioPage({ rid, report, mode, go }: PortfolioPageProps) {
         {eqPoints.length ? (
           <details>
             <summary>Total value in each stored report ({eqPoints.length})</summary>
-            <div className="inner table-wrap" style={{ maxHeight: 280, overflowY: "auto" }}>
+            <ScrollRegion className="inner table-wrap" style={{ maxHeight: 280, overflowY: "auto" }} label="Total value in each stored report">
               <table>
                 <thead><tr><th scope="col">Date</th><th scope="col" className="num">Total value (EGP)</th></tr></thead>
                 <tbody>{[...eqPoints].reverse().map((p) => <tr key={p.date}><td>{day(p.date)}</td><td className="num">{money(p.value)}</td></tr>)}</tbody>
               </table>
-            </div>
+            </ScrollRegion>
           </details>
         ) : null}
         {ledger.isLoading ? <Loading what="Loading your records" /> : ledger.error ? <ErrorBox error={ledger.error} /> : (

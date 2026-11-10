@@ -1,0 +1,62 @@
+# T-066 — Make scrollable data regions keyboard-operable
+
+Status: ACTIVE
+Writer: Claude Code / Opus 5.5, since 2026-11-10 Cairo
+Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-066   Branch: task/T-066   Base: f8dd415
+Resources: test-home (the e2e check seeds its own DEMO home in the run folder; never port 8799)
+Frontend checks: needed. npm ci in this worktree's web\ (D6); typecheck, build, vitest and e2e through verify.ps1.
+
+## Goal
+At 390 px, nine scrolling containers on five views cannot be reached by keyboard (axe `scrollable-region-focusable`;
+T-064 ledger: Portfolio 1, Research 2, Stock 1, Data & system 2, Advanced workspace 3). A keyboard user cannot scroll
+them to see the hidden columns or rows. Following the pattern already in `web/src/lit/primitives.tsx` (DataTable), a
+container that actually scrolls takes keyboard focus and is a named region; one that does not scroll adds no tab
+stop. Apply it once, in a shared component, to every table container and the Advanced workspace panel bodies, and
+remove the nine ledger entries.
+
+## Scope
+Editable:
+- docs/tasks/T-066-keyboard-scrollable-regions.md (this file)
+- web/src/scrollRegion.tsx (new: `useScrolls`, `ScrollRegion`) and web/src/scrollRegion.test.tsx (new)
+- web/src/ui.tsx (Table), web/src/pages/Stock.tsx, web/src/pages/Portfolio.tsx, web/src/charts.tsx,
+  web/src/pages/MarketData.tsx, web/src/pages/Overview.tsx, web/src/simple/SimpleChart.tsx (their `table-wrap`
+  containers), web/src/pages/Workspace.tsx (panel bodies), web/src/lit/primitives.tsx (DataTable reuses the hook)
+- web/src/styles.css (a visible focus ring on a focused scroll region, if none applies)
+- web/e2e/known-a11y.json (remove the nine phone `scrollable-region-focusable` entries)
+Read only: everything else.
+Out of scope: nested interactive controls and contrast (separate findings); the terminal's own panels.
+
+## Acceptance
+- [ ] Reproduced first: with the nine entries removed and the code unchanged, the e2e check fails on
+  `scrollable-region-focusable` for exactly the five phone views.
+- [ ] A container that scrolls (either axis) has tabIndex 0, role region and a name (its label, or its section's
+  heading); one that does not scroll has none of these. Unit tests cover both and the re-check on resize.
+- [ ] After the change the e2e check passes with no `scrollable-region-focusable` violation and no new finding.
+- [ ] Keyboard observation at 390 px: Tab reaches a scrolling table, the focus ring is visible, arrow keys scroll it,
+  Tab leaves it.
+- [ ] Typecheck, build and vitest pass.
+
+## Owner decisions
+- 2026-11-10 "Scrollable regions" (owner, Claude Code session, answering "Which slice comes next?").
+- ID verification 2026-11-10: no T-066 on any branch, worktree or outputs folder (writer's check).
+
+## Bookkeeping-only paths
+This file. Every other change needs a new stamp.
+
+## Checks (stamps only, newest first)
+| When (UTC) | Verdict | Tested identity | Command line | Stamp |
+| --- | --- | --- | --- | --- |
+
+## Observations
+| When | What was observed | By | Artifact |
+| --- | --- | --- | --- |
+
+## Review
+| Reviewed commit | Reviewer (client / model) | Findings | Disposition |
+| --- | --- | --- | --- |
+
+## Log (newest first)
+- 2026-11-10 Claude Code / Opus 5.5: task created at base f8dd415; worktree task/T-066.
+
+## Next action
+Writer: remove the ledger entries, reproduce the failure, then add ScrollRegion and switch the callers.

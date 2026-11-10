@@ -7,6 +7,7 @@ import type { THorizon } from "./schemas";
 import type { Calibration } from "./schemas";
 import type { z } from "zod";
 import { day, money, num, pct, toNumber, UNAVAILABLE } from "./lib";
+import { ScrollRegion } from "./scrollRegion";
 
 type TCalibration = z.infer<typeof Calibration>;
 
@@ -57,7 +58,7 @@ export function DatedLine({ points, label, theme, valueLabel = "Close (EGP)", he
         aria-label={`${label}: ${points.length} dated values from ${day(first.date)} (${first.value.toFixed(2)}) to ${day(last.date)} (${last.value.toFixed(2)}).`} />
       {table ? <details style={{ marginTop: 8 }}>
         <summary>Show these values as a table</summary>
-        <div className="inner table-wrap" style={{ maxHeight: 280, overflowY: "auto" }}>
+        <ScrollRegion className="inner table-wrap" style={{ maxHeight: 280, overflowY: "auto" }} label={`${label}: values`}>
           <table>
             <thead><tr><th scope="col">Date</th><th scope="col" className="num">{valueLabel}</th></tr></thead>
             <tbody>
@@ -66,7 +67,7 @@ export function DatedLine({ points, label, theme, valueLabel = "Close (EGP)", he
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollRegion>
       </details> : null}
     </figure>
   );
