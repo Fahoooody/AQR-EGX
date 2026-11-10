@@ -468,6 +468,82 @@ class ReadService:
                        "are saved in this home: each change adds a new version and keeps the earlier ones. Every edit "
                        "changes a profile's identity, and saved results keep the identity they ran with.")))
 
+    # ------------------------------------------------------------------ broker fee estimate (T-063)
+    def fee_estimate(self, *, broker: str | None, plan: str | None, trade_date: str | None, side: str | None,
+                     fills: str | None, source: str | None) -> A.Envelope[A.FeeEstimateOut]:
+        """Itemized fees of one order for a broker, plan and trade date, read only. ``source=home`` (default) prices with
+        this home's stored rule versions usable in its mode (exactly the set runs use); ``source=catalogue`` shows the
+        research rows of ``config/market_rules_public.csv``, which are never imported here and stay UNVERIFIED unless
+        they carry primary evidence. ``fills`` is ``qty@price`` separated by commas, all in the trade-date session."""
+        from egxlab.config import ROOT
+        from egxlab.execution import fee_estimate as FE
+
+        src = (source or "home").strip().lower()
+        if src not in ("home", "catalogue"):
+            raise ValueError("source must be home or catalogue")
+        sd = (side or "BUY").strip().upper()
+        if sd not in ("BUY", "SELL"):
+            raise ValueError("side must be BUY or SELL")
+        if not (trade_date or "").strip():
+            raise ValueError("trade_date is required (YYYY-MM-DD)")
+        try:
+            day = date.fromisoformat((trade_date or "").strip())
+        except ValueError:
+            raise ValueError("trade_date must be YYYY-MM-DD") from None
+        execs: list[tuple[Decimal, Decimal, date]] = []
+        for part in [p for p in (fills or "").split(",") if p.strip()]:
+            q, sep, px = part.partition("@")
+            try:
+                qd, pd_ = Decimal(q.strip()), Decimal(px.strip())
+            except InvalidOperation:
+                raise ValueError(f"fill {part.strip()!r} must be quantity@price") from None
+            if not sep or not qd.is_finite() or not pd_.is_finite() or qd <= 0 or pd_ <= 0:
+                raise ValueError(f"fill {part.strip()!r} must be a positive quantity@price")
+            execs.append((qd, pd_, day))
+        if not execs or len(execs) > 50:
+            raise ValueError("give between 1 and 50 fills as quantity@price, separated by commas")
+        allow = {C.Origin.FIXTURE, C.Origin.DEMO} if self.settings.mode == "demo" else {C.Origin.REAL}
+        if src == "catalogue":
+            rules = FE.catalogue_rules(ROOT / "config" / "market_rules_public.csv")
+            allow_est = {C.Origin.REAL}
+            note = ("Research catalogue (config/market_rules_public.csv): candidate rows, not imported into this home and "
+                    "never used by a run. A row counts as VERIFIED only with archived primary evidence (egxlab rules confirm).")
+        else:
+            rules = []
+            if self.settings.db_path.exists():
+                ro = Store.open_readonly(self.settings.db_path)
+                try:
+                    rules = [r for r in ro.query(C.MarketRuleVersion) if r.origin in allow]
+                except sqlite3.OperationalError as e:
+                    if "no such table" not in str(e):   # locked or damaged: a fault, never "no rules"
+                        raise
+                finally:
+                    ro.close()
+            allow_est = allow
+            note = (f"This home's rule versions usable in {self.settings.mode} mode: the set research runs and replays "
+                    "price with. " + ("Demo homes hold FIXTURE rules, which are labelled and never verified."
+                                      if self.settings.mode == "demo" else
+                                      "REAL rules count only with VERIFIED primary evidence."))
+        b = (broker or self.settings.broker or "").strip() or None
+        p = (plan or self.settings.broker_plan or "").strip() or None
+        est = FE.estimate(rules, side=sd, executions=execs, broker=b, plan=p, trade_date=day,  # type: ignore[arg-type]
+                          allow_origins=allow_est)
+        d = est.as_dict()
+        unsupported = ["Same-session stamp duty adjustment (a buy and a sell of the same security in one session are taxed "
+                       "at a lower per-side rate): a cross-order adjustment this per-order estimate does not represent.",
+                       "Subscription plans: monthly fees and per-month commission refunds (for example a number of "
+                       "commission-free trades a month) need a monthly trade count and are not represented.",
+                       "Custody and other charges billed per period rather than per order are not represented.",
+                       "VAT on brokerage commission: no evidenced term (not shown, and not assumed to be zero)."]
+        return A.Envelope[A.FeeEstimateOut](meta=self.meta("SYSTEM"), data=A.FeeEstimateOut(
+            source=src, source_note=note, mode=self.settings.mode, broker=b, plan=p,  # type: ignore[arg-type]
+            configured_broker=self.settings.broker, configured_plan=self.settings.broker_plan,
+            options=[A.BrokerPlan(broker=x, plan=y) for x, y in FE.broker_plans(rules)],
+            trade_date=day, side=sd, executions=d["executions"], notional=d["notional"],  # type: ignore[arg-type]
+            components=d["components"], usable_total=d["usable_total"], complete=d["complete"],
+            unresolved=d["unresolved"], what_if_low=d["what_if_low"], what_if_high=d["what_if_high"],
+            identity=d["identity"], unsupported=unsupported))
+
     # ------------------------------------------------------------------ export
     def export(self, report_id: str, fmt: str) -> tuple[bytes, str, str]:
         from egxlab.report.render import to_html, to_markdown

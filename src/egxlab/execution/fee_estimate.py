@@ -317,4 +317,50 @@ def estimate(rules: Sequence[C.MarketRuleVersion], *, side: Literal["BUY", "SELL
     return FeeEstimate(broker, plan, placed_on, side, ex, notional, tuple(out))
 
 
-__all__ = ["ComponentEstimate", "DEFAULT_OBLIGATIONS", "FeeEstimate", "Version", "estimate", "rule_identity"]
+# --------------------------------------------------------------------------------------------- catalogue and options
+def catalogue_rules(path: Any) -> list[C.MarketRuleVersion]:
+    """Rows of the public rule catalogue (``config/market_rules_public.csv``) as REAL research candidates, read only and
+    never stored. A row is VERIFIED only when it says so and carries primary evidence (``sha256:``); anything else is
+    UNVERIFIED. A malformed row is skipped (the catalogue is research material, not a run input)."""
+    import csv
+    import json
+    from pathlib import Path
+
+    out: list[C.MarketRuleVersion] = []
+    with Path(path).open(encoding="utf-8", newline="") as fh:
+        for r in csv.DictReader(fh):
+            try:
+                src = (r.get("primary_source") or "").strip() or None
+                verified = (r.get("verification") or "").strip().upper() == "VERIFIED" and bool(src) and \
+                    C.PRIMARY_EVIDENCE_RE.search(src or "") is not None
+                basis = (r.get("effective_from_basis") or "").strip()
+                notes = (r.get("notes") or "").strip()
+                out.append(C.MarketRuleVersion(
+                    rule_id=r["rule_id"], rule_type=C.RuleType(r["rule_type"].strip().upper()), scope=r["scope"],
+                    value=json.loads(r["value_json"]), effective_from=date.fromisoformat(r["effective_from"]),
+                    effective_to=date.fromisoformat(r["effective_to"]) if (r.get("effective_to") or "").strip() else None,
+                    origin=C.Origin.REAL, primary_source=src,
+                    verification=C.Verification.VERIFIED if verified else C.Verification.UNVERIFIED,
+                    notes=(f"[effective_from basis: {basis}] " if basis else "") + notes or None))
+            except (KeyError, ValueError, TypeError):
+                continue
+    return out
+
+
+def broker_plans(rules: Sequence[C.MarketRuleVersion]) -> list[tuple[str, str | None]]:
+    """(broker, plan) pairs some cost version is scoped to (plan None: a broker-wide version)."""
+    seen: set[tuple[str, str | None]] = set()
+    for r in rules:
+        if r.rule_type not in COST_RULES:
+            continue
+        try:
+            sc = parse_scope(r.scope)
+        except ScopeError:
+            continue
+        if sc.get("broker"):
+            seen.add((str(sc.get("broker")), sc.get("plan")))
+    return sorted(seen, key=lambda x: (x[0], x[1] or ""))
+
+
+__all__ = ["ComponentEstimate", "DEFAULT_OBLIGATIONS", "FeeEstimate", "Version", "broker_plans", "catalogue_rules",
+           "estimate", "rule_identity"]
