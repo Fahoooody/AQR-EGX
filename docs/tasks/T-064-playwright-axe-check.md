@@ -1,6 +1,6 @@
 # T-064 — Repeatable Playwright + axe frontend check
 
-Status: REVIEW
+Status: DONE
 Writer: Claude Code / Opus 5.5, since 2026-11-10 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-064   Branch: task/T-064   Base: 405b9db
 Resources: test-home (the check seeds a fresh DEMO home inside verify.ps1's run home; never port 8799)
@@ -53,6 +53,7 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-10 06:14-06:17 | PASS DETACHED ACCEPTANCE: typecheck; test (39 files, 663 passed); build; e2e (25 passed, 1.1 min) | d6e1bbf (integration merge, code identical to 5fdda62), detached worktree AQR-EGX-wt\T-064-check, -ExpectBranch DETACHED | npm --prefix web run typecheck / test / build / e2e | d10d00, ddead0, a988ed, e0fed7 (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-064\runs\20261110T061609407Z_e0fed7_d6e1bbf1`) |
 | 2026-11-10 05:52-05:54 | PASS FINAL: typecheck; test (39 files, 663 passed); build; e2e (25 passed: 18 scans, 6 ledger cases, ledger validation; 59.6 s); no app server left running | 5fdda62, clean | npm --prefix web run typecheck / test / build / e2e | 0c3809, 14c2e5, 93ec9d, 0b0a92 (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-064\runs\20261110T055310832Z_0b0a92_5fdda62a`) |
 | 2026-11-10 05:46-05:49 | PASS: typecheck; test (39 files, 663 passed); build; e2e (23 passed: 18 scans + 5 ledger cases, 58.2 s) | 220f496, clean | npm --prefix web run typecheck / test / build / e2e | d75c8d, afc9ac, e261e6, 8422d9 (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-064\runs\20261110T054746874Z_8422d9_220f4966\e2e\summary.json`) |
 | 2026-11-10 05:44 | PASS: e2e, 18 passed with the seeded ledger | 405b9db + uncommitted web/e2e, package pins | npm --prefix web run e2e | 269784 |
@@ -71,8 +72,9 @@ This file. Every other change needs a new stamp.
 | 220f496 | same reviewer | ACCEPT_WITH_MINOR, 7 minors: (1) kill stops only the launcher; (2) home view and a single h1 not asserted; (3) networkidle without reduced motion; (4) ledger entries not validated; (5) axe incomplete not gated; (6) hardcoded interpreter, fetch without timeout; (7) e2e not typechecked | (1)-(4) and the fetch timeouts fixed in 5fdda62. Recorded: (5) deliberate, undecided results stay a manual item; (6) the interpreter is verify.ps1's -Python default; (7) no @types/node in the project; networkidle kept; an orphan server remains possible only if verify.ps1 or Node is killed before teardown. |
 
 ## Log (newest first)
+- 2026-11-10 Claude Code / Opus 5.5: integrated locally, merge d6e1bbf (code identical to 5fdda62); detached acceptance PASS; DONE. Not pushed.
 - 2026-11-10 Claude Code / Opus 5.5: 220f496 check and ledger; 5fdda62 review minors. Final stamps PASS on 5fdda62; status REVIEW.
 - 2026-11-10 Claude Code / Opus 5.5: task created at base 405b9db; worktree task/T-064; dev dependencies pinned.
 
 ## Next action
-Owner: name the integrator for T-064 (reviewed and stamped commit 5fdda62).
+Owner: agree to remove the worktrees AQR-EGX-wtT-064 and AQR-EGX-wtT-064-check (branch task/T-064 stays); push awaits the owner's approval.
