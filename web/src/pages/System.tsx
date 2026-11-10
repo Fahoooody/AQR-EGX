@@ -5,6 +5,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { z } from "zod";
 import { api } from "../api";
 import { FeeProfilesSection } from "./EngineSettings";
+import { FeeEstimateSection } from "./FeeEstimate";
 import { StagingSection } from "./Staging";
 import { SimplePageNav } from "../simple/SimplePageNav";
 import { BCard, BHead, BPage } from "../shell/Bento";
@@ -711,6 +712,7 @@ export function SystemPage({ rid, theme, mode, go, url }: SystemPageProps) {
         ["sys-collector", "Collector"],
         ["sys-health", "Health"],
         ["sys-engine", "Fee profiles"],
+        ["sys-fee-estimate", "Fee estimate"],
         ["sys-ai", "AI assistance"],
         ["sys-candidates", "Candidate histories"],
       ]} />
@@ -722,6 +724,7 @@ export function SystemPage({ rid, theme, mode, go, url }: SystemPageProps) {
       <CollectorSection col={d.collector} />
       <HealthSection d={d} />
       <FeeProfilesSection />
+      <FeeEstimateSection />
       <AiSection raw={d.ai} />
 
       <Section title="Candidate histories (research-only)" id="sys-candidates">

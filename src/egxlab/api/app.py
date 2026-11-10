@@ -600,6 +600,10 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         R("/api/v1/ledger", read(lambda r: svc.ledger())),
         R("/api/v1/risk-profiles", read(lambda r: svc.risk_profiles(r.query_params.get("report")))),
         R("/api/v1/engine-settings/fee-profiles", read(lambda r: svc.fee_profiles())),
+        R("/api/v1/engine-settings/fee-estimate", read(lambda r: svc.fee_estimate(
+            broker=r.query_params.get("broker"), plan=r.query_params.get("plan"),
+            trade_date=r.query_params.get("trade_date"), side=r.query_params.get("side"),
+            fills=r.query_params.get("fills"), source=r.query_params.get("source")))),
         R("/api/v1/research", read(lambda r: STATUS.research(svc))),
         R("/api/v1/questions", read(question_list)),
         R("/api/v1/questions/{thread_id}", read(question_detail)),

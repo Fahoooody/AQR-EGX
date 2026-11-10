@@ -355,6 +355,69 @@ class FeeProfileIn(Model):
     excluded: list[str] = Field(default_factory=list, max_length=30)
 
 
+# ---------------------------------------------------------------------- broker fee estimate (read only, T-063)
+class FeeEstimateVersion(Model):
+    """One rule version behind a component; ``identity`` equals what a saved run pins (``rules_in_force``)."""
+    rule_id: str
+    identity: str
+    origin: str
+    verification: str
+    scope: str
+    value: dict[str, Any]
+    effective_from: date
+    effective_to: date | None
+    primary_source: str | None
+    notes: str | None
+    amount: str | None                        # None: this version cannot price this order (see reason)
+    per_execution: list[str]
+    reason: str
+
+
+class FeeEstimateComponent(Model):
+    component: str                            # "COMMISSION:brokerage", "EXCHANGE_FEE:MCDR", "TAX" ...
+    rule_type: str
+    required: bool
+    status: Literal["VERIFIED", "FIXTURE", "UNVERIFIED", "CONFLICT", "MISSING"]
+    amount: str | None                        # MISSING and CONFLICT never carry an amount (never zero)
+    versions: list[FeeEstimateVersion]
+    reason: str
+
+
+class FeeEstimateExecution(Model):
+    quantity: str
+    price: str
+    session: date
+    value: str
+
+
+class BrokerPlan(Model):
+    broker: str
+    plan: str | None
+
+
+class FeeEstimateOut(Model):
+    source: Literal["home", "catalogue"]
+    source_note: str
+    mode: str
+    broker: str | None
+    plan: str | None
+    configured_broker: str | None             # this home's Settings.broker / broker_plan
+    configured_plan: str | None
+    options: list[BrokerPlan]                 # broker/plan pairs some cost version in this source is scoped to
+    trade_date: date
+    side: Literal["BUY", "SELL"]
+    executions: list[FeeEstimateExecution]
+    notional: str
+    components: list[FeeEstimateComponent]
+    usable_total: str                         # VERIFIED (and, in demo, FIXTURE) components only
+    complete: bool                            # every component priced by a usable version
+    unresolved: list[str]
+    what_if_low: str | None                   # with UNVERIFIED candidates and both ends of each CONFLICT; None if MISSING
+    what_if_high: str | None
+    identity: str
+    unsupported: list[str]                    # adjustments the engine does not represent (shown, never priced)
+
+
 # ----------------------------------------------------------------------------------------------- actions
 class FillIn(Model):
     side: Literal["BUY", "SELL"]
