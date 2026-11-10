@@ -5,11 +5,5 @@
     "Seeded 2026-11-10 from a run at base 405b9db (stamp dd4497). Exact match with the 2026-11-08 baseline (axe 4.10.3, outputs/aqr_open_source_trials_20261108/ui_axe.json) except one: the phone Advanced workspace color-contrast violation (dockview tab '#dv-tab-3') is no longer a violation under axe 4.13.0; axe now reports 29 color-contrast nodes there as incomplete. That is undecided, not repaired: the manual contrast check over gradient surfaces stays open.",
     "Each entry is exact: a new rule, more nodes, fewer nodes or a missing rule fails the check. A repair removes or lowers its entries in the same commit."
   ],
-  "entries": [
-
-
-
-
-    { "view": "terminal", "width": "phone", "rule": "color-contrast", "nodes": 1, "finding": "mobile contrast ('.clickable:nth-child(1) > .dim')" }
-  ]
+  "entries": []
 }
