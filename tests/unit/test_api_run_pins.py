@@ -3,6 +3,8 @@ the record lacks is `not_pinned` (never zero or blank), an explicit unknown is `
 equals `cost_identity`. Isolated DEMO homes only; no network."""
 from __future__ import annotations
 
+import json
+import sqlite3
 from dataclasses import replace
 from datetime import datetime, timezone
 
@@ -10,7 +12,9 @@ import pytest
 
 from egxlab import contracts as C
 from egxlab.config import load_settings
+from egxlab.contracts import canonical_json
 from egxlab.db.store import Store
+from egxlab.execution import fees as F
 from egxlab.execution.definition import cost_identity
 from egxlab.ops import demo
 from egxlab.pipeline import DailyReport
@@ -141,3 +145,53 @@ def test_an_empty_home_returns_empty_lists(tmp_path):
     with Store.open(st2.db_path):
         pass
     assert c.get(URL).json()["data"]["reports"] == []                       # a store with no records: still empty
+
+
+def test_derived_identity_equals_cost_identity_for_every_shipped_profile(tmp_path):
+    st = load_settings(None, home=tmp_path, mode="demo")
+    shipped = F.load_profiles()
+    assert "scenario-pct-1.1" in shipped and len(shipped) > 1
+    with Store.open(st.db_path) as s:
+        for i, (pid, p) in enumerate(sorted(shipped.items())):
+            body = {"profile": {"id": "balanced", "version": 1, "label": "B"}, "inputs": {"rule_ids": ["r"], "approval_id": None},
+                    "cost_model": json.loads(canonical_json(p.describe()))}      # stored exactly as the pipeline stores it
+            s.put(DailyReport(report_id=f"rep_p{i}", run_id=f"run_p{i}", as_of_session=AT.date(), issued_at=AT.replace(minute=i),
+                              mode="demo", origin=C.Origin.DEMO, body=body, numeric_hash="n" * 64), id_field="report_id")
+    c, _ = client(tmp_path)
+    rows = c.get(URL).json()["data"]["reports"]
+    assert len(rows) == len(shipped)
+    for row in rows:
+        pid = row["fee_profile"]["value"]
+        assert row["fee_identity"]["state"] == "derived" and row["fee_identity"]["value"] == cost_identity(pid), pid
+
+
+def test_unavailable_is_unknown_seed_zero_is_pinned_and_unknown_rules_are_noted(tmp_path):
+    st = load_settings(None, home=tmp_path, mode="demo")
+    t = trial(1, config={"stage": "continuous_policy", "cost_profile": "owner-flat-egp2",
+                         "rules_in_force": {"TAX": "stamp@abcd", "LISTING": "UNKNOWN", "SETTLEMENT": "UNKNOWN"}})
+    t = t.model_copy(update={"data_hash": "unavailable", "seed": 0})
+    ok = trial(2, config={"stage": "continuous_policy", "rules_in_force": {"TAX": "stamp@abcd"}})
+    with Store.open(st.db_path) as s:
+        s.put(t, id_field="trial_id")
+        s.put(ok, id_field="trial_id")
+    c, _ = client(tmp_path)
+    rows = {r["trial_id"]: r for r in c.get(URL).json()["data"]["trials"]}
+    assert rows["tr_pins_1"]["data_hash"]["state"] == "unknown" and rows["tr_pins_1"]["data_hash"]["value"] == "unavailable"
+    assert rows["tr_pins_1"]["seed"] == {"value": "0", "state": "pinned", "note": None}
+    r = rows["tr_pins_1"]["rules_in_force"]
+    assert r["state"] == "pinned" and r["value"] == "LISTING=UNKNOWN; SETTLEMENT=UNKNOWN; TAX=stamp@abcd"
+    assert r["note"] == "2 rule(s) recorded as UNKNOWN when the run started"
+    assert rows["tr_pins_2"]["rules_in_force"]["note"] is None
+
+
+def test_a_locked_database_is_a_fault_not_an_empty_list(tmp_path, monkeypatch):
+    st = load_settings(None, home=tmp_path, mode="demo")
+    Store.open(st.db_path).close()
+
+    def locked(self, *a, **k):
+        raise sqlite3.OperationalError("database is locked")
+    monkeypatch.setattr(Store, "query", locked)
+    c = TestClient(create_app(st, port=PORT, token="tok"), base_url=ORIGIN, raise_server_exceptions=False)
+    r = c.get(URL)
+    assert r.status_code >= 500, r.text
+    assert "reports" not in (r.json().get("data") or {})

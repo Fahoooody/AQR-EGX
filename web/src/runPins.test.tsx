@@ -66,7 +66,7 @@ describe("run settings", () => {
     expect(screen.getByText("Derived from the recorded fee terms", { exact: false })).toBeTruthy();
     expect(screen.getByText("owner-flat-egp2@0123456789abcdef")).toBeTruthy();             // derived: the value too
     expect(screen.getAllByText(/Not pinned/).length).toBeGreaterThanOrEqual(5);
-    expect(screen.getByText("Unknown")).toBeTruthy();                                       // code_revision "unknown"
+    expect(screen.getByText("Unknown (recorded as unknown)")).toBeTruthy();                                       // code_revision "unknown"
     expect(screen.getByText(/ids only, versions not pinned/)).toBeTruthy();
     expect(screen.getByText(/COST_PROFILE=owner-flat-egp2@0123456789abcdef; TAX=stamp@abcd/)).toBeTruthy();
     expect(screen.getByText(/Quant and ML runs show their engine and code identity on their own detail pages\./)).toBeTruthy();
@@ -95,6 +95,21 @@ describe("run settings", () => {
     const cell = screen.getAllByTitle(HASH)[0]!;
     expect(cell.querySelector("[aria-hidden='true']")?.textContent).toBe(`${HASH.slice(0, 12)}…${HASH.slice(-4)}`);
     expect(cell.querySelector(".sr-only")?.textContent).toBe(HASH);
+  });
+
+  it("shows the stored word for an unknown, shortens only hash-like runs, and keeps lists and ids whole", async () => {
+    const t = { ...DATA.trials[0]!, trial_id: "tr_0123456789abcdef01234567", data_hash: { value: "unavailable", state: "unknown", note: null },
+      rules_in_force: pinned(`COST_PROFILE=owner-flat-egp2@${HASH}; TAX=stamp@abcd; LISTING=UNKNOWN`) };
+    getMock.mockImplementationOnce(() => Promise.resolve({ meta: META, data: { ...DATA, trials: [t] } } as unknown));
+    show();
+    await screen.findByRole("heading", { name: "Research trials" });
+    expect(screen.getByText("Unknown (recorded as unavailable)")).toBeTruthy();
+    const cell = screen.getByTitle(/^COST_PROFILE=owner-flat-egp2@/);
+    expect(cell.textContent).toContain("COST_PROFILE=owner-flat-egp2@");       // the profile id stays readable
+    expect(cell.textContent).toContain("; TAX=stamp@abcd; LISTING=UNKNOWN");   // the rest of the list is whole
+    expect(cell.querySelector("[aria-hidden='true']")?.textContent).toBe(`${HASH.slice(0, 12)}…${HASH.slice(-4)}`);
+    expect(cell.querySelector(".sr-only")?.textContent).toBe(HASH);
+    expect(screen.getByText("tr_0123456789abcdef01234567")).toBeTruthy();       // trial id: whole text, no shortened copy
   });
 
   it("shows the server's refusal instead of a table", async () => {

@@ -488,6 +488,11 @@ class ReadService:
         def lines(d: Any) -> str | None:
             return "; ".join(f"{k}={v}" for k, v in sorted(d.items())) if isinstance(d, dict) and d else None
 
+        def unknown_note(d: Any) -> str | None:
+            """A rules-in-force set holding UNKNOWN entries stays pinned (the record really holds it) but says so."""
+            n = sum(1 for v in d.values() if str(v).strip().upper() == "UNKNOWN") if isinstance(d, dict) else 0
+            return f"{n} rule(s) recorded as UNKNOWN when the run started" if n else None
+
         reports: list[A.ReportPinRow] = []
         trials: list[A.TrialPinRow] = []
         if self.settings.db_path.exists():
@@ -535,7 +540,8 @@ class ReadService:
                     cost_profile=pin(cfg.get("cost_profile")),
                     broker_plan=pin(cfg.get("broker_plan"), f"broker {broker}" if broker else None),
                     seed=pin(t.seed),
-                    rules_in_force=pin(rif) if rif else lacking("only continuous policy trials record the rules in force")))
+                    rules_in_force=pin(rif, unknown_note(cfg.get("rules_in_force"))) if rif
+                    else lacking("only continuous policy trials record the rules in force")))
         return A.Envelope[A.RunPinsOut](meta=self.meta("SYSTEM"), data=A.RunPinsOut(
             reports=reports, trials=trials,
             notes=["Every value is read from the stored record; nothing is recomputed from today's settings."]))

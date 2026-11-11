@@ -7,22 +7,28 @@ import { ErrorBox, Loading, Section, Table, type Column } from "../ui";
 
 const WORDS = { notPinned: "Not pinned", unknown: "Unknown", derived: "Derived from the recorded fee terms" };
 
-/** Long hashes are shortened to the eye only: the full value is in the title and in text for screen readers. */
-function short(v: string): string {
-  return v.length > 20 ? `${v.slice(0, 12)}…${v.slice(-4)}` : v;
+/** Only hash-like runs (32 or more hex characters) are shortened to the eye; the full value stays in text for screen
+ *  readers and in the title. Everything else (rule lists, identities, ids, notes) is shown in full and wraps. */
+function Shown({ v }: { v: string }) {
+  return (
+    <>
+      {v.split(/([0-9a-fA-F]{32,})/).map((part, i) => i % 2 === 0 ? part : (
+        <span key={i}><span aria-hidden="true">{`${part.slice(0, 12)}…${part.slice(-4)}`}</span><span className="sr-only">{part}</span></span>
+      ))}
+    </>
+  );
 }
+
+const WRAP = { overflowWrap: "anywhere" as const, position: "relative" as const };   // relative: keeps the sr-only copy inside the scroller
 
 export function PinCell({ f }: { f: TPinField }) {
   if (f.state === "not_pinned" || f.value === null) {
     return <span>{WORDS.notPinned}{f.note ? <span className="tiny muted"> · {f.note}</span> : null}</span>;
   }
-  if (f.state === "unknown") return <span title={f.value}>{WORDS.unknown}</span>;
-  const val = f.value.length > 20
-    ? <><span aria-hidden="true">{short(f.value)}</span><span className="sr-only">{f.value}</span></>
-    : f.value;
+  if (f.state === "unknown") return <span title={f.value}>{WORDS.unknown} (recorded as {f.value})</span>;
   return (
-    <span title={f.value} style={{ position: "relative" }}>{/* keeps the screen-reader copy inside the scrolling table */}
-      <code>{val}</code>
+    <span title={f.value} style={WRAP}>
+      <code><Shown v={f.value} /></code>
       {f.state === "derived" ? <span className="tiny muted"> · {WORDS.derived}</span>
         : f.note ? <span className="tiny muted"> · {f.note}</span> : null}
     </span>
@@ -32,7 +38,7 @@ export function PinCell({ f }: { f: TPinField }) {
 const when = (s: string) => s.replace("T", " ").slice(0, 16);
 
 const reportCols: Column<TReportPin>[] = [
-  { key: "report_id", label: "Report", render: (r) => <code title={r.report_id}>{r.report_id}</code> },
+  { key: "report_id", label: "Report", render: (r) => <code title={r.report_id} style={WRAP}>{r.report_id}</code> },
   { key: "as_of_session", label: "Session" },
   { key: "issued_at", label: "Issued", render: (r) => when(r.issued_at) },
   { key: "mode", label: "Mode" },
@@ -47,7 +53,7 @@ const reportCols: Column<TReportPin>[] = [
 ];
 
 const trialCols: Column<TTrialPin>[] = [
-  { key: "trial_id", label: "Trial", render: (t) => <code title={t.trial_id}>{short(t.trial_id)}</code> },
+  { key: "trial_id", label: "Trial", render: (t) => <code title={t.trial_id} style={WRAP}>{t.trial_id}</code> },
   { key: "family", label: "Family" },
   { key: "trial_number", label: "No.", num: true },
   { key: "started_at", label: "Started", render: (t) => when(t.started_at) },
