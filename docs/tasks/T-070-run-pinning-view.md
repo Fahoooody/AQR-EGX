@@ -67,6 +67,9 @@ stays `pinned` with the note "<n> rule(s) recorded as UNKNOWN when the run start
 - 2026-11-11 "Read-only view first" (owner, Claude Code session, answering "Which scope should T-070, the run-pinning
   view, have?"; the alternative was also adding pins to daily reports).
 - 2026-11-11 "stop after this task" (owner): no further task is started after T-070.
+- 2026-11-11 "Yes, integrate T-070" (owner, Claude Code session, answering "Integrate T-070 into the integration
+  branch?"): Claude Code / Opus 5.5 is the integrator; merge task/T-070 (reviewed code 7ac5952) into
+  claude/egx-quant-lab-build-xrej1s locally. No push.
 - ID verification 2026-11-11: no T-070 on any branch, worktree, task file or outputs folder (writer's check).
 
 ## Bookkeeping-only paths
@@ -98,6 +101,6 @@ This file. Every other change needs a new stamp.
 - 2026-11-11 Claude Code / Opus 5.5: task created at base dac5566; worktree task/T-070.
 
 ## Next action
-Owner: decide whether to integrate task/T-070 (reviewed code 7ac5952) into claude/egx-quant-lab-build-xrej1s, and name
-the integrator. No push without approval. Follow-up proposed, not started: add pins to daily reports (fee identity,
+Claude Code / Opus 5.5: merge task/T-070, then run the acceptance checks on the merge commit in a detached check
+worktree. No push without approval. Follow-up proposed, not started: add pins to daily reports (fee identity,
 rules in force, code revision, with a read check) as its own financial-boundary task.
