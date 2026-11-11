@@ -222,6 +222,24 @@ describe("the market-data screen", () => {
     expect(screen.queryByText("Served")).toBeNull();
   });
 
+  it("calls a recently published complete build recent, with the calendar caveat still visible", async () => {
+    H.status = status({
+      outcome: { state: "OK", exit_code: 0 },
+      data_status: dataStatus({
+        state: "RECENT", age_days: 0,
+        reasons: ["A snapshot was published 0 elapsed day(s) ago and its build verdict is OK."],
+      }),
+    });
+    H.list = list([]);
+    H.card = null;
+    mount({ view: "market" });
+    const block = await screen.findByTestId("market-data-status");
+    expect(within(block).getByText("Recently published")).toBeTruthy();
+    expect(within(block).getByText(/0 elapsed days/)).toBeTruthy();
+    expect(within(block).getByText(/Calendar status: UNVERIFIED/)).toBeTruthy();
+    expect(screen.getAllByText("Recent").length).toBeGreaterThanOrEqual(1); // short chip word, no overflow
+  });
+
   // FRESHNESS_UNKNOWN is a fourth quote state: the session label is never calendar-verified, so recency cannot be
   // established. The schema must carry it, and a genuinely unknown token must still be refused.
   it("accepts FRESHNESS_UNKNOWN as a quote state and refuses an invented one", () => {

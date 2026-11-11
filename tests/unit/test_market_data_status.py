@@ -196,6 +196,12 @@ def test_a_future_recorded_clock_is_unknown_not_fresh():
                              outcome=_outcome("OK"), reason=None, now=FROZEN)
     assert s["state"] == "UNKNOWN" and s["age_days"] is None
     assert any("later than the service clock" in r for r in s["reasons"])
+    # The UNKNOWN branch must not discard a legitimate partial result's reasons either.
+    partial = snapshot_data_status(available=True, built_at_utc=future, published_at_utc=future,
+                                   outcome=_outcome("PARTIAL"), reason=None, now=FROZEN)
+    assert partial["state"] == "UNKNOWN"
+    for reason in REASONS:
+        assert reason in partial["reasons"]
 
 
 def test_unreadable_clocks_are_unknown_and_still_keep_the_build_reasons():
@@ -218,6 +224,7 @@ def test_as_utc_reads_z_offset_and_naive_clocks_and_refuses_the_unreadable():
     assert _as_utc("not a time") is None and _as_utc(None) is None and _as_utc("") is None
 
 
+@pytest.mark.live_data
 @pytest.mark.skipif(not SAVED.is_file(), reason="the saved 10 November artifact is not on this machine")
 def test_a_copy_of_the_saved_artifact_keeps_its_recorded_verdict(tmp_path):
     """A byte-faithful copy of the real published snapshot: the served verdict and reasons must match the file."""
