@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -52,6 +53,73 @@ NOTES = [
 ]
 NO_HOME = ("No market snapshot has been built yet. Run: egxlab market build --collector-root <collector data folder> "
            "--mubasher-export <capture.json>")
+
+
+def _as_utc(value: Any) -> datetime | None:
+    """A recorded clock, in UTC. A clock that cannot be read stays unknown; it is never guessed or defaulted to now."""
+    if not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return (dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc))
+
+
+def snapshot_data_status(*, available: bool, built_at_utc: Any, published_at_utc: Any, outcome: Any,
+                         reason: str | None, now: datetime | None = None,
+                         problems: list[str] | None = None) -> dict[str, Any]:
+    """Fresh / partial / missing, from recorded evidence only — never from a trading calendar.
+
+    A snapshot does not age by itself: ``latest_snapshot`` serves the newest usable file whatever its age, so a missed
+    capture used to look exactly like a fresh one. Publication is the moment the build became servable, so it is the
+    as-of clock when recorded. The build's own ``outcome`` (state and reasons) is preserved verbatim: on 10 November the
+    primary EGX feeds succeeded while Yahoo histories and EGX documents were BLOCKED, and that legitimate PARTIAL with
+    its reasons must not be hidden by a freshness label.
+
+    Precedence is MISSING > STALE > PARTIAL > RECENT, but every applicable reason is retained, so a stale partial stays
+    traceable. ``calendar_verified`` is always False: the EGX calendar is UNVERIFIED, and no state here claims a session.
+    """
+    from egxlab.market.build import FRESH_DAYS
+
+    if not available:
+        return {"state": "MISSING", "basis": "No servable snapshot in the market home",
+                "reasons": [reason] if reason else [], "calendar_verified": False}
+    published = _as_utc(published_at_utc)
+    built = _as_utc(built_at_utc)
+    as_of = published or built
+    basis = ("published_at_utc (when this build became servable)" if published
+             else "built_at_utc (no readable publication time)")
+    if as_of is None:
+        return {"state": "UNKNOWN", "basis": basis, "calendar_verified": False,
+                "reasons": ["The served snapshot has no readable build or publication time, so its age is unknown."]}
+    clock = now if now is not None else datetime.now(timezone.utc)
+    age_days = max(0, (clock - as_of).days)
+    verdict = outcome if isinstance(outcome, dict) else None
+    verdict_state = verdict.get("state") if verdict else None
+    verdict_reasons = [str(x) for x in (verdict.get("reasons") or []) if x] if verdict else []
+    reasons: list[str] = []
+    stale = age_days > FRESH_DAYS
+    if stale:
+        reasons.append(f"No newer market snapshot has been published for {age_days} elapsed days, beyond the "
+                       f"{FRESH_DAYS}-day freshness window. This is elapsed time since the recorded publication, "
+                       "not a claim that a trading session was missed.")
+    partial = isinstance(verdict_state, str) and verdict_state != "OK"
+    if partial:
+        reasons.extend(verdict_reasons)             # verbatim: a legitimate partial keeps its reasons
+    if verdict_state is None:
+        reasons.append("The served snapshot records no build verdict, so completeness is unknown.")
+    if not reasons:
+        reasons.append(f"A snapshot was published {age_days} elapsed day(s) ago and its build verdict is "
+                       f"{verdict_state}.")
+    # A build that exists but cannot be served (damaged or explicitly unpublished) is a missing capture for its own
+    # attempt. It is a reason, not a new state: the served snapshot's own clocks still decide the state.
+    if problems:
+        reasons.append(f"{len(problems)} snapshot file(s) in this home could not be served: "
+                       + "; ".join(problems[:3]) + ". The newest servable snapshot is the one shown.")
+    state = "STALE" if stale else ("PARTIAL" if partial else "UNKNOWN" if verdict_state is None else "RECENT")
+    return {"state": state, "as_of_utc": as_of.isoformat(), "age_days": age_days, "basis": basis,
+            "reasons": reasons, "calendar_verified": False}
 
 
 class MarketService:
@@ -125,6 +193,10 @@ class MarketService:
                                   built_at_utc=(attempt or {}).get("built_at_utc"),
                                   published_at_utc=(attempt or {}).get("published_at_utc"),
                                   snapshot_file=(attempt_file.name if attempt_file else None), outcome=outcome,
+                                  data_status=snapshot_data_status(
+                                      available=False, built_at_utc=(attempt or {}).get("built_at_utc"),
+                                      published_at_utc=(attempt or {}).get("published_at_utc"),
+                                      outcome=outcome, reason=reason),
                                   notes=[NOTES[0]])
             return A.Envelope[A.MarketStatus](meta=self._meta([NOTES[0]]), data=data)
         f = doc.get("_file")
@@ -133,6 +205,10 @@ class MarketService:
             "published_at_utc": doc.get("published_at_utc"), "snapshot_file": f,
             "outcome": doc.get("outcome"), "collection": doc.get("collection") or [],
             "counts": doc.get("counts") or _counts(doc),
+            "data_status": snapshot_data_status(
+                available=True, built_at_utc=doc.get("built_at_utc"),
+                published_at_utc=doc.get("published_at_utc"), outcome=doc.get("outcome"), reason=None,
+                problems=self._problems or None),
             # A newer snapshot that could not be served is named even when an older one is being served: otherwise the
             # operator sees current-looking data and no hint that today's build is damaged.
             "notes": [NOTES[0]] + ([f"Newer snapshot file(s) could not be served: {'; '.join(self._problems[:3])}."]

@@ -1116,6 +1116,24 @@ class MarketCounts(Model):
     needing_review: int
 
 
+class MarketDataStatus(Model):
+    """The state of the SERVED market data, from recorded clocks and the build's own verdict only.
+
+    This is deliberately not a trading-calendar verdict. The EGX calendar is UNVERIFIED, so no state here asserts that
+    a recorded date was a trading session, that a session was missed, or that a quote is calendar-fresh. ``STALE`` is
+    elapsed days since the last recorded publication; ``PARTIAL`` carries the build's reasons verbatim, so a legitimate
+    partial result is never collapsed into "fine" or "missing".
+    """
+    state: Literal["MISSING", "STALE", "PARTIAL", "RECENT", "UNKNOWN"]
+    as_of_utc: datetime | None = None
+    age_days: int | None = None
+    basis: str
+    reasons: list[str] = Field(default_factory=list)
+    calendar_verified: bool = False
+    calendar_note: str = ("The EGX trading calendar is UNVERIFIED. No state here asserts that a recorded date was a "
+                          "trading session, that a session was missed, or that a quote is calendar-fresh.")
+
+
 class MarketStatus(Model):
     available: bool
     reason: str | None = None
@@ -1123,6 +1141,7 @@ class MarketStatus(Model):
     published_at_utc: datetime | None = None
     snapshot_file: str | None = None
     outcome: dict[str, Any] | None = None             # the build's own verdict: state, publishable, exit code, reasons
+    data_status: MarketDataStatus | None = None       # T-071: fresh / partial / missing, with every reason
     collection: list[MarketComponent] = Field(default_factory=list)
     counts: MarketCounts | None = None
     notes: list[str] = Field(default_factory=list)
