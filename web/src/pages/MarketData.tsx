@@ -145,8 +145,13 @@ const DATA_STATE: Record<TMarketDataStatus["state"], { label: string; tone: Tone
   },
 };
 
+/** Short words for the header chip: `.ob-chip` does not wrap, so a long label would overflow at phone width (review F4). */
+const DATA_CHIP: Record<TMarketDataStatus["state"], string> = {
+  MISSING: "Missing", STALE: "Stale", PARTIAL: "Partial", RECENT: "Recent", UNKNOWN: "Unknown",
+};
+
 function dataStatusLabel(state: TMarketDataStatus["state"] | undefined): string {
-  return state ? DATA_STATE[state].label : "Served";
+  return state ? DATA_CHIP[state] : "Served";
 }
 
 function DataStatusBlock({ s }: { s: TMarketDataStatus }) {
@@ -159,7 +164,7 @@ function DataStatusBlock({ s }: { s: TMarketDataStatus }) {
       </div>
       <p className="tiny" style={{ margin: 0 }}>
         {s.as_of_utc ? `As of ${stamp(s.as_of_utc)}` : "No recorded as-of time"}
-        {s.age_days === null ? "" : ` · ${s.age_days} elapsed day${s.age_days === 1 ? "" : "s"} since publication`}
+        {s.age_days === null ? "" : ` · ${s.age_days} elapsed day${s.age_days === 1 ? "" : "s"} since the recorded as-of time`}
         {` · ${s.basis}`}.
       </p>
       {s.reasons.length ? (
@@ -926,7 +931,7 @@ export function MarketDataPage({ url, go, theme }: {
       <div className="ob-grid">
         {/* the job of this page: what was collected, and how fresh and complete it is */}
         <BCard tone="lime" span="aq-span-8" tall={2} id="md-snap" title="Market snapshot">
-          <BHead id="md-snap" title="Market snapshot" side={<span className="ob-chip">{sd?.data_status ? dataStatusLabel(sd.data_status.state) : sd?.available ? "Served" : sd ? "Not served" : "…"}</span>} />
+          <BHead id="md-snap" title="Market snapshot" side={<span className="ob-chip" title={sd?.data_status ? DATA_STATE[sd.data_status.state].help : undefined}>{sd?.data_status ? dataStatusLabel(sd.data_status.state) : sd?.available ? "Served" : sd ? "Not served" : "…"}</span>} />
           {status.isLoading ? <p className="ob-muted" role="status">Checking the market snapshot…</p> : !sd ? <p className="ob-muted">The snapshot status could not be read.</p>
             : sd.available ? <>
               <div className="ob-row ob-figrow"><span className="aq-fig-l">{counts ? num(counts.securities, 0) : UNAVAILABLE}</span>

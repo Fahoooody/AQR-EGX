@@ -91,20 +91,38 @@ def snapshot_data_status(*, available: bool, built_at_utc: Any, published_at_utc
     basis = ("published_at_utc (when this build became servable)" if published
              else "built_at_utc (no readable publication time)")
     if as_of is None:
-        return {"state": "UNKNOWN", "basis": basis, "calendar_verified": False,
-                "reasons": ["The served snapshot has no readable build or publication time, so its age is unknown."]}
+        unknown = ["The served snapshot has no readable build or publication time, so its age is unknown."]
+        if isinstance(outcome, dict):
+            unknown.extend(str(x) for x in (outcome.get("reasons") or []) if x)
+        return {"state": "UNKNOWN", "as_of_utc": None, "age_days": None, "basis": basis,
+                "reasons": unknown, "calendar_verified": False}
     clock = now if now is not None else datetime.now(timezone.utc)
-    age_days = max(0, (clock - as_of).days)
     verdict = outcome if isinstance(outcome, dict) else None
     verdict_state = verdict.get("state") if verdict else None
     verdict_reasons = [str(x) for x in (verdict.get("reasons") or []) if x] if verdict else []
+    partial = isinstance(verdict_state, str) and verdict_state != "OK"
+    # A build that exists but cannot be served (damaged or explicitly unpublished) is a missing capture for its own
+    # attempt. It is a reason, not a new state: the served snapshot's own clocks still decide the state.
+    problems_reason = ([f"{len(problems)} snapshot file(s) in this home could not be served: "
+                        + "; ".join(problems[:3]) + ". The newest servable snapshot is the one shown."]
+                       if problems else [])
+    delta = clock - as_of
+    if delta.total_seconds() < 0:
+        # A recorded clock ahead of the service clock (skew, or a bad build time) is NOT fresh. Clamping a negative
+        # age to zero would assert "recently published" from a clock we cannot reconcile (independent review F1).
+        return {"state": "UNKNOWN", "as_of_utc": as_of.isoformat(), "age_days": None, "basis": basis,
+                "reasons": (["The recorded as-of time is later than the service clock, so freshness is unknown."]
+                            + (verdict_reasons if partial else [])
+                            + (["The served snapshot records no build verdict, so completeness is unknown."]
+                               if verdict_state is None else []) + problems_reason),
+                "calendar_verified": False}
+    age_days = delta.days
     reasons: list[str] = []
     stale = age_days > FRESH_DAYS
     if stale:
         reasons.append(f"No newer market snapshot has been published for {age_days} elapsed days, beyond the "
-                       f"{FRESH_DAYS}-day freshness window. This is elapsed time since the recorded publication, "
+                       f"{FRESH_DAYS}-day freshness window. This is elapsed time since the recorded as-of time, "
                        "not a claim that a trading session was missed.")
-    partial = isinstance(verdict_state, str) and verdict_state != "OK"
     if partial:
         reasons.extend(verdict_reasons)             # verbatim: a legitimate partial keeps its reasons
     if verdict_state is None:
@@ -112,11 +130,7 @@ def snapshot_data_status(*, available: bool, built_at_utc: Any, published_at_utc
     if not reasons:
         reasons.append(f"A snapshot was published {age_days} elapsed day(s) ago and its build verdict is "
                        f"{verdict_state}.")
-    # A build that exists but cannot be served (damaged or explicitly unpublished) is a missing capture for its own
-    # attempt. It is a reason, not a new state: the served snapshot's own clocks still decide the state.
-    if problems:
-        reasons.append(f"{len(problems)} snapshot file(s) in this home could not be served: "
-                       + "; ".join(problems[:3]) + ". The newest servable snapshot is the one shown.")
+    reasons.extend(problems_reason)
     state = "STALE" if stale else ("PARTIAL" if partial else "UNKNOWN" if verdict_state is None else "RECENT")
     return {"state": state, "as_of_utc": as_of.isoformat(), "age_days": age_days, "basis": basis,
             "reasons": reasons, "calendar_verified": False}
@@ -315,4 +329,4 @@ def _row(card: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-__all__ = ["MarketService", "NOTES", "NO_HOME"]
+__all__ = ["MarketService", "NOTES", "NO_HOME", "snapshot_data_status"]

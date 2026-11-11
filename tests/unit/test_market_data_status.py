@@ -168,6 +168,56 @@ def test_an_unservable_newer_build_is_named_in_the_data_status(tmp_path):
     assert any("20261111T173244Z" in r for r in data["data_status"]["reasons"])
 
 
+# ------------------------------------------------------- direct clock tests (independent review F1/F2/F3)
+FROZEN = datetime(2026, 11, 11, 12, 0, tzinfo=timezone.utc)
+
+
+def _helper(age_days: int, *, outcome: dict | None = None, published: bool = True, now=FROZEN):
+    from egxlab.api.market_view import snapshot_data_status
+    built = now - timedelta(days=age_days, seconds=60)
+    return snapshot_data_status(
+        available=True, built_at_utc=built.isoformat(),
+        published_at_utc=(now - timedelta(days=age_days, seconds=30)).isoformat() if published else None,
+        outcome=outcome if outcome is not None else _outcome("OK"), reason=None, now=now)
+
+
+@pytest.mark.parametrize("days,state", [(0, "RECENT"), (1, "RECENT"), (3, "RECENT"), (4, "STALE"), (10, "STALE")])
+def test_frozen_clock_decides_the_freshness_window(days, state):
+    """The boundary is the repo's existing FRESH_DAYS, not an invented threshold or a calendar."""
+    s = _helper(days)
+    assert s["state"] == state and s["age_days"] == days
+
+
+def test_a_future_recorded_clock_is_unknown_not_fresh():
+    """Review F1: clamping a negative age to zero would claim 'recently published' from a skewed clock."""
+    from egxlab.api.market_view import snapshot_data_status
+    future = (FROZEN + timedelta(days=2)).isoformat()
+    s = snapshot_data_status(available=True, built_at_utc=future, published_at_utc=future,
+                             outcome=_outcome("OK"), reason=None, now=FROZEN)
+    assert s["state"] == "UNKNOWN" and s["age_days"] is None
+    assert any("later than the service clock" in r for r in s["reasons"])
+
+
+def test_unreadable_clocks_are_unknown_and_still_keep_the_build_reasons():
+    s = _helper(1, outcome=_outcome("PARTIAL"), published=False)
+    assert s["basis"].startswith("built_at_utc") and s["state"] == "PARTIAL"
+    assert any("INSTRUMENT_TYPE_MISMATCH" in r for r in s["reasons"])
+    from egxlab.api.market_view import snapshot_data_status
+    broken = snapshot_data_status(available=True, built_at_utc="not a time", published_at_utc=None,
+                                  outcome=_outcome(), reason=None, now=FROZEN)
+    assert broken["state"] == "UNKNOWN" and broken["age_days"] is None
+    assert any("INSTRUMENT_TYPE_MISMATCH" in r for r in broken["reasons"])
+    assert broken["calendar_verified"] is False
+
+
+def test_as_utc_reads_z_offset_and_naive_clocks_and_refuses_the_unreadable():
+    from egxlab.api.market_view import _as_utc
+    assert _as_utc("2026-11-10T17:34:08Z") == datetime(2026, 11, 10, 17, 34, 8, tzinfo=timezone.utc)
+    assert _as_utc("2026-11-10T19:34:08+02:00") == datetime(2026, 11, 10, 17, 34, 8, tzinfo=timezone.utc)
+    assert _as_utc("2026-11-10T17:34:08").tzinfo == timezone.utc
+    assert _as_utc("not a time") is None and _as_utc(None) is None and _as_utc("") is None
+
+
 @pytest.mark.skipif(not SAVED.is_file(), reason="the saved 10 November artifact is not on this machine")
 def test_a_copy_of_the_saved_artifact_keeps_its_recorded_verdict(tmp_path):
     """A byte-faithful copy of the real published snapshot: the served verdict and reasons must match the file."""

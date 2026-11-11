@@ -826,7 +826,8 @@ export const MarketDataStatus = z.object({
   as_of_utc: z.string().nullable().default(null), age_days: z.number().nullable().default(null),
   basis: z.string(), reasons: z.array(z.string()).default([]),
   calendar_verified: z.boolean().default(false),
-  calendar_note: z.string().default("The EGX trading calendar is UNVERIFIED."),
+  calendar_note: z.string().default("The EGX trading calendar is UNVERIFIED. No state here asserts that a recorded "
+    + "date was a trading session, that a session was missed, or that a quote is calendar-fresh."),
 });
 
 /** ``available: false`` is a state of the world (no snapshot built yet), not an error page.
