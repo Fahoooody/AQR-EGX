@@ -468,6 +468,84 @@ class ReadService:
                        "are saved in this home: each change adds a new version and keeps the earlier ones. Every edit "
                        "changes a profile's identity, and saved results keep the identity they ran with.")))
 
+    # ------------------------------------------------------------------ what each run pinned (T-070, read only)
+    def run_pins(self) -> A.Envelope[A.RunPinsOut]:
+        """The newest 30 daily reports and 30 research trials with exactly what each stored record pinned about its engine
+        and settings. Every value is read from the record; nothing comes from today's settings or profiles. A field the
+        record lacks is ``not_pinned`` (value None), an explicit "unknown" is ``unknown``, and the fee identity is
+        ``derived`` from the recorded fee terms with the hash ``execution.definition.cost_identity`` uses."""
+        from egxlab.pipeline import DailyReport
+
+        def pin(v: Any, note: str | None = None) -> A.PinField:
+            if v is None or (isinstance(v, (str, list, dict)) and not v):
+                return A.PinField(value=None, state="not_pinned", note=note)
+            return A.PinField(value=str(v), state="unknown" if str(v).strip().lower() in ("unknown", "unavailable") else "pinned",
+                              note=note)
+
+        def lacking(note: str) -> A.PinField:
+            return A.PinField(value=None, state="not_pinned", note=note)
+
+        def lines(d: Any) -> str | None:
+            return "; ".join(f"{k}={v}" for k, v in sorted(d.items())) if isinstance(d, dict) and d else None
+
+        def unknown_note(d: Any) -> str | None:
+            """A rules-in-force set holding UNKNOWN entries stays pinned (the record really holds it) but says so."""
+            n = sum(1 for v in d.values() if str(v).strip().upper() == "UNKNOWN") if isinstance(d, dict) else 0
+            return f"{n} rule(s) recorded as UNKNOWN when the run started" if n else None
+
+        reports: list[A.ReportPinRow] = []
+        trials: list[A.TrialPinRow] = []
+        if self.settings.db_path.exists():
+            with self.store() as s:
+                try:
+                    recs = sorted(s.query(DailyReport), key=lambda r: r.issued_at, reverse=True)[:30]
+                    # newest first by started_at (the trial's own start time; trial_number only orders within a family)
+                    ts = sorted(s.query(C.TrialRecord), key=lambda t: (t.started_at, t.trial_id), reverse=True)[:30]
+                except sqlite3.OperationalError as e:
+                    if "no such table" not in str(e):   # locked or damaged: a fault, never "no runs"
+                        raise
+                    recs, ts = [], []
+            for r in recs:
+                b = r.body
+                prof = b.get("profile") or {}
+                cm = b.get("cost_model") or {}
+                inputs = b.get("inputs") or {}
+                pid = cm.get("profile_id")
+                rules = inputs.get("rule_ids")
+                risk = None
+                if prof.get("id"):
+                    risk = f"{prof['id']}@{prof['version']}" if prof.get("version") is not None else prof["id"]
+                rv = lines(b.get("rules_in_force"))   # no report writes this today; shown only if a body ever holds it
+                reports.append(A.ReportPinRow(
+                    report_id=r.report_id, run_id=r.run_id, as_of_session=r.as_of_session, issued_at=r.issued_at, mode=r.mode,
+                    risk_profile=pin(risk),
+                    fee_profile=pin(pid, cm.get("label")),
+                    fee_identity=(A.PinField(value=f"{pid}@{C.content_hash(cm)[:16]}", state="derived",
+                                             note="derived from the recorded fee terms; compare with the fee-profile list")
+                                  if pid else lacking("the report recorded no fee terms")),
+                    rule_ids=pin(", ".join(map(str, rules)) if rules else None, "ids only, versions not pinned"),
+                    rule_versions=pin(rv) if rv else lacking("a daily report does not record rule versions"),
+                    code_revision=pin(b.get("code_revision"), None if b.get("code_revision") else
+                                      "a daily report does not record a code revision"),
+                    approval_id=pin(inputs.get("approval_id")),
+                    numeric_hash=pin(r.numeric_hash)))
+            for t in ts:
+                cfg = t.config or {}
+                rif = lines(cfg.get("rules_in_force"))   # persisted in the continuous_policy trial's config (DR-009)
+                broker = cfg.get("broker")
+                trials.append(A.TrialPinRow(
+                    trial_id=t.trial_id, family=t.family, trial_number=t.trial_number, started_at=t.started_at,
+                    config_hash=pin(t.config_hash), code_revision=pin(t.code_revision), data_hash=pin(t.data_hash),
+                    universe_version=pin(t.universe_version), rule_versions=pin(", ".join(t.rule_versions)),
+                    cost_profile=pin(cfg.get("cost_profile")),
+                    broker_plan=pin(cfg.get("broker_plan"), f"broker {broker}" if broker else None),
+                    seed=pin(t.seed),
+                    rules_in_force=pin(rif, unknown_note(cfg.get("rules_in_force"))) if rif
+                    else lacking("only continuous policy trials record the rules in force")))
+        return A.Envelope[A.RunPinsOut](meta=self.meta("SYSTEM"), data=A.RunPinsOut(
+            reports=reports, trials=trials,
+            notes=["Every value is read from the stored record; nothing is recomputed from today's settings."]))
+
     # ------------------------------------------------------------------ broker fee estimate (T-063)
     def fee_estimate(self, *, broker: str | None, plan: str | None, trade_date: str | None, side: str | None,
                      fills: str | None, source: str | None) -> A.Envelope[A.FeeEstimateOut]:

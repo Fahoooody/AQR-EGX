@@ -77,6 +77,25 @@ export function newSubmissionId(): string {
   return Array.from(a, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+// T-070: what each run pinned (GET /engine-settings/run-pins). A field is {value, state, note}; "not_pinned" has no value.
+export const PinField = z.object({
+  value: z.string().nullable(), state: z.enum(["pinned", "derived", "not_pinned", "unknown"]), note: z.string().nullable(),
+});
+export const ReportPin = z.object({
+  report_id: z.string(), run_id: z.string(), as_of_session: z.string(), issued_at: z.string(), mode: z.string(),
+  risk_profile: PinField, fee_profile: PinField, fee_identity: PinField, rule_ids: PinField, rule_versions: PinField,
+  code_revision: PinField, approval_id: PinField, numeric_hash: PinField,
+});
+export const TrialPin = z.object({
+  trial_id: z.string(), family: z.string(), trial_number: z.number(), started_at: z.string(),
+  config_hash: PinField, code_revision: PinField, data_hash: PinField, universe_version: PinField, rule_versions: PinField,
+  cost_profile: PinField, broker_plan: PinField, seed: PinField, rules_in_force: PinField,
+});
+export const RunPins = z.object({ reports: z.array(ReportPin), trials: z.array(TrialPin), notes: z.array(z.string()) });
+export type TPinField = z.infer<typeof PinField>;
+export type TReportPin = z.infer<typeof ReportPin>;
+export type TTrialPin = z.infer<typeof TrialPin>;
+
 export const api = {
   session: () => get("/session", S.Session),
   reports: () => get("/reports", S.ReportList),
@@ -90,6 +109,7 @@ export const api = {
   ledger: () => get("/ledger", S.Ledger),
   riskProfiles: (rid?: string) => get(`/risk-profiles${rid ? `?report=${enc(rid)}` : ""}`, S.RiskProfiles),
   feeProfiles: () => get("/engine-settings/fee-profiles", S.FeeProfiles),
+  runPins: () => get("/engine-settings/run-pins", RunPins),
   // T-060/T-061: saves a home SCENARIO profile version; not sent when the service now serves another home
   saveFeeProfile: (body: S.FeeProfileBody, expectHome: string) =>
     send("POST", "/actions/fee-profile-save", body, S.ActionResult, expectHome),

@@ -6,6 +6,7 @@ import { z } from "zod";
 import { api } from "../api";
 import { FeeProfilesSection } from "./EngineSettings";
 import { FeeEstimateSection } from "./FeeEstimate";
+import { RunPinsSection } from "./RunPins";
 import { StagingSection } from "./Staging";
 import { SimplePageNav } from "../simple/SimplePageNav";
 import { BCard, BHead, BPage } from "../shell/Bento";
@@ -713,6 +714,7 @@ export function SystemPage({ rid, theme, mode, go, url }: SystemPageProps) {
         ["sys-health", "Health"],
         ["sys-engine", "Fee profiles"],
         ["sys-fee-estimate", "Fee estimate"],
+        ["sys-run-pins", "Run settings"],
         ["sys-ai", "AI assistance"],
         ["sys-candidates", "Candidate histories"],
       ]} />
@@ -725,6 +727,7 @@ export function SystemPage({ rid, theme, mode, go, url }: SystemPageProps) {
       <HealthSection d={d} />
       <FeeProfilesSection />
       <FeeEstimateSection />
+      <RunPinsSection />
       <AiSection raw={d.ai} />
 
       <Section title="Candidate histories (research-only)" id="sys-candidates">
