@@ -1,6 +1,6 @@
 # T-070 — Engine Settings: read-only view of what each run pinned
 
-Status: REVIEW
+Status: DONE
 Writer: Claude Code / Opus 5.5 (director); implementation by egx-implementer / Sonnet, since 2026-11-11 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-070   Branch: task/T-070   Base: dac5566
 Resources: test-home (unit and API tests use their own temporary homes; the e2e check seeds its own DEMO home; never port 8799)
@@ -78,6 +78,7 @@ This file. Every other change needs a new stamp.
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-11 11:11-11:14 | PASS (detached acceptance on the integrated merge): API tests; typecheck; vitest (43 files, 688 passed); build; e2e (30 passed; ledger empty). Full pytest not repeated: the merge's tree equals 7ac5952 outside docs/tasks (`git diff --quiet`), where c322b8 passed | 621879e, detached check worktree T-070-check, -ExpectBranch DETACHED | same five commands as the 7ac5952 row | 0283f3, 314fb9, cb8323, e671ff, abf0e1 (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-070\runs\20261111T111300900Z_abf0e1_621879e8`) |
 | 2026-11-11 09:55-11:04 | PASS: full pytest 4792 (0 failed, 19 skipped) | 7ac5952, clean | python -m pytest -q -p no:cacheprovider | c322b8 (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-070\runs\20261111T095527438Z_c322b8_7ac59520`) |
 | 2026-11-11 09:51-09:55 | PASS: API tests (run pins, engine settings, fee estimate, app); typecheck; vitest (43 files, 688 passed); build; e2e (30 passed; ledger empty) | 7ac5952, clean | python -m pytest tests/unit/test_api_run_pins.py tests/unit/test_api_engine_settings.py tests/unit/test_api_fee_estimate.py tests/unit/test_api_app.py -q -p no:cacheprovider; npm --prefix web run typecheck / test / build / e2e | 3e2d15, 2e7976, 251980, f0fbd7, f58620 (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-070\runs\20261111T095320646Z_f58620_7ac59520`) |
 | 2026-11-11 09:46-09:48 | PASS (review fixes, before commit) | c70db82 + uncommitted fixes | same five commands | d5c3d4, ec609e, 3f7e86, c36ccc, d67982 |
@@ -94,6 +95,8 @@ This file. Every other change needs a new stamp.
 | c70db82, fixes 7ac5952 | Claude Code subagent (egx-code-reviewer) / Sonnet 5.5, read-only; fix confirmation by the lead, Claude Code / Opus 5.5 | ACCEPT_WITH_MINOR (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-070\REVIEW_c70db82.md`). Confirmed: values only from stored records, derived identity equals cost_identity for all 6 shipped profiles (probed), read-only (mode=ro, missing DB stays missing, only "no such table" swallowed), zod matches pydantic, scope. LOW 1 unknown hid the stored word; LOW 2 every long string shortened; LOW 3 trial id shortened without sr-only copy; LOW 4 (escalated) UNKNOWN entries inside rules_in_force read as pinned; LOW 5 missing tests; INFO 6 sorts all rows in Python; INFO 7 mount test is source text | 1-3 and 5 fixed in 7ac5952; 4 decided by the lead (stays pinned, note counts UNKNOWN entries); 6, 7 accepted. A Sonnet confirmation pass of 7ac5952 was discarded (it said only tests changed, false, and wrote nothing); the lead read the fix diff and CONFIRMED it (appended to the review file). The last code-changing commit 7ac5952 has PASS stamps. |
 
 ## Log (newest first)
+- 2026-11-11 Claude Code / Opus 5.5: owner authorised integration (baa5f59); merged as 621879e (code identical to 7ac5952
+  outside docs/tasks); detached acceptance PASS; status DONE. Not pushed.
 - 2026-11-11 Claude Code / Opus 5.5: review ACCEPT_WITH_MINOR; fixes 7ac5952 confirmed by the lead; all stamps on 7ac5952
   PASS incl. full pytest 4792; status REVIEW. Not observed in a browser by eye (the e2e scan covers Data & system at
   desktop and 390 px). Workers: egx-scout / Haiku (discovery), egx-implementer / Sonnet (c70db82, 7ac5952),
@@ -101,6 +104,5 @@ This file. Every other change needs a new stamp.
 - 2026-11-11 Claude Code / Opus 5.5: task created at base dac5566; worktree task/T-070.
 
 ## Next action
-Claude Code / Opus 5.5: merge task/T-070, then run the acceptance checks on the merge commit in a detached check
-worktree. No push without approval. Follow-up proposed, not started: add pins to daily reports (fee identity,
+Owner: decide whether to remove the T-070 and T-070-check worktrees (branch task/T-070 stays). No push without approval. Follow-up proposed, not started: add pins to daily reports (fee identity,
 rules in force, code revision, with a read check) as its own financial-boundary task.
