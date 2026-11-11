@@ -1308,3 +1308,51 @@ class MarketHistorySeries(Model):
     built_at_utc: datetime | None = None
     points: list[MarketHistoryPoint] = Field(default_factory=list)
     note: str | None = None
+
+
+# ---------------------------------------------------------------------- what each run pinned (read only, T-070)
+class PinField(Model):
+    """One thing a stored record pinned. ``pinned``: stored as shown. ``derived``: computed only from stored values (rule in
+    ``note``). ``not_pinned``: the record has no such field (``value`` is None, never a zero or a blank). ``unknown``: the
+    record holds an explicit unknown."""
+    value: str | None
+    state: Literal["pinned", "derived", "not_pinned", "unknown"]
+    note: str | None = None
+
+
+class ReportPinRow(Model):
+    report_id: str
+    run_id: str
+    as_of_session: date
+    issued_at: datetime
+    mode: str
+    risk_profile: PinField
+    fee_profile: PinField
+    fee_identity: PinField
+    rule_ids: PinField
+    rule_versions: PinField
+    code_revision: PinField
+    approval_id: PinField
+    numeric_hash: PinField
+
+
+class TrialPinRow(Model):
+    trial_id: str
+    family: str
+    trial_number: int
+    started_at: datetime
+    config_hash: PinField
+    code_revision: PinField
+    data_hash: PinField
+    universe_version: PinField
+    rule_versions: PinField
+    cost_profile: PinField
+    broker_plan: PinField
+    seed: PinField
+    rules_in_force: PinField
+
+
+class RunPinsOut(Model):
+    reports: list[ReportPinRow]
+    trials: list[TrialPinRow]
+    notes: list[str]

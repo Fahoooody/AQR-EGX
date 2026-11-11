@@ -1,0 +1,143 @@
+"""T-070: GET /api/v1/engine-settings/run-pins. A read-only view of what each daily report and research trial pinned: a field
+the record lacks is `not_pinned` (never zero or blank), an explicit unknown is `unknown`, the fee identity is `derived` and
+equals `cost_identity`. Isolated DEMO homes only; no network."""
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import datetime, timezone
+
+import pytest
+
+from egxlab import contracts as C
+from egxlab.config import load_settings
+from egxlab.db.store import Store
+from egxlab.execution.definition import cost_identity
+from egxlab.ops import demo
+from egxlab.pipeline import DailyReport
+
+pytest.importorskip("starlette")
+pytest.importorskip("httpx")
+from starlette.testclient import TestClient  # noqa: E402
+
+from egxlab.api.app import create_app  # noqa: E402
+
+PORT = 8801
+ORIGIN = f"http://127.0.0.1:{PORT}"
+URL = "/api/v1/engine-settings/run-pins"
+AT = datetime(2026, 11, 1, 9, 0, tzinfo=timezone.utc)
+
+
+def client(home):
+    st = load_settings(None, home=home, mode="demo")
+    return TestClient(create_app(st, port=PORT, token="tok"), base_url=ORIGIN), st
+
+
+@pytest.fixture(scope="module")
+def home(tmp_path_factory):
+    h = tmp_path_factory.mktemp("pinshome")
+    st = load_settings(None, home=h, mode="demo")
+    s = demo.build(st)
+    try:
+        demo.replay(s, st, 2)
+    finally:
+        s.close()
+    return h
+
+
+def trial(n, *, code_revision="rev-abc", config=None, started=AT):
+    cfg = config if config is not None else {"stage": "variant", "cost_profile": "owner-flat-egp2", "broker": None,
+                                              "broker_plan": None}
+    return C.TrialRecord(trial_id=f"tr_pins_{n}", hypothesis_id="h_pins", family="fam_pins", trial_number=n, config=cfg,
+                         config_hash="c" * 64, code_revision=code_revision, data_hash="d" * 64, universe_version="u1",
+                         rule_versions=["rule-a", "rule-b"], seed=7, split_spec={}, status=C.TrialStatus.SUCCEEDED,
+                         started_at=started, finished_at=started, origin=C.Origin.DEMO)
+
+
+def counts(st):
+    with Store.open_readonly(st.db_path) as s:
+        return (s.conn.execute("SELECT COUNT(*) FROM docs").fetchone()[0],
+                s.conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0])
+
+
+def test_a_demo_report_pins_each_field_and_derives_the_fee_identity(home):
+    c, _ = client(home)
+    r = c.get(URL)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["meta"]["context"] == "SYSTEM"
+    reps = body["data"]["reports"]
+    assert reps
+    for row in reps:
+        assert row["risk_profile"]["state"] == "pinned" and "@" in row["risk_profile"]["value"]
+        pid = row["fee_profile"]["value"]
+        assert row["fee_profile"]["state"] == "pinned" and pid == "owner-flat-egp2"
+        assert row["fee_profile"]["note"]                                   # the profile label
+        fi = row["fee_identity"]
+        assert fi["state"] == "derived" and fi["value"] == cost_identity(pid)   # exactly the engine's identity
+        assert "derived from the recorded fee terms" in fi["note"]
+        assert row["rule_ids"]["state"] == "pinned" and "ids only, versions not pinned" == row["rule_ids"]["note"]
+        for k in ("rule_versions", "code_revision"):
+            assert row[k]["state"] == "not_pinned" and row[k]["value"] is None
+        assert row["numeric_hash"]["state"] == "pinned" and len(row["numeric_hash"]["value"]) == 64
+        assert row["approval_id"]["state"] in ("pinned", "not_pinned")
+        assert row["run_id"] and row["report_id"] and row["mode"] == "demo"
+    issued = [r_["issued_at"] for r_ in reps]
+    assert issued == sorted(issued, reverse=True)
+
+
+def test_trial_states_unknown_pinned_and_not_pinned(home):
+    st = load_settings(None, home=home, mode="demo")
+    pol = {"stage": "continuous_policy", "cost_profile": "owner-flat-egp2", "broker": "thndr", "broker_plan": "standard",
+           "rules_in_force": {"TAX": "stamp@abcd", "COST_PROFILE": "owner-flat-egp2@0123456789abcdef"}}
+    with Store.open(st.db_path) as s:
+        s.put(trial(1, code_revision="unknown"), id_field="trial_id")
+        s.put(trial(2, config=pol), id_field="trial_id")
+        s.put(trial(3), id_field="trial_id")
+    c, _ = client(home)
+    rows = {t["trial_id"]: t for t in c.get(URL).json()["data"]["trials"]}
+    t1, t2, t3 = rows["tr_pins_1"], rows["tr_pins_2"], rows["tr_pins_3"]
+    assert t1["code_revision"] == {"value": "unknown", "state": "unknown", "note": None}
+    assert t3["code_revision"]["state"] == "pinned" and t3["code_revision"]["value"] == "rev-abc"
+    assert t2["rules_in_force"]["state"] == "pinned"
+    assert t2["rules_in_force"]["value"] == "COST_PROFILE=owner-flat-egp2@0123456789abcdef; TAX=stamp@abcd"
+    assert t3["rules_in_force"]["state"] == "not_pinned" and t3["rules_in_force"]["value"] is None
+    assert t2["broker_plan"]["value"] == "standard" and t2["broker_plan"]["note"] == "broker thndr"
+    assert t3["broker_plan"]["state"] == "not_pinned" and t3["broker_plan"]["value"] is None
+    assert t3["config_hash"]["value"] == "c" * 64 and t3["data_hash"]["value"] == "d" * 64
+    assert t3["universe_version"]["value"] == "u1" and t3["seed"]["value"] == "7"
+    assert t3["rule_versions"]["value"] == "rule-a, rule-b" and t3["cost_profile"]["value"] == "owner-flat-egp2"
+    assert (t3["family"], t3["trial_number"]) == ("fam_pins", 3)
+
+
+def test_a_report_without_cost_model_has_no_fee_pin(tmp_path):
+    st = load_settings(None, home=tmp_path, mode="demo")
+    with Store.open(st.db_path) as s:
+        body = {"profile": {"id": "balanced", "version": 2, "label": "Balanced"}, "inputs": {"rule_ids": [], "approval_id": None}}
+        rep = DailyReport(report_id="rep_bare", run_id="run_bare", as_of_session=AT.date(), issued_at=AT, mode="demo",
+                          origin=C.Origin.DEMO, body=body, numeric_hash="n" * 64)
+        s.put(rep, id_field="report_id")
+    c, _ = client(tmp_path)
+    row = c.get(URL).json()["data"]["reports"][0]
+    for k in ("fee_profile", "fee_identity", "rule_ids", "approval_id", "rule_versions", "code_revision"):
+        assert row[k]["state"] == "not_pinned" and row[k]["value"] is None, k
+    assert row["risk_profile"] == {"value": "balanced@2", "state": "pinned", "note": None}
+
+
+def test_the_route_writes_nothing(home):
+    c, st = client(home)
+    before = counts(st)
+    for _ in range(2):
+        assert c.get(URL).status_code == 200
+    assert counts(st) == before
+
+
+def test_an_empty_home_returns_empty_lists(tmp_path):
+    c, st = client(tmp_path)
+    r = c.get(URL)
+    assert r.status_code == 200, r.text
+    assert r.json()["data"]["reports"] == [] and r.json()["data"]["trials"] == []
+    assert not st.db_path.exists()                                          # reading never creates the store
+    st2 = replace(st)
+    with Store.open(st2.db_path):
+        pass
+    assert c.get(URL).json()["data"]["reports"] == []                       # a store with no records: still empty
