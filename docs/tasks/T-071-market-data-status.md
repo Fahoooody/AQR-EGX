@@ -119,9 +119,8 @@ FAIL stamp `outputs/tasks/T-071/runs/20261111T113642481Z_cdf814_ac91a2b8`.
    published and the reasons. **PASS** (`6aaf79`, `22b681`).
 6. No state asserts a trading session; the calendar-UNVERIFIED note is visible. **PASS** (review + `7f8f84`, `6aaf79`).
 7. Checks through `scripts/verify.ps1` in the mandated form, with stamps linked below. **PASS for the focused,
-   market-suite and all frontend checks; the monolithic full pytest did NOT complete — see Limitations. The
-   `tests/unit -m "not slow"` broad partition completed with one failure (the T-021 isolation guard on the new
-   test module), which was fixed and re-verified; see Checks and the re-run line below.**
+   market-suite, all frontend checks and the clean `tests/unit -m "not slow"` broad partition re-run (4194 tests,
+   0 failed, 16 skipped). The monolithic unfiltered full pytest did NOT complete — see Limitations.**
 
 ## Checks (all through `scripts\verify.ps1`, from this worktree root)
 
@@ -144,11 +143,14 @@ FAIL stamp `outputs/tasks/T-071/runs/20261111T113642481Z_cdf814_ac91a2b8`.
 | Playwright + axe + measured-contrast e2e, 30 tests | PASS | `20261111T123250956Z_22b681_5ed2ec6a` |
 | `tests/unit -m "not slow"` broad partition (4194 tests, 68 min) | **FAIL (1 test)**: `test_default_suite_isolation.py::test_no_default_test_module_names_an_external_path_outside_a_live_context` — my new module named an external path outside a `LIVE_*` constant | `20261112T193331580Z_b66d4f_5ed2ec6a` |
 | T-021 isolation guard + full regression after the `LIVE_SAVED_SNAPSHOT` fix, 32 tests | PASS | `20261112T204402647Z_01ad0e_5ed2ec6a` |
-| `tests/unit -m "not slow"` broad partition re-run on the final commit | SEE BROAD RE-RUN LINE BELOW | — |
+| `tests/unit -m "not slow"` broad partition re-run on final commit `02930f3`: 4194 tests, 0 failed, 0 errors, 16 skipped, 3957 s | **PASS** | `20261112T204705334Z_98e762_02930f30` |
 
-The broad partition's other 4193 tests passed (16 skipped); its only failure was the isolation guard, which is a
-static scan of the test modules and is now re-verified PASS. The fix changed one test file only (a constant rename);
-no production code changed.
+The earlier broad partition's other 4193 tests passed (16 skipped); its only failure was the isolation guard, a static
+scan of the test modules, now re-verified PASS and then re-run clean on the final commit. The fix changed one test file
+only (a constant rename); no production code changed. The clean re-run's stamp has no state differences, no evidence
+violations and no external protected changes. Its log carries a pre-existing `PytestUnhandledThreadExceptionWarning`
+(`PermissionError` on a `quant.sqlite.writer.lock` in `test_quant_review_6efed4a.py` after cleanup); it is a resource
+warning in a background thread, unrelated to this change, and did not fail the suite.
 
 Interrupted runs left folders with no `stamp.json` and prove nothing; they are not claimed:
 `20261111T114547039Z_79e05e`, `20261111T115628373Z_ae37e7`, `20261111T120259188Z_ecfa9a`,
@@ -164,13 +166,14 @@ Interrupted runs left folders with no `stamp.json` and prove nothing; they are n
 
 ## Limitations
 
-- **The monolithic full pytest did NOT complete in this environment; no full-suite PASS is claimed.** An unfiltered
-  `python -m pytest -q` run was stopped after 74 min of CPU-bound progress through four pre-existing
-  `@pytest.mark.slow` Hawkes Monte-Carlo tests in `tests/unit/test_quant_hawkes_independent.py` (500 streams,
-  240x19 bootstrap draws, per-test timeouts up to 1500 s). A `-m "not slow"` run reached the same point and then hung
-  when the WorkBuddy session ended. The completed `tests/unit -m "not slow"` partition ran 4194 tests in 4092 s; its
-  slowest cases are pre-existing statistical Monte-Carlos (263 s / 247 s / 242 s / 239 s / 174 s / 149 s ...). The
-  `tests/invariants` partition was not separately run as a broad check.
+- **The monolithic unfiltered full pytest did NOT complete in this environment; no unfiltered full-suite PASS is
+  claimed.** An unfiltered `python -m pytest -q` run was stopped after 74 min of CPU-bound progress through four
+  pre-existing `@pytest.mark.slow` Hawkes Monte-Carlo tests in `tests/unit/test_quant_hawkes_independent.py` (500
+  streams, 240x19 bootstrap draws, per-test timeouts up to 1500 s). A `-m "not slow"` run reached the same point and
+  then hung when the WorkBuddy session ended. What IS claimed: a clean `tests/unit -m "not slow"` broad partition PASS
+  on the final commit (4194 tests, 0 failed, 16 skipped, stamp `98e762`). Its slowest cases are pre-existing
+  statistical Monte-Carlos (263 s / 247 s / 242 s / 239 s / 174 s / 149 s ...). The 4 `slow`-marked Hawkes tests and
+  the `tests/invariants` partition were not run as a broad check.
 - The 3-day window is the repo's existing `FRESH_DAYS`, not a new owner-approved policy. It is elapsed days since
   recorded publication, not a trading-calendar claim; the EGX calendar stays UNVERIFIED. A 2-day gap (such as the
   missed 11/12 Nov runs) therefore reads PARTIAL from the stored verdict, not STALE, until the window elapses. A
@@ -181,6 +184,8 @@ Interrupted runs left folders with no `stamp.json` and prove nothing; they are n
 
 ## Log (newest first)
 
+- 12 Nov 2026 WorkBuddy AI: clean broad partition re-run on `02930f3` PASS, 4194 tests / 0 failed / 16 skipped
+  (`20261112T204705334Z_98e762_02930f30`); task record finalized.
 - 12 Nov 2026 WorkBuddy AI: broad `tests/unit` partition found the T-021 isolation violation; fixed in `5d47c9c`,
   guard + regression PASS (`01ad0e`); task record and campaign checkpoint / Completion Checklist updated.
 - 12 Nov 2026 WorkBuddy AI: rechecked for newer runs (none on 11/12 Nov — missed capture window); scheduler state
