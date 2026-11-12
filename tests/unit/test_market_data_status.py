@@ -28,8 +28,10 @@ ORIGIN = f"http://127.0.0.1:{PORT}"
 
 # The saved artifact, used only for an optional parity check. A missing file skips that check; the fixtures below are
 # self-contained so the suite still runs on a machine without the owner's outputs folder.
-SAVED = Path("C:/Users/mofah/Documents/ChatGPT/AQR/outputs/aqr_market_data_foundation_20261025/market_home/"
-             "market_snapshot_20261110T173244Z.json")
+# T-021's default-suite isolation guard requires external paths to live in a module-level LIVE_* constant, and that
+# constant to be used only inside a live_data test. This one is read only by the parity test at the end of this file.
+LIVE_SAVED_SNAPSHOT = Path("C:/Users/mofah/Documents/ChatGPT/AQR/outputs/aqr_market_data_foundation_20261025/"
+                           "market_home/market_snapshot_20261110T173244Z.json")
 
 # Verbatim from the saved 10 November snapshot's outcome and counts. These are the reasons a legitimate partial must
 # keep: they are not process exit codes, they name the sources that did not deliver.
@@ -225,14 +227,14 @@ def test_as_utc_reads_z_offset_and_naive_clocks_and_refuses_the_unreadable():
 
 
 @pytest.mark.live_data
-@pytest.mark.skipif(not SAVED.is_file(), reason="the saved 10 November artifact is not on this machine")
+@pytest.mark.skipif(not LIVE_SAVED_SNAPSHOT.is_file(), reason="the saved 10 November artifact is not on this machine")
 def test_a_copy_of_the_saved_artifact_keeps_its_recorded_verdict(tmp_path):
     """A byte-faithful copy of the real published snapshot: the served verdict and reasons must match the file."""
     home = tmp_path / "market_home"
     home.mkdir()
-    shutil.copy2(SAVED, home / SAVED.name)
+    shutil.copy2(LIVE_SAVED_SNAPSHOT, home / LIVE_SAVED_SNAPSHOT.name)
     data = _status(tmp_path, home)
-    saved = json.loads(SAVED.read_text(encoding="utf-8"))
+    saved = json.loads(LIVE_SAVED_SNAPSHOT.read_text(encoding="utf-8"))
     assert data["outcome"] == saved["outcome"]
     status = data["data_status"]
     assert status["state"] in ("PARTIAL", "STALE")     # age depends on when the suite is run
