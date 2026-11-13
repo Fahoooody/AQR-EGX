@@ -19,13 +19,14 @@ import os
 import shutil
 import sqlite3
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from egxlab.contracts import utcnow
 
-COPY_DIRS = ("reports", "registry")
+COPY_DIRS = ("reports", "registry", "library", "candidate_evidence", "staging", "decisions")
 
 
 @dataclass
@@ -55,12 +56,14 @@ def ledger_head(db_path: Path) -> dict[str, Any]:
 
 
 def snapshot(home: Path, db_name: str, dest_root: Path, *, label: str | None = None) -> BackupResult:
-    """Make a coherent snapshot of ``home/db_name`` plus report and registry folders under ``dest_root``."""
+    """Make a coherent snapshot of ``home/db_name`` plus artifact, evidence and registry folders under ``dest_root``."""
     home, dest_root = Path(home), Path(dest_root)
+    src_db = home / db_name
+    if not src_db.is_file():
+        raise FileNotFoundError(f"source database not found: {src_db}")
     stamp = utcnow().strftime("%Y%m%dT%H%M%S%fZ")
     dest = dest_root / f"{label or 'backup'}-{stamp}"
     dest.mkdir(parents=True, exist_ok=False)
-    src_db = home / db_name
     src = sqlite3.connect(src_db)
     dst = sqlite3.connect(dest / db_name)
     try:
@@ -85,16 +88,34 @@ def snapshot(home: Path, db_name: str, dest_root: Path, *, label: str | None = N
         "ledger_head": ledger_head(dest / db_name),
         "integrity_check": _integrity(dest / db_name),
     }
-    (dest / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
+    raw_manifest = json.dumps(manifest, indent=2, sort_keys=True).encode("utf-8")
+    fd, tmp_path = tempfile.mkstemp(dir=dest, prefix=".manifest-")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(raw_manifest)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_path, dest / "manifest.json")
+    except BaseException:
+        Path(tmp_path).unlink(missing_ok=True)
+        raise
     return BackupResult(dest, manifest, _restic_backup(dest))
 
 
 def _integrity(db: Path) -> str:
-    conn = sqlite3.connect(db)
+    p = Path(db)
+    if not p.is_file():
+        return "missing"
+    if p.stat().st_size == 0:
+        return "empty database file"
     try:
-        return conn.execute("PRAGMA integrity_check").fetchone()[0]
-    finally:
-        conn.close()
+        conn = sqlite3.connect(f"file:{p.resolve().as_posix()}?mode=ro", uri=True)
+        try:
+            return conn.execute("PRAGMA integrity_check").fetchone()[0]
+        finally:
+            conn.close()
+    except sqlite3.DatabaseError as e:
+        return f"error: {e}"
 
 
 def _restic_backup(path: Path) -> str:
@@ -109,18 +130,47 @@ def _restic_backup(path: Path) -> str:
     return "ok" if out.returncode == 0 else f"failed: {out.stderr.strip()[:300]}"
 
 
+def _safe_rel(root: Path, rel: str) -> Path | None:
+    if not isinstance(rel, str) or not rel or Path(rel).is_absolute():
+        return None
+    resolved_root = root.resolve()
+    candidate = (resolved_root / rel).resolve()
+    try:
+        candidate.relative_to(resolved_root)
+    except ValueError:
+        return None
+    return None if candidate == resolved_root else candidate
+
+
 def verify(backup_dir: Path) -> list[str]:
     """Return a list of problems (empty = manifest hashes and SQLite integrity verified)."""
     backup_dir = Path(backup_dir)
-    m = json.loads((backup_dir / "manifest.json").read_text(encoding="utf-8"))
+    manifest_path = backup_dir / "manifest.json"
+    if not manifest_path.is_file():
+        return ["missing manifest.json"]
+    try:
+        m = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return ["unreadable manifest.json"]
+    if not isinstance(m, dict) or not isinstance(m.get("db_name"), str) or not isinstance(m.get("files"), dict):
+        return ["invalid manifest.json"]
     problems = []
     for rel, h in m["files"].items():
-        p = backup_dir / rel
-        if not p.exists():
+        p = _safe_rel(backup_dir, str(rel))
+        if p is None:
+            problems.append(f"invalid path {rel}")
+        elif not p.is_file():
             problems.append(f"missing {rel}")
         elif _sha256(p) != h:
             problems.append(f"hash mismatch {rel}")
-    if _integrity(backup_dir / m["db_name"]) != "ok":
+    db_name = m["db_name"]
+    db_path = _safe_rel(backup_dir, db_name)
+    if db_path is None:
+        problems.append(f"invalid db_name {db_name}")
+    elif not db_path.is_file():
+        if db_name not in m["files"]:
+            problems.append(f"missing {db_name}")
+    elif _integrity(db_path) != "ok":
         problems.append("sqlite integrity_check failed")
     return problems
 
@@ -136,8 +186,12 @@ def restore(backup_dir: Path, target_home: Path) -> dict[str, Any]:
     target_home.mkdir(parents=True, exist_ok=True)
     m = json.loads((backup_dir / "manifest.json").read_text(encoding="utf-8"))
     for rel in m["files"]:
-        (target_home / rel).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(backup_dir / rel, target_home / rel)
+        src = _safe_rel(backup_dir, str(rel))
+        dst = _safe_rel(target_home, str(rel))
+        if src is None or dst is None:
+            raise RuntimeError(f"unsafe manifest path: {rel!r}")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
     return m
 
 

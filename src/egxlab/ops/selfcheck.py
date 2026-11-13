@@ -210,7 +210,7 @@ def check_kill_and_recover(work: Path) -> dict[str, Any]:
 
 
 def check_backup_restore(work: Path) -> dict[str, Any]:
-    from egxlab import pipeline
+    from egxlab import library, pipeline
     from egxlab.db.store import Store
     from egxlab.ops import backup
 
@@ -223,18 +223,20 @@ def check_backup_restore(work: Path) -> dict[str, Any]:
     b = backup.snapshot(st.home, st.db_path.name, work / "backups")
     target = work / "restored"
     backup.restore(b.path, target)
-    s2 = Store.open(target / st.db_path.name)
+    st_restored = load_settings(home=target, mode="demo")
+    s2 = Store.open(st_restored.db_path)
     try:
         saved = target / r.paths["json"].relative_to(st.home)
         problems = pipeline.verify_report(s2, r.report.report_id, saved)
+        lib_problems = library.verify(s2, st_restored)
         from egxlab.ledger.writer import verify_chain
 
         chain = verify_chain(s2)
     finally:
         s2.close()
-    assert not problems and chain[0], (problems, chain)
-    return {"backup": b.path.name, "integrity": b.manifest["integrity_check"], "restic": b.restic, "report_reproduced": True,
-            "chain_ok": chain[0]}
+    assert not problems and not lib_problems and chain[0], (problems, lib_problems, chain)
+    return {"backup": b.path.name, "integrity": b.manifest["integrity_check"], "restic": b.restic,
+            "report_reproduced": True, "chain_ok": chain[0], "library_verified": True}
 
 
 def verify_scheduled_home(home: Path, mode: str = "demo", *, expect_reports: int = 1) -> dict[str, Any]:
