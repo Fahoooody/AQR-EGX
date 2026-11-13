@@ -61,13 +61,20 @@ def _build(*, model: str, params: dict[str, Any], security_id: str, anchor_sessi
            abstain: str | None = None) -> ForecastDistribution:
     model_id = f"baseline.{model}.v1"
     cfg_hash = content_hash(params)
-    fid = "fc_" + content_hash([model_id, cfg_hash, security_id, anchor_session, horizon, issued_at, origin])[:24]
+    ap = None if anchor_price is None else Decimal(repr(anchor_price))
+    qs = {} if abstain else (quantiles or {})
+    mv = None if abstain else mean
+    lbl = None if abstain else label
+    fid = "fc_" + content_hash([
+        model_id, cfg_hash, security_id, anchor_session, horizon,
+        issued_at, info_cutoff, origin, ap, qs, mv, lbl, sample_size, abstain,
+    ])[:24]
     return ForecastDistribution(
         forecast_id=fid, security_id=security_id, issued_at=issued_at, info_cutoff=info_cutoff,
-        anchor_session=anchor_session, anchor_price=None if anchor_price is None else Decimal(repr(anchor_price)),
+        anchor_session=anchor_session, anchor_price=ap,
         target=ForecastTarget.PRICE, horizon_sessions=horizon, model_id=model_id, model_config_hash=cfg_hash,
-        quantiles={} if abstain else (quantiles or {}), mean=None if abstain else mean,
-        interval_label=None if abstain else label,
+        quantiles=qs, mean=mv,
+        interval_label=lbl,
         evidence_status=EvidenceStatus.UNSUPPORTED if abstain else EvidenceStatus.BASELINE,
         origin=origin, abstain_reason=abstain, sample_size=sample_size)
 

@@ -69,8 +69,11 @@ def assess_security(*, security_id: str, as_of: date, closes: pd.Series, volumes
         level = "LOW" if vol_ann < 0.25 else "MEDIUM" if vol_ann < 0.45 else "HIGH"
         if vetoes or (downside is not None and downside < -0.20):
             level = "HIGH"
-    aid = "risk_" + content_hash([security_id, as_of.isoformat(), profile.profile_id, profile.version, float(position_shares),
-                                  None if closes.empty else float(closes.iloc[-1]), len(closes)])[:20]
+    aid = "risk_" + content_hash([
+        security_id, as_of.isoformat(), profile.profile_id, profile.version,
+        float(position_shares), vol_ann, downside, days_to_exit, conc,
+        events, data_flags, vetoes, level, origin.value,
+    ])[:20]
     return C.RiskAssessment(assessment_id=aid, as_of_session=as_of, security_id=security_id, volatility_ann=vol_ann,
                             downside_q05_20d=downside, liquidity_days_to_exit=days_to_exit, concentration_weight=conc,
                             event_exposure=events, data_quality_flags=data_flags, vetoes=vetoes, risk_level=level, origin=origin)
