@@ -297,3 +297,71 @@ def test_staging_and_the_bridge_are_never_shown_in_demo_mode_and_a_missing_bridg
     b = empty.get("/api/v1/staging/bridge").json()["data"]
     assert b["available"] is False and b["status"]["state"] == "NO_BRIDGE_HOME"
     assert not (tmp_path / "nobridge").exists()                                        # status never creates a home
+
+
+def test_collector_histories_are_browsable_without_superseded_or_quotes(tmp_path):
+    """Collector histories (EGX_PUBLIC_BETA, YAHOO_CHART) are browsable via StagingService with RESEARCH_ONLY/UNKNOWN
+    provenance and series-scoped issues, while superseded derivations and single-bar quotes stay excluded."""
+    from datetime import date as _date
+    from egxlab.staging.core import StagedBar, StagedIssue, StagedSeries, put_issue, put_series
+    from egxlab.staging.pilot import SRC_HISTORY, SRC_QUOTE, SRC_YAHOO
+
+    review = tmp_path / "collector_review"
+    st = load_settings(None, mode="real", home=review)
+    raw_sha = _sha(b'{"raw": "collector"}')
+    egx_bars = [StagedBar(session=_date(2026, 10, 1), close="80.0"), StagedBar(session=_date(2026, 10, 4), close="81.0")]
+    yahoo_bars = [StagedBar(session=_date(2026, 10, 1), close="80.1"), StagedBar(session=_date(2026, 10, 5), close="82.0")]
+
+    egx_old = StagedSeries(
+        source=SRC_HISTORY, source_symbol="COMI", isin="EGS60121C018", currency="EGP", price_basis="UNKNOWN",
+        raw_sha256=raw_sha, fetched_at="2026-10-05T12:00:00+00:00", bars=egx_bars,
+        derivation={"capture": "cap_egx_1", "rev": 1}, provenance={"identity": {"listing_status": "LISTED"}},
+    )
+    egx_cur = StagedSeries(
+        source=SRC_HISTORY, source_symbol="COMI", isin="EGS60121C018", currency="EGP", price_basis="UNKNOWN",
+        raw_sha256=raw_sha, fetched_at="2026-10-05T12:00:00+00:00", bars=egx_bars,
+        derivation={"capture": "cap_egx_1", "rev": 2}, provenance={"identity": {"listing_status": "LISTED"}},
+    )
+    yahoo_cur = StagedSeries(
+        source=SRC_YAHOO, source_symbol="COMI.CA", isin="EGS60121C018", currency="EGP", price_basis="UNKNOWN",
+        raw_sha256=_sha(b'{"raw": "yahoo"}'), fetched_at="2026-10-05T12:05:00+00:00", bars=yahoo_bars,
+        derivation={"capture": "cap_yahoo_1", "rev": 1}, provenance={"identity": {"listing_status": "LISTED"}},
+    )
+    quote = StagedSeries(
+        source=SRC_QUOTE, source_symbol="COMI", isin="EGS60121C018", currency="EGP", price_basis="UNKNOWN",
+        raw_sha256=_sha(b'{"raw": "quote"}'), fetched_at="2026-10-05T15:35:00+00:00",
+        bars=[StagedBar(session=_date(2026, 10, 5), close="81.5")],
+        derivation={"capture": "cap_quote_1"},
+    )
+    s = Store.open(st.db_path)
+    try:
+        for ser in (egx_old, egx_cur, yahoo_cur, quote):
+            put_series(s, ser)
+        put_issue(s, StagedIssue(kind="BASIS_UNRESOLVED", severity="WARNING", detail="ISIN-wide basis notice",
+                                 evidence={}, isin="EGS60121C018"))
+        put_issue(s, StagedIssue(kind="CAPTURE_QUALITY_BLOCK", severity="BLOCKING", detail="Yahoo capture only",
+                                 evidence={"series_ids": [yahoo_cur.series_id]}, isin="EGS60121C018"))
+    finally:
+        s.close()
+
+    c = _client(tmp_path, review)
+    summ = c.get("/api/v1/staging/summary")
+    assert summ.status_code == 200
+    sd = summ.json()["data"]
+    assert sd["series"] == 2
+    assert (sd["first_session"], sd["last_session"]) == ("2026-10-01", "2026-10-05")
+    assert any("UNKNOWN" in w for w in sd["warnings"])
+
+    rows = c.get("/api/v1/staging/series").json()["data"]
+    assert {r["series_id"] for r in rows} == {egx_cur.series_id, yahoo_cur.series_id}
+    assert all(r["price_basis"] == "UNKNOWN" for r in rows)
+
+    egx_detail = c.get(f"/api/v1/staging/series/{egx_cur.series_id}").json()["data"]
+    assert egx_detail["derivation"]["source"] == SRC_HISTORY
+    assert [p["session"] for p in egx_detail["points"]] == ["2026-10-01", "2026-10-04"]
+    assert [i["kind"] for i in egx_detail["issues"]] == ["BASIS_UNRESOLVED"]
+
+    yahoo_detail = c.get(f"/api/v1/staging/series/{yahoo_cur.series_id}").json()["data"]
+    assert yahoo_detail["derivation"]["source"] == SRC_YAHOO
+    assert {i["kind"] for i in yahoo_detail["issues"]} == {"BASIS_UNRESOLVED", "CAPTURE_QUALITY_BLOCK"}
+

@@ -196,18 +196,39 @@ class StagingService:
                                   reason=None if st.get("state") != "NO_BRIDGE_HOME" else st.get("note"), status=st)
         return A.Envelope[A.BridgeStatus](meta=self.svc.meta("STAGING_DESCRIPTIVE", notes=WARNINGS[:1]), data=data)
 
+    @staticmethod
+    def _history_sources() -> tuple[str, ...]:
+        from egxlab.staging.expansion import SOURCE
+        from egxlab.staging.pilot import SRC_HISTORY, SRC_YAHOO
+
+        return (SOURCE, SRC_HISTORY, SRC_YAHOO, "collector_egx", "collector_yahoo")
+
+    @classmethod
+    def _current_history_rows(cls, s: Store) -> list[dict[str, Any]]:
+        from egxlab.staging.core import is_current
+
+        sources = cls._history_sources()
+        placeholders = ",".join("?" for _ in sources)
+        rows = [
+            dict(r)
+            for r in s.conn.execute(
+                f"SELECT * FROM staged_series WHERE source IN ({placeholders}) ORDER BY source_symbol, series_id",
+                sources,
+            )
+        ]
+        return [r for r in rows if is_current(s, r)]
+
     def summary(self) -> A.Envelope[A.StagingSummary]:
-        from egxlab.staging.expansion import ADAPTER_VERSION, SOURCE
+        from egxlab.staging.expansion import ADAPTER_VERSION
 
         with self.store() as s:
-            n = s.conn.execute("SELECT COUNT(*) FROM staged_series WHERE source=?", (SOURCE,)).fetchone()[0]
+            listed = self._current_history_rows(s)
+            n = len(listed)
             rej = [dict(r) for r in s.conn.execute("SELECT kind, isin, detail, evidence FROM staged_issues WHERE kind LIKE "
                                                     "'EXPANSION_%' ORDER BY kind")]
-            span = s.conn.execute("SELECT MIN(first_session), MAX(last_session) FROM staged_series WHERE source=?",
-                                  (SOURCE,)).fetchone()
-            listed = [dict(r) for r in s.conn.execute(
-                "SELECT series_id, source_symbol, isin, currency, payload, n_rows, last_session FROM staged_series "
-                "WHERE source=?", (SOURCE,))]
+            firsts = [r["first_session"] for r in listed if r.get("first_session")]
+            lasts = [r["last_session"] for r in listed if r.get("last_session")]
+            span = (min(firsts) if firsts else None, max(lasts) if lasts else None)
         rejected = [{"symbol": json.loads(r["evidence"]).get("symbol"), "code": r["kind"].removeprefix("EXPANSION_"),
                      "detail": r["detail"], "isin": r["isin"]} for r in rej]
         master = self._master()
@@ -265,12 +286,8 @@ class StagingService:
         return A.Envelope[A.StagingSummary](meta=self.svc.meta("STAGING_DESCRIPTIVE", notes=WARNINGS[:1]), data=data)
 
     def series_list(self) -> A.Envelope[list[A.StagingSeriesRow]]:
-        from egxlab.staging.expansion import SOURCE
-
         with self.store() as s:
-            rows = [dict(r) for r in s.conn.execute(
-                "SELECT series_id, source_symbol, isin, currency, first_session, last_session, n_rows, price_basis, payload "
-                "FROM staged_series WHERE source=? ORDER BY source_symbol", (SOURCE,))]
+            rows = self._current_history_rows(s)
         master = self._master()
         secs = (master or {}).get("securities") or {}
         out = []
@@ -286,16 +303,25 @@ class StagingService:
         return A.Envelope[list[A.StagingSeriesRow]](meta=self.svc.meta("STAGING_DESCRIPTIVE", notes=WARNINGS[:1]), data=out)
 
     def series(self, series_id: str) -> A.Envelope[A.StagingSeries]:
-        from egxlab.staging.core import bars_of, issues
+        from egxlab.staging.core import bars_of, issue_applies, issues
         from egxlab.staging.expansion import SOURCE
 
+        sources = self._history_sources()
+        placeholders = ",".join("?" for _ in sources)
         with self.store() as s:
-            r = s.conn.execute("SELECT * FROM staged_series WHERE series_id=? AND source=?", (series_id, SOURCE)).fetchone()
+            r = s.conn.execute(
+                f"SELECT * FROM staged_series WHERE series_id=? AND source IN ({placeholders})",
+                (series_id, *sources),
+            ).fetchone()
             if r is None:
                 raise NotFound("No such staged series in the review home.")
             r = dict(r)
             bars = bars_of(s, series_id)
-            open_issues = [{"kind": i["kind"], "severity": i["severity"], "detail": i["detail"]} for i in issues(s, r["isin"])]
+            open_issues = [
+                {"kind": i["kind"], "severity": i["severity"], "detail": i["detail"]}
+                for i in issues(s, r["isin"])
+                if issue_applies(i, series_id)
+            ]
             sel = s.conn.execute("SELECT derivation_hash, selected_at, raw_key FROM staged_series_selection WHERE series_id=? "
                                  "ORDER BY seq DESC LIMIT 1", (series_id,)).fetchone()
         from egxlab.staging.expansion_master import identity_notes
@@ -308,13 +334,17 @@ class StagingService:
         blocked = block[1] if block else None
         pts = [] if blocked else [A.PricePoint(session=date.fromisoformat(b["session"]), close=float(b["close"]))
                                   for b in bars if b["close"] not in (None, "")]
+        prov = pay.get("derivation") or {}
+        derivation = dict(prov)
+        if r["source"] != SOURCE:
+            derivation["source"] = r["source"]
         prov = pay.get("provenance") or {}
         data = A.StagingSeries(
             series_id=series_id, symbol=r["source_symbol"], isin=r["isin"], currency=r["currency"],
             price_basis=r["price_basis"], price_field=pay.get("price_field") or "close", points=pts,
             first_session=_date(r["first_session"]), last_session=_date(r["last_session"]), n_rows=r["n_rows"],
             source_url=pay.get("source_url"), observations=prov.get("observations") or [],
-            derivation=pay.get("derivation") or {}, provider_events=list(pay.get("provider_actions") or []),
+            derivation=derivation, provider_events=list(pay.get("provider_actions") or []),
             notes=list(pay.get("notes") or []), issues=open_issues, identity=prov.get("identity") or {},
             provider_instrument_type=prov.get("instrument_type_reported_by_provider"), warnings=WARNINGS,
             names=entry, identity_notes=identity_notes(master, r["isin"]),
