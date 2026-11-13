@@ -515,7 +515,8 @@ class ReadService:
                 risk = None
                 if prof.get("id"):
                     risk = f"{prof['id']}@{prof['version']}" if prof.get("version") is not None else prof["id"]
-                rv = lines(b.get("rules_in_force"))   # no report writes this today; shown only if a body ever holds it
+                rif_body = b.get("rules_in_force")
+                rv = lines(rif_body)
                 reports.append(A.ReportPinRow(
                     report_id=r.report_id, run_id=r.run_id, as_of_session=r.as_of_session, issued_at=r.issued_at, mode=r.mode,
                     risk_profile=pin(risk),
@@ -524,7 +525,7 @@ class ReadService:
                                              note="derived from the recorded fee terms; compare with the fee-profile list")
                                   if pid else lacking("the report recorded no fee terms")),
                     rule_ids=pin(", ".join(map(str, rules)) if rules else None, "ids only, versions not pinned"),
-                    rule_versions=pin(rv) if rv else lacking("a daily report does not record rule versions"),
+                    rule_versions=pin(rv, unknown_note(rif_body)) if rv else lacking("a daily report does not record rule versions"),
                     code_revision=pin(b.get("code_revision"), None if b.get("code_revision") else
                                       "a daily report does not record a code revision"),
                     approval_id=pin(inputs.get("approval_id")),

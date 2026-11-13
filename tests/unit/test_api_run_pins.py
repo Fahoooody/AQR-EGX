@@ -17,7 +17,7 @@ from egxlab.db.store import Store
 from egxlab.execution import fees as F
 from egxlab.execution.definition import cost_identity
 from egxlab.ops import demo
-from egxlab.pipeline import DailyReport
+from egxlab.pipeline import DailyReport, run_daily
 
 pytest.importorskip("starlette")
 pytest.importorskip("httpx")
@@ -79,9 +79,11 @@ def test_a_demo_report_pins_each_field_and_derives_the_fee_identity(home):
         fi = row["fee_identity"]
         assert fi["state"] == "derived" and fi["value"] == cost_identity(pid)   # exactly the engine's identity
         assert "derived from the recorded fee terms" in fi["note"]
-        assert row["rule_ids"]["state"] == "pinned" and "ids only, versions not pinned" == row["rule_ids"]["note"]
-        for k in ("rule_versions", "code_revision"):
-            assert row[k]["state"] == "not_pinned" and row[k]["value"] is None
+        assert row["rule_ids"]["state"] == "pinned" and row["rule_ids"]["value"] is not None
+        assert row["rule_versions"]["state"] == "pinned" and "COST_PROFILE=" in (row["rule_versions"]["value"] or "")
+        assert "PRICE_LIMIT=UNKNOWN" in (row["rule_versions"]["value"] or "")
+        assert row["rule_versions"]["note"] == "1 rule(s) recorded as UNKNOWN when the run started"
+        assert row["code_revision"]["state"] in ("pinned", "unknown") and row["code_revision"]["value"]
         assert row["numeric_hash"]["state"] == "pinned" and len(row["numeric_hash"]["value"]) == 64
         assert row["approval_id"]["state"] in ("pinned", "not_pinned")
         assert row["run_id"] and row["report_id"] and row["mode"] == "demo"
@@ -195,3 +197,62 @@ def test_a_locked_database_is_a_fault_not_an_empty_list(tmp_path, monkeypatch):
     r = c.get(URL)
     assert r.status_code >= 500, r.text
     assert "reports" not in (r.json().get("data") or {})
+
+
+def test_daily_report_pins_rules_in_force_with_unknown_note_and_code_revision(tmp_path):
+    st = load_settings(None, home=tmp_path / "real_home", mode="real")
+    with Store.open(st.db_path) as s:
+        res = run_daily(s, st, issued_at=AT)
+        assert "rules_in_force" in res.report.body and "code_revision" in res.report.body
+        legacy = DailyReport(
+            report_id="rep_explicit_pin",
+            run_id="run_explicit_pin",
+            as_of_session=AT.date(),
+            issued_at=AT.replace(minute=5),
+            mode="real",
+            origin=C.Origin.REAL,
+            body={
+                "profile": {"id": "balanced", "version": 2, "label": "Balanced"},
+                "cost_model": {"profile": "owner-flat-egp2", "label": "Owner flat"},
+                "rules_in_force": {"LOT_SIZE": "lot@1234", "SETTLEMENT_LAG_SESSIONS": "UNKNOWN"},
+                "code_revision": "abc1234",
+                "inputs": {"rule_ids": [], "approval_id": None},
+            },
+            numeric_hash="m" * 64,
+        )
+        all_known = DailyReport(
+            report_id="rep_all_known_pin",
+            run_id="run_all_known_pin",
+            as_of_session=AT.date(),
+            issued_at=AT.replace(minute=10),
+            mode="real",
+            origin=C.Origin.REAL,
+            body={
+                "profile": {"id": "balanced", "version": 2, "label": "Balanced"},
+                "cost_model": {"profile": "owner-flat-egp2", "label": "Owner flat"},
+                "rules_in_force": {"LOT_SIZE": "lot@1234", "PRICE_LIMIT": "lim@5678"},
+                "code_revision": "def5678",
+                "inputs": {"rule_ids": [], "approval_id": None},
+            },
+            numeric_hash="k" * 64,
+        )
+        s.put(legacy, id_field="report_id")
+        s.put(all_known, id_field="report_id")
+
+    c = TestClient(create_app(st, port=PORT, token="tok"), base_url=ORIGIN)
+    rows = {r["report_id"]: r for r in c.get(URL).json()["data"]["reports"]}
+    explicit = rows["rep_explicit_pin"]
+    assert explicit["code_revision"] == {"value": "abc1234", "state": "pinned", "note": None}
+    assert explicit["rule_versions"]["state"] == "pinned"
+    assert explicit["rule_versions"]["value"] == "LOT_SIZE=lot@1234; SETTLEMENT_LAG_SESSIONS=UNKNOWN"
+    assert explicit["rule_versions"]["note"] == "1 rule(s) recorded as UNKNOWN when the run started"
+
+    known_row = rows["rep_all_known_pin"]
+    assert known_row["code_revision"] == {"value": "def5678", "state": "pinned", "note": None}
+    assert known_row["rule_versions"] == {"value": "LOT_SIZE=lot@1234; PRICE_LIMIT=lim@5678", "state": "pinned", "note": None}
+
+    generated = rows[res.report.report_id]
+    assert generated["rule_versions"]["state"] == "pinned"
+    assert "COST_PROFILE=" in (generated["rule_versions"]["value"] or "")
+    assert "UNKNOWN" in (generated["rule_versions"]["note"] or "")
+    assert generated["code_revision"]["state"] in ("pinned", "unknown") and generated["code_revision"]["value"]
