@@ -2,15 +2,16 @@
 
 Four instruments on user-stated HYPOTHETICAL inputs (no panel, no quotes, no calibration; origin HYPOTHETICAL_INPUTS):
 
-* ``bond``: fixed-rate bond (``FixedRateBond``, Unadjusted backward schedule on ``NullCalendar``). Price from a yield or
+* ``bond``: fixed-rate bond (``FixedRateBond``, Unadjusted backward schedule on ``NullCalendar``; ``settlement_days``
+  defaults to 2 calendar days, an assumption and not a verified EGX rule). Price from a yield or
   the yield from a clean price (exactly one; neither = par illustration at the coupon rate), accrued interest, dirty
   price, Macaulay and modified duration, convexity, DV01 (``BondFunctions``), the cash-flow schedule with discount
-  factors and present values, and a price/yield grid.
+  factors and present values, and a price/yield grid (yielding values inside ``(-100%, MAX_YIELD]``).
 * ``tbill``: bank-discount bill (Act/360): price, discount, money-market and bond-equivalent yields.
 * ``fx_forward``: covered interest parity forward for a stated quote direction (quote currency per 1 base currency),
   forward points, implied rate differential and a reverse-direction check.
-* ``curve``: continuously-compounded zero curve, linear interpolation on zero rates (``ZeroCurve``): discount factors,
-  forward rates and annual par yields.
+* ``curve``: continuously-compounded zero curve, linear interpolation on zero rates (flat before the first node;
+  ``ZeroCurve``): discount factors, forward rates and annual par yields.
 
 Units: prices per 100 face; durations in years; convexity in years^2; DV01 = price lost per +1bp (0.0001) per 100 face;
 rates as decimals. ``evaluation_date`` (shared with the options engine) sets QuantLib's global date for a bond valuation
@@ -75,7 +76,8 @@ SPEC = EngineSpec(
         ParamSpec("curve_tenors", "list_float", [0.25, 0.5, 1.0, 2.0, 3.0, 5.0, 10.0],
                   "curve: node tenors in years (strictly increasing; mapped to round(years x 365) days)", 0.01, 100.0),
         ParamSpec("curve_zero_rates", "list_float", [0.05, 0.052, 0.055, 0.057, 0.058, 0.06, 0.061],
-                  "curve: continuously-compounded zero rates at the nodes, decimal", -0.5, 5.0),
+                  "curve: continuously-compounded zero rates at the nodes, decimal (flat extrapolation before the first node)",
+                  -0.5, 5.0),
     ),
     limitations=(
         "Inputs are HYPOTHETICAL user-stated parameters, not quotes: no market data is used, and there is no calibration "
@@ -171,8 +173,10 @@ def _make(b: Bond) -> tuple[ql.FixedRateBond, ql.DayCounter, int, int]:
 
 
 def _check_yield(b: Bond, y: float) -> None:
-    if not math.isfinite(y) or (b.compounding == "compounded" and 1 + y / b.frequency <= 0):
-        raise ValueError(f"yield {y} is not valid for {b.compounding} compounding at frequency {b.frequency}")
+    if not math.isfinite(y) or not (-1.0 < y <= MAX_YIELD) or (b.compounding == "compounded" and 1 + y / b.frequency <= 0):
+        raise ValueError(
+            f"yield {y} is outside (-100%, {MAX_YIELD:.0%}] or invalid for {b.compounding} compounding at frequency {b.frequency}"
+        )
 
 
 def bond_metrics(b: Bond, *, yield_: float | None = None, clean_price: float | None = None) -> dict[str, Any]:
@@ -244,11 +248,13 @@ def bond_cashflows(b: Bond, y: float) -> pd.DataFrame:
 
 
 def price_yield_grid(b: Bond, y: float) -> pd.DataFrame:
-    """Clean price, dirty price and modified duration for yields within +/- 300bp of ``y`` (steps of 25bp)."""
+    """Clean price, dirty price and modified duration for valid yields within +/- 300bp of ``y`` (steps of 25bp)."""
+    b.check()
+    _check_yield(b, y)
     rows = []
     for bp in range(-300, 301, 25):
         yy = y + bp * ONE_BP
-        if b.compounding == "compounded" and 1 + yy / b.frequency <= 0:
+        if yy > MAX_YIELD or yy <= -1.0 or (b.compounding == "compounded" and 1 + yy / b.frequency <= 0):
             continue
         m = bond_metrics(b, yield_=yy)
         rows.append({"yield": yy, "clean_price": m["clean_price"], "dirty_price": m["dirty_price"],

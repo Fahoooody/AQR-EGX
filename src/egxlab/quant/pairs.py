@@ -19,10 +19,12 @@ here is never executable and never reaches the ledger. A run without an explicit
   interval can be unbounded, and selected pairs whose interval leaves the screening band are counted in the summary.
   A half-life describes the fitted spread; it is never position sizing, a borrow assumption or a prediction.
 * **Signal.** z = (spread - mean) / sd with the training mean and sd (``zscore = fixed``) or a trailing window of past
-  sessions only (``rolling``). Enter when |z| >= ``entry_z`` (short the rich leg, long the cheap leg), exit when z comes
-  back inside ``exit_z``, stop out at |z| >= ``stop_z`` or after ``max_hold`` sessions. No signal on a masked session.
-* **Execution.** A signal at session t's close fills both legs at the NEXT session's close; if either leg has no close
-  then, the fill fails (counted) and is retried on the following sessions up to ``max_wait``. Shares are whole numbers;
+  sessions only (``rolling``). Enter when |z| >= ``entry_z`` (short the rich leg, long the cheap leg), exit on a
+  signed crossing (``z <= exit_z`` after a ``+z`` entry, or ``z >= -exit_z`` after a ``-z`` entry; includes crosses
+  through zero), stop out at |z| >= ``stop_z`` or at the session where ``i - since >= max_hold`` from the fill session.
+  No signal on a masked session.
+* **Execution.** A signal at session t's close (including ``max_hold``) fills both legs at the NEXT session's close; if
+  either leg has no close then, the fill fails (counted) and is retried on the following sessions up to ``max_wait``. Shares are whole numbers;
   value weights follow the hedge ratio (long value N against short value |beta| N, or the reverse).
 * **Accounting.** Cash, long value and short liability are marked at each close (a leg without a close is marked at its
   last close and counted); costs per executed leg order are the modeled fee plus assumed spread and slippage; the short
@@ -80,9 +82,13 @@ SPEC = EngineSpec(
         ParamSpec("zscore", "choice", "fixed", "z-score normalisation", choices=("fixed", "rolling")),
         ParamSpec("z_window", "int", 40, "rolling z-score window (past sessions only)", 5, 500),
         ParamSpec("entry_z", "float", 2.0, "enter at |z| >= entry_z", 0.5, 6.0),
-        ParamSpec("exit_z", "float", 0.5, "exit when |z| <= exit_z", 0.0, 3.0),
+        ParamSpec("exit_z", "float", 0.5,
+                  "exit on signed crossing: z <= exit_z after +z entry, or z >= -exit_z after -z entry (includes crosses through zero)",
+                  0.0, 3.0),
         ParamSpec("stop_z", "float", 4.0, "stop out at |z| >= stop_z", 1.0, 20.0),
-        ParamSpec("max_hold", "int", 60, "maximum holding sessions", 1, 1000),
+        ParamSpec("max_hold", "int", 60,
+                  "maximum sessions held before signalling exit at close (filled at the next eligible session)",
+                  1, 1000),
         ParamSpec("max_wait", "int", 3, "sessions a failed fill is retried", 0, 20),
         ParamSpec("initial_cash", "float", 1_000_000.0, "starting cash (EGP)", 1_000.0, 1e10),
         ParamSpec("gross_per_pair", "float", 0.5, "long-leg value per pair as a share of initial cash / max_pairs",
@@ -111,6 +117,8 @@ SPEC = EngineSpec(
         "Conformance of the Engle-Granger screen to P004 is not established (statsmodels coint is used, with MacKinnon "
         "p-values; P004 gives no rule for the regression direction).",
         "Fills at the next session's close cannot prove intraday execution; partial fills are not modeled.",
+        "Exit signals use a signed crossing (z <= exit_z after +z entry, z >= -exit_z after -z entry), and max_hold counts "
+        "from fill session to exit-signal close before filling at the next eligible session.",
     ),
     capability={"backend_complete": "YES", "gui_complete": "YES (quant workbench)", "synthetic_verified": "YES",
                 "restricted_historical_tested": "NOT RUN (needs two SUITABLE_LIMITED histories; shorts hypothetical)",
