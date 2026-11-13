@@ -26,12 +26,14 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass
 from datetime import date, datetime
+import hashlib
+import itertools
 from typing import Any, Callable, Protocol, Sequence
 
 import numpy as np
 import pandas as pd
 
-from egxlab.contracts import utcnow
+from egxlab.contracts import canonical_json, utcnow
 
 
 # ------------------------------------------------------------------------ folds
@@ -285,5 +287,207 @@ def fit_within_train(transformer: Transformer, X, train_idx, test_idx):
     return fitted.transform(arr[tr]), fitted.transform(arr[te]), fitted
 
 
-__all__ = ["Fold", "purged_walk_forward", "purged_kfold", "rows_for_sessions", "HoldoutAccess", "HoldoutGuard",
-           "final_holdout", "Transformer", "Standardizer", "Winsorizer", "fit_within_train"]
+# ---------------------------------------------- mixed-horizon label-end guard & comparator
+@dataclass(frozen=True)
+class LabelEndAudit:
+    """Result of checking training/test disjointness under explicit per-sample label ends."""
+
+    overlaps: tuple[int, ...]
+    safe_train_idx: tuple[int, ...]
+    disjoint: bool
+
+
+def _validate_label_ends(label_end_idx: Sequence[int], min_len: int) -> list[int]:
+    ends = [int(x) for x in label_end_idx]
+    if len(ends) < min_len:
+        raise ValueError(f"label_end_idx length ({len(ends)}) is smaller than required session count ({min_len})")
+    for i, e in enumerate(ends):
+        if e < i:
+            raise ValueError(f"label_end_idx[{i}] ({e}) cannot be before session index {i}")
+    return ends
+
+
+def check_label_end_disjointness(
+    train_idx: Sequence[int],
+    test_idx: Sequence[int],
+    label_end_idx: Sequence[int],
+    *,
+    training_cutoff_idx: int | None = None,
+) -> LabelEndAudit:
+    """Verify and filter ``train_idx`` so every kept ``[t, label_end_idx[t]]`` is disjoint from test & post-cutoff data."""
+    tr = [int(i) for i in train_idx]
+    te = [int(i) for i in test_idx]
+    max_req = max([*tr, *te, -1]) + 1
+    ends = _validate_label_ends(label_end_idx, max_req)
+
+    overlaps: list[int] = []
+    safe: list[int] = []
+    for t in tr:
+        et = ends[t]
+        hits_cutoff = training_cutoff_idx is not None and et > training_cutoff_idx
+        hits_test = any(t <= ends[u] and et >= u for u in te)
+        if hits_cutoff or hits_test:
+            overlaps.append(t)
+        else:
+            safe.append(t)
+    return LabelEndAudit(overlaps=tuple(overlaps), safe_train_idx=tuple(safe), disjoint=(len(overlaps) == 0))
+
+
+def purged_walk_forward_label_ends(
+    sessions: Sequence[date],
+    label_end_idx: Sequence[int],
+    n_folds: int,
+    *,
+    embargo: int = 0,
+    min_train: int = 1,
+) -> list[Fold]:
+    """Expanding-window walk-forward supporting heterogeneous per-session ``label_end_idx`` horizons."""
+    s = _check_sessions(sessions)
+    ends = _validate_label_ends(label_end_idx, len(s))
+    if len(ends) != len(s):
+        raise ValueError(f"label_end_idx length ({len(ends)}) must equal len(sessions) ({len(s)})")
+    if n_folds < 1 or min_train < 1 or embargo < 0:
+        raise ValueError("n_folds>=1, min_train>=1, embargo>=0 required")
+
+    first = next((a for a in range(1, len(s)) if sum(1 for t in range(a) if ends[t] <= a - 1) >= min_train), None)
+    if first is None or len(s) - first < n_folds:
+        raise ValueError("not enough mature training and test sessions for requested folds")
+
+    max_h = max(ends[i] - i for i in range(len(s)))
+    folds: list[Fold] = []
+    for k, (a, b) in enumerate(_blocks(first, len(s), n_folds)):
+        test_all = range(a, b + 1)
+        test = [t for t in test_all if ends[t] <= len(s) - 1]
+        immature = [t for t in test_all if ends[t] > len(s) - 1]
+        cutoff = a - 1
+        cand = range(0, a)
+        train = [t for t in cand if ends[t] <= cutoff]
+        purged = [t for t in cand if ends[t] > cutoff]
+        folds.append(_mk(k, s, train, test, purged, [], immature, max_h, s[cutoff]))
+    return folds
+
+
+def combinatorial_purged_cv(
+    sessions: Sequence[date],
+    label_end_idx: Sequence[int],
+    n_folds: int,
+    n_test_folds: int = 2,
+    *,
+    embargo: int = 0,
+) -> list[Fold]:
+    """Combinatorial purged cross-validation (CPCV) over contiguous blocks with per-sample label-end purging."""
+    s = _check_sessions(sessions)
+    ends = _validate_label_ends(label_end_idx, len(s))
+    if len(ends) != len(s):
+        raise ValueError(f"label_end_idx length ({len(ends)}) must equal len(sessions) ({len(s)})")
+    if not (0 < n_test_folds < n_folds) or embargo < 0:
+        raise ValueError("0 < n_test_folds < n_folds and embargo >= 0 required")
+
+    n = len(s)
+    blocks = _blocks(0, n, n_folds)
+    max_h = max(ends[i] - i for i in range(n))
+    splits: list[Fold] = []
+    for k, combo in enumerate(itertools.combinations(range(n_folds), n_test_folds)):
+        chosen = [blocks[idx] for idx in combo]
+        test_all = [t for a, b in chosen for t in range(a, b + 1)]
+        test_all_set = set(test_all)
+        test = [t for t in test_all if ends[t] <= n - 1]
+        immature = [t for t in test_all if ends[t] > n - 1]
+
+        train: list[int] = []
+        purged: list[int] = []
+        for t in range(n):
+            if t in test_all_set:
+                continue
+            et = ends[t]
+            if et > n - 1 or any(t <= ends[u] and et >= u for u in test_all):
+                purged.append(t)
+            else:
+                train.append(t)
+
+        emb_bad: set[int] = set()
+        if embargo > 0:
+            for a, b in chosen:
+                block_max_end = max(ends[u] for u in range(a, b + 1))
+                emb_bad.update(range(block_max_end + 1, block_max_end + embargo + 1))
+        embargoed = sorted(t for t in train if t in emb_bad)
+        kept_train = [t for t in train if t not in emb_bad]
+        splits.append(_mk(k, s, kept_train, test, purged, embargoed, immature, max_h, None))
+    return splits
+
+
+def compare_splitter_regimes(
+    sessions: Sequence[date],
+    *,
+    train_size: int,
+    test_size: int,
+    min_horizon: int,
+    mixed_label_end_idx: Sequence[int],
+    cpcv_n_folds: int = 5,
+    cpcv_n_test_folds: int = 2,
+) -> dict[str, Any]:
+    """Compare scalar fixed-horizon purging vs explicit label-end purging across walk-forward & CPCV splits."""
+    s = _check_sessions(sessions)
+    ends = _validate_label_ends(mixed_label_end_idx, len(s))
+    if len(ends) != len(s):
+        raise ValueError("mixed_label_end_idx length must equal len(sessions)")
+    if train_size < 1 or test_size < 1 or min_horizon < 0 or train_size <= min_horizon:
+        raise ValueError("train_size>=1, test_size>=1, min_horizon>=0, and train_size > min_horizon required")
+
+    fixed_ends = [i + min_horizon for i in range(len(s))]
+    rows: list[dict[str, Any]] = []
+    pos = train_size
+    while pos + test_size <= len(s):
+        naive_train = list(range(pos - train_size, pos - min_horizon))
+        test_idx = list(range(pos, pos + test_size))
+        fixed_audit = check_label_end_disjointness(naive_train, test_idx, fixed_ends, training_cutoff_idx=pos - 1)
+        mixed_audit = check_label_end_disjointness(naive_train, test_idx, ends, training_cutoff_idx=pos - 1)
+        recheck = check_label_end_disjointness(mixed_audit.safe_train_idx, test_idx, ends, training_cutoff_idx=pos - 1)
+        mem_hash = hashlib.sha256(
+            canonical_json({"train": list(mixed_audit.safe_train_idx), "test": test_idx}).encode("utf-8")
+        ).hexdigest()
+        rows.append(
+            {
+                "test_start": s[pos].isoformat(),
+                "naive_train": len(naive_train),
+                "fixed_horizon_overlaps": len(fixed_audit.overlaps),
+                "mixed_horizon_overlaps": len(mixed_audit.overlaps),
+                "safe_train": len(mixed_audit.safe_train_idx),
+                "safe_disjoint": recheck.disjoint,
+                "fold_membership_sha256": mem_hash,
+            }
+        )
+        pos += test_size
+
+    cpcv = combinatorial_purged_cv(s, ends, n_folds=cpcv_n_folds, n_test_folds=cpcv_n_test_folds, embargo=1)
+    cpcv_all_disjoint = all(check_label_end_disjointness(f.train_idx, f.test_idx, ends).disjoint for f in cpcv)
+    overall_digest = hashlib.sha256(
+        canonical_json({"wf": [r["fold_membership_sha256"] for r in rows], "cpcv": [list(f.train_idx) for f in cpcv]}).encode("utf-8")
+    ).hexdigest()
+    return {
+        "walk_forward_rows": rows,
+        "cpcv_splits": len(cpcv),
+        "cpcv_all_disjoint": cpcv_all_disjoint,
+        "fold_membership_digest": overall_digest,
+        "notes": "Software comparator only: verifies disjoint label-end windows; embargo policy choice and investment validation remain separate.",
+    }
+
+
+__all__ = [
+    "Fold",
+    "LabelEndAudit",
+    "check_label_end_disjointness",
+    "combinatorial_purged_cv",
+    "compare_splitter_regimes",
+    "purged_walk_forward",
+    "purged_walk_forward_label_ends",
+    "purged_kfold",
+    "rows_for_sessions",
+    "HoldoutAccess",
+    "HoldoutGuard",
+    "final_holdout",
+    "Transformer",
+    "Standardizer",
+    "Winsorizer",
+    "fit_within_train",
+]
