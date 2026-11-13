@@ -15,6 +15,13 @@ const PAIR = { kind: "same_name_pair", merged: false, tickers: ["PAIRA", "PAIRB"
 const ROW = { series_id: "ser_good", symbol: "GOOD.CA", isin: "EGS000000001", currency: "EGP", first_session: "2024-01-02",
   last_session: "2024-03-28", n_rows: 60, price_basis: "historical reported close", listing_status: null, name_en: "Good Co",
   name_ar: null, identity_flag: null };
+let stagingSeriesPayload: Record<string, unknown> | null = null;
+const defaultSeries = () => ({ series_id: "ser_good", symbol: "GOOD.CA",
+  isin: "EGS000000001", currency: "EGP", price_basis: "historical reported close", price_field: "close", points: [],
+  first_session: "2024-01-02", last_session: "2024-03-28", n_rows: 60, source_url: null, observations: [], derivation: {},
+  provider_events: [], notes: [], issues: [], identity: {}, provider_instrument_type: null, warnings: [],
+  names: { name_en: "Good Co", name_ar: null }, identity_notes: [CONFLICT], selection: null, uses: [],
+  display_blocked: "Withheld: an unresolved identity conflict names this ISIN." });
 vi.mock("../api", async (orig) => {
   const real = await orig<typeof import("../api")>();
   return { ...real, api: { ...real.api,
@@ -24,12 +31,7 @@ vi.mock("../api", async (orig) => {
       unresolved: { identity_conflicts: ["GOOD.CA"], currency_conflicts: [], index_levels_withheld: [], not_established: [] },
       uses: [], context_only: [] } }),
     stagingSeriesList: () => Promise.resolve({ meta: META, data: [ROW] }),
-    stagingSeries: () => Promise.resolve({ meta: META, data: { series_id: "ser_good", symbol: "GOOD.CA",
-      isin: "EGS000000001", currency: "EGP", price_basis: "historical reported close", price_field: "close", points: [],
-      first_session: "2024-01-02", last_session: "2024-03-28", n_rows: 60, source_url: null, observations: [], derivation: {},
-      provider_events: [], notes: [], issues: [], identity: {}, provider_instrument_type: null, warnings: [],
-      names: { name_en: "Good Co", name_ar: null }, identity_notes: [CONFLICT], selection: null, uses: [],
-      display_blocked: "Withheld: an unresolved identity conflict names this ISIN." } }),
+    stagingSeries: () => Promise.resolve({ meta: META, data: stagingSeriesPayload ?? defaultSeries() }),
   } };
 });
 
@@ -44,7 +46,7 @@ function mount(node: React.ReactNode) {
   render(<QueryClientProvider client={qc}><TermCtx.Provider value={value}>{node}</TermCtx.Provider></QueryClientProvider>);
 }
 
-afterEach(cleanup);
+afterEach(() => { stagingSeriesPayload = null; cleanup(); });
 
 describe("unresolved identity conflicts in the staged views", () => {
   it("the eligibility panel lists the series an identity conflict withholds", async () => {
@@ -63,5 +65,15 @@ describe("unresolved identity conflicts in the staged views", () => {
     const text = document.body.textContent ?? "";
     expect(text).toMatch(/Unresolved identity conflict: Two issuers claim this ISIN\./);
     expect(text).not.toMatch(/not merged: identity conflict\./);
+  });
+
+  it("a collector staged history shows its collector source instead of Yahoo expansion", async () => {
+    stagingSeriesPayload = { ...defaultSeries(), display_blocked: null, identity_notes: [],
+      derivation: { source: "EGX_PUBLIC_BETA", n_rows: 60 } };
+    mount(<CompanyPanel />);
+    await screen.findByText(/Collector source EGX_PUBLIC_BETA \(60 rows\)/);
+    const text = document.body.textContent ?? "";
+    expect(text).toContain("EGX_PUBLIC_BETA (collector staged history; research-only, not admitted for decisions)");
+    expect(text).not.toContain("Yahoo chart API via the expansion package");
   });
 });

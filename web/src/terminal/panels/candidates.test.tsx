@@ -70,8 +70,8 @@ const DETAIL = (over: Record<string, unknown> = {}) => ({ meta: META, data: {
   ...over,
 } });
 
-function mount(staging = true) {
-  const value: TermValue = { mode: "real", theme: "dark", url: { view: "overview" }, go: () => undefined, report: undefined,
+function mount(staging = true, go: TermValue["go"] = () => undefined) {
+  const value: TermValue = { mode: "real", theme: "dark", url: { view: "overview" }, go, report: undefined,
     rid: undefined, staging, openPanel: () => undefined };
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   render(<QueryClientProvider client={qc}><TermCtx.Provider value={value}><CandidatesPanel /></TermCtx.Provider></QueryClientProvider>);
@@ -201,5 +201,16 @@ describe("candidate histories panel", () => {
     const alert = await screen.findByText(/Refused \(nothing written\): MANIFEST_DIGEST_MISMATCH/);
     expect(alert.closest("[role=alert]")).toBeTruthy();
     expect(mocks.candidateAction.mock.calls[0]![0]).toStrictEqual({ action: "import", confirm: "RESEARCH_ONLY" });
+  });
+
+  it("links a current candidate history to the terminal selection when clicked", async () => {
+    const go = vi.fn();
+    mocks.candidates.mockResolvedValue(LIST());
+    mocks.candidate.mockResolvedValue(DETAIL());
+    mount(true, go);
+    fireEvent.click(await screen.findByText("COMI.CA"));
+    const linkBtn = await screen.findByRole("button", { name: "Open in linked chart & company" });
+    fireEvent.click(linkBtn);
+    expect(go).toHaveBeenCalledWith(expect.objectContaining({ series: "ser_comi", stock: undefined }));
   });
 });

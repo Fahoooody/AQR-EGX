@@ -139,7 +139,7 @@ export function StagedListPanel() {
       <DTable label="Research-only staged histories" cols={cols} rows={rows} rowKey={(r) => r.series_id}
         selected={sel?.kind === "STAGING_DESCRIPTIVE" ? sel.id : undefined} onRow={(r) => select("STAGING_DESCRIPTIVE", r.series_id)}
         empty="No staged history matches this filter." />
-      <p className="foot">Historical reported closes from the expansion package for reading only: selecting one shows it in the linked chart
+      <p className="foot">Historical reported closes from the staged review home (expansion and collector histories) for reading only: selecting one shows it in the linked chart
         and company panels with its own research-only label. For v4 price-candidate histories and reconciliation masks, open Candidate
         histories. Neither feeds returns, forecasts, risk, portfolio values or suggestions.</p>
     </Pane>
