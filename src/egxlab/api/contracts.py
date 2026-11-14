@@ -685,6 +685,73 @@ class Research(Model):
     current_strategy: str | None
 
 
+class ScorecardCostOut(Model):
+    round_trip_bps: Num
+    basis: str
+    profile_id: str | None = None
+    profile_version: str | None = None
+
+
+class ScorecardEntryOut(Model):
+    security_id: str
+    direction: Literal["LONG", "FLAT", "ABSTAIN"]
+    status: Literal["PENDING", "MATURED", "ABSTAINED", "UNAVAILABLE"]
+    reason: str | None = None
+    abstain_reason: str | None = None
+    input_bar_version: int | None = None
+    input_recorded_at: datetime | None = None
+    entry_bar_version: int | None = None
+    exit_bar_version: int | None = None
+    gross_return: Num = None
+    net_return: Num = None
+    forward_status: str | None = None
+    forward_reasons: list[str] = Field(default_factory=list)
+    forward_version: str | None = None
+    bar_origins: list[str] = Field(default_factory=list)
+    bars_verified: bool = False
+
+
+class ScorecardItemOut(Model):
+    contract_version: str
+    selection_id: str
+    scorecard_id: str
+    revision: int
+    supersedes: str | None = None
+    correction_reason: str | None = None
+    superseded_by: str | None = None
+    origin: str
+    process_frozen_at: datetime
+    issued_at: datetime
+    anchor_session: date
+    horizon_sessions: int
+    model_id: str
+    model_config_hash: str
+    engine_version: str
+    baseline_model_id: str
+    cost: ScorecardCostOut
+    as_of: datetime
+    entry_session: date
+    exit_session: date
+    matures_at: datetime
+    counts: dict[str, int]
+    mean_net_return: Num = None
+    baseline_mean_net_return: Num = None
+    evidence_class: str
+    evidence_reasons: list[str] = Field(default_factory=list)
+    historical_evaluation: str
+    limitations: list[str] = Field(default_factory=list)
+    entries: list[ScorecardEntryOut] = Field(default_factory=list)
+    baseline_entries: list[ScorecardEntryOut] = Field(default_factory=list)
+
+
+class ScorecardsOut(Model):
+    scorecards: list[ScorecardItemOut]
+    excluded_other_origin: int
+    as_of: datetime
+    calendar_verification: str
+    notes: list[str] = Field(default_factory=list)
+
+
 # --------------------------------------------------------------------------- the owner's saved questions (T-023)
 # The two status vocabularies below are the service's own words, not new ones, and they never merge into one badge:
 # ``join_status`` is ``research.question.JOIN_STATUSES`` (what ``verified_join`` made of the owner's free text) and
