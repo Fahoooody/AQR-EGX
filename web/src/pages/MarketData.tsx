@@ -13,8 +13,8 @@ import { api, ApiError } from "../api";
 import { DatedLine } from "../charts";
 import { day, money, num, stamp, toNumber, UNAVAILABLE, type UrlState } from "../lib";
 import type {
-  TMarketAnnouncement, TMarketComponent, TMarketCorporateAction, TMarketFinancialSummary, TMarketSecurityCard,
-  TMarketSecurityRow, TMarketStates,
+  TMarketAnnouncement, TMarketComponent, TMarketCorporateAction, TMarketDataStatus, TMarketFinancialSummary,
+  TMarketSecurityCard, TMarketSecurityRow, TMarketStates,
 } from "../schemas";
 import { SimplePageNav } from "../simple/SimplePageNav";
 import { BCard, BHead, BPage } from "../shell/Bento";
@@ -118,6 +118,65 @@ function freshnessOf(state: string): { label: string; tone: Tone; icon: string; 
     label: state.toLowerCase().replace(/_/g, " "), tone: "neutral", icon: "info",
     help: "This program does not recognise this freshness state.",
   };
+}
+
+/**
+ * T-071. How the SERVED snapshot reads. These words describe recorded clocks and the build's own verdict, not a
+ * verified trading calendar: the calendar note is shown with every state, so "Recently published" can never be read as
+ * "this is today's verified EGX session". A partial keeps every reason the build recorded.
+ */
+const DATA_STATE: Record<TMarketDataStatus["state"], { label: string; tone: Tone; icon: string; help: string }> = {
+  MISSING: { label: "Missing", tone: "bad", icon: "block", help: "No market snapshot is being served to this home." },
+  STALE: {
+    label: "Stale", tone: "warn", icon: "warn",
+    help: "An older snapshot is still served: no newer capture has been published within the freshness window.",
+  },
+  PARTIAL: {
+    label: "Partial", tone: "warn", icon: "warn",
+    help: "A snapshot was published, but some collection components did not deliver. Their reasons are listed below.",
+  },
+  RECENT: {
+    label: "Recently published", tone: "good", icon: "check",
+    help: "A snapshot was published within the freshness window and its build verdict is OK.",
+  },
+  UNKNOWN: {
+    label: "Status unknown", tone: "neutral", icon: "info",
+    help: "A recorded clock or the build verdict cannot be read, so freshness and completeness are not established.",
+  },
+};
+
+/** Short words for the header chip: `.ob-chip` does not wrap, so a long label would overflow at phone width (review F4). */
+const DATA_CHIP: Record<TMarketDataStatus["state"], string> = {
+  MISSING: "Missing", STALE: "Stale", PARTIAL: "Partial", RECENT: "Recent", UNKNOWN: "Unknown",
+};
+
+function dataStatusLabel(state: TMarketDataStatus["state"] | undefined): string {
+  return state ? DATA_CHIP[state] : "Served";
+}
+
+function DataStatusBlock({ s }: { s: TMarketDataStatus }) {
+  const v = DATA_STATE[s.state];
+  return (
+    <div className="card stack" style={{ gap: 6 }} data-testid="market-data-status">
+      <div className="row" style={{ alignItems: "center", gap: 8 }}>
+        <Pill tone={v.tone} icon={v.icon}>{v.label}</Pill>
+        <span className="small">{v.help}</span>
+      </div>
+      <p className="tiny" style={{ margin: 0 }}>
+        {s.as_of_utc ? `As of ${stamp(s.as_of_utc)}` : "No recorded as-of time"}
+        {s.age_days === null ? "" : ` · ${s.age_days} elapsed day${s.age_days === 1 ? "" : "s"} since the recorded as-of time`}
+        {` · ${s.basis}`}.
+      </p>
+      {s.reasons.length ? (
+        <ul className="points tiny" style={{ margin: 0 }}>
+          {s.reasons.map((r, i) => <li key={i}>{r}</li>)}
+        </ul>
+      ) : null}
+      <Note tone="neutral" icon="info">
+        {s.calendar_note} <strong>Calendar status: {s.calendar_verified ? "VERIFIED" : "UNVERIFIED"}.</strong>
+      </Note>
+    </div>
+  );
 }
 
 function tokenText(map: Record<string, string>, token: string): string {
@@ -872,7 +931,7 @@ export function MarketDataPage({ url, go, theme }: {
       <div className="ob-grid">
         {/* the job of this page: what was collected, and how fresh and complete it is */}
         <BCard tone="lime" span="aq-span-8" tall={2} id="md-snap" title="Market snapshot">
-          <BHead id="md-snap" title="Market snapshot" side={<span className="ob-chip">{sd?.available ? "Served" : sd ? "Not served" : "…"}</span>} />
+          <BHead id="md-snap" title="Market snapshot" side={<span className="ob-chip" title={sd?.data_status ? DATA_STATE[sd.data_status.state].help : undefined}>{sd?.data_status ? dataStatusLabel(sd.data_status.state) : sd?.available ? "Served" : sd ? "Not served" : "…"}</span>} />
           {status.isLoading ? <p className="ob-muted" role="status">Checking the market snapshot…</p> : !sd ? <p className="ob-muted">The snapshot status could not be read.</p>
             : sd.available ? <>
               <div className="ob-row ob-figrow"><span className="aq-fig-l">{counts ? num(counts.securities, 0) : UNAVAILABLE}</span>
@@ -906,6 +965,14 @@ export function MarketDataPage({ url, go, theme }: {
         </span>
         {status.isLoading ? <Loading what="Checking the market snapshot" /> : null}
         {status.error ? <ErrorBox error={status.error} /> : null}
+        {status.data?.data.data_status ? <DataStatusBlock s={status.data.data.data_status} /> : null}
+        {status.data?.data.outcome ? (
+          <p className="tiny" style={{ margin: 0 }}>
+            Build verdict: <strong>{String(status.data.data.outcome.state ?? "not recorded")}</strong>
+            {status.data.data.outcome.exit_code === undefined ? null : ` (exit ${String(status.data.data.outcome.exit_code)})`}
+            . The build's own words are kept unchanged above and in each component.
+          </p>
+        ) : null}
         {status.data ? (
           status.data.data.available ? (
             <>

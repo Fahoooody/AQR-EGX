@@ -58,8 +58,22 @@ const status = (over: Record<string, unknown> = {}) => ({
   data: {
     available: true, reason: null, built_at_utc: "2026-10-25T18:00:00Z",
     published_at_utc: "2026-10-25T18:00:02Z", snapshot_file: "market_snapshot_20261025T180000Z.json",
+    outcome: null, data_status: null,
     collection: [component()], counts: null, notes: [], ...over,
   },
+});
+
+// T-071: the state of the SERVED snapshot, from the same recorded values as the saved 10 November build.
+const dataStatus = (over: Record<string, unknown> = {}) => ({
+  state: "PARTIAL", as_of_utc: "2026-11-10T17:34:08Z", age_days: 1,
+  basis: "published_at_utc (when this build became servable)",
+  reasons: [
+    "yahoo_price_history is BLOCKED — INSTRUMENT_TYPE_MISMATCH: Yahoo identifies these EGX instruments with a different instrument type.",
+    "egx_documents is BLOCKED — SOURCE_BOT_CHECK: A document source answered with a bot check, so no documents were collected from it.",
+  ],
+  calendar_verified: false,
+  calendar_note: "The EGX trading calendar is UNVERIFIED. No state here asserts that a recorded date was a trading session.",
+  ...over,
 });
 
 const list = (rows: unknown[]) => ({ meta: META, data: { total: rows.length, returned: rows.length, rows } });
@@ -121,6 +135,109 @@ describe("the market-data screen", () => {
     expect(envelope(MarketStatus).safeParse({
       meta: { ...META, context: "NOT_A_CONTEXT" }, data: { available: true },
     }).success).toBe(false);
+  });
+
+  // T-071. The client contract used to have no `outcome` and no `data_status` key, so zod silently stripped the
+  // build's PARTIAL verdict and its reasons before the page could show them.
+  it("keeps the build verdict and the snapshot data status instead of stripping them", () => {
+    const parsed = envelope(MarketStatus).parse({
+      meta: META,
+      data: {
+        available: true,
+        outcome: { state: "PARTIAL", exit_code: 2, reasons: ["yahoo_price_history is BLOCKED"] },
+        data_status: dataStatus({ state: "PARTIAL" }),
+      },
+    });
+    expect(parsed.data.outcome).toEqual({ state: "PARTIAL", exit_code: 2, reasons: ["yahoo_price_history is BLOCKED"] });
+    expect(parsed.data.data_status?.state).toBe("PARTIAL");
+    expect(parsed.data.data_status?.reasons.some((r) => r.includes("INSTRUMENT_TYPE_MISMATCH"))).toBe(true);
+    // An older service without the new fields still parses.
+    expect(envelope(MarketStatus).safeParse({ meta: META, data: { available: true } }).success).toBe(true);
+  });
+
+  // The three states the owner must be able to read at a glance, with every reason preserved.
+  it("names a legitimate partial result and shows both recorded reasons", async () => {
+    H.status = status({
+      outcome: { state: "PARTIAL", exit_code: 2 },
+      data_status: dataStatus({ state: "PARTIAL" }),
+    });
+    H.list = list([]);
+    H.card = null;
+    mount({ view: "market" });
+    const block = await screen.findByTestId("market-data-status");
+    expect(within(block).getByText("Partial")).toBeTruthy();
+    expect(within(block).getByText(/INSTRUMENT_TYPE_MISMATCH/)).toBeTruthy();
+    expect(within(block).getByText(/SOURCE_BOT_CHECK/)).toBeTruthy();
+    expect(within(block).getByText(/Calendar status: UNVERIFIED/)).toBeTruthy();
+    expect(screen.getByText(/Build verdict:/)).toBeTruthy();
+    expect(screen.queryByText(/Stale/)).toBeNull();
+  });
+
+  it("calls a stale snapshot stale and still keeps the partial reasons", async () => {
+    H.status = status({
+      outcome: { state: "PARTIAL", exit_code: 2 },
+      data_status: dataStatus({
+        state: "STALE", age_days: 10,
+        reasons: ["No newer market snapshot has been published for 10 elapsed days, beyond the 3-day freshness window.",
+          "yahoo_price_history is BLOCKED — INSTRUMENT_TYPE_MISMATCH", "egx_documents is BLOCKED — SOURCE_BOT_CHECK"],
+      }),
+    });
+    H.list = list([]);
+    H.card = null;
+    mount({ view: "market" });
+    const block = await screen.findByTestId("market-data-status");
+    expect(within(block).getByText("Stale")).toBeTruthy();
+    expect(within(block).getByText(/no newer market snapshot/i)).toBeTruthy();
+    expect(within(block).getByText(/INSTRUMENT_TYPE_MISMATCH/)).toBeTruthy();
+    expect(within(block).getByText(/SOURCE_BOT_CHECK/)).toBeTruthy();
+    expect(screen.queryByText("Recently published")).toBeNull();
+  });
+
+  it("says missing when no snapshot is served, without claiming a trading session was missed", async () => {
+    H.status = status({
+      available: false, reason: "No market snapshot has been built for this home.", built_at_utc: null,
+      collection: [], snapshot_file: null,
+      data_status: dataStatus({
+        state: "MISSING", as_of_utc: null, age_days: null,
+        basis: "No servable snapshot in the market home", reasons: ["No market snapshot has been built for this home."],
+      }),
+    });
+    H.list = null;
+    H.card = null;
+    mount({ view: "market" });
+    const block = await screen.findByTestId("market-data-status");
+    expect(within(block).getByText("Missing")).toBeTruthy();
+    expect(within(block).getByText(/Calendar status: UNVERIFIED/)).toBeTruthy();
+    // Both the status block and the empty state say this; the phrase must appear, not vanish behind one of them.
+    expect(screen.getAllByText(/No market snapshot is being served/).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("shows the hero chip as the data state, not just 'Served'", async () => {
+    H.status = status({ outcome: { state: "PARTIAL", exit_code: 2 }, data_status: dataStatus({ state: "PARTIAL" }) });
+    H.list = list([]);
+    H.card = null;
+    mount({ view: "market" });
+    await screen.findByTestId("market-data-status");
+    expect(screen.getAllByText("Partial").length).toBeGreaterThanOrEqual(2); // chip + status pill
+    expect(screen.queryByText("Served")).toBeNull();
+  });
+
+  it("calls a recently published complete build recent, with the calendar caveat still visible", async () => {
+    H.status = status({
+      outcome: { state: "OK", exit_code: 0 },
+      data_status: dataStatus({
+        state: "RECENT", age_days: 0,
+        reasons: ["A snapshot was published 0 elapsed day(s) ago and its build verdict is OK."],
+      }),
+    });
+    H.list = list([]);
+    H.card = null;
+    mount({ view: "market" });
+    const block = await screen.findByTestId("market-data-status");
+    expect(within(block).getByText("Recently published")).toBeTruthy();
+    expect(within(block).getByText(/0 elapsed days/)).toBeTruthy();
+    expect(within(block).getByText(/Calendar status: UNVERIFIED/)).toBeTruthy();
+    expect(screen.getAllByText("Recent").length).toBeGreaterThanOrEqual(1); // short chip word, no overflow
   });
 
   // FRESHNESS_UNKNOWN is a fourth quote state: the session label is never calendar-verified, so recency cannot be

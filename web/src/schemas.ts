@@ -819,11 +819,26 @@ export const MarketCounts = z.object({
   with_history: z.number(), with_financials: z.number(), needing_review: z.number(),
 });
 
-/** ``available: false`` is a state of the world (no snapshot built yet), not an error page. */
+/** T-071. The served snapshot's state, from recorded clocks and the build's verdict only. Never a calendar claim:
+ *  calendar_verified is false and the note says the EGX calendar is UNVERIFIED. A partial's reasons are verbatim. */
+export const MarketDataStatus = z.object({
+  state: z.enum(["MISSING", "STALE", "PARTIAL", "RECENT", "UNKNOWN"]),
+  as_of_utc: z.string().nullable().default(null), age_days: z.number().nullable().default(null),
+  basis: z.string(), reasons: z.array(z.string()).default([]),
+  calendar_verified: z.boolean().default(false),
+  calendar_note: z.string().default("The EGX trading calendar is UNVERIFIED. No state here asserts that a recorded "
+    + "date was a trading session, that a session was missed, or that a quote is calendar-fresh."),
+});
+
+/** ``available: false`` is a state of the world (no snapshot built yet), not an error page.
+ *  ``outcome`` used to be absent here, so zod silently stripped the build's PARTIAL verdict and its reasons; both it
+ *  and ``data_status`` must reach the page. */
 export const MarketStatus = z.object({
   available: z.boolean(), reason: z.string().nullable().default(null),
   built_at_utc: z.string().nullable().default(null), published_at_utc: z.string().nullable().default(null),
   snapshot_file: z.string().nullable().default(null),
+  outcome: z.record(z.string(), z.unknown()).nullable().default(null),
+  data_status: MarketDataStatus.nullable().default(null),
   collection: z.array(MarketComponent).default([]), counts: MarketCounts.nullable().default(null),
   notes: z.array(z.string()).default([]),
 });
@@ -946,6 +961,7 @@ export const MarketHistorySeries = z.object({
 });
 
 export type TMarketStatus = z.infer<typeof MarketStatus>;
+export type TMarketDataStatus = z.infer<typeof MarketDataStatus>;
 export type TMarketComponent = z.infer<typeof MarketComponent>;
 export type TMarketCounts = z.infer<typeof MarketCounts>;
 export type TMarketSecurityList = z.infer<typeof MarketSecurityList>;
