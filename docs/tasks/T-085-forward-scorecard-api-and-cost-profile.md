@@ -1,6 +1,6 @@
 # T-085 — Forward scorecard read-only API & Engine Settings cost profile bridge
 
-Status: REVIEW (awaiting owner merge approval; not integrated, not pushed)
+Status: DONE (integrated locally on claude/egx-quant-lab-build-xrej1s, not pushed)
 Writer: Antigravity / Gemini 4 Hydrogen Medium, 2026-11-14 Cairo
 Worktree: `C:\Users\mofah\Desktop\AQR-EGX-wt\T-085`   Branch: `task/T-085`   Base: `a6c33eb` (`claude/egx-quant-lab-build-xrej1s`)
 Resources: test-home
@@ -44,4 +44,9 @@ All stamps under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-085\runs\
 Independent read-only review completed by `research` subagent (`Model: pro`, conversation `2965f0b4-4b4d-43c0-8c54-6d8c58094b7e`) on commit `31f2242183a5bbc9ced5fca342c6740789850fe2`: **APPROVED_WITH_NOTES** (zero blocking findings; full report in `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-085\REVIEW_31f2242.md`).
 
 ## Next action
-Await separate owner approval to merge `task/T-085` into `claude/egx-quant-lab-build-xrej1s`. Do not merge or push without explicit owner authorization.
+Done locally on `claude/egx-quant-lab-build-xrej1s` (not pushed; worktree retained per owner cleanup boundary). UI exposure of `/api/v1/research/scorecards` proceeds in `T-087`.
+
+## Local Integration & Combined Acceptance (Batch 6)
+- **Merged locally**: `task/T-085` merged into `claude/egx-quant-lab-build-xrej1s` at `a5fcd00` alongside `task/T-086` at `d3ea99f` (zero file conflicts).
+- **Combined Check 1 (`309` passed, exit `0`, detached `d3ea99ff`)**: `python -m pytest tests/unit/test_api_scorecards.py tests/unit/test_research_scorecard.py tests/unit/test_integrated_outage_quota_stale_flows.py tests/unit/test_market_data_status.py tests/invariants/test_pipeline_daily.py tests/unit/test_api_app.py tests/unit/test_default_suite_isolation.py tests/unit/test_ca_ratio_forms.py tests/unit/test_ca_notice.py tests/unit/test_ca_transcript.py -q` — stamp `20261114T121654802Z_d4fc5d_d3ea99ff`.
+- **Combined Check 2 (`COMBINED_T085_T086_ACCEPTANCE_PASS`, exit `0`, detached `d3ea99ff`)**: verified `cost_from_fee_profile` (`owner-flat-egp2` = `4` bps, `scenario-pct-1.1` = `220` bps, per-home `home-custom` = `50` bps with store and failing closed without store, zero/unknown refusal), point-in-time `GET /api/v1/research/scorecards` (`as_of` before maturity `PENDING` vs after maturity `MATURED` `0.078` net return, `excluded_other_origin == 1`, `UNVERIFIED` calendar, no future selection/bar leak, `400` on malformed `as_of`) running alongside `/api/v1/market/status` (`PARTIAL`), `/api/v1/system`, and `/api/v1/system/freshness` with unchanged DB SHA-256 — stamp `20261114T122527458Z_cca972_d3ea99ff`.
