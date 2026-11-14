@@ -468,6 +468,129 @@ class ReadService:
                        "are saved in this home: each change adds a new version and keeps the earlier ones. Every edit "
                        "changes a profile's identity, and saved results keep the identity they ran with.")))
 
+    # ------------------------------------------------------------------ forward scorecards (T-085, read only)
+    def scorecards(self, *, as_of: str | None = None, scorecard_id: str | None = None) -> A.Envelope[A.ScorecardsOut]:
+        """Frozen dated forward-scorecard selections evaluated strictly as of ``as_of`` (or now), read only.
+
+        Filters by this home's allowed origins, counts excluded other-origin records, excludes selections stored after
+        ``as_of``, never invents missing prices or returns, and states calendar verification and evidence limits."""
+        from egxlab.extract.common import end_of_day_cairo
+        from egxlab.research import scorecard as SC
+        from egxlab.staging.core import EgxCalendar
+
+        raw = (as_of or "").strip()
+        if not raw:
+            eval_at = _now()
+        elif len(raw) == 10 and raw[4] == "-" and raw[7] == "-":
+            try:
+                eval_at = end_of_day_cairo(date.fromisoformat(raw))
+            except ValueError:
+                raise ValueError("as_of must be an ISO date (YYYY-MM-DD) or timezone-aware ISO datetime") from None
+        else:
+            try:
+                dt = datetime.fromisoformat(raw)
+            except ValueError:
+                raise ValueError("as_of must be an ISO date (YYYY-MM-DD) or timezone-aware ISO datetime") from None
+            if dt.tzinfo is None or dt.utcoffset() is None:
+                raise ValueError("as_of datetime must include a timezone offset (e.g. +02:00 or Z)")
+            eval_at = dt
+
+        def _entry_out(outcome: SC.EntryOutcome, frozen: SC.SelectionEntry | None) -> A.ScorecardEntryOut:
+            return A.ScorecardEntryOut(
+                security_id=outcome.security_id,
+                direction=outcome.direction,
+                status=outcome.status,
+                reason=outcome.reason,
+                abstain_reason=frozen.abstain_reason if frozen is not None else None,
+                input_bar_version=frozen.input_bar_version if frozen is not None else None,
+                input_recorded_at=frozen.input_recorded_at if frozen is not None else None,
+                entry_bar_version=outcome.entry_bar_version,
+                exit_bar_version=outcome.exit_bar_version,
+                gross_return=_num(outcome.gross_return),
+                net_return=_num(outcome.net_return),
+                forward_status=outcome.forward_status,
+                forward_reasons=list(outcome.forward_reasons),
+                forward_version=outcome.forward_version,
+                bar_origins=list(outcome.bar_origins),
+                bars_verified=outcome.bars_verified,
+            )
+
+        cal = EgxCalendar.load()
+        sc_filter = scorecard_id.strip() if isinstance(scorecard_id, str) and scorecard_id.strip() else None
+        items: list[A.ScorecardItemOut] = []
+        excluded = 0
+        with self.store() as s:
+            try:
+                all_sels = SC.list_scorecards(s, scorecard_id=sc_filter)
+            except sqlite3.OperationalError as e:
+                if "no such table" not in str(e):
+                    raise
+                all_sels = []
+            visible = [sel for sel in all_sels if sel.origin in self.origins]
+            excluded = len(all_sels) - len(visible)
+            for sel in visible:
+                try:
+                    rep = SC.evaluate(s, sel.selection_id, as_of=eval_at, calendar=cal)
+                except ValueError as e:
+                    if str(e).startswith("NOT_YET_STORED:"):
+                        continue
+                    raise
+                frozen_by_sec = {e.security_id: e for e in sel.entries}
+                base_by_sec = {e.security_id: e for e in sel.baseline_entries}
+                items.append(A.ScorecardItemOut(
+                    contract_version=rep.contract_version,
+                    selection_id=sel.selection_id,
+                    scorecard_id=sel.scorecard_id,
+                    revision=sel.revision,
+                    supersedes=sel.supersedes,
+                    correction_reason=sel.correction_reason,
+                    superseded_by=rep.superseded_by,
+                    origin=sel.origin.value,
+                    process_frozen_at=sel.process_frozen_at,
+                    issued_at=sel.issued_at,
+                    anchor_session=sel.anchor_session,
+                    horizon_sessions=sel.horizon_sessions,
+                    model_id=sel.model_id,
+                    model_config_hash=sel.model_config_hash,
+                    engine_version=sel.engine_version,
+                    baseline_model_id=sel.baseline_model_id,
+                    cost=A.ScorecardCostOut(
+                        round_trip_bps=_num(sel.cost.round_trip_bps),
+                        basis=sel.cost.basis,
+                        profile_id=sel.cost.profile_id,
+                        profile_version=sel.cost.profile_version,
+                    ),
+                    as_of=rep.as_of,
+                    entry_session=rep.entry_session,
+                    exit_session=rep.exit_session,
+                    matures_at=rep.matures_at,
+                    counts=dict(rep.counts),
+                    mean_net_return=_num(rep.mean_net_return),
+                    baseline_mean_net_return=_num(rep.baseline_mean_net_return),
+                    evidence_class=rep.evidence_class,
+                    evidence_reasons=list(rep.evidence_reasons),
+                    historical_evaluation=rep.historical_evaluation,
+                    limitations=list(rep.limitations),
+                    entries=[_entry_out(e, frozen_by_sec.get(e.security_id)) for e in rep.entries],
+                    baseline_entries=[_entry_out(e, base_by_sec.get(e.security_id)) for e in rep.baseline_entries],
+                ))
+
+        notes = [
+            "As-of evaluation only: outcomes exclude price bars and revisions recorded after the queried as_of timestamp.",
+            f"EGX calendar status is {cal.verification}: REAL forward results stay FORWARD_WITHHELD until the calendar is verified.",
+            "FIXTURE and DEMO scorecards represent software verification only, never forward investment performance.",
+        ]
+        return A.Envelope[A.ScorecardsOut](
+            meta=self.meta("RESEARCH", notes=notes),
+            data=A.ScorecardsOut(
+                scorecards=items,
+                excluded_other_origin=excluded,
+                as_of=eval_at,
+                calendar_verification=cal.verification,
+                notes=notes,
+            ),
+        )
+
     # ------------------------------------------------------------------ what each run pinned (T-070, read only)
     def run_pins(self) -> A.Envelope[A.RunPinsOut]:
         """The newest 30 daily reports and 30 research trials with exactly what each stored record pinned about its engine

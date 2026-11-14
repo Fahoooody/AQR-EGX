@@ -375,5 +375,50 @@ def evaluate(store: Store, selection_id: str, *, as_of: datetime, calendar) -> S
         limitations=limitations)
 
 
+def cost_from_fee_profile(
+    profile_id: str | None = None,
+    *,
+    store: Store | None = None,
+    reference_notional_egp: Decimal = Decimal("10000"),
+    on_date: date | None = None,
+    rulebook: object | None = None,
+    ctx: object | None = None,
+    basis: str | None = None,
+) -> CostAssumption:
+    """Turn an Engine Settings ``FeeProfile`` into a ``CostAssumption`` at ``reference_notional_egp``.
+
+    Uses ``execution.fees.cost_model`` and ``execution.fees.round_trip`` directly so flat, scenario, and verified
+    rule-schedule profiles keep their exact terms and ``execution.definition.cost_identity`` hash (no invented zeros).
+    """
+    from egxlab.execution import fees as F
+    from egxlab.execution.definition import cost_identity
+    from egxlab.execution.rules import RuleBook
+
+    if not isinstance(reference_notional_egp, Decimal) or not reference_notional_egp.is_finite() or reference_notional_egp <= 0:
+        raise ValueError("reference_notional_egp must be a finite positive Decimal")
+    prof = F.get_profile(profile_id, store=store)
+    rb = rulebook if rulebook is not None else RuleBook([])
+    model = F.cost_model(prof, rb, store=store)
+    day = on_date if on_date is not None else date.today()
+    fees, notional = F.round_trip(model, reference_notional_egp, Decimal("1"), day, ctx)
+    if not notional.is_finite() or notional <= 0:
+        raise ValueError(f"invalid round-trip notional {notional!r} for profile {prof.profile_id}")
+    round_trip_bps = (fees / notional) * BPS
+    identity = cost_identity(prof.profile_id, store=store)
+    sha16 = identity.split("@", 1)[1]
+    prof_ver = f"{prof.version}@{sha16}" if prof.version is not None else sha16
+    label = basis if basis is not None else f"{prof.status}: {prof.label} ({identity}; {reference_notional_egp} EGP reference notional)"
+    return CostAssumption(round_trip_bps=round_trip_bps, basis=label, profile_id=prof.profile_id, profile_version=prof_ver)
+
+
+def list_scorecards(store: Store, *, scorecard_id: str | None = None) -> list[ScorecardSelection]:
+    """Every stored ``ScorecardSelection``, optionally filtered by ``scorecard_id``, newest session and issue first."""
+    rows = store.query(ScorecardSelection)
+    if scorecard_id is not None:
+        rows = [s for s in rows if s.scorecard_id == scorecard_id]
+    return sorted(rows, key=lambda s: (s.anchor_session, s.issued_at, s.scorecard_id, s.revision), reverse=True)
+
+
 __all__ = ["CONTRACT_VERSION", "CostAssumption", "SelectionEntry", "ScorecardSelection", "EntryOutcome",
-           "ScorecardReport", "freeze_selection", "selection_history", "evaluate", "slot_id"]
+           "ScorecardReport", "freeze_selection", "selection_history", "list_scorecards", "evaluate", "slot_id",
+           "cost_from_fee_profile"]
