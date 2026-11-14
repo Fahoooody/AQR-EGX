@@ -1,0 +1,38 @@
+# T-088 — DR-013A Stage T3 fractional-entitlement handling for bonuses & splits
+
+Status: IN_PROGRESS
+Writer: Antigravity / Gemini 4 Hydrogen Medium, 2026-11-14 Cairo
+Worktree: `C:\Users\mofah\Desktop\AQR-EGX-wt\T-088`   Branch: `task/T-088`   Base: `8866528` (`claude/egx-quant-lab-build-xrej1s`)
+Resources: test-home (100% synthetic tmp fixtures; zero live notices, zero network)
+Frontend checks: not needed (ops CLI/notice recording & staging event gating only; no `web/` changes)
+
+## Goal
+Implement Stage T3 of `docs/decisions/DR-013A-notice-transcripts-ratio-forms-fractional.md` so notice recording (`src/egxlab/ops/ca_notice.py`), configuration (`config/fractional_keywords.json`), and staged event testing (`src/egxlab/staging/notice_events.py`) explicitly record and gate fractional-share handling instead of leaving T2 ratio conventions permanently blocked at `FRACTIONAL_HANDLING_NOT_RECORDED`.
+
+## Scope
+Editable:
+- `docs/tasks/T-088-dr013a-stage-t3-fractional-entitlement-handling.md` (this file)
+- `config/fractional_keywords.json` (new)
+- `src/egxlab/ops/ca_notice.py`
+- `src/egxlab/staging/notice_events.py`
+- `tests/unit/test_ca_fractional_handling.py` (new)
+
+Read-only / Untouched:
+- Integration branch `claude/egx-quant-lab-build-xrej1s` (candidate will stay at `Status: REVIEW` awaiting separate owner merge approval)
+- `tests/unit/test_ca_ratio_forms.py`, `tests/unit/test_ca_notice.py`, `tests/unit/test_ca_transcript.py` (preserve all existing T1/T2 tests green!)
+- `newsdoc/*`, `N-01` (`T-037`), `web/`, `data/`, live collector outputs
+
+## Acceptance
+- [ ] `config/fractional_keywords.json` (`version: "fractional-keywords/1"`) defines English and Arabic fractional-entitlement cue words and hashable config versioning.
+- [ ] `ca_notice.py` supports `FRACTIONAL_HANDLINGS` (`NONE_STATED`, `ROUNDED_IN_FAVOUR_OF_SMALL_HOLDERS_POOLED`, `ROUNDED_PER_HOLDER`, `CASH_IN_LIEU`, `SOLD_PROCEEDS_DISTRIBUTED`, `OTHER_STATED`, and `NOT_RECORDED`), verbatim `fractional_quote` checked against captured text basis, pooled small-holder exhaustion flag (`pooled_exhaustion_stated`), refusal when fractional wording appears in captured text without recording `fractional_handling`, parallel-version comparison flagging `FRACTIONAL_HANDLING_DISAGREE`, CLI flags on `record`, `correct`, and `withdraw`, and full backward compatibility with v1 (`V1_KEYS`) and T2 (`ratio_config_sha256`) tests when omitted on clean non-fractional notices.
+- [ ] `notice_events.py` gates Stage T3 cleanly: `NOT_RECORDED` / omitted on T2 -> `NOT_TESTED` (`FRACTIONAL_HANDLING_NOT_RECORDED`); `NONE_STATED` -> `EXACT (no fractional clause stated)` tested when dates present; `ROUNDED_IN_FAVOUR_OF_SMALL_HOLDERS_POOLED` with `n <= 20` and `pooled_exhaustion_stated=True` -> `NOMINAL (pooled residual allocation not modelled)` tested; `n > 20`, missing `pooled_exhaustion_stated`, or `ROUNDED_PER_HOLDER` / `CASH_IN_LIEU` / `SOLD_PROCEEDS_DISTRIBUTED` / `OTHER_STATED` -> `NOT_TESTED` (`UNSUPPORTED_TERMS`).
+- [ ] Clean-SHA `scripts\verify.ps1` pytest passes (`test_ca_fractional_handling.py`, `test_ca_ratio_forms.py`, `test_ca_notice.py`, `test_ca_transcript.py`), followed by independent read-only `research` (`Model: pro`) review.
+
+## Checks (stamps only, newest first)
+All stamps under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-088\runs\<stamp>\stamp.json`.
+
+| When (UTC) | Verdict | Tested identity | Command line | Stamp |
+| --- | --- | --- | --- | --- |
+
+## Review
+Pending implementation and verification.
