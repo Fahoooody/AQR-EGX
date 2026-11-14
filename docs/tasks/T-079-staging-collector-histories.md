@@ -1,6 +1,6 @@
 # T-079 — Browse Current Collector Histories in Staging API Without Quotes or Superseded Series
 
-Status: REVIEW
+Status: DONE (integrated locally at `b2efb755` / final batch `74048416`, not pushed)
 Writer: Antigravity / Gemini 4 Hydrogen Medium (directed by Orchestrator Argon), since 2026-11-13 23:18 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-079   Branch: task/T-079   Base: ac91a2b8f5dfa1f1839b72576ea02af132d51bad
 Resources: test-home (100% offline SQLite staging fixtures)
@@ -41,5 +41,14 @@ This file (`docs/tasks/T-079-staging-collector-histories.md`) and `outputs/tasks
 | --- | --- | --- | --- |
 | `022e0b5dfc205be52fe80ff1370b7c1460268698` | Read-only `research` subagent (`Model: pro`, conv `a2c25ac4`) | 0 blocking; 3 non-blocking/informational notes | **APPROVED** (`outputs/tasks/T-079/REVIEW_022e0b5.md`) |
 
+## Integration & Acceptance (Batch 5 — Closed)
+
+- Owner-authorized local integration landed `task/T-079` on `claude/egx-quant-lab-build-xrej1s` at `b2efb755fa60fc5ec7d4bbd7fd4e1d0777f53ae8` alongside `T-071` (`df1612b2`), `T-083` (`9718c209`), and `T-084` (`7404841638288792de640729254b4d1eb21deb12`).
+- Detached acceptance suite on merged `74048416` (`T-083-check`, recorded under `outputs/tasks/T-083/runs/`):
+  - `20261114T011428369Z_0c77b3_74048416`: PASS (`pytest --live-data` + Batch 5 backend tests, 120 passed, 1 warning)
+  - `20261114T012332901Z_f1d69e_74048416`, `20261114T012346209Z_93db78_74048416`, `20261114T012422034Z_f5f4b9_74048416`, `20261114T012438474Z_fdc505_74048416`: PASS (typecheck, 696 Vitest, Vite build, 30 Playwright e2e)
+  - `20261114T013301661Z_4d53b4_74048416`: PASS (`pytest -m invariant`, 567 passed, 3 skipped)
+  - `20261114T014856558Z_1feb1b_74048416`: PASS (`COMBINED_T071_T079_T083_PASS`: confirmed 3 current Staging history rows with collector vs expansion lineage in live browser)
+
 ## Next action
-Await owner approval to integrate `task/T-079` (`022e0b5d` code, bookkeeping on top) into `claude/egx-quant-lab-build-xrej1s`.
+Done locally (not pushed; worktree preserved). Push and worktree cleanup remain separate owner actions.
