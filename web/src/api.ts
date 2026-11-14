@@ -114,6 +114,13 @@ export const api = {
   saveFeeProfile: (body: S.FeeProfileBody, expectHome: string) =>
     send("POST", "/actions/fee-profile-save", body, S.ActionResult, expectHome),
   research: () => get("/research", S.Research),
+  scorecards: (params?: { scorecard_id?: string; as_of?: string }) => {
+    const p = new URLSearchParams();
+    if (params?.scorecard_id) p.set("scorecard_id", params.scorecard_id);
+    if (params?.as_of) p.set("as_of", params.as_of);
+    const qs = p.toString();
+    return get(`/research/scorecards${qs ? `?${qs}` : ""}`, S.ScorecardsOut);
+  },
   // The owner's saved questions (T-023). The address carries a thread id, never a record key, because a key holds "@".
   questions: () => get("/questions", S.SavedQuestionList),
   question: (threadId: string) => get(`/questions/${enc(threadId)}`, S.SavedQuestionDetail),
@@ -171,6 +178,8 @@ export const api = {
   quantExportUrl: (id: string, artifact: string) => `/api/v1/quant/experiments/${enc(id)}/export/${enc(artifact)}`,
   exportUrl: (rid: string, fmt: "md" | "html" | "json") => `/api/v1/reports/${enc(rid)}/export.${fmt}`,
 };
+
+export const fetchScorecards = api.scorecards;
 
 function enc(s: string): string {
   return encodeURIComponent(s);
