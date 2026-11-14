@@ -1,7 +1,8 @@
 # T-075 — Structured EGX News & WordPress Disclosure Intake Adapter
 
-Status: REVIEW
+Status: DONE
 Writer: Antigravity / Gemini 4 Hydrogen Medium (directed by Orchestrator Argon), since 2026-11-13 22:15 Cairo
+Integrator: Antigravity / Orchestrator Argon & Gemini 4 Hydrogen Medium (authorized by owner 2026-11-14)
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-075   Branch: task/T-075   Base: ac91a2b8f5dfa1f1839b72576ea02af132d51bad
 Resources: test-home (unit tests run 100% offline with inline synthetic fixtures)
 Frontend checks: not needed (backend extract/structured intake module only)
@@ -34,6 +35,7 @@ This file (`docs/tasks/T-075-structured-news-intake.md`) and `outputs/tasks/T-07
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-14T01:11:06Z | PASS (58 passed — detached Batch 4 acceptance) | `f0598a4c` (`T-082-check`, `-ExpectBranch DETACHED`, merged `T-075` @ `65407a1a`, `T-080` @ `0259be92`, `T-081` @ `437a6ffc`, `T-082` @ `f0598a4c`) | `python -m pytest tests/unit/test_extract_structured.py tests/unit/test_numeric_gate.py tests/unit/test_extract_docs.py tests/unit/test_dtale_inspect.py tests/unit/test_pit_replay.py tests/invariants/test_chronological_validation.py tests/unit/test_default_suite_isolation.py -v` | `outputs/tasks/T-082/runs/20261114T011043861Z_91feb1_f0598a4c/stamp.json` |
 | 2026-11-13T20:34:02Z | PASS (18 passed in 6.03s) | `7fe4b2eccd636c88d1c04b43867859d57f8554cb` (clean, 0 changed paths) | `python -m pytest tests/unit/test_extract_structured.py tests/unit/test_extract_docs.py -v` | `outputs/tasks/T-075/runs/20261113T203402952Z_806bc1_7fe4b2ec/stamp.json` |
 | 2026-11-13T20:23:02Z | PASS | `ac91a2b8` + pre-commit dirty `4ceb8f` | `python -m pytest tests/unit/test_extract_structured.py tests/unit/test_extract_docs.py -v` | `outputs/tasks/T-075/runs/20261113T202302944Z_4ceb8f_ac91a2b8/stamp.json` |
 | 2026-11-13T20:20:49Z | FAIL (exit 2 — reproduction before implementation) | `ac91a2b8` + dirty `437523` | `python -m pytest tests/unit/test_extract_structured.py -v` | `outputs/tasks/T-075/runs/20261113T202049291Z_437523_ac91a2b8/stamp.json` |
@@ -44,4 +46,4 @@ This file (`docs/tasks/T-075-structured-news-intake.md`) and `outputs/tasks/T-07
 | `7fe4b2eccd636c88d1c04b43867859d57f8554cb` | Read-only `research` subagent (`Model: pro`, conv `b54de5e5`) | 0 blocking; 0 non-blocking defects | **APPROVED** (`outputs/tasks/T-075/REVIEW_7fe4b2e.md`) |
 
 ## Next action
-Await owner approval to integrate `task/T-075` (`7fe4b2ec` code, bookkeeping on top) into `claude/egx-quant-lab-build-xrej1s`.
+Done and locally integrated into `claude/egx-quant-lab-build-xrej1s` (`65407a1a`, detached Batch 4 PASS `91feb1` at `f0598a4c`). Not pushed; keep worktrees until owner removes them.
