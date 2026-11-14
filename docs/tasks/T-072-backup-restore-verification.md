@@ -1,7 +1,8 @@
 # T-072 — Isolated backup and restore verification
 
-Status: REVIEW
+Status: DONE
 Writer: Antigravity / Gemini 4 Hydrogen Medium (directed by Orchestrator Argon), since 2026-11-13 20:35 Cairo
+Integrator: Antigravity / Orchestrator Argon & Gemini 4 Hydrogen Medium (authorized by owner 2026-11-14)
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-072   Branch: task/T-072   Base: ac91a2b8f5dfa1f1839b72576ea02af132d51bad
 Resources: test-home (unit tests use tmp_path; live_data test copies read-only homes into tmp_path without touching the source folders)
 Frontend checks: not needed (backend ops/backup/selfcheck and tests only)
@@ -36,6 +37,8 @@ This file (`docs/tasks/T-072-backup-restore-verification.md`) and `outputs/tasks
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-14T01:03:35Z | PASS (6 passed — detached acceptance) | `ea9ef8be` (`T-072-check`, `-ExpectBranch DETACHED`, merged `task/T-072`) | `python -m pytest tests/unit/test_backup_restore_isolated.py --live-data -v` | `outputs/tasks/T-072/runs/20261114T010154671Z_d38b78_ea9ef8be/stamp.json` |
+| 2026-11-14T01:01:48Z | PASS (52 passed, 1 deselected — detached acceptance) | `ea9ef8be` (`T-072-check`, `-ExpectBranch DETACHED`, merged `task/T-072`) | `python -m pytest tests/unit/test_backup_restore_isolated.py tests/unit/test_default_suite_isolation.py tests/unit/test_selfcheck_verdicts.py tests/invariants/test_pipeline_daily.py -v` | `outputs/tasks/T-072/runs/20261114T010109950Z_f18ac9_ea9ef8be/stamp.json` |
 | 2026-11-13T19:01:00Z | PASS (6 passed) | `e60ffc76` (clean) | `python -m pytest tests/unit/test_backup_restore_isolated.py --live-data -v` | `outputs/tasks/T-072/runs/20261113T185922013Z_1f30e1_e60ffc76/stamp.json` |
 | 2026-11-13T18:59:09Z | PASS (52 passed, 1 deselected) | `e60ffc76` (clean) | `python -m pytest tests/unit/test_backup_restore_isolated.py tests/unit/test_default_suite_isolation.py tests/unit/test_selfcheck_verdicts.py tests/invariants/test_pipeline_daily.py -v` | `outputs/tasks/T-072/runs/20261113T185840082Z_d5a7d2_e60ffc76/stamp.json` |
 | 2026-11-13T18:57:55Z | PASS (564 passed, 3 skipped) | `ac91a2b8` + dirty `7a83b564` (4 paths; same src/tests as `e60ffc76`) | `python -m pytest -m invariant -q -p no:cacheprovider` | `outputs/tasks/T-072/runs/20261113T184548919Z_7a6e7f_ac91a2b8/stamp.json` |
@@ -54,10 +57,11 @@ This file (`docs/tasks/T-072-backup-restore-verification.md`) and `outputs/tasks
 | `e60ffc7627d7fc0902a58e83979f824d33788abf` | Read-only `research` subagent (`Model: pro`, conv `e0862a1b`) | 0 blocking; 2 low-severity non-blocking defense-in-depth notes (`_safe_rel` null-byte handling, mid-restore cleanup) | **APPROVED** (`outputs/tasks/T-072/REVIEW_e60ffc7.md`) |
 
 ## Log (newest first)
+- 2026-11-14 03:04 Cairo Antigravity / Gemini 4 Hydrogen Medium: locally integrated `task/T-072` (`ea9ef8be`), detached acceptance PASS (`f18ac9`, `d38b78`); status DONE. Not pushed.
 - 2026-11-13 21:12 Antigravity / Gemini 4 Hydrogen Medium: clean-SHA checks (`d5a7d2`, `1f30e1`) and independent read-only review (`APPROVED`, `REVIEW_e60ffc7.md`) recorded; status set to `REVIEW` for owner integration.
 - 2026-11-13 20:58 Antigravity / Gemini 4 Hydrogen Medium: fixed `backup.py` and `selfcheck.py`; focused (52 passed), `--live-data` (6 passed), and `-m invariant` (564 passed, 3 skipped) all passed on dirty digest; committing code+tests for clean-SHA verification and read-only review.
 - 2026-11-13 20:39 Antigravity / Gemini 4 Hydrogen Medium: wrote reproduction tests in `tests/unit/test_backup_restore_isolated.py` and recorded FAIL stamp `349095` (3 failed, 2 passed).
 - 2026-11-13 20:36 Antigravity / Gemini 4 Hydrogen Medium: created worktree task/T-072 at ac91a2b and initialized task record T-072.
 
 ## Next action
-Await owner approval to integrate `task/T-072` (`e60ffc76` code, bookkeeping on top) into `claude/egx-quant-lab-build-xrej1s`.
+Owner: decide later whether to push or remove the `T-072` / `T-072-check` worktrees (kept intact under worktree policy).
