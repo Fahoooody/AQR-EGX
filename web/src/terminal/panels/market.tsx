@@ -304,10 +304,14 @@ function StagedCompany({ sel }: { sel: Selection }) {
       </dl>
       <h4>Source and lineage</h4>
       <dl className="kv-t">
-        <dt>Source</dt><dd>Yahoo chart API via the expansion package (shared upstream; not independent corroboration)</dd>
+        <dt>Source</dt><dd>{der.source && der.source !== "YAHOO_CHART_VIA_EXPANSION"
+          ? `${String(der.source)} (collector staged history; research-only, not admitted for decisions)`
+          : "Yahoo chart API via the expansion package (shared upstream; not independent corroboration)"}</dd>
         <dt>Address</dt><dd>{d.source_url ? <SourceAddress href={d.source_url} /> : UNAVAILABLE}</dd>
         <dt>Field</dt><dd>{d.price_field}</dd>
-        <dt>Selected derivation</dt><dd>{short(der.selected_derivation_id)} · parser {String(der.parser_version ?? UNAVAILABLE)}</dd>
+        <dt>Selected derivation</dt><dd>{der.selected_derivation_id
+          ? `${short(der.selected_derivation_id)} · parser ${String(der.parser_version ?? UNAVAILABLE)}`
+          : der.source ? `Collector source ${String(der.source)} (${String(der.n_rows ?? d.n_rows)} rows)` : `${UNAVAILABLE} · parser ${UNAVAILABLE}`}</dd>
         <dt>Rows hash</dt><dd title={String(der.rows_sha256 ?? "")}>{short(der.rows_sha256)}</dd>
         <dt>Derivation index</dt><dd title={String(d.selection?.derivation_index_sha256 ?? "")}>{short(d.selection?.derivation_index_sha256)}</dd>
         <dt>Selected at</dt><dd>{d.selection?.selected_at ? stamp(String(d.selection.selected_at)) : UNAVAILABLE}</dd>

@@ -63,7 +63,11 @@ function SeriesDetail({ id, theme }: { id: string; theme: string }) {
           <ul className="points small">
             {d.observations.map((o, i) => <li key={i}>Captured {stamp(String(o.observed_at_utc ?? ""))}, HTTP {String(o.status ?? "?")}, content hash <code>{String(o.content_sha256 ?? "").slice(0, 16)}…</code> ({String(o.provenance ?? "")})</li>)}
           </ul>
-          <p className="tiny" style={{ margin: 0 }}>Selected derivation <code>{der.selected_derivation_id}</code>; rows hash <code>{String(der.rows_sha256 ?? "").slice(0, 16)}…</code>; parser {der.parser_version}; staged by {der.adapter}.</p>
+          {der.selected_derivation_id ? (
+            <p className="tiny" style={{ margin: 0 }}>Selected derivation <code>{der.selected_derivation_id}</code>; rows hash <code>{String(der.rows_sha256 ?? "").slice(0, 16)}…</code>; parser {der.parser_version}; staged by {der.adapter}.</p>
+          ) : (
+            <p className="tiny" style={{ margin: 0 }}>Collector source <code>{String(der.source ?? "unknown")}</code> ({String(der.n_rows ?? d.n_rows)} staged rows).</p>
+          )}
           <p className="tiny" style={{ margin: 0 }}>Identity: listing status {String(d.identity.listing_status ?? "unknown")} ({String(d.identity.master_source ?? "")}). The provider labels this instrument "{d.provider_instrument_type ?? "unknown"}", which is not used.</p>
           {d.notes.length ? <ul className="points tiny">{d.notes.map((n, i) => <li key={i}>{n}</li>)}</ul> : null}
         </div>

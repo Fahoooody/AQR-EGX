@@ -13,7 +13,7 @@ import { api, ApiError } from "../../api";
 import { DatedLine } from "../../charts";
 import { day } from "../../lib";
 import type * as S from "../../schemas";
-import { useTerm } from "../context";
+import { useSelect, useTerm } from "../context";
 import { Chip, type Col, DTable, MetaChip, Pane, TEmpty, TError, TLoading } from "../kit";
 import {
   FILTERS, blockersFor, closeOnlyStatus, fieldState, filterHistories, ohlcLabel, recommendationStatus, type FilterId,
@@ -146,6 +146,7 @@ function Detail({ id, clar, pkg, onBack, pick }: {
   pick: number;
 }) {
   const { theme } = useTerm();
+  const select = useSelect();
   const q = useQuery({ queryKey: ["candidate", id], queryFn: () => api.candidate(id), retry: false });
   const pts = useMemo(() => (q.data?.data.points ?? []).map((p) => ({ date: p.session, value: p.close })), [q.data]);
   // The heading is brought to the top of the view once per pick, and only when this history's answers are on screen:
@@ -176,6 +177,11 @@ function Detail({ id, clar, pkg, onBack, pick }: {
         <h4 ref={heading} style={{ margin: 0 }}>{h.symbol} <span className="dim">· ISIN {h.isin ?? "not recorded"}</span></h4>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
           <button type="button" className="btn rd-back" onClick={onBack}>Back to the list</button>
+          {h.current ? (
+            <button type="button" className="btn" onClick={() => select("STAGING_DESCRIPTIVE", h.series_id)}>
+              Open in linked chart &amp; company
+            </button>
+          ) : null}
           <Chip kind="warn">RESEARCH_ONLY</Chip>
           <Chip kind={h.current ? "stage" : "plain"}>{h.current ? "Current copy" : "Superseded copy"}</Chip>
           <BlockingChip h={h} />
