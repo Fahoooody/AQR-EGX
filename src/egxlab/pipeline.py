@@ -18,6 +18,7 @@ Properties:
 from __future__ import annotations
 
 import json
+import subprocess
 import traceback
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -32,7 +33,7 @@ from egxlab import contracts as C
 from egxlab.agents.attempts import StoreJournal, attempts_where, usage_summary
 from egxlab.agents.providers import MockProvider, RunBudget, make_provider, ProviderUnavailable
 from egxlab.agents.roles import analyse_news, write_narrative
-from egxlab.config import Settings
+from egxlab.config import ROOT, Settings
 from egxlab.contracts import canonical_json, content_hash, utcnow
 from egxlab.db.store import Store
 from egxlab.execution import definition as DEF
@@ -54,6 +55,13 @@ from egxlab.research import registry
 from egxlab.research.scoring import evaluate_mature
 
 PRIMARY_MODEL = "baseline.empirical.v1"
+
+
+def _git_rev() -> str:
+    try:
+        return subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True, timeout=5).stdout.strip() or "unknown"
+    except Exception:
+        return "unknown"
 
 
 class DailyReport(C.Record):
@@ -675,6 +683,9 @@ def _run_daily(store: Store, settings: Settings, started: list[str], *, as_of: d
         "ai_usage": budget.summary(),
         "inputs": {"bars_rows": int(len(bars)), "feature_set": f"{fs.name}@{fs.version}", "rule_ids": sorted({r.rule_id for r in rb.rules}),
                    "approval_id": None if approval is None else approval.approval_id},
+        "rules_in_force": DEF.rules_in_force(rb, as_of, trade_context(store, None, as_of, settings),
+                                             cost_profile=settings.cost_profile, store=store),
+        "code_revision": _git_rev(),
     }
     status = "PARTIAL" if stage_errors or unpriced else "COMPLETE"
     if partial_reissue and latest_partial_rep is not None:
