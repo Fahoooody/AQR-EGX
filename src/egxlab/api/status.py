@@ -452,4 +452,336 @@ def freshness(svc: ReadService, window: int | None) -> A.Envelope[A.Freshness]:
     return A.Envelope[A.Freshness](meta=svc.meta("STORED_HISTORY"), data=data)
 
 
-__all__ = ["research", "system", "freshness", "collector_runs", "scheduled_task", "TASK_NAME"]
+_QUOTA_BOT_MARKERS = (
+    "429",
+    "quota",
+    "rate limit",
+    "rate-limit",
+    "too many requests",
+    "403",
+    "bot check",
+    "bot-check",
+    "captcha",
+    "cloudflare",
+)
+
+
+def _is_quota_or_bot_text(text: str) -> bool:
+    """Return True when an error or stderr message describes throttling, quota exhaustion, or a bot block."""
+    low = text.lower()
+    return any(marker in low for marker in _QUOTA_BOT_MARKERS)
+
+
+def _classify_collector_steps(runs: list[A.CollectorRun]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Extract failing and throttled/bot-blocked steps from the newest collector run."""
+    if not runs:
+        return [], []
+    outages: list[dict[str, Any]] = []
+    blocked: list[dict[str, Any]] = []
+    for step in runs[0].steps:
+        if step.exit_code == 0 and not step.timed_out:
+            continue
+        note = (step.note or "").strip()
+        if not step.timed_out and note and _is_quota_or_bot_text(note):
+            blocked.append({
+                "source": f"collector:{step.step}",
+                "layer": "collector",
+                "state": "BLOCKED",
+                "code": "HTTP_429_OR_BOT_CHECK",
+                "exit_code": step.exit_code,
+                "timed_out": False,
+                "reason": note,
+            })
+        else:
+            outages.append({
+                "source": f"collector:{step.step}",
+                "layer": "collector",
+                "state": "FAILED",
+                "code": "TIMEOUT" if step.timed_out else f"EXIT_{step.exit_code}",
+                "exit_code": step.exit_code,
+                "timed_out": step.timed_out,
+                "reason": note or f"step {step.step} exited with code {step.exit_code}",
+            })
+    return outages, blocked
+
+
+def _classify_market_snapshot(
+    svc: "ReadService",
+    collector_root: "Path | None",
+    market_home: "Path | None",
+    now: "datetime | None",
+) -> tuple[dict[str, Any], dict[str, Any] | None, list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], bool]:
+    """Read served market status (or assess an unpublishable collector failure) cleanly without side effects."""
+    from pathlib import Path
+    from egxlab.api.market_view import MarketService, snapshot_data_status
+    from egxlab.market.build import build as build_market
+
+    ms = MarketService(svc, market_home).status().data
+    m_data_status = (
+        snapshot_data_status(
+            available=True,
+            built_at_utc=ms.built_at_utc,
+            published_at_utc=ms.published_at_utc,
+            outcome=ms.outcome,
+            reason=ms.reason,
+            now=now,
+        )
+        if now is not None and ms.available
+        else dict(ms.data_status or {})
+    )
+    m_outcome = dict(ms.outcome) if isinstance(ms.outcome, dict) else None
+    collection = list(ms.collection or [])
+    signal_present = bool(ms.available)
+
+    # When no servable snapshot exists (for example, after an unpublishable exit-5 failure), build purely in memory
+    # from retained collector records so primary capture outages never look like an empty "MISSING" home.
+    if not ms.available and collector_root is not None:
+        croot = Path(collector_root)
+        if (croot / "captures").is_dir() or (croot / "runs").is_dir():
+            doc = build_market(croot, now=now)
+            m_outcome = dict(doc.get("outcome") or {})
+            collection = list(doc.get("collection") or [])
+            signal_present = True
+            if m_outcome.get("state") == "FAILED":
+                m_data_status = {
+                    **m_data_status,
+                    "state": "FAILED",
+                    "reasons": list(m_outcome.get("reasons") or []),
+                }
+
+    outages: list[dict[str, Any]] = []
+    blocked: list[dict[str, Any]] = []
+    stale: list[dict[str, Any]] = []
+    for comp in collection:
+        c = comp.model_dump() if hasattr(comp, "model_dump") else dict(comp)
+        cid = str(c.get("component") or "unknown")
+        cstate = str(c.get("state") or "UNKNOWN")
+        errors = [e for e in (c.get("errors") or []) if isinstance(e, dict)]
+        codes = {str(e.get("code") or "") for e in errors}
+        reasons_text = "; ".join(str(e.get("text")) for e in errors if e.get("text")) or f"{cid} is {cstate}"
+        is_blocked = (
+            cstate == "BLOCKED"
+            or bool(codes & {"SOURCE_BOT_CHECK", "INSTRUMENT_TYPE_MISMATCH", "SOURCE_REFUSED"})
+            or _is_quota_or_bot_text(reasons_text)
+        )
+        if is_blocked:
+            blocked.append({
+                "source": cid,
+                "layer": "market",
+                "state": cstate,
+                "code": ", ".join(sorted(c for c in codes if c)) or cstate,
+                "reason": reasons_text,
+            })
+        elif cstate == "FAILED" or bool(codes & {"SNAPSHOT_ABORTED", "FAILED", "TIMEOUT"}):
+            outages.append({
+                "source": cid,
+                "layer": "market",
+                "state": cstate,
+                "code": ", ".join(sorted(c for c in codes if c)) or cstate,
+                "reason": reasons_text,
+            })
+
+    if m_data_status.get("state") == "STALE":
+        stale.append({
+            "source": "market_snapshot",
+            "layer": "market",
+            "state": "STALE",
+            "age_days": m_data_status.get("age_days"),
+            "as_of_utc": m_data_status.get("as_of_utc"),
+            "reason": "; ".join(str(r) for r in (m_data_status.get("reasons") or [])) or "market snapshot is stale",
+        })
+    return m_data_status, m_outcome, outages, blocked, stale, signal_present
+
+
+def _classify_report_impact(
+    svc: "ReadService",
+    latest_run: A.RunRow | None,
+) -> tuple[dict[str, Any] | None, list[dict[str, Any]], list[dict[str, Any]]]:
+    """Inspect the latest visible DailyReport/RunRow for flags, stage errors, and withheld valuations."""
+    run_detail: dict[str, Any] = {}
+    with svc.store() as s:
+        vis, _ = svc._visible(s)
+        if latest_run is not None:
+            row = s.conn.execute("SELECT detail FROM runs WHERE run_id = ?", (latest_run.run_id,)).fetchone()
+            if row and row["detail"]:
+                try:
+                    parsed = json.loads(row["detail"])
+                    if isinstance(parsed, dict):
+                        run_detail = parsed
+                except ValueError:
+                    run_detail = {}
+    vis = sorted(vis, key=lambda r: (r.as_of_session, r.issued_at), reverse=True)
+    outages: list[dict[str, Any]] = []
+    stale: list[dict[str, Any]] = []
+    if vis:
+        rep = vis[0]
+        body = rep.body if isinstance(rep.body, dict) else {}
+        cov = body.get("coverage") if isinstance(body.get("coverage"), dict) else {}
+        book = body.get("book") if isinstance(body.get("book"), dict) else {}
+        run_match = latest_run if latest_run and latest_run.run_id == rep.run_id else None
+        raw_flags = cov.get("flags") or (run_detail.get("flags") if run_match else None) or []
+        raw_errs = cov.get("stage_errors") or (run_detail.get("stage_errors") if run_match else None) or []
+        flags = [str(f) for f in raw_flags] if isinstance(raw_flags, list) else []
+        stage_errors = [str(e) for e in raw_errs] if isinstance(raw_errs, list) else []
+        val_unavail = list(book.get("valuation_unavailable") or [])
+        rep_status = (
+            run_match.status
+            if run_match is not None
+            else ("PARTIAL" if (stage_errors or val_unavail) else "COMPLETE")
+        )
+        as_of_str = rep.as_of_session.isoformat() if hasattr(rep.as_of_session, "isoformat") else str(rep.as_of_session)
+        report_id: str | None = rep.report_id
+        holdings_value = book.get("holdings_value")
+    elif latest_run is not None:
+        raw_flags = run_detail.get("flags")
+        raw_errs = run_detail.get("stage_errors")
+        flags = [str(f) for f in raw_flags] if isinstance(raw_flags, list) else []
+        stage_errors = [str(e) for e in raw_errs] if isinstance(raw_errs, list) else (
+            [latest_run.status_text] if latest_run.stage_errors > 0 or latest_run.status == "FAILED" else []
+        )
+        val_unavail = (
+            [str(v) for v in run_detail["valuation_unavailable"]]
+            if isinstance(run_detail.get("valuation_unavailable"), list)
+            else []
+        )
+        rep_status = latest_run.status
+        as_of_str = str(latest_run.as_of)
+        report_id = None
+        holdings_value = None
+    else:
+        return None, [], []
+
+    stale_flag = next((str(f) for f in flags if "MARKET_DATA_STALE" in str(f)), None)
+    if stale_flag is not None:
+        stale.append({
+            "source": f"report:{as_of_str}",
+            "layer": "report",
+            "state": "STALE",
+            "reason": stale_flag,
+        })
+    if stage_errors:
+        outages.append({
+            "source": "report:stage_errors",
+            "layer": "report",
+            "state": "FAILED",
+            "code": "STAGE_FAILED",
+            "reason": "; ".join(str(e) for e in stage_errors),
+        })
+    impact = {
+        "report_id": report_id,
+        "as_of_session": as_of_str,
+        "status": rep_status,
+        "flags": flags,
+        "stage_errors": stage_errors,
+        "valuation_unavailable": val_unavail,
+        "holdings_value": holdings_value,
+        "proposal_withheld": any("PROPOSAL_WITHHELD" in str(f) for f in flags),
+        "stale_flagged": stale_flag is not None,
+    }
+    return impact, outages, stale
+
+
+def source_outage_and_staleness_summary(
+    svc: "ReadService",
+    *,
+    collector_root: "Path | None" = None,
+    market_home: "Path | None" = None,
+    staging_home: "Path | None" = None,
+    now: "datetime | None" = None,
+) -> "dict[str, Any]":
+    """Read-only integrated summary of collector outages, quotas/bot-blocks, stale data, and daily-report impact."""
+    from egxlab.api.service import NotFound
+    from egxlab.api.staging_view import StagingService
+    from egxlab.staging.core import EgxCalendar
+
+    cal = EgxCalendar.load()
+    calendar_verification = cal.verification
+    calendar_verified = calendar_verification == "VERIFIED"
+
+    runs = collector_runs(collector_root, limit=6)
+    col_outages, col_blocked = _classify_collector_steps(runs)
+    m_status, m_outcome, mkt_outages, mkt_blocked, mkt_stale, mkt_signal = _classify_market_snapshot(
+        svc, collector_root, market_home, now
+    )
+
+    outage_sources = [*col_outages, *mkt_outages]
+    quota_or_bot_blocked = [*col_blocked, *mkt_blocked]
+    stale_sources = [*mkt_stale]
+
+    db_available = svc.settings.db_path.is_file()
+    report_impact: dict[str, Any] | None = None
+    if db_available:
+        sys_data = system(svc, None, collector_root).data
+        fresh_data = freshness(svc, None).data
+        for row in fresh_data.rows:
+            if row.status == "STALE":
+                stale_sources.append({
+                    "source": f"bars:{row.ticker or row.security_id}",
+                    "layer": "database",
+                    "state": row.status,
+                    "security_id": row.security_id,
+                    "ticker": row.ticker,
+                    "last_bar": str(row.last_bar) if row.last_bar else None,
+                    "coverage_pct": row.coverage_pct,
+                    "missing": row.missing,
+                    "origin": row.origin,
+                })
+        latest_run = sys_data.runs[0] if sys_data.runs else None
+        report_impact, rep_outages, rep_stale = _classify_report_impact(svc, latest_run)
+        outage_sources.extend(rep_outages)
+        stale_sources.extend(rep_stale)
+
+    staging_summary: dict[str, Any] | None = None
+    if staging_home is not None and svc.mode == "real":
+        try:
+            sg = StagingService(svc, staging_home, collector_root=collector_root).summary().data
+            staging_summary = {
+                "home_name": sg.home_name,
+                "series": sg.series,
+                "rejected": sg.rejected,
+                "first_session": sg.first_session,
+                "last_session": sg.last_session,
+                "decision": sg.decision,
+                "warnings": list(sg.warnings),
+                "unresolved": sg.unresolved,
+            }
+        except NotFound:
+            staging_summary = None
+
+    has_signal = db_available or bool(runs) or mkt_signal or staging_summary is not None
+    if not has_signal:
+        overall_state = "MISSING"
+    elif outage_sources or (m_outcome and m_outcome.get("state") == "FAILED") or m_status.get("state") == "FAILED":
+        overall_state = "OUTAGE"
+    elif stale_sources:
+        overall_state = "STALE"
+    elif quota_or_bot_blocked or m_status.get("state") == "PARTIAL" or (
+        report_impact is not None and report_impact.get("status") == "PARTIAL"
+    ):
+        overall_state = "PARTIAL"
+    else:
+        overall_state = "OK"
+
+    return {
+        "overall_state": overall_state,
+        "calendar_verified": calendar_verified,
+        "calendar_verification": calendar_verification,
+        "outage_sources": outage_sources,
+        "quota_or_bot_blocked": quota_or_bot_blocked,
+        "stale_sources": stale_sources,
+        "market_data_status": m_status,
+        "market_outcome": m_outcome,
+        "staging_summary": staging_summary,
+        "report_impact": report_impact,
+    }
+
+
+__all__ = [
+    "research",
+    "system",
+    "freshness",
+    "collector_runs",
+    "scheduled_task",
+    "source_outage_and_staleness_summary",
+    "TASK_NAME",
+]
