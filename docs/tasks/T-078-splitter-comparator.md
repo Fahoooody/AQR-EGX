@@ -1,7 +1,8 @@
 # T-078 — Mixed-Horizon Label-End Disjointness Guard, CPCV & Splitter Comparator
 
-Status: REVIEW
+Status: DONE
 Writer: Antigravity / Gemini 4 Hydrogen Medium (directed by Orchestrator Argon), since 2026-11-13 22:25 Cairo
+Integrator: Antigravity / Orchestrator Argon & Gemini 4 Hydrogen Medium (authorized by owner 2026-11-14)
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-078   Branch: task/T-078   Base: ac91a2b8f5dfa1f1839b72576ea02af132d51bad
 Resources: test-home (100% offline synthetic session/return fixtures)
 Frontend checks: not needed (backend research/validation module only)
@@ -33,6 +34,7 @@ This file (`docs/tasks/T-078-splitter-comparator.md`) and `outputs/tasks/T-078/R
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-14T01:08:32Z | PASS (104 passed — detached Batch 3 acceptance) | `10ddc0dd` (`T-078-check`, `-ExpectBranch DETACHED`, merged `T-076` @ `5215d4a0`, `T-077` @ `44d21b3a`, `T-078` @ `10ddc0dd`) | `python -m pytest tests/unit/test_openfigi_corroboration.py tests/unit/test_identity_master.py tests/unit/test_quant_pairs_fixed_income_contract.py tests/unit/test_quant_pairs.py tests/unit/test_quant_fixed_income.py tests/unit/test_validation_splitter_comparator.py tests/invariants/test_chronological_validation.py -v` | `outputs/tasks/T-078/runs/20261114T010817363Z_4a4975_10ddc0dd/stamp.json` |
 | 2026-11-13T21:03:44Z | PASS | `abbfabf07f023efdc77f038cfe6111111a0a9cf3` (clean, 0 changed paths) | `python -m pytest -m invariant -q -p no:cacheprovider` | `outputs/tasks/T-078/runs/20261113T210344881Z_1c65c4_abbfabf0/stamp.json` |
 | 2026-11-13T20:52:23Z | PASS (28 passed in 580.77s) | `abbfabf07f023efdc77f038cfe6111111a0a9cf3` (clean, 0 changed paths) | `python -m pytest tests/unit/test_validation_splitter_comparator.py tests/invariants/test_chronological_validation.py tests/unit/test_quant_research_inference.py tests/invariants/test_continuous_runner.py -v` | `outputs/tasks/T-078/runs/20261113T205223996Z_c8b784_abbfabf0/stamp.json` |
 | 2026-11-13T20:31:25Z | PASS (10 passed) | `ac91a2b8` + pre-commit dirty `a81545` | `python -m pytest tests/unit/test_validation_splitter_comparator.py tests/invariants/test_chronological_validation.py -v` | `outputs/tasks/T-078/runs/20261113T203125364Z_a81545_ac91a2b8/stamp.json` |
@@ -44,4 +46,4 @@ This file (`docs/tasks/T-078-splitter-comparator.md`) and `outputs/tasks/T-078/R
 | `abbfabf07f023efdc77f038cfe6111111a0a9cf3` | Read-only `research` subagent (`Model: pro`, conv `3302ac51`) | 0 blocking; 3 informational/non-blocking notes | **APPROVED** (`outputs/tasks/T-078/REVIEW_abbfabf.md`) |
 
 ## Next action
-Await owner approval to integrate `task/T-078` (`abbfabf0` code, bookkeeping on top) into `claude/egx-quant-lab-build-xrej1s`.
+Done and locally integrated into `claude/egx-quant-lab-build-xrej1s` (`10ddc0dd`, detached Batch 3 PASS `4a4975` at `10ddc0dd`). Not pushed; keep worktrees until owner removes them.
