@@ -1,7 +1,8 @@
 # T-073 — Same-session PARTIAL report reissue and idempotency conflict resolution
 
-Status: REVIEW
+Status: DONE
 Writer: Antigravity / Gemini 4 Hydrogen Medium (directed by Orchestrator Argon), since 2026-11-13 21:02 Cairo
+Integrator: Antigravity / Orchestrator Argon & Gemini 4 Hydrogen Medium (authorized by owner 2026-11-14)
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-073   Branch: task/T-073   Base: ac91a2b8f5dfa1f1839b72576ea02af132d51bad
 Resources: test-home (isolated tmp_path fixtures only)
 Frontend checks: not needed (backend pipeline / forecast / risk invariants only)
@@ -38,6 +39,8 @@ This file (`docs/tasks/T-073-partial-report-reissue.md`) and `outputs/tasks/T-07
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-14T01:06:57Z | PASS (combined `T-073` + `T-074` PARTIAL->COMPLETE reissue + `run-pins` probe) | `f40adf73` (`T-074-check`, `-ExpectBranch DETACHED`, after merging `T-073` @ `48d6f4bd` + `T-074` @ `f40adf73`) | `python .../scratch/probe_t073_t074.py` | `outputs/tasks/T-074/runs/20261114T010650705Z_a88bfc_f40adf73/stamp.json` |
+| 2026-11-14T01:06:30Z | PASS (73 passed — detached combined acceptance) | `f40adf73` (`T-074-check`, `-ExpectBranch DETACHED`, merged `T-073` + `T-074`) | `python -m pytest tests/invariants/test_partial_report_reissue.py tests/unit/test_api_run_pins.py tests/invariants/test_d1_missing_held_price.py tests/invariants/test_d1_failure_state_residuals.py tests/invariants/test_pipeline_daily.py tests/unit/test_api_app.py -v` | `outputs/tasks/T-074/runs/20261114T010520233Z_3be6e4_f40adf73/stamp.json` |
 | 2026-11-13T19:35:45Z | PASS (38 passed) | `c2ae4376` (clean) | `python -m pytest tests/invariants/test_partial_report_reissue.py tests/invariants/test_d1_missing_held_price.py tests/invariants/test_d1_failure_state_residuals.py tests/invariants/test_pipeline_daily.py -v` | `outputs/tasks/T-073/runs/20261113T193446043Z_5614c9_c2ae4376/stamp.json` |
 | 2026-11-13T19:32:26Z | PASS (570 passed, 3 skipped, 0 failed) | `ac91a2b8` + dirty | `python -m pytest -m invariant -q -p no:cacheprovider` | `outputs/tasks/T-073/runs/20261113T191828430Z_2d55a8_ac91a2b8/stamp.json` |
 | 2026-11-13T19:17:43Z | PASS (38 passed) | `ac91a2b8` + dirty | `python -m pytest tests/invariants/test_partial_report_reissue.py tests/invariants/test_d1_missing_held_price.py tests/invariants/test_d1_failure_state_residuals.py tests/invariants/test_pipeline_daily.py -v` | `outputs/tasks/T-073/runs/20261113T191647261Z_4fb2d3_ac91a2b8/stamp.json` |
@@ -55,9 +58,10 @@ This file (`docs/tasks/T-073-partial-report-reissue.md`) and `outputs/tasks/T-07
 | `c2ae437698256e1e97e8533ddf0186f8de7733c7` | Antigravity research subagent / Gemini Pro (read-only, conv `2a33b9cf`) | None (0 blocking, 3 architectural notes confirming multi-hop `reissue_of` chain, exhaustive `cand_body` diffing, and `paper_step` `pp` disambiguation) | APPROVED — `outputs/tasks/T-073/REVIEW_c2ae437.md` |
 
 ## Log (newest first)
+- 2026-11-14 03:07 Cairo Antigravity / Gemini 4 Hydrogen Medium: locally integrated `task/T-073` (`48d6f4bd`) alongside `task/T-074` (`f40adf73`); combined detached acceptance PASS (`3be6e4`, `a88bfc`); status DONE. Not pushed.
 - 2026-11-13 21:55 Antigravity / Gemini 4 Hydrogen Medium: recorded clean-SHA focused PASS (`5614c9` on `c2ae4376`) and independent read-only Pro review (`APPROVED`); moved task status to `REVIEW` awaiting owner integration approval.
 - 2026-11-13 21:33 Antigravity / Gemini 4 Hydrogen Medium: recorded focused PASS (`4fb2d3`) and full `-m invariant` PASS (`2d55a8`, 570 passed / 3 skipped); staging clean implementation commit before clean-SHA verification and read-only review.
 - 2026-11-13 21:02 Antigravity / Gemini 4 Hydrogen Medium: created worktree task/T-073 at ac91a2b and initialized task record T-073.
 
 ## Next action
-Owner: authorize local integration of `task/T-073` (code commit `c2ae437698256e1e97e8533ddf0186f8de7733c7`) into `claude/egx-quant-lab-build-xrej1s`, followed by detached acceptance verification.
+Owner: decide later whether to push or remove the `T-073` / `T-074-check` worktrees (kept intact under worktree policy).
