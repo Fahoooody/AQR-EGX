@@ -1,6 +1,6 @@
 # T-084 — Owner Guide / Runbook, Licence Inventory & Usable Research Release Record
 
-Status: REVIEW
+Status: DONE (integrated locally at `74048416`, not pushed)
 Writer: Antigravity / Gemini 4 Hydrogen Medium (directed by Orchestrator Argon), since 2026-11-13 23:45 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-084   Branch: task/T-084   Base: ac91a2b8f5dfa1f1839b72576ea02af132d51bad
 Resources: test-home (100% offline documentation, licence inventory & CLI AST parity verification)
@@ -44,5 +44,14 @@ This file (`docs/tasks/T-084-owner-runbook-and-release-record.md`) and `outputs/
 | --- | --- | --- | --- |
 | `4481084bde6265e195d735b17a4d0c7c9b87f87e` | Read-only `research` subagent (`Model: pro`, conv `2bbff903`) | 0 blocking; 2 non-blocking/informational notes | **APPROVED** (`outputs/tasks/T-084/REVIEW_4481084.md`) |
 
+## Integration & Acceptance (Batch 5 — Closed)
+
+- Owner-authorized local integration landed `task/T-084` on `claude/egx-quant-lab-build-xrej1s` at `7404841638288792de640729254b4d1eb21deb12` alongside `T-071` (`df1612b2`), `T-079` (`b2efb755`), and `T-083` (`9718c209`).
+- Detached acceptance suite on merged `74048416` (`T-083-check`, recorded under `outputs/tasks/T-083/runs/`):
+  - `20261114T011428369Z_0c77b3_74048416`: PASS (backend + `--live-data` including `test_owner_runbook_and_release_record.py`, 120 passed, 1 warning)
+  - `20261114T012332901Z_f1d69e_74048416`, `20261114T012346209Z_93db78_74048416`, `20261114T012422034Z_f5f4b9_74048416`, `20261114T012438474Z_fdc505_74048416`: PASS (frontend typecheck, 696 Vitest, Vite build, 30 Playwright e2e)
+  - `20261114T013301661Z_4d53b4_74048416`: PASS (`pytest -m invariant`: 567 passed, 3 skipped)
+  - `20261114T014856558Z_1feb1b_74048416`: PASS (`COMBINED_T071_T079_T083_PASS`)
+
 ## Next action
-Await owner approval to integrate `task/T-084` (`4481084b` docs/tests, bookkeeping on top) into `claude/egx-quant-lab-build-xrej1s`.
+Done locally (not pushed; worktree preserved). Push and worktree cleanup remain separate owner actions.
