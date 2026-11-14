@@ -27,7 +27,7 @@ Git (`data/evidence_local/terminal_compare/`).
 
 | Source | Version | Licence | What is held | Status |
 |---|---|---|---|---|
-| "Finance Bento" by Vasnev.art, source pasted by the owner from `21st.dev/@romanvasnev/components/finance-bento` | not stated | **MIT, owner-confirmed 7 November 2026** ("Confirm it's MIT", T-051 Owner decisions). The 21st.dev listing shows `License: mit`; no licence file was seen by an agent. A paid template of the same name exists at `craftwork.design/product/finance-bento/` under other terms; the owner's confirmation covers the 21st.dev source used here | `web/src/components/ui/finance-bento.tsx` and a synthetic demo entry; credit badge kept as attribution | On `task/T-051` only, outside the application build. Not integrated. |
+| "Finance Bento" by Vasnev.art, source pasted by the owner from `21st.dev/@romanvasnev/components/finance-bento` | not stated | **MIT, owner-confirmed 7 November 2026** ("Confirm it's MIT", T-051 Owner decisions). The 21st.dev listing shows `License: mit`; no licence file was seen by an agent. A paid template of the same name exists at `craftwork.design/product/finance-bento/` under other terms; the owner's confirmation covers the 21st.dev source used here | `web/src/components/ui/finance-bento.tsx`, `web/src/shell/Bento.tsx`, and Overview/Terminal app shell integration | Integrated into `claude/egx-quant-lab-build-xrej1s` via `T-052`, `T-053`, and `T-054` (attribution badge preserved). |
 
 ## Candidate reuse, recorded only (not used)
 
@@ -107,3 +107,17 @@ install or licence check.
 
 LSE, TradingAgents and Backtrader snapshots are outside this repository, under
 `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\`. Third-party notices must travel with any code copied later.
+
+## Completion Campaign Tooling & Evaluated Open-Source Candidates (Nov 2026)
+
+| Package / Service | Version / Scope | Licence | Role & Environment Boundary |
+| --- | --- | --- | --- |
+| `@playwright/test` (`web/package.json` `devDependencies`) | `1.63.0` | Apache-2.0 | Repeatable browser e2e & accessibility runner (`npm run e2e`, `T-064`–`T-070`; not shipped in Python bundle). |
+| `@axe-core/playwright` (`web/package.json` `devDependencies`) | `4.13.0` | MPL-2.0 | Automated WCAG 2.x A/AA scans and pixel-measured gradient contrast verification (`T-064`, `T-069`; dev/test only). |
+| `gs-quant` (`pyproject.toml` `[project.optional-dependencies].gsquant`) | `2.2.5` (trialled offline on pandas `2.3.3`) | Apache-2.0 | Optional timeseries analytics provider (`T-055` integrated offline scope); shared install `uv sync --extra gsquant` remains gated on owner approval. |
+| `OpenFIGI` API v3 (`T-076`) | Public HTTPS v3 mapping sample + offline cache | Public API terms (no key used for sample) | Optional current-identity corroboration wrapper (`src/egxlab/ops/openfigi.py`); AQR dated records remain authoritative. |
+| `skfolio` (`T-078`) | `1.12.7` (feasibility benchmark; `outputs/aqr_open_source_trials_20261108/skfolio.json`) | BSD-3-Clause | Research splitter comparator reference (`compare_splitter_regimes`); AQR label-end splitter remains authoritative. |
+| `Arelle` | `2.47.4` (offline synthetic XBRL trial; `arelle.json`) | Apache-2.0 | Feasibility verified on local XBRL fixture + negative unit check; kept **deferred** unless a confirmed real EGX XBRL filing source exists. |
+| `QuantConnect LEAN` | `2.5.18229` + NodaTime `3.3.7` TZDB `2026f` calendar prototype | Apache-2.0 | Prototype Cairo calendar adapter only; upstream lacks EGX entries and NuGet warnings (`DotNetZip`, `System.Drawing.Common`) keep engine replacement held. |
+| `D-Tale` (`T-080`) | Optional local analyst wrapper (`src/egxlab/ops/dtale_inspect.py`) | LGPL-2.1 | Loopback-only wrapper operating on SHA-verified copies of collector exports; gracefully degrades when absent from shared environment. |
+| `Point72 CSP` (`T-081`) | Optional streaming graph runtime (`csp`, `T-081` bounded offline replay) | Apache-2.0 | Probed cleanly in `src/egxlab/research/pit_replay.py` with deterministic `native_monotonic_pit_engine` fallback; shared install gated. |
