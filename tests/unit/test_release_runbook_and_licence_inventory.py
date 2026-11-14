@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import ast
+import json
 import re
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -87,6 +89,26 @@ def test_reuse_and_licences_inventory_covers_campaign_dependencies() -> None:
     # Finance Bento status must reflect T-052..T-054 integration rather than only standalone T-051 branch.
     assert "T-052" in text and "integrated" in text.lower()
 
+    # T-089: every declared Python & web manifest dependency must be inventoried in REUSE_AND_LICENCES.md.
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    pkg_re = re.compile(r"^([A-Za-z0-9._-]+)")
+    py_specs: list[str] = list(pyproject.get("project", {}).get("dependencies", []))
+    for extra_pkgs in pyproject.get("project", {}).get("optional-dependencies", {}).values():
+        py_specs.extend(extra_pkgs)
+    for group_pkgs in pyproject.get("dependency-groups", {}).values():
+        py_specs.extend(group_pkgs)
+    lower_text = text.lower()
+    for spec in py_specs:
+        m = pkg_re.match(spec.strip())
+        assert m, f"Unparseable Python dependency spec: {spec!r}"
+        name = m.group(1)
+        assert name.lower() in lower_text, f"REUSE_AND_LICENCES.md missing Python dependency {name!r}"
+
+    web_pkg = json.loads((ROOT / "web" / "package.json").read_text(encoding="utf-8"))
+    for section in ("dependencies", "devDependencies"):
+        for name in web_pkg.get(section, {}):
+            assert name.lower() in lower_text, f"REUSE_AND_LICENCES.md missing web {section} package {name!r}"
+
 
 def test_usable_research_release_acceptance_separates_software_from_validation() -> None:
     rel_path = DOCS / "RELEASE_ACCEPTANCE_USABLE_RESEARCH.md"
@@ -97,6 +119,8 @@ def test_usable_research_release_acceptance_separates_software_from_validation()
         "NOT VALIDATED",
         "Owner Approval Gates",
         "T-071",
+        "T-085",
+        "T-086",
         "T-037",
         "Rule 7",
         "EGX-Research-Collector-v1",

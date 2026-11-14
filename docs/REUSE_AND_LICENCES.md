@@ -121,3 +121,76 @@ LSE, TradingAgents and Backtrader snapshots are outside this repository, under
 | `QuantConnect LEAN` | `2.5.18229` + NodaTime `3.3.7` TZDB `2026f` calendar prototype | Apache-2.0 | Prototype Cairo calendar adapter only; upstream lacks EGX entries and NuGet warnings (`DotNetZip`, `System.Drawing.Common`) keep engine replacement held. |
 | `D-Tale` (`T-080`) | Optional local analyst wrapper (`src/egxlab/ops/dtale_inspect.py`) | LGPL-2.1 | Loopback-only wrapper operating on SHA-verified copies of collector exports; gracefully degrades when absent from shared environment. |
 | `Point72 CSP` (`T-081`) | Optional streaming graph runtime (`csp`, `T-081` bounded offline replay) | Apache-2.0 | Probed cleanly in `src/egxlab/research/pit_replay.py` with deterministic `native_monotonic_pit_engine` fallback; shared install gated. |
+
+---
+
+## 9. Complete Manifest Dependency, Licence & Reproducible Environment Inventory (`T-089`)
+
+This section audits every runtime, optional, development, and web dependency declared in [`pyproject.toml`](../pyproject.toml) (`requires-python = ">=3.11,<3.13"`) and [`web/package.json`](../web/package.json) (`egx-quant-lab-web@0.1.0`, `"UNLICENSED"` private UI) against on-disk package metadata in `C:\Users\mofah\AppData\Local\egx-py312\Lib\site-packages` and `web/node_modules`.
+
+### Reproducible Install Procedure (Clean Environment)
+
+- **Python core + lockfile:** Run `uv sync --locked --no-install-project` (or `pip install -e .` inside Python `3.11`/`3.12`) using committed `uv.lock`; optional extras (`--extra ml`, `--extra research`, `--extra quant`, `--extra qlib`, `--extra ai`, `--extra gsquant`) remain opt-in and off by default. Note that `pymupdf` (`AGPL-3.0 or Artifex Commercial License`) triggers AGPL obligations if distributed or exposed as a network service rather than personal local research.
+- **Web frontend:** Run `npm --prefix web ci --prefer-offline` using committed `web/package-lock.json` (`npm run build` outputs static assets served locally by `egxlab`).
+
+### Python Declared Dependencies (`pyproject.toml`)
+
+| Scope | Spec (`pyproject.toml`) | Installed in `egx-py312` | Licence Observed (`*.dist-info/METADATA`) | Redistribution / Policy Note |
+| --- | --- | --- | --- | --- |
+| Core runtime | `pydantic>=2.8,<3` | `2.13.5` | MIT | Request/schema validation |
+| Core runtime | `pandas>=2.2,<3` | `2.3.3` | BSD-3-Clause | Tabular time-series & research frames |
+| Core runtime | `numpy>=1.26,<3` | `2.5.3` | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | Numerical arrays & linear algebra |
+| Core runtime | `pyarrow>=16` | `25.0.1` | Apache-2.0 | Parquet bar/feature storage |
+| Core runtime | `duckdb>=1.0` | `1.5.6` | MIT (`License :: OSI Approved :: MIT License`) | Local analytical SQL queries |
+| Core runtime | `streamlit>=1.38` | `1.65.0` | Apache-2.0 | Legacy UI helper components |
+| Core runtime | `plotly>=5.22` | `7.1.0` | MIT | Chart JSON specs |
+| Core runtime | `scipy>=1.13` | `1.18.1` | BSD-3-Clause (`Enthought/SciPy`, `OSI :: BSD License` classifier) | Statistical tests & optimization |
+| Core runtime | `tomli-w>=1.0` | `1.2.0` | MIT (`License :: OSI Approved :: MIT License`) | TOML config serialization |
+| Core runtime | `rapidfuzz>=3.9` | `3.14.6` | MIT | Entity/security fuzzy matching |
+| Core runtime | `feedparser>=6.0` | `6.0.14` | BSD-2-Clause | RSS/Atom intake parsing |
+| Core runtime | `trafilatura>=1.12` | `2.3.0` | Apache-2.0 | Web article text extraction |
+| Core runtime | `pymupdf>=1.24` | `1.28.2` | **AGPL-3.0 or Artifex Commercial** (`Dual Licensed - GNU AFFERO GPL 3.0 or Artifex Commercial License`) | Local personal use only unless licensed; copyleft notice applies if distributed/served |
+| Core runtime | `httpx>=0.27` | `0.28.1` | BSD-3-Clause | Local/explicitly-gated HTTP client |
+| Core runtime | `starlette>=1.0,<2` | `1.7.0` | BSD-3-Clause | Loopback API server |
+| Core runtime | `uvicorn>=0.30` | `0.54.0` | BSD-3-Clause | Loopback ASGI host |
+| Extra `research` | `lightgbm>=4.3` | `4.7.0` | MIT | Gradient-boosted tabular models |
+| Extra `research` | `cvxpy>=1.5` | `1.9.3` | Apache-2.0 | Convex portfolio optimization |
+| Extra `research` | `arch>=7.0` | `8.0.0` | NCSA | Volatility / GARCH models |
+| Extra `research` | `statsmodels>=0.14` | `0.15.0` | BSD-3-Clause | Econometric tests & regression |
+| Extra `ml` | `scikit-learn>=1.9,<2` | `1.9.1` | BSD-3-Clause (`+ MSVC runtime DLLs in wheel`) | See Section 8 wheel notice |
+| Extra `quant` | `statsmodels==0.15.0` | `0.15.0` | BSD-3-Clause | Pinned parity for quant extra |
+| Extra `quant` | `arch==8.0.0` | `8.0.0` | NCSA | Pinned parity for quant extra |
+| Extra `quant` | `PyPortfolioOpt==1.6.0` | `1.6.0` | MIT | Mean-variance / hierarchical comparator |
+| Extra `quant` | `cvxpy==1.9.3` | `1.9.3` | Apache-2.0 | Pinned solver frontend |
+| Extra `quant` | `QuantLib==1.44` | `1.44` | BSD-3-Clause | Fixed-income day-count & accrual checks |
+| Extra `quant` | `lightgbm==4.7.0` | `4.7.0` | MIT | Pinned tree learner |
+| Extra `qlib` | `pyqlib==0.9.7` | Not installed in `egx-py312` | Upstream MIT (`optional extra`) | Isolated comparison only; not enabled in shared venv |
+| Extra `ai` | `anthropic>=0.60` | Not installed in `egx-py312` | Upstream MIT (`optional extra`) | Optional narrative adapter; gated on owner approval |
+| Extra `gsquant` | `gs-quant==2.2.5` | Not installed in `egx-py312` | Apache-2.0 | Optional timeseries analytics; shared install gated on owner approval |
+| Dev group | `pytest>=8.2` | `9.1.1` | MIT | Test runner (dev only) |
+| Dev group | `hypothesis>=6.100` | `6.168.4` | MPL-2.0 | Property-based invariants (dev only) |
+| Dev group | `pytest-timeout>=2.3` | `2.4.0` | MIT | Test timeout guard (dev only) |
+
+### Web Frontend Declared Dependencies (`web/package.json`)
+
+| Scope | Package | Pinned Version | Licence (`package.json`) | Role |
+| --- | --- | --- | --- | --- |
+| Runtime | `@tanstack/react-query` | `5.104.1` | MIT | Client API cache & polling |
+| Runtime | `dockview-react` | `8.4.1` | MIT | Multi-pane terminal docking layout |
+| Runtime | `lightweight-charts` | `5.2.1` | Apache-2.0 | Canvas OHLCV price & indicator charts |
+| Runtime | `react` | `19.3.0` | MIT | UI component runtime |
+| Runtime | `react-dom` | `19.3.0` | MIT | Browser DOM renderer |
+| Runtime | `zod` | `4.6.5` | MIT | Strict frontend API response validation |
+| Dev/Test | `@axe-core/playwright` | `4.13.0` | MPL-2.0 | WCAG 2.2 AA browser accessibility audits |
+| Dev/Test | `@playwright/test` | `1.63.0` | Apache-2.0 | Headless browser e2e test suite |
+| Dev/Test | `@testing-library/dom` | `10.4.2` | MIT | DOM testing queries |
+| Dev/Test | `@testing-library/react` | `16.3.3` | MIT | React unit test harness |
+| Dev/Test | `@testing-library/user-event` | `14.6.7` | MIT | Simulated user input |
+| Dev/Test | `@types/react` | `19.3.0` | MIT | TypeScript definitions |
+| Dev/Test | `@types/react-dom` | `19.3.0` | MIT | TypeScript definitions |
+| Dev/Test | `@vitejs/plugin-react` | `6.1.2` | MIT | Vite React Fast Refresh / JSX plugin |
+| Dev/Test | `jsdom` | `30.1.2` | MIT | Headless DOM environment for Vitest |
+| Dev/Test | `playwright-core` | `1.63.0` | Apache-2.0 | Browser automation core |
+| Dev/Test | `typescript` | `5.9.3` | Apache-2.0 | Static typechecking (`tsc --noEmit`) |
+| Dev/Test | `vite` | `8.3.3` | MIT | Production bundle builder |
+| Dev/Test | `vitest` | `5.0.3` | MIT | Frontend unit test runner |

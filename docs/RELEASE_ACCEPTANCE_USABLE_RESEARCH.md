@@ -4,24 +4,33 @@
 
 ---
 
-## 1. Software Capabilities Ready Across Reviewed Task Branches (Awaiting Owner Integration Approval)
+## 1. Software Capabilities Integrated Locally (`claude/egx-quant-lab-build-xrej1s` at `8866528`) & Open Review Queue
 
-All tasks below completed isolated implementation on dedicated task branches from `ac91a2b`, carry clean-SHA `scripts\verify.ps1` PASS stamps (`0 changed paths`, zero protected-data warnings), and passed independent read-only Pro reviews (`APPROVED`):
+Batches 1–6 (**`T-071`–`T-086`**) are now integrated locally on `claude/egx-quant-lab-build-xrej1s` (`8866528`, **not pushed**) with combined batch acceptance checks and independent read-only Pro reviews recorded. Three additional tasks (**`T-087`–`T-089`**) are staged on isolated worktrees for separate owner local merge approval:
 
-| Task | Branch / Last Code SHA | Scope Delivered | Clean-SHA Stamp / Review |
+| Task | Status / Branch | Scope Delivered | Stamp / Review Evidence |
 | --- | --- | --- | --- |
-| **T-071** | `task/T-071` (`00f39a2` / `5ed2ec6`) | Truthful market-data freshness / PARTIAL / STALE / MISSING visibility (prior active writer) | Prior REVIEW-READY (`tests/unit -m "not slow"` partition 4194 passed) |
-| **T-072** | `task/T-072` (`e60ffc76`) | Isolated backup & restore verification (`COPY_DIRS`, SQLite integrity, traversal guard, `library.verify`) | `d5a7d2` (52p), `7a6e7f` (-m invariant), `1f30e1` (--live-data 6p); `REVIEW_e60ffc7.md` |
-| **T-073** | `task/T-073` (`c2ae4376`) | Same-session PARTIAL report reissue (`reissue_of`, deferred report/risk writes, `paper_step` collision guard) | `5614c9` (38p), `2d55a8` (-m invariant); `REVIEW_c2ae437.md` |
-| **T-074** | `task/T-074` (`6e2cc76f`) | Engine Settings daily pipeline pinning (`rules_in_force`, `cost_profile`, `code_revision` + unknown-terms API) | `bc38d0` (101p); `REVIEW_6e2cc76.md` |
-| **T-075** | `task/T-075` (`7fe4b2ec`) | Structured news/event intake pilot (`NEWS_INTAKE_EVENT_TYPES`, dual clocks, hash-chained store, non-causality refusal) | `806bc1` (18p); `REVIEW_7fe4b2e.md` |
-| **T-076** | `task/T-076` (`4ffa7497`) | Optional OpenFIGI identity corroboration wrapper (offline cache, unambiguous EC filter, `AQR` dated authority kept) | `4b23bd` (52p); `REVIEW_4ffa749.md` |
-| **T-077** | `task/T-077` (`8e48458a`) | Section 5 quant fixes: pairs max-hold/signal timing docstring alignment + fixed-income clean/dirty accrued-interest contract | `9b6f3e` (118p); `REVIEW_8e48458.md` |
-| **T-078** | `task/T-078` (`abbfabf0`) | Mixed-horizon label-end disjointness guard, purged walk-forward / CPCV & skfolio comparator (`-m invariant` clean) | `c8b784` (28p), `1c65c4` (`-m invariant` pass); `REVIEW_abbfabf.md` |
-| **T-079** | `task/T-079` (`022e0b5d`) | Expose current collector histories (`EGX_PUBLIC_BETA`, `YAHOO_CHART`) in `StagingService` without quotes/superseded series | `f5e27c` (80p, 1 deselected); `REVIEW_022e0b5.md` |
-| **T-080** | `task/T-080` (`dea8c5a2`) | Local D-Tale copied-export wrapper (SHA-256 tree manifest, loopback bind, anomaly checks, graceful absent fallback) | `868ea3` (24p); `REVIEW_dea8c5a.md` |
-| **T-081** | `task/T-081` (`3003ca6f`) | Bounded offline dual-clock PIT event replay (Point72 CSP probe + `native_monotonic_pit_engine`, restatement invariance) | `d9de9b` (8p); `REVIEW_3003ca6.md` |
-| **T-082** | `task/T-082` (`7eaa0717`) | Material financial numeric verification gate (`SECOND_CHECK_REQUIRED`, dash-zero/sign/scale/scope/clock rejections, PIT export) | `c284d2` (17p); `REVIEW_7eaa071.md` |
+| **T-071** | Integrated (`claude/egx-quant-lab-build-xrej1s`) | Truthful market-data freshness / PARTIAL / STALE / MISSING visibility | Batch 2 Playwright + pytest integration acceptance (`445/445`) |
+| **T-072** | Integrated | Isolated backup & restore verification (`COPY_DIRS`, SQLite integrity, traversal guard, `library.verify`) | `d5a7d2` (52p), `7a6e7f`, `1f30e1`; `REVIEW_e60ffc7.md` |
+| **T-073** | Integrated | Same-session PARTIAL report reissue (`reissue_of`, deferred report/risk writes, `paper_step` collision guard) | `5614c9` (38p), `2d55a8`; `REVIEW_c2ae437.md` |
+| **T-074** | Integrated | Engine Settings daily pipeline pinning (`rules_in_force`, `cost_profile`, `code_revision` + unknown-terms API) | `bc38d0` (101p); `REVIEW_6e2cc76.md`; combined T-073+T-074 pipeline checks |
+| **T-075** | Integrated | Structured news/event intake pilot (`NEWS_INTAKE_EVENT_TYPES`, dual clocks, hash-chained store, non-causality refusal) | `806bc1` (18p); `REVIEW_7fe4b2e.md` |
+| **T-076** | Integrated | Optional OpenFIGI identity corroboration wrapper (offline cache, unambiguous EC filter, `AQR` dated authority kept) | `4b23bd` (52p); `REVIEW_4ffa749.md` |
+| **T-077** | Integrated | Section 5 quant fixes: pairs max-hold/signal timing docstring alignment + fixed-income clean/dirty accrued-interest contract | `9b6f3e` (118p); `REVIEW_8e48458.md` |
+| **T-078** | Integrated | Mixed-horizon label-end disjointness guard, purged walk-forward / CPCV & skfolio comparator (`-m invariant` clean) | `c8b784` (28p), `1c65c4`; `REVIEW_abbfabf.md` |
+| **T-079** | Integrated | Expose current collector histories (`EGX_PUBLIC_BETA`, `YAHOO_CHART`) in `StagingService` without quotes/superseded series | `f5e27c` (80p, 1 deselected); `REVIEW_022e0b5.md` |
+| **T-080** | Integrated | Local D-Tale copied-export wrapper (SHA-256 tree manifest, loopback bind, anomaly checks, graceful absent fallback) | `868ea3` (24p); `REVIEW_dea8c5a.md` |
+| **T-081** | Integrated | Bounded offline dual-clock PIT event replay (Point72 CSP probe + `native_monotonic_pit_engine`, restatement invariance) | `d9de9b` (8p); `REVIEW_3003ca6.md` |
+| **T-082** | Integrated | Material financial numeric verification gate (`SECOND_CHECK_REQUIRED`, dash-zero/sign/scale/scope/clock rejections, PIT export) | `c284d2` (17p); `REVIEW_7eaa071.md` |
+| **T-083** | Integrated | Frontend UI & workflow coverage for Batches 1–2 flows + end-to-end Playwright walkthrough against matching backend | Integrated locally in Batch 2 (`aqr_egx.db` / API / UI aligned) |
+| **T-084** | Integrated | Owner runbook, release acceptance boundary, and campaign licence inventory (`OWNER_GUIDE_AND_RUNBOOK.md`) | Integrated locally before Batch 6 (`T-085`/`T-086`) |
+| **T-085** | Integrated (`85a248c`) | Collector outage/quota visibility, stale-data status flags, and `PARSED_RESEARCH_ONLY` / `QUARANTINED` diagnostic rows | Clean-SHA + combined `T-085`+`T-086` acceptance (`309` passed, `COMBINED_T085_T086_ACCEPTANCE_PASS`) |
+| **T-086** | Integrated (`8866528`) | Forward scorecard PIT `as_of` and fee-profile matching (`scorecard.py`, API endpoints `/api/scorecard` / `/api/scorecards`) | Clean-SHA (`309` passed, `d4fc5d`, `cca972`) + `REVIEW_d3ea99f.md` |
+| **T-087** | Pending local merge (`task/T-087`) | Forward Scorecard UI panel (`#rs-scorecards` in Research) exposing evidence class, excluded origins, and cost-profile matching | Clean-SHA typecheck/vitest/build/e2e + Pro review |
+| **T-088** | Pending local merge (`task/T-088`) | DR-013A Stage T3 fractional-entitlement keyword scanner (`config/fractional_keywords.json`), recording fields & staging gate | Clean-SHA CA notice suites + Pro review |
+| **T-089** | Pending local merge (`task/T-089`) | Reconcile this release acceptance document and complete manifest dependency/licence inventory (`REUSE_AND_LICENCES.md` §9) | Clean-SHA release doc & inventory tests + Pro review |
+
+**Owner walkthrough readiness:** Local integration of `T-071`–`T-086` on `claude/egx-quant-lab-build-xrej1s` (`8866528`) is complete; the owner can perform the manual release walkthrough on this integrated checkout at any time (no longer blocked on waiting for `T-071`–`T-084`), while optional merges for `T-087`–`T-089` sit in isolated review branches.
 
 ---
 
@@ -34,7 +43,7 @@ All tasks below completed isolated implementation on dedicated task branches fro
 - **Arelle XBRL:** Offline synthetic feasibility trial (`outputs/aqr_open_source_trials_20261108/arelle.json`) complete; remains **deferred** unless a confirmed real Egyptian issuer XBRL filing source emerges.
 
 ### Owner Approval Gates Blocking Direct Execution
-1. **Local Git integration (`AQR-EGX` at `ac91a2b`), remote push, and worktree cleanup:** All campaign branches await owner authorization for sequential integration and detached acceptance runs on `claude/egx-quant-lab-build-xrej1s`.
+1. **Remote push, worktree cleanup, and `T-087`–`T-089` local merge:** Local integration for `T-071`–`T-086` is complete on `claude/egx-quant-lab-build-xrej1s` (`8866528`); pushing, removing campaign worktrees (`T-071`–`T-089`), and landing `T-087`–`T-089` require separate owner approval.
 2. **Scheduler recovery (`\EGX-Research-Collector-v1`) & failed-day backup policy:** Missed runs on 30 Oct and 8/11/12 Nov traced to `StartWhenAvailable = False` and `WakeToRun = False`; live scheduler settings edits and failed-day backup policy choice require owner approval.
 3. **`N-01` / `T-037` active writer handover:** Assigned to `Qoder Desktop` (`AQR-EGX-wt\T-037` at `04aded8`, Gate 4 `CHANGES REQUIRED`); awaits owner writer reassignment/disposition.
 4. **Short selling policy (`docs/WORKER_RULES.md` Rule 7 amendment):** Requires explicit written owner amendment authorizing opt-in hypothetical short research for competition evaluation while keeping long-only production defaults.
