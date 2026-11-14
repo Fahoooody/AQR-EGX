@@ -1,6 +1,6 @@
 # T-086 — Integrated data-source outages, quotas & stale updates flows
 
-Status: REVIEW (awaiting owner merge approval; not integrated, not pushed)
+Status: DONE (integrated locally on claude/egx-quant-lab-build-xrej1s, not pushed)
 Writer: Antigravity / Gemini 4 Hydrogen Medium, 2026-11-14 Cairo
 Worktree: `C:\Users\mofah\Desktop\AQR-EGX-wt\T-086`   Branch: `task/T-086`   Base: `a6c33eb` (`claude/egx-quant-lab-build-xrej1s`)
 Resources: test-home
@@ -42,4 +42,9 @@ All stamps under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-086\runs\
 Independent read-only review on clean commit `a4086c53` by Antigravity `research` (`Model: pro`, conversation `37beb47f-f4a0-4f67-bdff-c58860e0376c`): **APPROVED** (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-086\REVIEW_a4086c5.md`). Zero blocking findings; confirmed strict read-only Store access, honest `UNVERIFIED` calendar disclosure, `OUTAGE > STALE > PARTIAL > OK` precedence, safe `RunRow` vs `runs.detail` JSON handling, and mock-free T-021-isolated end-to-end tests.
 
 ## Next action
-Owner decision required to authorize local integration of `task/T-086` (`a4086c53` + bookkeeping) into `claude/egx-quant-lab-build-xrej1s`, followed by detached acceptance verification. Do not merge or push automatically.
+Done locally on `claude/egx-quant-lab-build-xrej1s` (not pushed; worktree retained per owner cleanup boundary).
+
+## Local Integration & Combined Acceptance (Batch 6)
+- **Merged locally**: `task/T-086` merged into `claude/egx-quant-lab-build-xrej1s` at `d3ea99f` (on top of `T-085` at `a5fcd00`, zero file conflicts).
+- **Combined Check 1 (`309` passed, exit `0`, detached `d3ea99ff`)**: `python -m pytest tests/unit/test_api_scorecards.py tests/unit/test_research_scorecard.py tests/unit/test_integrated_outage_quota_stale_flows.py tests/unit/test_market_data_status.py tests/invariants/test_pipeline_daily.py tests/unit/test_api_app.py tests/unit/test_default_suite_isolation.py tests/unit/test_ca_ratio_forms.py tests/unit/test_ca_notice.py tests/unit/test_ca_transcript.py -q` — stamp `20261114T121654802Z_d4fc5d_d3ea99ff`.
+- **Combined Check 2 (`COMBINED_T085_T086_ACCEPTANCE_PASS`, exit `0`, detached `d3ea99ff`)**: verified `STATUS.source_outage_and_staleness_summary` and local API flows (`/api/v1/market/status`, `/api/v1/system`, `/api/v1/system/freshness`) alongside `/api/v1/research/scorecards`: primary EGX outage (`SNAPSHOT_ABORTED`, `market.build` exit `5`, `overall_state == "OUTAGE"`), optional HTTP `429`/bot-check/quarantine (`PARTIAL`, exit `2`, `/api/v1/research/scorecards` unaffected), and aged bars + stale snapshot (`overall_state == "STALE"`, `/api/v1/system/freshness` `STALE`) with unchanged DB SHA-256 — stamp `20261114T122527458Z_cca972_d3ea99ff`.
