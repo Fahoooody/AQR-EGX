@@ -203,17 +203,47 @@ def _run_daily(store: Store, settings: Settings, started: list[str], *, as_of: d
     strategy_label = None if approval is None else f"{approval.strategy_version}"
     run_id = "run_" + content_hash(["daily", mode, as_of, profile.profile_id, profile.version, strategy_label]
                                    + ([knowledge] if knowledge != "recorded" else []))[:20]
+    base_run_id = run_id
+    partial_reissue = False
+    latest_partial_rep: DailyReport | None = None
+    latest_partial_run_id: str | None = None
     if force_new_run:   # explicit re-issue: a distinct run, never a mutation of the earlier one
         issued_at = issued_at or utcnow()
-        run_id = "run_" + content_hash([run_id, issued_at.isoformat()])[:20]
+        run_id = "run_" + content_hash([base_run_id, issued_at.isoformat()])[:20]
+        while store.run(run_id) is not None:
+            issued_at = issued_at + timedelta(microseconds=1)
+            run_id = "run_" + content_hash([base_run_id, issued_at.isoformat()])[:20]
     existing = store.run(run_id)
     if existing and existing["status"] == "COMPLETE" and not force_new_run:
         rep = store.query(DailyReport, where="json_extract(payload,'$.run_id')=?", params=(run_id,))[-1]
         return RunResult(rep, "COMPLETE", True, _paths(settings, rep))
-    issued_at = issued_at or (datetime.fromisoformat(existing["started_at"]) if existing else utcnow())
-    with store.tx():
-        store.start_run(run_id, "daily_report", as_of)
-    started.append(run_id)
+    if existing and existing["status"] == "PARTIAL" and not force_new_run:
+        reissues = store.query(DailyReport, where="json_extract(payload,'$.body.reissue_of')=?", params=(base_run_id,))
+        finalized_reissues = [
+            (r, rr) for r in reissues
+            if (rr := store.run(r.run_id)) is not None and rr["status"] in ("COMPLETE", "PARTIAL")
+        ]
+        if finalized_reissues:
+            latest_rep, latest_run = finalized_reissues[-1]
+            if latest_run["status"] == "COMPLETE":
+                return RunResult(latest_rep, "COMPLETE", True, _paths(settings, latest_rep))
+            latest_partial_rep, latest_partial_run_id = latest_rep, latest_rep.run_id
+        if latest_partial_rep is None:
+            latest_partial_rep = store.query(DailyReport, where="json_extract(payload,'$.run_id')=?", params=(base_run_id,))[-1]
+            latest_partial_run_id = base_run_id
+        partial_reissue = True
+        issued_at = issued_at or utcnow()
+        run_id = "run_" + content_hash([base_run_id, issued_at.isoformat()])[:20]
+        seq = 0
+        while run_id == latest_partial_run_id or store.run(run_id) is not None:
+            seq += 1
+            run_id = "run_" + content_hash([base_run_id, issued_at.isoformat(), seq])[:20]
+        started.append(latest_partial_run_id)
+    else:
+        issued_at = issued_at or (datetime.fromisoformat(existing["started_at"]) if existing else utcnow())
+        with store.tx():
+            store.start_run(run_id, "daily_report", as_of)
+        started.append(run_id)
     _test_pause_after_start()
 
     flags: list[str] = []
@@ -243,15 +273,20 @@ def _run_daily(store: Store, settings: Settings, started: list[str], *, as_of: d
                 flags.append("RISK_OVERLAY_NOT_APPLIED: daily-lane/2 runs the evaluated execution definition, which has no "
                              "risk overlay; the owner's risk profile is not part of the evaluated strategy")
 
+    stage_logs: list[str] = []
+
     def guarded(name: str, fn, default=None):
         try:
             return fn()
         except Exception as e:  # stage failure -> recoverable partial result
             stage_errors.append(f"{name}: {type(e).__name__}: {e}")
             flags.append(f"STAGE_FAILED:{name}")
-            (Path(settings.home) / "logs").mkdir(parents=True, exist_ok=True)
-            with (Path(settings.home) / "logs" / f"{run_id}.log").open("a", encoding="utf-8") as fh:
-                fh.write(traceback.format_exc())
+            if partial_reissue:
+                stage_logs.append(traceback.format_exc())
+            else:
+                (Path(settings.home) / "logs").mkdir(parents=True, exist_ok=True)
+                with (Path(settings.home) / "logs" / f"{run_id}.log").open("a", encoding="utf-8") as fh:
+                    fh.write(traceback.format_exc())
             return default
 
     bars = bars_all[bars_all["session"] <= as_of] if not bars_all.empty else bars_all
@@ -308,7 +343,7 @@ def _run_daily(store: Store, settings: Settings, started: list[str], *, as_of: d
     # ---- features -----------------------------------------------------------------------------
     fs = baseline_feature_set()
     snaps = guarded("features", lambda: compute_snapshots(store, as_of, issued_at, fs, origin, knowledge=knowledge), []) or []
-    if snaps:
+    if snaps and not partial_reissue:
         with store.tx():
             for s in snaps:
                 store.put(s, id_field="snapshot_id")
@@ -365,10 +400,11 @@ def _run_daily(store: Store, settings: Settings, started: list[str], *, as_of: d
                                          issued_at=issued_at, info_cutoff=issued_at, origin=origin,
                                          min_history=settings.min_history_sessions, sessions=sess_upto)
                 forecasts[sid][h] = fc
-        with store.tx():
-            for per in forecasts.values():
-                for fc in per.values():
-                    store.put(fc, id_field="forecast_id")
+        if not partial_reissue:
+            with store.tx():
+                for per in forecasts.values():
+                    for fc in per.values():
+                        store.put(fc, id_field="forecast_id")
 
     guarded("forecasts", make_forecasts)
 
@@ -465,7 +501,7 @@ def _run_daily(store: Store, settings: Settings, started: list[str], *, as_of: d
             proposal = guarded("proposal", lambda: definition_proposal(
                 store, approval, paper, book, calendar, as_of, issued_at, origin, fee_model, rb, ctx_for,
                 "prop_" + content_hash([run_id, issued_at.isoformat()])[:20], ledger_events))
-        if proposal:
+        if proposal and not partial_reissue:
             with store.tx():
                 store.put(proposal, id_field="proposal_id")
     elif targets is not None and unpriced:
@@ -476,7 +512,7 @@ def _run_daily(store: Store, settings: Settings, started: list[str], *, as_of: d
                         lot=lot, cost=cost), profile, as_of=as_of,
             proposal_id="prop_" + content_hash([run_id, issued_at.isoformat()])[:20],
             method_label="capped_equal_weight_v1", origin=origin))
-        if proposal:
+        if proposal and not partial_reissue:
             with store.tx():
                 store.put(proposal, id_field="proposal_id")
     tgt_qty = {p.security_id: p.target_qty for p in (proposal.positions if proposal else [])}
@@ -609,12 +645,6 @@ def _run_daily(store: Store, settings: Settings, started: list[str], *, as_of: d
                 "sessions_behind_status": st["staged"]["sessions_behind_status"],
                 "provisional_reasons": st["staged"]["provisional_reasons"]},
         })
-    with store.tx():
-        for r in risks:
-            store.put(r, id_field="assessment_id")
-        for r in recs:
-            store.put(r, id_field="recommendation_id")
-
     n_abst = sum(1 for c in cards if c["action"] == "ABSTAIN")
     body: dict[str, Any] = {
         "mode": mode, "as_of_session": as_of.isoformat(), "decision_date": decision_date.isoformat(),
@@ -646,6 +676,42 @@ def _run_daily(store: Store, settings: Settings, started: list[str], *, as_of: d
         "inputs": {"bars_rows": int(len(bars)), "feature_set": f"{fs.name}@{fs.version}", "rule_ids": sorted({r.rule_id for r in rb.rules}),
                    "approval_id": None if approval is None else approval.approval_id},
     }
+    status = "PARTIAL" if stage_errors or unpriced else "COMPLETE"
+    if partial_reissue and latest_partial_rep is not None:
+        cand_body = json.loads(canonical_json(body))
+        old_b = latest_partial_rep.body
+        unchanged = (
+            status == "PARTIAL"
+            and content_hash(numeric_view(cand_body)) == latest_partial_rep.numeric_hash
+            and cand_body["coverage"] == old_b.get("coverage")
+            and cand_body["book"] == old_b.get("book")
+            and cand_body["proposal"] == old_b.get("proposal")
+            and cand_body.get("strategy") == old_b.get("strategy")
+            and cand_body.get("strategy_refused") == old_b.get("strategy_refused")
+            and [c.get("news") for c in cand_body["cards"]] == [c.get("news") for c in old_b.get("cards", [])]
+        )
+        if unchanged:
+            return RunResult(latest_partial_rep, "PARTIAL", True, _paths(settings, latest_partial_rep))
+        body["reissue_of"] = base_run_id
+    with store.tx():
+        if partial_reissue:
+            store.start_run(run_id, "daily_report", as_of)
+            started[0] = run_id
+            for s in snaps:
+                store.put(s, id_field="snapshot_id")
+            for per in forecasts.values():
+                for fc in per.values():
+                    store.put(fc, id_field="forecast_id")
+            if proposal is not None:
+                store.put(proposal, id_field="proposal_id")
+        for r in risks:
+            store.put(r, id_field="assessment_id")
+        for r in recs:
+            store.put(r, id_field="recommendation_id")
+    if partial_reissue and stage_logs:
+        (Path(settings.home) / "logs").mkdir(parents=True, exist_ok=True)
+        with (Path(settings.home) / "logs" / f"{run_id}.log").open("a", encoding="utf-8") as fh:
+            fh.writelines(stage_logs)
     template = _template_summary(body)
     nums = [x for c in cards for x in (c["price"], c["net_opportunity"], c["gross_opportunity"]) if x is not None]
     narr = write_narrative(provider, budget, template, nums, "") if settings.ai.provider != "none" else None
@@ -660,7 +726,6 @@ def _run_daily(store: Store, settings: Settings, started: list[str], *, as_of: d
     with store.tx():
         store.put(report, id_field="report_id")
     paths = write_report_files(settings, report)
-    status = "PARTIAL" if stage_errors or unpriced else "COMPLETE"
     with store.tx():
         store.finish_run(run_id, status, {"report_id": report.report_id, "flags": sorted(set(flags)), "stage_errors": stage_errors,
                                           **({"valuation_unavailable": list(unpriced)} if unpriced else {})})
@@ -823,6 +888,11 @@ def paper_step(store: Store, settings: Settings, approval: Any, rb: RuleBook, se
                                              adv_shares=adv_sh, targets=targets, lot=lot, cost=cost), profile, as_of=as_of,
                                  proposal_id=f"pp_{account}_{as_of.isoformat()}", method_label="capped_equal_weight_v1 (paper)",
                                  origin=origin)
+        existing_pp = store.get(C.PortfolioProposal, pp.proposal_id)
+        if existing_pp is not None and content_hash(existing_pp.model_dump(mode="json")) != content_hash(pp.model_dump(mode="json")):
+            pp = pp.model_copy(update={
+                "proposal_id": f"{pp.proposal_id}_{content_hash(pp.model_dump(mode='json', exclude={'proposal_id'}))[:8]}"
+            })
         with store.tx():
             store.put(pp, id_field="proposal_id")
     return {"account": account, "equity": _f(book.equity(prices)), "cash_settled": _f(book.cash_settled),
