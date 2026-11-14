@@ -1,6 +1,6 @@
 # T-083 — Frontend Staged Collector History Lineage & Candidate Linked Selection
 
-Status: REVIEW
+Status: DONE (integrated locally at `9718c209` / final batch `74048416`, not pushed)
 Writer: Antigravity / Gemini 4 Hydrogen Medium (directed by Orchestrator Argon), since 2026-11-13 23:45 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-083   Branch: task/T-083   Base: ac91a2b8f5dfa1f1839b72576ea02af132d51bad
 Resources: test-home (100% offline Vitest / React Testing Library fixtures + `tsc` + Vite production build)
@@ -49,5 +49,17 @@ This file (`docs/tasks/T-083-frontend-staged-collector-lineage.md`) and `outputs
 | --- | --- | --- | --- |
 | `c03c2bf187aca4a302ff71a09587dba31349d8ed` | Read-only `research` subagent (`Model: pro`, conv `5ab9e9bd`) | 0 blocking; 3 non-blocking/informational notes | **APPROVED** (`outputs/tasks/T-083/REVIEW_c03c2bf.md`) |
 
+## Integration & Acceptance (Batch 5 — Closed)
+
+- Owner-authorized local integration landed `task/T-083` on `claude/egx-quant-lab-build-xrej1s` at `9718c2094233d0c23b55c780d7eeaafc80415d7a` alongside `T-071` (`df1612b2`), `T-079` (`b2efb755`), and `T-084` (`7404841638288792de640729254b4d1eb21deb12`).
+- Detached acceptance suite on merged `74048416` (`T-083-check`, recorded under `outputs/tasks/T-083/runs/`):
+  - `20261114T011428369Z_0c77b3_74048416`: PASS (backend + `--live-data`, 120 passed, 1 warning)
+  - `20261114T012332901Z_f1d69e_74048416`: PASS (frontend `tsc` typecheck)
+  - `20261114T012346209Z_93db78_74048416`: PASS (Vitest full suite: 43 files, 696 passed)
+  - `20261114T012422034Z_f5f4b9_74048416`: PASS (Vite build)
+  - `20261114T012438474Z_fdc505_74048416`: PASS (Playwright e2e: 30 passed)
+  - `20261114T013301661Z_4d53b4_74048416`: PASS (`pytest -m invariant`: 567 passed, 3 skipped, 4313 deselected, 1 warning)
+  - `20261114T014856558Z_1feb1b_74048416`: PASS (combined `T-071`+`T-079`+`T-083` browser walkthrough `COMBINED_T071_T079_T083_PASS`)
+
 ## Next action
-Await owner approval to integrate `task/T-083` (`c03c2bf1` code/tests, bookkeeping on top, paired with backend `T-079`) into `claude/egx-quant-lab-build-xrej1s`, followed by integrated Playwright/live browser check.
+Done locally (not pushed; worktree preserved). Push and worktree cleanup remain separate owner actions.
