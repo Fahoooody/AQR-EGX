@@ -1,6 +1,6 @@
 # T-086 — Integrated data-source outages, quotas & stale updates flows
 
-Status: IN PROGRESS (worktree `C:\Users\mofah\Desktop\AQR-EGX-wt\T-086`, branch `task/T-086`)
+Status: REVIEW (awaiting owner merge approval; not integrated, not pushed)
 Writer: Antigravity / Gemini 4 Hydrogen Medium, 2026-11-14 Cairo
 Worktree: `C:\Users\mofah\Desktop\AQR-EGX-wt\T-086`   Branch: `task/T-086`   Base: `a6c33eb` (`claude/egx-quant-lab-build-xrej1s`)
 Resources: test-home
@@ -26,19 +26,20 @@ Read-only / Untouched:
 - `newsdoc/*` / `N-01` (`T-037`), Windows Scheduled Task, shared Python install, `data/`, live collector outputs (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\egx_collection_v1\`)
 
 ## Acceptance
-- [ ] `STATUS.source_outage_and_staleness_summary` is read-only (no DB writes, no writer lock held, no network calls), handles missing DB/snapshot gracefully, classifies `OUTAGE` / `STALE` / `PARTIAL` / `MISSING` / `OK` without hiding failures, lists `outage_sources`, `quota_or_bot_blocked`, `stale_sources`, `report_impact`, and reports `calendar_verified` honestly (`False` while `UNVERIFIED`).
-- [ ] Non-mocked end-to-end tests prove real artifact parsing (`market.build`, `write_snapshot`, `staging.collection`, `pipeline.run_daily`, and FastAPI/Starlette `/api/v1/market/status`, `/api/v1/system`, `/api/v1/system/freshness`) accurately propagate outages, quotas/bot checks, stale sessions, and report impacts.
-- [ ] Clean-SHA verification passes through `scripts\verify.ps1` (`test_integrated_outage_quota_stale_flows.py`, `test_market_data_status.py`, `tests/invariants/test_pipeline_daily.py`, `test_api_app.py`, `test_default_suite_isolation.py`), followed by independent read-only `research` (`Model: pro`) review.
+- [x] `STATUS.source_outage_and_staleness_summary` is read-only (no DB writes, no writer lock held, no network calls), handles missing DB/snapshot gracefully, classifies `OUTAGE` / `STALE` / `PARTIAL` / `MISSING` / `OK` without hiding failures, lists `outage_sources`, `quota_or_bot_blocked`, `stale_sources`, `report_impact`, and reports `calendar_verified` honestly (`False` while `UNVERIFIED`).
+- [x] Non-mocked end-to-end tests prove real artifact parsing (`market.build`, `write_snapshot`, `staging.collection`, `pipeline.run_daily`, and FastAPI/Starlette `/api/v1/market/status`, `/api/v1/system`, `/api/v1/system/freshness`) accurately propagate outages, quotas/bot checks, stale sessions, and report impacts.
+- [x] Clean-SHA verification passes through `scripts\verify.ps1` (`test_integrated_outage_quota_stale_flows.py`, `test_market_data_status.py`, `tests/invariants/test_pipeline_daily.py`, `test_api_app.py`, `test_default_suite_isolation.py`), followed by independent read-only `research` (`Model: pro`) review.
 
 ## Checks (stamps only, newest first)
 All stamps under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-086\runs\<stamp>\stamp.json`.
 
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
-| — | — | Pending RED reproduction | — | — |
+| 2026-11-14T09:53:37Z | PASS (72 passed, exit 0) | `a4086c53` (0 changed paths; `external_protected_changed_warning: []`) | `python -m pytest tests/unit/test_integrated_outage_quota_stale_flows.py tests/unit/test_market_data_status.py tests/invariants/test_pipeline_daily.py tests/unit/test_api_app.py tests/unit/test_default_suite_isolation.py -q` | `20261114T095337872Z_46d26b_a4086c53` |
+| 2026-11-14T09:30:16Z | FAIL (3 failed, RED baseline) | `caec96ea` (dirty test file added) | `python -m pytest tests/unit/test_integrated_outage_quota_stale_flows.py -q` | `20261114T093016823Z_130482_caec96ea` |
 
 ## Review
-Pending RED reproduction, implementation, and clean-SHA PASS verification.
+Independent read-only review on clean commit `a4086c53` by Antigravity `research` (`Model: pro`, conversation `37beb47f-f4a0-4f67-bdff-c58860e0376c`): **APPROVED** (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-086\REVIEW_a4086c5.md`). Zero blocking findings; confirmed strict read-only Store access, honest `UNVERIFIED` calendar disclosure, `OUTAGE > STALE > PARTIAL > OK` precedence, safe `RunRow` vs `runs.detail` JSON handling, and mock-free T-021-isolated end-to-end tests.
 
 ## Next action
-Reproduce RED failure, implement `T-086`, verify on clean commit, obtain independent read-only `Model: pro` review, and leave at `Status: REVIEW` awaiting separate merge approval.
+Owner decision required to authorize local integration of `task/T-086` (`a4086c53` + bookkeeping) into `claude/egx-quant-lab-build-xrej1s`, followed by detached acceptance verification. Do not merge or push automatically.
