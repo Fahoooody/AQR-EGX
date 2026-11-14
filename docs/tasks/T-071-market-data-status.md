@@ -1,6 +1,6 @@
 # T-071 — Market data status: make fresh / partial / missing explicit
 
-Status: REVIEW-READY (not integrated, not pushed)
+Status: DONE (integrated locally at `df1612b2` / final batch `74048416`, not pushed)
 Writer: WorkBuddy AI / Tencent Hunyuan Hy (director + implementer), 11–12 November 2026 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-071   Branch: task/T-071   Base: ac91a2b (integration head)
 Commits: 80f6471 (fix) -> e42ad80 (independent-review fixes) -> 5ed2ec6 (test-only caveats) -> 5d47c9c (isolation-guard
@@ -195,12 +195,17 @@ Interrupted runs left folders with no `stamp.json` and prove nothing; they are n
 - 11 Nov 2026 WorkBuddy AI: independent review ACCEPT_WITH_MINOR on `80f6471`, fixes and confirmation ACCEPT.
 - 11 Nov 2026 WorkBuddy AI: defect reproduced (FAIL), fix `80f6471`, regression PASS; task created at base ac91a2b.
 
-## Next action
+## Integration & Acceptance (Batch 5 — Closed)
 
-Owner: name an integrator for T-071 (the repo's approval gate), then run the task's acceptance checks once more on
-the integrated commit in a detached `T-071-check` worktree. Owner decisions also open: investigate/restore the
-stalled scheduled collector (no runs on 11 or 12 November), and push. Do not integrate or push from this task.
-Proposed next unowned checklist item with a clear acceptance criterion (not started): section 9 "Verify
-backup/restore on an isolated copy" — restore a copy and confirm artifacts, ledger, source evidence, migrations and
-interrupted operations; an independent encrypted destination is optional owner input. Section 9 "Resolve failed-day
-backup/checkpoint policy and verify it" is owner-gated and directly relevant to the missed 11/12 Nov runs.
+- Owner-authorized local integration landed `task/T-071` on `claude/egx-quant-lab-build-xrej1s` at `df1612b2e982971df19ef200949b87ac8e50d669`, followed by Batch 5 peers `T-079` (`b2efb755`), `T-083` (`9718c209`), and `T-084` (`7404841638288792de640729254b4d1eb21deb12`).
+- Detached acceptance suite on merged `74048416` (`T-083-check`, recorded under `outputs/tasks/T-083/runs/`):
+  - `20261114T011428369Z_0c77b3_74048416`: PASS (`pytest --live-data` + Batch 5 backend tests, 120 passed, 1 warning)
+  - `20261114T012332901Z_f1d69e_74048416`: PASS (frontend `tsc` typecheck)
+  - `20261114T012346209Z_93db78_74048416`: PASS (Vitest full suite, 43 files / 696 passed)
+  - `20261114T012422034Z_f5f4b9_74048416`: PASS (Vite production build)
+  - `20261114T012438474Z_fdc505_74048416`: PASS (Playwright e2e, 30 passed)
+  - `20261114T013301661Z_4d53b4_74048416`: PASS (`pytest -m invariant`, 567 passed, 3 skipped, 4313 deselected, 1 warning)
+  - `20261114T014856558Z_1feb1b_74048416`: PASS (combined `T-071`+`T-079`+`T-083` live browser & API walkthrough `COMBINED_T071_T079_T083_PASS`: Market Data Partial/UNVERIFIED/bot-check/mismatch flags & Staging collector vs expansion lineage)
+
+## Next action
+Done locally (not pushed; worktree preserved). Push, worktree cleanup, and scheduled collector recovery remain separate owner actions.
