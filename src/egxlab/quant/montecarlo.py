@@ -160,13 +160,24 @@ def target_weights(panel: ResearchPanel, p: dict[str, Any]) -> np.ndarray:
     return w * (1 - p["cash_weight"])
 
 
-def wealth_paths(R: np.ndarray, w: np.ndarray, p: dict[str, Any], cost: CostAssumptions) -> tuple[np.ndarray, dict]:
+def wealth_paths(R: np.ndarray, w: np.ndarray, p: dict[str, Any], cost: CostAssumptions,
+                 *, order_cost_fn: Any = None) -> tuple[np.ndarray, dict]:
     """Wealth (n_paths x horizon+1) for target weights ``w`` (cash = 1 - sum w) under the rebalancing policy.
     A rebalance pays the fee per traded asset plus (spread + slippage) on turnover; cash earns the assumed rate."""
     n_paths, h, _ = R.shape
-    fee = float(cost.fee_per_order)
     bps = (cost.spread_bps + cost.slippage_bps) / 1e4
-    c0 = fee * int((w > 0).sum()) + bps * float(w.sum()) * p["initial_value"]   # buying the initial allocation from cash
+    if order_cost_fn is not None:
+        c0_fee = sum(float(order_cost_fn(float(wj * p["initial_value"]))) for wj in w if wj > 0)
+    else:
+        fixed, buy_r, sell_r, min_f, max_f = cost.order_fee_terms()
+        c0_fee = 0.0
+        for wj in w:
+            if wj > 0:
+                f0 = max(fixed + buy_r * float(wj * p["initial_value"]), min_f)
+                if max_f is not None:
+                    f0 = min(f0, max_f)
+                c0_fee += f0
+    c0 = c0_fee + bps * float(w.sum()) * p["initial_value"]                   # buying the initial allocation from cash
     v0 = p["initial_value"] - c0
     hold = np.tile(w * v0, (n_paths, 1))
     cash = np.full(n_paths, v0 * (1 - w.sum()))
@@ -181,7 +192,18 @@ def wealth_paths(R: np.ndarray, w: np.ndarray, p: dict[str, Any], cost: CostAssu
         if p["rebalance"] == "periodic" and (t + 1) % p["rebalance_every"] == 0 and t + 1 < h:
             diff = total[:, None] * w[None, :] - hold
             traded = np.abs(diff) > 1e-9 * np.maximum(total[:, None], 1.0)
-            c = fee * traded.sum(axis=1) + bps * np.abs(diff).sum(axis=1)
+            if order_cost_fn is not None:
+                fee_step = np.array([
+                    sum(float(order_cost_fn(abs(float(diff[i, j])))) for j in range(diff.shape[1]) if traded[i, j])
+                    for i in range(n_paths)
+                ], dtype=float)
+            else:
+                rates = np.where(diff >= 0.0, buy_r, sell_r)
+                per_order = np.maximum(fixed + rates * np.abs(diff), min_f)
+                if max_f is not None:
+                    per_order = np.minimum(per_order, max_f)
+                fee_step = np.where(traded, per_order, 0.0).sum(axis=1)
+            c = fee_step + bps * np.abs(diff).sum(axis=1)
             after = total - c
             hold = after[:, None] * w[None, :]
             cash = after * (1 - w.sum())
