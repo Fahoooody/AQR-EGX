@@ -13,6 +13,7 @@ import { BCard, BHead, BPage } from "../shell/Bento";
 import { TickStrip } from "./overview/charts";
 import { APPROVALS_ANCHOR, evidenceFor, isDemoApproval, packetAnchor } from "./strategyEvidence";
 import { LibrarySection } from "./Library";
+import { ScorecardsSection } from "./Scorecards";
 import { SavedQuestionsSection } from "./SavedQuestions";
 import { SimplePageNav } from "../simple/SimplePageNav";
 import { TermCtx, type TermValue } from "../terminal/context";
@@ -761,6 +762,7 @@ export function ResearchPage({ mode, go, url, theme = "dark" }: ResearchPageProp
         ["rs-strategies", "Strategies"],
         ["rs-results", "Results"],
         ["rs-approvals", "Approvals"],
+        ["rs-scorecards", "Forward scorecards"],
         ["rs-questions", "Saved questions"],
         ["rs-library", "Document library"],
       ]} />
@@ -887,6 +889,8 @@ export function ResearchPage({ mode, go, url, theme = "dark" }: ResearchPageProp
           <Table<Rec> rows={d.approvals} rowKey={(r) => cell(r, "Approval")} columns={approvalCols} />
         )}
       </Section>
+
+      <ScorecardsSection />
 
       <SavedQuestionsSection url={curUrl} go={go} mode={mode} />
 

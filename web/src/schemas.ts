@@ -960,6 +960,78 @@ export const MarketHistorySeries = z.object({
   note: z.string().nullable().default(null),
 });
 
+export const ScorecardCostOut = z.object({
+  round_trip_bps: Num,
+  basis: z.string(),
+  profile_id: z.string().nullable().default(null),
+  profile_version: z.string().nullable().default(null),
+});
+
+export const ScorecardEntryOut = z.object({
+  security_id: z.string(),
+  direction: z.enum(["LONG", "FLAT", "ABSTAIN"]),
+  status: z.enum(["PENDING", "MATURED", "ABSTAINED", "UNAVAILABLE"]),
+  reason: z.string().nullable().default(null),
+  abstain_reason: z.string().nullable().default(null),
+  input_bar_version: z.number().nullable().default(null),
+  input_recorded_at: z.string().nullable().default(null),
+  entry_bar_version: z.number().nullable().default(null),
+  exit_bar_version: z.number().nullable().default(null),
+  gross_return: Num.default(null),
+  net_return: Num.default(null),
+  forward_status: z.string().nullable().default(null),
+  forward_reasons: z.array(z.string()).default([]),
+  forward_version: z.string().nullable().default(null),
+  bar_origins: z.array(z.string()).default([]),
+  bars_verified: z.boolean().default(false),
+});
+
+export const ScorecardItemOut = z.object({
+  contract_version: z.string(),
+  selection_id: z.string(),
+  scorecard_id: z.string(),
+  revision: z.number(),
+  supersedes: z.string().nullable().default(null),
+  correction_reason: z.string().nullable().default(null),
+  superseded_by: z.string().nullable().default(null),
+  origin: z.string(),
+  process_frozen_at: z.string(),
+  issued_at: z.string(),
+  anchor_session: day,
+  horizon_sessions: z.number(),
+  model_id: z.string(),
+  model_config_hash: z.string(),
+  engine_version: z.string(),
+  baseline_model_id: z.string(),
+  cost: ScorecardCostOut,
+  as_of: z.string(),
+  entry_session: day,
+  exit_session: day,
+  matures_at: z.string(),
+  counts: z.record(z.string(), z.number()),
+  mean_net_return: Num.default(null),
+  baseline_mean_net_return: Num.default(null),
+  evidence_class: z.string(),
+  evidence_reasons: z.array(z.string()).default([]),
+  historical_evaluation: z.string(),
+  limitations: z.array(z.string()).default([]),
+  entries: z.array(ScorecardEntryOut).default([]),
+  baseline_entries: z.array(ScorecardEntryOut).default([]),
+});
+
+export const ScorecardsOut = z.object({
+  scorecards: z.array(ScorecardItemOut).default([]),
+  excluded_other_origin: z.number(),
+  as_of: z.string(),
+  calendar_verification: z.string(),
+  notes: z.array(z.string()).default([]),
+});
+
+export type TScorecardCostOut = z.infer<typeof ScorecardCostOut>;
+export type TScorecardEntryOut = z.infer<typeof ScorecardEntryOut>;
+export type TScorecardItemOut = z.infer<typeof ScorecardItemOut>;
+export type TScorecardsOut = z.infer<typeof ScorecardsOut>;
+
 export type TMarketStatus = z.infer<typeof MarketStatus>;
 export type TMarketDataStatus = z.infer<typeof MarketDataStatus>;
 export type TMarketComponent = z.infer<typeof MarketComponent>;
