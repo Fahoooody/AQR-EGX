@@ -4,9 +4,9 @@
 
 ---
 
-## 1. Software Capabilities Integrated Locally (`claude/egx-quant-lab-build-xrej1s` at `8866528`) & Open Review Queue
+## 1. Software Capabilities Integrated Locally (`claude/egx-quant-lab-build-xrej1s`, Batches 1–7)
 
-Batches 1–6 (**`T-071`–`T-086`**) are now integrated locally on `claude/egx-quant-lab-build-xrej1s` (`8866528`, **not pushed**) with combined batch acceptance checks and independent read-only Pro reviews recorded. Three additional tasks (**`T-087`–`T-089`**) are staged on isolated worktrees for separate owner local merge approval:
+Batches 1–7 (**`T-071`–`T-089`**) are integrated locally on `claude/egx-quant-lab-build-xrej1s` (`04bb0416`, **not pushed**) with combined batch acceptance checks and independent read-only Pro reviews recorded:
 
 | Task | Status / Branch | Scope Delivered | Stamp / Review Evidence |
 | --- | --- | --- | --- |
@@ -26,11 +26,11 @@ Batches 1–6 (**`T-071`–`T-086`**) are now integrated locally on `claude/egx-
 | **T-084** | Integrated | Owner runbook, release acceptance boundary, and campaign licence inventory (`OWNER_GUIDE_AND_RUNBOOK.md`) | Batch 5 PASS (`58f478` / `0c77b3` 120p); `REVIEW_4481084.md` |
 | **T-085** | Integrated (`85a248c`) | Forward scorecard read-only API & Engine Settings cost profile bridge (`src/egxlab/research/scorecard.py`, `GET /api/v1/research/scorecards`) | `6e741c` (81p); Batch 6 PASS `d4fc5d` (`309`p) & `cca972` (`COMBINED_T085_T086_ACCEPTANCE_PASS`); `REVIEW_31f2242.md` |
 | **T-086** | Integrated (`8866528`) | Integrated outage/quota/staleness summary & `runs.detail` flows (`src/egxlab/api/status.py`, `test_integrated_outage_quota_stale_flows.py`) | `46d26b` (72p); Batch 6 PASS `d4fc5d` (`309`p) & `cca972`; `REVIEW_a4086c5.md` |
-| **T-087** | Pending local merge (`task/T-087`, `bf1f894`) | Forward Scorecard UI panel (`#rs-scorecards` in Research) exposing evidence class, excluded origins, and cost-profile matching | Clean-SHA `b50ef096` PASS (`536884`, `c8769f` 699p, `592a70`, `93739f` 30p e2e); `REVIEW_b50ef09.md` (**APPROVED**) |
-| **T-088** | Pending local merge (`task/T-088`, `2763825`) | DR-013A Stage T3 fractional-entitlement keyword scanner (`config/fractional_keywords.json`), recording fields & staging gate | Clean-SHA `07736a50` PASS (`bed6dc` 209p); `REVIEW_07736a5.md` (**APPROVED**) |
-| **T-089** | Pending local merge (`task/T-089`) | Reconcile this release acceptance document and complete manifest dependency/licence inventory (`REUSE_AND_LICENCES.md` §9) | Clean-SHA release doc & inventory tests + Pro review |
+| **T-087** | Integrated (`04bb0416`, Batch 7) | Forward Scorecard UI panel (`#rs-scorecards` in Research) exposing evidence class, excluded origins, and cost-profile matching | Clean-SHA `b50ef096` PASS (`536884`, `c8769f` 699p, `592a70`, `93739f` 30p e2e) + Batch 7 detached (`6b31d1` 248p py, `2d83da`, `93483a` 699p, `6fc206`, `822f6f` 30p e2e); `REVIEW_b50ef09.md` |
+| **T-088** | Integrated (`04bb0416`, Batch 7) | DR-013A Stage T3 fractional-entitlement keyword scanner (`config/fractional_keywords.json`), recording fields & staging gate | Clean-SHA `07736a50` PASS (`bed6dc` 209p per junit.xml) + Batch 7 detached `6b31d1`; `REVIEW_07736a5.md` |
+| **T-089** | Integrated (`04bb0416`, Batch 7) | Reconcile this release acceptance document and complete manifest dependency/licence inventory (`REUSE_AND_LICENCES.md` §9) | Clean-SHA `a1c474e7` / `cd38e994` PASS + Batch 7 detached `6b31d1`; `REVIEW_a1c474e.md` |
 
-**Owner walkthrough readiness:** Local integration of `T-071`–`T-086` on `claude/egx-quant-lab-build-xrej1s` (`8866528`) is complete; the owner can perform the manual release walkthrough on this integrated checkout at any time (no longer blocked on waiting for `T-071`–`T-084`), while optional merges for `T-087`–`T-089` sit in isolated review branches.
+**Owner walkthrough readiness:** Local integration of `T-071`–`T-089` (Batches 1–7) on `claude/egx-quant-lab-build-xrej1s` (`04bb0416`) is complete; the owner can perform the manual release walkthrough on this integrated checkout at any time (with the new `T-087` Forward Scorecards UI included).
 
 ---
 
@@ -43,7 +43,7 @@ Batches 1–6 (**`T-071`–`T-086`**) are now integrated locally on `claude/egx-
 - **Arelle XBRL:** Offline synthetic feasibility trial (`outputs/aqr_open_source_trials_20261108/arelle.json`) complete; remains **deferred** unless a confirmed real Egyptian issuer XBRL filing source emerges.
 
 ### Owner Approval Gates Blocking Direct Execution
-1. **Remote push, worktree cleanup, and `T-087`–`T-089` local merge:** Local integration for `T-071`–`T-086` is complete on `claude/egx-quant-lab-build-xrej1s` (`8866528`); pushing, removing campaign worktrees (`T-071`–`T-089`), and landing `T-087`–`T-089` require separate owner approval.
+1. **Remote push and worktree cleanup:** Local integration for `T-071`–`T-089` (Batches 1–7) is complete on `claude/egx-quant-lab-build-xrej1s`; pushing and removing campaign worktrees require separate owner approval.
 2. **Scheduler recovery (`\EGX-Research-Collector-v1`) & failed-day backup policy:** Missed runs on 30 Oct and 8/11/12 Nov traced to `StartWhenAvailable = False` and `WakeToRun = False`; live scheduler settings edits and failed-day backup policy choice require owner approval.
 3. **`N-01` / `T-037` active writer handover:** Assigned to `Qoder Desktop` (`AQR-EGX-wt\T-037` at `04aded8`, Gate 4 `CHANGES REQUIRED`); awaits owner writer reassignment/disposition.
 4. **Short selling policy (`docs/WORKER_RULES.md` Rule 7 amendment):** Requires explicit written owner amendment authorizing opt-in hypothetical short research for competition evaluation while keeping long-only production defaults.
