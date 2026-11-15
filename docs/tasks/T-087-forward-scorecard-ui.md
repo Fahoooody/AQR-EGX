@@ -1,6 +1,6 @@
 # T-087 — Forward scorecard read-only UI on Research page
 
-Status: REVIEW (awaiting owner local merge approval; code b50ef096, not merged, not pushed)
+Status: DONE (merged locally onto `claude/egx-quant-lab-build-xrej1s` in Batch 7 at `04bb0416`, not pushed)
 Writer: Antigravity / Gemini 4 Hydrogen Medium, 2026-11-14 Cairo
 Worktree: `C:\Users\mofah\Desktop\AQR-EGX-wt\T-087`   Branch: `task/T-087`   Base: `8866528` (`claude/egx-quant-lab-build-xrej1s`)
 Resources: test-home (Vitest + tsc + Vite build + Playwright e2e with headless Edge + axe WCAG 2.2 AA)
@@ -33,11 +33,16 @@ All stamps under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-087\runs\
 
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-15T08:00:07Z | PASS (30/30 e2e, Batch 7 detached) | `04bb0416` (`T-089-check`) | `npm --prefix web run e2e` | `20261115T080007002Z_822f6f_04bb0416` |
+| 2026-11-15T07:59:49Z | PASS (vite build, Batch 7 detached) | `04bb0416` (`T-089-check`) | `npm --prefix web run build` | `20261115T075949936Z_6fc206_04bb0416` |
+| 2026-11-15T07:59:01Z | PASS (44 files / 699 tests, Batch 7 detached) | `04bb0416` (`T-089-check`) | `npm --prefix web run test` | `20261115T075901811Z_93483a_04bb0416` |
+| 2026-11-15T07:58:28Z | PASS (tsc --noEmit, Batch 7 detached) | `04bb0416` (`T-089-check`) | `npm --prefix web run typecheck` | `20261115T075828604Z_2d83da_04bb0416` |
+| 2026-11-15T07:57:02Z | PASS (248 passed py combined, Batch 7 detached) | `04bb0416` (`T-089-check`) | `python -m pytest tests/unit/test_api_scorecards.py ... -q` | `20261115T075702478Z_6b31d1_04bb0416` |
 | 2026-11-14T12:45:26Z | PASS (30/30 e2e) | `b50ef096` (0 changed paths) | `npm --prefix web run e2e` | `20261114T124526164Z_93739f_b50ef096` |
 | 2026-11-14T12:44:00Z | PASS (vite build) | `b50ef096` (0 changed paths) | `npm --prefix web run build` | `20261114T124400501Z_592a70_b50ef096` |
 | 2026-11-14T12:41:43Z | PASS (44 files / 699 tests) | `b50ef096` (0 changed paths) | `npm --prefix web run test` | `20261114T124143065Z_c8769f_b50ef096` |
 | 2026-11-14T12:39:55Z | PASS (tsc --noEmit) | `b50ef096` (0 changed paths) | `npm --prefix web run typecheck` | `20261114T123955043Z_536884_b50ef096` |
 | 2026-11-14T12:31:36Z | FAIL (RED baseline) | `88665287` + test file | `npm --prefix web run test -- src/scorecards.test.tsx` | `20261114T123136838Z_2e4e50_88665287` |
 
-## Review
-Independent read-only `research` (`Model: pro`, conversation `7a3b1f14-d235-4cd7-b757-771fc29cc1ed`) review of `b50ef0965e2dfb4e094dc4e466bd7e32963487e3`: **APPROVED** (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-087\REVIEW_b50ef09.md`). Awaiting separate owner approval before local merge onto `claude/egx-quant-lab-build-xrej1s`.
+## Review & Integration
+Independent read-only `research` (`Model: pro`, conversation `7a3b1f14-d235-4cd7-b757-771fc29cc1ed`) review of `b50ef0965e2dfb4e094dc4e466bd7e32963487e3`: **APPROVED** (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-087\REVIEW_b50ef09.md`). Merged locally into `claude/egx-quant-lab-build-xrej1s` at `04bb0416` with Batch 7 detached acceptance checks passing on `T-089-check` (not pushed).
