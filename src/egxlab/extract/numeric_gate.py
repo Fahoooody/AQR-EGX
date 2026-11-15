@@ -11,9 +11,13 @@ import json
 import math
 from datetime import date, datetime, timezone
 from enum import Enum
-from typing import Any, Literal
+from typing import Any, Iterable, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from egxlab import contracts as C
+from egxlab.contracts import content_hash, utcnow
+from egxlab.db.store import Store
 
 
 _DASH_ZERO_TOKENS = {"-", "--", "---", "—", "–", "n/a", "na", "nil", "none", "null", ""}
@@ -391,3 +395,524 @@ def export_confirmed_engine_inputs(ledger: FactRevisionLedger, *, cutoff_ts: dat
         if prev is None or fact.revision_number > prev.revision_number:
             latest_by_key[key] = fact
     return sorted(latest_by_key.values(), key=lambda f: (f.issuer_id, f.metric_name, f.period_end, f.revision_number))
+
+
+# -------------------------------------------------------------------- Store persistence (T-092)
+class NumericProposalRecord(C.Record):
+    proposal_id: str
+    fact_id: str
+    issuer_id: str
+    security_id: str
+    origin: C.Origin
+    recorded_at: datetime
+    proposal: NumericFactProposal
+    benchmark: SourceQuoteBenchmark
+
+
+class ConfirmedNumericFactRecord(C.Record):
+    fact_id: str
+    issuer_id: str
+    security_id: str
+    origin: C.Origin
+    recorded_at: datetime
+    fact: ConfirmedNumericFact
+
+
+class NumericDecisionEventRecord(C.Record):
+    event_id: str
+    fact_id: str
+    security_id: str
+    origin: C.Origin
+    recorded_at: datetime
+    status: FactStatus
+    reasons: list[str] = Field(default_factory=list)
+    checker_id: str | None = None
+
+
+class StoredProposalView(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    fact_id: str
+    issuer_id: str
+    security_id: str
+    origin: C.Origin
+    recorded_at: datetime
+    proposal: NumericFactProposal
+    benchmark: SourceQuoteBenchmark
+    status: FactStatus
+    reasons: list[str]
+    second_checker_id: str | None = None
+
+
+def _origin_set(origins: Iterable[C.Origin | str] | None) -> set[C.Origin] | None:
+    if origins is None:
+        return None
+    return {C.Origin(o) for o in origins}
+
+
+def save_proposal(
+    store: Store,
+    proposal: NumericFactProposal,
+    *,
+    benchmark: SourceQuoteBenchmark,
+    origin: C.Origin,
+    recorded_at: datetime | None = None,
+    evaluate: bool = False,
+) -> NumericProposalRecord:
+    """Persist a staged numeric fact proposal and its immutable source-quote benchmark."""
+    ts = _ensure_aware(recorded_at or utcnow(), "recorded_at")
+    orig = C.Origin(origin)
+    rec = NumericProposalRecord(
+        proposal_id=proposal.fact_id,
+        fact_id=proposal.fact_id,
+        issuer_id=proposal.issuer_id,
+        security_id=proposal.security_id,
+        origin=orig,
+        recorded_at=ts,
+        proposal=proposal,
+        benchmark=benchmark,
+    )
+    store.put(rec, id_field="proposal_id", as_of=proposal.period_end)
+    if evaluate and proposal.second_check is not None:
+        ledger = load_revision_ledger(store, origins={orig})
+        dec = evaluate_numeric_fact_gate(proposal, original_source_quote=benchmark, ledger=ledger)
+        _record_decision_in_store(store, rec=rec, dec=dec, checked_at=ts, checker_id=proposal.second_check.checker_id)
+    return rec
+
+
+def _record_decision_in_store(
+    store: Store,
+    *,
+    rec: NumericProposalRecord,
+    dec: NumericGateDecision,
+    checked_at: datetime,
+    checker_id: str | None,
+) -> None:
+    ev_id = "nfe_" + content_hash(
+        {
+            "fact_id": rec.fact_id,
+            "recorded_at": checked_at.isoformat(),
+            "status": dec.status.value,
+            "reasons": dec.reasons,
+            "checker_id": checker_id,
+        }
+    )[:20]
+    ev = NumericDecisionEventRecord(
+        event_id=ev_id,
+        fact_id=rec.fact_id,
+        security_id=rec.security_id,
+        origin=rec.origin,
+        recorded_at=checked_at,
+        status=dec.status,
+        reasons=list(dec.reasons),
+        checker_id=checker_id,
+    )
+    store.put(ev, id_field="event_id", as_of=rec.proposal.period_end)
+    if dec.status == FactStatus.CONFIRMED and dec.confirmed_fact is not None:
+        cf_rec = ConfirmedNumericFactRecord(
+            fact_id=rec.fact_id,
+            issuer_id=rec.issuer_id,
+            security_id=rec.security_id,
+            origin=rec.origin,
+            recorded_at=checked_at,
+            fact=dec.confirmed_fact,
+        )
+        store.put(cf_rec, id_field="fact_id", as_of=dec.confirmed_fact.period_end)
+    elif dec.status == FactStatus.REJECTED:
+        store.quarantine(
+            "ConfirmedNumericFact",
+            ", ".join(dec.reasons) or "numeric_gate_rejected",
+            {
+                "fact_id": rec.fact_id,
+                "security_id": rec.security_id,
+                "reasons": dec.reasons,
+                "checker_id": checker_id,
+            },
+        )
+
+
+def load_revision_ledger(
+    store: Store,
+    *,
+    origins: Iterable[C.Origin | str] | None = None,
+) -> FactRevisionLedger:
+    """Reconstruct a ``FactRevisionLedger`` from stored confirmed facts within ``origins``."""
+    allowed = _origin_set(origins)
+    ledger = FactRevisionLedger()
+    records = sorted(
+        store.query(ConfirmedNumericFactRecord),
+        key=lambda r: (r.fact.revision_number, r.recorded_at),
+    )
+    for rec in records:
+        if allowed is not None and rec.origin not in allowed:
+            continue
+        ledger.confirmed_by_id[rec.fact_id] = rec.fact
+    return ledger
+
+
+def verify_and_store_fact(
+    store: Store,
+    *,
+    fact_id: str,
+    checker_id: str,
+    verified_value: float,
+    verified_currency: str,
+    verified_unit_multiplier: int,
+    verified_sign: Literal[-1, 0, 1],
+    verified_period_end: date,
+    verified_reporting_basis: ReportingBasis | str,
+    checked_at: datetime | None = None,
+    channel: Literal["INDEPENDENT_REVIEWER", "INDEPENDENT_DETERMINISTIC_EXTRACTOR"] = "INDEPENDENT_REVIEWER",
+    allowed_origins: Iterable[C.Origin | str] | None = None,
+) -> NumericGateDecision:
+    """Attach an independent second check to a stored proposal, run the numeric gate, and persist the outcome."""
+    prop_rec = store.get(NumericProposalRecord, fact_id)
+    if prop_rec is None:
+        raise ValueError(f"Unknown numeric fact proposal: {fact_id}")
+    allowed = _origin_set(allowed_origins)
+    if allowed is not None and prop_rec.origin not in allowed:
+        raise ValueError(f"Refused cross-origin verification: {fact_id} belongs to origin {prop_rec.origin.value}")
+
+    basis = verified_reporting_basis if isinstance(verified_reporting_basis, ReportingBasis) else ReportingBasis(verified_reporting_basis)
+    existing_cf = store.get(ConfirmedNumericFactRecord, fact_id)
+    if existing_cf is not None:
+        ef = existing_cf.fact
+        same = (
+            math.isclose(ef.raw_numeric_value, float(verified_value), rel_tol=0.0, abs_tol=1e-9)
+            and ef.currency.upper() == verified_currency.strip().upper()
+            and ef.unit_multiplier == verified_unit_multiplier
+            and ef.sign == verified_sign
+            and ef.period_end == verified_period_end
+            and ef.reporting_basis == basis
+            and ef.second_checker_id == checker_id
+        )
+        if same:
+            return NumericGateDecision(fact_id=fact_id, status=FactStatus.CONFIRMED, reasons=[], confirmed_fact=ef)
+        raise ValueError(f"Fact {fact_id} is already CONFIRMED; submit a restatement revision instead.")
+
+    checked = _ensure_aware(checked_at or utcnow(), "checked_at")
+    second_check = SecondCheckRecord(
+        checker_id=checker_id,
+        channel=channel,
+        verified_value=verified_value,
+        verified_currency=verified_currency,
+        verified_unit_multiplier=verified_unit_multiplier,
+        verified_sign=verified_sign,
+        verified_period_end=verified_period_end,
+        verified_reporting_basis=basis,
+        checked_at=checked,
+    )
+    updated_proposal = prop_rec.proposal.model_copy(update={"second_check": second_check})
+    ledger = load_revision_ledger(store, origins={prop_rec.origin})
+    decision = evaluate_numeric_fact_gate(
+        updated_proposal,
+        original_source_quote=prop_rec.benchmark,
+        ledger=ledger,
+    )
+    _record_decision_in_store(store, rec=prop_rec, dec=decision, checked_at=checked, checker_id=checker_id)
+    return decision
+
+
+def list_proposals(
+    store: Store,
+    *,
+    origins: Iterable[C.Origin | str] | None = None,
+    cutoff_ts: datetime | None = None,
+    security_id: str | None = None,
+) -> list[StoredProposalView]:
+    """Return stored numeric fact proposals overlaid with their latest verification status."""
+    allowed = _origin_set(origins)
+    cut_utc = _ensure_aware(cutoff_ts, "cutoff_ts") if cutoff_ts is not None else None
+    props = store.query(NumericProposalRecord, security_id=security_id)
+    events = store.query(NumericDecisionEventRecord, security_id=security_id)
+    confirmed = store.query(ConfirmedNumericFactRecord, security_id=security_id)
+
+    events_by_fact: dict[str, list[NumericDecisionEventRecord]] = {}
+    for ev in events:
+        if allowed is not None and ev.origin not in allowed:
+            continue
+        if cut_utc is not None and ev.recorded_at.astimezone(timezone.utc) > cut_utc:
+            continue
+        events_by_fact.setdefault(ev.fact_id, []).append(ev)
+
+    confirmed_by_fact: dict[str, ConfirmedNumericFactRecord] = {}
+    for cf in confirmed:
+        if allowed is not None and cf.origin not in allowed:
+            continue
+        if cut_utc is not None and cf.fact.observed_ts.astimezone(timezone.utc) > cut_utc:
+            continue
+        confirmed_by_fact[cf.fact_id] = cf
+
+    out: list[StoredProposalView] = []
+    for p in props:
+        if allowed is not None and p.origin not in allowed:
+            continue
+        if cut_utc is not None and p.proposal.source_anchor.observed_ts.astimezone(timezone.utc) > cut_utc:
+            continue
+        cf = confirmed_by_fact.get(p.fact_id)
+        evs = sorted(events_by_fact.get(p.fact_id, []), key=lambda e: e.recorded_at)
+        if cf is not None:
+            status = FactStatus.CONFIRMED
+            reasons: list[str] = []
+            checker_id = cf.fact.second_checker_id
+        elif evs:
+            last = evs[-1]
+            status = last.status
+            reasons = list(last.reasons)
+            checker_id = last.checker_id
+        else:
+            status = FactStatus.CANDIDATE
+            reasons = ["SECOND_CHECK_REQUIRED"] if p.proposal.second_check is None else ["PENDING_EVALUATION"]
+            checker_id = p.proposal.second_check.checker_id if p.proposal.second_check else None
+        out.append(
+            StoredProposalView(
+                fact_id=p.fact_id,
+                issuer_id=p.issuer_id,
+                security_id=p.security_id,
+                origin=p.origin,
+                recorded_at=p.recorded_at,
+                proposal=p.proposal,
+                benchmark=p.benchmark,
+                status=status,
+                reasons=reasons,
+                second_checker_id=checker_id,
+            )
+        )
+    return out
+
+
+def list_confirmed_facts(
+    store: Store,
+    *,
+    origins: Iterable[C.Origin | str] | None = None,
+    cutoff_ts: datetime | None = None,
+    security_id: str | None = None,
+) -> list[ConfirmedNumericFactRecord]:
+    """Return latest visible CONFIRMED revision per logical key up to ``cutoff_ts`` (PIT-safe)."""
+    allowed = _origin_set(origins)
+    cut = _ensure_aware(cutoff_ts, "cutoff_ts") if cutoff_ts is not None else datetime.now(timezone.utc)
+    records = [
+        r
+        for r in store.query(ConfirmedNumericFactRecord, security_id=security_id)
+        if allowed is None or r.origin in allowed
+    ]
+    rec_by_id = {r.fact_id: r for r in records}
+    ledger = FactRevisionLedger(confirmed_by_id={r.fact_id: r.fact for r in records})
+    latest = export_confirmed_engine_inputs(ledger, cutoff_ts=cut)
+    return [rec_by_id[f.fact_id] for f in latest if f.fact_id in rec_by_id]
+
+
+def list_fact_events(
+    store: Store,
+    *,
+    origins: Iterable[C.Origin | str] | None = None,
+    cutoff_ts: datetime | None = None,
+    security_id: str | None = None,
+) -> list[NumericDecisionEventRecord]:
+    """Return chronological verification decision events within ``origins``."""
+    allowed = _origin_set(origins)
+    cut_utc = _ensure_aware(cutoff_ts, "cutoff_ts") if cutoff_ts is not None else None
+    out: list[NumericDecisionEventRecord] = []
+    for ev in store.query(NumericDecisionEventRecord, security_id=security_id):
+        if allowed is not None and ev.origin not in allowed:
+            continue
+        if cut_utc is not None and ev.recorded_at.astimezone(timezone.utc) > cut_utc:
+            continue
+        out.append(ev)
+    return sorted(out, key=lambda e: (e.recorded_at, e.event_id))
+
+
+def seed_demo_numeric_facts(store: Store) -> int:
+    """Seed deterministic DEMO-only numeric disclosure proposals (v1/v2 restatement + pending OCR candidate).
+
+    All records carry ``Origin.DEMO`` so they are invisible in ``REAL`` homes. Idempotent on repeat calls."""
+    from zoneinfo import ZoneInfo
+
+    from egxlab.ingest.demo import sec_id
+
+    cairo = ZoneInfo("Africa/Cairo")
+    sec_fxa = sec_id("FXA")
+    sec_fxb = sec_id("FXB")
+    added = 0
+
+    def _stage(
+        prop: NumericFactProposal,
+        bench: SourceQuoteBenchmark,
+        *,
+        recorded_at: datetime,
+        confirm_at: datetime | None = None,
+    ) -> None:
+        nonlocal added
+        existing = store.get(NumericProposalRecord, prop.fact_id)
+        if existing is None:
+            save_proposal(
+                store,
+                prop,
+                benchmark=bench,
+                origin=C.Origin.DEMO,
+                recorded_at=recorded_at,
+                evaluate=False,
+            )
+            added += 1
+        if confirm_at is not None and prop.second_check is not None and store.get(ConfirmedNumericFactRecord, prop.fact_id) is None:
+            verify_and_store_fact(
+                store,
+                fact_id=prop.fact_id,
+                checker_id=prop.second_check.checker_id,
+                verified_value=prop.second_check.verified_value,
+                verified_currency=prop.second_check.verified_currency,
+                verified_unit_multiplier=prop.second_check.verified_unit_multiplier,
+                verified_sign=prop.second_check.verified_sign,
+                verified_period_end=prop.second_check.verified_period_end,
+                verified_reporting_basis=prop.second_check.verified_reporting_basis,
+                checked_at=confirm_at,
+                channel=prop.second_check.channel,
+                allowed_origins={C.Origin.DEMO},
+            )
+
+    p1 = NumericFactProposal(
+        fact_id="fact_demo_fxa_2026q3_ni_v1",
+        issuer_id="iss_demo_fxa",
+        security_id=sec_fxa,
+        metric_name="net_income",
+        period_start=date(2026, 7, 1),
+        period_end=date(2026, 9, 30),
+        fiscal_period_label="2026Q3",
+        reporting_basis=ReportingBasis.CONSOLIDATED,
+        currency="EGP",
+        unit_multiplier=1_000_000,
+        raw_numeric_value=1250.0,
+        sign=1,
+        extraction_method=ExtractionMethod.TABLE_PARSER,
+        source_anchor=SourceAnchor(
+            document_id="doc_demo_fxa_2026q3_r1",
+            document_revision=1,
+            page_number=3,
+            table_or_section_id="income_statement",
+            row_label="Profit for the period",
+            column_label="2026Q3 (EGP millions)",
+            raw_cell_text="1,250.0",
+            release_ts=datetime(2026, 11, 1, 14, 0, tzinfo=cairo),
+            observed_ts=datetime(2026, 11, 1, 14, 10, tzinfo=cairo),
+        ),
+        second_check=SecondCheckRecord(
+            checker_id="reviewer_demo",
+            channel="INDEPENDENT_REVIEWER",
+            verified_value=1250.0,
+            verified_currency="EGP",
+            verified_unit_multiplier=1_000_000,
+            verified_sign=1,
+            verified_period_end=date(2026, 9, 30),
+            verified_reporting_basis=ReportingBasis.CONSOLIDATED,
+            checked_at=datetime(2026, 11, 1, 14, 20, tzinfo=cairo),
+        ),
+        arithmetic_checks=[
+            ArithmeticCrossCheck(relation_name="ebt_minus_tax_equals_ni", expected_value=1250.0, actual_value=1250.0, passed=True),
+        ],
+        revision_number=1,
+    )
+    b1 = SourceQuoteBenchmark(
+        issuer_id="iss_demo_fxa",
+        security_id=sec_fxa,
+        metric_name="net_income",
+        period_start=date(2026, 7, 1),
+        period_end=date(2026, 9, 30),
+        fiscal_period_label="2026Q3",
+        reporting_basis=ReportingBasis.CONSOLIDATED,
+        currency="EGP",
+        unit_multiplier=1_000_000,
+        expected_signed_value=1250.0,
+        raw_cell_text="1,250.0",
+    )
+    _stage(p1, b1, recorded_at=datetime(2026, 11, 1, 12, 12, tzinfo=timezone.utc), confirm_at=datetime(2026, 11, 1, 12, 20, tzinfo=timezone.utc))
+
+    p2 = NumericFactProposal(
+        fact_id="fact_demo_fxa_2026q3_ni_v2",
+        issuer_id="iss_demo_fxa",
+        security_id=sec_fxa,
+        metric_name="net_income",
+        period_start=date(2026, 7, 1),
+        period_end=date(2026, 9, 30),
+        fiscal_period_label="2026Q3",
+        reporting_basis=ReportingBasis.CONSOLIDATED,
+        currency="EGP",
+        unit_multiplier=1_000_000,
+        raw_numeric_value=1180.5,
+        sign=1,
+        extraction_method=ExtractionMethod.TABLE_PARSER,
+        source_anchor=SourceAnchor(
+            document_id="doc_demo_fxa_2026q3_r2",
+            document_revision=2,
+            page_number=4,
+            table_or_section_id="income_statement",
+            row_label="Profit for the period",
+            column_label="2026Q3 (EGP millions)",
+            raw_cell_text="1,180.5",
+            release_ts=datetime(2026, 11, 1, 14, 0, tzinfo=cairo),
+            observed_ts=datetime(2026, 11, 3, 10, 0, tzinfo=cairo),
+        ),
+        second_check=SecondCheckRecord(
+            checker_id="reviewer_demo",
+            channel="INDEPENDENT_REVIEWER",
+            verified_value=1180.5,
+            verified_currency="EGP",
+            verified_unit_multiplier=1_000_000,
+            verified_sign=1,
+            verified_period_end=date(2026, 9, 30),
+            verified_reporting_basis=ReportingBasis.CONSOLIDATED,
+            checked_at=datetime(2026, 11, 3, 10, 10, tzinfo=cairo),
+        ),
+        arithmetic_checks=[
+            ArithmeticCrossCheck(relation_name="ebt_minus_tax_equals_ni", expected_value=1180.5, actual_value=1180.5, passed=True),
+        ],
+        revision_number=2,
+        supersedes_fact_id="fact_demo_fxa_2026q3_ni_v1",
+    )
+    b2 = b1.model_copy(update={"expected_signed_value": 1180.5, "raw_cell_text": "1,180.5"})
+    _stage(p2, b2, recorded_at=datetime(2026, 11, 3, 8, 5, tzinfo=timezone.utc), confirm_at=datetime(2026, 11, 3, 8, 10, tzinfo=timezone.utc))
+
+    p3 = NumericFactProposal(
+        fact_id="fact_demo_fxb_2026q3_rev_v1",
+        issuer_id="iss_demo_fxb",
+        security_id=sec_fxb,
+        metric_name="revenue",
+        period_start=date(2026, 7, 1),
+        period_end=date(2026, 9, 30),
+        fiscal_period_label="2026Q3",
+        reporting_basis=ReportingBasis.CONSOLIDATED,
+        currency="EGP",
+        unit_multiplier=1_000_000,
+        raw_numeric_value=4820.0,
+        sign=1,
+        extraction_method=ExtractionMethod.OCR_PROPOSAL,
+        source_anchor=SourceAnchor(
+            document_id="doc_demo_fxb_2026q3_r1",
+            document_revision=1,
+            page_number=2,
+            table_or_section_id="income_statement",
+            row_label="Revenue",
+            column_label="2026Q3 (EGP millions)",
+            raw_cell_text="4,820.0",
+            release_ts=datetime(2026, 11, 2, 14, 0, tzinfo=cairo),
+            observed_ts=datetime(2026, 11, 2, 14, 15, tzinfo=cairo),
+        ),
+        second_check=None,
+        arithmetic_checks=[
+            ArithmeticCrossCheck(relation_name="segment_sum_equals_revenue", expected_value=4820.0, actual_value=4820.0, passed=True),
+        ],
+        revision_number=1,
+    )
+    b3 = SourceQuoteBenchmark(
+        issuer_id="iss_demo_fxb",
+        security_id=sec_fxb,
+        metric_name="revenue",
+        period_start=date(2026, 7, 1),
+        period_end=date(2026, 9, 30),
+        fiscal_period_label="2026Q3",
+        reporting_basis=ReportingBasis.CONSOLIDATED,
+        currency="EGP",
+        unit_multiplier=1_000_000,
+        expected_signed_value=4820.0,
+        raw_cell_text="4,820.0",
+    )
+    _stage(p3, b3, recorded_at=datetime(2026, 11, 2, 12, 20, tzinfo=timezone.utc), confirm_at=None)
+    return added

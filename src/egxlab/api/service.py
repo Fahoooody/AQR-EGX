@@ -473,32 +473,36 @@ class ReadService:
                        "are saved in this home: each change adds a new version and keeps the earlier ones. Every edit "
                        "changes a profile's identity, and saved results keep the identity they ran with.")))
 
+    @staticmethod
+    def _parse_as_of_cutoff(as_of: str | None) -> datetime | None:
+        from egxlab.extract.common import end_of_day_cairo
+
+        raw = (as_of or "").strip()
+        if not raw:
+            return None
+        if len(raw) == 10 and raw[4] == "-" and raw[7] == "-":
+            try:
+                return end_of_day_cairo(date.fromisoformat(raw))
+            except ValueError:
+                raise ValueError("as_of must be an ISO date (YYYY-MM-DD) or timezone-aware ISO datetime") from None
+        try:
+            dt = datetime.fromisoformat(raw)
+        except ValueError:
+            raise ValueError("as_of must be an ISO date (YYYY-MM-DD) or timezone-aware ISO datetime") from None
+        if dt.tzinfo is None or dt.utcoffset() is None:
+            raise ValueError("as_of datetime must include a timezone offset (e.g. +02:00 or Z)")
+        return dt
+
     # ------------------------------------------------------------------ forward scorecards (T-085, read only)
     def scorecards(self, *, as_of: str | None = None, scorecard_id: str | None = None) -> A.Envelope[A.ScorecardsOut]:
         """Frozen dated forward-scorecard selections evaluated strictly as of ``as_of`` (or now), read only.
 
         Filters by this home's allowed origins, counts excluded other-origin records, excludes selections stored after
         ``as_of``, never invents missing prices or returns, and states calendar verification and evidence limits."""
-        from egxlab.extract.common import end_of_day_cairo
         from egxlab.research import scorecard as SC
         from egxlab.staging.core import EgxCalendar
 
-        raw = (as_of or "").strip()
-        if not raw:
-            eval_at = _now()
-        elif len(raw) == 10 and raw[4] == "-" and raw[7] == "-":
-            try:
-                eval_at = end_of_day_cairo(date.fromisoformat(raw))
-            except ValueError:
-                raise ValueError("as_of must be an ISO date (YYYY-MM-DD) or timezone-aware ISO datetime") from None
-        else:
-            try:
-                dt = datetime.fromisoformat(raw)
-            except ValueError:
-                raise ValueError("as_of must be an ISO date (YYYY-MM-DD) or timezone-aware ISO datetime") from None
-            if dt.tzinfo is None or dt.utcoffset() is None:
-                raise ValueError("as_of datetime must include a timezone offset (e.g. +02:00 or Z)")
-            eval_at = dt
+        eval_at = self._parse_as_of_cutoff(as_of) or _now()
 
         def _entry_out(outcome: SC.EntryOutcome, frozen: SC.SelectionEntry | None) -> A.ScorecardEntryOut:
             return A.ScorecardEntryOut(
@@ -754,6 +758,98 @@ class ReadService:
             components=d["components"], usable_total=d["usable_total"], complete=d["complete"],
             unresolved=d["unresolved"], what_if_low=d["what_if_low"], what_if_high=d["what_if_high"],
             identity=d["identity"], unsupported=unsupported))
+
+    # ------------------------------------------------------------------ source-verified financial figures (T-092)
+    def numeric_facts(self, *, as_of: str | None = None, security_id: str | None = None) -> A.Envelope[A.NumericFactsOut]:
+        """Source-verified disclosure figures and pending/rejected extraction proposals within allowed origins."""
+        from egxlab.extract import numeric_gate as NG
+
+        cutoff = self._parse_as_of_cutoff(as_of)
+        sec = (security_id or "").strip() or None
+        allowed = set(self.origins)
+        with self.store() as s:
+            all_props = s.query(NG.NumericProposalRecord)
+            excluded = sum(1 for r in all_props if r.origin not in allowed)
+            confirmed_rows = NG.list_confirmed_facts(s, origins=allowed, cutoff_ts=cutoff, security_id=sec)
+            proposal_rows = NG.list_proposals(s, origins=allowed, cutoff_ts=cutoff, security_id=sec)
+            event_rows = NG.list_fact_events(s, origins=allowed, cutoff_ts=cutoff, security_id=sec)
+
+        confirmed = [
+            A.ConfirmedNumericFactOut(
+                **{
+                    **r.fact.model_dump(mode="python"),
+                    "reporting_basis": r.fact.reporting_basis.value,
+                    "extraction_method": r.fact.extraction_method.value,
+                },
+                origin=r.origin.value,
+                recorded_at=r.recorded_at,
+            )
+            for r in confirmed_rows
+        ]
+        proposals = [
+            A.NumericFactProposalOut(
+                fact_id=r.fact_id,
+                issuer_id=r.issuer_id,
+                security_id=r.security_id,
+                metric_name=r.proposal.metric_name,
+                period_start=r.proposal.period_start,
+                period_end=r.proposal.period_end,
+                fiscal_period_label=r.proposal.fiscal_period_label,
+                reporting_basis=r.proposal.reporting_basis.value,
+                currency=r.proposal.currency,
+                unit_multiplier=r.proposal.unit_multiplier,
+                raw_numeric_value=r.proposal.raw_numeric_value,
+                sign=r.proposal.sign,
+                extraction_method=r.proposal.extraction_method.value,
+                document_id=r.proposal.source_anchor.document_id,
+                document_revision=r.proposal.source_anchor.document_revision,
+                page_number=r.proposal.source_anchor.page_number,
+                table_or_section_id=r.proposal.source_anchor.table_or_section_id,
+                row_label=r.proposal.source_anchor.row_label,
+                column_label=r.proposal.source_anchor.column_label,
+                raw_cell_text=r.proposal.source_anchor.raw_cell_text,
+                release_ts=r.proposal.source_anchor.release_ts,
+                observed_ts=r.proposal.source_anchor.observed_ts,
+                revision_number=r.proposal.revision_number,
+                supersedes_fact_id=r.proposal.supersedes_fact_id,
+                status=r.status.value,
+                reasons=r.reasons,
+                origin=r.origin.value,
+                recorded_at=r.recorded_at,
+                benchmark_raw_cell_text=r.benchmark.raw_cell_text,
+                benchmark_expected_signed_value=r.benchmark.expected_signed_value,
+                second_checker_id=r.second_checker_id,
+            )
+            for r in proposal_rows
+        ]
+        events = [
+            A.NumericDecisionEventOut(
+                event_id=e.event_id,
+                fact_id=e.fact_id,
+                security_id=e.security_id,
+                origin=e.origin.value,
+                recorded_at=e.recorded_at,
+                status=e.status.value,
+                reasons=e.reasons,
+                checker_id=e.checker_id,
+            )
+            for e in event_rows
+        ]
+        notes = [
+            "Point-in-time verified disclosure figures: only CONFIRMED facts with a verified source anchor and independent second check are exported.",
+            "CONFIRMED rows show the latest non-superseded revision observed on or before as_of; prior revisions remain in the proposal & audit trail.",
+        ]
+        return A.Envelope[A.NumericFactsOut](
+            meta=self.meta("RESEARCH"),
+            data=A.NumericFactsOut(
+                as_of=cutoff,
+                excluded_other_origin=excluded,
+                notes=notes,
+                confirmed=confirmed,
+                proposals=proposals,
+                events=events,
+            ),
+        )
 
     # ------------------------------------------------------------------ export
     def export(self, report_id: str, fmt: str) -> tuple[bytes, str, str]:

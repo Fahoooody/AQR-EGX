@@ -1062,3 +1062,107 @@ export type TSystem = z.infer<typeof System>;
 export type TFreshness = z.infer<typeof Freshness>;
 export type TActionResult = z.infer<typeof ActionResult>;
 export type TNum = z.infer<typeof Num>;
+
+export const NumericFactProposalOut = z.object({
+  fact_id: z.string(),
+  issuer_id: z.string(),
+  security_id: z.string(),
+  metric_name: z.string(),
+  period_start: z.string(),
+  period_end: z.string(),
+  fiscal_period_label: z.string(),
+  reporting_basis: z.enum(["CONSOLIDATED", "STANDALONE"]),
+  currency: z.string(),
+  unit_multiplier: z.number(),
+  raw_numeric_value: z.number(),
+  sign: z.union([z.literal(-1), z.literal(0), z.literal(1)]),
+  extraction_method: z.string(),
+  document_id: z.string(),
+  document_revision: z.number(),
+  page_number: z.number(),
+  table_or_section_id: z.string(),
+  row_label: z.string(),
+  column_label: z.string(),
+  raw_cell_text: z.string(),
+  release_ts: z.string(),
+  observed_ts: z.string(),
+  revision_number: z.number(),
+  supersedes_fact_id: z.string().nullable(),
+  status: z.enum(["CANDIDATE", "CONFIRMED", "REJECTED"]),
+  reasons: z.array(z.string()),
+  origin: z.string(),
+  recorded_at: z.string(),
+  benchmark_raw_cell_text: z.string(),
+  benchmark_expected_signed_value: z.number(),
+  second_checker_id: z.string().nullable(),
+});
+
+export const ConfirmedNumericFactOut = z.object({
+  fact_id: z.string(),
+  issuer_id: z.string(),
+  security_id: z.string(),
+  metric_name: z.string(),
+  period_start: z.string(),
+  period_end: z.string(),
+  fiscal_period_label: z.string(),
+  reporting_basis: z.enum(["CONSOLIDATED", "STANDALONE"]),
+  currency: z.string(),
+  unit_multiplier: z.number(),
+  raw_numeric_value: z.number(),
+  sign: z.union([z.literal(-1), z.literal(0), z.literal(1)]),
+  signed_value: z.number(),
+  scaled_value: z.number(),
+  extraction_method: z.string(),
+  document_id: z.string(),
+  document_revision: z.number(),
+  page_number: z.number(),
+  table_or_section_id: z.string(),
+  row_label: z.string(),
+  column_label: z.string(),
+  raw_cell_text: z.string(),
+  release_ts: z.string(),
+  observed_ts: z.string(),
+  revision_number: z.number(),
+  supersedes_fact_id: z.string().nullable(),
+  second_checker_id: z.string().nullable(),
+  evidence_sha256: z.string(),
+  origin: z.string(),
+  recorded_at: z.string(),
+});
+
+export const NumericDecisionEventOut = z.object({
+  event_id: z.string(),
+  fact_id: z.string(),
+  security_id: z.string(),
+  origin: z.string(),
+  recorded_at: z.string(),
+  status: z.enum(["CANDIDATE", "CONFIRMED", "REJECTED"]),
+  reasons: z.array(z.string()),
+  checker_id: z.string().nullable(),
+});
+
+export const NumericFactsOut = z.object({
+  as_of: z.string().nullable(),
+  excluded_other_origin: z.number(),
+  notes: z.array(z.string()),
+  confirmed: z.array(ConfirmedNumericFactOut),
+  proposals: z.array(NumericFactProposalOut),
+  events: z.array(NumericDecisionEventOut),
+});
+
+export type TNumericFactProposalOut = z.infer<typeof NumericFactProposalOut>;
+export type TConfirmedNumericFactOut = z.infer<typeof ConfirmedNumericFactOut>;
+export type TNumericDecisionEventOut = z.infer<typeof NumericDecisionEventOut>;
+export type TNumericFactsOut = z.infer<typeof NumericFactsOut>;
+
+export interface NumericFactVerifyBody {
+  fact_id: string;
+  checker_id: string;
+  verified_value: number;
+  verified_currency: string;
+  verified_unit_multiplier: number;
+  verified_sign: -1 | 0 | 1;
+  verified_period_end: string;
+  verified_reporting_basis: "CONSOLIDATED" | "STANDALONE";
+  confirmed: boolean;
+}

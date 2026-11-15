@@ -1442,3 +1442,103 @@ class RunPinsOut(Model):
     reports: list[ReportPinRow]
     trials: list[TrialPinRow]
     notes: list[str]
+
+
+# ------------------------------------------------------- source-verified financial figures (T-092)
+class NumericFactProposalOut(Model):
+    fact_id: str
+    issuer_id: str
+    security_id: str
+    metric_name: str
+    period_start: date
+    period_end: date
+    fiscal_period_label: str
+    reporting_basis: Literal["CONSOLIDATED", "STANDALONE"]
+    currency: str
+    unit_multiplier: int
+    raw_numeric_value: float
+    sign: Literal[-1, 0, 1]
+    extraction_method: str
+    document_id: str
+    document_revision: int
+    page_number: int
+    table_or_section_id: str
+    row_label: str
+    column_label: str
+    raw_cell_text: str
+    release_ts: datetime
+    observed_ts: datetime
+    revision_number: int
+    supersedes_fact_id: str | None = None
+    status: Literal["CANDIDATE", "CONFIRMED", "REJECTED"]
+    reasons: list[str] = Field(default_factory=list)
+    origin: str
+    recorded_at: datetime
+    benchmark_raw_cell_text: str
+    benchmark_expected_signed_value: float
+    second_checker_id: str | None = None
+
+
+class ConfirmedNumericFactOut(Model):
+    fact_id: str
+    issuer_id: str
+    security_id: str
+    metric_name: str
+    period_start: date
+    period_end: date
+    fiscal_period_label: str
+    reporting_basis: Literal["CONSOLIDATED", "STANDALONE"]
+    currency: str
+    unit_multiplier: int
+    raw_numeric_value: float
+    sign: Literal[-1, 0, 1]
+    signed_value: float
+    scaled_value: float
+    extraction_method: str
+    document_id: str
+    document_revision: int
+    page_number: int
+    table_or_section_id: str
+    row_label: str
+    column_label: str
+    raw_cell_text: str
+    release_ts: datetime
+    observed_ts: datetime
+    revision_number: int
+    supersedes_fact_id: str | None = None
+    second_checker_id: str | None = None
+    evidence_sha256: str
+    origin: str
+    recorded_at: datetime
+
+
+class NumericDecisionEventOut(Model):
+    event_id: str
+    fact_id: str
+    security_id: str
+    origin: str
+    recorded_at: datetime
+    status: Literal["CANDIDATE", "CONFIRMED", "REJECTED"]
+    reasons: list[str] = Field(default_factory=list)
+    checker_id: str | None = None
+
+
+class NumericFactsOut(Model):
+    as_of: datetime | None = None
+    excluded_other_origin: int
+    notes: list[str]
+    confirmed: list[ConfirmedNumericFactOut]
+    proposals: list[NumericFactProposalOut]
+    events: list[NumericDecisionEventOut]
+
+
+class NumericFactVerifyIn(Model):
+    fact_id: str = Field(min_length=1, max_length=120)
+    checker_id: str = Field(min_length=2, max_length=120)
+    verified_value: float
+    verified_currency: str = Field(min_length=1, max_length=16)
+    verified_unit_multiplier: int = Field(gt=0)
+    verified_sign: Literal[-1, 0, 1]
+    verified_period_end: date
+    verified_reporting_basis: Literal["CONSOLIDATED", "STANDALONE"]
+    confirmed: bool = False
