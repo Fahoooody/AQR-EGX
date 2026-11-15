@@ -33,8 +33,8 @@ All stamps under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-088\runs\
 
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
-| 2026-11-14T12:48:42Z | PASS (211 passed) | `07736a50` (0 changed paths) | `python -m pytest tests/unit/test_ca_fractional_handling.py tests/unit/test_ca_ratio_forms.py tests/unit/test_ca_notice.py tests/unit/test_ca_transcript.py -q` | `20261114T124842344Z_bed6dc_07736a50` |
+| 2026-11-14T12:48:42Z | PASS (209 passed: 5+62+102+40 per junit.xml) | `07736a50` (0 changed paths) | `python -m pytest tests/unit/test_ca_fractional_handling.py tests/unit/test_ca_ratio_forms.py tests/unit/test_ca_notice.py tests/unit/test_ca_transcript.py -q` | `20261114T124842344Z_bed6dc_07736a50` |
 | 2026-11-14T12:37:47Z | FAIL (RED baseline) | `88665287` + test file | `python -m pytest tests/unit/test_ca_fractional_handling.py -q` | `20261114T123747987Z_53274c_88665287` |
 
 ## Review
-Independent read-only `research` (`Model: pro`, conversation `582fd91b-252c-4644-abdb-0f47525ff973`) review of `07736a50ef6de3a4fde2420e87900b466a284c1d`: **APPROVED** (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-088\REVIEW_07736a5.md`). Awaiting separate owner approval before local merge onto `claude/egx-quant-lab-build-xrej1s`.
+Independent read-only `research` (`Model: pro`, conversation `582fd91b-252c-4644-abdb-0f47525ff973`) review of `07736a50ef6de3a4fde2420e87900b466a284c1d`: **APPROVED** (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-088\REVIEW_07736a5.md`, preserved untouched). Passed count corrected from 211 to 209 from the saved JUnit report (`20261114T124842344Z_bed6dc_07736a50\junit.xml`) prior to local Batch 7 merge.
