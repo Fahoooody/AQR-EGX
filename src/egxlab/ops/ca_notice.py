@@ -26,6 +26,7 @@ CA_NOTICE_ROOT = ROOT / "data" / "verification" / "ca_notices"
 SOURCES_PATH = ROOT / "config" / "ca_notice_sources.json"
 TEMPLATES_PATH = ROOT / "config" / "ratio_templates.json"
 NUMBER_WORDS_PATH = ROOT / "config" / "number_words.json"
+FRACTIONAL_KEYWORDS_PATH = ROOT / "config" / "fractional_keywords.json"
 RULE_ID = "ca-notice"
 SCHEMA = "ca-notice/2"          # v1 lines (no quote_basis) still load; absent quote_basis means CAPTURE_BYTES
 ATTESTATION = ("OWNER_ASSERTED origin: the host and URL are owner-supplied capture metadata; the lab cannot confirm the page "
@@ -38,6 +39,15 @@ ACTION_TYPES = ("BONUS", "SPLIT", "REVERSE_SPLIT", "CASH_DIVIDEND", "RIGHTS", "O
 CONVENTIONS = {"bonus-b-per-n/1": ("bonus_shares", "per_held"), "bonus-percent/1": ("bonus_percent",),
                "split-after-before/1": ("shares_after", "shares_before")}
 T2_CONVENTIONS = ("bonus-words/1", "bonus-decimal-per-share/1")
+FRACTIONAL_HANDLINGS = (
+    "NONE_STATED",
+    "ROUNDED_IN_FAVOUR_OF_SMALL_HOLDERS_POOLED",
+    "ROUNDED_PER_HOLDER",
+    "CASH_IN_LIEU",
+    "SOLD_PROCEEDS_DISTRIBUTED",
+    "OTHER_STATED",
+)
+FRACTIONAL_HANDLINGS_ALL = ("NOT_RECORDED", *FRACTIONAL_HANDLINGS)
 TYPE_CONVENTIONS = {"BONUS": ("bonus-b-per-n/1", "bonus-percent/1") + T2_CONVENTIONS, "SPLIT": ("split-after-before/1",),
                     "REVERSE_SPLIT": ("split-after-before/1",)}
 _SLOTS = {"bonus-words/1": ("b", "n"), "bonus-decimal-per-share/1": ("d",)}
@@ -83,6 +93,20 @@ def load_sources(path: Path | None = None) -> tuple[list[str], str]:
     raw = p.read_bytes()
     hosts = [check_host(h) for h in json.loads(raw.decode("utf-8")).get("exchange_or_depository_hosts", [])]
     return hosts, hashlib.sha256(raw).hexdigest()
+
+
+def load_fractional_keywords(path: Path | None = None) -> dict[str, Any]:
+    """Load and hash the fractional-entitlement keyword scanner config (DR-013A stage T3)."""
+    p = Path(path or FRACTIONAL_KEYWORDS_PATH)
+    raw = p.read_bytes()
+    cfg = json.loads(raw.decode("utf-8"))
+    if cfg.get("version") != "fractional-keywords/1":
+        raise CaNoticeRefused("fractional keywords config must carry version 'fractional-keywords/1'")
+    for key in ("keywords_en", "keywords_ar"):
+        vals = cfg.get(key)
+        if not isinstance(vals, list) or not all(isinstance(v, str) and v.strip() for v in vals):
+            raise CaNoticeRefused(f"fractional keywords config requires non-empty string list {key!r}")
+    return {**cfg, "config_sha256": hashlib.sha256(raw).hexdigest()}
 
 
 def _capture(capture_root: Path | None, rule_id: str, evidence: str) -> tuple[dict[str, Any], str]:
@@ -138,6 +162,7 @@ def _text_basis(root: Path, capture_root: Path | None, meta: dict[str, Any], pag
                 return n
         raise CaNoticeRefused(f"{what} quote does not occur verbatim in " + ("any listed transcript" if ids else "the captured page"))
     quote.where = lambda n: [text for text, _ in sources if n in text]          # every text basis holding a checked quote (T2)
+    quote.texts = [text for text, _ in sources]
     return quote, qb, ids, vids, known
 
 
@@ -473,11 +498,38 @@ def _dates(dates: dict[str, Any] | None, vq, need_published: bool) -> dict[str, 
     return ds
 
 
-PARALLEL_KEYS = ("evidence", "language", "linkage_quote", "transcripts", "convention", "terms", "terms_quote", "dates", "dates_not_comparable")
+PARALLEL_KEYS = (
+    "evidence", "language", "linkage_quote", "transcripts", "convention", "terms", "terms_quote", "dates",
+    "dates_not_comparable", "fractional_handling", "fractional_quote", "pooled_exhaustion_stated",
+)
+
+
+def _fractional_terms(fh: str | None, fq: str | None, pooled: bool | None, vq: Any,
+                      fk_cfg: dict[str, Any]) -> tuple[str | None, str | None, bool | None]:
+    """Validate DR-013A stage T3 fractional-entitlement handling fields and enforce keyword scan on active text basis."""
+    if pooled is not None and not isinstance(pooled, bool):
+        raise CaNoticeRefused("pooled_exhaustion_stated must be a boolean or None")
+    if fh is not None and fh not in FRACTIONAL_HANDLINGS_ALL:
+        raise CaNoticeRefused(f"unknown fractional_handling {fh!r}")
+    if pooled is True and fh != "ROUNDED_IN_FAVOUR_OF_SMALL_HOLDERS_POOLED":
+        raise CaNoticeRefused("pooled_exhaustion_stated is only valid with ROUNDED_IN_FAVOUR_OF_SMALL_HOLDERS_POOLED")
+    if fh in (None, "NONE_STATED"):
+        blob = " ".join(getattr(vq, "texts", []))
+        for kw in [*fk_cfg["keywords_en"], *fk_cfg["keywords_ar"]]:
+            nkw = norm_text(kw)
+            if nkw and nkw in blob:
+                raise CaNoticeRefused(
+                    f"FRACTIONAL_KEYWORD_FOUND ({kw!r}): notice text mentions fractional handling; "
+                    "record explicit fractional_handling and fractional_quote"
+                )
+    if fh in FRACTIONAL_HANDLINGS and fh != "NONE_STATED":
+        vq(fq, "fractional_quote", "fractional_quote")
+        return fh, fq, pooled if fh == "ROUNDED_IN_FAVOUR_OF_SMALL_HOLDERS_POOLED" else None
+    return fh, None, None
 
 
 def _parallel(root: Path, capture_root: Path | None, p: Any, action_type: str, host: str, cfg: dict[str, Any],
-              seen: set[str], langs: list[str], linkage: tuple[str, str, str | None]):
+              fk_cfg: dict[str, Any], seen: set[str], langs: list[str], linkage: tuple[str, str, str | None]):
     """One further language version of the notice (DR-013A T2): (entry, quote checker, known-at list)."""
     if not isinstance(p, dict) or set(p) - set(PARALLEL_KEYS) or not {"evidence", "language"} <= set(p):
         unknown = sorted(set(p) - set(PARALLEL_KEYS)) if isinstance(p, dict) else []
@@ -508,6 +560,8 @@ def _parallel(root: Path, capture_root: Path | None, p: Any, action_type: str, h
                               "alone does not make a capture a version of this notice)")
     t, share, price, ratio = _ratio_terms(action_type, p.get("convention"), dict(p.get("terms") or {}), p.get("terms_quote"), vq,
                                           lang, cfg)
+    pfh, pfq, ppooled = _fractional_terms(p.get("fractional_handling"), p.get("fractional_quote"),
+                                          p.get("pooled_exhaustion_stated"), vq, fk_cfg)
     ds = _dates(p.get("dates"), vq, False)
     dnc: dict[str, dict[str, str]] = {}
     for kind, v in (p.get("dates_not_comparable") or {}).items():
@@ -526,6 +580,8 @@ def _parallel(root: Path, capture_root: Path | None, p: Any, action_type: str, h
              "terms_quote": p.get("terms_quote") if t else None, "ratio": ratio, "share_multiplier": share,
              "price_multiplier": price, "dates": ds, "dates_not_comparable": dnc, "quote_basis": qb, "transcript_ids": tids,
              "verification_ids": vids}
+    if pfh is not None:
+        entry.update({"fractional_handling": pfh, "fractional_quote": pfq, "pooled_exhaustion_stated": ppooled})
     return entry, vq, known
 
 
@@ -537,7 +593,9 @@ def record_notice(root: Path, *, isin: str, action_key: str, kind: str = "RECORD
                   sources_path: Path | None = None, transcripts: list[str] | None = None, primary_language: str | None = None,
                   all_captured_versions_included: bool | None = None, parallel_versions: list[dict[str, Any]] | None = None,
                   cross_version_discrepancies: list[dict[str, Any]] | None = None, templates_path: Path | None = None,
-                  words_path: Path | None = None) -> tuple[dict[str, Any], bool]:
+                  words_path: Path | None = None, fractional_handling: str | None = None,
+                  fractional_quote: str | None = None, pooled_exhaustion_stated: bool | None = None,
+                  fractional_keywords_path: Path | None = None) -> tuple[dict[str, Any], bool]:
     """Validate and append one notice version for ``isin``. Returns (record, newly_appended). On a WITHDRAWAL the action type,
     terms and dates are provenance only: the action leaves the tested set whatever they say. With T2 features (a T2 convention,
     parallel versions or discrepancies) the record lists every captured language version and can carry TERMS_CONFLICT."""
@@ -550,6 +608,8 @@ def record_notice(root: Path, *, isin: str, action_key: str, kind: str = "RECORD
         raise CaNoticeRefused("interpreted_by and recorded_by are required")
     meta, page = _capture(capture_root, RULE_ID, evidence)
     vq, qb, tids, vids, known = _text_basis(root, capture_root, meta, page, transcripts)
+    fk_cfg = load_fractional_keywords(fractional_keywords_path)
+    fh, fq, pes = _fractional_terms(fractional_handling, fractional_quote, pooled_exhaustion_stated, vq, fk_cfg)
     host = meta["host"]
     hosts, host_sha = load_sources(sources_path)
     registry = registered_entry(root, isin, host)
@@ -620,7 +680,7 @@ def record_notice(root: Path, *, isin: str, action_key: str, kind: str = "RECORD
     seen, langs = {meta["sha256"]}, [primary_language]
     all_tids, all_vids, all_known = list(tids), list(vids), list(known)
     for p in parallels if t2 else []:
-        entry, pvq, pknown = _parallel(root, capture_root, p, action_type, host, cfg, seen, langs, (linkage_basis, isin, issuer))
+        entry, pvq, pknown = _parallel(root, capture_root, p, action_type, host, cfg, fk_cfg, seen, langs, (linkage_basis, isin, issuer))
         seen.add(entry["evidence_sha256"])
         langs.append(entry["language"])
         texts[entry["language"]] = (entry["evidence_sha256"], pvq)
@@ -653,6 +713,10 @@ def record_notice(root: Path, *, isin: str, action_key: str, kind: str = "RECORD
            "share_multiplier": share, "price_multiplier": price, "dates": ds, "interpreted_by": interpreted_by,
            "quote_basis": qb, "transcript_ids": all_tids, "verification_ids": all_vids, "text_known_at": _known_at(now, all_known),
            "recorded_at": now, "recorded_by": recorded_by, "attestation": ATTESTATION, "research_only": True}
+    t3_active = fh is not None or any("fractional_handling" in e for e in entries)
+    if t3_active:
+        rec.update({"fractional_handling": fh, "fractional_quote": fq, "pooled_exhaustion_stated": pes,
+                    "fractional_keywords_sha256": fk_cfg["config_sha256"]})
     if t2:
         dates_cmp = []
         for e in entries:
@@ -669,9 +733,17 @@ def record_notice(root: Path, *, isin: str, action_key: str, kind: str = "RECORD
                 dates_cmp.append({"language": e["language"], "kind": k, "primary": pr["date"] if pr else None,
                                   "parallel": pa["date"] if pa else None, "status": st})
         terms_cmp = "AGREE" if all(e["share_multiplier"] == share for e in entries) else "CONFLICT"
-        conflict = terms_cmp == "CONFLICT" or any(x["status"] == "CONFLICT" for x in dates_cmp)
+        vc: dict[str, Any] = {"terms": terms_cmp, "dates": dates_cmp}
+        fh_conflict = False
+        if t3_active and entries:
+            fh_cmp = ("AGREE" if all(e.get("fractional_handling") == fh and e.get("pooled_exhaustion_stated") == pes
+                                     for e in entries)
+                      else "FRACTIONAL_HANDLING_DISAGREE")
+            vc["fractional_handling"] = fh_cmp
+            fh_conflict = fh_cmp == "FRACTIONAL_HANDLING_DISAGREE"
+        conflict = terms_cmp == "CONFLICT" or fh_conflict or any(x["status"] == "CONFLICT" for x in dates_cmp)
         rec.update({"primary_language": primary_language, "all_captured_versions_included": True, "ratio": ratio,
-                    "parallel_versions": entries, "version_comparison": {"terms": terms_cmp, "dates": dates_cmp},
+                    "parallel_versions": entries, "version_comparison": vc,
                     "terms_status": "TERMS_CONFLICT" if conflict else ("AGREE" if entries else "SINGLE_VERSION"),
                     "cross_version_discrepancies": disc, "config_sha256": cfg["config_sha256"]})
     rec["record_id"] = _id(rec, "record_id")
@@ -789,6 +861,10 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--primary-language")
         p.add_argument("--all-captured-versions-included", action="store_true")
         p.add_argument("--versions-file")
+        p.add_argument("--fractional-handling")
+        p.add_argument("--fractional-quote")
+        p.add_argument("--pooled-exhaustion-stated", action="store_true")
+        p.add_argument("--fractional-keywords")
         for d in DATE_KINDS:
             p.add_argument(f"--{d.replace('_', '-')}")
             p.add_argument(f"--{d.replace('_', '-')}-quote")
@@ -870,7 +946,10 @@ def main(argv: list[str] | None = None) -> int:
                                      capture_root=Path(a.evidence_root), sources_path=Path(a.sources),
                                      transcripts=a.transcript, primary_language=a.primary_language,
                                      all_captured_versions_included=True if a.all_captured_versions_included else None,
-                                     parallel_versions=parallel, cross_version_discrepancies=discrepancies)
+                                     parallel_versions=parallel, cross_version_discrepancies=discrepancies,
+                                     fractional_handling=a.fractional_handling, fractional_quote=a.fractional_quote,
+                                     pooled_exhaustion_stated=True if a.pooled_exhaustion_stated else None,
+                                     fractional_keywords_path=Path(a.fractional_keywords) if a.fractional_keywords else None)
             print(f"{'recorded' if new else 'already recorded'}: {kind} {rec['isin']} {rec['action_key']} tier {rec['tier']} "
                   f"({rec['record_id']})")
     except (CaNoticeRefused, ValueError, OSError) as e:

@@ -22,11 +22,44 @@ OVERLAPPING = ("BONUS", "SPLIT", "REVERSE_SPLIT")           # any current docume
 VERIFIED_ROWS = ("VERIFIED", "VERIFIED_OWNER_CAPTURE")
 
 
+def _fractional_denominator(v: dict[str, Any]) -> int | None:
+    terms = v.get("terms") or {}
+    if isinstance(terms.get("per_held"), int) and terms["per_held"] > 0:
+        return int(terms["per_held"])
+    if isinstance(terms.get("shares_before"), int) and terms["shares_before"] > 0:
+        return int(terms["shares_before"])
+    sm = v.get("share_multiplier")
+    return Fraction(sm).denominator if sm is not None else None
+
+
+def _apply_fractional_gate(v: dict[str, Any], base: dict[str, Any]) -> tuple[str, str] | None:
+    has_t2 = any(c in T2_CONVENTIONS for c in [v["convention"], *(p["convention"] for p in v.get("parallel_versions") or [])])
+    fh = v.get("fractional_handling")
+    if fh in (None, "NOT_RECORDED"):
+        if has_t2 or fh == "NOT_RECORDED":
+            return ("FRACTIONAL_HANDLING_NOT_RECORDED",
+                    "fractional handling is not recorded (DR-013A stage T3); a T2 or flagged notice is never tested without it")
+        return None
+    if fh == "NONE_STATED":
+        base["multiplier_basis"] = "EXACT (no fractional clause stated)"
+        return None
+    if fh == "ROUNDED_IN_FAVOUR_OF_SMALL_HOLDERS_POOLED":
+        n = _fractional_denominator(v)
+        if n is not None and n <= 20 and v.get("pooled_exhaustion_stated") is True:
+            base["multiplier_basis"] = "NOMINAL (pooled residual allocation not modelled)"
+            return None
+        return ("UNSUPPORTED_TERMS",
+                "pooled small-holder rounding is tested only when N <= 20 and exhaustion of the pool is explicitly stated")
+    return ("UNSUPPORTED_TERMS", f"fractional handling {fh} is not supported for event drop testing")
+
+
 def _lineage(v: dict[str, Any]) -> dict[str, Any]:
     pv = v.get("parallel_versions")
     return {**{k: v.get(k) for k in ("record_id", "evidence_sha256", "host", "tier", "url", "registry_entry_id", "host_list_sha256",
                                      "captured_at", "recorded_at", "transcript_ids", "verification_ids", "text_known_at")},
-            "parallel_evidence_sha256": None if pv is None else [p["evidence_sha256"] for p in pv], "config_sha256": v.get("config_sha256")}
+            "parallel_evidence_sha256": None if pv is None else [p["evidence_sha256"] for p in pv],
+            "config_sha256": v.get("config_sha256"),
+            "fractional_keywords_sha256": v.get("fractional_keywords_sha256")}
 
 
 def _trading(b: StagedBar) -> str | None:
@@ -90,6 +123,9 @@ def evaluate(versions: list[dict[str, Any]], bars: list[StagedBar], calendar_row
                     parallel_versions=None if pv is None else [{"language": p["language"], "evidence_sha256": p["evidence_sha256"],
                                                                 "convention": p["convention"], "share_multiplier": p["share_multiplier"]}
                                                                for p in pv])
+        if v.get("fractional_handling") is not None:
+            base.update(fractional_handling=v.get("fractional_handling"), fractional_quote=v.get("fractional_quote"),
+                        pooled_exhaustion_stated=v.get("pooled_exhaustion_stated"))
         ds = v["dates"]
         st = transcript_state
         if st is not None and (any(i not in st["transcripts"] for i in v.get("transcript_ids") or [])
@@ -107,9 +143,8 @@ def evaluate(versions: list[dict[str, Any]], bars: list[StagedBar], calendar_row
             done(key, base, "NOT_TESTED", "UNSUPPORTED_TERMS", f"{v['action_type']} is never tested in v1")
         elif v["linkage_basis"] == "ISSUER_AND_CLASS_IN_NOTICE" and v["tier"] != "ISSUER_REGISTERED":
             done(key, base, "NOT_TESTED", "LINKAGE_UNRESOLVED")
-        elif any(c in T2_CONVENTIONS for c in [v["convention"], *(p["convention"] for p in v.get("parallel_versions") or [])]):
-            done(key, base, "NOT_TESTED", "FRACTIONAL_HANDLING_NOT_RECORDED", "fractional handling is not recorded (DR-013A stage T3 "
-                 "not implemented); a T2 ratio is never tested without it")
+        elif (frac_fail := _apply_fractional_gate(v, base)) is not None:
+            done(key, base, "NOT_TESTED", *frac_fail)
         elif "ex_date_stated" in ds:
             eff = date.fromisoformat(ds["ex_date_stated"]["date"])
             live[key] = (v, base, eff, "STATED", max((d for d in days if d < eff), default=None))

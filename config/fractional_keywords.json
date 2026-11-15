@@ -1,0 +1,38 @@
+{
+  "version": "fractional-keywords/1",
+  "description": "Normalized English and Arabic keywords/phrases indicating a corporate action notice mentions fractional share handling (DR-013A Stage T3). Matching any keyword prevents recording NONE_STATED or omitting fractional_handling.",
+  "keywords_en": [
+    "fraction",
+    "fractional",
+    "fractional share",
+    "fractional shares",
+    "fractional entitlement",
+    "fractional entitlements",
+    "cash in lieu",
+    "in lieu of fraction",
+    "rounded in favour of small",
+    "rounded in favor of small",
+    "small shareholders",
+    "small holders",
+    "distributable pool",
+    "until the pool is exhausted",
+    "until quantity is exhausted",
+    "round down",
+    "round up",
+    "sold on the market",
+    "sale of fractions"
+  ],
+  "keywords_ar": [
+    "كسر",
+    "كسور",
+    "كسور الأسهم",
+    "جبر الكسور",
+    "لصالح صغار المساهمين",
+    "صغار المساهمين",
+    "لحين نفاد الكمية",
+    "نفاذ الكمية",
+    "مقابل نقدي للكسور",
+    "بيع الكسور",
+    "توزيع ناتج بيع الكسور"
+  ]
+}
