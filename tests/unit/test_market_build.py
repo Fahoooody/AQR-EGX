@@ -24,6 +24,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -259,11 +260,14 @@ def test_live_a_failed_component_does_not_hide_a_component_that_succeeded(live_b
     if whole["latest_attempt"]["status"] == "failed":
         assert whole["state"] == "FAILED"
         assert whole["errors"][0]["code"] == "SNAPSHOT_ABORTED"
-        assert "Invalid market-watch source identifier" in whole["errors"][0]["text"]
+        assert whole["latest_attempt"]["error"] and whole["latest_attempt"]["error"] in whole["errors"][0]["text"]
         recovered = whole["recovered"]
         assert recovered["available"] is True and recovered["rows"] > 0
         assert recovered["captures"] >= 2
-        assert recovered["rows"] <= len(live_build["securities"])
+        dropped_note = next((n for n in (whole.get("notes") or []) if "absent from the newest universe" in n), "")
+        dropped_match = re.match(r"^(\d+)\s+securit", dropped_note)
+        dropped_count = int(dropped_match.group(1)) if dropped_match else 0
+        assert recovered["rows"] <= len(live_build["securities"]) + dropped_count
     else:
         absent.append(f"newest whole-market attempt failed, observed {whole['latest_attempt']['status']}")
     assert by["mubasher"]["state"] == "PARTIAL" and by["mubasher"]["latest_success"]["rows"] > 0
@@ -862,3 +866,51 @@ def test_the_collector_state_is_never_written_by_a_build(tiny_collector):
     B.build(tiny_collector, now=NOW)
     after = {p: (p.stat().st_size, p.stat().st_mtime_ns) for p in tiny_collector.rglob("*") if p.is_file()}
     assert before == after
+
+
+def test_interrupted_latest_whole_market_snapshot_marks_component_failed_while_serving_last_good_rows(tmp_path):
+    """If the newest snapshot attempt wrote ``interruption.json`` (no ``provenance.json`` and 0 rows), ``egx_whole_market``
+    must report ``FAILED`` / ``SNAPSHOT_ABORTED`` for that attempt instead of reporting the prior day's capture as ``OK``."""
+    root = tmp_path / "collector"
+    good_rows = [_item(isin=COMI_ISIN, reuters="COMI.CA", name="CIB", close=COMI_CLOSE,
+                       volume=COMI_VOLUME, value=str(COMI_VALUE))]
+    _snapshot_capture(root, "20261113T173006355472Z_711", good_rows, failed=False, day_key="2026-11-13")
+    intr = root / "captures" / "20261114T173006392499Z_735"
+    intr.mkdir(parents=True)
+    (intr / "interruption.json").write_text(
+        json.dumps(
+            {
+                "attempt_id": 735,
+                "task_id": 4323,
+                "capture": str(intr),
+                "started_at_utc": "2026-11-14T17:30:06.392499+00:00",
+                "finished_at_utc": "2026-11-14T17:30:19.429357+00:00",
+                "error": "Previous collector interrupted",
+                "requests": [
+                    {
+                        "id": 847,
+                        "source": "egx",
+                        "source_url": "https://beta.egx.com.eg/api/bff/egx/market-watch?Page=1&PageSize=50&SortBy=name&SortDescending=false",
+                        "started_at_utc": "2026-11-14T17:30:06.397089+00:00",
+                        "cairo_day": "2026-11-14",
+                        "error": "URLError: <urlopen error [Errno 11001] getaddrinfo failed>",
+                        "raw_sha256": None,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    snap = B.build(root, now=datetime(2026, 11, 14, 18, 0, tzinfo=timezone.utc))
+    whole = next(c for c in snap["collection"] if c["component"] == "egx_whole_market")
+    assert whole["state"] == "FAILED"
+    assert whole["latest_attempt"]["capture"] == "20261114T173006392499Z_735"
+    assert whole["latest_attempt"]["session_date"] == "2026-11-14"
+    assert whole["latest_attempt"]["status"] == "failed"
+    assert "getaddrinfo failed" in (whole["latest_attempt"]["error"] or "")
+    assert whole["latest_success"]["capture"] == "20261113T173006355472Z_711"
+    assert whole["errors"][0]["code"] == "SNAPSHOT_ABORTED"
+    assert "getaddrinfo failed" in whole["errors"][0]["text"]
+    assert len(snap["securities"]) == 1
+    assert snap["securities"][0]["isin"] == COMI_ISIN

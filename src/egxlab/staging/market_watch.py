@@ -158,15 +158,62 @@ def _raw_page(root: Path, sha: str) -> tuple[dict[str, Any] | None, str]:
         return None, "RAW_NOT_JSON"
 
 
+def _read_json_record(cap: Path, filename: str) -> dict[str, Any]:
+    """Read a capture JSON object record, or raise ``CaptureUnreadable``."""
+    try:
+        rec = json.loads((cap / filename).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise CaptureUnreadable(f"{cap.name}: {filename} cannot be read ({type(e).__name__}: {e})") from e
+    if not isinstance(rec, dict):
+        raise CaptureUnreadable(f"{cap.name}: {filename} is not a JSON object")
+    return rec
+
+
 def _read_provenance(cap: Path) -> dict[str, Any]:
     """The capture's provenance, or ``CaptureUnreadable`` naming the record and the parse failure."""
-    try:
-        prov = json.loads((cap / "provenance.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError) as e:
-        raise CaptureUnreadable(f"{cap.name}: provenance.json cannot be read ({type(e).__name__}: {e})") from e
-    if not isinstance(prov, dict):
-        raise CaptureUnreadable(f"{cap.name}: provenance.json is not a JSON object")
-    return prov
+    return _read_json_record(cap, "provenance.json")
+
+
+def _normalize_interruption_provenance(raw_intr: dict[str, Any]) -> dict[str, Any] | None:
+    """Normalize an ``interruption.json`` record into snapshot provenance if it represents a whole-market attempt.
+
+    Non-snapshot interruptions (such as history or empty-request attempts with no ``kind == "snapshot"``) return
+    ``None`` so they are not misclassified as whole-market snapshot attempts.
+    """
+    requests = [r for r in (raw_intr.get("requests") or []) if isinstance(r, dict)]
+    is_snapshot = raw_intr.get("kind") == "snapshot" or any(
+        "market-watch" in str(r.get("source_url") or r.get("final_url") or r.get("url") or "").lower()
+        for r in requests
+    )
+    if not is_snapshot:
+        return None
+    first_req = requests[0] if requests else {}
+    started_raw = str(raw_intr.get("started_at_utc") or "").strip()
+    fallback_day = started_raw[:10] if len(started_raw) >= 10 else None
+    day_key = raw_intr.get("day_key") or first_req.get("cairo_day") or first_req.get("utc_day") or fallback_day
+    fetched_at_utc = (
+        raw_intr.get("fetched_at_utc")
+        or first_req.get("fetched_at_utc")
+        or first_req.get("started_at_utc")
+        or raw_intr.get("started_at_utc")
+        or raw_intr.get("finished_at_utc")
+    )
+    base_err = str(raw_intr.get("error") or "Collector attempt interrupted").strip()
+    req_err = next(
+        (str(r.get("error")).strip() for r in requests if isinstance(r.get("error"), str) and r.get("error").strip()),
+        None,
+    )
+    combined_err = f"{base_err} ({req_err})" if req_err and req_err not in base_err else base_err
+    return {
+        "source": raw_intr.get("source") or "egx",
+        "kind": "snapshot",
+        "day_key": day_key,
+        "fetched_at_utc": fetched_at_utc,
+        "finished_at_utc": raw_intr.get("finished_at_utc"),
+        "error": combined_err,
+        "requests": requests,
+        "_interrupted_capture": True,
+    }
 
 
 def read_snapshot_pages(root: Path | str, capture: Path | str, *,
@@ -180,7 +227,15 @@ def read_snapshot_pages(root: Path | str, capture: Path | str, *,
     be judged from a different read than the one the caller used to choose its path.
     """
     root, cap = Path(root), Path(capture)
-    prov = provenance if provenance is not None else _read_provenance(cap)
+    if provenance is not None:
+        prov = provenance
+    elif (cap / "provenance.json").is_file():
+        prov = _read_provenance(cap)
+    elif (cap / "interruption.json").is_file():
+        raw_intr = _read_json_record(cap, "interruption.json")
+        prov = _normalize_interruption_provenance(raw_intr) or raw_intr
+    else:
+        prov = _read_provenance(cap)
     requests = [r for r in prov.get("requests") or [] if isinstance(r, dict) and r.get("raw_sha256")]
     rows: list[dict[str, Any]] = []
     rejected: dict[str, int] = {}
@@ -239,7 +294,8 @@ def read_snapshot_pages(root: Path | str, capture: Path | str, *,
     return {
         "capture": cap.name, "day_key": prov.get("day_key"), "fetched_at_utc": collected,
         "collector_status": "SUCCEEDED" if not prov.get("error") else "FAILED",
-        "collector_error": prov.get("error"), "source": "recovered_from_raw",
+        "collector_error": prov.get("error"),
+        "source": "interrupted_capture" if prov.get("_interrupted_capture") else "recovered_from_raw",
         "rows": rows, "pages": pages,
         "verification": sorted(verification),
         "coverage": coverage_record(advertised, len(rows), rejected_rows, rejected),
@@ -248,7 +304,7 @@ def read_snapshot_pages(root: Path | str, capture: Path | str, *,
 
 
 def _capture_dirs(root: Path) -> Iterator[Path]:
-    """Every capture folder that has a provenance record, oldest first.
+    """Every capture folder that has a provenance or interruption record, oldest first.
 
     The record is NOT parsed here. It used to be parsed to filter for snapshot captures and then parsed again by the caller,
     so a record could change between the two reads — and an unreadable one was silently dropped by the filter and then raised
@@ -258,7 +314,7 @@ def _capture_dirs(root: Path) -> Iterator[Path]:
     if not caps.is_dir():
         return
     for d in sorted(caps.iterdir()):
-        if d.is_dir() and (d / "provenance.json").is_file():
+        if d.is_dir() and ((d / "provenance.json").is_file() or (d / "interruption.json").is_file()):
             yield d
 
 
@@ -348,7 +404,13 @@ def whole_market_observations(root: Path | str,
     out: list[dict[str, Any]] = []
     for cap in _capture_dirs(root):
         try:
-            prov = _read_provenance(cap)
+            if (cap / "provenance.json").is_file():
+                prov = _read_provenance(cap)
+            else:
+                intr = _read_json_record(cap, "interruption.json")
+                prov = _normalize_interruption_provenance(intr)
+                if prov is None:
+                    continue
         except CaptureUnreadable as e:
             if problems is not None:
                 problems.append({"capture": cap.name, "code": "PROVENANCE_UNREADABLE", "error": str(e)})

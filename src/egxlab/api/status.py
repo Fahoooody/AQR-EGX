@@ -12,7 +12,7 @@ import subprocess
 import sys
 import threading
 import time
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -837,6 +837,108 @@ def _read_text_tail(path: Path | None, *, limit: int = 400) -> str:
     return text[-limit:] if len(text) > limit else text
 
 
+def _parse_iso_dt(value: Any) -> datetime | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    raw = value.strip()
+    if raw.endswith("Z"):
+        raw = raw[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+
+
+def _parse_compact_stamp(stamp: str) -> datetime | None:
+    s = (stamp or "").strip()
+    if len(s) < 15 or s[8] != "T":
+        return None
+    try:
+        return datetime.strptime(s[:15], "%Y%m%dT%H%M%S").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
+def _load_interrupted_captures(collector_root: Path) -> list[tuple[datetime | None, dict[str, Any]]]:
+    caps_dir = collector_root / "captures"
+    if not caps_dir.is_dir():
+        return []
+    out: list[tuple[datetime | None, dict[str, Any]]] = []
+    for cap in sorted(caps_dir.iterdir()):
+        intr_path = cap / "interruption.json"
+        if not cap.is_dir() or not intr_path.is_file():
+            continue
+        rec = _read_run_json(intr_path)
+        if rec is None:
+            out.append((
+                _parse_compact_stamp(cap.name),
+                {
+                    "capture": cap.name,
+                    "attempt_id": None,
+                    "task_id": None,
+                    "started_at_utc": None,
+                    "finished_at_utc": None,
+                    "error": "interruption.json cannot be read",
+                    "request_errors": [],
+                    "source_urls": [],
+                },
+            ))
+            continue
+        reqs = [r for r in (rec.get("requests") or []) if isinstance(r, dict)]
+        req_errors = list(dict.fromkeys(
+            str(r.get("error")).strip()
+            for r in reqs
+            if isinstance(r.get("error"), str) and r.get("error").strip()
+        ))
+        source_urls = list(dict.fromkeys(
+            str(u).strip()
+            for r in reqs
+            for u in [r.get("source_url") or r.get("final_url") or r.get("url")]
+            if isinstance(u, str) and u.strip()
+        ))
+        cap_dt = _parse_iso_dt(rec.get("started_at_utc")) or _parse_compact_stamp(cap.name)
+        out.append((
+            cap_dt,
+            {
+                "capture": cap.name,
+                "attempt_id": rec.get("attempt_id"),
+                "task_id": rec.get("task_id"),
+                "started_at_utc": rec.get("started_at_utc"),
+                "finished_at_utc": rec.get("finished_at_utc"),
+                "error": rec.get("error"),
+                "request_errors": req_errors,
+                "source_urls": source_urls,
+            },
+        ))
+    return out
+
+
+def _matching_interrupted_captures(
+    interrupted_caps: list[tuple[datetime | None, dict[str, Any]]],
+    run_start: datetime | None,
+    run_end: datetime | None,
+    *,
+    has_failed_steps: bool,
+) -> list[dict[str, Any]]:
+    if not interrupted_caps or run_start is None:
+        return []
+    start_floor = run_start.replace(microsecond=0)
+    end_ceil = (run_end + timedelta(seconds=1)) if run_end is not None else None
+    matched: list[dict[str, Any]] = []
+    for cap_dt, info in interrupted_caps:
+        if cap_dt is None:
+            continue
+        if cap_dt < start_floor:
+            continue
+        if end_ceil is not None:
+            if cap_dt <= end_ceil:
+                matched.append(info)
+        elif has_failed_steps and cap_dt.date() == run_start.date():
+            matched.append(info)
+    return matched
+
+
 def trace_collector_runs(
     collector_root: Path | None,
     *,
@@ -846,9 +948,11 @@ def trace_collector_runs(
     """Trace recent scheduled collector runs from run.json -> failed step stderr -> market-pipeline snapshot."""
     if not collector_root:
         return []
-    runs_dir = Path(collector_root) / "runs"
+    root = Path(collector_root)
+    runs_dir = root / "runs"
     if not runs_dir.is_dir():
         return []
+    interrupted_caps = _load_interrupted_captures(root)
     dirs = sorted((p for p in runs_dir.iterdir() if p.is_dir()), key=lambda p: p.name, reverse=True)[:max(1, limit)]
     traces: list[dict[str, Any]] = []
     m_home = Path(market_home) if market_home is not None else None
@@ -862,6 +966,7 @@ def trace_collector_runs(
                 "outcome_state": None,
                 "outcome_exit_code": None,
                 "failed_steps": [],
+                "interrupted_captures": [],
                 "reasons": [],
                 "market_pipeline": None,
                 "admission": None,
@@ -922,13 +1027,23 @@ def trace_collector_runs(
                 "mubasher_capture_note": mp_stdout.get("mubasher_capture_note") if isinstance(mp_stdout, dict) else None,
                 "substeps": substeps,
             }
+        run_stamp = str(rec.get("started_stamp_utc") or d.name)
+        run_start = _parse_iso_dt(rec.get("started_at_utc")) or _parse_compact_stamp(run_stamp)
+        run_end = _parse_iso_dt(rec.get("finished_at_utc"))
+        matched_intr = _matching_interrupted_captures(
+            interrupted_caps,
+            run_start,
+            run_end,
+            has_failed_steps=bool(failed_steps),
+        )
         traces.append({
-            "stamp": str(rec.get("started_stamp_utc") or d.name),
+            "stamp": run_stamp,
             "finished_at_utc": rec.get("finished_at_utc"),
             "readable": True,
             "outcome_state": outcome.get("state"),
             "outcome_exit_code": outcome.get("exit_code"),
             "failed_steps": failed_steps,
+            "interrupted_captures": matched_intr,
             "reasons": list(outcome.get("reasons") or []) if isinstance(outcome.get("reasons"), list) else [],
             "market_pipeline": mp_trace,
             "admission": rec.get("admission"),

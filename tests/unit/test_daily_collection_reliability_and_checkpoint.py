@@ -134,6 +134,33 @@ def test_critical_run_with_partial_published_pipeline_surfaces_both_step_and_pip
         },
     )
 
+    # Stage matching interrupted capture produced after Circular reference crash in collect.py
+    cap_dir = collector / "captures" / "20261114T173006392499Z_735"
+    cap_dir.mkdir(parents=True)
+    (cap_dir / "interruption.json").write_text(
+        json.dumps(
+            {
+                "attempt_id": 735,
+                "task_id": 4323,
+                "capture": str(cap_dir),
+                "started_at_utc": "2026-11-14T17:30:06.392499+00:00",
+                "finished_at_utc": "2026-11-14T17:30:19.429357+00:00",
+                "error": "Previous collector interrupted",
+                "requests": [
+                    {
+                        "id": 847,
+                        "source_url": "https://beta.egx.com.eg/api/bff/egx/market-watch?Page=1&PageSize=50",
+                        "started_at_utc": "2026-11-14T17:30:06.397089+00:00",
+                        "cairo_day": "2026-11-14",
+                        "error": "URLError: <urlopen error [Errno 11001] getaddrinfo failed>",
+                        "raw_sha256": None,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
     runs = status_api.collector_runs(collector, limit=6)
     assert len(runs) == 2
     latest = runs[0]
@@ -149,6 +176,19 @@ def test_critical_run_with_partial_published_pipeline_surfaces_both_step_and_pip
     obs_fail = next(s for s in t_latest["failed_steps"] if s["step"] == "egx-market-observation")
     assert obs_fail["optional"] is False
     assert "Circular reference detected" in obs_fail["stderr_tail"]
+    assert t_latest["interrupted_captures"] == [
+        {
+            "capture": "20261114T173006392499Z_735",
+            "attempt_id": 735,
+            "task_id": 4323,
+            "started_at_utc": "2026-11-14T17:30:06.392499+00:00",
+            "finished_at_utc": "2026-11-14T17:30:19.429357+00:00",
+            "error": "Previous collector interrupted",
+            "request_errors": ["URLError: <urlopen error [Errno 11001] getaddrinfo failed>"],
+            "source_urls": ["https://beta.egx.com.eg/api/bff/egx/market-watch?Page=1&PageSize=50"],
+        }
+    ]
+    assert traces[1]["interrupted_captures"] == []
     assert t_latest["market_pipeline"]["snapshot_file"] == str(snap)
     assert t_latest["market_pipeline"]["snapshot_exists"] is True
     assert "96 h old" in (t_latest["market_pipeline"]["mubasher_capture_note"] or "")
@@ -231,3 +271,71 @@ def test_create_failed_day_checkpoint_and_run_daily_hook_isolate_and_never_mask(
         assert state2["failed_day_backup"]["error"]
     finally:
         s.close()
+
+
+def test_collector_snapshot_fetch_failure_circular_reference_reproduction_and_fix(tmp_path):
+    """Offline reproduction of the ``egx_collection_v1/collect.py`` snapshot FetchFailure crash:
+    appending ``exc.metadata`` into ``requests`` and then assigning ``exc.metadata["requests"] = requests``
+    creates a cycle so ``json.dumps(..., allow_nan=False)`` raises ``ValueError: Circular reference detected``.
+    Copying ``exc.metadata`` without ``"requests"`` breaks the cycle on both Page 1 and Page 2 failures."""
+
+    class _FetchFailure(Exception):
+        def __init__(self, metadata: dict) -> None:
+            self.metadata = metadata
+            super().__init__(metadata.get("error", "Fetch failed"))
+
+    def _run_snapshot_error_flow(*, buggy: bool, prior_pages: int) -> dict:
+        requests: list[dict] = [
+            {
+                "id": 846,
+                "source_url": "https://beta.egx.com.eg/api/bff/egx/market-watch?Page=1&PageSize=50",
+                "http_status": 200,
+                "raw_sha256": "a" * 64,
+            }
+            for _ in range(prior_pages)
+        ]
+        fail_meta = {
+            "id": 847,
+            "attempt_id": 735,
+            "source": "egx",
+            "source_url": f"https://beta.egx.com.eg/api/bff/egx/market-watch?Page={prior_pages + 1}&PageSize=50",
+            "started_at_utc": "2026-11-14T17:30:06.397089+00:00",
+            "utc_day": "2026-11-14",
+            "cairo_day": "2026-11-14",
+            "error": "URLError: <urlopen error [Errno 11001] getaddrinfo failed>",
+            "raw_sha256": None,
+        }
+        provenance: dict = {"source": "egx", "kind": "snapshot", "day_key": "2026-11-14"}
+        try:
+            try:
+                raise _FetchFailure(fail_meta)
+            except _FetchFailure as exc:
+                if buggy:
+                    requests.append(exc.metadata)
+                else:
+                    requests.append({k: v for k, v in exc.metadata.items() if k != "requests"})
+                exc.metadata["requests"] = requests
+                raise
+        except _FetchFailure as exc:
+            provenance.update(exc.metadata)
+            provenance["error"] = exc.metadata.get("error", "Fetch failed")
+        return provenance
+
+    # 1. Exact bug reproduces ValueError: Circular reference detected (and prevents provenance.json write)
+    broken = _run_snapshot_error_flow(buggy=True, prior_pages=0)
+    with pytest.raises(ValueError, match="Circular reference detected"):
+        json.dumps(broken, ensure_ascii=False, indent=2, allow_nan=False)
+
+    # 2. Candidate fix serializes cleanly on both Page 1 (0 prior pages) and Page 2 (1 prior page)
+    for prior in (0, 1):
+        fixed = _run_snapshot_error_flow(buggy=False, prior_pages=prior)
+        prov_path = tmp_path / f"provenance_prior_{prior}.json"
+        prov_path.write_text(
+            json.dumps(fixed, ensure_ascii=False, indent=2, allow_nan=False),
+            encoding="utf-8",
+        )
+        parsed = json.loads(prov_path.read_text(encoding="utf-8"))
+        assert parsed["kind"] == "snapshot"
+        assert parsed["error"] == "URLError: <urlopen error [Errno 11001] getaddrinfo failed>"
+        assert len(parsed["requests"]) == prior + 1
+        assert "requests" not in parsed["requests"][-1]
