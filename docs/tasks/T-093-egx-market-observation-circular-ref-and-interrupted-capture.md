@@ -1,6 +1,6 @@
 # T-093 — `egx-market-observation` Circular Reference Crash & Interrupted Whole-Market Capture Visibility
 
-Status: IN_PROGRESS
+Status: DONE (reviewed & verified on `64c9762c`, ready for local integration onto `claude/egx-quant-lab-build-xrej1s`)
 Writer: Antigravity / Gemini 4 Argon + Gemini 4 Hydrogen, 2026-11-15 Cairo
 Worktree: `C:\Users\mofah\Desktop\AQR-EGX-wt\T-093`   Branch: `task/T-093`   Base: `fdd6938` (`claude/egx-quant-lab-build-xrej1s`)
 Resources: test-home fixtures + read-only verification against `outputs/egx_collection_v1/data` (`--live-data`) (never mutated; zero writes to scheduler, `\EGX-Research-Collector-v1`, `outputs/egx_collection_v1`, or live `data/`)
@@ -55,13 +55,15 @@ Read-only / Untouched:
 - [x] `market.build.build` marks `egx_whole_market.state == "FAILED"` with `SNAPSHOT_ABORTED` when the newest whole-market attempt is an `interrupted_capture` while continuing to serve the latest prior universe with rows.
 - [x] `status.trace_collector_runs` attaches matching `interrupted_captures` (including `capture`, `attempt_id`, `task_id`, `error`, `request_errors`) to run traces.
 - [x] Offline regression proves the exact `requests.append(exc.metadata); exc.metadata["requests"] = requests` cycle raises `ValueError: Circular reference detected`, and the candidate fix (`outputs/tasks/T-093/candidate/collect.py`, SHA256 `5A2D8611A7031D3F3F698099DF2ED42123D91D598772592083ED9D549283C821`) writes `provenance.json` cleanly.
-- [ ] Clean-SHA `scripts\verify.ps1 -Task T-093` PASS (unit tests + `--live-data` verification against real `outputs/egx_collection_v1/data`) + independent read-only `research` (`Model: pro`) review saved under `outputs/tasks/T-093/`.
+- [x] Clean-SHA `scripts\verify.ps1 -Task T-093` PASS (unit tests + `--live-data` verification against real `outputs/egx_collection_v1/data`) + independent read-only `research` (`Model: pro`) review saved under `outputs/tasks/T-093/REVIEW_64c9762.md` (`APPROVE`).
 
 ## Checks (stamps only, newest first)
 All stamps under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-093\runs\<stamp>\stamp.json`.
 
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-15T16:23:28Z | PASS (101 passed, 3 skipped) | `64c9762c` (0 changed paths) | `python -m pytest tests/unit/test_market_watch.py tests/unit/test_market_build.py --live-data -q` | `20261115T162328910Z_3b5975_64c9762c` |
+| 2026-11-15T16:22:48Z | PASS (158 passed) | `64c9762c` (0 changed paths) | `python -m pytest tests/unit/test_market_watch.py tests/unit/test_market_build.py tests/unit/test_daily_collection_reliability_and_checkpoint.py tests/unit/test_collector_runs_outcome.py tests/unit/test_collector_outcome_contract.py tests/unit/test_integrated_outage_quota_stale_flows.py tests/unit/test_market_data_status.py tests/unit/test_market_outcome.py tests/unit/test_release_runbook_and_licence_inventory.py -q` | `20261115T162248959Z_2515c4_64c9762c` |
 | 2026-11-15T16:21:00Z | PASS (101 passed, 3 skipped) | `fdd69381` (pre-commit working copy) | `python -m pytest tests/unit/test_market_watch.py tests/unit/test_market_build.py --live-data -q` | `20261115T162100664Z_e1617f_fdd69381` |
 | 2026-11-15T16:15:52Z | FAIL (`assert 224 <= 223` on `--live-data`) | `fdd69381` (pre-commit working copy) | `python -m pytest tests/unit/test_market_watch.py tests/unit/test_market_build.py --live-data -q` | `20261115T161552980Z_fffe6b_fdd69381` |
 | 2026-11-15T16:15:07Z | PASS (158 passed) | `fdd69381` (pre-commit working copy) | `python -m pytest tests/unit/test_market_watch.py tests/unit/test_market_build.py tests/unit/test_daily_collection_reliability_and_checkpoint.py tests/unit/test_collector_runs_outcome.py tests/unit/test_collector_outcome_contract.py tests/unit/test_integrated_outage_quota_stale_flows.py tests/unit/test_market_data_status.py tests/unit/test_market_outcome.py tests/unit/test_release_runbook_and_licence_inventory.py -q` | `20261115T161507208Z_17780f_fdd69381` |
