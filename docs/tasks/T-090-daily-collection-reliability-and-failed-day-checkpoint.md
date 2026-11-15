@@ -1,6 +1,6 @@
 # T-090 — Daily Collection Reliability & Failed-Day Checkpoint
 
-Status: REVIEW
+Status: DONE (merged locally onto `claude/egx-quant-lab-build-xrej1s`, not pushed)
 Writer: Antigravity / Gemini 4 Argon + Gemini 4 Hydrogen, 2026-11-15 Cairo
 Worktree: `C:\Users\mofah\Desktop\AQR-EGX-wt\T-090`   Branch: `task/T-090`   Base: `b234743` (`claude/egx-quant-lab-build-xrej1s`)
 Resources: test-home fixtures + read-only inspection of `outputs/egx_collection_v1` (never mutated; zero writes to scheduler, `\EGX-Research-Collector-v1`, or live `data/`)
@@ -32,13 +32,16 @@ Read-only / Untouched:
 - `C:\Users\mofah\Desktop\AQR-EGX\data`, `newsdoc/*`, `T-037` (`N-01`)
 
 ## Acceptance
-- [ ] `collector_runs` preserves all existing `test_collector_runs_outcome.py` and `test_collector_outcome_contract.py` expectations AND includes `market_pipeline` publication status when `CRITICAL` coincides with non-`OK` `market_pipeline`.
-- [ ] `trace_collector_runs` & `source_outage_and_staleness_summary` surface `latest_collector_run_trace` and `recent_collector_run_traces` linking `run.json` -> step `stderr` tail -> `market-pipeline` `snapshot_file` & `snapshot_exists` -> substeps.
-- [ ] `backup.create_failed_day_checkpoint` and `pipeline.run_daily(..., failed_day_backup_dir=...)` capture verified isolated backups on failure without masking exceptions or failing when `failed_day_backup_dir` is unusable.
-- [ ] Clean-SHA `scripts\verify.ps1 -Task T-090` PASS + independent read-only `research` (`Model: pro`) review saved under `outputs/tasks/T-090/`.
+- [x] `collector_runs` preserves all existing `test_collector_runs_outcome.py` and `test_collector_outcome_contract.py` expectations AND includes `market_pipeline` publication status when `CRITICAL` coincides with non-`OK` `market_pipeline`.
+- [x] `trace_collector_runs` & `source_outage_and_staleness_summary` surface `latest_collector_run_trace` and `recent_collector_run_traces` linking `run.json` -> step `stderr` tail -> `market-pipeline` `snapshot_file` & `snapshot_exists` -> substeps.
+- [x] `backup.create_failed_day_checkpoint` and `pipeline.run_daily(..., failed_day_backup_dir=...)` capture verified isolated backups on failure without masking exceptions or failing when `failed_day_backup_dir` is unusable.
+- [x] Clean-SHA `scripts\verify.ps1 -Task T-090` PASS + independent read-only `research` (`Model: pro`) review saved under `outputs/tasks/T-090/` (`REVIEW_19abfae.md`, verdict `APPROVE`).
 
 ## Checks (stamps only, newest first)
 All stamps under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-090\runs\<stamp>\stamp.json`.
 
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-15T08:23:04Z | PASS (88 passed) | `19abfae3` (0 changed paths) | `python -m pytest tests/unit/test_daily_collection_reliability_and_checkpoint.py tests/unit/test_collector_runs_outcome.py tests/unit/test_collector_outcome_contract.py tests/unit/test_integrated_outage_quota_stale_flows.py tests/unit/test_backup_restore_isolated.py tests/unit/test_replay_resume.py tests/unit/test_market_data_status.py tests/unit/test_market_outcome.py -q` | `20261115T082304140Z_163a73_19abfae3` |
+| 2026-11-15T08:22:29Z | PASS (88 passed) | `19abfae3` (0 changed paths) | `python -m pytest tests/unit/test_daily_collection_reliability_and_checkpoint.py tests/unit/test_collector_runs_outcome.py tests/unit/test_collector_outcome_contract.py tests/unit/test_integrated_outage_quota_stale_flows.py tests/unit/test_backup_restore_isolated.py tests/unit/test_replay_resume.py tests/unit/test_market_data_status.py tests/unit/test_market_outcome.py -q` | `20261115T082229116Z_d44ccd_19abfae3` |
+| 2026-11-15T08:16:52Z | FAIL (RED baseline) | `b2347437` | `python -m pytest tests/unit/test_daily_collection_reliability_and_checkpoint.py -q` | `20261115T081652301Z_7e5b31_b2347437` |
