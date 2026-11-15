@@ -250,3 +250,67 @@ def check_against_checkpoints(db_path: Path, checkpoint_log: Path) -> list[str]:
 
 
 __all__ = ["snapshot", "verify", "restore", "checkpoint", "check_against_checkpoints", "ledger_head", "BackupResult"]
+
+
+def _safe_failed_label(as_of: Any, run_id: str | None) -> str:
+    import re
+    day_part = as_of.isoformat() if hasattr(as_of, "isoformat") else (str(as_of) if as_of else "unknown_day")
+    raw_run = run_id or "unregistered"
+    clean_day = re.sub(r"[^A-Za-z0-9_-]+", "_", day_part).strip("_") or "unknown_day"
+    clean_run = re.sub(r"[^A-Za-z0-9_-]+", "_", raw_run).strip("_") or "unregistered"
+    return f"failed_day_{clean_day}_{clean_run}"[:96]
+
+
+def create_failed_day_checkpoint(
+    home: Path,
+    db_name: str,
+    dest_root: Path,
+    *,
+    run_id: str | None,
+    error: BaseException | str,
+    as_of: Any = None,
+    checkpoint_log: Path | None = None,
+) -> dict[str, Any]:
+    """Create and verify an isolated backup snapshot plus failure context on a failed pipeline day."""
+    import json
+    from datetime import datetime, timezone
+
+    dest_dir = Path(dest_root)
+    label = _safe_failed_label(as_of, run_id)
+    bk = snapshot(Path(home), db_name, dest_dir, label=label)
+    problems = verify(bk.path)
+    recorded_at = datetime.now(timezone.utc).isoformat()
+    err_type = type(error).__name__ if isinstance(error, BaseException) else "Error"
+    err_msg = str(error)
+    db_integrity = bk.manifest.get("db_integrity") if isinstance(bk.manifest, dict) else None
+    context = {
+        "recorded_at_utc": recorded_at,
+        "run_id": run_id,
+        "as_of": as_of.isoformat() if hasattr(as_of, "isoformat") else as_of,
+        "label": label,
+        "backup_dir": str(bk.path),
+        "db_integrity": db_integrity,
+        "manifest_ok": problems == [],
+        "problems": problems,
+        "error_type": err_type,
+        "error_message": err_msg,
+    }
+    meta_path = dest_dir / f"{bk.path.name}.failure.json"
+    meta_path.write_text(json.dumps(context, indent=2), encoding="utf-8")
+    cp_rec: dict[str, Any] | None = None
+    if checkpoint_log is not None:
+        cp_rec = checkpoint(Path(home) / db_name, Path(checkpoint_log), note=f"failed_day:{label}")
+    return {
+        "ok": problems == [],
+        "backup_dir": str(bk.path),
+        "label": label,
+        "db_integrity": db_integrity,
+        "manifest_ok": problems == [],
+        "problems": problems,
+        "failure_context_path": str(meta_path),
+        "run_id": run_id,
+        "as_of": context["as_of"],
+        "error_type": err_type,
+        "error_message": err_msg,
+        "checkpoint": cp_rec,
+    }

@@ -325,7 +325,11 @@ def collector_runs(root: Path | None, limit: int = 6) -> list[A.CollectorRun]:
                 if status == "COMPLETE":
                     # No process failed, so the verdict is the only evidence that anything went wrong.
                     status, text = "PARTIAL", _severe_text(state, outcome)
-                # With a failing step already visible, the step wording is the more specific one and stays.
+                elif status == "PARTIAL":
+                    # Preserve existing OK-pipeline step wording while exposing non-OK pipeline snapshots (e.g. PARTIAL).
+                    pnote = _critical_pipeline_note(outcome)
+                    if pnote:
+                        text = f"{text}{'' if text.endswith('.') else '.'} {pnote}"
             elif state == "ERROR":
                 detail = _severe_detail(state, outcome)
                 if status == "COMPLETE":
@@ -699,6 +703,7 @@ def source_outage_and_staleness_summary(
     calendar_verified = calendar_verification == "VERIFIED"
 
     runs = collector_runs(collector_root, limit=6)
+    traces = trace_collector_runs(collector_root, market_home=market_home, limit=6)
     col_outages, col_blocked = _classify_collector_steps(runs)
     m_status, m_outcome, mkt_outages, mkt_blocked, mkt_stale, mkt_signal = _classify_market_snapshot(
         svc, collector_root, market_home, now
@@ -773,7 +778,163 @@ def source_outage_and_staleness_summary(
         "market_outcome": m_outcome,
         "staging_summary": staging_summary,
         "report_impact": report_impact,
+        "latest_collector_run_trace": traces[0] if traces else None,
+        "recent_collector_run_traces": traces,
     }
+
+
+def _critical_pipeline_note(outcome: Any) -> str | None:
+    if not isinstance(outcome, dict):
+        return None
+    mp = outcome.get("market_pipeline")
+    if not isinstance(mp, dict):
+        return None
+    raw_state = mp.get("state")
+    if not isinstance(raw_state, str) or not raw_state.strip():
+        return None
+    pstate = raw_state.strip()
+    if pstate.upper() == "OK":
+        return None
+    pub = mp.get("published")
+    if pub is True:
+        return f"The market pipeline reported {pstate} and published the snapshot."
+    if pub is False:
+        return f"The market pipeline reported {pstate} and did not publish a snapshot."
+    return f"The market pipeline reported {pstate} and its publication state is not recorded."
+
+
+def _read_run_json(path: Path) -> dict[str, Any] | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        return data if isinstance(data, dict) else None
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        return None
+
+
+def _resolve_run_log(run_dir: Path, recorded: Any, fallback_name: str) -> Path | None:
+    candidates: list[Path] = []
+    if isinstance(recorded, str) and recorded.strip():
+        raw = Path(recorded.strip())
+        candidates.append(raw)
+        candidates.append(run_dir / raw.name)
+    candidates.append(run_dir / fallback_name)
+    for c in candidates:
+        try:
+            if c.is_file():
+                return c
+        except OSError:
+            continue
+    return None
+
+
+def _read_text_tail(path: Path | None, *, limit: int = 400) -> str:
+    if path is None:
+        return ""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return ""
+    return text[-limit:] if len(text) > limit else text
+
+
+def trace_collector_runs(
+    collector_root: Path | None,
+    *,
+    market_home: Path | None = None,
+    limit: int = 6,
+) -> list[dict[str, Any]]:
+    """Trace recent scheduled collector runs from run.json -> failed step stderr -> market-pipeline snapshot."""
+    if not collector_root:
+        return []
+    runs_dir = Path(collector_root) / "runs"
+    if not runs_dir.is_dir():
+        return []
+    dirs = sorted((p for p in runs_dir.iterdir() if p.is_dir()), key=lambda p: p.name, reverse=True)[:max(1, limit)]
+    traces: list[dict[str, Any]] = []
+    m_home = Path(market_home) if market_home is not None else None
+    for d in dirs:
+        rec = _read_run_json(d / "run.json")
+        if rec is None:
+            traces.append({
+                "stamp": d.name,
+                "finished_at_utc": None,
+                "readable": False,
+                "outcome_state": None,
+                "outcome_exit_code": None,
+                "failed_steps": [],
+                "reasons": [],
+                "market_pipeline": None,
+                "admission": None,
+                "production_eligible": None,
+            })
+            continue
+        outcome = rec.get("outcome") if isinstance(rec.get("outcome"), dict) else {}
+        raw_steps = rec.get("steps") if isinstance(rec.get("steps"), list) else []
+        failed_steps: list[dict[str, Any]] = []
+        mp_step: dict[str, Any] | None = None
+        for step in raw_steps:
+            if not isinstance(step, dict):
+                continue
+            name = str(step.get("step") or "")
+            if name == "market-pipeline":
+                mp_step = step
+            code = step.get("exit_code")
+            timed_out = bool(step.get("timed_out"))
+            if (code is not None and code != 0) or timed_out:
+                stderr_p = _resolve_run_log(d, step.get("stderr"), f"{name}.stderr.txt")
+                failed_steps.append({
+                    "step": name,
+                    "exit_code": code,
+                    "timed_out": timed_out,
+                    "optional": bool(step.get("optional")),
+                    "stderr_tail": _read_text_tail(stderr_p),
+                })
+        mp_verdict = outcome.get("market_pipeline") if isinstance(outcome.get("market_pipeline"), dict) else None
+        mp_stdout_p = _resolve_run_log(
+            d,
+            mp_step.get("stdout") if isinstance(mp_step, dict) else None,
+            "market-pipeline.stdout.txt",
+        )
+        mp_stdout = _read_run_json(mp_stdout_p) if mp_stdout_p is not None else None
+        mp_trace: dict[str, Any] | None = None
+        if mp_verdict is not None or mp_stdout is not None:
+            mp_out = mp_stdout.get("outcome") if isinstance(mp_stdout, dict) and isinstance(mp_stdout.get("outcome"), dict) else {}
+            snap_file = mp_stdout.get("snapshot_file") if isinstance(mp_stdout, dict) else None
+            snap_exists = False
+            if isinstance(snap_file, str) and snap_file.strip():
+                sp = Path(snap_file.strip())
+                snap_exists = sp.is_file() or (m_home is not None and (m_home / sp.name).is_file())
+            substeps = []
+            if isinstance(mp_stdout, dict) and isinstance(mp_stdout.get("steps"), list):
+                for sub in mp_stdout["steps"]:
+                    if isinstance(sub, dict):
+                        substeps.append({
+                            "step": sub.get("step"),
+                            "exit_code": sub.get("exit_code"),
+                            "timed_out": bool(sub.get("timed_out")),
+                        })
+            mp_trace = {
+                "verdict_state": (mp_verdict or {}).get("state") or mp_out.get("state"),
+                "published": (mp_verdict or {}).get("published") if (mp_verdict or {}).get("published") is not None else mp_out.get("published"),
+                "snapshot_file": snap_file,
+                "snapshot_exists": snap_exists,
+                "mubasher_capture": mp_stdout.get("mubasher_capture") if isinstance(mp_stdout, dict) else None,
+                "mubasher_capture_note": mp_stdout.get("mubasher_capture_note") if isinstance(mp_stdout, dict) else None,
+                "substeps": substeps,
+            }
+        traces.append({
+            "stamp": str(rec.get("started_stamp_utc") or d.name),
+            "finished_at_utc": rec.get("finished_at_utc"),
+            "readable": True,
+            "outcome_state": outcome.get("state"),
+            "outcome_exit_code": outcome.get("exit_code"),
+            "failed_steps": failed_steps,
+            "reasons": list(outcome.get("reasons") or []) if isinstance(outcome.get("reasons"), list) else [],
+            "market_pipeline": mp_trace,
+            "admission": rec.get("admission"),
+            "production_eligible": rec.get("production_eligible"),
+        })
+    return traces
 
 
 __all__ = [
@@ -783,5 +944,6 @@ __all__ = [
     "collector_runs",
     "scheduled_task",
     "source_outage_and_staleness_summary",
+    "trace_collector_runs",
     "TASK_NAME",
 ]
