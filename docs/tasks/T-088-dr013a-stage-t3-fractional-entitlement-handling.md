@@ -1,6 +1,6 @@
 # T-088 — DR-013A Stage T3 fractional-entitlement handling for bonuses & splits
 
-Status: REVIEW (awaiting owner local merge approval; code 07736a50, not merged, not pushed)
+Status: DONE (merged locally onto `claude/egx-quant-lab-build-xrej1s` in Batch 7 at `04bb0416`, not pushed)
 Writer: Antigravity / Gemini 4 Hydrogen Medium, 2026-11-14 Cairo
 Worktree: `C:\Users\mofah\Desktop\AQR-EGX-wt\T-088`   Branch: `task/T-088`   Base: `8866528` (`claude/egx-quant-lab-build-xrej1s`)
 Resources: test-home (100% synthetic tmp fixtures; zero live notices, zero network)
@@ -33,8 +33,9 @@ All stamps under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-088\runs\
 
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-15T07:57:02Z | PASS (248 passed py combined, Batch 7 detached) | `04bb0416` (`T-089-check`) | `python -m pytest tests/unit/test_api_scorecards.py tests/unit/test_research_scorecard.py tests/unit/test_ca_fractional_handling.py tests/unit/test_ca_ratio_forms.py tests/unit/test_ca_notice.py tests/unit/test_ca_transcript.py tests/unit/test_release_runbook_and_licence_inventory.py tests/unit/test_integrated_outage_quota_stale_flows.py -q` | `20261115T075702478Z_6b31d1_04bb0416` |
 | 2026-11-14T12:48:42Z | PASS (209 passed: 5+62+102+40 per junit.xml) | `07736a50` (0 changed paths) | `python -m pytest tests/unit/test_ca_fractional_handling.py tests/unit/test_ca_ratio_forms.py tests/unit/test_ca_notice.py tests/unit/test_ca_transcript.py -q` | `20261114T124842344Z_bed6dc_07736a50` |
 | 2026-11-14T12:37:47Z | FAIL (RED baseline) | `88665287` + test file | `python -m pytest tests/unit/test_ca_fractional_handling.py -q` | `20261114T123747987Z_53274c_88665287` |
 
-## Review
-Independent read-only `research` (`Model: pro`, conversation `582fd91b-252c-4644-abdb-0f47525ff973`) review of `07736a50ef6de3a4fde2420e87900b466a284c1d`: **APPROVED** (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-088\REVIEW_07736a5.md`, preserved untouched). Passed count corrected from 211 to 209 from the saved JUnit report (`20261114T124842344Z_bed6dc_07736a50\junit.xml`) prior to local Batch 7 merge.
+## Review & Integration
+Independent read-only `research` (`Model: pro`, conversation `582fd91b-252c-4644-abdb-0f47525ff973`) review of `07736a50ef6de3a4fde2420e87900b466a284c1d`: **APPROVED** (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-088\REVIEW_07736a5.md`, preserved untouched). Passed count corrected from 211 to 209 from the saved JUnit report (`20261114T124842344Z_bed6dc_07736a50\junit.xml`). Merged locally into `claude/egx-quant-lab-build-xrej1s` at `04bb0416` with Batch 7 detached acceptance checks passing on `T-089-check` (not pushed).
