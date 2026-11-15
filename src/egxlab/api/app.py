@@ -54,7 +54,7 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
        "font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 WRITE_ACTIONS = ["record-fill", "record-cash", "record-correction", "approve-strategy", "save-layout", "ml-build-dataset",
                  "ml-run", "ml-tune", "candidate", "quant-run", "quant-preset-save", "quant-study-run", "save-question",
-                 "fee-profile-save"]
+                 "fee-profile-save", "numeric-fact-verify"]
 FEE_PROFILE_EFFECT = ("SCENARIO ASSUMPTION saved in this home: runs that name this profile from now on use the new "
                       "version; results already recorded keep the version they ran with. Not a verified fee schedule, "
                       "and it changes no ledger entry.")
@@ -390,6 +390,27 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         return A.Envelope[A.ActionResult](meta=svc.meta("SYSTEM"),
                                           data=A.ActionResult(ok=ok, message=msg, effect=FEE_PROFILE_EFFECT if ok else ""))
 
+    def verify_numeric_fact(_: Request, p: A.NumericFactVerifyIn) -> Any:
+        from egxlab.ui import actions
+
+        ok, msg = actions.submit_numeric_fact_verification(
+            settings.db_path,
+            fact_id=p.fact_id,
+            checker_id=p.checker_id,
+            verified_value=p.verified_value,
+            verified_currency=p.verified_currency,
+            verified_unit_multiplier=p.verified_unit_multiplier,
+            verified_sign=p.verified_sign,
+            verified_period_end=p.verified_period_end,
+            verified_reporting_basis=p.verified_reporting_basis,
+            confirmed=p.confirmed,
+            allowed_origins=svc.origins,
+        )
+        effect = ("CONFIRMED: source-verified disclosure figure recorded in immutable Store; "
+                  "exportable up to its observed_ts without mutating prior revisions." if ok else "")
+        return A.Envelope[A.ActionResult](meta=svc.meta("RESEARCH"),
+                                          data=A.ActionResult(ok=ok, message=msg, effect=effect))
+
     def save_layout(request: Request, p: A.LayoutIn) -> Any:
         name = request.path_params["name"]
         rec = LAY.put(settings.home, svc.mode, name, p.layout)
@@ -608,6 +629,8 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         R("/api/v1/research", read(lambda r: STATUS.research(svc))),
         R("/api/v1/research/scorecards", read(lambda r: svc.scorecards(
             as_of=r.query_params.get("as_of"), scorecard_id=r.query_params.get("scorecard_id")))),
+        R("/api/v1/research/numeric-facts", read(lambda r: svc.numeric_facts(
+            as_of=r.query_params.get("as_of"), security_id=r.query_params.get("security_id")))),
         R("/api/v1/questions", read(question_list)),
         R("/api/v1/questions/{thread_id}", read(question_detail)),
         R("/api/v1/system", read(system)),
@@ -635,6 +658,7 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         R("/api/v1/actions/approve-strategy", write(A.ApprovalIn, approve), methods=["POST"]),
         R("/api/v1/actions/save-question", write(A.SavedQuestionIn, save_question), methods=["POST"]),
         R("/api/v1/actions/fee-profile-save", write(A.FeeProfileIn, save_fee_profile), methods=["POST"]),
+        R("/api/v1/actions/numeric-fact-verify", write(A.NumericFactVerifyIn, verify_numeric_fact), methods=["POST"]),
         R("/api/v1/ml", read(ml_overview)),
         R("/api/v1/ml/runs/{run_id}", read(ml_run_detail)),
         R("/api/v1/actions/ml-build-dataset", write(A.MLDatasetIn, ml_build_dataset), methods=["POST"]),

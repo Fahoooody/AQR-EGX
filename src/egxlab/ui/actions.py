@@ -113,3 +113,47 @@ def submit_fee_profile(db_path: Path, definition: dict, *, saved_at) -> tuple[bo
         return True, (f"Saved {rec.profile_id} version {rec.version}. Runs that name it from now on use this version; "
                       "results already recorded keep the version they ran with.")
     return _with_writer(db_path, go)
+
+
+def submit_numeric_fact_verification(
+    db_path: Path,
+    *,
+    fact_id: str,
+    checker_id: str,
+    verified_value: float,
+    verified_currency: str,
+    verified_unit_multiplier: int,
+    verified_sign: Literal[-1, 0, 1],
+    verified_period_end: date,
+    verified_reporting_basis: str,
+    confirmed: bool,
+    allowed_origins: tuple[C.Origin, ...] | None = None,
+) -> tuple[bool, str]:
+    """Run an independent second check for a stored numeric fact proposal under the DB writer lock."""
+    from egxlab.extract.numeric_gate import FactStatus, verify_and_store_fact
+
+    if not confirmed:
+        return False, "Refused: tick the verification confirmation box before submitting."
+    who = checker_id.strip()
+    if len(who) < 2:
+        return False, "Refused: enter a reviewer / checker identifier (at least 2 characters)."
+
+    def go(s: Store) -> tuple[bool, str]:
+        dec = verify_and_store_fact(
+            s,
+            fact_id=fact_id,
+            checker_id=who,
+            verified_value=verified_value,
+            verified_currency=verified_currency,
+            verified_unit_multiplier=verified_unit_multiplier,
+            verified_sign=verified_sign,
+            verified_period_end=verified_period_end,
+            verified_reporting_basis=verified_reporting_basis,
+            allowed_origins=allowed_origins,
+        )
+        if dec.status == FactStatus.CONFIRMED:
+            return True, f"Confirmed {fact_id} as source-verified (checker: {who})."
+        reasons = ", ".join(dec.reasons) or "numeric gate failed"
+        return False, f"Rejected and quarantined {fact_id}: {reasons}."
+
+    return _with_writer(db_path, go)

@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 from egxlab import pipeline
 from egxlab.config import ROOT, Settings
 from egxlab.db.store import Store
+from egxlab.extract.numeric_gate import seed_demo_numeric_facts
 from egxlab.ingest.demo import build_demo
 from egxlab.marketdata import sessions as market_sessions
 from egxlab.library import ingest_demo_library
@@ -36,6 +37,7 @@ def build(settings: Settings, *, fresh: bool = True, with_strategy: bool = True,
     build_demo(store, seed=seed)
     ingest_demo_news(store, ROOT / "fixtures" / "sources")
     ingest_demo_library(store, settings, ROOT / "fixtures" / "library")
+    seed_demo_numeric_facts(store)
     pipeline.seed_demo_ledger(store, settings.account_id)
     if with_strategy:
         pipeline.register_demo_strategy(store)
