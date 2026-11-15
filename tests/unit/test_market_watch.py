@@ -556,6 +556,137 @@ def test_the_recorded_basis_agrees_with_the_recorded_kind(row):
     assert basis in ("SOURCE_NAME", "SOURCE_TYPE_FIELD", "DEFAULT_EQUITY")
 
 
+def test_interrupted_snapshot_capture_without_provenance_is_reported_as_failed_attempt(tmp_path):
+    """When ``collect.py snapshot`` crashes before writing ``provenance.json``, ``recover_interrupted()`` writes
+    ``interruption.json`` instead. Ignoring it makes ``market.build`` report an older successful day as ``OK``."""
+    root = tmp_path / "data"
+    prior_payload = page([item(isin=ISIN_A, reuters="AAAA.CA", name="Alpha Ordinary Shares")], total=1)
+    capture(root, "20261113T173006355472Z_711", [prior_payload], day_key="2026-11-13")
+    intr_dir = root / "captures" / "20261114T173006392499Z_735"
+    intr_dir.mkdir(parents=True)
+    intr_doc = {
+        "attempt_id": 735,
+        "task_id": 4323,
+        "capture": str(intr_dir),
+        "started_at_utc": "2026-11-14T17:30:06.392499+00:00",
+        "finished_at_utc": "2026-11-14T17:30:19.429357+00:00",
+        "error": "Previous collector interrupted",
+        "requests": [
+            {
+                "id": 847,
+                "attempt_id": 735,
+                "source": "egx",
+                "source_url": "https://beta.egx.com.eg/api/bff/egx/market-watch?Page=1&PageSize=50&SortBy=name&SortDescending=false",
+                "started_at_utc": "2026-11-14T17:30:06.397089+00:00",
+                "utc_day": "2026-11-14",
+                "cairo_day": "2026-11-14",
+                "error": "URLError: <urlopen error [Errno 11001] getaddrinfo failed>",
+                "raw_sha256": None,
+            }
+        ],
+    }
+    (intr_dir / "interruption.json").write_text(json.dumps(intr_doc), encoding="utf-8")
+
+    obs = MW.whole_market_observations(root)
+    assert len(obs) == 2
+    latest = obs[-1]
+    assert latest["capture"] == "20261114T173006392499Z_735"
+    assert latest["day_key"] == "2026-11-14"
+    assert latest["fetched_at_utc"] == "2026-11-14T17:30:06.397089+00:00"
+    assert latest["collector_status"] == "FAILED"
+    assert latest["source"] == "interrupted_capture"
+    assert "Previous collector interrupted" in (latest["collector_error"] or "")
+    assert "getaddrinfo failed" in (latest["collector_error"] or "")
+    assert latest["rows"] == []
+    assert latest["coverage"]["partial_universe"] is True
+
+
+def test_interrupted_non_snapshot_capture_is_ignored(tmp_path):
+    """An interrupted price-history or empty-request interruption must not masquerade as a whole-market snapshot."""
+    root = tmp_path / "data"
+    hist_intr = root / "captures" / "20261114T173100000000Z_736"
+    hist_intr.mkdir(parents=True)
+    (hist_intr / "interruption.json").write_text(
+        json.dumps(
+            {
+                "attempt_id": 736,
+                "task_id": 4324,
+                "started_at_utc": "2026-11-14T17:31:00+00:00",
+                "finished_at_utc": "2026-11-14T17:31:05+00:00",
+                "error": "Previous collector interrupted",
+                "requests": [
+                    {
+                        "source_url": "https://beta.egx.com.eg/api/bff/egx/price-volume-points?isin=EGS60121C018&date=30",
+                        "cairo_day": "2026-11-14",
+                        "error": "URLError: <urlopen error [Errno 11001] getaddrinfo failed>",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    empty_intr = root / "captures" / "20261114T173200000000Z_737"
+    empty_intr.mkdir(parents=True)
+    (empty_intr / "interruption.json").write_text(
+        json.dumps(
+            {
+                "attempt_id": 737,
+                "task_id": 4325,
+                "started_at_utc": "2026-11-14T17:32:00+00:00",
+                "error": "Previous collector interrupted",
+                "requests": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert MW.whole_market_observations(root) == []
+
+
+def test_interrupted_snapshot_with_partial_raw_page_recovers_rows_as_interrupted_capture(tmp_path):
+    """If Page 1 succeeded before Page 2 raised FetchFailure + Circular reference detected, Page 1 is still recovered
+    with hash verification while preserving collector_status='FAILED' and source='interrupted_capture'."""
+    root = tmp_path / "data"
+    p1 = page([item(isin=ISIN_A, reuters="AAAA.CA", name="Alpha Ordinary Shares")], total=2)
+    sha1 = put_raw(root, p1)
+    intr_dir = root / "captures" / "20261114T173006392499Z_735"
+    intr_dir.mkdir(parents=True)
+    intr_doc = {
+        "attempt_id": 735,
+        "task_id": 4323,
+        "started_at_utc": "2026-11-14T17:30:06+00:00",
+        "finished_at_utc": "2026-11-14T17:30:19+00:00",
+        "error": "Previous collector interrupted",
+        "requests": [
+            {
+                "id": 847,
+                "source_url": "https://beta.egx.com.eg/api/bff/egx/market-watch?Page=1&PageSize=50",
+                "fetched_at_utc": "2026-11-14T17:30:06+00:00",
+                "cairo_day": "2026-11-14",
+                "http_status": 200,
+                "raw_sha256": sha1,
+            },
+            {
+                "id": 848,
+                "source_url": "https://beta.egx.com.eg/api/bff/egx/market-watch?Page=2&PageSize=50",
+                "started_at_utc": "2026-11-14T17:30:08+00:00",
+                "cairo_day": "2026-11-14",
+                "error": "URLError: <urlopen error [Errno 11001] getaddrinfo failed>",
+                "raw_sha256": None,
+            },
+        ],
+    }
+    (intr_dir / "interruption.json").write_text(json.dumps(intr_doc), encoding="utf-8")
+
+    (obs,) = MW.whole_market_observations(root)
+    assert obs["source"] == "interrupted_capture"
+    assert obs["collector_status"] == "FAILED"
+    assert obs["verification"] == ["RAW_HASH_MATCH"]
+    assert [r["isin"] for r in obs["rows"]] == [ISIN_A]
+    assert obs["coverage"]["advertised"] == 2
+    assert obs["coverage"]["accepted"] == 1
+    assert obs["coverage"]["partial_universe"] is True
+
+
 # --------------------------------------------------------------------------- live checks: the owner's real collector state
 # Every check below is read only, marked ``live_data`` and run only with ``--live-data``. They assert the SAME rules as the
 # default tests above against whatever LIVE_COLLECTOR_ROOT holds; none pins a count, a name or a capture id.
