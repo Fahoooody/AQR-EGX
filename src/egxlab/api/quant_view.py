@@ -142,10 +142,12 @@ class QuantService:
         kind = p.panel.get("kind", "none")
         if kind not in self.available_panels() + ["none"]:
             return refuse(f"the {kind!r} panel is not available in this application.")
-        demo_store = staging_store = None
+        demo_store = staging_store = fee_store = None
         try:
             if self.settings.mode == "demo" and self.settings.db_path.exists():
                 demo_store = Store.open_readonly(self.settings.db_path)
+            if self.settings.db_path.exists():
+                fee_store = demo_store or Store.open_readonly(self.settings.db_path)
             if self.settings.mode == "real" and kind == "staged":
                 db = self._staging_db()
                 if db is None or not db.exists():
@@ -154,11 +156,11 @@ class QuantService:
             try:
                 rec, new = W.run_experiment(self.home, p.engine, panel_spec=p.panel, params=p.params, seed=p.seed,
                                             costs=p.costs, demo_store=demo_store, staging_store=staging_store,
-                                            code_revision="unknown")
+                                            code_revision="unknown", store=fee_store)
             except (ValueError, TypeError, OverflowError) as e:   # OverflowError: backstop, never an HTTP 500
                 return refuse(str(e))
         finally:
-            for s in (demo_store, staging_store):
+            for s in (demo_store, staging_store, fee_store if fee_store is not demo_store else None):
                 if s is not None:
                     s.close()
         ok = rec.status == "SUCCEEDED"
@@ -219,7 +221,7 @@ class QuantService:
         preset = self.home.get_kind(ST.QuantPreset, p.preset_id)
         if preset is None:
             return A.QuantStudyRun(ok=False, message="Refused (nothing recorded): no such preset.", effect="")
-        demo_store = staging_store = None
+        demo_store = staging_store = fee_store = None
         try:
             kind = (preset.panel or {}).get("kind", "none")
             if kind not in self.available_panels() + ["none"]:
@@ -227,6 +229,8 @@ class QuantService:
                                        message=f"Refused (nothing recorded): the {kind!r} panel is not available here.")
             if self.settings.mode == "demo" and self.settings.db_path.exists():
                 demo_store = Store.open_readonly(self.settings.db_path)
+            if self.settings.db_path.exists():
+                fee_store = demo_store or Store.open_readonly(self.settings.db_path)
             if self.settings.mode == "real" and kind == "staged":
                 db = self._staging_db()
                 if db is None or not db.exists():
@@ -234,11 +238,12 @@ class QuantService:
                                            message="Refused (nothing recorded): the review home has no database yet.")
                 staging_store = Store.open_readonly(db)
             try:
-                study, new = ST.run_study(self.home, preset, demo_store=demo_store, staging_store=staging_store)
+                study, new = ST.run_study(self.home, preset, demo_store=demo_store, staging_store=staging_store,
+                                          store=fee_store)
             except (ValueError, TypeError, OverflowError) as e:
                 return A.QuantStudyRun(ok=False, message=f"Refused (nothing recorded): {e}", effect="")
         finally:
-            for s in (demo_store, staging_store):
+            for s in (demo_store, staging_store, fee_store if fee_store is not demo_store else None):
                 if s is not None:
                     s.close()
         ran = [m for m in study.members if m["status"] == "SUCCEEDED"]

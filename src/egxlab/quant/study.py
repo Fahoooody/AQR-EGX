@@ -255,7 +255,8 @@ def study_id(preset: QuantPreset, member_ids: list[str | None]) -> str:
 
 
 def run_study(qhome: QuantHome, preset: QuantPreset, *, demo_store: Any = None, staging_store: Any = None,
-              now: datetime | None = None, code_revision: str = "unknown") -> tuple[QuantStudy, bool]:
+              now: datetime | None = None, code_revision: str = "unknown",
+              store: Any = None) -> tuple[QuantStudy, bool]:
     """Run every member of ``preset`` through the ordinary workbench path and record the study with its joint report.
 
     Each member is saved as its own experiment, so every one of them stays individually reproducible, inspectable
@@ -284,7 +285,7 @@ def run_study(qhome: QuantHome, preset: QuantPreset, *, demo_store: Any = None, 
                                         seed=m["seed"] if m["seed"] is not None else preset.seed,
                                         costs=preset.costs, demo_store=demo_store, staging_store=staging_store,
                                         now=now, code_revision=code_revision, upstream=need,
-                                        upstream_provenance={p: provenance[p] for p in need})
+                                        upstream_provenance={p: provenance[p] for p in need}, store=store)
         except (ValueError, TypeError, OverflowError) as e:
             records[i] = {"engine": m["engine"], "label": m["label"], "params": m["params"], "seed": m["seed"],
                           "status": "REFUSED", "experiment_id": None, "error": f"{e}"}

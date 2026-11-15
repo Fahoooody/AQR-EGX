@@ -69,11 +69,13 @@ def test_usable_in_tells_the_truth_about_each_run_path(tmp_path):
     c, _ = client(tmp_path)
     got = rows(c.get(URL).json())
     for pid, row in got.items():
+        ca = CostAssumptions(fee_profile=pid)
         try:
-            CostAssumptions(fee_profile=pid).fee_per_order
+            ca.order_fee_terms()
             accepted = True
         except CostRefused:
             accepted = False
+        assert ca.supports_quant_panel() is accepted, pid
         assert row["usable_in"]["quant_panel"]["supported"] is accepted, pid  # matches what the simulator actually does
         assert row["usable_in"]["replay"]["supported"] is True
     note = got["rulebook"]["usable_in"]["replay"]["note"]
@@ -156,7 +158,7 @@ def test_a_saved_home_profile_is_listed_with_its_identity_and_each_edit_adds_a_v
         ident_v1 = cost_identity("home-broker-a", store=s)
     assert row["source"] == "home" and row["versions"] == 1 and row["identity"] == ident_v1
     assert row["status"] == "SCENARIO" and row["description"]["version"] == "1"
-    assert row["usable_in"]["quant_panel"]["supported"] is False
+    assert row["usable_in"]["quant_panel"]["supported"] is True
     assert rows(c.get(URL).json())["owner-flat-egp2"]["source"] == "shipped"
     r2 = c.post(SAVE, json={**HOME, "buy_rate": "0.002"}, headers=W).json()["data"]
     assert r2["ok"] is True and "version 2" in r2["message"]

@@ -385,7 +385,8 @@ def run_experiment(qhome: QuantHome, engine: str, *, panel_spec: dict[str, Any],
                    seed: int | None = None, costs: dict[str, Any] | None = None, demo_store: Any = None,
                    staging_store: Any = None, now: datetime | None = None,
                    code_revision: str = "unknown", upstream: dict[str, Any] | None = None,
-                   upstream_provenance: dict[str, Any] | None = None) -> tuple[QuantExperiment, bool]:
+                   upstream_provenance: dict[str, Any] | None = None,
+                   store: Any = None) -> tuple[QuantExperiment, bool]:
     """Run ``engine`` once and save the outcome (SUCCEEDED, REFUSED or FAILED). Same inputs -> the stored record.
 
     ``upstream`` carries the outputs of earlier methods in a study, keyed by the port names the engine declares in
@@ -409,7 +410,7 @@ def run_experiment(qhome: QuantHome, engine: str, *, panel_spec: dict[str, Any],
     extra = [k for k in up if k not in spec.requires and k not in spec.optional_requires]
     if extra:
         raise ValueError(f"{engine} does not accept upstream output(s) {extra}")
-    cost = CostAssumptions.from_params(costs or {}) if spec.uses_costs else None
+    cost = CostAssumptions.from_params(costs or {}, store=store or demo_store or staging_store) if spec.uses_costs else None
     impl = implementation(engine)
     version = f"{spec.version}+{impl['source_sha256'][:12]}"
     prov = dict(upstream_provenance or {})

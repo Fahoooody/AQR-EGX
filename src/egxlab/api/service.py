@@ -444,17 +444,22 @@ class ReadService:
         for pid in sorted(profiles):
             p = profiles[pid]
             flat = p.kind == "flat_per_order" and p.fixed_per_order is not None
+            qp_supported = flat or p.kind == "scenario"
+            if flat:
+                qp_note = "The quant panel simulators charge this fixed amount per executed order."
+            elif p.kind == "scenario":
+                qp_note = ("The quant panel simulators price notional-dependent scenario terms "
+                           "(fixed + percentage, min/max per executed order).")
+            else:
+                qp_note = ("Refused by the quant panel simulators, which lack per-security rulebook tax/commission "
+                           "context; use replay or a research run.")
             rows.append(A.FeeProfileRow(
                 source="home" if pid.startswith(F.HOME_PREFIX) else "shipped", versions=versions.get(pid),
                 profile_id=pid, kind=p.kind, status=p.status, label=p.label, identity=identities[pid],
                 is_configured_default=pid == configured, requires_context=list(p.requires_context),
                 description=p.describe(),
                 usable_in={"replay": A.RunPathSupport(supported=True, note=replay_note[p.kind]),
-                           "quant_panel": A.RunPathSupport(
-                               supported=flat,
-                               note=("The quant panel simulators charge this fixed amount per executed order." if flat
-                                     else "Refused by the quant panel simulators, which apply only a fixed per-order fee; "
-                                          "use replay or a research run."))}))
+                           "quant_panel": A.RunPathSupport(supported=qp_supported, note=qp_note)}))
         return A.Envelope[A.FeeProfiles](meta=self.meta("SYSTEM"), data=A.FeeProfiles(
             profiles=rows, configured_profile=configured, configured_known=known,
             configured_note=(
