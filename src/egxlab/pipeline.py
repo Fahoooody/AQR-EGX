@@ -126,9 +126,33 @@ def _f(x: Any) -> float | None:
 
 
 # --------------------------------------------------------------------------- run
+def _failed_day_checkpoint(settings: Settings, run_id: str | None, error: Exception, as_of: date | None,
+                           backup_dir: Path) -> dict[str, Any]:
+    """Best-effort isolated backup on an unhandled daily run failure; never masks the original exception."""
+    from egxlab.ops import backup
+
+    try:
+        return backup.create_failed_day_checkpoint(
+            settings.home,
+            settings.db_path.name,
+            backup_dir,
+            run_id=run_id,
+            error=error,
+            as_of=as_of,
+        )
+    except Exception as exc:  # noqa: BLE001 - best-effort checkpoint must never hide run failure
+        return {
+            "ok": False,
+            "manifest_ok": False,
+            "backup_dir": None,
+            "error_type": type(exc).__name__,
+            "error": str(exc),
+        }
+
+
 def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, issued_at: datetime | None = None,
               mock: MockProvider | None = None, force_new_run: bool = False,
-              knowledge: str = "recorded") -> RunResult:
+              knowledge: str = "recorded", failed_day_backup_dir: Path | None = None) -> RunResult:
     """``knowledge="available"`` (retrospective replay on the source-availability clock) is DEMO-only and labelled.
 
     Run state: a registered run ends COMPLETE or PARTIAL (finalized). An unexpected ``Exception`` after the run is registered
@@ -146,6 +170,10 @@ def run_daily(store: Store, settings: Settings, *, as_of: date | None = None, is
                           knowledge=knowledge)
     except Exception as e:  # noqa: BLE001 - recorded, then the same exception object is re-raised
         state = _record_failed_run(store, settings, started[0] if started else None, e, traceback.format_exc())
+        if failed_day_backup_dir is not None:
+            state["failed_day_backup"] = _failed_day_checkpoint(
+                settings, started[0] if started else None, e, as_of, Path(failed_day_backup_dir)
+            )
         try:
             e.egx_run_state = state     # type: ignore[attr-defined]
         except Exception:  # noqa: BLE001 - an exception type that refuses attributes still propagates unchanged
