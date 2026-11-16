@@ -259,8 +259,9 @@ One place for every decision that is waiting on the owner. Nothing below has bee
 
 ## A. Push to the private remote
 
-**What:** push `task/T-094` (11 commits on top of `6ea1b60`) and, separately, the integration branch
-`claude/egx-quant-lab-build-xrej1s` (650 unpushed commits, the campaign's existing backlog).
+**What:** push `task/T-094`, which contains the reviewed deployment commit `0c80d1a` and the final approval-packet
+commit, and, separately, the integration branch `claude/egx-quant-lab-build-xrej1s` (650 unpushed commits, the
+campaign's existing backlog).
 
 **Why it is safe:** the remote is private (verified); the 259 files added across the unpushed range and the 34 files in
 this change contain no secret, no key, no database, no raw capture and no personal record (findings 2–7 above). The
