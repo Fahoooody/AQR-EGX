@@ -74,10 +74,23 @@ def run(argv: list[str], **kwargs) -> subprocess.CompletedProcess:
 
 
 def bash() -> str:
-    found = shutil.which("bash")
-    if not found:
-        raise Failure("bash is not on PATH; the scripts under test are POSIX shell")
-    return found
+    """Find a POSIX shell that can run the scripts.
+
+    On Windows, `bash` on PATH is often the WSL launcher in System32, which cannot run these scripts (and may be blocked
+    by policy). Git Bash is preferred explicitly; AQR_BASH overrides the search.
+    """
+    candidates = [os.environ.get("AQR_BASH"), shutil.which("bash"),
+                  r"C:\Program Files\Git\bin\bash.exe", r"C:\Program Files (x86)\Git\bin\bash.exe",
+                  r"C:\Program Files\Git\usr\bin\bash.exe"]
+    for candidate in candidates:
+        if not candidate:
+            continue
+        lowered = candidate.lower()
+        if "system32" in lowered or "windowsapps" in lowered:
+            continue
+        if Path(candidate).is_file():
+            return candidate
+    raise Failure("no POSIX shell found; set AQR_BASH to Git Bash (for example C:\\Program Files\\Git\\bin\\bash.exe)")
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -107,9 +120,18 @@ def parse_command(line: str) -> tuple[tuple[str, ...], dict[str, str], list[str]
     tokens = shlex.split(line.strip())
     check(tokens and tokens[0] == "gcloud", f"not a gcloud command: {line.strip()}")
     rest = tokens[1:]
-    verb: list[str] = []
-    while rest and not rest[0].startswith("--"):
-        verb.append(rest.pop(0))
+
+    # The verb is the longest prefix that names a command, so that a positional argument like a bucket name is not
+    # mistaken for part of the command.
+    verb: tuple[str, ...] | None = None
+    for length in range(min(4, len(rest)), 0, -1):
+        candidate = tuple(rest[:length])
+        if candidate in ALLOWED:
+            verb = candidate
+            rest = rest[length:]
+            break
+    check(verb is not None, f"command not in the reviewed surface: gcloud {' '.join(tokens[1:])}")
+
     flags: dict[str, str] = {}
     positional: list[str] = []
     while rest:
@@ -125,14 +147,17 @@ def parse_command(line: str) -> tuple[tuple[str, ...], dict[str, str], list[str]
                 flags[token] = rest.pop(0)
         else:
             positional.append(token)
-    return tuple(verb), flags, positional
+    return verb, flags, positional
 
 
 def check_commands(output: str) -> list[str]:
-    commands = [line for line in output.splitlines() if line.strip().startswith("gcloud ")]
+    # Only the lines the script would run: `  ` in a dry run, `+ ` when applying. The operator instructions printed at
+    # the end of the plan are indented further and are deliberately not parsed as commands.
+    pattern = re.compile(r"^(?:\+ |  )gcloud ")
+    commands = [line for line in output.splitlines() if pattern.match(line)]
     check(bool(commands), "the plan printed no commands")
     for line in commands:
-        check(not line.lstrip().startswith("+ "), f"a dry run must not execute: {line.strip()}")
+        check(not line.startswith("+ "), f"a dry run must not execute: {line.strip()}")
         verb, flags, positional = parse_command(line)
         check(verb in ALLOWED, f"command not in the reviewed surface: gcloud {' '.join(verb)}")
         unknown = set(flags) - ALLOWED[verb]
@@ -167,6 +192,9 @@ def check_pilot_creates_no_scheduler(output: str) -> None:
     check("scheduler jobs create" not in source,
           "deploy.sh mentions creating a scheduler; the pilot must be manual and the schedule belongs to cutover.sh")
     check("scheduler jobs update" not in source, "deploy.sh must not update a scheduler either")
+    # The check has to look at what a scheduler points at. The schedule is `aqr-daily-collection` and the job is
+    # `aqr-daily-collector`, so matching the scheduler's own name can never find it.
+    check("httpTarget.uri" in source, "deploy.sh should identify schedulers by their target, not by their name")
     for line in output.splitlines():
         check(not re.search(r"gcloud scheduler jobs (create|update)", line),
               f"the pilot plan creates a schedule: {line.strip()}")
@@ -276,11 +304,13 @@ def check_image_inputs(manifest_rows: set[str]) -> None:
 # 5. The cutover gates
 # ---------------------------------------------------------------------------------------------------------------------
 def write_evidence(directory: Path, *, job: str, region: str, state: str, next_run: str, verdict: str,
-                   persisted: str) -> tuple[Path, Path]:
+                   persisted: str, project: str = "aqr-pilot-project") -> tuple[Path, Path]:
     pilot = directory / "pilot.txt"
     pilot.write_text("\n".join([
-        "job=" + job, "region=" + region, "executions_succeeded=2",
-        f"state_persisted={persisted}", f"verdict={verdict}", "recorded_at_utc=2026-11-16T00:00:00Z",
+        "job=" + job, "region=" + region,
+        f"image={region}-docker.pkg.dev/{project}/aqr/{job}:1e5992cfa640",
+        "executions_succeeded=2", f"state_persisted={persisted}", f"verdict={verdict}",
+        "recorded_at_utc=2026-11-16T00:00:00Z",
     ]) + "\n", encoding="utf-8")
     windows = directory / "windows.txt"
     windows.write_text("\n".join([
@@ -301,6 +331,7 @@ def check_cutover(tmp: Path) -> None:
     source = (DEPLOY / "cutover.sh").read_text(encoding="utf-8")
     check("scheduler jobs create" in source, "cutover.sh must be the script that creates the schedule")
     check("expected exactly one scheduler" in source, "cutover.sh must verify that exactly one scheduler exists")
+    check("httpTarget.uri" in source, "cutover.sh must count schedulers by target URI, not by name")
 
     bare = cutover([])
     check(bare.returncode != 0, "cutover.sh ran without any evidence")

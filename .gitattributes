@@ -7,4 +7,9 @@ tests/fixtures/instrument_kind_cases.json -text
 # CRLF shebang is a broken interpreter line inside the image.
 cloud/collector/*.py -text
 cloud/mapping/*.csv -text
+
+# Shell scripts and the Dockerfile must keep LF: a CRLF shebang is a broken interpreter line, and this repository is
+# checked out on a Windows machine with core.autocrlf=true, which would otherwise convert them.
 cloud/entrypoint.sh text eol=lf
+cloud/deploy/*.sh text eol=lf
+cloud/Dockerfile text eol=lf

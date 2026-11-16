@@ -41,12 +41,19 @@ while read -r name succeeded failed; do
 done <<< "$EXECUTIONS"
 
 PERSISTED=no
+RUNS=0
 if [ "$OK" -eq 2 ]; then
-  RUNS=$(gcloud storage ls "gs://${BUCKET}/state/runs/" 2>/dev/null | wc -l | tr -d ' ')
+  # Distinct run ids under state/runs/, not the line count of `ls`: a stray object beside the prefixes would inflate a
+  # plain line count, and "state persisted" is the claim the cutover depends on.
+  RUNS=$(gcloud storage ls "gs://${BUCKET}/state/runs/" 2>/dev/null \
+           | sed 's#.*/runs/##; s#/$##' | grep . | sort -u | wc -l | tr -d ' ')
   if [ "${RUNS:-0}" -ge 2 ] && gcloud storage cat "gs://${BUCKET}/state/db/last_good.json" >/dev/null 2>&1; then
     PERSISTED=yes
   fi
 fi
+
+IMAGE=$(gcloud run jobs describe "$JOB" --project="$PROJECT" --region="$REGION" \
+          --format='value(spec.template.spec.containers[0].image)' 2>/dev/null || true)
 
 VERDICT=FAIL
 [ "$OK" -eq 2 ] && [ "$PERSISTED" = yes ] && VERDICT=PASS
@@ -58,8 +65,10 @@ FILE="$EVIDENCE_DIR/pilot-evidence-${STAMP}.txt"
   printf '# T-094 pilot evidence, read from the cloud on %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   printf 'job=%s\n' "$JOB"
   printf 'region=%s\n' "$REGION"
+  printf 'image=%s\n' "$IMAGE"
   printf 'executions_found=%s\n' "$COUNT"
   printf 'executions_succeeded=%s\n' "$OK"
+  printf 'run_ids=%s\n' "${RUNS:-0}"
   printf 'state_persisted=%s\n' "$PERSISTED"
   printf 'verdict=%s\n' "$VERDICT"
   printf 'recorded_at_utc=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"

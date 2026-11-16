@@ -60,6 +60,9 @@ require_line "$PILOT_EVIDENCE" "region=${REGION}" "the pilot evidence is for a d
 require_line "$PILOT_EVIDENCE" "executions_succeeded=2" "the pilot needs two successful executions"
 require_line "$PILOT_EVIDENCE" "state_persisted=yes" "the pilot did not show state surviving between executions"
 require_line "$PILOT_EVIDENCE" "verdict=PASS" "the recorded pilot verdict is not PASS"
+grep -q "^image=${REGION}-docker\.pkg\.dev/${PROJECT}/" "$PILOT_EVIDENCE" \
+  || die "$(basename "$PILOT_EVIDENCE"): no image in ${REGION}-docker.pkg.dev/${PROJECT}/ — the evidence does not name
+     an image this project could have run"
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Gate 2: the Windows task. Same caveat: the file records a query of the real task, and this checks its value.
@@ -115,12 +118,15 @@ else
 fi
 say
 
-# 3. Exactly one scheduler. Two would mean two collections per evening.
+# 3. Exactly one scheduler, and it must point at this job. Counting schedulers by name would be wrong: the schedule is
+#    `aqr-daily-collection` and the job is `aqr-daily-collector`, so a name match finds nothing and would pass a check
+#    that was supposed to fail. The target URI is the thing that matters.
 if [ "$MODE" = apply ]; then
   say "3. verifying that exactly one scheduler targets ${JOB}"
-  MATCHES=$(gcloud scheduler jobs list --project="$PROJECT" --location="$REGION" --format='value(name)' \
-              | grep -cF "$JOB" || true)
-  [ "$MATCHES" -eq 1 ] || die "expected exactly one scheduler for ${JOB}, found ${MATCHES}"
+  MATCHES=$(gcloud scheduler jobs list --project="$PROJECT" --location="$REGION" \
+              --format='value(httpTarget.uri)' --quiet \
+              | grep -cF "/jobs/${JOB}:run" || true)
+  [ "$MATCHES" -eq 1 ] || die "expected exactly one scheduler targeting ${JOB}, found ${MATCHES}"
   gcloud scheduler jobs describe "$SCHEDULER" --project="$PROJECT" --location="$REGION" \
       --format='value(state,schedule,timeZone,lastAttemptTime,nextRunTime)'
   say "   one scheduler, as required."

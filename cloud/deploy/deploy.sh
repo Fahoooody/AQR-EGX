@@ -43,7 +43,7 @@ for arg in "$@"; do
     --check) MODE=check ;;
     --apply) MODE=apply ;;
     --verbose|-v) VERBOSE=1 ;;
-    --help|-h) sed -n '2,24p' "$0"; exit 0 ;;
+    --help|-h) sed -n '2,22p' "$0"; exit 0 ;;
     *) echo "unknown argument: $arg" >&2; exit 2 ;;
   esac
 done
@@ -134,8 +134,8 @@ MANIFEST="$EVIDENCE_DIR/upload-manifest-${SHORT}.tsv"
   printf '%s\t%s\t%s\n' "Dockerfile" "$root_bytes" "$root_digest"
 } > "$MANIFEST"
 
-FILE_COUNT=$(grep -vc '^#' "$MANIFEST")
-TOTAL_BYTES=$(awk -F'\t' '!/^#/ {sum += $2} END {printf "%d", sum}' "$MANIFEST")
+FILE_COUNT=$(grep -v '^#' "$MANIFEST" | grep -vc '^Dockerfile	' || true)
+TOTAL_BYTES=$(awk -F'\t' '!/^#/ && $1 != "Dockerfile" {sum += $2} END {printf "%d", sum}' "$MANIFEST")
 MANIFEST_SHA=$(sha256sum "$MANIFEST" | cut -d' ' -f1)
 
 say "T-094 cloud pilot"
@@ -149,6 +149,8 @@ say "  image        ${IMAGE}"
 say "  scheduler    none — the pilot is manual; see cloud/deploy/cutover.sh"
 say
 say "  upload       ${FILE_COUNT} files, ${TOTAL_BYTES} bytes"
+say "               plus the staged root Dockerfile (a byte-identical copy of cloud/Dockerfile, which Dockerfile mode"
+say "               requires at the root of the build context); the manifest lists it too"
 say "  manifest     ${MANIFEST}"
 say "  manifest sha ${MANIFEST_SHA}"
 if [ "$VERBOSE" -eq 1 ]; then
@@ -157,6 +159,15 @@ else
   say "    (run with --verbose to print all ${FILE_COUNT} paths)"
 fi
 say
+
+# What a scheduler would have to point at to fire this job. Matching the target rather than the scheduler's own name is
+# the only check that means anything: `aqr-daily-collection` does not contain `aqr-daily-collector`, so a name match
+# silently reports "none" forever.
+scheduler_uris() {
+  gcloud scheduler jobs list --project="$PROJECT" --location="$REGION" \
+      --format='value(httpTarget.uri)' --quiet 2>/dev/null
+}
+JOB_TARGET="/jobs/${JOB}:run"
 
 if [ "$MODE" = check ]; then
   command -v gcloud >/dev/null || die "--check needs gcloud on PATH"
@@ -180,17 +191,38 @@ if [ "$MODE" = check ]; then
   probe "cloud run job ${JOB}" gcloud run jobs describe "$JOB" --project="$PROJECT" --region="$REGION"
   say
   say "schedulers in ${REGION} that target ${JOB} (must be none during the pilot):"
-  gcloud scheduler jobs list --project="$PROJECT" --location="$REGION" --format='value(name)' 2>/dev/null \
-    | grep -F "$JOB" || say "  none"
+  if URIS=$(scheduler_uris); then
+    if printf '%s\n' "$URIS" | grep -qF "$JOB_TARGET"; then
+      printf '%s\n' "$URIS" | grep -F "$JOB_TARGET"
+    else
+      say "  none"
+    fi
+  else
+    say "  cannot list schedulers — the Cloud Scheduler API is probably not enabled, which also means no scheduler can"
+    say "  fire this job. The pilot never enables that API."
+  fi
   exit 0
 fi
 
+# Print a command the way a shell would receive it, so the plan can be read, copied and run unchanged. Without this the
+# quoting is lost on the way to the terminal and the plan is not the command that would execute.
+quote() {
+  local out=() token
+  for token in "$@"; do
+    case "$token" in
+      *[[:space:]]*|*[\"\']*|*\\*) out+=("$(printf '%q' "$token")") ;;
+      *) out+=("$token") ;;
+    esac
+  done
+  printf '%s' "${out[*]}"
+}
+
 run() {
   if [ "$MODE" = apply ]; then
-    say "+ $*"
+    say "+ $(quote "$@")"
     "$@"
   else
-    say "  $*"
+    say "  $(quote "$@")"
   fi
 }
 
@@ -221,7 +253,7 @@ else
       --display-name="AQR daily market collection"
 fi
 run gcloud storage buckets add-iam-policy-binding "gs://${BUCKET}" --project="$PROJECT" \
-    --member="serviceAccount:${SA_EMAIL}" --role="roles/storage.objectAdmin"
+    --member="serviceAccount:${SA_EMAIL}" --role="roles/storage.objectUser"
 say
 
 # 4. The image repository, and the two identities that must be able to write to it and read from it. Without these the
@@ -240,8 +272,14 @@ else
   run gcloud artifacts repositories create "$REPO" --project="$PROJECT" --location="$REGION" \
       --repository-format=docker --description="AQR daily collection images"
 fi
+# Both default identities get writer: a project uses one or the other depending on when it was created, and binding only
+# the modern one leaves the build failing at push with a permission error that reads like a network problem. Binding a
+# principal that does not exist is harmless.
 run gcloud artifacts repositories add-iam-policy-binding "$REPO" --project="$PROJECT" --location="$REGION" \
     --member="serviceAccount:${PROJECT_NUMBER}-compute@developer.gserviceaccount.com" \
+    --role="roles/artifactregistry.writer"
+run gcloud artifacts repositories add-iam-policy-binding "$REPO" --project="$PROJECT" --location="$REGION" \
+    --member="serviceAccount:${PROJECT_NUMBER}@cloudbuild.gserviceaccount.com" \
     --role="roles/artifactregistry.writer"
 run gcloud artifacts repositories add-iam-policy-binding "$REPO" --project="$PROJECT" --location="$REGION" \
     --member="serviceAccount:service-${PROJECT_NUMBER}@serverless-robot-prod.iam.gserviceaccount.com" \
@@ -264,12 +302,16 @@ say
 
 if [ "$MODE" = apply ]; then
   say "7. verifying that this run created no scheduler"
-  if gcloud scheduler jobs list --project="$PROJECT" --location="$REGION" --format='value(name)' 2>/dev/null \
-       | grep -F "$JOB" >/dev/null; then
-    die "a scheduler for ${JOB} exists. The pilot is manual: pause or delete it before executing anything, or the manual
+  if URIS=$(scheduler_uris); then
+    if printf '%s\n' "$URIS" | grep -qF "$JOB_TARGET"; then
+      die "a scheduler targets ${JOB}. The pilot is manual: pause or delete it before executing anything, or the manual
      run and a scheduled run can overlap. Nothing was deleted."
+    fi
+    say "   none. The job will only run when you execute it by hand."
+  else
+    say "   the Cloud Scheduler API is not enabled in ${PROJECT}, so no scheduler can fire this job."
+    say "   The pilot never enables it; cutover.sh is what does."
   fi
-  say "   none. The job will only run when you execute it by hand."
   say
 fi
 

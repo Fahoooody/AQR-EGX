@@ -67,18 +67,31 @@ Three rules make this safe:
 
 ## The pilot (owner approval required)
 
+The pilot is **manual**: its setup creates the job and nothing that can fire it. No Cloud Scheduler job exists until the
+cutover procedure runs, which is why a failed pilot costs one execution rather than a night of them.
+
 1. **Decide**: project, billing account, region. `europe-west1` is the prepared default (Tier 1, same region as the
-   bucket, so state transfer is not billed as egress). `cloud/deploy/cost.md` has the estimate: **$0.00/month** inside
-   the free allowances, **≈$0.50/month** if they are unavailable.
-2. **Prepare** (creates the bucket, service account, image, job and schedule):
+   bucket, so state transfer is not billed as egress). `cloud/deploy/cost.md` has the itemised estimate: **about
+   $0.54/month**, of which $0.52 is the compute — the Cloud Run free tier is published for request-based billing and jobs
+   are billed per instance, so the pilot is not free.
+2. **Read the plan** — no cloud credentials needed, nothing is created:
    ```bash
-   AQR_PROJECT=<project> AQR_BUCKET=<bucket> bash cloud/deploy/deploy.sh            # prints every command, changes nothing
-   AQR_PROJECT=<project> AQR_BUCKET=<bucket> bash cloud/deploy/deploy.sh --apply    # creates them
+   AQR_PROJECT=<project> AQR_BUCKET=<bucket> bash cloud/deploy/deploy.sh --plan --verbose
    ```
-   The scheduler is created paused in spirit: pause it immediately after creation, before the first 19:30.
-3. **One manual execution**:
+   It stages the upload tree from one commit and prints the manifest: every path, its size and its SHA-256. Nothing
+   outside that list is uploaded.
+3. **Check the project** (read-only): `bash cloud/deploy/deploy.sh --check` reports which APIs, the bucket, the service
+   account, the repository and the job already exist.
+4. **Prepare** — creates the bucket, the service account, the Artifact Registry repository, the image and the job:
    ```bash
-   gcloud run jobs execute aqr-daily-collector --region=europe-west1 --wait
+   AQR_PROJECT=<project> AQR_BUCKET=<bucket> bash cloud/deploy/deploy.sh --apply
+   ```
+   The image is built with `gcloud builds submit --tag` (Dockerfile mode) from the staged tree. The build account is
+   granted `roles/artifactregistry.writer` and the Cloud Run service agent `roles/artifactregistry.reader` first, because
+   without them the build fails at the push with an error that reads like a network problem.
+5. **One manual execution**:
+   ```bash
+   gcloud run jobs execute aqr-daily-collector --project=<project> --region=europe-west1 --wait
    ```
    Then verify, in this order:
    * **source access** — step 1 exited 0, and the capture exists (`state/tree/captures/...`);
@@ -90,24 +103,55 @@ Three rules make this safe:
 
    If a source rejects the cloud connection, that is a result to record, not to work around: the run record keeps the
    HTTP status and the cooldown, and the source's access limits are preserved unchanged.
+6. **Record the result** — this writes the evidence the cutover gate reads:
+   ```bash
+   AQR_PROJECT=<project> AQR_BUCKET=<bucket> bash cloud/deploy/record-pilot.sh
+   ```
 
 ## Cutover (owner approval required)
 
-The two schedulers must never both be active. The order that fails safe:
+Cutover is a separate procedure with two recorded preconditions, because two active schedulers is the one failure that
+corrupts the record: both would capture the same evening into two different state directories.
 
-1. **Before 19:30 Cairo on the chosen day**, disable the Windows task — it is disabled, never deleted:
+1. **Disable the Windows task** — disabled, never deleted, and record it:
    ```powershell
    Disable-ScheduledTask -TaskName 'EGX-Research-Collector-v1'
+   powershell -NoProfile -ExecutionPolicy Bypass -File cloud\deploy\record-windows-task.ps1
    ```
-2. Resume the cloud schedule:
+2. **Run the cutover**, which refuses without both evidence files:
    ```bash
-   gcloud scheduler jobs resume aqr-daily-collection --region=europe-west1
+   bash cloud/deploy/cutover.sh --plan \
+     --pilot-evidence=.aqr-evidence/pilot-evidence-<stamp>.txt \
+     --windows-evidence=.aqr-evidence/windows-task-evidence-<stamp>.txt
+   bash cloud/deploy/cutover.sh --apply --pilot-evidence=... --windows-evidence=...
    ```
-3. **Verify exactly one scheduler is active**: the task above reports `Disabled`, and
-   `gcloud scheduler jobs list --region=europe-west1` reports one `ENABLED` job at `30 19 * * *` `Africa/Cairo`.
-4. **Check the first normal cloud run** the next morning: one `state/runs/<run>/run.json`, the expected outcome, and a
+   It grants `roles/run.invoker` on this one job to the job's service account, creates the schedule at `30 19 * * *`
+   `Africa/Cairo` with no retry, and then **asserts that exactly one scheduler targets the job**.
+3. **Check the first normal cloud run** the next morning: one `state/runs/<run>/run.json`, the expected outcome, and a
    new snapshot. Not "the job ran" — the record.
-5. Keep `cloud/deploy/rollback.md` with the checkpoint for at least a week.
+4. Keep `cloud/deploy/rollback.md` with the checkpoint for at least a week.
+
+## Checking the plan without a cloud project
+
+`gcloud` is not installed on the machine this was prepared on, and installing it would not prove much: the useful check is
+whether the *plan* is well formed. `cloud/deploy/verify-plan.py` does that offline, and runs in the test suite
+(`tests/unit/test_cloud_deploy_plan.py`):
+
+* every command the plan prints is parsed, and its flags are checked against the flags that command actually accepts;
+* exactly one build mode is used — `--tag` and `--config` together are rejected, which is the defect this check exists
+  for;
+* the manifest is recomputed from the commit: same paths, same sizes, same SHA-256, nothing outside the allowlist;
+* each container path in the code is resolved back through the Dockerfile's `COPY` instructions, so a wrong
+  `AQR_COLLECTOR_DIR` fails here instead of at 19:30;
+* the cutover refuses a missing, failed or enabled-Windows evidence file.
+
+The image itself was built and exercised locally with Docker, which proves the Dockerfile, the entry point's exit code 4
+when no state is configured, the non-root user, the Cairo timezone database, and the `plan` command's eight steps.
+
+What still needs a real project, and therefore cannot be checked here: whether the project has billing enabled, whether
+the caller may create service accounts and grant IAM roles, whether Cloud Build can push to Artifact Registry in that
+project, whether the sources accept a European Cloud IP under the existing caps, and what the region's actual latency is
+against a 600-second budget.
 
 ## Getting the snapshot back to the PC
 
