@@ -473,6 +473,10 @@ def cmd_market(a):
         print(f"Market snapshot {doc['built_at_utc']} -> {path}")
         print(f"  outcome: {outcome.get('state', 'UNKNOWN')} (exit {code}); "
               f"{'published' if outcome.get('publishable') else 'NOT published'}")
+        # One machine-readable line beside the human summary. The cloud pilot has to accept an expected PARTIAL only
+        # when the EGX components succeeded and the only missing component is the one deliberately out of scope; the
+        # component states are already computed here, so no second guess from the prose labels is needed.
+        print("  outcome-json: " + json.dumps(outcome, ensure_ascii=False, sort_keys=True, default=str))
         for reason in outcome.get("reasons") or []:
             print(f"  ! {reason}")
         print(f"  securities {c['securities']} ({c['equities']} equities, {c['non_equity_instruments']} other instruments)")

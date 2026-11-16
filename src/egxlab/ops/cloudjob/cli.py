@@ -9,6 +9,8 @@ Subcommands
                   local market home, verifying every hash, and write a receipt. This is how the local application
                   sees the cloud's work when the PC is back on.
 ``verify-state``  restore a copy of the durable state into a scratch directory and verify it, changing nothing.
+``offline-restore`` the pilot's second execution: restore the published database with **no source requests**, check its
+                  object generation and hash against the first execution, and write its own evidence record.
 ``status``        print what the store holds: object counts, the two state pointers and the lease.
 """
 from __future__ import annotations
@@ -25,8 +27,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from egxlab.ops.cloudjob import ADMISSION, ERROR, EXIT_CODES, VERSION
+from egxlab.ops.cloudjob import pilot as pilot_module
 from egxlab.ops.cloudjob import plan as plan_module
 from egxlab.ops.cloudjob import runner, state as state_module
+from egxlab.ops.cloudjob.state import BOUNDED_RESTORE, FULL_RESTORE, restore_profile_from_env
 from egxlab.ops.cloudjob.plan import RunConfig, Step
 from egxlab.ops.cloudjob.store import RemoteStore, StoreError, sha256_file, store_from_env
 
@@ -89,6 +93,18 @@ def _upload_run_evidence(store: RemoteStore, run_dir: Path, run_id: str) -> None
         store.put(path, f"{state_module.RUNS_PREFIX}/{run_id}/{path.name}")
 
 
+def _identity(record: dict, run_id: str, kind: str) -> dict:
+    """Bind this record to the exact image and the Cloud Run execution that produced it.
+
+    A mutable tag cannot do this: a rebuilt image can reuse it. `deploy.sh` resolves the digest after the build and
+    passes it into the job as `AQR_IMAGE_DIGEST`; both pilot records carry the same value.
+    """
+    record["kind"] = kind
+    record["image_digest"] = _env("AQR_IMAGE_DIGEST")
+    record["execution_name"] = _env("CLOUD_RUN_EXECUTION", run_id)
+    return record
+
+
 def cmd_run(args) -> int:
     store = store_from_env(os.environ)
     work, collector_root, market_home, collector_dir = _paths()
@@ -103,6 +119,7 @@ def cmd_run(args) -> int:
         lease = state_module.acquire_lease(store, holder=holder, run_id=run_id, ttl_seconds=ttl)
     except state_module.LeaseRefused as exc:
         record = runner.error_record(run_id, f"overlapping writer refused: {exc}")
+        _identity(record, run_id, "live-collection")
         record["outcome"]["reasons"] = [f"another execution owns the state: {exc}"]
         runner.write_json(run_dir / "run.json", record)
         print(json.dumps({"run_id": run_id, "refused": "OVERLAPPING_WRITER", "detail": str(exc),
@@ -115,7 +132,8 @@ def cmd_run(args) -> int:
     try:
         config = _config(work, collector_root, market_home, collector_dir)
         restored = state_module.restore(store, collector_root=collector_root, market_home=market_home,
-                                        max_download_bytes=int(_env("AQR_MAX_DOWNLOAD_BYTES", "2000000000") or 2_000_000_000))
+                                        max_download_bytes=int(_env("AQR_MAX_DOWNLOAD_BYTES", "2000000000") or 2_000_000_000),
+                                        profile=restore_profile_from_env(os.environ))
         bootstrap = _bootstrap_step(config)
         if bootstrap is not None:
             # The plan step is what writes manifest.json; the rest of the plan is computed after it runs, because
@@ -124,9 +142,12 @@ def cmd_run(args) -> int:
             if bootstrap_record["outcome"]["state"] != "HEALTHY":
                 record = dict(bootstrap_record)
                 record["run_id"] = run_id
+                _identity(record, run_id, "live-collection")
                 record["bootstrap_failed"] = True
                 record["restore"] = restored.as_dict()
                 record["note"] = "the mapping bootstrap failed, so no collection step was attempted"
+                record["pilot_acceptance"] = pilot_module.expected_partial_acceptance(
+                    record, image_digest=record.get("image_digest"))
                 runner.write_json(run_dir / "run.json", record)
                 state_module.backup(store, collector_root=collector_root, market_home=market_home, run_id=run_id,
                                     outcome_state=record["outcome"]["state"])
@@ -136,6 +157,7 @@ def cmd_run(args) -> int:
         pending = plan_module.pending_backfills(collector_root)
         planned = plan_module.plan_steps(config, pending)
         record = runner.run_plan(planned, config, run_dir, run_id=run_id)
+        _identity(record, run_id, "live-collection")
         record["restore"] = restored.as_dict()
         record["pending_backfills"] = pending
         record["mapping_bootstrap"] = bootstrap.name if bootstrap else "existing state"
@@ -148,6 +170,10 @@ def cmd_run(args) -> int:
             record["outcome"]["reasons"].append(f"the state was not published: {type(exc).__name__}: {exc}")
             if record["outcome"]["state"] == "HEALTHY":
                 record["outcome"] = {**record["outcome"], "state": ERROR, "exit_code": EXIT_CODES[ERROR]}
+        # A separate judgement, never a rewrite of the collector's exit code: the pilot may accept this exact PARTIAL
+        # while the job still exits 3 and says DEGRADED_MARKET_OUTPUT.
+        record["pilot_acceptance"] = pilot_module.expected_partial_acceptance(
+            record, image_digest=record.get("image_digest"))
         runner.write_json(run_dir / "run.json", record)
         try:
             _upload_run_evidence(store, run_dir, run_id)
@@ -158,6 +184,7 @@ def cmd_run(args) -> int:
         return int(record["outcome"]["exit_code"])
     except Exception as exc:
         record = runner.error_record(run_id, f"{type(exc).__name__}: {exc}")
+        _identity(record, run_id, "live-collection")
         runner.write_json(run_dir / "run.json", record)
         try:
             _upload_run_evidence(store, run_dir, run_id)
@@ -169,6 +196,118 @@ def cmd_run(args) -> int:
     finally:
         if lease is not None:
             state_module.release_lease(store, lease)
+
+
+def cmd_offline_restore(args) -> int:
+    """The pilot's second execution: restore, verify, and make no source request at all.
+
+    This is not a substitute for a daily run and it never rewrites the first run's verdict. It is a separate execution
+    of the same image, reading only durable storage, whose whole job is to prove that the database published by the
+    first execution can be restored byte for byte and generation for generation.
+    """
+    store = store_from_env(os.environ)
+    work, collector_root, market_home, _ = _paths()
+    run_id = args.run_id or _run_id()
+    run_dir = Path(_env("AQR_RUN_DIR") or (work / "runs" / run_id))
+    run_dir.mkdir(parents=True, exist_ok=True)
+    ttl = int(_env("AQR_LEASE_TTL", str(state_module.LEASE_TTL_SECONDS)) or state_module.LEASE_TTL_SECONDS)
+    holder = f"offline/{_env('CLOUD_RUN_EXECUTION', run_id)}"
+
+    lease = None
+    try:
+        lease = state_module.acquire_lease(store, holder=holder, run_id=run_id, ttl_seconds=ttl)
+    except state_module.LeaseRefused as exc:
+        record = runner.error_record(run_id, f"overlapping writer refused: {exc}")
+        _identity(record, run_id, "offline-restore")
+        record["outcome"]["reasons"] = [f"another execution owns the state: {exc}"]
+        runner.write_json(run_dir / "offline-restore.json", record)
+        print(json.dumps({"run_id": run_id, "refused": "OVERLAPPING_WRITER", "detail": str(exc),
+                          "admission": ADMISSION}), file=sys.stderr)
+        return EXIT_CODES[ERROR]
+
+    try:
+        source_id = args.expected_run_id
+        source = store.read_json(f"{state_module.RUNS_PREFIX}/{source_id}/run.json")
+        if source is None:
+            raise ValueError(f"the live run {source_id} has no published record in durable storage")
+        first_backup = source.get("backup") or {}
+        expected = {"run_id": source_id, "db_object": first_backup.get("db_object"),
+                    "db_generation": first_backup.get("db_generation"), "db_sha256": first_backup.get("db_sha256")}
+        if not all(expected.values()):
+            raise ValueError(f"the live run {source_id} did not publish a verified database to compare against")
+        pointer = store.read_json(state_module.LAST_GOOD) or {}
+        pointer_keys = {"db_object": "object", "db_generation": "generation", "db_sha256": "sha256"}
+        for key, pointer_key in pointer_keys.items():
+            if pointer.get(pointer_key) != expected[key]:
+                raise ValueError(f"last_good.json does not name the database published by {source_id} ({key})")
+
+        raw_prefix = f"{state_module.TREE_PREFIX}/raw/"
+        raw_before = sorted(info.name for info in store.list(raw_prefix))
+        restored = state_module.restore(store, collector_root=collector_root, market_home=market_home,
+                                        max_download_bytes=int(_env("AQR_MAX_DOWNLOAD_BYTES", "2000000000") or 2_000_000_000),
+                                        profile=restore_profile_from_env(os.environ))
+        raw_after = sorted(info.name for info in store.list(raw_prefix))
+        local_db = Path(collector_root) / state_module.DB_NAME
+        local_sha = sha256_file(local_db) if local_db.is_file() else None
+        restored_dict = restored.as_dict()
+        restored_dict["local_db_sha256"] = local_sha
+
+        record = {
+            "run_id": run_id, "kind": "offline-restore", "source_run_id": source_id,
+            "started_stamp_utc": _stamp(),
+            "finished_at_utc": datetime.now(timezone.utc).isoformat(),
+            "expected": expected, "restore": restored_dict, "local_db_sha256": local_sha,
+            "raw_archive": {"objects_before": len(raw_before), "objects_after": len(raw_after),
+                            "unchanged": raw_before == raw_after},
+            "archive_preserved": raw_before == raw_after,
+            "source_requests": [], "steps": [],
+            "outcome": {"state": "HEALTHY", "exit_code": EXIT_CODES["HEALTHY"], "failed_steps": [],
+                        "optional_failed_steps": [], "market_pipeline": None, "degradations": [], "reasons": [],
+                        "error": None},
+            "admission": ADMISSION, "production_eligible": False,
+            "note": "Read-only verification of the first execution's published database. No source request was made.",
+        }
+        _identity(record, run_id, "offline-restore")
+        acceptance = pilot_module.offline_restore_acceptance(
+            record, image_digest=record.get("image_digest") or "",
+            expected_db_object=expected["db_object"], expected_db_generation=expected["db_generation"],
+            expected_db_sha256=expected["db_sha256"])
+        record["pilot_acceptance"] = acceptance
+        if not acceptance["accepted"]:
+            record["outcome"] = {**record["outcome"], "state": ERROR, "exit_code": EXIT_CODES[ERROR],
+                                 "reasons": [f"offline restore check failed: {name}"
+                                             for name in acceptance["failed_checks"]],
+                                 "error": "the published database was not verified"}
+        runner.write_json(run_dir / "offline-restore.json", record)
+        runner.write_json(run_dir / "run.json", record)
+        try:
+            _upload_run_evidence(store, run_dir, run_id)
+        except Exception as exc:
+            record["outcome"]["reasons"].append(f"the evidence was not uploaded: {type(exc).__name__}: {exc}")
+            record["outcome"]["error"] = "the offline restore evidence was not published"
+            record["outcome"]["state"] = ERROR
+            record["outcome"]["exit_code"] = EXIT_CODES[ERROR]
+            runner.write_json(run_dir / "offline-restore.json", record)
+        print(json.dumps(record, indent=1, ensure_ascii=False, default=str))
+        return int(record["outcome"]["exit_code"])
+    except Exception as exc:
+        record = runner.error_record(run_id, f"{type(exc).__name__}: {exc}")
+        _identity(record, run_id, "offline-restore")
+        runner.write_json(run_dir / "offline-restore.json", record)
+        try:
+            _upload_run_evidence(store, run_dir, run_id)
+        except Exception:
+            pass
+        print(json.dumps({"run_id": run_id, "error": record["outcome"]["error"], "admission": ADMISSION}),
+              file=sys.stderr)
+        return EXIT_CODES[ERROR]
+    finally:
+        if lease is not None:
+            state_module.release_lease(store, lease)
+
+
+def _stamp() -> str:
+    return datetime.now(timezone.utc).isoformat()
 
 
 def cmd_plan(args) -> int:
@@ -258,9 +397,11 @@ def cmd_verify_state(args) -> int:
     print(json.dumps(summary, indent=1, ensure_ascii=False))
     if args.restore:
         with tempfile.TemporaryDirectory() as folder:
+            profile = (BOUNDED_RESTORE if args.profile == "bounded" else FULL_RESTORE) if args.profile \
+                else restore_profile_from_env(os.environ)
             report = state_module.restore(store, collector_root=Path(folder) / "collector",
                                           market_home=Path(folder) / "market",
-                                          max_download_bytes=int(args.max_download_bytes))
+                                          max_download_bytes=int(args.max_download_bytes), profile=profile)
             print(json.dumps({"restore": report.as_dict(), "verified": True}, indent=1))
     return 0
 
@@ -278,6 +419,11 @@ def build_parser() -> argparse.ArgumentParser:
     run = sub.add_parser("run", help="run the daily collection once")
     run.add_argument("--run-id", help="use this run id instead of a fresh one")
     run.set_defaults(fn=cmd_run)
+    offline = sub.add_parser("offline-restore", help="restore the pilot's published database without source requests")
+    offline.add_argument("--expected-run-id", required=True,
+                         help="the live run whose published database this execution must restore")
+    offline.add_argument("--run-id", help="use this run id instead of a fresh one")
+    offline.set_defaults(fn=cmd_offline_restore)
     plan_cmd = sub.add_parser("plan", help="print the step plan without making a request")
     plan_cmd.add_argument("--collector-root", help="read pending tasks from this state directory")
     plan_cmd.set_defaults(fn=cmd_plan)
@@ -286,6 +432,8 @@ def build_parser() -> argparse.ArgumentParser:
     pull.set_defaults(fn=cmd_pull)
     verify = sub.add_parser("verify-state", help="summarise the store and optionally restore a copy to check it")
     verify.add_argument("--restore", action="store_true", help="also restore into a scratch directory and verify")
+    verify.add_argument("--profile", choices=("full", "bounded"),
+                        help="restore profile; default AQR_RESTORE_PROFILE or full")
     verify.add_argument("--max-download-bytes", default="2000000000")
     verify.set_defaults(fn=cmd_verify_state)
     status = sub.add_parser("status", help="print the store summary")

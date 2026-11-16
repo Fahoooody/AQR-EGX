@@ -200,35 +200,101 @@ def latest_db_object(store: RemoteStore) -> ObjectInfo | None:
     return sorted(objects, key=lambda o: o.name)[-1]
 
 
+@dataclass(frozen=True)
+class RestoreProfile:
+    """Which parts of the durable state a container actually has to bring down to its local disk.
+
+    ``None`` for a prefix family means "everything", which preserves the original full restore used by local recovery.
+    The scheduled job uses :data:`BOUNDED_RESTORE`: the raw archive and old captures stay in the bucket, while the
+    manifest, mapping, recent capture folders, document state and run records — the inputs the next run actually reads —
+    are restored. A window is expressed as ``(prefix, number of newest child folders)``; it applies only to that prefix.
+    """
+
+    name: str
+    tree_prefixes: tuple[str, ...] | None = None
+    market_prefixes: tuple[str, ...] | None = None
+    max_bytes: int = 2_000_000_000
+    recent_tree_families: tuple[tuple[str, int], ...] = ()
+
+
+FULL_RESTORE = RestoreProfile("full")
+BOUNDED_RESTORE = RestoreProfile(
+    "bounded",
+    # `raw/`, `archives/` and `staging/` are deliberately absent. They remain complete in the private bucket; they
+    # are not inputs to the next collection or to the market build. Captures are inputs, so a recent window is kept.
+    tree_prefixes=("manifest.json", "mapping/", "captures/", "documents/", "runs/"),
+    market_prefixes=("index.json",),
+    max_bytes=256 * 1024 * 1024,           # the job has 2 GiB; leave room for Python, SQLite and the build
+    recent_tree_families=(("captures/", 60),),
+)
+
+
+def restore_profile_from_env(env: dict | None = None) -> RestoreProfile:
+    """`AQR_RESTORE_PROFILE=bounded` is what the scheduled job sets; local recovery keeps the full default."""
+    value = (env or os.environ).get("AQR_RESTORE_PROFILE", "").strip().lower()
+    return BOUNDED_RESTORE if value == "bounded" else FULL_RESTORE
+
+
+def _profile_allows(relative: str, prefixes: tuple[str, ...] | None) -> bool:
+    if prefixes is None:
+        return True
+    return any(relative == p.rstrip("/") or relative.startswith(p.rstrip("/") + "/") for p in prefixes)
+
+
+def _window_for(relative: str, families: tuple[tuple[str, int], ...]) -> str | None:
+    """The child folder a relative name belongs to, or ``None`` when it is not under a windowed prefix."""
+    for prefix, _ in families:
+        if relative.startswith(prefix):
+            return relative[len(prefix):].split("/", 1)[0]
+    return None
+
+
 @dataclass
 class RestoreReport:
     db_object: str | None = None
     db_sha256: str | None = None
+    db_generation: int | None = None
     db_bytes: int = 0
     db_counts: dict = field(default_factory=dict)
     tree_objects: int = 0
     tree_bytes: int = 0
     market_objects: int = 0
     market_bytes: int = 0
+    skipped_objects: int = 0
+    skipped_bytes: int = 0
+    profile: str = "full"
+    limit_bytes: int = 0
+    downloaded_bytes: int = 0
+    capture_window: int | None = None
     seconds: float = 0.0
     empty_state: bool = False
 
     def as_dict(self) -> dict:
-        return {"db_object": self.db_object, "db_sha256": self.db_sha256, "db_bytes": self.db_bytes,
+        return {"db_object": self.db_object, "db_sha256": self.db_sha256,
+                "db_generation": self.db_generation, "db_bytes": self.db_bytes,
                 "db_counts": self.db_counts, "tree_objects": self.tree_objects, "tree_bytes": self.tree_bytes,
                 "market_objects": self.market_objects, "market_bytes": self.market_bytes,
+                "skipped_objects": self.skipped_objects, "skipped_bytes": self.skipped_bytes,
+                "profile": self.profile, "limit_bytes": self.limit_bytes,
+                "downloaded_bytes": self.downloaded_bytes, "capture_window": self.capture_window,
                 "seconds": round(self.seconds, 2), "empty_state": self.empty_state}
 
 
 def restore(store: RemoteStore, *, collector_root: Path, market_home: Path,
-            max_download_bytes: int = 2_000_000_000) -> RestoreReport:
-    """Bring the durable state down to local disk. Missing state is not an error: it is a first run."""
+            max_download_bytes: int = 2_000_000_000, profile: RestoreProfile | None = None) -> RestoreReport:
+    """Bring the durable state down to local disk. Missing state is not an error: it is a first run.
+
+    A bounded profile skips objects it does not need instead of failing on them: the raw archive stays in the bucket,
+    untouched and complete. The byte bound still applies to everything actually downloaded, including the database.
+    """
     began = time.monotonic()
+    profile = profile or FULL_RESTORE
+    bound = min(max_download_bytes, profile.max_bytes)
     collector_root = Path(collector_root)
     market_home = Path(market_home)
     collector_root.mkdir(parents=True, exist_ok=True)
     market_home.mkdir(parents=True, exist_ok=True)
-    report = RestoreReport()
+    report = RestoreReport(profile=profile.name, limit_bytes=bound)
 
     database = latest_db_object(store)
     if database is not None:
@@ -237,29 +303,62 @@ def restore(store: RemoteStore, *, collector_root: Path, market_home: Path,
         verified = verify_sqlite(target)
         report.db_object = database.name
         report.db_sha256 = verified["sha256"]
+        report.db_generation = database.generation
         report.db_bytes = verified["bytes"]
         report.db_counts = verified["counts"]
     else:
         report.empty_state = True
+    if report.db_bytes > bound:
+        raise ValueError(f"the published database is {report.db_bytes} bytes, above the {bound} byte download bound")
 
-    for prefix, destination in ((f"{TREE_PREFIX}/", collector_root), (f"{MARKET_PREFIX}/", market_home)):
-        for info in store.list(prefix):
-            relative = info.name[len(prefix):]
+    # A window is chosen from object *names* before any of them is downloaded, so a large raw archive cannot crowd out
+    # the recent captures the next build actually reads. Older captures stay in the bucket, not on the job's disk.
+    windows: dict[str, set[str]] = {}
+    for prefix, limit in profile.recent_tree_families:
+        children = set()
+        full = f"{TREE_PREFIX}/{prefix}"
+        for info in store.list(full):
+            relative = info.name[len(full):]
+            child = _window_for(f"{prefix}{relative}", ((prefix, limit),))
+            if child and "/" in relative[len(child):]:
+                children.add(child)
+        windows[prefix] = set(sorted(children, reverse=True)[:limit])
+        if prefix == "captures/":
+            report.capture_window = limit
+
+    families = ((TREE_PREFIX, collector_root, profile.tree_prefixes),
+                (MARKET_PREFIX, market_home, profile.market_prefixes))
+    for prefix, destination, allowed in families:
+        full = f"{prefix}/"
+        for info in store.list(full):
+            relative = info.name[len(full):]
             if not relative or relative == "objects.json":
                 continue
+            if not _profile_allows(relative, allowed):
+                report.skipped_objects += 1
+                report.skipped_bytes += info.size
+                continue
+            child = _window_for(relative, profile.recent_tree_families)
+            if child is not None:
+                owners = next((p for p in windows if relative.startswith(p)), None)
+                if owners is not None and child not in windows[owners]:
+                    report.skipped_objects += 1
+                    report.skipped_bytes += info.size
+                    continue
             path = destination / relative
             if path.is_file() and path.stat().st_size == info.size:
                 continue
-            if report.tree_bytes + report.market_bytes + info.size > max_download_bytes:
-                raise ValueError(f"durable state exceeds the {max_download_bytes} byte download bound; refusing to "
+            if report.db_bytes + report.tree_bytes + report.market_bytes + info.size > bound:
+                raise ValueError(f"durable state exceeds the {bound} byte download bound; refusing to "
                                  "start a run that would read an unbounded amount of state")
             store.get(info.name, path)
-            if prefix.startswith(TREE_PREFIX):
+            if prefix == TREE_PREFIX:
                 report.tree_objects += 1
                 report.tree_bytes += info.size
             else:
                 report.market_objects += 1
                 report.market_bytes += info.size
+    report.downloaded_bytes = report.db_bytes + report.tree_bytes + report.market_bytes
     report.seconds = time.monotonic() - began
     return report
 
@@ -268,6 +367,7 @@ def restore(store: RemoteStore, *, collector_root: Path, market_home: Path,
 class BackupReport:
     db_object: str | None = None
     db_sha256: str | None = None
+    db_generation: int | None = None
     db_bytes: int = 0
     db_counts: dict = field(default_factory=dict)
     tree_uploaded: int = 0
@@ -280,7 +380,8 @@ class BackupReport:
     seconds: float = 0.0
 
     def as_dict(self) -> dict:
-        return {"db_object": self.db_object, "db_sha256": self.db_sha256, "db_bytes": self.db_bytes,
+        return {"db_object": self.db_object, "db_sha256": self.db_sha256,
+                "db_generation": self.db_generation, "db_bytes": self.db_bytes,
                 "db_counts": self.db_counts, "tree_uploaded": self.tree_uploaded, "tree_bytes": self.tree_bytes,
                 "market_uploaded": self.market_uploaded, "market_bytes": self.market_bytes,
                 "pruned": self.pruned, "last_good_updated": self.last_good_updated,
@@ -326,6 +427,7 @@ def backup(store: RemoteStore, *, collector_root: Path, market_home: Path, run_i
             info = store.put(copy, name, if_generation_match=0)
             report.db_object = name
             report.db_sha256 = verified["sha256"]
+            report.db_generation = info.generation
             report.db_bytes = verified["bytes"]
             report.db_counts = verified["counts"]
         pointer = {"run_id": run_id, "outcome_state": outcome_state, "object": report.db_object,

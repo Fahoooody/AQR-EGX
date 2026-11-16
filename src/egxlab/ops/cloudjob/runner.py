@@ -15,7 +15,7 @@ import json
 import re
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -29,6 +29,9 @@ TIMEOUT_EXIT = 124
 SNAPSHOT_LINE = re.compile(r"(?m)^Market snapshot .* -> (.+?)\s*$")
 OUTCOME_LINE = re.compile(r"(?m)^\s+outcome: (\w+) \(exit (\d+)\); (published|NOT published)")
 OUTCOME_OBJECT = re.compile(r'"outcome"\s*:\s*\{[^{}]*\}')
+#: One compact machine-readable line printed by `market build` beside its human summary. It carries the component
+#: states the pilot gate needs; reading them from prose labels would be a guess that could pass for the wrong reason.
+OUTCOME_JSON_LINE = re.compile(r"(?m)^\s*outcome-json:\s*(\{.*\})\s*$")
 
 
 def _stamp() -> str:
@@ -61,10 +64,21 @@ class PipelineVerdict:
     published: bool
     snapshot_file: str | None
     source: str
+    publishable: bool | None = None
+    component_states: dict = field(default_factory=dict)
+    required_components: list = field(default_factory=list)
+    failed_components: list = field(default_factory=list)
+    unavailable_components: list = field(default_factory=list)
+    degraded_components: list = field(default_factory=list)
+    reasons: list = field(default_factory=list)
 
     def as_dict(self) -> dict:
         return {"state": self.state, "exit_code": self.exit_code, "published": self.published,
-                "snapshot_file": self.snapshot_file, "source": self.source}
+                "snapshot_file": self.snapshot_file, "source": self.source,
+                "publishable": self.publishable, "component_states": self.component_states,
+                "required_components": self.required_components, "failed_components": self.failed_components,
+                "unavailable_components": self.unavailable_components,
+                "degraded_components": self.degraded_components, "reasons": self.reasons}
 
 
 def _tail(text: str, limit: int = 2000) -> str:
@@ -113,17 +127,45 @@ def run_step(step: Step, config: RunConfig, run_dir: Path) -> StepResult:
                       duration_seconds=(datetime.now(timezone.utc) - began).total_seconds())
 
 
+def _verdict_from_outcome(outcome: dict, text: str, source: str) -> PipelineVerdict:
+    """Build one verdict from the build's own outcome object, keeping its component-level facts."""
+    snapshot = SNAPSHOT_LINE.search(text)
+    published = outcome.get("published")
+    if published is None:
+        published = outcome.get("publishable")
+    return PipelineVerdict(
+        state=str(outcome.get("state") or "UNKNOWN"), exit_code=int(outcome.get("exit_code") or 0),
+        published=bool(published), snapshot_file=snapshot.group(1) if snapshot else None, source=source,
+        publishable=(None if outcome.get("publishable") is None else bool(outcome["publishable"])),
+        component_states=dict(outcome.get("component_states") or {}),
+        required_components=list(outcome.get("required") or []),
+        failed_components=list(outcome.get("failed_components") or []),
+        unavailable_components=list(outcome.get("unavailable_components") or []),
+        degraded_components=list(outcome.get("degraded_components") or []),
+        reasons=list(outcome.get("reasons") or []),
+    )
+
+
 def read_pipeline_verdict(result: StepResult) -> tuple[PipelineVerdict | None, bool]:
     """The market build's verdict, and whether a zero exit left no readable verdict at all.
 
-    Three readings are tried, in this order: the whole file, the tail that starts at the last line opening an object,
-    and the outcome object on its own. A stray line must not turn "no verdict" into "healthy"; when none parses the
-    verdict is unknown, which is a degraded market half.
+    The compact ``outcome-json:`` line is preferred because it carries component states. The older readings — a whole
+    printed document, a tail beginning at ``{`` and an isolated outcome object — remain as fallbacks. A stray line must
+    not turn "no verdict" into "healthy"; when none parses the verdict is unknown, which is a degraded market half.
     """
     text = ""
     path = Path(result.stdout)
     if path.is_file():
         text = path.read_text(encoding="utf-8", errors="replace")
+    machine = OUTCOME_JSON_LINE.search(text)
+    if machine:
+        try:
+            outcome = json.loads(machine.group(1))
+        except ValueError:
+            outcome = None
+        if isinstance(outcome, dict) and outcome.get("state"):
+            return _verdict_from_outcome(outcome, text, "outcome-json line"), False
+
     sources = [text]
     opens = [m.start() for m in re.finditer(r"(?m)^\{", text)]
     if opens:
@@ -145,12 +187,8 @@ def read_pipeline_verdict(result: StepResult) -> tuple[PipelineVerdict | None, b
             continue
         outcome = record.get("outcome") if isinstance(record, dict) else None
         if isinstance(outcome, dict) and outcome.get("state"):
-            snapshot = SNAPSHOT_LINE.search(text)
-            return (PipelineVerdict(state=str(outcome["state"]), exit_code=int(outcome.get("exit_code") or 0),
-                                    published=bool(outcome.get("published")),
-                                    snapshot_file=snapshot.group(1) if snapshot else None,
-                                    source="printed run record"), False)
-    # The summary lines are the normal path: the build prints them, not a JSON record.
+            return _verdict_from_outcome(outcome, text, "printed run record"), False
+    # The summary lines are the normal fallback: the build prints them, not a JSON record.
     line = OUTCOME_LINE.search(text)
     if line:
         snapshot = SNAPSHOT_LINE.search(text)

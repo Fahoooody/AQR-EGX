@@ -120,6 +120,7 @@ def test_a_partial_build_publishes_and_exits_2(tmp_path, capsys):
     assert e.value.code == 2
     out = capsys.readouterr().out
     assert "outcome: PARTIAL (exit 2); published" in out
+    assert "outcome-json:" in out                                 # the cloud pilot reads component states from this line
     assert (tmp_path / "home" / "index.json").is_file()          # the usable snapshot IS published
 
 

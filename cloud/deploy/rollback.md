@@ -54,6 +54,20 @@ gcloud scheduler jobs delete aqr-daily-collection --project="$AQR_PROJECT" --loc
 
 Then the resources, as in the pilot section above.
 
+## If the bounded restore is the reason
+
+Cutover is refused unless the pilot used `AQR_RESTORE_PROFILE=bounded`, stayed inside its byte bound and left the raw
+archive unchanged. If a scheduled run later exceeds that bound, pause the scheduler first as above, then reduce the
+restore profile in a rebuilt image (the 60-capture window and 256 MiB limit are in `state.py`) and repeat the **offline**
+execution before enabling the schedule again. Do not "fix" it by deleting raw objects from the bucket: the archive is
+the point of preserving them, and a full local recovery needs them.
+
+A full recovery, run from the operator's machine rather than the memory-limited job, can still read everything:
+
+```bash
+AQR_STATE_BUCKET="$AQR_BUCKET" python -m egxlab.ops.cloudjob verify-state --restore --profile full
+```
+
 ## What rollback never has to do
 
 * **No data has to be moved back.** The job only ever *read* the PC's collector state, and only if the owner approved a

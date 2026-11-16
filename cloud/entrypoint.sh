@@ -10,6 +10,9 @@
 #   python -m egxlab.ops.cloudjob plan
 #   python -m egxlab.ops.cloudjob status
 #   python -m egxlab.ops.cloudjob verify-state --restore
+#   python -m egxlab.ops.cloudjob offline-restore --expected-run-id=<the first execution's run id>
+# The offline restore is the pilot's second execution. It makes no source request, exits 0 only when it restored the
+# exact database published by the first execution, and leaves that first execution's exit code untouched.
 set -eu
 
 if [ -z "${AQR_STATE_BUCKET:-}" ] && [ -z "${AQR_STATE_DIR:-}" ]; then

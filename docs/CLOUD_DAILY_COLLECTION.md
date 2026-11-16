@@ -64,6 +64,10 @@ Three rules make this safe:
    three-hour TTL. A second execution is refused with exit 4 and a record saying so.
 3. **A failed run cannot destroy the last good state.** Every backup is a new object, pointers are written only after
    verification, and pruning never removes an object a pointer names.
+4. **The scheduled restore is bounded.** The job sets `AQR_RESTORE_PROFILE=bounded`: the database, manifest, mapping,
+   document state, run records, the 60 newest capture folders and the market index are restored within 256 MiB. The
+   `raw/`, `archives/` and older capture objects stay untouched in the private bucket, so the job's memory and disk do
+   not grow with the archive. A full local recovery still reads everything with `--profile full`.
 
 ## The pilot (owner approval required)
 
@@ -72,8 +76,8 @@ cutover procedure runs, which is why a failed pilot costs one execution rather t
 
 1. **Decide**: project, billing account, region. `europe-west1` is the prepared default (Tier 1, same region as the
    bucket, so state transfer is not billed as egress). `cloud/deploy/cost.md` has the itemised estimate: **about
-   $0.54/month**, of which $0.52 is the compute — the Cloud Run free tier is published for request-based billing and jobs
-   are billed per instance, so the pilot is not free.
+   $0.02/month** while the standard Jobs allowance remains (Google's Belgium example prices a comparable job at $0.00),
+   or **about $0.54/month** if the billing account has already used its allowance, of which $0.52 is compute.
 2. **Read the plan** — no cloud credentials needed, nothing is created:
    ```bash
    AQR_PROJECT=<project> AQR_BUCKET=<bucket> bash cloud/deploy/deploy.sh --plan --verbose
@@ -89,24 +93,32 @@ cutover procedure runs, which is why a failed pilot costs one execution rather t
    The image is built with `gcloud builds submit --tag` (Dockerfile mode) from the staged tree. The build account is
    granted `roles/artifactregistry.writer` and the Cloud Run service agent `roles/artifactregistry.reader` first, because
    without them the build fails at the push with an error that reads like a network problem.
-5. **One manual execution**:
+5. **One permitted live collection**:
    ```bash
    gcloud run jobs execute aqr-daily-collector --project=<project> --region=europe-west1 --wait
    ```
-   Then verify, in this order:
-   * **source access** — step 1 exited 0, and the capture exists (`state/tree/captures/...`);
-   * **end-to-end snapshot** — step 8 printed `Market snapshot … -> …` and the document is in `state/market/`;
-   * **persistent state across two executions** — run it a second time and confirm `restore.db_object` names the first
-     run's backup and `db_counts.securities` is unchanged;
-   * **visible failure reporting** — the run record in `state/runs/<run>/run.json` names every failing step with its
-     exit code, and Cloud Logging shows the same exit code as the execution status.
+   This is the only execution allowed to make a source request. A fresh cloud state is expected to publish `PARTIAL`
+   because Mubasher is deliberately not packaged, so the honest process exit is **3 (`DEGRADED_MARKET_OUTPUT`)** and
+   Cloud Run reports the execution as failed. Do not rerun it to make that number zero.
 
-   If a source rejects the cloud connection, that is a result to record, not to work around: the run record keeps the
-   HTTP status and the cooldown, and the source's access limits are preserved unchanged.
-6. **Record the result** — this writes the evidence the cutover gate reads:
+   An expected `PARTIAL` is accepted **only** when all of these hold: `egx-market-observation` exited 0 without a
+   401/403/429 refusal; the build said `PARTIAL` and published a snapshot; `egx_whole_market` and `egx_price_history`
+   are `OK`; the only unhealthy component is `mubasher`; the database was published for the next execution; and the
+   record still reports `exit_code=3`. The `pilot_acceptance` block in `state/runs/<run>/run.json` says which checks
+   passed. If a source refuses the cloud connection, record it; do not work around its access limits.
+6. **One offline restore execution** of the same digest:
+   ```bash
+   gcloud run jobs execute aqr-daily-collector --project=<project> --region=europe-west1 --wait \
+     --args="offline-restore,--expected-run-id=<the live run id>"
+   ```
+   It makes **no source request**. It restores the first run's published database and compares the object's generation
+   and SHA-256, checks the exact image digest, uses the bounded profile within its byte limit, and confirms that the raw
+   archive remains in the bucket. A pass exits 0; a mismatch exits 4. The collector's exit code from step 5 is untouched.
+7. **Record the result** — this writes the evidence the cutover gate reads:
    ```bash
    AQR_PROJECT=<project> AQR_BUCKET=<bucket> bash cloud/deploy/record-pilot.sh
    ```
+   Both records must name the same `image_digest` pinned by the job; cutover refuses a mutable tag or a changed image.
 
 ## Cutover (owner approval required)
 
@@ -143,7 +155,10 @@ whether the *plan* is well formed. `cloud/deploy/verify-plan.py` does that offli
 * the manifest is recomputed from the commit: same paths, same sizes, same SHA-256, nothing outside the allowlist;
 * each container path in the code is resolved back through the Dockerfile's `COPY` instructions, so a wrong
   `AQR_COLLECTOR_DIR` fails here instead of at 19:30;
-* the cutover refuses a missing, failed or enabled-Windows evidence file.
+* the pilot is one live collection plus one offline restore, both bound to the job's exact image digest, and the offline
+  record proves the first run's database generation and hash were restored;
+* the cutover refuses a missing, failed or enabled-Windows evidence file, any unscoped `PARTIAL`, a digest mismatch, or
+  a restore that was not bounded within its byte limit.
 
 The image itself was built and exercised locally with Docker, which proves the Dockerfile, the entry point's exit code 4
 when no state is configured, the non-root user, the Cairo timezone database, and the `plan` command's eight steps.

@@ -24,7 +24,8 @@ Modules
 ``runner``  executes the plan, captures evidence per step, and computes the outcome
 ``store``   a small object-store interface (GCS in the cloud, a directory in tests)
 ``state``   the lease, the SQLite restore/backup, and the pointers that make the last good state recoverable
-``cli``     ``run``, ``plan``, ``pull`` and ``verify-state``
+``pilot``   the separate acceptance rules for the one-live/one-offline pilot; it never rewrites an exit code
+``cli``     ``run``, ``offline-restore``, ``plan``, ``pull`` and ``verify-state``
 """
 from __future__ import annotations
 

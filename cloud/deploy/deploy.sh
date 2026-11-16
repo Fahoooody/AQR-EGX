@@ -93,6 +93,9 @@ $DIRTY
 Commit them first, so the manifest describes bytes that exist in history."
 
 [ -n "$TAG" ] || TAG="$SHORT"
+# The job is deployed by digest, never by a mutable tag. In --apply this is replaced by the digest Cloud Build reports;
+# in a plan it is an explicit placeholder so the printed command is still the shape of what will run.
+IMAGE_DIGEST="sha256:<resolved-at-apply>"
 
 PLACEHOLDER=0
 if [ -z "$PROJECT" ]; then PROJECT="<project-id>"; PLACEHOLDER=1; fi
@@ -146,7 +149,7 @@ say "  project      ${PROJECT}"
 say "  region       ${REGION}  (job, bucket and image repository all here, so nothing crosses a region)"
 say "  bucket       gs://${BUCKET}"
 say "  job          ${JOB}"
-say "  image        ${IMAGE}"
+say "  image        ${IMAGE} (the job is deployed as ${IMAGE}@${IMAGE_DIGEST})"
 say "  scheduler    none — the pilot is manual; see cloud/deploy/cutover.sh"
 say
 say "  upload       ${FILE_COUNT} files, ${TOTAL_BYTES} bytes"
@@ -294,13 +297,25 @@ say "5. build (Dockerfile mode: --tag only, never combined with --config)"
 run gcloud builds submit --project="$PROJECT" --tag="$IMAGE" --machine-type=e2-standard-2 --timeout=1200 "$STAGE"
 say
 
+# The digest is read from the image that was just built, not guessed from the source commit. Both pilot records carry
+# it in AQR_IMAGE_DIGEST, and cutover.sh refuses a job whose current digest differs from the one the pilot recorded.
+if [ "$MODE" = apply ]; then
+  IMAGE_DIGEST=$(gcloud artifacts docker images describe "$IMAGE" --project="$PROJECT" \
+                   --format='value(image_summary.digest)')
+  [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] \
+    || die "Cloud Build did not report a valid sha256 digest for ${IMAGE}: ${IMAGE_DIGEST}"
+  say "  resolved image digest ${IMAGE_DIGEST}"
+  say
+fi
+DEPLOY_IMAGE="${IMAGE}@${IMAGE_DIGEST}"
+
 # 6. The job. `deploy` is create-or-update, so a second run repairs the job instead of failing on an existing name.
 say "6. cloud run job (manual; no trigger attached)"
 run gcloud run jobs deploy "$JOB" --project="$PROJECT" --region="$REGION" \
-    --image="$IMAGE" --tasks=1 --parallelism=1 --max-retries=0 \
+    --image="$DEPLOY_IMAGE" --tasks=1 --parallelism=1 --max-retries=0 \
     --cpu=1 --memory=2Gi --task-timeout=3600 \
     --service-account="$SA_EMAIL" \
-    --set-env-vars="AQR_STATE_BUCKET=${BUCKET},AQR_WORK_DIR=/state,AQR_COLLECTOR_DIR=/app/cloud/collector,AQR_APP_ROOT=/app,AQR_MAPPING=/app/cloud/mapping/egx_current_mapping.csv,AQR_SNAPSHOT_PHASE=evening,AQR_BATCH_SIZE=10,AQR_INTERVAL=2,AQR_DAILY_CALL_CAP=25,AQR_REFRESH_SYMBOLS=COMI.CA\,INFI.CA\,ARAB.CA"
+    --set-env-vars="AQR_STATE_BUCKET=${BUCKET},AQR_WORK_DIR=/state,AQR_COLLECTOR_DIR=/app/cloud/collector,AQR_APP_ROOT=/app,AQR_MAPPING=/app/cloud/mapping/egx_current_mapping.csv,AQR_SNAPSHOT_PHASE=evening,AQR_BATCH_SIZE=10,AQR_INTERVAL=2,AQR_DAILY_CALL_CAP=25,AQR_REFRESH_SYMBOLS=COMI.CA\,INFI.CA\,ARAB.CA,AQR_RESTORE_PROFILE=bounded,AQR_IMAGE_DIGEST=${IMAGE_DIGEST}"
 say
 
 if [ "$MODE" = apply ]; then
@@ -319,19 +334,29 @@ if [ "$MODE" = apply ]; then
 fi
 
 cat <<EOF
-Pilot, in this order — each step is a decision, and the first one is a live request to the sources:
+Pilot, in this order. Only the first execution is allowed to make a source request:
 
-  1. one manual execution:
+  1. one manual live collection (expected exit 3, DEGRADED_MARKET_OUTPUT — do not rerun it to make the number zero):
        gcloud run jobs execute ${JOB} --project=${PROJECT} --region=${REGION} --wait
-  2. read what it did (the run record is also uploaded to the bucket under state/runs/):
-       gcloud logging read 'resource.labels.job_name="${JOB}"' --project=${PROJECT} --limit=50
-  3. a second execution, to prove state survives between runs:
-       gcloud run jobs execute ${JOB} --project=${PROJECT} --region=${REGION} --wait
-  4. read the published state:
-       gcloud storage ls "gs://${BUCKET}/state/db/"
+  2. read its run_id and its verdict from the record, not only from the console:
+       gcloud storage ls "gs://${BUCKET}/state/runs/"
+       gcloud storage cat "gs://${BUCKET}/state/runs/<live-run-id>/run.json"
+     The accepted PARTIAL requires: the egx-market-observation step exited 0 without a 401/403/429, the build said
+     PARTIAL and published a snapshot, egx_whole_market and egx_price_history were OK, and the only unhealthy component
+     was mubasher. The process still exits 3; the exit code is not relabelled.
+  3. one manual offline restore in the same image. It makes no source request and must restore the database published
+     in step 1, matching both its generation and its SHA-256:
+       gcloud run jobs execute ${JOB} --project=${PROJECT} --region=${REGION} --wait \\
+         --args="offline-restore,--expected-run-id=<live-run-id>"
+  4. record the evidence from both executions and the pinned image digest:
+       bash cloud/deploy/record-pilot.sh
+  5. read the published state:
        gcloud storage cat "gs://${BUCKET}/state/db/last_good.json"
 
-No scheduler exists at this point, so a failed pilot costs one execution and nothing repeats.
+No scheduler exists at this point, so a failed pilot costs one live collection and one read-only execution. Nothing
+repeats. The bounded restore profile is set on the job now: the raw archive stays in the bucket, while the job restores
+only the manifest, mapping, recent capture folders, document state, run records and the market index within its byte
+bound. Cutover refuses a pilot that did not use it.
 
 Cutover is separate and needs two recorded facts first: the pilot passed, and the Windows task is disabled.
   cloud/deploy/cutover.sh --plan     # prints it

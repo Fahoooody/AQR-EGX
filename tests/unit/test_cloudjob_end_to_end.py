@@ -8,6 +8,7 @@ the fact that the second execution starts from the first one's state. The collec
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from pathlib import Path
 
@@ -92,7 +93,8 @@ def job(tmp_path):
 def env_for(job) -> dict:
     return {"AQR_STATE_DIR": str(job["bucket"]), "AQR_WORK_DIR": str(job["work"]),
             "AQR_COLLECTOR_DIR": str(job["collector_dir"]), "AQR_APP_ROOT": str(job["app"]),
-            "AQR_MAPPING": str(job["mapping"]), "AQR_PYTHON": "python3", "AQR_SKIP_DOCUMENTS": ""}
+            "AQR_MAPPING": str(job["mapping"]), "AQR_PYTHON": "python3", "AQR_SKIP_DOCUMENTS": "",
+            "AQR_RESTORE_PROFILE": "bounded", "AQR_IMAGE_DIGEST": "sha256:" + "a" * 64}
 
 
 def test_two_executions_keep_state_and_the_second_restores_the_first(monkeypatch, job):
@@ -167,3 +169,25 @@ def test_a_failed_step_is_visible_in_the_record_and_the_state_is_still_published
     # And the failure is readable from the durable state, not only from this machine's disk.
     published = store.read_json(f"{S.RUNS_PREFIX}/run-3/run.json")
     assert published["outcome"]["state"] == "CRITICAL"
+
+
+def test_the_offline_execution_restores_the_database_published_by_the_first(monkeypatch, job):
+    for key, value in env_for(job).items():
+        monkeypatch.setenv(key, value)
+    assert cli.main(["run", "--run-id", "run-live"]) == 0
+    store = cli.store_from_env({"AQR_STATE_DIR": str(job["bucket"])})
+    first = store.read_json(f"{S.RUNS_PREFIX}/run-live/run.json")
+    assert first["kind"] == "live-collection"
+    assert first["image_digest"] == os.environ["AQR_IMAGE_DIGEST"]
+
+    code = cli.main(["offline-restore", "--expected-run-id", "run-live", "--run-id", "offline-1"])
+    assert code == 0
+    record = json.loads((job["work"] / "runs" / "offline-1" / "offline-restore.json").read_text(encoding="utf-8"))
+    assert record["kind"] == "offline-restore"
+    assert record["source_requests"] == []
+    assert record["expected"]["db_object"] == first["backup"]["db_object"]
+    assert record["expected"]["db_generation"] == first["backup"]["db_generation"]
+    assert record["expected"]["db_sha256"] == first["backup"]["db_sha256"]
+    assert record["restore"]["profile"] == "bounded"
+    assert record["pilot_acceptance"]["accepted"] is True
+    assert store.stat(f"{S.RUNS_PREFIX}/offline-1/offline-restore.json") is not None

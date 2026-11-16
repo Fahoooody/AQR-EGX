@@ -43,9 +43,11 @@ ALLOWED = {
     ("artifacts", "repositories", "create"): {"--project", "--location", "--repository-format", "--description"},
     ("artifacts", "repositories", "describe"): {"--project", "--location"},
     ("artifacts", "repositories", "add-iam-policy-binding"): {"--project", "--location", "--member", "--role"},
+    ("artifacts", "docker", "images", "describe"): {"--project", "--format"},
     ("builds", "submit"): {"--project", "--tag", "--config", "--machine-type", "--timeout"},
     ("run", "jobs", "deploy"): {"--project", "--region", "--image", "--tasks", "--parallelism", "--max-retries",
                                 "--cpu", "--memory", "--task-timeout", "--service-account", "--set-env-vars"},
+    ("run", "jobs", "describe"): {"--project", "--region", "--format"},
     ("run", "jobs", "add-iam-policy-binding"): {"--project", "--region", "--member", "--role"},
     ("scheduler", "jobs", "create"): {"--project", "--location", "--schedule", "--time-zone", "--uri",
                                       "--http-method", "--oauth-service-account-email", "--attempt-deadline",
@@ -183,8 +185,13 @@ def check_commands(output: str) -> list[str]:
             for flag, value in (("--tasks", "1"), ("--parallelism", "1"), ("--max-retries", "0"),
                                 ("--cpu", "1"), ("--memory", "2Gi"), ("--task-timeout", "3600")):
                 check(flags.get(flag) == value, f"run jobs deploy: {flag} should be {value}, found {flags.get(flag)}")
+            image = flags.get("--image", "")
+            check("@sha256:" in image, "run jobs deploy must pin the image by digest, not by a mutable tag")
+            check("sha256:<resolved-at-apply>" in image,
+                  "run jobs deploy should show the apply-time digest placeholder in a plan")
             env_vars = flags.get("--set-env-vars", "")
-            for required in ("AQR_STATE_BUCKET=", "AQR_WORK_DIR=/state", "AQR_COLLECTOR_DIR=/app/cloud/collector"):
+            for required in ("AQR_STATE_BUCKET=", "AQR_WORK_DIR=/state", "AQR_COLLECTOR_DIR=/app/cloud/collector",
+                             "AQR_RESTORE_PROFILE=bounded", "AQR_IMAGE_DIGEST=sha256:"):
                 check(required in env_vars, f"run jobs deploy: environment is missing {required}")
 
         if verb == ("scheduler", "jobs", "create") or verb == ("scheduler", "jobs", "update"):
@@ -198,6 +205,12 @@ def check_pilot_creates_no_scheduler(output: str) -> None:
     check("scheduler jobs create" not in source,
           "deploy.sh mentions creating a scheduler; the pilot must be manual and the schedule belongs to cutover.sh")
     check("scheduler jobs update" not in source, "deploy.sh must not update a scheduler either")
+    check("one manual live collection" in source and "offline-restore" in source,
+          "the pilot must be one permitted live collection plus one offline restore")
+    recorder = (DEPLOY / "record-pilot.sh").read_text(encoding="utf-8")
+    check("executions_succeeded=2" not in recorder,
+          "the pilot can no longer require two successful executions: the live PARTIAL exits 3")
+    check("image_digest" in recorder, "the pilot evidence must be bound to the exact image digest")
     # The check has to look at what a scheduler points at. The schedule is `aqr-daily-collection` and the job is
     # `aqr-daily-collector`, so matching the scheduler's own name can never find it.
     check("httpTarget.uri" in source, "deploy.sh should identify schedulers by their target, not by their name")
@@ -230,20 +243,29 @@ def git_bytes(path: str) -> bytes:
 
 def check_manifest(evidence_dir: Path, head: str) -> dict:
     manifests = sorted(evidence_dir.glob("upload-manifest-*.tsv"))
-    check(len(manifests) == 1, f"expected one manifest, found {len(manifests)}")
-    path = manifests[0]
+    check(bool(manifests), "no upload manifest was written")
+
+    def header_commit(path: Path) -> str | None:
+        for line in path.read_text(encoding="utf-8").splitlines()[:6]:
+            if line.startswith("# commit\t"):
+                return line.split("\t", 1)[1]
+        return None
+
+    # Older reviewed commits keep their manifests as history. The currently staged tree must have exactly one manifest
+    # for the commit the plan actually used; picking the newest filename silently allowed a stale manifest to pass.
+    matching = [path for path in manifests if header_commit(path) == head]
+    check(len(matching) == 1, f"expected one manifest for {head[:12]}, found {len(matching)} "
+                              f"among {len(manifests)} recorded manifests")
+    path = matching[0]
     rows: dict[str, tuple[int, str]] = {}
-    commit = None
+    commit = head
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.startswith("# commit\t"):
-            commit = line.split("\t", 1)[1]
             continue
         if line.startswith("#") or not line.strip():
             continue
         name, size, digest = line.split("\t")
         rows[name] = (int(size), digest)
-
-    check(commit == head, f"manifest is for {commit}, but the plan was staged from {head}")
 
     expected = expected_paths() | {"Dockerfile"}
     check(set(rows) == expected,
@@ -309,14 +331,22 @@ def check_image_inputs(manifest_rows: set[str]) -> None:
 # 5. The cutover gates
 # ---------------------------------------------------------------------------------------------------------------------
 def write_evidence(directory: Path, *, job: str, region: str, state: str, next_run: str, verdict: str,
-                   persisted: str, project: str = "aqr-pilot-project") -> tuple[Path, Path]:
+                   persisted: str, project: str = "aqr-pilot-project", **overrides: str) -> tuple[Path, Path]:
+    digest = "a" * 64
+    values = {
+        "pilot_mode": "one-live-one-offline", "job": job, "region": region,
+        "image": f"{region}-docker.pkg.dev/{project}/aqr/{job}:1e5992cfa640",
+        "image_digest": f"sha256:{digest}", "executions_found": "2", "live_collections": "1",
+        "offline_restores": "1", "live_execution_counts_expected": "yes",
+        "offline_execution_counts_expected": "yes", "live_pilot_accepted": "yes",
+        "offline_pilot_accepted": "yes", "restored_db_generation_match": "yes",
+        "restored_db_sha256_match": "yes", "restore_profile": "bounded", "restore_within_limit": "yes",
+        "raw_archive_preserved": "yes", "state_persisted": persisted, "verdict": verdict,
+        "recorded_at_utc": "2026-11-16T00:00:00Z",
+    }
+    values.update(overrides)
     pilot = directory / "pilot.txt"
-    pilot.write_text("\n".join([
-        "job=" + job, "region=" + region,
-        f"image={region}-docker.pkg.dev/{project}/aqr/{job}:1e5992cfa640",
-        "executions_succeeded=2", f"state_persisted={persisted}", f"verdict={verdict}",
-        "recorded_at_utc=2026-11-16T00:00:00Z",
-    ]) + "\n", encoding="utf-8")
+    pilot.write_text("".join(f"{key}={value}\n" for key, value in values.items()), encoding="utf-8")
     windows = directory / "windows.txt"
     windows.write_text("\n".join([
         "task=EGX-Research-Collector-v1", f"state={state}", f"next_run={next_run}",
@@ -337,6 +367,11 @@ def check_cutover(tmp: Path) -> None:
     check("scheduler jobs create" in source, "cutover.sh must be the script that creates the schedule")
     check("expected exactly one scheduler" in source, "cutover.sh must verify that exactly one scheduler exists")
     check("httpTarget.uri" in source, "cutover.sh must count schedulers by target URI, not by name")
+    for required in ("image_digest", "live_collections=1", "offline_restores=1", "live_pilot_accepted=yes",
+                     "offline_pilot_accepted=yes", "restored_db_generation_match=yes",
+                     "restored_db_sha256_match=yes", "restore_profile=bounded", "restore_within_limit=yes",
+                     "raw_archive_preserved=yes"):
+        check(required in source, f"cutover.sh does not gate on {required}")
 
     bare = cutover([])
     check(bare.returncode != 0, "cutover.sh ran without any evidence")
@@ -358,12 +393,23 @@ def check_cutover(tmp: Path) -> None:
     check(result.returncode != 0, "cutover.sh accepted a Windows task that is still enabled")
     check("not disabled" in result.stderr, "cutover.sh should name the Windows task as the reason")
 
-    failed_dir = tmp / "failed"
-    failed_dir.mkdir()
-    pilot, windows = write_evidence(failed_dir, job="aqr-daily-collector", region="europe-west1",
-                                    state="Disabled", next_run="none", verdict="FAIL", persisted="no")
-    result = cutover([f"--pilot-evidence={pilot}", f"--windows-evidence={windows}"])
-    check(result.returncode != 0, "cutover.sh accepted a failed pilot")
+    failures = [
+        ("failed", {"verdict": "FAIL", "state_persisted": "no"}),
+        ("digest", {"image_digest": ""}),
+        ("live", {"live_pilot_accepted": "no"}),
+        ("generation", {"restored_db_generation_match": "no"}),
+        ("hash", {"restored_db_sha256_match": "no"}),
+        ("unbounded", {"restore_profile": "full", "restore_within_limit": "no"}),
+        ("archive", {"raw_archive_preserved": "no"}),
+    ]
+    for name, overrides in failures:
+        directory = tmp / name
+        directory.mkdir()
+        pilot, windows = write_evidence(directory, job="aqr-daily-collector", region="europe-west1",
+                                        state="Disabled", next_run="none", verdict="PASS", persisted="yes",
+                                        **overrides)
+        result = cutover([f"--pilot-evidence={pilot}", f"--windows-evidence={windows}"])
+        check(result.returncode != 0, f"cutover.sh accepted {name} evidence")
 
 
 def main() -> int:

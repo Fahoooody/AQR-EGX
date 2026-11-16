@@ -159,6 +159,23 @@ def test_the_record_carries_the_limits_that_were_asked_for(tmp_path):
                                 "refresh_symbols": ["COMI.CA", "INFI.CA", "ARAB.CA"]}
 
 
+def test_the_machine_readable_outcome_carries_component_states(tmp_path):
+    outcome = {"state": "PARTIAL", "exit_code": 2, "publishable": True, "published": True,
+               "component_states": {"egx_whole_market": "OK", "egx_price_history": "OK", "mubasher": "UNAVAILABLE"},
+               "failed_components": [], "unavailable_components": ["mubasher"], "degraded_components": ["mubasher"],
+               "required": ["egx_whole_market", "egx_price_history", "mubasher"], "reasons": ["mubasher is UNAVAILABLE"]}
+    body = ("print('Market snapshot 2026-11-16T17:34:21+00:00 -> /m/s.json')\n"
+            "print('  outcome: PARTIAL (exit 2); published')\n"
+            f"print('  outcome-json: {json.dumps(outcome)}')\n")
+    market = market_step(tmp_path, body)
+    record = runner.run_plan([market], config(tmp_path), tmp_path / "run", run_id="r-json")
+    pipeline = record["outcome"]["market_pipeline"]
+    assert pipeline["source"] == "outcome-json line"
+    assert pipeline["component_states"]["egx_whole_market"] == "OK"
+    assert pipeline["unavailable_components"] == ["mubasher"]
+    assert record["outcome"]["exit_code"] == 3                   # the verdict never rewrites the code
+
+
 def test_an_error_record_says_the_launcher_failed(tmp_path):
     record = runner.error_record("r13", "ValueError: no durable state configured")
     assert record["outcome"]["state"] == "ERROR"

@@ -63,5 +63,10 @@ def test_the_pilot_script_cannot_create_a_schedule() -> None:
     source = (ROOT / "cloud" / "deploy" / "deploy.sh").read_text(encoding="utf-8")
     assert "scheduler jobs create" not in source
     assert "scheduler jobs update" not in source
+    assert "one manual live collection" in source
+    assert "offline-restore" in source
     cutover = (ROOT / "cloud" / "deploy" / "cutover.sh").read_text(encoding="utf-8")
     assert "scheduler jobs create" in cutover
+    for gate in ("live_collections=1", "offline_restores=1", "image_digest", "restored_db_generation_match=yes",
+                 "restored_db_sha256_match=yes", "restore_profile=bounded"):
+        assert gate in cutover, f"the cutover gate does not check {gate}"

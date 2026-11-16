@@ -5,7 +5,7 @@
 # that never fires by itself. This one creates the only thing that makes it fire — and it refuses to run until two facts
 # are recorded on disk:
 #
-#   1. the pilot passed            (cloud/deploy/record-pilot.sh writes this)
+#   1. the pilot passed            (one live collection plus one offline restore, both bound to one image digest)
 #   2. the Windows task is disabled (cloud/deploy/record-windows-task.ps1 writes this)
 #
 # The second gate exists because two active schedulers is the one failure mode that corrupts the record: both would
@@ -57,12 +57,43 @@ require_line() {
 }
 require_line "$PILOT_EVIDENCE" "job=${JOB}" "the pilot evidence is for a different job"
 require_line "$PILOT_EVIDENCE" "region=${REGION}" "the pilot evidence is for a different region"
-require_line "$PILOT_EVIDENCE" "executions_succeeded=2" "the pilot needs two successful executions"
+require_line "$PILOT_EVIDENCE" "pilot_mode=one-live-one-offline" "the pilot must be one live run and one offline restore"
+require_line "$PILOT_EVIDENCE" "executions_found=2" "the pilot must have exactly two executions"
+require_line "$PILOT_EVIDENCE" "live_collections=1" "the pilot needs exactly one live collection"
+require_line "$PILOT_EVIDENCE" "offline_restores=1" "the pilot needs exactly one offline restore"
+require_line "$PILOT_EVIDENCE" "live_execution_counts_expected=yes" \
+  "the live execution must keep its nonzero PARTIAL exit code"
+require_line "$PILOT_EVIDENCE" "offline_execution_counts_expected=yes" \
+  "the offline restore must be the successful execution"
+require_line "$PILOT_EVIDENCE" "live_pilot_accepted=yes" \
+  "the expected PARTIAL was not scoped to the EGX capture and the published snapshot"
+require_line "$PILOT_EVIDENCE" "offline_pilot_accepted=yes" \
+  "the offline execution did not verify the published database"
+require_line "$PILOT_EVIDENCE" "restored_db_generation_match=yes" \
+  "the second execution did not restore the database generation published by the first"
+require_line "$PILOT_EVIDENCE" "restored_db_sha256_match=yes" \
+  "the second execution did not restore the database hash published by the first"
+require_line "$PILOT_EVIDENCE" "restore_profile=bounded" \
+  "the job is not using the bounded restore profile required at cutover"
+require_line "$PILOT_EVIDENCE" "restore_within_limit=yes" \
+  "the restore exceeded the byte limit planned for the job's memory and disk"
+require_line "$PILOT_EVIDENCE" "raw_archive_preserved=yes" \
+  "the bounded restore changed the raw archive in the bucket"
 require_line "$PILOT_EVIDENCE" "state_persisted=yes" "the pilot did not show state surviving between executions"
 require_line "$PILOT_EVIDENCE" "verdict=PASS" "the recorded pilot verdict is not PASS"
 grep -q "^image=${REGION}-docker\.pkg\.dev/${PROJECT}/" "$PILOT_EVIDENCE" \
   || die "$(basename "$PILOT_EVIDENCE"): no image in ${REGION}-docker.pkg.dev/${PROJECT}/ — the evidence does not name
      an image this project could have run"
+EXPECTED_DIGEST=$(sed -n 's/^image_digest=//p' "$PILOT_EVIDENCE" | head -1)
+[[ "$EXPECTED_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] \
+  || die "$(basename "$PILOT_EVIDENCE"): no exact sha256 image digest — a mutable tag cannot bind the pilot"
+if [ "$MODE" = apply ]; then
+  CURRENT_IMAGE=$(gcloud run jobs describe "$JOB" --project="$PROJECT" --region="$REGION" \
+                    --format='value(spec.template.spec.containers[0].image)')
+  CURRENT_DIGEST="${CURRENT_IMAGE#*@}"
+  [ "$CURRENT_DIGEST" = "$EXPECTED_DIGEST" ] \
+    || die "the job now runs ${CURRENT_IMAGE}, not the pilot's ${EXPECTED_DIGEST}; do not cut over"
+fi
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Gate 2: the Windows task. Same caveat: the file records a query of the real task, and this checks its value.
