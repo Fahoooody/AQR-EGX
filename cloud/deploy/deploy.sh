@@ -110,7 +110,8 @@ IMAGE="${REGION}-docker.pkg.dev/${PROJECT}/${REPO}/${JOB}:${TAG}"
 # draft of this script passed both, which gcloud rejects outright.
 # ---------------------------------------------------------------------------------------------------------------------
 STAGE=$(mktemp -d "${TMPDIR:-/tmp}/aqr-build-XXXXXX")
-cleanup() { rm -rf "$STAGE"; }
+# A failed cleanup must not turn a successful plan into a failed one.
+cleanup() { rm -rf "$STAGE" 2>/dev/null || true; }
 trap cleanup EXIT
 
 git archive --format=tar "$COMMIT" -- "${PATHS[@]}" | tar -xf - -C "$STAGE"
@@ -204,13 +205,15 @@ if [ "$MODE" = check ]; then
   exit 0
 fi
 
-# Print a command the way a shell would receive it, so the plan can be read, copied and run unchanged. Without this the
-# quoting is lost on the way to the terminal and the plan is not the command that would execute.
+# Print a command the way a shell would receive it, so the plan can be read, copied and run unchanged. Only tokens with
+# whitespace or quotes need it — without it the display name would print as four separate arguments, and the plan would
+# not be the command that executes. Backslashes are left alone on purpose: `\,` inside --set-env-vars is gcloud's own
+# escaping of a comma, not the shell's, and doubling it would make the line unreadable without making it more correct.
 quote() {
   local out=() token
   for token in "$@"; do
     case "$token" in
-      *[[:space:]]*|*[\"\']*|*\\*) out+=("$(printf '%q' "$token")") ;;
+      *[[:space:]]*|*[\"\']*) out+=("$(printf '%q' "$token")") ;;
       *) out+=("$token") ;;
     esac
   done
