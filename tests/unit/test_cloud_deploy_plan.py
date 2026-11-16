@@ -22,8 +22,9 @@ VERIFIER = ROOT / "cloud" / "deploy" / "verify-plan.py"
 
 def _posix_shell() -> str | None:
     """Git Bash, not the WSL launcher that `bash` often resolves to on Windows."""
-    for candidate in (os.environ.get("AQR_BASH"), shutil.which("bash"),
-                      r"C:\Program Files\Git\bin\bash.exe", r"C:\Program Files (x86)\Git\bin\bash.exe"):
+    for candidate in (os.environ.get("AQR_BASH"),
+                      r"C:\Program Files\Git\bin\bash.exe", r"C:\Program Files (x86)\Git\bin\bash.exe",
+                      r"C:\Program Files\Git\usr\bin\bash.exe", shutil.which("bash")):
         if candidate and "system32" not in candidate.lower() and Path(candidate).is_file():
             return candidate
     return None

@@ -79,9 +79,11 @@ def bash() -> str:
     On Windows, `bash` on PATH is often the WSL launcher in System32, which cannot run these scripts (and may be blocked
     by policy). Git Bash is preferred explicitly; AQR_BASH overrides the search.
     """
-    candidates = [os.environ.get("AQR_BASH"), shutil.which("bash"),
+    # A real Git for Windows install is preferred over whatever `bash` happens to resolve to: on this machine that is a
+    # tool-vendor's portable copy, and on many Windows machines it is the WSL launcher, which cannot run these scripts.
+    candidates = [os.environ.get("AQR_BASH"),
                   r"C:\Program Files\Git\bin\bash.exe", r"C:\Program Files (x86)\Git\bin\bash.exe",
-                  r"C:\Program Files\Git\usr\bin\bash.exe"]
+                  r"C:\Program Files\Git\usr\bin\bash.exe", shutil.which("bash")]
     for candidate in candidates:
         if not candidate:
             continue
@@ -108,12 +110,16 @@ def check_syntax() -> None:
 # ---------------------------------------------------------------------------------------------------------------------
 # 2. The plan, and the grammar of every command in it
 # ---------------------------------------------------------------------------------------------------------------------
-def plan_output(evidence_dir: Path) -> str:
+def plan_output(evidence_dir: Path) -> tuple[str, str]:
+    """Run the plan against one pinned commit, so a commit landing mid-check cannot make the two halves disagree."""
+    head = run(["git", "rev-parse", "HEAD"]).stdout.strip()
+    check(bool(head), "could not resolve HEAD")
     env = {k: v for k, v in os.environ.items() if not k.startswith("AQR_")}
     env["AQR_EVIDENCE_DIR"] = str(evidence_dir)
+    env["AQR_COMMIT"] = head
     result = run([bash(), str(DEPLOY / "deploy.sh"), "--plan"], env=env)
     check(result.returncode == 0, f"deploy.sh --plan failed\n{result.stdout}\n{result.stderr}")
-    return result.stdout
+    return result.stdout, head
 
 
 def parse_command(line: str) -> tuple[tuple[str, ...], dict[str, str], list[str]]:
@@ -222,7 +228,7 @@ def git_bytes(path: str) -> bytes:
     return result.stdout
 
 
-def check_manifest(evidence_dir: Path) -> dict:
+def check_manifest(evidence_dir: Path, head: str) -> dict:
     manifests = sorted(evidence_dir.glob("upload-manifest-*.tsv"))
     check(len(manifests) == 1, f"expected one manifest, found {len(manifests)}")
     path = manifests[0]
@@ -237,8 +243,7 @@ def check_manifest(evidence_dir: Path) -> dict:
         name, size, digest = line.split("\t")
         rows[name] = (int(size), digest)
 
-    head = run(["git", "rev-parse", "HEAD"]).stdout.strip()
-    check(commit == head, f"manifest is for {commit}, HEAD is {head}")
+    check(commit == head, f"manifest is for {commit}, but the plan was staged from {head}")
 
     expected = expected_paths() | {"Dockerfile"}
     check(set(rows) == expected,
@@ -372,14 +377,14 @@ def main() -> int:
 
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
-            output = plan_output(tmp / "evidence")
+            output, head = plan_output(tmp / "evidence")
             commands = check_commands(output)
             print(f"ok   {len(commands)} commands, one build mode, every flag belongs to its command")
 
             check_pilot_creates_no_scheduler(output)
             print("ok   the pilot creates no scheduler")
 
-            manifest = check_manifest(tmp / "evidence")
+            manifest = check_manifest(tmp / "evidence", head)
             print(f"ok   manifest {manifest['files']} files / {manifest['bytes']} bytes from {manifest['commit'][:12]}")
 
             check_image_inputs(set(expected_paths()) | {"Dockerfile"})
