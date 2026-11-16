@@ -1,117 +1,294 @@
 #!/usr/bin/env bash
 # Prepare the bounded cloud pilot for the daily collection (T-094).
 #
-# Nothing here runs by itself. Without `--apply` this script prints every command it would run and changes nothing, so
-# the owner can read the exact surface — project, region, bucket, service account, permissions, job, schedule — before
-# any billing resource exists. Creating a project, enabling billing, or granting a permission are all owner decisions.
+# Three modes, none of which is the default by accident:
 #
-# What it creates, and nothing else:
-#   1. one Cloud Storage bucket, uniform access, public access prevention enforced, in the job's region;
-#   2. one service account whose only permission is object administration on that bucket;
-#   3. one container image in Artifact Registry;
-#   4. one Cloud Run job: 1 task, 1 vCPU, 2 GiB, 1 h timeout, no automatic retry;
-#   5. one Cloud Scheduler job at 19:30 Africa/Cairo, authenticated with that service account.
+#   --plan   (default) print every command, stage the upload tree, write the upload manifest. No network call.
+#   --check  read the project's current state and report which prerequisites exist. Read-only.
+#   --apply  execute the plan. Creates exactly the five things listed below, and nothing else.
 #
-# It never: enables billing, makes anything public, touches the owner's PC, or reads the existing collector state.
+# What --apply creates:
+#   1. one private Cloud Storage bucket in the job's region (uniform access, public access prevention);
+#   2. one service account whose only project-level permission is object administration on that bucket;
+#   3. one Artifact Registry repository for the image;
+#   4. one image, built by Cloud Build from a staged tree of one commit (Dockerfile build mode);
+#   5. one Cloud Run job: 1 task, 1 vCPU, 2 GiB, 1 h timeout, no automatic retry.
+#
+# What it deliberately does not create: a Cloud Scheduler job. The pilot is manual. Nothing may fire on its own until the
+# pilot has passed and the Windows task is confirmed disabled; that is `cutover.sh`, a separate procedure with its own
+# preconditions. This script ends by asserting that no scheduler exists for this job.
+#
+# It never: enables billing, makes anything public, touches the owner's PC, reads the existing collector state, or uploads
+# anything that is not in the manifest it prints.
 set -euo pipefail
+
+ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
+cd "$ROOT"
 
 PROJECT="${AQR_PROJECT:-}"
 REGION="${AQR_REGION:-europe-west1}"
 JOB="${AQR_JOB:-aqr-daily-collector}"
 BUCKET="${AQR_BUCKET:-}"
 SA_NAME="${AQR_SA_NAME:-aqr-daily-collector}"
-SCHEDULER="${AQR_SCHEDULER:-aqr-daily-collection}"
 REPO="${AQR_REPO:-aqr}"
-TAG="${AQR_TAG:-$(date -u +%Y%m%dT%H%M%SZ)}"
-APPLY=0
+COMMIT="${AQR_COMMIT:-}"
+TAG="${AQR_TAG:-}"
+EVIDENCE_DIR="${AQR_EVIDENCE_DIR:-$ROOT/.aqr-evidence}"
+MODE=plan
+VERBOSE=0
 
 for arg in "$@"; do
   case "$arg" in
-    --apply) APPLY=1 ;;
-    --help|-h) sed -n '2,20p' "$0"; exit 0 ;;
+    --plan) MODE=plan ;;
+    --check) MODE=check ;;
+    --apply) MODE=apply ;;
+    --verbose|-v) VERBOSE=1 ;;
+    --help|-h) sed -n '2,24p' "$0"; exit 0 ;;
     *) echo "unknown argument: $arg" >&2; exit 2 ;;
   esac
 done
 
 die() { echo "error: $*" >&2; exit 1; }
+say() { printf '%s\n' "$*"; }
 
-[ -n "$PROJECT" ] || die "set AQR_PROJECT to the Google Cloud project id (it must already exist and have billing enabled)"
-[ -n "$BUCKET" ] || die "set AQR_BUCKET to the private bucket name, for example aqr-egx-state-\${PROJECT}"
+if [ "$MODE" != plan ] && { [ -z "$PROJECT" ] || [ -z "$BUCKET" ]; }; then
+  die "${MODE} needs AQR_PROJECT and AQR_BUCKET"
+fi
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The upload list. This is the whole of what Cloud Build receives: no `.git`, no tests, no deploy documents, no local
+# databases, no captures. Everything else in the repository stays on the PC.
+# ---------------------------------------------------------------------------------------------------------------------
+FIXED_PATHS=(
+  cloud/Dockerfile
+  cloud/entrypoint.sh
+  cloud/requirements.txt
+  cloud/collector/collect.py
+  cloud/collector/inspect_data.py
+  cloud/collector/collect_documents.py
+  cloud/collector/build_report.py
+  cloud/collector/PROVENANCE.md
+  cloud/mapping/egx_current_mapping.csv
+  config/mubasher_units.json
+)
+
+[ -n "$COMMIT" ] || COMMIT=$(git rev-parse HEAD)
+git rev-parse --verify --quiet "${COMMIT}^{commit}" >/dev/null || die "not a commit: $COMMIT"
+SHORT=$(git rev-parse --short=12 "$COMMIT")
+
+# `src/` is copied into the image wholesale, so it is enumerated from the commit rather than from the working tree: what
+# is listed here is what is uploaded, and nothing untracked can slip in.
+PATHS=("${FIXED_PATHS[@]}")
+while IFS= read -r path; do
+  [ -n "$path" ] && PATHS+=("$path")
+done < <(git ls-tree -r --name-only "$COMMIT" -- src)
+
+for path in "${PATHS[@]}"; do
+  git cat-file -e "${COMMIT}:${path}" 2>/dev/null || die "missing at $SHORT: $path"
+done
+
+DIRTY=$(git status --porcelain --untracked-files=no -- "${PATHS[@]}" || true)
+[ -z "$DIRTY" ] || die "the worktree differs from the commit for files in the upload list:
+$DIRTY
+Commit them first, so the manifest describes bytes that exist in history."
+
+[ -n "$TAG" ] || TAG="$SHORT"
+
+PLACEHOLDER=0
+if [ -z "$PROJECT" ]; then PROJECT="<project-id>"; PLACEHOLDER=1; fi
+if [ -z "$BUCKET" ]; then BUCKET="<bucket-name>"; PLACEHOLDER=1; fi
+PROJECT_NUMBER="${AQR_PROJECT_NUMBER:-<project-number>}"
 SA_EMAIL="${SA_NAME}@${PROJECT}.iam.gserviceaccount.com"
 IMAGE="${REGION}-docker.pkg.dev/${PROJECT}/${REPO}/${JOB}:${TAG}"
 
+# ---------------------------------------------------------------------------------------------------------------------
+# Staging: the explicit list, extracted from the commit, plus the Dockerfile at the context root.
+#
+# Cloud Build's Dockerfile mode is the single build mode used here (`gcloud builds submit --tag`). It reads `Dockerfile`
+# from the root of the uploaded source, so the reviewed `cloud/Dockerfile` is copied there byte for byte and the manifest
+# records both copies with the same hash. The alternative — `--config` — cannot be combined with `--tag`, and the previous
+# draft of this script passed both, which gcloud rejects outright.
+# ---------------------------------------------------------------------------------------------------------------------
+STAGE=$(mktemp -d "${TMPDIR:-/tmp}/aqr-build-XXXXXX")
+cleanup() { rm -rf "$STAGE"; }
+trap cleanup EXIT
+
+git archive --format=tar "$COMMIT" -- "${PATHS[@]}" | tar -xf - -C "$STAGE"
+cp "$STAGE/cloud/Dockerfile" "$STAGE/Dockerfile"
+
+mkdir -p "$EVIDENCE_DIR"
+MANIFEST="$EVIDENCE_DIR/upload-manifest-${SHORT}.tsv"
+{
+  printf '# upload manifest for T-094\n'
+  printf '# commit\t%s\n' "$(git rev-parse "$COMMIT")"
+  printf '# generated\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  printf '# build mode\tDockerfile (gcloud builds submit --tag); staged root Dockerfile copied from cloud/Dockerfile\n'
+  printf '# path\tbytes\tsha256\n'
+  for path in "${PATHS[@]}"; do
+    bytes=$(git cat-file -s "${COMMIT}:${path}")
+    digest=$(git cat-file blob "${COMMIT}:${path}" | sha256sum | cut -d' ' -f1)
+    printf '%s\t%s\t%s\n' "$path" "$bytes" "$digest"
+  done
+  root_bytes=$(git cat-file -s "${COMMIT}:cloud/Dockerfile")
+  root_digest=$(git cat-file blob "${COMMIT}:cloud/Dockerfile" | sha256sum | cut -d' ' -f1)
+  printf '%s\t%s\t%s\n' "Dockerfile" "$root_bytes" "$root_digest"
+} > "$MANIFEST"
+
+FILE_COUNT=$(grep -vc '^#' "$MANIFEST")
+TOTAL_BYTES=$(awk -F'\t' '!/^#/ {sum += $2} END {printf "%d", sum}' "$MANIFEST")
+MANIFEST_SHA=$(sha256sum "$MANIFEST" | cut -d' ' -f1)
+
+say "T-094 cloud pilot"
+say "  mode         ${MODE}"
+say "  commit       ${SHORT} ($(git rev-parse "$COMMIT"))"
+say "  project      ${PROJECT}"
+say "  region       ${REGION}  (job, bucket and image repository all here, so nothing crosses a region)"
+say "  bucket       gs://${BUCKET}"
+say "  job          ${JOB}"
+say "  image        ${IMAGE}"
+say "  scheduler    none — the pilot is manual; see cloud/deploy/cutover.sh"
+say
+say "  upload       ${FILE_COUNT} files, ${TOTAL_BYTES} bytes"
+say "  manifest     ${MANIFEST}"
+say "  manifest sha ${MANIFEST_SHA}"
+if [ "$VERBOSE" -eq 1 ]; then
+  grep -v '^#' "$MANIFEST" | awk -F'\t' '{printf "    %8d  %s\n", $2, $1}'
+else
+  say "    (run with --verbose to print all ${FILE_COUNT} paths)"
+fi
+say
+
+if [ "$MODE" = check ]; then
+  command -v gcloud >/dev/null || die "--check needs gcloud on PATH"
+  probe() {
+    local label="$1"; shift
+    if "$@" >/dev/null 2>&1; then printf '  %-34s present\n' "$label"; else printf '  %-34s MISSING\n' "$label"; fi
+  }
+  say "current state of ${PROJECT}:"
+  probe "project" gcloud projects describe "$PROJECT"
+  for api in run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com \
+             storage.googleapis.com iam.googleapis.com logging.googleapis.com; do
+    if gcloud services list --enabled --project="$PROJECT" --format='value(config.name)' 2>/dev/null | grep -qx "$api"; then
+      printf '  %-34s enabled\n' "$api"
+    else
+      printf '  %-34s NOT ENABLED\n' "$api"
+    fi
+  done
+  probe "bucket gs://${BUCKET}" gcloud storage buckets describe "gs://${BUCKET}" --project="$PROJECT"
+  probe "service account ${SA_NAME}" gcloud iam service-accounts describe "$SA_EMAIL" --project="$PROJECT"
+  probe "artifact repository ${REPO}" gcloud artifacts repositories describe "$REPO" --project="$PROJECT" --location="$REGION"
+  probe "cloud run job ${JOB}" gcloud run jobs describe "$JOB" --project="$PROJECT" --region="$REGION"
+  say
+  say "schedulers in ${REGION} that target ${JOB} (must be none during the pilot):"
+  gcloud scheduler jobs list --project="$PROJECT" --location="$REGION" --format='value(name)' 2>/dev/null \
+    | grep -F "$JOB" || say "  none"
+  exit 0
+fi
+
 run() {
-  if [ "$APPLY" -eq 1 ]; then
-    echo "+ $*"
+  if [ "$MODE" = apply ]; then
+    say "+ $*"
     "$@"
   else
-    echo "  $*"
+    say "  $*"
   fi
 }
 
-echo "project      ${PROJECT}"
-echo "region       ${REGION}"
-echo "bucket       gs://${BUCKET}"
-echo "job          ${JOB}"
-echo "image        ${IMAGE}"
-echo "scheduler    ${SCHEDULER} at 19:30 Africa/Cairo"
-echo "mode         $([ "$APPLY" -eq 1 ] && echo APPLY || echo DRY-RUN)"
-echo
+# 1. The APIs the pilot uses. Cloud Scheduler is not among them: nothing in the pilot may schedule anything.
+say "1. APIs"
+run gcloud services enable --project="$PROJECT" \
+    cloudbuild.googleapis.com artifactregistry.googleapis.com run.googleapis.com \
+    storage.googleapis.com iam.googleapis.com logging.googleapis.com
+say
 
-# 1. The bucket. Same region as the job, so moving state between them is not billed as egress.
-if [ "$APPLY" -eq 1 ]; then
-  gcloud storage buckets describe "gs://${BUCKET}" >/dev/null 2>&1 || \
-    run gcloud storage buckets create "gs://${BUCKET}" --project="$PROJECT" --location="$REGION" \
-        --uniform-bucket-level-access --public-access-prevention
+# 2. The bucket. Same region as the job, so moving state between them is not billed as egress. Created only when absent,
+#    so a second --apply repairs rather than fails.
+say "2. private bucket"
+if [ "$MODE" = apply ] && gcloud storage buckets describe "gs://${BUCKET}" --project="$PROJECT" >/dev/null 2>&1; then
+  say "  gs://${BUCKET} already exists"
 else
   run gcloud storage buckets create "gs://${BUCKET}" --project="$PROJECT" --location="$REGION" \
       --uniform-bucket-level-access --public-access-prevention
 fi
+say
 
-# 2. The service account: object administration on this bucket, and nothing else. No project-wide role.
-if [ "$APPLY" -eq 1 ]; then
-  gcloud iam service-accounts describe "$SA_EMAIL" --project="$PROJECT" >/dev/null 2>&1 || \
-    run gcloud iam service-accounts create "$SA_NAME" --project="$PROJECT" \
-        --display-name="AQR daily market collection"
+# 3. The service account the job runs as. Its only project-level grant is on this bucket.
+say "3. service account"
+if [ "$MODE" = apply ] && gcloud iam service-accounts describe "$SA_EMAIL" --project="$PROJECT" >/dev/null 2>&1; then
+  say "  ${SA_NAME} already exists"
+else
+  run gcloud iam service-accounts create "$SA_NAME" --project="$PROJECT" \
+      --display-name="AQR daily market collection"
 fi
 run gcloud storage buckets add-iam-policy-binding "gs://${BUCKET}" --project="$PROJECT" \
     --member="serviceAccount:${SA_EMAIL}" --role="roles/storage.objectAdmin"
+say
 
-# 3. The image. Built from cloud/Dockerfile at the repository root.
-run gcloud builds submit --project="$PROJECT" --tag="$IMAGE" \
-    --config=/dev/stdin . <<'YAML'
-steps:
-  - name: gcr.io/cloud-builders/docker
-    args: ['build', '-f', 'cloud/Dockerfile', '-t', '$TAG_NAME', '.']
-images: ['$TAG_NAME']
-YAML
+# 4. The image repository, and the two identities that must be able to write to it and read from it. Without these the
+#    build fails at push time with a permission error that reads like a network problem.
+if [ "$MODE" = apply ] && [ "$PROJECT_NUMBER" = "<project-number>" ]; then
+  PROJECT_NUMBER=$(gcloud projects describe "$PROJECT" --format='value(projectNumber)')
+  case "$PROJECT_NUMBER" in
+    ''|*[!0-9]*) die "could not resolve the numeric project number for ${PROJECT}" ;;
+  esac
+fi
+say "4. artifact registry and its two identities"
+if [ "$MODE" = apply ] && \
+   gcloud artifacts repositories describe "$REPO" --project="$PROJECT" --location="$REGION" >/dev/null 2>&1; then
+  say "  repository ${REPO} already exists"
+else
+  run gcloud artifacts repositories create "$REPO" --project="$PROJECT" --location="$REGION" \
+      --repository-format=docker --description="AQR daily collection images"
+fi
+run gcloud artifacts repositories add-iam-policy-binding "$REPO" --project="$PROJECT" --location="$REGION" \
+    --member="serviceAccount:${PROJECT_NUMBER}-compute@developer.gserviceaccount.com" \
+    --role="roles/artifactregistry.writer"
+run gcloud artifacts repositories add-iam-policy-binding "$REPO" --project="$PROJECT" --location="$REGION" \
+    --member="serviceAccount:service-${PROJECT_NUMBER}@serverless-robot-prod.iam.gserviceaccount.com" \
+    --role="roles/artifactregistry.reader"
+say
 
-# 4. The job. One task, one vCPU, no automatic retry: a retry cannot tell "the source is down" from "the process
-#    crashed", and the collector already performs bounded per-task retries inside one run. A failed execution stays
-#    failed and is visible; the next day's run resumes from the published state.
-run gcloud run jobs create "$JOB" --project="$PROJECT" --region="$REGION" \
+# 5. The build. One mode, one explicit source directory, one tag.
+say "5. build (Dockerfile mode: --tag only, never combined with --config)"
+run gcloud builds submit --project="$PROJECT" --tag="$IMAGE" --machine-type=e2-standard-2 --timeout=1200 "$STAGE"
+say
+
+# 6. The job. `deploy` is create-or-update, so a second run repairs the job instead of failing on an existing name.
+say "6. cloud run job (manual; no trigger attached)"
+run gcloud run jobs deploy "$JOB" --project="$PROJECT" --region="$REGION" \
     --image="$IMAGE" --tasks=1 --parallelism=1 --max-retries=0 \
     --cpu=1 --memory=2Gi --task-timeout=3600 \
     --service-account="$SA_EMAIL" \
-    --set-env-vars="AQR_STATE_BUCKET=${BUCKET},AQR_WORK_DIR=/state,AQR_COLLECTOR_DIR=/app/collector,AQR_APP_ROOT=/app,AQR_MAPPING=/app/cloud/mapping/egx_current_mapping.csv,AQR_SNAPSHOT_PHASE=evening,AQR_BATCH_SIZE=10,AQR_INTERVAL=2,AQR_DAILY_CALL_CAP=25,AQR_REFRESH_SYMBOLS=COMI.CA\,INFI.CA\,ARAB.CA"
+    --set-env-vars="AQR_STATE_BUCKET=${BUCKET},AQR_WORK_DIR=/state,AQR_COLLECTOR_DIR=/app/cloud/collector,AQR_APP_ROOT=/app,AQR_MAPPING=/app/cloud/mapping/egx_current_mapping.csv,AQR_SNAPSHOT_PHASE=evening,AQR_BATCH_SIZE=10,AQR_INTERVAL=2,AQR_DAILY_CALL_CAP=25,AQR_REFRESH_SYMBOLS=COMI.CA\,INFI.CA\,ARAB.CA"
+say
 
-# 5. The schedule. Africa/Cairo, so the job keeps firing at the same local time across the DST change.
-run gcloud scheduler jobs create http "$SCHEDULER" --project="$PROJECT" --location="$REGION" \
-    --schedule="30 19 * * *" --time-zone="Africa/Cairo" \
-    --uri="https://${REGION}-run.googleapis.com/apis/run.googleapis.com/v1/namespaces/${PROJECT}/jobs/${JOB}:run" \
-    --http-method=POST --oauth-service-account-email="$SA_EMAIL" \
-    --attempt-deadline=1800s --max-retry-attempts=0
+if [ "$MODE" = apply ]; then
+  say "7. verifying that this run created no scheduler"
+  if gcloud scheduler jobs list --project="$PROJECT" --location="$REGION" --format='value(name)' 2>/dev/null \
+       | grep -F "$JOB" >/dev/null; then
+    die "a scheduler for ${JOB} exists. The pilot is manual: pause or delete it before executing anything, or the manual
+     run and a scheduled run can overlap. Nothing was deleted."
+  fi
+  say "   none. The job will only run when you execute it by hand."
+  say
+fi
 
 cat <<EOF
+Pilot, in this order — each step is a decision, and the first one is a live request to the sources:
 
-Next, in this order, each one an owner decision:
-  1. run one manual execution and read its record:
+  1. one manual execution:
        gcloud run jobs execute ${JOB} --project=${PROJECT} --region=${REGION} --wait
+  2. read what it did (the run record is also uploaded to the bucket under state/runs/):
        gcloud logging read 'resource.labels.job_name="${JOB}"' --project=${PROJECT} --limit=50
-  2. verify the state it published:
-       gcloud run jobs execute ${JOB} --project=${PROJECT} --region=${REGION} --args=status --wait
-  3. only then pause the scheduler until the cutover is approved:
-       gcloud scheduler jobs pause ${SCHEDULER} --project=${PROJECT} --location=${REGION}
+  3. a second execution, to prove state survives between runs:
+       gcloud run jobs execute ${JOB} --project=${PROJECT} --region=${REGION} --wait
+  4. read the published state:
+       gcloud storage ls "gs://${BUCKET}/state/db/"
+       gcloud storage cat "gs://${BUCKET}/state/db/last_good.json"
 
+No scheduler exists at this point, so a failed pilot costs one execution and nothing repeats.
+
+Cutover is separate and needs two recorded facts first: the pilot passed, and the Windows task is disabled.
+  cloud/deploy/cutover.sh --plan     # prints it
 Rollback: cloud/deploy/rollback.md
 EOF

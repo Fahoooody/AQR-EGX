@@ -16,3 +16,6 @@ web/dist/
 web/.vitest/
 # per-PC launcher choice of Python (see docs/APP.md)
 config/launcher.local.env
+
+# T-094 deployment evidence written by cloud/deploy/*.sh (upload manifests, pilot and Windows-task records)
+.aqr-evidence/

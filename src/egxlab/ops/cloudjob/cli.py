@@ -32,7 +32,10 @@ from egxlab.ops.cloudjob.store import RemoteStore, StoreError, sha256_file, stor
 
 DEFAULT_WORK_DIR = "/state"
 DEFAULT_APP_ROOT = "/app"
-DEFAULT_COLLECTOR_DIR = "/app/collector"
+# The image copies the repository's `cloud/` directory to /app/cloud, so the collector sits beside its mapping rather
+# than at /app/collector. These defaults have to match cloud/Dockerfile or the first cloud run fails to find collect.py;
+# tests/unit/test_cloud_deploy_plan.py resolves them through the Dockerfile's COPY instructions for exactly that reason.
+DEFAULT_COLLECTOR_DIR = "/app/cloud/collector"
 DEFAULT_MAPPING = "/app/cloud/mapping/egx_current_mapping.csv"
 
 

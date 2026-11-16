@@ -30,6 +30,11 @@ COPY src /app/src
 COPY config/mubasher_units.json /app/config/mubasher_units.json
 COPY cloud /app/cloud
 
+# The entry point is executed directly, so it needs the executable bit inside the image. Setting it here rather than
+# relying on the build context keeps the image correct whatever mode the file has on the machine that builds it — a
+# Windows checkout has no Unix modes at all, and ENTRYPOINT would fail with "permission denied" at run time.
+RUN chmod 0755 /app/cloud/entrypoint.sh
+
 # A non-root user owns the working state. /state is the container's local disk: the durable copy lives in the bucket and
 # is restored into /state at the start of every execution.
 RUN useradd --system --uid 10001 --create-home aqr \
