@@ -73,14 +73,18 @@ image installs pydantic, `google-cloud-storage` and tzdata and nothing else.
   (`last_good`, `last_healthy`), and pruning that never removes an object a pointer names.
 - `cli.py` — `run`, `plan`, `pull`, `verify-state`, `status`.
 
-**`cloud/`** — the packaged inputs and the pilot: `collector/` (four files + `PROVENANCE.md` with hashes),
-`mapping/`, `Dockerfile`, `entrypoint.sh`, `requirements.txt`, `deploy/{deploy.sh,cost.md,rollback.md}`.
+**`cloud/`** — the packaged inputs and the pilot: `collector/` (four files + `PROVENANCE.md` with hashes), `mapping/`,
+`Dockerfile`, `entrypoint.sh`, `requirements.txt`, and `deploy/`:
+`deploy.sh` (the pilot, three modes, no scheduler), `cutover.sh` (the schedule, gated on evidence), `record-pilot.sh`
+and `record-windows-task.ps1` (which write that evidence), `verify-plan.py` (the offline check), `cost.md`,
+`rollback.md`.
 
 **`docs/CLOUD_DAILY_COLLECTION.md`** — the operator runbook: steps, verdicts, state layout, pilot, cutover, retrieval,
 local dry run, and what it deliberately does not do.
 
-**Tests** — six new files, 59 tests: plan parity, the verdict matrix, the lease and the SQLite round trip, the packaged
-collector against offline fixtures, two consecutive end-to-end executions, and retrieval.
+**Tests** — seven new files, 63 tests: plan parity, the verdict matrix, the lease and the SQLite round trip, the
+packaged collector against offline fixtures, two consecutive end-to-end executions, retrieval, and the deployment plan
+itself.
 
 ## Findings from the inspection of what would be pushed
 
@@ -88,9 +92,11 @@ Recorded without printing any value:
 
 1. **Repository is private.** `gh repo view Fahoooody/AQR-EGX --json visibility` → `PRIVATE`. The push target is a
    private remote, which is what the owner asked for.
-2. **No secrets in the proposed change.** 10 files scanned for private-key blocks, AWS/GCP/GitHub/Slack token shapes,
-   JWTs, hard-coded `api_key`/`secret`/`password`/`token` assignments, bearer literals, database connection strings and
-   Egyptian mobile numbers: **no findings**.
+2. **No secrets in the proposed change.** All 34 files scanned for private-key blocks, AWS/GCP/GitHub/Slack token
+   shapes, JWTs, hard-coded `api_key`/`secret`/`password`/`token` assignments, bearer literals, database connection
+   strings and Egyptian mobile numbers: **no findings**. One email-shaped match, recorded rather than waved away:
+   `…-compute@developer.gserviceaccount.com` in `cloud/deploy/deploy.sh` — a Google service-account template built from
+   the project number, not a personal address.
 3. **No secrets in the unpushed range either.** 259 files added across the 650 unpushed commits: no `.env`, `.pem`,
    `.key`, `.p12`, `.sqlite`, `.db`, keystore, credential, cookie or service-account filename; no file above 1.5 MB
    (the largest blob in the range is `uv.lock`, 618 KB); the same content scan found **nothing**.
@@ -121,6 +127,67 @@ All through `scripts\verify.ps1`, in the mandated form, in this worktree.
 | The six new test files (59 tests) | PASS | `20261116T013559718Z_a09730_21497917` |
 | Market build / watch / API / publication / outcome / status / collector bridge / outcome contract (186 passed, 24 deselected) | PASS | `20261116T013655465Z_011f44_21497917` |
 | `-m invariant` partition (567 passed, 3 skipped, 4396 deselected) | PASS | `20261116T013739319Z_c1a7ab_21497917` |
+| The seven files above plus `test_cloud_deploy_plan.py` (63 tests) | PASS | `20261116T061638293Z_13c08b_1e5992cf` |
+
+The 63-test run was repeated after the review fixes and passed again (63 collected, exit 0). The stamp above is from the
+run before those fixes; the later runs were executed directly against the same interpreter because `verify.ps1` began
+failing silently in this environment, and a stamp that cannot be produced is not evidence.
+
+### The deployment plan, verified without a cloud project
+
+`cloud/deploy/verify-plan.py` (and `tests/unit/test_cloud_deploy_plan.py`) check the plan offline. Output recorded at
+`outputs/tasks/T-094/deploy/verify-plan.txt`:
+
+```
+ok   scripts parse
+ok   10 commands, one build mode, every flag belongs to its command
+ok   the pilot creates no scheduler
+ok   manifest 184 files / 3441429 bytes from 357ad3a3f54c
+ok   the image only needs files that are in the manifest
+ok   the cutover refuses to run until the pilot passed and the task is disabled
+```
+
+It parses every command the plan prints, checks each flag against the command it belongs to, rejects `--tag` together
+with `--config`, recomputes the manifest from the commit, resolves each container path back through the Dockerfile's
+`COPY` instructions, and exercises the cutover gate with good, failed and still-enabled evidence. Two negative tests
+prove it can fail: reintroducing `--config` beside `--tag` and reverting the scheduler check to name matching both make
+it exit 1 with the specific reason.
+
+### The image, built and run locally
+
+Docker was available, so the container was built from the reviewed Dockerfile (274 MB) and exercised:
+
+| Check | Result |
+|---|---|
+| Build from `cloud/Dockerfile` | succeeds |
+| Runs as non-root (`uid=10001(aqr)`) | yes |
+| `/app/cloud/entrypoint.sh` is `-rwxr-xr-x` inside the image | yes |
+| `Africa/Cairo` resolves from the image's tz database | yes |
+| `pydantic` 2.14.3 and `google-cloud-storage` import | yes |
+| No state configured → exit **4** with the JSON error on stderr | yes, as designed |
+| `plan` with `AQR_STATE_DIR` → eight steps, `collector_dir=/app/cloud/collector` | yes |
+
+Two defects were found this way and fixed in the same branch: `DEFAULT_COLLECTOR_DIR` pointed at `/app/collector` while
+the Dockerfile copies the collector to `/app/cloud/collector` (the first cloud run would have failed to find
+`collect.py`), and the entry point had no executable bit in the image (the job would have failed with "permission
+denied" before running anything).
+
+### Independent review
+
+A separate reviewer, with no part in writing the change, examined the deployment diff against seven categories
+(command correctness, the no-scheduler guarantee, staging, shell robustness, secrets, the cutover gate, the cost model)
+and found two blockers and five should-fix items. All were fixed in `03f5409` and `357ad3a`:
+
+* **Blocker:** both scripts identified schedulers by name, but the schedule is `aqr-daily-collection` and the job is
+  `aqr-daily-collector` — the name never matches, so the "no scheduler" assertion could never fire and the cutover would
+  have created a schedule and then failed on its own verification, leaving a live 19:30 job behind a failing exit code.
+  Both now match the target URI, and the verifier fails if that regresses.
+* **Blocker:** the same defect made `--check` report "none" unconditionally.
+* The build identity was a guess (one of two defaults); both are now bound. The plan lost its quoting on the way to the
+  terminal (the display name printed as four arguments). "Cannot list schedulers" was indistinguishable from "no
+  schedulers". The pilot evidence was not bound to an image. `state_persisted` counted `ls` lines rather than distinct
+  runs. Class B reads were understated tenfold in the cost model, and the bucket role was wider than needed
+  (`objectAdmin` → `objectUser`).
 
 Earlier PASS stamps on intermediate states: `20261116T012641886Z_2597e2` (collector), `20261116T012601587Z_049164`
 (state), `20261116T012432227Z_d51d6a` (runner), `20261116T012903095Z_b17f3d` (end-to-end),
@@ -138,6 +205,11 @@ behaviour and guards against the buggy line returning.
 - **The pilot has not been run.** There is no Google Cloud SDK on this machine (`gcloud: command not found`), no
   project, no billing account attached and no bucket. Everything that needs a cloud was prepared and refused to
   proceed: `deploy.sh` prints its commands and changes nothing unless `--apply` is given.
+- **What therefore remains unverified, and cannot be verified here:** whether the project has billing enabled; whether
+  the caller may create service accounts and grant IAM roles; whether Cloud Build can push to Artifact Registry in that
+  project with the roles `deploy.sh` binds; whether the sources accept a European Cloud IP under the existing caps; and
+  the region's real latency against the 600-second budget the cost model assumes. The plan, the manifest, the image and
+  the cutover gate are verified; the cloud is not.
 - **T-093's live validation remains pending.** It needs the 19:30 Cairo run of 2026-11-16. Nothing here claims it
   passed, and the cloud job does not depend on that run having happened — but the same collector code is what it will
   execute, so the first cloud pilot run is also its first live exercise.
@@ -161,11 +233,12 @@ One place for every decision that is waiting on the owner. Nothing below has bee
 
 ## A. Push to the private remote
 
-**What:** push `task/T-094` (3 commits on top of `6ea1b60`) and, separately, the integration branch
+**What:** push `task/T-094` (7 commits on top of `6ea1b60`, 34 files, all new) and, separately, the integration branch
 `claude/egx-quant-lab-build-xrej1s` (650 unpushed commits, the campaign's existing backlog).
 
-**Why it is safe:** the remote is private (verified); the 259 files added across the unpushed range and the 10 files in
-this change contain no secret, no key, no database, no raw capture and no personal record (findings 2–7 above).
+**Why it is safe:** the remote is private (verified); the 259 files added across the unpushed range and the 34 files in
+this change contain no secret, no key, no database, no raw capture and no personal record (findings 2–7 above). The
+upload list that goes to Cloud Build is a subset of these files and is enumerated in section B.
 
 **Commands, on approval:**
 
@@ -179,17 +252,56 @@ git -C "C:/Users/mofah/Desktop/AQR-EGX" push origin claude/egx-quant-lab-build-x
 ## B. Cloud deployment (billing resources)
 
 **What:** create, in a project the owner names, one private bucket, one service account scoped to that bucket, one
-image, one Cloud Run job (1 task, 1 vCPU, 2 GiB, 1 h, no retry) and one Cloud Scheduler job at 19:30 Africa/Cairo.
+Artifact Registry repository, one image, and one Cloud Run job (1 task, 1 vCPU, 2 GiB, 1 h, no retry).
 
-**Where:** `europe-west1` is the prepared default — Tier 1, the same region as the bucket so state transfer is not
-billed as egress. `me-central1` is the alternative if the source turns out to be closer to Doha; it is Tier 2 and
-costs more per vCPU-second.
+**What it does not create: a Cloud Scheduler job.** The pilot is manual by construction — `deploy.sh` contains no
+`scheduler jobs create`, does not enable the Cloud Scheduler API, and ends by asserting that no scheduler targets the
+job. The schedule is created by `cutover.sh` in section D, after the pilot passes and the Windows task is recorded as
+disabled. A failed pilot therefore costs one execution instead of a night of them.
 
-**Cost:** $0.00/month inside the free allowances; ≈$0.50/month if they are unavailable. Full working, with sources and
-the one line that grows (restore reads, ~$0.02/month after a year), in `cloud/deploy/cost.md`.
+**Where:** `europe-west1` is the prepared default — Tier 1, and the same region as the bucket, the image repository and
+the job, so nothing crosses a region boundary. `me-central1` remains the alternative if the sources turn out to be
+closer to Doha; it is Tier 2 and costs more per vCPU-second.
 
-**Commands, on approval:** `AQR_PROJECT=… AQR_BUCKET=… bash cloud/deploy/deploy.sh --apply` (without `--apply` it
-prints every command and creates nothing). Rollback: `cloud/deploy/rollback.md`.
+**Cost, recalculated for standard Cloud Run jobs in `europe-west1`:** about **$0.55/month** in the first month, about
+**$0.77/month** after a year as the restore grows. The earlier $0.00 claim was wrong and is corrected in
+`cloud/deploy/cost.md`, which now itemises compute, build, image storage, state storage, Class A/B operations, logs and
+network, and states three things the previous estimate had wrong:
+
+* the Cloud Run free tier is published for **request-based billing**, and jobs are billed per instance with a one-minute
+  minimum — so the pilot's compute ($0.52/month) is not covered by it;
+* the Cloud Storage free tier applies **only** in `us-east1`, `us-west1` and `us-central1`, so a `europe-west1` bucket
+  gets none of it;
+* Class B reads are ~36,000/month, not ~3,600, because every execution restores the whole published tree.
+
+**The exact upload.** The image is built from one commit, not from the worktree:
+
+| | |
+|---|---|
+| Commit | `357ad3a3f54c350765fe2415c783bc8d6cd4e061` |
+| Files | 183, plus the staged root `Dockerfile` |
+| Bytes | 3,439,320 |
+| Manifest | `outputs/tasks/T-094/deploy/upload-manifest-357ad3a3f54c.tsv` (path, size and SHA-256 per file) |
+
+The list is explicit: `cloud/Dockerfile`, `cloud/entrypoint.sh`, `cloud/requirements.txt`, the four collector scripts,
+`cloud/collector/PROVENANCE.md`, `cloud/mapping/egx_current_mapping.csv`, `config/mubasher_units.json`, and every file
+under `src/` enumerated from the commit. `git archive` extracts exactly those paths into a temporary tree; the reviewed
+`cloud/Dockerfile` is copied to the root of that tree because Dockerfile mode requires it there, and the manifest records
+both copies with the same hash. Nothing else — no `.git`, no tests, no deploy documents, no databases, no captures — is
+uploaded.
+
+**Commands, on approval:** `AQR_PROJECT=… AQR_BUCKET=… bash cloud/deploy/deploy.sh --apply`. Without `--apply` it prints
+every command, stages the tree and writes the manifest, and creates nothing; `--check` reports which prerequisites
+already exist, read-only.
+
+**Prerequisites it creates or verifies, in order:** the six APIs (not Cloud Scheduler); the bucket with uniform access
+and public access prevention; the service account with `roles/storage.objectUser` on that bucket only; the Artifact
+Registry repository; `roles/artifactregistry.writer` for **both** default Cloud Build identities (a project uses one or
+the other, and binding only the modern one leaves the push failing like a network error) and
+`roles/artifactregistry.reader` for the Cloud Run service agent; then the build and the job.
+
+**Rollback:** `cloud/deploy/rollback.md`. During the pilot there is nothing to stop — delete the job, the repository and
+the service account, and leave the bucket unless its evidence is also unwanted.
 
 **Decision needed:** the project id, confirmation that its billing account is the intended one, and the region.
 
@@ -208,14 +320,25 @@ retry is added, and no proxy or user-agent change is attempted.
 
 ## D. Scheduler cutover
 
-**What:** exactly two changes, and never both schedulers active at once.
+**What:** two recorded preconditions, then one script that creates the only thing able to fire the job by itself.
 
-1. Disable the Windows task (disable, not delete): `Disable-ScheduledTask -TaskName 'EGX-Research-Collector-v1'`.
-2. Resume the cloud schedule: `gcloud scheduler jobs resume aqr-daily-collection --region=europe-west1`.
+1. Disable the Windows task (disable, not delete) and record it:
+   `Disable-ScheduledTask -TaskName 'EGX-Research-Collector-v1'`, then
+   `powershell -NoProfile -ExecutionPolicy Bypass -File cloud\deploy\record-windows-task.ps1`.
+2. Record the pilot: `bash cloud/deploy/record-pilot.sh` reads the last two executions and the bucket's state pointers
+   and writes the evidence file.
+3. Run `bash cloud/deploy/cutover.sh --apply --pilot-evidence=… --windows-evidence=…`. It grants `roles/run.invoker` on
+   this one job, creates the schedule at `30 19 * * *` `Africa/Cairo` with no retry, and then asserts that **exactly one
+   scheduler targets the job**.
 
-**Then verify, and record the verification:** the Windows task reports `Disabled`; `gcloud scheduler jobs list
---region=europe-west1` reports exactly one `ENABLED` job at `30 19 * * *` `Africa/Cairo`; and the first normal cloud
-run's `state/runs/<run>/run.json` is read the next morning — the record, not "the job ran".
+**What the gate actually checks:** that the pilot evidence says two executions succeeded, that state persisted, that
+the verdict is `PASS`, and that it names an image in this project and region; and that the Windows task reports
+`Disabled` with no next run. It cannot prove those observations were true — the owner's approval is the real gate — but
+it does refuse a missing, failed or still-enabled record, which is the mistake that matters.
+
+**Then verify, and record the verification:** `gcloud scheduler jobs describe aqr-daily-collection …` shows `ENABLED`
+at `30 19 * * *` `Africa/Cairo`; the Windows task shows `Disabled`; and the first normal cloud run's
+`state/runs/<run>/run.json` is read the next morning — the record, not "the job ran".
 
 **Decision needed:** the cutover date, and confirmation of the order above (Windows first, so the two cannot both fire
 on the same evening).
@@ -239,3 +362,10 @@ Owner: answer A–D in the packet (push, project/billing/region, pilot execution
 branch, run `deploy.sh --apply`, execute one pilot and report its record, then perform the cutover and verify that
 exactly one scheduler is active. Independent of those answers, the next local step is the 2026-11-16 19:30 Cairo
 scheduled run, which is the first live exercise of the installed T-093 fix and should be read before the cutover.
+
+**State of this packet.** Five things are pending, and none of them has been done: the push (A), the cloud resources and
+billing (B), the live capture (C), the data transfer (E), and the scheduler change (D). Everything else is finished and
+recorded: the deployment commit is `357ad3a3f54c`, its upload manifest is
+`outputs/tasks/T-094/deploy/upload-manifest-357ad3a3f54c.tsv`, the plan output is `deploy-plan.txt` beside it, and the
+offline verification is `verify-plan.txt`. This packet itself is the commit after that one; nothing in it changes what
+would be uploaded.
