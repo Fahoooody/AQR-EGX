@@ -36,6 +36,10 @@ as the first candidate), private GitHub for source control, and the website kept
 - Collector state: `data/manifest.sqlite` 5.3 MB (WAL, `-wal` empty), 643 captures, 222 current securities, one
   mapping `data/mapping/3f2c9285….csv`. `data/collector.lock` is a stale lock body (pid 17292, 2026-11-15T17:32:14Z);
   harmless by design — `ProcessLock` uses an OS lock, the body is informational.
+- **Rechecked during this pass:** Windows task `State=Ready`, `LastRunTime=2026-11-15 19:30:01`,
+  `LastTaskResult=1`, `NextRunTime=2026-11-16 19:30`. No 2026-11-16 run directory has landed (latest is still
+  `20261115T173003345Z`), so there is no new evidence about T-093. The Windows schedule was left active; nothing in
+  this pass disabled, paused or changed it.
 
 ## What the run actually needs (dependency inventory)
 
@@ -70,8 +74,14 @@ image installs pydantic, `google-cloud-storage` and tzdata and nothing else.
   the object's generation. GCS implementation imports lazily; a directory implementation is used by the tests.
 - `state.py` — the lease (create-only, three-hour TTL, takeover only by deleting the generation that was read), the
   SQLite round trip (backup API → `integrity_check` + six required tables → upload only if verified), the two pointers
-  (`last_good`, `last_healthy`), and pruning that never removes an object a pointer names.
-- `cli.py` — `run`, `plan`, `pull`, `verify-state`, `status`.
+  (`last_good`, `last_healthy`), pruning that never removes an object a pointer names, and the **bounded restore
+  profile** (database, manifest, mapping, document state, run records, the 60 newest capture folders and the market
+  index within 256 MiB; `raw/`, `archives/` and older captures stay in the bucket).
+- `pilot.py` — the separate acceptance rules. It never rewrites an exit code; it says whether an honest `PARTIAL` is the
+  one scoped failure the pilot was allowed to produce, and whether the offline restore matched the first run's database
+  object, generation and SHA-256 without making a source request.
+- `cli.py` — `run`, `offline-restore`, `plan`, `pull`, `verify-state`, `status`. Both pilot records carry the exact
+  image digest and the Cloud Run execution name.
 
 **`cloud/`** — the packaged inputs and the pilot: `collector/` (four files + `PROVENANCE.md` with hashes), `mapping/`,
 `Dockerfile`, `entrypoint.sh`, `requirements.txt`, and `deploy/`:
@@ -82,9 +92,10 @@ and `record-windows-task.ps1` (which write that evidence), `verify-plan.py` (the
 **`docs/CLOUD_DAILY_COLLECTION.md`** — the operator runbook: steps, verdicts, state layout, pilot, cutover, retrieval,
 local dry run, and what it deliberately does not do.
 
-**Tests** — seven new files, 63 tests: plan parity, the verdict matrix, the lease and the SQLite round trip, the
-packaged collector against offline fixtures, two consecutive end-to-end executions, retrieval, and the deployment plan
-itself.
+**Tests** — eight new files, 82 tests in the final local run: plan parity, the verdict matrix (including the machine-
+readable component states), the lease and the SQLite round trip, the pilot acceptance rules, bounded restore, the
+packaged collector against offline fixtures, two consecutive end-to-end executions plus an offline restore, retrieval,
+and the deployment plan itself.
 
 ## Findings from the inspection of what would be pushed
 
@@ -120,7 +131,9 @@ Recorded without printing any value:
 
 ## Checks (stamps under `outputs/tasks/T-094/runs/`)
 
-All through `scripts\verify.ps1`, in the mandated form, in this worktree.
+The earlier runs were made through `scripts\verify.ps1`, in the mandated form, in this worktree. The final runs were
+made directly against the same virtual-environment interpreter because `verify.ps1` began failing silently here; no
+stamp is claimed for a run that could not be stamped.
 
 | Check | Result | Stamp |
 |---|---|---|
@@ -128,10 +141,7 @@ All through `scripts\verify.ps1`, in the mandated form, in this worktree.
 | Market build / watch / API / publication / outcome / status / collector bridge / outcome contract (186 passed, 24 deselected) | PASS | `20261116T013655465Z_011f44_21497917` |
 | `-m invariant` partition (567 passed, 3 skipped, 4396 deselected) | PASS | `20261116T013739319Z_c1a7ab_21497917` |
 | The seven files above plus `test_cloud_deploy_plan.py` (63 tests) | PASS | `20261116T061638293Z_13c08b_1e5992cf` |
-
-The 63-test run was repeated after the review fixes and passed again (63 collected, exit 0). The stamp above is from the
-run before those fixes; the later runs were executed directly against the same interpreter because `verify.ps1` began
-failing silently in this environment, and a stamp that cannot be produced is not evidence.
+| Final eight-file T-094 set (82 tests, including pilot acceptance, bounded restore and the offline execution) | PASS | direct run; no stamp |
 
 ### The deployment plan, verified without a cloud project
 
@@ -142,16 +152,19 @@ failing silently in this environment, and a stamp that cannot be produced is not
 ok   scripts parse
 ok   10 commands, one build mode, every flag belongs to its command
 ok   the pilot creates no scheduler
-ok   manifest 184 files / 3441429 bytes from 357ad3a3f54c
+ok   manifest 185 files / 3468972 bytes from 0c80d1adb87f
 ok   the image only needs files that are in the manifest
 ok   the cutover refuses to run until the pilot passed and the task is disabled
 ```
 
-It parses every command the plan prints, checks each flag against the command it belongs to, rejects `--tag` together
-with `--config`, recomputes the manifest from the commit, resolves each container path back through the Dockerfile's
-`COPY` instructions, and exercises the cutover gate with good, failed and still-enabled evidence. Two negative tests
-prove it can fail: reintroducing `--config` beside `--tag` and reverting the scheduler check to name matching both make
-it exit 1 with the specific reason.
+The 185/3,468,972 line is the verifier's total including the staged root `Dockerfile`; the deployment packet's
+184/3,466,863 excludes that byte-identical duplicate. It parses every command the plan prints, checks each flag against
+the command it belongs to, rejects `--tag` together with `--config`, requires the job to be deployed by digest with
+`AQR_IMAGE_DIGEST` and `AQR_RESTORE_PROFILE=bounded`, recomputes the manifest from the commit, resolves each container
+path back through the Dockerfile's `COPY` instructions, and exercises the cutover gate with good, failed, digest-
+mismatched, unscoped-`PARTIAL`, unbounded and still-enabled evidence. Negative tests prove it can fail: reintroducing
+`--config` beside `--tag`, reverting the scheduler check to name matching, and changing any new gate all make it exit 1
+with the specific reason.
 
 ### The image, built and run locally
 
@@ -189,6 +202,14 @@ and found two blockers and five should-fix items. All were fixed in `03f5409` an
   runs. Class B reads were understated tenfold in the cost model, and the bucket role was wider than needed
   (`objectAdmin` → `objectUser`).
 
+A second independent review of the digest/bounded-restore revision found one blocker and two should-fix items, all fixed
+in `0c80d1a`: the execution list is newest-first, so positional mapping swapped the live record with the offline one and
+would have failed a correct pilot; it now matches by the execution name recorded inside each record, and the list no
+longer hides a third execution behind `--limit=2`. `raw_archive_preserved` was only comparing bucket listings before and
+after a read-only restore, which could never fail; the restore now records `skipped_raw_objects`/`skipped_raw_bytes`, the
+offline record must prove raw objects were skipped, and cutover refuses evidence without that proof. The reviewer also
+noted that the negative evidence set no longer exercised the `verdict=PASS` gate; it does again.
+
 Earlier PASS stamps on intermediate states: `20261116T012641886Z_2597e2` (collector), `20261116T012601587Z_049164`
 (state), `20261116T012432227Z_d51d6a` (runner), `20261116T012903095Z_b17f3d` (end-to-end),
 `20261116T013048373Z_8f331c` (whole new suite). Interrupted or superseded runs are not claimed.
@@ -210,9 +231,14 @@ behaviour and guards against the buggy line returning.
   project with the roles `deploy.sh` binds; whether the sources accept a European Cloud IP under the existing caps; and
   the region's real latency against the 600-second budget the cost model assumes. The plan, the manifest, the image and
   the cutover gate are verified; the cloud is not.
-- **T-093's live validation remains pending.** It needs the 19:30 Cairo run of 2026-11-16. Nothing here claims it
-  passed, and the cloud job does not depend on that run having happened — but the same collector code is what it will
-  execute, so the first cloud pilot run is also its first live exercise.
+- **T-093's live validation remains pending.** The 2026-11-16 19:30 Cairo run had not landed when this pass ended: the
+  task still reported `Ready`, `LastRunTime=2026-11-15 19:30:01`, `LastTaskResult=1`, `NextRunTime=2026-11-16 19:30`, and
+  the newest run directory was `20261115T173003345Z`. Nothing here claims the fix passed; the first cloud pilot run is
+  still its first live exercise.
+- **The bounded restore is a cutover requirement, not a speed tweak.** It is tested against a synthetic raw archive and
+  a 62-capture fixture, but the byte count in a real project is still a planning value. Cutover refuses an unbounded or
+  over-limit pilot, and the offline record reports the actual downloaded bytes. Older captures and raw payloads remain
+  in the bucket; a full local recovery uses `--profile full`.
 - **A fresh cloud state starts from the packaged mapping** (a 2026-10-05 snapshot of 222 securities baked into the
   image). History rebuilds under the ordinary caps, so the first evenings will publish `PARTIAL` rather than
   `COMPLETE`, and the mapping only changes when a new image is built. Seeding from the PC is a separate decision.
@@ -233,7 +259,7 @@ One place for every decision that is waiting on the owner. Nothing below has bee
 
 ## A. Push to the private remote
 
-**What:** push `task/T-094` (7 commits on top of `6ea1b60`, 34 files, all new) and, separately, the integration branch
+**What:** push `task/T-094` (11 commits on top of `6ea1b60`) and, separately, the integration branch
 `claude/egx-quant-lab-build-xrej1s` (650 unpushed commits, the campaign's existing backlog).
 
 **Why it is safe:** the remote is private (verified); the 259 files added across the unpushed range and the 34 files in
@@ -257,31 +283,30 @@ Artifact Registry repository, one image, and one Cloud Run job (1 task, 1 vCPU, 
 **What it does not create: a Cloud Scheduler job.** The pilot is manual by construction — `deploy.sh` contains no
 `scheduler jobs create`, does not enable the Cloud Scheduler API, and ends by asserting that no scheduler targets the
 job. The schedule is created by `cutover.sh` in section D, after the pilot passes and the Windows task is recorded as
-disabled. A failed pilot therefore costs one execution instead of a night of them.
+disabled. A failed pilot therefore costs one permitted live collection plus one read-only execution, instead of a night
+of live runs.
 
 **Where:** `europe-west1` is the prepared default — Tier 1, and the same region as the bucket, the image repository and
 the job, so nothing crosses a region boundary. `me-central1` remains the alternative if the sources turn out to be
 closer to Doha; it is Tier 2 and costs more per vCPU-second.
 
-**Cost, recalculated for standard Cloud Run jobs in `europe-west1`:** about **$0.55/month** in the first month, about
-**$0.77/month** after a year as the restore grows. The earlier $0.00 claim was wrong and is corrected in
-`cloud/deploy/cost.md`, which now itemises compute, build, image storage, state storage, Class A/B operations, logs and
-network, and states three things the previous estimate had wrong:
-
-* the Cloud Run free tier is published for **request-based billing**, and jobs are billed per instance with a one-minute
-  minimum — so the pilot's compute ($0.52/month) is not covered by it;
-* the Cloud Storage free tier applies **only** in `us-east1`, `us-west1` and `us-central1`, so a `europe-west1` bucket
-  gets none of it;
-* Class B reads are ~36,000/month, not ~3,600, because every execution restores the whole published tree.
+**Cost, recalculated for standard Cloud Run jobs in `europe-west1`:** about **$0.02/month** while the standard Jobs
+allowance remains, or about **$0.54/month** if the billing account has already used it ($0.52 compute plus ~$0.02
+storage and operations). Google's Belgium example — 730 one-minute executions in `europe-west1`, 1 vCPU and 512 MiB —
+is priced at **$0.00**, or **$0.45 without the free tier**. Our 18,000 vCPU-seconds and 36,000 GiB-seconds per month use
+about 5% of the 342,857 vCPU-second and 642,857 GiB-second allowances. `cloud/deploy/cost.md` itemises build, image
+storage, state storage, bounded restore operations, logs and network, and corrects the two earlier mistakes: jobs do get
+the allowance, but the Cloud Storage free tier is **US-only**, so a `europe-west1` bucket is not free. The bounded
+profile also stops the Class B read line from growing with history.
 
 **The exact upload.** The image is built from one commit, not from the worktree:
 
 | | |
 |---|---|
-| Commit | `357ad3a3f54c350765fe2415c783bc8d6cd4e061` |
-| Files | 183, plus the staged root `Dockerfile` |
-| Bytes | 3,439,320 |
-| Manifest | `outputs/tasks/T-094/deploy/upload-manifest-357ad3a3f54c.tsv` (path, size and SHA-256 per file) |
+| Commit | `0c80d1adb87f90f5e697519350a77dd724a0ba8b` |
+| Files | 184, plus the staged root `Dockerfile` |
+| Bytes | 3,466,863 |
+| Manifest | `outputs/tasks/T-094/deploy/upload-manifest-0c80d1adb87f.tsv` (path, size and SHA-256 per file) |
 
 The list is explicit: `cloud/Dockerfile`, `cloud/entrypoint.sh`, `cloud/requirements.txt`, the four collector scripts,
 `cloud/collector/PROVENANCE.md`, `cloud/mapping/egx_current_mapping.csv`, `config/mubasher_units.json`, and every file
@@ -298,7 +323,10 @@ already exist, read-only.
 and public access prevention; the service account with `roles/storage.objectUser` on that bucket only; the Artifact
 Registry repository; `roles/artifactregistry.writer` for **both** default Cloud Build identities (a project uses one or
 the other, and binding only the modern one leaves the push failing like a network error) and
-`roles/artifactregistry.reader` for the Cloud Run service agent; then the build and the job.
+`roles/artifactregistry.reader` for the Cloud Run service agent; then the build and the job. The build's **sha256 digest
+is resolved after the push**; the job is deployed by digest, not by tag, and receives `AQR_IMAGE_DIGEST` plus
+`AQR_RESTORE_PROFILE=bounded`. Every pilot record therefore names the same immutable image, and the scheduled restore
+keeps the raw archive in the bucket.
 
 **Rollback:** `cloud/deploy/rollback.md`. During the pilot there is nothing to stop — delete the job, the repository and
 the service account, and leave the bucket unless its evidence is also unwanted.
@@ -316,7 +344,9 @@ step's log keeps the body, and the outcome is `CRITICAL` (required) or `DEGRADED
 result is written to the run record and to this task file; the source's access limits are not worked around, no
 retry is added, and no proxy or user-agent change is attempted.
 
-**Decision needed:** permission for one manual pilot execution, in the chosen region.
+**Decision needed:** permission for **one** manual live collection in the chosen region, followed by **one** offline
+restore execution of the same image. The live collection is expected to exit 3 with a scoped `PARTIAL`; do not approve a
+second live run to make that number zero.
 
 ## D. Scheduler cutover
 
@@ -325,16 +355,21 @@ retry is added, and no proxy or user-agent change is attempted.
 1. Disable the Windows task (disable, not delete) and record it:
    `Disable-ScheduledTask -TaskName 'EGX-Research-Collector-v1'`, then
    `powershell -NoProfile -ExecutionPolicy Bypass -File cloud\deploy\record-windows-task.ps1`.
-2. Record the pilot: `bash cloud/deploy/record-pilot.sh` reads the last two executions and the bucket's state pointers
-   and writes the evidence file.
-3. Run `bash cloud/deploy/cutover.sh --apply --pilot-evidence=… --windows-evidence=…`. It grants `roles/run.invoker` on
-   this one job, creates the schedule at `30 19 * * *` `Africa/Cairo` with no retry, and then asserts that **exactly one
-   scheduler targets the job**.
+2. Record the pilot: `bash cloud/deploy/record-pilot.sh` reads **all** executions (requiring exactly two in total),
+   matches each run record to its execution by name, and writes one evidence file. The live execution is expected to be
+   the failed one; the offline restore is expected to be the successful one.
+3. Run `bash cloud/deploy/cutover.sh --apply --pilot-evidence=… --windows-evidence=…`. It first checks that the job's
+   current image digest is still the digest in the pilot evidence, then grants `roles/run.invoker` on this one job,
+   creates the schedule at `30 19 * * *` `Africa/Cairo` with no retry, and finally asserts that **exactly one scheduler
+   targets the job**.
 
-**What the gate actually checks:** that the pilot evidence says two executions succeeded, that state persisted, that
-the verdict is `PASS`, and that it names an image in this project and region; and that the Windows task reports
-`Disabled` with no next run. It cannot prove those observations were true — the owner's approval is the real gate — but
-it does refuse a missing, failed or still-enabled record, which is the mistake that matters.
+**What the gate actually checks:** exactly one live collection and one offline restore; one exact `sha256` digest shared
+by both records and the job; the live execution kept its nonzero exit 3 and its `PARTIAL` was scoped to `mubasher`
+after the required EGX capture succeeded and a snapshot was published; the offline execution made no source request and
+restored the first run's database object with the same generation and SHA-256; the restore was bounded within its byte
+limit and skipped the raw archive; state persisted and the verdict is `PASS`; and the Windows task reports `Disabled`
+with no next run. It cannot prove those observations were true — the owner's approval is the real gate — but it refuses
+a missing, mismatched, unscoped, unbounded or still-enabled record.
 
 **Then verify, and record the verification:** `gcloud scheduler jobs describe aqr-daily-collection …` shows `ENABLED`
 at `30 19 * * *` `Africa/Cairo`; the Windows task shows `Disabled`; and the first normal cloud run's
@@ -358,14 +393,17 @@ on the same evening).
 
 ## Next action
 
-Owner: answer A–D in the packet (push, project/billing/region, pilot execution, cutover date). On approval I push the
-branch, run `deploy.sh --apply`, execute one pilot and report its record, then perform the cutover and verify that
-exactly one scheduler is active. Independent of those answers, the next local step is the 2026-11-16 19:30 Cairo
-scheduled run, which is the first live exercise of the installed T-093 fix and should be read before the cutover.
+Owner: answer A–D in the packet (push, project/billing/region, one live collection plus one offline restore, cutover
+date). On approval I push the branch, run `deploy.sh --apply`, execute the two pilot runs and report their records, then
+perform the cutover and verify that exactly one scheduler is active. Independent of those answers, the next local step
+is still the 2026-11-16 19:30 Cairo scheduled run, which had not landed at the end of this pass and is the first live
+exercise of the installed T-093 fix.
 
-**State of this packet.** Five things are pending, and none of them has been done: the push (A), the cloud resources and
-billing (B), the live capture (C), the data transfer (E), and the scheduler change (D). Everything else is finished and
-recorded: the deployment commit is `357ad3a3f54c`, its upload manifest is
-`outputs/tasks/T-094/deploy/upload-manifest-357ad3a3f54c.tsv`, the plan output is `deploy-plan.txt` beside it, and the
-offline verification is `verify-plan.txt`. This packet itself is the commit after that one; nothing in it changes what
-would be uploaded.
+**State of this packet.** Five things are pending, and none has been done: the push (A), the cloud resources and billing
+(B), the one live collection plus one offline restore (C), the data transfer (E), and the scheduler change (D). The
+Windows task was read only and remains `Ready`/active. Everything else is finished and recorded: the deployment commit
+is `0c80d1adb87f90f5e697519350a77dd724a0ba8b`, its upload manifest is
+`outputs/tasks/T-094/deploy/upload-manifest-0c80d1adb87f.tsv` (184 files / 3,466,863 bytes, plus the staged root
+`Dockerfile`), the plan output is `deploy-plan.txt` beside it, and the offline verification is `verify-plan.txt`. The
+packet commit after that one changes only documentation and campaign evidence; nothing in it changes what would be
+uploaded.
