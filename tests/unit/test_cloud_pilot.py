@@ -48,7 +48,7 @@ def offline_record() -> dict:
                      "db_generation": 7, "db_sha256": SHA},
         "restore": {"db_object": "state/db/manifest-live-1.sqlite", "db_generation": 7, "db_sha256": SHA,
                     "local_db_sha256": SHA, "profile": "bounded", "limit_bytes": 100000,
-                    "downloaded_bytes": 12000},
+                    "downloaded_bytes": 12000, "skipped_raw_objects": 2, "skipped_raw_bytes": 64},
         "outcome": {"state": "HEALTHY", "exit_code": 0},
     }
 
@@ -87,6 +87,7 @@ def test_offline_restore_must_match_generation_hash_and_image():
         "restore_profile_bounded": lambda r: r["restore"].update(profile="full"),
         "restore_within_byte_bound": lambda r: r["restore"].update(downloaded_bytes=100001),
         "raw_archive_preserved": lambda r: r.update(archive_preserved=False),
+        "raw_archive_left_in_bucket": lambda r: r["restore"].update(skipped_raw_objects=0, skipped_raw_bytes=0),
     }
     for name, damage in cases.items():
         record = copy.deepcopy(offline_record())
@@ -143,6 +144,7 @@ def test_bounded_restore_keeps_the_raw_archive_remote_and_reports_the_db_generat
     assert report.limit_bytes == 100000
     assert 0 < report.downloaded_bytes <= report.limit_bytes
     assert report.skipped_objects >= 3 and report.skipped_bytes > 0
+    assert report.skipped_raw_objects == 1 and report.skipped_raw_bytes == 16
 
     local = tmp_path / "local" / "data"
     assert (local / S.DB_NAME).is_file()
@@ -159,7 +161,9 @@ def test_bounded_restore_keeps_the_raw_archive_remote_and_reports_the_db_generat
 
 def test_the_evidence_helper_binds_both_records_to_one_digest(tmp_path):
     executions = tmp_path / "executions.tsv"
-    executions.write_text("exec-live\t0\t1\nexec-offline\t1\t0\n", encoding="utf-8")
+    # Newest first, as gcloud returns it: the offline restore ran last and is therefore first here. The helper must
+    # match by the execution name inside each record, not by list position.
+    executions.write_text("exec-offline\t1\t0\nexec-live\t0\t1\n", encoding="utf-8")
     live = live_record()
     live["execution_name"] = "exec-live"
     offline = offline_record()
@@ -187,6 +191,7 @@ def test_the_evidence_helper_binds_both_records_to_one_digest(tmp_path):
     assert fields["restored_db_generation_match"] == "yes"
     assert fields["restored_db_sha256_match"] == "yes"
     assert fields["restore_profile"] == "bounded"
+    assert fields["raw_archive_skipped"] == "yes"
 
     offline["restore"]["db_generation"] = 8
     offline_path.write_text(json.dumps(offline), encoding="utf-8")

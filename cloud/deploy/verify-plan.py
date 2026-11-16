@@ -210,7 +210,8 @@ def check_pilot_creates_no_scheduler(output: str) -> None:
     recorder = (DEPLOY / "record-pilot.sh").read_text(encoding="utf-8")
     check("executions_succeeded=2" not in recorder,
           "the pilot can no longer require two successful executions: the live PARTIAL exits 3")
-    check("image_digest" in recorder, "the pilot evidence must be bound to the exact image digest")
+    check("--image-digest" in recorder and "IMAGE_DIGEST" in recorder,
+          "the pilot evidence must be bound to the exact image digest")
     # The check has to look at what a scheduler points at. The schedule is `aqr-daily-collection` and the job is
     # `aqr-daily-collector`, so matching the scheduler's own name can never find it.
     check("httpTarget.uri" in source, "deploy.sh should identify schedulers by their target, not by their name")
@@ -341,7 +342,8 @@ def write_evidence(directory: Path, *, job: str, region: str, state: str, next_r
         "offline_execution_counts_expected": "yes", "live_pilot_accepted": "yes",
         "offline_pilot_accepted": "yes", "restored_db_generation_match": "yes",
         "restored_db_sha256_match": "yes", "restore_profile": "bounded", "restore_within_limit": "yes",
-        "raw_archive_preserved": "yes", "state_persisted": persisted, "verdict": verdict,
+        "raw_archive_preserved": "yes", "raw_archive_skipped": "yes",
+        "state_persisted": persisted, "verdict": verdict,
         "recorded_at_utc": "2026-11-16T00:00:00Z",
     }
     values.update(overrides)
@@ -370,7 +372,7 @@ def check_cutover(tmp: Path) -> None:
     for required in ("image_digest", "live_collections=1", "offline_restores=1", "live_pilot_accepted=yes",
                      "offline_pilot_accepted=yes", "restored_db_generation_match=yes",
                      "restored_db_sha256_match=yes", "restore_profile=bounded", "restore_within_limit=yes",
-                     "raw_archive_preserved=yes"):
+                     "raw_archive_preserved=yes", "raw_archive_skipped=yes"):
         check(required in source, f"cutover.sh does not gate on {required}")
 
     bare = cutover([])
@@ -394,20 +396,22 @@ def check_cutover(tmp: Path) -> None:
     check("not disabled" in result.stderr, "cutover.sh should name the Windows task as the reason")
 
     failures = [
-        ("failed", {"verdict": "FAIL", "state_persisted": "no"}),
+        ("failed", {"verdict": "FAIL"}),
         ("digest", {"image_digest": ""}),
         ("live", {"live_pilot_accepted": "no"}),
         ("generation", {"restored_db_generation_match": "no"}),
         ("hash", {"restored_db_sha256_match": "no"}),
         ("unbounded", {"restore_profile": "full", "restore_within_limit": "no"}),
         ("archive", {"raw_archive_preserved": "no"}),
+        ("raw-skip", {"raw_archive_skipped": "no"}),
     ]
     for name, overrides in failures:
         directory = tmp / name
         directory.mkdir()
-        pilot, windows = write_evidence(directory, job="aqr-daily-collector", region="europe-west1",
-                                        state="Disabled", next_run="none", verdict="PASS", persisted="yes",
-                                        **overrides)
+        values = {"job": "aqr-daily-collector", "region": "europe-west1", "state": "Disabled",
+                  "next_run": "none", "verdict": "PASS", "persisted": "yes"}
+        values.update(overrides)
+        pilot, windows = write_evidence(directory, **values)
         result = cutover([f"--pilot-evidence={pilot}", f"--windows-evidence={windows}"])
         check(result.returncode != 0, f"cutover.sh accepted {name} evidence")
 

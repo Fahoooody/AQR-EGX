@@ -79,6 +79,8 @@ require_line "$PILOT_EVIDENCE" "restore_within_limit=yes" \
   "the restore exceeded the byte limit planned for the job's memory and disk"
 require_line "$PILOT_EVIDENCE" "raw_archive_preserved=yes" \
   "the bounded restore changed the raw archive in the bucket"
+require_line "$PILOT_EVIDENCE" "raw_archive_skipped=yes" \
+  "the restore did not skip the raw archive; boundedness is unproven"
 require_line "$PILOT_EVIDENCE" "state_persisted=yes" "the pilot did not show state surviving between executions"
 require_line "$PILOT_EVIDENCE" "verdict=PASS" "the recorded pilot verdict is not PASS"
 grep -q "^image=${REGION}-docker\.pkg\.dev/${PROJECT}/" "$PILOT_EVIDENCE" \

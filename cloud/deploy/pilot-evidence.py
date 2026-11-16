@@ -43,10 +43,23 @@ def read_executions(path: Path) -> list[dict]:
     return rows
 
 
-def one(records: list[dict], execution: str, kind: str, label: str) -> dict | None:
-    matches = [r for r in records if r.get("kind") == kind and r.get("execution_name") == execution]
+def one(records: list[dict], kind: str, label: str) -> dict | None:
+    matches = [r for r in records if r.get("kind") == kind]
     if len(matches) != 1:
-        print(f"error: expected one {label} record for {execution}, found {len(matches)}", file=sys.stderr)
+        print(f"error: expected one {label} record, found {len(matches)}", file=sys.stderr)
+        return None
+    return matches[0]
+
+
+def execution_for(executions: list[dict], name: str | None, label: str) -> dict | None:
+    """Match by the execution name recorded inside the run record, never by list position.
+
+    The executions are read newest first, so the offline restore is usually first. A positional mapping swapped the
+    two records and made a correct pilot fail; kind-based matching also catches a rerun of the live collection.
+    """
+    matches = [e for e in executions if e["name"] == name]
+    if len(matches) != 1:
+        print(f"error: expected one execution named {name!r} for {label}, found {len(matches)}", file=sys.stderr)
         return None
     return matches[0]
 
@@ -61,12 +74,15 @@ def build(args) -> tuple[dict, bool]:
     if len(executions) != 2:
         print(f"error: expected two executions, found {len(executions)}", file=sys.stderr)
         return {}, False
-    live_exec, offline_exec = executions[0], executions[1]
-    live = one([r for p in args.live_files if (r := read_json(Path(p)))],
-               live_exec["name"], "live-collection", "live collection")
-    offline = one([r for p in args.offline_files if (r := read_json(Path(p)))],
-                  offline_exec["name"], "offline-restore", "offline restore")
+    live_records = [r for p in args.live_files if (r := read_json(Path(p)))]
+    offline_records = [r for p in args.offline_files if (r := read_json(Path(p)))]
+    live = one(live_records, "live-collection", "live collection")
+    offline = one(offline_records, "offline-restore", "offline restore")
     if live is None or offline is None or not DIGEST_RE.fullmatch(digest):
+        return {}, False
+    live_exec = execution_for(executions, live.get("execution_name"), "live collection")
+    offline_exec = execution_for(executions, offline.get("execution_name"), "offline restore")
+    if live_exec is None or offline_exec is None or live_exec["name"] == offline_exec["name"]:
         return {}, False
 
     live_check = pilot.expected_partial_acceptance(live, image_digest=digest)
@@ -90,12 +106,14 @@ def build(args) -> tuple[dict, bool]:
     limit = int(restored.get("limit_bytes") or 0)
     downloaded = int(restored.get("downloaded_bytes") or 0)
     within = bool(limit) and downloaded <= limit
+    raw_skipped = int(restored.get("skipped_raw_objects") or 0) > 0 \
+        and int(restored.get("skipped_raw_bytes") or 0) > 0
     live_counts_ok = live_exec["succeeded"] == 0 and live_exec["failed"] == 1
     offline_counts_ok = offline_exec["succeeded"] == 1 and offline_exec["failed"] == 0
     persisted = bool(first_backup.get("db_object")) and bool(offline.get("run_id"))
     passed = (live_check["accepted"] and offline_check["accepted"] and live_counts_ok
               and offline_counts_ok and bool(generation_match) and bool(sha_match)
-              and within and persisted and archive_ok)
+              and within and persisted and archive_ok and raw_skipped)
 
     lines = {
         "pilot_mode": "one-live-one-offline",
@@ -134,6 +152,9 @@ def build(args) -> tuple[dict, bool]:
         "raw_archive_objects_before": str(raw.get("objects_before", "")),
         "raw_archive_objects_after": str(raw.get("objects_after", "")),
         "raw_archive_preserved": yes(archive_ok),
+        "raw_archive_skipped_objects": str(restored.get("skipped_raw_objects") or 0),
+        "raw_archive_skipped_bytes": str(restored.get("skipped_raw_bytes") or 0),
+        "raw_archive_skipped": yes(raw_skipped),
         "missing_components": ",".join(pilot.PLANNED_MISSING_COMPONENTS),
         "snapshot_file": str(live.get("snapshot_file") or ""),
         "state_persisted": yes(persisted),

@@ -262,6 +262,8 @@ class RestoreReport:
     market_bytes: int = 0
     skipped_objects: int = 0
     skipped_bytes: int = 0
+    skipped_raw_objects: int = 0
+    skipped_raw_bytes: int = 0
     profile: str = "full"
     limit_bytes: int = 0
     downloaded_bytes: int = 0
@@ -275,6 +277,7 @@ class RestoreReport:
                 "db_counts": self.db_counts, "tree_objects": self.tree_objects, "tree_bytes": self.tree_bytes,
                 "market_objects": self.market_objects, "market_bytes": self.market_bytes,
                 "skipped_objects": self.skipped_objects, "skipped_bytes": self.skipped_bytes,
+                "skipped_raw_objects": self.skipped_raw_objects, "skipped_raw_bytes": self.skipped_raw_bytes,
                 "profile": self.profile, "limit_bytes": self.limit_bytes,
                 "downloaded_bytes": self.downloaded_bytes, "capture_window": self.capture_window,
                 "seconds": round(self.seconds, 2), "empty_state": self.empty_state}
@@ -337,6 +340,9 @@ def restore(store: RemoteStore, *, collector_root: Path, market_home: Path,
             if not _profile_allows(relative, allowed):
                 report.skipped_objects += 1
                 report.skipped_bytes += info.size
+                if prefix == TREE_PREFIX and relative.startswith("raw/"):
+                    report.skipped_raw_objects += 1
+                    report.skipped_raw_bytes += info.size
                 continue
             child = _window_for(relative, profile.recent_tree_families)
             if child is not None:
@@ -344,6 +350,9 @@ def restore(store: RemoteStore, *, collector_root: Path, market_home: Path,
                 if owners is not None and child not in windows[owners]:
                     report.skipped_objects += 1
                     report.skipped_bytes += info.size
+                    if prefix == TREE_PREFIX and relative.startswith("raw/"):
+                        report.skipped_raw_objects += 1
+                        report.skipped_raw_bytes += info.size
                     continue
             path = destination / relative
             if path.is_file() and path.stat().st_size == info.size:

@@ -138,6 +138,8 @@ def offline_restore_acceptance(record: dict, *, image_digest: str,
     object_ok = bool(target_object) and restored.get("db_object") == target_object
     limit = int(restored.get("limit_bytes") or 0)
     downloaded = int(restored.get("downloaded_bytes") or 0)
+    raw_skipped = int(restored.get("skipped_raw_objects") or 0) > 0 \
+        and int(restored.get("skipped_raw_bytes") or 0) > 0
     checks = [
         _check("image_digest_bound", valid_digest(image_digest)
                and record.get("image_digest") == image_digest,
@@ -163,5 +165,8 @@ def offline_restore_acceptance(record: dict, *, image_digest: str,
                f"downloaded={downloaded}, limit={limit}"),
         _check("raw_archive_preserved", record.get("archive_preserved") is True,
                f"archive_preserved={record.get('archive_preserved')!r}"),
+        _check("raw_archive_left_in_bucket", raw_skipped,
+               f"skipped_raw_objects={restored.get('skipped_raw_objects')!r}, "
+               f"skipped_raw_bytes={restored.get('skipped_raw_bytes')!r}"),
     ]
     return _summary(checks)

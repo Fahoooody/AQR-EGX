@@ -174,6 +174,10 @@ def test_a_failed_step_is_visible_in_the_record_and_the_state_is_still_published
 def test_the_offline_execution_restores_the_database_published_by_the_first(monkeypatch, job):
     for key, value in env_for(job).items():
         monkeypatch.setenv(key, value)
+    # Give the first run a raw archive to publish. The offline restore must skip it, not merely leave it alone.
+    raw = job["work"] / "collector" / "data" / "raw" / "aa"
+    raw.mkdir(parents=True, exist_ok=True)
+    (raw / "blob.bin").write_bytes(b"raw archive evidence")
     assert cli.main(["run", "--run-id", "run-live"]) == 0
     store = cli.store_from_env({"AQR_STATE_DIR": str(job["bucket"])})
     first = store.read_json(f"{S.RUNS_PREFIX}/run-live/run.json")

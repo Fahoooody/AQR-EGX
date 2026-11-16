@@ -42,11 +42,13 @@ case "$IMAGE_DIGEST" in
   *) die "the job image ${JOB_IMAGE} is not pinned to a sha256 digest; the pilot cannot be bound to it" ;;
 esac
 
+# List more than two so a rerun cannot hide behind --limit=2. The verifier then requires exactly two in total; the
+# records are matched to executions by their recorded execution name, not by this list's newest-first position.
 gcloud run jobs executions list --job="$JOB" --project="$PROJECT" --region="$REGION" \
-       --limit=2 --sort-by='~metadata.creationTimestamp' \
+       --limit=100 --sort-by='~metadata.creationTimestamp' \
        --format='value(metadata.name,status.succeededCount,status.failedCount)' > "$TMP/executions.tsv"
 [ "$(grep -c . "$TMP/executions.tsv" || true)" -eq 2 ] \
-  || die "expected exactly two executions (one live, one offline restore)"
+  || die "expected exactly two executions in total (one live, one offline restore); found more"
 
 RUN_IDS=$(gcloud storage ls "gs://${BUCKET}/state/runs/" 2>/dev/null \
             | sed 's#.*/runs/##; s#/$##' | grep . | sort -u || true)
