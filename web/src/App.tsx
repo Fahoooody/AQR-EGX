@@ -226,6 +226,28 @@ export function App() {
             </Empty>
           </div>
         ) : null}
+        {needsReport && reports.isError ? (
+          <div className="ob aq-page">
+            <Empty title="Daily reports could not be loaded" icon="warn">
+              The daily reports feed failed to load (
+              {reports.error instanceof Error ? reports.error.message : String(reports.error)}). You can still open:
+              <span className="row" style={{ justifyContent: "center", marginTop: 10, flexWrap: "wrap", gap: 8 }}>
+                <button type="button" className="btn" onClick={() => go({ view: "portfolio" }, true)}>
+                  Portfolio (live records &amp; cash)
+                </button>
+                <button type="button" className="btn" onClick={() => go({ view: "market" }, true)}>
+                  Market data
+                </button>
+                <button type="button" className="btn" onClick={() => go({ view: "research" }, true)}>
+                  Research (Quant &amp; ML workbenches)
+                </button>
+                <button type="button" className="btn" onClick={() => go({ view: "system" }, true)}>
+                  Data &amp; system
+                </button>
+              </span>
+            </Empty>
+          </div>
+        ) : null}
         {!mode ? (session.error ? <ErrorBox error={session.error} /> : <Loading what="Starting EGX Quant Lab" />) : null}
         <Suspense fallback={<Loading />}>
           {url.view === "home" && mode ? <Home report={report} reportsReady={reports.isSuccess} reportsFailed={reports.isError} mode={mode} url={url} go={go} /> : null}
@@ -235,7 +257,7 @@ export function App() {
           ) : null}
           {url.view === "overview" && props ? <OverviewPage {...props} /> : null}
           {url.view === "stock" && props ? <StockPage {...props} /> : null}
-          {url.view === "portfolio" && mode && (reports.isSuccess || report) ? (
+          {url.view === "portfolio" && mode && !reports.isLoading ? (
             <PortfolioPage rid={report?.report_id} report={report} url={url} go={go} theme={theme} mode={mode} />
           ) : null}
           {url.view === "workspace" && props ? <WorkspacePage {...props} /> : null}
