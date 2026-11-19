@@ -473,6 +473,69 @@ class ReadService:
                        "are saved in this home: each change adds a new version and keeps the earlier ones. Every edit "
                        "changes a profile's identity, and saved results keep the identity they ran with.")))
 
+    def execution_profiles(self) -> A.Envelope[A.ExecutionProfiles]:
+        """Shipped and home-saved execution scenario profiles (spread, slippage, impact, reserves, settlement)."""
+        from egxlab.execution import scenarios as ES
+
+        ro = Store.open_readonly(self.settings.db_path) if self.settings.db_path.exists() else None
+        try:
+            if ro is not None:
+                try:
+                    ro = ES.pin_home_execution_profiles(ro)
+                except sqlite3.OperationalError as e:
+                    if "no such table" not in str(e):
+                        raise
+                    ro.close()
+                    ro = None
+            profiles = ES.load_execution_profiles(store=ro)
+            versions = (
+                {pid: len(ES.home_execution_versions(ro, pid)) for pid in profiles if pid.startswith(ES.HOME_EXEC_PREFIX)}
+                if ro is not None
+                else {}
+            )
+        finally:
+            if ro is not None:
+                ro.close()
+        rows = []
+        for pid in sorted(profiles):
+            p = profiles[pid]
+            desc = p.describe()
+            rows.append(
+                A.ExecutionProfileRow(
+                    profile_id=pid,
+                    basis=p.basis,
+                    label=p.label,
+                    identity=p.identity(),
+                    effective_from=desc["effective_from"],
+                    fee_profile=desc["fee_profile"],
+                    version=p.version,
+                    half_spread_bps=desc["half_spread_bps"],
+                    slippage_bps=desc["slippage_bps"],
+                    impact_bps_at_full_volume=desc["impact_bps_at_full_volume"],
+                    linear_impact_bps=desc["linear_impact_bps"],
+                    cash_reserve_pct=desc["cash_reserve_pct"],
+                    min_trade_egp=desc["min_trade_egp"],
+                    settlement_days=p.settlement_days,
+                    excluded=list(p.excluded),
+                    provenance=p.provenance,
+                    source="home" if pid.startswith(ES.HOME_EXEC_PREFIX) else "shipped",
+                    versions=versions.get(pid),
+                    description=desc,
+                )
+            )
+        return A.Envelope[A.ExecutionProfiles](
+            meta=self.meta("SYSTEM"),
+            data=A.ExecutionProfiles(
+                profiles=rows,
+                default_profile=ES.DEFAULT_EXECUTION_PROFILE,
+                editable=True,
+                edit_note=(
+                    "Shipped scenarios stay read-only; saving a home-exec-* scenario appends an immutable version in "
+                    "this home's store without altering earlier runs."
+                ),
+            ),
+        )
+
     @staticmethod
     def _parse_as_of_cutoff(as_of: str | None) -> datetime | None:
         from egxlab.extract.common import end_of_day_cairo

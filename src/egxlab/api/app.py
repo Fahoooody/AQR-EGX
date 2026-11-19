@@ -54,10 +54,12 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
        "font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 WRITE_ACTIONS = ["record-fill", "record-cash", "record-correction", "approve-strategy", "save-layout", "ml-build-dataset",
                  "ml-run", "ml-tune", "candidate", "quant-run", "quant-preset-save", "quant-study-run", "save-question",
-                 "fee-profile-save", "numeric-fact-verify"]
+                 "fee-profile-save", "execution-profile-save", "numeric-fact-verify"]
 FEE_PROFILE_EFFECT = ("SCENARIO ASSUMPTION saved in this home: runs that name this profile from now on use the new "
                       "version; results already recorded keep the version they ran with. Not a verified fee schedule, "
                       "and it changes no ledger entry.")
+EXECUTION_PROFILE_EFFECT = ("EXECUTION SCENARIO saved in this home: runs selecting this profile bind to the new "
+                            "version; prior saved experiments retain their recorded assumptions.")
 CANDIDATE_EFFECT = ("RESEARCH_ONLY: the staged histories feed no report, recommendation, portfolio value, order or "
                     "backtest. Price basis stays UNKNOWN.")
 ML_EFFECT = ("DEMO research record only: it feeds no report, strategy, gate, recommendation or order. Not investment "
@@ -390,6 +392,14 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         return A.Envelope[A.ActionResult](meta=svc.meta("SYSTEM"),
                                           data=A.ActionResult(ok=ok, message=msg, effect=FEE_PROFILE_EFFECT if ok else ""))
 
+    def save_execution_profile(_: Request, p: A.ExecutionProfileIn) -> Any:
+        from egxlab.contracts import utcnow
+        from egxlab.ui import actions
+
+        ok, msg = actions.submit_execution_profile(settings.db_path, p.model_dump(mode="json"), saved_at=utcnow())
+        return A.Envelope[A.ActionResult](meta=svc.meta("SYSTEM"),
+                                          data=A.ActionResult(ok=ok, message=msg, effect=EXECUTION_PROFILE_EFFECT if ok else ""))
+
     def verify_numeric_fact(_: Request, p: A.NumericFactVerifyIn) -> Any:
         from egxlab.ui import actions
 
@@ -621,6 +631,7 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         R("/api/v1/ledger", read(lambda r: svc.ledger())),
         R("/api/v1/risk-profiles", read(lambda r: svc.risk_profiles(r.query_params.get("report")))),
         R("/api/v1/engine-settings/fee-profiles", read(lambda r: svc.fee_profiles())),
+        R("/api/v1/engine-settings/execution-profiles", read(lambda r: svc.execution_profiles())),
         R("/api/v1/engine-settings/run-pins", read(lambda r: svc.run_pins())),
         R("/api/v1/engine-settings/fee-estimate", read(lambda r: svc.fee_estimate(
             broker=r.query_params.get("broker"), plan=r.query_params.get("plan"),
@@ -658,6 +669,7 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         R("/api/v1/actions/approve-strategy", write(A.ApprovalIn, approve), methods=["POST"]),
         R("/api/v1/actions/save-question", write(A.SavedQuestionIn, save_question), methods=["POST"]),
         R("/api/v1/actions/fee-profile-save", write(A.FeeProfileIn, save_fee_profile), methods=["POST"]),
+        R("/api/v1/actions/execution-profile-save", write(A.ExecutionProfileIn, save_execution_profile), methods=["POST"]),
         R("/api/v1/actions/numeric-fact-verify", write(A.NumericFactVerifyIn, verify_numeric_fact), methods=["POST"]),
         R("/api/v1/ml", read(ml_overview)),
         R("/api/v1/ml/runs/{run_id}", read(ml_run_detail)),

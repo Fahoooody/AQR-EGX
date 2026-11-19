@@ -232,6 +232,28 @@ function EngineForm({ engine, cost_fields, onRan }: { engine: Engine; cost_field
   const [seed, setSeed] = useState("1");
   const [costs, setCosts] = useState<Record<string, string>>(() =>
     Object.fromEntries(cost_fields.filter((c) => c.name !== "fee_profile").map((c) => [c.name, c.default == null ? "" : String(c.default)])));
+  const execQ = useQuery({
+    queryKey: ["execution-profiles"],
+    queryFn: () => api.executionProfiles(),
+    enabled: engine.uses_costs,
+    retry: false,
+  });
+  const [execProfileId, setExecProfileId] = useState<string>("");
+  const execProfiles = execQ.data?.data.profiles ?? [];
+  const selectedExec = execProfiles.find((p) => p.profile_id === execProfileId) ?? null;
+  const applyExecProfile = (pid: string) => {
+    setExecProfileId(pid);
+    const chosen = execProfiles.find((p) => p.profile_id === pid);
+    if (!chosen) return;
+    setCosts((prev) => ({
+      ...prev,
+      ...(Object.prototype.hasOwnProperty.call(prev, "spread_bps") ? { spread_bps: chosen.half_spread_bps } : {}),
+      ...(Object.prototype.hasOwnProperty.call(prev, "slippage_bps") ? { slippage_bps: chosen.slippage_bps } : {}),
+      ...(Object.prototype.hasOwnProperty.call(prev, "impact_bps_at_full_volume")
+        ? { impact_bps_at_full_volume: chosen.impact_bps_at_full_volume }
+        : {}),
+    }));
+  };
   const [problem, setProblem] = useState<string | null>(null);
   const [body, setBody] = useState<S.QuantRunBody | null>(null);
   const [result, setResult] = useState<Outcome>(null);
@@ -257,9 +279,10 @@ function EngineForm({ engine, cost_fields, onRan }: { engine: Engine; cost_field
     if ("error" in rpanel) return setProblem(rpanel.error);
     const rs = optionalNumber("Run seed", seed);
     if ("error" in rs) return setProblem(rs.error);
-    let costBody: Record<string, number> | null = null;
+    let costBody: Record<string, number | string> | null = null;
     if (engine.uses_costs) {
       costBody = {};
+      if (execProfileId) costBody.execution_profile = execProfileId;
       for (const [k, raw] of Object.entries(costs)) {
         const r = optionalNumber(k, raw);
         if ("error" in r) return setProblem(r.error);
@@ -311,8 +334,33 @@ function EngineForm({ engine, cost_fields, onRan }: { engine: Engine; cost_field
       {engine.uses_costs ? (
         <>
           <SubHead>Cost assumptions</SubHead>
-          <p className="dim small">Fee profile: owner-flat-egp2, modeled fees (EGP 2 per executed order; not a verified all-in fee).
-            Everything below is an assumption you state, not a market term.</p>
+          <p className="dim small">
+            Fee profile: {selectedExec ? selectedExec.fee_profile : "owner-flat-egp2"}, modeled fees.
+            Everything below is an assumption you state, not a market term.
+          </p>
+          {execProfiles.length > 0 ? (
+            <div className="stack" style={{ gap: 4 }}>
+              <label className="field">Execution scenario preset (T-100)
+                <select value={execProfileId} onChange={(e) => applyExecProfile(e.target.value)}>
+                  <option value="">Manual cost inputs below (default)</option>
+                  {execProfiles.map((p) => (
+                    <option key={p.profile_id} value={p.profile_id}>
+                      {p.profile_id} [{p.basis} v{p.version}] — {p.half_spread_bps}/{p.slippage_bps}/{p.impact_bps_at_full_volume} bps, T+{p.settlement_days}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {selectedExec ? (
+                <span className="dim small">
+                  Applied by simulator: {selectedExec.fee_profile}, half-spread {selectedExec.half_spread_bps} bps,
+                  slippage {selectedExec.slippage_bps} bps, sqrt impact {selectedExec.impact_bps_at_full_volume} bps.
+                  Pinned rule metadata only (not enforced by panel simulators): linear impact {selectedExec.linear_impact_bps} bps,
+                  reserve {selectedExec.cash_reserve_pct}%, min trade EGP {selectedExec.min_trade_egp},
+                  T+{selectedExec.settlement_days} from {selectedExec.effective_from}.
+                </span>
+              ) : null}
+            </div>
+          ) : null}
           <div className="grid3">
             {cost_fields.filter((c) => c.name !== "fee_profile").map((c) => (
               <div key={c.name}>

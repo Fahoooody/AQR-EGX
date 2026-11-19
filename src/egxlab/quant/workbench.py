@@ -410,7 +410,29 @@ def run_experiment(qhome: QuantHome, engine: str, *, panel_spec: dict[str, Any],
     extra = [k for k in up if k not in spec.requires and k not in spec.optional_requires]
     if extra:
         raise ValueError(f"{engine} does not accept upstream output(s) {extra}")
-    cost = CostAssumptions.from_params(costs or {}, store=store or demo_store or staging_store) if spec.uses_costs else None
+    cost = None
+    exec_scenario = None
+    if spec.uses_costs:
+        from egxlab.execution import scenarios as ES
+
+        active_store = ES.pin_home_execution_profiles(store or demo_store or staging_store)
+        raw_costs = dict(costs or {})
+        exec_pid = raw_costs.pop("execution_profile", None)
+        if exec_pid is not None:
+            ep = ES.get_execution_profile(str(exec_pid), store=active_store)
+            base_cost = ep.to_cost_assumptions(store=active_store)
+            merged = {
+                "fee_profile": base_cost.fee_profile,
+                "spread_bps": base_cost.spread_bps,
+                "slippage_bps": base_cost.slippage_bps,
+                "impact_bps_at_full_volume": base_cost.impact_bps_at_full_volume,
+                **raw_costs,
+            }
+            cost = CostAssumptions.from_params(merged, store=active_store)
+            overrides = {k: v for k, v in raw_costs.items() if k in CostAssumptions.__dataclass_fields__}
+            exec_scenario = {"identity": ep.identity(), **ep.describe(), **({"overrides": overrides} if overrides else {})}
+        else:
+            cost = CostAssumptions.from_params(raw_costs, store=active_store)
     impl = implementation(engine)
     version = f"{spec.version}+{impl['source_sha256'][:12]}"
     prov = dict(upstream_provenance or {})
@@ -422,8 +444,11 @@ def run_experiment(qhome: QuantHome, engine: str, *, panel_spec: dict[str, Any],
     # experiment saved earlier keeps its id
     up_ident = {"upstream": up_digest, **({"upstream_provenance": prov} if prov else {})}
     ident = {**p, **up_ident} if up_digest else dict(p)
+    cost_desc = cost.describe() if cost else None
+    if cost_desc is not None and exec_scenario is not None:
+        cost_desc = {**cost_desc, "execution_scenario": exec_scenario}
     base = dict(engine=engine, engine_version=version, seed=seed, code_revision=code_revision,
-                capability=dict(spec.capability), costs=cost.describe() if cost else None)
+                capability=dict(spec.capability), costs=cost_desc)
     try:
         panel = build_panel(panel_spec, demo_store=demo_store, staging_store=staging_store, now=now)
     except P.PanelRefused as e:
