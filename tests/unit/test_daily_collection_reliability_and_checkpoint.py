@@ -339,3 +339,143 @@ def test_collector_snapshot_fetch_failure_circular_reference_reproduction_and_fi
         assert parsed["error"] == "URLError: <urlopen error [Errno 11001] getaddrinfo failed>"
         assert len(parsed["requests"]) == prior + 1
         assert "requests" not in parsed["requests"][-1]
+
+
+def test_trace_collector_runs_surfaces_failed_snapshot_provenance_even_when_step_exits_zero(tmp_path):
+    """Post-patch collector writes valid snapshot provenance.json with 'error' instead of crashing
+    with ValueError/interruption.json and exits 0 from egx-market-observation.
+    trace_collector_runs must surface failed_snapshot_captures + note without mutating interrupted_captures."""
+    collector = tmp_path / "collector_root"
+    runs_dir = collector / "runs"
+    cap_dir = collector / "captures" / "20261118T173004766351Z_807"
+    run_dir = runs_dir / "20261118T173002994Z"
+    cap_dir.mkdir(parents=True)
+    run_dir.mkdir(parents=True)
+
+    (cap_dir / "provenance.json").write_text(
+        json.dumps(
+            {
+                "source": "egx",
+                "kind": "snapshot",
+                "day_key": "2026-11-18",
+                "fetched_at_utc": "2026-11-18T17:30:04.768655+00:00",
+                "finished_at_utc": "2026-11-18T17:30:15.925260+00:00",
+                "task_id": 5664,
+                "attempt_id": 807,
+                "error": "URLError: <urlopen error [Errno 11001] getaddrinfo failed>",
+                "requests": [
+                    {
+                        "call_id": 923,
+                        "url": "https://beta.egx.com.eg/api/bff/egx/market-watch?Page=1&PageSize=50&SortBy=name&SortDescending=false",
+                        "fetched_at_utc": "2026-11-18T17:30:04.768655+00:00",
+                        "error": "URLError: <urlopen error [Errno 11001] getaddrinfo failed>",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (cap_dir.parent / "20261118T173005999999Z_808").mkdir()
+    (cap_dir.parent / "20261118T173005999999Z_808" / "provenance.json").write_text(
+        json.dumps(
+            {
+                "source": "egx",
+                "kind": "history",
+                "day_key": "2026-11-18",
+                "fetched_at_utc": "2026-11-18T17:30:06+00:00",
+                "error": "ignored non-snapshot error",
+                "requests": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    (run_dir / "run.json").write_text(
+        json.dumps(
+            {
+                "started_stamp_utc": "20261118T173002994Z",
+                "started_at_utc": "2026-11-18T17:30:02.994000+00:00",
+                "finished_at_utc": "2026-11-18T17:33:47.991853+00:00",
+                "steps": [
+                    {"step": "egx-market-observation", "exit_code": 0, "timed_out": False, "optional": False},
+                    {"step": "market-pipeline", "exit_code": 0, "timed_out": False, "optional": False},
+                ],
+                "outcome": {
+                    "state": "DEGRADED_MARKET_OUTPUT",
+                    "exit_code": 3,
+                    "reasons": ["the market pipeline published a PARTIAL snapshot (its own exit code 2)"],
+                },
+                "admission": "RESEARCH_ONLY",
+                "production_eligible": False,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    traces = status_api.trace_collector_runs(collector, limit=6)
+    assert len(traces) == 1
+    t = traces[0]
+    assert t["interrupted_captures"] == []
+    assert t["failed_snapshot_captures"] == [
+        {
+            "capture": "20261118T173004766351Z_807",
+            "attempt_id": 807,
+            "task_id": 5664,
+            "started_at_utc": "2026-11-18T17:30:04.768655+00:00",
+            "finished_at_utc": "2026-11-18T17:30:15.925260+00:00",
+            "error": "URLError: <urlopen error [Errno 11001] getaddrinfo failed>",
+            "request_errors": ["URLError: <urlopen error [Errno 11001] getaddrinfo failed>"],
+            "source_urls": [
+                "https://beta.egx.com.eg/api/bff/egx/market-watch?Page=1&PageSize=50&SortBy=name&SortDescending=false"
+            ],
+        }
+    ]
+    assert t["snapshot_capture_error_note"]
+    assert "getaddrinfo failed" in t["snapshot_capture_error_note"]
+
+    # Successful snapshot provenance (error: null) must NOT trigger failed_snapshot_captures,
+    # and unreadable run.json must still preserve the consistent empty schema.
+    ok_cap = collector / "captures" / "20261116T173007344090Z_783"
+    ok_run = runs_dir / "20261116T173005102Z"
+    bad_run = runs_dir / "20261115T000000000Z"
+    ok_cap.mkdir(parents=True)
+    ok_run.mkdir(parents=True)
+    bad_run.mkdir(parents=True)
+    (ok_cap / "provenance.json").write_text(
+        json.dumps(
+            {
+                "source": "egx",
+                "kind": "snapshot",
+                "fetched_at_utc": "2026-11-16T17:30:07.349218+00:00",
+                "finished_at_utc": "2026-11-16T17:30:16.099900+00:00",
+                "task_id": 5217,
+                "attempt_id": 783,
+                "error": None,
+                "requests": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (ok_run / "run.json").write_text(
+        json.dumps(
+            {
+                "started_stamp_utc": "20261116T173005102Z",
+                "started_at_utc": "2026-11-16T17:30:05.102000+00:00",
+                "finished_at_utc": "2026-11-16T17:34:08.218690+00:00",
+                "steps": [{"step": "egx-market-observation", "exit_code": 0, "timed_out": False, "optional": False}],
+                "outcome": {"state": "OK", "exit_code": 0, "reasons": []},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (bad_run / "run.json").write_text("{not-json", encoding="utf-8")
+
+    traces2 = status_api.trace_collector_runs(collector, limit=6)
+    by_stamp = {row["stamp"]: row for row in traces2}
+    assert by_stamp["20261116T173005102Z"]["failed_snapshot_captures"] == []
+    assert by_stamp["20261116T173005102Z"]["snapshot_capture_error_note"] is None
+    assert by_stamp["20261115T000000000Z"]["readable"] is False
+    assert by_stamp["20261115T000000000Z"]["failed_snapshot_captures"] == []
+    assert by_stamp["20261115T000000000Z"]["snapshot_capture_error_note"] is None
+
+
