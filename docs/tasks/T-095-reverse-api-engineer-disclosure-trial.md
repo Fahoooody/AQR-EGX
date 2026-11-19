@@ -113,7 +113,8 @@ credentials or browser state. No production collector file was touched.
 | New adapter tests only | PASS (6) | `20261119T130657751Z_398874_6ea1b607` after FAIL `20261119T130621889Z_eadcbb_6ea1b607` |
 | Adapter + collector bridge | PASS (39 passed, 2 deselected) | `20261119T130723988Z_77cfdd_6ea1b607` |
 | Review fixes + collector bridge | PASS (39 passed, 2 deselected) | `20261119T131431196Z_6aec89_199a42ee` |
-| Clean reviewed commit `938dbc0` | PASS (39 passed, 2 deselected, 0 changed paths) | `20261119T131630850Z_215fad_938dbc01` |
+| Reviewed code at `938dbc0` | PASS (39 passed, 2 deselected; 1 in-flight task-doc path dirty, code blobs unchanged) | `20261119T131630850Z_215fad_938dbc01` |
+| Bookkeeping correction at `bc2347e` | PASS (39 passed, 2 deselected; 1 in-flight task-doc path dirty, code blobs unchanged) | `20261119T132214321Z_ef594b_bc2347e2` |
 | Independent review | **APPROVE** after CHANGES_REQUIRED on `199a42e` | reviewer of `199a42e`, then `938dbc0` |
 
 ## Evidence paths
