@@ -12,22 +12,26 @@ from egxlab.staging import egx_disclosures as ed
 class _Response(io.BytesIO):
     status = 200
 
-    def __init__(self, payload: bytes):
+    def __init__(self, payload: bytes, headers: dict[str, str] | None = None):
         super().__init__(payload)
-        self.headers = {"Content-Type": "application/json", "Date": "Thu, 19 Nov 2026 13:00:00 GMT"}
+        self.headers = headers or {
+            "Content-Type": "application/json",
+            "Date": "Thu, 19 Nov 2026 13:00:00 GMT",
+        }
 
 
 class _Opener:
-    def __init__(self, payload: bytes | None = None, error: Exception | None = None):
+    def __init__(self, payload: bytes | None = None, error: Exception | None = None, response: _Response | None = None):
         self.payload = payload or b"{}"
         self.error = error
+        self.response = response
         self.calls = 0
 
     def open(self, request, timeout):
         self.calls += 1
         if self.error is not None:
             raise self.error
-        return _Response(self.payload)
+        return self.response or _Response(self.payload)
 
 
 def _request(status: int = 200) -> ed.RequestEvidence:
@@ -140,3 +144,68 @@ def test_successful_fetch_returns_sha256_and_shareable_request_evidence():
     assert evidence["cookies_sent"] is False
     assert evidence["authorization_sent"] is False
     assert evidence["headers"]["x-egx-bff-request"] == "1"
+
+
+def test_invalid_rows_are_retained_as_explicit_evidence():
+    valid = {
+        "code": 1,
+        "dateStamp": "2026-11-19T10:00:00",
+        "heading": "Valid",
+        "headingArabic": "صحيح",
+        "content": "",
+        "contentArabic": "كود رويترز : TEST.CA",
+        "isin": "EGS00001C001",
+    }
+    capture = ed.parse_feed(_payload([valid, {"code": "2", "heading": "Drifted"}]), request=_request())
+    assert len(capture.records) == 1
+    assert capture.records[0].reuters_code == "TEST.CA"
+    assert capture.invalid_rows == ({"code": "2", "heading": "Drifted"},)
+    assert capture.total_count == 2
+
+
+def test_refusal_evidence_keeps_status_headers_and_body_hash():
+    error = HTTPError(
+        ed.FEED_URL,
+        403,
+        "Forbidden",
+        {"Content-Type": "text/html", "Date": "Thu, 19 Nov 2026 13:00:00 GMT"},
+        io.BytesIO(b"Access Denied"),
+    )
+    client = ed.EgxDisclosureClient(min_interval_seconds=0, opener=_Opener(error=error))
+    with pytest.raises(ed.SourceRefused) as raised:
+        client.fetch(date_from="2026-11-01", date_to="2026-11-19")
+    evidence = raised.value.request.shareable()
+    assert raised.value.status == 403
+    assert evidence["response_headers"]["content-type"] == "text/html"
+    assert evidence["refusal_body_bytes"] == len(b"Access Denied")
+    assert evidence["refusal_body_sha256"] is not None
+
+
+def test_two_second_provider_floor_is_enforced():
+    moments = iter([0.0, 0.1, 0.1, 1.0, 3.0, 3.1, 3.1])
+    slept: list[float] = []
+    client = ed.EgxDisclosureClient(
+        min_interval_seconds=0,
+        opener=_Opener(_payload([])),
+        sleep=slept.append,
+        clock=lambda: "2026-11-19T13:00:00+00:00",
+        monotonic=lambda: next(moments),
+    )
+    client.fetch(date_from="2026-11-01", date_to="2026-11-19")
+    client.fetch(date_from="2026-11-01", date_to="2026-11-19")
+    assert client.min_interval_seconds == 2.0
+    assert len(slept) == 1
+    assert slept[0] == pytest.approx(1.1)
+
+
+def test_truncation_is_flagged_in_failure_evidence():
+    oversized = b"x" * (ed.MAX_RESPONSE_BYTES + 1)
+    client = ed.EgxDisclosureClient(
+        min_interval_seconds=0,
+        opener=_Opener(response=_Response(oversized)),
+    )
+    with pytest.raises(ed.DisclosureFetchError) as raised:
+        client.fetch(date_from="2026-11-01", date_to="2026-11-19")
+    assert raised.value.request is not None
+    assert raised.value.request.truncated is True
+    assert raised.value.request.response_bytes == ed.MAX_RESPONSE_BYTES

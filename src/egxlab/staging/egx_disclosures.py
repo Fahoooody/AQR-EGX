@@ -35,7 +35,8 @@ CHALLENGE_MARKERS = (
     b"just a moment",
 )
 PDF_RE = re.compile(r'href=\\?"([^"\\?]+\.pdf(?:\\?[^"\\]*)?)\\?"', re.I)
-REUTERS_RE = re.compile(r"Reuters Code\s*:\s*([A-Z0-9.\-=]+)", re.I)
+REUTERS_RE = re.compile(r"(?:Reuters Code|كود رويترز)\s*:\s*([A-Z0-9.\-=]+)", re.I)
+MAX_RESPONSE_BYTES = 5_000_000
 CORRECTION_RE = re.compile(r"correct|amend|تعد|تصحيح|إلغاء", re.I)
 
 
@@ -66,6 +67,10 @@ class RequestEvidence:
     http_date: str | None
     raw_sha256: str | None
     response_bytes: int | None
+    response_headers: dict[str, str] = field(default_factory=dict)
+    refusal_body_sha256: str | None = None
+    refusal_body_bytes: int | None = None
+    truncated: bool = False
     cookies_sent: bool = False
     authorization_sent: bool = False
 
@@ -83,6 +88,10 @@ class RequestEvidence:
             "http_date": self.http_date,
             "raw_sha256": self.raw_sha256,
             "response_bytes": self.response_bytes,
+            "response_headers": dict(self.response_headers),
+            "refusal_body_sha256": self.refusal_body_sha256,
+            "refusal_body_bytes": self.refusal_body_bytes,
+            "truncated": self.truncated,
             "cookies_sent": self.cookies_sent,
             "authorization_sent": self.authorization_sent,
         }
@@ -117,6 +126,7 @@ class FeedCapture:
     page_size: int | None
     total_pages: int | None
     raw_sha256: str
+    invalid_rows: tuple[dict[str, Any], ...] = field(default_factory=tuple)
 
     def records_by_code(self) -> dict[int, DisclosureRecord]:
         return {record.code: record for record in self.records}
@@ -198,8 +208,10 @@ def parse_feed(payload: bytes, *, request: RequestEvidence) -> FeedCapture:
     records: list[DisclosureRecord] = []
     seen: set[int] = set()
     duplicates: list[int] = []
+    invalid_rows: list[dict[str, Any]] = []
     for row in rows:
         if not isinstance(row, dict) or not isinstance(row.get("code"), int):
+            invalid_rows.append(dict(row) if isinstance(row, dict) else {"invalid_row": row})
             continue
         code = row["code"]
         if code in seen:
@@ -234,7 +246,9 @@ def parse_feed(payload: bytes, *, request: RequestEvidence) -> FeedCapture:
                 section=row.get("section") if isinstance(row.get("section"), str) else None,
                 pdf_urls=pdfs,
                 pdf_urls_raw=raw_pdfs,
-                publication_time_status="NAIVE_SOURCE_TIME_LOCATION_NOT_PROVEN",
+                publication_time_status=(
+                    "NAIVE_SOURCE_TIME_LOCATION_NOT_PROVEN" if row.get("dateStamp") else "MISSING_SOURCE_TIME"
+                ),
                 flags=tuple(flags),
                 source=dict(row),
             )
@@ -248,13 +262,35 @@ def parse_feed(payload: bytes, *, request: RequestEvidence) -> FeedCapture:
         page_size=body.get("pageSize") if isinstance(body.get("pageSize"), int) else None,
         total_pages=body.get("totalPages") if isinstance(body.get("totalPages"), int) else None,
         raw_sha256=hashlib.sha256(payload).hexdigest(),
+        invalid_rows=tuple(invalid_rows),
+    )
+
+
+def _redirect_evidence(req: Request, newurl: str) -> RequestEvidence:
+    now = _now()
+    return RequestEvidence(
+        url=newurl,
+        method=req.get_method() or "GET",
+        parameters={"redirect_target_host": urlsplit(newurl).hostname},
+        headers={},
+        started_at_utc=now,
+        finished_at_utc=now,
+        elapsed_ms=0.0,
+        status=None,
+        content_type=None,
+        http_date=None,
+        raw_sha256=None,
+        response_bytes=None,
     )
 
 
 class _AllowedRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         if urlsplit(newurl).hostname != ALLOWED_HOST:
-            raise SourceRefused("redirect outside the reviewed EGX host")
+            raise SourceRefused(
+                f"redirect outside the reviewed EGX host: {urlsplit(newurl).hostname}",
+                request=_redirect_evidence(req, newurl),
+            )
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -269,38 +305,60 @@ class EgxDisclosureClient:
         opener: Any | None = None,
         sleep: Callable[[float], None] | None = None,
         clock: Callable[[], str] | None = None,
+        monotonic: Callable[[], float] | None = None,
     ) -> None:
-        if min_interval_seconds < 0:
-            raise ValueError("min_interval_seconds must be >= 0")
-        self.min_interval_seconds = min_interval_seconds
+        self.min_interval_seconds = max(2.0, min_interval_seconds)
         self.timeout = timeout
         self.opener = opener or build_opener(_AllowedRedirect())
         self.sleep = sleep or time.sleep
         self.clock = clock or _now
+        self.monotonic = monotonic or time.monotonic
         self._last_call: float | None = None
 
     def fetch(self, *, page: int = 1, page_size: int = 20, date_from: str, date_to: str) -> FeedCapture:
         payload = build_payload(page=page, page_size=page_size, date_from=date_from, date_to=date_to)
         request = build_request(payload)
         if self._last_call is not None:
-            wait = self.min_interval_seconds - (time.monotonic() - self._last_call)
+            wait = self.min_interval_seconds - (self.monotonic() - self._last_call)
             if wait > 0:
                 self.sleep(wait)
         started = self.clock()
-        monotonic = time.monotonic()
+        monotonic = self.monotonic()
         status: int | None = None
         content_type: str | None = None
         http_date: str | None = None
+        response_headers: dict[str, str] = {}
         evidence: RequestEvidence | None = None
         try:
             with self.opener.open(request, timeout=self.timeout) as response:
                 status = getattr(response, "status", None)
-                content_type = response.headers.get("Content-Type")
-                http_date = response.headers.get("Date")
-                payload_bytes = response.read(5_000_000)
+                response_headers = {str(k).lower(): str(v) for k, v in response.headers.items()}
+                content_type = response_headers.get("content-type")
+                http_date = response_headers.get("date")
+                payload_bytes = response.read(MAX_RESPONSE_BYTES + 1)
         except HTTPError as exc:
+            refusal_headers = {str(k).lower(): str(v) for k, v in (exc.headers or {}).items()}
+            refusal_body = exc.fp.read(MAX_RESPONSE_BYTES + 1) if exc.fp is not None else b""
             status = exc.code
-            evidence = self._evidence(request, payload, started, monotonic, status, content_type, http_date, None, None)
+            evidence = self._evidence(
+                request,
+                payload,
+                started,
+                monotonic,
+                status,
+                refusal_headers.get("content-type"),
+                refusal_headers.get("date"),
+                None,
+                None,
+                response_headers=refusal_headers,
+                refusal_body=refusal_body,
+            )
+            if any(marker in refusal_body[:20000].lower() for marker in CHALLENGE_MARKERS):
+                raise SourceRefused(
+                    f"EGX returned an access challenge with HTTP {exc.code}",
+                    request=evidence,
+                    status=exc.code,
+                ) from exc
             if exc.code in {401, 403, 429}:
                 raise SourceRefused(f"EGX refused access with HTTP {exc.code}", request=evidence, status=exc.code) from exc
             raise DisclosureFetchError(f"EGX returned HTTP {exc.code}", request=evidence, status=exc.code) from exc
@@ -308,8 +366,11 @@ class EgxDisclosureClient:
             evidence = self._evidence(request, payload, started, monotonic, status, content_type, http_date, None, None)
             raise DisclosureFetchError(f"EGX request failed: {exc}", request=evidence) from exc
         finally:
-            self._last_call = time.monotonic()
+            self._last_call = self.monotonic()
 
+        truncated = len(payload_bytes) > MAX_RESPONSE_BYTES
+        if truncated:
+            payload_bytes = payload_bytes[:MAX_RESPONSE_BYTES]
         evidence = self._evidence(
             request,
             payload,
@@ -320,6 +381,8 @@ class EgxDisclosureClient:
             http_date,
             payload_bytes,
             len(payload_bytes),
+            response_headers=response_headers,
+            truncated=truncated,
         )
         if status in {401, 403, 429}:
             raise SourceRefused(f"EGX refused access with HTTP {status}", request=evidence, status=status)
@@ -336,18 +399,31 @@ class EgxDisclosureClient:
         http_date: str | None,
         payload: bytes | None,
         size: int | None,
+        *,
+        response_headers: dict[str, str] | None = None,
+        refusal_body: bytes | None = None,
+        truncated: bool = False,
     ) -> RequestEvidence:
+        header_map = {str(key).lower(): str(value) for key, value in request.header_items()}
         return RequestEvidence(
             url=request.full_url,
             method=request.get_method() or "POST",
             parameters=dict(params),
-            headers={str(key).lower(): str(value) for key, value in request.header_items()},
+            headers=header_map,
             started_at_utc=started,
             finished_at_utc=self.clock(),
-            elapsed_ms=round((time.monotonic() - monotonic) * 1000, 1),
+            elapsed_ms=round((self.monotonic() - monotonic) * 1000, 1),
             status=status,
             content_type=content_type,
             http_date=http_date,
             raw_sha256=hashlib.sha256(payload).hexdigest() if payload is not None else None,
             response_bytes=size,
+            response_headers=response_headers or {},
+            refusal_body_sha256=hashlib.sha256(refusal_body).hexdigest() if refusal_body is not None else None,
+            refusal_body_bytes=len(refusal_body) if refusal_body is not None else None,
+            truncated=truncated,
+            cookies_sent=any("cookie" in name for name in header_map),
+            authorization_sent=any(
+                name in {"authorization", "proxy-authorization"} or "token" in name for name in header_map
+            ),
         )
