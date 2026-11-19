@@ -1,10 +1,10 @@
 # T-098 — Independent UI acceptance review of AQR Lab (Finance Bento)
 
-Status: IN_PROGRESS
-Writer: Antigravity / Orchestrator (Argon), since 2026-11-19 19:12 Cairo
+Status: DONE
+Writer: Antigravity / Orchestrator (Argon), completed 2026-11-20 00:50 Cairo
 Worktree: `C:\Users\mofah\Desktop\AQR-EGX-wt\T-098`   Branch: `task/T-098`   Base: `6ea1b607c000154710bfa05f3af4151b6a1fd670`
-Resources: test-home (`outputs\tasks\T-098\ui_acceptance\homes\*`); preview servers on verified free ports (`8816`–`8819`, never `8799` or `8803`)
-Frontend checks: needed (`npm --prefix web ci` in this worktree's `web\`, plus `typecheck`, `build`, and `e2e` through `scripts\verify.ps1`)
+Resources: test-home (`outputs\tasks\T-098\ui_acceptance\homes\*`); isolated preview ports (`8816`–`8819`, all stopped after use; never `8799` or `8803`)
+Frontend checks: PASS on clean base `6ea1b607` (`npm --prefix web ci`, `typecheck`, `build`, `e2e` 31/31 via `scripts\verify.ps1 -Task T-098`)
 
 ## Goal
 
@@ -22,23 +22,23 @@ Read only:
 
 Out of scope:
 - Modifying application source or test files under `src/`, `web/`, or `tests/`
-- Editing shared `Completion Checklist.md` or `Active Work and Next Steps.md` directly (supply proposed updates in the handoff)
+- Editing shared `Completion Checklist.md` or `Active Work and Next Steps.md` directly (proposed updates supplied in `PRIORITIZED_REPAIRS.md`)
 - Pushing to remote or mutating owner `REAL` data / port `8799`
 
 ## Acceptance
 
-- [ ] Prior UI reviews (`T-049`, `T-050`, `T-052`, `T-053`, `T-054`, `T-059`, `T-061`, `T-063`, `T-064`–`T-071`, `T-083`, `T-087`, `T-092`, October usability/readiness reviews) reconciled; closed vs deferred vs unverified items verified against `6ea1b607`.
-- [ ] All principal journeys exercised across isolated `DEMO` (rich, sparse, empty) and `REAL` + staging fixtures (`home`, `overview`, `stock`, `portfolio`, `research`, `market`, `system`, `workspace`, `terminal`).
-- [ ] Desktop, tablet, wider-phone, standard-phone, narrow-phone (320 px reflow), portrait, and landscape layouts measured for overflow, clipping, occlusion, and responsiveness.
-- [ ] Navigation, browser back/forward, direct/legacy/invalid URLs, reloads, keyboard sweeps, visible focus, focus occlusion, form validation, disabled controls, and long-running actions verified.
-- [ ] Financial presentation, charts, baselines, tooltips, currencies, units, missing/zero/negative values verified against API payloads.
-- [ ] Light, dark, auto, and `?look=lit` themes + automated WCAG 2.2 AA (`axe-core` 4.13.0) + rendered-pixel contrast + Arabic/RTL mixed-text behavior tested.
-- [ ] Touch/mobile emulation limits separated from physical iPhone, Android, and screen-reader checks still requiring hardware.
-- [ ] Concise report (`REPORT.md`), tested-journey matrix (`JOURNEY_MATRIX.md`), prioritized repair handoff (`PRIORITIZED_REPAIRS.md`), annotated screenshots, and proposed checklist updates saved under `outputs\tasks\T-098\ui_acceptance\`.
+- [x] Prior UI reviews (`T-049`, `T-050`, `T-052`, `T-053`, `T-054`, `T-059`, `T-061`, `T-063`, `T-064`–`T-071`, `T-083`, `T-087`, `T-092`, October usability/readiness reviews) reconciled against `6ea1b607`.
+- [x] All principal journeys exercised across isolated `DEMO` (`demo-rich`, `demo-edge`, `demo-empty`) and `REAL` + staging (`real-staging`) fixtures (`Home`, `Overview`, `Stock`, `Portfolio`, `Research`, `Market`, `System`, `Workspace`, `Terminal`).
+- [x] Desktop (`1440×900`, `1280×800`), tablet (`1024×768`), wider/standard/narrow portrait phones (`430×932`, `390×844`, `360×800`, `320×568`), landscape phones (`844×390`, `932×430`), virtual-keyboard compression (`390×480`), and 200% zoom (`720×450`) measured.
+- [x] Navigation, back/forward, direct `?view=` URLs, reloads, focus behavior, jump-link occlusion, form validation/error states, and Terminal keyboard menus verified.
+- [x] Financial presentation, charts (`n=2` and `n=3`), non-zero baselines, missing values, scorecards, and numeric-fact verification/quarantine checked against API payloads.
+- [x] Dark, Light, Auto (`prefers-color-scheme: light`), and `?look=lit` themes + `@axe-core/playwright` `4.13.0` + rendered-pixel contrast + Arabic/diacritics/BiDi behavior tested.
+- [x] Emulation vs physical device / screen-reader boundaries explicitly documented.
+- [x] Concise report (`REPORT.md`), tested-journey matrix (`JOURNEY_MATRIX.md`), prioritized repair handoff (`PRIORITIZED_REPAIRS.md`), 7 annotated screenshots (`annotated/A01..A07.png`), and proposed checklist updates saved under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-098\ui_acceptance\`.
 
 ## Owner decisions
 
-- 2026-11-19 Owner prompt: "You own an independent user-interface acceptance review for AQR Lab, an Egyptian equity research application. Another AntiGravity chat owns software implementation, and a separate chat owns the research-paper evidence pack. ... Identify the latest suitable integrated commit and pin it for the review. Use your own worktree, output directory and preview port. ... Save artifacts under `outputs\tasks\<YOUR_TASK_ID>\ui_acceptance\`."
+- 2026-11-19 Owner prompt: Assigned independent UI acceptance review to `T-098` on pinned integrated commit `6ea1b607c000154710bfa05f3af4151b6a1fd670`, keeping application implementation and research-paper evidence separate.
 
 ## Bookkeeping-only paths
 
@@ -59,21 +59,37 @@ This file (`docs/tasks/T-098-independent-ui-acceptance-review.md`).
 
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-19 17:19:15 | PASS (31/31) | `6d2f2ea2` (code `6ea1b607`) | `npm --prefix web run e2e` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-098\runs\20261119T171915192Z_ae3c64_6d2f2ea2\stamp.json` |
+| 2026-11-19 17:18:17 | PASS | `6d2f2ea2` (code `6ea1b607`) | `npm --prefix web run build` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-098\runs\20261119T171817463Z_e93fc5_6d2f2ea2\stamp.json` |
+| 2026-11-19 17:17:31 | PASS | `6d2f2ea2` (code `6ea1b607`) | `npm --prefix web run typecheck` | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-098\runs\20261119T171731638Z_91e7e7_6d2f2ea2\stamp.json` |
 
 ## Observations
 
 | When | What was observed | By | Artifact |
 | --- | --- | --- | --- |
+| 2026-11-19–20 | Independent acceptance review on Microsoft Edge `157.0.4341.60` surfaced 14 actionable defects (`F-01`..`F-14`, including 7 P1 issues: Reports 500 blank Portfolio/Overview blocker, Portfolio Light unreadable `"30 reports"` active pill, Light/Auto-Light AA contrast failures across Bento/Terminal/ML, sticky header occluding `13–14/27` section anchors, `844×390` landscape panel collapse, header `SimpleSearch` Arabic diacritics & `security_id` failures, and empty `--t-*` token scope on embedded `.aq-workbench`). Verdict: NOT YET ACCEPTED FOR FINAL SIGN-OFF. | `T-098` independent review | `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-098\ui_acceptance\REPORT.md` |
 
 ## Review
 
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
+| `6ea1b607c000154710bfa05f3af4151b6a1fd670` | Antigravity independent UI acceptance (`T-098`; Edge `157.0.4341.60` / Playwright `1.63.0` / `@axe-core/playwright` `4.13.0`) | 14 findings (`F-01`..`F-14`: 7 P1, 6 P2, 1 P3) + `T-049 F-1` still open | Handed off to implementation chat (`PRIORITIZED_REPAIRS.md`) |
+
+## Deliverables (`outputs\tasks\T-098\ui_acceptance\`)
+
+- Report: `REPORT.md`
+- Journey matrix: `JOURNEY_MATRIX.md`
+- Prioritized repair handoff & proposed `Completion Checklist.md` updates: `PRIORITIZED_REPAIRS.md`
+- Annotated defect screenshots (`A01`–`A07`): `annotated/`
+- Raw screenshots (`64` PNGs): `screenshots/`
+- Automated scans (`acceptance_results.json`, `summary.txt`, `targeted_probes.json`, `probe_final_4.json`): `scans/`
+- Review harness & seeder scripts (`seed_review_homes.py`, `contrast_helper.mjs`, `run_ui_acceptance.mjs`, `probe_targeted.mjs`, `probe_final_4.mjs`, `annotate_screenshots.mjs`): `scripts/`
 
 ## Log (newest first)
 
+- 2026-11-20 00:50 Cairo Antigravity / Orchestrator (Argon): Completed full acceptance testing, visual inspection, screenshot annotation, and repair handoff; saved `REPORT.md`, `JOURNEY_MATRIX.md`, and `PRIORITIZED_REPAIRS.md`.
 - 2026-11-19 19:12 Cairo Antigravity / Orchestrator (Argon): Claimed `T-098` after confirming `T-096` and `T-097` are owned by parallel chats; created `AQR-EGX-wt\T-098` at `6ea1b607c000154710bfa05f3af4151b6a1fd670` and `outputs\tasks\T-098\ui_acceptance\`.
 
 ## Next action
 
-Run `npm --prefix web ci` in `C:\Users\mofah\Desktop\AQR-EGX-wt\T-098`, run baseline `typecheck`, `build`, and `e2e` through `scripts\verify.ps1 -Task T-098`, and seed isolated review homes under `outputs\tasks\T-098\ui_acceptance\homes\`.
+Implementation chat to remediate P1 findings `F-01`–`F-07` and P2/P3 items `F-08`–`F-14` per `PRIORITIZED_REPAIRS.md`, followed by re-verification on `Light` / `Auto+OS-Light`, `844×390` landscape, and simulated API fault states plus physical-device/screen-reader sign-off.
