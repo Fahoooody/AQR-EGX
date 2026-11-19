@@ -109,10 +109,15 @@ export const api = {
   ledger: () => get("/ledger", S.Ledger),
   riskProfiles: (rid?: string) => get(`/risk-profiles${rid ? `?report=${enc(rid)}` : ""}`, S.RiskProfiles),
   feeProfiles: () => get("/engine-settings/fee-profiles", S.FeeProfiles),
+  shortingProfiles: () => get("/engine-settings/shorting-profiles", S.ShortingProfiles),
   runPins: () => get("/engine-settings/run-pins", RunPins),
   // T-060/T-061: saves a home SCENARIO profile version; not sent when the service now serves another home
   saveFeeProfile: (body: S.FeeProfileBody, expectHome: string) =>
     send("POST", "/actions/fee-profile-save", body, S.ActionResult, expectHome),
+  saveShortingProfile: (body: S.ShortingProfileBody, expectHome: string) =>
+    send("POST", "/actions/shorting-profile-save", body, S.ActionResult, expectHome),
+  compareShorting: (body: { profile_id: string; strategy: string; initial_equity_egp: string; sessions: Array<{ session_date: string; close_price: string; target_short_weight: string }> }) =>
+    send("POST", "/research/short-compare", body, S.ShortCompareOut),
   research: () => get("/research", S.Research),
   scorecards: (params?: { scorecard_id?: string; as_of?: string }) => {
     const p = new URLSearchParams();

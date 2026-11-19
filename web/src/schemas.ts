@@ -177,6 +177,69 @@ export interface FeeProfileBody {
   excluded?: string[];
 }
 
+export const ShortingProfiles = z.object({
+  profiles: z.array(z.object({
+    profile_id: z.string(),
+    label: z.string(),
+    enabled: z.boolean(),
+    basis: z.string(),
+    effective_from: z.string(),
+    annual_borrow_bps: z.string().nullable(),
+    short_rebate_bps_annual: z.string(),
+    locate_fee_egp: z.string(),
+    initial_cash_margin_pct: z.string(),
+    maintenance_coverage_pct: z.string(),
+    cure_days: z.number().int(),
+    max_short_exposure_pct: z.string(),
+    max_single_position_pct: z.string(),
+    uptick_rule_required: z.boolean(),
+    dividend_in_lieu_multiplier: z.string(),
+    eligible_strategies: z.array(z.string()),
+    version: z.string(),
+    real_market_execution_allowed: z.boolean(),
+    rule7_status: z.string(),
+    provenance: z.string(),
+    source: z.string().default("shipped"),
+    versions: z.number().int().nullish(),
+    identity: z.string(),
+    description: z.record(z.string(), z.unknown()),
+  })),
+  default_profile: z.string(),
+  real_market_blocked: z.boolean(),
+  real_market_reason: z.string(),
+  editable: z.boolean(),
+  edit_note: z.string(),
+});
+export type TShortingProfiles = z.infer<typeof ShortingProfiles>;
+
+export interface ShortingProfileBody {
+  profile_id: string;
+  label: string;
+  enabled: boolean;
+  effective_from: string;
+  annual_borrow_bps?: string | null;
+  short_rebate_bps_annual: string;
+  locate_fee_egp: string;
+  initial_cash_margin_pct: string;
+  maintenance_coverage_pct: string;
+  cure_days: number;
+  max_short_exposure_pct: string;
+  max_single_position_pct: string;
+  uptick_rule_required: boolean;
+  dividend_in_lieu_multiplier: string;
+  eligible_strategies: string[];
+}
+
+export const ShortCompareOut = z.object({
+  evidence_status: z.string(),
+  real_market_execution_allowed: z.boolean(),
+  note: z.string(),
+  long_only: z.record(z.string(), z.unknown()),
+  short_enabled: z.record(z.string(), z.unknown()),
+  net_return_diff: z.number(),
+});
+export type TShortCompareOut = z.infer<typeof ShortCompareOut>;
+
 export const GateRow = z.object({
   name: z.string(), title: z.string(), explain: z.string(), passed: z.boolean(), value: z.unknown(),
   threshold: z.unknown(), note: z.string(),

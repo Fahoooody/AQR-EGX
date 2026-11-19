@@ -473,6 +473,105 @@ class ReadService:
                        "are saved in this home: each change adds a new version and keeps the earlier ones. Every edit "
                        "changes a profile's identity, and saved results keep the identity they ran with.")))
 
+    def shorting_profiles(self) -> A.Envelope[A.ShortingProfiles]:
+        """Default long-only baseline plus opt-in hypothetical competition shorting profiles (T-101)."""
+        from egxlab.execution import shorting as SH
+
+        ro = Store.open_readonly(self.settings.db_path) if self.settings.db_path.exists() else None
+        try:
+            if ro is not None:
+                try:
+                    ro = SH.pin_home_shorting_profiles(ro)
+                except sqlite3.OperationalError as e:
+                    if "no such table" not in str(e):
+                        raise
+                    ro.close()
+                    ro = None
+            profiles = SH.load_shorting_profiles(store=ro)
+            versions = (
+                {pid: len(SH.home_shorting_versions(ro, pid)) for pid in profiles if pid.startswith(SH.HOME_SHORT_PREFIX)}
+                if ro is not None
+                else {}
+            )
+        finally:
+            if ro is not None:
+                ro.close()
+        rows = []
+        for pid in sorted(profiles):
+            p = profiles[pid]
+            desc = p.describe()
+            rows.append(
+                A.ShortingProfileRow(
+                    profile_id=pid,
+                    label=p.label,
+                    enabled=p.enabled,
+                    basis=p.basis,
+                    effective_from=desc["effective_from"],
+                    annual_borrow_bps=desc["annual_borrow_bps"],
+                    short_rebate_bps_annual=desc["short_rebate_bps_annual"],
+                    locate_fee_egp=desc["locate_fee_egp"],
+                    initial_cash_margin_pct=desc["initial_cash_margin_pct"],
+                    maintenance_coverage_pct=desc["maintenance_coverage_pct"],
+                    cure_days=p.cure_days,
+                    max_short_exposure_pct=desc["max_short_exposure_pct"],
+                    max_single_position_pct=desc["max_single_position_pct"],
+                    uptick_rule_required=p.uptick_rule_required,
+                    dividend_in_lieu_multiplier=desc["dividend_in_lieu_multiplier"],
+                    eligible_strategies=list(p.eligible_strategies),
+                    version=p.version,
+                    real_market_execution_allowed=False,
+                    rule7_status=p.rule7_status,
+                    provenance=p.provenance,
+                    source="home" if pid.startswith(SH.HOME_SHORT_PREFIX) else "shipped",
+                    versions=versions.get(pid),
+                    identity=p.identity(),
+                    description=desc,
+                )
+            )
+        return A.Envelope[A.ShortingProfiles](
+            meta=self.meta("SYSTEM"),
+            data=A.ShortingProfiles(
+                profiles=rows,
+                default_profile=SH.DEFAULT_SHORTING_PROFILE,
+                real_market_blocked=True,
+                real_market_reason=(
+                    "UNVERIFIED_EGX_SHORT_RULES: real EGX shorting remains blocked until Rule 7 is amended by the "
+                    "owner, official launch & eligible ISIN list are confirmed, and primary broker tariffs exist."
+                ),
+                editable=True,
+                edit_note=(
+                    "All default runs remain strictly long-only (short-disabled-long-only). Opt-in home-short-* "
+                    "profiles append immutable versions for hypothetical competition research only."
+                ),
+            ),
+        )
+
+    def compare_shorting(self, p: A.ShortCompareIn) -> A.Envelope[A.ShortCompareOut]:
+        """In-memory long-only vs hypothetical short comparison (never writes to DB or unlocks real trading)."""
+        from egxlab.execution import shorting as SH
+
+        ro = Store.open_readonly(self.settings.db_path) if self.settings.db_path.exists() else None
+        try:
+            if ro is not None:
+                try:
+                    ro = SH.pin_home_shorting_profiles(ro)
+                except sqlite3.OperationalError as e:
+                    if "no such table" not in str(e):
+                        raise
+                    ro.close()
+                    ro = None
+            prof = SH.get_shorting_profile(p.profile_id, store=ro)
+        finally:
+            if ro is not None:
+                ro.close()
+        res = SH.compare_long_only_vs_short(
+            prof,
+            strategy=p.strategy,
+            sessions=[s.model_dump(mode="json") for s in p.sessions],
+            initial_equity_egp=p.initial_equity_egp,
+        )
+        return A.Envelope[A.ShortCompareOut](meta=self.meta("RESEARCH"), data=A.ShortCompareOut(**res))
+
     @staticmethod
     def _parse_as_of_cutoff(as_of: str | None) -> datetime | None:
         from egxlab.extract.common import end_of_day_cairo
