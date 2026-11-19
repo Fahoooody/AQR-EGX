@@ -154,7 +154,7 @@ function ShortProfileCard({
         </div>
         <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
           <button type="button" className="btn" disabled={busy} onClick={() => onCompare(p.profile_id)}>
-            Compare vs long-only
+            Compare vs no-short (flat cash)
           </button>
           {onEdit ? (
             <button type="button" className="btn" disabled={busy} onClick={() => onEdit(p)}>
@@ -333,7 +333,8 @@ export function ShortingSettingsSection() {
     <Section title="Engine settings: short selling (competition research, Rule 7 gated)" id="sys-shorting">
       <p className="small" style={{ margin: 0 }}>
         Default portfolio, replay, and scorecard workflows stay strictly long-only (`short-disabled-long-only`). Opt-in
-        profiles model FRA Decision 155/2026 collateral rules under hypothetical competition assumptions only.
+        profiles model collateral rules as reported in secondary summaries for FRA Decision 155/2026 (unarchived) under
+        hypothetical competition assumptions only; <code>cure_days</code> counts trading sessions.
       </p>
       {q.isLoading ? (
         <Loading what="Loading shorting profiles" />
@@ -356,7 +357,7 @@ export function ShortingSettingsSection() {
           </div>
           {cmp.error ? <ErrorBox error={cmp.error} /> : null}
           {cmpResult ? (
-            <div className="card stack" style={{ gap: 6 }} aria-label="Long-only vs short comparison">
+            <div className="card stack" style={{ gap: 6 }} aria-label="No-short baseline vs hypothetical short comparison">
               <div className="row" style={{ gap: 6, flexWrap: "wrap", alignItems: "center" }}>
                 <strong>Side-by-side synthetic check (100,000 EGP, pairs)</strong>
                 <Pill tone="warn">{cmpResult.evidence_status}</Pill>
@@ -364,10 +365,11 @@ export function ShortingSettingsSection() {
               </div>
               <p className="small" style={{ margin: 0 }}>{cmpResult.note}</p>
               <div className="small mono">
-                Long-only net: {(Number(cmpResult.long_only.net_return ?? 0) * 100).toFixed(2)}% ·{" "}
+                No-short (flat cash) net: {(Number(cmpResult.long_only.net_return ?? 0) * 100).toFixed(2)}% ·{" "}
                 Short-enabled net: {(Number(cmpResult.short_enabled.net_return ?? 0) * 100).toFixed(2)}% ·{" "}
                 Borrow: EGP {String(cmpResult.short_enabled.borrow_cost_egp ?? "0")} ·{" "}
-                Forced covers: {String(cmpResult.short_enabled.forced_covers ?? 0)}
+                Forced covers: {String(cmpResult.short_enabled.forced_covers ?? 0)} ·{" "}
+                Margin/call blocks: {String(cmpResult.short_enabled.margin_insufficient_blocks ?? 0)}
               </div>
             </div>
           ) : null}

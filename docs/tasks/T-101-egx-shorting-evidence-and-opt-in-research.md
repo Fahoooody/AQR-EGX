@@ -12,7 +12,7 @@ The owner's `2026-11-07` direction permits competition short selling alongside e
 
 ## Scope & Boundaries
 
-- Editable: `docs/research/egx_short_selling_evidence_2026-11-19.md`, `src/egxlab/execution/shorting.py`, `src/egxlab/api/contracts.py`, `src/egxlab/api/service.py`, `src/egxlab/api/app.py`, `src/egxlab/ui/actions.py`, `docs/API.md`, `tests/unit/test_shorting_simulation.py`, `tests/unit/test_quant_composition_independent.py`, `web/src/schemas.ts`, `web/src/api.ts`, `web/src/pages/ShortingSettings.tsx`, `web/src/pages/System.tsx`, `web/src/shortingSettings.test.tsx`.
+- Editable: `docs/research/egx_short_selling_evidence_2026-11-19.md`, `src/egxlab/execution/shorting.py`, `src/egxlab/api/contracts.py`, `src/egxlab/api/service.py`, `src/egxlab/api/app.py`, `src/egxlab/ui/actions.py`, `docs/API.md` (incl. pre-existing `6ea1b60` route-doc catch-up for `/research/scorecards`, `/research/numeric-facts`, `/actions/numeric-fact-verify`), `tests/unit/test_shorting_simulation.py`, `tests/unit/test_quant_composition_independent.py`, `web/src/schemas.ts`, `web/src/api.ts`, `web/src/pages/ShortingSettings.tsx`, `web/src/pages/System.tsx`, `web/src/shortingSettings.test.tsx`, `web/e2e/shorting-settings.e2e.ts`.
 - Prohibited: editing `docs/WORKER_RULES.md`, enabling shorting in any default profile, making live real-market claims, modifying `outputs/egx_collection_v1` or peer worktrees.
 
 ## Checks (stamps only, newest first)

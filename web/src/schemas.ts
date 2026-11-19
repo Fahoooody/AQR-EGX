@@ -233,6 +233,7 @@ export interface ShortingProfileBody {
 export const ShortCompareOut = z.object({
   evidence_status: z.string(),
   real_market_execution_allowed: z.boolean(),
+  baseline_kind: z.string(),
   note: z.string(),
   long_only: z.record(z.string(), z.unknown()),
   short_enabled: z.record(z.string(), z.unknown()),

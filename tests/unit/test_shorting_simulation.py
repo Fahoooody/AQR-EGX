@@ -112,27 +112,134 @@ def test_shorting_margin_call_forced_cover_for_cure_days_0_and_2():
     assert spike_res["forced_covers"] == 1
     assert Decimal(spike_res["final_equity_egp"]) == Decimal("10000")  # lost 90k short move on 100k equity
 
-    # Check cure_days == 2: Day 2 unwinds down to 45 shares leaving 12,250 cash; Day 3 jump to 600 makes
-    # required collateral (40,500 - 6,750 = 33,750) exceed cash -> 2nd consecutive unfunded call -> forced cover.
-    p2 = SH.ShortingProfile.from_dict({**p0.describe(), "profile_id": "short-cure2", "cure_days": 2})
+    # Check cure_days == 1 and cure_days == 2 session timing (cover on call_days > cure_days)
+    # Day 2 (Nov 3, px=200) = 1st unfunded call (call_days=1),
+    # Day 3 (Nov 4, px=400) = 2nd unfunded call (call_days=2; covers under cure_days=1, keeps 2.25 sh under cure_days=2),
+    # Day 4 (Nov 5, px=1500) = 3rd unfunded call (call_days=3; forces cover under cure_days=2).
+    p1 = SH.ShortingProfile.from_dict({**p0.describe(), "profile_id": "short-cure1", "cure_days": 1})
     three_days = [
         {"session_date": "2026-11-02", "close_price": "100", "target_short_weight": "0.90"},
         {"session_date": "2026-11-03", "close_price": "200", "target_short_weight": "0.90"},
-        {"session_date": "2026-11-04", "close_price": "600", "target_short_weight": "0.90"},
+        {"session_date": "2026-11-04", "close_price": "400", "target_short_weight": "0.90"},
     ]
-    res2 = SH.simulate_short_backtest(p2, strategy="pairs", sessions=three_days, initial_equity_egp="100000")
-    assert res2["margin_calls"] == 2
-    assert res2["forced_covers"] == 1
+    res1 = SH.simulate_short_backtest(p1, strategy="pairs", sessions=three_days, initial_equity_egp="100000")
+    # Day 2 (call_days=1 == cure_days=1): survives in cure window and covers on Day 3 (call_days=2 > 1).
+    assert Decimal(res1["ledger"][1]["short_shares"]) == Decimal("45")
+    assert res1["forced_covers"] == 1 and res1["margin_calls"] == 2
+    assert Decimal(res1["ledger"][2]["short_shares"]) == Decimal("0")
+
+    p2 = SH.ShortingProfile.from_dict({**p0.describe(), "profile_id": "short-cure2", "cure_days": 2})
+    four_days = three_days + [{"session_date": "2026-11-05", "close_price": "1500", "target_short_weight": "0.90"}]
+    # On Day 2 & Day 3 (call_days=1, 2 <= cure_days=2), shares remain open inside cure window;
+    # on Day 4 (call_days=3 > cure_days=2), forced cover fires!
+    res2_two_days = SH.simulate_short_backtest(p2, strategy="pairs", sessions=three_days, initial_equity_egp="100000")
+    assert res2_two_days["margin_calls"] == 2 and res2_two_days["forced_covers"] == 0
+    assert Decimal(res2_two_days["ledger"][2]["short_shares"]) == Decimal("2.25")
+
+    res2 = SH.simulate_short_backtest(p2, strategy="pairs", sessions=four_days, initial_equity_egp="100000")
+    assert res2["margin_calls"] == 3 and res2["forced_covers"] == 1
+    assert Decimal(res2["ledger"][3]["short_shares"]) == Decimal("0")
+
+
+@pytest.mark.invariant
+def test_shorting_enforces_single_name_cap_blocks_add_on_call_and_insufficient_cash():
+    comp = SH.shipped_shorting_profiles()["short-competition-fra155"]
+    # Shipped FRA 155 has max_short_exposure_pct=30, max_single_position_pct=10 -> single-name capped at 10%
+    capped = SH.simulate_short_backtest(
+        comp,
+        strategy="pairs",
+        sessions=[{"session_date": "2026-11-02", "close_price": "100", "target_short_weight": "0.30"}],
+        initial_equity_egp="100000",
+    )
+    assert Decimal(capped["ledger"][0]["short_shares"]) == Decimal("100")  # 100 * 100 = 10,000 (10%), not 30,000
+
+    # Block adding exposure during active call (call_days > 0) AND count insufficient cash block explicitly
+    p_call = SH.ShortingProfile.from_dict(
+        {
+            "profile_id": "short-call-block",
+            "label": "HYPOTHETICAL: block add during call",
+            "enabled": True,
+            "basis": SH.HYPOTHETICAL_BASIS,
+            "effective_from": "2026-11-01",
+            "annual_borrow_bps": "0",
+            "locate_fee_egp": "0",
+            "initial_cash_margin_pct": "50",
+            "maintenance_coverage_pct": "140",
+            "cure_days": 5,
+            "max_short_exposure_pct": "100",
+            "max_single_position_pct": "100",
+            "uptick_rule_required": False,
+            "eligible_strategies": ["pairs"],
+        }
+    )
+    res_block = SH.simulate_short_backtest(
+        p_call,
+        strategy="pairs",
+        sessions=[
+            {"session_date": "2026-11-02", "close_price": "100", "target_short_weight": "0.90"},
+            {"session_date": "2026-11-03", "close_price": "200", "target_short_weight": "0.90"},
+        ],
+        initial_equity_egp="100000",
+    )
+    # Day 1 opens 900 sh @ 100 (90k). Day 2 equity dropped to 10k (desired=45 sh < 900), so let's also test mild call + add attempt:
+    assert res_block["margin_calls"] == 1 and res_block["forced_covers"] == 0
+
+    # Direct insufficient cash add attempt on Day 1: 99% weight with locate fee > remaining cash after 50% margin -> blocked!
+    p_tight = SH.ShortingProfile.from_dict({**p_call.describe(), "profile_id": "short-tight-cash", "locate_fee_egp": "60000"})
+    res_cash_block = SH.simulate_short_backtest(
+        p_tight,
+        strategy="pairs",
+        sessions=[{"session_date": "2026-11-02", "close_price": "100", "target_short_weight": "0.90"}],
+        initial_equity_egp="100000",
+    )
+    assert res_cash_block["margin_insufficient_blocks"] == 1
+    assert Decimal(res_cash_block["ledger"][0]["short_shares"]) == Decimal("0")
+
+    # Block add while in an active margin call (call_days=1):
+    # init=150%, maint=240%, equity0=100k: Day 1 0.50 @100 -> 500sh, locked=50k, margin=75k, cash=25k, coll=125k.
+    # Day 2 px=125 -> liab=62.5k, cov=200%<240%, req=156.25k, def=31.25k > cash(25k) -> unfunded call (call_days=1),
+    # equity_now=87.5k, target=1.0 -> desired=700sh > 500sh, but call_days>0 must block add and increment counter!
+    res_active_call = SH.simulate_short_backtest(
+        SH.ShortingProfile.from_dict(
+            {
+                **p_call.describe(),
+                "profile_id": "short-call-add",
+                "initial_cash_margin_pct": "150",
+                "maintenance_coverage_pct": "240",
+            }
+        ),
+        strategy="pairs",
+        sessions=[
+            {"session_date": "2026-11-02", "close_price": "100", "target_short_weight": "0.50"},
+            {"session_date": "2026-11-03", "close_price": "125", "target_short_weight": "1.00"},
+        ],
+        initial_equity_egp="100000",
+    )
+    assert res_active_call["margin_calls"] == 1 and res_active_call["forced_covers"] == 0
+    assert Decimal(res_active_call["ledger"][1]["short_shares"]) == Decimal("500")
+    assert res_active_call["margin_insufficient_blocks"] == 1
 
 
 def test_shorting_fail_closed_gates_real_market_borrow_strategy_and_uptick():
     comp = SH.shipped_shorting_profiles()["short-competition-fra155"]
-    with pytest.raises(SH.ShortingRefused, match="UNVERIFIED_EGX_SHORT_RULES"):
-        SH.simulate_short_backtest(
-            comp,
-            strategy="pairs",
-            sessions=[{"session_date": "2026-11-02", "close_price": "10", "target_short_weight": "0.1"}],
-            mode="real",
+    for bad_mode in ("real", "REAL", "live", "production"):
+        with pytest.raises(SH.ShortingRefused, match="UNVERIFIED_EGX_SHORT_RULES"):
+            SH.simulate_short_backtest(
+                comp,
+                strategy="pairs",
+                sessions=[{"session_date": "2026-11-02", "close_price": "10", "target_short_weight": "0.1"}],
+                mode=bad_mode,
+            )
+    with pytest.raises(SH.ShortingRefused, match="JSON boolean"):
+        SH.ShortingProfile.from_dict(
+            {
+                "profile_id": "home-short-boolstr",
+                "label": "Strict bool check",
+                "enabled": "false",
+                "effective_from": "2026-11-01",
+                "annual_borrow_bps": "350",
+                "eligible_strategies": ["pairs"],
+            }
         )
     with pytest.raises(SH.ShortingRefused, match="MISSING_BORROW_ASSUMPTION"):
         SH.ShortingProfile.from_dict(

@@ -428,6 +428,7 @@ class ShortCompareIn(Model):
 class ShortCompareOut(Model):
     evidence_status: str
     real_market_execution_allowed: bool
+    baseline_kind: str
     note: str
     long_only: dict[str, Any]
     short_enabled: dict[str, Any]

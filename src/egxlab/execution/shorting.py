@@ -94,6 +94,12 @@ def _parse_int(name: str, raw: Any, *, min_value: int, max_value: int) -> int:
     return v
 
 
+def _parse_bool(name: str, raw: Any) -> bool:
+    if isinstance(raw, bool):
+        return raw
+    raise ShortingRefused(f"{name} must be a JSON boolean (true/false), got {raw!r}")
+
+
 @dataclass(frozen=True)
 class ShortingProfile:
     """Versioned, dated opt-in competition shorting profile (never real-market authorized)."""
@@ -132,7 +138,7 @@ class ShortingProfile:
         label = str(raw.get("label") or "").strip()
         if not label or len(label) > 200:
             raise ShortingRefused("label must be 1..200 characters")
-        enabled = bool(raw.get("enabled", False))
+        enabled = _parse_bool("enabled", raw.get("enabled", False))
         basis = str(raw.get("basis") or (HYPOTHETICAL_BASIS if enabled else "LONG_ONLY_DISABLED")).strip().upper()
         if basis not in ALLOWED_SHORT_BASES:
             raise ShortingRefused(
@@ -179,7 +185,7 @@ class ShortingProfile:
             cure_days=_parse_int("cure_days", raw.get("cure_days", 2), min_value=0, max_value=10),
             max_short_exposure_pct=max_exp,
             max_single_position_pct=max_single,
-            uptick_rule_required=bool(raw.get("uptick_rule_required", True)),
+            uptick_rule_required=_parse_bool("uptick_rule_required", raw.get("uptick_rule_required", True)),
             dividend_in_lieu_multiplier=_dec("dividend_in_lieu_multiplier", raw.get("dividend_in_lieu_multiplier", "1"), min_value=Decimal("1"), max_value=Decimal("2")),
             eligible_strategies=strats,
             version=str(raw.get("version") or "1").strip(),
@@ -255,9 +261,10 @@ _SHIPPED_SHORT_SPECS: tuple[dict[str, Any], ...] = (
         "eligible_strategies": ["pairs", "factors", "hedge"],
         "version": "1",
         "provenance": (
-            "FRA Decision 155/2026 collateral parameters (50% cash margin -> 150% coverage, 140% margin call, 2-day "
-            "cure, uptick rule, dividend-in-lieu) paired with HYPOTHETICAL 350 bps annual borrow & EGP 25 locate cost. "
-            "Broker tariffs, commercial launch date, and eligible EGX ISINs remain UNVERIFIED."
+            "Structure as reported in secondary summaries for FRA Decision 155/2026 (unarchived; 50% cash margin -> 150% "
+            "coverage, 140% margin call, 2-session cure window, uptick test, dividend-in-lieu) paired with HYPOTHETICAL "
+            "350 bps annual borrow & EGP 25 locate cost. Official FRA/Gazette texts, broker tariffs, commercial launch date, "
+            "and eligible EGX ISINs remain UNVERIFIED."
         ),
     },
 )
@@ -278,7 +285,7 @@ class UserShortingProfile(C.Record):
 
 def _home_short_profile(rec: UserShortingProfile) -> ShortingProfile:
     d = dict(rec.definition)
-    enabled = bool(d.get("enabled", False))
+    enabled = _parse_bool("enabled", d.get("enabled", False))
     prefix = HYPOTHETICAL_BASIS if enabled else "LONG_ONLY_DISABLED"
     label = str(d.get("label") or "").strip()
     if not label.upper().startswith("HYPOTHETICAL") and enabled:
@@ -400,6 +407,11 @@ def simulate_short_backtest(
     mode: str = "competition_hypothetical",
 ) -> dict[str, Any]:
     """Run deterministic Decimal short-book simulation with segregated proceeds, margin calls, borrow & dividend-in-lieu."""
+    if mode not in ("competition_hypothetical", "real"):
+        raise ShortingRefused(
+            f"UNVERIFIED_EGX_SHORT_RULES: unsupported simulation mode {mode!r}; "
+            "only 'competition_hypothetical' (or 'real' with shorting disabled) is permitted"
+        )
     if mode == "real":
         assert_real_market_short_allowed(profile)
     strat = strategy.strip()
@@ -423,6 +435,7 @@ def simulate_short_backtest(
     margin_calls = 0
     forced_covers = 0
     uptick_blocks = 0
+    margin_insufficient_blocks = 0
     prev_date: date | None = None
     ledger_rows: list[dict[str, Any]] = []
 
@@ -466,11 +479,11 @@ def simulate_short_backtest(
             else:
                 call_days = 0
 
-        # Forced cover due to unresolved margin call or recall (never trigger when no call occurred even if cure_days==0)
+        # Forced cover due to unresolved margin call exceeding cure_days trading sessions or explicit recall
         recalled_now = shares > 0 and (
             force_recall
             or (unfunded_call_today and profile.cure_days == 0)
-            or (call_days > 0 and call_days >= profile.cure_days)
+            or (call_days > profile.cure_days)
         )
         if recalled_now:
             cover_cost = shares * px
@@ -484,7 +497,8 @@ def simulate_short_backtest(
         # 2. Target short exposure rebalance (strictly 0 when disabled or not yet effective)
         equity_now = cash + locked_proceeds + posted_margin - (shares * px)
         effective_allowed = profile.enabled and sdate >= profile.effective_from and not recalled_now
-        max_w = profile.max_short_exposure_pct / _HUNDRED
+        # Single-name simulation enforces min(total_exposure_cap, single_name_cap).
+        max_w = min(profile.max_short_exposure_pct, profile.max_single_position_pct) / _HUNDRED
         eff_w = min(target_w, max_w) if effective_allowed else Decimal("0")
         desired_notional = max(Decimal("0"), equity_now * eff_w)
         desired_shares = desired_notional / px
@@ -500,7 +514,9 @@ def simulate_short_backtest(
             cash += released_proceeds + released_margin - cover_cost
             shares = desired_shares
         elif desired_shares > shares:
-            if profile.uptick_rule_required and not prior_tick_up:
+            if call_days > 0:
+                margin_insufficient_blocks += 1
+            elif profile.uptick_rule_required and not prior_tick_up:
                 uptick_blocks += 1
             else:
                 add_shares = desired_shares - shares
@@ -513,6 +529,8 @@ def simulate_short_backtest(
                     posted_margin += margin_req
                     locked_proceeds += add_notional
                     shares = desired_shares
+                else:
+                    margin_insufficient_blocks += 1
 
         equity_end = cash + locked_proceeds + posted_margin - (shares * px)
         ledger_rows.append({
@@ -547,6 +565,14 @@ def simulate_short_backtest(
         "margin_calls": margin_calls,
         "forced_covers": forced_covers,
         "uptick_blocks": uptick_blocks,
+        "margin_insufficient_blocks": margin_insufficient_blocks,
+        "modelling_caveats": [
+            "No bankruptcy floor: cash and equity may go negative across large gap moves.",
+            "Borrow fee accrues on end-of-period close price over elapsed calendar days.",
+            "cure_days counts consecutive trading sessions with an unfunded margin call.",
+            "Summary returns are emitted as float converted from internal Decimal calculations.",
+            "Reported FRA 2%/5% investor and 40% free-float lending pool caps are not modeled here.",
+        ],
         "ledger": ledger_rows,
     }
 
@@ -558,7 +584,7 @@ def compare_long_only_vs_short(
     sessions: Sequence[Mapping[str, Any]],
     initial_equity_egp: Decimal | int | float | str = Decimal("100000"),
 ) -> dict[str, Any]:
-    """Compare identical sessions under long-only disabled baseline vs opt-in hypothetical shorting."""
+    """Compare identical sessions under a no-short (flat cash) baseline vs opt-in hypothetical shorting."""
     long_only = shipped_shorting_profiles()[DEFAULT_SHORTING_PROFILE]
     baseline = simulate_short_backtest(
         long_only,
@@ -575,9 +601,11 @@ def compare_long_only_vs_short(
     return {
         "evidence_status": HYPOTHETICAL_BASIS,
         "real_market_execution_allowed": False,
+        "baseline_kind": "FLAT_CASH_NO_SHORT",
         "note": (
-            "Side-by-side comparison under identical inputs. Shorting leg uses hypothetical competition assumptions "
-            "and does not authorize real EGX short trades."
+            "Side-by-side comparison under identical inputs against a no-short (flat cash, 0% return) baseline; "
+            "no long equity leg is modeled. Shorting leg uses hypothetical competition assumptions and does not "
+            "authorize real EGX short trades."
         ),
         "long_only": baseline,
         "short_enabled": short_run,

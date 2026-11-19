@@ -21,8 +21,8 @@ test.describe("competition shorting settings workflow", () => {
     const compCard = section.locator('article[aria-label="Shorting profile short-competition-fra155"]');
     await expect(compCard).toBeVisible();
 
-    await compCard.getByRole("button", { name: /Compare vs long-only/i }).click();
-    await expect(section.getByLabel("Long-only vs short comparison")).toBeVisible({ timeout: 15_000 });
+    await compCard.getByRole("button", { name: /Compare vs no-short \(flat cash\)/i }).click();
+    await expect(section.getByLabel("No-short baseline vs hypothetical short comparison")).toBeVisible({ timeout: 15_000 });
 
     await compCard.getByRole("button", { name: /Copy to home-short-\*/i }).click();
     await section.getByRole("button", { name: /^Save shorting profile$/i }).click();

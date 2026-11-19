@@ -113,9 +113,10 @@ beforeEach(() => {
     data: {
       evidence_status: "HYPOTHETICAL_COMPETITION_SHORTING",
       real_market_execution_allowed: false,
+      baseline_kind: "FLAT_CASH_NO_SHORT",
       note: "Synthetic check",
       long_only: { net_return: 0 },
-      short_enabled: { net_return: 0.015, borrow_cost_egp: "1.92", forced_covers: 0 },
+      short_enabled: { net_return: 0.015, borrow_cost_egp: "1.92", forced_covers: 0, margin_insufficient_blocks: 0 },
       net_return_diff: 0.015,
     },
   });
@@ -139,8 +140,9 @@ describe("ShortingSettingsSection", () => {
     await waitFor(() => expect(mocks.saveShortingProfile).toHaveBeenCalledTimes(1));
     expect(await screen.findByText(/Saved shorting profile home-short-comp/)).toBeTruthy();
 
-    const cmpBtns = screen.getAllByRole("button", { name: "Compare vs long-only" });
+    const cmpBtns = screen.getAllByRole("button", { name: /Compare vs no-short \(flat cash\)/i });
     fireEvent.click(cmpBtns[1]!);
     expect(await screen.findByText(/Side-by-side synthetic check/)).toBeTruthy();
+    expect(screen.getByText(/No-short \(flat cash\) net:/i)).toBeTruthy();
   });
 });

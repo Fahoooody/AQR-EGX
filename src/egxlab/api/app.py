@@ -45,6 +45,7 @@ from egxlab.api.service import NotFound, ReadService, config_identity, home_iden
 from egxlab.api.staging_view import DEFAULT_CANDIDATE_PACKAGE, StagingService
 from egxlab.api.market_view import MarketService, SnapshotInvalid
 from egxlab.config import ROOT, Settings, load_settings
+from egxlab.execution import shorting as SH
 from egxlab.extract.common import CAIRO
 
 log = logging.getLogger("egxlab.api")
@@ -165,7 +166,7 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
                 return _ok(await run_in_threadpool(fn, request, payload))
             except NotFound as e:
                 return _err(404, "not_found", str(e))
-            except (LAY.LayoutError, ValueError) as e:
+            except (LAY.LayoutError, SH.ShortingRefused) as e:
                 return _err(400, "bad_request", str(e))
             except Exception as e:  # noqa: BLE001
                 log.exception("write failed: %s", request.url.path)
