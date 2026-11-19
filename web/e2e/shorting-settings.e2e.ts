@@ -26,7 +26,7 @@ test.describe("competition shorting settings workflow", () => {
 
     await compCard.getByRole("button", { name: /Copy to home-short-\*/i }).click();
     await section.getByRole("button", { name: /^Save shorting profile$/i }).click();
-    await expect(section.getByText(/Saved shorting profile home-short-short-competition-fra155-copy version 1\./i)).toBeVisible({
+    await expect(section.getByText(/Saved shorting profile home-short-short-competition-fra155-copy version 1 \(/i)).toBeVisible({
       timeout: 15_000,
     });
   });
