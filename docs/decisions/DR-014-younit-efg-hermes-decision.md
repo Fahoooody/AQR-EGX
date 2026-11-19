@@ -17,8 +17,8 @@ This decision leaves AQR's historical market-data purchase requirement completel
 
 ### What public evidence establishes (2026-11-01 to 2026-11-19)
 - Launched 1 November 2026 by EFG Hermes as an algorithmic trading API/SDK/MCP layer integrated through EFG Hermes ONE (`younit.io`, `efg-hermes-younit/younit-python`).
-- Public Python SDK (`younit-sdk` / `younit`, Python >= 3.11) and STDIO MCP server (`younit-mcp`), with PyPI package availability (`pip install younit-sdk` / `uv add younit-sdk`) and REST/Lightstreamer endpoints (`tradingapis.efghermesone.com`, `iengine138.hermesonline.com`).
-- MCP defaults to client-side read-only unless `EFG_MCP_READONLY=false` is set explicitly; exposes historical candle querying (`GetChartingHistoricalDataFeed`) and offline example backtesting (`backtest.py`), alongside secondary media mentions of a 0.1% post-promo trading commission.
+- Public Python SDK (`younit-sdk` / `younit`, Python >= 3.11 per secondary package listings accessed 2026-11-19) and STDIO MCP server (`younit-mcp`) with REST/Lightstreamer endpoints (`tradingapis.efghermesone.com`, `iengine138.hermesonline.com`, documented in `DATA_AND_TERMS.md` §1.1 from 2026-11-06 SDK snapshot).
+- MCP defaults to client-side read-only unless `EFG_MCP_READONLY=false` is set explicitly; exposes historical candle querying (`GetChartingHistoricalDataFeed`) and offline example backtesting (`backtest.py`), alongside **unverified secondary press reports** (EgyptInnovate, 2026-11-01) mentioning a 0.1% post-promo trading commission (broker's official fee schedule remains unverified).
 
 ### Blocking gaps preventing admission or integration
 1. **No server-side read-only entitlement / key tier:** Under documented onboarding (`START_HERE.md`, `DATA_AND_TERMS.md` §1.4), one active EFG Hermes ONE API key grants both market-data reads and legal order placement (`buy`, `sell`, `amend`, `cancel`). `EFG_MCP_READONLY=false` is only a client-side MCP guard, not a broker-enforced server permission scope. AQR Lab (`AGENTS.md`) holds no broker credentials and places no orders.
