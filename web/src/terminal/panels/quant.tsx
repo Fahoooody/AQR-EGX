@@ -241,6 +241,26 @@ function EngineForm({ engine, cost_fields, onRan }: { engine: Engine; cost_field
   const [execProfileId, setExecProfileId] = useState<string>("");
   const execProfiles = execQ.data?.data.profiles ?? [];
   const selectedExec = execProfiles.find((p) => p.profile_id === execProfileId) ?? null;
+  const execCostBaseline = (name: string): number | null => {
+    if (!selectedExec) return null;
+    if (name === "spread_bps") return Number(selectedExec.half_spread_bps);
+    if (name === "slippage_bps") return Number(selectedExec.slippage_bps);
+    if (name === "impact_bps_at_full_volume") return Number(selectedExec.impact_bps_at_full_volume);
+    if (name === "short_rebate_bps_annual" || name === "cash_rate_annual") return 0;
+    return null;
+  };
+  const editedExecFields = selectedExec
+    ? Object.entries(costs)
+        .filter(([k, raw]) => {
+          const t = raw.trim();
+          const base = execCostBaseline(k);
+          if (base === null) return t !== "";
+          if (t === "") return false;
+          const n = Number(t);
+          return Number.isFinite(n) && n !== base;
+        })
+        .map(([k]) => k)
+    : [];
   const applyExecProfile = (pid: string) => {
     setExecProfileId(pid);
     const chosen = execProfiles.find((p) => p.profile_id === pid);
@@ -286,7 +306,11 @@ function EngineForm({ engine, cost_fields, onRan }: { engine: Engine; cost_field
       for (const [k, raw] of Object.entries(costs)) {
         const r = optionalNumber(k, raw);
         if ("error" in r) return setProblem(r.error);
-        if (r.value !== undefined) costBody[k] = r.value;
+        if (r.value !== undefined) {
+          const base = execCostBaseline(k);
+          if (selectedExec && base !== null && r.value === base) continue;
+          costBody[k] = r.value;
+        }
       }
     }
     setProblem(null);
@@ -352,8 +376,11 @@ function EngineForm({ engine, cost_fields, onRan }: { engine: Engine; cost_field
               </label>
               {selectedExec ? (
                 <span className="dim small">
-                  Applied by simulator: {selectedExec.fee_profile}, half-spread {selectedExec.half_spread_bps} bps,
-                  slippage {selectedExec.slippage_bps} bps, sqrt impact {selectedExec.impact_bps_at_full_volume} bps.
+                  Applied by simulator: {selectedExec.fee_profile}, half-spread{" "}
+                  {(costs.spread_bps ?? "").trim() || selectedExec.half_spread_bps} bps, slippage{" "}
+                  {(costs.slippage_bps ?? "").trim() || selectedExec.slippage_bps} bps, sqrt impact{" "}
+                  {(costs.impact_bps_at_full_volume ?? "").trim() || selectedExec.impact_bps_at_full_volume} bps
+                  {editedExecFields.length > 0 ? ` (manual override: ${editedExecFields.join(", ")})` : ""}.{" "}
                   Pinned rule metadata only (not enforced by panel simulators): linear impact {selectedExec.linear_impact_bps} bps,
                   reserve {selectedExec.cash_reserve_pct}%, min trade EGP {selectedExec.min_trade_egp},
                   T+{selectedExec.settlement_days} from {selectedExec.effective_from}.

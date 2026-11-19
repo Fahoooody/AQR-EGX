@@ -209,7 +209,7 @@ function ExecutionForm({
         Quant panel simulators directly apply <strong>fee_profile</strong>, <strong>half-spread</strong>,{" "}
         <strong>slippage</strong>, and <strong>sqrt impact</strong>; <strong>linear impact</strong>,{" "}
         <strong>cash reserve %</strong>, <strong>minimum order EGP</strong>, <strong>T+N settlement</strong>, and{" "}
-        <strong>effective_from</strong> are pinned onto the immutable scenario identity and enforced by execution checks.
+        <strong>effective_from</strong> are pinned onto the immutable scenario identity as metadata only (panel simulators do not enforce them yet).
       </p>
       <fieldset className="stack" disabled={save.isPending} style={{ gap: 8, border: 0, padding: 0, margin: 0, minWidth: 0 }}>
         <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>

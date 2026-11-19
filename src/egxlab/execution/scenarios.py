@@ -103,6 +103,7 @@ class ExecutionProfile:
     slippage_bps: Decimal
     impact_bps_at_full_volume: Decimal
     linear_impact_bps: Decimal
+    # Stored as whole percentage points [0, 100), e.g. 5 == 5% reserve (unlike fractional fields elsewhere).
     cash_reserve_pct: Decimal
     min_trade_egp: Decimal
     settlement_days: int
@@ -421,19 +422,19 @@ def save_user_execution_profile(
         F.get_profile(norm["fee_profile"], store=store)
     except Exception as exc:
         raise ExecutionScenarioError(f"linked fee_profile {norm['fee_profile']!r} is invalid: {exc}") from exc
-    versions = home_execution_versions(store, pid)
-    if versions and versions[-1].definition == norm:
-        return versions[-1], False
-    version = versions[-1].version + 1 if versions else 1
-    rec = UserExecutionProfile(
-        record_id=f"{pid}@v{version}",
-        profile_id=pid,
-        version=version,
-        saved_at=saved_at,
-        definition=norm,
-    )
-    _home_execution_profile(rec)
     with store.tx():
+        versions = home_execution_versions(store, pid)
+        if versions and versions[-1].definition == norm:
+            return versions[-1], False
+        version = versions[-1].version + 1 if versions else 1
+        rec = UserExecutionProfile(
+            record_id=f"{pid}@v{version}",
+            profile_id=pid,
+            version=version,
+            saved_at=saved_at,
+            definition=norm,
+        )
+        _home_execution_profile(rec)
         store.put(rec, id_field="record_id")
     return rec, True
 

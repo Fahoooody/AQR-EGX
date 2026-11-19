@@ -234,3 +234,18 @@ def test_quant_workbench_pins_execution_scenario_versions(tmp_path):
     assert exp3.costs["spread_bps"] == 40
     assert exp3.costs["execution_scenario"]["overrides"] == {"spread_bps": 40}
 
+    # Passing scalars that match the scenario itself must not record spurious overrides
+    with Store.open_readonly(st.db_path) as ro:
+        exp4, is_new4 = W.run_experiment(
+            qh,
+            "momentum",
+            panel_spec=panel_spec,
+            params={"lookback": 10},
+            seed=7,
+            costs={"execution_profile": "home-exec-qbind", "spread_bps": 25, "slippage_bps": 10},
+            store=ro,
+        )
+    assert exp4.status == "SUCCEEDED" and is_new4 is False
+    assert exp4.experiment_id == exp2.experiment_id
+    assert "overrides" not in exp4.costs["execution_scenario"]
+

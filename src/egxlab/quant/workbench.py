@@ -426,10 +426,17 @@ def run_experiment(qhome: QuantHome, engine: str, *, panel_spec: dict[str, Any],
                 "spread_bps": base_cost.spread_bps,
                 "slippage_bps": base_cost.slippage_bps,
                 "impact_bps_at_full_volume": base_cost.impact_bps_at_full_volume,
-                **raw_costs,
+                **{
+                    k: (float(v) if k != "fee_profile" and isinstance(v, int) and not isinstance(v, bool) else v)
+                    for k, v in raw_costs.items()
+                },
             }
             cost = CostAssumptions.from_params(merged, store=active_store)
-            overrides = {k: v for k, v in raw_costs.items() if k in CostAssumptions.__dataclass_fields__}
+            overrides = {
+                k: raw_costs[k]
+                for k in raw_costs
+                if k in CostAssumptions.__dataclass_fields__ and getattr(cost, k) != getattr(base_cost, k)
+            }
             exec_scenario = {"identity": ep.identity(), **ep.describe(), **({"overrides": overrides} if overrides else {})}
         else:
             cost = CostAssumptions.from_params(raw_costs, store=active_store)
