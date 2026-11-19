@@ -218,13 +218,17 @@ def resolve_document_url(raw_url: str) -> str:
     cleaned = html.unescape(raw_url or "").strip()
     if not cleaned or cleaned.startswith("#") or cleaned.lower().startswith(("javascript:", "data:", "vbscript:")):
         raise DisclosureFetchError("empty or non-navigable document URL")
-    candidate = urljoin(DOCUMENT_BASE_URL + "/", cleaned)
-    parsed = urlsplit(candidate)
+    try:
+        candidate = urljoin(DOCUMENT_BASE_URL + "/", cleaned)
+        parsed = urlsplit(candidate)
+        port = parsed.port
+    except ValueError as exc:
+        raise SourceRefused(f"refused malformed document URL: {cleaned}") from exc
     if (
         parsed.scheme.lower() != "https"
         or parsed.username is not None
         or parsed.password is not None
-        or parsed.port not in (None, 443)
+        or port not in (None, 443)
         or "\\" in parsed.path
     ):
         raise SourceRefused(f"refused non-HTTPS, credentialed, or malformed document URL: {candidate}")
@@ -325,12 +329,17 @@ def parse_feed(payload: bytes, *, request: RequestEvidence) -> FeedCapture:
     )
 
 
-def _redirect_evidence(req: Request, newurl: str) -> RequestEvidence:
+def _redirect_evidence(req: Request, newurl: str, *, hostname: str | None = None) -> RequestEvidence:
     now = _now()
+    if hostname is None:
+        try:
+            hostname = urlsplit(newurl).hostname
+        except ValueError:
+            hostname = None
     return RequestEvidence(
         url=newurl,
         method=req.get_method() or "GET",
-        parameters={"redirect_target_host": urlsplit(newurl).hostname},
+        parameters={"redirect_target_host": hostname},
         headers={},
         started_at_utc=now,
         finished_at_utc=now,
@@ -348,11 +357,17 @@ class _AllowedRedirect(HTTPRedirectHandler):
         self.allowed_hosts = allowed_hosts
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        parsed = urlsplit(newurl)
+        try:
+            parsed = urlsplit(newurl)
+        except ValueError as exc:
+            raise SourceRefused(
+                "redirect URL is malformed",
+                request=_redirect_evidence(req, newurl, hostname=None),
+            ) from exc
         if parsed.scheme.lower() != "https" or parsed.hostname not in self.allowed_hosts:
             raise SourceRefused(
                 f"redirect outside the reviewed EGX host allowlist: {parsed.hostname}",
-                request=_redirect_evidence(req, newurl),
+                request=_redirect_evidence(req, newurl, hostname=parsed.hostname),
             )
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
@@ -465,7 +480,12 @@ class EgxDisclosureClient:
                 for k, v in (exc.headers or {}).items()
                 if str(k).lower() != "set-cookie"
             }
-            refusal_body = exc.fp.read(max_bytes + 1) if exc.fp is not None else b""
+            refusal_body = b""
+            if exc.fp is not None:
+                try:
+                    refusal_body = exc.fp.read(max_bytes + 1)
+                except (HTTPException, OSError):
+                    refusal_body = b""
             status = exc.code
             evidence = self._evidence(
                 request,

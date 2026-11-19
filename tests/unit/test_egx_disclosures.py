@@ -449,3 +449,60 @@ def test_cnfn_offline_fixture_preserves_scope_period_and_resolved_pdfs():
     assert "Standalone" in by_code[298253].heading_en
     assert "missing_pdf_link" in by_code[298256].flags
     assert "missing_pdf_link" in by_code[298253].flags
+
+
+def test_malformed_document_urls_do_not_crash_resolve_or_parse_feed():
+    for bad_href in ("https://www.egx.com.eg:abc/a.pdf", "//[bad/a.pdf"):
+        with pytest.raises(ed.SourceRefused):
+            ed.resolve_document_url(bad_href)
+
+    rows = [
+        {
+            "code": 9001,
+            "dateStamp": "2026-11-19T11:00:00",
+            "heading": "Malformed href test",
+            "headingArabic": "",
+            "content": (
+                '<a href="https://www.egx.com.eg:abc/a.pdf">BadPort</a>'
+                '<a href="//[bad/a.pdf">BadIPv6</a>'
+                '<a href="/downloads/Bulletins/347706_1.pdf">Valid</a>'
+            ),
+            "contentArabic": "",
+            "isin": "EGS738I1C018",
+            "secId": 3,
+        }
+    ]
+    capture = ed.parse_feed(_payload(rows), request=_request())
+    record = capture.records_by_code()[9001]
+    assert record.resolved_pdf_urls == ("https://www.egx.com.eg/downloads/Bulletins/347706_1.pdf",)
+    assert "off_allowlist_pdf_link_excluded" in record.flags
+
+
+def test_http_error_body_read_failure_still_returns_wrapped_evidence():
+    from http.client import IncompleteRead
+
+    class _BrokenBodyFp:
+        def read(self, _limit: int = -1) -> bytes:
+            raise IncompleteRead(b"partial")
+
+        def close(self) -> None:
+            return None
+
+    client = ed.EgxDisclosureClient(
+        min_interval_seconds=0,
+        opener=_Opener(
+            error=HTTPError(
+                "https://www.egx.com.eg/downloads/Bulletins/347706_1.pdf",
+                502,
+                "Bad Gateway",
+                {},
+                _BrokenBodyFp(),
+            )
+        ),
+    )
+    with pytest.raises(ed.DisclosureFetchError) as raised:
+        client.fetch_document("/downloads/Bulletins/347706_1.pdf")
+    assert raised.value.status == 502
+    assert raised.value.request is not None
+    assert raised.value.request.status == 502
+
