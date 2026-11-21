@@ -327,6 +327,9 @@ export function SecurityPanel({ d, rid, theme, evidence }: { d: TSecurityDetail;
   const hasPrimary = !!primary && primary.kind !== "none" && primary.kind !== "abstained";
   const prices = useQuery({ queryKey: ["prices", rid, c.security_id], queryFn: () => api.prices(rid, c.security_id, 250) });
   const points = useMemo(() => (prices.data?.data.points ?? []).map((p) => ({ date: p.session, value: p.close })), [prices.data]);
+  const lastPlotted = points.length ? points[points.length - 1]!.date : null;
+  const chartLaggingPrice = Boolean(lastPlotted && c.price_session && lastPlotted < c.price_session);
+  const chartAheadOfPrice = Boolean(lastPlotted && c.price_session && lastPlotted > c.price_session);
   const rt = d.modeled_round_trip as { fees?: string; orders?: number } | null;
   return (
     <div className="aq-sec stack">
@@ -346,15 +349,35 @@ export function SecurityPanel({ d, rid, theme, evidence }: { d: TSecurityDetail;
               {c.price !== null ? <span className="ob-unit">{c.currency}</span> : null}</div>
             <div className="ob-delta">
               <span><PriceStatus status={c.price_status} /></span>
-              <span className="ob-muted">{c.price !== null ? <>Last price: closing price on {day(c.price_session)}.</> : "No usable price is stored."}
-                {c.price_status === "STALE" ? " Newer prices are missing, so treat this one with care." : ""}</span>
+              <span className="ob-muted">
+                {c.price !== null
+                  ? <>Last price: closing price on {day(c.price_session)}.</>
+                  : "No usable price is stored (reason unresolved without affirmative dated exchange evidence)."}
+                {c.price_status === "STALE"
+                  ? " Newer prices are missing before the report session; without affirmative dated exchange evidence, the reason (no trades, suspension, or missing capture) is unresolved."
+                  : ""}
+                {lastPlotted ? <> Chart ends on {day(lastPlotted)}.</> : null}
+              </span>
             </div>
           </div>
+          {chartLaggingPrice && lastPlotted && c.price_session ? (
+            <p className="small" role="alert" style={{ margin: "6px 0" }}>
+              Chart ends on {day(lastPlotted)}; the stored price date ({day(c.price_session)}) is outside the plotted history.
+            </p>
+          ) : null}
+          {chartAheadOfPrice && lastPlotted && c.price_session ? (
+            <p className="small" role="alert" style={{ margin: "6px 0" }}>
+              Date disagreement: stored price is dated {day(c.price_session)}, while the plotted history ends on {day(lastPlotted)}. Both dates are preserved.
+            </p>
+          ) : null}
           {prices.isLoading ? <div className="ob-empty-chart" role="status">Loading prices…</div> : prices.error ? <ErrorBox error={prices.error} /> : (
             <div className="aq-chart">
               <DatedLine points={points} theme={theme} label={`${c.ticker} closing prices`} height={250} />
               <div className="ob-muted ob-fine">{prices.data ? <ContextLine meta={prices.data.meta} /> : null}
-                <p>{prices.data?.data.note} Data origin: {prices.data?.data.origin_label}.</p></div>
+                <p>
+                  {lastPlotted ? <>Last plotted close: {day(lastPlotted)}. </> : null}
+                  {prices.data?.data.note} Data origin: {prices.data?.data.origin_label}.
+                </p></div>
             </div>
           )}
         </BCard>

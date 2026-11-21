@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -250,7 +250,8 @@ class MarketService:
         card = next((c for c in doc.get("securities") or [] if str(c.get("isin")) == isin), None)
         if card is None:
             raise NotFound("No such security in the current market snapshot.")
-        data = _served(A.MarketSecurityCard, card, doc.get("_file"))
+        enriched = _enrich_card_price_status(doc, card, self.home)
+        data = _served(A.MarketSecurityCard, enriched, doc.get("_file"))
         return A.Envelope[A.MarketSecurityCard](meta=self._meta(), data=data)
 
     def history(self, isin: str, limit: int | None = None) -> A.Envelope[A.MarketHistorySeries]:
@@ -327,6 +328,192 @@ def _row(card: dict[str, Any]) -> dict[str, Any]:
         "history_available": bool((card.get("history") or {}).get("available")),
         "states_count": sum(len(v or []) for v in states.values() if isinstance(v, list)),
     }
+
+
+_QUOTE_SOURCE_TO_COMPONENT = {
+    "EGX_PUBLIC_BETA": "egx_whole_market",
+    "MUBASHER": "mubasher",
+}
+_HISTORY_SOURCE_TO_COMPONENT = {
+    "EGX_PUBLIC_BETA": "egx_price_history",
+    "YAHOO_FINANCE_CHART_API": "yahoo_price_history",
+}
+
+
+def _parse_date(value: Any) -> date | None:
+    if isinstance(value, date) and not isinstance(value, datetime):
+        return value
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return None
+
+
+def _component_failure(comp: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not isinstance(comp, dict):
+        return None
+    state = str(comp.get("state") or "")
+    if state not in ("FAILED", "BLOCKED"):
+        return None
+    errors = comp.get("errors") or []
+    first_err = errors[0] if errors and isinstance(errors[0], dict) else {}
+    la = comp.get("latest_attempt") if isinstance(comp.get("latest_attempt"), dict) else {}
+    ls = comp.get("latest_success") if isinstance(comp.get("latest_success"), dict) else {}
+    code = str(first_err.get("code")) if first_err.get("code") else None
+    reason = str(first_err.get("text") or la.get("error") or f"{comp.get('component')} is {state}").strip()
+    return {
+        "component": str(comp.get("component") or "unknown"),
+        "label": str(comp.get("label") or comp.get("component") or "unknown"),
+        "state": state,
+        "code": code,
+        "reason": reason,
+        "attempt_date": _parse_date(la.get("session_date")),
+        "last_success_date": _parse_date(ls.get("session_date")),
+        "last_success_collected_at_utc": _as_utc(ls.get("collected_at_utc")),
+    }
+
+
+def _series_closes_for(home: Path | None, isin: str, hist: dict[str, Any], target_dates: set[str]) -> dict[str, Any]:
+    if home is None or not target_dates:
+        return {}
+    series_id = hist.get("series_id")
+    if isinstance(series_id, str) and re.fullmatch(r"[0-9a-f]{64}", series_id):
+        p = home / "history" / f"{series_id}.json"
+    elif re.fullmatch(r"[A-Z]{2}[A-Z0-9]{9}[0-9]", isin or ""):
+        p = home / "history" / f"{isin}.json"
+    else:
+        return {}
+    if not p.is_file():
+        return {}
+    try:
+        hdoc = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    out: dict[str, Any] = {}
+    for pt in hdoc.get("points") or []:
+        sess = str(pt.get("session") or "")[:10]
+        if sess in target_dates:
+            out[sess] = pt.get("close")
+    return out
+
+
+def _enrich_card_price_status(doc: dict[str, Any], card: dict[str, Any], home: Path | None) -> dict[str, Any]:
+    """Attach scoped feed-failure, chart-end lag, and date-conflict context without mutating cached ``doc``."""
+    out = dict(card)
+    raw_states = card.get("states") if isinstance(card.get("states"), dict) else {}
+    states = {
+        k: list(raw_states.get(k) or [])
+        for k in ("missing", "stale", "conflicts", "quarantined", "failed")
+    }
+    out["states"] = states
+
+    comp_map = {
+        str(c.get("component")): c
+        for c in (doc.get("collection") or [])
+        if isinstance(c, dict) and c.get("component")
+    }
+
+    q = card.get("latest_quote") if isinstance(card.get("latest_quote"), dict) else None
+    h = card.get("history") if isinstance(card.get("history"), dict) else None
+
+    q_source = str(q.get("source") or "") if q else ""
+    q_comp_name = _QUOTE_SOURCE_TO_COMPONENT.get(q_source) if q_source else ("egx_whole_market" if "egx_whole_market" in comp_map else None)
+    q_failure = _component_failure(comp_map.get(q_comp_name)) if q_comp_name else None
+
+    h_source = str(h.get("source") or "") if h else ""
+    h_comp_name = _HISTORY_SOURCE_TO_COMPONENT.get(h_source) if h_source else None
+    # Quarantined Yahoo histories are already surfaced explicitly via history.quality == QUARANTINED.
+    h_quarantined = bool(h and not h.get("available") and str(h.get("quality") or "").upper() == "QUARANTINED")
+    h_failure = None if h_quarantined else (_component_failure(comp_map.get(h_comp_name)) if h_comp_name else None)
+
+    if q_failure and q_failure["state"] == "FAILED":
+        code_part = f"{q_failure['code']} - " if q_failure.get("code") else ""
+        msg = f"{q_failure['component']}: {code_part}{q_failure['reason']}"
+        if not any(q_failure["component"] in x and (q_failure.get("code") or "") in x for x in states["failed"]):
+            states["failed"].append(msg)
+
+    if h_failure and h_failure["state"] == "FAILED":
+        code_part = f"{h_failure['code']} - " if h_failure.get("code") else ""
+        msg = f"{h_failure['component']}: {code_part}{h_failure['reason']}"
+        if not any(h_failure["component"] in x and (h_failure.get("code") or "") in x for x in states["failed"]):
+            states["failed"].append(msg)
+
+    q_date = _parse_date(q.get("session_label")) if q else None
+    h_last = _parse_date(h.get("last_session")) if (h and h.get("available")) else None
+    lag_days: int | None = None
+    date_conflict: dict[str, Any] | None = None
+
+    if q_date is not None and h_last is not None:
+        lag_days = (q_date - h_last).days
+        if h_last > q_date:
+            closes = _series_closes_for(home, str(card.get("isin") or ""), h or {}, {q_date.isoformat(), h_last.isoformat()})
+            h_last_close = closes.get(h_last.isoformat())
+            h_quote_date_close = closes.get(q_date.isoformat())
+            q_label_state = str(q.get("session_label_state") or "UNVERIFIED") if q else "UNVERIFIED"
+            q_price = q.get("price") if q else None
+            q_src_label = f"{q_source or 'unknown'} market-watch"
+            h_src_label = f"{h_source or 'unknown'} price history"
+            parts = [
+                f"{q_src_label} reports {q_price} with source session label {q_date.isoformat()} ({q_label_state})",
+                f"{h_src_label} ends on {h_last.isoformat()}"
+                + (f" (close {h_last_close})" if h_last_close is not None else "")
+                + (f" and records {h_quote_date_close} on {q_date.isoformat()}" if h_quote_date_close is not None else ""),
+            ]
+            note = (
+                f"Date disagreement: {parts[0]}, whereas {parts[1]}. "
+                "Both readings are preserved; the quote is not re-dated."
+            )
+            date_conflict = {
+                "quote_source": q_src_label,
+                "quote_price": q_price,
+                "quote_session_label": q_date,
+                "quote_session_label_state": q_label_state,
+                "history_source": h_src_label,
+                "history_last_session": h_last,
+                "history_last_close": h_last_close,
+                "history_close_on_quote_date": h_quote_date_close,
+                "note": note,
+            }
+            if not any(q_date.isoformat() in x and h_last.isoformat() in x for x in states["conflicts"]):
+                states["conflicts"].append(note)
+
+    absence_reason: str | None = None
+    absence_note: str | None = None
+    if (q_failure and q_failure["state"] == "FAILED") or (h_failure and h_failure["state"] == "FAILED"):
+        absence_reason = "CAPTURE_FAILED"
+        failed_comp = q_failure if (q_failure and q_failure["state"] == "FAILED") else h_failure
+        absence_note = (
+            f"Latest {failed_comp['label']} capture failed"
+            + (f" ({failed_comp['code']})" if failed_comp.get("code") else "")
+            + "; displayed figures are carried forward from an earlier successful capture."
+        )
+    elif lag_days is not None and lag_days > 0:
+        absence_reason = "STALE_HISTORY"
+        absence_note = (
+            f"Plotted price history ends on {h_last.isoformat()}, which is {lag_days} calendar day(s) "
+            f"behind the quote's source session label ({q_date.isoformat()})."
+        )
+    elif q is None or q.get("price") is None:
+        absence_reason = "UNRESOLVED"
+        absence_note = (
+            "No closing price is available for this security; without affirmative dated exchange evidence, "
+            "the reason (no trades, suspension, or missing fetch) remains unresolved."
+        )
+
+    out["price_status"] = {
+        "snapshot_built_at_utc": _as_utc(doc.get("built_at_utc")),
+        "quote_feed_component": q_comp_name,
+        "quote_feed_failure": q_failure,
+        "history_feed_component": h_comp_name,
+        "history_feed_failure": h_failure,
+        "history_lag_behind_quote_days": lag_days,
+        "date_conflict": date_conflict,
+        "absence_reason": absence_reason,
+        "absence_reason_note": absence_note,
+    }
+    return out
 
 
 __all__ = ["MarketService", "NOTES", "NO_HOME", "snapshot_data_status"]
