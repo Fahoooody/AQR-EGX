@@ -4,13 +4,13 @@ import type { PageProps } from "../App";
 import { StrategyEvidence } from "./strategyEvidence";
 import { api } from "../api";
 import { DatedLine, ForecastRecord, RangeBars } from "../charts";
-import { day, matches, money, num, pct, qty, UNAVAILABLE } from "../lib";
-import type { TCardBrief, TSecurityDetail } from "../schemas";
-import { BCard, BHead, BPage } from "../shell/Bento";
+import { day, matches, money, num, pct, qty, stamp, UNAVAILABLE } from "../lib";
+import type { TCardBrief, TConfirmedNumericFactOut, TNumericFactProposalOut, TSecurityDetail } from "../schemas";
+import { BCard, BHead, BNa, BPage } from "../shell/Bento";
 import { SimplePageNav } from "../simple/SimplePageNav";
 import { ScrollRegion } from "../scrollRegion";
 import {
-  ActionBadge, ArabicName, type Column, ContextLine, Empty, ErrorBox, SourceAddress, Loading, Note, PlainList, PriceStatus, Table,
+  ActionBadge, ArabicName, type Column, ContextLine, Empty, ErrorBox, SourceAddress, Loading, Note, Pill, PlainList, PriceStatus, Table,
 } from "../ui";
 
 const ACTIONS = ["BUY", "SELL", "REDUCE", "AVOID", "HOLD", "WATCH", "ABSTAIN"];
@@ -67,6 +67,257 @@ export function StockFinder({ cards, selected, onPick }: { cards: TCardBrief[]; 
   );
 }
 
+function isHttpUrl(url: string | null | undefined): url is string {
+  return !!url && /^https?:\/\//i.test(url.trim());
+}
+
+function formatScaledValue(scaled: number, currency: string): string {
+  return `${scaled.toLocaleString("en-US")} ${currency}`;
+}
+
+function formatUnit(currency: string, mult: number): string {
+  if (mult === 1_000) return `${currency} thousands (×1,000)`;
+  if (mult === 1_000_000) return `${currency} millions (×1,000,000)`;
+  return `${currency} ×${mult.toLocaleString("en-US")}`;
+}
+
+function FilingReference({ url, documentId, page }: { url?: string | null; documentId: string; page: number }) {
+  if (isHttpUrl(url)) {
+    return (
+      <a href={url} target="_blank" rel="noopener noreferrer" style={{ overflowWrap: "anywhere", wordBreak: "break-word" }}>
+        {url}
+      </a>
+    );
+  }
+  return <SourceAddress href={`${documentId} (p.${page})`} />;
+}
+
+/** Source-verified earnings figures & provenance drawer inside Stock Detail (T-105).
+ *  Supports verified, pending, and unavailable states, full keyboard navigation, and iPhone viewports. */
+function EarningsEvidenceCard({ securityId }: { securityId: string }) {
+  const [openId, setOpenId] = useState<string | null>(null);
+  const q = useQuery({
+    queryKey: ["numeric-facts", securityId],
+    queryFn: () => api.numericFacts({ security_id: securityId }),
+    enabled: typeof api.numericFacts === "function",
+  });
+
+  const confirmed: TConfirmedNumericFactOut[] = q.data?.data.confirmed ?? [];
+  const proposals: TNumericFactProposalOut[] = q.data?.data.proposals ?? [];
+  const pending = proposals.filter((p) => p.status === "CANDIDATE");
+  const rejected = proposals.filter((p) => p.status === "REJECTED");
+
+  const statusPill = q.isLoading ? (
+    <Pill tone="neutral">Loading</Pill>
+  ) : confirmed.length > 0 ? (
+    <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+      <Pill tone="good">Verified</Pill>
+      {pending.length > 0 ? <Pill tone="warn">{pending.length} revision pending</Pill> : null}
+    </div>
+  ) : pending.length > 0 ? (
+    <Pill tone="warn">Pending verification</Pill>
+  ) : (
+    <Pill tone="neutral">Unavailable</Pill>
+  );
+
+  const toggle = (id: string) => setOpenId((cur) => (cur === id ? null : id));
+
+  return (
+    <BCard tone="glass" span="aq-span-12" id="st-earnings" title="Earnings evidence" flow>
+      <BHead
+        id="st-earnings"
+        title="Earnings evidence"
+        sub="Source-verified financial figures. Select a figure to inspect its filing provenance."
+        side={statusPill}
+      />
+      {q.isLoading ? (
+        <p className="ob-muted small" role="status">Loading earnings evidence…</p>
+      ) : q.error ? (
+        <ErrorBox error={q.error} />
+      ) : confirmed.length > 0 ? (
+        <div className="stack" style={{ gap: 10, minWidth: 0 }}>
+          {confirmed.map((f) => {
+            const isOpen = openId === f.fact_id;
+            const panelId = `st-prov-${f.fact_id}`;
+            return (
+              <div key={f.fact_id} className="stack" style={{ gap: 8, minWidth: 0 }}>
+                <button
+                  type="button"
+                  className="btn"
+                  aria-expanded={isOpen}
+                  aria-controls={panelId}
+                  onClick={() => toggle(f.fact_id)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape" && isOpen) setOpenId(null);
+                  }}
+                  style={{
+                    width: "100%",
+                    minHeight: 48,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    flexWrap: "wrap",
+                    gap: 8,
+                    textAlign: "left",
+                    padding: "10px 14px",
+                  }}
+                >
+                  <span className="stack" style={{ gap: 2, minWidth: 0 }}>
+                    <strong>{f.row_label}</strong>
+                    <span className="small" style={{ color: "inherit" }}>
+                      {f.fiscal_period_label} · {f.reporting_basis} · Page {f.page_number} · Verified (rev {f.revision_number})
+                    </span>
+                  </span>
+                  <span className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                    <strong className="ob-mono">{formatScaledValue(f.scaled_value, f.currency)}</strong>
+                    <span className="small" style={{ color: "inherit" }}>{isOpen ? "Hide provenance" : "Show provenance"}</span>
+                  </span>
+                </button>
+                {isOpen ? (
+                  <div
+                    id={panelId}
+                    role="region"
+                    aria-label={`Provenance for ${f.row_label}`}
+                    className="card stack"
+                    style={{ gap: 8, minWidth: 0 }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") setOpenId(null);
+                    }}
+                  >
+                    <dl className="aq-kv">
+                      <dt>Verification status</dt>
+                      <dd>
+                        <Pill tone="good">Verified</Pill>{" "}
+                        <span className="tiny">
+                          CONFIRMED · rev {f.revision_number} · checker {f.second_checker_id ?? "n/a"}
+                        </span>
+                      </dd>
+                      <dt>Filing link</dt>
+                      <dd><FilingReference url={f.source_url} documentId={f.document_id} page={f.page_number} /></dd>
+                      <dt>Page &amp; row</dt>
+                      <dd>Page {f.page_number} · {f.row_label} ({f.column_label})</dd>
+                      <dt>Period</dt>
+                      <dd>{f.fiscal_period_label} ({f.period_start} to {f.period_end})</dd>
+                      <dt>Basis</dt>
+                      <dd>{f.reporting_basis}</dd>
+                      <dt>Unit &amp; printed value</dt>
+                      <dd className="ob-mono">
+                        {f.raw_cell_text} · {formatUnit(f.currency, f.unit_multiplier)} → {formatScaledValue(f.scaled_value, f.currency)}
+                      </dd>
+                      <dt>Clocks</dt>
+                      <dd className="tiny">
+                        Published {stamp(f.release_ts)} · Observed {stamp(f.observed_ts)}
+                        {f.verified_at ? ` · Verified ${stamp(f.verified_at)}` : ""}
+                      </dd>
+                      <dt>Evidence &amp; document hash</dt>
+                      <dd className="tiny">
+                        Evidence <code>{f.evidence_sha256.slice(0, 16)}</code> ·{" "}
+                        {f.document_sha256 ? <>Document <code>{f.document_sha256.slice(0, 16)}</code></> : "Document bytes not retained"}
+                      </dd>
+                    </dl>
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+          {pending.length > 0 ? (
+            <Note tone="warn">
+              {pending.length} newer revision{pending.length === 1 ? " is" : "s are"} pending independent second check; the previously verified figure remains active until confirmed.
+            </Note>
+          ) : null}
+        </div>
+      ) : pending.length > 0 ? (
+        <div className="stack" style={{ gap: 10, minWidth: 0 }}>
+          <Note tone="warn">
+            Pending independent second check. Unverified candidate figures are shown for provenance inspection only and are excluded from confirmed results.
+          </Note>
+          {pending.map((p) => {
+            const isOpen = openId === p.fact_id;
+            const panelId = `st-prov-${p.fact_id}`;
+            const scaled = p.raw_numeric_value === 0 || p.sign === 0
+              ? 0
+              : Math.abs(p.raw_numeric_value) * p.sign * p.unit_multiplier;
+            return (
+              <div key={p.fact_id} className="stack" style={{ gap: 8, minWidth: 0 }}>
+                <button
+                  type="button"
+                  className="btn"
+                  aria-expanded={isOpen}
+                  aria-controls={panelId}
+                  onClick={() => toggle(p.fact_id)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape" && isOpen) setOpenId(null);
+                  }}
+                  style={{
+                    width: "100%",
+                    minHeight: 48,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    flexWrap: "wrap",
+                    gap: 8,
+                    textAlign: "left",
+                    padding: "10px 14px",
+                  }}
+                >
+                  <span className="stack" style={{ gap: 2, minWidth: 0 }}>
+                    <strong>{p.row_label}</strong>
+                    <span className="small" style={{ color: "inherit" }}>
+                      {p.fiscal_period_label} · {p.reporting_basis} · Page {p.page_number} · Pending verification
+                    </span>
+                  </span>
+                  <span className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                    <span className="ob-mono">{formatScaledValue(scaled, p.currency)}</span>
+                    <span className="small" style={{ color: "inherit" }}>{isOpen ? "Hide provenance" : "Show provenance"}</span>
+                  </span>
+                </button>
+                {isOpen ? (
+                  <div
+                    id={panelId}
+                    role="region"
+                    aria-label={`Provenance for ${p.row_label}`}
+                    className="card stack"
+                    style={{ gap: 8, minWidth: 0 }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") setOpenId(null);
+                    }}
+                  >
+                    <dl className="aq-kv">
+                      <dt>Verification status</dt>
+                      <dd>
+                        <Pill tone="warn">Pending verification</Pill>{" "}
+                        <span className="tiny">CANDIDATE ({p.reasons.join(", ") || "SECOND_CHECK_REQUIRED"})</span>
+                      </dd>
+                      <dt>Filing link</dt>
+                      <dd><FilingReference url={p.source_url} documentId={p.document_id} page={p.page_number} /></dd>
+                      <dt>Page &amp; row</dt>
+                      <dd>Page {p.page_number} · {p.row_label} ({p.column_label})</dd>
+                      <dt>Period</dt>
+                      <dd>{p.fiscal_period_label} ({p.period_start} to {p.period_end})</dd>
+                      <dt>Basis</dt>
+                      <dd>{p.reporting_basis}</dd>
+                      <dt>Unit &amp; printed value</dt>
+                      <dd className="ob-mono">
+                        {p.raw_cell_text} · {formatUnit(p.currency, p.unit_multiplier)} (unconfirmed)
+                      </dd>
+                    </dl>
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <BNa left title="Unavailable">
+          {rejected.length > 0
+            ? `No verified earnings figures are available. Prior candidate rejected/quarantined (${rejected[0]?.reasons.join(", ") || "gate rejected"}).`
+            : "No source-verified or pending earnings figures are stored for this security."}
+        </BNa>
+      )}
+    </BCard>
+  );
+}
+
 /** One security in the Overview's card system (T-053): the price chart leads, the recommendation sits beside it, then
  *  key figures, the forecast and review conditions, risk and news. Full width on Stock details; inside a narrow panel of
  *  the Advanced workspace a container query stacks the cards. Every figure is the stored one, or says it is missing. */
@@ -79,7 +330,7 @@ export function SecurityPanel({ d, rid, theme, evidence }: { d: TSecurityDetail;
   const rt = d.modeled_round_trip as { fees?: string; orders?: number } | null;
   return (
     <div className="aq-sec stack">
-      <SimplePageNav links={[["st-price", "Price history"], ["st-fc", "Forecast"], ["st-risk", "Risk"], ["st-exit", "When to review"], ["st-news", "News"]]} />
+      <SimplePageNav links={[["st-price", "Price history"], ["st-earnings", "Earnings evidence"], ["st-fc", "Forecast"], ["st-risk", "Risk"], ["st-exit", "When to review"], ["st-news", "News"]]} />
       <div className="ob-grid">
         {/* the price chart leads */}
         <BCard tone="blue" span="aq-span-8 aq-on-grad" tall={1} id="st-price" title="Price history">
@@ -147,6 +398,9 @@ export function SecurityPanel({ d, rid, theme, evidence }: { d: TSecurityDetail;
           <div className="ob-kpi-fig"><span className="ob-big ob-big-s">{d.risk.concentration === null ? UNAVAILABLE : pct(d.risk.concentration, false)}</span></div>
           <p className="ob-kpi-foot">Sessions to sell within the volume limit: {d.risk.days_to_exit === null ? UNAVAILABLE : num(d.risk.days_to_exit)}</p>
         </BCard>
+
+        {/* earnings evidence & provenance (T-105) */}
+        <EarningsEvidenceCard securityId={c.security_id} />
 
         {/* forecast and review conditions */}
         <BCard tone="glass" span="aq-span-12" id="st-fc" title="Forecast" flow>

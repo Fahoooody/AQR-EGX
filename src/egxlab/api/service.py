@@ -971,6 +971,8 @@ class ReadService:
                 raw_cell_text=r.proposal.source_anchor.raw_cell_text,
                 release_ts=r.proposal.source_anchor.release_ts,
                 observed_ts=r.proposal.source_anchor.observed_ts,
+                source_url=r.proposal.source_anchor.source_url,
+                document_sha256=r.proposal.source_anchor.document_sha256,
                 revision_number=r.proposal.revision_number,
                 supersedes_fact_id=r.proposal.supersedes_fact_id,
                 status=r.status.value,
