@@ -164,13 +164,13 @@ function EarningsEvidenceCard({ securityId }: { securityId: string }) {
                 >
                   <span className="stack" style={{ gap: 2, minWidth: 0 }}>
                     <strong>{f.row_label}</strong>
-                    <span className="tiny">
+                    <span className="small" style={{ color: "inherit" }}>
                       {f.fiscal_period_label} · {f.reporting_basis} · Page {f.page_number} · Verified (rev {f.revision_number})
                     </span>
                   </span>
                   <span className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                     <strong className="ob-mono">{formatScaledValue(f.scaled_value, f.currency)}</strong>
-                    <span className="tiny">{isOpen ? "Hide provenance" : "Show provenance"}</span>
+                    <span className="small" style={{ color: "inherit" }}>{isOpen ? "Hide provenance" : "Show provenance"}</span>
                   </span>
                 </button>
                 {isOpen ? (
@@ -260,13 +260,13 @@ function EarningsEvidenceCard({ securityId }: { securityId: string }) {
                 >
                   <span className="stack" style={{ gap: 2, minWidth: 0 }}>
                     <strong>{p.row_label}</strong>
-                    <span className="tiny">
+                    <span className="small" style={{ color: "inherit" }}>
                       {p.fiscal_period_label} · {p.reporting_basis} · Page {p.page_number} · Pending verification
                     </span>
                   </span>
                   <span className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                     <span className="ob-mono">{formatScaledValue(scaled, p.currency)}</span>
-                    <span className="tiny">{isOpen ? "Hide provenance" : "Show provenance"}</span>
+                    <span className="small" style={{ color: "inherit" }}>{isOpen ? "Hide provenance" : "Show provenance"}</span>
                   </span>
                 </button>
                 {isOpen ? (
