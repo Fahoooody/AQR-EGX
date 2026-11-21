@@ -118,7 +118,9 @@ def test_verified_proposal_promotes_to_confirmed_and_exports_pit() -> None:
     assert decision.confirmed_fact.scaled_value == pytest.approx(12500.5 * 1_000_000)
 
     assert export_confirmed_engine_inputs(ledger, cutoff_ts=datetime(2026, 11, 1, 16, 5, tzinfo=TZ)) == []
-    exported = export_confirmed_engine_inputs(ledger, cutoff_ts=datetime(2026, 11, 1, 16, 15, tzinfo=TZ))
+    # Observed at 16:10, verified at 16:25: a 16:15 run must not retroactively see a later verification.
+    assert export_confirmed_engine_inputs(ledger, cutoff_ts=datetime(2026, 11, 1, 16, 15, tzinfo=TZ)) == []
+    exported = export_confirmed_engine_inputs(ledger, cutoff_ts=datetime(2026, 11, 1, 16, 30, tzinfo=TZ))
     assert len(exported) == 1 and exported[0].fact_id == "fact_comi_2026q3_ni_v1"
 
 

@@ -61,6 +61,8 @@ class SourceAnchor(BaseModel):
     raw_cell_text: str
     release_ts: datetime
     observed_ts: datetime
+    source_url: str | None = None
+    document_sha256: str | None = None
 
     @model_validator(mode="after")
     def _check_aware(self) -> SourceAnchor:
@@ -112,6 +114,7 @@ class SourceQuoteBenchmark(BaseModel):
     unit_multiplier: int = Field(gt=0)
     expected_signed_value: float
     raw_cell_text: str
+    row_label: str | None = None
 
 
 class NumericFactProposal(BaseModel):
@@ -164,6 +167,9 @@ class ConfirmedNumericFact(BaseModel):
     raw_cell_text: str
     release_ts: datetime
     observed_ts: datetime
+    verified_at: datetime | None = None
+    source_url: str | None = None
+    document_sha256: str | None = None
     revision_number: int
     supersedes_fact_id: str | None = None
     second_checker_id: str | None = None
@@ -243,6 +249,11 @@ def evaluate_numeric_fact_gate(
         reasons.append("CURRENCY_MISMATCH")
     if proposal.unit_multiplier != original_source_quote.unit_multiplier:
         reasons.append("SCALE_MISMATCH")
+    if (
+        original_source_quote.row_label is not None
+        and anchor.row_label.strip().lower() != original_source_quote.row_label.strip().lower()
+    ):
+        reasons.append("ROW_LABEL_MISMATCH")
 
     proposed_signed, internal_sign_conflict = _signed_proposal_value(proposal.raw_numeric_value, proposal.sign)
     bench_val = original_source_quote.expected_signed_value
@@ -275,6 +286,11 @@ def evaluate_numeric_fact_gate(
             NumericGateDecision(fact_id=proposal.fact_id, status=FactStatus.CANDIDATE, reasons=["SECOND_CHECK_REQUIRED"]),
         )
     if sc is not None:
+        if sc.checked_at.astimezone(timezone.utc) < observed_utc:
+            return _record_decision(
+                ledger,
+                NumericGateDecision(fact_id=proposal.fact_id, status=FactStatus.REJECTED, reasons=["INVALID_EVIDENCE_CLOCKS"]),
+            )
         if (
             not math.isclose(sc.verified_value, proposed_signed, rel_tol=1e-9, abs_tol=1e-9)
             or sc.verified_currency != proposal.currency
@@ -328,6 +344,7 @@ def evaluate_numeric_fact_gate(
                     ),
                 )
 
+    verified_utc = sc.checked_at.astimezone(timezone.utc) if sc is not None else None
     evidence_payload: dict[str, Any] = {
         "fact_id": proposal.fact_id,
         "issuer_id": proposal.issuer_id,
@@ -344,6 +361,12 @@ def evaluate_numeric_fact_gate(
         "observed_ts": observed_utc.isoformat(),
         "revision_number": proposal.revision_number,
     }
+    if verified_utc is not None:
+        evidence_payload["verified_at"] = verified_utc.isoformat()
+    if anchor.source_url is not None:
+        evidence_payload["source_url"] = anchor.source_url
+    if anchor.document_sha256 is not None:
+        evidence_payload["document_sha256"] = anchor.document_sha256
     evidence_sha = hashlib.sha256(json.dumps(evidence_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
     confirmed = ConfirmedNumericFact(
         fact_id=proposal.fact_id,
@@ -370,6 +393,9 @@ def evaluate_numeric_fact_gate(
         raw_cell_text=anchor.raw_cell_text,
         release_ts=release_utc,
         observed_ts=observed_utc,
+        verified_at=verified_utc,
+        source_url=anchor.source_url,
+        document_sha256=anchor.document_sha256,
         revision_number=proposal.revision_number,
         supersedes_fact_id=proposal.supersedes_fact_id,
         second_checker_id=sc.checker_id if sc is not None else None,
@@ -381,14 +407,22 @@ def evaluate_numeric_fact_gate(
     )
 
 
+def _eligible_ts_utc(fact: ConfirmedNumericFact) -> datetime:
+    """Point-in-time eligibility instant: cannot precede either observation or verification."""
+    obs = fact.observed_ts.astimezone(timezone.utc)
+    if fact.verified_at is not None:
+        return max(obs, fact.verified_at.astimezone(timezone.utc))
+    return obs
+
+
 def export_confirmed_engine_inputs(ledger: FactRevisionLedger, *, cutoff_ts: datetime) -> list[ConfirmedNumericFact]:
-    """Return latest visible CONFIRMED revision per logical key with ``observed_ts <= cutoff_ts``."""
+    """Return latest visible CONFIRMED revision per logical key eligible at ``cutoff_ts`` (observed & verified)."""
     cutoff_utc = _ensure_aware(cutoff_ts, "cutoff_ts")
     latest_by_key: dict[tuple[str, str, date, ReportingBasis], ConfirmedNumericFact] = {}
     for fact in ledger.confirmed_by_id.values():
         if fact.fact_id in ledger.quarantined_fact_ids:
             continue
-        if fact.observed_ts.astimezone(timezone.utc) > cutoff_utc:
+        if _eligible_ts_utc(fact) > cutoff_utc:
             continue
         key = _logical_key(fact.issuer_id, fact.metric_name, fact.period_end, fact.reporting_basis)
         prev = latest_by_key.get(key)
@@ -638,7 +672,7 @@ def list_proposals(
     for cf in confirmed:
         if allowed is not None and cf.origin not in allowed:
             continue
-        if cut_utc is not None and cf.fact.observed_ts.astimezone(timezone.utc) > cut_utc:
+        if cut_utc is not None and _eligible_ts_utc(cf.fact) > cut_utc:
             continue
         confirmed_by_fact[cf.fact_id] = cf
 
@@ -793,6 +827,7 @@ def seed_demo_numeric_facts(store: Store) -> int:
             raw_cell_text="1,250.0",
             release_ts=datetime(2026, 11, 1, 14, 0, tzinfo=cairo),
             observed_ts=datetime(2026, 11, 1, 14, 10, tzinfo=cairo),
+            source_url="https://example.invalid/demo/fxa-2026q3-r1.pdf#page=3",
         ),
         second_check=SecondCheckRecord(
             checker_id="reviewer_demo",
@@ -849,6 +884,7 @@ def seed_demo_numeric_facts(store: Store) -> int:
             raw_cell_text="1,180.5",
             release_ts=datetime(2026, 11, 1, 14, 0, tzinfo=cairo),
             observed_ts=datetime(2026, 11, 3, 10, 0, tzinfo=cairo),
+            source_url="https://example.invalid/demo/fxa-2026q3-r2.pdf#page=4",
         ),
         second_check=SecondCheckRecord(
             checker_id="reviewer_demo",
@@ -894,6 +930,7 @@ def seed_demo_numeric_facts(store: Store) -> int:
             raw_cell_text="4,820.0",
             release_ts=datetime(2026, 11, 2, 14, 0, tzinfo=cairo),
             observed_ts=datetime(2026, 11, 2, 14, 15, tzinfo=cairo),
+            source_url="https://example.invalid/demo/fxb-2026q3-r1.pdf#page=2",
         ),
         second_check=None,
         arithmetic_checks=[

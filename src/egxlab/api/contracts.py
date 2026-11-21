@@ -1468,6 +1468,8 @@ class NumericFactProposalOut(Model):
     raw_cell_text: str
     release_ts: datetime
     observed_ts: datetime
+    source_url: str | None = None
+    document_sha256: str | None = None
     revision_number: int
     supersedes_fact_id: str | None = None
     status: Literal["CANDIDATE", "CONFIRMED", "REJECTED"]
@@ -1504,6 +1506,9 @@ class ConfirmedNumericFactOut(Model):
     raw_cell_text: str
     release_ts: datetime
     observed_ts: datetime
+    verified_at: datetime | None = None
+    source_url: str | None = None
+    document_sha256: str | None = None
     revision_number: int
     supersedes_fact_id: str | None = None
     second_checker_id: str | None = None
