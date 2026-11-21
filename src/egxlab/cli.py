@@ -197,6 +197,37 @@ def cmd_research(a):
     from egxlab.research import registry
 
     st = _settings(a)
+    if a.action == "paper-packet":
+        from egxlab.db.store import Store
+        from egxlab.quant.experiments import QuantHome
+        from egxlab.api.quant_view import quant_home_folder
+        from egxlab.research import paper_readiness as PR
+
+        out_dir = Path(a.out_dir) if getattr(a, "out_dir", None) else (st.home / "paper_packet")
+        if getattr(a, "verify", False):
+            ok, errs = PR.verify_paper_packet(out_dir)
+            print(json.dumps({"ok": ok, "out_dir": str(out_dir), "errors": errs}, indent=2))
+            if not ok:
+                sys.exit(1)
+            return
+        if not st.db_path.exists():
+            sys.exit(f"no database in this home yet ({st.db_path})")
+        ro = Store.open_readonly(st.db_path)
+        try:
+            qfolder = quant_home_folder(st.home, st.mode)
+            qh = QuantHome(qfolder) if (qfolder / "quant.sqlite").exists() else None
+            pkt = PR.build_paper_packet(ro, quant_home=qh)
+        finally:
+            ro.close()
+        paths = PR.export_paper_packet(pkt, out_dir)
+        print(json.dumps({
+            "ok": True,
+            "manifest_sha256": pkt["manifest_sha256"],
+            "out_dir": str(out_dir),
+            "files": {k: str(v) for k, v in paths.items()},
+        }, indent=2))
+        return
+
     s = _store(st)
     try:
         if a.action == "list":
@@ -970,8 +1001,10 @@ def main(argv: list[str] | None = None) -> None:
     d.add_argument("backup_dir")
     d.add_argument("target")
     d.set_defaults(fn=cmd_restore)
-    d = sub.add_parser("research", help="hypothesis queue, trials, approvals")
-    d.add_argument("action", choices=["list", "add", "run", "judge", "approve", "retire"])
+    d = sub.add_parser("research", help="hypothesis queue, trials, approvals, paper-packet")
+    d.add_argument("action", choices=["list", "add", "run", "judge", "approve", "retire", "paper-packet"])
+    d.add_argument("--out-dir", help="paper-packet: output or verified directory")
+    d.add_argument("--verify", action="store_true", help="paper-packet: verify an exported packet directory")
     d.add_argument("--file")
     d.add_argument("--hypothesis-id")
     d.add_argument("--config")

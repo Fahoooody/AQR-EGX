@@ -653,6 +653,7 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
             trade_date=r.query_params.get("trade_date"), side=r.query_params.get("side"),
             fills=r.query_params.get("fills"), source=r.query_params.get("source")))),
         R("/api/v1/research", read(lambda r: STATUS.research(svc))),
+        R("/api/v1/research/paper-readiness", read(lambda r: svc.paper_readiness())),
         R("/api/v1/research/scorecards", read(lambda r: svc.scorecards(
             as_of=r.query_params.get("as_of"), scorecard_id=r.query_params.get("scorecard_id")))),
         R("/api/v1/research/numeric-facts", read(lambda r: svc.numeric_facts(

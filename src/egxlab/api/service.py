@@ -1029,6 +1029,43 @@ class ReadService:
                     "application/json", name + ".json")
         raise NotFound(f"unknown export format {fmt!r}")
 
+    def paper_readiness(self) -> A.Envelope[A.PaperReadinessOut]:
+        """Read-only summary of research-paper readiness packet, lineage, and disclosed limitations (T-104)."""
+        from egxlab.api.quant_view import quant_home_folder
+        from egxlab.quant.experiments import QuantHome
+        from egxlab.research import paper_readiness as PR
+
+        qfolder = quant_home_folder(self.settings.home, self.settings.mode)
+        qh = QuantHome(qfolder) if (qfolder / "quant.sqlite").exists() else None
+        if self.settings.db_path.exists():
+            with self.store() as s:
+                pkt = PR.build_paper_packet(s, quant_home=qh)
+        else:
+            pkt = PR.build_paper_packet(None, quant_home=qh)
+        c = pkt["content"]
+        lin = c["data_lineage"]
+        return A.Envelope[A.PaperReadinessOut](
+            meta=self.meta("RESEARCH"),
+            data=A.PaperReadinessOut(
+                packet_version=pkt["packet_version"],
+                manifest_sha256=pkt["manifest_sha256"],
+                code_revision=c["code_revision"],
+                methods_count=len(c["methods_inventory"]),
+                experiments_count=len(c["experiments"]),
+                trials_count=len(c["trials"]),
+                promotion_packets_count=len(c["promotion_packets"]),
+                scorecards_count=lin["scorecards_count"],
+                synthetic_or_demo_count=lin["synthetic_or_demo_count"],
+                manual_records_count=lin["manual_records_count"],
+                staged_research_count=lin["staged_research_count"],
+                real_records_count=lin["real_records_count"],
+                real_market_validated=lin["real_market_validated"],
+                origin_counts=lin["origin_counts"],
+                non_equivalence_statement=c["non_equivalence_statement"],
+                disclosed_limitations=c["disclosed_limitations"],
+            ),
+        )
+
 
 def counts_of(b: dict[str, Any]) -> A.Counts:
     """Stored coverage counts, plus the number of securities in the report as the explicit denominator."""
