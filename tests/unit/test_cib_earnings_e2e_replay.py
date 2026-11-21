@@ -440,21 +440,17 @@ def test_api_pending_loss_proposal_preserves_negative_raw_and_sign_contract(tmp_
     with Store.open(settings.db_path) as store:
         loss_p = _cib_q1_proposal(
             fact_id="fact_synth_cib_2026q1_nci_loss",
-            metric_name="non_controlling_interest",
             raw_numeric_value=-43.0,
-            sign=-1,
             unit_multiplier=1_000,
             row_label="Non-Controlling Interest",
             raw_cell_text="(43)",
             second_check=None,
-        )
+        ).model_copy(update={"metric_name": "non_controlling_interest", "sign": -1})
         loss_bench = _cib_q1_benchmark(
-            metric_name="non_controlling_interest",
             expected_signed_value=-43.0,
-            unit_multiplier=1_000,
             row_label="Non-Controlling Interest",
             raw_cell_text="(43)",
-        )
+        ).model_copy(update={"metric_name": "non_controlling_interest"})
         save_proposal(
             store,
             loss_p,
