@@ -5,6 +5,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { z } from "zod";
 import { api } from "../api";
 import { FeeProfilesSection } from "./EngineSettings";
+import { ExecutionSettingsSection } from "./ExecutionSettings";
 import { FeeEstimateSection } from "./FeeEstimate";
 import { RunPinsSection } from "./RunPins";
 import { StagingSection } from "./Staging";
@@ -715,6 +716,7 @@ export function SystemPage({ rid, theme, mode, go, url }: SystemPageProps) {
         ["sys-engine", "Fee profiles"],
         ["sys-fee-estimate", "Fee estimate"],
         ["sys-run-pins", "Run settings"],
+        ["sys-execution", "Execution scenarios"],
         ["sys-ai", "AI assistance"],
         ["sys-candidates", "Candidate histories"],
       ]} />
@@ -728,6 +730,7 @@ export function SystemPage({ rid, theme, mode, go, url }: SystemPageProps) {
       <FeeProfilesSection />
       <FeeEstimateSection />
       <RunPinsSection />
+      <ExecutionSettingsSection />
       <AiSection raw={d.ai} />
 
       <Section title="Candidate histories (research-only)" id="sys-candidates">

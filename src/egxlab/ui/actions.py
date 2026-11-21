@@ -115,6 +115,22 @@ def submit_fee_profile(db_path: Path, definition: dict, *, saved_at) -> tuple[bo
     return _with_writer(db_path, go)
 
 
+def submit_execution_profile(db_path: Path, definition: dict, *, saved_at) -> tuple[bool, str]:
+    """Save an editable home execution scenario profile (T-100): append-only versioned assumptions."""
+    from egxlab.execution.scenarios import save_user_execution_profile
+
+    def go(s: Store) -> tuple[bool, str]:
+        rec, new = save_user_execution_profile(s, definition, saved_at=saved_at)
+        if not new:
+            return True, f"Already saved: {rec.profile_id} version {rec.version} has identical execution terms."
+        return True, (
+            f"Saved execution scenario {rec.profile_id} version {rec.version}. "
+            "Future runs selecting it bind to this version; prior recorded experiments keep their saved assumptions."
+        )
+
+    return _with_writer(db_path, go)
+
+
 def submit_numeric_fact_verification(
     db_path: Path,
     *,

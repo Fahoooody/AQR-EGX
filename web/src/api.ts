@@ -109,10 +109,13 @@ export const api = {
   ledger: () => get("/ledger", S.Ledger),
   riskProfiles: (rid?: string) => get(`/risk-profiles${rid ? `?report=${enc(rid)}` : ""}`, S.RiskProfiles),
   feeProfiles: () => get("/engine-settings/fee-profiles", S.FeeProfiles),
+  executionProfiles: () => get("/engine-settings/execution-profiles", S.ExecutionProfiles),
   runPins: () => get("/engine-settings/run-pins", RunPins),
   // T-060/T-061: saves a home SCENARIO profile version; not sent when the service now serves another home
   saveFeeProfile: (body: S.FeeProfileBody, expectHome: string) =>
     send("POST", "/actions/fee-profile-save", body, S.ActionResult, expectHome),
+  saveExecutionProfile: (body: S.ExecutionProfileBody, expectHome: string) =>
+    send("POST", "/actions/execution-profile-save", body, S.ActionResult, expectHome),
   research: () => get("/research", S.Research),
   scorecards: (params?: { scorecard_id?: string; as_of?: string }) => {
     const p = new URLSearchParams();

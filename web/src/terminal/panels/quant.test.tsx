@@ -12,6 +12,7 @@ const META = { api_version: "egx-api/1", mode: "demo", demo: true, origins: ["DE
 
 const mocks = vi.hoisted(() => ({
   quantEngines: vi.fn(), quantExperiments: vi.fn(), quantExperiment: vi.fn(), quantCompare: vi.fn(), quantRun: vi.fn(),
+  executionProfiles: vi.fn(),
 }));
 vi.mock("../../api", async (orig) => {
   const real = await orig<typeof import("../../api")>();
@@ -63,6 +64,10 @@ beforeEach(() => {
   for (const m of Object.values(mocks)) m.mockReset();
   mocks.quantEngines.mockResolvedValue(ENGINES);
   mocks.quantExperiments.mockResolvedValue(LIST([]));
+  mocks.executionProfiles.mockResolvedValue({
+    meta: META,
+    data: { profiles: [], default_profile: "exec-baseline-zero", editable: true, edit_note: "" },
+  });
 });
 afterEach(cleanup);
 
@@ -199,5 +204,88 @@ describe("quant workbench panel", () => {
     expect(await screen.findByText(/use different engines/)).toBeTruthy();
     expect(screen.getByText(/ran on different panels/)).toBeTruthy();
     expect(within(screen.getByRole("table", { name: "Compared metrics" })).getByText("n/a")).toBeTruthy();
+  });
+
+  it("omits unmodified execution scenario fields from quant-run payload and shows manual overrides live", async () => {
+    mocks.quantEngines.mockResolvedValue({
+      meta: META,
+      data: {
+        ...ENGINES.data,
+        engines: [
+          {
+            ...ENGINE,
+            cost_fields: undefined,
+          },
+        ],
+        cost_fields: [
+          { name: "fee_profile", default: "owner-flat-egp2", help: "fee" },
+          { name: "spread_bps", default: 0, help: "half-spread" },
+          { name: "slippage_bps", default: 0, help: "slippage" },
+          { name: "impact_bps_at_full_volume", default: 0, help: "sqrt impact" },
+          { name: "cash_rate_annual", default: 0, help: "cash rate" },
+          { name: "borrow_bps_annual", default: null, help: "short borrow" },
+        ],
+      },
+    });
+    mocks.executionProfiles.mockResolvedValue({
+      meta: META,
+      data: {
+        profiles: [
+          {
+            profile_id: "exec-liquid-bluechip",
+            basis: "SCENARIO",
+            label: "SCENARIO: Liquid bluechip",
+            identity: "exec-liquid-bluechip@0123456789abcdef",
+            effective_from: "2026-01-01",
+            fee_profile: "owner-flat-egp2",
+            version: "1",
+            half_spread_bps: "10",
+            slippage_bps: "5",
+            impact_bps_at_full_volume: "25",
+            linear_impact_bps: "0",
+            cash_reserve_pct: "5",
+            min_trade_egp: "500",
+            settlement_days: 2,
+            excluded: [],
+            provenance: "Shipped scenario.",
+            source: "shipped",
+            versions: null,
+            description: {},
+          },
+        ],
+        default_profile: "exec-baseline-zero",
+        editable: true,
+        edit_note: "",
+      },
+    });
+    mocks.quantRun.mockResolvedValue({
+      meta: META,
+      data: { ok: true, message: "Experiment qx_sc recorded: SUCCEEDED.", effect: "RESEARCH_ONLY.", experiment_id: "qx_sc", status: "SUCCEEDED", new: true, error: null },
+    });
+    mocks.quantExperiment.mockResolvedValue(DETAIL({ experiment_id: "qx_sc" }));
+    mount();
+    await screen.findByRole("form", { name: "Run an experiment" });
+    const preset = await screen.findByLabelText(/Execution scenario preset \(T-100\)/i);
+    fireEvent.change(preset, { target: { value: "exec-liquid-bluechip" } });
+    expect(screen.getByText(/Applied by simulator: owner-flat-egp2, half-spread 10 bps, slippage 5 bps, sqrt impact 25 bps\./)).toBeTruthy();
+    expect(screen.queryByText(/manual override:/)).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Panel seed"), { target: { value: "5" } });
+    fireEvent.change(screen.getByLabelText("Assets"), { target: { value: "4" } });
+    fireEvent.change(screen.getByLabelText("Sessions"), { target: { value: "150" } });
+    fireEvent.click(screen.getByRole("button", { name: "Run experiment" }));
+    fireEvent.click(within(await screen.findByRole("group", { name: "Confirm: run experiment" })).getByRole("button", { name: "Confirm run" }));
+    await waitFor(() => expect(mocks.quantRun).toHaveBeenCalledTimes(1));
+    expect(mocks.quantRun.mock.calls[0]![0]).toMatchObject({
+      costs: { execution_profile: "exec-liquid-bluechip" },
+    });
+    expect(mocks.quantRun.mock.calls[0]![0].costs).toStrictEqual({ execution_profile: "exec-liquid-bluechip" });
+
+    fireEvent.change(screen.getByLabelText(/^spread_bps/), { target: { value: "40" } });
+    expect(screen.getByText(/half-spread 40 bps, slippage 5 bps, sqrt impact 25 bps \(manual override: spread_bps\)/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Run experiment" }));
+    fireEvent.click(within(await screen.findByRole("group", { name: "Confirm: run experiment" })).getByRole("button", { name: "Confirm run" }));
+    await waitFor(() => expect(mocks.quantRun).toHaveBeenCalledTimes(2));
+    expect(mocks.quantRun.mock.calls[1]![0].costs).toStrictEqual({ execution_profile: "exec-liquid-bluechip", spread_bps: 40 });
   });
 });

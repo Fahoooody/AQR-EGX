@@ -177,6 +177,49 @@ export interface FeeProfileBody {
   excluded?: string[];
 }
 
+export const ExecutionProfiles = z.object({
+  profiles: z.array(z.object({
+    profile_id: z.string(),
+    basis: z.string(),
+    label: z.string(),
+    identity: z.string(),
+    effective_from: z.string(),
+    fee_profile: z.string(),
+    version: z.string(),
+    half_spread_bps: z.string(),
+    slippage_bps: z.string(),
+    impact_bps_at_full_volume: z.string(),
+    linear_impact_bps: z.string(),
+    cash_reserve_pct: z.string(),
+    min_trade_egp: z.string(),
+    settlement_days: z.number().int(),
+    excluded: z.array(z.string()),
+    provenance: z.string(),
+    source: z.string().default("shipped"),
+    versions: z.number().int().nullish(),
+    description: z.record(z.string(), z.unknown()),
+  })),
+  default_profile: z.string(),
+  editable: z.boolean(),
+  edit_note: z.string(),
+});
+export type TExecutionProfiles = z.infer<typeof ExecutionProfiles>;
+export interface ExecutionProfileBody {
+  profile_id: string;
+  label: string;
+  basis: "SCENARIO" | "FIXTURE";
+  effective_from: string;
+  fee_profile: string;
+  half_spread_bps: string;
+  slippage_bps: string;
+  impact_bps_at_full_volume: string;
+  linear_impact_bps: string;
+  cash_reserve_pct: string;
+  min_trade_egp: string;
+  settlement_days: number;
+  excluded?: string[];
+}
+
 export const GateRow = z.object({
   name: z.string(), title: z.string(), explain: z.string(), passed: z.boolean(), value: z.unknown(),
   threshold: z.unknown(), note: z.string(),
@@ -655,7 +698,7 @@ export const QuantRunResult = ActionResult.extend({
 /** The only keys quant-run accepts (the server rejects any other key). */
 export interface QuantRunBody {
   engine: string; panel: Record<string, unknown>; params: Record<string, unknown>; seed: number | null;
-  costs: Record<string, number> | null; confirm: "RESEARCH_ONLY";
+  costs: Record<string, number | string> | null; confirm: "RESEARCH_ONLY";
 }
 
 // ------------------------------------------------------------------------ quant presets and studies (DR-014)

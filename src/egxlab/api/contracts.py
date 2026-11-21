@@ -355,6 +355,53 @@ class FeeProfileIn(Model):
     excluded: list[str] = Field(default_factory=list, max_length=30)
 
 
+class ExecutionProfileRow(Model):
+    """One dated execution scenario profile (spread, slippage, impact, reserve, min trade, settlement days)."""
+    profile_id: str
+    basis: str                                # SCENARIO | FIXTURE
+    label: str
+    identity: str
+    effective_from: str
+    fee_profile: str
+    version: str
+    half_spread_bps: str
+    slippage_bps: str
+    impact_bps_at_full_volume: str
+    linear_impact_bps: str
+    cash_reserve_pct: str
+    min_trade_egp: str
+    settlement_days: int
+    excluded: list[str]
+    provenance: str
+    source: Literal["shipped", "home"] = "shipped"
+    versions: int | None = None
+    description: dict[str, Any]
+
+
+class ExecutionProfiles(Model):
+    profiles: list[ExecutionProfileRow]
+    default_profile: str
+    editable: bool
+    edit_note: str
+
+
+class ExecutionProfileIn(Model):
+    """Editable home execution scenario profile (`home-exec-*`, T-100)."""
+    profile_id: str = Field(min_length=10, max_length=52)       # must start with "home-exec-"
+    label: str = Field(min_length=1, max_length=200)
+    basis: Literal["SCENARIO", "FIXTURE"] = "SCENARIO"
+    effective_from: date
+    fee_profile: str = Field(default="owner-flat-egp2", min_length=1, max_length=52)
+    half_spread_bps: str = Field(default="0", max_length=32)
+    slippage_bps: str = Field(default="0", max_length=32)
+    impact_bps_at_full_volume: str = Field(default="0", max_length=32)
+    linear_impact_bps: str = Field(default="0", max_length=32)
+    cash_reserve_pct: str = Field(default="0", max_length=32)
+    min_trade_egp: str = Field(default="0", max_length=32)
+    settlement_days: StrictInt = Field(default=2, ge=0, le=5)
+    excluded: list[str] = Field(default_factory=list, max_length=30)
+
+
 # ---------------------------------------------------------------------- broker fee estimate (read only, T-063)
 class FeeEstimateVersion(Model):
     """One rule version behind a component; ``identity`` equals what a saved run pins (``rules_in_force``)."""
