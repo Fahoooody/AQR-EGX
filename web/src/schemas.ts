@@ -1024,6 +1024,41 @@ export const MarketStates = z.object({
   failed: z.array(z.string()).default([]),
 });
 
+export const MarketFeedFailure = z.object({
+  component: z.string(),
+  label: z.string(),
+  state: MarketComponentState,
+  code: z.string().nullable().default(null),
+  reason: z.string(),
+  attempt_date: day.nullable().default(null),
+  last_success_date: day.nullable().default(null),
+  last_success_collected_at_utc: z.string().nullable().default(null),
+});
+
+export const MarketDateConflict = z.object({
+  quote_source: z.string(),
+  quote_price: Num.default(null),
+  quote_session_label: day,
+  quote_session_label_state: z.string(),
+  history_source: z.string(),
+  history_last_session: day,
+  history_last_close: Num.default(null),
+  history_close_on_quote_date: Num.default(null),
+  note: z.string(),
+});
+
+export const MarketPriceStatus = z.object({
+  snapshot_built_at_utc: z.string().nullable().default(null),
+  quote_feed_component: z.string().nullable().default(null),
+  quote_feed_failure: MarketFeedFailure.nullable().default(null),
+  history_feed_component: z.string().nullable().default(null),
+  history_feed_failure: MarketFeedFailure.nullable().default(null),
+  history_lag_behind_quote_days: z.number().nullable().default(null),
+  date_conflict: MarketDateConflict.nullable().default(null),
+  absence_reason: z.enum(["CAPTURE_FAILED", "STALE_HISTORY", "NO_TRADES", "SUSPENDED", "UNRESOLVED"]).nullable().default(null),
+  absence_reason_note: z.string().nullable().default(null),
+});
+
 /** The whole record for one security. ``derived`` is kept loose so a figure the screen does not know is not lost. */
 export const MarketSecurityCard = z.object({
   isin: z.string(), name_en: z.string().nullable().default(null), name_ar: z.string().nullable().default(null),
@@ -1038,6 +1073,7 @@ export const MarketSecurityCard = z.object({
   corporate_actions: z.array(MarketCorporateAction).default([]), sources: z.array(MarketSourceRef).default([]),
   states: MarketStates.default({ missing: [], stale: [], conflicts: [], quarantined: [], failed: [] }),
   warnings: z.array(z.string()).default([]),
+  price_status: MarketPriceStatus.nullable().default(null),
 });
 
 export const MarketSecurityRow = z.object({

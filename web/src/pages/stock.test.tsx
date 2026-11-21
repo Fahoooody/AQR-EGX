@@ -282,4 +282,15 @@ describe("Stock Detail earnings evidence & provenance (T-105)", () => {
     mountPanel();
     expect(await screen.findByText(/No source-verified or pending earnings figures are stored/i)).toBeTruthy();
   });
+
+  it("T-106 report-backed Stock Detail: stale price states date and unresolved reason without claiming no-trade or suspension", async () => {
+    const staleDetail = {
+      ...DETAIL_STUB,
+      card: { ...DETAIL_STUB.card, price_session: "2025-08-10", price_status: "STALE" },
+    } as unknown as import("../schemas").TSecurityDetail;
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={qc}><SecurityPanel d={staleDetail} rid="rep_1" theme="light" /></QueryClientProvider>);
+    expect(await screen.findByText(/closing price on 10 Aug 2025/i)).toBeTruthy();
+    expect(screen.getByText(/without affirmative dated exchange evidence, the reason \(no trades, suspension, or missing capture\) is unresolved/i)).toBeTruthy();
+  });
 });

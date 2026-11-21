@@ -583,4 +583,204 @@ describe("the market-data screen", () => {
     expect(host?.hasAttribute("role")).toBe(false);
     expect(host?.hasAttribute("aria-label")).toBe(false);
   });
+
+  // T-106 regressions: price date, chart end, scoped feed failure, date disagreement, and restraint
+  it("T-106 Case 1: failed whole-market capture surfaces SNAPSHOT_ABORTED and carried-forward price date on COMI", async () => {
+    H.status = status({
+      built_at_utc: "2026-11-19T17:35:45Z",
+      collection: [
+        component({
+          component: "egx_whole_market",
+          state: "FAILED",
+          errors: [{ code: "SNAPSHOT_ABORTED", text: "URLError: getaddrinfo failed", action: null }],
+        }),
+      ],
+    });
+    H.list = list([row({ isin: "EGS60121C018", ticker: "COMI.CA" })]);
+    H.card = card({
+      isin: "EGS60121C018",
+      name_en: "Commercial International Bank-Egypt (CIB)",
+      latest_quote: {
+        source: "EGX_PUBLIC_BETA", price: 128.82, price_field: "closePrice", session_label: "2026-11-15",
+        session_label_state: "UNVERIFIED", write_time: "202611161535", collected_at_utc: "2026-11-16T17:30:07Z",
+        age_days: 3, session_label_lag_days: 1, state: "FRESHNESS_UNKNOWN", source_url: null, raw_sha256: null,
+        capture: "20261116T173007344090Z_783",
+      },
+      history: {
+        available: true, source: "EGX_PUBLIC_BETA", first_session: "2023-10-08", last_session: "2026-11-15",
+        n_rows: 735, price_basis: "UNKNOWN", quality: "PARSED_RESEARCH_ONLY", series_id: "a".repeat(64), notes: [],
+      },
+      price_status: {
+        snapshot_built_at_utc: "2026-11-19T17:35:45Z",
+        quote_feed_component: "egx_whole_market",
+        quote_feed_failure: {
+          component: "egx_whole_market",
+          label: "Whole-market snapshot (EGX official)",
+          state: "FAILED",
+          code: "SNAPSHOT_ABORTED",
+          reason: "The collector discarded the whole-market snapshot: URLError: getaddrinfo failed.",
+          attempt_date: "2026-11-19",
+          last_success_date: "2026-11-16",
+          last_success_collected_at_utc: "2026-11-16T17:30:07Z",
+        },
+        history_feed_component: "egx_price_history",
+        history_feed_failure: null,
+        history_lag_behind_quote_days: 0,
+        date_conflict: null,
+        absence_reason: "CAPTURE_FAILED",
+        absence_reason_note: "Latest Whole-market snapshot capture failed (SNAPSHOT_ABORTED).",
+      },
+    });
+    H.history = {
+      meta: META,
+      data: {
+        isin: "EGS60121C018", source: "EGX_PUBLIC_BETA", price_basis: "UNKNOWN",
+        built_at_utc: "2026-11-19T17:35:45Z", note: "Closing prices only.",
+        points: [{ session: "2026-11-15", close: 128.82, volume: 3444823 }],
+      },
+    };
+    mount({ view: "market", market: "EGS60121C018" });
+
+    const quoteSection = await screen.findByRole("region", { name: "Latest observed price" });
+    expect(within(quoteSection).getByText(/SNAPSHOT_ABORTED/)).toBeTruthy();
+    expect(within(quoteSection).getByText(/carried forward from source session label 15 Nov 2026/i)).toBeTruthy();
+    expect(within(quoteSection).getAllByText(/Price date \(source label\)/).length).toBeGreaterThan(0);
+
+    const histSection = screen.getByRole("region", { name: "Price history" });
+    expect(await within(histSection).findByText(/Chart ends on 15 Nov 2026 — latest Whole-market snapshot/i)).toBeTruthy();
+    expect(within(histSection).getByText(/build time is not the last plotted price date/i)).toBeTruthy();
+  });
+
+  it("T-106 Case 2: quote newer than chart history explains gap and preserves USD currency warning (CFGH)", async () => {
+    H.status = status({ built_at_utc: "2026-11-21T17:32:06Z" });
+    H.list = list([row({ isin: "EGS672I2C014", ticker: "CFGH.CA", currency: "USD" })]);
+    H.card = card({
+      isin: "EGS672I2C014",
+      name_en: "Concrete Fashion Group",
+      currency: "USD",
+      warnings: ["Currency conflict: the exchange route reports this security in USD."],
+      latest_quote: {
+        source: "EGX_PUBLIC_BETA", price: 0.107, price_field: "closePrice", session_label: "2026-11-17",
+        session_label_state: "UNVERIFIED", write_time: "202611191547", collected_at_utc: "2026-11-21T17:30:04Z",
+        age_days: 0, session_label_lag_days: 4, state: "FRESHNESS_UNKNOWN", source_url: null, raw_sha256: null,
+        capture: "20261121T173004630320Z_855",
+      },
+      history: {
+        available: true, source: "EGX_PUBLIC_BETA", first_session: "2023-10-08", last_session: "2026-10-04",
+        n_rows: 666, price_basis: "UNKNOWN", quality: "PARSED_RESEARCH_ONLY", series_id: "b".repeat(64), notes: [],
+      },
+      price_status: {
+        snapshot_built_at_utc: "2026-11-21T17:32:06Z",
+        quote_feed_component: "egx_whole_market",
+        quote_feed_failure: null,
+        history_feed_component: "egx_price_history",
+        history_feed_failure: null,
+        history_lag_behind_quote_days: 44,
+        date_conflict: null,
+        absence_reason: "STALE_HISTORY",
+        absence_reason_note: "Plotted price history ends on 2026-10-04.",
+      },
+    });
+    H.history = {
+      meta: META,
+      data: {
+        isin: "EGS672I2C014", source: "EGX_PUBLIC_BETA", price_basis: "UNKNOWN",
+        built_at_utc: "2026-11-21T17:32:06Z", note: "Closing prices only.",
+        points: [{ session: "2026-10-04", close: 0.112, volume: 5000 }],
+      },
+    };
+    mount({ view: "market", market: "EGS672I2C014" });
+
+    expect(await screen.findByText(/Currency conflict: the exchange route reports this security in USD/)).toBeTruthy();
+    const histSection = screen.getByRole("region", { name: "Price history" });
+    expect(await within(histSection).findByText(/Chart ends on 4 Oct 2026 — newer quote is outside plotted history/i)).toBeTruthy();
+    expect(within(histSection).getByText(/unverified source session label/i)).toBeTruthy();
+    expect(within(histSection).getByText(/17 Nov 2026/)).toBeTruthy();
+    // Unrelated feed did not fail: no capture-failure alert on quote.
+    const quoteSection = screen.getByRole("region", { name: "Latest observed price" });
+    expect(within(quoteSection).queryByText(/SNAPSHOT_ABORTED/i)).toBeNull();
+  });
+
+  it("T-106 Case 3: sources report different dates — surfaces both readings without re-dating COMI quote", async () => {
+    H.status = status({ built_at_utc: "2026-11-21T17:32:06Z" });
+    H.list = list([row({ isin: "EGS60121C018", ticker: "COMI.CA" })]);
+    H.card = card({
+      isin: "EGS60121C018",
+      name_en: "Commercial International Bank-Egypt (CIB)",
+      latest_quote: {
+        source: "EGX_PUBLIC_BETA", price: 127.5, price_field: "closePrice", session_label: "2026-11-18",
+        session_label_state: "UNVERIFIED", write_time: "202611191547", collected_at_utc: "2026-11-21T17:30:04Z",
+        age_days: 0, session_label_lag_days: 3, state: "FRESHNESS_UNKNOWN", source_url: null, raw_sha256: null,
+        capture: "20261121T173004630320Z_855",
+      },
+      history: {
+        available: true, source: "EGX_PUBLIC_BETA", first_session: "2023-10-08", last_session: "2026-11-19",
+        n_rows: 739, price_basis: "UNKNOWN", quality: "PARSED_RESEARCH_ONLY", series_id: "c".repeat(64), notes: [],
+      },
+      price_status: {
+        snapshot_built_at_utc: "2026-11-21T17:32:06Z",
+        quote_feed_component: "egx_whole_market",
+        quote_feed_failure: null,
+        history_feed_component: "egx_price_history",
+        history_feed_failure: null,
+        history_lag_behind_quote_days: -1,
+        date_conflict: {
+          quote_source: "EGX_PUBLIC_BETA market-watch",
+          quote_price: 127.5,
+          quote_session_label: "2026-11-18",
+          quote_session_label_state: "UNVERIFIED",
+          history_source: "EGX_PUBLIC_BETA price history",
+          history_last_session: "2026-11-19",
+          history_last_close: 127.5,
+          history_close_on_quote_date: 128.0,
+          note: "Date disagreement preserved.",
+        },
+        absence_reason: null,
+        absence_reason_note: null,
+      },
+    });
+    H.history = {
+      meta: META,
+      data: {
+        isin: "EGS60121C018", source: "EGX_PUBLIC_BETA", price_basis: "UNKNOWN",
+        built_at_utc: "2026-11-21T17:32:06Z", note: "Closing prices only.",
+        points: [
+          { session: "2026-11-18", close: 128.0, volume: 2859469 },
+          { session: "2026-11-19", close: 127.5, volume: 2263137 },
+        ],
+      },
+    };
+    mount({ view: "market", market: "EGS60121C018" });
+
+    const quoteSection = await screen.findByRole("region", { name: "Latest observed price" });
+    expect(within(quoteSection).getByText(/Sources report different dates — both readings preserved/i)).toBeTruthy();
+    expect(within(quoteSection).getByText(/EGX_PUBLIC_BETA market-watch/i)).toBeTruthy();
+    expect(within(quoteSection).getByText(/EGX_PUBLIC_BETA price history/i)).toBeTruthy();
+    expect(within(quoteSection).getByText(/128\.00/)).toBeTruthy();
+
+    const histSection = screen.getByRole("region", { name: "Price history" });
+    expect(await within(histSection).findByText(/Source date disagreement — chart ends on 19 Nov 2026 while quote label is 18 Nov 2026/i)).toBeTruthy();
+  });
+
+  it("T-106 Case 4 & legacy schema: missing/quarantined history stays explicit and older cards without price_status still parse", async () => {
+    const legacyParsed = envelope(MarketSecurityCard).safeParse(card());
+    expect(legacyParsed.success).toBe(true);
+
+    H.status = status();
+    H.list = list([row({ isin: "EGS3G0Z1C014", ticker: "SWDY.CA", history_available: false })]);
+    H.card = card({
+      isin: "EGS3G0Z1C014",
+      name_en: "ELSWEDY ELECTRIC",
+      history: {
+        available: false, source: "YAHOO_FINANCE_CHART_API", first_session: null, last_session: null,
+        n_rows: 5077, price_basis: "UNKNOWN", quality: "QUARANTINED", series_id: null,
+        notes: ["a Yahoo history exists but is quarantined; it is not shown as a price history"],
+      },
+    });
+    mount({ view: "market", market: "EGS3G0Z1C014" });
+    const histSection = await screen.findByRole("region", { name: "Price history" });
+    expect(within(histSection).getByText(/No usable price history/i)).toBeTruthy();
+    expect(within(histSection).getByText(/Yahoo history exists but is quarantined/i)).toBeTruthy();
+    expect(within(histSection).queryByText(/suspended/i)).toBeNull();
+  });
 });

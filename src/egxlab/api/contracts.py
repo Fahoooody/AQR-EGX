@@ -1460,6 +1460,48 @@ class MarketStates(Model):
     failed: list[str] = Field(default_factory=list)
 
 
+class MarketFeedFailure(Model):
+    """Scoped capture/collection failure for the specific component supplying a card's quote or history."""
+    component: str
+    label: str
+    state: Literal["OK", "PARTIAL", "STALE", "FAILED", "BLOCKED", "UNAVAILABLE"]
+    code: str | None = None
+    reason: str
+    attempt_date: date | None = None
+    last_success_date: date | None = None
+    last_success_collected_at_utc: datetime | None = None
+
+
+class MarketDateConflict(Model):
+    """Date disagreement between a security's market-watch quote and its staged price history.
+
+    Both readings are preserved verbatim; a matching price on another day or a page writeTime is
+    never used to re-date the quote.
+    """
+    quote_source: str
+    quote_price: Num = None
+    quote_session_label: date
+    quote_session_label_state: str
+    history_source: str
+    history_last_session: date
+    history_last_close: Num = None
+    history_close_on_quote_date: Num = None
+    note: str
+
+
+class MarketPriceStatus(Model):
+    """Scoped price-date, chart-end, and feed-failure context for one security card (T-106)."""
+    snapshot_built_at_utc: datetime | None = None
+    quote_feed_component: str | None = None
+    quote_feed_failure: MarketFeedFailure | None = None
+    history_feed_component: str | None = None
+    history_feed_failure: MarketFeedFailure | None = None
+    history_lag_behind_quote_days: int | None = None
+    date_conflict: MarketDateConflict | None = None
+    absence_reason: Literal["CAPTURE_FAILED", "STALE_HISTORY", "NO_TRADES", "SUSPENDED", "UNRESOLVED"] | None = None
+    absence_reason_note: str | None = None
+
+
 class MarketSecurityCard(Model):
     isin: str
     name_en: str | None = None
@@ -1482,6 +1524,7 @@ class MarketSecurityCard(Model):
     sources: list[MarketSourceRef] = Field(default_factory=list)
     states: MarketStates = Field(default_factory=MarketStates)
     warnings: list[str] = Field(default_factory=list)
+    price_status: MarketPriceStatus | None = None
 
 
 class MarketSecurityRow(Model):

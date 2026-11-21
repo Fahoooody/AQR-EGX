@@ -357,24 +357,84 @@ function ComponentCard({ c }: { c: TMarketComponent }) {
 
 // ------------------------------------------------------------------------------------------------ security detail
 
+function formatPriceWithCurrency(value: number | string | null | undefined, currency: string | null | undefined): string {
+  if (value === null || value === undefined || value === "") return UNAVAILABLE;
+  return currency ? money(value, currency) : num(value);
+}
+
 function QuoteBlock({ card }: { card: TMarketSecurityCard }) {
   const q = card.latest_quote;
+  const ps = card.price_status ?? null;
+  const qFail = ps?.quote_feed_failure ?? null;
+  const conflict = ps?.date_conflict ?? null;
+
   if (!q) {
-    return <Note tone="neutral" icon="info">No price observation has been collected for this security. That is recorded as missing, not as a zero price.</Note>;
+    return (
+      <div className="stack" style={{ gap: 10 }}>
+        {qFail ? (
+          <Note tone="bad" icon="block">
+            <strong>
+              {qFail.label} capture {qFail.state.toLowerCase()}
+              {qFail.code ? ` (${qFail.code})` : ""}
+              {qFail.attempt_date ? ` on ${day(qFail.attempt_date)}` : ""}.
+            </strong>{" "}
+            {qFail.reason}
+          </Note>
+        ) : null}
+        <Note tone="neutral" icon="info">
+          No price observation has been collected for this security. That is recorded as missing, not as a zero price.
+          Without affirmative dated exchange evidence, the reason (no trades, suspension, or missing fetch) remains unresolved.
+        </Note>
+      </div>
+    );
   }
   // The currency belongs to the security, not to the quote record: it is shown only when the snapshot records one.
-  const price = card.currency ? money(q.price, card.currency) : num(q.price);
+  const price = formatPriceWithCurrency(q.price, card.currency);
   const unverified = q.session_label_state !== "VERIFIED";
   const freshness = freshnessOf(q.state);
+  const labelHeading = unverified ? "Price date (source label)" : "Session label";
   return (
     <div className="stack" style={{ gap: 10 }}>
+      {qFail ? (
+        <Note tone="bad" icon="block">
+          <strong>
+            Latest {qFail.label} capture {qFail.state.toLowerCase()}
+            {qFail.code ? ` (${qFail.code})` : ""}
+            {qFail.attempt_date ? ` on ${day(qFail.attempt_date)}` : ""}.
+          </strong>{" "}
+          {qFail.reason}{" "}
+          The displayed price ({price}) is carried forward from{" "}
+          {q.session_label
+            ? `${unverified ? "source session label " : ""}${day(q.session_label)}`
+            : "an undated earlier capture"}
+          {q.collected_at_utc ? ` (collected ${stamp(q.collected_at_utc)})` : ""}
+          {qFail.attempt_date ? `, not from the failed ${day(qFail.attempt_date)} attempt` : ""}.
+        </Note>
+      ) : null}
+      {conflict ? (
+        <Note tone="warn" icon="warn">
+          <strong>Sources report different dates — both readings preserved (quote not re-dated).</strong>{" "}
+          {conflict.quote_source} reports {formatPriceWithCurrency(conflict.quote_price, card.currency)} with{" "}
+          {conflict.quote_session_label_state !== "VERIFIED" ? "unverified source session label " : "session label "}
+          <strong>{day(conflict.quote_session_label)}</strong>, while {conflict.history_source} ends on{" "}
+          <strong>{day(conflict.history_last_session)}</strong>
+          {conflict.history_last_close !== null && conflict.history_last_close !== undefined
+            ? ` (${formatPriceWithCurrency(conflict.history_last_close, card.currency)})`
+            : ""}
+          {conflict.history_close_on_quote_date !== null && conflict.history_close_on_quote_date !== undefined
+            ? ` and records ${formatPriceWithCurrency(conflict.history_close_on_quote_date, card.currency)} on ${day(conflict.quote_session_label)}`
+            : ""}.
+        </Note>
+      ) : null}
       <div className="tiles">
         <Tile label="Latest observed price" value={price}
           help={`Field “${q.price_field}” as returned by ${q.source}.`} />
-        <Tile label="Session label" value={day(q.session_label)}
+        <Tile label={labelHeading} value={day(q.session_label)}
           help={q.session_label_state === "VERIFIED"
             ? "Confirmed against an independent record."
-            : "The source's own label. It has not been confirmed by a second record."} />
+            : "The source's own unverified label. It has not been confirmed by a second record."} />
+        <Tile label="Collected" value={stamp(q.collected_at_utc)}
+          help="When the collector fetched this quote. Distinct from the price date and snapshot build time." />
         <Tile label="Age of the observation" value={ageText(q.age_days)}
           help="From the capture that observed the price to this build." />
         <Tile label="Session label lag" value={lagText(q.session_label_lag_days ?? null)}
@@ -387,7 +447,7 @@ function QuoteBlock({ card }: { card: TMarketSecurityCard }) {
         <Note tone="warn" icon="warn">
           <strong>Needs review: the session label is not verified.</strong> {q.session_label_state === "MISSING"
             ? "The source gave no session label for this price."
-            : "The price is shown with the date the source labelled it with, and nothing here treats it as a confirmed close."}
+            : "The price is shown with the source's own date label, and nothing here treats it as a confirmed close."}
         </Note>
       ) : null}
       <details>
@@ -396,8 +456,10 @@ function QuoteBlock({ card }: { card: TMarketSecurityCard }) {
           <Lineage rows={[
             { label: "Source", value: q.source },
             { label: "Field", value: <code>{q.price_field}</code> },
+            { label: "Price date (source label)", value: q.session_label ? `${day(q.session_label)} (${q.session_label_state})` : NOT_STATED },
             { label: "Written by the source", value: q.write_time ? <code title="As written by the source, not parsed here">{q.write_time}</code> : NOT_STATED },
             { label: "Collected", value: stamp(q.collected_at_utc) },
+            { label: "Snapshot built", value: ps?.snapshot_built_at_utc ? stamp(ps.snapshot_built_at_utc) : NOT_STATED },
             { label: "Capture", value: q.capture ? <code className="hash">{q.capture}</code> : NOT_STATED },
             { label: "Source address", value: q.source_url ? <SourceAddress href={q.source_url} /> : NOT_STATED },
             { label: "Raw record hash", value: q.raw_sha256 ? <code className="hash">{q.raw_sha256}</code> : NOT_STATED },
@@ -416,8 +478,8 @@ const HISTORY_WINDOW = 250;
  * universe; if a home ever holds more, the count line says "returned of total" rather than truncating in silence. */
 const LIST_LIMIT = 1000;
 
-function HistoryBlock({ isin, name, h, theme }: {
-  isin: string; name: string; h: TMarketSecurityCard["history"]; theme: string;
+function HistoryBlock({ card, isin, name, h, theme }: {
+  card: TMarketSecurityCard; isin: string; name: string; h: TMarketSecurityCard["history"]; theme: string;
 }) {
   // Only ask for the series when the card says there is one: a card with no history is a recorded fact, not a failed read.
   const hasHistory = h?.available === true;
@@ -450,16 +512,85 @@ function HistoryBlock({ isin, name, h, theme }: {
     .filter((p): p is { date: string; value: number } => p.value !== null);
   const omitted = all.length - drawn.length;
 
+  const q = card.latest_quote;
+  const ps = card.price_status ?? null;
+  const qFail = ps?.quote_feed_failure ?? null;
+  const hFail = ps?.history_feed_failure ?? null;
+  const lastPlottedDate = drawn.length ? drawn[drawn.length - 1]!.date : h.last_session;
+  const quoteNewerThanHistory = Boolean(
+    q?.session_label && lastPlottedDate && lastPlottedDate < q.session_label
+  );
+  const historyNewerThanQuote = Boolean(
+    q?.session_label && lastPlottedDate && lastPlottedDate > q.session_label
+  );
+  const conflict = ps?.date_conflict ?? null;
+  const seriesBuiltAt = series.data?.data.built_at_utc ?? ps?.snapshot_built_at_utc ?? null;
+
   return (
     <div className="stack" style={{ gap: 10 }}>
       <div className="tiles">
-        <Tile label="Sessions covered" value={`${day(h.first_session)} – ${day(h.last_session)}`}
-          help={h.n_rows === null ? "Row count not recorded." : `${h.n_rows} dated rows.`} />
+        <Tile label="Last plotted close" value={day(lastPlottedDate)}
+          help={h.n_rows === null ? "Row count not recorded." : `${day(h.first_session)} – ${day(h.last_session)} (${h.n_rows} dated rows).`} />
         <Tile label="Source" value={h.source ?? NOT_STATED} />
         <Tile label="Price basis" value={h.price_basis ?? NOT_STATED}
           help="What the price is a price of, as recorded. “UNKNOWN” means it was not established." />
         <Tile label="Quality" value={h.quality ? humanize(h.quality) : NOT_STATED} />
       </div>
+
+      {hFail ? (
+        <Note tone="bad" icon="block">
+          <strong>
+            Latest {hFail.label} capture {hFail.state.toLowerCase()}
+            {hFail.code ? ` (${hFail.code})` : ""}
+            {hFail.attempt_date ? ` on ${day(hFail.attempt_date)}` : ""}.
+          </strong>{" "}
+          {hFail.reason} Chart ends on <strong>{day(lastPlottedDate)}</strong>.
+        </Note>
+      ) : null}
+
+      {qFail ? (
+        <Note tone="warn" icon="warn">
+          <strong>
+            Chart ends on {day(lastPlottedDate)} — latest {qFail.label} capture {qFail.state.toLowerCase()}
+            {qFail.code ? ` (${qFail.code})` : ""}.
+          </strong>{" "}
+          {qFail.reason}
+          {seriesBuiltAt
+            ? ` The series file was built ${stamp(seriesBuiltAt)}, which is the build time — not a newer price date.`
+            : ""}
+        </Note>
+      ) : null}
+
+      {quoteNewerThanHistory && q?.session_label ? (
+        <Note tone="warn" icon="warn">
+          <strong>
+            Chart ends on {day(lastPlottedDate)} — newer quote is outside plotted history.
+          </strong>{" "}
+          The latest observed quote ({formatPriceWithCurrency(q.price, card.currency)},{" "}
+          {q.session_label_state !== "VERIFIED" ? "unverified source session label " : "session label "}
+          <strong>{day(q.session_label)}</strong>) is newer than the last plotted close ({day(lastPlottedDate)}).
+          Dates after {day(lastPlottedDate)} are not yet in the staged price history.
+        </Note>
+      ) : null}
+
+      {historyNewerThanQuote && q?.session_label ? (
+        <Note tone="warn" icon="warn">
+          <strong>
+            Source date disagreement — chart ends on {day(lastPlottedDate)} while quote label is {day(q.session_label)}.
+          </strong>{" "}
+          {conflict
+            ? `${conflict.history_source} ends on ${day(conflict.history_last_session)}`
+              + (conflict.history_last_close !== null && conflict.history_last_close !== undefined
+                ? ` (${formatPriceWithCurrency(conflict.history_last_close, card.currency)})` : "")
+              + (conflict.history_close_on_quote_date !== null && conflict.history_close_on_quote_date !== undefined
+                ? ` and records ${formatPriceWithCurrency(conflict.history_close_on_quote_date, card.currency)} on ${day(conflict.quote_session_label)}` : "")
+              + `, whereas ${conflict.quote_source} reports ${formatPriceWithCurrency(conflict.quote_price, card.currency)} with `
+              + `${conflict.quote_session_label_state !== "VERIFIED" ? "unverified source session label " : "session label "}${day(conflict.quote_session_label)}. `
+              + "Both readings are preserved; the quote is not re-dated."
+            : `${h.source ?? "Price history"} ends on ${day(lastPlottedDate)}, while ${q.source} market-watch labels `
+              + `${formatPriceWithCurrency(q.price, card.currency)} with ${day(q.session_label)}. Both readings are preserved; the quote is not re-dated.`}
+        </Note>
+      ) : null}
 
       <Note tone="warn" icon="warn">
         <strong>Price basis: {basis}.</strong>{" "}
@@ -485,13 +616,13 @@ function HistoryBlock({ isin, name, h, theme }: {
             <DatedLine points={drawn} theme={theme} label={`${name} closing prices (price basis ${basis})`}
               valueLabel={`Close (price basis ${basis})`} />
             <p className="tiny" style={{ margin: 0 }}>
-              {drawn.length} dated closes from {day(drawn[0]!.date)} to {day(drawn[drawn.length - 1]!.date)}, drawn as
-              stored.
+              Last plotted close: <strong>{day(drawn[drawn.length - 1]!.date)}</strong> ({drawn.length} dated closes from{" "}
+              {day(drawn[0]!.date)} to {day(drawn[drawn.length - 1]!.date)}, drawn as stored).
               {h.n_rows !== null && all.length < h.n_rows
                 ? ` This is the most recent ${all.length} of ${h.n_rows} sessions the history holds.` : ""}
               {omitted > 0
                 ? ` ${omitted} ${omitted === 1 ? "session has" : "sessions have"} no close in this window and ${omitted === 1 ? "is" : "are"} not drawn; the line joins across ${omitted === 1 ? "it" : "them"}.` : ""}
-              {" "}Volume is carried with each session but is not drawn here.
+              {" "}Volume is carried with each dated row but is not drawn here. Calendar status is unverified, so non-adjacent dates are not classified as missing trading sessions.
             </p>
             {series.data.data.note
               ? <p className="tiny" style={{ margin: 0 }}>{series.data.data.note}</p>
@@ -499,7 +630,9 @@ function HistoryBlock({ isin, name, h, theme }: {
                 Closing prices only: no open, high or low is supplied, so no candlestick is drawn and none is invented.
               </p>}
             {series.data.data.built_at_utc ? (
-              <p className="tiny" style={{ margin: 0 }}>Series built {stamp(series.data.data.built_at_utc)} from {series.data.data.source}.</p>
+              <p className="tiny" style={{ margin: 0 }}>
+                Series file built {stamp(series.data.data.built_at_utc)} from {series.data.data.source} (build time is not the last plotted price date).
+              </p>
             ) : null}
           </>
         ) : (
@@ -821,7 +954,7 @@ function SecurityDetail({ isin, invalid, theme }: { isin: string; invalid: boole
 
       <Section title="Latest observed price" id="md-quote"><QuoteBlock card={d} /></Section>
       <Section title="Price history" id="md-history">
-        <HistoryBlock isin={d.isin} name={d.name_en ?? d.isin} h={d.history} theme={theme} />
+        <HistoryBlock card={d} isin={d.isin} name={d.name_en ?? d.isin} h={d.history} theme={theme} />
       </Section>
       <Section title="Volume and traded value" id="md-numbers"><NumbersBlock card={d} /></Section>
       <Section title="Financial summaries" id="md-financials"><FinancialsBlock items={d.financials} /></Section>
