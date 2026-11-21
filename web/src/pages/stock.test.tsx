@@ -222,6 +222,58 @@ describe("Stock Detail earnings evidence & provenance (T-105)", () => {
     expect(region.textContent).toContain("SECOND_CHECK_REQUIRED");
   });
 
+  it("pending loss state: negative raw value with sign=-1 stays negative and applies unit_multiplier once", async () => {
+    numericFactsHandler = () => Promise.resolve({
+      meta: META,
+      data: {
+        as_of: null,
+        excluded_other_origin: 0,
+        notes: [],
+        confirmed: [],
+        proposals: [{
+          fact_id: "fact_synth_cib_2026q1_nci_loss_pending",
+          issuer_id: "iss_cib_egx_synth",
+          security_id: "sec_cib_comi_synth",
+          metric_name: "non_controlling_interest",
+          period_start: "2026-01-01",
+          period_end: "2026-03-31",
+          fiscal_period_label: "2026Q1",
+          reporting_basis: "CONSOLIDATED",
+          currency: "EGP",
+          unit_multiplier: 1000,
+          raw_numeric_value: -43,
+          sign: -1,
+          extraction_method: "OCR_PROPOSAL",
+          document_id: "doc_synth_cib_2026q1_consolidated_r1",
+          document_revision: 1,
+          page_number: 4,
+          table_or_section_id: "condensed_consolidated_interim_income_statement",
+          row_label: "Non-Controlling Interest",
+          column_label: "Mar. 31, 2026 (EGP Thousands)",
+          raw_cell_text: "(43)",
+          release_ts: "2026-05-12T08:00:00Z",
+          observed_ts: "2026-05-12T09:00:00Z",
+          source_url: "https://www.rns-pdf.londonstockexchange.com/rns/9499D_1-2026-5-12.pdf#page=4",
+          document_sha256: null,
+          revision_number: 1,
+          supersedes_fact_id: null,
+          status: "CANDIDATE",
+          reasons: ["SECOND_CHECK_REQUIRED"],
+          origin: "FIXTURE",
+          recorded_at: "2026-05-12T09:05:00Z",
+          benchmark_raw_cell_text: "(43)",
+          benchmark_expected_signed_value: -43,
+          second_checker_id: null,
+        }],
+        events: [],
+      },
+    });
+    mountPanel();
+    const btn = await screen.findByRole("button", { name: /Non-Controlling Interest/i });
+    expect(btn.textContent).toContain("-43,000 EGP");
+    expect(btn.textContent).not.toContain("-43,000,000");
+  });
+
   it("unavailable state: explicitly shows unavailable when no figures exist", async () => {
     numericFactsHandler = () => Promise.resolve({
       meta: META,

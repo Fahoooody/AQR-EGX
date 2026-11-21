@@ -430,3 +430,66 @@ def test_api_numeric_facts_exposes_source_url_verified_at_and_pit_cutoffs(tmp_pa
         assert row["scaled_value"] == 17_822_042_000.0
         assert row["page_number"] == 4
         assert row["row_label"] == "Net profit for the period"
+
+
+def test_api_pending_loss_proposal_preserves_negative_raw_and_sign_contract(tmp_path: Path) -> None:
+    """Confirm a valid loss proposal (raw_numeric_value < 0, sign == -1) passes the API contract and stays negative."""
+    home = tmp_path / "loss_home"
+    home.mkdir()
+    settings = load_settings(home=home, mode="demo")
+    with Store.open(settings.db_path) as store:
+        loss_p = _cib_q1_proposal(
+            fact_id="fact_synth_cib_2026q1_nci_loss",
+            metric_name="non_controlling_interest",
+            raw_numeric_value=-43.0,
+            sign=-1,
+            unit_multiplier=1_000,
+            row_label="Non-Controlling Interest",
+            raw_cell_text="(43)",
+            second_check=None,
+        )
+        loss_bench = _cib_q1_benchmark(
+            metric_name="non_controlling_interest",
+            expected_signed_value=-43.0,
+            unit_multiplier=1_000,
+            row_label="Non-Controlling Interest",
+            raw_cell_text="(43)",
+        )
+        save_proposal(
+            store,
+            loss_p,
+            benchmark=loss_bench,
+            origin=C.Origin.FIXTURE,
+            recorded_at=datetime(2026, 5, 12, 9, 5, tzinfo=timezone.utc),
+        )
+
+    app = create_app(settings, port=8801, token="tok-t105-loss")
+    with TestClient(app, base_url="http://127.0.0.1:8801") as client:
+        r_pend = client.get(f"/api/v1/research/numeric-facts?security_id={SECURITY_ID}")
+        assert r_pend.status_code == 200
+        proposals = r_pend.json()["data"]["proposals"]
+        assert len(proposals) == 1
+        p = proposals[0]
+        assert p["status"] == "CANDIDATE"
+        assert p["raw_numeric_value"] == -43.0
+        assert p["sign"] == -1
+        assert p["unit_multiplier"] == 1_000
+
+    with Store.open(settings.db_path) as store:
+        dec = verify_and_store_fact(
+            store,
+            fact_id="fact_synth_cib_2026q1_nci_loss",
+            checker_id="independent_reviewer_a",
+            verified_value=-43.0,
+            verified_currency="EGP",
+            verified_unit_multiplier=1_000,
+            verified_sign=-1,
+            verified_period_end=date(2026, 3, 31),
+            verified_reporting_basis=ReportingBasis.CONSOLIDATED,
+            checked_at=datetime(2026, 5, 12, 10, 0, tzinfo=timezone.utc),
+            allowed_origins={C.Origin.FIXTURE},
+        )
+        assert dec.status == FactStatus.CONFIRMED
+        assert dec.confirmed_fact is not None
+        assert dec.confirmed_fact.signed_value == -43.0
+        assert dec.confirmed_fact.scaled_value == -43_000.0

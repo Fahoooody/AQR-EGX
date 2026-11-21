@@ -234,7 +234,9 @@ function EarningsEvidenceCard({ securityId }: { securityId: string }) {
           {pending.map((p) => {
             const isOpen = openId === p.fact_id;
             const panelId = `st-prov-${p.fact_id}`;
-            const scaled = p.raw_numeric_value * p.sign * p.unit_multiplier;
+            const scaled = p.raw_numeric_value === 0 || p.sign === 0
+              ? 0
+              : Math.abs(p.raw_numeric_value) * p.sign * p.unit_multiplier;
             return (
               <div key={p.fact_id} className="stack" style={{ gap: 8, minWidth: 0 }}>
                 <button
