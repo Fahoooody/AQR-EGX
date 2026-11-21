@@ -2,7 +2,7 @@
 
 Status: DONE (review-ready, not integrated, not pushed)
 Writer: Antigravity / Gemini 4 Neon (Medium), 2026-11-21 Cairo
-Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-105   Branch: task/T-105   Base: 6ea1b607c000154710bfa05f3af4151b6a1fd670   Code HEAD: 481d5594877b3d889a98077913a17893828e6252
+Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-105   Branch: task/T-105   Base: 6ea1b607c000154710bfa05f3af4151b6a1fd670   Code HEAD: 471d55797f9c4364d27b86b2ddd1cab0075c1bd1
 Resources: test-home (offline isolated SQLite fixtures & clearly labeled synthetic CIB Q1 2026 filing fixture; zero live collection, zero retained third-party PDF bytes)
 Frontend checks: npm ci in this worktree's web\, typecheck, vitest (45 files / 703 passed), vite build, and Playwright e2e (33 passed: desktop + iPhone 390x844 + keyboard navigation + axe/contrast)
 
@@ -47,6 +47,11 @@ This file (`docs/tasks/T-105-cib-earnings-verification-e2e.md`) and external evi
 ## Checks (stamps only, newest first)
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-11-21T17:45:01Z | PASS (`vite build` 766ms) | `HEAD 471d5579` (clean, `0` changed paths) | `npm --prefix web run build` | `outputs/tasks/T-105/runs/20261121T174501928Z_475f3b_471d5579/stamp.json` |
+| 2026-11-21T17:44:49Z | PASS (`1 file / 8 passed`, pending-loss sign regression) | `HEAD 471d5579` (clean, `0` changed paths) | `npm --prefix web run test -- src/pages/stock.test.tsx` | `outputs/tasks/T-105/runs/20261121T174449910Z_1814ce_471d5579/stamp.json` |
+| 2026-11-21T17:44:29Z | PASS (`tsc --noEmit`) | `HEAD 471d5579` (clean, `0` changed paths) | `npm --prefix web run typecheck` | `outputs/tasks/T-105/runs/20261121T174429026Z_1f99ea_471d5579/stamp.json` |
+| 2026-11-21T17:44:11Z | PASS (`42 passed`, incl. API pending-loss contract check) | `HEAD 471d5579` (clean, `0` changed paths) | `python -m pytest tests/unit/test_cib_earnings_e2e_replay.py tests/unit/test_numeric_gate.py tests/unit/test_numeric_facts_api_and_workflow.py tests/unit/test_default_suite_isolation.py --tb=short` | `outputs/tasks/T-105/runs/20261121T174411990Z_83f373_471d5579/stamp.json` |
+| 2026-11-21T17:41:56Z | FAIL (`1 failed / 7 passed`, FAIL-first repro of pending-loss double negation: `43,000 EGP` vs `-43,000 EGP`) | `HEAD 6bec04d7` + dirty | `npm --prefix web run test -- src/pages/stock.test.tsx` | `outputs/tasks/T-105/runs/20261121T174156498Z_67f4c3_6bec04d7/stamp.json` |
 | 2026-11-21T17:05:55Z | PASS (`vite build` 760ms) | `HEAD 481d5594` (clean, `0` changed paths) | `npm --prefix web run build` | `outputs/tasks/T-105/runs/20261121T170536387Z_1f97c7_481d5594/stamp.json` |
 | 2026-11-21T17:05:25Z | PASS (`45 files / 703 passed`) | `HEAD 481d5594` (clean, `0` changed paths) | `npm --prefix web run test` | `outputs/tasks/T-105/runs/20261121T170440979Z_25fd51_481d5594/stamp.json` |
 | 2026-11-21T17:04:26Z | PASS (`tsc --noEmit`) | `HEAD 481d5594` (clean, `0` changed paths) | `npm --prefix web run typecheck` | `outputs/tasks/T-105/runs/20261121T170410452Z_7d468a_481d5594/stamp.json` |
@@ -63,9 +68,11 @@ This file (`docs/tasks/T-105-cib-earnings-verification-e2e.md`) and external evi
 ## Review
 | Reviewed commit | Reviewer (client / model) | Findings | Disposition |
 | --- | --- | --- | --- |
+| `471d55797f9c4364d27b86b2ddd1cab0075c1bd1` | Antigravity `research` subagent (`Model: pro`, conv `12233778-ed58-4273-932c-4a309c860ce7`, read-only) | Follow-up review of `481d5594..471d5579` pending-loss sign fix (`Stock.tsx:237-239`), API + UI regression tests, FAIL-first repro `67f4c3`, and 4 clean-SHA PASS stamps (`outputs/tasks/T-105/REVIEW_471d557.md`): 0 blocking findings. | **APPROVE** |
 | `481d5594877b3d889a98077913a17893828e6252` | Antigravity `research` subagent (`Model: pro`, conv `f5badac3-3573-4fb4-add5-362caafadcb2`, read-only) | 0 blocking; 5 non-blocking notes (`outputs/tasks/T-105/REVIEW_481d559.md`) | **APPROVE** |
 
 ## Log (newest first)
+- 2026-11-21 19:49 Cairo Antigravity / Gemini 4 Neon (Medium): Reproduced pending-loss double-negation (`67f4c3` FAIL), fixed `Stock.tsx:237` using `numeric_gate._signed_proposal_value` convention (`447da5ea` / `471d5579`), passed clean-SHA stamps (`83f373`, `1f99ea`, `1814ce`, `475f3b`), and received independent Pro follow-up **APPROVE** (`REVIEW_471d557.md`). Ready for local integration onto `5685ab9c`.
 - 2026-11-21 19:13 Cairo Antigravity / Gemini 4 Neon (Medium): Independent read-only Pro review on `481d5594` returned **APPROVE** (`REVIEW_481d559.md`); recorded all 5 clean-SHA PASS stamps and marked `T-105` `DONE (review-ready, not integrated, not pushed)`.
 - 2026-11-21 19:05 Cairo Antigravity / Gemini 4 Neon (Medium): Completed all 5 clean-SHA `verify.ps1` checks on `481d5594` (`e2e` 33 passed / 0 axe/contrast findings, `pytest` 67 passed, `typecheck` PASS, `vitest` 703 passed, `build` PASS).
 - 2026-11-21 19:00 Cairo Antigravity / Gemini 4 Neon (Medium): Fixed axe `color-contrast` on Stock Detail earnings trigger (`481d5594`).
