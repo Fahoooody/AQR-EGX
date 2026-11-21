@@ -1532,6 +1532,25 @@ class NumericFactsOut(Model):
     events: list[NumericDecisionEventOut]
 
 
+class PaperReadinessOut(Model):
+    packet_version: str
+    manifest_sha256: str
+    code_revision: str
+    methods_count: int
+    experiments_count: int
+    trials_count: int
+    promotion_packets_count: int
+    scorecards_count: int
+    synthetic_or_demo_count: int
+    manual_records_count: int = 0
+    staged_research_count: int
+    real_records_count: int
+    real_market_validated: bool
+    origin_counts: dict[str, int]
+    non_equivalence_statement: str
+    disclosed_limitations: list[str]
+
+
 class NumericFactVerifyIn(Model):
     fact_id: str = Field(min_length=1, max_length=120)
     checker_id: str = Field(min_length=2, max_length=120)
