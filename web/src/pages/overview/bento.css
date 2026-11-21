@@ -11,15 +11,15 @@
   font-variant-numeric: tabular-nums;
 }
 :root[data-theme="light"] .ob {
-  --ob-canvas: #eceef3; --ob-text: #0d0f14; --ob-2: rgba(13,15,20,.68); --ob-3: rgba(13,15,20,.56);
-  --ob-glass: #fff; --ob-glass-b: rgba(13,15,20,.08); --ob-rule: rgba(13,15,20,.09);
-  --ob-acc: #4d5c00; --ob-seg: rgba(13,15,20,.06); --ob-seg-on: #0d0f14; --ob-seg-on-t: #fff;
+  --ob-canvas: #eceef3; --ob-text: #0d0f14; --ob-2: rgba(13,15,20,.78); --ob-3: rgba(13,15,20,.72);
+  --ob-glass: #fff; --ob-glass-b: rgba(13,15,20,.14); --ob-rule: rgba(13,15,20,.11);
+  --ob-acc: #384300; --ob-seg: rgba(13,15,20,.06); --ob-seg-on: #0d0f14; --ob-seg-on-t: #fff;
 }
 @media (prefers-color-scheme: light) {
   :root:not([data-theme]) .ob {
-    --ob-canvas: #eceef3; --ob-text: #0d0f14; --ob-2: rgba(13,15,20,.68); --ob-3: rgba(13,15,20,.56);
-    --ob-glass: #fff; --ob-glass-b: rgba(13,15,20,.08); --ob-rule: rgba(13,15,20,.09);
-    --ob-acc: #4d5c00; --ob-seg: rgba(13,15,20,.06); --ob-seg-on: #0d0f14; --ob-seg-on-t: #fff;
+    --ob-canvas: #eceef3; --ob-text: #0d0f14; --ob-2: rgba(13,15,20,.78); --ob-3: rgba(13,15,20,.72);
+    --ob-glass: #fff; --ob-glass-b: rgba(13,15,20,.14); --ob-rule: rgba(13,15,20,.11);
+    --ob-acc: #384300; --ob-seg: rgba(13,15,20,.06); --ob-seg-on: #0d0f14; --ob-seg-on-t: #fff;
   }
 }
 .ob * { box-sizing: border-box; }
@@ -78,7 +78,7 @@
 .ob .ob-lime .ob-g { background: linear-gradient(180deg, #e2f27a 0%, #c8e21c 36%, #c8e21c 74%, #d9ee4a 100%); }
 .ob .ob-lime .ob-core { background: #a9c400; }
 
-.ob .ob-ttl { font-size: 18px; font-weight: 650; letter-spacing: -.02em; }
+.ob .ob-ttl { font-size: 18px; font-weight: 650; letter-spacing: -.02em; min-width: 0; overflow-wrap: anywhere; }
 .ob .ob-cap { font-size: 11.5px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--ob-2); }
 .ob .ob-card:not(.ob-glass) .ob-cap { color: rgba(255,255,255,.82); }
 /* T-069: secondary text, legends and KPI footers on gradient cards are opaque white: at 82-90% white they measured
@@ -90,6 +90,7 @@
 .ob .ob-base { align-items: baseline; }
 .ob .ob-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 11px; background: rgba(0,0,0,.85); color: #fff; font: 600 11px ui-monospace, Consolas, monospace; white-space: nowrap; }
 .ob .ob-chip-soft { background: rgba(0,0,0,.32); } /* T-069: a light tint left white text at 3.96:1 on bright stops */
+.ob .ob-glass .ob-chip-soft { background: var(--ob-seg); color: var(--ob-text); border: 1px solid var(--ob-glass-b); }
 .ob .ob-acc { color: var(--ob-acc); font-weight: 650; }
 .ob .ob-card:not(.ob-glass) .ob-acc { color: #E8FF1F; }
 .ob .ob-legend { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: #fff; }
@@ -164,7 +165,8 @@
 /* the lime card: near-black text on the bright fill (T-053 contrast); its accents turn dark too */
 .ob .ob-lime { color: #0b0b0c; }
 .ob .ob-lime .ob-cap, .ob .ob-lime .ob-kpi-foot, .ob .ob-lime .ob-muted, .ob .ob-lime .ob-legend, .ob .ob-lime .ob-unit,
-.ob .ob-lime .ob-na { color: rgba(11,11,12,.8) !important; }
+.ob .ob-lime .ob-na { color: #0b0b0c !important; }
+.ob .ob-lime .ob-chip, .ob .ob-lime .ob-chip-soft { background: #14170c; color: #ffffff; border: 0; }
 .ob .ob-lime .ob-acc { color: #0b0b0c !important; }
 .ob .ob-lime .ob-legend i { background: #0b0b0c; }
 .ob .ob-lime .ob-rim { box-shadow: inset 0 1px 0 rgba(255,255,255,.5), inset 0 0 0 1px rgba(0,0,0,.06); }
@@ -262,5 +264,6 @@
   .ob .ob-scrub input { width: 120px; }
   .ob .ob-lower { grid-template-columns: minmax(0, 1fr); }
   .ob .ob-big { font-size: 34px; }
+  .ob .ob-opp-name { white-space: normal; overflow-wrap: anywhere; }
 }
 @media (prefers-reduced-motion: reduce) { .ob * { transition: none !important; } }
