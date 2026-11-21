@@ -7,6 +7,7 @@ import { api } from "../api";
 import { FeeProfilesSection } from "./EngineSettings";
 import { ExecutionSettingsSection } from "./ExecutionSettings";
 import { FeeEstimateSection } from "./FeeEstimate";
+import { ShortingSettingsSection } from "./ShortingSettings";
 import { RunPinsSection } from "./RunPins";
 import { StagingSection } from "./Staging";
 import { SimplePageNav } from "../simple/SimplePageNav";
@@ -717,6 +718,7 @@ export function SystemPage({ rid, theme, mode, go, url }: SystemPageProps) {
         ["sys-fee-estimate", "Fee estimate"],
         ["sys-run-pins", "Run settings"],
         ["sys-execution", "Execution scenarios"],
+        ["sys-shorting", "Shorting (competition)"],
         ["sys-ai", "AI assistance"],
         ["sys-candidates", "Candidate histories"],
       ]} />
@@ -731,6 +733,7 @@ export function SystemPage({ rid, theme, mode, go, url }: SystemPageProps) {
       <FeeEstimateSection />
       <RunPinsSection />
       <ExecutionSettingsSection />
+      <ShortingSettingsSection />
       <AiSection raw={d.ai} />
 
       <Section title="Candidate histories (research-only)" id="sys-candidates">

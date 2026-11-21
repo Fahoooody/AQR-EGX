@@ -131,6 +131,22 @@ def submit_execution_profile(db_path: Path, definition: dict, *, saved_at) -> tu
     return _with_writer(db_path, go)
 
 
+def submit_shorting_profile(db_path: Path, definition: dict, *, saved_at) -> tuple[bool, str]:
+    """Save an editable opt-in competition shorting profile (T-101); real-market execution stays blocked."""
+    from egxlab.execution.shorting import save_user_shorting_profile
+
+    def go(s: Store) -> tuple[bool, str]:
+        rec, new = save_user_shorting_profile(s, definition, saved_at=saved_at)
+        if not new:
+            return True, f"Already saved: {rec.profile_id} version {rec.version} has identical shorting terms."
+        return True, (
+            f"Saved shorting profile {rec.profile_id} version {rec.version} (HYPOTHETICAL_COMPETITION_SHORTING only; "
+            "default paths stay long-only and real-market shorting remains blocked)."
+        )
+
+    return _with_writer(db_path, go)
+
+
 def submit_numeric_fact_verification(
     db_path: Path,
     *,

@@ -385,6 +385,42 @@ class ExecutionProfiles(Model):
     edit_note: str
 
 
+class ShortingProfileRow(Model):
+    profile_id: str
+    label: str
+    enabled: bool
+    basis: str
+    effective_from: str
+    annual_borrow_bps: str | None
+    short_rebate_bps_annual: str
+    locate_fee_egp: str
+    initial_cash_margin_pct: str
+    maintenance_coverage_pct: str
+    cure_days: int
+    max_short_exposure_pct: str
+    max_single_position_pct: str
+    uptick_rule_required: bool
+    dividend_in_lieu_multiplier: str
+    eligible_strategies: list[str]
+    version: str
+    real_market_execution_allowed: bool
+    rule7_status: str
+    provenance: str
+    source: Literal["shipped", "home"] = "shipped"
+    versions: int | None = None
+    identity: str
+    description: dict[str, Any]
+
+
+class ShortingProfiles(Model):
+    profiles: list[ShortingProfileRow]
+    default_profile: str
+    real_market_blocked: bool
+    real_market_reason: str
+    editable: bool
+    edit_note: str
+
+
 class ExecutionProfileIn(Model):
     """Editable home execution scenario profile (`home-exec-*`, T-100)."""
     profile_id: str = Field(min_length=10, max_length=52)       # must start with "home-exec-"
@@ -400,6 +436,50 @@ class ExecutionProfileIn(Model):
     min_trade_egp: str = Field(default="0", max_length=32)
     settlement_days: StrictInt = Field(default=2, ge=0, le=5)
     excluded: list[str] = Field(default_factory=list, max_length=30)
+
+
+class ShortingProfileIn(Model):
+    profile_id: str = Field(min_length=11, max_length=52)       # must start with "home-short-"
+    label: str = Field(min_length=1, max_length=200)
+    enabled: bool = True
+    effective_from: date
+    annual_borrow_bps: str | None = Field(default="350", max_length=32)
+    short_rebate_bps_annual: str = Field(default="0", max_length=32)
+    locate_fee_egp: str = Field(default="25", max_length=32)
+    initial_cash_margin_pct: str = Field(default="50", max_length=32)
+    maintenance_coverage_pct: str = Field(default="140", max_length=32)
+    cure_days: StrictInt = Field(default=2, ge=0, le=10)
+    max_short_exposure_pct: str = Field(default="30", max_length=32)
+    max_single_position_pct: str = Field(default="10", max_length=32)
+    uptick_rule_required: bool = True
+    dividend_in_lieu_multiplier: str = Field(default="1", max_length=32)
+    eligible_strategies: list[str] = Field(default_factory=lambda: ["pairs", "factors", "hedge"], max_length=10)
+
+
+class ShortCompareSessionIn(Model):
+    session_date: date
+    close_price: str = Field(max_length=32)
+    target_short_weight: str = Field(default="0", max_length=32)
+    dividend_per_share: str = Field(default="0", max_length=32)
+    prior_tick_up: bool = True
+    force_recall: bool = False
+
+
+class ShortCompareIn(Model):
+    profile_id: str = Field(default="short-competition-fra155", min_length=1, max_length=52)
+    strategy: str = Field(default="pairs", min_length=1, max_length=40)
+    initial_equity_egp: str = Field(default="100000", max_length=32)
+    sessions: list[ShortCompareSessionIn] = Field(min_length=2, max_length=500)
+
+
+class ShortCompareOut(Model):
+    evidence_status: str
+    real_market_execution_allowed: bool
+    baseline_kind: str
+    note: str
+    long_only: dict[str, Any]
+    short_enabled: dict[str, Any]
+    net_return_diff: float
 
 
 # ---------------------------------------------------------------------- broker fee estimate (read only, T-063)
