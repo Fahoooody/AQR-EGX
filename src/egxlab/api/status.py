@@ -860,17 +860,24 @@ def _parse_compact_stamp(stamp: str) -> datetime | None:
         return None
 
 
-def _load_interrupted_captures(collector_root: Path) -> list[tuple[datetime | None, dict[str, Any]]]:
+def _load_capture_failures(
+    collector_root: Path,
+    filename: str,
+    *,
+    snapshot_errors_only: bool = False,
+) -> list[tuple[datetime | None, dict[str, Any]]]:
     caps_dir = collector_root / "captures"
     if not caps_dir.is_dir():
         return []
     out: list[tuple[datetime | None, dict[str, Any]]] = []
     for cap in sorted(caps_dir.iterdir()):
-        intr_path = cap / "interruption.json"
-        if not cap.is_dir() or not intr_path.is_file():
+        meta_path = cap / filename
+        if not cap.is_dir() or not meta_path.is_file():
             continue
-        rec = _read_run_json(intr_path)
+        rec = _read_run_json(meta_path)
         if rec is None:
+            if snapshot_errors_only:
+                continue
             out.append((
                 _parse_compact_stamp(cap.name),
                 {
@@ -879,12 +886,16 @@ def _load_interrupted_captures(collector_root: Path) -> list[tuple[datetime | No
                     "task_id": None,
                     "started_at_utc": None,
                     "finished_at_utc": None,
-                    "error": "interruption.json cannot be read",
+                    "error": f"{filename} cannot be read",
                     "request_errors": [],
                     "source_urls": [],
                 },
             ))
             continue
+        error_text = rec.get("error") if isinstance(rec.get("error"), str) else ""
+        if snapshot_errors_only:
+            if rec.get("kind") != "snapshot" or not error_text.strip():
+                continue
         reqs = [r for r in (rec.get("requests") or []) if isinstance(r, dict)]
         req_errors = list(dict.fromkeys(
             str(r.get("error")).strip()
@@ -897,14 +908,17 @@ def _load_interrupted_captures(collector_root: Path) -> list[tuple[datetime | No
             for u in [r.get("source_url") or r.get("final_url") or r.get("url")]
             if isinstance(u, str) and u.strip()
         ))
-        cap_dt = _parse_iso_dt(rec.get("started_at_utc")) or _parse_compact_stamp(cap.name)
+        started_raw = rec.get("started_at_utc") or rec.get("fetched_at_utc")
+        if not started_raw and reqs:
+            started_raw = reqs[0].get("started_at_utc") or reqs[0].get("fetched_at_utc")
+        cap_dt = _parse_iso_dt(started_raw) or _parse_compact_stamp(cap.name)
         out.append((
             cap_dt,
             {
                 "capture": cap.name,
                 "attempt_id": rec.get("attempt_id"),
                 "task_id": rec.get("task_id"),
-                "started_at_utc": rec.get("started_at_utc"),
+                "started_at_utc": started_raw,
                 "finished_at_utc": rec.get("finished_at_utc"),
                 "error": rec.get("error"),
                 "request_errors": req_errors,
@@ -912,6 +926,14 @@ def _load_interrupted_captures(collector_root: Path) -> list[tuple[datetime | No
             },
         ))
     return out
+
+
+def _load_interrupted_captures(collector_root: Path) -> list[tuple[datetime | None, dict[str, Any]]]:
+    return _load_capture_failures(collector_root, "interruption.json")
+
+
+def _load_failed_snapshot_captures(collector_root: Path) -> list[tuple[datetime | None, dict[str, Any]]]:
+    return _load_capture_failures(collector_root, "provenance.json", snapshot_errors_only=True)
 
 
 def _matching_interrupted_captures(
@@ -953,6 +975,7 @@ def trace_collector_runs(
     if not runs_dir.is_dir():
         return []
     interrupted_caps = _load_interrupted_captures(root)
+    failed_snapshot_caps = _load_failed_snapshot_captures(root)
     dirs = sorted((p for p in runs_dir.iterdir() if p.is_dir()), key=lambda p: p.name, reverse=True)[:max(1, limit)]
     traces: list[dict[str, Any]] = []
     m_home = Path(market_home) if market_home is not None else None
@@ -967,6 +990,8 @@ def trace_collector_runs(
                 "outcome_exit_code": None,
                 "failed_steps": [],
                 "interrupted_captures": [],
+                "failed_snapshot_captures": [],
+                "snapshot_capture_error_note": None,
                 "reasons": [],
                 "market_pipeline": None,
                 "admission": None,
@@ -1036,6 +1061,21 @@ def trace_collector_runs(
             run_end,
             has_failed_steps=bool(failed_steps),
         )
+        matched_failed_snaps = _matching_interrupted_captures(
+            failed_snapshot_caps,
+            run_start,
+            run_end,
+            has_failed_steps=True,
+        )
+        snapshot_capture_error_note: str | None = None
+        if matched_failed_snaps:
+            first_err = str(matched_failed_snaps[0].get("error") or "snapshot capture failed").strip()
+            snapshot_capture_error_note = f"{len(matched_failed_snaps)} snapshot capture(s) failed ({first_err})"
+            if any(
+                isinstance(step, dict) and step.get("step") == "egx-market-observation" and step.get("exit_code") == 0
+                for step in raw_steps
+            ):
+                snapshot_capture_error_note += "; egx-market-observation exited 0 despite failed snapshot capture"
         traces.append({
             "stamp": run_stamp,
             "finished_at_utc": rec.get("finished_at_utc"),
@@ -1044,6 +1084,8 @@ def trace_collector_runs(
             "outcome_exit_code": outcome.get("exit_code"),
             "failed_steps": failed_steps,
             "interrupted_captures": matched_intr,
+            "failed_snapshot_captures": matched_failed_snaps,
+            "snapshot_capture_error_note": snapshot_capture_error_note,
             "reasons": list(outcome.get("reasons") or []) if isinstance(outcome.get("reasons"), list) else [],
             "market_pipeline": mp_trace,
             "admission": rec.get("admission"),
