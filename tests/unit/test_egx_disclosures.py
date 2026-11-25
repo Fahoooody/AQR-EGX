@@ -318,6 +318,23 @@ def test_fetch_document_verifies_pdf_magic_sha256_and_shares_rate_floor():
     assert "RemoteDisconnected" in str(raised.value)
 
 
+def test_fetch_document_classifies_http_200_f5_access_challenge():
+    class F5Response(_Response):
+        def geturl(self):
+            return "https://www.egx.com.eg/downloads/Bulletins/338177_3.pdf"
+
+    body = b'<!doctype html><script>window["bobcmn"] = {};</script><script src="/TSPD/challenge.js"></script>'
+    client = ed.EgxDisclosureClient(
+        min_interval_seconds=0,
+        opener=_Opener(response=F5Response(body, {"Content-Type": "text/html; charset=UTF-8"})),
+    )
+    with pytest.raises(ed.SourceRefused) as stopped:
+        client.fetch_document("/downloads/Bulletins/338177_3.pdf")
+    assert stopped.value.status == 200
+    assert stopped.value.request.content_type == "text/html; charset=UTF-8"
+    assert stopped.value.request.raw_sha256 is not None
+
+
 def test_fetch_document_rejects_html_200_challenge_and_404():
     class _HtmlResponse(_Response):
         def geturl(self):
