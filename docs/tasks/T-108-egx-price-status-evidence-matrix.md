@@ -1,6 +1,6 @@
 # T-108 — EGX Price Status Evidence Matrix vs `T-106`
 
-Status: DONE (review-ready, not integrated, not pushed)
+Status: DONE (locally integrated, not pushed)
 Writer: Antigravity / Gemini 4 Argon (High), assigned 2026-11-25 Cairo (read-only evidence track)
 Worktree: `C:\Users\mofah\Desktop\AQR-EGX-wt\T-108`   Branch: `task/T-108`   Base: `b2350a6eab5498c216bf14cb231bd2a109741d1c`
 Resources: Read-only inspection of saved calendar notices, saved market snapshots, saved disclosures/bulletins, `T-106` code, and `outputs\egx_collection_v1` accessed strictly read-only via `egxlab.staging.collector_bridge.snapshot` (temporary copies outside repo under `outputs\tasks\T-108\scratch\`). Zero live collector requests.
@@ -65,5 +65,11 @@ This file (`docs/tasks/T-108-egx-price-status-evidence-matrix.md`) and external 
 ## Local integration authorization
 - 2026-11-25 Cairo: Owner directed Codex, "Go on, integrate." Codex / GPT-6 owns this local integration. Detached verification precedes main-branch promotion. The pre-existing Claude tooling files will be preserved as in the 21 November integration.
 
+## Local integration verification
+
+25 November 2026. Combined merge `f316b8049af8d95ae798803fc9d0e5e510d36bd1` accepted in the clean detached `T-107-check` worktree. The UI tree matches the reviewed T-107 code byte for byte.
+
+This task contributes its reviewed evidence record. Shared merged-build verification is recorded in `docs/tasks/T-107-remaining-ui-acceptance-repairs.md`.
+
 ## Next action
-Ready for coordinator/owner integration from `task/T-108` (`C:\Users\mofah\Desktop\AQR-EGX-wt\T-108`) and optional scheduling of coordinator proposals `P-1`..`P-3`.
+Carry the evidence matrix into the January calendar rollover and live freshness checks. Keep absence statuses unresolved without authoritative evidence.
