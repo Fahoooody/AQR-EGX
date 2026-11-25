@@ -1,9 +1,9 @@
 # T-109 — Original CIB Q1 2026 Filing Verification & `londonstrategicedge.com/data` Audit
 
-Status: IN_PROGRESS
-Writer: Antigravity / Gemini 4 Neon (High), assigned 2026-11-25 Cairo (public-source research track)
+Status: **DONE (review-ready, not integrated, not pushed)**
+Writer: Antigravity / Gemini 4 Neon (High), 2026-11-25 Cairo (public-source research track)
 Worktree: `C:\Users\mofah\Desktop\AQR-EGX-wt\T-109`   Branch: `task/T-109`   Base: `b2350a6eab5498c216bf14cb231bd2a109741d1c`
-Resources: Public-source inspection + read-only reading of `T-095`, `T-096`, `T-097`, `T-105`, `Numbers versus Narrative.md`, and `AQR Response Archive` (`numbers-versus-narrative-codex-review.md` and Neon dossier). Zero PDF bytes retained on disk; zero canonical admission, purchase, or manuscript submission.
+Resources: Public-source inspection (`2026-11-25`) + read-only reading of `T-095`, `T-096`, `T-097`, `T-105`, `Numbers versus Narrative.md`, and `AQR Response Archive` (`numbers-versus-narrative-codex-review.md` and Neon dossier). Zero PDF bytes retained on disk; zero WAF/CAPTCHA bypass; zero canonical admission, signup, purchase, or manuscript submission.
 Frontend checks: not needed (no `src/` or `web/` edits).
 
 ## Goal
@@ -20,16 +20,29 @@ Read only / Untouched:
 - `src/**`, `web/**`, `tests/**`, `fixtures/**`, `C:\Users\mofah\Desktop\AQR-EGX`, `data/`, `outputs/egx_collection_v1`, `T-105` branch/evidence files, shared vault files (`Active Work and Next Steps.md`, `Completion Checklist.md`, `CHECKPOINT.md`), `docs/WORKER_RULES.md`.
 
 Out of scope:
-- Retaining third-party PDF bytes on disk, canonical data admission, purchasing datasets or creating paid accounts, submitting a manuscript, bypassing WAF/CAPTCHA, or editing `T-105` or app code (route any code proposals to coordinator).
+- Retaining third-party PDF bytes on disk, canonical data admission, purchasing datasets or creating paid accounts, submitting a manuscript, bypassing WAF/CAPTCHA, or editing `T-105` or app code (code/workflow proposals routed to coordinator in `SUMMARY_HANDOFF.md`).
 
 ## Acceptance
-- [ ] **Original CIB Q1 2026 filing pinned & cross-checked:** Official source(s), release date/clock provenance, page, line label, currency, units/multiplier, and one pinned value reconciled with an independent official/internal cross-check, without retaining PDF bytes on disk.
-- [ ] **Rights verified per route & use:** Separately evaluated (1) retain PDF, (2) display excerpt, and (3) export derived data across applicable official routes with exact terms citations and `UNRESOLVED` wherever silent; `T-105`'s synthetic status preserved unchanged.
-- [ ] **`londonstrategicedge.com/data` audited:** Substantiated EGX-relevant offerings, coverage, timestamps, synthetic vs real elements, and the exact part of the *Numbers versus Narrative* timeline (and `T-097` gaps) it could shorten — plus remaining gaps.
-- [ ] **Independent read-only review:** Spot-check of consequential source claims returns `APPROVE`.
+- [x] **Original CIB Q1 2026 filing pinned & cross-checked:** Pinned LSE RNS **`9499D`** (`https://www.rns-pdf.londonstockexchange.com/rns/9499D_1-2026-5-12.pdf`, PDF p.4, `Net profit for the period` = `17,822,042` EGP thousands -> `17,822,042,000` EGP, in-memory `sha256: 0da4aaf0cc5967413a040454529cc6cef752887d2a3ea77ae4eeadc4cbe2b8de`, 0 bytes saved to disk). Quadruple-reconciled via exact `Decimal` top-down P&L + Note 8.1/8.2/12/13/p.5/p.8 ties, companion official LSE RNS **`9517D`** (*1Q26 News Release*, `17,822` EGP million, standalone `17,738`), and live bilingual EGX BFF disclosure **`code=288009`** (`2026-05-12T13:17:53` naive; `17,822,042 Value In Thousand` / `القيمة بالالف`, minority-interest note) & standalone **`code=288007`** (`17,738,347`). Recorded in `outputs/tasks/T-109/CIB_Q1_2026_FILING_AND_RIGHTS.md`.
+- [x] **Rights verified per route & use:** Evaluated separately across LSE RNS (`londonstockexchange.com/disclaimer` §1/§6/§8, `lseg.com/en/policies/website-terms-of-use` §9/§10), EGX (`www.egx.com.eg/en/Disclaimer.aspx` WAF-gated + search-indexed clause), CIB IR (`cibeg.com/en/user-agreements` WAF-gated + search-indexed Copyright Notices), and FRA/CBE across (a) retain PDF bytes, (b) display excerpt (verbatim vs link+metadata), and (c) export derived data, marking silent/ambiguous clauses explicitly `UNRESOLVED`. Confirmed **`T-105`'s synthetic status (`Origin.FIXTURE` / `DEMO`, `document_sha256: null`) remains unchanged**.
+- [x] **`londonstrategicedge.com/data` audited:** Verified live across `/data/`, `/faq/`, `/terms/`, `/licence.md` (v2026-11-10), `/llms.txt`, `/llms-full.txt`, `sitemap-charts.xml` (`15,108` URLs), `Pricing-BdHL1liw.js`, and `londonstrategicedge/lse-data` (`README.md`, `docs/api.md`, `LICENSE`). Proved **0 domestic EGX stocks** (`.CA` = Canada TSX), **0 EGX indices**, **0 `USD/EGP` FX pairs**, only 1 Egypt-linked equity (**`CBKD.UK`** LSE GDR), self-produced non-official prices with undisclosed sources and silent retroactive history rebuilds (`licence.md`), illustrative sample tables on `/pricing`, SSRN replication-data prohibition, and **0 weeks shortened on the critical path** of *Numbers versus Narrative* (`GAP-01`..`GAP-03`, bilingual media archive, `GAP-06`). Recorded in `outputs/tasks/T-109/LONDON_STRATEGIC_EDGE_DATA_AUDIT.md`.
+- [ ] **Independent read-only review:** Spot-check of consequential source claims pending coordinator assignment.
+
+## Observations (`2026-11-25`)
+| When (Cairo) | Observation | Evidence |
+|---|---|---|
+| `2026-11-25 19:28` | `9499D_1-2026-5-12.pdf` (`2,051,125` B, 29 pp., `sha256: 0da4aaf0cc5967413a040454529cc6cef752887d2a3ea77ae4eeadc4cbe2b8de`) and companion `9517D_1-2026-5-12.pdf` (`313,318` B, 6 pp., `sha256: bb54a1c70a401fa54a3b335df069caf11325b18d443040ed4416d2c39b280289`) verified strictly in memory (0 bytes saved). Exact `Decimal` parity across p.4/5/8/19/20 and `9517D` p.4; documented `9499D` p.4 `"Last 9 Months"` header typo and missing text-layer `"EGP Thousands"` header. | `outputs/tasks/T-109/CIB_Q1_2026_FILING_AND_RIGHTS.md` |
+| `2026-11-25 19:31` | Live `POST https://beta.egx.com.eg/api/bff/egx/news-search` (exact `T-095` schema, `2026-05-11..13`) returned CIB official bilingual records `code=288009` (`17,822,042 Value In Thousand`, Consolidated, `2026-05-12T13:17:53` naive) and `code=288007` (`17,738,347 Value In Thousand`, Standalone, `13:14:59`). Direct GET to `www.egx.com.eg/downloads/Bulletins/338177_3.pdf` and `Disclaimer.aspx` returned HTTP `200` `text/html` F5 Shape/TSPD JS challenges (`50,558` B / `45,938` B, not bypassed); `cibeg.com/en/user-agreements` returned HTTP `200` `212` B Imperva WAF interstitial (not bypassed). | `outputs/tasks/T-109/CIB_Q1_2026_FILING_AND_RIGHTS.md` |
+| `2026-11-25 19:33` | `londonstockexchange.com/disclaimer` (§1/§6/§8) and `lseg.com/en/policies/website-terms-of-use` (§9/§10) retrieved verbatim: prohibit networked storage, verbatim republication, scripted/automated access (even for personal use), and framing/linking/deep-linking without prior written consent (`digitalmarketingsupport@lseg.com`). | `outputs/tasks/T-109/CIB_Q1_2026_FILING_AND_RIGHTS.md` |
+| `2026-11-25 19:36` | `londonstrategicedge.com` audit verified 0 domestic EGX equities/indices/FX in `sitemap-charts.xml` (`15,108` URLs; `CBKD.UK` GDR only), disclosed self-produced non-official pricing from undisclosed sources with silent history rebuilds (`licence.md` v2026-11-10), illustrative pricing samples (`Pricing-BdHL1liw.js`), and explicit prohibition on publishing replication datasets with academic papers. | `outputs/tasks/T-109/LONDON_STRATEGIC_EDGE_DATA_AUDIT.md` |
 
 ## Owner decisions
 - 2026-11-25 Swarm dispatch: Reserved `T-109` cleanly on `b2350a6e`; assigned to `filing-data-research` (`Gemini 4 Neon (High)`). Preserve `T-105`'s synthetic status; no admission, purchase, or submission.
+
+## Deliverables
+- `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-109\CIB_Q1_2026_FILING_AND_RIGHTS.md`
+- `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-109\LONDON_STRATEGIC_EDGE_DATA_AUDIT.md`
+- `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-109\SUMMARY_HANDOFF.md`
 
 ## Bookkeeping-only paths
 This file (`docs/tasks/T-109-cib-q1-2026-filing-and-lse-data-audit.md`) and external files under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-109\`.
@@ -37,5 +50,8 @@ This file (`docs/tasks/T-109-cib-q1-2026-filing-and-lse-data-audit.md`) and exte
 ## Review
 *(Pending independent read-only review)*
 
+## Log (newest first)
+- 2026-11-25 19:39 Cairo Antigravity / Gemini 4 Neon (High): Completed public-source research and wrote `CIB_Q1_2026_FILING_AND_RIGHTS.md`, `LONDON_STRATEGIC_EDGE_DATA_AUDIT.md`, and `SUMMARY_HANDOFF.md` under `outputs\tasks\T-109\`; confirmed 0 PDF bytes saved to disk and `T-105` synthetic status untouched; updated `docs/tasks/T-109-cib-q1-2026-filing-and-lse-data-audit.md` to `DONE (review-ready, not integrated, not pushed)`.
+
 ## Next action
-`filing-data-research` to inspect `T-095`/`T-096`/`T-105` + `Numbers versus Narrative` + `AQR Response Archive`, verify CIB Q1 2026 filing & rights and audit `https://londonstrategicedge.com/data`, save deliverables under `outputs\tasks\T-109\`, commit task record on `task/T-109`, and report to `@coordinator`.
+Coordinator to arrange independent read-only review of `task/T-109` deliverables and route owner-decision items (written CIB/EGX filing permission request for Module 1, `T-096` F5 TSPD HTML refusal check, and eliminating `londonstrategicedge.com` from `GAP-01` EGX vendor candidates). Do not push or mutate `C:\Users\mofah\Desktop\AQR-EGX` without owner authorization.
