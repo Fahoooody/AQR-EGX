@@ -24,7 +24,17 @@ export function StockFinder({ cards, selected, onPick }: { cards: TCardBrief[]; 
     && (!action || c.action === action) && (!status || c.price_status === status) && (!held || c.held_shares !== null));
   const cols: Column<TCardBrief>[] = [
     { key: "ticker", label: "Ticker", render: (c) => <strong>{c.ticker}</strong> },
-    { key: "name", label: "Company", render: (c) => <>{c.name_en ?? <ArabicName text={c.name_ar} />}</> },
+    {
+      key: "name",
+      label: "Company",
+      render: (c) => (
+        <>
+          {c.name_en ? <bdi dir="auto">{c.name_en}</bdi> : null}
+          {c.name_en && c.name_ar ? " · " : null}
+          {c.name_ar ? <ArabicName text={c.name_ar} /> : !c.name_en ? c.display_name : null}
+        </>
+      ),
+    },
     { key: "action", label: "Recommendation", render: (c) => <ActionBadge action={c.action} label={c.action_label} /> },
     { key: "price", label: "Price (EGP)", num: true, render: (c) => (c.price === null ? UNAVAILABLE : num(c.price)) },
     { key: "date", label: "Price date", render: (c) => day(c.price_session), hidePhone: true },

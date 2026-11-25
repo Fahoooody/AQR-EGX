@@ -924,7 +924,7 @@ function SecurityDetail({ isin, invalid, theme }: { isin: string; invalid: boole
         <div className="ob-row ob-between ob-wrap" style={{ alignItems: "flex-start" }}>
           <div className="aq-head-l">
             <h2 id="md-sec-t" className="ob-ttl aq-fig">{d.name_en ?? d.isin}</h2>
-            {d.name_ar ? <div><ArabicName text={d.name_ar} /></div> : null}
+            {d.name_ar ? <div style={{ margin: "4px 0 6px", lineHeight: 1.5 }}><ArabicName text={d.name_ar} /></div> : null}
             <div className="tiny">ISIN <code>{d.isin}</code> · currency {d.currency ?? NOT_STATED}</div>
           </div>
           <InstrumentType type={d.instrument_type} basis={d.instrument_type_basis} />

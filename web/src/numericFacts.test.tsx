@@ -149,4 +149,17 @@ describe("NumericFactsSection", () => {
     );
     expect(await screen.findByText(/Confirmed fact_demo_fxb_2026q3_rev_v1/)).toBeTruthy();
   });
+
+  it("marks invalid numeric fields with aria-invalid and moves focus on validation rejection (F-09)", async () => {
+    const load = vi.fn().mockResolvedValue({ meta: BASE_META, data: sampleFacts() });
+    const verify = vi.fn();
+    wrap(<NumericFactsSection load={load} verify={verify} />);
+    const unitInput = await screen.findByLabelText(/Unit multiplier/i);
+    fireEvent.change(unitInput, { target: { value: "0" } });
+    fireEvent.click(screen.getByRole("button", { name: /Verify & confirm figure/i }));
+    expect(verify).not.toHaveBeenCalled();
+    expect(unitInput.getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(unitInput);
+    expect(screen.getByRole("alert")).toBeTruthy();
+  });
 });

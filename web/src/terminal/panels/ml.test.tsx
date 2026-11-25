@@ -556,4 +556,14 @@ describe("T-049 holdout use and research exposure (SYNTHETIC fixtures)", () => {
     fireEvent.click(await screen.findByText("mlt_111"));
     expect(await screen.findByText("Loading the stored tuning…")).toBeTruthy();
   });
+
+  it("uses run-specific copy rather than tuning copy when run detail has dataset=null (T-049 F-1)", async () => {
+    mocks.ml.mockResolvedValue(WB());
+    mocks.mlRun.mockResolvedValue(DETAIL({ dataset: null }));
+    mount();
+    fireEvent.click(await screen.findByText("mlr_111"));
+    const region = await screen.findByRole("region", { name: regionName("mlr_111") });
+    expect(region.textContent).toMatch(/dataset record for this run was not returned/i);
+    expect(region.textContent).not.toMatch(/tuning's notes below/i);
+  });
 });

@@ -3,14 +3,15 @@
 // interface preference stored by the local service (never a financial record).
 import { useQuery } from "@tanstack/react-query";
 import {
-  DockviewReact, themeDark, themeLight, type DockviewApi, type DockviewReadyEvent, type IDockviewHeaderActionsProps, type IDockviewPanelProps,
+  DockviewReact, themeDark, themeLight, type DockviewApi, type DockviewReadyEvent, type IDockviewHeaderActionsProps,
+  type IDockviewPanelProps, type IWatermarkPanelProps,
 } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type FunctionComponent } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type FunctionComponent } from "react";
 import type { PageProps } from "../App";
 import { api } from "../api";
 import { day, money, num, qty, share, stamp, UNAVAILABLE } from "../lib";
-import { ContextLine, ErrorBox, Loading, Note, Pill, PriceStatus, Table, Tile } from "../ui";
+import { ContextLine, Empty, ErrorBox, Loading, Note, Pill, PriceStatus, Table, Tile } from "../ui";
 import { BPage } from "../shell/Bento";
 import { ScrollRegion } from "../scrollRegion";
 import { PanelTab } from "../dockTab";
@@ -180,6 +181,22 @@ export function WorkspacePage(props: PageProps) {
     return () => { clearTimeout(t); d.dispose(); };
   }, [save, ready]);
 
+  const Watermark = useMemo(() => {
+    const W = ({ containerApi }: IWatermarkPanelProps) => (
+      <div className="panel-body" style={{ display: "grid", placeItems: "center" }}>
+        <Empty title="No panels are open in this workspace" icon="grid">
+          Every panel in this workspace was closed. Restore the default arrangement to continue.
+          <span className="row" style={{ justifyContent: "center", marginTop: 12 }}>
+            <button type="button" className="btn primary" onClick={() => { defaultLayout(containerApi); void save(); }}>
+              Reset layout
+            </button>
+          </span>
+        </Empty>
+      </div>
+    );
+    return W;
+  }, [save]);
+
   if (saved.isLoading) return <Loading what="Loading your workspace" />;
   return (
     <Ctx.Provider value={props}>
@@ -194,7 +211,7 @@ export function WorkspacePage(props: PageProps) {
         <Note tone="neutral">Designed for a large screen. On a phone, open the destination pages from the home screen instead.</Note>
         <div className="workspace-host aq-dock">
           <DockviewReact components={COMPONENTS} onReady={onReady} theme={props.theme === "dark" ? themeDark : themeLight}
-            defaultTabComponent={PanelTab} rightHeaderActionsComponent={CloseActive} />
+            defaultTabComponent={PanelTab} rightHeaderActionsComponent={CloseActive} watermarkComponent={Watermark} />
         </div>
       </BPage>
     </Ctx.Provider>

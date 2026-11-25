@@ -95,11 +95,19 @@ function SeriesDetail({ id, theme }: { id: string; theme: string }) {
   );
 }
 
-export function StagingSection({ theme }: { theme: string }) {
-  const s = useQuery({ queryKey: ["staging-summary"], queryFn: api.stagingSummary, retry: false });
-  const list = useQuery({ queryKey: ["staging-list"], queryFn: api.stagingSeriesList, enabled: s.isSuccess, retry: false });
+export function StagingSection({ theme, mode }: { theme: string; mode?: "demo" | "real" }) {
+  const isDemo = mode === "demo";
+  const s = useQuery({ queryKey: ["staging-summary"], queryFn: api.stagingSummary, enabled: !isDemo, retry: false });
+  const list = useQuery({ queryKey: ["staging-list"], queryFn: api.stagingSeriesList, enabled: !isDemo && s.isSuccess, retry: false });
   const [text, setText] = useState("");
   const [pick, setPick] = useState<string | null>(null);
+  if (isDemo) {
+    return (
+      <Section title="Research-only staging data" id="sys-staging">
+        <Note tone="neutral">Research-only staging data is available in real mode only.</Note>
+      </Section>
+    );
+  }
   if (s.isLoading) return <Loading what="Checking for staged research data" />;
   if (s.error || !s.data) {
     const msg = s.error instanceof ApiError && s.error.status === 404 ? s.error.message : null;

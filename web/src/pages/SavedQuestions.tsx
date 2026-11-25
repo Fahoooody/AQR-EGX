@@ -90,14 +90,14 @@ function RecordView({ r, history }: { r: Row; history: Row[] }) {
   return (
     <article className="card stack" style={{ gap: 10 }}>
       <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-        <h3 style={{ margin: 0 }} dir="auto">{r.question}</h3>
+        <h3 style={{ margin: 0 }}><bdi style={{ unicodeBidi: "plaintext" }}>{r.question}</bdi></h3>
         <p className="tiny" style={{ margin: 0 }}>
           revision {r.revision} · lens {day(r.as_of_session)} · recorded {stamp(r.recorded_at)} · data origin {r.origin}
         </p>
       </div>
       <JoinLine r={r} />
       <PointerLines refs={r.refs} />
-      <p dir="auto" className="small" style={{ margin: 0 }}><strong>Your conclusion</strong> {r.conclusion}</p>
+      <p className="small" style={{ margin: 0 }}><strong>Your conclusion</strong> <bdi style={{ unicodeBidi: "plaintext" }}>{r.conclusion}</bdi></p>
       <div role="group" aria-label="Where the question stands" className="row" style={{ gap: 8, flexWrap: "wrap" }}>
         <Pill tone={DISPOSITION[r.disposition].tone}>{DISPOSITION[r.disposition].label}</Pill>
         {r.disposition_reason ? <span className="small">{r.disposition_reason}</span> : null}
@@ -162,7 +162,7 @@ export function SavedQuestionsSection({ url, go, mode }: Props) {
     });
   };
   const cols: Column<Row>[] = [
-    { key: "q", label: "Question", render: (r) => <a href={hrefOf(r)} onClick={pick(r.thread_id)} dir="auto">{r.question}</a> },
+    { key: "q", label: "Question", render: (r) => <a href={hrefOf(r)} onClick={pick(r.thread_id)}><bdi style={{ unicodeBidi: "plaintext" }}>{r.question}</bdi></a> },
     { key: "lens", label: "Lens", render: (r) => day(r.as_of_session), hidePhone: true },
     {
       key: "join", label: "Security join", hidePhone: true,

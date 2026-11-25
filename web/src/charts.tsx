@@ -39,7 +39,7 @@ export function DatedLine({ points, label, theme, valueLabel = "Close (EGP)", he
         horzLine: { color: c("--text-3"), labelBackgroundColor: c("--surface-2") },
       },
       rightPriceScale: { borderColor: c("--border") },
-      timeScale: { borderColor: c("--border"), timeVisible: false },
+      timeScale: { borderColor: c("--border"), timeVisible: false, rightOffset: 1 },
       localization: { priceFormatter: (p: number) => p.toFixed(2) },
       handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
       handleScale: { mouseWheel: false, pinch: true, axisPressedMouseMove: true },
@@ -47,6 +47,10 @@ export function DatedLine({ points, label, theme, valueLabel = "Close (EGP)", he
     const series = chart.addSeries(LineSeries, { color: c("--accent"), lineWidth: 2, priceLineVisible: false });
     series.setData(points.map((p) => ({ time: p.date, value: p.value })));
     chart.timeScale().fitContent();
+    if (points.length >= 4) {
+      const pad = Math.max(1.5, points.length * 0.03);
+      chart.timeScale().setVisibleLogicalRange({ from: -pad, to: points.length - 1 + Math.min(2, pad) });
+    }
     return () => chart.remove();
   }, [points, theme]);
   if (!points.length) return <p className="muted small">No stored prices to draw.</p>;

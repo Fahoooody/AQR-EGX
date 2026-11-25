@@ -764,6 +764,7 @@ export function ResearchPage({ mode, go, url, theme = "dark" }: ResearchPageProp
         ["rs-results", "Results"],
         ["rs-approvals", "Approvals"],
         ["rs-scorecards", "Forward scorecards"],
+        ["rs-numeric-facts", "Numeric facts"],
         ["rs-questions", "Saved questions"],
         ["rs-library", "Document library"],
       ]} />
@@ -827,7 +828,7 @@ export function ResearchPage({ mode, go, url, theme = "dark" }: ResearchPageProp
         </div>
         {wb !== "none" ? (
           <TermCtx.Provider value={termCtx}>
-            <div className="card aq-workbench" data-theme={termTheme} style={{ padding: 12 }}>
+            <div className="card term aq-workbench" data-theme={termTheme}>
               {wb === "quant" ? <QuantPanel /> : <MlPanel />}
             </div>
           </TermCtx.Provider>

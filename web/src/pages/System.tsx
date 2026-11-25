@@ -642,8 +642,8 @@ export function SystemPage({ rid, theme, mode, go, url }: SystemPageProps) {
   if (q.error || !q.data) {
     return (
       <BPage title="Data & system" sub="System records could not be read">
-        <ErrorBox error={q.error} />
-        <StagingSection theme={theme} />
+        <ErrorBox error={q.error} onRetry={() => void q.refetch()} />
+        <StagingSection theme={theme} mode={effMode} />
       </BPage>
     );
   }
@@ -768,7 +768,7 @@ export function SystemPage({ rid, theme, mode, go, url }: SystemPageProps) {
         </div>
       </Section>
 
-      <StagingSection theme={theme} />
+      <StagingSection theme={theme} mode={effMode} />
     </BPage>
   );
 }

@@ -263,27 +263,69 @@ function Search() {
 function AddPanel({ dock, ws, onOpen }: { dock: DockviewApi | null; ws: WorkspaceId; onOpen: (id: string) => void }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
     const off = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
     document.addEventListener("mousedown", off);
     document.addEventListener("keydown", esc);
     return () => { document.removeEventListener("mousedown", off); document.removeEventListener("keydown", esc); };
   }, [open]);
   const ids = Object.keys(PANELS).sort((x, y) => Number(PANELS[y]!.ws === ws) - Number(PANELS[x]!.ws === ws));
+  const focusItem = (index: number) => {
+    const items = menuRef.current ? Array.from(menuRef.current.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')) : [];
+    if (!items.length) return;
+    const wrapped = ((index % items.length) + items.length) % items.length;
+    items[wrapped]?.focus();
+  };
+  const onContainerKeyDown = (e: React.KeyboardEvent) => {
+    if (!open) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        setOpen(true);
+        requestAnimationFrame(() => focusItem(e.key === "ArrowUp" ? ids.length - 1 : 0));
+      }
+      return;
+    }
+    const items = menuRef.current ? Array.from(menuRef.current.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')) : [];
+    const idx = items.indexOf(document.activeElement as HTMLButtonElement);
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      focusItem(idx < 0 ? 0 : idx + 1);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      focusItem(idx < 0 ? items.length - 1 : idx - 1);
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      focusItem(0);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      focusItem(items.length - 1);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      setOpen(false);
+      triggerRef.current?.focus();
+    }
+  };
   return (
-    <div ref={box} style={{ position: "relative", alignSelf: "center" }}>
-      <button type="button" className="t-iconbtn outline" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+    <div ref={box} style={{ position: "relative", alignSelf: "center" }} onKeyDown={onContainerKeyDown}>
+      <button ref={triggerRef} type="button" className="t-iconbtn outline" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <TIcon name="plus" size={14} />Add panel
       </button>
       {open ? (
-        <div className="t-menu" role="menu" style={{ right: 0, top: 30 }}>
+        <div ref={menuRef} className="t-menu" role="menu" style={{ right: 0, top: 30 }}>
           {ids.map((id) => {
             const d = PANELS[id]!;
             const isOpen = !!dock?.getPanel(id);
             return (
-              <button key={id} type="button" role="menuitem" title={d.hint} onClick={() => { onOpen(id); setOpen(false); }}>
+              <button key={id} type="button" role="menuitem" title={d.hint} onClick={() => { onOpen(id); setOpen(false); triggerRef.current?.focus(); }}>
                 <span>{d.title}</span>
                 <span style={{ color: "var(--t-text-3)", fontSize: 11 }}>{isOpen ? "open: show" : WS_LABEL[d.ws]}</span>
               </button>

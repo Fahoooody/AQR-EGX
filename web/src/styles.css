@@ -243,4 +243,7 @@ tr[aria-selected="true"] td { background: var(--accent-soft); }
   .hide-phone { display: none; }
   .chart-box { height: 240px; }
 }
+@media (max-height: 500px) {
+  .workspace-host { height: max(220px, calc(100dvh - 140px)); min-height: 0; }
+}
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; } }
