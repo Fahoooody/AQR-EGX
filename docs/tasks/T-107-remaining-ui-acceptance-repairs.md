@@ -60,5 +60,8 @@ This file (`docs/tasks/T-107-remaining-ui-acceptance-repairs.md`) and external f
 - Summary: `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-107\UI_REPAIR_SUMMARY.md`
 - Screenshots: `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-107\screenshots\` (`t107-light-portfolio-1440.png`, `t107-light-ml-workbench-1440.png`, `t107-landscape-844x390-terminal.png`)
 
+## Local integration authorization
+- 2026-11-25 Cairo: Owner directed Codex, "Go on, integrate." Codex / GPT-6 owns this local integration. Detached verification precedes main-branch promotion. The pre-existing Claude tooling files will be preserved as in the 21 November integration.
+
 ## Next action
 Queue `task/T-107` (reviewed code commit `e077b0ffe375ec60c92bec5b16ebdb213df178b0` + DONE bookkeeping commit) for owner integration approval into the main integration branch; physical iPhone Safari acceptance remains a separate open owner-device gate.
