@@ -1,6 +1,6 @@
 # T-109 — Original CIB Q1 2026 Filing Verification & `londonstrategicedge.com/data` Audit
 
-Status: **DONE (review-ready, not integrated, not pushed)**
+Status: DONE (locally integrated, not pushed)
 Writer: Antigravity / Gemini 4 Neon (High), 2026-11-25 Cairo (public-source research track)
 Worktree: `C:\Users\mofah\Desktop\AQR-EGX-wt\T-109`   Branch: `task/T-109`   Base: `b2350a6eab5498c216bf14cb231bd2a109741d1c`
 Resources: Public-source inspection (`2026-11-25`) + read-only reading of `T-095`, `T-096`, `T-097`, `T-105`, `Numbers versus Narrative.md`, and `AQR Response Archive` (`numbers-versus-narrative-codex-review.md` and Neon dossier). Zero PDF bytes retained on disk; zero WAF/CAPTCHA bypass; zero canonical admission, signup, purchase, or manuscript submission.
@@ -59,5 +59,11 @@ This file (`docs/tasks/T-109-cib-q1-2026-filing-and-lse-data-audit.md`) and exte
 ## Local integration authorization
 - 2026-11-25 Cairo: Owner directed Codex, "Go on, integrate." Codex / GPT-6 owns this local integration. Detached verification precedes main-branch promotion. The pre-existing Claude tooling files will be preserved as in the 21 November integration.
 
+## Local integration verification
+
+25 November 2026. Combined merge `f316b8049af8d95ae798803fc9d0e5e510d36bd1` accepted in the clean detached `T-107-check` worktree. The UI tree matches the reviewed T-107 code byte for byte.
+
+This task contributes its reviewed evidence record. Shared merged-build verification is recorded in `docs/tasks/T-107-remaining-ui-acceptance-repairs.md`.
+
 ## Next action
-Queue `task/T-109` (reviewed commit `a2592c95155bd9b2efae18d434b58b716146f912` + this DONE bookkeeping commit) for owner-gated integration into `claude/egx-quant-lab-build-xrej1s`, and route owner-decision items (written CIB/EGX filing permission request for Module 1, `T-096` F5 TSPD HTML + TCP reset refusal check, and eliminating `londonstrategicedge.com` from `GAP-01` EGX vendor candidates). Do not push or mutate `C:\Users\mofah\Desktop\AQR-EGX` without owner authorization.
+Obtain documented permission for real filing retention and admission before a real-data walkthrough. Keep T-105 synthetic and leave the audited vendor out of the domestic EGX history shortlist.
