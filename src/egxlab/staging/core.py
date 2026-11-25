@@ -253,8 +253,11 @@ class EgxCalendar:
         from egxlab.staging.admission_evidence import calendar_coverage, calendar_status
 
         covered_from, covered_to = calendar_coverage(rows)
-        hol = frozenset(date.fromisoformat(r["date"]) for r in rows if r["kind"] == "holiday")
-        unc = frozenset(date.fromisoformat(r["date"]) for r in rows if r["kind"] == "uncertain")
+        try:
+            hol = frozenset(date.fromisoformat(r["date"]) for r in rows if r["kind"] == "holiday")
+            unc = frozenset(date.fromisoformat(r["date"]) for r in rows if r["kind"] == "uncertain")
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError("calendar contains an invalid holiday or uncertain date") from exc
         status, _ = calendar_status(rows)          # derived from EVERY row, not the header's own claim
         return cls(hol, covered_from, covered_to, status, unc)
 
@@ -427,6 +430,8 @@ def _series_reasons(store: Store, isin: str, best: dict[str, Any], calendar: Egx
     reasons += [f"ISSUE:{i['kind']}@{i['session'] or '-'}" for i in blocking]
     if not calendar.covers(expected):
         reasons.append(f"CALENDAR:holidays not covered for {expected}")
+    if last is not None and last < expected and not calendar.covers(last):
+        reasons.append(f"CALENDAR:latest price session {last} is outside coverage")
     if calendar.verification != "VERIFIED":
         reasons.append(f"CALENDAR_UNVERIFIED:{calendar.verification}")
     prov = calendar.provisional_reasons(last, expected)

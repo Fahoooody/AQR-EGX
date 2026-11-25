@@ -688,11 +688,13 @@ export function SystemPage({ rid, theme, mode, go, url }: SystemPageProps) {
           {calendar ? (
             <p className="ob-muted">
               <strong>EGX calendar.</strong>{" "}
-              {calendar.covered_to ? `Coverage through ${day(calendar.covered_to)}. ` : "Coverage unavailable. "}
-              {calendar.coverage_state === "OUTSIDE_COVERAGE" ? "Today is outside calendar coverage. " : null}
+              {calendar.covered_from && calendar.covered_to
+                ? `Coverage from ${day(calendar.covered_from)} to ${day(calendar.covered_to)}. `
+                : "Coverage unavailable. "}
               {calendar.coverage_state === "RENEW_SOON" ? "Add the next year's coverage soon. " : null}
-              {calendar.verification === "VERIFIED" ? "Verified evidence."
-                : calendar.coverage_state === "UNAVAILABLE" ? "Session status is unknown."
+              {calendar.coverage_state === "OUTSIDE_COVERAGE" || calendar.coverage_state === "UNAVAILABLE"
+                ? "Today's session status is unknown."
+                : calendar.verification === "VERIFIED" ? "Verified exchange calendar."
                 : "Planning only. Exchange sessions are unverified."}
             </p>
           ) : null}

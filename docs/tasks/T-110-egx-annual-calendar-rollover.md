@@ -11,14 +11,14 @@ Resources: test-home, saved evidence and public primary-source lookup only
 Support adding the next EGX calendar year without discarding the previous year's evidence. Keep an explicitly unverified planning horizon when official coverage is missing. Show the coverage and renewal status on Data & system. Catalogue the remaining project-wide day-to-day data and notice gaps.
 
 ## Scope
-- src/egxlab/staging/admission_evidence.py, src/egxlab/staging/core.py, config/egx_calendar.csv
-- src/egxlab/api/contracts.py, src/egxlab/api/status.py, web/src/schemas.ts, web/src/pages/System.tsx, docs/API.md
+- src/egxlab/staging/admission_evidence.py, src/egxlab/staging/core.py, src/egxlab/staging/notice_events.py, config/egx_calendar.csv
+- src/egxlab/api/contracts.py, src/egxlab/api/status.py, web/src/schemas.ts, web/src/pages/System.tsx, web/e2e/t110-calendar.e2e.ts, docs/API.md
 - tests/unit/test_calendar_rollover_t110.py, tests/unit/test_calendar_evidence_2026_t062.py
 - This task record and the new release audit in the AQR response archive. Update the coordination records at the milestone.
 - Use the existing calendar confirmation and capture rules. Real data, source permissions, T-037, live Windows task, collector, and cloud remain outside this checkout's write scope.
 
 ## Acceptance
-- [ ] June/December logic preserves existing 2026 exceptions and date semantics, and contiguous yearly coverage loads across 31 December.
+- [ ] Year-end logic preserves existing 2026 exceptions and date semantics, and contiguous yearly coverage loads across 31 December.
 - [ ] The annual planning row contains no invented exchange closures or verified source. Gaps, overlap and malformed coverage cannot yield a verified calendar.
 - [ ] Data & system displays the loaded span, coverage renewal status and the verification qualifier without silently treating planning days as confirmed.
 - [ ] Fail-first regression, clean verified candidate and independent review.

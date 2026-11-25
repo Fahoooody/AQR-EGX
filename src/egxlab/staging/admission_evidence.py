@@ -58,6 +58,8 @@ def calendar_coverage(rows: list[dict[str, str]]) -> tuple[date, date]:
         raise ValueError("calendar coverage contains an invalid date") from exc
     if not spans or any(start > end for start, end in spans):
         raise ValueError("calendar coverage needs at least one non-inverted range")
+    if any(start.year != end.year for start, end in spans):
+        raise ValueError("calendar coverage ranges must stay within a single year")
     for (_, previous_end), (next_start, _) in zip(spans, spans[1:]):
         if (next_start - previous_end).days != 1:
             raise ValueError("calendar coverage ranges must be contiguous and must not overlap")
@@ -135,7 +137,12 @@ def _write_calendar_row(path: Path, day: date, kind: str, src: str, quote: str, 
     target_kinds = {"holiday": ("holiday", "uncertain"), "session": ("uncertain",), "coverage": ("coverage",)}[kind]
     iso = day.isoformat()
     hit = [r for r in rows if r["kind"] in target_kinds and r["date"] == iso]
-    if kind != "coverage":
+    if kind == "coverage":
+        try:
+            calendar_coverage(rows)
+        except ValueError as exc:
+            raise CalendarConfirmRefused(str(exc)) from exc
+    else:
         want = {"holiday": "holiday", "session": "session_confirmed"}[kind]
         # a date never ends with two contradictory rows: every non-coverage row of the date is considered
         same = [r for r in rows if r["date"] == iso and r["kind"] != "coverage"]
