@@ -653,6 +653,7 @@ export function SystemPage({ rid, theme, mode, go, url }: SystemPageProps) {
   const lastRun = d.runs.find((r) => r.kind === "daily_report") ?? d.runs[0];
   const mem = d.memory_problems;
   const lastCollect = d.collector.runs[0];
+  const calendar = d.calendar;
   return (
     <BPage title="Data & system" sub={meta.report ? `Report ${day(meta.report.as_of_session)} · system records read now` : "System records read now"}>
       <p className="ob-muted">
@@ -684,6 +685,17 @@ export function SystemPage({ rid, theme, mode, go, url }: SystemPageProps) {
             <div className="ob-row ob-li ob-rule"><i className="ob-tile">M</i><span className="ob-li-k">Research memory</span><span className="ob-li-v">{mem < 0 ? <Pill tone="warn">Could not be checked</Pill> : mem === 0 ? <Pill tone="good">No problems</Pill> : <Pill tone="bad">{mem} {mem === 1 ? "problem" : "problems"}</Pill>}</span></div>
             <div className="ob-row ob-li ob-rule"><i className="ob-tile">B</i><span className="ob-li-k">Latest backup</span><span className="ob-li-v">{d.latest_backup_age_days === null ? <Pill tone="warn">{d.backups.length ? "Date not readable" : "No backup found"}</Pill> : ageText(d.latest_backup_age_days)}</span></div>
           </div>
+          {calendar ? (
+            <p className="ob-muted">
+              <strong>EGX calendar.</strong>{" "}
+              {calendar.covered_to ? `Coverage through ${day(calendar.covered_to)}. ` : "Coverage unavailable. "}
+              {calendar.coverage_state === "OUTSIDE_COVERAGE" ? "Today is outside calendar coverage. " : null}
+              {calendar.coverage_state === "RENEW_SOON" ? "Add the next year's coverage soon. " : null}
+              {calendar.verification === "VERIFIED" ? "Verified evidence."
+                : calendar.coverage_state === "UNAVAILABLE" ? "Session status is unknown."
+                : "Planning only. Exchange sessions are unverified."}
+            </p>
+          ) : null}
           <a className="ob-wide-btn" href="#sys-health"><Icon name="server" size={16} /><span>Run history and backups</span><Icon name="arrow" size={14} /></a>
         </BCard>
 

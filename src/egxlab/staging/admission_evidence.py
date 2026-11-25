@@ -5,7 +5,7 @@
   so nothing is admitted until the owner records a decision (a licence such as CC0 is evidence for the decision, not the
   decision itself).
 * **Calendar** status is derived from every row of ``config/egx_calendar.csv``, never from the header alone. The calendar
-  is VERIFIED only when the coverage row and every holiday row carry VERIFIED primary evidence (``sha256:`` of an
+  is VERIFIED only when every coverage and holiday row carries VERIFIED primary evidence (``sha256:`` of an
   archived page) and no ``uncertain`` row remains. A row is confirmed with ``confirm_calendar_row``: the archived page
   (collected by ``egxlab rules verify-public``) is re-hashed and the quote must appear in it verbatim and contain the date.
 """
@@ -47,12 +47,30 @@ def permitted_for_recommendation(path: Path | None = None) -> frozenset[str]:
 
 
 # --------------------------------------------------------------------------- calendar
+def calendar_coverage(rows: list[dict[str, str]]) -> tuple[date, date]:
+    """Return the bounds of contiguous, non-overlapping coverage, including every annual row."""
+    try:
+        spans = sorted(
+            (date.fromisoformat(r["date"]), date.fromisoformat(r["until"]))
+            for r in rows if r["kind"] == "coverage"
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError("calendar coverage contains an invalid date") from exc
+    if not spans or any(start > end for start, end in spans):
+        raise ValueError("calendar coverage needs at least one non-inverted range")
+    for (_, previous_end), (next_start, _) in zip(spans, spans[1:]):
+        if (next_start - previous_end).days != 1:
+            raise ValueError("calendar coverage ranges must be contiguous and must not overlap")
+    return spans[0][0], spans[-1][1]
+
+
 def calendar_status(rows: list[dict[str, str]]) -> tuple[str, list[str]]:
     """(overall verification, reasons it is not VERIFIED) derived from every calendar row."""
     why: list[str] = []
-    cov = [r for r in rows if r["kind"] == "coverage"]
-    if len(cov) != 1:
-        why.append("calendar needs exactly one coverage row")
+    try:
+        calendar_coverage(rows)
+    except ValueError as exc:
+        why.append(str(exc))
     for r in rows:
         k = r["kind"]
         if k == "uncertain":
