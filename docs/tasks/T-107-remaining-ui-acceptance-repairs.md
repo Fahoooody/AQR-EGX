@@ -1,6 +1,6 @@
 # T-107 — Remaining Release-Blocking UI Acceptance Repairs (`T-098` Follow-up)
 
-Status: DONE (review-ready, not integrated, not pushed)
+Status: DONE (locally integrated, not pushed)
 Writer: Antigravity / Gemini 4 Neon (High), assigned 2026-11-25 Cairo
 Worktree: `C:\Users\mofah\Desktop\AQR-EGX-wt\T-107`   Branch: `task/T-107`   Base: `b2350a6eab5498c216bf14cb231bd2a109741d1c`   Code HEAD: `e077b0ffe375ec60c92bec5b16ebdb213df178b0`
 Resources: `test-home` (`npm --prefix web ci` inside `AQR-EGX-wt\T-107\web`, isolated Playwright preview server, never port `8799`, zero live collection)
@@ -63,5 +63,15 @@ This file (`docs/tasks/T-107-remaining-ui-acceptance-repairs.md`) and external f
 ## Local integration authorization
 - 2026-11-25 Cairo: Owner directed Codex, "Go on, integrate." Codex / GPT-6 owns this local integration. Detached verification precedes main-branch promotion. The pre-existing Claude tooling files will be preserved as in the 21 November integration.
 
+## Local integration verification
+
+25 November 2026. Combined merge `f316b8049af8d95ae798803fc9d0e5e510d36bd1` accepted in the clean detached `T-107-check` worktree. The UI tree matches the reviewed T-107 code byte for byte.
+
+Checks on the merged commit: typecheck PASS, Vitest PASS (47 files, 717 tests), build PASS, Playwright PASS (50 tests).
+- `npm --prefix web run typecheck` PASS. Stamp `outputs/tasks/T-107/runs/20261125T181351361Z_d16376_f316b804/stamp.json`.
+- `npm --prefix web run test` PASS. Stamp `outputs/tasks/T-107/runs/20261125T181412499Z_2001bd_f316b804/stamp.json`.
+- `npm --prefix web run build` PASS. Stamp `outputs/tasks/T-107/runs/20261125T181453427Z_372da1_f316b804/stamp.json`.
+- `npm --prefix web run e2e` PASS. Stamp `outputs/tasks/T-107/runs/20261125T181515233Z_d35f5c_f316b804/stamp.json`.
+
 ## Next action
-Queue `task/T-107` (reviewed code commit `e077b0ffe375ec60c92bec5b16ebdb213df178b0` + DONE bookkeeping commit) for owner integration approval into the main integration branch; physical iPhone Safari acceptance remains a separate open owner-device gate.
+Complete the physical iPhone Safari Home Screen walkthrough for the private release.
