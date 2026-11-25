@@ -1,6 +1,6 @@
 # T-108 — EGX Price Status Evidence Matrix vs `T-106`
 
-Status: READY_FOR_REVIEW
+Status: DONE (review-ready, not integrated, not pushed)
 Writer: Antigravity / Gemini 4 Argon (High), assigned 2026-11-25 Cairo (read-only evidence track)
 Worktree: `C:\Users\mofah\Desktop\AQR-EGX-wt\T-108`   Branch: `task/T-108`   Base: `b2350a6eab5498c216bf14cb231bd2a109741d1c`
 Resources: Read-only inspection of saved calendar notices, saved market snapshots, saved disclosures/bulletins, `T-106` code, and `outputs\egx_collection_v1` accessed strictly read-only via `egxlab.staging.collector_bridge.snapshot` (temporary copies outside repo under `outputs\tasks\T-108\scratch\`). Zero live collector requests.
@@ -25,7 +25,7 @@ Out of scope:
 - [x] **Official notice examples:** Identified dated official notices or bulletins (locally saved or bounded public-source references; clearly recording any unavailable/unretained cases) for examples of (1) suspension/trading halt, (2) no trades, and (3) exchange closure/holiday.
 - [x] **Evidentiary proof & clocks:** For each source, documented what it proves about instrument, session, and time of availability (`available_at` vs `recorded_at`, timezone certification) vs what stays unknown.
 - [x] **Case matrix vs `T-106`:** Produced `outputs\tasks\T-108\EGX_PRICE_STATUS_EVIDENCE_MATRIX.md` with exact sources, expected AQR labels, comparison with `T-106` stale/lag/conflict/missing/quarantined/capture-failure cases, and explicit proof that a missing price or failed capture never proves a suspension or no-trade session.
-- [ ] **Independent read-only review:** Spot-check of consequential source claims returns `APPROVE`.
+- [x] **Independent read-only review:** Spot-check of consequential source claims returns `APPROVE` (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-108\REVIEW_T108.md`, Round 2 on `44757b54291a5f54242d44c303e6873e5caf07e7`, 0 blocking findings).
 
 ## Deliverables & Findings Summary (2026-11-25)
 - **External Deliverables:**
@@ -59,7 +59,8 @@ Out of scope:
 This file (`docs/tasks/T-108-egx-price-status-evidence-matrix.md`) and external files under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-108\`.
 
 ## Review
-*(Pending independent read-only review)*
+- **Round 1 (`a2185df2117b36bd7c00f749284b4a8bc14278c5`):** `CHANGES_REQUIRED` by `@reviewer` (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-108\REVIEW_T108.md`) — 3 blocking findings (`F-1` `MarketPriceStatus` schema/`absence_reason` values and counts, `F-2` verbatim UI strings from `MarketData.tsx`/`Stock.tsx`, `F-3` `20261102` snapshot SHA-256 and `T-062` `INDEX.csv` capture filenames/URLs/publication dates) + 1 non-blocking note (`stock.test.tsx` casing).
+- **Round 2 (`44757b54291a5f54242d44c303e6873e5caf07e7`):** `APPROVE` by `@reviewer` (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-108\REVIEW_T108.md`) — 0 blocking findings; all 3 Round 1 findings + 1 note resolved and verified against live `_enrich_card_price_status()`, `collector_bridge.verify_blob`, `MarketData.tsx`/`Stock.tsx`, and `T-062/research/INDEX.csv`.
 
 ## Next action
-`@reviewer` / `@coordinator` to review `outputs\tasks\T-108\EGX_PRICE_STATUS_EVIDENCE_MATRIX.md`, `outputs\tasks\T-108\case_matrix.json`, and this task record on `task/T-108`.
+Ready for coordinator/owner integration from `task/T-108` (`C:\Users\mofah\Desktop\AQR-EGX-wt\T-108`) and optional scheduling of coordinator proposals `P-1`..`P-3`.
