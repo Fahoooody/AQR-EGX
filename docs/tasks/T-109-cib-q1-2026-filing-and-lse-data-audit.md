@@ -56,5 +56,8 @@ This file (`docs/tasks/T-109-cib-q1-2026-filing-and-lse-data-audit.md`) and exte
 - 2026-11-25 20:07 Cairo Antigravity / Gemini 4 Neon (High): Independent read-only review on `a2592c95155bd9b2efae18d434b58b716146f912` returned **APPROVE** (`outputs/tasks/T-109/REVIEW_T109.md`, 0 blocking findings, 2 informational notes); recorded review disposition and closed Acceptance checklist (bookkeeping-only commit).
 - 2026-11-25 19:39 Cairo Antigravity / Gemini 4 Neon (High): Completed public-source research and wrote `CIB_Q1_2026_FILING_AND_RIGHTS.md`, `LONDON_STRATEGIC_EDGE_DATA_AUDIT.md`, and `SUMMARY_HANDOFF.md` under `outputs\tasks\T-109\`; confirmed 0 PDF bytes saved to disk and `T-105` synthetic status untouched; updated `docs/tasks/T-109-cib-q1-2026-filing-and-lse-data-audit.md` to `DONE (review-ready, not integrated, not pushed)`.
 
+## Local integration authorization
+- 2026-11-25 Cairo: Owner directed Codex, "Go on, integrate." Codex / GPT-6 owns this local integration. Detached verification precedes main-branch promotion. The pre-existing Claude tooling files will be preserved as in the 21 November integration.
+
 ## Next action
 Queue `task/T-109` (reviewed commit `a2592c95155bd9b2efae18d434b58b716146f912` + this DONE bookkeeping commit) for owner-gated integration into `claude/egx-quant-lab-build-xrej1s`, and route owner-decision items (written CIB/EGX filing permission request for Module 1, `T-096` F5 TSPD HTML + TCP reset refusal check, and eliminating `londonstrategicedge.com` from `GAP-01` EGX vendor candidates). Do not push or mutate `C:\Users\mofah\Desktop\AQR-EGX` without owner authorization.
