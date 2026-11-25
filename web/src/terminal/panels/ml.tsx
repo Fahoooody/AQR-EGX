@@ -165,9 +165,17 @@ function ExposureEntry({ e }: { e: Exposure }) {
   );
 }
 
-function ExposureList({ exposure, supplied }: { exposure: Exposure[] | null | undefined; supplied: boolean }) {
+function ExposureList({
+  exposure,
+  supplied,
+  notSuppliedText = "This endpoint does not return research_exposure. The tuning's notes below carry any exposure warning.",
+}: {
+  exposure: Exposure[] | null | undefined;
+  supplied: boolean;
+  notSuppliedText?: string;
+}) {
   if (!supplied) {
-    return <p className="dim small">This endpoint does not return research_exposure. The tuning's notes below carry any exposure warning.</p>;
+    return <p className="dim small">{notSuppliedText}</p>;
   }
   if (exposure === null || exposure === undefined) {
     return <p className="dim small">Research exposure was not recorded for this dataset (a legacy record). That is unknown, not zero.</p>;
@@ -179,9 +187,9 @@ function ExposureList({ exposure, supplied }: { exposure: Exposure[] | null | un
 }
 
 /** The compact headline plus the full explanation behind one native, keyboard-operable disclosure. */
-function LookCounts({ id, own, shared, compatibility, exposure, exposureSupplied, overlaps }: {
+function LookCounts({ id, own, shared, compatibility, exposure, exposureSupplied, notSuppliedText, overlaps }: {
   id: string; own: MaybeNum; shared: MaybeNum; compatibility: MaybeNum;
-  exposure: Exposure[] | null | undefined; exposureSupplied: boolean;
+  exposure: Exposure[] | null | undefined; exposureSupplied: boolean; notSuppliedText?: string;
   overlaps?: (Rec | null | undefined)[] | null | undefined;
 }) {
   const exposureCount = !exposureSupplied
@@ -207,7 +215,7 @@ function LookCounts({ id, own, shared, compatibility, exposure, exposureSupplied
             <dt>Research exposure (separate)</dt><dd>Sessions inside this holdout scored by research runs or tunings on another dataset. Recorded separately, never counted as a look; exact or a documented upper bound.</dd>
           </dl>
           <SubHead>Research exposure of this holdout (not holdout looks)</SubHead>
-          <ExposureList exposure={exposure} supplied={exposureSupplied} />
+          <ExposureList exposure={exposure} supplied={exposureSupplied} notSuppliedText={notSuppliedText} />
           {overlaps?.length ? (
             <>
               <SubHead>Examined overlapping holdouts</SubHead>
@@ -762,7 +770,8 @@ function RunDetailView({ d }: { d: RunDetail }) {
         { label: "Threshold", value: run.threshold === null || run.threshold === undefined ? UNAVAILABLE : String(run.threshold) },
       ]} />
       <LookCounts id={run.run_id} own={d.holdout_looks_own} shared={d.holdout_looks_shared}
-        compatibility={d.holdout_looks} exposure={d.dataset?.research_exposure} exposureSupplied={!!d.dataset} />
+        compatibility={d.holdout_looks} exposure={d.dataset?.research_exposure} exposureSupplied={!!d.dataset}
+        notSuppliedText="The dataset record for this run was not returned, so research exposure is not available here. Check the run's warnings below for any exposure note." />
       <InterpretationNotes items={result?.warnings} />
       {!result ? <Note tone="warn">No result is stored for this run{d.status === "IN_PROGRESS" ? " yet" : ""}. The planned windows are listed below.</Note> : null}
       {result?.error ? <Note tone="bad">The run failed: {result.error}</Note> : null}

@@ -22,6 +22,9 @@
   --accent: #384300; --accent-text: #fff; --accent-soft: #eef2d6; --focus: #0d0f14;
   --aq-input: #ffffff; background: var(--aq-outer);
 }
+:root[data-theme="light"] .aq .ob {
+  --ob-seg-on: #0d0f14; --ob-seg-on-t: #fff;
+}
 @media (prefers-color-scheme: light) {
   :root:not([data-theme]) .aq {
     --aq-outer: #dcdee5;
@@ -29,6 +32,9 @@
     --text: #0d0f14; --text-2: #3b414c; --text-3: #4b5160;
     --accent: #384300; --accent-text: #fff; --accent-soft: #eef2d6; --focus: #0d0f14;
     --aq-input: #ffffff; background: var(--aq-outer);
+  }
+  :root:not([data-theme]) .aq .ob {
+    --ob-seg-on: #0d0f14; --ob-seg-on-t: #fff;
   }
 }
 .aq :focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
@@ -64,6 +70,9 @@
   font-size: 12px; font-weight: 600; color: var(--text-2); background: var(--surface); border: 1px solid var(--border); white-space: nowrap; }
 .aq-mode.demo .simple-mode i { background: #f0b84a; }
 :root[data-theme="light"] .aq-mode.demo .simple-mode i { background: #8a5a00; }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) .aq-mode.demo .simple-mode i { background: #8a5a00; }
+}
 .aq-mode.real .simple-mode i { background: #8fb8ff; }
 .aq .seg.aq-theme { display: flex; padding: 3px; gap: 2px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); overflow: visible; }
 .aq .seg.aq-theme button { border: 0; height: 28px; min-height: 28px; padding: 0 12px; border-radius: 11px; background: transparent;
@@ -76,7 +85,8 @@
 .aq .aq-notes .banner { border-radius: 14px; font-size: 12px; font-weight: 500; padding: 8px 14px; }
 .aq .aq-notes .note { border-radius: 14px; font-size: 12.5px; padding: 9px 14px; }
 
-.aq-main { width: 100%; max-width: 1640px; margin: 0 auto; outline: none; }
+.aq-main { width: 100%; max-width: 1640px; margin: 0 auto; }
+.aq-main:focus:not(:focus-visible) { outline: none; }
 .aq-main > .ob + .ob { margin-top: 14px; }
 
 /* the terminal fills the window below the bar */
@@ -185,8 +195,17 @@
   border: 1px solid var(--ob-glass-b); font: 600 12.5px inherit; }
 .ob .ob-top .aq-ctrl-btn:disabled { opacity: .5; cursor: default; }
 .ob .ob-top .aq-ctrl-btn:hover:not(:disabled) { border-color: var(--ob-2); }
-/* the Research workbench, opened inline */
+/* the Research workbench, opened inline (carries .term --t-* token scope; preserve terminal table contrast) */
 .aq .ob .aq-workbench { padding: 14px !important; }
+.aq .ob .aq-workbench table.dt th,
+.aq .ob .aq-workbench .tw table th {
+  background: var(--t-raise); color: var(--t-text-2); border-bottom-color: var(--t-divider);
+}
+.aq .ob .aq-workbench table.dt td,
+.aq .ob .aq-workbench .tw table td {
+  color: var(--t-text); border-bottom-color: var(--t-divider);
+}
+.aq .ob .aq-workbench .tw { background: var(--t-panel); color: var(--t-text); }
 /* the Advanced workspace dock: rounded panel cards on the canvas, as in the terminal */
 .aq .ob .aq-dock { border: 0; background: transparent; overflow: visible; }
 .aq-dock .dockview-theme-dark, .aq-dock .dockview-theme-light {
@@ -241,7 +260,8 @@
 .aq .ob .ob-card:not(.ob-glass) .btn { background: rgba(0,0,0,.45); border-color: rgba(255,255,255,.18); color: #fff; }
 .aq .ob .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 14px; background: var(--ob-seg); border: 1px solid var(--ob-glass-b); }
 .aq .ob .seg button { border: 0; min-height: 28px; padding: 0 12px; border-radius: 11px; background: transparent; color: var(--ob-2); font-size: 12.5px; font-weight: 600; }
-.aq .ob .seg button[aria-pressed="true"] { background: var(--ob-seg-on); color: var(--ob-seg-on-t); }
+.aq .ob .seg button[aria-pressed="true"],
+.aq .ob .ob-seg button[aria-pressed="true"] { background: var(--ob-seg-on); color: var(--ob-seg-on-t); }
 .aq .ob select, .aq .ob input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), .aq .ob textarea {
   background: var(--aq-input); color: var(--ob-text); border: 1px solid var(--ob-glass-b); border-radius: 12px; }
 .aq .ob label.field { color: var(--ob-2); }
@@ -267,6 +287,22 @@
 .aq .ob .range-track { background: var(--ob-seg); border-radius: 10px; }
 
 /* ---------------------------------------------------------------- responsive */
+@media (max-width: 1360px) and (min-width: 861px) {
+  .aq-bar { gap: 8px; flex-wrap: nowrap; }
+  .aq-bar .simple-search { flex: 1 1 140px; min-width: 120px; max-width: 240px; }
+  .aq-bar .simple-search kbd { display: none; }
+  .aq-ctrls { gap: 6px; flex-wrap: nowrap; }
+  .aq-report span { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+    clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  .aq-report select { max-width: 175px; }
+  .aq .seg.aq-theme button { padding: 0 9px; }
+}
+@media (max-width: 1120px) and (min-width: 861px) {
+  .aq-brand-name { display: none; }
+  .aq-crumb a { padding: 0 9px; }
+  .aq-report select { max-width: 145px; }
+  .aq-mode .simple-mode { padding: 0 9px; }
+}
 @media (max-width: 1199px) {
   .aq-home .ob-hero, .aq-home .ob-alloc { grid-column: span 12; grid-row: auto; }
   .aq-home .ob-kpi, .ob .aq-w-half { grid-column: span 6; }
@@ -312,5 +348,38 @@
   .aq .ob .pill { white-space: normal; max-width: 100%; }
   .ob .aq-kv { grid-template-columns: minmax(0, 1fr); }
   .ob .aq-kv dd { text-align: left; margin-bottom: 6px; }
+}
+@media (max-height: 500px) {
+  .aq { padding: 0 10px 10px; }
+  .aq-bar {
+    position: static; min-height: 0; padding: 6px 4px; margin: 0 0 4px;
+    gap: 6px; row-gap: 4px; flex-wrap: nowrap; overflow-x: auto;
+  }
+  .aq-brand-name { display: none; }
+  .aq-crumb a { height: 28px; padding: 0 8px; }
+  .aq-bar .simple-search { flex: 1 1 140px; min-width: 120px; max-width: 240px; order: initial; }
+  .aq-bar .simple-search input { min-height: 28px; }
+  .aq-bar .simple-search kbd { display: none; }
+  .aq-ctrls { order: initial; flex: 0 1 auto; margin-left: auto; gap: 6px; flex-wrap: nowrap; }
+  .aq-report span { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+    clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  .aq-report select { height: 28px; min-height: 28px; max-width: 170px; width: auto; }
+  .aq-mode .simple-mode { height: 28px; padding: 0 8px; }
+  .aq .seg.aq-theme { order: initial; flex: 0 0 auto; }
+  .aq .seg.aq-theme button { height: 24px; min-height: 24px; padding: 0 8px; font-size: 11.5px; }
+  .aq-notes { gap: 4px; margin-bottom: 6px; }
+  .aq-sl .aq-long { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+    clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
+  .aq-sl .aq-short { display: inline; }
+  .aq .aq-notes .banner, .aq .aq-notes .note { font-size: 11px; padding: 4px 10px; }
+  .aq[data-view="terminal"] { height: auto; min-height: 0; padding-bottom: 10px; }
+  .aq-main-term { min-height: 0; }
+  .aq .ob { padding: 10px 12px; gap: 8px; border-radius: 16px; }
+  .aq .ob .ob-top h1 { font-size: 20px; }
+  .aq .ob .workspace-host { height: max(220px, calc(100dvh - 140px)); min-height: 0; }
+}
+@media (pointer: coarse) {
+  .aq-crumb a, .aq .seg.aq-theme button, .aq .ob .btn, .aq .ob .seg button, .aq .ob .ob-seg button,
+  .aq .ob .simple-page-nav a, .aq-dock-actions button { min-height: 44px; min-width: 44px; }
 }
 @media (prefers-reduced-motion: reduce) { .ob a.aq-widget { transition: none; } .ob a.aq-widget:hover { transform: none; } }

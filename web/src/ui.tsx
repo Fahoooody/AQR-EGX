@@ -95,11 +95,14 @@ export function Loading({ what = "Loading" }: { what?: string }) {
   return <p className="muted" role="status" aria-live="polite">{what}…</p>;
 }
 
-export function ErrorBox({ error }: { error: unknown }) {
+export function ErrorBox({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   const msg = error instanceof ApiError ? error.message : error instanceof Error ? error.message : String(error);
   return (
     <Note tone="bad">
-      <strong>This part could not be shown.</strong> {msg} Other pages still work.
+      <div className="row" style={{ justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+        <span><strong>This part could not be shown.</strong> {msg} Other pages still work.</span>
+        {onRetry ? <button type="button" className="btn small" onClick={onRetry}>Retry</button> : null}
+      </div>
     </Note>
   );
 }

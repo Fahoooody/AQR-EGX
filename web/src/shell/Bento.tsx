@@ -59,7 +59,7 @@ export function BSection({ id, title, children, side }: { id?: string; title: st
   return (
     <section className="aq-section" aria-labelledby={id ? `${id}-h` : undefined}>
       <div className="ob-row ob-between ob-wrap aq-section-head">
-        <h2 id={id ? `${id}-h` : undefined} className="ob-ttl" style={{ scrollMarginTop: 80 }}>{title}</h2>{side}
+        <h2 id={id ? `${id}-h` : undefined} className="ob-ttl" style={{ scrollMarginTop: 120 }}>{title}</h2>{side}
       </div>
       {children}
     </section>

@@ -77,7 +77,7 @@ function ComponentRow({ c }: { c: TComponent }) {
         {c.reason ? <> · {c.reason}</> : null}
       </div>
       {c.versions.map((v) => (
-        <div key={v.identity} className="small" style={{ borderTop: "1px solid var(--line, #ddd)", paddingTop: 4, overflowWrap: "anywhere" }}>
+        <div key={v.identity} className="small" style={{ borderTop: "1px solid var(--ob-rule, var(--border))", paddingTop: 4, overflowWrap: "anywhere" }}>
           <div><code>{v.identity}</code> · {v.origin} {v.verification}</div>
           <div>Effective from {v.effective_from}{v.effective_to ? ` to ${v.effective_to}` : " (no end date)"} · scope {v.scope}</div>
           <div>{c.status === "CONFLICT" || c.status === "UNVERIFIED" ? "Would charge " : "Charge "}{money(v.amount)}
@@ -106,17 +106,17 @@ export function FeeEstimateSection() {
         candidates, conflicting readings and missing terms are kept apart; a missing term is never counted as zero.
       </p>
       <form className="stack" style={{ gap: 8 }} onSubmit={submit} aria-label="Fee estimate inputs">
-        <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
-          <label htmlFor={f("source")}>Rules<select id={f("source")} value={draft.source} onChange={set("source")}>
+        <div className="row" style={{ flexWrap: "wrap", gap: 8, alignItems: "flex-end" }}>
+          <label className="field" htmlFor={f("source")}>Rules<select id={f("source")} value={draft.source} onChange={set("source")}>
             <option value="home">This home</option><option value="catalogue">Research catalogue</option></select></label>
-          <label htmlFor={f("broker")}>Broker<input id={f("broker")} value={draft.broker} onChange={set("broker")} placeholder="home setting" list={f("brokers")} /></label>
-          <label htmlFor={f("plan")}>Plan<input id={f("plan")} value={draft.plan} onChange={set("plan")} placeholder="home setting" /></label>
-          <label htmlFor={f("date")}>Trade date<input id={f("date")} type="date" value={draft.trade_date} onChange={set("trade_date")} /></label>
-          <label htmlFor={f("side")}>Side<select id={f("side")} value={draft.side} onChange={set("side")}>
+          <label className="field" htmlFor={f("broker")}>Broker<input id={f("broker")} value={draft.broker} onChange={set("broker")} placeholder="home setting" list={f("brokers")} /></label>
+          <label className="field" htmlFor={f("plan")}>Plan<input id={f("plan")} value={draft.plan} onChange={set("plan")} placeholder="home setting" /></label>
+          <label className="field" htmlFor={f("date")}>Trade date<input id={f("date")} type="date" value={draft.trade_date} onChange={set("trade_date")} /></label>
+          <label className="field" htmlFor={f("side")}>Side<select id={f("side")} value={draft.side} onChange={set("side")}>
             <option value="BUY">Buy</option><option value="SELL">Sell</option></select></label>
-          <label htmlFor={f("fills")}>Fills (quantity@price, comma separated)<input id={f("fills")} value={draft.fills} onChange={set("fills")} /></label>
+          <label className="field" htmlFor={f("fills")}>Fills (quantity@price, comma separated)<input id={f("fills")} value={draft.fills} onChange={set("fills")} /></label>
         </div>
-        <div><button type="submit">Estimate</button></div>
+        <div><button type="submit" className="btn primary">Estimate</button></div>
       </form>
       {q.isLoading ? <Loading what="Pricing the order" /> : q.error || !q.data ? <ErrorBox error={q.error} /> : (() => {
         const d = q.data.data;

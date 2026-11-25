@@ -130,6 +130,20 @@ describe("Simple View asset search", () => {
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
     expect(document.activeElement).toBe(screen.getByRole("combobox"));
   });
+  it("matches Arabic tashkeel and security_id and renders ArabicName beside name_en (F-06)", async () => {
+    mocks.securities.mockResolvedValue({ data: { securities: [
+      { security_id: "DEMO-FXA", ticker: "FXA", display_name: "Fixture Alpha Bank", name_en: "Fixture Alpha Bank", name_ar: "بنك ألفا التجريبي" },
+    ] } });
+    mount(<SimpleSearch rid="chosen" go={vi.fn()} />);
+    const search = screen.getByRole("combobox");
+    fireEvent.focus(search);
+    fireEvent.change(search, { target: { value: "بَنك أَلفا" } });
+    const opt = await screen.findByRole("option", { name: /FXA.*Fixture Alpha Bank.*بنك ألفا التجريبي/ });
+    expect(opt.querySelector('.ar[lang="ar"][dir="rtl"]')?.textContent).toBe("بنك ألفا التجريبي");
+
+    fireEvent.change(search, { target: { value: "DEMO-FXA" } });
+    expect(await screen.findByRole("option", { name: /FXA.*Fixture Alpha Bank/ })).toBeTruthy();
+  });
 });
 
 describe("Simple View history controls", () => {

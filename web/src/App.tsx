@@ -202,7 +202,7 @@ export function App() {
         ) : null}
         {/* The market view reads no report at all, so a home without a daily-report database must not present its
             absence as a failure of the market data. Every view that does use reports still shows this. */}
-        {reports.error && url.view !== "market" ? <ErrorBox error={reports.error} /> : null}
+        {reports.error && url.view !== "market" ? <ErrorBox error={reports.error} onRetry={() => void reports.refetch()} /> : null}
         {reports.isLoading ? <Loading what="Loading reports" /> : null}
       </div>
 
@@ -230,8 +230,11 @@ export function App() {
           <div className="ob aq-page">
             <Empty title="Daily reports could not be loaded" icon="warn">
               The daily reports feed failed to load (
-              {reports.error instanceof Error ? reports.error.message : String(reports.error)}). You can still open:
+              {reports.error instanceof Error ? reports.error.message : String(reports.error)}). You can retry or still open:
               <span className="row" style={{ justifyContent: "center", marginTop: 10, flexWrap: "wrap", gap: 8 }}>
+                <button type="button" className="btn primary" onClick={() => void reports.refetch()}>
+                  Retry loading reports
+                </button>
                 <button type="button" className="btn" onClick={() => go({ view: "portfolio" }, true)}>
                   Portfolio (live records &amp; cash)
                 </button>
@@ -248,7 +251,7 @@ export function App() {
             </Empty>
           </div>
         ) : null}
-        {!mode ? (session.error ? <ErrorBox error={session.error} /> : <Loading what="Starting EGX Quant Lab" />) : null}
+        {!mode ? (session.error ? <ErrorBox error={session.error} onRetry={() => void session.refetch()} /> : <Loading what="Starting EGX Quant Lab" />) : null}
         <Suspense fallback={<Loading />}>
           {url.view === "home" && mode ? <Home report={report} reportsReady={reports.isSuccess} reportsFailed={reports.isError} mode={mode} url={url} go={go} /> : null}
           {terminal && mode ? (

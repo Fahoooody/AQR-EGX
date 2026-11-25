@@ -1,7 +1,7 @@
 // Source-verified financial figures (T-092, Research page): confirmed disclosure figures, proposal provenance,
 // append-only verification ledger, strict origin separation, and independent second-check submission.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, api } from "../api";
 import { day, stamp } from "../lib";
 import type {
@@ -117,6 +117,9 @@ function VerifyCandidateForm({
   const [periodEnd, setPeriodEnd] = useState(active?.period_end ?? "");
   const [basis, setBasis] = useState<"CONSOLIDATED" | "STANDALONE">(active?.reporting_basis ?? "CONSOLIDATED");
   const [confirmed, setConfirmed] = useState(false);
+  const [invalidFields, setInvalidFields] = useState<{ value?: boolean; unit?: boolean }>({});
+  const valueRef = useRef<HTMLInputElement>(null);
+  const unitRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!active) return;
@@ -128,13 +131,17 @@ function VerifyCandidateForm({
     setPeriodEnd(active.period_end);
     setBasis(active.reporting_basis);
     setConfirmed(false);
+    setInvalidFields({});
   }, [active?.fact_id]);
 
   const m = useMutation({
     mutationFn: (body: NumericFactVerifyBody) => verify(body),
     onSuccess: (res) => {
       onOutcome(res.data);
-      if (res.data.ok) onConfirmed();
+      if (res.data.ok) {
+        setInvalidFields({});
+        onConfirmed();
+      }
     },
     onError: (err) => {
       const msg = err instanceof ApiError ? err.message : err instanceof Error ? err.message : String(err);
@@ -148,10 +155,16 @@ function VerifyCandidateForm({
     e.preventDefault();
     const numVal = Number(verifiedValue);
     const multVal = Number(unitMult);
-    if (!Number.isFinite(numVal) || !Number.isFinite(multVal) || multVal <= 0) {
+    const badValue = verifiedValue.trim() === "" || !Number.isFinite(numVal);
+    const badUnit = unitMult.trim() === "" || !Number.isFinite(multVal) || multVal <= 0;
+    if (badValue || badUnit) {
+      setInvalidFields({ value: badValue, unit: badUnit });
       onOutcome({ ok: false, message: "Enter valid numeric value and positive unit multiplier.", effect: "" });
+      if (badValue) valueRef.current?.focus();
+      else unitRef.current?.focus();
       return;
     }
+    setInvalidFields({});
     m.mutate({
       fact_id: active.fact_id,
       checker_id: checkerId.trim(),
@@ -190,13 +203,13 @@ function VerifyCandidateForm({
             <input id="nf-checker-id" style={{ width: "100%", maxWidth: "100%", minWidth: 0, boxSizing: "border-box" }} type="text" value={checkerId} onChange={(e) => setCheckerId(e.target.value)} placeholder="e.g. owner_fahd" />
           </label>
           <label className="field" style={{ minWidth: 0 }}>Verified raw value
-            <input id="nf-verified-value" style={{ width: "100%", maxWidth: "100%", minWidth: 0, boxSizing: "border-box" }} type="number" step="any" value={verifiedValue} onChange={(e) => setVerifiedValue(e.target.value)} />
+            <input ref={valueRef} id="nf-verified-value" aria-invalid={invalidFields.value ? "true" : undefined} style={{ width: "100%", maxWidth: "100%", minWidth: 0, boxSizing: "border-box" }} type="number" step="any" value={verifiedValue} onChange={(e) => { setVerifiedValue(e.target.value); if (invalidFields.value) setInvalidFields((prev) => ({ ...prev, value: false })); }} />
           </label>
           <label className="field" style={{ minWidth: 0 }}>Currency
             <input id="nf-verified-currency" style={{ width: "100%", maxWidth: "100%", minWidth: 0, boxSizing: "border-box" }} type="text" value={currency} onChange={(e) => setCurrency(e.target.value)} />
           </label>
           <label className="field" style={{ minWidth: 0 }}>Unit multiplier
-            <input id="nf-verified-unit" style={{ width: "100%", maxWidth: "100%", minWidth: 0, boxSizing: "border-box" }} type="number" step="1" value={unitMult} onChange={(e) => setUnitMult(e.target.value)} />
+            <input ref={unitRef} id="nf-verified-unit" aria-invalid={invalidFields.unit ? "true" : undefined} style={{ width: "100%", maxWidth: "100%", minWidth: 0, boxSizing: "border-box" }} type="number" step="1" value={unitMult} onChange={(e) => { setUnitMult(e.target.value); if (invalidFields.unit) setInvalidFields((prev) => ({ ...prev, unit: false })); }} />
           </label>
           <label className="field" style={{ minWidth: 0 }}>Sign
             <select id="nf-verified-sign" style={{ width: "100%", maxWidth: "100%", minWidth: 0, boxSizing: "border-box" }} value={String(sign)} onChange={(e) => setSign(Number(e.target.value) as -1 | 0 | 1)}>
@@ -244,6 +257,17 @@ export function NumericFactsSection({
   const [asOfInput, setAsOfInput] = useState("");
   const [filters, setFilters] = useState<{ security_id?: string; as_of?: string }>({});
   const [verifyOutcome, setVerifyOutcome] = useState<TActionResult | null>(null);
+  const outcomeRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (verifyOutcome && !verifyOutcome.ok) {
+      // If focus is not already on an invalid form field, focus the error banner so keyboard/AT users hear the rejection.
+      const activeEl = document.activeElement;
+      if (!activeEl || activeEl.getAttribute("aria-invalid") !== "true") {
+        outcomeRef.current?.focus();
+      }
+    }
+  }, [verifyOutcome]);
 
   const q = useQuery({
     queryKey: ["research-numeric-facts", filters],
@@ -336,7 +360,7 @@ export function NumericFactsSection({
               ) : null}
 
               {verifyOutcome ? (
-                <div role="status" aria-live="polite">
+                <div ref={outcomeRef} tabIndex={-1} role={verifyOutcome.ok ? "status" : undefined} aria-live="polite">
                   <Note tone={verifyOutcome.ok ? "good" : "bad"}>
                     {verifyOutcome.message}
                     {verifyOutcome.effect ? <><br /><span className="small">{verifyOutcome.effect}</span></> : null}
