@@ -23,20 +23,20 @@ const WIDTHS = [
 const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 test.describe("light theme & auto-light WCAG accessibility", () => {
-  test("passes axe WCAG 2.2 AA and rendered contrast with no overflow across all 9 views x 2 widths", async ({ page }) => {
-    const base = process.env.E2E_BASE_URL;
-    if (!base) throw new Error("E2E_BASE_URL not set by global setup");
+  for (const vp of WIDTHS) {
+    test(`Light theme (${vp.name} ${vp.width}x${vp.height}): passes axe WCAG 2.2 AA and rendered contrast with no overflow across all 9 views`, async ({ page }) => {
+      const base = process.env.E2E_BASE_URL;
+      if (!base) throw new Error("E2E_BASE_URL not set by global setup");
 
-    await page.addInitScript(() => {
-      try {
-        window.localStorage.setItem("egx-theme", "light");
-      } catch {
-        // ignore storage errors
-      }
-    });
+      await page.addInitScript(() => {
+        try {
+          window.localStorage.setItem("egx-theme", "light");
+        } catch {
+          // ignore storage errors
+        }
+      });
 
-    const failures: string[] = [];
-    for (const vp of WIDTHS) {
+      const failures: string[] = [];
       await page.setViewportSize({ width: vp.width, height: vp.height });
       for (const [route, heading] of VIEWS) {
         const url = route === "home" ? base : `${base}${base.includes("?") ? "&" : "?"}view=${route}`;
@@ -68,9 +68,9 @@ test.describe("light theme & auto-light WCAG accessibility", () => {
           }
         }
       }
-    }
-    expect(failures).toEqual([]);
-  });
+      expect(failures).toEqual([]);
+    });
+  }
 
   test("OS prefers-color-scheme: light with Auto theme has zero contrast or overflow violations across all 9 views", async ({ page }) => {
     const base = process.env.E2E_BASE_URL;
