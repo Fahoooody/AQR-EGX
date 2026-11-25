@@ -62,5 +62,8 @@ This file (`docs/tasks/T-108-egx-price-status-evidence-matrix.md`) and external 
 - **Round 1 (`a2185df2117b36bd7c00f749284b4a8bc14278c5`):** `CHANGES_REQUIRED` by `@reviewer` (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-108\REVIEW_T108.md`) — 3 blocking findings (`F-1` `MarketPriceStatus` schema/`absence_reason` values and counts, `F-2` verbatim UI strings from `MarketData.tsx`/`Stock.tsx`, `F-3` `20261102` snapshot SHA-256 and `T-062` `INDEX.csv` capture filenames/URLs/publication dates) + 1 non-blocking note (`stock.test.tsx` casing).
 - **Round 2 (`44757b54291a5f54242d44c303e6873e5caf07e7`):** `APPROVE` by `@reviewer` (`C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-108\REVIEW_T108.md`) — 0 blocking findings; all 3 Round 1 findings + 1 note resolved and verified against live `_enrich_card_price_status()`, `collector_bridge.verify_blob`, `MarketData.tsx`/`Stock.tsx`, and `T-062/research/INDEX.csv`.
 
+## Local integration authorization
+- 2026-11-25 Cairo: Owner directed Codex, "Go on, integrate." Codex / GPT-6 owns this local integration. Detached verification precedes main-branch promotion. The pre-existing Claude tooling files will be preserved as in the 21 November integration.
+
 ## Next action
 Ready for coordinator/owner integration from `task/T-108` (`C:\Users\mofah\Desktop\AQR-EGX-wt\T-108`) and optional scheduling of coordinator proposals `P-1`..`P-3`.
