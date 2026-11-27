@@ -99,12 +99,13 @@ def test_partial_catch_up_is_still_pending(tmp_path):
     print(json.dumps(json.loads(A.CollectionCatchUp.model_validate(out).model_dump_json()), indent=1))
 
 
-def test_full_history_catch_up_is_history_caught_up(tmp_path):
+def test_history_requests_with_matching_counts_do_not_attest_price_coverage(tmp_path):
     _snaps(tmp_path, [19])
-    _hist(tmp_path, "h", ISINS, "2026-11-25T14:00:00+00:00", "2026-11-25", kind="refresh")
+    other_isins = ["EGS000000004", "EGS000000005", "EGS000000006"]
+    _hist(tmp_path, "h", other_isins, "2026-11-25T14:00:00+00:00", "2026-11-25", kind="refresh")
     out = collection_catch_up(tmp_path, now=NOW, calendar=_calendar(tmp_path))
-    assert out["state"] == "HISTORY_CAUGHT_UP"
-    assert {m["history_state"] for m in out["missed_sessions"]} == {"CAPTURED"}
+    assert out["state"] == "PENDING"
+    assert {m["history_state"] for m in out["missed_sessions"]} == {"PARTIAL"}
     assert {m["closing_snapshot"] for m in out["missed_sessions"]} == {"NOT_RECOVERABLE"}
 
 
@@ -208,3 +209,19 @@ def test_only_a_failed_snapshot_is_pending_not_up_to_date(tmp_path):
     out = collection_catch_up(tmp_path, now=NOW, calendar=_calendar(tmp_path))
     assert out["state"] == "PENDING" and out["last_success"] is None
     assert out["reason"] == "No successful collection yet."
+
+
+def test_calendar_expiry_withholds_up_to_date(tmp_path):
+    _cap(tmp_path, "snap-31", "snapshot", "2026-12-31", "2026-12-31T17:30:00+00:00")
+    out = collection_catch_up(tmp_path, now=datetime(2027, 1, 5, 10, tzinfo=timezone.utc), calendar=_calendar(tmp_path))
+    assert out["state"] == "PENDING" and not out["today_session"]
+    assert _dates(out, "beyond_calendar_dates") == ["2027-01-03", "2027-01-04"]
+    assert out["missed_sessions"] == []
+
+
+def test_due_today_is_missed_after_publish_window(tmp_path):
+    _snaps(tmp_path, [22, 23, 24, 25])
+    due = datetime(2026, 11, 26, 14, tzinfo=timezone.utc)
+    out = collection_catch_up(tmp_path, now=due, calendar=_calendar(tmp_path))
+    assert out["state"] == "PENDING"
+    assert _dates(out) == ["2026-11-26"]

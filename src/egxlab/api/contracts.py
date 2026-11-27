@@ -1263,7 +1263,8 @@ class Session(Model):
     mode: Literal["demo", "real"]
     home_name: str                            # display label only
     home_id: str                              # opaque identity of the home (resolved database path, mode, account)
-    config_id: str = ""                       # opaque identity of the home plus the staging, bridge and collector folders
+    config_id: str = ""                       # opaque identity of all effective data folders and the build
+    instance_id: str = ""                     # unique to one server process
     version: str
     write_actions: list[str]
 

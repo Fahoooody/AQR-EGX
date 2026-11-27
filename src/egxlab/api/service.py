@@ -16,7 +16,7 @@ from typing import Any, Iterator
 
 from egxlab import contracts as C
 from egxlab.api import contracts as A
-from egxlab.config import Settings
+from egxlab.config import ROOT, Settings
 from egxlab.db.store import Store
 from egxlab.ui import helpers as H
 from egxlab.ui import plain
@@ -1094,9 +1094,9 @@ def home_identity(settings: Settings) -> str:
 
 
 def config_identity(settings: Settings, staging_home: Path | str | None, bridge_home: Path | str | None,
-                    collector_root: Path | str | None) -> str:
+                    collector_root: Path | str | None, market_home: Path | str | None = None) -> str:
     """Opaque identity of everything an interface serves: the home (as ``home_identity``) plus the resolved staging review
-    home, collector-bridge home and collector folder (each case-normalised and resolved, or "none"). A launcher reuses a
+    home, collector-bridge home, collector, market snapshot folder and build. A launcher reuses a
     running interface only when this matches, so a request for other data folders is never silently answered by a server
     that shows different ones."""
     import hashlib
@@ -1104,7 +1104,9 @@ def config_identity(settings: Settings, staging_home: Path | str | None, bridge_
 
     def norm(p: Path | str | None) -> str:
         return os.path.normcase(os.path.realpath(os.path.abspath(p))) if p else "none"
-    parts = [home_identity(settings), norm(staging_home), norm(bridge_home), norm(collector_root)]
+    build_file = ROOT / "BUILD_COMMIT"
+    build = build_file.read_text(encoding="utf-8-sig").strip() if build_file.is_file() else "source:" + norm(ROOT)
+    parts = [home_identity(settings), norm(staging_home), norm(bridge_home), norm(collector_root), norm(market_home), build]
     return hashlib.sha256("\0".join(parts).encode("utf-8")).hexdigest()[:32]
 
 

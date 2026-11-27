@@ -112,13 +112,15 @@ def _ok(model: Any) -> Response:
 
 def create_app(settings: Settings, *, port: int, token: str | None = None, collector_root: Path | None = None,
                staging_home: Path | None = None, bridge_home: Path | None = None, dist: Path | None = None,
-               candidate_package: Path | None = None, market_home: Path | None = None) -> Starlette:
+               candidate_package: Path | None = None, market_home: Path | None = None,
+               instance_id: str | None = None) -> Starlette:
     svc = ReadService(settings)
     staging = StagingService(svc, staging_home, bridge_home, collector_root)
     market = MarketService(svc, market_home)
     candidate_package = Path(candidate_package) if candidate_package else DEFAULT_CANDIDATE_PACKAGE
     quant = QuantService(settings, staging_home)
-    served_config = config_identity(settings, staging_home, bridge_home, collector_root)
+    served_config = config_identity(settings, staging_home, bridge_home, collector_root, market_home)
+    server_instance = instance_id or secrets.token_hex(16)
     token = token or secrets.token_urlsafe(32)
     allowed_origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
     dist = dist or DIST
@@ -193,6 +195,7 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         return A.Envelope[A.Session](meta=svc.meta("SESSION"),
                                      data=A.Session(token=token, mode=svc.mode, home_name=home_name(settings),
                                                     home_id=home_identity(settings), config_id=served_config,
+                                                    instance_id=server_instance,
                                                     version=A.API_VERSION, write_actions=WRITE_ACTIONS))
 
     def system(request: Request) -> Any:

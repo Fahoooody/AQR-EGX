@@ -34,7 +34,7 @@ Numbers are passed as stored (decimal strings or floats). `null` means unavailab
 
 | Path | Data |
 |---|---|
-| `/api/v1/session` | session token for writes, mode, home folder name, API version, write actions; `home_id` and (since 8 Oct 2026) `config_id`, a hash of the home together with the staging, bridge and collector folders it serves, which the launcher compares before reusing a running interface |
+| `/api/v1/session` | session token for writes, mode, home folder name, API version, write actions; `home_id` and (since 8 Oct 2026) `config_id`, a hash of the home, data folders including the market snapshot path, and app build. The launcher checks it before reusing a running interface. The desktop also confirms the process-specific `instance_id` before opening the page |
 | `/api/v1/reports` | stored reports of this home's origins, newest first; `excluded_other_origin` counts the rest |
 | `/api/v1/reports/{report_id}/overview` | counts, all-blocked flag, notes, news (as stored) |
 | `/api/v1/reports/{report_id}/securities` | one card per security as stored |

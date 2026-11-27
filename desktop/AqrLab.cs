@@ -78,7 +78,8 @@ sealed class MainForm : Form
     readonly WebView2 view = new WebView2();
     readonly Label status = new Label();
     readonly StringBuilder launcherOut = new StringBuilder();
-    Process launcher;          // set only when this window started the interface
+    Process launcher;          // this window’s launcher process, tracked from start
+    bool closing;
     string logPath;
     public int ExitCode;
 
@@ -99,7 +100,7 @@ sealed class MainForm : Form
         Controls.Add(view);
         Controls.Add(status);
         Shown += async (s, e) => await StartAsync();
-        FormClosing += (s, e) => StopOwnInterface();
+        FormClosing += (s, e) => { closing = true; StopOwnInterface(); };
     }
 
     void Log(string line)
@@ -163,9 +164,10 @@ sealed class MainForm : Form
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
         };
-        bool busy = Answers(port);     // something already serves this port: do not adopt it as our own launcher
+        string launchId = Guid.NewGuid().ToString("N");
+        psi.EnvironmentVariables["AQR_DESKTOP_LAUNCH_ID"] = launchId;
         Process p;
-        try { p = Process.Start(psi); }
+        try { launcher = p = Process.Start(psi); }
         catch (Exception ex) { Fail("Windows PowerShell could not be started: " + ex.Message); return; }
         p.OutputDataReceived += (s, e) => { if (e.Data != null) lock (launcherOut) launcherOut.AppendLine(e.Data); };
         p.ErrorDataReceived += (s, e) => { if (e.Data != null) lock (launcherOut) launcherOut.AppendLine(e.Data); };
@@ -175,20 +177,28 @@ sealed class MainForm : Form
         string url = "http://127.0.0.1:" + port + "/";
         var deadline = DateTime.UtcNow.AddSeconds(120);
         bool ready = false;
-        while (DateTime.UtcNow < deadline)
+        while (!closing && DateTime.UtcNow < deadline)
         {
             if (p.HasExited)
             {
-                // exit 0 without a server of its own: the launcher found the same interface already running and reused it
-                if (p.ExitCode == 0 && await Task.Run(() => Answers(port))) { ready = true; break; }
-                Fail("AQR Lab could not start (launcher exit code " + p.ExitCode + "):\n\n" + Tail());
+                p.WaitForExit();  // drain redirected output before looking for the reuse receipt
+                string receipt = ReusedInstance();
+                if (p.ExitCode == 0 && receipt != null && await Task.Run(() => Answers(port, receipt)))
+                {
+                    launcher = null;
+                    ready = true;
+                    break;
+                }
+                if (closing) return;
+                Fail("AQR Lab could not confirm the server (launcher exit code " + p.ExitCode + "):\n\n" + Tail());
                 return;
             }
-            if (!busy && await Task.Run(() => Answers(port))) { launcher = p; ready = true; break; }
-            await Task.Delay(500);
+            if (await Task.Run(() => Answers(port, launchId))) { ready = true; break; }
+            if (!closing) await Task.Delay(500);
         }
+        if (closing) return;
         lock (launcherOut) Log("launcher output:\n" + launcherOut);
-        if (!ready) { launcher = p; Fail("AQR Lab did not answer on " + url + " within 120 seconds:\n\n" + Tail()); return; }
+        if (!ready) { Fail("AQR Lab could not confirm its server on " + url + " within 120 seconds:\n\n" + Tail()); return; }
         Log((launcher != null ? "started " : "reused ") + url);
 
         try
@@ -198,10 +208,12 @@ sealed class MainForm : Form
         }
         catch (Exception ex)
         {
+            if (closing) return;
             Fail("The WebView2 Runtime could not be started: " + ex.Message +
                  "\n\nInstall the Evergreen WebView2 Runtime from Microsoft, or open " + url + " in a browser.");
             return;
         }
+        if (closing) return;
         var core = view.CoreWebView2;
         core.Settings.IsStatusBarEnabled = false;
         core.NavigationCompleted += (s, e) => Log("navigation " + core.Source + " success=" + e.IsSuccess + " status=" + e.HttpStatusCode);
@@ -228,16 +240,34 @@ sealed class MainForm : Form
         core.Navigate(url);
     }
 
-    static bool Answers(int port)
+    string ReusedInstance()
+    {
+        const string prefix = "AQR_DESKTOP_REUSE=";
+        lock (launcherOut)
+        {
+            foreach (string line in launcherOut.ToString().Split('\n'))
+            {
+                string trimmed = line.Trim();
+                Guid parsed;
+                if (trimmed.StartsWith(prefix, StringComparison.Ordinal) &&
+                    Guid.TryParseExact(trimmed.Substring(prefix.Length), "N", out parsed))
+                    return parsed.ToString("N");
+            }
+        }
+        return null;
+    }
+
+    static bool Answers(int port, string instance)
     {
         try
         {
             var req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + port + "/api/v1/session");
             req.Timeout = 1500;
             req.Proxy = null;
+            req.AllowAutoRedirect = false;
             using (var r = (HttpWebResponse)req.GetResponse())
             using (var sr = new StreamReader(r.GetResponseStream()))
-                return r.StatusCode == HttpStatusCode.OK && sr.ReadToEnd().Contains("egx-api/");
+                return r.StatusCode == HttpStatusCode.OK && sr.ReadToEnd().Contains("\"instance_id\":\"" + instance + "\"");
         }
         catch { return false; }
     }

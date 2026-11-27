@@ -428,6 +428,11 @@ def cmd_app(a):
         # those folders hold real research-only data, which a demo interface never shows
         print("Note: demo mode never shows the staging or bridge folders (they hold real research-only data), so those "
               "options are ignored here. Start in real mode (-Mode real) to see them.", file=sys.stderr)
+    from uuid import UUID
+
+    desktop_launch = os.environ.get("AQR_DESKTOP_LAUNCH_ID")
+    if desktop_launch is not None:
+        desktop_launch = UUID(desktop_launch).hex
     port = a.port
     running = _app_running(port)
     if running is not None:
@@ -437,11 +442,17 @@ def cmd_app(a):
         if not running.get("home_id") or running.get("home_id") != home_identity(st):
             sys.exit(f"Port {port} already serves a different EGX Quant Lab home ({running.get('mode')}, "
                      f"{running.get('home_name')}). It was left running. Stop it first, or start this one with --port.")
-        if running.get("config_id") != config_identity(st, staging_home, bridge_home, collector_root):
+        if running.get("config_id") != config_identity(st, staging_home, bridge_home, collector_root, market_home):
             sys.exit(f"Port {port} already serves this home ({running.get('home_name')}) with different data folders than "
-                     f"requested (staging {staging_home or 'none'}, bridge {bridge_home or 'none'}, collector "
-                     f"{collector_root or 'none'}; an interface from an older version reports none). It was left running. "
+                     f"requested or a different build (staging {staging_home or 'none'}, bridge {bridge_home or 'none'}, collector "
+                     f"{collector_root or 'none'}, market {market_home}). It was left running. "
                      "Stop it first, or start this one on another port (-Port with egx_app.cmd, --port with egxlab app).")
+        if desktop_launch is not None:
+            try:
+                reused_instance = UUID(running["instance_id"]).hex
+            except (KeyError, ValueError, TypeError, AttributeError):
+                sys.exit("The existing server could not prove its instance identity. It was left running.")
+            print(f"AQR_DESKTOP_REUSE={reused_instance}", flush=True)
         print(f"EGX Quant Lab is already running at http://127.0.0.1:{port}/ ({running.get('home_name')}, the same data "
               "folders).")
         if not a.no_browser:
@@ -453,7 +464,7 @@ def cmd_app(a):
         print("Note: the interface is not built yet (web/dist). The API runs; build the interface with "
               "`npm ci` then `npm run build` in the web folder.", file=sys.stderr)
     app = create_app(st, port=port, collector_root=collector_root, staging_home=staging_home, bridge_home=bridge_home,
-                     market_home=market_home)
+                     market_home=market_home, instance_id=desktop_launch)
     url = f"http://127.0.0.1:{port}/"
 
     def open_when_ready() -> None:

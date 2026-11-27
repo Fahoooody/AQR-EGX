@@ -22,7 +22,7 @@ HISTORY_WINDOW_DAYS = 30
 NOTES = [
     "The EGX holiday calendar is unverified, so the list of missed sessions is provisional.",
     "A missed day's closing snapshot is never recovered: the collector does not backdate it.",
-    "End-of-day prices for a missed day arrive only through later history captures.",
+    "Later history requests show progress. Completion requires the missed session’s prices and expected securities.",
     "News and notice catch-up is not built yet.",
     "The collector runs as its own scheduled Windows task, independent of this app, and only while the PC is on.",
 ]
@@ -126,14 +126,15 @@ def collection_catch_up(collector_root: Path | None, *, now: datetime | None = N
     tried_days = {r["day"] for r in scan["snaps"] if r["day"]}     # a capture exists (failed): the PC was on and it tried
     out["last_success"] = _run(scan["ok"][-1]) if scan["ok"] else None
     out["last_attempt"] = _run(scan["snaps"][-1], attempt=True)
-    out["today_session"] = cal.is_session(today)
+    out["today_session"] = cal.covers(today) and cal.is_session(today)
     out["today_collected"] = today in ok_days
     firsts = [r["day"] for r in scan["snaps"] if r["day"]]
     start = max(min(firsts), today - timedelta(days=lookback_days)) if firsts else today
-    d, end = start, today - timedelta(days=1)
+    final_due = datetime.combine(today, cal.close_local, CAIRO) + timedelta(minutes=cal.publish_lag_minutes)
+    d, end = start, today if now > final_due else today - timedelta(days=1)
     expected: list[date] = []
     while d <= end:
-        if d > cal.covered_to:
+        if not cal.covers(d):
             if d.weekday() not in (4, 5):
                 out["beyond_calendar_dates"].append(d)
         elif cal.is_session(d):
@@ -142,16 +143,18 @@ def collection_catch_up(collector_root: Path | None, *, now: datetime | None = N
     universe = scan["universe"]
     hist = [r for r in scan["recs"] if r["source"] == "egx" and r["kind"] in HISTORY_KINDS and not r["error"]
             and r["fetched"] and r["day"] and r["isin"]]
-    states = []
     for sess in (x for x in expected if x not in ok_days):
         cutoff = datetime.combine(sess, cal.close_local, CAIRO) + timedelta(minutes=cal.publish_lag_minutes)
         n = len({r["isin"] for r in hist if r["fetched"] > cutoff
                  and sess <= r["day"] <= sess + timedelta(days=HISTORY_WINDOW_DAYS)})
-        hs = "PENDING" if n == 0 else "PARTIAL" if universe is None or n < universe else "CAPTURED"
-        states.append(hs)
+        # These files attest requests, not date-level price bars or the expected universe.
+        hs = "PARTIAL" if n else "PENDING"
         out["missed_sessions"].append({"session_date": sess, "attempted": sess in tried_days,
                                        "closing_snapshot": "NOT_RECOVERABLE",
                                        "history_securities": n, "universe": universe, "history_state": hs})
-    out["state"] = ("UP_TO_DATE" if not states else "HISTORY_CAUGHT_UP" if all(s == "CAPTURED" for s in states)
-                    else "PENDING")
+    if out["beyond_calendar_dates"]:
+        out["reason"] = "Collection freshness is unknown for dates outside verified calendar coverage."
+    elif out["missed_sessions"]:
+        out["reason"] = "Price-history coverage for the missed sessions has not been verified."
+    out["state"] = "PENDING" if out["missed_sessions"] or out["beyond_calendar_dates"] else "UP_TO_DATE"
     return out

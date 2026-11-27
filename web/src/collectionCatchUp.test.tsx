@@ -63,8 +63,8 @@ describe("Home Collection widget", () => {
     expect(w.getByText(/collected 14:40 Cairo time/)).toBeTruthy();
     expect(w.getByText(/Missed sessions \(last 30 days\): 4, 22 Nov 2026, 23 Nov 2026, 24 Nov 2026, 25 Nov 2026/)).toBeTruthy();
     expect(w.getByText("Today's session: not collected yet")).toBeTruthy();
-    expect(w.getByText("End-of-day history captured after 25 Nov 2026 for 0 of 222 securities")).toBeTruthy();
-    expect(w.getByText("1 attempted and failed, 3 with no attempt recorded (PC off or task not run)")).toBeTruthy();
+    expect(w.getByText("History requests recorded after 25 Nov 2026 for 0 securities. Price coverage is unverified.")).toBeTruthy();
+    expect(w.getByText("1 with an attempt recorded, 3 with no attempt recorded (PC off or task not run)")).toBeTruthy();
     expect(w.getByText("Calendar unverified: provisional")).toBeTruthy();
     expect(w.queryByText(/caught up/i)).toBeNull();
   });
