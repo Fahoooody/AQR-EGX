@@ -250,13 +250,16 @@ class EgxCalendar:
     def load(cls, path: Path | None = None) -> "EgxCalendar":
         path = path or ROOT / "config" / "egx_calendar.csv"
         rows = list(csv.DictReader(path.read_text(encoding="utf-8").splitlines()))
-        from egxlab.staging.admission_evidence import calendar_status
+        from egxlab.staging.admission_evidence import calendar_coverage, calendar_status
 
-        meta = [r for r in rows if r["kind"] == "coverage"][0]
-        hol = frozenset(date.fromisoformat(r["date"]) for r in rows if r["kind"] == "holiday")
-        unc = frozenset(date.fromisoformat(r["date"]) for r in rows if r["kind"] == "uncertain")
+        covered_from, covered_to = calendar_coverage(rows)
+        try:
+            hol = frozenset(date.fromisoformat(r["date"]) for r in rows if r["kind"] == "holiday")
+            unc = frozenset(date.fromisoformat(r["date"]) for r in rows if r["kind"] == "uncertain")
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError("calendar contains an invalid holiday or uncertain date") from exc
         status, _ = calendar_status(rows)          # derived from EVERY row, not the header's own claim
-        return cls(hol, date.fromisoformat(meta["date"]), date.fromisoformat(meta["until"]), status, unc)
+        return cls(hol, covered_from, covered_to, status, unc)
 
     def fingerprint(self) -> dict[str, Any]:
         """Every calendar input that can change a session count (for derivation identity)."""
@@ -307,6 +310,8 @@ class EgxCalendar:
         if self.verification != "VERIFIED":
             out.append(f"calendar {self.verification}")
         lo = a if a is not None and a <= b else b
+        if not self.covers(lo) or not self.covers(b):
+            out.append(f"outside calendar coverage ({self.covered_from} through {self.covered_to})")
         touched = sorted(d for d in self.uncertain if lo <= d <= b)
         if touched:
             out.append("uncertain session status on " + ", ".join(d.isoformat() for d in touched))
@@ -425,6 +430,8 @@ def _series_reasons(store: Store, isin: str, best: dict[str, Any], calendar: Egx
     reasons += [f"ISSUE:{i['kind']}@{i['session'] or '-'}" for i in blocking]
     if not calendar.covers(expected):
         reasons.append(f"CALENDAR:holidays not covered for {expected}")
+    if last is not None and last < expected and not calendar.covers(last):
+        reasons.append(f"CALENDAR:latest price session {last} is outside coverage")
     if calendar.verification != "VERIFIED":
         reasons.append(f"CALENDAR_UNVERIFIED:{calendar.verification}")
     prov = calendar.provisional_reasons(last, expected)

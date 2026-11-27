@@ -1013,6 +1013,13 @@ class Collector(Model):
     note: str
 
 
+class CalendarHealth(Model):
+    covered_from: date | None = None
+    covered_to: date | None = None
+    verification: str
+    coverage_state: Literal["COVERED", "RENEW_SOON", "OUTSIDE_COVERAGE", "UNAVAILABLE"]
+
+
 class System(Model):
     counts: Counts | None
     blockers: list[Blocker]
@@ -1028,6 +1035,7 @@ class System(Model):
     latest_backup_age_days: int | None
     ai: dict[str, Any]
     collector: Collector
+    calendar: CalendarHealth | None = None
 
 
 class FreshnessRow(Model):

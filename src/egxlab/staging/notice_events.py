@@ -81,9 +81,14 @@ def evaluate(versions: list[dict[str, Any]], bars: list[StagedBar], calendar_row
     by_day = {b.session: b for b in bars}
     days = sorted(by_day)
     hol = {r["date"]: r for r in calendar_rows if r.get("kind") == "holiday"}
-    cov = next((r for r in calendar_rows if r.get("kind") == "coverage"), None)
-    calendar = {"csv_sha256": calendar_csv_sha256,
-                "coverage": None if cov is None else {k: cov.get(k) for k in ("date", "until", "verification")}}
+    ranges = [{k: r.get(k) for k in ("date", "until", "verification")}
+              for r in calendar_rows if r.get("kind") == "coverage"]
+    calendar = {
+        "csv_sha256": calendar_csv_sha256,
+        "coverage": {"date": cal.covered_from.isoformat(), "until": cal.covered_to.isoformat(),
+                     "verification": cal.verification} if ranges else None,
+        "coverage_ranges": ranges,
+    }
     results: dict[str, dict[str, Any]] = {}
     live: dict[str, tuple[dict[str, Any], dict[str, Any], date | None, str | None, date | None]] = {}   # key -> (record, base, effective, basis, previous)
 

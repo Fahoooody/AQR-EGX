@@ -34,7 +34,7 @@ def _write(tmp_path, rows):
 
 
 def test_every_row_stays_unverified_without_primary_evidence_and_records_the_t062_recheck():
-    rows = _rows()
+    rows = [r for r in _rows() if r["date"].startswith("2026-")]
     assert [r["kind"] for r in rows].count("coverage") == 1
     for r in rows:
         assert r["verification"] == "UNVERIFIED" and r["primary_source"] == "", r["date"]
@@ -83,12 +83,13 @@ def test_weekends_are_never_sessions_and_no_closure_is_listed_after_8_october():
     assert len(cal.sessions_between(date(2026, 1, 1), date(2026, 12, 31))) == 261 - 18   # 18 weekday holidays
 
 
-def test_coverage_boundaries_are_the_2026_year_and_nothing_beyond_is_claimed():
+def test_2026_boundary_rolls_into_the_unverified_planning_year():
     cal = EgxCalendar.load()
     assert cal.covers(date(2026, 1, 1)) and cal.covers(date(2026, 12, 31))
-    assert not cal.covers(date(2025, 12, 31)) and not cal.covers(date(2027, 1, 1))
-    nxt = cal.next_session(date(2026, 12, 31))          # weekday rule only past the coverage end
-    assert nxt == date(2027, 1, 3) and not cal.covers(nxt)
+    assert not cal.covers(date(2025, 12, 31))
+    nxt = cal.next_session(date(2026, 12, 31))          # weekday rule in unverified next-year coverage
+    assert nxt == date(2027, 1, 3) and cal.covers(nxt)
+    assert cal.provisional_reasons(date(2026, 12, 31), nxt) == ["calendar UNVERIFIED"]
     assert cal.provisional_reasons(date(2026, 12, 20), date(2026, 12, 31)) == ["calendar UNVERIFIED"]
 
 

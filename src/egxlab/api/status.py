@@ -375,6 +375,24 @@ def scheduled_task(name: str = TASK_NAME, ttl_s: float = 120.0) -> A.ScheduledTa
     return res
 
 
+def calendar_health(as_of: date | None = None) -> A.CalendarHealth:
+    from egxlab.staging.core import CAIRO, EgxCalendar
+
+    day = as_of or datetime.now(CAIRO).date()
+    try:
+        calendar = EgxCalendar.load()
+    except (OSError, ValueError, KeyError):
+        return A.CalendarHealth(verification="UNAVAILABLE", coverage_state="UNAVAILABLE")
+    if not calendar.covers(day):
+        state = "OUTSIDE_COVERAGE"
+    elif calendar.covered_to - day <= timedelta(days=45):
+        state = "RENEW_SOON"
+    else:
+        state = "COVERED"
+    return A.CalendarHealth(covered_from=calendar.covered_from, covered_to=calendar.covered_to,
+                            verification=calendar.verification, coverage_state=state)
+
+
 def system(svc: ReadService, report_id: str | None, collector_root: Path | None) -> A.Envelope[A.System]:
     from egxlab.ledger.writer import verify_chain
     from egxlab.research import memory as MEM
@@ -415,7 +433,7 @@ def system(svc: ReadService, report_id: str | None, collector_root: Path | None)
     data = A.System(counts=counts, blockers=blockers, notes=notes, sources=H.source_rows(), quarantine_open=len(q),
                     quarantine=q[:50], runs=runs, ledger_chain_ok=ok, ledger_broken_at=bad, memory_problems=mem_problems,
                     backups=backups, latest_backup_age_days=age, ai=json.loads(json.dumps(ai, default=str)),
-                    collector=collector)
+                    collector=collector, calendar=calendar_health())
     return A.Envelope[A.System](meta=svc.meta("SYSTEM", ref), data=data)
 
 

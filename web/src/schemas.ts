@@ -302,6 +302,10 @@ export const Research = z.object({
 });
 
 export const System = z.object({
+  calendar: z.object({
+    covered_from: day.nullable(), covered_to: day.nullable(), verification: z.string(),
+    coverage_state: z.enum(["COVERED", "RENEW_SOON", "OUTSIDE_COVERAGE", "UNAVAILABLE"]),
+  }).nullish(),
   counts: Counts.nullable(),
   blockers: z.array(z.object({ reason: Plain, securities: z.number(), of_abstaining: z.number(), of_in_report: z.number() })),
   notes: z.array(Plain),
