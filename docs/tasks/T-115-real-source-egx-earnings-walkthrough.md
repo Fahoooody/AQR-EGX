@@ -1,6 +1,6 @@
 # T-115 — Real-source EGX earnings walkthrough
 
-Status: IN PROGRESS
+Status: PRIVATE REAL-MODE WALKTHROUGH VERIFIED. Ready for local integration. Broader source permissions remain open.
 Writer: Codex Desktop / GPT-6
 Worktree: C:/Users/mofah/Desktop/AQR-EGX-wt/T-115
 Branch: task/T-115
@@ -23,8 +23,11 @@ Owned paths: this record, src/egxlab/extract/numeric_gate.py, src/egxlab/api/con
 
 ## Checks
 
-Pending.
+- FAIL-first documented date-only evidence rejection at `20261127T104447253Z_f205d4_fbe47add`.
+- Verified code `d2e45d1` clean. Backend 72 passed `20261127T105004713Z_30a208_d2e45d13`. Targeted frontend 11 passed `20261127T105046012Z_b9c904_d2e45d13`. Production build `20261127T105003576Z_9686b8_d2e45d13` and two Edge earnings regressions `20261127T105133067Z_ed177c_d2e45d13` passed.
+- Actual source walkthrough, independent API approval, point-in-time export and live Stock Detail views at desktop and phone width passed `20261127T105044456Z_ab1106_d2e45d13` in a disposable home. The rejected alternatives were our draft inputs, and simulated restatement tests remain separate.
+- Independent GPT-6.2 Sol source review verified the exact issuer value, units, printed and physical page and the source date. Separate read-only static review approved `5bf7cbc` and checked final compatibility change `d2e45d1`. All artifacts and primary links are in [real-source earnings evidence](<C:/Users/mofah/Documents/ChatGPT/AQR/outputs/tasks/T-115/REAL_EARNINGS_EVIDENCE.md>).
 
 ## Next action
 
-Implement date-only provenance and verify the real-source sample with the existing gate.
+Use the verified code for a separately authorized local integration. Preserve the one-fact QA result for T-097 methodology. Obtain the applicable rights before enabling original-byte retention, automated extraction or hosted/public reuse in the release workflow.
