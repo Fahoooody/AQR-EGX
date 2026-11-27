@@ -42,7 +42,8 @@ Write-Host "Building AQR Lab $version from $commit in $work"
 
 # 1. code at exactly this commit
 $src = Join-Path $work "src.zip"
-Run git @("-C", $Root, "archive", "--format=zip", "-o", $src, "HEAD", "src", "scripts", "desktop", "pyproject.toml", "README.md")
+Run git @("-C", $Root, "archive", "--format=zip", "-o", $src, "HEAD", "src", "scripts", "desktop", "third_party", "fixtures/sources", "fixtures/library", "pyproject.toml", "README.md")
+# (third_party: vendored operators imported at start-up; the two fixture folders: what demo mode loads)
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.Compression.ZipFile]::ExtractToDirectory($src, $stage)
 Remove-Item -LiteralPath $src
