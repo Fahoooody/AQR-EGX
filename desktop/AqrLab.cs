@@ -31,6 +31,8 @@ static class Program
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr ctx);
+    [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
     static int Main(string[] args)
@@ -45,6 +47,9 @@ static class Program
         using (var mutex = new Mutex(true, key, out first))
         {
             if (!first) { Focus(); return 0; }
+            // without this Windows draws the window at 100% and stretches it on a scaled display, which looks blurry
+            try { if (!SetProcessDpiAwarenessContext(new IntPtr(-4))) SetProcessDPIAware(); }   // -4: per-monitor v2
+            catch (EntryPointNotFoundException) { SetProcessDPIAware(); }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             var form = new MainForm(settings);
@@ -81,7 +86,8 @@ sealed class MainForm : Form
     {
         settingsDir = settings;
         Text = "AQR Lab";
-        Width = 1440; Height = 900;
+        var area = Screen.PrimaryScreen.WorkingArea;      // physical pixels now: size from the screen, not a fixed count
+        Width = area.Width * 9 / 10; Height = area.Height * 9 / 10;
         StartPosition = FormStartPosition.CenterScreen;
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
         status.Dock = DockStyle.Fill;

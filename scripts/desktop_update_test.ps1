@@ -165,6 +165,13 @@ function Open-OneClick([string]$tag) {
     $p = Get-Process -Name "AQR Lab" -ErrorAction SilentlyContinue | Select-Object -First 1
     Check "$tag one-click opens window, server and Home" ($okServer -and $okWin -and $okHome) ([ordered]@{
         window_title = $(if ($p) { $p.MainWindowTitle }); exe = $(if ($p) { $p.Path }); server = [bool](Session); home_has_collection = $okHome })
+    if ($tag -eq "B") {
+        # a DPI-unaware window is drawn at 100% and stretched (blurry): the page must see the display's real scale
+        $dpi = (Get-ItemProperty "HKCU:\Control Panel\Desktop\WindowMetrics" -Name AppliedDPI -ErrorAction SilentlyContinue).AppliedDPI
+        $ratio = try { [double](Invoke-Page "window.devicePixelRatio") } catch { 0 }
+        $want = if ($dpi) { $dpi / 96.0 } else { 1.0 }
+        Check "B renders at the display's scale (sharp)" ([Math]::Abs($ratio - $want) -lt 0.01) ([ordered]@{ devicePixelRatio = $ratio; display_scale = $want })
+    }
     $start = $text.IndexOf("Collection"); $snip = if ($start -ge 0) { $text.Substring($start, [Math]::Min(600, $text.Length - $start)) } else { "" }
     $facts["$tag`_collection_widget_text"] = $snip
     $facts["$tag`_screenshot"] = Shot "window-$tag"
