@@ -1,34 +1,33 @@
 # T-119 — Competition strategy discovery and source boundaries
 
-Status: IN_PROGRESS
+Status: REVIEW (independent approval and clean-commit verification complete)
 Branch: task/T-119
 Writer: Codex Desktop / GPT-6
 Worktree: C:/Users/mofah/Desktop/AQR-EGX-wt/T-119
 Base: 59f509c
+Reviewed code: ac8581f6668c393ad1eaf2bdc0fdd47bc6406ea0
 
-## Goal
+## Goal and owner decision
 
-Apply the reusable ideas from RD-Agent, AlphaAgent, AlphaGen, Qlib and Freqtrade to competition research. AI authors and iterates on declarative strategies. The evaluator owns chronological data access and scoring. Highest net return is the contest score.
+The owner asked to apply the five-tool shortlist after confirming that AI authors the competition strategies and competitors leave the data untouched. The competition is scored by cumulative net return.
 
-## Scope and owner decisions
+## Results and scope
 
-The owner asked to apply the shortlist after confirming AI-only strategy authorship, untouched competition inputs and point-in-time evaluation. Extend the existing bounded campaign and feature evaluator. Use the upstream workflows as references and record which behavior is applied. Keep runtime dependencies, paid calls, production data writes, shorting execution, live broker access, GitHub and scheduler changes outside the fixture trial. The AlphaGen license is unverified. Use independently implemented search rules and supported operators. T-116's competition replay remains on its own branch.
-
-## Resources
-
-Default isolated test home under the verification stamp. Existing DEMO/FIXTURE tests and recorded provider responses. Public upstream documentation and paper links. No production home or external datasets.
-
-## Acceptance
-
-- Run a dated-source campaign through its normal command and the existing resumable loop. Reject unavailable or unverified source dates and withhold raw contest data and final outcomes from the strategy author.
-- Keep generated strategies declarative. Account for structurally related variants together and test bounded formula exploration with the same campaign budget as other proposals.
-- Exercise point-in-time and changed-future-input invariance through the existing feature evaluator. Distinguish unseen forward evaluation from development scans.
-- Verify through the repository wrapper and obtain independent read-only review of the code commit.
+- The normal `explore` command now supports a competition campaign with dated strategy sources. It rotates source excerpts, reserves room for its earlier development feedback, validates declarative proposals, groups structurally related variants and resumes bounded runs. Mock proposals are confined to fixture verification.
+- The evaluator pins bar revisions, replay sessions, rule versions, identities, actions and fees. Each round checks the lock and opens a consistent read-only view. Development uses as-of inputs. Duplicate detection and statistical feedback are scoped to the campaign, and the final-period outcomes stay out of the proposal.
+- Chronological folds select candidate variants by compounded net return after modeled costs. Historical development statistics use stitched fold returns. The reviewed continuous contest rehearsal remains separate on T-116, and real forward evaluation still needs admitted EGX data.
+- The implementation applies the workflow ideas from RD-Agent, AlphaAgent, AlphaGen, Qlib and Freqtrade in AQR's native evaluator. See [the usage guide and project mapping](../research/competition_strategy_discovery.md). Upstream packages, paid calls and real-data experiments were outside these runs.
 
 ## Checks
 
-Pending.
+- Clean-commit affected suite: **97 passed**. [PASS stamp](<C:/Users/mofah/Documents/ChatGPT/AQR/outputs/tasks/T-119/runs/20261127T195752533Z_cd2cb3_ac8581f6/stamp.json>).
+- Clean-commit normal CLI smoke: **both demo rounds ACCEPTED**, the second resumed at iteration 2, and the final window stayed UNTOUCHED in the fixture. [PASS stamp](<C:/Users/mofah/Documents/ChatGPT/AQR/outputs/tasks/T-119/runs/20261127T195851588Z_1246f6_ac8581f6/stamp.json>) · [Smoke log](<C:/Users/mofah/Documents/ChatGPT/AQR/outputs/tasks/T-119/runs/20261127T195851588Z_1246f6_ac8581f6/run.log>).
+- Both tests used isolated demo homes with zero changed task-worktree paths. The stamps flagged an unattributed external change under the main checkout's live data path. The test homes did not use that path. Earlier failed runs retain the fixture corrections in their logs.
+
+## Review
+
+Independent Codex GPT-6.2 Astra review of `a05994f` required changes. The reviewed repairs cover snapshot drift, late revisions, cross-campaign feedback, and source list crowding. The reviewer confirmed **APPROVE** on `ac8581f6668c393ad1eaf2bdc0fdd47bc6406ea0`. [Review receipt](<C:/Users/mofah/Documents/ChatGPT/AQR/outputs/tasks/T-119/INDEPENDENT_REVIEW_RECEIPT.md>).
 
 ## Next action
 
-Implement the competition opt-in on the current research campaign.
+Accept the reviewed task for local integration under the project's integration procedure. The integration checkout had pre-existing Claude settings changes at task start. T-116 and real forward performance are separate competition work.
