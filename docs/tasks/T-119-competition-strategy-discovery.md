@@ -1,6 +1,6 @@
 # T-119 — Competition strategy discovery and source boundaries
 
-Status: REVIEW (independent approval and clean-commit verification complete)
+Status: DONE (integrated locally and verified)
 Branch: task/T-119
 Writer: Codex Desktop / GPT-6
 Worktree: C:/Users/mofah/Desktop/AQR-EGX-wt/T-119
@@ -30,7 +30,15 @@ Independent Codex GPT-6.2 Astra review of `a05994f` required changes. The review
 
 ## Next action
 
-Accept the reviewed task for local integration under the project's integration procedure. The integration checkout had pre-existing Claude settings changes at task start. T-116 and real forward performance are separate competition work.
+Use the integrated discovery workflow when approved EGX replay data are ready. T-116 and real forward performance are separate competition work.
 ## Owner approval
 
 The owner said “intigrate” in response to the reviewed T-119 candidate. Codex Desktop will integrate it locally and rerun verification from the integrated commit. The pre-existing Claude settings edits are outside the task diff.
+## Local integration and detached acceptance
+
+Fast-forwarded the integration branch from `59f509c` to `0d73ffe`. Compared with reviewed code `ac8581f`, the integrated commit differs only in this task record. The two pre-existing Claude settings files retained their original status and bytes.
+
+- Affected research verification passed **97 tests** on the integrated commit in `T-119-check`. [Stamp](<C:/Users/mofah/Documents/ChatGPT/AQR/outputs/tasks/T-119/runs/20261127T203937011Z_c6319d_0d73ffee/stamp.json>).
+- The integrated command completed two demo research rounds, resumed at iteration 2 and left the fixture final window untouched. [Stamp](<C:/Users/mofah/Documents/ChatGPT/AQR/outputs/tasks/T-119/runs/20261127T203938798Z_22d98c_0d73ffee/stamp.json>).
+- Both checks used detached isolated demo homes with zero changed paths and no state differences. The verifier again reported an unattributed change under the main checkout's live data path.
+- [Local integration receipt](<C:/Users/mofah/Documents/ChatGPT/AQR/outputs/tasks/T-119/LOCAL_INTEGRATION.json>).
