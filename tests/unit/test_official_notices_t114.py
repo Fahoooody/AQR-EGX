@@ -120,3 +120,23 @@ def test_retroactive_import_does_not_change_earlier_view(tmp_path):
     assert before.revision == 1
     assert after.revision == 2
     assert after.checked_at == at(21) and after.recorded_at == at(25)
+
+def test_existing_notice_can_later_correct_a_newer_id(tmp_path):
+    publish(tmp_path, bundle(20, notice("a")))
+    publish(tmp_path, bundle(21, notice("b")))
+    publish(tmp_path, bundle(22, notice("a", title="Correction", replaces="b")))
+    assert [n.notice_id for n in feed.read_feed(tmp_path, now=at(24)).notices] == ["a"]
+
+
+def test_circular_replacements_are_visible_as_unresolved(tmp_path):
+    publish(tmp_path, bundle(20, notice("a"), notice("b")))
+    publish(tmp_path, bundle(21, notice("a", replaces="b"), notice("b", replaces="a")))
+    result = feed.read_feed(tmp_path, now=at(22))
+    assert {n.notice_id for n in result.notices} == {"a", "b"}
+    assert result.conflicting_notices == 2
+
+
+@pytest.mark.parametrize("clock", ["0001-01-01T00:00:00+01:00", "9999-12-31T23:59:00-01:00"])
+def test_timezone_limits_are_validation_errors(clock):
+    with pytest.raises(ValidationError):
+        feed.NoticeCheck.model_validate(dict(bundle(20), checked_at=clock))

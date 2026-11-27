@@ -821,6 +821,17 @@ describe("official market notices", () => {
     H.history = new ApiError(404, "not_found", "No price history");
     mount({ view: "market", market: "EGS60182C010" });
     expect(await screen.findByText(/Applicable notice/)).toBeTruthy();
-    expect(screen.queryByText(/Unrelated security notice|Market calendar item/)).toBeNull();
+    const selected = document.getElementById("md-sec-official")!;
+    expect(within(selected).queryByText(/Unrelated security notice|Market calendar item/)).toBeNull();
+  });
+
+  it("retains the selected security notices when the price snapshot is missing", async () => {
+    H.status = envelope(MarketStatus).parse(status({ available: false, official_notices: noticeFeed }));
+    H.list = list([]);
+    mount({ view: "market", market: "EGS60182C010" });
+    await screen.findByRole("heading", { name: "Official notices for this security" });
+    const selected = document.getElementById("md-sec-official")!;
+    await within(selected).findByText(/Applicable notice/);
+    expect(within(selected).queryByText(/Unrelated security notice|Market calendar item/)).toBeNull();
   });
 });

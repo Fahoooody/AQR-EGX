@@ -1191,6 +1191,7 @@ export function MarketDataPage({ url, go, theme }: {
         </Section>
       ) : null}
 
+      {!ready && url.market && !invalidPick ? <OfficialNotices feed={sd?.official_notices} isin={url.market} /> : null}
       {ready ? (
         url.market || invalidPick
           ? <SecurityDetail isin={url.market ?? ""} invalid={invalidPick} theme={theme} />

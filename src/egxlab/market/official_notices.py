@@ -29,6 +29,13 @@ STALE_AFTER = timedelta(days=2)
 CAIRO = ZoneInfo("Africa/Cairo")
 
 
+def _validate_zone(value: datetime, zone: ZoneInfo | timezone) -> datetime:
+    try:
+        return value.astimezone(zone)
+    except OverflowError as exc:
+        raise ValueError("notice timestamp is outside the supported calendar range") from exc
+
+
 class EvidenceModel(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
@@ -53,9 +60,12 @@ class Notice(EvidenceModel):
             raise ValueError("this notice kind applies to the market")
         if self.ends_at is not None and (self.effective_at is None or self.ends_at <= self.effective_at):
             raise ValueError("an end time requires an earlier start time")
-        if self.effective_on is not None and self.effective_at is not None:
-            if self.effective_at.astimezone(CAIRO).date() != self.effective_on:
+        if self.effective_at is not None:
+            cairo_day = _validate_zone(self.effective_at, CAIRO).date()
+            if self.effective_on is not None and cairo_day != self.effective_on:
                 raise ValueError("effective date and Cairo start time disagree")
+        if self.ends_at is not None:
+            _validate_zone(self.ends_at, CAIRO)
         if self.replaces == self.notice_id:
             raise ValueError("a cross-ID replacement must name another notice ID")
         return self
@@ -71,7 +81,7 @@ class NoticeCheck(EvidenceModel):
     @field_validator("checked_at")
     @classmethod
     def normalize_check(cls, value: datetime) -> datetime:
-        return value.astimezone(timezone.utc)
+        return _validate_zone(value, timezone.utc)
 
     @model_validator(mode="after")
     def validate_evidence(self) -> NoticeCheck:
@@ -96,6 +106,11 @@ class NoticeCheck(EvidenceModel):
 class StoredCheck(EvidenceModel):
     check: NoticeCheck
     retained_at: AwareDatetime
+
+    @field_validator("retained_at")
+    @classmethod
+    def normalize_retention(cls, value: datetime) -> datetime:
+        return _validate_zone(value, timezone.utc)
 
     @model_validator(mode="after")
     def verify_retention(self) -> StoredCheck:
@@ -146,13 +161,16 @@ def _check_hash(check: NoticeCheck) -> str:
 def publish_check(market_home: Path, path: Path) -> Path:
     check = NoticeCheck.model_validate_json(_read_payload(path))
     stored = StoredCheck(check=check, retained_at=utcnow())
+    content = stored.model_dump_json().encode("utf-8")
+    if len(content) > MAX_BATCH_BYTES:
+        raise ValueError("normalized notice batch exceeds the byte limit")
     directory = market_home / STORE
     directory.mkdir(parents=True, exist_ok=True)
     target = directory / f"{_check_hash(check)}.json"
     with NamedTemporaryFile(dir=directory, prefix=".pending-", suffix=".tmp", delete=False) as handle:
         pending = Path(handle.name)
         try:
-            handle.write(stored.model_dump_json().encode("utf-8"))
+            handle.write(content)
             handle.close()
             # Publish atomically without replacing a previously retained receipt.
             try:
@@ -219,7 +237,8 @@ def _current_notices(publisher: Publisher, receipts: list[StoredCheck]) -> tuple
     for receipt in receipts:
         for notice in receipt.check.notices:
             observed = groups.setdefault(notice.notice_id, {}).setdefault(receipt.check.checked_at, {})
-            observed[notice.model_dump_json()] = receipt.retained_at
+            content = notice.model_dump_json()
+            observed[content] = min(observed.get(content, receipt.retained_at), receipt.retained_at)
     current: dict[str, DisplayNotice] = {}
     conflicts = 0
     for key, sightings in groups.items():
@@ -238,10 +257,27 @@ def _current_notices(publisher: Publisher, receipts: list[StoredCheck]) -> tuple
             **Notice.model_validate_json(final).model_dump(),
             publisher=publisher, checked_at=checked, recorded_at=recorded, revision=len(history),
         )
-    replaced = {
-        notice.replaces for notice in current.values()
-        if notice.replaces in groups and min(groups[notice.replaces]) < min(groups[notice.notice_id])
-    }
+    links: dict[str, str] = {}
+    for notice in current.values():
+        target = notice.replaces
+        if target is None:
+            continue
+        if target not in groups or min(groups[target]) >= notice.checked_at:
+            conflicts += 1
+        else:
+            links[notice.notice_id] = target
+
+    replaced = set()
+    for key, target in links.items():
+        seen = {key}
+        cursor = target
+        while cursor in links and cursor not in seen:
+            seen.add(cursor)
+            cursor = links[cursor]
+        if cursor in seen:
+            conflicts += 1
+        else:
+            replaced.add(target)
     return [notice for key, notice in current.items() if key not in replaced], conflicts
 
 
