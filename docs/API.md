@@ -140,3 +140,11 @@ server and recorded once; malformed headers and parameters are refused, not cras
 restrictions and validates input; layouts are saved per mode, survive a restart and refuse bad names and oversized bodies.
 
 `tests/unit/test_quant_composition_independent.py` (T-035) fails if any route of `create_app` is missing from this document (reads above the Writes heading, writes below it), and checks the quant registry, composition and joint report behind the routes listed here.
+
+### Official market notices and calendar renewal
+
+The `official_notices` field on the market-status response serves the latest retained notices and the last check for each publisher. It is available when the price snapshot is missing. Retained notices are descriptive. Calendar and execution updates continue through the existing archived-source verification and confirmation workflows.
+
+Use `python -m egxlab.market.official_notices --market-home <home> record <bundle.json>` to record one retained official metadata check. Use the same prefix with `status` to read it. Each bundle has `publisher` (EGX or FRA), an aware `checked_at`, `state` (READ, PARTIAL, REFUSED or FAILED), `detail` and optional `notices`. Each notice has `notice_id`, `kind`, `title`, and the official `source_url`. Keep unknown dates unset. Supply the exact ISIN for a security suspension or resumption. `effective_on` is a Cairo date. For timed events use an offset-bearing `effective_at` and optionally `ends_at`. A corrected item reuses its source ID or names a previously observed source ID in `replaces`. Repeated checks retain their observation timestamps. The app displays the last readable check when a source subsequently refuses access.
+
+Extend the calendar by adding the next contiguous annual coverage range in `config/egx_calendar.csv`, with status UNVERIFIED until primary evidence is confirmed. Retain previous years and their exceptions. Attach dated primary EGX evidence to specific calendar changes through `staging calendar-confirm` and the existing owner-capture path where applicable. Review Data & system before each year-end and check that the next year's planning range is present.

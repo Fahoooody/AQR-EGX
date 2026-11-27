@@ -21,6 +21,7 @@ from pydantic import ValidationError
 
 from egxlab.api import contracts as A
 from egxlab.api.service import NotFound, ReadService
+from egxlab.market.official_notices import read_feed
 
 
 class SnapshotInvalid(RuntimeError):
@@ -203,7 +204,7 @@ class MarketService:
         doc = self._load()
         if doc is None:
             reason, attempt, attempt_file, outcome = self._unavailable()
-            data = A.MarketStatus(available=False, reason=reason,
+            data = A.MarketStatus(available=False, reason=reason, official_notices=read_feed(self.home),
                                   built_at_utc=(attempt or {}).get("built_at_utc"),
                                   published_at_utc=(attempt or {}).get("published_at_utc"),
                                   snapshot_file=(attempt_file.name if attempt_file else None), outcome=outcome,
@@ -215,7 +216,8 @@ class MarketService:
             return A.Envelope[A.MarketStatus](meta=self._meta([NOTES[0]]), data=data)
         f = doc.get("_file")
         data = _served(A.MarketStatus, {
-            "available": True, "built_at_utc": doc.get("built_at_utc"),
+            "available": True, "official_notices": read_feed(self.home),
+            "built_at_utc": doc.get("built_at_utc"),
             "published_at_utc": doc.get("published_at_utc"), "snapshot_file": f,
             "outcome": doc.get("outcome"), "collection": doc.get("collection") or [],
             "counts": doc.get("counts") or _counts(doc),

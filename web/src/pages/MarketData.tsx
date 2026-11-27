@@ -17,6 +17,7 @@ import type {
   TMarketSecurityCard, TMarketSecurityRow, TMarketStates,
 } from "../schemas";
 import { SimplePageNav } from "../simple/SimplePageNav";
+import { OfficialNotices } from "./OfficialNotices";
 import { BCard, BHead, BPage } from "../shell/Bento";
 import { TickStrip } from "./overview/charts";
 import { ScrollRegion } from "../scrollRegion";
@@ -905,6 +906,8 @@ function StatesBlock({ states }: { states: TMarketStates }) {
 }
 
 function SecurityDetail({ isin, invalid, theme }: { isin: string; invalid: boolean; theme: string }) {
+  const status = useQuery({ queryKey: ["market-status"], queryFn: api.marketStatus, retry: false, enabled: !invalid });
+  const notices = <OfficialNotices feed={status.data?.data.official_notices} isin={isin} />;
   const q = useQuery({ queryKey: ["market-security", isin], queryFn: () => api.marketSecurity(isin), enabled: !invalid });
   if (invalid) {
     return <Note tone="warn">The security in the address is not a valid identifier. Choose one from the list; no other security is shown in its place.</Note>;
@@ -912,7 +915,7 @@ function SecurityDetail({ isin, invalid, theme }: { isin: string; invalid: boole
   if (q.isLoading) return <Loading what="Loading the security's record" />;
   if (q.error) {
     if (q.error instanceof ApiError && q.error.status === 404) {
-      return <Note tone="warn">{isin} is not in this snapshot. No other security is shown in its place.</Note>;
+      return <><Note tone="warn">{isin} is not in this snapshot. No other security is shown in its place.</Note>{notices}</>;
     }
     return <ErrorBox error={q.error} />;
   }
@@ -959,6 +962,7 @@ function SecurityDetail({ isin, invalid, theme }: { isin: string; invalid: boole
       <Section title="Volume and traded value" id="md-numbers"><NumbersBlock card={d} /></Section>
       <Section title="Financial summaries" id="md-financials"><FinancialsBlock items={d.financials} /></Section>
       <Section title="Announcements" id="md-announcements"><AnnouncementsBlock items={d.announcements} /></Section>
+      {notices}
       <Section title="Corporate actions" id="md-actions"><ActionsBlock items={d.corporate_actions} /></Section>
       <Section title="Sources and raw records" id="md-sources"><SourcesBlock items={d.sources} /></Section>
       <Section title="What is missing, stale, conflicting, quarantined or failed" id="md-states"><StatesBlock states={d.states} /></Section>
@@ -1091,6 +1095,8 @@ export function MarketDataPage({ url, go, theme }: {
         recommendation, and this page never changes an analytical admission status — that is a separate field, shown on
         each record below.
       </Note>
+
+      <OfficialNotices feed={sd?.official_notices} />
 
       <Section title="Collection status" id="md-status">
         <span className="tiny">

@@ -21,6 +21,8 @@ from typing import Any, Generic, Literal, TypeVar
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr, field_validator
 from pydantic import model_validator
 
+from egxlab.market.official_notices import NoticeFeed
+
 API_VERSION = "egx-api/1"
 Context = Literal["REPORT_SNAPSHOT", "STORED_HISTORY", "LIVE_RECORDS", "RESEARCH", "SYSTEM", "STAGING_DESCRIPTIVE",
                   "LIBRARY", "SESSION", "PREFERENCES", "MARKET_DATA"]
@@ -1337,6 +1339,7 @@ class MarketDataStatus(Model):
 
 
 class MarketStatus(Model):
+    official_notices: NoticeFeed | None = None
     available: bool
     reason: str | None = None
     built_at_utc: datetime | None = None

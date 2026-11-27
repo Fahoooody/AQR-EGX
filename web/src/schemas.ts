@@ -944,7 +944,27 @@ export const MarketDataStatus = z.object({
 /** ``available: false`` is a state of the world (no snapshot built yet), not an error page.
  *  ``outcome`` used to be absent here, so zod silently stripped the build's PARTIAL verdict and its reasons; both it
  *  and ``data_status`` must reach the page. */
+const OfficialNoticeFeed = z.object({
+  sources: z.array(z.object({
+    publisher: z.enum(["EGX", "FRA"]), index_url: z.string().startsWith("https://"),
+    state: z.enum(["READ", "PARTIAL", "REFUSED", "FAILED", "MISSING", "STALE"]),
+    checked_at: z.string().nullable(), last_notice_check: z.string().nullable(), detail: z.string(),
+  })),
+  notices: z.array(z.object({
+    publisher: z.enum(["EGX", "FRA"]), notice_id: z.string(), title: z.string(),
+    kind: z.enum(["CLOSURE", "REOPENING", "MARKET_HALT", "SUSPENSION", "RESUMPTION", "HOURS_CHANGE", "RULE_CHANGE"]),
+    source_url: z.string().startsWith("https://"), isin: z.string().nullable(),
+    published_on: z.string().nullable(), effective_on: z.string().nullable(),
+    effective_at: z.string().nullable(), ends_at: z.string().nullable(),
+    recorded_at: z.string(), revision: z.number().int().positive(), replaces: z.string().nullable(),
+  })),
+  unreadable_batches: z.number().int().nonnegative(),
+  conflicting_notices: z.number().int().nonnegative(),
+});
+export type TOfficialNoticeFeed = z.infer<typeof OfficialNoticeFeed>;
+
 export const MarketStatus = z.object({
+  official_notices: OfficialNoticeFeed.nullable().default(null),
   available: z.boolean(), reason: z.string().nullable().default(null),
   built_at_utc: z.string().nullable().default(null), published_at_utc: z.string().nullable().default(null),
   snapshot_file: z.string().nullable().default(null),
