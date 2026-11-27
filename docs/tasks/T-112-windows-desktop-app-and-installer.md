@@ -171,6 +171,24 @@ external navigation are proven by the tester's code reading only, not by a runni
 - Window "AQR Lab: EGX Quant Lab" is running from C's folder.
 - The API reports mode real, state PENDING, last success 2026-11-25, 11 missed sessions.
 
+## Blurry window fix (2026-11-27, owner: "The app feels like it's running in low quality")
+Cause, verified: the display is at 150% (AppliedDPI 144), and the running C window reported DPI awareness 0 (unaware),
+so Windows drew it at 100% and stretched it.
+
+Fix `f125a7a` (lead):
+- per-monitor v2 DPI awareness at start (fallback: SetProcessDPIAware);
+- the window size comes from the screen's working area;
+- the update test checks the page's devicePixelRatio against the display scale.
+
+Installer D `AQR-Lab-2026.11.27.1616-f125a7a1.exe` (SHA-256 `D0529C4D…BB46`). Update test C→D on copies, port 8801:
+28/28 PASS, including "B renders at the display's scale (sharp)" (devicePixelRatio 1.5 = 1.5); evidence
+`outputs\tasks\T-112\update-test\dpi-C-to-D\evidence\`.
+
+Owner approved ("Yes, close it" to test D and then install it). At 18:20 Cairo:
+- the owner's window was closed gracefully and D was installed with `/Q`;
+- launch.env unchanged; C and B kept for rollback;
+- the running window is from D's folder, with DPI awareness 2 (per-monitor), and the server answers.
+
 ## Next action
 Owner: decide whether to install `AQR-Lab-2026.11.27.0914-0f6ff721.exe` on this profile (defaults: REAL, home v14,
 staging v11, collector_bridge_v1, collector root, market home, port 8765), and whether to queue `task/T-112` for an
