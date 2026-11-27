@@ -49,7 +49,7 @@ def _cap(root: Path, name: str, kind: str, day: str, fetched: str, *, isin: str 
 
 def _snaps(root: Path, days: list[int]) -> None:
     for n in days:
-        _cap(root, f"snap-{n}", "snapshot", f"2026-11-{n}", f"2026-11-{n}T12:40:00+00:00")
+        _cap(root, f"snap-{n}", "snapshot", f"2026-11-{n}", f"2026-11-{n}T17:30:00+00:00")
 
 
 def _hist(root: Path, tag: str, isins: list[str], fetched: str, day: str, kind: str = "daily") -> None:
@@ -149,7 +149,7 @@ def test_unavailable_without_a_collector_or_captures(tmp_path):
 
 def test_failed_snapshot_is_the_last_attempt_but_not_a_success(tmp_path):
     _snaps(tmp_path, [24])
-    _cap(tmp_path, "snap-25", "snapshot", "2026-11-25", "2026-11-25T12:40:00+00:00", error="HTTP 503")
+    _cap(tmp_path, "snap-25", "snapshot", "2026-11-25", "2026-11-25T17:30:00+00:00", error="HTTP 503")
     out = collection_catch_up(tmp_path, now=NOW, calendar=_calendar(tmp_path))
     assert out["last_attempt"]["status"] == "failed" and out["last_attempt"]["error"] == "HTTP 503"
     assert out["last_success"]["session_date"] == date(2026, 11, 24) and _dates(out) == ["2026-11-25"]
@@ -160,7 +160,7 @@ def test_interruption_only_snapshot_is_a_failed_attempt(tmp_path):
     d = tmp_path / "captures" / "intr-25"
     d.mkdir(parents=True)
     (d / "interruption.json").write_text(json.dumps({"kind": "snapshot", "day_key": "2026-11-25",
-                                                     "started_at_utc": "2026-11-25T12:40:00+00:00"}), encoding="utf-8")
+                                                     "started_at_utc": "2026-11-25T17:30:00+00:00"}), encoding="utf-8")
     out = collection_catch_up(tmp_path, now=NOW, calendar=_calendar(tmp_path))
     assert out["last_attempt"]["status"] == "failed" and out["last_attempt"]["capture"] == "intr-25"
     assert _dates(out) == ["2026-11-25"]
@@ -187,3 +187,24 @@ def test_endpoint_returns_the_contract(tmp_path):
         assert env.meta.context == "MARKET_DATA" and env.data.state in states
         assert any("unverified" in n for n in env.meta.notes) and any("not built" in n for n in env.data.notes)
         assert all(m.closing_snapshot == "NOT_RECOVERABLE" for m in env.data.missed_sessions)
+
+
+def test_snapshot_before_close_plus_lag_does_not_count_as_collected(tmp_path):
+    _snaps(tmp_path, [22, 23, 24])
+    _cap(tmp_path, "early-25", "snapshot", "2026-11-25", "2026-11-25T09:00:00+00:00")     # 11:00 Cairo, before the close
+    out = collection_catch_up(tmp_path, now=NOW, calendar=_calendar(tmp_path))
+    assert _dates(out) == ["2026-11-25"] and out["state"] != "UP_TO_DATE"
+    assert out["last_success"]["capture"] == "early-25"                                  # newest success of any time
+
+
+def test_snapshot_after_close_counts_as_collected(tmp_path):
+    _snaps(tmp_path, [22, 23, 24, 25])                                                    # 19:30 Cairo each
+    out = collection_catch_up(tmp_path, now=NOW, calendar=_calendar(tmp_path))
+    assert out["missed_sessions"] == [] and out["state"] == "UP_TO_DATE"
+
+
+def test_only_a_failed_snapshot_is_pending_not_up_to_date(tmp_path):
+    _cap(tmp_path, "fail-26", "snapshot", "2026-11-26", "2026-11-26T07:00:00+00:00", error="boom")
+    out = collection_catch_up(tmp_path, now=NOW, calendar=_calendar(tmp_path))
+    assert out["state"] == "PENDING" and out["last_success"] is None
+    assert out["reason"] == "No successful collection yet."

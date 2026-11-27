@@ -9,6 +9,8 @@
 # It never deletes anything: earlier versions stay for rollback (run their "AQR Lab.exe", or reinstall their package).
 # It changes no Windows setting, service or scheduled task; the collector's scheduled task is left exactly as it is.
 #
+# If a step fails after the junctions exist in the .partial-* folder, they are removed (link only, never the target)
+# before the error is rethrown, so nobody later deletes the partial folder recursively through them.
 # A version folder holds two junctions (data, config). Remove an old version in File Explorer, which deletes a junction
 # without touching its target. Never remove one with a recursive command-line delete.
 [CmdletBinding(PositionalBinding = $false)]
@@ -76,13 +78,20 @@ try {
         $action = "Version $version was already installed; it was reused unchanged."
     } else {
         $partial = Join-Path $versions ("$version.partial-" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
-        [IO.Compression.ZipFile]::ExtractToDirectory($Payload, $partial)
-        foreach ($n in "data", "config") {
-            if (Test-Path -LiteralPath (Join-Path $partial $n)) { throw "The package must not contain a $n folder." }
-            New-Item -ItemType Junction -Path (Join-Path $partial $n) -Target (Join-Path $ProjectRoot $n) | Out-Null
+        $made = @()
+        try {
+            [IO.Compression.ZipFile]::ExtractToDirectory($Payload, $partial)
+            foreach ($n in "data", "config") {
+                if (Test-Path -LiteralPath (Join-Path $partial $n)) { throw "The package must not contain a $n folder." }
+                New-Item -ItemType Junction -Path (Join-Path $partial $n) -Target (Join-Path $ProjectRoot $n) | Out-Null
+                $made += (Join-Path $partial $n)
+            }
+            Set-Content -LiteralPath (Join-Path $partial ".installed") -Value ("{0} {1} {2}" -f $version, $info.commit, (Get-Date).ToString("o")) -Encoding UTF8
+            Rename-Item -LiteralPath $partial -NewName $version
+        } catch {
+            foreach ($j in $made) { if (Test-Path -LiteralPath $j) { [IO.Directory]::Delete($j, $false) } }
+            throw
         }
-        Set-Content -LiteralPath (Join-Path $partial ".installed") -Value ("{0} {1} {2}" -f $version, $info.commit, (Get-Date).ToString("o")) -Encoding UTF8
-        Rename-Item -LiteralPath $partial -NewName $version
         $action = "Installed version $version."
     }
     $exe = Join-Path $target "AQR Lab.exe"

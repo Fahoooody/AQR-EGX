@@ -157,6 +157,7 @@ sealed class MainForm : Form
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
         };
+        bool busy = Answers(port);     // something already serves this port: do not adopt it as our own launcher
         Process p;
         try { p = Process.Start(psi); }
         catch (Exception ex) { Fail("Windows PowerShell could not be started: " + ex.Message); return; }
@@ -177,7 +178,7 @@ sealed class MainForm : Form
                 Fail("AQR Lab could not start (launcher exit code " + p.ExitCode + "):\n\n" + Tail());
                 return;
             }
-            if (await Task.Run(() => Answers(port))) { launcher = p; ready = true; break; }
+            if (!busy && await Task.Run(() => Answers(port))) { launcher = p; ready = true; break; }
             await Task.Delay(500);
         }
         lock (launcherOut) Log("launcher output:\n" + launcherOut);
@@ -205,6 +206,14 @@ sealed class MainForm : Form
             e.Handled = true;
             if (e.Uri.StartsWith(url, StringComparison.OrdinalIgnoreCase)) core.Navigate(e.Uri);
             else if (e.Uri.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || e.Uri.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                Process.Start(new ProcessStartInfo(e.Uri) { UseShellExecute = true });
+        };
+        core.NavigationStarting += (s, e) =>
+        {
+            // only this interface may load in the window; web links open in the default browser
+            if (e.Uri.StartsWith(url, StringComparison.OrdinalIgnoreCase) || e.Uri == "about:blank") return;
+            e.Cancel = true;
+            if (e.Uri.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || e.Uri.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
                 Process.Start(new ProcessStartInfo(e.Uri) { UseShellExecute = true });
         };
         status.Visible = false;

@@ -113,9 +113,16 @@ def collection_catch_up(collector_root: Path | None, *, now: datetime | None = N
     if not scan["snaps"]:
         out["reason"] = "The collector folder holds no snapshot capture."
         return out
+    if not scan["ok"]:
+        out["state"], out["reason"] = "PENDING", "No successful collection yet."
+        out["last_attempt"] = _run(scan["snaps"][-1], attempt=True)
+        return out
     cal = calendar or EgxCalendar.load()
     out["calendar_verification"], out["calendar_covers_through"] = cal.verification, cal.covered_to
-    ok_days = {r["day"] for r in scan["ok"]}
+    def _after_close(r: dict[str, Any]) -> bool:      # a snapshot taken before close + publish lag is not that day's collection
+        return bool(r["fetched"]) and r["fetched"] > datetime.combine(r["day"], cal.close_local, CAIRO) + timedelta(minutes=cal.publish_lag_minutes)
+
+    ok_days = {r["day"] for r in scan["ok"] if _after_close(r)}
     tried_days = {r["day"] for r in scan["snaps"] if r["day"]}     # a capture exists (failed): the PC was on and it tried
     out["last_success"] = _run(scan["ok"][-1]) if scan["ok"] else None
     out["last_attempt"] = _run(scan["snaps"][-1], attempt=True)
