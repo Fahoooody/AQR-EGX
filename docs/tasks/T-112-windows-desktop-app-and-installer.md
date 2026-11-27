@@ -161,6 +161,11 @@ Independent tester (plan-build:tester, Haiku; did not build): VERDICT PASS, 45 p
 
 Installer C `AQR-Lab-2026.11.27.1504-8c0622e6.exe` (SHA-256 `B44C12EC…D6D9`) was built. The update test B→C has not run
 yet: it refuses while an AQR Lab window is open, and the owner's window is open.
+Update: the owner said to run it. The lead closed the owner's window gracefully (CloseMainWindow; its server stopped,
+8765 free). The B→C update test on copies, port 8801, passed 27/27; evidence in
+`outputs\tasks\T-112\update-test\fixes-B-to-C-2\evidence\`. The B→C pair holds the same index.html. Port reuse and
+external navigation are proven by the tester's code reading only, not by a running test. The owner's profile still has
+B installed.
 
 ## Next action
 Owner: decide whether to install `AQR-Lab-2026.11.27.0914-0f6ff721.exe` on this profile (defaults: REAL, home v14,
