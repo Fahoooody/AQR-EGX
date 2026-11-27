@@ -1,6 +1,6 @@
 # T-113 — EGX missed-day recovery on retained evidence
 
-Status: IN PROGRESS
+Status: REVIEWED_OFFLINE — READY FOR LOCAL INTEGRATION; LIVE RECOVERY PENDING
 Writer: Codex Desktop / GPT-6
 Worktree: C:/Users/mofah/Desktop/AQR-EGX-wt/T-113
 Branch: task/T-113
@@ -22,12 +22,15 @@ Owned paths: this task record, src/egxlab/staging/disclosure_recovery.py, tests/
 
 ## Checks
 
-Pending.
+- Baseline FAIL `20261127T090634046Z_073974_fbe47add`: the new recovery entry point did not exist.
+- Final clean-SHA PASS `20261127T091232860Z_db22ff_96d59535`: 101 passed, 14 deselected across recovery, disclosure, daily reliability, market build and collector bridge tests.
+- Final clean-SHA PASS `20261127T091325682Z_03fbb6_96d59535`: replayed four saved run-to-market traces and an empty market home. Held the retained broad disclosure request open as INCOMPLETE for a single-day replay.
+- Evidence: [RECOVERY_EVIDENCE.md](<C:/Users/mofah/Documents/ChatGPT/AQR/outputs/tasks/T-113/RECOVERY_EVIDENCE.md>).
 
 ## Review
 
-Independent read-only review of the committed candidate required before integration.
+A separate gpt-6.2-sol reviewer returned CHANGES_REQUIRED on `7357778`. Changes in `96d59535bc8a1a129a46e744429a68a6d30cf540` require post-day capture and ordered pages from one bounded batch, reject boolean metadata and oversized IDs, and record missing page files as incomplete attempts. The reviewer returned APPROVE on that commit for offline scope. There is no upstream snapshot token to establish atomic pagination. Capture batches are bounded to 15 minutes. Read-only review used no live requests.
 
 ## Next action
 
-Run the offline recovery regression at the baseline, then implement the recovery candidate.
+Name a local integrator for the reviewed offline candidate. Separately, obtain permission for a bounded single-day pilot to verify pagination and date filters, then connect recovery to the scheduled job under the shared source budget. The 26 November missing observation remains a gap.
