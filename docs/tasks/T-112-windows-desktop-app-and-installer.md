@@ -1,0 +1,88 @@
+# T-112 — Private one-click Windows app (WebView2 window, installer, collection catch-up on Home)
+
+Status: IN PROGRESS
+Writer: Claude Code (desktop app, Code tab). Lead: Opus 5.5 (`claude-opus-5-5`). Implementation workers named in Checks.
+Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-112
+Branch: task/T-112
+Base: fbe47add50be4067f0930f1e81b9df4272f1df22
+Resources: test-home for unit/frontend checks; the installer and update test use a scratch install root, a scratch
+settings folder and a scratch project copy under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-112\`. Read-only
+inspection of the collector captures and the market home (no writes).
+
+## Owner decision (2026-11-27 Cairo, verbatim)
+> Build a private, one-click Windows app for AQR Lab in `C:\Users\mofah\Desktop\AQR-EGX`. Read the project rules and use
+> an isolated task branch. Build on the existing Windows launcher and reuse the React UI and Python backend. Open the
+> existing widget-style home in its own Windows window, ideally with WebView2.
+>
+> Keep market data, research, portfolio, settings, and backups in their existing local locations so app updates preserve
+> them. Show the last successful collection, missed days, and catch-up status on Home. Keep collection independent of the
+> window and reuse the existing collector and catch-up logic. If catch-up is still pending, show that honestly.
+>
+> Produce a private installer and verify one-click launch and data preservation across an update. Save the evidence and
+> update the completion checklist. Keep everything local and leave the scheduler settings as they are.
+
+- 2026-11-27: owner approved downloading `Microsoft.Web.WebView2` 1.0.4370.26 (nuget.org, 9,829,410 bytes). Verified
+  against NuGet's published SHA-512; SHA-256 `1C0DACAC84B70109B3FD42F90C53A0BA942ABC3A87590D7A4E0CCD86E4A06CF4`. Kept
+  outside the repository in `%LOCALAPPDATA%\AQR Lab\build-cache\webview2\1.0.4370.26\`.
+
+## Findings that shape the design (verified 2026-11-27)
+- The app reads and writes `ROOT\data\verification\...` and reads `ROOT\config\*` (`ROOT` = the code's own folder). An
+  installed copy therefore links `data` and `config` (directory junctions) to the project folder, so every existing
+  location stays where it is and an update replaces only code.
+- `scripts\egx_app.ps1` only prepends `src` when `EGXLAB_PYTHONPATH` is set. With `config\launcher.local.env` (Python
+  only) an installed copy would import the main checkout through the shared interpreter's editable install. Fixed: `src`
+  always first, and the launcher refuses a Python whose `egxlab` is outside its own folder.
+- The collector never backdates a closing snapshot (collector README). End-of-day prices for a missed session can only
+  arrive through later EGX history captures (`daily` 30-day window, `refresh`, `backfill`). News/notice catch-up is an
+  open checklist item and is not built.
+- Scheduled task `EGX-Research-Collector-v1`: StartWhenAvailable=False, last result 0x800710E0 at 2026-11-27 10:32 local.
+  Not changed by this task.
+- No Inno Setup, NSIS or PyInstaller on this PC; IExpress and .NET Framework 4.8 `csc.exe` are built in. The WebView2
+  Runtime 158.0.4370.45 is installed.
+
+## Scope
+- Collection catch-up (backend): new `src/egxlab/api/catch_up.py`; `src/egxlab/api/contracts.py` (new models appended
+  at the end only); `src/egxlab/api/app.py` (one route); `docs/API.md`; new `tests/unit/test_collection_catch_up_t112.py`.
+- Home (frontend): `web/src/shell/Home.tsx`, `web/src/api.ts`, `web/src/schemas.ts` (append only), new
+  `web/src/collectionCatchUp.test.tsx`, `web/src/styles.css` only if needed.
+- Desktop window: new `desktop/AqrLab.cs`, new `desktop/app.ico` only if needed.
+- Launcher: `scripts/egx_app.ps1` (`-MarketHome`, `src` first, own-code guard).
+- Installer: new `scripts/build_desktop_installer.ps1`, new `scripts/desktop_install.ps1`, new
+  `scripts/desktop_update_test.ps1`, `docs/APP.md` (new section), `.gitignore` only if needed.
+- This task file. Vault: Completion Checklist (dated append only) at the milestone.
+- Out of scope: the scheduled task and its settings, the collector, provider budgets, real homes (copies only in tests),
+  live market requests, pushing, integration into the main checkout.
+
+## Overlap
+T-110 (unmerged) edits `api/status.py`, `api/contracts.py`, `web/src/schemas.ts`, `web/src/pages/System.tsx`. T-112 only
+appends new models to `contracts.py` and `schemas.ts` and does not touch `status.py` or `System.tsx`.
+
+## Acceptance
+- [ ] `GET /api/v1/collection/catch-up` reports, from collector captures read only: last successful whole-market
+      collection (session and time), last attempt, missed sessions (calendar sessions before today Cairo with no
+      successful snapshot, in a bounded look-back), today's session as due rather than missed, calendar verification and
+      coverage end, and per missed session the end-of-day history catch-up (distinct securities with a successful EGX
+      history capture fetched after that session's close) with the closing snapshot always marked not recoverable.
+      Overall state UP_TO_DATE / PENDING / HISTORY_CAUGHT_UP / UNAVAILABLE. Fail-first tests: one missed day, a
+      multi-day shutdown, a partial catch-up, beyond calendar coverage, no collector configured.
+- [ ] Home shows a Collection widget with those facts; pending catch-up reads as pending; loading/error/empty states;
+      vitest.
+- [ ] `AQR Lab.exe` (WinForms + WebView2) starts the server through `scripts\egx_app.ps1` (hidden, stdin redirected so
+      it never waits), shows the widget home at `http://127.0.0.1:<port>/`, reuses a running server only when the
+      launcher accepts it, focuses an existing window on a second click, stops only a server it started, shows launcher
+      errors in a dialog, and keeps its WebView2 profile in `%LOCALAPPDATA%\AQR Lab\webview2`.
+- [ ] Installer `AQR-Lab-<version>.exe` (IExpress, per user, no admin): versioned code under
+      `%LOCALAPPDATA%\Programs\AQR Lab\versions\<version>`, `data` and `config` junctions to the project folder, launch
+      settings written on first install only and never overwritten, Desktop and Start-menu shortcuts, earlier versions
+      kept for rollback, never deletes anything.
+- [ ] Update test on copies, port 8801: install A, one-click launch, real writes (layout, backup, settings), hash
+      manifest, install B, one-click launch: data and settings hashes identical, B's bundle served, code guard reports the
+      B folder. Scheduled task XML hash identical before and after.
+- [ ] verify.ps1 PASS stamps for the Python and frontend checks; independent read-only review; evidence saved under
+      `outputs\tasks\T-112\`; vault Completion Checklist updated.
+
+## Checks (stamps only, newest first)
+None yet.
+
+## Next action
+Implement the catch-up endpoint and Home widget (fail-first), then the window, launcher guard and installer.
