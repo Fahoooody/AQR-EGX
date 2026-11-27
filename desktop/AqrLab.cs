@@ -211,7 +211,8 @@ sealed class MainForm : Form
         core.NavigationStarting += (s, e) =>
         {
             // only this interface may load in the window; web links open in the default browser
-            if (e.Uri.StartsWith(url, StringComparison.OrdinalIgnoreCase) || e.Uri == "about:blank") return;
+            if (e.Uri.StartsWith(url, StringComparison.OrdinalIgnoreCase) || e.Uri == "about:blank"
+                || e.Uri.StartsWith("blob:" + url, StringComparison.OrdinalIgnoreCase)) return;   // blob: the app's own file exports
             e.Cancel = true;
             if (e.Uri.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || e.Uri.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
                 Process.Start(new ProcessStartInfo(e.Uri) { UseShellExecute = true });
