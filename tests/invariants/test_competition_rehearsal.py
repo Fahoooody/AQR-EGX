@@ -58,7 +58,17 @@ def test_omitting_an_observed_session_withholds_candidate(tmp_path, monkeypatch)
     with Store.open_readonly(path) as store:
         result = rehearse(store, CFG, [FIRST], [S[2], S[3], S[5]])
     assert result.standings[-1].rank is None
-    assert "Replay sessions differ from the declared evaluation window" in result.standings[-1].withheld
+    assert all(row.rank is None for row in result.standings)
+    assert f"omitted dates: {S[4]}" in result.standings[-1].withheld[0]
+
+
+def test_no_market_bars_on_scoring_date_withholds_entire_window(tmp_path, monkeypatch):
+    path = make_store(tmp_path / "fixture.sqlite", monkeypatch, sessions=[0, 1, 2, 3, 4, 6])
+    with Store.open_readonly(path) as store:
+        result = rehearse(store, CFG, [FIRST, SECOND], S[2:6])
+    assert len(result.standings) == 3
+    assert all(row.rank is None and row.net_return_pct is None for row in result.standings)
+    assert all(f"missing bars: {S[5]}" in row.withheld[0] for row in result.standings)
 
 
 @pytest.mark.parametrize(("candidates", "sessions", "multiplier", "message"), [

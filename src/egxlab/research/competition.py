@@ -8,8 +8,10 @@ from decimal import Decimal
 from math import isfinite
 from typing import Any
 
+from egxlab.contracts import Origin
 from egxlab.db.store import Store
 from egxlab.execution import definition as DEF
+from egxlab.marketdata import bars_asof
 from egxlab.research import continuous as CR
 from egxlab.research.runner import DEFAULT_CONFIG
 
@@ -69,6 +71,16 @@ def rehearse(
     if not start_cash.is_finite() or start_cash <= 0:
         raise ValueError("initial cash must be finite and positive")
 
+    origin = Origin(cfg["origin"])
+    bars = bars_asof(store_ro, knowledge=cfg["knowledge"], origins=[origin], start=window[0], end=window[-1])
+    observed = tuple(sorted(set(bars["session"])))
+    if observed != window:
+        missing = ", ".join(map(str, sorted(set(window) - set(observed)))) or "none"
+        omitted = ", ".join(map(str, sorted(set(observed) - set(window)))) or "none"
+        reason = f"Evaluation window differs from observed sessions (missing bars: {missing}; omitted dates: {omitted})"
+        standings = tuple(Standing(label, None, None, None, None, None, (reason,)) for label in ["Idle cash", *labels])
+        return Rehearsal(origin.value, window, start_cash, cost_multiplier, standings)
+
     ranked: list[tuple[Decimal, str, Decimal, str | None, tuple[str, ...]]] = [
         (start_cash, "Idle cash", Decimal(0), None, ()),
     ]
@@ -111,4 +123,4 @@ def rehearse(
         standings.append(Standing(label, rank, terminal, pct, fees, schedule_hash, warnings=warnings))
         previous_nav = terminal
     standings.extend(withheld)
-    return Rehearsal(cfg["origin"], window, start_cash, cost_multiplier, tuple(standings))
+    return Rehearsal(origin.value, window, start_cash, cost_multiplier, tuple(standings))
