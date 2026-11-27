@@ -13,7 +13,7 @@
 # without touching its target. Never remove one with a recursive command-line delete.
 [CmdletBinding(PositionalBinding = $false)]
 param(
-    [string]$Payload = (Join-Path $PSScriptRoot "payload.zip"),
+    [string]$Payload,       # default: payload.zip beside this script ($PSScriptRoot is empty in a 5.1 -File param default)
     [string]$InstallRoot = (Join-Path $env:LOCALAPPDATA "Programs\AQR Lab"),
     [string]$SettingsDir = (Join-Path $env:LOCALAPPDATA "AQR Lab"),
     [string]$ProjectRoot = "C:\Users\mofah\Desktop\AQR-EGX",
@@ -41,6 +41,7 @@ function Done([string]$text, [bool]$ok) {
 }
 
 try {
+    if (-not $Payload) { $Payload = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) "payload.zip" }
     # ------------------------------------------------------------------ everything is checked before anything is written
     if (-not (Test-Path -LiteralPath $Payload -PathType Leaf)) { throw "Package contents not found: $Payload" }
     $ProjectRoot = (Resolve-Path -LiteralPath $ProjectRoot).ProviderPath

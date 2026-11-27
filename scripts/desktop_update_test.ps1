@@ -134,11 +134,13 @@ function Install([string]$package, [string]$tag) {
     New-Item -ItemType Directory -Force $x | Out-Null
     $p = Start-Process -FilePath $package -ArgumentList "/T:$x", "/C", "/Q" -Wait -PassThru
     if ($p.ExitCode) { throw "Extracting $package failed (exit $($p.ExitCode))." }
+    $ErrorActionPreference = "Continue"     # the installer's own error text must be captured, not thrown as a stderr record
     $log = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $x "install.ps1") -Quiet -NoLaunch `
         -InstallRoot $programs -SettingsDir $settings -ProjectRoot $project -ShortcutDirs $shortcuts -Mode real -Port $Port `
         -HomeDir $homeCopy -StagingHome (Join-Path $project "data\$StagingName") -BridgeHome (Join-Path $project "data\$BridgeName") `
         -CollectorRoot $CollectorRoot -MarketHome $MarketHome 2>&1 | Out-String
     $code = $LASTEXITCODE
+    $ErrorActionPreference = "Stop"
     Set-Content -LiteralPath (Join-Path $evidence "install-$tag.log") -Value $log -Encoding UTF8
     if ($code) { throw "Installing $tag failed (exit $code):`n$log" }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
