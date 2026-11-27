@@ -93,7 +93,9 @@ notes, accepted: A and B ship the same `index.html`, so "serves its own build" c
 the code-folder and window-exe checks); the launch.env check compares a hash (the installer's skip is in code).
 Installers and manifests: `outputs\tasks\T-112\installers\`. Full Python suite: first run INVALID (the lead edited
 this task file during the run; it proves nothing, though pytest itself reported 4942 tests, 0 failures, 0 errors, 19
-skipped, 6042 s, stamp `20261127T092145097Z_e30bfe_0f6ff721`). A clean rerun on the bookkeeping commit follows.
+skipped, 6042 s, stamp `20261127T092145097Z_e30bfe_0f6ff721`). Clean rerun on `09663ba` (code identical to
+`0f6ff72`; that commit changed only this file): PASS, 4942 tests, 0 failures, 0 errors, 19 skipped, 5026 s,
+`python -m pytest tests -q -x --timeout=600`, stamp `20261127T132215177Z_8d8b65_09663ba5`.
 
 | When (UTC) | Verdict | Tested | Command line | Stamp |
 | --- | --- | --- | --- | --- |
