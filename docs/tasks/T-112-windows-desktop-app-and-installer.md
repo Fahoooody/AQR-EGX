@@ -82,7 +82,29 @@ appends new models to `contracts.py` and `schemas.ts` and does not touch `status
       `outputs\tasks\T-112\`; vault Completion Checklist updated.
 
 ## Checks (stamps only, newest first)
-None yet.
+All stamps under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-112\runs\<stamp>\stamp.json`.
+
+| When (UTC) | Verdict | Tested | Command line | Stamp |
+| --- | --- | --- | --- | --- |
+| 2026-11-27T09:04Z | PASS | working tree on `9984d6f` | `npm --prefix web run typecheck` | `20261127T090417021Z_7fc70f_9984d6f7` |
+| 2026-11-27T09:03Z | PASS (724 passed, 48 files) | working tree on `9984d6f` | `npm --prefix web run test` | `20261127T090314924Z_da36de_9984d6f7` |
+| 2026-11-27T09:00Z | PASS | working tree on `9984d6f` (lead edits: `attempted`, warm-up) | `python -m pytest tests/unit/test_collection_catch_up_t112.py tests/unit/test_market_api.py tests/unit/test_app_launcher_script.py tests/unit/test_app_shortcut_installer.py -q` | `20261127T090054140Z_884c14_9984d6f7` |
+| 2026-11-27T08:51Z | FAIL-first (`ModuleNotFoundError: egxlab.api.catch_up`) | builder, before the backend existed | `python -m pytest tests/unit/test_collection_catch_up_t112.py` | `20261127T085150127Z_bf203a_9984d6f7` |
+
+Builder runs (Sonnet, reported): catch-up 13 passed `20261127T085206458Z_1a1540_9984d6f7`; vitest focused 7 passed
+`20261127T085357133Z_ca6489_9984d6f7`; full vitest first run 1 failed (Home heading order) `20261127T085409660Z_16e1d3_9984d6f7`.
+
+Launcher guard (lead, manual): `egx_app.ps1 -CheckOnly` from the worktree printed `Code: ...\AQR-EGX-wt\T-112\src\egxlab`
+(exit 0); from a folder without `src` it refused: "it would run EGX Quant Lab code from another folder
+(C:\Users\mofah\Desktop\AQR-EGX\src\egxlab)" (exit 1).
+
+Real collector, read only (lead, 2026-11-27 ~11:00 Cairo): last success 2026-11-25 19:30 Cairo; 11 missed sessions in 30
+days (3 attempted and failed, 8 with no attempt); state PENDING; 26 Nov: 0 of 222 securities re-captured. First scan
+9.8 s, cached 0.12 s (hence the start-up warm-up).
+
+Update-test shakedowns (same package twice, so "B is a different version" fails by design):
+`outputs\tasks\T-112\update-test\shakedown1` (test harness bug), `shakedown2` (package lacked `third_party\`; the window
+showed the launcher's error as designed), `shakedown3` (every other check PASS).
 
 ## Next action
 Implement the catch-up endpoint and Home widget (fail-first), then the window, launcher guard and installer.

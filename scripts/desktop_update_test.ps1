@@ -168,6 +168,11 @@ function Open-OneClick([string]$tag) {
     $start = $text.IndexOf("Collection"); $snip = if ($start -ge 0) { $text.Substring($start, [Math]::Min(600, $text.Length - $start)) } else { "" }
     $facts["$tag`_collection_widget_text"] = $snip
     $facts["$tag`_screenshot"] = Shot "window-$tag"
+    try {
+        [void](Invoke-Page "[...document.querySelectorAll('h2,h3')].find(h => h.textContent.trim().startsWith('Collection'))?.scrollIntoView({block:'center'}); true")
+        Start-Sleep -Milliseconds 500
+        $facts["$tag`_screenshot_collection"] = Shot "window-$tag-collection"
+    } catch { }
 }
 
 function Close-Window([string]$tag) {
@@ -239,6 +244,8 @@ try {
     $wlog = Get-ChildItem (Join-Path $settings "logs") -Filter "window-*.log" | Sort-Object LastWriteTime | Select-Object -Last 1
     $codeLine = (Select-String -LiteralPath $wlog.FullName -Pattern "^Code: " | Select-Object -Last 1).Line
     Check "B runs the code installed for B" ($codeLine -and $codeLine.Contains("$($B.folder)\src")) @{ line = $codeLine }
+    $exeB = (Get-Process -Name "AQR Lab" -ErrorAction SilentlyContinue | Select-Object -First 1).Path
+    Check "The one-click window is B's program" ($exeB -like "$($B.folder)\*") @{ exe = $exeB }
     $got = (Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/v1/layouts/t112-update-test").data
     Check "B sees the layout saved by A" ($got.layout.t112 -eq "update-test") @{ layout = $got.layout }
     $theme = Invoke-Page "localStorage.getItem('egx-theme')"
