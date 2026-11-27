@@ -1,6 +1,6 @@
 # T-112 — Private one-click Windows app (WebView2 window, installer, collection catch-up on Home)
 
-Status: IN PROGRESS
+Status: DONE ON BRANCH (verified on copies; not installed on the owner's profile, not integrated, not pushed)
 Writer: Claude Code (desktop app, Code tab). Lead: Opus 5.5 (`claude-opus-5-5`). Implementation workers named in Checks.
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-112
 Branch: task/T-112
@@ -58,31 +58,42 @@ T-110 (unmerged) edits `api/status.py`, `api/contracts.py`, `web/src/schemas.ts`
 appends new models to `contracts.py` and `schemas.ts` and does not touch `status.py` or `System.tsx`.
 
 ## Acceptance
-- [ ] `GET /api/v1/collection/catch-up` reports, from collector captures read only: last successful whole-market
+- [x] `GET /api/v1/collection/catch-up` reports, from collector captures read only: last successful whole-market
       collection (session and time), last attempt, missed sessions (calendar sessions before today Cairo with no
       successful snapshot, in a bounded look-back), today's session as due rather than missed, calendar verification and
       coverage end, and per missed session the end-of-day history catch-up (distinct securities with a successful EGX
       history capture fetched after that session's close) with the closing snapshot always marked not recoverable.
       Overall state UP_TO_DATE / PENDING / HISTORY_CAUGHT_UP / UNAVAILABLE. Fail-first tests: one missed day, a
       multi-day shutdown, a partial catch-up, beyond calendar coverage, no collector configured.
-- [ ] Home shows a Collection widget with those facts; pending catch-up reads as pending; loading/error/empty states;
+- [x] Home shows a Collection widget with those facts; pending catch-up reads as pending; loading/error/empty states;
       vitest.
-- [ ] `AQR Lab.exe` (WinForms + WebView2) starts the server through `scripts\egx_app.ps1` (hidden, stdin redirected so
+- [x] `AQR Lab.exe` (WinForms + WebView2) starts the server through `scripts\egx_app.ps1` (hidden, stdin redirected so
       it never waits), shows the widget home at `http://127.0.0.1:<port>/`, reuses a running server only when the
       launcher accepts it, focuses an existing window on a second click, stops only a server it started, shows launcher
       errors in a dialog, and keeps its WebView2 profile in `%LOCALAPPDATA%\AQR Lab\webview2`.
-- [ ] Installer `AQR-Lab-<version>.exe` (IExpress, per user, no admin): versioned code under
+- [x] Installer `AQR-Lab-<version>.exe` (IExpress, per user, no admin): versioned code under
       `%LOCALAPPDATA%\Programs\AQR Lab\versions\<version>`, `data` and `config` junctions to the project folder, launch
       settings written on first install only and never overwritten, Desktop and Start-menu shortcuts, earlier versions
       kept for rollback, never deletes anything.
-- [ ] Update test on copies, port 8801: install A, one-click launch, real writes (layout, backup, settings), hash
+- [x] Update test on copies, port 8801: install A, one-click launch, real writes (layout, backup, settings), hash
       manifest, install B, one-click launch: data and settings hashes identical, B's bundle served, code guard reports the
       B folder. Scheduled task XML hash identical before and after.
-- [ ] verify.ps1 PASS stamps for the Python and frontend checks; independent read-only review; evidence saved under
+- [x] verify.ps1 PASS stamps for the Python and frontend checks; independent read-only review; evidence saved under
       `outputs\tasks\T-112\`; vault Completion Checklist updated.
 
 ## Checks (stamps only, newest first)
 All stamps under `C:\Users\mofah\Documents\ChatGPT\AQR\outputs\tasks\T-112\runs\<stamp>\stamp.json`.
+
+**Final (2026-11-27, code commit `0f6ff72`).** Independent tester (plan-build:tester, Sonnet; did not build):
+VERDICT PASS. Pytest 4 files 168 passed `20261127T091607991Z_178c5e_0f6ff721`; vitest `collectionCatchUp` +
+`reviewFixes` 22 passed `20261127T091854422Z_c25f8b_0f6ff721`; update test A `2026.11.27.0912-c9674af6` → B
+`2026.11.27.0914-0f6ff721` on copies, port 8801: 26/26 checks PASS, evidence
+`outputs\tasks\T-112\update-test\final-A-to-B\evidence\` (result.json, install logs, four window screenshots). Tester
+notes, accepted: A and B ship the same `index.html`, so "serves its own build" cannot tell them apart (B is proven by
+the code-folder and window-exe checks); the launch.env check compares a hash (the installer's skip is in code).
+Installers and manifests: `outputs\tasks\T-112\installers\`. Full Python suite: first run INVALID (the lead edited
+this task file during the run; it proves nothing, though pytest itself reported 4942 tests, 0 failures, 0 errors, 19
+skipped, 6042 s, stamp `20261127T092145097Z_e30bfe_0f6ff721`). A clean rerun on the bookkeeping commit follows.
 
 | When (UTC) | Verdict | Tested | Command line | Stamp |
 | --- | --- | --- | --- | --- |
@@ -107,4 +118,6 @@ Update-test shakedowns (same package twice, so "B is a different version" fails 
 showed the launcher's error as designed), `shakedown3` (every other check PASS).
 
 ## Next action
-Implement the catch-up endpoint and Home widget (fail-first), then the window, launcher guard and installer.
+Owner: decide whether to install `AQR-Lab-2026.11.27.0914-0f6ff721.exe` on this profile (defaults: REAL, home v14,
+staging v11, collector_bridge_v1, collector root, market home, port 8765), and whether to queue `task/T-112` for an
+egx-reviewer review and local integration. Reconcile the Home tile with T-113's recovery ledger after T-113 integrates.
