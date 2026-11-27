@@ -14,7 +14,7 @@ import { DatedLine } from "../charts";
 import { day, money, num, stamp, toNumber, UNAVAILABLE, type UrlState } from "../lib";
 import type {
   TMarketAnnouncement, TMarketComponent, TMarketCorporateAction, TMarketDataStatus, TMarketFinancialSummary,
-  TMarketSecurityCard, TMarketSecurityRow, TMarketStates,
+  TMarketSecurityCard, TMarketSecurityRow, TMarketStates, TOfficialNoticeFeed,
 } from "../schemas";
 import { SimplePageNav } from "../simple/SimplePageNav";
 import { OfficialNotices } from "./OfficialNotices";
@@ -905,9 +905,8 @@ function StatesBlock({ states }: { states: TMarketStates }) {
   );
 }
 
-function SecurityDetail({ isin, invalid, theme }: { isin: string; invalid: boolean; theme: string }) {
-  const status = useQuery({ queryKey: ["market-status"], queryFn: api.marketStatus, retry: false, enabled: !invalid });
-  const notices = <OfficialNotices feed={status.data?.data.official_notices} isin={isin} />;
+function SecurityDetail({ isin, invalid, theme, feed }: { isin: string; invalid: boolean; theme: string; feed?: TOfficialNoticeFeed | null }) {
+  const notices = <OfficialNotices feed={feed} isin={isin} />;
   const q = useQuery({ queryKey: ["market-security", isin], queryFn: () => api.marketSecurity(isin), enabled: !invalid });
   if (invalid) {
     return <Note tone="warn">The security in the address is not a valid identifier. Choose one from the list; no other security is shown in its place.</Note>;
@@ -1194,7 +1193,7 @@ export function MarketDataPage({ url, go, theme }: {
       {!ready && url.market && !invalidPick ? <OfficialNotices feed={sd?.official_notices} isin={url.market} /> : null}
       {ready ? (
         url.market || invalidPick
-          ? <SecurityDetail isin={url.market ?? ""} invalid={invalidPick} theme={theme} />
+          ? <SecurityDetail isin={url.market ?? ""} invalid={invalidPick} theme={theme} feed={sd?.official_notices} />
           : <Empty title="No security selected" icon="info">
             Choose a security from the list to see its price and freshness, its history, volume and traded value, its
             financial summaries, announcements, corporate actions, sources and the states recorded against it.
