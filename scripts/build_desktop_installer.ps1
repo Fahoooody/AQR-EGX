@@ -70,7 +70,8 @@ try {
 } finally { $zip.Dispose() }
 Run $csc @("/nologo", "/codepage:65001", "/target:winexe", "/platform:x64", "/optimize+", "/out:$stage\AQR Lab.exe",
            "/r:$lib\Microsoft.Web.WebView2.Core.dll", "/r:$lib\Microsoft.Web.WebView2.WinForms.dll",
-           "/r:System.Windows.Forms.dll", "/r:System.Drawing.dll", (Join-Path $stage "desktop\AqrLab.cs"))
+           "/r:System.Windows.Forms.dll", "/r:System.Drawing.dll", "/r:System.Net.Http.dll", "/r:System.Web.Extensions.dll",
+           (Join-Path $stage "desktop\AqrLab.cs"))
 Copy-Item (Join-Path $lib "Microsoft.Web.WebView2.Core.dll"), (Join-Path $lib "Microsoft.Web.WebView2.WinForms.dll"), (Join-Path $lib "WebView2Loader.dll") $stage
 New-Item -ItemType Directory -Force (Join-Path $stage "licenses") | Out-Null
 Copy-Item (Join-Path $lib "LICENSE.txt") (Join-Path $stage "licenses\WebView2-LICENSE.txt")

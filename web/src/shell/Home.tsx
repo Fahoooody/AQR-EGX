@@ -193,7 +193,7 @@ function CollectionPreview() {
   const tried = missed.filter((m) => m.attempted).length;
   return (
     <>
-      <p className="ob-muted">Last successful collection</p>
+      <p className="ob-muted">Last successful snapshot</p>
       <div className="ob-kpi-fig"><span className="ob-big">{last?.session_date ? day(last.session_date) : "None yet"}</span></div>
       {last?.collected_at_utc ? <p className="ob-muted">collected {CAIRO_TIME.format(new Date(last.collected_at_utc))} Cairo time</p> : null}
       <p className="ob-muted">Missed sessions (last {d.lookback_days} days): {missed.length ? `${missed.length}, ${shown}${missed.length > 5 ? ` +${missed.length - 5} more` : ""}` : "None"}</p>

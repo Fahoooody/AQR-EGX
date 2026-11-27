@@ -14,11 +14,12 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
-using System.Net;
+using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
@@ -73,6 +74,12 @@ static class Program
 
 sealed class MainForm : Form
 {
+    static readonly HttpClient SessionClient = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false })
+    {
+        Timeout = TimeSpan.FromMilliseconds(1500),
+        MaxResponseContentBufferSize = 65536
+    };
+
     readonly string settingsDir;
     readonly string appRoot = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
     readonly WebView2 view = new WebView2();
@@ -183,7 +190,7 @@ sealed class MainForm : Form
             {
                 p.WaitForExit();  // drain redirected output before looking for the reuse receipt
                 string receipt = ReusedInstance();
-                if (p.ExitCode == 0 && receipt != null && await Task.Run(() => Answers(port, receipt)))
+                if (p.ExitCode == 0 && receipt != null && await Answers(port, receipt))
                 {
                     launcher = null;
                     ready = true;
@@ -193,7 +200,7 @@ sealed class MainForm : Form
                 Fail("AQR Lab could not confirm the server (launcher exit code " + p.ExitCode + "):\n\n" + Tail());
                 return;
             }
-            if (await Task.Run(() => Answers(port, launchId))) { ready = true; break; }
+            if (await Answers(port, launchId)) { ready = true; break; }
             if (!closing) await Task.Delay(500);
         }
         if (closing) return;
@@ -257,17 +264,20 @@ sealed class MainForm : Form
         return null;
     }
 
-    static bool Answers(int port, string instance)
+    static async Task<bool> Answers(int port, string instance)
     {
         try
         {
-            var req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + port + "/api/v1/session");
-            req.Timeout = 1500;
-            req.Proxy = null;
-            req.AllowAutoRedirect = false;
-            using (var r = (HttpWebResponse)req.GetResponse())
-            using (var sr = new StreamReader(r.GetResponseStream()))
-                return r.StatusCode == HttpStatusCode.OK && sr.ReadToEnd().Contains("\"instance_id\":\"" + instance + "\"");
+            using (var response = await SessionClient.GetAsync("http://127.0.0.1:" + port + "/api/v1/session"))
+            {
+                if (!response.IsSuccessStatusCode) return false;
+                string json = await response.Content.ReadAsStringAsync();
+                var envelope = new JavaScriptSerializer().DeserializeObject(json) as Dictionary<string, object>;
+                object value;
+                if (envelope == null || !envelope.TryGetValue("data", out value)) return false;
+                var data = value as Dictionary<string, object>;
+                return data != null && data.TryGetValue("instance_id", out value) && instance == value as string;
+            }
         }
         catch { return false; }
     }
