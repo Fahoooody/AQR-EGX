@@ -164,8 +164,12 @@ yet: it refuses while an AQR Lab window is open, and the owner's window is open.
 Update: the owner said to run it. The lead closed the owner's window gracefully (CloseMainWindow; its server stopped,
 8765 free). The B→C update test on copies, port 8801, passed 27/27; evidence in
 `outputs\tasks\T-112\update-test\fixes-B-to-C-2\evidence\`. The B→C pair holds the same index.html. Port reuse and
-external navigation are proven by the tester's code reading only, not by a running test. The owner's profile still has
-B installed.
+external navigation are proven by the tester's code reading only, not by a running test.
+2026-11-27 18:13 Cairo, owner approved "Yes, update to C": installer C (hash verified) run with `/Q` on this profile.
+- Version `2026.11.27.1504-8c0622e6` is installed and current; B is kept for rollback.
+- launch.env is unchanged (hash equal); the shortcuts point at C.
+- Window "AQR Lab: EGX Quant Lab" is running from C's folder.
+- The API reports mode real, state PENDING, last success 2026-11-25, 11 missed sessions.
 
 ## Next action
 Owner: decide whether to install `AQR-Lab-2026.11.27.0914-0f6ff721.exe` on this profile (defaults: REAL, home v14,
