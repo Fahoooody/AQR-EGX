@@ -106,6 +106,7 @@ class NoticeCheck(EvidenceModel):
 class StoredCheck(EvidenceModel):
     check: NoticeCheck
     retained_at: AwareDatetime
+    receipt_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
 
     @field_validator("retained_at")
     @classmethod
@@ -116,6 +117,8 @@ class StoredCheck(EvidenceModel):
     def verify_retention(self) -> StoredCheck:
         if self.retained_at < self.check.checked_at:
             raise ValueError("retention cannot precede the source check")
+        if self.receipt_sha256 != _receipt_hash(self.check, self.retained_at):
+            raise ValueError("retention receipt checksum does not match")
         return self
 
 
@@ -158,9 +161,15 @@ def _check_hash(check: NoticeCheck) -> str:
     return sha256(check.model_dump_json().encode("utf-8")).hexdigest()
 
 
+def _receipt_hash(check: NoticeCheck, retained_at: datetime) -> str:
+    encoded = f"{_check_hash(check)}\n{_validate_zone(retained_at, timezone.utc).isoformat()}".encode("ascii")
+    return sha256(encoded).hexdigest()
+
+
 def publish_check(market_home: Path, path: Path) -> Path:
     check = NoticeCheck.model_validate_json(_read_payload(path))
-    stored = StoredCheck(check=check, retained_at=utcnow())
+    retained_at = utcnow()
+    stored = StoredCheck(check=check, retained_at=retained_at, receipt_sha256=_receipt_hash(check, retained_at))
     content = stored.model_dump_json().encode("utf-8")
     if len(content) > MAX_BATCH_BYTES:
         raise ValueError("normalized notice batch exceeds the byte limit")
@@ -240,6 +249,7 @@ def _current_notices(publisher: Publisher, receipts: list[StoredCheck]) -> tuple
             content = notice.model_dump_json()
             observed[content] = min(observed.get(content, receipt.retained_at), receipt.retained_at)
     current: dict[str, DisplayNotice] = {}
+    link_starts: dict[str, datetime] = {}
     conflicts = 0
     for key, sightings in groups.items():
         latest = max(sightings)
@@ -253,8 +263,14 @@ def _current_notices(publisher: Publisher, receipts: list[StoredCheck]) -> tuple
                 if not history or history[-1][1] != content:
                     history.append((observed, content, retained))
         checked, final, recorded = history[-1]
+        final_notice = Notice.model_validate_json(final)
+        if final_notice.replaces is not None:
+            for observed, contents in reversed(sorted(sightings.items())):
+                if len(contents) != 1 or Notice.model_validate_json(next(iter(contents))).replaces != final_notice.replaces:
+                    break
+                link_starts[key] = observed
         current[key] = DisplayNotice(
-            **Notice.model_validate_json(final).model_dump(),
+            **final_notice.model_dump(),
             publisher=publisher, checked_at=checked, recorded_at=recorded, revision=len(history),
         )
     links: dict[str, str] = {}
@@ -262,7 +278,7 @@ def _current_notices(publisher: Publisher, receipts: list[StoredCheck]) -> tuple
         target = notice.replaces
         if target is None:
             continue
-        if target not in groups or min(groups[target]) >= notice.checked_at:
+        if target not in groups or min(groups[target]) >= link_starts[notice.notice_id]:
             conflicts += 1
         else:
             links[notice.notice_id] = target

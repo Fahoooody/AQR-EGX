@@ -140,3 +140,20 @@ def test_circular_replacements_are_visible_as_unresolved(tmp_path):
 def test_timezone_limits_are_validation_errors(clock):
     with pytest.raises(ValidationError):
         feed.NoticeCheck.model_validate(dict(bundle(20), checked_at=clock))
+
+def test_retention_clock_tamper_is_reported_as_unreadable(tmp_path):
+    receipt = publish(tmp_path, bundle(21, notice()), retained=at(25))
+    disk = json.loads(receipt.read_bytes())
+    disk["retained_at"] = at(22).isoformat()
+    receipt.write_text(json.dumps(disk), encoding="utf-8")
+    result = feed.read_feed(tmp_path, now=at(24))
+    assert result.unreadable_batches == 1 and result.notices == []
+
+
+def test_title_edit_cannot_promote_a_forward_replacement_reference(tmp_path):
+    publish(tmp_path, bundle(20, notice("a", replaces="b")))
+    publish(tmp_path, bundle(21, notice("b")))
+    publish(tmp_path, bundle(22, notice("a", title="New title only", replaces="b")))
+    result = feed.read_feed(tmp_path, now=at(24))
+    assert {n.notice_id for n in result.notices} == {"a", "b"}
+    assert result.conflicting_notices == 1
