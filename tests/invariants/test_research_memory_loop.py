@@ -721,7 +721,18 @@ def test_competition_rounds_resume_and_rank_variants_by_development_net_return(r
     assert "Source dated 1993-12-31" in provider.calls[0]["user"]
     result, revised = CP.results(store, campaign.campaign_id)
     assert result.metrics["development_net_return_pct"] is not None
+    assert result.metrics["n_trials_family"] == 3
     assert revised.metrics["development_net_return_pct"] is not None
+    assert findings.campaign_summary(store, campaign)["experiments"][0]["metrics"]["development_net_return_pct"] == (
+        result.metrics["development_net_return_pct"]
+    )
+    many_sources = [{**campaign.seed_sources[0], "source_id": f"paper-{i}"} for i in range(20)]
+    review_campaign = campaign.model_copy(update={"seed_sources": many_sources})
+    crowded = EV.build_packet(store, review_campaign, 3)
+    assert len(crowded.items) <= EV.MAX_ITEMS
+    assert crowded.focus_item in {item.item_id for item in crowded.items if item.kind == "memory"}
+    assert "src:paper-0" in {item.item_id for item in EV.build_packet(store, review_campaign, 1).items}
+    assert "src:paper-0" not in {item.item_id for item in crowded.items}
     trial = store.get(C.TrialRecord, result.selection_trial_id)
     assert trial.config["selection_objective"] == "net_return"
     assert trial.config["selection_rule"].startswith("max training compounded net return")
@@ -735,6 +746,31 @@ def test_competition_rounds_resume_and_rank_variants_by_development_net_return(r
         CP.select_base(store, campaign, memory_id, by="owner", reason="switch")
     with pytest.raises(ValueError, match="cannot be manually revised"):
         MEM.correct(store, memory_id, by="owner", reason="switch")
+    other = _competition(store)
+    assert other.campaign_id != campaign.campaign_id
+    report, _ = _run(store, other, provider=_script(baseline))
+    assert report.iterations[0].proposal_status == "ACCEPTED"
+    assert CP.results(store, other.campaign_id)[0].metrics["n_trials_family"] == 3
+
+
+def test_competition_revisions_are_hidden_before_cutoff_and_block_a_changed_snapshot(fresh):
+    campaign = _competition(fresh)
+    before = EV.build_packet(fresh, campaign, 1)
+    cols = ("security_id, session, open, high, low, close, volume, value_traded, trades, currency, adjusted, origin, "
+            "observation_id, available_at, recorded_at, verification, version")
+    fresh.conn.execute(
+        f"INSERT INTO price_bars({cols}) SELECT security_id, session, NULL, high, low, close, volume, value_traded, "
+        "trades, currency, adjusted, origin, observation_id, '2099-01-01T00:00:00+00:00', "
+        "'2099-01-01T00:00:00+00:00', verification, version + 1 FROM price_bars WHERE session=?",
+        (campaign.policy.research_end.isoformat(),),
+    )
+    after = EV.build_packet(fresh, campaign, 1)
+    assert before.available_fields == after.available_fields
+    assert before.data_hash == after.data_hash
+    provider = FixtureResearchProvider()
+    report, _ = _run(fresh, campaign, provider)
+    assert report.stop_reason == "PREREQUISITE: frozen competition replay inputs changed"
+    assert not provider.calls
 
 
 def test_competition_factor_prefix_matches_after_future_rows_are_changed():

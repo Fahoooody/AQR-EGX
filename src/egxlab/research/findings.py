@@ -44,7 +44,7 @@ STOP_TEXT = {
     "CALL_OUTCOME_UNKNOWN": "Paused: an AI request was sent but its result is unknown, so nothing more is sent until "
                             "the owner chooses to retry it once or abandon it",
 }
-KEY_METRICS = ("net_mean", "net_mean_ci_low", "net_mean_ci_high", "oos_sessions", "net_mean_2x_cost", "dsr",
+KEY_METRICS = ("development_net_return_pct", "net_mean", "net_mean_ci_low", "net_mean_ci_high", "oos_sessions", "net_mean_2x_cost", "dsr",
                "n_trials_search", "max_drawdown", "turnover_ann")
 
 

@@ -46,7 +46,7 @@ from egxlab.agents import roles as R
 from egxlab.agents.providers import NoneProvider, Provider, RunBudget
 from egxlab.contracts import content_hash, utcnow
 from egxlab.db.store import Store
-from egxlab.execution.fees import get_profile
+from egxlab.execution.fees import get_profile, pin_home_profiles
 from egxlab.features.spec import SpecError, validate_expr
 from egxlab.marketdata import bars_asof
 from egxlab.marketdata import sessions as market_sessions
@@ -113,7 +113,8 @@ def prerequisites(store: Store, camp: CP.ResearchCampaign, allowed_origins: set[
                 f"at least {need} are needed")
     if camp.mode == "competition" and cal[0] != camp.policy.source_before:
         return "PREREQUISITE: the first replay session changed after sources were frozen"
-    cov = EV.field_coverage(store, camp.origin, camp.base_config.get("knowledge", "recorded"), camp.policy.research_end)
+    cov = EV.field_coverage(store, camp.origin, camp.base_config.get("knowledge", "recorded"), camp.policy.research_end,
+                            as_of_end=camp.mode == "competition")
     thin = [f"{f} {cov[f]:.0%}" for f in ("close", "volume") if cov[f] < EV.COVERAGE_MIN]
     if thin:
         return "PREREQUISITE: research bars lack " + ", ".join(thin) + " (at least 90% needed)"
@@ -268,6 +269,9 @@ def _extra_trials(store: Store, camp: CP.ResearchCampaign, fam: str, sk: str) ->
     camp_trials = [t for t in CP.campaign_trials(store, camp.campaign_id) if t.family != fam]
     camp_other = {t.trial_id for t in camp_trials}
     pool = {t.trial_id: t for t in camp_trials}
+    if camp.mode == "competition":
+        sharpes = REG.variant_sharpes([t for t in camp_trials if EV.trial_exclusion(t, camp, cal) is None])
+        return len(camp_trials), "other trials in this competition campaign", sharpes
     hyps: dict[str, str | None] = {}
     same_struct = set()
     for t in store.query(C.TrialRecord, where="json_extract(payload,'$.origin')=?", params=(camp.origin.value,)):
@@ -390,11 +394,10 @@ def validate_proposal(store: Store, camp: CP.ResearchCampaign, it: int, packet: 
                      f"software uses {need}")
     cal = market_sessions(store, origins=[camp.origin])
     prior = EV.prior_runs(store, camp.origin, cal)
-    visible_trial_ids = {trial_id for item in packet.items for trial_id in item.trial_ids}
+    if camp.mode == "competition":
+        own_hypotheses = set(CP.campaign_hypothesis_ids(store, camp.campaign_id))
+        prior = [r for r in prior if r["hypothesis_id"] in own_hypotheses]
     for r in prior:      # a run this campaign may not see is referred to without its id
-        if camp.mode == "competition" and not set(r["trial_ids"]) <= visible_trial_ids:
-            r["ref"] = "withheld (a run outside this campaign's permitted evidence)"
-            continue
         trials = [store.get(C.TrialRecord, x) for x in r["trial_ids"]]
         if any(x is None or EV.trial_exclusion(x, camp, cal) for x in trials):
             r["ref"] = "withheld (a run outside this campaign's permitted evidence)"
@@ -435,7 +438,7 @@ def validate_proposal(store: Store, camp: CP.ResearchCampaign, it: int, packet: 
                   "grid": [dict(v) for v in variants],
                   "search_accounting": {"extra_trials": extra, "basis": basis, "trial_sharpes": sharpes}}
     if camp.mode == "competition":
-        run_config["selection_objective"] = objective
+        run_config.update(selection_objective=objective, competition_campaign_id=camp.campaign_id)
     hid = "hyp_x" + content_hash([camp.campaign_id, it, skey, packet.data_hash])[:16]      # one hypothesis per iteration
     return rec("ACCEPTED", notes, kind=kind, hypothesis_id=hid, variant_of=variant_of, replication_of=replication + retry,
                run_config=run_config, **ids)
@@ -465,8 +468,11 @@ def _benchmark(store: Store, camp: CP.ResearchCampaign, oos: pd.Series | None) -
             "out-of-sample sessions")
     if oos is None or oos.dropna().empty:
         return {"description": desc, "mean": None, "note": "unavailable (no out-of-sample returns in this process)"}
-    df = bars_asof(store, None, knowledge=camp.base_config.get("knowledge", "recorded"), origins=[camp.origin])
-    df = df[df["session"] <= camp.policy.research_end]
+    end = camp.policy.research_end
+    cutoff = RN._cutoff(end) if camp.mode == "competition" else None
+    df = bars_asof(store, cutoff, knowledge=camp.base_config.get("knowledge", "recorded"), origins=[camp.origin], end=end)
+    if df.empty:
+        return {"description": desc, "mean": None, "note": "no comparable prices at the cutoff"}
     px = df.pivot(index="session", columns="security_id", values="close").sort_index()
     ew = (px.shift(-1) / px - 1.0).mean(axis=1, skipna=True)
     r = oos.dropna()
@@ -766,10 +772,18 @@ def run_campaign(store: Store, campaign_id: str, *, iterations: int | None = Non
                 stop = None
             if stop:
                 break
+            read_view = ro
+            if camp.mode == "competition":
+                ro.conn.execute("BEGIN")
+                read_view = pin_home_profiles(ro)
+                end = camp.policy.final_end or camp.policy.research_end
+                if RN.competition_input_digest(read_view, camp.origin, camp.base_config, end) != camp.policy.input_digest:
+                    stop = "PREREQUISITE: frozen competition replay inputs changed"
+                    break
             it, resumed = _begin(store, camp, clock)
             t0 = clock()
             try:
-                out = _iteration(store, ro, camp, it, resumed, researcher=researcher, critic=critic, budget=budget,
+                out = _iteration(store, read_view, camp, it, resumed, researcher=researcher, critic=critic, budget=budget,
                                  run_id=report.run_id, seed=seed, code_revision=code_revision, clock=clock)
             except Exception as e:  # noqa: BLE001 - recorded; KeyboardInterrupt/SystemExit leave the iteration resumable
                 out = IterationOutcome(it, resumed, "LOOP_ERROR", None, f"LOOP_ERROR: {type(e).__name__}: {e}", 0, None)
@@ -780,6 +794,9 @@ def run_campaign(store: Store, campaign_id: str, *, iterations: int | None = Non
                 report.iterations.append(out)
                 stop = out.stop
                 break
+            finally:
+                if ro.conn.in_transaction:
+                    ro.conn.rollback()
             if out.paused:
                 CP.append_event(store, camp, "ITERATION_PAUSED", iteration=it, at=clock(),
                                 detail={"elapsed_s": (clock() - t0).total_seconds(), "stop_reason": out.stop,

@@ -49,7 +49,7 @@ from egxlab.features.spec import FIELDS, OPS
 from egxlab.marketdata import bars_asof
 from egxlab.marketdata import sessions as market_sessions
 from egxlab.research import campaign as CP
-from egxlab.research.runner import DEFAULT_PARAMS
+from egxlab.research.runner import DEFAULT_PARAMS, _cutoff
 
 RETRIEVAL_VERSION = "deterministic-retrieval/1"
 TEXT_MAX = 320
@@ -246,21 +246,22 @@ def required_fields(expr: dict, variants: list[dict[str, Any]]) -> list[str]:
 
 
 # ------------------------------------------------------------------------------------------ data facts
-def _bars(store: Store, origin: C.Origin, knowledge: str, end: date):
-    df = bars_asof(store, None, knowledge=knowledge, origins=[origin])
+def _bars(store: Store, origin: C.Origin, knowledge: str, end: date, *, as_of_end: bool = False):
+    df = bars_asof(store, _cutoff(end) if as_of_end else None, knowledge=knowledge, origins=[origin])
     return df[df["session"] <= end] if not df.empty else df
 
 
-def field_coverage(store: Store, origin: C.Origin, knowledge: str, end: date) -> dict[str, float]:
-    df = _bars(store, origin, knowledge, end)
+def field_coverage(store: Store, origin: C.Origin, knowledge: str, end: date, *,
+                   as_of_end: bool = False) -> dict[str, float]:
+    df = _bars(store, origin, knowledge, end, as_of_end=as_of_end)
     if df.empty:
         return {f: 0.0 for f in FIELDS}
     return {f: round(float(df[f].notna().mean()), 4) for f in FIELDS}
 
 
-def data_hash(store: Store, origin: C.Origin, knowledge: str, end: date) -> str:
+def data_hash(store: Store, origin: C.Origin, knowledge: str, end: date, *, as_of_end: bool = False) -> str:
     """Identical to the runner's ``_Context.data_hash`` for the same origin, clock and end."""
-    df = _bars(store, origin, knowledge, end)
+    df = _bars(store, origin, knowledge, end, as_of_end=as_of_end)
     cols = ["security_id", "session", "open", "high", "low", "close", "volume", "version"]
     return content_hash([[str(v) for v in row] for row in df[cols].itertuples(index=False, name=None)])
 
@@ -445,7 +446,7 @@ def _memory_items(store: Store, camp: CP.ResearchCampaign, calendar: list[date],
     referenced: set[str] = set()
     for m in store.query(MEM.ResearchMemoryEntry):
         referenced.update(m.trial_ids)
-    heads = MEM.heads(store)
+    heads = MEM.heads(store, camp.campaign_id) if camp.mode == "competition" else MEM.heads(store)
     head_id = {m.entry_key: m.memory_id for m in heads}
     items, versions = [], []
     for m in heads:
@@ -517,15 +518,13 @@ def build_packet(store: Store, camp: CP.ResearchCampaign, iteration: int, *, now
     calendar = market_sessions(store, origins=[camp.origin])
     knowledge = camp.base_config.get("knowledge", "recorded")
     end = camp.policy.research_end
-    current_hash = data_hash(store, camp.origin, knowledge, end)
+    competition = camp.mode == "competition"
+    current_hash = data_hash(store, camp.origin, knowledge, end, as_of_end=competition)
     excluded: dict[str, int] = {}
     mem_items, referenced, _ = _memory_items(store, camp, calendar, current_hash, excluded)
-    run_items = _trial_run_items(store, camp, calendar, referenced, current_hash, excluded)
+    run_items = [] if competition else _trial_run_items(store, camp, calendar, referenced, current_hash, excluded)
     for it in run_items:                                  # variants and replications among older runs
         it.setdefault("variant_of", [])
-    if camp.mode == "competition":
-        mem_items = [item for item in mem_items if item["campaign_id"] == camp.campaign_id]
-        run_items = []
     pool = mem_items + run_items
     _mark_conflicts(pool)
 
@@ -559,7 +558,15 @@ def build_packet(store: Store, camp: CP.ResearchCampaign, iteration: int, *, now
             s += 1
         return (-s, it.get("_created", ""), it["item_id"])
 
-    limit = max(0, max_items - len(camp.seed_sources))
+    sources = camp.seed_sources
+    if competition:
+        if max_items < 2:
+            raise ValueError("competition packets need room for one source and one experiment")
+        # Reserve feedback slots even for large libraries. Resumed rounds reuse their recorded packet.
+        source_count = min(len(sources), max_items // 2)
+        offset = (iteration - 1) * source_count % len(sources)
+        sources = (sources[offset:] + sources[:offset])[:source_count]
+    limit = max(0, max_items - len(sources))
     ranked = sorted(pool, key=score)
     chosen = ranked[:limit]
     by_item = {it["item_id"]: it for it in pool}
@@ -578,21 +585,24 @@ def build_packet(store: Store, camp: CP.ResearchCampaign, iteration: int, *, now
     items = [EvidenceItem(**{k: v for k, v in it.items() if not k.startswith("_")}) for it in chosen]
     items += [EvidenceItem(item_id=f"src:{s['source_id']}", kind="source", origin=camp.origin, title=_t(s.get("citation")),
                            mechanism=_t(s.get("text"), 600), outcome="SOURCE", evidence_use="source text; no results")
-              for s in camp.seed_sources]
-    if camp.mode == "competition":
+              for s in sources]
+    if competition:
         dates = {f"src:{source['source_id']}": source["available_on"] for source in camp.seed_sources}
         items = [item.model_copy(update={"evidence_use": f"Source dated {dates[item.item_id]}; no results"})
                  if item.kind == "source" else item for item in items]
     from egxlab.research.campaign import campaign_trials
 
     n_campaign = len(campaign_trials(store, camp.campaign_id))
-    n_origin = store.conn.execute("SELECT COUNT(*) FROM docs WHERE kind='TrialRecord' AND origin=?",
-                                  (camp.origin.value,)).fetchone()[0]
+    accounting = {"trials_this_campaign": n_campaign}
+    if not competition:
+        accounting["trials_same_origin"] = store.conn.execute(
+            "SELECT COUNT(*) FROM docs WHERE kind='TrialRecord' AND origin=?", (camp.origin.value,),
+        ).fetchone()[0]
     body = dict(campaign_id=camp.campaign_id, iteration=iteration, policy_version=camp.policy.version, market=camp.market,
                 origin=camp.origin, research_end=end, focus_item=focus["item_id"] if focus else None, items=items,
                 excluded=dict(sorted(excluded.items())),
                 memory_versions=sorted(it.memory_id for it in items if it.memory_id),
-                available_fields=field_coverage(store, camp.origin, knowledge, end),
+                available_fields=field_coverage(store, camp.origin, knowledge, end, as_of_end=competition),
                 supported={"operators": sorted(OPS), "fields": list(FIELDS), "params": list(STRATEGY_PARAMS),
                            "max_variants": camp.budgets.max_variants,
                            "strategy_shape": "long-only top-k equal weight; fills at the next eligible session",
@@ -600,7 +610,7 @@ def build_packet(store: Store, camp: CP.ResearchCampaign, iteration: int, *, now
                                "search": "propose distinct allowed formulas; vary parameters within a formula family",
                                "source_before": camp.policy.source_before.isoformat()}
                               if camp.mode == "competition" else {})},
-                search_accounting={"trials_this_campaign": int(n_campaign), "trials_same_origin": int(n_origin)},
+                search_accounting=accounting,
                 data_hash=current_hash)
     pid = "evp_" + content_hash(body)[:20]
     return EvidencePacket(packet_id=pid, built_at=now or utcnow(), **body)

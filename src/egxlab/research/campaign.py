@@ -62,6 +62,7 @@ class EvaluationPolicy(Frozen):
     final_access: str = "never by the exploratory loop; researchers and critics never receive final-period results"
     version: str = POLICY_VERSION
     source_before: date | None = None          # competition sources must predate this session
+    input_digest: str | None = None            # frozen replay inputs through the final stored date
 
 
 class Budgets(Frozen):
@@ -279,9 +280,14 @@ def create_campaign(store: Store, *, title: str, objective: str, origin: C.Origi
     now = now or utcnow()
     reasons = EV.exposure_reasons(store, MARKET, origin, after[0], after[-1], cal) if after else []
     kind = "WITHHELD_HISTORY" if after and not reasons else "FORWARD_ONLY"
+    input_digest = None
+    if competition:
+        from egxlab.research.runner import competition_input_digest
+
+        input_digest = competition_input_digest(store, origin, cfg, after[-1] if after else end)
     policy = EvaluationPolicy(research_end=end, final_start=after[0] if after else None, final_end=after[-1] if after else None,
                               final_kind=kind, forward_from=now, exposure_at_freeze=reasons,
-                              source_before=cal[0] if competition else None)
+                              source_before=cal[0] if competition else None, input_digest=input_digest)
     identity = [title, origin.value, end.isoformat(), now.isoformat()]
     if competition:
         identity.extend(["competition", cfg, sources, policy.model_dump(mode="json")])

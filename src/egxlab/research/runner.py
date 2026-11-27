@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import math
 import traceback
+from hashlib import sha256
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from decimal import Decimal
@@ -35,7 +36,7 @@ import pandas as pd
 from scipy import stats as sps
 
 from egxlab import contracts as C
-from egxlab.contracts import content_hash, utcnow
+from egxlab.contracts import canonical_json, content_hash, utcnow
 from egxlab.db.store import ReadOnlyStore, Store
 from egxlab.execution import definition as DEF
 from egxlab.execution.fees import cost_model, get_profile, pin_home_profiles, scale_rulebook_fees
@@ -299,6 +300,25 @@ class _Context:
         return x.factor, x.liquidity, x.volume
 
 
+def competition_input_digest(store: Store, origin: C.Origin, config: dict[str, Any], end: date) -> str:
+    """Fingerprint complete bar revisions and replay assumptions, including the sealed dates."""
+    pinned = pin_home_profiles(store)
+    cfg = {**DEFAULT_CONFIG, **config, "origin": origin.value}
+    ctx = _Context(pinned, {"field": "close"}, cfg)
+    bars = sha256()
+    rows = store.conn.execute(
+        "SELECT * FROM price_bars WHERE origin=? AND session<=? ORDER BY security_id, session, version",
+        (origin.value, end.isoformat()),
+    )
+    for row in rows:
+        bars.update(canonical_json(list(row)).encode("utf-8") + b"\n")
+    return content_hash({
+        "bars": bars.hexdigest(), "sessions": [d for d in ctx.calendar if d <= end],
+        "actions": ctx.actions_hash(end), "context": ctx.context_manifest(end),
+        "cost": DEF.cost_identity(cfg["cost_profile"], store=pinned),
+    })
+
+
 # ------------------------------------------------------------------ strategy run
 def simulate_variant(ctx: _Context, p: dict[str, Any], end: date, cost_multiplier: float = 1.0) -> _Run:
     """Top-k equal-weight long-only replay of one variant through ``end`` (inclusive)."""
@@ -437,7 +457,9 @@ def run_hypothesis(store_ro: Store, writer: Store, hypothesis: C.Hypothesis, *, 
         if status not in (C.HypothesisStatus.FROZEN, C.HypothesisStatus.EVALUATING):
             raise ValueError(f"hypothesis {hid} is {status.value}, not FROZEN")
         expr = expr_from_formula(hypothesis.formula)
-        ctx = _Context(store_ro, expr, cfg)
+        competition_id = cfg.get("competition_campaign_id")
+        cutoff = _cutoff(date.fromisoformat(cfg["research_end"])) if competition_id else None
+        ctx = _Context(store_ro, expr, cfg, cutoff=cutoff)
         calendar = list(ctx.calendar)
         if cfg.get("research_end"):
             # a date frozen by a research campaign: sessions after it are never part of this run's research period,
@@ -651,6 +673,8 @@ def run_hypothesis(store_ro: Store, writer: Store, hypothesis: C.Hypothesis, *, 
         m.update(net_mean_ci_low=ci.lower, net_mean_ci_high=ci.upper)
         # DSR with the family's full trial count (incl. errors and this trial) and variance of trial Sharpes
         fam_trials = REG.family_trials(writer, fam)
+        if competition_id:
+            fam_trials = [t for t in fam_trials if (t.config or {}).get("competition_campaign_id") == competition_id]
         end_iso = research_end.isoformat()
 
         def within(t: C.TrialRecord) -> bool:
