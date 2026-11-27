@@ -21,6 +21,8 @@ from typing import Any, Generic, Literal, TypeVar
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr, field_validator
 from pydantic import model_validator
 
+from egxlab.market.official_notices import NoticeFeed
+
 API_VERSION = "egx-api/1"
 Context = Literal["REPORT_SNAPSHOT", "STORED_HISTORY", "LIVE_RECORDS", "RESEARCH", "SYSTEM", "STAGING_DESCRIPTIVE",
                   "LIBRARY", "SESSION", "PREFERENCES", "MARKET_DATA"]
@@ -1013,6 +1015,13 @@ class Collector(Model):
     note: str
 
 
+class CalendarHealth(Model):
+    covered_from: date | None = None
+    covered_to: date | None = None
+    verification: str
+    coverage_state: Literal["COVERED", "RENEW_SOON", "OUTSIDE_COVERAGE", "UNAVAILABLE"]
+
+
 class System(Model):
     counts: Counts | None
     blockers: list[Blocker]
@@ -1028,6 +1037,7 @@ class System(Model):
     latest_backup_age_days: int | None
     ai: dict[str, Any]
     collector: Collector
+    calendar: CalendarHealth | None = None
 
 
 class FreshnessRow(Model):
@@ -1330,6 +1340,7 @@ class MarketDataStatus(Model):
 
 
 class MarketStatus(Model):
+    official_notices: NoticeFeed | None = None
     available: bool
     reason: str | None = None
     built_at_utc: datetime | None = None

@@ -417,7 +417,10 @@ class EgxDisclosureClient:
             max_bytes=MAX_DOCUMENT_BYTES,
             allowed_hosts=ALLOWED_DOCUMENT_HOSTS,
         )
-        if any(marker in payload_bytes[:20000].lower() for marker in CHALLENGE_MARKERS):
+        prefix = payload_bytes[:20000].lower()
+        media_type = (evidence.content_type or "").partition(";")[0].strip().lower()
+        f5_challenge = media_type == "text/html" and (b"/tspd/" in prefix or b'window["bobcmn"]' in prefix)
+        if f5_challenge or any(marker in prefix for marker in CHALLENGE_MARKERS):
             raise SourceRefused(
                 "document response contains an access-refusal or bot-check marker",
                 request=evidence,

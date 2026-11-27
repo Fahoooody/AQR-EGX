@@ -784,3 +784,55 @@ describe("the market-data screen", () => {
     expect(within(histSection).queryByText(/suspended/i)).toBeNull();
   });
 });
+
+describe("official market notices", () => {
+  const makeNotice = (id: string, isin: string | null, kind: string, title: string) => ({
+    publisher: "EGX", notice_id: id, isin, kind, title,
+    source_url: "https://www.egx.com.eg/en/notice.aspx?id=100", published_on: "2026-11-19",
+    effective_on: "2026-11-24", effective_at: null, ends_at: null,
+    checked_at: "2026-11-20T17:00:00Z", recorded_at: "2026-11-20T17:01:00Z", revision: 2, replaces: null,
+  });
+  const noticeFeed = {
+    sources: [{ publisher: "EGX", index_url: "https://beta.egx.com.eg/en/media-center", state: "REFUSED",
+      detail: "Source returned a refusal", checked_at: "2026-11-21T17:00:00Z", last_notice_check: "2026-11-20T17:00:00Z" }],
+    notices: [
+      makeNotice("market", null, "CLOSURE", "Market calendar item"),
+      makeNotice("comi", "EGS60182C010", "SUSPENSION", "Applicable notice"),
+      makeNotice("other", "EGS65511C015", "RESUMPTION", "Unrelated security notice"),
+    ],
+    unreadable_batches: 0,
+    conflicting_notices: 0,
+  };
+
+  it("shows dated notices and refusals even with no price snapshot", async () => {
+    H.status = envelope(MarketStatus).parse(status({ available: false, official_notices: noticeFeed }));
+    H.list = list([]);
+    mount({ view: "market" });
+    expect(await screen.findByText(/Market calendar item/)).toBeTruthy();
+    expect(screen.getByText(/Source returned a refusal/)).toBeTruthy();
+    expect(screen.getAllByRole("link", { name: "EGX source" })[0]?.getAttribute("href")).toMatch(/egx\.com\.eg/);
+    expect(screen.getAllByText(/revision 2/)).toHaveLength(3);
+  });
+
+  it("shows only matching stock notices on the live security page", async () => {
+    H.status = envelope(MarketStatus).parse(status({ official_notices: noticeFeed }));
+    H.list = list([row()]);
+    H.card = card();
+    H.history = new ApiError(404, "not_found", "No price history");
+    mount({ view: "market", market: "EGS60182C010" });
+
+    const selected = await screen.findByRole("region", { name: "Official notices for this security" });
+    await within(selected).findByText(/Applicable notice/);
+    expect(within(selected).queryByText(/Unrelated security notice|Market calendar item/)).toBeNull();
+  });
+
+  it("retains the selected security notices when the price snapshot is missing", async () => {
+    H.status = envelope(MarketStatus).parse(status({ available: false, official_notices: noticeFeed }));
+    H.list = list([]);
+    mount({ view: "market", market: "EGS60182C010" });
+
+    const selected = await screen.findByRole("region", { name: "Official notices for this security" });
+    await within(selected).findByText(/Applicable notice/);
+    expect(within(selected).queryByText(/Unrelated security notice|Market calendar item/)).toBeNull();
+  });
+});

@@ -14,9 +14,10 @@ import { DatedLine } from "../charts";
 import { day, money, num, stamp, toNumber, UNAVAILABLE, type UrlState } from "../lib";
 import type {
   TMarketAnnouncement, TMarketComponent, TMarketCorporateAction, TMarketDataStatus, TMarketFinancialSummary,
-  TMarketSecurityCard, TMarketSecurityRow, TMarketStates,
+  TMarketSecurityCard, TMarketSecurityRow, TMarketStates, TOfficialNoticeFeed,
 } from "../schemas";
 import { SimplePageNav } from "../simple/SimplePageNav";
+import { OfficialNotices } from "./OfficialNotices";
 import { BCard, BHead, BPage } from "../shell/Bento";
 import { TickStrip } from "./overview/charts";
 import { ScrollRegion } from "../scrollRegion";
@@ -904,7 +905,8 @@ function StatesBlock({ states }: { states: TMarketStates }) {
   );
 }
 
-function SecurityDetail({ isin, invalid, theme }: { isin: string; invalid: boolean; theme: string }) {
+function SecurityDetail({ isin, invalid, theme, feed }: { isin: string; invalid: boolean; theme: string; feed?: TOfficialNoticeFeed | null }) {
+  const notices = <OfficialNotices feed={feed} isin={isin} />;
   const q = useQuery({ queryKey: ["market-security", isin], queryFn: () => api.marketSecurity(isin), enabled: !invalid });
   if (invalid) {
     return <Note tone="warn">The security in the address is not a valid identifier. Choose one from the list; no other security is shown in its place.</Note>;
@@ -912,7 +914,7 @@ function SecurityDetail({ isin, invalid, theme }: { isin: string; invalid: boole
   if (q.isLoading) return <Loading what="Loading the security's record" />;
   if (q.error) {
     if (q.error instanceof ApiError && q.error.status === 404) {
-      return <Note tone="warn">{isin} is not in this snapshot. No other security is shown in its place.</Note>;
+      return <><Note tone="warn">{isin} is not in this snapshot. No other security is shown in its place.</Note>{notices}</>;
     }
     return <ErrorBox error={q.error} />;
   }
@@ -959,6 +961,7 @@ function SecurityDetail({ isin, invalid, theme }: { isin: string; invalid: boole
       <Section title="Volume and traded value" id="md-numbers"><NumbersBlock card={d} /></Section>
       <Section title="Financial summaries" id="md-financials"><FinancialsBlock items={d.financials} /></Section>
       <Section title="Announcements" id="md-announcements"><AnnouncementsBlock items={d.announcements} /></Section>
+      {notices}
       <Section title="Corporate actions" id="md-actions"><ActionsBlock items={d.corporate_actions} /></Section>
       <Section title="Sources and raw records" id="md-sources"><SourcesBlock items={d.sources} /></Section>
       <Section title="What is missing, stale, conflicting, quarantined or failed" id="md-states"><StatesBlock states={d.states} /></Section>
@@ -1092,6 +1095,8 @@ export function MarketDataPage({ url, go, theme }: {
         each record below.
       </Note>
 
+      <OfficialNotices feed={sd?.official_notices} />
+
       <Section title="Collection status" id="md-status">
         <span className="tiny">
           Read from the running service. Refresh (at the top of this page) re-reads the snapshot it serves; it does not collect or build anything.
@@ -1185,9 +1190,10 @@ export function MarketDataPage({ url, go, theme }: {
         </Section>
       ) : null}
 
+      {sd?.available === false && url.market && !invalidPick ? <OfficialNotices feed={sd.official_notices} isin={url.market} /> : null}
       {ready ? (
         url.market || invalidPick
-          ? <SecurityDetail isin={url.market ?? ""} invalid={invalidPick} theme={theme} />
+          ? <SecurityDetail isin={url.market ?? ""} invalid={invalidPick} theme={theme} feed={sd?.official_notices} />
           : <Empty title="No security selected" icon="info">
             Choose a security from the list to see its price and freshness, its history, volume and traded value, its
             financial summaries, announcements, corporate actions, sources and the states recorded against it.
