@@ -196,3 +196,38 @@ back completely, stop using the shortcut; nothing else depends on the browser in
   (`egxlab daily --profile ...`), never by editing an issued report.
 * `Store.open_readonly` fails on Windows home paths longer than 260 characters.
 * Uploading documents from the browser is not offered; documents are added with `egxlab library add`.
+
+## The AQR Lab Windows app (T-112)
+
+AQR Lab can also run as its own Windows app: one click on **AQR Lab** (Desktop or Start menu) opens the same home in its
+own window (WebView2, the Edge engine that ships with Windows). Nothing else changes: it is the same interface and the
+same local server on 127.0.0.1, started through `scripts\egx_app.ps1`.
+
+* **Install or update.** Run `AQR-Lab-<version>.exe` (per user; no administrator rights). Build one from a clean checkout
+  with `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build_desktop_installer.ps1`; it is written to
+  `Documents\ChatGPT\AQR\outputs\aqr_lab_installers` with a manifest of every file and its SHA-256. The WebView2 SDK
+  package it needs (`Microsoft.Web.WebView2` 1.0.4370.26, hash in the script) must already be in
+  `%LOCALAPPDATA%\AQR Lab\build-cache\webview2\1.0.4370.26`.
+* **Where things are.** Code: `%LOCALAPPDATA%\Programs\AQR Lab\versions\<version>` (one folder per version; earlier
+  versions stay for rollback, `current.txt` names the newest). Each version's `data` and `config` are links (junctions)
+  to this project folder, so market data, research homes, portfolio records, settings and backups stay exactly where they
+  are and an update replaces only code. Launch settings: `%LOCALAPPDATA%\AQR Lab\launch.env` (mode, port, home and data
+  folders), written on the first install only and never changed by an update; edit it and reopen the app. The window's
+  own profile (theme choice) and its logs are in the same folder.
+* **Python.** The app uses the Python chosen by the launcher (`config\launcher.local.env`, then the project's `.venv`). The
+  launcher always puts the installed version's `src` first and refuses to start if Python would import `egxlab` from any
+  other folder (for example the main checkout through an editable install).
+* **Opening and closing.** A second click brings the open window forward. If the launcher finds the same interface already
+  running (same home and folders), the window reuses it and leaves it running when closed; otherwise closing the window
+  stops the interface it started. If anything stops the start, the launcher's message is shown in a dialog and saved in
+  `%LOCALAPPDATA%\AQR Lab\logs`.
+* **Collection does not depend on the window.** The collector is its own scheduled Windows task and runs (only while the
+  PC is on and awake) whether or not AQR Lab is open. The installer does not touch it. Home shows the last successful
+  collection, missed sessions and the catch-up state, from the collector's own records (see `docs/API.md`,
+  `/api/v1/collection/catch-up`).
+* **Removing an old version.** Delete its folder in File Explorer, which removes the `data` and `config` links without
+  touching what they point to. Never remove a version folder with a recursive command-line delete.
+* **Checked how.** `scripts\desktop_update_test.ps1 -PackageA <old.exe> -PackageB <new.exe>` installs both into a scratch
+  folder against copies of the homes (port 8801), opens each through its shortcut, writes a layout, a theme choice and a
+  backup with A, and proves after the update that data, config, launch settings and the window profile are unchanged,
+  that B serves its own build and code, and that the scheduled task is unchanged.

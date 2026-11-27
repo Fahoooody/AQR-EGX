@@ -467,6 +467,10 @@ def cmd_app(a):
           "Scheduled jobs run separately and are not affected.")
     if not a.no_browser:
         threading.Thread(target=open_when_ready, daemon=True).start()
+    if collector_root is not None:
+        # the first read of every capture's provenance takes seconds; do it now so Home's Collection widget answers at once
+        from egxlab.api.catch_up import collection_catch_up
+        threading.Thread(target=lambda: collection_catch_up(collector_root), daemon=True).start()
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning", access_log=False)
 
 

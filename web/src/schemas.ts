@@ -1314,3 +1314,22 @@ export interface NumericFactVerifyBody {
   verified_reporting_basis: "CONSOLIDATED" | "STANDALONE";
   confirmed: boolean;
 }
+
+// T-112: collection catch-up (src/egxlab/api/contracts.py, CollectionCatchUp)
+export const CollectionRun = z.object({
+  session_date: day.nullable().default(null), collected_at_utc: z.string().nullable().default(null), capture: z.string(),
+  status: z.enum(["succeeded", "failed"]).nullable().default(null), error: z.string().nullable().default(null),
+});
+export const MissedSession = z.object({
+  session_date: day, attempted: z.boolean().default(false), closing_snapshot: z.literal("NOT_RECOVERABLE"), history_securities: z.number(),
+  universe: z.number().nullable().default(null), history_state: z.enum(["PENDING", "PARTIAL", "CAPTURED"]),
+});
+export const CollectionCatchUp = z.object({
+  state: z.enum(["UNAVAILABLE", "UP_TO_DATE", "PENDING", "HISTORY_CAUGHT_UP"]), reason: z.string().nullable().default(null),
+  today: day, today_session: z.boolean(), today_collected: z.boolean(), lookback_days: z.number(),
+  last_success: CollectionRun.nullable().default(null), last_attempt: CollectionRun.nullable().default(null),
+  missed_sessions: z.array(MissedSession).default([]), beyond_calendar_dates: z.array(day).default([]),
+  calendar_covers_through: day.nullable().default(null), calendar_verification: z.string().nullable().default(null),
+  problems: z.array(z.record(z.string(), z.string())).default([]), notes: z.array(z.string()).default([]),
+});
+export type TCollectionCatchUp = z.infer<typeof CollectionCatchUp>;

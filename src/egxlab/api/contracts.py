@@ -1736,3 +1736,38 @@ class NumericFactVerifyIn(Model):
     verified_period_end: date
     verified_reporting_basis: Literal["CONSOLIDATED", "STANDALONE"]
     confirmed: bool = False
+
+
+# --------------------------------------------------------------------------- T-112 collection catch-up
+class CollectionRun(Model):
+    session_date: date | None = None
+    collected_at_utc: datetime | None = None
+    capture: str
+    status: Literal["succeeded", "failed"] | None = None      # last attempt only
+    error: str | None = None
+
+
+class MissedSession(Model):
+    session_date: date
+    attempted: bool = False          # a failed snapshot capture exists that day; False means no attempt was recorded
+    closing_snapshot: Literal["NOT_RECOVERABLE"]
+    history_securities: int
+    universe: int | None = None
+    history_state: Literal["PENDING", "PARTIAL", "CAPTURED"]
+
+
+class CollectionCatchUp(Model):
+    state: Literal["UNAVAILABLE", "UP_TO_DATE", "PENDING", "HISTORY_CAUGHT_UP"]
+    reason: str | None = None
+    today: date
+    today_session: bool
+    today_collected: bool
+    lookback_days: int
+    last_success: CollectionRun | None = None
+    last_attempt: CollectionRun | None = None
+    missed_sessions: list[MissedSession] = Field(default_factory=list)
+    beyond_calendar_dates: list[date] = Field(default_factory=list)
+    calendar_covers_through: date | None = None
+    calendar_verification: str | None = None
+    problems: list[dict[str, str]] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)

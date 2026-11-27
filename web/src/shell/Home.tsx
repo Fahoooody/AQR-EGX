@@ -27,12 +27,12 @@ export interface HomeProps {
 /** The Advanced workspace's saved-layout name (pages/Workspace.tsx); read here only to say whether one is saved. */
 const WORKSPACE_LAYOUT = "advanced";
 
-function Widget({ view, tone, span, title, icon, url, go, children, foot }: {
-  view: View; tone: Tone; span: string; title: string; icon: string; url: UrlState; go: HomeProps["go"];
+function Widget({ view, tone, span, title, icon, url, go, children, foot, wid }: {
+  view: View; wid?: string; tone: Tone; span: string; title: string; icon: string; url: UrlState; go: HomeProps["go"];
   children: ReactNode; foot?: ReactNode;
 }) {
   const target: Partial<UrlState> = { view, ws: undefined, panel: undefined };
-  const id = `w-${view}`;
+  const id = wid ?? `w-${view}`;
   const grad = tone !== "glass";
   return (
     <a className={`ob-card ob-${tone} aq-widget ${span}`} href={toSearch({ ...url, ...target })} aria-labelledby={`${id}-t`}
@@ -178,6 +178,36 @@ function MarketPreview() {
   );
 }
 
+const CAIRO_TIME = new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Cairo", hour: "2-digit", minute: "2-digit", hour12: false });
+
+function CollectionPreview() {
+  const q = useQuery({ queryKey: ["collection-catch-up"], queryFn: api.collectionCatchUp, retry: false });
+  if (q.isLoading) return <Wait />;
+  if (q.error || !q.data) return <Why title="Preview not available">{errText(q.error)}</Why>;
+  const d = q.data.data;
+  if (d.state === "UNAVAILABLE") return <Why title="Collection status unavailable">{d.reason ?? "No collector captures can be read."}</Why>;
+  const last = d.last_success;
+  const missed = d.missed_sessions;
+  const shown = missed.slice(0, 5).map((m) => day(m.session_date)).join(", ");
+  const latest = missed[missed.length - 1];      // the newest gap is the one catch-up is still waiting on
+  const tried = missed.filter((m) => m.attempted).length;
+  return (
+    <>
+      <p className="ob-muted">Last successful collection</p>
+      <div className="ob-kpi-fig"><span className="ob-big">{last?.session_date ? day(last.session_date) : "None yet"}</span></div>
+      {last?.collected_at_utc ? <p className="ob-muted">collected {CAIRO_TIME.format(new Date(last.collected_at_utc))} Cairo time</p> : null}
+      <p className="ob-muted">Missed sessions (last {d.lookback_days} days): {missed.length ? `${missed.length}, ${shown}${missed.length > 5 ? ` +${missed.length - 5} more` : ""}` : "None"}</p>
+      {missed.length ? <p className="ob-muted">{tried} attempted and failed, {missed.length - tried} with no attempt recorded (PC off or task not run)</p> : null}
+      {d.today_session ? <p className="ob-muted">Today's session: {d.today_collected ? "collected" : "not collected yet"}</p> : null}
+      <p className="ob-muted">Catch-up: {d.state === "UP_TO_DATE" ? "Up to date" : d.state === "PENDING" ? "Pending" : "End-of-day history caught up"}</p>
+      {d.state === "PENDING" && latest ? <p className="ob-muted">End-of-day history captured after {day(latest.session_date)} for {latest.history_securities} of {latest.universe ?? "an unknown number of"} securities</p> : null}
+      {d.state === "HISTORY_CAUGHT_UP" ? <p className="ob-muted">Closing snapshots of missed days cannot be recovered</p> : null}
+      {d.beyond_calendar_dates.length ? <p className="ob-muted">{d.beyond_calendar_dates.length} recent date(s) are past the calendar's coverage and were not judged</p> : null}
+      {d.calendar_verification && d.calendar_verification !== "VERIFIED" ? <p className="ob-muted">Calendar unverified: provisional</p> : null}
+    </>
+  );
+}
+
 function SystemPreview({ report }: { report?: TReportRef }) {
   const rid = report?.report_id;
   const q = useQuery({ queryKey: ["system", rid ?? null], queryFn: () => api.system(rid), refetchInterval: 60_000 });
@@ -239,6 +269,7 @@ export function Home({ report, reportsReady, reportsFailed, mode, url, go }: Hom
         <Widget view="stock" tone="copper" span="ob-kpi" title="Stock details" icon="stock" {...w}><StockPreview report={report} /></Widget>
         <Widget view="research" tone="pink" span="aq-w-half" title="Research" icon="flask" {...w}><ResearchPreview /></Widget>
         <Widget view="market" tone="lime" span="ob-kpi" title="Market data" icon="doc" {...w}><MarketPreview /></Widget>
+        <Widget view="market" wid="w-collection" tone="lime" span="ob-kpi" title="Collection" icon="doc" {...w}><CollectionPreview /></Widget>
         <Widget view="system" tone="glass" span="ob-kpi" title="Data & system" icon="server" {...w}><SystemPreview report={report} /></Widget>
         <Widget view="workspace" tone="glass" span="ob-kpi" title="Advanced workspace" icon="grid" {...w}><WorkspacePreview report={report} /></Widget>
         <Widget view="terminal" tone="green" span="aq-w-half" title="Terminal" icon="grid" {...w}><TerminalPreview /></Widget>
