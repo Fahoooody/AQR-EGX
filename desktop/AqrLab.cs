@@ -98,6 +98,8 @@ sealed class MainForm : Form
     readonly Interface demo = new Interface { Mode = "demo" };
     Dictionary<string, string> config;
     Interface active;
+    Interface pending;
+    ulong? pendingNavigation;
     bool closing;
     bool switching;
     string logPath;
@@ -187,7 +189,11 @@ sealed class MainForm : Form
             if (config.TryGetValue("DEMO_PORT", out value) &&
                 (!int.TryParse(value, out demo.Port) || demo.Port < 1024 || demo.Port > 65535 || demo.Port == real.Port))
                 throw new InvalidOperationException("DEMO_PORT must be a valid port different from PORT.");
-            active = config.TryGetValue("MODE", out value) && value == "demo" ? demo : real;
+            if (!config.TryGetValue("MODE", out value))
+                throw new InvalidOperationException("Set MODE to real or demo in launch.env.");
+            if (String.Equals(value, real.Mode, StringComparison.OrdinalIgnoreCase)) active = real;
+            else if (String.Equals(value, demo.Mode, StringComparison.OrdinalIgnoreCase)) active = demo;
+            else throw new InvalidOperationException("MODE in launch.env must be real or demo.");
             await StartInterfaceAsync(active);
             if (closing) return;
 
@@ -196,7 +202,7 @@ sealed class MainForm : Form
             if (closing) return;
             var core = view.CoreWebView2;
             core.Settings.IsStatusBarEnabled = false;
-            core.NavigationCompleted += (s, e) => Log("navigation " + core.Source + " success=" + e.IsSuccess + " status=" + e.HttpStatusCode);
+            core.NavigationCompleted += (s, e) => CompleteNavigation(core, e);
             core.DocumentTitleChanged += (s, e) => Text = string.IsNullOrEmpty(core.DocumentTitle) ? "AQR Lab" : "AQR Lab: " + core.DocumentTitle;
             core.NewWindowRequested += (s, e) =>
             {
@@ -206,6 +212,13 @@ sealed class MainForm : Form
             };
             core.NavigationStarting += (s, e) =>
             {
+                if (pending != null)
+                {
+                    if (!pendingNavigation.HasValue && IsOn(pending, e.Uri))
+                        pendingNavigation = e.NavigationId;
+                    e.Cancel = pendingNavigation != e.NavigationId || !IsOn(pending, e.Uri);
+                    return;
+                }
                 if (IsOn(active, e.Uri) || e.Uri == "about:blank" ||
                     e.Uri.StartsWith("blob:" + active.Url, StringComparison.OrdinalIgnoreCase)) return;
                 e.Cancel = true;
@@ -235,22 +248,34 @@ sealed class MainForm : Form
         var destination = command == "aqr-mode:real" ? real : command == "aqr-mode:demo" ? demo : null;
         if (destination == null || destination == active) return;
         switching = true;
-        var original = active;
         try
         {
             await StartInterfaceAsync(destination);
             if (closing) return;
-            active = destination;
-            core.Navigate(active.Url);
+            pending = destination;
+            core.Navigate(destination.Url);
         }
         catch (Exception ex)
         {
-            active = original;
+            pending = null;
+            pendingNavigation = null;
+            switching = false;
             if (closing) return;
             Log("mode switch to " + destination.Mode + " failed: " + ex.Message);
             core.PostWebMessageAsString("aqr-mode-switch-failed");
         }
-        finally { switching = false; }
+    }
+
+    void CompleteNavigation(CoreWebView2 core, CoreWebView2NavigationCompletedEventArgs args)
+    {
+        Log("navigation " + core.Source + " success=" + args.IsSuccess + " status=" + args.HttpStatusCode);
+        if (closing || pending == null || pendingNavigation != args.NavigationId) return;
+        bool ready = args.IsSuccess && args.HttpStatusCode < 400 && IsOn(pending, core.Source);
+        if (ready) active = pending;
+        pending = null;
+        pendingNavigation = null;
+        switching = false;
+        if (!ready) core.Navigate(active.Url);
     }
 
     async Task StartInterfaceAsync(Interface server)
