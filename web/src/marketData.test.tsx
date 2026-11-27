@@ -810,7 +810,7 @@ describe("official market notices", () => {
     mount({ view: "market" });
     expect(await screen.findByText(/Market calendar item/)).toBeTruthy();
     expect(screen.getByText(/Source returned a refusal/)).toBeTruthy();
-    expect(screen.getAllByRole("link", { name: "EGX source" })[0].getAttribute("href")).toMatch(/egx\.com\.eg/);
+    expect(screen.getAllByRole("link", { name: "EGX source" })[0]?.getAttribute("href")).toMatch(/egx\.com\.eg/);
     expect(screen.getAllByText(/revision 2/)).toHaveLength(3);
   });
 
@@ -820,8 +820,8 @@ describe("official market notices", () => {
     H.card = card();
     H.history = new ApiError(404, "not_found", "No price history");
     mount({ view: "market", market: "EGS60182C010" });
-    await screen.findByRole("heading", { name: "Official notices for this security" });
-    const selected = document.getElementById("md-sec-official")!;
+
+    const selected = await screen.findByRole("region", { name: "Official notices for this security" });
     await within(selected).findByText(/Applicable notice/);
     expect(within(selected).queryByText(/Unrelated security notice|Market calendar item/)).toBeNull();
   });
@@ -830,8 +830,8 @@ describe("official market notices", () => {
     H.status = envelope(MarketStatus).parse(status({ available: false, official_notices: noticeFeed }));
     H.list = list([]);
     mount({ view: "market", market: "EGS60182C010" });
-    await screen.findByRole("heading", { name: "Official notices for this security" });
-    const selected = document.getElementById("md-sec-official")!;
+
+    const selected = await screen.findByRole("region", { name: "Official notices for this security" });
     await within(selected).findByText(/Applicable notice/);
     expect(within(selected).queryByText(/Unrelated security notice|Market calendar item/)).toBeNull();
   });
