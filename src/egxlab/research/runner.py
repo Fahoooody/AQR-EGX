@@ -148,6 +148,12 @@ def scaled_rulebook(rb: RuleBook, multiplier: float) -> RuleBook:
     return scale_rulebook_fees(rb, multiplier)
 
 
+def _compounded_return_pct(returns: np.ndarray) -> float | None:
+    if returns.size == 0 or not np.isfinite(returns).all() or (returns < -1).any():
+        return None
+    return _finite((np.prod(1.0 + returns) - 1.0) * 100.0)
+
+
 def _sharpe(r: np.ndarray) -> float | None:
     r = r[~np.isnan(r)]
     if len(r) < 2 or np.std(r, ddof=1) == 0:
@@ -598,8 +604,10 @@ def run_hypothesis(store_ro: Store, writer: Store, hypothesis: C.Hypothesis, *, 
 
     # ---- walk-forward selection + promotion metrics (one more trial)
     st = utcnow()
+    net_selection = cfg.get("selection_objective") == "net_return"
+    selection_basis = "compounded net return" if net_selection else "Sharpe"
     sel_cfg = {"stage": "walk_forward_selection", "variants": [variant_cfg[g]["params"] for g in sorted(variant_cfg)],
-               "selection_rule": "max training Sharpe per fold (ties: lowest variant index)", **run_cfg,
+               "selection_rule": f"max training {selection_basis} per fold (ties: lowest variant index)", **run_cfg,
                "formula": hypothesis.formula, "gate_spec": gate_spec.model_dump(mode="json"),
                "variant_trial_ids": [variant_ids[g] for g in sorted(variant_cfg)],
                "variant_replay": VARIANT_REPLAY_VERSION, "variant_replay_availability_sha256": ctx_box["availability"]}
@@ -618,18 +626,26 @@ def run_hypothesis(store_ro: Store, writer: Store, hypothesis: C.Hypothesis, *, 
         oos_idx, oos_sel, fold_specs = [], [], []
         for f in folds:
             tr = [obs[i] for i in f.train_idx]
-            scores = {g: _sharpe(r.ret.loc[tr].to_numpy(float)) for g, r in runs.items()}
+            returns = {g: r.ret.loc[tr].to_numpy(float) for g, r in runs.items()}
+            sharpes = {g: _sharpe(values) for g, values in returns.items()}
+            scores = {g: _compounded_return_pct(values) for g, values in returns.items()} if net_selection else sharpes
+            if net_selection and all(score is None for score in scores.values()):
+                raise ValueError("no variant has a complete training return series")
             best = max(sorted(scores), key=lambda g: (scores[g] if scores[g] is not None else -np.inf, -g))
             te = [obs[i] for i in f.test_idx]
             oos_idx += te
             oos_sel += [best] * len(te)
             sel_cfg["deployable_params"] = runs[best].params   # latest fold's choice = what the daily lane would run
-            fold_specs.append({**f.spec(), "selected_variant": best, "train_sharpe": scores[best]})
+            fold_specs.append({**f.spec(), "selected_variant": best, "train_sharpe": sharpes[best]})
+            if net_selection:
+                fold_specs[-1]["train_net_return_pct"] = scores[best]
         pick = lambda attr, sel_runs: np.array([getattr(sel_runs[g], attr).loc[d] for d, g in zip(oos_idx, oos_sel)],  # noqa: E731
                                                dtype=float)
         oos = pick("ret", runs)
         m = _run_metrics(oos, pick("turnover", runs), pick("participation", runs), cfg["periods_per_year"])
         m["oos_sessions"] = m.pop("sessions")
+        if net_selection:
+            m["development_net_return_pct"] = _compounded_return_pct(oos)
         ci = ST.bootstrap_ci(oos[~np.isnan(oos)], "mean", block_len=cfg["block_len"], n_boot=cfg["n_boot"],
                              level=cfg["ci_level"], seed=seed)
         m.update(net_mean_ci_low=ci.lower, net_mean_ci_high=ci.upper)

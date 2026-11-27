@@ -333,6 +333,9 @@ def correct(store: Store, memory_id: str, *, reason: str, by: str, concerns: lis
     old = get(store, memory_id)
     if old is None:
         raise KeyError(memory_id)
+    campaign = store.get(CP.ResearchCampaign, old.campaign_id)
+    if campaign is not None and campaign.mode == "competition":
+        raise ValueError("competition research memory cannot be manually revised")
     if head(store, old.entry_key).memory_id != memory_id:
         raise ValueError("only the latest version can be corrected (corrections form a single chain)")
     if not reason.strip() or not by.strip():

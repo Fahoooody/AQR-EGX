@@ -61,6 +61,7 @@ class EvaluationPolicy(Frozen):
                        "adaptively used evidence, not independent confirmation")
     final_access: str = "never by the exploratory loop; researchers and critics never receive final-period results"
     version: str = POLICY_VERSION
+    source_before: date | None = None          # competition sources must predate this session
 
 
 class Budgets(Frozen):
@@ -78,7 +79,7 @@ class ResearchCampaign(Record):
     objective: str
     market: str = MARKET
     origin: C.Origin
-    mode: Literal["exploratory"] = "exploratory"
+    mode: Literal["exploratory", "competition"] = "exploratory"
     universe: str = "identity.master.universe(LISTED) at each rebalance session"
     base_config: dict[str, Any]
     gate_spec: REG.GateSpec
@@ -235,7 +236,7 @@ def create_campaign(store: Store, *, title: str, objective: str, origin: C.Origi
                     final_sessions: int | None = None, base_config: dict[str, Any] | None = None,
                     gate_spec: REG.GateSpec | None = None, budgets: Budgets | None = None,
                     seed_sources: list[dict[str, str]] | None = None, created_by: str = "owner",
-                    now: datetime | None = None) -> ResearchCampaign:
+                    now: datetime | None = None, competition: bool = False) -> ResearchCampaign:
     """Freeze a campaign before its first experiment. Exactly one of ``research_end`` / ``final_sessions``."""
     from egxlab.research import evidence as EV
 
@@ -257,16 +258,38 @@ def create_campaign(store: Store, *, title: str, objective: str, origin: C.Origi
         if len(prior) < 2:
             raise ValueError(f"research_end {research_end} leaves fewer than 2 {origin.value} sessions")
         end = prior[-1]
+    sources = list(seed_sources or [])
+    if competition:
+        if not sources:
+            raise ValueError("competition needs at least one dated strategy source")
+        source_ids: set[str] = set()
+        for source in sources:
+            missing = [key for key in ("source_id", "citation", "text", "available_on")
+                       if not isinstance(source.get(key), str) or not source[key].strip()]
+            if missing:
+                raise ValueError(f"competition source is missing {', '.join(missing)}")
+            source_id = source["source_id"]
+            if source_id in source_ids:
+                raise ValueError(f"duplicate competition source ID: {source_id}")
+            source_ids.add(source_id)
+            available_on = date.fromisoformat(source["available_on"])
+            if available_on >= cal[0]:
+                raise ValueError(f"competition source {source_id} must predate the first replay session {cal[0]}")
     after = [d for d in cal if d > end]
     now = now or utcnow()
     reasons = EV.exposure_reasons(store, MARKET, origin, after[0], after[-1], cal) if after else []
     kind = "WITHHELD_HISTORY" if after and not reasons else "FORWARD_ONLY"
     policy = EvaluationPolicy(research_end=end, final_start=after[0] if after else None, final_end=after[-1] if after else None,
-                              final_kind=kind, forward_from=now, exposure_at_freeze=reasons)
-    cid = "cmp_" + content_hash([title, origin.value, end.isoformat(), now.isoformat()])[:16]
+                              final_kind=kind, forward_from=now, exposure_at_freeze=reasons,
+                              source_before=cal[0] if competition else None)
+    identity = [title, origin.value, end.isoformat(), now.isoformat()]
+    if competition:
+        identity.extend(["competition", cfg, sources, policy.model_dump(mode="json")])
+    cid = "cmp_" + content_hash(identity)[:16]
     camp = ResearchCampaign(campaign_id=cid, title=title, objective=objective, origin=origin, base_config=cfg,
+                            mode="competition" if competition else "exploratory",
                             gate_spec=gate_spec or REG.GateSpec(gate_spec_id="campaign-default", origin=origin),
-                            policy=policy, budgets=budgets or Budgets(), seed_sources=list(seed_sources or []),
+                            policy=policy, budgets=budgets or Budgets(), seed_sources=sources,
                             created_at=now, created_by=created_by)
     with store.tx():
         store.put(camp, id_field="campaign_id")
@@ -460,6 +483,8 @@ def select_base(store: Store, camp: ResearchCampaign, memory_id: str, *, by: str
     research lane: approvals, the daily strategy and the ledger are not read or written."""
     from egxlab.research import memory as MEM
 
+    if camp.mode == "competition":
+        raise ValueError("competition research bases are selected by the research loop")
     entry = MEM.get(store, memory_id)
     if entry is None or entry.campaign_id != camp.campaign_id:
         raise ValueError(f"memory entry {memory_id} is not part of campaign {camp.campaign_id}")

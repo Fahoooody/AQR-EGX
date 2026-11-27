@@ -665,3 +665,105 @@ def test_findings_summary_separates_measurements_from_hypotheses(ran):
     assert e2["builds_on"] == 1 and e2["informed_by"][0]["iteration"] == 1
     assert e2["records"]["trial_ids"] and e2["records"]["digest"]
     assert summ["memory_problems"] == [] and summ["last_stop"].startswith("Finished")
+
+
+def _competition(store: Store):
+    sources = [{**loop.DEMO_SOURCES[0], "available_on": "1993-12-31"}]
+    return CP.create_campaign(
+        store, title="Competition fixture", objective="Highest net return",
+        origin=DEMO, final_sessions=30, base_config=BASE, seed_sources=sources, competition=True,
+    )
+
+
+def test_competition_refuses_sources_that_were_unavailable_at_first_session(fresh):
+    source = loop.DEMO_SOURCES[0]
+    first = market_sessions(fresh, origins=[DEMO])[0]
+    for available in (None, first.isoformat(), "2099-01-01"):
+        dated = source if available is None else {**source, "available_on": available}
+        with pytest.raises(ValueError, match="available_on|must predate"):
+            CP.create_campaign(fresh, title="Late source", objective="Net return", origin=DEMO,
+                               final_sessions=30, seed_sources=[dated], competition=True)
+    assert CP.campaigns(fresh) == []
+
+
+def test_competition_cli_creates_dated_campaign(fresh, tmp_path, monkeypatch, capsys):
+    from egxlab import cli
+
+    args = ["explore", "create", "--title", "Competition fixture", "--final-sessions", "30",
+            "--competition", "--dated-source", "paper|1993-12-31|Paper title|Strategy summary"]
+    monkeypatch.setattr(cli, "_settings", lambda a: type("Settings", (), {"mode": "demo"})())
+    path = _copy(fresh.path, tmp_path / "cli.sqlite")
+    monkeypatch.setattr(cli, "_store", lambda st: Store.open(path))
+    cli.main(args)
+    result = json.loads(capsys.readouterr().out)
+    with Store.open_readonly(path) as reader:
+        campaign = reader.get(CP.ResearchCampaign, result["campaign_id"])
+    assert result["mode"] == "competition"
+    assert campaign.seed_sources[0]["available_on"] == "1993-12-31"
+
+
+def test_competition_rounds_resume_and_rank_variants_by_development_net_return(ran_copy):
+    store, prior_campaign = ran_copy
+    campaign = _competition(store)
+    baseline = _first_proposal()
+    distinct = {**baseline, "expr": op("ts_return", field("close"), window=40)}
+    provider = _script(baseline, baseline, distinct)
+
+    first, _ = _run(store, campaign, provider=provider)
+    rest, _ = _run(store, campaign, provider=provider, n=2)
+    assert [it.proposal_status for it in first.iterations + rest.iterations] == ["ACCEPTED", "DUPLICATE", "ACCEPTED"]
+    packets = EV.packets_for(store, campaign.campaign_id)
+    assert all(item.kind == "source" or item.campaign_id == campaign.campaign_id
+               for packet in packets for item in packet.items)
+    assert all(prior_campaign.campaign_id not in call["user"] for call in provider.calls)
+    assert all(item.period is None or item.period[1] <= campaign.policy.research_end
+               for packet in packets for item in packet.items)
+    assert "Source dated 1993-12-31" in provider.calls[0]["user"]
+    result, revised = CP.results(store, campaign.campaign_id)
+    assert result.metrics["development_net_return_pct"] is not None
+    assert revised.metrics["development_net_return_pct"] is not None
+    trial = store.get(C.TrialRecord, result.selection_trial_id)
+    assert trial.config["selection_objective"] == "net_return"
+    assert trial.config["selection_rule"].startswith("max training compounded net return")
+    assert all("train_net_return_pct" in fold for fold in trial.split_spec["folds"])
+    assert not any(t.used_holdout for t in CP.campaign_trials(store, campaign.campaign_id))
+    p0, _, p2 = CP.proposals(store, campaign.campaign_id)
+    assert p0.family == p2.family
+    assert p0.strategy_key != p2.strategy_key
+    memory_id = first.iterations[0].memory_id
+    with pytest.raises(ValueError, match="selected by the research loop"):
+        CP.select_base(store, campaign, memory_id, by="owner", reason="switch")
+    with pytest.raises(ValueError, match="cannot be manually revised"):
+        MEM.correct(store, memory_id, by="owner", reason="switch")
+
+
+def test_competition_factor_prefix_matches_after_future_rows_are_changed():
+    import pandas as pd
+
+    from egxlab.features.ops import evaluate
+
+    prices = pd.DataFrame({"a": [10.0, 11.0, 14.0, 8.0, 13.0], "b": [10.0, 12.0, 16.0, 17.0, 21.0]})
+    expr = op("cs_rank", op("ts_return", field("close"), window=1))
+    prefix = prices.iloc[:3]
+    reference = evaluate(expr, {"close": prefix})
+    changed = prices.copy()
+    changed.iloc[3:] *= 10000
+    pd.testing.assert_frame_equal(reference, evaluate(expr, {"close": prices}).iloc[:3])
+    pd.testing.assert_frame_equal(reference, evaluate(expr, {"close": changed}).iloc[:3])
+
+
+def test_real_competition_refuses_mock_proposal_before_evaluation(fresh):
+    demo = _competition(fresh)
+    campaign = demo.model_copy(update={"origin": C.Origin.REAL})
+    packet = EV.build_packet(fresh, demo, 1)
+    output = {"status": "MOCK", "data": {"proposals": [_first_proposal()]}}
+    record = loop.validate_proposal(fresh, campaign, 1, packet, output, [], "fixture", [], C.utcnow())
+    assert record.status == "PROPOSER_UNAVAILABLE"
+    assert record.hypothesis_id is None
+
+
+def test_competition_compounded_net_return_uses_the_complete_series():
+    import numpy as np
+
+    assert RN._compounded_return_pct(np.array([0.20, -0.10])) == pytest.approx(8.0)
+    assert RN._compounded_return_pct(np.array([0.2, np.nan])) is None

@@ -56,7 +56,7 @@ TEXT_MAX = 320
 MAX_ITEMS = 12
 
 # every metric a researcher may see; anything else (holdout_*, gate_holdout_accesses, holdout_accesses, ...) is dropped
-METRIC_ALLOWLIST = ("oos_sessions", "sessions", "net_mean", "net_vol", "sharpe", "sharpe_ann", "max_drawdown",
+METRIC_ALLOWLIST = ("development_net_return_pct", "oos_sessions", "sessions", "net_mean", "net_vol", "sharpe", "sharpe_ann", "max_drawdown",
                     "net_mean_ci_low", "net_mean_ci_high", "net_mean_2x_cost", "cost_stress_multiplier", "dsr",
                     "n_trials_family", "n_trials_search", "turnover_ann", "avg_participation", "max_participation",
                     "n_fills", "n_rejections", "n_unknown_rules")
@@ -223,12 +223,13 @@ def strategy_variants(params: dict[str, Any] | None, grid: list[dict[str, Any]] 
 
 
 def strategy_key(expr: dict, variants: list[dict[str, Any]], horizon: int | None, cost_profile: str | None,
-                 label_horizon: int = 1) -> str:
+                 label_horizon: int = 1, *, selection_objective: str = "sharpe") -> str:
     """Exact identity of a tested configuration: the expression, the typed variants, the fee profile and the label
     horizon. Names, titles, seeds and ``horizon`` (descriptive only: the runner does not use it) play no part."""
     vs = sorted({canonical_json(normalize_params({**DEFAULT_PARAMS, **v})) for v in variants})
+    selection = "max training net return per fold" if selection_objective == "net_return" else "max training Sharpe per fold"
     return "stk_" + content_hash({"expr": canonical_expr(expr), "variants": vs, "cost_profile": cost_profile,
-                                  "label_horizon": int(label_horizon), "selection": "max training Sharpe per fold"})[:16]
+                                  "label_horizon": int(label_horizon), "selection": selection})[:16]
 
 
 def expr_fields(node: dict) -> set[str]:
@@ -378,7 +379,8 @@ def prior_runs(store: Store, origin: C.Origin, calendar: list[date]) -> list[dic
             w = _window(last.split_spec)
             out.append({"ref": f"run:{last.trial_id}", "hypothesis_id": hid, "family": last.family, "outcome": outcome,
                         "strategy_key": strategy_key(expr, variants, h.horizon_sessions, cfg.get("cost_profile"),
-                                                     int(cfg.get("label_horizon", 1))),
+                                                     int(cfg.get("label_horizon", 1)),
+                                                     selection_objective=cfg.get("selection_objective", "sharpe")),
                         "structure_key": sk, "data_hash": last.data_hash, "research_end": w[1] if w else None,
                         "trial_ids": [t.trial_id for t in run], "code_revision": last.code_revision})
     return out
@@ -418,7 +420,8 @@ def _trial_run_items(store: Store, camp: CP.ResearchCampaign, calendar: list[dat
             w = _window(last.split_spec)
             cfg = last.config or {}
             skey = strategy_key(expr, variants, h.horizon_sessions if h else None, cfg.get("cost_profile"),
-                                int(cfg.get("label_horizon", 1))) if sk and variants else None
+                                int(cfg.get("label_horizon", 1)),
+                                selection_objective=cfg.get("selection_objective", "sharpe")) if sk and variants else None
             err = next((t.error for t in run if t.status == C.TrialStatus.ERROR), None)
             items.append(dict(
                 item_id=f"run:{last.trial_id}", kind="trial_run", origin=camp.origin, hypothesis_id=hid,
@@ -520,6 +523,9 @@ def build_packet(store: Store, camp: CP.ResearchCampaign, iteration: int, *, now
     run_items = _trial_run_items(store, camp, calendar, referenced, current_hash, excluded)
     for it in run_items:                                  # variants and replications among older runs
         it.setdefault("variant_of", [])
+    if camp.mode == "competition":
+        mem_items = [item for item in mem_items if item["campaign_id"] == camp.campaign_id]
+        run_items = []
     pool = mem_items + run_items
     _mark_conflicts(pool)
 
@@ -573,6 +579,10 @@ def build_packet(store: Store, camp: CP.ResearchCampaign, iteration: int, *, now
     items += [EvidenceItem(item_id=f"src:{s['source_id']}", kind="source", origin=camp.origin, title=_t(s.get("citation")),
                            mechanism=_t(s.get("text"), 600), outcome="SOURCE", evidence_use="source text; no results")
               for s in camp.seed_sources]
+    if camp.mode == "competition":
+        dates = {f"src:{source['source_id']}": source["available_on"] for source in camp.seed_sources}
+        items = [item.model_copy(update={"evidence_use": f"Source dated {dates[item.item_id]}; no results"})
+                 if item.kind == "source" else item for item in items]
     from egxlab.research.campaign import campaign_trials
 
     n_campaign = len(campaign_trials(store, camp.campaign_id))
@@ -585,7 +595,11 @@ def build_packet(store: Store, camp: CP.ResearchCampaign, iteration: int, *, now
                 available_fields=field_coverage(store, camp.origin, knowledge, end),
                 supported={"operators": sorted(OPS), "fields": list(FIELDS), "params": list(STRATEGY_PARAMS),
                            "max_variants": camp.budgets.max_variants,
-                           "strategy_shape": "long-only top-k equal weight; fills at the next eligible session"},
+                           "strategy_shape": "long-only top-k equal weight; fills at the next eligible session",
+                           **({"objective": "net return after modeled costs",
+                               "search": "propose distinct allowed formulas; vary parameters within a formula family",
+                               "source_before": camp.policy.source_before.isoformat()}
+                              if camp.mode == "competition" else {})},
                 search_accounting={"trials_this_campaign": int(n_campaign), "trials_same_origin": int(n_origin)},
                 data_hash=current_hash)
     pid = "evp_" + content_hash(body)[:20]

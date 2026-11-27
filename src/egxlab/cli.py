@@ -823,6 +823,8 @@ def cmd_explore(a):
     from egxlab.research import findings, loop
     from egxlab.research import memory as MEM
 
+    if (a.competition or a.dated_source) and a.action != "create":
+        sys.exit("--competition and --dated-source are explore create options")
     st = _settings(a)
     if a.action == "demo":
         if st.mode != "demo":
@@ -858,14 +860,20 @@ def cmd_explore(a):
                     citation, _, text = rest.partition("|")
                     sources.append({"source_id": sid.strip() or f"source-{i + 1}", "citation": citation.strip() or sid,
                                     "text": text.strip()})
+                for raw in a.dated_source or []:
+                    parts = [part.strip() for part in raw.split("|", 3)]
+                    if len(parts) != 4:
+                        sys.exit("expected --dated-source 'id|YYYY-MM-DD|citation|text'")
+                    sources.append(dict(zip(("source_id", "available_on", "citation", "text"), parts)))
                 camp = CP.create_campaign(
-                    s, title=a.title, objective=a.objective or a.title,
+                    s, title=a.title, objective=a.objective or a.title, competition=a.competition,
                     origin=C.Origin.DEMO if st.mode == "demo" else C.Origin.REAL,
                     research_end=date.fromisoformat(a.research_end) if a.research_end else None,
                     final_sessions=a.final_sessions, base_config=json.loads(a.base_config) if a.base_config else None,
                     budgets=budgets(), seed_sources=sources, created_by=a.by or "owner")
             print(json.dumps({"campaign_id": camp.campaign_id, "origin": camp.origin.value,
                               "research_end": camp.policy.research_end, "final": camp.policy.final_kind,
+                              "mode": camp.mode,
                               "exposure_at_freeze": camp.policy.exposure_at_freeze,
                               "budgets": camp.budgets.model_dump()}, indent=2, default=str))
             if a.action == "create":
@@ -873,6 +881,8 @@ def cmd_explore(a):
             a.campaign = camp.campaign_id
         if a.action in ("run", "demo"):
             camp = camp_or_exit()
+            if camp.mode == "competition" and camp.origin == C.Origin.REAL and a.proposer != "ai":
+                sys.exit("real competition research requires the configured AI proposer")
             uses_ai = "ai" in (a.proposer, a.critic)
             rep = loop.run_campaign(s, camp.campaign_id, iterations=a.iterations, researcher=_explore_provider(a.proposer, st),
                                     critic=_explore_provider(a.critic, st),
@@ -886,9 +896,13 @@ def cmd_explore(a):
                 f = findings.campaign_summary(s, c)
                 row = {k: f[k] for k in ("campaign_id", "title", "origin", "research_end", "final", "budgets", "last_stop",
                                          "selected_base", "memory_problems")}
+                if c.mode == "competition":
+                    row["mode"] = c.mode
                 row["experiments"] = [{"iteration": e["iteration"], "title": e["title"], "outcome": e["outcome_text"],
                                        "failed_checks": e["failed_checks"], "net_mean": e["metrics"].get("net_mean"),
-                                       "builds_on": e["builds_on"]} for e in f["experiments"]]
+                                       "builds_on": e["builds_on"],
+                                       **({"development_net_return_pct": e["metrics"].get("development_net_return_pct")}
+                                          if c.mode == "competition" else {})} for e in f["experiments"]]
                 out.append(row)
             print(json.dumps(out, indent=2, default=str))
         elif a.action == "memory":
@@ -1041,6 +1055,8 @@ def main(argv: list[str] | None = None) -> None:
     d.add_argument("--research-end", help="last session researchers may see results for (YYYY-MM-DD)")
     d.add_argument("--final-sessions", type=int, help="or: withhold this many latest sessions as the final period")
     d.add_argument("--source", action="append", help="seed source 'id|citation|text' (repeatable)")
+    d.add_argument("--competition", action="store_true", help="create a source-dated competition research campaign")
+    d.add_argument("--dated-source", action="append", help="source 'id|YYYY-MM-DD|citation|text' (repeatable)")
     d.add_argument("--base-config", help="JSON runner settings to freeze (n_folds, min_train, n_boot, ...)")
     d.add_argument("--max-proposals", type=int)
     d.add_argument("--max-trials", type=int)

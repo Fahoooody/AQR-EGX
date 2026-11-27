@@ -119,6 +119,8 @@ def researcher_rules(packet: dict[str, Any]) -> dict[str, Any]:
                 why_worth_cost="It directly tests the regime observation, if the interface can express it."))
     for c in cands:
         if not tried(c["expr"], c["params"], c["grid"]):
+            if packet.get("supported", {}).get("source_before"):
+                c["cites"] = list(dict.fromkeys([*c["cites"], *sources]))
             c["required_data"] = required_fields(c["expr"], strategy_variants(c["params"], c["grid"]))
             c["horizon_sessions"] = int(c["params"]["rebalance"])
             return {"proposals": [c], "no_proposal_reason": ""}

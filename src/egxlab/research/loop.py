@@ -111,6 +111,8 @@ def prerequisites(store: Store, camp: CP.ResearchCampaign, allowed_origins: set[
     if len(cal) < need:
         return (f"PREREQUISITE: {len(cal)} {camp.origin.value} research sessions with execution-eligible price bars; "
                 f"at least {need} are needed")
+    if camp.mode == "competition" and cal[0] != camp.policy.source_before:
+        return "PREREQUISITE: the first replay session changed after sources were frozen"
     cov = EV.field_coverage(store, camp.origin, camp.base_config.get("knowledge", "recorded"), camp.policy.research_end)
     thin = [f"{f} {cov[f]:.0%}" for f in ("close", "volume") if cov[f] < EV.COVERAGE_MIN]
     if thin:
@@ -294,6 +296,9 @@ def validate_proposal(store: Store, camp: CP.ResearchCampaign, it: int, packet: 
                   iteration=it, packet_id=packet.packet_id, memory_versions=list(packet.memory_versions),
                   proposer=f"{RESEARCHER} via {proposer}", model_call_ids=call_ids, created_at=now, origin=camp.origin,
                   data_hash=packet.data_hash)
+    if camp.mode == "competition" and camp.origin == C.Origin.REAL and (output or {}).get("status") == "MOCK":
+        return CP.ProposalRecord(**common, raw=None, status="PROPOSER_UNAVAILABLE",
+                                 reasons=["real competition research requires a non-fixture AI response"])
     data = (output or {}).get("data")
     if data is None:
         return CP.ProposalRecord(**common, raw=None, status="PROPOSER_UNAVAILABLE", reasons=flags or ["no researcher output"])
@@ -324,6 +329,8 @@ def validate_proposal(store: Store, camp: CP.ResearchCampaign, it: int, packet: 
         return rec("REJECTED_INVALID", ["the proposal cites no packet item"])
     if unknown:
         return rec("REJECTED_INVALID", [f"cites ids that are not in the packet: {', '.join(unknown)}"])
+    if camp.mode == "competition" and not any(by_id[c].kind == "source" for c in cites):
+        return rec("REJECTED_INVALID", ["competition proposals must cite a dated strategy source"])
     if ran_ids and not set(cites) & ran_ids:
         return rec("REJECTED_INVALID", ["the packet holds earlier experiments with results but the proposal cites none"])
     parent = p.get("parent_item") or None
@@ -371,7 +378,9 @@ def validate_proposal(store: Store, camp: CP.ResearchCampaign, it: int, packet: 
             for f in need if packet.available_fields.get(f, 0.0) < EV.COVERAGE_MIN]
     sk, fam = EV.structure_key(p["expr"]), EV.family_for(p["expr"])
     cfg = camp.base_config
-    skey = EV.strategy_key(p["expr"], variants, p["horizon_sessions"], cfg.get("cost_profile"), int(cfg.get("label_horizon", 1)))
+    objective = "net_return" if camp.mode == "competition" else "sharpe"
+    skey = EV.strategy_key(p["expr"], variants, p["horizon_sessions"], cfg.get("cost_profile"),
+                           int(cfg.get("label_horizon", 1)), selection_objective=objective)
     ids = dict(structure_key=sk, strategy_key=skey, family=fam, required_data=need)
     if thin:
         return rec("BLOCKED_DATA_UNAVAILABLE", thin, **ids)
@@ -381,7 +390,11 @@ def validate_proposal(store: Store, camp: CP.ResearchCampaign, it: int, packet: 
                      f"software uses {need}")
     cal = market_sessions(store, origins=[camp.origin])
     prior = EV.prior_runs(store, camp.origin, cal)
+    visible_trial_ids = {trial_id for item in packet.items for trial_id in item.trial_ids}
     for r in prior:      # a run this campaign may not see is referred to without its id
+        if camp.mode == "competition" and not set(r["trial_ids"]) <= visible_trial_ids:
+            r["ref"] = "withheld (a run outside this campaign's permitted evidence)"
+            continue
         trials = [store.get(C.TrialRecord, x) for x in r["trial_ids"]]
         if any(x is None or EV.trial_exclusion(x, camp, cal) for x in trials):
             r["ref"] = "withheld (a run outside this campaign's permitted evidence)"
@@ -421,6 +434,8 @@ def validate_proposal(store: Store, camp: CP.ResearchCampaign, it: int, packet: 
                   "holdout_sessions": 0, "evaluate_holdout": False, "params": {},
                   "grid": [dict(v) for v in variants],
                   "search_accounting": {"extra_trials": extra, "basis": basis, "trial_sharpes": sharpes}}
+    if camp.mode == "competition":
+        run_config["selection_objective"] = objective
     hid = "hyp_x" + content_hash([camp.campaign_id, it, skey, packet.data_hash])[:16]      # one hypothesis per iteration
     return rec("ACCEPTED", notes, kind=kind, hypothesis_id=hid, variant_of=variant_of, replication_of=replication + retry,
                run_config=run_config, **ids)
@@ -491,6 +506,8 @@ def _result(store: Store, camp: CP.ResearchCampaign, prop: CP.ProposalRecord, ru
         limits.append(f"origin {camp.origin.value}: fictional data and assumed rules; not evidence about any market")
     if knowledge == "available":
         limits.append("retrospective run on the source-availability clock, not decisions the system actually issued")
+    if camp.mode == "competition":
+        limits.append("development return compounds selected fold returns; final contest ranking needs one continuous paper book")
     limits += ["walk-forward validation segments were reused across iterations (adaptively used, not independent)",
                "fills are modelled from daily bars and cannot prove intraday execution",
                "factors use raw quoted prices; corporate actions distort price-based signals"]
@@ -658,7 +675,10 @@ def _iteration(store: Store, ro: Store, camp: CP.ResearchCampaign, it: int, resu
             store.put(prop, id_field="proposal_id")
     if prop.status != "ACCEPTED":
         mem = MEM.append_for_iteration(store, camp, prop, None, None, now=clock())
-        return IterationOutcome(it, resumed, prop.status, None, STOP_FOR.get(prop.status), 0, mem.memory_id)
+        stop = STOP_FOR.get(prop.status)
+        if camp.mode == "competition" and prop.status == "DUPLICATE":
+            stop = None   # record the failed attempt and let a later round explore a different proposal
+        return IterationOutcome(it, resumed, prop.status, None, stop, 0, mem.memory_id)
     h = _hypothesis(prop, camp, store)
     REG.register_hypothesis(store, h)
     if REG.hypothesis_status(store, h.hypothesis_id) == C.HypothesisStatus.QUEUED:

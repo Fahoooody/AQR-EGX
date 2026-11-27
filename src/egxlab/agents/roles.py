@@ -344,7 +344,13 @@ EXPLORATORY_SCHEMA: dict[str, Any] = {
 def exploratory_prompt(packet: Any) -> str:
     from egxlab.research.evidence import render_packet
 
-    return render_packet(packet) + "\nPropose the next experiment as JSON, or none with a reason."
+    prompt = render_packet(packet)
+    if packet.supported.get("objective") == "net return after modeled costs":
+        prompt += ("\nCompetition discovery: cite a dated source in every proposal. Use only the supported "
+                   "formula operators and parameters. Generalize the source idea into a rule without encoding "
+                   "known securities, historical winners or future events. Explore distinct formula families and "
+                   "use development net return as feedback. Leave final-period outcomes to the evaluator.")
+    return prompt + "\nPropose the next experiment as JSON, or none with a reason."
 
 
 def propose_from_packet(provider: Provider, budget: RunBudget, packet: Any) -> RoleOutcome:
