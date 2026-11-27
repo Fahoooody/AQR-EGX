@@ -80,13 +80,26 @@ sealed class MainForm : Form
         MaxResponseContentBufferSize = 65536
     };
 
+    sealed class Interface
+    {
+        public string Mode;
+        public int Port;
+        public string Url { get { return "http://127.0.0.1:" + Port + "/"; } }
+        public Process Launcher;
+        public string Instance;
+        public readonly StringBuilder Output = new StringBuilder();
+    }
+
     readonly string settingsDir;
     readonly string appRoot = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
     readonly WebView2 view = new WebView2();
     readonly Label status = new Label();
-    readonly StringBuilder launcherOut = new StringBuilder();
-    Process launcher;          // this window’s launcher process, tracked from start
+    readonly Interface real = new Interface { Mode = "real" };
+    readonly Interface demo = new Interface { Mode = "demo" };
+    Dictionary<string, string> config;
+    Interface active;
     bool closing;
+    bool switching;
     string logPath;
     public int ExitCode;
 
@@ -94,7 +107,7 @@ sealed class MainForm : Form
     {
         settingsDir = settings;
         Text = "AQR Lab";
-        var area = Screen.PrimaryScreen.WorkingArea;      // physical pixels now: size from the screen, not a fixed count
+        var area = Screen.PrimaryScreen.WorkingArea;
         Width = area.Width * 9 / 10; Height = area.Height * 9 / 10;
         StartPosition = FormStartPosition.CenterScreen;
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
@@ -107,7 +120,7 @@ sealed class MainForm : Form
         Controls.Add(view);
         Controls.Add(status);
         Shown += async (s, e) => await StartAsync();
-        FormClosing += (s, e) => { closing = true; StopOwnInterface(); };
+        FormClosing += (s, e) => { closing = true; StopOwnInterface(demo); StopOwnInterface(real); };
     }
 
     void Log(string line)
@@ -125,7 +138,7 @@ sealed class MainForm : Form
         catch { }
     }
 
-    Dictionary<string, string> ReadSettings(string file)
+    static Dictionary<string, string> ReadSettings(string file)
     {
         var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (string raw in File.ReadAllLines(file, Encoding.UTF8))
@@ -138,33 +151,134 @@ sealed class MainForm : Form
         return d;
     }
 
-    static string Quote(string v) { return "\"" + v.TrimEnd('\\') + "\""; }
+    static string Quote(string value)
+    {
+        if (value.IndexOf('"') >= 0) throw new InvalidOperationException("A configured folder contains a double quote.");
+        return "\"" + value.TrimEnd('\\') + "\"";
+    }
+
+    static bool IsOn(Interface server, string uri)
+    {
+        return server != null && uri != null && uri.StartsWith(server.Url, StringComparison.OrdinalIgnoreCase);
+    }
+
+    void OpenBrowserLink(string uri)
+    {
+        Uri link;
+        if (Uri.TryCreate(uri, UriKind.Absolute, out link) &&
+            (link.Scheme == Uri.UriSchemeHttp || link.Scheme == Uri.UriSchemeHttps) &&
+            !IsOn(real, uri) && !IsOn(demo, uri))
+            Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
+    }
 
     async Task StartAsync()
     {
         string file = Path.Combine(settingsDir, "launch.env");
         Log("start " + Application.ExecutablePath + " settings " + settingsDir);
-        Dictionary<string, string> cfg;
-        try { cfg = ReadSettings(file); }
-        catch (Exception ex) { Fail("AQR Lab could not read its launch settings (" + file + "): " + ex.Message); return; }
+        try
+        {
+            config = ReadSettings(file);
+            int port;
+            string value;
+            if (!config.TryGetValue("PORT", out value) || !int.TryParse(value, out port) || port < 1024 || port > 65535)
+                throw new InvalidOperationException("launch.env must set PORT (1024–65535): " + file);
+            real.Port = port;
+            demo.Port = port == 65535 ? port - 1 : port + 1;
+            if (config.TryGetValue("DEMO_PORT", out value) &&
+                (!int.TryParse(value, out demo.Port) || demo.Port < 1024 || demo.Port > 65535 || demo.Port == real.Port))
+                throw new InvalidOperationException("DEMO_PORT must be a valid port different from PORT.");
+            active = config.TryGetValue("MODE", out value) && value == "demo" ? demo : real;
+            await StartInterfaceAsync(active);
+            if (closing) return;
 
-        int port;
-        if (!cfg.ContainsKey("PORT") || !int.TryParse(cfg["PORT"], out port) || port < 1024 || port > 65535)
-        { Fail("launch.env must set PORT (1024-65535): " + file); return; }
+            view.CreationProperties = new CoreWebView2CreationProperties { UserDataFolder = Path.Combine(settingsDir, "webview2") };
+            await view.EnsureCoreWebView2Async(null);
+            if (closing) return;
+            var core = view.CoreWebView2;
+            core.Settings.IsStatusBarEnabled = false;
+            core.NavigationCompleted += (s, e) => Log("navigation " + core.Source + " success=" + e.IsSuccess + " status=" + e.HttpStatusCode);
+            core.DocumentTitleChanged += (s, e) => Text = string.IsNullOrEmpty(core.DocumentTitle) ? "AQR Lab" : "AQR Lab: " + core.DocumentTitle;
+            core.NewWindowRequested += (s, e) =>
+            {
+                e.Handled = true;
+                if (IsOn(active, e.Uri)) core.Navigate(e.Uri);
+                else OpenBrowserLink(e.Uri);
+            };
+            core.NavigationStarting += (s, e) =>
+            {
+                if (IsOn(active, e.Uri) || e.Uri == "about:blank" ||
+                    e.Uri.StartsWith("blob:" + active.Url, StringComparison.OrdinalIgnoreCase)) return;
+                e.Cancel = true;
+                OpenBrowserLink(e.Uri);
+            };
+            core.WebMessageReceived += async (s, e) => await SwitchModeAsync(core, e);
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(
+                "if (window === window.top && (location.origin === '" + real.Url.TrimEnd('/') +
+                "' || location.origin === '" + demo.Url.TrimEnd('/') + "')) window.aqrDesktopModeSwitch = true;");
+            if (closing) return;
+            status.Visible = false;
+            view.Visible = true;
+            core.Navigate(active.Url);
+        }
+        catch (Exception ex)
+        {
+            if (!closing) Fail("AQR Lab could not start:\n\n" + ex.Message);
+        }
+    }
+
+    async Task SwitchModeAsync(CoreWebView2 core, CoreWebView2WebMessageReceivedEventArgs args)
+    {
+        if (closing || switching || !IsOn(active, args.Source) || !IsOn(active, core.Source)) return;
+        string command;
+        try { command = args.TryGetWebMessageAsString(); }
+        catch (ArgumentException) { return; }
+        var destination = command == "aqr-mode:real" ? real : command == "aqr-mode:demo" ? demo : null;
+        if (destination == null || destination == active) return;
+        switching = true;
+        var original = active;
+        try
+        {
+            await StartInterfaceAsync(destination);
+            if (closing) return;
+            active = destination;
+            core.Navigate(active.Url);
+        }
+        catch (Exception ex)
+        {
+            active = original;
+            if (closing) return;
+            Log("mode switch to " + destination.Mode + " failed: " + ex.Message);
+            core.PostWebMessageAsString("aqr-mode-switch-failed");
+        }
+        finally { switching = false; }
+    }
+
+    async Task StartInterfaceAsync(Interface server)
+    {
+        if (server.Instance != null && await Answers(server, server.Instance)) return;
+        if (closing) return;
+        StopOwnInterface(server);
+        lock (server.Output) server.Output.Clear();
 
         var a = new StringBuilder("-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ");
-        a.Append(Quote(Path.Combine(appRoot, "scripts", "egx_app.ps1"))).Append(" -NoBrowser -Port ").Append(port);
-        string[,] map = { { "MODE", "-Mode" }, { "HOME_DIR", "-HomeDir" }, { "STAGING_HOME", "-StagingHome" },
-                          { "BRIDGE_HOME", "-BridgeHome" }, { "COLLECTOR_ROOT", "-CollectorRoot" }, { "MARKET_HOME", "-MarketHome" } };
-        for (int i = 0; i < map.GetLength(0); i++)
+        a.Append(Quote(Path.Combine(appRoot, "scripts", "egx_app.ps1")))
+            .Append(" -NoBrowser -Port ").Append(server.Port).Append(" -Mode ").Append(server.Mode);
+        string demoHome = Path.Combine(settingsDir, "demo");
+        if (server == demo)
         {
-            string v;
-            if (!cfg.TryGetValue(map[i, 0], out v) || v.Length == 0) continue;
-            if (v.IndexOf('"') >= 0) { Fail(map[i, 0] + " in launch.env must not contain a double quote."); return; }
-            a.Append(' ').Append(map[i, 1]).Append(' ').Append(map[i, 0] == "MODE" ? v : Quote(v));
+            a.Append(" -HomeDir ").Append(Quote(demoHome));
         }
-        Log("launcher " + a);
-
+        else
+        {
+            string value;
+            if (!config.TryGetValue("HOME_DIR", out value) || String.IsNullOrWhiteSpace(value))
+                throw new InvalidOperationException("Set HOME_DIR in launch.env to open Real mode.");
+            string[,] paths = { { "HOME_DIR", "-HomeDir" }, { "STAGING_HOME", "-StagingHome" },
+                                { "BRIDGE_HOME", "-BridgeHome" }, { "COLLECTOR_ROOT", "-CollectorRoot" }, { "MARKET_HOME", "-MarketHome" } };
+            for (int i = 0; i < paths.GetLength(0); i++)
+                if (config.TryGetValue(paths[i, 0], out value) && !String.IsNullOrWhiteSpace(value))
+                    a.Append(' ').Append(paths[i, 1]).Append(' ').Append(Quote(value));
+        }
         var psi = new ProcessStartInfo("powershell.exe", a.ToString())
         {
             UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = appRoot,
@@ -173,86 +287,64 @@ sealed class MainForm : Form
         };
         string launchId = Guid.NewGuid().ToString("N");
         psi.EnvironmentVariables["AQR_DESKTOP_LAUNCH_ID"] = launchId;
-        Process p;
-        try { launcher = p = Process.Start(psi); }
-        catch (Exception ex) { Fail("Windows PowerShell could not be started: " + ex.Message); return; }
-        p.OutputDataReceived += (s, e) => { if (e.Data != null) lock (launcherOut) launcherOut.AppendLine(e.Data); };
-        p.ErrorDataReceived += (s, e) => { if (e.Data != null) lock (launcherOut) launcherOut.AppendLine(e.Data); };
-        p.BeginOutputReadLine(); p.BeginErrorReadLine();
-        p.StandardInput.Close();      // input redirected and closed: the launcher never waits for Enter
-
-        string url = "http://127.0.0.1:" + port + "/";
-        var deadline = DateTime.UtcNow.AddSeconds(120);
-        bool ready = false;
-        while (!closing && DateTime.UtcNow < deadline)
+        psi.EnvironmentVariables.Remove("AQR_DESKTOP_DEMO_HOME");
+        if (server == demo)
         {
-            if (p.HasExited)
-            {
-                p.WaitForExit();  // drain redirected output before looking for the reuse receipt
-                string receipt = ReusedInstance();
-                if (p.ExitCode == 0 && receipt != null && await Answers(port, receipt))
-                {
-                    launcher = null;
-                    ready = true;
-                    break;
-                }
-                if (closing) return;
-                Fail("AQR Lab could not confirm the server (launcher exit code " + p.ExitCode + "):\n\n" + Tail());
-                return;
-            }
-            if (await Answers(port, launchId)) { ready = true; break; }
-            if (!closing) await Task.Delay(500);
+            psi.EnvironmentVariables["AQR_DESKTOP_DEMO_HOME"] = demoHome;
+            foreach (string key in new[] { "EGXLAB_COLLECTOR_ROOT", "EGXLAB_STAGING_HOME", "EGXLAB_BRIDGE_HOME", "EGXLAB_MARKET_HOME" })
+                psi.EnvironmentVariables.Remove(key);
+            psi.EnvironmentVariables["EGXLAB_CONFIG"] = Path.Combine(demoHome, "desktop-demo.toml");
         }
-        if (closing) return;
-        lock (launcherOut) Log("launcher output:\n" + launcherOut);
-        if (!ready) { Fail("AQR Lab could not confirm its server on " + url + " within 120 seconds:\n\n" + Tail()); return; }
-        Log((launcher != null ? "started " : "reused ") + url);
-
+        Log("launching " + server.Mode + " at " + server.Url);
+        Process p = server.Launcher = Process.Start(psi);
         try
         {
-            view.CreationProperties = new CoreWebView2CreationProperties { UserDataFolder = Path.Combine(settingsDir, "webview2") };
-            await view.EnsureCoreWebView2Async(null);
+            p.OutputDataReceived += (s, e) => { if (e.Data != null) lock (server.Output) server.Output.AppendLine(e.Data); };
+            p.ErrorDataReceived += (s, e) => { if (e.Data != null) lock (server.Output) server.Output.AppendLine(e.Data); };
+            p.BeginOutputReadLine(); p.BeginErrorReadLine();
+            p.StandardInput.Close();
+
+            var deadline = DateTime.UtcNow.AddSeconds(120);
+            while (!closing && DateTime.UtcNow < deadline)
+            {
+                if (p.HasExited)
+                {
+                    p.WaitForExit();
+                    string receipt = ReusedInstance(server);
+                    if (p.ExitCode == 0 && receipt != null && await Answers(server, receipt))
+                    {
+                        server.Instance = receipt;
+                        server.Launcher = null;
+                        p.Dispose();
+                        Log("reused " + server.Mode + " at " + server.Url);
+                        return;
+                    }
+                    if (closing) return;
+                    throw new InvalidOperationException("Could not start " + server.Mode + " mode on " + server.Url + ":\n\n" + Tail(server));
+                }
+                if (await Answers(server, launchId))
+                {
+                    server.Instance = launchId;
+                    Log("started " + server.Mode + " at " + server.Url);
+                    return;
+                }
+                if (!closing) await Task.Delay(500);
+            }
+            if (!closing) throw new TimeoutException("Could not confirm " + server.Mode + " mode at " + server.Url + ":\n\n" + Tail(server));
         }
-        catch (Exception ex)
+        catch
         {
-            if (closing) return;
-            Fail("The WebView2 Runtime could not be started: " + ex.Message +
-                 "\n\nInstall the Evergreen WebView2 Runtime from Microsoft, or open " + url + " in a browser.");
-            return;
+            StopOwnInterface(server);
+            throw;
         }
-        if (closing) return;
-        var core = view.CoreWebView2;
-        core.Settings.IsStatusBarEnabled = false;
-        core.NavigationCompleted += (s, e) => Log("navigation " + core.Source + " success=" + e.IsSuccess + " status=" + e.HttpStatusCode);
-        core.DocumentTitleChanged += (s, e) => Text = string.IsNullOrEmpty(core.DocumentTitle) ? "AQR Lab" : "AQR Lab: " + core.DocumentTitle;
-        core.NewWindowRequested += (s, e) =>
-        {
-            // same interface: stay in this window; anything else (a source link) opens in the default browser
-            e.Handled = true;
-            if (e.Uri.StartsWith(url, StringComparison.OrdinalIgnoreCase)) core.Navigate(e.Uri);
-            else if (e.Uri.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || e.Uri.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-                Process.Start(new ProcessStartInfo(e.Uri) { UseShellExecute = true });
-        };
-        core.NavigationStarting += (s, e) =>
-        {
-            // only this interface may load in the window; web links open in the default browser
-            if (e.Uri.StartsWith(url, StringComparison.OrdinalIgnoreCase) || e.Uri == "about:blank"
-                || e.Uri.StartsWith("blob:" + url, StringComparison.OrdinalIgnoreCase)) return;   // blob: the app's own file exports
-            e.Cancel = true;
-            if (e.Uri.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || e.Uri.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-                Process.Start(new ProcessStartInfo(e.Uri) { UseShellExecute = true });
-        };
-        status.Visible = false;
-        view.Visible = true;
-        core.Navigate(url);
     }
 
-    string ReusedInstance()
+    static string ReusedInstance(Interface server)
     {
         const string prefix = "AQR_DESKTOP_REUSE=";
-        lock (launcherOut)
+        lock (server.Output)
         {
-            foreach (string line in launcherOut.ToString().Split('\n'))
+            foreach (string line in server.Output.ToString().Split('\n'))
             {
                 string trimmed = line.Trim();
                 Guid parsed;
@@ -264,11 +356,11 @@ sealed class MainForm : Form
         return null;
     }
 
-    static async Task<bool> Answers(int port, string instance)
+    static async Task<bool> Answers(Interface server, string instance)
     {
         try
         {
-            using (var response = await SessionClient.GetAsync("http://127.0.0.1:" + port + "/api/v1/session"))
+            using (var response = await SessionClient.GetAsync(server.Url + "api/v1/session"))
             {
                 if (!response.IsSuccessStatusCode) return false;
                 string json = await response.Content.ReadAsStringAsync();
@@ -276,42 +368,47 @@ sealed class MainForm : Form
                 object value;
                 if (envelope == null || !envelope.TryGetValue("data", out value)) return false;
                 var data = value as Dictionary<string, object>;
-                return data != null && data.TryGetValue("instance_id", out value) && instance == value as string;
+                return data != null && data.TryGetValue("instance_id", out value) && instance == value as string
+                    && data.TryGetValue("mode", out value) && server.Mode == value as string;
             }
         }
         catch { return false; }
     }
 
-    string Tail()
+    static string Tail(Interface server)
     {
-        string all;
-        lock (launcherOut) all = launcherOut.ToString().Trim();
-        return all.Length > 3000 ? "…" + all.Substring(all.Length - 3000) : (all.Length == 0 ? "(no output)" : all);
+        lock (server.Output)
+        {
+            string all = server.Output.ToString().Trim();
+            return all.Length > 3000 ? "…" + all.Substring(all.Length - 3000) : (all.Length == 0 ? "(no output)" : all);
+        }
     }
 
     void Fail(string message)
     {
         Log("error " + message);
         ExitCode = 1;
-        status.Text = "AQR Lab could not start. Details were shown and saved in " + (logPath ?? settingsDir);
         MessageBox.Show(this, message, "AQR Lab", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         Close();
     }
 
-    void StopOwnInterface()
+    void StopOwnInterface(Interface server)
     {
-        if (launcher == null) return;
+        var p = server.Launcher;
+        server.Launcher = null;
+        server.Instance = null;
+        if (p == null) return;
         try
         {
-            if (!launcher.HasExited)
+            if (!p.HasExited)
             {
-                // the launcher and the Python interface it started, and nothing else
-                var k = Process.Start(new ProcessStartInfo("taskkill.exe", "/PID " + launcher.Id + " /T /F") { UseShellExecute = false, CreateNoWindow = true });
-                k.WaitForExit(10000);
+                using (var k = Process.Start(new ProcessStartInfo("taskkill.exe", "/PID " + p.Id + " /T /F")
+                    { UseShellExecute = false, CreateNoWindow = true }))
+                    k.WaitForExit(10000);
             }
-            Log("stopped the interface this window started (launcher pid " + launcher.Id + ")");
+            Log("stopped " + server.Mode + " launcher owned by this window (pid " + p.Id + ")");
         }
         catch (Exception ex) { Log("stop failed: " + ex.Message); }
-        launcher = null;
+        finally { p.Dispose(); }
     }
 }

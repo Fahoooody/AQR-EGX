@@ -433,6 +433,13 @@ def cmd_app(a):
     desktop_launch = os.environ.get("AQR_DESKTOP_LAUNCH_ID")
     if desktop_launch is not None:
         desktop_launch = UUID(desktop_launch).hex
+    desktop_demo = os.environ.get("AQR_DESKTOP_DEMO_HOME")
+    if desktop_demo:
+        if (desktop_launch is None or st.mode != "demo" or not a.home or not Path(a.home).is_absolute()
+                or st.home != Path(desktop_demo) or st.home.name != "demo"
+                or any((staging_home, bridge_home, collector_root, market))):
+            sys.exit("Desktop Demo must use its own home without Real data links.")
+        market_home = st.home / "market"
     port = a.port
     running = _app_running(port)
     if running is not None:
@@ -460,6 +467,13 @@ def cmd_app(a):
         return
     if not _port_free(port):
         sys.exit(f"Port {port} is in use by another program. Start with --port <another port>.")
+    if desktop_demo:
+        from egxlab.ops.demo import initialize_desktop
+
+        try:
+            initialize_desktop(st)
+        except (OSError, ValueError) as exc:
+            sys.exit(str(exc))
     if not (DIST / "index.html").exists():
         print("Note: the interface is not built yet (web/dist). The API runs; build the interface with "
               "`npm ci` then `npm run build` in the web folder.", file=sys.stderr)

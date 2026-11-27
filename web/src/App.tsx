@@ -19,6 +19,58 @@ const SystemPage = lazy(() => import("./pages/System").then((m) => ({ default: m
 const WorkspacePage = lazy(() => import("./pages/Workspace").then((m) => ({ default: m.WorkspacePage })));
 const MarketDataPage = lazy(() => import("./pages/MarketData").then((m) => ({ default: m.MarketDataPage })));
 
+type DesktopMode = "demo" | "real";
+
+type DesktopWindow = Window & {
+  aqrDesktopModeSwitch?: boolean;
+  chrome?: { webview?: {
+    postMessage: (data: string) => void;
+    addEventListener: (type: "message", listener: (event: MessageEvent) => void) => void;
+    removeEventListener: (type: "message", listener: (event: MessageEvent) => void) => void;
+  } };
+};
+
+function ModeControl({ mode, home }: { mode: DesktopMode; home?: string }) {
+  const desktop = window as DesktopWindow;
+  const bridge = desktop.aqrDesktopModeSwitch ? desktop.chrome?.webview : undefined;
+  const [switching, setSwitching] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const next = mode === "real" ? "demo" : "real";
+  const label = mode === "real" ? "Real mode" : "Demo mode";
+  const target = next === "demo" ? "Demo" : "Real";
+  const badge = <><i />{switching ? "Opening " + target + "…" : label}</>;
+
+  useEffect(() => {
+    if (!bridge) return;
+    const onMessage = (event: MessageEvent) => {
+      if (event.data === "aqr-mode-switch-failed") {
+        setSwitching(false);
+        setFailed(true);
+      }
+    };
+    bridge.addEventListener("message", onMessage);
+    return () => bridge.removeEventListener("message", onMessage);
+  }, [bridge]);
+
+  return <span className={"aq-mode " + mode} title={home ? "Workspace: " + home : undefined}>
+    {bridge ? <>
+      <button type="button" className="simple-mode" aria-label={label + ". Switch to " + target + " mode"}
+        aria-busy={switching} disabled={switching}
+        onClick={() => {
+          setFailed(false);
+          setSwitching(true);
+          try {
+            bridge.postMessage("aqr-mode:" + next);
+          } catch {
+            setSwitching(false);
+            setFailed(true);
+          }
+        }}>{badge}</button>
+      {failed ? <span className="aq-mode-error" role="alert">Couldn’t open {target} mode. Try again.</span> : null}
+    </> : <span className="simple-mode"><i />{mode === "real" ? "Real mode" : "Demo account"}</span>}
+  </span>;
+}
+
 export interface PageProps {
   rid: string;
   report: TReportRef;
@@ -169,8 +221,7 @@ export function App() {
               </select>
             </label>
           ) : null}
-          {mode ? <span className={`aq-mode ${mode}`} title={session.data?.data.home_name ? `Workspace: ${session.data.data.home_name}` : undefined}>
-            <span className="simple-mode"><i />{mode === "real" ? "Real mode" : "Demo account"}</span></span> : null}
+          {mode ? <ModeControl mode={mode} home={session.data?.data.home_name ?? undefined} /> : null}
         </div>
         <div className="seg aq-theme" role="group" aria-label="Colour theme">
           {(["system", "light", "dark"] as ThemeChoice[]).map((t) => (
