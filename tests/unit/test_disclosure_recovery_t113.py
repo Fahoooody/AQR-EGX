@@ -143,3 +143,44 @@ def test_future_day_is_refused_before_creating_progress(ledger):
     with pytest.raises(ValueError, match="after the Cairo day"):
         ledger.replay(SUNDAY, [], attempted_at=clock(21))
     assert ledger.day_status(SUNDAY).result.state == "MISSING"
+
+def test_capture_has_to_follow_end_of_day_and_pages_must_share_a_batch(ledger):
+    early = ledger.replay(FRIDAY, [page(FRIDAY, [], seen=20)], attempted_at=clock(24))
+    assert early.state == "INCOMPLETE"
+    assert "day ended" in early.reason
+    first = page(FRIDAY, [(1, "A"), (2, "B")], count=3, seen=24)
+    last = page(FRIDAY, [(3, "C")], number=2, count=3, seen=25)
+    mixed = ledger.replay(FRIDAY, [first, last], attempted_at=clock(25))
+    assert mixed.state == "INCOMPLETE"
+    assert "ordered capture batch" in mixed.reason
+
+
+@pytest.mark.parametrize("field", ["pageNumber", "pageSize"])
+def test_boolean_page_metadata_is_rejected(ledger, field):
+    captured = page(FRIDAY, [(1, "A")], size=1)
+    raw = json.loads(captured.body)
+    raw[field] = True
+    outcome = ledger.replay(FRIDAY, [page(FRIDAY, [], size=1, body=json.dumps(raw).encode())],
+                            attempted_at=clock(24))
+    assert outcome.state == "INCOMPLETE"
+
+
+def test_code_outside_sqlite_range_does_not_close_window(ledger):
+    outcome = ledger.replay(FRIDAY, [page(FRIDAY, [(2**63, "Invalid")])], attempted_at=clock(24))
+    assert outcome.state == "INCOMPLETE"
+    assert ledger.day_status(FRIDAY).last_complete_at_utc is None
+
+
+def test_cli_missing_page_creates_retryable_attempt(tmp_path, capsys):
+    db = tmp_path / "recovery.sqlite"
+    ledger = recovery.RecoveryLedger(db)
+    saved = page(FRIDAY, [(1, "A")])
+    ledger.replay(FRIDAY, [saved], attempted_at=clock(24))
+    manifest = tmp_path / "retry.json"
+    manifest.write_text(json.dumps({
+        "day": str(FRIDAY), "attempted_at_utc": clock(25).isoformat(),
+        "pages": [{"file": "not-present.json", "request": saved.request.shareable()}],
+    }), encoding="utf-8")
+    assert recovery.main(["--ledger", str(db), "replay", str(manifest)]) == 1
+    assert json.loads(capsys.readouterr().out)["state"] == "INCOMPLETE"
+    assert ledger.due_days(FRIDAY, FRIDAY, overlap_days=0) == (FRIDAY,)

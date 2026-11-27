@@ -27,6 +27,10 @@ from egxlab.staging.egx_disclosures import (
     parse_feed,
 )
 
+CAIRO = ZoneInfo("Africa/Cairo")
+MAX_PAGE_BATCH_SPAN = timedelta(minutes=15)
+MAX_DISCLOSURE_CODE = 2**63 - 1
+
 
 @dataclass(frozen=True)
 class CapturedPage:
@@ -73,6 +77,7 @@ def _read_day(
     codes: set[int] = set()
     expected = None
     page_count = 0
+    batch_start = previous_finish = None
     for page_count, page in enumerate(pages, start=1):
         req = page.request
         params = req.parameters
@@ -86,17 +91,29 @@ def _read_day(
             or params != build_payload(page=page_count, page_size=size, date_from=str(day), date_to=str(day))
         ):
             raise ValueError("page request does not match the day, filter and page expected")
+        started = datetime.fromisoformat(req.started_at_utc)
+        finished = datetime.fromisoformat(req.finished_at_utc)
+        started_at, captured_at = _utc(started), _utc(finished)
+        if started.astimezone(CAIRO).date() <= day:
+            raise ValueError("a capture before the requested Cairo day ended cannot close the gap")
+        if batch_start is None:
+            batch_start = started
+        if (
+            not started_at <= captured_at <= attempted_at
+            or (previous_finish is not None and previous_finish > started_at)
+            or finished - batch_start > MAX_PAGE_BATCH_SPAN
+        ):
+            raise ValueError("pages are outside one ordered capture batch")
+        previous_finish = captured_at
         if req.status in {401, 403, 429}:
             raise SourceRefused(f"feed refused access (HTTP {req.status})")
         digest = sha256(page.body).hexdigest()
-        captured_at = _utc(datetime.fromisoformat(req.finished_at_utc))
         if (
             req.truncated
             or req.status not in range(200, 300)
             or req.raw_sha256 != digest
             or req.response_bytes != len(page.body)
             or len(page.body) > MAX_RESPONSE_BYTES
-            or not _utc(datetime.fromisoformat(req.started_at_utc)) <= captured_at <= attempted_at
         ):
             raise ValueError("page evidence is incomplete, mismatched or outside capture time")
         capture = parse_feed(page.body, request=req)
@@ -109,7 +126,9 @@ def _read_day(
             expected = metadata
         if (
             expected != metadata
+            or type(capture.page_number) is not int
             or capture.page_number != page_count
+            or type(capture.page_size) is not int
             or capture.page_size != size
             or type(capture.total_pages) is not int
             or capture.total_pages not in ({0, 1} if total == 0 else {expected_pages})
@@ -121,7 +140,7 @@ def _read_day(
             raise ValueError("missing, invalid, duplicate or inconsistent page rows")
         hashes.append(f"{digest}:{captured_at}")
         for item in capture.records:
-            if type(item.code) is not int or item.code in codes:
+            if type(item.code) is not int or not 0 < item.code <= MAX_DISCLOSURE_CODE or item.code in codes:
                 raise ValueError("duplicate or invalid disclosure code across pages")
             if datetime.fromisoformat(item.published_at_raw).date() != day:
                 raise ValueError("the source date label is outside the requested day")
@@ -173,7 +192,7 @@ class RecoveryLedger:
         self, day: date, pages: Iterable[CapturedPage], *, attempted_at: datetime
     ) -> DayResult:
         stamp = _utc(attempted_at)
-        if day > attempted_at.astimezone(ZoneInfo("Africa/Cairo")).date():
+        if day > attempted_at.astimezone(CAIRO).date():
             raise ValueError("the requested day is after the Cairo day of the attempt")
         items: list[Revision] = []
         fingerprint = ""
@@ -181,7 +200,7 @@ class RecoveryLedger:
             items, fingerprint = _read_day(day, pages, stamp)
         except SourceRefused as exc:
             result = DayResult("REFUSED", str(exc))
-        except (DisclosureFetchError, ValueError, AttributeError, TypeError) as exc:
+        except (DisclosureFetchError, OSError, KeyError, ValueError, AttributeError, TypeError) as exc:
             result = DayResult("INCOMPLETE", str(exc))
         else:
             result = DayResult("COMPLETE", "All captured feed pages accounted for", len(items))
