@@ -119,6 +119,14 @@ Update-test shakedowns (same package twice, so "B is a different version" fails 
 `outputs\tasks\T-112\update-test\shakedown1` (test harness bug), `shakedown2` (package lacked `third_party\`; the window
 showed the launcher's error as designed), `shakedown3` (every other check PASS).
 
+## Owner install (2026-11-27 16:50 Cairo, owner approved "Yes, install it")
+`AQR-Lab-2026.11.27.0914-0f6ff721.exe` (SHA-256 `81F3A1FF…C2D1`, verified) run with `/Q` on this profile. Before: nothing
+listening on 8765/8799, no AQR Lab shortcuts, no install. After: version folder
+`%LOCALAPPDATA%\Programs\AQR Lab\versions\2026.11.27.0914-0f6ff721`, `launch.env` written with the defaults (REAL, port
+8765, home v14, staging v11, collector_bridge_v1, collector root, market home), Desktop and Start-menu shortcuts. Window
+"AQR Lab: EGX Quant Lab" open; `GET /api/v1/collection/catch-up` answered mode real: last success 2026-11-25, 11 missed
+sessions (3 attempted), state PENDING. Scheduled task not touched.
+
 ## Next action
 Owner: decide whether to install `AQR-Lab-2026.11.27.0914-0f6ff721.exe` on this profile (defaults: REAL, home v14,
 staging v11, collector_bridge_v1, collector root, market home, port 8765), and whether to queue `task/T-112` for an
