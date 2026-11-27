@@ -130,8 +130,7 @@ def collection_catch_up(collector_root: Path | None, *, now: datetime | None = N
     out["today_collected"] = today in ok_days
     firsts = [r["day"] for r in scan["snaps"] if r["day"]]
     start = max(min(firsts), today - timedelta(days=lookback_days)) if firsts else today
-    final_due = datetime.combine(today, cal.close_local, CAIRO) + timedelta(minutes=cal.publish_lag_minutes)
-    d, end = start, today if now > final_due else today - timedelta(days=1)
+    d, end = start, today - timedelta(days=1)
     expected: list[date] = []
     while d <= end:
         if not cal.covers(d):
@@ -152,9 +151,10 @@ def collection_catch_up(collector_root: Path | None, *, now: datetime | None = N
         out["missed_sessions"].append({"session_date": sess, "attempted": sess in tried_days,
                                        "closing_snapshot": "NOT_RECOVERABLE",
                                        "history_securities": n, "universe": universe, "history_state": hs})
-    if out["beyond_calendar_dates"]:
-        out["reason"] = "Collection freshness is unknown for dates outside verified calendar coverage."
+    calendar_unknown = bool(out["beyond_calendar_dates"]) or (today.weekday() not in (4, 5) and not cal.covers(today))
+    if calendar_unknown:
+        out["reason"] = "Collection freshness is unknown for dates outside the calendar range."
     elif out["missed_sessions"]:
         out["reason"] = "Price-history coverage for the missed sessions has not been verified."
-    out["state"] = "PENDING" if out["missed_sessions"] or out["beyond_calendar_dates"] else "UP_TO_DATE"
+    out["state"] = "PENDING" if out["missed_sessions"] or calendar_unknown else "UP_TO_DATE"
     return out

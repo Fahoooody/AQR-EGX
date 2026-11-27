@@ -219,9 +219,9 @@ def test_calendar_expiry_withholds_up_to_date(tmp_path):
     assert out["missed_sessions"] == []
 
 
-def test_due_today_is_missed_after_publish_window(tmp_path):
+def test_today_is_not_missed_while_the_scheduled_run_is_still_due(tmp_path):
     _snaps(tmp_path, [22, 23, 24, 25])
     due = datetime(2026, 11, 26, 14, tzinfo=timezone.utc)
     out = collection_catch_up(tmp_path, now=due, calendar=_calendar(tmp_path))
-    assert out["state"] == "PENDING"
-    assert _dates(out) == ["2026-11-26"]
+    assert out["state"] == "UP_TO_DATE" and not out["today_collected"]
+    assert out["missed_sessions"] == []
