@@ -1636,7 +1636,8 @@ class NumericFactProposalOut(Model):
     row_label: str
     column_label: str
     raw_cell_text: str
-    release_ts: datetime
+    release_ts: datetime | None = None
+    source_release_date: date | None = None
     observed_ts: datetime
     source_url: str | None = None
     document_sha256: str | None = None
@@ -1674,7 +1675,8 @@ class ConfirmedNumericFactOut(Model):
     row_label: str
     column_label: str
     raw_cell_text: str
-    release_ts: datetime
+    release_ts: datetime | None = None
+    source_release_date: date | None = None
     observed_ts: datetime
     verified_at: datetime | None = None
     source_url: str | None = None

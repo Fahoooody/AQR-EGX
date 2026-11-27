@@ -970,6 +970,7 @@ class ReadService:
                 column_label=r.proposal.source_anchor.column_label,
                 raw_cell_text=r.proposal.source_anchor.raw_cell_text,
                 release_ts=r.proposal.source_anchor.release_ts,
+                source_release_date=r.proposal.source_anchor.source_release_date,
                 observed_ts=r.proposal.source_anchor.observed_ts,
                 source_url=r.proposal.source_anchor.source_url,
                 document_sha256=r.proposal.source_anchor.document_sha256,
