@@ -127,6 +127,41 @@ listening on 8765/8799, no AQR Lab shortcuts, no install. After: version folder
 "AQR Lab: EGX Quant Lab" open; `GET /api/v1/collection/catch-up` answered mode real: last success 2026-11-25, 11 missed
 sessions (3 attempted), state PENDING. Scheduled task not touched.
 
+## Review (2026-11-27)
+Reviewed commit `b296ac7` (code `0f6ff72`). Requested: egx-reviewer (Opus); a hook rewrote the call to Haiku, which the
+rules do not allow as the only check, so it was not sent. FreeLLMAPI (a different model) was down. Done instead:
+`egx-code-reviewer` (Sonnet, read only). Sonnet also built and tested, so the different-model review the rules ask for
+is STILL OPEN. Report: `outputs\tasks\T-112\review\egx-code-reviewer-b296ac7.md`, verdict CHANGES REQUIRED, no blocking.
+
+Dispositions (lead):
+- R1 fixed: a snapshot counts as its session's collection only when fetched after close + publish lag.
+- R2 fixed: no successful snapshot at all → PENDING "No successful collection yet." (the calendar fields stay empty).
+- R4 fixed: the window never adopts a launcher when the port already answered before it started; it waits for the
+  launcher's verdict.
+- R5 fixed: NavigationStarting keeps external origins out of the window (allows the app origin, about:blank, and the
+  app's own blob: exports; the lead added blob: in `8c0622e`).
+- R7 fixed: a failed install removes its junctions (link only) from the `.partial-*` folder.
+- Accepted as limitations, open for the owner:
+  - R3: HISTORY_CAUGHT_UP compares a count of distinct ISINs with the snapshot's row_count, not set membership, and does
+    not read bars. It can overstate; it is not reached today (0 of 222).
+  - R6: launch.env cannot gain new keys on update.
+  - R8: no guard against rolling back onto data migrated by newer code.
+  - R9: an orphaned old server can be reused after an update.
+  - R10: the mutex name uses GetHashCode (deterministic on .NET Framework).
+  - R11: the package scan checks folder names only.
+  - R12: the UTC day_key fallback (no effect at the 17:30Z schedule).
+
+Fix commits `5a11234` (egx-implementer, Sonnet) and `8c0622e` (lead). FAIL-first `20261127T150232471Z_9c96cb_b296ac7e`;
+the implementer's PASS `20261127T150305363Z_bddf10_b296ac7e`.
+
+Independent tester (plan-build:tester, Haiku; did not build): VERDICT PASS, 45 passed (catch-up + market API) at
+`20261127T150521405Z_6f3ac5_8c0622e6`; desktop_install.ps1 parses with 0 errors. Notes accepted:
+- `Answers(port)` runs once on the UI thread before start, so the window may pause for up to 1.5 s;
+- R4, R5 and R7 have no automated test (C# window; the installer's failure path).
+
+Installer C `AQR-Lab-2026.11.27.1504-8c0622e6.exe` (SHA-256 `B44C12EC…D6D9`) was built. The update test B→C has not run
+yet: it refuses while an AQR Lab window is open, and the owner's window is open.
+
 ## Next action
 Owner: decide whether to install `AQR-Lab-2026.11.27.0914-0f6ff721.exe` on this profile (defaults: REAL, home v14,
 staging v11, collector_bridge_v1, collector root, market home, port 8765), and whether to queue `task/T-112` for an
