@@ -956,7 +956,7 @@ const OfficialNoticeFeed = z.object({
     source_url: z.string().startsWith("https://"), isin: z.string().nullable(),
     published_on: z.string().nullable(), effective_on: z.string().nullable(),
     effective_at: z.string().nullable(), ends_at: z.string().nullable(),
-    recorded_at: z.string(), revision: z.number().int().positive(), replaces: z.string().nullable(),
+    checked_at: z.string(), recorded_at: z.string(), revision: z.number().int().positive(), replaces: z.string().nullable(),
   })),
   unreadable_batches: z.number().int().nonnegative(),
   conflicting_notices: z.number().int().nonnegative(),

@@ -37,7 +37,7 @@ export function OfficialNotices({ feed, isin }: { feed?: TOfficialNoticeFeed | n
               <a href={n.source_url} target="_blank" rel="noopener noreferrer">{n.publisher} source</a>
               {n.isin ? ` · ${n.isin}` : " · Market"}
               {n.published_on ? ` · published ${n.published_on}` : " · publication date unavailable"}
-              {" · recorded "}{stamp(n.recorded_at)}
+              {" · checked "}{stamp(n.checked_at)}{" · recorded "}{stamp(n.recorded_at)}
               {n.revision > 1 ? ` · revision ${n.revision}` : ""}
               {n.replaces ? ` · corrects ${n.replaces}` : ""}
             </div>

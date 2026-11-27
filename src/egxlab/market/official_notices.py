@@ -6,6 +6,7 @@ observations do not change the trading calendar or trading rules.
 from __future__ import annotations
 
 import argparse
+import os
 from datetime import date, datetime, timedelta, timezone
 from hashlib import sha256
 from pathlib import Path
@@ -88,11 +89,24 @@ class NoticeCheck(EvidenceModel):
                 or any(ch.isspace() for ch in notice.source_url) or "\\" in notice.source_url
             ):
                 raise ValueError("notice URLs must link to a page on the declared official source")
+        self.notices.sort(key=lambda notice: notice.notice_id)
+        return self
+
+
+class StoredCheck(EvidenceModel):
+    check: NoticeCheck
+    retained_at: AwareDatetime
+
+    @model_validator(mode="after")
+    def verify_retention(self) -> StoredCheck:
+        if self.retained_at < self.check.checked_at:
+            raise ValueError("retention cannot precede the source check")
         return self
 
 
 class DisplayNotice(Notice):
     publisher: Publisher
+    checked_at: AwareDatetime
     recorded_at: AwareDatetime
     revision: int
 
@@ -121,31 +135,41 @@ def _read_payload(path: Path) -> bytes:
     return data
 
 
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _check_hash(check: NoticeCheck) -> str:
+    return sha256(check.model_dump_json().encode("utf-8")).hexdigest()
+
+
 def publish_check(market_home: Path, path: Path) -> Path:
     check = NoticeCheck.model_validate_json(_read_payload(path))
-    if check.checked_at > datetime.now(timezone.utc):
-        raise ValueError("notice check time is in the future")
-    data = check.model_dump_json().encode("utf-8")
+    stored = StoredCheck(check=check, retained_at=utcnow())
     directory = market_home / STORE
     directory.mkdir(parents=True, exist_ok=True)
-    target = directory / f"{sha256(data).hexdigest()}.json"
-    if target.is_file() and _read_payload(target) == data:
-        return target
+    target = directory / f"{_check_hash(check)}.json"
     with NamedTemporaryFile(dir=directory, prefix=".pending-", suffix=".tmp", delete=False) as handle:
         pending = Path(handle.name)
         try:
-            handle.write(data)
+            handle.write(stored.model_dump_json().encode("utf-8"))
             handle.close()
-            pending.replace(target)
+            # Publish atomically without replacing a previously retained receipt.
+            try:
+                os.link(pending, target)
+            except FileExistsError:
+                prior = StoredCheck.model_validate_json(_read_payload(target))
+                if _check_hash(prior.check) != target.stem:
+                    raise ValueError("conflicting retained notice evidence")
         finally:
             pending.unlink(missing_ok=True)
     return target
 
 
 def read_feed(market_home: Path | None, *, isin: str | None = None, now: datetime | None = None) -> NoticeFeed:
-    clock = now or datetime.now(timezone.utc)
+    clock = now or utcnow()
     result = NoticeFeed()
-    checks: dict[str, list[NoticeCheck]] = {publisher: [] for publisher in SOURCES}
+    checks: dict[str, list[StoredCheck]] = {publisher: [] for publisher in SOURCES}
     if market_home is not None:
         directory = market_home / STORE
         try:
@@ -156,17 +180,18 @@ def read_feed(market_home: Path | None, *, isin: str | None = None, now: datetim
         for path in paths:
             try:
                 data = _read_payload(path)
-                check = NoticeCheck.model_validate_json(data)
-                if path.stem != sha256(data).hexdigest():
+                stored = StoredCheck.model_validate_json(data)
+                if path.stem != _check_hash(stored.check):
                     raise ValueError("notice batch hash is invalid")
             except (OSError, ValidationError, ValueError):
                 result.unreadable_batches += 1
             else:
-                if check.checked_at <= clock:
-                    checks[check.publisher].append(check)
+                if stored.retained_at <= clock:
+                    checks[stored.check.publisher].append(stored)
 
     for publisher, (index_url, _) in SOURCES.items():
-        entries = sorted(checks[publisher], key=lambda x: x.checked_at)
+        receipts = checks[publisher]
+        entries = sorted((item.check for item in receipts), key=lambda x: x.checked_at)
         if not entries:
             result.sources.append(SourceStatus(publisher=publisher, index_url=index_url, state="MISSING",
                                                detail="No retained source check"))
@@ -176,24 +201,25 @@ def read_feed(market_home: Path | None, *, isin: str | None = None, now: datetim
         state = "STALE" if latest.state in {"READ", "PARTIAL"} and clock - latest.checked_at > STALE_AFTER else latest.state
         # Two conflicting states at one observation instant cannot claim a clean source check.
         same_time = [entry for entry in entries if entry.checked_at == latest.checked_at]
-        disagrees = len({(entry.state, entry.detail) for entry in same_time}) > 1
+        disagrees = len(same_time) > 1
         result.sources.append(SourceStatus(
             publisher=publisher, index_url=index_url, state="PARTIAL" if disagrees else state,
             checked_at=latest.checked_at, last_notice_check=checked,
             detail="Conflicting results for the latest source check" if disagrees else latest.detail,
         ))
-        latest_notices, conflicts = _current_notices(publisher, entries)
+        latest_notices, conflicts = _current_notices(publisher, receipts)
         result.conflicting_notices += conflicts
         result.notices.extend(n for n in latest_notices if isin is None or n.isin == isin)
     result.notices.sort(key=lambda n: (n.recorded_at, n.publisher, n.notice_id), reverse=True)
     return result
 
 
-def _current_notices(publisher: Publisher, entries: list[NoticeCheck]) -> tuple[list[DisplayNotice], int]:
-    groups: dict[str, dict[datetime, set[str]]] = {}
-    for entry in entries:
-        for notice in entry.notices:
-            groups.setdefault(notice.notice_id, {}).setdefault(entry.checked_at, set()).add(notice.model_dump_json())
+def _current_notices(publisher: Publisher, receipts: list[StoredCheck]) -> tuple[list[DisplayNotice], int]:
+    groups: dict[str, dict[datetime, dict[str, datetime]]] = {}
+    for receipt in receipts:
+        for notice in receipt.check.notices:
+            observed = groups.setdefault(notice.notice_id, {}).setdefault(receipt.check.checked_at, {})
+            observed[notice.model_dump_json()] = receipt.retained_at
     current: dict[str, DisplayNotice] = {}
     conflicts = 0
     for key, sightings in groups.items():
@@ -204,13 +230,13 @@ def _current_notices(publisher: Publisher, entries: list[NoticeCheck]) -> tuple[
         history = []
         for observed, contents in sorted(sightings.items()):
             if len(contents) == 1:
-                content = next(iter(contents))
+                (content, retained), = contents.items()
                 if not history or history[-1][1] != content:
-                    history.append((observed, content))
-        recorded, final = history[-1]
+                    history.append((observed, content, retained))
+        checked, final, recorded = history[-1]
         current[key] = DisplayNotice(
             **Notice.model_validate_json(final).model_dump(),
-            publisher=publisher, recorded_at=recorded, revision=len(history),
+            publisher=publisher, checked_at=checked, recorded_at=recorded, revision=len(history),
         )
     replaced = {
         notice.replaces for notice in current.values()

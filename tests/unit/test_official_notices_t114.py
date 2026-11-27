@@ -1,6 +1,6 @@
 """Retained official notices and their app-facing boundary (T-114)."""
 from datetime import datetime, timezone
-from pathlib import Path
+from unittest.mock import patch
 import json
 
 import pytest
@@ -32,10 +32,12 @@ def bundle(day, *notices, state="READ", publisher="EGX"):
                 detail=f"Saved evidence ({state})", notices=list(notices))
 
 
-def publish(tmp_path, value):
+def publish(tmp_path, value, *, retained=None):
     path = tmp_path / "input.json"
     path.write_text(json.dumps(value), encoding="utf-8")
-    return feed.publish_check(tmp_path, path)
+    receipt = retained or datetime.fromisoformat(value["checked_at"])
+    with patch.object(feed, "utcnow", return_value=receipt):
+        return feed.publish_check(tmp_path, path)
 
 
 def test_notice_kinds_scope_and_explicit_correction(tmp_path):
@@ -45,7 +47,7 @@ def test_notice_kinds_scope_and_explicit_correction(tmp_path):
                           ends_at="2026-11-24T11:30:00+02:00"),
                    notice("other", "SUSPENSION", isin=OTHER))
     original = publish(tmp_path, first)
-    assert publish(tmp_path, first) == original
+    assert publish(tmp_path, first, retained=at(22)) == original
     publish(tmp_path, bundle(21, notice(title="Corrected closure", effective_on="2026-11-25")))
     publish(tmp_path, bundle(22, notice("rules", "RULE_CHANGE", source_url="https://fra.gov.eg/en/fra_news/test/"),
                              publisher="FRA", state="PARTIAL"))
@@ -77,6 +79,7 @@ def test_conflict_and_damaged_batches_are_explicit(tmp_path):
     result = feed.read_feed(tmp_path, now=at(22))
     assert result.notices == []
     assert result.conflicting_notices == result.unreadable_batches == 1
+    assert result.sources[0].state == "PARTIAL"
 
 
 @pytest.mark.parametrize("changes", [
@@ -106,3 +109,14 @@ def test_market_status_serves_notices_without_a_price_snapshot(tmp_path):
     assert result.available is False
     assert result.official_notices.notices[0].notice_id == "closure"
     assert not result.data_status.calendar_verified
+
+def test_retroactive_import_does_not_change_earlier_view(tmp_path):
+    publish(tmp_path, bundle(20, notice()))
+    late = bundle(21, notice(title="Revised", effective_on="2026-11-25"))
+    first = publish(tmp_path, late, retained=at(25))
+    assert publish(tmp_path, late, retained=at(26)) == first
+    before = feed.read_feed(tmp_path, now=at(24)).notices[0]
+    after = feed.read_feed(tmp_path, now=at(26)).notices[0]
+    assert before.revision == 1
+    assert after.revision == 2
+    assert after.checked_at == at(21) and after.recorded_at == at(25)

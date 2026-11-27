@@ -790,7 +790,7 @@ describe("official market notices", () => {
     publisher: "EGX", notice_id: id, isin, kind, title,
     source_url: "https://www.egx.com.eg/en/notice.aspx?id=100", published_on: "2026-11-19",
     effective_on: "2026-11-24", effective_at: null, ends_at: null,
-    recorded_at: "2026-11-20T17:00:00Z", revision: 2, replaces: null,
+    checked_at: "2026-11-20T17:00:00Z", recorded_at: "2026-11-20T17:01:00Z", revision: 2, replaces: null,
   });
   const noticeFeed = {
     sources: [{ publisher: "EGX", index_url: "https://beta.egx.com.eg/en/media-center", state: "REFUSED",
