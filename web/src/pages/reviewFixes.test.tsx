@@ -205,7 +205,7 @@ describe("5. the home puts Stock details and Research right after the portfolio"
     wrap(<Home report={REPORT} reportsReady mode="demo" url={{ view: "home" }} go={go} />);
     await screen.findByRole("link", { name: "Overview" });
     const names = [...document.querySelectorAll("a.aq-widget h2")].map((h) => h.textContent?.trim());
-    expect(names).toEqual(["Overview", "Portfolio", "Stock details", "Research", "Market data", "Data & system", "Advanced workspace", "Terminal"]);
+    expect(names).toEqual(["Overview", "Portfolio", "Stock details", "Research", "Market data", "Collection", "Data & system", "Advanced workspace", "Terminal"]);
   });
   it("calls a strategy used through a demo approval what it is", async () => {
     wrap(<Home report={REPORT} reportsReady mode="demo" url={{ view: "home" }} go={go} />);

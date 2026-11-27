@@ -43,6 +43,7 @@ from egxlab.api.question_view import SAVED_EFFECT, Questions
 from egxlab.api.quant_view import Conflict, QuantService
 from egxlab.api.service import NotFound, ReadService, config_identity, home_identity, home_name
 from egxlab.api.staging_view import DEFAULT_CANDIDATE_PACKAGE, StagingService
+from egxlab.api.catch_up import NOTES as CATCH_UP_NOTES, collection_catch_up
 from egxlab.api.market_view import MarketService, SnapshotInvalid
 from egxlab.config import ROOT, Settings, load_settings
 from egxlab.execution import shorting as SH
@@ -111,13 +112,15 @@ def _ok(model: Any) -> Response:
 
 def create_app(settings: Settings, *, port: int, token: str | None = None, collector_root: Path | None = None,
                staging_home: Path | None = None, bridge_home: Path | None = None, dist: Path | None = None,
-               candidate_package: Path | None = None, market_home: Path | None = None) -> Starlette:
+               candidate_package: Path | None = None, market_home: Path | None = None,
+               instance_id: str | None = None) -> Starlette:
     svc = ReadService(settings)
     staging = StagingService(svc, staging_home, bridge_home, collector_root)
     market = MarketService(svc, market_home)
     candidate_package = Path(candidate_package) if candidate_package else DEFAULT_CANDIDATE_PACKAGE
     quant = QuantService(settings, staging_home)
-    served_config = config_identity(settings, staging_home, bridge_home, collector_root)
+    served_config = config_identity(settings, staging_home, bridge_home, collector_root, market_home)
+    server_instance = instance_id or secrets.token_hex(16)
     token = token or secrets.token_urlsafe(32)
     allowed_origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
     dist = dist or DIST
@@ -192,6 +195,7 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         return A.Envelope[A.Session](meta=svc.meta("SESSION"),
                                      data=A.Session(token=token, mode=svc.mode, home_name=home_name(settings),
                                                     home_id=home_identity(settings), config_id=served_config,
+                                                    instance_id=server_instance,
                                                     version=A.API_VERSION, write_actions=WRITE_ACTIONS))
 
     def system(request: Request) -> Any:
@@ -675,6 +679,8 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         R("/api/v1/market/securities/{isin}", read(lambda r: market.security(r.path_params["isin"]))),
         R("/api/v1/market/securities/{isin}/history",
           read(lambda r: market.history(r.path_params["isin"], qp_int(r, "n", 0) or None))),
+        R("/api/v1/collection/catch-up", read(lambda r: A.Envelope[A.CollectionCatchUp](
+            meta=svc.meta("MARKET_DATA", notes=CATCH_UP_NOTES), data=collection_catch_up(collector_root)))),
         R("/api/v1/library", read(library)),
         R("/api/v1/library/ask", read(library_ask)),
         R("/api/v1/layouts/{name}", read(layout_get), methods=["GET"]),

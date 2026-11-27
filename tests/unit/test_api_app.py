@@ -312,7 +312,7 @@ def test_the_launcher_reuses_only_the_same_home(tmp_path, monkeypatch):
     monkeypatch.delenv("EGXLAB_BRIDGE_HOME", raising=False)
     monkeypatch.delenv("EGXLAB_COLLECTOR_ROOT", raising=False)
     running = {"mode": "demo", "home_name": "same-name", "home_id": home_identity(a),
-               "config_id": config_identity(a, None, None, None)}
+               "config_id": config_identity(a, None, None, None, cli.ROOT / "data" / "market")}
     monkeypatch.setattr(cli, "_app_running", lambda port: running)
     args = types.SimpleNamespace(port=8799, no_browser=False, collector_root=None, staging_home=None)
     for requested in (b, real):                                   # same folder name elsewhere; same folder, other mode
@@ -346,7 +346,7 @@ def test_the_launcher_reuses_a_server_only_when_every_data_folder_matches(tmp_pa
 
     def serving(staging, bridge, collector):
         info = {"mode": "real", "home_name": "app-home", "home_id": home_identity(st),
-                "config_id": config_identity(st, staging, bridge, collector)}
+                "config_id": config_identity(st, staging, bridge, collector, cli.ROOT / "data" / "market")}
         monkeypatch.setattr(cli, "_app_running", lambda port: info)
 
     def ask(staging=None, bridge=None, collector=None):
@@ -574,3 +574,47 @@ def test_layouts_are_saved_per_mode_and_survive_a_restart(home):
         assert c2.put(f"/api/v1/layouts/{bad}", json={"layout": lay}, headers=_w("tok-9")).status_code == 400, bad
     big = {"x": "a" * 70_000}
     assert c2.put("/api/v1/layouts/big", json={"layout": big}, headers=_w("tok-9")).status_code in (400, 413)
+
+
+def test_desktop_reuse_requires_market_path_and_build_and_returns_instance(tmp_path, monkeypatch, capsys):
+    import types
+
+    from egxlab import cli
+    from egxlab.api import service
+
+    st = load_settings(None, mode="demo", home=tmp_path / "home")
+    market = tmp_path / "market"
+    instance = "a" * 32
+    marker = tmp_path / "BUILD_COMMIT"
+    marker.write_text("1" * 40, encoding="utf-8")
+    monkeypatch.setattr(service, "ROOT", tmp_path)
+    monkeypatch.setattr(cli, "_settings", lambda _a: st)
+    monkeypatch.setenv("AQR_DESKTOP_LAUNCH_ID", "b" * 32)
+    for key in ("EGXLAB_STAGING_HOME", "EGXLAB_BRIDGE_HOME", "EGXLAB_COLLECTOR_ROOT"):
+        monkeypatch.delenv(key, raising=False)
+    base = {"home_id": service.home_identity(st), "home_name": "home", "instance_id": instance,
+            "config_id": service.config_identity(st, None, None, None, market)}
+    monkeypatch.setattr(cli, "_app_running", lambda port: base)
+    args = types.SimpleNamespace(port=8799, no_browser=True, collector_root=None, market_home=market)
+    cli.cmd_app(args)
+    assert f"AQR_DESKTOP_REUSE={instance}" in capsys.readouterr().out
+
+    args.market_home = tmp_path / "different"
+    with pytest.raises(SystemExit, match="different data folders"):
+        cli.cmd_app(args)
+    assert "AQR_DESKTOP_REUSE=" not in capsys.readouterr().out
+    args.market_home = market
+    marker.write_text("2" * 40, encoding="utf-8")
+    with pytest.raises(SystemExit, match="different build"):
+        cli.cmd_app(args)
+    marker.write_text("1" * 40, encoding="utf-8")
+    base.pop("instance_id")
+    with pytest.raises(SystemExit, match="instance identity"):
+        cli.cmd_app(args)
+
+
+def test_desktop_server_session_identifies_its_launch(tmp_path):
+    st = load_settings(None, mode="demo", home=tmp_path / "home")
+    instance = "a" * 32
+    client = TestClient(create_app(st, port=8799, instance_id=instance), base_url="http://127.0.0.1:8799")
+    assert client.get("/api/v1/session").json()["data"]["instance_id"] == instance

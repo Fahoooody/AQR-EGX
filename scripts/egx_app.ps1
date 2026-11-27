@@ -13,7 +13,8 @@
 # Data folders (real mode, all optional, each shown read-only): -StagingHome <review home with the research-only staged
 # histories>, -BridgeHome <offline collector-bridge home>, -CollectorRoot <the research collector's data folder>. An
 # interface already running on the port is reused only when it serves the same home AND the same folders; otherwise the
-# launcher says so and leaves it running. Unknown options (for example Unix-style --staging-home) are refused.
+# launcher says so and leaves it running. -MarketHome <folder> names the built market snapshots (read only). The folder's
+# own src is always imported first, and a Python that would import egxlab from any other folder is refused. Unknown options (for example Unix-style --staging-home) are refused.
 [CmdletBinding()]
 param(
     [ValidateSet("demo", "real")][string]$Mode,
@@ -22,6 +23,7 @@ param(
     [string]$StagingHome,
     [string]$BridgeHome,
     [string]$CollectorRoot,
+    [string]$MarketHome,
     [switch]$NoBrowser,
     [switch]$Rebuild,
     [switch]$CheckOnly
@@ -74,12 +76,16 @@ $savedPath = $env:PYTHONPATH
 foreach ($c in $candidates) {
     $exe, $pp, $label = $c
     if (-not (Test-Path $exe)) { $problems += "${label}: $exe not found"; continue }
-    $env:PYTHONPATH = if ($pp) { "$pp;$Root\src" } else { $savedPath }
+    # this folder's src always comes first: the shared Python has an editable install of another checkout, and an installed
+    # copy of the app (T-112) must run its own code, never that one
+    $env:PYTHONPATH = (@("$Root\src", $pp, $savedPath) | Where-Object { $_ }) -join ";"
     $ErrorActionPreference = "Continue"
     $out = ""
     $code = 1
     try {
-        $out = & $exe -c "import sqlite3, egxlab.cli, starlette, uvicorn; print('python-ok')" 2>&1 | Out-String
+        $probe = "import sys, pathlib, sqlite3, egxlab, egxlab.cli, starlette, uvicorn; f = pathlib.Path(egxlab.__file__).resolve(); " +
+                 "r = pathlib.Path(sys.argv[1]).resolve(); print('python-ok' if r in f.parents else 'egxlab-outside'); print('Code: ' + str(f.parent))"
+        $out = & $exe -c $probe "$Root" 2>&1 | Out-String
         $code = $LASTEXITCODE
     } catch {
         # the program itself could not start (for example Windows blocked python.exe): record it and try the next one
@@ -89,7 +95,8 @@ foreach ($c in $candidates) {
     if ($code -eq 0 -and $out -match "python-ok") { $chosen = $c; break }
     $env:PYTHONPATH = $savedPath
     $last = ("$out".Trim() -split "`n" | Select-Object -Last 1)
-    $why = if ($out -match "Application Control policy|blocked") { "Windows blocked a Python file (Application Control / Smart App Control)" }
+    $why = if ($out -match "egxlab-outside") { "it would run EGX Quant Lab code from another folder ($((($out -split "`r?`n") -match '^Code: ') -replace '^Code: ')), not from $Root\src" }
+           elseif ($out -match "Application Control policy|blocked") { "Windows blocked a Python file (Application Control / Smart App Control)" }
            elseif ($out -match "failed to run: ([^.]+)") { "it could not be started ($($Matches[1].Trim()))" }
            elseif ($last) { $last } else { "it did not run" }
     $problems += "${label}: $why"
@@ -103,6 +110,7 @@ if (-not $chosen) {
 }
 foreach ($p in $problems) { Say "Skipped $p" }
 Say "Using Python from $($chosen[2])."
+Say ((($out -split "`r?`n") -match '^Code: ') | Select-Object -First 1)
 if ($CheckOnly) { exit 0 }
 
 # --------------------------------------------------------------------------------------------- start
@@ -113,6 +121,7 @@ $cliArgs += @("app", "--port", "$Port")
 if ($StagingHome) { $cliArgs += @("--staging-home", $StagingHome) }
 if ($BridgeHome) { $cliArgs += @("--bridge-home", $BridgeHome) }
 if ($CollectorRoot) { $cliArgs += @("--collector-root", $CollectorRoot) }
+if ($MarketHome) { $cliArgs += @("--market-home", $MarketHome) }
 if ($NoBrowser) { $cliArgs += "--no-browser" }
 Say "Starting EGX Quant Lab on http://127.0.0.1:$Port/ (this PC only). Close this window to stop the interface."
 Say "Scheduled daily jobs keep running separately while the PC is awake."
