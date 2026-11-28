@@ -1,6 +1,6 @@
 # T-130 — EGX BFF expansion, Egypt macro collector, and open-source data adapters
 
-Status: READY_FOR_RE_REVIEW
+Status: READY_FOR_LOCAL_INTEGRATION
 Branch: task/T-130
 Worktree: C:/Users/mofah/Desktop/AQR-EGX-wt/T-130
 Writer: Antigravity / Gemini
@@ -32,9 +32,10 @@ Implement the approved open-source and public-route improvements in AQR Lab to e
 - Round 1 code commit `74013ef3` clean-SHA `scripts\verify.ps1 -Task T-130` PASS (`43 passed in 2.63s`): `C:/Users/mofah/Documents/ChatGPT/AQR/outputs/tasks/T-130/runs/20261128T133128641Z_426081_74013ef3/stamp.json`.
 - Round 1 independent Pro review (`C:/Users/mofah/Documents/ChatGPT/AQR/outputs/tasks/T-130/REVIEW_74013ef.md`): `CHANGES_REQUIRED` (3 MAJOR, 7 MINOR).
 - Round 1 remediation commit `f82ff4b0` clean-SHA `scripts\verify.ps1 -Task T-130` PASS (`84 passed in 12.67s`, including `test_disclosure_recovery_t113.py` and `test_default_suite_isolation.py`): `C:/Users/mofah/Documents/ChatGPT/AQR/outputs/tasks/T-130/runs/20261128T134204007Z_2cab00_f82ff4b0/stamp.json`.
+- Round 2 independent Pro re-review (`C:/Users/mofah/Documents/ChatGPT/AQR/outputs/tasks/T-130/REVIEW_f82ff4b.md`): `APPROVE_WITH_MINOR` (all 3 MAJOR and functional MINOR findings resolved; 0 blockers).
 - Live non-EGX macro capture (`outputs/egypt_macro_v1/egypt_macro.sqlite`): World Bank API v2 returned 329 Egypt observations across 5 indicators (`FP.CPI.TOTL.ZG`, `NY.GDP.MKTP.CD`, `NY.GDP.MKTP.KD.ZG`, `FI.RES.TOTL.CD`, `PA.NUS.FCRF`); IMF DataMapper v1 returned HTTP 403; CBE mirror returned `data_moved_to_free_account` error (handled cleanly without silent 0-row pass).
 - Read-only disclosure tagging (`outputs/tasks/T-130/DISCLOSURE_TAGS_SUMMARY.json`): 127 retained sightings classified (`BOND_COUPON_OR_REDEMPTION`: 43, `LISTING_OR_DELISTING`: 28, `OTHER`: 19, `BOARD_DECISION`: 11, `GENERAL_ASSEMBLY`: 9, `TREASURY_SHARES`: 9, `FINANCIAL_RESULTS`: 4, `TRADING_HALT_OR_RESUME`: 2, `DIVIDEND`: 1, `INSIDER_TRADING`: 1).
 - Engine probe (`outputs/tasks/T-130/PDF_ENGINES_STATUS.json`): `pymupdf 1.28.2` installed; `docling`, `paddleocr`, `ocrmypdf`, `bidi`, and `holidays` gracefully report `NOT_INSTALLED`.
 
 ## Next action
-Independent Round 2 read-only Pro review of `f82ff4b0` before local integration.
+Owner/integrator: locally integrate `f82ff4b0` (and bookkeeping tip) with detached verification, and decide whether to deploy `PAGE_SIZE=100` to `outputs/egx_history_backfill/t127/` and install optional packages (`holidays`, `docling`, `paddleocr`).
