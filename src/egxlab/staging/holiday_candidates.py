@@ -32,6 +32,8 @@ class HolidayCandidateResult:
 
 def get_egypt_holiday_candidates(year: int) -> HolidayCandidateResult:
     """Return unverified Egyptian civil-holiday candidates for ``year`` if ``holidays`` is installed."""
+    if type(year) is not int or not 1 <= year <= 9999:
+        raise ValueError(f"year must be an integer between 1 and 9999, got {year!r}")
     if importlib.util.find_spec("holidays") is None:
         return HolidayCandidateResult(
             year=year,

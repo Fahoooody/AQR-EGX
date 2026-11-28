@@ -37,7 +37,11 @@ def probe_available_engines() -> dict[str, dict[str, Any]]:
         if importlib.util.find_spec(mod_name) is None:
             out[label] = {"status": "NOT_INSTALLED", "version": None}
             continue
-        mod = importlib.import_module(mod_name)
+        try:
+            mod = importlib.import_module(mod_name)
+        except (ImportError, OSError):
+            out[label] = {"status": "LOAD_FAILED", "version": None}
+            continue
         version = getattr(mod, "__version__", None) or getattr(mod, "VersionBind", None)
         out[label] = {"status": "INSTALLED", "version": str(version) if version is not None else "unknown"}
     return out
@@ -70,7 +74,8 @@ def benchmark_pdf_bytes(
     )
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 3)
     normalized = normalize_arabic_numerals(doc.text)
-    matched_terms = [term for term in expected_terms if term and (term in doc.text or term in normalized)]
+    terms = [term for term in expected_terms if term]
+    matched_terms = [term for term in terms if term in doc.text or term in normalized]
     engines["pymupdf"] = {
         "status": "OK",
         "elapsed_ms": elapsed_ms,
@@ -79,7 +84,7 @@ def benchmark_pdf_bytes(
         "language": doc.language,
         "flags": list(doc.meta.get("flags", [])),
         "matched_terms": matched_terms,
-        "term_hit_rate": (len(matched_terms) / len(expected_terms)) if expected_terms else None,
+        "term_hit_rate": (len(matched_terms) / len(terms)) if terms else None,
         "raw_sha256": doc.observation.content_hash,
     }
 

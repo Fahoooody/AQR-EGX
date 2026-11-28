@@ -42,6 +42,15 @@ def test_bilingual_disclosure_tagger_classifies_real_egx_patterns_as_provisional
     )
     assert r4.primary_tag == EventTag.TREASURY_SHARES
 
+    # Arabic equity cash dividend using "كوبون نقدي" must classify as DIVIDEND, not BOND_COUPON_OR_REDEMPTION
+    r5 = tag_disclosure(
+        code=298999,
+        title_en="COMI Announces Cash Dividend",
+        title_ar="البنك التجاري الدولي يعلن توزيع كوبون نقدي للمساهمين",
+        source_time_label="2026-11-26T12:00:00",
+    )
+    assert r5.primary_tag == EventTag.DIVIDEND
+
 
 def test_tag_recovery_ledger_reads_sqlite_readonly(tmp_path):
     db = tmp_path / "disclosure_recovery.sqlite"

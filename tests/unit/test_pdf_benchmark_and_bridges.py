@@ -8,9 +8,11 @@ import pymupdf
 import pytest
 
 from egxlab import contracts as C
+from egxlab.extract.common import ExtractError
 from egxlab.extract.pdf_benchmark import benchmark_pdf_bytes, normalize_arabic_numerals, probe_available_engines
 from egxlab.staging.holiday_candidates import get_egypt_holiday_candidates
 from egxlab.staging.invoicer_bridge import (
+    ConfirmationLine,
     InvoicerParseError,
     parse_invoicer_csv,
     parse_invoicer_json,
@@ -110,3 +112,28 @@ def test_invoicer_bridge_hand_calculated_buy_sell_and_mismatch_fail_closed():
 
     with pytest.raises(InvoicerParseError):
         parse_invoicer_json('[{"side":"HOLD","trade_date":"2026-11-26","ticker":"COMI","quantity":"1","price":"1","net_cash":"1"}]')
+    with pytest.raises(InvoicerParseError):
+        parse_invoicer_json('["not-an-object"]')
+    with pytest.raises(InvoicerParseError):
+        parse_invoicer_json('[{"side":"BUY","trade_date":"2026-11-26","ticker":"COMI","quantity":"10","price":"10","commission":"-2","net_cash":"98"}]')
+    with pytest.raises(InvoicerParseError):
+        reconcile_confirmation(
+            ConfirmationLine(
+                broker="Thndr",
+                trade_date=lines[0].trade_date,
+                ticker="COMI",
+                side="BUY",
+                quantity=Decimal("NaN"),
+                price=Decimal("50"),
+                commission=Decimal("0"),
+                exchange_fee=Decimal("0"),
+                stamp_duty=Decimal("0"),
+                clearing_fee=Decimal("0"),
+                other_fees=Decimal("0"),
+                reported_net_cash=Decimal("500"),
+            )
+        )
+    with pytest.raises(ValueError):
+        get_egypt_holiday_candidates(0)
+    with pytest.raises(ExtractError):
+        benchmark_pdf_bytes(b"not-a-pdf", fetched_at=datetime(2026, 11, 28, 12, 0, tzinfo=timezone.utc), origin=C.Origin.DEMO)

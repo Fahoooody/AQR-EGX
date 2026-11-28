@@ -27,6 +27,7 @@ COMMON_SPLIT_RATIOS: tuple[Decimal, ...] = (
     Decimal("0.1"),
     Decimal("0.2"),
     Decimal("0.25"),
+    Decimal("1") / Decimal("3"),
     Decimal("0.5"),
     Decimal("2") / Decimal("3"),
     Decimal("1.5"),
@@ -53,10 +54,15 @@ class BarObservation:
     low: Decimal | None = None
 
     def __post_init__(self) -> None:
-        if self.retrieved_at_utc.tzinfo is None:
+        if self.retrieved_at_utc.tzinfo is None or self.retrieved_at_utc.utcoffset() is None:
             raise ValueError("retrieved_at_utc must be timezone-aware")
-        if self.close <= 0:
-            raise ValueError("close price must be positive")
+        if not self.close.is_finite() or self.close <= 0:
+            raise ValueError("close price must be finite and positive")
+        if self.volume is not None and (not self.volume.is_finite() or self.volume < 0):
+            raise ValueError("volume must be finite and non-negative")
+        for fname, fval in (("open", self.open), ("high", self.high), ("low", self.low)):
+            if fval is not None and (not fval.is_finite() or fval <= 0):
+                raise ValueError(f"{fname} price must be finite and positive")
 
 
 @dataclass(frozen=True)
@@ -152,6 +158,9 @@ def reconcile_bar(
             note="Primary bar present; secondary source missing.",
         )
 
+    if not rounding_tolerance.is_finite() or rounding_tolerance < 0:
+        raise ValueError("rounding_tolerance must be finite and non-negative")
+
     abs_diff = abs(secondary.close - primary.close)
     rel_diff = abs_diff / primary.close
     ratio = secondary.close / primary.close
@@ -159,7 +168,7 @@ def reconcile_bar(
     if abs_diff == 0:
         status = ReconciliationStatus.MATCH
         note = "Exact close agreement."
-    elif abs_diff <= rounding_tolerance:
+    elif abs_diff <= rounding_tolerance and rel_diff <= Decimal("0.05"):
         status = ReconciliationStatus.ROUNDING_DIFF
         note = f"Close within rounding tolerance ({rounding_tolerance})."
     elif _is_likely_split_ratio(ratio):
@@ -184,6 +193,17 @@ def reconcile_bar(
     )
 
 
+def _index_by_date(bars: Sequence[BarObservation], *, isin: str, label: str) -> dict[date, BarObservation]:
+    indexed: dict[date, BarObservation] = {}
+    for bar in bars:
+        if bar.isin != isin:
+            continue
+        if bar.session_date in indexed:
+            raise ValueError(f"duplicate session_date {bar.session_date} in {label} bars for {isin}")
+        indexed[bar.session_date] = bar
+    return indexed
+
+
 def reconcile_series(
     primary_bars: Sequence[BarObservation],
     secondary_bars: Sequence[BarObservation],
@@ -192,8 +212,8 @@ def reconcile_series(
     rounding_tolerance: Decimal = Decimal("0.01"),
 ) -> SeriesReconciliationSummary:
     """Reconcile two dated sequences of bars by session_date without synthetic filling."""
-    by_primary = {b.session_date: b for b in primary_bars if b.isin == isin}
-    by_secondary = {b.session_date: b for b in secondary_bars if b.isin == isin}
+    by_primary = _index_by_date(primary_bars, isin=isin, label="primary")
+    by_secondary = _index_by_date(secondary_bars, isin=isin, label="secondary")
     all_dates = sorted(by_primary.keys() | by_secondary.keys())
 
     counts = {status: 0 for status in ReconciliationStatus}

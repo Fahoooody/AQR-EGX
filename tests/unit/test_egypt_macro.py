@@ -117,3 +117,23 @@ def test_macro_ledger_is_append_only_and_collect_handles_partial_errors(tmp_path
             json.dumps({"error": "moved", "code": "data_moved_to_free_account"}).encode(),
             retrieved_at=datetime.now(timezone.utc),
         )
+    # Naive datetime rejected
+    with pytest.raises(ValueError):
+        parse_world_bank_response(b"[]", indicator="X", retrieved_at=datetime(2026, 11, 28), source_url="u")
+    # Null IMF series returns empty cleanly instead of AttributeError
+    null_imf = json.dumps({"values": {"PCPIPCH": None}}).encode()
+    assert parse_imf_response(null_imf, indicator="PCPIPCH", retrieved_at=datetime.now(timezone.utc), source_url="u") == []
+    # Missing CBE date yields UNKNOWN (never retrieved_at date), and non-positive FX raises
+    no_date_cbe = json.dumps({"rates": {"USD": {"buy": None, "bid": "49.10", "sell": "49.30"}}}).encode()
+    obs_nd = parse_cbe_fx_response(no_date_cbe, retrieved_at=datetime(2026, 11, 28, 12, 0, tzinfo=timezone.utc), currencies=("USD",))
+    assert all(o.source_period == "UNKNOWN" for o in obs_nd)
+    assert any(o.indicator == "EGP_USD_BUY" and o.value == Decimal("49.10") for o in obs_nd)
+    with pytest.raises(MacroFetchError):
+        parse_cbe_fx_response(
+            json.dumps({"date": "2026-11-28", "rates": {"USD": {"buy": "0", "sell": "49.0"}}}).encode(),
+            retrieved_at=datetime(2026, 11, 28, 12, 0, tzinfo=timezone.utc),
+            currencies=("USD",),
+        )
+    # Invalid indicator code rejected before URL formatting
+    with pytest.raises(ValueError):
+        collect_egypt_macro(tmp_path, wb_indicators=("BAD/INDICATOR",), imf_indicators=(), include_cbe_mirror=False)

@@ -16,15 +16,21 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
+from http.client import HTTPException
 import json
 from pathlib import Path
+import re
 import sqlite3
 from typing import Any, Callable, Sequence
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 ADMISSION = "RESEARCH_ONLY"
 PRODUCTION_ELIGIBLE = False
+MAX_RESPONSE_BYTES = 5_000_000
+ALLOWED_MACRO_HOSTS = frozenset({"api.worldbank.org", "www.imf.org", "raw.githubusercontent.com"})
+_INDICATOR_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 WORLD_BANK_DEFAULT_INDICATORS: tuple[str, ...] = (
     "FP.CPI.TOTL.ZG",
@@ -100,7 +106,7 @@ def parse_world_bank_response(
     recorded = _require_aware_utc(retrieved_at)
     digest = sha256(raw).hexdigest()
     try:
-        payload = json.loads(raw.decode("utf-8-sig"))
+        payload = json.loads(raw.decode("utf-8-sig"), parse_float=Decimal)
     except (UnicodeError, json.JSONDecodeError) as exc:
         raise MacroFetchError(f"invalid World Bank JSON: {exc}") from exc
     if not isinstance(payload, list) or len(payload) < 2 or not isinstance(payload[1], list):
@@ -150,7 +156,7 @@ def parse_imf_response(
     recorded = _require_aware_utc(retrieved_at)
     digest = sha256(raw).hexdigest()
     try:
-        payload = json.loads(raw.decode("utf-8-sig"))
+        payload = json.loads(raw.decode("utf-8-sig"), parse_float=Decimal)
     except (UnicodeError, json.JSONDecodeError) as exc:
         raise MacroFetchError(f"invalid IMF JSON: {exc}") from exc
     if not isinstance(payload, dict):
@@ -159,7 +165,12 @@ def parse_imf_response(
     values_root = payload.get("values")
     if not isinstance(values_root, dict):
         raise MacroFetchError("IMF response missing values object")
-    series = values_root.get(indicator, {}).get(country)
+    ind_map = values_root.get(indicator)
+    if ind_map is None:
+        return []
+    if not isinstance(ind_map, dict):
+        raise MacroFetchError("IMF indicator entry must be a JSON object")
+    series = ind_map.get(country)
     if series is None:
         return []
     if not isinstance(series, dict):
@@ -201,7 +212,7 @@ def parse_cbe_fx_response(
     recorded = _require_aware_utc(retrieved_at)
     digest = sha256(raw).hexdigest()
     try:
-        payload = json.loads(raw.decode("utf-8-sig"))
+        payload = json.loads(raw.decode("utf-8-sig"), parse_float=Decimal)
     except (UnicodeError, json.JSONDecodeError) as exc:
         raise MacroFetchError(f"invalid CBE mirror JSON: {exc}") from exc
     if not isinstance(payload, dict):
@@ -211,17 +222,21 @@ def parse_cbe_fx_response(
 
     source_date = str(
         payload.get("date")
+        or payload.get("rate_date")
         or payload.get("updated_at")
         or payload.get("last_updated")
         or payload.get("timestamp")
         or ""
     ).strip()
     if not source_date:
-        source_date = retrieved_at.astimezone(timezone.utc).date().isoformat()
+        source_date = "UNKNOWN"
 
-    rates_obj = payload.get("rates") if isinstance(payload.get("rates"), dict) else payload
-    if not isinstance(rates_obj, dict):
-        raise MacroFetchError("CBE mirror payload missing rates map")
+    if "rates" in payload:
+        rates_obj = payload["rates"]
+        if not isinstance(rates_obj, dict):
+            raise MacroFetchError("CBE mirror rates field must be a JSON object")
+    else:
+        rates_obj = payload
 
     wanted = {c.upper() for c in currencies}
     observations: list[MacroObservation] = []
@@ -230,9 +245,12 @@ def parse_cbe_fx_response(
         if ccy not in wanted:
             continue
         if isinstance(entry, dict):
-            buy = _to_decimal(entry.get("buy") if "buy" in entry else entry.get("bid"))
-            sell = _to_decimal(entry.get("sell") if "sell" in entry else entry.get("ask"))
-            mid = _to_decimal(entry.get("mid") if "mid" in entry else entry.get("rate"))
+            buy_raw = entry.get("buy") if entry.get("buy") is not None else entry.get("bid")
+            sell_raw = entry.get("sell") if entry.get("sell") is not None else entry.get("ask")
+            mid_raw = entry.get("mid") if entry.get("mid") is not None else entry.get("rate")
+            buy = _to_decimal(buy_raw)
+            sell = _to_decimal(sell_raw)
+            mid = _to_decimal(mid_raw)
             if mid is None and buy is not None and sell is not None:
                 mid = (buy + sell) / Decimal("2")
             parts = (("BUY", buy), ("SELL", sell), ("MID", mid))
@@ -241,6 +259,8 @@ def parse_cbe_fx_response(
         for kind, val in parts:
             if val is None:
                 continue
+            if val <= 0:
+                raise MacroFetchError(f"non-positive CBE FX rate for {ccy} {kind}: {val}")
             observations.append(
                 MacroObservation(
                     source="CBE_FX_MIRROR",
@@ -351,10 +371,35 @@ class MacroLedger:
         return inserted
 
 
+class _NoRedirects(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _validate_indicator(code: str) -> str:
+    cleaned = (code or "").strip()
+    if not _INDICATOR_RE.fullmatch(cleaned):
+        raise ValueError(f"invalid macro indicator code: {code!r}")
+    return cleaned
+
+
 def _default_get(url: str, timeout: float = 20.0) -> tuple[int, bytes]:
+    parsed = urlsplit(url)
+    if parsed.scheme.lower() != "https" or parsed.hostname not in ALLOWED_MACRO_HOSTS:
+        raise MacroFetchError(f"URL host outside macro allowlist: {parsed.hostname}")
     req = Request(url, headers={"Accept": "application/json", "User-Agent": USER_AGENT})
-    with urlopen(req, timeout=timeout) as resp:
-        return int(getattr(resp, "status", 200) or 200), resp.read(5_000_000)
+    try:
+        with build_opener(_NoRedirects()).open(req, timeout=timeout) as resp:
+            status = int(getattr(resp, "status", 200) or 200)
+            body = resp.read(MAX_RESPONSE_BYTES + 1)
+    except HTTPError as exc:
+        with exc:
+            raise MacroFetchError(f"HTTP Error {exc.code}: {exc.reason}") from exc
+    if status >= 400:
+        raise MacroFetchError(f"unexpected HTTP status {status}")
+    if len(body) > MAX_RESPONSE_BYTES:
+        raise MacroFetchError(f"response exceeded {MAX_RESPONSE_BYTES} bytes")
+    return status, body
 
 
 def collect_egypt_macro(
@@ -366,6 +411,8 @@ def collect_egypt_macro(
     include_cbe_mirror: bool = True,
 ) -> dict[str, Any]:
     """Fetch public World Bank, IMF, and CBE mirror datasets into an append-only ledger."""
+    validated_wb = [_validate_indicator(ind) for ind in wb_indicators]
+    validated_imf = [_validate_indicator(ind) for ind in imf_indicators]
     out_dir.mkdir(parents=True, exist_ok=True)
     ledger = MacroLedger(out_dir / "egypt_macro.sqlite")
     results: list[dict[str, Any]] = []
@@ -377,6 +424,8 @@ def collect_egypt_macro(
         now = datetime.now(timezone.utc)
         try:
             status, raw = fetcher(url)
+            if status >= 400:
+                raise MacroFetchError(f"HTTP status {status}")
             digest = sha256(raw).hexdigest()
             obs = parser(raw, now)
             inserted = ledger.record_fetch(
@@ -401,7 +450,7 @@ def collect_egypt_macro(
                     "inserted": inserted,
                 }
             )
-        except (HTTPError, URLError, OSError, MacroFetchError, ValueError) as exc:
+        except (HTTPError, URLError, HTTPException, OSError, MacroFetchError, ValueError) as exc:
             err = f"{type(exc).__name__}: {exc}"
             ledger.record_fetch(
                 source=source,
@@ -415,7 +464,7 @@ def collect_egypt_macro(
             )
             results.append({"source": source, "url": url, "status": "ERROR", "error": err})
 
-    for ind in wb_indicators:
+    for ind in validated_wb:
         url = f"https://api.worldbank.org/v2/country/EGY/indicator/{ind}?format=json&per_page=100"
         _run_one(
             "WORLD_BANK_V2",
@@ -423,7 +472,7 @@ def collect_egypt_macro(
             lambda raw, dt, i=ind, u=url: parse_world_bank_response(raw, indicator=i, retrieved_at=dt, source_url=u),
         )
 
-    for ind in imf_indicators:
+    for ind in validated_imf:
         url = f"https://www.imf.org/external/datamapper/api/v1/{ind}/EGY"
         _run_one(
             "IMF_DATAMAPPER_V1",

@@ -12,7 +12,6 @@ from datetime import datetime, timezone
 import hashlib
 import json
 from typing import Any, Literal
-from urllib.parse import urlencode
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -22,6 +21,7 @@ from egxlab.identity.openfigi import CorroborationStatus
 
 GLEIF_CORROBORATION_VERSION = "gleif-corroboration/1"
 GLEIF_API_URL = "https://api.gleif.org/api/v1/lei-records"
+MAX_RESPONSE_BYTES = 5_000_000
 
 GLEIF_LIMITATIONS: list[str] = [
     "GLEIF identifies legal entities (LEIs), not traded equity securities or ISIN share classes.",
@@ -156,7 +156,9 @@ def parse_gleif_response(
             status = CorroborationStatus.AMBIGUOUS
             warning = f"Returned {len(matches)} candidate LEI records; manual issuer verification required."
 
-    cid = "gleif_" + C.content_hash({"v": GLEIF_CORROBORATION_VERSION, "q": params, "sha": raw_sha, "at": utc_retrieved.isoformat()})[:24]
+    cid = "gleif_" + C.content_hash(
+        {"v": GLEIF_CORROBORATION_VERSION, "q": params, "sha": raw_sha, "at": utc_retrieved.isoformat(), "o": origin.value}
+    )[:24]
     return GLEIFItemCorroboration(
         corroboration_id=cid,
         origin=origin,
@@ -183,12 +185,16 @@ def fetch_gleif(
     """Query the public GLEIF LEI records endpoint via an injected or temporary ``httpx.Client``."""
     params = query.to_params()
     when = retrieved_at or datetime.now(timezone.utc)
-    full_url = f"{url}?{urlencode(params)}"
+    if when.tzinfo is None:
+        raise ValueError("retrieved_at must be timezone-aware")
 
     def _get(c: httpx.Client) -> bytes:
-        resp = c.get(full_url, headers={"Accept": "application/vnd.api+json"})
+        resp = c.get(url, params=params, headers={"Accept": "application/vnd.api+json"})
         resp.raise_for_status()
-        return resp.content
+        raw = resp.content
+        if len(raw) > MAX_RESPONSE_BYTES:
+            raise GLEIFError(f"GLEIF response exceeded {MAX_RESPONSE_BYTES} bytes")
+        return raw
 
     if client is not None:
         raw_bytes = _get(client)

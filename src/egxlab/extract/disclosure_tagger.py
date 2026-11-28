@@ -34,8 +34,9 @@ _RULES: tuple[tuple[EventTag, str, re.Pattern[str]], ...] = (
         EventTag.BOND_COUPON_OR_REDEMPTION,
         "bond_coupon_or_redemption",
         re.compile(
-            r"\bbond\s+dividends?\b|\bcoupon\b|\bperiodic\s+partial\s+redemption\b|"
-            r"\bsecuritization\b|\btreasury\s+bonds?\b|توريق|كوبون|استهلاك\s+جزئ|سندات\s+الخزانة",
+            r"\bbond\s+dividends?\b|\bperiodic\s+partial\s+redemption\b|"
+            r"\bsecuritization\b|\btreasury\s+bonds?\b|\bbonds?\b.*\bcoupon\b|"
+            r"توريق|استهلاك\s+جزئ|سندات\s+الخزانة|كوبون\s+(?:السند|سندات)|سندات.*كوبون",
             re.I,
         ),
     ),
@@ -164,8 +165,9 @@ def tag_disclosure(
 
 def tag_recovery_ledger(sqlite_path: Path, *, sample_limit: int = 20) -> dict[str, Any]:
     """Read-only summary of all sightings in ``disclosure_recovery.sqlite``."""
-    uri = f"file:{sqlite_path.resolve().as_posix()}?mode=ro"
+    uri = f"{sqlite_path.resolve().as_uri()}?mode=ro"
     with closing(sqlite3.connect(uri, uri=True)) as conn:
+        conn.execute("PRAGMA query_only=ON")
         rows = conn.execute(
             """SELECT code, source_published_raw, heading_en, heading_ar, captured_at
                FROM recovery_sighting
