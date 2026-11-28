@@ -1,5 +1,5 @@
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.error import HTTPError
 
@@ -12,36 +12,66 @@ def test_no_key_is_a_visible_no_request_state(tmp_path):
     assert status["requests"] == 0
 
 
-def test_real_order_target_and_retained_comparison_are_connected(tmp_path, monkeypatch):
+def test_current_provider_quota_includes_catalogue_and_research_capture(tmp_path, monkeypatch):
+    now = datetime.now(timezone.utc)
+    utc_day = now.date()
     market = tmp_path / "market.json"
     market.write_text(json.dumps({
         "securities": [{
             "isin": "EGS3G0Z1C014", "provider_tickers": {"egx": "SWDY.CA"},
-            "currency": "EGP", "history": {"available": False},
+            "currency": "EGP", "instrument_type": "EQUITY", "history": {"available": False},
         }],
     }), encoding="utf-8")
     monkeypatch.setattr(eodhd, "latest_snapshot", lambda _path: market)
     calendar = tmp_path / "calendar.csv"
     calendar.write_text("kind,date,until,verification,primary_source\n"
-                        "coverage,2026-01-01,2026-12-31,UNVERIFIED,\n", encoding="utf-8")
+                        f"coverage,{utc_day - timedelta(days=365)},{utc_day},UNVERIFIED,\n", encoding="utf-8")
+    usage = iter(eodhd.Usage(used, 20, 500) for used in (18, 19, 20, 20))
+    monkeypatch.setattr(eodhd, "read_usage", lambda *_: next(usage))
+    mapping = [{"Code": "SWDY", "Isin": "EGS3G0Z1C014", "Exchange": "EGX",
+                "Currency": "EGP", "Type": "Common Stock"}]
+    monkeypatch.setattr(eodhd, "_request", lambda *_: ("DATA", json.dumps(mapping).encode()))
 
     def fake_fetch(symbol, first, last, token):
-        assert (symbol, first.isoformat(), last.isoformat(), token) == (
-            "SWDY.EGX", "2026-10-27", "2026-11-27", "freetestkey",
+        assert (symbol, first, last, token) == (
+            "SWDY.EGX", utc_day - timedelta(days=365), utc_day - timedelta(days=1), "freetestkey",
         )
-        return "DATA", b'[{"date":"2026-11-26","open":10,"high":12,"low":9,"close":11,"volume":5}]'
+        return "DATA", json.dumps([{"date": last.isoformat(), "open": 10, "high": 12,
+                                   "low": 9, "close": 11, "volume": 5}]).encode()
 
     monkeypatch.setattr(eodhd, "fetch", fake_fetch)
-    now = datetime(2026, 11, 28, 18, tzinfo=timezone.utc)
     state = tmp_path / "private"
     status = eodhd.report(tmp_path, calendar, state, "freetestkey", now)
-    assert status["requests"] == 1
+    assert status["requests"] == 2
+    assert status["usage_before"] == 18 and status["usage_after"] == 20
+    assert status["extra_balance_unchanged"]
     report = json.loads(Path(status["symbols"][0]["comparison"]).read_text())
     assert report["symbol"] == "SWDY.EGX"
-    assert report["rows"][-2]["flags"] == ["EODHD_ON_UNCLASSIFIED_DATE", "EODHD_ONLY"]
+    assert report["rows"][-1]["flags"] == ["EODHD_ON_UNCLASSIFIED_DATE", "EODHD_ONLY"]
     repeated = eodhd.report(tmp_path, calendar, state, "freetestkey", now)
-    assert repeated["state"] == "ALREADY_RUN_TODAY"
+    assert repeated["state"] == "FREE_QUOTA_USED"
     assert repeated["requests"] == 0
+
+
+def test_local_attempt_limit_even_if_provider_counter_lags(monkeypatch):
+    date_utc = datetime.now(timezone.utc).date()
+    usage = eodhd.Usage(19, 20, 500)
+    monkeypatch.setattr(eodhd, "read_usage", lambda *_: usage)
+    quota = eodhd.DailyQuota("testtoken", date_utc, usage)
+    assert quota.request(lambda: ("CONNECTION_ERROR", None)) == ("CONNECTION_ERROR", None)
+    assert quota.remaining == 0
+    assert quota.request(lambda: (_ for _ in ()).throw(AssertionError("Unexpected call"))) == (
+        "QUOTA_OR_DAY_BOUNDARY", None,
+    )
+
+
+def test_counter_rolls_at_midnight_utc_without_using_extra(monkeypatch):
+    day = datetime.now(timezone.utc).date()
+    old = {"apiRequests": "20", "apiRequestsDate": (day - timedelta(days=1)).isoformat(),
+           "dailyRateLimit": "20", "extraLimit": 500}
+    monkeypatch.setattr(eodhd, "_request", lambda *_: ("DATA", json.dumps(old).encode()))
+    assert eodhd.read_usage("testtoken", day).remaining == 20
+    assert eodhd.read_usage("testtoken", day - timedelta(days=1)).remaining == 0
 
 
 def test_rejected_request_cannot_echo_secret(monkeypatch):

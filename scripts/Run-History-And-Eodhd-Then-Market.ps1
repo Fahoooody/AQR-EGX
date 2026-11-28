@@ -19,7 +19,7 @@ $eodhd = Join-Path $PSScriptRoot 'eodhd_capture.py'
 $keyFile = Join-Path $EodhdHome 'key.dpapi'
 if (-not (Test-Path -LiteralPath $pipeline -PathType Leaf)) { throw 'The existing market publisher is missing.' }
 if ($DryRun) {
-    [pscustomobject]@{mode='DRY_RUN_NO_REQUESTS'; collector_root=$CollectorRoot; extra_history=$history; market_pipeline=$pipeline; order=@('history','eodhd','market'); eodhd_configured=[bool]((Test-Path -LiteralPath $keyFile -PathType Leaf) -or $env:EODHD_API_TOKEN); eodhd_max_requests=3; history_daily_total_cap=25; history_timeout_seconds=$HistoryTimeoutSeconds} | ConvertTo-Json
+    [pscustomobject]@{mode='DRY_RUN_NO_REQUESTS'; collector_root=$CollectorRoot; extra_history=$history; market_pipeline=$pipeline; order=@('history','eodhd','market'); eodhd_configured=[bool]((Test-Path -LiteralPath $keyFile -PathType Leaf) -or $env:EODHD_API_TOKEN); eodhd_max_requests=20; history_daily_total_cap=25; history_timeout_seconds=$HistoryTimeoutSeconds} | ConvertTo-Json
     exit 0
 }
 try {
@@ -93,7 +93,7 @@ try {
             $err = Join-Path $run 'eodhd.stderr.txt'
             $process = Start-Process -FilePath $AppPython -ArgumentList $arguments -PassThru -WindowStyle Hidden -RedirectStandardOutput $out -RedirectStandardError $err
             $processHandle = $process.Handle
-            if (-not $process.WaitForExit(40000)) {
+            if (-not $process.WaitForExit(420000)) {
                 $process.Kill()
                 $receipt.state = 'TIMEOUT'
                 $receipt.exit_code = 124
