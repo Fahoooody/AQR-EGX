@@ -1,9 +1,10 @@
 # T-130 — EGX BFF expansion, Egypt macro collector, and open-source data adapters
 
-Status: IN_PROGRESS
+Status: READY_FOR_REVIEW
 Branch: task/T-130
 Worktree: C:/Users/mofah/Desktop/AQR-EGX-wt/T-130
 Writer: Antigravity / Gemini
+Code commit: 74013ef3
 
 ## Goal
 Implement the approved open-source and public-route improvements in AQR Lab to expand EGX notice/filing coverage, add free Egypt macroeconomic/FX/T-bill collection, add GLEIF LEI corroboration, add multi-source price reconciliation (`egx-desk` pattern), add bilingual Arabic/English disclosure tagging, add the PDF OCR/text extraction benchmark harness, and add civil-holiday candidate + `invoicer` broker-confirmation bridges.
@@ -28,7 +29,10 @@ Implement the approved open-source and public-route improvements in AQR Lab to e
 - Safe live macro capture (`outputs/egypt_macro_v1`) and read-only tagging of retained `disclosure_recovery.sqlite` (`outputs/tasks/T-130/DISCLOSURE_TAGS_SUMMARY.json`) succeed without touching protected collector data.
 
 ## Checks
-- Pending initial implementation and `verify.ps1 -Task T-130` run.
+- Clean-SHA `scripts\verify.ps1 -Task T-130` PASS (`43 passed in 2.63s`): `C:/Users/mofah/Documents/ChatGPT/AQR/outputs/tasks/T-130/runs/20261128T133128641Z_426081_74013ef3/stamp.json` (commit `74013ef3`).
+- Live non-EGX macro capture (`outputs/egypt_macro_v1/egypt_macro.sqlite`): World Bank API v2 returned 329 Egypt observations across 5 indicators (`FP.CPI.TOTL.ZG`, `NY.GDP.MKTP.CD`, `NY.GDP.MKTP.KD.ZG`, `FI.RES.TOTL.CD`, `PA.NUS.FCRF`); IMF DataMapper v1 returned HTTP 403; CBE mirror returned `data_moved_to_free_account` error (handled cleanly without silent 0-row pass).
+- Read-only disclosure tagging (`outputs/tasks/T-130/DISCLOSURE_TAGS_SUMMARY.json`): 127 retained sightings classified (`BOND_COUPON_OR_REDEMPTION`: 43, `LISTING_OR_DELISTING`: 28, `OTHER`: 19, `BOARD_DECISION`: 11, `GENERAL_ASSEMBLY`: 9, `TREASURY_SHARES`: 9, `FINANCIAL_RESULTS`: 4, `TRADING_HALT_OR_RESUME`: 2, `DIVIDEND`: 1, `INSIDER_TRADING`: 1).
+- Engine probe (`outputs/tasks/T-130/PDF_ENGINES_STATUS.json`): `pymupdf 1.28.2` installed; `docling`, `paddleocr`, `ocrmypdf`, `bidi`, and `holidays` gracefully report `NOT_INSTALLED`.
 
 ## Next action
-Complete implementation and unit tests, verify via `scripts\verify.ps1 -Task T-130`, run macro capture and read-only disclosure tagging, commit clean SHA, and save handoff.
+Independent read-only code review of `74013ef3` before local integration and any scheduled-deployment update (e.g., deploying `PAGE_SIZE=100` to `outputs/egx_history_backfill/t127/`).
