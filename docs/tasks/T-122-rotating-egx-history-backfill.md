@@ -25,8 +25,10 @@ The owner repeated the request to collect as much market history as the app can.
 
 ## Next action
 
-Confirm that a real scheduled run produces the history receipt and a published snapshot. Review its selection, calls, successes and failed rows before considering any recurrence change.
+Confirm that a real scheduled run produces the history receipt and a published snapshot. Review its selection, calls, successes and failed rows. Validate a recovered missed start when the next naturally missed trigger occurs.
 
 ## Ongoing recovery follow-up
 
 The owner said “Just have it work backfilling all the information that we need.” Extend the existing local task beyond the December 4 cutoff and enable missed-start recovery. Preserve the single 19:30 trigger, wake settings, account, action, ordinary provider budgets and source boundaries. No manual run before the evening capture. Save and compare the original and applied XML, then verify the next trigger and run a no-request dry run. Live proof of the automatic continuation is still pending a scheduled execution.
+
+Applied on 28 November Cairo. Only the cutoff (moved to 31 December 2099) and missed-start recovery changed in verified task XML. Readback is Ready with next regular run 28 November at 19:30 Cairo. The seven-step launcher dry run resolved the reviewed supplemental hook and issued no requests. The coverage census found usable saved official history for 212 of 222 mapped securities, with 18 requests reserved for the evening. See RECOVERY_SCHEDULER_ACTIVATION.json, RECOVERY_LAUNCHER_DRY_RUN.json and RECOVERY_COVERAGE.json in the task evidence.
