@@ -25,7 +25,8 @@ def test_current_provider_quota_includes_catalogue_and_research_capture(tmp_path
     monkeypatch.setattr(eodhd, "latest_snapshot", lambda _path: market)
     calendar = tmp_path / "calendar.csv"
     calendar.write_text("kind,date,until,verification,primary_source\n"
-                        f"coverage,{utc_day - timedelta(days=365)},{utc_day},UNVERIFIED,\n", encoding="utf-8")
+                        f"coverage,{utc_day.year - 1}-01-01,{utc_day.year - 1}-12-31,UNVERIFIED,\n"
+                        f"coverage,{utc_day.year}-01-01,{utc_day.year}-12-31,UNVERIFIED,\n", encoding="utf-8")
     usage = iter(eodhd.Usage(used, 20, 500) for used in (18, 19, 20, 20))
     monkeypatch.setattr(eodhd, "read_usage", lambda *_: next(usage))
     mapping = [{"Code": "SWDY", "Isin": "EGS3G0Z1C014", "Exchange": "EGX",
