@@ -21,6 +21,12 @@ from urllib.parse import urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 FEED_URL = "https://beta.egx.com.eg/api/bff/egx/news-search"
+FINANCIAL_STATEMENTS_URL = "https://beta.egx.com.eg/api/bff/egx/financial-statements-filter"
+FINANCIAL_STATEMENTS_PAGED_URL = "https://beta.egx.com.eg/api/bff/egx/financial-statements-paged"
+ALLOWED_BFF_URLS = frozenset({FEED_URL, FINANCIAL_STATEMENTS_URL, FINANCIAL_STATEMENTS_PAGED_URL})
+ISSUER_DISCLOSURE_SEC_IDS: tuple[int, ...] = (3, 4, 5, 6, 7, 8, 16)
+LISTING_MEMBER_SEC_IDS: tuple[int, ...] = (10, 11, 12, 13)
+ALL_NEWS_SEC_IDS: tuple[int, ...] = (*ISSUER_DISCLOSURE_SEC_IDS, *LISTING_MEMBER_SEC_IDS)
 ALLOWED_HOST = "beta.egx.com.eg"
 DOCUMENT_BASE_URL = "https://www.egx.com.eg"
 ALLOWED_DOCUMENT_HOSTS = frozenset({"www.egx.com.eg", "beta.egx.com.eg"})
@@ -165,7 +171,7 @@ def build_payload(
     date_from: str = "2026-10-19",
     date_to: str = "2026-11-19",
     interval: int = 50,
-    sec_ids: tuple[int, ...] = (3, 4, 5, 6, 7, 8, 16),
+    sec_ids: tuple[int, ...] = ISSUER_DISCLOSURE_SEC_IDS,
 ) -> dict[str, Any]:
     if page < 1 or page_size < 1 or page_size > 100:
         raise ValueError("page must be >= 1 and page_size must be 1..100")
@@ -181,15 +187,44 @@ def build_payload(
     }
 
 
-def build_request(payload: dict[str, Any]) -> Request:
-    if urlsplit(FEED_URL).hostname != ALLOWED_HOST:
-        raise DisclosureFetchError("feed host is outside the reviewed allowlist")
+def build_financial_statements_payload(
+    *,
+    page: int = 1,
+    page_size: int = 50,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    interval: int = 50,
+) -> dict[str, Any]:
+    """Build payload for EGX's public financial-statements-filter / -paged BFF routes."""
+    if page < 1 or page_size < 1 or page_size > 100:
+        raise ValueError("page must be >= 1 and page_size must be 1..100")
+    payload: dict[str, Any] = {
+        "interval": interval,
+        "pageNumber": page,
+        "pageSize": page_size,
+    }
+    if date_from:
+        payload["dateFrom"] = date_from
+    if date_to:
+        payload["dateTo"] = date_to
+    return payload
+
+
+def build_route_request(url: str, payload: dict[str, Any]) -> Request:
+    """Build a POST request restricted to the reviewed EGX public BFF allowlist."""
+    parsed = urlsplit(url)
+    if parsed.scheme.lower() != "https" or parsed.hostname != ALLOWED_HOST or url not in ALLOWED_BFF_URLS:
+        raise DisclosureFetchError("route URL is outside the reviewed EGX BFF allowlist")
     return Request(
-        FEED_URL,
+        url,
         data=json.dumps(payload, separators=(",", ":")).encode("utf-8"),
         method="POST",
         headers=dict(PUBLIC_HEADERS),
     )
+
+
+def build_request(payload: dict[str, Any]) -> Request:
+    return build_route_request(FEED_URL, payload)
 
 
 def extract_pdf_links(*values: str | None) -> tuple[str, ...]:
@@ -394,9 +429,70 @@ class EgxDisclosureClient:
         self.monotonic = monotonic or time.monotonic
         self._last_call: float | None = None
 
-    def fetch(self, *, page: int = 1, page_size: int = 20, date_from: str, date_to: str) -> FeedCapture:
-        payload = build_payload(page=page, page_size=page_size, date_from=date_from, date_to=date_to)
+    def fetch(
+        self,
+        *,
+        page: int = 1,
+        page_size: int = 20,
+        date_from: str,
+        date_to: str,
+        sec_ids: tuple[int, ...] = ISSUER_DISCLOSURE_SEC_IDS,
+    ) -> FeedCapture:
+        payload = build_payload(
+            page=page,
+            page_size=page_size,
+            date_from=date_from,
+            date_to=date_to,
+            sec_ids=sec_ids,
+        )
         request = build_request(payload)
+        evidence, payload_bytes, _ = self._send(
+            self.opener,
+            request,
+            payload,
+            max_bytes=MAX_RESPONSE_BYTES,
+            allowed_hosts=frozenset({ALLOWED_HOST}),
+        )
+        return parse_feed(payload_bytes, request=evidence)
+
+    def fetch_listing_and_members(
+        self,
+        *,
+        page: int = 1,
+        page_size: int = 50,
+        date_from: str,
+        date_to: str,
+    ) -> FeedCapture:
+        """Fetch EGX listing and member-firm notices (secIds 10, 11, 12, 13)."""
+        return self.fetch(
+            page=page,
+            page_size=page_size,
+            date_from=date_from,
+            date_to=date_to,
+            sec_ids=LISTING_MEMBER_SEC_IDS,
+        )
+
+    def fetch_financial_statements(
+        self,
+        *,
+        page: int = 1,
+        page_size: int = 50,
+        date_from: str | None = None,
+        date_to: str | None = None,
+        interval: int = 50,
+        url: str = FINANCIAL_STATEMENTS_URL,
+    ) -> FeedCapture:
+        """Fetch EGX financial-statements announcement metadata (secId 15)."""
+        if url not in {FINANCIAL_STATEMENTS_URL, FINANCIAL_STATEMENTS_PAGED_URL}:
+            raise DisclosureFetchError("financial statements URL is outside the reviewed allowlist")
+        payload = build_financial_statements_payload(
+            page=page,
+            page_size=page_size,
+            date_from=date_from,
+            date_to=date_to,
+            interval=interval,
+        )
+        request = build_route_request(url, payload)
         evidence, payload_bytes, _ = self._send(
             self.opener,
             request,

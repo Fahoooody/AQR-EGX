@@ -1,0 +1,482 @@
+"""Stdlib-only Egypt macroeconomic, FX, and reserve collector with append-only storage.
+
+Collects research-only macro series from public, unauthenticated free sources:
+1. World Bank API v2 (CPI inflation, GDP, GDP growth, FX reserves, official LCU/USD)
+2. IMF DataMapper API v1 (real GDP growth, CPI inflation, current account, gross debt)
+3. Public CBE FX daily reference mirror (explicitly tagged as an unverified mirror)
+
+Every observation preserves ``Decimal`` precision, ``recorded_at_utc``, ``raw_sha256``,
+and leaves ``available_at_utc=None`` rather than fabricating a point-in-time release clock.
+"""
+from __future__ import annotations
+
+import argparse
+from contextlib import closing
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
+from hashlib import sha256
+import json
+from pathlib import Path
+import sqlite3
+from typing import Any, Callable, Sequence
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+ADMISSION = "RESEARCH_ONLY"
+PRODUCTION_ELIGIBLE = False
+
+WORLD_BANK_DEFAULT_INDICATORS: tuple[str, ...] = (
+    "FP.CPI.TOTL.ZG",
+    "NY.GDP.MKTP.CD",
+    "NY.GDP.MKTP.KD.ZG",
+    "FI.RES.TOTL.CD",
+    "PA.NUS.FCRF",
+)
+IMF_DEFAULT_INDICATORS: tuple[str, ...] = (
+    "NGDP_RPCH",
+    "PCPIPCH",
+    "BCA_NGDPD",
+    "GGXWDG_NGDP",
+)
+CBE_MIRROR_URL = (
+    "https://raw.githubusercontent.com/AllRates-Today/central-bank-exchange-rates/main/data/cbe/latest.json"
+)
+CBE_DEFAULT_CURRENCIES: tuple[str, ...] = ("USD", "EUR", "GBP", "SAR", "AED", "KWD")
+USER_AGENT = "AQR-EGX-Research-Macro/1.0"
+
+
+class MacroFetchError(RuntimeError):
+    """Raised when a macro source response cannot be fetched or parsed."""
+
+
+@dataclass(frozen=True)
+class MacroObservation:
+    source: str
+    source_tier: str
+    indicator: str
+    indicator_name: str
+    country_or_pair: str
+    source_period: str
+    value: Decimal
+    unit: str
+    recorded_at_utc: str
+    available_at_utc: str | None
+    raw_sha256: str
+    source_url: str
+    admission: str = ADMISSION
+    production_eligible: bool = PRODUCTION_ELIGIBLE
+
+
+def _require_aware_utc(value: datetime) -> str:
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError("retrieved_at must be timezone-aware")
+    return value.astimezone(timezone.utc).isoformat(timespec="microseconds")
+
+
+def _to_decimal(raw: Any) -> Decimal | None:
+    if raw is None or isinstance(raw, bool):
+        return None
+    text = str(raw).strip()
+    if not text:
+        return None
+    try:
+        d = Decimal(text)
+    except InvalidOperation:
+        return None
+    if not d.is_finite():
+        return None
+    return d
+
+
+def parse_world_bank_response(
+    raw: bytes,
+    *,
+    indicator: str,
+    retrieved_at: datetime,
+    source_url: str,
+) -> list[MacroObservation]:
+    """Parse a World Bank v2 JSON response into immutable ``MacroObservation`` rows."""
+    recorded = _require_aware_utc(retrieved_at)
+    digest = sha256(raw).hexdigest()
+    try:
+        payload = json.loads(raw.decode("utf-8-sig"))
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        raise MacroFetchError(f"invalid World Bank JSON: {exc}") from exc
+    if not isinstance(payload, list) or len(payload) < 2 or not isinstance(payload[1], list):
+        raise MacroFetchError("World Bank response must be a 2-element JSON array")
+
+    observations: list[MacroObservation] = []
+    for row in payload[1]:
+        if not isinstance(row, dict):
+            continue
+        val = _to_decimal(row.get("value"))
+        period = str(row.get("date") or "").strip()
+        if val is None or not period:
+            continue
+        ind_obj = row.get("indicator") if isinstance(row.get("indicator"), dict) else {}
+        country_obj = row.get("country") if isinstance(row.get("country"), dict) else {}
+        ind_id = str(ind_obj.get("id") or indicator)
+        ind_name = str(ind_obj.get("value") or ind_id)
+        country_code = str(row.get("countryiso3code") or country_obj.get("id") or "EGY")
+        observations.append(
+            MacroObservation(
+                source="WORLD_BANK_V2",
+                source_tier="OFFICIAL_MULTILATERAL_API",
+                indicator=ind_id,
+                indicator_name=ind_name,
+                country_or_pair=country_code,
+                source_period=period,
+                value=val,
+                unit=str(row.get("unit") or ""),
+                recorded_at_utc=recorded,
+                available_at_utc=None,
+                raw_sha256=digest,
+                source_url=source_url,
+            )
+        )
+    return observations
+
+
+def parse_imf_response(
+    raw: bytes,
+    *,
+    indicator: str,
+    retrieved_at: datetime,
+    source_url: str,
+    country: str = "EGY",
+) -> list[MacroObservation]:
+    """Parse an IMF DataMapper v1 JSON response into immutable ``MacroObservation`` rows."""
+    recorded = _require_aware_utc(retrieved_at)
+    digest = sha256(raw).hexdigest()
+    try:
+        payload = json.loads(raw.decode("utf-8-sig"))
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        raise MacroFetchError(f"invalid IMF JSON: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise MacroFetchError("IMF response must be a JSON object")
+
+    values_root = payload.get("values")
+    if not isinstance(values_root, dict):
+        raise MacroFetchError("IMF response missing values object")
+    series = values_root.get(indicator, {}).get(country)
+    if series is None:
+        return []
+    if not isinstance(series, dict):
+        raise MacroFetchError("IMF indicator series must map period -> number")
+
+    observations: list[MacroObservation] = []
+    for period, raw_val in sorted(series.items()):
+        val = _to_decimal(raw_val)
+        period_str = str(period).strip()
+        if val is None or not period_str:
+            continue
+        observations.append(
+            MacroObservation(
+                source="IMF_DATAMAPPER_V1",
+                source_tier="OFFICIAL_MULTILATERAL_API",
+                indicator=indicator,
+                indicator_name=indicator,
+                country_or_pair=country,
+                source_period=period_str,
+                value=val,
+                unit="",
+                recorded_at_utc=recorded,
+                available_at_utc=None,
+                raw_sha256=digest,
+                source_url=source_url,
+            )
+        )
+    return observations
+
+
+def parse_cbe_fx_response(
+    raw: bytes,
+    *,
+    retrieved_at: datetime,
+    source_url: str = CBE_MIRROR_URL,
+    currencies: Sequence[str] = CBE_DEFAULT_CURRENCIES,
+) -> list[MacroObservation]:
+    """Parse a public CBE FX mirror JSON snapshot into buy/sell/mid ``Decimal`` rows."""
+    recorded = _require_aware_utc(retrieved_at)
+    digest = sha256(raw).hexdigest()
+    try:
+        payload = json.loads(raw.decode("utf-8-sig"))
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        raise MacroFetchError(f"invalid CBE mirror JSON: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise MacroFetchError("CBE mirror payload must be a JSON object")
+    if payload.get("error"):
+        raise MacroFetchError(f"CBE mirror error: {payload.get('error')} ({payload.get('code') or 'unknown'})")
+
+    source_date = str(
+        payload.get("date")
+        or payload.get("updated_at")
+        or payload.get("last_updated")
+        or payload.get("timestamp")
+        or ""
+    ).strip()
+    if not source_date:
+        source_date = retrieved_at.astimezone(timezone.utc).date().isoformat()
+
+    rates_obj = payload.get("rates") if isinstance(payload.get("rates"), dict) else payload
+    if not isinstance(rates_obj, dict):
+        raise MacroFetchError("CBE mirror payload missing rates map")
+
+    wanted = {c.upper() for c in currencies}
+    observations: list[MacroObservation] = []
+    for code, entry in sorted(rates_obj.items()):
+        ccy = str(code).upper().strip()
+        if ccy not in wanted:
+            continue
+        if isinstance(entry, dict):
+            buy = _to_decimal(entry.get("buy") if "buy" in entry else entry.get("bid"))
+            sell = _to_decimal(entry.get("sell") if "sell" in entry else entry.get("ask"))
+            mid = _to_decimal(entry.get("mid") if "mid" in entry else entry.get("rate"))
+            if mid is None and buy is not None and sell is not None:
+                mid = (buy + sell) / Decimal("2")
+            parts = (("BUY", buy), ("SELL", sell), ("MID", mid))
+        else:
+            parts = (("RATE", _to_decimal(entry)),)
+        for kind, val in parts:
+            if val is None:
+                continue
+            observations.append(
+                MacroObservation(
+                    source="CBE_FX_MIRROR",
+                    source_tier="PUBLIC_MIRROR_OF_CBE_UNVERIFIED_PRIMARY",
+                    indicator=f"EGP_{ccy}_{kind}",
+                    indicator_name=f"CBE {ccy}/EGP {kind.title()} Reference",
+                    country_or_pair=f"{ccy}/EGP",
+                    source_period=source_date,
+                    value=val,
+                    unit="EGP",
+                    recorded_at_utc=recorded,
+                    available_at_utc=None,
+                    raw_sha256=digest,
+                    source_url=source_url,
+                )
+            )
+    return observations
+
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS macro_fetches (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source TEXT NOT NULL,
+    source_url TEXT NOT NULL,
+    recorded_at_utc TEXT NOT NULL,
+    http_status INTEGER,
+    raw_sha256 TEXT,
+    bytes INTEGER,
+    observation_count INTEGER NOT NULL,
+    error TEXT
+);
+CREATE TABLE IF NOT EXISTS macro_observations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source TEXT NOT NULL,
+    source_tier TEXT NOT NULL,
+    indicator TEXT NOT NULL,
+    indicator_name TEXT NOT NULL,
+    country_or_pair TEXT NOT NULL,
+    source_period TEXT NOT NULL,
+    value_decimal TEXT NOT NULL,
+    unit TEXT NOT NULL,
+    recorded_at_utc TEXT NOT NULL,
+    available_at_utc TEXT,
+    raw_sha256 TEXT NOT NULL,
+    source_url TEXT NOT NULL,
+    admission TEXT NOT NULL,
+    production_eligible INTEGER NOT NULL,
+    UNIQUE(source, indicator, country_or_pair, source_period, raw_sha256)
+);
+"""
+
+
+class MacroLedger:
+    """Append-only SQLite store for Egypt macro, FX, and reserve observations."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with closing(sqlite3.connect(self.path)) as conn:
+            conn.executescript(_SCHEMA)
+
+    def record_fetch(
+        self,
+        *,
+        source: str,
+        source_url: str,
+        recorded_at: datetime,
+        http_status: int | None,
+        raw_sha256: str | None,
+        byte_count: int | None,
+        observations: Sequence[MacroObservation],
+        error: str | None = None,
+    ) -> int:
+        recorded = _require_aware_utc(recorded_at)
+        inserted = 0
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute(
+                """INSERT INTO macro_fetches(
+                    source, source_url, recorded_at_utc, http_status, raw_sha256, bytes, observation_count, error
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (source, source_url, recorded, http_status, raw_sha256, byte_count, len(observations), error),
+            )
+            for obs in observations:
+                cur = conn.execute(
+                    """INSERT OR IGNORE INTO macro_observations(
+                        source, source_tier, indicator, indicator_name, country_or_pair,
+                        source_period, value_decimal, unit, recorded_at_utc, available_at_utc,
+                        raw_sha256, source_url, admission, production_eligible
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (
+                        obs.source,
+                        obs.source_tier,
+                        obs.indicator,
+                        obs.indicator_name,
+                        obs.country_or_pair,
+                        obs.source_period,
+                        str(obs.value),
+                        obs.unit,
+                        obs.recorded_at_utc,
+                        obs.available_at_utc,
+                        obs.raw_sha256,
+                        obs.source_url,
+                        obs.admission,
+                        1 if obs.production_eligible else 0,
+                    ),
+                )
+                inserted += cur.rowcount
+        return inserted
+
+
+def _default_get(url: str, timeout: float = 20.0) -> tuple[int, bytes]:
+    req = Request(url, headers={"Accept": "application/json", "User-Agent": USER_AGENT})
+    with urlopen(req, timeout=timeout) as resp:
+        return int(getattr(resp, "status", 200) or 200), resp.read(5_000_000)
+
+
+def collect_egypt_macro(
+    out_dir: Path,
+    *,
+    fetcher: Callable[[str], tuple[int, bytes]] = _default_get,
+    wb_indicators: Sequence[str] = WORLD_BANK_DEFAULT_INDICATORS,
+    imf_indicators: Sequence[str] = IMF_DEFAULT_INDICATORS,
+    include_cbe_mirror: bool = True,
+) -> dict[str, Any]:
+    """Fetch public World Bank, IMF, and CBE mirror datasets into an append-only ledger."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    ledger = MacroLedger(out_dir / "egypt_macro.sqlite")
+    results: list[dict[str, Any]] = []
+    total_inserted = 0
+    total_parsed = 0
+
+    def _run_one(source: str, url: str, parser: Callable[[bytes, datetime], list[MacroObservation]]) -> None:
+        nonlocal total_inserted, total_parsed
+        now = datetime.now(timezone.utc)
+        try:
+            status, raw = fetcher(url)
+            digest = sha256(raw).hexdigest()
+            obs = parser(raw, now)
+            inserted = ledger.record_fetch(
+                source=source,
+                source_url=url,
+                recorded_at=now,
+                http_status=status,
+                raw_sha256=digest,
+                byte_count=len(raw),
+                observations=obs,
+            )
+            total_parsed += len(obs)
+            total_inserted += inserted
+            results.append(
+                {
+                    "source": source,
+                    "url": url,
+                    "status": "OK",
+                    "http_status": status,
+                    "raw_sha256": digest,
+                    "parsed": len(obs),
+                    "inserted": inserted,
+                }
+            )
+        except (HTTPError, URLError, OSError, MacroFetchError, ValueError) as exc:
+            err = f"{type(exc).__name__}: {exc}"
+            ledger.record_fetch(
+                source=source,
+                source_url=url,
+                recorded_at=now,
+                http_status=getattr(exc, "code", None),
+                raw_sha256=None,
+                byte_count=None,
+                observations=(),
+                error=err,
+            )
+            results.append({"source": source, "url": url, "status": "ERROR", "error": err})
+
+    for ind in wb_indicators:
+        url = f"https://api.worldbank.org/v2/country/EGY/indicator/{ind}?format=json&per_page=100"
+        _run_one(
+            "WORLD_BANK_V2",
+            url,
+            lambda raw, dt, i=ind, u=url: parse_world_bank_response(raw, indicator=i, retrieved_at=dt, source_url=u),
+        )
+
+    for ind in imf_indicators:
+        url = f"https://www.imf.org/external/datamapper/api/v1/{ind}/EGY"
+        _run_one(
+            "IMF_DATAMAPPER_V1",
+            url,
+            lambda raw, dt, i=ind, u=url: parse_imf_response(raw, indicator=i, retrieved_at=dt, source_url=u),
+        )
+
+    if include_cbe_mirror:
+        _run_one(
+            "CBE_FX_MIRROR",
+            CBE_MIRROR_URL,
+            lambda raw, dt: parse_cbe_fx_response(raw, retrieved_at=dt, source_url=CBE_MIRROR_URL),
+        )
+
+    summary = {
+        "admission": ADMISSION,
+        "production_eligible": PRODUCTION_ELIGIBLE,
+        "collected_at_utc": datetime.now(timezone.utc).isoformat(),
+        "ledger": str(ledger.path),
+        "total_parsed": total_parsed,
+        "total_inserted": total_inserted,
+        "fetches": results,
+    }
+    (out_dir / "latest_macro_run.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    return summary
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--skip-cbe", action="store_true")
+    args = parser.parse_args(argv)
+    summary = collect_egypt_macro(args.out, include_cbe_mirror=not args.skip_cbe)
+    print(json.dumps(summary, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+
+
+__all__ = [
+    "ADMISSION",
+    "CBE_DEFAULT_CURRENCIES",
+    "CBE_MIRROR_URL",
+    "IMF_DEFAULT_INDICATORS",
+    "MacroFetchError",
+    "MacroLedger",
+    "MacroObservation",
+    "PRODUCTION_ELIGIBLE",
+    "WORLD_BANK_DEFAULT_INDICATORS",
+    "collect_egypt_macro",
+    "parse_cbe_fx_response",
+    "parse_imf_response",
+    "parse_world_bank_response",
+]

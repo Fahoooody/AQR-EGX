@@ -21,7 +21,7 @@ else:
 
 EGX_CAP = 25
 RECOVERY_CAP = 4
-PAGE_SIZE = 50
+PAGE_SIZE = 100
 MIN_INTERVAL = 2.5
 SINCE = date(2026, 10, 26)
 FIRST_KNOWN_MISSED_DAY = date(2026, 11, 26)
@@ -94,7 +94,17 @@ def _allowance(db, today: date) -> int:
     return max(0, min(EGX_CAP - total, RECOVERY_CAP - caught_up))
 
 
-def recover_day(writer, ledger: RecoveryLedger, target: date, today: date, limit: int) -> dict:
+def recover_day(
+    writer,
+    ledger: RecoveryLedger,
+    target: date,
+    today: date,
+    limit: int,
+    *,
+    page_size: int = PAGE_SIZE,
+) -> dict:
+    if not 1 <= page_size <= 100:
+        raise ValueError("page_size must be between 1 and 100")
     task = writer.ensure_task("egx", KIND, "public-issuer-disclosures", day=str(target))
     attempt_id, capture_path = writer.claim(task, "network")
     opener = SharedEGXOpener(writer, attempt_id, today)
@@ -107,7 +117,7 @@ def recover_day(writer, ledger: RecoveryLedger, target: date, today: date, limit
         for index in range(1, limit + 1):
             before = opener.sent
             try:
-                page = client.fetch(page=index, page_size=PAGE_SIZE, date_from=str(target), date_to=str(target))
+                page = client.fetch(page=index, page_size=page_size, date_from=str(target), date_to=str(target))
             except DisclosureFetchError as exc:
                 error = exc
                 if opener.sent > before:
@@ -147,7 +157,9 @@ def recover_day(writer, ledger: RecoveryLedger, target: date, today: date, limit
         raise
 
 
-def run(collector_root: Path, archive: Path) -> dict:
+def run(collector_root: Path, archive: Path, *, page_size: int = PAGE_SIZE) -> dict:
+    if not 1 <= page_size <= 100:
+        raise ValueError("page_size must be between 1 and 100")
     native_path = collector_root.parent / "collect.py"
     spec = importlib.util.spec_from_file_location("aqr_native_collector", native_path)
     native = importlib.util.module_from_spec(spec)
@@ -168,7 +180,7 @@ def run(collector_root: Path, archive: Path) -> dict:
             limit = _allowance(writer.db, today)
             if not limit:
                 break
-            outcome = recover_day(writer, ledger, target, today, limit)
+            outcome = recover_day(writer, ledger, target, today, limit, page_size=page_size)
             completed.append({k: v for k, v in outcome.items() if k not in {"records", "page_evidence"}})
             stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
             with (archive / f"{target}-{stamp}.json").open("x", encoding="utf-8") as handle:
@@ -179,12 +191,20 @@ def run(collector_root: Path, archive: Path) -> dict:
             "requests": sum(day["requests"] for day in completed), "days": completed}
 
 
+def _validated_page_size(raw: str) -> int:
+    value = int(raw)
+    if not 1 <= value <= 100:
+        raise argparse.ArgumentTypeError("page-size must be between 1 and 100")
+    return value
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--collector-root", required=True, type=Path)
     parser.add_argument("--archive", required=True, type=Path)
+    parser.add_argument("--page-size", type=_validated_page_size, default=PAGE_SIZE)
     args = parser.parse_args()
-    print(json.dumps({"admission": "RESEARCH_ONLY", **run(args.collector_root, args.archive)}, indent=2))
+    print(json.dumps({"admission": "RESEARCH_ONLY", **run(args.collector_root, args.archive, page_size=args.page_size)}, indent=2))
 
 
 if __name__ == "__main__":
