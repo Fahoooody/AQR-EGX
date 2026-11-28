@@ -92,6 +92,7 @@ def test_macro_ledger_is_append_only_and_collect_handles_partial_errors(tmp_path
         wb_indicators=("FP.CPI.TOTL.ZG",),
         imf_indicators=("PCPIPCH",),
         include_cbe_mirror=True,
+        include_open_er_api=False,
     )
     assert summary["total_parsed"] == 2
     assert summary["total_inserted"] == 2
@@ -104,6 +105,7 @@ def test_macro_ledger_is_append_only_and_collect_handles_partial_errors(tmp_path
         wb_indicators=("FP.CPI.TOTL.ZG",),
         imf_indicators=("PCPIPCH",),
         include_cbe_mirror=False,
+        include_open_er_api=False,
     )
     assert summary2["total_inserted"] == 0
     with sqlite3.connect(tmp_path / "egypt_macro.sqlite") as conn:

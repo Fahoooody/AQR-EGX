@@ -124,6 +124,8 @@ def test_reconcile_eodhd_vs_official_and_admission_readiness(tmp_path):
     (market_home / "history" / f"{series_id}.json").write_bytes(hist_bytes)
     snap = {
         "schema": "aqr.market.snapshot/1",
+        "built_at_utc": "2026-11-28T12:00:00+00:00",
+        "outcome": {"state": "PARTIAL", "publishable": True},
         "securities": [
             {"isin": "EGS60121C018", "symbol": "COMI.CA", "history": {"available": True, "series_id": series_id}},
             {"isin": "EGS99999C019", "symbol": "MISS.CA", "history": {"available": False, "series_id": None}},

@@ -15,7 +15,7 @@ from egxlab.staging.egypt_macro import MacroLedger, MacroObservation
 def test_enrichment_api_routes_degrade_to_unavailable_on_empty_home(tmp_path):
     settings = Settings(home=tmp_path / "home")
     app = create_app(settings, port=8802, token="test-tok")
-    client = TestClient(app)
+    client = TestClient(app, base_url="http://127.0.0.1:8802")
 
     for path in ("/api/v1/research/macro", "/api/v1/research/disclosures", "/api/v1/research/reconciliation"):
         resp = client.get(path)
@@ -87,7 +87,7 @@ def test_enrichment_api_routes_serve_populated_readonly_data(tmp_path):
         disclosure_home=disc_dir,
         enrichment_home=enrich_dir,
     )
-    client = TestClient(app)
+    client = TestClient(app, base_url="http://127.0.0.1:8802")
 
     r_macro = client.get("/api/v1/research/macro")
     assert r_macro.status_code == 200
