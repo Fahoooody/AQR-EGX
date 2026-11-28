@@ -34,9 +34,12 @@ try {
             -RedirectStandardOutput (Join-Path $run 'history.stdout.txt') `
             -RedirectStandardError (Join-Path $run 'history.stderr.txt')
         try {
+            $processHandle = $process.Handle  # Retain the exit code of a fast Windows PowerShell child.
             if ($process.WaitForExit($HistoryTimeoutSeconds * 1000)) {
                 $process.Refresh()
-                $historyExit = $process.ExitCode
+                $exitCode = $process.ExitCode
+                if ($null -eq $exitCode) { throw 'The history sweep exit code was unavailable.' }
+                $historyExit = $exitCode
             } else {
                 $historyExit = 124
                 $failure = 'The history sweep exceeded its time limit.'
