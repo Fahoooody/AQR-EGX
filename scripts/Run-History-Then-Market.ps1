@@ -6,6 +6,7 @@ param(
     [string]$AppRoot = 'C:\Users\mofah\Desktop\AQR-EGX',
     [string]$AppPython = (Join-Path $env:LOCALAPPDATA 'egx-py312\Scripts\python.exe'),
     [string]$LogRoot,
+    [ValidateRange(1,180)][int]$HistoryTimeoutSeconds = 180,
     [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'
@@ -14,7 +15,7 @@ $pipeline = Join-Path $AppRoot 'scripts\Run-Market-Pipeline.ps1'
 $history = Join-Path $PSScriptRoot 'egx_full_history.py'
 if (-not (Test-Path -LiteralPath $pipeline -PathType Leaf)) { throw 'The existing market publisher is missing.' }
 if ($DryRun) {
-    [pscustomobject]@{mode='DRY_RUN_NO_REQUESTS'; collector_root=$CollectorRoot; extra_history=$history; market_pipeline=$pipeline; order=@('history','market'); history_daily_total_cap=25} | ConvertTo-Json
+    [pscustomobject]@{mode='DRY_RUN_NO_REQUESTS'; collector_root=$CollectorRoot; extra_history=$history; market_pipeline=$pipeline; order=@('history','market'); history_daily_total_cap=25; history_timeout_seconds=$HistoryTimeoutSeconds} | ConvertTo-Json
     exit 0
 }
 try {
@@ -28,11 +29,34 @@ try {
         if (-not (Test-Path -LiteralPath $AppPython -PathType Leaf)) { throw 'The history planner Python runtime is missing.' }
         $env:PYTHONPATH = (Join-Path $AppRoot 'src')
         # Keep this output out of the enclosing launcher's verdict parser.
-        $ErrorActionPreference = 'Continue'
-        $LASTEXITCODE = $null
-        & $AppPython -B -X utf8 $history --collector-root $CollectorRoot --collector-python $CollectorPython 1>(Join-Path $run 'history.stdout.txt') 2>(Join-Path $run 'history.stderr.txt')
-        if ($null -eq $LASTEXITCODE) { throw 'The history planner did not start.' }
-        $historyExit = $LASTEXITCODE
+        $historyArgs = '-B -X utf8 "{0}" --collector-root "{1}" --collector-python "{2}"' -f $history, $CollectorRoot, $CollectorPython
+        $process = Start-Process -FilePath $AppPython -ArgumentList $historyArgs -PassThru -WindowStyle Hidden `
+            -RedirectStandardOutput (Join-Path $run 'history.stdout.txt') `
+            -RedirectStandardError (Join-Path $run 'history.stderr.txt')
+        try {
+            if ($process.WaitForExit($HistoryTimeoutSeconds * 1000)) {
+                $process.Refresh()
+                $historyExit = $process.ExitCode
+            } else {
+                $historyExit = 124
+                $failure = 'The history sweep exceeded its time limit.'
+                # The planner can be waiting on the native collector. Terminate the entire tree.
+                $killer = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\taskkill.exe') `
+                    -ArgumentList "/PID $($process.Id) /T /F" -PassThru -WindowStyle Hidden -Wait `
+                    -RedirectStandardOutput (Join-Path $run 'history.stop.stdout.txt') `
+                    -RedirectStandardError (Join-Path $run 'history.stop.stderr.txt')
+                try {
+                    if ($killer.ExitCode -ne 0 -and -not $process.HasExited) {
+                        $process.Kill()
+                        $failure += ' Process tree termination could not be confirmed.'
+                    }
+                } finally {
+                    $killer.Dispose()
+                }
+            }
+        } finally {
+            $process.Dispose()
+        }
     } catch {
         $failure = $_.Exception.Message
     } finally {
@@ -43,5 +67,5 @@ try {
 } catch {
     [Console]::Error.WriteLine("Supplemental EGX histories: " + $_.Exception.Message)
 }
-& powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File $pipeline -CollectorRoot $CollectorRoot
+& $pipeline -CollectorRoot $CollectorRoot
 exit $LASTEXITCODE

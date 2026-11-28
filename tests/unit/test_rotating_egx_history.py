@@ -4,6 +4,7 @@ from pathlib import Path
 import shutil
 import sqlite3
 import subprocess
+import sys
 
 import pytest
 
@@ -71,7 +72,8 @@ def test_full_sweep_rotates_and_skips_recent_or_failed_names(db):
 
 
 @pytest.mark.skipif(not shutil.which("powershell.exe"), reason="Windows-only collector hook")
-def test_market_publisher_still_runs_when_sweep_cannot_start(tmp_path):
+@pytest.mark.parametrize("stall", [False, True], ids=["unavailable", "timeout"])
+def test_market_publisher_still_runs_when_sweep_fails(tmp_path, stall):
     app = tmp_path / "app"
     (app / "scripts").mkdir(parents=True)
     (app / "scripts" / "Run-Market-Pipeline.ps1").write_text(
@@ -79,12 +81,32 @@ def test_market_publisher_still_runs_when_sweep_cannot_start(tmp_path):
         encoding="ascii",
     )
     hook = Path(__file__).resolve().parents[2] / "scripts" / "Run-History-Then-Market.ps1"
+    python = tmp_path / "does-not-exist.exe"
+    pid_file = tmp_path / "descendant.pid"
+    if stall:
+        hook = Path(shutil.copy(hook, tmp_path))
+        python = sys.executable
+        hook.with_name("egx_full_history.py").write_text(
+            "import pathlib, subprocess, sys, time\n"
+            "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
+            f"pathlib.Path({str(pid_file)!r}).write_text(str(child.pid))\n"
+            "time.sleep(30)\n",
+            encoding="ascii",
+        )
     result = subprocess.run(
         ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(hook),
-         "-AppRoot", str(app), "-AppPython", str(tmp_path / "does-not-exist.exe"), "-LogRoot", str(tmp_path / "runs")],
+         "-AppRoot", str(app), "-AppPython", str(python), "-LogRoot", str(tmp_path / "runs"),
+         "-HistoryTimeoutSeconds", "3"],
         capture_output=True, text=True, timeout=30,
     )
     assert result.returncode == 3
     assert "ORIGINAL_MARKET_PUBLISHER_RAN" in result.stdout
     receipt = next((tmp_path / "runs").glob("*/history.json"))
-    assert json.loads(receipt.read_text(encoding="utf-8-sig"))["exit_code"] == 1
+    assert json.loads(receipt.read_text(encoding="utf-8-sig"))["exit_code"] == (124 if stall else 1)
+    if stall:
+        pid = int(pid_file.read_text())
+        process_check = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-Command", f"if (Get-Process -Id {pid} -ErrorAction SilentlyContinue) {{ exit 1 }}"],
+            capture_output=True, timeout=10,
+        )
+        assert process_check.returncode == 0, f"History subprocess {pid} survived the deadline"
