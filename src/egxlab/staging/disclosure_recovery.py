@@ -204,6 +204,15 @@ class RecoveryLedger:
             result = DayResult("INCOMPLETE", str(exc))
         else:
             result = DayResult("COMPLETE", "All captured feed pages accounted for", len(items))
+        return self._record_attempt(day, stamp, result, items, fingerprint)
+
+    def record_failure(self, day: date, state: str, reason: str, *, attempted_at: datetime) -> DayResult:
+        if state not in {"REFUSED", "INCOMPLETE"} or day >= attempted_at.astimezone(CAIRO).date():
+            raise ValueError("record a refusal or incomplete attempt for an ended day")
+        return self._record_attempt(day, _utc(attempted_at), DayResult(state, reason), [], "")
+
+    def _record_attempt(self, day: date, stamp: str, result: DayResult,
+                        items: list[Revision], fingerprint: str) -> DayResult:
         row = (result.state, result.reason, result.item_count, fingerprint)
         with closing(sqlite3.connect(self.path)) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
