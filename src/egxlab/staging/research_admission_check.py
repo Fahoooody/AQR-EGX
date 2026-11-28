@@ -10,13 +10,15 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, timezone
 from decimal import Decimal
+import hashlib
 import json
 from pathlib import Path
 import re
 from typing import Any, Literal
 
 from egxlab.market.build import latest_snapshot
-from egxlab.staging.daily_enrichment import reconcile_eodhd_vs_official
+from egxlab.staging.bar_reconciliation import BarObservation
+from egxlab.staging.daily_enrichment import _load_official_bars, reconcile_eodhd_vs_official
 
 _SERIES_ID_RE = re.compile(r"^[a-f0-9]{64}$")
 
@@ -47,6 +49,7 @@ def evaluate_admission_readiness(
     if snap_path is None:
         return {
             "status": "NO_OFFICIAL_SNAPSHOT",
+            "admission": "RESEARCH_ONLY",
             "calendar_verified": False,
             "canonical_admitted": False,
             "securities_total": 0,
@@ -55,58 +58,67 @@ def evaluate_admission_readiness(
         }
 
     snap = json.loads(snap_path.read_text(encoding="utf-8-sig"))
-    recon_by_isin: dict[str, dict[str, Any]] = {}
-    if eodhd_home is not None and eodhd_home.is_dir():
-        recon = reconcile_eodhd_vs_official(market_home, eodhd_home)
-        for item in recon.get("stocks", []):
-            recon_by_isin[str(item.get("isin") or "")] = item
-
     rows: list[SecurityAdmissionStatus] = []
     counts: dict[str, int] = {
         "ELIGIBLE_RESEARCH_ONLY": 0,
         "QUARANTINED_CONFLICT": 0,
         "INSUFFICIENT_HISTORY": 0,
     }
+    official_bars_cache: dict[str, tuple[list[BarObservation], list[str]]] = {}
+    card_results: list[tuple[dict[str, Any], list[str], list[date], bool]] = []
     for card in snap.get("securities", []):
         if not isinstance(card, dict):
             continue
         isin = str(card.get("isin") or "")
-        symbol = str(card.get("symbol") or (card.get("provider_tickers") or {}).get("egx") or isin)
         hist = card.get("history") if isinstance(card.get("history"), dict) else {}
         series_id = hist.get("series_id")
         reasons: list[str] = []
         dates: list[date] = []
-        bad_prices = False
+        bad_history = False
+
+        inst_type = card.get("instrument_type")
+        if isinstance(inst_type, str) and inst_type and inst_type != "EQUITY":
+            reasons.append(f"non_equity_instrument:{inst_type}")
+
+        if hist.get("quality") == "QUARANTINED":
+            bad_history = True
+            reasons.append("official_history_quarantined")
 
         if hist.get("available") and isinstance(series_id, str) and _SERIES_ID_RE.fullmatch(series_id):
-            hist_file = market_home / "history" / f"{series_id}.json"
-            if hist_file.is_file():
-                doc = json.loads(hist_file.read_bytes().decode("utf-8-sig"), parse_float=Decimal)
-                for pt in doc.get("points", []):
-                    if not isinstance(pt, dict):
-                        continue
-                    try:
-                        day = date.fromisoformat(str(pt.get("session") or ""))
-                        close = Decimal(str(pt.get("close")))
-                        if not close.is_finite() or close <= 0:
-                            bad_prices = True
-                            continue
-                        dates.append(day)
-                    except (ValueError, ArithmeticError):
-                        bad_prices = True
-            else:
-                reasons.append("missing_history_file")
+            bars, load_errs = _load_official_bars(market_home, card)
+            if isin:
+                official_bars_cache[isin] = (bars, load_errs)
+            if load_errs:
+                bad_history = True
+                for err in load_errs:
+                    if err.startswith("missing official history file"):
+                        reasons.append("missing_history_file")
+                    elif err.startswith("sha256 mismatch"):
+                        reasons.append("sha256_mismatch")
+                    elif err.startswith("duplicate official session"):
+                        reasons.append("duplicate_official_dates")
+                    else:
+                        reasons.append("corrupt_or_invalid_official_history")
+            dates = [b.session_date for b in bars]
         else:
             reasons.append("no_official_history")
+            if isin:
+                official_bars_cache[isin] = ([], [])
 
         unique_dates = sorted(set(dates))
-        if len(unique_dates) != len(dates):
-            reasons.append("duplicate_official_dates")
-        if bad_prices:
-            reasons.append("non_positive_or_invalid_close")
         if len(unique_dates) < min_bars:
             reasons.append(f"below_min_bars_{min_bars}")
+        card_results.append((card, reasons, unique_dates, bad_history))
 
+    recon_by_isin: dict[str, dict[str, Any]] = {}
+    if eodhd_home is not None and eodhd_home.is_dir():
+        recon = reconcile_eodhd_vs_official(market_home, eodhd_home, official_bars_cache=official_bars_cache)
+        for item in recon.get("stocks", []):
+            recon_by_isin[str(item.get("isin") or "")] = item
+
+    for card, reasons, unique_dates, bad_history in card_results:
+        isin = str(card.get("isin") or "")
+        symbol = str(card.get("symbol") or (card.get("provider_tickers") or {}).get("egx") or isin)
         recon_item = recon_by_isin.get(isin)
         cross_status = "UNCHECKED"
         has_conflict = False
@@ -123,7 +135,7 @@ def evaluate_admission_readiness(
             else:
                 cross_status = "NO_OVERLAP"
 
-        if bad_prices or has_conflict or len(unique_dates) != len(dates):
+        if bad_history or has_conflict:
             status = "QUARANTINED_CONFLICT"
         elif len(unique_dates) < min_bars:
             status = "INSUFFICIENT_HISTORY"
@@ -139,13 +151,14 @@ def evaluate_admission_readiness(
                 earliest_date=unique_dates[0].isoformat() if unique_dates else None,
                 latest_date=unique_dates[-1].isoformat() if unique_dates else None,
                 status=status,
-                reasons=tuple(reasons),
+                reasons=tuple(dict.fromkeys(reasons)),
                 cross_source_status=cross_status,
             )
         )
 
     return {
         "status": "OK",
+        "admission": "RESEARCH_ONLY",
         "evaluated_at_utc": datetime.now(timezone.utc).isoformat(),
         "snapshot_file": snap_path.name,
         "min_bars": min_bars,

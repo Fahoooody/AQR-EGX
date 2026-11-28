@@ -493,7 +493,7 @@ def collect_egypt_macro(
         try:
             status, raw = fetcher(url)
             if status >= 400:
-                raise MacroFetchError(f"HTTP status {status}")
+                raise MacroFetchError(f"HTTP status {status}", http_status=status)
             digest = sha256(raw).hexdigest()
             obs = parser(raw, now)
             inserted = ledger.record_fetch(
@@ -581,9 +581,14 @@ def collect_egypt_macro(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", required=True, type=Path)
-    parser.add_argument("--skip-cbe", action="store_true")
+    parser.add_argument("--include-cbe", action="store_true", help="opt in to CBE FX mirror fetch")
+    parser.add_argument("--skip-open-er", action="store_true", help="skip open.er-api.com FX fetch")
     args = parser.parse_args(argv)
-    summary = collect_egypt_macro(args.out, include_cbe_mirror=not args.skip_cbe)
+    summary = collect_egypt_macro(
+        args.out,
+        include_cbe_mirror=args.include_cbe,
+        include_open_er_api=not args.skip_open_er,
+    )
     print(json.dumps(summary, indent=2))
     return 0
 

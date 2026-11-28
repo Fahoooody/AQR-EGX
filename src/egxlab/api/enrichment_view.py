@@ -71,7 +71,7 @@ class ReconciliationOverviewPayload(A.Model):
 
 
 def macro_overview(svc: ReadService, macro_home: Path | None) -> A.Envelope[MacroOverviewPayload]:
-    db_path = (macro_home / "egypt_macro.sqlite") if macro_home is not None else None
+    db_path = (macro_home / "egypt_macro.sqlite") if (svc.mode == "real" and macro_home is not None) else None
     if db_path is None or not db_path.is_file():
         return A.Envelope[MacroOverviewPayload](
             meta=svc.meta("RESEARCH"),
@@ -84,10 +84,16 @@ def macro_overview(svc: ReadService, macro_home: Path | None) -> A.Envelope[Macr
         rows = conn.execute(
             """SELECT source, source_tier, indicator, indicator_name, country_or_pair,
                       source_period, value_decimal, unit, recorded_at_utc, available_at_utc, raw_sha256
-               FROM macro_observations
-               WHERE id IN (
-                   SELECT max(id) FROM macro_observations GROUP BY source, indicator, country_or_pair
+               FROM (
+                   SELECT source, source_tier, indicator, indicator_name, country_or_pair,
+                          source_period, value_decimal, unit, recorded_at_utc, available_at_utc, raw_sha256,
+                          ROW_NUMBER() OVER (
+                              PARTITION BY source, indicator, country_or_pair
+                              ORDER BY source_period DESC, recorded_at_utc DESC, id DESC
+                          ) AS rn
+                   FROM macro_observations
                )
+               WHERE rn = 1
                ORDER BY source, indicator, country_or_pair"""
         ).fetchall()
     items = [
@@ -119,15 +125,19 @@ def disclosures_overview(
     tag: str | None = None,
     limit: int = 50,
 ) -> A.Envelope[DisclosuresOverviewPayload]:
-    if limit < 1 or limit > 200:
+    if type(limit) is not int or limit < 1 or limit > 200:
         raise ValueError("limit must be between 1 and 200")
-    db_path = (disclosure_home / "disclosure_recovery.sqlite") if disclosure_home is not None else None
+    db_path = (
+        (disclosure_home / "disclosure_recovery.sqlite")
+        if (svc.mode == "real" and disclosure_home is not None)
+        else None
+    )
     if db_path is None or not db_path.is_file():
         return A.Envelope[DisclosuresOverviewPayload](
             meta=svc.meta("RESEARCH"),
             data=DisclosuresOverviewPayload(status="UNAVAILABLE"),
         )
-    summary = tag_recovery_ledger(db_path, sample_limit=200)
+    summary = tag_recovery_ledger(db_path, sample_limit=None)
     samples = summary["recent_samples"]
     if tag:
         wanted = tag.strip().upper()
@@ -159,21 +169,52 @@ def reconciliation_overview(
     svc: ReadService,
     enrichment_home: Path | None,
 ) -> A.Envelope[ReconciliationOverviewPayload]:
-    summary_path = (enrichment_home / "reconciliation_summary.json") if enrichment_home is not None else None
+    summary_path = (
+        (enrichment_home / "reconciliation_summary.json")
+        if (svc.mode == "real" and enrichment_home is not None)
+        else None
+    )
     if summary_path is None or not summary_path.is_file():
         return A.Envelope[ReconciliationOverviewPayload](
             meta=svc.meta("RESEARCH"),
             data=ReconciliationOverviewPayload(status="UNAVAILABLE"),
         )
-    doc = json.loads(summary_path.read_text(encoding="utf-8-sig"))
+    try:
+        doc = json.loads(summary_path.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return A.Envelope[ReconciliationOverviewPayload](
+            meta=svc.meta("RESEARCH"),
+            data=ReconciliationOverviewPayload(status="INVALID"),
+        )
+    if not isinstance(doc, dict):
+        return A.Envelope[ReconciliationOverviewPayload](
+            meta=svc.meta("RESEARCH"),
+            data=ReconciliationOverviewPayload(status="INVALID"),
+        )
+    totals_raw = doc.get("totals_by_status")
+    stocks_raw = doc.get("stocks")
+    if (totals_raw is not None and not isinstance(totals_raw, dict)) or (
+        stocks_raw is not None and not isinstance(stocks_raw, list)
+    ):
+        return A.Envelope[ReconciliationOverviewPayload](
+            meta=svc.meta("RESEARCH"),
+            data=ReconciliationOverviewPayload(status="INVALID"),
+        )
+    try:
+        stocks_compared = int(doc.get("stocks_compared") or 0)
+    except (TypeError, ValueError):
+        return A.Envelope[ReconciliationOverviewPayload](
+            meta=svc.meta("RESEARCH"),
+            data=ReconciliationOverviewPayload(status="INVALID"),
+        )
     return A.Envelope[ReconciliationOverviewPayload](
         meta=svc.meta("RESEARCH"),
         data=ReconciliationOverviewPayload(
             status=str(doc.get("status") or "OK"),
-            snapshot_file=doc.get("snapshot_file"),
-            stocks_compared=int(doc.get("stocks_compared") or 0),
-            totals_by_status=dict(doc.get("totals_by_status") or {}),
-            stocks=list(doc.get("stocks") or []),
+            snapshot_file=doc.get("snapshot_file") if isinstance(doc.get("snapshot_file"), str) else None,
+            stocks_compared=stocks_compared,
+            totals_by_status={str(k): int(v) for k, v in (totals_raw or {}).items()},
+            stocks=[s for s in (stocks_raw or []) if isinstance(s, dict)],
         ),
     )
 

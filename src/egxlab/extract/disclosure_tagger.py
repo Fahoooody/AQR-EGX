@@ -163,8 +163,10 @@ def tag_disclosure(
     )
 
 
-def tag_recovery_ledger(sqlite_path: Path, *, sample_limit: int = 20) -> dict[str, Any]:
+def tag_recovery_ledger(sqlite_path: Path, *, sample_limit: int | None = 20) -> dict[str, Any]:
     """Read-only summary of all sightings in ``disclosure_recovery.sqlite``."""
+    if sample_limit is not None and (type(sample_limit) is not int or sample_limit < 0):
+        raise ValueError("sample_limit must be a non-negative integer or None")
     uri = f"{sqlite_path.resolve().as_uri()}?mode=ro"
     with closing(sqlite3.connect(uri, uri=True)) as conn:
         conn.execute("PRAGMA query_only=ON")
@@ -185,7 +187,7 @@ def tag_recovery_ledger(sqlite_path: Path, *, sample_limit: int = 20) -> dict[st
             recorded_at_utc=str(cap_at or ""),
         )
         counts[item.primary_tag.value] += 1
-        if len(tagged) < sample_limit:
+        if sample_limit is None or len(tagged) < sample_limit:
             d = asdict(item)
             d["primary_tag"] = item.primary_tag.value
             d["tags"] = [t.value for t in item.tags]

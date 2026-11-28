@@ -121,7 +121,10 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
     market = MarketService(svc, market_home)
     candidate_package = Path(candidate_package) if candidate_package else DEFAULT_CANDIDATE_PACKAGE
     quant = QuantService(settings, staging_home)
-    served_config = config_identity(settings, staging_home, bridge_home, collector_root, market_home)
+    served_config = config_identity(
+        settings, staging_home, bridge_home, collector_root, market_home,
+        macro_home=macro_home, disclosure_home=disclosure_home, enrichment_home=enrichment_home,
+    )
     server_instance = instance_id or secrets.token_hex(16)
     token = token or secrets.token_urlsafe(32)
     allowed_origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
@@ -187,6 +190,15 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
             return default
         if v == "all":
             return None
+        try:
+            return int(v)
+        except ValueError:
+            raise ValueError(f"{name} must be a whole number") from None
+
+    def _qp_strict_int(request: Request, name: str, default: int) -> int:
+        v = request.query_params.get(name)
+        if v in (None, ""):
+            return default
         try:
             return int(v)
         except ValueError:
@@ -666,7 +678,7 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
             as_of=r.query_params.get("as_of"), security_id=r.query_params.get("security_id")))),
         R("/api/v1/research/macro", read(lambda r: EV.macro_overview(svc, macro_home))),
         R("/api/v1/research/disclosures", read(lambda r: EV.disclosures_overview(
-            svc, disclosure_home, tag=r.query_params.get("tag"), limit=qp_int(r, "limit", 50) or 50))),
+            svc, disclosure_home, tag=r.query_params.get("tag"), limit=_qp_strict_int(r, "limit", 50)))),
         R("/api/v1/research/reconciliation", read(lambda r: EV.reconciliation_overview(svc, enrichment_home))),
         R("/api/v1/questions", read(question_list)),
         R("/api/v1/questions/{thread_id}", read(question_detail)),

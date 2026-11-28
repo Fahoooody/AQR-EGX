@@ -34,10 +34,12 @@ def test_select_daily_candidates_skips_recent_waf_failures_unless_forced():
         {"isin": "EGS60121C018", "symbol": "COMI.CA"},
         {"isin": "EGS48031C016", "symbol": "ETEL.CA"},
     ]
-    last_cap = {"EGS60121C018": "2026-11-26T17:30:00+00:00", "EGS48031C016": "2026-11-25T17:30:00+00:00"}
-    last_fail = {"EGB69881L018": "2026-11-27", "EGS30AL1C012": "2026-11-27", "EGS60121C018": "2026-11-19"}
+    # Exact 7-day boundary with today_cairo=2026-11-28 (cutoff=2026-11-21):
+    # 2026-11-22 is within 7 days (skipped); 2026-11-21 is 7 days old (retried).
+    last_cap = {"EGS60121C018": "2026-11-20T17:30:00+00:00", "EGS48031C016": "2026-11-25T17:30:00+00:00"}
+    last_fail = {"EGB69881L018": "2026-11-27", "EGS30AL1C012": "2026-11-22", "EGS60121C018": "2026-11-21"}
     picked = select_daily_candidates(secs, last_cap, last_fail, today_cairo=date(2026, 11, 28), backoff_days=7)
-    assert [r["isin"] for r in picked] == ["EGS48031C016", "EGS60121C018"]
+    assert [r["isin"] for r in picked] == ["EGS60121C018", "EGS48031C016"]
 
     forced = select_daily_candidates(secs, last_cap, last_fail, today_cairo=date(2026, 11, 28), backoff_days=7, force=True)
     assert len(forced) == 4
@@ -148,9 +150,29 @@ def test_reconcile_eodhd_vs_official_and_admission_readiness(tmp_path):
     assert recon["infers_exchange_closure"] is False
 
     adm = evaluate_admission_readiness(market_home, eodhd_home, min_bars=2)
+    assert adm["admission"] == "RESEARCH_ONLY"
     assert adm["calendar_verified"] is False
     assert adm["canonical_admitted"] is False
     assert adm["counts_by_status"] == {"ELIGIBLE_RESEARCH_ONLY": 1, "QUARANTINED_CONFLICT": 0, "INSUFFICIENT_HISTORY": 1}
+
+    # Verify QUARANTINED_CONFLICT on missing/SHA-mismatched/QUARANTINED history + non_equity_instrument tag
+    tampered_sha = hashlib.sha256(b"{}").hexdigest()
+    (market_home / "history" / f"{tampered_sha}.json").write_bytes(b"[]")
+    snap["securities"].extend(
+        [
+            {"isin": "EGS11111C011", "symbol": "BADSHA.CA", "history": {"available": True, "series_id": "f" * 64}},
+            {"isin": "EGS22222C012", "symbol": "QUAR.CA", "history": {"available": True, "series_id": tampered_sha, "quality": "QUARANTINED"}},
+            {"isin": "EGS33333C013", "symbol": "ETF1.CA", "instrument_type": "FUND", "history": {"available": True, "series_id": series_id}},
+        ]
+    )
+    (market_home / "market_snapshot_20261128T130000Z.json").write_text(json.dumps(snap), encoding="utf-8")
+    adm2 = evaluate_admission_readiness(market_home, eodhd_home, min_bars=2)
+    by_sym = {row["symbol"]: row for row in adm2["securities"]}
+    assert by_sym["BADSHA.CA"]["status"] == "QUARANTINED_CONFLICT"
+    assert "missing_history_file" in by_sym["BADSHA.CA"]["reasons"]
+    assert by_sym["QUAR.CA"]["status"] == "QUARANTINED_CONFLICT"
+    assert "official_history_quarantined" in by_sym["QUAR.CA"]["reasons"]
+    assert "non_equity_instrument:FUND" in by_sym["ETF1.CA"]["reasons"]
 
     enrich_out = tmp_path / "out"
     res = run_enrichment(
@@ -163,3 +185,23 @@ def test_reconcile_eodhd_vs_official_and_admission_readiness(tmp_path):
     )
     assert res["reconciliation_stocks"] == 1
     assert (enrich_out / "reconciliation_summary.json").is_file()
+
+
+def test_macro_custom_fetcher_http_status_and_cli_skip_open_er(tmp_path, monkeypatch):
+    from egxlab.staging import egypt_macro as em
+
+    summary = em.collect_egypt_macro(
+        tmp_path / "macro_http",
+        fetcher=lambda _url: (503, b"service unavailable"),
+        wb_indicators=("FR.INR.LEND",),
+        imf_indicators=(),
+        include_cbe_mirror=False,
+        include_open_er_api=False,
+    )
+    assert summary["fetches"][0]["status"] == "ERROR"
+    assert summary["fetches"][0]["http_status"] == 503
+
+    calls: list[dict[str, object]] = []
+    monkeypatch.setattr(em, "collect_egypt_macro", lambda out, **kw: calls.append({"out": out, **kw}) or {"ok": True})
+    assert em.main(["--out", str(tmp_path / "macro_cli"), "--skip-open-er"]) == 0
+    assert calls == [{"out": tmp_path / "macro_cli", "include_cbe_mirror": False, "include_open_er_api": False}]

@@ -424,6 +424,12 @@ def cmd_app(a):
     bridge_home = Path(bridge) if bridge else None
     market = getattr(a, "market_home", None) or os.environ.get("EGXLAB_MARKET_HOME")
     market_home = Path(market) if market else ROOT / "data" / "market"
+    macro = getattr(a, "macro_home", None) or os.environ.get("EGXLAB_MACRO_HOME")
+    macro_home = Path(macro) if macro else None
+    disclosure = getattr(a, "disclosure_home", None) or os.environ.get("EGXLAB_DISCLOSURE_HOME")
+    disclosure_home = Path(disclosure) if disclosure else None
+    enrichment = getattr(a, "enrichment_home", None) or os.environ.get("EGXLAB_ENRICHMENT_HOME")
+    enrichment_home = Path(enrichment) if enrichment else None
     if st.mode == "demo" and (getattr(a, "staging_home", None) or getattr(a, "bridge_home", None)):
         # those folders hold real research-only data, which a demo interface never shows
         print("Note: demo mode never shows the staging or bridge folders (they hold real research-only data), so those "
@@ -442,7 +448,10 @@ def cmd_app(a):
         if not running.get("home_id") or running.get("home_id") != home_identity(st):
             sys.exit(f"Port {port} already serves a different EGX Quant Lab home ({running.get('mode')}, "
                      f"{running.get('home_name')}). It was left running. Stop it first, or start this one with --port.")
-        if running.get("config_id") != config_identity(st, staging_home, bridge_home, collector_root, market_home):
+        if running.get("config_id") != config_identity(
+            st, staging_home, bridge_home, collector_root, market_home,
+            macro_home=macro_home, disclosure_home=disclosure_home, enrichment_home=enrichment_home,
+        ):
             sys.exit(f"Port {port} already serves this home ({running.get('home_name')}) with different data folders than "
                      f"requested or a different build (staging {staging_home or 'none'}, bridge {bridge_home or 'none'}, collector "
                      f"{collector_root or 'none'}, market {market_home}). It was left running. "
@@ -464,7 +473,8 @@ def cmd_app(a):
         print("Note: the interface is not built yet (web/dist). The API runs; build the interface with "
               "`npm ci` then `npm run build` in the web folder.", file=sys.stderr)
     app = create_app(st, port=port, collector_root=collector_root, staging_home=staging_home, bridge_home=bridge_home,
-                     market_home=market_home, instance_id=desktop_launch)
+                     market_home=market_home, instance_id=desktop_launch, macro_home=macro_home,
+                     disclosure_home=disclosure_home, enrichment_home=enrichment_home)
     url = f"http://127.0.0.1:{port}/"
 
     def open_when_ready() -> None:
@@ -1089,6 +1099,12 @@ def main(argv: list[str] | None = None) -> None:
                                          "(real mode only; or set EGXLAB_BRIDGE_HOME)")
     d.add_argument("--market-home", help="the built market snapshots shown by the market-data screen (or set "
                                          "EGXLAB_MARKET_HOME; default <repo>/data/market)")
+    d.add_argument("--macro-home", help="Egypt macro/FX SQLite directory for research views (real mode only; or set "
+                                        "EGXLAB_MACRO_HOME)")
+    d.add_argument("--disclosure-home", help="disclosure recovery SQLite directory for research views (real mode only; "
+                                             "or set EGXLAB_DISCLOSURE_HOME)")
+    d.add_argument("--enrichment-home", help="reconciliation summary directory for research views (real mode only; or "
+                                             "set EGXLAB_ENRICHMENT_HOME)")
     d.set_defaults(fn=cmd_app)
     sub.add_parser("scheduled", help="daily run + backup + checkpoint (for Task Scheduler)").set_defaults(fn=cmd_scheduled)
     sub.add_parser("outcomes", help="score matured forward forecasts").set_defaults(fn=cmd_outcomes)

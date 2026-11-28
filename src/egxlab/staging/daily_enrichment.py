@@ -11,8 +11,10 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
+import tempfile
 from typing import Any
 
 from egxlab.extract.disclosure_tagger import tag_recovery_ledger
@@ -22,6 +24,19 @@ from egxlab.staging.egypt_macro import collect_egypt_macro
 
 _SERIES_ID_RE = re.compile(r"^[a-f0-9]{64}$")
 _TICKER_RE = re.compile(r"^[A-Z0-9]{1,20}$")
+
+
+def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
+    text = json.dumps(payload, indent=2, ensure_ascii=False)
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+        os.replace(tmp_path, path)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
 
 
 def _load_official_bars(market_home: Path, card: dict[str, Any]) -> tuple[list[BarObservation], list[str]]:
@@ -36,20 +51,34 @@ def _load_official_bars(market_home: Path, card: dict[str, Any]) -> tuple[list[B
         return [], errors
     raw = hist_file.read_bytes()
     digest = hashlib.sha256(raw).hexdigest()
-    doc = json.loads(raw.decode("utf-8-sig"), parse_float=Decimal)
+    if digest != series_id:
+        errors.append(f"sha256 mismatch for {hist_file.name}: expected {series_id}, got {digest}")
+        return [], errors
+    try:
+        doc = json.loads(raw.decode("utf-8-sig"), parse_float=Decimal)
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        errors.append(f"invalid JSON in {hist_file.name}: {exc}")
+        return [], errors
+    raw_points = doc.get("points") if isinstance(doc, dict) else None
+    if not isinstance(raw_points, list):
+        errors.append(f"missing or non-list points in {hist_file.name}")
+        return [], errors
     isin = str(card.get("isin") or "")
     seen: dict[date, BarObservation] = {}
-    for row in doc.get("points", []):
+    for idx, row in enumerate(raw_points):
         if not isinstance(row, dict):
+            errors.append(f"non-object point at index {idx} in {hist_file.name}")
             continue
         day_str = str(row.get("session") or "")
         close_raw = row.get("close")
         if not day_str or close_raw is None:
+            errors.append(f"missing session/close at index {idx} in {hist_file.name}")
             continue
         try:
             day = date.fromisoformat(day_str)
             close = Decimal(str(close_raw))
             if not close.is_finite() or close <= 0:
+                errors.append(f"non-positive or non-finite close on {day_str} in {hist_file.name}")
                 continue
             vol_raw = row.get("volume")
             vol = Decimal(str(vol_raw)) if vol_raw is not None else None
@@ -57,14 +86,18 @@ def _load_official_bars(market_home: Path, card: dict[str, Any]) -> tuple[list[B
                 vol = None
             cap_str = str(row.get("capture") or "").strip()
             cap_token = cap_str.split("_", 1)[0] if cap_str else ""
-            try:
-                cap_dt = datetime.fromisoformat(cap_token) if cap_token else datetime.now(timezone.utc)
-            except ValueError:
-                cap_dt = datetime.now(timezone.utc)
+            if not cap_token:
+                errors.append(f"missing capture timestamp on {day_str} in {hist_file.name}")
+                continue
+            cap_dt = datetime.fromisoformat(cap_token)
             if cap_dt.tzinfo is None:
                 cap_dt = cap_dt.replace(tzinfo=timezone.utc)
             basis = str(row.get("price_basis") or "UNSPECIFIED")
-        except (ValueError, ArithmeticError):
+        except (ValueError, ArithmeticError) as exc:
+            errors.append(f"invalid bar on {day_str} in {hist_file.name}: {exc}")
+            continue
+        if day in seen:
+            errors.append(f"duplicate official session {day_str} in {hist_file.name}")
             continue
         seen[day] = BarObservation(
             isin=isin,
@@ -79,10 +112,11 @@ def _load_official_bars(market_home: Path, card: dict[str, Any]) -> tuple[list[B
     return [seen[d] for d in sorted(seen)], errors
 
 
-def _load_latest_eodhd_by_isin(eodhd_home: Path) -> dict[str, tuple[str, list[BarObservation]]]:
+def _load_latest_eodhd_by_isin(eodhd_home: Path) -> tuple[dict[str, tuple[str, list[BarObservation]]], list[str]]:
     found: dict[str, tuple[str, list[BarObservation]]] = {}
+    errors: list[str] = []
     if not eodhd_home.is_dir():
-        return found
+        return found, errors
     for day_dir in sorted(eodhd_home.glob("????-??-??"), reverse=True):
         if not day_dir.is_dir():
             continue
@@ -95,16 +129,25 @@ def _load_latest_eodhd_by_isin(eodhd_home: Path) -> dict[str, tuple[str, list[Ba
                 continue
             try:
                 case = json.loads(case_file.read_text(encoding="utf-8-sig"))
+                if not isinstance(case, dict):
+                    errors.append(f"{ticker_dir}: case.json is not an object")
+                    continue
                 isin = str(case.get("isin") or "")
                 if not isin or isin in found:
                     continue
                 cap_dt = datetime.fromisoformat(str(case.get("captured_at")))
                 if cap_dt.tzinfo is None:
+                    errors.append(f"{ticker_dir}: naive captured_at")
                     continue
                 raw = raw_file.read_bytes()
                 digest = hashlib.sha256(raw).hexdigest()
+                expected_sha = (case.get("eodhd") or {}).get("sha256") if isinstance(case.get("eodhd"), dict) else None
+                if isinstance(expected_sha, str) and expected_sha and digest != expected_sha:
+                    errors.append(f"{ticker_dir}: eodhd.json sha256 mismatch")
+                    continue
                 rows = json.loads(raw.decode("utf-8-sig"), parse_float=Decimal)
                 if not isinstance(rows, list):
+                    errors.append(f"{ticker_dir}: eodhd.json is not a list")
                     continue
                 bars: list[BarObservation] = []
                 for row in rows:
@@ -127,12 +170,18 @@ def _load_latest_eodhd_by_isin(eodhd_home: Path) -> dict[str, tuple[str, list[Ba
                         )
                     )
                 found[isin] = (str(case.get("symbol") or f"{ticker_dir.name}.EGX"), bars)
-            except (OSError, ValueError, KeyError, ArithmeticError):
+            except (OSError, UnicodeDecodeError, ValueError, KeyError, ArithmeticError, TypeError) as exc:
+                errors.append(f"{ticker_dir}: {exc}")
                 continue
-    return found
+    return found, errors
 
 
-def reconcile_eodhd_vs_official(market_home: Path, eodhd_home: Path) -> dict[str, Any]:
+def reconcile_eodhd_vs_official(
+    market_home: Path,
+    eodhd_home: Path,
+    *,
+    official_bars_cache: dict[str, tuple[list[BarObservation], list[str]]] | None = None,
+) -> dict[str, Any]:
     """Compare retained EODHD histories against official EGX snapshot histories read-only."""
     snap_path = latest_snapshot(market_home)
     if snap_path is None:
@@ -145,13 +194,16 @@ def reconcile_eodhd_vs_official(market_home: Path, eodhd_home: Path) -> dict[str
         }
     snap = json.loads(snap_path.read_text(encoding="utf-8-sig"))
     cards = {str(c.get("isin") or ""): c for c in snap.get("securities", []) if isinstance(c, dict)}
-    eodhd_by_isin = _load_latest_eodhd_by_isin(eodhd_home)
+    eodhd_by_isin, eodhd_load_errors = _load_latest_eodhd_by_isin(eodhd_home)
 
     stocks: list[dict[str, Any]] = []
     totals = {status.value: 0 for status in ReconciliationStatus}
     for isin, (eodhd_symbol, eodhd_bars) in sorted(eodhd_by_isin.items()):
         card = cards.get(isin, {})
-        official_bars, load_errors = _load_official_bars(market_home, card)
+        if official_bars_cache is not None and isin in official_bars_cache:
+            official_bars, load_errors = official_bars_cache[isin]
+        else:
+            official_bars, load_errors = _load_official_bars(market_home, card)
         summary = reconcile_series(official_bars, eodhd_bars, isin=isin)
         for status, cnt in summary.counts.items():
             totals[status.value] += cnt
@@ -187,6 +239,7 @@ def reconcile_eodhd_vs_official(market_home: Path, eodhd_home: Path) -> dict[str
         "snapshot_file": snap_path.name,
         "stocks_compared": len(stocks),
         "totals_by_status": totals,
+        "eodhd_load_errors": eodhd_load_errors,
         "stocks": stocks,
     }
 
@@ -218,14 +271,10 @@ def run_enrichment(
             "recent_samples": [],
             "admits_financial_figures": False,
         }
-    (out_dir / "tagged_disclosures.json").write_text(
-        json.dumps(tagged, indent=2, ensure_ascii=False), encoding="utf-8"
-    )
+    _atomic_write_json(out_dir / "tagged_disclosures.json", tagged)
 
     recon = reconcile_eodhd_vs_official(market_home, eodhd_home)
-    (out_dir / "reconciliation_summary.json").write_text(
-        json.dumps(recon, indent=2, ensure_ascii=False), encoding="utf-8"
-    )
+    _atomic_write_json(out_dir / "reconciliation_summary.json", recon)
 
     return {
         "admission": "RESEARCH_ONLY",
