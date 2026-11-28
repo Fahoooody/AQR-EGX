@@ -1,6 +1,6 @@
 # T-122 — Use remaining EGX daily capacity for full-history recovery
 
-Status: IN_PROGRESS
+Status: VERIFIED_AND_ENABLED_FIRST_RUN_PENDING
 Branch: task/T-122
 Writer: Codex Desktop / GPT-6
 Worktree: C:/Users/mofah/Desktop/AQR-EGX-wt/T-122
@@ -16,6 +16,13 @@ The owner repeated the request to collect as much market history as the app can.
 - Save a local run receipt and keep all new captures research-only. Treat missing and refused history honestly. Verify offline and review the exact code before activation.
 - Attach the reviewed extension to the existing Task Scheduler action. Preserve the 19:30 trigger, expiry, recovery/wake flags and the original scripts. Save rollback evidence. Verify the new configuration and record first live scheduled execution separately.
 
+## Checks and operation
+
+- Seven live official EGX full-window requests succeeded on 28 November. The app publication added 225 dated closing-price records across seven securities, with 210 official chart histories visible. The manual run left 18 EGX requests for the evening. The source yielded daily research histories.
+- The independent GPT-6.2 Astra reviewer blocked an unbounded history process. The repair limits and terminates the history process tree and invokes the original publisher directly. Final review approved code d37d775 and the documented combined launcher allowance of 2,040 seconds. Verification stamp 20261128T092314216Z_034a1c_d37d7759 passed all five cases on clean reviewed code.
+- The installed versions passed both no-request dry runs. The existing Windows task readback is Ready and the trigger, principal and settings match the original. The first scheduled run is due 28 November 2026 at 19:30 Cairo. Existing schedule expiry is 4 December 2026 at 23:59:59 Cairo. Wake and missed-start recovery remain off.
+- Evidence, original scheduler XML, deployed hashes and rollback evidence live at C:/Users/mofah/Documents/ChatGPT/AQR/outputs/tasks/T-122/OPERATION.md. Source remains on task/T-122. No push.
+
 ## Next action
 
-Implement the bounded selector and post-collection hook in the isolated checkout.
+Confirm that a real scheduled run produces the history receipt and a published snapshot. Review its selection, calls, successes and failed rows before considering any recurrence change.
