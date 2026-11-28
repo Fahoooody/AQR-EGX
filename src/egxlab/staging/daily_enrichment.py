@@ -149,7 +149,7 @@ def _load_latest_eodhd_by_isin(eodhd_home: Path) -> tuple[dict[str, tuple[str, l
                 if not isinstance(rows, list):
                     errors.append(f"{ticker_dir}: eodhd.json is not a list")
                     continue
-                bars: list[BarObservation] = []
+                seen_dates: dict[date, BarObservation] = {}
                 for row in rows:
                     if not isinstance(row, dict):
                         continue
@@ -157,19 +157,20 @@ def _load_latest_eodhd_by_isin(eodhd_home: Path) -> tuple[dict[str, tuple[str, l
                     close = Decimal(str(row["close"]))
                     vol_raw = row.get("volume")
                     vol = Decimal(str(vol_raw)) if vol_raw is not None else None
-                    bars.append(
-                        BarObservation(
-                            isin=isin,
-                            session_date=day,
-                            close=close,
-                            volume=vol,
-                            source="EODHD",
-                            retrieved_at_utc=cap_dt,
-                            raw_sha256=digest,
-                            adjustment_basis="EODHD_CLOSE",
-                        )
+                    if day in seen_dates:
+                        errors.append(f"{ticker_dir}: duplicate EODHD date {day.isoformat()}")
+                        continue
+                    seen_dates[day] = BarObservation(
+                        isin=isin,
+                        session_date=day,
+                        close=close,
+                        volume=vol,
+                        source="EODHD",
+                        retrieved_at_utc=cap_dt,
+                        raw_sha256=digest,
+                        adjustment_basis="EODHD_CLOSE",
                     )
-                found[isin] = (str(case.get("symbol") or f"{ticker_dir.name}.EGX"), bars)
+                found[isin] = (str(case.get("symbol") or f"{ticker_dir.name}.EGX"), [seen_dates[d] for d in sorted(seen_dates)])
             except (OSError, UnicodeDecodeError, ValueError, KeyError, ArithmeticError, TypeError) as exc:
                 errors.append(f"{ticker_dir}: {exc}")
                 continue

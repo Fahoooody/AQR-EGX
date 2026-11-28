@@ -430,10 +430,17 @@ def cmd_app(a):
     disclosure_home = Path(disclosure) if disclosure else None
     enrichment = getattr(a, "enrichment_home", None) or os.environ.get("EGXLAB_ENRICHMENT_HOME")
     enrichment_home = Path(enrichment) if enrichment else None
-    if st.mode == "demo" and (getattr(a, "staging_home", None) or getattr(a, "bridge_home", None)):
+    if st.mode == "demo" and (
+        getattr(a, "staging_home", None)
+        or getattr(a, "bridge_home", None)
+        or getattr(a, "macro_home", None)
+        or getattr(a, "disclosure_home", None)
+        or getattr(a, "enrichment_home", None)
+    ):
         # those folders hold real research-only data, which a demo interface never shows
-        print("Note: demo mode never shows the staging or bridge folders (they hold real research-only data), so those "
-              "options are ignored here. Start in real mode (-Mode real) to see them.", file=sys.stderr)
+        print("Note: demo mode never shows the staging, bridge, macro, disclosure, or enrichment folders "
+              "(they hold real research-only data), so those options are ignored here. Start in real mode (-Mode real) "
+              "to see them.", file=sys.stderr)
     from uuid import UUID
 
     desktop_launch = os.environ.get("AQR_DESKTOP_LAUNCH_ID")
@@ -454,7 +461,8 @@ def cmd_app(a):
         ):
             sys.exit(f"Port {port} already serves this home ({running.get('home_name')}) with different data folders than "
                      f"requested or a different build (staging {staging_home or 'none'}, bridge {bridge_home or 'none'}, collector "
-                     f"{collector_root or 'none'}, market {market_home}). It was left running. "
+                     f"{collector_root or 'none'}, market {market_home}, macro {macro_home or 'none'}, disclosure "
+                     f"{disclosure_home or 'none'}, enrichment {enrichment_home or 'none'}). It was left running. "
                      "Stop it first, or start this one on another port (-Port with egx_app.cmd, --port with egxlab app).")
         if desktop_launch is not None:
             try:

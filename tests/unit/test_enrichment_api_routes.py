@@ -76,6 +76,56 @@ def test_enrichment_api_routes_serve_populated_readonly_data_and_isolate_demo(tm
             ),
         ],
     )
+    # Record Sat before Mon for OPEN_ER_API_V6: lexical "Sat" > "Mon" must not freeze on Sat.
+    t_mon = datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc)
+    ledger.record_fetch(
+        source="OPEN_ER_API_V6",
+        source_url="https://open.er-api.com/v6/latest/USD",
+        recorded_at=now,
+        http_status=200,
+        raw_sha256="e" * 64,
+        byte_count=5,
+        observations=[
+            MacroObservation(
+                source="OPEN_ER_API_V6",
+                source_tier="PUBLIC_FX_AGGREGATOR_UNVERIFIED_PRIMARY",
+                indicator="EGP_USD_MID",
+                indicator_name="EGP per USD mid rate (open.er-api.com)",
+                country_or_pair="USD/EGP",
+                source_period="Sat, 28 Nov 2026 00:02:31 +0000",
+                value=Decimal("54.820000"),
+                unit="EGP",
+                recorded_at_utc=now.isoformat(),
+                available_at_utc=None,
+                raw_sha256="e" * 64,
+                source_url="https://open.er-api.com/v6/latest/USD",
+            )
+        ],
+    )
+    ledger.record_fetch(
+        source="OPEN_ER_API_V6",
+        source_url="https://open.er-api.com/v6/latest/USD",
+        recorded_at=t_mon,
+        http_status=200,
+        raw_sha256="f" * 64,
+        byte_count=5,
+        observations=[
+            MacroObservation(
+                source="OPEN_ER_API_V6",
+                source_tier="PUBLIC_FX_AGGREGATOR_UNVERIFIED_PRIMARY",
+                indicator="EGP_USD_MID",
+                indicator_name="EGP per USD mid rate (open.er-api.com)",
+                country_or_pair="USD/EGP",
+                source_period="Mon, 30 Nov 2026 00:02:31 +0000",
+                value=Decimal("55.100000"),
+                unit="EGP",
+                recorded_at_utc=t_mon.isoformat(),
+                available_at_utc=None,
+                raw_sha256="f" * 64,
+                source_url="https://open.er-api.com/v6/latest/USD",
+            )
+        ],
+    )
 
     with sqlite3.connect(disc_dir / "disclosure_recovery.sqlite") as conn:
         conn.execute(
@@ -126,9 +176,12 @@ def test_enrichment_api_routes_serve_populated_readonly_data_and_isolate_demo(tm
 
     r_macro = client.get("/api/v1/research/macro")
     assert r_macro.status_code == 200
-    assert r_macro.json()["data"]["observation_count"] == 2
-    assert r_macro.json()["data"]["latest_by_indicator"][0]["source_period"] == "2024"
-    assert r_macro.json()["data"]["latest_by_indicator"][0]["value_decimal"] == "24.29"
+    assert r_macro.json()["data"]["observation_count"] == 4
+    by_ind = {row["indicator"]: row for row in r_macro.json()["data"]["latest_by_indicator"]}
+    assert by_ind["FR.INR.LEND"]["source_period"] == "2024"
+    assert by_ind["FR.INR.LEND"]["value_decimal"] == "24.29"
+    assert by_ind["EGP_USD_MID"]["source_period"] == "Mon, 30 Nov 2026 00:02:31 +0000"
+    assert by_ind["EGP_USD_MID"]["value_decimal"] == "55.100000"
     assert r_macro.json()["data"]["production_eligible"] is False
 
     # Oldest sighting (2020-01-01) beyond row 200 is still found by ?tag=DIVIDEND.
@@ -147,11 +200,17 @@ def test_enrichment_api_routes_serve_populated_readonly_data_and_isolate_demo(tm
     assert r_rec.json()["data"]["stocks_compared"] == 1
     assert r_rec.json()["data"]["infers_exchange_closure"] is False
 
-    # Non-dict JSON returns clean status=INVALID instead of HTTP 500
+    # Non-dict JSON and invalid totals_by_status values return clean status=INVALID instead of 400/500
     (enrich_dir / "reconciliation_summary.json").write_text("[]", encoding="utf-8")
     r_invalid = client.get("/api/v1/research/reconciliation")
     assert r_invalid.status_code == 200
     assert r_invalid.json()["data"]["status"] == "INVALID"
+    (enrich_dir / "reconciliation_summary.json").write_text(
+        json.dumps({"status": "OK", "totals_by_status": {"MATCH": None}}), encoding="utf-8"
+    )
+    r_invalid_tot = client.get("/api/v1/research/reconciliation")
+    assert r_invalid_tot.status_code == 200
+    assert r_invalid_tot.json()["data"]["status"] == "INVALID"
 
     # Demo mode must never expose real enrichment directories
     demo_app = create_app(

@@ -308,9 +308,8 @@ def test_the_launcher_reuses_only_the_same_home(tmp_path, monkeypatch):
 
     opened = []
     monkeypatch.setattr("webbrowser.open", lambda url: opened.append(url))
-    monkeypatch.delenv("EGXLAB_STAGING_HOME", raising=False)
-    monkeypatch.delenv("EGXLAB_BRIDGE_HOME", raising=False)
-    monkeypatch.delenv("EGXLAB_COLLECTOR_ROOT", raising=False)
+    for k in ("EGXLAB_STAGING_HOME", "EGXLAB_BRIDGE_HOME", "EGXLAB_COLLECTOR_ROOT", "EGXLAB_MACRO_HOME", "EGXLAB_DISCLOSURE_HOME", "EGXLAB_ENRICHMENT_HOME"):
+        monkeypatch.delenv(k, raising=False)
     running = {"mode": "demo", "home_name": "same-name", "home_id": home_identity(a),
                "config_id": config_identity(a, None, None, None, cli.ROOT / "data" / "market")}
     monkeypatch.setattr(cli, "_app_running", lambda port: running)
@@ -337,7 +336,7 @@ def test_the_launcher_reuses_a_server_only_when_every_data_folder_matches(tmp_pa
 
     st = load_settings(None, mode="real", home=tmp_path / "app-home")
     s1, s2, b1, c1 = (tmp_path / n for n in ("staging-1", "staging-2", "bridge-1", "collector-1"))
-    for k in ("EGXLAB_STAGING_HOME", "EGXLAB_BRIDGE_HOME", "EGXLAB_COLLECTOR_ROOT"):
+    for k in ("EGXLAB_STAGING_HOME", "EGXLAB_BRIDGE_HOME", "EGXLAB_COLLECTOR_ROOT", "EGXLAB_MACRO_HOME", "EGXLAB_DISCLOSURE_HOME", "EGXLAB_ENRICHMENT_HOME"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setattr(cli, "_settings", lambda _a: st)
     monkeypatch.setattr("webbrowser.open", lambda url: None)
@@ -376,7 +375,7 @@ def test_the_launcher_says_that_demo_mode_ignores_the_real_data_folders(tmp_path
     from egxlab import cli
 
     st = load_settings(None, mode="demo", home=tmp_path / "demo-home")
-    for k in ("EGXLAB_STAGING_HOME", "EGXLAB_BRIDGE_HOME", "EGXLAB_COLLECTOR_ROOT"):
+    for k in ("EGXLAB_STAGING_HOME", "EGXLAB_BRIDGE_HOME", "EGXLAB_COLLECTOR_ROOT", "EGXLAB_MACRO_HOME", "EGXLAB_DISCLOSURE_HOME", "EGXLAB_ENRICHMENT_HOME"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setattr(cli, "_settings", lambda _a: st)
     monkeypatch.setattr(cli, "_app_running", lambda port: None)
@@ -590,7 +589,7 @@ def test_desktop_reuse_requires_market_path_and_build_and_returns_instance(tmp_p
     monkeypatch.setattr(service, "ROOT", tmp_path)
     monkeypatch.setattr(cli, "_settings", lambda _a: st)
     monkeypatch.setenv("AQR_DESKTOP_LAUNCH_ID", "b" * 32)
-    for key in ("EGXLAB_STAGING_HOME", "EGXLAB_BRIDGE_HOME", "EGXLAB_COLLECTOR_ROOT"):
+    for key in ("EGXLAB_STAGING_HOME", "EGXLAB_BRIDGE_HOME", "EGXLAB_COLLECTOR_ROOT", "EGXLAB_MACRO_HOME", "EGXLAB_DISCLOSURE_HOME", "EGXLAB_ENRICHMENT_HOME"):
         monkeypatch.delenv(key, raising=False)
     base = {"home_id": service.home_identity(st), "home_name": "home", "instance_id": instance,
             "config_id": service.config_identity(st, None, None, None, market)}

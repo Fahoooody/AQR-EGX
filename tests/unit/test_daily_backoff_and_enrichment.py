@@ -140,7 +140,11 @@ def test_reconcile_eodhd_vs_official_and_admission_readiness(tmp_path):
         encoding="utf-8",
     )
     (stock_dir / "eodhd.json").write_text(
-        json.dumps([{"date": "2026-11-25", "close": 100.00, "volume": 1000}, {"date": "2026-11-26", "close": 101.00, "volume": 1200}]),
+        json.dumps([
+            {"date": "2026-11-25", "close": 100.00, "volume": 1000},
+            {"date": "2026-11-25", "close": 100.00, "volume": 1000},
+            {"date": "2026-11-26", "close": 101.00, "volume": 1200},
+        ]),
         encoding="utf-8",
     )
 
@@ -148,6 +152,7 @@ def test_reconcile_eodhd_vs_official_and_admission_readiness(tmp_path):
     assert recon["stocks_compared"] == 1
     assert recon["totals_by_status"]["MATCH"] == 2
     assert recon["infers_exchange_closure"] is False
+    assert any("duplicate EODHD date 2026-11-25" in err for err in recon["eodhd_load_errors"])
 
     adm = evaluate_admission_readiness(market_home, eodhd_home, min_bars=2)
     assert adm["admission"] == "RESEARCH_ONLY"

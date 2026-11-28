@@ -89,7 +89,19 @@ def macro_overview(svc: ReadService, macro_home: Path | None) -> A.Envelope[Macr
                           source_period, value_decimal, unit, recorded_at_utc, available_at_utc, raw_sha256,
                           ROW_NUMBER() OVER (
                               PARTITION BY source, indicator, country_or_pair
-                              ORDER BY source_period DESC, recorded_at_utc DESC, id DESC
+                              ORDER BY
+                                  CASE
+                                      WHEN source_period GLOB '[0-9][0-9][0-9][0-9]'
+                                        OR source_period GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*'
+                                      THEN 1 ELSE 0
+                                  END DESC,
+                                  CASE
+                                      WHEN source_period GLOB '[0-9][0-9][0-9][0-9]'
+                                        OR source_period GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*'
+                                      THEN source_period ELSE ''
+                                  END DESC,
+                                  recorded_at_utc DESC,
+                                  id DESC
                           ) AS rn
                    FROM macro_observations
                )
@@ -201,7 +213,13 @@ def reconciliation_overview(
             data=ReconciliationOverviewPayload(status="INVALID"),
         )
     try:
-        stocks_compared = int(doc.get("stocks_compared") or 0)
+        raw_compared = doc.get("stocks_compared")
+        if type(raw_compared) is bool:
+            raise ValueError("bool stocks_compared")
+        stocks_compared = int(raw_compared or 0)
+        if any(type(v) is bool for v in (totals_raw or {}).values()):
+            raise ValueError("bool total value")
+        totals_by_status = {str(k): int(v) for k, v in (totals_raw or {}).items()}
     except (TypeError, ValueError):
         return A.Envelope[ReconciliationOverviewPayload](
             meta=svc.meta("RESEARCH"),
@@ -213,7 +231,7 @@ def reconciliation_overview(
             status=str(doc.get("status") or "OK"),
             snapshot_file=doc.get("snapshot_file") if isinstance(doc.get("snapshot_file"), str) else None,
             stocks_compared=stocks_compared,
-            totals_by_status={str(k): int(v) for k, v in (totals_raw or {}).items()},
+            totals_by_status=totals_by_status,
             stocks=[s for s in (stocks_raw or []) if isinstance(s, dict)],
         ),
     )
