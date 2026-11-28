@@ -115,7 +115,7 @@ def test_reconcile_eodhd_vs_official_and_admission_readiness(tmp_path):
             "schema": "egx.history/1",
             "isin": "EGS60121C018",
             "points": [
-                {"session": "2026-11-25", "close": "100.00", "volume": 1000, "price_basis": "UNVERIFIED", "capture": "2026-11-25T17:30:00+00:00"},
+                {"session": "2026-11-25", "close": "100.00", "volume": 1000, "price_basis": "UNVERIFIED", "capture": "20261125T173000Z_48"},
                 {"session": "2026-11-26", "close": "101.00", "volume": 1200, "price_basis": "UNVERIFIED", "capture": "2026-11-26T17:30:00+00:00"},
             ],
         }

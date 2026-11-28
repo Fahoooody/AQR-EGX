@@ -55,8 +55,12 @@ def _load_official_bars(market_home: Path, card: dict[str, Any]) -> tuple[list[B
             vol = Decimal(str(vol_raw)) if vol_raw is not None else None
             if vol is not None and (not vol.is_finite() or vol < 0):
                 vol = None
-            cap_str = str(row.get("capture") or "")
-            cap_dt = datetime.fromisoformat(cap_str) if cap_str else datetime.now(timezone.utc)
+            cap_str = str(row.get("capture") or "").strip()
+            cap_token = cap_str.split("_", 1)[0] if cap_str else ""
+            try:
+                cap_dt = datetime.fromisoformat(cap_token) if cap_token else datetime.now(timezone.utc)
+            except ValueError:
+                cap_dt = datetime.now(timezone.utc)
             if cap_dt.tzinfo is None:
                 cap_dt = cap_dt.replace(tzinfo=timezone.utc)
             basis = str(row.get("price_basis") or "UNSPECIFIED")
@@ -154,7 +158,7 @@ def reconcile_eodhd_vs_official(market_home: Path, eodhd_home: Path) -> dict[str
         stocks.append(
             {
                 "isin": isin,
-                "symbol": card.get("symbol") or eodhd_symbol,
+                "symbol": card.get("symbol") or (card.get("provider_tickers") or {}).get("egx") or eodhd_symbol,
                 "eodhd_symbol": eodhd_symbol,
                 "official_bars": len(official_bars),
                 "eodhd_bars": len(eodhd_bars),

@@ -71,7 +71,7 @@ def evaluate_admission_readiness(
         if not isinstance(card, dict):
             continue
         isin = str(card.get("isin") or "")
-        symbol = str(card.get("symbol") or isin)
+        symbol = str(card.get("symbol") or (card.get("provider_tickers") or {}).get("egx") or isin)
         hist = card.get("history") if isinstance(card.get("history"), dict) else {}
         series_id = hist.get("series_id")
         reasons: list[str] = []
