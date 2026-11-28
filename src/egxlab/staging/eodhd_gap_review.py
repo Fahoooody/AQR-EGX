@@ -89,11 +89,16 @@ def compare_case(case_path: Path) -> dict:
     candidate_doc, candidate_hash = _pinned(folder, case["eodhd"])
     candidate = _candidate_rows(candidate_doc)
     first, last = min(calendar), max(calendar)
+    latest_cairo_day = captured_at.astimezone(ZoneInfo("Africa/Cairo")).date().isoformat()
+    if last > latest_cairo_day:
+        raise ValueError("The comparison window ends after the provider capture date")
+    if (date.fromisoformat(last) - date.fromisoformat(first)).days > 366:
+        raise ValueError("A comparison covers at most one year of calendar dates")
+    if case["origin"] not in ("FIXTURE", "RETAINED_PROVIDER_SAMPLE"):
+        raise ValueError("Declare whether the sample is a fixture or a retained provider response")
     if any(day < first or day > last for day in candidate):
         raise ValueError("EODHD response contains bars outside the declared comparison window")
-    latest_cairo_day = captured_at.astimezone(ZoneInfo("Africa/Cairo")).date().isoformat()
-    if any(day > latest_cairo_day for day in candidate):
-        raise ValueError("EODHD contains a session after its capture date")
+
 
     official = {}
     official_hash = None
@@ -128,8 +133,16 @@ def compare_case(case_path: Path) -> dict:
         if "unknown" not in intervening:
             intervals.append(1 + intervening.count("open"))
     cadence = "UNDETERMINED"
-    if len(intervals) >= 2:
-        cadence = "DAILY_SPACING_OBSERVED" if 1 in intervals else "SPARSE_OR_COARSER"
+    uncovered_intervals = max(0, len(seen) - 1 - len(intervals))
+    if uncovered_intervals:
+        cadence = "INCOMPLETE_CALENDAR_EVIDENCE"
+    elif len(intervals) >= 2:
+        if all(interval == 1 for interval in intervals):
+            cadence = "DAILY_SPACING_OBSERVED"
+        elif 1 in intervals:
+            cadence = "IRREGULAR_OR_MIXED_SPACING"
+        else:
+            cadence = "SPARSE_OR_COARSER"
 
     rows = []
     for day in sorted(calendar.keys() | candidate.keys() | official.keys()):
@@ -147,14 +160,19 @@ def compare_case(case_path: Path) -> dict:
         if egx is None and eodhd is not None:
             flags.append("EODHD_ONLY")
         if egx is not None and eodhd is not None:
-            if egx["basis"] != "RAW":
+            equal = egx["close"] == eodhd["close"]
+            if egx["basis"] == "RAW":
+                flags.append("CLOSES_EQUAL" if equal else "CLOSES_DIFFER")
+            else:
                 flags.append("OFFICIAL_BASIS_NOT_CONFIRMED_RAW")
-            flags.append("CLOSES_EQUAL" if egx["close"] == eodhd["close"] else "CLOSES_DIFFER")
+                flags.append("NUMERIC_CLOSES_EQUAL" if equal else "NUMERIC_CLOSES_DIFFER")
         rows.append({"date": day, "declared_session": state, "official": egx, "eodhd": eodhd, "flags": flags})
 
     return {
         "schema": "aqr.egx.eodhd-gap-review/1",
         "admission": "RESEARCH_ONLY",
+        "origin": case["origin"],
+        "identity_binding": "CAPTURE_ATTESTATION_ONLY; the response array contains no identity fields",
         "isin": isin,
         "symbol": symbol,
         "source": "EODHD",
@@ -166,6 +184,7 @@ def compare_case(case_path: Path) -> dict:
                   "eodhd_volume": "SPLIT_ADJUSTED_AS_DOCUMENTED"},
         "cadence": cadence,
         "open_session_intervals_in_declared_calendar": intervals,
+        "unclassified_intervals": uncovered_intervals,
         "declared_open_sessions": len(open_days),
         "eodhd_bars_on_declared_open_sessions": len(seen),
         "rows": rows,

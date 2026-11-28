@@ -27,7 +27,7 @@ def bar(day, **updates):
 def make_case(tmp_path: Path, bars, reference=None):
     case = {
         "isin": ISIN, "symbol": "SWDY.EGX", "identity_evidence": "fixture ISIN and symbol",
-        "session_evidence": "fixture open and closed dates", "period": "d",
+        "session_evidence": "fixture open and closed dates", "period": "d", "origin": "FIXTURE",
         "captured_at": "2026-11-13T12:00:00+02:00", "sessions": DAYS,
         "eodhd": evidence(tmp_path / "sample.json", bars),
     }
@@ -53,7 +53,7 @@ def test_exact_prices_stay_separate_with_source_and_cadence(tmp_path, monkeypatc
     rows = {row["date"]: row for row in result["rows"]}
     assert rows["2026-11-01"]["official"]["close"] == "11.01"
     assert rows["2026-11-01"]["eodhd"]["close"] == "11.02"
-    assert rows["2026-11-01"]["flags"] == ["OFFICIAL_BASIS_NOT_CONFIRMED_RAW", "CLOSES_DIFFER"]
+    assert rows["2026-11-01"]["flags"] == ["OFFICIAL_BASIS_NOT_CONFIRMED_RAW", "NUMERIC_CLOSES_DIFFER"]
     assert rows["2026-11-02"]["flags"] == ["EODHD_ONLY"]
     assert "EODHD_ON_DECLARED_CLOSURE" in rows["2026-11-06"]["flags"]
     assert "EODHD_ON_UNCLASSIFIED_DATE" in rows["2026-11-11"]["flags"]
@@ -87,4 +87,32 @@ def test_refuses_tampered_input(tmp_path):
     case = make_case(tmp_path, [bar(2)])
     (tmp_path / "sample.json").write_text("[]")
     with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        compare_case(case)
+
+
+def test_mixed_cadence_and_unknown_intervals_are_distinguished(tmp_path):
+    case = make_case(tmp_path, [bar(day) for day in (1, 2, 8)])
+    assert compare_case(case)["cadence"] == "IRREGULAR_OR_MIXED_SPACING"
+    case = make_case(tmp_path, [bar(day) for day in (2, 3, 12)])
+    report = compare_case(case)
+    assert report["cadence"] == "INCOMPLETE_CALENDAR_EVIDENCE"
+    assert report["unclassified_intervals"] == 1
+
+
+def test_cairo_date_and_exact_decimal_precision(tmp_path):
+    case = make_case(tmp_path, [bar(1)], [{
+        "session": "2026-11-01", "close": 11.02, "price_basis": "RAW", "capture": "fixture",
+    }])
+    sample = tmp_path / "sample.json"
+    raw = sample.read_bytes().replace(b"11.02", b"11.0200000000000001")
+    sample.write_bytes(raw)
+    metadata = json.loads(case.read_bytes())
+    metadata["eodhd"]["sha256"] = hashlib.sha256(raw).hexdigest()
+    # 23:30 UTC on Nov 11 is already Nov 12 in Cairo.
+    metadata["captured_at"] = "2026-11-11T23:30:00+00:00"
+    case.write_text(json.dumps(metadata), encoding="utf-8")
+    assert compare_case(case)["rows"][0]["flags"] == ["CLOSES_DIFFER"]
+    metadata["captured_at"] = "2026-11-11T18:30:00+00:00"
+    case.write_text(json.dumps(metadata), encoding="utf-8")
+    with pytest.raises(ValueError, match="ends after the provider capture date"):
         compare_case(case)
