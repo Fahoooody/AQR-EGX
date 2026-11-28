@@ -1,9 +1,10 @@
 # T-131 — WAF daily backoff, live FX & interest rates, pipeline enrichment, read-only API & admission readiness
 
-Status: IN_PROGRESS
+Status: READY_FOR_REVIEW
 Branch: task/T-131
 Worktree: C:/Users/mofah/Desktop/AQR-EGX-wt/T-131
 Writer: Antigravity / Gemini
+Code commit: 663c854e
 
 ## Goal
 Implement the 6 verified collector, macro, enrichment, API, admission, and Round 2 polish improvements:
@@ -18,7 +19,11 @@ Implement the 6 verified collector, macro, enrichment, API, admission, and Round
 - No `pip install`, `uv run`, or `uv sync`; no EGX/EODHD quota calls spent (`9 / 25` EGX calls preserved for `19:30 Cairo`); `admission="RESEARCH_ONLY"`, `production_eligible=False`, `calendar_verified=False`.
 
 ## Checks
-- Pending implementation and clean-SHA `verify.ps1 -Task T-131`.
+- Clean-SHA `scripts\verify.ps1 -Task T-131` PASS (`68 passed in 11.57s`, exit `0`) at code commit `663c854e`: `C:/Users/mofah/Documents/ChatGPT/AQR/outputs/tasks/T-131/runs/20261128T140053210Z_16181d_663c854e/stamp.json`.
+- Live `collect.py` patch (`outputs/egx_collection_v1/collect.py`, SHA-256 `0979DCB8...`, rollback `outputs/tasks/T-131/rollback/collect.py.pre_T131.bak` `5A2D8611...`): `--help`, `Run-Collection.ps1 -DryRun`, `Run-Disclosures-History-Eodhd-Then-Market.ps1 -DryRun`, and isolated temp-DB `--daily` smoke check all passed (`exit 0`, `0` EGX calls spent).
+- Live non-EGX macro capture (`outputs/egypt_macro_v1/egypt_macro.sqlite`): parsed 482 observations / inserted 153 new rows (`FR.INR.LEND` 49, `FR.INR.DPST` 49, `FR.INR.RINR` 49, `OPEN_ER_API_V6` 6 daily `EGP/{CCY}` cross-rates; total 482 stored rows).
+- Live EGX-vs-EODHD reconciliation (`outputs/tasks/T-131/enrichment/reconciliation_summary.json`): 19 EODHD stocks compared (`MATCH`: 1,930, `ROUNDING_DIFF`: 264, `SPLIT_OR_BASIS_DIFF`: 12 on `WKOL.CA`, `PRICE_CONFLICT`: 17 on `LUTS.CA`, `PRIMARY_MISSING_SECONDARY_PRESENT`: 1,474, `SECONDARY_MISSING`: 4,897).
+- Live admission readiness (`outputs/tasks/T-131/ADMISSION_READINESS.json`): 222 securities evaluated (`ELIGIBLE_RESEARCH_ONLY`: 203, `QUARANTINED_CONFLICT`: 2 [`WKOL.CA`, `LUTS.CA`], `INSUFFICIENT_HISTORY`: 17; `calendar_verified=False`, `canonical_admitted=False`).
 
 ## Next action
-Complete implementation, patch `collect.py` with rollback & isolated test, verify clean SHA via `scripts\verify.ps1 -Task T-131`, run zero-EGX-call enrichment, and record handoff.
+Independent read-only Pro review of `663c854e` before local integration and deploying `Run-Disclosures-History-Eodhd-Then-Market.ps1` to `outputs/egx_history_backfill/t127/`.
