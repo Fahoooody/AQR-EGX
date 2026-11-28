@@ -54,12 +54,14 @@ def test_current_provider_quota_includes_catalogue_and_research_capture(tmp_path
     assert repeated["requests"] == 0
 
 
-def test_local_attempt_limit_even_if_provider_counter_lags(monkeypatch):
+def test_unreconciled_usage_halts_even_after_restart(tmp_path, monkeypatch):
     date_utc = datetime.now(timezone.utc).date()
     usage = eodhd.Usage(19, 20, 500)
     monkeypatch.setattr(eodhd, "read_usage", lambda *_: usage)
-    quota = eodhd.DailyQuota("testtoken", date_utc, usage)
-    assert quota.request(lambda: ("CONNECTION_ERROR", None)) == ("CONNECTION_ERROR", None)
+    journal = tmp_path / "journal.sqlite"
+    quota = eodhd.DailyQuota("testtoken", date_utc, usage, journal)
+    assert quota.request(lambda: ("CONNECTION_ERROR", None)) == ("QUOTA_UNRECONCILED", None)
+    quota = eodhd.DailyQuota("testtoken", date_utc, usage, journal)
     assert quota.remaining == 0
     assert quota.request(lambda: (_ for _ in ()).throw(AssertionError("Unexpected call"))) == (
         "QUOTA_OR_DAY_BOUNDARY", None,

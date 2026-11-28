@@ -73,6 +73,7 @@ class Usage:
     used: int
     limit: int
     extra: int
+    counter_is_current: bool = True
 
     @property
     def remaining(self) -> int:
@@ -93,33 +94,55 @@ def read_usage(token: str, day: date) -> Usage | None:
         counter_day = date.fromisoformat(usage["apiRequestsDate"])
         if counter_day > day or not limit:
             return None
-        return Usage(used if counter_day == day else 0, limit, extra)
+        return Usage(used if counter_day == day else 0, limit, extra, counter_day == day)
     except (ValueError, KeyError, TypeError):
         return None
 
 
 class DailyQuota:
-    def __init__(self, token: str, day: date, usage: Usage):
+    def __init__(self, token: str, day: date, usage: Usage, journal: Path):
         self.token = token
         self.day = day
         self.usage = usage
         self.attempted = 0
         self.extra_initial = usage.extra
         self.before = usage.used
+        self.journal = journal
+        with closing(sqlite3.connect(journal)) as db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS reservations (
+                    id INTEGER PRIMARY KEY, used_before INTEGER NOT NULL, used_after INTEGER
+                )
+            """)
+            previous = db.execute("SELECT used_after FROM reservations ORDER BY id DESC LIMIT 1").fetchone()
+        # A crash or a stale provider counter leaves the rest of this UTC day on hold.
+        self.held = previous is not None and (
+            previous[0] is None or not usage.counter_is_current or usage.used < previous[0]
+        )
 
     @property
     def remaining(self) -> int:
+        if self.held:
+            return 0
         local_remaining = max(0, min(FREE_CAP, self.usage.limit) - self.before - self.attempted)
         return min(self.usage.remaining, local_remaining)
 
     def request(self, action):
         if not self.remaining or datetime.now(timezone.utc).date() != self.day:
             return "QUOTA_OR_DAY_BOUNDARY", None
+        # This insert must commit before dispatch, even when the provider resets its counter lazily.
+        with closing(sqlite3.connect(self.journal)) as db, db:
+            row = db.execute("INSERT INTO reservations(used_before) VALUES(?)", (self.usage.used,))
+            reservation = row.lastrowid
         self.attempted += 1
         status, raw = action()
         current = read_usage(self.token, self.day)
-        if current is None or current.extra != self.extra_initial or current.used < self.usage.used:
-            raise ValueError("Provider usage could not be reconciled")
+        if (current is None or not current.counter_is_current or current.extra != self.extra_initial
+                or current.used != self.usage.used + 1):
+            self.held = True
+            return "QUOTA_UNRECONCILED", None
+        with closing(sqlite3.connect(self.journal)) as db, db:
+            db.execute("UPDATE reservations SET used_after=? WHERE id=?", (current.used, reservation))
         self.usage = current
         return status, raw
 
@@ -190,11 +213,13 @@ def _collect(market_home: Path, calendar_path: Path, state: Path, token: str, no
     usage = read_usage(token, day_utc)
     if usage is None:
         return {**result, "state": "QUOTA_UNVERIFIED"}
-    quota = DailyQuota(token, day_utc, usage)
+    quota = DailyQuota(token, day_utc, usage, state / f"quota-{day_utc}.sqlite")
     result["utc_quota_date"] = day_utc.isoformat()
     result["official_snapshot"] = {"name": market.name, "sha256": hashlib.sha256(snapshot_bytes).hexdigest()}
     result["usage_before"] = quota.before
-    if not usage.remaining:
+    if quota.held:
+        return {**result, "state": "QUOTA_UNRECONCILED", "usage_after": usage.used}
+    if not quota.remaining:
         return {**result, "state": "FREE_QUOTA_USED", "usage_after": usage.used}
 
     catalogue, catalogue_hash, catalogue_status = get_catalogue(state, quota)
@@ -203,7 +228,7 @@ def _collect(market_home: Path, calendar_path: Path, state: Path, token: str, no
     result["requests"] = quota.attempted
     result["usage_after"] = quota.usage.used
     if not catalogue:
-        return {**result, "state": "CATALOGUE_UNAVAILABLE"}
+        return {**result, "state": "QUOTA_UNRECONCILED" if quota.held else "CATALOGUE_UNAVAILABLE"}
 
     bucket = state / day_utc.isoformat()
     bucket.mkdir(parents=True, exist_ok=True)
@@ -235,7 +260,7 @@ def _collect(market_home: Path, calendar_path: Path, state: Path, token: str, no
         status, raw = quota.request(lambda: fetch(symbol, first, last, token))
         receipt = {"symbol": symbol, "isin": isin, "state": status}
         result["symbols"].append(receipt)
-        if status in {"HTTP_401", "HTTP_402", "HTTP_403", "HTTP_429", "QUOTA_OR_DAY_BOUNDARY"}:
+        if status in {"HTTP_401", "HTTP_402", "HTTP_403", "HTTP_429", "QUOTA_OR_DAY_BOUNDARY", "QUOTA_UNRECONCILED"}:
             halted.touch()
             break
         if raw is None:
@@ -266,8 +291,9 @@ def _collect(market_home: Path, calendar_path: Path, state: Path, token: str, no
         path.write_text(json.dumps(comparison, indent=2, default=str) + "\n", encoding="utf-8")
         receipt["daily_rows"] = sum(row["eodhd"] is not None for row in comparison["rows"])
         receipt["comparison"] = str(path)
-    return {**result, "state": "CHECKED", "requests": quota.attempted, "usage_after": quota.usage.used,
-            "extra_balance_unchanged": quota.usage.extra == quota.extra_initial}
+    return {**result, "state": "QUOTA_UNRECONCILED" if quota.held else "CHECKED",
+            "requests": quota.attempted, "usage_after": quota.usage.used,
+            "extra_balance_unchanged": None if quota.held else quota.usage.extra == quota.extra_initial}
 
 
 def report(market_home: Path, calendar_path: Path, state: Path, token: str | None, now: datetime) -> dict:
