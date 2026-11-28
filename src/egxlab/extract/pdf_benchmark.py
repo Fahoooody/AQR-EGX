@@ -91,7 +91,7 @@ def benchmark_pdf_bytes(
     for optional_name in ("docling", "paddleocr", "ocrmypdf"):
         info = availability[optional_name]
         if info["status"] != "INSTALLED":
-            engines[optional_name] = {"status": "NOT_INSTALLED", "version": None}
+            engines[optional_name] = {"status": info["status"], "version": None}
         else:
             engines[optional_name] = {
                 "status": "INSTALLED_READY_FOR_TRIAL",

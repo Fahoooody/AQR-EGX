@@ -103,7 +103,7 @@ def recover_day(
     *,
     page_size: int = PAGE_SIZE,
 ) -> dict:
-    if not 1 <= page_size <= 100:
+    if type(page_size) is not int or not 1 <= page_size <= 100:
         raise ValueError("page_size must be between 1 and 100")
     task = writer.ensure_task("egx", KIND, "public-issuer-disclosures", day=str(target))
     attempt_id, capture_path = writer.claim(task, "network")
@@ -158,7 +158,7 @@ def recover_day(
 
 
 def run(collector_root: Path, archive: Path, *, page_size: int = PAGE_SIZE) -> dict:
-    if not 1 <= page_size <= 100:
+    if type(page_size) is not int or not 1 <= page_size <= 100:
         raise ValueError("page_size must be between 1 and 100")
     native_path = collector_root.parent / "collect.py"
     spec = importlib.util.spec_from_file_location("aqr_native_collector", native_path)

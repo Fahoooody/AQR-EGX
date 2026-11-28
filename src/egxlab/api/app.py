@@ -37,6 +37,7 @@ from starlette.staticfiles import StaticFiles
 
 from egxlab import contracts as C
 from egxlab.api import contracts as A
+from egxlab.api import enrichment_view as EV
 from egxlab.api import layouts as LAY
 from egxlab.api import status as STATUS
 from egxlab.api.question_view import SAVED_EFFECT, Questions
@@ -113,7 +114,8 @@ def _ok(model: Any) -> Response:
 def create_app(settings: Settings, *, port: int, token: str | None = None, collector_root: Path | None = None,
                staging_home: Path | None = None, bridge_home: Path | None = None, dist: Path | None = None,
                candidate_package: Path | None = None, market_home: Path | None = None,
-               instance_id: str | None = None) -> Starlette:
+               instance_id: str | None = None, macro_home: Path | None = None,
+               disclosure_home: Path | None = None, enrichment_home: Path | None = None) -> Starlette:
     svc = ReadService(settings)
     staging = StagingService(svc, staging_home, bridge_home, collector_root)
     market = MarketService(svc, market_home)
@@ -662,6 +664,10 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
             as_of=r.query_params.get("as_of"), scorecard_id=r.query_params.get("scorecard_id")))),
         R("/api/v1/research/numeric-facts", read(lambda r: svc.numeric_facts(
             as_of=r.query_params.get("as_of"), security_id=r.query_params.get("security_id")))),
+        R("/api/v1/research/macro", read(lambda r: EV.macro_overview(svc, macro_home))),
+        R("/api/v1/research/disclosures", read(lambda r: EV.disclosures_overview(
+            svc, disclosure_home, tag=r.query_params.get("tag"), limit=qp_int(r, "limit", 50) or 50))),
+        R("/api/v1/research/reconciliation", read(lambda r: EV.reconciliation_overview(svc, enrichment_home))),
         R("/api/v1/questions", read(question_list)),
         R("/api/v1/questions/{thread_id}", read(question_detail)),
         R("/api/v1/system", read(system)),

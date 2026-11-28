@@ -10,6 +10,8 @@ param(
     [string]$MarketHome = 'C:\Users\mofah\Documents\ChatGPT\AQR\outputs\aqr_market_data_foundation_20261025\market_home',
     [string]$EodhdHome = (Join-Path $env:LOCALAPPDATA 'AQR Lab\research\EODHD'),
     [string]$DisclosureHome = 'C:\Users\mofah\Documents\ChatGPT\AQR\outputs\egx_disclosure_recovery',
+    [string]$MacroHome = 'C:\Users\mofah\Documents\ChatGPT\AQR\outputs\egypt_macro_v1',
+    [string]$EnrichmentHome = 'C:\Users\mofah\Documents\ChatGPT\AQR\outputs\enrichment_v1',
     [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'
@@ -21,7 +23,7 @@ $disclosures = Join-Path $PSScriptRoot 'scheduled_disclosures.py'
 $keyFile = Join-Path $EodhdHome 'key.dpapi'
 if (-not (Test-Path -LiteralPath $pipeline -PathType Leaf)) { throw 'The existing market publisher is missing.' }
 if ($DryRun) {
-    [pscustomobject]@{mode='DRY_RUN_NO_REQUESTS'; collector_root=$CollectorRoot; extra_history=$history; market_pipeline=$pipeline; order=@('disclosures','history','eodhd','market'); disclosure_daily_max=4; eodhd_configured=[bool]((Test-Path -LiteralPath $keyFile -PathType Leaf) -or $env:EODHD_API_TOKEN); eodhd_max_requests=20; history_daily_total_cap=25; history_timeout_seconds=$HistoryTimeoutSeconds} | ConvertTo-Json
+    [pscustomobject]@{mode='DRY_RUN_NO_REQUESTS'; collector_root=$CollectorRoot; extra_history=$history; market_pipeline=$pipeline; order=@('disclosures','history','eodhd','enrichment','market'); disclosure_daily_max=4; eodhd_configured=[bool]((Test-Path -LiteralPath $keyFile -PathType Leaf) -or $env:EODHD_API_TOKEN); eodhd_max_requests=20; history_daily_total_cap=25; history_timeout_seconds=$HistoryTimeoutSeconds; macro_home=$MacroHome; enrichment_home=$EnrichmentHome} | ConvertTo-Json
     exit 0
 }
 try {
@@ -139,6 +141,38 @@ try {
     $receipt | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $run 'eodhd.json') -Encoding UTF8
 } catch {
     [Console]::Error.WriteLine('Supplemental EODHD receipt unavailable.')
+}
+try {
+    $originalPythonPath = $env:PYTHONPATH
+    $process = $null
+    $enrichReceipt = [ordered]@{state='SKIPPED'; exit_code=$null; admission='RESEARCH_ONLY'}
+    try {
+        if (Test-Path -LiteralPath $AppPython -PathType Leaf) {
+            $env:PYTHONPATH = (Join-Path $AppRoot 'src')
+            $enrichArgs = '-B -X utf8 -m egxlab.staging.daily_enrichment --market-home "{0}" --eodhd-home "{1}" --disclosure-home "{2}" --macro-home "{3}" --out "{4}"' -f $MarketHome,$EodhdHome,$DisclosureHome,$MacroHome,$EnrichmentHome
+            $process = Start-Process -FilePath $AppPython -ArgumentList $enrichArgs -PassThru -WindowStyle Hidden `
+                -RedirectStandardOutput (Join-Path $run 'enrichment.stdout.txt') `
+                -RedirectStandardError (Join-Path $run 'enrichment.stderr.txt')
+            $processHandle = $process.Handle
+            if (-not $process.WaitForExit(60000)) {
+                $process.Kill()
+                $enrichReceipt.state = 'TIMEOUT'
+                $enrichReceipt.exit_code = 124
+            } else {
+                $process.Refresh()
+                $enrichReceipt.state = 'PROCESS_FINISHED'
+                $enrichReceipt.exit_code = $process.ExitCode
+            }
+        }
+    } catch {
+        $enrichReceipt.state = 'LOCAL_ERROR'
+    } finally {
+        if ($null -ne $process) { $process.Dispose() }
+        $env:PYTHONPATH = $originalPythonPath
+    }
+    $enrichReceipt | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $run 'enrichment.json') -Encoding UTF8
+} catch {
+    [Console]::Error.WriteLine('Supplemental enrichment receipt unavailable.')
 }
 & $pipeline -CollectorRoot $CollectorRoot
 exit $LASTEXITCODE

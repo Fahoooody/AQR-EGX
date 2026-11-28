@@ -173,7 +173,7 @@ def build_payload(
     interval: int = 50,
     sec_ids: tuple[int, ...] = ISSUER_DISCLOSURE_SEC_IDS,
 ) -> dict[str, Any]:
-    if page < 1 or page_size < 1 or page_size > 100:
+    if type(page) is not int or type(page_size) is not int or page < 1 or page_size < 1 or page_size > 100:
         raise ValueError("page must be >= 1 and page_size must be 1..100")
     return {
         "marketSessionNews": False,
@@ -196,7 +196,7 @@ def build_financial_statements_payload(
     interval: int = 50,
 ) -> dict[str, Any]:
     """Build payload for EGX's public financial-statements-filter / -paged BFF routes."""
-    if page < 1 or page_size < 1 or page_size > 100:
+    if type(page) is not int or type(page_size) is not int or page < 1 or page_size < 1 or page_size > 100:
         raise ValueError("page must be >= 1 and page_size must be 1..100")
     payload: dict[str, Any] = {
         "interval": interval,

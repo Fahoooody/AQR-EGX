@@ -29,7 +29,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 ADMISSION = "RESEARCH_ONLY"
 PRODUCTION_ELIGIBLE = False
 MAX_RESPONSE_BYTES = 5_000_000
-ALLOWED_MACRO_HOSTS = frozenset({"api.worldbank.org", "www.imf.org", "raw.githubusercontent.com"})
+ALLOWED_MACRO_HOSTS = frozenset({"api.worldbank.org", "www.imf.org", "raw.githubusercontent.com", "open.er-api.com"})
 _INDICATOR_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 WORLD_BANK_DEFAULT_INDICATORS: tuple[str, ...] = (
@@ -38,6 +38,9 @@ WORLD_BANK_DEFAULT_INDICATORS: tuple[str, ...] = (
     "NY.GDP.MKTP.KD.ZG",
     "FI.RES.TOTL.CD",
     "PA.NUS.FCRF",
+    "FR.INR.LEND",
+    "FR.INR.DPST",
+    "FR.INR.RINR",
 )
 IMF_DEFAULT_INDICATORS: tuple[str, ...] = (
     "NGDP_RPCH",
@@ -45,6 +48,7 @@ IMF_DEFAULT_INDICATORS: tuple[str, ...] = (
     "BCA_NGDPD",
     "GGXWDG_NGDP",
 )
+OPEN_ER_API_URL = "https://open.er-api.com/v6/latest/USD"
 CBE_MIRROR_URL = (
     "https://raw.githubusercontent.com/AllRates-Today/central-bank-exchange-rates/main/data/cbe/latest.json"
 )
@@ -54,6 +58,10 @@ USER_AGENT = "AQR-EGX-Research-Macro/1.0"
 
 class MacroFetchError(RuntimeError):
     """Raised when a macro source response cannot be fetched or parsed."""
+
+    def __init__(self, message: str, *, http_status: int | None = None) -> None:
+        super().__init__(message)
+        self.http_status = http_status
 
 
 @dataclass(frozen=True)
@@ -280,6 +288,59 @@ def parse_cbe_fx_response(
     return observations
 
 
+def parse_open_er_api_response(
+    raw: bytes,
+    *,
+    retrieved_at: datetime,
+    source_url: str = OPEN_ER_API_URL,
+    currencies: Sequence[str] = CBE_DEFAULT_CURRENCIES,
+) -> list[MacroObservation]:
+    """Parse ``open.er-api.com/v6/latest/USD`` into ``EGP/{CCY}`` ``Decimal`` cross-rates."""
+    recorded = _require_aware_utc(retrieved_at)
+    digest = sha256(raw).hexdigest()
+    try:
+        payload = json.loads(raw.decode("utf-8-sig"), parse_float=Decimal)
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        raise MacroFetchError(f"invalid open.er-api JSON: {exc}") from exc
+    if not isinstance(payload, dict) or payload.get("result") != "success":
+        raise MacroFetchError("open.er-api response did not report result=success")
+    rates = payload.get("rates")
+    if not isinstance(rates, dict):
+        raise MacroFetchError("open.er-api response missing rates object")
+    egp_per_usd = _to_decimal(rates.get("EGP"))
+    if egp_per_usd is None or egp_per_usd <= 0:
+        raise MacroFetchError("open.er-api response missing positive EGP rate")
+
+    source_date = str(payload.get("time_last_update_utc") or "").strip() or "UNKNOWN"
+    wanted = [c.upper().strip() for c in currencies]
+    observations: list[MacroObservation] = []
+    for ccy in wanted:
+        if ccy == "USD":
+            val = egp_per_usd.quantize(Decimal("0.000001"))
+        else:
+            ccy_per_usd = _to_decimal(rates.get(ccy))
+            if ccy_per_usd is None or ccy_per_usd <= 0:
+                continue
+            val = (egp_per_usd / ccy_per_usd).quantize(Decimal("0.000001"))
+        observations.append(
+            MacroObservation(
+                source="OPEN_ER_API_V6",
+                source_tier="PUBLIC_FX_AGGREGATOR_UNVERIFIED_PRIMARY",
+                indicator=f"EGP_{ccy}_MID",
+                indicator_name=f"Open ER-API {ccy}/EGP Indicative Cross",
+                country_or_pair=f"{ccy}/EGP",
+                source_period=source_date,
+                value=val,
+                unit="EGP",
+                recorded_at_utc=recorded,
+                available_at_utc=None,
+                raw_sha256=digest,
+                source_url=source_url,
+            )
+        )
+    return observations
+
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS macro_fetches (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -378,15 +439,21 @@ class _NoRedirects(HTTPRedirectHandler):
 
 def _validate_indicator(code: str) -> str:
     cleaned = (code or "").strip()
-    if not _INDICATOR_RE.fullmatch(cleaned):
+    if cleaned in {".", ".."} or not _INDICATOR_RE.fullmatch(cleaned):
         raise ValueError(f"invalid macro indicator code: {code!r}")
     return cleaned
 
 
 def _default_get(url: str, timeout: float = 20.0) -> tuple[int, bytes]:
     parsed = urlsplit(url)
-    if parsed.scheme.lower() != "https" or parsed.hostname not in ALLOWED_MACRO_HOSTS:
-        raise MacroFetchError(f"URL host outside macro allowlist: {parsed.hostname}")
+    if (
+        parsed.scheme.lower() != "https"
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.port not in (None, 443)
+        or parsed.hostname not in ALLOWED_MACRO_HOSTS
+    ):
+        raise MacroFetchError(f"URL host or authority outside macro allowlist: {parsed.hostname}")
     req = Request(url, headers={"Accept": "application/json", "User-Agent": USER_AGENT})
     try:
         with build_opener(_NoRedirects()).open(req, timeout=timeout) as resp:
@@ -394,9 +461,9 @@ def _default_get(url: str, timeout: float = 20.0) -> tuple[int, bytes]:
             body = resp.read(MAX_RESPONSE_BYTES + 1)
     except HTTPError as exc:
         with exc:
-            raise MacroFetchError(f"HTTP Error {exc.code}: {exc.reason}") from exc
+            raise MacroFetchError(f"HTTP Error {exc.code}: {exc.reason}", http_status=exc.code) from exc
     if status >= 400:
-        raise MacroFetchError(f"unexpected HTTP status {status}")
+        raise MacroFetchError(f"unexpected HTTP status {status}", http_status=status)
     if len(body) > MAX_RESPONSE_BYTES:
         raise MacroFetchError(f"response exceeded {MAX_RESPONSE_BYTES} bytes")
     return status, body
@@ -408,7 +475,8 @@ def collect_egypt_macro(
     fetcher: Callable[[str], tuple[int, bytes]] = _default_get,
     wb_indicators: Sequence[str] = WORLD_BANK_DEFAULT_INDICATORS,
     imf_indicators: Sequence[str] = IMF_DEFAULT_INDICATORS,
-    include_cbe_mirror: bool = True,
+    include_cbe_mirror: bool = False,
+    include_open_er_api: bool = True,
 ) -> dict[str, Any]:
     """Fetch public World Bank, IMF, and CBE mirror datasets into an append-only ledger."""
     validated_wb = [_validate_indicator(ind) for ind in wb_indicators]
@@ -452,17 +520,20 @@ def collect_egypt_macro(
             )
         except (HTTPError, URLError, HTTPException, OSError, MacroFetchError, ValueError) as exc:
             err = f"{type(exc).__name__}: {exc}"
+            http_status = getattr(exc, "http_status", None)
+            if http_status is None:
+                http_status = getattr(exc, "code", None)
             ledger.record_fetch(
                 source=source,
                 source_url=url,
                 recorded_at=now,
-                http_status=getattr(exc, "code", None),
+                http_status=http_status,
                 raw_sha256=None,
                 byte_count=None,
                 observations=(),
                 error=err,
             )
-            results.append({"source": source, "url": url, "status": "ERROR", "error": err})
+            results.append({"source": source, "url": url, "status": "ERROR", "http_status": http_status, "error": err})
 
     for ind in validated_wb:
         url = f"https://api.worldbank.org/v2/country/EGY/indicator/{ind}?format=json&per_page=100"
@@ -478,6 +549,13 @@ def collect_egypt_macro(
             "IMF_DATAMAPPER_V1",
             url,
             lambda raw, dt, i=ind, u=url: parse_imf_response(raw, indicator=i, retrieved_at=dt, source_url=u),
+        )
+
+    if include_open_er_api:
+        _run_one(
+            "OPEN_ER_API_V6",
+            OPEN_ER_API_URL,
+            lambda raw, dt: parse_open_er_api_response(raw, retrieved_at=dt, source_url=OPEN_ER_API_URL),
         )
 
     if include_cbe_mirror:
@@ -516,16 +594,19 @@ if __name__ == "__main__":
 
 __all__ = [
     "ADMISSION",
+    "ALLOWED_MACRO_HOSTS",
     "CBE_DEFAULT_CURRENCIES",
     "CBE_MIRROR_URL",
     "IMF_DEFAULT_INDICATORS",
     "MacroFetchError",
     "MacroLedger",
     "MacroObservation",
+    "OPEN_ER_API_URL",
     "PRODUCTION_ELIGIBLE",
     "WORLD_BANK_DEFAULT_INDICATORS",
     "collect_egypt_macro",
     "parse_cbe_fx_response",
     "parse_imf_response",
+    "parse_open_er_api_response",
     "parse_world_bank_response",
 ]
