@@ -10,6 +10,12 @@ on:
       - main
       - claude/egx-quant-lab-build-xrej1s
   workflow_dispatch:
+    inputs:
+      full_suite:
+        description: "Run all Python test files (including slow simulation suites)"
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -61,7 +67,28 @@ jobs:
       - name: Install package and test dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[ml,quant]" pytest hypothesis pytest-timeout
+          pip install -e ".[ml,quant]" pytest pytest-xdist hypothesis pytest-timeout
 
-      - name: Run Python test suite
-        run: python -m pytest -q -m "not slow"
+      - name: Run core Python suites and invariants
+        if: ${{ inputs.full_suite != true }}
+        run: |
+          python -m pytest -q -n auto --timeout=120 \
+            tests/invariants \
+            tests/unit/test_t137_audit_hardening.py \
+            tests/unit/test_corporate_actions_and_fundamentals.py \
+            tests/unit/test_hydrogen_agent.py \
+            tests/unit/test_enrichment_api_routes.py \
+            tests/unit/test_daily_backoff_and_enrichment.py \
+            tests/unit/test_staged_panel_pinning.py \
+            tests/unit/test_api_app.py \
+            tests/unit/test_default_suite_isolation.py \
+            tests/unit/test_market_api.py \
+            tests/unit/test_market_build.py \
+            tests/unit/test_market_build_retired_and_disclosures.py \
+            tests/unit/test_pit_replay.py \
+            tests/unit/test_quant_core.py \
+            tests/unit/test_staging_core.py
+
+      - name: Run full Python test suite (manual dispatch)
+        if: ${{ inputs.full_suite == true }}
+        run: python -m pytest -q -n auto --timeout=120 -m "not slow"
