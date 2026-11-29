@@ -1,6 +1,6 @@
 # T-137 — Post-Audit P0/P1/P2 Hardening, Per-Stock Data Integration, Hydrogen Resilience & Owner-Authorized Git Hygiene
 
-Status: IN_PROGRESS
+Status: DONE
 Branch: task/T-137
 Worktree: C:/Users/mofah/Desktop/AQR-EGX-wt/T-137
 Writer: Antigravity / Gemini
