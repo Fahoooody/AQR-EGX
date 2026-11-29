@@ -47,11 +47,19 @@ if (-not $SkipMubasher) {
     }
 }
 
+$aqrDisclosureHome = $null
+if (-not [string]::IsNullOrWhiteSpace($DisclosureHome)) {
+    $aqrDiscTrim = $DisclosureHome.Trim().TrimEnd('\', '/')
+    if ($aqrDiscTrim -match '^[A-Za-z]:$') { $aqrDiscTrim += '\' }
+    $aqrDisclosureHome = $aqrDiscTrim
+}
+$aqrRetired = @($RetireComponents | ForEach-Object { "$($_)" -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+
 if ($DryRun) {
     $aqrPlanned = @($aqrSteps | ForEach-Object { [pscustomobject]@{ name = $_.name; exe = $_.exe; args = $_.args } })
     $aqrBuildDry = @('market', 'build', '--collector-root', $aqrCollectorRoot, '--market-home', $aqrMarketHome, '--allow-partial')
-    if ($DisclosureHome) { $aqrBuildDry += @('--disclosure-home', $DisclosureHome.TrimEnd('\', '/')) }
-    if (@($RetireComponents).Count -gt 0) { $aqrBuildDry += @('--retire-components', ($RetireComponents -join ',')) }
+    if ($aqrDisclosureHome) { $aqrBuildDry += @('--disclosure-home', $aqrDisclosureHome) }
+    if ($aqrRetired.Count -gt 0) { $aqrBuildDry += @('--retire-components', ($aqrRetired -join ',')) }
     [pscustomobject]@{
         mode = 'DRY_RUN_NO_REQUESTS'
         collector_root = $aqrCollectorRoot
@@ -60,8 +68,8 @@ if ($DryRun) {
         app_python = $aqrAppPythonPath
         service_python = $aqrServicePythonPath
         skip_mubasher = [bool]$SkipMubasher
-        disclosure_home = $(if ($DisclosureHome) { $DisclosureHome.TrimEnd('\', '/') } else { $null })
-        retire_components = @($RetireComponents)
+        disclosure_home = $aqrDisclosureHome
+        retire_components = $aqrRetired
         steps = $aqrPlanned
         build_args = $aqrBuildDry
         admission = 'RESEARCH_ONLY'
@@ -141,8 +149,8 @@ if ($SkipMubasher) {
 $aqrBuildArgs = @('-X', 'utf8', '-m', 'egxlab.cli', 'market', 'build',
                   '--collector-root', $aqrCollectorRoot, '--market-home', $aqrMarketHome, '--allow-partial')
 if ($aqrCapturePath) { $aqrBuildArgs += @('--mubasher-export', $aqrCapturePath) }
-if ($DisclosureHome) { $aqrBuildArgs += @('--disclosure-home', $DisclosureHome.TrimEnd('\', '/')) }
-if (@($RetireComponents).Count -gt 0) { $aqrBuildArgs += @('--retire-components', ($RetireComponents -join ',')) }
+if ($aqrDisclosureHome) { $aqrBuildArgs += @('--disclosure-home', $aqrDisclosureHome) }
+if ($aqrRetired.Count -gt 0) { $aqrBuildArgs += @('--retire-components', ($aqrRetired -join ',')) }
 $aqrBuildStep = [pscustomobject]@{ name = 'market-build'; exe = $aqrAppPythonPath; args = $aqrBuildArgs; workdir = $aqrApp }
 $aqrBuild = Invoke-AqrStep $aqrBuildStep
 $aqrResults += $aqrBuild
@@ -165,6 +173,9 @@ $aqrRun = [pscustomobject]@{
     finished_at_utc = [DateTime]::UtcNow.ToString('o')
     collector_root = $aqrCollectorRoot
     market_home = $aqrMarketHome
+    skip_mubasher = [bool]$SkipMubasher
+    disclosure_home = $aqrDisclosureHome
+    retire_components = $aqrRetired
     mubasher_capture = $aqrCapturePath
     mubasher_capture_note = $aqrCaptureNote
     snapshot_file = $aqrSnapshot

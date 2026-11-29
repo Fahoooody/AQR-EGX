@@ -524,8 +524,8 @@ def cmd_market(a):
             now = datetime.fromisoformat(a.now.replace("Z", "+00:00"))
         except ValueError:
             sys.exit(f"--now {a.now!r} is not an ISO timestamp.")
-    disc_home = a.disclosure_home or os.environ.get("EGXLAB_DISCLOSURE_HOME")
-    retired = [x.strip() for x in (a.retire_components or "").split(",") if x.strip()]
+    disc_home = getattr(a, "disclosure_home", None) or os.environ.get("EGXLAB_DISCLOSURE_HOME")
+    retired = [x.strip() for x in (getattr(a, "retire_components", None) or "").split(",") if x.strip()]
     doc = build(Path(root), mubasher_export=a.mubasher_export,
                 units_path=units if units.is_file() else None, now=now,
                 disclosure_home=disc_home, retired_components=retired)

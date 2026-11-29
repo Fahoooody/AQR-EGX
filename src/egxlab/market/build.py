@@ -179,7 +179,7 @@ def _document_component(
                 ).fetchone()
                 if has_attempts:
                     drow = conn.execute(
-                        "SELECT COUNT(*) FROM recovery_attempt WHERE state='COMPLETE'"
+                        "SELECT COUNT(DISTINCT day) FROM recovery_attempt WHERE state='COMPLETE'"
                     ).fetchone()
                     complete_days = int(drow[0] or 0) if drow else 0
             if total_sightings > 0:

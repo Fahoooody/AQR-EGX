@@ -574,9 +574,12 @@ def _classify_market_snapshot(
     outages: list[dict[str, Any]] = []
     blocked: list[dict[str, Any]] = []
     stale: list[dict[str, Any]] = []
+    retired = {str(x) for x in ((m_outcome or {}).get("retired_components") or []) if x}
     for comp in collection:
         c = comp.model_dump() if hasattr(comp, "model_dump") else dict(comp)
         cid = str(c.get("component") or "unknown")
+        if cid in retired:
+            continue
         cstate = str(c.get("state") or "UNKNOWN")
         errors = [e for e in (c.get("errors") or []) if isinstance(e, dict)]
         codes = {str(e.get("code") or "") for e in errors}

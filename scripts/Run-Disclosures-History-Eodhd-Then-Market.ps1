@@ -174,5 +174,5 @@ try {
 } catch {
     [Console]::Error.WriteLine('Supplemental enrichment receipt unavailable.')
 }
-& $pipeline -CollectorRoot $CollectorRoot
+& $pipeline -CollectorRoot $CollectorRoot -MarketHome $MarketHome -DisclosureHome $DisclosureHome -SkipMubasher -RetireComponents @('yahoo_price_history','mubasher')
 exit $LASTEXITCODE

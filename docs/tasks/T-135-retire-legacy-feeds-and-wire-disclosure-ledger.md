@@ -6,7 +6,7 @@ Worktree: C:/Users/mofah/Desktop/AQR-EGX-wt/T-135
 Writer: Antigravity / Gemini
 
 ## Goal
-1. Wire the official **EGX Disclosure Recovery Ledger** (`disclosure_recovery.sqlite`) into `egxlab.market.build._document_component` (`--disclosure-home`) so `egx_documents` reports verified official EGX disclosure sightings (`OK`) instead of failing on the bot-checked `CIB_INDEX` annual-reports HTML page.
+1. Wire the official **EGX Disclosure Recovery Ledger** (`disclosure_recovery.sqlite`) into `egxlab.market.build._document_component` (`--disclosure-home`) so `egx_documents` reports retained official EGX disclosure sightings (`OK`, `RESEARCH_ONLY`) instead of failing on the bot-checked `CIB_INDEX` annual-reports HTML page.
 2. Support `--retire-components` (e.g. `yahoo_price_history,mubasher`) in `egxlab.market.build` & `scripts/Run-Market-Pipeline.ps1` so retired legacy components retain their honest underlying component states (`BLOCKED` quarantined Yahoo, `UNAVAILABLE` skipped Mubasher) without keeping official snapshot `outcome.state` / `data_status.state` stuck at `PARTIAL`.
 3. Fix `-SkipMubasher` in `scripts/Run-Market-Pipeline.ps1` so skipped runs do not fall back to re-attaching old broken `mubasher_capture_*.json` files from disk.
 4. Keep `config/egx_calendar.csv` honestly `UNVERIFIED` until a primary-source EGX holiday calendar document is captured and hash-verified, while checking `beta.egx.com.eg` for an official public holiday/calendar route.
