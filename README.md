@@ -1,74 +1,197 @@
-# EGX Quant Lab
+# EGX Quant Lab (AQR)
 
-A local quantitative research workspace and daily decision-support application for Egyptian equities.
-**The owner places trades manually.** The application recommends and records, and it never places orders or
-holds trading credentials. Nothing here is a validated investment system yet; see [docs/READINESS.md](docs/READINESS.md) (software readiness vs investment validation, per requirement). Windows verification is pending: [docs/WINDOWS.md](docs/WINDOWS.md).
+[![CI](https://github.com/Fahoooody/AQR-EGX/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Fahoooody/AQR-EGX/actions/workflows/ci.yml)
 
-## Quick start (Windows PowerShell or any shell)
+**Private quantitative research workspace, multi-source Egyptian Exchange (EGX) data/enrichment pipeline, and local daily decision-support application for Egyptian equities.**
+
+> [!IMPORTANT]
+> **Manual Execution & Honesty Boundaries:** EGX Quant Lab never executes trades, places broker orders, or stores trading credentials. All research enrichment pipelines, factor replays, ML workbenches, and AI outputs remain strictly **`RESEARCH_ONLY`**, with **`calendar_verified=False`** and **`canonical_admitted=False`** unless backed by separately verified primary-source evidence.
+
+---
+
+## Core Invariants
+
+| Invariant | Enforcement in Code |
+|---|---|
+| **Two-clock Point-in-Time (PIT)** | Evidence records store both `available_at` and `recorded_at` timestamps; historical replays enforce `as_of` cutoffs without forward leakage or date fabrication. |
+| **Non-inference & Quarantine** | Missing, stale, conflicting, or unverified market records stay labelled and quarantined — never interpolated or silently backfilled as verified closes. |
+| **External Enrichment Isolation** | Macro/FX ledgers, FoudaLens SSR calendar, TradingView fundamentals, StockAnalysis dividends, EODHD splits/reconciliation, and disclosure tagging stay `RESEARCH_ONLY` (`production_eligible=False`, `canonical_admitted=False`). |
+| **Unverified Trading Calendar** | `calendar_verified=False` and `calendar_status="UNVERIFIED"` are surfaced honestly across API envelopes, admission readiness, and React views. |
+| **Demo vs. Real Origin Isolation** | Demo stores and real stores cannot mix; live data collection and offline snapshot rebuilds are refused in `demo` mode. |
+| **Manual Execution Only** | Portfolio fills, cash movements, and second-check numerical fact approvals require explicit owner action via origin/session CSRF-protected routes (`127.0.0.1` loopback only). See [SECURITY.md](SECURITY.md). |
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Collectors["Collection & Research Enrichment"]
+    EGX["EGX Official Watch / History & Disclosure Recovery SQLite"]
+    Macro["Egypt Macro & FX (World Bank + Open ER)"]
+    Corp["FoudaLens SSR Calendar + StockAnalysis Dividends + TradingView Scanner"]
+    EODHD["EODHD Cross-Source Bars & Targeted /api/splits/ (collector-lock.sqlite)"]
+  end
+
+  subgraph Core["Python Core (`src/egxlab`)"]
+    Store["SQLite Event Store & Market Snapshots (`RESEARCH_ONLY`)"]
+    Gate["Admission Readiness Gate (`ADMISSION_READINESS.json`)"]
+    Quant["Quant & ML Workbenches (DR-010 / DR-011 / PIT Replay)"]
+    API["Starlette Local API (`127.0.0.1`) + CSRF"]
+    Hydrogen["Gemini 4 Hydrogen ('Jarvis', 19 Tools + Local Fallback)"]
+  end
+
+  subgraph Web["React 19 + TypeScript + Vite 8 (`web/`)"]
+    Overview["Finance Bento Overview & Portfolio"]
+    Market["Market Data + Per-Stock Fundamentals, Dividends, Splits & Actions"]
+    Research["Research Hub (Macro, Disclosures, Reconciliation, Readiness, Numeric Facts, Scorecards)"]
+    Terminal["Dockview Terminal + Hydrogen Drawer (`Alt+H`)"]
+  end
+
+  EGX --> Store
+  EGX --> Gate
+  Macro --> API
+  Corp --> API
+  EODHD --> Gate
+  EODHD --> Quant
+  Store --> Quant
+  Store --> API
+  Gate --> API
+  Quant --> API
+  Hydrogen <--> API
+  API <--> Overview
+  API <--> Market
+  API <--> Research
+  API <--> Terminal
+```
+
+---
+
+## Key Capabilities (Integrated through `T-137`)
+
+### 1. EGX Market Data & Multi-Source Research Enrichment
+- **Official EGX Snapshots & Disclosure Ledger (`T-135`, `T-137`):** `egxlab.market.build` publishes offline market snapshots (`221` securities) combining official EGX captures with read-only `disclosure_recovery.sqlite` sightings, retiring broken legacy feeds (`yahoo_price_history`, `mubasher`) from false failure verdicts while retaining full diagnostic visibility.
+- **Admission Readiness Quality Gate (`T-131`, `T-133`, `T-137`):** `daily_enrichment` evaluates bar counts, quarantine flags, non-equity exclusions, and cross-source conflicts into `ADMISSION_READINESS.json`, served read-only at `GET /api/v1/research/admission-readiness`.
+- **Multi-Source Corporate Actions & Fundamentals (`T-136`, `T-137`):**
+  - Official EGX structured actions extracted from recovered disclosures (`BOND_COUPON`, `LISTING_DECISION`, `EGM`, `AGM`, `STOCK_DIVIDEND_BONUS`, `TRADING_HALT_OR_RESUME`).
+  - FoudaLens SSR upcoming EGX events & macro calendar (respecting `robots.txt`).
+  - TradingView Egypt Scanner cross-sectional equity fundamentals (market cap, P/E, P/B, ROE %, dividend yield, annual DPS, next earnings dates, sector/industry).
+  - StockAnalysis multi-year cash dividend backfill with persistent `NO_DIVIDENDS` caching on error/skip nodes.
+  - Quota-gated EODHD `/api/splits/` resolver sharing a non-blocking `BEGIN IMMEDIATE` `collector-lock.sqlite` lock with the main collector, feeding split-aware masking in `staged_panel(..., extra_split_dates=...)`.
+- **Egypt Macro/FX & Bilingual Disclosure Tagging (`T-130`–`T-132`):** World Bank & Open ER macro/FX ledger + deterministic English/Arabic disclosure rule tagger served via `/api/v1/research/{macro,disclosures,reconciliation}` with thread-safe `(mtime_ns, size)` JSON caching and deep-copied responses.
+
+### 2. Embedded Gemini 4 Hydrogen ("Jarvis") Controller (`T-134`, `T-136`, `T-137`)
+- **In-App Orchestration (`Alt+H`):** Accessible drawer across the entire web UI backed by `/api/v1/agent/{status,chat,reset}` and **`19` typed tools** covering UI navigation/theme/refresh, system/market/security inspection, macro/disclosure/reconciliation/corporate-actions/fundamentals inspection, admission readiness, document library, ML status, saved questions, quant experiment runs, offline `build_market_snapshot`, and bounded collection triggers.
+- **Resilience & Safety Guardrails:** Supports `EGXLAB_HYDROGEN_MODEL` (`gemini-4-hydrogen` default) and `EGXLAB_HYDROGEN_FALLBACK_MODEL`, bounded `429`/`5xx` exponential retry (`0.8s`, `1.6s`), automatic turn-0 model fallback, and transparent **Local Command Mode** degradation on upstream outages or unkeyed runs. Quota-consuming live targets (`disclosures_catchup`, `eodhd_capture`, `eodhd_splits`) refuse execution in `demo` mode, default to `dry_run=true`, and require the UI confirmation checkbox (`confirm_live_quota`).
+
+### 3. Quantitative, ML & Governance Workbenches (`DR-010`, `DR-011`)
+- **Quantitative Engines (`src/egxlab/quant/`):** Empirical Portfolio Optimization (`epo`), Cross-Sectional Factors & EWC (`factors`), Kalman filtering (`kalman`), Hawkes intensity (`hawkes`), Frontier/HRP (`frontier`), Monte Carlo (`montecarlo`), Cointegration Pairs (`pairs`), Options (`options`), Fixed Income (`fixed_income`), Regression (`regression`), Orderbook (`orderbook`), Tails (`tails`), Market Making (`marketmaking`), and offline GS Quant timeseries (`gsquant`).
+- **Scenario Fee Profiles & Rule-7 Shorting (`T-091`, `T-100`, `T-101`):** Editable `SCENARIO` / `home-*` fee profiles binding result hashes and opt-in competition shorting gated fail-closed behind `UNVERIFIED_EGX_SHORT_RULES`.
+- **Verification & Governance:** Source-verified financial figure workflow (`T-092`), forward scorecards (`T-087`), research paper-readiness exporter (`T-104`), and `staged_panel` split/pinning provenance (`T-137`).
+
+### 4. Browser Interface (`web/` — React 19, TypeScript, Vite 8)
+- Lazy-loaded chunked bundle (`vendor-react`, `vendor-query`, `vendor-zod` — `0` Vite warnings).
+- **Overview (Finance Bento):** Report KPIs, alerts, manual fill & cash journals.
+- **Market Data:** Snapshot freshness/components, quarantined/missing diagnostics, and per-security cards enriched with `RESEARCH_ONLY` TradingView fundamentals, StockAnalysis dividend counts, EODHD split events, and EGX/FoudaLens corporate actions.
+- **Research Hub:** Egypt Macro/FX, Rule-Tagged Disclosures, EODHD vs. Official Reconciliation, Corporate Actions (`Upcoming`, `Official EGX`, `Multi-year dividends`, `Splits (EODHD)` tabs + `MACRO` pill), TradingView Fundamentals search (`250ms` debounce), **Research Admission Readiness** gate card, Numeric Fact Verification, and Scorecards.
+- **Dockview Terminal & Light/Dark Themes:** Workspace views, ML/Quant panels, and persisted Hydrogen drawer (`sessionStorage` history, quick commands, `Retry` on failure, inline markdown).
+
+---
+
+## Quick Start (Windows PowerShell & Local Shell)
+
+### 1. Setup Locked Environment
 
 ```powershell
-# 1. one-time setup: locked environment (uv fetches Python 3.11 if needed), config, environment probe, tests
-scripts\setup.ps1                       # or: uv sync --frozen --extra research; copy config\egxlab.example.toml config\egxlab.toml
+# Recommended (uses exact locked dependencies in uv.lock):
+scripts\setup.ps1
+# Or manually:
+uv sync --frozen --extra research --extra ml --extra quant
+Copy-Item config\egxlab.example.toml config\egxlab.toml
+```
 
-# 2. labelled DEMO (fictional securities, assumed rules) end to end
+For frontend development:
+
+```powershell
+npm --prefix web ci
+npm --prefix web run build
+```
+
+### 2. Labelled `DEMO` Mode (Safe Offline Walkthrough)
+
+```powershell
 uv run egxlab --mode demo demo --replay 60
-scripts\egx_app.cmd -Mode demo          # browser interface on http://127.0.0.1:8765 (docs/APP.md); builds web/dist once
-uv run egxlab --mode demo dashboard     # older Streamlit dashboard, kept as the fallback (http://127.0.0.1:8501)
-
-# 3. REAL mode: import your own data with provenance, then run the daily report
-uv run egxlab --mode real import path\to\securities.csv
-uv run egxlab --mode real import path\to\prices.csv
-uv run egxlab --mode real import path\to\market_rules.csv   # VERIFIED rules with primary_source only
-uv run egxlab --mode real daily
-uv run egxlab --mode real fill BUY <security_id> --date 2026-10-04 --qty 100 --price 12.34 --fees 5.20
-uv run egxlab --mode real backup
-scripts\schedule_daily.ps1 -Time 17:30  # optional: Task Scheduler job (daily → backup → checkpoint)
-
-# 4. Research-only data pilot (no holdings, cash or AI key needed): stage, measure coverage, report (all cards abstain)
-uv run egxlab --mode real staging import-pilot --pilot-dir path\to\egx_data_pilot --register-securities
-uv run egxlab --mode real staging coverage --out-json coverage.json --out-csv coverage.csv
-uv run egxlab --mode real daily
+scripts\egx_app.cmd -Mode demo          # Serves UI + API at http://127.0.0.1:8765
 ```
 
-CSV formats and provenance rules: [docs/schemas/csv_import.md](docs/schemas/csv_import.md) and the templates in `templates/`.
-Run the application from this checkout through `uv run`. It is not packaged as a wheel, because vendored code under
-`third_party/` is loaded by path.
+### 3. `REAL` Mode with Live Enrichment & Gemini Hydrogen
 
-## What it does
+```powershell
+# Optional: enable live Gemini multi-step reasoning for Hydrogen
+$env:GEMINI_API_KEY = "<your-gemini-api-key>"
+# Optional overrides: EGXLAB_HYDROGEN_MODEL, EGXLAB_HYDROGEN_FALLBACK_MODEL
 
-| Lane | Flow | Where |
-|---|---|---|
-| Shared evidence | sources → extraction/validation → versioned records (two clocks: `available_at` and `recorded_at`) | `ingest/`, `extract/`, `identity/`, `marketdata.py`, `news.py` |
-| Daily operation | dated evidence → frozen approved strategy and baseline forecasts → risk/portfolio checks → report → owner decision → manual fill ledger; separate paper lane | `pipeline.py`, `portfolio/`, `ledger/`, `execution/`, `report/`, `ui/` |
-| Research | hypothesis → restricted declarative factor → replay with costs → purged walk-forward selection → bootstrap/DSR/cost stress → promotion packet → owner approval | `research/`, `features/` |
-| Exploratory research (DR-007) | frozen campaign → allowlisted evidence packet → proposal → software validation and freeze → the same runner and gates → critique → hash-chained memory → stop or continue within persisted budgets. It never approves, reads a final period or trades | `research/campaign.py`, `evidence.py`, `memory.py`, `loop.py` |
+# Offline / zero-EGX-quota enrichment refresh (macro optional via --skip-macro)
+python -m egxlab.staging.daily_enrichment `
+  --market-home path\to\market_home `
+  --eodhd-home "$env:LOCALAPPDATA\AQR Lab\research\EODHD" `
+  --disclosure-home path\to\egx_disclosure_recovery `
+  --macro-home path\to\egypt_macro_v1 `
+  --out path\to\enrichment_v1 `
+  --stockanalysis-limit 15
 
-There are ten logical roles: Director (`pipeline.py`), Source Scout, News Evidence Analyst, Fundamental Analyst, Strategy
-Researcher, Coding Engineer (disabled), Quant Evaluator (`research/runner.py`), Risk Reviewer (`portfolio/risk.py`),
-Independent Judge and Report Writer (`agents/roles.py`). AI is optional (`[ai] provider = "none" | "mock" | "anthropic"`)
-and bounded by per-run ceilings on calls, tokens and cost. When AI is off, the report stays numeric and says that
-interpretation is missing.
-
-## Commands
-
-`egxlab env | demo | daily | import | ingest-news | fill | cash | correct | verify | backup | restore | research {list,add,run,judge,approve,retire} | explore {create,run,status,memory,select,correct,verify,demo} | scheduled | outcomes | discover {run,queue} | staging {import-pilot,import-expansion,review-expansion,coverage,...} | library {add,permit,verify,list,ask} | app | rules {verify-public,confirm} | selfcheck | verify-scheduled | dashboard`. Use `--help` on any of them.
-
-## Verification
-
-```bash
-uv run pytest                 # 435 passed (2026-10-05, Linux container, commit a66c26a)
-uv run pytest -m invariant    # 126 passed: the START_HERE required shared checks
-uv run egxlab selfcheck --work <empty dir>   # 8 required checks incl. kill/recover and the scheduled command; PASS/PARTIAL/FAIL + JSON evidence
+# Launch integrated local app (API + built web/dist UI)
+python -m egxlab.cli --mode real --home path\to\research_home app --port 8770 `
+  --staging-home path\to\staging_home `
+  --bridge-home path\to\collector_bridge_v1 `
+  --collector-root path\to\egx_collection_v1\data `
+  --market-home path\to\market_home `
+  --macro-home path\to\egypt_macro_v1 `
+  --disclosure-home path\to\egx_disclosure_recovery `
+  --enrichment-home path\to\enrichment_v1
 ```
 
-## Documents
+CSV schemas and provenance contracts live in [docs/schemas/csv_import.md](docs/schemas/csv_import.md) and `templates/`.
 
-- [docs/READINESS.md](docs/READINESS.md): implemented, tested and blocked items, and the requirements-to-acceptance map
-- [docs/decisions/](docs/decisions/): DR-002 Vibe reuse, DR-003 ledger/replay, DR-004 validation, DR-005 Qlib vs narrow replay, DR-006 research runner, DR-007 research memory and the bounded exploratory loop, DR-008 browser interface, local API, document library and staging view
-- [docs/APP.md](docs/APP.md): starting and using the browser interface, the document library, the staging view and the fallback; [docs/API.md](docs/API.md): the local API contract; [docs/REUSE_AND_LICENCES.md](docs/REUSE_AND_LICENCES.md): what was reused and under which licence
-- [docs/IMPLEMENTATION_LOG.md](docs/IMPLEMENTATION_LOG.md): development log, worker models and usage
-- [PROVENANCE.md](PROVENANCE.md): admitted third-party code and models
-- [CAPABILITIES.md](CAPABILITIES.md): development tools selected
-- [docs/DASHBOARD.md](docs/DASHBOARD.md), [docs/BACKUP_RESTORE.md](docs/BACKUP_RESTORE.md), [docs/DISCOVERY.md](docs/DISCOVERY.md), [docs/WINDOWS.md](docs/WINDOWS.md)
-- [docs/evidence/](docs/evidence/): real-data sample, discovery live validation, Vibe and Qlib comparison evidence, self-check JSON
-- `reference/`: the owner's handoff package (read-only)
+---
+
+## Repository Structure
+
+| Path | Purpose |
+|---|---|
+| `src/egxlab/agents/` | Embedded Gemini 4 Hydrogen controller (`hydrogen.py`) & analytical agent roles |
+| `src/egxlab/api/` | Starlette HTTP API (`app.py`), CSRF/session auth, market/research/quant/staging/enrichment/question views |
+| `src/egxlab/staging/` | Multi-source EGX collector bridges, disclosures, macro/FX, corporate actions, EODHD reconciliation, `daily_enrichment`, `research_admission_check` |
+| `src/egxlab/quant/` | Declarative quant engines, split-aware `panel.py`, cost profiles, opt-in competition shorting |
+| `src/egxlab/research/` | PIT campaign/loop/memory, ML workbench, paper readiness, purged walk-forward & DSR |
+| `src/egxlab/market/` | Offline snapshot builder (`market.build`) & snapshot staleness classification |
+| `src/egxlab/extract/` | Document extraction, bilingual disclosure tagger, source-verified numeric gate |
+| `web/` | React 19 + TypeScript + Vite 8 + TanStack Query + Dockview UI (`src/` & `e2e/`) |
+| `scripts/` | Windows verification stamp harness (`verify.ps1`), launchers (`egx_app.ps1`), scheduled collector pipelines |
+| `tests/` | Shared financial invariants (`tests/invariants/`), unit suites (`tests/unit/`), PowerShell harnesses (`tests/ps/`) |
+| `.github/workflows/ci.yml` | GitHub Actions CI (`Frontend` on `ubuntu-latest`, `Python` on `windows-latest` locked to `uv.lock`) |
+| `docs/` | Runbooks, architecture decision records (`DR-002`–`DR-014`), release acceptance, task ledgers (`T-001`–`T-137`) |
+
+---
+
+## Verification & CI
+
+Continuous Integration runs automatically on every push and pull request to `main` and `claude/egx-quant-lab-build-xrej1s`:
+
+- **Frontend CI (`ubuntu-latest`):** `npm --prefix web run typecheck`, `npm --prefix web test` (`51` Vitest files / `736` tests verified), and `npm --prefix web run build` (`0` Vite chunk warnings).
+- **Python CI (`windows-latest` with `uv.lock`):** Core invariants (`tests/invariants`) plus API, market, staging, enrichment, corporate actions, Hydrogen agent, PIT replay, quant core, staged panel pinning, default-suite isolation, and `T-137` hardening suites (`-n auto`, `91` targeted T-137 unit tests verified locally on commit `10bd4791`). Full 216-file Python runs are also triggerable on demand via `workflow_dispatch` (`full_suite: true`).
+- **Deterministic Local Stamp Harness:**
+
+```powershell
+powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\scripts\verify.ps1 `
+  -Task T-137 -CommandLine "python -m pytest tests/unit/test_t137_audit_hardening.py"
+```
+
+---
+
+## Documentation Index
+
+- **Security & Operations:** [SECURITY.md](SECURITY.md) · [docs/OWNER_GUIDE_AND_RUNBOOK.md](docs/OWNER_GUIDE_AND_RUNBOOK.md) · [docs/BACKUP_RESTORE.md](docs/BACKUP_RESTORE.md) · [docs/WINDOWS.md](docs/WINDOWS.md)
+- **Readiness & Governance:** [docs/READINESS.md](docs/READINESS.md) · [docs/RELEASE_ACCEPTANCE_USABLE_RESEARCH.md](docs/RELEASE_ACCEPTANCE_USABLE_RESEARCH.md) · [docs/REUSE_AND_LICENCES.md](docs/REUSE_AND_LICENCES.md) · [PROVENANCE.md](PROVENANCE.md) · [CAPABILITIES.md](CAPABILITIES.md)
+- **Interfaces & Logs:** [docs/APP.md](docs/APP.md) · [docs/API.md](docs/API.md) · [docs/DASHBOARD.md](docs/DASHBOARD.md) · [docs/DISCOVERY.md](docs/DISCOVERY.md) · [docs/IMPLEMENTATION_LOG.md](docs/IMPLEMENTATION_LOG.md)
+- **Architecture Decisions & Tasks:** [docs/decisions/](docs/decisions/) · [docs/tasks/](docs/tasks/)
