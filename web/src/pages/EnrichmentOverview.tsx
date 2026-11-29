@@ -45,7 +45,7 @@ const DISCLOSURE_COLS: Column<TTaggedDisclosureRow>[] = [
     label: "Headline (EN / AR)",
     render: (r) => (
       <div className="stack" style={{ gap: 2 }}>
-        <span>{r.title_en || UNAVAILABLE}</span>
+        <span dir="auto">{r.title_en || UNAVAILABLE}</span>
         {r.title_ar ? <span className="tiny" dir="auto">{r.title_ar}</span> : null}
       </div>
     ),
@@ -68,6 +68,11 @@ const RECON_COLS: Column<TReconciliationStockRow>[] = [
             {r.sample_conflicts[0].session_date}: {r.sample_conflicts[0].status} ({r.sample_conflicts[0].primary_close ?? UNAVAILABLE} vs {r.sample_conflicts[0].secondary_close ?? UNAVAILABLE})
           </span>
         ) : null}
+      </div>
+    ) : r.load_errors.length > 0 ? (
+      <div className="stack" style={{ gap: 2 }}>
+        <Pill tone="warn">{r.load_errors.length} load error{r.load_errors.length === 1 ? "" : "s"}</Pill>
+        <span className="tiny">{r.load_errors[0]}</span>
       </div>
     ) : <Pill tone="good">0 conflicts</Pill>,
   },
@@ -104,7 +109,7 @@ export function EnrichmentOverviewSection({
 
   return (
     <Section title="Egypt macro, disclosures & bar reconciliation" id="rs-enrichment">
-      <div className="card stack" style={{ gap: 10 }}>
+      <div className="card stack" style={{ gap: 10, minWidth: 0 }}>
         <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
           <h3 style={{ margin: 0 }}>Egypt macro &amp; FX ledger</h3>
           <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
@@ -140,7 +145,7 @@ export function EnrichmentOverviewSection({
         )}
       </div>
 
-      <div className="card stack" style={{ gap: 10 }}>
+      <div className="card stack" style={{ gap: 10, minWidth: 0 }}>
         <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
           <h3 style={{ margin: 0 }}>Rule-tagged EGX disclosures</h3>
           <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
@@ -164,27 +169,32 @@ export function EnrichmentOverviewSection({
                   <Tile label="Shown (filter)" value={`${qDisc.data.data.samples.length}${selectedTag ? ` (${selectedTag})` : ""}`} />
                 </div>
                 {tagChoices.length > 0 ? (
-                  <div className="row" style={{ flexWrap: "wrap", gap: 6 }} role="group" aria-label="Filter disclosures by tag">
-                    <button type="button" className={selectedTag === "" ? "btn primary" : "btn"} aria-pressed={selectedTag === ""} onClick={() => setSelectedTag("")}>
-                      ALL ({qDisc.data.data.total_sightings})
-                    </button>
-                    {tagChoices.map(([tagName, cnt]) => (
-                      <button
-                        key={tagName}
-                        type="button"
-                        className={selectedTag === tagName ? "btn primary" : "btn"}
-                        aria-pressed={selectedTag === tagName}
-                        onClick={() => setSelectedTag(tagName)}
-                      >
-                        {tagName} ({cnt})
+                  <>
+                    <p className="tiny" style={{ margin: 0 }}>
+                      Button counts show primary-tag totals across all sightings; filtering matches primary or secondary tags (up to 50 newest shown).
+                    </p>
+                    <div className="row" style={{ flexWrap: "wrap", gap: 6 }} role="group" aria-label="Filter disclosures by tag">
+                      <button type="button" className={selectedTag === "" ? "btn primary" : "btn"} aria-pressed={selectedTag === ""} onClick={() => setSelectedTag("")}>
+                        ALL ({qDisc.data.data.total_sightings})
                       </button>
-                    ))}
-                  </div>
+                      {tagChoices.map(([tagName, cnt]) => (
+                        <button
+                          key={tagName}
+                          type="button"
+                          className={selectedTag === tagName ? "btn primary" : "btn"}
+                          aria-pressed={selectedTag === tagName}
+                          onClick={() => setSelectedTag(tagName)}
+                        >
+                          {tagName} ({cnt})
+                        </button>
+                      ))}
+                    </div>
+                  </>
                 ) : null}
                 <Table
                   columns={DISCLOSURE_COLS}
                   rows={qDisc.data.data.samples}
-                  rowKey={(r) => `${r.code}:${r.recorded_at_utc ?? r.source_time_label}`}
+                  rowKey={(r) => `${r.code}:${r.recorded_at_utc || r.source_time_label}`}
                   caption="Provisional rule-tagged EGX disclosure sightings"
                   empty="No matching disclosure sightings."
                 />
@@ -194,7 +204,7 @@ export function EnrichmentOverviewSection({
         )}
       </div>
 
-      <div className="card stack" style={{ gap: 10 }}>
+      <div className="card stack" style={{ gap: 10, minWidth: 0 }}>
         <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
           <h3 style={{ margin: 0 }}>EGX official vs EODHD bar reconciliation</h3>
           <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
@@ -211,22 +221,26 @@ export function EnrichmentOverviewSection({
               <Empty title="Bar reconciliation summary unavailable" icon="flask">
                 Start in real mode with <code>--enrichment-home</code> configured to view EGX-vs-EODHD cross-source bar checks.
               </Empty>
-            ) : qRecon.data.data.status === "INVALID" ? (
+            ) : qRecon.data.data.status === "NO_OFFICIAL_SNAPSHOT" ? (
+              <Empty title="No official snapshot available for reconciliation" icon="flask">
+                Build an official EGX snapshot before running cross-source EODHD bar reconciliation (<code>status: NO_OFFICIAL_SNAPSHOT</code>).
+              </Empty>
+            ) : qRecon.data.data.status !== "OK" ? (
               <Note tone="warn">
-                The stored <code>reconciliation_summary.json</code> file could not be validated cleanly (<code>status: INVALID</code>). Regenerate enrichment outputs before relying on these counts.
+                The stored <code>reconciliation_summary.json</code> file could not be validated cleanly (<code>status: {qRecon.data.data.status}</code>). Regenerate enrichment outputs before relying on these counts.
               </Note>
             ) : (
               <>
                 <p className="small" style={{ margin: 0 }}>
-                  Official snapshot: <code>{qRecon.data.data.snapshot_file ?? UNAVAILABLE}</code> · Generated window: {stamp(qRecon.data.meta.generated_at)}
+                  Official snapshot: <code>{qRecon.data.data.snapshot_file ?? UNAVAILABLE}</code> · Read at: {stamp(qRecon.data.meta.generated_at)}
                 </p>
                 <div className="tiles">
                   <Tile label="Stocks compared" value={String(qRecon.data.data.stocks_compared)} />
-                  <Tile label="Exact MATCH bars" value={String(qRecon.data.data.totals_by_status.MATCH ?? 0)} />
-                  <Tile label="ROUNDING_DIFF" value={String(qRecon.data.data.totals_by_status.ROUNDING_DIFF ?? 0)} />
-                  <Tile label="SPLIT_OR_BASIS_DIFF" value={String(qRecon.data.data.totals_by_status.SPLIT_OR_BASIS_DIFF ?? 0)} />
-                  <Tile label="PRICE_CONFLICT" value={String(qRecon.data.data.totals_by_status.PRICE_CONFLICT ?? 0)} />
-                  <Tile label="EODHD-only recovery bars" value={String(qRecon.data.data.totals_by_status.PRIMARY_MISSING_SECONDARY_PRESENT ?? 0)} />
+                  <Tile label="Exact MATCH bars" value={qRecon.data.data.totals_by_status.MATCH !== undefined ? String(qRecon.data.data.totals_by_status.MATCH) : UNAVAILABLE} />
+                  <Tile label="ROUNDING_DIFF" value={qRecon.data.data.totals_by_status.ROUNDING_DIFF !== undefined ? String(qRecon.data.data.totals_by_status.ROUNDING_DIFF) : UNAVAILABLE} />
+                  <Tile label="SPLIT_OR_BASIS_DIFF" value={qRecon.data.data.totals_by_status.SPLIT_OR_BASIS_DIFF !== undefined ? String(qRecon.data.data.totals_by_status.SPLIT_OR_BASIS_DIFF) : UNAVAILABLE} />
+                  <Tile label="PRICE_CONFLICT" value={qRecon.data.data.totals_by_status.PRICE_CONFLICT !== undefined ? String(qRecon.data.data.totals_by_status.PRICE_CONFLICT) : UNAVAILABLE} />
+                  <Tile label="EODHD-only recovery bars" value={qRecon.data.data.totals_by_status.PRIMARY_MISSING_SECONDARY_PRESENT !== undefined ? String(qRecon.data.data.totals_by_status.PRIMARY_MISSING_SECONDARY_PRESENT) : UNAVAILABLE} />
                 </div>
                 <Table
                   columns={RECON_COLS}

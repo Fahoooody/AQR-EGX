@@ -1,6 +1,6 @@
 # T-132 — Research Enrichment UI (`/research`) & `2026-11-29` Live Collection
 
-Status: IN_PROGRESS
+Status: DONE
 Branch: task/T-132
 Worktree: C:/Users/mofah/Desktop/AQR-EGX-wt/T-132
 Writer: Antigravity / Gemini

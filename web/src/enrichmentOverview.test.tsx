@@ -178,21 +178,26 @@ describe("EnrichmentOverviewSection", () => {
     expect(await screen.findByText("FR.INR.LEND")).toBeTruthy();
     expect(screen.getByText("EGP_USD_MID")).toBeTruthy();
     expect(screen.getAllByText("RESEARCH_ONLY").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("PROVISIONAL")).toBeTruthy();
     expect(screen.getByText("Not production eligible")).toBeTruthy();
     expect(screen.getByText("Does not admit financial figures")).toBeTruthy();
     expect(screen.getByText("Does not infer exchange closure")).toBeTruthy();
+    expect(screen.getByText("COMI Reports Q3 Financial Results").getAttribute("dir")).toBe("auto");
     expect(screen.getByText("WKOL.CA")).toBeTruthy();
     expect(screen.getByText("LUTS.CA")).toBeTruthy();
     expect(screen.getByText("5759")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "DIVIDEND (5)" }));
+    const divBtn = screen.getByRole("button", { name: "DIVIDEND (5)" });
+    expect(divBtn.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(divBtn);
     await waitFor(() => {
       expect(screen.getByText("ETEL Cash Coupon Distribution")).toBeTruthy();
     });
+    expect(screen.getByRole("button", { name: "DIVIDEND (5)" }).getAttribute("aria-pressed")).toBe("true");
     expect(loadDisclosures).toHaveBeenCalledWith({ tag: "DIVIDEND", limit: 50 });
   });
 
-  it("degrades cleanly on UNAVAILABLE in demo mode and INVALID reconciliation JSON", async () => {
+  it("degrades cleanly on UNAVAILABLE, NO_OFFICIAL_SNAPSHOT, INVALID, and load_errors", async () => {
     const unavailableMacro: TMacroOverviewOut = {
       status: "UNAVAILABLE",
       admission: "RESEARCH_ONLY",
@@ -229,5 +234,20 @@ describe("EnrichmentOverviewSection", () => {
     expect(await screen.findByText("Macro ledger unavailable in this mode")).toBeTruthy();
     expect(screen.getByText("Disclosure recovery ledger unavailable")).toBeTruthy();
     expect(screen.getByText(/status: INVALID/)).toBeTruthy();
+
+    cleanup();
+    const noSnapRecon: TReconciliationOverviewOut = {
+      ...invalidRecon,
+      status: "NO_OFFICIAL_SNAPSHOT",
+    };
+    wrap(
+      <EnrichmentOverviewSection
+        loadMacro={async () => ({ meta: REAL_META, data: unavailableMacro })}
+        loadDisclosures={async () => ({ meta: REAL_META, data: unavailableDisc })}
+        loadReconciliation={async () => ({ meta: REAL_META, data: noSnapRecon })}
+      />,
+    );
+    expect(await screen.findByText("No official snapshot available for reconciliation")).toBeTruthy();
+    expect(screen.queryByText("Exact MATCH bars")).toBeNull();
   });
 });
