@@ -622,6 +622,19 @@ def parse_stockanalysis_dividend_json(ticker: str, raw_bytes: bytes) -> dict[str
     if not isinstance(nodes, list) or len(nodes) < 3:
         raise ValueError("StockAnalysis payload missing node[2]")
     node2 = nodes[2]
+    if isinstance(node2, dict) and (
+        node2.get("type") in ("error", "skip") or not isinstance(node2.get("data"), list) or not node2.get("data")
+    ):
+        return {
+            "ticker": ticker,
+            "status": "NO_DIVIDENDS",
+            "checked_at_utc": datetime.now(timezone.utc).isoformat(),
+            "raw_sha256": sha,
+            "info_box": None,
+            "info_table": {},
+            "history_count": 0,
+            "history": [],
+        }
     pool = node2.get("data") if isinstance(node2, dict) else None
     if not isinstance(pool, list) or not pool:
         raise ValueError("StockAnalysis node[2].data missing")
@@ -708,7 +721,7 @@ def collect_stockanalysis_dividends(
                 prev_dt = datetime.fromisoformat(rec["checked_at_utc"].replace("Z", "+00:00"))
                 if prev_dt.tzinfo is None:
                     prev_dt = prev_dt.replace(tzinfo=timezone.utc)
-                if prev_dt >= cutoff and rec.get("status") in ("OK", "NOT_FOUND"):
+                if prev_dt >= cutoff and rec.get("status") in ("OK", "NOT_FOUND", "NO_DIVIDENDS"):
                     continue
             except ValueError:
                 pass
@@ -766,6 +779,7 @@ def collect_eodhd_targeted_splits(
     out_dir: Path,
     recon_summary: dict[str, Any] | None,
     *,
+    eodhd_home: Path | None = None,
     max_calls: int = 2,
     min_age_days: int = 30,
     token: str | None = None,
@@ -836,39 +850,69 @@ def collect_eodhd_targeted_splits(
             "tickers": cached_tickers,
         }
 
+    lock_conn: sqlite3.Connection | None = None
+    if eodhd_home is not None and eodhd_home.is_dir():
+        try:
+            lock_conn = sqlite3.connect(eodhd_home / "collector-lock.sqlite", timeout=0)
+            lock_conn.execute("BEGIN IMMEDIATE")
+        except sqlite3.OperationalError as err:
+            if lock_conn is not None:
+                lock_conn.close()
+            if getattr(err, "sqlite_errorcode", None) == sqlite3.SQLITE_BUSY or "locked" in str(err).lower():
+                return {
+                    "source": "EODHD_SPLITS",
+                    "status": "COLLECTOR_BUSY",
+                    "admission": "RESEARCH_ONLY",
+                    "production_eligible": False,
+                    "admits_financial_figures": False,
+                    "updated_at_utc": existing.get("updated_at_utc") or now.isoformat(),
+                    "requests": 0,
+                    "candidate_tickers": candidates,
+                    "tickers": cached_tickers,
+                }
+            raise
+
     fetch = fetcher or default_fetcher
     requests_made = 0
     quota_exhausted = False
     errors: list[str] = []
-    for t in pending[: max(0, max_calls)]:
-        # Never embed token in saved metadata or error messages.
-        url = EODHD_SPLITS_URL.format(ticker=t, token=raw_tok)
-        try:
-            st, body = fetch(url, method="GET", body=None, headers={"Accept": "application/json"})
-            requests_made += 1
-            if st in (402, 429):
-                quota_exhausted = True
-                errors.append(f"{t}: HTTP {st} quota/rate limited")
-                break
-            if st != 200:
-                errors.append(f"{t}: HTTP {st}")
-                continue
-            sha = hashlib.sha256(body).hexdigest()
-            rows = json.loads(body.decode("utf-8-sig"))
-            if not isinstance(rows, list):
-                errors.append(f"{t}: unexpected splits payload type")
-                continue
-            cached_tickers[t] = {
-                "ticker": t,
-                "eodhd_symbol": f"{t}.EGX",
-                "status": "OK",
-                "checked_at_utc": now.isoformat(),
-                "raw_sha256": sha,
-                "split_count": len(rows),
-                "splits": rows,
-            }
-        except Exception as exc:
-            errors.append(f"{t}: {type(exc).__name__}")
+    try:
+        for t in pending[: max(0, max_calls)]:
+            # Never embed token in saved metadata or error messages.
+            url = EODHD_SPLITS_URL.format(ticker=t, token=raw_tok)
+            try:
+                st, body = fetch(url, method="GET", body=None, headers={"Accept": "application/json"})
+                requests_made += 1
+                if st in (402, 429):
+                    quota_exhausted = True
+                    errors.append(f"{t}: HTTP {st} quota/rate limited")
+                    break
+                if st != 200:
+                    errors.append(f"{t}: HTTP {st}")
+                    continue
+                sha = hashlib.sha256(body).hexdigest()
+                rows = json.loads(body.decode("utf-8-sig"))
+                if not isinstance(rows, list):
+                    errors.append(f"{t}: unexpected splits payload type")
+                    continue
+                cached_tickers[t] = {
+                    "ticker": t,
+                    "eodhd_symbol": f"{t}.EGX",
+                    "status": "OK",
+                    "checked_at_utc": now.isoformat(),
+                    "raw_sha256": sha,
+                    "split_count": len(rows),
+                    "splits": rows,
+                }
+            except Exception as exc:
+                errors.append(f"{t}: {type(exc).__name__}")
+    finally:
+        if lock_conn is not None:
+            try:
+                lock_conn.rollback()
+            except sqlite3.Error:
+                pass
+            lock_conn.close()
 
     final_status = "QUOTA_EXHAUSTED" if quota_exhausted else ("ERROR" if errors and not cached_tickers else "OK")
     out_doc = {
@@ -925,11 +969,32 @@ def _candidate_tickers_from_snapshot(market_home: Path) -> list[str]:
     return ordered
 
 
+def load_eodhd_split_dates(enrichment_home: Path | None) -> dict[str, set[str]]:
+    """Return ``{TICKER: {YYYY-MM-DD, ...}}`` for cached EODHD split events in ``eodhd_splits.json``."""
+    if enrichment_home is None:
+        return {}
+    doc = _load_json_if_valid(enrichment_home / "eodhd_splits.json")
+    if not doc or not isinstance(doc.get("tickers"), dict):
+        return {}
+    out: dict[str, set[str]] = {}
+    for sym, rec in doc["tickers"].items():
+        if not isinstance(rec, dict) or rec.get("status") != "OK":
+            continue
+        dates: set[str] = set()
+        for sp in rec.get("splits") or []:
+            if isinstance(sp, dict) and isinstance(sp.get("date"), str) and sp["date"].strip():
+                dates.add(sp["date"].strip()[:10])
+        if dates:
+            out[str(sym).strip().upper().split(".")[0]] = dates
+    return out
+
+
 def build_corporate_actions_summary(
     out_dir: Path,
     *,
     disclosure_home: Path,
     market_home: Path,
+    eodhd_home: Path | None = None,
     recon_summary: dict[str, Any] | None = None,
     run_network: bool = True,
     stockanalysis_limit: int = 15,
@@ -1006,6 +1071,7 @@ def build_corporate_actions_summary(
             splits_doc = collect_eodhd_targeted_splits(
                 out_dir,
                 recon_summary,
+                eodhd_home=eodhd_home,
                 token=eodhd_token,
                 fetcher=fetcher,
             )
@@ -1077,6 +1143,7 @@ __all__ = [
     "collect_stockanalysis_dividends",
     "collect_tradingview_egypt_fundamentals",
     "extract_official_egx_corporate_actions",
+    "load_eodhd_split_dates",
     "parse_foudalens_corporate_actions_html",
     "parse_stockanalysis_dividend_json",
 ]

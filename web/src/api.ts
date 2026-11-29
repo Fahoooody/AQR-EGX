@@ -161,6 +161,13 @@ export const api = {
     const qs = p.toString();
     return get(`/research/fundamentals${qs ? `?${qs}` : ""}`, S.FundamentalsOverviewOut);
   },
+  researchAdmissionReadiness: (params?: { status?: string; limit?: number }) => {
+    const p = new URLSearchParams();
+    if (params?.status) p.set("status", params.status);
+    if (params?.limit !== undefined) p.set("limit", String(params.limit));
+    const qs = p.toString();
+    return get(`/research/admission-readiness${qs ? `?${qs}` : ""}`, S.AdmissionReadinessOverviewOut);
+  },
   verifyNumericFact: (body: S.NumericFactVerifyBody) => send("POST", "/actions/numeric-fact-verify", body, S.ActionResult),
   // The owner's saved questions (T-023). The address carries a thread id, never a record key, because a key holds "@".
   questions: () => get("/questions", S.SavedQuestionList),

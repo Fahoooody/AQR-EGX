@@ -128,6 +128,18 @@ class FundamentalsOverviewPayload(A.Model):
     rows: list[dict[str, Any]] = []
 
 
+class AdmissionReadinessOverviewPayload(A.Model):
+    status: str
+    admission: str = "RESEARCH_ONLY"
+    production_eligible: bool = False
+    calendar_verified: bool = False
+    canonical_admitted: bool = False
+    generated_at_utc: str | None = None
+    snapshot_file: str | None = None
+    counts_by_status: dict[str, int] = {}
+    securities: list[dict[str, Any]] = []
+
+
 def macro_overview(svc: ReadService, macro_home: Path | None) -> A.Envelope[MacroOverviewPayload]:
     db_path = (macro_home / "egypt_macro.sqlite") if (svc.mode == "real" and macro_home is not None) else None
     if db_path is None or not db_path.is_file():
@@ -296,16 +308,37 @@ def reconciliation_overview(
     )
 
 
+_JSON_FILE_LOCK = threading.Lock()
+_JSON_FILE_CACHE: dict[Path, tuple[tuple[int, int], dict[str, Any]]] = {}
+
+
 def _read_real_json_file(path: Path | None) -> tuple[str, dict[str, Any] | None]:
     if path is None or not path.is_file():
         return "UNAVAILABLE", None
     try:
-        doc = json.loads(path.read_text(encoding="utf-8-sig"))
+        resolved = path.resolve()
+        st = resolved.stat()
+    except OSError:
+        return "INVALID", None
+    sig = (st.st_mtime_ns, st.st_size)
+    with _JSON_FILE_LOCK:
+        hit = _JSON_FILE_CACHE.get(resolved)
+        if hit is not None and hit[0] == sig:
+            return "OK", dict(hit[1])
+    try:
+        doc = json.loads(resolved.read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return "INVALID", None
     if not isinstance(doc, dict):
         return "INVALID", None
-    return "OK", doc
+    with _JSON_FILE_LOCK:
+        try:
+            post_st = resolved.stat()
+        except OSError:
+            post_st = None
+        if post_st is not None and (post_st.st_mtime_ns, post_st.st_size) == sig:
+            _JSON_FILE_CACHE[resolved] = (sig, doc)
+    return "OK", dict(doc)
 
 
 def _safe_int(val: Any, default: int = 0) -> int:
@@ -497,7 +530,61 @@ def fundamentals_overview(
     )
 
 
+def admission_readiness_overview(
+    svc: ReadService,
+    enrichment_home: Path | None,
+    *,
+    status: str | None = None,
+    limit: int = 250,
+) -> A.Envelope[AdmissionReadinessOverviewPayload]:
+    if type(limit) is not int or limit < 1 or limit > 500:
+        raise ValueError("limit must be between 1 and 500")
+    adm_path = (
+        (enrichment_home / "ADMISSION_READINESS.json")
+        if (svc.mode == "real" and enrichment_home is not None)
+        else None
+    )
+    st, doc = _read_real_json_file(adm_path)
+    if st != "OK" or doc is None:
+        return A.Envelope[AdmissionReadinessOverviewPayload](
+            meta=svc.meta("RESEARCH"),
+            data=AdmissionReadinessOverviewPayload(status=st),
+        )
+    raw_secs = doc.get("securities")
+    raw_counts = doc.get("counts_by_status")
+    if not isinstance(raw_secs, list) or (raw_counts is not None and not isinstance(raw_counts, dict)):
+        return A.Envelope[AdmissionReadinessOverviewPayload](
+            meta=svc.meta("RESEARCH"),
+            data=AdmissionReadinessOverviewPayload(status="INVALID"),
+        )
+    try:
+        counts = {str(k): _safe_int(v, 0) for k, v in (raw_counts or {}).items()}
+    except ValueError:
+        return A.Envelope[AdmissionReadinessOverviewPayload](
+            meta=svc.meta("RESEARCH"),
+            data=AdmissionReadinessOverviewPayload(status="INVALID"),
+        )
+    wanted_status = status.strip().upper() if status and status.strip() else None
+    secs = [
+        s for s in raw_secs
+        if isinstance(s, dict) and (not wanted_status or str(s.get("status") or "").upper() == wanted_status)
+    ]
+    return A.Envelope[AdmissionReadinessOverviewPayload](
+        meta=svc.meta("RESEARCH"),
+        data=AdmissionReadinessOverviewPayload(
+            status="OK",
+            calendar_verified=bool(doc.get("calendar_verified", False)),
+            canonical_admitted=bool(doc.get("canonical_admitted", False)),
+            generated_at_utc=_opt_str(doc.get("generated_at_utc") or doc.get("evaluated_at_utc")),
+            snapshot_file=_opt_str(doc.get("snapshot_file")),
+            counts_by_status=counts,
+            securities=secs[:limit],
+        ),
+    )
+
+
 __all__ = [
+    "AdmissionReadinessOverviewPayload",
     "CorporateActionsOverviewPayload",
     "DisclosuresOverviewPayload",
     "FundamentalsOverviewPayload",
@@ -505,6 +592,7 @@ __all__ = [
     "MacroSeriesRow",
     "ReconciliationOverviewPayload",
     "TaggedDisclosureRow",
+    "admission_readiness_overview",
     "corporate_actions_overview",
     "disclosures_overview",
     "fundamentals_overview",

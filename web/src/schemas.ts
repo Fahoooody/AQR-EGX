@@ -1539,11 +1539,38 @@ export const FundamentalsOverviewOut = z.object({
   rows: z.array(FundamentalRow).default([]),
 });
 
+export const AdmissionReadinessRow = z.object({
+  symbol: z.string(),
+  isin: z.string(),
+  status: z.string(),
+  reasons: z.array(z.string()).default([]),
+  bar_count: z.number().default(0),
+  official_bars: z.number().default(0),
+  earliest_date: z.string().nullable().default(null),
+  latest_date: z.string().nullable().default(null),
+  cross_source_status: z.string().nullable().default(null),
+  calendar_verified: z.boolean().default(false),
+}).passthrough();
+
+export const AdmissionReadinessOverviewOut = z.object({
+  status: z.string(),
+  admission: z.string().default("RESEARCH_ONLY"),
+  production_eligible: z.boolean().default(false),
+  calendar_verified: z.boolean().default(false),
+  canonical_admitted: z.boolean().default(false),
+  generated_at_utc: z.string().nullable().default(null),
+  snapshot_file: z.string().nullable().default(null),
+  counts_by_status: z.record(z.string(), z.number()).default({}),
+  securities: z.array(AdmissionReadinessRow).default([]),
+});
+
 export type TCorporateActionEventRow = z.infer<typeof CorporateActionEventRow>;
 export type TStockAnalysisTickerDividends = z.infer<typeof StockAnalysisTickerDividends>;
 export type TCorporateActionsOverviewOut = z.infer<typeof CorporateActionsOverviewOut>;
 export type TFundamentalRow = z.infer<typeof FundamentalRow>;
 export type TFundamentalsOverviewOut = z.infer<typeof FundamentalsOverviewOut>;
+export type TAdmissionReadinessRow = z.infer<typeof AdmissionReadinessRow>;
+export type TAdmissionReadinessOverviewOut = z.infer<typeof AdmissionReadinessOverviewOut>;
 
 // --------------------------------------------------------------------------- T-134 Gemini Hydrogen agent
 export const HydrogenToolSpec = z.object({

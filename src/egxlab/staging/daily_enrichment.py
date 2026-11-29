@@ -270,12 +270,18 @@ def run_enrichment(
     recon = reconcile_eodhd_vs_official(market_home, eodhd_home)
     _atomic_write_json(out_dir / "reconciliation_summary.json", recon)
 
+    from egxlab.staging.research_admission_check import evaluate_admission_readiness
+
+    readiness = evaluate_admission_readiness(market_home, eodhd_home)
+    _atomic_write_json(out_dir / "ADMISSION_READINESS.json", readiness)
+
     corp_summary: dict[str, Any] | None = None
     if run_corporate_actions:
         corp_summary = build_corporate_actions_summary(
             out_dir,
             disclosure_home=disclosure_home,
             market_home=market_home,
+            eodhd_home=eodhd_home,
             recon_summary=recon,
             run_network=effective_network,
             stockanalysis_limit=stockanalysis_limit,
@@ -290,6 +296,7 @@ def run_enrichment(
         "macro_inserted": macro_summary.get("total_inserted") if macro_summary else None,
         "disclosures_tagged": tagged.get("total_sightings", 0),
         "reconciliation_stocks": recon.get("stocks_compared", 0),
+        "admission_counts": readiness.get("counts_by_status") or {},
         "corporate_actions_upcoming": ((corp_summary or {}).get("sources") or {}).get("foudalens", {}).get("upcoming_count"),
         "official_corporate_actions": ((corp_summary or {}).get("sources") or {}).get("egx_official_disclosures", {}).get("action_count"),
         "fundamentals_rows": ((corp_summary or {}).get("sources") or {}).get("tradingview_fundamentals", {}).get("row_count"),

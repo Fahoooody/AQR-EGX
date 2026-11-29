@@ -37,6 +37,7 @@ from egxlab.extract.common import CAIRO
 
 DEFAULT_MODEL = "gemini-4-hydrogen"
 INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1/interactions"
+TRANSIENT_HTTP_CODES = frozenset({429, 500, 502, 503, 504})
 MAX_TOOL_TURNS = 8
 MAX_TOOL_OUTPUT_CHARS = 12_000
 MAX_SESSIONS = 32
@@ -50,6 +51,19 @@ _ISIN_RE = re.compile(r"\b([A-Z]{2}[A-Z0-9]{9}[0-9])\b")
 class HydrogenUpstreamError(RuntimeError):
     """Raised when the upstream Gemini Interactions request fails."""
 
+    def __init__(self, message: str, *, status_code: int | None = None) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+def _resolve_model() -> str:
+    return (os.environ.get("EGXLAB_HYDROGEN_MODEL") or "").strip() or DEFAULT_MODEL
+
+
+def _resolve_fallback_model() -> str | None:
+    val = (os.environ.get("EGXLAB_HYDROGEN_FALLBACK_MODEL") or "").strip()
+    return val or None
+
 
 def _resolve_api_key() -> tuple[str | None, str | None]:
     for name in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):
@@ -59,29 +73,49 @@ def _resolve_api_key() -> tuple[str | None, str | None]:
     return None, None
 
 
-def _default_http_post(payload: dict[str, Any], api_key: str) -> dict[str, Any]:
+def _default_http_post(
+    payload: dict[str, Any],
+    api_key: str,
+    *,
+    sleep_fn: Callable[[float], None] = time.sleep,
+) -> dict[str, Any]:
     headers = {"x-goog-api-key": api_key, "content-type": "application/json"}
-    try:
-        resp = httpx.post(INTERACTIONS_URL, json=payload, headers=headers, timeout=60.0)
-    except httpx.HTTPError as exc:
-        raise HydrogenUpstreamError(f"Gemini request failed ({type(exc).__name__}).") from exc
-    if resp.status_code >= 400:
-        detail = ""
+    delays = (0.8, 1.6)
+    last_exc: HydrogenUpstreamError | None = None
+    for attempt in range(len(delays) + 1):
         try:
-            body = resp.json()
-            err = body.get("error") if isinstance(body, dict) else None
-            if isinstance(err, dict):
-                detail = str(err.get("message") or err.get("status") or "")[:200]
-        except ValueError:
-            detail = (resp.text or "")[:200]
-        raise HydrogenUpstreamError(f"Gemini API returned HTTP {resp.status_code}" + (f": {detail}" if detail else "."))
-    try:
-        data = resp.json()
-    except ValueError as exc:
-        raise HydrogenUpstreamError("Gemini API returned invalid JSON.") from exc
-    if not isinstance(data, dict):
-        raise HydrogenUpstreamError("Gemini API returned an unexpected payload type.")
-    return data
+            resp = httpx.post(INTERACTIONS_URL, json=payload, headers=headers, timeout=60.0)
+        except httpx.HTTPError as exc:
+            last_exc = HydrogenUpstreamError(f"Gemini request failed ({type(exc).__name__}).")
+            if attempt < len(delays):
+                sleep_fn(delays[attempt])
+                continue
+            raise last_exc from exc
+        if resp.status_code in TRANSIENT_HTTP_CODES and attempt < len(delays):
+            sleep_fn(delays[attempt])
+            continue
+        if resp.status_code >= 400:
+            detail = ""
+            try:
+                body = resp.json()
+                err = body.get("error") if isinstance(body, dict) else None
+                if isinstance(err, dict):
+                    detail = str(err.get("message") or err.get("status") or "")[:200]
+            except ValueError:
+                detail = (resp.text or "")[:200]
+            raise HydrogenUpstreamError(
+                f"Gemini API returned HTTP {resp.status_code}" + (f": {detail}" if detail else "."),
+                status_code=int(resp.status_code),
+            )
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            raise HydrogenUpstreamError("Gemini API returned invalid JSON.") from exc
+        if not isinstance(data, dict):
+            raise HydrogenUpstreamError("Gemini API returned an unexpected payload type.")
+        return data
+    assert last_exc is not None
+    raise last_exc
 
 
 def _compact_json(value: Any, limit: int = MAX_TOOL_OUTPUT_CHARS) -> str:
@@ -167,6 +201,7 @@ class HydrogenService:
             "get_portfolio_and_ledger": self._tool_get_portfolio_and_ledger,
             "get_research_enrichment": self._tool_get_research_enrichment,
             "get_corporate_actions_and_fundamentals": self._tool_get_corporate_actions_and_fundamentals,
+            "get_admission_readiness": self._tool_get_admission_readiness,
             "ask_library": self._tool_ask_library,
             "get_ml_status": self._tool_get_ml_status,
             "list_quant_engines": self._tool_list_quant_engines,
@@ -174,6 +209,7 @@ class HydrogenService:
             "save_research_question": self._tool_save_research_question,
             "get_collection_status": self._tool_get_collection_status,
             "run_data_collection": self._tool_run_data_collection,
+            "build_market_snapshot": self._tool_build_market_snapshot,
         }
 
     # ---------------------------------------------------------------------------------------------- status & session
@@ -182,7 +218,7 @@ class HydrogenService:
         live_ready = bool(key) or self._http_post is not None
         return A.HydrogenStatus(
             agent_name="Hydrogen",
-            model=DEFAULT_MODEL,
+            model=_resolve_model(),
             mode="gemini" if live_ready else "local_command",
             gemini_configured=live_ready,
             key_source=source or ("injected" if self._http_post is not None else None),
@@ -210,14 +246,18 @@ class HydrogenService:
             f"Current application mode: {self.settings.mode}. Current date: {date.today().isoformat()}.\n"
             "Rules you MUST obey:\n"
             "1. Use your registered tools to inspect system state, market data, reports, research/macro/disclosures/"
-            "reconciliation, quant engines/experiments, UI navigation, theme, and bounded collection.\n"
+            "reconciliation, corporate actions, multi-year dividends, TradingView EGX fundamentals, admission readiness, "
+            "quant engines/experiments, UI navigation, theme, offline market snapshot builds, and bounded collection.\n"
             "2. Preserve RESEARCH_ONLY, DEMO, and unverified labels honestly. Never claim canonical price admission, "
             "calendar verification, or order execution — EGX Quant Lab never places trades.\n"
             "3. When the user asks to open/show/navigate to a screen or stock, call navigate_app so the UI moves "
             "immediately.\n"
-            "4. For run_data_collection: macro_refresh and enrichment_refresh spend 0 EGX/EODHD quota; live "
-            "disclosures_catchup and eodhd_capture only run when the user checked 'Allow live quota collection'.\n"
-            "5. Be crisp, direct, and factual: cite only numbers and identifiers observed in tool results."
+            "4. For run_data_collection: macro_refresh, enrichment_refresh, and corporate_actions_refresh spend 0 "
+            "EGX/EODHD quota; live disclosures_catchup, eodhd_capture, and eodhd_splits only run when dry_run=false "
+            "AND the user checked 'Allow live quota collection'.\n"
+            "5. build_market_snapshot runs offline from retained collector captures & disclosure ledger (0 external quota) "
+            "when dry_run=false in real mode.\n"
+            "6. Be crisp, direct, and factual: cite only numbers and identifiers observed in tool results."
         )
 
     # --------------------------------------------------------------------------------------------------- chat driver
@@ -237,18 +277,30 @@ class HydrogenService:
         traces: list[A.HydrogenToolTrace] = []
         key, _ = _resolve_api_key()
         post_fn = self._http_post or (_default_http_post if key else None)
+        active_model = _resolve_model()
 
         if post_fn is not None:
-            reply, new_interaction_id, loop_ok = self._run_gemini_loop(
+            reply, new_interaction_id, loop_ok, fallback_reason, active_model = self._run_gemini_loop(
                 post_fn=post_fn,
                 api_key=key or "",
+                model=active_model,
+                fallback_model=_resolve_fallback_model(),
                 message=message,
                 prev_id=prev_id,
                 ui_context=req.ui_context,
                 ctx=ctx,
                 traces=traces,
             )
-            mode_used = "gemini"
+            if fallback_reason is not None and not traces:
+                local_reply = self._run_local_fallback(
+                    message=message, ui_context=req.ui_context, ctx=ctx, traces=traces
+                )
+                reply = f"[Gemini upstream unavailable ({fallback_reason}); answered via Local Command Mode]\n\n{local_reply}"
+                new_interaction_id = prev_id
+                loop_ok = True
+                mode_used = "local_command"
+            else:
+                mode_used = "gemini"
         else:
             reply = self._run_local_fallback(message=message, ui_context=req.ui_context, ctx=ctx, traces=traces)
             new_interaction_id = prev_id
@@ -257,7 +309,7 @@ class HydrogenService:
 
         with self._lock:
             state = self._sessions.setdefault(sid, {"previous_interaction_id": None, "turns": 0})
-            if loop_ok:
+            if loop_ok and mode_used == "gemini" and new_interaction_id:
                 state["previous_interaction_id"] = new_interaction_id
             state["turns"] = int(state.get("turns") or 0) + 1
             self._trim_sessions_locked()
@@ -265,7 +317,7 @@ class HydrogenService:
         return A.HydrogenChatOut(
             ok=loop_ok,
             session_id=sid,
-            model=DEFAULT_MODEL,
+            model=active_model,
             mode=mode_used,
             reply=reply,
             interaction_id=new_interaction_id if loop_ok else prev_id,
@@ -273,17 +325,26 @@ class HydrogenService:
             ui_actions=ctx.ui_actions,
         )
 
+    @staticmethod
+    def _is_transient_upstream_error(exc: HydrogenUpstreamError) -> bool:
+        if exc.status_code in TRANSIENT_HTTP_CODES:
+            return True
+        msg = str(exc)
+        return any(f"HTTP {code}" in msg for code in TRANSIENT_HTTP_CODES) or "failed (" in msg
+
     def _run_gemini_loop(
         self,
         *,
         post_fn: Callable[[dict[str, Any], str], dict[str, Any]],
         api_key: str,
+        model: str,
+        fallback_model: str | None,
         message: str,
         prev_id: str | None,
         ui_context: dict[str, Any] | None,
         ctx: _ExecutionContext,
         traces: list[A.HydrogenToolTrace],
-    ) -> tuple[str, str | None, bool]:
+    ) -> tuple[str, str | None, bool, str | None, str]:
         tools = [t.as_gemini_tool() for t in self._tool_defs]
         system_instruction = self._system_instruction()
         context_prefix = ""
@@ -291,10 +352,11 @@ class HydrogenService:
             context_prefix = f"[Active UI context: {json.dumps(ui_context, default=str)[:400]}]\n"
         next_input: Any = f"{context_prefix}{message}"
         current_prev = prev_id
+        current_model = model
 
-        for _turn in range(MAX_TOOL_TURNS):
+        for turn in range(MAX_TOOL_TURNS):
             payload: dict[str, Any] = {
-                "model": DEFAULT_MODEL,
+                "model": current_model,
                 "system_instruction": system_instruction,
                 "tools": tools,
                 "input": next_input,
@@ -305,7 +367,20 @@ class HydrogenService:
             try:
                 resp = post_fn(payload, api_key)
             except HydrogenUpstreamError as exc:
-                return f"Gemini 4 Hydrogen upstream error: {exc}", prev_id, False
+                if turn == 0 and fallback_model and fallback_model != current_model and self._is_transient_upstream_error(exc):
+                    current_model = fallback_model
+                    fallback_payload = {**payload, "model": current_model}
+                    fallback_payload.pop("previous_interaction_id", None)
+                    try:
+                        resp = post_fn(fallback_payload, api_key)
+                    except HydrogenUpstreamError as exc2:
+                        if self._is_transient_upstream_error(exc2):
+                            return "", prev_id, False, str(exc2), current_model
+                        return f"Gemini upstream error: {exc2}", prev_id, False, None, current_model
+                elif turn == 0 and self._is_transient_upstream_error(exc):
+                    return "", prev_id, False, str(exc), current_model
+                else:
+                    return f"Gemini upstream error: {exc}", prev_id, False, None, current_model
 
             interaction_id = resp.get("id") if isinstance(resp.get("id"), str) else current_prev
             steps = resp.get("steps") if isinstance(resp.get("steps"), list) else []
@@ -313,7 +388,7 @@ class HydrogenService:
 
             if not calls:
                 text = self._extract_reply_text(resp, steps)
-                return text or "Done (no text returned).", interaction_id, True
+                return text or "Done (no text returned).", interaction_id, True, None, current_model
 
             result_steps: list[dict[str, Any]] = []
             for call in calls:
@@ -338,7 +413,7 @@ class HydrogenService:
             current_prev = interaction_id
             next_input = result_steps
 
-        return "Reached maximum tool turns (8) before final response.", prev_id, False
+        return "Reached maximum tool turns (8) before final response.", prev_id, False, None, current_model
 
     @staticmethod
     def _extract_reply_text(resp: dict[str, Any], steps: list[dict[str, Any]]) -> str:
@@ -448,6 +523,16 @@ class HydrogenService:
                 f"Corporate actions & fundamentals (RESEARCH_ONLY): upcoming={up_cnt}, "
                 f"official_egx_actions={off_cnt}, fundamentals_stocks={tv_cnt}."
             )
+
+        if "admission" in lower or "readiness" in lower:
+            adm = run("get_admission_readiness", {"limit": 20})
+            sections.append(
+                f"Admission readiness ({adm.get('status')}): {json.dumps(adm.get('counts_by_status') or {})}."
+            )
+
+        if "rebuild snapshot" in lower or "build snapshot" in lower or "market build" in lower:
+            res = run("build_market_snapshot", {"dry_run": "confirm" not in lower})
+            sections.append(str(res.get("message") or _compact_json(res, 400)))
 
         if "quant" in lower or "engine" in lower:
             q = run("list_quant_engines", {})
@@ -711,6 +796,57 @@ class HydrogenService:
             },
         }
 
+    def _tool_get_admission_readiness(self, args: dict[str, Any], _ctx: _ExecutionContext) -> dict[str, Any]:
+        status = str(args.get("status") or "").strip() or None
+        limit = min(max(1, int(args.get("limit") or 30)), 250)
+        adm = EV.admission_readiness_overview(self.svc, self.enrichment_home, status=status, limit=limit).data
+        return {
+            "ok": True,
+            "admission": adm.admission,
+            "status": adm.status,
+            "calendar_verified": adm.calendar_verified,
+            "canonical_admitted": adm.canonical_admitted,
+            "snapshot_file": adm.snapshot_file,
+            "counts_by_status": adm.counts_by_status,
+            "securities": adm.securities,
+        }
+
+    def _tool_build_market_snapshot(self, args: dict[str, Any], ctx: _ExecutionContext) -> dict[str, Any]:
+        dry_run = bool(args.get("dry_run", True))
+        if self.settings.mode != "real":
+            return {"ok": False, "dry_run": dry_run, "message": "Refused: offline snapshot builds are disabled in demo mode."}
+        if self.collector_root is None or self.market_home is None:
+            return {"ok": False, "dry_run": dry_run, "message": "Refused: --collector-root and --market-home are required."}
+        if dry_run:
+            return {
+                "ok": True,
+                "dry_run": True,
+                "message": (
+                    f"Dry run: would rebuild market snapshot offline (0 quota) from {self.collector_root} "
+                    f"into {self.market_home} using disclosure ledger {self.disclosure_home}."
+                ),
+            }
+        from egxlab.market.build import build as build_market, write_snapshot
+
+        doc = build_market(
+            self.collector_root,
+            disclosure_home=self.disclosure_home,
+            retired_components=("yahoo_price_history", "mubasher"),
+        )
+        snap_path = write_snapshot(doc, self.market_home)
+        outcome = doc.get("outcome") or {}
+        ctx.ui_actions.append(A.HydrogenUIAction(
+            kind="refresh_ui", label="Refresh market snapshot", params={"scopes": ["market"]}
+        ))
+        return {
+            "ok": True,
+            "dry_run": False,
+            "snapshot_file": snap_path.name,
+            "outcome_state": outcome.get("state"),
+            "securities": (doc.get("counts") or {}).get("securities"),
+            "message": f"Built snapshot {snap_path.name} offline (outcome={outcome.get('state')}, 0 quota).",
+        }
+
     def _tool_ask_library(self, args: dict[str, Any], _ctx: _ExecutionContext) -> dict[str, Any]:
         from egxlab import library as LIB
 
@@ -867,7 +1003,6 @@ class HydrogenService:
                 return {"ok": True, "target": target, "dry_run": True,
                         "message": f"Dry run: would recompute enrichment & admission readiness into {self.enrichment_home} (0 EGX/EODHD quota)."}
             from egxlab.staging.daily_enrichment import run_enrichment
-            from egxlab.staging.research_admission_check import evaluate_admission_readiness
 
             summary = run_enrichment(
                 market_home=self.market_home,
@@ -877,14 +1012,12 @@ class HydrogenService:
                 out_dir=self.enrichment_home,
                 run_macro=False,
             )
-            readiness = evaluate_admission_readiness(self.market_home, eodhd_home)
-            self._atomic_write_json(self.enrichment_home / "ADMISSION_READINESS.json", readiness)
             ctx.ui_actions.append(A.HydrogenUIAction(
                 kind="refresh_ui", label="Refresh enrichment views", params={"scopes": ["research"]}
             ))
             return {"ok": True, "target": target, "dry_run": False,
                     "message": f"Enrichment refresh complete ({summary.get('reconciliation_stocks', 0)} reconciled stocks, 0 EGX/EODHD quota).",
-                    "summary": summary, "counts_by_status": readiness.get("counts_by_status")}
+                    "summary": summary, "counts_by_status": summary.get("admission_counts")}
 
         if target == "corporate_actions_refresh":
             if self.market_home is None or self.enrichment_home is None:
@@ -934,7 +1067,12 @@ class HydrogenService:
             from egxlab.staging.corporate_actions import _load_json_if_valid, collect_eodhd_targeted_splits
 
             recon = _load_json_if_valid(self.enrichment_home / "reconciliation_summary.json")
-            res = collect_eodhd_targeted_splits(self.enrichment_home, recon, max_calls=2)
+            res = collect_eodhd_targeted_splits(
+                self.enrichment_home,
+                recon,
+                eodhd_home=self._resolve_eodhd_home(),
+                max_calls=2,
+            )
             ctx.ui_actions.append(A.HydrogenUIAction(
                 kind="refresh_ui", label="Refresh split history", params={"scopes": ["research"]}
             ))
@@ -1103,6 +1241,18 @@ class HydrogenService:
                 },
             ),
             _ToolDef(
+                name="get_admission_readiness",
+                category="research",
+                description="Inspect RESEARCH_ONLY per-security admission readiness (ELIGIBLE_RESEARCH_ONLY, QUARANTINED_CONFLICT, INSUFFICIENT_HISTORY, EXCLUDED_NON_EQUITY).",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "status": {"type": "string"},
+                        "limit": {"type": "integer"},
+                    },
+                },
+            ),
+            _ToolDef(
                 name="ask_library",
                 category="research",
                 description="Search cited documents in the local EGX Quant Lab research library.",
@@ -1190,6 +1340,18 @@ class HydrogenService:
                     "required": ["target"],
                 },
             ),
+            _ToolDef(
+                name="build_market_snapshot",
+                category="collection",
+                mutates_state=True,
+                description="Rebuild the Market Data snapshot offline from retained captures & disclosure ledger (0 external quota). Default dry_run=true.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "dry_run": {"type": "boolean"},
+                    },
+                },
+            ),
         ]
 
 
@@ -1212,6 +1374,15 @@ def _summarize_tool_result(name: str, out: dict[str, Any]) -> str:
         return str(out.get("message") or f"target={out.get('target')}")[:120]
     if name == "get_collection_status":
         return f"state={out.get('state')}"
+    if name == "get_corporate_actions_and_fundamentals":
+        fund = out.get("fundamentals") or {}
+        fund_cnt = fund.get("filtered_count", fund.get("row_count", 0))
+        return f"upcoming={len(out.get('upcoming_events') or [])}, official={len(out.get('official_actions') or [])}, fundamentals={fund_cnt}"
+    if name == "get_admission_readiness":
+        counts = out.get("counts_by_status") or {}
+        return f"eligible={counts.get('ELIGIBLE_RESEARCH_ONLY', 0)}, conflict={counts.get('QUARANTINED_CONFLICT', 0)}, listed={len(out.get('securities') or [])}"
+    if name == "build_market_snapshot":
+        return str(out.get("message") or f"ok={out.get('ok')}")[:120]
     return "ok"
 
 

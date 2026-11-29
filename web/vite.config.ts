@@ -7,7 +7,28 @@ export default defineConfig({
   plugins: [react()],
   base: "/",
   resolve: { alias: { "@/": "/src/" } },   // shadcn-style imports; tsconfig "paths" holds the same mapping
-  build: { outDir: "dist", assetsDir: "assets", sourcemap: false, chunkSizeWarningLimit: 900 },
+  build: {
+    outDir: "dist",
+    assetsDir: "assets",
+    sourcemap: false,
+    chunkSizeWarningLimit: 900,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes("node_modules/react/") || id.includes("node_modules/react-dom/") || id.includes("node_modules\\react\\") || id.includes("node_modules\\react-dom\\")) {
+            return "vendor-react";
+          }
+          if (id.includes("node_modules/@tanstack/react-query") || id.includes("node_modules\\@tanstack\\react-query")) {
+            return "vendor-query";
+          }
+          if (id.includes("node_modules/zod") || id.includes("node_modules\\zod")) {
+            return "vendor-zod";
+          }
+          return undefined;
+        },
+      },
+    },
+  },
   server: { host: "127.0.0.1", port: 5173, strictPort: true, proxy: { "/api": "http://127.0.0.1:8765" } },
   // Heavy full-App jsdom tests are CPU-contended with more workers (measured; see usability.test.tsx FULL_APP_TIMEOUT_MS).
   test: { maxWorkers: "50%", environment: "node", include: ["src/**/*.test.ts", "src/**/*.test.tsx"] },   // .tsx tests opt into jsdom per file

@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { THydrogenToolTrace, THydrogenUIAction } from "../schemas";
 import "./hydrogen.css";
@@ -8,18 +8,66 @@ interface ChatEntry {
   id: string;
   role: "user" | "agent";
   text: string;
+  failedPrompt?: string;
   traces?: THydrogenToolTrace[];
   actions?: THydrogenUIAction[];
 }
 
+const STORAGE_KEY = "egx_hydrogen_state_v1";
+const MAX_PERSISTED_ENTRIES = 40;
+
+const DEFAULT_WELCOME: ChatEntry = {
+  id: "welcome",
+  role: "agent",
+  text:
+    "Hydrogen ready. Ask me to navigate views, inspect EGX market cards, corporate actions/fundamentals, " +
+    "admission readiness, run RESEARCH_ONLY quant experiments, or refresh collection & enrichment.",
+};
+
 const QUICK_COMMANDS = [
   "System status",
   "Open Research",
-  "Show enrichment & macro",
+  "Upcoming dividends",
+  "Top EGX fundamentals",
+  "Admission readiness",
+  "Refresh corporate actions",
   "Collection catch-up status",
-  "List quant engines",
-  "Switch to light theme",
 ];
+
+function renderFormattedReply(text: string): ReactNode[] {
+  return text.split("\n").map((line, lineIdx, arr) => {
+    const tokens = line.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+    return (
+      <span key={lineIdx}>
+        {tokens.map((tok, i) => {
+          if (tok.startsWith("**") && tok.endsWith("**") && tok.length > 4) {
+            return <strong key={i}>{tok.slice(2, -2)}</strong>;
+          }
+          if (tok.startsWith("`") && tok.endsWith("`") && tok.length > 2) {
+            return <code key={i}>{tok.slice(1, -1)}</code>;
+          }
+          return tok;
+        })}
+        {lineIdx < arr.length - 1 ? "\n" : null}
+      </span>
+    );
+  });
+}
+
+function loadPersistedState(): { sessionId: string | null; entries: ChatEntry[] } {
+  try {
+    const raw = window.sessionStorage.getItem(STORAGE_KEY);
+    if (!raw) return { sessionId: null, entries: [DEFAULT_WELCOME] };
+    const parsed = JSON.parse(raw) as { sessionId?: unknown; entries?: unknown };
+    const sid = typeof parsed.sessionId === "string" ? parsed.sessionId : null;
+    const rows = Array.isArray(parsed.entries)
+      ? parsed.entries.filter((r): r is ChatEntry => typeof r === "object" && r !== null && typeof (r as ChatEntry).id === "string" && typeof (r as ChatEntry).text === "string")
+      : [];
+    return { sessionId: sid, entries: rows.length > 0 ? rows.slice(-MAX_PERSISTED_ENTRIES) : [DEFAULT_WELCOME] };
+  } catch {
+    return { sessionId: null, entries: [DEFAULT_WELCOME] };
+  }
+}
 
 export interface HydrogenAgentProps {
   open: boolean;
@@ -29,20 +77,27 @@ export interface HydrogenAgentProps {
 }
 
 export function HydrogenAgent({ open, onClose, uiContext, onUiAction }: HydrogenAgentProps) {
-  const [sessionId, setSessionId] = useState<string | null>(null);
+  const initialRef = useRef<{ sessionId: string | null; entries: ChatEntry[] } | null>(null);
+  if (initialRef.current === null) {
+    initialRef.current = loadPersistedState();
+  }
+  const [sessionId, setSessionId] = useState<string | null>(initialRef.current.sessionId);
   const [confirmLiveQuota, setConfirmLiveQuota] = useState(false);
   const [draft, setDraft] = useState("");
-  const [entries, setEntries] = useState<ChatEntry[]>([
-    {
-      id: "welcome",
-      role: "agent",
-      text:
-        "Hydrogen ready. Ask me to navigate views, inspect EGX market cards, run RESEARCH_ONLY quant experiments, " +
-        "inspect macro/disclosures/reconciliation, or run collection & enrichment.",
-    },
-  ]);
+  const [entries, setEntries] = useState<ChatEntry[]>(initialRef.current.entries);
   const inputRef = useRef<HTMLInputElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ sessionId, entries: entries.slice(-MAX_PERSISTED_ENTRIES) }),
+      );
+    } catch {
+      // Ignore quota / unavailable sessionStorage
+    }
+  }, [sessionId, entries]);
 
   const statusQuery = useQuery({
     queryKey: ["hydrogen-status"],
@@ -78,7 +133,7 @@ export function HydrogenAgent({ open, onClose, uiContext, onUiAction }: Hydrogen
         confirm_live_quota: confirmLiveQuota,
         ui_context: uiContext,
       }),
-    onSuccess: (env) => {
+    onSuccess: (env, sentMessage) => {
       const out = env.data;
       setSessionId(out.session_id);
       for (const act of out.ui_actions) {
@@ -90,12 +145,13 @@ export function HydrogenAgent({ open, onClose, uiContext, onUiAction }: Hydrogen
           id: `agent-${Date.now()}-${cur.length}`,
           role: "agent",
           text: out.reply,
+          failedPrompt: out.ok ? undefined : sentMessage,
           traces: out.tool_traces,
           actions: out.ui_actions,
         },
       ]);
     },
-    onError: (err) => {
+    onError: (err, sentMessage) => {
       const msg = err instanceof Error ? err.message : String(err);
       setEntries((cur) => [
         ...cur,
@@ -103,6 +159,7 @@ export function HydrogenAgent({ open, onClose, uiContext, onUiAction }: Hydrogen
           id: `err-${Date.now()}-${cur.length}`,
           role: "agent",
           text: `Command failed: ${msg}`,
+          failedPrompt: sentMessage,
         },
       ]);
     },
@@ -112,6 +169,11 @@ export function HydrogenAgent({ open, onClose, uiContext, onUiAction }: Hydrogen
     mutationFn: () => api.agentReset(sessionId),
     onSuccess: (env) => {
       setSessionId(env.data.session_id);
+      try {
+        window.sessionStorage.removeItem(STORAGE_KEY);
+      } catch {
+        // Ignore
+      }
       setEntries([
         {
           id: `reset-${Date.now()}`,
@@ -184,7 +246,20 @@ export function HydrogenAgent({ open, onClose, uiContext, onUiAction }: Hydrogen
         <div ref={logRef} className="hg-log" aria-live="polite">
           {entries.map((entry) => (
             <div key={entry.id} className={`hg-msg ${entry.role}`}>
-              <div>{entry.text}</div>
+              <div>{entry.role === "agent" ? renderFormattedReply(entry.text) : entry.text}</div>
+              {entry.failedPrompt ? (
+                <div>
+                  <button
+                    type="button"
+                    className="hg-icon-btn"
+                    style={{ marginTop: 6 }}
+                    disabled={chatMutation.isPending}
+                    onClick={() => sendMessage(entry.failedPrompt!)}
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : null}
               {(entry.traces?.length || entry.actions?.length) ? (
                 <div className="hg-meta-list">
                   {entry.traces?.map((t, i) => (

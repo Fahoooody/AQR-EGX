@@ -280,8 +280,8 @@ def _utc(text: Any) -> datetime | None:
         return None
 
 
-def staged_panel(store: Any, isins: list[str], *, now: datetime, series_ids: dict[str, str] | None = None
-                 ) -> ResearchPanel:
+def staged_panel(store: Any, isins: list[str], *, now: datetime, series_ids: dict[str, str] | None = None,
+                 extra_split_dates: dict[str, set[str]] | None = None) -> ResearchPanel:
     """Real research-only histories for ``isins`` from a staging home, ONLY where the application's own matrix rates the
     ISIN's series ``SUITABLE_LIMITED`` for close-only research; anything else is refused with the matrix's reasons.
     Masks are the matrix's (provider events from every series of the ISIN and unexplained jumps) plus any package masks
@@ -365,6 +365,20 @@ def staged_panel(store: Any, isins: list[str], *, now: datetime, series_ids: dic
             close.at[d, isin] = float(b["close"])
             vol.at[d, isin] = np.nan if b["volume"] is None else float(b["volume"])
         masks = set(r["masks"]["event_ex_dates"]) | set(r["masks"]["unexplained_jumps"]) | extra
+        ext_masks: list[str] = []
+        if extra_split_dates:
+            sym_base = str(r.get("symbol") or "").strip().upper().split(".")[0]
+            split_strs = set(extra_split_dates.get(isin) or ()) | (set(extra_split_dates.get(sym_base) or ()) if sym_base else set())
+            for raw_sd in sorted(split_strs):
+                try:
+                    sd = date.fromisoformat(str(raw_sd)[:10])
+                except ValueError:
+                    continue
+                if first <= sd <= last:
+                    hit = next((sess for sess in withheld.index if sess >= sd), None)
+                    if hit is not None:
+                        ext_masks.append(hit.isoformat())
+                        masks.add(hit.isoformat())
         for m in masks:
             d = date.fromisoformat(m)
             if d in withheld.index:
@@ -373,12 +387,15 @@ def staged_panel(store: Any, isins: list[str], *, now: datetime, series_ids: dic
         sp = payload.get("provenance") or {}
         sel = sp.get("event_selection") or {}
         fetched = _utc(payload.get("fetched_at"))
-        prov["series"][isin] = {"series_id": r["series_id"], "source": r["source"], "symbol": r["symbol"],
-                                "masks": sorted(masks), "conditions": r.get("conditions", []),
-                                "capture_id": sp.get("capture_id"), "raw_sha256": payload.get("raw_sha256"),
-                                "fetched_at_utc": fetched and fetched.isoformat(), "pinned": isin in pins,
-                                "event_selection": {k: sel.get(k) for k in
-                                                    ("policy", "status", "selected_capture_id", "selected_raw_sha256")}}
+        sec_prov = {"series_id": r["series_id"], "source": r["source"], "symbol": r["symbol"],
+                    "masks": sorted(masks), "conditions": r.get("conditions", []),
+                    "capture_id": sp.get("capture_id"), "raw_sha256": payload.get("raw_sha256"),
+                    "fetched_at_utc": fetched and fetched.isoformat(), "pinned": isin in pins,
+                    "event_selection": {k: sel.get(k) for k in
+                                        ("policy", "status", "selected_capture_id", "selected_raw_sha256")}}
+        if ext_masks:
+            sec_prov["external_split_masks"] = ext_masks
+        prov["series"][isin] = sec_prov
     return ResearchPanel("STAGED_RESEARCH", close, withheld.astype(bool), vol, knowledge, prov)
 
 

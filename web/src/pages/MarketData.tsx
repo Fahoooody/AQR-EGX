@@ -908,6 +908,20 @@ function StatesBlock({ states }: { states: TMarketStates }) {
 function SecurityDetail({ isin, invalid, theme, feed }: { isin: string; invalid: boolean; theme: string; feed?: TOfficialNoticeFeed | null }) {
   const notices = <OfficialNotices feed={feed} isin={isin} />;
   const q = useQuery({ queryKey: ["market-security", isin], queryFn: () => api.marketSecurity(isin), enabled: !invalid });
+  const egxTickerRaw = q.data?.data.provider_tickers.egx;
+  const baseTicker = egxTickerRaw ? String(egxTickerRaw).trim().toUpperCase().split(".")[0] : "";
+  const qFundEnrich = useQuery({
+    queryKey: ["md-enrich-fundamentals", baseTicker],
+    queryFn: () => api.researchFundamentals({ q: baseTicker, limit: 10 }),
+    enabled: !invalid && Boolean(baseTicker),
+    retry: false,
+  });
+  const qCorpEnrich = useQuery({
+    queryKey: ["md-enrich-corp", baseTicker],
+    queryFn: () => api.researchCorporateActions({ ticker: baseTicker, limit: 20 }),
+    enabled: !invalid && Boolean(baseTicker),
+    retry: false,
+  });
   if (invalid) {
     return <Note tone="warn">The security in the address is not a valid identifier. Choose one from the list; no other security is shown in its place.</Note>;
   }
@@ -920,6 +934,22 @@ function SecurityDetail({ isin, invalid, theme, feed }: { isin: string; invalid:
   }
   if (!q.data) return null;
   const d = q.data.data;
+
+  const matchedFund = (qFundEnrich.data?.data.rows ?? []).find(
+    (r) => r.symbol.trim().toUpperCase() === baseTicker,
+  );
+  const matchedUpcoming = (qCorpEnrich.data?.data.upcoming_events ?? []).filter(
+    (r) => (r.ticker ?? "").trim().toUpperCase() === baseTicker,
+  );
+  const matchedOfficial = (qCorpEnrich.data?.data.official_actions ?? []).filter(
+    (r) => (r.ticker ?? "").trim().toUpperCase() === baseTicker,
+  );
+  const matchedDividend = (qCorpEnrich.data?.data.stockanalysis_summary?.dividends ?? []).find(
+    (r) => r.ticker.trim().toUpperCase() === baseTicker,
+  );
+  const rawSplitTickers = (qCorpEnrich.data?.data.eodhd_splits as { tickers?: Record<string, { status?: string; splits?: Array<{ date?: string; split?: string }> }> } | undefined)?.tickers;
+  const matchedSplit = baseTicker && rawSplitTickers ? rawSplitTickers[baseTicker] : undefined;
+  const hasCorpEnrich = Boolean(matchedUpcoming.length || matchedOfficial.length || matchedDividend || matchedSplit);
   return (
     <div className="stack">
       <div className="ob-grid"><BCard tone="copper" span="aq-span-12" id="md-sec" title={d.name_en ?? d.isin} flow>
@@ -959,10 +989,66 @@ function SecurityDetail({ isin, invalid, theme, feed }: { isin: string; invalid:
         <HistoryBlock card={d} isin={d.isin} name={d.name_en ?? d.isin} h={d.history} theme={theme} />
       </Section>
       <Section title="Volume and traded value" id="md-numbers"><NumbersBlock card={d} /></Section>
-      <Section title="Financial summaries" id="md-financials"><FinancialsBlock items={d.financials} /></Section>
+      <Section title="Financial summaries" id="md-financials">
+        <FinancialsBlock items={d.financials} />
+        {matchedFund ? (
+          <div className="card stack" style={{ gap: 8, marginTop: 10 }}>
+            <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
+              <strong>External fundamentals enrichment ({matchedFund.symbol})</strong>
+              <div className="row" style={{ gap: 6 }}>
+                <Pill tone="warn">RESEARCH_ONLY</Pill>
+                <Pill tone="neutral">TradingView Scanner</Pill>
+              </div>
+            </div>
+            <div className="tiles">
+              <Tile label="Market cap" value={matchedFund.market_cap_basic !== null && matchedFund.market_cap_basic !== undefined ? num(matchedFund.market_cap_basic, 0) : UNAVAILABLE} />
+              <Tile label="P/E (TTM)" value={matchedFund.price_earnings_ttm !== null && matchedFund.price_earnings_ttm !== undefined ? num(matchedFund.price_earnings_ttm, 2) : UNAVAILABLE} />
+              <Tile label="Div yield %" value={matchedFund.dividend_yield_recent !== null && matchedFund.dividend_yield_recent !== undefined ? num(matchedFund.dividend_yield_recent, 2) : UNAVAILABLE} />
+              <Tile label="ROE %" value={matchedFund.return_on_equity !== null && matchedFund.return_on_equity !== undefined ? num(matchedFund.return_on_equity, 2) : UNAVAILABLE} />
+              <Tile label="Sector" value={matchedFund.sector ?? UNAVAILABLE} />
+            </div>
+          </div>
+        ) : null}
+      </Section>
       <Section title="Announcements" id="md-announcements"><AnnouncementsBlock items={d.announcements} /></Section>
       {notices}
-      <Section title="Corporate actions" id="md-actions"><ActionsBlock items={d.corporate_actions} /></Section>
+      <Section title="Corporate actions" id="md-actions">
+        <ActionsBlock items={d.corporate_actions} />
+        {hasCorpEnrich ? (
+          <div className="card stack" style={{ gap: 8, marginTop: 10 }}>
+            <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
+              <strong>External corporate action enrichment ({baseTicker})</strong>
+              <Pill tone="warn">RESEARCH_ONLY</Pill>
+            </div>
+            {matchedDividend ? (
+              <div className="tiny">
+                Multi-year dividends (StockAnalysis): <strong>{matchedDividend.history_count}</strong> records · ex-div{" "}
+                <code>{matchedDividend.exdiv ?? UNAVAILABLE}</code> · yield{" "}
+                <strong>{matchedDividend.yield ?? UNAVAILABLE}</strong>
+              </div>
+            ) : null}
+            {matchedSplit ? (
+              <div className="tiny">
+                Splits (EODHD): status <code>{matchedSplit.status ?? "UNKNOWN"}</code> · {(matchedSplit.splits ?? []).length} event(s)
+              </div>
+            ) : null}
+            {(matchedUpcoming.length > 0 || matchedOfficial.length > 0) ? (
+              <ul className="points small">
+                {matchedUpcoming.slice(0, 5).map((ev, i) => (
+                  <li key={`up-${i}`}>
+                    <Pill tone="neutral">{ev.source}</Pill> {ev.event_date ?? UNAVAILABLE} · {ev.event_type ?? ev.section ?? "Event"} — {ev.title_en ?? ev.details ?? ev.title_ar ?? UNAVAILABLE}
+                  </li>
+                ))}
+                {matchedOfficial.slice(0, 5).map((ev, i) => (
+                  <li key={`off-${i}`}>
+                    <Pill tone="good">{ev.source}</Pill> {ev.event_date ?? UNAVAILABLE} · {ev.action_type ?? ev.event_type ?? "Action"} — {ev.details ?? ev.title_en ?? UNAVAILABLE}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        ) : null}
+      </Section>
       <Section title="Sources and raw records" id="md-sources"><SourcesBlock items={d.sources} /></Section>
       <Section title="What is missing, stale, conflicting, quarantined or failed" id="md-states"><StatesBlock states={d.states} /></Section>
     </div>

@@ -1,10 +1,12 @@
 // Research-only Egypt macro/FX, rule-tagged disclosures, and EGX-vs-EODHD bar reconciliation (T-132, Research page):
 // read-only inspection of real-mode external research ledgers with explicit RESEARCH_ONLY, PROVISIONAL, and non-inference labels.
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api";
 import { stamp, UNAVAILABLE } from "../lib";
 import type {
+  TAdmissionReadinessOverviewOut,
+  TAdmissionReadinessRow,
   TCorporateActionEventRow,
   TCorporateActionsOverviewOut,
   TDisclosuresOverviewOut,
@@ -25,6 +27,7 @@ export type DisclosuresLoader = (params?: { tag?: string; limit?: number }) => P
 export type ReconciliationLoader = () => Promise<{ meta: TMeta; data: TReconciliationOverviewOut }>;
 export type CorporateActionsLoader = (params?: { ticker?: string; section?: string; limit?: number }) => Promise<{ meta: TMeta; data: TCorporateActionsOverviewOut }>;
 export type FundamentalsLoader = (params?: { q?: string; limit?: number }) => Promise<{ meta: TMeta; data: TFundamentalsOverviewOut }>;
+export type AdmissionReadinessLoader = (params?: { status?: string; limit?: number }) => Promise<{ meta: TMeta; data: TAdmissionReadinessOverviewOut }>;
 
 function fmtCompactNum(v: number | null | undefined, digits = 2): string {
   if (v === null || v === undefined || !Number.isFinite(v)) return UNAVAILABLE;
@@ -35,7 +38,7 @@ function fmtCompactNum(v: number | null | undefined, digits = 2): string {
 
 const CORP_EVENT_COLS: Column<TCorporateActionEventRow>[] = [
   { key: "date", label: "Date", render: (r) => <span className="small">{r.event_date || UNAVAILABLE}</span> },
-  { key: "ticker", label: "Ticker", render: (r) => <strong>{r.ticker || UNAVAILABLE}</strong> },
+  { key: "ticker", label: "Ticker", render: (r) => <strong>{r.ticker || (r.source === "FOUDALENS" ? <Pill tone="neutral">MACRO</Pill> : UNAVAILABLE)}</strong> },
   { key: "type", label: "Action", render: (r) => <Pill tone="info">{r.event_type || r.action_type || r.source}</Pill> },
   {
     key: "details",
@@ -137,23 +140,102 @@ const RECON_COLS: Column<TReconciliationStockRow>[] = [
   },
 ];
 
+interface EodhdSplitDisplayRow {
+  ticker: string;
+  status: string;
+  split_count: number;
+  latest_date: string | null;
+  latest_split: string | null;
+}
+
+const SPLIT_COLS: Column<EodhdSplitDisplayRow>[] = [
+  { key: "ticker", label: "Ticker", render: (r) => <strong>{r.ticker}</strong> },
+  {
+    key: "status",
+    label: "Status",
+    render: (r) => <Pill tone={r.status === "OK" ? "good" : "neutral"}>{r.status}</Pill>,
+  },
+  { key: "split_count", label: "Splits", num: true, render: (r) => String(r.split_count) },
+  { key: "latest_date", label: "Latest ex-date", render: (r) => r.latest_date ?? UNAVAILABLE },
+  { key: "latest_split", label: "Ratio", render: (r) => r.latest_split ?? UNAVAILABLE },
+];
+
+const ADMISSION_COLS: Column<TAdmissionReadinessRow>[] = [
+  { key: "isin", label: "ISIN", render: (r) => <code>{r.isin}</code> },
+  { key: "symbol", label: "Symbol", render: (r) => <strong>{r.symbol || UNAVAILABLE}</strong> },
+  {
+    key: "status",
+    label: "Readiness",
+    render: (r) => (
+      <Pill tone={r.status === "ELIGIBLE_RESEARCH_ONLY" ? "good" : r.status === "INSUFFICIENT_HISTORY" ? "warn" : "bad"}>
+        {r.status}
+      </Pill>
+    ),
+  },
+  { key: "bar_count", label: "Bars", num: true, render: (r) => String(r.bar_count || r.official_bars || 0) },
+  { key: "latest_date", label: "Last bar", render: (r) => r.latest_date ?? UNAVAILABLE },
+  { key: "cross_source_status", label: "Cross-source", render: (r) => r.cross_source_status ?? UNAVAILABLE },
+  { key: "reasons", label: "Reasons", render: (r) => (r.reasons.length ? r.reasons.join(", ") : "Verified ready") },
+];
+
+function extractEodhdSplitRows(eodhdSplits: Record<string, unknown> | null | undefined, tickerFilter: string): EodhdSplitDisplayRow[] {
+  if (!eodhdSplits || typeof eodhdSplits !== "object") return [];
+  const rawTickers = (eodhdSplits as { tickers?: unknown }).tickers;
+  if (!rawTickers || typeof rawTickers !== "object") return [];
+  const needle = tickerFilter.trim().toUpperCase();
+  const rows: EodhdSplitDisplayRow[] = [];
+  for (const [ticker, payload] of Object.entries(rawTickers as Record<string, unknown>)) {
+    if (needle && !ticker.toUpperCase().includes(needle)) continue;
+    const rec = (payload && typeof payload === "object" ? payload : {}) as {
+      status?: unknown;
+      splits?: unknown;
+    };
+    const splits = Array.isArray(rec.splits) ? (rec.splits as Array<{ date?: unknown; split?: unknown }>) : [];
+    const sorted = [...splits].sort((a, b) => String(b.date ?? "").localeCompare(String(a.date ?? "")));
+    const latest = sorted[0];
+    rows.push({
+      ticker,
+      status: typeof rec.status === "string" ? rec.status : "UNKNOWN",
+      split_count: splits.length,
+      latest_date: latest?.date ? String(latest.date) : null,
+      latest_split: latest?.split ? String(latest.split) : null,
+    });
+  }
+  return rows.sort((a, b) => b.split_count - a.split_count || a.ticker.localeCompare(b.ticker));
+}
+
 export function EnrichmentOverviewSection({
   loadMacro = api.researchMacro,
   loadDisclosures = api.researchDisclosures,
   loadReconciliation = api.researchReconciliation,
   loadCorporateActions = api.researchCorporateActions,
   loadFundamentals = api.researchFundamentals,
+  loadAdmissionReadiness = api.researchAdmissionReadiness,
 }: {
   loadMacro?: MacroLoader;
   loadDisclosures?: DisclosuresLoader;
   loadReconciliation?: ReconciliationLoader;
   loadCorporateActions?: CorporateActionsLoader;
   loadFundamentals?: FundamentalsLoader;
+  loadAdmissionReadiness?: AdmissionReadinessLoader;
 }) {
   const [selectedTag, setSelectedTag] = useState<string>("");
-  const [corpTab, setCorpTab] = useState<"upcoming" | "official" | "dividends">("upcoming");
+  const [corpTab, setCorpTab] = useState<"upcoming" | "official" | "dividends" | "splits">("upcoming");
   const [corpTicker, setCorpTicker] = useState<string>("");
+  const [debouncedCorpTicker, setDebouncedCorpTicker] = useState<string>("");
   const [fundQuery, setFundQuery] = useState<string>("");
+  const [debouncedFundQuery, setDebouncedFundQuery] = useState<string>("");
+  const [admStatus, setAdmStatus] = useState<string>("");
+
+  useEffect(() => {
+    const id = setTimeout(() => setDebouncedCorpTicker(corpTicker.trim()), 250);
+    return () => clearTimeout(id);
+  }, [corpTicker]);
+
+  useEffect(() => {
+    const id = setTimeout(() => setDebouncedFundQuery(fundQuery.trim()), 250);
+    return () => clearTimeout(id);
+  }, [fundQuery]);
 
   const qMacro = useQuery({
     queryKey: ["research-macro"],
@@ -171,13 +253,18 @@ export function EnrichmentOverviewSection({
     retry: false,
   });
   const qCorp = useQuery({
-    queryKey: ["research-corporate-actions", corpTicker.trim()],
-    queryFn: () => loadCorporateActions({ ticker: corpTicker.trim() || undefined, limit: 50 }),
+    queryKey: ["research-corporate-actions", debouncedCorpTicker],
+    queryFn: () => loadCorporateActions({ ticker: debouncedCorpTicker || undefined, limit: 50 }),
     retry: false,
   });
   const qFund = useQuery({
-    queryKey: ["research-fundamentals", fundQuery.trim()],
-    queryFn: () => loadFundamentals({ q: fundQuery.trim() || undefined, limit: 50 }),
+    queryKey: ["research-fundamentals", debouncedFundQuery],
+    queryFn: () => loadFundamentals({ q: debouncedFundQuery || undefined, limit: 50 }),
+    retry: false,
+  });
+  const qAdm = useQuery({
+    queryKey: ["research-admission-readiness", admStatus],
+    queryFn: () => loadAdmissionReadiness({ status: admStatus || undefined, limit: 100 }),
     retry: false,
   });
 
@@ -371,6 +458,9 @@ export function EnrichmentOverviewSection({
                     <button type="button" className={corpTab === "dividends" ? "btn primary" : "btn"} aria-pressed={corpTab === "dividends"} onClick={() => setCorpTab("dividends")}>
                       Multi-year dividends
                     </button>
+                    <button type="button" className={corpTab === "splits" ? "btn primary" : "btn"} aria-pressed={corpTab === "splits"} onClick={() => setCorpTab("splits")}>
+                      Splits (EODHD)
+                    </button>
                   </div>
                   <input
                     type="search"
@@ -388,6 +478,14 @@ export function EnrichmentOverviewSection({
                     rowKey={(r) => r.ticker}
                     caption="Multi-year EGX cash dividend backfill (RESEARCH_ONLY)"
                     empty="No multi-year dividend records matched."
+                  />
+                ) : corpTab === "splits" ? (
+                  <Table
+                    columns={SPLIT_COLS}
+                    rows={extractEodhdSplitRows(qCorp.data.data.eodhd_splits, debouncedCorpTicker)}
+                    rowKey={(r) => r.ticker}
+                    caption="Targeted EODHD split records (RESEARCH_ONLY)"
+                    empty="No EODHD split records matched."
                   />
                 ) : (
                   <Table
@@ -450,6 +548,73 @@ export function EnrichmentOverviewSection({
                   rowKey={(r) => (r as TFundamentalRow & { _ukey: string })._ukey}
                   caption="EGX fundamentals from TradingView Scanner (RESEARCH_ONLY)"
                   empty="No fundamentals rows matched."
+                />
+              </>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="card stack" style={{ gap: 10, minWidth: 0 }}>
+        <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+          <h3 style={{ margin: 0 }}>Research Admission Readiness</h3>
+          <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
+            <Pill tone="warn">{qAdm.data?.data.admission ?? "RESEARCH_ONLY"}</Pill>
+            <Pill tone="neutral">Quality gate</Pill>
+          </div>
+        </div>
+        {qAdm.isLoading ? <Loading what="Loading admission readiness" /> : qAdm.error || !qAdm.data ? (
+          <ErrorBox error={qAdm.error} onRetry={() => void qAdm.refetch()} />
+        ) : (
+          <div className="stack" style={{ gap: 8 }}>
+            <ContextLine meta={qAdm.data.meta} />
+            {qAdm.data.data.status === "UNAVAILABLE" ? (
+              <Empty title="Admission readiness report unavailable" icon="flask">
+                Run <code>daily_enrichment</code> or Hydrogen <code>enrichment_refresh</code> to evaluate bar &amp; corporate-action readiness.
+              </Empty>
+            ) : qAdm.data.data.status !== "OK" ? (
+              <Note tone="warn">
+                The stored <code>ADMISSION_READINESS.json</code> could not be validated cleanly (<code>status: {qAdm.data.data.status}</code>).
+              </Note>
+            ) : (
+              <>
+                <div className="tiles">
+                  <Tile
+                    label="Securities evaluated"
+                    value={String(Object.values(qAdm.data.data.counts_by_status).reduce((acc, n) => acc + n, 0) || qAdm.data.data.securities.length)}
+                  />
+                  <Tile label="Eligible (research)" value={String(qAdm.data.data.counts_by_status.ELIGIBLE_RESEARCH_ONLY ?? 0)} />
+                  <Tile label="Quarantined conflict" value={String(qAdm.data.data.counts_by_status.QUARANTINED_CONFLICT ?? 0)} />
+                  <Tile
+                    label="Insufficient / Non-eq"
+                    value={String((qAdm.data.data.counts_by_status.INSUFFICIENT_HISTORY ?? 0) + (qAdm.data.data.counts_by_status.EXCLUDED_NON_EQUITY ?? 0))}
+                  />
+                </div>
+                <div className="row" style={{ gap: 6, flexWrap: "wrap" }} role="group" aria-label="Filter admission status">
+                  {([
+                    ["", "All"],
+                    ["ELIGIBLE_RESEARCH_ONLY", "Eligible"],
+                    ["QUARANTINED_CONFLICT", "Conflict"],
+                    ["INSUFFICIENT_HISTORY", "Insufficient"],
+                    ["EXCLUDED_NON_EQUITY", "Non-equity"],
+                  ] as const).map(([val, lbl]) => (
+                    <button
+                      key={lbl}
+                      type="button"
+                      className={admStatus === val ? "btn primary" : "btn"}
+                      aria-pressed={admStatus === val}
+                      onClick={() => setAdmStatus(val)}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+                <Table
+                  columns={ADMISSION_COLS}
+                  rows={qAdm.data.data.securities}
+                  rowKey={(r) => r.isin}
+                  caption="Per-security research admission readiness (RESEARCH_ONLY)"
+                  empty="No admission readiness rows matched."
                 />
               </>
             )}

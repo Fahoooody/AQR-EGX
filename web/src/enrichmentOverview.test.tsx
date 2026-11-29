@@ -388,6 +388,20 @@ describe("EnrichmentOverviewSection", () => {
         loadReconciliation={async () => ({ meta: REAL_META, data: noSnapRecon })}
         loadCorporateActions={async () => ({ meta: REAL_META, data: UNAVAILABLE_CORP })}
         loadFundamentals={async () => ({ meta: REAL_META, data: UNAVAILABLE_FUND })}
+        loadAdmissionReadiness={async () => ({
+          meta: REAL_META,
+          data: {
+            status: "UNAVAILABLE",
+            admission: "RESEARCH_ONLY",
+            production_eligible: false,
+            calendar_verified: false,
+            canonical_admitted: false,
+            generated_at_utc: null,
+            snapshot_file: null,
+            counts_by_status: {},
+            securities: [],
+          },
+        })}
       />,
     );
     expect(await screen.findByText("No official snapshot available for reconciliation")).toBeTruthy();
@@ -425,6 +439,20 @@ describe("EnrichmentOverviewSection", () => {
         })}
         loadCorporateActions={async () => ({ meta: REAL_META, data: UNAVAILABLE_CORP })}
         loadFundamentals={async () => ({ meta: REAL_META, data: UNAVAILABLE_FUND })}
+        loadAdmissionReadiness={async () => ({
+          meta: REAL_META,
+          data: {
+            status: "UNAVAILABLE",
+            admission: "RESEARCH_ONLY",
+            production_eligible: false,
+            calendar_verified: false,
+            canonical_admitted: false,
+            generated_at_utc: null,
+            snapshot_file: null,
+            counts_by_status: {},
+            securities: [],
+          },
+        })}
       />,
     );
 

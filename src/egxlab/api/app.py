@@ -711,6 +711,12 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
             q=r.query_params.get("q"),
             limit=_qp_strict_int(r, "limit", 50),
         ))),
+        R("/api/v1/research/admission-readiness", read(lambda r: EV.admission_readiness_overview(
+            svc,
+            enrichment_home,
+            status=r.query_params.get("status"),
+            limit=_qp_strict_int(r, "limit", 250),
+        ))),
         R("/api/v1/questions", read(question_list)),
         R("/api/v1/questions/{thread_id}", read(question_detail)),
         R("/api/v1/system", read(system)),
