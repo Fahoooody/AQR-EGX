@@ -1,6 +1,6 @@
 # Task T-138 — Split Wiring, Hydrogen Local Privacy, Scheduler Ordering & Acceptance
 
-Status: IN_PROGRESS
+Status: DONE
 
 ## Scope
 1. Wire cached EODHD split masking (`eodhd_splits.json`) into normal staged Quant Workbench panels (`build_panel`, `run_experiment`, `run_study`, `QuantService`, `create_app`) and preserve `external_split_evidence` across `replay_panel_spec(record)`.
