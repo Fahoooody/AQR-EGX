@@ -136,6 +136,15 @@ export const api = {
     const qs = p.toString();
     return get(`/research/numeric-facts${qs ? `?${qs}` : ""}`, S.NumericFactsOut);
   },
+  researchMacro: () => get("/research/macro", S.MacroOverviewOut),
+  researchDisclosures: (params?: { tag?: string; limit?: number }) => {
+    const p = new URLSearchParams();
+    if (params?.tag) p.set("tag", params.tag);
+    if (params?.limit !== undefined) p.set("limit", String(params.limit));
+    const qs = p.toString();
+    return get(`/research/disclosures${qs ? `?${qs}` : ""}`, S.DisclosuresOverviewOut);
+  },
+  researchReconciliation: () => get("/research/reconciliation", S.ReconciliationOverviewOut),
   verifyNumericFact: (body: S.NumericFactVerifyBody) => send("POST", "/actions/numeric-fact-verify", body, S.ActionResult),
   // The owner's saved questions (T-023). The address carries a thread id, never a record key, because a key holds "@".
   questions: () => get("/questions", S.SavedQuestionList),

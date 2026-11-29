@@ -14,6 +14,7 @@ import { TickStrip } from "./overview/charts";
 import { APPROVALS_ANCHOR, evidenceFor, isDemoApproval, packetAnchor } from "./strategyEvidence";
 import { LibrarySection } from "./Library";
 import { NumericFactsSection } from "./NumericFacts";
+import { EnrichmentOverviewSection } from "./EnrichmentOverview";
 import { ScorecardsSection } from "./Scorecards";
 import { SavedQuestionsSection } from "./SavedQuestions";
 import { SimplePageNav } from "../simple/SimplePageNav";
@@ -765,6 +766,7 @@ export function ResearchPage({ mode, go, url, theme = "dark" }: ResearchPageProp
         ["rs-approvals", "Approvals"],
         ["rs-scorecards", "Forward scorecards"],
         ["rs-numeric-facts", "Numeric facts"],
+        ["rs-enrichment", "Macro & reconciliation"],
         ["rs-questions", "Saved questions"],
         ["rs-library", "Document library"],
       ]} />
@@ -895,6 +897,8 @@ export function ResearchPage({ mode, go, url, theme = "dark" }: ResearchPageProp
       <ScorecardsSection />
 
       <NumericFactsSection />
+
+      <EnrichmentOverviewSection />
 
       <SavedQuestionsSection url={curUrl} go={go} mode={mode} />
 

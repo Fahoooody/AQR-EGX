@@ -1,0 +1,233 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { EnrichmentOverviewSection } from "./pages/EnrichmentOverview";
+import type {
+  TDisclosuresOverviewOut,
+  TMacroOverviewOut,
+  TMeta,
+  TReconciliationOverviewOut,
+} from "./schemas";
+
+const REAL_META: TMeta = {
+  api_version: "egx-api/1",
+  mode: "real",
+  demo: false,
+  origins: ["REAL"],
+  context: "RESEARCH",
+  generated_at: "2026-11-29T08:30:00Z",
+  report: null,
+  notes: [],
+};
+
+const DEMO_META: TMeta = { ...REAL_META, mode: "demo", demo: true, origins: ["DEMO", "FIXTURE"] };
+
+function wrap(ui: React.ReactElement) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>);
+}
+
+afterEach(cleanup);
+
+describe("EnrichmentOverviewSection", () => {
+  it("renders populated macro, disclosure tag filtering, and reconciliation conflicts with safety labels", async () => {
+    const macro: TMacroOverviewOut = {
+      status: "OK",
+      admission: "RESEARCH_ONLY",
+      production_eligible: false,
+      observation_count: 482,
+      latest_by_indicator: [
+        {
+          source: "WORLD_BANK_V2",
+          source_tier: "OFFICIAL_MULTILATERAL_API",
+          indicator: "FR.INR.LEND",
+          indicator_name: "Lending interest rate (%)",
+          country_or_pair: "EGY",
+          source_period: "2024",
+          value_decimal: "24.29",
+          unit: "%",
+          recorded_at_utc: "2026-11-28T14:00:00+00:00",
+          available_at_utc: null,
+          raw_sha256: "a".repeat(64),
+        },
+        {
+          source: "OPEN_ER_API_V6",
+          source_tier: "PUBLIC_FX_AGGREGATOR_UNVERIFIED_PRIMARY",
+          indicator: "EGP_USD_MID",
+          indicator_name: "EGP per USD mid rate (open.er-api.com)",
+          country_or_pair: "USD/EGP",
+          source_period: "Sat, 28 Nov 2026 00:02:31 +0000",
+          value_decimal: "54.820000",
+          unit: "EGP",
+          recorded_at_utc: "2026-11-28T17:31:15+00:00",
+          available_at_utc: null,
+          raw_sha256: "b".repeat(64),
+        },
+      ],
+    };
+
+    const allDisc: TDisclosuresOverviewOut = {
+      status: "OK",
+      admission: "RESEARCH_ONLY",
+      admits_financial_figures: false,
+      total_sightings: 220,
+      counts_by_primary_tag: { FINANCIAL_RESULTS: 14, DIVIDEND: 5 },
+      samples: [
+        {
+          code: 298645,
+          primary_tag: "FINANCIAL_RESULTS",
+          tags: ["FINANCIAL_RESULTS"],
+          source_time_label: "2026-11-26T11:52:19",
+          title_en: "COMI Reports Q3 Financial Results",
+          title_ar: "نتائج أعمال البنك التجاري الدولي",
+          recorded_at_utc: "2026-11-28T10:00:00Z",
+          status: "PROVISIONAL",
+          admits_financial_figures: false,
+        },
+      ],
+    };
+
+    const divDisc: TDisclosuresOverviewOut = {
+      ...allDisc,
+      samples: [
+        {
+          code: 298700,
+          primary_tag: "DIVIDEND",
+          tags: ["DIVIDEND"],
+          source_time_label: "2026-10-29T10:00:00",
+          title_en: "ETEL Cash Coupon Distribution",
+          title_ar: "توزيع كوبون نقدي",
+          recorded_at_utc: "2026-11-29T08:25:00Z",
+          status: "PROVISIONAL",
+          admits_financial_figures: false,
+        },
+      ],
+    };
+
+    const recon: TReconciliationOverviewOut = {
+      status: "OK",
+      admission: "RESEARCH_ONLY",
+      infers_exchange_closure: false,
+      snapshot_file: "market_snapshot_20261128T173148Z.json",
+      stocks_compared: 39,
+      totals_by_status: {
+        MATCH: 5759,
+        ROUNDING_DIFF: 673,
+        SPLIT_OR_BASIS_DIFF: 12,
+        PRICE_CONFLICT: 21,
+        PRIMARY_MISSING_SECONDARY_PRESENT: 2041,
+      },
+      stocks: [
+        {
+          isin: "EGS38311C019",
+          symbol: "WKOL.CA",
+          eodhd_symbol: "WKOL.EGX",
+          official_bars: 100,
+          eodhd_bars: 242,
+          total_dates: 260,
+          counts: { MATCH: 88 },
+          conflict_count: 12,
+          sample_conflicts: [
+            {
+              session_date: "2026-06-15",
+              status: "SPLIT_OR_BASIS_DIFF",
+              primary_close: "15.00",
+              secondary_close: "10.00",
+              ratio: "1.5000",
+            },
+          ],
+          load_errors: [],
+        },
+        {
+          isin: "EGS745L1C014",
+          symbol: "LUTS.CA",
+          eodhd_symbol: "LUTS.EGX",
+          official_bars: 80,
+          eodhd_bars: 242,
+          total_dates: 250,
+          counts: { ROUNDING_DIFF: 60 },
+          conflict_count: 17,
+          sample_conflicts: [
+            {
+              session_date: "2026-07-01",
+              status: "PRICE_CONFLICT",
+              primary_close: "1.20",
+              secondary_close: "1.45",
+              ratio: "0.8276",
+            },
+          ],
+          load_errors: [],
+        },
+      ],
+    };
+
+    const loadDisclosures = vi.fn(async (params?: { tag?: string }) => ({
+      meta: REAL_META,
+      data: params?.tag === "DIVIDEND" ? divDisc : allDisc,
+    }));
+
+    wrap(
+      <EnrichmentOverviewSection
+        loadMacro={async () => ({ meta: REAL_META, data: macro })}
+        loadDisclosures={loadDisclosures}
+        loadReconciliation={async () => ({ meta: REAL_META, data: recon })}
+      />,
+    );
+
+    expect(await screen.findByText("FR.INR.LEND")).toBeTruthy();
+    expect(screen.getByText("EGP_USD_MID")).toBeTruthy();
+    expect(screen.getAllByText("RESEARCH_ONLY").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("Not production eligible")).toBeTruthy();
+    expect(screen.getByText("Does not admit financial figures")).toBeTruthy();
+    expect(screen.getByText("Does not infer exchange closure")).toBeTruthy();
+    expect(screen.getByText("WKOL.CA")).toBeTruthy();
+    expect(screen.getByText("LUTS.CA")).toBeTruthy();
+    expect(screen.getByText("5759")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "DIVIDEND (5)" }));
+    await waitFor(() => {
+      expect(screen.getByText("ETEL Cash Coupon Distribution")).toBeTruthy();
+    });
+    expect(loadDisclosures).toHaveBeenCalledWith({ tag: "DIVIDEND", limit: 50 });
+  });
+
+  it("degrades cleanly on UNAVAILABLE in demo mode and INVALID reconciliation JSON", async () => {
+    const unavailableMacro: TMacroOverviewOut = {
+      status: "UNAVAILABLE",
+      admission: "RESEARCH_ONLY",
+      production_eligible: false,
+      observation_count: 0,
+      latest_by_indicator: [],
+    };
+    const unavailableDisc: TDisclosuresOverviewOut = {
+      status: "UNAVAILABLE",
+      admission: "RESEARCH_ONLY",
+      admits_financial_figures: false,
+      total_sightings: 0,
+      counts_by_primary_tag: {},
+      samples: [],
+    };
+    const invalidRecon: TReconciliationOverviewOut = {
+      status: "INVALID",
+      admission: "RESEARCH_ONLY",
+      infers_exchange_closure: false,
+      snapshot_file: null,
+      stocks_compared: 0,
+      totals_by_status: {},
+      stocks: [],
+    };
+
+    wrap(
+      <EnrichmentOverviewSection
+        loadMacro={async () => ({ meta: DEMO_META, data: unavailableMacro })}
+        loadDisclosures={async () => ({ meta: DEMO_META, data: unavailableDisc })}
+        loadReconciliation={async () => ({ meta: REAL_META, data: invalidRecon })}
+      />,
+    );
+
+    expect(await screen.findByText("Macro ledger unavailable in this mode")).toBeTruthy();
+    expect(screen.getByText("Disclosure recovery ledger unavailable")).toBeTruthy();
+    expect(screen.getByText(/status: INVALID/)).toBeTruthy();
+  });
+});

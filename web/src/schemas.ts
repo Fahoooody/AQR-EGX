@@ -1357,3 +1357,82 @@ export const CollectionCatchUp = z.object({
   problems: z.array(z.record(z.string(), z.string())).default([]), notes: z.array(z.string()).default([]),
 });
 export type TCollectionCatchUp = z.infer<typeof CollectionCatchUp>;
+
+// T-132: research-only Egypt macro, tagged disclosures, and bar reconciliation views (src/egxlab/api/enrichment_view.py)
+export const MacroSeriesRow = z.object({
+  source: z.string(),
+  source_tier: z.string(),
+  indicator: z.string(),
+  indicator_name: z.string(),
+  country_or_pair: z.string(),
+  source_period: z.string(),
+  value_decimal: z.string(),
+  unit: z.string(),
+  recorded_at_utc: z.string(),
+  available_at_utc: z.string().nullable().default(null),
+  raw_sha256: z.string(),
+});
+export const MacroOverviewOut = z.object({
+  status: z.string(),
+  admission: z.string().default("RESEARCH_ONLY"),
+  production_eligible: z.boolean().default(false),
+  observation_count: z.number().default(0),
+  latest_by_indicator: z.array(MacroSeriesRow).default([]),
+});
+
+export const TaggedDisclosureRow = z.object({
+  code: z.number(),
+  primary_tag: z.string(),
+  tags: z.array(z.string()).default([]),
+  source_time_label: z.string(),
+  title_en: z.string(),
+  title_ar: z.string(),
+  recorded_at_utc: z.string().nullable().default(null),
+  status: z.string().default("PROVISIONAL"),
+  admits_financial_figures: z.boolean().default(false),
+});
+export const DisclosuresOverviewOut = z.object({
+  status: z.string(),
+  admission: z.string().default("RESEARCH_ONLY"),
+  admits_financial_figures: z.boolean().default(false),
+  total_sightings: z.number().default(0),
+  counts_by_primary_tag: z.record(z.string(), z.number()).default({}),
+  samples: z.array(TaggedDisclosureRow).default([]),
+});
+
+export const ReconciliationConflictRow = z.object({
+  session_date: z.string(),
+  status: z.string(),
+  primary_close: z.string().nullable().default(null),
+  secondary_close: z.string().nullable().default(null),
+  ratio: z.string().nullable().default(null),
+});
+export const ReconciliationStockRow = z.object({
+  isin: z.string().default(""),
+  symbol: z.string(),
+  eodhd_symbol: z.string().default(""),
+  official_bars: z.number().default(0),
+  eodhd_bars: z.number().default(0),
+  total_dates: z.number().default(0),
+  counts: z.record(z.string(), z.number()).default({}),
+  conflict_count: z.number().default(0),
+  sample_conflicts: z.array(ReconciliationConflictRow).default([]),
+  load_errors: z.array(z.string()).default([]),
+});
+export const ReconciliationOverviewOut = z.object({
+  status: z.string(),
+  admission: z.string().default("RESEARCH_ONLY"),
+  infers_exchange_closure: z.boolean().default(false),
+  snapshot_file: z.string().nullable().default(null),
+  stocks_compared: z.number().default(0),
+  totals_by_status: z.record(z.string(), z.number()).default({}),
+  stocks: z.array(ReconciliationStockRow).default([]),
+});
+
+export type TMacroSeriesRow = z.infer<typeof MacroSeriesRow>;
+export type TMacroOverviewOut = z.infer<typeof MacroOverviewOut>;
+export type TTaggedDisclosureRow = z.infer<typeof TaggedDisclosureRow>;
+export type TDisclosuresOverviewOut = z.infer<typeof DisclosuresOverviewOut>;
+export type TReconciliationConflictRow = z.infer<typeof ReconciliationConflictRow>;
+export type TReconciliationStockRow = z.infer<typeof ReconciliationStockRow>;
+export type TReconciliationOverviewOut = z.infer<typeof ReconciliationOverviewOut>;
