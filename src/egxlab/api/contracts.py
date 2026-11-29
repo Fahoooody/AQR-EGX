@@ -1791,6 +1791,7 @@ class HydrogenToolSpec(Model):
     category: str
     description: str
     mutates_state: bool = False
+    local_only: bool = False
 
 
 class HydrogenStatus(Model):
@@ -1800,6 +1801,7 @@ class HydrogenStatus(Model):
     gemini_configured: bool
     key_source: str | None = None
     app_mode: Literal["demo", "real"]
+    private_cloud_tools_enabled: bool = False
     tools: list[HydrogenToolSpec] = Field(default_factory=list)
 
 

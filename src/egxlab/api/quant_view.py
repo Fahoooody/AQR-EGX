@@ -56,9 +56,10 @@ def _code_revision() -> str:
 
 
 class QuantService:
-    def __init__(self, settings: Settings, staging_home: Path | None):
+    def __init__(self, settings: Settings, staging_home: Path | None, enrichment_home: Path | None = None):
         self.settings = settings
         self.staging_home = Path(staging_home) if staging_home else None
+        self.enrichment_home = Path(enrichment_home) if enrichment_home else None
         self.home = QuantHome(quant_home_folder(settings.home, settings.mode))
 
     def _staging_db(self) -> Path | None:
@@ -163,7 +164,8 @@ class QuantService:
             try:
                 rec, new = W.run_experiment(self.home, p.engine, panel_spec=p.panel, params=p.params, seed=p.seed,
                                             costs=p.costs, demo_store=demo_store, staging_store=staging_store,
-                                            code_revision=_code_revision(), store=fee_store)
+                                            code_revision=_code_revision(), store=fee_store,
+                                            enrichment_home=self.enrichment_home)
             except (ValueError, TypeError, OverflowError) as e:   # OverflowError: backstop, never an HTTP 500
                 return refuse(str(e))
         finally:
@@ -246,7 +248,8 @@ class QuantService:
                 staging_store = Store.open_readonly(db)
             try:
                 study, new = ST.run_study(self.home, preset, demo_store=demo_store, staging_store=staging_store,
-                                          code_revision=_code_revision(), store=fee_store)
+                                          code_revision=_code_revision(), store=fee_store,
+                                          enrichment_home=self.enrichment_home)
             except (ValueError, TypeError, OverflowError) as e:
                 return A.QuantStudyRun(ok=False, message=f"Refused (nothing recorded): {e}", effect="")
         finally:

@@ -122,7 +122,7 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
     staging = StagingService(svc, staging_home, bridge_home, collector_root)
     market = MarketService(svc, market_home)
     candidate_package = Path(candidate_package) if candidate_package else DEFAULT_CANDIDATE_PACKAGE
-    quant = QuantService(settings, staging_home)
+    quant = QuantService(settings, staging_home, enrichment_home=enrichment_home)
     served_config = config_identity(
         settings, staging_home, bridge_home, collector_root, market_home,
         macro_home=macro_home, disclosure_home=disclosure_home, enrichment_home=enrichment_home,

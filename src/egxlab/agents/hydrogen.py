@@ -45,6 +45,18 @@ VALID_THEMES = ("dark", "light", "system")
 
 _SAFE_TOKEN_RE = re.compile(r"[A-Za-z0-9._-]{1,80}")
 _ISIN_RE = re.compile(r"\b([A-Z]{2}[A-Z0-9]{9}[0-9])\b")
+_PRIVATE_PROMPT_RE = re.compile(
+    r"\b(portfolio|ledger|cash|positions?|holdings?|balance|fills?|account|book|daily\s+reports?)\b",
+    re.I,
+)
+
+
+def _allow_private_cloud() -> bool:
+    return (os.environ.get("EGXLAB_HYDROGEN_ALLOW_PRIVATE_CLOUD") or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _allow_cloud_store() -> bool:
+    return (os.environ.get("EGXLAB_HYDROGEN_STORE_INTERACTIONS") or "").strip().lower() in {"1", "true", "yes", "on"}
 
 
 class HydrogenUpstreamError(RuntimeError):
@@ -131,6 +143,7 @@ class _ToolDef:
     category: str
     parameters: dict[str, Any]
     mutates_state: bool = False
+    local_only: bool = False
 
     def as_gemini_tool(self) -> dict[str, Any]:
         return {
@@ -146,6 +159,7 @@ class _ToolDef:
             category=self.category,
             description=self.description,
             mutates_state=self.mutates_state,
+            local_only=self.local_only,
         )
 
 
@@ -153,6 +167,7 @@ class _ToolDef:
 class _ExecutionContext:
     allow_live_quota: bool
     ui_actions: list[A.HydrogenUIAction]
+    is_cloud: bool = False
 
 
 class HydrogenService:
@@ -189,6 +204,7 @@ class HydrogenService:
         self._lock = threading.Lock()
         self._sessions: dict[str, dict[str, Any]] = {}
         self._tool_defs = self._build_tool_defs()
+        self._local_only_tools = frozenset(t.name for t in self._tool_defs if t.local_only)
         self._handlers: dict[str, Callable[[dict[str, Any], _ExecutionContext], dict[str, Any]]] = {
             "navigate_app": self._tool_navigate_app,
             "set_theme": self._tool_set_theme,
@@ -222,6 +238,7 @@ class HydrogenService:
             gemini_configured=live_ready,
             key_source=source or ("injected" if self._http_post is not None else None),
             app_mode=self.settings.mode,
+            private_cloud_tools_enabled=_allow_private_cloud(),
             tools=[t.as_spec() for t in self._tool_defs],
         )
 
@@ -256,8 +273,16 @@ class HydrogenService:
             "AND the user checked 'Allow live quota collection'.\n"
             "5. build_market_snapshot runs offline from retained collector captures & disclosure ledger (0 external quota) "
             "when dry_run=false in real mode.\n"
-            "6. Be crisp, direct, and factual: cite only numbers and identifiers observed in tool results."
+            "6. Private portfolio, ledger, cash, positions, and book tools stay strictly local by default; when excluded from "
+            "cloud tools, tell the user their private records stay on this machine and can be queried via local commands or "
+            "opted in with EGXLAB_HYDROGEN_ALLOW_PRIVATE_CLOUD=1.\n"
+            "7. Be crisp, direct, and factual: cite only numbers and identifiers observed in tool results."
         )
+
+    def _cloud_tool_defs(self) -> list[_ToolDef]:
+        if _allow_private_cloud():
+            return list(self._tool_defs)
+        return [t for t in self._tool_defs if not t.local_only]
 
     # --------------------------------------------------------------------------------------------------- chat driver
     def chat(self, req: A.HydrogenChatIn) -> A.HydrogenChatOut:
@@ -277,8 +302,15 @@ class HydrogenService:
         key, _ = _resolve_api_key()
         post_fn = self._http_post or (_default_http_post if key else None)
         active_model = _resolve_model()
+        allow_private_cloud = _allow_private_cloud()
+        private_local_route = (
+            post_fn is not None and not allow_private_cloud and bool(_PRIVATE_PROMPT_RE.search(message))
+        )
 
-        if post_fn is not None:
+        if post_fn is not None and not private_local_route:
+            cloud_ctx = _ExecutionContext(
+                allow_live_quota=ctx.allow_live_quota, ui_actions=ctx.ui_actions, is_cloud=True
+            )
             reply, new_interaction_id, loop_ok, fallback_reason, active_model = self._run_gemini_loop(
                 post_fn=post_fn,
                 api_key=key or "",
@@ -287,7 +319,7 @@ class HydrogenService:
                 message=message,
                 prev_id=prev_id,
                 ui_context=req.ui_context,
-                ctx=ctx,
+                ctx=cloud_ctx,
                 traces=traces,
             )
             if fallback_reason is not None and not traces:
@@ -300,6 +332,18 @@ class HydrogenService:
                 mode_used = "local_command"
             else:
                 mode_used = "gemini"
+        elif private_local_route:
+            local_reply = self._run_local_fallback(
+                message=message, ui_context=req.ui_context, ctx=ctx, traces=traces, include_key_tip=False
+            )
+            reply = (
+                f"{local_reply}\n\n"
+                "Answered locally without contacting Gemini (private portfolio, ledger, and book details "
+                "stay on this machine unless EGXLAB_HYDROGEN_ALLOW_PRIVATE_CLOUD=1)."
+            )
+            new_interaction_id = prev_id
+            loop_ok = True
+            mode_used = "local_command"
         else:
             reply = self._run_local_fallback(message=message, ui_context=req.ui_context, ctx=ctx, traces=traces)
             new_interaction_id = prev_id
@@ -344,7 +388,7 @@ class HydrogenService:
         ctx: _ExecutionContext,
         traces: list[A.HydrogenToolTrace],
     ) -> tuple[str, str | None, bool, str | None, str]:
-        tools = [t.as_gemini_tool() for t in self._tool_defs]
+        tools = [t.as_gemini_tool() for t in self._cloud_tool_defs()]
         system_instruction = self._system_instruction()
         context_prefix = ""
         if ui_context:
@@ -352,6 +396,7 @@ class HydrogenService:
         next_input: Any = f"{context_prefix}{message}"
         current_prev = prev_id
         current_model = model
+        store_interaction = False if (_allow_private_cloud() and not _allow_cloud_store()) else True
 
         for turn in range(MAX_TOOL_TURNS):
             payload: dict[str, Any] = {
@@ -359,9 +404,9 @@ class HydrogenService:
                 "system_instruction": system_instruction,
                 "tools": tools,
                 "input": next_input,
-                "store": True,
+                "store": store_interaction,
             }
-            if current_prev:
+            if store_interaction and current_prev:
                 payload["previous_interaction_id"] = current_prev
             try:
                 resp = post_fn(payload, api_key)
@@ -539,9 +584,23 @@ class HydrogenService:
             names = [e.get("name") for e in (q.get("engines") or [])]
             sections.append(f"Quant workbench ({len(names)} engines): {', '.join(map(str, names[:8]))}.")
 
-        if "portfolio" in lower or "ledger" in lower or "overview" in lower or "report" in lower:
-            rep = run("get_reports_and_overview", {})
-            sections.append(f"Reports available: {rep.get('report_count', 0)}; latest={rep.get('latest_report_id')}.")
+        if _PRIVATE_PROMPT_RE.search(message) or "overview" in lower:
+            if any(
+                k in lower
+                for k in ("portfolio", "ledger", "cash", "position", "holding", "balance", "fill", "book", "account")
+            ):
+                pl = run("get_portfolio_and_ledger", {})
+                sections.append(
+                    f"Portfolio & ledger (local, account={pl.get('account_id')}): "
+                    f"cash_egp={pl.get('cash_egp')}, positions={pl.get('positions_count')}, "
+                    f"ledger_rows={pl.get('row_count')}."
+                )
+            if "report" in lower or "overview" in lower or not any(
+                k in lower
+                for k in ("portfolio", "ledger", "cash", "position", "holding", "balance", "fill", "book", "account")
+            ):
+                rep = run("get_reports_and_overview", {})
+                sections.append(f"Reports available: {rep.get('report_count', 0)}; latest={rep.get('latest_report_id')}.")
 
         if not sections:
             st = run("get_system_status", {})
@@ -563,6 +622,18 @@ class HydrogenService:
         self, name: str, args: dict[str, Any], ctx: _ExecutionContext
     ) -> tuple[dict[str, Any], bool, int]:
         t0 = time.perf_counter()
+        if getattr(ctx, "is_cloud", False) and name in self._local_only_tools and not _allow_private_cloud():
+            return (
+                {
+                    "ok": False,
+                    "error": (
+                        f"Tool {name!r} is local-only by default to prevent sending private portfolio, "
+                        "ledger, or book details to Gemini. Set EGXLAB_HYDROGEN_ALLOW_PRIVATE_CLOUD=1 to opt in."
+                    ),
+                },
+                False,
+                0,
+            )
         fn = self._handlers.get(name)
         if fn is None:
             return {"ok": False, "error": f"Unknown tool: {name}"}, False, 0
@@ -1195,6 +1266,7 @@ class HydrogenService:
             _ToolDef(
                 name="get_reports_and_overview",
                 category="portfolio",
+                local_only=True,
                 description="List daily reports and summarize positions/status of the latest or requested report.",
                 parameters={
                     "type": "object",
@@ -1204,6 +1276,7 @@ class HydrogenService:
             _ToolDef(
                 name="get_portfolio_and_ledger",
                 category="portfolio",
+                local_only=True,
                 description="Read live ledger cash balance, positions, event count, and latest portfolio view.",
                 parameters={"type": "object", "properties": {}},
             ),

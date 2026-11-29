@@ -230,6 +230,7 @@ describe("T-137 HydrogenAgent retry, markdown formatting & sessionStorage", () =
         gemini_configured: false,
         key_source: null,
         app_mode: "real",
+        private_cloud_tools_enabled: false,
         mode: "local_command",
         model: "gemini-4-hydrogen",
         tools: [],

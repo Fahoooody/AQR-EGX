@@ -23,7 +23,7 @@ $disclosures = Join-Path $PSScriptRoot 'scheduled_disclosures.py'
 $keyFile = Join-Path $EodhdHome 'key.dpapi'
 if (-not (Test-Path -LiteralPath $pipeline -PathType Leaf)) { throw 'The existing market publisher is missing.' }
 if ($DryRun) {
-    [pscustomobject]@{mode='DRY_RUN_NO_REQUESTS'; collector_root=$CollectorRoot; extra_history=$history; market_pipeline=$pipeline; order=@('disclosures','history','eodhd','enrichment','market'); disclosure_daily_max=4; eodhd_configured=[bool]((Test-Path -LiteralPath $keyFile -PathType Leaf) -or $env:EODHD_API_TOKEN); eodhd_max_requests=20; history_daily_total_cap=25; history_timeout_seconds=$HistoryTimeoutSeconds; macro_home=$MacroHome; enrichment_home=$EnrichmentHome} | ConvertTo-Json
+    [pscustomobject]@{mode='DRY_RUN_NO_REQUESTS'; collector_root=$CollectorRoot; extra_history=$history; market_pipeline=$pipeline; order=@('disclosures','history','eodhd','market','enrichment'); disclosure_daily_max=4; eodhd_configured=[bool]((Test-Path -LiteralPath $keyFile -PathType Leaf) -or $env:EODHD_API_TOKEN); eodhd_max_requests=20; history_daily_total_cap=25; history_timeout_seconds=$HistoryTimeoutSeconds; macro_home=$MacroHome; enrichment_home=$EnrichmentHome} | ConvertTo-Json
     exit 0
 }
 try {
@@ -142,6 +142,8 @@ try {
 } catch {
     [Console]::Error.WriteLine('Supplemental EODHD receipt unavailable.')
 }
+& $pipeline -CollectorRoot $CollectorRoot -MarketHome $MarketHome -DisclosureHome $DisclosureHome -SkipMubasher -RetireComponents @('yahoo_price_history','mubasher')
+$pipelineExit = $LASTEXITCODE
 try {
     $originalPythonPath = $env:PYTHONPATH
     $process = $null
@@ -174,5 +176,4 @@ try {
 } catch {
     [Console]::Error.WriteLine('Supplemental enrichment receipt unavailable.')
 }
-& $pipeline -CollectorRoot $CollectorRoot -MarketHome $MarketHome -DisclosureHome $DisclosureHome -SkipMubasher -RetireComponents @('yahoo_price_history','mubasher')
-exit $LASTEXITCODE
+exit $pipelineExit

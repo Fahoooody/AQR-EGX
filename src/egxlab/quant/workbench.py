@@ -319,7 +319,7 @@ def check_seed(seed: Any, name: str = "seed") -> int | None:
 
 
 def build_panel(spec: dict[str, Any], *, demo_store: Any = None, staging_store: Any = None,
-                now: datetime | None = None) -> P.ResearchPanel | None:
+                now: datetime | None = None, enrichment_home: Path | None = None) -> P.ResearchPanel | None:
     kind = spec.get("kind", "none")
     if kind == "none":
         return None
@@ -365,20 +365,62 @@ def build_panel(spec: dict[str, Any], *, demo_store: Any = None, staging_store: 
         if pins is not None and (not isinstance(pins, dict) or len(pins) > 50 or set(pins) - set(isins) or
                                  not all(isinstance(v, str) for v in pins.values())):
             raise ValueError("series_ids must map requested ISINs (at most 50) to series id strings")
-        return P.staged_panel(staging_store, isins, now=now or utcnow(), series_ids=pins)
+        ev = spec.get("external_split_evidence")
+        extra_split_dates: dict[str, set[str]] | None = None
+        extra_split_evidence: dict[str, Any] | None = None
+        if ev is not None:
+            if not isinstance(ev, dict) or not isinstance(ev.get("split_dates"), dict):
+                raise ValueError("external_split_evidence must be a dict with a split_dates mapping")
+            extra_ev_keys = sorted(set(ev) - {"source", "sha256", "fetched_at_utc", "split_dates"})
+            if extra_ev_keys:
+                raise ValueError(f"unknown external_split_evidence field(s): {extra_ev_keys}")
+            for meta_key in ("source", "sha256", "fetched_at_utc"):
+                mv = ev.get(meta_key)
+                if mv is not None and (not isinstance(mv, str) or len(mv) > 128):
+                    raise ValueError(f"external_split_evidence.{meta_key} must be null or a string (at most 128 chars)")
+            raw_sd_map = ev["split_dates"]
+            if len(raw_sd_map) > 100:
+                raise ValueError("external_split_evidence.split_dates supports at most 100 security keys")
+            extra_split_dates = {}
+            for k, vs in raw_sd_map.items():
+                if not isinstance(k, str) or not k.strip() or len(k) > 32:
+                    raise ValueError("external_split_evidence.split_dates keys must be non-empty strings (at most 32 chars)")
+                if not isinstance(vs, list) or len(vs) > 100 or not all(isinstance(d, str) for d in vs):
+                    raise ValueError("external_split_evidence.split_dates values must be lists of at most 100 date strings")
+                parsed_dates: set[str] = set()
+                for d in vs:
+                    ds = d.strip()
+                    if len(ds) != 10:
+                        raise ValueError(f"invalid ISO date in external_split_evidence.split_dates: {d!r}")
+                    date.fromisoformat(ds)
+                    parsed_dates.add(ds)
+                extra_split_dates[k.strip().upper()] = parsed_dates
+            extra_split_evidence = ev
+        elif enrichment_home is not None:
+            from egxlab.staging.corporate_actions import load_eodhd_split_evidence
+            extra_split_dates, extra_split_evidence = load_eodhd_split_evidence(enrichment_home)
+        return P.staged_panel(
+            staging_store, isins, now=now or utcnow(), series_ids=pins,
+            extra_split_dates=extra_split_dates, extra_split_evidence=extra_split_evidence,
+        )
     raise ValueError(f"unknown panel kind {kind!r}")
 
 
 def replay_panel_spec(record: Any) -> dict[str, Any]:
     """The panel spec that re-runs a saved staged experiment on exactly the series it recorded (its actual inputs).
 
-    The series are pinned, but masks and issues are rebuilt from the store as it is NOW. The replay reproduces the same
-    digest and experiment id only on an unchanged store; a later capture of the ISIN (for example one reporting a split)
-    can add a mask and so yields a different, visibly recorded digest and experiment id, never a silent identical one."""
+    The series and any recorded external split evidence are pinned, while store-level masks and issues are rebuilt from
+    the store as it is NOW. The replay reproduces the same digest and experiment id only on an unchanged store; a later
+    capture of the ISIN (for example one reporting a split) can add a mask and so yields a different, visibly recorded
+    digest and experiment id, never a silent identical one."""
     prov = (getattr(record, "panel", None) or {}).get("provenance") or {}
     if prov.get("selection_policy") != P.STAGED_SELECTION:
         raise ValueError("only an experiment on a staged panel recorded under staged-selection/1 can be replayed")
-    return {"kind": "staged", "isins": list(record.panel["securities"]), "series_ids": dict(prov["series_ids"])}
+    out: dict[str, Any] = {"kind": "staged", "isins": list(record.panel["securities"]),
+                           "series_ids": dict(prov["series_ids"])}
+    if isinstance(prov.get("external_split_evidence"), dict):
+        out["external_split_evidence"] = dict(prov["external_split_evidence"])
+    return out
 
 
 def run_experiment(qhome: QuantHome, engine: str, *, panel_spec: dict[str, Any], params: dict[str, Any],
@@ -386,7 +428,7 @@ def run_experiment(qhome: QuantHome, engine: str, *, panel_spec: dict[str, Any],
                    staging_store: Any = None, now: datetime | None = None,
                    code_revision: str = "unknown", upstream: dict[str, Any] | None = None,
                    upstream_provenance: dict[str, Any] | None = None,
-                   store: Any = None) -> tuple[QuantExperiment, bool]:
+                   store: Any = None, enrichment_home: Path | None = None) -> tuple[QuantExperiment, bool]:
     """Run ``engine`` once and save the outcome (SUCCEEDED, REFUSED or FAILED). Same inputs -> the stored record.
 
     ``upstream`` carries the outputs of earlier methods in a study, keyed by the port names the engine declares in
@@ -457,7 +499,8 @@ def run_experiment(qhome: QuantHome, engine: str, *, panel_spec: dict[str, Any],
     base = dict(engine=engine, engine_version=version, seed=seed, code_revision=code_revision,
                 capability=dict(spec.capability), costs=cost_desc)
     try:
-        panel = build_panel(panel_spec, demo_store=demo_store, staging_store=staging_store, now=now)
+        panel = build_panel(panel_spec, demo_store=demo_store, staging_store=staging_store, now=now,
+                            enrichment_home=enrichment_home)
     except P.PanelRefused as e:
         prm = {"panel_spec": panel_spec, **p}
         eid = experiment_id(engine, version, None, ({**prm, **up_ident} if up_digest else prm), seed,

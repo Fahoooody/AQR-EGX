@@ -1578,6 +1578,7 @@ export const HydrogenToolSpec = z.object({
   category: z.string(),
   description: z.string(),
   mutates_state: z.boolean().default(false),
+  local_only: z.boolean().default(false),
 });
 export const HydrogenStatus = z.object({
   agent_name: z.string(),
@@ -1586,6 +1587,7 @@ export const HydrogenStatus = z.object({
   gemini_configured: z.boolean(),
   key_source: z.string().nullable().default(null),
   app_mode: z.enum(["demo", "real"]),
+  private_cloud_tools_enabled: z.boolean().default(false),
   tools: z.array(HydrogenToolSpec).default([]),
 });
 export const HydrogenToolTrace = z.object({

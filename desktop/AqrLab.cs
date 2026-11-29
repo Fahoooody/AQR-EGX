@@ -155,7 +155,8 @@ sealed class MainForm : Form
         var a = new StringBuilder("-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ");
         a.Append(Quote(Path.Combine(appRoot, "scripts", "egx_app.ps1"))).Append(" -NoBrowser -Port ").Append(port);
         string[,] map = { { "MODE", "-Mode" }, { "HOME_DIR", "-HomeDir" }, { "STAGING_HOME", "-StagingHome" },
-                          { "BRIDGE_HOME", "-BridgeHome" }, { "COLLECTOR_ROOT", "-CollectorRoot" }, { "MARKET_HOME", "-MarketHome" } };
+                          { "BRIDGE_HOME", "-BridgeHome" }, { "COLLECTOR_ROOT", "-CollectorRoot" }, { "MARKET_HOME", "-MarketHome" },
+                          { "MACRO_HOME", "-MacroHome" }, { "DISCLOSURE_HOME", "-DisclosureHome" }, { "ENRICHMENT_HOME", "-EnrichmentHome" } };
         for (int i = 0; i < map.GetLength(0); i++)
         {
             string v;

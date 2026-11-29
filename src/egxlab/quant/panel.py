@@ -281,7 +281,8 @@ def _utc(text: Any) -> datetime | None:
 
 
 def staged_panel(store: Any, isins: list[str], *, now: datetime, series_ids: dict[str, str] | None = None,
-                 extra_split_dates: dict[str, set[str]] | None = None) -> ResearchPanel:
+                 extra_split_dates: dict[str, set[str]] | None = None,
+                 extra_split_evidence: dict[str, Any] | None = None) -> ResearchPanel:
     """Real research-only histories for ``isins`` from a staging home, ONLY where the application's own matrix rates the
     ISIN's series ``SUITABLE_LIMITED`` for close-only research; anything else is refused with the matrix's reasons.
     Masks are the matrix's (provider events from every series of the ISIN and unexplained jumps) plus any package masks
@@ -357,6 +358,13 @@ def staged_panel(store: Any, isins: list[str], *, now: datetime, series_ids: dic
     prov = {"source": "staging home", "selection_policy": STAGED_SELECTION,
             "series_ids": {isin: r["series_id"] for isin, r in chosen.items()}, "series": {},
             "calendar_verification": cal.verification}
+    if extra_split_dates is None and isinstance(extra_split_evidence, dict) and isinstance(extra_split_evidence.get("split_dates"), dict):
+        extra_split_dates = {
+            str(k).strip().upper(): {str(d).strip()[:10] for d in (vs or []) if isinstance(d, str) and d.strip()}
+            for k, vs in extra_split_evidence["split_dates"].items()
+            if isinstance(k, str)
+        }
+    used_split_dates: dict[str, list[str]] = {}
     for isin, r in chosen.items():
         payload = payload_of(r["series_id"])
         extra = set((payload.get("derivation") or {}).get("required_return_masks") or [])
@@ -368,7 +376,15 @@ def staged_panel(store: Any, isins: list[str], *, now: datetime, series_ids: dic
         ext_masks: list[str] = []
         if extra_split_dates:
             sym_base = str(r.get("symbol") or "").strip().upper().split(".")[0]
-            split_strs = set(extra_split_dates.get(isin) or ()) | (set(extra_split_dates.get(sym_base) or ()) if sym_base else set())
+            split_strs: set[str] = set()
+            matched_keys: list[tuple[str, set[str]]] = []
+            for key in dict.fromkeys(k for k in (isin, isin.upper(), sym_base) if k):
+                if key in extra_split_dates and extra_split_dates[key]:
+                    vals = {str(x).strip()[:10] for x in extra_split_dates[key] if str(x).strip()}
+                    if vals:
+                        split_strs |= vals
+                        matched_keys.append((key, vals))
+            applied_raw: list[str] = []
             for raw_sd in sorted(split_strs):
                 try:
                     sd = date.fromisoformat(str(raw_sd)[:10])
@@ -379,6 +395,12 @@ def staged_panel(store: Any, isins: list[str], *, now: datetime, series_ids: dic
                     if hit is not None:
                         ext_masks.append(hit.isoformat())
                         masks.add(hit.isoformat())
+                        applied_raw.append(sd.isoformat())
+            if applied_raw:
+                for key, vals in matched_keys:
+                    used = sorted(d for d in vals if d in applied_raw)
+                    if used:
+                        used_split_dates[key] = sorted(set(used_split_dates.get(key, [])) | set(used))
         for m in masks:
             d = date.fromisoformat(m)
             if d in withheld.index:
@@ -396,6 +418,14 @@ def staged_panel(store: Any, isins: list[str], *, now: datetime, series_ids: dic
         if ext_masks:
             sec_prov["external_split_masks"] = sorted(set(ext_masks))
         prov["series"][isin] = sec_prov
+    if used_split_dates:
+        ev_base = extra_split_evidence if isinstance(extra_split_evidence, dict) else {}
+        prov["external_split_evidence"] = {
+            "source": str(ev_base.get("source") or "external_split_dates"),
+            "sha256": ev_base.get("sha256"),
+            "fetched_at_utc": ev_base.get("fetched_at_utc"),
+            "split_dates": {k: used_split_dates[k] for k in sorted(used_split_dates)},
+        }
     return ResearchPanel("STAGED_RESEARCH", close, withheld.astype(bool), vol, knowledge, prov)
 
 

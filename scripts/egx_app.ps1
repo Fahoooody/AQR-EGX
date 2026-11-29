@@ -24,6 +24,9 @@ param(
     [string]$BridgeHome,
     [string]$CollectorRoot,
     [string]$MarketHome,
+    [string]$MacroHome,
+    [string]$DisclosureHome,
+    [string]$EnrichmentHome,
     [switch]$NoBrowser,
     [switch]$Rebuild,
     [switch]$CheckOnly
@@ -122,6 +125,9 @@ if ($StagingHome) { $cliArgs += @("--staging-home", $StagingHome) }
 if ($BridgeHome) { $cliArgs += @("--bridge-home", $BridgeHome) }
 if ($CollectorRoot) { $cliArgs += @("--collector-root", $CollectorRoot) }
 if ($MarketHome) { $cliArgs += @("--market-home", $MarketHome) }
+if ($MacroHome) { $cliArgs += @("--macro-home", $MacroHome) }
+if ($DisclosureHome) { $cliArgs += @("--disclosure-home", $DisclosureHome) }
+if ($EnrichmentHome) { $cliArgs += @("--enrichment-home", $EnrichmentHome) }
 if ($NoBrowser) { $cliArgs += "--no-browser" }
 Say "Starting EGX Quant Lab on http://127.0.0.1:$Port/ (this PC only). Close this window to stop the interface."
 Say "Scheduled daily jobs keep running separately while the PC is awake."

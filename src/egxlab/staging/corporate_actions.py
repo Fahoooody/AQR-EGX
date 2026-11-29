@@ -971,11 +971,18 @@ def _candidate_tickers_from_snapshot(market_home: Path) -> list[str]:
 
 def load_eodhd_split_dates(enrichment_home: Path | None) -> dict[str, set[str]]:
     """Return ``{TICKER: {YYYY-MM-DD, ...}}`` for cached EODHD split events in ``eodhd_splits.json``."""
+    dates, _ = load_eodhd_split_evidence(enrichment_home)
+    return dates
+
+
+def load_eodhd_split_evidence(enrichment_home: Path | None) -> tuple[dict[str, set[str]], dict[str, Any] | None]:
+    """Return ``(split_dates, evidence_metadata)`` for cached EODHD split events in ``eodhd_splits.json``."""
     if enrichment_home is None:
-        return {}
-    doc = _load_json_if_valid(enrichment_home / "eodhd_splits.json")
+        return {}, None
+    path = Path(enrichment_home) / "eodhd_splits.json"
+    doc = _load_json_if_valid(path)
     if not doc or not isinstance(doc.get("tickers"), dict):
-        return {}
+        return {}, None
     out: dict[str, set[str]] = {}
     for sym, rec in doc["tickers"].items():
         if not isinstance(rec, dict) or rec.get("status") != "OK":
@@ -986,7 +993,17 @@ def load_eodhd_split_dates(enrichment_home: Path | None) -> dict[str, set[str]]:
                 dates.add(sp["date"].strip()[:10])
         if dates:
             out[str(sym).strip().upper().split(".")[0]] = dates
-    return out
+    if not out:
+        return {}, None
+    sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
+    fetched_at = doc.get("fetched_at_utc") if isinstance(doc.get("fetched_at_utc"), str) else None
+    evidence = {
+        "source": "eodhd_splits.json",
+        "sha256": sha256,
+        "fetched_at_utc": fetched_at,
+        "split_dates": {k: sorted(v) for k, v in sorted(out.items())},
+    }
+    return out, evidence
 
 
 def build_corporate_actions_summary(

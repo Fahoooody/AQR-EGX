@@ -36,9 +36,10 @@ describe("HydrogenAgent drawer & ErrorBoundary recovery", () => {
         gemini_configured: true,
         key_source: "GEMINI_API_KEY",
         app_mode: "real",
+        private_cloud_tools_enabled: false,
         tools: [
-          { name: "navigate_app", category: "ui", description: "Navigate", mutates_state: false },
-          { name: "set_theme", category: "ui", description: "Theme", mutates_state: false },
+          { name: "navigate_app", category: "ui", description: "Navigate", mutates_state: false, local_only: false },
+          { name: "set_theme", category: "ui", description: "Theme", mutates_state: false, local_only: false },
         ],
       },
     });
