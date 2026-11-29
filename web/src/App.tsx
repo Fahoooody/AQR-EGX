@@ -68,6 +68,7 @@ export function App() {
   const [themeChoice, setThemeChoice] = useState<ThemeChoice>(storedTheme);
   const [theme, setTheme] = useState(() => effective(storedTheme()));
   const [hydrogenOpen, setHydrogenOpen] = useState(false);
+  const [hydrogenMounted, setHydrogenMounted] = useState(false);
   const terminal = url.view === "terminal";
   const pageKey = JSON.stringify([url.view, url.stock]);
   const previousPage = useRef(pageKey);
@@ -90,7 +91,11 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "h") {
         e.preventDefault();
-        setHydrogenOpen((v) => !v);
+        setHydrogenOpen((v) => {
+          const next = !v;
+          if (next) setHydrogenMounted(true);
+          return next;
+        });
       }
     };
     window.addEventListener("keydown", onKey);
@@ -241,7 +246,11 @@ export function App() {
           className="hg-launcher"
           aria-expanded={hydrogenOpen}
           aria-label="Open Hydrogen Jarvis assistant"
-          onClick={() => setHydrogenOpen((v) => !v)}
+          onClick={() => setHydrogenOpen((v) => {
+            const next = !v;
+            if (next) setHydrogenMounted(true);
+            return next;
+          })}
         >
           <span className="hg-launcher-dot" aria-hidden="true" />
           <span>Hydrogen</span>
@@ -321,7 +330,7 @@ export function App() {
         ) : null}
         {!mode ? (session.error ? <ErrorBox error={session.error} onRetry={() => void session.refetch()} /> : <Loading what="Starting EGX Quant Lab" />) : null}
         <ErrorBoundary
-          resetKey={`${url.view}:${url.stock ?? ""}:${url.report ?? ""}`}
+          resetKey={`${url.view}:${url.stock ?? ""}:${url.report ?? ""}:${url.market ?? ""}:${url.series ?? ""}:${url.q ?? ""}:${url.ws ?? ""}`}
           onReset={() => go({ view: "home" }, true)}
         >
           <Suspense fallback={<Loading />}>
@@ -342,7 +351,7 @@ export function App() {
           </Suspense>
         </ErrorBoundary>
       </main>
-      {hydrogenOpen ? (
+      {hydrogenMounted ? (
         <Suspense fallback={null}>
           <HydrogenAgent
             open={hydrogenOpen}

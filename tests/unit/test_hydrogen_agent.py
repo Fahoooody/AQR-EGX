@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import json
 import sqlite3
 import warnings
 from pathlib import Path
 
 import pytest
 
+from egxlab.agents.hydrogen import HydrogenUpstreamError
 from egxlab.api import enrichment_view as EV
 from egxlab.api.quant_view import QuantService
 from egxlab.config import load_settings
@@ -227,3 +229,211 @@ def test_disclosure_tag_cache_copies_and_quant_code_revision_forwarded(tmp_path,
     assert studied.ok is True and studied.study_id, studied.message
     study_obj = qs.home.get_kind(QuantStudy, studied.study_id)
     assert study_obj is not None and study_obj.code_revision == "deadbeef42"
+
+
+def test_hydrogen_all_fixed_tools_and_quant_run_against_real_schemas(tmp_path, monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+
+    # Real-mode home + realistic market, macro, disclosure, and reconciliation fixtures
+    real_home = tmp_path / "real_home"
+    real_home.mkdir()
+    mkt_home = tmp_path / "market_home"
+    (mkt_home / "history").mkdir(parents=True)
+    hist_doc = {
+        "isin": "EGS60121C018",
+        "source": "egx",
+        "price_basis": "UNKNOWN",
+        "points": [
+            {"session": "2026-11-26", "close": 50.0, "volume": 10000},
+            {"session": "2026-11-29", "close": 51.25, "volume": 12500},
+        ],
+    }
+    hist_bytes = json.dumps(hist_doc).encode("utf-8")
+    import hashlib
+
+    series_id = hashlib.sha256(hist_bytes).hexdigest()
+    (mkt_home / "history" / f"{series_id}.json").write_bytes(hist_bytes)
+    snap = {
+        "schema": "aqr.market.snapshot/1",
+        "built_at_utc": "2026-11-29T10:00:00+00:00",
+        "published_at_utc": "2026-11-29T10:01:00+00:00",
+        "outcome": {"state": "PARTIAL", "publishable": True, "exit_code": 2, "reasons": []},
+        "collection": [],
+        "securities": [
+            {
+                "isin": "EGS60121C018",
+                "name_en": "CIB",
+                "name_ar": "التجاري الدولي",
+                "instrument_type": "EQUITY",
+                "instrument_type_basis": "EGX",
+                "provider_tickers": {"egx": "COMI.CA"},
+                "history": {"available": True, "n_rows": 2, "series_id": series_id},
+            }
+        ],
+    }
+    (mkt_home / "market_snapshot_20261129T100100Z.json").write_text(json.dumps(snap), encoding="utf-8")
+
+    macro_home = tmp_path / "macro_home"
+    macro_home.mkdir()
+    with sqlite3.connect(macro_home / "egypt_macro.sqlite") as conn:
+        conn.execute(
+            "CREATE TABLE macro_observations (id INTEGER PRIMARY KEY, source TEXT, source_tier TEXT, indicator TEXT, "
+            "indicator_name TEXT, country_or_pair TEXT, source_period TEXT, value_decimal TEXT, "
+            "unit TEXT, recorded_at_utc TEXT, available_at_utc TEXT, raw_sha256 TEXT)"
+        )
+        conn.execute(
+            "INSERT INTO macro_observations VALUES (1, 'OPEN_ER_API_V6', 'SECONDARY', 'FX_USD_EGP', "
+            "'USD/EGP', 'USD/EGP', '2026-11-29', '49.50', 'EGP', '2026-11-29T10:00:00Z', "
+            "'2026-11-29T10:00:00Z', 'abc')"
+        )
+        conn.commit()
+
+    disc_home = tmp_path / "disc_home"
+    disc_home.mkdir()
+    with sqlite3.connect(disc_home / "disclosure_recovery.sqlite") as conn:
+        conn.execute(
+            "CREATE TABLE recovery_sighting (code TEXT, source_published_raw TEXT, heading_en TEXT, "
+            "heading_ar TEXT, captured_at TEXT)"
+        )
+        conn.execute(
+            "INSERT INTO recovery_sighting VALUES ('201', '2026-11-29 10:00', 'Earnings Release', "
+            "'نتائج الأعمال', '2026-11-29T10:00:00Z')"
+        )
+        conn.commit()
+
+    enrich_home = tmp_path / "enrich_home"
+    enrich_home.mkdir()
+    (enrich_home / "reconciliation_summary.json").write_text(
+        json.dumps(
+            {
+                "status": "OK",
+                "stocks_compared": 1,
+                "totals_by_status": {"MATCH": 10, "PRICE_CONFLICT": 2},
+                "stocks": [
+                    {
+                        "isin": "EGS60121C018",
+                        "symbol": "COMI.CA",
+                        "eodhd_symbol": "COMI.EGX",
+                        "official_bars": 2,
+                        "eodhd_bars": 2,
+                        "total_dates": 2,
+                        "counts": {"MATCH": 10, "PRICE_CONFLICT": 2},
+                        "conflict_count": 2,
+                        "sample_conflicts": [],
+                        "load_errors": [],
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    st_real = load_settings(None, home=real_home, mode="real")
+    app_real = create_app(
+        st_real,
+        port=PORT + 2,
+        token="tok-tools",
+        market_home=mkt_home,
+        macro_home=macro_home,
+        disclosure_home=disc_home,
+        enrichment_home=enrich_home,
+    )
+    hg = app_real.state.hydrogen
+    ctx = type("Ctx", (), {"allow_live_quota": False, "ui_actions": []})()
+
+    # 1. search_market_securities
+    sec_out, ok1, _ = hg._invoke_tool("search_market_securities", {"query": "COMI"}, ctx)
+    assert ok1 and sec_out["total"] == 1 and sec_out["items"][0]["ticker"] == "COMI.CA"
+
+    # 2. get_security_card
+    card_out, ok2, _ = hg._invoke_tool("get_security_card", {"isin": "EGS60121C018"}, ctx)
+    assert ok2 and card_out["ticker"] == "COMI.CA" and card_out["history_rows"] == 2
+    assert len(card_out["recent_closes"]) == 2 and card_out["recent_closes"][-1]["session"] == "2026-11-29"
+
+    # 3. get_research_enrichment (all three sub-sections including reconciliation top_conflicts)
+    EV._DISCLOSURE_TAG_CACHE.clear()
+    enr_out, ok3, _ = hg._invoke_tool("get_research_enrichment", {"section": "all"}, ctx)
+    assert ok3
+    assert enr_out["macro"]["observation_count"] == 1
+    assert enr_out["disclosures"]["total_sightings"] == 1
+    assert enr_out["reconciliation"]["stocks_compared"] == 1
+    assert enr_out["reconciliation"]["top_conflicts"][0]["symbol"] == "COMI.CA"
+
+    # 4. get_collection_status
+    col_out, ok4, _ = hg._invoke_tool("get_collection_status", {}, ctx)
+    assert ok4 and col_out["state"] == "UNAVAILABLE"
+
+    # 5. run_quant_experiment on synthetic panel (previously blocked by missing seed inside panel)
+    q_out, ok5, _ = hg._invoke_tool(
+        "run_quant_experiment",
+        {
+            "engine": "momentum",
+            "panel_kind": "synthetic",
+            "params": {"mode": "signal_study", "lookback": 20, "horizon": 5},
+            "seed": 7,
+        },
+        ctx,
+    )
+    assert ok5 and q_out["status"] == "SUCCEEDED", q_out
+
+    # 6. get_reports_and_overview + get_portfolio_and_ledger against populated demo home
+    client_demo, app_demo, _ = _make_demo_client(tmp_path / "demo_tools")
+    hg_demo = app_demo.state.hydrogen
+    ov_out, ok6, _ = hg_demo._invoke_tool("get_reports_and_overview", {}, ctx)
+    assert ok6 and ov_out["report_count"] >= 1 and "counts" in ov_out and "book" in ov_out
+
+    port_out, ok7, _ = hg_demo._invoke_tool("get_portfolio_and_ledger", {}, ctx)
+    assert ok7 and port_out["row_count"] >= 0 and port_out["latest_portfolio"] is not None
+
+    # 7. Quick-command prompts in local fallback work cleanly without crashing
+    for quick in ("Show enrichment & macro", "Collection catch-up status", "open EGS60121C018"):
+        chat_res = TestClient(app_real, base_url=f"http://127.0.0.1:{PORT + 2}").post(
+            "/api/v1/agent/chat",
+            json={"message": quick},
+            headers={"origin": f"http://127.0.0.1:{PORT + 2}", "x-egx-session": "tok-tools"},
+        )
+        assert chat_res.status_code == 200
+        assert all(tr["ok"] for tr in chat_res.json()["data"]["tool_traces"]), quick
+
+    assert client_demo is not None
+
+
+def test_hydrogen_mid_loop_error_preserves_session_previous_interaction_id(tmp_path, monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", SECRET_SAMPLE)
+    client, app, _ = _make_demo_client(tmp_path / "miderr")
+    turn_calls: list[dict] = []
+
+    def flaky_post(payload: dict, _key: str) -> dict:
+        turn_calls.append(payload)
+        if len(turn_calls) == 1:
+            return {
+                "id": "int_good_1",
+                "steps": [{"type": "model_output", "content": [{"type": "text", "text": "Hello."}]}],
+            }
+        if len(turn_calls) == 2:
+            # First leg returns a function_call with a new id, second leg raises upstream error
+            return {
+                "id": "int_broken_half_turn",
+                "steps": [{"type": "function_call", "id": "c_err", "name": "get_system_status", "arguments": {}}],
+            }
+        if len(turn_calls) == 3:
+            raise HydrogenUpstreamError("simulated 503 mid-loop")
+        return {
+            "id": "int_good_2",
+            "steps": [{"type": "model_output", "content": [{"type": "text", "text": "Recovered cleanly."}]}],
+        }
+
+    app.state.hydrogen._http_post = flaky_post
+
+    r1 = client.post("/api/v1/agent/chat", json={"message": "hi"}, headers=_headers()).json()["data"]
+    sid = r1["session_id"]
+    assert r1["interaction_id"] == "int_good_1"
+
+    r2 = client.post("/api/v1/agent/chat", json={"message": "status", "session_id": sid}, headers=_headers()).json()["data"]
+    assert r2["ok"] is False
+    # Session must still point to int_good_1, NOT int_broken_half_turn
+    assert r2["interaction_id"] == "int_good_1"
+
+    r3 = client.post("/api/v1/agent/chat", json={"message": "try again", "session_id": sid}, headers=_headers()).json()["data"]
+    assert r3["ok"] is True and turn_calls[3]["previous_interaction_id"] == "int_good_1"

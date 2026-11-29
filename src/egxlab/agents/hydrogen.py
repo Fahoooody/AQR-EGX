@@ -9,12 +9,13 @@ still work offline with zero errors.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timezone
 import json
 import os
 from pathlib import Path
 import re
 import secrets
+import tempfile
 import threading
 import time
 from typing import Any, Callable
@@ -32,6 +33,7 @@ from egxlab.api.service import NotFound, ReadService
 from egxlab.api.staging_view import StagingService
 from egxlab.config import Settings
 from egxlab.contracts import utcnow
+from egxlab.extract.common import CAIRO
 
 DEFAULT_MODEL = "gemini-4-hydrogen"
 INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1/interactions"
@@ -236,7 +238,7 @@ class HydrogenService:
         post_fn = self._http_post or (_default_http_post if key else None)
 
         if post_fn is not None:
-            reply, new_interaction_id = self._run_gemini_loop(
+            reply, new_interaction_id, loop_ok = self._run_gemini_loop(
                 post_fn=post_fn,
                 api_key=key or "",
                 message=message,
@@ -249,21 +251,23 @@ class HydrogenService:
         else:
             reply = self._run_local_fallback(message=message, ui_context=req.ui_context, ctx=ctx, traces=traces)
             new_interaction_id = prev_id
+            loop_ok = True
             mode_used = "local_command"
 
         with self._lock:
             state = self._sessions.setdefault(sid, {"previous_interaction_id": None, "turns": 0})
-            state["previous_interaction_id"] = new_interaction_id
+            if loop_ok:
+                state["previous_interaction_id"] = new_interaction_id
             state["turns"] = int(state.get("turns") or 0) + 1
             self._trim_sessions_locked()
 
         return A.HydrogenChatOut(
-            ok=True,
+            ok=loop_ok,
             session_id=sid,
             model=DEFAULT_MODEL,
             mode=mode_used,
             reply=reply,
-            interaction_id=new_interaction_id,
+            interaction_id=new_interaction_id if loop_ok else prev_id,
             tool_traces=traces,
             ui_actions=ctx.ui_actions,
         )
@@ -278,7 +282,7 @@ class HydrogenService:
         ui_context: dict[str, Any] | None,
         ctx: _ExecutionContext,
         traces: list[A.HydrogenToolTrace],
-    ) -> tuple[str, str | None]:
+    ) -> tuple[str, str | None, bool]:
         tools = [t.as_gemini_tool() for t in self._tool_defs]
         system_instruction = self._system_instruction()
         context_prefix = ""
@@ -300,7 +304,7 @@ class HydrogenService:
             try:
                 resp = post_fn(payload, api_key)
             except HydrogenUpstreamError as exc:
-                return f"Gemini 4 Hydrogen upstream error: {exc}", current_prev
+                return f"Gemini 4 Hydrogen upstream error: {exc}", prev_id, False
 
             interaction_id = resp.get("id") if isinstance(resp.get("id"), str) else current_prev
             steps = resp.get("steps") if isinstance(resp.get("steps"), list) else []
@@ -308,7 +312,7 @@ class HydrogenService:
 
             if not calls:
                 text = self._extract_reply_text(resp, steps)
-                return text or "Done (no text returned).", interaction_id
+                return text or "Done (no text returned).", interaction_id, True
 
             result_steps: list[dict[str, Any]] = []
             for call in calls:
@@ -333,7 +337,7 @@ class HydrogenService:
             current_prev = interaction_id
             next_input = result_steps
 
-        return "Reached maximum tool turns (8) before final response.", current_prev
+        return "Reached maximum tool turns (8) before final response.", prev_id, False
 
     @staticmethod
     def _extract_reply_text(resp: dict[str, Any], steps: list[dict[str, Any]]) -> str:
@@ -370,7 +374,7 @@ class HydrogenService:
         if "theme" in lower or "dark mode" in lower or "light mode" in lower:
             target_theme = "light" if "light" in lower else "system" if "system" in lower or "auto" in lower else "dark"
             res = run("set_theme", {"theme": target_theme})
-            sections.append(f"Switched interface theme to **{res.get('theme', target_theme)}**.")
+            sections.append(f"Switched interface theme to {res.get('theme', target_theme)}.")
 
         if any(w in lower for w in ("open", "go to", "show ", "navigate", "switch to", "jump")):
             view_map = [
@@ -391,18 +395,20 @@ class HydrogenService:
                 isin = isin_match.group(1)
                 card = run("get_security_card", {"isin": isin})
                 run("navigate_app", {"view": "market", "market": isin})
-                sections.append(f"Opened Market Data for `{isin}` ({card.get('name_en') or card.get('symbol') or 'card loaded'}).")
+                sections.append(f"Opened Market Data for {isin} ({card.get('name_en') or card.get('ticker') or 'card loaded'}).")
             else:
                 for kw, v in view_map:
                     if kw in lower:
                         anchor = "rs-enrichment" if kw in ("enrichment", "macro", "disclosure") else None
                         run("navigate_app", {"view": v, **({"anchor": anchor} if anchor else {})})
-                        sections.append(f"Opened **{v}**" + (f" (`#{anchor}`)" if anchor else "") + ".")
+                        sections.append(f"Opened {v}" + (f" (#{anchor})" if anchor else "") + ".")
                         break
 
-        if "status" in lower or "health" in lower or "blocker" in lower:
+        if ("status" in lower or "health" in lower or "blocker" in lower) and (
+            "catch-up" not in lower and "catch up" not in lower and "collection" not in lower
+        ):
             st = run("get_system_status", {})
-            sections.append(f"System health: **{st.get('health', 'unknown')}** (mode `{st.get('mode')}`, blockers={st.get('blocker_count', 0)}).")
+            sections.append(f"System health: {st.get('health', 'unknown')} (mode {st.get('mode')}, blockers={st.get('blocker_count', 0)}).")
 
         if "catch-up" in lower or "catch up" in lower or "collection" in lower or "collect" in lower or "refresh" in lower:
             if "refresh enrichment" in lower or "run enrichment" in lower:
@@ -417,14 +423,14 @@ class HydrogenService:
                 sections.append(str(res.get("message") or _compact_json(res, 400)))
             else:
                 cu = run("get_collection_status", {})
-                sections.append(f"Collection state: **{cu.get('state')}** (today_collected={cu.get('today_collected')}, missed_sessions={len(cu.get('missed_sessions') or [])}).")
+                sections.append(f"Collection state: {cu.get('state')} (today_collected={cu.get('today_collected')}, missed_sessions={len(cu.get('missed_sessions') or [])}).")
 
         if any(w in lower for w in ("enrichment", "macro", "disclosure", "reconcil")):
             sec = run("get_research_enrichment", {"section": "all", "limit": 10})
             macro_cnt = (sec.get("macro") or {}).get("observation_count")
             disc_cnt = (sec.get("disclosures") or {}).get("total_sightings")
             rec_cnt = (sec.get("reconciliation") or {}).get("stocks_compared")
-            sections.append(f"Enrichment (`RESEARCH_ONLY`): macro={macro_cnt}, disclosures={disc_cnt}, reconciled_stocks={rec_cnt}.")
+            sections.append(f"Enrichment (RESEARCH_ONLY): macro={macro_cnt}, disclosures={disc_cnt}, reconciled_stocks={rec_cnt}.")
 
         if "quant" in lower or "engine" in lower:
             q = run("list_quant_engines", {})
@@ -438,14 +444,14 @@ class HydrogenService:
         if not sections:
             st = run("get_system_status", {})
             sections.append(
-                f"Hydrogen is in **Local Command Mode** (app mode `{st.get('mode')}`, health `{st.get('health')}`). "
-                "Try commands like `system status`, `open research`, `show enrichment`, `collection catch-up`, "
-                "`list quant engines`, `switch to light mode`, or open any ISIN (e.g. `open EGS38381C017`)."
+                f"Hydrogen is in Local Command Mode (app mode {st.get('mode')}, health {st.get('health')}). "
+                "Try commands like 'system status', 'open research', 'show enrichment', 'collection catch-up', "
+                "'list quant engines', 'switch to light mode', or open any ISIN (e.g. 'open EGS38381C017')."
             )
 
         sections.append(
-            "_Tip: Set `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) in the environment before starting `egxlab app` "
-            f"to enable full `{DEFAULT_MODEL}` multi-step autonomous reasoning across all {len(self._tool_defs)} tools._"
+            "Tip: Set GEMINI_API_KEY (or GOOGLE_API_KEY) in the environment before starting egxlab app "
+            f"to enable full {DEFAULT_MODEL} multi-step autonomous reasoning across all {len(self._tool_defs)} tools."
         )
         return "\n\n".join(sections)
 
@@ -496,6 +502,18 @@ class HydrogenService:
         return {"ok": True, "scopes": clean}
 
     def _tool_get_system_status(self, _args: dict[str, Any], _ctx: _ExecutionContext) -> dict[str, Any]:
+        if not self.settings.db_path.is_file():
+            cu = collection_catch_up(self.collector_root)
+            return {
+                "ok": True,
+                "mode": self.settings.mode,
+                "health": "NO_DATABASE",
+                "latest_report_id": None,
+                "blocker_count": 0,
+                "blockers": [],
+                "collector_configured": self.collector_root is not None,
+                "collection_state": cu.get("state"),
+            }
         try:
             reps = self.svc.reports().data.reports
         except NotFound:
@@ -526,16 +544,16 @@ class HydrogenService:
         items = [
             {
                 "isin": s.isin,
-                "symbol": s.symbol,
+                "ticker": s.ticker,
                 "name_en": s.name_en,
-                "name_ar": s.name_ar,
                 "instrument_type": s.instrument_type,
-                "history_rows": s.history_rows,
-                "last_close": s.last_close,
+                "history_available": s.history_available,
+                "last_price": str(s.last_price) if s.last_price is not None else None,
+                "session_label": str(s.session_label) if s.session_label is not None else None,
             }
-            for s in res.securities
+            for s in res.rows
         ]
-        return {"ok": True, "status": res.status, "total": res.total, "items": items}
+        return {"ok": True, "total": res.total, "returned": res.returned, "items": items}
 
     def _tool_get_security_card(self, args: dict[str, Any], _ctx: _ExecutionContext) -> dict[str, Any]:
         isin = str(args.get("isin") or "").strip().upper()
@@ -543,23 +561,27 @@ class HydrogenService:
             return {"ok": False, "error": "isin is required."}
         n = min(max(1, int(args.get("history_n") or 20)), 250)
         card = self.market.security(isin).data
+        tickers = card.provider_tickers or {}
+        ticker = tickers.get("egx") or next((v for v in tickers.values() if v), None)
+        history_rows = int(card.history.n_rows or 0) if card.history else 0
         hist_rows: list[dict[str, Any]] = []
         try:
             hist = self.market.history(isin, n).data
             hist_rows = [
-                {"session_date": str(r.session_date), "close": r.close, "volume": r.volume}
-                for r in hist.rows[-min(10, len(hist.rows)):]
+                {"session": str(r.session), "close": str(r.close) if r.close is not None else None,
+                 "volume": str(r.volume) if r.volume is not None else None}
+                for r in hist.points[-min(10, len(hist.points)):]
             ]
         except NotFound:
             pass
         return {
             "ok": True,
             "isin": card.isin,
-            "symbol": card.symbol,
+            "ticker": ticker,
             "name_en": card.name_en,
             "name_ar": card.name_ar,
             "instrument_type": card.instrument_type,
-            "history_rows": card.history_rows,
+            "history_rows": history_rows,
             "recent_closes": hist_rows,
         }
 
@@ -568,17 +590,23 @@ class HydrogenService:
             reps = self.svc.reports().data.reports
         except NotFound:
             return {"ok": True, "report_count": 0, "latest_report_id": None}
-        rid = str(args.get("report_id") or "").strip() or (reps[0].report_id if reps else None)
-        if not rid:
+        if not reps:
             return {"ok": True, "report_count": 0, "latest_report_id": None}
-        ov = self.svc.overview(rid).data
+        wanted = str(args.get("report_id") or "").strip()
+        rep = next((r for r in reps if r.report_id == wanted), None) if wanted else reps[0]
+        if rep is None:
+            raise NotFound(f"No such report {wanted!r}.")
+        ov = self.svc.overview(rep.report_id).data
         return {
             "ok": True,
             "report_count": len(reps),
-            "latest_report_id": rid,
-            "as_of_session": str(ov.as_of_session),
-            "summary": ov.summary,
-            "positions_count": len(ov.cards or []),
+            "latest_report_id": rep.report_id,
+            "as_of_session": str(rep.as_of_session),
+            "all_blocked": ov.all_blocked,
+            "counts": ov.counts.model_dump(mode="json"),
+            "book": ov.book.model_dump(mode="json"),
+            "opportunities_count": len(ov.opportunities),
+            "holdings_need_attention_count": len(ov.holdings_need_attention),
         }
 
     def _tool_get_portfolio_and_ledger(self, _args: dict[str, Any], _ctx: _ExecutionContext) -> dict[str, Any]:
@@ -590,11 +618,16 @@ class HydrogenService:
                 latest_port = self.svc.portfolio(reps[0].report_id).data.model_dump(mode="json")
         except NotFound:
             latest_port = None
+        book = latest_port.get("book") if isinstance(latest_port, dict) else None
+        positions = latest_port.get("positions") if isinstance(latest_port, dict) else []
         return {
             "ok": True,
-            "event_count": len(led.events),
-            "cash_egp": str(led.cash_egp),
-            "positions_count": len(led.positions),
+            "account_id": led.account_id,
+            "row_count": len(led.rows),
+            "correctable_count": len(led.correctable),
+            "recent_rows": [r.model_dump(mode="json") for r in led.rows[:10]],
+            "cash_egp": book.get("available_cash") if isinstance(book, dict) else None,
+            "positions_count": len(positions or []),
             "latest_portfolio": latest_port,
         }
 
@@ -620,11 +653,16 @@ class HydrogenService:
             }
         if section in ("all", "reconciliation"):
             r = EV.reconciliation_overview(self.svc, self.enrichment_home).data
+            conflicts = sorted(
+                [s for s in r.stocks if isinstance(s, dict) and int(s.get("conflict_count") or 0) > 0],
+                key=lambda x: int(x.get("conflict_count") or 0),
+                reverse=True,
+            )[:10]
             out["reconciliation"] = {
                 "status": r.status,
                 "stocks_compared": r.stocks_compared,
                 "totals_by_status": r.totals_by_status,
-                "top_conflicts": [c.model_dump(mode="json") for c in r.top_conflicts[:10]],
+                "top_conflicts": conflicts,
             }
         return out
 
@@ -670,12 +708,20 @@ class HydrogenService:
         engine = str(args.get("engine") or "").strip()
         if not engine:
             return {"ok": False, "error": "engine is required."}
-        panel_kind = str(args.get("panel_kind") or "none").strip()
         params = args.get("params") if isinstance(args.get("params"), dict) else {}
         seed = int(args.get("seed") if args.get("seed") is not None else 42)
+        if isinstance(args.get("panel"), dict) and args["panel"].get("kind"):
+            panel_spec = dict(args["panel"])
+        else:
+            panel_kind = str(args.get("panel_kind") or "none").strip()
+            panel_spec = {"kind": panel_kind}
+            if isinstance(args.get("panel_isins"), list):
+                panel_spec["isins"] = [str(x) for x in args["panel_isins"]]
+        if panel_spec.get("kind") == "synthetic":
+            panel_spec.setdefault("seed", seed)
         payload = A.QuantRunIn(
             engine=engine,
-            panel={"kind": panel_kind},
+            panel=panel_spec,
             params=params,
             seed=seed,
             confirm="RESEARCH_ONLY",
@@ -693,7 +739,7 @@ class HydrogenService:
         if not question or not conclusion:
             return {"ok": False, "error": "Both question and conclusion are required."}
         raw_day = args.get("as_of_session")
-        as_of = date.fromisoformat(str(raw_day)) if raw_day else date.today()
+        as_of = date.fromisoformat(str(raw_day)) if raw_day else datetime.now(CAIRO).date()
         refs_in = [
             A.RefIn(ref_kind=r["ref_kind"], ref_id=r["ref_id"])
             for r in (args.get("refs") or [])
@@ -716,7 +762,31 @@ class HydrogenService:
 
     def _tool_get_collection_status(self, _args: dict[str, Any], _ctx: _ExecutionContext) -> dict[str, Any]:
         doc = collection_catch_up(self.collector_root)
-        return {"ok": True, **doc.model_dump(mode="json")}
+        serialized = json.loads(json.dumps(doc, default=str))
+        return {"ok": True, **serialized}
+
+    def _resolve_eodhd_home(self) -> Path:
+        assert self.enrichment_home is not None
+        if (self.enrichment_home / "eodhd").is_dir():
+            return self.enrichment_home / "eodhd"
+        if (self.enrichment_home.parent / "eodhd").is_dir():
+            return self.enrichment_home.parent / "eodhd"
+        return self.enrichment_home
+
+    @staticmethod
+    def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(payload, fh, indent=2)
+            os.replace(tmp, path)
+        except Exception:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
 
     def _tool_run_data_collection(self, args: dict[str, Any], ctx: _ExecutionContext) -> dict[str, Any]:
         target = str(args.get("target") or "").strip()
@@ -746,9 +816,7 @@ class HydrogenService:
             if self.market_home is None or self.enrichment_home is None:
                 return {"ok": False, "target": target, "dry_run": dry_run,
                         "message": "Refused: --market-home and --enrichment-home are required."}
-            eodhd_home = self.enrichment_home / "eodhd" if (self.enrichment_home / "eodhd").is_dir() else (
-                self.enrichment_home.parent / "eodhd" if (self.enrichment_home.parent / "eodhd").is_dir() else self.enrichment_home
-            )
+            eodhd_home = self._resolve_eodhd_home()
             disclosure_home = self.disclosure_home or self.enrichment_home
             if dry_run:
                 return {"ok": True, "target": target, "dry_run": True,
@@ -765,9 +833,7 @@ class HydrogenService:
                 run_macro=False,
             )
             readiness = evaluate_admission_readiness(self.market_home, eodhd_home)
-            (self.enrichment_home / "ADMISSION_READINESS.json").write_text(
-                json.dumps(readiness, indent=2), encoding="utf-8"
-            )
+            self._atomic_write_json(self.enrichment_home / "ADMISSION_READINESS.json", readiness)
             ctx.ui_actions.append(A.HydrogenUIAction(
                 kind="refresh_ui", label="Refresh enrichment views", params={"scopes": ["research"]}
             ))
@@ -805,9 +871,8 @@ class HydrogenService:
                 return {"ok": False, "target": target, "dry_run": False,
                         "message": f"Refused: calendar file not found at {cal_path}."}
             from egxlab.staging.eodhd_capture import report as run_eodhd
-            from datetime import timezone, datetime
 
-            eodhd_state = self.enrichment_home.parent / "eodhd"
+            eodhd_state = self._resolve_eodhd_home()
             res = run_eodhd(self.market_home, cal_path, eodhd_state, os.environ.get("EODHD_API_TOKEN"), datetime.now(timezone.utc))
             ctx.ui_actions.append(A.HydrogenUIAction(
                 kind="refresh_ui", label="Refresh enrichment", params={"scopes": ["research"]}
@@ -949,7 +1014,9 @@ class HydrogenService:
                     "type": "object",
                     "properties": {
                         "engine": {"type": "string"},
-                        "panel_kind": {"type": "string"},
+                        "panel_kind": {"type": "string", "description": "none, synthetic, demo, or staged"},
+                        "panel": {"type": "object", "description": "Optional full panel dict (overrides panel_kind)."},
+                        "panel_isins": {"type": "array", "items": {"type": "string"}, "description": "ISINs when panel_kind='staged'."},
                         "params": {"type": "object"},
                         "seed": {"type": "integer"},
                     },
@@ -1012,7 +1079,7 @@ def _summarize_tool_result(name: str, out: dict[str, Any]) -> str:
     if name == "search_market_securities":
         return f"{len(out.get('items') or [])} matched (total {out.get('total')})"
     if name == "get_security_card":
-        return f"{out.get('symbol') or out.get('isin')} ({out.get('history_rows')} bars)"
+        return f"{out.get('ticker') or out.get('isin')} ({out.get('history_rows')} bars)"
     if name == "run_quant_experiment":
         return f"{out.get('experiment_id')} ({out.get('status')})"
     if name == "run_data_collection":
