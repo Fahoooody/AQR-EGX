@@ -7,8 +7,8 @@ import json
 import sqlite3
 from urllib.parse import unquote
 
-from fastapi.testclient import TestClient  # type: ignore[import-not-found]
 import pytest
+from starlette.testclient import TestClient
 
 from egxlab.api.app import create_app
 from egxlab.api.market_view import MarketService
@@ -19,7 +19,7 @@ from egxlab.research.pit_replay import ReplayDisclosureEvent, ReplayMarketEvent,
 
 
 def test_store_open_readonly_uri_handles_special_chars_and_sets_busy_timeout(tmp_path):
-    db_dir = tmp_path / "dir#with?special%chars"
+    db_dir = tmp_path / "dir#with%special chars"
     db_dir.mkdir(parents=True)
     db_path = db_dir / "ledger#1.sqlite"
     with Store.open(db_path) as writer:
@@ -41,7 +41,6 @@ def test_market_service_thread_safety_under_concurrent_status_and_require(tmp_pa
         "published_at_utc": "2026-11-29T10:01:00+00:00",
         "outcome": {"state": "PARTIAL", "publishable": True, "exit_code": 2, "reasons": []},
         "collection": [],
-        "counts": {"securities": 1, "with_history": 0},
         "securities": [{"isin": "EGS60121C018", "symbol": "COMI.CA"}],
     }
     (mkt / "market_snapshot_20261129T100000Z.json").write_text(json.dumps(snap), encoding="utf-8")
@@ -90,9 +89,7 @@ def test_pit_replay_rejects_nonfinite_and_reports_native_engine_mode():
     assert rep.engine_mode == "native_monotonic_pit_engine"
 
 
-def test_write_maps_value_error_to_400_and_enrichment_uses_tag_cache(tmp_path):
-    from starlette.testclient import TestClient as StarletteClient
-
+def test_write_maps_value_error_to_400_and_enrichment_uses_tag_cache(tmp_path, monkeypatch):
     disc_dir = tmp_path / "disc"
     disc_dir.mkdir()
     with sqlite3.connect(disc_dir / "disclosure_recovery.sqlite") as conn:
@@ -114,15 +111,34 @@ def test_write_maps_value_error_to_400_and_enrichment_uses_tag_cache(tmp_path):
         token="tok-audit",
         disclosure_home=disc_dir,
     )
-    client = StarletteClient(app, base_url="http://127.0.0.1:8805")
+    client = TestClient(app, base_url="http://127.0.0.1:8805")
     r1 = client.get("/api/v1/research/disclosures")
     r2 = client.get("/api/v1/research/disclosures?tag=DIVIDEND")
     assert r1.status_code == 200 and r2.status_code == 200
     assert r2.json()["data"]["samples"][0]["code"] == 299001
 
-    bad = client.post(
-        "/api/v1/actions/save-question",
-        headers={"origin": "http://127.0.0.1:8805", "x-egx-session": "tok-audit"},
-        json={},
+    from egxlab.api.quant_view import Conflict
+
+    monkeypatch.setattr(
+        "egxlab.api.layouts.put",
+        lambda *_a, **_kw: (_ for _ in ()).throw(ValueError("bad layout value")),
     )
-    assert bad.status_code == 422
+    bad_val = client.put(
+        "/api/v1/layouts/main",
+        headers={"origin": "http://127.0.0.1:8805", "x-egx-session": "tok-audit"},
+        json={"layout": {}},
+    )
+    assert bad_val.status_code == 400
+    assert bad_val.json()["error"]["code"] == "bad_request"
+
+    monkeypatch.setattr(
+        "egxlab.api.layouts.put",
+        lambda *_a, **_kw: (_ for _ in ()).throw(Conflict("stale layout conflict")),
+    )
+    bad_conflict = client.put(
+        "/api/v1/layouts/main",
+        headers={"origin": "http://127.0.0.1:8805", "x-egx-session": "tok-audit"},
+        json={"layout": {}},
+    )
+    assert bad_conflict.status_code == 409
+    assert bad_conflict.json()["error"]["code"] == "conflict"

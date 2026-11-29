@@ -234,7 +234,7 @@ export class ErrorBoundary extends Component<
   render() {
     if (this.state.error) {
       return (
-        <div className="ob aq-page" role="alert">
+        <div className="ob aq-page">
           <Note tone="bad" icon="warn">
             <strong>This screen encountered an unexpected error.</strong>{" "}
             <span>{this.state.error.message || "Unexpected rendering failure."}</span>
