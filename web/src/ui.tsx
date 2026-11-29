@@ -217,14 +217,22 @@ export function SourceAddress({ href, name }: { href: string; name?: ReactNode }
 }
 
 /** Catches unexpected runtime or lazy-chunk load errors inside views so the page offers recovery instead of a blank screen. */
+type ErrorBoundaryProps = { children: ReactNode; onReset?: () => void; resetKey?: string };
+
 export class ErrorBoundary extends Component<
-  { children: ReactNode; onReset?: () => void },
+  ErrorBoundaryProps,
   { error: Error | null }
 > {
   state: { error: Error | null } = { error: null };
 
   static getDerivedStateFromError(error: Error): { error: Error } {
     return { error };
+  }
+
+  componentDidUpdate(prevProps: Readonly<ErrorBoundaryProps>) {
+    if (this.state.error !== null && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ error: null });
+    }
   }
 
   componentDidCatch(_error: Error, _info: ErrorInfo) {

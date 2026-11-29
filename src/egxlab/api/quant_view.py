@@ -48,6 +48,13 @@ class Conflict(Exception):
     """A stored artifact no longer matches its recorded sha256 (or is missing): it is not served."""
 
 
+def _code_revision() -> str:
+    build_file = ROOT / "BUILD_COMMIT"
+    if not build_file.is_file():
+        return "unknown"
+    return build_file.read_text(encoding="utf-8-sig").strip() or "unknown"
+
+
 class QuantService:
     def __init__(self, settings: Settings, staging_home: Path | None):
         self.settings = settings
@@ -153,12 +160,10 @@ class QuantService:
                 if db is None or not db.exists():
                     return refuse("the review home has no database yet.")
                 staging_store = Store.open_readonly(db)
-            build_file = ROOT / "BUILD_COMMIT"
-            rev = build_file.read_text(encoding="utf-8-sig").strip() if build_file.is_file() else "unknown"
             try:
                 rec, new = W.run_experiment(self.home, p.engine, panel_spec=p.panel, params=p.params, seed=p.seed,
                                             costs=p.costs, demo_store=demo_store, staging_store=staging_store,
-                                            code_revision=rev or "unknown", store=fee_store)
+                                            code_revision=_code_revision(), store=fee_store)
             except (ValueError, TypeError, OverflowError) as e:   # OverflowError: backstop, never an HTTP 500
                 return refuse(str(e))
         finally:
@@ -191,7 +196,7 @@ class QuantService:
                 demo_store = Store.open_readonly(self.settings.db_path)
             rec, new = ST.save_preset(self.home, name=p.name, description=p.description, panel=p.panel,
                                       members=p.members, feeds=p.feeds, costs=p.costs, seed=p.seed,
-                                      demo_store=demo_store)
+                                      demo_store=demo_store, code_revision=_code_revision())
         except (ValueError, TypeError, OverflowError) as e:
             return A.QuantPresetSaved(ok=False, message=f"Refused (nothing saved): {e}")
         finally:
@@ -241,7 +246,7 @@ class QuantService:
                 staging_store = Store.open_readonly(db)
             try:
                 study, new = ST.run_study(self.home, preset, demo_store=demo_store, staging_store=staging_store,
-                                          store=fee_store)
+                                          code_revision=_code_revision(), store=fee_store)
             except (ValueError, TypeError, OverflowError) as e:
                 return A.QuantStudyRun(ok=False, message=f"Refused (nothing recorded): {e}", effect="")
         finally:

@@ -1165,7 +1165,9 @@ def main(argv: list[str] | None = None) -> None:
                                                  "clarification, status (research only; admits nothing)")
     sd.add_argument("candidate_action", choices=["import", "verify-raw", "reconcile", "provenance", "status"])
     sd.add_argument("--review-home", required=True, help="a separate review home (never the configured home)")
-    sd.add_argument("--package", default=r"C:\Users\mofah\Documents\ChatGPT\AQR\outputs\egx_price_integration_candidate_v4_20261016",
+    sd.add_argument("--package",
+                    default=os.environ.get("EGXLAB_CANDIDATE_PACKAGE")
+                    or str(ROOT / "data" / "egx_price_integration_candidate_v4_20261016"),
                     help="the frozen candidate folder (read only; pinned manifest digest)")
     sd.add_argument("--keys", nargs="+", default=["COMI", "INFI"], help="histories to import (identities are pinned)")
     sd.add_argument("--collector-root", help="egx_collection_v1 (verify-raw; read only)")

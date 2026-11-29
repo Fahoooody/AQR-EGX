@@ -203,6 +203,15 @@ export const api = {
   quantStudyRun: (body: S.QuantStudyBody) => send("POST", "/actions/quant-study-run", body, S.QuantStudyRun),
   quantExportUrl: (id: string, artifact: string) => `/api/v1/quant/experiments/${enc(id)}/export/${enc(artifact)}`,
   exportUrl: (rid: string, fmt: "md" | "html" | "json") => `/api/v1/reports/${enc(rid)}/export.${fmt}`,
+  agentStatus: () => get("/agent/status", S.HydrogenStatus),
+  agentChat: (body: {
+    message: string;
+    session_id?: string | null;
+    confirm_live_quota?: boolean;
+    ui_context?: Record<string, unknown> | null;
+  }) => send("POST", "/agent/chat", body, S.HydrogenChatOut),
+  agentReset: (session_id?: string | null) =>
+    send("POST", "/agent/reset", { session_id: session_id ?? null }, S.HydrogenResetOut),
 };
 
 export const fetchScorecards = api.scorecards;

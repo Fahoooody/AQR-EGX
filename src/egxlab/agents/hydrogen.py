@@ -1,0 +1,1025 @@
+"""Embedded Gemini 4 Hydrogen ("Jarvis") full-app controller for EGX Quant Lab.
+
+Uses the Gemini Interactions API v1 (``POST /v1/interactions``) with ``model="gemini-4-hydrogen"``
+and typed local tool declarations when ``GEMINI_API_KEY`` or ``GOOGLE_API_KEY`` is configured.
+When unkeyed, falls back cleanly to a deterministic local command router so UI navigation,
+theme toggles, system inspection, market lookup, quant inspection, and dry-run collection checks
+still work offline with zero errors.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import threading
+import time
+from typing import Any, Callable
+
+import httpx
+
+from egxlab.api import contracts as A
+from egxlab.api import enrichment_view as EV
+from egxlab.api import status as STATUS
+from egxlab.api.catch_up import collection_catch_up
+from egxlab.api.market_view import MarketService
+from egxlab.api.quant_view import QuantService
+from egxlab.api.question_view import Questions
+from egxlab.api.service import NotFound, ReadService
+from egxlab.api.staging_view import StagingService
+from egxlab.config import Settings
+from egxlab.contracts import utcnow
+
+DEFAULT_MODEL = "gemini-4-hydrogen"
+INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1/interactions"
+MAX_TOOL_TURNS = 8
+MAX_TOOL_OUTPUT_CHARS = 12_000
+MAX_SESSIONS = 32
+VALID_VIEWS = ("home", "overview", "stock", "portfolio", "research", "market", "system", "workspace", "terminal")
+VALID_THEMES = ("dark", "light", "system")
+
+_SAFE_TOKEN_RE = re.compile(r"[A-Za-z0-9._-]{1,80}")
+_ISIN_RE = re.compile(r"\b([A-Z]{2}[A-Z0-9]{9}[0-9])\b")
+
+
+class HydrogenUpstreamError(RuntimeError):
+    """Raised when the upstream Gemini Interactions request fails."""
+
+
+def _resolve_api_key() -> tuple[str | None, str | None]:
+    for name in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):
+        val = (os.environ.get(name) or "").strip()
+        if val:
+            return val, name
+    return None, None
+
+
+def _default_http_post(payload: dict[str, Any], api_key: str) -> dict[str, Any]:
+    headers = {"x-goog-api-key": api_key, "content-type": "application/json"}
+    try:
+        resp = httpx.post(INTERACTIONS_URL, json=payload, headers=headers, timeout=60.0)
+    except httpx.HTTPError as exc:
+        raise HydrogenUpstreamError(f"Gemini request failed ({type(exc).__name__}).") from exc
+    if resp.status_code >= 400:
+        detail = ""
+        try:
+            body = resp.json()
+            err = body.get("error") if isinstance(body, dict) else None
+            if isinstance(err, dict):
+                detail = str(err.get("message") or err.get("status") or "")[:200]
+        except ValueError:
+            detail = (resp.text or "")[:200]
+        raise HydrogenUpstreamError(f"Gemini API returned HTTP {resp.status_code}" + (f": {detail}" if detail else "."))
+    try:
+        data = resp.json()
+    except ValueError as exc:
+        raise HydrogenUpstreamError("Gemini API returned invalid JSON.") from exc
+    if not isinstance(data, dict):
+        raise HydrogenUpstreamError("Gemini API returned an unexpected payload type.")
+    return data
+
+
+def _compact_json(value: Any, limit: int = MAX_TOOL_OUTPUT_CHARS) -> str:
+    raw = json.dumps(value, default=str, ensure_ascii=False)
+    if len(raw) <= limit:
+        return raw
+    return raw[: limit - 24] + "... [truncated]"
+
+
+@dataclass(frozen=True)
+class _ToolDef:
+    name: str
+    description: str
+    category: str
+    parameters: dict[str, Any]
+    mutates_state: bool = False
+
+    def as_gemini_tool(self) -> dict[str, Any]:
+        return {
+            "type": "function",
+            "name": self.name,
+            "description": self.description,
+            "parameters": self.parameters,
+        }
+
+    def as_spec(self) -> A.HydrogenToolSpec:
+        return A.HydrogenToolSpec(
+            name=self.name,
+            category=self.category,
+            description=self.description,
+            mutates_state=self.mutates_state,
+        )
+
+
+@dataclass
+class _ExecutionContext:
+    allow_live_quota: bool
+    ui_actions: list[A.HydrogenUIAction]
+
+
+class HydrogenService:
+    """In-app Jarvis orchestrator with typed access to UI navigation, data, research, quant, and collection."""
+
+    def __init__(
+        self,
+        *,
+        svc: ReadService,
+        settings: Settings,
+        market: MarketService,
+        quant: QuantService,
+        staging: StagingService,
+        questions: Questions,
+        collector_root: Path | None = None,
+        market_home: Path | None = None,
+        macro_home: Path | None = None,
+        disclosure_home: Path | None = None,
+        enrichment_home: Path | None = None,
+        http_post: Callable[[dict[str, Any], str], dict[str, Any]] | None = None,
+    ) -> None:
+        self.svc = svc
+        self.settings = settings
+        self.market = market
+        self.quant = quant
+        self.staging = staging
+        self.questions = questions
+        self.collector_root = Path(collector_root) if collector_root else None
+        self.market_home = Path(market_home) if market_home else None
+        self.macro_home = Path(macro_home) if macro_home else None
+        self.disclosure_home = Path(disclosure_home) if disclosure_home else None
+        self.enrichment_home = Path(enrichment_home) if enrichment_home else None
+        self._http_post = http_post
+        self._lock = threading.Lock()
+        self._sessions: dict[str, dict[str, Any]] = {}
+        self._tool_defs = self._build_tool_defs()
+        self._handlers: dict[str, Callable[[dict[str, Any], _ExecutionContext], dict[str, Any]]] = {
+            "navigate_app": self._tool_navigate_app,
+            "set_theme": self._tool_set_theme,
+            "refresh_ui": self._tool_refresh_ui,
+            "get_system_status": self._tool_get_system_status,
+            "search_market_securities": self._tool_search_market_securities,
+            "get_security_card": self._tool_get_security_card,
+            "get_reports_and_overview": self._tool_get_reports_and_overview,
+            "get_portfolio_and_ledger": self._tool_get_portfolio_and_ledger,
+            "get_research_enrichment": self._tool_get_research_enrichment,
+            "ask_library": self._tool_ask_library,
+            "get_ml_status": self._tool_get_ml_status,
+            "list_quant_engines": self._tool_list_quant_engines,
+            "run_quant_experiment": self._tool_run_quant_experiment,
+            "save_research_question": self._tool_save_research_question,
+            "get_collection_status": self._tool_get_collection_status,
+            "run_data_collection": self._tool_run_data_collection,
+        }
+
+    # ---------------------------------------------------------------------------------------------- status & session
+    def status(self) -> A.HydrogenStatus:
+        key, source = _resolve_api_key()
+        live_ready = bool(key) or self._http_post is not None
+        return A.HydrogenStatus(
+            agent_name="Hydrogen",
+            model=DEFAULT_MODEL,
+            mode="gemini" if live_ready else "local_command",
+            gemini_configured=live_ready,
+            key_source=source or ("injected" if self._http_post is not None else None),
+            app_mode=self.settings.mode,
+            tools=[t.as_spec() for t in self._tool_defs],
+        )
+
+    def reset(self, session_id: str | None = None) -> A.HydrogenResetOut:
+        new_id = secrets.token_hex(12)
+        with self._lock:
+            if session_id:
+                self._sessions.pop(session_id, None)
+            self._sessions[new_id] = {"previous_interaction_id": None, "turns": 0}
+            self._trim_sessions_locked()
+        return A.HydrogenResetOut(ok=True, session_id=new_id, message="Started a fresh Hydrogen session.")
+
+    def _trim_sessions_locked(self) -> None:
+        while len(self._sessions) > MAX_SESSIONS:
+            oldest = next(iter(self._sessions))
+            self._sessions.pop(oldest, None)
+
+    def _system_instruction(self) -> str:
+        return (
+            "You are Hydrogen, the embedded Jarvis controller inside EGX Quant Lab.\n"
+            f"Current application mode: {self.settings.mode}. Current date: {date.today().isoformat()}.\n"
+            "Rules you MUST obey:\n"
+            "1. Use your registered tools to inspect system state, market data, reports, research/macro/disclosures/"
+            "reconciliation, quant engines/experiments, UI navigation, theme, and bounded collection.\n"
+            "2. Preserve RESEARCH_ONLY, DEMO, and unverified labels honestly. Never claim canonical price admission, "
+            "calendar verification, or order execution — EGX Quant Lab never places trades.\n"
+            "3. When the user asks to open/show/navigate to a screen or stock, call navigate_app so the UI moves "
+            "immediately.\n"
+            "4. For run_data_collection: macro_refresh and enrichment_refresh spend 0 EGX/EODHD quota; live "
+            "disclosures_catchup and eodhd_capture only run when the user checked 'Allow live quota collection'.\n"
+            "5. Be crisp, direct, and factual: cite only numbers and identifiers observed in tool results."
+        )
+
+    # --------------------------------------------------------------------------------------------------- chat driver
+    def chat(self, req: A.HydrogenChatIn) -> A.HydrogenChatOut:
+        message = req.message.strip()
+        if not message:
+            raise ValueError("Type a message or command for Hydrogen.")
+        sid = (req.session_id or "").strip()
+        if not sid or not _SAFE_TOKEN_RE.fullmatch(sid):
+            sid = secrets.token_hex(12)
+        with self._lock:
+            sess = self._sessions.setdefault(sid, {"previous_interaction_id": None, "turns": 0})
+            prev_id = sess.get("previous_interaction_id")
+            self._trim_sessions_locked()
+
+        ctx = _ExecutionContext(allow_live_quota=bool(req.confirm_live_quota), ui_actions=[])
+        traces: list[A.HydrogenToolTrace] = []
+        key, _ = _resolve_api_key()
+        post_fn = self._http_post or (_default_http_post if key else None)
+
+        if post_fn is not None:
+            reply, new_interaction_id = self._run_gemini_loop(
+                post_fn=post_fn,
+                api_key=key or "",
+                message=message,
+                prev_id=prev_id,
+                ui_context=req.ui_context,
+                ctx=ctx,
+                traces=traces,
+            )
+            mode_used = "gemini"
+        else:
+            reply = self._run_local_fallback(message=message, ui_context=req.ui_context, ctx=ctx, traces=traces)
+            new_interaction_id = prev_id
+            mode_used = "local_command"
+
+        with self._lock:
+            state = self._sessions.setdefault(sid, {"previous_interaction_id": None, "turns": 0})
+            state["previous_interaction_id"] = new_interaction_id
+            state["turns"] = int(state.get("turns") or 0) + 1
+            self._trim_sessions_locked()
+
+        return A.HydrogenChatOut(
+            ok=True,
+            session_id=sid,
+            model=DEFAULT_MODEL,
+            mode=mode_used,
+            reply=reply,
+            interaction_id=new_interaction_id,
+            tool_traces=traces,
+            ui_actions=ctx.ui_actions,
+        )
+
+    def _run_gemini_loop(
+        self,
+        *,
+        post_fn: Callable[[dict[str, Any], str], dict[str, Any]],
+        api_key: str,
+        message: str,
+        prev_id: str | None,
+        ui_context: dict[str, Any] | None,
+        ctx: _ExecutionContext,
+        traces: list[A.HydrogenToolTrace],
+    ) -> tuple[str, str | None]:
+        tools = [t.as_gemini_tool() for t in self._tool_defs]
+        system_instruction = self._system_instruction()
+        context_prefix = ""
+        if ui_context:
+            context_prefix = f"[Active UI context: {json.dumps(ui_context, default=str)[:400]}]\n"
+        next_input: Any = f"{context_prefix}{message}"
+        current_prev = prev_id
+
+        for _turn in range(MAX_TOOL_TURNS):
+            payload: dict[str, Any] = {
+                "model": DEFAULT_MODEL,
+                "system_instruction": system_instruction,
+                "tools": tools,
+                "input": next_input,
+                "store": True,
+            }
+            if current_prev:
+                payload["previous_interaction_id"] = current_prev
+            try:
+                resp = post_fn(payload, api_key)
+            except HydrogenUpstreamError as exc:
+                return f"Gemini 4 Hydrogen upstream error: {exc}", current_prev
+
+            interaction_id = resp.get("id") if isinstance(resp.get("id"), str) else current_prev
+            steps = resp.get("steps") if isinstance(resp.get("steps"), list) else []
+            calls = [s for s in steps if isinstance(s, dict) and s.get("type") == "function_call"]
+
+            if not calls:
+                text = self._extract_reply_text(resp, steps)
+                return text or "Done (no text returned).", interaction_id
+
+            result_steps: list[dict[str, Any]] = []
+            for call in calls:
+                name = str(call.get("name") or "")
+                call_id = str(call.get("id") or f"call_{len(traces)}")
+                args = call.get("arguments") if isinstance(call.get("arguments"), dict) else {}
+                out, ok, dur_ms = self._invoke_tool(name, args, ctx)
+                traces.append(A.HydrogenToolTrace(
+                    tool=name,
+                    arguments=args,
+                    ok=ok,
+                    summary=_summarize_tool_result(name, out),
+                    duration_ms=dur_ms,
+                ))
+                result_steps.append({
+                    "type": "function_result",
+                    "call_id": call_id,
+                    "name": name,
+                    "result": _compact_json(out),
+                    "is_error": not ok,
+                })
+            current_prev = interaction_id
+            next_input = result_steps
+
+        return "Reached maximum tool turns (8) before final response.", current_prev
+
+    @staticmethod
+    def _extract_reply_text(resp: dict[str, Any], steps: list[dict[str, Any]]) -> str:
+        if isinstance(resp.get("output_text"), str) and resp["output_text"].strip():
+            return resp["output_text"].strip()
+        chunks: list[str] = []
+        for step in steps:
+            if not isinstance(step, dict) or step.get("type") != "model_output":
+                continue
+            for part in step.get("content") or []:
+                if isinstance(part, dict) and part.get("type") == "text" and isinstance(part.get("text"), str):
+                    chunks.append(part["text"])
+        return "\n".join(chunks).strip()
+
+    # ----------------------------------------------------------------------------------------- offline local router
+    def _run_local_fallback(
+        self,
+        *,
+        message: str,
+        ui_context: dict[str, Any] | None,
+        ctx: _ExecutionContext,
+        traces: list[A.HydrogenToolTrace],
+    ) -> str:
+        lower = message.lower()
+        sections: list[str] = []
+
+        def run(name: str, args: dict[str, Any]) -> dict[str, Any]:
+            out, ok, dur_ms = self._invoke_tool(name, args, ctx)
+            traces.append(A.HydrogenToolTrace(
+                tool=name, arguments=args, ok=ok, summary=_summarize_tool_result(name, out), duration_ms=dur_ms
+            ))
+            return out
+
+        if "theme" in lower or "dark mode" in lower or "light mode" in lower:
+            target_theme = "light" if "light" in lower else "system" if "system" in lower or "auto" in lower else "dark"
+            res = run("set_theme", {"theme": target_theme})
+            sections.append(f"Switched interface theme to **{res.get('theme', target_theme)}**.")
+
+        if any(w in lower for w in ("open", "go to", "show ", "navigate", "switch to", "jump")):
+            view_map = [
+                ("terminal", "terminal"),
+                ("workspace", "workspace"),
+                ("enrichment", "research"),
+                ("macro", "research"),
+                ("disclosure", "research"),
+                ("research", "research"),
+                ("portfolio", "portfolio"),
+                ("market", "market"),
+                ("system", "system"),
+                ("overview", "overview"),
+                ("home", "home"),
+            ]
+            isin_match = _ISIN_RE.search(message.upper())
+            if isin_match:
+                isin = isin_match.group(1)
+                card = run("get_security_card", {"isin": isin})
+                run("navigate_app", {"view": "market", "market": isin})
+                sections.append(f"Opened Market Data for `{isin}` ({card.get('name_en') or card.get('symbol') or 'card loaded'}).")
+            else:
+                for kw, v in view_map:
+                    if kw in lower:
+                        anchor = "rs-enrichment" if kw in ("enrichment", "macro", "disclosure") else None
+                        run("navigate_app", {"view": v, **({"anchor": anchor} if anchor else {})})
+                        sections.append(f"Opened **{v}**" + (f" (`#{anchor}`)" if anchor else "") + ".")
+                        break
+
+        if "status" in lower or "health" in lower or "blocker" in lower:
+            st = run("get_system_status", {})
+            sections.append(f"System health: **{st.get('health', 'unknown')}** (mode `{st.get('mode')}`, blockers={st.get('blocker_count', 0)}).")
+
+        if "catch-up" in lower or "catch up" in lower or "collection" in lower or "collect" in lower or "refresh" in lower:
+            if "refresh enrichment" in lower or "run enrichment" in lower:
+                res = run("run_data_collection", {"target": "enrichment_refresh", "dry_run": False})
+                sections.append(str(res.get("message") or _compact_json(res, 400)))
+            elif "refresh macro" in lower or "collect macro" in lower:
+                res = run("run_data_collection", {"target": "macro_refresh", "dry_run": False})
+                sections.append(str(res.get("message") or _compact_json(res, 400)))
+            elif any(w in lower for w in ("collect eodhd", "collect disclosure", "run catch-up", "run catchup")):
+                target = "eodhd_capture" if "eodhd" in lower else "disclosures_catchup"
+                res = run("run_data_collection", {"target": target, "dry_run": not ctx.allow_live_quota})
+                sections.append(str(res.get("message") or _compact_json(res, 400)))
+            else:
+                cu = run("get_collection_status", {})
+                sections.append(f"Collection state: **{cu.get('state')}** (today_collected={cu.get('today_collected')}, missed_sessions={len(cu.get('missed_sessions') or [])}).")
+
+        if any(w in lower for w in ("enrichment", "macro", "disclosure", "reconcil")):
+            sec = run("get_research_enrichment", {"section": "all", "limit": 10})
+            macro_cnt = (sec.get("macro") or {}).get("observation_count")
+            disc_cnt = (sec.get("disclosures") or {}).get("total_sightings")
+            rec_cnt = (sec.get("reconciliation") or {}).get("stocks_compared")
+            sections.append(f"Enrichment (`RESEARCH_ONLY`): macro={macro_cnt}, disclosures={disc_cnt}, reconciled_stocks={rec_cnt}.")
+
+        if "quant" in lower or "engine" in lower:
+            q = run("list_quant_engines", {})
+            names = [e.get("name") for e in (q.get("engines") or [])]
+            sections.append(f"Quant workbench ({len(names)} engines): {', '.join(map(str, names[:8]))}.")
+
+        if "portfolio" in lower or "ledger" in lower or "overview" in lower or "report" in lower:
+            rep = run("get_reports_and_overview", {})
+            sections.append(f"Reports available: {rep.get('report_count', 0)}; latest={rep.get('latest_report_id')}.")
+
+        if not sections:
+            st = run("get_system_status", {})
+            sections.append(
+                f"Hydrogen is in **Local Command Mode** (app mode `{st.get('mode')}`, health `{st.get('health')}`). "
+                "Try commands like `system status`, `open research`, `show enrichment`, `collection catch-up`, "
+                "`list quant engines`, `switch to light mode`, or open any ISIN (e.g. `open EGS38381C017`)."
+            )
+
+        sections.append(
+            "_Tip: Set `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) in the environment before starting `egxlab app` "
+            f"to enable full `{DEFAULT_MODEL}` multi-step autonomous reasoning across all {len(self._tool_defs)} tools._"
+        )
+        return "\n\n".join(sections)
+
+    # ----------------------------------------------------------------------------------------------- tool execution
+    def _invoke_tool(
+        self, name: str, args: dict[str, Any], ctx: _ExecutionContext
+    ) -> tuple[dict[str, Any], bool, int]:
+        t0 = time.perf_counter()
+        fn = self._handlers.get(name)
+        if fn is None:
+            return {"ok": False, "error": f"Unknown tool: {name}"}, False, 0
+        try:
+            out = fn(args or {}, ctx)
+            dur = max(0, int((time.perf_counter() - t0) * 1000))
+            return out, bool(out.get("ok", True)), dur
+        except NotFound as exc:
+            dur = max(0, int((time.perf_counter() - t0) * 1000))
+            return {"ok": False, "error": str(exc)}, False, dur
+        except Exception as exc:  # noqa: BLE001 - tool failures return structured errors to Gemini
+            dur = max(0, int((time.perf_counter() - t0) * 1000))
+            return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}, False, dur
+
+    def _tool_navigate_app(self, args: dict[str, Any], ctx: _ExecutionContext) -> dict[str, Any]:
+        view = str(args.get("view") or "").strip().lower()
+        if view not in VALID_VIEWS:
+            return {"ok": False, "error": f"Invalid view {view!r}; expected one of {', '.join(VALID_VIEWS)}."}
+        params: dict[str, Any] = {"view": view}
+        for key in ("stock", "report", "market", "series", "anchor", "panel", "ws"):
+            val = args.get(key)
+            if isinstance(val, str) and val.strip():
+                params[key] = val.strip()[:80]
+        label = f"Open {view}" + (f" ({params.get('market') or params.get('stock') or params.get('anchor')})"
+                                  if any(k in params for k in ("market", "stock", "anchor")) else "")
+        ctx.ui_actions.append(A.HydrogenUIAction(kind="navigate", label=label, params=params))
+        return {"ok": True, "navigated": params}
+
+    def _tool_set_theme(self, args: dict[str, Any], ctx: _ExecutionContext) -> dict[str, Any]:
+        theme = str(args.get("theme") or "").strip().lower()
+        if theme not in VALID_THEMES:
+            return {"ok": False, "error": f"Invalid theme {theme!r}; choose dark, light, or system."}
+        ctx.ui_actions.append(A.HydrogenUIAction(kind="set_theme", label=f"Theme: {theme}", params={"theme": theme}))
+        return {"ok": True, "theme": theme}
+
+    def _tool_refresh_ui(self, args: dict[str, Any], ctx: _ExecutionContext) -> dict[str, Any]:
+        scopes = args.get("scopes")
+        clean = [str(s)[:40] for s in scopes] if isinstance(scopes, list) and scopes else ["all"]
+        ctx.ui_actions.append(A.HydrogenUIAction(kind="refresh_ui", label="Refresh views", params={"scopes": clean}))
+        return {"ok": True, "scopes": clean}
+
+    def _tool_get_system_status(self, _args: dict[str, Any], _ctx: _ExecutionContext) -> dict[str, Any]:
+        try:
+            reps = self.svc.reports().data.reports
+        except NotFound:
+            reps = []
+        rid = reps[0].report_id if reps else None
+        sys_doc = STATUS.system(self.svc, rid, self.collector_root).data
+        blockers = [b.model_dump(mode="json") for b in (sys_doc.blockers or [])]
+        health = "OK" if (sys_doc.ledger_chain_ok and sys_doc.memory_problems == 0 and not blockers) else "ATTENTION"
+        return {
+            "ok": True,
+            "mode": self.settings.mode,
+            "health": health,
+            "latest_report_id": rid,
+            "blocker_count": len(blockers),
+            "blockers": blockers[:10],
+            "ledger_chain_ok": sys_doc.ledger_chain_ok,
+            "quarantine_open": sys_doc.quarantine_open,
+            "memory_problems": sys_doc.memory_problems,
+            "collector_configured": bool(sys_doc.collector.configured),
+            "ai_enabled": bool(sys_doc.ai.get("enabled")) if isinstance(sys_doc.ai, dict) else False,
+            "calendar_status": sys_doc.calendar.model_dump(mode="json") if sys_doc.calendar else None,
+        }
+
+    def _tool_search_market_securities(self, args: dict[str, Any], _ctx: _ExecutionContext) -> dict[str, Any]:
+        query = str(args.get("query") or "").strip() or None
+        limit = min(max(1, int(args.get("limit") or 20)), 50)
+        res = self.market.securities(query, limit, 0).data
+        items = [
+            {
+                "isin": s.isin,
+                "symbol": s.symbol,
+                "name_en": s.name_en,
+                "name_ar": s.name_ar,
+                "instrument_type": s.instrument_type,
+                "history_rows": s.history_rows,
+                "last_close": s.last_close,
+            }
+            for s in res.securities
+        ]
+        return {"ok": True, "status": res.status, "total": res.total, "items": items}
+
+    def _tool_get_security_card(self, args: dict[str, Any], _ctx: _ExecutionContext) -> dict[str, Any]:
+        isin = str(args.get("isin") or "").strip().upper()
+        if not isin:
+            return {"ok": False, "error": "isin is required."}
+        n = min(max(1, int(args.get("history_n") or 20)), 250)
+        card = self.market.security(isin).data
+        hist_rows: list[dict[str, Any]] = []
+        try:
+            hist = self.market.history(isin, n).data
+            hist_rows = [
+                {"session_date": str(r.session_date), "close": r.close, "volume": r.volume}
+                for r in hist.rows[-min(10, len(hist.rows)):]
+            ]
+        except NotFound:
+            pass
+        return {
+            "ok": True,
+            "isin": card.isin,
+            "symbol": card.symbol,
+            "name_en": card.name_en,
+            "name_ar": card.name_ar,
+            "instrument_type": card.instrument_type,
+            "history_rows": card.history_rows,
+            "recent_closes": hist_rows,
+        }
+
+    def _tool_get_reports_and_overview(self, args: dict[str, Any], _ctx: _ExecutionContext) -> dict[str, Any]:
+        try:
+            reps = self.svc.reports().data.reports
+        except NotFound:
+            return {"ok": True, "report_count": 0, "latest_report_id": None}
+        rid = str(args.get("report_id") or "").strip() or (reps[0].report_id if reps else None)
+        if not rid:
+            return {"ok": True, "report_count": 0, "latest_report_id": None}
+        ov = self.svc.overview(rid).data
+        return {
+            "ok": True,
+            "report_count": len(reps),
+            "latest_report_id": rid,
+            "as_of_session": str(ov.as_of_session),
+            "summary": ov.summary,
+            "positions_count": len(ov.cards or []),
+        }
+
+    def _tool_get_portfolio_and_ledger(self, _args: dict[str, Any], _ctx: _ExecutionContext) -> dict[str, Any]:
+        led = self.svc.ledger().data
+        latest_port: dict[str, Any] | None = None
+        try:
+            reps = self.svc.reports().data.reports
+            if reps:
+                latest_port = self.svc.portfolio(reps[0].report_id).data.model_dump(mode="json")
+        except NotFound:
+            latest_port = None
+        return {
+            "ok": True,
+            "event_count": len(led.events),
+            "cash_egp": str(led.cash_egp),
+            "positions_count": len(led.positions),
+            "latest_portfolio": latest_port,
+        }
+
+    def _tool_get_research_enrichment(self, args: dict[str, Any], _ctx: _ExecutionContext) -> dict[str, Any]:
+        section = str(args.get("section") or "all").strip().lower()
+        tag = str(args.get("tag") or "").strip() or None
+        limit = min(max(1, int(args.get("limit") or 20)), 100)
+        out: dict[str, Any] = {"ok": True, "admission": "RESEARCH_ONLY"}
+        if section in ("all", "macro"):
+            m = EV.macro_overview(self.svc, self.macro_home).data
+            out["macro"] = {
+                "status": m.status,
+                "observation_count": m.observation_count,
+                "latest": [r.model_dump(mode="json") for r in m.latest_by_indicator[:12]],
+            }
+        if section in ("all", "disclosures"):
+            d = EV.disclosures_overview(self.svc, self.disclosure_home, tag=tag, limit=limit).data
+            out["disclosures"] = {
+                "status": d.status,
+                "total_sightings": d.total_sightings,
+                "counts_by_primary_tag": d.counts_by_primary_tag,
+                "samples": [s.model_dump(mode="json") for s in d.samples[:10]],
+            }
+        if section in ("all", "reconciliation"):
+            r = EV.reconciliation_overview(self.svc, self.enrichment_home).data
+            out["reconciliation"] = {
+                "status": r.status,
+                "stocks_compared": r.stocks_compared,
+                "totals_by_status": r.totals_by_status,
+                "top_conflicts": [c.model_dump(mode="json") for c in r.top_conflicts[:10]],
+            }
+        return out
+
+    def _tool_ask_library(self, args: dict[str, Any], _ctx: _ExecutionContext) -> dict[str, Any]:
+        from egxlab import library as LIB
+
+        q = str(args.get("query") or "").strip()
+        if not q:
+            return {"ok": False, "error": "query is required."}
+        with self.svc.store() as s:
+            ans = LIB.ask(s, self.settings, q, LIB.Scope(as_of=utcnow()))
+        return {"ok": True, "data": ans.model_dump(mode="json")}
+
+    def _tool_get_ml_status(self, _args: dict[str, Any], _ctx: _ExecutionContext) -> dict[str, Any]:
+        from egxlab.research.ml import tuning as TU
+        from egxlab.research.ml import workbench as W
+
+        with self.svc.store() as s:
+            ov = W.overview(s, self.svc.mode, home=self.settings.home)
+            tuns = TU.tunings(s)
+        return {
+            "ok": True,
+            "mode": self.settings.mode,
+            "datasets": len(ov.get("datasets") or []),
+            "runs": len(ov.get("runs") or []),
+            "tunings": len(tuns),
+        }
+
+    def _tool_list_quant_engines(self, _args: dict[str, Any], _ctx: _ExecutionContext) -> dict[str, Any]:
+        engines = list(self.quant.engines().engines)
+        presets = self.quant.presets().presets
+        exps = self.quant.experiments().experiments
+        return {
+            "ok": True,
+            "available_panels": self.quant.available_panels(),
+            "engines": engines,
+            "preset_count": len(presets),
+            "experiment_count": len(exps),
+            "recent_experiments": exps[:8],
+        }
+
+    def _tool_run_quant_experiment(self, args: dict[str, Any], ctx: _ExecutionContext) -> dict[str, Any]:
+        engine = str(args.get("engine") or "").strip()
+        if not engine:
+            return {"ok": False, "error": "engine is required."}
+        panel_kind = str(args.get("panel_kind") or "none").strip()
+        params = args.get("params") if isinstance(args.get("params"), dict) else {}
+        seed = int(args.get("seed") if args.get("seed") is not None else 42)
+        payload = A.QuantRunIn(
+            engine=engine,
+            panel={"kind": panel_kind},
+            params=params,
+            seed=seed,
+            confirm="RESEARCH_ONLY",
+        )
+        res = self.quant.run(payload)
+        if res.ok:
+            ctx.ui_actions.append(A.HydrogenUIAction(
+                kind="refresh_ui", label=f"Refresh quant ({res.experiment_id})", params={"scopes": ["quant"]}
+            ))
+        return {"ok": res.ok, **res.model_dump(mode="json")}
+
+    def _tool_save_research_question(self, args: dict[str, Any], ctx: _ExecutionContext) -> dict[str, Any]:
+        question = str(args.get("question") or "").strip()
+        conclusion = str(args.get("conclusion") or "").strip()
+        if not question or not conclusion:
+            return {"ok": False, "error": "Both question and conclusion are required."}
+        raw_day = args.get("as_of_session")
+        as_of = date.fromisoformat(str(raw_day)) if raw_day else date.today()
+        refs_in = [
+            A.RefIn(ref_kind=r["ref_kind"], ref_id=r["ref_id"])
+            for r in (args.get("refs") or [])
+            if isinstance(r, dict) and r.get("ref_kind") and r.get("ref_id")
+        ]
+        payload = A.SavedQuestionIn(
+            question=question,
+            as_of_session=as_of,
+            conclusion=conclusion,
+            disposition="OPEN",
+            disposition_reason="",
+            refs=refs_in,
+        )
+        ok, msg = self.questions.record(payload)
+        if ok:
+            ctx.ui_actions.append(A.HydrogenUIAction(
+                kind="refresh_ui", label="Refresh saved questions", params={"scopes": ["questions"]}
+            ))
+        return {"ok": ok, "message": msg}
+
+    def _tool_get_collection_status(self, _args: dict[str, Any], _ctx: _ExecutionContext) -> dict[str, Any]:
+        doc = collection_catch_up(self.collector_root)
+        return {"ok": True, **doc.model_dump(mode="json")}
+
+    def _tool_run_data_collection(self, args: dict[str, Any], ctx: _ExecutionContext) -> dict[str, Any]:
+        target = str(args.get("target") or "").strip()
+        dry_run = bool(args.get("dry_run", True))
+        if self.settings.mode != "real":
+            return {"ok": False, "target": target, "dry_run": dry_run,
+                    "message": "Refused: data collection and enrichment refresh are disabled in demo mode."}
+
+        if target == "macro_refresh":
+            if self.macro_home is None:
+                return {"ok": False, "target": target, "dry_run": dry_run,
+                        "message": "Refused: no --macro-home directory is configured."}
+            if dry_run:
+                return {"ok": True, "target": target, "dry_run": True,
+                        "message": f"Dry run: would refresh World Bank & Open ER macro ledger into {self.macro_home} (0 EGX/EODHD quota)."}
+            from egxlab.staging.egypt_macro import collect_egypt_macro
+
+            summary = collect_egypt_macro(self.macro_home)
+            ctx.ui_actions.append(A.HydrogenUIAction(
+                kind="refresh_ui", label="Refresh macro view", params={"scopes": ["research-macro"]}
+            ))
+            return {"ok": True, "target": target, "dry_run": False,
+                    "message": f"Macro refresh completed ({summary.get('total_inserted', 0)} new rows, 0 EGX/EODHD quota).",
+                    "summary": summary}
+
+        if target == "enrichment_refresh":
+            if self.market_home is None or self.enrichment_home is None:
+                return {"ok": False, "target": target, "dry_run": dry_run,
+                        "message": "Refused: --market-home and --enrichment-home are required."}
+            eodhd_home = self.enrichment_home / "eodhd" if (self.enrichment_home / "eodhd").is_dir() else (
+                self.enrichment_home.parent / "eodhd" if (self.enrichment_home.parent / "eodhd").is_dir() else self.enrichment_home
+            )
+            disclosure_home = self.disclosure_home or self.enrichment_home
+            if dry_run:
+                return {"ok": True, "target": target, "dry_run": True,
+                        "message": f"Dry run: would recompute enrichment & admission readiness into {self.enrichment_home} (0 EGX/EODHD quota)."}
+            from egxlab.staging.daily_enrichment import run_enrichment
+            from egxlab.staging.research_admission_check import evaluate_admission_readiness
+
+            summary = run_enrichment(
+                market_home=self.market_home,
+                eodhd_home=eodhd_home,
+                disclosure_home=disclosure_home,
+                macro_home=self.macro_home or self.enrichment_home,
+                out_dir=self.enrichment_home,
+                run_macro=False,
+            )
+            readiness = evaluate_admission_readiness(self.market_home, eodhd_home)
+            (self.enrichment_home / "ADMISSION_READINESS.json").write_text(
+                json.dumps(readiness, indent=2), encoding="utf-8"
+            )
+            ctx.ui_actions.append(A.HydrogenUIAction(
+                kind="refresh_ui", label="Refresh enrichment views", params={"scopes": ["research"]}
+            ))
+            return {"ok": True, "target": target, "dry_run": False,
+                    "message": f"Enrichment refresh complete ({summary.get('reconciliation_stocks', 0)} reconciled stocks, 0 EGX/EODHD quota).",
+                    "summary": summary, "counts_by_status": readiness.get("counts_by_status")}
+
+        if target in ("disclosures_catchup", "eodhd_capture"):
+            if dry_run:
+                return {"ok": True, "target": target, "dry_run": True,
+                        "message": f"Dry run only: {target} spends daily external API quota. Re-run with dry_run=false and 'Allow live quota collection' checked to execute."}
+            if not ctx.allow_live_quota:
+                return {"ok": False, "target": target, "dry_run": False,
+                        "message": f"Refused: live {target} spends external daily quota. Check 'Allow live quota collection' in the Hydrogen drawer first."}
+            if target == "disclosures_catchup":
+                if self.collector_root is None or self.disclosure_home is None:
+                    return {"ok": False, "target": target, "dry_run": False,
+                            "message": "Refused: --collector-root and --disclosure-home must be configured."}
+                from egxlab.staging.scheduled_disclosures import run as run_disclosures
+
+                res = run_disclosures(self.collector_root, self.disclosure_home)
+                ctx.ui_actions.append(A.HydrogenUIAction(
+                    kind="refresh_ui", label="Refresh disclosures & system", params={"scopes": ["research", "system"]}
+                ))
+                return {"ok": True, "target": target, "dry_run": False,
+                        "message": f"Disclosures catch-up finished (state={res.get('state')}, requests={res.get('requests')}).",
+                        "summary": res}
+
+            if self.market_home is None or self.enrichment_home is None:
+                return {"ok": False, "target": target, "dry_run": False,
+                        "message": "Refused: --market-home and --enrichment-home must be configured."}
+            cal = self.settings.raw.get("calendar_path") if isinstance(self.settings.raw, dict) else None
+            cal_path = Path(cal) if isinstance(cal, str) and cal else (self.market_home / "calendar_egx.json")
+            if not cal_path.is_file():
+                return {"ok": False, "target": target, "dry_run": False,
+                        "message": f"Refused: calendar file not found at {cal_path}."}
+            from egxlab.staging.eodhd_capture import report as run_eodhd
+            from datetime import timezone, datetime
+
+            eodhd_state = self.enrichment_home.parent / "eodhd"
+            res = run_eodhd(self.market_home, cal_path, eodhd_state, os.environ.get("EODHD_API_TOKEN"), datetime.now(timezone.utc))
+            ctx.ui_actions.append(A.HydrogenUIAction(
+                kind="refresh_ui", label="Refresh enrichment", params={"scopes": ["research"]}
+            ))
+            return {"ok": res.get("state") == "CHECKED", "target": target, "dry_run": False,
+                    "message": f"EODHD capture finished (state={res.get('state')}, requests={res.get('requests', 0)}).",
+                    "summary": res}
+
+        return {"ok": False, "target": target, "dry_run": dry_run,
+                "message": f"Unknown collection target {target!r}. Expected macro_refresh, enrichment_refresh, disclosures_catchup, or eodhd_capture."}
+
+    # --------------------------------------------------------------------------------------------- tool declarations
+    @staticmethod
+    def _build_tool_defs() -> list[_ToolDef]:
+        return [
+            _ToolDef(
+                name="navigate_app",
+                category="ui",
+                description="Navigate the browser UI to a page, optional report, security ISIN/stock, or section anchor.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "view": {"type": "string", "enum": list(VALID_VIEWS)},
+                        "stock": {"type": "string"},
+                        "report": {"type": "string"},
+                        "market": {"type": "string", "description": "ISIN to open on the Market data page."},
+                        "series": {"type": "string"},
+                        "anchor": {"type": "string", "description": "Optional DOM id to scroll to (e.g. rs-enrichment)."},
+                    },
+                    "required": ["view"],
+                },
+            ),
+            _ToolDef(
+                name="set_theme",
+                category="ui",
+                description="Switch the application visual theme between dark, light, and system.",
+                parameters={
+                    "type": "object",
+                    "properties": {"theme": {"type": "string", "enum": list(VALID_THEMES)}},
+                    "required": ["theme"],
+                },
+            ),
+            _ToolDef(
+                name="refresh_ui",
+                category="ui",
+                description="Refresh cached UI data in the browser after a run or collection.",
+                parameters={
+                    "type": "object",
+                    "properties": {"scopes": {"type": "array", "items": {"type": "string"}}},
+                },
+            ),
+            _ToolDef(
+                name="get_system_status",
+                category="system",
+                description="Inspect system health, data freshness, blockers, collector summary, and AI usage ceilings.",
+                parameters={"type": "object", "properties": {}},
+            ),
+            _ToolDef(
+                name="search_market_securities",
+                category="market",
+                description="Search captured EGX securities by ticker, Arabic/English name, or ISIN.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string"},
+                        "limit": {"type": "integer"},
+                    },
+                },
+            ),
+            _ToolDef(
+                name="get_security_card",
+                category="market",
+                description="Fetch metadata and recent official closing prices for a specific security ISIN.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "isin": {"type": "string"},
+                        "history_n": {"type": "integer"},
+                    },
+                    "required": ["isin"],
+                },
+            ),
+            _ToolDef(
+                name="get_reports_and_overview",
+                category="portfolio",
+                description="List daily reports and summarize positions/status of the latest or requested report.",
+                parameters={
+                    "type": "object",
+                    "properties": {"report_id": {"type": "string"}},
+                },
+            ),
+            _ToolDef(
+                name="get_portfolio_and_ledger",
+                category="portfolio",
+                description="Read live ledger cash balance, positions, event count, and latest portfolio view.",
+                parameters={"type": "object", "properties": {}},
+            ),
+            _ToolDef(
+                name="get_research_enrichment",
+                category="research",
+                description="Read RESEARCH_ONLY macro series, tagged Arabic/English disclosures, and EODHD reconciliation.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "section": {"type": "string", "enum": ["all", "macro", "disclosures", "reconciliation"]},
+                        "tag": {"type": "string"},
+                        "limit": {"type": "integer"},
+                    },
+                },
+            ),
+            _ToolDef(
+                name="ask_library",
+                category="research",
+                description="Search cited documents in the local EGX Quant Lab research library.",
+                parameters={
+                    "type": "object",
+                    "properties": {"query": {"type": "string"}},
+                    "required": ["query"],
+                },
+            ),
+            _ToolDef(
+                name="get_ml_status",
+                category="research",
+                description="Inspect ML workbench dataset, run, and tuning counts.",
+                parameters={"type": "object", "properties": {}},
+            ),
+            _ToolDef(
+                name="list_quant_engines",
+                category="quant",
+                description="List available RESEARCH_ONLY quant engines, data panels, saved presets, and recent experiments.",
+                parameters={"type": "object", "properties": {}},
+            ),
+            _ToolDef(
+                name="run_quant_experiment",
+                category="quant",
+                mutates_state=True,
+                description="Execute a deterministic RESEARCH_ONLY quant experiment and record it in the quant register.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "engine": {"type": "string"},
+                        "panel_kind": {"type": "string"},
+                        "params": {"type": "object"},
+                        "seed": {"type": "integer"},
+                    },
+                    "required": ["engine"],
+                },
+            ),
+            _ToolDef(
+                name="save_research_question",
+                category="research",
+                mutates_state=True,
+                description="Persist a research question and conclusion thread into the local home.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "question": {"type": "string"},
+                        "conclusion": {"type": "string"},
+                        "as_of_session": {"type": "string"},
+                    },
+                    "required": ["question", "conclusion"],
+                },
+            ),
+            _ToolDef(
+                name="get_collection_status",
+                category="collection",
+                description="Check EGX disclosure/history collection catch-up state and missed sessions.",
+                parameters={"type": "object", "properties": {}},
+            ),
+            _ToolDef(
+                name="run_data_collection",
+                category="collection",
+                mutates_state=True,
+                description=(
+                    "Refresh macro/enrichment (0 EGX/EODHD quota) or run bounded disclosures_catchup / eodhd_capture. "
+                    "Live quota targets require dry_run=false AND user opt-in checkbox."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "target": {
+                            "type": "string",
+                            "enum": ["macro_refresh", "enrichment_refresh", "disclosures_catchup", "eodhd_capture"],
+                        },
+                        "dry_run": {"type": "boolean"},
+                    },
+                    "required": ["target"],
+                },
+            ),
+        ]
+
+
+def _summarize_tool_result(name: str, out: dict[str, Any]) -> str:
+    if not out.get("ok", True):
+        return str(out.get("error") or out.get("message") or "failed")[:120]
+    if name == "navigate_app":
+        return f"view={out.get('navigated', {}).get('view')}"
+    if name == "set_theme":
+        return f"theme={out.get('theme')}"
+    if name == "get_system_status":
+        return f"health={out.get('health')}, blockers={out.get('blocker_count')}"
+    if name == "search_market_securities":
+        return f"{len(out.get('items') or [])} matched (total {out.get('total')})"
+    if name == "get_security_card":
+        return f"{out.get('symbol') or out.get('isin')} ({out.get('history_rows')} bars)"
+    if name == "run_quant_experiment":
+        return f"{out.get('experiment_id')} ({out.get('status')})"
+    if name == "run_data_collection":
+        return str(out.get("message") or f"target={out.get('target')}")[:120]
+    if name == "get_collection_status":
+        return f"state={out.get('state')}"
+    return "ok"
+
+
+__all__ = ["DEFAULT_MODEL", "HydrogenService", "HydrogenUpstreamError", "INTERACTIONS_URL"]

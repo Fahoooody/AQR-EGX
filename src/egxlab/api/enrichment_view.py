@@ -21,6 +21,16 @@ _DISCLOSURE_TAG_LOCK = threading.Lock()
 _DISCLOSURE_TAG_CACHE: dict[Path, tuple[tuple[int, int], dict[str, Any]]] = {}
 
 
+def _copy_disclosure_summary(summary: dict[str, Any]) -> dict[str, Any]:
+    counts = summary.get("counts_by_primary_tag")
+    samples = summary.get("recent_samples")
+    return {
+        **summary,
+        "counts_by_primary_tag": dict(counts) if isinstance(counts, dict) else {},
+        "recent_samples": [dict(s) if isinstance(s, dict) else s for s in samples] if isinstance(samples, list) else [],
+    }
+
+
 def _cached_disclosure_tags(db_path: Path) -> dict[str, Any]:
     resolved = db_path.resolve()
     st = resolved.stat()
@@ -28,11 +38,16 @@ def _cached_disclosure_tags(db_path: Path) -> dict[str, Any]:
     with _DISCLOSURE_TAG_LOCK:
         hit = _DISCLOSURE_TAG_CACHE.get(resolved)
         if hit is not None and hit[0] == sig:
-            return hit[1]
+            return _copy_disclosure_summary(hit[1])
     summary = tag_recovery_ledger(resolved, sample_limit=None)
     with _DISCLOSURE_TAG_LOCK:
-        _DISCLOSURE_TAG_CACHE[resolved] = (sig, summary)
-    return summary
+        try:
+            post_st = resolved.stat()
+        except OSError:
+            post_st = None
+        if post_st is not None and (post_st.st_mtime_ns, post_st.st_size) == sig:
+            _DISCLOSURE_TAG_CACHE[resolved] = (sig, summary)
+    return _copy_disclosure_summary(summary)
 
 
 class MacroSeriesRow(A.Model):

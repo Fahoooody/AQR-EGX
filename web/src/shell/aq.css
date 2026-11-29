@@ -58,6 +58,14 @@
 .aq-crumb a:hover { border-color: var(--text-3); }
 .aq-crumb a[aria-current="page"] { background: var(--text); color: var(--aq-outer); border-color: var(--text); }
 .aq-crumb strong { display: inline-flex; align-items: center; gap: 6px; color: var(--text); font-weight: 600; white-space: nowrap; }
+.aq-crumb select.aq-view-jump { height: 30px; min-height: 30px; padding: 0 10px; border-radius: 14px; font-size: 12.5px;
+  background: var(--surface); color: var(--text); border: 1px solid var(--border); max-width: 170px; margin-left: 4px; }
+.hg-launcher { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border-radius: 14px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 12.5px; font-weight: 600;
+  cursor: pointer; white-space: nowrap; }
+.hg-launcher:hover { border-color: var(--accent); }
+.hg-launcher-dot { width: 8px; height: 8px; border-radius: 50%; background: #6ee7b7; box-shadow: 0 0 8px rgba(110, 231, 183, 0.7); }
+.hg-launcher-kbd { font-size: 10.5px; color: var(--text-3); border: 1px solid var(--border); border-radius: 6px; padding: 1px 5px; }
 .aq-bar .simple-search { flex: 1 1 260px; max-width: 420px; min-width: 180px; border-radius: 14px; background: var(--surface); }
 .aq-bar .simple-search input { font-size: 13px; min-height: 36px; }
 .aq-bar .simple-search kbd { font-size: 11px; color: var(--text-3); }

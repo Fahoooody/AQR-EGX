@@ -1436,3 +1436,53 @@ export type TDisclosuresOverviewOut = z.infer<typeof DisclosuresOverviewOut>;
 export type TReconciliationConflictRow = z.infer<typeof ReconciliationConflictRow>;
 export type TReconciliationStockRow = z.infer<typeof ReconciliationStockRow>;
 export type TReconciliationOverviewOut = z.infer<typeof ReconciliationOverviewOut>;
+
+// --------------------------------------------------------------------------- T-134 Gemini Hydrogen agent
+export const HydrogenToolSpec = z.object({
+  name: z.string(),
+  category: z.string(),
+  description: z.string(),
+  mutates_state: z.boolean().default(false),
+});
+export const HydrogenStatus = z.object({
+  agent_name: z.string(),
+  model: z.string(),
+  mode: z.enum(["gemini", "local_command"]),
+  gemini_configured: z.boolean(),
+  key_source: z.string().nullable().default(null),
+  app_mode: z.enum(["demo", "real"]),
+  tools: z.array(HydrogenToolSpec).default([]),
+});
+export const HydrogenToolTrace = z.object({
+  tool: z.string(),
+  arguments: z.record(z.string(), z.unknown()).default({}),
+  ok: z.boolean(),
+  summary: z.string().default(""),
+  duration_ms: z.number().default(0),
+});
+export const HydrogenUIAction = z.object({
+  kind: z.enum(["navigate", "set_theme", "refresh_ui"]),
+  label: z.string(),
+  params: z.record(z.string(), z.unknown()).default({}),
+});
+export const HydrogenChatOut = z.object({
+  ok: z.boolean(),
+  session_id: z.string(),
+  model: z.string(),
+  mode: z.enum(["gemini", "local_command"]),
+  reply: z.string(),
+  interaction_id: z.string().nullable().default(null),
+  tool_traces: z.array(HydrogenToolTrace).default([]),
+  ui_actions: z.array(HydrogenUIAction).default([]),
+});
+export const HydrogenResetOut = z.object({
+  ok: z.boolean(),
+  session_id: z.string(),
+  message: z.string(),
+});
+
+export type THydrogenStatus = z.infer<typeof HydrogenStatus>;
+export type THydrogenToolTrace = z.infer<typeof HydrogenToolTrace>;
+export type THydrogenUIAction = z.infer<typeof HydrogenUIAction>;
+export type THydrogenChatOut = z.infer<typeof HydrogenChatOut>;
+export type THydrogenResetOut = z.infer<typeof HydrogenResetOut>;

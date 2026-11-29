@@ -36,6 +36,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from egxlab import contracts as C
+from egxlab.agents.hydrogen import HydrogenService
 from egxlab.api import contracts as A
 from egxlab.api import enrichment_view as EV
 from egxlab.api import layouts as LAY
@@ -57,7 +58,8 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
        "font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 WRITE_ACTIONS = ["record-fill", "record-cash", "record-correction", "approve-strategy", "save-layout", "ml-build-dataset",
                  "ml-run", "ml-tune", "candidate", "quant-run", "quant-preset-save", "quant-study-run", "save-question",
-                 "fee-profile-save", "execution-profile-save", "shorting-profile-save", "numeric-fact-verify"]
+                 "fee-profile-save", "execution-profile-save", "shorting-profile-save", "numeric-fact-verify",
+                 "agent-chat", "agent-reset"]
 FEE_PROFILE_EFFECT = ("SCENARIO ASSUMPTION saved in this home: runs that name this profile from now on use the new "
                       "version; results already recorded keep the version they ran with. Not a verified fee schedule, "
                       "and it changes no ledger entry.")
@@ -303,6 +305,19 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
     # what the owner records is labelled by the home: DEMO entries in a demo home, MANUAL (owner-entered) in a real one
     entry_origin = C.Origin.DEMO if settings.mode == "demo" else C.Origin.MANUAL
     questions = Questions(svc, quant.home, entry_origin)   # its pointers reach the same second register quant does
+    hydrogen = HydrogenService(
+        svc=svc,
+        settings=settings,
+        market=market,
+        quant=quant,
+        staging=staging,
+        questions=questions,
+        collector_root=collector_root,
+        market_home=market_home,
+        macro_home=macro_home,
+        disclosure_home=disclosure_home,
+        enrichment_home=enrichment_home,
+    )
 
     def _date_problem(d: date, what: str) -> str | None:
         # "the future" is judged by today's date in Cairo (the market's date), not the PC's own date, which can differ
@@ -738,6 +753,12 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         R("/api/v1/actions/quant-preset-save", write(A.QuantPresetIn, quant_preset_save), methods=["POST"]),
         R("/api/v1/actions/quant-study-run", write(A.QuantStudyIn, quant_study_run), methods=["POST"]),
         R("/api/v1/actions/candidate", write(A.CandidateActionIn, candidate_action), methods=["POST"]),
+        R("/api/v1/agent/status", read(lambda r: A.Envelope[A.HydrogenStatus](
+            meta=svc.meta("SESSION"), data=hydrogen.status()))),
+        R("/api/v1/agent/chat", write(A.HydrogenChatIn, lambda _r, p: A.Envelope[A.HydrogenChatOut](
+            meta=svc.meta("RESEARCH"), data=hydrogen.chat(p))), methods=["POST"]),
+        R("/api/v1/agent/reset", write(A.HydrogenResetIn, lambda _r, p: A.Envelope[A.HydrogenResetOut](
+            meta=svc.meta("SESSION"), data=hydrogen.reset(p.session_id))), methods=["POST"]),
         R("/api/{rest:path}", lambda r: _err(404, "not_found", "No such API endpoint."), methods=["GET", "POST", "PUT", "DELETE"]),
     ]
     if (dist / "assets").is_dir():
@@ -748,6 +769,7 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         Middleware(SecurityHeaders)])
     app.state.token = token
     app.state.service = svc
+    app.state.hydrogen = hydrogen
     return app
 
 

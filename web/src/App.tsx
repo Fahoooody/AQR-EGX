@@ -1,8 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
-import { day, parseUrl, stamp, toSearch, type UrlState, type View } from "./lib";
-import type { TReportRef } from "./schemas";
+import { day, parseUrl, stamp, toSearch, type UrlState, type View, type WorkspaceId } from "./lib";
+import type { THydrogenUIAction, TReportRef } from "./schemas";
 import { Empty, ErrorBoundary, ErrorBox, Icon, Loading, Note } from "./ui";
 import { OverviewPage } from "./pages/Overview";
 import { SimpleSearch } from "./simple/SimpleSearch";
@@ -18,6 +18,7 @@ const ResearchPage = lazy(() => import("./pages/Research").then((m) => ({ defaul
 const SystemPage = lazy(() => import("./pages/System").then((m) => ({ default: m.SystemPage })));
 const WorkspacePage = lazy(() => import("./pages/Workspace").then((m) => ({ default: m.WorkspacePage })));
 const MarketDataPage = lazy(() => import("./pages/MarketData").then((m) => ({ default: m.MarketDataPage })));
+const HydrogenAgent = lazy(() => import("./shell/HydrogenAgent").then((m) => ({ default: m.HydrogenAgent })));
 
 export interface PageProps {
   rid: string;
@@ -62,9 +63,11 @@ function effective(choice: ThemeChoice): string {
 }
 
 export function App() {
+  const queryClient = useQueryClient();
   const [url, setUrl] = useState<UrlState>(() => parseUrl(window.location.search));
   const [themeChoice, setThemeChoice] = useState<ThemeChoice>(storedTheme);
   const [theme, setTheme] = useState(() => effective(storedTheme()));
+  const [hydrogenOpen, setHydrogenOpen] = useState(false);
   const terminal = url.view === "terminal";
   const pageKey = JSON.stringify([url.view, url.stock]);
   const previousPage = useRef(pageKey);
@@ -81,6 +84,17 @@ export function App() {
     const onPop = () => setUrl(parseUrl(window.location.search));
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "h") {
+        e.preventDefault();
+        setHydrogenOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
   // One theme for the whole app, the terminal included (the terminal's own light/dark switch is replaced by this one).
@@ -137,6 +151,30 @@ export function App() {
     e.preventDefault(); go({ view: "home", stock: undefined }, true);
   };
 
+  const handleHydrogenAction = useCallback((action: THydrogenUIAction) => {
+    if (action.kind === "navigate") {
+      const p = action.params;
+      const patch: Partial<UrlState> = {
+        view: (p.view as View) || "home",
+        stock: typeof p.stock === "string" ? p.stock : undefined,
+        market: typeof p.market === "string" ? p.market : undefined,
+        series: typeof p.series === "string" ? p.series : undefined,
+        panel: typeof p.panel === "string" ? p.panel : undefined,
+      };
+      if (typeof p.report === "string") patch.report = p.report;
+      if (typeof p.ws === "string") patch.ws = p.ws as WorkspaceId;
+      go(patch, true);
+      if (typeof p.anchor === "string" && p.anchor) {
+        window.setTimeout(() => document.getElementById(p.anchor as string)?.scrollIntoView?.({ behavior: "smooth" }), 120);
+      }
+    } else if (action.kind === "set_theme") {
+      const th = action.params.theme;
+      if (th === "dark" || th === "light" || th === "system") setThemeChoice(th);
+    } else if (action.kind === "refresh_ui") {
+      void queryClient.invalidateQueries();
+    }
+  }, [go, queryClient]);
+
   return (
     // the terminal keeps its own dense panel styles, so only the pages take Simple View's shared component rules
     <div className={terminal ? "aq" : "aq simple-ui"} data-view={url.view}>
@@ -156,10 +194,16 @@ export function App() {
                 <span aria-hidden="true">/</span>
                 <strong aria-current="page"><Icon name={here.icon} size={14} /> {here.label}</strong>
                 <select
+                  className="aq-view-jump"
                   aria-label="Jump to view"
                   value={url.view}
-                  onChange={(e) => go({ view: e.target.value as View }, true)}
-                  style={{ marginLeft: 4 }}
+                  onChange={(e) => go({
+                    view: e.target.value as View,
+                    stock: undefined,
+                    market: undefined,
+                    q: undefined,
+                    series: undefined,
+                  }, true)}
                 >
                   {DESTINATIONS.map((d) => <option key={d.view} value={d.view}>{d.label}</option>)}
                 </select>
@@ -192,6 +236,17 @@ export function App() {
             </button>
           ))}
         </div>
+        <button
+          type="button"
+          className="hg-launcher"
+          aria-expanded={hydrogenOpen}
+          aria-label="Open Hydrogen Jarvis assistant"
+          onClick={() => setHydrogenOpen((v) => !v)}
+        >
+          <span className="hg-launcher-dot" aria-hidden="true" />
+          <span>Hydrogen</span>
+          <kbd className="hg-launcher-kbd">Alt+H</kbd>
+        </button>
         </div>
       </header>
 
@@ -265,7 +320,10 @@ export function App() {
           </div>
         ) : null}
         {!mode ? (session.error ? <ErrorBox error={session.error} onRetry={() => void session.refetch()} /> : <Loading what="Starting EGX Quant Lab" />) : null}
-        <ErrorBoundary onReset={() => go({ view: "home" }, true)}>
+        <ErrorBoundary
+          resetKey={`${url.view}:${url.stock ?? ""}:${url.report ?? ""}`}
+          onReset={() => go({ view: "home" }, true)}
+        >
           <Suspense fallback={<Loading />}>
           {url.view === "home" && mode ? <Home report={report} reportsReady={reports.isSuccess} reportsFailed={reports.isError} mode={mode} url={url} go={go} /> : null}
           {terminal && mode ? (
@@ -284,6 +342,16 @@ export function App() {
           </Suspense>
         </ErrorBoundary>
       </main>
+      {hydrogenOpen ? (
+        <Suspense fallback={null}>
+          <HydrogenAgent
+            open={hydrogenOpen}
+            onClose={() => setHydrogenOpen(false)}
+            uiContext={{ view: url.view, report_id: report?.report_id ?? null, stock: url.stock ?? null, market: url.market ?? null, mode: mode ?? null }}
+            onUiAction={handleHydrogenAction}
+          />
+        </Suspense>
+      ) : null}
     </div>
   );
 }

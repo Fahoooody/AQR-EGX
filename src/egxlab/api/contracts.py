@@ -1783,3 +1783,64 @@ class CollectionCatchUp(Model):
     calendar_verification: str | None = None
     problems: list[dict[str, str]] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
+
+
+# --------------------------------------------------------------------------- T-134 Gemini Hydrogen embedded agent
+class HydrogenToolSpec(Model):
+    name: str
+    category: str
+    description: str
+    mutates_state: bool = False
+
+
+class HydrogenStatus(Model):
+    agent_name: str
+    model: str
+    mode: Literal["gemini", "local_command"]
+    gemini_configured: bool
+    key_source: str | None = None
+    app_mode: Literal["demo", "real"]
+    tools: list[HydrogenToolSpec] = Field(default_factory=list)
+
+
+class HydrogenChatIn(Model):
+    message: str = Field(min_length=1, max_length=4000)
+    session_id: str | None = Field(default=None, max_length=80)
+    confirm_live_quota: bool = False
+    ui_context: dict[str, Any] | None = None
+
+
+class HydrogenToolTrace(Model):
+    tool: str
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    ok: bool
+    summary: str = ""
+    duration_ms: int = 0
+
+
+class HydrogenUIAction(Model):
+    kind: Literal["navigate", "set_theme", "refresh_ui"]
+    label: str
+    params: dict[str, Any] = Field(default_factory=dict)
+
+
+class HydrogenChatOut(Model):
+    ok: bool
+    session_id: str
+    model: str
+    mode: Literal["gemini", "local_command"]
+    reply: str
+    interaction_id: str | None = None
+    tool_traces: list[HydrogenToolTrace] = Field(default_factory=list)
+    ui_actions: list[HydrogenUIAction] = Field(default_factory=list)
+
+
+class HydrogenResetIn(Model):
+    session_id: str | None = Field(default=None, max_length=80)
+
+
+class HydrogenResetOut(Model):
+    ok: bool
+    session_id: str
+    message: str
+
