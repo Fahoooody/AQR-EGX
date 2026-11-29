@@ -348,6 +348,10 @@ export function EnrichmentOverviewSection({
               <Empty title="Corporate actions summary unavailable" icon="doc">
                 Run <code>daily_enrichment</code> or Hydrogen <code>corporate_actions_refresh</code> in real mode with <code>--enrichment-home</code> configured.
               </Empty>
+            ) : qCorp.data.data.status !== "OK" ? (
+              <Note tone="warn">
+                The stored <code>corporate_actions_summary.json</code> could not be validated cleanly (<code>status: {qCorp.data.data.status}</code>).
+              </Note>
             ) : (
               <>
                 <div className="tiles">
@@ -388,8 +392,11 @@ export function EnrichmentOverviewSection({
                 ) : (
                   <Table
                     columns={CORP_EVENT_COLS}
-                    rows={corpTab === "upcoming" ? qCorp.data.data.upcoming_events : qCorp.data.data.official_actions}
-                    rowKey={(r) => `${r.source}:${r.code ?? ""}:${r.ticker ?? ""}:${r.event_date ?? ""}:${r.event_type ?? r.action_type ?? ""}:${r.amount_text ?? r.egx_news_code ?? ""}`}
+                    rows={(corpTab === "upcoming" ? qCorp.data.data.upcoming_events : qCorp.data.data.official_actions).map((row, idx) => ({
+                      ...row,
+                      _ukey: `${row.source}:${row.code ?? ""}:${row.recorded_at_utc ?? ""}:${row.content_sha256 ?? ""}:${row.href ?? ""}:${row.ticker ?? ""}:${row.event_date ?? ""}:${row.details ?? ""}:${idx}`,
+                    }))}
+                    rowKey={(r) => (r as TCorporateActionEventRow & { _ukey: string })._ukey}
                     caption={corpTab === "upcoming" ? "Upcoming EGX events from FoudaLens SSR" : "Structured corporate actions extracted from official EGX disclosures"}
                     empty="No matching corporate action events."
                   />
@@ -417,6 +424,10 @@ export function EnrichmentOverviewSection({
               <Empty title="Fundamentals snapshot unavailable" icon="flask">
                 Run <code>daily_enrichment</code> or Hydrogen <code>corporate_actions_refresh</code> to capture TradingView EGX fundamentals.
               </Empty>
+            ) : qFund.data.data.status !== "OK" ? (
+              <Note tone="warn">
+                The stored <code>tradingview_egypt_fundamentals.json</code> could not be validated cleanly (<code>status: {qFund.data.data.status}</code>).
+              </Note>
             ) : (
               <>
                 <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
@@ -435,8 +446,8 @@ export function EnrichmentOverviewSection({
                 </div>
                 <Table
                   columns={FUNDAMENTAL_COLS}
-                  rows={qFund.data.data.rows}
-                  rowKey={(r) => r.symbol}
+                  rows={qFund.data.data.rows.map((r, idx) => ({ ...r, _ukey: `${r.symbol}:${idx}` }))}
+                  rowKey={(r) => (r as TFundamentalRow & { _ukey: string })._ukey}
                   caption="EGX fundamentals from TradingView Scanner (RESEARCH_ONLY)"
                   empty="No fundamentals rows matched."
                 />

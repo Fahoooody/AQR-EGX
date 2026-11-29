@@ -72,11 +72,14 @@ _CORP_ACTION_TAGS = frozenset(
     }
 )
 
-_TICKER_PAREN_RE = re.compile(r"\(([A-Z0-9]{3,20}(?:\.CA)?)\)")
+_TICKER_CA_PAREN_RE = re.compile(r"\(([A-Z0-9]{2,20}\.CA)\)")
+_TICKER_PAREN_RE = re.compile(r"\(([A-Z0-9]{3,20})\)")
+_PAREN_NOISE = frozenset({"AGM", "EGM", "EGP", "USD", "EUR", "GBP", "SAE", "EGX", "FRA", "ETF", "REIT"})
 _COUPON_NO_RE = re.compile(r"(?:Coupon\s*(?:No\.?|#)?\s*\(?(\d+)\)?|كوبون(?:\s*السند)?\s*(?:رقم\s*)?\(?(\d+)\)?)", re.I)
-_AMOUNT_CURR_RE = re.compile(r"([0-9]+(?:\.[0-9]+)?)\s*(EGP|USD|EUR|GBP)\b", re.I)
+_AMOUNT_CURR_RE = re.compile(r"(?<![\d,])((?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]+)?)\s*(EGP|USD|EUR|GBP)\b", re.I)
 _TOKEN_RE = re.compile(r"[A-Za-z0-9._-]{8,200}")
 _EODHD_SAFE_TICKER_RE = re.compile(r"^[A-Z0-9]{1,20}$")
+MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 
 _MONTH_MAP = {
     "jan": 1, "january": 1,
@@ -112,6 +115,13 @@ def atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
         raise
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse automatic HTTP redirects so query credentials never forward cross-origin."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def default_fetcher(
     url: str,
     *,
@@ -120,16 +130,18 @@ def default_fetcher(
     headers: dict[str, str] | None = None,
     timeout: int = 20,
 ) -> tuple[int, bytes]:
-    """HTTP client using Python stdlib without logging secret query parameters."""
+    """HTTP client using Python stdlib without redirects, unbounded reads, or credential logging."""
     hdrs = {"User-Agent": USER_AGENT, "Accept": "text/html,application/json,*/*"}
     if headers:
         hdrs.update(headers)
     req = urllib.request.Request(url, data=body, headers=hdrs, method=method)
+    opener = urllib.request.build_opener(_NoRedirect())
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return int(resp.status), resp.read()
+        with opener.open(req, timeout=timeout) as resp:
+            return int(resp.status), resp.read(MAX_RESPONSE_BYTES + 1)[:MAX_RESPONSE_BYTES]
     except urllib.error.HTTPError as exc:
-        return int(exc.code), exc.read()
+        with exc:
+            return int(exc.code), exc.read(65536)
 
 
 def _load_json_if_valid(path: Path) -> dict[str, Any] | None:
@@ -153,7 +165,7 @@ def _parse_amount_currency(text: str) -> tuple[str | None, str | None]:
     if not m:
         return None, None
     try:
-        dec = str(Decimal(m.group(1)))
+        dec = str(Decimal(m.group(1).replace(",", "")))
     except InvalidOperation:
         return None, None
     return dec, m.group(2).upper()
@@ -201,11 +213,20 @@ def _classify_official_action_type(title_en: str, title_ar: str, primary_tag: st
 def _extract_ticker_and_coupon(title_en: str, title_ar: str) -> tuple[str | None, int | None]:
     ticker: str | None = None
     for text in (title_en, title_ar):
-        m = _TICKER_PAREN_RE.search(text or "")
-        if m:
-            raw = m.group(1).upper()
-            ticker = raw[:-3] if raw.endswith(".CA") else raw
+        ca_m = _TICKER_CA_PAREN_RE.search(text or "")
+        if ca_m:
+            ticker = ca_m.group(1)[:-3].upper()
             break
+    if not ticker:
+        for text in (title_en, title_ar):
+            for pm in _TICKER_PAREN_RE.finditer(text or ""):
+                cand = pm.group(1).upper()
+                if cand in _PAREN_NOISE or cand.isdigit():
+                    continue
+                ticker = cand
+                break
+            if ticker:
+                break
     coupon: int | None = None
     for text in (title_en, title_ar):
         cm = _COUPON_NO_RE.search(text or "")
@@ -400,12 +421,16 @@ def parse_foudalens_corporate_actions_html(
         badge_m = re.search(r"rounded-md\s+border[^\"]*\"[^>]*>(.*?)</span>", li, re.S | re.I)
         event_type = _strip_tags(badge_m.group(1)) if badge_m else (_strip_tags(headline_m.group(1)) if headline_m else "")
 
-        # Fallback event_type from aria_label ("TICKER, Type")
+        # Fallback event_type and safe ticker from aria_label ("TICKER, Type")
         ticker: str | None = None
         if aria_label and "," in aria_label:
             parts = [p.strip() for p in aria_label.split(",", 1)]
             if parts[0]:
-                ticker = parts[0].upper()
+                cand = parts[0].upper()
+                if cand.endswith(".CA"):
+                    cand = cand[:-3]
+                if _EODHD_SAFE_TICKER_RE.fullmatch(cand):
+                    ticker = cand
             if not event_type and len(parts) > 1:
                 event_type = parts[1]
 
@@ -574,18 +599,18 @@ def collect_tradingview_egypt_fundamentals(
 
 def _decode_sveltekit_devalue(arr: list[Any], idx: Any = 0, depth: int = 0, active: set[int] | None = None) -> Any:
     """Safely decode SvelteKit ``__data.json`` devalue pool with cycle and depth limits."""
-    if depth > 24 or not isinstance(idx, int) or idx < 0 or idx >= len(arr):
-        return idx if not isinstance(idx, int) else None
+    if depth > 24 or type(idx) is not int or idx < 0 or idx >= len(arr):
+        return idx if type(idx) is not int else None
     seen = active if active is not None else set()
     if idx in seen:
         return None
     val = arr[idx]
     if isinstance(val, dict):
         next_seen = seen | {idx}
-        return {str(k): _decode_sveltekit_devalue(arr, v, depth + 1, next_seen) if isinstance(v, int) else v for k, v in val.items()}
+        return {str(k): _decode_sveltekit_devalue(arr, v, depth + 1, next_seen) if type(v) is int else v for k, v in val.items()}
     if isinstance(val, list):
         next_seen = seen | {idx}
-        return [_decode_sveltekit_devalue(arr, v, depth + 1, next_seen) if isinstance(v, int) else v for v in val]
+        return [_decode_sveltekit_devalue(arr, v, depth + 1, next_seen) if type(v) is int else v for v in val]
     return val
 
 
@@ -878,15 +903,18 @@ def _candidate_tickers_from_snapshot(market_home: Path) -> list[str]:
     for card in cards:
         if not isinstance(card, dict):
             continue
-        if card.get("instrument_kind") == "NON_EQUITY":
+        inst = card.get("instrument_type") or card.get("instrument_kind")
+        if isinstance(inst, str) and inst.strip() and inst.strip().upper() != "EQUITY":
             continue
-        sym = str(card.get("symbol") or (card.get("provider_tickers") or {}).get("egx") or "").strip().upper()
+        sym = str((card.get("provider_tickers") or {}).get("egx") or card.get("symbol") or "").strip().upper()
         base_t = sym.split(".")[0]
         if not base_t or not _EODHD_SAFE_TICKER_RE.fullmatch(base_t):
             continue
+        tv_val = (card.get("traded_value") or {}).get("amount") if isinstance(card.get("traded_value"), dict) else None
+        vol_val = (card.get("volume") or {}).get("value") if isinstance(card.get("volume"), dict) else None
         q = card.get("quote") if isinstance(card.get("quote"), dict) else {}
-        vol = _finite_float(q.get("value")) or _finite_float(q.get("volume")) or 0.0
-        ranked.append((vol, base_t))
+        liq = _finite_float(tv_val) or _finite_float(vol_val) or _finite_float(q.get("value")) or _finite_float(q.get("volume")) or 0.0
+        ranked.append((liq, base_t))
     ranked.sort(key=lambda pair: (-pair[0], pair[1]))
     seen: set[str] = set()
     ordered: list[str] = []
@@ -973,7 +1001,7 @@ def build_corporate_actions_summary(
         }
 
     splits_doc: dict[str, Any] | None = None
-    if run_eodhd_splits:
+    if run_network and run_eodhd_splits:
         try:
             splits_doc = collect_eodhd_targeted_splits(
                 out_dir,

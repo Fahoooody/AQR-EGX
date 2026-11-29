@@ -308,6 +308,22 @@ def _read_real_json_file(path: Path | None) -> tuple[str, dict[str, Any] | None]
     return "OK", doc
 
 
+def _safe_int(val: Any, default: int = 0) -> int:
+    if val is None or type(val) is bool:
+        return default
+    if isinstance(val, int):
+        return val
+    raise ValueError(f"invalid integer: {val!r}")
+
+
+def _opt_str(val: Any) -> str | None:
+    if val is None:
+        return None
+    if isinstance(val, (str, int, float)) and type(val) is not bool:
+        return str(val)
+    return None
+
+
 def corporate_actions_overview(
     svc: ReadService,
     enrichment_home: Path | None,
@@ -319,6 +335,9 @@ def corporate_actions_overview(
 ) -> A.Envelope[CorporateActionsOverviewPayload]:
     if type(limit) is not int or limit < 1 or limit > 250:
         raise ValueError("limit must be between 1 and 250")
+    wanted_section = section.strip().lower() if section and section.strip() else None
+    if wanted_section not in (None, "all", "upcoming", "past", "official"):
+        raise ValueError("section must be one of: all, upcoming, past, official")
     summary_path = (
         (enrichment_home / "corporate_actions_summary.json")
         if (svc.mode == "real" and enrichment_home is not None)
@@ -333,7 +352,6 @@ def corporate_actions_overview(
 
     wanted_ticker = ticker.strip().upper().split(".")[0] if ticker and ticker.strip() else None
     wanted_source = source.strip().upper() if source and source.strip() else None
-    wanted_section = section.strip().lower() if section and section.strip() else None
 
     def _filter_events(raw_list: Any) -> list[dict[str, Any]]:
         if not isinstance(raw_list, list):
@@ -356,54 +374,63 @@ def corporate_actions_overview(
     official = _filter_events(doc.get("official_actions")) if wanted_section in (None, "all", "official") else []
 
     sa_summary: dict[str, Any] = {}
-    if enrichment_home is not None:
+    if svc.mode == "real" and enrichment_home is not None:
         sa_st, sa_doc = _read_real_json_file(enrichment_home / "stockanalysis_dividends.json")
-        if sa_st == "OK" and sa_doc is not None:
-            raw_tickers = sa_doc.get("tickers") if isinstance(sa_doc.get("tickers"), dict) else {}
-            div_items: list[dict[str, Any]] = []
-            for sym, rec in raw_tickers.items():
-                if not isinstance(rec, dict):
-                    continue
-                if wanted_ticker and sym.upper() != wanted_ticker:
-                    continue
-                if rec.get("status") != "OK" and not rec.get("history"):
-                    continue
-                info = rec.get("info_table") if isinstance(rec.get("info_table"), dict) else {}
-                div_items.append({
-                    "ticker": sym,
-                    "yield": info.get("yield"),
-                    "annual": info.get("annual"),
-                    "exdiv": info.get("exdiv"),
-                    "frequency": info.get("frequency"),
-                    "payout_ratio": info.get("payout_ratio"),
-                    "growth": info.get("growth"),
-                    "history_count": int(rec.get("history_count") or 0),
-                    "history": list(rec.get("history") or [])[:15],
-                })
-            div_items.sort(key=lambda r: (-r["history_count"], r["ticker"]))
-            sa_summary = {
-                "status": sa_doc.get("status"),
-                "updated_at_utc": sa_doc.get("updated_at_utc"),
-                "tickers_tracked": int(sa_doc.get("tickers_tracked") or 0),
-                "tickers_with_history": int(sa_doc.get("tickers_with_history") or 0),
-                "total_dividend_rows": int(sa_doc.get("total_dividend_rows") or 0),
-                "dividends": div_items[:limit],
-            }
+        if sa_st == "OK" and sa_doc is not None and isinstance(sa_doc.get("tickers"), dict):
+            try:
+                raw_tickers = sa_doc["tickers"]
+                div_items: list[dict[str, Any]] = []
+                for sym, rec in raw_tickers.items():
+                    if not isinstance(rec, dict):
+                        continue
+                    if wanted_ticker and str(sym).upper() != wanted_ticker:
+                        continue
+                    if rec.get("status") != "OK" and not rec.get("history"):
+                        continue
+                    info = rec.get("info_table") if isinstance(rec.get("info_table"), dict) else {}
+                    raw_hist = rec.get("history") if isinstance(rec.get("history"), list) else []
+                    div_items.append({
+                        "ticker": str(sym),
+                        "yield": _opt_str(info.get("yield")),
+                        "annual": _opt_str(info.get("annual")),
+                        "exdiv": _opt_str(info.get("exdiv")),
+                        "frequency": _opt_str(info.get("frequency")),
+                        "payout_ratio": _opt_str(info.get("payout_ratio")),
+                        "growth": _opt_str(info.get("growth")),
+                        "history_count": _safe_int(rec.get("history_count"), len(raw_hist)),
+                        "history": [h for h in raw_hist if isinstance(h, dict)][:15],
+                    })
+                div_items.sort(key=lambda r: (-r["history_count"], r["ticker"]))
+                sa_summary = {
+                    "status": _opt_str(sa_doc.get("status")) or "OK",
+                    "updated_at_utc": _opt_str(sa_doc.get("updated_at_utc")),
+                    "tickers_tracked": _safe_int(sa_doc.get("tickers_tracked"), len(raw_tickers)),
+                    "tickers_with_history": _safe_int(sa_doc.get("tickers_with_history"), len(div_items)),
+                    "total_dividend_rows": _safe_int(sa_doc.get("total_dividend_rows"), 0),
+                    "dividends": div_items[:limit],
+                }
+            except ValueError:
+                sa_summary = {"status": "INVALID", "tickers_tracked": 0, "tickers_with_history": 0, "total_dividend_rows": 0, "dividends": []}
+        elif sa_st == "INVALID":
+            sa_summary = {"status": "INVALID", "tickers_tracked": 0, "tickers_with_history": 0, "total_dividend_rows": 0, "dividends": []}
 
     splits_out: dict[str, Any] = {}
-    if enrichment_home is not None:
+    if svc.mode == "real" and enrichment_home is not None:
         sp_st, sp_doc = _read_real_json_file(enrichment_home / "eodhd_splits.json")
         if sp_st == "OK" and sp_doc is not None:
             raw_sp = sp_doc.get("tickers") if isinstance(sp_doc.get("tickers"), dict) else {}
             filtered_sp = (
-                {k: v for k, v in raw_sp.items() if isinstance(v, dict) and (not wanted_ticker or k.upper() == wanted_ticker)}
+                {str(k): v for k, v in raw_sp.items() if isinstance(v, dict) and (not wanted_ticker or str(k).upper() == wanted_ticker)}
             )
+            raw_cands = sp_doc.get("candidate_tickers")
             splits_out = {
-                "status": sp_doc.get("status"),
-                "updated_at_utc": sp_doc.get("updated_at_utc"),
-                "candidate_tickers": list(sp_doc.get("candidate_tickers") or []),
+                "status": _opt_str(sp_doc.get("status")) or "OK",
+                "updated_at_utc": _opt_str(sp_doc.get("updated_at_utc")),
+                "candidate_tickers": [str(x) for x in raw_cands] if isinstance(raw_cands, list) else [],
                 "tickers": filtered_sp,
             }
+        elif sp_st == "INVALID":
+            splits_out = {"status": "INVALID", "candidate_tickers": [], "tickers": {}}
 
     return A.Envelope[CorporateActionsOverviewPayload](
         meta=svc.meta("RESEARCH"),

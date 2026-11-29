@@ -219,6 +219,8 @@ describe("EnrichmentOverviewSection", () => {
           code: null,
           egx_news_code: null,
           href: "/en/stock/MPCI.CA",
+          recorded_at_utc: null,
+          content_sha256: null,
         },
       ],
       official_actions: [
@@ -240,6 +242,8 @@ describe("EnrichmentOverviewSection", () => {
           code: 298648,
           egx_news_code: null,
           href: null,
+          recorded_at_utc: "2026-11-26T12:00:00Z",
+          content_sha256: "sha_mprc",
         },
       ],
       stockanalysis_summary: {

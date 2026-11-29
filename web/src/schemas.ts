@@ -1455,6 +1455,8 @@ export const CorporateActionEventRow = z.object({
   code: z.number().nullable().default(null),
   egx_news_code: z.number().nullable().default(null),
   href: z.string().nullable().default(null),
+  recorded_at_utc: z.string().nullable().default(null),
+  content_sha256: z.string().nullable().default(null),
 });
 
 export const StockAnalysisDividendRow = z.object({

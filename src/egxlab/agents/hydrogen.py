@@ -684,8 +684,10 @@ class HydrogenService:
         return out
 
     def _tool_get_corporate_actions_and_fundamentals(self, args: dict[str, Any], _ctx: _ExecutionContext) -> dict[str, Any]:
-        ticker = str(args.get("ticker") or "").strip() or None
-        q = str(args.get("q") or "").strip() or ticker
+        raw_ticker = str(args.get("ticker") or "").strip()
+        ticker = raw_ticker or None
+        norm_ticker = raw_ticker.upper().split(".")[0] if raw_ticker else None
+        q = str(args.get("q") or "").strip() or norm_ticker
         section = str(args.get("section") or "all").strip()
         limit = min(max(1, int(args.get("limit") or 15)), 100)
         ca = EV.corporate_actions_overview(self.svc, self.enrichment_home, ticker=ticker, section=section, limit=limit).data

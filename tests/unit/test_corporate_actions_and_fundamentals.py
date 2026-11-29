@@ -11,6 +11,7 @@ from egxlab.api.app import create_app
 from egxlab.api.enrichment_view import corporate_actions_overview, fundamentals_overview
 from egxlab.api.service import ReadService
 from egxlab.config import load_settings
+from egxlab.market.build import SCHEMA as SNAPSHOT_SCHEMA, write_snapshot
 from egxlab.staging.corporate_actions import (
     FOUDALENS_URL,
     STOCKANALYSIS_DIV_URL,
@@ -162,50 +163,91 @@ def _seed_disclosure_db(db_path):
 def _seed_market_snapshot(market_home):
     market_home.mkdir(parents=True, exist_ok=True)
     snap = {
-        "schema_version": 1,
+        "schema": SNAPSHOT_SCHEMA,
         "built_at_utc": "2026-11-29T12:00:00+00:00",
-        "published_at_utc": "2026-11-29T12:00:05+00:00",
+        "outcome": {"state": "OK", "publishable": True},
         "securities": [
-            {"isin": "EGS60121C018", "symbol": "COMI.CA", "instrument_kind": "EQUITY", "quote": {"value": 9000000}},
-            {"isin": "EGS69101C011", "symbol": "TMGH.CA", "instrument_kind": "EQUITY", "quote": {"value": 5000000}},
+            {
+                "isin": "EGS69101C011",
+                "instrument_type": "EQUITY",
+                "provider_tickers": {"egx": "TMGH.CA"},
+                "traded_value": {"amount": 5000000},
+                "volume": {"value": 100000},
+            },
+            {
+                "isin": "EGS60121C018",
+                "instrument_type": "EQUITY",
+                "provider_tickers": {"egx": "COMI.CA"},
+                "traded_value": {"amount": 9000000},
+                "volume": {"value": 200000},
+            },
+            {
+                "isin": "EGB60000B001",
+                "instrument_type": "BOND",
+                "provider_tickers": {"egx": "TBOND1"},
+                "traded_value": {"amount": 99000000},
+            },
         ],
     }
-    (market_home / "market_snapshot_20261129T120000Z.json").write_text(json.dumps(snap), encoding="utf-8")
+    write_snapshot(snap, market_home)
 
 
 def test_parsers_and_extractor_unit(tmp_path):
-    fl = parse_foudalens_corporate_actions_html(SAMPLE_FOUDALENS_HTML, reference_date=date(2026, 11, 29))
+    html_with_commas = SAMPLE_FOUDALENS_HTML.replace(b"17.5 EGP", b"1,250.50 EGP").replace(
+        b'aria-label="POUL, Extraordinary assembly"',
+        b'aria-label="Cairo Poultry Company, Extraordinary assembly"',
+    )
+    fl = parse_foudalens_corporate_actions_html(html_with_commas, reference_date=date(2026, 11, 29))
     assert fl["status"] == "OK"
     assert fl["event_count"] == 3
     assert fl["counts_by_section"] == {"UPCOMING": 2, "PAST": 1}
     ev0, ev1, ev2 = fl["items"]
     assert ev0["ticker"] == "MPCI"
     assert ev0["event_date"] == "2026-11-30"
-    assert ev0["amount_decimal"] == "17.5"
+    assert ev0["amount_decimal"] == "1250.50"
     assert ev0["currency"] == "EGP"
-    # Dec/Jan boundary: 04 Jan in Coming up resolves forward to 2027-01-04
+    # Multi-word company aria-label does not shadow <bdi>POUL</bdi>; Dec/Jan boundary resolves forward to 2027-01-04
     assert ev1["ticker"] == "POUL"
     assert ev1["event_date"] == "2027-01-04"
     assert ev1["egx_news_code"] == 297135
     assert ev2["ticker"] == "COMI"
     assert ev2["section"] == "PAST"
 
-    sa = parse_stockanalysis_dividend_json("COMI", json.dumps(SAMPLE_STOCKANALYSIS_COMI).encode("utf-8"))
+    # Boolean values in devalue pool must NOT be treated as integer indices
+    sa_bool = json.loads(json.dumps(SAMPLE_STOCKANALYSIS_COMI))
+    sa_bool["nodes"][2]["data"][10]["dec"] = False
+    sa = parse_stockanalysis_dividend_json("COMI", json.dumps(sa_bool).encode("utf-8"))
     assert sa["status"] == "OK"
     assert sa["info_table"]["annual"] == "6.00 EGP"
+    assert sa["history"][0]["declared_date"] is None
     assert sa["history"][0]["amount_decimal"] == "6.000"
     assert sa["history"][0]["ex_date"] == "2026-04-07"
 
     db_path = tmp_path / "disc" / "disclosure_recovery.sqlite"
     _seed_disclosure_db(db_path)
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            "INSERT INTO recovery_sighting VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (
+                298699,
+                "2026-11-26T19:00:00+00:00",
+                "sha_pref",
+                "EGM (2026) Notice (USD) Commercial International Bank (COMI.CA) Declares Dividends",
+                "",
+                "2026-11-26T19:00:00",
+                "pg4",
+            ),
+        )
+        conn.commit()
     off = extract_official_egx_corporate_actions(db_path)
     assert off["status"] == "OK"
-    assert off["action_count"] == 2
+    assert off["action_count"] == 3
     by_code = {x["code"]: x for x in off["items"]}
     assert by_code[298648]["ticker"] == "MPRC"
     assert by_code[298648]["action_type"] == "STOCK_DIVIDEND_BONUS"
     assert by_code[298686]["coupon_number"] == 17
     assert by_code[298686]["action_type"] == "BOND_COUPON"
+    assert by_code[298699]["ticker"] == "COMI"
 
 
 def test_build_summary_eodhd_splits_and_views(tmp_path):
@@ -258,12 +300,27 @@ def test_build_summary_eodhd_splits_and_views(tmp_path):
     assert summary["sources"]["tradingview_fundamentals"]["row_count"] == 2
     assert summary["sources"]["stockanalysis_dividends"]["tickers_with_history"] == 1
     assert summary["sources"]["eodhd_splits"]["status"] == "QUOTA_EXHAUSTED"
+    # Verify real snapshot liquidity ranking puts COMI (9M) before TMGH (5M) and excludes TBOND1 (BOND)
+    sa_stored = json.loads((out / "stockanalysis_dividends.json").read_text(encoding="utf-8"))
+    assert sa_stored["batch_attempted"] == ["COMI", "TMGH"]
+
+    # run_network=False prevents EODHD splits call even when run_eodhd_splits=True
+    offline_summary = build_corporate_actions_summary(
+        out,
+        disclosure_home=disc,
+        market_home=mkt,
+        recon_summary=recon,
+        run_network=False,
+        run_eodhd_splits=True,
+        fetcher=lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("no network allowed")),
+    )
+    assert offline_summary["status"] == "OK"
 
     # Never leak API token anywhere in saved files
     for fp in out.glob("*.json"):
         assert "test_secret_token_1234" not in fp.read_text(encoding="utf-8")
 
-    # API routes + real vs demo isolation
+    # API routes + real vs demo isolation + invalid query params
     real_home = tmp_path / "real_home"
     st_real = load_settings(None, home=real_home, mode="real")
     st_real.db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -285,16 +342,25 @@ def test_build_summary_eodhd_splits_and_views(tmp_path):
     assert d_fn["filtered_count"] == 1
     assert d_fn["rows"][0]["symbol"] == "COMI"
 
+    for bad_path in (
+        "/api/v1/research/corporate-actions?limit=0",
+        "/api/v1/research/corporate-actions?limit=251",
+        "/api/v1/research/corporate-actions?limit=abc",
+        "/api/v1/research/corporate-actions?section=bad",
+        "/api/v1/research/fundamentals?limit=351",
+    ):
+        assert client.get(bad_path).status_code == 400
+
     # Demo mode must degrade cleanly to UNAVAILABLE
     st_demo = load_settings(None, home=tmp_path / "demo_home", mode="demo")
     svc_demo = ReadService(st_demo)
     assert corporate_actions_overview(svc_demo, out).data.status == "UNAVAILABLE"
     assert fundamentals_overview(svc_demo, out).data.status == "UNAVAILABLE"
 
-    # Hydrogen tool & quota guardrail checks
+    # Hydrogen tool & quota guardrail checks (.CA stripped cleanly on fundamentals)
     hg = app.state.hydrogen
     ctx = SimpleNamespace(ui_actions=[], allow_live_quota=False)
-    hg_out, ok_read, _ = hg._invoke_tool("get_corporate_actions_and_fundamentals", {"ticker": "COMI"}, ctx)
+    hg_out, ok_read, _ = hg._invoke_tool("get_corporate_actions_and_fundamentals", {"ticker": "COMI.CA"}, ctx)
     assert ok_read is True
     assert hg_out["fundamentals"]["rows"][0]["symbol"] == "COMI"
 

@@ -154,7 +154,7 @@ try {
                 -RedirectStandardOutput (Join-Path $run 'enrichment.stdout.txt') `
                 -RedirectStandardError (Join-Path $run 'enrichment.stderr.txt')
             $processHandle = $process.Handle
-            if (-not $process.WaitForExit(90000)) {
+            if (-not $process.WaitForExit(120000)) {
                 $process.Kill()
                 $enrichReceipt.state = 'TIMEOUT'
                 $enrichReceipt.exit_code = 124
