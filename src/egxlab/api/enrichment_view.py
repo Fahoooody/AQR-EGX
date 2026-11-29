@@ -7,6 +7,7 @@ prices, financial figures, or verified calendar sessions. Missing stores degrade
 from __future__ import annotations
 
 from contextlib import closing
+import copy
 import json
 from pathlib import Path
 import sqlite3
@@ -324,7 +325,7 @@ def _read_real_json_file(path: Path | None) -> tuple[str, dict[str, Any] | None]
     with _JSON_FILE_LOCK:
         hit = _JSON_FILE_CACHE.get(resolved)
         if hit is not None and hit[0] == sig:
-            return "OK", dict(hit[1])
+            return "OK", copy.deepcopy(hit[1])
     try:
         doc = json.loads(resolved.read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
@@ -338,7 +339,7 @@ def _read_real_json_file(path: Path | None) -> tuple[str, dict[str, Any] | None]
             post_st = None
         if post_st is not None and (post_st.st_mtime_ns, post_st.st_size) == sig:
             _JSON_FILE_CACHE[resolved] = (sig, doc)
-    return "OK", dict(doc)
+    return "OK", copy.deepcopy(doc)
 
 
 def _safe_int(val: Any, default: int = 0) -> int:
@@ -572,7 +573,7 @@ def admission_readiness_overview(
     return A.Envelope[AdmissionReadinessOverviewPayload](
         meta=svc.meta("RESEARCH"),
         data=AdmissionReadinessOverviewPayload(
-            status="OK",
+            status=str(doc.get("status") or "OK"),
             calendar_verified=bool(doc.get("calendar_verified", False)),
             canonical_admitted=bool(doc.get("canonical_admitted", False)),
             generated_at_utc=_opt_str(doc.get("generated_at_utc") or doc.get("evaluated_at_utc")),

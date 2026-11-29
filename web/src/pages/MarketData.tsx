@@ -912,7 +912,7 @@ function SecurityDetail({ isin, invalid, theme, feed }: { isin: string; invalid:
   const baseTicker = egxTickerRaw ? String(egxTickerRaw).trim().toUpperCase().split(".")[0] : "";
   const qFundEnrich = useQuery({
     queryKey: ["md-enrich-fundamentals", baseTicker],
-    queryFn: () => api.researchFundamentals({ q: baseTicker, limit: 10 }),
+    queryFn: () => api.researchFundamentals({ q: baseTicker, limit: 350 }),
     enabled: !invalid && Boolean(baseTicker),
     retry: false,
   });
@@ -939,10 +939,10 @@ function SecurityDetail({ isin, invalid, theme, feed }: { isin: string; invalid:
     (r) => r.symbol.trim().toUpperCase() === baseTicker,
   );
   const matchedUpcoming = (qCorpEnrich.data?.data.upcoming_events ?? []).filter(
-    (r) => (r.ticker ?? "").trim().toUpperCase() === baseTicker,
+    (r) => (r.ticker ?? "").trim().toUpperCase().split(".")[0] === baseTicker,
   );
   const matchedOfficial = (qCorpEnrich.data?.data.official_actions ?? []).filter(
-    (r) => (r.ticker ?? "").trim().toUpperCase() === baseTicker,
+    (r) => (r.ticker ?? "").trim().toUpperCase().split(".")[0] === baseTicker,
   );
   const matchedDividend = (qCorpEnrich.data?.data.stockanalysis_summary?.dividends ?? []).find(
     (r) => r.ticker.trim().toUpperCase() === baseTicker,

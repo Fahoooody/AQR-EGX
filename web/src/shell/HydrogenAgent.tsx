@@ -61,7 +61,16 @@ function loadPersistedState(): { sessionId: string | null; entries: ChatEntry[] 
     const parsed = JSON.parse(raw) as { sessionId?: unknown; entries?: unknown };
     const sid = typeof parsed.sessionId === "string" ? parsed.sessionId : null;
     const rows = Array.isArray(parsed.entries)
-      ? parsed.entries.filter((r): r is ChatEntry => typeof r === "object" && r !== null && typeof (r as ChatEntry).id === "string" && typeof (r as ChatEntry).text === "string")
+      ? parsed.entries.filter(
+          (r): r is ChatEntry =>
+            typeof r === "object" &&
+            r !== null &&
+            typeof (r as ChatEntry).id === "string" &&
+            typeof (r as ChatEntry).text === "string" &&
+            ((r as ChatEntry).role === "user" || (r as ChatEntry).role === "agent") &&
+            ((r as ChatEntry).traces === undefined || Array.isArray((r as ChatEntry).traces)) &&
+            ((r as ChatEntry).actions === undefined || Array.isArray((r as ChatEntry).actions)),
+        )
       : [];
     return { sessionId: sid, entries: rows.length > 0 ? rows.slice(-MAX_PERSISTED_ENTRIES) : [DEFAULT_WELCOME] };
   } catch {

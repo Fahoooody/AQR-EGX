@@ -175,7 +175,7 @@ const ADMISSION_COLS: Column<TAdmissionReadinessRow>[] = [
   { key: "bar_count", label: "Bars", num: true, render: (r) => String(r.bar_count || r.official_bars || 0) },
   { key: "latest_date", label: "Last bar", render: (r) => r.latest_date ?? UNAVAILABLE },
   { key: "cross_source_status", label: "Cross-source", render: (r) => r.cross_source_status ?? UNAVAILABLE },
-  { key: "reasons", label: "Reasons", render: (r) => (r.reasons.length ? r.reasons.join(", ") : "Verified ready") },
+  { key: "reasons", label: "Reasons", render: (r) => (r.reasons.length ? r.reasons.join(", ") : "No blockers (research only)") },
 ];
 
 function extractEodhdSplitRows(eodhdSplits: Record<string, unknown> | null | undefined, tickerFilter: string): EodhdSplitDisplayRow[] {
@@ -560,7 +560,8 @@ export function EnrichmentOverviewSection({
           <h3 style={{ margin: 0 }}>Research Admission Readiness</h3>
           <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
             <Pill tone="warn">{qAdm.data?.data.admission ?? "RESEARCH_ONLY"}</Pill>
-            <Pill tone="neutral">Quality gate</Pill>
+            <Pill tone="neutral">{qAdm.data?.data.calendar_verified ? "Calendar verified" : "Calendar UNVERIFIED"}</Pill>
+            <Pill tone="neutral">{qAdm.data?.data.canonical_admitted ? "Canonical admitted" : "Not canonically admitted"}</Pill>
           </div>
         </div>
         {qAdm.isLoading ? <Loading what="Loading admission readiness" /> : qAdm.error || !qAdm.data ? (
@@ -568,9 +569,9 @@ export function EnrichmentOverviewSection({
         ) : (
           <div className="stack" style={{ gap: 8 }}>
             <ContextLine meta={qAdm.data.meta} />
-            {qAdm.data.data.status === "UNAVAILABLE" ? (
-              <Empty title="Admission readiness report unavailable" icon="flask">
-                Run <code>daily_enrichment</code> or Hydrogen <code>enrichment_refresh</code> to evaluate bar &amp; corporate-action readiness.
+            {qAdm.data.data.status === "UNAVAILABLE" || qAdm.data.data.status === "NO_OFFICIAL_SNAPSHOT" ? (
+              <Empty title={qAdm.data.data.status === "NO_OFFICIAL_SNAPSHOT" ? "No official snapshot yet" : "Admission readiness report unavailable"} icon="flask">
+                Run <code>daily_enrichment</code> or Hydrogen <code>enrichment_refresh</code> after building a snapshot to evaluate bar &amp; corporate-action readiness.
               </Empty>
             ) : qAdm.data.data.status !== "OK" ? (
               <Note tone="warn">
@@ -612,7 +613,7 @@ export function EnrichmentOverviewSection({
                 <Table
                   columns={ADMISSION_COLS}
                   rows={qAdm.data.data.securities}
-                  rowKey={(r) => r.isin}
+                  rowKey={(r) => r.isin || r.symbol}
                   caption="Per-security research admission readiness (RESEARCH_ONLY)"
                   empty="No admission readiness rows matched."
                 />

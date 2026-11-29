@@ -394,7 +394,7 @@ def staged_panel(store: Any, isins: list[str], *, now: datetime, series_ids: dic
                     "event_selection": {k: sel.get(k) for k in
                                         ("policy", "status", "selected_capture_id", "selected_raw_sha256")}}
         if ext_masks:
-            sec_prov["external_split_masks"] = ext_masks
+            sec_prov["external_split_masks"] = sorted(set(ext_masks))
         prov["series"][isin] = sec_prov
     return ResearchPanel("STAGED_RESEARCH", close, withheld.astype(bool), vol, knowledge, prov)
 

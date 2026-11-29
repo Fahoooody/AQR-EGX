@@ -15,7 +15,6 @@ import os
 from pathlib import Path
 import re
 import secrets
-import tempfile
 import threading
 import time
 from typing import Any, Callable
@@ -293,7 +292,7 @@ class HydrogenService:
             )
             if fallback_reason is not None and not traces:
                 local_reply = self._run_local_fallback(
-                    message=message, ui_context=req.ui_context, ctx=ctx, traces=traces
+                    message=message, ui_context=req.ui_context, ctx=ctx, traces=traces, include_key_tip=False
                 )
                 reply = f"[Gemini upstream unavailable ({fallback_reason}); answered via Local Command Mode]\n\n{local_reply}"
                 new_interaction_id = prev_id
@@ -436,6 +435,7 @@ class HydrogenService:
         ui_context: dict[str, Any] | None,
         ctx: _ExecutionContext,
         traces: list[A.HydrogenToolTrace],
+        include_key_tip: bool = True,
     ) -> str:
         lower = message.lower()
         sections: list[str] = []
@@ -551,10 +551,11 @@ class HydrogenService:
                 "'list quant engines', 'switch to light mode', or open any ISIN (e.g. 'open EGS38381C017')."
             )
 
-        sections.append(
-            "Tip: Set GEMINI_API_KEY (or GOOGLE_API_KEY) in the environment before starting egxlab app "
-            f"to enable full {DEFAULT_MODEL} multi-step autonomous reasoning across all {len(self._tool_defs)} tools."
-        )
+        if include_key_tip:
+            sections.append(
+                "Tip: Set GEMINI_API_KEY (or GOOGLE_API_KEY) in the environment before starting egxlab app "
+                f"to enable full {DEFAULT_MODEL} multi-step autonomous reasoning across all {len(self._tool_defs)} tools."
+            )
         return "\n\n".join(sections)
 
     # ----------------------------------------------------------------------------------------------- tool execution
@@ -826,6 +827,12 @@ class HydrogenService:
                     f"into {self.market_home} using disclosure ledger {self.disclosure_home}."
                 ),
             }
+        if not (self.collector_root / "captures").is_dir():
+            return {
+                "ok": False,
+                "dry_run": False,
+                "message": f"Refused: no captures directory found under {self.collector_root}.",
+            }
         from egxlab.market.build import build as build_market, write_snapshot
 
         doc = build_market(
@@ -835,11 +842,13 @@ class HydrogenService:
         )
         snap_path = write_snapshot(doc, self.market_home)
         outcome = doc.get("outcome") or {}
-        ctx.ui_actions.append(A.HydrogenUIAction(
-            kind="refresh_ui", label="Refresh market snapshot", params={"scopes": ["market"]}
-        ))
+        publishable = bool(outcome.get("publishable", True))
+        if publishable:
+            ctx.ui_actions.append(A.HydrogenUIAction(
+                kind="refresh_ui", label="Refresh market snapshot", params={"scopes": ["market"]}
+            ))
         return {
-            "ok": True,
+            "ok": publishable,
             "dry_run": False,
             "snapshot_file": snap_path.name,
             "outcome_state": outcome.get("state"),
@@ -953,21 +962,6 @@ class HydrogenService:
         if (self.enrichment_home.parent / "eodhd").is_dir():
             return self.enrichment_home.parent / "eodhd"
         return self.enrichment_home
-
-    @staticmethod
-    def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                json.dump(payload, fh, indent=2)
-            os.replace(tmp, path)
-        except Exception:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
-            raise
 
     def _tool_run_data_collection(self, args: dict[str, Any], ctx: _ExecutionContext) -> dict[str, Any]:
         target = str(args.get("target") or "").strip()

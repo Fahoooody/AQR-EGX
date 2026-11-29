@@ -8,7 +8,7 @@ from pathlib import Path
 
 from starlette.testclient import TestClient
 
-from egxlab.agents.hydrogen import HydrogenUpstreamError, _ExecutionContext
+from egxlab.agents.hydrogen import HydrogenUpstreamError, _ExecutionContext, _default_http_post
 from egxlab.api import contracts as A
 from egxlab.api.app import create_app
 from egxlab.api.enrichment_view import _JSON_FILE_CACHE, _read_real_json_file
@@ -268,6 +268,61 @@ def test_hydrogen_retry_fallback_model_and_local_command_degradation(tmp_path: P
     assert snap_ok is True
     assert snap_res["ok"] is True
     assert snap_res["dry_run"] is True
+
+    # Missing captures guard on dry_run=False returns ok=False safely without calling write_snapshot
+    snap_live, snap_live_ok, _ = hg._invoke_tool(
+        "build_market_snapshot",
+        {"dry_run": False},
+        _ExecutionContext(allow_live_quota=False, ui_actions=[]),
+    )
+    assert snap_live_ok is False
+    assert snap_live["ok"] is False
+    assert "captures" in snap_live["message"].lower()
+
+
+def test_default_http_post_retries_transient_503_and_stops_on_400(monkeypatch) -> None:
+    import httpx
+    import pytest
+
+    slept: list[float] = []
+    calls = 0
+
+    class _FakeResp:
+        def __init__(self, status_code: int, payload: dict) -> None:
+            self.status_code = status_code
+            self._payload = payload
+            self.text = json.dumps(payload)
+
+        def json(self) -> dict:
+            return self._payload
+
+    def _fake_post(url: str, *, json: dict, headers: dict, timeout: float):
+        nonlocal calls
+        calls += 1
+        if calls < 3:
+            return _FakeResp(503, {"error": {"message": "overloaded"}})
+        return _FakeResp(200, {"id": "int_ok", "outputs": [{"type": "text", "text": "ok"}]})
+
+    monkeypatch.setattr(httpx, "post", _fake_post)
+    out = _default_http_post({"model": "m"}, "k", sleep_fn=slept.append)
+    assert calls == 3
+    assert slept == [0.8, 1.6]
+    assert out["id"] == "int_ok"
+
+    bad_calls = 0
+    bad_slept: list[float] = []
+
+    def _bad_post(url: str, *, json: dict, headers: dict, timeout: float):
+        nonlocal bad_calls
+        bad_calls += 1
+        return _FakeResp(400, {"error": {"message": "bad request"}})
+
+    monkeypatch.setattr(httpx, "post", _bad_post)
+    with pytest.raises(HydrogenUpstreamError) as exc_info:
+        _default_http_post({"model": "m"}, "k", sleep_fn=bad_slept.append)
+    assert exc_info.value.status_code == 400
+    assert bad_calls == 1
+    assert bad_slept == []
 
 
 def test_staged_panel_extra_split_dates_masks_first_session_on_or_after_split(tmp_path: Path) -> None:
