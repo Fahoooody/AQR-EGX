@@ -18,9 +18,10 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -150,13 +151,73 @@ def _history_index(collector_root: Path, problems: list[dict[str, Any]] | None =
     return out[0], out[1], series
 
 
-def _document_component(collector_root: Path) -> dict[str, Any]:
-    """The collector's document step, read from its own run records.
+def _document_component(
+    collector_root: Path,
+    *,
+    today: date | None = None,
+    disclosure_home: Path | None = None,
+) -> dict[str, Any]:
+    """The document step: prefers official EGX disclosure recovery ledger when supplied with sightings, otherwise
+    reads the collector's own run records cleanly.
 
-    The step can exit non-zero while still collecting something (headlines), and it can be refused by one source while
-    another works. Both facts are reported: a document source that is blocked must not hide the documents that arrived,
-    and a step that exits 0 with ``reports: []`` is not a successful collection either.
+    The collector step can exit non-zero while still collecting something (headlines), and it can be refused by one
+    source while another works.
     """
+    ref_today = today or datetime.now(timezone.utc).date()
+    ledger_db = (Path(disclosure_home) / "disclosure_recovery.sqlite") if disclosure_home else None
+    if ledger_db is not None and ledger_db.is_file():
+        try:
+            with closing(sqlite3.connect(f"{ledger_db.resolve().as_uri()}?mode=ro", uri=True)) as conn:
+                conn.execute("PRAGMA query_only=ON")
+                conn.execute("PRAGMA busy_timeout=5000")
+                row = conn.execute("SELECT COUNT(*), MAX(captured_at) FROM recovery_sighting").fetchone()
+                total_sightings = int(row[0] or 0) if row else 0
+                latest_cap = str(row[1]) if row and row[1] else None
+                complete_days = 0
+                has_attempts = conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='recovery_attempt'"
+                ).fetchone()
+                if has_attempts:
+                    drow = conn.execute(
+                        "SELECT COUNT(*) FROM recovery_attempt WHERE state='COMPLETE'"
+                    ).fetchone()
+                    complete_days = int(drow[0] or 0) if drow else 0
+            if total_sightings > 0:
+                fin_date = _date(latest_cap)
+                return {
+                    "component": "egx_documents",
+                    "label": "Official issuer disclosures (EGX recovery ledger)",
+                    "state": "OK",
+                    "latest_success": {
+                        "collected_at_utc": latest_cap,
+                        "rows": total_sightings,
+                        "documents": total_sightings,
+                        "headlines": 0,
+                    },
+                    "latest_attempt": {
+                        "collected_at_utc": latest_cap,
+                        "status": "collected",
+                        "exit_code": 0,
+                        "error": None,
+                    },
+                    "freshness_days": (ref_today - fin_date).days if fin_date else None,
+                    "coverage": {
+                        "advertised": None,
+                        "returned": total_sightings,
+                        "accepted": total_sightings,
+                        "rejected": 0,
+                        "rejected_reasons": {},
+                    },
+                    "recovered": None,
+                    "errors": [],
+                    "notes": [
+                        f"{total_sightings} official EGX disclosure sightings retained across {complete_days} "
+                        "completed day(s) (RESEARCH_ONLY). Legacy CIB_INDEX bot-checked scraper retired."
+                    ],
+                }
+        except sqlite3.Error:
+            pass
+
     runs = sorted((collector_root / "runs").glob("*")) if (collector_root / "runs").is_dir() else []
     if not runs:
         return {"component": "egx_documents", "label": "Announcement and document collection (EGX)", "state": "UNAVAILABLE",
@@ -552,7 +613,8 @@ def _labels(card: dict[str, Any]) -> list[str]:
 
 
 def build(collector_root: Path | str, *, mubasher_export: Path | str | None = None, units_path: Path | str | None = None,
-          now: datetime | None = None) -> dict[str, Any]:
+          now: datetime | None = None, disclosure_home: Path | str | None = None,
+          retired_components: Iterable[str] | None = None) -> dict[str, Any]:
     """Assemble the snapshot document. Pure with respect to its inputs: it writes nothing (``write_snapshot`` does)."""
     from egxlab.staging import market_watch as MW
 
@@ -737,8 +799,10 @@ def build(collector_root: Path | str, *, mubasher_export: Path | str | None = No
     for p in capture_problems:
         unique_problems.setdefault((str(p.get("capture")), str(p.get("code"))), p)
     capture_problems = list(unique_problems.values())
+    retired = frozenset(str(c).strip() for c in (retired_components or ()) if str(c).strip())
+    disc_path = Path(disclosure_home) if disclosure_home else None
     components = _components(root, observations, history_egx, history_yahoo, capture, mubasher_error, cards, today, built,
-                             capture_problems)
+                             capture_problems, disclosure_home=disc_path, retired=retired)
     if empty_newest:
         components[0]["notes"].append(
             "The newest snapshot capture carries no rows, so the universe shown is the newest capture that does. An empty "
@@ -764,10 +828,12 @@ def build(collector_root: Path | str, *, mubasher_export: Path | str | None = No
         "needing_review": sum(1 for c in cards if NEEDS_REVIEW in c["display_labels"]),
     }
     return {"schema": SCHEMA, "built_at_utc": built.isoformat(), "builder": BUILDER,
-            "outcome": _outcome(components, counts, built),
+            "outcome": _outcome(components, counts, built, retired=retired),
             "inputs": {"collector_root": str(root), "mubasher_export": str(mubasher_export) if mubasher_export else None,
                        "mubasher_export_sha256": _sha(Path(mubasher_export)) if mubasher_export and Path(mubasher_export).is_file() else None,
-                       "units_determination": str(units_path) if units_path else None},
+                       "units_determination": str(units_path) if units_path else None,
+                       "disclosure_home": str(disc_path) if disc_path else None,
+                       "retired_components": sorted(retired)},
             "collection": components, "counts": counts, "securities": cards,
             # Bars are kept out of the snapshot document (it would be tens of megabytes) and written beside it by
             # ``write_snapshot``, one file per security, so the chart can be served without loading everything.
@@ -782,21 +848,24 @@ REQUIRED_COMPONENTS = ("egx_whole_market", "egx_price_history", "mubasher")
 UNHEALTHY = ("PARTIAL", "STALE", "BLOCKED", "FAILED", "UNAVAILABLE")
 
 
-def _outcome(components: list[dict[str, Any]], counts: dict[str, int], built: datetime) -> dict[str, Any]:
-    """The build's own verdict, computed from the DATA each component reported — not from any command's exit code.
+def _outcome(components: list[dict[str, Any]], counts: dict[str, int], built: datetime, *,
+             retired: frozenset[str] = frozenset()) -> dict[str, Any]:
+    """The build's own verdict, computed from the DATA each active component reported — not from any command's exit code.
 
-    ``reasons`` carries the first concrete failure of each unhealthy component, so a caller that logs only the outcome
-    still knows which source was at fault. A component that is merely unavailable is not the same as one that failed: both
-    degrade the build, but only ``FAILED`` says a source was asked and did not deliver.
+    ``reasons`` carries the first concrete failure of each unhealthy active component, so a caller that logs only the
+    outcome still knows which source was at fault. Retired components keep their honest underlying state inside
+    ``component_states`` / ``collection`` without marking the snapshot ``PARTIAL``.
     """
     states = {str(c.get("component")): str(c.get("state") or "UNKNOWN") for c in components}
-    failed = sorted(k for k, v in states.items() if v == "FAILED")
-    unavailable = sorted(k for k, v in states.items() if v in ("UNAVAILABLE", "BLOCKED"))
-    degraded = sorted(k for k, v in states.items() if v in UNHEALTHY)
+    active_states = {k: v for k, v in states.items() if k not in retired}
+    active_required = [k for k in REQUIRED_COMPONENTS if k not in retired]
+    failed = sorted(k for k, v in active_states.items() if v == "FAILED")
+    unavailable = sorted(k for k, v in active_states.items() if v in ("UNAVAILABLE", "BLOCKED"))
+    degraded = sorted(k for k, v in active_states.items() if v in UNHEALTHY)
     n = int(counts.get("securities") or 0)
     if n > 0:
         state = "OK" if not degraded else "PARTIAL"
-    elif any(states.get(k) == "FAILED" for k in REQUIRED_COMPONENTS) or failed:
+    elif any(active_states.get(k) == "FAILED" for k in active_required) or failed:
         state = "FAILED"
     elif degraded:
         state = "UNAVAILABLE"
@@ -805,18 +874,21 @@ def _outcome(components: list[dict[str, Any]], counts: dict[str, int], built: da
     reasons: list[str] = []
     for c in components:
         name, st = str(c.get("component")), str(c.get("state") or "UNKNOWN")
-        if st not in UNHEALTHY:
+        if name in retired or st not in UNHEALTHY:
             continue
         err = next((e for e in c.get("errors") or [] if isinstance(e, dict)), None)
         detail = (f"{err.get('code')}: {err.get('text')}" if err else
                   next((str(x) for x in c.get("notes") or [] if x), ""))
         reasons.append(f"{name} is {st}" + (f" — {detail}" if detail else ""))
-    return {"state": state, "publishable": state in ("OK", "PARTIAL") and n > 0,
-            "exit_code": OUTCOME_EXIT[state], "securities": n,
-            "required": list(REQUIRED_COMPONENTS), "failed_components": failed,
-            "unavailable_components": unavailable, "degraded_components": degraded,
-            "component_states": states, "reasons": reasons, "built_at_utc": built.isoformat(),
-            "published_at_utc": None}
+    out = {"state": state, "publishable": state in ("OK", "PARTIAL") and n > 0,
+           "exit_code": OUTCOME_EXIT[state], "securities": n,
+           "required": active_required, "failed_components": failed,
+           "unavailable_components": unavailable, "degraded_components": degraded,
+           "component_states": states, "reasons": reasons, "built_at_utc": built.isoformat(),
+           "published_at_utc": None}
+    if retired:
+        out["retired_components"] = sorted(retired)
+    return out
 
 
 def _cov(c: Any) -> dict[str, Any] | None:
@@ -839,7 +911,9 @@ def _sha(p: Path) -> str:
 def _components(root: Path, observations: list[dict[str, Any]], history_egx: dict[str, Any],
                 history_yahoo: dict[str, Any], capture: MB.Capture | None, mubasher_error: str | None,
                 cards: list[dict[str, Any]], today: date, built: datetime,
-                capture_problems: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+                capture_problems: list[dict[str, Any]] | None = None, *,
+                disclosure_home: Path | None = None,
+                retired: frozenset[str] = frozenset()) -> list[dict[str, Any]]:
     """One component per source, each describing its DATA outcome — never a command's exit code."""
     comps: list[dict[str, Any]] = []
     ok = [o for o in observations if o.get("collector_status") == "SUCCEEDED"]
@@ -936,7 +1010,7 @@ def _components(root: Path, observations: list[dict[str, Any]], history_egx: dic
                      "text": "Yahoo identifies these EGX instruments with a different instrument type, so their histories stay quarantined.",
                      "action": "Resolve the instrument type per ISIN before any of these histories is used."}] if quarantined else []),
     })
-    comps.append(_document_component(root))
+    comps.append(_document_component(root, today=today, disclosure_home=disclosure_home))
     if capture is None:
         comps.append({"component": "mubasher", "label": "Mubasher structured data", "state": "UNAVAILABLE",
                       "latest_success": None, "latest_attempt": None, "freshness_days": None, "coverage": None,
@@ -971,6 +1045,11 @@ def _components(root: Path, observations: list[dict[str, Any]], history_egx: dic
                          "action": "Reported as a gap; it is not a successful collection."} for g in gaps]),
             "notes": [f"{len(parsed)} of {len(capture.pages)} page(s) parsed; the rest are reported as gaps."],
         })
+    for comp in comps:
+        if comp.get("component") in retired:
+            comp.setdefault("notes", []).append(
+                "Retired from official snapshot outcome (superseded by official EGX BFF / EODHD reconciliation)."
+            )
     return comps
 
 

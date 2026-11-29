@@ -15,6 +15,8 @@ param(
     [string]$AppPython = (Join-Path (Split-Path -Parent $PSScriptRoot) '.venv\Scripts\python.exe'),
     [string]$ServicePython = (Join-Path $ServiceRoot '.venv\Scripts\python.exe'),
     [string]$StateRoot = (Join-Path (Split-Path -Parent $PSScriptRoot) 'data\pipeline'),
+    [string]$DisclosureHome = '',
+    [string[]]$RetireComponents = @(),
     [ValidateRange(1,1800)][int]$StepTimeoutSeconds = 900,
     [switch]$SkipMubasher,
     [switch]$DryRun
@@ -47,6 +49,9 @@ if (-not $SkipMubasher) {
 
 if ($DryRun) {
     $aqrPlanned = @($aqrSteps | ForEach-Object { [pscustomobject]@{ name = $_.name; exe = $_.exe; args = $_.args } })
+    $aqrBuildDry = @('market', 'build', '--collector-root', $aqrCollectorRoot, '--market-home', $aqrMarketHome, '--allow-partial')
+    if ($DisclosureHome) { $aqrBuildDry += @('--disclosure-home', $DisclosureHome.TrimEnd('\', '/')) }
+    if (@($RetireComponents).Count -gt 0) { $aqrBuildDry += @('--retire-components', ($RetireComponents -join ',')) }
     [pscustomobject]@{
         mode = 'DRY_RUN_NO_REQUESTS'
         collector_root = $aqrCollectorRoot
@@ -54,8 +59,11 @@ if ($DryRun) {
         capture_dir = $aqrCaptureDir
         app_python = $aqrAppPythonPath
         service_python = $aqrServicePythonPath
+        skip_mubasher = [bool]$SkipMubasher
+        disclosure_home = $(if ($DisclosureHome) { $DisclosureHome.TrimEnd('\', '/') } else { $null })
+        retire_components = @($RetireComponents)
         steps = $aqrPlanned
-        build_args = @('market', 'build', '--collector-root', $aqrCollectorRoot, '--market-home', $aqrMarketHome, '--allow-partial')
+        build_args = $aqrBuildDry
         admission = 'RESEARCH_ONLY'
     } | ConvertTo-Json -Depth 8
     exit 0
@@ -109,26 +117,32 @@ foreach ($aqrStep in $aqrSteps) {
 $aqrCapturePath = $null
 $aqrCaptureNote = $null
 $aqrWritten = $null
-if ($null -ne $aqrMubasher -and (Test-Path -LiteralPath $aqrMubasher.stdout)) {
-    try { $aqrWritten = (Get-Content -LiteralPath $aqrMubasher.stdout -Raw | ConvertFrom-Json).capture.path } catch { $aqrWritten = $null }
-}
-if ($aqrWritten -and (Test-Path -LiteralPath $aqrWritten)) {
-    $aqrCapturePath = (Get-Item -LiteralPath $aqrWritten).FullName
-    $aqrCaptureNote = 'exported by this run'
-} elseif (Test-Path -LiteralPath $aqrCaptureDir) {
-    $aqrCandidates = @(Get-ChildItem -LiteralPath $aqrCaptureDir -Filter 'mubasher_capture_*.json' -File -ErrorAction SilentlyContinue |
-        Sort-Object LastWriteTimeUtc -Descending)
-    if ($aqrCandidates.Count -gt 0) {
-        $aqrCapturePath = $aqrCandidates[0].FullName
-        $aqrAgeHours = [math]::Round(([DateTime]::UtcNow - $aqrCandidates[0].LastWriteTimeUtc).TotalHours, 1)
-        $aqrCaptureNote = "newest capture on disk, $aqrAgeHours h old; this run did not export a new one"
+if ($SkipMubasher) {
+    $aqrCaptureNote = 'retired/skipped (-SkipMubasher); existing broken Mubasher captures are not attached'
+} else {
+    if ($null -ne $aqrMubasher -and (Test-Path -LiteralPath $aqrMubasher.stdout)) {
+        try { $aqrWritten = (Get-Content -LiteralPath $aqrMubasher.stdout -Raw | ConvertFrom-Json).capture.path } catch { $aqrWritten = $null }
     }
+    if ($aqrWritten -and (Test-Path -LiteralPath $aqrWritten)) {
+        $aqrCapturePath = (Get-Item -LiteralPath $aqrWritten).FullName
+        $aqrCaptureNote = 'exported by this run'
+    } elseif (Test-Path -LiteralPath $aqrCaptureDir) {
+        $aqrCandidates = @(Get-ChildItem -LiteralPath $aqrCaptureDir -Filter 'mubasher_capture_*.json' -File -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTimeUtc -Descending)
+        if ($aqrCandidates.Count -gt 0) {
+            $aqrCapturePath = $aqrCandidates[0].FullName
+            $aqrAgeHours = [math]::Round(([DateTime]::UtcNow - $aqrCandidates[0].LastWriteTimeUtc).TotalHours, 1)
+            $aqrCaptureNote = "newest capture on disk, $aqrAgeHours h old; this run did not export a new one"
+        }
+    }
+    if ($null -eq $aqrCapturePath) { $aqrCaptureNote = 'no Mubasher capture exists; the component will be reported unavailable' }
 }
-if ($null -eq $aqrCapturePath) { $aqrCaptureNote = 'no Mubasher capture exists; the component will be reported unavailable' }
 
 $aqrBuildArgs = @('-X', 'utf8', '-m', 'egxlab.cli', 'market', 'build',
                   '--collector-root', $aqrCollectorRoot, '--market-home', $aqrMarketHome, '--allow-partial')
 if ($aqrCapturePath) { $aqrBuildArgs += @('--mubasher-export', $aqrCapturePath) }
+if ($DisclosureHome) { $aqrBuildArgs += @('--disclosure-home', $DisclosureHome.TrimEnd('\', '/')) }
+if (@($RetireComponents).Count -gt 0) { $aqrBuildArgs += @('--retire-components', ($RetireComponents -join ',')) }
 $aqrBuildStep = [pscustomobject]@{ name = 'market-build'; exe = $aqrAppPythonPath; args = $aqrBuildArgs; workdir = $aqrApp }
 $aqrBuild = Invoke-AqrStep $aqrBuildStep
 $aqrResults += $aqrBuild

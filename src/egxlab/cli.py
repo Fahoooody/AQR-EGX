@@ -524,8 +524,11 @@ def cmd_market(a):
             now = datetime.fromisoformat(a.now.replace("Z", "+00:00"))
         except ValueError:
             sys.exit(f"--now {a.now!r} is not an ISO timestamp.")
+    disc_home = a.disclosure_home or os.environ.get("EGXLAB_DISCLOSURE_HOME")
+    retired = [x.strip() for x in (a.retire_components or "").split(",") if x.strip()]
     doc = build(Path(root), mubasher_export=a.mubasher_export,
-                units_path=units if units.is_file() else None, now=now)
+                units_path=units if units.is_file() else None, now=now,
+                disclosure_home=disc_home, retired_components=retired)
     path = write_snapshot(doc, home)
     outcome = doc.get("outcome") or {}
     code = int(outcome.get("exit_code") or 0)
@@ -1204,6 +1207,8 @@ def main(argv: list[str] | None = None) -> None:
                                        "Mubasher capture exported by the information service")
     md.add_argument("--collector-root", help="the collector's data folder (or EGXLAB_COLLECTOR_ROOT)")
     md.add_argument("--mubasher-export", help="the information service's Mubasher capture (.json); optional")
+    md.add_argument("--disclosure-home", help="the official EGX disclosure recovery folder (disclosure_recovery.sqlite); optional")
+    md.add_argument("--retire-components", help="comma-separated legacy components excluded from snapshot degradation/outcome")
     md.add_argument("--units", help="the recorded unit determination (default: config/mubasher_units.json when present)")
     md.add_argument("--market-home", help="where snapshots are kept (or EGXLAB_MARKET_HOME; default <repo>/data/market)")
     md.add_argument("--now", help="ISO timestamp for the build (default: now, UTC)")
