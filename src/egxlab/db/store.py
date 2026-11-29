@@ -90,9 +90,11 @@ class Store:
     @classmethod
     def open_readonly(cls, path: str | os.PathLike) -> "Store":
         path = Path(path)
-        conn = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True, check_same_thread=False)
+        uri = f"{path.resolve().as_uri()}?mode=ro"
+        conn = sqlite3.connect(uri, uri=True, check_same_thread=False)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA query_only=ON")
+        conn.execute("PRAGMA busy_timeout=5000")
         return cls(conn, path, False, None)
 
     def close(self) -> None:
@@ -118,6 +120,7 @@ class Store:
             # executescript manages its own transaction; record the migration afterwards.
             self.conn.executescript(m.read_text(encoding="utf-8"))
             self.conn.execute("INSERT INTO schema_migrations VALUES (?,?)", (m.name, utcnow().isoformat()))
+        self.conn.execute("CREATE INDEX IF NOT EXISTS ix_docs_kind_origin ON docs(kind, origin)")
 
     @contextmanager
     def tx(self) -> Iterator[sqlite3.Connection]:

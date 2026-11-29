@@ -158,9 +158,14 @@ def test_reconcile_eodhd_vs_official_and_admission_readiness(tmp_path):
     assert adm["admission"] == "RESEARCH_ONLY"
     assert adm["calendar_verified"] is False
     assert adm["canonical_admitted"] is False
-    assert adm["counts_by_status"] == {"ELIGIBLE_RESEARCH_ONLY": 1, "QUARANTINED_CONFLICT": 0, "INSUFFICIENT_HISTORY": 1}
+    assert adm["counts_by_status"] == {
+        "ELIGIBLE_RESEARCH_ONLY": 1,
+        "QUARANTINED_CONFLICT": 0,
+        "INSUFFICIENT_HISTORY": 1,
+        "EXCLUDED_NON_EQUITY": 0,
+    }
 
-    # Verify QUARANTINED_CONFLICT on missing/SHA-mismatched/QUARANTINED history + non_equity_instrument tag
+    # Verify QUARANTINED_CONFLICT on missing/SHA-mismatched/QUARANTINED history + EXCLUDED_NON_EQUITY for FUND
     tampered_sha = hashlib.sha256(b"{}").hexdigest()
     (market_home / "history" / f"{tampered_sha}.json").write_bytes(b"[]")
     snap["securities"].extend(
@@ -177,6 +182,7 @@ def test_reconcile_eodhd_vs_official_and_admission_readiness(tmp_path):
     assert "missing_history_file" in by_sym["BADSHA.CA"]["reasons"]
     assert by_sym["QUAR.CA"]["status"] == "QUARANTINED_CONFLICT"
     assert "official_history_quarantined" in by_sym["QUAR.CA"]["reasons"]
+    assert by_sym["ETF1.CA"]["status"] == "EXCLUDED_NON_EQUITY"
     assert "non_equity_instrument:FUND" in by_sym["ETF1.CA"]["reasons"]
 
     enrich_out = tmp_path / "out"

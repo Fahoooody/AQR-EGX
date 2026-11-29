@@ -16,7 +16,7 @@ import pandas as pd
 
 from egxlab.api import contracts as A
 from egxlab.api.service import NotFound
-from egxlab.config import Settings, load_settings
+from egxlab.config import ROOT, Settings, load_settings
 from egxlab.db.store import Store
 from egxlab.quant import study as ST
 from egxlab.quant import workbench as W
@@ -153,10 +153,12 @@ class QuantService:
                 if db is None or not db.exists():
                     return refuse("the review home has no database yet.")
                 staging_store = Store.open_readonly(db)
+            build_file = ROOT / "BUILD_COMMIT"
+            rev = build_file.read_text(encoding="utf-8-sig").strip() if build_file.is_file() else "unknown"
             try:
                 rec, new = W.run_experiment(self.home, p.engine, panel_spec=p.panel, params=p.params, seed=p.seed,
                                             costs=p.costs, demo_store=demo_store, staging_store=staging_store,
-                                            code_revision="unknown", store=fee_store)
+                                            code_revision=rev or "unknown", store=fee_store)
             except (ValueError, TypeError, OverflowError) as e:   # OverflowError: backstop, never an HTTP 500
                 return refuse(str(e))
         finally:

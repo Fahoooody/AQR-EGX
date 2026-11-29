@@ -91,6 +91,7 @@ from urllib.parse import parse_qsl, unquote, urlencode, urlsplit
 from pydantic import Field, field_validator
 
 from egxlab import contracts as C
+from egxlab.config import ROOT
 from egxlab.contracts import canonical_json, content_hash
 from egxlab.db.store import Store
 from egxlab.staging import expansion_parsers as XP
@@ -100,7 +101,7 @@ STATUS_SCHEMA = "collector_bridge_status/1"
 FINGERPRINT_SCHEMA = "collector_bridge_input_fingerprints/1"
 DB_NAME = "bridge.sqlite"
 STATUS_NAME = "bridge_status.json"
-EXPANSION_DEFAULT_ROOT = Path(r"C:\Users\mofah\Documents\ChatGPT\AQR\outputs\egx_data_expansion")
+EXPANSION_DEFAULT_ROOT = Path(os.environ.get("EGXLAB_EXPANSION_ROOT") or (ROOT / "data" / "egx_data_expansion"))
 PROTECTED_ROOTS_ENV = "EGXLAB_PROTECTED_ROOTS"      # os.pathsep-separated extra folders a destination may never be inside
 EMPTY_INSTANCE = "collector_empty"
 USES = ("inspect", "close_only_descriptive", "ohlc_analysis", "backtest", "recommendation")

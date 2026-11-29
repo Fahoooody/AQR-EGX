@@ -1,5 +1,5 @@
 // Shared interface pieces. Status is always icon + words (never colour alone); text from the services is rendered as text.
-import type { ReactNode } from "react";
+import { Component, type ErrorInfo, type ReactNode } from "react";
 import { ApiError } from "./api";
 import type { TMeta, TPlain } from "./schemas";
 import { day, stamp } from "./lib";
@@ -214,4 +214,49 @@ export function SourceAddress({ href, name }: { href: string; name?: ReactNode }
       <code style={{ wordBreak: "break-all" }} title="Address as recorded (not a link)">{href}</code>
     </span>
   );
+}
+
+/** Catches unexpected runtime or lazy-chunk load errors inside views so the page offers recovery instead of a blank screen. */
+export class ErrorBoundary extends Component<
+  { children: ReactNode; onReset?: () => void },
+  { error: Error | null }
+> {
+  state: { error: Error | null } = { error: null };
+
+  static getDerivedStateFromError(error: Error): { error: Error } {
+    return { error };
+  }
+
+  componentDidCatch(_error: Error, _info: ErrorInfo) {
+    // Kept explicit cleanly in UI state rather than silently swallowing.
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="ob aq-page" role="alert">
+          <Note tone="bad" icon="warn">
+            <strong>This screen encountered an unexpected error.</strong>{" "}
+            <span>{this.state.error.message || "Unexpected rendering failure."}</span>
+            <div className="row" style={{ marginTop: 10, gap: 8, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() => {
+                  this.setState({ error: null });
+                  this.props.onReset?.();
+                }}
+              >
+                Try again
+              </button>
+              <button type="button" className="btn" onClick={() => window.location.reload()}>
+                Reload page
+              </button>
+            </div>
+          </Note>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
 }

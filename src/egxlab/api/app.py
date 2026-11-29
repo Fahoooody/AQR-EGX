@@ -176,7 +176,9 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
                 return _ok(await run_in_threadpool(fn, request, payload))
             except NotFound as e:
                 return _err(404, "not_found", str(e))
-            except (LAY.LayoutError, SH.ShortingRefused) as e:
+            except Conflict as e:
+                return _err(409, "conflict", str(e))
+            except (ValueError, LAY.LayoutError, SH.ShortingRefused) as e:
                 return _err(400, "bad_request", str(e))
             except Exception as e:  # noqa: BLE001
                 log.exception("write failed: %s", request.url.path)

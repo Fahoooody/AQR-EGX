@@ -170,6 +170,7 @@ def tag_recovery_ledger(sqlite_path: Path, *, sample_limit: int | None = 20) -> 
     uri = f"{sqlite_path.resolve().as_uri()}?mode=ro"
     with closing(sqlite3.connect(uri, uri=True)) as conn:
         conn.execute("PRAGMA query_only=ON")
+        conn.execute("PRAGMA busy_timeout=5000")
         rows = conn.execute(
             """SELECT code, source_published_raw, heading_en, heading_ar, captured_at
                FROM recovery_sighting

@@ -7,6 +7,7 @@ mode, so fictional demo data and real staged data never share a screen. The revi
 from __future__ import annotations
 
 import json
+import os
 from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
@@ -14,7 +15,7 @@ from typing import Any, Iterator
 
 from egxlab.api import contracts as A
 from egxlab.api.service import NotFound, ReadService, _date
-from egxlab.config import load_settings
+from egxlab.config import ROOT, load_settings
 from egxlab.db.store import Store
 
 WARNINGS = [
@@ -53,7 +54,9 @@ STALE = ("The review decision was recorded for an earlier import of this series 
          "`staging review-expansion` again.")
 
 
-DEFAULT_CANDIDATE_PACKAGE = Path(r"C:\Users\mofah\Documents\ChatGPT\AQR\outputs\egx_price_integration_candidate_v4_20261016")
+DEFAULT_CANDIDATE_PACKAGE = Path(
+    os.environ.get("EGXLAB_CANDIDATE_PACKAGE") or (ROOT / "data" / "egx_price_integration_candidate_v4_20261016")
+)
 CHART_LABEL = "Reported closes only - price basis UNKNOWN - no open/high/low, no candlesticks"
 # detail "uses": (use, key of the application's matrix decision). Forbidden uses map to ``NEVER`` keys.
 CANDIDATE_USES = [("close_only_research", "research_close_only"), ("ohlc_replay", "research_ohlc"),

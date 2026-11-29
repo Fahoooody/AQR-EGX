@@ -3,17 +3,17 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { api } from "./api";
 import { day, parseUrl, stamp, toSearch, type UrlState, type View } from "./lib";
 import type { TReportRef } from "./schemas";
-import { Empty, ErrorBox, Icon, Loading, Note } from "./ui";
+import { Empty, ErrorBoundary, ErrorBox, Icon, Loading, Note } from "./ui";
 import { OverviewPage } from "./pages/Overview";
-import { PortfolioPage } from "./pages/Portfolio";
-import { StockPage } from "./pages/Stock";
-import { Terminal } from "./terminal/Terminal";
 import { SimpleSearch } from "./simple/SimpleSearch";
 import { Home } from "./shell/Home";
 import "./simple/simple.css";
 import "./pages/overview/bento.css";
 import "./shell/aq.css";
 
+const PortfolioPage = lazy(() => import("./pages/Portfolio").then((m) => ({ default: m.PortfolioPage })));
+const StockPage = lazy(() => import("./pages/Stock").then((m) => ({ default: m.StockPage })));
+const Terminal = lazy(() => import("./terminal/Terminal").then((m) => ({ default: m.Terminal })));
 const ResearchPage = lazy(() => import("./pages/Research").then((m) => ({ default: m.ResearchPage })));
 const SystemPage = lazy(() => import("./pages/System").then((m) => ({ default: m.SystemPage })));
 const WorkspacePage = lazy(() => import("./pages/Workspace").then((m) => ({ default: m.WorkspacePage })));
@@ -151,7 +151,20 @@ export function App() {
           </a>
           <nav className="aq-crumb" aria-label="Location">
             <a href={homeHref} onClick={goHome} aria-label="Home" aria-current={url.view === "home" ? "page" : undefined}><Icon name="grid" size={14} /><span>Home</span></a>
-            {here ? <><span aria-hidden="true">/</span><strong aria-current="page"><Icon name={here.icon} size={14} /> {here.label}</strong></> : null}
+            {here ? (
+              <>
+                <span aria-hidden="true">/</span>
+                <strong aria-current="page"><Icon name={here.icon} size={14} /> {here.label}</strong>
+                <select
+                  aria-label="Jump to view"
+                  value={url.view}
+                  onChange={(e) => go({ view: e.target.value as View }, true)}
+                  style={{ marginLeft: 4 }}
+                >
+                  {DESTINATIONS.map((d) => <option key={d.view} value={d.view}>{d.label}</option>)}
+                </select>
+              </>
+            ) : null}
           </nav>
         </div>
         <div className="aq-bar-tools">
@@ -252,7 +265,8 @@ export function App() {
           </div>
         ) : null}
         {!mode ? (session.error ? <ErrorBox error={session.error} onRetry={() => void session.refetch()} /> : <Loading what="Starting EGX Quant Lab" />) : null}
-        <Suspense fallback={<Loading />}>
+        <ErrorBoundary onReset={() => go({ view: "home" }, true)}>
+          <Suspense fallback={<Loading />}>
           {url.view === "home" && mode ? <Home report={report} reportsReady={reports.isSuccess} reportsFailed={reports.isError} mode={mode} url={url} go={go} /> : null}
           {terminal && mode ? (
             <Terminal url={url} go={go} mode={mode} homeName={session.data?.data.home_name} reports={list} report={report}
@@ -267,7 +281,8 @@ export function App() {
           {url.view === "research" && mode ? <ResearchPage mode={mode} go={go} url={url} theme={theme} /> : null}
           {url.view === "market" && mode ? <MarketDataPage url={url} go={go} theme={theme} /> : null}
           {url.view === "system" && mode ? <SystemPage rid={report?.report_id} theme={theme} mode={mode} go={go} url={url} /> : null}
-        </Suspense>
+          </Suspense>
+        </ErrorBoundary>
       </main>
     </div>
   );

@@ -3,6 +3,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EnrichmentOverviewSection } from "./pages/EnrichmentOverview";
+import { TERMINAL_PANEL_COUNT } from "./terminal/meta";
+import { PANELS } from "./terminal/registry";
+import { ErrorBoundary } from "./ui";
 import type {
   TDisclosuresOverviewOut,
   TMacroOverviewOut,
@@ -183,6 +186,9 @@ describe("EnrichmentOverviewSection", () => {
     expect(screen.getByText("Does not admit financial figures")).toBeTruthy();
     expect(screen.getByText("Does not infer exchange closure")).toBeTruthy();
     expect(screen.getByText("COMI Reports Q3 Financial Results").getAttribute("dir")).toBe("auto");
+    const arHeading = screen.getByText("نتائج أعمال البنك التجاري الدولي");
+    expect(arHeading.getAttribute("lang")).toBe("ar");
+    expect(arHeading.getAttribute("dir")).toBe("rtl");
     expect(screen.getByText("WKOL.CA")).toBeTruthy();
     expect(screen.getByText("LUTS.CA")).toBeTruthy();
     expect(screen.getByText("5759")).toBeTruthy();
@@ -249,5 +255,55 @@ describe("EnrichmentOverviewSection", () => {
     );
     expect(await screen.findByText("No official snapshot available for reconciliation")).toBeTruthy();
     expect(screen.queryByText("Exact MATCH bars")).toBeNull();
+  });
+
+  it("renders ErrorBoundary recovery and Retry button on loader error, plus keeps panel count synced", async () => {
+    expect(TERMINAL_PANEL_COUNT).toBe(Object.keys(PANELS).length);
+
+    let failed = true;
+    const loadMacro = vi.fn(async () => {
+      if (failed) throw new Error("network down");
+      return {
+        meta: REAL_META,
+        data: {
+          status: "OK",
+          admission: "RESEARCH_ONLY",
+          production_eligible: false,
+          observation_count: 1,
+          latest_by_indicator: [],
+        },
+      };
+    });
+
+    wrap(
+      <EnrichmentOverviewSection
+        loadMacro={loadMacro}
+        loadDisclosures={async () => ({
+          meta: REAL_META,
+          data: { status: "UNAVAILABLE", admission: "RESEARCH_ONLY", admits_financial_figures: false, total_sightings: 0, counts_by_primary_tag: {}, samples: [] },
+        })}
+        loadReconciliation={async () => ({
+          meta: REAL_META,
+          data: { status: "UNAVAILABLE", admission: "RESEARCH_ONLY", infers_exchange_closure: false, snapshot_file: null, stocks_compared: 0, totals_by_status: {}, stocks: [] },
+        })}
+      />,
+    );
+
+    const retryBtn = await screen.findByRole("button", { name: "Retry" });
+    failed = false;
+    fireEvent.click(retryBtn);
+    expect(await screen.findByText("Stored observations")).toBeTruthy();
+
+    function Boom(): React.ReactElement {
+      throw new Error("boom");
+    }
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      wrap(<ErrorBoundary><Boom /></ErrorBoundary>);
+      expect(screen.getByRole("alert")).toBeTruthy();
+      expect(screen.getByText(/unexpected error/i)).toBeTruthy();
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

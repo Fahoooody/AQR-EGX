@@ -1,15 +1,22 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { ApiError } from "./api";
 import { App } from "./App";
 import "./styles.css";
 import "./lit/lit.css";
 import { applyLook } from "./lit/look";
 
 // Stored records change only when a job or an owner action writes them, so cached reads stay fresh for a minute; a
-// failing read is retried once (the service is local).
+// failing read is retried once (except 4xx client/contract errors, which will not succeed on retry).
 const client = new QueryClient({
-  defaultOptions: { queries: { staleTime: 60_000, retry: 1, refetchOnWindowFocus: false } },
+  defaultOptions: {
+    queries: {
+      staleTime: 60_000,
+      retry: (failureCount, error) => !(error instanceof ApiError && error.status >= 400 && error.status < 500) && failureCount < 1,
+      refetchOnWindowFocus: false,
+    },
+  },
 });
 
 applyLook();

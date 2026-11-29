@@ -13,7 +13,7 @@ import type {
   TReconciliationStockRow,
   TTaggedDisclosureRow,
 } from "../schemas";
-import { ContextLine, Empty, ErrorBox, Loading, Note, Pill, Section, Table, Tile, type Column } from "../ui";
+import { ArabicName, ContextLine, Empty, ErrorBox, Loading, Note, Pill, Section, Table, Tile, type Column } from "../ui";
 
 export type MacroLoader = () => Promise<{ meta: TMeta; data: TMacroOverviewOut }>;
 export type DisclosuresLoader = (params?: { tag?: string; limit?: number }) => Promise<{ meta: TMeta; data: TDisclosuresOverviewOut }>;
@@ -46,7 +46,7 @@ const DISCLOSURE_COLS: Column<TTaggedDisclosureRow>[] = [
     render: (r) => (
       <div className="stack" style={{ gap: 2 }}>
         <span dir="auto">{r.title_en || UNAVAILABLE}</span>
-        {r.title_ar ? <span className="tiny" dir="auto">{r.title_ar}</span> : null}
+        {r.title_ar ? <ArabicName text={r.title_ar} /> : null}
       </div>
     ),
   },
@@ -118,7 +118,7 @@ export function EnrichmentOverviewSection({
           </div>
         </div>
         {qMacro.isLoading ? <Loading what="Loading macro and FX indicators" /> : qMacro.error || !qMacro.data ? (
-          <ErrorBox error={qMacro.error} />
+          <ErrorBox error={qMacro.error} onRetry={() => void qMacro.refetch()} />
         ) : (
           <div className="stack" style={{ gap: 8 }}>
             <ContextLine meta={qMacro.data.meta} />
@@ -154,7 +154,7 @@ export function EnrichmentOverviewSection({
           </div>
         </div>
         {qDisc.isLoading ? <Loading what="Loading rule-tagged disclosures" /> : qDisc.error || !qDisc.data ? (
-          <ErrorBox error={qDisc.error} />
+          <ErrorBox error={qDisc.error} onRetry={() => void qDisc.refetch()} />
         ) : (
           <div className="stack" style={{ gap: 8 }}>
             <ContextLine meta={qDisc.data.meta} />
@@ -213,7 +213,7 @@ export function EnrichmentOverviewSection({
           </div>
         </div>
         {qRecon.isLoading ? <Loading what="Loading cross-source bar reconciliation" /> : qRecon.error || !qRecon.data ? (
-          <ErrorBox error={qRecon.error} />
+          <ErrorBox error={qRecon.error} onRetry={() => void qRecon.refetch()} />
         ) : (
           <div className="stack" style={{ gap: 8 }}>
             <ContextLine meta={qRecon.data.meta} />

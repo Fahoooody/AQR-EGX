@@ -7,7 +7,7 @@ import { api } from "../../api";
 import { day, matches, share, stamp, UNAVAILABLE } from "../../lib";
 import {
   AiSection, BlockersSection, CollectorSection, FreshnessSection, HealthSection, QuarantineSection, SourcesSection,
-} from "../../pages/System";
+} from "../../pages/system/sections";
 import { identityNoteText, useSelect, useSelection, useTerm } from "../context";
 import { Chip, type ChipKind, type Col, DTable, MetaChip, Metrics, Pane, TEmpty, TError, TLoading } from "../kit";
 import type { z } from "zod";

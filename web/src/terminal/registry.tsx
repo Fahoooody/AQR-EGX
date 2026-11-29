@@ -3,6 +3,7 @@
 import type { DockviewApi } from "dockview-react";
 import type { FunctionComponent } from "react";
 import type { WorkspaceId } from "../lib";
+import { WS_ICON, WS_LABEL } from "./meta";
 import {
   BridgePanel, CollectorPanel, EligibilityPanel, FreshnessPanel, HealthPanel, SourcesPanel, StagedListPanel, StatusPanel,
 } from "./panels/data";
@@ -51,13 +52,7 @@ export const PANELS: Record<string, PanelDef> = {
   bridge: { title: "Collector bridge", ws: "data", comp: BridgePanel, hint: "Offline collector-to-expansion bridge status (real mode)" },
 };
 
-export const WS_LABEL: Record<WorkspaceId, string> = {
-  market: "Daily / Market", company: "Company", portfolio: "Portfolio", research: "Research", data: "Data",
-};
-
-export const WS_ICON: Record<WorkspaceId, string> = {
-  market: "overview", company: "stock", portfolio: "wallet", research: "flask", data: "server",
-};
+export { WS_ICON, WS_LABEL };
 
 type Spec = { id: string; ref?: string; dir?: "right" | "below" | "above" | "left" | "within"; w?: number; h?: number };
 

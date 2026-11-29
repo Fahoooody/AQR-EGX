@@ -10,11 +10,29 @@ from contextlib import closing
 import json
 from pathlib import Path
 import sqlite3
+import threading
 from typing import Any
 
 from egxlab.api import contracts as A
 from egxlab.api.service import ReadService
 from egxlab.extract.disclosure_tagger import tag_recovery_ledger
+
+_DISCLOSURE_TAG_LOCK = threading.Lock()
+_DISCLOSURE_TAG_CACHE: dict[Path, tuple[tuple[int, int], dict[str, Any]]] = {}
+
+
+def _cached_disclosure_tags(db_path: Path) -> dict[str, Any]:
+    resolved = db_path.resolve()
+    st = resolved.stat()
+    sig = (st.st_mtime_ns, st.st_size)
+    with _DISCLOSURE_TAG_LOCK:
+        hit = _DISCLOSURE_TAG_CACHE.get(resolved)
+        if hit is not None and hit[0] == sig:
+            return hit[1]
+    summary = tag_recovery_ledger(resolved, sample_limit=None)
+    with _DISCLOSURE_TAG_LOCK:
+        _DISCLOSURE_TAG_CACHE[resolved] = (sig, summary)
+    return summary
 
 
 class MacroSeriesRow(A.Model):
@@ -80,6 +98,7 @@ def macro_overview(svc: ReadService, macro_home: Path | None) -> A.Envelope[Macr
     uri = f"{db_path.resolve().as_uri()}?mode=ro"
     with closing(sqlite3.connect(uri, uri=True)) as conn:
         conn.execute("PRAGMA query_only=ON")
+        conn.execute("PRAGMA busy_timeout=5000")
         total = int(conn.execute("SELECT count(*) FROM macro_observations").fetchone()[0])
         rows = conn.execute(
             """SELECT source, source_tier, indicator, indicator_name, country_or_pair,
@@ -149,7 +168,7 @@ def disclosures_overview(
             meta=svc.meta("RESEARCH"),
             data=DisclosuresOverviewPayload(status="UNAVAILABLE"),
         )
-    summary = tag_recovery_ledger(db_path, sample_limit=None)
+    summary = _cached_disclosure_tags(db_path)
     samples = summary["recent_samples"]
     if tag:
         wanted = tag.strip().upper()

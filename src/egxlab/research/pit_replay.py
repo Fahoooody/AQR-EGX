@@ -12,10 +12,11 @@ from __future__ import annotations
 import hashlib
 import importlib
 import json
+import math
 from datetime import datetime, timezone
 from typing import Any, Literal, Sequence
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 def _ensure_aware(dt: datetime, field_name: str) -> datetime:
@@ -46,10 +47,17 @@ class ReplayMarketEvent(BaseModel):
     session: str = Field(min_length=1)
     event_timestamp: datetime
     known_from: datetime
-    close_price: float = Field(gt=0.0)
-    volume: float | None = Field(default=None, ge=0.0)
+    close_price: float = Field(gt=0.0, allow_inf_nan=False)
+    volume: float | None = Field(default=None, ge=0.0, allow_inf_nan=False)
     revision_number: int = Field(default=1, ge=1)
     supersedes_event_id: str | None = None
+
+    @field_validator("close_price", "volume")
+    @classmethod
+    def _validate_finite(cls, v: float | None) -> float | None:
+        if v is not None and not math.isfinite(v):
+            raise ValueError("market numeric values must be finite.")
+        return v
 
     @model_validator(mode="after")
     def _validate_clocks(self) -> ReplayMarketEvent:
@@ -68,8 +76,15 @@ class ReplayDisclosureEvent(BaseModel):
     symbol: str = Field(min_length=1)
     fiscal_period: str = Field(min_length=1)
     metric_name: str = Field(min_length=1)
-    metric_value: float
+    metric_value: float = Field(allow_inf_nan=False)
     currency: str = Field(min_length=1)
+
+    @field_validator("metric_value")
+    @classmethod
+    def _validate_finite_metric(cls, v: float) -> float:
+        if not math.isfinite(v):
+            raise ValueError("metric_value must be finite.")
+        return v
     reporting_basis: Literal["CONSOLIDATED", "STANDALONE"]
     event_timestamp: datetime
     known_from: datetime
@@ -206,9 +221,8 @@ def run_pit_replay(events: Sequence[ReplayEvent], cutoffs: Sequence[datetime]) -
 
     sorted_events = sorted(events, key=_sort_key)
     csp_installed = detect_csp_runtime()
-    mode: Literal["csp_runtime", "native_monotonic_pit_engine"] = (
-        "csp_runtime" if csp_installed else "native_monotonic_pit_engine"
-    )
+    # _evaluate_cutoff implements the native Python replay regardless of whether csp is installed.
+    mode: Literal["csp_runtime", "native_monotonic_pit_engine"] = "native_monotonic_pit_engine"
     snapshots = [_evaluate_cutoff(sorted_events, c) for c in cutoffs]
     return PitReplayReport(
         engine_mode=mode,

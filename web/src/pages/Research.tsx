@@ -4,7 +4,7 @@
 // Campaign records arrive as loosely typed objects, so they are validated here before use: a record that does not match
 // is reported as unreadable instead of being half-shown.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Fragment, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { z } from "zod";
 import { api, ApiError } from "../api";
 import { day, num, stamp, toSearch, UNAVAILABLE, type UrlState } from "../lib";
@@ -19,8 +19,9 @@ import { ScorecardsSection } from "./Scorecards";
 import { SavedQuestionsSection } from "./SavedQuestions";
 import { SimplePageNav } from "../simple/SimplePageNav";
 import { TermCtx, type TermValue } from "../terminal/context";
-import { MlPanel } from "../terminal/panels/ml";
-import { QuantPanel } from "../terminal/panels/quant";
+
+const MlPanel = lazy(() => import("../terminal/panels/ml").then((m) => ({ default: m.MlPanel })));
+const QuantPanel = lazy(() => import("../terminal/panels/quant").then((m) => ({ default: m.QuantPanel })));
 
 type Tone = "good" | "warn" | "bad" | "neutral" | "info";
 type Rec = Record<string, unknown>;
@@ -831,7 +832,9 @@ export function ResearchPage({ mode, go, url, theme = "dark" }: ResearchPageProp
         {wb !== "none" ? (
           <TermCtx.Provider value={termCtx}>
             <div className="card term aq-workbench" data-theme={termTheme}>
-              {wb === "quant" ? <QuantPanel /> : <MlPanel />}
+              <Suspense fallback={<Loading what="Loading workbench" />}>
+                {wb === "quant" ? <QuantPanel /> : <MlPanel />}
+              </Suspense>
             </div>
           </TermCtx.Provider>
         ) : null}

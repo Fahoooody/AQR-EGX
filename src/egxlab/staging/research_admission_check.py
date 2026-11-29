@@ -63,6 +63,7 @@ def evaluate_admission_readiness(
         "ELIGIBLE_RESEARCH_ONLY": 0,
         "QUARANTINED_CONFLICT": 0,
         "INSUFFICIENT_HISTORY": 0,
+        "EXCLUDED_NON_EQUITY": 0,
     }
     official_bars_cache: dict[str, tuple[list[BarObservation], list[str]]] = {}
     card_results: list[tuple[dict[str, Any], list[str], list[date], bool]] = []
@@ -137,6 +138,8 @@ def evaluate_admission_readiness(
 
         if bad_history or has_conflict:
             status = "QUARANTINED_CONFLICT"
+        elif any(r.startswith("non_equity_instrument:") for r in reasons):
+            status = "EXCLUDED_NON_EQUITY"
         elif len(unique_dates) < min_bars:
             status = "INSUFFICIENT_HISTORY"
         else:

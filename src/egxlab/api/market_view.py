@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import threading
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -141,23 +142,26 @@ class MarketService:
     def __init__(self, svc: ReadService, market_home: Path | None):
         self.svc = svc
         self.home = Path(market_home) if market_home else None
+        self._lock = threading.Lock()
         self._doc: dict[str, Any] | None = None
         self._key: tuple[str, float] | None = None
         self._problems: list[str] = []
 
     # ------------------------------------------------------------------ loading
-    def _path(self) -> Path | None:
-        self._problems = []
+    def _path(self) -> tuple[Path | None, list[str]]:
+        problems: list[str] = []
         if self.home is None:
-            return None
+            return None, problems
         from egxlab.market.build import latest_snapshot
 
-        return latest_snapshot(self.home, self._problems) if self.home.is_dir() else None
+        p = latest_snapshot(self.home, problems) if self.home.is_dir() else None
+        return p, problems
 
-    def _load(self) -> dict[str, Any] | None:
-        p = self._path()
+    def _load_locked(self) -> tuple[dict[str, Any] | None, list[str]]:
+        p, problems = self._path()
+        self._problems = problems
         if p is None:
-            return None
+            return None, list(problems)
         key = (str(p), p.stat().st_mtime)
         if self._key != key:
             try:
@@ -166,9 +170,14 @@ class MarketService:
             except (OSError, ValueError):
                 self._doc = None
             self._key = key
-        return self._doc
+        return self._doc, list(problems)
 
-    def _unavailable(self) -> tuple[str, dict[str, Any] | None, Any, dict[str, Any] | None]:
+    def _load(self) -> dict[str, Any] | None:
+        with self._lock:
+            doc, _ = self._load_locked()
+            return doc
+
+    def _unavailable(self, problems: list[str] | None = None) -> tuple[str, dict[str, Any] | None, Any, dict[str, Any] | None]:
         """Why nothing is served, in the same words whichever endpoint asks: a damaged build is not 'nothing built'."""
         attempt: dict[str, Any] | None = None
         attempt_file = None
@@ -177,60 +186,63 @@ class MarketService:
             from egxlab.market.build import newest_snapshot_document
             attempt, attempt_file = newest_snapshot_document(self.home)
             outcome = attempt.get("outcome") if isinstance(attempt, dict) else None
+        probs = list(self._problems if problems is None else problems)
         if self.home is None:
             reason = "No market home is configured (start the app with --market-home)."
         elif isinstance(outcome, dict) and outcome.get("publishable") is False:
             reason = (f"No snapshot is being served: the newest build ({attempt.get('built_at_utc')}) is "
                       f"{outcome.get('state')} (exit {outcome.get('exit_code')}) and was not published. "
                       + "; ".join(outcome.get("reasons") or [])).strip()
-        elif self._problems:
-            reason = ("No servable market snapshot: " + "; ".join(self._problems[:3])
+        elif probs:
+            reason = ("No servable market snapshot: " + "; ".join(probs[:3])
                       + ". Nothing is displayed rather than a corrupt or unpublished build.")
         else:
             reason = NO_HOME
         return reason, attempt, attempt_file, outcome
 
     def _require(self) -> dict[str, Any]:
-        doc = self._load()
-        if doc is None:
-            raise NotFound(self._unavailable()[0])
-        return doc
+        with self._lock:
+            doc, probs = self._load_locked()
+            if doc is None:
+                raise NotFound(self._unavailable(probs)[0])
+            return doc
 
     def _meta(self, notes: list[str] | None = None) -> A.Meta:
         return self.svc.meta("MARKET_DATA", notes=(notes if notes is not None else NOTES))
 
     # ------------------------------------------------------------------ endpoints
     def status(self) -> A.Envelope[A.MarketStatus]:
-        doc = self._load()
-        if doc is None:
-            reason, attempt, attempt_file, outcome = self._unavailable()
-            data = A.MarketStatus(available=False, reason=reason, official_notices=read_feed(self.home),
-                                  built_at_utc=(attempt or {}).get("built_at_utc"),
-                                  published_at_utc=(attempt or {}).get("published_at_utc"),
-                                  snapshot_file=(attempt_file.name if attempt_file else None), outcome=outcome,
-                                  data_status=snapshot_data_status(
-                                      available=False, built_at_utc=(attempt or {}).get("built_at_utc"),
+        with self._lock:
+            doc, probs = self._load_locked()
+            if doc is None:
+                reason, attempt, attempt_file, outcome = self._unavailable(probs)
+                data = A.MarketStatus(available=False, reason=reason, official_notices=read_feed(self.home),
+                                      built_at_utc=(attempt or {}).get("built_at_utc"),
                                       published_at_utc=(attempt or {}).get("published_at_utc"),
-                                      outcome=outcome, reason=reason),
-                                  notes=[NOTES[0]])
-            return A.Envelope[A.MarketStatus](meta=self._meta([NOTES[0]]), data=data)
-        f = doc.get("_file")
-        data = _served(A.MarketStatus, {
-            "available": True, "official_notices": read_feed(self.home),
-            "built_at_utc": doc.get("built_at_utc"),
-            "published_at_utc": doc.get("published_at_utc"), "snapshot_file": f,
-            "outcome": doc.get("outcome"), "collection": doc.get("collection") or [],
-            "counts": doc.get("counts") or _counts(doc),
-            "data_status": snapshot_data_status(
-                available=True, built_at_utc=doc.get("built_at_utc"),
-                published_at_utc=doc.get("published_at_utc"), outcome=doc.get("outcome"), reason=None,
-                problems=self._problems or None),
-            # A newer snapshot that could not be served is named even when an older one is being served: otherwise the
-            # operator sees current-looking data and no hint that today's build is damaged.
-            "notes": [NOTES[0]] + ([f"Newer snapshot file(s) could not be served: {'; '.join(self._problems[:3])}."]
-                                   if self._problems else []),
-        }, f)
-        return A.Envelope[A.MarketStatus](meta=self._meta(), data=data)
+                                      snapshot_file=(attempt_file.name if attempt_file else None), outcome=outcome,
+                                      data_status=snapshot_data_status(
+                                          available=False, built_at_utc=(attempt or {}).get("built_at_utc"),
+                                          published_at_utc=(attempt or {}).get("published_at_utc"),
+                                          outcome=outcome, reason=reason),
+                                      notes=[NOTES[0]])
+                return A.Envelope[A.MarketStatus](meta=self._meta([NOTES[0]]), data=data)
+            f = doc.get("_file")
+            data = _served(A.MarketStatus, {
+                "available": True, "official_notices": read_feed(self.home),
+                "built_at_utc": doc.get("built_at_utc"),
+                "published_at_utc": doc.get("published_at_utc"), "snapshot_file": f,
+                "outcome": doc.get("outcome"), "collection": doc.get("collection") or [],
+                "counts": doc.get("counts") or _counts(doc),
+                "data_status": snapshot_data_status(
+                    available=True, built_at_utc=doc.get("built_at_utc"),
+                    published_at_utc=doc.get("published_at_utc"), outcome=doc.get("outcome"), reason=None,
+                    problems=probs or None),
+                # A newer snapshot that could not be served is named even when an older one is being served: otherwise the
+                # operator sees current-looking data and no hint that today's build is damaged.
+                "notes": [NOTES[0]] + ([f"Newer snapshot file(s) could not be served: {'; '.join(probs[:3])}."]
+                                       if probs else []),
+            }, f)
+            return A.Envelope[A.MarketStatus](meta=self._meta(), data=data)
 
     def securities(self, q: str | None = None, limit: int = 200, offset: int = 0) -> A.Envelope[A.MarketSecurityList]:
         doc = self._require()

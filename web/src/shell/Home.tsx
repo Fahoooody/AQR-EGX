@@ -11,7 +11,7 @@ import { floorPct } from "../pages/Overview";
 import { Sparkline, TickGauge, TickStrip } from "../pages/overview/charts";
 import { changeFigure, changeSentence, valueChange, valueSeries } from "../pages/overview/valueHistory";
 import { evidenceFor } from "../pages/strategyEvidence";
-import { PANELS, WS_LABEL } from "../terminal/registry";
+import { TERMINAL_PANEL_COUNT, WS_LABEL } from "../terminal/meta";
 import type { Tone } from "./Bento";
 
 export interface HomeProps {
@@ -239,7 +239,7 @@ function WorkspacePreview({ report }: { report?: TReportRef }) {
 function TerminalPreview() {
   return (
     <>
-      <div className="ob-row ob-between ob-base"><span className="ob-big ob-big-s">{Object.keys(PANELS).length}</span><span className="ob-muted">dense working panels</span></div>
+      <div className="ob-row ob-between ob-base"><span className="ob-big ob-big-s">{TERMINAL_PANEL_COUNT}</span><span className="ob-muted">dense working panels</span></div>
       <ul className="aq-chips" aria-label="Terminal workspaces">{WORKSPACES.map((w) => <li key={w}>{WS_LABEL[w]}</li>)}</ul>
       <p className="ob-muted">Movable panels linked to one selection, with the quant and ML workbenches.</p>
     </>
