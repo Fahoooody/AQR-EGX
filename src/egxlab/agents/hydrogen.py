@@ -166,6 +166,7 @@ class HydrogenService:
             "get_reports_and_overview": self._tool_get_reports_and_overview,
             "get_portfolio_and_ledger": self._tool_get_portfolio_and_ledger,
             "get_research_enrichment": self._tool_get_research_enrichment,
+            "get_corporate_actions_and_fundamentals": self._tool_get_corporate_actions_and_fundamentals,
             "ask_library": self._tool_ask_library,
             "get_ml_status": self._tool_get_ml_status,
             "list_quant_engines": self._tool_list_quant_engines,
@@ -414,6 +415,12 @@ class HydrogenService:
             if "refresh enrichment" in lower or "run enrichment" in lower:
                 res = run("run_data_collection", {"target": "enrichment_refresh", "dry_run": False})
                 sections.append(str(res.get("message") or _compact_json(res, 400)))
+            elif "refresh corporate" in lower or "collect corporate" in lower or "refresh fundamental" in lower:
+                res = run("run_data_collection", {"target": "corporate_actions_refresh", "dry_run": False})
+                sections.append(str(res.get("message") or _compact_json(res, 400)))
+            elif "collect split" in lower or "fetch split" in lower or "eodhd split" in lower:
+                res = run("run_data_collection", {"target": "eodhd_splits", "dry_run": not ctx.allow_live_quota})
+                sections.append(str(res.get("message") or _compact_json(res, 400)))
             elif "refresh macro" in lower or "collect macro" in lower:
                 res = run("run_data_collection", {"target": "macro_refresh", "dry_run": False})
                 sections.append(str(res.get("message") or _compact_json(res, 400)))
@@ -431,6 +438,16 @@ class HydrogenService:
             disc_cnt = (sec.get("disclosures") or {}).get("total_sightings")
             rec_cnt = (sec.get("reconciliation") or {}).get("stocks_compared")
             sections.append(f"Enrichment (RESEARCH_ONLY): macro={macro_cnt}, disclosures={disc_cnt}, reconciled_stocks={rec_cnt}.")
+
+        if any(w in lower for w in ("corporate action", "dividend", "coupon", "split", "fundamental", "p/e", "roe", "earnings", "fouda")):
+            ca = run("get_corporate_actions_and_fundamentals", {"limit": 10})
+            up_cnt = len(ca.get("upcoming_events") or [])
+            off_cnt = len(ca.get("official_actions") or [])
+            tv_cnt = (ca.get("fundamentals") or {}).get("row_count")
+            sections.append(
+                f"Corporate actions & fundamentals (RESEARCH_ONLY): upcoming={up_cnt}, "
+                f"official_egx_actions={off_cnt}, fundamentals_stocks={tv_cnt}."
+            )
 
         if "quant" in lower or "engine" in lower:
             q = run("list_quant_engines", {})
@@ -666,6 +683,32 @@ class HydrogenService:
             }
         return out
 
+    def _tool_get_corporate_actions_and_fundamentals(self, args: dict[str, Any], _ctx: _ExecutionContext) -> dict[str, Any]:
+        ticker = str(args.get("ticker") or "").strip() or None
+        q = str(args.get("q") or "").strip() or ticker
+        section = str(args.get("section") or "all").strip()
+        limit = min(max(1, int(args.get("limit") or 15)), 100)
+        ca = EV.corporate_actions_overview(self.svc, self.enrichment_home, ticker=ticker, section=section, limit=limit).data
+        fn = EV.fundamentals_overview(self.svc, self.enrichment_home, q=q, limit=limit).data
+        return {
+            "ok": True,
+            "admission": "RESEARCH_ONLY",
+            "corporate_actions_status": ca.status,
+            "sources": ca.sources,
+            "upcoming_events": ca.upcoming_events,
+            "past_events": ca.past_events[:limit],
+            "official_actions": ca.official_actions[:limit],
+            "stockanalysis_summary": ca.stockanalysis_summary,
+            "eodhd_splits": ca.eodhd_splits,
+            "fundamentals": {
+                "status": fn.status,
+                "fetched_at_utc": fn.fetched_at_utc,
+                "row_count": fn.row_count,
+                "filtered_count": fn.filtered_count,
+                "rows": fn.rows,
+            },
+        }
+
     def _tool_ask_library(self, args: dict[str, Any], _ctx: _ExecutionContext) -> dict[str, Any]:
         from egxlab import library as LIB
 
@@ -841,6 +884,66 @@ class HydrogenService:
                     "message": f"Enrichment refresh complete ({summary.get('reconciliation_stocks', 0)} reconciled stocks, 0 EGX/EODHD quota).",
                     "summary": summary, "counts_by_status": readiness.get("counts_by_status")}
 
+        if target == "corporate_actions_refresh":
+            if self.market_home is None or self.enrichment_home is None:
+                return {"ok": False, "target": target, "dry_run": dry_run,
+                        "message": "Refused: --market-home and --enrichment-home are required."}
+            disclosure_home = self.disclosure_home or self.enrichment_home
+            if dry_run:
+                return {"ok": True, "target": target, "dry_run": True,
+                        "message": f"Dry run: would refresh EGX disclosure actions, FoudaLens calendar, TradingView fundamentals, and StockAnalysis dividends into {self.enrichment_home} (0 EGX/EODHD quota)."}
+            from egxlab.staging.corporate_actions import build_corporate_actions_summary
+
+            summary = build_corporate_actions_summary(
+                self.enrichment_home,
+                disclosure_home=disclosure_home,
+                market_home=self.market_home,
+                run_network=True,
+                stockanalysis_limit=15,
+                run_eodhd_splits=False,
+            )
+            ctx.ui_actions.append(A.HydrogenUIAction(
+                kind="refresh_ui", label="Refresh corporate actions & fundamentals", params={"scopes": ["research"]}
+            ))
+            srcs = summary.get("sources") or {}
+            return {
+                "ok": True,
+                "target": target,
+                "dry_run": False,
+                "message": (
+                    f"Corporate actions & fundamentals refreshed (0 EGX/EODHD quota): "
+                    f"upcoming={(srcs.get('foudalens') or {}).get('upcoming_count', 0)}, "
+                    f"official={(srcs.get('egx_official_disclosures') or {}).get('action_count', 0)}, "
+                    f"fundamentals={(srcs.get('tradingview_fundamentals') or {}).get('row_count', 0)}."
+                ),
+                "summary": srcs,
+            }
+
+        if target == "eodhd_splits":
+            if dry_run:
+                return {"ok": True, "target": target, "dry_run": True,
+                        "message": "Dry run only: eodhd_splits spends up to 2 daily EODHD API calls. Re-run with dry_run=false and 'Allow live quota collection' checked."}
+            if not ctx.allow_live_quota:
+                return {"ok": False, "target": target, "dry_run": False,
+                        "message": "Refused: live eodhd_splits spends EODHD daily quota. Check 'Allow live quota collection' in the Hydrogen drawer first."}
+            if self.enrichment_home is None:
+                return {"ok": False, "target": target, "dry_run": False,
+                        "message": "Refused: --enrichment-home must be configured."}
+            from egxlab.staging.corporate_actions import _load_json_if_valid, collect_eodhd_targeted_splits
+
+            recon = _load_json_if_valid(self.enrichment_home / "reconciliation_summary.json")
+            res = collect_eodhd_targeted_splits(self.enrichment_home, recon, max_calls=2)
+            ctx.ui_actions.append(A.HydrogenUIAction(
+                kind="refresh_ui", label="Refresh split history", params={"scopes": ["research"]}
+            ))
+            return {
+                "ok": res.get("status") in ("OK", "NO_TARGETS_PENDING"),
+                "target": target,
+                "dry_run": False,
+                "message": f"EODHD targeted splits finished (status={res.get('status')}, requests={res.get('requests', 0)}).",
+                "summary": res,
+            }
+
         if target in ("disclosures_catchup", "eodhd_capture"):
             if dry_run:
                 return {"ok": True, "target": target, "dry_run": True,
@@ -882,7 +985,7 @@ class HydrogenService:
                     "summary": res}
 
         return {"ok": False, "target": target, "dry_run": dry_run,
-                "message": f"Unknown collection target {target!r}. Expected macro_refresh, enrichment_refresh, disclosures_catchup, or eodhd_capture."}
+                "message": f"Unknown collection target {target!r}. Expected macro_refresh, enrichment_refresh, corporate_actions_refresh, eodhd_splits, disclosures_catchup, or eodhd_capture."}
 
     # --------------------------------------------------------------------------------------------- tool declarations
     @staticmethod
@@ -984,6 +1087,20 @@ class HydrogenService:
                 },
             ),
             _ToolDef(
+                name="get_corporate_actions_and_fundamentals",
+                category="research",
+                description="Read RESEARCH_ONLY upcoming FoudaLens events, official EGX corporate actions, StockAnalysis multi-year dividends, EODHD splits, and TradingView EGX fundamentals.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "ticker": {"type": "string", "description": "Optional EGX ticker filter (e.g. COMI, MPCI)."},
+                        "q": {"type": "string", "description": "Optional fundamentals search by symbol, name, or sector."},
+                        "section": {"type": "string", "enum": ["all", "upcoming", "past", "official"]},
+                        "limit": {"type": "integer"},
+                    },
+                },
+            ),
+            _ToolDef(
                 name="ask_library",
                 category="research",
                 description="Search cited documents in the local EGX Quant Lab research library.",
@@ -1049,15 +1166,22 @@ class HydrogenService:
                 category="collection",
                 mutates_state=True,
                 description=(
-                    "Refresh macro/enrichment (0 EGX/EODHD quota) or run bounded disclosures_catchup / eodhd_capture. "
-                    "Live quota targets require dry_run=false AND user opt-in checkbox."
+                    "Refresh macro/enrichment/corporate_actions_refresh (0 EGX/EODHD quota) or run quota-gated "
+                    "eodhd_splits / disclosures_catchup / eodhd_capture. Live quota targets require dry_run=false AND user opt-in checkbox."
                 ),
                 parameters={
                     "type": "object",
                     "properties": {
                         "target": {
                             "type": "string",
-                            "enum": ["macro_refresh", "enrichment_refresh", "disclosures_catchup", "eodhd_capture"],
+                            "enum": [
+                                "macro_refresh",
+                                "enrichment_refresh",
+                                "corporate_actions_refresh",
+                                "eodhd_splits",
+                                "disclosures_catchup",
+                                "eodhd_capture",
+                            ],
                         },
                         "dry_run": {"type": "boolean"},
                     },

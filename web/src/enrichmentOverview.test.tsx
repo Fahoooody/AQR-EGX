@@ -7,11 +7,38 @@ import { TERMINAL_PANEL_COUNT } from "./terminal/meta";
 import { PANELS } from "./terminal/registry";
 import { ErrorBoundary } from "./ui";
 import type {
+  TCorporateActionsOverviewOut,
   TDisclosuresOverviewOut,
+  TFundamentalsOverviewOut,
   TMacroOverviewOut,
   TMeta,
   TReconciliationOverviewOut,
 } from "./schemas";
+
+const UNAVAILABLE_CORP: TCorporateActionsOverviewOut = {
+  status: "UNAVAILABLE",
+  admission: "RESEARCH_ONLY",
+  production_eligible: false,
+  admits_financial_figures: false,
+  generated_at_utc: null,
+  sources: {},
+  upcoming_events: [],
+  past_events: [],
+  official_actions: [],
+  stockanalysis_summary: { status: null, updated_at_utc: null, tickers_tracked: 0, tickers_with_history: 0, total_dividend_rows: 0, dividends: [] },
+  eodhd_splits: {},
+};
+
+const UNAVAILABLE_FUND: TFundamentalsOverviewOut = {
+  status: "UNAVAILABLE",
+  admission: "RESEARCH_ONLY",
+  production_eligible: false,
+  admits_financial_figures: false,
+  fetched_at_utc: null,
+  row_count: 0,
+  filtered_count: 0,
+  rows: [],
+};
 
 const REAL_META: TMeta = {
   api_version: "egx-api/1",
@@ -170,11 +197,106 @@ describe("EnrichmentOverviewSection", () => {
       data: params?.tag === "DIVIDEND" ? divDisc : allDisc,
     }));
 
+    const corp: TCorporateActionsOverviewOut = {
+      ...UNAVAILABLE_CORP,
+      status: "OK",
+      upcoming_events: [
+        {
+          source: "FOUDALENS",
+          section: "UPCOMING",
+          event_date: "2026-11-30",
+          status_label: "Pays out",
+          event_type: "Cash dividend",
+          action_type: null,
+          ticker: "MPCI",
+          amount_text: "17.5 EGP",
+          amount_decimal: "17.5",
+          currency: "EGP",
+          details: "Coupon 22",
+          title_en: null,
+          title_ar: null,
+          coupon_number: null,
+          code: null,
+          egx_news_code: null,
+          href: "/en/stock/MPCI.CA",
+        },
+      ],
+      official_actions: [
+        {
+          source: "EGX_OFFICIAL",
+          section: null,
+          event_date: "2026-11-26",
+          status_label: null,
+          event_type: null,
+          action_type: "STOCK_DIVIDEND_BONUS",
+          ticker: "MPRC",
+          amount_text: null,
+          amount_decimal: null,
+          currency: null,
+          details: null,
+          title_en: "MPRC Declares Stock Dividends",
+          title_ar: "المصرية لمدينة الانتاج",
+          coupon_number: null,
+          code: 298648,
+          egx_news_code: null,
+          href: null,
+        },
+      ],
+      stockanalysis_summary: {
+        status: "OK",
+        updated_at_utc: "2026-11-29T12:00:00Z",
+        tickers_tracked: 1,
+        tickers_with_history: 1,
+        total_dividend_rows: 4,
+        dividends: [
+          {
+            ticker: "COMI",
+            yield: "4.83%",
+            annual: "6.00 EGP",
+            exdiv: "Apr 7, 2026",
+            frequency: "Annual",
+            payout_ratio: "34.89%",
+            growth: "164.00%",
+            history_count: 1,
+            history: [{ ex_date: "2026-04-07", amount_raw: "6.000 EGP", amount_decimal: "6.000", currency: "EGP", declared_date: null, record_date: "2026-04-08", pay_date: "2026-04-09" }],
+          },
+        ],
+      },
+    };
+    const fund: TFundamentalsOverviewOut = {
+      ...UNAVAILABLE_FUND,
+      status: "OK",
+      row_count: 298,
+      filtered_count: 1,
+      rows: [
+        {
+          symbol: "COMI",
+          description: "CIB Egypt",
+          close: 125.12,
+          change_pct: 1.2,
+          volume: 875091,
+          market_cap_basic: 423088449646,
+          dividend_yield_recent: 4.8,
+          dps_annual_fy: 6.0,
+          earnings_release_date: "2026-11-10",
+          earnings_release_next_date: "2027-02-24",
+          price_earnings_ttm: 6.34,
+          price_book_fq: 1.65,
+          return_on_equity: 29.23,
+          shares_outstanding: 3405140000,
+          sector: "Finance",
+          industry: "Regional Banks",
+        },
+      ],
+    };
+
     wrap(
       <EnrichmentOverviewSection
         loadMacro={async () => ({ meta: REAL_META, data: macro })}
         loadDisclosures={loadDisclosures}
         loadReconciliation={async () => ({ meta: REAL_META, data: recon })}
+        loadCorporateActions={async () => ({ meta: REAL_META, data: corp })}
+        loadFundamentals={async () => ({ meta: REAL_META, data: fund })}
       />,
     );
 
@@ -201,6 +323,11 @@ describe("EnrichmentOverviewSection", () => {
     });
     expect(screen.getByRole("button", { name: "DIVIDEND (5)" }).getAttribute("aria-pressed")).toBe("true");
     expect(loadDisclosures).toHaveBeenCalledWith({ tag: "DIVIDEND", limit: 50 });
+
+    expect(screen.getByText("17.5 EGP")).toBeTruthy();
+    expect(screen.getByText("CIB Egypt")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Multi-year dividends" }));
+    expect(await screen.findByText(/6\.00 EGP/)).toBeTruthy();
   });
 
   it("degrades cleanly on UNAVAILABLE, NO_OFFICIAL_SNAPSHOT, INVALID, and load_errors", async () => {
@@ -234,11 +361,15 @@ describe("EnrichmentOverviewSection", () => {
         loadMacro={async () => ({ meta: DEMO_META, data: unavailableMacro })}
         loadDisclosures={async () => ({ meta: DEMO_META, data: unavailableDisc })}
         loadReconciliation={async () => ({ meta: REAL_META, data: invalidRecon })}
+        loadCorporateActions={async () => ({ meta: DEMO_META, data: UNAVAILABLE_CORP })}
+        loadFundamentals={async () => ({ meta: DEMO_META, data: UNAVAILABLE_FUND })}
       />,
     );
 
     expect(await screen.findByText("Macro ledger unavailable in this mode")).toBeTruthy();
     expect(screen.getByText("Disclosure recovery ledger unavailable")).toBeTruthy();
+    expect(screen.getByText("Corporate actions summary unavailable")).toBeTruthy();
+    expect(screen.getByText("Fundamentals snapshot unavailable")).toBeTruthy();
     expect(screen.getByText(/status: INVALID/)).toBeTruthy();
 
     cleanup();
@@ -251,6 +382,8 @@ describe("EnrichmentOverviewSection", () => {
         loadMacro={async () => ({ meta: REAL_META, data: unavailableMacro })}
         loadDisclosures={async () => ({ meta: REAL_META, data: unavailableDisc })}
         loadReconciliation={async () => ({ meta: REAL_META, data: noSnapRecon })}
+        loadCorporateActions={async () => ({ meta: REAL_META, data: UNAVAILABLE_CORP })}
+        loadFundamentals={async () => ({ meta: REAL_META, data: UNAVAILABLE_FUND })}
       />,
     );
     expect(await screen.findByText("No official snapshot available for reconciliation")).toBeTruthy();
@@ -286,6 +419,8 @@ describe("EnrichmentOverviewSection", () => {
           meta: REAL_META,
           data: { status: "UNAVAILABLE", admission: "RESEARCH_ONLY", infers_exchange_closure: false, snapshot_file: null, stocks_compared: 0, totals_by_status: {}, stocks: [] },
         })}
+        loadCorporateActions={async () => ({ meta: REAL_META, data: UNAVAILABLE_CORP })}
+        loadFundamentals={async () => ({ meta: REAL_META, data: UNAVAILABLE_FUND })}
       />,
     );
 

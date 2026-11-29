@@ -5,12 +5,17 @@ import { useState } from "react";
 import { api } from "../api";
 import { stamp, UNAVAILABLE } from "../lib";
 import type {
+  TCorporateActionEventRow,
+  TCorporateActionsOverviewOut,
   TDisclosuresOverviewOut,
+  TFundamentalRow,
+  TFundamentalsOverviewOut,
   TMacroOverviewOut,
   TMacroSeriesRow,
   TMeta,
   TReconciliationOverviewOut,
   TReconciliationStockRow,
+  TStockAnalysisTickerDividends,
   TTaggedDisclosureRow,
 } from "../schemas";
 import { ArabicName, ContextLine, Empty, ErrorBox, Loading, Note, Pill, Section, Table, Tile, type Column } from "../ui";
@@ -18,6 +23,60 @@ import { ArabicName, ContextLine, Empty, ErrorBox, Loading, Note, Pill, Section,
 export type MacroLoader = () => Promise<{ meta: TMeta; data: TMacroOverviewOut }>;
 export type DisclosuresLoader = (params?: { tag?: string; limit?: number }) => Promise<{ meta: TMeta; data: TDisclosuresOverviewOut }>;
 export type ReconciliationLoader = () => Promise<{ meta: TMeta; data: TReconciliationOverviewOut }>;
+export type CorporateActionsLoader = (params?: { ticker?: string; section?: string; limit?: number }) => Promise<{ meta: TMeta; data: TCorporateActionsOverviewOut }>;
+export type FundamentalsLoader = (params?: { q?: string; limit?: number }) => Promise<{ meta: TMeta; data: TFundamentalsOverviewOut }>;
+
+function fmtCompactNum(v: number | null | undefined, digits = 2): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return UNAVAILABLE;
+  if (Math.abs(v) >= 1e9) return `${(v / 1e9).toFixed(2)}B`;
+  if (Math.abs(v) >= 1e6) return `${(v / 1e6).toFixed(1)}M`;
+  return v.toFixed(digits);
+}
+
+const CORP_EVENT_COLS: Column<TCorporateActionEventRow>[] = [
+  { key: "date", label: "Date", render: (r) => <span className="small">{r.event_date || UNAVAILABLE}</span> },
+  { key: "ticker", label: "Ticker", render: (r) => <strong>{r.ticker || UNAVAILABLE}</strong> },
+  { key: "type", label: "Action", render: (r) => <Pill tone="info">{r.event_type || r.action_type || r.source}</Pill> },
+  {
+    key: "details",
+    label: "Amount / Details",
+    render: (r) => (
+      <div className="stack" style={{ gap: 2 }}>
+        <span dir="auto">{r.amount_text || r.title_en || r.details || UNAVAILABLE}</span>
+        {r.details && r.amount_text ? <span className="tiny">{r.details}</span> : null}
+        {r.title_ar ? <ArabicName text={r.title_ar} /> : null}
+      </div>
+    ),
+  },
+];
+
+const DIVIDEND_LEDGER_COLS: Column<TStockAnalysisTickerDividends>[] = [
+  { key: "ticker", label: "Ticker", render: (r) => <strong>{r.ticker}</strong> },
+  { key: "annual", label: "Annual / Yield", render: (r) => `${r.annual ?? UNAVAILABLE} (${r.yield ?? UNAVAILABLE})` },
+  { key: "exdiv", label: "Latest ex-date", render: (r) => r.exdiv || UNAVAILABLE },
+  { key: "freq", label: "Frequency", hidePhone: true, render: (r) => r.frequency || UNAVAILABLE },
+  {
+    key: "history",
+    label: "Multi-year history",
+    render: (r) => r.history.length > 0 ? (
+      <span className="tiny">
+        {r.history_count} payouts ({r.history.slice(0, 3).map((h) => `${h.ex_date ?? "?"}: ${h.amount_raw}`).join(" · ")})
+      </span>
+    ) : UNAVAILABLE,
+  },
+];
+
+const FUNDAMENTAL_COLS: Column<TFundamentalRow>[] = [
+  { key: "symbol", label: "Symbol", render: (r) => <><strong>{r.symbol}</strong><br /><span className="tiny">{r.description}</span></> },
+  { key: "sector", label: "Sector", hidePhone: true, render: (r) => <span className="small">{r.sector || UNAVAILABLE}</span> },
+  { key: "close", label: "Close", num: true, render: (r) => fmtCompactNum(r.close) },
+  { key: "mcap", label: "Mkt Cap (EGP)", num: true, hidePhone: true, render: (r) => fmtCompactNum(r.market_cap_basic) },
+  { key: "pe", label: "P/E", num: true, render: (r) => fmtCompactNum(r.price_earnings_ttm) },
+  { key: "pb", label: "P/B", num: true, hidePhone: true, render: (r) => fmtCompactNum(r.price_book_fq) },
+  { key: "roe", label: "ROE %", num: true, hidePhone: true, render: (r) => fmtCompactNum(r.return_on_equity) },
+  { key: "dps", label: "DPS", num: true, render: (r) => fmtCompactNum(r.dps_annual_fy) },
+  { key: "earn", label: "Next earnings", hidePhone: true, render: (r) => <span className="small">{r.earnings_release_next_date || UNAVAILABLE}</span> },
+];
 
 const MACRO_COLS: Column<TMacroSeriesRow>[] = [
   { key: "indicator", label: "Indicator", render: (r) => <><code>{r.indicator}</code><br /><span className="tiny">{r.indicator_name}</span></> },
@@ -82,12 +141,19 @@ export function EnrichmentOverviewSection({
   loadMacro = api.researchMacro,
   loadDisclosures = api.researchDisclosures,
   loadReconciliation = api.researchReconciliation,
+  loadCorporateActions = api.researchCorporateActions,
+  loadFundamentals = api.researchFundamentals,
 }: {
   loadMacro?: MacroLoader;
   loadDisclosures?: DisclosuresLoader;
   loadReconciliation?: ReconciliationLoader;
+  loadCorporateActions?: CorporateActionsLoader;
+  loadFundamentals?: FundamentalsLoader;
 }) {
   const [selectedTag, setSelectedTag] = useState<string>("");
+  const [corpTab, setCorpTab] = useState<"upcoming" | "official" | "dividends">("upcoming");
+  const [corpTicker, setCorpTicker] = useState<string>("");
+  const [fundQuery, setFundQuery] = useState<string>("");
 
   const qMacro = useQuery({
     queryKey: ["research-macro"],
@@ -102,6 +168,16 @@ export function EnrichmentOverviewSection({
   const qRecon = useQuery({
     queryKey: ["research-reconciliation"],
     queryFn: () => loadReconciliation(),
+    retry: false,
+  });
+  const qCorp = useQuery({
+    queryKey: ["research-corporate-actions", corpTicker.trim()],
+    queryFn: () => loadCorporateActions({ ticker: corpTicker.trim() || undefined, limit: 50 }),
+    retry: false,
+  });
+  const qFund = useQuery({
+    queryKey: ["research-fundamentals", fundQuery.trim()],
+    queryFn: () => loadFundamentals({ q: fundQuery.trim() || undefined, limit: 50 }),
     retry: false,
   });
 
@@ -248,6 +324,121 @@ export function EnrichmentOverviewSection({
                   rowKey={(r) => r.isin || r.symbol}
                   caption="Per-security official EGX vs EODHD reconciliation"
                   empty="No securities compared in reconciliation summary."
+                />
+              </>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="card stack" style={{ gap: 10, minWidth: 0 }}>
+        <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+          <h3 style={{ margin: 0 }}>EGX corporate actions &amp; dividend history</h3>
+          <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
+            <Pill tone="warn">{qCorp.data?.data.admission ?? "RESEARCH_ONLY"}</Pill>
+            <Pill tone="neutral">FoudaLens + Official EGX + StockAnalysis</Pill>
+          </div>
+        </div>
+        {qCorp.isLoading ? <Loading what="Loading corporate actions and dividend history" /> : qCorp.error || !qCorp.data ? (
+          <ErrorBox error={qCorp.error} onRetry={() => void qCorp.refetch()} />
+        ) : (
+          <div className="stack" style={{ gap: 8 }}>
+            <ContextLine meta={qCorp.data.meta} />
+            {qCorp.data.data.status === "UNAVAILABLE" ? (
+              <Empty title="Corporate actions summary unavailable" icon="doc">
+                Run <code>daily_enrichment</code> or Hydrogen <code>corporate_actions_refresh</code> in real mode with <code>--enrichment-home</code> configured.
+              </Empty>
+            ) : (
+              <>
+                <div className="tiles">
+                  <Tile label="Upcoming calendar" value={String(qCorp.data.data.upcoming_events.length)} />
+                  <Tile label="Official EGX actions" value={String(qCorp.data.data.official_actions.length)} />
+                  <Tile label="Dividend stocks tracked" value={String(qCorp.data.data.stockanalysis_summary?.tickers_with_history ?? 0)} />
+                  <Tile label="Historical payout rows" value={String(qCorp.data.data.stockanalysis_summary?.total_dividend_rows ?? 0)} />
+                </div>
+                <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+                  <div className="row" style={{ gap: 6, flexWrap: "wrap" }} role="group" aria-label="Corporate actions view">
+                    <button type="button" className={corpTab === "upcoming" ? "btn primary" : "btn"} aria-pressed={corpTab === "upcoming"} onClick={() => setCorpTab("upcoming")}>
+                      Upcoming calendar
+                    </button>
+                    <button type="button" className={corpTab === "official" ? "btn primary" : "btn"} aria-pressed={corpTab === "official"} onClick={() => setCorpTab("official")}>
+                      Official EGX disclosures
+                    </button>
+                    <button type="button" className={corpTab === "dividends" ? "btn primary" : "btn"} aria-pressed={corpTab === "dividends"} onClick={() => setCorpTab("dividends")}>
+                      Multi-year dividends
+                    </button>
+                  </div>
+                  <input
+                    type="search"
+                    aria-label="Filter corporate actions by ticker"
+                    placeholder="Filter ticker (e.g. COMI)"
+                    value={corpTicker}
+                    onChange={(e) => setCorpTicker(e.target.value)}
+                    style={{ maxWidth: 180 }}
+                  />
+                </div>
+                {corpTab === "dividends" ? (
+                  <Table
+                    columns={DIVIDEND_LEDGER_COLS}
+                    rows={qCorp.data.data.stockanalysis_summary?.dividends ?? []}
+                    rowKey={(r) => r.ticker}
+                    caption="Multi-year EGX cash dividend backfill (RESEARCH_ONLY)"
+                    empty="No multi-year dividend records matched."
+                  />
+                ) : (
+                  <Table
+                    columns={CORP_EVENT_COLS}
+                    rows={corpTab === "upcoming" ? qCorp.data.data.upcoming_events : qCorp.data.data.official_actions}
+                    rowKey={(r) => `${r.source}:${r.code ?? ""}:${r.ticker ?? ""}:${r.event_date ?? ""}:${r.event_type ?? r.action_type ?? ""}:${r.amount_text ?? r.egx_news_code ?? ""}`}
+                    caption={corpTab === "upcoming" ? "Upcoming EGX events from FoudaLens SSR" : "Structured corporate actions extracted from official EGX disclosures"}
+                    empty="No matching corporate action events."
+                  />
+                )}
+              </>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="card stack" style={{ gap: 10, minWidth: 0 }}>
+        <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+          <h3 style={{ margin: 0 }}>EGX cross-sectional fundamentals (TradingView)</h3>
+          <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
+            <Pill tone="warn">{qFund.data?.data.admission ?? "RESEARCH_ONLY"}</Pill>
+            <Pill tone="neutral">Scanner snapshot</Pill>
+          </div>
+        </div>
+        {qFund.isLoading ? <Loading what="Loading EGX fundamentals" /> : qFund.error || !qFund.data ? (
+          <ErrorBox error={qFund.error} onRetry={() => void qFund.refetch()} />
+        ) : (
+          <div className="stack" style={{ gap: 8 }}>
+            <ContextLine meta={qFund.data.meta} />
+            {qFund.data.data.status === "UNAVAILABLE" ? (
+              <Empty title="Fundamentals snapshot unavailable" icon="flask">
+                Run <code>daily_enrichment</code> or Hydrogen <code>corporate_actions_refresh</code> to capture TradingView EGX fundamentals.
+              </Empty>
+            ) : (
+              <>
+                <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+                  <div className="tiles">
+                    <Tile label="EGX symbols stored" value={String(qFund.data.data.row_count)} />
+                    <Tile label="Matched" value={String(qFund.data.data.filtered_count)} />
+                  </div>
+                  <input
+                    type="search"
+                    aria-label="Search EGX fundamentals"
+                    placeholder="Search symbol or sector..."
+                    value={fundQuery}
+                    onChange={(e) => setFundQuery(e.target.value)}
+                    style={{ maxWidth: 210 }}
+                  />
+                </div>
+                <Table
+                  columns={FUNDAMENTAL_COLS}
+                  rows={qFund.data.data.rows}
+                  rowKey={(r) => r.symbol}
+                  caption="EGX fundamentals from TradingView Scanner (RESEARCH_ONLY)"
+                  empty="No fundamentals rows matched."
                 />
               </>
             )}

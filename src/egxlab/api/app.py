@@ -697,6 +697,20 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         R("/api/v1/research/disclosures", read(lambda r: EV.disclosures_overview(
             svc, disclosure_home, tag=r.query_params.get("tag"), limit=_qp_strict_int(r, "limit", 50)))),
         R("/api/v1/research/reconciliation", read(lambda r: EV.reconciliation_overview(svc, enrichment_home))),
+        R("/api/v1/research/corporate-actions", read(lambda r: EV.corporate_actions_overview(
+            svc,
+            enrichment_home,
+            ticker=r.query_params.get("ticker"),
+            source=r.query_params.get("source"),
+            section=r.query_params.get("section"),
+            limit=_qp_strict_int(r, "limit", 50),
+        ))),
+        R("/api/v1/research/fundamentals", read(lambda r: EV.fundamentals_overview(
+            svc,
+            enrichment_home,
+            q=r.query_params.get("q"),
+            limit=_qp_strict_int(r, "limit", 50),
+        ))),
         R("/api/v1/questions", read(question_list)),
         R("/api/v1/questions/{thread_id}", read(question_detail)),
         R("/api/v1/system", read(system)),

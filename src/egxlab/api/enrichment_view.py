@@ -103,6 +103,31 @@ class ReconciliationOverviewPayload(A.Model):
     stocks: list[dict[str, Any]] = []
 
 
+class CorporateActionsOverviewPayload(A.Model):
+    status: str
+    admission: str = "RESEARCH_ONLY"
+    production_eligible: bool = False
+    admits_financial_figures: bool = False
+    generated_at_utc: str | None = None
+    sources: dict[str, Any] = {}
+    upcoming_events: list[dict[str, Any]] = []
+    past_events: list[dict[str, Any]] = []
+    official_actions: list[dict[str, Any]] = []
+    stockanalysis_summary: dict[str, Any] = {}
+    eodhd_splits: dict[str, Any] = {}
+
+
+class FundamentalsOverviewPayload(A.Model):
+    status: str
+    admission: str = "RESEARCH_ONLY"
+    production_eligible: bool = False
+    admits_financial_figures: bool = False
+    fetched_at_utc: str | None = None
+    row_count: int = 0
+    filtered_count: int = 0
+    rows: list[dict[str, Any]] = []
+
+
 def macro_overview(svc: ReadService, macro_home: Path | None) -> A.Envelope[MacroOverviewPayload]:
     db_path = (macro_home / "egypt_macro.sqlite") if (svc.mode == "real" and macro_home is not None) else None
     if db_path is None or not db_path.is_file():
@@ -271,13 +296,191 @@ def reconciliation_overview(
     )
 
 
+def _read_real_json_file(path: Path | None) -> tuple[str, dict[str, Any] | None]:
+    if path is None or not path.is_file():
+        return "UNAVAILABLE", None
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return "INVALID", None
+    if not isinstance(doc, dict):
+        return "INVALID", None
+    return "OK", doc
+
+
+def corporate_actions_overview(
+    svc: ReadService,
+    enrichment_home: Path | None,
+    *,
+    ticker: str | None = None,
+    source: str | None = None,
+    section: str | None = None,
+    limit: int = 50,
+) -> A.Envelope[CorporateActionsOverviewPayload]:
+    if type(limit) is not int or limit < 1 or limit > 250:
+        raise ValueError("limit must be between 1 and 250")
+    summary_path = (
+        (enrichment_home / "corporate_actions_summary.json")
+        if (svc.mode == "real" and enrichment_home is not None)
+        else None
+    )
+    st, doc = _read_real_json_file(summary_path)
+    if st != "OK" or doc is None:
+        return A.Envelope[CorporateActionsOverviewPayload](
+            meta=svc.meta("RESEARCH"),
+            data=CorporateActionsOverviewPayload(status=st),
+        )
+
+    wanted_ticker = ticker.strip().upper().split(".")[0] if ticker and ticker.strip() else None
+    wanted_source = source.strip().upper() if source and source.strip() else None
+    wanted_section = section.strip().lower() if section and section.strip() else None
+
+    def _filter_events(raw_list: Any) -> list[dict[str, Any]]:
+        if not isinstance(raw_list, list):
+            return []
+        out: list[dict[str, Any]] = []
+        for item in raw_list:
+            if not isinstance(item, dict):
+                continue
+            if wanted_ticker and str(item.get("ticker") or "").upper().split(".")[0] != wanted_ticker:
+                continue
+            if wanted_source and str(item.get("source") or "").upper() != wanted_source:
+                continue
+            out.append(item)
+            if len(out) >= limit:
+                break
+        return out
+
+    upcoming = _filter_events(doc.get("upcoming_events")) if wanted_section in (None, "all", "upcoming") else []
+    past = _filter_events(doc.get("past_events")) if wanted_section in (None, "all", "past") else []
+    official = _filter_events(doc.get("official_actions")) if wanted_section in (None, "all", "official") else []
+
+    sa_summary: dict[str, Any] = {}
+    if enrichment_home is not None:
+        sa_st, sa_doc = _read_real_json_file(enrichment_home / "stockanalysis_dividends.json")
+        if sa_st == "OK" and sa_doc is not None:
+            raw_tickers = sa_doc.get("tickers") if isinstance(sa_doc.get("tickers"), dict) else {}
+            div_items: list[dict[str, Any]] = []
+            for sym, rec in raw_tickers.items():
+                if not isinstance(rec, dict):
+                    continue
+                if wanted_ticker and sym.upper() != wanted_ticker:
+                    continue
+                if rec.get("status") != "OK" and not rec.get("history"):
+                    continue
+                info = rec.get("info_table") if isinstance(rec.get("info_table"), dict) else {}
+                div_items.append({
+                    "ticker": sym,
+                    "yield": info.get("yield"),
+                    "annual": info.get("annual"),
+                    "exdiv": info.get("exdiv"),
+                    "frequency": info.get("frequency"),
+                    "payout_ratio": info.get("payout_ratio"),
+                    "growth": info.get("growth"),
+                    "history_count": int(rec.get("history_count") or 0),
+                    "history": list(rec.get("history") or [])[:15],
+                })
+            div_items.sort(key=lambda r: (-r["history_count"], r["ticker"]))
+            sa_summary = {
+                "status": sa_doc.get("status"),
+                "updated_at_utc": sa_doc.get("updated_at_utc"),
+                "tickers_tracked": int(sa_doc.get("tickers_tracked") or 0),
+                "tickers_with_history": int(sa_doc.get("tickers_with_history") or 0),
+                "total_dividend_rows": int(sa_doc.get("total_dividend_rows") or 0),
+                "dividends": div_items[:limit],
+            }
+
+    splits_out: dict[str, Any] = {}
+    if enrichment_home is not None:
+        sp_st, sp_doc = _read_real_json_file(enrichment_home / "eodhd_splits.json")
+        if sp_st == "OK" and sp_doc is not None:
+            raw_sp = sp_doc.get("tickers") if isinstance(sp_doc.get("tickers"), dict) else {}
+            filtered_sp = (
+                {k: v for k, v in raw_sp.items() if isinstance(v, dict) and (not wanted_ticker or k.upper() == wanted_ticker)}
+            )
+            splits_out = {
+                "status": sp_doc.get("status"),
+                "updated_at_utc": sp_doc.get("updated_at_utc"),
+                "candidate_tickers": list(sp_doc.get("candidate_tickers") or []),
+                "tickers": filtered_sp,
+            }
+
+    return A.Envelope[CorporateActionsOverviewPayload](
+        meta=svc.meta("RESEARCH"),
+        data=CorporateActionsOverviewPayload(
+            status=str(doc.get("status") or "OK"),
+            generated_at_utc=doc.get("generated_at_utc") if isinstance(doc.get("generated_at_utc"), str) else None,
+            sources=dict(doc.get("sources") or {}) if isinstance(doc.get("sources"), dict) else {},
+            upcoming_events=upcoming,
+            past_events=past,
+            official_actions=official,
+            stockanalysis_summary=sa_summary,
+            eodhd_splits=splits_out,
+        ),
+    )
+
+
+def fundamentals_overview(
+    svc: ReadService,
+    enrichment_home: Path | None,
+    *,
+    q: str | None = None,
+    limit: int = 50,
+) -> A.Envelope[FundamentalsOverviewPayload]:
+    if type(limit) is not int or limit < 1 or limit > 350:
+        raise ValueError("limit must be between 1 and 350")
+    fund_path = (
+        (enrichment_home / "tradingview_egypt_fundamentals.json")
+        if (svc.mode == "real" and enrichment_home is not None)
+        else None
+    )
+    st, doc = _read_real_json_file(fund_path)
+    if st != "OK" or doc is None:
+        return A.Envelope[FundamentalsOverviewPayload](
+            meta=svc.meta("RESEARCH"),
+            data=FundamentalsOverviewPayload(status=st),
+        )
+    raw_rows = doc.get("rows")
+    if not isinstance(raw_rows, list):
+        return A.Envelope[FundamentalsOverviewPayload](
+            meta=svc.meta("RESEARCH"),
+            data=FundamentalsOverviewPayload(status="INVALID"),
+        )
+    all_rows = [r for r in raw_rows if isinstance(r, dict)]
+    query = q.strip().lower() if q and q.strip() else None
+    if query:
+        matched = [
+            r for r in all_rows
+            if query in str(r.get("symbol") or "").lower()
+            or query in str(r.get("description") or "").lower()
+            or query in str(r.get("sector") or "").lower()
+            or query in str(r.get("industry") or "").lower()
+        ]
+    else:
+        matched = all_rows
+    return A.Envelope[FundamentalsOverviewPayload](
+        meta=svc.meta("RESEARCH"),
+        data=FundamentalsOverviewPayload(
+            status=str(doc.get("status") or "OK"),
+            fetched_at_utc=doc.get("fetched_at_utc") if isinstance(doc.get("fetched_at_utc"), str) else None,
+            row_count=len(all_rows),
+            filtered_count=len(matched),
+            rows=matched[:limit],
+        ),
+    )
+
+
 __all__ = [
+    "CorporateActionsOverviewPayload",
     "DisclosuresOverviewPayload",
+    "FundamentalsOverviewPayload",
     "MacroOverviewPayload",
     "MacroSeriesRow",
     "ReconciliationOverviewPayload",
     "TaggedDisclosureRow",
+    "corporate_actions_overview",
     "disclosures_overview",
+    "fundamentals_overview",
     "macro_overview",
     "reconciliation_overview",
 ]

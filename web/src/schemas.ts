@@ -1437,6 +1437,112 @@ export type TReconciliationConflictRow = z.infer<typeof ReconciliationConflictRo
 export type TReconciliationStockRow = z.infer<typeof ReconciliationStockRow>;
 export type TReconciliationOverviewOut = z.infer<typeof ReconciliationOverviewOut>;
 
+export const CorporateActionEventRow = z.object({
+  source: z.string(),
+  section: z.string().nullable().default(null),
+  event_date: z.string().nullable().default(null),
+  status_label: z.string().nullable().default(null),
+  event_type: z.string().nullable().default(null),
+  action_type: z.string().nullable().default(null),
+  ticker: z.string().nullable().default(null),
+  amount_text: z.string().nullable().default(null),
+  amount_decimal: z.string().nullable().default(null),
+  currency: z.string().nullable().default(null),
+  details: z.string().nullable().default(null),
+  title_en: z.string().nullable().default(null),
+  title_ar: z.string().nullable().default(null),
+  coupon_number: z.number().nullable().default(null),
+  code: z.number().nullable().default(null),
+  egx_news_code: z.number().nullable().default(null),
+  href: z.string().nullable().default(null),
+});
+
+export const StockAnalysisDividendRow = z.object({
+  ex_date: z.string().nullable().default(null),
+  amount_raw: z.string().default(""),
+  amount_decimal: z.string().nullable().default(null),
+  currency: z.string().nullable().default(null),
+  declared_date: z.string().nullable().default(null),
+  record_date: z.string().nullable().default(null),
+  pay_date: z.string().nullable().default(null),
+});
+
+export const StockAnalysisTickerDividends = z.object({
+  ticker: z.string(),
+  yield: z.string().nullable().default(null),
+  annual: z.string().nullable().default(null),
+  exdiv: z.string().nullable().default(null),
+  frequency: z.string().nullable().default(null),
+  payout_ratio: z.string().nullable().default(null),
+  growth: z.string().nullable().default(null),
+  history_count: z.number().default(0),
+  history: z.array(StockAnalysisDividendRow).default([]),
+});
+
+export const CorporateActionsOverviewOut = z.object({
+  status: z.string(),
+  admission: z.string().default("RESEARCH_ONLY"),
+  production_eligible: z.boolean().default(false),
+  admits_financial_figures: z.boolean().default(false),
+  generated_at_utc: z.string().nullable().default(null),
+  sources: z.record(z.string(), z.unknown()).default({}),
+  upcoming_events: z.array(CorporateActionEventRow).default([]),
+  past_events: z.array(CorporateActionEventRow).default([]),
+  official_actions: z.array(CorporateActionEventRow).default([]),
+  stockanalysis_summary: z.object({
+    status: z.string().nullable().default(null),
+    updated_at_utc: z.string().nullable().default(null),
+    tickers_tracked: z.number().default(0),
+    tickers_with_history: z.number().default(0),
+    total_dividend_rows: z.number().default(0),
+    dividends: z.array(StockAnalysisTickerDividends).default([]),
+  }).passthrough().default({
+    status: null,
+    updated_at_utc: null,
+    tickers_tracked: 0,
+    tickers_with_history: 0,
+    total_dividend_rows: 0,
+    dividends: [],
+  }),
+  eodhd_splits: z.record(z.string(), z.unknown()).default({}),
+});
+
+export const FundamentalRow = z.object({
+  symbol: z.string(),
+  description: z.string().default(""),
+  close: z.number().nullable().default(null),
+  change_pct: z.number().nullable().default(null),
+  volume: z.number().nullable().default(null),
+  market_cap_basic: z.number().nullable().default(null),
+  dividend_yield_recent: z.number().nullable().default(null),
+  dps_annual_fy: z.number().nullable().default(null),
+  earnings_release_date: z.string().nullable().default(null),
+  earnings_release_next_date: z.string().nullable().default(null),
+  price_earnings_ttm: z.number().nullable().default(null),
+  price_book_fq: z.number().nullable().default(null),
+  return_on_equity: z.number().nullable().default(null),
+  shares_outstanding: z.number().nullable().default(null),
+  sector: z.string().nullable().default(null),
+  industry: z.string().nullable().default(null),
+});
+
+export const FundamentalsOverviewOut = z.object({
+  status: z.string(),
+  admission: z.string().default("RESEARCH_ONLY"),
+  production_eligible: z.boolean().default(false),
+  admits_financial_figures: z.boolean().default(false),
+  fetched_at_utc: z.string().nullable().default(null),
+  row_count: z.number().default(0),
+  filtered_count: z.number().default(0),
+  rows: z.array(FundamentalRow).default([]),
+});
+
+export type TCorporateActionEventRow = z.infer<typeof CorporateActionEventRow>;
+export type TStockAnalysisTickerDividends = z.infer<typeof StockAnalysisTickerDividends>;
+export type TCorporateActionsOverviewOut = z.infer<typeof CorporateActionsOverviewOut>;
+export type TFundamentalRow = z.infer<typeof FundamentalRow>;
+export type TFundamentalsOverviewOut = z.infer<typeof FundamentalsOverviewOut>;
+
 // --------------------------------------------------------------------------- T-134 Gemini Hydrogen agent
 export const HydrogenToolSpec = z.object({
   name: z.string(),

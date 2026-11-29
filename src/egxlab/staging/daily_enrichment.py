@@ -20,23 +20,11 @@ from typing import Any
 from egxlab.extract.disclosure_tagger import tag_recovery_ledger
 from egxlab.market.build import latest_snapshot
 from egxlab.staging.bar_reconciliation import BarObservation, ReconciliationStatus, reconcile_series
+from egxlab.staging.corporate_actions import atomic_write_json as _atomic_write_json, build_corporate_actions_summary
 from egxlab.staging.egypt_macro import collect_egypt_macro
 
 _SERIES_ID_RE = re.compile(r"^[a-f0-9]{64}$")
 _TICKER_RE = re.compile(r"^[A-Z0-9]{1,20}$")
-
-
-def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
-    text = json.dumps(payload, indent=2, ensure_ascii=False)
-    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-    tmp_path = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(text)
-        os.replace(tmp_path, path)
-    except Exception:
-        tmp_path.unlink(missing_ok=True)
-        raise
 
 
 def _load_official_bars(market_home: Path, card: dict[str, Any]) -> tuple[list[BarObservation], list[str]]:
@@ -253,9 +241,14 @@ def run_enrichment(
     macro_home: Path,
     out_dir: Path,
     run_macro: bool = True,
+    run_corporate_actions: bool = True,
+    run_network: bool | None = None,
+    stockanalysis_limit: int = 15,
+    run_eodhd_splits: bool = False,
 ) -> dict[str, Any]:
     """Run non-EGX enrichment tasks and save JSON summaries under ``out_dir``."""
     out_dir.mkdir(parents=True, exist_ok=True)
+    effective_network = run_macro if run_network is None else run_network
     macro_summary: dict[str, Any] | None = None
     if run_macro:
         macro_summary = collect_egypt_macro(macro_home)
@@ -277,6 +270,18 @@ def run_enrichment(
     recon = reconcile_eodhd_vs_official(market_home, eodhd_home)
     _atomic_write_json(out_dir / "reconciliation_summary.json", recon)
 
+    corp_summary: dict[str, Any] | None = None
+    if run_corporate_actions:
+        corp_summary = build_corporate_actions_summary(
+            out_dir,
+            disclosure_home=disclosure_home,
+            market_home=market_home,
+            recon_summary=recon,
+            run_network=effective_network,
+            stockanalysis_limit=stockanalysis_limit,
+            run_eodhd_splits=run_eodhd_splits,
+        )
+
     return {
         "admission": "RESEARCH_ONLY",
         "production_eligible": False,
@@ -285,6 +290,10 @@ def run_enrichment(
         "macro_inserted": macro_summary.get("total_inserted") if macro_summary else None,
         "disclosures_tagged": tagged.get("total_sightings", 0),
         "reconciliation_stocks": recon.get("stocks_compared", 0),
+        "corporate_actions_upcoming": ((corp_summary or {}).get("sources") or {}).get("foudalens", {}).get("upcoming_count"),
+        "official_corporate_actions": ((corp_summary or {}).get("sources") or {}).get("egx_official_disclosures", {}).get("action_count"),
+        "fundamentals_rows": ((corp_summary or {}).get("sources") or {}).get("tradingview_fundamentals", {}).get("row_count"),
+        "stockanalysis_tickers": ((corp_summary or {}).get("sources") or {}).get("stockanalysis_dividends", {}).get("tickers_tracked"),
     }
 
 
@@ -296,6 +305,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--macro-home", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--skip-macro", action="store_true")
+    parser.add_argument("--skip-corporate-actions", action="store_true")
+    parser.add_argument("--offline-corporate-actions", action="store_true")
+    parser.add_argument("--stockanalysis-limit", type=int, default=15)
+    parser.add_argument("--fetch-eodhd-splits", action="store_true")
     args = parser.parse_args(argv)
     summary = run_enrichment(
         market_home=args.market_home,
@@ -304,6 +317,10 @@ def main(argv: list[str] | None = None) -> int:
         macro_home=args.macro_home,
         out_dir=args.out,
         run_macro=not args.skip_macro,
+        run_corporate_actions=not args.skip_corporate_actions,
+        run_network=not args.offline_corporate_actions,
+        stockanalysis_limit=args.stockanalysis_limit,
+        run_eodhd_splits=args.fetch_eodhd_splits,
     )
     print(json.dumps(summary, indent=2))
     return 0
