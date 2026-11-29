@@ -360,7 +360,7 @@ def staged_panel(store: Any, isins: list[str], *, now: datetime, series_ids: dic
             "calendar_verification": cal.verification}
     if extra_split_dates is None and isinstance(extra_split_evidence, dict) and isinstance(extra_split_evidence.get("split_dates"), dict):
         extra_split_dates = {
-            str(k).strip().upper(): {str(d).strip()[:10] for d in (vs or []) if isinstance(d, str) and d.strip()}
+            str(k).strip().upper(): {str(d).strip() for d in (vs or []) if isinstance(d, str) and d.strip()}
             for k, vs in extra_split_evidence["split_dates"].items()
             if isinstance(k, str)
         }
@@ -380,16 +380,22 @@ def staged_panel(store: Any, isins: list[str], *, now: datetime, series_ids: dic
             matched_keys: list[tuple[str, set[str]]] = []
             for key in dict.fromkeys(k for k in (isin, isin.upper(), sym_base) if k):
                 if key in extra_split_dates and extra_split_dates[key]:
-                    vals = {str(x).strip()[:10] for x in extra_split_dates[key] if str(x).strip()}
+                    vals: set[str] = set()
+                    for raw_x in extra_split_dates[key]:
+                        ds = str(raw_x).strip()
+                        if len(ds) != 10:
+                            continue
+                        try:
+                            if date.fromisoformat(ds).isoformat() == ds:
+                                vals.add(ds)
+                        except ValueError:
+                            continue
                     if vals:
                         split_strs |= vals
                         matched_keys.append((key, vals))
             applied_raw: list[str] = []
             for raw_sd in sorted(split_strs):
-                try:
-                    sd = date.fromisoformat(str(raw_sd)[:10])
-                except ValueError:
-                    continue
+                sd = date.fromisoformat(raw_sd)
                 if first <= sd <= last:
                     hit = next((sess for sess in withheld.index if sess >= sd), None)
                     if hit is not None:

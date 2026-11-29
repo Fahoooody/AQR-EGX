@@ -46,7 +46,7 @@ VALID_THEMES = ("dark", "light", "system")
 _SAFE_TOKEN_RE = re.compile(r"[A-Za-z0-9._-]{1,80}")
 _ISIN_RE = re.compile(r"\b([A-Z]{2}[A-Z0-9]{9}[0-9])\b")
 _PRIVATE_PROMPT_RE = re.compile(
-    r"\b(portfolio|ledger|cash|positions?|holdings?|balance|fills?|account|book|daily\s+reports?)\b",
+    r"\b(portfolios?|ledger|cash|positions?|holdings?|balances?|fills?|accounts?|books?|overview|daily[\s-]+reports?)\b",
     re.I,
 )
 
@@ -393,17 +393,21 @@ class HydrogenService:
         context_prefix = ""
         if ui_context:
             context_prefix = f"[Active UI context: {json.dumps(ui_context, default=str)[:400]}]\n"
-        next_input: Any = f"{context_prefix}{message}"
-        current_prev = prev_id
-        current_model = model
+        user_prompt = f"{context_prefix}{message}"
         store_interaction = False if (_allow_private_cloud() and not _allow_cloud_store()) else True
+        next_input: Any = user_prompt
+        stateless_history: list[dict[str, Any]] = [
+            {"type": "user_input", "content": [{"type": "text", "text": user_prompt}]}
+        ]
+        current_prev = prev_id if store_interaction else None
+        current_model = model
 
         for turn in range(MAX_TOOL_TURNS):
             payload: dict[str, Any] = {
                 "model": current_model,
                 "system_instruction": system_instruction,
                 "tools": tools,
-                "input": next_input,
+                "input": list(stateless_history) if not store_interaction else next_input,
                 "store": store_interaction,
             }
             if store_interaction and current_prev:
@@ -426,7 +430,7 @@ class HydrogenService:
                 else:
                     return f"Gemini upstream error: {exc}", prev_id, False, None, current_model
 
-            interaction_id = resp.get("id") if isinstance(resp.get("id"), str) else current_prev
+            interaction_id = (resp.get("id") if isinstance(resp.get("id"), str) else current_prev) if store_interaction else None
             steps = resp.get("steps") if isinstance(resp.get("steps"), list) else []
             calls = [s for s in steps if isinstance(s, dict) and s.get("type") == "function_call"]
 
@@ -435,6 +439,8 @@ class HydrogenService:
                 return text or "Done (no text returned).", interaction_id, True, None, current_model
 
             result_steps: list[dict[str, Any]] = []
+            if not store_interaction:
+                stateless_history.extend(s for s in steps if isinstance(s, dict))
             for call in calls:
                 name = str(call.get("name") or "")
                 call_id = str(call.get("id") or f"call_{len(traces)}")
@@ -447,13 +453,23 @@ class HydrogenService:
                     summary=_summarize_tool_result(name, out),
                     duration_ms=dur_ms,
                 ))
-                result_steps.append({
-                    "type": "function_result",
-                    "call_id": call_id,
-                    "name": name,
-                    "result": _compact_json(out),
-                    "is_error": not ok,
-                })
+                compact_out = _compact_json(out)
+                if store_interaction:
+                    result_steps.append({
+                        "type": "function_result",
+                        "call_id": call_id,
+                        "name": name,
+                        "result": compact_out,
+                        "is_error": not ok,
+                    })
+                else:
+                    stateless_history.append({
+                        "type": "function_result",
+                        "call_id": call_id,
+                        "name": name,
+                        "result": [{"type": "text", "text": compact_out}],
+                        "is_error": not ok,
+                    })
             current_prev = interaction_id
             next_input = result_steps
 

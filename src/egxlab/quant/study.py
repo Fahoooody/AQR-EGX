@@ -128,6 +128,14 @@ def validate_panel_spec(panel: dict[str, Any], *, demo_store: Any = None, stagin
         isins = panel.get("isins") or []
         if not isinstance(isins, list) or not isins or len(isins) > 50:
             raise ValueError("a staged panel needs 1-50 ISINs")
+        isins_str = [str(x) for x in isins]
+        pins = panel.get("series_ids")
+        if pins is not None and (not isinstance(pins, dict) or len(pins) > 50 or set(pins) - set(isins_str) or
+                                 not all(isinstance(v, str) for v in pins.values())):
+            raise ValueError("series_ids must map requested ISINs (at most 50) to series id strings")
+        ev = panel.get("external_split_evidence")
+        if ev is not None:
+            W.validate_external_split_evidence(ev)
     return dict(panel)
 
 

@@ -75,7 +75,7 @@ def _seed_staged_comi(tmp_path: Path) -> tuple[Path, Path, Path, Path, str, str,
     enrich_home.mkdir()
     splits_doc = {
         "schema": "aqr.eodhd_splits/1",
-        "fetched_at_utc": "2026-11-29T12:00:00+00:00",
+        "updated_at_utc": "2026-11-29T12:00:00+00:00",
         "tickers": {
             "COMI.EGX": {
                 "status": "OK",
@@ -136,31 +136,73 @@ def test_quant_workbench_wires_eodhd_splits_and_preserves_replay_evidence(tmp_pa
     assert study_res.members[0]["experiment_id"] == eid
 
     # Malformed external_split_evidence on HTTP POST is rejected cleanly (not 500)
-    bad_ev = client.post(
-        "/api/v1/actions/quant-run",
-        json={
-            "engine": "momentum",
-            "panel": {
-                "kind": "staged",
-                "isins": [isin, other_isin],
-                "external_split_evidence": {"split_dates": {"COMI": ["not-a-date"]}, "unexpected": 1},
+    # including 10-char ISO week dates like "2025-W01-1"
+    for bad_ev_payload in (
+        {"split_dates": {"COMI": ["not-a-date"]}, "unexpected": 1},
+        {"split_dates": {"COMI": ["2025-W01-1"]}},
+    ):
+        bad_ev = client.post(
+            "/api/v1/actions/quant-run",
+            json={
+                "engine": "momentum",
+                "panel": {
+                    "kind": "staged",
+                    "isins": [isin, other_isin],
+                    "external_split_evidence": bad_ev_payload,
+                },
+                "params": {"mode": "signal_study", "lookback": 20, "horizon": 5},
+                "confirm": "RESEARCH_ONLY",
             },
-            "params": {"mode": "signal_study", "lookback": 20, "horizon": 5},
-            "confirm": "RESEARCH_ONLY",
-        },
-        headers=headers,
-    )
-    assert bad_ev.status_code == 200
-    assert bad_ev.json()["data"]["ok"] is False
+            headers=headers,
+        )
+        assert bad_ev.status_code == 200
+        assert bad_ev.json()["data"]["ok"] is False
 
-    # Mutate & delete eodhd_splits.json, then replay without enrichment_home:
-    # saved split evidence must reproduce the exact panel digest and experiment_id.
-    (enrich_home / "eodhd_splits.json").unlink()
+    # ST.save_preset rejects malformed external_split_evidence early too
+    try:
+        ST.save_preset(
+            qs.home,
+            name="Bad split preset",
+            panel={"kind": "staged", "isins": [isin, other_isin], "external_split_evidence": {"split_dates": {"COMI": ["2025-W01-1"]}}},
+            members=[{"engine": "momentum", "label": "mom", "params": {"mode": "signal_study", "lookback": 20, "horizon": 5}}],
+        )
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("save_preset should reject ISO week dates in external_split_evidence")
+
+    # replay_panel_spec deep-copies nested split_dates
     rec = qs.home.get(eid)
     assert rec is not None
     replay_spec = W.replay_panel_spec(rec)
     assert replay_spec["external_split_evidence"] == ev
+    replay_spec_copy = W.replay_panel_spec(rec)
+    replay_spec_copy["external_split_evidence"]["split_dates"]["COMI"].append("2025-01-01")
+    assert rec.panel["provenance"]["external_split_evidence"]["split_dates"] == {"COMI": [split_day.isoformat()]}
 
+    # Mutate live eodhd_splits.json AND pass enrichment_home: replay must pin saved evidence over live disk,
+    # and must still reproduce after deleting eodhd_splits.json altogether.
+    (enrich_home / "eodhd_splits.json").write_text(
+        json.dumps({"schema": "aqr.eodhd_splits/1", "updated_at_utc": "2026-11-30T00:00:00+00:00", "tickers": {}}),
+        encoding="utf-8",
+    )
+    replay_http = client.post(
+        "/api/v1/actions/quant-run",
+        json={
+            "engine": "momentum",
+            "panel": replay_spec,
+            "params": rec.params,
+            "seed": rec.seed,
+            "costs": rec.costs,
+            "confirm": "RESEARCH_ONLY",
+        },
+        headers=headers,
+    )
+    assert replay_http.status_code == 200
+    assert replay_http.json()["data"]["experiment_id"] == eid
+    assert replay_http.json()["data"]["new"] is False
+
+    (enrich_home / "eodhd_splits.json").unlink()
     st_store = Store.open_readonly(staging_db)
     try:
         replayed, is_new = W.run_experiment(
@@ -221,19 +263,22 @@ def test_hydrogen_keeps_private_portfolio_and_ledger_local_by_default(tmp_path: 
 
     app.state.hydrogen._http_post = fake_post
 
-    # 1. Private portfolio/ledger prompt must route strictly locally with 0 cloud calls
-    priv_res = client.post(
-        "/api/v1/agent/chat",
-        json={"message": "Show my portfolio cash balance, positions, and ledger"},
-        headers=headers,
-    )
-    assert priv_res.status_code == 200
-    priv_out = priv_res.json()["data"]
-    assert len(seen_payloads) == 0
-    assert priv_out["mode"] == "local_command"
-    assert "get_portfolio_and_ledger" in [t["tool"] for t in priv_out["tool_traces"]]
-    assert all(t["ok"] for t in priv_out["tool_traces"])
-    assert "Answered locally without contacting Gemini" in priv_out["reply"]
+    # 1. Private portfolio/ledger/balance/daily-reports/overview prompts route locally with 0 cloud calls
+    for priv_prompt in (
+        "Show my portfolio cash balance, positions, and ledger",
+        "Show daily-reports and balances in overview",
+    ):
+        priv_res = client.post(
+            "/api/v1/agent/chat",
+            json={"message": priv_prompt},
+            headers=headers,
+        )
+        assert priv_res.status_code == 200
+        priv_out = priv_res.json()["data"]
+        assert len(seen_payloads) == 0
+        assert priv_out["mode"] == "local_command"
+        assert all(t["ok"] for t in priv_out["tool_traces"])
+        assert "Answered locally without contacting Gemini" in priv_out["reply"]
 
     # 2. Normal Gemini turn excludes local-only tools from payload["tools"] and refuses spoofed cloud calls
     spoof_res = client.post(
@@ -250,20 +295,67 @@ def test_hydrogen_keeps_private_portfolio_and_ledger_local_by_default(tmp_path: 
     assert all(step["is_error"] is True for step in seen_payloads[1]["input"])
     assert all("local-only by default" in step["result"] for step in seen_payloads[1]["input"])
 
-    # 3. Explicit opt-in exposes the tools to Gemini, but disables server-side storage by default
+    # 3. Explicit opt-in exposes tools to Gemini cleanly, using stateless full-history turn payloads (store=False)
     monkeypatch.setenv("EGXLAB_HYDROGEN_ALLOW_PRIVATE_CLOUD", "1")
     monkeypatch.delenv("EGXLAB_HYDROGEN_STORE_INTERACTIONS", raising=False)
     opt_status = client.get("/api/v1/agent/status").json()["data"]
     assert opt_status["private_cloud_tools_enabled"] is True
     seen_payloads.clear()
-    opt_res = client.post("/api/v1/agent/chat", json={"message": "Check my cash"}, headers=headers)
+
+    def stateless_tool_post(payload: dict, api_key: str) -> dict:
+        seen_payloads.append(payload)
+        if len(seen_payloads) == 1:
+            return {
+                "id": "int_unstored_1",
+                "steps": [{"type": "function_call", "id": "fc_priv_1", "name": "get_portfolio_and_ledger", "arguments": {}}],
+            }
+        return {
+            "id": "int_unstored_2",
+            "steps": [{"type": "model_output", "content": [{"type": "text", "text": "Cash summary complete."}]}],
+        }
+
+    app.state.hydrogen._http_post = stateless_tool_post
+    opt_res = client.post(
+        "/api/v1/agent/chat",
+        json={"message": "Check my cash", "session_id": "sess_stateless"},
+        headers=headers,
+    )
     assert opt_res.status_code == 200
-    assert len(seen_payloads) == 1
+    opt_out = opt_res.json()["data"]
+    assert opt_out["interaction_id"] is None
+    assert len(seen_payloads) == 2
     assert seen_payloads[0]["store"] is False
     assert "previous_interaction_id" not in seen_payloads[0]
+    assert seen_payloads[0]["input"][0]["type"] == "user_input"
+    assert seen_payloads[1]["store"] is False
+    assert "previous_interaction_id" not in seen_payloads[1]
+    step_types = [s["type"] for s in seen_payloads[1]["input"]]
+    assert step_types == ["user_input", "function_call", "function_result"]
+    assert isinstance(seen_payloads[1]["input"][2]["result"], list)
+    assert seen_payloads[1]["input"][2]["result"][0]["type"] == "text"
     opt_declared = {t["name"] for t in seen_payloads[0]["tools"]}
     assert "get_portfolio_and_ledger" in opt_declared
     assert "get_reports_and_overview" in opt_declared
+
+    # 4. Explicit opt-in + EGXLAB_HYDROGEN_STORE_INTERACTIONS=1 uses stateful previous_interaction_id
+    monkeypatch.setenv("EGXLAB_HYDROGEN_STORE_INTERACTIONS", "1")
+    seen_payloads.clear()
+    app.state.hydrogen._http_post = fake_post
+    st_res1 = client.post(
+        "/api/v1/agent/chat",
+        json={"message": "Check my cash again", "session_id": "sess_stateful"},
+        headers=headers,
+    )
+    assert st_res1.status_code == 200
+    assert seen_payloads[0]["store"] is True
+    assert st_res1.json()["data"]["interaction_id"] == "int_ok_1"
+    st_res2 = client.post(
+        "/api/v1/agent/chat",
+        json={"message": "Check my ledger next", "session_id": "sess_stateful"},
+        headers=headers,
+    )
+    assert st_res2.status_code == 200
+    assert seen_payloads[1]["previous_interaction_id"] == "int_ok_1"
 
 
 def test_scheduler_runs_market_before_enrichment_and_desktop_forwards_enrichment_paths() -> None:

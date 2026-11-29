@@ -989,14 +989,24 @@ def load_eodhd_split_evidence(enrichment_home: Path | None) -> tuple[dict[str, s
             continue
         dates: set[str] = set()
         for sp in rec.get("splits") or []:
-            if isinstance(sp, dict) and isinstance(sp.get("date"), str) and sp["date"].strip():
-                dates.add(sp["date"].strip()[:10])
+            if isinstance(sp, dict) and isinstance(sp.get("date"), str):
+                ds = sp["date"].strip()
+                if len(ds) != 10:
+                    continue
+                try:
+                    if date.fromisoformat(ds).isoformat() == ds:
+                        dates.add(ds)
+                except ValueError:
+                    continue
         if dates:
-            out[str(sym).strip().upper().split(".")[0]] = dates
+            key = str(sym).strip().upper().split(".")[0]
+            if key:
+                out.setdefault(key, set()).update(dates)
     if not out:
         return {}, None
     sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
-    fetched_at = doc.get("fetched_at_utc") if isinstance(doc.get("fetched_at_utc"), str) else None
+    raw_ts = doc.get("fetched_at_utc") or doc.get("updated_at_utc")
+    fetched_at = raw_ts.strip()[:128] if isinstance(raw_ts, str) and raw_ts.strip() else None
     evidence = {
         "source": "eodhd_splits.json",
         "sha256": sha256,

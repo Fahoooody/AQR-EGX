@@ -9,6 +9,7 @@ builds the panel, runs the engine, and saves the result, a refusal or a failure 
 from __future__ import annotations
 
 import ast
+import copy
 import hashlib
 import importlib
 import importlib.metadata as md
@@ -318,6 +319,41 @@ def check_seed(seed: Any, name: str = "seed") -> int | None:
     return seed
 
 
+def validate_external_split_evidence(ev: Any) -> dict[str, set[str]]:
+    """Validate pinned ``external_split_evidence`` payloads and return normalized ``{KEY: {YYYY-MM-DD, ...}}``."""
+    if not isinstance(ev, dict) or not isinstance(ev.get("split_dates"), dict):
+        raise ValueError("external_split_evidence must be a dict with a split_dates mapping")
+    extra_ev_keys = sorted(set(ev) - {"source", "sha256", "fetched_at_utc", "split_dates"})
+    if extra_ev_keys:
+        raise ValueError(f"unknown external_split_evidence field(s): {extra_ev_keys}")
+    for meta_key in ("source", "sha256", "fetched_at_utc"):
+        mv = ev.get(meta_key)
+        if mv is not None and (not isinstance(mv, str) or len(mv) > 128):
+            raise ValueError(f"external_split_evidence.{meta_key} must be null or a string (at most 128 chars)")
+    raw_sd_map = ev["split_dates"]
+    if len(raw_sd_map) > 100:
+        raise ValueError("external_split_evidence.split_dates supports at most 100 security keys")
+    out: dict[str, set[str]] = {}
+    for k, vs in raw_sd_map.items():
+        if not isinstance(k, str) or not k.strip() or len(k) > 32:
+            raise ValueError("external_split_evidence.split_dates keys must be non-empty strings (at most 32 chars)")
+        if not isinstance(vs, list) or len(vs) > 100 or not all(isinstance(d, str) for d in vs):
+            raise ValueError("external_split_evidence.split_dates values must be lists of at most 100 date strings")
+        parsed_dates: set[str] = set()
+        for d in vs:
+            ds = d.strip()
+            if len(ds) != 10:
+                raise ValueError(f"invalid ISO date in external_split_evidence.split_dates: {d!r}")
+            try:
+                if date.fromisoformat(ds).isoformat() != ds:
+                    raise ValueError(f"invalid ISO date in external_split_evidence.split_dates: {d!r}")
+            except ValueError as exc:
+                raise ValueError(f"invalid ISO date in external_split_evidence.split_dates: {d!r}") from exc
+            parsed_dates.add(ds)
+        out.setdefault(k.strip().upper(), set()).update(parsed_dates)
+    return out
+
+
 def build_panel(spec: dict[str, Any], *, demo_store: Any = None, staging_store: Any = None,
                 now: datetime | None = None, enrichment_home: Path | None = None) -> P.ResearchPanel | None:
     kind = spec.get("kind", "none")
@@ -369,32 +405,7 @@ def build_panel(spec: dict[str, Any], *, demo_store: Any = None, staging_store: 
         extra_split_dates: dict[str, set[str]] | None = None
         extra_split_evidence: dict[str, Any] | None = None
         if ev is not None:
-            if not isinstance(ev, dict) or not isinstance(ev.get("split_dates"), dict):
-                raise ValueError("external_split_evidence must be a dict with a split_dates mapping")
-            extra_ev_keys = sorted(set(ev) - {"source", "sha256", "fetched_at_utc", "split_dates"})
-            if extra_ev_keys:
-                raise ValueError(f"unknown external_split_evidence field(s): {extra_ev_keys}")
-            for meta_key in ("source", "sha256", "fetched_at_utc"):
-                mv = ev.get(meta_key)
-                if mv is not None and (not isinstance(mv, str) or len(mv) > 128):
-                    raise ValueError(f"external_split_evidence.{meta_key} must be null or a string (at most 128 chars)")
-            raw_sd_map = ev["split_dates"]
-            if len(raw_sd_map) > 100:
-                raise ValueError("external_split_evidence.split_dates supports at most 100 security keys")
-            extra_split_dates = {}
-            for k, vs in raw_sd_map.items():
-                if not isinstance(k, str) or not k.strip() or len(k) > 32:
-                    raise ValueError("external_split_evidence.split_dates keys must be non-empty strings (at most 32 chars)")
-                if not isinstance(vs, list) or len(vs) > 100 or not all(isinstance(d, str) for d in vs):
-                    raise ValueError("external_split_evidence.split_dates values must be lists of at most 100 date strings")
-                parsed_dates: set[str] = set()
-                for d in vs:
-                    ds = d.strip()
-                    if len(ds) != 10:
-                        raise ValueError(f"invalid ISO date in external_split_evidence.split_dates: {d!r}")
-                    date.fromisoformat(ds)
-                    parsed_dates.add(ds)
-                extra_split_dates[k.strip().upper()] = parsed_dates
+            extra_split_dates = validate_external_split_evidence(ev)
             extra_split_evidence = ev
         elif enrichment_home is not None:
             from egxlab.staging.corporate_actions import load_eodhd_split_evidence
@@ -419,7 +430,7 @@ def replay_panel_spec(record: Any) -> dict[str, Any]:
     out: dict[str, Any] = {"kind": "staged", "isins": list(record.panel["securities"]),
                            "series_ids": dict(prov["series_ids"])}
     if isinstance(prov.get("external_split_evidence"), dict):
-        out["external_split_evidence"] = dict(prov["external_split_evidence"])
+        out["external_split_evidence"] = copy.deepcopy(prov["external_split_evidence"])
     return out
 
 
