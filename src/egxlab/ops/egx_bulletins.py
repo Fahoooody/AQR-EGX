@@ -42,6 +42,7 @@ _NATIONALITIES = {
     "مصريون": "egyptian", "العرب": "arab", "عرب": "arab",
     "الأجانب": "foreign", "اجانب": "foreign", "الإجمالي": "total",
 }
+_DAILY_SESSION = re.compile(r"(\d{4}/\d{2}/\d{2})\s*:\s*تاريخ الجلسة")
 _DAILY_CLOCK = re.compile(r"([مص])\s*(\d{2}:\d{2}:\d{2})\s+(\d{4}/\d{2}/\d{2})\s+إصدار")
 _EQUITY_COLUMNS = {
     9: "بالورقة حجم التداول", 10: "%", 11: "بالجنيه قيمة التداول",
@@ -225,15 +226,12 @@ def _flows(page: pymupdf.Page) -> list[dict]:
     return records
 
 
-def _equities(doc: pymupdf.Document, first_page: int, market: str) -> list[dict]:
+def _equities(doc: pymupdf.Document, first_page: int, end_page: int, market: str) -> list[dict]:
     records = []
-    for page_no in range(first_page, len(doc)):
+    for page_no in range(first_page, end_page):
         page = doc[page_no]
-        page_text = normalize("NFKC", page.get_text())
-        if page_no > first_page and not all(label in page_text for label in ("الورقة المالية", "حجم التداول", "إغلاق")):
-            break
-        if page_no > first_page and ("تاريخ الجلسة" in page_text or "Sector" in page_text):
-            break
+        if page_no > first_page and "تاريخ الجلسة" in normalize("NFKC", page.get_text()):
+            raise ExtractError(f"unexpected dated title on {market} continuation page {page.number + 1}")
         table_no, rows = _only(
             ((n, rows) for n, rows in _tables(page, 20)
              if all(_rtl(rows[0][i]) == label for i, label in _EQUITY_COLUMNS.items())
@@ -258,23 +256,39 @@ def _equities(doc: pymupdf.Document, first_page: int, market: str) -> list[dict]
     return records
 
 
-def _daily(doc: pymupdf.Document) -> dict:
-    if len(doc) < 16:
-        raise ExtractError("unrecognized daily report length")
-    session = _session(doc[0].get_text())
-    page_text = normalize("NFKC", doc[2].get_text())
-    if "تاريخ الجلسة" not in page_text or session.strftime("%Y/%m/%d") not in page_text.splitlines()[0]:
-        raise ExtractError("daily report session header mismatch")
-    issue = _DAILY_CLOCK.search(page_text)
+def _daily_header(page: pymupdf.Page, session: date) -> datetime:
+    first_lines = normalize("NFKC", page.get_text()).splitlines()[:2]
+    heading = _DAILY_SESSION.search(first_lines[0]) if first_lines else None
+    if heading is None or _session(heading[1], "%Y/%m/%d") != session:
+        raise ExtractError(f"daily report session header mismatch on page {page.number + 1}")
+    issue = _DAILY_CLOCK.search(first_lines[1]) if len(first_lines) == 2 else None
     if issue is None:
-        raise ExtractError("missing printed daily report issue time")
-    issue_at = datetime.strptime(
+        raise ExtractError(f"missing issue time on page {page.number + 1}")
+    return datetime.strptime(
         f"{issue[3]} {issue[2]} " + {"ص": "AM", "م": "PM"}[issue[1]], "%Y/%m/%d %I:%M:%S %p"
     ).replace(tzinfo=CAIRO)
+
+
+def _daily(doc: pymupdf.Document) -> dict:
+    if len(doc) < 17:
+        raise ExtractError("unrecognized daily report length")
+    session = _session(doc[0].get_text())
+    issue_at = _daily_header(doc[2], session)
+    for i in (4, 5, 14, 15):
+        if _daily_header(doc[i], session).date() != issue_at.date():
+            raise ExtractError(f"issue date mismatch on page {i + 1}")
     for i, section in ((14, "سوق الشركات الصغيرة والمتوسطة"), (15, "السوق الرئيسي")):
         heading = normalize("NFKC", doc[i].get_text())
         if section not in heading or "بدون الصفقات" not in heading:
             raise ExtractError(f"missing equity section boundary on page {i + 1}")
+    # The special list uses a different layout with sector P/E. Every earlier
+    # page in the main equity section must contain a valid continuation table.
+    main_end = next((
+        i for i in range(16, len(doc))
+        if "Sector\nP/E" in doc[i].get_text()
+    ), None)
+    if main_end is None:
+        raise ExtractError("missing end of the main equity section")
     return {
         "document_type": "daily_market_report",
         "session_date": session.isoformat(),
@@ -288,7 +302,7 @@ def _daily(doc: pymupdf.Document) -> dict:
             "indices": _indexes(doc[2]),
             "market_totals": _totals(doc[4], session),
             "investor_flows": _flows(doc[5]),
-            "equity_trades": _equities(doc, 14, "sme") + _equities(doc, 15, "main"),
+            "equity_trades": _equities(doc, 14, 15, "sme") + _equities(doc, 15, main_end, "main"),
         },
     }
 
