@@ -96,6 +96,19 @@ flowchart LR
 - **Research Hub:** Egypt Macro/FX, Rule-Tagged Disclosures, EODHD vs. Official Reconciliation, Corporate Actions (`Upcoming`, `Official EGX`, `Multi-year dividends`, `Splits (EODHD)` tabs + `MACRO` pill), TradingView Fundamentals search (`250ms` debounce), **Research Admission Readiness** gate card, Numeric Fact Verification, and Scorecards.
 - **Dockview Terminal & Light/Dark Themes:** Workspace views, ML/Quant panels, and persisted Hydrogen drawer (`sessionStorage` history, quick commands, `Retry` on failure, inline markdown).
 
+### 5. AER Local-First Terminal (`aer/`)
+- **DuckDB + Telda-Style Streamlit Terminal:** Standalone lightweight terminal under `aer/` powered by `tradingview-screener` bulk EGX quotes & dividend dates, Mubasher EGX + official EGX BFF disclosures (`pipeline/radar.py`), deterministic `Decimal(10,4)` / `Africa/Cairo` parsing with `/ 100` piastres guard (`pipeline/refinery.py`), qualitative-only `gemini-4-hydrogen` classification via `google-genai` Interactions API (`pipeline/hydrogen_brain.py`), SHA-256 single-writer synchronization (`pipeline/sync.py`), and a strict `read_only=True` (`@st.cache_data(ttl=30)`) dashboard with Obsidian/Logseq deep-links (`app/terminal.py`).
+- **Strict Boundaries:** Zero financial math or numeric/date parsing inside LLM schemas; only `pipeline/sync.py` opens a read-write connection to `aer/data/aer.duckdb`.
+
+```powershell
+Set-Location aer
+uv venv .venv --python 3.12
+uv pip install --python .venv\Scripts\python.exe -r requirements.txt pytest
+.venv\Scripts\python.exe -m pipeline.sync
+.venv\Scripts\python.exe -m streamlit run app/terminal.py
+.venv\Scripts\python.exe -m pytest tests/test_aer_invariants.py -v
+```
+
 ---
 
 ## Quick Start (Windows PowerShell & Local Shell)
@@ -168,8 +181,9 @@ CSV schemas and provenance contracts live in [docs/schemas/csv_import.md](docs/s
 | `src/egxlab/extract/` | Document extraction, bilingual disclosure tagger, source-verified numeric gate |
 | `web/` | React 19 + TypeScript + Vite 8 + TanStack Query + Dockview UI (`src/` & `e2e/`) |
 | `scripts/` | Windows verification stamp harness (`verify.ps1`), launchers (`egx_app.ps1`), scheduled collector pipelines |
+| `aer/` | Standalone local-first AER Streamlit + DuckDB EGX terminal (`pipeline/`, `app/terminal.py`, `tests/`) |
 | `tests/` | Shared financial invariants (`tests/invariants/`), unit suites (`tests/unit/`), PowerShell harnesses (`tests/ps/`) |
-| `.github/workflows/ci.yml` | GitHub Actions CI (`Frontend` on `ubuntu-latest`, `Python` on `windows-latest` locked to `uv.lock`) |
+| `.github/workflows/ci.yml` | GitHub Actions CI (`Frontend` on `ubuntu-latest`, `Python` on `windows-latest` locked to `uv.lock`, `AER Terminal` on `ubuntu-latest`) |
 | `docs/` | Runbooks, architecture decision records (`DR-002`–`DR-014`), release acceptance, task ledgers (`T-001`–`T-137`) |
 
 ---

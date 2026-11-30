@@ -1,0 +1,9 @@
+tradingview-screener
+duckdb
+streamlit
+pandas
+pydantic>=2.0
+google-genai>=3.2.0
+httpx
+beautifulsoup4
+pdfplumber

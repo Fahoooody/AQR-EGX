@@ -1,0 +1,13 @@
+# Local databases & archived binary disclosures
+data/*.duckdb
+data/*.duckdb.wal
+data/raw_pdfs/
+
+# Environment & credentials
+.env
+
+# Python / virtual environments
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
