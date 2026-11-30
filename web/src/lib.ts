@@ -95,7 +95,7 @@ export interface UrlState {
   /** The security (ISIN) open on the Market data page. Never a report security: this page is not part of a report. */
   market?: string;
   /** The supplemental feed inside Market Data. An absent value opens the collected snapshot. */
-  marketView?: "live";
+  marketView?: "live" | "pulse";
   /** The saved-question thread open on the Research page. A record key never fits: ``ID`` excludes ``@``, so
    *  ``t_…@r2`` in this slot is reported invalid instead of quietly selecting another revision. */
   q?: string;
@@ -120,7 +120,8 @@ export function parseUrl(search: string): UrlState {
   const legacyTerminal = !simple && (!known || v === "overview")
     && ((WORKSPACES as readonly string[]).includes(q.get("ws") ?? "") || ID.test(q.get("panel") ?? ""));
   const st: UrlState = { view: legacyTerminal ? "terminal" : known ? (v as View) : simple ? "overview" : "home" };
-  if (st.view === "market" && (q.get("marketView") === "live" || q.get("view") === "aer")) st.marketView = "live";
+  const marketView = q.get("view") === "aer" ? "live" : q.get("marketView");
+  if (st.view === "market" && (marketView === "live" || marketView === "pulse")) st.marketView = marketView;
   const r = q.get("report");
   const invalid: NonNullable<UrlState["invalid"]> = [];
   if (r && ID.test(r)) st.report = r;
@@ -157,7 +158,7 @@ export function toSearch(st: UrlState): string {
   if (st.panel) q.set("panel", st.panel);
   if (st.series) q.set("series", st.series);
   if (st.market) q.set("market", st.market);
-  if (st.view === "market" && st.marketView === "live") q.set("marketView", st.marketView);
+  if (st.view === "market" && st.marketView) q.set("marketView", st.marketView);
   if (st.q) q.set("q", st.q);
   return `?${q.toString()}`;
 }

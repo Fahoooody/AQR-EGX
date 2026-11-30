@@ -7,7 +7,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { UrlState } from "./lib";
+import { parseUrl, toSearch, type UrlState } from "./lib";
 
 const META = {
   api_version: "egx-api/1", mode: "real", demo: false, origins: [], context: "MARKET_DATA",
@@ -18,6 +18,7 @@ const META = {
 // (CONTRACT.md §3–§4, src/egxlab/api/contracts.py), not invented fields.
 const H = vi.hoisted(() => ({
   status: null as unknown, list: null as unknown, card: null as unknown, history: null as unknown,
+  pulse: null as unknown,
   calls: { status: 0, list: 0 },
 }));
 vi.mock("./api", async (orig) => {
@@ -26,6 +27,7 @@ vi.mock("./api", async (orig) => {
     ...real,
     api: {
       ...real.api,
+      marketPulse: () => Promise.resolve(H.pulse),
       marketStatus: () => { H.calls.status += 1; return Promise.resolve(H.status); },
       marketSecurities: () => { H.calls.list += 1; return Promise.resolve(H.list); },
       marketSecurity: () => Promise.resolve(H.card),
@@ -37,7 +39,7 @@ vi.mock("./api", async (orig) => {
 
 import { ApiError } from "./api";
 import { MarketDataPage } from "./pages/MarketData";
-import { envelope, MarketSecurityCard, MarketStatus } from "./schemas";
+import { envelope, MarketPulse, MarketSecurityCard, MarketStatus } from "./schemas";
 
 const row = (over: Record<string, unknown> = {}) => ({
   isin: "EGS60182C010", name_en: "Commercial International Bank", ticker: "COMI.CA", instrument_type: "EQUITY",
@@ -834,5 +836,29 @@ describe("official market notices", () => {
     const selected = await screen.findByRole("region", { name: "Official notices for this security" });
     await within(selected).findByText(/Applicable notice/);
     expect(within(selected).queryByText(/Unrelated security notice|Market calendar item/)).toBeNull();
+  });
+});
+
+describe("What changed inside Market data", () => {
+  it("shows dated coverage and links unusual volume to the security snapshot", async () => {
+    H.pulse = envelope(MarketPulse).parse({
+      meta: META,
+      data: {
+        snapshot_file: "market_snapshot.json", observed_date: "2026-10-25", previous_observed_date: "2026-10-22",
+        equities: 5, with_history: 4, breadth_coverage: 3, advancing: 2, declining: 1, unchanged: 0,
+        volume_coverage: 2, baseline_count: 20, volume_threshold: "2", unusual_count: 1,
+        unusual: [{ isin: "EGS60182C010", ticker: "COMI.CA", volume: "250", median_volume: "100", multiple: "2.5" }],
+      },
+    });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const go = vi.fn();
+    const url = parseUrl("?view=market&marketView=pulse");
+    expect(toSearch(url)).toBe("?view=market&marketView=pulse");
+    render(<QueryClientProvider client={qc}><MarketDataPage url={url} go={go} theme="light" mode="real" /></QueryClientProvider>);
+    expect(screen.getByRole("button", { name: "What changed" }).getAttribute("aria-pressed")).toBe("true");
+    expect(await screen.findByText(/covers 3 of 5 equities/)).toBeTruthy();
+    expect(screen.getByText(/2 of 5 equities had enough volume data/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "COMI.CA" }));
+    expect(go).toHaveBeenCalledWith({ market: "EGS60182C010", marketView: undefined, invalid: undefined }, true);
   });
 });

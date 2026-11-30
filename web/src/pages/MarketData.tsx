@@ -19,6 +19,7 @@ import type {
 import { SimplePageNav } from "../simple/SimplePageNav";
 import { OfficialNotices } from "./OfficialNotices";
 import { LiveMarketFeed } from "./Aer";
+import { MarketPulse } from "./MarketPulse";
 import { BCard, BHead, BPage } from "../shell/Bento";
 import { TickStrip } from "./overview/charts";
 import { ScrollRegion } from "../scrollRegion";
@@ -1067,14 +1068,27 @@ interface MarketDataPageProps {
 
 export function MarketDataPage({ url, go, theme, mode }: MarketDataPageProps) {
   const live = url.marketView === "live";
+  const pulse = url.marketView === "pulse";
   const navigation = (
     <div className="ob-row ob-wrap">
       <div className="seg ob-seg" role="group" aria-label="Market data sections">
-        <button type="button" aria-pressed={!live} onClick={() => go({ marketView: undefined }, true)}>Market snapshot</button>
+        <button type="button" aria-pressed={!live && !pulse} onClick={() => go({ marketView: undefined }, true)}>Market snapshot</button>
+        <button type="button" aria-pressed={pulse} onClick={() => go({ marketView: "pulse" }, true)}>What changed</button>
         <button type="button" aria-pressed={live} onClick={() => go({ marketView: "live" }, true)}>Quotes, dividends &amp; news</button>
       </div>
     </div>
   );
+  if (pulse) {
+    return (
+      <BPage title="Market data" sub="What changed · retained EGX records">
+        {navigation}
+        <MarketPulse openSecurity={(isin) => {
+          const invalid = url.invalid?.filter((key) => key !== "market");
+          go({ market: isin, marketView: undefined, invalid: invalid?.length ? invalid : undefined }, true);
+        }} />
+      </BPage>
+    );
+  }
   if (live) {
     return (
       <BPage title="Market data" sub="Quotes, dividends and news · research only">

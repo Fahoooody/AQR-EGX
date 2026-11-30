@@ -1353,6 +1353,31 @@ class MarketStatus(Model):
     notes: list[str] = Field(default_factory=list)
 
 
+class MarketPulseVolumeRow(Model):
+    isin: str
+    ticker: str
+    volume: str
+    median_volume: str
+    multiple: str
+
+
+class MarketPulse(Model):
+    snapshot_file: str | None = None
+    observed_date: date | None = None
+    previous_observed_date: date | None = None
+    equities: int
+    with_history: int
+    breadth_coverage: int
+    advancing: int
+    declining: int
+    unchanged: int
+    volume_coverage: int
+    baseline_count: int
+    volume_threshold: str
+    unusual_count: int
+    unusual: list[MarketPulseVolumeRow]
+
+
 class MarketObservedNumber(Model):
     """A number the source returned, with the state of that observation (never a silently substituted zero)."""
     value: Num
