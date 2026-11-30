@@ -54,6 +54,9 @@ jobs:
   python:
     name: Python (pytest)
     runs-on: windows-latest
+    env:
+      OPENBLAS_CORETYPE: Haswell
+      NPY_DISABLE_CPU_FEATURES: AVX512F,AVX512CD,AVX512_SKX,AVX512_CNL,AVX512_ICL,AVX512_SPR
     defaults:
       run:
         shell: bash
@@ -77,6 +80,7 @@ jobs:
         run: |
           uv run --no-sync pytest -q -n auto --timeout=120 \
             tests/invariants \
+            tests/unit/test_t138_fixes.py \
             tests/unit/test_t137_audit_hardening.py \
             tests/unit/test_corporate_actions_and_fundamentals.py \
             tests/unit/test_hydrogen_agent.py \
