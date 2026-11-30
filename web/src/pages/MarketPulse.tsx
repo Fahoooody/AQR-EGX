@@ -32,12 +32,14 @@ export function MarketPulse({ openSecurity }: { openSecurity: (isin: string) => 
         {pulse.previous_observed_date
           ? `Close comparison with ${day(pulse.previous_observed_date)} covers ${pulse.breadth_coverage} of ${pulse.equities} equities.`
           : "A second observed date is needed for a close comparison."}
-        {" "}Closes use the recorded price basis. Missing rows remain outside the counts.
+        {" "}These counts compare reported closes. Split and other corporate-action adjustments are unverified and can
+        affect the reported moves. Missing rows remain outside the counts.
       </p>
       <Section title="Unusual volume" id="md-unusual-volume">
         <p className="ob-muted">
           At least {num(pulse.volume_threshold, 0)}× the median of the prior {pulse.baseline_count} observed market dates.
-          {" "}{pulse.volume_coverage} of {pulse.equities} equities had enough volume data.
+          {" "}{pulse.volume_coverage} of {pulse.equities} equities had enough volume data. Volume is in reported shares.
+          Splits and other capital changes can affect the comparison.
         </p>
         {!pulse.volume_coverage ? <p>Insufficient comparable volume history.</p>
           : !pulse.unusual_count ? <p>No covered equity reached the threshold.</p>

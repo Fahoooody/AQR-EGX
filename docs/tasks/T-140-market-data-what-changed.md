@@ -19,7 +19,7 @@ Editable: this task record, src/egxlab/api/app.py, src/egxlab/api/contracts.py, 
 ## Acceptance
 
 - [ ] What changed is reachable and shareable from Market Data.
-- [ ] Dated breadth uses an exact pair of dates with denominators and clear missing coverage. Non-equities and untrusted series are excluded.
+- [ ] Dated reported-close breadth uses the same exact pair of dates for each included equity, with denominators and missing coverage. Non-equities, quarantined and unreadable series are excluded. Unknown corporate-action adjustments are disclosed.
 - [ ] Relative volume uses each equity's prior 20 exact observed market dates, excludes the measured date and displays only complete, positive-median histories.
 - [ ] An uncovered feed has an explicit empty state. Missing history cannot establish a holiday, suspension or no-trade session.
 - [ ] Verify calculation, route and frontend. Independent review for the derived financial data.

@@ -858,6 +858,7 @@ describe("What changed inside Market data", () => {
     expect(screen.getByRole("button", { name: "What changed" }).getAttribute("aria-pressed")).toBe("true");
     expect(await screen.findByText(/covers 3 of 5 equities/)).toBeTruthy();
     expect(screen.getByText(/2 of 5 equities had enough volume data/)).toBeTruthy();
+    expect(screen.getByText(/corporate-action adjustments are unverified/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "COMI.CA" }));
     expect(go).toHaveBeenCalledWith({ market: "EGS60182C010", marketView: undefined, invalid: undefined }, true);
   });
