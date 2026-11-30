@@ -370,7 +370,7 @@ def test_scheduler_runs_market_before_enrichment_and_desktop_forwards_enrichment
     pwsh = shutil.which("powershell.exe") or shutil.which("pwsh")
     if pwsh is not None:
         proc = subprocess.run(
-            [pwsh, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(sched), "-DryRun"],
+            [pwsh, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(sched), "-AppRoot", str(ROOT), "-DryRun"],
             capture_output=True,
             text=True,
             check=True,
