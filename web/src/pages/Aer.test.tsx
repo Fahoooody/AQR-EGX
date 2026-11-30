@@ -20,7 +20,8 @@ vi.mock("../api", async (orig) => {
   };
 });
 
-import { AerPage } from "./Aer";
+import { MarketDataPage } from "./MarketData";
+import { parseUrl, toSearch } from "../lib";
 
 const META = {
   api_version: "egx-api/1",
@@ -147,14 +148,23 @@ afterEach(() => {
 
 function renderAer(mode: "real" | "demo" = "real") {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const go = vi.fn();
   render(
     <QueryClientProvider client={qc}>
-      <AerPage mode={mode} url={{ view: "aer" }} go={() => undefined} theme="dark" />
+      <MarketDataPage mode={mode} url={parseUrl("?view=aer")} go={go} theme="dark" />
     </QueryClientProvider>,
   );
+  return go;
 }
 
-describe("AerPage integration", () => {
+describe("the live feed inside Market data", () => {
+  it("preserves old links as a section of Market data", () => {
+    const current = parseUrl("?view=aer");
+    expect(current).toEqual({ view: "market", marketView: "live" });
+    expect(toSearch(current)).toBe("?view=market&marketView=live");
+    expect(parseUrl(toSearch(current))).toEqual(current);
+    expect(parseUrl("?view=market")).toEqual({ view: "market" });
+  });
   it("renders AQR-linked holdings filters, decimal payouts, news filters, Obsidian links, and sync trigger", async () => {
     M.overview.mockResolvedValue(SAMPLE_PAYLOAD);
     M.sync.mockResolvedValue({
@@ -162,7 +172,12 @@ describe("AerPage integration", () => {
       data: { ok: true, message: "AER sync complete -> quotes=298 news=25 events=37", quotes: 298, news: 25, events: 37 },
     });
 
-    renderAer("real");
+    const go = renderAer("real");
+
+    expect(screen.getByRole("heading", { level: 1, name: "Market data" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Quotes, dividends & news" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Market snapshot" }));
+    expect(go).toHaveBeenCalledWith({ marketView: undefined }, true);
 
     expect(await screen.findByText(/Portfolio linked to live AQR-EGX holdings/)).toBeTruthy();
     expect(screen.getByText("EGP 3.1644")).toBeTruthy();
@@ -192,7 +207,7 @@ describe("AerPage integration", () => {
 
     renderAer("demo");
 
-    expect(await screen.findByText("AER Live unavailable in demo mode")).toBeTruthy();
+    expect(await screen.findByText("Live feed unavailable in demo mode")).toBeTruthy();
     const syncBtn = screen.getByRole("button", { name: "Sync live data" }) as HTMLButtonElement;
     expect(syncBtn.disabled).toBe(true);
   });

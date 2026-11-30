@@ -18,6 +18,7 @@ import type {
 } from "../schemas";
 import { SimplePageNav } from "../simple/SimplePageNav";
 import { OfficialNotices } from "./OfficialNotices";
+import { LiveMarketFeed } from "./Aer";
 import { BCard, BHead, BPage } from "../shell/Bento";
 import { TickStrip } from "./overview/charts";
 import { ScrollRegion } from "../scrollRegion";
@@ -1057,9 +1058,35 @@ function SecurityDetail({ isin, invalid, theme, feed }: { isin: string; invalid:
 
 // ------------------------------------------------------------------------------------------------ the page
 
-export function MarketDataPage({ url, go, theme }: {
-  url: UrlState; go: (patch: Partial<UrlState>, push?: boolean) => void; theme: string;
-}) {
+interface MarketDataPageProps {
+  url: UrlState;
+  go: (patch: Partial<UrlState>, push?: boolean) => void;
+  theme: string;
+  mode: "demo" | "real";
+}
+
+export function MarketDataPage({ url, go, theme, mode }: MarketDataPageProps) {
+  const live = url.marketView === "live";
+  const navigation = (
+    <div className="ob-row ob-wrap">
+      <div className="seg ob-seg" role="group" aria-label="Market data sections">
+        <button type="button" aria-pressed={!live} onClick={() => go({ marketView: undefined }, true)}>Market snapshot</button>
+        <button type="button" aria-pressed={live} onClick={() => go({ marketView: "live" }, true)}>Quotes, dividends &amp; news</button>
+      </div>
+    </div>
+  );
+  if (live) {
+    return (
+      <BPage title="Market data" sub="Quotes, dividends and news · research only">
+        {navigation}
+        <LiveMarketFeed mode={mode} />
+      </BPage>
+    );
+  }
+  return <MarketSnapshot url={url} go={go} theme={theme} navigation={navigation} />;
+}
+
+function MarketSnapshot({ url, go, theme, navigation }: Omit<MarketDataPageProps, "mode"> & { navigation: ReactNode }) {
   const status = useQuery({ queryKey: ["market-status"], queryFn: api.marketStatus, retry: false });
   const qc = useQueryClient();
   const [text, setText] = useState("");
@@ -1145,6 +1172,7 @@ export function MarketDataPage({ url, go, theme }: {
     <BPage title="Market data" sub="Collected market records, read now · separate from the daily reports"
       ctrls={<button type="button" className="ob-link-btn aq-ctrl-btn" onClick={() => void refresh()} disabled={status.isFetching}
         title="Re-read the snapshot this application serves. This does not run a collection or a build.">{refreshing ? "Refreshing…" : "Refresh"}</button>}>
+      {navigation}
       <p className="tiny" style={{ margin: 0 }}>
         Collected market records, read now from the market snapshot. This page is separate from the daily reports: it
         shows what was collected and what is wrong with it, not what any report used.

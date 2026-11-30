@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { api } from "../api";
-import { num, type UrlState } from "../lib";
+import { num } from "../lib";
 import type { TAerEventRow, TAerNewsRow, TAerQuoteRow } from "../schemas";
 import { Empty, ErrorBox, Loading, Note } from "../ui";
 import "./aer.css";
@@ -9,13 +9,6 @@ import "./aer.css";
 type Segment = "All" | "Portfolio" | "Watchlist";
 type SentimentFilter = "All" | "Bullish" | "Bearish" | "Neutral";
 type SortCol = "ticker" | "name" | "sector" | "close" | "change_pct" | "div_yield" | "pe_ttm" | "market_cap" | "volume";
-
-interface AerPageProps {
-  mode: "demo" | "real";
-  url: UrlState;
-  go: (patch: Partial<UrlState>, push?: boolean) => void;
-  theme: string;
-}
 
 function cairoTodayIso(): string {
   return new Intl.DateTimeFormat("en-CA", {
@@ -58,7 +51,7 @@ function filterRows<T extends { ticker?: string | null }>(rows: T[], segment: Se
   return rows.filter((r) => r.ticker && wanted.has(r.ticker.toUpperCase()));
 }
 
-export function AerPage({ mode }: AerPageProps) {
+export function LiveMarketFeed({ mode }: { mode: "demo" | "real" }) {
   const queryClient = useQueryClient();
   const [segment, setSegment] = useState<Segment>("All");
   const [includeRecent, setIncludeRecent] = useState(false);
@@ -143,7 +136,7 @@ export function AerPage({ mode }: AerPageProps) {
     }
   };
 
-  if (aerQuery.isLoading) return <Loading what="Loading AER terminal" />;
+  if (aerQuery.isLoading) return <Loading what="Loading quotes, dividends and news" />;
   if (aerQuery.error) return <ErrorBox error={aerQuery.error} onRetry={() => void aerQuery.refetch()} />;
 
   const holdingsSourceLabel =
@@ -155,10 +148,10 @@ export function AerPage({ mode }: AerPageProps) {
   const nextEventDate = upcomingEvents[0]?.event_date ?? "None scheduled";
 
   return (
-    <div className="ob aq-page aer-page">
+    <div className="aer-page">
       <div className="aer-hero">
         <div>
-          <h1 style={{ margin: 0, fontSize: "1.45rem" }}>AER Live &middot; Egyptian Equities Research</h1>
+          <h2 className="ob-ttl">Live feed</h2>
           <div className="aer-hero-meta">
             <span className="aer-pill aer-pill-neut">{d?.admission ?? "RESEARCH_ONLY"}</span>
             <span>DuckDB read-only</span>
@@ -182,7 +175,7 @@ export function AerPage({ mode }: AerPageProps) {
             type="button"
             className="btn primary"
             disabled={mode !== "real" || syncMut.isPending}
-            title={mode !== "real" ? "Live AER sync is refused in demo mode." : "Run aer/pipeline/sync.py"}
+            title={mode !== "real" ? "Live sync is unavailable in demo mode." : "Collect the latest quotes, dividends and news."}
             onClick={() => syncMut.mutate()}
           >
             {syncMut.isPending ? "Syncing live data…" : "Sync live data"}
@@ -198,10 +191,10 @@ export function AerPage({ mode }: AerPageProps) {
       {syncMut.error ? <ErrorBox error={syncMut.error} /> : null}
 
       {!d || d.status !== "AVAILABLE" ? (
-        <Empty title={mode === "demo" ? "AER Live unavailable in demo mode" : "AER DuckDB snapshot not populated yet"} icon="stock">
+        <Empty title={mode === "demo" ? "Live feed unavailable in demo mode" : "Live feed unavailable"} icon="stock">
           {mode === "demo"
             ? "Switch to real mode to inspect live EGX quotes, upcoming dividend events, and Mubasher/EGX disclosures."
-            : "Click Sync live data above or run python -m pipeline.sync inside aer/ to populate data/aer.duckdb."}
+            : "Select Sync live data to collect quotes, dividends and news."}
         </Empty>
       ) : (
         <>

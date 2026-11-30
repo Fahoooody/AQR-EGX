@@ -364,6 +364,7 @@ describe("T-137 MarketData SecurityDetail external enrichment", () => {
 
     renderWithQuery(
       <MarketDataPage
+        mode="real"
         url={{ view: "market", market: "EGS60182C010" }}
         go={() => {}}
         theme="light"

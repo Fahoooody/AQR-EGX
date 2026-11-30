@@ -74,7 +74,7 @@ export function agree(n: number, one: string, many: string): string {
 
 // ------------------------------------------------------------------------------------------------ URL state
 /** ``home`` is the widget home, the first screen (T-053); ``terminal`` is the dense panel workspace. */
-export const VIEWS = ["home", "overview", "stock", "portfolio", "research", "system", "workspace", "market", "terminal", "aer"] as const;
+export const VIEWS = ["home", "overview", "stock", "portfolio", "research", "system", "workspace", "market", "terminal"] as const;
 export type View = (typeof VIEWS)[number];
 
 /** Terminal workspaces, inside the ``terminal`` view. */
@@ -94,6 +94,8 @@ export interface UrlState {
   series?: string;
   /** The security (ISIN) open on the Market data page. Never a report security: this page is not part of a report. */
   market?: string;
+  /** The supplemental feed inside Market Data. An absent value opens the collected snapshot. */
+  marketView?: "live";
   /** The saved-question thread open on the Research page. A record key never fits: ``ID`` excludes ``@``, so
    *  ``t_…@r2`` in this slot is reported invalid instead of quietly selecting another revision. */
   q?: string;
@@ -112,12 +114,13 @@ const ID = /^[A-Za-z0-9._:-]{1,80}$/;
  *  An address with nothing usable opens the widget home. */
 export function parseUrl(search: string): UrlState {
   const q = new URLSearchParams(search);
-  const v = q.get("view");
+  const v = q.get("view") === "aer" ? "market" : q.get("view");
   const simple = q.get("ui") === "simple";
   const known = (VIEWS as readonly string[]).includes(v ?? "");
   const legacyTerminal = !simple && (!known || v === "overview")
     && ((WORKSPACES as readonly string[]).includes(q.get("ws") ?? "") || ID.test(q.get("panel") ?? ""));
   const st: UrlState = { view: legacyTerminal ? "terminal" : known ? (v as View) : simple ? "overview" : "home" };
+  if (st.view === "market" && (q.get("marketView") === "live" || q.get("view") === "aer")) st.marketView = "live";
   const r = q.get("report");
   const invalid: NonNullable<UrlState["invalid"]> = [];
   if (r && ID.test(r)) st.report = r;
@@ -154,6 +157,7 @@ export function toSearch(st: UrlState): string {
   if (st.panel) q.set("panel", st.panel);
   if (st.series) q.set("series", st.series);
   if (st.market) q.set("market", st.market);
+  if (st.view === "market" && st.marketView === "live") q.set("marketView", st.marketView);
   if (st.q) q.set("q", st.q);
   return `?${q.toString()}`;
 }

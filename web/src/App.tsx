@@ -18,7 +18,6 @@ const ResearchPage = lazy(() => import("./pages/Research").then((m) => ({ defaul
 const SystemPage = lazy(() => import("./pages/System").then((m) => ({ default: m.SystemPage })));
 const WorkspacePage = lazy(() => import("./pages/Workspace").then((m) => ({ default: m.WorkspacePage })));
 const MarketDataPage = lazy(() => import("./pages/MarketData").then((m) => ({ default: m.MarketDataPage })));
-const AerPage = lazy(() => import("./pages/Aer").then((m) => ({ default: m.AerPage })));
 const HydrogenAgent = lazy(() => import("./shell/HydrogenAgent").then((m) => ({ default: m.HydrogenAgent })));
 
 export interface PageProps {
@@ -40,7 +39,6 @@ export const DESTINATIONS: { view: View; label: string; icon: string }[] = [
   { view: "system", label: "Data & system", icon: "server" },
   { view: "workspace", label: "Advanced workspace", icon: "grid" },
   { view: "terminal", label: "Terminal", icon: "grid" },
-  { view: "aer", label: "AER Live", icon: "stock" },
 ];
 
 /** A notice's full sentence, with a one-line version shown instead on a phone; assistive tech always reads the full one. */
@@ -122,6 +120,7 @@ export function App() {
   const go = useCallback((patch: Partial<UrlState>, push = false) => {
     setUrl((cur) => {
       const next = { ...cur, ...patch };
+      if (next.view !== "market" || (patch.view && !("marketView" in patch))) delete next.marketView;
       // the terminal's workspace and panel belong to the terminal: leaving it drops them, so an address never mixes a
       // page with a workspace (and a page address cannot be mistaken for an old terminal address)
       if (next.view !== "terminal" && !("ws" in patch)) { delete next.ws; delete next.panel; }
@@ -162,7 +161,8 @@ export function App() {
     if (action.kind === "navigate") {
       const p = action.params;
       const patch: Partial<UrlState> = {
-        view: (p.view as View) || "home",
+        view: p.view === "aer" ? "market" : (p.view as View) || "home",
+        marketView: p.view === "aer" ? "live" : undefined,
         stock: typeof p.stock === "string" ? p.stock : undefined,
         market: typeof p.market === "string" ? p.market : undefined,
         series: typeof p.series === "string" ? p.series : undefined,
@@ -281,7 +281,7 @@ export function App() {
         ) : null}
         {/* The market view reads no report at all, so a home without a daily-report database must not present its
             absence as a failure of the market data. Every view that does use reports still shows this. */}
-        {reports.error && url.view !== "market" && url.view !== "aer" ? <ErrorBox error={reports.error} onRetry={() => void reports.refetch()} /> : null}
+        {reports.error && url.view !== "market" ? <ErrorBox error={reports.error} onRetry={() => void reports.refetch()} /> : null}
         {reports.isLoading ? <Loading what="Loading reports" /> : null}
       </div>
 
@@ -332,7 +332,7 @@ export function App() {
         ) : null}
         {!mode ? (session.error ? <ErrorBox error={session.error} onRetry={() => void session.refetch()} /> : <Loading what="Starting EGX Quant Lab" />) : null}
         <ErrorBoundary
-          resetKey={`${url.view}:${url.stock ?? ""}:${url.report ?? ""}:${url.market ?? ""}:${url.series ?? ""}:${url.q ?? ""}:${url.ws ?? ""}`}
+          resetKey={`${url.view}:${url.stock ?? ""}:${url.report ?? ""}:${url.market ?? ""}:${url.marketView ?? ""}:${url.series ?? ""}:${url.q ?? ""}:${url.ws ?? ""}`}
           onReset={() => go({ view: "home" }, true)}
         >
           <Suspense fallback={<Loading />}>
@@ -348,8 +348,7 @@ export function App() {
           ) : null}
           {url.view === "workspace" && props ? <WorkspacePage {...props} /> : null}
           {url.view === "research" && mode ? <ResearchPage mode={mode} go={go} url={url} theme={theme} /> : null}
-          {url.view === "market" && mode ? <MarketDataPage url={url} go={go} theme={theme} /> : null}
-          {url.view === "aer" && mode ? <AerPage mode={mode} go={go} url={url} theme={theme} /> : null}
+          {url.view === "market" && mode ? <MarketDataPage url={url} go={go} theme={theme} mode={mode} /> : null}
           {url.view === "system" && mode ? <SystemPage rid={report?.report_id} theme={theme} mode={mode} go={go} url={url} /> : null}
           </Suspense>
         </ErrorBoundary>

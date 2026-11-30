@@ -101,7 +101,7 @@ const card = (over: Record<string, unknown> = {}) => ({
 
 function mount(url: UrlState) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={qc}><MarketDataPage url={url} go={() => undefined} theme="light" /></QueryClientProvider>);
+  render(<QueryClientProvider client={qc}><MarketDataPage url={url} go={() => undefined} theme="light" mode="real" /></QueryClientProvider>);
 }
 
 // jsdom has neither of these; the charting library asks for both. They are environment shims only — nothing about the
