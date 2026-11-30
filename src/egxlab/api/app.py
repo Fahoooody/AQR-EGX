@@ -37,6 +37,7 @@ from starlette.staticfiles import StaticFiles
 
 from egxlab import contracts as C
 from egxlab.agents.hydrogen import HydrogenService
+from egxlab.api import aer_view as AER
 from egxlab.api import contracts as A
 from egxlab.api import enrichment_view as EV
 from egxlab.api import layouts as LAY
@@ -59,7 +60,7 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
 WRITE_ACTIONS = ["record-fill", "record-cash", "record-correction", "approve-strategy", "save-layout", "ml-build-dataset",
                  "ml-run", "ml-tune", "candidate", "quant-run", "quant-preset-save", "quant-study-run", "save-question",
                  "fee-profile-save", "execution-profile-save", "shorting-profile-save", "numeric-fact-verify",
-                 "agent-chat", "agent-reset"]
+                 "agent-chat", "agent-reset", "aer-sync"]
 FEE_PROFILE_EFFECT = ("SCENARIO ASSUMPTION saved in this home: runs that name this profile from now on use the new "
                       "version; results already recorded keep the version they ran with. Not a verified fee schedule, "
                       "and it changes no ledger entry.")
@@ -117,7 +118,8 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
                staging_home: Path | None = None, bridge_home: Path | None = None, dist: Path | None = None,
                candidate_package: Path | None = None, market_home: Path | None = None,
                instance_id: str | None = None, macro_home: Path | None = None,
-               disclosure_home: Path | None = None, enrichment_home: Path | None = None) -> Starlette:
+               disclosure_home: Path | None = None, enrichment_home: Path | None = None,
+               aer_db_path: Path | None = None, aer_holdings_path: Path | None = None) -> Starlette:
     svc = ReadService(settings)
     staging = StagingService(svc, staging_home, bridge_home, collector_root)
     market = MarketService(svc, market_home)
@@ -717,6 +719,14 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
             status=r.query_params.get("status"),
             limit=_qp_strict_int(r, "limit", 250),
         ))),
+        R("/api/v1/research/aer", read(lambda r: AER.aer_overview(
+            svc,
+            aer_db_path=aer_db_path,
+            holdings_path=aer_holdings_path,
+        ))),
+        R("/api/v1/actions/aer-sync", write(AER.AerSyncIn, lambda _r, p: AER.run_aer_sync(
+            svc, p, aer_db_path=aer_db_path,
+        )), methods=["POST"]),
         R("/api/v1/questions", read(question_list)),
         R("/api/v1/questions/{thread_id}", read(question_detail)),
         R("/api/v1/system", read(system)),

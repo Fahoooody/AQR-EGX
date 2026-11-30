@@ -235,6 +235,9 @@ export const api = {
   }) => send("POST", "/agent/chat", body, S.HydrogenChatOut),
   agentReset: (session_id?: string | null) =>
     send("POST", "/agent/reset", { session_id: session_id ?? null }, S.HydrogenResetOut),
+  aerOverview: () => get("/research/aer", S.AerOverviewOut),
+  aerSync: (body: { quotes_only?: boolean; news_only?: boolean; disclosures_only?: boolean } = {}) =>
+    send("POST", "/actions/aer-sync", body, S.AerSyncOut),
 };
 
 export const fetchScorecards = api.scorecards;

@@ -74,7 +74,7 @@ export function agree(n: number, one: string, many: string): string {
 
 // ------------------------------------------------------------------------------------------------ URL state
 /** ``home`` is the widget home, the first screen (T-053); ``terminal`` is the dense panel workspace. */
-export const VIEWS = ["home", "overview", "stock", "portfolio", "research", "system", "workspace", "market", "terminal"] as const;
+export const VIEWS = ["home", "overview", "stock", "portfolio", "research", "system", "workspace", "market", "terminal", "aer"] as const;
 export type View = (typeof VIEWS)[number];
 
 /** Terminal workspaces, inside the ``terminal`` view. */

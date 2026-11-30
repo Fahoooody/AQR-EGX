@@ -246,6 +246,33 @@ function TerminalPreview() {
   );
 }
 
+function AerPreview({ mode }: { mode: "demo" | "real" }) {
+  const a = useQuery({ queryKey: ["aer"], queryFn: api.aerOverview, retry: false });
+  if (mode === "demo") {
+    return <Why title="Real mode only">Live DuckDB quotes, upcoming EGX dividends, and news run in real mode.</Why>;
+  }
+  if (a.isLoading) return <Wait />;
+  if (a.error || !a.data) return <Why title="Preview not available">{errText(a.error)}</Why>;
+  const d = a.data.data;
+  if (d.status !== "AVAILABLE") {
+    return <Why title="No AER snapshot yet">Open AER Live and click Sync live data to populate aer.duckdb.</Why>;
+  }
+  const todayIso = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const upcoming = d.events.filter((e) => !e.event_date || e.event_date >= todayIso);
+  return (
+    <>
+      <div className="ob-row ob-between ob-base">
+        <span className="ob-big ob-big-s">{num(d.quotes.length, 0)}</span>
+        <span className="ob-muted">EGX equities &middot; {d.holdings.portfolio_source === "aqr_portfolio" ? "linked to AQR portfolio" : "holdings config"}</span>
+      </div>
+      <div className="ob-list ob-list-tight">
+        <div className="ob-row ob-li"><i className="ob-tile">E</i><span className="ob-li-k">Upcoming dividends</span><span className="ob-mono ob-li-v">{upcoming.length}</span></div>
+        <div className="ob-row ob-li ob-rule"><i className="ob-tile">N</i><span className="ob-li-k">News &amp; disclosures</span><span className="ob-mono ob-li-v">{d.news.length}</span></div>
+      </div>
+    </>
+  );
+}
+
 // ------------------------------------------------------------------------------------------------ home
 export function Home({ report, reportsReady, reportsFailed, mode, url, go }: HomeProps) {
   const w = { url, go };
@@ -273,6 +300,7 @@ export function Home({ report, reportsReady, reportsFailed, mode, url, go }: Hom
         <Widget view="system" tone="glass" span="ob-kpi" title="Data & system" icon="server" {...w}><SystemPreview report={report} /></Widget>
         <Widget view="workspace" tone="glass" span="ob-kpi" title="Advanced workspace" icon="grid" {...w}><WorkspacePreview report={report} /></Widget>
         <Widget view="terminal" tone="green" span="aq-w-half" title="Terminal" icon="grid" {...w}><TerminalPreview /></Widget>
+        <Widget view="aer" tone="blue" span="aq-w-half" title="AER Live" icon="stock" {...w}><AerPreview mode={mode} /></Widget>
       </div>
       <p className="ob-muted aq-home-foot">Suggestions only. EGX Quant Lab never places orders; you decide and trade at your broker.</p>
     </div>

@@ -40,7 +40,7 @@ TRANSIENT_HTTP_CODES = frozenset({429, 500, 502, 503, 504})
 MAX_TOOL_TURNS = 8
 MAX_TOOL_OUTPUT_CHARS = 12_000
 MAX_SESSIONS = 32
-VALID_VIEWS = ("home", "overview", "stock", "portfolio", "research", "market", "system", "workspace", "terminal")
+VALID_VIEWS = ("home", "overview", "stock", "portfolio", "research", "market", "system", "workspace", "terminal", "aer")
 VALID_THEMES = ("dark", "light", "system")
 
 _SAFE_TOKEN_RE = re.compile(r"[A-Za-z0-9._-]{1,80}")

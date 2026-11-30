@@ -82,6 +82,7 @@ jobs:
             tests/invariants \
             tests/unit/test_t138_fixes.py \
             tests/unit/test_t137_audit_hardening.py \
+            tests/unit/test_aer_api_integration.py \
             tests/unit/test_corporate_actions_and_fundamentals.py \
             tests/unit/test_hydrogen_agent.py \
             tests/unit/test_enrichment_api_routes.py \

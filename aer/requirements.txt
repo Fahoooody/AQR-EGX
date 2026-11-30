@@ -1,5 +1,5 @@
 tradingview-screener
-duckdb
+duckdb>=1.0,<2
 streamlit
 pandas
 pydantic>=2.0

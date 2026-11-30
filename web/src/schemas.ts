@@ -1623,3 +1623,77 @@ export type THydrogenToolTrace = z.infer<typeof HydrogenToolTrace>;
 export type THydrogenUIAction = z.infer<typeof HydrogenUIAction>;
 export type THydrogenChatOut = z.infer<typeof HydrogenChatOut>;
 export type THydrogenResetOut = z.infer<typeof HydrogenResetOut>;
+
+// --------------------------------------------------------------------------- AER DuckDB Read-Only Integration
+export const AerQuoteRow = z.object({
+  ticker: z.string(),
+  name: z.string(),
+  sector: z.string().nullable().default(null),
+  close: z.number().nullable().default(null),
+  change_pct: z.number().nullable().default(null),
+  volume: z.number().nullable().default(null),
+  market_cap: z.number().nullable().default(null),
+  pe_ttm: z.number().nullable().default(null),
+  div_yield: z.number().nullable().default(null),
+  updated_at: z.string().nullable().default(null),
+  obsidian_uri: z.string(),
+});
+
+export const AerEventRow = z.object({
+  event_id: z.string(),
+  ticker: z.string(),
+  company_name: z.string(),
+  event_type: z.string(),
+  event_date: z.string().nullable().default(null),
+  amount_egp: z.string().nullable().default(null),
+  notes: z.string().default(""),
+  obsidian_uri: z.string(),
+});
+
+export const AerNewsRow = z.object({
+  article_hash: z.string(),
+  published_at: z.string().nullable().default(null),
+  source: z.string(),
+  ticker: z.string().nullable().default(null),
+  headline: z.string(),
+  sentiment: z.string(),
+  is_material: z.boolean().default(false),
+  takeaway: z.string().default(""),
+  url: z.string().default(""),
+  obsidian_uri: z.string().nullable().default(null),
+});
+
+export const AerHoldings = z.object({
+  portfolio: z.array(z.string()).default([]),
+  watchlist: z.array(z.string()).default([]),
+  portfolio_source: z.string().default("aer_config"),
+});
+
+export const AerOverviewOut = z.object({
+  status: z.string(),
+  admission: z.string().default("RESEARCH_ONLY"),
+  production_eligible: z.boolean().default(false),
+  db_path: z.string().nullable().default(null),
+  updated_at: z.string().nullable().default(null),
+  vault_name: z.string().default("AER"),
+  uri_scheme: z.string().default("obsidian"),
+  holdings: AerHoldings.default({ portfolio: [], watchlist: [], portfolio_source: "aer_config" }),
+  quotes: z.array(AerQuoteRow).default([]),
+  events: z.array(AerEventRow).default([]),
+  news: z.array(AerNewsRow).default([]),
+});
+
+export const AerSyncOut = z.object({
+  ok: z.boolean(),
+  message: z.string(),
+  quotes: z.number().default(0),
+  news: z.number().default(0),
+  events: z.number().default(0),
+});
+
+export type TAerQuoteRow = z.infer<typeof AerQuoteRow>;
+export type TAerEventRow = z.infer<typeof AerEventRow>;
+export type TAerNewsRow = z.infer<typeof AerNewsRow>;
+export type TAerHoldings = z.infer<typeof AerHoldings>;
+export type TAerOverviewOut = z.infer<typeof AerOverviewOut>;
+export type TAerSyncOut = z.infer<typeof AerSyncOut>;
