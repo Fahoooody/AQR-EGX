@@ -74,6 +74,11 @@ Numbers are passed as stored (decimal strings or floats). `null` means unavailab
 | `/api/v1/library` | catalogue: versions, permission, sensitivity, origin; assistant state; campaigns for scoping |
 | `/api/v1/library/ask?q=&as_of=YYYY-MM-DD&campaign=` | cited passages or an abstention, with what was left out before searching and why |
 | `/api/v1/layouts/{name}` | a saved layout of this mode (`name`: `^[a-z0-9][a-z0-9-]{0,39}$`) |
+| `/api/v1/research/corporate-actions` | read only (T-136): corporate actions, dividends and fundamentals rows from `--enrichment-home`, filterable by `ticker`, `source`, `section`, `limit` (default 50). Research labels only; never admits data. |
+| `/api/v1/research/fundamentals` | read only (T-136): fundamentals overview from `--enrichment-home`; `q` filter, `limit` (default 50). |
+| `/api/v1/research/admission-readiness` | read only (T-137): per-security admission readiness from `--enrichment-home`; `status` filter, `limit` (default 250). Reports readiness, never admits. |
+| `/api/v1/research/aer` | read only (AER, `1c7d702`): overview of the local AER DuckDB, opened `read_only=True`, in a real home only. |
+| `/api/v1/agent/status` | read only (T-134): Hydrogen assistant status, including whether a model key is configured. |
 
 `window` is one of 20, 60, 120, 250 or `all` (anything else is 400). The research collector's runs and scheduled task appear
 only in real mode. Read-only handles on a WAL database may create the empty `-wal`/`-shm` side files next to it; the
@@ -111,6 +116,9 @@ Accepted only when all of these hold, otherwise refused before anything runs:
 | `POST /api/v1/actions/quant-preset-save` | `name` (1-120), `description?`, `panel`, `members` (1-12, each `engine`, `params?`, `seed?`, `label?`), `feeds?`, `costs?`, `seed?`, `confirm: "RESEARCH_ONLY"` | WRITES: saves a named preset (data only, nothing executable) in the quant register after validating every member against its engine's spec. Saving the same selection twice returns the stored preset (`new: false`) |
 | `POST /api/v1/actions/quant-study-run` | `preset_id`, `confirm: "RESEARCH_ONLY"` | WRITES: runs every member of a saved preset through the ordinary experiment path (each member becomes its own experiment) and records one study with its joint report in the quant register. A member an engine refuses is recorded as REFUSED with its reason, not dropped; the same preset and members return the stored study |
 | `POST /api/v1/actions/candidate` | `action` (`import`, `verify-raw` or `reconcile`), `confirm: "RESEARCH_ONLY"` | WRITES to the separate review home, under its writer lock: the owner's CLI steps for the research-only price-candidate histories (import the package, check the raw evidence against the collector, reconcile sources). Refused before any lock in demo mode, without a review home, when the review home is the configured home, or (`verify-raw`) without a collector. Not a trade, not a report input |
+| `POST /api/v1/actions/aer-sync` | `quotes_only?`, `news_only?`, `disclosures_only?` (booleans) | Real home only (refused in demo): runs `aer/pipeline/sync.py` in a single-writer subprocess that writes the AER DuckDB. **Makes live provider requests.** Never touches the ledger. |
+| `POST /api/v1/agent/chat` | `message` (1-4000), `session_id?` (at most 80), `confirm_live_quota` (default false), `ui_context?` | Sends the message to the Hydrogen assistant (T-134), which calls Gemini only when `GEMINI_API_KEY` or `GOOGLE_API_KEY` is set and runs typed local tools; tools that spend a live provider quota run only with `confirm_live_quota: true`. Places no order. |
+| `POST /api/v1/agent/reset` | `session_id?` | Clears that Hydrogen conversation session. |
 
 The quant actions (`quant-run`, `quant-preset-save`, `quant-study-run`) write to the separate quant register through its own
 writer lock, never to the ledger or a report home, and need `confirm: "RESEARCH_ONLY"` in the body (any other value is a 422).

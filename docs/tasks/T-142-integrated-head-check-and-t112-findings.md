@@ -48,6 +48,32 @@ Remove the dead completeness states so nothing can display "caught up":
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
 
+## Worktree inventory (2026-12-02, read only; nothing removed)
+
+Owner request: list old task worktrees for cleanup; removal waits for the owner. Compared with
+`claude/egx-quant-lab-build-xrej1s` at `54e1db8`. All worktrees have 0 modified tracked files; `T-037-rv7` has 3 untracked.
+
+Fully contained in the integration branch (removal candidates, branch kept):
+`AQR-EGX-barsasof` (`claude/bars-asof-instants`), `T-139`, `T-139-check`, `T-142-check` (after this task closes).
+
+Only task-record commits ahead (code already integrated): `T-105`, `T-106` (1 commit each), `T-126` (1), `T-025`.
+
+**Code that is NOT on the integration branch** (files still differ from HEAD; needs an owner integration decision):
+
+| Branch | Last commit | Tip | Code files still different |
+| --- | --- | --- | --- |
+| task/T-141 | 2026-11-30 | record the staged bulletin imports and review | `ops/egx_bulletins.py`, its tests (+521) |
+| task/T-140 | 2026-11-30 | record independent review and acceptance | market pulse/breadth: `api/app.py`, `contracts.py`, `market_view.py`, `market/pulse.py`, tests (12 files) |
+| task/T-122 | 2026-11-28 | record persistent schedule and verified recovery settings | `scripts/Run-History-Then-Market.ps1`, `scripts/egx_full_history.py`, tests |
+| task/T-120 | 2026-11-27 | record verified Windows installation | `desktop/AqrLab.cs`, `cli.py`, `ops/demo.py`, `App.tsx`, `aq.css`, tests; overlaps T-117's AqrLab.cs and cli.py changes |
+| task/T-116 | 2026-11-27 | record competition replay verification and data gaps | `research/competition.py`, invariant test |
+| task/T-115 | 2026-11-27 | record verified private real-filing walkthrough | `api/service.py`, `contracts.py`, `extract/numeric_gate.py`, tests; branch is stale (HEAD moved on) |
+| task/T-094, T-037 (+ `T-037-rv7`), T-009..T-020 | Oct–Nov | older work | large (T-094 38 files, T-037 30 files); not assessed |
+| `T-113-check`, `T-114-check` | detached | old check worktrees | 1 and 5 commits not on HEAD (check-only merges) |
+
+These are facts from `git rev-list`, `git cherry` and `git diff HEAD <branch> -- <files>`; whether each should be
+integrated, superseded or dropped is the owner's call. T-140 and T-141 are the newest and were reviewed per their tips.
+
 ## Next action
 
 Run the stamped checks listed above and record them.
