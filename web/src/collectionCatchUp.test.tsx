@@ -77,13 +77,14 @@ describe("Home Collection widget", () => {
     expect(await (await widget()).findByText(/7, .* \+2 more/)).toBeTruthy();
   });
 
-  it("history caught up still says closing snapshots cannot be recovered", async () => {
+  it("history requests for the whole universe still read as pending, never caught up (T-112 R3)", async () => {
     await show(data({
-      state: "HISTORY_CAUGHT_UP", today_collected: true,
-      missed_sessions: [{ session_date: "2026-11-25", closing_snapshot: "NOT_RECOVERABLE", history_securities: 222, universe: 222, history_state: "CAPTURED" }],
+      state: "PENDING", today_collected: true,
+      missed_sessions: [{ session_date: "2026-11-25", closing_snapshot: "NOT_RECOVERABLE", history_securities: 222, universe: 222, history_state: "PARTIAL" }],
     }));
     const w = await widget();
-    expect(await w.findByText("Catch-up: End-of-day history caught up")).toBeTruthy();
+    expect(await w.findByText("Catch-up: Pending")).toBeTruthy();
+    expect(w.queryByText(/caught up/i)).toBeNull();
     expect(w.getByText("Closing snapshots of missed days cannot be recovered")).toBeTruthy();
     expect(w.getByText("Today's session: collected")).toBeTruthy();
   });

@@ -199,7 +199,7 @@ function CollectionPreview() {
       <p className="ob-muted">Missed sessions (last {d.lookback_days} days): {missed.length ? `${missed.length}, ${shown}${missed.length > 5 ? ` +${missed.length - 5} more` : ""}` : "None"}</p>
       {missed.length ? <p className="ob-muted">{tried} with an attempt recorded, {missed.length - tried} with no attempt recorded (PC off or task not run)</p> : null}
       {d.today_session ? <p className="ob-muted">Today's session: {d.today_collected ? "collected" : "not collected yet"}</p> : null}
-      <p className="ob-muted">Catch-up: {d.state === "UP_TO_DATE" ? "Up to date" : d.state === "PENDING" ? "Pending" : "End-of-day history caught up"}</p>
+      <p className="ob-muted">Catch-up: {d.state === "UP_TO_DATE" ? "Up to date" : "Pending"}</p>
       {d.state === "PENDING" && latest ? <p className="ob-muted">History requests recorded after {day(latest.session_date)} for {latest.history_securities} securities. Price coverage is unverified.</p> : null}
       {missed.length > 0 ? <p className="ob-muted">Closing snapshots of missed days cannot be recovered</p> : null}
       {d.beyond_calendar_dates.length ? <p className="ob-muted">{d.beyond_calendar_dates.length} recent date(s) are past the calendar's coverage and were not judged</p> : null}

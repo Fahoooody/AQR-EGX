@@ -1346,10 +1346,10 @@ export const CollectionRun = z.object({
 });
 export const MissedSession = z.object({
   session_date: day, attempted: z.boolean().default(false), closing_snapshot: z.literal("NOT_RECOVERABLE"), history_securities: z.number(),
-  universe: z.number().nullable().default(null), history_state: z.enum(["PENDING", "PARTIAL", "CAPTURED"]),
+  universe: z.number().nullable().default(null), history_state: z.enum(["PENDING", "PARTIAL"]),
 });
 export const CollectionCatchUp = z.object({
-  state: z.enum(["UNAVAILABLE", "UP_TO_DATE", "PENDING", "HISTORY_CAUGHT_UP"]), reason: z.string().nullable().default(null),
+  state: z.enum(["UNAVAILABLE", "UP_TO_DATE", "PENDING"]), reason: z.string().nullable().default(null),
   today: day, today_session: z.boolean(), today_collected: z.boolean(), lookback_days: z.number(),
   last_success: CollectionRun.nullable().default(null), last_attempt: CollectionRun.nullable().default(null),
   missed_sessions: z.array(MissedSession).default([]), beyond_calendar_dates: z.array(day).default([]),

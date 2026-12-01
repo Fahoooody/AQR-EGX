@@ -1765,11 +1765,11 @@ class MissedSession(Model):
     closing_snapshot: Literal["NOT_RECOVERABLE"]
     history_securities: int
     universe: int | None = None
-    history_state: Literal["PENDING", "PARTIAL", "CAPTURED"]
+    history_state: Literal["PENDING", "PARTIAL"]
 
 
 class CollectionCatchUp(Model):
-    state: Literal["UNAVAILABLE", "UP_TO_DATE", "PENDING", "HISTORY_CAUGHT_UP"]
+    state: Literal["UNAVAILABLE", "UP_TO_DATE", "PENDING"]
     reason: str | None = None
     today: date
     today_session: bool
