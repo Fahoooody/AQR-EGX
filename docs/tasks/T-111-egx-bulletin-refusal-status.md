@@ -1,6 +1,6 @@
 # T-111 — Classify blocked EGX bulletin downloads accurately
 
-Status: READY FOR LOCAL INTEGRATION
+Status: INTEGRATED
 Writer: Codex / GPT-6, 2026-11-25 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-111
 Branch: task/T-111
@@ -26,3 +26,9 @@ Only this record, src/egxlab/staging/egx_disclosures.py and tests/unit/test_egx_
 
 ## Next action
 Queue `task/T-111` for authorized local integration. Preserve the separate work to stand up a daily notice feed with permitted sources.
+
+## Integration status (2026-12-02)
+
+Bookkeeping only (Claude Code / Opus 5.5). `task/T-111` tip `2a542c9` is an ancestor of `claude/egx-quant-lab-build-xrej1s` HEAD `5b20fcc` (merge e41b312 (via T-118)); `git rev-list --count HEAD..task/T-111` = 0. Verified by git ancestry only: no detached post-integration check was run for this note.
+
+This supersedes the integration step in Next action. Remaining: a daily notice feed from permitted sources (separate work).

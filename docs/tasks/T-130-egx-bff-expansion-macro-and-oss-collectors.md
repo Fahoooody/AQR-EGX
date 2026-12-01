@@ -1,6 +1,6 @@
 # T-130 — EGX BFF expansion, Egypt macro collector, and open-source data adapters
 
-Status: READY_FOR_LOCAL_INTEGRATION
+Status: INTEGRATED
 Branch: task/T-130
 Worktree: C:/Users/mofah/Desktop/AQR-EGX-wt/T-130
 Writer: Antigravity / Gemini
@@ -39,3 +39,9 @@ Implement the approved open-source and public-route improvements in AQR Lab to e
 
 ## Next action
 Owner/integrator: locally integrate `f82ff4b0` (and bookkeeping tip) with detached verification, and decide whether to deploy `PAGE_SIZE=100` to `outputs/egx_history_backfill/t127/` and install optional packages (`holidays`, `docling`, `paddleocr`).
+
+## Integration status (2026-12-02)
+
+Bookkeeping only (Claude Code / Opus 5.5). `task/T-130` tip `392f413` is an ancestor of `claude/egx-quant-lab-build-xrej1s` HEAD `5b20fcc` (direct commits on the integration branch); `git rev-list --count HEAD..task/T-130` = 0. Verified by git ancestry only: no detached post-integration check was run for this note.
+
+This supersedes the integration step in Next action. Remaining: owner decisions on deploying PAGE_SIZE=100 to outputs/egx_history_backfill/t127/ and installing optional packages (holidays, docling, paddleocr).

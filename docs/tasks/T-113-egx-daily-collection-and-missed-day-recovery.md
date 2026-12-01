@@ -1,6 +1,6 @@
 # T-113 — EGX missed-day recovery on retained evidence
 
-Status: REVIEWED_OFFLINE — READY FOR LOCAL INTEGRATION; LIVE RECOVERY PENDING
+Status: INTEGRATED; LIVE RECOVERY PENDING
 Writer: Codex Desktop / GPT-6
 Worktree: C:/Users/mofah/Desktop/AQR-EGX-wt/T-113
 Branch: task/T-113
@@ -34,3 +34,9 @@ A separate gpt-6.2-sol reviewer returned CHANGES_REQUIRED on `7357778`. Changes 
 ## Next action
 
 Name a local integrator for the reviewed offline candidate. Separately, obtain permission for a bounded single-day pilot to verify pagination and date filters, then connect recovery to the scheduled job under the shared source budget. The 26 November missing observation remains a gap.
+
+## Integration status (2026-12-02)
+
+Bookkeeping only (Claude Code / Opus 5.5). `task/T-113` tip `70f00ae` is an ancestor of `claude/egx-quant-lab-build-xrej1s` HEAD `5b20fcc` (commit e6bd1e1 (T-118 integration)); `git rev-list --count HEAD..task/T-113` = 0. Verified by git ancestry only: no detached post-integration check was run for this note.
+
+This supersedes the integration step in Next action. Remaining: owner permission for a bounded single-day live pilot (pagination and date filters), then connecting recovery to the scheduled job under the shared source budget.

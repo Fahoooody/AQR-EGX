@@ -1,6 +1,6 @@
 # T-117 — Windows release repairs and AQR folder
 
-Status: REVIEW (verified and installed locally, integration pending)
+Status: INTEGRATED
 Writer: Codex Desktop / GPT-6
 Branch: task/T-117
 Worktree: C:/Users/mofah/Desktop/AQR-EGX-wt/T-117
@@ -34,3 +34,9 @@ Evidence: `C:/Users/mofah/Documents/ChatGPT/AQR/outputs/tasks/T-117/REPAIR_AND_C
 ## Next action
 
 The next app launch after closing version D uses the repaired build. Integrate the reviewed T-112 and T-117 commits when the main checkout is clean and a detached update check can run. Complete the separately tracked date-level price-history evidence and official news and notice recovery.
+
+## Integration status (2026-12-02)
+
+Bookkeeping only (Claude Code / Opus 5.5). `task/T-117` tip `7bc4b15` is an ancestor of `claude/egx-quant-lab-build-xrej1s` HEAD `5b20fcc` (commit 9a12fb1 (T-118 integration)); `git rev-list --count HEAD..task/T-117` = 0. Verified by git ancestry only: no detached post-integration check was run for this note.
+
+This supersedes the integration step in Next action. Remaining: the separately tracked date-level price-history evidence.

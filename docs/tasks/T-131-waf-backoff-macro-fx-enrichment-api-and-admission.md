@@ -1,6 +1,6 @@
 # T-131 — WAF daily backoff, live FX & interest rates, pipeline enrichment, read-only API & admission readiness
 
-Status: READY_FOR_INTEGRATION
+Status: INTEGRATED
 Branch: task/T-131
 Worktree: C:/Users/mofah/Desktop/AQR-EGX-wt/T-131
 Writer: Antigravity / Gemini
@@ -28,3 +28,9 @@ Implement the 6 verified collector, macro, enrichment, API, admission, and Round
 
 ## Next action
 Fast-forward `claude/egx-quant-lab-build-xrej1s` in `C:/Users/mofah/Desktop/AQR-EGX`, run detached verification `T-131-check`, deploy `Run-Disclosures-History-Eodhd-Then-Market.ps1` to `outputs/egx_history_backfill/t127/`, and save `LOCAL_INTEGRATION.json`.
+
+## Integration status (2026-12-02)
+
+Bookkeeping only (Claude Code / Opus 5.5). `task/T-131` tip `484e4fc` is an ancestor of `claude/egx-quant-lab-build-xrej1s` HEAD `5b20fcc` (direct commits on the integration branch); `git rev-list --count HEAD..task/T-131` = 0. Verified by git ancestry only: no detached post-integration check was run for this note.
+
+This supersedes the integration step in Next action. Remaining: owner-approved deployment of Run-Disclosures-History-Eodhd-Then-Market.ps1 to outputs/egx_history_backfill/t127/.

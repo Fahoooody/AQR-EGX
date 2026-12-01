@@ -1,6 +1,6 @@
 # T-110 — Annual EGX calendar rollover and coverage visibility
 
-Status: READY FOR LOCAL INTEGRATION
+Status: INTEGRATED
 Writer: Codex / GPT-6, assigned by owner 25 November 2026 Cairo
 Worktree: C:\Users\mofah\Desktop\AQR-EGX-wt\T-110
 Branch: task/T-110
@@ -36,3 +36,9 @@ Support adding the next EGX calendar year without discarding the previous year's
 
 ## Next action
 Queue `task/T-110` for authorized local integration and detached verification. Keep official calendar notice capture and the daily recovery pilot on the checklist.
+
+## Integration status (2026-12-02)
+
+Bookkeeping only (Claude Code / Opus 5.5). `task/T-110` tip `c4a4cd5` is an ancestor of `claude/egx-quant-lab-build-xrej1s` HEAD `5b20fcc` (merge 3d26745 (via T-118)); `git rev-list --count HEAD..task/T-110` = 0. Verified by git ancestry only: no detached post-integration check was run for this note.
+
+This supersedes the integration step in Next action. Remaining: official calendar notice capture and the daily recovery pilot (both need owner-approved live requests).

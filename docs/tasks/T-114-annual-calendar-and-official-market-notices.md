@@ -1,6 +1,6 @@
 # T-114 — Annual calendar and official market notices
 
-Status: REVIEWED AND VERIFIED IN DETACHED MERGE. Main integration, primary calendar exceptions and automatic capture remain pending.
+Status: INTEGRATED. Primary calendar exceptions and automatic capture remain pending.
 Writer: Codex Desktop / GPT-6
 Worktree: C:/Users/mofah/Desktop/AQR-EGX-wt/T-114
 Branch: task/T-114
@@ -35,3 +35,9 @@ Independent read-only review by GPT-6.2 Sol found retention, conflicts, timestam
 ## Next action
 
 Promote the prepared detached merge after the main checkout is clean. Continue the official 2027 notice lookup and conduct a permitted recurring source capture pilot on the existing request budget. An EGX notice must pass the existing confirmation workflow before applying it to verified calendar dates.
+
+## Integration status (2026-12-02)
+
+Bookkeeping only (Claude Code / Opus 5.5). `task/T-114` tip `1394a6c` is an ancestor of `claude/egx-quant-lab-build-xrej1s` HEAD `5b20fcc` (commit ac4336a (T-118 integration)); `git rev-list --count HEAD..task/T-114` = 0. Verified by git ancestry only: no detached post-integration check was run for this note.
+
+This supersedes the integration step in Next action. Remaining: the official 2027 notice lookup and a permitted recurring source capture pilot (owner-approved live requests).
