@@ -194,6 +194,14 @@ def cmd_restore(a):
 
 
 def cmd_research(a):
+    if a.action == "crash-warning":
+        from egxlab.lakehouse.research_snapshot import PREFIX
+        from egxlab.research import crash_warning
+
+        snap = Path(a.snapshot) if a.snapshot else sorted((Path(a.lakehouse_home) / "derived").glob(PREFIX + "*"))[-1]
+        d = crash_warning.run(snap)
+        print(json.dumps({"snapshot": snap.name, "out": str(snap / "crash_warning"), "panel": d["panel"]}, indent=2))
+        return
     from egxlab.research import registry
 
     st = _settings(a)
@@ -1069,7 +1077,9 @@ def main(argv: list[str] | None = None) -> None:
     d.add_argument("target")
     d.set_defaults(fn=cmd_restore)
     d = sub.add_parser("research", help="hypothesis queue, trials, approvals, paper-packet")
-    d.add_argument("action", choices=["list", "add", "run", "judge", "approve", "retire", "paper-packet"])
+    d.add_argument("action", choices=["list", "add", "run", "judge", "approve", "retire", "paper-packet", "crash-warning"])
+    d.add_argument("--home", dest="lakehouse_home", help="crash-warning: lakehouse home (latest snapshot unless --snapshot)")
+    d.add_argument("--snapshot", help="crash-warning: research snapshot folder")
     d.add_argument("--out-dir", help="paper-packet: output or verified directory")
     d.add_argument("--verify", action="store_true", help="paper-packet: verify an exported packet directory")
     d.add_argument("--file")
