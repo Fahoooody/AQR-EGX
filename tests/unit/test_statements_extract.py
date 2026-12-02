@@ -129,11 +129,13 @@ def test_refusals_are_counted_not_guessed(tmp_path):
     no_period = [(60, 80, "Balance sheet in EGP thousands"), *h]
     single = [(60, 80, "Balance sheet in EGP thousands for the year ended"), h[0], *h[2:]]
     wrong_kind = bs_page()[:4] + table([("Net profit for the year", "(150)", "120")])
+    note_page = [(60, 60, "Notes to the consolidated financial statements"), *bs_page()[1:4], *table([("Total assets", "5", "6")])]
     no_kind = [(60, 80, "Notes in EGP thousands for the year ended"), *h]
     dup = bs_page(d1="31 December 2023", d2="31 December 2023")
     for name, page, key in [("a", no_ccy, "CURRENCY_UNKNOWN"), ("b", amb, "DATE_AMBIGUOUS"), ("c", no_period, "PERIOD_TYPE_UNKNOWN"),
                             ("d", dup, "DUPLICATE_PERIOD_COLUMNS"), ("f", single, "NO_PERIOD_COLUMNS_OR_SINGLE_DATE"),
-                            ("g", wrong_kind, "STATEMENT_TYPE_MISMATCH_OR_UNKNOWN"), ("h", no_kind, "STATEMENT_TYPE_MISMATCH_OR_UNKNOWN")]:
+                            ("g", wrong_kind, "STATEMENT_TYPE_MISMATCH_OR_UNKNOWN"), ("h", no_kind, "STATEMENT_TYPE_MISMATCH_OR_UNKNOWN"),
+                            ("i", note_page, "STATEMENT_TYPE_MISMATCH_OR_UNKNOWN")]:
         df, rep = S.extract_statement_facts(make_pdf(tmp_path / f"{name}.pdf", [page]))
         assert df.empty and rep["refused"].get(key, 0) >= 1, (name, rep["refused"])
     df, _ = S.extract_statement_facts(make_pdf(tmp_path / "e.pdf", [no_unit]))

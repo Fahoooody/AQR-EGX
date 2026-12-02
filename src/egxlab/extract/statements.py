@@ -66,6 +66,7 @@ _STATEMENT_TITLES = {  # a page is a statement page only when exactly one of the
     "CF": r"cash flows?|التدفقات النقديه",
 }
 _STATEMENT_RE = {k: re.compile(fold(v)) for k, v in _STATEMENT_TITLES.items()}
+_NOTES_PAGE = re.compile(fold(r"notes to the|notes to consolidated|notes to separate|الايضاحات المتممه|ايضاحات متممه|الايضاحات الماليه"))
 _ISSUE = re.compile(fold(r"date of issue|تاريخ الاصدار|تاريخ الإصدار"))
 _NAME_DROP = re.compile(r"\bs\s?a\s?e\b")
 
@@ -188,7 +189,7 @@ def extract_statement_facts(pdf_path, securities: pd.DataFrame | None = None) ->
         p["cats"] = cats
         c, s = bool(_CONSOL.search(t)), bool(_SEPARATE.search(t))
         kinds = [k for k, rx in _STATEMENT_RE.items() if rx.search(t)]
-        p["kind"] = kinds[0] if len(kinds) == 1 else None
+        p["kind"] = kinds[0] if len(kinds) == 1 and not _NOTES_PAGE.search(t) else None  # note tables are not statements
         p["cons"] = True if c and not s else False if s and not c else None
     doc_units = {p["unit"] for p in pages if p["unit"]}
     doc_cats = {c for p in pages for c in p["cats"]}
