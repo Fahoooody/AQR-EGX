@@ -112,13 +112,40 @@ class Lakehouse:
         _atomic(manifest, lambda p: p.write_text(json.dumps(info, indent=2, sort_keys=True), encoding="utf-8"))
         return BatchReceipt(batch_id, table, source_id, n, info["batch_sha256"], True)
 
+    def excluded_batches(self) -> dict[str, dict]:
+        """Batch ids withdrawn from every read, from the append-only `exclusions.jsonl` (one JSON object per line:
+        batch_id, reason, excluded_at, by). Batches are never deleted; an exclusion is the audit trail."""
+        f = self.home / "exclusions.jsonl"
+        if not f.exists():
+            return {}
+        out = {}
+        for line in f.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                rec = json.loads(line)
+                out[rec["batch_id"]] = rec
+        return out
+
+    def exclude_batch(self, batch_id: str, *, reason: str, by: str, excluded_at: datetime) -> None:
+        if excluded_at.tzinfo is None or not reason.strip():
+            raise ValueError("an exclusion needs a reason and a timezone-aware time")
+        if not (self.home / "manifests" / f"{batch_id}.json").exists():
+            raise ValueError(f"no batch {batch_id} in this lakehouse")
+        if batch_id in self.excluded_batches():
+            return
+        rec = {"batch_id": batch_id, "reason": reason, "by": by, "excluded_at": excluded_at.isoformat()}
+        with (self.home / "exclusions.jsonl").open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(rec, sort_keys=True) + "\n")
+
     def connect(self, read_only: bool = True) -> duckdb.DuckDBPyConnection:
-        """Connection with one TEMP view per table over the Parquet batches; the DuckDB file stays empty."""
+        """Connection with one TEMP view per table over the Parquet batches (minus excluded batches); the DuckDB file
+        stays empty."""
         con = duckdb.connect(str(self.home / "lake.duckdb"), read_only=read_only)
+        excluded = set(self.excluded_batches())
         for t, schema in SCHEMAS.items():
-            glob = (self.home / "batches" / t).as_posix().replace("'", "''") + "/*.parquet"
-            if any((self.home / "batches" / t).glob("*.parquet")):
-                con.execute(f"CREATE OR REPLACE TEMP VIEW {t} AS SELECT * FROM read_parquet('{glob}', union_by_name=true)")
+            files = sorted(p.as_posix() for p in (self.home / "batches" / t).glob("*.parquet") if p.stem not in excluded)
+            if files:
+                lst = ", ".join("'" + f.replace("'", "''") + "'" for f in files)
+                con.execute(f"CREATE OR REPLACE TEMP VIEW {t} AS SELECT * FROM read_parquet([{lst}], union_by_name=true)")
             else:
                 con.register(t, schema.empty_table())
         snap = self._latest_snapshot()
