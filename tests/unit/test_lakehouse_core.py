@@ -200,3 +200,15 @@ def test_numeraire_cpi_no_extrapolation_and_stale_fx():
     stale = pd.DataFrame(macro("FX", [(date(2026, 2, 21), "50"), (date(2026, 3, 2), "55")]))  # 8 days old: stale
     s = return_views(r, stale, **KW).iloc[0]
     assert pd.isna(s.ret_usd) and "NO_FX" in s["flags"]
+
+
+def test_rf_stale_is_flagged_then_withheld():
+    r = total_returns(cdf([100.0, 110.0]), NOACT)  # prev 2026-03-01
+    fresh = pd.DataFrame(macro("TB", [(date(2026, 1, 1), "0.365")]))  # 59 days old: normal
+    assert "RF_STALE" not in return_views(r, fresh, **KW).iloc[0]["flags"]
+    stale = pd.DataFrame(macro("TB", [(date(2025, 11, 1), "0.365")]))  # 120 days: kept, flagged
+    v = return_views(r, stale, **KW).iloc[0]
+    assert v.rf == pytest.approx(0.001) and "RF_STALE" in v["flags"]
+    gone = pd.DataFrame(macro("TB", [(date(2025, 9, 1), "0.365")]))  # 181 days: withheld
+    g = return_views(r, gone, **KW).iloc[0]
+    assert pd.isna(g.rf) and "NO_RF" in g["flags"] and "RF_STALE" not in g["flags"]

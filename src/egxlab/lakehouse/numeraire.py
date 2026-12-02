@@ -23,15 +23,25 @@ def _series(macro: pd.DataFrame, series: str) -> pd.DataFrame:
     return out.sort_values("p", kind="stable")
 
 
-def _rf_yield(prev_dates: pd.Series, macro: pd.DataFrame, series: str) -> pd.Series:
-    """Yield of the latest period published by the Cairo close of each prev_date; NaN if none known."""
+RF_STALE_DAYS = 62     # a monthly average is normally at most ~61 days old (period start to next month's end)
+RF_MAX_AGE_DAYS = 154  # beyond this the last yield is not carried forward: rf is NULL (NO_RF)
+
+
+def _rf_yield(prev_dates: pd.Series, macro: pd.DataFrame, series: str) -> tuple[pd.Series, pd.Series]:
+    """Yield of the latest period published by the Cairo close of each prev_date, and its age in days (prev_date minus
+    period start). NaN if none known or older than RF_MAX_AGE_DAYS."""
     m, close, cache = _series(macro, series), EgxCalendar.load().close_local, {}
     days = pd.to_datetime(prev_dates).dt.date
     for d in days.unique():
         cut = pd.Timestamp(datetime.combine(d, close, CAIRO)).tz_convert("UTC")
         known = m[m["a"] <= cut] if len(m) else m
-        cache[d] = known["v"].iloc[-1] if len(known) else float("nan")
-    return days.map(cache).astype(float)
+        if len(known):
+            age = (pd.Timestamp(d) - known["p"].iloc[-1]).days
+            cache[d] = (known["v"].iloc[-1] if age <= RF_MAX_AGE_DAYS else float("nan"), age)
+        else:
+            cache[d] = (float("nan"), float("nan"))
+    got = days.map(cache)
+    return got.map(lambda t: t[0]).astype(float), got.map(lambda t: t[1]).astype(float)
 
 
 def _cpi_level(dates: pd.Series, macro: pd.DataFrame, series: str) -> pd.Series:
@@ -66,7 +76,9 @@ def return_views(returns_df: pd.DataFrame, macro_asof_df: pd.DataFrame, *, tbill
                  fx_series: str) -> pd.DataFrame:
     df = returns_df.copy()
     df["ret_nominal"] = df["ret"]
-    df["rf"] = _rf_yield(df["prev_date"], macro_asof_df, tbill_series) * df["gap_days"] / 365
+    y, age = _rf_yield(df["prev_date"], macro_asof_df, tbill_series)
+    df["rf"] = y * df["gap_days"] / 365
+    _flag(df, df["rf"].notna() & (age > RF_STALE_DAYS), "RF_STALE")
     df["ret_excess"] = df["ret"] - df["rf"]
     _flag(df, df["rf"].isna(), "NO_RF")
     for col, level, series, code in (("ret_real", _cpi_level, cpi_series, "NO_CPI"), ("ret_usd", _fx_level, fx_series, "NO_FX")):
