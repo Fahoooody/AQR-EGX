@@ -1,0 +1,225 @@
+// Lakehouse panels (T-149 B18): Perspective grids over the local, read-only research lakehouse. Every view shows the
+// RESEARCH_ONLY label and the snapshot id/sha it came from; every grid has CSV and Parquet export links to the server's
+// export route with the same filters. Nothing here places an order, recommends anything or writes to the lakehouse.
+import { useQuery } from "@tanstack/react-query";
+import { lazy, Suspense, useState, type FormEvent, type ReactNode } from "react";
+import { api, getBinary, type LakeQuery } from "../../api";
+import { useT } from "../../i18n";
+import { Chip, Metrics, Pane, TEmpty, TError, TLoading } from "../kit";
+import { Glossary } from "../glossary";
+import { buildFilter, deleteScreen, loadScreens, OPS, saveScreen, type Condition, type Op, type Screen } from "../screener";
+
+const PerspectiveGrid = lazy(() => import("./PerspectiveGrid"));
+
+type Config = Record<string, unknown>;
+const NUMERAIRES = [
+  { id: "nominal", label: "Nominal", col: "ret_nominal" }, { id: "excess", label: "Excess", col: "ret_excess" },
+  { id: "real", label: "Real", col: "ret_real" }, { id: "usd", label: "USD", col: "ret_usd" },
+] as const;
+
+/** RESEARCH_ONLY label plus the snapshot the grids read (id, and the sha256 in full on hover and in text). */
+export function Banner() {
+  const t = useT();
+  const q = useQuery({ queryKey: ["lakehouse", "status"], queryFn: api.lakehouseStatus });
+  if (q.error) return <TError error={q.error} />;
+  const s = q.data?.data;
+  return (
+    <>
+      <Chip kind="warn" title={t("RESEARCH_ONLY: research data, not a recommendation")}>RESEARCH_ONLY</Chip>
+      {s ? <Chip kind="snap" title={s.snapshot_sha256}>{t("Snapshot")} {s.snapshot_id} · sha256 {s.snapshot_sha256.slice(0, 12)}</Chip> : null}
+      <Glossary term="available_at" />
+    </>
+  );
+}
+
+export function ExportLinks({ view, query }: { view: string; query: LakeQuery }) {
+  const t = useT();
+  return (
+    <span className="t-row" role="group" aria-label={t("Export")}>
+      {(["csv", "parquet"] as const).map((f) => (
+        <a key={f} className="t-iconbtn outline" href={api.lakehouseExportUrl(view, f, query)} download>
+          {f === "csv" ? t("Export CSV") : t("Export Parquet")}
+        </a>
+      ))}
+    </span>
+  );
+}
+
+/** One view as a Perspective grid. `needsIsin`: the server computes the view per security, so it needs an ISIN. */
+export function LakeGrid({ view, query, config, label, needsIsin, onSchema }: {
+  view: string; query: LakeQuery; config: Config; label: string; needsIsin?: boolean;
+  onSchema?: (types: Record<string, string>) => void;
+}) {
+  const t = useT();
+  const url = api.lakehouseTableUrl(view, query);
+  const blocked = !!needsIsin && !query.isin;
+  const data = useQuery({ queryKey: ["lakehouse", "table", url], queryFn: () => getBinary(url), enabled: !blocked });
+  return (
+    <>
+      <ExportLinks view={view} query={query} />
+      {blocked ? <TEmpty title={t("Enter at least one ISIN to compute this view.")} /> :
+        data.isLoading ? <TLoading what={t("Loading")} /> :
+          data.error || !data.data ? <TError error={data.error} /> :
+            <Suspense fallback={<TLoading what={t("Loading")} />}>
+              <PerspectiveGrid data={data.data} config={config} label={label} onSchema={onSchema} />
+            </Suspense>}
+    </>
+  );
+}
+
+/** ISIN list and from-date, applied on submit (one request per submission, not per keystroke). */
+function Filters({ value, onApply, isin = true, children }: {
+  value: LakeQuery; onApply: (q: LakeQuery) => void; isin?: boolean; children?: ReactNode;
+}) {
+  const t = useT();
+  const [i, setI] = useState(value.isin ?? "");
+  const [f, setF] = useState(value.from ?? "");
+  const submit = (e: FormEvent) => { e.preventDefault(); onApply({ ...value, isin: i.trim().toUpperCase(), from: f }); };
+  return (
+    <form className="t-row" onSubmit={submit}>
+      {isin ? <label>{t("ISIN codes (comma separated)")} <input value={i} onChange={(e) => setI(e.target.value)} dir="ltr" size={28} /></label> : null}
+      <label>{t("From")} <input type="date" value={f} onChange={(e) => setF(e.target.value)} /></label>
+      {children}
+      <button type="submit" className="t-iconbtn">{t("Load")}</button>
+    </form>
+  );
+}
+
+function Simple({ title, view, config, isin = true }: { title: string; view: string; config: Config; isin?: boolean }) {
+  const t = useT();
+  const [q, setQ] = useState<LakeQuery>({ limit: "50000" });
+  return (
+    <Pane ctx={<Banner />} col label={t(title)}>
+      <Filters value={q} onApply={setQ} isin={isin} />
+      <LakeGrid view={view} query={q} config={config} label={t(title)} />
+    </Pane>
+  );
+}
+
+export const FundamentalsPanel = () => <Simple title="Fundamentals & filings" view="fundamentals" config={{
+  plugin: "Datagrid", columns: ["ticker", "fiscal_period_end", "period_type", "statement", "line_item", "value", "currency", "unit_multiplier",
+    "check_status", "document_sha256", "page", "source_label", "available_at"] }} />;
+export const InsiderPanel = () => <Simple title="Insider dealings" view="insider_trades" config={{
+  plugin: "Datagrid", columns: ["session_date", "company_name", "isin", "position_group", "side", "shares", "pct_of_company"] }} />;
+export const SentimentPanel = () => <Simple title="Sentiment" view="text_sentiment" config={{
+  plugin: "Datagrid", columns: ["published_at", "isin", "language", "label", "score_pos", "score_neg", "score_neu", "model_id"] }} />;
+
+const TIERS = ["A", "B", "C", "D", "X"];
+
+export function UniversePanel() {
+  const t = useT();
+  const status = useQuery({ queryKey: ["lakehouse", "status"], queryFn: api.lakehouseStatus });
+  const [mode, setMode] = useState<"research_consensus" | "securities">("securities");
+  const [pivot, setPivot] = useState<"flat" | "status" | "tier" | "flag">("flat");
+  const [q, setQ] = useState<LakeQuery>({ limit: "50000" });
+  const tiers = status.data?.data.consensus_summary?.tiers;
+  const cols = mode === "securities" ? ["ticker", "name", "isin", "status", "first_trade_date", "last_trade_date"]
+    : ["isin", "trade_date", "close", "volume", "tier", "n_sources", "agreeing_sources", "outlier_sources", "flags"];
+  const pivots = mode === "securities" ? [["flat", "Flat"], ["status", "By status"]] : [["flat", "Flat"], ["tier", "By tier"], ["flag", "By flag"]];
+  const group = pivot === "flat" ? [] : [pivot === "flag" ? "flags" : pivot];
+  const config: Config = { plugin: "Datagrid", columns: group.length ? [cols[0]!] : cols, group_by: group, aggregates: { [cols[0]!]: "count" } };
+  return (
+    <Pane ctx={<Banner />} col label={t("Universe & data quality")}>
+      {tiers ? (
+        <Metrics items={TIERS.filter((k) => tiers[k]).map((k) => ({
+          label: `tier ${k}`, value: tiers[k]!.bars.toLocaleString("en-US"), sub: <>{tiers[k]!.isins.toLocaleString("en-US")} <Glossary term={`tier ${k}`} /></>,
+        }))} />
+      ) : null}
+      <div className="t-row">
+        <fieldset className="t-fs"><legend>{t("View")} <Glossary term="consensus" /></legend>
+          {([["securities", "Securities"], ["research_consensus", "Daily consensus"]] as const).map(([v, l]) => (
+            <label key={v}><input type="radio" name="uni-view" checked={mode === v} onChange={() => { setMode(v); setPivot("flat"); }} /> {t(l)}</label>
+          ))}
+        </fieldset>
+        <div role="group" aria-label={t("Display")}>
+          {pivots.map(([p, l]) => <button key={p} type="button" className="t-iconbtn outline" aria-pressed={pivot === p}
+            onClick={() => setPivot(p as typeof pivot)}>{t(l!)}</button>)}
+        </div>
+      </div>
+      <Filters value={q} onApply={setQ} isin />
+      <LakeGrid view={mode} query={q} config={config} label={t("Universe & data quality")} needsIsin={mode === "research_consensus"} />
+    </Pane>
+  );
+}
+
+export function ReturnsPanel() {
+  const t = useT();
+  const [num, setNum] = useState<(typeof NUMERAIRES)[number]>(NUMERAIRES[0]);
+  const [shape, setShape] = useState<"grid" | "line">("grid");
+  const [q, setQ] = useState<LakeQuery>({});
+  const cols = ["trade_date", num.col, "flags", "tier_t"];
+  const query = { ...q, columns: ["isin", ...cols].join(",") };
+  const config: Config = shape === "grid" ? { plugin: "Datagrid", columns: cols }
+    : { plugin: "Y Line", columns: [num.col], group_by: ["trade_date"], split_by: [], aggregates: { [num.col]: "sum" } };
+  return (
+    <Pane ctx={<Banner />} col label={t("Returns explorer")}>
+      <Filters value={q} onApply={setQ} isin>
+        <fieldset className="t-fs"><legend>{t("Numeraire")}</legend>
+          {NUMERAIRES.map((n) => (
+            <label key={n.id}><input type="radio" name="numeraire" checked={num.id === n.id} onChange={() => setNum(n)} /> {t(n.label)}<Glossary term={n.id} label={t(n.label)} /></label>
+          ))}
+        </fieldset>
+        <label>{t("Display")} <select value={shape} onChange={(e) => setShape(e.target.value as "grid" | "line")}>
+          <option value="grid">{t("Grid")}</option><option value="line">{t("Line")}</option></select></label>
+      </Filters>
+      <LakeGrid view="research_returns" query={query} config={config} label={t("Returns explorer")} needsIsin />
+    </Pane>
+  );
+}
+
+const SCREEN_VIEWS = ["securities", "fundamentals", "insider_trades", "text_sentiment", "index_levels", "macro_series", "research_consensus", "research_returns"];
+const DERIVED = new Set(["research_consensus", "research_returns"]);
+
+export function ScreenerPanel() {
+  const t = useT();
+  const [view, setView] = useState("securities");
+  const [q, setQ] = useState<LakeQuery>({ limit: "50000" });
+  const [conds, setConds] = useState<Condition[]>([]);
+  const [op, setOp] = useState<"and" | "or">("and");
+  const [types, setTypes] = useState<Record<string, string>>({});
+  const [applied, setApplied] = useState<Condition[]>([]);
+  const [name, setName] = useState("");
+  const [saved, setSaved] = useState<Screen[]>(loadScreens);
+  const columns = Object.keys(types);
+  const setCond = (i: number, c: Partial<Condition>) => setConds(conds.map((x, j) => (j === i ? { ...x, ...c } : x)));
+  const config: Config = { plugin: "Datagrid", filter: buildFilter(applied, types), filter_op: op };
+  const open = (s: Screen) => { setView(s.view); setQ({ ...q, isin: s.isin }); setConds(s.conditions); setApplied(s.conditions); setOp(s.op); };
+  return (
+    <Pane ctx={<Banner />} col label={t("Screener")}>
+      <div className="t-row">
+        <label>{t("View")} <select value={view} onChange={(e) => { setView(e.target.value); setTypes({}); setConds([]); setApplied([]); }}>
+          {SCREEN_VIEWS.map((v) => <option key={v} value={v}>{v}</option>)}</select></label>
+        <Filters value={q} onApply={setQ} />
+      </div>
+      <div className="t-row" role="group" aria-label={t("Screener")}>
+        {conds.map((c, i) => (
+          <span key={i} className="t-row">
+            <select aria-label={t("Column")} value={c.column} onChange={(e) => setCond(i, { column: e.target.value })}>
+              <option value="" />{columns.map((n) => <option key={n}>{n}</option>)}</select>
+            <select aria-label={t("Operator")} value={c.op} onChange={(e) => setCond(i, { op: e.target.value as Op })}>
+              {OPS.map((o) => <option key={o}>{o}</option>)}</select>
+            <input aria-label={t("Value")} value={c.value} onChange={(e) => setCond(i, { value: e.target.value })} dir="ltr" />
+            <button type="button" className="t-iconbtn outline" onClick={() => setConds(conds.filter((_, j) => j !== i))}>{t("Remove condition")}</button>
+          </span>
+        ))}
+        <button type="button" className="t-iconbtn outline" onClick={() => setConds([...conds, { column: columns[0] ?? "", op: "==", value: "" }])}>{t("Add condition")}</button>
+        <select aria-label={t("Match all")} value={op} onChange={(e) => setOp(e.target.value as "and" | "or")}>
+          <option value="and">{t("Match all")}</option><option value="or">{t("Match any")}</option></select>
+        <button type="button" className="t-iconbtn" onClick={() => setApplied(conds)}>{t("Apply screen")}</button>
+        <input aria-label={t("Name")} value={name} onChange={(e) => setName(e.target.value)} placeholder={t("Name")} />
+        <button type="button" className="t-iconbtn outline" disabled={!name.trim()}
+          onClick={() => setSaved(saveScreen({ name: name.trim(), view, isin: q.isin ?? "", op, conditions: conds }))}>{t("Save screen")}</button>
+      </div>
+      <div className="t-row" role="group" aria-label={t("Saved screens")}>
+        <small>{t("Screens are saved in this browser only.")}</small>
+        {saved.map((s) => (
+          <span key={s.name} className="t-row">
+            <button type="button" className="t-iconbtn outline" onClick={() => open(s)}>{t("Open")} {s.name}</button>
+            <button type="button" className="t-iconbtn outline" aria-label={`${t("Delete")} ${s.name}`} onClick={() => setSaved(deleteScreen(s.name))}>{t("Delete")}</button>
+          </span>
+        ))}
+      </div>
+      <LakeGrid view={view} query={q} config={config} label={t("Screener")} needsIsin={DERIVED.has(view)} onSchema={setTypes} />
+    </Pane>
+  );
+}

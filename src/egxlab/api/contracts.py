@@ -1846,3 +1846,28 @@ class HydrogenResetOut(Model):
     session_id: str
     message: str
 
+
+
+class LakehouseTable(Model):
+    name: str
+    rows: int
+
+
+class LakehouseExclusion(Model):
+    batch_id: str
+    reason: str
+    excluded_at: str
+
+
+class LakehouseStatus(Model):
+    """T-149 B18: the research lakehouse behind the terminal grids. ``snapshot_sha256`` covers every visible batch."""
+    label: str
+    home: str
+    schema_version: str
+    tables: list[LakehouseTable]
+    views: list[str]
+    snapshot_id: str
+    snapshot_sha256: str
+    batches: int
+    exclusions: list[LakehouseExclusion]
+    consensus_summary: dict[str, Any] | None = None

@@ -1697,3 +1697,16 @@ export type TAerNewsRow = z.infer<typeof AerNewsRow>;
 export type TAerHoldings = z.infer<typeof AerHoldings>;
 export type TAerOverviewOut = z.infer<typeof AerOverviewOut>;
 export type TAerSyncOut = z.infer<typeof AerSyncOut>;
+
+// T-149 B18: the research lakehouse behind the terminal grids (read only, RESEARCH_ONLY).
+export const LakehouseStatus = z.object({
+  label: z.string(), home: z.string(), schema_version: z.string(),
+  tables: z.array(z.object({ name: z.string(), rows: z.number() })), views: z.array(z.string()),
+  snapshot_id: z.string(), snapshot_sha256: z.string(), batches: z.number(),
+  exclusions: z.array(z.object({ batch_id: z.string(), reason: z.string(), excluded_at: z.string() })),
+  consensus_summary: z.object({
+    rule_version: z.string().optional(), as_of: z.string().optional(),
+    tiers: z.record(z.string(), z.object({ bars: z.number(), isins: z.number() })).optional(),
+  }).passthrough().nullable(),
+});
+export type TLakehouseStatus = z.infer<typeof LakehouseStatus>;

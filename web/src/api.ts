@@ -235,12 +235,35 @@ export const api = {
   }) => send("POST", "/agent/chat", body, S.HydrogenChatOut),
   agentReset: (session_id?: string | null) =>
     send("POST", "/agent/reset", { session_id: session_id ?? null }, S.HydrogenResetOut),
+  lakehouseStatus: () => get("/lakehouse/status", S.LakehouseStatus),
+  lakehouseTableUrl: (view: string, q: LakeQuery = {}) => `/api/v1/lakehouse/table/${enc(view)}${lakeQs(q)}`,
+  lakehouseExportUrl: (view: string, format: "csv" | "parquet", q: LakeQuery = {}) =>
+    `/api/v1/lakehouse/export/${enc(view)}${lakeQs({ ...q, format })}`,
   aerOverview: () => get("/research/aer", S.AerOverviewOut),
   aerSync: (body: { quotes_only?: boolean; news_only?: boolean; disclosures_only?: boolean } = {}) =>
     send("POST", "/actions/aer-sync", body, S.AerSyncOut),
 };
 
 export const fetchScorecards = api.scorecards;
+
+/** Server-side filters of a lakehouse view (never SQL): isin list, dates, columns and a row cap. */
+export type LakeQuery = Partial<Record<"isin" | "from" | "to" | "columns" | "limit" | "format", string>>;
+function lakeQs(q: LakeQuery): string {
+  const p = new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][]);
+  return p.size ? `?${p}` : "";
+}
+
+/** A binary read (the Arrow stream of a lakehouse view); errors keep the server's message (for example the 503 hint). */
+export async function getBinary(url: string): Promise<ArrayBuffer> {
+  let r: Response;
+  try {
+    r = await fetch(url, { credentials: "same-origin" });
+  } catch {
+    throw new ApiError(0, "offline", "The local EGX Quant Lab service is not reachable. Start it from the desktop shortcut.");
+  }
+  if (!r.ok) throw await parseError(r);
+  return r.arrayBuffer();
+}
 
 function enc(s: string): string {
   return encodeURIComponent(s);

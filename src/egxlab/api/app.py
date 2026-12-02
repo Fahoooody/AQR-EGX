@@ -40,6 +40,7 @@ from egxlab.agents.hydrogen import HydrogenService
 from egxlab.api import aer_view as AER
 from egxlab.api import contracts as A
 from egxlab.api import enrichment_view as EV
+from egxlab.api import lakehouse_view as LAKE
 from egxlab.api import layouts as LAY
 from egxlab.api import status as STATUS
 from egxlab.api.question_view import SAVED_EFFECT, Questions
@@ -55,7 +56,9 @@ from egxlab.extract.common import CAIRO
 log = logging.getLogger("egxlab.api")
 DIST = ROOT / "web" / "dist"
 MAX_BODY = 128_000
-CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+# 'wasm-unsafe-eval' lets the bundled Perspective grids compile their WebAssembly (no JavaScript eval); worker-src allows its
+# same-origin blob worker, built from the bundled package. Nothing from outside the origin is ever loaded.
+CSP = ("default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
        "font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 WRITE_ACTIONS = ["record-fill", "record-cash", "record-correction", "approve-strategy", "save-layout", "ml-build-dataset",
                  "ml-run", "ml-tune", "candidate", "quant-run", "quant-preset-save", "quant-study-run", "save-question",
@@ -592,6 +595,32 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
             return _err(409, "conflict", str(e))
         return Response(body, media_type=ctype, headers={"content-disposition": f'attachment; filename="{name}"'})
 
+    def lake(fn: Callable[[Request], Any]) -> Callable[[Request], Any]:
+        """Lakehouse reads (T-149 B18): 503 without a lakehouse home, 404 for a view outside the allow-list."""
+        def endpoint(request: Request) -> Response:
+            try:
+                return fn(request)
+            except LAKE.Unavailable as e:
+                return _err(503, "lakehouse_unavailable", str(e))
+            except NotFound as e:
+                return _err(404, "not_found", str(e))
+            except ValueError as e:
+                return _err(400, "bad_request", str(e))
+            except Exception as e:  # noqa: BLE001 - one failing view must not take the application down
+                log.exception("lakehouse read failed: %s", request.url.path)
+                return _err(500, "internal", f"This view could not be built ({type(e).__name__}). Other views still work.")
+        return endpoint
+
+    def lake_table(request: Request) -> Response:
+        t, snap = LAKE.table(request.path_params["name"], dict(request.query_params), viewer=True)
+        return Response(LAKE.arrow_bytes(t), media_type=LAKE.ARROW, headers={"x-research-label": LAKE.LABEL, "x-lakehouse-snapshot": snap})
+
+    def lake_export(request: Request) -> Response:
+        name, fmt = request.path_params["name"], request.query_params.get("format", "csv")
+        t, snap = LAKE.table(name, dict(request.query_params), viewer=False)
+        return Response(LAKE.export_bytes(t, fmt), media_type=LAKE.FORMATS[fmt], headers={
+            "content-disposition": f'attachment; filename="{name}.{fmt}"', "x-research-label": LAKE.LABEL, "x-lakehouse-snapshot": snap})
+
     def quant_run(_: Request, p: A.QuantRunIn) -> Any:
         return A.Envelope[A.QuantRunResult](meta=svc.meta("RESEARCH"), data=quant.run(p))
 
@@ -766,6 +795,10 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         R("/api/v1/ml/tunings/{tuning_id}", read(ml_tuning_detail)),
         R("/api/v1/actions/ml-run", write(A.MLRunIn, ml_run), methods=["POST"]),
         R("/api/v1/actions/ml-tune", write(A.MLTuneIn, ml_tune), methods=["POST"]),
+        R("/api/v1/lakehouse/status", lake(lambda r: _ok(A.Envelope[A.LakehouseStatus](
+            meta=svc.meta("RESEARCH", notes=[LAKE.LABEL]), data=LAKE.status())))),
+        R("/api/v1/lakehouse/table/{name}", lake(lake_table)),
+        R("/api/v1/lakehouse/export/{name}", lake(lake_export)),
         R("/api/v1/quant/engines", read(lambda r: A.Envelope[A.QuantEngines](meta=svc.meta("RESEARCH"), data=quant.engines()))),
         R("/api/v1/quant/experiments",
           read(lambda r: A.Envelope[A.QuantExperimentList](meta=svc.meta("RESEARCH"), data=quant.experiments()))),

@@ -1,0 +1,80 @@
+// The Perspective viewer (WASM) for the lakehouse panels. This module is only ever imported lazily, so the Perspective
+// code and its three WASM files stay out of the main bundle. Data arrives as an Arrow stream from the local API.
+import perspective, { type Client, type Table } from "@finos/perspective";
+import perspective_viewer, { type HTMLPerspectiveViewerElement } from "@finos/perspective-viewer";
+import "@finos/perspective-viewer-d3fc";
+import "@finos/perspective-viewer-datagrid";
+import "@finos/perspective-viewer/dist/css/themes.css";
+import SERVER_WASM from "@finos/perspective/dist/wasm/perspective-server.wasm?url";
+import JS_WASM from "@finos/perspective/dist/wasm/perspective-js.wasm?url";
+import VIEWER_WASM from "@finos/perspective-viewer/dist/wasm/perspective-viewer.wasm?url";
+import { useEffect, useRef, useState } from "react";
+import { useT } from "../../i18n";
+import { TError } from "../kit";
+
+export interface GridProps {
+  data: ArrayBuffer;
+  /** A Perspective ViewerConfigUpdate: plugin, group_by, columns, filter, sort, expressions, ... */
+  config: Record<string, unknown>;
+  label: string;
+  /** Column name to Perspective type ("string", "float", "date", ...), once the data is loaded. */
+  onSchema?: (types: Record<string, string>) => void;
+}
+
+let booted: Promise<Client> | null = null;
+function boot(): Promise<Client> {
+  booted ??= (async () => {
+    await Promise.all([
+      perspective.init_server(fetch(SERVER_WASM)),
+      perspective.init_client(fetch(JS_WASM)),
+      perspective_viewer.init_client(fetch(VIEWER_WASM)),
+    ]);
+    return perspective.worker();
+  })();
+  booted.catch(() => { booted = null; });   // a failed start may be retried by reopening the panel
+  return booted;
+}
+
+const isLight = () => document.documentElement.dataset.theme === "light"
+  || (!document.documentElement.dataset.theme && window.matchMedia?.("(prefers-color-scheme: light)").matches);
+
+export default function PerspectiveGrid({ data, config, label, onSchema }: GridProps) {
+  const t = useT();
+  const host = useRef<HTMLDivElement>(null);
+  const viewer = useRef<HTMLPerspectiveViewerElement | null>(null);
+  const loaded = useRef<Promise<unknown>>(Promise.resolve());
+  const [error, setError] = useState<unknown>(null);
+  const cfg = useRef(config);
+  cfg.current = config;
+
+  useEffect(() => {
+    const v = document.createElement("perspective-viewer") as HTMLPerspectiveViewerElement;
+    v.setAttribute("theme", isLight() ? "Pro Light" : "Pro Dark");
+    v.style.cssText = "width:100%;height:100%;min-height:260px";
+    host.current?.append(v);
+    viewer.current = v;
+    return () => { viewer.current = null; v.delete().catch(() => undefined); v.remove(); };
+  }, []);
+
+  useEffect(() => {
+    let dead = false;
+    let table: Table | undefined;
+    loaded.current = (async () => {
+      try {
+        const worker = await boot();
+        table = await worker.table(data.slice(0));   // a copy: Perspective may take ownership of the buffer
+        if (dead || !viewer.current) return;
+        await viewer.current.load(table);
+        onSchema?.(await table.schema() as Record<string, string>);
+        await viewer.current.restore(cfg.current as never);
+      } catch (e) { if (!dead) setError(e); }
+    })();
+    return () => { dead = true; void loaded.current.then(() => table?.delete()).catch(() => undefined); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data]);
+
+  useEffect(() => { void loaded.current.then(() => viewer.current?.restore(config as never)).catch(() => undefined); }, [config]);
+
+  if (error) return <TError error={new Error(`${t("The grid could not start")}: ${error instanceof Error ? error.message : String(error)}`)} />;
+  return <div ref={host} className="lake-grid" dir="ltr" lang="en" role="region" aria-label={label} />;
+}

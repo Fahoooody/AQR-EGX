@@ -1,3 +1,4 @@
+import { LangToggle, useT } from "./i18n";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
@@ -63,6 +64,7 @@ function effective(choice: ThemeChoice): string {
 }
 
 export function App() {
+  const tr = useT();
   const queryClient = useQueryClient();
   const [url, setUrl] = useState<UrlState>(() => parseUrl(window.location.search));
   const [themeChoice, setThemeChoice] = useState<ThemeChoice>(storedTheme);
@@ -195,14 +197,14 @@ export function App() {
             <span className="simple-brand-mark"><Icon name="stock" size={15} /></span><span className="aq-brand-name">EGX Quant Lab</span>
           </a>
           <nav className="aq-crumb" aria-label="Location">
-            <a href={homeHref} onClick={goHome} aria-label="Home" aria-current={url.view === "home" ? "page" : undefined}><Icon name="grid" size={14} /><span>Home</span></a>
+            <a href={homeHref} onClick={goHome} aria-label={tr("Home")} aria-current={url.view === "home" ? "page" : undefined}><Icon name="grid" size={14} /><span>{tr("Home")}</span></a>
             {here ? (
               <>
                 <span aria-hidden="true">/</span>
                 <strong aria-current="page"><Icon name={here.icon} size={14} /> {here.label}</strong>
                 <select
                   className="aq-view-jump"
-                  aria-label="Jump to view"
+                  aria-label={tr("Jump to view")}
                   value={url.view}
                   onChange={(e) => go({
                     view: e.target.value as View,
@@ -223,7 +225,7 @@ export function App() {
         <div className="aq-ctrls">
           {list.length ? (
             <label className="aq-report">
-              <span>Daily report</span>
+              <span>{tr("Daily report")}</span>
               <select value={report?.report_id ?? ""} onChange={(e) => pickReport(e.target.value)}>
                 {list.map((r) => (
                   <option key={r.report_id} value={r.report_id}>
@@ -234,15 +236,16 @@ export function App() {
             </label>
           ) : null}
           {mode ? <span className={`aq-mode ${mode}`} title={session.data?.data.home_name ? `Workspace: ${session.data.data.home_name}` : undefined}>
-            <span className="simple-mode"><i />{mode === "real" ? "Real mode" : "Demo account"}</span></span> : null}
+            <span className="simple-mode"><i />{mode === "real" ? tr("Real mode") : tr("Demo account")}</span></span> : null}
         </div>
-        <div className="seg aq-theme" role="group" aria-label="Colour theme">
+        <div className="seg aq-theme" role="group" aria-label={tr("Colour theme")}>
           {(["system", "light", "dark"] as ThemeChoice[]).map((t) => (
             <button key={t} type="button" aria-pressed={themeChoice === t} onClick={() => setThemeChoice(t)}>
-              {t === "system" ? "Auto" : t === "light" ? "Light" : "Dark"}
+              {tr(t === "system" ? "Auto" : t === "light" ? "Light" : "Dark")}
             </button>
           ))}
         </div>
+        <LangToggle />
         <button
           type="button"
           className="hg-launcher"
