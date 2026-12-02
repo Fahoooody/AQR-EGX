@@ -90,6 +90,7 @@ class ReplayParams:
     fee_inclusive_targets: bool = False   # BUY value target -> largest lot multiple with notional + fee <= target
     release_open_at_end: bool = False     # live orders at the end of the bars -> ReplayResult.open, not a rejection
     process_from: date | None = None      # sessions before this are context only (lookups), not processed
+    round_to_tick: bool = False           # fill price rounded to the TICK_SIZE rule (BUY up, SELL down: never better)
 
 
 @dataclass
@@ -248,6 +249,15 @@ def simulate(orders: Sequence[Order], bars: pd.DataFrame, rulebook: RuleBook, bo
             bar = rows[(o.security_id, s)]
             price = _d(bar[params.price_basis])
             cx = ctx_of(o)
+            if params.round_to_tick:
+                try:
+                    price = rulebook.round_tick(price, s, "up" if o.side == "BUY" else "down", cx)
+                except UnknownRule as e:
+                    unk(str(e))
+                    finish(st, f"unknown rule: {e.rule_type.value}")
+                    continue
+            if first and st.waited:
+                notes.append(f"{o.order_id}: queued {st.waited} session(s) before first fill on {s}")
             prior = [] if params.carry_is_new_order else st.executions
             try:
                 lot = rulebook.lot(s, cx)
