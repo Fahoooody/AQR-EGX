@@ -63,7 +63,7 @@ def _fx_level(dates: pd.Series, macro: pd.DataFrame, series: str) -> pd.Series:
     if m.empty or dates.empty:
         return pd.Series(float("nan"), index=dates.index)
     left = pd.DataFrame({"d": pd.to_datetime(dates), "i": range(len(dates))}).sort_values("d")
-    got = pd.merge_asof(left, m[["p", "v"]], left_on="d", right_on="p").sort_values("i")
+    got = pd.merge_asof(left, m[["p", "v"]].astype({"p": left["d"].dtype}), left_on="d", right_on="p")   # same datetime unit.sort_values("i")
     stale = (got["d"] - got["p"]).dt.days > FX_MAX_STALE_DAYS
     return pd.Series(got["v"].where(~stale).to_numpy(), index=dates.index)
 

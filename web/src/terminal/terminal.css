@@ -372,3 +372,12 @@ table.dt tbody tr[aria-selected="true"] .dim, table.dt tbody tr.clickable:hover 
 @media (pointer: coarse) {
   .t-head-actions button, .t-iconbtn, .t-seg button, .t-tabs [role="tab"] { min-width: 44px; min-height: 44px; }
 }
+
+/* T-149 B18: lakehouse grids, glossary popovers, language toggle */
+.lake-grid { flex: 1 1 auto; min-height: 280px; height: 100%; }
+.t-fs { border: 0; margin: 0; padding: 0; display: inline-flex; gap: 10px; align-items: center; }
+.gl { position: relative; display: inline-block; }
+.gl-btn { min-width: 20px; min-height: 20px; margin-inline: 4px; padding: 0; border-radius: 50%; border: 1px solid var(--t-border, currentColor); background: transparent; color: inherit; font-size: 11px; cursor: pointer; }
+.gl-pop { position: absolute; inset-inline-start: 0; top: 100%; z-index: 20; inline-size: max-content; max-inline-size: 280px; padding: 8px 10px; font-size: 12px; font-weight: 400; line-height: 1.4; border: 1px solid var(--t-border, currentColor); border-radius: 6px; background: var(--t-surface, Canvas); color: var(--t-text, CanvasText); box-shadow: 0 4px 14px rgb(0 0 0 / 25%); }
+[dir="rtl"] .t-row { flex-direction: row-reverse; }
+.t-metrics dd, .dt td.num { unicode-bidi: plaintext; direction: ltr; }

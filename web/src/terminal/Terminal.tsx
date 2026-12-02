@@ -16,6 +16,7 @@ import {
   type Dispatch, type FunctionComponent, type ReactNode, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState,
 } from "react";
 import { api } from "../api";
+import { useT } from "../i18n";
 import { day, matches, stamp, type UrlState, WORKSPACES, type WorkspaceId } from "../lib";
 import type { TReportRef } from "../schemas";
 import { Assistant } from "./Assistant";
@@ -340,6 +341,7 @@ function AddPanel({ dock, ws, onOpen }: { dock: DockviewApi | null; ws: Workspac
 // ------------------------------------------------------------------------------------------------ the terminal
 export function Terminal(props: TerminalProps) {
   const { url, go, mode, report, theme, homeName, reportsReady, reportNote } = props;
+  const t = useT();
   const ws: WorkspaceId = url.ws ?? "market";
   const narrow = useMedia("(max-width: 899px)");
   const [assist, setAssist] = useState(false);
@@ -378,10 +380,10 @@ export function Terminal(props: TerminalProps) {
   return (
     <TermCtx.Provider value={value}>
       <div className="term" data-ws={ws}>
-        <a className="skip" href="#t-dock">Skip to panels</a>
+        <a className="skip" href="#t-dock">{t("Skip to panels")}</a>
         <header className="t-toolbar">
           <div className="t-brand">
-            <h1>Terminal</h1>
+            <h1>{t("Terminal")}</h1>
             <span className="wide-only">{report ? `Report ${day(report.as_of_session)}` : "No daily report"} · {mode === "demo" ? "DEMO, fictional" : "suggestions only"}</span>
           </div>
           <Search />
@@ -389,13 +391,13 @@ export function Terminal(props: TerminalProps) {
           {report && !report.is_latest ? <Chip kind="warn" title="Its suggestions may be out of date">Older report</Chip> : null}
           <button type="button" className="t-iconbtn" aria-pressed={assist} aria-label="Assistant and library" title="Assistant and library"
             onClick={() => setAssist((x) => !x)}>
-            <TIcon name="chat" size={15} /><span className="wide-only" aria-hidden="true">Assistant</span>
+            <TIcon name="chat" size={15} /><span className="wide-only" aria-hidden="true">{t("Assistant")}</span>
           </button>
           {!narrow ? (
             <>
               <AddPanel dock={dock} ws={ws} onOpen={openPanel} />
               <button type="button" className="t-iconbtn outline wide-only" onClick={reset} title="Put back this workspace's starter layout (can be undone)">
-                <TIcon name="reset" size={14} />Reset layout
+                <TIcon name="reset" size={14} />{t("Reset layout")}
               </button>
             </>
           ) : null}
@@ -414,7 +416,7 @@ export function Terminal(props: TerminalProps) {
                     document.getElementById(`t-tab-${n}`)?.focus();
                   }
                 }}>
-                {WS_LABEL[w]}
+                {t(WS_LABEL[w])}
               </button>
             ))}
           </div>

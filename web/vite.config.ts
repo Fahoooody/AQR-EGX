@@ -6,6 +6,8 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   plugins: [react()],
   base: "/",
+  // Perspective loads its own WASM and worker: it must not be pre-bundled in dev.
+  optimizeDeps: { exclude: ["@finos/perspective", "@finos/perspective-viewer"] },
   resolve: { alias: { "@/": "/src/" } },   // shadcn-style imports; tsconfig "paths" holds the same mapping
   build: {
     outDir: "dist",

@@ -82,10 +82,10 @@
   :root:not([data-theme]) .aq-mode.demo .simple-mode i { background: #8a5a00; }
 }
 .aq-mode.real .simple-mode i { background: #8fb8ff; }
-.aq .seg.aq-theme { display: flex; padding: 3px; gap: 2px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); overflow: visible; }
-.aq .seg.aq-theme button { border: 0; height: 28px; min-height: 28px; padding: 0 12px; border-radius: 11px; background: transparent;
+.aq .seg.aq-theme, .aq .seg.aq-lang { display: flex; padding: 3px; gap: 2px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); overflow: visible; }
+.aq .seg.aq-theme button, .aq .seg.aq-lang button { border: 0; height: 28px; min-height: 28px; padding: 0 12px; border-radius: 11px; background: transparent;
   color: var(--text-2); font-size: 12.5px; font-weight: 600; }
-.aq .seg.aq-theme button[aria-pressed="true"] { background: var(--text); color: var(--aq-outer); }
+.aq .seg.aq-theme button[aria-pressed="true"], .aq .seg.aq-lang button[aria-pressed="true"] { background: var(--text); color: var(--aq-outer); }
 
 /* status notes under the bar */
 .aq-notes { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
