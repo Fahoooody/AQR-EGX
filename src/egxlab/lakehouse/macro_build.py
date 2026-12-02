@@ -6,10 +6,9 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-import pandas as pd
-
 from .sources import actions as A
 from .sources import macro as M
+from .asof import actions_asof
 from .store import Lakehouse
 
 
@@ -51,17 +50,13 @@ def build_macro_and_actions(home, *, imf_dir, enrichment_dir, collector_root, fx
 
     tmap = A.ticker_isin_map(Path(collector_root))
     report["actions"]["ticker_isin_map_size"] = len(tmap)
-    parts = [(A.stockanalysis_actions(enr / "stockanalysis_dividends.json", tmap), enr / "stockanalysis_dividends.json"),
-             (A.eodhd_actions(enr / "eodhd_splits.json", tmap), enr / "eodhd_splits.json"),
-             (A.foudalens_actions(enr / "foudalens_corporate_actions.json", tmap), enr / "foudalens_corporate_actions.json"),
-             (A.yahoo_actions(Path(collector_root)), Path(collector_root))]
-    all_rows = []
-    for (df, stats), path in parts:
+    sa, eo, fo = (enr / n for n in ("stockanalysis_dividends.json", "eodhd_splits.json", "foudalens_corporate_actions.json"))
+    parts = [("STOCKANALYSIS", A.stockanalysis_actions(sa, tmap), sa), ("EODHD", A.eodhd_actions(eo, tmap), eo),
+             ("FOUDALENS", A.foudalens_actions(fo, tmap), fo), ("YAHOO_EVENTS", A.yahoo_actions(Path(collector_root)), Path(collector_root))]
+    for sid, (df, stats), path in parts:
+        report["actions"][sid] = dict(stats)
         if df.empty:
             continue
-        sid = df["source_id"].iloc[0]
-        report["actions"][sid] = dict(stats)
-        all_rows.append(df)
         rcpt = lake.append("corporate_actions", df, source_id=sid, source_path=str(path),
                            source_sha256=M.file_meta(path)[0] if path.is_file() else "collector-captures", recorded_at=now)
         report["receipts"].append(_receipt(rcpt))
@@ -70,7 +65,8 @@ def build_macro_and_actions(home, *, imf_dir, enrichment_dir, collector_root, fx
         "rows": 0, "reason": "official_actions carry titles only (no ex-date, amount or ratio); past_events duplicate FOUDALENS",
         "official_dividend_or_split_announcements": sum(
             1 for o in summary.get("official_actions", []) if o.get("action_type") in ("CASH_DIVIDEND", "STOCK_DIVIDEND_BONUS", "STOCK_SPLIT"))}
-    rec = A.reconcile_actions(pd.concat(all_rows, ignore_index=True)) if all_rows else pd.DataFrame(columns=["kind", "tier"])
+    # reconcile what is known now, read back through the as-of view (the contract of reconcile_actions)
+    rec = A.reconcile_actions(actions_asof(lake.connect(), now))
     report["actions"]["reconciler"] = {f"{k}/{t}": int(n) for (k, t), n in rec.groupby(["kind", "tier"]).size().items()}
 
     out = Path(home) / "reports"

@@ -5,7 +5,7 @@ period: the latest row of `tbill_series` with available_at <= the Cairo session 
 Ex-post measurements (never signal inputs): real and USD. Real deflates by realised CPI, interpolated log-linearly between
 monthly observations placed on day 15 of their month (no extrapolation). USD uses a daily EGP-per-USD series (latest value
 with period_date <= date, no interpolation) and is NaN when that value is more than FX_MAX_STALE_DAYS old."""
-from datetime import date, datetime
+from datetime import datetime
 
 import numpy as np
 import pandas as pd
@@ -26,11 +26,12 @@ def _series(macro: pd.DataFrame, series: str) -> pd.DataFrame:
 def _rf_yield(prev_dates: pd.Series, macro: pd.DataFrame, series: str) -> pd.Series:
     """Yield of the latest period published by the Cairo close of each prev_date; NaN if none known."""
     m, close, cache = _series(macro, series), EgxCalendar.load().close_local, {}
-    for d in prev_dates.unique():
-        cut = pd.Timestamp(datetime.combine(d if isinstance(d, date) else d.date(), close, CAIRO)).tz_convert("UTC")
+    days = pd.to_datetime(prev_dates).dt.date
+    for d in days.unique():
+        cut = pd.Timestamp(datetime.combine(d, close, CAIRO)).tz_convert("UTC")
         known = m[m["a"] <= cut] if len(m) else m
         cache[d] = known["v"].iloc[-1] if len(known) else float("nan")
-    return prev_dates.map(cache).astype(float)
+    return days.map(cache).astype(float)
 
 
 def _cpi_level(dates: pd.Series, macro: pd.DataFrame, series: str) -> pd.Series:

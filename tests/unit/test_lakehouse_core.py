@@ -166,6 +166,8 @@ def test_numeraires():
     later = pd.DataFrame(macro("TB", [(date(2026, 2, 1), "0.365"), (date(2026, 3, 1), "0.9")],
                                av=datetime(2026, 3, 1, 12, tzinfo=UTC)))  # published before the close: latest period wins
     assert return_views(r, later, **KW).iloc[0].rf == pytest.approx(0.9 / 365)
+    r64 = r.assign(prev_date=pd.to_datetime(r["prev_date"]), trade_date=pd.to_datetime(r["trade_date"]))  # datetime64 dates
+    assert return_views(r64, later, **KW).iloc[0].rf == pytest.approx(0.9 / 365)
 
 
 def test_numeraire_cpi_no_extrapolation_and_stale_fx():

@@ -6,6 +6,7 @@ import urllib.request
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 
@@ -87,14 +88,15 @@ def fetch_yahoo_fx(path: Path, *, now: datetime | None = None) -> str:
 
 
 def yahoo_fx_rows(path: Path) -> pd.DataFrame:
-    """EG.USDEGP.DAILY from a saved Yahoo chart response: close per UTC bar date (EGP per USD); null or non-positive closes
-    are dropped, a repeated date keeps its last bar. available_at is that date 23:59 UTC."""
+    """EG.USDEGP.DAILY from a saved Yahoo chart response: close per bar date in the vendor's exchange timezone (Europe/London:
+    summer bars are stamped 23:00 UTC of the day before); null or non-positive closes are dropped, a repeated date keeps its
+    last bar. available_at is that date 23:59 UTC."""
     res = json.loads(Path(path).read_text(encoding="utf-8"))["chart"]["result"][0]
-    observed = file_meta(path)[1]
+    observed, tz = file_meta(path)[1], ZoneInfo(res["meta"]["exchangeTimezoneName"])
     by_day = {}
     for ts, close in zip(res.get("timestamp") or [], res["indicators"]["quote"][0]["close"]):
         if close is not None and close > 0:
-            by_day[datetime.fromtimestamp(ts, tz=timezone.utc).date()] = Decimal(repr(float(close))).quantize(_Q)
+            by_day[datetime.fromtimestamp(ts, tz=tz).date()] = Decimal(repr(float(close))).quantize(_Q)
     rows = [{"source_id": "YAHOO_FX", "series_id": "EG.USDEGP.DAILY", "period_date": d, "value": v, "unit": "egp_per_usd",
              "available_at": datetime.combine(d, time(23, 59), timezone.utc), "observed_at": observed}
             for d, v in sorted(by_day.items())]

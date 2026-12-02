@@ -43,9 +43,11 @@ def imf_files(d):
 
 def yahoo_file(path):
     ts = [int(datetime(2026, 3, 1, tzinfo=UTC).timestamp()), int(datetime(2026, 3, 2, tzinfo=UTC).timestamp()),
-          int(datetime(2026, 3, 3, tzinfo=UTC).timestamp())]
-    path.write_text(json.dumps({"chart": {"result": [{"timestamp": ts, "indicators": {"quote": [
-        {"close": [50.25, None, 51.5]}]}}]}}), encoding="utf-8")
+          int(datetime(2026, 3, 3, tzinfo=UTC).timestamp()),
+          int(datetime(2026, 6, 14, 23, tzinfo=UTC).timestamp())]  # summer bar: London midnight of Mon 15 Jun = 23:00 UTC Sunday
+    path.write_text(json.dumps({"chart": {"result": [{"meta": {"exchangeTimezoneName": "Europe/London"}, "timestamp": ts,
+                                                      "indicators": {"quote": [{"close": [50.25, None, 51.5, 52.0]}]}}]}}),
+                    encoding="utf-8")
     return path
 
 
@@ -66,8 +68,9 @@ def test_imf_mapping(tmp_path):
 
 def test_yahoo_fx_mapping(tmp_path):
     fx = M.yahoo_fx_rows(yahoo_file(tmp_path / "EGP=X.json"))
-    assert list(fx["period_date"]) == [date(2026, 3, 1), date(2026, 3, 3)]  # null close dropped, not zero-filled
-    assert list(fx["value"]) == [Decimal("50.25"), Decimal("51.5")]
+    # null close dropped, not zero-filled; the summer 23:00 UTC bar belongs to Monday 15 Jun, not to Sunday
+    assert list(fx["period_date"]) == [date(2026, 3, 1), date(2026, 3, 3), date(2026, 6, 15)]
+    assert list(fx["value"]) == [Decimal("50.25"), Decimal("51.5"), Decimal("52")]
     assert fx["available_at"][0] == datetime(2026, 3, 1, 23, 59, tzinfo=UTC)
     assert set(fx["series_id"]) == {"EG.USDEGP.DAILY"} and set(fx["source_id"]) == {"YAHOO_FX"}
 
@@ -113,7 +116,8 @@ def collector(root):
         [ev("DIVIDEND", "2026-04-20", amount=2.0), ev("SPLIT", "2020-01-05", numerator=4, denominator=1)])
     cap("20261002T000000Z_2", "EGS_ABUK", "ABUK.CA", "2026-10-02T00:00:00+00:00",
         [ev("DIVIDEND", "2026-04-20", amount=2.3), ev("DIVIDEND", "2020-02-02", amount=-1)])
-    cap("20261003T000000Z_3", "EGS_WKOL", "WKOL.CA", "2026-10-03T00:00:00+00:00", [])
+    cap("20261003T000000Z_3", "EGS_WKOL", "WKOL.CA", "2026-10-03T00:00:00+00:00",
+        [ev("SPLIT", "2015-03-23", numerator=2, denominator=1)])
     return root
 
 
@@ -130,15 +134,13 @@ def test_action_mapping_per_source(tmp_path):
     r = eo[eo["ex_date"] == date(2026, 11, 4)].iloc[0]
     assert (r.kind, r.split_factor, r["isin"]) == ("SPLIT", Decimal("1.5"), "EGS_WKOL") and pd.isna(r.cash_amount)
     fo, st = A.foudalens_actions(enr / "foudalens_corporate_actions.json", TMAP)
-    assert len(fo) == 1 and st["split_or_bonus_without_ratio_skipped"] == 1 and st["unusable_skipped"] == 1
-    r = fo.iloc[0]
-    assert r.ex_date == date(2026, 4, 20) and r.cash_amount == Decimal("2.31")  # record date 21 Apr minus one day
-    assert "EX_DERIVED_RECORD_MINUS_1D" in r.source_flags
+    assert fo.empty and st["split_or_bonus_without_ratio_skipped"] == 1 and st["dividend_without_ex_date_skipped"] == 2
     ya, st = A.yahoo_actions(col)
     d = ya[ya["kind"] == "DIVIDEND"].set_index("ex_date")
     assert d.loc[date(2026, 4, 20), "cash_amount"] == Decimal("2.3")  # the later capture replaces the earlier one
     assert "record_status=QUARANTINED" in d.loc[date(2026, 4, 20), "source_flags"] and st["unusable_skipped"] == 1
-    assert ya[ya["kind"] == "SPLIT"]["split_factor"].iloc[0] == Decimal("4")
+    sp = ya[ya["kind"] == "SPLIT"].set_index("isin")
+    assert sp.loc["EGS_ABUK", "split_factor"] == Decimal("4") and pd.isna(sp.loc["EGS_ABUK", "currency"])  # a split has no currency
 
 
 def act(src, kind="DIVIDEND", v="2.3", ex=date(2026, 4, 20), isin="I1", cur="EGP"):
@@ -151,7 +153,7 @@ def test_reconcile_actions():
     rows = [act("A"), act("B", v="2.31"), act("C", v="5"),  # A,B agree within 1%; C dissents
             act("A", ex=date(2026, 5, 1), v="1"),  # single source
             act("A", ex=date(2026, 6, 1), v="1"), act("B", ex=date(2026, 6, 1), v="2"),  # disagree, nothing to pick
-            act("A", "SPLIT", "2", isin="I2"), act("B", "SPLIT", "2.00000000", isin="I2"),
+            act("A", "SPLIT", "2", isin="I2", cur=None), act("B", "SPLIT", "2.00000000", isin="I2"),  # vendor currency ignored
             act("A", "SPLIT", "2", ex=date(2026, 7, 1), isin="I2"), act("B", "SPLIT", "2.01", ex=date(2026, 7, 1), isin="I2"),  # exact only
             act("A", ex=date(2026, 8, 1), v="1"), act("B", ex=date(2026, 8, 1), v="1", cur="USD")]  # currency differs
     out = A.reconcile_actions(pd.DataFrame(rows)).set_index(["isin", "ex_date", "kind"])
@@ -164,6 +166,8 @@ def test_reconcile_actions():
     assert out.loc[("I2", date(2026, 7, 1), "SPLIT")].tier == "CONFLICT"
     assert out.loc[("I1", date(2026, 8, 1), "DIVIDEND")].tier == "CONFLICT"
     assert len(out) == 6
+    q = A.reconcile_actions(pd.DataFrame([{**act("Y"), "source_flags": "record_status=QUARANTINED"}])).iloc[0]
+    assert q.tier == "SINGLE_SOURCE" and q.vendor_flags == "Y:record_status=QUARANTINED"
 
 
 def test_macro_build_idempotent_and_reads_back(tmp_path):
@@ -172,17 +176,18 @@ def test_macro_build_idempotent_and_reads_back(tmp_path):
     kw = dict(imf_dir=imf, enrichment_dir=enr, collector_root=col, fx_raw=fx)
     home = tmp_path / "lake"
     r1 = json.loads(MB.build_macro_and_actions(home, **kw).read_text(encoding="utf-8"))
-    assert all(x["created"] for x in r1["receipts"]) and len(r1["receipts"]) == 8, [(x["table"], x["source_id"], x["rows"]) for x in r1["receipts"]]
+    assert all(x["created"] for x in r1["receipts"]) and len(r1["receipts"]) == 7, [(x["table"], x["source_id"], x["rows"]) for x in r1["receipts"]]
     assert r1["macro"]["EG.CPI.INDEX"] == {"rows": 2, "first": "2024-03-01", "last": "2024-12-01", "source_file": str(imf / "EGY_CPI.csv")}
-    assert r1["macro"]["EG.USDEGP.DAILY"]["rows"] == 2
+    assert r1["macro"]["EG.USDEGP.DAILY"]["rows"] == 3
     assert set(r1["actions"]) >= {"STOCKANALYSIS", "EODHD", "FOUDALENS", "YAHOO_EVENTS", "ENRICHMENT_SUMMARY", "reconciler"}
-    assert r1["actions"]["reconciler"]["DIVIDEND/AGREE"] == 1  # 2026-04-20: STOCKANALYSIS 2.3, FOUDALENS 2.31, YAHOO 2.3
+    assert r1["actions"]["reconciler"]["DIVIDEND/AGREE"] == 1  # 2026-04-20: STOCKANALYSIS 2.3 and YAHOO 2.3
+    assert r1["actions"]["reconciler"]["SPLIT/AGREE"] == 1  # WKOL 2015: EODHD 2/1 (no currency) and YAHOO 2:1 (as-of read-back)
     r2 = json.loads(MB.build_macro_and_actions(home, **kw).read_text(encoding="utf-8"))
     assert not any(x["created"] for x in r2["receipts"])
     assert len(list((home / "batches" / "macro_series").glob("*.parquet"))) == 4
     con = Lakehouse(home).connect()
     ts = datetime(2030, 1, 1, tzinfo=UTC)
-    assert len(macro_asof(con, ts)) == 2 + 1 + 1 + 2
+    assert len(macro_asof(con, ts)) == 2 + 1 + 1 + 3
     assert len(macro_asof(con, datetime(2024, 4, 1, tzinfo=UTC))) == 2  # only what was published by then (tbill, er)
     assert len(actions_asof(con, ts)) > 0
 

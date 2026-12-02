@@ -2,11 +2,11 @@
 SPLIT: split_factor = new shares per old share. DIVIDEND: cash_amount per share in the stated currency.
 available_at is the announcement/declaration time when the source gives one, else the ex-date 00:00 Cairo.
 Vendors that list a bonus or split without a ratio, or a dividend without an ex-date, give no row (counted, never guessed).
+Vendors can quote dividends on different share bases; disagreements are reported by the reconciler, never adjusted away.
 Several rows of one vendor for one (isin, ex_date, kind) must carry one value, otherwise none is written (counted)."""
 import json
-import re
 from collections import Counter
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -19,7 +19,6 @@ COLUMNS = ["source_id", "isin", "ex_date", "kind", "split_factor", "cash_amount"
            "available_at", "observed_at"]
 CASH_TOL = 0.01
 _Q6, _Q8 = Decimal("1e-6"), Decimal("1e-8")
-_MONTHS = {m: i for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split(), 1)}
 
 
 def _utc(s) -> datetime | None:
@@ -118,49 +117,23 @@ def eodhd_actions(path: Path, tmap: dict[str, str]) -> tuple[pd.DataFrame, Count
     return _rows("EODHD", items, stats), stats
 
 
-def _record_date(details: str, event: date) -> date | None:
-    """'... record date 25 Nov' -> the latest such date not after the event date (the text has no year)."""
-    m = re.search(r"record date (\d{1,2}) ([A-Za-z]{3})", details or "")
-    if not m or m.group(2).lower() not in _MONTHS:
-        return None
-    for year in (event.year, event.year - 1):
-        try:
-            d = date(year, _MONTHS[m.group(2).lower()], int(m.group(1)))
-        except ValueError:
-            return None
-        if d <= event:
-            return d
-    return None
-
-
 def foudalens_actions(path: Path, tmap: dict[str, str]) -> tuple[pd.DataFrame, Counter]:
-    """Cash dividends only. event_date is the payment date; the ex-date is DERIVED as record date minus one day (the EGX
-    pattern in STOCKANALYSIS rows) and flagged EX_DERIVED_RECORD_MINUS_1D. Bonus shares and stock splits carry no ratio."""
-    doc, stats, items = _load(path), Counter(), []
-    observed = _utc(doc["fetched_at_utc"])
-    for it in doc["items"]:
+    """No rows today: FOUDALENS gives a payment date and, in free text, a record date, never the ex-date. Deriving the ex-date
+    from the record date was tested against 132 STOCKANALYSIS rows (record minus ex ranges from -8 to +3 days, none of the
+    derived keys matched) so nothing is guessed. Bonus shares and stock splits also carry no ratio. All are counted."""
+    stats = Counter()
+    for it in _load(path)["items"]:
         if it["event_type"] in ("Bonus shares", "Stock split"):
             stats["split_or_bonus_without_ratio_skipped"] += 1
-            continue
-        if it["event_type"] != "Cash dividend":
-            continue
-        isin, amount = _need_isin(it["ticker"], tmap, stats), _dec(it.get("amount_decimal"))
-        rec = _record_date(it.get("details"), date.fromisoformat(it["event_date"]))
-        if not isin or amount is None or amount <= 0 or rec is None:
-            stats["unusable_skipped"] += bool(isin)
-            continue
-        ex = rec - timedelta(days=1)
-        items.append({"isin": isin, "ex": ex, "kind": "DIVIDEND", "value": amount.quantize(_Q6),
-                      "currency": it.get("currency") or "EGP", "available_at": _ex_midnight(ex), "observed_at": observed,
-                      "flags": ["EX_DERIVED_RECORD_MINUS_1D", f"record_date={rec}", f"pay_date={it['event_date']}",
-                                f"status={it['status_label']}", f"section={it['section']}"]})
-    return _rows("FOUDALENS", items, stats), stats
+        elif it["event_type"] == "Cash dividend":
+            stats["dividend_without_ex_date_skipped"] += 1
+    return pd.DataFrame(columns=COLUMNS), stats
 
 
 def yahoo_actions(collector_root: Path) -> tuple[pd.DataFrame, Counter]:
     """Yahoo dividend/split events of every capture (read only). Per (isin, ex_date, kind) the latest-fetched capture wins;
-    the vendor's own record_status and quality flags are kept in source_flags. Yahoo dividend amounts are split-adjusted
-    to the vendor's current share basis, so old dividends can legitimately disagree with as-paid sources."""
+    the vendor's own record_status and quality flags are kept in source_flags. The collector marks these events QUARANTINED
+    (source dates are not announcement dates): they are evidence to cross-check, not admitted figures."""
     stats, latest = Counter(), {}
     for c in iter_captures(collector_root, problems=[]):
         isin = c.provenance.get("isin")
@@ -197,7 +170,8 @@ def yahoo_actions(collector_root: Path) -> tuple[pd.DataFrame, Counter]:
                 [x for x in json.loads(e["quality_flags"])] if isinstance(e.get("quality_flags"), str) and e["quality_flags"].startswith("[")
                 else [])
             per_capture.setdefault((isin, ex, kind), []).append(
-                {"isin": isin, "ex": ex, "kind": kind, "value": value, "currency": e.get("currency"), "flags": flags,
+                {"isin": isin, "ex": ex, "kind": kind, "value": value, "currency": e.get("currency") if kind == "DIVIDEND" else None,
+                 "flags": flags,
                  "available_at": ann or _ex_midnight(ex), "observed_at": observed})
         latest.update(per_capture)  # later capture folders (time order) replace earlier ones for the same key
     items = [i for g in latest.values() for i in g]
@@ -206,23 +180,25 @@ def yahoo_actions(collector_root: Path) -> tuple[pd.DataFrame, Counter]:
 
 
 def _agree(a: tuple, b: tuple, kind: str) -> bool:
-    """(value, currency) pairs: split factors exactly, cash within CASH_TOL of the larger, same currency."""
-    if a[1] != b[1]:
-        return False
-    return a[0] == b[0] if kind == "SPLIT" else abs(a[0] - b[0]) <= Decimal(str(CASH_TOL)) * max(abs(a[0]), abs(b[0]))
+    """(value, currency) pairs: split factors exactly (currency is meaningless), cash within CASH_TOL of the larger, same currency."""
+    if kind == "SPLIT":
+        return a[0] == b[0]
+    return a[1] == b[1] and abs(a[0] - b[0]) <= Decimal(str(CASH_TOL)) * max(abs(a[0]), abs(b[0]))
 
 
 def reconcile_actions(actions_asof_df: pd.DataFrame) -> pd.DataFrame:
     """One row per (isin, ex_date, kind). tier AGREE: the largest group of >=2 sources that agree, value = its median, other
     sources listed as DISSENT:<source>. SINGLE_SOURCE: one source, its own value. CONFLICT: sources disagree with no unique
-    agreeing group (value NULL, flag ACTION_CONFLICT). Nothing is picked silently."""
+    agreeing group (value NULL, flag ACTION_CONFLICT). Nothing is picked silently. vendor_flags carries every vendor's own
+    source_flags (e.g. record_status=QUARANTINED), so a single-source Yahoo row is visibly not an admitted figure."""
     out = []
     for (isin, ex, kind), g in actions_asof_df.groupby(["isin", "ex_date", "kind"], sort=True):
         col = "split_factor" if kind == "SPLIT" else "cash_amount"
         pts = [(r.source_id, (Decimal(str(getattr(r, col))), r.currency)) for r in g.itertuples() if pd.notna(getattr(r, col))]
+        vendor = ";".join(f"{r.source_id}:{r.source_flags}" for r in g.itertuples() if isinstance(getattr(r, "source_flags", None), str) and r.source_flags)
         srcs = sorted(s for s, _ in pts)
         row = {"isin": isin, "ex_date": ex, "kind": kind, "value": None, "currency": None, "tier": "CONFLICT",
-               "n_sources": len(pts), "sources": ",".join(srcs), "flags": "ACTION_CONFLICT"}
+               "n_sources": len(pts), "sources": ",".join(srcs), "flags": "ACTION_CONFLICT", "vendor_flags": vendor}
         if len(pts) == 1:
             row.update(value=pts[0][1][0], currency=pts[0][1][1], tier="SINGLE_SOURCE", flags="SINGLE_SOURCE")
         elif pts:
@@ -237,4 +213,4 @@ def reconcile_actions(actions_asof_df: pd.DataFrame) -> pd.DataFrame:
                            currency=cur, tier="AGREE",
                            flags=",".join(f"DISSENT:{s}" for s in srcs if s not in members))
         out.append(row)
-    return pd.DataFrame(out, columns=["isin", "ex_date", "kind", "value", "currency", "tier", "n_sources", "sources", "flags"])
+    return pd.DataFrame(out, columns=["isin", "ex_date", "kind", "value", "currency", "tier", "n_sources", "sources", "flags", "vendor_flags"])
