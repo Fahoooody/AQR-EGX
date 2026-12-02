@@ -11,8 +11,11 @@
 from __future__ import annotations
 
 import shutil
+import stat
+from dataclasses import replace
 from datetime import datetime, time
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from zoneinfo import ZoneInfo
 
 from egxlab import pipeline
@@ -42,6 +45,32 @@ def build(settings: Settings, *, fresh: bool = True, with_strategy: bool = True,
     if with_strategy:
         pipeline.register_demo_strategy(store)
     return store
+
+
+def initialize_desktop(settings: Settings) -> None:
+    """Create the desktop's separate demo once, without resetting any existing workspace."""
+    home = settings.home
+    marker = ".aqr-desktop-demo"
+    if settings.mode != "demo":
+        raise ValueError("Desktop demo requires its own demo directory.")
+    try:
+        attributes = getattr(home.lstat(), "st_file_attributes", 0)
+    except FileNotFoundError:
+        attributes = 0
+    if home.is_symlink() or attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        raise ValueError("Desktop demo requires its own demo directory.")
+    if home.exists():
+        if (home / marker).is_file() and settings.db_path.is_file():
+            return
+        raise ValueError("The desktop demo directory already exists without a completed demo. It was left in place.")
+
+    # Produce a complete workspace on the same volume, then publish it in one rename.
+    with TemporaryDirectory(prefix="aqr-seed-", dir=home.parent) as folder:
+        staged = replace(settings, home=Path(folder) / "demo")
+        with build(staged, fresh=False) as store:
+            replay(store, staged, replay_sessions=3)
+        (staged.home / marker).write_text("AQR desktop demo\n", encoding="utf-8")
+        staged.home.rename(home)
 
 
 def replay(store: Store, settings: Settings, replay_sessions: int = 60) -> list[pipeline.RunResult]:

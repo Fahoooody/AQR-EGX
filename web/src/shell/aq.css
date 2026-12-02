@@ -76,6 +76,11 @@
   background: var(--surface); color: var(--text); border: 1px solid var(--border); }
 .aq-mode .simple-mode { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 14px;
   font-size: 12px; font-weight: 600; color: var(--text-2); background: var(--surface); border: 1px solid var(--border); white-space: nowrap; }
+button.simple-mode { cursor: pointer; font-family: inherit; white-space: nowrap; }
+button.simple-mode:hover:not(:disabled) { border-color: var(--accent); }
+button.simple-mode:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button.simple-mode:disabled { cursor: wait; }
+.aq-mode-error { display: block; max-width: 160px; padding: 3px 0; font-size: 11px; white-space: normal; }
 .aq-mode.demo .simple-mode i { background: #f0b84a; }
 :root[data-theme="light"] .aq-mode.demo .simple-mode i { background: #8a5a00; }
 @media (prefers-color-scheme: light) {
