@@ -8,7 +8,6 @@ the event-driven ``execution.replay`` with ``execution.egx_rules`` (OWNER_SUPPLI
 from __future__ import annotations
 
 import itertools
-import sys
 from typing import Callable, Mapping, Sequence
 
 import numpy as np
@@ -18,20 +17,7 @@ PLATEAU_TOLERANCE = 0.20
 
 
 def _vbt():
-    try:
-        import vectorbt as vbt
-    except ValueError:
-        # vectorbt 1.0.0 builds a plotly theme with the removed 'scattermapbox' key at import (plotly 7). The theme is
-        # cosmetic: blank the template, retry. No numeric path is touched.
-        import plotly.graph_objects as go
-        for m in [m for m in sys.modules if m.split(".")[0] == "vectorbt"]:
-            del sys.modules[m]
-        base = go.layout.Template
-        go.layout.Template = type("Template", (base,), {"__init__": lambda self, arg=None, **kw: base.__init__(self)})
-        try:
-            import vectorbt as vbt
-        finally:
-            go.layout.Template = base
+    import vectorbt as vbt  # research venv: vectorbt 1.0.0 needs plotly < 7 (pinned there, 6.9.0)
     return vbt
 
 
