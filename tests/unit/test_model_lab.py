@@ -72,7 +72,8 @@ def test_seal_score_cannot_change_predictions_and_refuses_tamper(tmp_path):
     p = _panel(signal=0.5)
     run = ML.predict(p, tmp_path / "r", **KW)
     sealed = json.loads((run / "manifest.json").read_text())["predictions_sha256"]
-    ML.score(run, p, lab_dir=tmp_path / "lab", reps=50, n_splits=4)
+    ML.score(run, p, lab_dir=tmp_path / "lab", mlflow_dir=tmp_path / "mlflow", reps=50, n_splits=4)
+    assert (tmp_path / "mlflow").is_dir() and any((tmp_path / "mlflow").rglob("predictions_sha256"))  # lineage logged
     assert ML._sha(run / "predictions.parquet") == sealed
     assert {"scores.parquet", "summary.json", "score_manifest.json"} <= {f.name for f in run.iterdir()}
     df = pd.read_parquet(run / "predictions.parquet")

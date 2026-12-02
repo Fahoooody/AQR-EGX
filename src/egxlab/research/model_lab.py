@@ -280,6 +280,7 @@ def _selection(pv: dict[str, pd.DataFrame], seed: int, reps: int, n_splits: int)
 
 
 def _mlflow(mlflow_dir, run: Path, man: dict, summary: dict) -> None:
+    os.environ.setdefault("MLFLOW_ALLOW_FILE_STORE", "true")  # the brief fixes a local file store; mlflow 3 gates it
     import mlflow
 
     mlflow.set_tracking_uri(Path(mlflow_dir).resolve().as_uri())
