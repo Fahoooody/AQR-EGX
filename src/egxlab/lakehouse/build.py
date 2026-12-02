@@ -10,7 +10,7 @@ import pandas as pd
 from egxlab.staging.core import EgxCalendar
 
 from .asof import bars_asof
-from .consensus import ConsensusRule, consensus
+from .consensus import ConsensusRule, _valid, consensus
 from .sources._common import combined_sha
 from .sources.bars_collector import collector_bars
 from .sources.bars_eodhd import eodhd_bars
@@ -30,8 +30,7 @@ def _tiers(asof: pd.DataFrame, rule: ConsensusRule) -> pd.DataFrame:
     """consensus() over every (isin, date); one-source bars skip the per-group loop (they are C when valid, else X)."""
     n = asof.groupby(["isin", "trade_date"])["source_id"].transform("size")
     one, many = asof[n == 1].copy(), asof[n > 1]
-    o, h, lo, c = (one[k].astype(float) for k in ("open", "high", "low", "close"))
-    ok = (pd.concat([o, h, lo, c], axis=1).min(axis=1) > 0) & (lo <= h) & (lo <= o) & (o <= h) & (lo <= c) & (c <= h)
+    ok = one.apply(_valid, axis=1) if len(one) else pd.Series(dtype=bool)  # the same close-based rule as consensus()
     one["tier"] = ok.map({True: "C", False: "X"})
     one["agreeing_sources"] = ""
     one["outlier_sources"] = ""

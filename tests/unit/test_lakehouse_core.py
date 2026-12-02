@@ -157,3 +157,21 @@ def test_numeraires():
     assert n["flags"] == "NO_RF,NO_CPI,NO_FX"
     only_today = pd.DataFrame(macro("TB", [(date(2026, 3, 2), "0.3")]))
     assert pd.isna(return_views(r, only_today, tbill_series="TB", cpi_series="CPI", fx_series="FX").iloc[0].rf)
+
+
+def test_close_only_official_bars_take_part_in_consensus():
+    # The official EGX feed reports close and volume only: those bars must agree with a full-OHLC vendor, not be X.
+    from egxlab.lakehouse.consensus import ConsensusRule, consensus
+    t = pd.Timestamp("2026-11-30")
+    rows = pd.DataFrame([
+        {"source_id": "EGX_OFFICIAL", "isin": "EG1", "trade_date": t, "open": None, "high": None, "low": None, "close": 10.0, "volume": 100},
+        {"source_id": "YAHOO_CHART", "isin": "EG1", "trade_date": t, "open": 9.8, "high": 10.2, "low": 9.7, "close": 10.02, "volume": 90},
+        {"source_id": "EODHD", "isin": "EG1", "trade_date": t, "open": 11.0, "high": 10.2, "low": 9.7, "close": 10.01, "volume": 95},
+        {"source_id": "EGX_OFFICIAL", "isin": "EG2", "trade_date": t, "open": None, "high": None, "low": None, "close": 5.0, "volume": 1},
+        {"source_id": "YAHOO_CHART", "isin": "EG3", "trade_date": t, "open": 5.0, "high": 5.1, "low": 4.9, "close": 6.0, "volume": 1},
+    ])
+    out = consensus(rows, ConsensusRule()).set_index("isin")
+    assert out.loc["EG1", "tier"] == "A" and abs(out.loc["EG1", "close"] - 10.01) < 1e-9
+    assert "OPEN_OUTSIDE_RANGE:EODHD" in out.loc["EG1", "flags"]
+    assert out.loc["EG2", "tier"] == "C" and "CLOSE_ONLY" in out.loc["EG2", "flags"]
+    assert out.loc["EG3", "tier"] == "X"  # close outside the source's own high/low

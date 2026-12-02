@@ -17,9 +17,25 @@ class ConsensusRule:
     rel_tol: float = 0.005
 
 
+def _f(v) -> float | None:
+    return None if v is None or pd.isna(v) else float(v)
+
+
 def _valid(r) -> bool:
-    o, h, l, c = (float(r[k]) for k in PRICES)
-    return min(o, h, l, c) > 0 and l <= h and l <= o <= h and l <= c <= h
+    """The close decides: positive, and inside [low, high] when the source reports them (low <= high, both > 0).
+    Close-only sources (the official EGX feed) are valid. A bad open is flagged by _open_flag, not disqualifying."""
+    o, h, l, c = (_f(r[k]) for k in PRICES)
+    if c is None or c <= 0:
+        return False
+    if h is not None or l is not None:
+        if h is None or l is None or l <= 0 or l > h or not (l <= c <= h):
+            return False
+    return o is None or o > 0
+
+
+def _open_flag(r) -> bool:
+    o, h, l = (_f(r[k]) for k in ("open", "high", "low"))
+    return o is not None and h is not None and l is not None and not (l <= o <= h)
 
 
 def _agreeing(valid: pd.DataFrame, rel_tol: float) -> list[str]:
@@ -43,6 +59,7 @@ def consensus(bars_asof_df: pd.DataFrame, rule: ConsensusRule) -> pd.DataFrame:
     for (isin, day), g in bars_asof_df.groupby(["isin", "trade_date"], sort=True):
         ok = g.apply(_valid, axis=1)
         valid, flags = g[ok], [f"OHLC_INVALID:{s}" for s in sorted(g.loc[~ok, "source_id"])]
+        flags += [f"OPEN_OUTSIDE_RANGE:{s}" for s in sorted(valid.loc[valid.apply(_open_flag, axis=1), "source_id"])]
         row = dict.fromkeys(PRICES + ["volume"], np.nan)
         agree: list[str] = []
         if valid.empty:
@@ -58,7 +75,10 @@ def consensus(bars_asof_df: pd.DataFrame, rule: ConsensusRule) -> pd.DataFrame:
         flags += [f"OUTLIER:{s}" for s in outliers]
         if agree:
             a = valid[valid["source_id"].isin(agree)]
-            row = {k: float(a[k].astype(float).median()) for k in PRICES}
+            row = {k: (float(pd.to_numeric(a[k], errors="coerce").median()) if a[k].notna().any() else np.nan)
+                   for k in PRICES}
+            if all(pd.isna(row[k]) for k in ("open", "high", "low")):
+                flags.append("CLOSE_ONLY")
             vol = pd.to_numeric(a["volume"], errors="coerce").median()
             row["volume"] = vol  # NaN when no agreeing source reported volume
         out.append({"isin": isin, "trade_date": day, **row, "tier": tier, "n_sources": len(g),
