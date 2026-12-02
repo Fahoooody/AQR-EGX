@@ -38,7 +38,7 @@ gsquant = ["gs-quant==2.2.5"]
 # Research-only portfolio lab, CPCV and tooling (T-147): a declaration only. NOT installed on the app interpreter;
 # the modules that need skfolio/riskfolio-lib (quant/portfolio_lab.py, research/cpcv.py) run in the research venv.
 research2 = ["linearmodels==7.1", "pyfixest==0.70.0", "skfolio==1.15.9", "riskfolio-lib==7.4.1", "vectorbt==1.0.0",
-             "maketables==0.2.0", "great-tables==1.2.0", "polars==2.2.0", "docling==2.155.0", "transformers==5.25.0",
+             "maketables==0.2.0", "great-tables==1.2.0", "plotly==6.9.0", "polars==2.2.0", "docling==2.155.0", "transformers==5.25.0",
              "torch==2.15.0", "camel-tools==1.6.0"]
 
 [dependency-groups]
