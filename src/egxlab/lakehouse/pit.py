@@ -1,0 +1,45 @@
+"""Point-in-time readers for the investor tools (valuation lab, any-pair lab, nine checks).
+
+Everything is filtered to ``available_at <= knowledge_ts`` (timezone-aware), so no input is newer than the decision
+time. ``fundamentals`` is the long table (isin, field, value, as_of_date, available_at, optional fact_id) another branch
+creates; until it exists every reader refuses with :class:`NoFundamentals` rather than returning an empty or zero answer.
+"""
+from __future__ import annotations
+
+from datetime import datetime
+
+import duckdb
+import pandas as pd
+
+from egxlab.lakehouse.asof import bars_asof
+from egxlab.lakehouse.consensus import ConsensusRule, consensus
+
+ALLOWED_TIERS = ("A", "B", "C")      # D (disagreement) and X (invalid) bars are never used
+
+
+class NoFundamentals(ValueError):
+    """There is no ``fundamentals`` table (or no row) to read; nothing is estimated in its place."""
+
+
+def fundamentals_asof(con: duckdb.DuckDBPyConnection, knowledge_ts: datetime) -> pd.DataFrame:
+    """Latest known value per (isin, field, as_of_date) published by ``knowledge_ts``."""
+    if knowledge_ts.tzinfo is None:
+        raise ValueError("knowledge_ts must be timezone-aware")
+    try:
+        df = con.execute("SELECT * FROM fundamentals WHERE available_at <= ? QUALIFY row_number() OVER "
+                         "(PARTITION BY isin, field, as_of_date ORDER BY available_at DESC) = 1", [knowledge_ts]).df()
+    except duckdb.CatalogException:
+        raise NoFundamentals("no fundamentals table in this lakehouse yet; nothing is estimated in its place") from None
+    if df.empty:
+        raise NoFundamentals("the fundamentals table has no row published by the knowledge time")
+    return df
+
+
+def closes_asof(con: duckdb.DuckDBPyConnection, knowledge_ts: datetime,
+                allowed_tiers: tuple[str, ...] = ALLOWED_TIERS) -> pd.DataFrame:
+    """Consensus bars (isin, trade_date, close, volume, tier) known at ``knowledge_ts``, allowed tiers only."""
+    cons = consensus(bars_asof(con, knowledge_ts), ConsensusRule())
+    return cons[cons["tier"].isin(allowed_tiers) & cons["close"].notna()][["isin", "trade_date", "close", "volume", "tier"]]
+
+
+__all__ = ["ALLOWED_TIERS", "NoFundamentals", "closes_asof", "fundamentals_asof"]

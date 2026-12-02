@@ -89,7 +89,7 @@ HDR = {"origin": ORIGIN, "x-egx-session": "tok-t35"}
 # the T-028 scope plus the five engines that need no panel or price data, plus the optional GS Quant provider (T-055)
 T028_SCOPE = ("frontier", "epo", "covariance", "factors", "regression", "kalman", "pairs", "hawkes", "tails",
               "montecarlo", "execution", "orderbook", "marketmaking")
-DECLARED = set(T028_SCOPE) | {"momentum", "options", "fixed_income", "valuation", "derivatives_lab", "gsquant"}
+DECLARED = set(T028_SCOPE) | {"momentum", "options", "fixed_income", "valuation", "derivatives_lab", "gsquant", "fee_simulator"}
 
 W.load_engines()
 # REAL is the declared catalogue that actually loaded: the optional GS Quant provider is absent when its package is
@@ -220,7 +220,7 @@ def test_defect6_a_declared_engine_that_is_not_registered_is_listed_as_unavailab
 
 
 def test_the_declared_catalogue_is_the_t028_scope_and_loads_cleanly():
-    assert set(W.ENGINE_MODULES) == DECLARED and len(W.ENGINE_MODULES) == 19
+    assert set(W.ENGINE_MODULES) == DECLARED and len(W.ENGINE_MODULES) == 20
     W.load_engines()
     # the one legitimate load failure is the optional GS Quant provider without its package (T-055)
     assert set(W.ENGINE_LOAD_ERRORS) <= {"gsquant"} and all("gs-quant" in v for v in W.ENGINE_LOAD_ERRORS.values())
