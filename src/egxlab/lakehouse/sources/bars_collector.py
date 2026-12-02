@@ -6,6 +6,7 @@ so each split event is tested on the vendor's own prices (_event_basis): only ev
 multiplied back onto earlier bars; untestable or ambiguous events leave the bars unchanged and flagged. adj_close is
 never read."""
 import json
+import math
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from fractions import Fraction
@@ -60,27 +61,30 @@ def _split_table(c, observed_day: date, problems: list) -> list[tuple[date, Frac
 
 
 DROP_TEST_MAX_ERR = 0.25   # the ex-date price ratio must sit within 25% of the explained value to decide a basis
-DROP_TEST_MIN_LOG = 0.18   # factors under ~1.2 (small bonus issues) cannot be told from an ordinary daily move
+DROP_TEST_MIN_LOG = math.log(1.5)  # factors under 1.5: the RAW and ADJUSTED hypotheses are too close relative to daily moves
+DROP_TEST_MAX_GAP_DAYS = 5         # the first bar on/after the ex-date must be this close to it, else its move is not the ex-date move
 
 
 def _event_basis(closes: list[tuple[date, Decimal]], splits) -> dict[date, str]:
     """Per split event, decide from the vendor's own prices whether its closes before the ex-date are already
     split-adjusted: ADJUSTED (no drop on the ex-date: multiply earlier bars back), RAW (the price drops by the factor:
-    leave them), AMBIGUOUS/UNTESTABLE (leave them, flag). Yahoo's history mixes both (T-143 inventory)."""
-    import math
+    leave them), AMBIGUOUS/UNTESTABLE/GAP (leave them, flag). Yahoo's history mixes both (T-143 inventory)."""
     out: dict[date, str] = {}
     for ex, f in splits:
         if f is None:
             continue
         before = [c for d, c in closes if d < ex]
-        on = [c for d, c in closes if d >= ex]
+        on = [(d, c) for d, c in closes if d >= ex]
         if not before or not on or before[-1] <= 0:
             out[ex] = "UNTESTABLE"
+            continue
+        if (on[0][0] - ex).days > DROP_TEST_MAX_GAP_DAYS:
+            out[ex] = "GAP"
             continue
         if abs(math.log(float(f))) < DROP_TEST_MIN_LOG:
             out[ex] = "UNTESTABLE"
             continue
-        r = float(on[0]) / float(before[-1])
+        r = float(on[0][1]) / float(before[-1])
         raw_err, adj_err = abs(r * float(f) - 1), abs(r - 1)
         if raw_err < adj_err and raw_err <= DROP_TEST_MAX_ERR:
             out[ex] = "RAW"
@@ -136,7 +140,7 @@ def collector_bars(collector_root, *, calendar: EgxCalendar | None = None, probl
             for ex, f in after:
                 if basis.get(ex) == "ADJUSTED":
                     k *= f
-            basis_flags = [f"SPLIT_{basis[ex]}:{ex.isoformat()}" for ex, _ in after if basis.get(ex) in ("AMBIGUOUS", "UNTESTABLE")]
+            basis_flags = [f"SPLIT_{basis[ex]}:{ex.isoformat()}" for ex, _ in after if ex in basis]  # every decided event is visible
             adjusted |= k != 1
             vol = dec(r.get("volume"))
             out.append({"source_id": source_id, "isin": isin, "ticker": (r.get("symbol") or c.provenance.get("symbol") or "").removesuffix(".CA") or None,

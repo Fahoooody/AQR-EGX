@@ -1,5 +1,9 @@
 """Per-bar consensus across sources. Tiers: A 3+ agree, B 2 agree, C single valid source, D disagree (values
-withheld), X every source bar fails OHLC sanity. consensus/2: a valid official EGX bar wins a disagreement (tier C). Single-bar vendor glitches become D/X bars, not a blocked security."""
+withheld), X every source bar fails OHLC sanity. consensus/2: a valid official EGX bar wins a disagreement (tier C). Single-bar vendor glitches become D/X bars, not a blocked security.
+consensus/3: two or more disjoint source sets of the same maximal size tied on spread are ambiguous: tier D with flag
+AMBIGUOUS_AGREEMENT (the official-wins rule then applies as for any D).
+Agreement means every member's close is within rel_tol of the set's MEDIAN close, so a 3-set may span up to 2 x rel_tol."""
+import math
 from dataclasses import dataclass
 from itertools import combinations
 
@@ -13,7 +17,7 @@ COLUMNS = ["isin", "trade_date", *PRICES, "volume", "tier", "n_sources", "agreei
 
 @dataclass(frozen=True)
 class ConsensusRule:
-    version: str = "consensus/2"
+    version: str = "consensus/3"
     rel_tol: float = 0.005
     # The exchange's own feed is the primary record of its closing prices: when sources disagree and no two agree,
     # a valid authority bar is used (tier C, flag AUTHORITY_OVER_DISAGREEMENT) instead of withholding the value.
@@ -41,20 +45,23 @@ def _open_flag(r) -> bool:
     return o is not None and h is not None and l is not None and not (l <= o <= h)
 
 
-def _agreeing(valid: pd.DataFrame, rel_tol: float) -> list[str]:
-    """Largest source set whose closes are all within rel_tol of the set's median close (empty if no pair)."""
+def _agreeing(valid: pd.DataFrame, rel_tol: float) -> tuple[list[str], bool]:
+    """Largest source set whose closes are all within rel_tol of the set's median close (empty if no pair), and whether
+    two disjoint sets of that size tie on the smallest spread (then the choice would be arbitrary)."""
     close = valid.set_index("source_id")["close"].astype(float)
     for size in range(len(close), 1, -1):
-        best = None
+        found = []
         for combo in combinations(sorted(close.index), size):
             vals = close[list(combo)]
             m = vals.median()
             if (abs(vals - m) / m <= rel_tol).all():
-                key = (vals.max() - vals.min(), combo)
-                best = key if best is None or key < best else best
-        if best:
-            return list(best[1])
-    return []
+                found.append((vals.max() - vals.min(), combo))
+        if found:
+            found.sort()
+            tied = [c for s, c in found if math.isclose(s, found[0][0], rel_tol=1e-9, abs_tol=1e-12)]
+            ambiguous = any(set(a).isdisjoint(b) for a, b in combinations(tied, 2))
+            return ([] if ambiguous else list(found[0][1])), ambiguous
+    return [], False
 
 
 def consensus(bars_asof_df: pd.DataFrame, rule: ConsensusRule) -> pd.DataFrame:
@@ -70,8 +77,10 @@ def consensus(bars_asof_df: pd.DataFrame, rule: ConsensusRule) -> pd.DataFrame:
         elif len(valid) == 1:
             tier, agree = "C", list(valid["source_id"])
         else:
-            agree = _agreeing(valid, rule.rel_tol)
+            agree, ambiguous = _agreeing(valid, rule.rel_tol)
             tier = "A" if len(agree) >= 3 else "B" if len(agree) == 2 else "D"
+            if ambiguous:
+                flags.append("AMBIGUOUS_AGREEMENT")
             if tier == "D":
                 auth = [s for s in rule.authority if s in set(valid["source_id"])]
                 if auth:

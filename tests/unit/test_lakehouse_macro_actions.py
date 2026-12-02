@@ -59,10 +59,12 @@ def test_imf_mapping(tmp_path):
     assert cpi["available_at"][0] == cairo(date(2024, 4, 10))  # month end + 10 days, 00:00 Cairo
     tb = M.tbill_rows(d / "EGY_MFS_IR.csv")
     assert len(tb) == 1 and tb["value"][0] == Decimal("0.29108") and tb["unit"][0] == "annual_decimal"  # percent -> decimal
-    assert tb["available_at"][0] == cairo(date(2024, 3, 31), 23, 59) and tb["source_id"][0] == "IMF_SDMX"
+    assert M.IMF_LAG_RULE == "pub_lag/imf-monthly-30d"
+    assert tb["available_at"][0] == cairo(date(2024, 4, 30)) and tb["source_id"][0] == "IMF_SDMX"  # month end + 30 days, 00:00 Cairo
+    assert M.cbe_rate_rows(d / "EGY_MFS_IR.csv")["available_at"][0] == cairo(date(2024, 4, 30))
     er = M.usdegp_monthly_rows(d / "EGY_ER.csv")
     assert len(er) == 1 and er["value"][0] == Decimal("30.9") and er["period_date"][0] == date(2024, 2, 1)
-    assert er["available_at"][0] == cairo(date(2024, 2, 29), 23, 59)
+    assert er["available_at"][0] == cairo(date(2024, 3, 30))
     assert cpi["observed_at"][0].tzinfo is not None
 
 
@@ -188,7 +190,8 @@ def test_macro_build_idempotent_and_reads_back(tmp_path):
     con = Lakehouse(home).connect()
     ts = datetime(2030, 1, 1, tzinfo=UTC)
     assert len(macro_asof(con, ts)) == 2 + 1 + 1 + 3
-    assert len(macro_asof(con, datetime(2024, 4, 1, tzinfo=UTC))) == 2  # only what was published by then (tbill, er)
+    assert len(macro_asof(con, datetime(2024, 4, 1, tzinfo=UTC))) == 1  # only what was published by then (er, Mar 30; tbill is Apr 30)
+    assert len(macro_asof(con, datetime(2024, 5, 1, tzinfo=UTC))) == 3  # plus tbill and the March CPI
     assert len(actions_asof(con, ts)) > 0
 
 

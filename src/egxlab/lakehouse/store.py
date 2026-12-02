@@ -150,9 +150,11 @@ class Lakehouse:
                 con.register(t, schema.empty_table())
         snap = self._latest_snapshot()
         for name in ("consensus", "returns"):
-            if snap:  # the newest completed research snapshot, tagged with its folder name
+            if snap:  # the newest completed research snapshot, tagged with its folder name and manifest hash
                 f = (snap / f"{name}.parquet").as_posix().replace("'", "''")
-                con.execute(f"CREATE OR REPLACE TEMP VIEW research_{name} AS SELECT *, '{snap.name}' AS snapshot_id FROM read_parquet('{f}')")
+                sha = json.loads((snap / "manifest.json").read_text(encoding="utf-8"))["snapshot_sha256"]
+                con.execute(f"CREATE OR REPLACE TEMP VIEW research_{name} AS SELECT *, '{snap.name}' AS snapshot_id, "
+                            f"'{sha}' AS snapshot_sha256 FROM read_parquet('{f}')")
         return con
 
     def _latest_snapshot(self) -> Path | None:

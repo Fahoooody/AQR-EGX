@@ -109,9 +109,10 @@ def test_consensus_tolerance_boundary():
     assert (on.tier, off.tier) == ("B", "D")
 
 
-def cdf(closes, tiers=None, start=date(2026, 3, 1)):
+def cdf(closes, tiers=None, start=date(2026, 3, 1), flags=None):
     return pd.DataFrame([{"isin": "EGX1", "trade_date": date(2026, 3, start.day + i), "close": c,
-                          "tier": (tiers or "A" * len(closes))[i]} for i, c in enumerate(closes)])
+                          "tier": (tiers or "A" * len(closes))[i], "flags": (flags or [""] * len(closes))[i]}
+                         for i, c in enumerate(closes)])
 
 
 def rec(rows):
@@ -210,12 +211,14 @@ def test_numeraire_cpi_no_extrapolation_and_stale_fx():
 
 def test_rf_stale_is_flagged_then_withheld():
     r = total_returns(cdf([100.0, 110.0]), NOACT)  # prev 2026-03-01
-    fresh = pd.DataFrame(macro("TB", [(date(2026, 1, 1), "0.365")]))  # 59 days old: normal
+    fresh = pd.DataFrame(macro("TB", [(date(2025, 12, 1), "0.365")]))  # 90 days old (a lagged monthly figure): normal
     assert "RF_STALE" not in return_views(r, fresh, **KW).iloc[0]["flags"]
-    stale = pd.DataFrame(macro("TB", [(date(2025, 11, 1), "0.365")]))  # 120 days: kept, flagged
+    stale = pd.DataFrame(macro("TB", [(date(2025, 11, 1), "0.365")]))  # 120 days: kept, flagged (RF_STALE_DAYS 92)
     v = return_views(r, stale, **KW).iloc[0]
     assert v.rf == pytest.approx(0.001) and "RF_STALE" in v["flags"]
-    gone = pd.DataFrame(macro("TB", [(date(2025, 9, 1), "0.365")]))  # 181 days: withheld
+    edge = pd.DataFrame(macro("TB", [(date(2025, 9, 1), "0.365")]))  # 181 days: still carried (RF_MAX_AGE_DAYS 184)
+    assert return_views(r, edge, **KW).iloc[0].rf == pytest.approx(0.001)
+    gone = pd.DataFrame(macro("TB", [(date(2025, 8, 1), "0.365")]))  # 212 days: withheld
     g = return_views(r, gone, **KW).iloc[0]
     assert pd.isna(g.rf) and "NO_RF" in g["flags"] and "RF_STALE" not in g["flags"]
 
@@ -246,3 +249,41 @@ def test_excluded_batch_is_withdrawn_from_reads_but_kept_on_disk(lake):
     assert list(lake.excluded_batches()) == [bad.batch_id] and good.batch_id != bad.batch_id
     with pytest.raises(ValueError):
         lake.exclude_batch("nope", reason="x", by="t", excluded_at=T0)
+
+
+def test_tie_between_disjoint_agreeing_pairs_is_ambiguous_not_arbitrary():  # F6
+    two = pd.DataFrame([bar("S1", close="10"), bar("S2", close="10.01"), bar("S3", close="20"), bar("S4", close="20.01")])
+    t = consensus(two, RULE).iloc[0]
+    assert t.tier == "D" and pd.isna(t.close) and "AMBIGUOUS_AGREEMENT" in t["flags"] and t.rule_version == "consensus/3"
+    two.loc[0, "source_id"] = "EGX_OFFICIAL"  # the official-wins rule applies as for any D
+    w = consensus(two, RULE).iloc[0]
+    assert w.tier == "C" and w.close == 10 and "AUTHORITY_OVER_DISAGREEMENT" in w["flags"] and "AMBIGUOUS_AGREEMENT" in w["flags"]
+    clear = cons(bar("S1", close="10"), bar("S2", close="10.01"), bar("S3", close="20"), bar("S4", close="20.5"))
+    assert clear.tier == "B" and clear.agreeing_sources == "S1,S2"  # one tightest set: unchanged
+
+
+def test_returns_carry_bar_flags_of_both_bars():  # F7
+    r = total_returns(cdf([10.0, 10.0, 10.0], flags=["CLOSE_ONLY", "AUTHORITY_OVER_DISAGREEMENT", "OUTLIER:S2"]), NOACT)
+    assert r["bar_flags_prev"].tolist() == ["CLOSE_ONLY", "AUTHORITY_OVER_DISAGREEMENT"]
+    assert r["bar_flags_t"].tolist() == ["AUTHORITY_OVER_DISAGREEMENT", "OUTLIER:S2"]
+
+
+def test_actions_in_one_gap_apply_in_date_order():  # F8
+    # prev close 10 on Mar 1, next bar Mar 4 (gap): split 2:1 on Mar 2, then 0.5 per post-split share on Mar 3, close 5
+    g = pd.DataFrame([{"isin": "EGX1", "trade_date": date(2026, 3, d), "close": c, "tier": "A", "flags": ""} for d, c in ((1, 10.0), (4, 5.0))])
+    # cash = D per post-action share x shares held after the actions up to its own ex-date (cash is not reinvested)
+    sd = rec([act("SPLIT", date(2026, 3, 2), split="2"), act("DIVIDEND", date(2026, 3, 3), cash="0.5")])
+    assert total_returns(g, sd)["ret"].iloc[0] == pytest.approx((5 * 2 + 0.5 * 2) / 10 - 1)  # dividend after the split: 2 shares
+    ds = rec([act("DIVIDEND", date(2026, 3, 2), cash="0.5"), act("SPLIT", date(2026, 3, 3), split="2")])
+    assert total_returns(g, ds)["ret"].iloc[0] == pytest.approx((5 * 2 + 0.5) / 10 - 1)  # dividend before the split: 1 share
+    both = rec([act("DIVIDEND", date(2026, 3, 2), cash="0.5"), act("SPLIT", date(2026, 3, 2), split="2")])
+    assert total_returns(g, both)["ret"].iloc[0] == pytest.approx((5 * 2 + 0.5 * 2) / 10 - 1)  # same date: split first (unchanged)
+
+
+def test_action_currency_and_quarantine_flags():  # F8
+    usd = rec([{**act("DIVIDEND", date(2026, 3, 2), cash="0.5"), "currency": "USD"}])
+    r = total_returns(cdf([10.0, 10.0]), usd).iloc[0]
+    assert r["ret"] == 0 and r["dividend"] == 0 and "ACTION_CURRENCY_MISMATCH" in r["flags"]
+    q = rec([act("DIVIDEND", date(2026, 3, 2), cash="0.5")]).assign(vendor_flags="YAHOO_EVENTS:record_status=QUARANTINED")
+    r = total_returns(cdf([10.0, 10.0]), q).iloc[0]
+    assert r["ret"] == pytest.approx(0.05) and "ACTION_QUARANTINED_SOURCE" in r["flags"] and "ACTION_SINGLE_SOURCE:DIVIDEND" in r["flags"]

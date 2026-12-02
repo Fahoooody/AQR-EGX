@@ -23,8 +23,8 @@ def _series(macro: pd.DataFrame, series: str) -> pd.DataFrame:
     return out.sort_values("p", kind="stable")
 
 
-RF_STALE_DAYS = 62     # a monthly average is normally at most ~61 days old (period start to next month's end)
-RF_MAX_AGE_DAYS = 154  # beyond this the last yield is not carried forward: rf is NULL (NO_RF)
+RF_STALE_DAYS = 92     # period start to publication (month end + 30 days, pub_lag/imf-monthly-30d) plus a month: ~92 days
+RF_MAX_AGE_DAYS = 184  # beyond this the last yield is not carried forward: rf is NULL (NO_RF)
 
 
 def _rf_yield(prev_dates: pd.Series, macro: pd.DataFrame, series: str) -> tuple[pd.Series, pd.Series]:
