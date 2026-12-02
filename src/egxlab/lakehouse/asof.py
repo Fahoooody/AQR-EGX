@@ -28,3 +28,11 @@ def actions_asof(con, knowledge_ts: datetime) -> pd.DataFrame:
 
 def macro_asof(con, knowledge_ts: datetime) -> pd.DataFrame:
     return _asof(con, "macro_series", knowledge_ts)
+
+
+def fundamentals_asof(con, knowledge_ts: datetime) -> pd.DataFrame:
+    return _asof(con, "fundamentals", knowledge_ts)
+
+
+def snapshot_asof(con, knowledge_ts: datetime) -> pd.DataFrame:
+    return _asof(con, "fundamentals_snapshot", knowledge_ts)

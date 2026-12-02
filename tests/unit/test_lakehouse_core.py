@@ -227,3 +227,16 @@ def test_official_bar_wins_a_disagreement_and_vendors_alone_stay_d():
     assert out.loc["EG1", "tier"] == "C" and out.loc["EG1", "close"] == pytest.approx(746.9)
     assert "AUTHORITY_OVER_DISAGREEMENT" in out.loc["EG1", "flags"] and "OUTLIER:YAHOO_CHART" in out.loc["EG1", "flags"]
     assert out.loc["EG2", "tier"] == "D" and pd.isna(out.loc["EG2", "close"])
+
+
+def test_excluded_batch_is_withdrawn_from_reads_but_kept_on_disk(lake):
+    good = put(lake, "bars_raw", [bar(close="10")])
+    bad = put(lake, "bars_raw", [bar(close="99", day=date(2026, 3, 2))])
+    lake.exclude_batch(bad.batch_id, reason="wrong extraction", by="test", excluded_at=T0)
+    lake.exclude_batch(bad.batch_id, reason="again", by="test", excluded_at=T0)  # idempotent
+    rows = lake.connect().execute("select close from bars_raw").df()
+    assert rows["close"].astype(float).tolist() == [10.0]
+    assert (lake.home / "batches" / "bars_raw" / f"{bad.batch_id}.parquet").exists()
+    assert list(lake.excluded_batches()) == [bad.batch_id] and good.batch_id != bad.batch_id
+    with pytest.raises(ValueError):
+        lake.exclude_batch("nope", reason="x", by="t", excluded_at=T0)

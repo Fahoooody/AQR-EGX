@@ -1,4 +1,4 @@
-"""Arrow schemas for the lakehouse tables (lakehouse/3 adds insider_trades, market_flows, index_levels, fundamentals_snapshot). Every table carries the audit columns
+"""Arrow schemas for the lakehouse tables (lakehouse/3 added insider_trades, market_flows, index_levels, fundamentals_snapshot; lakehouse/4 adds fundamentals). Every table carries the audit columns
 source_id, available_at (when the fact became public: for a bar, session close + publish lag; for macro, publication),
 observed_at (when this lab fetched it from the source, nullable; orders competing versions of one source's row),
 recorded_at (ingest time), batch_id and row_sha256. A vendor's later correction of an old bar cannot be dated
@@ -6,7 +6,7 @@ historically: the as-of read returns the most recently observed version (limitat
 Data columns (everything except recorded_at, batch_id, row_sha256) are what a caller supplies and what is hashed."""
 import pyarrow as pa
 
-SCHEMA_VERSION = "lakehouse/3"
+SCHEMA_VERSION = "lakehouse/4"
 TS = pa.timestamp("us", tz="UTC")
 D = pa.date32()
 S = pa.string()
@@ -65,9 +65,19 @@ INDEX_LEVELS = _table([
 FUNDAMENTALS_SNAPSHOT = _table([
     ("isin", S), ("ticker", S), ("field", S), ("value", _dec(30, 6)), ("unit", S), ("as_of_date", D)])
 
+# fundamentals: one statement line from a filed PDF (T-144). value is the figure AS PRINTED; EGP = value * unit_multiplier
+# (1, 1000 or 1000000 from the statement header). check_status: IDENTITY_CHECKED / IDENTITY_FAILED (assets vs liabilities +
+# equity, balance-sheet lines only) or UNCHECKED. available_at = filing date when the cover says so, else period end + 90 days
+# (FY) / 45 days (other periods) at 00:00 Cairo with flag AVAILABILITY_ASSUMED. consolidated NULL when the page does not say.
+FUNDAMENTALS = _table([
+    ("isin", S), ("ticker", S), ("fiscal_period_end", D), ("period_type", S), ("statement", S), ("line_item", S),
+    ("value", _dec(30, 6)), ("currency", S), ("unit_multiplier", pa.int64()), ("consolidated", pa.bool_()),
+    ("document_sha256", S), ("page", pa.int32()), ("source_label", S), ("extraction_method", S), ("check_status", S),
+    ("source_flags", S)])
+
 SCHEMAS = {"bars_raw": BARS_RAW, "corporate_actions": CORPORATE_ACTIONS, "macro_series": MACRO_SERIES,
            "securities": SECURITIES, "insider_trades": INSIDER_TRADES, "market_flows": MARKET_FLOWS,
-           "index_levels": INDEX_LEVELS, "fundamentals_snapshot": FUNDAMENTALS_SNAPSHOT}
+           "index_levels": INDEX_LEVELS, "fundamentals_snapshot": FUNDAMENTALS_SNAPSHOT, "fundamentals": FUNDAMENTALS}
 TABLE_KEYS = {"bars_raw": ["source_id", "isin", "trade_date"],
               "corporate_actions": ["source_id", "isin", "ex_date", "kind"],
               "macro_series": ["source_id", "series_id", "period_date"],
@@ -75,5 +85,7 @@ TABLE_KEYS = {"bars_raw": ["source_id", "isin", "trade_date"],
               "insider_trades": ["source_id", "session_date", "document_sha256", "page", "row"],
               "market_flows": ["source_id", "session_date", "scope", "nationality", "metric"],
               "index_levels": ["source_id", "index_id", "trade_date"],
-              "fundamentals_snapshot": ["source_id", "isin", "field", "as_of_date"]}
+              "fundamentals_snapshot": ["source_id", "isin", "field", "as_of_date"],
+              "fundamentals": ["source_id", "isin", "fiscal_period_end", "period_type", "line_item", "consolidated",
+                               "document_sha256", "page"]}
 NOT_SUPPLIED = {"recorded_at", "batch_id", "row_sha256"}

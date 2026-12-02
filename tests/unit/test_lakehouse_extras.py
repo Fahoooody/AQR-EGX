@@ -22,8 +22,8 @@ NAMES = B.name_to_isin(pd.DataFrame({"isin": ["EG1", "EG2", "EG3", "EG4"], "name
 
 def test_new_tables_have_typed_empty_views(tmp_path):
     con = Lakehouse.create(tmp_path / "lake").connect()
-    assert SCHEMA_VERSION == "lakehouse/3"
-    for t in ("insider_trades", "market_flows", "index_levels", "fundamentals_snapshot"):
+    assert SCHEMA_VERSION == "lakehouse/4"
+    for t in ("insider_trades", "market_flows", "index_levels", "fundamentals_snapshot", "fundamentals"):
         assert con.execute(f"SELECT count(*) FROM {t}").fetchone() == (0,)
 
 
