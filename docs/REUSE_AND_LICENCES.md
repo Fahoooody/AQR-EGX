@@ -194,3 +194,33 @@ This section audits every runtime, optional, development, and web dependency dec
 | Dev/Test | `typescript` | `5.9.3` | Apache-2.0 | Static typechecking (`tsc --noEmit`) |
 | Dev/Test | `vite` | `8.3.3` | MIT | Production bundle builder |
 | Dev/Test | `vitest` | `5.0.3` | MIT | Frontend unit test runner |
+
+## 10. Research platform additions (T-143..T-150, 2 December 2026)
+
+Declared in `pyproject.toml` as the `research2` extra (a declaration only: installed in the separate research venv
+`C:\Users\mofah\AppData\Local\egx-research-py312`, not in the shared interpreter). Licences read from each installed
+distribution's metadata or licence file.
+
+| Scope | Package | Pinned Version | Licence | Role |
+| --- | --- | --- | --- | --- |
+| research2 | `linearmodels` | `7.1` | NCSA | Fama-MacBeth with Newey-West (T-145) |
+| research2 | `pyfixest` | `0.70.0` | MIT | Two-way fixed effects (T-145) |
+| research2 | `skfolio` | `1.15.9` | BSD-3-Clause | Portfolio optimisation (T-147) |
+| research2 | `riskfolio-lib` | `7.4.1` | BSD-3-Clause | Portfolio optimisation, turnover constraints (T-147) |
+| research2 | `vectorbt` | `1.0.0` | Apache-2.0 with Commons Clause (no right to sell) | Vectorised backtest cross-check (T-147); private research use only |
+| research2 | `maketables` | `0.2.0` | MIT | Paper regression tables (T-150) |
+| research2 | `great-tables` | `1.2.0` | MIT | Paper HTML tables (T-150) |
+| research2 | `plotly` | `6.9.0` | MIT | Required by vectorbt |
+| research2 | `polars` | `2.2.0` | MIT | Columnar frames for the lakehouse build |
+| research2 | `docling` | `2.155.0` | MIT | Filing PDF extraction (T-144) |
+| research2 | `transformers` | `5.25.0` | Apache-2.0 | CAMeLBERT / FinBERT sentiment (T-144) |
+| research2 | `torch` | `2.15.0` (CPU) | BSD-3-Clause (plus Apache-2.0 components) | Model runtime for transformers, Chronos, TimesFM |
+| research2 | `camel-tools` | `1.6.0` | MIT | Arabic tokenisation and normalisation (T-144) |
+| Runtime (web) | `@finos/perspective` | `3.8.0` | Apache-2.0 | WebAssembly grid engine for lakehouse panels (T-149) |
+| Runtime (web) | `@finos/perspective-viewer` | `3.8.0` | Apache-2.0 | Grid viewer element (T-149) |
+| Runtime (web) | `@finos/perspective-viewer-d3fc` | `3.8.0` | Apache-2.0 | Chart plugin for the viewer (T-149) |
+| Runtime (web) | `@finos/perspective-viewer-datagrid` | `3.8.0` | Apache-2.0 | Datagrid plugin for the viewer (T-149) |
+
+Used in the research venv but not declared in `pyproject.toml` (model lab and lineage, T-148): lightgbm, catboost,
+chronos-forecasting, timesfm, mlflow, sf-hamilton, dvc, mcp. Model weights are pinned by hub revision and file sha256 in
+`outputs/models/*/MODEL_MANIFEST.json`.

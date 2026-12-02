@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 
 from egxlab.config import ROOT
+from egxlab.lakehouse import store
 from egxlab.lakehouse.sources.actions import reconcile_actions
 from egxlab.lakehouse import (ConsensusRule, Lakehouse, actions_asof, bars_asof, consensus, macro_asof,
                               return_views, total_returns)
@@ -54,7 +55,7 @@ def test_refusals(lake, tmp_path):
         put(lake, "bars_raw", [bar(av=datetime(2026, 3, 1, 16))])
     with pytest.raises(ValueError, match="timezone"):
         put(lake, "bars_raw", [bar()], rec=datetime(2026, 1, 1))
-    for bad in (ROOT / "x", tmp_path / "egx_collection_v1" / "x", "C:/Users/mofah/Desktop/AQR-EGX/data/lake"):
+    for bad in (ROOT / "x", tmp_path / store._PROTECTED_PART / "x", store._PROTECTED[1] / "lake"):
         with pytest.raises(ValueError):
             Lakehouse.create(bad)
 

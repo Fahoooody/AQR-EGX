@@ -28,12 +28,17 @@ provenance, tiers by period, proxy-market label and Fama-MacBeth table render co
 
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-12-02 12:57 | PASS | `997b153a` + fix (committed next) | test_default_suite_isolation + test_release_runbook_and_licence_inventory + test_lakehouse_core (42) | [Stamp](<C:/Users/mofah/Documents/ChatGPT/AQR/outputs/tasks/T-150/runs/20261202T125733635Z_337dd3_997b153a/stamp.json>) |
+| 2026-12-02 11:42 | FAIL | `997b153a` | full backend suite `-m "not slow"`: 5,453 tests, 2 failed, 19 skipped, 0 errors (both fixed above) | [Stamp](<C:/Users/mofah/Documents/ChatGPT/AQR/outputs/tasks/T-150/runs/20261202T114217432Z_260fc8_997b153a/stamp.json>) |
 | 2026-12-02 11:37 | PASS | `fc132bec` + B17 (committed 7599e24) | test_paper_build (incl. a real HTML render) + test_paper_readiness (12) | [Stamp](<C:/Users/mofah/Documents/ChatGPT/AQR/outputs/tasks/T-150/runs/20261202T113758235Z_c8152c_fc132bec/stamp.json>) |
 | 2026-12-02 11:08 | PASS | `3f0411f1` (all phases merged) | every new phase test file + tests/invariants + api_app + route coverage: 1,978 tests, 0 failed, 3 skipped | [Stamp](<C:/Users/mofah/Documents/ChatGPT/AQR/outputs/tasks/T-150/runs/20261202T110858447Z_ca989a_3f0411f1/stamp.json>) |
 | 2026-12-02 09:43 | PASS | `cbef8496` + follow-up | terminal snapshot wiring: API + frontend | see T-149 |
 
-The full backend suite (all ~5,000 tests) was last run on T-142 (one failure, fixed); it has not been re-run on this
-integrated branch.
+Full backend suite on the integrated branch (997b153): 5,453 tests, 5,432 passed, 2 failed, 19 skipped. Both failures
+were repository-policy tests, not numerical: `test_lakehouse_core.py` hard-coded the protected main-checkout and
+collector paths (now taken from `store._PROTECTED` / `store._PROTECTED_PART`), and `REUSE_AND_LICENCES.md` lacked the
+`research2` extra and Perspective packages (section 10 added, licences from installed metadata; vectorbt is
+Apache-2.0 + Commons Clause). Focused re-run PASS; the full suite was not re-run after this test/doc-only fix.
 
 ## Owner decisions needed before integration
 
