@@ -208,3 +208,19 @@ def test_write_factors_smoke_and_refuses_overwrite(tmp_path):
             F.write_factors(snap, home=home)
     finally:
         CAL = old
+
+
+def test_month_end_observation_is_last_bar_within_last_five_sessions(tmp_path):
+    rng = np.random.default_rng(8)
+    e = list(CAL).index(pd.Timestamp("2026-02-27"))
+    rl, rg = rng.normal(0, 0.02, len(CAL)), rng.normal(0, 0.02, len(CAL))
+    rl[e - 1:e + 1] = np.nan  # last February bar is 2 sessions before the month-end: still counts
+    rg[e - 6:e + 1] = np.nan  # last February bar is the 7th session from the end: no February row
+    snap, home = snapshot(tmp_path, {"L": rl, "G": rg, "A": rng.normal(0, 0.02, len(CAL)), "B": rng.normal(0, 0.02, len(CAL))})
+    ch, c = chars(snap, home)
+    feb = pd.Timestamp("2026-02-27")
+    row = c.loc[("L", feb)]  # keyed by month-end, observed at its own last bar
+    assert row["obs_date"] == CAL[e - 2]
+    assert row["rvol_252d"] == pytest.approx(rl[e - 21:e - 1].std(ddof=1))  # window ends at the observation, nothing later
+    assert ("G", feb) not in c.index and ("G", pd.Timestamp("2026-01-30")) in c.index
+    assert (ch["obs_date"] <= ch["trade_date"]).all()

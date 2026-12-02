@@ -160,7 +160,9 @@ def _fundamental_features(rows: pd.DataFrame, home, knowledge_ts) -> pd.DataFram
 
 
 def characteristics(snapshot_dir, *, home, knowledge_ts: datetime, min_tier: str = "B", lags: int = 2) -> pd.DataFrame:
-    """One row per (isin, month-end trade_date) for completed months; see the module docstring for point-in-time rules.
+    """One row per (isin, completed month), keyed by that month's last session ``trade_date``. The stock is observed at its
+    own last bar of the month (``obs_date``) provided that bar is within the month's last 5 sessions, else it has no row
+    that month; every window and every availability cutoff ends at ``obs_date``. See the module docstring for PIT rules.
 
     Dimson beta: r_i,s regressed on r_m,s+k for k = -lags..+lags (default 2, the owner's request; JKP/Dimson use +-1) and the
     slopes summed. Rows with s + lags > t are excluded so no market return after t is used. Market = equal-weighted index of
@@ -192,27 +194,33 @@ def characteristics(snapshot_dir, *, home, knowledge_ts: datetime, min_tier: str
     xf = np.column_stack([np.ones(len(cal)), mk, dfx])
     cut = _cutoff(pd.Series(cal)).to_numpy()
     fxa = pd.to_datetime(fx_avail, utc=True).dt.tz_convert(None).to_numpy()  # NaT compares False: fx not yet known
-    last = pd.Series(cal).groupby(cal.to_period("M")).max()
-    last = last.iloc[:-1]  # the final calendar month of the snapshot is still open
     pos = {d: i for i, d in enumerate(cal)}
     Y, idx = R.to_numpy(dtype=float), np.arange(len(cal))
     tier = r.pivot(index="trade_date", columns="isin", values="tier_t").reindex(cal)
-    bd, bf = {}, {}
-    for d in last:
-        e = pos[d]
-        bd[d] = _ols_window(Y, xd, e, idx <= e - lags, MIN_BETA)[:, 1:].sum(axis=1)
-        bf[d] = _ols_window(Y, xf, e, fxa <= cut[e], MIN_BETA)[:, 2]
-    rows = []
-    for d in last:
-        t = pd.DataFrame({"isin": R.columns, "trade_date": d, "tier": tier.loc[d].to_numpy(), "close": C.loc[d].to_numpy()})
-        for k, w in f.items():
-            t[k] = w.loc[d].to_numpy()
-        t["beta_dimson_252d"], t["beta_fx_252d"] = bd[d], bf[d]
-        rows.append(t[t["close"].notna()])  # a stock needs a bar on the month-end date
-    out = pd.concat(rows, ignore_index=True)
-    out = out.merge(_fundamental_features(out[["isin", "trade_date", "close"]], home, knowledge_ts), on=["isin", "trade_date"], how="left")
+    obs_rows = []  # one observation per (stock, completed month): its last bar, if within the month's last 5 sessions
+    for p, g in list(pd.Series(cal).groupby(cal.to_period("M")))[:-1]:  # the final calendar month is still open
+        has = C.loc[g.iloc[-5:]].notna()
+        obs = has.iloc[::-1].idxmax()  # latest session with a bar
+        k = has.any().to_numpy()
+        obs_rows.append(pd.DataFrame({"isin": R.columns[k], "trade_date": g.iloc[-1], "obs_date": obs.to_numpy()[k]}))
+    out = pd.concat(obs_rows, ignore_index=True)
+    out["obs_date"] = out["obs_date"].astype("datetime64[ns]")
+    ri, ci = out["obs_date"].map(pos).to_numpy(), R.columns.get_indexer(out["isin"])
+    out["tier"], out["close"] = tier.to_numpy()[ri, ci], C.to_numpy()[ri, ci]
+    for k, w in f.items():
+        out[k] = w.to_numpy()[ri, ci]
+    for name, X, rowok, col in (("beta_dimson_252d", xd, lambda e: idx <= e - lags, None), ("beta_fx_252d", xf, lambda e: fxa <= cut[e], 2)):
+        out[name] = np.nan
+        for d, ix in out.groupby("obs_date").indices.items():  # betas only on the dates some stock is observed
+            e = pos[d]
+            b = _ols_window(Y, X, e, rowok(e), MIN_BETA)
+            b = b[:, 1:].sum(axis=1) if col is None else b[:, col]
+            out.iloc[ix, out.columns.get_loc(name)] = b[ci[ix]]
+    # fundamentals and shares are read as of the observation date's close, never the month-end's
+    fund = _fundamental_features(out[["isin", "obs_date", "close"]].rename(columns={"obs_date": "trade_date"}), home, knowledge_ts)
+    out = out.merge(fund.rename(columns={"trade_date": "obs_date"}), on=["isin", "obs_date"], how="left")
     out.attrs["market_label"] = MARKET_LABEL
-    return out.drop(columns="close")[["isin", "trade_date", "tier", "mcap_source", *CHARS]]
+    return out[["isin", "trade_date", "obs_date", "tier", "mcap_source", *CHARS]]
 
 
 def forward_returns(snapshot_dir, horizon: str = "1m", numeraire: str = "excess", min_tier: str = "B") -> pd.DataFrame:
