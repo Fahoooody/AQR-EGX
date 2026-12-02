@@ -19,7 +19,7 @@ def bar(src="S1", day=date(2026, 3, 1), close="10", av=datetime(2026, 3, 1, 16, 
         o=None, h=None, l=None, vol=100):
     c = Decimal(close)
     return {"source_id": src, "isin": isin, "ticker": "T", "trade_date": day, "open": o or c, "high": h or c,
-            "low": l or c, "close": c, "volume": vol, "value": None, "currency": "EGP", "available_at": av}
+            "low": l or c, "close": c, "volume": vol, "value": None, "currency": "EGP", "price_basis": "RAW", "source_flags": None, "available_at": av}
 
 
 def put(lake, table, rows, src="S1", rec=T0):

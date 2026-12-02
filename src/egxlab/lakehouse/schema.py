@@ -3,7 +3,7 @@ source_id, available_at (when the row became knowable), recorded_at (ingest time
 Data columns (everything except recorded_at, batch_id, row_sha256) are what a caller supplies and what is hashed."""
 import pyarrow as pa
 
-SCHEMA_VERSION = "lakehouse/1"
+SCHEMA_VERSION = "lakehouse/2"
 TS = pa.timestamp("us", tz="UTC")
 D = pa.date32()
 S = pa.string()
@@ -18,17 +18,20 @@ def _table(source_cols: list[tuple[str, pa.DataType]]) -> pa.Schema:
     return pa.schema([("source_id", S)] + source_cols + tail)
 
 
-# bars_raw: one source's raw (unadjusted) daily bar. ticker/volume/value are nullable.
+# bars_raw: one source's daily bar on a raw (unadjusted) basis. ticker/volume/value/source_flags are nullable.
+# price_basis says how the row reached the raw basis: RAW (vendor close is unadjusted) or UNADJUSTED_FROM_SPLIT_ADJUSTED
+# (vendor close was split-adjusted and was multiplied back by that vendor's later split factors, see the adapter).
+# source_flags keeps the vendor's or collector's own quality labels (comma-joined) for disclosure; nothing is dropped.
 BARS_RAW = _table([
     ("isin", S), ("ticker", S), ("trade_date", D),
     ("open", _dec(18, 6)), ("high", _dec(18, 6)), ("low", _dec(18, 6)), ("close", _dec(18, 6)),
-    ("volume", pa.int64()), ("value", _dec(24, 4)), ("currency", S)])
+    ("volume", pa.int64()), ("value", _dec(24, 4)), ("currency", S), ("price_basis", S), ("source_flags", S)])
 
 # corporate_actions: kind SPLIT (split_factor = new shares per old share, e.g. 2 for 2:1) or
 # DIVIDEND (cash_amount per post-action share). The other amount column is NULL.
 CORPORATE_ACTIONS = _table([
     ("isin", S), ("ex_date", D), ("kind", S),
-    ("split_factor", _dec(18, 8)), ("cash_amount", _dec(18, 6)), ("currency", S)])
+    ("split_factor", _dec(18, 8)), ("cash_amount", _dec(18, 6)), ("currency", S), ("source_flags", S)])
 
 # macro_series: series_id such as EG.TBILL.91D.YIELD (annual decimal), EG.CPI.INDEX, EG.USDEGP.CBE (EGP per USD).
 MACRO_SERIES = _table([("series_id", S), ("period_date", D), ("value", _dec(24, 8)), ("unit", S)])
