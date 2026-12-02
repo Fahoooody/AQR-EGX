@@ -1,5 +1,8 @@
 """Arrow schemas for the four lakehouse tables. Every table carries the audit columns
-source_id, available_at (when the row became knowable), recorded_at (ingest time), batch_id and row_sha256.
+source_id, available_at (when the fact became public: for a bar, session close + publish lag; for macro, publication),
+observed_at (when this lab fetched it from the source, nullable; orders competing versions of one source's row),
+recorded_at (ingest time), batch_id and row_sha256. A vendor's later correction of an old bar cannot be dated
+historically: the as-of read returns the most recently observed version (limitation recorded in T-143).
 Data columns (everything except recorded_at, batch_id, row_sha256) are what a caller supplies and what is hashed."""
 import pyarrow as pa
 
@@ -14,7 +17,7 @@ def _dec(p: int, s: int) -> pa.DataType:
 
 
 def _table(source_cols: list[tuple[str, pa.DataType]]) -> pa.Schema:
-    tail = [("available_at", TS), ("recorded_at", TS), ("batch_id", S), ("row_sha256", S)]
+    tail = [("available_at", TS), ("observed_at", TS), ("recorded_at", TS), ("batch_id", S), ("row_sha256", S)]
     return pa.schema([("source_id", S)] + source_cols + tail)
 
 

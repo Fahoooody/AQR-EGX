@@ -1,5 +1,5 @@
 """As-of reads: only rows with available_at <= knowledge_ts; per key the latest available_at wins
-(ties: recorded_at, then row_sha256)."""
+(ties: observed_at, recorded_at, then row_sha256)."""
 from datetime import datetime
 
 import pandas as pd
@@ -13,7 +13,8 @@ def _asof(con, table: str, knowledge_ts: datetime) -> pd.DataFrame:
     part = ", ".join(TABLE_KEYS[table])
     return con.execute(
         f"SELECT * FROM {table} WHERE available_at <= ? QUALIFY row_number() OVER "
-        f"(PARTITION BY {part} ORDER BY available_at DESC, recorded_at DESC, row_sha256 DESC) = 1 ORDER BY {part}",
+        f"(PARTITION BY {part} ORDER BY available_at DESC, observed_at DESC NULLS LAST, recorded_at DESC, row_sha256 DESC)"
+        f" = 1 ORDER BY {part}",
         [knowledge_ts]).df()
 
 
