@@ -1,0 +1,121 @@
+"""Bars from the owner's collector, read only through staging.collection.iter_captures (nothing is written there).
+
+Every capture row is one version of a bar (no deduplication: the store's as-of read picks the latest observed).
+Quarantine never drops a row: the collector's own labels travel in source_flags. Yahoo closes are split-adjusted; they are
+multiplied back by the splits that happened after each bar and on or before the capture's observation date. adj_close is
+never read."""
+import json
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from fractions import Fraction
+from pathlib import Path
+
+import pandas as pd
+
+from egxlab.staging.collection import _split_events, iter_captures
+from egxlab.staging.core import CAIRO, EgxCalendar
+
+from ._common import BAR_COLUMNS, Q6, dec, sha_files
+from .timing import make_available_at
+
+SOURCES = {"egx": "EGX_OFFICIAL", "yahoo": "YAHOO_CHART"}
+CAPTURE_FILES = ("provenance.json", "quality.json", "rows.csv", "events.json")
+
+
+def _observed(c) -> datetime:
+    ts = c.provenance.get("fetched_at_utc")
+    try:
+        d = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+    except ValueError:
+        raise ValueError(f"{c.path.name}: provenance has no readable fetched_at_utc ({ts!r}); observed_at cannot be guessed")
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
+def _labels(c, row) -> str:
+    q, p = c.quality or {}, c.provenance
+    parts = [q.get("status") or p.get("parser_quality_status"), *(q.get("errors") or []), *(q.get("flags") or []),
+             row.get("record_status")]
+    rq = row.get("quality_flags")
+    try:
+        parts += json.loads(rq) if rq else []
+    except ValueError:
+        parts.append(rq)
+    parts.append(row.get("row_notes"))
+    return ",".join(dict.fromkeys(str(x) for x in parts if x))
+
+
+def _split_table(c, observed_day: date, problems: list) -> list[tuple[date, Fraction | None]]:
+    """(ex_date, factor) of the capture's own splits up to its observation date; factor None when the ratios conflict."""
+    out = []
+    for ex, ratios in _split_events(c.events).items():
+        try:
+            d = date.fromisoformat(ex)
+        except ValueError:
+            problems.append({"capture": c.path.name, "code": "SPLIT_DATE_UNREADABLE", "value": ex})
+            continue
+        if d <= observed_day:
+            out.append((d, next(iter(ratios)) if len(ratios) == 1 else None))
+    return out
+
+
+def collector_bars(collector_root, *, calendar: EgxCalendar | None = None, problems: list | None = None):
+    """-> (bars_raw rows, securities-hint rows isin/ticker/name, per-capture provenance with the files read)."""
+    problems = problems if problems is not None else []
+    root = Path(collector_root)
+    data = root / "data" if (root / "data" / "captures").is_dir() else root
+    avail = make_available_at(calendar)
+    rows, hints, prov = [], {}, []
+    for c in iter_captures(data, problems=problems):
+        isin = c.provenance.get("isin")
+        if c.kind == "snapshot" or not c.rows or not isin:
+            continue
+        source_id = SOURCES.get(c.source)
+        if source_id is None:
+            problems.append({"capture": c.path.name, "code": "UNKNOWN_SOURCE", "source": c.source})
+            continue
+        observed = _observed(c)
+        splits = _split_table(c, observed.astimezone(CAIRO).date(), problems) if c.source == "yahoo" else []
+        out, bad, adjusted = [], {}, False
+        for r in c.rows:
+            try:
+                d = date.fromisoformat(str(r.get("date"))[:10])
+            except ValueError:
+                bad["date"] = bad.get("date", 0) + 1
+                continue
+            ccy = r.get("currency") or c.provenance.get("currency")
+            px = {k: dec(r.get(k)) for k in ("open", "high", "low", "close")}
+            # close is required; other prices may be blank but must parse when present
+            if px["close"] is None or any(px[k] is None and str(r.get(k) or "").strip() for k in px) or not ccy:
+                bad["price_or_currency"] = bad.get("price_or_currency", 0) + 1
+                continue
+            after = [f for ex, f in splits if ex > d]
+            if None in after:
+                bad["conflicting_split_ratios"] = bad.get("conflicting_split_ratios", 0) + 1
+                continue
+            k = Fraction(1)
+            for f in after:
+                k *= f
+            adjusted |= k != 1
+            vol = dec(r.get("volume"))
+            out.append({"source_id": source_id, "isin": isin, "ticker": (r.get("symbol") or c.provenance.get("symbol") or "").removesuffix(".CA") or None,
+                        "trade_date": d,
+                        **{n: None if v is None else _scale(v, k) for n, v in px.items()},
+                        "volume": None if vol is None else int(round(Fraction(vol) / k)), "value": None, "currency": ccy,
+                        "price_basis": "RAW", "source_flags": _labels(c, r) or None, "available_at": avail(d), "observed_at": observed})
+            hints.setdefault(isin, {"isin": isin, "ticker": out[-1]["ticker"], "name": r.get("source_name") or None})
+        if adjusted:
+            for o in out:
+                o["price_basis"] = "UNADJUSTED_FROM_SPLIT_ADJUSTED"
+        if bad:
+            problems.append({"capture": c.path.name, "code": "ROWS_SKIPPED", "source": c.source, "isin": isin, "counts": bad})
+        rows += out
+        prov.append({"capture": c.path.name, "source_id": source_id, "rows_in": len(c.rows), "rows_out": len(out),
+                     "observed_at": observed.isoformat(),
+                     "files": sha_files(data, [c.path / f for f in CAPTURE_FILES if (c.path / f).exists()])})
+    hint_df = pd.DataFrame(list(hints.values()), columns=["isin", "ticker", "name"])
+    return pd.DataFrame(rows, columns=BAR_COLUMNS), hint_df, prov
+
+
+def _scale(v: Decimal, k: Fraction) -> Decimal:
+    x = Fraction(v) * k
+    return (Decimal(x.numerator) / Decimal(x.denominator)).quantize(Q6)

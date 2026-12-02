@@ -503,6 +503,14 @@ def cmd_app(a):
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning", access_log=False)
 
 
+def cmd_lakehouse(a):
+    from egxlab.lakehouse.build import build_bars
+
+    out = build_bars(a.lakehouse_home, collector_root=a.collector_root, eodhd_root=a.eodhd_root,
+                     expansion_root=a.expansion_root)
+    print(json.dumps(out, indent=2, default=str))
+
+
 def cmd_market(a):
     """Assemble the one snapshot the interface displays: collected quotes, history coverage, financial summaries,
     announcements and every failure, with its source and time. Read-only on the collector; no provider is called and no
@@ -1244,6 +1252,15 @@ def main(argv: list[str] | None = None) -> None:
     ld.add_argument("--as-of", help="knowledge cutoff date (YYYY-MM-DD, end of that day in Cairo); default now")
     ld.add_argument("--campaign", help="apply a research campaign's research end and data origin")
     d.set_defaults(fn=cmd_library)
+    d = sub.add_parser("lakehouse", help="research lakehouse (read-only on the collector, EODHD and expansion folders)")
+    lksub = d.add_subparsers(dest="action", required=True)
+    lk = lksub.add_parser("build-bars", help="append the bar sources and security master to a lakehouse home, then report "
+                                             "coverage and consensus tiers (idempotent)")
+    lk.add_argument("--home", dest="lakehouse_home", required=True, help="lakehouse home (new research home; never inside the repo, data or collector)")
+    lk.add_argument("--collector-root", required=True)
+    lk.add_argument("--eodhd-root")
+    lk.add_argument("--expansion-root")
+    d.set_defaults(fn=cmd_lakehouse)
     d = sub.add_parser("dashboard", help="start the local Streamlit dashboard (127.0.0.1)")
     d.set_defaults(fn=cmd_dashboard)
     a = p.parse_args(argv)
