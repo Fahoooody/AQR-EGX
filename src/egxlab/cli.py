@@ -193,6 +193,13 @@ def cmd_restore(a):
     print(f"restored {len(m['files'])} files to {a.target}; ledger head {m['ledger_head']}")
 
 
+def cmd_paper(a):  # one-command reproducible paper compiler (T-150)
+    from egxlab.research import paper_build
+
+    out = paper_build.build(a.lakehouse_home, a.snapshot, a.out, a.quarto)
+    print(json.dumps({"label": "RESEARCH_ONLY", "out": str(out), "manifest": str(out / "MANIFEST.json")}, indent=2))
+
+
 def cmd_research(a):
     if a.action == "crash-warning":
         from egxlab.lakehouse.research_snapshot import PREFIX
@@ -1115,6 +1122,13 @@ def main(argv: list[str] | None = None) -> None:
     d.add_argument("--requeue-reason", help="run: re-evaluate a REJECTED, RETIRED or APPROVED hypothesis (recorded as a "
                                             "requeue event; old results are never reused)")
     d.set_defaults(fn=cmd_research)
+    d = sub.add_parser("paper", help="reproducible paper compiler: a research snapshot to a Quarto manuscript (HTML + Typst PDF)")
+    d.add_argument("action", choices=["build"])
+    d.add_argument("--home", dest="lakehouse_home", required=True, help="lakehouse home")
+    d.add_argument("--snapshot", help="research snapshot folder (default: latest under <home>/derived)")
+    d.add_argument("--out", help="output folder (default <snapshot>/paper/<stamp>; never overwritten)")
+    d.add_argument("--quarto", help="quarto executable (default: the portable install, else PATH)")
+    d.set_defaults(fn=cmd_paper)
     d = sub.add_parser("explore", help="exploratory research campaigns: evidence-linked memory and a bounded loop "
                                       "(research only; never approves, trades or reads a final period)")
     d.add_argument("action", choices=["create", "run", "status", "memory", "select", "correct", "verify", "demo",
