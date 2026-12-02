@@ -49,10 +49,15 @@ def gdr_ratio(comi: pd.DataFrame, gdr: pd.DataFrame, official: pd.DataFrame) -> 
     """Ordinary shares per GDR: the one ratio in RATIOS whose median implied/official FX before RATIO_CHECK_END is within RATIO_TOL
     of 1. None (refuse) when no ratio, or more than one, fits."""
     j = comi.join(gdr, lsuffix="_c", rsuffix="_g", how="inner").join(official["v"].rename("v_f"), how="inner")
-    j = j[j.index < RATIO_CHECK_END]
+    pre = j[j.index < RATIO_CHECK_END]
+    # Yahoo's CBKD.L history may start after 2022 (it does: 2026-07). Then the check uses the available overlap and the
+    # series is labelled, because official and implied FX can diverge in FX stress.
+    window = "PRE_2022" if len(pre) else "ALL_AVAILABLE_POST_2022"
+    j = pre if len(pre) else j
     med = {r: float(median(j["v_c"] * r / j["v_g"] / j["v_f"])) for r in RATIOS} if len(j) else {}
     fit = [r for r, m in med.items() if abs(m - 1) <= RATIO_TOL]
-    return (fit[0] if len(fit) == 1 else None), {"check_dates": len(j), "medians_by_ratio": med, "tolerance": RATIO_TOL,
+    return (fit[0] if len(fit) == 1 else None), {"check_dates": len(j), "window": window, "medians_by_ratio": med,
+                                                "tolerance": RATIO_TOL,
                                                 "accepted": fit[0] if len(fit) == 1 else None}
 
 
@@ -69,7 +74,8 @@ def gdr_implied_fx(con, knowledge_ts, official: pd.DataFrame | None = None) -> t
     if ratio is None:
         return pd.DataFrame(columns=COLUMNS), {**ev, "refused": "no integer ratio in (1, 2, 5, 10) fits"}
     j = comi.join(gdr, lsuffix="_c", rsuffix="_g", how="inner")
-    rows = [_rows("EG.USDEGP.GDR_IMPLIED", "egp_per_usd", d, r.v_c * ratio / r.v_g, max(r.a_c, r.a_g), r.o)
+    unit = "egp_per_usd" if ev["window"] == "PRE_2022" else "egp_per_usd;RATIO_CHECKED_POST_2022"
+    rows = [_rows("EG.USDEGP.GDR_IMPLIED", unit, d, r.v_c * ratio / r.v_g, max(r.a_c, r.a_g), r.o)
             for d, r in j.iterrows()]
     return pd.DataFrame(rows, columns=COLUMNS), {**ev, "rows": len(rows)}
 

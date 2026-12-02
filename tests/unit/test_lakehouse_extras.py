@@ -127,8 +127,9 @@ def test_gdr_ratio_accepts_integer_ratio_and_refuses_otherwise():
     assert D.gdr_ratio(frame(days, [25.0] * 5, av), gdr, official)[0] == 2
     ratio, ev = D.gdr_ratio(frame(days, [37.0] * 5, av), gdr, official)  # 0.74 / 1.48 / 3.7 / 7.4: none within 5%
     assert ratio is None and ev["accepted"] is None and set(ev["medians_by_ratio"]) == {1, 2, 5, 10}
-    late = [date(2023, 1, 1) + timedelta(days=i) for i in range(5)]  # no date before 2022-03-01: refuse
-    assert D.gdr_ratio(frame(late, [50.0] * 5, av), frame(late, [1.0] * 5, av), frame(late, [50.0] * 5, av))[0] is None
+    late = [date(2023, 1, 1) + timedelta(days=i) for i in range(5)]  # no date before 2022-03-01
+    late_ratio, late_ev = D.gdr_ratio(frame(late, [50.0] * 5, av), frame(late, [1.0] * 5, av), frame(late, [50.0] * 5, av))
+    assert late_ratio == 1 and late_ev["window"] == "ALL_AVAILABLE_POST_2022"  # no pre-2022 overlap: labelled fallback
 
 
 def put(lake, table, rows, src):
