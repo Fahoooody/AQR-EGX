@@ -19,6 +19,7 @@ from .sources.actions import reconcile_actions
 from .store import Lakehouse
 
 PREFIX = "research_snapshot_"
+READ_TABLES = ("bars_raw", "corporate_actions", "macro_series")  # the only tables the snapshot reads
 MACRO = dict(tbill_series="EG.TBILL.YIELD.MONTHLY", cpi_series="EG.CPI.INDEX", fx_series="EG.USDEGP.DAILY")
 RETURNS_COLS = ["isin", "trade_date", "prev_date", "gap_days", "close", "prev_close", "split_factor", "dividend", "ret",
                 "ret_nominal", "rf", "ret_excess", "ret_real", "ret_usd", "tier_t", "tier_prev", "flags", "bar_flags_t", "bar_flags_prev"]
@@ -46,7 +47,7 @@ def build_research_snapshot(home, *, knowledge_ts: datetime, rule: ConsensusRule
         raise FileExistsError(f"{out} exists; a snapshot is never overwritten")
     excluded = lake.excluded_batches()
     batches = [{"file": f"{p.parent.name}/{p.name}", "sha256": _sha(p)}
-               for p in sorted((lake.home / "batches").glob("*/*.parquet")) if p.stem not in excluded]
+               for t in READ_TABLES for p in sorted((lake.home / "batches" / t).glob("*.parquet")) if p.stem not in excluded]
     con = lake.connect()
     try:
         bars, acts, macro = bars_asof(con, knowledge_ts), actions_asof(con, knowledge_ts), macro_asof(con, knowledge_ts)

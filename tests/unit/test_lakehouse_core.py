@@ -258,12 +258,13 @@ def test_returns_carry_bar_flags_of_both_bars():  # F7
 def test_actions_in_one_gap_apply_in_date_order():  # F8
     # prev close 10 on Mar 1, next bar Mar 4 (gap): split 2:1 on Mar 2, then 0.5 per post-split share on Mar 3, close 5
     g = pd.DataFrame([{"isin": "EGX1", "trade_date": date(2026, 3, d), "close": c, "tier": "A", "flags": ""} for d, c in ((1, 10.0), (4, 5.0))])
+    # cash = D per post-action share x shares held after the actions up to its own ex-date (cash is not reinvested)
     sd = rec([act("SPLIT", date(2026, 3, 2), split="2"), act("DIVIDEND", date(2026, 3, 3), cash="0.5")])
-    assert total_returns(g, sd)["ret"].iloc[0] == pytest.approx((5 * 2 + 0.5) / 10 - 1)  # the old formula gave 0.10
+    assert total_returns(g, sd)["ret"].iloc[0] == pytest.approx((5 * 2 + 0.5 * 2) / 10 - 1)  # dividend after the split: 2 shares
     ds = rec([act("DIVIDEND", date(2026, 3, 2), cash="0.5"), act("SPLIT", date(2026, 3, 3), split="2")])
-    assert total_returns(g, ds)["ret"].iloc[0] == pytest.approx((5 * 2 + 0.5 * 2) / 10 - 1)  # the dividend precedes the split
+    assert total_returns(g, ds)["ret"].iloc[0] == pytest.approx((5 * 2 + 0.5) / 10 - 1)  # dividend before the split: 1 share
     both = rec([act("DIVIDEND", date(2026, 3, 2), cash="0.5"), act("SPLIT", date(2026, 3, 2), split="2")])
-    assert total_returns(g, both)["ret"].iloc[0] == pytest.approx((5 * 2 + 0.5) / 10 - 1)  # same date: split first, D per post-action share
+    assert total_returns(g, both)["ret"].iloc[0] == pytest.approx((5 * 2 + 0.5 * 2) / 10 - 1)  # same date: split first (unchanged)
 
 
 def test_action_currency_and_quarantine_flags():  # F8

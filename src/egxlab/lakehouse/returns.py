@@ -1,6 +1,7 @@
 """Causal total returns from raw consensus closes plus split/dividend effective on the ex-date. The value at t of one
-share held at the previous bar is P_t * prod(s_k) + sum_j D_j * prod(s_k for ex_k > ex_j), actions in ex-date order
-(D_j is per post-action share at its own ex-date, so a split on the same date applies before that dividend);
+share held at the previous bar is P_t * prod(s_k) + sum_j D_j * prod(s_k for ex_k <= ex_j), actions in ex-date order
+(D_j is per post-action share at its own ex-date: the shares held then are those after every split up to and including
+that date, so a split on the same date applies before that dividend, and the cash is not reinvested);
 ret_t = value / close_{t-1} - 1. No back-adjusted price series is produced.
 Actions are the output of reconcile_actions: AGREE and SINGLE_SOURCE rows are applied (the latter flagged
 ACTION_SINGLE_SOURCE:<kind>, plus ACTION_QUARANTINED_SOURCE when the vendor flags say QUARANTINED); CONFLICT rows are never
@@ -42,7 +43,7 @@ def total_returns(consensus_df: pd.DataFrame, actions: pd.DataFrame, *, allowed_
                 applied.append((r.ex_date, r.kind, float(r.value)))
             s = float(np.prod([v for _, kd, v in applied if kd == "SPLIT"]))
             d = sum(v for _, kd, v in applied if kd == "DIVIDEND")
-            value = cur.close * s + sum(v * np.prod([w for e2, k2, w in applied if k2 == "SPLIT" and e2 > e]) for e, kd, v in applied if kd == "DIVIDEND")
+            value = cur.close * s + sum(v * np.prod([w for e2, k2, w in applied if k2 == "SPLIT" and e2 <= e]) for e, kd, v in applied if kd == "DIVIDEND")
             rows.append({"isin": isin, "trade_date": cur.trade_date, "prev_date": prev.trade_date,
                          "gap_days": (cur.trade_date - prev.trade_date).days, "close": cur.close,
                          "prev_close": prev.close, "split_factor": s, "dividend": d,

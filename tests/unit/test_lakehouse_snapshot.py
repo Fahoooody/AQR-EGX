@@ -57,6 +57,8 @@ def test_conflict_flagged_not_applied_single_source_applied_and_future_absent(la
 
 
 def test_manifest_hashes_and_refuse_overwrite(lake):
+    put(lake, "securities", [{"source_id": "S1", "isin": "EGX1", "ticker": "T", "name": "n", "first_trade_date": None,
+                              "last_trade_date": None, "status": "ACTIVE", "available_at": T0, "observed_at": None}], "S1")
     m = build_research_snapshot(lake.home, knowledge_ts=KTS)
     snap = lake.home / "derived" / "research_snapshot_20260303T230000000000Z"  # microseconds in the name
     assert m["snapshot_id"] == snap.name and json.loads((snap / "manifest.json").read_text()) == m
@@ -64,7 +66,7 @@ def test_manifest_hashes_and_refuse_overwrite(lake):
     for name, sha in m["output_sha256"].items():
         assert hashlib.sha256((snap / name).read_bytes()).hexdigest() == sha
     assert m["snapshot_sha256"] == hashlib.sha256("".join(sorted(m["output_sha256"].values())).encode()).hexdigest()
-    assert len(m["input_batches"]) == 3 and all(len(b["sha256"]) == 64 for b in m["input_batches"])
+    assert len(m["input_batches"]) == 3 and all(len(b["sha256"]) == 64 for b in m["input_batches"])  # the securities batch is not read
     assert m["row_counts"] == {"consensus": 3, "returns": 2} and m["knowledge_ts"] == KTS.isoformat()
     assert m["ex_post_columns"] == ["ret_real", "ret_usd"] and m["causal_columns"] == ["ret", "ret_nominal", "rf", "ret_excess"]
     assert m["vendor_revisions_dated"] is False and m["vendor_revisions_note"] and m["excluded_batches"] == []
