@@ -1,0 +1,24 @@
+{
+  "_note": "Statutory EGX charges and broker presets for the fee SIMULATOR only (egxlab.execution.fee_simulator). They are labelled OWNER_SUPPLIED scenarios: not a VERIFIED tariff. They never change the ledger fee model owner-flat-egp2 (config/fee_profiles.json).",
+  "status": "OWNER_SUPPLIED",
+  "source": "owner prompt 2026-12-02",
+  "currency": "EGP",
+  "assumption": "Every component is charged per executed order, on each side (buy and sell) separately, on that order's executed value; caps and minimums apply per order. The owner text does not say otherwise for any component, including stamp duty.",
+  "components": [
+    {"id": "EGX", "rate": "0.0001", "min_per_order": null, "max_per_order": "5000"},
+    {"id": "MCDR", "rate": "0.0001", "min_per_order": null, "max_per_order": "5000"},
+    {"id": "FRA", "rate": "0.00005", "min_per_order": "1", "max_per_order": "250"},
+    {"id": "RISK_INSURANCE", "rate": "0.00005", "min_per_order": null, "max_per_order": "5000"}
+  ],
+  "stamp_duty": {"id": "STAMP_DUTY", "T0": "0.00025", "T1": "0.0005",
+                 "note": "T0 = same-day round trip; T1 = position held overnight (T+1 or later)."},
+  "brokers": {
+    "Telda": {"commission": "UNKNOWN"},
+    "Thndr": {"commission": "UNKNOWN", "plan": {"name": "Trader", "fee_per_30_days": "245", "status": "OWNER_SUPPLIED",
+              "note": "Flat EGP 245 per 30 days; the owner stated no per-order commission for this plan, so none is modelled while the plan applies."}},
+    "Beltone": {"commission": "UNKNOWN"},
+    "EFG Hermes ONE": {"commission": "UNKNOWN"},
+    "CI Capital": {"commission": "UNKNOWN"},
+    "Bank Broker": {"commission": "UNKNOWN"}
+  }
+}
