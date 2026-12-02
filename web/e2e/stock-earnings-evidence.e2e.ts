@@ -53,7 +53,8 @@ test.describe("Stock Detail earnings evidence & provenance (T-105)", () => {
                 row_label: "Net profit for the period",
                 column_label: "Mar. 31, 2026 (EGP Thousands)",
                 raw_cell_text: "17,822,042",
-                release_ts: "2026-05-12T08:00:00Z",
+                release_ts: null,
+                source_release_date: "2026-05-12",
                 observed_ts: "2026-05-12T09:00:00Z",
                 verified_at: "2026-05-12T10:00:00Z",
                 source_url: "https://www.rns-pdf.londonstockexchange.com/rns/9499D_1-2026-5-12.pdf#page=4",
@@ -91,6 +92,7 @@ test.describe("Stock Detail earnings evidence & provenance (T-105)", () => {
     await expect(region).toContainText("2026Q1");
     await expect(region).toContainText("CONSOLIDATED");
     await expect(region).toContainText("EGP thousands");
+    await expect(region).toContainText("Published 2026-05-12 (time unavailable)");
     await expect(region).toContainText("Verified");
 
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

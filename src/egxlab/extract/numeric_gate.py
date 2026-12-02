@@ -12,6 +12,7 @@ import math
 from datetime import date, datetime, timezone
 from enum import Enum
 from typing import Any, Iterable, Literal
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -59,14 +60,18 @@ class SourceAnchor(BaseModel):
     row_label: str = Field(min_length=1)
     column_label: str = Field(min_length=1)
     raw_cell_text: str
-    release_ts: datetime
+    release_ts: datetime | None = None
+    source_release_date: date | None = None
     observed_ts: datetime
     source_url: str | None = None
     document_sha256: str | None = None
 
     @model_validator(mode="after")
     def _check_aware(self) -> SourceAnchor:
-        _ensure_aware(self.release_ts, "source_anchor.release_ts")
+        if self.release_ts is None and self.source_release_date is None:
+            raise ValueError("supply a release timestamp or source release date")
+        if self.release_ts is not None:
+            _ensure_aware(self.release_ts, "source_anchor.release_ts")
         _ensure_aware(self.observed_ts, "source_anchor.observed_ts")
         return self
 
@@ -165,7 +170,8 @@ class ConfirmedNumericFact(BaseModel):
     row_label: str
     column_label: str
     raw_cell_text: str
-    release_ts: datetime
+    release_ts: datetime | None = None
+    source_release_date: date | None = None
     observed_ts: datetime
     verified_at: datetime | None = None
     source_url: str | None = None
@@ -222,11 +228,19 @@ def evaluate_numeric_fact_gate(
     """Validate provenance, clocks, units, sign, scope, second check, and revision integrity."""
     reasons: list[str] = []
     anchor = proposal.source_anchor
-    release_utc = anchor.release_ts.astimezone(timezone.utc)
+    release_utc = anchor.release_ts.astimezone(timezone.utc) if anchor.release_ts is not None else None
     observed_utc = anchor.observed_ts.astimezone(timezone.utc)
 
-    if observed_utc < release_utc:
+    if release_utc is not None and observed_utc < release_utc:
         reasons.append("INVALID_EVIDENCE_CLOCKS")
+
+    if anchor.source_release_date is not None:
+        cairo = ZoneInfo("Africa/Cairo")
+        if (
+            observed_utc.astimezone(cairo).date() < anchor.source_release_date
+            or (release_utc is not None and release_utc.astimezone(cairo).date() != anchor.source_release_date)
+        ) and "INVALID_EVIDENCE_CLOCKS" not in reasons:
+            reasons.append("INVALID_EVIDENCE_CLOCKS")
 
     raw_text_norm = anchor.raw_cell_text.strip().lower()
     bench_text_norm = original_source_quote.raw_cell_text.strip().lower()
@@ -357,10 +371,12 @@ def evaluate_numeric_fact_gate(
         "signed_value": proposed_signed,
         "document_id": anchor.document_id,
         "document_revision": anchor.document_revision,
-        "release_ts": release_utc.isoformat(),
+        "release_ts": release_utc.isoformat() if release_utc is not None else None,
         "observed_ts": observed_utc.isoformat(),
         "revision_number": proposal.revision_number,
     }
+    if anchor.source_release_date is not None:
+        evidence_payload["source_release_date"] = anchor.source_release_date.isoformat()
     if verified_utc is not None:
         evidence_payload["verified_at"] = verified_utc.isoformat()
     if anchor.source_url is not None:
@@ -392,6 +408,7 @@ def evaluate_numeric_fact_gate(
         column_label=anchor.column_label,
         raw_cell_text=anchor.raw_cell_text,
         release_ts=release_utc,
+        source_release_date=anchor.source_release_date,
         observed_ts=observed_utc,
         verified_at=verified_utc,
         source_url=anchor.source_url,

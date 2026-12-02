@@ -216,7 +216,8 @@ function EarningsEvidenceCard({ securityId }: { securityId: string }) {
                       </dd>
                       <dt>Clocks</dt>
                       <dd className="tiny">
-                        Published {stamp(f.release_ts)} · Observed {stamp(f.observed_ts)}
+                        Published {f.release_ts ? stamp(f.release_ts) : f.source_release_date
+                          ? `${f.source_release_date} (time unavailable)` : "date unavailable"} · Observed {stamp(f.observed_ts)}
                         {f.verified_at ? ` · Verified ${stamp(f.verified_at)}` : ""}
                       </dd>
                       <dt>Evidence &amp; document hash</dt>

@@ -489,3 +489,51 @@ def test_api_pending_loss_proposal_preserves_negative_raw_and_sign_contract(tmp_
         assert dec.confirmed_fact is not None
         assert dec.confirmed_fact.signed_value == -43.0
         assert dec.confirmed_fact.scaled_value == -43_000.0
+
+def _date_only_anchor(proposal: NumericFactProposal, release_date: date) -> SourceAnchor:
+    return SourceAnchor.model_validate({
+        **proposal.source_anchor.model_dump(), "release_ts": None, "source_release_date": release_date,
+    })
+
+
+def test_date_only_release_preserves_unknown_hour_and_real_visibility_boundary():
+    reviewed = _cib_q1_proposal(second_check=_cib_second_check())
+    reviewed = reviewed.model_copy(update={"source_anchor": _date_only_anchor(reviewed, date(2026, 5, 12))})
+    ledger = FactRevisionLedger()
+    decision = evaluate_numeric_fact_gate(reviewed, original_source_quote=_cib_q1_benchmark(), ledger=ledger)
+    assert decision.status == FactStatus.CONFIRMED
+    assert decision.confirmed_fact is not None
+    assert decision.confirmed_fact.release_ts is None
+    assert decision.confirmed_fact.source_release_date == date(2026, 5, 12)
+    assert export_confirmed_engine_inputs(ledger, cutoff_ts=datetime(2026, 5, 12, 9, 30, tzinfo=timezone.utc)) == []
+    exported = export_confirmed_engine_inputs(ledger, cutoff_ts=datetime(2026, 5, 12, 10, 1, tzinfo=timezone.utc))
+    assert [row.fact_id for row in exported] == [reviewed.fact_id]
+
+
+def test_date_only_source_cannot_be_observed_before_its_cairo_release_date():
+    reviewed = _cib_q1_proposal(second_check=_cib_second_check())
+    reviewed = reviewed.model_copy(update={"source_anchor": _date_only_anchor(reviewed, date(2026, 5, 13))})
+    decision = evaluate_numeric_fact_gate(reviewed, original_source_quote=_cib_q1_benchmark())
+    assert decision.status == FactStatus.REJECTED
+    assert "INVALID_EVIDENCE_CLOCKS" in decision.reasons
+
+
+def test_source_requires_a_release_date_or_timestamp():
+    with pytest.raises(ValueError, match="release timestamp or source release date"):
+        SourceAnchor.model_validate({**_cib_q1_proposal().source_anchor.model_dump(), "release_ts": None})
+
+
+def test_numeric_facts_api_keeps_date_only_provenance(tmp_path: Path):
+    settings = load_settings(home=tmp_path, mode="demo")
+    proposal = _cib_q1_proposal(second_check=_cib_second_check())
+    proposal = proposal.model_copy(update={"source_anchor": _date_only_anchor(proposal, date(2026, 5, 12))})
+    with Store.open(settings.db_path) as store:
+        save_proposal(store, proposal, benchmark=_cib_q1_benchmark(), origin=C.Origin.FIXTURE,
+                      recorded_at=datetime(2026, 5, 12, 10, 0, tzinfo=timezone.utc), evaluate=True)
+    app = create_app(settings, port=8801, token="t115-date-only")
+    with TestClient(app, base_url="http://127.0.0.1:8801") as client:
+        result = client.get(f"/api/v1/research/numeric-facts?security_id={SECURITY_ID}").json()["data"]
+    assert result["confirmed"][0]["release_ts"] is None
+    assert result["confirmed"][0]["source_release_date"] == "2026-05-12"
+    assert result["proposals"][0]["release_ts"] is None
+    assert result["proposals"][0]["source_release_date"] == "2026-05-12"
