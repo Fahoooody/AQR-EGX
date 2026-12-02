@@ -1,0 +1,6 @@
+# What the image installs. The collector is standard library only; the market build needs pydantic and nothing else
+# from the application's dependency set. `google-cloud-storage` is the only cloud-specific package, and it is imported
+# lazily so the repository's own tests and the local app never need it.
+pydantic>=2.8,<3
+google-cloud-storage>=2.18,<4
+tzdata>=2024.1
