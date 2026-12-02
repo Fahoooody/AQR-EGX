@@ -200,3 +200,10 @@ def test_fetch_failure_is_recorded_not_fatal(tmp_path, monkeypatch):
     rep = json.loads(MB.build_macro_and_actions(tmp_path / "lake", imf_dir=imf, enrichment_dir=enr, collector_root=col,
                                                 fetch_fx=True).read_text(encoding="utf-8"))
     assert "no network in tests" in rep["fx"]["fetch_error"] and "EG.USDEGP.DAILY" not in rep["macro"]
+
+
+def test_actions_accept_collector_root_or_its_data_folder(tmp_path):
+    from egxlab.lakehouse.sources.actions import _captures_root
+    (tmp_path / "data" / "captures").mkdir(parents=True)
+    assert _captures_root(tmp_path) == tmp_path / "data"
+    assert _captures_root(tmp_path / "data") == tmp_path / "data"

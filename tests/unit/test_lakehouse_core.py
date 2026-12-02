@@ -212,3 +212,18 @@ def test_rf_stale_is_flagged_then_withheld():
     gone = pd.DataFrame(macro("TB", [(date(2025, 9, 1), "0.365")]))  # 181 days: withheld
     g = return_views(r, gone, **KW).iloc[0]
     assert pd.isna(g.rf) and "NO_RF" in g["flags"] and "RF_STALE" not in g["flags"]
+
+
+def test_official_bar_wins_a_disagreement_and_vendors_alone_stay_d():
+    from egxlab.lakehouse.consensus import ConsensusRule, consensus
+    t = pd.Timestamp("2026-06-01")
+    rows = pd.DataFrame([
+        {"source_id": "EGX_OFFICIAL", "isin": "EG1", "trade_date": t, "open": None, "high": None, "low": None, "close": 746.9, "volume": 1},
+        {"source_id": "YAHOO_CHART", "isin": "EG1", "trade_date": t, "open": 71.05, "high": 71.05, "low": 71.05, "close": 71.05, "volume": 0},
+        {"source_id": "EODHD", "isin": "EG2", "trade_date": t, "open": 10, "high": 10, "low": 10, "close": 10, "volume": 1},
+        {"source_id": "YAHOO_CHART", "isin": "EG2", "trade_date": t, "open": 15, "high": 15, "low": 15, "close": 15, "volume": 1},
+    ])
+    out = consensus(rows, ConsensusRule()).set_index("isin")
+    assert out.loc["EG1", "tier"] == "C" and out.loc["EG1", "close"] == pytest.approx(746.9)
+    assert "AUTHORITY_OVER_DISAGREEMENT" in out.loc["EG1", "flags"] and "OUTLIER:YAHOO_CHART" in out.loc["EG1", "flags"]
+    assert out.loc["EG2", "tier"] == "D" and pd.isna(out.loc["EG2", "close"])

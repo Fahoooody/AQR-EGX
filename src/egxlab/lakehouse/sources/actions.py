@@ -40,10 +40,16 @@ def _ex_midnight(d: date) -> datetime:
     return datetime.combine(d, time(0, 0), CAIRO).astimezone(timezone.utc)
 
 
+def _captures_root(collector_root: Path) -> Path:
+    """Accept the collector root or its data/ folder (the bars adapter accepts both; a mismatch silently read nothing)."""
+    root = Path(collector_root)
+    return root / "data" if (root / "data" / "captures").is_dir() else root
+
+
 def ticker_isin_map(collector_root: Path) -> dict[str, str]:
     """EGX ticker -> ISIN from the collector's capture provenance (read only); a ticker seen with two ISINs is left out."""
     seen: dict[str, set[str]] = {}
-    for c in iter_captures(collector_root, problems=[]):
+    for c in iter_captures(_captures_root(collector_root), problems=[]):
         sym, isin = c.provenance.get("symbol"), c.provenance.get("isin")
         if sym and isin:
             seen.setdefault(str(sym).split(".")[0].upper(), set()).add(isin)
@@ -135,7 +141,7 @@ def yahoo_actions(collector_root: Path) -> tuple[pd.DataFrame, Counter]:
     the vendor's own record_status and quality flags are kept in source_flags. The collector marks these events QUARANTINED
     (source dates are not announcement dates): they are evidence to cross-check, not admitted figures."""
     stats, latest = Counter(), {}
-    for c in iter_captures(collector_root, problems=[]):
+    for c in iter_captures(_captures_root(collector_root), problems=[]):
         isin = c.provenance.get("isin")
         if c.source != "yahoo" or not isin or not c.events:
             continue

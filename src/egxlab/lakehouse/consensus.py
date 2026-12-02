@@ -1,5 +1,5 @@
 """Per-bar consensus across sources. Tiers: A 3+ agree, B 2 agree, C single valid source, D disagree (values
-withheld), X every source bar fails OHLC sanity. Single-bar vendor glitches become D/X bars, not a blocked security."""
+withheld), X every source bar fails OHLC sanity. consensus/2: a valid official EGX bar wins a disagreement (tier C). Single-bar vendor glitches become D/X bars, not a blocked security."""
 from dataclasses import dataclass
 from itertools import combinations
 
@@ -13,8 +13,11 @@ COLUMNS = ["isin", "trade_date", *PRICES, "volume", "tier", "n_sources", "agreei
 
 @dataclass(frozen=True)
 class ConsensusRule:
-    version: str = "consensus/1"
+    version: str = "consensus/2"
     rel_tol: float = 0.005
+    # The exchange's own feed is the primary record of its closing prices: when sources disagree and no two agree,
+    # a valid authority bar is used (tier C, flag AUTHORITY_OVER_DISAGREEMENT) instead of withholding the value.
+    authority: tuple[str, ...] = ("EGX_OFFICIAL",)
 
 
 def _f(v) -> float | None:
@@ -70,7 +73,12 @@ def consensus(bars_asof_df: pd.DataFrame, rule: ConsensusRule) -> pd.DataFrame:
             agree = _agreeing(valid, rule.rel_tol)
             tier = "A" if len(agree) >= 3 else "B" if len(agree) == 2 else "D"
             if tier == "D":
-                flags.append("NO_CONSENSUS")
+                auth = [s for s in rule.authority if s in set(valid["source_id"])]
+                if auth:
+                    tier, agree = "C", [auth[0]]
+                    flags.append("AUTHORITY_OVER_DISAGREEMENT")
+                else:
+                    flags.append("NO_CONSENSUS")
         outliers = sorted(set(valid["source_id"]) - set(agree))
         flags += [f"OUTLIER:{s}" for s in outliers]
         if agree:
