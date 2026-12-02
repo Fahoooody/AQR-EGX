@@ -26,8 +26,20 @@ def fundamentals_asof(con: duckdb.DuckDBPyConnection, knowledge_ts: datetime) ->
     if knowledge_ts.tzinfo is None:
         raise ValueError("knowledge_ts must be timezone-aware")
     try:
-        df = con.execute("SELECT * FROM fundamentals WHERE available_at <= ? QUALIFY row_number() OVER "
-                         "(PARTITION BY isin, field, as_of_date ORDER BY available_at DESC) = 1", [knowledge_ts]).df()
+        cols = {r[0] for r in con.execute("DESCRIBE fundamentals").fetchall()}
+        if "line_item" in cols:
+            # T-144 statement facts: value in EGP = printed value x unit_multiplier; annual (FY) facts only, consolidated
+            # preferred over standalone; facts whose balance-sheet identity failed are left out.
+            df = con.execute(
+                "SELECT isin, line_item AS field, value * unit_multiplier AS value, fiscal_period_end AS as_of_date, "
+                "available_at, row_sha256 AS fact_id, consolidated, check_status FROM fundamentals "
+                "WHERE available_at <= ? AND isin IS NOT NULL AND period_type = 'FY' AND check_status <> 'IDENTITY_FAILED' "
+                "QUALIFY row_number() OVER (PARTITION BY isin, line_item, fiscal_period_end "
+                "ORDER BY coalesce(consolidated, false) DESC, available_at DESC, observed_at DESC NULLS LAST) = 1",
+                [knowledge_ts]).df()
+        else:  # the long test layout (isin, field, value, as_of_date, available_at)
+            df = con.execute("SELECT * FROM fundamentals WHERE available_at <= ? QUALIFY row_number() OVER "
+                             "(PARTITION BY isin, field, as_of_date ORDER BY available_at DESC) = 1", [knowledge_ts]).df()
     except duckdb.CatalogException:
         raise NoFundamentals("no fundamentals table in this lakehouse yet; nothing is estimated in its place") from None
     if df.empty:

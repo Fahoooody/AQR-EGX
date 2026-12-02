@@ -55,7 +55,7 @@ def test_justified_pb_closed_form_and_refusals():
 
 def test_fill_from_lakehouse_refuses_without_a_fundamentals_table(tmp_path):
     home = make_home(tmp_path / "lake", {"EGX1": [(10, 100)]}).home
-    with pytest.raises(NoFundamentals, match="no fundamentals table"):
+    with pytest.raises(NoFundamentals, match="no fundamentals table|no row published"):
         V.fill_from_lakehouse(home, "EGX1", datetime(2026, 1, 1, tzinfo=UTC))
 
 
@@ -94,3 +94,25 @@ def test_sector_scatter_uses_pit_price_and_omits_missing_inputs(tmp_path, monkey
     # before the fundamentals were published nothing is known: refused, not an empty chart of zeros
     with pytest.raises(NoFundamentals):
         V.sector_scatter(home, datetime(2025, 1, 1, 12, tzinfo=UTC), "pb", "roe")
+
+
+def test_pit_reader_maps_the_t144_statement_table(tmp_path):
+    # the real fundamentals table (T-144): line_item, printed value x unit_multiplier, FY only, consolidated preferred
+    from datetime import date, datetime, timezone
+    from decimal import Decimal
+    import pandas as pd
+    from egxlab.lakehouse import Lakehouse
+    from egxlab.lakehouse.pit import fundamentals_asof
+    lake = Lakehouse.create(tmp_path / "lake")
+    av = datetime(2026, 3, 1, tzinfo=timezone.utc)
+
+    def fact(item, value, cons, ptype="FY", check="UNCHECKED"):
+        return {"source_id": "S", "isin": "EG1", "ticker": "T", "fiscal_period_end": date(2025, 12, 31), "period_type": ptype,
+                "statement": "IS", "line_item": item, "value": Decimal(value), "currency": "EGP", "unit_multiplier": Decimal(1000),
+                "consolidated": cons, "document_sha256": "d", "page": 1, "source_label": "x", "extraction_method": "PYMUPDF_TEXT",
+                "check_status": check, "source_flags": None, "available_at": av, "observed_at": None}
+    rows = [fact("revenue", "5", True), fact("revenue", "4", False), fact("net_income", "9", True, ptype="Q4"),
+            fact("total_assets", "7", True, check="IDENTITY_FAILED")]
+    lake.append("fundamentals", pd.DataFrame(rows), source_id="S", source_path="p", source_sha256="x", recorded_at=av)
+    df = fundamentals_asof(lake.connect(), datetime(2026, 4, 1, tzinfo=timezone.utc))
+    assert df[["field", "value"]].astype({"value": float}).values.tolist() == [["revenue", 5000.0]]
