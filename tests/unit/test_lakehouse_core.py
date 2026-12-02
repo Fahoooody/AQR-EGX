@@ -212,3 +212,16 @@ def test_rf_stale_is_flagged_then_withheld():
     gone = pd.DataFrame(macro("TB", [(date(2025, 9, 1), "0.365")]))  # 181 days: withheld
     g = return_views(r, gone, **KW).iloc[0]
     assert pd.isna(g.rf) and "NO_RF" in g["flags"] and "RF_STALE" not in g["flags"]
+
+
+def test_excluded_batch_is_withdrawn_from_reads_but_kept_on_disk(lake):
+    good = put(lake, "bars_raw", [bar(close="10")])
+    bad = put(lake, "bars_raw", [bar(close="99", day=date(2026, 3, 2))])
+    lake.exclude_batch(bad.batch_id, reason="wrong extraction", by="test", excluded_at=T0)
+    lake.exclude_batch(bad.batch_id, reason="again", by="test", excluded_at=T0)  # idempotent
+    rows = lake.connect().execute("select close from bars_raw").df()
+    assert rows["close"].astype(float).tolist() == [10.0]
+    assert (lake.home / "batches" / "bars_raw" / f"{bad.batch_id}.parquet").exists()
+    assert list(lake.excluded_batches()) == [bad.batch_id] and good.batch_id != bad.batch_id
+    with pytest.raises(ValueError):
+        lake.exclude_batch("nope", reason="x", by="t", excluded_at=T0)
