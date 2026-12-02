@@ -1,8 +1,9 @@
 """Bars from the owner's collector, read only through staging.collection.iter_captures (nothing is written there).
 
 Every capture row is one version of a bar (no deduplication: the store's as-of read picks the latest observed).
-Quarantine never drops a row: the collector's own labels travel in source_flags. Yahoo closes are split-adjusted; they are
-multiplied back by the splits that happened after each bar and on or before the capture's observation date. adj_close is
+Quarantine never drops a row: the collector's own labels travel in source_flags. Yahoo's history mixes split-adjusted and raw stretches,
+so each split event is tested on the vendor's own prices (_event_basis): only events whose ex-date shows no price drop are
+multiplied back onto earlier bars; untestable or ambiguous events leave the bars unchanged and flagged. adj_close is
 never read."""
 import json
 from datetime import date, datetime, timezone
@@ -58,6 +59,38 @@ def _split_table(c, observed_day: date, problems: list) -> list[tuple[date, Frac
     return out
 
 
+DROP_TEST_MAX_ERR = 0.25   # the ex-date price ratio must sit within 25% of the explained value to decide a basis
+DROP_TEST_MIN_LOG = 0.18   # factors under ~1.2 (small bonus issues) cannot be told from an ordinary daily move
+
+
+def _event_basis(closes: list[tuple[date, Decimal]], splits) -> dict[date, str]:
+    """Per split event, decide from the vendor's own prices whether its closes before the ex-date are already
+    split-adjusted: ADJUSTED (no drop on the ex-date: multiply earlier bars back), RAW (the price drops by the factor:
+    leave them), AMBIGUOUS/UNTESTABLE (leave them, flag). Yahoo's history mixes both (T-143 inventory)."""
+    import math
+    out: dict[date, str] = {}
+    for ex, f in splits:
+        if f is None:
+            continue
+        before = [c for d, c in closes if d < ex]
+        on = [c for d, c in closes if d >= ex]
+        if not before or not on or before[-1] <= 0:
+            out[ex] = "UNTESTABLE"
+            continue
+        if abs(math.log(float(f))) < DROP_TEST_MIN_LOG:
+            out[ex] = "UNTESTABLE"
+            continue
+        r = float(on[0]) / float(before[-1])
+        raw_err, adj_err = abs(r * float(f) - 1), abs(r - 1)
+        if raw_err < adj_err and raw_err <= DROP_TEST_MAX_ERR:
+            out[ex] = "RAW"
+        elif adj_err <= raw_err and adj_err <= DROP_TEST_MAX_ERR:
+            out[ex] = "ADJUSTED"
+        else:
+            out[ex] = "AMBIGUOUS"
+    return out
+
+
 def collector_bars(collector_root, *, calendar: EgxCalendar | None = None, problems: list | None = None):
     """-> (bars_raw rows, securities-hint rows isin/ticker/name, per-capture provenance with the files read)."""
     problems = problems if problems is not None else []
@@ -75,6 +108,13 @@ def collector_bars(collector_root, *, calendar: EgxCalendar | None = None, probl
             continue
         observed = _observed(c)
         splits = _split_table(c, observed.astimezone(CAIRO).date(), problems) if c.source == "yahoo" else []
+        parsed = []
+        for r in c.rows:
+            try:
+                parsed.append((date.fromisoformat(str(r.get("date"))[:10]), dec(r.get("close"))))
+            except ValueError:
+                pass
+        basis = _event_basis(sorted((d, v) for d, v in parsed if v is not None), splits) if splits else {}
         out, bad, adjusted = [], {}, False
         for r in c.rows:
             try:
@@ -88,20 +128,22 @@ def collector_bars(collector_root, *, calendar: EgxCalendar | None = None, probl
             if px["close"] is None or any(px[k] is None and str(r.get(k) or "").strip() for k in px) or not ccy:
                 bad["price_or_currency"] = bad.get("price_or_currency", 0) + 1
                 continue
-            after = [f for ex, f in splits if ex > d]
-            if None in after:
+            after = [(ex, f) for ex, f in splits if ex > d]
+            if any(f is None for _, f in after):
                 bad["conflicting_split_ratios"] = bad.get("conflicting_split_ratios", 0) + 1
                 continue
             k = Fraction(1)
-            for f in after:
-                k *= f
+            for ex, f in after:
+                if basis.get(ex) == "ADJUSTED":
+                    k *= f
+            basis_flags = [f"SPLIT_{basis[ex]}:{ex.isoformat()}" for ex, _ in after if basis.get(ex) in ("AMBIGUOUS", "UNTESTABLE")]
             adjusted |= k != 1
             vol = dec(r.get("volume"))
             out.append({"source_id": source_id, "isin": isin, "ticker": (r.get("symbol") or c.provenance.get("symbol") or "").removesuffix(".CA") or None,
                         "trade_date": d,
                         **{n: None if v is None else _scale(v, k) for n, v in px.items()},
                         "volume": None if vol is None else int(round(Fraction(vol) / k)), "value": None, "currency": ccy,
-                        "price_basis": "RAW", "source_flags": _labels(c, r) or None, "available_at": avail(d), "observed_at": observed})
+                        "price_basis": "RAW", "source_flags": ",".join(x for x in [_labels(c, r), *basis_flags] if x) or None, "available_at": avail(d), "observed_at": observed})
             hints.setdefault(isin, {"isin": isin, "ticker": out[-1]["ticker"], "name": r.get("source_name") or None})
         if adjusted:
             for o in out:

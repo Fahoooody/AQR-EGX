@@ -69,12 +69,13 @@ def test_missing_observation_time_fails_loudly(tmp_path):
 
 
 def test_yahoo_split_unadjustment(tmp_path):
-    rows = [bar("2026-01-05", "10", 100), bar("2026-02-02", "20", 50)]
+    # split-adjusted stretch: no price drop on the ex-date, so earlier bars are multiplied back
+    rows = [bar("2026-01-05", "10", 100), bar("2026-02-02", "10.2", 50)]
     capture(tmp_path, "c1", "yahoo", rows, events=[split("2026-02-01", 2, 1)])
     df, _, _ = collector_bars(tmp_path)
     pre, post = df.sort_values("trade_date").iloc[0], df.sort_values("trade_date").iloc[1]
     assert (pre.close, pre.volume, pre.price_basis) == (Decimal("20"), 50, "UNADJUSTED_FROM_SPLIT_ADJUSTED")
-    assert (post.close, post.volume) == (Decimal("20"), 50)
+    assert (post.close, post.volume) == (Decimal("10.2"), 50)
     assert post.price_basis == "UNADJUSTED_FROM_SPLIT_ADJUSTED"  # the label is per capture
     assert (df.source_id == "YAHOO_CHART").all()
 
@@ -150,3 +151,17 @@ def test_consensus_tiers_on_three_sources(tmp_path):
     assert out["consensus"]["top_outlier_pairs"] == [{"outlier": "EODHD", "agreeing": "EGX_OFFICIAL,YAHOO_CHART", "count": 1}]
     assert set(out["sources"]) == {"EGX_OFFICIAL", "YAHOO_CHART", "EODHD"}
     assert (home / "reports" / f"consensus_summary_{out['stamp']}.json").is_file()
+
+
+def test_yahoo_raw_stretch_is_left_alone_and_ambiguous_is_flagged(tmp_path):
+    # the price halves on the ex-date: this stretch is already raw, multiplying it would double the old prices
+    capture(tmp_path, "c1", "yahoo", [bar("2026-01-05", "20"), bar("2026-02-02", "10.1")], events=[split("2026-02-01", 2, 1)])
+    df, _, _ = collector_bars(tmp_path)
+    assert df.sort_values("trade_date").close.tolist() == [Decimal("20"), Decimal("10.1")]
+    assert (df.price_basis == "RAW").all()
+    # a 70% jump fits neither a raw nor an adjusted 2:1 split: unchanged and flagged
+    capture(tmp_path, "c2", "yahoo", [bar("2026-01-05", "10"), bar("2026-02-02", "17")], events=[split("2026-02-01", 2, 1)],
+            fetched="2026-03-11T10:00:00+00:00")
+    df2, _, _ = collector_bars(tmp_path)
+    amb = df2[(df2.trade_date == date(2026, 1, 5)) & (df2.close == Decimal("10"))]
+    assert len(amb) == 1 and "SPLIT_AMBIGUOUS:2026-02-01" in amb.source_flags.iloc[0]
