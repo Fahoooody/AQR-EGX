@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 
 from egxlab.config import ROOT
+from egxlab.lakehouse.sources.actions import reconcile_actions
 from egxlab.lakehouse import (ConsensusRule, Lakehouse, actions_asof, bars_asof, consensus, macro_asof,
                               return_views, total_returns)
 
@@ -113,23 +114,28 @@ def cdf(closes, tiers=None, start=date(2026, 3, 1)):
                           "tier": (tiers or "A" * len(closes))[i]} for i, c in enumerate(closes)])
 
 
-NOACT = pd.DataFrame(columns=["source_id", "isin", "ex_date", "kind", "split_factor", "cash_amount"])
+def rec(rows):
+    """total_returns takes reconciled actions."""
+    return reconcile_actions(pd.DataFrame(rows, columns=["source_id", "isin", "ex_date", "kind", "split_factor", "cash_amount", "currency"]))
+
+
+NOACT = rec([])
 
 
 def act(kind, d, split=None, cash=None, src="S1"):
     return {"source_id": src, "isin": "EGX1", "ex_date": d, "kind": kind,
-            "split_factor": None if split is None else Decimal(split), "cash_amount": None if cash is None else Decimal(cash)}
+            "split_factor": None if split is None else Decimal(split), "cash_amount": None if cash is None else Decimal(cash), "currency": "EGP"}
 
 
 def test_returns():
     r = total_returns(cdf([10.0, 11.0]), NOACT)
     assert len(r) == 1 and r["ret"].iloc[0] == pytest.approx(0.1) and r["gap_days"].iloc[0] == 1
     assert total_returns(cdf([10.0]), NOACT).empty  # first bar has no return
-    split = pd.DataFrame([act("SPLIT", date(2026, 3, 2), split="2")])
+    split = rec([act("SPLIT", date(2026, 3, 2), split="2")])
     assert total_returns(cdf([10.0, 5.0]), split)["ret"].iloc[0] == pytest.approx(0.0)
-    div = pd.DataFrame([act("DIVIDEND", date(2026, 3, 2), cash="0.5")])
+    div = rec([act("DIVIDEND", date(2026, 3, 2), cash="0.5")])
     assert total_returns(cdf([10.0, 10.0]), div)["ret"].iloc[0] == pytest.approx(0.05)
-    dup = pd.DataFrame([act("DIVIDEND", date(2026, 3, 2), cash="0.5"), act("DIVIDEND", date(2026, 3, 2), cash="0.5", src="S2")])
+    dup = rec([act("DIVIDEND", date(2026, 3, 2), cash="0.5"), act("DIVIDEND", date(2026, 3, 2), cash="0.5", src="S2")])
     assert total_returns(cdf([10.0, 10.0]), dup)["ret"].iloc[0] == pytest.approx(0.05)  # not double counted
     sp = total_returns(cdf([10.0, 99.0, 12.0], tiers="ADA"), NOACT)
     assert len(sp) == 1 and sp["ret"].iloc[0] == pytest.approx(0.2) and sp["flags"].iloc[0] == "SPANS_EXCLUDED_BAR"

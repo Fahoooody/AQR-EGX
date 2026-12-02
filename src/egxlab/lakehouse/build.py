@@ -5,12 +5,13 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from egxlab.staging.core import EgxCalendar
 
 from .asof import bars_asof
-from .consensus import ConsensusRule, _valid, consensus
+from .consensus import COLUMNS, PRICES, ConsensusRule, _open_flag, _valid, consensus
 from .sources._common import combined_sha
 from .sources.bars_collector import collector_bars
 from .sources.bars_eodhd import eodhd_bars
@@ -26,17 +27,28 @@ def _source_stats(df: pd.DataFrame) -> dict:
             "max_date": str(df["trade_date"].max()), f"isins_ge_{MIN_BARS}_bars": int((per >= MIN_BARS).sum())}
 
 
+def _single(r: pd.Series, rule: ConsensusRule) -> pd.Series:
+    """consensus() for a one-source bar: C when valid (its own values), else X; same flags as consensus()."""
+    ok = _valid(r)
+    flags = [f"OHLC_INVALID:{r['source_id']}"] if not ok else ([f"OPEN_OUTSIDE_RANGE:{r['source_id']}"] if _open_flag(r) else [])
+    vals = {k: (float(r[k]) if ok and pd.notna(r[k]) else np.nan) for k in PRICES}
+    if ok and all(pd.isna(vals[k]) for k in ("open", "high", "low")):
+        flags.append("CLOSE_ONLY")
+    vol = float(r["volume"]) if ok and pd.notna(r["volume"]) else np.nan
+    return pd.Series({**vals, "volume": vol, "tier": "C" if ok else "X", "n_sources": 1,
+                      "agreeing_sources": r["source_id"] if ok else "", "outlier_sources": "", "flags": ",".join(flags),
+                      "rule_version": rule.version})
+
+
 def _tiers(asof: pd.DataFrame, rule: ConsensusRule) -> pd.DataFrame:
-    """consensus() over every (isin, date); one-source bars skip the per-group loop (they are C when valid, else X)."""
+    """consensus() over every (isin, date); one-source bars skip the per-group loop (same result, see the test)."""
     n = asof.groupby(["isin", "trade_date"])["source_id"].transform("size")
-    one, many = asof[n == 1].copy(), asof[n > 1]
-    ok = one.apply(_valid, axis=1) if len(one) else pd.Series(dtype=bool)  # the same close-based rule as consensus()
-    one["tier"] = ok.map({True: "C", False: "X"})
-    one["agreeing_sources"] = ""
-    one["outlier_sources"] = ""
-    cols = ["isin", "trade_date", "tier", "agreeing_sources", "outlier_sources"]
-    parts = [f[cols] for f in (one, consensus(many, rule) if len(many) else many) if len(f)]
-    return pd.concat(parts, ignore_index=True)
+    one, many = asof[n == 1], asof[n > 1]
+    parts = [consensus(many, rule)] if len(many) else []
+    if len(one):
+        parts.append(pd.concat([one[["isin", "trade_date"]].reset_index(drop=True),
+                                one.apply(_single, axis=1, rule=rule).reset_index(drop=True)], axis=1))
+    return pd.concat(parts, ignore_index=True)[COLUMNS]
 
 
 def consensus_summary(lake: Lakehouse, now: datetime) -> dict:

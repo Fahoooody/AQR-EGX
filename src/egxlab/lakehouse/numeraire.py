@@ -62,8 +62,9 @@ def _fx_level(dates: pd.Series, macro: pd.DataFrame, series: str) -> pd.Series:
     m = _series(macro, series)
     if m.empty or dates.empty:
         return pd.Series(float("nan"), index=dates.index)
-    left = pd.DataFrame({"d": pd.to_datetime(dates), "i": range(len(dates))}).sort_values("d")
-    got = pd.merge_asof(left, m[["p", "v"]], left_on="d", right_on="p").sort_values("i")
+    unit = "datetime64[ns]"  # merge_asof needs one resolution; duckdb dates arrive as us, python dates as ns
+    left = pd.DataFrame({"d": pd.to_datetime(dates).astype(unit), "i": range(len(dates))}).sort_values("d")
+    got = pd.merge_asof(left, m[["p", "v"]].astype({"p": unit}), left_on="d", right_on="p").sort_values("i")
     stale = (got["d"] - got["p"]).dt.days > FX_MAX_STALE_DAYS
     return pd.Series(got["v"].where(~stale).to_numpy(), index=dates.index)
 

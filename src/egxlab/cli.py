@@ -504,6 +504,15 @@ def cmd_app(a):
 
 
 def cmd_lakehouse(a):
+    if a.action == "snapshot":
+        from datetime import timezone
+
+        from egxlab.lakehouse.research_snapshot import build_research_snapshot
+
+        ts = datetime.fromisoformat(a.as_of.replace("Z", "+00:00")) if a.as_of else datetime.now(timezone.utc)
+        m = build_research_snapshot(a.lakehouse_home, knowledge_ts=ts)
+        print(json.dumps({**m, "input_batches": len(m["input_batches"])}, indent=2))
+        return
     from egxlab.lakehouse.build import build_bars
 
     out = build_bars(a.lakehouse_home, collector_root=a.collector_root, eodhd_root=a.eodhd_root,
@@ -1260,6 +1269,10 @@ def main(argv: list[str] | None = None) -> None:
     lk.add_argument("--collector-root", required=True)
     lk.add_argument("--eodhd-root")
     lk.add_argument("--expansion-root")
+    lk = lksub.add_parser("snapshot", help="materialise the research consensus and returns as of a knowledge time "
+                                           "(new folder under <home>/derived; never overwrites)")
+    lk.add_argument("--home", dest="lakehouse_home", required=True)
+    lk.add_argument("--as-of", help="knowledge time, ISO 8601 with offset (default now, UTC)")
     d.set_defaults(fn=cmd_lakehouse)
     d = sub.add_parser("dashboard", help="start the local Streamlit dashboard (127.0.0.1)")
     d.set_defaults(fn=cmd_dashboard)

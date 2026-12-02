@@ -121,4 +121,13 @@ class Lakehouse:
                 con.execute(f"CREATE OR REPLACE TEMP VIEW {t} AS SELECT * FROM read_parquet('{glob}', union_by_name=true)")
             else:
                 con.register(t, schema.empty_table())
+        snap = self._latest_snapshot()
+        for name in ("consensus", "returns"):
+            if snap:  # the newest completed research snapshot, tagged with its folder name
+                f = (snap / f"{name}.parquet").as_posix().replace("'", "''")
+                con.execute(f"CREATE OR REPLACE TEMP VIEW research_{name} AS SELECT *, '{snap.name}' AS snapshot_id FROM read_parquet('{f}')")
         return con
+
+    def _latest_snapshot(self) -> Path | None:
+        done = sorted(p for p in (self.home / "derived").glob("research_snapshot_*") if (p / "manifest.json").is_file())
+        return done[-1] if done else None
