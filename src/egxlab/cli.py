@@ -196,6 +196,13 @@ def cmd_restore(a):
 def cmd_research(a):
     from egxlab.research import registry
 
+    if a.action == "factors":  # RESEARCH_ONLY factor library on a lakehouse research snapshot (T-145)
+        from egxlab.quant.egx_factors import write_factors
+
+        snaps = sorted((Path(a.lakehouse_home) / "derived").glob("research_snapshot_*"))
+        out = write_factors(a.snapshot or snaps[-1], home=a.lakehouse_home, min_tier=a.min_tier, numeraire=a.numeraire)
+        print(json.dumps({"label": "RESEARCH_ONLY", "out": str(out)}, indent=2))
+        return
     st = _settings(a)
     if a.action == "paper-packet":
         from egxlab.db.store import Store
@@ -1069,7 +1076,11 @@ def main(argv: list[str] | None = None) -> None:
     d.add_argument("target")
     d.set_defaults(fn=cmd_restore)
     d = sub.add_parser("research", help="hypothesis queue, trials, approvals, paper-packet")
-    d.add_argument("action", choices=["list", "add", "run", "judge", "approve", "retire", "paper-packet"])
+    d.add_argument("action", choices=["list", "add", "run", "judge", "approve", "retire", "paper-packet", "factors"])
+    d.add_argument("--home", dest="lakehouse_home", help="factors: lakehouse home")
+    d.add_argument("--snapshot", help="factors: research snapshot folder (default: latest under <home>/derived)")
+    d.add_argument("--min-tier", choices=["B", "C"], default="B", help="factors: weakest consensus tier kept")
+    d.add_argument("--numeraire", choices=["excess", "nominal", "real", "usd"], default="excess", help="factors")
     d.add_argument("--out-dir", help="paper-packet: output or verified directory")
     d.add_argument("--verify", action="store_true", help="paper-packet: verify an exported packet directory")
     d.add_argument("--file")
