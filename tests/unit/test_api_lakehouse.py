@@ -65,6 +65,7 @@ def _arrow(r):
 
 def test_status_without_a_snapshot_says_so(client):
     d = client.get("/api/v1/lakehouse/status").json()["data"]
+    assert d["batches"] == 3 and d["exclusions"] == []
     assert d["label"] == "RESEARCH_ONLY" and d["snapshot_id"] is None and d["snapshot_sha256"] is None and d["ex_post_columns"] == []
     assert {t["name"]: t["rows"] for t in d["tables"]}["bars_raw"] == 12 and "research_returns" in d["views"]
     assert client.get("/api/v1/lakehouse/status").headers["cache-control"] == "no-store"
@@ -72,6 +73,7 @@ def test_status_without_a_snapshot_says_so(client):
 
 def test_status_reports_the_real_snapshot_manifest(client, snap):
     d = client.get("/api/v1/lakehouse/status").json()["data"]
+    assert client.get("/api/v1/lakehouse/table/securities").headers["x-lakehouse-snapshot"] != snap["snapshot_id"]
     assert d["snapshot_id"] == snap["snapshot_id"] and d["snapshot_sha256"] == snap["snapshot_sha256"]
     assert d["knowledge_ts"] == snap["knowledge_ts"] and d["excluded_batches"] == [] and d["ex_post_columns"] == ["ret_real", "ret_usd"]
 
@@ -80,12 +82,12 @@ def test_research_views_need_a_snapshot(client):
     for u in ("table/research_returns", "table/research_consensus", "export/research_returns"):
         r = client.get(f"/api/v1/lakehouse/{u}")
         assert r.status_code == 503 and r.json()["error"]["message"] == "no research snapshot yet"
-    assert client.get("/api/v1/lakehouse/table/securities").headers["x-lakehouse-snapshot"] == "none"
+    assert client.get("/api/v1/lakehouse/table/securities").headers["x-lakehouse-snapshot"].startswith("lake-")
 
 
 def test_table_is_arrow_with_server_side_filters(client):
     r = client.get("/api/v1/lakehouse/table/securities")
-    assert r.headers["x-research-label"] == "RESEARCH_ONLY" and r.headers["x-lakehouse-snapshot"] == "none"
+    assert r.headers["x-research-label"] == "RESEARCH_ONLY" and r.headers["x-lakehouse-snapshot"].startswith("lake-")
     assert sorted(_arrow(r)["ticker"]) == ["AAA", "BBB"]
     df = _arrow(client.get("/api/v1/lakehouse/table/securities?isin=eg0002&columns=isin,ticker"))
     assert list(df.columns) == ["isin", "ticker"] and df["ticker"].tolist() == ["BBB"]

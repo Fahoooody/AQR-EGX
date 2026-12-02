@@ -12,6 +12,7 @@ import os
 import re
 from contextlib import closing
 from datetime import date
+from hashlib import sha256
 from pathlib import Path
 
 import pyarrow as pa
@@ -55,9 +56,23 @@ def _snapshot(h: Path) -> dict | None:
     return json.loads((snap / "manifest.json").read_text(encoding="utf-8")) if snap else None
 
 
+def _batches(h: Path) -> tuple[str, int, list[dict]]:
+    """Id, batch count and exclusions of the stored tables' visible batches (what the raw views read): the id is a hash
+    over every non-excluded batch's own sha256."""
+    excl = Lakehouse(h).excluded_batches()
+    rows = []
+    for m in sorted((h / "manifests").glob("*.json")):
+        info = json.loads(m.read_text(encoding="utf-8"))
+        if info["batch_id"] not in excl:
+            rows.append(f"{info['table']}:{info['batch_id']}:{info['batch_sha256']}")
+    return f"lake-{sha256(chr(10).join(rows).encode()).hexdigest()[:12]}", len(rows), [
+        {"batch_id": k, "reason": str(v.get("reason", "")), "excluded_at": str(v.get("excluded_at", ""))} for k, v in excl.items()]
+
+
 def status() -> A.LakehouseStatus:
     h = home()
     m = _snapshot(h) or {}
+    _, n, excl = _batches(h)
     with closing(Lakehouse(h).connect(read_only=True)) as con:
         tables = [A.LakehouseTable(name=t, rows=con.execute(f"SELECT count(*) FROM {t}").fetchone()[0]) for t in SCHEMAS]
     sums = sorted((h / "reports").glob("consensus_summary_*.json"))
@@ -65,7 +80,8 @@ def status() -> A.LakehouseStatus:
     return A.LakehouseStatus(
         label=LABEL, home=h.name, schema_version=SCHEMA_VERSION, tables=tables, views=sorted(VIEWS),
         snapshot_id=m.get("snapshot_id"), snapshot_sha256=m.get("snapshot_sha256"), knowledge_ts=m.get("knowledge_ts"),
-        excluded_batches=[A.LakehouseExclusion(batch_id=e["batch_id"], reason=str(e.get("reason", ""))) for e in m.get("excluded_batches", [])],
+        batches=n, exclusions=[A.LakehouseExclusion(**e) for e in excl],
+        excluded_batches=[A.LakehouseSnapshotExclusion(batch_id=e["batch_id"], reason=str(e.get("reason", ""))) for e in m.get("excluded_batches", [])],
         ex_post_columns=m.get("ex_post_columns", []), consensus_summary=summary)
 
 
@@ -107,7 +123,7 @@ def table(name: str, q: dict[str, str], *, viewer: bool) -> tuple[pa.Table, str]
     m = _snapshot(h)
     if name in RESEARCH and not m:
         raise Unavailable("no research snapshot yet")
-    snap = m["snapshot_id"] if m else "none"
+    snap = m["snapshot_id"] if name in RESEARCH else _batches(h)[0]   # raw views name the batches they read
     col = VIEWS[name]
     with closing(Lakehouse(h).connect(read_only=True)) as con:
         types = {r[0]: r[1] for r in con.execute(f"DESCRIBE {name}").fetchall()}

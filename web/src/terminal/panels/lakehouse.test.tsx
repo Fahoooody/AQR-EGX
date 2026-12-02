@@ -11,7 +11,7 @@ const META = { api_version: "egx-api/1", mode: "demo", demo: true, origins: [], 
 const SHA = "ab".repeat(32);
 const STATUS = { meta: META, data: { label: "RESEARCH_ONLY", home: "lakehouse_v2", schema_version: "lakehouse/4", tables: [{ name: "securities", rows: 2 }],
   views: ["securities"], snapshot_id: "research_snapshot_20260303T230000000000Z", snapshot_sha256: SHA, knowledge_ts: "2026-03-03T23:00:00+00:00",
-  excluded_batches: [], ex_post_columns: ["ret_real", "ret_usd"],
+  batches: 3, exclusions: [], excluded_batches: [], ex_post_columns: ["ret_real", "ret_usd"],
   consensus_summary: { rule_version: "consensus/2", tiers: { A: { bars: 10, isins: 2 }, C: { bars: 5, isins: 1 } } } } };
 
 const mocks = vi.hoisted(() => ({ status: vi.fn(), binary: vi.fn(), grid: vi.fn() }));

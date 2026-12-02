@@ -1856,11 +1856,17 @@ class LakehouseTable(Model):
 class LakehouseExclusion(Model):
     batch_id: str
     reason: str
+    excluded_at: str
+
+
+class LakehouseSnapshotExclusion(Model):
+    batch_id: str
+    reason: str
 
 
 class LakehouseStatus(Model):
     """T-149 B18 / T-150: the research lakehouse behind the terminal grids. The snapshot fields come from the latest
-    research snapshot's manifest and are null until one exists; ``ex_post_columns`` are known only after the fact."""
+    research snapshot's manifest and are null until one exists; ``batches``/``exclusions`` cover the stored tables; ``ex_post_columns`` are known only after the fact."""
     label: str
     home: str
     schema_version: str
@@ -1869,6 +1875,8 @@ class LakehouseStatus(Model):
     snapshot_id: str | None = None
     snapshot_sha256: str | None = None
     knowledge_ts: str | None = None
-    excluded_batches: list[LakehouseExclusion] = []
+    batches: int
+    exclusions: list[LakehouseExclusion]
+    excluded_batches: list[LakehouseSnapshotExclusion] = []
     ex_post_columns: list[str] = []
     consensus_summary: dict[str, Any] | None = None
