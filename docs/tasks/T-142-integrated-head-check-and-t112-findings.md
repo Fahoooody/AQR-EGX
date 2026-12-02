@@ -1,6 +1,6 @@
 # T-142 — Check the integrated branch and close T-112's open findings
 
-Status: IN PROGRESS
+Status: DONE (on task/T-142; not integrated, not pushed)
 Writer: Claude Code / claude-opus-5-5, since 2026-12-02 Cairo
 Worktree: C:/Users/mofah/Desktop/AQR-EGX-wt/T-142
 Check worktree: C:/Users/mofah/Desktop/AQR-EGX-wt/T-142-check (detached at `54e1db8`)
@@ -47,6 +47,12 @@ Remove the dead completeness states so nothing can display "caught up":
 
 | When (UTC) | Verdict | Tested identity | Command line | Stamp |
 | --- | --- | --- | --- | --- |
+| 2026-12-02 04:26 | PASS | `54a162a8` + write-action test fix (committed `031408b`) | `python -m pytest tests/unit/test_quant_composition_independent.py` | [Stamp](<C:/Users/mofah/Documents/ChatGPT/AQR/outputs/tasks/T-142/runs/20261202T042648045Z_dc04dd_54a162a8/stamp.json>) |
+| 2026-12-02 00:50–02:00 | FAIL (1 test) | `54a162a8`, full backend suite, no `-x` | `python -m pytest tests -q --timeout=600` — only `test_write_action_names_match_the_session_list` failed (T-134 agent routes not under /actions/), fixed in `031408b` | [Stamp](<C:/Users/mofah/Documents/ChatGPT/AQR/outputs/tasks/T-142/runs/20261201T235029513Z_1f7b4a_54a162a8/stamp.json>) |
+| 2026-12-01 23:33 | PASS | `a5513e2f` | frontend typecheck + 739 Vitest + build | [Stamp](<C:/Users/mofah/Documents/ChatGPT/AQR/outputs/tasks/T-142/runs/20261201T233218506Z_de04c2_a5513e2f/stamp.json>) |
+| 2026-12-01 23:33 | PASS | `a5513e2f` | `python -m pytest tests/unit/test_collection_catch_up_t112.py tests/unit/test_api_app.py` | [Stamp](<C:/Users/mofah/Documents/ChatGPT/AQR/outputs/tasks/T-142/runs/20261201T233334268Z_95fbba_a5513e2f/stamp.json>) |
+| 2026-12-01 23:30 | PASS | `54e1db86` detached | frontend typecheck + 739 Vitest (52 files) + build | [Stamp](<C:/Users/mofah/Documents/ChatGPT/AQR/outputs/tasks/T-142/runs/20261201T233036839Z_31adb8_54e1db86/stamp.json>) |
+| 2026-12-01 23:29 | FAIL | `54e1db86` detached, full backend suite with `-x` | stopped at `test_every_api_route_is_documented_as_read_or_write`: 8 routes added by T-134/T-136/T-137/AER undocumented; fixed in `54a162a` | [Stamp](<C:/Users/mofah/Documents/ChatGPT/AQR/outputs/tasks/T-142/runs/20261201T232918872Z_415de0_54e1db86/stamp.json>) |
 
 ## Worktree inventory (2026-12-02, read only; nothing removed)
 
@@ -74,6 +80,17 @@ Only task-record commits ahead (code already integrated): `T-105`, `T-106` (1 co
 These are facts from `git rev-list`, `git cherry` and `git diff HEAD <branch> -- <files>`; whether each should be
 integrated, superseded or dropped is the owner's call. T-140 and T-141 are the newest and were reviewed per their tips.
 
+
+## Additional findings (2026-12-02)
+
+- Pre-existing failure on the integration branch since T-134 (`cea8e3b`): two route-coverage tests in
+  `tests/unit/test_quant_composition_independent.py` failed because 8 routes were never documented and the agent
+  routes sit outside `/api/v1/actions/`. Fixed here: `docs/API.md` rows (`54a162a`), write count 21/17, agent routes
+  checked at `/api/v1/agent/*` (`031408b`).
+- GitHub CI did not catch it: `.github/workflows/ci.yml` runs 17 chosen test files on push; the full suite only runs
+  on manual dispatch.
+
 ## Next action
 
-Run the stamped checks listed above and record them.
+Owner: integrate task/T-142 (tip after this commit) into `claude/egx-quant-lab-build-xrej1s` and run the
+full suite once on the integrated commit in a detached check worktree.
