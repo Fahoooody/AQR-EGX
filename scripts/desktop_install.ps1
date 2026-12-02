@@ -86,6 +86,12 @@ try {
                 New-Item -ItemType Junction -Path (Join-Path $partial $n) -Target (Join-Path $ProjectRoot $n) | Out-Null
                 $made += (Join-Path $partial $n)
             }
+            $aerSrc = Join-Path $ProjectRoot "aer"
+            $aerDst = Join-Path $partial "aer"
+            if ((Test-Path -LiteralPath $aerSrc -PathType Container) -and -not (Test-Path -LiteralPath $aerDst)) {
+                New-Item -ItemType Junction -Path $aerDst -Target $aerSrc | Out-Null
+                $made += $aerDst
+            }
             Set-Content -LiteralPath (Join-Path $partial ".installed") -Value ("{0} {1} {2}" -f $version, $info.commit, (Get-Date).ToString("o")) -Encoding UTF8
             Rename-Item -LiteralPath $partial -NewName $version
         } catch {
