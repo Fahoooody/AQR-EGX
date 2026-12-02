@@ -17,6 +17,7 @@ warnings.filterwarnings("ignore", category=DeprecationWarning)
 from starlette.testclient import TestClient  # noqa: E402
 
 from egxlab.api.app import create_app  # noqa: E402
+from egxlab.lakehouse.research_snapshot import build_research_snapshot  # noqa: E402
 from tests.unit.investor_lake import START, make_home  # noqa: E402
 
 PORT = 8799
@@ -31,7 +32,7 @@ def _put(lake, table, rows):
 
 
 @pytest.fixture
-def client(tmp_path, monkeypatch):
+def lake(tmp_path, monkeypatch):
     lake = make_home(tmp_path / "lake", {A: [(10 + i, 100) for i in range(6)], B: [(20 + i, 50) for i in range(6)]})
     _put(lake, "securities", [{"source_id": "X", "isin": i, "ticker": t, "name": t, "first_trade_date": START,
                                "last_trade_date": None, "status": "ACTIVE", "available_at": datetime(2025, 6, 1, tzinfo=UTC),
@@ -42,8 +43,19 @@ def client(tmp_path, monkeypatch):
     _put(lake, "macro_series", [{"source_id": "X", "series_id": s, "period_date": d, "value": Decimal(v), "unit": "u",
                                  "available_at": datetime(2024, 12, 31, tzinfo=UTC), "observed_at": None} for s, d, v in mac])
     monkeypatch.setenv("EGXLAB_LAKEHOUSE", str(lake.home))
-    st = load_settings(None, home=tmp_path / "home", mode="demo")
-    return TestClient(create_app(st, port=PORT, token="t"), base_url=ORIGIN)
+    return lake
+
+
+@pytest.fixture
+def client(lake, tmp_path):
+    """A lakehouse with no research snapshot yet."""
+    return TestClient(create_app(load_settings(None, home=tmp_path / "home", mode="demo"), port=PORT, token="t"), base_url=ORIGIN)
+
+
+@pytest.fixture
+def snap(lake, client):
+    """The same client once a research snapshot exists; the manifest it reads."""
+    return build_research_snapshot(lake.home, knowledge_ts=datetime(2031, 1, 1, tzinfo=UTC))
 
 
 def _arrow(r):
@@ -51,17 +63,29 @@ def _arrow(r):
     return paipc.open_stream(io.BytesIO(r.content)).read_all().to_pandas()
 
 
-def test_status_names_the_snapshot_and_tables(client):
+def test_status_without_a_snapshot_says_so(client):
     d = client.get("/api/v1/lakehouse/status").json()["data"]
-    assert d["label"] == "RESEARCH_ONLY" and d["snapshot_id"].startswith("lake-") and len(d["snapshot_sha256"]) == 64
-    assert d["snapshot_id"] == "lake-" + d["snapshot_sha256"][:12] and d["batches"] == 3
+    assert d["label"] == "RESEARCH_ONLY" and d["snapshot_id"] is None and d["snapshot_sha256"] is None and d["ex_post_columns"] == []
     assert {t["name"]: t["rows"] for t in d["tables"]}["bars_raw"] == 12 and "research_returns" in d["views"]
     assert client.get("/api/v1/lakehouse/status").headers["cache-control"] == "no-store"
 
 
+def test_status_reports_the_real_snapshot_manifest(client, snap):
+    d = client.get("/api/v1/lakehouse/status").json()["data"]
+    assert d["snapshot_id"] == snap["snapshot_id"] and d["snapshot_sha256"] == snap["snapshot_sha256"]
+    assert d["knowledge_ts"] == snap["knowledge_ts"] and d["excluded_batches"] == [] and d["ex_post_columns"] == ["ret_real", "ret_usd"]
+
+
+def test_research_views_need_a_snapshot(client):
+    for u in ("table/research_returns", "table/research_consensus", "export/research_returns"):
+        r = client.get(f"/api/v1/lakehouse/{u}")
+        assert r.status_code == 503 and r.json()["error"]["message"] == "no research snapshot yet"
+    assert client.get("/api/v1/lakehouse/table/securities").headers["x-lakehouse-snapshot"] == "none"
+
+
 def test_table_is_arrow_with_server_side_filters(client):
     r = client.get("/api/v1/lakehouse/table/securities")
-    assert r.headers["x-research-label"] == "RESEARCH_ONLY" and r.headers["x-lakehouse-snapshot"].startswith("lake-")
+    assert r.headers["x-research-label"] == "RESEARCH_ONLY" and r.headers["x-lakehouse-snapshot"] == "none"
     assert sorted(_arrow(r)["ticker"]) == ["AAA", "BBB"]
     df = _arrow(client.get("/api/v1/lakehouse/table/securities?isin=eg0002&columns=isin,ticker"))
     assert list(df.columns) == ["isin", "ticker"] and df["ticker"].tolist() == ["BBB"]
@@ -69,16 +93,17 @@ def test_table_is_arrow_with_server_side_filters(client):
     assert _arrow(client.get("/api/v1/lakehouse/table/securities?from=2025-07-01")).empty
 
 
-def test_derived_views_are_computed_per_security_with_all_numeraires(client):
-    r = client.get("/api/v1/lakehouse/table/research_returns?isin=EG0001")
+def test_research_views_read_the_snapshot_without_an_isin(client, snap):
+    r = client.get("/api/v1/lakehouse/table/research_returns")
+    assert r.headers["x-lakehouse-snapshot"] == snap["snapshot_id"]
     df = _arrow(r)
-    assert len(df) == 5 and {"ret_nominal", "ret_excess", "ret_real", "ret_usd", "flags"} <= set(df.columns)
-    assert df["ret_nominal"].iloc[0] == pytest.approx(0.1)
-    assert df["ret_excess"].iloc[0] == pytest.approx(0.1 - 0.365 / 365) and df["ret_usd"].iloc[0] == pytest.approx(1.1 * 50 / 55 - 1)
-    assert df["ret_usd"].iloc[1] == pytest.approx(df["ret_nominal"].iloc[1]) and "NO_FX" not in df["flags"].iloc[0]  # flat FX
+    assert set(df["isin"]) == {A, B} and {"ret_nominal", "ret_excess", "ret_real", "ret_usd", "flags"} <= set(df.columns)
+    assert set(df["snapshot_id"]) == {snap["snapshot_id"]} and set(df["snapshot_sha256"]) == {snap["snapshot_sha256"]}
+    one = _arrow(client.get("/api/v1/lakehouse/table/research_returns?isin=EG0001&columns=isin,trade_date,ret_nominal"))
+    assert set(one["isin"]) == {A} and one["ret_nominal"].iloc[0] == pytest.approx(0.1)
     cons = _arrow(client.get("/api/v1/lakehouse/table/research_consensus?isin=EG0001&to=2025-01-03"))
     assert len(cons) == 3 and set(cons["tier"]) == {"C"}
-    assert client.get("/api/v1/lakehouse/table/research_returns").status_code == 400
+    assert len(_arrow(client.get("/api/v1/lakehouse/table/research_returns?limit=2"))) == 2
 
 
 @pytest.mark.parametrize("url,code", [

@@ -1702,8 +1702,8 @@ export type TAerSyncOut = z.infer<typeof AerSyncOut>;
 export const LakehouseStatus = z.object({
   label: z.string(), home: z.string(), schema_version: z.string(),
   tables: z.array(z.object({ name: z.string(), rows: z.number() })), views: z.array(z.string()),
-  snapshot_id: z.string(), snapshot_sha256: z.string(), batches: z.number(),
-  exclusions: z.array(z.object({ batch_id: z.string(), reason: z.string(), excluded_at: z.string() })),
+  snapshot_id: z.string().nullable(), snapshot_sha256: z.string().nullable(), knowledge_ts: z.string().nullable(),
+  excluded_batches: z.array(z.object({ batch_id: z.string(), reason: z.string() })), ex_post_columns: z.array(z.string()),
   consensus_summary: z.object({
     rule_version: z.string().optional(), as_of: z.string().optional(),
     tiers: z.record(z.string(), z.object({ bars: z.number(), isins: z.number() })).optional(),

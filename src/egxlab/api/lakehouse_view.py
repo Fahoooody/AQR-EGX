@@ -11,12 +11,9 @@ import json
 import os
 import re
 from contextlib import closing
-from datetime import date, datetime, timezone
-from hashlib import sha256
+from datetime import date
 from pathlib import Path
-from typing import Any
 
-import pandas as pd
 import pyarrow as pa
 import pyarrow.csv as pacsv
 import pyarrow.ipc as paipc
@@ -24,8 +21,7 @@ import pyarrow.parquet as pq
 
 from egxlab.api import contracts as A
 from egxlab.api.service import NotFound
-from egxlab.lakehouse import ConsensusRule, Lakehouse, SCHEMAS, SCHEMA_VERSION, consensus, return_views, total_returns
-from egxlab.lakehouse.asof import actions_asof, bars_asof, macro_asof
+from egxlab.lakehouse import Lakehouse, SCHEMAS, SCHEMA_VERSION
 
 DEFAULT_HOME = "C:/Users/mofah/Documents/ChatGPT/AQR/outputs/lakehouse_v2"
 LABEL = "RESEARCH_ONLY"
@@ -34,10 +30,9 @@ MAX_ISINS = 50
 # stored tables the grids may read, each with the column the from/to filters apply to
 RAW = {"securities": "available_at", "fundamentals": "fiscal_period_end", "insider_trades": "session_date",
        "text_sentiment": "published_at", "index_levels": "trade_date", "macro_series": "period_date"}
-# computed per security from the as-of bars (consensus tiers, then total returns and the four numeraire views)
-DERIVED = {"research_consensus": "trade_date", "research_returns": "trade_date"}
-VIEWS = {**RAW, **DERIVED}
-SERIES = dict(tbill_series="EG.TBILL.YIELD.MONTHLY", cpi_series="EG.CPI.INDEX", fx_series="EG.USDEGP.DAILY")
+# views over the latest completed research snapshot (materialised by the snapshot build, never computed per request)
+RESEARCH = {"research_consensus": "trade_date", "research_returns": "trade_date"}
+VIEWS = {**RAW, **RESEARCH}
 ISIN = re.compile(r"^[A-Z0-9]{6,16}$")
 FORMATS = {"csv": "text/csv", "parquet": "application/vnd.apache.parquet"}
 ARROW = "application/vnd.apache.arrow.stream"
@@ -54,30 +49,24 @@ def home() -> Path:
     return h
 
 
-def _snapshot(h: Path) -> tuple[str, str, int, list[dict]]:
-    """Id, sha256, batch count and exclusions of the visible batches: the sha is over every non-excluded batch's own sha256."""
-    lake = Lakehouse(h)
-    excl = lake.excluded_batches()
-    rows = []
-    for m in sorted((h / "manifests").glob("*.json")):
-        info = json.loads(m.read_text(encoding="utf-8"))
-        if info["batch_id"] not in excl:
-            rows.append(f"{info['table']}:{info['batch_id']}:{info['batch_sha256']}")
-    digest = sha256("\n".join(rows).encode()).hexdigest()
-    return f"lake-{digest[:12]}", digest, len(rows), [
-        {"batch_id": k, "reason": str(v.get("reason", "")), "excluded_at": str(v.get("excluded_at", ""))} for k, v in excl.items()]
+def _snapshot(h: Path) -> dict | None:
+    """The manifest of the latest completed research snapshot (the one the research views read), or None."""
+    snap = Lakehouse(h)._latest_snapshot()
+    return json.loads((snap / "manifest.json").read_text(encoding="utf-8")) if snap else None
 
 
 def status() -> A.LakehouseStatus:
     h = home()
-    sid, sha, n, excl = _snapshot(h)
+    m = _snapshot(h) or {}
     with closing(Lakehouse(h).connect(read_only=True)) as con:
         tables = [A.LakehouseTable(name=t, rows=con.execute(f"SELECT count(*) FROM {t}").fetchone()[0]) for t in SCHEMAS]
     sums = sorted((h / "reports").glob("consensus_summary_*.json"))
     summary = json.loads(sums[-1].read_text(encoding="utf-8")) if sums else None
-    return A.LakehouseStatus(label=LABEL, home=h.name, schema_version=SCHEMA_VERSION, tables=tables, views=sorted(VIEWS),
-                             snapshot_id=sid, snapshot_sha256=sha, batches=n, exclusions=[A.LakehouseExclusion(**e) for e in excl],
-                             consensus_summary=summary)
+    return A.LakehouseStatus(
+        label=LABEL, home=h.name, schema_version=SCHEMA_VERSION, tables=tables, views=sorted(VIEWS),
+        snapshot_id=m.get("snapshot_id"), snapshot_sha256=m.get("snapshot_sha256"), knowledge_ts=m.get("knowledge_ts"),
+        excluded_batches=[A.LakehouseExclusion(batch_id=e["batch_id"], reason=str(e.get("reason", ""))) for e in m.get("excluded_batches", [])],
+        ex_post_columns=m.get("ex_post_columns", []), consensus_summary=summary)
 
 
 def _day(v: str | None, name: str) -> date | None:
@@ -99,16 +88,6 @@ def _viewer(types: dict[str, str]) -> dict[str, str]:
     return out
 
 
-def _derived(con, name: str, isins: list[str]) -> Any:
-    now = datetime.now(timezone.utc)
-    raw = bars_asof(con, now)
-    cons = consensus(raw[raw["isin"].isin(isins)], ConsensusRule())
-    if name == "research_consensus":
-        return cons
-    acts = actions_asof(con, now)
-    return return_views(total_returns(cons, acts[acts["isin"].isin(isins)]), macro_asof(con, now), **SERIES)
-
-
 def table(name: str, q: dict[str, str], *, viewer: bool) -> tuple[pa.Table, str]:
     """The allow-listed view `name` filtered by q (isin, from, to, columns, limit); returns it with the snapshot id."""
     if name not in VIEWS:
@@ -125,26 +104,17 @@ def table(name: str, q: dict[str, str], *, viewer: bool) -> tuple[pa.Table, str]
     if not 1 <= limit <= MAX_LIMIT:
         raise ValueError(f"limit must be between 1 and {MAX_LIMIT}")
     want = [c for c in (q.get("columns") or "").split(",") if c]
-    snap = _snapshot(h)[0]
+    m = _snapshot(h)
+    if name in RESEARCH and not m:
+        raise Unavailable("no research snapshot yet")
+    snap = m["snapshot_id"] if m else "none"
     col = VIEWS[name]
     with closing(Lakehouse(h).connect(read_only=True)) as con:
-        if name in DERIVED:
-            if not isins:
-                raise ValueError(f"{name} is computed per security: pass isin (up to {MAX_ISINS}).")
-            df = _derived(con, name, isins)
-            known = list(df.columns)
-        else:
-            types = {r[0]: r[1] for r in con.execute(f"DESCRIBE {name}").fetchall()}
-            known = list(types)
+        types = {r[0]: r[1] for r in con.execute(f"DESCRIBE {name}").fetchall()}
+        known = list(types)
         bad = [c for c in want if c not in known]
         if bad:
             raise ValueError(f"unknown column(s) for {name}: {', '.join(bad)}")
-        if name in DERIVED:
-            df = df.assign(**{c: pd.to_datetime(df[c]).dt.date for c in ("trade_date", "prev_date") if c in df})   # plain dates
-            d = df[df["trade_date"] >= a] if a else df
-            d = d[d["trade_date"] <= b] if b else d
-            out = pa.Table.from_pandas(d[want or known].head(limit), preserve_index=False)
-            return out, snap
         if isins and "isin" not in types:
             raise ValueError(f"{name} has no isin column")
         sel = _viewer(types) if viewer else {c: '"' + c + '"' for c in types}

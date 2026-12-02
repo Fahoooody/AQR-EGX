@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { lazy, Suspense, useState, type FormEvent, type ReactNode } from "react";
 import { api, getBinary, type LakeQuery } from "../../api";
 import { useT } from "../../i18n";
-import { Chip, Metrics, Pane, TEmpty, TError, TLoading } from "../kit";
+import { Chip, Metrics, Pane, TError, TLoading } from "../kit";
 import { Glossary } from "../glossary";
 import { buildFilter, deleteScreen, loadScreens, OPS, saveScreen, type Condition, type Op, type Screen } from "../screener";
 
@@ -26,7 +26,10 @@ export function Banner() {
   return (
     <>
       <Chip kind="warn" title={t("RESEARCH_ONLY: research data, not a recommendation")}>RESEARCH_ONLY</Chip>
-      {s ? <Chip kind="snap" title={s.snapshot_sha256}>{t("Snapshot")} {s.snapshot_id} · sha256 {s.snapshot_sha256.slice(0, 12)}</Chip> : null}
+      {s ? (s.snapshot_id && s.snapshot_sha256
+        ? <Chip kind="snap" title={s.snapshot_sha256}>{t("Snapshot")} {s.snapshot_id} · sha256 {s.snapshot_sha256.slice(0, 12)} · {t("knowledge")} {s.knowledge_ts}</Chip>
+        : <Chip kind="warn">{t("No research snapshot yet")}</Chip>) : null}
+      {s?.ex_post_columns.length ? <Chip kind="warn" title={t("Known only after the fact: do not use as a signal at the date shown")}>{t("Ex-post")}: {s.ex_post_columns.join(", ")}</Chip> : null}
       <Glossary term="available_at" />
     </>
   );
@@ -45,20 +48,18 @@ export function ExportLinks({ view, query }: { view: string; query: LakeQuery })
   );
 }
 
-/** One view as a Perspective grid. `needsIsin`: the server computes the view per security, so it needs an ISIN. */
-export function LakeGrid({ view, query, config, label, needsIsin, onSchema }: {
-  view: string; query: LakeQuery; config: Config; label: string; needsIsin?: boolean;
+/** One view as a Perspective grid. */
+export function LakeGrid({ view, query, config, label, onSchema }: {
+  view: string; query: LakeQuery; config: Config; label: string;
   onSchema?: (types: Record<string, string>) => void;
 }) {
   const t = useT();
   const url = api.lakehouseTableUrl(view, query);
-  const blocked = !!needsIsin && !query.isin;
-  const data = useQuery({ queryKey: ["lakehouse", "table", url], queryFn: () => getBinary(url), enabled: !blocked });
+  const data = useQuery({ queryKey: ["lakehouse", "table", url], queryFn: () => getBinary(url) });
   return (
     <>
       <ExportLinks view={view} query={query} />
-      {blocked ? <TEmpty title={t("Enter at least one ISIN to compute this view.")} /> :
-        data.isLoading ? <TLoading what={t("Loading")} /> :
+      {data.isLoading ? <TLoading what={t("Loading")} /> :
           data.error || !data.data ? <TError error={data.error} /> :
             <Suspense fallback={<TLoading what={t("Loading")} />}>
               <PerspectiveGrid data={data.data} config={config} label={label} onSchema={onSchema} />
@@ -137,13 +138,15 @@ export function UniversePanel() {
         </div>
       </div>
       <Filters value={q} onApply={setQ} isin />
-      <LakeGrid view={mode} query={q} config={config} label={t("Universe & data quality")} needsIsin={mode === "research_consensus"} />
+      <LakeGrid view={mode} query={q} config={config} label={t("Universe & data quality")} />
     </Pane>
   );
 }
 
 export function ReturnsPanel() {
   const t = useT();
+  const status = useQuery({ queryKey: ["lakehouse", "status"], queryFn: api.lakehouseStatus });
+  const exPost = status.data?.data.ex_post_columns ?? [];
   const [num, setNum] = useState<(typeof NUMERAIRES)[number]>(NUMERAIRES[0]);
   const [shape, setShape] = useState<"grid" | "line">("grid");
   const [q, setQ] = useState<LakeQuery>({});
@@ -156,19 +159,18 @@ export function ReturnsPanel() {
       <Filters value={q} onApply={setQ} isin>
         <fieldset className="t-fs"><legend>{t("Numeraire")}</legend>
           {NUMERAIRES.map((n) => (
-            <label key={n.id}><input type="radio" name="numeraire" checked={num.id === n.id} onChange={() => setNum(n)} /> {t(n.label)}<Glossary term={n.id} label={t(n.label)} /></label>
+            <label key={n.id}><input type="radio" name="numeraire" checked={num.id === n.id} onChange={() => setNum(n)} /> {t(n.label)}{exPost.includes(n.col) ? ` (${t("ex-post")})` : ""}<Glossary term={n.id} label={t(n.label)} /></label>
           ))}
         </fieldset>
         <label>{t("Display")} <select value={shape} onChange={(e) => setShape(e.target.value as "grid" | "line")}>
           <option value="grid">{t("Grid")}</option><option value="line">{t("Line")}</option></select></label>
       </Filters>
-      <LakeGrid view="research_returns" query={query} config={config} label={t("Returns explorer")} needsIsin />
+      <LakeGrid view="research_returns" query={query} config={config} label={t("Returns explorer")} />
     </Pane>
   );
 }
 
 const SCREEN_VIEWS = ["securities", "fundamentals", "insider_trades", "text_sentiment", "index_levels", "macro_series", "research_consensus", "research_returns"];
-const DERIVED = new Set(["research_consensus", "research_returns"]);
 
 export function ScreenerPanel() {
   const t = useT();
@@ -219,7 +221,7 @@ export function ScreenerPanel() {
           </span>
         ))}
       </div>
-      <LakeGrid view={view} query={q} config={config} label={t("Screener")} needsIsin={DERIVED.has(view)} onSchema={setTypes} />
+      <LakeGrid view={view} query={q} config={config} label={t("Screener")} onSchema={setTypes} />
     </Pane>
   );
 }

@@ -10,7 +10,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const META = { api_version: "egx-api/1", mode: "demo", demo: true, origins: [], context: "RESEARCH", generated_at: "2026-12-02T00:00:00Z", report: null, notes: [] };
 const SHA = "ab".repeat(32);
 const STATUS = { meta: META, data: { label: "RESEARCH_ONLY", home: "lakehouse_v2", schema_version: "lakehouse/4", tables: [{ name: "securities", rows: 2 }],
-  views: ["securities"], snapshot_id: "lake-abababababab", snapshot_sha256: SHA, batches: 3, exclusions: [],
+  views: ["securities"], snapshot_id: "research_snapshot_20260303T230000000000Z", snapshot_sha256: SHA, knowledge_ts: "2026-03-03T23:00:00+00:00",
+  excluded_batches: [], ex_post_columns: ["ret_real", "ret_usd"],
   consensus_summary: { rule_version: "consensus/2", tiers: { A: { bars: 10, isins: 2 }, C: { bars: 5, isins: 1 } } } } };
 
 const mocks = vi.hoisted(() => ({ status: vi.fn(), binary: vi.fn(), grid: vi.fn() }));
@@ -90,16 +91,27 @@ describe("glossary popover", () => {
 describe("lakehouse panels", () => {
   it("shows RESEARCH_ONLY with the snapshot id and sha, and tier counts with glossary buttons", async () => {
     wrap(<UniversePanel />);
-    expect(await screen.findByText(/lake-abababababab/)).toBeTruthy();
+    expect(await screen.findByText(/research_snapshot_20260303T230000000000Z/)).toBeTruthy();
     expect(screen.getByText("RESEARCH_ONLY")).toBeTruthy();
     expect(screen.getByText(/sha256 abababababab/).getAttribute("title")).toBe(SHA);
+    expect(screen.getByText(/2026-03-03T23:00:00\+00:00/)).toBeTruthy();
     expect(screen.getByRole("button", { name: /What is tier A/ })).toBeTruthy();
+  });
+
+  it("says so when no research snapshot exists", async () => {
+    mocks.status.mockResolvedValue({ ...STATUS, data: { ...STATUS.data, snapshot_id: null, snapshot_sha256: null, knowledge_ts: null, ex_post_columns: [] } });
+    wrap(<UniversePanel />);
+    expect(await screen.findByText("No research snapshot yet")).toBeTruthy();
   });
 
   it("export links go to the server's export route with the same filters and the chosen numeraire column", async () => {
     const user = userEvent.setup();
     wrap(<ReturnsPanel />);
-    expect(screen.getByText("Enter at least one ISIN to compute this view.")).toBeTruthy();
+    await waitFor(() => expect(mocks.binary).toHaveBeenCalledWith(
+      `/api/v1/lakehouse/table/research_returns?columns=${encodeURIComponent("isin,trade_date,ret_nominal,flags,tier_t")}`));   // no ISIN needed
+    expect(await screen.findByText(/Ex-post: ret_real, ret_usd/)).toBeTruthy();
+    expect(screen.getByLabelText(/Real \(ex-post\)/, { selector: "input" })).toBeTruthy();
+    expect(screen.getByLabelText(/Nominal/, { selector: "input" }).closest("label")!.textContent).not.toMatch(/ex-post/);
     await user.type(screen.getByLabelText(/ISIN codes/), "eg0001");
     await user.click(screen.getByLabelText(/Real/, { selector: "input" }));
     await user.click(screen.getByRole("button", { name: "Load" }));
