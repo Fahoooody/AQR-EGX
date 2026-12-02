@@ -1192,10 +1192,12 @@ def test_write_action_names_match_the_session_list(tmp_path):
     st = load_settings(None, home=tmp_path, mode="demo")
     routes = _routes(create_app(st, port=PORT, token="x"))
     actions = {p.rsplit("/", 1)[1] for m, p in routes if m == "POST" and p.startswith("/api/v1/actions/")} | {"save-layout"}
+    actions |= {"agent-" + p.rsplit("/", 1)[1] for m, p in routes if m == "POST" and p.startswith("/api/v1/agent/")}  # T-134
     assert actions == set(WRITE_ACTIONS)
     doc = (Path(__file__).resolve().parents[2] / "docs" / "API.md").read_text(encoding="utf-8")
     for a in actions - {"save-layout"}:
-        assert f"/api/v1/actions/{a}`" in doc, a
+        path = f"/api/v1/agent/{a[6:]}`" if a.startswith("agent-") else f"/api/v1/actions/{a}`"
+        assert path in doc, a
 
 
 # ================================================================================= 8 the quant routes
