@@ -161,8 +161,13 @@ def test_numeraires():
     n = return_views(r, m.iloc[0:0], **KW).iloc[0]
     assert pd.isna(n.rf) and pd.isna(n.ret_excess) and pd.isna(n.ret_real) and pd.isna(n.ret_usd)
     assert n["flags"] == "NO_RF,NO_CPI,NO_FX"
-    only_today = pd.DataFrame(macro("TB", [(date(2026, 3, 2), "0.3")]))
-    assert pd.isna(return_views(r, only_today, tbill_series="TB", cpi_series="CPI", fx_series="FX").iloc[0].rf)
+    only_late = pd.DataFrame(macro("TB", [(date(2026, 3, 2), "0.3")], av=after_prev_close))
+    assert pd.isna(return_views(r, only_late, **KW).iloc[0].rf)
+    later = pd.DataFrame(macro("TB", [(date(2026, 2, 1), "0.365"), (date(2026, 3, 1), "0.9")],
+                               av=datetime(2026, 3, 1, 12, tzinfo=UTC)))  # published before the close: latest period wins
+    assert return_views(r, later, **KW).iloc[0].rf == pytest.approx(0.9 / 365)
+    r64 = r.assign(prev_date=pd.to_datetime(r["prev_date"]), trade_date=pd.to_datetime(r["trade_date"]))  # datetime64 dates
+    assert return_views(r64, later, **KW).iloc[0].rf == pytest.approx(0.9 / 365)
 
 
 def test_close_only_official_bars_take_part_in_consensus():
@@ -181,15 +186,6 @@ def test_close_only_official_bars_take_part_in_consensus():
     assert "OPEN_OUTSIDE_RANGE:EODHD" in out.loc["EG1", "flags"]
     assert out.loc["EG2", "tier"] == "C" and "CLOSE_ONLY" in out.loc["EG2", "flags"]
     assert out.loc["EG3", "tier"] == "X"  # close outside the source's own high/low
-
-
-    only_late = pd.DataFrame(macro("TB", [(date(2026, 3, 2), "0.3")], av=after_prev_close))
-    assert pd.isna(return_views(r, only_late, **KW).iloc[0].rf)
-    later = pd.DataFrame(macro("TB", [(date(2026, 2, 1), "0.365"), (date(2026, 3, 1), "0.9")],
-                               av=datetime(2026, 3, 1, 12, tzinfo=UTC)))  # published before the close: latest period wins
-    assert return_views(r, later, **KW).iloc[0].rf == pytest.approx(0.9 / 365)
-    r64 = r.assign(prev_date=pd.to_datetime(r["prev_date"]), trade_date=pd.to_datetime(r["trade_date"]))  # datetime64 dates
-    assert return_views(r64, later, **KW).iloc[0].rf == pytest.approx(0.9 / 365)
 
 
 def test_numeraire_cpi_no_extrapolation_and_stale_fx():
