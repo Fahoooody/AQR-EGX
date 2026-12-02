@@ -68,6 +68,15 @@ def tbill_rows(path: Path) -> pd.DataFrame:
                     lambda last: _cairo_utc(last, time(23, 59)), file_meta(path)[1])
 
 
+def cbe_rate_rows(path: Path) -> pd.DataFrame:
+    """EG.CBE.DISCOUNT_RATE: IMF MFS_IR DISR_RT_PT_A_PT (percent p.a.) as an annual decimal; available at month end.
+    The file's other rate indicators (MFS135/162/166) carry no label, so they are not mapped to corridor rates."""
+    d = _read(path, ["INDICATOR", "FREQUENCY", "TIME_PERIOD", "OBS_VALUE"])
+    d = d[(d["INDICATOR"] == "DISR_RT_PT_A_PT") & (d["FREQUENCY"] == "M")]
+    return _monthly(d, "EG.CBE.DISCOUNT_RATE", "annual_decimal", Decimal("0.01"),
+                    lambda last: _cairo_utc(last, time(23, 59)), file_meta(path)[1])
+
+
 def usdegp_monthly_rows(path: Path) -> pd.DataFrame:
     """EG.USDEGP.MONTHLY_EOP: EGP per USD, end of period. Kept for reference; the daily USD view does not use it."""
     d = _read(path, ["INDICATOR", "TYPE_OF_TRANSFORMATION", "FREQUENCY", "TIME_PERIOD", "OBS_VALUE"])

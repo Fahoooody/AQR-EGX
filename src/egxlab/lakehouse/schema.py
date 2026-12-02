@@ -1,4 +1,4 @@
-"""Arrow schemas for the four lakehouse tables. Every table carries the audit columns
+"""Arrow schemas for the lakehouse tables (lakehouse/3 adds insider_trades, market_flows, index_levels, fundamentals_snapshot). Every table carries the audit columns
 source_id, available_at (when the fact became public: for a bar, session close + publish lag; for macro, publication),
 observed_at (when this lab fetched it from the source, nullable; orders competing versions of one source's row),
 recorded_at (ingest time), batch_id and row_sha256. A vendor's later correction of an old bar cannot be dated
@@ -6,7 +6,7 @@ historically: the as-of read returns the most recently observed version (limitat
 Data columns (everything except recorded_at, batch_id, row_sha256) are what a caller supplies and what is hashed."""
 import pyarrow as pa
 
-SCHEMA_VERSION = "lakehouse/2"
+SCHEMA_VERSION = "lakehouse/3"
 TS = pa.timestamp("us", tz="UTC")
 D = pa.date32()
 S = pa.string()
@@ -39,14 +39,41 @@ CORPORATE_ACTIONS = _table([
 # macro_series: series_id such as EG.TBILL.91D.YIELD (annual decimal), EG.CPI.INDEX, EG.USDEGP.CBE (EGP per USD).
 MACRO_SERIES = _table([("series_id", S), ("period_date", D), ("value", _dec(24, 8)), ("unit", S)])
 
-# securities: status ACTIVE | DELISTED | UNKNOWN; delisted names stay in.
+# securities: status ACTIVE | INACTIVE (no bar for 60+ sessions) | DELISTED (only from a source that says so) | UNKNOWN; delisted names stay in.
 SECURITIES = _table([
     ("isin", S), ("ticker", S), ("name", S), ("first_trade_date", D), ("last_trade_date", D), ("status", S)])
 
+# insider_trades: one EGX insider bulletin row. position_group INSIDER_BOARD (Insider, Major Shareholder) or CONNECTED_GROUP
+# (related parties); side BUY/SELL; isin NULL when the company name has no exact security-master match (ISIN_UNMATCHED).
+INSIDER_TRADES = _table([
+    ("session_date", D), ("company_name", S), ("isin", S), ("position_raw", S), ("position_group", S), ("side", S),
+    ("shares", _dec(24, 4)), ("pct_of_company", _dec(18, 8)), ("document_sha256", S), ("page", pa.int32()),
+    ("row", pa.int32()), ("source_flags", S)])
+
+# market_flows: investor flows of one daily report; scope = "<market scope>/<institution|individual>", metric buy | sell |
+# net_buy | buy_plus_sell, value in EGP (the report prints EGP million).
+MARKET_FLOWS = _table([
+    ("session_date", D), ("scope", S), ("nationality", S), ("metric", S), ("value_egp", _dec(30, 4)),
+    ("document_sha256", S)])
+
+# index_levels: daily index close (open/high/low nullable), index_id such as EGX30.
+INDEX_LEVELS = _table([
+    ("index_id", S), ("trade_date", D), ("close", _dec(18, 6)), ("open", _dec(18, 6)), ("high", _dec(18, 6)),
+    ("low", _dec(18, 6))])
+
+# fundamentals_snapshot: a vendor's current figure; available_at is the snapshot's fetch time, never earlier.
+FUNDAMENTALS_SNAPSHOT = _table([
+    ("isin", S), ("ticker", S), ("field", S), ("value", _dec(30, 6)), ("unit", S), ("as_of_date", D)])
+
 SCHEMAS = {"bars_raw": BARS_RAW, "corporate_actions": CORPORATE_ACTIONS, "macro_series": MACRO_SERIES,
-           "securities": SECURITIES}
+           "securities": SECURITIES, "insider_trades": INSIDER_TRADES, "market_flows": MARKET_FLOWS,
+           "index_levels": INDEX_LEVELS, "fundamentals_snapshot": FUNDAMENTALS_SNAPSHOT}
 TABLE_KEYS = {"bars_raw": ["source_id", "isin", "trade_date"],
               "corporate_actions": ["source_id", "isin", "ex_date", "kind"],
               "macro_series": ["source_id", "series_id", "period_date"],
-              "securities": ["source_id", "isin"]}
+              "securities": ["source_id", "isin"],
+              "insider_trades": ["source_id", "session_date", "document_sha256", "page", "row"],
+              "market_flows": ["source_id", "session_date", "scope", "nationality", "metric"],
+              "index_levels": ["source_id", "index_id", "trade_date"],
+              "fundamentals_snapshot": ["source_id", "isin", "field", "as_of_date"]}
 NOT_SUPPLIED = {"recorded_at", "batch_id", "row_sha256"}
