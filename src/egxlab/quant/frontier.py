@@ -25,7 +25,7 @@ Labels (T-011, owner decisions D-a and D-b; the estimators are unchanged)
 * ``oracle_approximating`` is scikit-learn's simplified OAS shrinkage (via PyPortfolioOpt). It differs from Chen et al.
   (2010) eq. (23) by about 1 to 2 percent; the API value stays ``oracle_approximating``.
 * ``hrp`` is an AQR hierarchical construction in the HRP family (condensed-distance single linkage, quasi-diagonal
-  order, recursive bisection). It is not shown to be Lopez de Prado (2016)'s procedure (the paper is not in the library);
+  order, recursive bisection; the exact Lopez de Prado HRP is in ``quant/portfolio_lab.py``). It is not shown to be Lopez de Prado (2016)'s procedure (the paper is not in the library);
   the API value stays ``hrp``.
 
 Version history
