@@ -2,8 +2,9 @@
 
 * The SQLite database is copied with the SQLite online backup API, which gives a consistent
   snapshot even while a WAL writer is active. Copying the main file alone is not reliable.
-* Reports and research artifacts are copied file by file, and every file is hashed into
-  ``manifest.json``.
+* Reports, the registry and the content-addressed ``library/`` originals are copied file by file, and every
+  file is hashed into ``manifest.json``. The library bytes are part of the backup because a document row
+  whose original is gone is not a restore — ``library.verify`` on the restored home would report a gap.
 * ``checkpoint`` appends the ledger chain head to a checkpoint log. Keep that log, or a
   signed copy, on an **independent** destination. The hash chain is tamper-evident only
   relative to checkpoints held elsewhere. It is not administrator-proof immutability.

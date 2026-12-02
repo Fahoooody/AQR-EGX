@@ -12,6 +12,14 @@ from typing import Any, Callable
 
 
 class SourceStatus(str, Enum):
+    """What stands between this source and usable evidence. The label is not a severity ranking.
+
+    ``BLOCKED_BY_NETWORK`` means a request from this machine could not complete against that host — for
+    whatever reason the record shows (container policy, a remote TLS reset, or a WAF challenge we do not
+    bypass). ``UNCERTIFIED`` means the route was not certified: it may have answered, may have been
+    reached only once, or may never have been resolved at all. ``CERTIFIED`` is the owner's to grant.
+    """
+
     CERTIFIED = "CERTIFIED"
     UNCERTIFIED = "UNCERTIFIED"
     DISABLED = "DISABLED"
@@ -25,7 +33,7 @@ class SourceUnavailable(RuntimeError):
 @dataclass(frozen=True)
 class SourceEntry:
     source_id: str
-    kind: str                        # "manual_csv" | "exchange" | "regulator" | "depository" | "prices_api" | "macro_api" | "news_api" | "rss"
+    kind: str                        # "manual_csv" | "exchange" | "regulator" | "depository" | "issuer" | "prices_api" | "macro_api" | "news_api" | "rss"
     url: str | None
     status: SourceStatus
     terms_note: str
@@ -50,6 +58,10 @@ def _csv_owner(*args: Any, **kwargs: Any) -> Any:
 
 
 _NET = "Outbound access to this host is blocked by policy in the development container; the adapter could not be exercised."
+
+# Every gap row points at this route. Blocked or unreviewed sources still have to be able to yield
+# evidence today, and intake borrows none of a fetch's authority: it records a person handing us a file.
+INTAKE_ROUTE = "newsdoc.intake.intake_dir / intake_file"
 
 
 def _entry(sid: str, kind: str, url: str | None, status: SourceStatus, terms: str, reason: str) -> SourceEntry:
@@ -78,6 +90,22 @@ REGISTRY: dict[str, SourceEntry] = {e.source_id: e for e in [
     _entry("rss.publisher", "rss", None, SourceStatus.UNCERTIFIED,
            "Per-publisher terms; headline/summary retention basis must be set per feed before enabling.",
            "No feed selected or reviewed; extract.feeds parses local files only."),
+    # --- registered 2026-11-03 from the probes in the task record: each row is the written form of a gap
+    _entry("egx.beta_disclosures", "exchange", "https://beta.egx.com.eg/en", SourceStatus.UNCERTIFIED,
+           "EGX beta site terms of use and redistribution rights not yet reviewed; a 200 response is not a licence to reuse or redistribute the disclosures it served.",
+           f"2026-11-03 probe: /en answered 200 with 376,364 bytes and about twelve dated market disclosures embedded in the SPA payload, and /en/news/296947 answered 200 with a dd/mm/yyyy date and no timezone stated; robots.txt and sitemap.xml both returned the F5 BIG-IP ASM 'Request Rejected' page (246 bytes each), so the discovery layer is gated and the history depth is unknown. Stands in until the owner certifies a route: {INTAKE_ROUTE} on a locally held copy."),
+    _entry("egx.xbrl", "exchange", None, SourceStatus.UNCERTIFIED,
+           "EGX/EGID XBRL programme terms not yet reviewed — no route was located from which to review them; nothing here establishes that structured filings exist or are publicly accessible.",
+           f"Registered as a coverage gap rather than a failed fetch: the research package records only an announcement (02_SOURCE_REGISTER.csv row SRC-040; XBRL International, 2024-01-19, planning XBRL e-disclosure by 2025 with EGID) and marks its current status UNVERIFIABLE, and on 2026-11-03 no XBRL or e-disclosure route was resolved from this machine, so no request to one was made. Stands in: {INTAKE_ROUTE} for statements held locally."),
+    _entry("cibeg.ir", "issuer", "https://www.cibeg.com/en/investor-relations", SourceStatus.BLOCKED_BY_NETWORK,
+           "CIB investor-relations terms not yet reviewed; issuer disclosure pages are not assumed reusable and no entitlement is claimed here.",
+           f"2026-11-03 probe: www.cib.eg/en/investor-relations redirected to a cibeg.com not-found page (host migrated, path unmapped) and www.cibeg.com/en/investor-relations returned a 212-byte Imperva Incapsula JS-challenge stub instead of the page; that host's robots.txt returned the Incapsula block page. The challenge is an access control and is not bypassed, so this route is a recorded gap. Stands in: {INTAKE_ROUTE} with an owner-held PDF or HTML."),
+    _entry("mubasher.api", "news_api", "https://www.mubasher.info/api/", SourceStatus.UNCERTIFIED,
+           "Mubasher terms of use and redistribution rights not yet reviewed; robots permission for a page is not a licence to reuse what it shows.",
+           f"2026-11-03 probe: robots.txt answered 200 with 3,391 bytes, asks for a five-second crawl delay and carries a Disallow for /api/, so no request was made to /api/ and the site was not crawled further. The feed is an unexercised route, not a working source. Stands in for a specific document: {INTAKE_ROUTE}."),
+    _entry("enterpriseam.wp_rest", "news_api", "https://enterpriseam.com/egypt/wp-json/wp/v2/posts", SourceStatus.UNCERTIFIED,
+           "Enterprise AM terms not yet reviewed; a WordPress REST endpoint that answers and a robots file that does not disallow it are accessibility, not a licence to reuse or redistribute.",
+           f"2026-11-03 probe: /egypt/wp-json/wp/v2/posts answered 200 as JSON at ten posts per page with X-WP-Total 70,150 and a date plus date_gmt on each post, behind Cloudflare with no challenge served; the apex robots.txt disallows only /wp-admin/ and /egypt/robots.txt 404'd. Unverified: issuer coverage, whether posts are issuer-authored or third-party commentary, and how far back the route serves. Nothing reads it automatically. Stands in today: {INTAKE_ROUTE}."),
 ]}
 
 
