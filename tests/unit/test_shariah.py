@@ -19,31 +19,34 @@ def put(lake, table, rows, source):
     lake.append(table, pd.DataFrame(rows), source_id=source, source_path="synthetic", source_sha256="x", recorded_at=REC)
 
 
-def fact(item, value, *, avail=FILED, statement="BS", status="UNCHECKED", mult=1, cons=True, page=1):
-    return {"source_id": "F", "isin": ISIN, "ticker": "ABCD", "fiscal_period_end": date(2023, 12, 31), "period_type": "FY",
+def fact(item, value, *, avail=FILED, statement=None, status=None, mult=1, cons=True, page=1, pend=date(2023, 12, 31), flags=None, ptype="FY"):
+    statement = statement or ("IS" if item in ("interest_income", "revenue") else "BS")
+    status = status or ("IDENTITY_CHECKED" if statement == "BS" else "PERIOD_IDENTITY_CHECKED")
+    return {"source_id": "F", "isin": ISIN, "ticker": "ABCD", "fiscal_period_end": pend, "period_type": ptype,
             "statement": statement, "line_item": item, "value": value, "currency": "EGP", "unit_multiplier": mult, "consolidated": cons,
             "document_sha256": "d" * 64, "page": page, "source_label": item, "extraction_method": "PYMUPDF_TEXT",
-            "check_status": status, "source_flags": None, "available_at": avail, "observed_at": None}
+            "check_status": status, "source_flags": flags, "available_at": avail, "observed_at": None}
 
 
 GOOD = dict(interest_bearing_debt_short=60_000, interest_bearing_debt_long=40_000, cash_and_equivalents=100_000,
             short_term_investments=50_000, interest_income=10_000, revenue=1_000_000)
 
 
-def build(tmp_path, *, price=10, shares=100_000, facts=None, avail=FILED, dividend=None, snapshot=True, **over):
+def build(tmp_path, *, price=10, shares=100_000, facts=None, avail=FILED, dividend=None, snapshot=True, snap_unit="shares",
+          snap_asof=date(2024, 5, 30), **over):
     lake = Lakehouse.create(tmp_path / "lake")
     vals = {**GOOD, **over}
     put(lake, "securities", [{"source_id": "SM", "isin": ISIN, "ticker": "ABCD", "name": "Acme", "first_trade_date": date(2010, 1, 1),
                               "last_trade_date": date(2024, 5, 30), "status": "ACTIVE", "available_at": datetime(2024, 5, 31, tzinfo=UTC),
                               "observed_at": None}], "SM")
     put(lake, "fundamentals", facts if facts is not None else [
-        fact(k, v, avail=avail, statement="IS" if k in ("interest_income", "revenue") else "BS") for k, v in vals.items()], "F")
+        fact(k, v, avail=avail) for k, v in vals.items()], "F")
     put(lake, "bars_raw", [{"source_id": "B", "isin": ISIN, "ticker": "ABCD", "trade_date": date(2024, 5, 30), "open": None, "high": None,
                             "low": None, "close": price, "volume": None, "value": None, "currency": "EGP", "price_basis": "RAW",
                             "source_flags": None, "available_at": datetime(2024, 5, 30, 13, tzinfo=UTC), "observed_at": None}], "B")
     if snapshot:
         put(lake, "fundamentals_snapshot", [{"source_id": "S", "isin": ISIN, "ticker": "ABCD", "field": "shares_outstanding", "value": shares,
-                                             "unit": "shares", "as_of_date": date(2024, 5, 30), "available_at": datetime(2024, 5, 30, 18, tzinfo=UTC),
+                                             "unit": snap_unit, "as_of_date": snap_asof, "available_at": datetime(2024, 5, 30, 18, tzinfo=UTC),
                                              "observed_at": datetime(2024, 5, 30, 18, tzinfo=UTC)}], "S")
     if dividend:
         put(lake, "corporate_actions", [{"source_id": "A", "isin": ISIN, "ex_date": date(2024, 4, 1), "kind": "DIVIDEND", "split_factor": None,
@@ -113,7 +116,7 @@ def test_identity_failed_facts_are_not_used(tmp_path):
 
 
 def test_unit_multiplier_is_applied(tmp_path):
-    rows = [fact(k, v / 1000, mult=1000, statement="IS" if k in ("interest_income", "revenue") else "BS") for k, v in GOOD.items()]
+    rows = [fact(k, v / 1000, mult=1000) for k, v in GOOD.items()]
     assert screen(build(tmp_path, facts=rows))["debt_ratio"] == Decimal("0.1")
 
 
@@ -135,3 +138,78 @@ def test_point_in_time_filing_after_knowledge_time_is_not_used(tmp_path):
 def test_rule_thresholds_are_versioned_and_configurable(tmp_path):
     r = screen(build(tmp_path), rule=ShariahRule(version="test/1", max_debt_to_market_cap=Decimal("0.05")))
     assert r["rule_version"] == "test/1" and r["status"] == "NON_COMPLIANT"
+
+
+def screen_rows(tmp_path, rows, **kw):
+    return screen(build(tmp_path, facts=rows), **kw)
+
+
+@pytest.mark.parametrize("bad", [dict(status="UNCHECKED"), dict(flags="UNIT_FULL_ASSUMED_FROM_CURRENCY_LABEL"),
+                                 dict(flags="AVAILABILITY_ASSUMED,UNIT_FROM_DOCUMENT"), dict(flags="PERIOD_TYPE_FROM_DOCUMENT"),
+                                 dict(flags="CALENDAR_FY_ASSUMED"), dict(status="PERIOD_IDENTITY_FAILED")])
+@pytest.mark.parametrize("item", ["interest_bearing_debt_short", "revenue"])
+def test_unverified_or_assumption_flagged_inputs_never_compliant(tmp_path, item, bad):
+    rows = [fact(k, v, **(bad if k == item else {})) for k, v in GOOD.items()]
+    assert screen_rows(tmp_path, rows)["status"] == "UNSCREENED"
+
+
+def test_assumed_availability_alone_does_not_block(tmp_path):
+    rows = [fact(k, v, flags="AVAILABILITY_ASSUMED") for k, v in GOOD.items()]
+    assert screen_rows(tmp_path, rows)["status"] == "COMPLIANT"
+
+
+def test_balance_sheet_needs_identity_checked_and_income_the_period_status(tmp_path):
+    rows = [fact(k, v, status="PERIOD_IDENTITY_CHECKED") for k, v in GOOD.items()]  # a balance-sheet input with the weaker status
+    assert screen_rows(tmp_path / "a", rows)["status"] == "UNSCREENED"
+    rows = [fact(k, v, status="IDENTITY_CHECKED") for k, v in GOOD.items()]  # an income input with the balance-sheet status
+    assert screen_rows(tmp_path / "b", rows)["status"] == "UNSCREENED"
+
+
+def test_mixed_period_or_scope_inputs_are_not_combined(tmp_path):
+    inc = ("interest_income", "revenue")
+    rows = [fact(k, v, pend=date(2022, 12, 31) if k in inc else date(2023, 12, 31)) for k, v in GOOD.items()]
+    r = screen_rows(tmp_path / "period", rows)
+    assert r["status"] == "UNSCREENED" and r["noncompliant_income_ratio"] is None
+    rows = [fact(k, v, cons=False if k in inc else True) for k, v in GOOD.items()]
+    assert screen_rows(tmp_path / "scope", rows)["status"] == "UNSCREENED"
+    rows = [fact(k, v, cons=None) for k, v in GOOD.items()]  # scope unknown
+    assert screen_rows(tmp_path / "unknown", rows)["status"] == "UNSCREENED"
+
+
+def test_complete_older_period_beats_partial_newer_one(tmp_path):
+    rows = [fact(k, v) for k, v in GOOD.items()] + [fact("interest_bearing_debt_short", 1, pend=date(2024, 3, 31), ptype="Q1")]
+    r = screen_rows(tmp_path, rows)
+    assert r["status"] == "COMPLIANT" and r["inputs"]["debt"][0]["fiscal_period_end"] == "2023-12-31"
+
+
+def test_period_must_be_at_most_18_months_old(tmp_path):
+    ok = [fact(k, v, pend=date(2022, 12, 1)) for k, v in GOOD.items()]  # 2022-12-01 + 18 months = 2024-06-01 = knowledge date
+    assert screen_rows(tmp_path / "ok", ok)["status"] == "COMPLIANT"
+    old = [fact(k, v, pend=date(2022, 11, 30)) for k, v in GOOD.items()]
+    r = screen_rows(tmp_path / "old", old)
+    assert r["status"] == "UNSCREENED" and any("STALE_PERIOD" in x for x in r["reasons"])
+
+
+def test_shares_need_a_known_unit_and_a_date_not_after_knowledge_time(tmp_path):
+    for i, kw in enumerate((dict(snap_unit=None), dict(snap_unit="EGP"), dict(snap_asof=date(2024, 6, 2)))):
+        r = screen(build(tmp_path / str(i), **kw))
+        assert r["status"] == "UNSCREENED" and "MARKET_CAP_UNAVAILABLE" in r["reasons"], kw
+
+
+def test_filing_shares_with_an_assumed_unit_are_not_used(tmp_path):
+    rows = [fact(k, v) for k, v in GOOD.items()] + [fact("shares_outstanding", 100_000, statement="BS", flags="UNIT_FULL_ASSUMED_FROM_CURRENCY_LABEL",
+                                                         avail=datetime(2024, 5, 31, tzinfo=UTC))]
+    r = screen(build(tmp_path, facts=rows))  # newer than the snapshot but unit-assumed: the snapshot's 100,000 shares stand
+    assert r["inputs"]["shares_outstanding"]["source"] == "snapshot"
+
+
+@pytest.mark.parametrize("sector", ["Banks", "  BANK ", "Banking & Finance", "Insurance", "بنوك", "البنوك", "بنك", "التأمين", "تأمين", "Tobacco"])
+def test_sector_keywords_are_normalised(tmp_path, sector):
+    r = screen(build(tmp_path), sectors={ISIN: sector})
+    assert r["status"] == "NON_COMPLIANT" and any(x.startswith("SECTOR_EXCLUDED") for x in r["reasons"])
+
+
+@pytest.mark.parametrize("sector", ["", "   ", None])
+def test_blank_sector_is_unknown(tmp_path, sector):
+    r = screen(build(tmp_path), sectors={ISIN: sector})
+    assert r["status"] == "UNSCREENED" and "SECTOR_UNKNOWN" in r["reasons"]

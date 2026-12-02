@@ -27,13 +27,15 @@ SOURCE_ID = "FILING_PDF_PYMUPDF"
 METHOD = "PYMUPDF_TEXT"
 AVAILABILITY_DAYS = {"FY": 90}  # EGX filing deadlines: annual 90 days, every other period 45 days after period end
 AVAILABILITY_DAYS_OTHER = 45
+AVAILABILITY_RULE = (f"issue date on the cover when it is on/after period end, else period end + FY {AVAILABILITY_DAYS['FY']} days / "
+                     f"any other period {AVAILABILITY_DAYS_OTHER} days (flag AVAILABILITY_ASSUMED), 00:00 Africa/Cairo")
 IDENTITY_TOLERANCE = Decimal("0.005")
 COLUMNS = ["source_id", "isin", "ticker", "fiscal_period_end", "period_type", "statement", "line_item", "value", "currency",
            "unit_multiplier", "consolidated", "document_sha256", "page", "source_label", "extraction_method", "check_status",
            "source_flags", "available_at", "observed_at"]
 
 _DIG = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
-_NUM = re.compile(r"^\(?[-−]?\d[\d,.٬٫،]*\)?$")
+_NUM = re.compile(r"^\(?[-−]?\d[\d,.٬٫،]*[-−]?\)?$")
 _GROUP = re.compile(r"^\d{3}\)?$")
 _MONTHS = {m: i for i, names in enumerate([
     "january jan يناير", "february feb فبراير", "march mar مارس", "april apr ابريل", "may مايو", "june jun يونيو يونيه",
@@ -72,12 +74,15 @@ _NAME_DROP = re.compile(r"\bs\s?a\s?e\b")
 
 
 def parse_number(text: str) -> Decimal | None:
-    """Printed figure -> Decimal. Parentheses/leading minus are negative; Arabic-Indic digits and , ٬ ، space are thousands
-    separators; ٫ is the decimal point. Anything else (dashes, '1.234' that could be either, letters) is None."""
+    """Printed figure -> Decimal. Parentheses, a leading or trailing minus are negative; Arabic-Indic digits and , ٬ ، space
+    are thousands separators and must make groups of 3 ('1,23', '12,5' are refused); ٫ is the decimal point. Anything else
+    (dashes, '1.234' that could be either, letters) is None."""
     s = text.translate(_DIG).replace(" ", "")
-    neg = s.startswith("(") or s.startswith("-") or s.startswith("−")
-    s = s.strip("()-−")
-    s = s.replace(",", "").replace("٬", "").replace("،", "").replace("٫", ".")
+    neg = s.startswith("(") or s[:1] in "-−" or s.rstrip(")")[-1:] in "-−"
+    s = s.strip("()-−").replace("٬", ",").replace("،", ",").replace("٫", ".")
+    if "," in s and not re.fullmatch(r"\d{1,3}(,\d{3})+(\.\d+)?", s):
+        return None
+    s = s.replace(",", "")
     if not re.fullmatch(r"\d+(\.\d+)?", s) or re.fullmatch(r"\d{1,3}\.\d{3}", text.translate(_DIG).strip("()-− ")):
         return None
     try:
@@ -165,7 +170,8 @@ def extract_statement_facts(pdf_path, securities: pd.DataFrame | None = None) ->
     observed = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
     refused: Counter = Counter()
     report = {"document": path.name, "sha256": sha, "pages": 0, "image_only_pages": [], "garbled_pages": [], "company": None,
-              "isin": None, "periods": [], "facts": 0, "identity": {}, "refused": {}}
+              "isin": None, "periods": [], "facts": 0, "identity": {}, "refused": {},
+              "availability_rule": AVAILABILITY_RULE}
     pages = []  # per page: dict(page, rows, text, unit, ccy, cats, cons)
     with pymupdf.open(stream=raw, filetype="pdf") as doc:
         report["pages"] = len(doc)
@@ -240,14 +246,10 @@ def extract_statement_facts(pdf_path, securities: pd.DataFrame | None = None) ->
                 if cells is None:
                     refused["COLUMN_CLASH_OR_UNREAD_CELL"] += 1
                 for d, (tok, v) in (cells or {}).items():
-                    ptype = _ptype(cat, d)
-                    if ptype is None:
-                        refused["QUARTER_NEEDS_CALENDAR_MONTH"] += 1
-                        continue
-                    flags = [f for f in (unit_flag, cat_flag, "CALENDAR_FY_ASSUMED" if cat == "Q" else "") if f]
-                    facts.append({"fiscal_period_end": d, "period_type": ptype, "statement": statement, "line_item": item, "value": v,
-                                  "unit_multiplier": unit, "consolidated": p["cons"], "page": p["page"], "source_label": text,
-                                  "flags": flags})
+                    facts.append({"fiscal_period_end": d, "cat": cat, "main": max(hd for _, hd in header), "statement": statement,
+                                  "line_item": item, "value": v, "unit_multiplier": unit, "consolidated": p["cons"],
+                                  "page": p["page"], "source_label": text, "flags": [f for f in (unit_flag, cat_flag) if f]})
+    facts = _label_periods(facts, refused)
     facts = _dedupe(facts, refused)
     _identity(facts, report)
     out = []
@@ -300,10 +302,27 @@ def _assign(nums, header):
     return cells or None
 
 
-def _ptype(cat: str, d: date) -> str | None:
-    if cat != "Q":
-        return cat
-    return {3: "Q1", 6: "Q2", 9: "Q3", 12: "Q4"}.get(d.month)
+_PTYPE_BY_MONTHS_AFTER_FY_START = {"Q": {3: "Q1", 6: "Q2", 9: "Q3", 12: "Q4"}, "H1": {6: "H1"}, "9M": {9: "9M"}, "FY": {12: "FY"}}
+
+
+def _label_periods(facts, refused):
+    """period_type from each column's own date. The financial-year-end month is the document's own (its annual columns), else
+    December (CALENDAR_FY_ASSUMED). A balance-sheet column other than the page's main date that falls on a year end is `FY`
+    (the comparative balance). Q1/H1/9M/FY must end in the month their category implies, else the fact is refused and counted."""
+    fy_dates = [f["fiscal_period_end"] for f in facts if f["cat"] == "FY"]
+    fy_month, assumed = (max(fy_dates).month, False) if fy_dates else (12, True)
+    out = []
+    for f in facts:
+        cat, d, main = f.pop("cat"), f["fiscal_period_end"], f.pop("main")
+        rel = (d.month - fy_month) % 12 or 12  # months after the year end; 12 = the year end itself
+        ptype = "FY" if f["statement"] == "BS" and d != main and rel == 12 else _PTYPE_BY_MONTHS_AFTER_FY_START[cat].get(rel)
+        if ptype is None:
+            refused["QUARTER_NEEDS_CALENDAR_MONTH" if cat == "Q" else "PERIOD_END_MONTH_MISMATCH"] += 1
+            continue
+        f["period_type"] = ptype
+        f["flags"] = f["flags"] + (["CALENDAR_FY_ASSUMED"] if assumed and cat != "FY" else [])
+        out.append(f)
+    return out
 
 
 def _dedupe(facts, refused):
@@ -320,18 +339,21 @@ def _dedupe(facts, refused):
 
 
 def _identity(facts, report):
-    """assets = liabilities + equity within 0.5% of assets, per (period, consolidated); BS facts of the group are stamped."""
+    """assets = liabilities + equity within 0.5% of assets, per (period end, consolidated): the balance sheet facts are stamped
+    IDENTITY_CHECKED/FAILED and every other fact of that period and scope PERIOD_IDENTITY_CHECKED/FAILED. No balance sheet
+    to test -> UNCHECKED."""
     groups: dict[tuple, dict] = {}
     for f in facts:
-        groups.setdefault((f["fiscal_period_end"], f["period_type"], f["consolidated"]), {})[f["line_item"]] = f["value"] * f["unit_multiplier"]
+        if f["statement"] == "BS":
+            groups.setdefault((f["fiscal_period_end"], f["consolidated"]), {})[f["line_item"]] = f["value"] * f["unit_multiplier"]
     status = {}
     for k, v in groups.items():
         if {"total_assets", "total_liabilities", "total_equity"} <= v.keys():
             gap = abs(v["total_assets"] - (v["total_liabilities"] + v["total_equity"]))
             status[k] = "IDENTITY_CHECKED" if v["total_assets"] != 0 and gap <= IDENTITY_TOLERANCE * abs(v["total_assets"]) else "IDENTITY_FAILED"
     for f in facts:
-        f["check_status"] = (status.get((f["fiscal_period_end"], f["period_type"], f["consolidated"]), "UNCHECKED")
-                             if f["statement"] == "BS" else "UNCHECKED")
+        st = status.get((f["fiscal_period_end"], f["consolidated"]))
+        f["check_status"] = "UNCHECKED" if st is None else st if f["statement"] == "BS" else "PERIOD_" + st
     report["identity"] = {"checked": sum(s == "IDENTITY_CHECKED" for s in status.values()),
                           "failed": sum(s == "IDENTITY_FAILED" for s in status.values()), "unchecked_groups": len(groups) - len(status)}
 

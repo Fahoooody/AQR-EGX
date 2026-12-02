@@ -58,7 +58,7 @@ def test_english_statement_units_negatives_identity_and_assumed_availability(tmp
     assert a.check_status == "IDENTITY_CHECKED" and a["isin"] == "EG0001" and a.ticker == "ABCD"
     assert val(df, "total_assets", date(2022, 12, 31)).value == Decimal(900)
     assert val(df, "net_income", date(2023, 12, 31)).value == Decimal(-150)  # parentheses
-    assert val(df, "net_income", date(2023, 12, 31)).check_status == "UNCHECKED"
+    assert val(df, "net_income", date(2023, 12, 31)).check_status == "PERIOD_IDENTITY_CHECKED"
     assert "Total assets" in a.source_label and len(a.document_sha256) == 64
     assert "AVAILABILITY_ASSUMED" in a.source_flags and a.extraction_method == "PYMUPDF_TEXT"
     assert a.available_at == S.assumed_available_at(date(2023, 12, 31), "FY") == datetime(2024, 3, 29, 22, 0, tzinfo=timezone.utc)
@@ -109,7 +109,9 @@ def test_label_normalisation_and_exact_match_only():
 
 
 @pytest.mark.parametrize("text,expected", [("1,234", 1234), ("(1,234)", -1234), ("-5", -5), ("٣٬٥٠٠", 3500), ("١٢٫٥", Decimal("12.5")),
-                                           ("42 284", 42284), ("-", None), ("1.234", None), ("abc", None)])
+                                           ("42 284", 42284), ("-", None), ("1.234", None), ("abc", None),
+                                           ("1,23", None), ("12,5", None), ("1234,567", None), ("1,234,567.5", Decimal("1234567.5")),
+                                           ("123-", -123), ("123−", -123), ("١٢٣-", -123), ("(123)", -123)])
 def test_parse_number(text, expected):
     assert S.parse_number(text) == (None if expected is None else Decimal(expected))
 
@@ -188,3 +190,37 @@ def test_dataframe_columns_match_lakehouse_table(tmp_path):
     from egxlab.lakehouse.schema import FUNDAMENTALS, NOT_SUPPLIED
     df, _ = facts_of(tmp_path, [bs_page()])
     assert set(df.columns) == {f.name for f in FUNDAMENTALS if f.name not in NOT_SUPPLIED}
+
+
+def test_identity_failure_propagates_to_every_fact_of_the_period(tmp_path):
+    df, _ = facts_of(tmp_path, [bs_page(eq="300"), is_page()], SECS)  # 2023 fails; 2022 (900 = 500 + 400) holds
+    assert set(df[df.fiscal_period_end == date(2023, 12, 31)].check_status) == {"IDENTITY_FAILED", "PERIOD_IDENTITY_FAILED"}
+    assert val(df, "net_income", date(2023, 12, 31)).check_status == "PERIOD_IDENTITY_FAILED"
+    assert val(df, "net_income", date(2022, 12, 31)).check_status == "PERIOD_IDENTITY_CHECKED"
+    df, _ = facts_of(tmp_path, [is_page()], SECS)  # no balance sheet: nothing to check against
+    assert set(df.check_status) == {"UNCHECKED"}
+
+
+def test_comparative_column_is_labelled_by_its_own_date(tmp_path):
+    bs = bs_page(title="Balance sheet (EGP in thousands) for the three months ended", d1="30 September 2024", d2="31 December 2023")
+    df, _ = facts_of(tmp_path, [bs], SECS)
+    assert val(df, "total_assets", date(2024, 9, 30)).period_type == "Q3"
+    assert val(df, "total_assets", date(2023, 12, 31)).period_type == "FY"
+
+
+def test_period_end_month_must_fit_the_category(tmp_path):
+    h1 = is_page(rows=(("Revenue", "7", "6"),), title="Income statement (EGP in thousands) for the six months ended")
+    h1[1], h1[2] = (300, 110, "30 June 2024"), (420, 110, "30 September 2023")
+    df, rep = facts_of(tmp_path, [h1])
+    assert set(df.period_type) == {"H1"} and set(df.fiscal_period_end) == {date(2024, 6, 30)}
+    assert rep["refused"]["PERIOD_END_MONTH_MISMATCH"] == 1
+    fy = is_page()  # a June financial year is read from the document's own annual columns, not refused
+    fy[1], fy[2] = (300, 110, "30 June 2024"), (420, 110, "30 June 2023")
+    df, _ = facts_of(tmp_path, [fy])
+    assert set(df.period_type) == {"FY"}
+
+
+def test_availability_rule_is_reported_and_flagged(tmp_path):
+    df, rep = facts_of(tmp_path, [bs_page()], SECS)
+    assert "FY 90" in rep["availability_rule"] and "45" in rep["availability_rule"]
+    assert df.source_flags.str.contains("AVAILABILITY_ASSUMED").all()
