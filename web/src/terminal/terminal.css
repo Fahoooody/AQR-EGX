@@ -219,7 +219,7 @@
 .tw .pill { font-size: 11px; padding: 1px 6px; }
 .tw details > summary { padding: 6px 0; font-weight: 600; font-size: 12px; }
 .tw details > .inner { padding: 0 0 8px; }
-.t-metrics { display: flex; flex-wrap: wrap; gap: 1px; background: var(--t-divider);
+.t-metrics { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: 1px; background: var(--t-divider);
   border: 1px solid var(--t-divider); border-radius: 4px; overflow: hidden; margin: 0 0 8px; }
 .t-metrics > div { flex: 1 1 108px; background: var(--t-panel); padding: 6px 8px; min-width: 0; }
 .t-metrics dt { font-size: 10.5px; color: var(--t-text-3); text-transform: uppercase; letter-spacing: 0.05em; white-space: nowrap;
@@ -374,7 +374,7 @@ table.dt tbody tr[aria-selected="true"] .dim, table.dt tbody tr.clickable:hover 
 }
 
 /* T-149 B18: lakehouse grids, glossary popovers, language toggle */
-.lake-grid { flex: 1 1 auto; min-height: 280px; height: 100%; }
+.lake-grid { flex: 1 1 280px; min-height: 280px; }
 .t-fs { border: 0; margin: 0; padding: 0; display: inline-flex; gap: 10px; align-items: center; }
 .gl { position: relative; display: inline-block; }
 .gl-btn { min-width: 20px; min-height: 20px; margin-inline: 4px; padding: 0; border-radius: 50%; border: 1px solid var(--t-border, currentColor); background: transparent; color: inherit; font-size: 11px; cursor: pointer; }
