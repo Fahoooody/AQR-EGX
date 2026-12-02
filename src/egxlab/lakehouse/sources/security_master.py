@@ -1,7 +1,8 @@
 """Securities rows: one per ISIN seen in any bar source. Ticker and name come from the read-only security master
 (expansion securities.csv, then the collector manifest, then the bars' own ticker); dates come from the bars.
-Status is ACTIVE when the last bar is within 10 sessions of the newest bar in the data, else UNKNOWN: DELISTED is never
-inferred (it needs a source that says so)."""
+Status is ACTIVE when the last bar is within 10 sessions of the newest bar in the data, INACTIVE (problem code
+INACTIVE_NO_RECENT_BARS) when the last usable bar (positive close, any source) is more than 60 sessions older, else UNKNOWN:
+DELISTED is never inferred (it needs a source that says so)."""
 import csv
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from egxlab.staging.collector_bridge import snapshot
 from egxlab.staging.core import EgxCalendar
 
 ACTIVE_SESSIONS = 10
+INACTIVE_SESSIONS = 60
 COLUMNS = ["source_id", "isin", "ticker", "name", "first_trade_date", "last_trade_date", "status", "available_at", "observed_at"]
 
 
@@ -49,6 +51,11 @@ def security_rows(collector_root, expansion_root, bars_df: pd.DataFrame, *, cale
         t = t or next((x for x in g["ticker"] if x), None)
         last = g["trade_date"].max()
         active = len(cal.sessions_between(last, newest)) - 1 <= ACTIVE_SESSIONS if last < newest else True
+        ok = g.loc[pd.to_numeric(g["close"], errors="coerce") > 0, "trade_date"]
+        inactive = ok.empty or len(cal.sessions_between(ok.max(), newest)) - 1 > INACTIVE_SESSIONS
+        if inactive:
+            (problems if problems is not None else []).append({"code": "INACTIVE_NO_RECENT_BARS", "isin": isin})
         out.append({"source_id": "SECURITY_MASTER", "isin": isin, "ticker": t, "name": n, "first_trade_date": g["trade_date"].min(),
-                    "last_trade_date": last, "status": "ACTIVE" if active else "UNKNOWN", "available_at": avail, "observed_at": None})
+                    "last_trade_date": last, "status": "INACTIVE" if inactive else "ACTIVE" if active else "UNKNOWN",
+                    "available_at": avail, "observed_at": None})
     return pd.DataFrame(out, columns=COLUMNS)
