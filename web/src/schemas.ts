@@ -974,6 +974,18 @@ export const MarketStatus = z.object({
   notes: z.array(z.string()).default([]),
 });
 
+export const MarketPulse = z.object({
+  snapshot_file: z.string().nullable(), observed_date: day.nullable(), previous_observed_date: day.nullable(),
+  equities: z.number().int().nonnegative(), with_history: z.number().int().nonnegative(),
+  breadth_coverage: z.number().int().nonnegative(), advancing: z.number().int().nonnegative(),
+  declining: z.number().int().nonnegative(), unchanged: z.number().int().nonnegative(),
+  volume_coverage: z.number().int().nonnegative(), baseline_count: z.number().int().positive(),
+  volume_threshold: z.string(), unusual_count: z.number().int().nonnegative(),
+  unusual: z.array(z.object({
+    isin: z.string(), ticker: z.string(), volume: z.string(), median_volume: z.string(), multiple: z.string(),
+  })),
+});
+
 export const MarketQuote = z.object({
   source: z.string(), price: Num, price_field: z.string(), session_label: day.nullable().default(null),
   session_label_state: z.string().default("MISSING"), write_time: z.string().nullable().default(null),

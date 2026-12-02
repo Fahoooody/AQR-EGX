@@ -767,6 +767,7 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         R("/api/v1/staging/candidates", read(lambda r: staging.candidates())),
         R("/api/v1/staging/candidates/{series_id}", read(lambda r: staging.candidate(r.path_params["series_id"]))),
         R("/api/v1/market/status", read(lambda r: market.status())),
+        R("/api/v1/market/pulse", read(lambda r: market.pulse())),
         R("/api/v1/market/securities", read(lambda r: market.securities(r.query_params.get("q"),
                                                                         qp_int(r, "limit", 200) or 200,
                                                                         qp_int(r, "offset", 0) or 0))),

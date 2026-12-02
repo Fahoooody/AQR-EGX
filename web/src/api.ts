@@ -184,6 +184,7 @@ export const api = {
   candidateAction: (body: S.CandidateActionBody) => send("POST", "/actions/candidate", body, S.CandidateActionResult),
   // Market data (CONTRACT.md §4). Read-only, and never part of a report: these three routes describe collected records.
   marketStatus: () => get("/market/status", S.MarketStatus),
+  marketPulse: () => get("/market/pulse", S.MarketPulse),
   collectionCatchUp: () => get("/collection/catch-up", S.CollectionCatchUp),
   marketSecurities: (q = "", limit = 200, offset = 0) => {
     const p = new URLSearchParams();

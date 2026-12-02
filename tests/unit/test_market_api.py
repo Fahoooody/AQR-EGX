@@ -159,6 +159,17 @@ def test_status_without_a_snapshot_is_an_answer_not_an_error(tmp_path):
     assert data.built_at_utc is None
 
 
+def test_market_pulse_route_uses_retained_history(client):
+    resp = client.get("/api/v1/market/pulse")
+    assert resp.status_code == 200
+    pulse = A.Envelope[A.MarketPulse].model_validate(resp.json()).data
+    assert pulse.snapshot_file is not None
+    assert pulse.with_history == 1
+    assert pulse.observed_date is not None
+    assert pulse.breadth_coverage == 1
+    assert pulse.volume_coverage == 0
+
+
 def test_status_without_a_configured_market_home_says_so(tmp_path):
     st = load_settings(None, home=tmp_path, mode="demo")
     c = TestClient(create_app(st, port=PORT, token="tok-1"), base_url=ORIGIN)     # no --market-home at all

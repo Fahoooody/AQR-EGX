@@ -244,6 +244,16 @@ class MarketService:
             }, f)
             return A.Envelope[A.MarketStatus](meta=self._meta(), data=data)
 
+    def pulse(self) -> A.Envelope[A.MarketPulse]:
+        from egxlab.extract.common import CAIRO
+        from egxlab.market.pulse import build_market_pulse
+
+        doc = self._load()
+        built = _as_utc((doc or {}).get("built_at_utc"))
+        cutoff = built.astimezone(CAIRO).date() if built else None
+        data = A.MarketPulse.model_validate(build_market_pulse(self.home, doc, cutoff=cutoff))
+        return A.Envelope[A.MarketPulse](meta=self._meta(), data=data)
+
     def securities(self, q: str | None = None, limit: int = 200, offset: int = 0) -> A.Envelope[A.MarketSecurityList]:
         doc = self._require()
         rows = [_row(c) for c in doc.get("securities") or []]
