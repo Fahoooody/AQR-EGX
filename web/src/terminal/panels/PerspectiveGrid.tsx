@@ -42,60 +42,63 @@ export default function PerspectiveGrid({ data, config, label, onSchema }: GridP
   const t = useT();
   const host = useRef<HTMLDivElement>(null);
   const viewer = useRef<HTMLPerspectiveViewerElement | null>(null);
-  const loaded = useRef<Promise<unknown>>(Promise.resolve());
+  const op = useRef<Promise<unknown>>(Promise.resolve());
   const hasTable = useRef(false);
+  const lastCfg = useRef<string>("");
   const [error, setError] = useState<unknown>(null);
   const cfg = useRef(config);
   cfg.current = config;
 
   useEffect(() => {
-    const v = document.createElement("perspective-viewer") as HTMLPerspectiveViewerElement;
-    v.setAttribute("theme", isLight() ? "Pro Light" : "Pro Dark");
-    v.style.cssText = "width:100%;height:100%;min-height:260px";
-    host.current?.append(v);
-    viewer.current = v;
-    return () => {
-      viewer.current = null;
-      hasTable.current = false;
-      if (typeof v.delete === "function") void v.delete().catch(() => undefined);
-      v.remove();
-    };
-  }, []);
-
-  useEffect(() => {
     let dead = false;
+    let v: HTMLPerspectiveViewerElement | undefined;
     let table: Table | undefined;
+    setError(null);
     hasTable.current = false;
-    loaded.current = (async () => {
+    lastCfg.current = "";
+
+    op.current = op.current.finally(async () => {
       try {
         const worker = await boot();
+        if (dead || !host.current) return;
+        v = document.createElement("perspective-viewer") as HTMLPerspectiveViewerElement;
+        v.setAttribute("theme", isLight() ? "Pro Light" : "Pro Dark");
+        v.style.cssText = "width:100%;height:100%;min-height:260px";
+        host.current.append(v);
+        viewer.current = v;
         table = await worker.table(data.slice(0));   // a copy: Perspective may take ownership of the buffer
-        if (dead || !viewer.current) {
-          if (typeof table.delete === "function") void table.delete().catch(() => undefined);
-          return;
-        }
-        await viewer.current.load(table);
-        if (dead || !viewer.current) return;
+        if (dead) return;
+        await v.load(table);
+        if (dead) return;
         hasTable.current = true;
-        onSchema?.(await table.schema() as Record<string, string>);
-        await viewer.current.restore(cfg.current as never);
+        const cfgJson = JSON.stringify(cfg.current);
+        lastCfg.current = cfgJson;
+        await v.restore(cfg.current as never);
+        if (!dead) onSchema?.(await table.schema() as Record<string, string>);
       } catch (e) { if (!dead) setError(e); }
-    })();
+    });
+
     return () => {
       dead = true;
+      viewer.current = null;
       hasTable.current = false;
-      void loaded.current.then(() => {
-        if (table && typeof table.delete === "function") return table.delete();
-      }).catch(() => undefined);
+      lastCfg.current = "";
+      op.current = op.current.finally(async () => {
+        try { if (v && typeof v.delete === "function") await v.delete(); } catch { /* ignore */ }
+        v?.remove();
+        try { if (table && typeof table.delete === "function") await table.delete(); } catch { /* ignore */ }
+      });
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data]);
 
   useEffect(() => {
-    void loaded.current.then(() => {
-      if (hasTable.current && viewer.current && typeof viewer.current.restore === "function") {
-        return viewer.current.restore(config as never);
-      }
+    const nextJson = JSON.stringify(config);
+    if (nextJson === lastCfg.current) return;
+    op.current = op.current.then(async () => {
+      if (!hasTable.current || !viewer.current || typeof viewer.current.restore !== "function") return;
+      lastCfg.current = nextJson;
+      await viewer.current.restore(config as never);
     }).catch(() => undefined);
   }, [config]);
 
