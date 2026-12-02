@@ -136,24 +136,47 @@ def test_returns():
     assert sp["gap_days"].iloc[0] == 2
 
 
-def macro(series, pairs):
+def macro(series, pairs, av=T0):
     return [{"source_id": "M", "series_id": series, "period_date": d, "value": Decimal(v), "unit": "u",
-             "available_at": T0} for d, v in pairs]
+             "available_at": av} for d, v in pairs]
+
+
+KW = dict(tbill_series="TB", cpi_series="CPI", fx_series="FX")
 
 
 def test_numeraires():
-    r = total_returns(cdf([100.0, 110.0]), NOACT)  # session 2026-03-02, prev 2026-03-01, gap 1, ret 0.1
+    r = total_returns(cdf([100.0, 110.0]), NOACT)  # session 2026-03-02, prev 2026-03-01 (close 12:30 UTC), gap 1, ret 0.1
+    after_prev_close = datetime(2026, 3, 1, 13, tzinfo=UTC)
     m = pd.DataFrame(
-        macro("TB", [(date(2026, 2, 28), "0.365"), (date(2026, 3, 2), "0.9")])  # same-day yield ignored
+        macro("TB", [(date(2026, 2, 1), "0.365")])
+        + macro("TB", [(date(2026, 3, 1), "0.9")], av=after_prev_close)  # published after prev close: ignored
         + macro("CPI", [(date(2026, 2, 1), "100"), (date(2026, 3, 1), "101")])
         + macro("FX", [(date(2026, 3, 1), "50"), (date(2026, 3, 2), "55")]))
-    v = return_views(r, m, tbill_series="TB", cpi_series="CPI", fx_series="FX").iloc[0]
+    v = return_views(r, m, **KW).iloc[0]
     assert v.ret_nominal == pytest.approx(0.1)
     assert v.rf == pytest.approx(0.365 / 365) and v.ret_excess == pytest.approx(0.1 - 0.001)
-    assert v.ret_real == pytest.approx(1.1 * 101 / 101 - 1)  # CPI_prev == CPI_t == 101
+    # CPI(d) = 100 * 1.01 ** ((d - Feb 15) / 28), hand-computed ratio over one day
+    assert v.ret_real == pytest.approx(1.1 * 1.01 ** (-1 / 28) - 1)
     assert v.ret_usd == pytest.approx(1.1 * 50 / 55 - 1) and v["flags"] == ""
-    n = return_views(r, m.iloc[0:0], tbill_series="TB", cpi_series="CPI", fx_series="FX").iloc[0]
+    n = return_views(r, m.iloc[0:0], **KW).iloc[0]
     assert pd.isna(n.rf) and pd.isna(n.ret_excess) and pd.isna(n.ret_real) and pd.isna(n.ret_usd)
     assert n["flags"] == "NO_RF,NO_CPI,NO_FX"
-    only_today = pd.DataFrame(macro("TB", [(date(2026, 3, 2), "0.3")]))
-    assert pd.isna(return_views(r, only_today, tbill_series="TB", cpi_series="CPI", fx_series="FX").iloc[0].rf)
+    only_late = pd.DataFrame(macro("TB", [(date(2026, 3, 2), "0.3")], av=after_prev_close))
+    assert pd.isna(return_views(r, only_late, **KW).iloc[0].rf)
+    later = pd.DataFrame(macro("TB", [(date(2026, 2, 1), "0.365"), (date(2026, 3, 1), "0.9")],
+                               av=datetime(2026, 3, 1, 12, tzinfo=UTC)))  # published before the close: latest period wins
+    assert return_views(r, later, **KW).iloc[0].rf == pytest.approx(0.9 / 365)
+
+
+def test_numeraire_cpi_no_extrapolation_and_stale_fx():
+    r = total_returns(cdf([100.0, 110.0]), NOACT)  # prev 2026-03-01, trade 2026-03-02
+    edge = pd.DataFrame(macro("CPI", [(date(2026, 3, 1), "100"), (date(2026, 4, 1), "101")]))  # first point Mar 15
+    assert pd.isna(return_views(r, edge, **KW).iloc[0].ret_real)  # dates before the first point
+    assert "NO_CPI" in return_views(r, edge, **KW).iloc[0]["flags"]
+    past = pd.DataFrame(macro("CPI", [(date(2026, 1, 1), "100"), (date(2026, 2, 1), "101")]))  # last point Feb 15
+    assert pd.isna(return_views(r, past, **KW).iloc[0].ret_real)
+    fresh = pd.DataFrame(macro("FX", [(date(2026, 2, 22), "50"), (date(2026, 3, 2), "55")]))  # prev FX 7 days old: ok
+    assert return_views(r, fresh, **KW).iloc[0].ret_usd == pytest.approx(1.1 * 50 / 55 - 1)
+    stale = pd.DataFrame(macro("FX", [(date(2026, 2, 21), "50"), (date(2026, 3, 2), "55")]))  # 8 days old: stale
+    s = return_views(r, stale, **KW).iloc[0]
+    assert pd.isna(s.ret_usd) and "NO_FX" in s["flags"]
