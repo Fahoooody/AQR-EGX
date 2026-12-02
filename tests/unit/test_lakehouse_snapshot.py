@@ -47,6 +47,7 @@ def test_conflict_flagged_not_applied_single_source_applied_and_future_absent(la
     r = pd.read_parquet(snap / "returns.parquet")
     c = pd.read_parquet(snap / "consensus.parquet")
     r["trade_date"], c["trade_date"] = pd.to_datetime(r["trade_date"]).dt.date, pd.to_datetime(c["trade_date"]).dt.date
+    assert {"bar_flags_t", "bar_flags_prev"} <= set(r.columns)
     r = r.set_index("trade_date")
     assert date(2026, 3, 4) not in set(c["trade_date"]) and date(2026, 3, 4) not in r.index  # bar available after KTS
     assert r.loc[date(2026, 3, 2), "dividend"] == 0 and r.loc[date(2026, 3, 2), "ret"] == 0  # conflict not applied
@@ -57,7 +58,7 @@ def test_conflict_flagged_not_applied_single_source_applied_and_future_absent(la
 
 def test_manifest_hashes_and_refuse_overwrite(lake):
     m = build_research_snapshot(lake.home, knowledge_ts=KTS)
-    snap = lake.home / "derived" / "research_snapshot_20260303T230000Z"
+    snap = lake.home / "derived" / "research_snapshot_20260303T230000000000Z"  # microseconds in the name
     assert m["snapshot_id"] == snap.name and json.loads((snap / "manifest.json").read_text()) == m
     import hashlib
     for name, sha in m["output_sha256"].items():
@@ -65,6 +66,8 @@ def test_manifest_hashes_and_refuse_overwrite(lake):
     assert m["snapshot_sha256"] == hashlib.sha256("".join(sorted(m["output_sha256"].values())).encode()).hexdigest()
     assert len(m["input_batches"]) == 3 and all(len(b["sha256"]) == 64 for b in m["input_batches"])
     assert m["row_counts"] == {"consensus": 3, "returns": 2} and m["knowledge_ts"] == KTS.isoformat()
+    assert m["ex_post_columns"] == ["ret_real", "ret_usd"] and m["causal_columns"] == ["ret", "ret_nominal", "rf", "ret_excess"]
+    assert m["vendor_revisions_dated"] is False and m["vendor_revisions_note"] and m["excluded_batches"] == []
     before = (snap / "returns.parquet").read_bytes()
     with pytest.raises(FileExistsError):
         build_research_snapshot(lake.home, knowledge_ts=KTS)
@@ -83,6 +86,7 @@ def test_views_read_latest_snapshot(lake):
     try:
         assert {r[0] for r in con.execute("select snapshot_id from research_returns").fetchall()} == {new["snapshot_id"]}
         assert con.execute("select count(*) from research_consensus").fetchone()[0] == 3
+        assert {r[0] for r in con.execute("select snapshot_sha256 from research_returns").fetchall()} == {new["snapshot_sha256"]}
     finally:
         con.close()
 
@@ -94,3 +98,25 @@ def test_single_source_fast_path_equals_consensus():
     fast = _tiers(asof, ConsensusRule()).sort_values("trade_date").reset_index(drop=True)
     slow = consensus(asof, ConsensusRule()).sort_values("trade_date").reset_index(drop=True)
     pd.testing.assert_frame_equal(fast, slow, check_dtype=False)
+
+
+def test_excluded_batches_are_left_out_of_reads_and_listed(lake):
+    s2 = next(p.stem for p in (lake.home / "batches" / "corporate_actions").glob("*.parquet")
+              if pd.read_parquet(p)["source_id"].iloc[0] == "S2")
+    rec = {"batch_id": s2, "reason": "bad extractor", "by": "t", "excluded_at": T0.isoformat()}
+    (lake.home / "exclusions.jsonl").write_text(json.dumps(rec) + "\n")
+    m = build_research_snapshot(lake.home, knowledge_ts=KTS)
+    assert m["excluded_batches"] == [{"batch_id": s2, "reason": "bad extractor"}]
+    assert len(m["input_batches"]) == 2 and all(s2 not in b["file"] for b in m["input_batches"])
+    r = pd.read_parquet(lake.home / "derived" / m["snapshot_id"] / "returns.parquet")
+    assert "ACTION_CONFLICT" not in "".join(r["flags"])  # S2's disagreeing row was not read
+
+
+def test_old_second_named_snapshot_is_still_read(lake):
+    old = build_research_snapshot(lake.home, knowledge_ts=datetime(2026, 3, 2, 23, tzinfo=UTC))
+    (lake.home / "derived" / old["snapshot_id"]).rename(lake.home / "derived" / "research_snapshot_20260302T230000Z")
+    con = lake.connect()
+    try:
+        assert con.execute("select distinct snapshot_id from research_returns").fetchall() == [("research_snapshot_20260302T230000Z",)]
+    finally:
+        con.close()

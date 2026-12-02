@@ -78,6 +78,7 @@ def test_yahoo_split_unadjustment(tmp_path):
     assert (post.close, post.volume) == (Decimal("10.2"), 50)
     assert post.price_basis == "UNADJUSTED_FROM_SPLIT_ADJUSTED"  # the label is per capture
     assert (df.source_id == "YAHOO_CHART").all()
+    assert "SPLIT_ADJUSTED:2026-02-01" in pre.source_flags and "SPLIT_ADJUSTED" not in (post.source_flags or "")  # decided events are flagged too
 
 
 def test_split_after_observation_is_ignored(tmp_path):
@@ -159,9 +160,22 @@ def test_yahoo_raw_stretch_is_left_alone_and_ambiguous_is_flagged(tmp_path):
     df, _, _ = collector_bars(tmp_path)
     assert df.sort_values("trade_date").close.tolist() == [Decimal("20"), Decimal("10.1")]
     assert (df.price_basis == "RAW").all()
+    assert "SPLIT_RAW:2026-02-01" in df.sort_values("trade_date").source_flags.iloc[0]
     # a 70% jump fits neither a raw nor an adjusted 2:1 split: unchanged and flagged
     capture(tmp_path, "c2", "yahoo", [bar("2026-01-05", "10"), bar("2026-02-02", "17")], events=[split("2026-02-01", 2, 1)],
             fetched="2026-03-11T10:00:00+00:00")
     df2, _, _ = collector_bars(tmp_path)
     amb = df2[(df2.trade_date == date(2026, 1, 5)) & (df2.close == Decimal("10"))]
     assert len(amb) == 1 and "SPLIT_AMBIGUOUS:2026-02-01" in amb.source_flags.iloc[0]
+
+
+def test_small_factor_and_late_first_bar_are_untestable(tmp_path):  # F9
+    # 7:5 = 1.4: the RAW and ADJUSTED hypotheses are too close to tell apart from a daily move
+    capture(tmp_path, "c1", "yahoo", [bar("2026-01-05", "10"), bar("2026-02-02", "7.1")], events=[split("2026-02-01", 7, 5)])
+    df, _, _ = collector_bars(tmp_path)
+    first = df.sort_values("trade_date").iloc[0]
+    assert first.close == Decimal("10") and "SPLIT_UNTESTABLE:2026-02-01" in first.source_flags
+    # the first bar on/after the ex-date is 9 days late: the price move there is not the ex-date move
+    capture(tmp_path / "b", "c2", "yahoo", [bar("2026-01-05", "10"), bar("2026-02-10", "10.2")], events=[split("2026-02-01", 2, 1)])
+    late = collector_bars(tmp_path / "b")[0].sort_values("trade_date").iloc[0]
+    assert late.close == Decimal("10") and "SPLIT_GAP:2026-02-01" in late.source_flags

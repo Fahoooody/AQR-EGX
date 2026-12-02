@@ -14,6 +14,8 @@ from egxlab.staging.core import CAIRO
 
 CPI_LAG_RULE = "pub_lag/cpi-eg-10d"  # assumed CAPMAS publication lag: month end + 10 days, 00:00 Cairo
 CPI_LAG_DAYS = 10
+IMF_LAG_RULE = "pub_lag/imf-monthly-30d"  # assumed IMF monthly-series lag: month end + 30 days, 00:00 Cairo
+IMF_LAG_DAYS = 30
 COLUMNS = ["source_id", "series_id", "period_date", "value", "unit", "available_at", "observed_at"]
 _Q = Decimal("1e-8")
 _YAHOO_URL = "https://query1.finance.yahoo.com/v8/finance/chart/EGP=X?period1=946684800&period2={now}&interval=1d"
@@ -48,6 +50,10 @@ def _monthly(df: pd.DataFrame, series_id: str, unit: str, scale: Decimal, availa
     return pd.DataFrame(rows, columns=COLUMNS)
 
 
+def _imf_available(last: date) -> datetime:
+    return _cairo_utc(last + timedelta(days=IMF_LAG_DAYS), time(0, 0))
+
+
 def _read(path: Path, usecols: list[str]) -> pd.DataFrame:
     return pd.read_csv(path, usecols=usecols, dtype=str, keep_default_na=False, na_values=[""])
 
@@ -65,16 +71,16 @@ def tbill_rows(path: Path) -> pd.DataFrame:
     d = _read(path, ["INDICATOR", "FREQUENCY", "TIME_PERIOD", "OBS_VALUE"])
     d = d[(d["INDICATOR"] == "GSTBILY_RT_PT_A_PT") & (d["FREQUENCY"] == "M")]
     return _monthly(d, "EG.TBILL.YIELD.MONTHLY", "annual_decimal", Decimal("0.01"),
-                    lambda last: _cairo_utc(last, time(23, 59)), file_meta(path)[1])
+                    _imf_available, file_meta(path)[1])
 
 
 def cbe_rate_rows(path: Path) -> pd.DataFrame:
-    """EG.CBE.DISCOUNT_RATE: IMF MFS_IR DISR_RT_PT_A_PT (percent p.a.) as an annual decimal; available at month end.
+    """EG.CBE.DISCOUNT_RATE: IMF MFS_IR DISR_RT_PT_A_PT (percent p.a.) as an annual decimal; available per IMF_LAG_RULE.
     The file's other rate indicators (MFS135/162/166) carry no label, so they are not mapped to corridor rates."""
     d = _read(path, ["INDICATOR", "FREQUENCY", "TIME_PERIOD", "OBS_VALUE"])
     d = d[(d["INDICATOR"] == "DISR_RT_PT_A_PT") & (d["FREQUENCY"] == "M")]
     return _monthly(d, "EG.CBE.DISCOUNT_RATE", "annual_decimal", Decimal("0.01"),
-                    lambda last: _cairo_utc(last, time(23, 59)), file_meta(path)[1])
+                    _imf_available, file_meta(path)[1])
 
 
 def usdegp_monthly_rows(path: Path) -> pd.DataFrame:
@@ -82,7 +88,7 @@ def usdegp_monthly_rows(path: Path) -> pd.DataFrame:
     d = _read(path, ["INDICATOR", "TYPE_OF_TRANSFORMATION", "FREQUENCY", "TIME_PERIOD", "OBS_VALUE"])
     d = d[(d["INDICATOR"] == "XDC_USD") & (d["TYPE_OF_TRANSFORMATION"] == "EOP_RT") & (d["FREQUENCY"] == "M")]
     return _monthly(d, "EG.USDEGP.MONTHLY_EOP", "egp_per_usd", Decimal(1),
-                    lambda last: _cairo_utc(last, time(23, 59)), file_meta(path)[1])
+                    _imf_available, file_meta(path)[1])
 
 
 def fetch_yahoo_fx(path: Path, *, now: datetime | None = None) -> str:

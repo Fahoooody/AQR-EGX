@@ -112,20 +112,38 @@ class Lakehouse:
         _atomic(manifest, lambda p: p.write_text(json.dumps(info, indent=2, sort_keys=True), encoding="utf-8"))
         return BatchReceipt(batch_id, table, source_id, n, info["batch_sha256"], True)
 
+    def excluded_batches(self) -> dict[str, dict]:
+        """Batch ids withdrawn from every read, from the append-only `exclusions.jsonl` (one JSON object per line:
+        batch_id, reason, excluded_at, by). Batches are never deleted; an exclusion is the audit trail."""
+        f = self.home / "exclusions.jsonl"
+        if not f.exists():
+            return {}
+        out = {}
+        for line in f.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                rec = json.loads(line)
+                out[rec["batch_id"]] = rec
+        return out
+
     def connect(self, read_only: bool = True) -> duckdb.DuckDBPyConnection:
-        """Connection with one TEMP view per table over the Parquet batches; the DuckDB file stays empty."""
+        """Connection with one TEMP view per table over the Parquet batches (minus excluded batches); the DuckDB file
+        stays empty."""
         con = duckdb.connect(str(self.home / "lake.duckdb"), read_only=read_only)
+        excluded = set(self.excluded_batches())
         for t, schema in SCHEMAS.items():
-            glob = (self.home / "batches" / t).as_posix().replace("'", "''") + "/*.parquet"
-            if any((self.home / "batches" / t).glob("*.parquet")):
-                con.execute(f"CREATE OR REPLACE TEMP VIEW {t} AS SELECT * FROM read_parquet('{glob}', union_by_name=true)")
+            files = sorted(p.as_posix() for p in (self.home / "batches" / t).glob("*.parquet") if p.stem not in excluded)
+            if files:
+                lst = ", ".join("'" + f.replace("'", "''") + "'" for f in files)
+                con.execute(f"CREATE OR REPLACE TEMP VIEW {t} AS SELECT * FROM read_parquet([{lst}], union_by_name=true)")
             else:
                 con.register(t, schema.empty_table())
         snap = self._latest_snapshot()
         for name in ("consensus", "returns"):
-            if snap:  # the newest completed research snapshot, tagged with its folder name
+            if snap:  # the newest completed research snapshot, tagged with its folder name and manifest hash
                 f = (snap / f"{name}.parquet").as_posix().replace("'", "''")
-                con.execute(f"CREATE OR REPLACE TEMP VIEW research_{name} AS SELECT *, '{snap.name}' AS snapshot_id FROM read_parquet('{f}')")
+                sha = json.loads((snap / "manifest.json").read_text(encoding="utf-8"))["snapshot_sha256"]
+                con.execute(f"CREATE OR REPLACE TEMP VIEW research_{name} AS SELECT *, '{snap.name}' AS snapshot_id, "
+                            f"'{sha}' AS snapshot_sha256 FROM read_parquet('{f}')")
         return con
 
     def _latest_snapshot(self) -> Path | None:
