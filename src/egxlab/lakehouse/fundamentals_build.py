@@ -8,7 +8,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from egxlab.extract.statements import extract_statement_facts
+from egxlab.extract.statements import AVAILABILITY_RULE, extract_statement_facts
 
 from .store import Lakehouse
 
@@ -42,7 +42,7 @@ def build_fundamentals(home, pdf_dirs, *, name_glob: str = "*.pdf", recorded_at:
                 receipts.append({"document": pdf.name, "batch_id": r.batch_id, "rows": r.row_count, "created": r.created})
             docs.append(rep)
     stamp = now.strftime("%Y%m%dT%H%M%SZ")
-    report = {"stamp": stamp, "schema": "lakehouse/4", "documents": docs, "receipts": receipts,
+    report = {"stamp": stamp, "schema": "lakehouse/4", "availability_rule": AVAILABILITY_RULE, "documents": docs, "receipts": receipts,
               "totals": {"pdfs": len(docs), "appended": sum(d.get("status") == "APPENDED" for d in docs),
                          "no_recognised_statement": sum(d.get("status") == "NO_RECOGNISED_STATEMENT" for d in docs),
                          "errors": sum("error" in d for d in docs), "facts": sum(d.get("facts", 0) for d in docs),
