@@ -43,6 +43,7 @@ export default function PerspectiveGrid({ data, config, label, onSchema }: GridP
   const host = useRef<HTMLDivElement>(null);
   const viewer = useRef<HTMLPerspectiveViewerElement | null>(null);
   const loaded = useRef<Promise<unknown>>(Promise.resolve());
+  const hasTable = useRef(false);
   const [error, setError] = useState<unknown>(null);
   const cfg = useRef(config);
   cfg.current = config;
@@ -53,27 +54,50 @@ export default function PerspectiveGrid({ data, config, label, onSchema }: GridP
     v.style.cssText = "width:100%;height:100%;min-height:260px";
     host.current?.append(v);
     viewer.current = v;
-    return () => { viewer.current = null; v.delete().catch(() => undefined); v.remove(); };
+    return () => {
+      viewer.current = null;
+      hasTable.current = false;
+      if (typeof v.delete === "function") void v.delete().catch(() => undefined);
+      v.remove();
+    };
   }, []);
 
   useEffect(() => {
     let dead = false;
     let table: Table | undefined;
+    hasTable.current = false;
     loaded.current = (async () => {
       try {
         const worker = await boot();
         table = await worker.table(data.slice(0));   // a copy: Perspective may take ownership of the buffer
-        if (dead || !viewer.current) return;
+        if (dead || !viewer.current) {
+          if (typeof table.delete === "function") void table.delete().catch(() => undefined);
+          return;
+        }
         await viewer.current.load(table);
+        if (dead || !viewer.current) return;
+        hasTable.current = true;
         onSchema?.(await table.schema() as Record<string, string>);
         await viewer.current.restore(cfg.current as never);
       } catch (e) { if (!dead) setError(e); }
     })();
-    return () => { dead = true; void loaded.current.then(() => table?.delete()).catch(() => undefined); };
+    return () => {
+      dead = true;
+      hasTable.current = false;
+      void loaded.current.then(() => {
+        if (table && typeof table.delete === "function") return table.delete();
+      }).catch(() => undefined);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data]);
 
-  useEffect(() => { void loaded.current.then(() => viewer.current?.restore(config as never)).catch(() => undefined); }, [config]);
+  useEffect(() => {
+    void loaded.current.then(() => {
+      if (hasTable.current && viewer.current && typeof viewer.current.restore === "function") {
+        return viewer.current.restore(config as never);
+      }
+    }).catch(() => undefined);
+  }, [config]);
 
   if (error) return <TError error={new Error(`${t("The grid could not start")}: ${error instanceof Error ? error.message : String(error)}`)} />;
   return <div ref={host} className="lake-grid" dir="ltr" lang="en" role="region" aria-label={label} />;
