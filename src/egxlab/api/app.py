@@ -624,12 +624,35 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
     def lake_alpha(request: Request) -> Response:
         sort = request.query_params.get("sort") or "mf_hrp"
         top_n = _qp_strict_int(request, "top_n", 30)
-        raw_adv = request.query_params.get("min_adv_egp")
-        try:
-            min_adv = float(raw_adv) if raw_adv not in (None, "") else 500_000.0
-        except ValueError:
-            raise ValueError("min_adv_egp must be a number") from None
-        data = LAKE.alpha_scanner(sort=sort, top_n=top_n, min_adv_egp=min_adv, enrichment_home=enrichment_home)
+
+        def _fopt(name: str, default: float | None = None) -> float | None:
+            raw = request.query_params.get(name)
+            if raw in (None, ""):
+                return default
+            try:
+                return float(raw)
+            except ValueError:
+                raise ValueError(f"{name} must be a number") from None
+
+        def _bopt(name: str, default: bool) -> bool:
+            raw = request.query_params.get(name)
+            if raw in (None, ""):
+                return default
+            return raw.lower() not in ("0", "false", "no")
+
+        min_adv = _fopt("min_adv_egp", 500_000.0) or 0.0
+        capital = _fopt("capital_egp", 100_000.0) or 0.0
+        max_sector = _fopt("max_sector_pct", 30.0) or 30.0
+        max_pe = _fopt("max_pe")
+        min_roe = _fopt("min_roe")
+        excl_ins = _bopt("exclude_insider_sell", True)
+        excl_thin = _bopt("exclude_thin_adv", True)
+        data = LAKE.alpha_scanner(
+            sort=sort, top_n=top_n, min_adv_egp=min_adv, capital_egp=capital,
+            exclude_insider_sell=excl_ins, exclude_thin_adv=excl_thin,
+            max_sector_pct=max_sector, max_pe=max_pe, min_roe=min_roe,
+            enrichment_home=enrichment_home,
+        )
         if request.query_params.get("format") == "csv":
             return Response(LAKE.alpha_csv(data), media_type="text/csv", headers={
                 "content-disposition": 'attachment; filename="alpha_hrp_scanner.csv"',

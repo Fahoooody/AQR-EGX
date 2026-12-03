@@ -233,25 +233,41 @@ export function AlphaScannerPanel() {
   const [sort, setSort] = useState<"mf_hrp" | "hdlv_hrp">("mf_hrp");
   const [topN, setTopN] = useState(30);
   const [minAdvM, setMinAdvM] = useState("0.5");
+  const [capital, setCapital] = useState("100000");
+  const [maxSectorPct, setMaxSectorPct] = useState(30);
+  const [exclInsider, setExclInsider] = useState(true);
+  const [exclThin, setExclThin] = useState(true);
+  const [maxPeStr, setMaxPeStr] = useState("");
+  const [minRoeStr, setMinRoeStr] = useState("");
+
   const advEgp = Math.max(0, Number(minAdvM) || 0) * 1_000_000;
+  const capitalEgp = Math.max(0, Number(capital) || 0);
+  const maxPe = maxPeStr.trim() ? Number(maxPeStr) : null;
+  const minRoe = minRoeStr.trim() ? Number(minRoeStr) : null;
+  const params = {
+    sort, topN, minAdvEgp: advEgp, capitalEgp,
+    excludeInsiderSell: exclInsider, excludeThinAdv: exclThin,
+    maxSectorPct, maxPe: Number.isFinite(maxPe) ? maxPe : null, minRoe: Number.isFinite(minRoe) ? minRoe : null,
+  };
   const q = useQuery({
-    queryKey: ["lakehouse", "alpha-scanner", sort, topN, advEgp],
-    queryFn: () => api.lakehouseAlphaScanner(sort, topN, advEgp),
+    queryKey: ["lakehouse", "alpha-scanner", params],
+    queryFn: () => api.lakehouseAlphaScanner(params),
   });
   const d = q.data?.data;
+  const topSectors = d ? Object.entries(d.sector_weights).slice(0, 4).map(([s, w]) => `${s} ${w}%`).join(" · ") : "";
 
   return (
     <Pane ctx={<Banner />} col label={t("Alpha & HRP scanner")}>
       {d ? (
-        <>
-          <Metrics items={[
-            { label: "As of", value: d.as_of_date, sub: `${d.universe_count} liquid` },
-            { label: "Regime", value: d.regime_bm_above_10m_sma === false ? "DEFENSIVE" : d.regime_bm_above_10m_sma ? "RISK-ON" : "N/A",
-              sub: d.regime_breadth_126_pct != null ? `${d.regime_breadth_126_pct}% >126d` : undefined },
-            { label: "Allocated", value: `${d.top_n} HRP`, sub: `${d.tv_matched_count} w/ TV ratios` },
-            { label: "Alerts", value: `${d.insider_flagged_count} ins · ${d.thin_adv_count} thin`, sub: d.regime_note.slice(0, 42) },
-          ]} />
-        </>
+        <Metrics items={[
+          { label: "As of / Regime", value: `${d.as_of_date} · ${d.regime_bm_above_10m_sma === false ? "DEFENSIVE" : "RISK-ON"}`,
+            sub: `${d.universe_count} liquid · ${d.regime_breadth_126_pct ?? 0}% >126d` },
+          { label: "Ticket Allocation", value: `${d.allocated_egp.toLocaleString("en-US")} EGP`,
+            sub: `Cash ${d.residual_cash_egp.toLocaleString("en-US")} · T-Bill ${d.tbill_hedge_egp.toLocaleString("en-US")} · Gold ${d.gold_hedge_egp.toLocaleString("en-US")}` },
+          { label: "Est. EGX Fees", value: `${d.est_total_fees_egp.toLocaleString("en-US")} EGP`,
+            sub: `${d.top_n} HRP · Cap ${d.max_sector_pct}% · Excl ${d.excluded_insider_count} ins / ${d.excluded_thin_count} thin` },
+          { label: "Sector Mix", value: `${Object.keys(d.sector_weights).length} sectors`, sub: topSectors || "No TV sector map" },
+        ]} />
       ) : null}
       <div className="t-row" role="group" aria-label={t("Alpha & HRP scanner")}>
         <fieldset className="t-fs">
@@ -260,11 +276,19 @@ export function AlphaScannerPanel() {
             <label key={v}><input type="radio" name="alpha-sort" checked={sort === v} onChange={() => setSort(v)} /> {l}</label>
           ))}
         </fieldset>
+        <label>Capital (EGP) <input value={capital} onChange={(e) => setCapital(e.target.value)} dir="ltr" size={8} /></label>
         <label>Top N <select value={topN} onChange={(e) => setTopN(Number(e.target.value))}>
           {[15, 20, 30, 50].map((n) => <option key={n} value={n}>{n}</option>)}
         </select></label>
-        <label>Min ADV (M EGP) <input value={minAdvM} onChange={(e) => setMinAdvM(e.target.value)} dir="ltr" size={6} /></label>
-        <a className="t-iconbtn outline" href={api.lakehouseAlphaExportUrl(sort, topN, advEgp)} download>{t("Export CSV")}</a>
+        <label>Max Sector <select value={maxSectorPct} onChange={(e) => setMaxSectorPct(Number(e.target.value))}>
+          {[25, 30, 40, 100].map((s) => <option key={s} value={s}>{s}%</option>)}
+        </select></label>
+        <label>Min ADV M <input value={minAdvM} onChange={(e) => setMinAdvM(e.target.value)} dir="ltr" size={4} /></label>
+        <label>Max P/E <input value={maxPeStr} onChange={(e) => setMaxPeStr(e.target.value)} placeholder="any" dir="ltr" size={4} /></label>
+        <label>Min ROE% <input value={minRoeStr} onChange={(e) => setMinRoeStr(e.target.value)} placeholder="any" dir="ltr" size={4} /></label>
+        <label><input type="checkbox" checked={exclInsider} onChange={(e) => setExclInsider(e.target.checked)} /> Excl. Insider Sell</label>
+        <label><input type="checkbox" checked={exclThin} onChange={(e) => setExclThin(e.target.checked)} /> Excl. Thin ADV (&lt;2M)</label>
+        <a className="t-iconbtn outline" href={api.lakehouseAlphaExportUrl(params)} download>{t("Export CSV")}</a>
       </div>
       {q.isLoading ? <TLoading what={t("Computing HRP & factors")} /> : q.error || !d ? <TError error={q.error} /> : (
         <div className="t-scroll fill" style={{ overflow: "auto" }}>
@@ -274,7 +298,8 @@ export function AlphaScannerPanel() {
                 <th>#</th><th>Ticker</th><th>Name</th><th>Sector</th><th className="num">Close</th>
                 <th className="num">52W%</th><th className="num">12-1M%</th><th className="num">DnVol%</th>
                 <th className="num">ADV M</th><th className="num">P/E</th><th className="num">P/B</th>
-                <th className="num">Div%</th><th className="num">ROE%</th><th className="num">HRP Wt%</th><th>Flags</th>
+                <th className="num">Div%</th><th className="num">ROE%</th><th className="num">HRP Wt%</th>
+                <th className="num">Shares</th><th className="num">Notional</th><th className="num">Est. Fee</th><th>Flags</th>
               </tr>
             </thead>
             <tbody>
@@ -294,6 +319,9 @@ export function AlphaScannerPanel() {
                   <td className="num">{fmtOpt(r.div_yield_pct, "%")}</td>
                   <td className="num">{fmtOpt(r.roe_pct, "%")}</td>
                   <td className="num"><strong>{fmtOpt(r.hrp_weight_pct, "%")}</strong></td>
+                  <td className="num"><strong>{r.target_shares.toLocaleString("en-US")}</strong></td>
+                  <td className="num">{fmtOpt(r.actual_egp)}</td>
+                  <td className="num">{fmtOpt(r.est_fee_egp)}</td>
                   <td>{r.flags.length ? r.flags.join(", ") : "OK"}</td>
                 </tr>
               ))}

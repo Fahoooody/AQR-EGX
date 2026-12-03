@@ -240,10 +240,38 @@ export const api = {
   lakehouseTableUrl: (view: string, q: LakeQuery = {}) => `/api/v1/lakehouse/table/${enc(view)}${lakeQs(q)}`,
   lakehouseExportUrl: (view: string, format: "csv" | "parquet", q: LakeQuery = {}) =>
     `/api/v1/lakehouse/export/${enc(view)}${lakeQs({ ...q, format })}`,
-  lakehouseAlphaScanner: (sort: "mf_hrp" | "hdlv_hrp" = "mf_hrp", topN = 30, minAdvEgp = 500_000) =>
-    get(`/lakehouse/alpha-scanner?sort=${enc(sort)}&top_n=${topN}&min_adv_egp=${minAdvEgp}`, S.LakehouseAlphaScanner),
-  lakehouseAlphaExportUrl: (sort: "mf_hrp" | "hdlv_hrp" = "mf_hrp", topN = 30, minAdvEgp = 500_000) =>
-    `/api/v1/lakehouse/alpha-scanner?sort=${enc(sort)}&top_n=${topN}&min_adv_egp=${minAdvEgp}&format=csv`,
+  lakehouseAlphaScanner: (p: {
+    sort?: "mf_hrp" | "hdlv_hrp"; topN?: number; minAdvEgp?: number; capitalEgp?: number;
+    excludeInsiderSell?: boolean; excludeThinAdv?: boolean; maxSectorPct?: number;
+    maxPe?: number | null; minRoe?: number | null;
+  } = {}) => {
+    const q = new URLSearchParams({
+      sort: p.sort ?? "mf_hrp", top_n: String(p.topN ?? 30), min_adv_egp: String(p.minAdvEgp ?? 500_000),
+      capital_egp: String(p.capitalEgp ?? 100_000),
+      exclude_insider_sell: String(p.excludeInsiderSell ?? true),
+      exclude_thin_adv: String(p.excludeThinAdv ?? true),
+      max_sector_pct: String(p.maxSectorPct ?? 30),
+    });
+    if (p.maxPe != null && p.maxPe > 0) q.set("max_pe", String(p.maxPe));
+    if (p.minRoe != null) q.set("min_roe", String(p.minRoe));
+    return get(`/lakehouse/alpha-scanner?${q}`, S.LakehouseAlphaScanner);
+  },
+  lakehouseAlphaExportUrl: (p: {
+    sort?: "mf_hrp" | "hdlv_hrp"; topN?: number; minAdvEgp?: number; capitalEgp?: number;
+    excludeInsiderSell?: boolean; excludeThinAdv?: boolean; maxSectorPct?: number;
+    maxPe?: number | null; minRoe?: number | null;
+  } = {}) => {
+    const q = new URLSearchParams({
+      sort: p.sort ?? "mf_hrp", top_n: String(p.topN ?? 30), min_adv_egp: String(p.minAdvEgp ?? 500_000),
+      capital_egp: String(p.capitalEgp ?? 100_000),
+      exclude_insider_sell: String(p.excludeInsiderSell ?? true),
+      exclude_thin_adv: String(p.excludeThinAdv ?? true),
+      max_sector_pct: String(p.maxSectorPct ?? 30), format: "csv",
+    });
+    if (p.maxPe != null && p.maxPe > 0) q.set("max_pe", String(p.maxPe));
+    if (p.minRoe != null) q.set("min_roe", String(p.minRoe));
+    return `/api/v1/lakehouse/alpha-scanner?${q}`;
+  },
   aerOverview: () => get("/research/aer", S.AerOverviewOut),
   aerSync: (body: { quotes_only?: boolean; news_only?: boolean; disclosures_only?: boolean } = {}) =>
     send("POST", "/actions/aer-sync", body, S.AerSyncOut),

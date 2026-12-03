@@ -1932,6 +1932,10 @@ class LakehouseAlphaRow(Model):
     insider_net_shares: float | None = None
     sent_tilt: float | None = None
     flags: list[str] = []
+    target_shares: int = 0
+    actual_egp: float = 0.0
+    est_fee_egp: float = 0.0
+    held_in_aer: bool = False
 
 
 class LakehouseAlphaScanner(Model):
@@ -1943,6 +1947,19 @@ class LakehouseAlphaScanner(Model):
     top_n: int
     sort: str
     min_adv_egp: float
+    capital_egp: float = 100_000.0
+    equity_budget_egp: float = 100_000.0
+    tbill_hedge_egp: float = 0.0
+    gold_hedge_egp: float = 0.0
+    allocated_egp: float = 0.0
+    residual_cash_egp: float = 0.0
+    est_total_fees_egp: float = 0.0
+    max_sector_pct: float = 30.0
+    exclude_insider_sell: bool = True
+    exclude_thin_adv: bool = True
+    excluded_insider_count: int = 0
+    excluded_thin_count: int = 0
+    sector_weights: dict[str, float] = {}
     regime_bm_above_10m_sma: bool | None = None
     regime_breadth_126_pct: float | None = None
     regime_note: str

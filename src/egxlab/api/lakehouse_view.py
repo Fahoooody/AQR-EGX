@@ -13,6 +13,7 @@ import os
 import re
 from contextlib import closing
 from datetime import date
+from decimal import Decimal
 from hashlib import sha256
 from pathlib import Path
 
@@ -28,6 +29,8 @@ from skfolio.optimization import HierarchicalRiskParity
 
 from egxlab.api import contracts as A
 from egxlab.api.service import NotFound
+from egxlab.config import ROOT
+from egxlab.execution.fee_simulator import order_fee
 from egxlab.lakehouse import Lakehouse, SCHEMAS, SCHEMA_VERSION
 
 DEFAULT_HOME = "C:/Users/mofah/Documents/ChatGPT/AQR/outputs/lakehouse_v2"
@@ -198,15 +201,65 @@ def _load_tv_ratios(enrichment_home: Path | None) -> dict[str, dict[str, Any]]:
         return {}
 
 
+def _cap_sector_weights(weights: pd.Series, sectors: dict[str, str], max_sector_frac: float) -> pd.Series:
+    """Cap each sector's aggregate weight at ``max_sector_frac`` and redistribute excess proportionally."""
+    w = weights.clip(lower=0.0).copy()
+    tot = float(w.sum())
+    if w.empty or tot <= 0.0:
+        return w
+    w /= tot
+    if max_sector_frac >= 0.999:
+        return w
+    sec_map = pd.Series({i: sectors.get(i) or "Unclassified" for i in w.index})
+    # If too few distinct sectors exist to satisfy the cap (e.g. 2 sectors with 30% cap), lift effective cap only as needed
+    n_secs = max(1, int(sec_map.nunique()))
+    cap = max(max_sector_frac, (1.0 / n_secs) + 1e-6)
+    for _ in range(25):
+        sec_sums = w.groupby(sec_map).sum()
+        over = sec_sums[sec_sums > cap + 1e-9]
+        if over.empty:
+            break
+        excess = 0.0
+        for s_name, s_val in over.items():
+            idx = sec_map[sec_map == s_name].index
+            w.loc[idx] *= cap / float(s_val)
+            excess += float(s_val) - cap
+        under_secs = sec_sums[sec_sums < cap - 1e-9].index
+        under_idx = sec_map[sec_map.isin(under_secs)].index
+        under_sum = float(w.loc[under_idx].sum())
+        if under_sum > 0.0 and excess > 0.0:
+            w.loc[under_idx] *= (under_sum + excess) / under_sum
+        else:
+            break
+    tot_final = float(w.sum())
+    return (w / tot_final) if tot_final > 0.0 else w
+
+
+def _load_aer_held_tickers() -> set[str]:
+    p = ROOT / "aer" / "config" / "holdings.json"
+    if not p.is_file():
+        return set()
+    try:
+        d = json.loads(p.read_text(encoding="utf-8"))
+        return {str(t).upper() for t in d.get("portfolio", []) if t}
+    except Exception:
+        return set()
+
+
 def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float = 500_000.0,
+                  capital_egp: float = 100_000.0, exclude_insider_sell: bool = True,
+                  exclude_thin_adv: bool = True, max_sector_pct: float = 30.0,
+                  max_pe: float | None = None, min_roe: float | None = None,
                   enrichment_home: Path | None = None) -> A.LakehouseAlphaScanner:
-    """Live Multi-Factor / 52W-High+LowVol cross-sectional ranking + skfolio HRP weights over the latest snapshot."""
+    """Live Multi-Factor / 52W-High+LowVol cross-sectional ranking + capped skfolio HRP weights + share sizing."""
     if sort not in ("mf_hrp", "hdlv_hrp"):
         raise ValueError("sort must be 'mf_hrp' or 'hdlv_hrp'")
     if not 5 <= top_n <= 75:
         raise ValueError("top_n must be between 5 and 75")
-    if min_adv_egp < 0:
-        raise ValueError("min_adv_egp must be non-negative")
+    if min_adv_egp < 0 or capital_egp < 0:
+        raise ValueError("min_adv_egp and capital_egp must be non-negative")
+    if not 5.0 <= max_sector_pct <= 100.0:
+        raise ValueError("max_sector_pct must be between 5 and 100")
 
     h = home()
     snap = Lakehouse(h)._latest_snapshot()
@@ -215,7 +268,11 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
     m = json.loads((snap / "manifest.json").read_text(encoding="utf-8"))
     tv_file = (Path(enrichment_home) if enrichment_home is not None else DEFAULT_ENRICHMENT) / "tradingview_egypt_fundamentals.json"
     tv_mtime = tv_file.stat().st_mtime if tv_file.is_file() else 0.0
-    cache_key = (str(h), m["snapshot_id"], sort, top_n, float(min_adv_egp), str(enrichment_home or ""), tv_mtime)
+    held_path = ROOT / "aer" / "config" / "holdings.json"
+    held_mtime = held_path.stat().st_mtime if held_path.is_file() else 0.0
+    cache_key = (str(h), m["snapshot_id"], sort, top_n, float(min_adv_egp), float(capital_egp),
+                 bool(exclude_insider_sell), bool(exclude_thin_adv), float(max_sector_pct),
+                 max_pe, min_roe, str(enrichment_home or ""), tv_mtime, held_mtime)
     if cache_key in _ALPHA_CACHE:
         return _ALPHA_CACHE[cache_key]
 
@@ -276,8 +333,11 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
     if len(top75) == 0:
         return A.LakehouseAlphaScanner(
             label=LABEL, snapshot_id=m["snapshot_id"], snapshot_sha256=m["snapshot_sha256"],
-            as_of_date=str(t_live.date()), universe_count=0, top_n=top_n, sort=sort,
-            min_adv_egp=float(min_adv_egp), regime_note="Insufficient bars in snapshot.",
+            as_of_date=str(t_live.date()), universe_count=0, top_n=0, sort=sort,
+            min_adv_egp=float(min_adv_egp), capital_egp=float(capital_egp),
+            equity_budget_egp=float(capital_egp), residual_cash_egp=float(capital_egp),
+            max_sector_pct=float(max_sector_pct), exclude_insider_sell=exclude_insider_sell,
+            exclude_thin_adv=exclude_thin_adv, regime_note="Insufficient bars in snapshot.",
             insider_flagged_count=0, thin_adv_count=0, tv_matched_count=0, rows=[],
         )
 
@@ -298,6 +358,10 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
                    else "DEFENSIVE (Liquid benchmark < 10M SMA: 50/50 T-Bill + Gold hedge signaled)" if bm_above_10m is False
                    else "SHORT WINDOW (<10M monthly history for SMA regime check)")
 
+    equity_budget = float(capital_egp) if bm_above_10m is not False else 0.0
+    tbill_hedge = round(0.5 * float(capital_egp), 2) if bm_above_10m is False else 0.0
+    gold_hedge = round(0.5 * float(capital_egp), 2) if bm_above_10m is False else 0.0
+
     z_m = _zscore_cs(m12_ff.loc[t_live, top75])
     z_h = _zscore_cs(h52_ff.loc[t_live, top75])
     z_v = _zscore_cs(-v60_ff.loc[t_live, top75])
@@ -305,25 +369,6 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
     mf_score = 0.45 * z_m + 0.30 * z_h + 0.25 * z_v
     hdlv_score = 0.50 * z_h + 0.50 * z_dv
 
-    rank_col = mf_score if sort == "mf_hrp" else hdlv_score
-    selected = rank_col.nlargest(min(top_n, len(top75))).index
-
-    hist = r_nom.loc[:t_live, selected].tail(126).fillna(0.0)
-    nz = hist.columns[hist.std() > 1e-6]
-    if len(nz) >= 3:
-        try:
-            hrp = HierarchicalRiskParity(risk_measure=RiskMeasure.VARIANCE)
-            hrp.fit(hist[nz].to_numpy())
-            w_hrp = pd.Series(hrp.weights_, index=nz).clip(lower=0.0)
-            w_hrp /= float(w_hrp.sum())
-        except Exception:
-            inv = (1.0 / v60_ff.loc[t_live, selected].clip(lower=1e-4)).fillna(1.0)
-            w_hrp = inv / float(inv.sum())
-    else:
-        inv = (1.0 / v60_ff.loc[t_live, selected].clip(lower=1e-4)).fillna(1.0)
-        w_hrp = inv / float(inv.sum())
-
-    last_bar = pdf[pdf["trade_date"] <= pd.Timestamp(t_live)].groupby("isin")["trade_date"].max().to_dict()
     with closing(Lakehouse(h).connect(read_only=True)) as con:
         sec_df = con.execute("SELECT isin, ticker, name FROM securities").df().set_index("isin")
         mcap_df = con.execute("SELECT isin, CAST(value AS DOUBLE) AS mcap FROM fundamentals_snapshot "
@@ -334,16 +379,69 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
                               "WHERE isin IS NOT NULL GROUP BY 1").df().set_index("isin")
 
     tv_map = _load_tv_ratios(enrichment_home)
-    out_rows: list[A.LakehouseAlphaRow] = []
-    insider_flagged = 0
-    thin_adv = 0
-    tv_matched = 0
+    held_tickers = _load_aer_held_tickers()
 
     def _f(v: Any) -> float | None:
         if v is None or pd.isna(v):
             return None
         val_f = float(v)
         return val_f if math.isfinite(val_f) else None
+
+    # Apply hygiene and optional Value/Quality filters BEFORE Top-N + HRP allocation
+    excluded_insider = 0
+    excluded_thin = 0
+    filtered_pool: list[str] = []
+    sectors_map: dict[str, str] = {}
+    for isin in top75:
+        tkr = str(sec_df.at[isin, "ticker"]) if isin in sec_df.index else isin
+        tv_r = tv_map.get(tkr.upper(), {})
+        sectors_map[isin] = str(tv_r["sector"]) if tv_r.get("sector") else "Unclassified"
+        adv_m = float(mv60_ff.loc[t_live, isin]) / 1e6
+        ins_net = _f(ins_df.at[isin, "net_sh"]) if isin in ins_df.index else None
+        if exclude_insider_sell and ins_net is not None and ins_net < 0:
+            excluded_insider += 1
+            continue
+        if exclude_thin_adv and adv_m < 2.0:
+            excluded_thin += 1
+            continue
+        pe_val = _f(tv_r.get("price_earnings_ttm"))
+        roe_val = _f(tv_r.get("return_on_equity"))
+        if max_pe is not None and (pe_val is None or pe_val <= 0 or pe_val > max_pe):
+            continue
+        if min_roe is not None and (roe_val is None or roe_val < min_roe):
+            continue
+        filtered_pool.append(isin)
+
+    rank_col = (mf_score if sort == "mf_hrp" else hdlv_score).reindex(filtered_pool).dropna()
+    selected = rank_col.nlargest(min(top_n, len(rank_col))).index
+
+    if len(selected) > 0:
+        hist = r_nom.loc[:t_live, selected].tail(126).fillna(0.0)
+        nz = hist.columns[hist.std() > 1e-6]
+        if len(nz) >= 3:
+            try:
+                hrp = HierarchicalRiskParity(risk_measure=RiskMeasure.VARIANCE)
+                hrp.fit(hist[nz].to_numpy())
+                w_hrp = pd.Series(hrp.weights_, index=nz).clip(lower=0.0).reindex(selected).fillna(0.0)
+                w_hrp /= float(w_hrp.sum()) if float(w_hrp.sum()) > 0 else 1.0
+            except Exception:
+                inv = (1.0 / v60_ff.loc[t_live, selected].clip(lower=1e-4)).fillna(1.0)
+                w_hrp = inv / float(inv.sum())
+        else:
+            inv = (1.0 / v60_ff.loc[t_live, selected].clip(lower=1e-4)).fillna(1.0)
+            w_hrp = inv / float(inv.sum())
+        w_hrp = _cap_sector_weights(w_hrp, sectors_map, float(max_sector_pct) / 100.0)
+    else:
+        w_hrp = pd.Series(dtype=float)
+
+    last_bar = pdf[pdf["trade_date"] <= pd.Timestamp(t_live)].groupby("isin")["trade_date"].max().to_dict()
+    out_rows: list[A.LakehouseAlphaRow] = []
+    insider_flagged = 0
+    thin_adv = 0
+    tv_matched = 0
+    allocated_egp_total = 0.0
+    total_fees_egp = 0.0
+    sector_wt_acc: dict[str, float] = {}
 
     for isin in selected:
         tkr = str(sec_df.at[isin, "ticker"]) if isin in sec_df.index else isin
@@ -353,6 +451,7 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
             tv_matched += 1
         adv_m = float(mv60_ff.loc[t_live, isin]) / 1e6
         ins_net = _f(ins_df.at[isin, "net_sh"]) if isin in ins_df.index else None
+        is_held = tkr.upper() in held_tickers
         flags: list[str] = []
         if ins_net is not None and ins_net < 0:
             flags.append("INSIDER_SELL")
@@ -363,6 +462,20 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
         if adv_m < 2.0:
             flags.append("THIN_ADV")
             thin_adv += 1
+        if is_held:
+            flags.append("HELD")
+
+        px = float(c_ff.loc[t_live, isin])
+        wt_frac = float(w_hrp.get(isin, 0.0))
+        sec_label = str(tv_r["sector"]) if tv_r.get("sector") else "Unclassified"
+        sector_wt_acc[sec_label] = round(sector_wt_acc.get(sec_label, 0.0) + wt_frac * 100.0, 2)
+
+        target_egp = equity_budget * wt_frac
+        shares = int(target_egp // px) if px > 0 and target_egp >= px else 0
+        actual_egp = round(shares * px, 2)
+        est_fee = float(round(order_fee(Decimal(str(actual_egp)), "T1")["TOTAL"], 2)) if actual_egp > 0 else 0.0
+        allocated_egp_total += actual_egp
+        total_fees_egp += est_fee
 
         mcap_raw = _f(mcap_df.at[isin, "mcap"]) if isin in mcap_df.index else _f(tv_r.get("market_cap_basic"))
         mcap_b = round(mcap_raw / 1e9, 2) if mcap_raw is not None else None
@@ -372,7 +485,7 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
             isin=isin, ticker=tkr, name=name,
             last_bar_date=str(pd.Timestamp(last_bar.get(isin, t_live)).date()),
             sector=str(tv_r["sector"]) if tv_r.get("sector") else None,
-            close=round(float(c_ff.loc[t_live, isin]), 2),
+            close=round(px, 2),
             pct_of_52w_high=round(float(h52_ff.loc[t_live, isin]) * 100.0, 2),
             mom_12_1_pct=round(float(m12_ff.loc[t_live, isin]) * 100.0 if pd.notna(m12_ff.loc[t_live, isin]) else 0.0, 2),
             vol_60d_ann_pct=round(float(v60_ff.loc[t_live, isin]) * math.sqrt(252.0) * 100.0, 2),
@@ -385,16 +498,28 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
             div_yield_pct=round(div_y, 2) if div_y is not None else None,
             mf_score=round(float(mf_score.loc[isin]), 2),
             hdlv_score=round(float(hdlv_score.loc[isin]), 2),
-            hrp_weight_pct=round(float(w_hrp.get(isin, 0.0)) * 100.0, 2),
+            hrp_weight_pct=round(wt_frac * 100.0, 2),
             insider_net_shares=round(ins_net, 0) if ins_net is not None else None,
             sent_tilt=round(float(sent_df.at[isin, "sent_tilt"]), 3) if isin in sent_df.index and pd.notna(sent_df.at[isin, "sent_tilt"]) else None,
             flags=flags,
+            target_shares=shares,
+            actual_egp=actual_egp,
+            est_fee_egp=est_fee,
+            held_in_aer=is_held,
         ))
 
     res = A.LakehouseAlphaScanner(
         label=LABEL, snapshot_id=m["snapshot_id"], snapshot_sha256=m["snapshot_sha256"],
         as_of_date=str(t_live.date()), universe_count=int(len(top75)), top_n=len(out_rows),
-        sort=sort, min_adv_egp=float(min_adv_egp),
+        sort=sort, min_adv_egp=float(min_adv_egp), capital_egp=round(float(capital_egp), 2),
+        equity_budget_egp=round(equity_budget, 2), tbill_hedge_egp=tbill_hedge, gold_hedge_egp=gold_hedge,
+        allocated_egp=round(allocated_egp_total, 2),
+        residual_cash_egp=round(max(0.0, equity_budget - allocated_egp_total), 2),
+        est_total_fees_egp=round(total_fees_egp, 2),
+        max_sector_pct=float(max_sector_pct), exclude_insider_sell=exclude_insider_sell,
+        exclude_thin_adv=exclude_thin_adv, excluded_insider_count=excluded_insider,
+        excluded_thin_count=excluded_thin,
+        sector_weights=dict(sorted(sector_wt_acc.items(), key=lambda kv: kv[1], reverse=True)),
         regime_bm_above_10m_sma=bm_above_10m, regime_breadth_126_pct=round(breadth_pct, 1),
         regime_note=regime_note, insider_flagged_count=insider_flagged, thin_adv_count=thin_adv,
         tv_matched_count=tv_matched, rows=out_rows,
@@ -404,7 +529,8 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
 
 
 def alpha_csv(scanner: A.LakehouseAlphaScanner) -> bytes:
-    df = pd.DataFrame([r.model_dump() for r in scanner.rows])
+    cols = list(A.LakehouseAlphaRow.model_fields)
+    df = pd.DataFrame([r.model_dump() for r in scanner.rows], columns=cols)
     if "flags" in df.columns:
         df["flags"] = df["flags"].apply(lambda fs: ";".join(fs) if fs else "")
     return df.to_csv(index=False).encode("utf-8")

@@ -137,12 +137,16 @@ def test_503_without_a_lakehouse_home(tmp_path, monkeypatch):
 
 
 def test_alpha_scanner_json_and_csv(client, snap):
-    r = client.get("/api/v1/lakehouse/alpha-scanner?sort=mf_hrp&top_n=10&min_adv_egp=0")
+    r = client.get("/api/v1/lakehouse/alpha-scanner?sort=mf_hrp&top_n=10&min_adv_egp=0&capital_egp=100000&max_sector_pct=30&exclude_thin_adv=false")
     assert r.status_code == 200
     d = r.json()["data"]
     assert d["label"] == "RESEARCH_ONLY" and d["snapshot_id"] == snap["snapshot_id"]
-    assert d["sort"] == "mf_hrp" and isinstance(d["rows"], list)
+    assert d["sort"] == "mf_hrp" and d["capital_egp"] == 100000.0 and isinstance(d["rows"], list)
+    assert "allocated_egp" in d and "est_total_fees_egp" in d and "sector_weights" in d
+    for row in d["rows"]:
+        assert {"target_shares", "actual_egp", "est_fee_egp", "held_in_aer"} <= set(row)
     assert client.get("/api/v1/lakehouse/alpha-scanner?sort=bad").status_code == 400
-    csv_r = client.get("/api/v1/lakehouse/alpha-scanner?format=csv&min_adv_egp=0")
+    assert client.get("/api/v1/lakehouse/alpha-scanner?max_sector_pct=2").status_code == 400
+    csv_r = client.get("/api/v1/lakehouse/alpha-scanner?format=csv&min_adv_egp=0&exclude_thin_adv=false")
     assert csv_r.status_code == 200 and "text/csv" in csv_r.headers["content-type"]
-    assert csv_r.headers["x-lakehouse-snapshot"] == snap["snapshot_id"]
+    assert csv_r.headers["x-lakehouse-snapshot"] == snap["snapshot_id"] and "target_shares" in csv_r.text
