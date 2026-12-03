@@ -12,7 +12,7 @@ import { EntryPanel, EquityPanel, HoldingsPanel, LedgerPanel, ProposalPanel } fr
 import { CandidatesPanel } from "./panels/candidates";
 import { MlPanel } from "./panels/ml";
 import { QuantPanel } from "./panels/quant";
-import { FundamentalsPanel, InsiderPanel, ReturnsPanel, ScreenerPanel, SentimentPanel, UniversePanel } from "./panels/lakehouse";
+import { AlphaScannerPanel, FundamentalsPanel, InsiderPanel, ReturnsPanel, ScreenerPanel, SentimentPanel, UniversePanel } from "./panels/lakehouse";
 import { CampaignsPanel, GatesPanel, LibraryPanel, StrategiesPanel } from "./panels/research";
 
 export interface PanelDef {
@@ -53,6 +53,7 @@ export const PANELS: Record<string, PanelDef> = {
   universe: { title: "Universe & data quality", ws: "data", comp: UniversePanel, hint: "Securities and daily consensus tiers and flags from the research lakehouse (RESEARCH_ONLY)" },
   returns: { title: "Returns explorer", ws: "research", comp: ReturnsPanel, hint: "Causal total returns per security in nominal, excess, real or USD terms (RESEARCH_ONLY)" },
   screener: { title: "Screener", ws: "research", comp: ScreenerPanel, hint: "Multi-condition filters over lakehouse views; saved screens stay in this browser" },
+  alpha: { title: "Alpha & HRP scanner", ws: "research", comp: AlphaScannerPanel, hint: "Live Multi-Factor + skfolio HRP ranking with EGX liquidity, valuation and insider flags (RESEARCH_ONLY)" },
   fundamentals: { title: "Fundamentals & filings", ws: "research", comp: FundamentalsPanel, hint: "Statement lines with the filing's sha256 and page (RESEARCH_ONLY)" },
   insiders: { title: "Insider dealings", ws: "research", comp: InsiderPanel, hint: "EGX insider bulletin rows (RESEARCH_ONLY)" },
   sentiment: { title: "Sentiment", ws: "research", comp: SentimentPanel, hint: "Local text sentiment of disclosures and news: qualitative, never prices (RESEARCH_ONLY)" },

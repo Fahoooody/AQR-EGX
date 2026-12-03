@@ -1907,3 +1907,46 @@ class LakehouseStatus(Model):
     excluded_batches: list[LakehouseSnapshotExclusion] = []
     ex_post_columns: list[str] = []
     consensus_summary: dict[str, Any] | None = None
+
+
+class LakehouseAlphaRow(Model):
+    isin: str
+    ticker: str
+    name: str
+    last_bar_date: str
+    sector: str | None = None
+    close: float
+    pct_of_52w_high: float
+    mom_12_1_pct: float
+    vol_60d_ann_pct: float
+    down_vol_ann_pct: float
+    med_adv_egp_m: float
+    market_cap_egp_b: float | None = None
+    pe_ttm: float | None = None
+    pb_fq: float | None = None
+    roe_pct: float | None = None
+    div_yield_pct: float | None = None
+    mf_score: float
+    hdlv_score: float
+    hrp_weight_pct: float
+    insider_net_shares: float | None = None
+    sent_tilt: float | None = None
+    flags: list[str] = []
+
+
+class LakehouseAlphaScanner(Model):
+    label: str
+    snapshot_id: str
+    snapshot_sha256: str
+    as_of_date: str
+    universe_count: int
+    top_n: int
+    sort: str
+    min_adv_egp: float
+    regime_bm_above_10m_sma: bool | None = None
+    regime_breadth_126_pct: float | None = None
+    regime_note: str
+    insider_flagged_count: int
+    thin_adv_count: int
+    tv_matched_count: int
+    rows: list[LakehouseAlphaRow]

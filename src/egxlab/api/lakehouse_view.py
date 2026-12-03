@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import os
 import re
 from contextlib import closing
@@ -15,10 +16,15 @@ from datetime import date
 from hashlib import sha256
 from pathlib import Path
 
+import numpy as np
+import pandas as pd
 import pyarrow as pa
 import pyarrow.csv as pacsv
 import pyarrow.ipc as paipc
 import pyarrow.parquet as pq
+import polars as pl
+from skfolio import RiskMeasure
+from skfolio.optimization import HierarchicalRiskParity
 
 from egxlab.api import contracts as A
 from egxlab.api.service import NotFound
@@ -160,4 +166,246 @@ def export_bytes(t: pa.Table, fmt: str) -> bytes:
     sink = io.BytesIO()
     pacsv.write_csv(t, sink) if fmt == "csv" else pq.write_table(t, sink)
     return sink.getvalue()
+
+
+DEFAULT_ENRICHMENT = Path("C:/Users/mofah/Documents/ChatGPT/AQR/outputs/enrichment_v1")
+_ALPHA_CACHE: dict[tuple[Any, ...], A.LakehouseAlphaScanner] = {}
+
+
+def _zscore_cs(s: pd.Series) -> pd.Series:
+    valid = s.dropna()
+    if len(valid) < 3 or float(valid.std(ddof=1)) == 0.0:
+        return pd.Series(0.0, index=s.index)
+    return ((s - float(valid.mean())) / float(valid.std(ddof=1))).clip(-3.0, 3.0).fillna(0.0)
+
+
+def _load_tv_ratios(enrichment_home: Path | None) -> dict[str, dict[str, Any]]:
+    base = Path(enrichment_home) if enrichment_home is not None else (DEFAULT_ENRICHMENT if DEFAULT_ENRICHMENT.exists() else None)
+    if base is None:
+        return {}
+    tv_path = base / "tradingview_egypt_fundamentals.json"
+    if not tv_path.is_file():
+        return {}
+    try:
+        raw = json.loads(tv_path.read_text(encoding="utf-8"))
+        out: dict[str, dict[str, Any]] = {}
+        for r in raw.get("rows", []):
+            sym = str(r.get("symbol") or "").upper()
+            if sym:
+                out[sym] = r
+        return out
+    except Exception:
+        return {}
+
+
+def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float = 500_000.0,
+                  enrichment_home: Path | None = None) -> A.LakehouseAlphaScanner:
+    """Live Multi-Factor / 52W-High+LowVol cross-sectional ranking + skfolio HRP weights over the latest snapshot."""
+    if sort not in ("mf_hrp", "hdlv_hrp"):
+        raise ValueError("sort must be 'mf_hrp' or 'hdlv_hrp'")
+    if not 5 <= top_n <= 75:
+        raise ValueError("top_n must be between 5 and 75")
+    if min_adv_egp < 0:
+        raise ValueError("min_adv_egp must be non-negative")
+
+    h = home()
+    snap = Lakehouse(h)._latest_snapshot()
+    if snap is None:
+        raise Unavailable("no research snapshot yet")
+    m = json.loads((snap / "manifest.json").read_text(encoding="utf-8"))
+    tv_file = (Path(enrichment_home) if enrichment_home is not None else DEFAULT_ENRICHMENT) / "tradingview_egypt_fundamentals.json"
+    tv_mtime = tv_file.stat().st_mtime if tv_file.is_file() else 0.0
+    cache_key = (str(h), m["snapshot_id"], sort, top_n, float(min_adv_egp), str(enrichment_home or ""), tv_mtime)
+    if cache_key in _ALPHA_CACHE:
+        return _ALPHA_CACHE[cache_key]
+
+    ret = pl.read_parquet(snap / "returns.parquet").select(["isin", "trade_date", "close", "split_factor", "ret_nominal"]).with_columns(pl.col("trade_date").cast(pl.Date))
+    con_pq = pl.read_parquet(snap / "consensus.parquet").select(["isin", "trade_date", "volume"]).with_columns(pl.col("trade_date").cast(pl.Date))
+    df = ret.join(con_pq, on=["isin", "trade_date"], how="left").with_columns(
+        pl.col("volume").fill_null(0.0),
+        (pl.col("close") * pl.col("volume").fill_null(0.0)).alias("val_traded"),
+        (((pl.col("ret_nominal").abs() > 0.28) & (pl.col("split_factor").fill_null(1.0) == 1.0))
+         | (pl.col("ret_nominal") < -0.50) | (pl.col("ret_nominal") > 1.50)).alias("is_artifact"),
+    ).with_columns(
+        pl.when(pl.col("is_artifact")).then(None).otherwise(pl.col("ret_nominal")).alias("r_nom")
+    ).sort(["isin", "trade_date"])
+
+    # Keep last ~400 calendar sessions for fast 252d rolling windows + 10M regime check
+    max_d = df.select(pl.col("trade_date").max()).item()
+    cutoff = pd.Timestamp(max_d) - pd.Timedelta(days=460)
+    pdf = df.filter(pl.col("trade_date") >= cutoff.date()).to_pandas()
+    pdf["trade_date"] = pd.to_datetime(pdf["trade_date"])
+
+    r_nom = pdf.pivot(index="trade_date", columns="isin", values="r_nom").sort_index()
+    close = pdf.pivot(index="trade_date", columns="isin", values="close").sort_index()
+    val = pdf.pivot(index="trade_date", columns="isin", values="val_traded").sort_index()
+
+    log_r = np.log1p(r_nom)
+    n_obs = len(r_nom)
+    w252 = min(252, max(20, n_obs - 1))
+    min252 = min(150, max(5, w252 // 2))
+    mom_12_1 = np.expm1(log_r.rolling(w252, min_periods=min252).sum() - log_r.rolling(min(21, n_obs), min_periods=min(5, n_obs)).sum())
+    high_52w = close / close.rolling(w252, min_periods=min252).max()
+    vol_60 = r_nom.rolling(min(60, n_obs), min_periods=min(10, n_obs)).std()
+    down_r = r_nom.where(r_nom < 0, 0.0)
+    down_vol_60 = np.sqrt((down_r ** 2).rolling(min(60, n_obs), min_periods=min(10, n_obs)).mean())
+    med_val_60 = val.rolling(min(60, n_obs), min_periods=min(5, n_obs)).median()
+    obs_count_60 = r_nom.notna().rolling(min(60, n_obs)).sum()
+    sma_126 = close.rolling(min(126, n_obs), min_periods=min(20, n_obs)).mean()
+
+    r_ff = r_nom.ffill(limit=5)
+    c_ff = close.ffill(limit=5)
+    m12_ff = mom_12_1.ffill(limit=5)
+    h52_ff = high_52w.ffill(limit=5)
+    v60_ff = vol_60.ffill(limit=5)
+    dv60_ff = down_vol_60.ffill(limit=5)
+    mv60_ff = med_val_60.ffill(limit=5)
+    obs_ff = obs_count_60.ffill(limit=5)
+
+    t_live = r_nom.index.max()
+    min_obs_req = min(35, max(3, n_obs - 1))
+    elig = (
+        (obs_ff.loc[t_live] >= min_obs_req)
+        & (c_ff.loc[t_live] >= 0.25)
+        & (mv60_ff.loc[t_live] >= float(min_adv_egp))
+        & r_ff.loc[t_live].notna()
+        & h52_ff.loc[t_live].notna()
+        & v60_ff.loc[t_live].notna()
+    )
+    top75 = mv60_ff.loc[t_live].where(elig).dropna().nlargest(75).index
+    if len(top75) == 0:
+        return A.LakehouseAlphaScanner(
+            label=LABEL, snapshot_id=m["snapshot_id"], snapshot_sha256=m["snapshot_sha256"],
+            as_of_date=str(t_live.date()), universe_count=0, top_n=top_n, sort=sort,
+            min_adv_egp=float(min_adv_egp), regime_note="Insufficient bars in snapshot.",
+            insider_flagged_count=0, thin_adv_count=0, tv_matched_count=0, rows=[],
+        )
+
+    # Regime status: 126d breadth and benchmark 10M SMA on liquid Top-75
+    breadth_pct = float((c_ff.loc[t_live, top75] > sma_126.ffill(limit=5).loc[t_live, top75]).mean() * 100.0)
+    month_ends = pd.Series(r_nom.index, index=r_nom.index).groupby(r_nom.index.to_period("M")).last().tolist()
+    bm_above_10m: bool | None = None
+    if len(month_ends) >= 10:
+        m_dates = month_ends[-11:]
+        eq_idx = [1.0]
+        r_zero = r_nom.fillna(0.0)
+        for a, b in zip(m_dates[:-1], m_dates[1:]):
+            win = (r_nom.index > a) & (r_nom.index <= b)
+            m_ret = float(((1.0 + r_zero.loc[win, top75]).prod(axis=0) - 1.0).mean())
+            eq_idx.append(eq_idx[-1] * (1.0 + m_ret))
+        bm_above_10m = bool(eq_idx[-1] >= float(np.mean(eq_idx[-10:])))
+    regime_note = ("RISK-ON (Liquid benchmark >= 10M SMA: 100% Multi-Factor HRP)" if bm_above_10m
+                   else "DEFENSIVE (Liquid benchmark < 10M SMA: 50/50 T-Bill + Gold hedge signaled)" if bm_above_10m is False
+                   else "SHORT WINDOW (<10M monthly history for SMA regime check)")
+
+    z_m = _zscore_cs(m12_ff.loc[t_live, top75])
+    z_h = _zscore_cs(h52_ff.loc[t_live, top75])
+    z_v = _zscore_cs(-v60_ff.loc[t_live, top75])
+    z_dv = _zscore_cs(-dv60_ff.loc[t_live, top75])
+    mf_score = 0.45 * z_m + 0.30 * z_h + 0.25 * z_v
+    hdlv_score = 0.50 * z_h + 0.50 * z_dv
+
+    rank_col = mf_score if sort == "mf_hrp" else hdlv_score
+    selected = rank_col.nlargest(min(top_n, len(top75))).index
+
+    hist = r_nom.loc[:t_live, selected].tail(126).fillna(0.0)
+    nz = hist.columns[hist.std() > 1e-6]
+    if len(nz) >= 3:
+        try:
+            hrp = HierarchicalRiskParity(risk_measure=RiskMeasure.VARIANCE)
+            hrp.fit(hist[nz].to_numpy())
+            w_hrp = pd.Series(hrp.weights_, index=nz).clip(lower=0.0)
+            w_hrp /= float(w_hrp.sum())
+        except Exception:
+            inv = (1.0 / v60_ff.loc[t_live, selected].clip(lower=1e-4)).fillna(1.0)
+            w_hrp = inv / float(inv.sum())
+    else:
+        inv = (1.0 / v60_ff.loc[t_live, selected].clip(lower=1e-4)).fillna(1.0)
+        w_hrp = inv / float(inv.sum())
+
+    last_bar = pdf[pdf["trade_date"] <= pd.Timestamp(t_live)].groupby("isin")["trade_date"].max().to_dict()
+    with closing(Lakehouse(h).connect(read_only=True)) as con:
+        sec_df = con.execute("SELECT isin, ticker, name FROM securities").df().set_index("isin")
+        mcap_df = con.execute("SELECT isin, CAST(value AS DOUBLE) AS mcap FROM fundamentals_snapshot "
+                              "WHERE field='market_cap' QUALIFY row_number() OVER (PARTITION BY isin ORDER BY available_at DESC) = 1").df().set_index("isin")
+        ins_df = con.execute("SELECT isin, SUM(CASE WHEN side='BUY' THEN CAST(shares AS DOUBLE) ELSE -CAST(shares AS DOUBLE) END) AS net_sh "
+                             "FROM insider_trades WHERE isin IS NOT NULL GROUP BY 1").df().set_index("isin")
+        sent_df = con.execute("SELECT isin, AVG(score_pos - score_neg) AS sent_tilt FROM text_sentiment "
+                              "WHERE isin IS NOT NULL GROUP BY 1").df().set_index("isin")
+
+    tv_map = _load_tv_ratios(enrichment_home)
+    out_rows: list[A.LakehouseAlphaRow] = []
+    insider_flagged = 0
+    thin_adv = 0
+    tv_matched = 0
+
+    def _f(v: Any) -> float | None:
+        if v is None or pd.isna(v):
+            return None
+        val_f = float(v)
+        return val_f if math.isfinite(val_f) else None
+
+    for isin in selected:
+        tkr = str(sec_df.at[isin, "ticker"]) if isin in sec_df.index else isin
+        name = str(sec_df.at[isin, "name"]) if isin in sec_df.index else tkr
+        tv_r = tv_map.get(tkr.upper(), {})
+        if tv_r:
+            tv_matched += 1
+        adv_m = float(mv60_ff.loc[t_live, isin]) / 1e6
+        ins_net = _f(ins_df.at[isin, "net_sh"]) if isin in ins_df.index else None
+        flags: list[str] = []
+        if ins_net is not None and ins_net < 0:
+            flags.append("INSIDER_SELL")
+            insider_flagged += 1
+        elif ins_net is not None and ins_net > 0:
+            flags.append("INSIDER_BUY")
+            insider_flagged += 1
+        if adv_m < 2.0:
+            flags.append("THIN_ADV")
+            thin_adv += 1
+
+        mcap_raw = _f(mcap_df.at[isin, "mcap"]) if isin in mcap_df.index else _f(tv_r.get("market_cap_basic"))
+        mcap_b = round(mcap_raw / 1e9, 2) if mcap_raw is not None else None
+        div_y = _f(tv_r.get("dividend_yield_recent"))
+        roe = _f(tv_r.get("return_on_equity"))
+        out_rows.append(A.LakehouseAlphaRow(
+            isin=isin, ticker=tkr, name=name,
+            last_bar_date=str(pd.Timestamp(last_bar.get(isin, t_live)).date()),
+            sector=str(tv_r["sector"]) if tv_r.get("sector") else None,
+            close=round(float(c_ff.loc[t_live, isin]), 2),
+            pct_of_52w_high=round(float(h52_ff.loc[t_live, isin]) * 100.0, 2),
+            mom_12_1_pct=round(float(m12_ff.loc[t_live, isin]) * 100.0 if pd.notna(m12_ff.loc[t_live, isin]) else 0.0, 2),
+            vol_60d_ann_pct=round(float(v60_ff.loc[t_live, isin]) * math.sqrt(252.0) * 100.0, 2),
+            down_vol_ann_pct=round(float(dv60_ff.loc[t_live, isin]) * math.sqrt(252.0) * 100.0, 2),
+            med_adv_egp_m=round(adv_m, 2),
+            market_cap_egp_b=mcap_b,
+            pe_ttm=round(_f(tv_r.get("price_earnings_ttm")), 2) if _f(tv_r.get("price_earnings_ttm")) is not None else None,
+            pb_fq=round(_f(tv_r.get("price_book_fq")), 2) if _f(tv_r.get("price_book_fq")) is not None else None,
+            roe_pct=round(roe, 2) if roe is not None else None,
+            div_yield_pct=round(div_y, 2) if div_y is not None else None,
+            mf_score=round(float(mf_score.loc[isin]), 2),
+            hdlv_score=round(float(hdlv_score.loc[isin]), 2),
+            hrp_weight_pct=round(float(w_hrp.get(isin, 0.0)) * 100.0, 2),
+            insider_net_shares=round(ins_net, 0) if ins_net is not None else None,
+            sent_tilt=round(float(sent_df.at[isin, "sent_tilt"]), 3) if isin in sent_df.index and pd.notna(sent_df.at[isin, "sent_tilt"]) else None,
+            flags=flags,
+        ))
+
+    res = A.LakehouseAlphaScanner(
+        label=LABEL, snapshot_id=m["snapshot_id"], snapshot_sha256=m["snapshot_sha256"],
+        as_of_date=str(t_live.date()), universe_count=int(len(top75)), top_n=len(out_rows),
+        sort=sort, min_adv_egp=float(min_adv_egp),
+        regime_bm_above_10m_sma=bm_above_10m, regime_breadth_126_pct=round(breadth_pct, 1),
+        regime_note=regime_note, insider_flagged_count=insider_flagged, thin_adv_count=thin_adv,
+        tv_matched_count=tv_matched, rows=out_rows,
+    )
+    _ALPHA_CACHE[cache_key] = res
+    return res
+
+
+def alpha_csv(scanner: A.LakehouseAlphaScanner) -> bytes:
+    df = pd.DataFrame([r.model_dump() for r in scanner.rows])
+    if "flags" in df.columns:
+        df["flags"] = df["flags"].apply(lambda fs: ";".join(fs) if fs else "")
+    return df.to_csv(index=False).encode("utf-8")
 

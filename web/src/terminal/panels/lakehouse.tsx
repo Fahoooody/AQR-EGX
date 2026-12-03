@@ -225,3 +225,82 @@ export function ScreenerPanel() {
     </Pane>
   );
 }
+
+const fmtOpt = (v: number | null | undefined, suffix = "") => (v == null ? "—" : `${v.toLocaleString("en-US", { maximumFractionDigits: 2 })}${suffix}`);
+
+export function AlphaScannerPanel() {
+  const t = useT();
+  const [sort, setSort] = useState<"mf_hrp" | "hdlv_hrp">("mf_hrp");
+  const [topN, setTopN] = useState(30);
+  const [minAdvM, setMinAdvM] = useState("0.5");
+  const advEgp = Math.max(0, Number(minAdvM) || 0) * 1_000_000;
+  const q = useQuery({
+    queryKey: ["lakehouse", "alpha-scanner", sort, topN, advEgp],
+    queryFn: () => api.lakehouseAlphaScanner(sort, topN, advEgp),
+  });
+  const d = q.data?.data;
+
+  return (
+    <Pane ctx={<Banner />} col label={t("Alpha & HRP scanner")}>
+      {d ? (
+        <>
+          <Metrics items={[
+            { label: "As of", value: d.as_of_date, sub: `${d.universe_count} liquid` },
+            { label: "Regime", value: d.regime_bm_above_10m_sma === false ? "DEFENSIVE" : d.regime_bm_above_10m_sma ? "RISK-ON" : "N/A",
+              sub: d.regime_breadth_126_pct != null ? `${d.regime_breadth_126_pct}% >126d` : undefined },
+            { label: "Allocated", value: `${d.top_n} HRP`, sub: `${d.tv_matched_count} w/ TV ratios` },
+            { label: "Alerts", value: `${d.insider_flagged_count} ins · ${d.thin_adv_count} thin`, sub: d.regime_note.slice(0, 42) },
+          ]} />
+        </>
+      ) : null}
+      <div className="t-row" role="group" aria-label={t("Alpha & HRP scanner")}>
+        <fieldset className="t-fs">
+          <legend>{t("Rank")}</legend>
+          {([["mf_hrp", "Multi-Factor + HRP"], ["hdlv_hrp", "52W High + DownVol"]] as const).map(([v, l]) => (
+            <label key={v}><input type="radio" name="alpha-sort" checked={sort === v} onChange={() => setSort(v)} /> {l}</label>
+          ))}
+        </fieldset>
+        <label>Top N <select value={topN} onChange={(e) => setTopN(Number(e.target.value))}>
+          {[15, 20, 30, 50].map((n) => <option key={n} value={n}>{n}</option>)}
+        </select></label>
+        <label>Min ADV (M EGP) <input value={minAdvM} onChange={(e) => setMinAdvM(e.target.value)} dir="ltr" size={6} /></label>
+        <a className="t-iconbtn outline" href={api.lakehouseAlphaExportUrl(sort, topN, advEgp)} download>{t("Export CSV")}</a>
+      </div>
+      {q.isLoading ? <TLoading what={t("Computing HRP & factors")} /> : q.error || !d ? <TError error={q.error} /> : (
+        <div className="t-scroll fill" style={{ overflow: "auto" }}>
+          <table className="dt">
+            <thead>
+              <tr>
+                <th>#</th><th>Ticker</th><th>Name</th><th>Sector</th><th className="num">Close</th>
+                <th className="num">52W%</th><th className="num">12-1M%</th><th className="num">DnVol%</th>
+                <th className="num">ADV M</th><th className="num">P/E</th><th className="num">P/B</th>
+                <th className="num">Div%</th><th className="num">ROE%</th><th className="num">HRP Wt%</th><th>Flags</th>
+              </tr>
+            </thead>
+            <tbody>
+              {d.rows.map((r, i) => (
+                <tr key={r.isin}>
+                  <td>{i + 1}</td>
+                  <td><strong>{r.ticker}</strong></td>
+                  <td title={`${r.isin} (${r.last_bar_date})`}>{r.name}</td>
+                  <td>{r.sector ?? "—"}</td>
+                  <td className="num">{fmtOpt(r.close)}</td>
+                  <td className="num">{fmtOpt(r.pct_of_52w_high, "%")}</td>
+                  <td className="num">{fmtOpt(r.mom_12_1_pct, "%")}</td>
+                  <td className="num">{fmtOpt(r.down_vol_ann_pct, "%")}</td>
+                  <td className="num">{fmtOpt(r.med_adv_egp_m)}</td>
+                  <td className="num">{fmtOpt(r.pe_ttm)}</td>
+                  <td className="num">{fmtOpt(r.pb_fq)}</td>
+                  <td className="num">{fmtOpt(r.div_yield_pct, "%")}</td>
+                  <td className="num">{fmtOpt(r.roe_pct, "%")}</td>
+                  <td className="num"><strong>{fmtOpt(r.hrp_weight_pct, "%")}</strong></td>
+                  <td>{r.flags.length ? r.flags.join(", ") : "OK"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Pane>
+  );
+}

@@ -2,7 +2,7 @@
 // statically pulling dockview-react and all 32 panel bundles into the initial main chunk.
 import type { WorkspaceId } from "../lib";
 
-export const TERMINAL_PANEL_COUNT = 32;
+export const TERMINAL_PANEL_COUNT = 33;
 
 export const WS_LABEL: Record<WorkspaceId, string> = {
   market: "Daily / Market",

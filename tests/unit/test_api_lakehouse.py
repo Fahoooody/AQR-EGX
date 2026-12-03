@@ -131,6 +131,18 @@ def test_exports_csv_and_parquet_keep_the_filters(client):
 def test_503_without_a_lakehouse_home(tmp_path, monkeypatch):
     monkeypatch.setenv("EGXLAB_LAKEHOUSE", str(tmp_path / "nothing"))
     c = TestClient(create_app(load_settings(None, home=tmp_path / "h", mode="demo"), port=PORT, token="t"), base_url=ORIGIN)
-    for u in ("status", "table/securities", "export/securities"):
+    for u in ("status", "table/securities", "export/securities", "alpha-scanner"):
         r = c.get(f"/api/v1/lakehouse/{u}")
         assert r.status_code == 503 and r.json()["error"]["code"] == "lakehouse_unavailable" and "EGXLAB_LAKEHOUSE" in r.json()["error"]["message"]
+
+
+def test_alpha_scanner_json_and_csv(client, snap):
+    r = client.get("/api/v1/lakehouse/alpha-scanner?sort=mf_hrp&top_n=10&min_adv_egp=0")
+    assert r.status_code == 200
+    d = r.json()["data"]
+    assert d["label"] == "RESEARCH_ONLY" and d["snapshot_id"] == snap["snapshot_id"]
+    assert d["sort"] == "mf_hrp" and isinstance(d["rows"], list)
+    assert client.get("/api/v1/lakehouse/alpha-scanner?sort=bad").status_code == 400
+    csv_r = client.get("/api/v1/lakehouse/alpha-scanner?format=csv&min_adv_egp=0")
+    assert csv_r.status_code == 200 and "text/csv" in csv_r.headers["content-type"]
+    assert csv_r.headers["x-lakehouse-snapshot"] == snap["snapshot_id"]

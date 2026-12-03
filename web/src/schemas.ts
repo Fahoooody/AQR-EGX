@@ -1726,3 +1726,48 @@ export const LakehouseStatus = z.object({
   }).passthrough().nullable(),
 });
 export type TLakehouseStatus = z.infer<typeof LakehouseStatus>;
+
+export const LakehouseAlphaRow = z.object({
+  isin: z.string(),
+  ticker: z.string(),
+  name: z.string(),
+  last_bar_date: z.string(),
+  sector: z.string().nullable().optional(),
+  close: z.number(),
+  pct_of_52w_high: z.number(),
+  mom_12_1_pct: z.number(),
+  vol_60d_ann_pct: z.number(),
+  down_vol_ann_pct: z.number(),
+  med_adv_egp_m: z.number(),
+  market_cap_egp_b: z.number().nullable().optional(),
+  pe_ttm: z.number().nullable().optional(),
+  pb_fq: z.number().nullable().optional(),
+  roe_pct: z.number().nullable().optional(),
+  div_yield_pct: z.number().nullable().optional(),
+  mf_score: z.number(),
+  hdlv_score: z.number(),
+  hrp_weight_pct: z.number(),
+  insider_net_shares: z.number().nullable().optional(),
+  sent_tilt: z.number().nullable().optional(),
+  flags: z.array(z.string()).default([]),
+});
+
+export const LakehouseAlphaScanner = z.object({
+  label: z.string(),
+  snapshot_id: z.string(),
+  snapshot_sha256: z.string(),
+  as_of_date: z.string(),
+  universe_count: z.number(),
+  top_n: z.number(),
+  sort: z.string(),
+  min_adv_egp: z.number(),
+  regime_bm_above_10m_sma: z.boolean().nullable().optional(),
+  regime_breadth_126_pct: z.number().nullable().optional(),
+  regime_note: z.string(),
+  insider_flagged_count: z.number(),
+  thin_adv_count: z.number(),
+  tv_matched_count: z.number(),
+  rows: z.array(LakehouseAlphaRow),
+});
+export type TLakehouseAlphaRow = z.infer<typeof LakehouseAlphaRow>;
+export type TLakehouseAlphaScanner = z.infer<typeof LakehouseAlphaScanner>;

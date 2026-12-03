@@ -240,6 +240,10 @@ export const api = {
   lakehouseTableUrl: (view: string, q: LakeQuery = {}) => `/api/v1/lakehouse/table/${enc(view)}${lakeQs(q)}`,
   lakehouseExportUrl: (view: string, format: "csv" | "parquet", q: LakeQuery = {}) =>
     `/api/v1/lakehouse/export/${enc(view)}${lakeQs({ ...q, format })}`,
+  lakehouseAlphaScanner: (sort: "mf_hrp" | "hdlv_hrp" = "mf_hrp", topN = 30, minAdvEgp = 500_000) =>
+    get(`/lakehouse/alpha-scanner?sort=${enc(sort)}&top_n=${topN}&min_adv_egp=${minAdvEgp}`, S.LakehouseAlphaScanner),
+  lakehouseAlphaExportUrl: (sort: "mf_hrp" | "hdlv_hrp" = "mf_hrp", topN = 30, minAdvEgp = 500_000) =>
+    `/api/v1/lakehouse/alpha-scanner?sort=${enc(sort)}&top_n=${topN}&min_adv_egp=${minAdvEgp}&format=csv`,
   aerOverview: () => get("/research/aer", S.AerOverviewOut),
   aerSync: (body: { quotes_only?: boolean; news_only?: boolean; disclosures_only?: boolean } = {}) =>
     send("POST", "/actions/aer-sync", body, S.AerSyncOut),

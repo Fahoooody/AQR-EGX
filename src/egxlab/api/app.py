@@ -621,6 +621,21 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         return Response(LAKE.export_bytes(t, fmt), media_type=LAKE.FORMATS[fmt], headers={
             "content-disposition": f'attachment; filename="{name}.{fmt}"', "x-research-label": LAKE.LABEL, "x-lakehouse-snapshot": snap})
 
+    def lake_alpha(request: Request) -> Response:
+        sort = request.query_params.get("sort") or "mf_hrp"
+        top_n = _qp_strict_int(request, "top_n", 30)
+        raw_adv = request.query_params.get("min_adv_egp")
+        try:
+            min_adv = float(raw_adv) if raw_adv not in (None, "") else 500_000.0
+        except ValueError:
+            raise ValueError("min_adv_egp must be a number") from None
+        data = LAKE.alpha_scanner(sort=sort, top_n=top_n, min_adv_egp=min_adv, enrichment_home=enrichment_home)
+        if request.query_params.get("format") == "csv":
+            return Response(LAKE.alpha_csv(data), media_type="text/csv", headers={
+                "content-disposition": 'attachment; filename="alpha_hrp_scanner.csv"',
+                "x-research-label": LAKE.LABEL, "x-lakehouse-snapshot": data.snapshot_id})
+        return _ok(A.Envelope[A.LakehouseAlphaScanner](meta=svc.meta("RESEARCH", notes=[LAKE.LABEL]), data=data))
+
     def quant_run(_: Request, p: A.QuantRunIn) -> Any:
         return A.Envelope[A.QuantRunResult](meta=svc.meta("RESEARCH"), data=quant.run(p))
 
@@ -800,6 +815,7 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
             meta=svc.meta("RESEARCH", notes=[LAKE.LABEL]), data=LAKE.status())))),
         R("/api/v1/lakehouse/table/{name}", lake(lake_table)),
         R("/api/v1/lakehouse/export/{name}", lake(lake_export)),
+        R("/api/v1/lakehouse/alpha-scanner", lake(lake_alpha)),
         R("/api/v1/quant/engines", read(lambda r: A.Envelope[A.QuantEngines](meta=svc.meta("RESEARCH"), data=quant.engines()))),
         R("/api/v1/quant/experiments",
           read(lambda r: A.Envelope[A.QuantExperimentList](meta=svc.meta("RESEARCH"), data=quant.experiments()))),

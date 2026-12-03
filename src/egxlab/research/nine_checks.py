@@ -20,6 +20,7 @@ median gap between filings; overdue above 1.5 x). Too little history gives UNKNO
 """
 from __future__ import annotations
 
+from contextlib import closing
 from datetime import date, datetime
 from typing import Any
 
@@ -106,26 +107,25 @@ def filing_cadence(available_at: list[datetime], knowledge_ts: datetime) -> dict
 
 def nine_checks(home: Any, isin: str, knowledge_ts: datetime, *, bank: bool = False) -> dict[str, Any]:
     """F-score and anomaly flags for ``isin`` from the lakehouse as known at ``knowledge_ts`` (point in time)."""
-    con = Lakehouse(home).connect()
-    fund = fundamentals_asof(con, knowledge_ts)              # raises NoFundamentals: nothing is scored from nothing
-    g = fund[fund["isin"] == isin]
-    periods = {d: {r.field: float(r.value) for r in gg.itertuples()} for d, gg in g.groupby("as_of_date")}
-    out: dict[str, Any] = {"isin": isin, "knowledge_ts": knowledge_ts.isoformat()}
-    if periods:
-        cur_d = max(periods)
-        prev_d = next((d for d in sorted(periods, reverse=True) if 320 <= (pd.Timestamp(cur_d) - pd.Timestamp(d)).days <= 410), None)
-        out["f_score"] = piotroski(periods[cur_d], periods.get(prev_d), bank=bank) | {
-            "current_period": pd.Timestamp(cur_d).date().isoformat(),
-            "prior_period": None if prev_d is None else pd.Timestamp(prev_d).date().isoformat()}
-    else:
-        out["f_score"] = {"score": None, "n_known": 0, "note": f"{UNKNOWN}: no fundamentals for {isin}"}
-    closes = closes_asof(con, knowledge_ts)
-    c = closes[closes["isin"] == isin]
-    vol = pd.Series(c["volume"].to_numpy(), index=[pd.Timestamp(d).date() for d in c["trade_date"]])
-    out["unusual_volume"] = unusual_volume(vol, knowledge_ts.date()) if len(c) else {"flag": UNKNOWN, "reason": "no bars"}
-    out["filing_cadence"] = filing_cadence([pd.Timestamp(t).to_pydatetime() for t in g["available_at"].unique()],
-                                           knowledge_ts)
-    return out
+    with closing(Lakehouse(home).connect(read_only=True)) as con:
+        fund = fundamentals_asof(con, knowledge_ts)          # raises NoFundamentals: nothing is scored from nothing
+        g = fund[fund["isin"] == isin]
+        periods = {d: {r.field: float(r.value) for r in gg.itertuples()} for d, gg in g.groupby("as_of_date")}
+        out: dict[str, Any] = {"isin": isin, "knowledge_ts": knowledge_ts.isoformat()}
+        if periods:
+            cur_d = max(periods)
+            prev_d = next((d for d in sorted(periods, reverse=True) if 320 <= (pd.Timestamp(cur_d) - pd.Timestamp(d)).days <= 410), None)
+            out["f_score"] = piotroski(periods[cur_d], periods.get(prev_d), bank=bank) | {
+                "current_period": pd.Timestamp(cur_d).date().isoformat(),
+                "prior_period": None if prev_d is None else pd.Timestamp(prev_d).date().isoformat()}
+        else:
+            out["f_score"] = {"score": None, "n_known": 0, "note": f"{UNKNOWN}: no fundamentals for {isin}"}
+        c = closes_asof(con, knowledge_ts, isins=[isin])
+        vol = pd.Series(c["volume"].to_numpy(), index=[pd.Timestamp(d).date() for d in c["trade_date"]])
+        out["unusual_volume"] = unusual_volume(vol, knowledge_ts.date()) if len(c) else {"flag": UNKNOWN, "reason": "no bars"}
+        out["filing_cadence"] = filing_cadence([pd.Timestamp(t).to_pydatetime() for t in g["available_at"].unique()],
+                                               knowledge_ts)
+        return out
 
 
 __all__ = ["UNKNOWN", "filing_cadence", "nine_checks", "piotroski", "unusual_volume"]
