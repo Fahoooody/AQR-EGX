@@ -245,6 +245,7 @@ export const api = {
     excludeInsiderSell?: boolean; excludeThinAdv?: boolean; maxSectorPct?: number;
     maxPe?: number | null; minRoe?: number | null;
     mode?: "target" | "rebalance"; minTradeEgp?: number; shariahOnly?: boolean;
+    excludeTickers?: string[];
   } = {}) => {
     const q = new URLSearchParams({
       sort: p.sort ?? "mf_hrp", top_n: String(p.topN ?? 30), min_adv_egp: String(p.minAdvEgp ?? 500_000),
@@ -258,6 +259,7 @@ export const api = {
     });
     if (p.maxPe != null && p.maxPe > 0) q.set("max_pe", String(p.maxPe));
     if (p.minRoe != null) q.set("min_roe", String(p.minRoe));
+    if (p.excludeTickers !== undefined) q.set("exclude_tickers", p.excludeTickers.join(","));
     return get(`/lakehouse/alpha-scanner?${q}`, S.LakehouseAlphaScanner);
   },
   lakehouseAlphaExportUrl: (p: {
@@ -265,6 +267,7 @@ export const api = {
     excludeInsiderSell?: boolean; excludeThinAdv?: boolean; maxSectorPct?: number;
     maxPe?: number | null; minRoe?: number | null;
     mode?: "target" | "rebalance"; minTradeEgp?: number; shariahOnly?: boolean;
+    excludeTickers?: string[];
   } = {}) => {
     const q = new URLSearchParams({
       sort: p.sort ?? "mf_hrp", top_n: String(p.topN ?? 30), min_adv_egp: String(p.minAdvEgp ?? 500_000),
@@ -279,8 +282,12 @@ export const api = {
     });
     if (p.maxPe != null && p.maxPe > 0) q.set("max_pe", String(p.maxPe));
     if (p.minRoe != null) q.set("min_roe", String(p.minRoe));
+    if (p.excludeTickers !== undefined) q.set("exclude_tickers", p.excludeTickers.join(","));
     return `/api/v1/lakehouse/alpha-scanner?${q}`;
   },
+  scannerPortfolio: () => get("/research/scanner-portfolio", S.ScannerPortfolioOut),
+  saveScannerPortfolio: (body: { positions: Record<string, number>; cash_egp: number; excluded_tickers: string[] }) =>
+    send("POST", "/actions/scanner-portfolio", body, S.ScannerPortfolioOut),
   aerOverview: () => get("/research/aer", S.AerOverviewOut),
   aerSync: (body: { quotes_only?: boolean; news_only?: boolean; disclosures_only?: boolean } = {}) =>
     send("POST", "/actions/aer-sync", body, S.AerSyncOut),

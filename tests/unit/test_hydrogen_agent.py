@@ -437,3 +437,47 @@ def test_hydrogen_mid_loop_error_preserves_session_previous_interaction_id(tmp_p
 
     r3 = client.post("/api/v1/agent/chat", json={"message": "try again", "session_id": sid}, headers=_headers()).json()["data"]
     assert r3["ok"] is True and turn_calls[3]["previous_interaction_id"] == "int_good_1"
+
+
+def test_hydrogen_alpha_scanner_tool_and_privacy_gate(tmp_path, monkeypatch):
+    from datetime import date, datetime, timezone
+    from decimal import Decimal
+    import pandas as pd
+    from egxlab.agents.hydrogen import _ExecutionContext
+    from egxlab.lakehouse.research_snapshot import build_research_snapshot
+    from tests.unit.investor_lake import START, make_home
+
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    monkeypatch.delenv("EGXLAB_HYDROGEN_ALLOW_PRIVATE_CLOUD", raising=False)
+
+    utc = timezone.utc
+    lake = make_home(tmp_path / "lake", {"EG0001": [(10 + i, 5_000_000) for i in range(6)], "EG0002": [(20 + i, 4_000_000) for i in range(6)]})
+    lake.append("securities", pd.DataFrame([
+        {"source_id": "X", "isin": i, "ticker": t, "name": t, "first_trade_date": START, "last_trade_date": None, "status": "ACTIVE", "available_at": datetime(2025, 6, 1, tzinfo=utc), "observed_at": None}
+        for i, t in (("EG0001", "AAA"), ("EG0002", "BBB"))
+    ]), source_id="X", source_path="syn", source_sha256="s", recorded_at=datetime(2030, 1, 1, tzinfo=utc))
+    lake.append("macro_series", pd.DataFrame([
+        {"source_id": "X", "series_id": "EG.TBILL.YIELD.MONTHLY", "period_date": date(2024, 12, 1), "value": Decimal("0.365"), "unit": "u", "available_at": datetime(2024, 12, 31, tzinfo=utc), "observed_at": None},
+        {"source_id": "X", "series_id": "EG.CPI.INDEX", "period_date": date(2024, 12, 1), "value": Decimal("100"), "unit": "u", "available_at": datetime(2024, 12, 31, tzinfo=utc), "observed_at": None},
+        {"source_id": "X", "series_id": "EG.USDEGP.DAILY", "period_date": date(2025, 1, 1), "value": Decimal("50"), "unit": "u", "available_at": datetime(2024, 12, 31, tzinfo=utc), "observed_at": None},
+    ]), source_id="X", source_path="syn", source_sha256="m", recorded_at=datetime(2030, 1, 1, tzinfo=utc))
+    build_research_snapshot(lake.home, knowledge_ts=datetime(2031, 1, 1, tzinfo=utc))
+    monkeypatch.setenv("EGXLAB_LAKEHOUSE", str(lake.home))
+
+    client, app, _ = _make_demo_client(tmp_path / "hg_alpha")
+    hg = app.state.hydrogen
+    assert any(t["name"] == "get_alpha_scanner" for t in client.get("/api/v1/agent/status").json()["data"]["tools"])
+
+    # Cloud context blocks mode='rebalance' by default (privacy guard), allows mode='target'
+    cloud_ctx = _ExecutionContext(allow_live_quota=False, ui_actions=[], is_cloud=True)
+    reb_blocked, ok_reb, _ = hg._invoke_tool("get_alpha_scanner", {"mode": "rebalance"}, cloud_ctx)
+    assert not ok_reb and "stays local by default" in reb_blocked["error"]
+
+    tgt_ok, ok_tgt, _ = hg._invoke_tool("get_alpha_scanner", {"mode": "target"}, cloud_ctx)
+    assert ok_tgt and len(tgt_ok["rows"]) == 2
+
+    # Local fallback chat recognizes 'alpha rebalance' command cleanly
+    chat = client.post("/api/v1/agent/chat", json={"message": "alpha rebalance"}, headers=_headers()).json()["data"]
+    assert any(t["tool"] == "get_alpha_scanner" and t["ok"] for t in chat["tool_traces"])
+    assert "Alpha & HRP Scanner" in chat["reply"]

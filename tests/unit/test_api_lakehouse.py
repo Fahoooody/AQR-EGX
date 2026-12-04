@@ -220,13 +220,39 @@ def test_alpha_scanner_rebalance_shariah_and_aer_overlays(lake, snap, tmp_path):
     assert rebal.rebalance_buy_egp > 0 and rebal.rebalance_sell_egp > 0 and rebal.rebalance_fees_egp > 0
     assert rebal.ledger_positions_count == 3 and rebal.ledger_cash_egp == 12_000.0
 
-    # Check HTTP route forwards mode, shariah_only, and aer_db_path
+    # Check HTTP route forwards mode, shariah_only, and aer_db_path + scanner portfolio tracker endpoints
+    holdings_file = tmp_path / "holdings.json"
     c = TestClient(create_app(
         load_settings(None, home=tmp_path / "h2", mode="demo"),
-        port=PORT, token="t", enrichment_home=enrich, aer_db_path=aer_db,
+        port=PORT, token="t", enrichment_home=enrich, aer_db_path=aer_db, aer_holdings_path=holdings_file,
     ), base_url=ORIGIN)
     resp = c.get("/api/v1/lakehouse/alpha-scanner?mode=rebalance&min_adv_egp=0&exclude_thin_adv=false&max_sector_pct=100")
     assert resp.status_code == 200
     body = resp.json()["data"]
     assert body["mode"] == "rebalance" and body["upcoming_events_count"] >= 1
     assert any("NEG_NEWS" in row["flags"] for row in body["rows"])
+
+    # Save tracker positions, cash & exclude_tickers via POST /api/v1/actions/scanner-portfolio
+    post_r = c.post(
+        "/api/v1/actions/scanner-portfolio",
+        headers={"origin": ORIGIN, "x-egx-session": "t"},
+        json={"positions": {"AAA": 50}, "cash_egp": 25000.0, "excluded_tickers": ["BBB"]},
+    )
+    assert post_r.status_code == 200 and post_r.json()["data"]["positions"] == {"AAA": 50}
+    get_r = c.get("/api/v1/research/scanner-portfolio")
+    assert get_r.status_code == 200 and get_r.json()["data"]["excluded_tickers"] == ["BBB"]
+
+    # Scanner uses saved Portfolio Tracker when ledger is empty and excludes BBB before HRP weighting
+    tracked = c.get("/api/v1/lakehouse/alpha-scanner?mode=rebalance&min_adv_egp=0&exclude_thin_adv=false&max_sector_pct=100").json()["data"]
+    assert tracked["ledger_source"] == "scanner_portfolio" and tracked["excluded_tickers"] == ["BBB"]
+    assert [r["ticker"] for r in tracked["rows"]] == ["AAA"] and tracked["rows"][0]["current_shares"] == 50
+
+    # Verify Finance real estate development stays eligible while Investment Managers fails sector check
+    assert LAKE._shariah_proxy({
+        "sector": "Finance", "industry": "Real Estate Development",
+        "market_cap_basic": 1e9, "total_debt": 1e8, "cash_n_short_term_invest_fq": 1e8,
+    })[0] == "PASS"
+    assert LAKE._shariah_proxy({
+        "sector": "Finance", "industry": "Investment Managers",
+        "market_cap_basic": 1e9, "total_debt": 1e8, "cash_n_short_term_invest_fq": 1e8,
+    })[0] == "FAIL_SECTOR"

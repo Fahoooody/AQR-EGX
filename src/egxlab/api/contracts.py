@@ -1952,6 +1952,28 @@ class LakehouseAlphaRow(Model):
     quality_score_4: int | None = None
 
 
+class LakehouseRegimePoint(Model):
+    date: str
+    bm_index: float
+    sma_10m: float | None = None
+    dist_pct: float | None = None
+    risk_on: bool | None = None
+
+
+class ScannerPortfolioIn(Model):
+    positions: dict[str, int] = Field(default_factory=dict)
+    cash_egp: float = 0.0
+    excluded_tickers: list[str] = Field(default_factory=list)
+
+
+class ScannerPortfolioOut(Model):
+    ok: bool = True
+    message: str = ""
+    positions: dict[str, int] = Field(default_factory=dict)
+    cash_egp: float = 0.0
+    excluded_tickers: list[str] = Field(default_factory=list)
+
+
 class LakehouseAlphaScanner(Model):
     label: str
     snapshot_id: str
@@ -1996,4 +2018,7 @@ class LakehouseAlphaScanner(Model):
     upcoming_events_count: int = 0
     material_news_flagged_count: int = 0
     shariah_pass_count: int = 0
+    excluded_tickers: list[str] = Field(default_factory=list)
+    ledger_source: str = "ledger"
+    regime_series: list[LakehouseRegimePoint] = Field(default_factory=list)
     rows: list[LakehouseAlphaRow]

@@ -11,7 +11,7 @@ import pandas as pd
 from egxlab.staging.core import EgxCalendar
 
 from .asof import bars_asof
-from .consensus import COLUMNS, PRICES, ConsensusRule, _open_flag, _valid, consensus
+from .consensus import COLUMNS, PRICES, ConsensusRule, _num_col, _open_flag, _open_flag_mask, _valid, _valid_mask, consensus
 from .sources._common import combined_sha
 from .sources.bars_collector import collector_bars
 from .sources.bars_eodhd import eodhd_bars
@@ -41,13 +41,50 @@ def _single(r: pd.Series, rule: ConsensusRule) -> pd.Series:
 
 
 def _tiers(asof: pd.DataFrame, rule: ConsensusRule) -> pd.DataFrame:
-    """consensus() over every (isin, date); one-source bars skip the per-group loop (same result, see the test)."""
+    """consensus() over every (isin, date); one-source bars use a vectorized pass (identical output to _single)."""
+    if asof.empty:
+        return pd.DataFrame(columns=COLUMNS)
     n = asof.groupby(["isin", "trade_date"])["source_id"].transform("size")
     one, many = asof[n == 1], asof[n > 1]
     parts = [consensus(many, rule)] if len(many) else []
     if len(one):
-        parts.append(pd.concat([one[["isin", "trade_date"]].reset_index(drop=True),
-                                one.apply(_single, axis=1, rule=rule).reset_index(drop=True)], axis=1))
+        one_r = one.reset_index(drop=True)
+        ok = _valid_mask(one_r)
+        oflag = _open_flag_mask(one_r)
+        sids = one_r["source_id"].astype(str).to_numpy()
+        o = _num_col(one_r, "open")
+        h = _num_col(one_r, "high")
+        l = _num_col(one_r, "low")
+        c = _num_col(one_r, "close")
+        v = _num_col(one_r, "volume")
+        close_only = ok & (~np.isfinite(o)) & (~np.isfinite(h)) & (~np.isfinite(l))
+        flags_arr = np.full(len(one_r), "", dtype=object)
+        for idx in range(len(one_r)):
+            if not ok[idx]:
+                flags_arr[idx] = f"OHLC_INVALID:{sids[idx]}"
+            else:
+                fl = []
+                if oflag[idx]:
+                    fl.append(f"OPEN_OUTSIDE_RANGE:{sids[idx]}")
+                if close_only[idx]:
+                    fl.append("CLOSE_ONLY")
+                if fl:
+                    flags_arr[idx] = ",".join(fl)
+        parts.append(pd.DataFrame({
+            "isin": one_r["isin"].to_numpy(),
+            "trade_date": one_r["trade_date"].to_numpy(),
+            "open": np.where(ok, o, np.nan),
+            "high": np.where(ok, h, np.nan),
+            "low": np.where(ok, l, np.nan),
+            "close": np.where(ok, c, np.nan),
+            "volume": np.where(ok, v, np.nan),
+            "tier": np.where(ok, "C", "X"),
+            "n_sources": 1,
+            "agreeing_sources": np.where(ok, sids, ""),
+            "outlier_sources": "",
+            "flags": flags_arr,
+            "rule_version": rule.version,
+        }))
     return pd.concat(parts, ignore_index=True)[COLUMNS]
 
 

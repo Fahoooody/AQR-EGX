@@ -23,6 +23,7 @@ import httpx
 
 from egxlab.api import contracts as A
 from egxlab.api import enrichment_view as EV
+from egxlab.api import lakehouse_view as LAKE
 from egxlab.api import status as STATUS
 from egxlab.api.catch_up import collection_catch_up
 from egxlab.api.market_view import MarketService
@@ -187,6 +188,8 @@ class HydrogenService:
         macro_home: Path | None = None,
         disclosure_home: Path | None = None,
         enrichment_home: Path | None = None,
+        aer_db_path: Path | None = None,
+        aer_holdings_path: Path | None = None,
         http_post: Callable[[dict[str, Any], str], dict[str, Any]] | None = None,
     ) -> None:
         self.svc = svc
@@ -200,6 +203,8 @@ class HydrogenService:
         self.macro_home = Path(macro_home) if macro_home else None
         self.disclosure_home = Path(disclosure_home) if disclosure_home else None
         self.enrichment_home = Path(enrichment_home) if enrichment_home else None
+        self.aer_db_path = Path(aer_db_path) if aer_db_path else None
+        self.aer_holdings_path = Path(aer_holdings_path) if aer_holdings_path else None
         self._http_post = http_post
         self._lock = threading.Lock()
         self._sessions: dict[str, dict[str, Any]] = {}
@@ -217,6 +222,7 @@ class HydrogenService:
             "get_research_enrichment": self._tool_get_research_enrichment,
             "get_corporate_actions_and_fundamentals": self._tool_get_corporate_actions_and_fundamentals,
             "get_admission_readiness": self._tool_get_admission_readiness,
+            "get_alpha_scanner": self._tool_get_alpha_scanner,
             "ask_library": self._tool_ask_library,
             "get_ml_status": self._tool_get_ml_status,
             "list_quant_engines": self._tool_list_quant_engines,
@@ -600,6 +606,27 @@ class HydrogenService:
             names = [e.get("name") for e in (q.get("engines") or [])]
             sections.append(f"Quant workbench ({len(names)} engines): {', '.join(map(str, names[:8]))}.")
 
+        if any(w in lower for w in ("alpha", "hrp", "rebalance", "shariah", "regime", "scanner")):
+            sc = run(
+                "get_alpha_scanner",
+                {
+                    "mode": "rebalance" if "rebalance" in lower else "target",
+                    "shariah_only": "shariah" in lower,
+                    "top_n": 15,
+                },
+            )
+            if sc.get("ok"):
+                top_syms = ", ".join(
+                    f"{r['ticker']} ({r['action']} {r['hrp_weight_pct']}%)" for r in (sc.get("rows") or [])[:5]
+                )
+                sections.append(
+                    f"Alpha & HRP Scanner ({sc.get('as_of_date')}, {sc.get('mode')}, "
+                    f"10M SMA dist={sc.get('regime_bm_sma_dist_pct')}%, breadth={sc.get('regime_breadth_126_pct')}%): "
+                    f"top picks: {top_syms or 'none'}."
+                )
+            else:
+                sections.append(f"Alpha & HRP Scanner unavailable: {sc.get('error')}")
+
         if _PRIVATE_PROMPT_RE.search(message) or "overview" in lower:
             if any(
                 k in lower
@@ -941,6 +968,79 @@ class HydrogenService:
             "outcome_state": outcome.get("state"),
             "securities": (doc.get("counts") or {}).get("securities"),
             "message": f"Built snapshot {snap_path.name} offline (outcome={outcome.get('state')}, 0 quota).",
+        }
+
+    def _tool_get_alpha_scanner(self, args: dict[str, Any], ctx: _ExecutionContext) -> dict[str, Any]:
+        mode = str(args.get("mode") or "target").strip().lower()
+        if mode == "rebalance" and getattr(ctx, "is_cloud", False) and not _allow_private_cloud():
+            return {
+                "ok": False,
+                "error": (
+                    "Rebalance diff uses local ledger/tracker holdings and stays local by default. "
+                    "Set EGXLAB_HYDROGEN_ALLOW_PRIVATE_CLOUD=1 to opt in, or ask for mode='target'."
+                ),
+            }
+        sort = str(args.get("sort") or "mf_hrp").strip().lower()
+        top_n = min(max(5, int(args.get("top_n") or 15)), 50)
+        capital_egp = float(args.get("capital_egp") or 100_000.0)
+        shariah_only = bool(args.get("shariah_only") or False)
+        sp = LAKE.load_scanner_portfolio(self.aer_holdings_path)
+        raw_excl = args.get("exclude_tickers")
+        excl = [str(x).strip().upper() for x in raw_excl if str(x).strip()] if isinstance(raw_excl, list) else sp.excluded_tickers
+        led_pos, led_cash = LAKE.read_ledger_positions(self.svc)
+        if led_pos:
+            eff_pos, eff_cash, led_src = led_pos, led_cash, "ledger"
+        else:
+            eff_pos, eff_cash, led_src = sp.positions, sp.cash_egp, ("scanner_portfolio" if sp.positions else "ledger")
+        try:
+            res = LAKE.alpha_scanner(
+                sort=sort,
+                top_n=top_n,
+                capital_egp=capital_egp,
+                shariah_only=shariah_only,
+                mode=mode,
+                ledger_positions=eff_pos,
+                ledger_cash_egp=eff_cash,
+                ledger_source=led_src,
+                exclude_tickers=excl,
+                aer_db_path=self.aer_db_path,
+                enrichment_home=self.enrichment_home,
+            )
+        except (LAKE.Unavailable, ValueError) as exc:
+            return {"ok": False, "error": str(exc)}
+        return {
+            "ok": True,
+            "label": res.label,
+            "as_of_date": res.as_of_date,
+            "mode": res.mode,
+            "sort": res.sort,
+            "regime_bm_above_10m_sma": res.regime_bm_above_10m_sma,
+            "regime_bm_sma_dist_pct": res.regime_bm_sma_dist_pct,
+            "regime_breadth_126_pct": res.regime_breadth_126_pct,
+            "regime_note": res.regime_note,
+            "capital_egp": res.capital_egp,
+            "allocated_egp": res.allocated_egp,
+            "rebalance_buy_egp": res.rebalance_buy_egp,
+            "rebalance_sell_egp": res.rebalance_sell_egp,
+            "rebalance_fees_egp": res.rebalance_fees_egp,
+            "upcoming_events_count": res.upcoming_events_count,
+            "shariah_pass_count": res.shariah_pass_count,
+            "rows": [
+                {
+                    "ticker": r.ticker,
+                    "sector": r.sector,
+                    "close": r.close,
+                    "hrp_weight_pct": r.hrp_weight_pct,
+                    "action": r.action,
+                    "delta_shares": r.delta_shares,
+                    "trade_notional_egp": r.trade_notional_egp,
+                    "shariah_proxy": r.shariah_proxy,
+                    "quality_score_4": r.quality_score_4,
+                    "upcoming_event": r.upcoming_event,
+                    "flags": r.flags,
+                }
+                for r in res.rows[:15]
+            ],
         }
 
     def _tool_ask_library(self, args: dict[str, Any], _ctx: _ExecutionContext) -> dict[str, Any]:
@@ -1336,6 +1436,22 @@ class HydrogenService:
                 },
             ),
             _ToolDef(
+                name="get_alpha_scanner",
+                category="research",
+                description="Read RESEARCH_ONLY Alpha & HRP scanner rankings, 10M SMA regime gauge, Rebalance vs Ledger/Tracker diff, TradingView Shariah proxy, and AER dividend/news alerts.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "mode": {"type": "string", "enum": ["target", "rebalance"]},
+                        "sort": {"type": "string", "enum": ["mf_hrp", "hdlv_hrp"]},
+                        "top_n": {"type": "integer"},
+                        "capital_egp": {"type": "number"},
+                        "shariah_only": {"type": "boolean"},
+                        "exclude_tickers": {"type": "array", "items": {"type": "string"}},
+                    },
+                },
+            ),
+            _ToolDef(
                 name="ask_library",
                 category="research",
                 description="Search cited documents in the local EGX Quant Lab research library.",
@@ -1464,6 +1580,8 @@ def _summarize_tool_result(name: str, out: dict[str, Any]) -> str:
     if name == "get_admission_readiness":
         counts = out.get("counts_by_status") or {}
         return f"eligible={counts.get('ELIGIBLE_RESEARCH_ONLY', 0)}, conflict={counts.get('QUARANTINED_CONFLICT', 0)}, listed={len(out.get('securities') or [])}"
+    if name == "get_alpha_scanner":
+        return f"{out.get('mode', 'target')} · {len(out.get('rows') or [])} rows · 10M={out.get('regime_bm_sma_dist_pct')}%"
     if name == "build_market_snapshot":
         return str(out.get("message") or f"ok={out.get('ok')}")[:120]
     return "ok"

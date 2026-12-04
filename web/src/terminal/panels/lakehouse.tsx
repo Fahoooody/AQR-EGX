@@ -1,11 +1,13 @@
 // Lakehouse panels (T-149 B18): Perspective grids over the local, read-only research lakehouse. Every view shows the
 // RESEARCH_ONLY label and the snapshot id/sha it came from; every grid has CSV and Parquet export links to the server's
 // export route with the same filters. Nothing here places an order, recommends anything or writes to the lakehouse.
-import { useQuery } from "@tanstack/react-query";
-import { lazy, Suspense, useState, type FormEvent, type ReactNode } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { lazy, Suspense, useContext, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api, getBinary, type LakeQuery } from "../../api";
 import { useT } from "../../i18n";
+import { TermCtx } from "../context";
 import { Chip, Metrics, Pane, TError, TLoading } from "../kit";
+import type { TLakehouseAlphaRow, TLakehouseRegimePoint } from "../../schemas";
 import { Glossary } from "../glossary";
 import { buildFilter, deleteScreen, loadScreens, OPS, saveScreen, type Condition, type Op, type Screen } from "../screener";
 
@@ -229,8 +231,61 @@ export function ScreenerPanel() {
 const fmtOpt = (v: number | null | undefined, suffix = "") => (v == null ? "—" : `${v.toLocaleString("en-US", { maximumFractionDigits: 2 })}${suffix}`);
 const fmtSigned = (v: number | null | undefined, suffix = "") => (v == null ? "—" : `${v >= 0 ? "+" : ""}${v.toLocaleString("en-US", { maximumFractionDigits: 2 })}${suffix}`);
 
+function RegimeChart({ points }: { points: TLakehouseRegimePoint[] }) {
+  if (points.length < 2) return null;
+  const W = 720, H = 128, PAD_X = 36, PAD_Y = 14;
+  const vals = points.flatMap((p) => (p.sma_10m != null ? [p.bm_index, p.sma_10m] : [p.bm_index]));
+  const lo = Math.min(...vals) * 0.985;
+  const hi = Math.max(...vals) * 1.015;
+  const span = Math.max(1e-6, hi - lo);
+  const xAt = (i: number) => PAD_X + (i / (points.length - 1)) * (W - PAD_X * 2);
+  const yAt = (v: number) => H - PAD_Y - ((v - lo) / span) * (H - PAD_Y * 2);
+  const bmPath = points.map((p, i) => `${i === 0 ? "M" : "L"}${xAt(i).toFixed(1)},${yAt(p.bm_index).toFixed(1)}`).join(" ");
+  const smaPts = points.map((p, i) => (p.sma_10m != null ? { i, v: p.sma_10m } : null)).filter(Boolean) as { i: number; v: number }[];
+  const smaPath = smaPts.map((pt, k) => `${k === 0 ? "M" : "L"}${xAt(pt.i).toFixed(1)},${yAt(pt.v).toFixed(1)}`).join(" ");
+  const last = points[points.length - 1]!;
+  return (
+    <div className="alpha-card" aria-label="10M SMA Regime Chart">
+      <div className="t-row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+        <strong>Liquid EGX Benchmark vs 10M SMA ({points[0]!.date} to {last.date})</strong>
+        <span className="small muted">
+          Benchmark {last.bm_index.toFixed(1)} · 10M SMA {last.sma_10m?.toFixed(1) ?? "—"} · Dist {fmtSigned(last.dist_pct, "%")}
+        </span>
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: 128, display: "block" }} role="img" aria-label="Benchmark index vs 10 month SMA">
+        <path d={bmPath} fill="none" stroke="var(--t-accent, #e8ff1f)" strokeWidth="2.2" />
+        {smaPath ? <path d={smaPath} fill="none" stroke="var(--t-info, #3892d9)" strokeWidth="1.8" strokeDasharray="5 4" /> : null}
+        {points.map((p, i) => (
+          <circle key={p.date} cx={xAt(i)} cy={yAt(p.bm_index)} r={i === points.length - 1 ? 4 : 2.5}
+            fill={p.risk_on === false ? "var(--t-warn, #f18a1a)" : "var(--t-good, #59cf6d)"}>
+            <title>{`${p.date}: BM ${p.bm_index}${p.sma_10m != null ? ` / SMA10 ${p.sma_10m} (${fmtSigned(p.dist_pct, "%")})` : ""}`}</title>
+          </circle>
+        ))}
+        <text x={PAD_X} y={H - 2} fontSize="10" fill="var(--t-text-3, #8b8b92)">{points[0]!.date}</text>
+        <text x={W - PAD_X} y={H - 2} fontSize="10" textAnchor="end" fill="var(--t-text-3, #8b8b92)">{last.date}</text>
+      </svg>
+    </div>
+  );
+}
+
+function parsePositionsText(text: string): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    const m = /^([A-Za-z0-9._-]+)[\s,:=]+([0-9]+)$/.exec(line);
+    if (m) {
+      const qty = Number(m[2]);
+      if (qty > 0) out[m[1]!.toUpperCase()] = qty;
+    }
+  }
+  return out;
+}
+
 export function AlphaScannerPanel() {
   const t = useT();
+  const qc = useQueryClient();
+  const term = useContext(TermCtx);
   const [sort, setSort] = useState<"mf_hrp" | "hdlv_hrp">("mf_hrp");
   const [mode, setMode] = useState<"target" | "rebalance">("target");
   const [topN, setTopN] = useState(30);
@@ -243,6 +298,35 @@ export function AlphaScannerPanel() {
   const [shariahOnly, setShariahOnly] = useState(false);
   const [maxPeStr, setMaxPeStr] = useState("");
   const [minRoeStr, setMinRoeStr] = useState("");
+  const [showChart, setShowChart] = useState(true);
+  const [showTracker, setShowTracker] = useState(false);
+  const [selectedRow, setSelectedRow] = useState<TLakehouseAlphaRow | null>(null);
+  const [pendingLog, setPendingLog] = useState<TLakehouseAlphaRow | null>(null);
+  const [trackerMsg, setTrackerMsg] = useState<string | null>(null);
+  const [cashDraft, setCashDraft] = useState("0");
+  const [posDraft, setPosDraft] = useState("");
+  const [exclDraft, setExclDraft] = useState("");
+
+  const sp = useQuery({ queryKey: ["scanner-portfolio"], queryFn: api.scannerPortfolio });
+  const spData = sp.data?.data;
+
+  useEffect(() => {
+    if (!spData) return;
+    setCashDraft(String(spData.cash_egp ?? 0));
+    setPosDraft(Object.entries(spData.positions ?? {}).map(([k, v]) => `${k} ${v}`).join("\n"));
+    setExclDraft((spData.excluded_tickers ?? []).join(", "));
+  }, [spData]);
+
+  const saveMut = useMutation({
+    mutationFn: api.saveScannerPortfolio,
+    onSuccess: (res) => {
+      setTrackerMsg(res.data.message);
+      setPendingLog(null);
+      void qc.invalidateQueries({ queryKey: ["scanner-portfolio"] });
+      void qc.invalidateQueries({ queryKey: ["lakehouse", "alpha-scanner"] });
+    },
+    onError: (err) => setTrackerMsg(err instanceof Error ? err.message : String(err)),
+  });
 
   const advEgp = Math.max(0, Number(minAdvM) || 0) * 1_000_000;
   const capitalEgp = Math.max(0, Number(capital) || 0);
@@ -269,6 +353,33 @@ export function AlphaScannerPanel() {
       : `RISK-ON (${fmtSigned(smaDist, "%")} 10M)`)
     : "—";
 
+  const excludeTicker = (tkr: string) => {
+    const cur = spData?.excluded_tickers ?? [];
+    const next = Array.from(new Set([...cur, tkr.toUpperCase()])).sort();
+    saveMut.mutate({
+      positions: spData?.positions ?? {},
+      cash_egp: spData?.cash_egp ?? 0,
+      excluded_tickers: next,
+    });
+  };
+
+  const confirmLogFill = (r: TLakehouseAlphaRow) => {
+    const curPos = { ...(spData?.positions ?? {}) };
+    const tkr = r.ticker.toUpperCase();
+    const nextQty = Math.max(0, (curPos[tkr] ?? 0) + r.delta_shares);
+    if (nextQty > 0) curPos[tkr] = nextQty;
+    else delete curPos[tkr];
+    const cash0 = spData?.cash_egp ?? 0;
+    const nextCash = r.delta_shares > 0
+      ? Math.max(0, Math.round((cash0 - r.trade_notional_egp - r.trade_fee_egp) * 100) / 100)
+      : Math.round((cash0 + r.trade_notional_egp - r.trade_fee_egp) * 100) / 100;
+    saveMut.mutate({
+      positions: curPos,
+      cash_egp: nextCash,
+      excluded_tickers: spData?.excluded_tickers ?? [],
+    });
+  };
+
   return (
     <Pane ctx={<Banner />} col label={t("Alpha & HRP scanner")}>
       {d ? (
@@ -282,7 +393,7 @@ export function AlphaScannerPanel() {
             : { label: "Ticket Allocation", value: `${d.allocated_egp.toLocaleString("en-US")} EGP`,
                 sub: `Cash ${d.residual_cash_egp.toLocaleString("en-US")} · T-Bill ${d.tbill_hedge_egp.toLocaleString("en-US")} · Gold ${d.gold_hedge_egp.toLocaleString("en-US")}` },
           { label: "Filters & Shariah (TV)", value: `${d.shariah_pass_count}/${d.top_n} Shariah PASS`,
-            sub: `${d.upcoming_events_count} ex-div alerts · ${d.material_news_flagged_count} news · Cap ${d.max_sector_pct}%` },
+            sub: `${d.upcoming_events_count} ex-div alerts · ${d.material_news_flagged_count} news · Excl ${d.excluded_tickers.length}` },
           { label: "Sector Mix & Fees", value: `${Object.keys(d.sector_weights).length} sectors · ${d.est_total_fees_egp.toLocaleString("en-US")} EGP`,
             sub: topSectors || "No TV sector map" },
         ]} />
@@ -292,7 +403,7 @@ export function AlphaScannerPanel() {
           <Chip kind={d.ledger_positions_count > 0 ? "live" : "warn"}>{d.ledger_note}</Chip>
         </div>
       ) : null}
-      <div className="t-row" role="group" aria-label={t("Alpha & HRP scanner")} style={{ flexWrap: "wrap", gap: "6px 12px", alignItems: "center" }}>
+      <div className="alpha-controls" role="group" aria-label={t("Alpha & HRP scanner")}>
         <fieldset className="t-fs">
           <legend>{t("Mode")}</legend>
           {([["target", "Target Portfolio"], ["rebalance", "Rebalance vs Ledger"]] as const).map(([v, l]) => (
@@ -314,15 +425,70 @@ export function AlphaScannerPanel() {
           {[25, 30, 40, 100].map((s) => <option key={s} value={s}>{s}%</option>)}
         </select></label>
       </div>
-      <div className="t-row" style={{ flexWrap: "wrap", gap: "6px 12px", alignItems: "center" }}>
+      <div className="alpha-controls">
         <label>Min ADV M <input value={minAdvM} onChange={(e) => setMinAdvM(e.target.value)} dir="ltr" size={4} /></label>
         <label>Max P/E <input value={maxPeStr} onChange={(e) => setMaxPeStr(e.target.value)} placeholder="any" dir="ltr" size={4} /></label>
         <label>Min ROE% <input value={minRoeStr} onChange={(e) => setMinRoeStr(e.target.value)} placeholder="any" dir="ltr" size={4} /></label>
         <label><input type="checkbox" checked={exclInsider} onChange={(e) => setExclInsider(e.target.checked)} /> Excl. Insider Sell</label>
         <label><input type="checkbox" checked={exclThin} onChange={(e) => setExclThin(e.target.checked)} /> Excl. Thin ADV (&lt;2M)</label>
         <label><input type="checkbox" checked={shariahOnly} onChange={(e) => setShariahOnly(e.target.checked)} /> Shariah Proxy (TV)</label>
+        <button type="button" className="t-iconbtn outline" aria-pressed={showChart} onClick={() => setShowChart((v) => !v)}>Regime Chart</button>
+        <button type="button" className="t-iconbtn outline" aria-pressed={showTracker} onClick={() => setShowTracker((v) => !v)}>My Holdings &amp; Exclusions</button>
         <a className="t-iconbtn outline" href={api.lakehouseAlphaExportUrl(params)} download>{t("Export CSV")}</a>
       </div>
+      {showChart && d?.regime_series?.length ? <RegimeChart points={d.regime_series} /> : null}
+      {showTracker ? (
+        <form className="alpha-card" onSubmit={(e) => {
+          e.preventDefault();
+          const positions = parsePositionsText(posDraft);
+          const cash_egp = Math.max(0, Number(cashDraft) || 0);
+          const excluded_tickers = exclDraft.split(",").map((x) => x.trim().toUpperCase()).filter(Boolean);
+          saveMut.mutate({ positions, cash_egp, excluded_tickers });
+        }}>
+          <div className="t-row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
+            <strong>My Holdings &amp; Exclusions Tracker (feeds Rebalance Diff when Ledger is empty)</strong>
+            {trackerMsg ? <span className="small muted">{trackerMsg}</span> : null}
+          </div>
+          <div className="alpha-controls">
+            <label>Settled Cash (EGP) <input value={cashDraft} onChange={(e) => setCashDraft(e.target.value)} dir="ltr" size={10} /></label>
+            <label>Exclude Tickers <input value={exclDraft} onChange={(e) => setExclDraft(e.target.value)} placeholder="e.g. BIOC, ADIB" dir="ltr" size={28} /></label>
+            <button type="submit" className="btn primary" disabled={saveMut.isPending}>{saveMut.isPending ? "Saving…" : "Save Tracker"}</button>
+          </div>
+          <label className="field">Positions (<code>TICKER SHARES</code> one per line)
+            <textarea rows={3} value={posDraft} onChange={(e) => setPosDraft(e.target.value)} dir="ltr" placeholder="COMI 500&#10;ETEL 300" />
+          </label>
+        </form>
+      ) : null}
+      {pendingLog ? (
+        <div className="alpha-card" role="region" aria-label="Log Fill Confirmation">
+          <div className="t-row" style={{ justifyContent: "space-between", flexWrap: "wrap", alignItems: "center" }}>
+            <span>
+              <strong>Update Tracker:</strong> {pendingLog.delta_shares > 0 ? "BUY" : "SELL"} {Math.abs(pendingLog.delta_shares).toLocaleString("en-US")} <strong>{pendingLog.ticker}</strong> @ {pendingLog.close} EGP (Notional {fmtOpt(pendingLog.trade_notional_egp)} · Est. fee {fmtOpt(pendingLog.trade_fee_egp)} EGP)
+            </span>
+            <span className="t-row">
+              <button type="button" className="btn primary" disabled={saveMut.isPending} onClick={() => confirmLogFill(pendingLog)}>Confirm &amp; Update Tracker</button>
+              <button type="button" className="t-iconbtn outline" onClick={() => setPendingLog(null)}>Cancel</button>
+            </span>
+          </div>
+        </div>
+      ) : null}
+      {selectedRow ? (
+        <div className="alpha-card" role="region" aria-label="Stock Deep-Dive">
+          <div className="t-row" style={{ justifyContent: "space-between", flexWrap: "wrap", alignItems: "center" }}>
+            <span><strong>{selectedRow.ticker}</strong> · {selectedRow.name} ({selectedRow.isin}) · {selectedRow.sector ?? "Unclassified"}</span>
+            <span className="t-row">
+              <button type="button" className="t-iconbtn outline" onClick={() => excludeTicker(selectedRow.ticker)}>Exclude {selectedRow.ticker}</button>
+              {term ? <button type="button" className="t-iconbtn outline" onClick={() => term.go({ view: "market", market: selectedRow.isin }, true)}>Open Market Card</button> : null}
+              <button type="button" className="t-iconbtn outline" onClick={() => setSelectedRow(null)}>Close</button>
+            </span>
+          </div>
+          <div className="small muted">
+            MF {selectedRow.mf_score} · 52W {selectedRow.pct_of_52w_high}% · 12-1M {selectedRow.mom_12_1_pct}% · DnVol {selectedRow.down_vol_ann_pct}% · HRP {selectedRow.hrp_weight_pct}% · P/E {fmtOpt(selectedRow.pe_ttm)} · P/B {fmtOpt(selectedRow.pb_fq)} · ROE {fmtOpt(selectedRow.roe_pct, "%")} · Debt/MCap {fmtOpt(selectedRow.debt_to_mcap_pct, "%")} · Cash/MCap {fmtOpt(selectedRow.cash_to_mcap_pct, "%")} · Shariah {selectedRow.shariah_proxy}
+            {selectedRow.upcoming_event ? ` · Upcoming: ${selectedRow.upcoming_event}` : ""}
+            {selectedRow.latest_news_headline ? ` · News: ${selectedRow.latest_news_headline}` : ""}
+          </div>
+        </div>
+      ) : null}
       {q.isLoading ? <TLoading what={t("Computing HRP & factors")} /> : q.error || !d ? <TError error={q.error} /> : (
         <div className="t-scroll fill" style={{ overflow: "auto" }}>
           <table className="dt">
@@ -333,7 +499,7 @@ export function AlphaScannerPanel() {
                 <th className="num">ADV M</th><th className="num">P/E</th><th className="num">ROE%</th>
                 <th>Shariah (TV)</th><th className="num">Q4</th><th className="num">HRP Wt%</th>
                 {isRebal ? (
-                  <><th>Action</th><th className="num">Held</th><th className="num">Delta</th><th className="num">Trade EGP</th><th className="num">Fee</th></>
+                  <><th>Action</th><th className="num">Held</th><th className="num">Delta</th><th className="num">Trade EGP</th><th className="num">Fee</th><th>Log</th></>
                 ) : (
                   <><th className="num">Shares</th><th className="num">Notional</th><th className="num">Est. Fee</th></>
                 )}
@@ -344,8 +510,9 @@ export function AlphaScannerPanel() {
               {d.rows.map((r, i) => {
                 const shTip = `TradingView proxy (RESEARCH_ONLY): Debt/MCap ${fmtOpt(r.debt_to_mcap_pct, "%")} · Cash/MCap ${fmtOpt(r.cash_to_mcap_pct, "%")}`;
                 const evParts = [r.upcoming_event, r.material_news_count > 0 ? `${r.material_news_count} news (${r.latest_news_sentiment ?? "Neutral"})` : null].filter(Boolean);
+                const isSel = selectedRow?.isin === r.isin;
                 return (
-                  <tr key={r.isin}>
+                  <tr key={r.isin} className="clickable" aria-selected={isSel} onClick={() => setSelectedRow(isSel ? null : r)}>
                     <td>{i + 1}</td>
                     <td><strong>{r.ticker}</strong></td>
                     <td title={`${r.isin} (${r.last_bar_date})`}>{r.name}</td>
@@ -367,6 +534,11 @@ export function AlphaScannerPanel() {
                         <td className="num"><strong>{fmtSigned(r.delta_shares)}</strong></td>
                         <td className="num">{fmtOpt(r.trade_notional_egp)}</td>
                         <td className="num">{fmtOpt(r.trade_fee_egp)}</td>
+                        <td>
+                          {r.delta_shares !== 0 && r.action !== "HOLD" ? (
+                            <button type="button" className="t-iconbtn outline" onClick={(e) => { e.stopPropagation(); setPendingLog(r); }}>Log</button>
+                          ) : "—"}
+                        </td>
                       </>
                     ) : (
                       <>

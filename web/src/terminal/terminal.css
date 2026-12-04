@@ -376,6 +376,12 @@ table.dt tbody tr[aria-selected="true"] .dim, table.dt tbody tr.clickable:hover 
 /* T-149 B18: lakehouse grids, glossary popovers, language toggle */
 .lake-grid { flex: 1 1 280px; min-height: 280px; }
 .t-fs { border: 0; margin: 0; padding: 0; display: inline-flex; gap: 10px; align-items: center; }
+.alpha-controls { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 4px 0; }
+.alpha-controls .t-fs { padding-inline-end: 12px; border-inline-end: 1px solid var(--t-divider); gap: 8px; }
+.alpha-controls label { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.alpha-controls input:not([type="checkbox"]):not([type="radio"]), .alpha-controls select { height: 26px; padding: 0 6px; border-radius: 5px; border: 1px solid var(--t-border); background: var(--t-input); color: var(--t-text); font-size: 12px; box-sizing: border-box; }
+.alpha-controls input[type="checkbox"], .alpha-controls input[type="radio"] { margin: 0; vertical-align: middle; }
+.alpha-card { border: 1px solid var(--t-border); border-radius: 8px; background: var(--t-raise); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
 .gl { position: relative; display: inline-block; }
 .gl-btn { min-width: 20px; min-height: 20px; margin-inline: 4px; padding: 0; border-radius: 50%; border: 1px solid var(--t-border, currentColor); background: transparent; color: inherit; font-size: 11px; cursor: pointer; }
 .gl-pop { position: absolute; inset-inline-start: 0; top: 100%; z-index: 20; inline-size: max-content; max-inline-size: 280px; padding: 8px 10px; font-size: 12px; font-weight: 400; line-height: 1.4; border: 1px solid var(--t-border, currentColor); border-radius: 6px; background: var(--t-surface, Canvas); color: var(--t-text, CanvasText); box-shadow: 0 4px 14px rgb(0 0 0 / 25%); }

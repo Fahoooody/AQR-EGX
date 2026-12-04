@@ -1770,6 +1770,22 @@ export const LakehouseAlphaRow = z.object({
   quality_score_4: z.number().nullable().optional(),
 });
 
+export const LakehouseRegimePoint = z.object({
+  date: z.string(),
+  bm_index: z.number(),
+  sma_10m: z.number().nullable().optional(),
+  dist_pct: z.number().nullable().optional(),
+  risk_on: z.boolean().nullable().optional(),
+});
+
+export const ScannerPortfolioOut = z.object({
+  ok: z.boolean().default(true),
+  message: z.string().default(""),
+  positions: z.record(z.string(), z.number()).default({}),
+  cash_egp: z.number().default(0),
+  excluded_tickers: z.array(z.string()).default([]),
+});
+
 export const LakehouseAlphaScanner = z.object({
   label: z.string(),
   snapshot_id: z.string(),
@@ -1814,7 +1830,12 @@ export const LakehouseAlphaScanner = z.object({
   upcoming_events_count: z.number().default(0),
   material_news_flagged_count: z.number().default(0),
   shariah_pass_count: z.number().default(0),
+  excluded_tickers: z.array(z.string()).default([]),
+  ledger_source: z.string().default("ledger"),
+  regime_series: z.array(LakehouseRegimePoint).default([]),
   rows: z.array(LakehouseAlphaRow),
 });
 export type TLakehouseAlphaRow = z.infer<typeof LakehouseAlphaRow>;
+export type TLakehouseRegimePoint = z.infer<typeof LakehouseRegimePoint>;
+export type TScannerPortfolioOut = z.infer<typeof ScannerPortfolioOut>;
 export type TLakehouseAlphaScanner = z.infer<typeof LakehouseAlphaScanner>;

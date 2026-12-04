@@ -11,6 +11,7 @@ import json
 import math
 import os
 import re
+from collections.abc import Sequence
 from contextlib import closing
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -29,8 +30,9 @@ import polars as pl
 from skfolio import RiskMeasure
 from skfolio.optimization import HierarchicalRiskParity
 
+from egxlab import contracts as C
 from egxlab.api import contracts as A
-from egxlab.api.service import NotFound
+from egxlab.api.service import NotFound, ReadService
 from egxlab.config import ROOT
 from egxlab.execution.fee_simulator import order_fee
 from egxlab.lakehouse import Lakehouse, SCHEMAS, SCHEMA_VERSION
@@ -243,9 +245,113 @@ def _load_aer_held_tickers() -> set[str]:
         return set()
     try:
         d = json.loads(p.read_text(encoding="utf-8"))
-        return {str(t).upper() for t in d.get("portfolio", []) if t}
+        out = {str(t).upper() for t in d.get("portfolio", []) if t}
+        out |= {str(t).upper() for t, q in (d.get("positions") or {}).items() if int(q or 0) > 0}
+        return out
     except Exception:
         return set()
+
+
+def load_scanner_portfolio(holdings_path: Path | None = None) -> A.ScannerPortfolioOut:
+    """Read saved share positions, settled cash, and excluded tickers from holdings config (read-only)."""
+    p = Path(holdings_path) if holdings_path is not None else (ROOT / "aer" / "config" / "holdings.json")
+    if not p.is_file():
+        return A.ScannerPortfolioOut(ok=True, message="No portfolio tracker file yet.")
+    try:
+        d = json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return A.ScannerPortfolioOut(ok=True, message="Could not read portfolio tracker file.")
+    raw_pos = d.get("positions") or {}
+    clean_pos = {str(k).strip().upper(): int(v) for k, v in raw_pos.items() if str(k).strip() and int(v or 0) > 0}
+    try:
+        cash = round(max(0.0, float(d.get("cash_egp") or 0.0)), 2)
+    except (TypeError, ValueError):
+        cash = 0.0
+    excl = sorted({str(x).strip().upper() for x in (d.get("excluded_tickers") or []) if str(x).strip()})
+    return A.ScannerPortfolioOut(ok=True, message=f"{len(clean_pos)} tracked positions · {len(excl)} excluded", positions=clean_pos, cash_egp=cash, excluded_tickers=excl)
+
+
+def save_scanner_portfolio(payload: A.ScannerPortfolioIn, holdings_path: Path | None = None) -> A.ScannerPortfolioOut:
+    """Persist scanner portfolio tracker & excluded tickers atomically, preserving legacy portfolio/watchlist keys."""
+    p = Path(holdings_path) if holdings_path is not None else (ROOT / "aer" / "config" / "holdings.json")
+    p.parent.mkdir(parents=True, exist_ok=True)
+    existing: dict[str, Any] = {}
+    if p.is_file():
+        try:
+            existing = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            existing = {}
+    clean_pos = {str(k).strip().upper(): int(v) for k, v in payload.positions.items() if str(k).strip() and int(v or 0) > 0}
+    cash = round(max(0.0, float(payload.cash_egp)), 2)
+    excl = sorted({str(x).strip().upper() for x in payload.excluded_tickers if str(x).strip()})
+    merged = {
+        **existing,
+        "portfolio": existing.get("portfolio") or sorted(clean_pos),
+        "watchlist": existing.get("watchlist") or [],
+        "positions": clean_pos,
+        "cash_egp": cash,
+        "excluded_tickers": excl,
+    }
+    tmp = p.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(merged, indent=2, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, p)
+    return A.ScannerPortfolioOut(ok=True, message=f"Saved {len(clean_pos)} positions, {cash:,.0f} EGP cash, {len(excl)} excluded tickers.", positions=clean_pos, cash_egp=cash, excluded_tickers=excl)
+
+
+def read_ledger_positions(svc: ReadService) -> tuple[dict[str, int], float]:
+    """Read-only net shares per ticker and settled cash from the owner's actual ledger / latest report."""
+    from egxlab.ledger.writer import events as ledger_events
+
+    positions: dict[str, int] = {}
+    cash_settled = 0.0
+    try:
+        with svc.store() as s:
+            vis, _ = svc._visible(s)
+            sid_to_ticker: dict[str, str] = {}
+            if vis:
+                latest = vis[0]
+                cash_settled = float((latest.body.get("book") or {}).get("cash_settled") or 0.0)
+                for c in (latest.body.get("cards") or []):
+                    sid = str(c.get("security_id") or "")
+                    tkr = str(c.get("ticker") or sid).strip().upper()
+                    if sid and tkr:
+                        sid_to_ticker[sid] = tkr
+            evs = [e for e in ledger_events(s, C.Lane.ACTUAL, svc.settings.account_id) if e.origin in svc.origins]
+            if evs:
+                corrected = {
+                    e.reference_id for e in evs
+                    if e.event_type == C.LedgerEventType.CORRECTION and e.reference_id
+                }
+                qty_by_sid: dict[str, Decimal] = {}
+                for e in evs:
+                    if e.event_id in corrected or e.event_type == C.LedgerEventType.CORRECTION or not e.security_id:
+                        continue
+                    q = e.quantity or Decimal("0")
+                    if e.event_type in (
+                        C.LedgerEventType.OPENING_POSITION,
+                        C.LedgerEventType.BUY_FILL,
+                        C.LedgerEventType.RIGHTS_SUBSCRIPTION,
+                        C.LedgerEventType.SHARE_ADJUSTMENT,
+                    ):
+                        qty_by_sid[e.security_id] = qty_by_sid.get(e.security_id, Decimal("0")) + q
+                    elif e.event_type == C.LedgerEventType.SELL_FILL:
+                        qty_by_sid[e.security_id] = qty_by_sid.get(e.security_id, Decimal("0")) - q
+                for sid, net_q in qty_by_sid.items():
+                    if net_q > 0:
+                        tkr = sid_to_ticker.get(sid) or str(sid).strip().upper()
+                        positions[tkr] = positions.get(tkr, 0) + int(net_q)
+            elif vis:
+                for sid, qty in ((vis[0].body.get("book") or {}).get("positions") or {}).items():
+                    try:
+                        q_int = int(Decimal(str(qty)))
+                    except Exception:
+                        q_int = 0
+                    if q_int > 0:
+                        tkr = sid_to_ticker.get(sid) or str(sid).strip().upper()
+                        positions[tkr] = positions.get(tkr, 0) + q_int
+    except Exception:  # noqa: BLE001
+        return {}, 0.0
+    return positions, cash_settled
 
 
 def _load_aer_overlays(aer_db_path: Path | None, as_of: date) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
@@ -326,7 +432,7 @@ def _shariah_proxy(tv_r: dict[str, Any]) -> tuple[str, float | None, float | Non
     cash_pct = round((cash / mcap) * 100.0, 2) if mcap and mcap > 0 and cash is not None else None
 
     if any(term in ind for term in _EXCLUDED_SHARIAH_TERMS) or (
-        "finance" in sec and "real estate" not in ind and "reit" not in ind and "development" not in ind
+        "finance" in sec and "real estate" not in ind and "reit" not in ind
     ):
         return "FAIL_SECTOR", debt_pct, cash_pct
     if debt_pct is not None and debt_pct >= 30.0:
@@ -362,8 +468,9 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
                   max_pe: float | None = None, min_roe: float | None = None,
                   mode: str = "target", min_trade_egp: float = 1000.0,
                   shariah_only: bool = False, ledger_positions: dict[str, int] | None = None,
-                  ledger_cash_egp: float = 0.0, aer_db_path: Path | None = None,
-                  enrichment_home: Path | None = None) -> A.LakehouseAlphaScanner:
+                  ledger_cash_egp: float = 0.0, ledger_source: str = "ledger",
+                  exclude_tickers: Sequence[str] | None = None,
+                  aer_db_path: Path | None = None, enrichment_home: Path | None = None) -> A.LakehouseAlphaScanner:
     """Live Multi-Factor / 52W-High+LowVol cross-sectional ranking + capped skfolio HRP weights + rebalance diff."""
     if sort not in ("mf_hrp", "hdlv_hrp"):
         raise ValueError("sort must be 'mf_hrp' or 'hdlv_hrp'")
@@ -388,12 +495,14 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
     aer_db = Path(aer_db_path) if aer_db_path is not None else (ROOT / "aer" / "data" / "aer.duckdb")
     aer_mtime = aer_db.stat().st_mtime if aer_db.is_file() else 0.0
     led_pos = {str(k).upper(): int(v) for k, v in (ledger_positions or {}).items() if int(v) > 0}
+    excl_list = sorted({str(t).strip().upper() for t in (exclude_tickers or ()) if str(t).strip()})
+    excl_set = set(excl_list)
     cache_key = (
         str(h), m["snapshot_id"], sort, top_n, float(min_adv_egp), float(capital_egp),
         bool(exclude_insider_sell), bool(exclude_thin_adv), float(max_sector_pct),
         max_pe, min_roe, mode, float(min_trade_egp), bool(shariah_only),
-        tuple(sorted(led_pos.items())), round(float(ledger_cash_egp), 2),
-        str(enrichment_home or ""), tv_mtime, held_mtime, aer_mtime,
+        tuple(sorted(led_pos.items())), round(float(ledger_cash_egp), 2), ledger_source,
+        tuple(excl_list), str(enrichment_home or ""), tv_mtime, held_mtime, aer_mtime,
     )
     if cache_key in _ALPHA_CACHE:
         return _ALPHA_CACHE[cache_key]
@@ -409,9 +518,9 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
         pl.when(pl.col("is_artifact")).then(None).otherwise(pl.col("ret_nominal")).alias("r_nom")
     ).sort(["isin", "trade_date"])
 
-    # Keep last ~400 calendar sessions for fast 252d rolling windows + 10M regime check
+    # Keep ~21 months of sessions so 252d rolling windows + 12M-18M regime chart work smoothly
     max_d = df.select(pl.col("trade_date").max()).item()
-    cutoff = pd.Timestamp(max_d) - pd.Timedelta(days=460)
+    cutoff = pd.Timestamp(max_d) - pd.Timedelta(days=640)
     pdf = df.filter(pl.col("trade_date") >= cutoff.date()).to_pandas()
     pdf["trade_date"] = pd.to_datetime(pdf["trade_date"])
 
@@ -463,23 +572,42 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
             insider_flagged_count=0, thin_adv_count=0, tv_matched_count=0, rows=[],
         )
 
-    # Regime status: 126d breadth and benchmark 10M SMA on liquid Top-75
+    # Regime status: 126d breadth and benchmark 10M SMA series on liquid Top-75
     breadth_pct = float((c_ff.loc[t_live, top75] > sma_126.ffill(limit=5).loc[t_live, top75]).mean() * 100.0)
     month_ends = pd.Series(r_nom.index, index=r_nom.index).groupby(r_nom.index.to_period("M")).last().tolist()
     bm_above_10m: bool | None = None
     bm_sma_dist_pct: float | None = None
-    if len(month_ends) >= 10:
-        m_dates = month_ends[-11:]
+    regime_series: list[A.LakehouseRegimePoint] = []
+    if len(month_ends) >= 2:
         eq_idx = [1.0]
         r_zero = r_nom.fillna(0.0)
-        for a, b in zip(m_dates[:-1], m_dates[1:]):
+        for a, b in zip(month_ends[:-1], month_ends[1:]):
             win = (r_nom.index > a) & (r_nom.index <= b)
             m_ret = float(((1.0 + r_zero.loc[win, top75]).prod(axis=0) - 1.0).mean())
             eq_idx.append(eq_idx[-1] * (1.0 + m_ret))
-        sma10 = float(np.mean(eq_idx[-10:]))
-        bm_above_10m = bool(eq_idx[-1] >= sma10)
-        if sma10 > 0:
-            bm_sma_dist_pct = round(((eq_idx[-1] / sma10) - 1.0) * 100.0, 2)
+        for j, m_dt in enumerate(month_ends):
+            val_idx = eq_idx[j]
+            sma_pt: float | None = None
+            dist_pt: float | None = None
+            ron_pt: bool | None = None
+            if j >= 9:
+                sma_pt = float(np.mean(eq_idx[j - 9 : j + 1]))
+                if sma_pt > 0:
+                    dist_pt = round(((val_idx / sma_pt) - 1.0) * 100.0, 2)
+                ron_pt = bool(val_idx >= sma_pt)
+            regime_series.append(A.LakehouseRegimePoint(
+                date=str(pd.Timestamp(m_dt).date()),
+                bm_index=round(val_idx * 100.0, 2),
+                sma_10m=round(sma_pt * 100.0, 2) if sma_pt is not None else None,
+                dist_pct=dist_pt,
+                risk_on=ron_pt,
+            ))
+        regime_series = regime_series[-18:]
+        if len(month_ends) >= 10:
+            sma10 = float(np.mean(eq_idx[-10:]))
+            bm_above_10m = bool(eq_idx[-1] >= sma10)
+            if sma10 > 0:
+                bm_sma_dist_pct = round(((eq_idx[-1] / sma10) - 1.0) * 100.0, 2)
     regime_note = ("RISK-ON (Liquid benchmark >= 10M SMA: 100% Multi-Factor HRP)" if bm_above_10m
                    else "DEFENSIVE (Liquid benchmark < 10M SMA: 50/50 T-Bill + Gold hedge signaled)" if bm_above_10m is False
                    else "SHORT WINDOW (<10M monthly history for SMA regime check)")
@@ -541,6 +669,8 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
         if min_roe is not None and (roe_val is None or roe_val < min_roe):
             continue
         if shariah_only and _shariah_proxy(tv_r)[0] != "PASS":
+            continue
+        if tkr.upper() in excl_set or isin.upper() in excl_set:
             continue
         filtered_pool.append(isin)
 
@@ -771,9 +901,13 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
     denom = max(ledger_equity, float(capital_egp), 1.0)
     rebal_turnover = round(((rebal_buy + rebal_sell) / (2.0 * denom)) * 100.0, 2)
     ledger_note = (
-        "Ledger has 0 recorded positions — showing initial build orders from cash (record fills in Ledger to diff live holdings)."
+        "No positions in Ledger or Portfolio Tracker — showing initial build orders from cash."
         if not led_pos
-        else f"Diffed against {len(led_pos)} recorded ledger positions (cash {ledger_cash_egp:,.0f} EGP)."
+        else (
+            f"Diffed against {len(led_pos)} Portfolio Tracker positions (cash {ledger_cash_egp:,.0f} EGP)."
+            if ledger_source == "scanner_portfolio"
+            else f"Diffed against {len(led_pos)} recorded ledger positions (cash {ledger_cash_egp:,.0f} EGP)."
+        )
     )
 
     res = A.LakehouseAlphaScanner(
@@ -799,7 +933,8 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
         rebalance_net_cash_egp=rebal_net_cash, rebalance_fees_egp=round(rebal_fees, 2),
         rebalance_turnover_pct=rebal_turnover,
         upcoming_events_count=upcoming_events_cnt, material_news_flagged_count=mat_news_cnt,
-        shariah_pass_count=shariah_pass_cnt, rows=out_rows,
+        shariah_pass_count=shariah_pass_cnt, excluded_tickers=excl_list,
+        ledger_source=ledger_source, regime_series=regime_series, rows=out_rows,
     )
     _ALPHA_CACHE[cache_key] = res
     return res

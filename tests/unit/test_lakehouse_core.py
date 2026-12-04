@@ -110,6 +110,39 @@ def test_consensus_tolerance_boundary():
     assert (on.tier, off.tier) == ("B", "D")
 
 
+def test_tiers_vectorized_covers_all_cases():
+    from egxlab.lakehouse.build import _tiers
+
+    rows = [
+        # Single-source valid CLOSE_ONLY
+        bar("EGX_OFFICIAL", date(2026, 3, 1), close="10", isin="E1") | {"open": None, "high": None, "low": None},
+        # Single-source invalid + open outside range
+        bar("S1", date(2026, 3, 2), close="10", isin="E1", o=Decimal("15"), h=Decimal("11"), l=Decimal("9")),
+        bar("S1", date(2026, 3, 3), close="0", isin="E1"),
+        # 2-source fast-path agree vs disagree with authority
+        bar("EGX_OFFICIAL", date(2026, 3, 4), close="10", isin="E1"),
+        bar("S2", date(2026, 3, 4), close="10.02", isin="E1"),
+        bar("EGX_OFFICIAL", date(2026, 3, 5), close="10", isin="E1"),
+        bar("S2", date(2026, 3, 5), close="14", isin="E1"),
+        # 3-source Tier A vs 4-source ambiguous agreement
+        bar("S1", date(2026, 3, 6), close="20", isin="E2"),
+        bar("S2", date(2026, 3, 6), close="20.02", isin="E2"),
+        bar("S3", date(2026, 3, 6), close="20.04", isin="E2"),
+        bar("S1", date(2026, 3, 7), close="10", isin="E2"),
+        bar("S2", date(2026, 3, 7), close="10", isin="E2"),
+        bar("S3", date(2026, 3, 7), close="20", isin="E2"),
+        bar("S4", date(2026, 3, 7), close="20", isin="E2"),
+    ]
+    out = _tiers(pd.DataFrame(rows), RULE).set_index(["isin", "trade_date"])
+    assert (out.loc[("E1", date(2026, 3, 1)), "tier"], out.loc[("E1", date(2026, 3, 1)), "flags"]) == ("C", "CLOSE_ONLY")
+    assert "OPEN_OUTSIDE_RANGE:S1" in out.loc[("E1", date(2026, 3, 2)), "flags"]
+    assert out.loc[("E1", date(2026, 3, 3)), "tier"] == "X"
+    assert (out.loc[("E1", date(2026, 3, 4)), "tier"], out.loc[("E1", date(2026, 3, 4)), "agreeing_sources"]) == ("B", "EGX_OFFICIAL,S2")
+    assert "AUTHORITY_OVER_DISAGREEMENT" in out.loc[("E1", date(2026, 3, 5)), "flags"]
+    assert out.loc[("E2", date(2026, 3, 6)), "tier"] == "A"
+    assert "AMBIGUOUS_AGREEMENT" in out.loc[("E2", date(2026, 3, 7)), "flags"]
+
+
 def cdf(closes, tiers=None, start=date(2026, 3, 1), flags=None):
     return pd.DataFrame([{"isin": "EGX1", "trade_date": date(2026, 3, start.day + i), "close": c,
                           "tier": (tiers or "A" * len(closes))[i], "flags": (flags or [""] * len(closes))[i]}
