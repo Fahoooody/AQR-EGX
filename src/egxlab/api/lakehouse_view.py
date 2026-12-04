@@ -496,7 +496,10 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
     hdlv_score = 0.50 * z_h + 0.50 * z_dv
 
     with closing(Lakehouse(h).connect(read_only=True)) as con:
-        sec_df = con.execute("SELECT isin, ticker, name FROM securities").df().set_index("isin")
+        sec_df = con.execute(
+            "SELECT isin, ticker, name FROM securities "
+            "QUALIFY row_number() OVER (PARTITION BY isin ORDER BY available_at DESC, recorded_at DESC NULLS LAST) = 1"
+        ).df().drop_duplicates(subset=["isin"], keep="last").set_index("isin")
         mcap_df = con.execute("SELECT isin, CAST(value AS DOUBLE) AS mcap FROM fundamentals_snapshot "
                               "WHERE field='market_cap' QUALIFY row_number() OVER (PARTITION BY isin ORDER BY available_at DESC) = 1").df().set_index("isin")
         ins_df = con.execute("SELECT isin, SUM(CASE WHEN side='BUY' THEN CAST(shares AS DOUBLE) ELSE -CAST(shares AS DOUBLE) END) AS net_sh "

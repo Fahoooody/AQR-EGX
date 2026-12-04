@@ -188,13 +188,19 @@ def test_alpha_scanner_rebalance_shariah_and_aer_overlays(lake, snap, tmp_path):
     con.execute("INSERT INTO news VALUES ('n1', '2025-01-10T10:00:00Z', 'Mubasher', 'BBB', 'BBB hit by FX charge', 'Negative', TRUE, 't', 'https://x')")
     con.close()
 
+    # Append a second securities batch (like a live rebuild) to prove ISIN deduplication works cleanly
+    lake.append("securities", pd.DataFrame([{"source_id": "X2", "isin": A, "ticker": "AAA", "name": "AAA Co Updated",
+                                            "first_trade_date": START, "last_trade_date": None, "status": "ACTIVE",
+                                            "available_at": datetime(2025, 7, 1, tzinfo=UTC), "observed_at": None}]),
+                source_id="X2", source_path="synthetic2", source_sha256="x2", recorded_at=datetime(2030, 1, 2, tzinfo=UTC))
+
     # Check shariah_only=true keeps AAA (PASS, Q4=4) and filters out BBB (FAIL_SECTOR)
     sh = LAKE.alpha_scanner(
         sort="mf_hrp", top_n=10, min_adv_egp=0, capital_egp=100_000.0,
         exclude_thin_adv=False, max_sector_pct=100.0, shariah_only=True,
         aer_db_path=aer_db, enrichment_home=enrich,
     )
-    assert [r.ticker for r in sh.rows] == ["AAA"]
+    assert [r.ticker for r in sh.rows] == ["AAA"] and sh.rows[0].name == "AAA Co Updated"
     assert sh.rows[0].shariah_proxy == "PASS" and sh.rows[0].quality_score_4 == 4
     assert sh.rows[0].upcoming_event and "Ex-Dividend 2025-01-20" in sh.rows[0].upcoming_event
     assert "EX_DIV" in sh.rows[0].flags and sh.upcoming_events_count == 1

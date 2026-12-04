@@ -292,7 +292,7 @@ export function AlphaScannerPanel() {
           <Chip kind={d.ledger_positions_count > 0 ? "live" : "warn"}>{d.ledger_note}</Chip>
         </div>
       ) : null}
-      <div className="t-row" role="group" aria-label={t("Alpha & HRP scanner")}>
+      <div className="t-row" role="group" aria-label={t("Alpha & HRP scanner")} style={{ flexWrap: "wrap", gap: "6px 12px", alignItems: "center" }}>
         <fieldset className="t-fs">
           <legend>{t("Mode")}</legend>
           {([["target", "Target Portfolio"], ["rebalance", "Rebalance vs Ledger"]] as const).map(([v, l]) => (
@@ -313,6 +313,8 @@ export function AlphaScannerPanel() {
         <label>Max Sector <select value={maxSectorPct} onChange={(e) => setMaxSectorPct(Number(e.target.value))}>
           {[25, 30, 40, 100].map((s) => <option key={s} value={s}>{s}%</option>)}
         </select></label>
+      </div>
+      <div className="t-row" style={{ flexWrap: "wrap", gap: "6px 12px", alignItems: "center" }}>
         <label>Min ADV M <input value={minAdvM} onChange={(e) => setMinAdvM(e.target.value)} dir="ltr" size={4} /></label>
         <label>Max P/E <input value={maxPeStr} onChange={(e) => setMaxPeStr(e.target.value)} placeholder="any" dir="ltr" size={4} /></label>
         <label>Min ROE% <input value={minRoeStr} onChange={(e) => setMinRoeStr(e.target.value)} placeholder="any" dir="ltr" size={4} /></label>
