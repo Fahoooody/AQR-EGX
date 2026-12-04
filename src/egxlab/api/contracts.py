@@ -1936,6 +1936,20 @@ class LakehouseAlphaRow(Model):
     actual_egp: float = 0.0
     est_fee_egp: float = 0.0
     held_in_aer: bool = False
+    current_shares: int = 0
+    delta_shares: int = 0
+    action: str = "TARGET"
+    trade_notional_egp: float = 0.0
+    trade_fee_egp: float = 0.0
+    upcoming_event: str | None = None
+    upcoming_event_date: str | None = None
+    material_news_count: int = 0
+    latest_news_headline: str | None = None
+    latest_news_sentiment: str | None = None
+    debt_to_mcap_pct: float | None = None
+    cash_to_mcap_pct: float | None = None
+    shariah_proxy: str = "UNKNOWN"
+    quality_score_4: int | None = None
 
 
 class LakehouseAlphaScanner(Model):
@@ -1961,9 +1975,25 @@ class LakehouseAlphaScanner(Model):
     excluded_thin_count: int = 0
     sector_weights: dict[str, float] = {}
     regime_bm_above_10m_sma: bool | None = None
+    regime_bm_sma_dist_pct: float | None = None
     regime_breadth_126_pct: float | None = None
     regime_note: str
     insider_flagged_count: int
     thin_adv_count: int
     tv_matched_count: int
+    mode: str = "target"
+    min_trade_egp: float = 1000.0
+    shariah_only: bool = False
+    ledger_positions_count: int = 0
+    ledger_equity_egp: float = 0.0
+    ledger_cash_egp: float = 0.0
+    ledger_note: str | None = None
+    rebalance_buy_egp: float = 0.0
+    rebalance_sell_egp: float = 0.0
+    rebalance_net_cash_egp: float = 0.0
+    rebalance_fees_egp: float = 0.0
+    rebalance_turnover_pct: float = 0.0
+    upcoming_events_count: int = 0
+    material_news_flagged_count: int = 0
+    shariah_pass_count: int = 0
     rows: list[LakehouseAlphaRow]

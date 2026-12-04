@@ -143,10 +143,84 @@ def test_alpha_scanner_json_and_csv(client, snap):
     assert d["label"] == "RESEARCH_ONLY" and d["snapshot_id"] == snap["snapshot_id"]
     assert d["sort"] == "mf_hrp" and d["capital_egp"] == 100000.0 and isinstance(d["rows"], list)
     assert "allocated_egp" in d and "est_total_fees_egp" in d and "sector_weights" in d
+    assert "regime_bm_sma_dist_pct" in d and "shariah_pass_count" in d
     for row in d["rows"]:
-        assert {"target_shares", "actual_egp", "est_fee_egp", "held_in_aer"} <= set(row)
+        assert {"target_shares", "actual_egp", "est_fee_egp", "held_in_aer", "action", "delta_shares", "shariah_proxy"} <= set(row)
     assert client.get("/api/v1/lakehouse/alpha-scanner?sort=bad").status_code == 400
     assert client.get("/api/v1/lakehouse/alpha-scanner?max_sector_pct=2").status_code == 400
+    assert client.get("/api/v1/lakehouse/alpha-scanner?mode=invalid").status_code == 400
     csv_r = client.get("/api/v1/lakehouse/alpha-scanner?format=csv&min_adv_egp=0&exclude_thin_adv=false")
     assert csv_r.status_code == 200 and "text/csv" in csv_r.headers["content-type"]
     assert csv_r.headers["x-lakehouse-snapshot"] == snap["snapshot_id"] and "target_shares" in csv_r.text
+    assert "action" in csv_r.text and "delta_shares" in csv_r.text
+
+
+def test_alpha_scanner_rebalance_shariah_and_aer_overlays(lake, snap, tmp_path):
+    import json
+    import duckdb
+    from egxlab.api import lakehouse_view as LAKE
+
+    # Stage synthetic TradingView fundamentals with sector + BS fields
+    enrich = tmp_path / "enrichment"
+    enrich.mkdir()
+    tv_rows = [
+        {
+            "symbol": "AAA", "sector": "Consumer Non-Durables", "industry": "Food: Major Diversified",
+            "market_cap_basic": 1_000_000_000.0, "total_debt": 100_000_000.0, "cash_n_short_term_invest_fq": 50_000_000.0,
+            "total_assets": 500_000_000.0, "net_income_fy": 40_000_000.0, "cash_f_operating_activities_ttm": 60_000_000.0,
+            "current_ratio": 1.6, "price_earnings_ttm": 8.0, "return_on_equity": 18.0,
+        },
+        {
+            "symbol": "BBB", "sector": "Finance", "industry": "Regional Banks",
+            "market_cap_basic": 1_000_000_000.0, "total_debt": 50_000_000.0, "cash_n_short_term_invest_fq": 20_000_000.0,
+            "total_assets": 2_000_000_000.0, "net_income_fy": 100_000_000.0, "cash_f_operating_activities_ttm": 120_000_000.0,
+            "current_ratio": 0.9, "price_earnings_ttm": 5.0, "return_on_equity": 25.0,
+        },
+    ]
+    (enrich / "tradingview_egypt_fundamentals.json").write_text(json.dumps({"rows": tv_rows}), encoding="utf-8")
+
+    # Stage synthetic AER DuckDB with upcoming Ex-Dividend event and negative/material news
+    aer_db = tmp_path / "aer.duckdb"
+    con = duckdb.connect(str(aer_db))
+    con.execute("CREATE TABLE events (event_id VARCHAR PRIMARY KEY, ticker VARCHAR, company_name VARCHAR, event_type VARCHAR, event_date DATE, amount_egp DECIMAL(10,4), notes VARCHAR)")
+    con.execute("CREATE TABLE news (article_hash VARCHAR PRIMARY KEY, published_at TIMESTAMPTZ, source VARCHAR, ticker VARCHAR, headline VARCHAR, sentiment VARCHAR, is_material BOOLEAN, takeaway VARCHAR, url VARCHAR)")
+    con.execute("INSERT INTO events VALUES ('e1', 'AAA', 'AAA Co', 'Ex-Dividend', '2025-01-20', 1.25, 'Div')")
+    con.execute("INSERT INTO news VALUES ('n1', '2025-01-10T10:00:00Z', 'Mubasher', 'BBB', 'BBB hit by FX charge', 'Negative', TRUE, 't', 'https://x')")
+    con.close()
+
+    # Check shariah_only=true keeps AAA (PASS, Q4=4) and filters out BBB (FAIL_SECTOR)
+    sh = LAKE.alpha_scanner(
+        sort="mf_hrp", top_n=10, min_adv_egp=0, capital_egp=100_000.0,
+        exclude_thin_adv=False, max_sector_pct=100.0, shariah_only=True,
+        aer_db_path=aer_db, enrichment_home=enrich,
+    )
+    assert [r.ticker for r in sh.rows] == ["AAA"]
+    assert sh.rows[0].shariah_proxy == "PASS" and sh.rows[0].quality_score_4 == 4
+    assert sh.rows[0].upcoming_event and "Ex-Dividend 2025-01-20" in sh.rows[0].upcoming_event
+    assert "EX_DIV" in sh.rows[0].flags and sh.upcoming_events_count == 1
+
+    # Check rebalance diff: AAA held slightly below target (BUY), BBB held heavily above target (SELL), ZZZ held outside Top-N (EXIT)
+    rebal = LAKE.alpha_scanner(
+        sort="mf_hrp", top_n=10, min_adv_egp=0, capital_egp=100_000.0,
+        exclude_thin_adv=False, max_sector_pct=100.0, mode="rebalance", min_trade_egp=500.0,
+        ledger_positions={"AAA": 10, "BBB": 5000, "ZZZ": 40}, ledger_cash_egp=12_000.0,
+        aer_db_path=aer_db, enrichment_home=enrich,
+    )
+    by_tkr = {r.ticker: r for r in rebal.rows}
+    assert by_tkr["AAA"].action == "BUY" and by_tkr["AAA"].delta_shares > 0
+    assert by_tkr["BBB"].action == "SELL" and by_tkr["BBB"].delta_shares < 0
+    assert by_tkr["BBB"].material_news_count == 1 and "NEG_NEWS" in by_tkr["BBB"].flags
+    assert by_tkr["ZZZ"].action == "EXIT" and by_tkr["ZZZ"].delta_shares == -40
+    assert rebal.rebalance_buy_egp > 0 and rebal.rebalance_sell_egp > 0 and rebal.rebalance_fees_egp > 0
+    assert rebal.ledger_positions_count == 3 and rebal.ledger_cash_egp == 12_000.0
+
+    # Check HTTP route forwards mode, shariah_only, and aer_db_path
+    c = TestClient(create_app(
+        load_settings(None, home=tmp_path / "h2", mode="demo"),
+        port=PORT, token="t", enrichment_home=enrich, aer_db_path=aer_db,
+    ), base_url=ORIGIN)
+    resp = c.get("/api/v1/lakehouse/alpha-scanner?mode=rebalance&min_adv_egp=0&exclude_thin_adv=false&max_sector_pct=100")
+    assert resp.status_code == 200
+    body = resp.json()["data"]
+    assert body["mode"] == "rebalance" and body["upcoming_events_count"] >= 1
+    assert any("NEG_NEWS" in row["flags"] for row in body["rows"])

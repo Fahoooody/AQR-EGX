@@ -227,27 +227,33 @@ export function ScreenerPanel() {
 }
 
 const fmtOpt = (v: number | null | undefined, suffix = "") => (v == null ? "—" : `${v.toLocaleString("en-US", { maximumFractionDigits: 2 })}${suffix}`);
+const fmtSigned = (v: number | null | undefined, suffix = "") => (v == null ? "—" : `${v >= 0 ? "+" : ""}${v.toLocaleString("en-US", { maximumFractionDigits: 2 })}${suffix}`);
 
 export function AlphaScannerPanel() {
   const t = useT();
   const [sort, setSort] = useState<"mf_hrp" | "hdlv_hrp">("mf_hrp");
+  const [mode, setMode] = useState<"target" | "rebalance">("target");
   const [topN, setTopN] = useState(30);
   const [minAdvM, setMinAdvM] = useState("0.5");
   const [capital, setCapital] = useState("100000");
+  const [minTradeStr, setMinTradeStr] = useState("1000");
   const [maxSectorPct, setMaxSectorPct] = useState(30);
   const [exclInsider, setExclInsider] = useState(true);
   const [exclThin, setExclThin] = useState(true);
+  const [shariahOnly, setShariahOnly] = useState(false);
   const [maxPeStr, setMaxPeStr] = useState("");
   const [minRoeStr, setMinRoeStr] = useState("");
 
   const advEgp = Math.max(0, Number(minAdvM) || 0) * 1_000_000;
   const capitalEgp = Math.max(0, Number(capital) || 0);
+  const minTradeEgp = Math.max(0, Number(minTradeStr) || 0);
   const maxPe = maxPeStr.trim() ? Number(maxPeStr) : null;
   const minRoe = minRoeStr.trim() ? Number(minRoeStr) : null;
   const params = {
     sort, topN, minAdvEgp: advEgp, capitalEgp,
     excludeInsiderSell: exclInsider, excludeThinAdv: exclThin,
     maxSectorPct, maxPe: Number.isFinite(maxPe) ? maxPe : null, minRoe: Number.isFinite(minRoe) ? minRoe : null,
+    mode, minTradeEgp, shariahOnly,
   };
   const q = useQuery({
     queryKey: ["lakehouse", "alpha-scanner", params],
@@ -255,21 +261,44 @@ export function AlphaScannerPanel() {
   });
   const d = q.data?.data;
   const topSectors = d ? Object.entries(d.sector_weights).slice(0, 4).map(([s, w]) => `${s} ${w}%`).join(" · ") : "";
+  const isRebal = mode === "rebalance";
+  const smaDist = d?.regime_bm_sma_dist_pct;
+  const regimeLabel = d
+    ? (d.regime_bm_above_10m_sma === false
+      ? `DEFENSIVE (${fmtSigned(smaDist, "%")} 10M)`
+      : `RISK-ON (${fmtSigned(smaDist, "%")} 10M)`)
+    : "—";
 
   return (
     <Pane ctx={<Banner />} col label={t("Alpha & HRP scanner")}>
       {d ? (
         <Metrics items={[
-          { label: "As of / Regime", value: `${d.as_of_date} · ${d.regime_bm_above_10m_sma === false ? "DEFENSIVE" : "RISK-ON"}`,
-            sub: `${d.universe_count} liquid · ${d.regime_breadth_126_pct ?? 0}% >126d` },
-          { label: "Ticket Allocation", value: `${d.allocated_egp.toLocaleString("en-US")} EGP`,
-            sub: `Cash ${d.residual_cash_egp.toLocaleString("en-US")} · T-Bill ${d.tbill_hedge_egp.toLocaleString("en-US")} · Gold ${d.gold_hedge_egp.toLocaleString("en-US")}` },
-          { label: "Est. EGX Fees", value: `${d.est_total_fees_egp.toLocaleString("en-US")} EGP`,
-            sub: `${d.top_n} HRP · Cap ${d.max_sector_pct}% · Excl ${d.excluded_insider_count} ins / ${d.excluded_thin_count} thin` },
-          { label: "Sector Mix", value: `${Object.keys(d.sector_weights).length} sectors`, sub: topSectors || "No TV sector map" },
+          { label: "Regime Cockpit", value: `${d.as_of_date} · ${regimeLabel}`,
+            sub: `${d.universe_count} liquid · ${d.regime_breadth_126_pct ?? 0}% >126d · ${d.regime_bm_above_10m_sma === false ? "50/50 T-Bill+Gold ON" : "100% Equity"}` },
+          isRebal
+            ? { label: "Rebalance Buy / Sell",
+                value: `+${d.rebalance_buy_egp.toLocaleString("en-US")} / -${d.rebalance_sell_egp.toLocaleString("en-US")}`,
+                sub: `Net cash ${fmtSigned(d.rebalance_net_cash_egp, " EGP")} · Turnover ${d.rebalance_turnover_pct}% · Fees ${d.rebalance_fees_egp.toLocaleString("en-US")}` }
+            : { label: "Ticket Allocation", value: `${d.allocated_egp.toLocaleString("en-US")} EGP`,
+                sub: `Cash ${d.residual_cash_egp.toLocaleString("en-US")} · T-Bill ${d.tbill_hedge_egp.toLocaleString("en-US")} · Gold ${d.gold_hedge_egp.toLocaleString("en-US")}` },
+          { label: "Filters & Shariah (TV)", value: `${d.shariah_pass_count}/${d.top_n} Shariah PASS`,
+            sub: `${d.upcoming_events_count} ex-div alerts · ${d.material_news_flagged_count} news · Cap ${d.max_sector_pct}%` },
+          { label: "Sector Mix & Fees", value: `${Object.keys(d.sector_weights).length} sectors · ${d.est_total_fees_egp.toLocaleString("en-US")} EGP`,
+            sub: topSectors || "No TV sector map" },
         ]} />
       ) : null}
+      {isRebal && d?.ledger_note ? (
+        <div className="t-row">
+          <Chip kind={d.ledger_positions_count > 0 ? "live" : "warn"}>{d.ledger_note}</Chip>
+        </div>
+      ) : null}
       <div className="t-row" role="group" aria-label={t("Alpha & HRP scanner")}>
+        <fieldset className="t-fs">
+          <legend>{t("Mode")}</legend>
+          {([["target", "Target Portfolio"], ["rebalance", "Rebalance vs Ledger"]] as const).map(([v, l]) => (
+            <label key={v}><input type="radio" name="alpha-mode" checked={mode === v} onChange={() => setMode(v)} /> {l}</label>
+          ))}
+        </fieldset>
         <fieldset className="t-fs">
           <legend>{t("Rank")}</legend>
           {([["mf_hrp", "Multi-Factor + HRP"], ["hdlv_hrp", "52W High + DownVol"]] as const).map(([v, l]) => (
@@ -277,6 +306,7 @@ export function AlphaScannerPanel() {
           ))}
         </fieldset>
         <label>Capital (EGP) <input value={capital} onChange={(e) => setCapital(e.target.value)} dir="ltr" size={8} /></label>
+        {isRebal ? <label>Min Trade <input value={minTradeStr} onChange={(e) => setMinTradeStr(e.target.value)} dir="ltr" size={5} /></label> : null}
         <label>Top N <select value={topN} onChange={(e) => setTopN(Number(e.target.value))}>
           {[15, 20, 30, 50].map((n) => <option key={n} value={n}>{n}</option>)}
         </select></label>
@@ -288,6 +318,7 @@ export function AlphaScannerPanel() {
         <label>Min ROE% <input value={minRoeStr} onChange={(e) => setMinRoeStr(e.target.value)} placeholder="any" dir="ltr" size={4} /></label>
         <label><input type="checkbox" checked={exclInsider} onChange={(e) => setExclInsider(e.target.checked)} /> Excl. Insider Sell</label>
         <label><input type="checkbox" checked={exclThin} onChange={(e) => setExclThin(e.target.checked)} /> Excl. Thin ADV (&lt;2M)</label>
+        <label><input type="checkbox" checked={shariahOnly} onChange={(e) => setShariahOnly(e.target.checked)} /> Shariah Proxy (TV)</label>
         <a className="t-iconbtn outline" href={api.lakehouseAlphaExportUrl(params)} download>{t("Export CSV")}</a>
       </div>
       {q.isLoading ? <TLoading what={t("Computing HRP & factors")} /> : q.error || !d ? <TError error={q.error} /> : (
@@ -297,34 +328,56 @@ export function AlphaScannerPanel() {
               <tr>
                 <th>#</th><th>Ticker</th><th>Name</th><th>Sector</th><th className="num">Close</th>
                 <th className="num">52W%</th><th className="num">12-1M%</th><th className="num">DnVol%</th>
-                <th className="num">ADV M</th><th className="num">P/E</th><th className="num">P/B</th>
-                <th className="num">Div%</th><th className="num">ROE%</th><th className="num">HRP Wt%</th>
-                <th className="num">Shares</th><th className="num">Notional</th><th className="num">Est. Fee</th><th>Flags</th>
+                <th className="num">ADV M</th><th className="num">P/E</th><th className="num">ROE%</th>
+                <th>Shariah (TV)</th><th className="num">Q4</th><th className="num">HRP Wt%</th>
+                {isRebal ? (
+                  <><th>Action</th><th className="num">Held</th><th className="num">Delta</th><th className="num">Trade EGP</th><th className="num">Fee</th></>
+                ) : (
+                  <><th className="num">Shares</th><th className="num">Notional</th><th className="num">Est. Fee</th></>
+                )}
+                <th>Events / News</th><th>Flags</th>
               </tr>
             </thead>
             <tbody>
-              {d.rows.map((r, i) => (
-                <tr key={r.isin}>
-                  <td>{i + 1}</td>
-                  <td><strong>{r.ticker}</strong></td>
-                  <td title={`${r.isin} (${r.last_bar_date})`}>{r.name}</td>
-                  <td>{r.sector ?? "—"}</td>
-                  <td className="num">{fmtOpt(r.close)}</td>
-                  <td className="num">{fmtOpt(r.pct_of_52w_high, "%")}</td>
-                  <td className="num">{fmtOpt(r.mom_12_1_pct, "%")}</td>
-                  <td className="num">{fmtOpt(r.down_vol_ann_pct, "%")}</td>
-                  <td className="num">{fmtOpt(r.med_adv_egp_m)}</td>
-                  <td className="num">{fmtOpt(r.pe_ttm)}</td>
-                  <td className="num">{fmtOpt(r.pb_fq)}</td>
-                  <td className="num">{fmtOpt(r.div_yield_pct, "%")}</td>
-                  <td className="num">{fmtOpt(r.roe_pct, "%")}</td>
-                  <td className="num"><strong>{fmtOpt(r.hrp_weight_pct, "%")}</strong></td>
-                  <td className="num"><strong>{r.target_shares.toLocaleString("en-US")}</strong></td>
-                  <td className="num">{fmtOpt(r.actual_egp)}</td>
-                  <td className="num">{fmtOpt(r.est_fee_egp)}</td>
-                  <td>{r.flags.length ? r.flags.join(", ") : "OK"}</td>
-                </tr>
-              ))}
+              {d.rows.map((r, i) => {
+                const shTip = `TradingView proxy (RESEARCH_ONLY): Debt/MCap ${fmtOpt(r.debt_to_mcap_pct, "%")} · Cash/MCap ${fmtOpt(r.cash_to_mcap_pct, "%")}`;
+                const evParts = [r.upcoming_event, r.material_news_count > 0 ? `${r.material_news_count} news (${r.latest_news_sentiment ?? "Neutral"})` : null].filter(Boolean);
+                return (
+                  <tr key={r.isin}>
+                    <td>{i + 1}</td>
+                    <td><strong>{r.ticker}</strong></td>
+                    <td title={`${r.isin} (${r.last_bar_date})`}>{r.name}</td>
+                    <td>{r.sector ?? "—"}</td>
+                    <td className="num">{fmtOpt(r.close)}</td>
+                    <td className="num">{fmtOpt(r.pct_of_52w_high, "%")}</td>
+                    <td className="num">{fmtOpt(r.mom_12_1_pct, "%")}</td>
+                    <td className="num">{fmtOpt(r.down_vol_ann_pct, "%")}</td>
+                    <td className="num">{fmtOpt(r.med_adv_egp_m)}</td>
+                    <td className="num">{fmtOpt(r.pe_ttm)}</td>
+                    <td className="num">{fmtOpt(r.roe_pct, "%")}</td>
+                    <td title={shTip}>{r.shariah_proxy}</td>
+                    <td className="num">{r.quality_score_4 == null ? "—" : `${r.quality_score_4}/4`}</td>
+                    <td className="num"><strong>{fmtOpt(r.hrp_weight_pct, "%")}</strong></td>
+                    {isRebal ? (
+                      <>
+                        <td><strong>{r.action}</strong></td>
+                        <td className="num">{r.current_shares.toLocaleString("en-US")}</td>
+                        <td className="num"><strong>{fmtSigned(r.delta_shares)}</strong></td>
+                        <td className="num">{fmtOpt(r.trade_notional_egp)}</td>
+                        <td className="num">{fmtOpt(r.trade_fee_egp)}</td>
+                      </>
+                    ) : (
+                      <>
+                        <td className="num"><strong>{r.target_shares.toLocaleString("en-US")}</strong></td>
+                        <td className="num">{fmtOpt(r.actual_egp)}</td>
+                        <td className="num">{fmtOpt(r.est_fee_egp)}</td>
+                      </>
+                    )}
+                    <td title={r.latest_news_headline ?? ""}>{evParts.length ? evParts.join(" · ") : "—"}</td>
+                    <td>{r.flags.length ? r.flags.join(", ") : "OK"}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

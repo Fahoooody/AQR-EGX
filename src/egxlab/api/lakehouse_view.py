@@ -12,11 +12,13 @@ import math
 import os
 import re
 from contextlib import closing
-from datetime import date
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
 from pathlib import Path
+from typing import Any
 
+import duckdb
 import numpy as np
 import pandas as pd
 import pyarrow as pa
@@ -246,18 +248,131 @@ def _load_aer_held_tickers() -> set[str]:
         return set()
 
 
+def _load_aer_overlays(aer_db_path: Path | None, as_of: date) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+    """Read upcoming events and recent material/directional news from AER DuckDB read-only."""
+    db = Path(aer_db_path) if aer_db_path is not None else (ROOT / "aer" / "data" / "aer.duckdb")
+    if not db.is_file():
+        return {}, {}
+    ev_map: dict[str, dict[str, Any]] = {}
+    news_map: dict[str, dict[str, Any]] = {}
+    try:
+        con = duckdb.connect(str(db), read_only=True)
+        try:
+            ev_rows = con.execute(
+                "SELECT UPPER(ticker), event_type, event_date, amount_egp "
+                "FROM events WHERE ticker IS NOT NULL AND event_date >= ? ORDER BY event_date ASC",
+                [as_of],
+            ).fetchall()
+            for tkr, etype, edate, amt in ev_rows:
+                t = str(tkr).strip().upper()
+                d_str = str(edate)
+                days = (date.fromisoformat(d_str) - as_of).days if len(d_str) >= 10 else 999
+                amt_txt = f" ({float(amt):.2f} EGP)" if amt is not None else ""
+                label = f"{etype} {d_str}{amt_txt}"
+                prev = ev_map.get(t)
+                # Prefer earliest date; on the same date prefer Ex-Dividend / Record
+                if prev is None or (d_str == prev["date"] and "EX" in str(etype).upper() and "EX" not in str(prev["type"]).upper()):
+                    ev_map[t] = {"label": label, "date": d_str, "type": str(etype), "days": days}
+
+            n_rows = con.execute(
+                "SELECT UPPER(ticker), published_at, headline, sentiment, is_material "
+                "FROM news WHERE ticker IS NOT NULL ORDER BY published_at DESC NULLS LAST"
+            ).fetchall()
+            ref_date = as_of
+            for _, pub_at, _, _, _ in n_rows[:1]:
+                if pub_at is not None:
+                    ref_date = max(as_of, pub_at.date() if isinstance(pub_at, datetime) else as_of)
+            cutoff_dt = ref_date - timedelta(days=21)
+            for tkr, pub_at, headline, sentiment, is_mat in n_rows:
+                pub_d = pub_at.date() if isinstance(pub_at, datetime) else None
+                if pub_d is not None and pub_d < cutoff_dt:
+                    continue
+                t = str(tkr).strip().upper()
+                sent = str(sentiment or "Neutral")
+                mat = bool(is_mat) or sent in ("Positive", "Negative")
+                entry = news_map.setdefault(t, {"count": 0, "headline": None, "sentiment": None, "has_neg": False})
+                if mat:
+                    entry["count"] += 1
+                    if sent == "Negative":
+                        entry["has_neg"] = True
+                if entry["headline"] is None and headline:
+                    entry["headline"] = str(headline)
+                    entry["sentiment"] = sent
+        finally:
+            con.close()
+    except Exception:
+        return {}, {}
+    return ev_map, news_map
+
+
+_EXCLUDED_SHARIAH_TERMS = (
+    "bank", "insurance", "reinsurance", "tobacco", "alcohol", "gambling", "casino",
+    "consumer finance", "investment banks", "finance/rental/leasing", "savings banks",
+    "major banks", "regional banks", "financial conglomerates", "diversified financials",
+)
+
+
+def _shariah_proxy(tv_r: dict[str, Any]) -> tuple[str, float | None, float | None]:
+    """Fast AAOIFI-style screening proxy from TradingView balance-sheet & sector metadata (VENDOR_TV_PROXY)."""
+    sec = str(tv_r.get("sector") or "").lower()
+    ind = str(tv_r.get("industry") or "").lower()
+    mcap_raw = tv_r.get("market_cap_basic")
+    debt_raw = tv_r.get("total_debt")
+    cash_raw = tv_r.get("cash_n_short_term_invest_fq")
+    mcap = float(mcap_raw) if mcap_raw is not None and pd.notna(mcap_raw) and math.isfinite(float(mcap_raw)) else None
+    debt = float(debt_raw) if debt_raw is not None and pd.notna(debt_raw) and math.isfinite(float(debt_raw)) else None
+    cash = float(cash_raw) if cash_raw is not None and pd.notna(cash_raw) and math.isfinite(float(cash_raw)) else None
+    debt_pct = round((debt / mcap) * 100.0, 2) if mcap and mcap > 0 and debt is not None else None
+    cash_pct = round((cash / mcap) * 100.0, 2) if mcap and mcap > 0 and cash is not None else None
+
+    if any(term in ind for term in _EXCLUDED_SHARIAH_TERMS) or (
+        "finance" in sec and "real estate" not in ind and "reit" not in ind and "development" not in ind
+    ):
+        return "FAIL_SECTOR", debt_pct, cash_pct
+    if debt_pct is not None and debt_pct >= 30.0:
+        return "FAIL_DEBT", debt_pct, cash_pct
+    if cash_pct is not None and cash_pct >= 30.0:
+        return "FAIL_CASH", debt_pct, cash_pct
+    if debt_pct is not None and cash_pct is not None:
+        return "PASS", debt_pct, cash_pct
+    return "UNKNOWN", debt_pct, cash_pct
+
+
+def _quality_score_4(tv_r: dict[str, Any]) -> int | None:
+    """4-point Piotroski-style level/cash-flow quality check from TradingView FY/TTM figures."""
+    checks: list[bool] = []
+    ni = tv_r.get("net_income_fy")
+    ta = tv_r.get("total_assets")
+    cfo = tv_r.get("cash_f_operating_activities_ttm")
+    cr = tv_r.get("current_ratio")
+    if ni is not None and ta is not None and float(ta) > 0:
+        checks.append(float(ni) > 0)
+    if cfo is not None:
+        checks.append(float(cfo) > 0)
+    if cfo is not None and ni is not None:
+        checks.append(float(cfo) > float(ni))
+    if cr is not None:
+        checks.append(float(cr) >= 1.0)
+    return sum(int(c) for c in checks) if len(checks) >= 2 else None
+
+
 def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float = 500_000.0,
                   capital_egp: float = 100_000.0, exclude_insider_sell: bool = True,
                   exclude_thin_adv: bool = True, max_sector_pct: float = 30.0,
                   max_pe: float | None = None, min_roe: float | None = None,
+                  mode: str = "target", min_trade_egp: float = 1000.0,
+                  shariah_only: bool = False, ledger_positions: dict[str, int] | None = None,
+                  ledger_cash_egp: float = 0.0, aer_db_path: Path | None = None,
                   enrichment_home: Path | None = None) -> A.LakehouseAlphaScanner:
-    """Live Multi-Factor / 52W-High+LowVol cross-sectional ranking + capped skfolio HRP weights + share sizing."""
+    """Live Multi-Factor / 52W-High+LowVol cross-sectional ranking + capped skfolio HRP weights + rebalance diff."""
     if sort not in ("mf_hrp", "hdlv_hrp"):
         raise ValueError("sort must be 'mf_hrp' or 'hdlv_hrp'")
+    if mode not in ("target", "rebalance"):
+        raise ValueError("mode must be 'target' or 'rebalance'")
     if not 5 <= top_n <= 75:
         raise ValueError("top_n must be between 5 and 75")
-    if min_adv_egp < 0 or capital_egp < 0:
-        raise ValueError("min_adv_egp and capital_egp must be non-negative")
+    if min_adv_egp < 0 or capital_egp < 0 or min_trade_egp < 0:
+        raise ValueError("min_adv_egp, capital_egp, and min_trade_egp must be non-negative")
     if not 5.0 <= max_sector_pct <= 100.0:
         raise ValueError("max_sector_pct must be between 5 and 100")
 
@@ -270,9 +385,16 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
     tv_mtime = tv_file.stat().st_mtime if tv_file.is_file() else 0.0
     held_path = ROOT / "aer" / "config" / "holdings.json"
     held_mtime = held_path.stat().st_mtime if held_path.is_file() else 0.0
-    cache_key = (str(h), m["snapshot_id"], sort, top_n, float(min_adv_egp), float(capital_egp),
-                 bool(exclude_insider_sell), bool(exclude_thin_adv), float(max_sector_pct),
-                 max_pe, min_roe, str(enrichment_home or ""), tv_mtime, held_mtime)
+    aer_db = Path(aer_db_path) if aer_db_path is not None else (ROOT / "aer" / "data" / "aer.duckdb")
+    aer_mtime = aer_db.stat().st_mtime if aer_db.is_file() else 0.0
+    led_pos = {str(k).upper(): int(v) for k, v in (ledger_positions or {}).items() if int(v) > 0}
+    cache_key = (
+        str(h), m["snapshot_id"], sort, top_n, float(min_adv_egp), float(capital_egp),
+        bool(exclude_insider_sell), bool(exclude_thin_adv), float(max_sector_pct),
+        max_pe, min_roe, mode, float(min_trade_egp), bool(shariah_only),
+        tuple(sorted(led_pos.items())), round(float(ledger_cash_egp), 2),
+        str(enrichment_home or ""), tv_mtime, held_mtime, aer_mtime,
+    )
     if cache_key in _ALPHA_CACHE:
         return _ALPHA_CACHE[cache_key]
 
@@ -300,7 +422,7 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
     log_r = np.log1p(r_nom)
     n_obs = len(r_nom)
     w252 = min(252, max(20, n_obs - 1))
-    min252 = min(150, max(5, w252 // 2))
+    min252 = min(150, max(3, min(w252, n_obs) // 2))
     mom_12_1 = np.expm1(log_r.rolling(w252, min_periods=min252).sum() - log_r.rolling(min(21, n_obs), min_periods=min(5, n_obs)).sum())
     high_52w = close / close.rolling(w252, min_periods=min252).max()
     vol_60 = r_nom.rolling(min(60, n_obs), min_periods=min(10, n_obs)).std()
@@ -345,6 +467,7 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
     breadth_pct = float((c_ff.loc[t_live, top75] > sma_126.ffill(limit=5).loc[t_live, top75]).mean() * 100.0)
     month_ends = pd.Series(r_nom.index, index=r_nom.index).groupby(r_nom.index.to_period("M")).last().tolist()
     bm_above_10m: bool | None = None
+    bm_sma_dist_pct: float | None = None
     if len(month_ends) >= 10:
         m_dates = month_ends[-11:]
         eq_idx = [1.0]
@@ -353,7 +476,10 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
             win = (r_nom.index > a) & (r_nom.index <= b)
             m_ret = float(((1.0 + r_zero.loc[win, top75]).prod(axis=0) - 1.0).mean())
             eq_idx.append(eq_idx[-1] * (1.0 + m_ret))
-        bm_above_10m = bool(eq_idx[-1] >= float(np.mean(eq_idx[-10:])))
+        sma10 = float(np.mean(eq_idx[-10:]))
+        bm_above_10m = bool(eq_idx[-1] >= sma10)
+        if sma10 > 0:
+            bm_sma_dist_pct = round(((eq_idx[-1] / sma10) - 1.0) * 100.0, 2)
     regime_note = ("RISK-ON (Liquid benchmark >= 10M SMA: 100% Multi-Factor HRP)" if bm_above_10m
                    else "DEFENSIVE (Liquid benchmark < 10M SMA: 50/50 T-Bill + Gold hedge signaled)" if bm_above_10m is False
                    else "SHORT WINDOW (<10M monthly history for SMA regime check)")
@@ -380,6 +506,7 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
 
     tv_map = _load_tv_ratios(enrichment_home)
     held_tickers = _load_aer_held_tickers()
+    aer_events, aer_news = _load_aer_overlays(aer_db_path, t_live.date())
 
     def _f(v: Any) -> float | None:
         if v is None or pd.isna(v):
@@ -387,7 +514,7 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
         val_f = float(v)
         return val_f if math.isfinite(val_f) else None
 
-    # Apply hygiene and optional Value/Quality filters BEFORE Top-N + HRP allocation
+    # Apply hygiene and optional Value/Quality/Shariah filters BEFORE Top-N + HRP allocation
     excluded_insider = 0
     excluded_thin = 0
     filtered_pool: list[str] = []
@@ -409,6 +536,8 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
         if max_pe is not None and (pe_val is None or pe_val <= 0 or pe_val > max_pe):
             continue
         if min_roe is not None and (roe_val is None or roe_val < min_roe):
+            continue
+        if shariah_only and _shariah_proxy(tv_r)[0] != "PASS":
             continue
         filtered_pool.append(isin)
 
@@ -442,16 +571,44 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
     allocated_egp_total = 0.0
     total_fees_egp = 0.0
     sector_wt_acc: dict[str, float] = {}
+    upcoming_events_cnt = 0
+    mat_news_cnt = 0
+    shariah_pass_cnt = 0
+    rebal_buy = 0.0
+    rebal_sell = 0.0
+    rebal_fees = 0.0
+    held_val_egp = 0.0
+    seen_tickers: set[str] = set()
+
+    def _overlay_flags(tkr_u: str, flags_list: list[str]) -> tuple[str | None, str | None, int, str | None, str | None]:
+        nonlocal upcoming_events_cnt, mat_news_cnt
+        ev_info = aer_events.get(tkr_u)
+        ev_label = ev_info["label"] if ev_info else None
+        ev_date = ev_info["date"] if ev_info else None
+        if ev_info and ev_info["days"] <= 30:
+            flags_list.append("EX_DIV" if "EX" in ev_info["type"].upper() or "DIV" in ev_info["type"].upper() or "DIST" in ev_info["type"].upper() else "EVENT")
+            upcoming_events_cnt += 1
+        n_info = aer_news.get(tkr_u)
+        n_cnt = int(n_info["count"]) if n_info else 0
+        n_head = n_info["headline"] if n_info else None
+        n_sent = n_info["sentiment"] if n_info else None
+        if n_cnt > 0:
+            flags_list.append("NEG_NEWS" if n_info and n_info["has_neg"] else "MAT_NEWS")
+            mat_news_cnt += 1
+        return ev_label, ev_date, n_cnt, n_head, n_sent
 
     for isin in selected:
         tkr = str(sec_df.at[isin, "ticker"]) if isin in sec_df.index else isin
+        tkr_u = tkr.upper()
+        seen_tickers.add(tkr_u)
+        seen_tickers.add(isin.upper())
         name = str(sec_df.at[isin, "name"]) if isin in sec_df.index else tkr
-        tv_r = tv_map.get(tkr.upper(), {})
+        tv_r = tv_map.get(tkr_u, {})
         if tv_r:
             tv_matched += 1
         adv_m = float(mv60_ff.loc[t_live, isin]) / 1e6
         ins_net = _f(ins_df.at[isin, "net_sh"]) if isin in ins_df.index else None
-        is_held = tkr.upper() in held_tickers
+        is_held = (tkr_u in held_tickers) or (tkr_u in led_pos) or (isin.upper() in led_pos)
         flags: list[str] = []
         if ins_net is not None and ins_net < 0:
             flags.append("INSIDER_SELL")
@@ -464,6 +621,11 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
             thin_adv += 1
         if is_held:
             flags.append("HELD")
+        ev_label, ev_date, n_cnt, n_head, n_sent = _overlay_flags(tkr_u, flags)
+        sh_status, debt_pct, cash_pct = _shariah_proxy(tv_r)
+        if sh_status == "PASS":
+            shariah_pass_cnt += 1
+        qual4 = _quality_score_4(tv_r)
 
         px = float(c_ff.loc[t_live, isin])
         wt_frac = float(w_hrp.get(isin, 0.0))
@@ -476,6 +638,26 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
         est_fee = float(round(order_fee(Decimal(str(actual_egp)), "T1")["TOTAL"], 2)) if actual_egp > 0 else 0.0
         allocated_egp_total += actual_egp
         total_fees_egp += est_fee
+
+        cur_sh = led_pos.get(tkr_u, led_pos.get(isin.upper(), 0))
+        held_val_egp += cur_sh * px
+        if mode == "rebalance":
+            raw_delta = shares - cur_sh
+            raw_notional = abs(raw_delta) * px
+            if raw_delta == 0 or raw_notional < float(min_trade_egp):
+                action, delta_sh, tr_notional, tr_fee = "HOLD", 0, 0.0, 0.0
+            else:
+                action = "BUY" if raw_delta > 0 else "SELL"
+                delta_sh = raw_delta
+                tr_notional = round(raw_notional, 2)
+                tr_fee = float(round(order_fee(Decimal(str(tr_notional)), "T1")["TOTAL"], 2))
+                if delta_sh > 0:
+                    rebal_buy += tr_notional
+                else:
+                    rebal_sell += tr_notional
+                rebal_fees += tr_fee
+        else:
+            action, delta_sh, tr_notional, tr_fee = "TARGET", shares, actual_egp, est_fee
 
         mcap_raw = _f(mcap_df.at[isin, "mcap"]) if isin in mcap_df.index else _f(tv_r.get("market_cap_basic"))
         mcap_b = round(mcap_raw / 1e9, 2) if mcap_raw is not None else None
@@ -506,7 +688,90 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
             actual_egp=actual_egp,
             est_fee_egp=est_fee,
             held_in_aer=is_held,
+            current_shares=cur_sh,
+            delta_shares=delta_sh,
+            action=action,
+            trade_notional_egp=tr_notional,
+            trade_fee_egp=tr_fee,
+            upcoming_event=ev_label,
+            upcoming_event_date=ev_date,
+            material_news_count=n_cnt,
+            latest_news_headline=n_head,
+            latest_news_sentiment=n_sent,
+            debt_to_mcap_pct=debt_pct,
+            cash_to_mcap_pct=cash_pct,
+            shariah_proxy=sh_status,
+            quality_score_4=qual4,
         ))
+
+    # Append EXIT rows for held ledger positions outside the Top-N in rebalance mode
+    if mode == "rebalance" and led_pos:
+        tkr_to_isin = {str(r["ticker"]).upper(): idx for idx, r in sec_df.iterrows() if r["ticker"]}
+        for h_key, cur_sh in sorted(led_pos.items()):
+            if h_key in seen_tickers:
+                continue
+            isin = h_key if h_key in sec_df.index else tkr_to_isin.get(h_key, h_key)
+            tkr = str(sec_df.at[isin, "ticker"]) if isin in sec_df.index else h_key
+            tkr_u = tkr.upper()
+            name = str(sec_df.at[isin, "name"]) if isin in sec_df.index else tkr
+            tv_r = tv_map.get(tkr_u, {})
+            px = float(c_ff.at[t_live, isin]) if (isin in c_ff.columns and pd.notna(c_ff.at[t_live, isin])) else (_f(tv_r.get("close")) or 0.0)
+            tr_notional = round(cur_sh * px, 2) if px > 0 else 0.0
+            tr_fee = float(round(order_fee(Decimal(str(tr_notional)), "T1")["TOTAL"], 2)) if tr_notional > 0 else 0.0
+            held_val_egp += tr_notional
+            rebal_sell += tr_notional
+            rebal_fees += tr_fee
+            ex_flags = ["HELD", "EXIT"]
+            ev_label, ev_date, n_cnt, n_head, n_sent = _overlay_flags(tkr_u, ex_flags)
+            sh_status, debt_pct, cash_pct = _shariah_proxy(tv_r)
+            qual4 = _quality_score_4(tv_r)
+            out_rows.append(A.LakehouseAlphaRow(
+                isin=isin, ticker=tkr, name=name,
+                last_bar_date=str(pd.Timestamp(last_bar.get(isin, t_live)).date()),
+                sector=str(tv_r["sector"]) if tv_r.get("sector") else None,
+                close=round(px, 2),
+                pct_of_52w_high=round(float(h52_ff.at[t_live, isin]) * 100.0, 2) if (isin in h52_ff.columns and pd.notna(h52_ff.at[t_live, isin])) else 0.0,
+                mom_12_1_pct=round(float(m12_ff.at[t_live, isin]) * 100.0, 2) if (isin in m12_ff.columns and pd.notna(m12_ff.at[t_live, isin])) else 0.0,
+                vol_60d_ann_pct=round(float(v60_ff.at[t_live, isin]) * math.sqrt(252.0) * 100.0, 2) if (isin in v60_ff.columns and pd.notna(v60_ff.at[t_live, isin])) else 0.0,
+                down_vol_ann_pct=round(float(dv60_ff.at[t_live, isin]) * math.sqrt(252.0) * 100.0, 2) if (isin in dv60_ff.columns and pd.notna(dv60_ff.at[t_live, isin])) else 0.0,
+                med_adv_egp_m=round(float(mv60_ff.at[t_live, isin]) / 1e6, 2) if (isin in mv60_ff.columns and pd.notna(mv60_ff.at[t_live, isin])) else 0.0,
+                pe_ttm=round(_f(tv_r.get("price_earnings_ttm")), 2) if _f(tv_r.get("price_earnings_ttm")) is not None else None,
+                pb_fq=round(_f(tv_r.get("price_book_fq")), 2) if _f(tv_r.get("price_book_fq")) is not None else None,
+                roe_pct=round(_f(tv_r.get("return_on_equity")), 2) if _f(tv_r.get("return_on_equity")) is not None else None,
+                div_yield_pct=round(_f(tv_r.get("dividend_yield_recent")), 2) if _f(tv_r.get("dividend_yield_recent")) is not None else None,
+                mf_score=round(float(mf_score.get(isin, 0.0)), 2),
+                hdlv_score=round(float(hdlv_score.get(isin, 0.0)), 2),
+                hrp_weight_pct=0.0,
+                flags=ex_flags,
+                target_shares=0,
+                actual_egp=0.0,
+                est_fee_egp=0.0,
+                held_in_aer=True,
+                current_shares=cur_sh,
+                delta_shares=-cur_sh,
+                action="EXIT",
+                trade_notional_egp=tr_notional,
+                trade_fee_egp=tr_fee,
+                upcoming_event=ev_label,
+                upcoming_event_date=ev_date,
+                material_news_count=n_cnt,
+                latest_news_headline=n_head,
+                latest_news_sentiment=n_sent,
+                debt_to_mcap_pct=debt_pct,
+                cash_to_mcap_pct=cash_pct,
+                shariah_proxy=sh_status,
+                quality_score_4=qual4,
+            ))
+
+    ledger_equity = round(held_val_egp + float(ledger_cash_egp), 2)
+    rebal_net_cash = round(rebal_sell - rebal_buy - rebal_fees, 2)
+    denom = max(ledger_equity, float(capital_egp), 1.0)
+    rebal_turnover = round(((rebal_buy + rebal_sell) / (2.0 * denom)) * 100.0, 2)
+    ledger_note = (
+        "Ledger has 0 recorded positions — showing initial build orders from cash (record fills in Ledger to diff live holdings)."
+        if not led_pos
+        else f"Diffed against {len(led_pos)} recorded ledger positions (cash {ledger_cash_egp:,.0f} EGP)."
+    )
 
     res = A.LakehouseAlphaScanner(
         label=LABEL, snapshot_id=m["snapshot_id"], snapshot_sha256=m["snapshot_sha256"],
@@ -520,9 +785,18 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
         exclude_thin_adv=exclude_thin_adv, excluded_insider_count=excluded_insider,
         excluded_thin_count=excluded_thin,
         sector_weights=dict(sorted(sector_wt_acc.items(), key=lambda kv: kv[1], reverse=True)),
-        regime_bm_above_10m_sma=bm_above_10m, regime_breadth_126_pct=round(breadth_pct, 1),
+        regime_bm_above_10m_sma=bm_above_10m, regime_bm_sma_dist_pct=bm_sma_dist_pct,
+        regime_breadth_126_pct=round(breadth_pct, 1),
         regime_note=regime_note, insider_flagged_count=insider_flagged, thin_adv_count=thin_adv,
-        tv_matched_count=tv_matched, rows=out_rows,
+        tv_matched_count=tv_matched,
+        mode=mode, min_trade_egp=float(min_trade_egp), shariah_only=bool(shariah_only),
+        ledger_positions_count=len(led_pos), ledger_equity_egp=ledger_equity,
+        ledger_cash_egp=round(float(ledger_cash_egp), 2), ledger_note=ledger_note,
+        rebalance_buy_egp=round(rebal_buy, 2), rebalance_sell_egp=round(rebal_sell, 2),
+        rebalance_net_cash_egp=rebal_net_cash, rebalance_fees_egp=round(rebal_fees, 2),
+        rebalance_turnover_pct=rebal_turnover,
+        upcoming_events_count=upcoming_events_cnt, material_news_flagged_count=mat_news_cnt,
+        shariah_pass_count=shariah_pass_cnt, rows=out_rows,
     )
     _ALPHA_CACHE[cache_key] = res
     return res

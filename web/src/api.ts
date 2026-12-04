@@ -244,6 +244,7 @@ export const api = {
     sort?: "mf_hrp" | "hdlv_hrp"; topN?: number; minAdvEgp?: number; capitalEgp?: number;
     excludeInsiderSell?: boolean; excludeThinAdv?: boolean; maxSectorPct?: number;
     maxPe?: number | null; minRoe?: number | null;
+    mode?: "target" | "rebalance"; minTradeEgp?: number; shariahOnly?: boolean;
   } = {}) => {
     const q = new URLSearchParams({
       sort: p.sort ?? "mf_hrp", top_n: String(p.topN ?? 30), min_adv_egp: String(p.minAdvEgp ?? 500_000),
@@ -251,6 +252,9 @@ export const api = {
       exclude_insider_sell: String(p.excludeInsiderSell ?? true),
       exclude_thin_adv: String(p.excludeThinAdv ?? true),
       max_sector_pct: String(p.maxSectorPct ?? 30),
+      mode: p.mode ?? "target",
+      min_trade_egp: String(p.minTradeEgp ?? 1000),
+      shariah_only: String(p.shariahOnly ?? false),
     });
     if (p.maxPe != null && p.maxPe > 0) q.set("max_pe", String(p.maxPe));
     if (p.minRoe != null) q.set("min_roe", String(p.minRoe));
@@ -260,13 +264,18 @@ export const api = {
     sort?: "mf_hrp" | "hdlv_hrp"; topN?: number; minAdvEgp?: number; capitalEgp?: number;
     excludeInsiderSell?: boolean; excludeThinAdv?: boolean; maxSectorPct?: number;
     maxPe?: number | null; minRoe?: number | null;
+    mode?: "target" | "rebalance"; minTradeEgp?: number; shariahOnly?: boolean;
   } = {}) => {
     const q = new URLSearchParams({
       sort: p.sort ?? "mf_hrp", top_n: String(p.topN ?? 30), min_adv_egp: String(p.minAdvEgp ?? 500_000),
       capital_egp: String(p.capitalEgp ?? 100_000),
       exclude_insider_sell: String(p.excludeInsiderSell ?? true),
       exclude_thin_adv: String(p.excludeThinAdv ?? true),
-      max_sector_pct: String(p.maxSectorPct ?? 30), format: "csv",
+      max_sector_pct: String(p.maxSectorPct ?? 30),
+      mode: p.mode ?? "target",
+      min_trade_egp: String(p.minTradeEgp ?? 1000),
+      shariah_only: String(p.shariahOnly ?? false),
+      format: "csv",
     });
     if (p.maxPe != null && p.maxPe > 0) q.set("max_pe", String(p.maxPe));
     if (p.minRoe != null) q.set("min_roe", String(p.minRoe));

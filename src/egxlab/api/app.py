@@ -621,6 +621,61 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         return Response(LAKE.export_bytes(t, fmt), media_type=LAKE.FORMATS[fmt], headers={
             "content-disposition": f'attachment; filename="{name}.{fmt}"', "x-research-label": LAKE.LABEL, "x-lakehouse-snapshot": snap})
 
+    def _read_ledger_positions() -> tuple[dict[str, int], float]:
+        """Read-only net shares per ticker and settled cash from the owner's actual ledger / latest report."""
+        from egxlab.ledger.writer import events as ledger_events
+
+        positions: dict[str, int] = {}
+        cash_settled = 0.0
+        try:
+            with svc.store() as s:
+                vis, _ = svc._visible(s)
+                sid_to_ticker: dict[str, str] = {}
+                if vis:
+                    latest = vis[0]
+                    cash_settled = float((latest.body.get("book") or {}).get("cash_settled") or 0.0)
+                    for c in (latest.body.get("cards") or []):
+                        sid = str(c.get("security_id") or "")
+                        tkr = str(c.get("ticker") or sid).strip().upper()
+                        if sid and tkr:
+                            sid_to_ticker[sid] = tkr
+                evs = [e for e in ledger_events(s, C.Lane.ACTUAL, settings.account_id) if e.origin in svc.origins]
+                if evs:
+                    corrected = {
+                        e.reference_id for e in evs
+                        if e.event_type == C.LedgerEventType.CORRECTION and e.reference_id
+                    }
+                    qty_by_sid: dict[str, Decimal] = {}
+                    for e in evs:
+                        if e.event_id in corrected or e.event_type == C.LedgerEventType.CORRECTION or not e.security_id:
+                            continue
+                        q = e.quantity or Decimal("0")
+                        if e.event_type in (
+                            C.LedgerEventType.OPENING_POSITION,
+                            C.LedgerEventType.BUY_FILL,
+                            C.LedgerEventType.RIGHTS_SUBSCRIPTION,
+                            C.LedgerEventType.SHARE_ADJUSTMENT,
+                        ):
+                            qty_by_sid[e.security_id] = qty_by_sid.get(e.security_id, Decimal("0")) + q
+                        elif e.event_type == C.LedgerEventType.SELL_FILL:
+                            qty_by_sid[e.security_id] = qty_by_sid.get(e.security_id, Decimal("0")) - q
+                    for sid, net_q in qty_by_sid.items():
+                        if net_q > 0:
+                            tkr = sid_to_ticker.get(sid) or str(sid).strip().upper()
+                            positions[tkr] = positions.get(tkr, 0) + int(net_q)
+                elif vis:
+                    for sid, qty in ((vis[0].body.get("book") or {}).get("positions") or {}).items():
+                        try:
+                            q_int = int(Decimal(str(qty)))
+                        except Exception:
+                            q_int = 0
+                        if q_int > 0:
+                            tkr = sid_to_ticker.get(sid) or str(sid).strip().upper()
+                            positions[tkr] = positions.get(tkr, 0) + q_int
+        except Exception:  # noqa: BLE001
+            return {}, 0.0
+        return positions, cash_settled
+
     def lake_alpha(request: Request) -> Response:
         sort = request.query_params.get("sort") or "mf_hrp"
         top_n = _qp_strict_int(request, "top_n", 30)
@@ -647,10 +702,17 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         min_roe = _fopt("min_roe")
         excl_ins = _bopt("exclude_insider_sell", True)
         excl_thin = _bopt("exclude_thin_adv", True)
+        mode = request.query_params.get("mode") or "target"
+        min_trade = _fopt("min_trade_egp", 1000.0)
+        shariah_only = _bopt("shariah_only", False)
+        led_pos, led_cash = _read_ledger_positions()
         data = LAKE.alpha_scanner(
             sort=sort, top_n=top_n, min_adv_egp=min_adv, capital_egp=capital,
             exclude_insider_sell=excl_ins, exclude_thin_adv=excl_thin,
             max_sector_pct=max_sector, max_pe=max_pe, min_roe=min_roe,
+            mode=mode, min_trade_egp=1000.0 if min_trade is None else min_trade,
+            shariah_only=shariah_only, ledger_positions=led_pos,
+            ledger_cash_egp=led_cash, aer_db_path=aer_db_path,
             enrichment_home=enrichment_home,
         )
         if request.query_params.get("format") == "csv":
