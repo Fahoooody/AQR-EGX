@@ -256,3 +256,80 @@ def test_alpha_scanner_rebalance_shariah_and_aer_overlays(lake, snap, tmp_path):
         "sector": "Finance", "industry": "Investment Managers",
         "market_cap_basic": 1e9, "total_debt": 1e8, "cash_n_short_term_invest_fq": 1e8,
     })[0] == "FAIL_SECTOR"
+
+
+def test_tv_eod_bars_cost_basis_backtest_and_daily_brief(lake, client, snap, tmp_path, monkeypatch):
+    import json
+    from egxlab.api import lakehouse_view as LAKE
+    from egxlab.lakehouse.sources.bars_tv import append_tv_eod_bars, last_egx_session
+
+    # 1. EGX calendar session resolution (Fri 2026-12-04 -> Thu 2026-12-03)
+    assert last_egx_session(datetime(2026, 12, 4, 15, 0, tzinfo=UTC)) == date(2026, 12, 3)
+
+    # 2. append_tv_eod_bars inserts matched RESEARCH_ONLY_VENDOR_EOD bar and stays idempotent on repeat
+    tv_json = tmp_path / "tv.json"
+    tv_json.write_text(json.dumps({
+        "fetched_at_utc": "2026-12-03T13:30:00+00:00",
+        "rows": [
+            {"symbol": "AAA", "open": 15.0, "high": 15.8, "low": 14.9, "close": 15.5, "volume": 1200},
+            {"symbol": "UNKNOWN", "close": 9.0, "volume": 100},
+        ],
+    }), encoding="utf-8")
+    res1 = append_tv_eod_bars(lake.home, tv_json, session_date=date(2026, 12, 3))
+    assert res1["matched_rows"] == 1 and res1["created"] is True
+    con = lake.connect(read_only=True)
+    try:
+        tv_rows_db = con.execute(
+            "SELECT ticker, source_id, source_flags FROM bars_raw WHERE trade_date = DATE '2026-12-03'"
+        ).fetchall()
+    finally:
+        con.close()
+    assert tv_rows_db == [("AAA", "TRADINGVIEW_EOD", "RESEARCH_ONLY_VENDOR_EOD")]
+    res2 = append_tv_eod_bars(lake.home, tv_json, session_date=date(2026, 12, 3))
+    assert res2["created"] is False
+
+    # 3. Tracker cost basis, weighted-average BUY, SELL realized P&L, and holdings risk alerts
+    monkeypatch.setattr(LAKE, "ROOT", tmp_path)
+    (tmp_path / "aer" / "config").mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(LAKE, "_ALPHA_CACHE", {})
+    monkeypatch.setattr(LAKE, "_BACKTEST_CACHE", {})
+
+    r_buy1 = client.post(
+        "/api/v1/actions/scanner-portfolio",
+        headers={"origin": ORIGIN, "x-egx-session": "t"},
+        json={"positions": {}, "cash_egp": 50000.0, "excluded_tickers": [], "log_fill": {"ticker": "AAA", "side": "BUY", "shares": 100, "price": 20.0, "fees": 10.0}},
+    )
+    assert r_buy1.status_code == 200
+    d1 = r_buy1.json()["data"]
+    assert d1["positions"] == {"AAA": 100} and d1["avg_costs"]["AAA"] == pytest.approx(20.1, abs=1e-4)
+
+    r_buy2 = client.post(
+        "/api/v1/actions/scanner-portfolio",
+        headers={"origin": ORIGIN, "x-egx-session": "t"},
+        json={"positions": {}, "cash_egp": 50000.0, "excluded_tickers": [], "log_fill": {"ticker": "AAA", "side": "BUY", "shares": 100, "price": 24.0, "fees": 10.0}},
+    )
+    d2 = r_buy2.json()["data"]
+    assert d2["positions"] == {"AAA": 200} and d2["avg_costs"]["AAA"] == pytest.approx(22.1, abs=1e-4)
+
+    r_sell = client.post(
+        "/api/v1/actions/scanner-portfolio",
+        headers={"origin": ORIGIN, "x-egx-session": "t"},
+        json={"positions": {}, "cash_egp": 50000.0, "excluded_tickers": [], "log_fill": {"ticker": "AAA", "side": "SELL", "shares": 50, "price": 25.0, "fees": 5.0}},
+    )
+    d3 = r_sell.json()["data"]
+    assert d3["positions"] == {"AAA": 150}
+    assert d3["realized_pnl_egp"] == pytest.approx((25.0 - 22.1) * 50 - 5.0, abs=0.05)
+    assert d3["total_fees_egp"] == pytest.approx(25.0, abs=0.05) and len(d3["trades"]) == 3
+
+    # AAA last bar close (15) is >10% below avg cost (22.1) -> scanner surfaces risk_alerts & unrealized P&L
+    rebal = client.get("/api/v1/lakehouse/alpha-scanner?mode=rebalance&min_adv_egp=0&exclude_thin_adv=false&max_sector_pct=100").json()["data"]
+    assert rebal["rows"][0]["avg_cost_egp"] == pytest.approx(22.1, abs=1e-4)
+    assert rebal["rows"][0]["unrealized_pnl_pct"] < -10.0
+    assert any("AAA" in alert for alert in rebal["risk_alerts"])
+
+    # 4. Walk-forward backtest & daily action brief endpoints
+    bt = client.get("/api/v1/lakehouse/alpha-backtest?sort=mf_hrp&hedge_mode=sma10_50_50&min_adv_egp=0")
+    assert bt.status_code == 200 and "usd" in bt.json()["data"] and "nominal" in bt.json()["data"]
+    brief = client.get("/api/v1/research/daily-brief")
+    assert brief.status_code == 200 and "# EGX Quant Lab" in brief.json()["data"]["markdown"]
+    assert (tmp_path / "aer" / "data" / "daily_action_brief.md").is_file()

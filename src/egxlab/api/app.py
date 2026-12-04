@@ -63,7 +63,7 @@ CSP = ("default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'se
 WRITE_ACTIONS = ["record-fill", "record-cash", "record-correction", "approve-strategy", "save-layout", "ml-build-dataset",
                  "ml-run", "ml-tune", "candidate", "quant-run", "quant-preset-save", "quant-study-run", "save-question",
                  "fee-profile-save", "execution-profile-save", "shorting-profile-save", "numeric-fact-verify",
-                 "agent-chat", "agent-reset", "aer-sync", "scanner-portfolio"]
+                 "agent-chat", "agent-reset", "aer-sync", "scanner-portfolio", "eod-refresh"]
 FEE_PROFILE_EFFECT = ("SCENARIO ASSUMPTION saved in this home: runs that name this profile from now on use the new "
                       "version; results already recorded keep the version they ran with. Not a verified fee schedule, "
                       "and it changes no ledger entry.")
@@ -672,7 +672,11 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
             mode=mode, min_trade_egp=1000.0 if min_trade is None else min_trade,
             shariah_only=shariah_only, ledger_positions=eff_pos,
             ledger_cash_egp=eff_cash, ledger_source=led_src,
-            exclude_tickers=excl_tickers, aer_db_path=aer_db_path,
+            exclude_tickers=excl_tickers,
+            avg_costs=sp.avg_costs if led_src == "scanner_portfolio" else None,
+            realized_pnl_egp=sp.realized_pnl_egp if led_src == "scanner_portfolio" else 0.0,
+            fees_paid_egp=sp.total_fees_egp if led_src == "scanner_portfolio" else 0.0,
+            aer_db_path=aer_db_path,
             enrichment_home=enrichment_home,
         )
         if request.query_params.get("format") == "csv":
@@ -680,6 +684,42 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
                 "content-disposition": 'attachment; filename="alpha_hrp_scanner.csv"',
                 "x-research-label": LAKE.LABEL, "x-lakehouse-snapshot": data.snapshot_id})
         return _ok(A.Envelope[A.LakehouseAlphaScanner](meta=svc.meta("RESEARCH", notes=[LAKE.LABEL]), data=data))
+
+    def lake_alpha_backtest(request: Request) -> Response:
+        sort = request.query_params.get("sort") or "mf_hrp"
+        top_n = _qp_strict_int(request, "top_n", 30)
+        hedge_mode = request.query_params.get("hedge_mode") or "sma10_50_50"
+        max_sector = float(request.query_params.get("max_sector_pct") or 30.0)
+        min_adv = float(request.query_params.get("min_adv_egp") or 500_000.0)
+        rt_bps = float(request.query_params.get("rt_cost_bps") or 100.0)
+        shariah_only = (request.query_params.get("shariah_only") or "").lower() not in ("", "0", "false", "no")
+        sp = LAKE.load_scanner_portfolio(aer_holdings_path)
+        if "exclude_tickers" in request.query_params:
+            excl = [x.strip().upper() for x in (request.query_params.get("exclude_tickers") or "").split(",") if x.strip()]
+        else:
+            excl = sp.excluded_tickers
+        data = LAKE.alpha_backtest(
+            sort=sort, top_n=top_n, min_adv_egp=min_adv, max_sector_pct=max_sector,
+            shariah_only=shariah_only, hedge_mode=hedge_mode, rt_cost_bps=rt_bps,
+            exclude_tickers=excl, enrichment_home=enrichment_home,
+        )
+        return _ok(A.Envelope[A.LakehouseAlphaBacktest](meta=svc.meta("RESEARCH", notes=[LAKE.LABEL]), data=data))
+
+    def lake_daily_brief(_request: Request) -> Response:
+        led_pos, led_cash = LAKE.read_ledger_positions(svc)
+        sp = LAKE.load_scanner_portfolio(aer_holdings_path)
+        data = LAKE.generate_daily_brief(
+            ledger_positions=led_pos or None,
+            ledger_cash_egp=led_cash if led_pos else sp.cash_egp,
+            ledger_source="ledger" if led_pos else ("scanner_portfolio" if sp.positions else "ledger"),
+            avg_costs=None if led_pos else sp.avg_costs,
+            realized_pnl_egp=0.0 if led_pos else sp.realized_pnl_egp,
+            fees_paid_egp=0.0 if led_pos else sp.total_fees_egp,
+            enrichment_home=enrichment_home,
+            aer_db_path=aer_db_path,
+            holdings_path=aer_holdings_path,
+        )
+        return _ok(A.Envelope[A.DailyActionBrief](meta=svc.meta("RESEARCH", notes=[LAKE.LABEL]), data=data))
 
     def quant_run(_: Request, p: A.QuantRunIn) -> Any:
         return A.Envelope[A.QuantRunResult](meta=svc.meta("RESEARCH"), data=quant.run(p))
@@ -867,6 +907,13 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         R("/api/v1/lakehouse/table/{name}", lake(lake_table)),
         R("/api/v1/lakehouse/export/{name}", lake(lake_export)),
         R("/api/v1/lakehouse/alpha-scanner", lake(lake_alpha)),
+        R("/api/v1/lakehouse/alpha-backtest", lake(lake_alpha_backtest)),
+        R("/api/v1/research/daily-brief", lake(lake_daily_brief)),
+        R("/api/v1/actions/eod-refresh", write(A.EodRefreshIn, lambda _r, _p: A.Envelope[A.EodRefreshOut](
+            meta=svc.meta("RESEARCH"), data=LAKE.run_eod_refresh(
+                enrichment_home=enrichment_home, aer_db_path=aer_db_path, holdings_path=aer_holdings_path,
+            ),
+        )), methods=["POST"]),
         R("/api/v1/quant/engines", read(lambda r: A.Envelope[A.QuantEngines](meta=svc.meta("RESEARCH"), data=quant.engines()))),
         R("/api/v1/quant/experiments",
           read(lambda r: A.Envelope[A.QuantExperimentList](meta=svc.meta("RESEARCH"), data=quant.experiments()))),

@@ -1950,6 +1950,10 @@ class LakehouseAlphaRow(Model):
     cash_to_mcap_pct: float | None = None
     shariah_proxy: str = "UNKNOWN"
     quality_score_4: int | None = None
+    avg_cost_egp: float | None = None
+    unrealized_pnl_egp: float | None = None
+    unrealized_pnl_pct: float | None = None
+    current_weight_pct: float = 0.0
 
 
 class LakehouseRegimePoint(Model):
@@ -1960,10 +1964,23 @@ class LakehouseRegimePoint(Model):
     risk_on: bool | None = None
 
 
+class TrackerFill(Model):
+    ts: str = ""
+    ticker: str
+    side: Literal["BUY", "SELL"]
+    shares: int
+    price: float
+    fees: float = 0.0
+    realized_pnl: float | None = None
+    note: str = ""
+
+
 class ScannerPortfolioIn(Model):
     positions: dict[str, int] = Field(default_factory=dict)
     cash_egp: float = 0.0
     excluded_tickers: list[str] = Field(default_factory=list)
+    avg_costs: dict[str, float] = Field(default_factory=dict)
+    log_fill: TrackerFill | None = None
 
 
 class ScannerPortfolioOut(Model):
@@ -1972,6 +1989,78 @@ class ScannerPortfolioOut(Model):
     positions: dict[str, int] = Field(default_factory=dict)
     cash_egp: float = 0.0
     excluded_tickers: list[str] = Field(default_factory=list)
+    avg_costs: dict[str, float] = Field(default_factory=dict)
+    realized_pnl_egp: float = 0.0
+    total_fees_egp: float = 0.0
+    trades: list[TrackerFill] = Field(default_factory=list)
+
+
+class EodRefreshIn(Model):
+    skip_snapshot: bool = False
+
+
+class EodRefreshOut(Model):
+    ok: bool
+    message: str
+    tv_rows: int = 0
+    tv_eod_bars: int = 0
+    snapshot_id: str | None = None
+    as_of_date: str | None = None
+    regime_note: str | None = None
+    elapsed_s: float = 0.0
+
+
+class BacktestMetricSet(Model):
+    cagr_pct: float
+    ann_vol_pct: float
+    sharpe: float
+    max_dd_pct: float
+    calmar: float
+    total_return_pct: float
+
+
+class BacktestCurvePoint(Model):
+    date: str
+    strat_nom: float
+    bm_nom: float
+    strat_real: float
+    strat_usd: float
+    bm_usd: float
+    dd_usd_pct: float
+    eq_weight: float
+
+
+class LakehouseAlphaBacktest(Model):
+    label: str
+    snapshot_id: str
+    start_date: str
+    end_date: str
+    months: int
+    sort: str
+    top_n: int
+    max_sector_pct: float
+    shariah_only: bool
+    hedge_mode: str
+    rt_cost_bps: float
+    avg_monthly_turnover_pct: float
+    pct_months_hedged: float
+    nominal: BacktestMetricSet
+    real: BacktestMetricSet
+    usd: BacktestMetricSet
+    benchmark_usd: BacktestMetricSet
+    curve: list[BacktestCurvePoint]
+
+
+class DailyActionBrief(Model):
+    generated_at: str
+    as_of_date: str
+    snapshot_id: str
+    regime_note: str
+    regime_bm_sma_dist_pct: float | None = None
+    regime_breadth_126_pct: float | None = None
+    risk_alerts: list[str] = Field(default_factory=list)
+    markdown: str
+    file_path: str | None = None
 
 
 class LakehouseAlphaScanner(Model):
@@ -2021,4 +2110,9 @@ class LakehouseAlphaScanner(Model):
     excluded_tickers: list[str] = Field(default_factory=list)
     ledger_source: str = "ledger"
     regime_series: list[LakehouseRegimePoint] = Field(default_factory=list)
+    tracker_market_value_egp: float = 0.0
+    tracker_unrealized_pnl_egp: float = 0.0
+    tracker_realized_pnl_egp: float = 0.0
+    tracker_fees_paid_egp: float = 0.0
+    risk_alerts: list[str] = Field(default_factory=list)
     rows: list[LakehouseAlphaRow]

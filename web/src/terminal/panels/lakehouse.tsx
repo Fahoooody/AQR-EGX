@@ -7,7 +7,7 @@ import { api, getBinary, type LakeQuery } from "../../api";
 import { useT } from "../../i18n";
 import { TermCtx } from "../context";
 import { Chip, Metrics, Pane, TError, TLoading } from "../kit";
-import type { TLakehouseAlphaRow, TLakehouseRegimePoint } from "../../schemas";
+import type { TLakehouseAlphaBacktest, TLakehouseAlphaRow, TLakehouseRegimePoint } from "../../schemas";
 import { Glossary } from "../glossary";
 import { buildFilter, deleteScreen, loadScreens, OPS, saveScreen, type Condition, type Op, type Screen } from "../screener";
 
@@ -268,18 +268,104 @@ function RegimeChart({ points }: { points: TLakehouseRegimePoint[] }) {
   );
 }
 
-function parsePositionsText(text: string): Record<string, number> {
-  const out: Record<string, number> = {};
+function parsePositionsText(text: string): { positions: Record<string, number>; avg_costs: Record<string, number> } {
+  const positions: Record<string, number> = {};
+  const avg_costs: Record<string, number> = {};
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
     if (!line) continue;
-    const m = /^([A-Za-z0-9._-]+)[\s,:=]+([0-9]+)$/.exec(line);
+    const m = /^([A-Za-z0-9._-]+)[\s,:=]+([0-9]+)(?:[\s,@:=]+([0-9]+(?:\.[0-9]+)?))?$/.exec(line);
     if (m) {
+      const tkr = m[1]!.toUpperCase();
       const qty = Number(m[2]);
-      if (qty > 0) out[m[1]!.toUpperCase()] = qty;
+      const cost = m[3] != null ? Number(m[3]) : null;
+      if (qty > 0) {
+        positions[tkr] = qty;
+        if (cost != null && Number.isFinite(cost) && cost > 0) avg_costs[tkr] = cost;
+      }
     }
   }
-  return out;
+  return { positions, avg_costs };
+}
+
+function BacktestView({
+  data, numeraire, onNumeraireChange, hedgeMode, onHedgeModeChange, rtCostBpsStr, onRtCostBpsChange,
+}: {
+  data: TLakehouseAlphaBacktest;
+  numeraire: "nominal" | "real" | "usd";
+  onNumeraireChange: (n: "nominal" | "real" | "usd") => void;
+  hedgeMode: "sma10_50_50" | "none" | "breadth50_tbill";
+  onHedgeModeChange: (h: "sma10_50_50" | "none" | "breadth50_tbill") => void;
+  rtCostBpsStr: string;
+  onRtCostBpsChange: (v: string) => void;
+}) {
+  const m = numeraire === "usd" ? data.usd : numeraire === "real" ? data.real : data.nominal;
+  const pts = data.curve;
+  const W = 720, H_EQ = 136, H_DD = 64, PAD_X = 36, PAD_Y = 12;
+  const stratKey = numeraire === "usd" ? "strat_usd" : numeraire === "real" ? "strat_real" : "strat_nom";
+  const bmKey = numeraire === "usd" ? "bm_usd" : "bm_nom";
+  const hasBm = numeraire !== "real";
+  const vals = pts.flatMap((p) => (hasBm ? [p[stratKey], p[bmKey]] : [p[stratKey]]));
+  const lo = Math.min(...vals, 1) * 0.96;
+  const hi = Math.max(...vals, 1) * 1.04;
+  const span = Math.max(1e-6, hi - lo);
+  const xAt = (i: number) => PAD_X + (pts.length > 1 ? (i / (pts.length - 1)) * (W - PAD_X * 2) : 0);
+  const yEq = (v: number) => H_EQ - PAD_Y - ((v - lo) / span) * (H_EQ - PAD_Y * 2);
+  const stratPath = pts.map((p, i) => `${i === 0 ? "M" : "L"}${xAt(i).toFixed(1)},${yEq(p[stratKey]).toFixed(1)}`).join(" ");
+  const bmPath = hasBm ? pts.map((p, i) => `${i === 0 ? "M" : "L"}${xAt(i).toFixed(1)},${yEq(p[bmKey]).toFixed(1)}`).join(" ") : "";
+  const minDd = Math.min(0, ...pts.map((p) => p.dd_usd_pct));
+  const ddSpan = Math.max(5, Math.abs(minDd) * 1.08);
+  const yDd = (v: number) => 6 + (Math.abs(Math.min(0, v)) / ddSpan) * (H_DD - 18);
+  const ddPath = pts.map((p, i) => `${i === 0 ? "M" : "L"}${xAt(i).toFixed(1)},${yDd(p.dd_usd_pct).toFixed(1)}`).join(" ");
+  const last = pts[pts.length - 1];
+
+  return (
+    <div className="alpha-card" role="region" aria-label="Walk-Forward Backtest">
+      <div className="t-row" style={{ justifyContent: "space-between", flexWrap: "wrap", alignItems: "center" }}>
+        <strong>Walk-Forward Simulation ({data.start_date} to {data.end_date} · {data.months} mos)</strong>
+        <span className="t-row" style={{ flexWrap: "wrap" }}>
+          <fieldset className="t-fs">
+            <legend>Numeraire</legend>
+            {([["nominal", "Nominal EGP"], ["real", "Real (CPI)"], ["usd", "USD"]] as const).map(([v, l]) => (
+              <label key={v}><input type="radio" name="bt-num" checked={numeraire === v} onChange={() => onNumeraireChange(v)} /> {l}</label>
+            ))}
+          </fieldset>
+          <label>Hedge <select value={hedgeMode} onChange={(e) => onHedgeModeChange(e.target.value as "sma10_50_50" | "none" | "breadth50_tbill")}>
+            <option value="sma10_50_50">10M SMA 50/50 T-Bill+Gold</option>
+            <option value="breadth50_tbill">Breadth &lt;50% T-Bill</option>
+            <option value="none">None (100% Equity)</option>
+          </select></label>
+          <label>RT Cost (bps) <input value={rtCostBpsStr} onChange={(e) => onRtCostBpsChange(e.target.value)} dir="ltr" size={4} /></label>
+        </span>
+      </div>
+      <Metrics items={[
+        { label: `Strategy (${numeraire.toUpperCase()})`, value: `${m.cagr_pct}% CAGR`,
+          sub: `Vol ${m.ann_vol_pct}% · Total ${m.total_return_pct}%` },
+        { label: "Risk-Adjusted", value: `${m.sharpe} Sharpe`,
+          sub: `Calmar ${m.calmar} · MaxDD ${m.max_dd_pct}%` },
+        { label: "USD Benchmark", value: `${data.benchmark_usd.cagr_pct}% CAGR`,
+          sub: `Sharpe ${data.benchmark_usd.sharpe} · MaxDD ${data.benchmark_usd.max_dd_pct}%` },
+        { label: "Turnover & Hedge", value: `${data.pct_months_hedged}% hedged`,
+          sub: `Turnover ${data.avg_monthly_turnover_pct}%/mo · ${data.rt_cost_bps} bps RT` },
+      ]} />
+      {pts.length >= 2 && last ? (
+        <>
+          <svg viewBox={`0 0 ${W} ${H_EQ}`} style={{ width: "100%", height: H_EQ, display: "block" }} role="img" aria-label="Walk-forward cumulative equity curve">
+            <path d={stratPath} fill="none" stroke="var(--t-accent, #e8ff1f)" strokeWidth="2.2" />
+            {hasBm && bmPath ? <path d={bmPath} fill="none" stroke="var(--t-info, #3892d9)" strokeWidth="1.6" strokeDasharray="5 4" /> : null}
+            <text x={PAD_X} y={H_EQ - 2} fontSize="10" fill="var(--t-text-3, #8b8b92)">{pts[0]!.date}</text>
+            <text x={W - PAD_X} y={H_EQ - 2} fontSize="10" textAnchor="end" fill="var(--t-text-3, #8b8b92)">
+              {`${last.date} · Strat ${last[stratKey].toFixed(2)}x${hasBm ? ` vs BM ${last[bmKey].toFixed(2)}x` : ""}`}
+            </text>
+          </svg>
+          <svg viewBox={`0 0 ${W} ${H_DD}`} style={{ width: "100%", height: H_DD, display: "block" }} role="img" aria-label="USD Drawdown curve">
+            <path d={ddPath} fill="none" stroke="var(--t-warn, #f18a1a)" strokeWidth="1.6" />
+            <text x={PAD_X} y={H_DD - 2} fontSize="10" fill="var(--t-text-3, #8b8b92)">USD Drawdown (min {minDd.toFixed(1)}%)</text>
+          </svg>
+        </>
+      ) : null}
+    </div>
+  );
 }
 
 export function AlphaScannerPanel() {
@@ -299,10 +385,16 @@ export function AlphaScannerPanel() {
   const [maxPeStr, setMaxPeStr] = useState("");
   const [minRoeStr, setMinRoeStr] = useState("");
   const [showChart, setShowChart] = useState(true);
+  const [showBacktest, setShowBacktest] = useState(false);
+  const [showBrief, setShowBrief] = useState(false);
   const [showTracker, setShowTracker] = useState(false);
+  const [btNumeraire, setBtNumeraire] = useState<"nominal" | "real" | "usd">("usd");
+  const [btHedgeMode, setBtHedgeMode] = useState<"sma10_50_50" | "none" | "breadth50_tbill">("sma10_50_50");
+  const [btCostStr, setBtCostStr] = useState("60");
   const [selectedRow, setSelectedRow] = useState<TLakehouseAlphaRow | null>(null);
   const [pendingLog, setPendingLog] = useState<TLakehouseAlphaRow | null>(null);
   const [trackerMsg, setTrackerMsg] = useState<string | null>(null);
+  const [eodMsg, setEodMsg] = useState<string | null>(null);
   const [cashDraft, setCashDraft] = useState("0");
   const [posDraft, setPosDraft] = useState("");
   const [exclDraft, setExclDraft] = useState("");
@@ -313,7 +405,11 @@ export function AlphaScannerPanel() {
   useEffect(() => {
     if (!spData) return;
     setCashDraft(String(spData.cash_egp ?? 0));
-    setPosDraft(Object.entries(spData.positions ?? {}).map(([k, v]) => `${k} ${v}`).join("\n"));
+    setPosDraft(
+      Object.entries(spData.positions ?? {})
+        .map(([k, v]) => `${k} ${v}${spData.avg_costs?.[k] != null ? ` ${spData.avg_costs[k]}` : ""}`)
+        .join("\n"),
+    );
     setExclDraft((spData.excluded_tickers ?? []).join(", "));
   }, [spData]);
 
@@ -324,8 +420,19 @@ export function AlphaScannerPanel() {
       setPendingLog(null);
       void qc.invalidateQueries({ queryKey: ["scanner-portfolio"] });
       void qc.invalidateQueries({ queryKey: ["lakehouse", "alpha-scanner"] });
+      void qc.invalidateQueries({ queryKey: ["daily-brief"] });
     },
     onError: (err) => setTrackerMsg(err instanceof Error ? err.message : String(err)),
+  });
+
+  const eodMut = useMutation({
+    mutationFn: () => api.runEodRefresh(),
+    onSuccess: (res) => {
+      setEodMsg(res.data.message);
+      void qc.invalidateQueries({ queryKey: ["lakehouse"] });
+      void qc.invalidateQueries({ queryKey: ["daily-brief"] });
+    },
+    onError: (err) => setEodMsg(err instanceof Error ? err.message : String(err)),
   });
 
   const advEgp = Math.max(0, Number(minAdvM) || 0) * 1_000_000;
@@ -342,6 +449,19 @@ export function AlphaScannerPanel() {
   const q = useQuery({
     queryKey: ["lakehouse", "alpha-scanner", params],
     queryFn: () => api.lakehouseAlphaScanner(params),
+  });
+  const rtCostBps = Math.max(0, Number(btCostStr) || 0);
+  const btQ = useQuery({
+    queryKey: ["lakehouse", "alpha-backtest", sort, topN, maxSectorPct, advEgp, shariahOnly, btHedgeMode, rtCostBps],
+    queryFn: () => api.lakehouseAlphaBacktest({
+      sort, topN, maxSectorPct, minAdvEgp: advEgp, shariahOnly, hedgeMode: btHedgeMode, rtCostBps,
+    }),
+    enabled: showBacktest,
+  });
+  const briefQ = useQuery({
+    queryKey: ["daily-brief"],
+    queryFn: api.dailyActionBrief,
+    enabled: showBrief,
   });
   const d = q.data?.data;
   const topSectors = d ? Object.entries(d.sector_weights).slice(0, 4).map(([s, w]) => `${s} ${w}%`).join(" · ") : "";
@@ -364,19 +484,19 @@ export function AlphaScannerPanel() {
   };
 
   const confirmLogFill = (r: TLakehouseAlphaRow) => {
-    const curPos = { ...(spData?.positions ?? {}) };
-    const tkr = r.ticker.toUpperCase();
-    const nextQty = Math.max(0, (curPos[tkr] ?? 0) + r.delta_shares);
-    if (nextQty > 0) curPos[tkr] = nextQty;
-    else delete curPos[tkr];
-    const cash0 = spData?.cash_egp ?? 0;
-    const nextCash = r.delta_shares > 0
-      ? Math.max(0, Math.round((cash0 - r.trade_notional_egp - r.trade_fee_egp) * 100) / 100)
-      : Math.round((cash0 + r.trade_notional_egp - r.trade_fee_egp) * 100) / 100;
     saveMut.mutate({
-      positions: curPos,
-      cash_egp: nextCash,
+      positions: spData?.positions ?? {},
+      cash_egp: spData?.cash_egp ?? 0,
       excluded_tickers: spData?.excluded_tickers ?? [],
+      avg_costs: spData?.avg_costs ?? {},
+      log_fill: {
+        ticker: r.ticker.toUpperCase(),
+        side: r.delta_shares > 0 ? "BUY" : "SELL",
+        shares: Math.abs(r.delta_shares),
+        price: r.close,
+        fees: r.trade_fee_egp,
+        note: "Alpha Scanner Log",
+      },
     });
   };
 
@@ -399,9 +519,20 @@ export function AlphaScannerPanel() {
         ]} />
       ) : null}
       {isRebal && d?.ledger_note ? (
-        <div className="t-row">
+        <div className="t-row" style={{ flexWrap: "wrap" }}>
           <Chip kind={d.ledger_positions_count > 0 ? "live" : "warn"}>{d.ledger_note}</Chip>
+          {d.tracker_market_value_egp > 0 ? (
+            <Chip kind="snap">MV {d.tracker_market_value_egp.toLocaleString("en-US")} EGP · Unrl {fmtSigned(d.tracker_unrealized_pnl_egp, " EGP")} · Realized {fmtSigned(d.tracker_realized_pnl_egp, " EGP")}</Chip>
+          ) : null}
         </div>
+      ) : null}
+      {d?.risk_alerts?.length ? (
+        <div className="t-row" style={{ flexWrap: "wrap" }} role="region" aria-label="Portfolio Risk Alerts">
+          {d.risk_alerts.map((a, i) => <Chip key={i} kind="warn">{a}</Chip>)}
+        </div>
+      ) : null}
+      {eodMsg ? (
+        <div className="t-row"><Chip kind="live">{eodMsg}</Chip></div>
       ) : null}
       <div className="alpha-controls" role="group" aria-label={t("Alpha & HRP scanner")}>
         <fieldset className="t-fs">
@@ -433,30 +564,77 @@ export function AlphaScannerPanel() {
         <label><input type="checkbox" checked={exclThin} onChange={(e) => setExclThin(e.target.checked)} /> Excl. Thin ADV (&lt;2M)</label>
         <label><input type="checkbox" checked={shariahOnly} onChange={(e) => setShariahOnly(e.target.checked)} /> Shariah Proxy (TV)</label>
         <button type="button" className="t-iconbtn outline" aria-pressed={showChart} onClick={() => setShowChart((v) => !v)}>Regime Chart</button>
+        <button type="button" className="t-iconbtn outline" aria-pressed={showBacktest} onClick={() => setShowBacktest((v) => !v)}>Backtest</button>
+        <button type="button" className="t-iconbtn outline" aria-pressed={showBrief} onClick={() => setShowBrief((v) => !v)}>Action Brief</button>
         <button type="button" className="t-iconbtn outline" aria-pressed={showTracker} onClick={() => setShowTracker((v) => !v)}>My Holdings &amp; Exclusions</button>
+        <button type="button" className="t-iconbtn outline" disabled={eodMut.isPending} onClick={() => eodMut.mutate()}>{eodMut.isPending ? "Refreshing EOD…" : "Refresh EOD"}</button>
         <a className="t-iconbtn outline" href={api.lakehouseAlphaExportUrl(params)} download>{t("Export CSV")}</a>
       </div>
       {showChart && d?.regime_series?.length ? <RegimeChart points={d.regime_series} /> : null}
+      {showBacktest ? (
+        btQ.isLoading ? <TLoading what="Running walk-forward backtest" /> :
+          btQ.error || !btQ.data?.data ? <TError error={btQ.error} /> : (
+            <BacktestView
+              data={btQ.data.data}
+              numeraire={btNumeraire}
+              onNumeraireChange={setBtNumeraire}
+              hedgeMode={btHedgeMode}
+              onHedgeModeChange={setBtHedgeMode}
+              rtCostBpsStr={btCostStr}
+              onRtCostBpsChange={setBtCostStr}
+            />
+          )
+      ) : null}
+      {showBrief ? (
+        <div className="alpha-card" role="region" aria-label="Daily Action Brief">
+          {briefQ.isLoading ? <TLoading what="Generating daily action brief" /> :
+            briefQ.error || !briefQ.data?.data ? <TError error={briefQ.error} /> : (
+              <>
+                <div className="t-row" style={{ justifyContent: "space-between", flexWrap: "wrap", alignItems: "center" }}>
+                  <strong>Daily Action Brief ({briefQ.data.data.as_of_date})</strong>
+                  <span className="small muted">{briefQ.data.data.regime_note}</span>
+                </div>
+                {briefQ.data.data.risk_alerts.length ? (
+                  <div className="t-row" style={{ flexWrap: "wrap" }}>
+                    {briefQ.data.data.risk_alerts.map((a, i) => <Chip key={i} kind="warn">{a}</Chip>)}
+                  </div>
+                ) : null}
+                <pre style={{ whiteSpace: "pre-wrap", margin: 0, fontSize: "0.8rem", lineHeight: 1.4 }}>{briefQ.data.data.markdown}</pre>
+              </>
+            )}
+        </div>
+      ) : null}
       {showTracker ? (
         <form className="alpha-card" onSubmit={(e) => {
           e.preventDefault();
-          const positions = parsePositionsText(posDraft);
+          const { positions, avg_costs } = parsePositionsText(posDraft);
           const cash_egp = Math.max(0, Number(cashDraft) || 0);
           const excluded_tickers = exclDraft.split(",").map((x) => x.trim().toUpperCase()).filter(Boolean);
-          saveMut.mutate({ positions, cash_egp, excluded_tickers });
+          saveMut.mutate({ positions, cash_egp, excluded_tickers, avg_costs });
         }}>
           <div className="t-row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
             <strong>My Holdings &amp; Exclusions Tracker (feeds Rebalance Diff when Ledger is empty)</strong>
-            {trackerMsg ? <span className="small muted">{trackerMsg}</span> : null}
+            <span className="small muted">
+              Realized P&amp;L {fmtSigned(spData?.realized_pnl_egp, " EGP")} · Fees {fmtOpt(spData?.total_fees_egp, " EGP")}
+              {trackerMsg ? ` · ${trackerMsg}` : ""}
+            </span>
           </div>
           <div className="alpha-controls">
             <label>Settled Cash (EGP) <input value={cashDraft} onChange={(e) => setCashDraft(e.target.value)} dir="ltr" size={10} /></label>
             <label>Exclude Tickers <input value={exclDraft} onChange={(e) => setExclDraft(e.target.value)} placeholder="e.g. BIOC, ADIB" dir="ltr" size={28} /></label>
             <button type="submit" className="btn primary" disabled={saveMut.isPending}>{saveMut.isPending ? "Saving…" : "Save Tracker"}</button>
           </div>
-          <label className="field">Positions (<code>TICKER SHARES</code> one per line)
-            <textarea rows={3} value={posDraft} onChange={(e) => setPosDraft(e.target.value)} dir="ltr" placeholder="COMI 500&#10;ETEL 300" />
+          <label className="field">Positions (<code>TICKER SHARES [AVG_COST]</code> one per line)
+            <textarea rows={3} value={posDraft} onChange={(e) => setPosDraft(e.target.value)} dir="ltr" placeholder="COMI 500 92.5&#10;ETEL 300 41.0" />
           </label>
+          {spData?.trades?.length ? (
+            <div className="small muted">
+              <strong>Recent Fills:</strong>{" "}
+              {spData.trades.slice(-5).reverse().map((tr, i) => (
+                <span key={i}>{i > 0 ? " | " : ""}{tr.side} {tr.shares} {tr.ticker} @ {tr.price}{tr.realized_pnl != null ? ` (Rz ${fmtSigned(tr.realized_pnl)})` : ""}</span>
+              ))}
+            </div>
+          ) : null}
         </form>
       ) : null}
       {pendingLog ? (
@@ -499,7 +677,7 @@ export function AlphaScannerPanel() {
                 <th className="num">ADV M</th><th className="num">P/E</th><th className="num">ROE%</th>
                 <th>Shariah (TV)</th><th className="num">Q4</th><th className="num">HRP Wt%</th>
                 {isRebal ? (
-                  <><th>Action</th><th className="num">Held</th><th className="num">Delta</th><th className="num">Trade EGP</th><th className="num">Fee</th><th>Log</th></>
+                  <><th>Action</th><th className="num">Held</th><th className="num">Cur Wt%</th><th className="num">Unrl P&amp;L</th><th className="num">Delta</th><th className="num">Trade EGP</th><th className="num">Fee</th><th>Log</th></>
                 ) : (
                   <><th className="num">Shares</th><th className="num">Notional</th><th className="num">Est. Fee</th></>
                 )}
@@ -531,6 +709,10 @@ export function AlphaScannerPanel() {
                       <>
                         <td><strong>{r.action}</strong></td>
                         <td className="num">{r.current_shares.toLocaleString("en-US")}</td>
+                        <td className="num">{fmtOpt(r.current_weight_pct, "%")}</td>
+                        <td className="num" title={r.avg_cost_egp != null ? `Avg Cost ${r.avg_cost_egp}` : ""}>
+                          {r.unrealized_pnl_pct == null ? "—" : `${fmtSigned(r.unrealized_pnl_egp)} (${fmtSigned(r.unrealized_pnl_pct, "%")})`}
+                        </td>
                         <td className="num"><strong>{fmtSigned(r.delta_shares)}</strong></td>
                         <td className="num">{fmtOpt(r.trade_notional_egp)}</td>
                         <td className="num">{fmtOpt(r.trade_fee_egp)}</td>

@@ -13,8 +13,9 @@ import os
 import re
 from collections.abc import Sequence
 from contextlib import closing
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+import time
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
@@ -177,6 +178,7 @@ def export_bytes(t: pa.Table, fmt: str) -> bytes:
 
 DEFAULT_ENRICHMENT = Path("C:/Users/mofah/Documents/ChatGPT/AQR/outputs/enrichment_v1")
 _ALPHA_CACHE: dict[tuple[Any, ...], A.LakehouseAlphaScanner] = {}
+_BACKTEST_CACHE: dict[tuple[Any, ...], A.LakehouseAlphaBacktest] = {}
 
 
 def _zscore_cs(s: pd.Series) -> pd.Series:
@@ -253,7 +255,7 @@ def _load_aer_held_tickers() -> set[str]:
 
 
 def load_scanner_portfolio(holdings_path: Path | None = None) -> A.ScannerPortfolioOut:
-    """Read saved share positions, settled cash, and excluded tickers from holdings config (read-only)."""
+    """Read saved share positions, avg costs, settled cash, trades, and exclusions from holdings config (read-only)."""
     p = Path(holdings_path) if holdings_path is not None else (ROOT / "aer" / "config" / "holdings.json")
     if not p.is_file():
         return A.ScannerPortfolioOut(ok=True, message="No portfolio tracker file yet.")
@@ -263,16 +265,40 @@ def load_scanner_portfolio(holdings_path: Path | None = None) -> A.ScannerPortfo
         return A.ScannerPortfolioOut(ok=True, message="Could not read portfolio tracker file.")
     raw_pos = d.get("positions") or {}
     clean_pos = {str(k).strip().upper(): int(v) for k, v in raw_pos.items() if str(k).strip() and int(v or 0) > 0}
+    raw_costs = d.get("avg_costs") or {}
+    clean_costs = {
+        str(k).strip().upper(): round(float(v), 4)
+        for k, v in raw_costs.items()
+        if str(k).strip().upper() in clean_pos and v is not None and float(v) > 0
+    }
     try:
         cash = round(max(0.0, float(d.get("cash_egp") or 0.0)), 2)
     except (TypeError, ValueError):
         cash = 0.0
     excl = sorted({str(x).strip().upper() for x in (d.get("excluded_tickers") or []) if str(x).strip()})
-    return A.ScannerPortfolioOut(ok=True, message=f"{len(clean_pos)} tracked positions · {len(excl)} excluded", positions=clean_pos, cash_egp=cash, excluded_tickers=excl)
+    realized = round(float(d.get("realized_pnl_egp") or 0.0), 2)
+    fees_tot = round(float(d.get("total_fees_egp") or 0.0), 2)
+    trades: list[A.TrackerFill] = []
+    for item in (d.get("trades") or [])[-100:]:
+        try:
+            trades.append(A.TrackerFill(**item))
+        except Exception:
+            continue
+    return A.ScannerPortfolioOut(
+        ok=True,
+        message=f"{len(clean_pos)} tracked positions · {len(excl)} excluded",
+        positions=clean_pos,
+        cash_egp=cash,
+        excluded_tickers=excl,
+        avg_costs=clean_costs,
+        realized_pnl_egp=realized,
+        total_fees_egp=fees_tot,
+        trades=trades,
+    )
 
 
 def save_scanner_portfolio(payload: A.ScannerPortfolioIn, holdings_path: Path | None = None) -> A.ScannerPortfolioOut:
-    """Persist scanner portfolio tracker & excluded tickers atomically, preserving legacy portfolio/watchlist keys."""
+    """Persist scanner portfolio tracker, cost basis, fill log & exclusions atomically."""
     p = Path(holdings_path) if holdings_path is not None else (ROOT / "aer" / "config" / "holdings.json")
     p.parent.mkdir(parents=True, exist_ok=True)
     existing: dict[str, Any] = {}
@@ -281,21 +307,98 @@ def save_scanner_portfolio(payload: A.ScannerPortfolioIn, holdings_path: Path | 
             existing = json.loads(p.read_text(encoding="utf-8"))
         except Exception:
             existing = {}
-    clean_pos = {str(k).strip().upper(): int(v) for k, v in payload.positions.items() if str(k).strip() and int(v or 0) > 0}
-    cash = round(max(0.0, float(payload.cash_egp)), 2)
-    excl = sorted({str(x).strip().upper() for x in payload.excluded_tickers if str(x).strip()})
+
+    if payload.log_fill is not None:
+        fill = payload.log_fill
+        raw_pos = existing.get("positions") or payload.positions or {}
+        clean_pos = {str(k).strip().upper(): int(v) for k, v in raw_pos.items() if str(k).strip() and int(v or 0) > 0}
+        raw_costs = existing.get("avg_costs") or payload.avg_costs or {}
+        clean_costs = {str(k).strip().upper(): round(float(v), 4) for k, v in raw_costs.items() if str(k).strip() and v is not None and float(v) > 0}
+        cash = round(max(0.0, float(existing.get("cash_egp", payload.cash_egp) or 0.0)), 2)
+        realized = round(float(existing.get("realized_pnl_egp") or 0.0), 2)
+        fees_tot = round(float(existing.get("total_fees_egp") or 0.0), 2)
+        trades = list(existing.get("trades") or [])
+        excl = sorted({str(x).strip().upper() for x in (existing.get("excluded_tickers") or payload.excluded_tickers) if str(x).strip()})
+
+        tkr = fill.ticker.strip().upper()
+        old_q = clean_pos.get(tkr, 0)
+        old_c = clean_costs.get(tkr)
+        fill_fees = max(0.0, float(fill.fees))
+        fees_tot = round(fees_tot + fill_fees, 2)
+        rz: float | None = None
+
+        if fill.side == "BUY":
+            new_q = old_q + int(fill.shares)
+            if new_q > 0:
+                prev_val = (old_q * old_c) if (old_c is not None and old_q > 0) else 0.0
+                clean_pos[tkr] = new_q
+                clean_costs[tkr] = round((prev_val + fill.shares * fill.price + fill_fees) / new_q, 4)
+            cash = round(max(0.0, cash - (fill.shares * fill.price + fill_fees)), 2)
+        else:
+            sell_q = min(old_q, int(fill.shares)) if old_q > 0 else int(fill.shares)
+            new_q = max(0, old_q - int(fill.shares))
+            if old_c is not None and sell_q > 0:
+                rz = round((fill.price - old_c) * sell_q - fill_fees, 2)
+                realized = round(realized + rz, 2)
+            if new_q > 0:
+                clean_pos[tkr] = new_q
+            else:
+                clean_pos.pop(tkr, None)
+                clean_costs.pop(tkr, None)
+            cash = round(max(0.0, cash + (fill.shares * fill.price - fill_fees)), 2)
+
+        fill_entry = A.TrackerFill(
+            ts=fill.ts or datetime.now(timezone.utc).isoformat(),
+            ticker=tkr,
+            side=fill.side,
+            shares=int(fill.shares),
+            price=float(fill.price),
+            fees=round(fill_fees, 2),
+            realized_pnl=rz,
+            note=fill.note,
+        ).model_dump()
+        trades = (trades + [fill_entry])[-100:]
+    else:
+        clean_pos = {str(k).strip().upper(): int(v) for k, v in payload.positions.items() if str(k).strip() and int(v or 0) > 0}
+        prev_costs = existing.get("avg_costs") or {}
+        merged_costs = {**prev_costs, **(payload.avg_costs or {})}
+        clean_costs = {
+            str(k).strip().upper(): round(float(v), 4)
+            for k, v in merged_costs.items()
+            if str(k).strip().upper() in clean_pos and v is not None and float(v) > 0
+        }
+        cash = round(max(0.0, float(payload.cash_egp)), 2)
+        excl = sorted({str(x).strip().upper() for x in payload.excluded_tickers if str(x).strip()})
+        realized = round(float(existing.get("realized_pnl_egp") or 0.0), 2)
+        fees_tot = round(float(existing.get("total_fees_egp") or 0.0), 2)
+        trades = list(existing.get("trades") or [])[-100:]
+
     merged = {
         **existing,
         "portfolio": existing.get("portfolio") or sorted(clean_pos),
         "watchlist": existing.get("watchlist") or [],
         "positions": clean_pos,
+        "avg_costs": clean_costs,
         "cash_egp": cash,
         "excluded_tickers": excl,
+        "realized_pnl_egp": realized,
+        "total_fees_egp": fees_tot,
+        "trades": trades,
     }
     tmp = p.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(merged, indent=2, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, p)
-    return A.ScannerPortfolioOut(ok=True, message=f"Saved {len(clean_pos)} positions, {cash:,.0f} EGP cash, {len(excl)} excluded tickers.", positions=clean_pos, cash_egp=cash, excluded_tickers=excl)
+    return A.ScannerPortfolioOut(
+        ok=True,
+        message=f"Saved {len(clean_pos)} positions, {cash:,.0f} EGP cash, {len(excl)} excluded tickers.",
+        positions=clean_pos,
+        cash_egp=cash,
+        excluded_tickers=excl,
+        avg_costs=clean_costs,
+        realized_pnl_egp=realized,
+        total_fees_egp=fees_tot,
+        trades=[A.TrackerFill(**t) for t in trades],
+    )
 
 
 def read_ledger_positions(svc: ReadService) -> tuple[dict[str, int], float]:
@@ -470,8 +573,10 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
                   shariah_only: bool = False, ledger_positions: dict[str, int] | None = None,
                   ledger_cash_egp: float = 0.0, ledger_source: str = "ledger",
                   exclude_tickers: Sequence[str] | None = None,
+                  avg_costs: dict[str, float] | None = None,
+                  realized_pnl_egp: float = 0.0, fees_paid_egp: float = 0.0,
                   aer_db_path: Path | None = None, enrichment_home: Path | None = None) -> A.LakehouseAlphaScanner:
-    """Live Multi-Factor / 52W-High+LowVol cross-sectional ranking + capped skfolio HRP weights + rebalance diff."""
+    """Live Multi-Factor / 52W-High+LowVol cross-sectional ranking + capped skfolio HRP weights + P&L / alerts."""
     if sort not in ("mf_hrp", "hdlv_hrp"):
         raise ValueError("sort must be 'mf_hrp' or 'hdlv_hrp'")
     if mode not in ("target", "rebalance"):
@@ -495,6 +600,7 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
     aer_db = Path(aer_db_path) if aer_db_path is not None else (ROOT / "aer" / "data" / "aer.duckdb")
     aer_mtime = aer_db.stat().st_mtime if aer_db.is_file() else 0.0
     led_pos = {str(k).upper(): int(v) for k, v in (ledger_positions or {}).items() if int(v) > 0}
+    cost_map = {str(k).upper(): round(float(v), 4) for k, v in (avg_costs or {}).items() if v is not None and float(v) > 0}
     excl_list = sorted({str(t).strip().upper() for t in (exclude_tickers or ()) if str(t).strip()})
     excl_set = set(excl_list)
     cache_key = (
@@ -502,6 +608,7 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
         bool(exclude_insider_sell), bool(exclude_thin_adv), float(max_sector_pct),
         max_pe, min_roe, mode, float(min_trade_egp), bool(shariah_only),
         tuple(sorted(led_pos.items())), round(float(ledger_cash_egp), 2), ledger_source,
+        tuple(sorted(cost_map.items())), round(float(realized_pnl_egp), 2), round(float(fees_paid_egp), 2),
         tuple(excl_list), str(enrichment_home or ""), tv_mtime, held_mtime, aer_mtime,
     )
     if cache_key in _ALPHA_CACHE:
@@ -796,6 +903,9 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
         mcap_b = round(mcap_raw / 1e9, 2) if mcap_raw is not None else None
         div_y = _f(tv_r.get("dividend_yield_recent"))
         roe = _f(tv_r.get("return_on_equity"))
+        avg_c = cost_map.get(tkr_u) if cur_sh > 0 else None
+        unrl_egp = round((px - avg_c) * cur_sh, 2) if avg_c is not None and cur_sh > 0 else None
+        unrl_pct = round(((px / avg_c) - 1.0) * 100.0, 2) if avg_c is not None and avg_c > 0 and cur_sh > 0 else None
         out_rows.append(A.LakehouseAlphaRow(
             isin=isin, ticker=tkr, name=name,
             last_bar_date=str(pd.Timestamp(last_bar.get(isin, t_live)).date()),
@@ -835,6 +945,9 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
             cash_to_mcap_pct=cash_pct,
             shariah_proxy=sh_status,
             quality_score_4=qual4,
+            avg_cost_egp=avg_c,
+            unrealized_pnl_egp=unrl_egp,
+            unrealized_pnl_pct=unrl_pct,
         ))
 
     # Append EXIT rows for held ledger positions outside the Top-N in rebalance mode
@@ -858,6 +971,9 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
             ev_label, ev_date, n_cnt, n_head, n_sent = _overlay_flags(tkr_u, ex_flags)
             sh_status, debt_pct, cash_pct = _shariah_proxy(tv_r)
             qual4 = _quality_score_4(tv_r)
+            avg_c = cost_map.get(tkr_u) if cur_sh > 0 else None
+            unrl_egp = round((px - avg_c) * cur_sh, 2) if avg_c is not None and cur_sh > 0 else None
+            unrl_pct = round(((px / avg_c) - 1.0) * 100.0, 2) if avg_c is not None and avg_c > 0 and cur_sh > 0 else None
             out_rows.append(A.LakehouseAlphaRow(
                 isin=isin, ticker=tkr, name=name,
                 last_bar_date=str(pd.Timestamp(last_bar.get(isin, t_live)).date()),
@@ -894,7 +1010,30 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
                 cash_to_mcap_pct=cash_pct,
                 shariah_proxy=sh_status,
                 quality_score_4=qual4,
+                avg_cost_egp=avg_c,
+                unrealized_pnl_egp=unrl_egp,
+                unrealized_pnl_pct=unrl_pct,
             ))
+
+    # Populate current_weight_pct, aggregate unrealized P&L, and held-stock risk alerts
+    tracker_unrl = 0.0
+    risk_alerts: list[str] = []
+    for row in out_rows:
+        if row.current_shares > 0:
+            if held_val_egp > 0:
+                row.current_weight_pct = round((row.current_shares * row.close / held_val_egp) * 100.0, 2)
+            if row.unrealized_pnl_egp is not None:
+                tracker_unrl += row.unrealized_pnl_egp
+            if 0 < row.pct_of_52w_high < 88.0:
+                risk_alerts.append(f"{row.ticker}: -{round(100.0 - row.pct_of_52w_high, 1)}% off 52W high")
+            if row.unrealized_pnl_pct is not None and row.unrealized_pnl_pct <= -10.0:
+                risk_alerts.append(f"{row.ticker}: P&L {row.unrealized_pnl_pct:.1f}%")
+            if row.action == "EXIT":
+                risk_alerts.append(f"{row.ticker}: EXIT signal (dropped from Top-N)")
+            if "INSIDER_SELL" in row.flags:
+                risk_alerts.append(f"{row.ticker}: net insider selling")
+            if "EX_DIV" in row.flags and row.upcoming_event:
+                risk_alerts.append(f"{row.ticker}: upcoming {row.upcoming_event}")
 
     ledger_equity = round(held_val_egp + float(ledger_cash_egp), 2)
     rebal_net_cash = round(rebal_sell - rebal_buy - rebal_fees, 2)
@@ -934,7 +1073,12 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
         rebalance_turnover_pct=rebal_turnover,
         upcoming_events_count=upcoming_events_cnt, material_news_flagged_count=mat_news_cnt,
         shariah_pass_count=shariah_pass_cnt, excluded_tickers=excl_list,
-        ledger_source=ledger_source, regime_series=regime_series, rows=out_rows,
+        ledger_source=ledger_source, regime_series=regime_series,
+        tracker_market_value_egp=round(held_val_egp, 2),
+        tracker_unrealized_pnl_egp=round(tracker_unrl, 2),
+        tracker_realized_pnl_egp=round(float(realized_pnl_egp), 2),
+        tracker_fees_paid_egp=round(float(fees_paid_egp), 2),
+        risk_alerts=risk_alerts, rows=out_rows,
     )
     _ALPHA_CACHE[cache_key] = res
     return res
@@ -946,4 +1090,415 @@ def alpha_csv(scanner: A.LakehouseAlphaScanner) -> bytes:
     if "flags" in df.columns:
         df["flags"] = df["flags"].apply(lambda fs: ";".join(fs) if fs else "")
     return df.to_csv(index=False).encode("utf-8")
+
+
+def _bt_metrics(rets: np.ndarray, dates: list[pd.Timestamp]) -> A.BacktestMetricSet:
+    if len(rets) == 0:
+        return A.BacktestMetricSet(cagr_pct=0.0, ann_vol_pct=0.0, sharpe=0.0, max_dd_pct=0.0, calmar=0.0, total_return_pct=0.0)
+    eq = np.cumprod(1.0 + rets)
+    years = max(1 / 12.0, ((dates[-1] - dates[0]).days / 365.25)) if len(dates) >= 2 else (len(rets) / 12.0)
+    tot = float(eq[-1] - 1.0)
+    cagr = (float(eq[-1]) ** (1.0 / years) - 1.0) * 100.0 if eq[-1] > 0 else -100.0
+    ann_vol = float(np.std(rets, ddof=1) * math.sqrt(12.0) * 100.0) if len(rets) > 1 else 0.0
+    ann_ret = float(np.mean(rets) * 12.0 * 100.0)
+    sharpe = (ann_ret / ann_vol) if ann_vol > 1e-6 else 0.0
+    peaks = np.maximum.accumulate(eq)
+    mdd = float(np.min((eq / peaks) - 1.0) * 100.0)
+    calmar = (cagr / abs(mdd)) if mdd < -1e-6 else 0.0
+    return A.BacktestMetricSet(
+        cagr_pct=round(cagr, 2),
+        ann_vol_pct=round(ann_vol, 2),
+        sharpe=round(sharpe, 2),
+        max_dd_pct=round(mdd, 2),
+        calmar=round(calmar, 2),
+        total_return_pct=round(tot * 100.0, 2),
+    )
+
+
+def alpha_backtest(
+    *,
+    sort: str = "mf_hrp",
+    top_n: int = 30,
+    min_adv_egp: float = 500_000.0,
+    max_sector_pct: float = 30.0,
+    shariah_only: bool = False,
+    hedge_mode: str = "sma10_50_50",
+    rt_cost_bps: float = 100.0,
+    exclude_tickers: Sequence[str] | None = None,
+    enrichment_home: Path | None = None,
+) -> A.LakehouseAlphaBacktest:
+    """Strictly causal monthly walk-forward backtest of Alpha & HRP strategy across Nominal / Real / USD."""
+    if sort not in ("mf_hrp", "hdlv_hrp"):
+        raise ValueError("sort must be 'mf_hrp' or 'hdlv_hrp'")
+    if hedge_mode not in ("sma10_50_50", "none", "breadth50_tbill"):
+        raise ValueError("hedge_mode must be 'sma10_50_50', 'none', or 'breadth50_tbill'")
+    if not 5 <= top_n <= 75:
+        raise ValueError("top_n must be between 5 and 75")
+    if not 5.0 <= max_sector_pct <= 100.0:
+        raise ValueError("max_sector_pct must be between 5 and 100")
+
+    h = home()
+    snap = Lakehouse(h)._latest_snapshot()
+    if snap is None:
+        raise Unavailable("no research snapshot yet")
+    m = json.loads((snap / "manifest.json").read_text(encoding="utf-8"))
+    excl_list = sorted({str(t).strip().upper() for t in (exclude_tickers or ()) if str(t).strip()})
+    excl_set = set(excl_list)
+    tv_file = (Path(enrichment_home) if enrichment_home is not None else DEFAULT_ENRICHMENT) / "tradingview_egypt_fundamentals.json"
+    tv_mtime = tv_file.stat().st_mtime if tv_file.is_file() else 0.0
+    cache_key = (str(h), m["snapshot_id"], sort, top_n, float(min_adv_egp), float(max_sector_pct), bool(shariah_only), hedge_mode, float(rt_cost_bps), tuple(excl_list), str(enrichment_home or ""), tv_mtime)
+    if cache_key in _BACKTEST_CACHE:
+        return _BACKTEST_CACHE[cache_key]
+
+    ret = pl.read_parquet(snap / "returns.parquet").select(["isin", "trade_date", "close", "split_factor", "ret_nominal", "ret_real", "ret_usd"]).with_columns(pl.col("trade_date").cast(pl.Date))
+    con_pq = pl.read_parquet(snap / "consensus.parquet").select(["isin", "trade_date", "volume"]).with_columns(pl.col("trade_date").cast(pl.Date))
+    df = ret.join(con_pq, on=["isin", "trade_date"], how="left").with_columns(
+        pl.col("volume").fill_null(0.0),
+        (pl.col("close") * pl.col("volume").fill_null(0.0)).alias("val_traded"),
+        (((pl.col("ret_nominal").abs() > 0.28) & (pl.col("split_factor").fill_null(1.0) == 1.0))
+         | (pl.col("ret_nominal") < -0.50) | (pl.col("ret_nominal") > 1.50)).alias("is_artifact"),
+    ).with_columns(
+        pl.when(pl.col("is_artifact")).then(None).otherwise(pl.col("ret_nominal")).alias("r_nom"),
+        pl.when(pl.col("is_artifact")).then(None).otherwise(pl.col("ret_real")).alias("r_real"),
+        pl.when(pl.col("is_artifact")).then(None).otherwise(pl.col("ret_usd")).alias("r_usd"),
+    ).sort(["isin", "trade_date"])
+
+    pdf = df.to_pandas()
+    pdf["trade_date"] = pd.to_datetime(pdf["trade_date"])
+    r_nom = pdf.pivot(index="trade_date", columns="isin", values="r_nom").sort_index()
+    r_real = pdf.pivot(index="trade_date", columns="isin", values="r_real").sort_index().fillna(r_nom)
+    r_usd = pdf.pivot(index="trade_date", columns="isin", values="r_usd").sort_index().fillna(r_nom)
+    close = pdf.pivot(index="trade_date", columns="isin", values="close").sort_index()
+    val = pdf.pivot(index="trade_date", columns="isin", values="val_traded").sort_index()
+    dates = r_nom.index
+    n_obs = len(dates)
+
+    with closing(Lakehouse(h).connect(read_only=True)) as con:
+        sec_df = con.execute("SELECT isin, ticker FROM securities QUALIFY row_number() OVER (PARTITION BY isin ORDER BY available_at DESC, recorded_at DESC NULLS LAST) = 1").df().drop_duplicates(subset=["isin"]).set_index("isin")
+        mac_df = con.execute(
+            "SELECT series_id, period_date, CAST(value AS DOUBLE) AS val FROM macro_series "
+            "WHERE series_id IN ('EG.TBILL.YIELD.MONTHLY','EG.GOLD21K.EGP_GRAM_PARITY','EG.CPI.INDEX','EG.USDEGP.DAILY') "
+            "QUALIFY row_number() OVER (PARTITION BY series_id, period_date ORDER BY available_at DESC) = 1"
+        ).df()
+
+    tv_map = _load_tv_ratios(enrichment_home)
+    sectors_map: dict[str, str] = {}
+    shariah_pass_isins: set[str] = set()
+    allowed_isins: set[str] = set()
+    for isin in r_nom.columns:
+        tkr = str(sec_df.at[isin, "ticker"]) if isin in sec_df.index else isin
+        if tkr.upper() in excl_set or isin.upper() in excl_set:
+            continue
+        allowed_isins.add(isin)
+        tv_r = tv_map.get(tkr.upper(), {})
+        sectors_map[isin] = str(tv_r["sector"]) if tv_r.get("sector") else "Unclassified"
+        if _shariah_proxy(tv_r)[0] == "PASS":
+            shariah_pass_isins.add(isin)
+
+    macro_p = pd.DataFrame(index=dates)
+    for col_name, sid in (("tbill", "EG.TBILL.YIELD.MONTHLY"), ("gold", "EG.GOLD21K.EGP_GRAM_PARITY"), ("cpi", "EG.CPI.INDEX"), ("fx", "EG.USDEGP.DAILY")):
+        sub = mac_df[mac_df["series_id"] == sid].copy()
+        if not sub.empty:
+            sub["period_date"] = pd.to_datetime(sub["period_date"])
+            s_ser = sub.set_index("period_date")["val"].sort_index()
+            full_idx = dates.union(s_ser.index).sort_values()
+            macro_p[col_name] = s_ser.reindex(full_idx).ffill().reindex(dates).ffill()
+        else:
+            macro_p[col_name] = np.nan
+
+    w252 = min(252, max(20, n_obs - 1))
+    min252 = min(150, max(3, min(w252, n_obs) // 2))
+    log_r = np.log1p(r_nom)
+    mom_12_1 = np.expm1(log_r.rolling(w252, min_periods=min252).sum() - log_r.rolling(min(21, n_obs), min_periods=min(3, n_obs)).sum())
+    high_52w = close / close.rolling(w252, min_periods=min252).max()
+    vol_60 = r_nom.rolling(min(60, n_obs), min_periods=min(5, n_obs)).std()
+    down_r = r_nom.where(r_nom < 0, 0.0)
+    down_vol_60 = np.sqrt((down_r ** 2).rolling(min(60, n_obs), min_periods=min(5, n_obs)).mean())
+    sma_126 = close.rolling(min(126, n_obs), min_periods=min(5, n_obs)).mean()
+    med_val_60 = val.rolling(min(60, n_obs), min_periods=min(3, n_obs)).median()
+    obs_count_60 = r_nom.notna().rolling(min(60, n_obs)).sum()
+
+    month_ends = pd.Series(dates, index=dates).groupby(dates.to_period("M")).last().tolist()
+    post_2012 = [d for d in month_ends if d >= pd.Timestamp("2012-01-01")]
+    reb_dates = post_2012[:-1] if len(post_2012) >= 6 else month_ends[:-1]
+
+    r_nom_c, r_real_c, r_usd_c = r_nom.fillna(0.0), r_real.fillna(0.0), r_usd.fillna(0.0)
+    prev_w = pd.Series(0.0, index=r_nom.columns)
+    prev_eq_w = 1.0
+    bm_cum = [1.0]
+    min_obs_req = min(35, max(2, n_obs // 4))
+    rt_cost = float(rt_cost_bps) / 10_000.0
+    max_sec_frac = float(max_sector_pct) / 100.0
+
+    rec_dates: list[pd.Timestamp] = []
+    strat_nom_l: list[float] = []
+    strat_real_l: list[float] = []
+    strat_usd_l: list[float] = []
+    bm_nom_l: list[float] = []
+    bm_usd_l: list[float] = []
+    to_l: list[float] = []
+    eq_w_l: list[float] = []
+
+    for i, t0 in enumerate(reb_dates):
+        t1 = reb_dates[i + 1] if i + 1 < len(reb_dates) else dates.max()
+        if t1 <= t0:
+            continue
+        elig = (
+            r_nom.columns.isin(allowed_isins)
+            & (obs_count_60.loc[t0] >= min_obs_req)
+            & (close.loc[t0] >= 0.25)
+            & (med_val_60.loc[t0] >= float(min_adv_egp))
+            & r_nom.loc[t0].notna()
+            & high_52w.loc[t0].notna()
+            & vol_60.loc[t0].notna()
+        )
+        top75 = med_val_60.loc[t0].where(elig).dropna().nlargest(75).index
+        if len(top75) == 0:
+            continue
+        pool = [isin for isin in top75 if (not shariah_only or isin in shariah_pass_isins)]
+        if not pool:
+            continue
+
+        breadth = float((close.loc[t0, top75] > sma_126.loc[t0, top75]).mean())
+        z_m = _zscore_cs(mom_12_1.loc[t0, pool])
+        z_h = _zscore_cs(high_52w.loc[t0, pool])
+        z_v = _zscore_cs(-vol_60.loc[t0, pool])
+        z_dv = _zscore_cs(-down_vol_60.loc[t0, pool])
+        sc = (0.45 * z_m + 0.30 * z_h + 0.25 * z_v) if sort == "mf_hrp" else (0.50 * z_h + 0.50 * z_dv)
+        picks = sc.dropna().nlargest(min(top_n, len(sc))).index
+
+        hist = r_nom.loc[:t0, picks].tail(126).fillna(0.0)
+        nz = hist.columns[hist.std() > 1e-6]
+        if len(nz) >= 3:
+            try:
+                hrp = HierarchicalRiskParity(risk_measure=RiskMeasure.VARIANCE)
+                hrp.fit(hist[nz].to_numpy())
+                w_sub = pd.Series(hrp.weights_, index=nz).clip(lower=0.0).reindex(picks).fillna(0.0)
+                w_sub /= float(w_sub.sum()) if float(w_sub.sum()) > 0 else 1.0
+            except Exception:
+                inv = (1.0 / vol_60.loc[t0, picks].clip(lower=1e-4)).fillna(1.0)
+                w_sub = inv / float(inv.sum())
+        else:
+            inv = (1.0 / vol_60.loc[t0, picks].clip(lower=1e-4)).fillna(1.0)
+            w_sub = inv / float(inv.sum())
+        w_sub = _cap_sector_weights(w_sub, sectors_map, max_sec_frac)
+
+        w_target = pd.Series(0.0, index=r_nom.columns)
+        w_target.loc[w_sub.index] = w_sub.values
+        to = 0.5 * float((w_target - prev_w).abs().sum())
+
+        win = (dates > t0) & (dates <= t1)
+        m_nom = (1.0 + r_nom_c.loc[win]).prod(axis=0) - 1.0
+        m_real = (1.0 + r_real_c.loc[win]).prod(axis=0) - 1.0
+        m_usd = (1.0 + r_usd_c.loc[win]).prod(axis=0) - 1.0
+
+        eq_nom = float((w_target * m_nom).sum()) - rt_cost * to
+        eq_real = float((w_target * m_real).sum()) - rt_cost * to
+        eq_usd = float((w_target * m_usd).sum()) - rt_cost * to
+        bm_nom_m = float(m_nom.loc[top75].mean())
+        bm_usd_m = float(m_usd.loc[top75].mean())
+
+        w_end = w_target * (1.0 + m_nom)
+        prev_w = (w_end / w_end.sum()) if float(w_end.sum()) > 0 else w_target
+
+        bm_above = (bm_cum[-1] >= float(np.mean(bm_cum[-10:]))) if len(bm_cum) >= 10 else True
+        bm_cum.append(bm_cum[-1] * (1.0 + bm_nom_m))
+
+        eq_w = 1.0
+        if hedge_mode == "sma10_50_50" and not bm_above:
+            eq_w = 0.0
+        elif hedge_mode == "breadth50_tbill" and breadth < 0.50:
+            eq_w = 0.0
+
+        dt_days = max(1, (t1 - t0).days)
+        tb_rate = macro_p.at[t0, "tbill"]
+        tb_nom = ((1.0 + float(tb_rate)) ** (dt_days / 365.0) - 1.0) if pd.notna(tb_rate) else 0.0
+        g0, g1 = macro_p.at[t0, "gold"], macro_p.at[t1, "gold"]
+        gold_nom = (float(g1) / float(g0) - 1.0) if pd.notna(g0) and pd.notna(g1) and float(g0) > 0 else tb_nom
+        c0, c1 = macro_p.at[t0, "cpi"], macro_p.at[t1, "cpi"]
+        cpi_chg = (float(c1) / float(c0) - 1.0) if pd.notna(c0) and pd.notna(c1) and float(c0) > 0 else 0.0
+        f0, f1 = macro_p.at[t0, "fx"], macro_p.at[t1, "fx"]
+        fx_chg = (float(f1) / float(f0) - 1.0) if pd.notna(f0) and pd.notna(f1) and float(f0) > 0 else 0.0
+
+        tb_real = (1.0 + tb_nom) / (1.0 + cpi_chg) - 1.0
+        tb_usd = (1.0 + tb_nom) / (1.0 + fx_chg) - 1.0
+        gold_real = (1.0 + gold_nom) / (1.0 + cpi_chg) - 1.0
+        gold_usd = (1.0 + gold_nom) / (1.0 + fx_chg) - 1.0
+
+        if hedge_mode == "sma10_50_50":
+            def_nom, def_real, def_usd = 0.5 * (tb_nom + gold_nom), 0.5 * (tb_real + gold_real), 0.5 * (tb_usd + gold_usd)
+        else:
+            def_nom, def_real, def_usd = tb_nom, tb_real, tb_usd
+
+        sw_cost = rt_cost * abs(eq_w - prev_eq_w)
+        prev_eq_w = eq_w
+
+        rec_dates.append(pd.Timestamp(t1))
+        strat_nom_l.append(eq_w * eq_nom + (1.0 - eq_w) * def_nom - sw_cost)
+        strat_real_l.append(eq_w * eq_real + (1.0 - eq_w) * def_real - sw_cost)
+        strat_usd_l.append(eq_w * eq_usd + (1.0 - eq_w) * def_usd - sw_cost)
+        bm_nom_l.append(bm_nom_m)
+        bm_usd_l.append(bm_usd_m)
+        to_l.append(to)
+        eq_w_l.append(eq_w)
+
+    sn, sr, su = np.asarray(strat_nom_l), np.asarray(strat_real_l), np.asarray(strat_usd_l)
+    bn, bu = np.asarray(bm_nom_l), np.asarray(bm_usd_l)
+    curve: list[A.BacktestCurvePoint] = []
+    if len(rec_dates) > 0:
+        sn_eq, bn_eq, sr_eq, su_eq, bu_eq = np.cumprod(1.0 + sn), np.cumprod(1.0 + bn), np.cumprod(1.0 + sr), np.cumprod(1.0 + su), np.cumprod(1.0 + bu)
+        peaks_u = np.maximum.accumulate(su_eq)
+        dd_u = ((su_eq / peaks_u) - 1.0) * 100.0
+        for idx, dt_p in enumerate(rec_dates):
+            curve.append(A.BacktestCurvePoint(
+                date=str(dt_p.date()),
+                strat_nom=round(float(sn_eq[idx]) * 100.0, 2),
+                bm_nom=round(float(bn_eq[idx]) * 100.0, 2),
+                strat_real=round(float(sr_eq[idx]) * 100.0, 2),
+                strat_usd=round(float(su_eq[idx]) * 100.0, 2),
+                bm_usd=round(float(bu_eq[idx]) * 100.0, 2),
+                dd_usd_pct=round(float(dd_u[idx]), 2),
+                eq_weight=round(float(eq_w_l[idx]), 2),
+            ))
+
+    out = A.LakehouseAlphaBacktest(
+        label=LABEL,
+        snapshot_id=m["snapshot_id"],
+        start_date=str(rec_dates[0].date()) if rec_dates else "",
+        end_date=str(rec_dates[-1].date()) if rec_dates else "",
+        months=len(rec_dates),
+        sort=sort,
+        top_n=top_n,
+        max_sector_pct=float(max_sector_pct),
+        shariah_only=bool(shariah_only),
+        hedge_mode=hedge_mode,
+        rt_cost_bps=float(rt_cost_bps),
+        avg_monthly_turnover_pct=round(float(np.mean(to_l) * 100.0), 2) if to_l else 0.0,
+        pct_months_hedged=round(float(np.mean([w < 0.5 for w in eq_w_l]) * 100.0), 1) if eq_w_l else 0.0,
+        nominal=_bt_metrics(sn, rec_dates),
+        real=_bt_metrics(sr, rec_dates),
+        usd=_bt_metrics(su, rec_dates),
+        benchmark_usd=_bt_metrics(bu, rec_dates),
+        curve=curve,
+    )
+    _BACKTEST_CACHE[cache_key] = out
+    return out
+
+
+def generate_daily_brief(
+    *,
+    ledger_positions: dict[str, int] | None = None,
+    ledger_cash_egp: float = 0.0,
+    ledger_source: str = "ledger",
+    avg_costs: dict[str, float] | None = None,
+    realized_pnl_egp: float = 0.0,
+    fees_paid_egp: float = 0.0,
+    enrichment_home: Path | None = None,
+    aer_db_path: Path | None = None,
+    holdings_path: Path | None = None,
+    out_dir: Path | None = None,
+) -> A.DailyActionBrief:
+    """Generate and persist a RESEARCH_ONLY markdown Daily Action Brief from the live scanner."""
+    sp = load_scanner_portfolio(holdings_path)
+    pos = ledger_positions if ledger_positions else sp.positions
+    cash = ledger_cash_egp if ledger_positions else sp.cash_egp
+    src = ledger_source if ledger_positions else ("scanner_portfolio" if sp.positions else "ledger")
+    costs = avg_costs if ledger_positions else sp.avg_costs
+
+    rebal = alpha_scanner(
+        mode="rebalance", top_n=20, ledger_positions=pos, ledger_cash_egp=cash,
+        ledger_source=src, exclude_tickers=sp.excluded_tickers, avg_costs=costs,
+        realized_pnl_egp=realized_pnl_egp or sp.realized_pnl_egp,
+        fees_paid_egp=fees_paid_egp or sp.total_fees_egp,
+        aer_db_path=aer_db_path, enrichment_home=enrichment_home,
+    )
+    shariah_top = alpha_scanner(
+        mode="target", top_n=15, shariah_only=True,
+        exclude_tickers=sp.excluded_tickers, aer_db_path=aer_db_path, enrichment_home=enrichment_home,
+    )
+    now_iso = datetime.now(timezone.utc).isoformat()
+    buys = [r for r in rebal.rows if r.action == "BUY"][:8]
+    sells = [r for r in rebal.rows if r.action in ("SELL", "EXIT")][:8]
+
+    lines = [
+        f"# EGX Quant Lab — Daily Action Brief ({rebal.as_of_date})",
+        "",
+        f"> **RESEARCH_ONLY** | Snapshot `{rebal.snapshot_id}` | Generated `{now_iso}`",
+        "",
+        "## Regime Cockpit",
+        f"- **Signal:** {rebal.regime_note}",
+        f"- **10M SMA Distance:** `{rebal.regime_bm_sma_dist_pct}%` | **126d Breadth:** `{rebal.regime_breadth_126_pct}%`",
+        f"- **Tracker:** `{rebal.ledger_note or ''}` | Market Value `{rebal.tracker_market_value_egp:,.2f} EGP` | Unrl P&L `{rebal.tracker_unrealized_pnl_egp:,.2f} EGP`",
+        "",
+        "## Held Risk Alerts",
+    ]
+    lines += ([f"- {a}" for a in rebal.risk_alerts] if rebal.risk_alerts else ["- None"])
+    lines += ["", "## Rebalance Orders (Top Actionable)"]
+    if buys or sells:
+        for r in buys + sells:
+            lines.append(f"- **{r.action} {r.delta_shares:+}** `{r.ticker}` @ `{r.close}` EGP (`{r.trade_notional_egp:,.2f}` EGP · HRP `{r.hrp_weight_pct}%` · Shariah `{r.shariah_proxy}`)")
+    else:
+        lines.append("- No actionable delta above threshold.")
+    lines += ["", "## Top Shariah Proxy Picks (TradingView BS)"]
+    for r in shariah_top.rows[:8]:
+        ev = f" · Event: {r.upcoming_event}" if r.upcoming_event else ""
+        lines.append(f"- `{r.ticker}` ({r.sector or '—'}) — Wt `{r.hrp_weight_pct}%` · Close `{r.close}` · Q4 `{r.quality_score_4 if r.quality_score_4 is not None else '—'}/4`{ev}")
+    md = "\n".join(lines) + "\n"
+
+    target_dir = Path(out_dir) if out_dir is not None else (ROOT / "aer" / "data")
+    brief_path: str | None = None
+    try:
+        target_dir.mkdir(parents=True, exist_ok=True)
+        fp = target_dir / "daily_action_brief.md"
+        tmp = fp.with_suffix(".md.tmp")
+        tmp.write_text(md, encoding="utf-8")
+        os.replace(tmp, fp)
+        brief_path = str(fp)
+    except Exception:
+        brief_path = None
+
+    return A.DailyActionBrief(
+        generated_at=now_iso,
+        as_of_date=rebal.as_of_date,
+        snapshot_id=rebal.snapshot_id,
+        regime_note=rebal.regime_note,
+        regime_bm_sma_dist_pct=rebal.regime_bm_sma_dist_pct,
+        regime_breadth_126_pct=rebal.regime_breadth_126_pct,
+        risk_alerts=rebal.risk_alerts,
+        markdown=md,
+        file_path=brief_path,
+    )
+
+
+def run_eod_refresh(
+    *,
+    enrichment_home: Path | None = None,
+    aer_db_path: Path | None = None,
+    holdings_path: Path | None = None,
+) -> A.EodRefreshOut:
+    """Refresh TradingView EOD bars, materialize a new research snapshot, clear caches, and emit Daily Action Brief."""
+    from egxlab.lakehouse.research_snapshot import build_research_snapshot
+    from egxlab.lakehouse.sources.bars_tv import append_tv_eod_bars, refresh_tradingview_json
+
+    t0 = time.perf_counter()
+    h = home()
+    enrich = Path(enrichment_home) if enrichment_home is not None else DEFAULT_ENRICHMENT
+    tv_path, tv_rows, _ = refresh_tradingview_json(enrich)
+    now = datetime.now(timezone.utc)
+    tv_eod = append_tv_eod_bars(h, tv_path, recorded_at=now)
+    snap = build_research_snapshot(h, knowledge_ts=datetime.now(timezone.utc))
+    _ALPHA_CACHE.clear()
+    _BACKTEST_CACHE.clear()
+    brief = generate_daily_brief(enrichment_home=enrich, aer_db_path=aer_db_path, holdings_path=holdings_path)
+    elapsed = round(time.perf_counter() - t0, 2)
+    return A.EodRefreshOut(
+        ok=True,
+        message=f"EOD refreshed in {elapsed}s: {tv_rows} TV rows, {tv_eod['matched_rows']} TRADINGVIEW_EOD bars ({tv_eod['session_date']}), snapshot {snap['snapshot_id']}.",
+        tv_rows=tv_rows,
+        tv_eod_bars=int(tv_eod["matched_rows"]),
+        snapshot_id=snap["snapshot_id"],
+        as_of_date=brief.as_of_date,
+        regime_note=brief.regime_note,
+        elapsed_s=elapsed,
+    )
 

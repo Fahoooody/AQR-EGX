@@ -1768,6 +1768,10 @@ export const LakehouseAlphaRow = z.object({
   cash_to_mcap_pct: z.number().nullable().optional(),
   shariah_proxy: z.string().default("UNKNOWN"),
   quality_score_4: z.number().nullable().optional(),
+  avg_cost_egp: z.number().nullable().optional(),
+  unrealized_pnl_egp: z.number().nullable().optional(),
+  unrealized_pnl_pct: z.number().nullable().optional(),
+  current_weight_pct: z.number().default(0),
 });
 
 export const LakehouseRegimePoint = z.object({
@@ -1778,12 +1782,91 @@ export const LakehouseRegimePoint = z.object({
   risk_on: z.boolean().nullable().optional(),
 });
 
+export const TrackerFill = z.object({
+  ts: z.string().default(""),
+  ticker: z.string(),
+  side: z.enum(["BUY", "SELL"]),
+  shares: z.number(),
+  price: z.number(),
+  fees: z.number().default(0),
+  realized_pnl: z.number().nullable().optional(),
+  note: z.string().default(""),
+});
+
 export const ScannerPortfolioOut = z.object({
   ok: z.boolean().default(true),
   message: z.string().default(""),
   positions: z.record(z.string(), z.number()).default({}),
   cash_egp: z.number().default(0),
   excluded_tickers: z.array(z.string()).default([]),
+  avg_costs: z.record(z.string(), z.number()).default({}),
+  realized_pnl_egp: z.number().default(0),
+  total_fees_egp: z.number().default(0),
+  trades: z.array(TrackerFill).default([]),
+});
+
+export const EodRefreshOut = z.object({
+  ok: z.boolean(),
+  message: z.string(),
+  tv_rows: z.number().default(0),
+  tv_eod_bars: z.number().default(0),
+  snapshot_id: z.string().nullable().optional(),
+  as_of_date: z.string().nullable().optional(),
+  regime_note: z.string().nullable().optional(),
+  elapsed_s: z.number().default(0),
+});
+
+export const BacktestMetricSet = z.object({
+  cagr_pct: z.number(),
+  ann_vol_pct: z.number(),
+  sharpe: z.number(),
+  max_dd_pct: z.number(),
+  calmar: z.number(),
+  total_return_pct: z.number(),
+});
+
+export const BacktestCurvePoint = z.object({
+  date: z.string(),
+  strat_nom: z.number(),
+  bm_nom: z.number(),
+  strat_real: z.number(),
+  strat_usd: z.number(),
+  bm_usd: z.number(),
+  dd_usd_pct: z.number(),
+  eq_weight: z.number(),
+});
+
+export const LakehouseAlphaBacktest = z.object({
+  label: z.string(),
+  snapshot_id: z.string(),
+  start_date: z.string(),
+  end_date: z.string(),
+  months: z.number(),
+  sort: z.string(),
+  top_n: z.number(),
+  max_sector_pct: z.number(),
+  shariah_only: z.boolean(),
+  hedge_mode: z.string(),
+  rt_cost_bps: z.number(),
+  avg_monthly_turnover_pct: z.number(),
+  pct_months_hedged: z.number(),
+  nominal: BacktestMetricSet,
+  real: BacktestMetricSet,
+  usd: BacktestMetricSet,
+  benchmark_usd: BacktestMetricSet,
+  curve: z.array(BacktestCurvePoint),
+});
+
+export const DailyActionBrief = z.object({
+  generated_at: z.string(),
+  as_of_date: z.string(),
+  snapshot_id: z.string(),
+  regime_note: z.string(),
+  regime_bm_sma_dist_pct: z.number().nullable().optional(),
+  regime_breadth_126_pct: z.number().nullable().optional(),
+  risk_alerts: z.array(z.string()).default([]),
+  markdown: z.string(),
+  file_path: z.string().nullable().optional(),
 });
 
 export const LakehouseAlphaScanner = z.object({
@@ -1833,9 +1916,18 @@ export const LakehouseAlphaScanner = z.object({
   excluded_tickers: z.array(z.string()).default([]),
   ledger_source: z.string().default("ledger"),
   regime_series: z.array(LakehouseRegimePoint).default([]),
+  tracker_market_value_egp: z.number().default(0),
+  tracker_unrealized_pnl_egp: z.number().default(0),
+  tracker_realized_pnl_egp: z.number().default(0),
+  tracker_fees_paid_egp: z.number().default(0),
+  risk_alerts: z.array(z.string()).default([]),
   rows: z.array(LakehouseAlphaRow),
 });
 export type TLakehouseAlphaRow = z.infer<typeof LakehouseAlphaRow>;
 export type TLakehouseRegimePoint = z.infer<typeof LakehouseRegimePoint>;
+export type TTrackerFill = z.infer<typeof TrackerFill>;
 export type TScannerPortfolioOut = z.infer<typeof ScannerPortfolioOut>;
+export type TEodRefreshOut = z.infer<typeof EodRefreshOut>;
+export type TLakehouseAlphaBacktest = z.infer<typeof LakehouseAlphaBacktest>;
+export type TDailyActionBrief = z.infer<typeof DailyActionBrief>;
 export type TLakehouseAlphaScanner = z.infer<typeof LakehouseAlphaScanner>;
