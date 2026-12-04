@@ -627,8 +627,9 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
 
     # Keep ~21 months of sessions so 252d rolling windows + 12M-18M regime chart work smoothly
     max_d = df.select(pl.col("trade_date").max()).item()
-    cutoff = pd.Timestamp(max_d) - pd.Timedelta(days=640)
-    pdf = df.filter(pl.col("trade_date") >= cutoff.date()).to_pandas()
+    max_day = max_d.date() if isinstance(max_d, datetime) else max_d
+    cutoff_day = max_day - timedelta(days=640)
+    pdf = df.filter(pl.col("trade_date") >= cutoff_day).to_pandas()
     pdf["trade_date"] = pd.to_datetime(pdf["trade_date"])
 
     r_nom = pdf.pivot(index="trade_date", columns="isin", values="r_nom").sort_index()
@@ -1092,6 +1093,12 @@ def alpha_csv(scanner: A.LakehouseAlphaScanner) -> bytes:
     return df.to_csv(index=False).encode("utf-8")
 
 
+def alpha_backtest_csv(bt: A.LakehouseAlphaBacktest) -> bytes:
+    cols = list(A.BacktestCurvePoint.model_fields)
+    df = pd.DataFrame([p.model_dump() for p in bt.curve], columns=cols)
+    return df.to_csv(index=False).encode("utf-8")
+
+
 def _bt_metrics(rets: np.ndarray, dates: list[pd.Timestamp]) -> A.BacktestMetricSet:
     if len(rets) == 0:
         return A.BacktestMetricSet(cagr_pct=0.0, ann_vol_pct=0.0, sharpe=0.0, max_dd_pct=0.0, calmar=0.0, total_return_pct=0.0)
@@ -1361,6 +1368,31 @@ def alpha_backtest(
                 eq_weight=round(float(eq_w_l[idx]), 2),
             ))
 
+    annual_rows: list[A.BacktestAnnualRow] = []
+    if len(rec_dates) > 0:
+        by_year: dict[int, list[int]] = {}
+        for idx, dt_p in enumerate(rec_dates):
+            by_year.setdefault(int(dt_p.year), []).append(idx)
+        for yr in sorted(by_year):
+            idxs = by_year[yr]
+            s_n = round((float(np.prod(1.0 + sn[idxs])) - 1.0) * 100.0, 2)
+            b_n = round((float(np.prod(1.0 + bn[idxs])) - 1.0) * 100.0, 2)
+            s_r = round((float(np.prod(1.0 + sr[idxs])) - 1.0) * 100.0, 2)
+            s_u = round((float(np.prod(1.0 + su[idxs])) - 1.0) * 100.0, 2)
+            b_u = round((float(np.prod(1.0 + bu[idxs])) - 1.0) * 100.0, 2)
+            pct_h = round(float(np.mean([eq_w_l[i] < 0.5 for i in idxs]) * 100.0), 1)
+            annual_rows.append(A.BacktestAnnualRow(
+                year=yr,
+                months=len(idxs),
+                strat_nom_pct=s_n,
+                bm_nom_pct=b_n,
+                strat_real_pct=s_r,
+                strat_usd_pct=s_u,
+                bm_usd_pct=b_u,
+                alpha_usd_pct=round(s_u - b_u, 2),
+                pct_hedged=pct_h,
+            ))
+
     out = A.LakehouseAlphaBacktest(
         label=LABEL,
         snapshot_id=m["snapshot_id"],
@@ -1380,6 +1412,7 @@ def alpha_backtest(
         usd=_bt_metrics(su, rec_dates),
         benchmark_usd=_bt_metrics(bu, rec_dates),
         curve=curve,
+        annual_returns=annual_rows,
     )
     _BACKTEST_CACHE[cache_key] = out
     return out
@@ -1457,6 +1490,30 @@ def generate_daily_brief(
     except Exception:
         brief_path = None
 
+    order_items = [
+        A.BriefOrderItem(
+            ticker=r.ticker,
+            action=r.action,
+            delta_shares=r.delta_shares,
+            close=r.close,
+            trade_notional_egp=r.trade_notional_egp,
+            hrp_weight_pct=r.hrp_weight_pct,
+            shariah_proxy=r.shariah_proxy,
+        )
+        for r in (buys + sells)
+    ]
+    pick_items = [
+        A.BriefPickItem(
+            ticker=r.ticker,
+            sector=r.sector,
+            hrp_weight_pct=r.hrp_weight_pct,
+            close=r.close,
+            quality_score_4=r.quality_score_4,
+            upcoming_event=r.upcoming_event,
+        )
+        for r in shariah_top.rows[:8]
+    ]
+
     return A.DailyActionBrief(
         generated_at=now_iso,
         as_of_date=rebal.as_of_date,
@@ -1464,7 +1521,12 @@ def generate_daily_brief(
         regime_note=rebal.regime_note,
         regime_bm_sma_dist_pct=rebal.regime_bm_sma_dist_pct,
         regime_breadth_126_pct=rebal.regime_breadth_126_pct,
+        tracker_note=rebal.ledger_note or "",
+        tracker_market_value_egp=rebal.tracker_market_value_egp,
+        tracker_unrealized_pnl_egp=rebal.tracker_unrealized_pnl_egp,
         risk_alerts=rebal.risk_alerts,
+        rebalance_orders=order_items,
+        shariah_picks=pick_items,
         markdown=md,
         file_path=brief_path,
     )

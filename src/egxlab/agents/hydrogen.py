@@ -223,6 +223,9 @@ class HydrogenService:
             "get_corporate_actions_and_fundamentals": self._tool_get_corporate_actions_and_fundamentals,
             "get_admission_readiness": self._tool_get_admission_readiness,
             "get_alpha_scanner": self._tool_get_alpha_scanner,
+            "get_alpha_backtest": self._tool_get_alpha_backtest,
+            "get_daily_brief": self._tool_get_daily_brief,
+            "get_scanner_portfolio": self._tool_get_scanner_portfolio,
             "ask_library": self._tool_ask_library,
             "get_ml_status": self._tool_get_ml_status,
             "list_quant_engines": self._tool_list_quant_engines,
@@ -626,6 +629,52 @@ class HydrogenService:
                 )
             else:
                 sections.append(f"Alpha & HRP Scanner unavailable: {sc.get('error')}")
+
+        if any(w in lower for w in ("backtest", "walk-forward", "walk forward", "cagr", "drawdown")):
+            bt = run(
+                "get_alpha_backtest",
+                {
+                    "shariah_only": "shariah" in lower,
+                    "compare_hedges": ("compare" in lower or "hedge" in lower),
+                },
+            )
+            if bt.get("ok"):
+                u = bt.get("usd") or {}
+                n = bt.get("nominal") or {}
+                msg = (
+                    f"Walk-Forward Backtest ({bt.get('start_date')} to {bt.get('end_date')}, "
+                    f"hedge={bt.get('hedge_mode')}): USD CAGR {u.get('cagr_pct')}% / Sharpe {u.get('sharpe')} / "
+                    f"MaxDD {u.get('max_dd_pct')}%, Nominal CAGR {n.get('cagr_pct')}%, "
+                    f"hedged {bt.get('pct_months_hedged')}%."
+                )
+                if bt.get("hedge_comparison"):
+                    cmp_txt = "; ".join(
+                        f"{k}: USD CAGR {v['usd_cagr_pct']}% (DD {v['usd_max_dd_pct']}%)"
+                        for k, v in bt["hedge_comparison"].items()
+                    )
+                    msg += f" Hedges: {cmp_txt}."
+                sections.append(msg)
+            else:
+                sections.append(f"Backtest unavailable: {bt.get('error')}")
+
+        if any(w in lower for w in ("daily brief", "action brief", "risk alert")):
+            br = run("get_daily_brief", {})
+            if br.get("ok"):
+                sections.append(
+                    f"Daily Action Brief ({br.get('as_of_date')}): {br.get('regime_note')} | "
+                    f"{len(br.get('risk_alerts') or [])} risk alerts | "
+                    f"{len(br.get('rebalance_orders') or [])} actionable orders."
+                )
+            else:
+                sections.append(f"Daily Action Brief unavailable: {br.get('error')}")
+
+        if any(w in lower for w in ("cost basis", "realized", "scanner portfolio", "my tracker")):
+            sp_res = run("get_scanner_portfolio", {})
+            sections.append(
+                f"Portfolio Tracker (local): {len(sp_res.get('positions') or {})} positions, "
+                f"cash={sp_res.get('cash_egp')} EGP, realized_pnl={sp_res.get('realized_pnl_egp')} EGP, "
+                f"fees={sp_res.get('total_fees_egp')} EGP."
+            )
 
         if _PRIVATE_PROMPT_RE.search(message) or "overview" in lower:
             if any(
@@ -1043,6 +1092,135 @@ class HydrogenService:
             ],
         }
 
+    def _tool_get_alpha_backtest(self, args: dict[str, Any], ctx: _ExecutionContext) -> dict[str, Any]:
+        sort = str(args.get("sort") or "mf_hrp").strip().lower()
+        top_n = min(max(5, int(args.get("top_n") or 30)), 50)
+        max_sector_pct = float(args.get("max_sector_pct") or 30.0)
+        min_adv_egp = float(args.get("min_adv_egp") if args.get("min_adv_egp") is not None else 500_000.0)
+        shariah_only = bool(args.get("shariah_only") or False)
+        hedge_mode = str(args.get("hedge_mode") or "sma10_50_50").strip().lower()
+        rt_cost_bps = float(args.get("rt_cost_bps") if args.get("rt_cost_bps") is not None else 60.0)
+        compare_hedges = bool(args.get("compare_hedges") or False)
+        raw_excl = args.get("exclude_tickers")
+        if isinstance(raw_excl, list):
+            excl = [str(x).strip().upper() for x in raw_excl if str(x).strip()]
+        elif getattr(ctx, "is_cloud", False) and not _allow_private_cloud():
+            excl = []
+        else:
+            excl = LAKE.load_scanner_portfolio(self.aer_holdings_path).excluded_tickers
+        try:
+            res = LAKE.alpha_backtest(
+                sort=sort,
+                top_n=top_n,
+                min_adv_egp=min_adv_egp,
+                max_sector_pct=max_sector_pct,
+                shariah_only=shariah_only,
+                hedge_mode=hedge_mode,
+                rt_cost_bps=rt_cost_bps,
+                exclude_tickers=excl,
+                enrichment_home=self.enrichment_home,
+            )
+            cmp_map: dict[str, dict[str, Any]] | None = None
+            if compare_hedges:
+                cmp_map = {}
+                for hm in ("sma10_50_50", "breadth50_tbill", "none"):
+                    b = res if hm == hedge_mode else LAKE.alpha_backtest(
+                        sort=sort,
+                        top_n=top_n,
+                        min_adv_egp=min_adv_egp,
+                        max_sector_pct=max_sector_pct,
+                        shariah_only=shariah_only,
+                        hedge_mode=hm,
+                        rt_cost_bps=rt_cost_bps,
+                        exclude_tickers=excl,
+                        enrichment_home=self.enrichment_home,
+                    )
+                    cmp_map[hm] = {
+                        "usd_cagr_pct": b.usd.cagr_pct,
+                        "usd_sharpe": b.usd.sharpe,
+                        "usd_max_dd_pct": b.usd.max_dd_pct,
+                        "nom_cagr_pct": b.nominal.cagr_pct,
+                        "pct_months_hedged": b.pct_months_hedged,
+                    }
+        except (LAKE.Unavailable, ValueError) as exc:
+            return {"ok": False, "error": str(exc)}
+        out: dict[str, Any] = {
+            "ok": True,
+            "label": res.label,
+            "start_date": res.start_date,
+            "end_date": res.end_date,
+            "months": res.months,
+            "sort": res.sort,
+            "top_n": res.top_n,
+            "shariah_only": res.shariah_only,
+            "hedge_mode": res.hedge_mode,
+            "rt_cost_bps": res.rt_cost_bps,
+            "avg_monthly_turnover_pct": res.avg_monthly_turnover_pct,
+            "pct_months_hedged": res.pct_months_hedged,
+            "nominal": res.nominal.model_dump(),
+            "real": res.real.model_dump(),
+            "usd": res.usd.model_dump(),
+            "benchmark_usd": res.benchmark_usd.model_dump(),
+            "annual_returns": [r.model_dump() for r in res.annual_returns],
+        }
+        if cmp_map is not None:
+            out["hedge_comparison"] = cmp_map
+        return out
+
+    def _tool_get_daily_brief(self, _args: dict[str, Any], ctx: _ExecutionContext) -> dict[str, Any]:
+        if getattr(ctx, "is_cloud", False) and not _allow_private_cloud():
+            return {
+                "ok": False,
+                "error": (
+                    "Daily Action Brief includes local holdings/risk alerts and stays local by default. "
+                    "Set EGXLAB_HYDROGEN_ALLOW_PRIVATE_CLOUD=1 to opt in."
+                ),
+            }
+        sp = LAKE.load_scanner_portfolio(self.aer_holdings_path)
+        led_pos, led_cash = LAKE.read_ledger_positions(self.svc)
+        try:
+            brief = LAKE.generate_daily_brief(
+                ledger_positions=led_pos or None,
+                ledger_cash_egp=led_cash if led_pos else sp.cash_egp,
+                ledger_source="ledger" if led_pos else ("scanner_portfolio" if sp.positions else "ledger"),
+                avg_costs=None if led_pos else sp.avg_costs,
+                realized_pnl_egp=0.0 if led_pos else sp.realized_pnl_egp,
+                fees_paid_egp=0.0 if led_pos else sp.total_fees_egp,
+                enrichment_home=self.enrichment_home,
+                aer_db_path=self.aer_db_path,
+                holdings_path=self.aer_holdings_path,
+            )
+        except (LAKE.Unavailable, ValueError) as exc:
+            return {"ok": False, "error": str(exc)}
+        return {
+            "ok": True,
+            "as_of_date": brief.as_of_date,
+            "regime_note": brief.regime_note,
+            "regime_bm_sma_dist_pct": brief.regime_bm_sma_dist_pct,
+            "regime_breadth_126_pct": brief.regime_breadth_126_pct,
+            "tracker_note": brief.tracker_note,
+            "tracker_market_value_egp": brief.tracker_market_value_egp,
+            "tracker_unrealized_pnl_egp": brief.tracker_unrealized_pnl_egp,
+            "risk_alerts": brief.risk_alerts,
+            "rebalance_orders": [o.model_dump() for o in brief.rebalance_orders],
+            "shariah_picks": [p.model_dump() for p in brief.shariah_picks],
+            "file_path": brief.file_path,
+        }
+
+    def _tool_get_scanner_portfolio(self, _args: dict[str, Any], _ctx: _ExecutionContext) -> dict[str, Any]:
+        sp = LAKE.load_scanner_portfolio(self.aer_holdings_path)
+        return {
+            "ok": sp.ok,
+            "message": sp.message,
+            "positions": sp.positions,
+            "avg_costs": sp.avg_costs,
+            "cash_egp": sp.cash_egp,
+            "excluded_tickers": sp.excluded_tickers,
+            "realized_pnl_egp": sp.realized_pnl_egp,
+            "total_fees_egp": sp.total_fees_egp,
+            "recent_trades": [t.model_dump() for t in sp.trades[-10:]],
+        }
+
     def _tool_ask_library(self, args: dict[str, Any], _ctx: _ExecutionContext) -> dict[str, Any]:
         from egxlab import library as LIB
 
@@ -1452,6 +1630,38 @@ class HydrogenService:
                 },
             ),
             _ToolDef(
+                name="get_alpha_backtest",
+                category="research",
+                description="Run RESEARCH_ONLY walk-forward HRP simulation since 2012 in Nominal, Real, and USD with optional hedge-mode comparison and calendar-year breakdown.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "sort": {"type": "string", "enum": ["mf_hrp", "hdlv_hrp"]},
+                        "top_n": {"type": "integer"},
+                        "max_sector_pct": {"type": "number"},
+                        "min_adv_egp": {"type": "number"},
+                        "shariah_only": {"type": "boolean"},
+                        "hedge_mode": {"type": "string", "enum": ["sma10_50_50", "breadth50_tbill", "none"]},
+                        "rt_cost_bps": {"type": "number"},
+                        "exclude_tickers": {"type": "array", "items": {"type": "string"}},
+                        "compare_hedges": {"type": "boolean"},
+                    },
+                },
+            ),
+            _ToolDef(
+                name="get_daily_brief",
+                category="research",
+                description="Read the generated Daily Action Brief (regime, held risk alerts, actionable rebalance orders, and top Shariah proxy picks).",
+                parameters={"type": "object", "properties": {}},
+            ),
+            _ToolDef(
+                name="get_scanner_portfolio",
+                category="portfolio",
+                local_only=True,
+                description="Read local Portfolio Tracker positions, weighted average cost basis, settled cash, realized P&L, fees, exclusions, and recent fills.",
+                parameters={"type": "object", "properties": {}},
+            ),
+            _ToolDef(
                 name="ask_library",
                 category="research",
                 description="Search cited documents in the local EGX Quant Lab research library.",
@@ -1582,6 +1792,13 @@ def _summarize_tool_result(name: str, out: dict[str, Any]) -> str:
         return f"eligible={counts.get('ELIGIBLE_RESEARCH_ONLY', 0)}, conflict={counts.get('QUARANTINED_CONFLICT', 0)}, listed={len(out.get('securities') or [])}"
     if name == "get_alpha_scanner":
         return f"{out.get('mode', 'target')} · {len(out.get('rows') or [])} rows · 10M={out.get('regime_bm_sma_dist_pct')}%"
+    if name == "get_alpha_backtest":
+        u = out.get("usd") or {}
+        return f"{out.get('hedge_mode', 'sma10_50_50')} · USD CAGR {u.get('cagr_pct')}% · DD {u.get('max_dd_pct')}%"
+    if name == "get_daily_brief":
+        return f"{out.get('as_of_date', '')} · alerts={len(out.get('risk_alerts') or [])} · orders={len(out.get('rebalance_orders') or [])}"
+    if name == "get_scanner_portfolio":
+        return f"positions={len(out.get('positions') or {})} · realized={out.get('realized_pnl_egp', 0)}"
     if name == "build_market_snapshot":
         return str(out.get("message") or f"ok={out.get('ok')}")[:120]
     return "ok"

@@ -2,7 +2,7 @@
 // RESEARCH_ONLY label and the snapshot id/sha it came from; every grid has CSV and Parquet export links to the server's
 // export route with the same filters. Nothing here places an order, recommends anything or writes to the lakehouse.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useContext, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { lazy, Suspense, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api, getBinary, type LakeQuery } from "../../api";
 import { useT } from "../../i18n";
 import { TermCtx } from "../context";
@@ -273,23 +273,34 @@ function parsePositionsText(text: string): { positions: Record<string, number>; 
   const avg_costs: Record<string, number> = {};
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
-    if (!line) continue;
-    const m = /^([A-Za-z0-9._-]+)[\s,:=]+([0-9]+)(?:[\s,@:=]+([0-9]+(?:\.[0-9]+)?))?$/.exec(line);
-    if (m) {
-      const tkr = m[1]!.toUpperCase();
-      const qty = Number(m[2]);
-      const cost = m[3] != null ? Number(m[3]) : null;
-      if (qty > 0) {
-        positions[tkr] = qty;
-        if (cost != null && Number.isFinite(cost) && cost > 0) avg_costs[tkr] = cost;
-      }
+    if (!line || line.startsWith("#")) continue;
+    // Support CSV, TSV, or space-delimited rows (`TICKER,SHARES,AVG_COST` or `TICKER SHARES AVG_COST`)
+    const parts = line.includes(",") || line.includes("\t")
+      ? line.split(/[,\t]+/).map((s) => s.replace(/["'\s]|EGP/gi, ""))
+      : line.split(/[\s:=@]+/).map((s) => s.trim());
+    if (parts.length < 2) continue;
+    const tkr = parts[0]!.toUpperCase();
+    if (!/^[A-Z0-9._-]+$/.test(tkr) || /^(TICKER|SYMBOL|ISIN)$/.test(tkr)) continue;
+    const qty = Number(parts[1]!.replace(/,/g, ""));
+    const cost = parts[2] != null && parts[2] !== "" ? Number(parts[2].replace(/,/g, "")) : null;
+    if (Number.isFinite(qty) && qty > 0) {
+      const shares = Math.round(qty);
+      positions[tkr] = (positions[tkr] ?? 0) + shares;
+      if (cost != null && Number.isFinite(cost) && cost > 0) avg_costs[tkr] = cost;
     }
   }
   return { positions, avg_costs };
 }
 
+const HEDGE_LABELS: Record<"sma10_50_50" | "breadth50_tbill" | "none", string> = {
+  sma10_50_50: "10M SMA 50/50 T-Bill+Gold",
+  breadth50_tbill: "Breadth <50% T-Bill",
+  none: "None (100% Equity)",
+};
+
 function BacktestView({
   data, numeraire, onNumeraireChange, hedgeMode, onHedgeModeChange, rtCostBpsStr, onRtCostBpsChange,
+  sort, topN, maxSectorPct, minAdvEgp, shariahOnly, rtCostBps,
 }: {
   data: TLakehouseAlphaBacktest;
   numeraire: "nominal" | "real" | "usd";
@@ -298,7 +309,31 @@ function BacktestView({
   onHedgeModeChange: (h: "sma10_50_50" | "none" | "breadth50_tbill") => void;
   rtCostBpsStr: string;
   onRtCostBpsChange: (v: string) => void;
+  sort: "mf_hrp" | "hdlv_hrp";
+  topN: number;
+  maxSectorPct: number;
+  minAdvEgp: number;
+  shariahOnly: boolean;
+  rtCostBps: number;
 }) {
+  const [showCompare, setShowCompare] = useState(false);
+  const [showAnnual, setShowAnnual] = useState(true);
+  const btSmaQ = useQuery({
+    queryKey: ["lakehouse", "alpha-backtest", sort, topN, maxSectorPct, minAdvEgp, shariahOnly, "sma10_50_50", rtCostBps],
+    queryFn: () => api.lakehouseAlphaBacktest({ sort, topN, maxSectorPct, minAdvEgp, shariahOnly, hedgeMode: "sma10_50_50", rtCostBps }),
+    enabled: showCompare,
+  });
+  const btBrdQ = useQuery({
+    queryKey: ["lakehouse", "alpha-backtest", sort, topN, maxSectorPct, minAdvEgp, shariahOnly, "breadth50_tbill", rtCostBps],
+    queryFn: () => api.lakehouseAlphaBacktest({ sort, topN, maxSectorPct, minAdvEgp, shariahOnly, hedgeMode: "breadth50_tbill", rtCostBps }),
+    enabled: showCompare,
+  });
+  const btNoneQ = useQuery({
+    queryKey: ["lakehouse", "alpha-backtest", sort, topN, maxSectorPct, minAdvEgp, shariahOnly, "none", rtCostBps],
+    queryFn: () => api.lakehouseAlphaBacktest({ sort, topN, maxSectorPct, minAdvEgp, shariahOnly, hedgeMode: "none", rtCostBps }),
+    enabled: showCompare,
+  });
+
   const m = numeraire === "usd" ? data.usd : numeraire === "real" ? data.real : data.nominal;
   const pts = data.curve;
   const W = 720, H_EQ = 136, H_DD = 64, PAD_X = 36, PAD_Y = 12;
@@ -318,6 +353,7 @@ function BacktestView({
   const yDd = (v: number) => 6 + (Math.abs(Math.min(0, v)) / ddSpan) * (H_DD - 18);
   const ddPath = pts.map((p, i) => `${i === 0 ? "M" : "L"}${xAt(i).toFixed(1)},${yDd(p.dd_usd_pct).toFixed(1)}`).join(" ");
   const last = pts[pts.length - 1];
+  const cmpRows = [btSmaQ.data?.data, btBrdQ.data?.data, btNoneQ.data?.data].filter(Boolean) as TLakehouseAlphaBacktest[];
 
   return (
     <div className="alpha-card" role="region" aria-label="Walk-Forward Backtest">
@@ -331,11 +367,14 @@ function BacktestView({
             ))}
           </fieldset>
           <label>Hedge <select value={hedgeMode} onChange={(e) => onHedgeModeChange(e.target.value as "sma10_50_50" | "none" | "breadth50_tbill")}>
-            <option value="sma10_50_50">10M SMA 50/50 T-Bill+Gold</option>
-            <option value="breadth50_tbill">Breadth &lt;50% T-Bill</option>
-            <option value="none">None (100% Equity)</option>
+            {(Object.entries(HEDGE_LABELS) as [keyof typeof HEDGE_LABELS, string][]).map(([k, lbl]) => (
+              <option key={k} value={k}>{lbl}</option>
+            ))}
           </select></label>
           <label>RT Cost (bps) <input value={rtCostBpsStr} onChange={(e) => onRtCostBpsChange(e.target.value)} dir="ltr" size={4} /></label>
+          <button type="button" className="t-iconbtn outline" aria-pressed={showCompare} onClick={() => setShowCompare((v) => !v)}>Compare Hedges</button>
+          <button type="button" className="t-iconbtn outline" aria-pressed={showAnnual} onClick={() => setShowAnnual((v) => !v)}>Annual Returns</button>
+          <a className="t-iconbtn outline" href={api.lakehouseAlphaBacktestExportUrl({ sort, topN, maxSectorPct, minAdvEgp, shariahOnly, hedgeMode, rtCostBps })} download>Export Backtest CSV</a>
         </span>
       </div>
       <Metrics items={[
@@ -363,6 +402,60 @@ function BacktestView({
             <text x={PAD_X} y={H_DD - 2} fontSize="10" fill="var(--t-text-3, #8b8b92)">USD Drawdown (min {minDd.toFixed(1)}%)</text>
           </svg>
         </>
+      ) : null}
+      {showCompare ? (
+        <div className="t-scroll" style={{ maxHeight: 160, overflow: "auto" }} aria-label="Compare Hedge Modes">
+          {cmpRows.length < 3 ? <div className="small muted">Comparing all 3 hedge regimes…</div> : (
+            <table className="dt">
+              <thead><tr><th>Hedge Mode</th><th className="num">USD CAGR</th><th className="num">USD Vol</th><th className="num">USD Sharpe</th><th className="num">USD MaxDD</th><th className="num">Calmar</th><th className="num">Nom CAGR</th><th className="num">% Hedged</th></tr></thead>
+              <tbody>
+                {cmpRows.map((c) => (
+                  <tr key={c.hedge_mode}>
+                    <td><strong>{HEDGE_LABELS[c.hedge_mode as keyof typeof HEDGE_LABELS] ?? c.hedge_mode}</strong></td>
+                    <td className="num">{c.usd.cagr_pct}%</td>
+                    <td className="num">{c.usd.ann_vol_pct}%</td>
+                    <td className="num">{c.usd.sharpe}</td>
+                    <td className="num">{c.usd.max_dd_pct}%</td>
+                    <td className="num">{c.usd.calmar}</td>
+                    <td className="num">{c.nominal.cagr_pct}%</td>
+                    <td className="num">{c.pct_months_hedged}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      ) : null}
+      {showAnnual && data.annual_returns.length > 0 ? (
+        <div className="t-scroll" style={{ maxHeight: 190, overflow: "auto" }} aria-label="Calendar-Year Returns">
+          <table className="dt">
+            <thead>
+              <tr>
+                <th>Year</th><th className="num">Mos</th>
+                <th className="num">Strat ({numeraire.toUpperCase()})</th>
+                <th className="num">Benchmark</th>
+                <th className="num">USD Alpha</th>
+                <th className="num">% Hedged</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.annual_returns.map((ar) => {
+                const stVal = numeraire === "usd" ? ar.strat_usd_pct : numeraire === "real" ? ar.strat_real_pct : ar.strat_nom_pct;
+                const bmVal = numeraire === "usd" ? ar.bm_usd_pct : numeraire === "real" ? null : ar.bm_nom_pct;
+                return (
+                  <tr key={ar.year}>
+                    <td><strong>{ar.year}</strong></td>
+                    <td className="num">{ar.months}</td>
+                    <td className="num">{fmtSigned(stVal, "%")}</td>
+                    <td className="num">{bmVal == null ? "—" : fmtSigned(bmVal, "%")}</td>
+                    <td className="num">{fmtSigned(ar.alpha_usd_pct, "%")}</td>
+                    <td className="num">{ar.pct_hedged}%</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       ) : null}
     </div>
   );
@@ -393,11 +486,17 @@ export function AlphaScannerPanel() {
   const [btCostStr, setBtCostStr] = useState("60");
   const [selectedRow, setSelectedRow] = useState<TLakehouseAlphaRow | null>(null);
   const [pendingLog, setPendingLog] = useState<TLakehouseAlphaRow | null>(null);
+  const [logShares, setLogShares] = useState("");
+  const [logPrice, setLogPrice] = useState("");
+  const [logFees, setLogFees] = useState("");
+  const [rawBrief, setRawBrief] = useState(false);
+  const [copiedOrders, setCopiedOrders] = useState(false);
   const [trackerMsg, setTrackerMsg] = useState<string | null>(null);
   const [eodMsg, setEodMsg] = useState<string | null>(null);
   const [cashDraft, setCashDraft] = useState("0");
   const [posDraft, setPosDraft] = useState("");
   const [exclDraft, setExclDraft] = useState("");
+  const csvInputRef = useRef<HTMLInputElement | null>(null);
 
   const sp = useQuery({ queryKey: ["scanner-portfolio"], queryFn: api.scannerPortfolio });
   const spData = sp.data?.data;
@@ -483,7 +582,17 @@ export function AlphaScannerPanel() {
     });
   };
 
+  const openLogFill = (r: TLakehouseAlphaRow) => {
+    setPendingLog(r);
+    setLogShares(String(Math.abs(r.delta_shares)));
+    setLogPrice(String(r.close));
+    setLogFees(String(r.trade_fee_egp));
+  };
+
   const confirmLogFill = (r: TLakehouseAlphaRow) => {
+    const shares = Math.max(1, Math.round(Number(logShares) || Math.abs(r.delta_shares)));
+    const price = Math.max(0.01, Number(logPrice) || r.close);
+    const fees = Math.max(0, Number(logFees) || 0);
     saveMut.mutate({
       positions: spData?.positions ?? {},
       cash_egp: spData?.cash_egp ?? 0,
@@ -492,12 +601,27 @@ export function AlphaScannerPanel() {
       log_fill: {
         ticker: r.ticker.toUpperCase(),
         side: r.delta_shares > 0 ? "BUY" : "SELL",
-        shares: Math.abs(r.delta_shares),
-        price: r.close,
-        fees: r.trade_fee_egp,
+        shares,
+        price,
+        fees,
         note: "Alpha Scanner Log",
       },
     });
+  };
+
+  const exportTrackerCsv = () => {
+    const { positions, avg_costs } = parsePositionsText(posDraft);
+    const lines = ["ticker,shares,avg_cost"];
+    for (const [tkr, qty] of Object.entries(positions).sort(([a], [b]) => a.localeCompare(b))) {
+      lines.push(`${tkr},${qty},${avg_costs[tkr] ?? ""}`);
+    }
+    const blob = new Blob([lines.join("\n") + "\n"], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "egx_portfolio_tracker.csv";
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -582,26 +706,96 @@ export function AlphaScannerPanel() {
               onHedgeModeChange={setBtHedgeMode}
               rtCostBpsStr={btCostStr}
               onRtCostBpsChange={setBtCostStr}
+              sort={sort}
+              topN={topN}
+              maxSectorPct={maxSectorPct}
+              minAdvEgp={advEgp}
+              shariahOnly={shariahOnly}
+              rtCostBps={rtCostBps}
             />
           )
       ) : null}
       {showBrief ? (
         <div className="alpha-card" role="region" aria-label="Daily Action Brief">
           {briefQ.isLoading ? <TLoading what="Generating daily action brief" /> :
-            briefQ.error || !briefQ.data?.data ? <TError error={briefQ.error} /> : (
-              <>
-                <div className="t-row" style={{ justifyContent: "space-between", flexWrap: "wrap", alignItems: "center" }}>
-                  <strong>Daily Action Brief ({briefQ.data.data.as_of_date})</strong>
-                  <span className="small muted">{briefQ.data.data.regime_note}</span>
-                </div>
-                {briefQ.data.data.risk_alerts.length ? (
-                  <div className="t-row" style={{ flexWrap: "wrap" }}>
-                    {briefQ.data.data.risk_alerts.map((a, i) => <Chip key={i} kind="warn">{a}</Chip>)}
+            briefQ.error || !briefQ.data?.data ? <TError error={briefQ.error} /> : (() => {
+              const br = briefQ.data.data;
+              const copyOrders = async () => {
+                const lines = br.rebalance_orders.map((o) =>
+                  `${o.action} ${Math.abs(o.delta_shares)} ${o.ticker} @ ${o.close} EGP (${o.trade_notional_egp} EGP · HRP ${o.hrp_weight_pct}%)`);
+                const text = lines.length ? lines.join("\n") : "No actionable rebalance orders.";
+                try {
+                  await navigator.clipboard.writeText(text);
+                  setCopiedOrders(true);
+                  window.setTimeout(() => setCopiedOrders(false), 1800);
+                } catch {
+                  setCopiedOrders(false);
+                }
+              };
+              return (
+                <>
+                  <div className="t-row" style={{ justifyContent: "space-between", flexWrap: "wrap", alignItems: "center" }}>
+                    <strong>Daily Action Brief ({br.as_of_date})</strong>
+                    <span className="t-row" style={{ flexWrap: "wrap" }}>
+                      <button type="button" className="t-iconbtn outline" onClick={copyOrders}>{copiedOrders ? "Copied!" : "Copy Orders"}</button>
+                      <a className="t-iconbtn outline" href={api.dailyActionBriefDownloadUrl()} download>Download .md</a>
+                      <button type="button" className="t-iconbtn outline" aria-pressed={rawBrief} onClick={() => setRawBrief((v) => !v)}>Raw Markdown</button>
+                    </span>
                   </div>
-                ) : null}
-                <pre style={{ whiteSpace: "pre-wrap", margin: 0, fontSize: "0.8rem", lineHeight: 1.4 }}>{briefQ.data.data.markdown}</pre>
-              </>
-            )}
+                  <div className="t-row" style={{ flexWrap: "wrap" }}>
+                    <Chip kind="snap">{br.regime_note} · SMA {fmtSigned(br.regime_bm_sma_dist_pct, "%")} · Breadth {fmtOpt(br.regime_breadth_126_pct, "%")}</Chip>
+                    {br.tracker_market_value_egp > 0 ? (
+                      <Chip kind="live">MV {br.tracker_market_value_egp.toLocaleString("en-US")} EGP · Unrl {fmtSigned(br.tracker_unrealized_pnl_egp, " EGP")}</Chip>
+                    ) : br.tracker_note ? <Chip kind="warn">{br.tracker_note}</Chip> : null}
+                  </div>
+                  {br.risk_alerts.length ? (
+                    <div className="t-row" style={{ flexWrap: "wrap" }}>
+                      {br.risk_alerts.map((a, i) => <Chip key={i} kind="warn">{a}</Chip>)}
+                    </div>
+                  ) : null}
+                  {rawBrief ? (
+                    <pre style={{ whiteSpace: "pre-wrap", margin: 0, fontSize: "0.8rem", lineHeight: 1.4 }}>{br.markdown}</pre>
+                  ) : (
+                    <div className="t-row" style={{ gap: 16, alignItems: "flex-start", flexWrap: "wrap" }}>
+                      <div style={{ flex: "1 1 320px", overflow: "auto" }}>
+                        <div className="small muted"><strong>Rebalance Orders</strong></div>
+                        {br.rebalance_orders.length ? (
+                          <table className="dt">
+                            <thead><tr><th>Action</th><th>Ticker</th><th className="num">Delta</th><th className="num">Close</th><th className="num">Notional</th><th className="num">HRP%</th><th>Shariah</th></tr></thead>
+                            <tbody>
+                              {br.rebalance_orders.map((o) => (
+                                <tr key={`${o.action}-${o.ticker}`}>
+                                  <td><strong>{o.action}</strong></td><td><strong>{o.ticker}</strong></td>
+                                  <td className="num">{fmtSigned(o.delta_shares)}</td><td className="num">{o.close}</td>
+                                  <td className="num">{o.trade_notional_egp.toLocaleString("en-US")}</td>
+                                  <td className="num">{o.hrp_weight_pct}%</td><td>{o.shariah_proxy}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        ) : <div className="small muted">No actionable delta above threshold.</div>}
+                      </div>
+                      <div style={{ flex: "1 1 320px", overflow: "auto" }}>
+                        <div className="small muted"><strong>Top Shariah Proxy Picks (TV)</strong></div>
+                        <table className="dt">
+                          <thead><tr><th>Ticker</th><th>Sector</th><th className="num">HRP%</th><th className="num">Close</th><th className="num">Q4</th><th>Event</th></tr></thead>
+                          <tbody>
+                            {br.shariah_picks.map((p) => (
+                              <tr key={p.ticker}>
+                                <td><strong>{p.ticker}</strong></td><td>{p.sector ?? "—"}</td>
+                                <td className="num">{p.hrp_weight_pct}%</td><td className="num">{p.close}</td>
+                                <td className="num">{p.quality_score_4 == null ? "—" : `${p.quality_score_4}/4`}</td>
+                                <td>{p.upcoming_event ?? "—"}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
         </div>
       ) : null}
       {showTracker ? (
@@ -622,10 +816,22 @@ export function AlphaScannerPanel() {
           <div className="alpha-controls">
             <label>Settled Cash (EGP) <input value={cashDraft} onChange={(e) => setCashDraft(e.target.value)} dir="ltr" size={10} /></label>
             <label>Exclude Tickers <input value={exclDraft} onChange={(e) => setExclDraft(e.target.value)} placeholder="e.g. BIOC, ADIB" dir="ltr" size={28} /></label>
+            <input ref={csvInputRef} type="file" accept=".csv,.tsv,.txt" style={{ display: "none" }} onChange={async (e) => {
+              const f = e.target.files?.[0];
+              if (!f) return;
+              const txt = await f.text();
+              const parsed = parsePositionsText(txt);
+              const lines = Object.entries(parsed.positions).map(([k, v]) => `${k} ${v}${parsed.avg_costs[k] != null ? ` ${parsed.avg_costs[k]}` : ""}`);
+              setPosDraft(lines.join("\n"));
+              setTrackerMsg(`Loaded ${lines.length} positions from ${f.name} — click Save Tracker to persist.`);
+              e.target.value = "";
+            }} />
+            <button type="button" className="t-iconbtn outline" onClick={() => csvInputRef.current?.click()}>Import CSV</button>
+            <button type="button" className="t-iconbtn outline" onClick={exportTrackerCsv}>Export Tracker CSV</button>
             <button type="submit" className="btn primary" disabled={saveMut.isPending}>{saveMut.isPending ? "Saving…" : "Save Tracker"}</button>
           </div>
-          <label className="field">Positions (<code>TICKER SHARES [AVG_COST]</code> one per line)
-            <textarea rows={3} value={posDraft} onChange={(e) => setPosDraft(e.target.value)} dir="ltr" placeholder="COMI 500 92.5&#10;ETEL 300 41.0" />
+          <label className="field">Positions (<code>TICKER SHARES [AVG_COST]</code> or CSV/TSV rows)
+            <textarea rows={3} value={posDraft} onChange={(e) => setPosDraft(e.target.value)} dir="ltr" placeholder="COMI 500 92.5&#10;ETEL,300,41.0" />
           </label>
           {spData?.trades?.length ? (
             <div className="small muted">
@@ -640,8 +846,11 @@ export function AlphaScannerPanel() {
       {pendingLog ? (
         <div className="alpha-card" role="region" aria-label="Log Fill Confirmation">
           <div className="t-row" style={{ justifyContent: "space-between", flexWrap: "wrap", alignItems: "center" }}>
-            <span>
-              <strong>Update Tracker:</strong> {pendingLog.delta_shares > 0 ? "BUY" : "SELL"} {Math.abs(pendingLog.delta_shares).toLocaleString("en-US")} <strong>{pendingLog.ticker}</strong> @ {pendingLog.close} EGP (Notional {fmtOpt(pendingLog.trade_notional_egp)} · Est. fee {fmtOpt(pendingLog.trade_fee_egp)} EGP)
+            <span className="t-row" style={{ flexWrap: "wrap", alignItems: "center" }}>
+              <strong>Update Tracker:</strong> {pendingLog.delta_shares > 0 ? "BUY" : "SELL"} <strong>{pendingLog.ticker}</strong>
+              <label>Shares <input type="number" min={1} value={logShares} onChange={(e) => setLogShares(e.target.value)} dir="ltr" style={{ width: 76 }} /></label>
+              <label>Price (EGP) <input type="number" step="0.01" min={0.01} value={logPrice} onChange={(e) => setLogPrice(e.target.value)} dir="ltr" style={{ width: 82 }} /></label>
+              <label>Fees (EGP) <input type="number" step="0.01" min={0} value={logFees} onChange={(e) => setLogFees(e.target.value)} dir="ltr" style={{ width: 72 }} /></label>
             </span>
             <span className="t-row">
               <button type="button" className="btn primary" disabled={saveMut.isPending} onClick={() => confirmLogFill(pendingLog)}>Confirm &amp; Update Tracker</button>
@@ -718,7 +927,7 @@ export function AlphaScannerPanel() {
                         <td className="num">{fmtOpt(r.trade_fee_egp)}</td>
                         <td>
                           {r.delta_shares !== 0 && r.action !== "HOLD" ? (
-                            <button type="button" className="t-iconbtn outline" onClick={(e) => { e.stopPropagation(); setPendingLog(r); }}>Log</button>
+                            <button type="button" className="t-iconbtn outline" onClick={(e) => { e.stopPropagation(); openLogFill(r); }}>Log</button>
                           ) : "—"}
                         </td>
                       </>

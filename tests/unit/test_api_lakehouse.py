@@ -327,9 +327,20 @@ def test_tv_eod_bars_cost_basis_backtest_and_daily_brief(lake, client, snap, tmp
     assert rebal["rows"][0]["unrealized_pnl_pct"] < -10.0
     assert any("AAA" in alert for alert in rebal["risk_alerts"])
 
-    # 4. Walk-forward backtest & daily action brief endpoints
+    # 4. Walk-forward backtest, CSV export & structured daily action brief (.md export)
     bt = client.get("/api/v1/lakehouse/alpha-backtest?sort=mf_hrp&hedge_mode=sma10_50_50&min_adv_egp=0")
-    assert bt.status_code == 200 and "usd" in bt.json()["data"] and "nominal" in bt.json()["data"]
+    bt_d = bt.json()["data"]
+    assert bt.status_code == 200 and "usd" in bt_d and "nominal" in bt_d and "annual_returns" in bt_d
+    bt_csv = client.get("/api/v1/lakehouse/alpha-backtest?sort=mf_hrp&hedge_mode=sma10_50_50&min_adv_egp=0&format=csv")
+    assert bt_csv.status_code == 200 and "text/csv" in bt_csv.headers["content-type"]
+    assert bt_csv.text.splitlines()[0] == "date,strat_nom,bm_nom,strat_real,strat_usd,bm_usd,dd_usd_pct,eq_weight"
+
     brief = client.get("/api/v1/research/daily-brief")
-    assert brief.status_code == 200 and "# EGX Quant Lab" in brief.json()["data"]["markdown"]
+    brief_d = brief.json()["data"]
+    assert brief.status_code == 200 and "# EGX Quant Lab" in brief_d["markdown"]
+    assert isinstance(brief_d["rebalance_orders"], list) and isinstance(brief_d["shariah_picks"], list)
+    assert isinstance(brief_d["risk_alerts"], list) and "tracker_note" in brief_d
+    brief_md = client.get("/api/v1/research/daily-brief?format=md")
+    assert brief_md.status_code == 200 and "text/markdown" in brief_md.headers["content-type"]
+    assert "# EGX Quant Lab" in brief_md.text
     assert (tmp_path / "aer" / "data" / "daily_action_brief.md").is_file()

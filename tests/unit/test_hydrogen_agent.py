@@ -481,3 +481,31 @@ def test_hydrogen_alpha_scanner_tool_and_privacy_gate(tmp_path, monkeypatch):
     chat = client.post("/api/v1/agent/chat", json={"message": "alpha rebalance"}, headers=_headers()).json()["data"]
     assert any(t["tool"] == "get_alpha_scanner" and t["ok"] for t in chat["tool_traces"])
     assert "Alpha & HRP Scanner" in chat["reply"]
+
+    # New Hydrogen tools: get_alpha_backtest (cloud+local), get_daily_brief (cloud privacy gate), get_scanner_portfolio (local_only)
+    tool_names = {t["name"] for t in client.get("/api/v1/agent/status").json()["data"]["tools"]}
+    assert {"get_alpha_backtest", "get_daily_brief", "get_scanner_portfolio"} <= tool_names
+
+    bt_res, ok_bt, _ = hg._invoke_tool("get_alpha_backtest", {"compare_hedges": True, "min_adv_egp": 0}, cloud_ctx)
+    assert ok_bt and set(bt_res["hedge_comparison"]) == {"sma10_50_50", "breadth50_tbill", "none"}
+
+    brief_blocked, ok_br_c, _ = hg._invoke_tool("get_daily_brief", {}, cloud_ctx)
+    assert not ok_br_c and "stays local by default" in brief_blocked["error"]
+
+    local_ctx = _ExecutionContext(allow_live_quota=False, ui_actions=[], is_cloud=False)
+    brief_local, ok_br_l, _ = hg._invoke_tool("get_daily_brief", {}, local_ctx)
+    assert ok_br_l and "regime_note" in brief_local and isinstance(brief_local["rebalance_orders"], list)
+
+    sp_blocked, ok_sp_c, _ = hg._invoke_tool("get_scanner_portfolio", {}, cloud_ctx)
+    assert not ok_sp_c and "local-only" in sp_blocked["error"].lower()
+    sp_local, ok_sp_l, _ = hg._invoke_tool("get_scanner_portfolio", {}, local_ctx)
+    assert ok_sp_l and "positions" in sp_local
+
+    # Local fallback routes 'backtest compare hedges' and 'daily brief'
+    chat_bt = client.post("/api/v1/agent/chat", json={"message": "backtest compare hedges"}, headers=_headers()).json()["data"]
+    assert any(t["tool"] == "get_alpha_backtest" and t["ok"] for t in chat_bt["tool_traces"])
+    assert "Walk-Forward Backtest" in chat_bt["reply"]
+
+    chat_br = client.post("/api/v1/agent/chat", json={"message": "daily brief"}, headers=_headers()).json()["data"]
+    assert any(t["tool"] == "get_daily_brief" and t["ok"] for t in chat_br["tool_traces"])
+    assert "Daily Action Brief" in chat_br["reply"]

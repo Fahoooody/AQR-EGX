@@ -2030,6 +2030,18 @@ class BacktestCurvePoint(Model):
     eq_weight: float
 
 
+class BacktestAnnualRow(Model):
+    year: int
+    months: int
+    strat_nom_pct: float
+    bm_nom_pct: float
+    strat_real_pct: float
+    strat_usd_pct: float
+    bm_usd_pct: float
+    alpha_usd_pct: float
+    pct_hedged: float
+
+
 class LakehouseAlphaBacktest(Model):
     label: str
     snapshot_id: str
@@ -2049,6 +2061,26 @@ class LakehouseAlphaBacktest(Model):
     usd: BacktestMetricSet
     benchmark_usd: BacktestMetricSet
     curve: list[BacktestCurvePoint]
+    annual_returns: list[BacktestAnnualRow] = Field(default_factory=list)
+
+
+class BriefOrderItem(Model):
+    ticker: str
+    action: str
+    delta_shares: int
+    close: float
+    trade_notional_egp: float
+    hrp_weight_pct: float
+    shariah_proxy: str
+
+
+class BriefPickItem(Model):
+    ticker: str
+    sector: str | None = None
+    hrp_weight_pct: float
+    close: float
+    quality_score_4: int | None = None
+    upcoming_event: str | None = None
 
 
 class DailyActionBrief(Model):
@@ -2058,7 +2090,12 @@ class DailyActionBrief(Model):
     regime_note: str
     regime_bm_sma_dist_pct: float | None = None
     regime_breadth_126_pct: float | None = None
+    tracker_note: str = ""
+    tracker_market_value_egp: float = 0.0
+    tracker_unrealized_pnl_egp: float = 0.0
     risk_alerts: list[str] = Field(default_factory=list)
+    rebalance_orders: list[BriefOrderItem] = Field(default_factory=list)
+    shariah_picks: list[BriefPickItem] = Field(default_factory=list)
     markdown: str
     file_path: str | None = None
 

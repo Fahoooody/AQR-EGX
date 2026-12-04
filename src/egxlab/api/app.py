@@ -703,9 +703,13 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
             shariah_only=shariah_only, hedge_mode=hedge_mode, rt_cost_bps=rt_bps,
             exclude_tickers=excl, enrichment_home=enrichment_home,
         )
+        if request.query_params.get("format") == "csv":
+            return Response(LAKE.alpha_backtest_csv(data), media_type="text/csv", headers={
+                "content-disposition": f'attachment; filename="alpha_backtest_{data.sort}_{data.hedge_mode}.csv"',
+                "x-research-label": LAKE.LABEL, "x-lakehouse-snapshot": data.snapshot_id})
         return _ok(A.Envelope[A.LakehouseAlphaBacktest](meta=svc.meta("RESEARCH", notes=[LAKE.LABEL]), data=data))
 
-    def lake_daily_brief(_request: Request) -> Response:
+    def lake_daily_brief(request: Request) -> Response:
         led_pos, led_cash = LAKE.read_ledger_positions(svc)
         sp = LAKE.load_scanner_portfolio(aer_holdings_path)
         data = LAKE.generate_daily_brief(
@@ -719,6 +723,10 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
             aer_db_path=aer_db_path,
             holdings_path=aer_holdings_path,
         )
+        if request.query_params.get("format") == "md":
+            return Response(data.markdown.encode("utf-8"), media_type="text/markdown; charset=utf-8", headers={
+                "content-disposition": f'attachment; filename="daily_action_brief_{data.as_of_date}.md"',
+                "x-research-label": LAKE.LABEL, "x-lakehouse-snapshot": data.snapshot_id})
         return _ok(A.Envelope[A.DailyActionBrief](meta=svc.meta("RESEARCH", notes=[LAKE.LABEL]), data=data))
 
     def quant_run(_: Request, p: A.QuantRunIn) -> Any:

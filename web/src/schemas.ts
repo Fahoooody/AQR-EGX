@@ -1836,6 +1836,18 @@ export const BacktestCurvePoint = z.object({
   eq_weight: z.number(),
 });
 
+export const BacktestAnnualRow = z.object({
+  year: z.number(),
+  months: z.number(),
+  strat_nom_pct: z.number(),
+  bm_nom_pct: z.number(),
+  strat_real_pct: z.number(),
+  strat_usd_pct: z.number(),
+  bm_usd_pct: z.number(),
+  alpha_usd_pct: z.number(),
+  pct_hedged: z.number(),
+});
+
 export const LakehouseAlphaBacktest = z.object({
   label: z.string(),
   snapshot_id: z.string(),
@@ -1855,6 +1867,26 @@ export const LakehouseAlphaBacktest = z.object({
   usd: BacktestMetricSet,
   benchmark_usd: BacktestMetricSet,
   curve: z.array(BacktestCurvePoint),
+  annual_returns: z.array(BacktestAnnualRow).default([]),
+});
+
+export const BriefOrderItem = z.object({
+  ticker: z.string(),
+  action: z.string(),
+  delta_shares: z.number(),
+  close: z.number(),
+  trade_notional_egp: z.number(),
+  hrp_weight_pct: z.number(),
+  shariah_proxy: z.string(),
+});
+
+export const BriefPickItem = z.object({
+  ticker: z.string(),
+  sector: z.string().nullable().optional(),
+  hrp_weight_pct: z.number(),
+  close: z.number(),
+  quality_score_4: z.number().nullable().optional(),
+  upcoming_event: z.string().nullable().optional(),
 });
 
 export const DailyActionBrief = z.object({
@@ -1864,7 +1896,12 @@ export const DailyActionBrief = z.object({
   regime_note: z.string(),
   regime_bm_sma_dist_pct: z.number().nullable().optional(),
   regime_breadth_126_pct: z.number().nullable().optional(),
+  tracker_note: z.string().default(""),
+  tracker_market_value_egp: z.number().default(0),
+  tracker_unrealized_pnl_egp: z.number().default(0),
   risk_alerts: z.array(z.string()).default([]),
+  rebalance_orders: z.array(BriefOrderItem).default([]),
+  shariah_picks: z.array(BriefPickItem).default([]),
   markdown: z.string(),
   file_path: z.string().nullable().optional(),
 });

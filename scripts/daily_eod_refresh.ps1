@@ -8,7 +8,8 @@ param(
     [string]$PythonExe = "C:\Users\mofah\AppData\Local\egx-py312\Scripts\python.exe",
     [switch]$SkipAer,
     [switch]$SkipTv,
-    [switch]$SkipSnapshot
+    [switch]$SkipSnapshot,
+    [switch]$ForceFullBars
 )
 # Daily EOD research refresh pipeline (RESEARCH_ONLY):
 #   1. Sync AER quotes, Mubasher news, and EGX bulletins/dividends into aer/data/aer.duckdb
@@ -34,7 +35,7 @@ if (-not $SkipAer) {
 }
 
 $pyCode = @'
-import os, pathlib, sys, time
+import json, os, pathlib, sys, time
 from datetime import datetime, timezone
 
 project_root = pathlib.Path(os.environ["EOD_PROJECT_ROOT"])
@@ -45,11 +46,31 @@ from egxlab.lakehouse.research_snapshot import build_research_snapshot
 from egxlab.lakehouse.sources.bars_tv import append_tv_eod_bars, refresh_tradingview_json
 from egxlab.api import lakehouse_view as LAKE
 
+
+def _bars_inputs_fingerprint(dirs: list[pathlib.Path]) -> dict[str, int]:
+    count = 0
+    max_mtime_ns = 0
+    for root in dirs:
+        if not root.exists():
+            continue
+        for dp, _, files in os.walk(root):
+            for fn in files:
+                count += 1
+                try:
+                    st = os.stat(os.path.join(dp, fn))
+                    if st.st_mtime_ns > max_mtime_ns:
+                        max_mtime_ns = st.st_mtime_ns
+                except OSError:
+                    pass
+    return {"file_count": count, "max_mtime_ns": max_mtime_ns}
+
+
 lh = pathlib.Path(os.environ["EOD_LAKEHOUSE_HOME"])
 enrich = pathlib.Path(os.environ["EOD_ENRICHMENT_HOME"])
 os.environ["EGXLAB_LAKEHOUSE"] = str(lh)
 
 tv_path = enrich / "tradingview_egypt_fundamentals.json"
+n_rows = 0
 if os.environ.get("EOD_SKIP_TV") != "1":
     print("[2/3] Refreshing TradingView Egypt fundamentals + full-universe EOD closes...")
     tv_path, n_rows, fetched = refresh_tradingview_json(enrich)
@@ -57,23 +78,63 @@ if os.environ.get("EOD_SKIP_TV") != "1":
 
 if os.environ.get("EOD_SKIP_SNAPSHOT") != "1":
     t0 = time.perf_counter()
-    print("[3/3] Rebuilding lakehouse_v2 bars, TV EOD batch & research snapshot...")
+    print("[3/3] Checking lakehouse_v2 bar inputs, TV EOD batch & research snapshot...")
     eodhd = pathlib.Path(os.environ["EOD_EODHD_ROOT"])
-    build_bars(
-        lh,
-        collector_root=pathlib.Path(os.environ["EOD_COLLECTOR_ROOT"]),
-        eodhd_root=eodhd if eodhd.exists() else None,
-        expansion_root=pathlib.Path(os.environ["EOD_EXPANSION_ROOT"]),
-        recorded_at=datetime.now(timezone.utc),
-    )
+    collector = pathlib.Path(os.environ["EOD_COLLECTOR_ROOT"])
+    expansion = pathlib.Path(os.environ["EOD_EXPANSION_ROOT"])
+    input_dirs = [collector, expansion] + ([eodhd] if eodhd.exists() else [])
+    fp_now = _bars_inputs_fingerprint(input_dirs)
+    fp_path = lh / "reports" / "bars_inputs_fingerprint.json"
+    force_full = os.environ.get("EOD_FORCE_FULL_BARS") == "1"
+
+    need_full_bars = force_full
+    if not need_full_bars:
+        if fp_path.is_file():
+            try:
+                fp_prev = json.loads(fp_path.read_text(encoding="utf-8"))
+                need_full_bars = (fp_prev != fp_now)
+            except Exception:
+                need_full_bars = True
+        else:
+            existing_reports = sorted((lh / "reports").glob("bars_build_*.json")) if (lh / "reports").is_dir() else []
+            if existing_reports and int(existing_reports[-1].stat().st_mtime_ns) >= fp_now["max_mtime_ns"]:
+                fp_path.parent.mkdir(parents=True, exist_ok=True)
+                fp_path.write_text(json.dumps(fp_now, indent=2), encoding="utf-8")
+                need_full_bars = False
+            else:
+                need_full_bars = True
+
+    if need_full_bars:
+        print("    Running full build_bars (input files changed or ForceFullBars)...")
+        build_bars(
+            lh,
+            collector_root=collector,
+            eodhd_root=eodhd if eodhd.exists() else None,
+            expansion_root=expansion,
+            recorded_at=datetime.now(timezone.utc),
+        )
+        fp_path.parent.mkdir(parents=True, exist_ok=True)
+        fp_path.write_text(json.dumps(fp_now, indent=2), encoding="utf-8")
+    else:
+        print(f"    Skipping full build_bars (inputs unchanged: {fp_now['file_count']} files).")
+
+    tv_matched = 0
     if tv_path.is_file():
         tv_res = append_tv_eod_bars(lh, tv_path, recorded_at=datetime.now(timezone.utc))
-        print(f"    TRADINGVIEW_EOD: session={tv_res['session_date']} matched={tv_res['matched_rows']} created={tv_res['created']}")
+        tv_matched = int(tv_res["matched_rows"])
+        print(f"    TRADINGVIEW_EOD: session={tv_res['session_date']} matched={tv_matched} created={tv_res['created']}")
     snap = build_research_snapshot(lh, knowledge_ts=datetime.now(timezone.utc))
     brief = LAKE.generate_daily_brief(enrichment_home=enrich)
     dt = time.perf_counter() - t0
     print(f"    Snapshot {snap['snapshot_id']} ready in {dt:.2f}s ({snap['row_counts']})")
     print(f"    Live regime ({brief.as_of_date}): {brief.regime_note} | dist={brief.regime_bm_sma_dist_pct}% | brief={brief.file_path}")
+
+    log_path = project_root / "aer" / "data" / "eod_refresh.log"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    ts_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    log_line = f"{ts_utc} | full_bars={need_full_bars} | tv_rows={n_rows} | tv_eod={tv_matched} | snapshot={snap['snapshot_id']} | regime={brief.regime_bm_sma_dist_pct}% | elapsed={dt:.2f}s\n"
+    with log_path.open("a", encoding="utf-8") as fh:
+        fh.write(log_line)
 '@
 
 $env:EOD_PROJECT_ROOT = $ProjectRoot
@@ -84,6 +145,7 @@ $env:EOD_EXPANSION_ROOT = $ExpansionRoot
 $env:EOD_ENRICHMENT_HOME = $EnrichmentHome
 $env:EOD_SKIP_TV = $(if ($SkipTv) { "1" } else { "0" })
 $env:EOD_SKIP_SNAPSHOT = $(if ($SkipSnapshot) { "1" } else { "0" })
+$env:EOD_FORCE_FULL_BARS = $(if ($ForceFullBars) { "1" } else { "0" })
 
 $pyCode | & $PythonExe -u -
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

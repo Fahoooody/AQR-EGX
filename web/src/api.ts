@@ -315,7 +315,29 @@ export const api = {
     const qs = q.toString();
     return get(`/lakehouse/alpha-backtest${qs ? `?${qs}` : ""}`, S.LakehouseAlphaBacktest);
   },
+  lakehouseAlphaBacktestExportUrl: (p: {
+    sort?: "mf_hrp" | "hdlv_hrp";
+    topN?: number;
+    maxSectorPct?: number;
+    minAdvEgp?: number;
+    shariahOnly?: boolean;
+    hedgeMode?: "sma10_50_50" | "none" | "breadth50_tbill";
+    rtCostBps?: number;
+    excludeTickers?: string[];
+  } = {}) => {
+    const q = new URLSearchParams({ format: "csv" });
+    if (p.sort) q.set("sort", p.sort);
+    if (p.topN != null) q.set("top_n", String(p.topN));
+    if (p.maxSectorPct != null) q.set("max_sector_pct", String(p.maxSectorPct));
+    if (p.minAdvEgp != null) q.set("min_adv_egp", String(p.minAdvEgp));
+    if (p.shariahOnly != null) q.set("shariah_only", String(p.shariahOnly));
+    if (p.hedgeMode) q.set("hedge_mode", p.hedgeMode);
+    if (p.rtCostBps != null) q.set("rt_cost_bps", String(p.rtCostBps));
+    if (p.excludeTickers?.length) q.set("exclude_tickers", p.excludeTickers.join(","));
+    return `/api/v1/lakehouse/alpha-backtest?${q}`;
+  },
   dailyActionBrief: () => get("/research/daily-brief", S.DailyActionBrief),
+  dailyActionBriefDownloadUrl: () => "/api/v1/research/daily-brief?format=md",
   runEodRefresh: (body: { skip_snapshot?: boolean } = {}) =>
     send("POST", "/actions/eod-refresh", body, S.EodRefreshOut),
   aerOverview: () => get("/research/aer", S.AerOverviewOut),
