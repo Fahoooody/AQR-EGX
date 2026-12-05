@@ -186,7 +186,7 @@ KW = dict(tbill_series="TB", cpi_series="CPI", fx_series="FX")
 
 
 def test_numeraires():
-    r = total_returns(cdf([100.0, 110.0]), NOACT)  # session 2026-03-02, prev 2026-03-01 (close 12:30 UTC), gap 1, ret 0.1
+    r = total_returns(cdf([100.0, 110.0]), NOACT)  # session 2026-03-02, prev 2026-03-01 (Ramadan close 13:30 Cairo = 11:30 UTC), gap 1, ret 0.1
     after_prev_close = datetime(2026, 3, 1, 13, tzinfo=UTC)
     m = pd.DataFrame(
         macro("TB", [(date(2026, 2, 1), "0.365")])
@@ -204,8 +204,11 @@ def test_numeraires():
     assert n["flags"] == "NO_RF,NO_CPI,NO_FX"
     only_late = pd.DataFrame(macro("TB", [(date(2026, 3, 2), "0.3")], av=after_prev_close))
     assert pd.isna(return_views(r, only_late, **KW).iloc[0].rf)
+    # 12:00 UTC is after Ramadan 11:30 UTC close, so it must NOT leak as prior-close rf
+    post_ramadan = pd.DataFrame(macro("TB", [(date(2026, 3, 1), "0.9")], av=datetime(2026, 3, 1, 12, tzinfo=UTC)))
+    assert pd.isna(return_views(r, post_ramadan, **KW).iloc[0].rf)
     later = pd.DataFrame(macro("TB", [(date(2026, 2, 1), "0.365"), (date(2026, 3, 1), "0.9")],
-                               av=datetime(2026, 3, 1, 12, tzinfo=UTC)))  # published before the close: latest period wins
+                               av=datetime(2026, 3, 1, 11, tzinfo=UTC)))  # published before Ramadan 11:30 UTC close: latest period wins
     assert return_views(r, later, **KW).iloc[0].rf == pytest.approx(0.9 / 365)
     r64 = r.assign(prev_date=pd.to_datetime(r["prev_date"]), trade_date=pd.to_datetime(r["trade_date"]))  # datetime64 dates
     assert return_views(r64, later, **KW).iloc[0].rf == pytest.approx(0.9 / 365)

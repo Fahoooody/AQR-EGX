@@ -5,11 +5,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
+pytest.importorskip("hamilton")
+
 from egxlab.quant import egx_factors as F
 from egxlab.research import lineage as L
 from tests.unit import test_egx_factors as T
-
-pytest.importorskip("hamilton")
 
 
 @pytest.fixture

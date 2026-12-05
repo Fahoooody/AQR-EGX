@@ -83,6 +83,21 @@ jobs:
             tests/unit/test_t138_fixes.py \
             tests/unit/test_t137_audit_hardening.py \
             tests/unit/test_aer_api_integration.py \
+            tests/unit/test_api_lakehouse.py \
+            tests/unit/test_lakehouse_core.py \
+            tests/unit/test_real_demo_isolation.py \
+            tests/unit/test_backup_restore_isolated.py \
+            tests/unit/test_egx_calendar_and_shorting.py \
+            tests/unit/test_tv_session_confidence.py \
+            tests/unit/test_unified_refresh.py \
+            tests/unit/test_statement_extraction_and_shariah.py \
+            tests/unit/test_calendar_evidence_2026_t062.py \
+            tests/unit/test_calendar_correction_2026.py \
+            tests/unit/test_calendar_rollover_t110.py \
+            tests/unit/test_shorting_simulation.py \
+            tests/unit/test_statements_extract.py \
+            tests/unit/test_shariah.py \
+            tests/unit/test_factor_rd.py \
             tests/unit/test_corporate_actions_and_fundamentals.py \
             tests/unit/test_hydrogen_agent.py \
             tests/unit/test_enrichment_api_routes.py \
@@ -122,4 +137,4 @@ jobs:
           uv pip install --python .venv/bin/python -r requirements.txt pytest
 
       - name: Run AER invariant and pipeline tests
-        run: .venv/bin/python -m pytest tests/test_aer_invariants.py -v
+        run: .venv/bin/python -m pytest tests -v

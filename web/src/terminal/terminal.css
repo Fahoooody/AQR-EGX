@@ -225,6 +225,7 @@
   @keyframes t-hide-fade-end { from { --fade-end: var(--fade-size); } }
 
   .t-tabs [role="tab"] {
+    flex: 0 0 auto;
     border: 0;
     background: transparent;
     color: var(--text-2);
@@ -697,7 +698,7 @@
   .t-search { flex: 1 1 100%; order: 3; }
   .t-tabs { grid-row: 2; grid-column: 1; }
   .t-tabs .wide-only { display: none; }
-  .t-tabs [role="tablist"] { padding-inline-end: 28px; }
+  .t-tabs [role="tablist"] { flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: var(--r-md); mask: none; }
   .t-panelpick { grid-row: 3; grid-column: 1; display: flex; gap: 6px; align-items: center; }
   .t-panelpick select {
     flex: 1;
