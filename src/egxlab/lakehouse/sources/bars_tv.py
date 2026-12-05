@@ -45,7 +45,10 @@ def _iso_epoch(v: Any) -> str | None:
 
 def last_egx_session(now_utc: datetime | None = None, *, calendar: EgxCalendar | None = None) -> date:
     """Return the most recent completed EGX session date as of ``now_utc`` in Africa/Cairo."""
-    now_c = (now_utc or datetime.now(timezone.utc)).astimezone(CAIRO)
+    obs = now_utc or datetime.now(timezone.utc)
+    if obs.tzinfo is None:
+        obs = obs.replace(tzinfo=timezone.utc)
+    now_c = obs.astimezone(CAIRO)
     cal = calendar or EgxCalendar.load()
 
     def _is_sess(d: date) -> bool:
@@ -306,7 +309,7 @@ def append_tv_eod_bars(
         c_dec = dec(r.get("close"))
         if c_dec is None or c_dec <= 0:
             continue
-        cls_obs = classify_tv_observation(r, observed_at_utc=observed, calendar=cal, session_date=sess if not is_intraday_capture else None)
+        cls_obs = classify_tv_observation(r, observed_at_utc=observed, calendar=cal, session_date=sess)
         if cls_obs["is_stale_or_suspended"]:
             stale_count += 1
         o_dec, h_dec, l_dec = dec(r.get("open")), dec(r.get("high")), dec(r.get("low"))
@@ -363,12 +366,21 @@ def append_tv_eod_bars(
         source_sha256=hashlib.sha256(tv_path.read_bytes()).hexdigest(),
         recorded_at=now,
     )
+    batch_conf = (
+        "LOW_INTRADAY"
+        if is_intraday_capture
+        else "STALE_SUSPENDED"
+        if stale_count == len(bars)
+        else "MIXED_VENDOR_EOD_AND_STALE"
+        if stale_count > 0
+        else "MEDIUM_VENDOR_EOD"
+    )
     return {
         "session_date": str(sess),
         "matched_rows": res.row_count,
         "skipped_intraday": 0,
         "stale_or_suspended_rows": stale_count,
-        "confidence": "LOW_INTRADAY" if is_intraday_capture else "MEDIUM_VENDOR_EOD",
+        "confidence": batch_conf,
         "batch_id": res.batch_id,
         "created": res.created,
     }

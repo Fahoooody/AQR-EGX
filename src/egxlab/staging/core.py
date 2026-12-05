@@ -240,15 +240,15 @@ class SessionHours:
     notice_ref: str = ""
 
 
-def _parse_hhmm(raw: str, default: time) -> time:
+def _parse_hhmm(raw: str, *, field: str = "time") -> time:
     txt = str(raw or "").strip()
     if ":" not in txt:
-        return default
+        raise ValueError(f"invalid {field} {raw!r}: expected HH:MM")
     try:
         hh, mm = txt.split(":", 1)
         return time(int(hh), int(mm))
-    except (TypeError, ValueError):
-        return default
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"invalid {field} {raw!r}: expected HH:MM") from exc
 
 
 def _load_session_hours_windows(path: Path | None = None) -> tuple[tuple[date, date, SessionHours], ...]:
@@ -260,11 +260,13 @@ def _load_session_hours_windows(path: Path | None = None) -> tuple[tuple[date, d
         try:
             d0 = date.fromisoformat(str(r.get("date") or "").strip())
             d1 = date.fromisoformat(str(r.get("until") or r["date"]).strip())
-        except (KeyError, TypeError, ValueError):
-            continue
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError(f"session_hours CSV {p} contains invalid date: {r!r}") from exc
+        if d0 > d1:
+            raise ValueError(f"session_hours CSV {p} has inverted range {d0} > {d1}")
         sh = SessionHours(
-            open_local=_parse_hhmm(r.get("open_local", ""), time(10, 0)),
-            close_local=_parse_hhmm(r.get("close_local", ""), time(14, 30)),
+            open_local=_parse_hhmm(r.get("open_local", ""), field="open_local"),
+            close_local=_parse_hhmm(r.get("close_local", ""), field="close_local"),
             schedule_kind=str(r.get("schedule_kind") or "SPECIAL_HOURS").strip() or "SPECIAL_HOURS",
             verification=str(r.get("verification") or "UNVERIFIED").strip() or "UNVERIFIED",
             notice_ref=str(r.get("notice_ref") or "").strip(),
@@ -299,16 +301,26 @@ class EgxCalendar:
 
         covered_from, covered_to = calendar_coverage(rows)
         try:
-            hol = frozenset(
-                date.fromisoformat(r["date"])
-                for r in rows
-                if r["kind"] in ("holiday", "exceptional_closure")
-            )
+            hol_set: set[date] = set()
+            for r in rows:
+                if r["kind"] not in ("holiday", "exceptional_closure"):
+                    continue
+                d0 = date.fromisoformat(r["date"])
+                until_raw = str(r.get("until") or "").strip()
+                d1 = date.fromisoformat(until_raw) if until_raw else d0
+                if d0 > d1:
+                    raise ValueError(f"inverted closure range {d0} > {d1}")
+                cur = d0
+                while cur <= d1:
+                    hol_set.add(cur)
+                    cur += timedelta(days=1)
+            hol = frozenset(hol_set)
             unc = frozenset(date.fromisoformat(r["date"]) for r in rows if r["kind"] == "uncertain")
         except (KeyError, TypeError, ValueError) as exc:
             raise ValueError("calendar contains an invalid holiday or uncertain date") from exc
         status, _ = calendar_status(rows)          # derived from EVERY row, not the header's own claim
-        windows = list(_load_session_hours_windows(hours_path) if hours_path is not None or path == ROOT / "config" / "egx_calendar.csv" else ())
+        # Inline dated session_hours notices take precedence ahead of provisional config/egx_session_hours.csv windows
+        inline_windows: list[tuple[date, date, SessionHours]] = []
         import re as _re
         for r in rows:
             if r.get("kind") != "session_hours":
@@ -316,26 +328,31 @@ class EgxCalendar:
             try:
                 d0 = date.fromisoformat(str(r.get("date") or "").strip())
                 d1 = date.fromisoformat(str(r.get("until") or r["date"]).strip())
-            except (TypeError, ValueError):
-                continue
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"calendar contains invalid session_hours date: {r!r}") from exc
+            if d0 > d1:
+                raise ValueError(f"calendar session_hours has inverted range {d0} > {d1}")
             open_raw = str(r.get("open_local") or "").strip()
             close_raw = str(r.get("close_local") or "").strip()
             if not (open_raw and close_raw):
                 m_hh = _re.search(r"(\d{1,2}:\d{2})\s*[-–]\s*(\d{1,2}:\d{2})", str(r.get("note") or ""))
-                if m_hh:
-                    open_raw, close_raw = m_hh.group(1), m_hh.group(2)
-            windows.append((
+                if not m_hh:
+                    raise ValueError(f"session_hours row {r!r} missing HH:MM-HH:MM hours")
+                open_raw, close_raw = m_hh.group(1), m_hh.group(2)
+            inline_windows.append((
                 d0,
                 d1,
                 SessionHours(
-                    open_local=_parse_hhmm(open_raw, time(10, 0)),
-                    close_local=_parse_hhmm(close_raw, time(14, 30)),
+                    open_local=_parse_hhmm(open_raw, field="open_local"),
+                    close_local=_parse_hhmm(close_raw, field="close_local"),
                     schedule_kind="NOTICE_HOURS",
                     verification=str(r.get("verification") or "UNVERIFIED").strip() or "UNVERIFIED",
                     notice_ref=str(r.get("primary_source") or r.get("source") or "").strip(),
                 ),
             ))
-        return cls(hol, covered_from, covered_to, status, unc, hours_windows=tuple(windows))
+        default_windows = list(_load_session_hours_windows(hours_path) if hours_path is not None or path == ROOT / "config" / "egx_calendar.csv" else ())
+        windows = tuple(inline_windows + default_windows)
+        return cls(hol, covered_from, covered_to, status, unc, hours_windows=windows)
 
     def session_hours(self, d: date) -> SessionHours:
         """Return effective (open_local, close_local) in Africa/Cairo for date ``d``, accounting for Ramadan/special notices."""

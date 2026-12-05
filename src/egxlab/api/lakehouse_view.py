@@ -1896,6 +1896,15 @@ def run_eod_refresh(
         tv_path, tv_rows, _ = refresh_tradingview_json(enrich)
         now = datetime.now(timezone.utc)
         tv_eod = append_tv_eod_bars(h, tv_path, recorded_at=now)
+        if tv_eod.get("skipped_intraday", 0) > 0 and tv_eod.get("matched_rows", 0) == 0:
+            return DomainTaskResult(
+                status="FAILED",
+                processed_dates=(),
+                source="tradingview",
+                quota_used=1,
+                error=f"INTRADAY_SKIPPED:{tv_eod.get('session_date')}:before_close",
+                metadata={"tv_rows": int(tv_rows), "skipped_intraday": int(tv_eod["skipped_intraday"])},
+            )
         snap = build_research_snapshot(h, knowledge_ts=datetime.now(timezone.utc))
         state_holder["tv_rows"] = tv_rows
         state_holder["tv_eod"] = tv_eod

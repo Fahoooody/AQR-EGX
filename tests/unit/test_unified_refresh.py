@@ -152,3 +152,52 @@ def test_run_eod_refresh_blocks_duplicates_and_preserves_lkg_on_error(tmp_path, 
     assert "last-known-good snapshot preserved" in res_err.message
     assert res_err.snapshot_id == "20261202T160000Z"
     assert not coord.lock_path.exists()
+
+    # Intraday capture during market hours refuses snapshot/LKG advance and preserves LKG
+    tv_intra = enrich / "tv_intra.json"
+    enrich.mkdir(parents=True, exist_ok=True)
+    tv_intra.write_text(json.dumps({"fetched_at_utc": "2026-12-03T10:00:00+00:00", "rows": [{"symbol": "COMI", "close": 80.0, "volume": 1000}]}), encoding="utf-8")
+    monkeypatch.setattr(bars_tv, "refresh_tradingview_json", lambda _e: (tv_intra, 1, "2026-12-03T10:00:00+00:00"))
+    monkeypatch.setattr(bars_tv, "append_tv_eod_bars", lambda *_a, **_k: {"session_date": "2026-12-03", "matched_rows": 0, "skipped_intraday": 1, "created": False, "confidence": "LOW_INTRADAY"})
+    res_intra = LAKE.run_eod_refresh(enrichment_home=enrich, home_dir=tmp_path / "home", mode_env="real")
+    assert res_intra.ok is False
+    assert "INTRADAY_SKIPPED" in res_intra.message
+    assert res_intra.snapshot_id == "20261202T160000Z"
+
+
+def test_quota_gate_on_empty_work_dates_and_dict_failure_keeps_pending_and_priority(tmp_path):
+    cal = EgxCalendar.load()
+    coord = UnifiedRefreshCoordinator(tmp_path / "refresh_q", default_quotas={"egx": 1})
+    coord.enqueue_backfill("disclosures", [date(2026, 11, 10)])
+    st = coord.load_checkpoint()
+    st["domains"]["disclosures"]["pending_missed_days"] = ["2026-12-02"]
+    coord.save_checkpoint(st)
+
+    # Dict failure with processed_dates=[] must NOT drop pending or backfill dates
+    s_fail = coord.run_cycle(
+        {"disclosures": lambda _d, _c: {"status": "FAILED", "processed_dates": [], "error": "boom"}},
+        target_date=date(2026, 12, 3),
+        calendar=cal,
+        domain_sources={"disclosures": "egx"},
+    )
+    assert s_fail["domains"]["disclosures"]["status"] == "FAILED"
+    cp_after_fail = coord.load_checkpoint()
+    assert cp_after_fail["domains"]["disclosures"]["pending_missed_days"] == ["2026-12-02", "2026-12-03"]
+    assert cp_after_fail["domains"]["disclosures"]["backfill_queue"] == ["2026-11-10"]
+
+    # With quota=1, current pending missed day (2026-12-02) must execute ahead of historical backfill (2026-11-10)
+    seen = []
+    coord.run_cycle(
+        {"disclosures": lambda dates, _c: seen.extend(dates) or DomainTaskResult(status="OK", processed_dates=tuple(d.isoformat() for d in dates), quota_used=1, source="egx")},
+        target_date=date(2026, 12, 3),
+        calendar=cal,
+        domain_sources={"disclosures": "egx"},
+    )
+    assert seen == [date(2026, 12, 2)]
+
+    # Next call with 0 remaining quota must be blocked EVEN when work_dates would be empty
+    called = []
+    coord.run_cycle({"prices": lambda d, c: DomainTaskResult(status="OK", processed_dates=(date(2026, 12, 3).isoformat(),), quota_used=1, source="tv")}, quotas={"tv": 1}, target_date=date(2026, 12, 3), calendar=cal, domain_sources={"prices": "tv"})
+    s_empty_q = coord.run_cycle({"prices": lambda d, c: called.append(d) or DomainTaskResult(status="OK")}, quotas={"tv": 1}, target_date=date(2026, 12, 3), calendar=cal, domain_sources={"prices": "tv"})
+    assert s_empty_q["domains"]["prices"]["status"] == "QUOTA_EXHAUSTED"
+    assert called == []

@@ -712,6 +712,8 @@ def assess_short_eligibility(
         elif eligible_universe is not None and sym not in {s.strip().upper() for s in eligible_universe}:
             reasons.append("NOT_IN_ELIGIBLE_SHORT_UNIVERSE")
 
+    if profile.real_market_execution_allowed:
+        reasons.append("UNVERIFIED_EGX_SHORT_RULES")
     return ShortEligibilityDecision(
         symbol=sym,
         strategy=strat,
@@ -722,7 +724,7 @@ def assess_short_eligibility(
         locate_fee_egp=_fmt(profile.locate_fee_egp),
         initial_cash_margin_pct=_fmt(profile.initial_cash_margin_pct),
         maintenance_coverage_pct=_fmt(profile.maintenance_coverage_pct),
-        real_market_execution_allowed=False,
+        real_market_execution_allowed=bool(profile.real_market_execution_allowed),
         evidence_status=profile.basis,
     )
 
@@ -737,9 +739,15 @@ def reconcile_shorting_profile(
     if competition_rules:
         rules.update(competition_rules)
     findings: list[str] = []
+    if profile.real_market_execution_allowed:
+        findings.append("REAL_MARKET_SHORTING_UNVERIFIED")
     if profile.enabled:
+        if not bool(rules.get("competition_allowed_hypothetical", True)):
+            findings.append("COMPETITION_SHORTING_NOT_PERMITTED")
         if profile.annual_borrow_bps is None or profile.annual_borrow_bps < Decimal("0"):
             findings.append("MISSING_OR_INVALID_BORROW_COST")
+        elif bool(rules.get("borrow_required", True)) and profile.annual_borrow_bps <= Decimal("0"):
+            findings.append("BORROW_COST_MUST_BE_POSITIVE")
         if profile.initial_cash_margin_pct < Decimal(str(rules["required_initial_cash_margin_pct"])):
             findings.append("INITIAL_MARGIN_BELOW_RULE_MINIMUM")
         if profile.maintenance_coverage_pct < Decimal(str(rules["required_maintenance_coverage_pct"])):
@@ -754,7 +762,7 @@ def reconcile_shorting_profile(
         "profile_id": profile.profile_id,
         "enabled": profile.enabled,
         "evidence_status": profile.basis,
-        "real_market_execution_allowed": False,
+        "real_market_execution_allowed": bool(profile.real_market_execution_allowed),
         "competition_compliant": len(findings) == 0,
         "findings": findings,
         "borrow_cost_bps": _fmt(profile.annual_borrow_bps) if profile.annual_borrow_bps is not None else None,

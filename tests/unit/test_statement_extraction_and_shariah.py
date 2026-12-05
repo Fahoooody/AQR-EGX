@@ -65,6 +65,9 @@ def test_verify_reporting_period_and_span_mismatch_refusal(tmp_path):
     bad, reason = S.verify_reporting_period("Q1", date(2025, 1, 1), date(2025, 6, 30))
     assert bad is False and reason and "PERIOD_SPAN_MISMATCH" in reason
 
+    unk_ok, unk_reason = S.verify_reporting_period("BOGUS", date(2025, 1, 1), date(2025, 12, 31))
+    assert unk_ok is False and unk_reason and "PERIOD_TYPE_UNKNOWN" in unk_reason
+
     # Statement claims "three months" (Q1) yet header explicitly prints "from 1 January 2025 to 30 June 2025" (6 months)!
     mismatch_is = [
         (60, 60, "Acme Foods S.A.E"),
@@ -152,3 +155,40 @@ def test_shariah_and_quality_scoring_prioritizes_official_filings_over_tv_proxy(
     assert res_empty["data_provenance_tier"] == "INCOMPLETE_RESEARCH_PROXY"
     assert res_empty["quality_score"] == 0.0
     assert res_empty["shariah_status"] == "UNSCREENED"
+
+    # Banks / financials carrying TV sector='Finance', industry='Regional Banks' must be flagged NON_COMPLIANT_PROXY
+    res_bank = assess_fundamental_quality_and_shariah(
+        "EG0001",
+        "COMI",
+        kt,
+        official_facts=pd.DataFrame(),
+        tv_proxy={"sector": "Finance", "industry": "Regional Banks", "market_cap_basic": 1e9, "total_debt": 5e7, "cash_n_short_term_invest_fq": 2e7},
+    )
+    assert res_bank["data_provenance_tier"] == "VENDOR_TV_PROXY"
+    assert res_bank["shariah_status"] == "NON_COMPLIANT_PROXY"
+    assert "SECTOR_NON_COMPLIANT_PROXY" in res_bank["shariah_reasons"]
+
+    # Unchecked, USD, assumption-flagged, or stale >18mo official rows must NOT receive OFFICIAL_FILING or admits_financial_figures=True
+    bad_official = pd.DataFrame([
+        {**_f("revenue", 1000, "IS"), "currency": "USD"},
+        {**_f("total_assets", 2000, "BS"), "check_status": "UNCHECKED"},
+        {**_f("total_liabilities", 800, "BS"), "source_flags": "UNIT_FULL_ASSUMED_FROM_CURRENCY_LABEL"},
+        {**_f("total_equity", 1200, "BS"), "fiscal_period_end": date(2020, 12, 31)},
+    ])
+    res_unverified = assess_fundamental_quality_and_shariah("EG0001", "ABCD", kt, official_facts=bad_official, tv_proxy=None)
+    assert res_unverified["data_provenance_tier"] == "INCOMPLETE_RESEARCH_PROXY"
+    assert res_unverified["admits_financial_figures"] is False
+    assert res_unverified["quality_score"] == 0.0
+    assert "UNVERIFIED_OR_STALE_OFFICIAL_FACTS" in res_unverified["shariah_reasons"]
+
+
+def test_arabic_billion_units_and_arabic_period_spans():
+    assert S._UNIT_B.search(S.fold("القوائم المالية بالمليار جنيه للسنة المنتهية").casefold())
+    assert S._UNIT_B.search(S.fold("مليار جنيه").casefold())
+    # Arabic span "من ١ يناير ٢٠٢٥ إلى ٣٠ يونيو ٢٠٢٥" paired with Q1 violates span verification
+    spans = S._page_explicit_period_spans([
+        [(60.0, 180.0, "للفترة من ١ يناير ٢٠٢٥ إلى ٣٠ يونيو ٢٠٢٥")],
+    ])
+    assert spans == [(date(2025, 1, 1), date(2025, 6, 30))]
+    ok_span, err_span = S.verify_reporting_period("Q1", *spans[0])
+    assert ok_span is False and "PERIOD_SPAN_MISMATCH" in str(err_span)

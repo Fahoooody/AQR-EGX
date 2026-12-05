@@ -322,7 +322,7 @@ def evaluate(store: Store, selection_id: str, *, as_of: datetime, calendar) -> S
     exit_s = entry_s
     for _ in range(sel.horizon_sessions):
         exit_s = calendar.next_session(exit_s)
-    matures_at = datetime.combine(exit_s, calendar.close_local, CAIRO) + timedelta(minutes=calendar.publish_lag_minutes)
+    matures_at = datetime.combine(exit_s, calendar.session_hours(exit_s).close_local, CAIRO) + timedelta(minutes=calendar.publish_lag_minutes)
     verified = (calendar.verification == "VERIFIED" and all(
         calendar.covers(s) and calendar.is_session(s) and s not in calendar.uncertain for s in (entry_s, exit_s)))
     kw = dict(as_of=as_of, stored_at=stored_at, entry_s=entry_s, exit_s=exit_s, matures_at=matures_at, verified=verified)

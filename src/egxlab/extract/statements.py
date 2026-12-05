@@ -180,9 +180,10 @@ def verify_reporting_period(period_type: str, period_start: date, period_end: da
     if period_end < period_start:
         return False, "PERIOD_SPAN_MISMATCH:inverted"
     days = (period_end - period_start).days + 1
-    bounds = _PERIOD_SPAN_DAYS.get(str(period_type or "").strip().upper())
+    pt = str(period_type or "").strip().upper()
+    bounds = _PERIOD_SPAN_DAYS.get(pt)
     if bounds is None:
-        return True, None
+        return False, f"PERIOD_TYPE_UNKNOWN:{period_type!r}"
     lo, hi = bounds
     if not (lo <= days <= hi):
         return False, f"PERIOD_SPAN_MISMATCH:{period_type}={days}d_outside_{lo}..{hi}"
@@ -191,14 +192,20 @@ def verify_reporting_period(period_type: str, period_start: date, period_end: da
 
 def _page_explicit_period_spans(rows) -> list[tuple[date, date]]:
     spans: list[tuple[date, date]] = []
-    for r in rows:
-        txt = " ".join(w[2] for w in r)
-        low = fold(txt.translate(_DIG)).casefold()
-        if not _SPAN_RE.search(low):
-            continue
-        ds = [d for _, _, d in find_dates(txt) if d is not None]
-        if len(ds) == 2 and ds[0] < ds[1]:
-            spans.append((ds[0], ds[1]))
+    texts = [" ".join(w[2] for w in r) for r in rows]
+    for idx, txt in enumerate(texts):
+        candidates = [txt]
+        if idx + 1 < len(texts):
+            candidates.append(f"{txt} {texts[idx + 1]}")
+        for cand in candidates:
+            low = fold(cand.translate(_DIG)).casefold()
+            if not _SPAN_RE.search(low):
+                continue
+            ds = [d for _, _, d in find_dates(cand) if d is not None]
+            if len(ds) >= 2 and len(ds) % 2 == 0:
+                for j in range(0, len(ds), 2):
+                    if ds[j] < ds[j + 1] and (ds[j], ds[j + 1]) not in spans:
+                        spans.append((ds[j], ds[j + 1]))
     return spans
 
 
@@ -375,11 +382,9 @@ def _verify_fact_spans(facts, refused):
         spans = f.pop("page_spans", None) or []
         pend = f["fiscal_period_end"]
         matching = [sp for sp in spans if sp[1] == pend]
-        if matching:
-            ok, _reason = verify_reporting_period(f["period_type"], matching[0][0], matching[0][1])
-            if not ok:
-                refused["PERIOD_SPAN_MISMATCH"] += 1
-                continue
+        if matching and any(not verify_reporting_period(f["period_type"], sp[0], sp[1])[0] for sp in matching):
+            refused["PERIOD_SPAN_MISMATCH"] += 1
+            continue
         out.append(f)
     return out
 

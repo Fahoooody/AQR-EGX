@@ -42,7 +42,7 @@ def test_exceptional_closure_and_inline_session_hours_in_calendar_csv(tmp_path):
     cal_csv.write_text(
         "kind,date,until,verification,source,note,primary_source\n"
         f"coverage,2026-01-01,2026-12-31,VERIFIED,egx,Annual,{ver}\n"
-        "exceptional_closure,2026-06-25,,UNVERIFIED,egx,Emergency bank holiday,\n"
+        "exceptional_closure,2026-06-25,2026-06-26,UNVERIFIED,egx,Emergency 2-day bank holiday,\n"
         "session_hours,2026-06-21,2026-06-24,UNVERIFIED,egx,Shortened 10:00-13:00 session,\n",
         encoding="utf-8",
     )
@@ -53,7 +53,16 @@ def test_exceptional_closure_and_inline_session_hours_in_calendar_csv(tmp_path):
 
     cal = EgxCalendar.load(cal_csv)
     assert not cal.is_session(date(2026, 6, 25))
+    assert not cal.is_session(date(2026, 6, 26))
     assert cal.session_hours(date(2026, 6, 22)).close_local == time(13, 0)
+
+    # Verify downstream consumers (timing.bar_available_at & catch_up) honor session_hours(d) on Ramadan 13:30 close
+    from egxlab.lakehouse.sources.timing import bar_available_at
+    cal_shipped = EgxCalendar.load()
+    # Ramadan 2026-02-25 closes 13:30 + 60m = 14:30 Cairo (UTC+2 => 12:30 UTC)
+    assert bar_available_at(date(2026, 2, 25), cal_shipped) == datetime(2026, 2, 25, 12, 30, tzinfo=timezone.utc)
+    # Regular 2026-10-07 closes 14:30 + 60m = 15:30 Cairo (summer UTC+3 => 12:30 UTC), winter 2026-12-02 => 13:30 UTC
+    assert bar_available_at(date(2026, 12, 2), cal_shipped) == datetime(2026, 12, 2, 13, 30, tzinfo=timezone.utc)
 
 
 def test_rolling_coverage_health_and_append_year_idempotent(tmp_path):
@@ -125,3 +134,8 @@ def test_shorting_eligibility_reconciliation_and_real_fail_closed():
     assert "INITIAL_MARGIN_BELOW_RULE_MINIMUM" in rec_bad["findings"]
     assert "MAINTENANCE_MARGIN_BELOW_RULE_MINIMUM" in rec_bad["findings"]
     assert "UPTICK_RULE_DISABLED" in rec_bad["findings"]
+
+    zero_borrow = SH.ShortingProfile.from_dict({**fra.describe(), "profile_id": "short-zero-borrow", "annual_borrow_bps": "0"})
+    rec_zb = SH.reconcile_shorting_profile(zero_borrow)
+    assert rec_zb["competition_compliant"] is False
+    assert "BORROW_COST_MUST_BE_POSITIVE" in rec_zb["findings"]

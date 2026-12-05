@@ -30,9 +30,10 @@ RF_MAX_AGE_DAYS = 184  # beyond this the last yield is not carried forward: rf i
 def _rf_yield(prev_dates: pd.Series, macro: pd.DataFrame, series: str) -> tuple[pd.Series, pd.Series]:
     """Yield of the latest period published by the Cairo close of each prev_date, and its age in days (prev_date minus
     period start). NaN if none known or older than RF_MAX_AGE_DAYS."""
-    m, close, cache = _series(macro, series), EgxCalendar.load().close_local, {}
+    m, cal, cache = _series(macro, series), EgxCalendar.load(), {}
     days = pd.to_datetime(prev_dates).dt.date
     for d in days.unique():
+        close = cal.session_hours(d).close_local
         cut = pd.Timestamp(datetime.combine(d, close, CAIRO)).tz_convert("UTC")
         known = m[m["a"] <= cut] if len(m) else m
         if len(known):

@@ -212,7 +212,16 @@ def refine_quotes(
             df[dst] = pd.NA
 
     # DuckDB BIGINT column: convert finite non-negative volumes cleanly, preserving NULLs
-    df["volume"] = df["volume"].map(lambda v: int(round(float(v))) if pd.notna(v) and float(v) >= 0 else None)
+    def _safe_vol(v: Any) -> int | None:
+        if pd.isna(v):
+            return None
+        try:
+            fv = float(v)
+        except (TypeError, ValueError):
+            return None
+        return int(round(fv)) if math.isfinite(fv) and fv >= 0 else None
+
+    df["volume"] = df["volume"].map(_safe_vol)
 
     ts = updated_at or datetime.now(timezone.utc)
     if ts.tzinfo is None:
@@ -224,29 +233,75 @@ def refine_quotes(
 
     try:
         from egxlab.lakehouse.sources.bars_tv import classify_tv_observation
+        from egxlab.staging.core import EgxCalendar
+
+        _cal = EgxCalendar.load()
+        obs_meta = [
+            classify_tv_observation({"volume": v}, observed_at_utc=ts_utc, calendar=_cal)
+            for v in df["volume"].tolist()
+        ]
     except ImportError:
+        import csv
         from datetime import time as _dt_time
+        from pathlib import Path as _Path
 
-        def classify_tv_observation(row: dict[str, Any], *, observed_at_utc: datetime) -> dict[str, Any]:
-            obs_c = observed_at_utc.astimezone(CAIRO_TZ)
-            obs_day = obs_c.date()
-            is_sess = obs_day.weekday() in (6, 0, 1, 2, 3)
-            intraday = is_sess and (_dt_time(10, 0) <= obs_c.time() < _dt_time(14, 30))
-            if intraday:
-                sess, conf = obs_day, "LOW_INTRADAY"
-            else:
-                d_cur = obs_day if (is_sess and obs_c.time() >= _dt_time(14, 30)) else obs_day - timedelta(days=1)
-                while d_cur.weekday() not in (6, 0, 1, 2, 3):
-                    d_cur -= timedelta(days=1)
-                vol = row.get("volume")
-                conf = "MEDIUM_VENDOR_EOD" if vol is not None and float(vol) > 0 else "STALE_SUSPENDED"
-                sess = d_cur
-            return {"session_date": sess, "confidence": conf}
+        cfg_dir = _Path(__file__).resolve().parents[2] / "config"
+        hols: set[date] = set()
+        cal_csv = cfg_dir / "egx_calendar.csv"
+        if cal_csv.is_file():
+            for row_c in csv.DictReader(cal_csv.read_text(encoding="utf-8").splitlines()):
+                if row_c.get("kind") in ("holiday", "exceptional_closure"):
+                    try:
+                        d0 = date.fromisoformat(str(row_c["date"]).strip())
+                        u_raw = str(row_c.get("until") or "").strip()
+                        d1 = date.fromisoformat(u_raw) if u_raw else d0
+                        while d0 <= d1:
+                            hols.add(d0)
+                            d0 += timedelta(days=1)
+                    except (KeyError, ValueError):
+                        pass
+        hrs_wins: list[tuple[date, date, _dt_time, _dt_time]] = []
+        hrs_csv = cfg_dir / "egx_session_hours.csv"
+        if hrs_csv.is_file():
+            for row_h in csv.DictReader(hrs_csv.read_text(encoding="utf-8").splitlines()):
+                try:
+                    d0 = date.fromisoformat(str(row_h["date"]).strip())
+                    d1 = date.fromisoformat(str(row_h.get("until") or row_h["date"]).strip())
+                    oh, om = (int(x) for x in str(row_h.get("open_local", "10:00")).split(":", 1))
+                    ch, cm = (int(x) for x in str(row_h.get("close_local", "14:30")).split(":", 1))
+                    hrs_wins.append((d0, d1, _dt_time(oh, om), _dt_time(ch, cm)))
+                except (KeyError, ValueError):
+                    pass
 
-    obs_meta = [
-        classify_tv_observation({"volume": v}, observed_at_utc=ts_utc)
-        for v in df["volume"].tolist()
-    ]
+        def _is_sess_sa(d_chk: date) -> bool:
+            return d_chk.weekday() in (6, 0, 1, 2, 3) and d_chk not in hols
+
+        def _hrs_sa(d_chk: date) -> tuple[_dt_time, _dt_time]:
+            for s0, s1, o_t, c_t in hrs_wins:
+                if s0 <= d_chk <= s1:
+                    return o_t, c_t
+            return _dt_time(10, 0), _dt_time(14, 30)
+
+        obs_c = ts_utc.astimezone(CAIRO_TZ)
+        obs_day = obs_c.date()
+        is_sess = _is_sess_sa(obs_day)
+        open_t, close_t = _hrs_sa(obs_day)
+        intraday = is_sess and (open_t <= obs_c.time() < close_t)
+        if intraday:
+            eff_sess = obs_day
+        else:
+            d_cur = obs_day if (is_sess and obs_c.time() >= close_t) else obs_day - timedelta(days=1)
+            while not _is_sess_sa(d_cur):
+                d_cur -= timedelta(days=1)
+            eff_sess = d_cur
+
+        obs_meta = [
+            {
+                "session_date": eff_sess,
+                "confidence": "LOW_INTRADAY" if intraday else ("MEDIUM_VENDOR_EOD" if (v is not None and float(v) > 0) else "STALE_SUSPENDED"),
+            }
+            for v in df["volume"].tolist()
+        ]
     df["session_date"] = [m["session_date"] for m in obs_meta]
     df["confidence"] = [m["confidence"] for m in obs_meta]
 

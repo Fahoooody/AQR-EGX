@@ -159,7 +159,7 @@ class UnifiedRefreshCoordinator:
             "last_run": None,
         }
 
-    def load_checkpoint(self) -> dict[str, Any]:
+    def _load_checkpoint_unlocked(self) -> dict[str, Any]:
         if not self.checkpoint_path.is_file():
             return self._empty_state()
         try:
@@ -180,6 +180,9 @@ class UnifiedRefreshCoordinator:
             base["last_run"] = data.get("last_run")
         return base
 
+    def load_checkpoint(self) -> dict[str, Any]:
+        return self._load_checkpoint_unlocked()
+
     def save_checkpoint(self, state: Mapping[str, Any]) -> None:
         _atomic_write_json(self.checkpoint_path, state)
 
@@ -196,31 +199,33 @@ class UnifiedRefreshCoordinator:
         if quotas:
             caps.update({k: int(v) for k, v in quotas.items()})
         cap = int(caps.get(source, 0))
-        st = state if state is not None else self.load_checkpoint()
+        st = state if state is not None else self._load_checkpoint_unlocked()
         used = int((st.get("quotas_used") or {}).get(day_key, {}).get(source, 0))
         return max(0, cap - used)
 
     def enqueue_backfill(self, domain: str, dates: Sequence[date | str]) -> list[str]:
         if domain not in REFRESH_DOMAINS:
             raise ValueError(f"Unsupported domain {domain!r}; expected one of {REFRESH_DOMAINS}")
-        st = self.load_checkpoint()
-        dom = st["domains"][domain]
-        existing = set(dom.get("backfill_queue") or [])
-        for raw in dates:
-            iso = raw.isoformat() if isinstance(raw, date) else date.fromisoformat(str(raw)).isoformat()
-            existing.add(iso)
-        dom["backfill_queue"] = sorted(existing)
-        self.save_checkpoint(st)
-        return list(dom["backfill_queue"])
+        with _RefreshLock(self.lock_path, timeout_seconds=self.lock_timeout_seconds):
+            st = self._load_checkpoint_unlocked()
+            dom = st["domains"][domain]
+            existing = set(dom.get("backfill_queue") or [])
+            for raw in dates:
+                iso = raw.isoformat() if isinstance(raw, date) else date.fromisoformat(str(raw)).isoformat()
+                existing.add(iso)
+            dom["backfill_queue"] = sorted(existing)
+            self.save_checkpoint(st)
+            return list(dom["backfill_queue"])
 
     def record_snapshot_lkg(self, snapshot_id: str, snapshot_dir: Path | str | None = None) -> None:
-        st = self.load_checkpoint()
-        st["lkg_snapshot"] = {
-            "snapshot_id": str(snapshot_id),
-            "snapshot_dir": str(snapshot_dir) if snapshot_dir is not None else None,
-            "recorded_at_utc": datetime.now(timezone.utc).isoformat(),
-        }
-        self.save_checkpoint(st)
+        with _RefreshLock(self.lock_path, timeout_seconds=self.lock_timeout_seconds):
+            st = self._load_checkpoint_unlocked()
+            st["lkg_snapshot"] = {
+                "snapshot_id": str(snapshot_id),
+                "snapshot_dir": str(snapshot_dir) if snapshot_dir is not None else None,
+                "recorded_at_utc": datetime.now(timezone.utc).isoformat(),
+            }
+            self.save_checkpoint(st)
 
     def recover_last_known_good(self, domain: str | None = None) -> dict[str, Any]:
         st = self.load_checkpoint()
@@ -278,13 +283,15 @@ class UnifiedRefreshCoordinator:
                 last_ok = date.fromisoformat(d_state["last_ok_date"]) if d_state.get("last_ok_date") else None
                 missed = compute_missed_sessions(last_ok, t_day, cal)
                 pending = sorted(set(d_state.get("pending_missed_days") or []) | {d.isoformat() for d in missed})
+                pending_set = set(pending)
                 backfill = sorted(set(d_state.get("backfill_queue") or []))
-                batch_backfill = backfill[:max(0, int(max_backfill_per_run))]
-                work_isos = sorted(set(pending) | set(batch_backfill))
+                batch_backfill = [b for b in backfill if b not in pending_set][:max(0, int(max_backfill_per_run))]
+                # Prioritize current missed-session catchup strictly ahead of historical backfill
+                work_isos = pending + batch_backfill
                 work_dates = [date.fromisoformat(s) for s in work_isos]
 
                 src = src_map.get(dom)
-                if src and work_dates:
+                if src:
                     rem = max(0, int(caps.get(src, 0)) - int(day_usage.get(src, 0)))
                     if rem <= 0:
                         d_state["pending_missed_days"] = pending
@@ -295,7 +302,8 @@ class UnifiedRefreshCoordinator:
                         summary["domains"][dom] = {"status": "QUOTA_EXHAUSTED", "deferred": len(work_isos), "lkg_preserved": True}
                         summary["lkg_preserved"] = True
                         continue
-                    work_dates = work_dates[:rem]
+                    if work_dates:
+                        work_dates = work_dates[:rem]
 
                 ctx = {
                     "domain": dom,
@@ -311,9 +319,17 @@ class UnifiedRefreshCoordinator:
                         res = raw_res
                     else:
                         d_res = dict(raw_res or {})
+                        st_val = str(d_res.get("status", "OK"))
+                        raw_proc = d_res.get("processed_dates")
+                        if raw_proc is not None:
+                            proc_tup = tuple(str(x) for x in raw_proc)
+                        elif st_val == "OK":
+                            proc_tup = tuple(d.isoformat() for d in work_dates)
+                        else:
+                            proc_tup = ()
                         res = DomainTaskResult(
-                            status=str(d_res.get("status", "OK")),
-                            processed_dates=tuple(str(x) for x in (d_res.get("processed_dates") or [d.isoformat() for d in work_dates])),
+                            status=st_val,
+                            processed_dates=proc_tup,
                             deferred_dates=tuple(str(x) for x in (d_res.get("deferred_dates") or [])),
                             source=d_res.get("source") or src,
                             quota_used=int(d_res.get("quota_used") or 0),
@@ -331,11 +347,11 @@ class UnifiedRefreshCoordinator:
                 if used_src and res.quota_used > 0:
                     day_usage[used_src] = int(day_usage.get(used_src, 0)) + int(res.quota_used)
 
-                done_set = set(res.processed_dates)
+                done_set = set(res.processed_dates) if res.status == "OK" else set()
                 remaining_pending = [s for s in pending if s not in done_set]
                 remaining_backfill = [s for s in backfill if s not in done_set]
                 for x in res.deferred_dates:
-                    if x in pending and x not in remaining_pending:
+                    if x in pending_set and x not in remaining_pending:
                         remaining_pending.append(x)
                 d_state["pending_missed_days"] = sorted(set(remaining_pending))
                 d_state["backfill_queue"] = sorted(set(remaining_backfill))
@@ -344,11 +360,13 @@ class UnifiedRefreshCoordinator:
                 d_state["last_updated_utc"] = datetime.now(timezone.utc).isoformat()
 
                 if res.status == "OK":
-                    if done_set:
-                        max_done = max(done_set)
+                    earliest_pending = min(d_state["pending_missed_days"]) if d_state["pending_missed_days"] else None
+                    eligible_watermark = [s for s in done_set if earliest_pending is None or s < earliest_pending]
+                    if eligible_watermark:
+                        max_done = max(eligible_watermark)
                         if d_state.get("last_ok_date") is None or max_done > str(d_state["last_ok_date"]):
                             d_state["last_ok_date"] = max_done
-                    elif last_ok is None and not work_dates:
+                    elif last_ok is None and not work_dates and earliest_pending is None:
                         d_state["last_ok_date"] = t_day.isoformat()
                     d_state["lkg"] = {
                         "last_ok_date": d_state["last_ok_date"],

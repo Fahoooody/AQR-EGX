@@ -248,11 +248,27 @@ def assess_fundamental_quality_and_shariah(
     if not facts.empty and "isin" in facts.columns:
         facts = facts[facts["isin"] == isin]
 
-    verified_facts = (
-        facts[~facts["check_status"].astype(str).str.endswith("IDENTITY_FAILED")]
-        if not facts.empty and "check_status" in facts.columns
-        else facts
-    )
+    k_date = pd.Timestamp(knowledge_ts).date()
+    verified_facts = pd.DataFrame()
+    if not facts.empty and {"currency", "check_status", "statement", "fiscal_period_end"} <= set(facts.columns):
+        pends_ts = pd.to_datetime(facts["fiscal_period_end"], errors="coerce")
+        pends = pends_ts.dt.date
+        not_stale = pends_ts.notna() & pends_ts.apply(lambda p: pd.notna(p) and (p + pd.DateOffset(months=MAX_PERIOD_AGE_MONTHS)).date() >= k_date)
+        is_bs = facts["statement"].astype(str) == "BS"
+        is_inc = facts["statement"].astype(str) == "IS"
+        chk = facts["check_status"].astype(str)
+        chk_ok = (is_bs & chk.isin(BS_VERIFIED)) | (is_inc & chk.isin(INCOME_VERIFIED)) | (~(is_bs | is_inc) & chk.isin(BS_VERIFIED | INCOME_VERIFIED))
+        if "source_flags" in facts.columns:
+            no_assump = ~facts["source_flags"].apply(lambda v: bool({x.strip() for x in str(v or "").split(",") if x.strip()} & ASSUMPTION_FLAGS))
+        else:
+            no_assump = pd.Series(True, index=facts.index)
+        verified_facts = facts[
+            (facts["currency"] == "EGP")
+            & chk_ok
+            & no_assump
+            & not_stale
+            & (pends <= k_date)
+        ]
     has_official = not verified_facts.empty
 
     if has_official:
@@ -264,7 +280,7 @@ def assess_fundamental_quality_and_shariah(
         has_debt_item = bool(items & {"total_debt", "interest_bearing_debt_short", "interest_bearing_debt_long"})
         present_core = len(items & {"revenue", "net_income", "total_assets", "total_liabilities", "total_equity", "cash_and_equivalents"}) + int(has_debt_item)
         completeness = present_core / 7.0
-        identity_ok = any(str(s) == "IDENTITY_CHECKED" for s in verified_facts.get("check_status", []))
+        identity_ok = any(str(s) in BS_VERIFIED for s in verified_facts.get("check_status", []))
         quality_score = round((60.0 * completeness) + (40.0 if identity_ok else 20.0), 2)
         return {
             "isin": isin,
@@ -279,7 +295,7 @@ def assess_fundamental_quality_and_shariah(
             "shariah_reasons": shariah_res["reasons"],
         }
 
-    if tv_proxy and any(tv_proxy.get(k) is not None for k in ("market_cap_basic", "total_debt", "cash_n_short_term_invest_fq", "sector")):
+    if tv_proxy and any(tv_proxy.get(k) is not None for k in ("market_cap_basic", "total_debt", "cash_n_short_term_invest_fq", "sector", "industry")):
         # Vendor proxy only: never admits financial figures and explicitly tagged VENDOR_TV_PROXY
         def _finite_float(val: Any) -> float | None:
             if val is None or isinstance(val, bool):
@@ -293,9 +309,17 @@ def assess_fundamental_quality_and_shariah(
         mcap = _finite_float(tv_proxy.get("market_cap_basic"))
         debt = _finite_float(tv_proxy.get("total_debt"))
         cash = _finite_float(tv_proxy.get("cash_n_short_term_invest_fq"))
-        sec_norm = normalise_label(str(tv_proxy.get("sector") or tv_proxy.get("industry") or sector or ""))
-        excluded_norm = tuple(normalise_label(x) for x in rule.excluded_sectors) + ("financial",)
-        noncomp_sec = any(b in sec_norm for b in excluded_norm if b)
+        # Inspect both TV sector AND industry (e.g. sector='Finance', industry='Regional Banks')
+        sec_str = " ".join(
+            str(x).strip()
+            for x in (tv_proxy.get("sector"), tv_proxy.get("industry"), sector)
+            if x is not None and str(x).strip()
+        )
+        sec_norm = normalise_label(sec_str)
+        excluded_tokens = set(rule.excluded_sectors) | {"financial services", "investment bank", "regional bank", "investment managers", "brokerage", "consumer finance", "leasing"}
+        excl_re = re.compile(r"\b(?:" + "|".join(re.escape(normalise_label(x)) for x in excluded_tokens if normalise_label(x)) + r")\b")
+        is_re_dev = any(w in sec_norm for w in ("real estate", "developer", "reit")) and not any(w in sec_norm for w in ("bank", "insurance", "broker", "leasing", "consumer finance"))
+        noncomp_sec = (not is_re_dev) and (bool(excl_re.search(sec_norm)) or ("finance" in sec_norm.split() and bool(tv_proxy.get("industry"))))
 
         mcap_ok = mcap is not None and mcap > 0
         debt_ok = mcap_ok and debt is not None and debt >= 0 and (debt / mcap) < float(rule.max_debt_to_market_cap)
@@ -338,6 +362,7 @@ def assess_fundamental_quality_and_shariah(
             "shariah_reasons": reasons,
         }
 
+    inc_reasons = ["UNVERIFIED_OR_STALE_OFFICIAL_FACTS"] if not facts.empty else ["NO_OFFICIAL_OR_VENDOR_FUNDAMENTALS"]
     return {
         "isin": isin,
         "ticker": ticker,
@@ -348,5 +373,5 @@ def assess_fundamental_quality_and_shariah(
         "quality_score": 0.0,
         "completeness": 0.0,
         "shariah_status": "UNSCREENED",
-        "shariah_reasons": ["NO_OFFICIAL_OR_VENDOR_FUNDAMENTALS"],
+        "shariah_reasons": inc_reasons,
     }

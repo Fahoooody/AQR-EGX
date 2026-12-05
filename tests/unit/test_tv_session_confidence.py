@@ -140,11 +140,33 @@ def test_aer_refinery_and_sync_preserve_source_session_and_confidence(tmp_path, 
     conf_by_tkr = dict(zip(refined_eod["ticker"], refined_eod["confidence"]))
     assert conf_by_tkr == {"COMI": "MEDIUM_VENDOR_EOD", "SUSP": "STALE_SUSPENDED"}
 
+    # Pre-create legacy quotes table missing the 4 metadata columns, then verify migration + persisted values
     with duckdb.connect(str(db), read_only=False) as con:
+        con.execute(
+            """
+            CREATE TABLE quotes (
+                ticker VARCHAR PRIMARY KEY,
+                name VARCHAR,
+                sector VARCHAR,
+                close DOUBLE,
+                change_pct DOUBLE,
+                volume BIGINT,
+                market_cap DOUBLE,
+                pe_ttm DOUBLE,
+                div_yield DOUBLE,
+                updated_at TIMESTAMPTZ
+            )
+            """
+        )
         sync.init_schema(con)
-        # Re-run init_schema to verify idempotent ALTER migration
         sync.init_schema(con)
         written = sync.sync_quotes(con, raw_df=raw)
         assert written == 2
-        cols = [r[1] for r in con.execute("PRAGMA table_info('quotes')").fetchall()]
-        assert {"source_id", "session_date", "confidence", "observed_at"}.issubset(set(cols))
+        cols = {r[1] for r in con.execute("PRAGMA table_info('quotes')").fetchall()}
+        assert {"source_id", "session_date", "confidence", "observed_at"}.issubset(cols)
+        persisted = con.execute("SELECT ticker, source_id, session_date, confidence FROM quotes ORDER BY ticker").fetchall()
+        assert len(persisted) == 2
+        assert persisted[0][1] == "TRADINGVIEW_SCANNER"
+        assert persisted[0][3] in ("MEDIUM_VENDOR_EOD", "LOW_INTRADAY")
+        assert persisted[1][1] == "TRADINGVIEW_SCANNER"
+        assert persisted[1][3] in ("STALE_SUSPENDED", "LOW_INTRADAY")
