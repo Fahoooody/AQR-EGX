@@ -292,6 +292,8 @@ export const api = {
     excluded_tickers: string[];
     avg_costs?: Record<string, number>;
     log_fill?: { ticker: string; side: "BUY" | "SELL"; shares: number; price: number; fees?: number; note?: string } | null;
+    alert_drawdown_52w_pct?: number;
+    alert_stop_loss_pct?: number;
   }) => send("POST", "/actions/scanner-portfolio", body, S.ScannerPortfolioOut),
   lakehouseAlphaBacktest: (p: {
     sort?: "mf_hrp" | "hdlv_hrp";

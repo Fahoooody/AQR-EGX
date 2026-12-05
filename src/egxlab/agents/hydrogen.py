@@ -36,6 +36,7 @@ from egxlab.contracts import utcnow
 from egxlab.extract.common import CAIRO
 
 DEFAULT_MODEL = "gemini-4-hydrogen"
+DEFAULT_FALLBACK_MODEL = "gemini-flash-latest"
 INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1/interactions"
 TRANSIENT_HTTP_CODES = frozenset({429, 500, 502, 503, 504})
 MAX_TOOL_TURNS = 8
@@ -74,7 +75,12 @@ def _resolve_model() -> str:
 
 def _resolve_fallback_model() -> str | None:
     val = (os.environ.get("EGXLAB_HYDROGEN_FALLBACK_MODEL") or "").strip()
-    return val or None
+    if val.lower() in {"none", "off", "false", "0"}:
+        return None
+    if val:
+        return val
+    primary = _resolve_model()
+    return DEFAULT_FALLBACK_MODEL if DEFAULT_FALLBACK_MODEL != primary else None
 
 
 def _resolve_api_key() -> tuple[str | None, str | None]:

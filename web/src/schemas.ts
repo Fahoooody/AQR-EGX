@@ -1803,6 +1803,8 @@ export const ScannerPortfolioOut = z.object({
   realized_pnl_egp: z.number().default(0),
   total_fees_egp: z.number().default(0),
   trades: z.array(TrackerFill).default([]),
+  alert_drawdown_52w_pct: z.number().default(12),
+  alert_stop_loss_pct: z.number().default(10),
 });
 
 export const EodRefreshOut = z.object({

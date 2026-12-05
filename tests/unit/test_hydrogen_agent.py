@@ -509,3 +509,37 @@ def test_hydrogen_alpha_scanner_tool_and_privacy_gate(tmp_path, monkeypatch):
     chat_br = client.post("/api/v1/agent/chat", json={"message": "daily brief"}, headers=_headers()).json()["data"]
     assert any(t["tool"] == "get_daily_brief" and t["ok"] for t in chat_br["tool_traces"])
     assert "Daily Action Brief" in chat_br["reply"]
+
+
+def test_hydrogen_automatic_503_secondary_model_fallback(tmp_path, monkeypatch):
+    from egxlab.agents.hydrogen import DEFAULT_FALLBACK_MODEL, DEFAULT_MODEL, HydrogenUpstreamError
+
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.delenv("EGXLAB_HYDROGEN_FALLBACK_MODEL", raising=False)
+    client, app, _ = _make_demo_client(tmp_path / "hg_503")
+    seen_models: list[str] = []
+
+    def fallback_post(payload: dict, _key: str) -> dict:
+        m = str(payload.get("model") or "")
+        seen_models.append(m)
+        if m == DEFAULT_MODEL:
+            raise HydrogenUpstreamError("HTTP 503 Service Unavailable", status_code=503)
+        return {
+            "id": "int_fb_1",
+            "steps": [{"type": "model_output", "content": [{"type": "text", "text": "Answered on fallback model."}]}],
+        }
+
+    app.state.hydrogen._http_post = fallback_post
+    res1 = client.post("/api/v1/agent/chat", json={"message": "hello"}, headers=_headers()).json()["data"]
+    assert seen_models == [DEFAULT_MODEL, DEFAULT_FALLBACK_MODEL]
+    assert res1["mode"] == "gemini" and res1["model"] == DEFAULT_FALLBACK_MODEL
+    assert res1["reply"] == "Answered on fallback model."
+
+    # Both primary and fallback 503 -> degrades cleanly to Local Command Mode
+    def always_503(_payload: dict, _key: str) -> dict:
+        raise HydrogenUpstreamError("HTTP 503 Service Unavailable", status_code=503)
+
+    app.state.hydrogen._http_post = always_503
+    res2 = client.post("/api/v1/agent/chat", json={"message": "status"}, headers=_headers()).json()["data"]
+    assert res2["ok"] is True and res2["mode"] == "local_command"
+    assert "Local Command Mode" in res2["reply"]

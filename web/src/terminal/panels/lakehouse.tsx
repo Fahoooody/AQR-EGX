@@ -496,6 +496,8 @@ export function AlphaScannerPanel() {
   const [cashDraft, setCashDraft] = useState("0");
   const [posDraft, setPosDraft] = useState("");
   const [exclDraft, setExclDraft] = useState("");
+  const [ddAlertDraft, setDdAlertDraft] = useState("12");
+  const [slAlertDraft, setSlAlertDraft] = useState("10");
   const csvInputRef = useRef<HTMLInputElement | null>(null);
 
   const sp = useQuery({ queryKey: ["scanner-portfolio"], queryFn: api.scannerPortfolio });
@@ -510,6 +512,8 @@ export function AlphaScannerPanel() {
         .join("\n"),
     );
     setExclDraft((spData.excluded_tickers ?? []).join(", "));
+    setDdAlertDraft(String(spData.alert_drawdown_52w_pct ?? 12));
+    setSlAlertDraft(String(spData.alert_stop_loss_pct ?? 10));
   }, [spData]);
 
   const saveMut = useMutation({
@@ -804,7 +808,9 @@ export function AlphaScannerPanel() {
           const { positions, avg_costs } = parsePositionsText(posDraft);
           const cash_egp = Math.max(0, Number(cashDraft) || 0);
           const excluded_tickers = exclDraft.split(",").map((x) => x.trim().toUpperCase()).filter(Boolean);
-          saveMut.mutate({ positions, cash_egp, excluded_tickers, avg_costs });
+          const alert_drawdown_52w_pct = Math.min(50, Math.max(1, Number(ddAlertDraft) || 12));
+          const alert_stop_loss_pct = Math.min(50, Math.max(1, Number(slAlertDraft) || 10));
+          saveMut.mutate({ positions, cash_egp, excluded_tickers, avg_costs, alert_drawdown_52w_pct, alert_stop_loss_pct });
         }}>
           <div className="t-row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
             <strong>My Holdings &amp; Exclusions Tracker (feeds Rebalance Diff when Ledger is empty)</strong>
@@ -815,7 +821,9 @@ export function AlphaScannerPanel() {
           </div>
           <div className="alpha-controls">
             <label>Settled Cash (EGP) <input value={cashDraft} onChange={(e) => setCashDraft(e.target.value)} dir="ltr" size={10} /></label>
-            <label>Exclude Tickers <input value={exclDraft} onChange={(e) => setExclDraft(e.target.value)} placeholder="e.g. BIOC, ADIB" dir="ltr" size={28} /></label>
+            <label>Exclude Tickers <input value={exclDraft} onChange={(e) => setExclDraft(e.target.value)} placeholder="e.g. BIOC, ADIB" dir="ltr" size={24} /></label>
+            <label>52W Drop Alert % <input type="number" min={1} max={50} step="0.5" value={ddAlertDraft} onChange={(e) => setDdAlertDraft(e.target.value)} dir="ltr" style={{ width: 64 }} /></label>
+            <label>Stop-Loss Alert % <input type="number" min={1} max={50} step="0.5" value={slAlertDraft} onChange={(e) => setSlAlertDraft(e.target.value)} dir="ltr" style={{ width: 64 }} /></label>
             <input ref={csvInputRef} type="file" accept=".csv,.tsv,.txt" style={{ display: "none" }} onChange={async (e) => {
               const f = e.target.files?.[0];
               if (!f) return;

@@ -246,6 +246,52 @@ function TerminalPreview() {
   );
 }
 
+function AlphaScannerBanner({ url, go }: { url: UrlState; go: HomeProps["go"] }) {
+  const q = useQuery({
+    queryKey: ["lakehouse", "alpha-scanner", "home-preview"],
+    queryFn: () => api.lakehouseAlphaScanner({ topN: 5 }),
+    retry: false,
+  });
+  const d = q.data?.data;
+  const target: Partial<UrlState> = { view: "terminal", ws: "research", panel: "alpha" };
+  const regimeOk = d ? d.regime_bm_above_10m_sma !== false : true;
+  const distTxt = d?.regime_bm_sma_dist_pct != null ? `${d.regime_bm_sma_dist_pct >= 0 ? "+" : ""}${d.regime_bm_sma_dist_pct}% 10M` : null;
+  const topTicks = d ? d.rows.slice(0, 3).map((r) => `${r.ticker} ${r.hrp_weight_pct}%`).join(" · ") : "";
+
+  return (
+    <section className="ob-card ob-glass aq-alpha-strip" aria-label="Alpha & HRP Scanner">
+      <div className="aq-alpha-strip-meta">
+        <strong style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <Icon name="flask" size={16} /> Alpha &amp; HRP Scanner
+        </strong>
+        {d ? (
+          <>
+            <span className={`aq-alpha-pill ${regimeOk ? "ok" : "warn"}`}>
+              {regimeOk ? "RISK-ON" : "DEFENSIVE"}{distTxt ? ` (${distTxt})` : ""}
+            </span>
+            <span className="aq-alpha-pill">{d.as_of_date} · {d.universe_count} liquid</span>
+            {topTicks ? <span className="ob-muted">{topTicks}</span> : null}
+            {d.risk_alerts.length > 0 ? <span className="aq-alpha-pill warn">{d.risk_alerts.length} risk alert(s)</span> : null}
+          </>
+        ) : (
+          <span className="ob-muted">Multi-Factor + HRP ranking, 10M SMA hedge cockpit, walk-forward backtester, and My Holdings &amp; Exclusions tracker.</span>
+        )}
+      </div>
+      <a
+        className="aq-alpha-cta"
+        href={toSearch({ ...url, ...target })}
+        onClick={(e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+          e.preventDefault();
+          go(target, true);
+        }}
+      >
+        Open Alpha &amp; HRP Scanner <Icon name="arrow" size={14} />
+      </a>
+    </section>
+  );
+}
+
 // ------------------------------------------------------------------------------------------------ home
 export function Home({ report, reportsReady, reportsFailed, mode, url, go }: HomeProps) {
   const w = { url, go };
@@ -256,6 +302,7 @@ export function Home({ report, reportsReady, reportsFailed, mode, url, go }: Hom
           <span>{report ? `Report ${day(report.as_of_session)}` : reportsFailed ? "Daily reports could not be read" : reportsReady ? "No daily report yet" : "Loading reports…"} · {mode === "demo" ? "DEMO data, fictional companies" : "your recorded data"}</span></div>
         <span className="ob-ccy" title="All values are in Egyptian pounds as stored. The app does not convert currencies.">Values in EGP</span>
       </header>
+      <AlphaScannerBanner url={url} go={go} />
       <div className="ob-grid">
         <Widget view="overview" tone="blue" span="ob-hero aq-w-tall" title="Overview" icon="overview" {...w}
           foot={report ? "Open for allocation, opportunities and followed assets" : undefined}>

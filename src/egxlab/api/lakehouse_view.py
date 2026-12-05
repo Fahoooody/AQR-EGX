@@ -284,6 +284,14 @@ def load_scanner_portfolio(holdings_path: Path | None = None) -> A.ScannerPortfo
             trades.append(A.TrackerFill(**item))
         except Exception:
             continue
+    try:
+        dd_alert = round(min(50.0, max(1.0, float(d.get("alert_drawdown_52w_pct") if d.get("alert_drawdown_52w_pct") is not None else 12.0))), 2)
+    except (TypeError, ValueError):
+        dd_alert = 12.0
+    try:
+        sl_alert = round(min(50.0, max(1.0, float(d.get("alert_stop_loss_pct") if d.get("alert_stop_loss_pct") is not None else 10.0))), 2)
+    except (TypeError, ValueError):
+        sl_alert = 10.0
     return A.ScannerPortfolioOut(
         ok=True,
         message=f"{len(clean_pos)} tracked positions · {len(excl)} excluded",
@@ -294,6 +302,8 @@ def load_scanner_portfolio(holdings_path: Path | None = None) -> A.ScannerPortfo
         realized_pnl_egp=realized,
         total_fees_egp=fees_tot,
         trades=trades,
+        alert_drawdown_52w_pct=dd_alert,
+        alert_stop_loss_pct=sl_alert,
     )
 
 
@@ -372,6 +382,12 @@ def save_scanner_portfolio(payload: A.ScannerPortfolioIn, holdings_path: Path | 
         realized = round(float(existing.get("realized_pnl_egp") or 0.0), 2)
         fees_tot = round(float(existing.get("total_fees_egp") or 0.0), 2)
         trades = list(existing.get("trades") or [])[-100:]
+        dd_alert = round(min(50.0, max(1.0, float(payload.alert_drawdown_52w_pct))), 2)
+        sl_alert = round(min(50.0, max(1.0, float(payload.alert_stop_loss_pct))), 2)
+
+    if payload.log_fill is not None:
+        dd_alert = round(min(50.0, max(1.0, float(existing.get("alert_drawdown_52w_pct") or 12.0))), 2)
+        sl_alert = round(min(50.0, max(1.0, float(existing.get("alert_stop_loss_pct") or 10.0))), 2)
 
     merged = {
         **existing,
@@ -384,6 +400,8 @@ def save_scanner_portfolio(payload: A.ScannerPortfolioIn, holdings_path: Path | 
         "realized_pnl_egp": realized,
         "total_fees_egp": fees_tot,
         "trades": trades,
+        "alert_drawdown_52w_pct": dd_alert,
+        "alert_stop_loss_pct": sl_alert,
     }
     tmp = p.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(merged, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -398,6 +416,8 @@ def save_scanner_portfolio(payload: A.ScannerPortfolioIn, holdings_path: Path | 
         realized_pnl_egp=realized,
         total_fees_egp=fees_tot,
         trades=[A.TrackerFill(**t) for t in trades],
+        alert_drawdown_52w_pct=dd_alert,
+        alert_stop_loss_pct=sl_alert,
     )
 
 
@@ -575,6 +595,7 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
                   exclude_tickers: Sequence[str] | None = None,
                   avg_costs: dict[str, float] | None = None,
                   realized_pnl_egp: float = 0.0, fees_paid_egp: float = 0.0,
+                  alert_drawdown_52w_pct: float = 12.0, alert_stop_loss_pct: float = 10.0,
                   aer_db_path: Path | None = None, enrichment_home: Path | None = None) -> A.LakehouseAlphaScanner:
     """Live Multi-Factor / 52W-High+LowVol cross-sectional ranking + capped skfolio HRP weights + P&L / alerts."""
     if sort not in ("mf_hrp", "hdlv_hrp"):
@@ -609,6 +630,7 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
         max_pe, min_roe, mode, float(min_trade_egp), bool(shariah_only),
         tuple(sorted(led_pos.items())), round(float(ledger_cash_egp), 2), ledger_source,
         tuple(sorted(cost_map.items())), round(float(realized_pnl_egp), 2), round(float(fees_paid_egp), 2),
+        round(float(alert_drawdown_52w_pct), 2), round(float(alert_stop_loss_pct), 2),
         tuple(excl_list), str(enrichment_home or ""), tv_mtime, held_mtime, aer_mtime,
     )
     if cache_key in _ALPHA_CACHE:
@@ -1017,6 +1039,8 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
             ))
 
     # Populate current_weight_pct, aggregate unrealized P&L, and held-stock risk alerts
+    dd_min_high_pct = max(50.0, 100.0 - abs(float(alert_drawdown_52w_pct)))
+    stop_loss_pct = -abs(float(alert_stop_loss_pct))
     tracker_unrl = 0.0
     risk_alerts: list[str] = []
     for row in out_rows:
@@ -1025,9 +1049,9 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
                 row.current_weight_pct = round((row.current_shares * row.close / held_val_egp) * 100.0, 2)
             if row.unrealized_pnl_egp is not None:
                 tracker_unrl += row.unrealized_pnl_egp
-            if 0 < row.pct_of_52w_high < 88.0:
+            if 0 < row.pct_of_52w_high < dd_min_high_pct:
                 risk_alerts.append(f"{row.ticker}: -{round(100.0 - row.pct_of_52w_high, 1)}% off 52W high")
-            if row.unrealized_pnl_pct is not None and row.unrealized_pnl_pct <= -10.0:
+            if row.unrealized_pnl_pct is not None and row.unrealized_pnl_pct <= stop_loss_pct:
                 risk_alerts.append(f"{row.ticker}: P&L {row.unrealized_pnl_pct:.1f}%")
             if row.action == "EXIT":
                 risk_alerts.append(f"{row.ticker}: EXIT signal (dropped from Top-N)")
@@ -1443,6 +1467,8 @@ def generate_daily_brief(
         ledger_source=src, exclude_tickers=sp.excluded_tickers, avg_costs=costs,
         realized_pnl_egp=realized_pnl_egp or sp.realized_pnl_egp,
         fees_paid_egp=fees_paid_egp or sp.total_fees_egp,
+        alert_drawdown_52w_pct=sp.alert_drawdown_52w_pct,
+        alert_stop_loss_pct=sp.alert_stop_loss_pct,
         aer_db_path=aer_db_path, enrichment_home=enrichment_home,
     )
     shariah_top = alpha_scanner(

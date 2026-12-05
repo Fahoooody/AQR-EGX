@@ -676,6 +676,8 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
             avg_costs=sp.avg_costs if led_src == "scanner_portfolio" else None,
             realized_pnl_egp=sp.realized_pnl_egp if led_src == "scanner_portfolio" else 0.0,
             fees_paid_egp=sp.total_fees_egp if led_src == "scanner_portfolio" else 0.0,
+            alert_drawdown_52w_pct=sp.alert_drawdown_52w_pct,
+            alert_stop_loss_pct=sp.alert_stop_loss_pct,
             aer_db_path=aer_db_path,
             enrichment_home=enrichment_home,
         )

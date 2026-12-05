@@ -9,7 +9,8 @@ param(
     [switch]$SkipAer,
     [switch]$SkipTv,
     [switch]$SkipSnapshot,
-    [switch]$ForceFullBars
+    [switch]$ForceFullBars,
+    [switch]$NoNotify
 )
 # Daily EOD research refresh pipeline (RESEARCH_ONLY):
 #   1. Sync AER quotes, Mubasher news, and EGX bulletins/dividends into aer/data/aer.duckdb
@@ -135,6 +136,16 @@ if os.environ.get("EOD_SKIP_SNAPSHOT") != "1":
     log_line = f"{ts_utc} | full_bars={need_full_bars} | tv_rows={n_rows} | tv_eod={tv_matched} | snapshot={snap['snapshot_id']} | regime={brief.regime_bm_sma_dist_pct}% | elapsed={dt:.2f}s\n"
     with log_path.open("a", encoding="utf-8") as fh:
         fh.write(log_line)
+
+    summary_path = project_root / "aer" / "data" / "eod_last_summary.json"
+    summary_path.write_text(json.dumps({
+        "as_of_date": brief.as_of_date,
+        "regime_note": brief.regime_note,
+        "dist_pct": brief.regime_bm_sma_dist_pct,
+        "risk_alerts_count": len(brief.risk_alerts),
+        "first_alert": brief.risk_alerts[0] if brief.risk_alerts else None,
+        "elapsed_s": round(dt, 2),
+    }, indent=2), encoding="utf-8")
 '@
 
 $env:EOD_PROJECT_ROOT = $ProjectRoot
@@ -149,3 +160,25 @@ $env:EOD_FORCE_FULL_BARS = $(if ($ForceFullBars) { "1" } else { "0" })
 
 $pyCode | & $PythonExe -u -
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+if (-not $NoNotify) {
+    $sumFile = Join-Path $ProjectRoot "aer\data\eod_last_summary.json"
+    if (Test-Path -LiteralPath $sumFile) {
+        try {
+            $sum = Get-Content -LiteralPath $sumFile -Raw | ConvertFrom-Json
+            $title = "EGX Quant Lab EOD ($($sum.as_of_date))"
+            $alertTxt = if ($sum.risk_alerts_count -gt 0) { "$($sum.risk_alerts_count) risk alert(s): $($sum.first_alert)" } else { "0 held risk alerts" }
+            $msg = "$($sum.regime_note) (SMA $($sum.dist_pct)%)`n$alertTxt ($($sum.elapsed_s)s)"
+            Add-Type -AssemblyName System.Windows.Forms
+            Add-Type -AssemblyName System.Drawing
+            $ni = New-Object System.Windows.Forms.NotifyIcon
+            $ni.Icon = [System.Drawing.SystemIcons]::Information
+            $ni.Visible = $true
+            $ni.ShowBalloonTip(7000, $title, $msg, $(if ($sum.risk_alerts_count -gt 0) { [System.Windows.Forms.ToolTipIcon]::Warning } else { [System.Windows.Forms.ToolTipIcon]::Info }))
+            Start-Sleep -Milliseconds 1200
+            $ni.Dispose()
+        } catch {
+            # Non-interactive or headless session: ignore desktop toast errors safely
+        }
+    }
+}

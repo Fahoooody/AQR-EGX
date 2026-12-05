@@ -1981,6 +1981,8 @@ class ScannerPortfolioIn(Model):
     excluded_tickers: list[str] = Field(default_factory=list)
     avg_costs: dict[str, float] = Field(default_factory=dict)
     log_fill: TrackerFill | None = None
+    alert_drawdown_52w_pct: float = 12.0
+    alert_stop_loss_pct: float = 10.0
 
 
 class ScannerPortfolioOut(Model):
@@ -1993,6 +1995,8 @@ class ScannerPortfolioOut(Model):
     realized_pnl_egp: float = 0.0
     total_fees_egp: float = 0.0
     trades: list[TrackerFill] = Field(default_factory=list)
+    alert_drawdown_52w_pct: float = 12.0
+    alert_stop_loss_pct: float = 10.0
 
 
 class EodRefreshIn(Model):

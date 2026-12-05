@@ -344,3 +344,30 @@ def test_tv_eod_bars_cost_basis_backtest_and_daily_brief(lake, client, snap, tmp
     assert brief_md.status_code == 200 and "text/markdown" in brief_md.headers["content-type"]
     assert "# EGX Quant Lab" in brief_md.text
     assert (tmp_path / "aer" / "data" / "daily_action_brief.md").is_file()
+
+    # 5. Customizable risk-alert thresholds persist in holdings.json and control stop-loss alerts
+    upd = client.post(
+        "/api/v1/actions/scanner-portfolio",
+        headers={"origin": ORIGIN, "x-egx-session": "t"},
+        json={
+            "positions": {"AAA": 150},
+            "cash_egp": 40000.0,
+            "excluded_tickers": [],
+            "avg_costs": {"AAA": 22.1},
+            "alert_drawdown_52w_pct": 15.0,
+            "alert_stop_loss_pct": 40.0,
+        },
+    )
+    assert upd.status_code == 200
+    sp_get = client.get("/api/v1/research/scanner-portfolio").json()["data"]
+    assert sp_get["alert_drawdown_52w_pct"] == 15.0 and sp_get["alert_stop_loss_pct"] == 40.0
+    rebal_wide = client.get("/api/v1/lakehouse/alpha-scanner?mode=rebalance&min_adv_egp=0&exclude_thin_adv=false&max_sector_pct=100").json()["data"]
+    assert not any("P&L" in a for a in rebal_wide["risk_alerts"])
+
+    client.post(
+        "/api/v1/actions/scanner-portfolio",
+        headers={"origin": ORIGIN, "x-egx-session": "t"},
+        json={"positions": {"AAA": 150}, "cash_egp": 40000.0, "excluded_tickers": [], "avg_costs": {"AAA": 22.1}, "alert_drawdown_52w_pct": 12.0, "alert_stop_loss_pct": 20.0},
+    )
+    rebal_tight = client.get("/api/v1/lakehouse/alpha-scanner?mode=rebalance&min_adv_egp=0&exclude_thin_adv=false&max_sector_pct=100").json()["data"]
+    assert any("AAA: P&L" in a for a in rebal_tight["risk_alerts"])
