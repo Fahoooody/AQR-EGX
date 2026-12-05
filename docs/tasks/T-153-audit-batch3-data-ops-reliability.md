@@ -1,9 +1,10 @@
 # T-153: Audit Batch 3 — Market Data & Operational Reliability (A12, A06, A09, A10)
 
-- **Status:** IN_PROGRESS
+- **Status:** DONE
 - **Branch:** `task/T-153`
 - **Worktree:** `C:\Users\mofah\Desktop\AQR-EGX-wt\T-153`
 - **Parent:** `eeaae62` (locally integrated T-152)
+- **Commits:** `f953751`, `6094288`, `42c2d78`
 - **Audit Findings Addressed:** `A12`, `A06`, `A09`, `A10`
 
 ## Scope
@@ -23,3 +24,9 @@
 ## Verification Plan
 - New test suites (`tests/unit/test_egx_calendar_and_shorting.py`, `tests/unit/test_tv_session_confidence.py`, `tests/unit/test_unified_refresh.py`, `tests/unit/test_statement_extraction_and_shariah.py`) + existing Batch 3 & calendar/extraction/shorting/lakehouse suites via `scripts\verify.ps1 -Task T-153` + frontend `typecheck`/`test`.
 - Independent `research` (`Model: "pro"`) review + detached `T-153-check` before local integration.
+
+## Verification & Review Evidence
+- **Verify Stamp (`task/T-153` @ `42c2d78`):** `20261205T171535036Z_d0c438_42c2d783` (`verdict: PASS`, 253 passed across 17 suites).
+- **Standalone AER (`aer/.venv`):** `10 passed`.
+- **Frontend (no `web/` edits in `T-153`):** `npm run typecheck` (`tsc --noEmit`, exit 0) & `npx vitest run` (`53 files / 749 tests passed`).
+- **Independent Pro Auditor (`85374848-9f3f-4ba7-b8a4-97cfee9d9d37`):** Round 3 verdict **APPROVED** (0 Blocker/High/Medium findings; 253 + 10 AER tests passed).
