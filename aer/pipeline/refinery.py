@@ -13,7 +13,10 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import pandas as pd
-import pdfplumber
+try:
+    import pdfplumber
+except ImportError:
+    pdfplumber = None  # type: ignore[assignment]
 
 CAIRO_TZ = ZoneInfo("Africa/Cairo")
 EGP_QUANT = Decimal("0.0001")
@@ -157,8 +160,13 @@ def normalize_egp_amount(raw_value: str | int | float | Decimal, *, unit_hint: s
     return val.quantize(EGP_QUANT, rounding=ROUND_HALF_UP)
 
 
-def refine_quotes(raw_df: pd.DataFrame, *, updated_at: datetime | None = None) -> pd.DataFrame:
-    """Normalize TradingView EGX scanner dataframe cleanly with NULL-preserving numerics."""
+def refine_quotes(
+    raw_df: pd.DataFrame,
+    *,
+    updated_at: datetime | None = None,
+    source_id: str = "TRADINGVIEW_SCANNER",
+) -> pd.DataFrame:
+    """Normalize TradingView EGX scanner dataframe cleanly with session & confidence metadata."""
     cols = [
         "ticker",
         "name",
@@ -170,6 +178,10 @@ def refine_quotes(raw_df: pd.DataFrame, *, updated_at: datetime | None = None) -
         "pe_ttm",
         "div_yield",
         "updated_at",
+        "source_id",
+        "session_date",
+        "confidence",
+        "observed_at",
     ]
     if raw_df is None or raw_df.empty:
         return pd.DataFrame(columns=cols)
@@ -205,7 +217,38 @@ def refine_quotes(raw_df: pd.DataFrame, *, updated_at: datetime | None = None) -
     ts = updated_at or datetime.now(timezone.utc)
     if ts.tzinfo is None:
         ts = ts.replace(tzinfo=CAIRO_TZ)
+    ts_utc = ts.astimezone(timezone.utc)
     df["updated_at"] = ts.astimezone(CAIRO_TZ)
+    df["observed_at"] = ts_utc
+    df["source_id"] = str(source_id or "TRADINGVIEW_SCANNER").strip()
+
+    try:
+        from egxlab.lakehouse.sources.bars_tv import classify_tv_observation
+    except ImportError:
+        from datetime import time as _dt_time
+
+        def classify_tv_observation(row: dict[str, Any], *, observed_at_utc: datetime) -> dict[str, Any]:
+            obs_c = observed_at_utc.astimezone(CAIRO_TZ)
+            obs_day = obs_c.date()
+            is_sess = obs_day.weekday() in (6, 0, 1, 2, 3)
+            intraday = is_sess and (_dt_time(10, 0) <= obs_c.time() < _dt_time(14, 30))
+            if intraday:
+                sess, conf = obs_day, "LOW_INTRADAY"
+            else:
+                d_cur = obs_day if (is_sess and obs_c.time() >= _dt_time(14, 30)) else obs_day - timedelta(days=1)
+                while d_cur.weekday() not in (6, 0, 1, 2, 3):
+                    d_cur -= timedelta(days=1)
+                vol = row.get("volume")
+                conf = "MEDIUM_VENDOR_EOD" if vol is not None and float(vol) > 0 else "STALE_SUSPENDED"
+                sess = d_cur
+            return {"session_date": sess, "confidence": conf}
+
+    obs_meta = [
+        classify_tv_observation({"volume": v}, observed_at_utc=ts_utc)
+        for v in df["volume"].tolist()
+    ]
+    df["session_date"] = [m["session_date"] for m in obs_meta]
+    df["confidence"] = [m["confidence"] for m in obs_meta]
 
     out = (
         df[cols]

@@ -60,10 +60,21 @@ def init_schema(con: duckdb.DuckDBPyConnection) -> None:
             market_cap DOUBLE,
             pe_ttm DOUBLE,
             div_yield DOUBLE,
-            updated_at TIMESTAMPTZ
+            updated_at TIMESTAMPTZ,
+            source_id VARCHAR,
+            session_date DATE,
+            confidence VARCHAR,
+            observed_at TIMESTAMPTZ
         )
         """
     )
+    for col_def in (
+        "source_id VARCHAR",
+        "session_date DATE",
+        "confidence VARCHAR",
+        "observed_at TIMESTAMPTZ",
+    ):
+        con.execute(f"ALTER TABLE quotes ADD COLUMN IF NOT EXISTS {col_def}")
     con.execute(
         """
         CREATE TABLE IF NOT EXISTS events (
@@ -134,7 +145,8 @@ def sync_quotes(con: duckdb.DuckDBPyConnection, *, raw_df: pd.DataFrame | None =
         con.execute(
             """
             INSERT OR REPLACE INTO quotes
-            SELECT ticker, name, sector, close, change_pct, volume, market_cap, pe_ttm, div_yield, updated_at
+            (ticker, name, sector, close, change_pct, volume, market_cap, pe_ttm, div_yield, updated_at, source_id, session_date, confidence, observed_at)
+            SELECT ticker, name, sector, close, change_pct, volume, market_cap, pe_ttm, div_yield, updated_at, source_id, session_date, confidence, observed_at
             FROM tmp_quotes
             """
         )

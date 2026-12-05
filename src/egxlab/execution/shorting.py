@@ -633,21 +633,154 @@ def scorecard_short_preview(
     }
 
 
+COMPETITION_SHORTING_RULES: dict[str, Any] = {
+    "competition_allowed_hypothetical": True,
+    "real_market_execution_allowed": False,
+    "reference_framework": "FRA Decision 155/2026 secondary summary (unverified primary text)",
+    "required_initial_cash_margin_pct": Decimal("50"),
+    "required_maintenance_coverage_pct": Decimal("140"),
+    "max_short_exposure_pct": Decimal("30"),
+    "max_single_position_pct": Decimal("10"),
+    "uptick_rule_required": True,
+    "borrow_required": True,
+}
+
+
+@dataclass(frozen=True)
+class ShortEligibilityDecision:
+    symbol: str
+    strategy: str
+    mode: str
+    eligible: bool
+    reasons: tuple[str, ...]
+    annual_borrow_bps: str | None
+    locate_fee_egp: str
+    initial_cash_margin_pct: str
+    maintenance_coverage_pct: str
+    real_market_execution_allowed: bool
+    evidence_status: str
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "symbol": self.symbol,
+            "strategy": self.strategy,
+            "mode": self.mode,
+            "eligible": self.eligible,
+            "reasons": list(self.reasons),
+            "annual_borrow_bps": self.annual_borrow_bps,
+            "locate_fee_egp": self.locate_fee_egp,
+            "initial_cash_margin_pct": self.initial_cash_margin_pct,
+            "maintenance_coverage_pct": self.maintenance_coverage_pct,
+            "real_market_execution_allowed": self.real_market_execution_allowed,
+            "evidence_status": self.evidence_status,
+        }
+
+
+def assess_short_eligibility(
+    symbol: str,
+    profile: ShortingProfile,
+    *,
+    strategy: str,
+    mode: str = "competition_hypothetical",
+    security_shortable: bool | None = None,
+    borrow_available: bool = True,
+    eligible_universe: frozenset[str] | set[str] | None = None,
+) -> ShortEligibilityDecision:
+    """Reconcile short-selling eligibility, configurable borrow/locate terms, and Rule 7 gates for a symbol."""
+    sym = str(symbol or "").strip().upper()
+    strat = str(strategy or "").strip()
+    reasons: list[str] = []
+    if not sym:
+        reasons.append("INVALID_SYMBOL")
+    if mode == "real":
+        if profile.enabled:
+            reasons.append("UNVERIFIED_EGX_SHORT_RULES")
+    elif mode != "competition_hypothetical":
+        reasons.append("UNSUPPORTED_MODE")
+
+    if not profile.enabled:
+        reasons.append("SHORTING_DISABLED_LONG_ONLY")
+    else:
+        if strat not in profile.eligible_strategies:
+            reasons.append("INELIGIBLE_STRATEGY")
+        if profile.annual_borrow_bps is None:
+            reasons.append("MISSING_BORROW_ASSUMPTION")
+        if not borrow_available:
+            reasons.append("BORROW_UNAVAILABLE")
+        if security_shortable is False:
+            reasons.append("SECURITY_NOT_SHORTABLE")
+        elif eligible_universe is not None and sym not in {s.strip().upper() for s in eligible_universe}:
+            reasons.append("NOT_IN_ELIGIBLE_SHORT_UNIVERSE")
+
+    return ShortEligibilityDecision(
+        symbol=sym,
+        strategy=strat,
+        mode=mode,
+        eligible=len(reasons) == 0,
+        reasons=tuple(reasons),
+        annual_borrow_bps=_fmt(profile.annual_borrow_bps) if profile.annual_borrow_bps is not None else None,
+        locate_fee_egp=_fmt(profile.locate_fee_egp),
+        initial_cash_margin_pct=_fmt(profile.initial_cash_margin_pct),
+        maintenance_coverage_pct=_fmt(profile.maintenance_coverage_pct),
+        real_market_execution_allowed=False,
+        evidence_status=profile.basis,
+    )
+
+
+def reconcile_shorting_profile(
+    profile: ShortingProfile,
+    *,
+    competition_rules: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Verify whether a ShortingProfile satisfies competition requirements and market-rule guardrails."""
+    rules = dict(COMPETITION_SHORTING_RULES)
+    if competition_rules:
+        rules.update(competition_rules)
+    findings: list[str] = []
+    if profile.enabled:
+        if profile.annual_borrow_bps is None or profile.annual_borrow_bps < Decimal("0"):
+            findings.append("MISSING_OR_INVALID_BORROW_COST")
+        if profile.initial_cash_margin_pct < Decimal(str(rules["required_initial_cash_margin_pct"])):
+            findings.append("INITIAL_MARGIN_BELOW_RULE_MINIMUM")
+        if profile.maintenance_coverage_pct < Decimal(str(rules["required_maintenance_coverage_pct"])):
+            findings.append("MAINTENANCE_MARGIN_BELOW_RULE_MINIMUM")
+        if profile.max_short_exposure_pct > Decimal(str(rules["max_short_exposure_pct"])):
+            findings.append("GROSS_SHORT_EXPOSURE_EXCEEDS_CAP")
+        if profile.max_single_position_pct > Decimal(str(rules["max_single_position_pct"])):
+            findings.append("SINGLE_NAME_SHORT_EXCEEDS_CAP")
+        if bool(rules["uptick_rule_required"]) and not profile.uptick_rule_required:
+            findings.append("UPTICK_RULE_DISABLED")
+    return {
+        "profile_id": profile.profile_id,
+        "enabled": profile.enabled,
+        "evidence_status": profile.basis,
+        "real_market_execution_allowed": False,
+        "competition_compliant": len(findings) == 0,
+        "findings": findings,
+        "borrow_cost_bps": _fmt(profile.annual_borrow_bps) if profile.annual_borrow_bps is not None else None,
+        "locate_fee_egp": _fmt(profile.locate_fee_egp),
+    }
+
+
 __all__ = [
     "ALLOWED_SHORT_BASES",
     "ALLOWED_SHORT_STRATEGIES",
+    "COMPETITION_SHORTING_RULES",
     "DEFAULT_SHORTING_PROFILE",
     "HOME_SHORT_PREFIX",
     "HYPOTHETICAL_BASIS",
+    "ShortEligibilityDecision",
     "ShortingProfile",
     "ShortingRefused",
     "UserShortingProfile",
+    "assess_short_eligibility",
     "assert_real_market_short_allowed",
     "compare_long_only_vs_short",
     "get_shorting_profile",
     "home_shorting_versions",
     "load_shorting_profiles",
     "pin_home_shorting_profiles",
+    "reconcile_shorting_profile",
     "save_user_shorting_profile",
     "scorecard_short_preview",
     "shipped_shorting_profiles",
