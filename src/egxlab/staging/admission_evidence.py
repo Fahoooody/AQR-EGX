@@ -77,7 +77,7 @@ def calendar_status(rows: list[dict[str, str]]) -> tuple[str, list[str]]:
         k = r["kind"]
         if k == "uncertain":
             why.append(f"{r['date']} session status uncertain")
-        elif k in ("coverage", "holiday", "session_confirmed"):
+        elif k in ("coverage", "holiday", "session_confirmed", "exceptional_closure", "session_hours"):
             if r.get("verification") != "VERIFIED" or not SHA_RE.search(r.get("primary_source") or ""):
                 why.append(f"{k} {r['date']} not VERIFIED with archived primary evidence")
     if not why:

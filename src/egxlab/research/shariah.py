@@ -10,10 +10,12 @@ COMPLIANT also needs every ratio input from ONE fiscal period end and consolidat
 and income inputs PERIOD_IDENTITY_CHECKED (or HUMAN_VERIFIED), no unit/period assumption flag, a period at most 18 months older
 than knowledge_ts, and shares outstanding with a known unit dated on or before knowledge_ts. Inputs below that bar are never
 used, so they can neither make a company compliant nor breach it."""
+import math
 import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
+from typing import Any
 
 import pandas as pd
 
@@ -223,3 +225,168 @@ def screen_lake(con, knowledge_ts: datetime, rule: ShariahRule = ShariahRule(), 
                                dividend=dividends.get(isin), rule=rule,
                                other_noncompliant_income=Decimal(str(other.get(isin, 0)))))
     return pd.DataFrame(out)
+
+
+def assess_fundamental_quality_and_shariah(
+    isin: str,
+    ticker: str | None,
+    knowledge_ts: datetime,
+    *,
+    official_facts: pd.DataFrame | None = None,
+    tv_proxy: dict[str, Any] | None = None,
+    close: dict[str, Any] | None = None,
+    shares: dict[str, Any] | None = None,
+    sector: str | None = None,
+    dividend: dict[str, Any] | None = None,
+    rule: ShariahRule = ShariahRule(),
+) -> dict[str, Any]:
+    """Evaluate fundamental quality score and Shariah status prioritizing OFFICIAL_FILING over vendor proxies."""
+    facts = official_facts if official_facts is not None else pd.DataFrame()
+    if not facts.empty and "available_at" in facts.columns:
+        ts_col = pd.to_datetime(facts["available_at"], utc=True)
+        facts = facts[ts_col <= pd.Timestamp(_utc(knowledge_ts))]
+    if not facts.empty and "isin" in facts.columns:
+        facts = facts[facts["isin"] == isin]
+
+    k_date = pd.Timestamp(knowledge_ts).date()
+    verified_facts = pd.DataFrame()
+    if not facts.empty and {"currency", "check_status", "statement", "fiscal_period_end"} <= set(facts.columns):
+        pends_ts = pd.to_datetime(facts["fiscal_period_end"], errors="coerce")
+        pends = pends_ts.dt.date
+        not_stale = pends_ts.notna() & pends_ts.apply(lambda p: pd.notna(p) and (p + pd.DateOffset(months=MAX_PERIOD_AGE_MONTHS)).date() >= k_date)
+        is_bs = facts["statement"].astype(str) == "BS"
+        is_inc = facts["statement"].astype(str) == "IS"
+        chk = facts["check_status"].astype(str)
+        chk_ok = (is_bs & chk.isin(BS_VERIFIED)) | (is_inc & chk.isin(INCOME_VERIFIED)) | (~(is_bs | is_inc) & chk.isin(BS_VERIFIED | INCOME_VERIFIED))
+        if "source_flags" in facts.columns:
+            no_assump = ~facts["source_flags"].apply(lambda v: bool({x.strip() for x in str(v or "").split(",") if x.strip()} & ASSUMPTION_FLAGS))
+        else:
+            no_assump = pd.Series(True, index=facts.index)
+        verified_facts = facts[
+            (facts["currency"] == "EGP")
+            & chk_ok
+            & no_assump
+            & not_stale
+            & (pends <= k_date)
+        ]
+    has_official = not verified_facts.empty
+
+    if has_official:
+        shariah_res = screen_isin(
+            isin, ticker, knowledge_ts, verified_facts,
+            close=close, shares=shares, sector=sector, dividend=dividend, rule=rule,
+        )
+        items = set(verified_facts["line_item"].astype(str)) if "line_item" in verified_facts.columns else set()
+        has_debt_item = bool(items & {"total_debt", "interest_bearing_debt_short", "interest_bearing_debt_long"})
+        present_core = len(items & {"revenue", "net_income", "total_assets", "total_liabilities", "total_equity", "cash_and_equivalents"}) + int(has_debt_item)
+        completeness = present_core / 7.0
+        identity_ok = any(str(s) in BS_VERIFIED for s in verified_facts.get("check_status", []))
+        quality_score = round((60.0 * completeness) + (40.0 if identity_ok else 20.0), 2)
+        return {
+            "isin": isin,
+            "ticker": ticker,
+            "data_provenance_tier": "OFFICIAL_FILING",
+            "admits_financial_figures": True,
+            "proxy_only": False,
+            "identity_verified": identity_ok,
+            "quality_score": quality_score,
+            "completeness": round(completeness, 4),
+            "shariah_status": shariah_res["status"],
+            "shariah_reasons": shariah_res["reasons"],
+        }
+
+    if tv_proxy and any(tv_proxy.get(k) is not None for k in ("market_cap_basic", "total_debt", "cash_n_short_term_invest_fq", "sector", "industry")):
+        # Vendor proxy only: never admits financial figures and explicitly tagged VENDOR_TV_PROXY
+        def _finite_float(val: Any) -> float | None:
+            if val is None or isinstance(val, bool):
+                return None
+            try:
+                fval = float(val)
+            except (TypeError, ValueError):
+                return None
+            return fval if math.isfinite(fval) else None
+
+        mcap = _finite_float(tv_proxy.get("market_cap_basic"))
+        debt = _finite_float(tv_proxy.get("total_debt"))
+        cash = _finite_float(tv_proxy.get("cash_n_short_term_invest_fq"))
+        # Inspect both TV sector AND industry (e.g. sector='Finance', industry='Regional Banks') using _excluded_sector (Arabic prefix-aware)
+        sec_str = " ".join(
+            str(x).strip()
+            for x in (tv_proxy.get("sector"), tv_proxy.get("industry"), sector)
+            if x is not None and str(x).strip()
+        )
+        sec_norm = normalise_label(sec_str)
+        excluded_tokens = set(rule.excluded_sectors) | {
+            "finance",
+            "financial",
+            "financials",
+            "diversified financials",
+            "financial services",
+            "investment bank",
+            "investment banks",
+            "regional bank",
+            "regional banks",
+            "investment managers",
+            "brokerage",
+            "consumer finance",
+            "leasing",
+        }
+        is_re_dev = any(w in sec_norm for w in ("real estate", "developer", "reit")) and not any(
+            w in sec_norm for w in ("bank", "insurance", "broker", "leasing", "consumer finance")
+        )
+        noncomp_sec = (not is_re_dev) and _excluded_sector(sec_str, excluded_tokens)
+
+        mcap_ok = mcap is not None and mcap > 0
+        debt_ok = mcap_ok and debt is not None and debt >= 0 and (debt / mcap) < float(rule.max_debt_to_market_cap)
+        cash_ok = mcap_ok and cash is not None and cash >= 0 and (cash / mcap) < float(rule.max_cash_securities_to_market_cap)
+        debt_breach = mcap_ok and debt is not None and (debt < 0 or (debt / mcap) >= float(rule.max_debt_to_market_cap))
+        cash_breach = mcap_ok and cash is not None and (cash < 0 or (cash / mcap) >= float(rule.max_cash_securities_to_market_cap))
+
+        reasons: list[str] = ["VENDOR_PROXY_ONLY_NOT_OFFICIAL_FILING"]
+        if noncomp_sec:
+            reasons.append("SECTOR_NON_COMPLIANT_PROXY")
+        if not mcap_ok:
+            reasons.append("MARKET_CAP_UNAVAILABLE_PROXY")
+        else:
+            if debt is None:
+                reasons.append("DEBT_UNAVAILABLE_PROXY")
+            elif debt_breach:
+                reasons.append("DEBT_BREACH_PROXY")
+            if cash is None:
+                reasons.append("CASH_UNAVAILABLE_PROXY")
+            elif cash_breach:
+                reasons.append("CASH_BREACH_PROXY")
+        status = (
+            "NON_COMPLIANT_PROXY"
+            if (noncomp_sec or debt_breach or cash_breach)
+            else "COMPLIANT_PROXY"
+            if (mcap_ok and debt_ok and cash_ok)
+            else "UNSCREENED_PROXY"
+        )
+        present_proxy = sum(_finite_float(tv_proxy.get(k)) is not None for k in ("market_cap_basic", "total_debt", "cash_n_short_term_invest_fq", "price_earnings_ttm"))
+        return {
+            "isin": isin,
+            "ticker": ticker,
+            "data_provenance_tier": "VENDOR_TV_PROXY",
+            "admits_financial_figures": False,
+            "proxy_only": True,
+            "identity_verified": False,
+            "quality_score": round(min(45.0, present_proxy * 10.0), 2),
+            "completeness": round(present_proxy / 4.0, 4),
+            "shariah_status": status,
+            "shariah_reasons": reasons,
+        }
+
+    inc_reasons = ["UNVERIFIED_OR_STALE_OFFICIAL_FACTS"] if not facts.empty else ["NO_OFFICIAL_OR_VENDOR_FUNDAMENTALS"]
+    return {
+        "isin": isin,
+        "ticker": ticker,
+        "data_provenance_tier": "INCOMPLETE_RESEARCH_PROXY",
+        "admits_financial_figures": False,
+        "proxy_only": True,
+        "identity_verified": False,
+        "quality_score": 0.0,
+        "completeness": 0.0,
+        "shariah_status": "UNSCREENED",
+        "shariah_reasons": inc_reasons,
+    }

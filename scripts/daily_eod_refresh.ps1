@@ -48,6 +48,7 @@ from egxlab.lakehouse.research_snapshot import build_research_snapshot
 from egxlab.lakehouse.sources.bars_tv import append_tv_eod_bars, refresh_tradingview_json
 from egxlab.api import lakehouse_view as LAKE
 from egxlab.ops.notify import dispatch_daily_brief_notifications
+from egxlab.staging.unified_refresh import DomainTaskResult, UnifiedRefreshCoordinator
 
 
 def _bars_inputs_fingerprint(dirs: list[pathlib.Path]) -> dict[str, int]:
@@ -122,11 +123,34 @@ if os.environ.get("EOD_SKIP_SNAPSHOT") != "1":
         print(f"    Skipping full build_bars (inputs unchanged: {fp_now['file_count']} files).")
 
     tv_matched = 0
-    if tv_path.is_file():
-        tv_res = append_tv_eod_bars(lh, tv_path, recorded_at=datetime.now(timezone.utc))
-        tv_matched = int(tv_res["matched_rows"])
-        print(f"    TRADINGVIEW_EOD: session={tv_res['session_date']} matched={tv_matched} created={tv_res['created']}")
-    snap = build_research_snapshot(lh, knowledge_ts=datetime.now(timezone.utc))
+    coord = UnifiedRefreshCoordinator(enrich / "unified_refresh")
+
+    def _run_step(dates, _ctx):
+        nonlocal tv_matched
+        tv_sess = None
+        if tv_path.is_file():
+            tv_res = append_tv_eod_bars(lh, tv_path, recorded_at=datetime.now(timezone.utc))
+            tv_matched = int(tv_res["matched_rows"])
+            tv_sess = str(tv_res["session_date"])
+            print(f"    TRADINGVIEW_EOD: session={tv_sess} matched={tv_matched} confidence={tv_res.get('confidence')} created={tv_res['created']}")
+            if tv_res.get("skipped_intraday", 0) > 0 and tv_matched == 0:
+                return DomainTaskResult(status="FAILED", processed_dates=(), source="tradingview", error=f"INTRADAY_SKIPPED:{tv_sess}")
+        snap_loc = build_research_snapshot(lh, knowledge_ts=datetime.now(timezone.utc))
+        proc = (tv_sess,) if tv_sess else ((dates[-1].isoformat(),) if dates else ())
+        return DomainTaskResult(
+            status="OK",
+            processed_dates=proc,
+            source="tradingview",
+            quota_used=1,
+            snapshot_id=str(snap_loc["snapshot_id"]),
+            snapshot_dir=str(lh / "derived" / str(snap_loc["snapshot_id"])),
+        )
+
+    cyc = coord.run_cycle({"prices": _run_step}, domain_sources={"prices": "tradingview"})
+    if cyc.get("domains", {}).get("prices", {}).get("status") != "OK":
+        raise RuntimeError(f"Unified refresh prices step failed: {cyc['domains'].get('prices')}")
+    lkg_info = coord.recover_last_known_good()["lkg_snapshot"] or {}
+    snap = {"snapshot_id": lkg_info.get("snapshot_id", ""), "row_counts": cyc.get("domains", {}).get("prices", {})}
     brief = LAKE.generate_daily_brief(enrichment_home=enrich)
     dt = time.perf_counter() - t0
     print(f"    Snapshot {snap['snapshot_id']} ready in {dt:.2f}s ({snap['row_counts']})")

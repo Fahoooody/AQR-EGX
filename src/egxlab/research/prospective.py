@@ -203,7 +203,7 @@ def chronology_for_forecast(store: Store, forecast_id: str, *, process_frozen_at
     row = store.conn.execute("SELECT recorded_at FROM docs WHERE kind='ForecastDistribution' AND id=?", (forecast_id,)).fetchone()
     target = fc.target_session
     outcome_at = datetime.combine(target, time(0, 0), CAIRO) if target is not None else None
-    matures_at = (datetime.combine(target, calendar.close_local, CAIRO) + timedelta(minutes=calendar.publish_lag_minutes)
+    matures_at = (datetime.combine(target, calendar.session_hours(target).close_local, CAIRO) + timedelta(minutes=calendar.publish_lag_minutes)
                   if target is not None else None)
     verified = None if target is None else (calendar.verification == "VERIFIED" and target not in calendar.uncertain
                                             and calendar.covered_from <= target <= calendar.covered_to

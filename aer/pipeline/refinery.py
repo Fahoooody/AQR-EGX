@@ -13,7 +13,10 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import pandas as pd
-import pdfplumber
+try:
+    import pdfplumber
+except ImportError:
+    pdfplumber = None  # type: ignore[assignment]
 
 CAIRO_TZ = ZoneInfo("Africa/Cairo")
 EGP_QUANT = Decimal("0.0001")
@@ -157,8 +160,13 @@ def normalize_egp_amount(raw_value: str | int | float | Decimal, *, unit_hint: s
     return val.quantize(EGP_QUANT, rounding=ROUND_HALF_UP)
 
 
-def refine_quotes(raw_df: pd.DataFrame, *, updated_at: datetime | None = None) -> pd.DataFrame:
-    """Normalize TradingView EGX scanner dataframe cleanly with NULL-preserving numerics."""
+def refine_quotes(
+    raw_df: pd.DataFrame,
+    *,
+    updated_at: datetime | None = None,
+    source_id: str = "TRADINGVIEW_SCANNER",
+) -> pd.DataFrame:
+    """Normalize TradingView EGX scanner dataframe cleanly with session & confidence metadata."""
     cols = [
         "ticker",
         "name",
@@ -170,6 +178,10 @@ def refine_quotes(raw_df: pd.DataFrame, *, updated_at: datetime | None = None) -
         "pe_ttm",
         "div_yield",
         "updated_at",
+        "source_id",
+        "session_date",
+        "confidence",
+        "observed_at",
     ]
     if raw_df is None or raw_df.empty:
         return pd.DataFrame(columns=cols)
@@ -200,12 +212,98 @@ def refine_quotes(raw_df: pd.DataFrame, *, updated_at: datetime | None = None) -
             df[dst] = pd.NA
 
     # DuckDB BIGINT column: convert finite non-negative volumes cleanly, preserving NULLs
-    df["volume"] = df["volume"].map(lambda v: int(round(float(v))) if pd.notna(v) and float(v) >= 0 else None)
+    def _safe_vol(v: Any) -> int | None:
+        if pd.isna(v):
+            return None
+        try:
+            fv = float(v)
+        except (TypeError, ValueError):
+            return None
+        return int(round(fv)) if math.isfinite(fv) and fv >= 0 else None
+
+    df["volume"] = df["volume"].map(_safe_vol)
 
     ts = updated_at or datetime.now(timezone.utc)
     if ts.tzinfo is None:
         ts = ts.replace(tzinfo=CAIRO_TZ)
+    ts_utc = ts.astimezone(timezone.utc)
     df["updated_at"] = ts.astimezone(CAIRO_TZ)
+    df["observed_at"] = ts_utc
+    df["source_id"] = str(source_id or "TRADINGVIEW_SCANNER").strip()
+
+    try:
+        from egxlab.lakehouse.sources.bars_tv import classify_tv_observation
+        from egxlab.staging.core import EgxCalendar
+
+        _cal = EgxCalendar.load()
+        obs_meta = [
+            classify_tv_observation({"volume": v}, observed_at_utc=ts_utc, calendar=_cal)
+            for v in df["volume"].tolist()
+        ]
+    except ImportError:
+        import csv
+        from datetime import time as _dt_time
+        from pathlib import Path as _Path
+
+        cfg_dir = _Path(__file__).resolve().parents[2] / "config"
+        hols: set[date] = set()
+        cal_csv = cfg_dir / "egx_calendar.csv"
+        if cal_csv.is_file():
+            for row_c in csv.DictReader(cal_csv.read_text(encoding="utf-8").splitlines()):
+                if row_c.get("kind") in ("holiday", "exceptional_closure"):
+                    try:
+                        d0 = date.fromisoformat(str(row_c["date"]).strip())
+                        u_raw = str(row_c.get("until") or "").strip()
+                        d1 = date.fromisoformat(u_raw) if u_raw else d0
+                        while d0 <= d1:
+                            hols.add(d0)
+                            d0 += timedelta(days=1)
+                    except (KeyError, ValueError):
+                        pass
+        hrs_wins: list[tuple[date, date, _dt_time, _dt_time]] = []
+        hrs_csv = cfg_dir / "egx_session_hours.csv"
+        if hrs_csv.is_file():
+            for row_h in csv.DictReader(hrs_csv.read_text(encoding="utf-8").splitlines()):
+                try:
+                    d0 = date.fromisoformat(str(row_h["date"]).strip())
+                    d1 = date.fromisoformat(str(row_h.get("until") or row_h["date"]).strip())
+                    oh, om = (int(x) for x in str(row_h.get("open_local", "10:00")).split(":", 1))
+                    ch, cm = (int(x) for x in str(row_h.get("close_local", "14:30")).split(":", 1))
+                    hrs_wins.append((d0, d1, _dt_time(oh, om), _dt_time(ch, cm)))
+                except (KeyError, ValueError):
+                    pass
+
+        def _is_sess_sa(d_chk: date) -> bool:
+            return d_chk.weekday() in (6, 0, 1, 2, 3) and d_chk not in hols
+
+        def _hrs_sa(d_chk: date) -> tuple[_dt_time, _dt_time]:
+            for s0, s1, o_t, c_t in hrs_wins:
+                if s0 <= d_chk <= s1:
+                    return o_t, c_t
+            return _dt_time(10, 0), _dt_time(14, 30)
+
+        obs_c = ts_utc.astimezone(CAIRO_TZ)
+        obs_day = obs_c.date()
+        is_sess = _is_sess_sa(obs_day)
+        open_t, close_t = _hrs_sa(obs_day)
+        intraday = is_sess and (open_t <= obs_c.time() < close_t)
+        if intraday:
+            eff_sess = obs_day
+        else:
+            d_cur = obs_day if (is_sess and obs_c.time() >= close_t) else obs_day - timedelta(days=1)
+            while not _is_sess_sa(d_cur):
+                d_cur -= timedelta(days=1)
+            eff_sess = d_cur
+
+        obs_meta = [
+            {
+                "session_date": eff_sess,
+                "confidence": "LOW_INTRADAY" if intraday else ("MEDIUM_VENDOR_EOD" if (v is not None and float(v) > 0) else "STALE_SUSPENDED"),
+            }
+            for v in df["volume"].tolist()
+        ]
+    df["session_date"] = [m["session_date"] for m in obs_meta]
+    df["confidence"] = [m["confidence"] for m in obs_meta]
 
     out = (
         df[cols]

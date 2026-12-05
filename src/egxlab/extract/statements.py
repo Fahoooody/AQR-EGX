@@ -51,6 +51,7 @@ _DATE_PATTERNS = [  # (regex, how to read the groups); applied in this order, ov
 ]
 _UNIT_K = re.compile(fold(r"in thousands?|thousands? of|\(thousands?\)|\(000'?s?\)|['’]000|\b(?:egp|l\.?e\.?)\s*000|بالالف|بالاف|الف جنيه"))
 _UNIT_M = re.compile(fold(r"in millions?|millions? of|\(millions?\)|بالمليون|مليون جنيه"))
+_UNIT_B = re.compile(fold(r"in billions?|billions? of|\(billions?\)|بالمليار|مليار جنيه"))
 _CCY_EGP = re.compile(r"\begp\b|\bl\.\s?e\b|egyptian pound|جنيه")
 _CCY_OTHER = re.compile(r"\busd\b|us dollar|u\.s\. dollar|دولار")
 _CONSOL = re.compile(fold(r"consolidated|المجمعه|المجمعة|المجمع\b"))
@@ -162,6 +163,54 @@ def _tokens(row) -> list[list]:
     return toks
 
 
+_PERIOD_SPAN_DAYS: dict[str, tuple[int, int]] = {
+    "Q1": (75, 105),
+    "Q2": (75, 105),
+    "Q3": (75, 105),
+    "Q4": (75, 105),
+    "H1": (165, 195),
+    "9M": (255, 290),
+    "FY": (345, 380),
+}
+_SPAN_RE = re.compile(fold(r"(?:from|للفتره من|من)\s+.+?\s+(?:to|ended|حتى|الى)\s+"))
+
+
+def verify_reporting_period(period_type: str, period_start: date, period_end: date) -> tuple[bool, str | None]:
+    """Verify explicit [period_start, period_end] duration matches the declared ``period_type``."""
+    if period_end < period_start:
+        return False, "PERIOD_SPAN_MISMATCH:inverted"
+    days = (period_end - period_start).days + 1
+    pt = str(period_type or "").strip().upper()
+    bounds = _PERIOD_SPAN_DAYS.get(pt)
+    if bounds is None:
+        return False, f"PERIOD_TYPE_UNKNOWN:{period_type!r}"
+    lo, hi = bounds
+    if not (lo <= days <= hi):
+        return False, f"PERIOD_SPAN_MISMATCH:{period_type}={days}d_outside_{lo}..{hi}"
+    return True, None
+
+
+def _page_explicit_period_spans(rows) -> list[tuple[date, date]]:
+    spans: list[tuple[date, date]] = []
+    texts = [" ".join(w[2] for w in r) for r in rows]
+    for idx, txt in enumerate(texts):
+        low = fold(txt.translate(_DIG)).casefold()
+        if not _SPAN_RE.search(low):
+            continue
+        ds = [d for _, _, d in find_dates(txt) if d is not None]
+        if len(ds) >= 2 and len(ds) % 2 == 0:
+            for j in range(0, len(ds), 2):
+                if ds[j] < ds[j + 1] and (ds[j], ds[j + 1]) not in spans:
+                    spans.append((ds[j], ds[j + 1]))
+        elif idx + 1 < len(texts):
+            # Fallback for a span whose end date wraps onto the immediately following row
+            combined = f"{txt} {texts[idx + 1]}"
+            ds_comb = [d for _, _, d in find_dates(combined) if d is not None]
+            if len(ds_comb) >= 2 and ds_comb[0] < ds_comb[1] and (ds_comb[0], ds_comb[1]) not in spans:
+                spans.append((ds_comb[0], ds_comb[1]))
+    return spans
+
+
 def extract_statement_facts(pdf_path, securities: pd.DataFrame | None = None) -> tuple[pd.DataFrame, dict]:
     """-> (facts with exactly the `fundamentals` data columns, report). `securities` (isin, ticker, name) matches the company."""
     path = Path(pdf_path)
@@ -187,9 +236,11 @@ def extract_statement_facts(pdf_path, securities: pd.DataFrame | None = None) ->
             pages.append({"page": i, "rows": _rows(words), "text": fold(joined.translate(_DIG)).casefold()})
     for p in pages:
         t = p["text"]
-        k, m = bool(_UNIT_K.search(t)), bool(_UNIT_M.search(t))
-        p["unit"] = 1000 if k and not m else 10**6 if m and not k else None
-        p["unit_clash"] = k and m
+        k, m, b = bool(_UNIT_K.search(t)), bool(_UNIT_M.search(t)), bool(_UNIT_B.search(t))
+        unit_hits = int(k) + int(m) + int(b)
+        p["unit"] = 1000 if k and unit_hits == 1 else 10**6 if m and unit_hits == 1 else 10**9 if b and unit_hits == 1 else None
+        p["unit_clash"] = unit_hits > 1
+        p["spans"] = _page_explicit_period_spans(p["rows"])
         p["ccy"] = "EGP" if _CCY_EGP.search(t) and not _CCY_OTHER.search(t) else None
         cats = {c for c, rx in _PERIOD_RE.items() if rx.search(t)}
         p["cats"] = cats
@@ -248,8 +299,10 @@ def extract_statement_facts(pdf_path, securities: pd.DataFrame | None = None) ->
                 for d, (tok, v) in (cells or {}).items():
                     facts.append({"fiscal_period_end": d, "cat": cat, "main": max(hd for _, hd in header), "statement": statement,
                                   "line_item": item, "value": v, "unit_multiplier": unit, "consolidated": p["cons"],
-                                  "page": p["page"], "source_label": text, "flags": [f for f in (unit_flag, cat_flag) if f]})
+                                  "page": p["page"], "source_label": text, "page_spans": p.get("spans") or [],
+                                  "flags": [f for f in (unit_flag, cat_flag) if f]})
     facts = _label_periods(facts, refused)
+    facts = _verify_fact_spans(facts, refused)
     facts = _dedupe(facts, refused)
     _identity(facts, report)
     out = []
@@ -321,6 +374,19 @@ def _label_periods(facts, refused):
             continue
         f["period_type"] = ptype
         f["flags"] = f["flags"] + (["CALENDAR_FY_ASSUMED"] if assumed and cat != "FY" else [])
+        out.append(f)
+    return out
+
+
+def _verify_fact_spans(facts, refused):
+    out = []
+    for f in facts:
+        spans = f.pop("page_spans", None) or []
+        pend = f["fiscal_period_end"]
+        matching = [sp for sp in spans if sp[1] == pend]
+        if matching and any(not verify_reporting_period(f["period_type"], sp[0], sp[1])[0] for sp in matching):
+            refused["PERIOD_SPAN_MISMATCH"] += 1
+            continue
         out.append(f)
     return out
 

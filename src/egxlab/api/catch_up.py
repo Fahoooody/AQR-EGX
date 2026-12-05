@@ -120,7 +120,10 @@ def collection_catch_up(collector_root: Path | None, *, now: datetime | None = N
     cal = calendar or EgxCalendar.load()
     out["calendar_verification"], out["calendar_covers_through"] = cal.verification, cal.covered_to
     def _after_close(r: dict[str, Any]) -> bool:      # a snapshot taken before close + publish lag is not that day's collection
-        return bool(r["fetched"]) and r["fetched"] > datetime.combine(r["day"], cal.close_local, CAIRO) + timedelta(minutes=cal.publish_lag_minutes)
+        if not r["fetched"] or not r["day"]:
+            return False
+        close_t = cal.session_hours(r["day"]).close_local
+        return r["fetched"] > datetime.combine(r["day"], close_t, CAIRO) + timedelta(minutes=cal.publish_lag_minutes)
 
     ok_days = {r["day"] for r in scan["ok"] if _after_close(r)}
     tried_days = {r["day"] for r in scan["snaps"] if r["day"]}     # a capture exists (failed): the PC was on and it tried
@@ -143,7 +146,7 @@ def collection_catch_up(collector_root: Path | None, *, now: datetime | None = N
     hist = [r for r in scan["recs"] if r["source"] == "egx" and r["kind"] in HISTORY_KINDS and not r["error"]
             and r["fetched"] and r["day"] and r["isin"]]
     for sess in (x for x in expected if x not in ok_days):
-        cutoff = datetime.combine(sess, cal.close_local, CAIRO) + timedelta(minutes=cal.publish_lag_minutes)
+        cutoff = datetime.combine(sess, cal.session_hours(sess).close_local, CAIRO) + timedelta(minutes=cal.publish_lag_minutes)
         n = len({r["isin"] for r in hist if r["fetched"] > cutoff
                  and sess <= r["day"] <= sess + timedelta(days=HISTORY_WINDOW_DAYS)})
         # These files attest requests, not date-level price bars or the expected universe.

@@ -6,7 +6,8 @@ from egxlab.staging.core import CAIRO, EgxCalendar
 
 def bar_available_at(trade_date: date, calendar: EgxCalendar | None = None) -> datetime:
     cal = calendar or EgxCalendar.load()
-    close = datetime.combine(trade_date, cal.close_local, CAIRO) + timedelta(minutes=cal.publish_lag_minutes)
+    close_t = cal.session_hours(trade_date).close_local
+    close = datetime.combine(trade_date, close_t, CAIRO) + timedelta(minutes=cal.publish_lag_minutes)
     return close.astimezone(timezone.utc)
 
 

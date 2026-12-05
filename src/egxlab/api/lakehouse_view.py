@@ -1884,14 +1884,63 @@ def run_eod_refresh(
         return A.EodRefreshOut(ok=False, message="Refused: EOD refresh is disabled in demo mode.")
     from egxlab.lakehouse.research_snapshot import build_research_snapshot
     from egxlab.lakehouse.sources.bars_tv import append_tv_eod_bars, refresh_tradingview_json
+    from egxlab.staging.unified_refresh import DomainTaskResult, DuplicateRunError, UnifiedRefreshCoordinator
 
     t0 = time.perf_counter()
     h = home(mode=mode_env, home_dir=home_dir)
     enrich = Path(enrichment_home) if enrichment_home is not None else DEFAULT_ENRICHMENT
-    tv_path, tv_rows, _ = refresh_tradingview_json(enrich)
-    now = datetime.now(timezone.utc)
-    tv_eod = append_tv_eod_bars(h, tv_path, recorded_at=now)
-    snap = build_research_snapshot(h, knowledge_ts=datetime.now(timezone.utc))
+    coord = UnifiedRefreshCoordinator(enrich / "unified_refresh")
+    state_holder: dict[str, Any] = {}
+
+    def _prices_handler(dates: list[date], _ctx: dict[str, Any]) -> DomainTaskResult:
+        tv_path, tv_rows, _ = refresh_tradingview_json(enrich)
+        now = datetime.now(timezone.utc)
+        tv_eod = append_tv_eod_bars(h, tv_path, recorded_at=now)
+        if tv_eod.get("skipped_intraday", 0) > 0 and tv_eod.get("matched_rows", 0) == 0:
+            return DomainTaskResult(
+                status="FAILED",
+                processed_dates=(),
+                source="tradingview",
+                quota_used=1,
+                error=f"INTRADAY_SKIPPED:{tv_eod.get('session_date')}:before_close",
+                metadata={"tv_rows": int(tv_rows), "skipped_intraday": int(tv_eod["skipped_intraday"])},
+            )
+        snap = build_research_snapshot(h, knowledge_ts=datetime.now(timezone.utc))
+        state_holder["tv_rows"] = tv_rows
+        state_holder["tv_eod"] = tv_eod
+        state_holder["snap"] = snap
+        done_day = tv_eod.get("session_date") or (dates[-1].isoformat() if dates else now.date().isoformat())
+        return DomainTaskResult(
+            status="OK",
+            processed_dates=(str(done_day),),
+            source="tradingview",
+            quota_used=1,
+            snapshot_id=str(snap["snapshot_id"]),
+            snapshot_dir=str(Path(h) / "derived" / str(snap["snapshot_id"])),
+            metadata={"tv_rows": int(tv_rows), "matched_rows": int(tv_eod.get("matched_rows") or 0)},
+        )
+
+    try:
+        summary = coord.run_cycle({"prices": _prices_handler}, domain_sources={"prices": "tradingview"})
+    except DuplicateRunError as exc:
+        lkg = coord.recover_last_known_good()
+        snap_id = (lkg.get("lkg_snapshot") or {}).get("snapshot_id") or ""
+        return A.EodRefreshOut(ok=False, message=f"Refused: duplicate EOD refresh already running ({exc}).", snapshot_id=snap_id)
+
+    dom_res = (summary.get("domains") or {}).get("prices") or {}
+    if dom_res.get("status") != "OK" or "snap" not in state_holder:
+        lkg = coord.recover_last_known_good()
+        snap_id = (lkg.get("lkg_snapshot") or {}).get("snapshot_id") or ""
+        err = dom_res.get("error") or dom_res.get("status") or "Refresh failed"
+        return A.EodRefreshOut(
+            ok=False,
+            message=f"EOD refresh failed ({err}); last-known-good snapshot preserved ({snap_id or 'none'}).",
+            snapshot_id=snap_id,
+        )
+
+    tv_rows = int(state_holder["tv_rows"])
+    tv_eod = state_holder["tv_eod"]
+    snap = state_holder["snap"]
     _ALPHA_CACHE.clear()
     _BACKTEST_CACHE.clear()
     brief = generate_daily_brief(enrichment_home=enrich, aer_db_path=aer_db_path, holdings_path=holdings_path, mode_env=mode_env, home_dir=home_dir)

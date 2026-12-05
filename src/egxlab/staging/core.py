@@ -230,6 +230,51 @@ def issues(store: Store, isin: str | None = None, open_only: bool = True) -> lis
     return [dict(r) for r in store.conn.execute(sql + " ORDER BY kind, session", args)]
 
 
+@dataclass(frozen=True)
+class SessionHours:
+    """Trading-session hours (Africa/Cairo local time) for a given EGX date."""
+    open_local: time
+    close_local: time
+    schedule_kind: str = "REGULAR_HOURS"
+    verification: str = "UNVERIFIED"
+    notice_ref: str = ""
+
+
+def _parse_hhmm(raw: str, *, field: str = "time") -> time:
+    txt = str(raw or "").strip()
+    if ":" not in txt:
+        raise ValueError(f"invalid {field} {raw!r}: expected HH:MM")
+    try:
+        hh, mm = txt.split(":", 1)
+        return time(int(hh), int(mm))
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"invalid {field} {raw!r}: expected HH:MM") from exc
+
+
+def _load_session_hours_windows(path: Path | None = None) -> tuple[tuple[date, date, SessionHours], ...]:
+    p = path or (ROOT / "config" / "egx_session_hours.csv")
+    if not p.is_file():
+        return ()
+    out: list[tuple[date, date, SessionHours]] = []
+    for r in csv.DictReader(p.read_text(encoding="utf-8").splitlines()):
+        try:
+            d0 = date.fromisoformat(str(r.get("date") or "").strip())
+            d1 = date.fromisoformat(str(r.get("until") or r["date"]).strip())
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError(f"session_hours CSV {p} contains invalid date: {r!r}") from exc
+        if d0 > d1:
+            raise ValueError(f"session_hours CSV {p} has inverted range {d0} > {d1}")
+        sh = SessionHours(
+            open_local=_parse_hhmm(r.get("open_local", ""), field="open_local"),
+            close_local=_parse_hhmm(r.get("close_local", ""), field="close_local"),
+            schedule_kind=str(r.get("schedule_kind") or "SPECIAL_HOURS").strip() or "SPECIAL_HOURS",
+            verification=str(r.get("verification") or "UNVERIFIED").strip() or "UNVERIFIED",
+            notice_ref=str(r.get("notice_ref") or "").strip(),
+        )
+        out.append((d0, d1, sh))
+    return tuple(out)
+
+
 # --------------------------------------------------------------------------- calendar
 @dataclass(frozen=True)
 class EgxCalendar:
@@ -243,23 +288,83 @@ class EgxCalendar:
     covered_to: date
     verification: str
     uncertain: frozenset[date] = frozenset()
+    open_local: time = time(10, 0)
     close_local: time = time(14, 30)
     publish_lag_minutes: int = 60          # completed-session data assumed available this long after the close
+    hours_windows: tuple[tuple[date, date, SessionHours], ...] = ()
 
     @classmethod
-    def load(cls, path: Path | None = None) -> "EgxCalendar":
+    def load(cls, path: Path | None = None, *, hours_path: Path | None = None) -> "EgxCalendar":
         path = path or ROOT / "config" / "egx_calendar.csv"
         rows = list(csv.DictReader(path.read_text(encoding="utf-8").splitlines()))
         from egxlab.staging.admission_evidence import calendar_coverage, calendar_status
 
         covered_from, covered_to = calendar_coverage(rows)
         try:
-            hol = frozenset(date.fromisoformat(r["date"]) for r in rows if r["kind"] == "holiday")
+            hol_set: set[date] = set()
+            for r in rows:
+                if r["kind"] not in ("holiday", "exceptional_closure"):
+                    continue
+                d0 = date.fromisoformat(r["date"])
+                until_raw = str(r.get("until") or "").strip()
+                d1 = date.fromisoformat(until_raw) if until_raw else d0
+                if d0 > d1:
+                    raise ValueError(f"inverted closure range {d0} > {d1}")
+                cur = d0
+                while cur <= d1:
+                    hol_set.add(cur)
+                    cur += timedelta(days=1)
+            hol = frozenset(hol_set)
             unc = frozenset(date.fromisoformat(r["date"]) for r in rows if r["kind"] == "uncertain")
         except (KeyError, TypeError, ValueError) as exc:
             raise ValueError("calendar contains an invalid holiday or uncertain date") from exc
         status, _ = calendar_status(rows)          # derived from EVERY row, not the header's own claim
-        return cls(hol, covered_from, covered_to, status, unc)
+        # Inline dated session_hours notices take precedence ahead of provisional config/egx_session_hours.csv windows
+        inline_windows: list[tuple[date, date, SessionHours]] = []
+        import re as _re
+        for r in rows:
+            if r.get("kind") != "session_hours":
+                continue
+            try:
+                d0 = date.fromisoformat(str(r.get("date") or "").strip())
+                d1 = date.fromisoformat(str(r.get("until") or r["date"]).strip())
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"calendar contains invalid session_hours date: {r!r}") from exc
+            if d0 > d1:
+                raise ValueError(f"calendar session_hours has inverted range {d0} > {d1}")
+            open_raw = str(r.get("open_local") or "").strip()
+            close_raw = str(r.get("close_local") or "").strip()
+            if not (open_raw and close_raw):
+                m_hh = _re.search(r"(\d{1,2}:\d{2})\s*[-–]\s*(\d{1,2}:\d{2})", str(r.get("note") or ""))
+                if not m_hh:
+                    raise ValueError(f"session_hours row {r!r} missing HH:MM-HH:MM hours")
+                open_raw, close_raw = m_hh.group(1), m_hh.group(2)
+            inline_windows.append((
+                d0,
+                d1,
+                SessionHours(
+                    open_local=_parse_hhmm(open_raw, field="open_local"),
+                    close_local=_parse_hhmm(close_raw, field="close_local"),
+                    schedule_kind="NOTICE_HOURS",
+                    verification=str(r.get("verification") or "UNVERIFIED").strip() or "UNVERIFIED",
+                    notice_ref=str(r.get("primary_source") or r.get("source") or "").strip(),
+                ),
+            ))
+        default_windows = list(_load_session_hours_windows(hours_path) if hours_path is not None or path == ROOT / "config" / "egx_calendar.csv" else ())
+        windows = tuple(inline_windows + default_windows)
+        return cls(hol, covered_from, covered_to, status, unc, hours_windows=windows)
+
+    def session_hours(self, d: date) -> SessionHours:
+        """Return effective (open_local, close_local) in Africa/Cairo for date ``d``, accounting for Ramadan/special notices."""
+        for start, end, spec in self.hours_windows:
+            if start <= d <= end:
+                return spec
+        return SessionHours(
+            open_local=self.open_local,
+            close_local=self.close_local,
+            schedule_kind="REGULAR_HOURS",
+            verification=self.verification,
+        )
 
     def fingerprint(self) -> dict[str, Any]:
         """Every calendar input that can change a session count (for derivation identity)."""
@@ -288,7 +393,8 @@ class EgxCalendar:
     def last_expected_completed_session(self, now: datetime) -> date:
         local = now.astimezone(CAIRO)
         d = local.date()
-        cutoff = (datetime.combine(d, self.close_local, CAIRO) + timedelta(minutes=self.publish_lag_minutes)).time()
+        close_t = self.session_hours(d).close_local
+        cutoff = (datetime.combine(d, close_t, CAIRO) + timedelta(minutes=self.publish_lag_minutes)).time()
         if not (self.is_session(d) and local.time() >= cutoff):
             d -= timedelta(days=1)
         while not self.is_session(d):
@@ -319,6 +425,82 @@ class EgxCalendar:
 
     def covers(self, d: date) -> bool:
         return self.covered_from <= d <= self.covered_to
+
+
+def calendar_rollover_health(
+    as_of: date | None = None,
+    *,
+    calendar: EgxCalendar | None = None,
+    warn_days: int = 60,
+) -> dict[str, Any]:
+    """Assess rolling annual coverage horizon and special trading-hour notices as of ``as_of``."""
+    day = as_of or datetime.now(CAIRO).date()
+    cal = calendar or EgxCalendar.load()
+    days_remaining = (cal.covered_to - day).days
+    hours_today = cal.session_hours(day)
+    if not cal.covers(day):
+        state = "OUTSIDE_COVERAGE"
+    elif days_remaining < warn_days:
+        state = "RENEW_SOON"
+    else:
+        state = "COVERED"
+    return {
+        "as_of": day.isoformat(),
+        "covered_from": cal.covered_from.isoformat(),
+        "covered_to": cal.covered_to.isoformat(),
+        "days_remaining": days_remaining,
+        "coverage_state": state,
+        "needs_rollover_warning": days_remaining < warn_days,
+        "verification": cal.verification,
+        "special_hours_count": len(cal.hours_windows),
+        "session_hours_today": {
+            "open_local": hours_today.open_local.strftime("%H:%M"),
+            "close_local": hours_today.close_local.strftime("%H:%M"),
+            "schedule_kind": hours_today.schedule_kind,
+            "verification": hours_today.verification,
+            "notice_ref": hours_today.notice_ref,
+        },
+    }
+
+
+def append_rolling_coverage_year(
+    calendar_csv: Path,
+    year: int,
+    *,
+    note: str = "Planning-only provisional Sun-Thu weekday coverage pending official EGX annual notices.",
+    source: str = "",
+) -> bool:
+    """Append next contiguous annual ``coverage`` row (YYYY-01-01..YYYY-12-31, UNVERIFIED) idempotently."""
+    import io
+
+    path = Path(calendar_csv)
+    rows = list(csv.DictReader(path.read_text(encoding="utf-8").splitlines()))
+    fields = list(rows[0].keys()) if rows else ["kind", "date", "until", "verification", "source", "note", "primary_source"]
+    target_start = f"{year:04d}-01-01"
+    target_end = f"{year:04d}-12-31"
+    if any(r.get("kind") == "coverage" and r.get("date") == target_start and r.get("until") == target_end for r in rows):
+        return False
+    from egxlab.staging.admission_evidence import calendar_coverage
+
+    _from, current_to = calendar_coverage(rows)
+    if date(year, 1, 1) != current_to + timedelta(days=1):
+        raise ValueError(f"cannot append non-contiguous coverage year {year}: expected start {current_to + timedelta(days=1)}")
+    rows.append({
+        "kind": "coverage",
+        "date": target_start,
+        "until": target_end,
+        "verification": "UNVERIFIED",
+        "source": source,
+        "note": note,
+        "primary_source": "",
+    })
+    buf = io.StringIO()
+    w = csv.DictWriter(buf, fieldnames=fields, lineterminator="\n")
+    w.writeheader()
+    for r in rows:
+        w.writerow({k: r.get(k, "") for k in fields})
+    path.write_text(buf.getvalue(), encoding="utf-8")
+    return True
 
 
 # --------------------------------------------------------------------------- admission

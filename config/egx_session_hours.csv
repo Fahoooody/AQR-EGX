@@ -1,0 +1,3 @@
+date,until,open_local,close_local,schedule_kind,verification,notice_ref,note
+2026-02-18,2026-03-18,10:00,13:30,RAMADAN_HOURS,UNVERIFIED,EGX notice 2026-02-16 (secondary capture),"Ramadan 2026 trading hours 10:00-13:30 Africa/Cairo (pre-open 09:30); ends at Eid al-Fitr span."
+2027-02-08,2027-03-09,10:00,13:30,RAMADAN_HOURS_PROVISIONAL,UNVERIFIED,Provisional astronomical planning window,"Provisional Ramadan 2027 reduced hours 10:00-13:30 Africa/Cairo; replace with dated EGX circular once published."

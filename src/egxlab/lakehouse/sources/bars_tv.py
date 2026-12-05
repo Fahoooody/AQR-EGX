@@ -6,7 +6,7 @@ import json
 import math
 import os
 import urllib.request
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -45,7 +45,10 @@ def _iso_epoch(v: Any) -> str | None:
 
 def last_egx_session(now_utc: datetime | None = None, *, calendar: EgxCalendar | None = None) -> date:
     """Return the most recent completed EGX session date as of ``now_utc`` in Africa/Cairo."""
-    now_c = (now_utc or datetime.now(timezone.utc)).astimezone(CAIRO)
+    obs = now_utc or datetime.now(timezone.utc)
+    if obs.tzinfo is None:
+        obs = obs.replace(tzinfo=timezone.utc)
+    now_c = obs.astimezone(CAIRO)
     cal = calendar or EgxCalendar.load()
 
     def _is_sess(d: date) -> bool:
@@ -55,13 +58,90 @@ def last_egx_session(now_utc: datetime | None = None, *, calendar: EgxCalendar |
             return d.weekday() in (6, 0, 1, 2, 3)
 
     d = now_c.date()
-    if _is_sess(d) and (now_c.hour > 14 or (now_c.hour == 14 and now_c.minute >= 30)):
-        return d
+    if _is_sess(d):
+        try:
+            close_t = cal.session_hours(d).close_local
+        except Exception:
+            close_t = time(14, 30)
+        if now_c.time() >= close_t:
+            return d
     for _ in range(21):
         d = d - timedelta(days=1)
         if _is_sess(d):
             return d
     return now_c.date()
+
+
+def classify_tv_observation(
+    row: dict[str, Any],
+    *,
+    observed_at_utc: datetime,
+    calendar: EgxCalendar | None = None,
+    session_date: date | None = None,
+) -> dict[str, Any]:
+    """Classify TradingView observation timing and volume state without inferring verified EOD."""
+    cal = calendar or EgxCalendar.load()
+    obs_utc = observed_at_utc if observed_at_utc.tzinfo is not None else observed_at_utc.replace(tzinfo=timezone.utc)
+    obs_c = obs_utc.astimezone(CAIRO)
+    obs_day = obs_c.date()
+    try:
+        today_is_session = bool(cal.is_session(obs_day))
+    except Exception:
+        today_is_session = obs_day.weekday() in (6, 0, 1, 2, 3)
+    try:
+        hrs = cal.session_hours(obs_day)
+        open_t, close_t = hrs.open_local, hrs.close_local
+    except Exception:
+        open_t, close_t = time(10, 0), time(14, 30)
+
+    is_intraday_capture = (
+        (today_is_session and (open_t <= obs_c.time() < close_t) and (session_date is None or session_date == obs_day))
+        or (session_date is not None and session_date > obs_day)
+    )
+    if session_date is not None:
+        eff_sess = session_date
+    elif is_intraday_capture:
+        eff_sess = obs_day
+    else:
+        eff_sess = last_egx_session(obs_utc, calendar=cal)
+
+    vol_raw = row.get("volume")
+    vol_val: float | None = None
+    if vol_raw is not None:
+        try:
+            vf = float(vol_raw)
+            if math.isfinite(vf) and vf >= 0:
+                vol_val = vf
+        except (TypeError, ValueError):
+            vol_val = None
+    explicit_susp = bool(row.get("suspended") or row.get("is_suspended"))
+
+    if is_intraday_capture:
+        return {
+            "session_date": eff_sess,
+            "confidence": "LOW_INTRADAY",
+            "source_flags": "RESEARCH_ONLY_INTRADAY_UNVERIFIED",
+            "is_completed_session": False,
+            "is_stale_or_suspended": False,
+            "reason": f"Captured intraday at {obs_c.strftime('%H:%M')} Cairo before {close_t.strftime('%H:%M')} close",
+        }
+    if explicit_susp or vol_val is None or vol_val <= 0:
+        return {
+            "session_date": eff_sess,
+            "confidence": "STALE_SUSPENDED",
+            "source_flags": "RESEARCH_ONLY_STALE_SUSPENDED",
+            "is_completed_session": False,
+            "is_stale_or_suspended": True,
+            "reason": "Suspended flag or zero/missing session volume",
+        }
+    return {
+        "session_date": eff_sess,
+        "confidence": "MEDIUM_VENDOR_EOD",
+        "source_flags": "RESEARCH_ONLY_VENDOR_EOD",
+        "is_completed_session": True,
+        "is_stale_or_suspended": False,
+        "reason": "Completed session vendor EOD observation with positive volume",
+    }
 
 
 def refresh_tradingview_json(enrichment_home: Path, *, timeout: float = 25.0) -> tuple[Path, int, str]:
@@ -150,6 +230,8 @@ def append_tv_eod_bars(
     *,
     recorded_at: datetime | None = None,
     session_date: date | None = None,
+    calendar: EgxCalendar | None = None,
+    allow_intraday: bool = False,
 ) -> dict[str, Any]:
     """Append RESEARCH_ONLY TradingView EOD bars matched to ``securities`` into ``bars_raw``."""
     tv_path = Path(tv_json_path)
@@ -164,8 +246,43 @@ def append_tv_eod_bars(
         observed = now
     if observed.tzinfo is None:
         observed = observed.replace(tzinfo=timezone.utc)
-    sess = session_date or last_egx_session(observed)
-    avail = datetime(sess.year, sess.month, sess.day, 12, 30, tzinfo=timezone.utc)
+    cal = calendar or EgxCalendar.load()
+    obs_c = observed.astimezone(CAIRO)
+    obs_day = obs_c.date()
+    try:
+        today_is_session = bool(cal.is_session(obs_day))
+    except Exception:
+        today_is_session = obs_day.weekday() in (6, 0, 1, 2, 3)
+    try:
+        hrs_obs = cal.session_hours(obs_day)
+        is_intraday_capture = (
+            (today_is_session and (hrs_obs.open_local <= obs_c.time() < hrs_obs.close_local) and (session_date is None or session_date == obs_day))
+            or (session_date is not None and session_date > obs_day)
+        )
+    except Exception:
+        is_intraday_capture = False
+
+    if is_intraday_capture and not allow_intraday:
+        return {
+            "session_date": str(session_date or obs_day),
+            "matched_rows": 0,
+            "skipped_intraday": len(doc.get("rows", [])),
+            "stale_or_suspended_rows": 0,
+            "confidence": "LOW_INTRADAY",
+            "batch_id": None,
+            "created": False,
+        }
+
+    sess = session_date or (obs_day if is_intraday_capture else last_egx_session(observed, calendar=cal))
+    try:
+        sess_close = cal.session_hours(sess).close_local
+    except Exception:
+        sess_close = time(14, 30)
+    avail = (
+        observed.astimezone(timezone.utc)
+        if is_intraday_capture
+        else datetime.combine(sess, sess_close, CAIRO).astimezone(timezone.utc)
+    )
 
     lake = Lakehouse.create(Path(lake_home))
     con = lake.connect(read_only=True)
@@ -183,6 +300,7 @@ def append_tv_eod_bars(
 
     bars: list[dict[str, Any]] = []
     seen_isins: set[str] = set()
+    stale_count = 0
     for r in doc.get("rows", []):
         sym = str(r.get("symbol") or "").strip().upper()
         isin = tkr_to_isin.get(sym)
@@ -191,6 +309,9 @@ def append_tv_eod_bars(
         c_dec = dec(r.get("close"))
         if c_dec is None or c_dec <= 0:
             continue
+        cls_obs = classify_tv_observation(r, observed_at_utc=observed, calendar=cal, session_date=sess)
+        if cls_obs["is_stale_or_suspended"]:
+            stale_count += 1
         o_dec, h_dec, l_dec = dec(r.get("open")), dec(r.get("high")), dec(r.get("low"))
         # Preserve vendor OHLC when consistent, otherwise fallback to close-only so valid closes are never dropped
         if h_dec is None or l_dec is None or l_dec <= 0 or l_dec > h_dec or not (l_dec <= c_dec <= h_dec):
@@ -220,13 +341,21 @@ def append_tv_eod_bars(
             "value": None,
             "currency": "EGP",
             "price_basis": "RAW",
-            "source_flags": "RESEARCH_ONLY_VENDOR_EOD",
+            "source_flags": cls_obs["source_flags"],
             "available_at": avail,
             "observed_at": observed,
         })
 
     if not bars:
-        return {"session_date": str(sess), "matched_rows": 0, "batch_id": None, "created": False}
+        return {
+            "session_date": str(sess),
+            "matched_rows": 0,
+            "skipped_intraday": 0,
+            "stale_or_suspended_rows": stale_count,
+            "confidence": "LOW_INTRADAY" if is_intraday_capture else "STALE_SUSPENDED",
+            "batch_id": None,
+            "created": False,
+        }
 
     df = pd.DataFrame(bars, columns=BAR_COLUMNS).assign(volume=lambda x: x["volume"].astype("Int64"))
     res = lake.append(
@@ -237,7 +366,24 @@ def append_tv_eod_bars(
         source_sha256=hashlib.sha256(tv_path.read_bytes()).hexdigest(),
         recorded_at=now,
     )
-    return {"session_date": str(sess), "matched_rows": res.row_count, "batch_id": res.batch_id, "created": res.created}
+    batch_conf = (
+        "LOW_INTRADAY"
+        if is_intraday_capture
+        else "STALE_SUSPENDED"
+        if stale_count == len(bars)
+        else "MIXED_VENDOR_EOD_AND_STALE"
+        if stale_count > 0
+        else "MEDIUM_VENDOR_EOD"
+    )
+    return {
+        "session_date": str(sess),
+        "matched_rows": res.row_count,
+        "skipped_intraday": 0,
+        "stale_or_suspended_rows": stale_count,
+        "confidence": batch_conf,
+        "batch_id": res.batch_id,
+        "created": res.created,
+    }
 
 
-__all__ = ["append_tv_eod_bars", "last_egx_session", "refresh_tradingview_json"]
+__all__ = ["append_tv_eod_bars", "classify_tv_observation", "last_egx_session", "refresh_tradingview_json"]
