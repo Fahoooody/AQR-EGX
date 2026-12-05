@@ -246,6 +246,10 @@ export const api = {
     maxPe?: number | null; minRoe?: number | null;
     mode?: "target" | "rebalance"; minTradeEgp?: number; shariahOnly?: boolean;
     excludeTickers?: string[];
+    feeProfileId?: string;
+    maxAdvParticipationPct?: number;
+    maxPriceAgeSessions?: number;
+    cashBufferPct?: number;
   } = {}) => {
     const q = new URLSearchParams({
       sort: p.sort ?? "mf_hrp", top_n: String(p.topN ?? 30), min_adv_egp: String(p.minAdvEgp ?? 500_000),
@@ -260,6 +264,10 @@ export const api = {
     if (p.maxPe != null && p.maxPe > 0) q.set("max_pe", String(p.maxPe));
     if (p.minRoe != null) q.set("min_roe", String(p.minRoe));
     if (p.excludeTickers !== undefined) q.set("exclude_tickers", p.excludeTickers.join(","));
+    if (p.feeProfileId) q.set("fee_profile_id", p.feeProfileId);
+    if (p.maxAdvParticipationPct != null) q.set("max_adv_participation_pct", String(p.maxAdvParticipationPct));
+    if (p.maxPriceAgeSessions != null) q.set("max_price_age_sessions", String(p.maxPriceAgeSessions));
+    if (p.cashBufferPct != null) q.set("cash_buffer_pct", String(p.cashBufferPct));
     return get(`/lakehouse/alpha-scanner?${q}`, S.LakehouseAlphaScanner);
   },
   lakehouseAlphaExportUrl: (p: {
@@ -268,6 +276,10 @@ export const api = {
     maxPe?: number | null; minRoe?: number | null;
     mode?: "target" | "rebalance"; minTradeEgp?: number; shariahOnly?: boolean;
     excludeTickers?: string[];
+    feeProfileId?: string;
+    maxAdvParticipationPct?: number;
+    maxPriceAgeSessions?: number;
+    cashBufferPct?: number;
   } = {}) => {
     const q = new URLSearchParams({
       sort: p.sort ?? "mf_hrp", top_n: String(p.topN ?? 30), min_adv_egp: String(p.minAdvEgp ?? 500_000),
@@ -283,6 +295,10 @@ export const api = {
     if (p.maxPe != null && p.maxPe > 0) q.set("max_pe", String(p.maxPe));
     if (p.minRoe != null) q.set("min_roe", String(p.minRoe));
     if (p.excludeTickers !== undefined) q.set("exclude_tickers", p.excludeTickers.join(","));
+    if (p.feeProfileId) q.set("fee_profile_id", p.feeProfileId);
+    if (p.maxAdvParticipationPct != null) q.set("max_adv_participation_pct", String(p.maxAdvParticipationPct));
+    if (p.maxPriceAgeSessions != null) q.set("max_price_age_sessions", String(p.maxPriceAgeSessions));
+    if (p.cashBufferPct != null) q.set("cash_buffer_pct", String(p.cashBufferPct));
     return `/api/v1/lakehouse/alpha-scanner?${q}`;
   },
   scannerPortfolio: () => get("/research/scanner-portfolio", S.ScannerPortfolioOut),
@@ -314,6 +330,10 @@ export const api = {
     shariahOnly?: boolean;
     hedgeMode?: "sma10_50_50" | "none" | "breadth50_tbill";
     rtCostBps?: number;
+    feeProfileId?: string;
+    slippageBps?: number;
+    maxAdvParticipationPct?: number;
+    settlementSessions?: number;
     excludeTickers?: string[];
   } = {}) => {
     const q = new URLSearchParams();
@@ -324,6 +344,10 @@ export const api = {
     if (p.shariahOnly != null) q.set("shariah_only", String(p.shariahOnly));
     if (p.hedgeMode) q.set("hedge_mode", p.hedgeMode);
     if (p.rtCostBps != null) q.set("rt_cost_bps", String(p.rtCostBps));
+    if (p.feeProfileId) q.set("fee_profile_id", p.feeProfileId);
+    if (p.slippageBps != null) q.set("slippage_bps", String(p.slippageBps));
+    if (p.maxAdvParticipationPct != null) q.set("max_adv_participation_pct", String(p.maxAdvParticipationPct));
+    if (p.settlementSessions != null) q.set("settlement_sessions", String(p.settlementSessions));
     if (p.excludeTickers?.length) q.set("exclude_tickers", p.excludeTickers.join(","));
     const qs = q.toString();
     return get(`/lakehouse/alpha-backtest${qs ? `?${qs}` : ""}`, S.LakehouseAlphaBacktest);
@@ -336,6 +360,10 @@ export const api = {
     shariahOnly?: boolean;
     hedgeMode?: "sma10_50_50" | "none" | "breadth50_tbill";
     rtCostBps?: number;
+    feeProfileId?: string;
+    slippageBps?: number;
+    maxAdvParticipationPct?: number;
+    settlementSessions?: number;
     excludeTickers?: string[];
   } = {}) => {
     const q = new URLSearchParams({ format: "csv" });
@@ -346,6 +374,10 @@ export const api = {
     if (p.shariahOnly != null) q.set("shariah_only", String(p.shariahOnly));
     if (p.hedgeMode) q.set("hedge_mode", p.hedgeMode);
     if (p.rtCostBps != null) q.set("rt_cost_bps", String(p.rtCostBps));
+    if (p.feeProfileId) q.set("fee_profile_id", p.feeProfileId);
+    if (p.slippageBps != null) q.set("slippage_bps", String(p.slippageBps));
+    if (p.maxAdvParticipationPct != null) q.set("max_adv_participation_pct", String(p.maxAdvParticipationPct));
+    if (p.settlementSessions != null) q.set("settlement_sessions", String(p.settlementSessions));
     if (p.excludeTickers?.length) q.set("exclude_tickers", p.excludeTickers.join(","));
     return `/api/v1/lakehouse/alpha-backtest?${q}`;
   },

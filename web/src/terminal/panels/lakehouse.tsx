@@ -385,8 +385,13 @@ function BacktestView({
         { label: "USD Benchmark", value: `${data.benchmark_usd.cagr_pct}% CAGR`,
           sub: `Sharpe ${data.benchmark_usd.sharpe} · MaxDD ${data.benchmark_usd.max_dd_pct}%` },
         { label: "Turnover & Hedge", value: `${data.pct_months_hedged}% hedged`,
-          sub: `Turnover ${data.avg_monthly_turnover_pct}%/mo · ${data.rt_cost_bps} bps RT` },
+          sub: `Turnover ${data.avg_monthly_turnover_pct}%/mo · ${data.fee_profile_id} · T+${data.settlement_sessions} · ${data.fill_basis}` },
       ]} />
+      {data.data_quality_warnings?.length ? (
+        <div className="t-row t-wrap" role="status" aria-label="Backtest Data Quality Warnings">
+          {data.data_quality_warnings.map((w, idx) => <Chip key={idx} kind="warn">{w}</Chip>)}
+        </div>
+      ) : null}
       {pts.length >= 2 && last ? (
         <>
           <svg viewBox={`0 0 ${W} ${H_EQ}`} height={H_EQ} className="alpha-svg" role="img" aria-label="Walk-forward cumulative equity curve">
@@ -671,6 +676,9 @@ export function AlphaScannerPanel() {
   const [capital, setCapital] = useState("100000");
   const [minTradeStr, setMinTradeStr] = useState("1000");
   const [maxSectorPct, setMaxSectorPct] = useState(30);
+  const [feeProfileId, setFeeProfileId] = useState("statutory_t1");
+  const [advCapStr, setAdvCapStr] = useState("10");
+  const [cashBufStr, setCashBufStr] = useState("0");
   const [exclInsider, setExclInsider] = useState(true);
   const [exclThin, setExclThin] = useState(true);
   const [shariahOnly, setShariahOnly] = useState(false);
@@ -745,11 +753,14 @@ export function AlphaScannerPanel() {
   const minTradeEgp = Math.max(0, Number(minTradeStr) || 0);
   const maxPe = maxPeStr.trim() ? Number(maxPeStr) : null;
   const minRoe = minRoeStr.trim() ? Number(minRoeStr) : null;
+  const advCapPct = Math.min(100, Math.max(0.5, Number(advCapStr) || 10));
+  const cashBufPct = Math.min(95, Math.max(0, Number(cashBufStr) || 0));
   const params = {
     sort, topN, minAdvEgp: advEgp, capitalEgp,
     excludeInsiderSell: exclInsider, excludeThinAdv: exclThin,
     maxSectorPct, maxPe: Number.isFinite(maxPe) ? maxPe : null, minRoe: Number.isFinite(minRoe) ? minRoe : null,
     mode, minTradeEgp, shariahOnly,
+    feeProfileId, maxAdvParticipationPct: advCapPct, cashBufferPct: cashBufPct,
   };
   const q = useQuery({
     queryKey: ["lakehouse", "alpha-scanner", params],
@@ -891,6 +902,15 @@ export function AlphaScannerPanel() {
         <label>Max Sector <select value={maxSectorPct} onChange={(e) => setMaxSectorPct(Number(e.target.value))}>
           {[25, 30, 40, 100].map((s) => <option key={s} value={s}>{s}%</option>)}
         </select></label>
+        <label>Fee Profile <select value={feeProfileId} onChange={(e) => setFeeProfileId(e.target.value)}>
+          <option value="statutory_t1">Statutory EGX (T1)</option>
+          <option value="owner-flat-egp2">Flat EGP 2 / order</option>
+          <option value="scenario-flat-egp3">Scenario EGP 3 / order</option>
+          <option value="scenario-flat-egp4">Scenario EGP 4 / order</option>
+          <option value="scenario-pct-1.1">Scenario 1.1%</option>
+        </select></label>
+        <label>Max ADV % <input value={advCapStr} onChange={(e) => setAdvCapStr(e.target.value)} dir="ltr" size={3} /></label>
+        <label>Cash Reserve % <input value={cashBufStr} onChange={(e) => setCashBufStr(e.target.value)} dir="ltr" size={3} /></label>
       </div>
       <div className="alpha-controls">
         <label>Min ADV M <input value={minAdvM} onChange={(e) => setMinAdvM(e.target.value)} dir="ltr" size={4} /></label>
