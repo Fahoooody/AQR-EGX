@@ -1,9 +1,10 @@
 # T-154: Audit Batch 4 — Full Integrated Release Verification & Reconciliation (A11)
 
-- **Status:** IN_PROGRESS
+- **Status:** DONE
 - **Branch:** `task/T-154`
 - **Worktree:** `C:\Users\mofah\Desktop\AQR-EGX-wt\T-154`
 - **Parent:** `561a015` (locally integrated T-153)
+- **Commits:** `282d980`, `5e0e4c4`
 - **Audit Findings Addressed:** `A11` (Integrated verification across `A01`–`A12`)
 
 ## Scope
@@ -34,4 +35,8 @@
 - **Frontend (`after mobile terminal.css fix`):** `npm --prefix web run typecheck` (exit `0`), `npm --prefix web test` (`53 files / 749 passed`), `npm --prefix web run build` (`540ms`, 0 errors).
 - **Windows & Isolation Drills:** 16/16 `scripts/*.ps1` AST OK; `scripts/egx_app.ps1 -Mode demo -CheckOnly` exit `0`; isolated migration/Real-Demo isolation/rollback drill `DRILL_PASS`.
 - **Live Browser Acceptance (`http://127.0.0.1:8801`, isolated temp DEMO home, host-verified):** Desktop `1280x800` & Mobile `390x844` passed with `0` console/page errors and zero mobile tablist overlap (`overlaps: []`, `374.67px <= 390px`).
-- **Release Audit & Final Stamp:** Pending clean commit verify stamp + Round 2 Pro `APPROVED`.
+- **Clean-SHA Verify Stamp (`task/T-154` @ `5e0e4c4`):** `20261205T190843419Z_6d46f8_5e0e4c47` (`verdict: PASS`, `exit_code: 0`, `state_differences: []` across `tests/invariants` + all 32 CI unit suites + `test_release_runbook_and_licence_inventory.py` + optional-guarded suites).
+
+## Review
+- **Round 1 (`282d980`, `939a7840`):** `CHANGES REQUESTED` — caught unbundled `polars`/`skfolio` in `uv.lock`, missing `test_hydrogen_privacy.py` in CI, and optional-extra guards / doc reconciliation. All resolved in `5e0e4c4`.
+- **Round 2 (`5e0e4c4`, `268fb171` — Independent Pro Release Auditor):** **`APPROVED`** (0 Blocker/High/Medium findings; `uv lock --check` exit 0; clean-CI simulation `119 passed, 28 skipped, 1 deselected`, 0 failed; desktop + mobile verified; Batch 1–3 code untouched in `T-154`).
