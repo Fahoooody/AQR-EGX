@@ -194,18 +194,20 @@ def _page_explicit_period_spans(rows) -> list[tuple[date, date]]:
     spans: list[tuple[date, date]] = []
     texts = [" ".join(w[2] for w in r) for r in rows]
     for idx, txt in enumerate(texts):
-        candidates = [txt]
-        if idx + 1 < len(texts):
-            candidates.append(f"{txt} {texts[idx + 1]}")
-        for cand in candidates:
-            low = fold(cand.translate(_DIG)).casefold()
-            if not _SPAN_RE.search(low):
-                continue
-            ds = [d for _, _, d in find_dates(cand) if d is not None]
-            if len(ds) >= 2 and len(ds) % 2 == 0:
-                for j in range(0, len(ds), 2):
-                    if ds[j] < ds[j + 1] and (ds[j], ds[j + 1]) not in spans:
-                        spans.append((ds[j], ds[j + 1]))
+        low = fold(txt.translate(_DIG)).casefold()
+        if not _SPAN_RE.search(low):
+            continue
+        ds = [d for _, _, d in find_dates(txt) if d is not None]
+        if len(ds) >= 2 and len(ds) % 2 == 0:
+            for j in range(0, len(ds), 2):
+                if ds[j] < ds[j + 1] and (ds[j], ds[j + 1]) not in spans:
+                    spans.append((ds[j], ds[j + 1]))
+        elif idx + 1 < len(texts):
+            # Fallback for a span whose end date wraps onto the immediately following row
+            combined = f"{txt} {texts[idx + 1]}"
+            ds_comb = [d for _, _, d in find_dates(combined) if d is not None]
+            if len(ds_comb) >= 2 and ds_comb[0] < ds_comb[1] and (ds_comb[0], ds_comb[1]) not in spans:
+                spans.append((ds_comb[0], ds_comb[1]))
     return spans
 
 

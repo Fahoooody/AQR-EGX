@@ -182,7 +182,7 @@ def test_shariah_and_quality_scoring_prioritizes_official_filings_over_tv_proxy(
     assert "UNVERIFIED_OR_STALE_OFFICIAL_FACTS" in res_unverified["shariah_reasons"]
 
 
-def test_arabic_billion_units_and_arabic_period_spans():
+def test_arabic_billion_units_and_arabic_period_spans(tmp_path):
     assert S._UNIT_B.search(S.fold("القوائم المالية بالمليار جنيه للسنة المنتهية").casefold())
     assert S._UNIT_B.search(S.fold("مليار جنيه").casefold())
     # Arabic span "من ١ يناير ٢٠٢٥ إلى ٣٠ يونيو ٢٠٢٥" paired with Q1 violates span verification
@@ -192,3 +192,24 @@ def test_arabic_billion_units_and_arabic_period_spans():
     assert spans == [(date(2025, 1, 1), date(2025, 6, 30))]
     ok_span, err_span = S.verify_reporting_period("Q1", *spans[0])
     assert ok_span is False and "PERIOD_SPAN_MISMATCH" in str(err_span)
+
+    # Complete interim span followed by comparative period headers must NOT synthesize spurious 1-year span
+    valid_h1 = [
+        (60, 60, "Acme Foods S.A.E"),
+        (60, 80, "Income statement (EGP in thousands) six months"),
+        (60, 95, "For the period from 1 January 2025 to 30 June 2025"),
+        (300, 115, "30 June 2024"),
+        (420, 115, "30 June 2025"),
+    ] + _tbl([("Revenue", "400", "500"), ("Net profit", "40", "50")])
+    df_h1, rep_h1 = S.extract_statement_facts(_make_pdf(tmp_path / "valid_h1.pdf", [valid_h1]), SECS)
+    assert rep_h1["facts"] == 4
+    assert rep_h1["refused"].get("PERIOD_SPAN_MISMATCH", 0) == 0
+
+    # Arabic 'الـ' sector prefix + Financials/Finance/Diversified Financials fail proxy screen (while Real Estate Developer passes)
+    for bad_sec in ({"sector": "Financials"}, {"sector": "Finance"}, {"sector": "Diversified Financials"}, {"sector": "البنوك"}):
+        res_s = assess_fundamental_quality_and_shariah(
+            "EG0001", "FINX", datetime(2026, 6, 1, tzinfo=timezone.utc),
+            official_facts=pd.DataFrame(),
+            tv_proxy={**bad_sec, "market_cap_basic": 1e9, "total_debt": 1e7, "cash_n_short_term_invest_fq": 1e7},
+        )
+        assert res_s["shariah_status"] == "NON_COMPLIANT_PROXY", bad_sec

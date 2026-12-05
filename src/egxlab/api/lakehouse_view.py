@@ -1916,7 +1916,7 @@ def run_eod_refresh(
             source="tradingview",
             quota_used=1,
             snapshot_id=str(snap["snapshot_id"]),
-            snapshot_dir=str(Path(h) / "snapshots" / str(snap["snapshot_id"])),
+            snapshot_dir=str(Path(h) / "derived" / str(snap["snapshot_id"])),
             metadata={"tv_rows": int(tv_rows), "matched_rows": int(tv_eod.get("matched_rows") or 0)},
         )
 

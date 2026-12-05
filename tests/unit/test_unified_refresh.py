@@ -165,6 +165,36 @@ def test_run_eod_refresh_blocks_duplicates_and_preserves_lkg_on_error(tmp_path, 
     assert res_intra.snapshot_id == "20261202T160000Z"
 
 
+def test_run_eod_refresh_records_real_derived_lkg_snapshot_recoverably(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+    import pandas as pd
+    from egxlab.api import lakehouse_view as LAKE
+    from egxlab.lakehouse.store import Lakehouse
+    import egxlab.lakehouse.sources.bars_tv as bars_tv
+
+    lh = Lakehouse.create(tmp_path / "lake")
+    rec_ts = datetime(2026, 12, 3, 15, 0, tzinfo=timezone.utc)
+    lh.append("securities", pd.DataFrame([{"source_id": "SRC", "isin": "EGS0001", "ticker": "COMI", "name": "CIB", "first_trade_date": date(2020, 1, 1), "last_trade_date": None, "status": "ACTIVE", "available_at": datetime(2025, 1, 1, tzinfo=timezone.utc), "observed_at": None}]), source_id="SRC", source_path="syn", source_sha256="x", recorded_at=rec_ts)
+    lh.append("bars_raw", pd.DataFrame([
+        {"source_id": "EGX", "isin": "EGS0001", "ticker": "COMI", "trade_date": date(2026, 12, 2), "open": 80.0, "high": 81.0, "low": 79.0, "close": 80.5, "volume": 1000, "value": 80500.0, "currency": "EGP", "price_basis": "RAW", "source_flags": None, "available_at": datetime(2026, 12, 2, 13, 30, tzinfo=timezone.utc), "observed_at": rec_ts},
+        {"source_id": "EGX", "isin": "EGS0001", "ticker": "COMI", "trade_date": date(2026, 12, 3), "open": 81.0, "high": 82.0, "low": 80.0, "close": 81.5, "volume": 1200, "value": 97800.0, "currency": "EGP", "price_basis": "RAW", "source_flags": None, "available_at": datetime(2026, 12, 3, 13, 30, tzinfo=timezone.utc), "observed_at": rec_ts},
+    ]).assign(volume=lambda x: x["volume"].astype("Int64")), source_id="EGX", source_path="syn", source_sha256="x", recorded_at=rec_ts)
+    enrich = tmp_path / "enrich"
+    enrich.mkdir()
+    tv_json = enrich / "tv.json"
+    tv_json.write_text(json.dumps({"fetched_at_utc": "2026-12-03T15:00:00+00:00", "rows": [{"symbol": "COMI", "close": 81.5, "volume": 1200}]}), encoding="utf-8")
+    monkeypatch.setenv("EGXLAB_LAKEHOUSE", str(lh.home))
+    monkeypatch.setattr(bars_tv, "refresh_tradingview_json", lambda _e: (tv_json, 1, "2026-12-03T15:00:00+00:00"))
+    monkeypatch.setattr(LAKE, "generate_daily_brief", lambda **_k: type("B", (), {"as_of_date": "2026-12-03", "regime_note": "NEUTRAL"})())
+
+    out = LAKE.run_eod_refresh(enrichment_home=enrich, home_dir=tmp_path / "home", mode_env="real")
+    assert out.ok is True and out.snapshot_id.startswith("research_snapshot_")
+    lkg = UnifiedRefreshCoordinator(enrich / "unified_refresh").recover_last_known_good()
+    assert lkg["snapshot_valid"] is True
+    assert lkg["lkg_snapshot"]["snapshot_id"] == out.snapshot_id
+    assert "derived" in lkg["lkg_snapshot"]["snapshot_dir"]
+
+
 def test_quota_gate_on_empty_work_dates_and_dict_failure_keeps_pending_and_priority(tmp_path):
     cal = EgxCalendar.load()
     coord = UnifiedRefreshCoordinator(tmp_path / "refresh_q", default_quotas={"egx": 1})

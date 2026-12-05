@@ -127,20 +127,23 @@ if os.environ.get("EOD_SKIP_SNAPSHOT") != "1":
 
     def _run_step(dates, _ctx):
         nonlocal tv_matched
+        tv_sess = None
         if tv_path.is_file():
             tv_res = append_tv_eod_bars(lh, tv_path, recorded_at=datetime.now(timezone.utc))
             tv_matched = int(tv_res["matched_rows"])
-            print(f"    TRADINGVIEW_EOD: session={tv_res['session_date']} matched={tv_matched} confidence={tv_res.get('confidence')} created={tv_res['created']}")
+            tv_sess = str(tv_res["session_date"])
+            print(f"    TRADINGVIEW_EOD: session={tv_sess} matched={tv_matched} confidence={tv_res.get('confidence')} created={tv_res['created']}")
             if tv_res.get("skipped_intraday", 0) > 0 and tv_matched == 0:
-                return DomainTaskResult(status="FAILED", processed_dates=(), source="tradingview", error=f"INTRADAY_SKIPPED:{tv_res.get('session_date')}")
+                return DomainTaskResult(status="FAILED", processed_dates=(), source="tradingview", error=f"INTRADAY_SKIPPED:{tv_sess}")
         snap_loc = build_research_snapshot(lh, knowledge_ts=datetime.now(timezone.utc))
+        proc = (tv_sess,) if tv_sess else ((dates[-1].isoformat(),) if dates else ())
         return DomainTaskResult(
             status="OK",
-            processed_dates=tuple(d.isoformat() for d in dates) if dates else (datetime.now(timezone.utc).date().isoformat(),),
+            processed_dates=proc,
             source="tradingview",
             quota_used=1,
             snapshot_id=str(snap_loc["snapshot_id"]),
-            snapshot_dir=str(lh / "snapshots" / str(snap_loc["snapshot_id"])),
+            snapshot_dir=str(lh / "derived" / str(snap_loc["snapshot_id"])),
         )
 
     cyc = coord.run_cycle({"prices": _run_step}, domain_sources={"prices": "tradingview"})

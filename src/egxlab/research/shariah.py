@@ -309,17 +309,32 @@ def assess_fundamental_quality_and_shariah(
         mcap = _finite_float(tv_proxy.get("market_cap_basic"))
         debt = _finite_float(tv_proxy.get("total_debt"))
         cash = _finite_float(tv_proxy.get("cash_n_short_term_invest_fq"))
-        # Inspect both TV sector AND industry (e.g. sector='Finance', industry='Regional Banks')
+        # Inspect both TV sector AND industry (e.g. sector='Finance', industry='Regional Banks') using _excluded_sector (Arabic prefix-aware)
         sec_str = " ".join(
             str(x).strip()
             for x in (tv_proxy.get("sector"), tv_proxy.get("industry"), sector)
             if x is not None and str(x).strip()
         )
         sec_norm = normalise_label(sec_str)
-        excluded_tokens = set(rule.excluded_sectors) | {"financial services", "investment bank", "regional bank", "investment managers", "brokerage", "consumer finance", "leasing"}
-        excl_re = re.compile(r"\b(?:" + "|".join(re.escape(normalise_label(x)) for x in excluded_tokens if normalise_label(x)) + r")\b")
-        is_re_dev = any(w in sec_norm for w in ("real estate", "developer", "reit")) and not any(w in sec_norm for w in ("bank", "insurance", "broker", "leasing", "consumer finance"))
-        noncomp_sec = (not is_re_dev) and (bool(excl_re.search(sec_norm)) or ("finance" in sec_norm.split() and bool(tv_proxy.get("industry"))))
+        excluded_tokens = set(rule.excluded_sectors) | {
+            "finance",
+            "financial",
+            "financials",
+            "diversified financials",
+            "financial services",
+            "investment bank",
+            "investment banks",
+            "regional bank",
+            "regional banks",
+            "investment managers",
+            "brokerage",
+            "consumer finance",
+            "leasing",
+        }
+        is_re_dev = any(w in sec_norm for w in ("real estate", "developer", "reit")) and not any(
+            w in sec_norm for w in ("bank", "insurance", "broker", "leasing", "consumer finance")
+        )
+        noncomp_sec = (not is_re_dev) and _excluded_sector(sec_str, excluded_tokens)
 
         mcap_ok = mcap is not None and mcap > 0
         debt_ok = mcap_ok and debt is not None and debt >= 0 and (debt / mcap) < float(rule.max_debt_to_market_cap)
