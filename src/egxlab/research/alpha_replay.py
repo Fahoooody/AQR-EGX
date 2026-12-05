@@ -768,8 +768,9 @@ def run_causal_alpha_replay(
                     continue
 
                 # Wait for unsettled sell proceeds without burning suspension carry; if out of cash permanently, stop cleanly
+                has_unsettled = any(v > ZERO for v in unsettled.values())
                 if cash_settled < buy_px:
-                    if not any(v > ZERO for v in unsettled.values()):
+                    if not has_unsettled:
                         pending_buy_notional.pop(isin, None)
                     continue
 
@@ -782,37 +783,42 @@ def run_causal_alpha_replay(
                 else:
                     fill_sh = want_sh
 
-                # Fee-inclusive settled cash ceiling
-                if fill_sh > 0:
-                    lo, hi = 0, fill_sh
-                    cost_hi = Decimal(hi) * buy_px + fee_fn("BUY", hi, buy_px, s_day)
-                    if cost_hi <= cash_settled:
-                        aff_sh = hi
-                    else:
-                        while lo < hi - 1:
-                            mid = (lo + hi) // 2
-                            cost_m = Decimal(mid) * buy_px + fee_fn("BUY", mid, buy_px, s_day)
-                            if cost_m <= cash_settled:
-                                lo = mid
-                            else:
-                                hi = mid
-                        aff_sh = lo
-                    fill_sh = aff_sh
+                if fill_sh == 0:
+                    attempts_left[isin] = attempts_left.get(isin, 1) - 1
+                    continue
 
-                if fill_sh > 0:
-                    notional = Decimal(fill_sh) * buy_px
-                    fee = fee_fn("BUY", fill_sh, buy_px, s_day)
-                    if notional + fee <= cash_settled:
-                        cash_settled -= (notional + fee)
-                        total_fees_egp += fee
-                        traded_notional_period += notional
-                        positions[isin] = positions.get(isin, 0) + fill_sh
-                        last_known_px[isin] = _d(raw_px_f)
-                        if fill_sh < want_sh and cash_settled < buy_px and not any(v > ZERO for v in unsettled.values()):
-                            pending_buy_notional.pop(isin, None)
-                        elif fill_sh == want_sh:
-                            pending_buy_notional.pop(isin, None)
-                    else:
+                # Fee-inclusive settled cash ceiling
+                lo, hi = 0, fill_sh
+                cost_hi = Decimal(hi) * buy_px + fee_fn("BUY", hi, buy_px, s_day)
+                if cost_hi <= cash_settled:
+                    aff_sh = hi
+                else:
+                    while lo < hi - 1:
+                        mid = (lo + hi) // 2
+                        cost_m = Decimal(mid) * buy_px + fee_fn("BUY", mid, buy_px, s_day)
+                        if cost_m <= cash_settled:
+                            lo = mid
+                        else:
+                            hi = mid
+                    aff_sh = lo
+                fill_sh = aff_sh
+
+                if fill_sh == 0:
+                    if not has_unsettled:
+                        pending_buy_notional.pop(isin, None)
+                    continue
+
+                notional = Decimal(fill_sh) * buy_px
+                fee = fee_fn("BUY", fill_sh, buy_px, s_day)
+                if notional + fee <= cash_settled:
+                    cash_settled -= (notional + fee)
+                    total_fees_egp += fee
+                    traded_notional_period += notional
+                    positions[isin] = positions.get(isin, 0) + fill_sh
+                    last_known_px[isin] = _d(raw_px_f)
+                    if fill_sh == want_sh:
+                        pending_buy_notional.pop(isin, None)
+                    elif fill_sh < min(want_sh, max_sh) and not has_unsettled:
                         pending_buy_notional.pop(isin, None)
                 else:
                     pending_buy_notional.pop(isin, None)

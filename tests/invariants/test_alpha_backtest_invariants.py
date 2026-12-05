@@ -89,7 +89,7 @@ def _make_replay_lake(
                         "available_at": avail_d, "observed_at": None})
     lake.append("macro_series", pd.DataFrame(mac), source_id="M1", source_path="m", source_sha256="m",
                 recorded_at=datetime(2024, 7, 1, tzinfo=UTC))
-    build_research_snapshot(lake.home, knowledge_ts=datetime(2024, 7, 2, tzinfo=UTC))
+    build_research_snapshot(lake.home, knowledge_ts=datetime(2024, 7, 3, tzinfo=UTC))
     return lake
 
 
@@ -192,6 +192,33 @@ def test_fee_profile_resolution_and_unconfigured_rulebook_rejection():
 
     with pytest.raises(ValueError, match="requires a configured broker RuleBook"):
         resolve_fee_fn("egx-broker-schedule")
+
+
+@pytest.mark.invariant
+def test_day1_zero_adv_buy_carries_forward_and_fills_on_day2(tmp_path):
+    """Verify Day-1 max_sh == 0 does not discard a BUY order when liquidity recovers within carry window."""
+    LAKE._BACKTEST_CACHE.clear()
+    lake = _make_replay_lake(tmp_path / "carry")
+    lake.append(
+        "bars_raw",
+        pd.DataFrame([{
+            "source_id": "S1", "isin": "EG0001", "ticker": "AAA", "trade_date": date(2024, 2, 1),
+            "open": Decimal("25.0"), "high": Decimal("25.0"), "low": Decimal("25.0"), "close": Decimal("25.0"),
+            "volume": 5, "value": None, "currency": "EGP", "price_basis": "RAW", "source_flags": None,
+            "available_at": datetime(2024, 2, 1, 16, tzinfo=UTC), "observed_at": datetime(2024, 2, 1, 17, tzinfo=UTC),
+        }]),
+        source_id="S1", source_path="b_upd", source_sha256="b_upd",
+        recorded_at=datetime(2024, 7, 2, tzinfo=UTC),
+    )
+    build_research_snapshot(lake.home, knowledge_ts=datetime(2024, 7, 4, tzinfo=UTC))
+
+    bt = LAKE.alpha_backtest(
+        sort="mf_hrp", top_n=5, min_adv_egp=0, max_sector_pct=100.0, hedge_mode="none",
+        fee_profile_id="owner-flat-egp2", max_adv_participation_pct=1.0,
+        capital_egp=50_000.0, mode_env="demo", home_dir=lake.home.parent,
+    )
+    assert bt.months > 0 and bt.liquidity_capped_orders_count >= 1
+    assert bt.unfilled_orders_count == 0
 
 
 @pytest.mark.invariant
