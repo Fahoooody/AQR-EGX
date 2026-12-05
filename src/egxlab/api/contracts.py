@@ -1954,6 +1954,10 @@ class LakehouseAlphaRow(Model):
     unrealized_pnl_egp: float | None = None
     unrealized_pnl_pct: float | None = None
     current_weight_pct: float = 0.0
+    price_age_sessions: int = 0
+    stale_blocked: bool = False
+    liquidity_capped: bool = False
+    cash_constrained: bool = False
 
 
 class LakehouseRegimePoint(Model):
@@ -2051,6 +2055,8 @@ class BacktestAnnualRow(Model):
     bm_usd_pct: float
     alpha_usd_pct: float
     pct_hedged: float
+    real_complete: bool = True
+    usd_complete: bool = True
 
 
 class LakehouseAlphaBacktest(Model):
@@ -2065,6 +2071,23 @@ class LakehouseAlphaBacktest(Model):
     shariah_only: bool
     hedge_mode: str
     rt_cost_bps: float
+    fee_profile_id: str = "statutory_t1"
+    slippage_bps: float = 0.0
+    max_adv_participation_pct: float = 10.0
+    settlement_sessions: int = 2
+    fill_basis: str = "next_close"
+    total_fees_egp: float = 0.0
+    unfilled_orders_count: int = 0
+    liquidity_capped_orders_count: int = 0
+    real_data_available: bool = True
+    usd_data_available: bool = True
+    gold_data_available: bool = True
+    tbill_data_available: bool = True
+    missing_cpi_months: int = 0
+    missing_fx_months: int = 0
+    missing_gold_months: int = 0
+    missing_tbill_months: int = 0
+    data_quality_warnings: list[str] = Field(default_factory=list)
     avg_monthly_turnover_pct: float
     pct_months_hedged: float
     nominal: BacktestMetricSet
@@ -2210,5 +2233,13 @@ class LakehouseAlphaScanner(Model):
     tracker_unrealized_pnl_egp: float = 0.0
     tracker_realized_pnl_egp: float = 0.0
     tracker_fees_paid_egp: float = 0.0
+    fee_profile_id: str = "statutory_t1"
+    max_adv_participation_pct: float = 10.0
+    max_price_age_sessions: int = 5
+    cash_buffer_pct: float = 0.0
+    rebalance_cash_budget_egp: float = 0.0
+    cash_constrained: bool = False
+    stale_blocked_count: int = 0
+    liquidity_capped_count: int = 0
     risk_alerts: list[str] = Field(default_factory=list)
     rows: list[LakehouseAlphaRow]

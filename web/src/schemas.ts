@@ -1772,6 +1772,10 @@ export const LakehouseAlphaRow = z.object({
   unrealized_pnl_egp: z.number().nullable().optional(),
   unrealized_pnl_pct: z.number().nullable().optional(),
   current_weight_pct: z.number().default(0),
+  price_age_sessions: z.number().default(0),
+  stale_blocked: z.boolean().default(false),
+  liquidity_capped: z.boolean().default(false),
+  cash_constrained: z.boolean().default(false),
 });
 
 export const LakehouseRegimePoint = z.object({
@@ -1854,6 +1858,8 @@ export const BacktestAnnualRow = z.object({
   bm_usd_pct: z.number(),
   alpha_usd_pct: z.number(),
   pct_hedged: z.number(),
+  real_complete: z.boolean().default(true),
+  usd_complete: z.boolean().default(true),
 });
 
 export const LakehouseAlphaBacktest = z.object({
@@ -1868,6 +1874,23 @@ export const LakehouseAlphaBacktest = z.object({
   shariah_only: z.boolean(),
   hedge_mode: z.string(),
   rt_cost_bps: z.number(),
+  fee_profile_id: z.string().default("statutory_t1"),
+  slippage_bps: z.number().default(0),
+  max_adv_participation_pct: z.number().default(10),
+  settlement_sessions: z.number().default(2),
+  fill_basis: z.string().default("next_close"),
+  total_fees_egp: z.number().default(0),
+  unfilled_orders_count: z.number().default(0),
+  liquidity_capped_orders_count: z.number().default(0),
+  real_data_available: z.boolean().default(true),
+  usd_data_available: z.boolean().default(true),
+  gold_data_available: z.boolean().default(true),
+  tbill_data_available: z.boolean().default(true),
+  missing_cpi_months: z.number().default(0),
+  missing_fx_months: z.number().default(0),
+  missing_gold_months: z.number().default(0),
+  missing_tbill_months: z.number().default(0),
+  data_quality_warnings: z.array(z.string()).default([]),
   avg_monthly_turnover_pct: z.number(),
   pct_months_hedged: z.number(),
   nominal: BacktestMetricSet,
@@ -2013,6 +2036,14 @@ export const LakehouseAlphaScanner = z.object({
   tracker_unrealized_pnl_egp: z.number().default(0),
   tracker_realized_pnl_egp: z.number().default(0),
   tracker_fees_paid_egp: z.number().default(0),
+  fee_profile_id: z.string().default("statutory_t1"),
+  max_adv_participation_pct: z.number().default(10),
+  max_price_age_sessions: z.number().default(5),
+  cash_buffer_pct: z.number().default(0),
+  rebalance_cash_budget_egp: z.number().default(0),
+  cash_constrained: z.boolean().default(false),
+  stale_blocked_count: z.number().default(0),
+  liquidity_capped_count: z.number().default(0),
   risk_alerts: z.array(z.string()).default([]),
   rows: z.array(LakehouseAlphaRow),
 });

@@ -1,10 +1,15 @@
 # T-151: Audit Batch 1 — Portfolio Accuracy, Security & Privacy (A03, A04, A05, A08)
 
-- **Status:** IN_PROGRESS
-- **Branch:** `task/T-151`
-- **Worktree:** `C:\Users\mofah\Desktop\AQR-EGX-wt\T-151`
+- **Status:** DONE (Integrated locally at `191d680`; NOT pushed)
+- **Branch:** `task/T-151` (`b3d6db0`, pre-fix `169b789`)
+- **Worktree:** `C:\Users\mofah\Desktop\AQR-EGX-wt\T-151` & detached `T-151-check` (`191d680`)
 - **Parent:** `7f8cf8b`
 - **Audit Findings Addressed:** `A03`, `A04`, `A05`, `A08`
+
+## Verification Evidence
+- Branch PASS (`b3d6db0`): `outputs/tasks/T-151/runs/20261205T140215265Z_f02810_169b7895/stamp.json` (60/60 backend pytest + `tsc --noEmit` + 53/53 Vitest / 749/749 tests).
+- Independent Pro review (`b635c7c8-df0a-4da9-bf18-654a1549bd35`): **APPROVED** (`b3d6db0`, all 13 Round-1 items resolved).
+- Detached check PASS (`191d680`): `outputs/tasks/T-151/runs/20261205T140720580Z_0a7de4_191d6805/stamp.json` (60/60 pytest).
 
 ## Scope
 - **A03 (Portfolio Tracker Accounting):** Build `src/egxlab/ledger/tracker.py` using `Decimal` arithmetic; reject overselling, insufficient cash, invalid quantities/prices/fees, and duplicate `tx_id` submissions; support weighted-average cost basis, configurable fee profiles (`egxlab.execution.fees` / `egx-statutory`), cash flows (`DEPOSIT`, `WITHDRAWAL`), `DIVIDEND`, and `SPLIT`; remove `[-100:]` journal truncation.

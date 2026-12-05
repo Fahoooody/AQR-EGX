@@ -658,8 +658,20 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         mode = request.query_params.get("mode") or "target"
         min_trade = _fopt("min_trade_egp", 1000.0)
         shariah_only = _bopt("shariah_only", False)
+        fee_profile_id = (request.query_params.get("fee_profile_id") or "").strip() or None
+        max_adv_pct = _fopt("max_adv_participation_pct")
+        max_price_age = _qp_strict_int(request, "max_price_age_sessions", 5) if "max_price_age_sessions" in request.query_params else 5
+        cash_buffer_pct = _fopt("cash_buffer_pct", 0.0) or 0.0
+        as_of_raw = (request.query_params.get("as_of_date") or "").strip()
+        as_of_d = date.fromisoformat(as_of_raw) if as_of_raw else None
+        kt_raw = (request.query_params.get("knowledge_ts") or "").strip()
+        kt_dt = LAKE._parse_kt_iso(kt_raw) if kt_raw else None
+        if kt_raw and kt_dt is None:
+            raise ValueError("knowledge_ts must be ISO-8601 timestamp")
 
         sp = LAKE.load_scanner_portfolio(aer_holdings_path, mode=settings.mode, home_dir=settings.home)
+        if fee_profile_id is None and sp.fee_profile_id:
+            fee_profile_id = sp.fee_profile_id
         if "exclude_tickers" in request.query_params:
             excl_tickers = [x.strip().upper() for x in (request.query_params.get("exclude_tickers") or "").split(",") if x.strip()]
         else:
@@ -684,6 +696,12 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
             fees_paid_egp=sp.total_fees_egp if led_src == "scanner_portfolio" else 0.0,
             alert_drawdown_52w_pct=sp.alert_drawdown_52w_pct,
             alert_stop_loss_pct=sp.alert_stop_loss_pct,
+            as_of_date=as_of_d,
+            knowledge_ts=kt_dt,
+            fee_profile_id=fee_profile_id,
+            max_adv_participation_pct=max_adv_pct,
+            max_price_age_sessions=max_price_age,
+            cash_buffer_pct=cash_buffer_pct,
             aer_db_path=aer_db_path,
             enrichment_home=enrichment_home,
             mode_env=settings.mode,
@@ -704,6 +722,20 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         min_adv = float(request.query_params.get("min_adv_egp") or 500_000.0)
         rt_bps = float(request.query_params.get("rt_cost_bps") or 100.0)
         shariah_only = (request.query_params.get("shariah_only") or "").lower() not in ("", "0", "false", "no")
+        fee_profile_id = (request.query_params.get("fee_profile_id") or "").strip() or None
+        slippage_bps = float(request.query_params.get("slippage_bps") or 0.0)
+        max_adv_pct = float(request.query_params.get("max_adv_participation_pct") or 10.0)
+        capital_egp = float(request.query_params.get("capital_egp") or 1_000_000.0)
+        settlement_sessions = _qp_strict_int(request, "settlement_sessions", 2) if "settlement_sessions" in request.query_params else 2
+        fill_basis = request.query_params.get("fill_basis") or "next_close"
+        sd_raw = (request.query_params.get("start_date") or "").strip()
+        ed_raw = (request.query_params.get("end_date") or "").strip()
+        start_d = date.fromisoformat(sd_raw) if sd_raw else None
+        end_d = date.fromisoformat(ed_raw) if ed_raw else None
+        kt_raw = (request.query_params.get("knowledge_ts") or "").strip()
+        kt_dt = LAKE._parse_kt_iso(kt_raw) if kt_raw else None
+        if kt_raw and kt_dt is None:
+            raise ValueError("knowledge_ts must be ISO-8601 timestamp")
         sp = LAKE.load_scanner_portfolio(aer_holdings_path, mode=settings.mode, home_dir=settings.home)
         if "exclude_tickers" in request.query_params:
             excl = [x.strip().upper() for x in (request.query_params.get("exclude_tickers") or "").split(",") if x.strip()]
@@ -712,6 +744,10 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         data = LAKE.alpha_backtest(
             sort=sort, top_n=top_n, min_adv_egp=min_adv, max_sector_pct=max_sector,
             shariah_only=shariah_only, hedge_mode=hedge_mode, rt_cost_bps=rt_bps,
+            fee_profile_id=fee_profile_id, slippage_bps=slippage_bps,
+            max_adv_participation_pct=max_adv_pct, capital_egp=capital_egp,
+            settlement_sessions=settlement_sessions, fill_basis=fill_basis,
+            start_date=start_d, end_date=end_d, knowledge_ts=kt_dt,
             exclude_tickers=excl, enrichment_home=enrichment_home,
             mode_env=settings.mode, home_dir=settings.home,
         )
