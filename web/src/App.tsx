@@ -300,6 +300,14 @@ export function App() {
         <button
           type="button"
           className="hg-launcher"
+          aria-current={url.view === "terminal" && url.panel === "alpha" ? "page" : undefined}
+          onClick={() => go({ view: "terminal", ws: "research", panel: "alpha" }, true)}
+        >
+          <span>Alpha Scanner</span>
+        </button>
+        <button
+          type="button"
+          className="hg-launcher"
           aria-expanded={hydrogenOpen}
           aria-label="Open Hydrogen Jarvis assistant"
           onClick={() => setHydrogenOpen((v) => {
