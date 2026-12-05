@@ -1783,13 +1783,16 @@ export const LakehouseRegimePoint = z.object({
 });
 
 export const TrackerFill = z.object({
+  tx_id: z.string().nullable().optional(),
   ts: z.string().default(""),
   ticker: z.string(),
-  side: z.enum(["BUY", "SELL"]),
-  shares: z.number(),
+  side: z.enum(["BUY", "SELL", "DEPOSIT", "WITHDRAWAL", "DIVIDEND", "SPLIT"]),
+  shares: z.number().default(1),
   price: z.number(),
-  fees: z.number().default(0),
+  fees: z.number().nullable().optional(),
   realized_pnl: z.number().nullable().optional(),
+  cash_delta: z.number().nullable().optional(),
+  fee_profile_id: z.string().nullable().optional(),
   note: z.string().default(""),
 });
 
@@ -1802,9 +1805,12 @@ export const ScannerPortfolioOut = z.object({
   avg_costs: z.record(z.string(), z.number()).default({}),
   realized_pnl_egp: z.number().default(0),
   total_fees_egp: z.number().default(0),
+  dividends_received_egp: z.number().default(0),
   trades: z.array(TrackerFill).default([]),
   alert_drawdown_52w_pct: z.number().default(12),
   alert_stop_loss_pct: z.number().default(10),
+  fee_profile_id: z.string().nullable().optional(),
+  storage_path: z.string().nullable().optional(),
 });
 
 export const EodRefreshOut = z.object({
@@ -1939,6 +1945,13 @@ export const TrackerPerformanceOut = z.object({
   realized_pnl_egp: z.number().default(0),
   total_pnl_egp: z.number().default(0),
   total_fees_egp: z.number().default(0),
+  dividends_received_egp: z.number().default(0),
+  net_contributions_egp: z.number().default(0),
+  twrr_pct: z.number().nullable().optional(),
+  performance_basis: z.enum(["ACTUAL_TRACKED", "HYPOTHETICAL_STATIC_HOLDINGS", "EMPTY"]).default("EMPTY"),
+  inception_date: z.string().nullable().optional(),
+  corporate_actions_applied: z.array(z.string()).default([]),
+  methodology_note: z.string().default(""),
   trades_count: z.number().default(0),
   closed_trades_count: z.number().default(0),
   win_rate_pct: z.number().nullable().optional(),

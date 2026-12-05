@@ -343,7 +343,7 @@ def test_tv_eod_bars_cost_basis_backtest_and_daily_brief(lake, client, snap, tmp
     brief_md = client.get("/api/v1/research/daily-brief?format=md")
     assert brief_md.status_code == 200 and "text/markdown" in brief_md.headers["content-type"]
     assert "# EGX Quant Lab" in brief_md.text
-    assert (tmp_path / "aer" / "data" / "daily_action_brief.md").is_file()
+    assert (tmp_path / "home" / "reports" / "daily_action_brief.md").is_file()
 
     # 5. Customizable risk-alert thresholds persist in holdings.json and control stop-loss alerts
     upd = client.post(

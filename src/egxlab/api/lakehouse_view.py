@@ -57,8 +57,21 @@ class Unavailable(Exception):
     """No lakehouse at the configured home (served as 503)."""
 
 
-def home() -> Path:
-    h = Path(os.environ.get("EGXLAB_LAKEHOUSE", DEFAULT_HOME))
+def home(*, mode: str = "real", home_dir: Path | None = None) -> Path:
+    env_lake = (os.environ.get("EGXLAB_LAKEHOUSE") or "").strip()
+    if mode != "real":
+        if env_lake:
+            cand = Path(env_lake)
+            if cand.resolve() != Path(DEFAULT_HOME).resolve() and (cand / "lake.duckdb").exists():
+                return cand
+        if home_dir is not None:
+            demo_lake = Path(home_dir) / "lakehouse"
+            if (demo_lake / "lake.duckdb").exists():
+                return demo_lake
+        raise Unavailable(
+            "Lakehouse is isolated in demo mode. Switch to real mode or set EGXLAB_LAKEHOUSE to a dedicated demo lakehouse."
+        )
+    h = Path(env_lake or DEFAULT_HOME)
     if not (h / "lake.duckdb").exists():
         raise Unavailable(f"No lakehouse at {h}. Build one (egxlab lakehouse build) or set EGXLAB_LAKEHOUSE to its folder.")
     return h
@@ -83,8 +96,8 @@ def _batches(h: Path) -> tuple[str, int, list[dict]]:
         {"batch_id": k, "reason": str(v.get("reason", "")), "excluded_at": str(v.get("excluded_at", ""))} for k, v in excl.items()]
 
 
-def status() -> A.LakehouseStatus:
-    h = home()
+def status(*, mode: str = "real", home_dir: Path | None = None) -> A.LakehouseStatus:
+    h = home(mode=mode, home_dir=home_dir)
     m = _snapshot(h) or {}
     _, n, excl = _batches(h)
     with closing(Lakehouse(h).connect(read_only=True)) as con:
@@ -118,11 +131,11 @@ def _viewer(types: dict[str, str]) -> dict[str, str]:
     return out
 
 
-def table(name: str, q: dict[str, str], *, viewer: bool) -> tuple[pa.Table, str]:
+def table(name: str, q: dict[str, str], *, viewer: bool, mode: str = "real", home_dir: Path | None = None) -> tuple[pa.Table, str]:
     """The allow-listed view `name` filtered by q (isin, from, to, columns, limit); returns it with the snapshot id."""
     if name not in VIEWS:
         raise NotFound(f"No such lakehouse view {name!r}. Available: {', '.join(sorted(VIEWS))}.")
-    h = home()
+    h = home(mode=mode, home_dir=home_dir)
     isins = [x.strip().upper() for x in (q.get("isin") or "").split(",") if x.strip()]
     if len(isins) > MAX_ISINS or any(not ISIN.match(x) for x in isins):
         raise ValueError(f"isin must be up to {MAX_ISINS} comma-separated ISIN codes")
@@ -188,8 +201,15 @@ def _zscore_cs(s: pd.Series) -> pd.Series:
     return ((s - float(valid.mean())) / float(valid.std(ddof=1))).clip(-3.0, 3.0).fillna(0.0)
 
 
-def _load_tv_ratios(enrichment_home: Path | None) -> dict[str, dict[str, Any]]:
-    base = Path(enrichment_home) if enrichment_home is not None else (DEFAULT_ENRICHMENT if DEFAULT_ENRICHMENT.exists() else None)
+def _load_tv_ratios(enrichment_home: Path | None, *, mode: str = "real") -> dict[str, dict[str, Any]]:
+    if mode != "real":
+        if enrichment_home is None:
+            return {}
+        base: Path | None = Path(enrichment_home)
+        if base.resolve() == DEFAULT_ENRICHMENT.resolve():
+            return {}
+    else:
+        base = Path(enrichment_home) if enrichment_home is not None else (DEFAULT_ENRICHMENT if DEFAULT_ENRICHMENT.exists() else None)
     if base is None:
         return {}
     tv_path = base / "tradingview_egypt_fundamentals.json"
@@ -241,8 +261,14 @@ def _cap_sector_weights(weights: pd.Series, sectors: dict[str, str], max_sector_
     return (w / tot_final) if tot_final > 0.0 else w
 
 
-def _load_aer_held_tickers() -> set[str]:
-    p = ROOT / "aer" / "config" / "holdings.json"
+def _load_aer_held_tickers(*, mode: str = "real", home_dir: Path | None = None, holdings_path: Path | None = None) -> set[str]:
+    if mode != "real" and holdings_path is None:
+        p = default_portfolio_path_proxy(mode=mode, home_dir=home_dir)
+    else:
+        from egxlab.ledger.tracker import default_portfolio_path, maybe_migrate_legacy_portfolio
+
+        p = default_portfolio_path(mode=mode, home_dir=home_dir, explicit=holdings_path)
+        maybe_migrate_legacy_portfolio(p, mode=mode)
     if not p.is_file():
         return set()
     try:
@@ -254,171 +280,37 @@ def _load_aer_held_tickers() -> set[str]:
         return set()
 
 
-def load_scanner_portfolio(holdings_path: Path | None = None) -> A.ScannerPortfolioOut:
-    """Read saved share positions, avg costs, settled cash, trades, and exclusions from holdings config (read-only)."""
-    p = Path(holdings_path) if holdings_path is not None else (ROOT / "aer" / "config" / "holdings.json")
-    if not p.is_file():
-        return A.ScannerPortfolioOut(ok=True, message="No portfolio tracker file yet.")
-    try:
-        d = json.loads(p.read_text(encoding="utf-8"))
-    except Exception:
-        return A.ScannerPortfolioOut(ok=True, message="Could not read portfolio tracker file.")
-    raw_pos = d.get("positions") or {}
-    clean_pos = {str(k).strip().upper(): int(v) for k, v in raw_pos.items() if str(k).strip() and int(v or 0) > 0}
-    raw_costs = d.get("avg_costs") or {}
-    clean_costs = {
-        str(k).strip().upper(): round(float(v), 4)
-        for k, v in raw_costs.items()
-        if str(k).strip().upper() in clean_pos and v is not None and float(v) > 0
-    }
-    try:
-        cash = round(max(0.0, float(d.get("cash_egp") or 0.0)), 2)
-    except (TypeError, ValueError):
-        cash = 0.0
-    excl = sorted({str(x).strip().upper() for x in (d.get("excluded_tickers") or []) if str(x).strip()})
-    realized = round(float(d.get("realized_pnl_egp") or 0.0), 2)
-    fees_tot = round(float(d.get("total_fees_egp") or 0.0), 2)
-    trades: list[A.TrackerFill] = []
-    for item in (d.get("trades") or [])[-100:]:
-        try:
-            trades.append(A.TrackerFill(**item))
-        except Exception:
-            continue
-    try:
-        dd_alert = round(min(50.0, max(1.0, float(d.get("alert_drawdown_52w_pct") if d.get("alert_drawdown_52w_pct") is not None else 12.0))), 2)
-    except (TypeError, ValueError):
-        dd_alert = 12.0
-    try:
-        sl_alert = round(min(50.0, max(1.0, float(d.get("alert_stop_loss_pct") if d.get("alert_stop_loss_pct") is not None else 10.0))), 2)
-    except (TypeError, ValueError):
-        sl_alert = 10.0
-    return A.ScannerPortfolioOut(
-        ok=True,
-        message=f"{len(clean_pos)} tracked positions · {len(excl)} excluded",
-        positions=clean_pos,
-        cash_egp=cash,
-        excluded_tickers=excl,
-        avg_costs=clean_costs,
-        realized_pnl_egp=realized,
-        total_fees_egp=fees_tot,
-        trades=trades,
-        alert_drawdown_52w_pct=dd_alert,
-        alert_stop_loss_pct=sl_alert,
-    )
+def default_portfolio_path_proxy(*, mode: str = "real", home_dir: Path | None = None, holdings_path: Path | None = None) -> Path:
+    from egxlab.ledger.tracker import default_portfolio_path
+
+    return default_portfolio_path(mode="real" if mode == "real" else "demo", home_dir=home_dir, explicit=holdings_path)
 
 
-def save_scanner_portfolio(payload: A.ScannerPortfolioIn, holdings_path: Path | None = None) -> A.ScannerPortfolioOut:
-    """Persist scanner portfolio tracker, cost basis, fill log & exclusions atomically."""
-    p = Path(holdings_path) if holdings_path is not None else (ROOT / "aer" / "config" / "holdings.json")
-    p.parent.mkdir(parents=True, exist_ok=True)
-    existing: dict[str, Any] = {}
-    if p.is_file():
-        try:
-            existing = json.loads(p.read_text(encoding="utf-8"))
-        except Exception:
-            existing = {}
+def load_scanner_portfolio(
+    holdings_path: Path | None = None,
+    *,
+    mode: str = "real",
+    home_dir: Path | None = None,
+) -> A.ScannerPortfolioOut:
+    """Read complete portfolio tracker state using Decimal validation and outside-Git runtime storage."""
+    from egxlab.ledger.tracker import default_portfolio_path, load_portfolio
 
-    if payload.log_fill is not None:
-        fill = payload.log_fill
-        raw_pos = existing.get("positions") or payload.positions or {}
-        clean_pos = {str(k).strip().upper(): int(v) for k, v in raw_pos.items() if str(k).strip() and int(v or 0) > 0}
-        raw_costs = existing.get("avg_costs") or payload.avg_costs or {}
-        clean_costs = {str(k).strip().upper(): round(float(v), 4) for k, v in raw_costs.items() if str(k).strip() and v is not None and float(v) > 0}
-        cash = round(max(0.0, float(existing.get("cash_egp", payload.cash_egp) or 0.0)), 2)
-        realized = round(float(existing.get("realized_pnl_egp") or 0.0), 2)
-        fees_tot = round(float(existing.get("total_fees_egp") or 0.0), 2)
-        trades = list(existing.get("trades") or [])
-        excl = sorted({str(x).strip().upper() for x in (existing.get("excluded_tickers") or payload.excluded_tickers) if str(x).strip()})
+    p = default_portfolio_path(mode="real" if mode == "real" else "demo", home_dir=home_dir, explicit=holdings_path)
+    return load_portfolio(p, mode="real" if mode == "real" else "demo")
 
-        tkr = fill.ticker.strip().upper()
-        old_q = clean_pos.get(tkr, 0)
-        old_c = clean_costs.get(tkr)
-        fill_fees = max(0.0, float(fill.fees))
-        fees_tot = round(fees_tot + fill_fees, 2)
-        rz: float | None = None
 
-        if fill.side == "BUY":
-            new_q = old_q + int(fill.shares)
-            if new_q > 0:
-                prev_val = (old_q * old_c) if (old_c is not None and old_q > 0) else 0.0
-                clean_pos[tkr] = new_q
-                clean_costs[tkr] = round((prev_val + fill.shares * fill.price + fill_fees) / new_q, 4)
-            cash = round(max(0.0, cash - (fill.shares * fill.price + fill_fees)), 2)
-        else:
-            sell_q = min(old_q, int(fill.shares)) if old_q > 0 else int(fill.shares)
-            new_q = max(0, old_q - int(fill.shares))
-            if old_c is not None and sell_q > 0:
-                rz = round((fill.price - old_c) * sell_q - fill_fees, 2)
-                realized = round(realized + rz, 2)
-            if new_q > 0:
-                clean_pos[tkr] = new_q
-            else:
-                clean_pos.pop(tkr, None)
-                clean_costs.pop(tkr, None)
-            cash = round(max(0.0, cash + (fill.shares * fill.price - fill_fees)), 2)
+def save_scanner_portfolio(
+    payload: A.ScannerPortfolioIn,
+    holdings_path: Path | None = None,
+    *,
+    mode: str = "real",
+    home_dir: Path | None = None,
+) -> A.ScannerPortfolioOut:
+    """Validate and atomically persist portfolio tracker state using Decimal arithmetic."""
+    from egxlab.ledger.tracker import default_portfolio_path, save_portfolio
 
-        fill_entry = A.TrackerFill(
-            ts=fill.ts or datetime.now(timezone.utc).isoformat(),
-            ticker=tkr,
-            side=fill.side,
-            shares=int(fill.shares),
-            price=float(fill.price),
-            fees=round(fill_fees, 2),
-            realized_pnl=rz,
-            note=fill.note,
-        ).model_dump()
-        trades = (trades + [fill_entry])[-100:]
-    else:
-        clean_pos = {str(k).strip().upper(): int(v) for k, v in payload.positions.items() if str(k).strip() and int(v or 0) > 0}
-        prev_costs = existing.get("avg_costs") or {}
-        merged_costs = {**prev_costs, **(payload.avg_costs or {})}
-        clean_costs = {
-            str(k).strip().upper(): round(float(v), 4)
-            for k, v in merged_costs.items()
-            if str(k).strip().upper() in clean_pos and v is not None and float(v) > 0
-        }
-        cash = round(max(0.0, float(payload.cash_egp)), 2)
-        excl = sorted({str(x).strip().upper() for x in payload.excluded_tickers if str(x).strip()})
-        realized = round(float(existing.get("realized_pnl_egp") or 0.0), 2)
-        fees_tot = round(float(existing.get("total_fees_egp") or 0.0), 2)
-        trades = list(existing.get("trades") or [])[-100:]
-        dd_alert = round(min(50.0, max(1.0, float(payload.alert_drawdown_52w_pct))), 2)
-        sl_alert = round(min(50.0, max(1.0, float(payload.alert_stop_loss_pct))), 2)
-
-    if payload.log_fill is not None:
-        dd_alert = round(min(50.0, max(1.0, float(existing.get("alert_drawdown_52w_pct") or 12.0))), 2)
-        sl_alert = round(min(50.0, max(1.0, float(existing.get("alert_stop_loss_pct") or 10.0))), 2)
-
-    merged = {
-        **existing,
-        "portfolio": existing.get("portfolio") or sorted(clean_pos),
-        "watchlist": existing.get("watchlist") or [],
-        "positions": clean_pos,
-        "avg_costs": clean_costs,
-        "cash_egp": cash,
-        "excluded_tickers": excl,
-        "realized_pnl_egp": realized,
-        "total_fees_egp": fees_tot,
-        "trades": trades,
-        "alert_drawdown_52w_pct": dd_alert,
-        "alert_stop_loss_pct": sl_alert,
-    }
-    tmp = p.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(merged, indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, p)
-    return A.ScannerPortfolioOut(
-        ok=True,
-        message=f"Saved {len(clean_pos)} positions, {cash:,.0f} EGP cash, {len(excl)} excluded tickers.",
-        positions=clean_pos,
-        cash_egp=cash,
-        excluded_tickers=excl,
-        avg_costs=clean_costs,
-        realized_pnl_egp=realized,
-        total_fees_egp=fees_tot,
-        trades=[A.TrackerFill(**t) for t in trades],
-        alert_drawdown_52w_pct=dd_alert,
-        alert_stop_loss_pct=sl_alert,
-    )
+    p = default_portfolio_path(mode="real" if mode == "real" else "demo", home_dir=home_dir, explicit=holdings_path)
+    return save_portfolio(payload, p, mode="real" if mode == "real" else "demo")
 
 
 def read_ledger_positions(svc: ReadService) -> tuple[dict[str, int], float]:
@@ -477,9 +369,13 @@ def read_ledger_positions(svc: ReadService) -> tuple[dict[str, int], float]:
     return positions, cash_settled
 
 
-def _load_aer_overlays(aer_db_path: Path | None, as_of: date) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+def _load_aer_overlays(aer_db_path: Path | None, as_of: date, *, mode: str = "real") -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
     """Read upcoming events and recent material/directional news from AER DuckDB read-only."""
-    db = Path(aer_db_path) if aer_db_path is not None else (ROOT / "aer" / "data" / "aer.duckdb")
+    default_db = ROOT / "aer" / "data" / "aer.duckdb"
+    if mode != "real":
+        if aer_db_path is None or Path(aer_db_path).resolve() == default_db.resolve():
+            return {}, {}
+    db = Path(aer_db_path) if aer_db_path is not None else default_db
     if not db.is_file():
         return {}, {}
     ev_map: dict[str, dict[str, Any]] = {}
@@ -596,7 +492,9 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
                   avg_costs: dict[str, float] | None = None,
                   realized_pnl_egp: float = 0.0, fees_paid_egp: float = 0.0,
                   alert_drawdown_52w_pct: float = 12.0, alert_stop_loss_pct: float = 10.0,
-                  aer_db_path: Path | None = None, enrichment_home: Path | None = None) -> A.LakehouseAlphaScanner:
+                  aer_db_path: Path | None = None, enrichment_home: Path | None = None,
+                  mode_env: str = "real", home_dir: Path | None = None,
+                  holdings_path: Path | None = None) -> A.LakehouseAlphaScanner:
     """Live Multi-Factor / 52W-High+LowVol cross-sectional ranking + capped skfolio HRP weights + P&L / alerts."""
     if sort not in ("mf_hrp", "hdlv_hrp"):
         raise ValueError("sort must be 'mf_hrp' or 'hdlv_hrp'")
@@ -609,29 +507,30 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
     if not 5.0 <= max_sector_pct <= 100.0:
         raise ValueError("max_sector_pct must be between 5 and 100")
 
-    h = home()
+    h = home(mode=mode_env, home_dir=home_dir)
     snap = Lakehouse(h)._latest_snapshot()
     if snap is None:
         raise Unavailable("no research snapshot yet")
     m = json.loads((snap / "manifest.json").read_text(encoding="utf-8"))
-    tv_file = (Path(enrichment_home) if enrichment_home is not None else DEFAULT_ENRICHMENT) / "tradingview_egypt_fundamentals.json"
-    tv_mtime = tv_file.stat().st_mtime if tv_file.is_file() else 0.0
-    held_path = ROOT / "aer" / "config" / "holdings.json"
+    eff_enrich = Path(enrichment_home) if enrichment_home is not None else (DEFAULT_ENRICHMENT if mode_env == "real" else None)
+    tv_file = (eff_enrich / "tradingview_egypt_fundamentals.json") if eff_enrich is not None else None
+    tv_mtime = tv_file.stat().st_mtime if (tv_file is not None and tv_file.is_file()) else 0.0
+    held_path = default_portfolio_path_proxy(mode=mode_env, home_dir=home_dir, holdings_path=holdings_path)
     held_mtime = held_path.stat().st_mtime if held_path.is_file() else 0.0
-    aer_db = Path(aer_db_path) if aer_db_path is not None else (ROOT / "aer" / "data" / "aer.duckdb")
-    aer_mtime = aer_db.stat().st_mtime if aer_db.is_file() else 0.0
+    aer_db = Path(aer_db_path) if aer_db_path is not None else (ROOT / "aer" / "data" / "aer.duckdb" if mode_env == "real" else None)
+    aer_mtime = aer_db.stat().st_mtime if (aer_db is not None and aer_db.is_file()) else 0.0
     led_pos = {str(k).upper(): int(v) for k, v in (ledger_positions or {}).items() if int(v) > 0}
     cost_map = {str(k).upper(): round(float(v), 4) for k, v in (avg_costs or {}).items() if v is not None and float(v) > 0}
     excl_list = sorted({str(t).strip().upper() for t in (exclude_tickers or ()) if str(t).strip()})
     excl_set = set(excl_list)
     cache_key = (
-        str(h), m["snapshot_id"], sort, top_n, float(min_adv_egp), float(capital_egp),
+        mode_env, str(h), m["snapshot_id"], sort, top_n, float(min_adv_egp), float(capital_egp),
         bool(exclude_insider_sell), bool(exclude_thin_adv), float(max_sector_pct),
         max_pe, min_roe, mode, float(min_trade_egp), bool(shariah_only),
         tuple(sorted(led_pos.items())), round(float(ledger_cash_egp), 2), ledger_source,
         tuple(sorted(cost_map.items())), round(float(realized_pnl_egp), 2), round(float(fees_paid_egp), 2),
         round(float(alert_drawdown_52w_pct), 2), round(float(alert_stop_loss_pct), 2),
-        tuple(excl_list), str(enrichment_home or ""), tv_mtime, held_mtime, aer_mtime,
+        tuple(excl_list), str(eff_enrich or ""), tv_mtime, str(held_path), held_mtime, aer_mtime,
     )
     if cache_key in _ALPHA_CACHE:
         return _ALPHA_CACHE[cache_key]
@@ -765,9 +664,9 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
         sent_df = con.execute("SELECT isin, AVG(score_pos - score_neg) AS sent_tilt FROM text_sentiment "
                               "WHERE isin IS NOT NULL GROUP BY 1").df().set_index("isin")
 
-    tv_map = _load_tv_ratios(enrichment_home)
-    held_tickers = _load_aer_held_tickers()
-    aer_events, aer_news = _load_aer_overlays(aer_db_path, t_live.date())
+    tv_map = _load_tv_ratios(enrichment_home, mode=mode_env)
+    held_tickers = _load_aer_held_tickers(mode=mode_env, home_dir=home_dir, holdings_path=holdings_path) if (mode_env == "real" or holdings_path is not None) else set()
+    aer_events, aer_news = _load_aer_overlays(aer_db_path, t_live.date(), mode=mode_env)
 
     def _f(v: Any) -> float | None:
         if v is None or pd.isna(v):
@@ -1157,6 +1056,8 @@ def alpha_backtest(
     rt_cost_bps: float = 100.0,
     exclude_tickers: Sequence[str] | None = None,
     enrichment_home: Path | None = None,
+    mode_env: str = "real",
+    home_dir: Path | None = None,
 ) -> A.LakehouseAlphaBacktest:
     """Strictly causal monthly walk-forward backtest of Alpha & HRP strategy across Nominal / Real / USD."""
     if sort not in ("mf_hrp", "hdlv_hrp"):
@@ -1168,16 +1069,17 @@ def alpha_backtest(
     if not 5.0 <= max_sector_pct <= 100.0:
         raise ValueError("max_sector_pct must be between 5 and 100")
 
-    h = home()
+    h = home(mode=mode_env, home_dir=home_dir)
     snap = Lakehouse(h)._latest_snapshot()
     if snap is None:
         raise Unavailable("no research snapshot yet")
     m = json.loads((snap / "manifest.json").read_text(encoding="utf-8"))
     excl_list = sorted({str(t).strip().upper() for t in (exclude_tickers or ()) if str(t).strip()})
     excl_set = set(excl_list)
-    tv_file = (Path(enrichment_home) if enrichment_home is not None else DEFAULT_ENRICHMENT) / "tradingview_egypt_fundamentals.json"
-    tv_mtime = tv_file.stat().st_mtime if tv_file.is_file() else 0.0
-    cache_key = (str(h), m["snapshot_id"], sort, top_n, float(min_adv_egp), float(max_sector_pct), bool(shariah_only), hedge_mode, float(rt_cost_bps), tuple(excl_list), str(enrichment_home or ""), tv_mtime)
+    eff_enrich = Path(enrichment_home) if enrichment_home is not None else (DEFAULT_ENRICHMENT if mode_env == "real" else None)
+    tv_file = (eff_enrich / "tradingview_egypt_fundamentals.json") if eff_enrich is not None else None
+    tv_mtime = tv_file.stat().st_mtime if (tv_file is not None and tv_file.is_file()) else 0.0
+    cache_key = (mode_env, str(h), m["snapshot_id"], sort, top_n, float(min_adv_egp), float(max_sector_pct), bool(shariah_only), hedge_mode, float(rt_cost_bps), tuple(excl_list), str(eff_enrich or ""), tv_mtime)
     if cache_key in _BACKTEST_CACHE:
         return _BACKTEST_CACHE[cache_key]
 
@@ -1212,7 +1114,7 @@ def alpha_backtest(
             "QUALIFY row_number() OVER (PARTITION BY series_id, period_date ORDER BY available_at DESC) = 1"
         ).df()
 
-    tv_map = _load_tv_ratios(enrichment_home)
+    tv_map = _load_tv_ratios(enrichment_home, mode=mode_env)
     sectors_map: dict[str, str] = {}
     shariah_pass_isins: set[str] = set()
     allowed_isins: set[str] = set()
@@ -1454,9 +1356,11 @@ def generate_daily_brief(
     aer_db_path: Path | None = None,
     holdings_path: Path | None = None,
     out_dir: Path | None = None,
+    mode_env: str = "real",
+    home_dir: Path | None = None,
 ) -> A.DailyActionBrief:
     """Generate and persist a RESEARCH_ONLY markdown Daily Action Brief from the live scanner."""
-    sp = load_scanner_portfolio(holdings_path)
+    sp = load_scanner_portfolio(holdings_path, mode=mode_env, home_dir=home_dir)
     pos = ledger_positions if ledger_positions else sp.positions
     cash = ledger_cash_egp if ledger_positions else sp.cash_egp
     src = ledger_source if ledger_positions else ("scanner_portfolio" if sp.positions else "ledger")
@@ -1470,10 +1374,12 @@ def generate_daily_brief(
         alert_drawdown_52w_pct=sp.alert_drawdown_52w_pct,
         alert_stop_loss_pct=sp.alert_stop_loss_pct,
         aer_db_path=aer_db_path, enrichment_home=enrichment_home,
+        mode_env=mode_env, home_dir=home_dir, holdings_path=holdings_path,
     )
     shariah_top = alpha_scanner(
         mode="target", top_n=15, shariah_only=True,
         exclude_tickers=sp.excluded_tickers, aer_db_path=aer_db_path, enrichment_home=enrichment_home,
+        mode_env=mode_env, home_dir=home_dir, holdings_path=holdings_path,
     )
     now_iso = datetime.now(timezone.utc).isoformat()
     buys = [r for r in rebal.rows if r.action == "BUY"][:8]
@@ -1504,7 +1410,12 @@ def generate_daily_brief(
         lines.append(f"- `{r.ticker}` ({r.sector or '—'}) — Wt `{r.hrp_weight_pct}%` · Close `{r.close}` · Q4 `{r.quality_score_4 if r.quality_score_4 is not None else '—'}/4`{ev}")
     md = "\n".join(lines) + "\n"
 
-    target_dir = Path(out_dir) if out_dir is not None else (ROOT / "aer" / "data")
+    if out_dir is not None:
+        target_dir = Path(out_dir)
+    elif home_dir is not None:
+        target_dir = Path(home_dir) / "reports"
+    else:
+        target_dir = default_portfolio_path_proxy(mode=mode_env, home_dir=home_dir, holdings_path=holdings_path).parent / "reports"
     brief_path: str | None = None
     try:
         target_dir.mkdir(parents=True, exist_ok=True)
@@ -1563,13 +1474,17 @@ def run_eod_refresh(
     enrichment_home: Path | None = None,
     aer_db_path: Path | None = None,
     holdings_path: Path | None = None,
+    mode_env: str = "real",
+    home_dir: Path | None = None,
 ) -> A.EodRefreshOut:
     """Refresh TradingView EOD bars, materialize a new research snapshot, clear caches, and emit Daily Action Brief."""
+    if mode_env != "real":
+        return A.EodRefreshOut(ok=False, message="Refused: EOD refresh is disabled in demo mode.")
     from egxlab.lakehouse.research_snapshot import build_research_snapshot
     from egxlab.lakehouse.sources.bars_tv import append_tv_eod_bars, refresh_tradingview_json
 
     t0 = time.perf_counter()
-    h = home()
+    h = home(mode=mode_env, home_dir=home_dir)
     enrich = Path(enrichment_home) if enrichment_home is not None else DEFAULT_ENRICHMENT
     tv_path, tv_rows, _ = refresh_tradingview_json(enrich)
     now = datetime.now(timezone.utc)
@@ -1577,7 +1492,7 @@ def run_eod_refresh(
     snap = build_research_snapshot(h, knowledge_ts=datetime.now(timezone.utc))
     _ALPHA_CACHE.clear()
     _BACKTEST_CACHE.clear()
-    brief = generate_daily_brief(enrichment_home=enrich, aer_db_path=aer_db_path, holdings_path=holdings_path)
+    brief = generate_daily_brief(enrichment_home=enrich, aer_db_path=aer_db_path, holdings_path=holdings_path, mode_env=mode_env, home_dir=home_dir)
     elapsed = round(time.perf_counter() - t0, 2)
     return A.EodRefreshOut(
         ok=True,
@@ -1591,15 +1506,25 @@ def run_eod_refresh(
     )
 
 
-def tracker_performance(*, holdings_path: Path | None = None) -> A.TrackerPerformanceOut:
-    """Compute per-ticker attribution, closed-fill stats, and 60-session NAV curve from Portfolio Tracker."""
-    sp = load_scanner_portfolio(holdings_path)
+def tracker_performance(
+    *,
+    holdings_path: Path | None = None,
+    mode_env: str = "real",
+    home_dir: Path | None = None,
+    corporate_actions: Sequence[dict[str, Any]] = (),
+) -> A.TrackerPerformanceOut:
+    """Compute chronological per-ticker attribution, closed-fill stats, TWRR, and NAV curve from Portfolio Tracker."""
+    from egxlab.ledger.performance import reconstruct_tracker_performance
+
+    sp = load_scanner_portfolio(holdings_path, mode=mode_env, home_dir=home_dir)
     as_of_str = ""
     closes_by_tkr: dict[str, float] = {}
-    curve: list[A.TrackerEquityPoint] = []
+    closes_by_date: dict[date, dict[str, Decimal]] = {}
+    bm_returns_by_date: dict[date, Decimal] = {}
+    all_dates: list[date] = []
 
     try:
-        h = home()
+        h = home(mode=mode_env, home_dir=home_dir)
         snap = Lakehouse(h)._latest_snapshot()
     except Exception:
         snap = None
@@ -1637,80 +1562,89 @@ def tracker_performance(*, holdings_path: Path | None = None) -> A.TrackerPerfor
                 if tkr and cval is not None and math.isfinite(float(cval)) and float(cval) > 0:
                     closes_by_tkr[tkr] = float(cval)
 
-            held_isins = {tkr_to_isin[t]: q for t, q in sp.positions.items() if t in tkr_to_isin and q > 0}
-            cutoff_day = max_day - timedelta(days=105)
-            recent_pdf = ret_df.filter(pl.col("trade_date") >= cutoff_day).to_pandas()
-            if not recent_pdf.empty and held_isins:
-                recent_pdf["trade_date"] = pd.to_datetime(recent_pdf["trade_date"])
-                c_piv = recent_pdf.pivot(index="trade_date", columns="isin", values="close").sort_index().ffill()
-                r_piv = recent_pdf.pivot(index="trade_date", columns="isin", values="ret_nominal").sort_index().fillna(0.0).clip(-0.25, 0.25)
-                tail_dates = c_piv.index[-60:]
-                cost_basis_tot = sum(
-                    sp.positions.get(isin_to_tkr[isin], 0) * (sp.avg_costs.get(isin_to_tkr[isin]) or closes_by_tkr.get(isin_to_tkr[isin], 0.0))
-                    for isin in held_isins
-                )
-                bm_eq = (1.0 + r_piv.reindex(tail_dates).mean(axis=1).fillna(0.0)).cumprod()
-                bm_base = float(bm_eq.iloc[0]) if len(bm_eq) > 0 and float(bm_eq.iloc[0]) > 0 else 1.0
-                nav0: float | None = None
-                for dt_i in tail_dates:
-                    pos_val = 0.0
-                    for isin, qty in held_isins.items():
-                        px = c_piv.at[dt_i, isin] if isin in c_piv.columns else None
-                        if pd.notna(px):
-                            pos_val += qty * float(px)
-                    nav = round(sp.cash_egp + pos_val, 2)
-                    if nav0 is None:
-                        nav0 = max(nav, 1.0)
-                    bm_val = round(nav0 * (float(bm_eq.loc[dt_i]) / bm_base), 2)
-                    curve.append(A.TrackerEquityPoint(
-                        date=str(dt_i.date()),
-                        nav_egp=nav,
-                        cum_pnl_egp=round(pos_val - cost_basis_tot + sp.realized_pnl_egp, 2),
-                        bm_indexed_egp=bm_val,
-                    ))
+            relevant_tkrs = set(sp.positions) | {str(tr.ticker).strip().upper() for tr in sp.trades}
+            relevant_isins = {tkr_to_isin[t] for t in relevant_tkrs if t in tkr_to_isin}
+            bm_daily_df = (
+                ret_df.group_by("trade_date")
+                .agg(pl.col("ret_nominal").clip(-0.25, 0.25).mean().alias("bm_ret"))
+                .sort("trade_date")
+            )
+            for row in bm_daily_df.iter_rows(named=True):
+                td = row["trade_date"]
+                d_key = td.date() if isinstance(td, datetime) else td
+                all_dates.append(d_key)
+                rv = row["bm_ret"]
+                if rv is not None and math.isfinite(float(rv)):
+                    bm_returns_by_date[d_key] = Decimal(str(rv))
 
-    by_tkr_rz: dict[str, float] = {}
-    by_tkr_fee: dict[str, float] = {}
+            if relevant_isins:
+                px_sub = ret_df.filter(pl.col("isin").is_in(list(relevant_isins)))
+                for row in px_sub.iter_rows(named=True):
+                    tkr = isin_to_tkr.get(str(row["isin"]))
+                    cval = row["close"]
+                    if not tkr or cval is None or not math.isfinite(float(cval)) or float(cval) <= 0:
+                        continue
+                    td = row["trade_date"]
+                    d_key = td.date() if isinstance(td, datetime) else td
+                    closes_by_date.setdefault(d_key, {})[tkr] = Decimal(str(cval))
+
+    latest_dec = {k: Decimal(str(v)) for k, v in closes_by_tkr.items()}
+    curve, perf_meta = reconstruct_tracker_performance(
+        sp=sp,
+        as_of_date=as_of_str,
+        dates=all_dates,
+        closes_by_date=closes_by_date,
+        bm_returns_by_date=bm_returns_by_date,
+        latest_closes=latest_dec,
+        corporate_actions=corporate_actions,
+    )
+
+    by_tkr_rz: dict[str, Decimal] = {}
+    by_tkr_fee: dict[str, Decimal] = {}
     by_tkr_cnt: dict[str, int] = {}
     for tr in sp.trades:
+        if tr.side in ("DEPOSIT", "WITHDRAWAL"):
+            continue
         tkr = tr.ticker.strip().upper()
         by_tkr_cnt[tkr] = by_tkr_cnt.get(tkr, 0) + 1
-        by_tkr_fee[tkr] = by_tkr_fee.get(tkr, 0.0) + float(tr.fees or 0.0)
+        by_tkr_fee[tkr] = by_tkr_fee.get(tkr, Decimal("0")) + Decimal(str(tr.fees or 0))
         if tr.realized_pnl is not None:
-            by_tkr_rz[tkr] = by_tkr_rz.get(tkr, 0.0) + float(tr.realized_pnl)
+            by_tkr_rz[tkr] = by_tkr_rz.get(tkr, Decimal("0")) + Decimal(str(tr.realized_pnl))
 
     all_tkrs = sorted(set(sp.positions) | set(by_tkr_cnt))
-    mv_tot = 0.0
-    unrl_tot = 0.0
+    mv_tot = Decimal("0")
+    unrl_tot = Decimal("0")
     prelim_rows: list[A.TrackerAttributionRow] = []
     for tkr in all_tkrs:
         qty = int(sp.positions.get(tkr, 0))
         avg_c = sp.avg_costs.get(tkr)
         last_c = closes_by_tkr.get(tkr)
-        px_eff = last_c if last_c is not None else avg_c
-        mv = round(qty * px_eff, 2) if (qty > 0 and px_eff is not None) else 0.0
-        unrl = round((last_c - avg_c) * qty, 2) if (qty > 0 and last_c is not None and avg_c is not None) else 0.0
+        px_eff = Decimal(str(last_c)) if last_c is not None else (Decimal(str(avg_c)) if avg_c is not None else None)
+        mv_d = (Decimal(qty) * px_eff) if (qty > 0 and px_eff is not None) else Decimal("0")
+        unrl_d = ((Decimal(str(last_c)) - Decimal(str(avg_c))) * Decimal(qty)) if (qty > 0 and last_c is not None and avg_c is not None) else Decimal("0")
         unrl_pct = round(((last_c / avg_c) - 1.0) * 100.0, 2) if (qty > 0 and last_c is not None and avg_c and avg_c > 0) else None
-        rz = round(by_tkr_rz.get(tkr, 0.0), 2)
-        fees = round(by_tkr_fee.get(tkr, 0.0), 2)
-        mv_tot += mv
-        unrl_tot += unrl
+        rz_d = by_tkr_rz.get(tkr, Decimal("0"))
+        fees_d = by_tkr_fee.get(tkr, Decimal("0"))
+        mv_tot += mv_d
+        unrl_tot += unrl_d
         prelim_rows.append(A.TrackerAttributionRow(
             ticker=tkr,
             shares=qty,
             avg_cost_egp=avg_c,
             last_close=round(last_c, 2) if last_c is not None else None,
-            market_value_egp=mv,
-            unrealized_pnl_egp=unrl,
+            market_value_egp=float(round(mv_d, 2)),
+            unrealized_pnl_egp=float(round(unrl_d, 2)),
             unrealized_pnl_pct=unrl_pct,
-            realized_pnl_egp=rz,
-            fees_egp=fees,
-            total_pnl_egp=round(unrl + rz, 2),
+            realized_pnl_egp=float(round(rz_d, 2)),
+            fees_egp=float(round(fees_d, 2)),
+            total_pnl_egp=float(round(unrl_d + rz_d, 2)),
             trades_count=by_tkr_cnt.get(tkr, 0),
         ))
 
-    tot_eq = round(sp.cash_egp + mv_tot, 2)
-    denom_w = mv_tot if mv_tot > 0 else 1.0
+    tot_eq = round(float(Decimal(str(sp.cash_egp)) + mv_tot), 2)
+    mv_tot_f = float(round(mv_tot, 2))
+    unrl_tot_f = float(round(unrl_tot, 2))
+    denom_w = mv_tot_f if mv_tot_f > 0 else 1.0
     for r in prelim_rows:
         if r.market_value_egp > 0:
             r.weight_pct = round((r.market_value_egp / denom_w) * 100.0, 2)
@@ -1723,12 +1657,19 @@ def tracker_performance(*, holdings_path: Path | None = None) -> A.TrackerPerfor
     return A.TrackerPerformanceOut(
         as_of_date=as_of_str,
         cash_egp=round(sp.cash_egp, 2),
-        market_value_egp=round(mv_tot, 2),
+        market_value_egp=mv_tot_f,
         total_equity_egp=tot_eq,
-        unrealized_pnl_egp=round(unrl_tot, 2),
+        unrealized_pnl_egp=unrl_tot_f,
         realized_pnl_egp=round(sp.realized_pnl_egp, 2),
-        total_pnl_egp=round(unrl_tot + sp.realized_pnl_egp, 2),
+        total_pnl_egp=round(unrl_tot_f + sp.realized_pnl_egp + float(perf_meta["dividends_received_egp"]), 2),
         total_fees_egp=round(sp.total_fees_egp, 2),
+        dividends_received_egp=float(perf_meta["dividends_received_egp"]),
+        net_contributions_egp=float(perf_meta["net_contributions_egp"]),
+        twrr_pct=perf_meta["twrr_pct"],  # type: ignore[arg-type]
+        performance_basis=perf_meta["performance_basis"],  # type: ignore[arg-type]
+        inception_date=perf_meta["inception_date"],  # type: ignore[arg-type]
+        corporate_actions_applied=list(perf_meta["corporate_actions_applied"]),  # type: ignore[arg-type]
+        methodology_note=str(perf_meta["methodology_note"]),
         trades_count=len(sp.trades),
         closed_trades_count=len(sell_rzn),
         win_rate_pct=round((len(wins) / len(sell_rzn)) * 100.0, 1) if sell_rzn else None,

@@ -479,9 +479,16 @@ function TrackerJournalView({ data }: { data: TTrackerPerformanceOut }) {
   return (
     <div className="alpha-card" role="region" aria-label="My Book and Trade Journal">
       <div className="alpha-card-head">
-        <strong>My Book Attribution &amp; Trade Journal {data.as_of_date ? `(${data.as_of_date})` : ""}</strong>
+        <span className="t-row t-wrap">
+          <strong>My Book Attribution &amp; Trade Journal {data.as_of_date ? `(${data.as_of_date})` : ""}</strong>
+          <Chip kind={data.performance_basis === "ACTUAL_TRACKED" ? "live" : "warn"}>
+            {data.performance_basis === "ACTUAL_TRACKED" ? "ACTUAL TRACKED" : data.performance_basis === "HYPOTHETICAL_STATIC_HOLDINGS" ? "HYPOTHETICAL STATIC" : "EMPTY"}
+          </Chip>
+          {data.twrr_pct != null ? <Chip kind="snap">TWRR {fmtSigned(data.twrr_pct, "%")}</Chip> : null}
+        </span>
         <a className="t-iconbtn outline" href={api.trackerTradesExportUrl()} download>Export Trades CSV</a>
       </div>
+      {data.methodology_note ? <div className="small muted">{data.methodology_note}</div> : null}
       <Metrics items={[
         { label: "Total Tracker Equity", value: `${data.total_equity_egp.toLocaleString("en-US")} EGP`,
           sub: `Holdings ${data.market_value_egp.toLocaleString("en-US")} · Cash ${data.cash_egp.toLocaleString("en-US")}` },
@@ -489,8 +496,8 @@ function TrackerJournalView({ data }: { data: TTrackerPerformanceOut }) {
           sub: `Unrl ${fmtSigned(data.unrealized_pnl_egp, " EGP")} · Realized ${fmtSigned(data.realized_pnl_egp, " EGP")}` },
         { label: "Closed Fills Win Rate", value: data.win_rate_pct != null ? `${data.win_rate_pct}%` : "—",
           sub: `${data.closed_trades_count} closed / ${data.trades_count} fills · Avg W ${fmtOpt(data.avg_win_egp)}` },
-        { label: "Cumulative Fees", value: `${data.total_fees_egp.toLocaleString("en-US")} EGP`,
-          sub: `${data.rows.length} tracked ticker(s)` },
+        { label: "Fees & Dividends", value: `${data.total_fees_egp.toLocaleString("en-US")} EGP`,
+          sub: `Div ${data.dividends_received_egp.toLocaleString("en-US")} · Net CF ${data.net_contributions_egp.toLocaleString("en-US")}` },
       ]} />
       {pts.length >= 2 ? (
         <svg viewBox={`0 0 ${W} ${H}`} height={H} className="alpha-svg" role="img" aria-label="Book NAV vs indexed EGX benchmark">
@@ -803,6 +810,7 @@ export function AlphaScannerPanel() {
       excluded_tickers: spData?.excluded_tickers ?? [],
       avg_costs: spData?.avg_costs ?? {},
       log_fill: {
+        tx_id: `ui_${r.ticker.toUpperCase()}_${Date.now()}`,
         ticker: r.ticker.toUpperCase(),
         side: r.delta_shares > 0 ? "BUY" : "SELL",
         shares,
