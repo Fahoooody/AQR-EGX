@@ -291,9 +291,20 @@ export const api = {
     cash_egp: number;
     excluded_tickers: string[];
     avg_costs?: Record<string, number>;
-    log_fill?: { ticker: string; side: "BUY" | "SELL"; shares: number; price: number; fees?: number; note?: string } | null;
+    log_fill?: {
+      tx_id?: string;
+      ticker: string;
+      side: "BUY" | "SELL" | "DEPOSIT" | "WITHDRAWAL" | "DIVIDEND" | "SPLIT";
+      shares: number;
+      price: number;
+      fees?: number;
+      cash_delta?: number;
+      fee_profile_id?: string;
+      note?: string;
+    } | null;
     alert_drawdown_52w_pct?: number;
     alert_stop_loss_pct?: number;
+    fee_profile_id?: string | null;
   }) => send("POST", "/actions/scanner-portfolio", body, S.ScannerPortfolioOut),
   lakehouseAlphaBacktest: (p: {
     sort?: "mf_hrp" | "hdlv_hrp";

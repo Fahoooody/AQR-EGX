@@ -179,14 +179,14 @@ def _read_fallback_holdings(holdings_path: Path) -> tuple[list[str], list[str]]:
     return portfolio, watchlist
 
 
-def _resolve_holdings(svc: ReadService, holdings_path: Path) -> AerHoldingsPayload:
-    fallback_portfolio, watchlist = _read_fallback_holdings(holdings_path)
+def _resolve_holdings(svc: ReadService, holdings_path: Path | None) -> AerHoldingsPayload:
     if svc.mode != "real":
         return AerHoldingsPayload(
-            portfolio=fallback_portfolio,
-            watchlist=watchlist,
-            portfolio_source="aer_config",
+            portfolio=[],
+            watchlist=[],
+            portfolio_source="demo_isolated",
         )
+    fallback_portfolio, watchlist = _read_fallback_holdings(holdings_path) if holdings_path is not None else ([], [])
 
     aqr_tickers: list[str] = []
     seen: set[str] = set()
@@ -264,10 +264,26 @@ def aer_overview(
 ) -> A.Envelope[AerOverviewPayload]:
     """Read AER DuckDB tables strictly ``read_only=True`` in ``real`` mode."""
     vault, scheme = _read_aer_env_settings()
-    resolved_holdings = _resolve_holdings(svc, holdings_path or DEFAULT_AER_HOLDINGS)
+    if svc.mode != "real":
+        return A.Envelope[AerOverviewPayload](
+            meta=svc.meta("RESEARCH"),
+            data=AerOverviewPayload(
+                status="UNAVAILABLE",
+                db_path=None,
+                vault_name=vault,
+                uri_scheme=scheme,
+                holdings=AerHoldingsPayload(portfolio=[], watchlist=[], portfolio_source="demo_isolated"),
+            ),
+        )
+    from egxlab.ledger.tracker import default_portfolio_path, maybe_migrate_legacy_portfolio
+
+    eff_holdings = holdings_path or default_portfolio_path(settings=svc.settings, mode="real")
+    if holdings_path is None:
+        maybe_migrate_legacy_portfolio(eff_holdings, mode="real", legacy_path=DEFAULT_AER_HOLDINGS)
+    resolved_holdings = _resolve_holdings(svc, eff_holdings)
     db_path = aer_db_path or DEFAULT_AER_DB
 
-    if svc.mode != "real" or not db_path.is_file():
+    if not db_path.is_file():
         return A.Envelope[AerOverviewPayload](
             meta=svc.meta("RESEARCH"),
             data=AerOverviewPayload(

@@ -614,12 +614,18 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         return endpoint
 
     def lake_table(request: Request) -> Response:
-        t, snap = LAKE.table(request.path_params["name"], dict(request.query_params), viewer=True)
+        t, snap = LAKE.table(
+            request.path_params["name"], dict(request.query_params), viewer=True,
+            mode=settings.mode, home_dir=settings.home,
+        )
         return Response(LAKE.arrow_bytes(t), media_type=LAKE.ARROW, headers={"x-research-label": LAKE.LABEL, "x-lakehouse-snapshot": snap})
 
     def lake_export(request: Request) -> Response:
         name, fmt = request.path_params["name"], request.query_params.get("format", "csv")
-        t, snap = LAKE.table(name, dict(request.query_params), viewer=False)
+        t, snap = LAKE.table(
+            name, dict(request.query_params), viewer=False,
+            mode=settings.mode, home_dir=settings.home,
+        )
         return Response(LAKE.export_bytes(t, fmt), media_type=LAKE.FORMATS[fmt], headers={
             "content-disposition": f'attachment; filename="{name}.{fmt}"', "x-research-label": LAKE.LABEL, "x-lakehouse-snapshot": snap})
 
@@ -653,7 +659,7 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         min_trade = _fopt("min_trade_egp", 1000.0)
         shariah_only = _bopt("shariah_only", False)
 
-        sp = LAKE.load_scanner_portfolio(aer_holdings_path)
+        sp = LAKE.load_scanner_portfolio(aer_holdings_path, mode=settings.mode, home_dir=settings.home)
         if "exclude_tickers" in request.query_params:
             excl_tickers = [x.strip().upper() for x in (request.query_params.get("exclude_tickers") or "").split(",") if x.strip()]
         else:
@@ -680,6 +686,9 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
             alert_stop_loss_pct=sp.alert_stop_loss_pct,
             aer_db_path=aer_db_path,
             enrichment_home=enrichment_home,
+            mode_env=settings.mode,
+            home_dir=settings.home,
+            holdings_path=aer_holdings_path,
         )
         if request.query_params.get("format") == "csv":
             return Response(LAKE.alpha_csv(data), media_type="text/csv", headers={
@@ -695,7 +704,7 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         min_adv = float(request.query_params.get("min_adv_egp") or 500_000.0)
         rt_bps = float(request.query_params.get("rt_cost_bps") or 100.0)
         shariah_only = (request.query_params.get("shariah_only") or "").lower() not in ("", "0", "false", "no")
-        sp = LAKE.load_scanner_portfolio(aer_holdings_path)
+        sp = LAKE.load_scanner_portfolio(aer_holdings_path, mode=settings.mode, home_dir=settings.home)
         if "exclude_tickers" in request.query_params:
             excl = [x.strip().upper() for x in (request.query_params.get("exclude_tickers") or "").split(",") if x.strip()]
         else:
@@ -704,6 +713,7 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
             sort=sort, top_n=top_n, min_adv_egp=min_adv, max_sector_pct=max_sector,
             shariah_only=shariah_only, hedge_mode=hedge_mode, rt_cost_bps=rt_bps,
             exclude_tickers=excl, enrichment_home=enrichment_home,
+            mode_env=settings.mode, home_dir=settings.home,
         )
         if request.query_params.get("format") == "csv":
             return Response(LAKE.alpha_backtest_csv(data), media_type="text/csv", headers={
@@ -713,7 +723,7 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
 
     def lake_daily_brief(request: Request) -> Response:
         led_pos, led_cash = LAKE.read_ledger_positions(svc)
-        sp = LAKE.load_scanner_portfolio(aer_holdings_path)
+        sp = LAKE.load_scanner_portfolio(aer_holdings_path, mode=settings.mode, home_dir=settings.home)
         data = LAKE.generate_daily_brief(
             ledger_positions=led_pos or None,
             ledger_cash_egp=led_cash if led_pos else sp.cash_egp,
@@ -724,6 +734,8 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
             enrichment_home=enrichment_home,
             aer_db_path=aer_db_path,
             holdings_path=aer_holdings_path,
+            mode_env=settings.mode,
+            home_dir=settings.home,
         )
         if request.query_params.get("format") == "md":
             return Response(data.markdown.encode("utf-8"), media_type="text/markdown; charset=utf-8", headers={
@@ -732,7 +744,9 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         return _ok(A.Envelope[A.DailyActionBrief](meta=svc.meta("RESEARCH", notes=[LAKE.LABEL]), data=data))
 
     def lake_tracker_performance(request: Request) -> Response:
-        data = LAKE.tracker_performance(holdings_path=aer_holdings_path)
+        data = LAKE.tracker_performance(
+            holdings_path=aer_holdings_path, mode_env=settings.mode, home_dir=settings.home,
+        )
         if request.query_params.get("format") == "csv":
             return Response(LAKE.tracker_trades_csv(data), media_type="text/csv", headers={
                 "content-disposition": 'attachment; filename="tracker_trades.csv"',
@@ -875,10 +889,10 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
             svc, p, aer_db_path=aer_db_path,
         )), methods=["POST"]),
         R("/api/v1/research/scanner-portfolio", read(lambda _r: A.Envelope[A.ScannerPortfolioOut](
-            meta=svc.meta("RESEARCH"), data=LAKE.load_scanner_portfolio(aer_holdings_path),
+            meta=svc.meta("RESEARCH"), data=LAKE.load_scanner_portfolio(aer_holdings_path, mode=settings.mode, home_dir=settings.home),
         ))),
         R("/api/v1/actions/scanner-portfolio", write(A.ScannerPortfolioIn, lambda _r, p: A.Envelope[A.ScannerPortfolioOut](
-            meta=svc.meta("RESEARCH"), data=LAKE.save_scanner_portfolio(p, aer_holdings_path),
+            meta=svc.meta("RESEARCH"), data=LAKE.save_scanner_portfolio(p, aer_holdings_path, mode=settings.mode, home_dir=settings.home),
         )), methods=["POST"]),
         R("/api/v1/questions", read(question_list)),
         R("/api/v1/questions/{thread_id}", read(question_detail)),
@@ -921,7 +935,7 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         R("/api/v1/actions/ml-run", write(A.MLRunIn, ml_run), methods=["POST"]),
         R("/api/v1/actions/ml-tune", write(A.MLTuneIn, ml_tune), methods=["POST"]),
         R("/api/v1/lakehouse/status", lake(lambda r: _ok(A.Envelope[A.LakehouseStatus](
-            meta=svc.meta("RESEARCH", notes=[LAKE.LABEL]), data=LAKE.status())))),
+            meta=svc.meta("RESEARCH", notes=[LAKE.LABEL]), data=LAKE.status(mode=settings.mode, home_dir=settings.home))))),
         R("/api/v1/lakehouse/table/{name}", lake(lake_table)),
         R("/api/v1/lakehouse/export/{name}", lake(lake_export)),
         R("/api/v1/lakehouse/alpha-scanner", lake(lake_alpha)),
@@ -931,6 +945,7 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         R("/api/v1/actions/eod-refresh", write(A.EodRefreshIn, lambda _r, _p: A.Envelope[A.EodRefreshOut](
             meta=svc.meta("RESEARCH"), data=LAKE.run_eod_refresh(
                 enrichment_home=enrichment_home, aer_db_path=aer_db_path, holdings_path=aer_holdings_path,
+                mode_env=settings.mode, home_dir=settings.home,
             ),
         )), methods=["POST"]),
         R("/api/v1/quant/engines", read(lambda r: A.Envelope[A.QuantEngines](meta=svc.meta("RESEARCH"), data=quant.engines()))),

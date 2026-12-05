@@ -1965,24 +1965,28 @@ class LakehouseRegimePoint(Model):
 
 
 class TrackerFill(Model):
+    tx_id: str | None = None
     ts: str = ""
     ticker: str
-    side: Literal["BUY", "SELL"]
-    shares: int
+    side: Literal["BUY", "SELL", "DEPOSIT", "WITHDRAWAL", "DIVIDEND", "SPLIT"]
+    shares: StrictInt = 1
     price: float
-    fees: float = 0.0
+    fees: float | None = None
     realized_pnl: float | None = None
+    cash_delta: float | None = None
+    fee_profile_id: str | None = None
     note: str = ""
 
 
 class ScannerPortfolioIn(Model):
-    positions: dict[str, int] = Field(default_factory=dict)
+    positions: dict[str, StrictInt] = Field(default_factory=dict)
     cash_egp: float = 0.0
     excluded_tickers: list[str] = Field(default_factory=list)
     avg_costs: dict[str, float] = Field(default_factory=dict)
     log_fill: TrackerFill | None = None
     alert_drawdown_52w_pct: float = 12.0
     alert_stop_loss_pct: float = 10.0
+    fee_profile_id: str | None = None
 
 
 class ScannerPortfolioOut(Model):
@@ -1994,9 +1998,12 @@ class ScannerPortfolioOut(Model):
     avg_costs: dict[str, float] = Field(default_factory=dict)
     realized_pnl_egp: float = 0.0
     total_fees_egp: float = 0.0
+    dividends_received_egp: float = 0.0
     trades: list[TrackerFill] = Field(default_factory=list)
     alert_drawdown_52w_pct: float = 12.0
     alert_stop_loss_pct: float = 10.0
+    fee_profile_id: str | None = None
+    storage_path: str | None = None
 
 
 class EodRefreshIn(Model):
@@ -2118,6 +2125,13 @@ class TrackerPerformanceOut(Model):
     realized_pnl_egp: float = 0.0
     total_pnl_egp: float = 0.0
     total_fees_egp: float = 0.0
+    dividends_received_egp: float = 0.0
+    net_contributions_egp: float = 0.0
+    twrr_pct: float | None = None
+    performance_basis: Literal["ACTUAL_TRACKED", "HYPOTHETICAL_STATIC_HOLDINGS", "EMPTY"] = "EMPTY"
+    inception_date: str | None = None
+    corporate_actions_applied: list[str] = Field(default_factory=list)
+    methodology_note: str = ""
     trades_count: int = 0
     closed_trades_count: int = 0
     win_rate_pct: float | None = None

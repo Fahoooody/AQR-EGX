@@ -48,9 +48,45 @@ VALID_THEMES = ("dark", "light", "system")
 _SAFE_TOKEN_RE = re.compile(r"[A-Za-z0-9._-]{1,80}")
 _ISIN_RE = re.compile(r"\b([A-Z]{2}[A-Z0-9]{9}[0-9])\b")
 _PRIVATE_PROMPT_RE = re.compile(
-    r"\b(portfolios?|ledger|cash|positions?|holdings?|balances?|fills?|accounts?|books?|overview|daily[\s-]+reports?)\b",
+    r"\b("
+    r"portfolios?|ledger|cash|positions?|holdings?|balances?|fills?|accounts?|books?|overview|daily[\s-]+reports?|"
+    r"my[\s-]+(?:stocks?|shares?|cost|avg[\s-]?cost|average[\s-]?cost|trades?|fills?|exclusions?|tracker|p&?l)|"
+    r"cost[\s-]+basis|realized|unrealized|p&?l|profit[\s-]+(?:or|and)[\s-]+loss|"
+    r"rebalanc(?:e|ing)|daily[\s-]+brief|action[\s-]+brief|risk[\s-]+alerts?|watchlist|"
+    r"deposits?|withdrawals?|trade[\s-]+journal|tracker[\s-]+performance"
+    r")\b",
     re.I,
 )
+_SAFE_UI_CONTEXT_KEYS = frozenset({"view", "theme", "mode", "stock", "report", "market", "series", "anchor"})
+_LOCAL_PATH_RE = re.compile(
+    r"(?:[A-Za-z]:(?:\\\\|/|\\)[^\s\"'}\]]+(?: [^\s\"'}\]]+(?=[\\/]|\.[A-Za-z0-9]{1,8}\b))*|"
+    r"/Users/[^\s\"'}\]]+|/home/[^\s\"'}\]]+|\\\\[A-Za-z0-9._-]+\\[^\s\"'}\]]+)"
+)
+
+
+def _sanitize_ui_context(ui_context: dict[str, Any] | None) -> dict[str, str]:
+    """Allowlist navigation keys and scrub local paths / numeric balances before any cloud Gemini request."""
+    if not isinstance(ui_context, dict):
+        return {}
+    clean: dict[str, str] = {}
+    for k in sorted(_SAFE_UI_CONTEXT_KEYS):
+        v = ui_context.get(k)
+        if isinstance(v, str):
+            raw = v.strip()
+            if not raw:
+                continue
+            if re.match(r"^[A-Za-z]:[\\/]|^/|^\\\\", raw):
+                clean[k] = "[redacted-path]"
+            else:
+                clean[k] = _LOCAL_PATH_RE.sub("[redacted-path]", raw)[:80]
+    return clean
+
+
+def _scrub_private_outbound(text: str) -> str:
+    """Scrub Windows/POSIX filesystem paths from text sent to external Gemini unless opted in."""
+    if _allow_private_cloud():
+        return text
+    return _LOCAL_PATH_RE.sub("[local-path-redacted]", text)
 
 
 def _allow_private_cloud() -> bool:
@@ -406,9 +442,10 @@ class HydrogenService:
         tools = [t.as_gemini_tool() for t in self._cloud_tool_defs()]
         system_instruction = self._system_instruction()
         context_prefix = ""
-        if ui_context:
-            context_prefix = f"[Active UI context: {json.dumps(ui_context, default=str)[:400]}]\n"
-        user_prompt = f"{context_prefix}{message}"
+        safe_ctx = _sanitize_ui_context(ui_context)
+        if safe_ctx:
+            context_prefix = f"[Active UI context: {json.dumps(safe_ctx, default=str)[:400]}]\n"
+        user_prompt = _scrub_private_outbound(f"{context_prefix}{message}")
         store_interaction = False if (_allow_private_cloud() and not _allow_cloud_store()) else True
         next_input: Any = user_prompt
         stateless_history: list[dict[str, Any]] = [
@@ -425,6 +462,9 @@ class HydrogenService:
                 "input": list(stateless_history) if not store_interaction else next_input,
                 "store": store_interaction,
             }
+            if not _allow_private_cloud():
+                # Strip any filesystem paths from serialized payload before external transmission
+                payload = json.loads(_scrub_private_outbound(json.dumps(payload, default=str, ensure_ascii=False)))
             if store_interaction and current_prev:
                 payload["previous_interaction_id"] = current_prev
             try:
@@ -725,8 +765,8 @@ class HydrogenService:
                 {
                     "ok": False,
                     "error": (
-                        f"Tool {name!r} is local-only by default to prevent sending private portfolio, "
-                        "ledger, or book details to Gemini. Set EGXLAB_HYDROGEN_ALLOW_PRIVATE_CLOUD=1 to opt in."
+                        f"Tool {name!r} is local-only by default (stays local by default to prevent sending private portfolio, "
+                        "ledger, brief, or book details to Gemini). Set EGXLAB_HYDROGEN_ALLOW_PRIVATE_CLOUD=1 to opt in."
                     ),
                 },
                 False,
@@ -1027,7 +1067,8 @@ class HydrogenService:
 
     def _tool_get_alpha_scanner(self, args: dict[str, Any], ctx: _ExecutionContext) -> dict[str, Any]:
         mode = str(args.get("mode") or "target").strip().lower()
-        if mode == "rebalance" and getattr(ctx, "is_cloud", False) and not _allow_private_cloud():
+        cloud_private_blocked = getattr(ctx, "is_cloud", False) and not _allow_private_cloud()
+        if mode == "rebalance" and cloud_private_blocked:
             return {
                 "ok": False,
                 "error": (
@@ -1039,14 +1080,18 @@ class HydrogenService:
         top_n = min(max(5, int(args.get("top_n") or 15)), 50)
         capital_egp = float(args.get("capital_egp") or 100_000.0)
         shariah_only = bool(args.get("shariah_only") or False)
-        sp = LAKE.load_scanner_portfolio(self.aer_holdings_path)
         raw_excl = args.get("exclude_tickers")
-        excl = [str(x).strip().upper() for x in raw_excl if str(x).strip()] if isinstance(raw_excl, list) else sp.excluded_tickers
-        led_pos, led_cash = LAKE.read_ledger_positions(self.svc)
-        if led_pos:
-            eff_pos, eff_cash, led_src = led_pos, led_cash, "ledger"
+        if cloud_private_blocked:
+            excl = [str(x).strip().upper() for x in raw_excl if str(x).strip()] if isinstance(raw_excl, list) else []
+            eff_pos, eff_cash, led_src = {}, 0.0, "cloud_redacted"
         else:
-            eff_pos, eff_cash, led_src = sp.positions, sp.cash_egp, ("scanner_portfolio" if sp.positions else "ledger")
+            sp = LAKE.load_scanner_portfolio(self.aer_holdings_path, mode=self.settings.mode, home_dir=self.settings.home)
+            excl = [str(x).strip().upper() for x in raw_excl if str(x).strip()] if isinstance(raw_excl, list) else sp.excluded_tickers
+            led_pos, led_cash = LAKE.read_ledger_positions(self.svc)
+            if led_pos:
+                eff_pos, eff_cash, led_src = led_pos, led_cash, "ledger"
+            else:
+                eff_pos, eff_cash, led_src = sp.positions, sp.cash_egp, ("scanner_portfolio" if sp.positions else "ledger")
         try:
             res = LAKE.alpha_scanner(
                 sort=sort,
@@ -1060,6 +1105,10 @@ class HydrogenService:
                 exclude_tickers=excl,
                 aer_db_path=self.aer_db_path,
                 enrichment_home=self.enrichment_home,
+                mode_env=self.settings.mode,
+                home_dir=self.settings.home,
+                holdings_path=None if cloud_private_blocked else self.aer_holdings_path,
+                allow_aer_held_lookup=not cloud_private_blocked,
             )
         except (LAKE.Unavailable, ValueError) as exc:
             return {"ok": False, "error": str(exc)}
@@ -1075,9 +1124,11 @@ class HydrogenService:
             "regime_note": res.regime_note,
             "capital_egp": res.capital_egp,
             "allocated_egp": res.allocated_egp,
-            "rebalance_buy_egp": res.rebalance_buy_egp,
-            "rebalance_sell_egp": res.rebalance_sell_egp,
-            "rebalance_fees_egp": res.rebalance_fees_egp,
+            **({} if cloud_private_blocked else {
+                "rebalance_buy_egp": res.rebalance_buy_egp,
+                "rebalance_sell_egp": res.rebalance_sell_egp,
+                "rebalance_fees_egp": res.rebalance_fees_egp,
+            }),
             "upcoming_events_count": res.upcoming_events_count,
             "shariah_pass_count": res.shariah_pass_count,
             "rows": [
@@ -1087,12 +1138,14 @@ class HydrogenService:
                     "close": r.close,
                     "hrp_weight_pct": r.hrp_weight_pct,
                     "action": r.action,
-                    "delta_shares": r.delta_shares,
-                    "trade_notional_egp": r.trade_notional_egp,
+                    **({} if cloud_private_blocked else {
+                        "delta_shares": r.delta_shares,
+                        "trade_notional_egp": r.trade_notional_egp,
+                    }),
                     "shariah_proxy": r.shariah_proxy,
                     "quality_score_4": r.quality_score_4,
                     "upcoming_event": r.upcoming_event,
-                    "flags": r.flags,
+                    "flags": [f for f in r.flags if not (cloud_private_blocked and f == "HELD")],
                 }
                 for r in res.rows[:15]
             ],
@@ -1113,7 +1166,7 @@ class HydrogenService:
         elif getattr(ctx, "is_cloud", False) and not _allow_private_cloud():
             excl = []
         else:
-            excl = LAKE.load_scanner_portfolio(self.aer_holdings_path).excluded_tickers
+            excl = LAKE.load_scanner_portfolio(self.aer_holdings_path, mode=self.settings.mode, home_dir=self.settings.home).excluded_tickers
         try:
             res = LAKE.alpha_backtest(
                 sort=sort,
@@ -1125,6 +1178,8 @@ class HydrogenService:
                 rt_cost_bps=rt_cost_bps,
                 exclude_tickers=excl,
                 enrichment_home=self.enrichment_home,
+                mode_env=self.settings.mode,
+                home_dir=self.settings.home,
             )
             cmp_map: dict[str, dict[str, Any]] | None = None
             if compare_hedges:
@@ -1140,6 +1195,8 @@ class HydrogenService:
                         rt_cost_bps=rt_cost_bps,
                         exclude_tickers=excl,
                         enrichment_home=self.enrichment_home,
+                        mode_env=self.settings.mode,
+                        home_dir=self.settings.home,
                     )
                     cmp_map[hm] = {
                         "usd_cagr_pct": b.usd.cagr_pct,
@@ -1182,7 +1239,7 @@ class HydrogenService:
                     "Set EGXLAB_HYDROGEN_ALLOW_PRIVATE_CLOUD=1 to opt in."
                 ),
             }
-        sp = LAKE.load_scanner_portfolio(self.aer_holdings_path)
+        sp = LAKE.load_scanner_portfolio(self.aer_holdings_path, mode=self.settings.mode, home_dir=self.settings.home)
         led_pos, led_cash = LAKE.read_ledger_positions(self.svc)
         try:
             brief = LAKE.generate_daily_brief(
@@ -1195,6 +1252,8 @@ class HydrogenService:
                 enrichment_home=self.enrichment_home,
                 aer_db_path=self.aer_db_path,
                 holdings_path=self.aer_holdings_path,
+                mode_env=self.settings.mode,
+                home_dir=self.settings.home,
             )
         except (LAKE.Unavailable, ValueError) as exc:
             return {"ok": False, "error": str(exc)}
@@ -1214,7 +1273,7 @@ class HydrogenService:
         }
 
     def _tool_get_scanner_portfolio(self, _args: dict[str, Any], _ctx: _ExecutionContext) -> dict[str, Any]:
-        sp = LAKE.load_scanner_portfolio(self.aer_holdings_path)
+        sp = LAKE.load_scanner_portfolio(self.aer_holdings_path, mode=self.settings.mode, home_dir=self.settings.home)
         return {
             "ok": sp.ok,
             "message": sp.message,
@@ -1657,6 +1716,7 @@ class HydrogenService:
             _ToolDef(
                 name="get_daily_brief",
                 category="research",
+                local_only=True,
                 description="Read the generated Daily Action Brief (regime, held risk alerts, actionable rebalance orders, and top Shariah proxy picks).",
                 parameters={"type": "object", "properties": {}},
             ),
