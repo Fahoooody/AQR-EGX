@@ -7,7 +7,7 @@ import { api, getBinary, type LakeQuery } from "../../api";
 import { useT } from "../../i18n";
 import { TermCtx } from "../context";
 import { Chip, Metrics, Pane, TError, TLoading } from "../kit";
-import type { TLakehouseAlphaBacktest, TLakehouseAlphaRow, TLakehouseRegimePoint } from "../../schemas";
+import type { TLakehouseAlphaBacktest, TLakehouseAlphaRow, TLakehouseAlphaScanner, TLakehouseRegimePoint, TTrackerPerformanceOut } from "../../schemas";
 import { Glossary } from "../glossary";
 import { buildFilter, deleteScreen, loadScreens, OPS, saveScreen, type Condition, type Op, type Screen } from "../screener";
 
@@ -461,6 +461,198 @@ function BacktestView({
   );
 }
 
+function TrackerJournalView({ data }: { data: TTrackerPerformanceOut }) {
+  const pts = data.equity_curve;
+  const W = 720, H = 112, PAD_X = 36, PAD_Y = 12;
+  const vals = pts.flatMap((p) => (p.bm_indexed_egp != null ? [p.nav_egp, p.bm_indexed_egp] : [p.nav_egp]));
+  const lo = vals.length ? Math.min(...vals) * 0.97 : 0;
+  const hi = vals.length ? Math.max(...vals) * 1.03 : 1;
+  const span = Math.max(1e-6, hi - lo);
+  const xAt = (i: number) => PAD_X + (pts.length > 1 ? (i / (pts.length - 1)) * (W - PAD_X * 2) : 0);
+  const yAt = (v: number) => H - PAD_Y - ((v - lo) / span) * (H - PAD_Y * 2);
+  const navPath = pts.map((p, i) => `${i === 0 ? "M" : "L"}${xAt(i).toFixed(1)},${yAt(p.nav_egp).toFixed(1)}`).join(" ");
+  const bmPath = pts
+    .map((p, i) => (p.bm_indexed_egp != null ? `${i === 0 ? "M" : "L"}${xAt(i).toFixed(1)},${yAt(p.bm_indexed_egp).toFixed(1)}` : null))
+    .filter(Boolean)
+    .join(" ");
+
+  return (
+    <div className="alpha-card" role="region" aria-label="My Book and Trade Journal">
+      <div className="t-row" style={{ justifyContent: "space-between", flexWrap: "wrap", alignItems: "center" }}>
+        <strong>My Book Attribution &amp; Trade Journal {data.as_of_date ? `(${data.as_of_date})` : ""}</strong>
+        <a className="t-iconbtn outline" href={api.trackerTradesExportUrl()} download>Export Trades CSV</a>
+      </div>
+      <Metrics items={[
+        { label: "Total Tracker Equity", value: `${data.total_equity_egp.toLocaleString("en-US")} EGP`,
+          sub: `Holdings ${data.market_value_egp.toLocaleString("en-US")} · Cash ${data.cash_egp.toLocaleString("en-US")}` },
+        { label: "Total Book P&L", value: fmtSigned(data.total_pnl_egp, " EGP"),
+          sub: `Unrl ${fmtSigned(data.unrealized_pnl_egp, " EGP")} · Realized ${fmtSigned(data.realized_pnl_egp, " EGP")}` },
+        { label: "Closed Fills Win Rate", value: data.win_rate_pct != null ? `${data.win_rate_pct}%` : "—",
+          sub: `${data.closed_trades_count} closed / ${data.trades_count} fills · Avg W ${fmtOpt(data.avg_win_egp)}` },
+        { label: "Cumulative Fees", value: `${data.total_fees_egp.toLocaleString("en-US")} EGP`,
+          sub: `${data.rows.length} tracked ticker(s)` },
+      ]} />
+      {pts.length >= 2 ? (
+        <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: H, display: "block" }} role="img" aria-label="Book NAV vs indexed EGX benchmark">
+          <path d={navPath} fill="none" stroke="var(--t-accent, #e8ff1f)" strokeWidth="2.2" />
+          {bmPath ? <path d={bmPath} fill="none" stroke="var(--t-info, #3892d9)" strokeWidth="1.6" strokeDasharray="5 4" /> : null}
+          <text x={PAD_X} y={H - 2} fontSize="10" fill="var(--t-text-3, #8b8b92)">{pts[0]!.date}</text>
+          <text x={W - PAD_X} y={H - 2} fontSize="10" textAnchor="end" fill="var(--t-text-3, #8b8b92)">
+            {`${pts[pts.length - 1]!.date} · NAV ${pts[pts.length - 1]!.nav_egp.toLocaleString("en-US")} EGP`}
+          </text>
+        </svg>
+      ) : null}
+      <div className="t-row" style={{ gap: 16, alignItems: "flex-start", flexWrap: "wrap" }}>
+        <div style={{ flex: "1 1 360px", overflow: "auto", maxHeight: 200 }}>
+          <div className="small muted"><strong>Per-Ticker P&amp;L Attribution</strong></div>
+          {data.rows.length ? (
+            <table className="dt">
+              <thead><tr><th>Ticker</th><th className="num">Sh</th><th className="num">Wt%</th><th className="num">Avg Cost</th><th className="num">Close</th><th className="num">MV EGP</th><th className="num">Unrl</th><th className="num">Realized</th><th className="num">Fees</th></tr></thead>
+              <tbody>
+                {data.rows.map((r) => (
+                  <tr key={r.ticker}>
+                    <td><strong>{r.ticker}</strong></td>
+                    <td className="num">{r.shares}</td>
+                    <td className="num">{r.weight_pct}%</td>
+                    <td className="num">{fmtOpt(r.avg_cost_egp)}</td>
+                    <td className="num">{fmtOpt(r.last_close)}</td>
+                    <td className="num">{r.market_value_egp.toLocaleString("en-US")}</td>
+                    <td className="num">{fmtSigned(r.unrealized_pnl_egp)}</td>
+                    <td className="num">{fmtSigned(r.realized_pnl_egp)}</td>
+                    <td className="num">{r.fees_egp}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : <div className="small muted">No positions or fills logged yet. Use My Holdings &amp; Exclusions or Rebalance Log to record your book.</div>}
+        </div>
+        <div style={{ flex: "1 1 320px", overflow: "auto", maxHeight: 200 }}>
+          <div className="small muted"><strong>Trade Journal ({data.trades_count})</strong></div>
+          {data.trades.length ? (
+            <table className="dt">
+              <thead><tr><th>Time</th><th>Side</th><th>Ticker</th><th className="num">Sh</th><th className="num">Price</th><th className="num">Fee</th><th className="num">Realized</th></tr></thead>
+              <tbody>
+                {data.trades.slice(0, 30).map((tr, i) => (
+                  <tr key={`${tr.ts}-${i}`}>
+                    <td title={tr.ts}>{tr.ts.slice(0, 10) || "—"}</td>
+                    <td><strong>{tr.side}</strong></td>
+                    <td><strong>{tr.ticker}</strong></td>
+                    <td className="num">{tr.shares}</td>
+                    <td className="num">{tr.price}</td>
+                    <td className="num">{tr.fees}</td>
+                    <td className="num">{tr.realized_pnl == null ? "—" : fmtSigned(tr.realized_pnl)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : <div className="small muted">No fills recorded yet.</div>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function StressTestView({ scanner }: { scanner: TLakehouseAlphaScanner }) {
+  const [cashDeltaStr, setCashDeltaStr] = useState("50000");
+  const [fxShockPct, setFxShockPct] = useState(-20);
+  const [stockTicker, setStockTicker] = useState(scanner.rows[0]?.ticker ?? "");
+  const [stockShockPct, setStockShockPct] = useState(-20);
+
+  const cashDelta = Number(cashDeltaStr) || 0;
+  const baseCap = scanner.tracker_market_value_egp > 0
+    ? (scanner.tracker_market_value_egp + scanner.ledger_cash_egp)
+    : scanner.capital_egp;
+  const newCap = Math.max(0, baseCap + cashDelta);
+  const defensiveOn = scanner.regime_bm_above_10m_sma === false;
+  const eqFrac = defensiveOn ? 0.0 : 1.0;
+  const newEqBudget = newCap * eqFrac;
+  const newHedgeSplit = (newCap * (1.0 - eqFrac)) / 2.0;
+
+  // Conservative FX shock model: Gold parity re-rates 1/(1+shock)-1 in EGP; equities absorb ~35% FX pass-through; EGP cash stays nominal 0%.
+  const fx = fxShockPct / 100.0;
+  const goldEgpRet = fx < 0 && fx > -0.9 ? (1.0 / (1.0 + fx)) - 1.0 : 0.0;
+  const eqEgpRet = 0.35 * goldEgpRet;
+  const scenarios = [
+    { name: `Current Regime (${defensiveOn ? "50/50 T-Bill+Gold" : "100% Equity"})`, wEq: eqFrac, wGold: (1.0 - eqFrac) * 0.5 },
+    { name: "Unhedged (100% Equity)", wEq: 1.0, wGold: 0.0 },
+    { name: "Defensive (50/50 T-Bill+Gold)", wEq: 0.0, wGold: 0.5 },
+  ].map((s) => {
+    const nomRet = s.wEq * eqEgpRet + s.wGold * goldEgpRet;
+    const usdRet = (1.0 + nomRet) * (1.0 + fx) - 1.0;
+    return {
+      name: s.name,
+      nomPct: Math.round(nomRet * 1000) / 10,
+      nomEgp: Math.round(newCap * nomRet),
+      usdPct: Math.round(usdRet * 1000) / 10,
+    };
+  });
+
+  const selRow = scanner.rows.find((r) => r.ticker === stockTicker) ?? scanner.rows[0];
+  const heldVal = selRow
+    ? (selRow.current_shares > 0 ? selRow.current_shares * selRow.close : (newCap * selRow.hrp_weight_pct) / 100.0)
+    : 0;
+  const stockImpactEgp = Math.round(heldVal * (stockShockPct / 100.0));
+  const stockImpactPct = newCap > 0 ? Math.round((stockImpactEgp / newCap) * 10000) / 100 : 0;
+
+  return (
+    <div className="alpha-card" role="region" aria-label="What-If Cash Flow and Stress Tester">
+      <div className="t-row" style={{ justifyContent: "space-between", flexWrap: "wrap", alignItems: "center" }}>
+        <strong>What-If Cash-Flow &amp; Devaluation Stress Tester (read-only simulation)</strong>
+        <span className="small muted">Base Capital {baseCap.toLocaleString("en-US")} EGP → Stress Capital {newCap.toLocaleString("en-US")} EGP</span>
+      </div>
+      <div className="alpha-controls">
+        <label>Cash Flow (EGP) <input value={cashDeltaStr} onChange={(e) => setCashDeltaStr(e.target.value)} dir="ltr" size={9} /></label>
+        <span>EGP/USD Shock:</span>
+        {[0, -10, -20, -30].map((v) => (
+          <button key={v} type="button" className="t-iconbtn outline" aria-pressed={fxShockPct === v} onClick={() => setFxShockPct(v)}>
+            {v === 0 ? "0%" : `${v}% USD`}
+          </button>
+        ))}
+        <label>Single-Stock <select value={selRow?.ticker ?? ""} onChange={(e) => setStockTicker(e.target.value)}>
+          {scanner.rows.slice(0, 20).map((r) => <option key={r.ticker} value={r.ticker}>{r.ticker} ({r.hrp_weight_pct}%)</option>)}
+        </select></label>
+        <label>Drop % <select value={stockShockPct} onChange={(e) => setStockShockPct(Number(e.target.value))}>
+          {[-10, -20, -30, -50].map((s) => <option key={s} value={s}>{s}%</option>)}
+        </select></label>
+      </div>
+      <div className="t-row" style={{ gap: 16, flexWrap: "wrap", alignItems: "flex-start" }}>
+        <div style={{ flex: "1 1 340px" }}>
+          <div className="small muted">
+            <strong>New Regime Split:</strong> Eq {Math.round(newEqBudget).toLocaleString("en-US")} · T-Bill {Math.round(newHedgeSplit).toLocaleString("en-US")} · Gold {Math.round(newHedgeSplit).toLocaleString("en-US")} EGP
+          </div>
+          <div className="small muted" style={{ marginTop: 4 }}>
+            <strong>Top Cash-Adjusted Tickets:</strong>{" "}
+            {scanner.rows.slice(0, 5).map((r, i) => {
+              const sh = r.close > 0 ? Math.floor((newEqBudget * (r.hrp_weight_pct / 100)) / r.close) : 0;
+              return `${i > 0 ? " · " : ""}${r.ticker} ${sh}sh`;
+            })}
+          </div>
+          {selRow ? (
+            <div className="small muted" style={{ marginTop: 4 }}>
+              <strong>{selRow.ticker} ({stockShockPct}%) Impact:</strong> {fmtSigned(stockImpactEgp, " EGP")} ({fmtSigned(stockImpactPct, "%")} of stressed book)
+            </div>
+          ) : null}
+        </div>
+        <div style={{ flex: "1 1 360px", overflow: "auto" }}>
+          <table className="dt">
+            <thead><tr><th>Scenario ({fxShockPct}% EGP Shock)</th><th className="num">Nom EGP %</th><th className="num">Nom EGP Δ</th><th className="num">USD Impact %</th></tr></thead>
+            <tbody>
+              {scenarios.map((s) => (
+                <tr key={s.name}>
+                  <td><strong>{s.name}</strong></td>
+                  <td className="num">{fmtSigned(s.nomPct, "%")}</td>
+                  <td className="num">{fmtSigned(s.nomEgp)}</td>
+                  <td className="num">{fmtSigned(s.usdPct, "%")}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function AlphaScannerPanel() {
   const t = useT();
   const qc = useQueryClient();
@@ -480,6 +672,8 @@ export function AlphaScannerPanel() {
   const [showChart, setShowChart] = useState(true);
   const [showBacktest, setShowBacktest] = useState(false);
   const [showBrief, setShowBrief] = useState(false);
+  const [showJournal, setShowJournal] = useState(false);
+  const [showStress, setShowStress] = useState(false);
   const [showTracker, setShowTracker] = useState(false);
   const [btNumeraire, setBtNumeraire] = useState<"nominal" | "real" | "usd">("usd");
   const [btHedgeMode, setBtHedgeMode] = useState<"sma10_50_50" | "none" | "breadth50_tbill">("sma10_50_50");
@@ -522,6 +716,7 @@ export function AlphaScannerPanel() {
       setTrackerMsg(res.data.message);
       setPendingLog(null);
       void qc.invalidateQueries({ queryKey: ["scanner-portfolio"] });
+      void qc.invalidateQueries({ queryKey: ["tracker-performance"] });
       void qc.invalidateQueries({ queryKey: ["lakehouse", "alpha-scanner"] });
       void qc.invalidateQueries({ queryKey: ["daily-brief"] });
     },
@@ -565,6 +760,11 @@ export function AlphaScannerPanel() {
     queryKey: ["daily-brief"],
     queryFn: api.dailyActionBrief,
     enabled: showBrief,
+  });
+  const journalQ = useQuery({
+    queryKey: ["tracker-performance"],
+    queryFn: api.trackerPerformance,
+    enabled: showJournal,
   });
   const d = q.data?.data;
   const topSectors = d ? Object.entries(d.sector_weights).slice(0, 4).map(([s, w]) => `${s} ${w}%`).join(" · ") : "";
@@ -694,6 +894,8 @@ export function AlphaScannerPanel() {
         <button type="button" className="t-iconbtn outline" aria-pressed={showChart} onClick={() => setShowChart((v) => !v)}>Regime Chart</button>
         <button type="button" className="t-iconbtn outline" aria-pressed={showBacktest} onClick={() => setShowBacktest((v) => !v)}>Backtest</button>
         <button type="button" className="t-iconbtn outline" aria-pressed={showBrief} onClick={() => setShowBrief((v) => !v)}>Action Brief</button>
+        <button type="button" className="t-iconbtn outline" aria-pressed={showJournal} onClick={() => setShowJournal((v) => !v)}>My Book &amp; Journal</button>
+        <button type="button" className="t-iconbtn outline" aria-pressed={showStress} onClick={() => setShowStress((v) => !v)}>What-If / Stress</button>
         <button type="button" className="t-iconbtn outline" aria-pressed={showTracker} onClick={() => setShowTracker((v) => !v)}>My Holdings &amp; Exclusions</button>
         <button type="button" className="t-iconbtn outline" disabled={eodMut.isPending} onClick={() => eodMut.mutate()}>{eodMut.isPending ? "Refreshing EOD…" : "Refresh EOD"}</button>
         <a className="t-iconbtn outline" href={api.lakehouseAlphaExportUrl(params)} download>{t("Export CSV")}</a>
@@ -802,6 +1004,12 @@ export function AlphaScannerPanel() {
             })()}
         </div>
       ) : null}
+      {showJournal ? (
+        journalQ.isLoading ? <TLoading what="Computing book attribution & journal" /> :
+          journalQ.error || !journalQ.data?.data ? <TError error={journalQ.error} /> :
+            <TrackerJournalView data={journalQ.data.data} />
+      ) : null}
+      {showStress && d ? <StressTestView scanner={d} /> : null}
       {showTracker ? (
         <form className="alpha-card" onSubmit={(e) => {
           e.preventDefault();

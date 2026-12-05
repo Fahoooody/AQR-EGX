@@ -2087,6 +2087,47 @@ class BriefPickItem(Model):
     upcoming_event: str | None = None
 
 
+class TrackerAttributionRow(Model):
+    ticker: str
+    shares: int
+    avg_cost_egp: float | None = None
+    last_close: float | None = None
+    market_value_egp: float = 0.0
+    unrealized_pnl_egp: float = 0.0
+    unrealized_pnl_pct: float | None = None
+    realized_pnl_egp: float = 0.0
+    fees_egp: float = 0.0
+    total_pnl_egp: float = 0.0
+    trades_count: int = 0
+    weight_pct: float = 0.0
+
+
+class TrackerEquityPoint(Model):
+    date: str
+    nav_egp: float
+    cum_pnl_egp: float
+    bm_indexed_egp: float | None = None
+
+
+class TrackerPerformanceOut(Model):
+    as_of_date: str
+    cash_egp: float = 0.0
+    market_value_egp: float = 0.0
+    total_equity_egp: float = 0.0
+    unrealized_pnl_egp: float = 0.0
+    realized_pnl_egp: float = 0.0
+    total_pnl_egp: float = 0.0
+    total_fees_egp: float = 0.0
+    trades_count: int = 0
+    closed_trades_count: int = 0
+    win_rate_pct: float | None = None
+    avg_win_egp: float | None = None
+    avg_loss_egp: float | None = None
+    rows: list[TrackerAttributionRow] = Field(default_factory=list)
+    equity_curve: list[TrackerEquityPoint] = Field(default_factory=list)
+    trades: list[TrackerFill] = Field(default_factory=list)
+
+
 class DailyActionBrief(Model):
     generated_at: str
     as_of_date: str

@@ -84,6 +84,7 @@ Numbers are passed as stored (decimal strings or floats). `null` means unavailab
 | `/api/v1/lakehouse/alpha-backtest` | read only, RESEARCH_ONLY: walk-forward monthly HRP simulation since 2012 across Nominal, Real, and USD numeraires (`annual_returns`, curve, drawdown, and `?format=csv` export). |
 | `/api/v1/research/scanner-portfolio` | read only: reads the user's saved Alpha Scanner Portfolio Tracker positions, average cost basis, settled cash, realized P&L, fees, trade log, and excluded tickers from `aer/config/holdings.json`. |
 | `/api/v1/research/daily-brief` | read only, RESEARCH_ONLY: generates the Daily Action Brief markdown (`?format=md` download) and structured order/pick summary for the current snapshot and tracked holdings. |
+| `/api/v1/research/tracker-performance` | read only, RESEARCH_ONLY: computes per-ticker attribution (realized/unrealized P&L, fees, weights), closed-trade win rate, trade journal, `?format=csv` trade export, and 60-session NAV curve vs benchmark from `aer/config/holdings.json`. |
 | `/api/v1/agent/status` | read only (T-134): Hydrogen assistant status, including whether a model key is configured. |
 
 `window` is one of 20, 60, 120, 250 or `all` (anything else is 400). The research collector's runs and scheduled task appear

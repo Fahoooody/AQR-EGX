@@ -371,3 +371,89 @@ def test_tv_eod_bars_cost_basis_backtest_and_daily_brief(lake, client, snap, tmp
     )
     rebal_tight = client.get("/api/v1/lakehouse/alpha-scanner?mode=rebalance&min_adv_egp=0&exclude_thin_adv=false&max_sector_pct=100").json()["data"]
     assert any("AAA: P&L" in a for a in rebal_tight["risk_alerts"])
+
+    # 6. Portfolio attribution, win-rate journal & equity curve endpoint + CSV
+    perf_r = client.get("/api/v1/research/tracker-performance")
+    assert perf_r.status_code == 200
+    perf = perf_r.json()["data"]
+    assert perf["trades_count"] == 3 and perf["closed_trades_count"] == 1 and perf["win_rate_pct"] == 100.0
+    assert perf["realized_pnl_egp"] == pytest.approx((25.0 - 22.1) * 50 - 5.0, abs=0.05)
+    assert perf["rows"][0]["ticker"] == "AAA" and perf["rows"][0]["shares"] == 150
+    assert len(perf["equity_curve"]) >= 1
+    perf_csv = client.get("/api/v1/research/tracker-performance?format=csv")
+    assert perf_csv.status_code == 200 and "text/csv" in perf_csv.headers["content-type"]
+    assert perf_csv.text.splitlines()[0] == "ts,side,ticker,shares,price,fees,realized_pnl,note"
+
+
+def test_ops_notify_digest_and_redaction(tmp_path):
+    import urllib.error
+    from io import BytesIO
+    from egxlab.api import contracts as A
+    from egxlab.ops.notify import dispatch_daily_brief_notifications, format_brief_digest
+
+    brief = A.DailyActionBrief(
+        generated_at="2026-12-05T12:00:00Z",
+        as_of_date="2026-12-03",
+        snapshot_id="snap_1",
+        regime_note="RISK-ON",
+        regime_bm_sma_dist_pct=10.96,
+        regime_breadth_126_pct=25.3,
+        risk_alerts=["COMI: P&L -11.2%"],
+        rebalance_orders=[
+            A.BriefOrderItem(
+                ticker="FWRY", action="BUY", delta_shares=500, close=17.9,
+                trade_notional_egp=8950.0, hrp_weight_pct=15.0, shariah_proxy="PASS",
+            )
+        ],
+        markdown="# brief",
+    )
+    txt = format_brief_digest(brief)
+    assert "RISK-ON" in txt and "COMI: P&L -11.2%" in txt and "BUY +500 FWRY" in txt
+
+    # Unconfigured env skips safely without external calls
+    skipped = dispatch_daily_brief_notifications(brief, env={})
+    assert skipped["telegram"]["status"] == "skipped" and skipped["email"]["status"] == "skipped"
+
+    # Error never leaks bot_token; SMTP sends message cleanly
+    secret_tok = "123456:SECRET_DO_NOT_LEAK"
+
+    def fail_opener(_req, timeout=15.0):
+        raise urllib.error.HTTPError(f"https://api.telegram.org/bot{secret_tok}/sendMessage", 401, "Unauthorized", {}, BytesIO())
+
+    sent_mails = []
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout=15.0):
+            self.host, self.port = host, port
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def starttls(self):
+            pass
+
+        def login(self, user, pwd):
+            pass
+
+        def send_message(self, msg):
+            sent_mails.append(msg)
+
+    res = dispatch_daily_brief_notifications(
+        brief,
+        env={
+            "EGXLAB_TELEGRAM_BOT_TOKEN": secret_tok,
+            "EGXLAB_TELEGRAM_CHAT_ID": "999",
+            "EGXLAB_SMTP_HOST": "smtp.example.local",
+            "EGXLAB_SMTP_PORT": "587",
+            "EGXLAB_SMTP_USER": "u@example.local",
+            "EGXLAB_SMTP_PASS": "pw",
+            "EGXLAB_SMTP_TO": "dest@example.local",
+        },
+        telegram_opener=fail_opener,
+        smtp_cls=FakeSMTP,
+    )
+    assert res["telegram"]["status"] == "failed" and secret_tok not in str(res)
+    assert res["email"]["status"] == "sent" and len(sent_mails) == 1

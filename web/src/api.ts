@@ -340,6 +340,8 @@ export const api = {
   },
   dailyActionBrief: () => get("/research/daily-brief", S.DailyActionBrief),
   dailyActionBriefDownloadUrl: () => "/api/v1/research/daily-brief?format=md",
+  trackerPerformance: () => get("/research/tracker-performance", S.TrackerPerformanceOut),
+  trackerTradesExportUrl: () => "/api/v1/research/tracker-performance?format=csv",
   runEodRefresh: (body: { skip_snapshot?: boolean } = {}) =>
     send("POST", "/actions/eod-refresh", body, S.EodRefreshOut),
   aerOverview: () => get("/research/aer", S.AerOverviewOut),

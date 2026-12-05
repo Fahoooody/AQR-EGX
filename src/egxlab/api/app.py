@@ -731,6 +731,14 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
                 "x-research-label": LAKE.LABEL, "x-lakehouse-snapshot": data.snapshot_id})
         return _ok(A.Envelope[A.DailyActionBrief](meta=svc.meta("RESEARCH", notes=[LAKE.LABEL]), data=data))
 
+    def lake_tracker_performance(request: Request) -> Response:
+        data = LAKE.tracker_performance(holdings_path=aer_holdings_path)
+        if request.query_params.get("format") == "csv":
+            return Response(LAKE.tracker_trades_csv(data), media_type="text/csv", headers={
+                "content-disposition": 'attachment; filename="tracker_trades.csv"',
+                "x-research-label": LAKE.LABEL})
+        return _ok(A.Envelope[A.TrackerPerformanceOut](meta=svc.meta("RESEARCH", notes=[LAKE.LABEL]), data=data))
+
     def quant_run(_: Request, p: A.QuantRunIn) -> Any:
         return A.Envelope[A.QuantRunResult](meta=svc.meta("RESEARCH"), data=quant.run(p))
 
@@ -919,6 +927,7 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         R("/api/v1/lakehouse/alpha-scanner", lake(lake_alpha)),
         R("/api/v1/lakehouse/alpha-backtest", lake(lake_alpha_backtest)),
         R("/api/v1/research/daily-brief", lake(lake_daily_brief)),
+        R("/api/v1/research/tracker-performance", lake(lake_tracker_performance)),
         R("/api/v1/actions/eod-refresh", write(A.EodRefreshIn, lambda _r, _p: A.Envelope[A.EodRefreshOut](
             meta=svc.meta("RESEARCH"), data=LAKE.run_eod_refresh(
                 enrichment_home=enrichment_home, aer_db_path=aer_db_path, holdings_path=aer_holdings_path,

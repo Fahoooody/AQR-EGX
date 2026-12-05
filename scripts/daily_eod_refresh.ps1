@@ -10,7 +10,8 @@ param(
     [switch]$SkipTv,
     [switch]$SkipSnapshot,
     [switch]$ForceFullBars,
-    [switch]$NoNotify
+    [switch]$NoNotify,
+    [switch]$NoPush
 )
 # Daily EOD research refresh pipeline (RESEARCH_ONLY):
 #   1. Sync AER quotes, Mubasher news, and EGX bulletins/dividends into aer/data/aer.duckdb
@@ -46,6 +47,7 @@ from egxlab.lakehouse.build import build_bars
 from egxlab.lakehouse.research_snapshot import build_research_snapshot
 from egxlab.lakehouse.sources.bars_tv import append_tv_eod_bars, refresh_tradingview_json
 from egxlab.api import lakehouse_view as LAKE
+from egxlab.ops.notify import dispatch_daily_brief_notifications
 
 
 def _bars_inputs_fingerprint(dirs: list[pathlib.Path]) -> dict[str, int]:
@@ -146,6 +148,10 @@ if os.environ.get("EOD_SKIP_SNAPSHOT") != "1":
         "first_alert": brief.risk_alerts[0] if brief.risk_alerts else None,
         "elapsed_s": round(dt, 2),
     }, indent=2), encoding="utf-8")
+
+    if os.environ.get("EOD_NO_PUSH") != "1":
+        push_res = dispatch_daily_brief_notifications(brief)
+        print(f"    Push notifications: telegram={push_res['telegram']['status']}, email={push_res['email']['status']}")
 '@
 
 $env:EOD_PROJECT_ROOT = $ProjectRoot
@@ -157,6 +163,7 @@ $env:EOD_ENRICHMENT_HOME = $EnrichmentHome
 $env:EOD_SKIP_TV = $(if ($SkipTv) { "1" } else { "0" })
 $env:EOD_SKIP_SNAPSHOT = $(if ($SkipSnapshot) { "1" } else { "0" })
 $env:EOD_FORCE_FULL_BARS = $(if ($ForceFullBars) { "1" } else { "0" })
+$env:EOD_NO_PUSH = $(if ($NoPush) { "1" } else { "0" })
 
 $pyCode | & $PythonExe -u -
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

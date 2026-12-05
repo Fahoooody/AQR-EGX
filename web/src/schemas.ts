@@ -1908,6 +1908,47 @@ export const DailyActionBrief = z.object({
   file_path: z.string().nullable().optional(),
 });
 
+export const TrackerAttributionRow = z.object({
+  ticker: z.string(),
+  shares: z.number(),
+  avg_cost_egp: z.number().nullable().optional(),
+  last_close: z.number().nullable().optional(),
+  market_value_egp: z.number().default(0),
+  unrealized_pnl_egp: z.number().default(0),
+  unrealized_pnl_pct: z.number().nullable().optional(),
+  realized_pnl_egp: z.number().default(0),
+  fees_egp: z.number().default(0),
+  total_pnl_egp: z.number().default(0),
+  trades_count: z.number().default(0),
+  weight_pct: z.number().default(0),
+});
+
+export const TrackerEquityPoint = z.object({
+  date: z.string(),
+  nav_egp: z.number(),
+  cum_pnl_egp: z.number(),
+  bm_indexed_egp: z.number().nullable().optional(),
+});
+
+export const TrackerPerformanceOut = z.object({
+  as_of_date: z.string(),
+  cash_egp: z.number().default(0),
+  market_value_egp: z.number().default(0),
+  total_equity_egp: z.number().default(0),
+  unrealized_pnl_egp: z.number().default(0),
+  realized_pnl_egp: z.number().default(0),
+  total_pnl_egp: z.number().default(0),
+  total_fees_egp: z.number().default(0),
+  trades_count: z.number().default(0),
+  closed_trades_count: z.number().default(0),
+  win_rate_pct: z.number().nullable().optional(),
+  avg_win_egp: z.number().nullable().optional(),
+  avg_loss_egp: z.number().nullable().optional(),
+  rows: z.array(TrackerAttributionRow).default([]),
+  equity_curve: z.array(TrackerEquityPoint).default([]),
+  trades: z.array(TrackerFill).default([]),
+});
+
 export const LakehouseAlphaScanner = z.object({
   label: z.string(),
   snapshot_id: z.string(),
@@ -1969,4 +2010,5 @@ export type TScannerPortfolioOut = z.infer<typeof ScannerPortfolioOut>;
 export type TEodRefreshOut = z.infer<typeof EodRefreshOut>;
 export type TLakehouseAlphaBacktest = z.infer<typeof LakehouseAlphaBacktest>;
 export type TDailyActionBrief = z.infer<typeof DailyActionBrief>;
+export type TTrackerPerformanceOut = z.infer<typeof TrackerPerformanceOut>;
 export type TLakehouseAlphaScanner = z.infer<typeof LakehouseAlphaScanner>;

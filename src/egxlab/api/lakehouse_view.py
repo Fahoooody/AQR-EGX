@@ -1590,3 +1590,158 @@ def run_eod_refresh(
         elapsed_s=elapsed,
     )
 
+
+def tracker_performance(*, holdings_path: Path | None = None) -> A.TrackerPerformanceOut:
+    """Compute per-ticker attribution, closed-fill stats, and 60-session NAV curve from Portfolio Tracker."""
+    sp = load_scanner_portfolio(holdings_path)
+    as_of_str = ""
+    closes_by_tkr: dict[str, float] = {}
+    curve: list[A.TrackerEquityPoint] = []
+
+    try:
+        h = home()
+        snap = Lakehouse(h)._latest_snapshot()
+    except Exception:
+        snap = None
+
+    if snap is not None and (snap / "returns.parquet").is_file():
+        con = Lakehouse(h).connect(read_only=True)
+        try:
+            sec_df = con.execute(
+                "SELECT isin, ticker FROM securities WHERE isin IS NOT NULL AND ticker IS NOT NULL "
+                "QUALIFY row_number() OVER (PARTITION BY isin ORDER BY available_at DESC, recorded_at DESC NULLS LAST) = 1"
+            ).df()
+        finally:
+            con.close()
+        tkr_to_isin = {str(r.ticker).strip().upper(): str(r.isin).strip() for r in sec_df.itertuples(index=False)}
+        isin_to_tkr = {v: k for k, v in tkr_to_isin.items()}
+
+        ret_df = (
+            pl.read_parquet(snap / "returns.parquet")
+            .select(["isin", "trade_date", "close", "ret_nominal"])
+            .with_columns(pl.col("trade_date").cast(pl.Date))
+        )
+        if not ret_df.is_empty():
+            max_d = ret_df.select(pl.col("trade_date").max()).item()
+            max_day = max_d.date() if isinstance(max_d, datetime) else max_d
+            as_of_str = str(max_day)
+
+            latest_df = (
+                ret_df.sort(["isin", "trade_date"])
+                .group_by("isin")
+                .agg(pl.col("close").last().alias("close"))
+            )
+            for row in latest_df.iter_rows(named=True):
+                tkr = isin_to_tkr.get(str(row["isin"]))
+                cval = row["close"]
+                if tkr and cval is not None and math.isfinite(float(cval)) and float(cval) > 0:
+                    closes_by_tkr[tkr] = float(cval)
+
+            held_isins = {tkr_to_isin[t]: q for t, q in sp.positions.items() if t in tkr_to_isin and q > 0}
+            cutoff_day = max_day - timedelta(days=105)
+            recent_pdf = ret_df.filter(pl.col("trade_date") >= cutoff_day).to_pandas()
+            if not recent_pdf.empty and held_isins:
+                recent_pdf["trade_date"] = pd.to_datetime(recent_pdf["trade_date"])
+                c_piv = recent_pdf.pivot(index="trade_date", columns="isin", values="close").sort_index().ffill()
+                r_piv = recent_pdf.pivot(index="trade_date", columns="isin", values="ret_nominal").sort_index().fillna(0.0).clip(-0.25, 0.25)
+                tail_dates = c_piv.index[-60:]
+                cost_basis_tot = sum(
+                    sp.positions.get(isin_to_tkr[isin], 0) * (sp.avg_costs.get(isin_to_tkr[isin]) or closes_by_tkr.get(isin_to_tkr[isin], 0.0))
+                    for isin in held_isins
+                )
+                bm_eq = (1.0 + r_piv.reindex(tail_dates).mean(axis=1).fillna(0.0)).cumprod()
+                bm_base = float(bm_eq.iloc[0]) if len(bm_eq) > 0 and float(bm_eq.iloc[0]) > 0 else 1.0
+                nav0: float | None = None
+                for dt_i in tail_dates:
+                    pos_val = 0.0
+                    for isin, qty in held_isins.items():
+                        px = c_piv.at[dt_i, isin] if isin in c_piv.columns else None
+                        if pd.notna(px):
+                            pos_val += qty * float(px)
+                    nav = round(sp.cash_egp + pos_val, 2)
+                    if nav0 is None:
+                        nav0 = max(nav, 1.0)
+                    bm_val = round(nav0 * (float(bm_eq.loc[dt_i]) / bm_base), 2)
+                    curve.append(A.TrackerEquityPoint(
+                        date=str(dt_i.date()),
+                        nav_egp=nav,
+                        cum_pnl_egp=round(pos_val - cost_basis_tot + sp.realized_pnl_egp, 2),
+                        bm_indexed_egp=bm_val,
+                    ))
+
+    by_tkr_rz: dict[str, float] = {}
+    by_tkr_fee: dict[str, float] = {}
+    by_tkr_cnt: dict[str, int] = {}
+    for tr in sp.trades:
+        tkr = tr.ticker.strip().upper()
+        by_tkr_cnt[tkr] = by_tkr_cnt.get(tkr, 0) + 1
+        by_tkr_fee[tkr] = by_tkr_fee.get(tkr, 0.0) + float(tr.fees or 0.0)
+        if tr.realized_pnl is not None:
+            by_tkr_rz[tkr] = by_tkr_rz.get(tkr, 0.0) + float(tr.realized_pnl)
+
+    all_tkrs = sorted(set(sp.positions) | set(by_tkr_cnt))
+    mv_tot = 0.0
+    unrl_tot = 0.0
+    prelim_rows: list[A.TrackerAttributionRow] = []
+    for tkr in all_tkrs:
+        qty = int(sp.positions.get(tkr, 0))
+        avg_c = sp.avg_costs.get(tkr)
+        last_c = closes_by_tkr.get(tkr)
+        px_eff = last_c if last_c is not None else avg_c
+        mv = round(qty * px_eff, 2) if (qty > 0 and px_eff is not None) else 0.0
+        unrl = round((last_c - avg_c) * qty, 2) if (qty > 0 and last_c is not None and avg_c is not None) else 0.0
+        unrl_pct = round(((last_c / avg_c) - 1.0) * 100.0, 2) if (qty > 0 and last_c is not None and avg_c and avg_c > 0) else None
+        rz = round(by_tkr_rz.get(tkr, 0.0), 2)
+        fees = round(by_tkr_fee.get(tkr, 0.0), 2)
+        mv_tot += mv
+        unrl_tot += unrl
+        prelim_rows.append(A.TrackerAttributionRow(
+            ticker=tkr,
+            shares=qty,
+            avg_cost_egp=avg_c,
+            last_close=round(last_c, 2) if last_c is not None else None,
+            market_value_egp=mv,
+            unrealized_pnl_egp=unrl,
+            unrealized_pnl_pct=unrl_pct,
+            realized_pnl_egp=rz,
+            fees_egp=fees,
+            total_pnl_egp=round(unrl + rz, 2),
+            trades_count=by_tkr_cnt.get(tkr, 0),
+        ))
+
+    tot_eq = round(sp.cash_egp + mv_tot, 2)
+    denom_w = mv_tot if mv_tot > 0 else 1.0
+    for r in prelim_rows:
+        if r.market_value_egp > 0:
+            r.weight_pct = round((r.market_value_egp / denom_w) * 100.0, 2)
+    prelim_rows.sort(key=lambda r: (r.market_value_egp, abs(r.total_pnl_egp)), reverse=True)
+
+    sell_rzn = [float(tr.realized_pnl) for tr in sp.trades if tr.side == "SELL" and tr.realized_pnl is not None]
+    wins = [x for x in sell_rzn if x > 0]
+    losses = [x for x in sell_rzn if x <= 0]
+
+    return A.TrackerPerformanceOut(
+        as_of_date=as_of_str,
+        cash_egp=round(sp.cash_egp, 2),
+        market_value_egp=round(mv_tot, 2),
+        total_equity_egp=tot_eq,
+        unrealized_pnl_egp=round(unrl_tot, 2),
+        realized_pnl_egp=round(sp.realized_pnl_egp, 2),
+        total_pnl_egp=round(unrl_tot + sp.realized_pnl_egp, 2),
+        total_fees_egp=round(sp.total_fees_egp, 2),
+        trades_count=len(sp.trades),
+        closed_trades_count=len(sell_rzn),
+        win_rate_pct=round((len(wins) / len(sell_rzn)) * 100.0, 1) if sell_rzn else None,
+        avg_win_egp=round(sum(wins) / len(wins), 2) if wins else None,
+        avg_loss_egp=round(sum(losses) / len(losses), 2) if losses else None,
+        rows=prelim_rows,
+        equity_curve=curve,
+        trades=list(reversed(sp.trades)),
+    )
+
+
+def tracker_trades_csv(perf: A.TrackerPerformanceOut) -> bytes:
+    cols = ["ts", "side", "ticker", "shares", "price", "fees", "realized_pnl", "note"]
+    df = pd.DataFrame([t.model_dump() for t in perf.trades], columns=cols)
+    return df.to_csv(index=False).encode("utf-8")
+
