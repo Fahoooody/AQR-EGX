@@ -41,6 +41,7 @@ def test_labels_use_only_the_next_h_sessions():
 
 
 def test_embargo_and_future_independence(tmp_path):
+    pytest.importorskip("catboost")
     p = _panel()
     a = ML.predict(p, tmp_path / "a", **{**KW, "models": ("baselines", "gbm")})
     pa = pd.read_parquet(a / "predictions.parquet")
@@ -62,6 +63,7 @@ def test_embargo_and_future_independence(tmp_path):
 
 
 def test_determinism(tmp_path):
+    pytest.importorskip("catboost")
     p = _panel()
     kw = {**KW, "models": ("baselines", "gbm")}
     a, b = ML.predict(p, tmp_path / "a", **kw), ML.predict(p, tmp_path / "b", **kw)
@@ -69,6 +71,7 @@ def test_determinism(tmp_path):
 
 
 def test_seal_score_cannot_change_predictions_and_refuses_tamper(tmp_path):
+    pytest.importorskip("mlflow")
     p = _panel(signal=0.5)
     run = ML.predict(p, tmp_path / "r", **KW)
     sealed = json.loads((run / "manifest.json").read_text())["predictions_sha256"]
@@ -145,6 +148,7 @@ def test_stub_tsfm_predictions_use_context_up_to_origin(tmp_path):
 
 
 def test_gbm_signal_scores_positive(tmp_path):
+    pytest.importorskip("catboost")
     p = _panel(signal=3.0)
     run = ML.predict(p, tmp_path / "g", horizons=(20,), models=("baselines", "gbm"), first_origin="2015-06-01", min_train=100)
     s = ML.score(run, p, lab_dir=tmp_path / "lab", reps=50, n_splits=4)

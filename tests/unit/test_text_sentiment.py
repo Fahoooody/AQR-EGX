@@ -22,6 +22,7 @@ SCORERS = {"ar": (stub, "m-ar", "r1"), "en": (stub, "m-en", "r2")}
 
 
 def test_normalize_ar_dediacritises_and_unifies():
+    pytest.importorskip("camel_tools")
     assert SB.normalize_ar("أَرْبَاحُ الشَّرِكَةِ") == "ارباح الشركه"
     assert SB.language_of("Good results") == "en" and SB.language_of("أرباح الشركة") == "ar"
 
@@ -62,6 +63,7 @@ def run(home, db, scorers=SCORERS):
 
 
 def test_rows_pit_isin_empty_skipped_and_idempotent(home):
+    pytest.importorskip("camel_tools")
     lake, rep = run(home, home[1])
     df = lake.connect().execute("SELECT * FROM text_sentiment ORDER BY source_id, document_id").df()
     assert rep["skipped_empty_text"] == 2  # blank Arabic heading + blank news post

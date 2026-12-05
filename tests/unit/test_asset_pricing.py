@@ -16,6 +16,7 @@ def _fm_panel(seed=0, n=40, t=120, premium=0.5):
 
 
 def test_fama_macbeth_recovers_planted_premium():
+    pytest.importorskip("linearmodels")
     r = ap.fama_macbeth(_fm_panel(), "y", ["x"], nw_lags=3)
     assert abs(r["lambda"]["x"] - 0.5) < 3 * r["se"]["x"]
     assert r["t"]["x"] == pytest.approx(r["lambda"]["x"] / r["se"]["x"])
@@ -26,6 +27,7 @@ def test_fama_macbeth_recovers_planted_premium():
 
 
 def test_fama_macbeth_se_is_bartlett_newey_west_of_lambda_series():
+    pytest.importorskip("linearmodels")
     r = ap.fama_macbeth(_fm_panel(), "y", ["x"], nw_lags=3)
     t = r["n_periods"]
     expected = hac_mean(r["lambda_series"]["x"], 3)["se_hac"] * np.sqrt(t / (t - 1))
@@ -33,6 +35,7 @@ def test_fama_macbeth_se_is_bartlett_newey_west_of_lambda_series():
 
 
 def test_fama_macbeth_automatic_bandwidth_runs():
+    pytest.importorskip("linearmodels")
     assert ap.fama_macbeth(_fm_panel(), "y", ["x"])["nw_lags"] == "auto"
 
 
@@ -78,6 +81,7 @@ def test_grs_refuses_when_t_not_above_n_plus_k_plus_1():
 
 
 def test_fe_regression_recovers_coefficients_with_two_way_effects():
+    pytest.importorskip("pyfixest")
     rng = np.random.default_rng(2)
     n, t = 30, 20
     d = pd.DataFrame([(i, j) for i in range(n) for j in range(t)], columns=["entity", "time"])
