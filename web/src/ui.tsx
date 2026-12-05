@@ -30,7 +30,7 @@ const PATHS: Record<string, string> = {
 
 export function Icon({ name, size = 18, label }: { name: keyof typeof PATHS | string; size?: number; label?: string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75"
       strokeLinecap="round" strokeLinejoin="round" role={label ? "img" : undefined} aria-label={label}
       aria-hidden={label ? undefined : true}>
       <path d={PATHS[name] ?? PATHS.info} />
@@ -71,9 +71,9 @@ export function Tile({ label, value, help }: { label: string; value: ReactNode; 
 
 export function Section({ title, children, actions, id }: { title: string; children: ReactNode; actions?: ReactNode; id?: string }) {
   return (
-    <section className="stack" aria-labelledby={id} style={{ gap: 10 }}>
-      <div className="row" style={{ justifyContent: "space-between" }}>
-        <h2 id={id} style={{ margin: 0 }}>{title}</h2>
+    <section className="stack" aria-labelledby={id}>
+      <div className="row ui-sec-head">
+        <h2 id={id} className="ui-sec-title">{title}</h2>
         {actions}
       </div>
       {children}
@@ -99,7 +99,7 @@ export function ErrorBox({ error, onRetry }: { error: unknown; onRetry?: () => v
   const msg = error instanceof ApiError ? error.message : error instanceof Error ? error.message : String(error);
   return (
     <Note tone="bad">
-      <div className="row" style={{ justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+      <div className="row ui-err-row">
         <span><strong>This part could not be shown.</strong> {msg} Other pages still work.</span>
         {onRetry ? <button type="button" className="btn small" onClick={onRetry}>Retry</button> : null}
       </div>
@@ -138,7 +138,7 @@ export function Table<R>({ columns, rows, rowKey, onRow, selected, caption, empt
   return (
     <ScrollRegion className="table-wrap" label={caption}>
       <table>
-        {caption ? <caption className="tiny" style={{ textAlign: "left", padding: "6px 12px" }}>{caption}</caption> : null}
+        {caption ? <caption className="tiny ui-caption">{caption}</caption> : null}
         <thead>
           <tr>
             {columns.map((c) => (
@@ -197,7 +197,7 @@ export function ContextLine({ meta }: { meta: TMeta }) {
     MARKET_DATA: "Collected market information, read now",
   };
   return (
-    <p className="tiny" style={{ margin: 0 }}>
+    <p className="tiny ui-ctx-line">
       {ctx[meta.context]}
       {r && !r.is_latest ? " · an older report: its suggestions may be out of date" : ""}
       {meta.notes.length ? ` · ${meta.notes.join(" ")}` : ""}
@@ -211,7 +211,7 @@ export function SourceAddress({ href, name }: { href: string; name?: ReactNode }
   return (
     <span>
       {name ? <>{name} </> : null}
-      <code style={{ wordBreak: "break-all" }} title="Address as recorded (not a link)">{href}</code>
+      <code className="ui-break-all" title="Address as recorded (not a link)">{href}</code>
     </span>
   );
 }

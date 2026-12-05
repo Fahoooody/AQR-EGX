@@ -1,217 +1,275 @@
-.aer-page {
-  display: flex;
-  flex-direction: column;
-  gap: 1.15rem;
+/* Live Market & Corporate Events (AER) page. Inherits unified surface, ink & WCAG AA+ semantic tokens. */
+
+@layer reset, tokens, base, layout, components, terminal, overrides;
+
+@layer components {
+  .aer-page {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-4);
+  }
+
+  .aer-hero {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--sp-4);
+    padding: var(--sp-4) var(--sp-5);
+    border-radius: var(--r-lg);
+    background: var(--surface-1);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--elev-1);
+  }
+
+  .aer-hero-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sp-2);
+    margin-top: var(--sp-1);
+    font-size: var(--text-sm);
+    color: var(--text-2);
+  }
+
+  .aer-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-2);
+    align-items: center;
+  }
+
+  .aer-seg {
+    display: inline-flex;
+    gap: 2px;
+    padding: 3px;
+    border-radius: var(--r-sm);
+    background: var(--surface-2);
+    border: 1px solid var(--glass-border);
+    width: fit-content;
+  }
+
+  .aer-seg-btn {
+    border: 0;
+    background: transparent;
+    color: var(--text-2);
+    padding: 6px var(--sp-3);
+    min-height: 30px;
+    border-radius: var(--r-xs);
+    font-size: var(--text-dense);
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  }
+
+  .aer-seg-btn:hover:not(:disabled) {
+    color: var(--text-1);
+    background: var(--surface-3);
+  }
+
+  .aer-seg-btn[aria-pressed="true"] {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  .aer-kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: var(--sp-3);
+  }
+
+  .aer-kpi {
+    background: var(--surface-1);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--r-md);
+    padding: var(--sp-3) var(--sp-4);
+    box-shadow: var(--glass-rim);
+  }
+
+  .aer-kpi-label {
+    font-size: var(--text-micro);
+    font-weight: 650;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-3);
+  }
+
+  .aer-kpi-val {
+    font-size: 1.45rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums lining-nums;
+    margin-top: var(--sp-1);
+    color: var(--text-1);
+  }
+
+  .aer-kpi-sub {
+    font-size: var(--text-sm);
+    color: var(--text-2);
+    margin-top: 2px;
+  }
+
+  .aer-sec-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--sp-3);
+  }
+
+  .aer-events-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+    gap: var(--sp-3);
+  }
+
+  .aer-card {
+    background: var(--surface-1);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--r-md);
+    padding: var(--sp-4);
+    box-shadow: var(--elev-1);
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+  }
+
+  .aer-pills {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sp-2);
+  }
+
+  .aer-pill {
+    display: inline-flex;
+    align-items: center;
+    font-size: var(--text-micro);
+    font-weight: 600;
+    padding: 2px var(--sp-2);
+    border-radius: var(--r-pill);
+    letter-spacing: 0.01em;
+    border: 1px solid transparent;
+  }
+
+  .aer-pill-dist {
+    background: var(--good-soft);
+    color: var(--good);
+    border-color: color-mix(in oklab, var(--good) 35%, transparent);
+  }
+
+  .aer-pill-record {
+    background: var(--warn-soft);
+    color: var(--warn);
+    border-color: color-mix(in oklab, var(--warn) 35%, transparent);
+  }
+
+  .aer-pill-ex {
+    background: var(--real-soft);
+    color: var(--real);
+    border-color: color-mix(in oklab, var(--real) 35%, transparent);
+  }
+
+  .aer-pill-bull {
+    background: var(--good-soft);
+    color: var(--good);
+  }
+
+  .aer-pill-bear {
+    background: var(--bad-soft);
+    color: var(--bad);
+  }
+
+  .aer-pill-neut {
+    background: var(--surface-3);
+    color: var(--text-2);
+  }
+
+  .aer-pill-ticker {
+    background: var(--stage-soft);
+    color: var(--stage);
+    font-family: var(--font-mono);
+  }
+
+  .aer-pill-mat {
+    background: var(--warn-soft);
+    color: var(--warn);
+  }
+
+  .aer-note-link {
+    font-size: var(--text-sm);
+    color: var(--real);
+    text-decoration: none;
+    margin-inline-start: auto;
+  }
+
+  .aer-note-link:hover {
+    text-decoration: underline;
+  }
+
+  .aer-news-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-3);
+  }
+
+  .aer-news-headline {
+    font-weight: 600;
+    font-size: 0.98rem;
+    color: var(--text-1);
+    text-decoration: none;
+  }
+
+  .aer-news-headline:hover {
+    text-decoration: underline;
+  }
+
+  .aer-table-wrap {
+    overflow-x: auto;
+    border-radius: var(--r-md);
+    border: 1px solid var(--glass-border);
+    background: var(--surface-1);
+  }
+
+  .aer-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--text-body);
+  }
+
+  .aer-table th,
+  .aer-table td {
+    padding: var(--sp-2) var(--sp-3);
+    border-bottom: 1px solid var(--glass-border);
+    text-align: start;
+    white-space: nowrap;
+  }
+
+  .aer-table th {
+    font-size: var(--text-micro);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-2);
+    background: var(--surface-2);
+    position: sticky;
+    top: 0;
+  }
+
+  .aer-sort-btn {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-transform: inherit;
+    letter-spacing: inherit;
+    cursor: pointer;
+    padding: 0;
+  }
+
+  .aer-num {
+    text-align: right;
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+
+  .aer-pos { color: var(--good); }
+  .aer-neg { color: var(--bad); }
 }
-
-.aer-hero {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 1rem;
-  padding: 1.15rem 1.35rem;
-  border-radius: 18px;
-  background: var(--ob-card, #121722);
-  border: 1px solid var(--ob-line, rgba(255, 255, 255, 0.08));
-}
-
-.aer-hero-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  margin-top: 0.35rem;
-  font-size: 0.85rem;
-  color: var(--ob-muted, #9ca3af);
-}
-
-.aer-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.55rem;
-  align-items: center;
-}
-
-.aer-seg {
-  display: inline-flex;
-  gap: 0.35rem;
-  padding: 0.28rem;
-  border-radius: 12px;
-  background: var(--ob-card, #121722);
-  border: 1px solid var(--ob-line, rgba(255, 255, 255, 0.08));
-  width: fit-content;
-}
-
-.aer-seg-btn {
-  border: 0;
-  background: transparent;
-  color: var(--ob-muted, #9ca3af);
-  padding: 0.42rem 0.85rem;
-  border-radius: 9px;
-  font-size: 0.86rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.aer-seg-btn[aria-pressed="true"] {
-  background: var(--ob-acc, #3b82f6);
-  color: #ffffff;
-}
-
-.aer-kpis {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-  gap: 0.85rem;
-}
-
-.aer-kpi {
-  background: var(--ob-card, #121722);
-  border: 1px solid var(--ob-line, rgba(255, 255, 255, 0.08));
-  border-radius: 14px;
-  padding: 0.9rem 1.05rem;
-}
-
-.aer-kpi-label {
-  font-size: 0.74rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--ob-muted, #9ca3af);
-}
-
-.aer-kpi-val {
-  font-size: 1.45rem;
-  font-weight: 700;
-  margin-top: 0.18rem;
-}
-
-.aer-kpi-sub {
-  font-size: 0.8rem;
-  color: var(--ob-muted, #9ca3af);
-  margin-top: 0.12rem;
-}
-
-.aer-sec-head {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-.aer-events-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
-  gap: 0.8rem;
-}
-
-.aer-card {
-  background: var(--ob-card, #121722);
-  border: 1px solid var(--ob-line, rgba(255, 255, 255, 0.08));
-  border-radius: 16px;
-  padding: 0.95rem 1.1rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.38rem;
-}
-
-.aer-pills {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem;
-}
-
-.aer-pill {
-  display: inline-flex;
-  align-items: center;
-  font-size: 0.74rem;
-  font-weight: 600;
-  padding: 0.15rem 0.56rem;
-  border-radius: 999px;
-  letter-spacing: 0.01em;
-}
-
-.aer-pill-dist { background: rgba(16, 185, 129, 0.16); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); }
-.aer-pill-record { background: rgba(245, 158, 11, 0.16); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); }
-.aer-pill-ex { background: rgba(56, 189, 248, 0.16); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.35); }
-.aer-pill-bull { background: rgba(16, 185, 129, 0.16); color: #34d399; }
-.aer-pill-bear { background: rgba(244, 63, 94, 0.16); color: #fb7185; }
-.aer-pill-neut { background: rgba(148, 163, 184, 0.16); color: #94a3b8; }
-.aer-pill-ticker { background: rgba(99, 102, 241, 0.18); color: #a5b4fc; font-family: ui-monospace, monospace; }
-.aer-pill-mat { background: rgba(245, 158, 11, 0.18); color: #fbbf24; }
-
-.aer-note-link {
-  font-size: 0.8rem;
-  color: #60a5fa;
-  text-decoration: none;
-  margin-left: auto;
-}
-
-.aer-note-link:hover {
-  text-decoration: underline;
-}
-
-.aer-news-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.7rem;
-}
-
-.aer-news-headline {
-  font-weight: 600;
-  font-size: 0.98rem;
-  color: inherit;
-  text-decoration: none;
-}
-
-.aer-news-headline:hover {
-  text-decoration: underline;
-}
-
-.aer-table-wrap {
-  overflow-x: auto;
-  border-radius: 14px;
-  border: 1px solid var(--ob-line, rgba(255, 255, 255, 0.08));
-  background: var(--ob-card, #121722);
-}
-
-.aer-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.87rem;
-}
-
-.aer-table th,
-.aer-table td {
-  padding: 0.62rem 0.78rem;
-  border-bottom: 1px solid var(--ob-line, rgba(255, 255, 255, 0.06));
-  text-align: left;
-  white-space: nowrap;
-}
-
-.aer-table th {
-  font-size: 0.76rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--ob-muted, #9ca3af);
-}
-
-.aer-sort-btn {
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-transform: inherit;
-  letter-spacing: inherit;
-  cursor: pointer;
-  padding: 0;
-}
-
-.aer-num {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-.aer-pos { color: #34d399; }
-.aer-neg { color: #fb7185; }

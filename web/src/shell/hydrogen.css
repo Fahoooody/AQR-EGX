@@ -1,185 +1,261 @@
-.hg-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(8, 10, 16, 0.45);
-  z-index: 90;
-}
+/* Hydrogen AI floating Liquid Glass assistant sheet with RTL logical positioning & @starting-style motion. */
 
-.hg-drawer {
-  position: fixed;
-  top: 12px;
-  right: 12px;
-  bottom: 12px;
-  width: min(470px, calc(100vw - 24px));
-  z-index: 95;
-  display: flex;
-  flex-direction: column;
-  border-radius: 20px;
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--border);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.48);
-  overflow: hidden;
-}
+@layer reset, tokens, base, layout, components, terminal, overrides;
 
-.hg-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--border);
-}
-.hg-head-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.hg-head-title strong { font-size: 14.5px; }
-.hg-badge {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 2px 8px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  color: var(--text-2);
-  background: var(--surface-2);
-}
-.hg-badge.live {
-  color: var(--good);
-  background: var(--good-soft);
-  border-color: color-mix(in srgb, var(--good) 40%, transparent);
-}
-.hg-head-actions { display: flex; align-items: center; gap: 6px; }
-.hg-icon-btn {
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--text-2);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.hg-icon-btn:hover { color: var(--text); border-color: var(--text-3); }
+@layer components {
+  .hg-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgb(6 7 10 / 0.45);
+    backdrop-filter: blur(6px);
+    z-index: 90;
+    opacity: 1;
+    transition: opacity var(--dur-med) var(--ease-out);
 
-.hg-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--border);
-}
-.hg-chip {
-  font-size: 11.5px;
-  font-weight: 600;
-  padding: 4px 10px;
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--text-2);
-  cursor: pointer;
-}
-.hg-chip:hover { color: var(--text); border-color: var(--accent); }
+    @starting-style {
+      opacity: 0;
+    }
+  }
 
-.hg-log {
-  flex: 1 1 auto;
-  overflow-y: auto;
-  padding: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.hg-msg {
-  padding: 10px 13px;
-  border-radius: 14px;
-  font-size: 13px;
-  line-height: 1.48;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.hg-msg.user {
-  align-self: flex-end;
-  max-width: 88%;
-  background: var(--text);
-  color: var(--aq-outer);
-  font-weight: 500;
-}
-.hg-msg.agent {
-  align-self: stretch;
-  background: rgba(127, 127, 140, 0.09);
-  border: 1px solid var(--border);
-}
+  .hg-drawer {
+    position: fixed;
+    top: var(--sp-3);
+    inset-inline-end: var(--sp-3);
+    bottom: var(--sp-3);
+    width: min(470px, calc(100vw - 24px));
+    z-index: 95;
+    display: flex;
+    flex-direction: column;
+    border-radius: var(--r-lg);
+    background: var(--glass-bg-elevated);
+    backdrop-filter: var(--glass-blur);
+    color: var(--text-1);
+    border: 1px solid var(--glass-border-strong);
+    box-shadow: var(--elev-3);
+    overflow: hidden;
+    opacity: 1;
+    transition: opacity var(--dur-med) var(--ease-out), transform var(--dur-slow) var(--ease-spring);
 
-.hg-meta-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  margin-top: 8px;
-}
-.hg-trace-pill {
-  font-size: 11px;
-  padding: 2px 8px;
-  border-radius: 9px;
-  border: 1px solid var(--border);
-  color: var(--text-2);
-}
-.hg-trace-pill.err {
-  border-color: color-mix(in srgb, var(--bad) 45%, transparent);
-  color: var(--bad);
-  background: var(--bad-soft);
-}
-.hg-action-pill {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 2px 8px;
-  border-radius: 9px;
-  background: var(--accent-soft);
-  color: var(--accent);
-  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
-}
+    @starting-style {
+      opacity: 0;
+    }
 
-.hg-foot {
-  padding: 10px 14px 12px;
-  border-top: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+    @media (prefers-reduced-motion: no-preference) {
+      transform: translateX(0);
+
+      @starting-style {
+        transform: translateX(18px);
+      }
+    }
+  }
+
+  [dir="rtl"] .hg-drawer {
+    @media (prefers-reduced-motion: no-preference) {
+      @starting-style {
+        transform: translateX(-18px);
+      }
+    }
+  }
+
+  .hg-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sp-2);
+    padding: var(--sp-3) var(--sp-4);
+    border-bottom: 1px solid var(--glass-border);
+  }
+
+  .hg-head-title {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-2);
+    min-width: 0;
+  }
+
+  .hg-head-title strong { font-size: 0.92rem; }
+
+  .hg-badge {
+    font-size: var(--text-micro);
+    font-weight: 600;
+    padding: 2px var(--sp-2);
+    border-radius: var(--r-pill);
+    border: 1px solid var(--glass-border);
+    color: var(--text-2);
+    background: var(--surface-3);
+  }
+
+  .hg-badge.live {
+    color: var(--good);
+    background: var(--good-soft);
+    border-color: color-mix(in oklab, var(--good) 40%, transparent);
+  }
+
+  .hg-head-actions { display: flex; align-items: center; gap: var(--sp-1); }
+
+  .hg-icon-btn {
+    height: 28px;
+    padding: 0 var(--sp-3);
+    border-radius: var(--r-sm);
+    border: 1px solid var(--glass-border);
+    background: var(--surface-2);
+    color: var(--text-2);
+    font-size: var(--text-sm);
+    font-weight: 600;
+    cursor: pointer;
+    transition: color var(--dur-fast) var(--ease-out),
+                background-color var(--dur-fast) var(--ease-out),
+                border-color var(--dur-fast) var(--ease-out);
+  }
+
+  .hg-icon-btn:hover:not(:disabled) {
+    color: var(--text-1);
+    background: var(--surface-3);
+    border-color: var(--glass-border-strong);
+  }
+
+  .hg-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-1);
+    padding: var(--sp-2) var(--sp-4);
+    border-bottom: 1px solid var(--glass-border);
+  }
+
+  .hg-chip {
+    font-size: var(--text-sm);
+    font-weight: 600;
+    padding: var(--sp-1) var(--sp-3);
+    border-radius: var(--r-pill);
+    border: 1px solid var(--glass-border);
+    background: var(--surface-2);
+    color: var(--text-2);
+    cursor: pointer;
+    transition: color var(--dur-fast) var(--ease-out),
+                border-color var(--dur-fast) var(--ease-out),
+                background-color var(--dur-fast) var(--ease-out);
+  }
+
+  .hg-chip:hover:not(:disabled) {
+    color: var(--text-1);
+    background: var(--surface-3);
+    border-color: var(--accent);
+  }
+
+  .hg-log {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    padding: var(--sp-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-3);
+  }
+
+  .hg-msg {
+    padding: var(--sp-3) var(--sp-3);
+    border-radius: var(--r-md);
+    font-size: var(--text-dense);
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .hg-msg.user {
+    align-self: flex-end;
+    max-width: 88%;
+    background: var(--surface-4);
+    color: var(--text-1);
+    border: 1px solid var(--glass-border-strong);
+    box-shadow: var(--glass-rim);
+    font-weight: 500;
+  }
+
+  .hg-msg.agent {
+    align-self: stretch;
+    background: var(--surface-2);
+    border: 1px solid var(--glass-border);
+  }
+
+  .hg-meta-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-1);
+    margin-top: var(--sp-2);
+  }
+
+  .hg-trace-pill {
+    font-size: var(--text-micro);
+    padding: 2px var(--sp-2);
+    border-radius: var(--r-pill);
+    border: 1px solid var(--glass-border);
+    background: var(--surface-3);
+    color: var(--text-2);
+  }
+
+  .hg-trace-pill.err {
+    border-color: color-mix(in oklab, var(--bad) 45%, transparent);
+    color: var(--bad);
+    background: var(--bad-soft);
+  }
+
+  .hg-action-pill {
+    font-size: var(--text-micro);
+    font-weight: 600;
+    padding: 2px var(--sp-2);
+    border-radius: var(--r-pill);
+    background: var(--accent-soft);
+    color: var(--accent);
+    border: 1px solid color-mix(in oklab, var(--accent) 35%, transparent);
+  }
+
+  .hg-foot {
+    padding: var(--sp-3) var(--sp-4);
+    border-top: 1px solid var(--glass-border);
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+    background: var(--surface-1);
+  }
+
+  .hg-quota-opt {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-2);
+    font-size: var(--text-sm);
+    color: var(--text-2);
+    cursor: pointer;
+  }
+
+  .hg-form {
+    display: flex;
+    gap: var(--sp-2);
+  }
+
+  .hg-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 38px;
+    padding: var(--sp-2) var(--sp-3);
+    border-radius: var(--r-sm);
+    border: 1px solid var(--glass-border);
+    background: var(--surface-2);
+    color: var(--text-1);
+    font-size: var(--text-dense);
+  }
+
+  .hg-send {
+    height: 38px;
+    padding: 0 var(--sp-4);
+    border-radius: var(--r-sm);
+    border: 0;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: var(--text-dense);
+    font-weight: 650;
+    cursor: pointer;
+    transition: filter var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+  }
+
+  .hg-send:hover:not(:disabled) { filter: brightness(1.06); }
+  .hg-send:disabled { opacity: 0.45; cursor: not-allowed; }
 }
-.hg-quota-opt {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 11.5px;
-  color: var(--text-2);
-  cursor: pointer;
-}
-.hg-form {
-  display: flex;
-  gap: 8px;
-}
-.hg-input {
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 38px;
-  padding: 8px 12px;
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  background: var(--surface-2);
-  color: var(--text);
-  font-size: 13px;
-}
-.hg-send {
-  height: 38px;
-  padding: 0 15px;
-  border-radius: 12px;
-  border: 0;
-  background: var(--text);
-  color: var(--aq-outer);
-  font-size: 12.5px;
-  font-weight: 650;
-  cursor: pointer;
-}
-.hg-send:disabled { opacity: 0.5; cursor: default; }

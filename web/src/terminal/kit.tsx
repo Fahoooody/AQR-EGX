@@ -22,7 +22,7 @@ const T_PATHS: Record<string, string> = {
 /** Terminal tool icons (stroke icons drawn here; decorative unless labelled). */
 export function TIcon({ name, size = 16, label }: { name: string; size?: number; label?: string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round"
       strokeLinejoin="round" role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : true}>
       <path d={T_PATHS[name] ?? T_PATHS.list} />
     </svg>

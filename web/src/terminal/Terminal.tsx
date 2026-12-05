@@ -316,19 +316,19 @@ function AddPanel({ dock, ws, onOpen }: { dock: DockviewApi | null; ws: Workspac
     }
   };
   return (
-    <div ref={box} style={{ position: "relative", alignSelf: "center" }} onKeyDown={onContainerKeyDown}>
+    <div ref={box} className="t-addpanel-wrap" onKeyDown={onContainerKeyDown}>
       <button ref={triggerRef} type="button" className="t-iconbtn outline" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <TIcon name="plus" size={14} />Add panel
       </button>
       {open ? (
-        <div ref={menuRef} className="t-menu" role="menu" style={{ right: 0, top: 30 }}>
+        <div ref={menuRef} className="t-menu" role="menu">
           {ids.map((id) => {
             const d = PANELS[id]!;
             const isOpen = !!dock?.getPanel(id);
             return (
               <button key={id} type="button" role="menuitem" title={d.hint} onClick={() => { onOpen(id); setOpen(false); triggerRef.current?.focus(); }}>
                 <span>{d.title}</span>
-                <span style={{ color: "var(--t-text-3)", fontSize: 11 }}>{isOpen ? "open: show" : WS_LABEL[d.ws]}</span>
+                <span className="t-menu-meta">{isOpen ? "open: show" : WS_LABEL[d.ws]}</span>
               </button>
             );
           })}

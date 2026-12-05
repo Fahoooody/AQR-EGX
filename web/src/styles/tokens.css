@@ -1,0 +1,394 @@
+/* EGX Quant Lab — Canonical Design Tokens & Cascade Layer Architecture
+ * Synthesizes Google Material 3 (tonal surfaces, WCAG AA+ light/dark parity, explicit states),
+ * Apple HIG / Liquid Glass (translucent chrome, specular hairlines, tight tracking, spring motion),
+ * and Meta UI patterns (tabular density, responsive scannability). */
+
+@layer reset, tokens, base, layout, components, terminal, overrides;
+
+@layer tokens {
+  :root {
+    color-scheme: light dark;
+
+    /* ---------------------------------------------------------------- spacing (4px / 8px cadence) */
+    --sp-0: 0px;
+    --sp-1: 4px;
+    --sp-2: 8px;
+    --sp-3: 12px;
+    --sp-4: 16px;
+    --sp-5: 20px;
+    --sp-6: 24px;
+    --sp-8: 32px;
+    --sp-10: 40px;
+
+    /* ---------------------------------------------------------------- squircle border radii */
+    --r-xs: 6px;
+    --r-sm: 10px;
+    --r-md: 14px;
+    --r-lg: 18px;
+    --r-xl: 24px;
+    --r-pill: 9999px;
+
+    /* ---------------------------------------------------------------- typography */
+    --font-display: "Segoe UI Variable Display", "SF Pro Display", "Segoe UI", system-ui, -apple-system, "Noto Sans", "Noto Sans Arabic", Tahoma, Arial, sans-serif;
+    --font-sans: "Segoe UI Variable Text", "SF Pro Text", "Segoe UI", system-ui, -apple-system, "Noto Sans", "Noto Sans Arabic", Tahoma, Arial, sans-serif;
+    --font-mono: "Cascadia Code", "Cascadia Mono", "SF Mono", ui-monospace, Consolas, monospace;
+    --font: var(--font-sans);
+
+    --text-hero: clamp(2.25rem, 3.6vw, 3.5rem);
+    --text-h1: 1.5rem;
+    --text-h2: 1.125rem;
+    --text-h3: 0.9375rem;
+    --text-body: 0.875rem;
+    --text-dense: 0.8125rem;
+    --text-sm: 0.75rem;
+    --text-micro: 0.6875rem;
+
+    /* ---------------------------------------------------------------- motion curves & durations */
+    --ease-spring: cubic-bezier(0.22, 1.18, 0.36, 1);
+    --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --ease-std: cubic-bezier(0.2, 0, 0, 1);
+    --dur-fast: 140ms;
+    --dur-med: 220ms;
+    --dur-slow: 320ms;
+
+    /* ---------------------------------------------------------------- light / dark primitive pairs */
+    --surface-0-light: #f4f6f9;
+    --surface-0-dark: #06070a;
+    --surface-1-light: #ffffff;
+    --surface-1-dark: #0f1117;
+    --surface-2-light: #eff2f6;
+    --surface-2-dark: #161922;
+    --surface-3-light: #e4e8f0;
+    --surface-3-dark: #1e222e;
+    --surface-4-light: #d6dce8;
+    --surface-4-dark: #272c3b;
+
+    --glass-bg-light: rgb(255 255 255 / 0.78);
+    --glass-bg-dark: rgb(15 17 23 / 0.74);
+    --glass-bg-elevated-light: rgb(255 255 255 / 0.90);
+    --glass-bg-elevated-dark: rgb(22 25 34 / 0.86);
+    --glass-border-light: rgb(15 23 42 / 0.11);
+    --glass-border-dark: rgb(255 255 255 / 0.11);
+    --glass-border-strong-light: rgb(15 23 42 / 0.24);
+    --glass-border-strong-dark: rgb(255 255 255 / 0.24);
+    --glass-rim-highlight-light: rgb(255 255 255 / 0.85);
+    --glass-rim-highlight-dark: rgb(255 255 255 / 0.14);
+
+    --text-1-light: #0f172a;
+    --text-1-dark: #f3f5f9;
+    --text-2-light: #435064;
+    --text-2-dark: #b2bac9;
+    --text-3-light: #525e70;
+    --text-3-dark: #8b95a7;
+
+    --accent-light: #465b00;
+    --accent-dark: #ddf73a;
+    --on-accent-light: #ffffff;
+    --on-accent-dark: #0b0d06;
+    --accent-soft-light: rgb(70 91 0 / 0.11);
+    --accent-soft-dark: rgb(221 247 58 / 0.14);
+    --focus-ring-light: #1b5fd6;
+    --focus-ring-dark: #e8f0fe;
+
+    --good-light: #13733d;
+    --good-dark: #4ade80;
+    --good-soft-light: #e5f5ec;
+    --good-soft-dark: rgb(74 222 128 / 0.14);
+    --warn-light: #855300;
+    --warn-dark: #fbbf24;
+    --warn-soft-light: #fef3dc;
+    --warn-soft-dark: rgb(251 191 36 / 0.15);
+    --bad-light: #bd2121;
+    --bad-dark: #fb7185;
+    --bad-soft-light: #fdecec;
+    --bad-soft-dark: rgb(251 113 133 / 0.15);
+    --real-light: #174ea6;
+    --real-dark: #7db2ff;
+    --real-soft-light: #e7effc;
+    --real-soft-dark: rgb(59 130 246 / 0.16);
+    --demo-light: #855300;
+    --demo-dark: #fbbf24;
+    --demo-soft-light: #fff4d6;
+    --demo-soft-dark: rgb(245 158 11 / 0.16);
+    --stage-light: #6b21a8;
+    --stage-dark: #c4a5fa;
+    --stage-soft-light: #f3e8ff;
+    --stage-soft-dark: rgb(139 92 246 / 0.16);
+
+    --scrollbar-track-light: #ebeff5;
+    --scrollbar-track-dark: #0e1016;
+    --scrollbar-thumb-light: #647084;
+    --scrollbar-thumb-dark: #6d778c;
+
+    /* ---------------------------------------------------------------- fallback defaults (light) */
+    --surface-0: var(--surface-0-light);
+    --surface-1: var(--surface-1-light);
+    --surface-2: var(--surface-2-light);
+    --surface-3: var(--surface-3-light);
+    --surface-4: var(--surface-4-light);
+
+    --glass-bg: var(--glass-bg-light);
+    --glass-bg-elevated: var(--glass-bg-elevated-light);
+    --glass-border: var(--glass-border-light);
+    --glass-border-strong: var(--glass-border-strong-light);
+    --glass-rim: inset 0 1px 0 var(--glass-rim-highlight-light);
+    --glass-blur: blur(20px) saturate(165%);
+
+    --text-1: var(--text-1-light);
+    --text-2: var(--text-2-light);
+    --text-3: var(--text-3-light);
+
+    --accent: var(--accent-light);
+    --on-accent: var(--on-accent-light);
+    --accent-soft: var(--accent-soft-light);
+    --focus-ring: var(--focus-ring-light);
+
+    --good: var(--good-light);
+    --good-soft: var(--good-soft-light);
+    --warn: var(--warn-light);
+    --warn-soft: var(--warn-soft-light);
+    --bad: var(--bad-light);
+    --bad-soft: var(--bad-soft-light);
+    --real: var(--real-light);
+    --real-soft: var(--real-soft-light);
+    --demo: var(--demo-light);
+    --demo-soft: var(--demo-soft-light);
+    --stage: var(--stage-light);
+    --stage-soft: var(--stage-soft-light);
+
+    --scrollbar-track: var(--scrollbar-track-light);
+    --scrollbar-thumb: var(--scrollbar-thumb-light);
+
+    /* ---------------------------------------------------------------- modern light-dark() resolution */
+    @supports (color: light-dark(white, black)) {
+      --surface-0: light-dark(var(--surface-0-light), var(--surface-0-dark));
+      --surface-1: light-dark(var(--surface-1-light), var(--surface-1-dark));
+      --surface-2: light-dark(var(--surface-2-light), var(--surface-2-dark));
+      --surface-3: light-dark(var(--surface-3-light), var(--surface-3-dark));
+      --surface-4: light-dark(var(--surface-4-light), var(--surface-4-dark));
+
+      --glass-bg: light-dark(var(--glass-bg-light), var(--glass-bg-dark));
+      --glass-bg-elevated: light-dark(var(--glass-bg-elevated-light), var(--glass-bg-elevated-dark));
+      --glass-border: light-dark(var(--glass-border-light), var(--glass-border-dark));
+      --glass-border-strong: light-dark(var(--glass-border-strong-light), var(--glass-border-strong-dark));
+      --glass-rim: inset 0 1px 0 light-dark(var(--glass-rim-highlight-light), var(--glass-rim-highlight-dark));
+
+      --text-1: light-dark(var(--text-1-light), var(--text-1-dark));
+      --text-2: light-dark(var(--text-2-light), var(--text-2-dark));
+      --text-3: light-dark(var(--text-3-light), var(--text-3-dark));
+
+      --accent: light-dark(var(--accent-light), var(--accent-dark));
+      --on-accent: light-dark(var(--on-accent-light), var(--on-accent-dark));
+      --accent-soft: light-dark(var(--accent-soft-light), var(--accent-soft-dark));
+      --focus-ring: light-dark(var(--focus-ring-light), var(--focus-ring-dark));
+
+      --good: light-dark(var(--good-light), var(--good-dark));
+      --good-soft: light-dark(var(--good-soft-light), var(--good-soft-dark));
+      --warn: light-dark(var(--warn-light), var(--warn-dark));
+      --warn-soft: light-dark(var(--warn-soft-light), var(--warn-soft-dark));
+      --bad: light-dark(var(--bad-light), var(--bad-dark));
+      --bad-soft: light-dark(var(--bad-soft-light), var(--bad-soft-dark));
+      --real: light-dark(var(--real-light), var(--real-dark));
+      --real-soft: light-dark(var(--real-soft-light), var(--real-soft-dark));
+      --demo: light-dark(var(--demo-light), var(--demo-dark));
+      --demo-soft: light-dark(var(--demo-soft-light), var(--demo-soft-dark));
+      --stage: light-dark(var(--stage-light), var(--stage-dark));
+      --stage-soft: light-dark(var(--stage-soft-light), var(--stage-soft-dark));
+
+      --scrollbar-track: light-dark(var(--scrollbar-track-light), var(--scrollbar-track-dark));
+      --scrollbar-thumb: light-dark(var(--scrollbar-thumb-light), var(--scrollbar-thumb-dark));
+    }
+
+    /* ---------------------------------------------------------------- elevation & shadow composite */
+    --elev-1: var(--glass-rim), 0 1px 2px rgb(0 0 0 / 0.10), 0 4px 12px rgb(0 0 0 / 0.08);
+    --elev-2: var(--glass-rim), 0 4px 16px rgb(0 0 0 / 0.18), 0 12px 32px rgb(0 0 0 / 0.12);
+    --elev-3: var(--glass-rim), 0 12px 36px rgb(0 0 0 / 0.32), 0 24px 64px rgb(0 0 0 / 0.22);
+
+    /* ---------------------------------------------------------------- browser UI integration */
+    accent-color: var(--accent);
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+
+    /* ---------------------------------------------------------------- legacy alias bridge (zero-regression) */
+    --bg: var(--surface-0);
+    --surface: var(--surface-1);
+    --surface-2-compat: var(--surface-2);
+    --border: var(--glass-border);
+    --text: var(--text-1);
+    --text-2: var(--text-2);
+    --text-3: var(--text-3);
+    --accent-text: var(--on-accent);
+    --neutral-soft: var(--surface-3);
+    --demo-bg: var(--demo-soft);
+    --real-bg: var(--real-soft);
+    --focus: var(--focus-ring);
+    --up: var(--good);
+    --down: var(--bad);
+    --chart-bg: var(--surface-1);
+    --chart-grid: var(--glass-border);
+    --chart-start: var(--accent);
+    --chart-end: var(--accent);
+    --radius: var(--r-md);
+    --shadow: var(--elev-1);
+
+    --aq-outer: var(--surface-0);
+    --aq-input: var(--surface-2);
+
+    --ob-canvas: var(--surface-0);
+    --ob-text: var(--text-1);
+    --ob-2: var(--text-2);
+    --ob-3: var(--text-3);
+    --ob-glass: var(--glass-bg);
+    --ob-glass-b: var(--glass-border);
+    --ob-rule: var(--glass-border);
+    --ob-acc: var(--accent);
+    --ob-seg: var(--surface-3);
+    --ob-seg-on: var(--surface-4);
+    --ob-seg-on-t: var(--text-1);
+    --ob-card: var(--surface-1);
+    --ob-line: var(--glass-border);
+    --ob-muted: var(--text-2);
+    --ob-ease: var(--ease-spring);
+
+    --t-page: var(--surface-0);
+    --t-chrome: transparent;
+    --t-panel: var(--surface-1);
+    --t-panel-head: var(--surface-1);
+    --t-input: var(--surface-2);
+    --t-raise: var(--surface-2);
+    --t-hover: var(--surface-3);
+    --t-active: var(--surface-4);
+    --t-divider: var(--glass-border);
+    --t-border: var(--glass-border);
+    --t-border-strong: var(--glass-border-strong);
+    --t-text: var(--text-1);
+    --t-text-strong: var(--text-1);
+    --t-text-2: var(--text-2);
+    --t-text-3: var(--text-3);
+    --t-accent: var(--accent);
+    --t-accent-strong: var(--accent);
+    --t-on-accent: var(--on-accent);
+    --t-accent-soft: var(--accent-soft);
+    --t-focus: var(--focus-ring);
+    --t-up: var(--good);
+    --t-down: var(--bad);
+    --t-chart-bg: var(--surface-1);
+    --t-chart-grid: var(--glass-border);
+    --t-good: var(--good);
+    --t-warn: var(--warn);
+    --t-bad: var(--bad);
+    --t-info: var(--real);
+    --t-stage: var(--stage);
+  }
+
+  /* Fallback theme assignment for browsers without light-dark() */
+  @supports not (color: light-dark(white, black)) {
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --surface-0: var(--surface-0-dark);
+        --surface-1: var(--surface-1-dark);
+        --surface-2: var(--surface-2-dark);
+        --surface-3: var(--surface-3-dark);
+        --surface-4: var(--surface-4-dark);
+        --glass-bg: var(--glass-bg-dark);
+        --glass-bg-elevated: var(--glass-bg-elevated-dark);
+        --glass-border: var(--glass-border-dark);
+        --glass-border-strong: var(--glass-border-strong-dark);
+        --glass-rim: inset 0 1px 0 var(--glass-rim-highlight-dark);
+        --text-1: var(--text-1-dark);
+        --text-2: var(--text-2-dark);
+        --text-3: var(--text-3-dark);
+        --accent: var(--accent-dark);
+        --on-accent: var(--on-accent-dark);
+        --accent-soft: var(--accent-soft-dark);
+        --focus-ring: var(--focus-ring-dark);
+        --good: var(--good-dark);
+        --good-soft: var(--good-soft-dark);
+        --warn: var(--warn-dark);
+        --warn-soft: var(--warn-soft-dark);
+        --bad: var(--bad-dark);
+        --bad-soft: var(--bad-soft-dark);
+        --real: var(--real-dark);
+        --real-soft: var(--real-soft-dark);
+        --demo: var(--demo-dark);
+        --demo-soft: var(--demo-soft-dark);
+        --stage: var(--stage-dark);
+        --stage-soft: var(--stage-soft-dark);
+        --scrollbar-track: var(--scrollbar-track-dark);
+        --scrollbar-thumb: var(--scrollbar-thumb-dark);
+      }
+    }
+
+    :root[data-theme="dark"] {
+      --surface-0: var(--surface-0-dark);
+      --surface-1: var(--surface-1-dark);
+      --surface-2: var(--surface-2-dark);
+      --surface-3: var(--surface-3-dark);
+      --surface-4: var(--surface-4-dark);
+      --glass-bg: var(--glass-bg-dark);
+      --glass-bg-elevated: var(--glass-bg-elevated-dark);
+      --glass-border: var(--glass-border-dark);
+      --glass-border-strong: var(--glass-border-strong-dark);
+      --glass-rim: inset 0 1px 0 var(--glass-rim-highlight-dark);
+      --text-1: var(--text-1-dark);
+      --text-2: var(--text-2-dark);
+      --text-3: var(--text-3-dark);
+      --accent: var(--accent-dark);
+      --on-accent: var(--on-accent-dark);
+      --accent-soft: var(--accent-soft-dark);
+      --focus-ring: var(--focus-ring-dark);
+      --good: var(--good-dark);
+      --good-soft: var(--good-soft-dark);
+      --warn: var(--warn-dark);
+      --warn-soft: var(--warn-soft-dark);
+      --bad: var(--bad-dark);
+      --bad-soft: var(--bad-soft-dark);
+      --real: var(--real-dark);
+      --real-soft: var(--real-soft-dark);
+      --demo: var(--demo-dark);
+      --demo-soft: var(--demo-soft-dark);
+      --stage: var(--stage-dark);
+      --stage-soft: var(--stage-soft-dark);
+      --scrollbar-track: var(--scrollbar-track-dark);
+      --scrollbar-thumb: var(--scrollbar-thumb-dark);
+    }
+  }
+
+  :root[data-theme="light"] {
+    color-scheme: light;
+  }
+
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+  }
+
+  @media (prefers-contrast: more) {
+    :root {
+      --glass-border: var(--glass-border-strong);
+      --scrollbar-thumb: var(--text-2);
+    }
+  }
+
+  @media (forced-colors: active) {
+    :root {
+      --surface-0: Canvas;
+      --surface-1: Canvas;
+      --surface-2: Canvas;
+      --surface-3: ButtonFace;
+      --surface-4: Highlight;
+      --glass-bg: Canvas;
+      --glass-bg-elevated: Canvas;
+      --glass-border: CanvasText;
+      --glass-border-strong: Highlight;
+      --glass-rim: none;
+      --text-1: CanvasText;
+      --text-2: CanvasText;
+      --text-3: GrayText;
+      --accent: Highlight;
+      --on-accent: HighlightText;
+      --focus-ring: Highlight;
+      --elev-1: none;
+      --elev-2: none;
+      --elev-3: none;
+    }
+  }
+}

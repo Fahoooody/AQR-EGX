@@ -79,7 +79,7 @@ function Filters({ value, onApply, isin = true, children }: {
   const [f, setF] = useState(value.from ?? "");
   const submit = (e: FormEvent) => { e.preventDefault(); onApply({ ...value, isin: i.trim().toUpperCase(), from: f }); };
   return (
-    <form className="t-row" onSubmit={submit}>
+    <form className="t-row t-wrap" onSubmit={submit}>
       {isin ? <label>{t("ISIN codes (comma separated)")} <input value={i} onChange={(e) => setI(e.target.value)} dir="ltr" size={28} /></label> : null}
       <label>{t("From")} <input type="date" value={f} onChange={(e) => setF(e.target.value)} /></label>
       {children}
@@ -190,14 +190,14 @@ export function ScreenerPanel() {
   const open = (s: Screen) => { setView(s.view); setQ({ ...q, isin: s.isin }); setConds(s.conditions); setApplied(s.conditions); setOp(s.op); };
   return (
     <Pane ctx={<Banner />} col label={t("Screener")}>
-      <div className="t-row">
+      <div className="t-row t-wrap">
         <label>{t("View")} <select value={view} onChange={(e) => { setView(e.target.value); setTypes({}); setConds([]); setApplied([]); }}>
           {SCREEN_VIEWS.map((v) => <option key={v} value={v}>{v}</option>)}</select></label>
         <Filters value={q} onApply={setQ} />
       </div>
-      <div className="t-row" role="group" aria-label={t("Screener")}>
+      <div className="t-row t-wrap" role="group" aria-label={t("Screener")}>
         {conds.map((c, i) => (
-          <span key={i} className="t-row">
+          <span key={i} className="t-row t-wrap">
             <select aria-label={t("Column")} value={c.column} onChange={(e) => setCond(i, { column: e.target.value })}>
               <option value="" />{columns.map((n) => <option key={n}>{n}</option>)}</select>
             <select aria-label={t("Operator")} value={c.op} onChange={(e) => setCond(i, { op: e.target.value as Op })}>
@@ -214,10 +214,10 @@ export function ScreenerPanel() {
         <button type="button" className="t-iconbtn outline" disabled={!name.trim()}
           onClick={() => setSaved(saveScreen({ name: name.trim(), view, isin: q.isin ?? "", op, conditions: conds }))}>{t("Save screen")}</button>
       </div>
-      <div className="t-row" role="group" aria-label={t("Saved screens")}>
+      <div className="t-row t-wrap" role="group" aria-label={t("Saved screens")}>
         <small>{t("Screens are saved in this browser only.")}</small>
         {saved.map((s) => (
-          <span key={s.name} className="t-row">
+          <span key={s.name} className="t-row t-wrap">
             <button type="button" className="t-iconbtn outline" onClick={() => open(s)}>{t("Open")} {s.name}</button>
             <button type="button" className="t-iconbtn outline" aria-label={`${t("Delete")} ${s.name}`} onClick={() => setSaved(deleteScreen(s.name))}>{t("Delete")}</button>
           </span>
@@ -246,13 +246,13 @@ function RegimeChart({ points }: { points: TLakehouseRegimePoint[] }) {
   const last = points[points.length - 1]!;
   return (
     <div className="alpha-card" aria-label="10M SMA Regime Chart">
-      <div className="t-row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+      <div className="alpha-card-head">
         <strong>Liquid EGX Benchmark vs 10M SMA ({points[0]!.date} to {last.date})</strong>
         <span className="small muted">
           Benchmark {last.bm_index.toFixed(1)} · 10M SMA {last.sma_10m?.toFixed(1) ?? "—"} · Dist {fmtSigned(last.dist_pct, "%")}
         </span>
       </div>
-      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: 128, display: "block" }} role="img" aria-label="Benchmark index vs 10 month SMA">
+      <svg viewBox={`0 0 ${W} ${H}`} height={128} className="alpha-svg" role="img" aria-label="Benchmark index vs 10 month SMA">
         <path d={bmPath} fill="none" stroke="var(--t-accent, #e8ff1f)" strokeWidth="2.2" />
         {smaPath ? <path d={smaPath} fill="none" stroke="var(--t-info, #3892d9)" strokeWidth="1.8" strokeDasharray="5 4" /> : null}
         {points.map((p, i) => (
@@ -357,9 +357,9 @@ function BacktestView({
 
   return (
     <div className="alpha-card" role="region" aria-label="Walk-Forward Backtest">
-      <div className="t-row" style={{ justifyContent: "space-between", flexWrap: "wrap", alignItems: "center" }}>
+      <div className="alpha-card-head">
         <strong>Walk-Forward Simulation ({data.start_date} to {data.end_date} · {data.months} mos)</strong>
-        <span className="t-row" style={{ flexWrap: "wrap" }}>
+        <span className="t-row t-wrap">
           <fieldset className="t-fs">
             <legend>Numeraire</legend>
             {([["nominal", "Nominal EGP"], ["real", "Real (CPI)"], ["usd", "USD"]] as const).map(([v, l]) => (
@@ -389,7 +389,7 @@ function BacktestView({
       ]} />
       {pts.length >= 2 && last ? (
         <>
-          <svg viewBox={`0 0 ${W} ${H_EQ}`} style={{ width: "100%", height: H_EQ, display: "block" }} role="img" aria-label="Walk-forward cumulative equity curve">
+          <svg viewBox={`0 0 ${W} ${H_EQ}`} height={H_EQ} className="alpha-svg" role="img" aria-label="Walk-forward cumulative equity curve">
             <path d={stratPath} fill="none" stroke="var(--t-accent, #e8ff1f)" strokeWidth="2.2" />
             {hasBm && bmPath ? <path d={bmPath} fill="none" stroke="var(--t-info, #3892d9)" strokeWidth="1.6" strokeDasharray="5 4" /> : null}
             <text x={PAD_X} y={H_EQ - 2} fontSize="10" fill="var(--t-text-3, #8b8b92)">{pts[0]!.date}</text>
@@ -397,14 +397,14 @@ function BacktestView({
               {`${last.date} · Strat ${last[stratKey].toFixed(2)}x${hasBm ? ` vs BM ${last[bmKey].toFixed(2)}x` : ""}`}
             </text>
           </svg>
-          <svg viewBox={`0 0 ${W} ${H_DD}`} style={{ width: "100%", height: H_DD, display: "block" }} role="img" aria-label="USD Drawdown curve">
+          <svg viewBox={`0 0 ${W} ${H_DD}`} height={H_DD} className="alpha-svg" role="img" aria-label="USD Drawdown curve">
             <path d={ddPath} fill="none" stroke="var(--t-warn, #f18a1a)" strokeWidth="1.6" />
             <text x={PAD_X} y={H_DD - 2} fontSize="10" fill="var(--t-text-3, #8b8b92)">USD Drawdown (min {minDd.toFixed(1)}%)</text>
           </svg>
         </>
       ) : null}
       {showCompare ? (
-        <div className="t-scroll" style={{ maxHeight: 160, overflow: "auto" }} aria-label="Compare Hedge Modes">
+        <div className="t-scroll alpha-scroll-sm" aria-label="Compare Hedge Modes">
           {cmpRows.length < 3 ? <div className="small muted">Comparing all 3 hedge regimes…</div> : (
             <table className="dt">
               <thead><tr><th>Hedge Mode</th><th className="num">USD CAGR</th><th className="num">USD Vol</th><th className="num">USD Sharpe</th><th className="num">USD MaxDD</th><th className="num">Calmar</th><th className="num">Nom CAGR</th><th className="num">% Hedged</th></tr></thead>
@@ -427,7 +427,7 @@ function BacktestView({
         </div>
       ) : null}
       {showAnnual && data.annual_returns.length > 0 ? (
-        <div className="t-scroll" style={{ maxHeight: 190, overflow: "auto" }} aria-label="Calendar-Year Returns">
+        <div className="t-scroll alpha-scroll-md" aria-label="Calendar-Year Returns">
           <table className="dt">
             <thead>
               <tr>
@@ -478,7 +478,7 @@ function TrackerJournalView({ data }: { data: TTrackerPerformanceOut }) {
 
   return (
     <div className="alpha-card" role="region" aria-label="My Book and Trade Journal">
-      <div className="t-row" style={{ justifyContent: "space-between", flexWrap: "wrap", alignItems: "center" }}>
+      <div className="alpha-card-head">
         <strong>My Book Attribution &amp; Trade Journal {data.as_of_date ? `(${data.as_of_date})` : ""}</strong>
         <a className="t-iconbtn outline" href={api.trackerTradesExportUrl()} download>Export Trades CSV</a>
       </div>
@@ -493,7 +493,7 @@ function TrackerJournalView({ data }: { data: TTrackerPerformanceOut }) {
           sub: `${data.rows.length} tracked ticker(s)` },
       ]} />
       {pts.length >= 2 ? (
-        <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: H, display: "block" }} role="img" aria-label="Book NAV vs indexed EGX benchmark">
+        <svg viewBox={`0 0 ${W} ${H}`} height={H} className="alpha-svg" role="img" aria-label="Book NAV vs indexed EGX benchmark">
           <path d={navPath} fill="none" stroke="var(--t-accent, #e8ff1f)" strokeWidth="2.2" />
           {bmPath ? <path d={bmPath} fill="none" stroke="var(--t-info, #3892d9)" strokeWidth="1.6" strokeDasharray="5 4" /> : null}
           <text x={PAD_X} y={H - 2} fontSize="10" fill="var(--t-text-3, #8b8b92)">{pts[0]!.date}</text>
@@ -502,8 +502,8 @@ function TrackerJournalView({ data }: { data: TTrackerPerformanceOut }) {
           </text>
         </svg>
       ) : null}
-      <div className="t-row" style={{ gap: 16, alignItems: "flex-start", flexWrap: "wrap" }}>
-        <div style={{ flex: "1 1 360px", overflow: "auto", maxHeight: 200 }}>
+      <div className="alpha-split">
+        <div className="alpha-split-col alpha-scroll-md">
           <div className="small muted"><strong>Per-Ticker P&amp;L Attribution</strong></div>
           {data.rows.length ? (
             <table className="dt">
@@ -526,7 +526,7 @@ function TrackerJournalView({ data }: { data: TTrackerPerformanceOut }) {
             </table>
           ) : <div className="small muted">No positions or fills logged yet. Use My Holdings &amp; Exclusions or Rebalance Log to record your book.</div>}
         </div>
-        <div style={{ flex: "1 1 320px", overflow: "auto", maxHeight: 200 }}>
+        <div className="alpha-split-col alpha-scroll-md">
           <div className="small muted"><strong>Trade Journal ({data.trades_count})</strong></div>
           {data.trades.length ? (
             <table className="dt">
@@ -596,7 +596,7 @@ function StressTestView({ scanner }: { scanner: TLakehouseAlphaScanner }) {
 
   return (
     <div className="alpha-card" role="region" aria-label="What-If Cash Flow and Stress Tester">
-      <div className="t-row" style={{ justifyContent: "space-between", flexWrap: "wrap", alignItems: "center" }}>
+      <div className="alpha-card-head">
         <strong>What-If Cash-Flow &amp; Devaluation Stress Tester (read-only simulation)</strong>
         <span className="small muted">Base Capital {baseCap.toLocaleString("en-US")} EGP → Stress Capital {newCap.toLocaleString("en-US")} EGP</span>
       </div>
@@ -615,12 +615,12 @@ function StressTestView({ scanner }: { scanner: TLakehouseAlphaScanner }) {
           {[-10, -20, -30, -50].map((s) => <option key={s} value={s}>{s}%</option>)}
         </select></label>
       </div>
-      <div className="t-row" style={{ gap: 16, flexWrap: "wrap", alignItems: "flex-start" }}>
-        <div style={{ flex: "1 1 340px" }}>
+      <div className="alpha-split">
+        <div className="alpha-split-col">
           <div className="small muted">
             <strong>New Regime Split:</strong> Eq {Math.round(newEqBudget).toLocaleString("en-US")} · T-Bill {Math.round(newHedgeSplit).toLocaleString("en-US")} · Gold {Math.round(newHedgeSplit).toLocaleString("en-US")} EGP
           </div>
-          <div className="small muted" style={{ marginTop: 4 }}>
+          <div className="small muted alpha-mt-1">
             <strong>Top Cash-Adjusted Tickets:</strong>{" "}
             {scanner.rows.slice(0, 5).map((r, i) => {
               const sh = r.close > 0 ? Math.floor((newEqBudget * (r.hrp_weight_pct / 100)) / r.close) : 0;
@@ -628,12 +628,12 @@ function StressTestView({ scanner }: { scanner: TLakehouseAlphaScanner }) {
             })}
           </div>
           {selRow ? (
-            <div className="small muted" style={{ marginTop: 4 }}>
+            <div className="small muted alpha-mt-1">
               <strong>{selRow.ticker} ({stockShockPct}%) Impact:</strong> {fmtSigned(stockImpactEgp, " EGP")} ({fmtSigned(stockImpactPct, "%")} of stressed book)
             </div>
           ) : null}
         </div>
-        <div style={{ flex: "1 1 360px", overflow: "auto" }}>
+        <div className="alpha-split-col">
           <table className="dt">
             <thead><tr><th>Scenario ({fxShockPct}% EGP Shock)</th><th className="num">Nom EGP %</th><th className="num">Nom EGP Δ</th><th className="num">USD Impact %</th></tr></thead>
             <tbody>
@@ -940,30 +940,30 @@ export function AlphaScannerPanel() {
               };
               return (
                 <>
-                  <div className="t-row" style={{ justifyContent: "space-between", flexWrap: "wrap", alignItems: "center" }}>
+                  <div className="alpha-card-head">
                     <strong>Daily Action Brief ({br.as_of_date})</strong>
-                    <span className="t-row" style={{ flexWrap: "wrap" }}>
+                    <span className="t-row t-wrap">
                       <button type="button" className="t-iconbtn outline" onClick={copyOrders}>{copiedOrders ? "Copied!" : "Copy Orders"}</button>
                       <a className="t-iconbtn outline" href={api.dailyActionBriefDownloadUrl()} download>Download .md</a>
                       <button type="button" className="t-iconbtn outline" aria-pressed={rawBrief} onClick={() => setRawBrief((v) => !v)}>Raw Markdown</button>
                     </span>
                   </div>
-                  <div className="t-row" style={{ flexWrap: "wrap" }}>
+                  <div className="t-row t-wrap">
                     <Chip kind="snap">{br.regime_note} · SMA {fmtSigned(br.regime_bm_sma_dist_pct, "%")} · Breadth {fmtOpt(br.regime_breadth_126_pct, "%")}</Chip>
                     {br.tracker_market_value_egp > 0 ? (
                       <Chip kind="live">MV {br.tracker_market_value_egp.toLocaleString("en-US")} EGP · Unrl {fmtSigned(br.tracker_unrealized_pnl_egp, " EGP")}</Chip>
                     ) : br.tracker_note ? <Chip kind="warn">{br.tracker_note}</Chip> : null}
                   </div>
                   {br.risk_alerts.length ? (
-                    <div className="t-row" style={{ flexWrap: "wrap" }}>
+                    <div className="t-row t-wrap">
                       {br.risk_alerts.map((a, i) => <Chip key={i} kind="warn">{a}</Chip>)}
                     </div>
                   ) : null}
                   {rawBrief ? (
-                    <pre style={{ whiteSpace: "pre-wrap", margin: 0, fontSize: "0.8rem", lineHeight: 1.4 }}>{br.markdown}</pre>
+                    <pre className="alpha-pre">{br.markdown}</pre>
                   ) : (
-                    <div className="t-row" style={{ gap: 16, alignItems: "flex-start", flexWrap: "wrap" }}>
-                      <div style={{ flex: "1 1 320px", overflow: "auto" }}>
+                    <div className="alpha-split">
+                      <div className="alpha-split-col">
                         <div className="small muted"><strong>Rebalance Orders</strong></div>
                         {br.rebalance_orders.length ? (
                           <table className="dt">
@@ -981,7 +981,7 @@ export function AlphaScannerPanel() {
                           </table>
                         ) : <div className="small muted">No actionable delta above threshold.</div>}
                       </div>
-                      <div style={{ flex: "1 1 320px", overflow: "auto" }}>
+                      <div className="alpha-split-col">
                         <div className="small muted"><strong>Top Shariah Proxy Picks (TV)</strong></div>
                         <table className="dt">
                           <thead><tr><th>Ticker</th><th>Sector</th><th className="num">HRP%</th><th className="num">Close</th><th className="num">Q4</th><th>Event</th></tr></thead>
@@ -1020,7 +1020,7 @@ export function AlphaScannerPanel() {
           const alert_stop_loss_pct = Math.min(50, Math.max(1, Number(slAlertDraft) || 10));
           saveMut.mutate({ positions, cash_egp, excluded_tickers, avg_costs, alert_drawdown_52w_pct, alert_stop_loss_pct });
         }}>
-          <div className="t-row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
+          <div className="alpha-card-head">
             <strong>My Holdings &amp; Exclusions Tracker (feeds Rebalance Diff when Ledger is empty)</strong>
             <span className="small muted">
               Realized P&amp;L {fmtSigned(spData?.realized_pnl_egp, " EGP")} · Fees {fmtOpt(spData?.total_fees_egp, " EGP")}
@@ -1030,9 +1030,9 @@ export function AlphaScannerPanel() {
           <div className="alpha-controls">
             <label>Settled Cash (EGP) <input value={cashDraft} onChange={(e) => setCashDraft(e.target.value)} dir="ltr" size={10} /></label>
             <label>Exclude Tickers <input value={exclDraft} onChange={(e) => setExclDraft(e.target.value)} placeholder="e.g. BIOC, ADIB" dir="ltr" size={24} /></label>
-            <label>52W Drop Alert % <input type="number" min={1} max={50} step="0.5" value={ddAlertDraft} onChange={(e) => setDdAlertDraft(e.target.value)} dir="ltr" style={{ width: 64 }} /></label>
-            <label>Stop-Loss Alert % <input type="number" min={1} max={50} step="0.5" value={slAlertDraft} onChange={(e) => setSlAlertDraft(e.target.value)} dir="ltr" style={{ width: 64 }} /></label>
-            <input ref={csvInputRef} type="file" accept=".csv,.tsv,.txt" style={{ display: "none" }} onChange={async (e) => {
+            <label>52W Drop Alert % <input type="number" min={1} max={50} step="0.5" value={ddAlertDraft} onChange={(e) => setDdAlertDraft(e.target.value)} dir="ltr" className="alpha-num-sm" /></label>
+            <label>Stop-Loss Alert % <input type="number" min={1} max={50} step="0.5" value={slAlertDraft} onChange={(e) => setSlAlertDraft(e.target.value)} dir="ltr" className="alpha-num-sm" /></label>
+            <input ref={csvInputRef} type="file" accept=".csv,.tsv,.txt" className="alpha-file-hidden" onChange={async (e) => {
               const f = e.target.files?.[0];
               if (!f) return;
               const txt = await f.text();
@@ -1061,12 +1061,12 @@ export function AlphaScannerPanel() {
       ) : null}
       {pendingLog ? (
         <div className="alpha-card" role="region" aria-label="Log Fill Confirmation">
-          <div className="t-row" style={{ justifyContent: "space-between", flexWrap: "wrap", alignItems: "center" }}>
-            <span className="t-row" style={{ flexWrap: "wrap", alignItems: "center" }}>
+          <div className="alpha-card-head">
+            <span className="t-row t-wrap">
               <strong>Update Tracker:</strong> {pendingLog.delta_shares > 0 ? "BUY" : "SELL"} <strong>{pendingLog.ticker}</strong>
-              <label>Shares <input type="number" min={1} value={logShares} onChange={(e) => setLogShares(e.target.value)} dir="ltr" style={{ width: 76 }} /></label>
-              <label>Price (EGP) <input type="number" step="0.01" min={0.01} value={logPrice} onChange={(e) => setLogPrice(e.target.value)} dir="ltr" style={{ width: 82 }} /></label>
-              <label>Fees (EGP) <input type="number" step="0.01" min={0} value={logFees} onChange={(e) => setLogFees(e.target.value)} dir="ltr" style={{ width: 72 }} /></label>
+              <label>Shares <input type="number" min={1} value={logShares} onChange={(e) => setLogShares(e.target.value)} dir="ltr" className="alpha-num-sm" /></label>
+              <label>Price (EGP) <input type="number" step="0.01" min={0.01} value={logPrice} onChange={(e) => setLogPrice(e.target.value)} dir="ltr" className="alpha-num-md" /></label>
+              <label>Fees (EGP) <input type="number" step="0.01" min={0} value={logFees} onChange={(e) => setLogFees(e.target.value)} dir="ltr" className="alpha-num-sm" /></label>
             </span>
             <span className="t-row">
               <button type="button" className="btn primary" disabled={saveMut.isPending} onClick={() => confirmLogFill(pendingLog)}>Confirm &amp; Update Tracker</button>
@@ -1077,7 +1077,7 @@ export function AlphaScannerPanel() {
       ) : null}
       {selectedRow ? (
         <div className="alpha-card" role="region" aria-label="Stock Deep-Dive">
-          <div className="t-row" style={{ justifyContent: "space-between", flexWrap: "wrap", alignItems: "center" }}>
+          <div className="alpha-card-head">
             <span><strong>{selectedRow.ticker}</strong> · {selectedRow.name} ({selectedRow.isin}) · {selectedRow.sector ?? "Unclassified"}</span>
             <span className="t-row">
               <button type="button" className="t-iconbtn outline" onClick={() => excludeTicker(selectedRow.ticker)}>Exclude {selectedRow.ticker}</button>
@@ -1093,7 +1093,7 @@ export function AlphaScannerPanel() {
         </div>
       ) : null}
       {q.isLoading ? <TLoading what={t("Computing HRP & factors")} /> : q.error || !d ? <TError error={q.error} /> : (
-        <div className="t-scroll fill" style={{ overflow: "auto" }}>
+        <div className="t-scroll fill">
           <table className="dt">
             <thead>
               <tr>

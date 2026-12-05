@@ -253,7 +253,7 @@ export function App() {
             {here ? (
               <>
                 <span aria-hidden="true">/</span>
-                <strong aria-current="page"><Icon name={here.icon} size={14} /> {here.label}</strong>
+                <strong className="sr-only" aria-current="page"><Icon name={here.icon} size={14} /> {here.label}</strong>
                 <select
                   className="aq-view-jump"
                   aria-label={tr("Jump to view")}
@@ -299,7 +299,7 @@ export function App() {
         <LangToggle />
         <button
           type="button"
-          className="hg-launcher"
+          className="hg-launcher aq-alpha-btn"
           aria-current={url.view === "terminal" && url.panel === "alpha" ? "page" : undefined}
           onClick={() => go({ view: "terminal", ws: "research", panel: "alpha" }, true)}
         >

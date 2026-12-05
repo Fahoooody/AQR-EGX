@@ -4,14 +4,14 @@
 .rd-sum { display: grid; gap: 4px; margin-bottom: 8px; }
 
 .rd-status {
-  display: inline-flex; align-items: center; gap: 5px; padding: 1px 7px; border-radius: 4px;
+  display: inline-flex; align-items: center; gap: 5px; padding: 1px 7px; border-radius: var(--r-xs, 6px);
   font-size: 11.5px; font-weight: 600; border: 1px solid var(--t-border); color: var(--t-text-2);
   background: var(--t-raise); white-space: nowrap;
 }
 .rd-status i { font-style: normal; font-weight: 800; font-size: 11px; }
-.rd-status.good { color: var(--t-good); border-color: color-mix(in srgb, var(--t-good) 40%, transparent); background: var(--good-soft); }
-.rd-status.bad { color: var(--t-bad); border-color: color-mix(in srgb, var(--t-bad) 45%, transparent); background: var(--bad-soft); }
-.rd-status.warn { color: var(--t-warn); border-color: color-mix(in srgb, var(--t-warn) 40%, transparent); background: var(--warn-soft); }
+.rd-status.good { color: var(--t-good); border-color: color-mix(in oklab, var(--t-good) 40%, transparent); background: var(--good-soft); }
+.rd-status.bad { color: var(--t-bad); border-color: color-mix(in oklab, var(--t-bad) 45%, transparent); background: var(--bad-soft); }
+.rd-status.warn { color: var(--t-warn); border-color: color-mix(in oklab, var(--t-warn) 40%, transparent); background: var(--warn-soft); }
 .rd-status.unknown { color: var(--t-text-2); border-color: var(--t-border-strong); background: var(--t-raise); }
 
 .rd-answers { display: grid; gap: 2px; }
@@ -20,13 +20,13 @@
 .rd-answers .t-metrics dt { white-space: normal; }
 .rd-answers .t-metrics dd { white-space: normal; overflow: visible; text-overflow: clip; }
 .rd-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; margin-bottom: 6px; }
-.rd-card { border: 1px solid var(--t-divider); border-radius: 4px; padding: 7px 9px; background: var(--t-panel); min-width: 0; }
+.rd-card { border: 1px solid var(--t-divider); border-radius: var(--r-xs, 6px); padding: 7px 9px; background: var(--t-panel); min-width: 0; }
 .rd-card p:last-child { margin-bottom: 0; }
-/* The two use answers lead the detail; the left rule carries the decision's own semantic colour, never the accent pink. */
-.rd-answer { border-left: 3px solid var(--t-border-strong); }
-.rd-answer.good { border-left-color: var(--t-good); }
-.rd-answer.bad { border-left-color: var(--t-bad); }
-.rd-answer.warn { border-left-color: var(--t-warn); }
+/* The two use answers lead the detail; the start rule carries the decision's own semantic colour. */
+.rd-answer { border-inline-start: 3px solid var(--t-border-strong); }
+.rd-answer.good { border-inline-start-color: var(--t-good); }
+.rd-answer.bad { border-inline-start-color: var(--t-bad); }
+.rd-answer.warn { border-inline-start-color: var(--t-warn); }
 .rd-first { margin-top: 4px; border-top: 1px dashed var(--t-divider); padding-top: 4px; }
 .rd-k { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--t-text-3); margin: 0 0 4px; }
 
@@ -34,8 +34,8 @@
   margin: 10px 0 4px; }
 
 .rd-blockers { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 6px; }
-.rd-block { border: 1px solid var(--t-divider); border-left: 3px solid var(--t-warn); border-radius: 4px; padding: 6px 9px;
-  background: color-mix(in srgb, var(--t-warn) 5%, transparent); min-width: 0; }
+.rd-block { border: 1px solid var(--t-divider); border-inline-start: 3px solid var(--t-warn); border-radius: var(--r-xs, 6px); padding: 6px 9px;
+  background: color-mix(in oklab, var(--t-warn) 5%, transparent); min-width: 0; }
 .rd-block p { margin: 0 0 3px; }
 .rd-block p:last-child { margin-bottom: 0; }
 .rd-t { font-weight: 700; color: var(--t-text-strong); font-size: 12px; }
