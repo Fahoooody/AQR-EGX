@@ -51,7 +51,7 @@ def resolve_fee_fn(
 ) -> tuple[Callable[[str, int, Decimal, date], Decimal], str]:
     """Return ``(fee_fn(side, shares, price, on_date) -> Decimal, resolved_profile_id)``."""
     pid = (fee_profile_id or "").strip()
-    if not pid or pid == "statutory_t1":
+    if not pid:
         if rt_cost_bps is not None:
             one_way_rate = _d(rt_cost_bps) / Decimal("20000")
 
@@ -60,8 +60,10 @@ def resolve_fee_fn(
                     return ZERO
                 return (Decimal(shares) * price * one_way_rate).quantize(CENT)
 
-            return _bps_fee, "custom_bps" if not pid else "statutory_t1"
+            return _bps_fee, "custom_bps"
+        pid = "statutory_t1"
 
+    if pid in ("statutory_t1", "egx-statutory", "statutory"):
         def _stat_fee(side: str, shares: int, price: Decimal, on_date: date) -> Decimal:
             if shares <= 0 or price <= ZERO:
                 return ZERO
@@ -92,14 +94,10 @@ def resolve_fee_fn(
 
         return _scen_fee, profile.profile_id
 
-    # RuleScheduleFee: fall back to EGX statutory schedule T1 so scanner/backtest never silently zero-fees
-    def _rb_fee(side: str, shares: int, price: Decimal, on_date: date) -> Decimal:
-        if shares <= 0 or price <= ZERO:
-            return ZERO
-        notional = (Decimal(shares) * price).quantize(CENT)
-        return order_fee(notional, "T1")["TOTAL"].quantize(CENT)
-
-    return _rb_fee, profile.profile_id
+    raise ValueError(
+        f"Fee profile {pid!r} (kind={profile.kind}) requires a configured broker RuleBook; "
+        "select 'statutory_t1', 'owner-flat-egp2', or a 'scenario-*' profile."
+    )
 
 
 def _zscore_cs(s: pd.Series) -> pd.Series:
@@ -253,6 +251,8 @@ class ReplayAnnualRow:
     bm_usd_pct: float
     alpha_usd_pct: float
     pct_hedged: float
+    real_complete: bool = True
+    usd_complete: bool = True
 
 
 @dataclass
@@ -310,6 +310,7 @@ def run_causal_alpha_replay(
     exclude_tickers: Sequence[str] = (),
     tv_map: dict[str, dict[str, Any]] | None = None,
     tv_fetched_at: datetime | None = None,
+    sectors: dict[str, str] | None = None,
     shariah_proxy_fn: Callable[[dict[str, Any]], tuple[str, float | None, float | None]] | None = None,
 ) -> ReplayBacktestOutput:
     """Execute a strictly causal, T+settlement execution-replay backtest over lakehouse snapshots."""
@@ -327,8 +328,24 @@ def run_causal_alpha_replay(
     fee_fn, resolved_profile = resolve_fee_fn(fee_profile_id, rt_cost_bps=rt_cost_bps if not fee_profile_id else None)
     excl_set = {str(t).strip().upper() for t in exclude_tickers if str(t).strip()}
 
-    if end_date is not None:
-        bars_df = bars_df.filter(pl.col("trade_date") <= end_date)
+    bar_end_limit = end_date
+    if knowledge_ts is not None:
+        kt_d = knowledge_ts.date()
+        bar_end_limit = min(bar_end_limit, kt_d) if bar_end_limit is not None else kt_d
+    if bar_end_limit is not None:
+        bars_df = bars_df.filter(pl.col("trade_date") <= bar_end_limit)
+    if knowledge_ts is not None:
+        try:
+            avail_pairs = con.execute(
+                "SELECT DISTINCT isin, CAST(trade_date AS DATE) AS trade_date FROM bars_raw WHERE available_at <= ?",
+                [knowledge_ts],
+            ).pl()
+            if not avail_pairs.is_empty():
+                bars_df = bars_df.join(avail_pairs.with_columns(pl.col("trade_date").cast(pl.Date)), on=["isin", "trade_date"], how="semi")
+            else:
+                bars_df = bars_df.head(0)
+        except Exception:  # noqa: BLE001
+            pass
 
     pdf = bars_df.to_pandas()
     if pdf.empty:
@@ -349,7 +366,6 @@ def run_causal_alpha_replay(
     open_px = pdf.pivot(index="trade_date", columns="isin", values="open").sort_index() if "open" in pdf.columns else close
 
     dates = r_nom.index
-    n_obs = len(dates)
 
     eff_cap_kt = knowledge_ts if knowledge_ts is not None else _kt_for_day(pd.Timestamp(dates.max()).date(), None)
     sec_all = con.execute(
@@ -372,28 +388,26 @@ def run_causal_alpha_replay(
         mac_all["period_dt"] = pd.to_datetime(mac_all["period_date"]).dt.date
         mac_all["avail_dt"] = pd.to_datetime(mac_all["available_at"], utc=True)
 
-    # Check if fundamentals_snapshot / fundamentals have sector or Shariah rows for PIT screening
     has_fund_table = False
     try:
         tbls = {r[0] for r in con.execute("SHOW TABLES").fetchall()}
-        has_fund_table = "fundamentals_snapshot" in tbls or "fundamentals" in tbls
+        has_fund_table = "fundamentals" in tbls
     except Exception:  # noqa: BLE001
         has_fund_table = False
 
-    w252 = min(252, max(20, n_obs - 1))
-    min252 = min(150, max(3, min(w252, n_obs) // 2))
+    # Fixed causal rolling window constants — never parameterized by global series length (prefix-invariant)
     log_r = np.log1p(r_nom)
     mom_12_1 = np.expm1(
-        log_r.rolling(w252, min_periods=min252).sum()
-        - log_r.rolling(min(21, n_obs), min_periods=min(3, n_obs)).sum()
+        log_r.rolling(252, min_periods=20).sum()
+        - log_r.rolling(21, min_periods=5).sum()
     )
-    high_52w = close / close.rolling(w252, min_periods=min252).max()
-    vol_60 = r_nom.rolling(min(60, n_obs), min_periods=min(5, n_obs)).std()
+    high_52w = close / close.rolling(252, min_periods=20).max()
+    vol_60 = r_nom.rolling(60, min_periods=10).std()
     down_r = r_nom.where(r_nom < 0, 0.0)
-    down_vol_60 = np.sqrt((down_r ** 2).rolling(min(60, n_obs), min_periods=min(5, n_obs)).mean())
-    sma_126 = close.rolling(min(126, n_obs), min_periods=min(5, n_obs)).mean()
-    med_val_60 = val.rolling(min(60, n_obs), min_periods=min(3, n_obs)).median()
-    obs_count_60 = r_nom.notna().rolling(min(60, n_obs)).sum()
+    down_vol_60 = np.sqrt((down_r ** 2).rolling(60, min_periods=10).mean())
+    sma_126 = close.rolling(126, min_periods=20).mean()
+    med_val_60 = val.rolling(60, min_periods=5).median()
+    obs_count_60 = r_nom.notna().rolling(60).sum()
 
     month_ends = pd.Series(dates, index=dates).groupby(dates.to_period("M")).last().tolist()
     if start_date is not None:
@@ -404,7 +418,7 @@ def run_causal_alpha_replay(
         filtered_ends = post_2012 if len(post_2012) >= 6 else month_ends
     reb_dates = filtered_ends[:-1]
 
-    min_obs_req = min(35, max(2, n_obs // 4))
+    min_obs_req = 20
     max_sec_frac = float(max_sector_pct) / 100.0
     adv_frac = Decimal(str(max_adv_participation_pct)) / Decimal("100")
     slip_frac = Decimal(str(slippage_bps)) / Decimal("10000")
@@ -429,6 +443,8 @@ def run_causal_alpha_replay(
     rf_nom_l: list[float] = []
     rf_real_l: list[float] = []
     rf_usd_l: list[float] = []
+    cpi_ok_l: list[bool] = []
+    fx_ok_l: list[bool] = []
     to_l: list[float] = []
     eq_w_l: list[float] = []
     daily_nav_usd_l: list[float] = []
@@ -471,11 +487,18 @@ def run_causal_alpha_replay(
 
         # TradingView map ONLY if its snapshot knowledge timestamp <= kt (zero look-ahead!)
         use_tv = bool(tv_map) and (tv_fetched_at is not None and tv_fetched_at <= kt)
+        sec_hint_map: dict[str, str] = {}
+        for isin in r_nom.columns:
+            tkr = tkr_by_isin.get(isin, isin)
+            if sectors and (isin in sectors or tkr.upper() in sectors):
+                sec_hint_map[isin] = str(sectors.get(isin) or sectors.get(tkr.upper()) or "Unclassified")
+            elif use_tv and tv_map is not None and (tv_s := tv_map.get(tkr.upper(), {}).get("sector")):
+                sec_hint_map[isin] = str(tv_s)
 
         sh_lake_status: dict[str, str] = {}
-        if shariah_only and has_fund_table and not use_tv:
+        if shariah_only and has_fund_table:
             try:
-                sh_df = screen_lake(con, kt)
+                sh_df = screen_lake(con, kt, sectors=sec_hint_map or None)
                 if not sh_df.empty:
                     sh_lake_status = dict(zip(sh_df["isin"], sh_df["status"]))
             except Exception:  # noqa: BLE001
@@ -490,16 +513,16 @@ def run_causal_alpha_replay(
             if tkr.upper() in excl_set or isin.upper() in excl_set:
                 continue
             allowed.add(isin)
-            if use_tv and tv_map is not None:
+            sec_map[isin] = sec_hint_map.get(isin, "Unclassified")
+            lake_st = sh_lake_status.get(isin)
+            if lake_st == "COMPLIANT":
+                sh_pass.add(isin)
+            elif lake_st == "NON_COMPLIANT":
+                continue
+            elif use_tv and tv_map is not None:
                 tv_r = tv_map.get(tkr.upper(), {})
-                sec_map[isin] = str(tv_r["sector"]) if tv_r.get("sector") else "Unclassified"
                 if shariah_proxy_fn is not None and shariah_proxy_fn(tv_r)[0] == "PASS":
                     sh_pass.add(isin)
-            else:
-                sec_map[isin] = "Unclassified"
-                if shariah_lake_status := sh_lake_status.get(isin):
-                    if shariah_lake_status == "COMPLIANT":
-                        sh_pass.add(isin)
         return allowed, sec_map, sh_pass
 
     def _portfolio_nav(s_ts: pd.Timestamp) -> Decimal:
@@ -616,11 +639,42 @@ def run_causal_alpha_replay(
 
         win_dates = dates[win]
         traded_notional_period = ZERO
-        pending_buy_notional = {isin: tgt for isin, tgt in desired_notional.items() if tgt > ZERO}
+        # Only place BUY targets for ISINs whose target notional exceeds current held value at t0
+        pending_buy_notional: dict[str, Decimal] = {}
+        for isin, tgt in desired_notional.items():
+            if tgt <= ZERO:
+                continue
+            c_t0 = close.at[t0, isin] if isin in close.columns else np.nan
+            px_t0 = _d(c_t0) if pd.notna(c_t0) and float(c_t0) > 0 else last_known_px.get(isin, ZERO)
+            held_t0_val = Decimal(positions.get(isin, 0)) * px_t0
+            if tgt > held_t0_val:
+                pending_buy_notional[isin] = tgt
         pending_sell_done: set[str] = set()
         attempts_left = {isin: max_carry_sessions for isin in active_isins}
         hedge_entry_day: date | None = t0_day if (tbill_bal > ZERO or gold_bal > ZERO) else None
         pending_sell_unfilled: set[str] = set()
+
+        t0_tb_rate = _pit_macro_value(mac_all, "EG.TBILL.YIELD.MONTHLY", t0_day, kt_t0, max_age_days=184)
+        g_entry_cached: dict[date, float | None] = {}
+
+        def _accrued_hedge_mtm(cur_day: date) -> tuple[Decimal, Decimal]:
+            if tbill_bal <= ZERO and gold_bal <= ZERO:
+                return ZERO, ZERO
+            h_start = hedge_entry_day or t0_day
+            h_days = max(0, (cur_day - h_start).days)
+            tb_m = tbill_bal
+            if tbill_bal > ZERO and t0_tb_rate is not None and h_days > 0:
+                tb_m = (tbill_bal * _d((1.0 + t0_tb_rate) ** (h_days / 365.0))).quantize(CENT)
+            g_m = gold_bal
+            if gold_bal > ZERO and h_days > 0:
+                g_h0 = g_entry_cached.get(h_start)
+                if h_start not in g_entry_cached:
+                    g_h0 = _pit_macro_value(mac_all, "EG.GOLD21K.EGP_GRAM_PARITY", h_start, _kt_for_day(h_start, knowledge_ts), max_age_days=21)
+                    g_entry_cached[h_start] = g_h0
+                g_now = _pit_macro_value(mac_all, "EG.GOLD21K.EGP_GRAM_PARITY", cur_day, _kt_for_day(cur_day, knowledge_ts), max_age_days=21)
+                if g_h0 is not None and g_h0 > 0 and g_now is not None:
+                    g_m = (gold_bal * _d(g_now / g_h0)).quantize(CENT)
+            return tb_m, g_m
 
         for s_ts in win_dates:
             s_idx = date_to_idx[s_ts]
@@ -713,8 +767,10 @@ def run_causal_alpha_replay(
                     pending_buy_notional.pop(isin, None)
                     continue
 
-                # Wait for unsettled sell proceeds without consuming suspension carry budget
-                if cash_settled < buy_px and any(v > ZERO for v in unsettled.values()):
+                # Wait for unsettled sell proceeds without burning suspension carry; if out of cash permanently, stop cleanly
+                if cash_settled < buy_px:
+                    if not any(v > ZERO for v in unsettled.values()):
+                        pending_buy_notional.pop(isin, None)
                     continue
 
                 want_sh = int((need_val / buy_px).to_integral_value(rounding=ROUND_FLOOR))
@@ -752,17 +808,14 @@ def run_causal_alpha_replay(
                         traded_notional_period += notional
                         positions[isin] = positions.get(isin, 0) + fill_sh
                         last_known_px[isin] = _d(raw_px_f)
-                        if fill_sh < want_sh and cash_settled < buy_px and not unsettled:
+                        if fill_sh < want_sh and cash_settled < buy_px and not any(v > ZERO for v in unsettled.values()):
                             pending_buy_notional.pop(isin, None)
                         elif fill_sh == want_sh:
                             pending_buy_notional.pop(isin, None)
-                        elif fill_sh < want_sh:
-                            # Partial fill due to ADV limit or awaiting T+2 settlement
-                            attempts_left[isin] = attempts_left.get(isin, 1) - 1
                     else:
                         pending_buy_notional.pop(isin, None)
                 else:
-                    attempts_left[isin] = attempts_left.get(isin, 1) - 1
+                    pending_buy_notional.pop(isin, None)
 
             # Allocate settled defensive cash if eq_w == 0 and no equities remain
             if eq_w == 0.0 and cash_settled > Decimal("1") and not positions:
@@ -776,14 +829,16 @@ def run_causal_alpha_replay(
                     tbill_bal += cash_settled
                 cash_settled = ZERO
 
-            # Daily mark-to-market snapshot for intra-month drawdown
-            d_nav = float(_portfolio_nav(s_ts))
+            # Daily mark-to-market snapshot including accrued defensive hedges
+            tb_mtm, gold_mtm = _accrued_hedge_mtm(s_day)
+            base_nav = _portfolio_nav(s_ts) - tbill_bal - gold_bal + tb_mtm + gold_mtm
+            d_nav = float(base_nav)
             daily_nav_nom_l.append(d_nav)
             fx_day = _pit_macro_value(mac_all, "EG.USDEGP.DAILY", s_day, _kt_for_day(s_day, knowledge_ts), max_age_days=21)
             if fx_day is not None and fx_day > 0:
                 daily_nav_usd_l.append(d_nav / fx_day)
-            elif daily_nav_usd_l:
-                daily_nav_usd_l.append(daily_nav_usd_l[-1])
+            else:
+                daily_nav_usd_l.append(float("nan"))
 
         # Count any still-pending BUY/SELL orders whose carry/liquid sessions were exhausted without fill
         for isin in list(pending_buy_notional.keys()):
@@ -797,7 +852,7 @@ def run_causal_alpha_replay(
         hedge_dt_days = max(0, (t1_day - hedge_start_day).days)
         hedge_kt = _kt_for_day(hedge_start_day, knowledge_ts)
 
-        tb0 = _pit_macro_value(mac_all, "EG.TBILL.YIELD.MONTHLY", t0_day, kt_t0)
+        tb0 = _pit_macro_value(mac_all, "EG.TBILL.YIELD.MONTHLY", t0_day, kt_t0, max_age_days=184)
         if tb0 is None:
             missing_tbill_months += 1
             tb_nom = 0.0
@@ -822,6 +877,11 @@ def run_causal_alpha_replay(
             gold_bal = (gold_bal * _d(1.0 + gold_nom)).quantize(CENT)
 
         end_nav = _portfolio_nav(t1)
+        if daily_nav_nom_l:
+            daily_nav_nom_l[-1] = float(end_nav)
+            f_end_day = _pit_macro_value(mac_all, "EG.USDEGP.DAILY", t1_day, kt_t1, max_age_days=21)
+            if f_end_day is not None and f_end_day > 0 and daily_nav_usd_l:
+                daily_nav_usd_l[-1] = float(end_nav) / f_end_day
         p_nom = float(end_nav / start_nav) - 1.0 if start_nav > ZERO else 0.0
 
         # Strict PIT CPI & FX deflation (no silent fallback!)
@@ -862,6 +922,8 @@ def run_causal_alpha_replay(
         rf_nom_l.append(tb_nom)
         rf_real_l.append(rf_real)
         rf_usd_l.append(rf_usd)
+        cpi_ok_l.append(cpi_chg is not None)
+        fx_ok_l.append(fx_chg is not None)
         to_l.append(to_period)
         eq_w_l.append(eq_w)
 
@@ -918,21 +980,30 @@ def run_causal_alpha_replay(
             by_year.setdefault(int(dt_p.year), []).append(idx)
         for yr in sorted(by_year):
             idxs = by_year[yr]
+            yr_real_ok = all(cpi_ok_l[i] for i in idxs)
+            yr_usd_ok = all(fx_ok_l[i] for i in idxs)
             s_n = round((float(np.prod(1.0 + sn[idxs])) - 1.0) * 100.0, 2)
             b_n = round((float(np.prod(1.0 + bn[idxs])) - 1.0) * 100.0, 2)
-            s_r = round((float(np.prod(1.0 + sr[idxs])) - 1.0) * 100.0, 2)
-            s_u = round((float(np.prod(1.0 + su[idxs])) - 1.0) * 100.0, 2)
-            b_u = round((float(np.prod(1.0 + bu[idxs])) - 1.0) * 100.0, 2)
+            s_r = round((float(np.prod(1.0 + sr[idxs])) - 1.0) * 100.0, 2) if yr_real_ok else 0.0
+            s_u = round((float(np.prod(1.0 + su[idxs])) - 1.0) * 100.0, 2) if yr_usd_ok else 0.0
+            b_u = round((float(np.prod(1.0 + bu[idxs])) - 1.0) * 100.0, 2) if yr_usd_ok else 0.0
             pct_h = round(float(np.mean([eq_w_l[i] < 0.5 for i in idxs]) * 100.0), 1)
             annual_rows.append(ReplayAnnualRow(
                 year=yr, months=len(idxs), strat_nom_pct=s_n, bm_nom_pct=b_n,
                 strat_real_pct=s_r, strat_usd_pct=s_u, bm_usd_pct=b_u,
-                alpha_usd_pct=round(s_u - b_u, 2), pct_hedged=pct_h,
+                alpha_usd_pct=round(s_u - b_u, 2) if yr_usd_ok else 0.0, pct_hedged=pct_h,
+                real_complete=yr_real_ok, usd_complete=yr_usd_ok,
             ))
 
     end_ts = rec_dates[-1] if rec_dates else None
     nav_nom_arr = np.asarray(daily_nav_nom_l, dtype=float) if daily_nav_nom_l else None
-    nav_usd_arr = np.asarray(daily_nav_usd_l, dtype=float) if (usd_ok and len(daily_nav_usd_l) == len(daily_nav_nom_l) and daily_nav_usd_l) else None
+    has_clean_daily_usd = (
+        usd_ok
+        and len(daily_nav_usd_l) == len(daily_nav_nom_l)
+        and bool(daily_nav_usd_l)
+        and all(math.isfinite(x) for x in daily_nav_usd_l)
+    )
+    nav_usd_arr = np.asarray(daily_nav_usd_l, dtype=float) if has_clean_daily_usd else None
 
     nom_m = compute_bt_metrics(sn, start_date=first_t0, end_date=end_ts, rf_rets=rfn, daily_nav=nav_nom_arr)
     real_m = compute_bt_metrics(sr, start_date=first_t0, end_date=end_ts, rf_rets=rfr) if real_ok else compute_bt_metrics(np.array([]), start_date=None, end_date=None)

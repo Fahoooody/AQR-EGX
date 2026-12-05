@@ -173,7 +173,25 @@ def test_backtest_never_silently_substitutes_missing_cpi_fx_or_gold(tmp_path):
     )
     assert bt_nofx.usd_data_available is False and bt_nofx.missing_fx_months > 0
     assert bt_nofx.usd.total_return_pct == 0.0  # Never substituted with nominal return
+    assert bt_nofx.annual_returns and all(not ar.usd_complete and ar.strat_usd_pct == 0.0 for ar in bt_nofx.annual_returns)
     assert any("FX" in w for w in bt_nofx.data_quality_warnings)
+
+
+@pytest.mark.invariant
+def test_fee_profile_resolution_and_unconfigured_rulebook_rejection():
+    from egxlab.execution.fee_simulator import order_fee
+    from egxlab.research.alpha_replay import resolve_fee_fn
+
+    fn_stat, pid_stat = resolve_fee_fn("statutory_t1", rt_cost_bps=100.0)
+    assert pid_stat == "statutory_t1"
+    assert fn_stat("BUY", 1000, Decimal("10.00"), date(2025, 1, 1)) == order_fee(Decimal("10000.00"), "T1")["TOTAL"].quantize(Decimal("0.01"))
+
+    fn_alias, pid_alias = resolve_fee_fn("egx-statutory")
+    assert pid_alias == "statutory_t1"
+    assert fn_alias("BUY", 1000, Decimal("10.00"), date(2025, 1, 1)) == fn_stat("BUY", 1000, Decimal("10.00"), date(2025, 1, 1))
+
+    with pytest.raises(ValueError, match="requires a configured broker RuleBook"):
+        resolve_fee_fn("egx-broker-schedule")
 
 
 @pytest.mark.invariant

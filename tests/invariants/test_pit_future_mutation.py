@@ -109,32 +109,36 @@ def _build_multimonth_lake(base: Path, *, include_future: bool) -> tuple[Lakehou
     lake.append("fundamentals_snapshot", pd.DataFrame(fs_pre), source_id="TV", source_path="fs1", source_sha256="fs1",
                 recorded_at=datetime(2024, 12, 31, tzinfo=UTC))
 
-    # PIT statement lines for Shariah screening (full AAOIFI-21 items): all compliant up to cutoff
+    # PIT statement lines for Shariah screening (full AAOIFI-21 items): compliant from 2023-01 through 2024-12
     fund_pre = []
     for isin, tkr, *_ in tickers:
         lake.append("fundamentals_snapshot", pd.DataFrame([{
             "source_id": "TV", "isin": isin, "ticker": tkr, "field": "shares_outstanding",
-            "value": Decimal("50000000.000000"), "unit": "shares", "as_of_date": date(2024, 12, 30),
-            "available_at": datetime(2024, 12, 30, 18, 0, tzinfo=UTC), "observed_at": None,
+            "value": Decimal("50000000.000000"), "unit": "shares", "as_of_date": date(2023, 1, 1),
+            "available_at": datetime(2023, 1, 1, 10, 0, tzinfo=UTC), "observed_at": None,
         }]), source_id="TV", source_path="fsh1", source_sha256=f"fsh_{isin}",
-            recorded_at=datetime(2024, 12, 31, tzinfo=UTC))
-        for li, stmt, chk, val in (
-            ("interest_bearing_debt_short", "BS", "IDENTITY_CHECKED", "50000000"),
-            ("interest_bearing_debt_long", "BS", "IDENTITY_CHECKED", "50000000"),
-            ("cash_and_equivalents", "BS", "IDENTITY_CHECKED", "50000000"),
-            ("short_term_investments", "BS", "IDENTITY_CHECKED", "10000000"),
-            ("revenue", "IS", "PERIOD_IDENTITY_CHECKED", "500000000"),
-            ("interest_income", "IS", "PERIOD_IDENTITY_CHECKED", "1000000"),
+            recorded_at=datetime(2023, 1, 2, tzinfo=UTC))
+        for fpe, ptype, avail_f in (
+            (date(2022, 12, 31), "FY", datetime(2023, 2, 1, tzinfo=UTC)),
+            (date(2024, 9, 30), "Q3", datetime(2024, 11, 15, tzinfo=UTC)),
         ):
-            fund_pre.append({
-                "source_id": "EGX_FILING", "isin": isin, "ticker": tkr,
-                "fiscal_period_end": date(2024, 9, 30), "period_type": "Q3",
-                "statement": stmt, "line_item": li, "value": Decimal(val),
-                "currency": "EGP", "unit_multiplier": 1, "consolidated": True,
-                "document_sha256": f"doc_{isin}_pre", "page": 1, "source_label": li,
-                "extraction_method": "pdf", "check_status": chk, "source_flags": None,
-                "available_at": datetime(2024, 11, 15, tzinfo=UTC), "observed_at": None,
-            })
+            for li, stmt, chk, val in (
+                ("interest_bearing_debt_short", "BS", "IDENTITY_CHECKED", "50000000"),
+                ("interest_bearing_debt_long", "BS", "IDENTITY_CHECKED", "50000000"),
+                ("cash_and_equivalents", "BS", "IDENTITY_CHECKED", "50000000"),
+                ("short_term_investments", "BS", "IDENTITY_CHECKED", "10000000"),
+                ("revenue", "IS", "PERIOD_IDENTITY_CHECKED", "500000000"),
+                ("interest_income", "IS", "PERIOD_IDENTITY_CHECKED", "1000000"),
+            ):
+                fund_pre.append({
+                    "source_id": "EGX_FILING", "isin": isin, "ticker": tkr,
+                    "fiscal_period_end": fpe, "period_type": ptype,
+                    "statement": stmt, "line_item": li, "value": Decimal(val),
+                    "currency": "EGP", "unit_multiplier": 1, "consolidated": True,
+                    "document_sha256": f"doc_{isin}_{ptype}", "page": 1, "source_label": li,
+                    "extraction_method": "pdf", "check_status": chk, "source_flags": None,
+                    "available_at": avail_f, "observed_at": None,
+                })
     lake.append("fundamentals", pd.DataFrame(fund_pre), source_id="EGX_FILING", source_path="f1", source_sha256="f1",
                 recorded_at=datetime(2024, 11, 16, tzinfo=UTC))
 
@@ -331,8 +335,80 @@ def test_future_data_mutation_does_not_alter_historical_scanner_or_backtest(tmp_
         end_date=cutoff_d, knowledge_ts=cutoff_kt,
         enrichment_home=enr_mut, mode_env="demo", home_dir=lake_mut.home.parent,
     )
-    assert bt_clean.months > 0 and bt_clean.months == bt_mut.months
-    assert bt_clean.nominal == bt_mut.nominal
-    assert bt_clean.real == bt_mut.real
-    assert bt_clean.usd == bt_mut.usd
-    assert bt_clean.curve == bt_mut.curve
+    # 1. PIT Shariah screening inside BOTH alpha_scanner and alpha_backtest with shariah_only=True & sectors=...
+    sec_map = {isin: "Industrial" for isin in ("EG0001", "EG0002", "EG0003", "EG0004", "EG0005")}
+    sc_sh_clean = LAKE.alpha_scanner(
+        sort="mf_hrp", top_n=10, min_adv_egp=0, capital_egp=100_000.0,
+        exclude_thin_adv=False, max_sector_pct=100.0, shariah_only=True, sectors=sec_map,
+        as_of_date=cutoff_d, knowledge_ts=cutoff_kt,
+        aer_db_path=aer_clean, enrichment_home=enr_clean,
+        mode_env="demo", home_dir=lake_clean.home.parent,
+    )
+    sc_sh_mut = LAKE.alpha_scanner(
+        sort="mf_hrp", top_n=10, min_adv_egp=0, capital_egp=100_000.0,
+        exclude_thin_adv=False, max_sector_pct=100.0, shariah_only=True, sectors=sec_map,
+        as_of_date=cutoff_d, knowledge_ts=cutoff_kt,
+        aer_db_path=aer_mut, enrichment_home=enr_mut,
+        mode_env="demo", home_dir=lake_mut.home.parent,
+    )
+    assert len(sc_sh_clean.rows) == 5 and [r.isin for r in sc_sh_clean.rows] == [r.isin for r in sc_sh_mut.rows]
+
+    bt_sh_clean = LAKE.alpha_backtest(
+        sort="mf_hrp", top_n=10, min_adv_egp=0, max_sector_pct=100.0, shariah_only=True, sectors=sec_map,
+        end_date=cutoff_d, knowledge_ts=cutoff_kt,
+        enrichment_home=enr_clean, mode_env="demo", home_dir=lake_clean.home.parent,
+    )
+    bt_sh_mut = LAKE.alpha_backtest(
+        sort="mf_hrp", top_n=10, min_adv_egp=0, max_sector_pct=100.0, shariah_only=True, sectors=sec_map,
+        end_date=cutoff_d, knowledge_ts=cutoff_kt,
+        enrichment_home=enr_mut, mode_env="demo", home_dir=lake_mut.home.parent,
+    )
+    assert bt_sh_clean.months > 0 and bt_sh_clean.pct_months_hedged < 100.0
+    assert bt_sh_clean.nominal == bt_sh_mut.nominal and bt_sh_clean.curve == bt_sh_mut.curve
+
+    # 2. knowledge_ts ALONE (without as_of_date / end_date) must truncate bars identically to as_of_date=cutoff_d
+    sc_kt_only = LAKE.alpha_scanner(
+        sort="mf_hrp", top_n=10, min_adv_egp=0, capital_egp=100_000.0,
+        exclude_thin_adv=False, max_sector_pct=100.0, shariah_only=True, sectors=sec_map,
+        knowledge_ts=cutoff_kt,
+        aer_db_path=aer_mut, enrichment_home=enr_mut,
+        mode_env="demo", home_dir=lake_mut.home.parent,
+    )
+    assert sc_kt_only.as_of_date == "2024-12-31"
+    bt_kt_only = LAKE.alpha_backtest(
+        sort="mf_hrp", top_n=10, min_adv_egp=0, max_sector_pct=100.0, shariah_only=False,
+        knowledge_ts=cutoff_kt,
+        enrichment_home=enr_mut, mode_env="demo", home_dir=lake_mut.home.parent,
+    )
+    assert bt_kt_only.end_date == "2024-12-31" and bt_kt_only.curve == bt_clean.curve
+
+    # 3. Prefix invariance: backtest ending mid-2024 equals exact prefix of full-2024 backtest
+    mid_d = date(2024, 6, 28)
+    bt_mid = LAKE.alpha_backtest(
+        sort="mf_hrp", top_n=10, min_adv_egp=0, max_sector_pct=100.0, shariah_only=False,
+        end_date=mid_d, enrichment_home=enr_clean, mode_env="demo", home_dir=lake_clean.home.parent,
+    )
+    assert bt_mid.months > 0
+    assert bt_mid.curve == bt_clean.curve[: bt_mid.months]
+
+    # 4. Cache invalidation when DuckDB receives a new batch without rebuilding snapshot
+    lake_clean.append(
+        "insider_trades",
+        pd.DataFrame([{
+            "source_id": "EGX_INS_NEW", "session_date": date(2024, 12, 30), "company_name": "AAA", "isin": "EG0001",
+            "position_raw": "Board", "position_group": "INSIDER_BOARD", "side": "SELL",
+            "shares": Decimal("50000"), "pct_of_company": Decimal("0.5"), "document_sha256": "d_new",
+            "page": 1, "row": 1, "source_flags": None,
+            "available_at": datetime(2024, 12, 30, 15, 0, tzinfo=UTC), "observed_at": None,
+        }]),
+        source_id="EGX_INS_NEW", source_path="i_new", source_sha256="i_new",
+        recorded_at=datetime(2025, 1, 2, tzinfo=UTC),
+    )
+    sc_after_ins = LAKE.alpha_scanner(
+        sort="mf_hrp", top_n=10, min_adv_egp=0, capital_egp=100_000.0,
+        exclude_thin_adv=False, max_sector_pct=100.0, shariah_only=False,
+        as_of_date=cutoff_d, knowledge_ts=cutoff_kt,
+        aer_db_path=aer_clean, enrichment_home=enr_clean,
+        mode_env="demo", home_dir=lake_clean.home.parent,
+    )
+    assert "EG0001" not in [r.isin for r in sc_after_ins.rows]

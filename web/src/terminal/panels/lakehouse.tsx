@@ -300,7 +300,8 @@ const HEDGE_LABELS: Record<"sma10_50_50" | "breadth50_tbill" | "none", string> =
 
 function BacktestView({
   data, numeraire, onNumeraireChange, hedgeMode, onHedgeModeChange, rtCostBpsStr, onRtCostBpsChange,
-  sort, topN, maxSectorPct, minAdvEgp, shariahOnly, rtCostBps,
+  btFeeProfileId, onBtFeeProfileChange, btSlippageStr, onBtSlippageChange,
+  sort, topN, maxSectorPct, minAdvEgp, shariahOnly, rtCostBps, slippageBps, maxAdvParticipationPct,
 }: {
   data: TLakehouseAlphaBacktest;
   numeraire: "nominal" | "real" | "usd";
@@ -309,28 +310,35 @@ function BacktestView({
   onHedgeModeChange: (h: "sma10_50_50" | "none" | "breadth50_tbill") => void;
   rtCostBpsStr: string;
   onRtCostBpsChange: (v: string) => void;
+  btFeeProfileId: string;
+  onBtFeeProfileChange: (v: string) => void;
+  btSlippageStr: string;
+  onBtSlippageChange: (v: string) => void;
   sort: "mf_hrp" | "hdlv_hrp";
   topN: number;
   maxSectorPct: number;
   minAdvEgp: number;
   shariahOnly: boolean;
   rtCostBps: number;
+  slippageBps: number;
+  maxAdvParticipationPct: number;
 }) {
   const [showCompare, setShowCompare] = useState(false);
   const [showAnnual, setShowAnnual] = useState(true);
+  const effFeeParam = btFeeProfileId === "custom_bps" ? undefined : btFeeProfileId;
   const btSmaQ = useQuery({
-    queryKey: ["lakehouse", "alpha-backtest", sort, topN, maxSectorPct, minAdvEgp, shariahOnly, "sma10_50_50", rtCostBps],
-    queryFn: () => api.lakehouseAlphaBacktest({ sort, topN, maxSectorPct, minAdvEgp, shariahOnly, hedgeMode: "sma10_50_50", rtCostBps }),
+    queryKey: ["lakehouse", "alpha-backtest", sort, topN, maxSectorPct, minAdvEgp, shariahOnly, "sma10_50_50", rtCostBps, btFeeProfileId, slippageBps, maxAdvParticipationPct],
+    queryFn: () => api.lakehouseAlphaBacktest({ sort, topN, maxSectorPct, minAdvEgp, shariahOnly, hedgeMode: "sma10_50_50", rtCostBps, feeProfileId: effFeeParam, slippageBps, maxAdvParticipationPct }),
     enabled: showCompare,
   });
   const btBrdQ = useQuery({
-    queryKey: ["lakehouse", "alpha-backtest", sort, topN, maxSectorPct, minAdvEgp, shariahOnly, "breadth50_tbill", rtCostBps],
-    queryFn: () => api.lakehouseAlphaBacktest({ sort, topN, maxSectorPct, minAdvEgp, shariahOnly, hedgeMode: "breadth50_tbill", rtCostBps }),
+    queryKey: ["lakehouse", "alpha-backtest", sort, topN, maxSectorPct, minAdvEgp, shariahOnly, "breadth50_tbill", rtCostBps, btFeeProfileId, slippageBps, maxAdvParticipationPct],
+    queryFn: () => api.lakehouseAlphaBacktest({ sort, topN, maxSectorPct, minAdvEgp, shariahOnly, hedgeMode: "breadth50_tbill", rtCostBps, feeProfileId: effFeeParam, slippageBps, maxAdvParticipationPct }),
     enabled: showCompare,
   });
   const btNoneQ = useQuery({
-    queryKey: ["lakehouse", "alpha-backtest", sort, topN, maxSectorPct, minAdvEgp, shariahOnly, "none", rtCostBps],
-    queryFn: () => api.lakehouseAlphaBacktest({ sort, topN, maxSectorPct, minAdvEgp, shariahOnly, hedgeMode: "none", rtCostBps }),
+    queryKey: ["lakehouse", "alpha-backtest", sort, topN, maxSectorPct, minAdvEgp, shariahOnly, "none", rtCostBps, btFeeProfileId, slippageBps, maxAdvParticipationPct],
+    queryFn: () => api.lakehouseAlphaBacktest({ sort, topN, maxSectorPct, minAdvEgp, shariahOnly, hedgeMode: "none", rtCostBps, feeProfileId: effFeeParam, slippageBps, maxAdvParticipationPct }),
     enabled: showCompare,
   });
 
@@ -371,10 +379,20 @@ function BacktestView({
               <option key={k} value={k}>{lbl}</option>
             ))}
           </select></label>
-          <label>RT Cost (bps) <input value={rtCostBpsStr} onChange={(e) => onRtCostBpsChange(e.target.value)} dir="ltr" size={4} /></label>
+          <label>Fee Model <select value={btFeeProfileId} onChange={(e) => onBtFeeProfileChange(e.target.value)}>
+            <option value="custom_bps">Custom RT bps</option>
+            <option value="statutory_t1">Statutory EGX (T1)</option>
+            <option value="owner-flat-egp2">Flat EGP 2</option>
+            <option value="scenario-flat-egp3">Scenario EGP 3</option>
+            <option value="scenario-pct-1.1">Scenario 1.1%</option>
+          </select></label>
+          {btFeeProfileId === "custom_bps" ? (
+            <label>RT Cost (bps) <input value={rtCostBpsStr} onChange={(e) => onRtCostBpsChange(e.target.value)} dir="ltr" size={4} /></label>
+          ) : null}
+          <label>Slippage (bps) <input value={btSlippageStr} onChange={(e) => onBtSlippageChange(e.target.value)} dir="ltr" size={4} /></label>
           <button type="button" className="t-iconbtn outline" aria-pressed={showCompare} onClick={() => setShowCompare((v) => !v)}>Compare Hedges</button>
           <button type="button" className="t-iconbtn outline" aria-pressed={showAnnual} onClick={() => setShowAnnual((v) => !v)}>Annual Returns</button>
-          <a className="t-iconbtn outline" href={api.lakehouseAlphaBacktestExportUrl({ sort, topN, maxSectorPct, minAdvEgp, shariahOnly, hedgeMode, rtCostBps })} download>Export Backtest CSV</a>
+          <a className="t-iconbtn outline" href={api.lakehouseAlphaBacktestExportUrl({ sort, topN, maxSectorPct, minAdvEgp, shariahOnly, hedgeMode, rtCostBps, feeProfileId: effFeeParam, slippageBps, maxAdvParticipationPct })} download>Export Backtest CSV</a>
         </span>
       </div>
       <Metrics items={[
@@ -445,15 +463,16 @@ function BacktestView({
             </thead>
             <tbody>
               {data.annual_returns.map((ar) => {
+                const stComplete = numeraire === "usd" ? ar.usd_complete : numeraire === "real" ? ar.real_complete : true;
                 const stVal = numeraire === "usd" ? ar.strat_usd_pct : numeraire === "real" ? ar.strat_real_pct : ar.strat_nom_pct;
-                const bmVal = numeraire === "usd" ? ar.bm_usd_pct : numeraire === "real" ? null : ar.bm_nom_pct;
+                const bmVal = numeraire === "usd" ? (ar.usd_complete ? ar.bm_usd_pct : null) : numeraire === "real" ? null : ar.bm_nom_pct;
                 return (
                   <tr key={ar.year}>
                     <td><strong>{ar.year}</strong></td>
                     <td className="num">{ar.months}</td>
-                    <td className="num">{fmtSigned(stVal, "%")}</td>
+                    <td className="num">{stComplete ? fmtSigned(stVal, "%") : "N/A"}</td>
                     <td className="num">{bmVal == null ? "—" : fmtSigned(bmVal, "%")}</td>
-                    <td className="num">{fmtSigned(ar.alpha_usd_pct, "%")}</td>
+                    <td className="num">{ar.usd_complete ? fmtSigned(ar.alpha_usd_pct, "%") : "N/A"}</td>
                     <td className="num">{ar.pct_hedged}%</td>
                   </tr>
                 );
@@ -693,6 +712,8 @@ export function AlphaScannerPanel() {
   const [btNumeraire, setBtNumeraire] = useState<"nominal" | "real" | "usd">("usd");
   const [btHedgeMode, setBtHedgeMode] = useState<"sma10_50_50" | "none" | "breadth50_tbill">("sma10_50_50");
   const [btCostStr, setBtCostStr] = useState("60");
+  const [btFeeProfileId, setBtFeeProfileId] = useState("custom_bps");
+  const [btSlipStr, setBtSlipStr] = useState("0");
   const [selectedRow, setSelectedRow] = useState<TLakehouseAlphaRow | null>(null);
   const [pendingLog, setPendingLog] = useState<TLakehouseAlphaRow | null>(null);
   const [logShares, setLogShares] = useState("");
@@ -767,10 +788,13 @@ export function AlphaScannerPanel() {
     queryFn: () => api.lakehouseAlphaScanner(params),
   });
   const rtCostBps = Math.max(0, Number(btCostStr) || 0);
+  const btSlipBps = Math.max(0, Number(btSlipStr) || 0);
+  const effBtFee = btFeeProfileId === "custom_bps" ? undefined : btFeeProfileId;
   const btQ = useQuery({
-    queryKey: ["lakehouse", "alpha-backtest", sort, topN, maxSectorPct, advEgp, shariahOnly, btHedgeMode, rtCostBps],
+    queryKey: ["lakehouse", "alpha-backtest", sort, topN, maxSectorPct, advEgp, shariahOnly, btHedgeMode, rtCostBps, btFeeProfileId, btSlipBps, advCapPct],
     queryFn: () => api.lakehouseAlphaBacktest({
       sort, topN, maxSectorPct, minAdvEgp: advEgp, shariahOnly, hedgeMode: btHedgeMode, rtCostBps,
+      feeProfileId: effBtFee, slippageBps: btSlipBps, maxAdvParticipationPct: advCapPct,
     }),
     enabled: showBacktest,
   });
@@ -940,12 +964,18 @@ export function AlphaScannerPanel() {
               onHedgeModeChange={setBtHedgeMode}
               rtCostBpsStr={btCostStr}
               onRtCostBpsChange={setBtCostStr}
+              btFeeProfileId={btFeeProfileId}
+              onBtFeeProfileChange={setBtFeeProfileId}
+              btSlippageStr={btSlipStr}
+              onBtSlippageChange={setBtSlipStr}
               sort={sort}
               topN={topN}
               maxSectorPct={maxSectorPct}
               minAdvEgp={advEgp}
               shariahOnly={shariahOnly}
               rtCostBps={rtCostBps}
+              slippageBps={btSlipBps}
+              maxAdvParticipationPct={advCapPct}
             />
           )
       ) : null}

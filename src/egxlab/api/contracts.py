@@ -2055,6 +2055,8 @@ class BacktestAnnualRow(Model):
     bm_usd_pct: float
     alpha_usd_pct: float
     pct_hedged: float
+    real_complete: bool = True
+    usd_complete: bool = True
 
 
 class LakehouseAlphaBacktest(Model):

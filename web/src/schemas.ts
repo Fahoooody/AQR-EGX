@@ -1858,6 +1858,8 @@ export const BacktestAnnualRow = z.object({
   bm_usd_pct: z.number(),
   alpha_usd_pct: z.number(),
   pct_hedged: z.number(),
+  real_complete: z.boolean().default(true),
+  usd_complete: z.boolean().default(true),
 });
 
 export const LakehouseAlphaBacktest = z.object({
