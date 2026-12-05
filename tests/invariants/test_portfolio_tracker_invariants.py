@@ -121,6 +121,21 @@ def test_configured_fee_profile_and_api_400_validation(tmp_path: Path) -> None:
     assert out.trades[-1].fee_profile_id == "owner-flat-egp2"
     assert out.cash_egp == pytest.approx(8998.0, abs=1e-6)
 
+    # Per-fill fee_profile_id override with fees=None + content-fingerprint idempotency on auto-computed fee
+    save_portfolio(A.ScannerPortfolioIn(positions={}, cash_egp=10_000.0), p, mode="real")
+    out2 = save_portfolio(
+        _fill(ts="2026-03-01T10:00:00Z", ticker="TMGH", side="BUY", shares=10, price=100.0, fees=None, fee_profile_id="owner-flat-egp2"),
+        p,
+        mode="real",
+    )
+    assert out2.trades[-1].fees == 2.0 and out2.trades[-1].fee_profile_id == "owner-flat-egp2"
+    with pytest.raises(DuplicateTransactionError):
+        save_portfolio(
+            _fill(ts="2026-03-01T10:00:00Z", ticker="TMGH", side="BUY", shares=10, price=100.0, fees=None, fee_profile_id="owner-flat-egp2"),
+            p,
+            mode="real",
+        )
+
     # API surface returns 400 bad_request cleanly on oversell & insufficient cash
     home = tmp_path / "api_home"
     home.mkdir()
@@ -132,3 +147,10 @@ def test_configured_fee_profile_and_api_400_validation(tmp_path: Path) -> None:
         json={"positions": {}, "cash_egp": 0.0, "log_fill": {"ticker": "TMGH", "side": "SELL", "shares": 500, "price": 100.0, "fees": 0.0}},
     )
     assert r_bad.status_code == 400 and r_bad.json()["error"]["code"] == "bad_request"
+    # Boolean strictness: shares=true rejected cleanly as 422
+    r_bool = client.post(
+        "/api/v1/actions/scanner-portfolio",
+        headers={"origin": "http://127.0.0.1:8821", "x-egx-session": "tok"},
+        json={"positions": {}, "cash_egp": 0.0, "log_fill": {"ticker": "TMGH", "side": "BUY", "shares": True, "price": 10.0}},
+    )
+    assert r_bool.status_code == 422

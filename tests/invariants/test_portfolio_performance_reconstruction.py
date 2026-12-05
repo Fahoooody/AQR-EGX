@@ -76,3 +76,31 @@ def test_hypothetical_static_holdings_distinct_from_actual_tracked() -> None:
     assert meta["performance_basis"] == "HYPOTHETICAL_STATIC_HOLDINGS"
     assert "HYPOTHETICAL_STATIC_HOLDINGS" in str(meta["methodology_note"])
     assert len(curve) == 2
+
+
+def test_full_liquidation_withdrawal_and_split_rescaling() -> None:
+    d1, d2, d3 = date(2026, 2, 1), date(2026, 2, 2), date(2026, 2, 3)
+    # Day 1: Buy 100 @ 100 (NAV=10,000)
+    # Day 2: 2:1 split -> 200 shares (missing bar on Day 2 & Day 3 -> relies on rescaled last_seen_px = 50 -> NAV=10,000, not 20,000!)
+    # Day 3: Stock rises 10% (if priced at 55 -> sell 200 @ 55 = 11,000 and withdraw 11,000 -> NAV=0, TWRR MUST be +10.0%, not skipped!)
+    trades = [
+        A.TrackerFill(tx_id="w1", ts="2026-02-01T10:00:00+02:00", ticker="AAA", side="BUY", shares=100, price=100.0, fees=0.0, cash_delta=-10000.0),
+        A.TrackerFill(tx_id="w2", ts="2026-02-02T09:00:00+02:00", ticker="AAA", side="SPLIT", shares=200, price=2.0, fees=0.0),
+        A.TrackerFill(tx_id="w3", ts="2026-02-03T13:00:00+02:00", ticker="AAA", side="SELL", shares=200, price=55.0, fees=0.0, cash_delta=11000.0),
+        A.TrackerFill(tx_id="w4", ts="2026-02-03T14:00:00+02:00", ticker="CASH", side="WITHDRAWAL", shares=1, price=11000.0, fees=0.0, cash_delta=-11000.0),
+    ]
+    sp = A.ScannerPortfolioOut(positions={}, cash_egp=0.0, avg_costs={}, realized_pnl_egp=1000.0, trades=trades)
+    curve, meta = reconstruct_tracker_performance(
+        sp=sp,
+        as_of_date="2026-02-03",
+        dates=[d1, d2, d3],
+        closes_by_date={d1: {"AAA": Decimal("100")}},  # d2 missing -> exercises last_seen_px / split scaling!
+        bm_returns_by_date={d1: Decimal("0.05"), d2: Decimal("0"), d3: Decimal("0")},
+        latest_closes={"AAA": Decimal("55")},
+    )
+    # Day 0 benchmark equals Day 0 NAV
+    assert curve[0].bm_indexed_egp == curve[0].nav_egp == 10000.0
+    # Split Day 2 NAV stays 10,000.0 (no 2x phantom spike!)
+    assert curve[1].nav_egp == 10000.0
+    # Liquidation Day 3 TWRR accurately captures +10.0% return!
+    assert meta["twrr_pct"] == 10.0

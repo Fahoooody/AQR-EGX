@@ -91,8 +91,10 @@ def reconstruct_tracker_performance(
         dated_events.sort(key=lambda x: (x[0], x[1]))
         first_tx_date = dated_events[0][0]
         sim_dates = [d for d in sorted_dates if d >= first_tx_date]
+        synthetic_inception_point = False
         if not sim_dates:
-            sim_dates = [sorted_dates[-1]]
+            sim_dates = [first_tx_date]
+            synthetic_inception_point = True
 
         # Compute net cash flow ledger impact backward from current cash or forward from initial events.
         # Determine starting cash before first_tx_date by inferring residual cash after applying all dated events:
@@ -205,6 +207,8 @@ def reconstruct_tracker_performance(
                         cur_dividends += d_amt
                     elif side == "SPLIT" and cur_pos.get(tkr, 0) > 0 and px > ZERO:
                         cur_pos[tkr] = int((Decimal(cur_pos[tkr]) * px).to_integral_value())
+                        if tkr in last_seen_px:
+                            last_seen_px[tkr] = last_seen_px[tkr] / px
 
         curve: list[A.TrackerEquityPoint] = []
         twrr_factor = ONE
@@ -212,13 +216,16 @@ def reconstruct_tracker_performance(
         bm_factor = ONE
         bm_base_nav: Decimal | None = None
 
-        for d_i in sim_dates:
+        for idx_d, d_i in enumerate(sim_dates):
             day_px = closes_by_date.get(d_i, {})
             for t_k, p_v in day_px.items():
                 if p_v > ZERO:
                     last_seen_px[t_k] = p_v
 
-            day_ext_cf = ZERO
+            day_inflow = ZERO
+            day_outflow = ZERO
+            # Note: events occurring AFTER synthetic_inception_point (not applicable since d_i == first_tx_date,
+            # except when future events exist after first_tx_date beyond snapshot window, skip future events)
             for tr in events_by_day.get(d_i, []):
                 side = str(tr.side).upper()
                 tkr = str(tr.ticker).strip().upper()
@@ -245,17 +252,25 @@ def reconstruct_tracker_performance(
                 elif side == "DEPOSIT":
                     cf = _dec(tr.cash_delta if tr.cash_delta is not None else px - fee)
                     cur_cash += cf
-                    day_ext_cf += cf
+                    if cf >= ZERO:
+                        day_inflow += cf
+                    else:
+                        day_outflow += -cf
                 elif side == "WITHDRAWAL":
                     cf = _dec(tr.cash_delta if tr.cash_delta is not None else -(px + fee))
                     cur_cash += cf
-                    day_ext_cf += cf
+                    if cf <= ZERO:
+                        day_outflow += -cf
+                    else:
+                        day_inflow += cf
                 elif side == "DIVIDEND":
                     d_amt = _dec(tr.cash_delta if tr.cash_delta is not None else px - fee)
                     cur_cash += d_amt
                     cur_dividends += d_amt
                 elif side == "SPLIT" and cur_pos.get(tkr, 0) > 0 and px > ZERO:
                     cur_pos[tkr] = int((Decimal(cur_pos[tkr]) * px).to_integral_value())
+                    if tkr in last_seen_px and tkr not in day_px:
+                        last_seen_px[tkr] = last_seen_px[tkr] / px
 
             for ca in ca_by_day.get(d_i, []):
                 tkr_ca = str(ca.get("ticker") or "").strip().upper()
@@ -276,14 +291,19 @@ def reconstruct_tracker_performance(
                         new_q = int((Decimal(held_q) * fac).to_integral_value())
                         if new_q > 0:
                             cur_pos[tkr_ca] = new_q
+                            if tkr_ca in last_seen_px and tkr_ca not in day_px:
+                                last_seen_px[tkr_ca] = last_seen_px[tkr_ca] / fac
                             ca_applied.append(f"{d_i.isoformat()} {tkr_ca} SPLIT x{fac}")
 
             pos_val = ZERO
             for tkr_h, q_h in cur_pos.items():
                 if q_h <= 0:
                     continue
-                px_m = day_px.get(tkr_h) or last_seen_px.get(tkr_h) or latest_closes.get(tkr_h) or (
-                    cur_basis[tkr_h] / Decimal(q_h) if tkr_h in cur_basis and q_h > 0 else ZERO
+                px_m = (
+                    day_px.get(tkr_h)
+                    or last_seen_px.get(tkr_h)
+                    or (latest_closes.get(tkr_h) if synthetic_inception_point else None)
+                    or (cur_basis[tkr_h] / Decimal(q_h) if tkr_h in cur_basis and q_h > 0 else ZERO)
                 )
                 pos_val += Decimal(q_h) * px_m
 
@@ -292,14 +312,15 @@ def reconstruct_tracker_performance(
             cum_pnl = _q2((pos_val - basis_tot) + cur_realized + cur_dividends)
 
             if prev_nav is not None:
-                base_for_ret = prev_nav + day_ext_cf
-                if base_for_ret > ZERO:
-                    r_sub = (nav / base_for_ret) - ONE
+                # Start-of-day inflows, end-of-day outflows -> handles full/large withdrawals without distortion
+                denom = prev_nav + day_inflow
+                if denom > ZERO:
+                    r_sub = ((nav + day_outflow) / denom) - ONE
                     twrr_factor *= (ONE + r_sub)
             prev_nav = nav
 
-            bm_r = bm_returns_by_date.get(d_i, ZERO)
-            bm_factor *= (ONE + bm_r)
+            if idx_d > 0:
+                bm_factor *= (ONE + bm_returns_by_date.get(d_i, ZERO))
             if bm_base_nav is None:
                 bm_base_nav = max(nav, ONE)
             bm_idx = _q2(bm_base_nav * bm_factor)
@@ -336,18 +357,22 @@ def reconstruct_tracker_performance(
         curve = []
         nav0: Decimal | None = None
         bm_factor = ONE
-        for d_i in tail:
+        last_static_px: dict[str, Decimal] = {}
+        for idx_d, d_i in enumerate(tail):
             day_px = closes_by_date.get(d_i, {})
+            for t_k, p_v in day_px.items():
+                if p_v > ZERO:
+                    last_static_px[t_k] = p_v
             pos_val = ZERO
             for t, q in held_tkrs.items():
-                px = day_px.get(t) or latest_closes.get(t) or _dec(sp.avg_costs.get(t))
+                px = day_px.get(t) or last_static_px.get(t) or _dec(sp.avg_costs.get(t))
                 if px > ZERO:
                     pos_val += Decimal(q) * px
             nav = _q2(_dec(sp.cash_egp) + pos_val)
             if nav0 is None:
                 nav0 = max(nav, ONE)
-            bm_r = bm_returns_by_date.get(d_i, ZERO)
-            bm_factor *= (ONE + bm_r)
+            if idx_d > 0:
+                bm_factor *= (ONE + bm_returns_by_date.get(d_i, ZERO))
             curve.append(A.TrackerEquityPoint(
                 date=d_i.isoformat(),
                 nav_egp=float(nav),

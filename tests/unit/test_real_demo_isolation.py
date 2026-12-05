@@ -73,3 +73,17 @@ def test_demo_mode_never_reads_or_writes_real_lakehouse_aer_or_enrichment(tmp_pa
     monkeypatch.setenv("EGXLAB_LAKEHOUSE", LAKE.DEFAULT_HOME)
     r_bypass = client.get("/api/v1/lakehouse/status")
     assert r_bypass.status_code == 503
+
+    # 6. EGXLAB_PORTFOLIO_PATH is ignored in Demo mode (neither read nor overwritten by Demo writes!)
+    real_tracker = tmp_path / "real_secret_tracker.json"
+    real_tracker.write_text(json.dumps({"positions": {"SECRET_REAL": 500}, "cash_egp": 999999.0}), encoding="utf-8")
+    before_bytes = real_tracker.read_bytes()
+    monkeypatch.setenv("EGXLAB_PORTFOLIO_PATH", str(real_tracker))
+    sp_demo = client.get("/api/v1/research/scanner-portfolio").json()["data"]
+    assert "SECRET_REAL" not in sp_demo["positions"]
+    client.post(
+        "/api/v1/actions/scanner-portfolio",
+        headers={"origin": "http://127.0.0.1:8822", "x-egx-session": "tok-demo"},
+        json={"positions": {"DEMO2": 5}, "cash_egp": 100.0, "excluded_tickers": []},
+    )
+    assert real_tracker.read_bytes() == before_bytes

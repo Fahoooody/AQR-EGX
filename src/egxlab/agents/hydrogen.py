@@ -58,7 +58,10 @@ _PRIVATE_PROMPT_RE = re.compile(
     re.I,
 )
 _SAFE_UI_CONTEXT_KEYS = frozenset({"view", "theme", "mode", "stock", "report", "market", "series", "anchor"})
-_LOCAL_PATH_RE = re.compile(r"(?:[A-Za-z]:\\[^\s\"'}\]]+|/Users/[^\s\"'}\]]+|/home/[^\s\"'}\]]+)")
+_LOCAL_PATH_RE = re.compile(
+    r"(?:[A-Za-z]:(?:\\\\|/|\\)[^\s\"'}\]]+(?: [^\s\"'}\]]+(?=[\\/]|\.[A-Za-z0-9]{1,8}\b))*|"
+    r"/Users/[^\s\"'}\]]+|/home/[^\s\"'}\]]+|\\\\[A-Za-z0-9._-]+\\[^\s\"'}\]]+)"
+)
 
 
 def _sanitize_ui_context(ui_context: dict[str, Any] | None) -> dict[str, str]:
@@ -69,9 +72,13 @@ def _sanitize_ui_context(ui_context: dict[str, Any] | None) -> dict[str, str]:
     for k in sorted(_SAFE_UI_CONTEXT_KEYS):
         v = ui_context.get(k)
         if isinstance(v, str):
-            val = _LOCAL_PATH_RE.sub("[redacted-path]", v.strip())[:80]
-            if val:
-                clean[k] = val
+            raw = v.strip()
+            if not raw:
+                continue
+            if re.match(r"^[A-Za-z]:[\\/]|^/|^\\\\", raw):
+                clean[k] = "[redacted-path]"
+            else:
+                clean[k] = _LOCAL_PATH_RE.sub("[redacted-path]", raw)[:80]
     return clean
 
 
@@ -758,8 +765,8 @@ class HydrogenService:
                 {
                     "ok": False,
                     "error": (
-                        f"Tool {name!r} is local-only and stays local by default to prevent sending private portfolio, "
-                        "ledger, brief, or book details to Gemini. Set EGXLAB_HYDROGEN_ALLOW_PRIVATE_CLOUD=1 to opt in."
+                        f"Tool {name!r} is local-only by default (stays local by default to prevent sending private portfolio, "
+                        "ledger, brief, or book details to Gemini). Set EGXLAB_HYDROGEN_ALLOW_PRIVATE_CLOUD=1 to opt in."
                     ),
                 },
                 False,
@@ -1101,6 +1108,7 @@ class HydrogenService:
                 mode_env=self.settings.mode,
                 home_dir=self.settings.home,
                 holdings_path=None if cloud_private_blocked else self.aer_holdings_path,
+                allow_aer_held_lookup=not cloud_private_blocked,
             )
         except (LAKE.Unavailable, ValueError) as exc:
             return {"ok": False, "error": str(exc)}

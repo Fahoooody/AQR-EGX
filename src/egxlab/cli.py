@@ -525,6 +525,13 @@ def cmd_app(a):
     if not (DIST / "index.html").exists():
         print("Note: the interface is not built yet (web/dist). The API runs; build the interface with "
               "`npm ci` then `npm run build` in the web folder.", file=sys.stderr)
+    if st.mode == "demo":
+        # Demo mode never exposes real research-only data folders even if inherited via env or flags
+        staging_home = None
+        bridge_home = None
+        macro_home = None
+        disclosure_home = None
+        enrichment_home = None
     app = create_app(st, port=port, collector_root=collector_root, staging_home=staging_home, bridge_home=bridge_home,
                      market_home=market_home, instance_id=desktop_launch, macro_home=macro_home,
                      disclosure_home=disclosure_home, enrichment_home=enrichment_home)

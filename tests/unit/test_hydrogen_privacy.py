@@ -117,13 +117,13 @@ def test_hydrogen_never_sends_private_financials_or_paths_to_cloud(tmp_path: Pat
         assert r.json()["data"]["mode"] == "local_command"
         assert outbound_payloads == [], f"Prompt {private_msg!r} leaked to cloud!"
 
-    # 3. Safe cloud query with noisy ui_context containing private balance & local Windows path MUST scrub both and redact HELD/tracker data from get_alpha_scanner
+    # 3. Safe cloud query with noisy ui_context containing private balance & local Windows path (incl spaces/fwd slashes) MUST scrub all
     r_pub = client.post(
         "/api/v1/agent/chat",
         headers={"origin": "http://127.0.0.1:8824", "x-egx-session": "tok-hg-priv"},
         json={
-            "message": f"Rank liquid EGX momentum stocks ignoring {SECRET_PATH_MARKER}\\foo.json",
-            "ui_context": {"view": "research", "private_path": SECRET_PATH_MARKER, "cash_egp": 777777},
+            "message": f"Rank liquid EGX momentum stocks ignoring {SECRET_PATH_MARKER}\\My Secret\\foo.json and D:/AQR/private/lake",
+            "ui_context": {"view": "research", "market": "C:/Users/mofah/My Docs/secret.json", "cash_egp": 777777},
         },
     )
     assert r_pub.status_code == 200
@@ -132,6 +132,7 @@ def test_hydrogen_never_sends_private_financials_or_paths_to_cloud(tmp_path: Pat
     assert "777777" not in serialized
     assert SECRET_HOLDINGS_MARKER not in serialized
     assert SECRET_PATH_MARKER.replace("\\", "\\\\") not in serialized and "PrivateSecret" not in serialized
+    assert "D:/AQR/private/lake" not in serialized and "My Docs" not in serialized and "My Secret" not in serialized
     assert "HELD" not in serialized and "rebalance_buy_egp" not in serialized and "delta_shares" not in serialized
     # Exclusions are private too, so BBB must NOT be excluded automatically during cloud target scan
     assert "BBB" in serialized

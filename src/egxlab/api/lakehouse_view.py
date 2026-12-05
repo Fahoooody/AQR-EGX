@@ -494,7 +494,8 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
                   alert_drawdown_52w_pct: float = 12.0, alert_stop_loss_pct: float = 10.0,
                   aer_db_path: Path | None = None, enrichment_home: Path | None = None,
                   mode_env: str = "real", home_dir: Path | None = None,
-                  holdings_path: Path | None = None) -> A.LakehouseAlphaScanner:
+                  holdings_path: Path | None = None,
+                  allow_aer_held_lookup: bool = True) -> A.LakehouseAlphaScanner:
     """Live Multi-Factor / 52W-High+LowVol cross-sectional ranking + capped skfolio HRP weights + P&L / alerts."""
     if sort not in ("mf_hrp", "hdlv_hrp"):
         raise ValueError("sort must be 'mf_hrp' or 'hdlv_hrp'")
@@ -665,7 +666,7 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
                               "WHERE isin IS NOT NULL GROUP BY 1").df().set_index("isin")
 
     tv_map = _load_tv_ratios(enrichment_home, mode=mode_env)
-    held_tickers = _load_aer_held_tickers(mode=mode_env, home_dir=home_dir, holdings_path=holdings_path) if (mode_env == "real" or holdings_path is not None) else set()
+    held_tickers = _load_aer_held_tickers(mode=mode_env, home_dir=home_dir, holdings_path=holdings_path) if (allow_aer_held_lookup and (mode_env == "real" or holdings_path is not None)) else set()
     aer_events, aer_news = _load_aer_overlays(aer_db_path, t_live.date(), mode=mode_env)
 
     def _f(v: Any) -> float | None:

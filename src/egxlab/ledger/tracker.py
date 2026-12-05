@@ -102,12 +102,13 @@ def default_portfolio_path(
     explicit: Path | None = None,
 ) -> Path:
     """Resolve the runtime portfolio tracker JSON path strictly outside Git-tracked files."""
+    eff_mode = settings.mode if settings is not None else (mode or "real")
     if explicit is not None:
         return Path(explicit)
-    env_override = (os.environ.get("EGXLAB_PORTFOLIO_PATH") or "").strip()
-    if env_override:
-        return Path(env_override)
-    eff_mode = settings.mode if settings is not None else (mode or "real")
+    if eff_mode == "real":
+        env_override = (os.environ.get("EGXLAB_PORTFOLIO_PATH") or "").strip()
+        if env_override:
+            return Path(env_override)
     eff_home = settings.home if settings is not None else home_dir
     if eff_home is not None:
         fname = "demo_portfolio_tracker.json" if eff_mode != "real" else "portfolio_tracker.json"
@@ -320,7 +321,10 @@ def save_portfolio(
         except Exception:
             existing = {}
 
-    fee_profile = (payload.fee_profile_id or existing.get("fee_profile_id") or "").strip() or None
+    if payload.fee_profile_id is not None:
+        fee_profile = payload.fee_profile_id.strip() or None
+    else:
+        fee_profile = (existing.get("fee_profile_id") or "").strip() or None
 
     if payload.log_fill is not None:
         fill = payload.log_fill
@@ -334,7 +338,10 @@ def save_portfolio(
         clean_pos: dict[str, int] = {}
         for k, v in (src_pos or {}).items():
             tkr_k = _norm_ticker(k)
-            q_k = int(_dec(v, f"positions[{tkr_k}]", allow_zero=True))
+            q_d = _dec(v, f"positions[{tkr_k}]", allow_zero=True)
+            if q_d != q_d.to_integral_value():
+                raise TrackerValidationError(f"positions[{tkr_k}] must be a whole integer, got {q_d}.")
+            q_k = int(q_d)
             if q_k > 0:
                 clean_pos[tkr_k] = q_k
         clean_costs: dict[str, Decimal] = {}
@@ -353,17 +360,15 @@ def save_portfolio(
         dd_alert = _alert_pct(existing.get("alert_drawdown_52w_pct"), 12.0)
         sl_alert = _alert_pct(existing.get("alert_stop_loss_pct"), 10.0)
 
-        # Duplicate / idempotency protection
+        # Resolve fee profile & derived fields BEFORE fingerprint duplicate check so resolved fees/cash_delta match stored rows
         tx_id_clean = str(fill.tx_id).strip() if fill.tx_id else None
-        raw_entry = fill.model_dump()
-        new_fp = _content_fingerprint(raw_entry)
         seen_ids = {str(t.get("tx_id")).strip() for t in existing_trades if isinstance(t, dict) and t.get("tx_id")}
         seen_fps = {_content_fingerprint(t) for t in existing_trades if isinstance(t, dict)} - {""}
-        if tx_id_clean:
-            if tx_id_clean in seen_ids:
-                raise DuplicateTransactionError(f"Duplicate transaction id {tx_id_clean!r} already recorded.")
-        elif new_fp and new_fp in seen_fps:
-            raise DuplicateTransactionError("Duplicate identical timestamped transaction already recorded.")
+        if tx_id_clean and tx_id_clean in seen_ids:
+            raise DuplicateTransactionError(f"Duplicate transaction id {tx_id_clean!r} already recorded.")
+
+        eff_fill_profile = (fill.fee_profile_id if fill.fee_profile_id is not None else fee_profile) or None
+        eff_fill_profile = eff_fill_profile.strip() or None if isinstance(eff_fill_profile, str) else None
 
         rz: Decimal | None = None
         cash_delta: Decimal = ZERO
@@ -378,7 +383,15 @@ def save_portfolio(
                 fill_fees = _dec(fill.fees, "fees", allow_zero=True)
                 fee_basis = "explicit"
             else:
-                fill_fees, fee_basis = _compute_order_fee(side=side, notional=notional, fee_profile_id=fee_profile)
+                fill_fees, fee_basis = _compute_order_fee(side=side, notional=notional, fee_profile_id=eff_fill_profile)
+
+            if not tx_id_clean:
+                probe_fp = _content_fingerprint({
+                    "ts": fill.ts, "ticker": tkr, "side": side, "shares": shares,
+                    "price": float(price), "fees": float(fill_fees), "note": fill.note,
+                })
+                if probe_fp and probe_fp in seen_fps:
+                    raise DuplicateTransactionError("Duplicate identical timestamped transaction already recorded.")
 
             old_q = clean_pos.get(tkr, 0)
             old_c = clean_costs.get(tkr)
@@ -402,6 +415,10 @@ def save_portfolio(
                         f"Cannot sell {shares} shares of {tkr}: only {old_q} shares currently held (short selling is disabled)."
                     )
                 proceeds_net = notional - fill_fees
+                if cash + proceeds_net < ZERO:
+                    raise InsufficientCashError(
+                        f"SELL proceeds net of fees ({proceeds_net:.2f} EGP) plus cash ({cash:.2f} EGP) would result in negative cash."
+                    )
                 if old_c is not None:
                     rz = _q2((price - old_c) * Decimal(shares) - fill_fees)
                     realized = _q2(realized + rz)
@@ -430,7 +447,7 @@ def save_portfolio(
             )
         elif side in ("DEPOSIT", "WITHDRAWAL", "DIVIDEND"):
             amt = _dec(
-                fill.cash_delta if fill.cash_delta is not None else (Decimal(fill.shares) * _dec(fill.price, "amount")),
+                fill.cash_delta if fill.cash_delta is not None else (Decimal(_pos_int(fill.shares, "shares")) * _dec(fill.price, "amount", allow_zero=False)),
                 f"{side} amount",
                 allow_zero=False,
             )
@@ -438,18 +455,36 @@ def save_portfolio(
             tkr = _norm_ticker(fill.ticker) if fill.ticker and fill.ticker.strip().upper() != "CASH" else "CASH"
             if side == "WITHDRAWAL":
                 total_out = amt + fill_fees
+                resolved_cd = -_q2(total_out)
+            else:
+                net_in = amt - fill_fees
+                if net_in < ZERO and (side == "DIVIDEND" or cash + net_in < ZERO):
+                    raise InsufficientCashError(
+                        f"Fees ({fill_fees:.2f} EGP) exceed {side.lower()} amount ({amt:.2f} EGP)."
+                    )
+                resolved_cd = _q2(net_in)
+
+            if not tx_id_clean:
+                probe_fp = _content_fingerprint({
+                    "ts": fill.ts, "ticker": tkr, "side": side, "shares": max(1, int(fill.shares or 1)),
+                    "price": float(_q4(amt)), "fees": float(fill_fees), "cash_delta": float(resolved_cd), "note": fill.note,
+                })
+                if probe_fp and probe_fp in seen_fps:
+                    raise DuplicateTransactionError("Duplicate identical timestamped transaction already recorded.")
+
+            if side == "WITHDRAWAL":
+                total_out = amt + fill_fees
                 if total_out > cash:
                     raise InsufficientCashError(
                         f"Insufficient cash for withdrawal: requested {total_out:.2f} EGP, available cash is {cash:.2f} EGP."
                     )
                 cash = _q2(cash - total_out)
-                cash_delta = -_q2(total_out)
+                cash_delta = resolved_cd
             else:
-                net_in = amt - fill_fees
-                cash = _q2(cash + net_in)
-                cash_delta = _q2(net_in)
+                cash = _q2(cash + resolved_cd)
+                cash_delta = resolved_cd
                 if side == "DIVIDEND":
-                    divs_tot = _q2(divs_tot + net_in)
+                    divs_tot = _q2(divs_tot + resolved_cd)
             fees_tot = _q2(fees_tot + fill_fees)
             entry_obj = A.TrackerFill(
                 tx_id=tx_id_clean,
@@ -472,6 +507,13 @@ def save_portfolio(
             new_q_dec = Decimal(old_q) * ratio
             if new_q_dec != new_q_dec.to_integral_value() or new_q_dec <= ZERO:
                 raise TrackerValidationError(f"SPLIT ratio {ratio} on {old_q} {tkr} yields non-integer shares {new_q_dec}.")
+            if not tx_id_clean:
+                probe_fp = _content_fingerprint({
+                    "ts": fill.ts, "ticker": tkr, "side": side, "shares": int(new_q_dec),
+                    "price": float(ratio), "fees": 0.0, "note": fill.note or f"Split factor {ratio}",
+                })
+                if probe_fp and probe_fp in seen_fps:
+                    raise DuplicateTransactionError("Duplicate identical timestamped transaction already recorded.")
             clean_pos[tkr] = int(new_q_dec)
             if tkr in clean_costs:
                 clean_costs[tkr] = _q4(clean_costs[tkr] / ratio)

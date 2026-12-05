@@ -1969,7 +1969,7 @@ class TrackerFill(Model):
     ts: str = ""
     ticker: str
     side: Literal["BUY", "SELL", "DEPOSIT", "WITHDRAWAL", "DIVIDEND", "SPLIT"]
-    shares: int = 1
+    shares: StrictInt = 1
     price: float
     fees: float | None = None
     realized_pnl: float | None = None
@@ -1979,7 +1979,7 @@ class TrackerFill(Model):
 
 
 class ScannerPortfolioIn(Model):
-    positions: dict[str, int] = Field(default_factory=dict)
+    positions: dict[str, StrictInt] = Field(default_factory=dict)
     cash_egp: float = 0.0
     excluded_tickers: list[str] = Field(default_factory=list)
     avg_costs: dict[str, float] = Field(default_factory=dict)
