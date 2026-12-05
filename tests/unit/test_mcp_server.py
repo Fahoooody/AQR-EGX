@@ -6,6 +6,8 @@ import duckdb
 import pandas as pd
 import pytest
 
+pytest.importorskip("mcp.server.mcpserver")
+
 from egxlab import mcp_server as M
 from egxlab.execution.fee_simulator import FeeSimulationRefused
 from egxlab.lakehouse.pit import NoFundamentals

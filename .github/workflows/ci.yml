@@ -86,6 +86,7 @@ jobs:
             tests/unit/test_api_lakehouse.py \
             tests/unit/test_lakehouse_core.py \
             tests/unit/test_real_demo_isolation.py \
+            tests/unit/test_hydrogen_privacy.py \
             tests/unit/test_backup_restore_isolated.py \
             tests/unit/test_egx_calendar_and_shorting.py \
             tests/unit/test_tv_session_confidence.py \

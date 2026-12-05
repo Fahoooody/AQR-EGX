@@ -205,13 +205,13 @@ distribution's metadata or licence file.
 | --- | --- | --- | --- | --- |
 | research2 | `linearmodels` | `7.1` | NCSA | Fama-MacBeth with Newey-West (T-145) |
 | research2 | `pyfixest` | `0.70.0` | MIT | Two-way fixed effects (T-145) |
-| research2 | `skfolio` | `1.15.9` | BSD-3-Clause | Portfolio optimisation (T-147) |
+| Runtime (promoted from `research2`, T-154) | `skfolio` | `1.15.9` | BSD-3-Clause | Portfolio optimisation & HRP risk-parity allocator (T-147 / T-152) |
 | research2 | `riskfolio-lib` | `7.4.1` | BSD-3-Clause | Portfolio optimisation, turnover constraints (T-147) |
 | research2 | `vectorbt` | `1.0.0` | Apache-2.0 with Commons Clause (no right to sell) | Vectorised backtest cross-check (T-147); private research use only |
 | research2 | `maketables` | `0.2.0` | MIT | Paper regression tables (T-150) |
 | research2 | `great-tables` | `1.2.0` | MIT | Paper HTML tables (T-150) |
 | research2 | `plotly` | `6.9.0` | MIT | Required by vectorbt |
-| research2 | `polars` | `2.2.0` | MIT | Columnar frames for the lakehouse build |
+| Runtime (promoted from `research2`, T-154) | `polars` | `2.2.0` | MIT | Columnar frames for lakehouse & API views (T-143 / T-152) |
 | research2 | `docling` | `2.155.0` | MIT | Filing PDF extraction (T-144) |
 | research2 | `transformers` | `5.25.0` | Apache-2.0 | CAMeLBERT / FinBERT sentiment (T-144) |
 | research2 | `torch` | `2.15.0` (CPU) | BSD-3-Clause (plus Apache-2.0 components) | Model runtime for transformers, Chronos, TimesFM |

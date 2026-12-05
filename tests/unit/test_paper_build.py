@@ -76,6 +76,7 @@ def make_snapshot(home):
 
 @pytest.fixture
 def built(tmp_path, monkeypatch):
+    pytest.importorskip("maketables")
     snap = make_snapshot(tmp_path)
     monkeypatch.setattr(PB, "render", lambda out, q: {"quarto": "mock", "typst": "mock"})
     return tmp_path, snap, PB.build(tmp_path, snap, tmp_path / "paper")
@@ -131,6 +132,7 @@ def test_results_json_equals_section_outputs(built):
 
 
 def test_rejects_factors_from_another_snapshot(tmp_path):
+    pytest.importorskip("maketables")
     snap = make_snapshot(tmp_path)
     _w(snap / "factors/tier_B_excess/manifest.json", {"input_snapshot_sha256": "other"})
     with pytest.raises(ValueError, match="different snapshot"):
@@ -139,6 +141,7 @@ def test_rejects_factors_from_another_snapshot(tmp_path):
 
 @pytest.mark.slow
 def test_real_quarto_renders_html(tmp_path):
+    pytest.importorskip("maketables")
     if not PB.QUARTO.is_file():
         pytest.skip("portable quarto not installed")
     out = PB.build(tmp_path, make_snapshot(tmp_path), tmp_path / "paper")
