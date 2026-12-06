@@ -13,6 +13,7 @@ migrating legacy ``aer/config/holdings.json`` non-destructively on first real-mo
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from hashlib import sha256
@@ -20,7 +21,9 @@ import json
 import os
 from pathlib import Path
 import re
-from typing import Any, Literal
+import threading
+import time
+from typing import Any, Iterator, Literal
 
 from egxlab.api import contracts as A
 from egxlab.config import ROOT, Settings
@@ -33,6 +36,43 @@ Q2 = Decimal("0.01")
 Q4 = Decimal("0.0001")
 _TICKER_RE = re.compile(r"^[A-Z0-9._-]{1,24}$")
 VALID_EVENT_SIDES = frozenset({"BUY", "SELL", "DEPOSIT", "WITHDRAWAL", "DIVIDEND", "SPLIT"})
+_TRACKER_LOCK = threading.RLock()
+
+
+@contextmanager
+def _tracker_file_lock(path: Path, timeout_s: float = 5.0) -> Iterator[None]:
+    """Serialize read-modify-write access to ``portfolio_tracker.json`` across threads and processes."""
+    lock_path = path.with_suffix(path.suffix + ".lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with _TRACKER_LOCK:
+        fd: int | None = None
+        deadline = time.monotonic() + timeout_s
+        while True:
+            try:
+                fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_RDWR)
+                break
+            except FileExistsError:
+                try:
+                    if time.time() - lock_path.stat().st_mtime > 30.0:
+                        lock_path.unlink(missing_ok=True)
+                        continue
+                except OSError:
+                    pass
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(f"timed out acquiring portfolio tracker lock: {lock_path}") from None
+                time.sleep(0.02)
+        try:
+            yield
+        finally:
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+            try:
+                lock_path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 class TrackerValidationError(ValueError):
@@ -156,6 +196,8 @@ def _compute_order_fee(
     notional: Decimal,
     fee_profile_id: str | None,
     hold: str = "T1",
+    trade_date: date | None = None,
+    store: Any = None,
 ) -> tuple[Decimal, str]:
     pid = (fee_profile_id or "").strip()
     if not pid:
@@ -164,8 +206,8 @@ def _compute_order_fee(
         bd = order_fee(notional, hold if hold in ("T0", "T1") else "T1")
         return _q2(bd["TOTAL"]), "egx-statutory"
     try:
-        model = cost_model(pid, RuleBook([]))
-        bd = model.costs(side, Decimal("1"), notional, date.today())
+        model = cost_model(pid, RuleBook([]), store=store)
+        bd = model.costs(side, Decimal("1"), notional, trade_date or date.today())
         return _q2(bd.total), pid
     except (CostProfileError, Exception) as exc:
         raise TrackerValidationError(f"Unsupported fee profile {pid!r}: {exc}") from exc
@@ -310,8 +352,21 @@ def save_portfolio(
     *,
     mode: Literal["demo", "real"] = "real",
     legacy_path: Path | None = None,
+    store: Any = None,
 ) -> A.ScannerPortfolioOut:
     """Validate and atomically persist portfolio state or apply a fill/cash-flow/corporate-action event."""
+    with _tracker_file_lock(path):
+        return _save_portfolio_locked(payload, path, mode=mode, legacy_path=legacy_path, store=store)
+
+
+def _save_portfolio_locked(
+    payload: A.ScannerPortfolioIn,
+    path: Path,
+    *,
+    mode: Literal["demo", "real"] = "real",
+    legacy_path: Path | None = None,
+    store: Any = None,
+) -> A.ScannerPortfolioOut:
     maybe_migrate_legacy_portfolio(path, mode=mode, legacy_path=legacy_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     existing: dict[str, Any] = {}
@@ -383,7 +438,17 @@ def save_portfolio(
                 fill_fees = _dec(fill.fees, "fees", allow_zero=True)
                 fee_basis = "explicit"
             else:
-                fill_fees, fee_basis = _compute_order_fee(side=side, notional=notional, fee_profile_id=eff_fill_profile)
+                try:
+                    eff_trade_d = datetime.fromisoformat(ts_val.replace("Z", "+00:00")).date()
+                except Exception:
+                    eff_trade_d = date.today()
+                fill_fees, fee_basis = _compute_order_fee(
+                    side=side,
+                    notional=notional,
+                    fee_profile_id=eff_fill_profile,
+                    trade_date=eff_trade_d,
+                    store=store,
+                )
 
             if not tx_id_clean:
                 probe_fp = _content_fingerprint({
@@ -558,6 +623,7 @@ def save_portfolio(
         trades_dicts = list(existing.get("trades") or [])  # NEVER truncate journal!
         dd_alert = _alert_pct(payload.alert_drawdown_52w_pct, 12.0)
         sl_alert = _alert_pct(payload.alert_stop_loss_pct, 10.0)
+        existing["manual_adjustment_at"] = datetime.now(timezone.utc).isoformat()
 
     clean_costs_out = {k: float(v) for k, v in clean_costs.items()}
     merged = {

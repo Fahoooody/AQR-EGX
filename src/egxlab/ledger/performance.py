@@ -365,7 +365,7 @@ def reconstruct_tracker_performance(
                     last_static_px[t_k] = p_v
             pos_val = ZERO
             for t, q in held_tkrs.items():
-                px = day_px.get(t) or last_static_px.get(t) or _dec(sp.avg_costs.get(t))
+                px = day_px.get(t) or last_static_px.get(t) or _dec(sp.avg_costs.get(t)) or latest_closes.get(t, ZERO)
                 if px > ZERO:
                     pos_val += Decimal(q) * px
             nav = _q2(_dec(sp.cash_egp) + pos_val)

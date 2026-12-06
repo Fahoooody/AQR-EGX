@@ -53,6 +53,8 @@ def resolve_fee_fn(
     pid = (fee_profile_id or "").strip()
     if not pid:
         if rt_cost_bps is not None:
+            if isinstance(rt_cost_bps, bool) or not math.isfinite(float(rt_cost_bps)) or float(rt_cost_bps) < 0:
+                raise ValueError("rt_cost_bps must be a finite non-negative number")
             one_way_rate = _d(rt_cost_bps) / Decimal("20000")
 
             def _bps_fee(side: str, shares: int, price: Decimal, on_date: date) -> Decimal:
@@ -314,6 +316,17 @@ def run_causal_alpha_replay(
     shariah_proxy_fn: Callable[[dict[str, Any]], tuple[str, float | None, float | None]] | None = None,
 ) -> ReplayBacktestOutput:
     """Execute a strictly causal, T+settlement execution-replay backtest over lakehouse snapshots."""
+    for pname, pval in (
+        ("min_adv_egp", min_adv_egp),
+        ("max_sector_pct", max_sector_pct),
+        ("slippage_bps", slippage_bps),
+        ("max_adv_participation_pct", max_adv_participation_pct),
+        ("capital_egp", capital_egp),
+    ):
+        if isinstance(pval, bool) or not math.isfinite(float(pval)):
+            raise ValueError(f"{pname} must be a finite number")
+    if rt_cost_bps is not None and (isinstance(rt_cost_bps, bool) or not math.isfinite(float(rt_cost_bps))):
+        raise ValueError("rt_cost_bps must be a finite number")
     if not 0.0 < max_adv_participation_pct <= 100.0:
         raise ValueError("max_adv_participation_pct must be in (0, 100]")
     if settlement_sessions < 0:
@@ -340,12 +353,12 @@ def run_causal_alpha_replay(
                 "SELECT DISTINCT isin, CAST(trade_date AS DATE) AS trade_date FROM bars_raw WHERE available_at <= ?",
                 [knowledge_ts],
             ).pl()
-            if not avail_pairs.is_empty():
-                bars_df = bars_df.join(avail_pairs.with_columns(pl.col("trade_date").cast(pl.Date)), on=["isin", "trade_date"], how="semi")
-            else:
-                bars_df = bars_df.head(0)
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            raise RuntimeError(f"strict PIT bars_raw filter failed: {exc}") from exc
+        if not avail_pairs.is_empty():
+            bars_df = bars_df.join(avail_pairs.with_columns(pl.col("trade_date").cast(pl.Date)), on=["isin", "trade_date"], how="semi")
+        else:
+            bars_df = bars_df.head(0)
 
     pdf = bars_df.to_pandas()
     if pdf.empty:
@@ -364,6 +377,14 @@ def run_causal_alpha_replay(
     vol = pdf.pivot(index="trade_date", columns="isin", values="volume").sort_index()
     val = pdf.pivot(index="trade_date", columns="isin", values="val_traded").sort_index()
     open_px = pdf.pivot(index="trade_date", columns="isin", values="open").sort_index() if "open" in pdf.columns else close
+    split_f = (
+        pdf.pivot(index="trade_date", columns="isin", values="split_factor").sort_index()
+        if "split_factor" in pdf.columns
+        else pd.DataFrame(1.0, index=close.index, columns=close.columns)
+    )
+    sf_clean = split_f.fillna(1.0).where(lambda x: x > 0.0, 1.0)
+    cum_sf = sf_clean.cumprod(axis=0)
+    fwd_adj = close * cum_sf
 
     dates = r_nom.index
 
@@ -389,9 +410,40 @@ def run_causal_alpha_replay(
         mac_all["avail_dt"] = pd.to_datetime(mac_all["available_at"], utc=True)
 
     has_fund_table = False
+    fund_all = pd.DataFrame()
+    snap_shares_all = pd.DataFrame()
+    divs_all = pd.DataFrame()
     try:
         tbls = {r[0] for r in con.execute("SHOW TABLES").fetchall()}
         has_fund_table = "fundamentals" in tbls
+        if shariah_only and has_fund_table:
+            fcols = {r[0] for r in con.execute("DESCRIBE fundamentals").fetchall()}
+            if "line_item" in fcols:
+                fund_all = con.execute(
+                    "SELECT * FROM fundamentals WHERE available_at <= ? AND isin IS NOT NULL AND period_type = 'FY' "
+                    "AND check_status NOT IN ('IDENTITY_FAILED', 'PERIOD_IDENTITY_FAILED')",
+                    [eff_cap_kt],
+                ).df()
+            else:
+                fund_all = con.execute("SELECT * FROM fundamentals WHERE available_at <= ?", [eff_cap_kt]).df()
+            if not fund_all.empty:
+                fund_all["avail_dt"] = pd.to_datetime(fund_all["available_at"], utc=True)
+                if "fundamentals_snapshot" in tbls:
+                    snap_shares_all = con.execute(
+                        "SELECT isin, value, unit, as_of_date, available_at FROM fundamentals_snapshot "
+                        "WHERE field='shares_outstanding' AND available_at <= ?",
+                        [eff_cap_kt],
+                    ).df()
+                    if not snap_shares_all.empty:
+                        snap_shares_all["avail_dt"] = pd.to_datetime(snap_shares_all["available_at"], utc=True)
+                if "corporate_actions" in tbls:
+                    divs_all = con.execute(
+                        "SELECT isin, ex_date, cash_amount, available_at FROM corporate_actions "
+                        "WHERE kind='DIVIDEND' AND available_at <= ?",
+                        [eff_cap_kt],
+                    ).df()
+                    if not divs_all.empty:
+                        divs_all["avail_dt"] = pd.to_datetime(divs_all["available_at"], utc=True)
     except Exception:  # noqa: BLE001
         has_fund_table = False
 
@@ -401,21 +453,27 @@ def run_causal_alpha_replay(
         log_r.rolling(252, min_periods=20).sum()
         - log_r.rolling(21, min_periods=5).sum()
     )
-    high_52w = close / close.rolling(252, min_periods=20).max()
+    high_52w = fwd_adj / fwd_adj.rolling(252, min_periods=20).max()
     vol_60 = r_nom.rolling(60, min_periods=10).std()
     down_r = r_nom.where(r_nom < 0, 0.0)
     down_vol_60 = np.sqrt((down_r ** 2).rolling(60, min_periods=10).mean())
-    sma_126 = close.rolling(126, min_periods=20).mean()
+    sma_126 = fwd_adj.rolling(126, min_periods=20).mean() / cum_sf
     med_val_60 = val.rolling(60, min_periods=5).median()
     obs_count_60 = r_nom.notna().rolling(60).sum()
 
     month_ends = pd.Series(dates, index=dates).groupby(dates.to_period("M")).last().tolist()
     if start_date is not None:
         sd_ts = pd.Timestamp(start_date)
+        pre_ends = [d for d in month_ends if d < sd_ts]
         filtered_ends = [d for d in month_ends if d >= sd_ts]
     else:
+        pre_ends = []
         post_2012 = [d for d in month_ends if d >= pd.Timestamp("2012-01-01")]
-        filtered_ends = post_2012 if len(post_2012) >= 6 else month_ends
+        if len(post_2012) >= 6:
+            pre_ends = [d for d in month_ends if d < pd.Timestamp("2012-01-01")]
+            filtered_ends = post_2012
+        else:
+            filtered_ends = month_ends
     reb_dates = filtered_ends[:-1]
 
     min_obs_req = 20
@@ -480,9 +538,10 @@ def run_causal_alpha_replay(
                     tkr_by_isin[isin] = str(row["ticker"] or isin)
                     ftd = row.get("first_trade_date")
                     ltd = row.get("last_trade_date")
+                    st_u = str(row.get("status") or "").upper()
                     if pd.notna(ftd) and pd.Timestamp(ftd).date() > t0_day:
                         delisted.add(isin)
-                    if pd.notna(ltd) and pd.Timestamp(ltd).date() < t0_day:
+                    if st_u in ("DELISTED", "INACTIVE") and pd.notna(ltd) and pd.Timestamp(ltd).date() < t0_day:
                         delisted.add(isin)
 
         # TradingView map ONLY if its snapshot knowledge timestamp <= kt (zero look-ahead!)
@@ -496,13 +555,48 @@ def run_causal_alpha_replay(
                 sec_hint_map[isin] = str(tv_s)
 
         sh_lake_status: dict[str, str] = {}
-        if shariah_only and has_fund_table:
-            try:
-                sh_df = screen_lake(con, kt, sectors=sec_hint_map or None)
-                if not sh_df.empty:
-                    sh_lake_status = dict(zip(sh_df["isin"], sh_df["status"]))
-            except Exception:  # noqa: BLE001
-                sh_lake_status = {}
+        if shariah_only and has_fund_table and not fund_all.empty:
+            f_sub = fund_all[fund_all["avail_dt"] <= kt]
+            if not f_sub.empty:
+                from egxlab.research.shariah import ShariahRule, screen_isin
+
+                if "line_item" in f_sub.columns:
+                    date_col = "fiscal_period_end" if "fiscal_period_end" in f_sub.columns else "as_of_date"
+                    f_sub = f_sub.sort_values(["avail_dt"]).groupby(["isin", "line_item", date_col], as_index=False).last()
+                else:
+                    f_sub = f_sub.sort_values(["avail_dt"]).groupby(["isin", "field", "as_of_date"], as_index=False).last()
+                sn_sub = snap_shares_all[snap_shares_all["avail_dt"] <= kt] if not snap_shares_all.empty else snap_shares_all
+                dv_sub = divs_all[divs_all["avail_dt"] <= kt] if not divs_all.empty else divs_all
+                rule_obj = ShariahRule()
+                for isin_c in f_sub["isin"].unique():
+                    isin_s = str(isin_c)
+                    if isin_s not in r_nom.columns:
+                        continue
+                    c_ts = pd.Timestamp(t0_day)
+                    px_val = close.at[c_ts, isin_s] if (c_ts in close.index and isin_s in close.columns) else np.nan
+                    c_dict = (
+                        {"value": Decimal(str(float(px_val))), "trade_date": str(t0_day), "tier": "B"}
+                        if pd.notna(px_val) and float(px_val) > 0
+                        else None
+                    )
+                    sh_cands = []
+                    if not sn_sub.empty:
+                        for sr in sn_sub[sn_sub["isin"] == isin_s].itertuples():
+                            if str(sr.unit) == "shares" and pd.Timestamp(sr.as_of_date).date() <= t0_day:
+                                sh_cands.append({"value": Decimal(str(sr.value)), "available_at": sr.available_at, "source": "snapshot"})
+                    sh_best = max(sh_cands, key=lambda x: x["available_at"]) if sh_cands else None
+                    div_best = None
+                    if not dv_sub.empty:
+                        d_m = dv_sub[dv_sub["isin"] == isin_s].sort_values("ex_date")
+                        if not d_m.empty:
+                            dr = d_m.iloc[-1]
+                            div_best = {"value": Decimal(str(dr["cash_amount"])), "ex_date": str(pd.Timestamp(dr["ex_date"]).date()), "available_at": dr["available_at"]}
+                    res_s = screen_isin(
+                        isin_s, tkr_by_isin.get(isin_s, isin_s), kt, f_sub[f_sub["isin"] == isin_s],
+                        close=c_dict, shares=sh_best, sector=sec_hint_map.get(isin_s),
+                        dividend=div_best, rule=rule_obj,
+                    )
+                    sh_lake_status[isin_s] = str(res_s["status"])
 
         for isin in r_nom.columns:
             if isin in delisted:
@@ -524,6 +618,31 @@ def run_causal_alpha_replay(
                 if shariah_proxy_fn is not None and shariah_proxy_fn(tv_r)[0] == "PASS":
                     sh_pass.add(isin)
         return allowed, sec_map, sh_pass
+
+    # Warm benchmark cumulative index across pre-start_date months (if any) so Month 1 regime filter has SMA10 history
+    if pre_ends and filtered_ends:
+        warm_chain = [*pre_ends[-10:], filtered_ends[0]]
+        for wa, wb in zip(warm_chain[:-1], warm_chain[1:]):
+            w_day = pd.Timestamp(wa).date()
+            w_kt = _kt_for_day(w_day, knowledge_ts)
+            w_allowed, _, _ = _resolve_pit_universe(w_day, w_kt)
+            w_elig = (
+                r_nom.columns.isin(w_allowed)
+                & (obs_count_60.loc[wa] >= min_obs_req)
+                & (close.loc[wa] >= 0.25)
+                & (med_val_60.loc[wa] >= float(min_adv_egp))
+                & r_nom.loc[wa].notna()
+                & high_52w.loc[wa].notna()
+                & vol_60.loc[wa].notna()
+            )
+            w_top = med_val_60.loc[wa].where(w_elig).dropna().nlargest(75).index
+            if len(w_top) == 0:
+                bm_cum.append(bm_cum[-1])
+            else:
+                w_win = (dates > wa) & (dates <= wb)
+                w_r = r_nom.loc[w_win, w_top].fillna(0.0)
+                w_m = float(((1.0 + w_r).prod(axis=0) - 1.0).mean())
+                bm_cum.append(bm_cum[-1] * (1.0 + w_m))
 
     def _portfolio_nav(s_ts: pd.Timestamp) -> Decimal:
         nonlocal tbill_bal, gold_bal
@@ -676,6 +795,11 @@ def run_causal_alpha_replay(
                     g_m = (gold_bal * _d(g_now / g_h0)).quantize(CENT)
             return tb_m, g_m
 
+        ord_sell_cum_sh: dict[str, int] = {}
+        ord_sell_paid_fee: dict[str, Decimal] = {}
+        ord_buy_cum_sh: dict[str, int] = {}
+        ord_buy_paid_fee: dict[str, Decimal] = {}
+
         for s_ts in win_dates:
             s_idx = date_to_idx[s_ts]
             s_day = pd.Timestamp(s_ts).date()
@@ -691,7 +815,11 @@ def run_causal_alpha_replay(
                 if held_sh <= 0 or isin in pending_sell_done:
                     continue
                 tgt_val = desired_notional.get(isin, ZERO)
-                raw_px_f = (open_px if fill_basis == "next_open" else close).at[s_ts, isin] if isin in close.columns else np.nan
+                if fill_basis == "next_open" and isin in open_px.columns:
+                    op_v = open_px.at[s_ts, isin]
+                    raw_px_f = op_v if (pd.notna(op_v) and float(op_v) > 0) else (close.at[s_ts, isin] if isin in close.columns else np.nan)
+                else:
+                    raw_px_f = close.at[s_ts, isin] if isin in close.columns else np.nan
                 vol_f = vol.at[s_ts, isin] if isin in vol.columns else np.nan
                 val_f = val.at[s_ts, isin] if isin in val.columns else np.nan
                 if pd.isna(raw_px_f) or float(raw_px_f) <= 0 or pd.isna(vol_f) or float(vol_f) <= 0:
@@ -719,7 +847,12 @@ def run_causal_alpha_replay(
 
                 if fill_sh > 0:
                     notional = Decimal(fill_sh) * sell_px
-                    fee = min(notional, fee_fn("SELL", fill_sh, sell_px, s_day))
+                    prev_sh_s = ord_sell_cum_sh.get(isin, 0)
+                    prev_fee_s = ord_sell_paid_fee.get(isin, ZERO)
+                    cum_fee_s = fee_fn("SELL", prev_sh_s + fill_sh, sell_px, s_day)
+                    fee = min(notional, max(ZERO, cum_fee_s - prev_fee_s))
+                    ord_sell_cum_sh[isin] = prev_sh_s + fill_sh
+                    ord_sell_paid_fee[isin] = prev_fee_s + fee
                     total_fees_egp += fee
                     traded_notional_period += notional
                     positions[isin] = held_sh - fill_sh
@@ -750,7 +883,11 @@ def run_causal_alpha_replay(
                     unfilled_orders += 1
                     pending_buy_notional.pop(isin, None)
                     continue
-                raw_px_f = (open_px if fill_basis == "next_open" else close).at[s_ts, isin] if isin in close.columns else np.nan
+                if fill_basis == "next_open" and isin in open_px.columns:
+                    op_v = open_px.at[s_ts, isin]
+                    raw_px_f = op_v if (pd.notna(op_v) and float(op_v) > 0) else (close.at[s_ts, isin] if isin in close.columns else np.nan)
+                else:
+                    raw_px_f = close.at[s_ts, isin] if isin in close.columns else np.nan
                 vol_f = vol.at[s_ts, isin] if isin in vol.columns else np.nan
                 val_f = val.at[s_ts, isin] if isin in val.columns else np.nan
                 if pd.isna(raw_px_f) or float(raw_px_f) <= 0 or pd.isna(vol_f) or float(vol_f) <= 0:
@@ -787,15 +924,23 @@ def run_causal_alpha_replay(
                     attempts_left[isin] = attempts_left.get(isin, 1) - 1
                     continue
 
+                prev_sh_b = ord_buy_cum_sh.get(isin, 0)
+                prev_fee_b = ord_buy_paid_fee.get(isin, ZERO)
+
+                def _inc_buy_fee(q_try: int) -> Decimal:
+                    if q_try <= 0:
+                        return ZERO
+                    return max(ZERO, fee_fn("BUY", prev_sh_b + q_try, buy_px, s_day) - prev_fee_b)
+
                 # Fee-inclusive settled cash ceiling
                 lo, hi = 0, fill_sh
-                cost_hi = Decimal(hi) * buy_px + fee_fn("BUY", hi, buy_px, s_day)
+                cost_hi = Decimal(hi) * buy_px + _inc_buy_fee(hi)
                 if cost_hi <= cash_settled:
                     aff_sh = hi
                 else:
                     while lo < hi - 1:
                         mid = (lo + hi) // 2
-                        cost_m = Decimal(mid) * buy_px + fee_fn("BUY", mid, buy_px, s_day)
+                        cost_m = Decimal(mid) * buy_px + _inc_buy_fee(mid)
                         if cost_m <= cash_settled:
                             lo = mid
                         else:
@@ -809,8 +954,10 @@ def run_causal_alpha_replay(
                     continue
 
                 notional = Decimal(fill_sh) * buy_px
-                fee = fee_fn("BUY", fill_sh, buy_px, s_day)
+                fee = _inc_buy_fee(fill_sh)
                 if notional + fee <= cash_settled:
+                    ord_buy_cum_sh[isin] = prev_sh_b + fill_sh
+                    ord_buy_paid_fee[isin] = prev_fee_b + fee
                     cash_settled -= (notional + fee)
                     total_fees_egp += fee
                     traded_notional_period += notional

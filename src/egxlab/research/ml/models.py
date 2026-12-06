@@ -147,17 +147,26 @@ def fit_predict(model_id: str, params: dict[str, Any], X_train: np.ndarray, y_tr
 
 def _fit_lightgbm(p: dict[str, Any], X_train: np.ndarray, y_train: np.ndarray, X_test: np.ndarray
                   ) -> tuple[np.ndarray, dict[str, Any]]:
+    import importlib.util
+
+    if importlib.util.find_spec("sklearn") is None:
+        raise ModelUnavailable("scikit-learn is required for lightgbm's sklearn estimator: install the project's 'ml' extra")
     try:
         import lightgbm as lgb
     except ImportError:
         raise ModelUnavailable("lightgbm is not installed: install the project's 'quant' extra") from None
     if len(set(np.asarray(y_train).tolist())) != 2:
         raise ValueError("training classes: both classes are required")
-    m = lgb.LGBMClassifier(n_estimators=p["n_estimators"], learning_rate=p["learning_rate"], num_leaves=p["num_leaves"],
-                           max_depth=p["max_depth"], min_child_samples=p["min_child_samples"], subsample=p["subsample"],
-                           subsample_freq=1, colsample_bytree=p["colsample_bytree"], reg_lambda=p["reg_lambda"],
-                           random_state=p["seed"], n_jobs=1, deterministic=True, force_row_wise=True, verbose=-1,
-                           objective="binary")
+    try:
+        m = lgb.LGBMClassifier(n_estimators=p["n_estimators"], learning_rate=p["learning_rate"], num_leaves=p["num_leaves"],
+                               max_depth=p["max_depth"], min_child_samples=p["min_child_samples"], subsample=p["subsample"],
+                               subsample_freq=1, colsample_bytree=p["colsample_bytree"], reg_lambda=p["reg_lambda"],
+                               random_state=p["seed"], n_jobs=1, deterministic=True, force_row_wise=True, verbose=-1,
+                               objective="binary")
+    except Exception as exc:
+        if "scikit-learn" in str(exc).lower() or exc.__class__.__name__ == "LightGBMError":
+            raise ModelUnavailable(f"lightgbm requires scikit-learn ('ml' extra): {exc}") from None
+        raise
     m.fit(np.asarray(X_train, dtype=float), np.asarray(y_train))
     return m.predict_proba(np.asarray(X_test, dtype=float))[:, 1], {"n_trees": int(m.booster_.num_trees())}
 
