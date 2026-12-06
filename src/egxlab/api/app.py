@@ -63,7 +63,7 @@ CSP = ("default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'se
        "font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 WRITE_ACTIONS = ["record-fill", "record-cash", "record-correction", "approve-strategy", "save-layout", "ml-build-dataset",
                  "ml-run", "ml-tune", "candidate", "quant-run", "quant-preset-save", "quant-study-run", "save-question",
-                 "fee-profile-save", "execution-profile-save", "shorting-profile-save", "numeric-fact-verify",
+                 "fee-profile-save", "execution-profile-save", "shorting-profile-save", "short-compare", "numeric-fact-verify",
                  "agent-chat", "agent-reset", "aer-sync", "scanner-portfolio", "eod-refresh"]
 FEE_PROFILE_EFFECT = ("SCENARIO ASSUMPTION saved in this home: runs that name this profile from now on use the new "
                       "version; results already recorded keep the version they ran with. Not a verified fee schedule, "
@@ -132,6 +132,7 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
     served_config = config_identity(
         settings, staging_home, bridge_home, collector_root, market_home,
         macro_home=macro_home, disclosure_home=disclosure_home, enrichment_home=enrichment_home,
+        aer_db_path=aer_db_path,
     )
     server_instance = instance_id or secrets.token_hex(16)
     token = token or secrets.token_urlsafe(32)
@@ -244,6 +245,11 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
             body, ctype, name = svc.export(request.path_params["report_id"], request.path_params["fmt"])
         except NotFound as e:
             return _err(404, "not_found", str(e))
+        except ValueError as e:
+            return _err(400, "bad_request", str(e))
+        except Exception as e:  # noqa: BLE001
+            log.exception("report export failed: %s", request.url.path)
+            return _err(500, "internal", f"Report export failed ({type(e).__name__}).")
         return Response(body, media_type=ctype, headers={"content-disposition": f'attachment; filename="{name}"'})
 
     def _campaigns(s: Any) -> list[Any]:
@@ -596,6 +602,11 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
             return _err(404, "not_found", str(e))
         except Conflict as e:
             return _err(409, "conflict", str(e))
+        except ValueError as e:
+            return _err(400, "bad_request", str(e))
+        except Exception as e:  # noqa: BLE001
+            log.exception("quant export failed: %s", request.url.path)
+            return _err(500, "internal", f"Experiment export failed ({type(e).__name__}).")
         return Response(body, media_type=ctype, headers={"content-disposition": f'attachment; filename="{name}"'})
 
     def lake(fn: Callable[[Request], Any]) -> Callable[[Request], Any]:
@@ -945,12 +956,27 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
             status=r.query_params.get("status"),
             limit=_qp_strict_int(r, "limit", 250),
         ))),
+        R("/api/v1/health", lambda _r: JSONResponse({
+            "status": "ok",
+            "mode": svc.mode,
+            "version": A.API_VERSION,
+            "home_id": home_identity(settings),
+            "config_id": served_config,
+        })),
         R("/api/v1/research/aer", read(lambda r: AER.aer_overview(
             svc,
             aer_db_path=aer_db_path,
             holdings_path=aer_holdings_path,
         ))),
+        R("/api/v1/aer/overview", read(lambda r: AER.aer_overview(
+            svc,
+            aer_db_path=aer_db_path,
+            holdings_path=aer_holdings_path,
+        ))),
         R("/api/v1/actions/aer-sync", write(AER.AerSyncIn, lambda _r, p: AER.run_aer_sync(
+            svc, p, aer_db_path=aer_db_path,
+        )), methods=["POST"]),
+        R("/api/v1/aer/sync", write(AER.AerSyncIn, lambda _r, p: AER.run_aer_sync(
             svc, p, aer_db_path=aer_db_path,
         )), methods=["POST"]),
         R("/api/v1/research/scanner-portfolio", read(lambda _r: A.Envelope[A.ScannerPortfolioOut](
@@ -978,7 +1004,8 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         R("/api/v1/market/securities/{isin}/history",
           read(lambda r: market.history(r.path_params["isin"], qp_int(r, "n", 0) or None))),
         R("/api/v1/collection/catch-up", read(lambda r: A.Envelope[A.CollectionCatchUp](
-            meta=svc.meta("MARKET_DATA", notes=CATCH_UP_NOTES), data=collection_catch_up(collector_root)))),
+            meta=svc.meta("MARKET_DATA", notes=CATCH_UP_NOTES),
+            data=collection_catch_up(collector_root if svc.mode == "real" else None)))),
         R("/api/v1/library", read(library)),
         R("/api/v1/library/ask", read(library_ask)),
         R("/api/v1/layouts/{name}", read(layout_get), methods=["GET"]),

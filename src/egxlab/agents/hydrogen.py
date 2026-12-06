@@ -8,6 +8,7 @@ still work offline with zero errors.
 """
 from __future__ import annotations
 
+from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 import json
@@ -15,12 +16,14 @@ import os
 from pathlib import Path
 import re
 import secrets
+import sys
 import threading
 import time
 from typing import Any, Callable
 
 import httpx
 
+from egxlab.api import aer_view as AER
 from egxlab.api import contracts as A
 from egxlab.api import enrichment_view as EV
 from egxlab.api import lakehouse_view as LAKE
@@ -31,7 +34,7 @@ from egxlab.api.quant_view import QuantService
 from egxlab.api.question_view import Questions
 from egxlab.api.service import NotFound, ReadService
 from egxlab.api.staging_view import StagingService
-from egxlab.config import Settings
+from egxlab.config import ROOT, Settings
 from egxlab.contracts import utcnow
 from egxlab.extract.common import CAIRO
 
@@ -48,13 +51,16 @@ VALID_THEMES = ("dark", "light", "system")
 _SAFE_TOKEN_RE = re.compile(r"[A-Za-z0-9._-]{1,80}")
 _ISIN_RE = re.compile(r"\b([A-Z]{2}[A-Z0-9]{9}[0-9])\b")
 _PRIVATE_PROMPT_RE = re.compile(
-    r"\b("
+    r"(?:\b("
     r"portfolios?|ledger|cash|positions?|holdings?|balances?|fills?|accounts?|books?|overview|daily[\s-]+reports?|"
-    r"my[\s-]+(?:stocks?|shares?|cost|avg[\s-]?cost|average[\s-]?cost|trades?|fills?|exclusions?|tracker|p&?l)|"
+    r"my[\s-]+(?:stocks?|shares?|cost|avg[\s-]?cost|average[\s-]?cost|trades?|fills?|exclusions?|tracker|p&?l|book)|"
+    r"in[\s-]+my[\s-]+account|what[\s-]+do[\s-]+i[\s-]+own|how[\s-]+much[\s-]+cash|how[\s-]+many[\s-]+shares|"
     r"cost[\s-]+basis|realized|unrealized|p&?l|profit[\s-]+(?:or|and)[\s-]+loss|"
     r"rebalanc(?:e|ing)|daily[\s-]+brief|action[\s-]+brief|risk[\s-]+alerts?|watchlist|"
-    r"deposits?|withdrawals?|trade[\s-]+journal|tracker[\s-]+performance"
-    r")\b",
+    r"deposits?|withdrawals?|trade[\s-]+journal|tracker[\s-]+performance|net[\s-]+worth|bought|sold"
+    r")\b|(?:"
+    r"محفظ[ةه]|رصيد|أسهمي|اسهمي|صفق[ةه]|تداولاتي|الدفتر|إيداع|ايداع|سحب|توزيعاتي|حسابي|تكلفتي|ربح|خسار[ةه]"
+    r"))",
     re.I,
 )
 _SAFE_UI_CONTEXT_KEYS = frozenset({"view", "theme", "mode", "stock", "report", "market", "series", "anchor"})
@@ -240,7 +246,7 @@ class HydrogenService:
         self.quant = quant
         self.staging = staging
         self.questions = questions
-        self.collector_root = Path(collector_root) if collector_root else None
+        self.collector_root = Path(collector_root) if (collector_root and settings.mode == "real") else None
         self.market_home = Path(market_home) if market_home else None
         self.macro_home = Path(macro_home) if macro_home else None
         self.disclosure_home = Path(disclosure_home) if disclosure_home else None
@@ -249,7 +255,7 @@ class HydrogenService:
         self.aer_holdings_path = Path(aer_holdings_path) if aer_holdings_path else None
         self._http_post = http_post
         self._lock = threading.Lock()
-        self._sessions: dict[str, dict[str, Any]] = {}
+        self._sessions: OrderedDict[str, dict[str, Any]] = OrderedDict()
         self._tool_defs = self._build_tool_defs()
         self._local_only_tools = frozenset(t.name for t in self._tool_defs if t.local_only)
         self._handlers: dict[str, Callable[[dict[str, Any], _ExecutionContext], dict[str, Any]]] = {
@@ -259,8 +265,12 @@ class HydrogenService:
             "get_system_status": self._tool_get_system_status,
             "search_market_securities": self._tool_search_market_securities,
             "get_security_card": self._tool_get_security_card,
+            "get_market_pulse": self._tool_get_market_pulse,
+            "get_aer_overview": self._tool_get_aer_overview,
             "get_reports_and_overview": self._tool_get_reports_and_overview,
             "get_portfolio_and_ledger": self._tool_get_portfolio_and_ledger,
+            "get_tracker_performance": self._tool_get_tracker_performance,
+            "get_lakehouse_status": self._tool_get_lakehouse_status,
             "get_research_enrichment": self._tool_get_research_enrichment,
             "get_corporate_actions_and_fundamentals": self._tool_get_corporate_actions_and_fundamentals,
             "get_admission_readiness": self._tool_get_admission_readiness,
@@ -299,13 +309,13 @@ class HydrogenService:
             if session_id:
                 self._sessions.pop(session_id, None)
             self._sessions[new_id] = {"previous_interaction_id": None, "turns": 0}
+            self._sessions.move_to_end(new_id)
             self._trim_sessions_locked()
         return A.HydrogenResetOut(ok=True, session_id=new_id, message="Started a fresh Hydrogen session.")
 
     def _trim_sessions_locked(self) -> None:
         while len(self._sessions) > MAX_SESSIONS:
-            oldest = next(iter(self._sessions))
-            self._sessions.pop(oldest, None)
+            self._sessions.popitem(last=False)
 
     def _system_instruction(self) -> str:
         return (
@@ -345,6 +355,7 @@ class HydrogenService:
             sid = secrets.token_hex(12)
         with self._lock:
             sess = self._sessions.setdefault(sid, {"previous_interaction_id": None, "turns": 0})
+            self._sessions.move_to_end(sid)
             prev_id = sess.get("previous_interaction_id")
             self._trim_sessions_locked()
 
@@ -403,6 +414,7 @@ class HydrogenService:
 
         with self._lock:
             state = self._sessions.setdefault(sid, {"previous_interaction_id": None, "turns": 0})
+            self._sessions.move_to_end(sid)
             if loop_ok and mode_used == "gemini" and new_interaction_id:
                 state["previous_interaction_id"] = new_interaction_id
             state["turns"] = int(state.get("turns") or 0) + 1
@@ -470,7 +482,8 @@ class HydrogenService:
             try:
                 resp = post_fn(payload, api_key)
             except HydrogenUpstreamError as exc:
-                if turn == 0 and fallback_model and fallback_model != current_model and self._is_transient_upstream_error(exc):
+                should_fallback = self._is_transient_upstream_error(exc) or exc.status_code in (400, 404)
+                if turn == 0 and fallback_model and fallback_model != current_model and should_fallback:
                     current_model = fallback_model
                     fallback_payload = {**payload, "model": current_model}
                     fallback_payload.pop("previous_interaction_id", None)
@@ -846,6 +859,9 @@ class HydrogenService:
             "memory_problems": sys_doc.memory_problems,
             "collector_configured": bool(sys_doc.collector.configured),
             "ai_enabled": bool(sys_doc.ai.get("enabled")) if isinstance(sys_doc.ai, dict) else False,
+            "ai_provider": sys_doc.ai.get("provider") if isinstance(sys_doc.ai, dict) else None,
+            "ai_model": sys_doc.ai.get("model") if isinstance(sys_doc.ai, dict) else None,
+            "outage_summary": sys_doc.outage_summary,
             "calendar_status": sys_doc.calendar.model_dump(mode="json") if sys_doc.calendar else None,
         }
 
@@ -943,8 +959,41 @@ class HydrogenService:
             "latest_portfolio": latest_port,
         }
 
+    def _tool_get_market_pulse(self, _args: dict[str, Any], _ctx: _ExecutionContext) -> dict[str, Any]:
+        doc = self.market.pulse().data
+        return {"ok": True, **doc.model_dump(mode="json")}
+
+    def _tool_get_aer_overview(self, args: dict[str, Any], _ctx: _ExecutionContext) -> dict[str, Any]:
+        limit = min(max(1, int(args.get("limit") or 20)), 60)
+        doc = AER.aer_overview(
+            self.svc,
+            aer_db_path=self.aer_db_path,
+            holdings_path=self.aer_holdings_path,
+        ).data
+        return {
+            "ok": True,
+            "status": doc.status,
+            "updated_at": doc.updated_at,
+            "quotes_count": len(doc.quotes),
+            "events_count": len(doc.events),
+            "news_count": len(doc.news),
+            "quotes": [q.model_dump(mode="json") for q in doc.quotes[:limit]],
+            "events": [e.model_dump(mode="json") for e in doc.events[:limit]],
+            "news": [n.model_dump(mode="json") for n in doc.news[:limit]],
+        }
+
+    def _tool_get_tracker_performance(self, _args: dict[str, Any], _ctx: _ExecutionContext) -> dict[str, Any]:
+        doc = LAKE.tracker_performance(mode=self.settings.mode, home_dir=self.settings.home)
+        return {"ok": True, **doc.model_dump(mode="json")}
+
+    def _tool_get_lakehouse_status(self, _args: dict[str, Any], _ctx: _ExecutionContext) -> dict[str, Any]:
+        doc = LAKE.status(mode=self.settings.mode, home_dir=self.settings.home)
+        return {"ok": True, **doc.model_dump(mode="json")}
+
     def _tool_get_research_enrichment(self, args: dict[str, Any], _ctx: _ExecutionContext) -> dict[str, Any]:
         section = str(args.get("section") or "all").strip().lower()
+        if section not in ("all", "macro", "disclosures", "reconciliation"):
+            return {"ok": False, "error": f"Invalid section {section!r}; expected all, macro, disclosures, or reconciliation."}
         tag = str(args.get("tag") or "").strip() or None
         limit = min(max(1, int(args.get("limit") or 20)), 100)
         out: dict[str, Any] = {"ok": True, "admission": "RESEARCH_ONLY"}
@@ -983,7 +1032,9 @@ class HydrogenService:
         ticker = raw_ticker or None
         norm_ticker = raw_ticker.upper().split(".")[0] if raw_ticker else None
         q = str(args.get("q") or "").strip() or norm_ticker
-        section = str(args.get("section") or "all").strip()
+        section = str(args.get("section") or "all").strip().lower()
+        if section not in ("all", "upcoming", "past", "official"):
+            return {"ok": False, "error": f"Invalid section {section!r}; expected all, upcoming, past, or official."}
         limit = min(max(1, int(args.get("limit") or 15)), 100)
         ca = EV.corporate_actions_overview(self.svc, self.enrichment_home, ticker=ticker, section=section, limit=limit).data
         fn = EV.fundamentals_overview(self.svc, self.enrichment_home, q=q, limit=limit).data
@@ -1387,10 +1438,13 @@ class HydrogenService:
 
     def _resolve_eodhd_home(self) -> Path:
         assert self.enrichment_home is not None
-        if (self.enrichment_home / "eodhd").is_dir():
-            return self.enrichment_home / "eodhd"
-        if (self.enrichment_home.parent / "eodhd").is_dir():
-            return self.enrichment_home.parent / "eodhd"
+        for cand in (
+            self.enrichment_home / "eodhd",
+            self.enrichment_home.parent / "eodhd",
+            Path.home() / "AppData" / "Local" / "AQR Lab" / "research" / "EODHD",
+        ):
+            if cand.is_dir():
+                return cand
         return self.enrichment_home
 
     def _tool_run_data_collection(self, args: dict[str, Any], ctx: _ExecutionContext) -> dict[str, Any]:
@@ -1533,7 +1587,12 @@ class HydrogenService:
                 return {"ok": False, "target": target, "dry_run": False,
                         "message": "Refused: --market-home and --enrichment-home must be configured."}
             cal = self.settings.raw.get("calendar_path") if isinstance(self.settings.raw, dict) else None
-            cal_path = Path(cal) if isinstance(cal, str) and cal else (self.market_home / "calendar_egx.json")
+            if isinstance(cal, str) and cal:
+                cal_path = Path(cal)
+            elif (ROOT / "config" / "egx_calendar.csv").is_file():
+                cal_path = ROOT / "config" / "egx_calendar.csv"
+            else:
+                cal_path = self.market_home / "calendar_egx.json"
             if not cal_path.is_file():
                 return {"ok": False, "target": target, "dry_run": False,
                         "message": f"Refused: calendar file not found at {cal_path}."}
@@ -1568,6 +1627,8 @@ class HydrogenService:
                         "market": {"type": "string", "description": "ISIN to open on the Market data page."},
                         "series": {"type": "string"},
                         "anchor": {"type": "string", "description": "Optional DOM id to scroll to (e.g. rs-enrichment)."},
+                        "ws": {"type": "string", "description": "Terminal workspace key (e.g. portfolio, research, market, data)."},
+                        "panel": {"type": "string", "description": "Optional terminal panel id."},
                     },
                     "required": ["view"],
                 },
@@ -1712,6 +1773,34 @@ class HydrogenService:
                         "compare_hedges": {"type": "boolean"},
                     },
                 },
+            ),
+            _ToolDef(
+                name="get_market_pulse",
+                category="market",
+                description="Inspect market breadth, advancing/declining counts, and unusual volume alerts from the market snapshot.",
+                parameters={"type": "object", "properties": {}},
+            ),
+            _ToolDef(
+                name="get_aer_overview",
+                category="market",
+                description="Read live EGX screener quotes, corporate dividend notices, and classified news from the market live feed.",
+                parameters={
+                    "type": "object",
+                    "properties": {"limit": {"type": "integer"}},
+                },
+            ),
+            _ToolDef(
+                name="get_tracker_performance",
+                category="portfolio",
+                local_only=True,
+                description="Compute time-weighted portfolio performance, drawdown, benchmark excess return, and dated ledger cashflows.",
+                parameters={"type": "object", "properties": {}},
+            ),
+            _ToolDef(
+                name="get_lakehouse_status",
+                category="research",
+                description="Inspect lakehouse research tables, row counts, latest snapshot id, and session date bounds.",
+                parameters={"type": "object", "properties": {}},
             ),
             _ToolDef(
                 name="get_daily_brief",
@@ -1865,6 +1954,14 @@ def _summarize_tool_result(name: str, out: dict[str, Any]) -> str:
         return f"{out.get('as_of_date', '')} · alerts={len(out.get('risk_alerts') or [])} · orders={len(out.get('rebalance_orders') or [])}"
     if name == "get_scanner_portfolio":
         return f"positions={len(out.get('positions') or {})} · realized={out.get('realized_pnl_egp', 0)}"
+    if name == "get_market_pulse":
+        return f"equities={out.get('equities', 0)}, adv={out.get('advancing', 0)}, dec={out.get('declining', 0)}"
+    if name == "get_aer_overview":
+        return f"{out.get('status')} · quotes={out.get('quotes_count', 0)}, events={out.get('events_count', 0)}, news={out.get('news_count', 0)}"
+    if name == "get_tracker_performance":
+        return f"equity={out.get('current_equity_egp', 0)} · twr={out.get('twr_pct')}%"
+    if name == "get_lakehouse_status":
+        return f"{out.get('snapshot_id', 'none')} · {out.get('sessions', 0)} sessions"
     if name == "build_market_snapshot":
         return str(out.get("message") or f"ok={out.get('ok')}")[:120]
     return "ok"

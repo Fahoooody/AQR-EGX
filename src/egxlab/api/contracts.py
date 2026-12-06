@@ -1038,6 +1038,7 @@ class System(Model):
     ai: dict[str, Any]
     collector: Collector
     calendar: CalendarHealth | None = None
+    outage_summary: dict[str, Any] | None = None
 
 
 class FreshnessRow(Model):

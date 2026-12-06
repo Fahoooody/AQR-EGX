@@ -20,19 +20,22 @@ param(
 $ErrorActionPreference = "Stop"
 
 if (-not $SkipAer) {
-    $aerDir = Join-Path $ProjectRoot "aer"
-    $aerPy = Join-Path $aerDir ".venv\Scripts\python.exe"
-    if ((Test-Path -LiteralPath $aerPy) -and (Test-Path -LiteralPath (Join-Path $aerDir "pipeline\sync.py"))) {
-        Write-Host "[1/3] Running AER live sync..."
-        Push-Location $aerDir
+    $srcDir = Join-Path $ProjectRoot "src"
+    $aerPy = Join-Path $ProjectRoot "aer\.venv\Scripts\python.exe"
+    $syncPy = $(if (Test-Path -LiteralPath $PythonExe) { $PythonExe } elseif (Test-Path -LiteralPath $aerPy) { $aerPy } else { $null })
+    if ($syncPy) {
+        Write-Host "[1/3] Running unified live feed sync..."
+        $prevPyPath = $env:PYTHONPATH
+        $env:PYTHONPATH = $srcDir
         try {
-            & $aerPy -m pipeline.sync
-            if ($LASTEXITCODE -ne 0) { Write-Warning "AER sync exited with code $LASTEXITCODE; continuing." }
+            & $syncPy -m egxlab.market.live_feed.sync
+            if ($LASTEXITCODE -ne 0) { Write-Warning "Live feed sync exited with code $LASTEXITCODE; continuing." }
         } finally {
-            Pop-Location
+            if ($null -eq $prevPyPath) { Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue }
+            else { $env:PYTHONPATH = $prevPyPath }
         }
     } else {
-        Write-Host "[1/3] Skipping AER sync (aer\.venv not found)."
+        Write-Host "[1/3] Skipping live feed sync (Python runtime not found)."
     }
 }
 
@@ -146,7 +149,11 @@ if os.environ.get("EOD_SKIP_SNAPSHOT") != "1":
             snapshot_dir=str(lh / "derived" / str(snap_loc["snapshot_id"])),
         )
 
-    cyc = coord.run_cycle({"prices": _run_step}, domain_sources={"prices": "tradingview"})
+    cyc = coord.run_cycle(
+        {"prices": _run_step},
+        domain_sources={"prices": "tradingview"},
+        latest_snapshot_domains=("prices",),
+    )
     if cyc.get("domains", {}).get("prices", {}).get("status") != "OK":
         raise RuntimeError(f"Unified refresh prices step failed: {cyc['domains'].get('prices')}")
     lkg_info = coord.recover_last_known_good()["lkg_snapshot"] or {}

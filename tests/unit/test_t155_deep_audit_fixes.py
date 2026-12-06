@@ -3,7 +3,9 @@ from __future__ import annotations
 
 from datetime import date, datetime, timezone
 from decimal import Decimal
+import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import duckdb
 import pandas as pd
@@ -229,3 +231,133 @@ def test_scanner_split_adjusted_high_active_last_trade_date_and_non_finite_param
     assert r_inf.status_code == 400
     r_nan = c.get("/api/v1/lakehouse/alpha-scanner?min_adv_egp=nan")
     assert r_nan.status_code == 400
+
+
+def test_unified_refresh_latest_snapshot_advances_watermark_and_uses_cairo_quota_day(tmp_path: Path) -> None:
+    from egxlab.staging.core import EgxCalendar
+    from egxlab.staging.unified_refresh import DomainTaskResult, UnifiedRefreshCoordinator
+
+    cal = EgxCalendar.load()
+    coord = UnifiedRefreshCoordinator(tmp_path / "refresh")
+    st = coord.load_checkpoint()
+    st["domains"]["prices"]["last_ok_date"] = "2026-12-01"
+    st["domains"]["prices"]["pending_missed_days"] = ["2026-12-02"]
+    coord.save_checkpoint(st)
+
+    summary = coord.run_cycle(
+        {
+            "prices": lambda _d, _c: DomainTaskResult(
+                status="OK",
+                processed_dates=("2026-12-03",),
+                source="tradingview",
+                quota_used=1,
+            )
+        },
+        target_date=date(2026, 12, 3),
+        calendar=cal,
+        domain_sources={"prices": "tradingview"},
+        latest_snapshot_domains=("prices",),
+    )
+    assert summary["domains"]["prices"]["status"] == "OK"
+    cp = coord.load_checkpoint()
+    assert cp["domains"]["prices"]["last_ok_date"] == "2026-12-03"
+    assert cp["domains"]["prices"]["pending_missed_days"] == []
+    assert cp["domains"]["prices"]["unbackfillable_gaps"] == ["2026-12-02"]
+    assert cp["quotas_used"]  # Cairo date bucket populated
+
+
+def test_tv_scanner_writes_superset_without_clobbering_and_archives_pit_snapshot(tmp_path: Path) -> None:
+    from egxlab.market.live_feed.tv_scanner import collect_and_write_tv_fundamentals
+
+    enrich = tmp_path / "enrichment"
+    enrich.mkdir()
+    seed = {
+        "rows": [{"symbol": "COMI", "tv_symbol": "EGX:COMI", "custom_flag": "keep_me", "total_debt": 1234.0}]
+    }
+    (enrich / "tradingview_egypt_fundamentals.json").write_text(json.dumps(seed), encoding="utf-8")
+
+    def fake_post(url: str, *, method: str, body: bytes, headers: dict[str, str]):
+        req = json.loads(body.decode("utf-8"))
+        cols = req["columns"]
+        vals = [None] * len(cols)
+        vals[cols.index("close")] = 91.5
+        if "name" in cols:
+            vals[cols.index("name")] = "COMI"
+        return 200, json.dumps({"totalCount": 1, "data": [{"s": "EGX:COMI", "d": vals}]}).encode("utf-8")
+
+    tv_path, out_doc = collect_and_write_tv_fundamentals(
+        enrich,
+        columns=("name", "close"),
+        post_fn=fake_post,
+    )
+    assert tv_path.is_file()
+    assert out_doc["rows"][0]["close"] == 91.5
+    assert out_doc["rows"][0]["total_debt"] == 1234.0
+    assert out_doc["rows"][0]["custom_flag"] == "keep_me"
+    pit_snaps = list((enrich / "tv_snapshots").glob("tv_egx_*.json"))
+    assert len(pit_snaps) == 1
+
+
+def test_demo_collector_isolation_and_api_health_and_aer_aliases(tmp_path: Path) -> None:
+    from egxlab.api.app import WRITE_ACTIONS
+
+    home_dir = tmp_path / "demo_home"
+    collector_root = tmp_path / "real_collector"
+    (collector_root / "captures").mkdir(parents=True)
+    app = create_app(load_settings(None, home=home_dir, mode="demo"), port=8825, token="tok-demo", collector_root=collector_root)
+    client = TestClient(app, base_url="http://127.0.0.1:8825")
+
+    assert "short-compare" in WRITE_ACTIONS
+    r_health = client.get("/api/v1/health")
+    assert r_health.status_code == 200
+    assert r_health.json()["mode"] == "demo"
+
+    r_cu = client.get("/api/v1/collection/catch-up")
+    assert r_cu.status_code == 200
+    assert r_cu.json()["data"]["state"] == "UNAVAILABLE"
+
+    r_aer = client.get("/api/v1/aer/overview")
+    assert r_aer.status_code == 200
+    assert r_aer.json()["data"]["status"] == "UNAVAILABLE"
+
+    r_sync = client.post(
+        "/api/v1/aer/sync",
+        json={"quotes_only": True},
+        headers={"origin": "http://127.0.0.1:8825", "x-egx-session": "tok-demo"},
+    )
+    assert r_sync.status_code == 200
+    assert r_sync.json()["data"]["ok"] is False
+
+
+def test_hydrogen_new_tools_model_404_fallback_and_arabic_privacy(tmp_path: Path) -> None:
+    from egxlab.agents.hydrogen import HydrogenUpstreamError
+    from egxlab.api import contracts as A
+
+    st = load_settings(None, home=tmp_path / "demo_h", mode="demo")
+    collector_root = tmp_path / "col"
+    collector_root.mkdir()
+    calls: list[str] = []
+
+    def fake_post(payload: dict, _api_key: str) -> dict:
+        calls.append(str(payload.get("model")))
+        if len(calls) == 1:
+            raise HydrogenUpstreamError("HTTP 404 model unavailable", status_code=404)
+        return {"id": "int_fb", "steps": [{"type": "model_output", "content": [{"type": "text", "text": "Fallback ok."}]}]}
+
+    app = create_app(st, port=8826, token="tok-h", collector_root=collector_root)
+    hs = app.state.hydrogen
+    hs._http_post = fake_post
+    assert hs.collector_root is None
+    tool_names = {t.name for t in hs._tool_defs}
+    assert {"get_market_pulse", "get_aer_overview", "get_tracker_performance", "get_lakehouse_status"} <= tool_names
+
+    # Arabic private prompt stays strictly local without hitting fake_post
+    ar_out = hs.chat(A.HydrogenChatIn(message="رصيد محفظتي واسهمي"))
+    assert calls == []
+    assert ar_out.mode == "local_command"
+
+    # Non-private prompt falls back automatically on HTTP 404 model error
+    pub_out = hs.chat(A.HydrogenChatIn(message="What is the market status?"))
+    assert len(calls) == 2
+    assert pub_out.reply == "Fallback ok."
+    assert pub_out.model != calls[0]

@@ -461,15 +461,19 @@ def cmd_app(a):
     disclosure_home = Path(disclosure) if disclosure else None
     enrichment = getattr(a, "enrichment_home", None) or os.environ.get("EGXLAB_ENRICHMENT_HOME")
     enrichment_home = Path(enrichment) if enrichment else None
+    aer_db = getattr(a, "aer_db", None) or os.environ.get("EGXLAB_AER_DB")
+    aer_db_path = Path(aer_db) if aer_db else None
     if st.mode == "demo" and (
-        getattr(a, "staging_home", None)
+        getattr(a, "collector_root", None)
+        or getattr(a, "staging_home", None)
         or getattr(a, "bridge_home", None)
         or getattr(a, "macro_home", None)
         or getattr(a, "disclosure_home", None)
         or getattr(a, "enrichment_home", None)
+        or getattr(a, "aer_db", None)
     ):
         # those folders hold real research-only data, which a demo interface never shows
-        print("Note: demo mode never shows the staging, bridge, macro, disclosure, or enrichment folders "
+        print("Note: demo mode never shows the collector, staging, bridge, macro, disclosure, or enrichment folders "
               "(they hold real research-only data), so those options are ignored here. Start in real mode (-Mode real) "
               "to see them.", file=sys.stderr)
     from uuid import UUID
@@ -484,6 +488,9 @@ def cmd_app(a):
                 or any((staging_home, bridge_home, collector_root, market))):
             sys.exit("Desktop Demo must use its own home without Real data links.")
         market_home = st.home / "market"
+    if st.mode != "real":
+        collector_root = None
+        aer_db_path = None
     port = a.port
     running = _app_running(port)
     if running is not None:
@@ -496,6 +503,7 @@ def cmd_app(a):
         if running.get("config_id") != config_identity(
             st, staging_home, bridge_home, collector_root, market_home,
             macro_home=macro_home, disclosure_home=disclosure_home, enrichment_home=enrichment_home,
+            aer_db_path=aer_db_path,
         ):
             sys.exit(f"Port {port} already serves this home ({running.get('home_name')}) with different data folders than "
                      f"requested or a different build (staging {staging_home or 'none'}, bridge {bridge_home or 'none'}, collector "
@@ -527,14 +535,16 @@ def cmd_app(a):
               "`npm ci` then `npm run build` in the web folder.", file=sys.stderr)
     if st.mode == "demo":
         # Demo mode never exposes real research-only data folders even if inherited via env or flags
+        collector_root = None
         staging_home = None
         bridge_home = None
         macro_home = None
         disclosure_home = None
         enrichment_home = None
+        aer_db_path = None
     app = create_app(st, port=port, collector_root=collector_root, staging_home=staging_home, bridge_home=bridge_home,
                      market_home=market_home, instance_id=desktop_launch, macro_home=macro_home,
-                     disclosure_home=disclosure_home, enrichment_home=enrichment_home)
+                     disclosure_home=disclosure_home, enrichment_home=enrichment_home, aer_db_path=aer_db_path)
     url = f"http://127.0.0.1:{port}/"
 
     def open_when_ready() -> None:
@@ -1204,6 +1214,7 @@ def main(argv: list[str] | None = None) -> None:
                                              "or set EGXLAB_DISCLOSURE_HOME)")
     d.add_argument("--enrichment-home", help="reconciliation summary directory for research views (real mode only; or "
                                              "set EGXLAB_ENRICHMENT_HOME)")
+    d.add_argument("--aer-db", help="live market feed DuckDB path (real mode only; or set EGXLAB_AER_DB)")
     d.set_defaults(fn=cmd_app)
     sub.add_parser("scheduled", help="daily run + backup + checkpoint (for Task Scheduler)").set_defaults(fn=cmd_scheduled)
     sub.add_parser("outcomes", help="score matured forward forecasts").set_defaults(fn=cmd_outcomes)

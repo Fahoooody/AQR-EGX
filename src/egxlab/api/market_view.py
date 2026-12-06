@@ -161,15 +161,19 @@ class MarketService:
         p, problems = self._path()
         self._problems = problems
         if p is None:
+            self._doc = None
+            self._key = None
             return None, list(problems)
-        key = (str(p), p.stat().st_mtime)
-        if self._key != key:
-            try:
+        try:
+            st = p.stat()
+            key = (str(p), st.st_mtime_ns, st.st_size)
+            if self._key != key:
                 self._doc = json.loads(p.read_text(encoding="utf-8"))
                 self._doc["_file"] = p.name
-            except (OSError, ValueError):
-                self._doc = None
-            self._key = key
+                self._key = key
+        except (OSError, ValueError):
+            self._doc = None
+            self._key = None
         return self._doc, list(problems)
 
     def _load(self) -> dict[str, Any] | None:
@@ -248,11 +252,14 @@ class MarketService:
         from egxlab.extract.common import CAIRO
         from egxlab.market.pulse import build_market_pulse
 
-        doc = self._load()
+        with self._lock:
+            doc, probs = self._load_locked()
+            reason = self._unavailable(probs)[0] if doc is None else None
         built = _as_utc((doc or {}).get("built_at_utc"))
         cutoff = built.astimezone(CAIRO).date() if built else None
         data = A.MarketPulse.model_validate(build_market_pulse(self.home, doc, cutoff=cutoff))
-        return A.Envelope[A.MarketPulse](meta=self._meta(), data=data)
+        notes = [reason] if reason else None
+        return A.Envelope[A.MarketPulse](meta=self._meta(notes), data=data)
 
     def securities(self, q: str | None = None, limit: int = 200, offset: int = 0) -> A.Envelope[A.MarketSecurityList]:
         doc = self._require()
@@ -449,7 +456,7 @@ def _enrich_card_price_status(doc: dict[str, Any], card: dict[str, Any], home: P
     h_source = str(h.get("source") or "") if h else ""
     h_comp_name = _HISTORY_SOURCE_TO_COMPONENT.get(h_source) if h_source else None
     # Quarantined Yahoo histories are already surfaced explicitly via history.quality == QUARANTINED.
-    h_quarantined = bool(h and not h.get("available") and str(h.get("quality") or "").upper() == "QUARANTINED")
+    h_quarantined = bool(h and not h.get("available") and "QUARANTINED" in str(h.get("quality") or "").upper())
     h_failure = None if h_quarantined else (_component_failure(comp_map.get(h_comp_name)) if h_comp_name else None)
 
     if q_failure and q_failure["state"] == "FAILED":

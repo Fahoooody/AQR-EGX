@@ -161,10 +161,17 @@ def catalogue_rows(raw: bytes) -> dict[str, str]:
             continue
         if not isinstance(isin, str) or not ISIN_SHAPE.fullmatch(isin):
             continue
-        if not isinstance(ticker, str) or not re.fullmatch(r"[A-Z0-9]{1,20}", ticker):
+        if not isinstance(ticker, str):
             continue
-        by_isin.setdefault(isin, []).append(ticker)
-        by_code.setdefault(ticker, set()).add(isin)
+        norm_ticker = ticker.strip().upper()
+        for suf in (".EGX", ".CA", ".EY"):
+            if norm_ticker.endswith(suf):
+                norm_ticker = norm_ticker[: -len(suf)]
+                break
+        if not re.fullmatch(r"[A-Z0-9]{1,20}", norm_ticker):
+            continue
+        by_isin.setdefault(isin, []).append(norm_ticker)
+        by_code.setdefault(norm_ticker, set()).add(isin)
     return {isin: symbols[0] for isin, symbols in by_isin.items()
             if len(set(symbols)) == 1 and len(by_code[symbols[0]]) == 1}
 

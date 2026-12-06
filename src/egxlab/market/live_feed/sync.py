@@ -1,0 +1,605 @@
+"""Unified DuckDB synchronization orchestrator with lock-free network/LLM phases.
+
+Keeps DuckDB write transactions strictly brief while running external HTTP & Gemini calls
+outside locks, and deduplicates corporate events on canonical ``(ticker, event_type, event_date)``
+preferring official EGX disclosures over TradingView estimates.
+"""
+from __future__ import annotations
+
+import argparse
+from contextlib import contextmanager
+from datetime import date, datetime, timezone
+import logging
+import os
+from pathlib import Path
+import threading
+import time
+from typing import Any, Iterator
+
+import duckdb
+import pandas as pd
+
+from egxlab.config import ROOT
+from egxlab.market.live_feed import default_aer_db_path, llm as hydrogen_brain, radar, refinery
+
+log = logging.getLogger(__name__)
+
+DEFAULT_DB_PATH = default_aer_db_path(ROOT)
+DEFAULT_PDF_DIR = ROOT / "aer" / "data" / "disclosures"
+
+OFFLINE_TAKEAWAY = "Offline ingest (configure GEMINI_API_KEY for Hydrogen qualitative analysis)."
+PENDING_HYDROGEN_TAKEAWAY = "Pending Hydrogen analysis."
+
+_SYNC_PROCESS_LOCK = threading.RLock()
+
+
+@contextmanager
+def _aer_write_lock(db_path: Path, timeout_s: float = 30.0) -> Iterator[None]:
+    """Serialize multi-thread / multi-process RW commits cleanly around ``db_path``."""
+    lock_path = db_path.with_suffix(".duckdb.lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with _SYNC_PROCESS_LOCK:
+        deadline = time.monotonic() + timeout_s
+        while True:
+            try:
+                fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                try:
+                    os.write(fd, f"{os.getpid()}".encode("ascii"))
+                finally:
+                    os.close(fd)
+                break
+            except FileExistsError:
+                try:
+                    if time.time() - lock_path.stat().st_mtime > 120.0:
+                        lock_path.unlink(missing_ok=True)
+                        continue
+                except OSError:
+                    pass
+                if time.monotonic() > deadline:
+                    raise TimeoutError(f"Timed out waiting for AER DB lock {lock_path}")
+                time.sleep(0.05)
+        try:
+            yield
+        finally:
+            try:
+                lock_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def init_schema(con: duckdb.DuckDBPyConnection) -> None:
+    """Create the exact analytical feed tables if they do not exist."""
+    con.execute(
+        """
+        CREATE TABLE IF NOT EXISTS quotes (
+            ticker VARCHAR PRIMARY KEY,
+            name VARCHAR,
+            sector VARCHAR,
+            close DOUBLE,
+            change_pct DOUBLE,
+            volume BIGINT,
+            market_cap DOUBLE,
+            pe_ttm DOUBLE,
+            div_yield DOUBLE,
+            updated_at TIMESTAMPTZ,
+            source_id VARCHAR,
+            session_date DATE,
+            confidence VARCHAR,
+            observed_at TIMESTAMPTZ
+        )
+        """
+    )
+    for col_def in (
+        "source_id VARCHAR",
+        "session_date DATE",
+        "confidence VARCHAR",
+        "observed_at TIMESTAMPTZ",
+    ):
+        con.execute(f"ALTER TABLE quotes ADD COLUMN IF NOT EXISTS {col_def}")
+    con.execute(
+        """
+        CREATE TABLE IF NOT EXISTS events (
+            event_id VARCHAR PRIMARY KEY,
+            ticker VARCHAR,
+            company_name VARCHAR,
+            event_type VARCHAR,
+            event_date DATE,
+            amount_egp DECIMAL(10,4),
+            notes VARCHAR
+        )
+        """
+    )
+    con.execute(
+        """
+        CREATE TABLE IF NOT EXISTS news (
+            article_hash VARCHAR PRIMARY KEY,
+            published_at TIMESTAMPTZ,
+            source VARCHAR,
+            ticker VARCHAR,
+            headline VARCHAR,
+            sentiment VARCHAR,
+            is_material BOOLEAN,
+            takeaway VARCHAR,
+            url VARCHAR
+        )
+        """
+    )
+    con.execute(
+        """
+        CREATE TABLE IF NOT EXISTS processed_pdfs (
+            pdf_sha256 VARCHAR PRIMARY KEY,
+            source_url VARCHAR,
+            processed_at TIMESTAMPTZ
+        )
+        """
+    )
+
+
+def _known_tickers(con: duckdb.DuckDBPyConnection) -> set[str]:
+    rows = con.execute("SELECT DISTINCT ticker FROM quotes WHERE ticker IS NOT NULL").fetchall()
+    return {str(r[0]).strip().upper() for r in rows if r and r[0]}
+
+
+def _is_official_event(notes: str) -> bool:
+    low = (notes or "").lower()
+    return "official egx" in low or "pdf extraction" in low
+
+
+def _upsert_events(
+    con: duckdb.DuckDBPyConnection,
+    events: list[refinery.DeterministicEvent],
+    *,
+    notes_override: str | None = None,
+) -> int:
+    if not events:
+        return 0
+
+    # Deduplicate batch on canonical (ticker, event_type, event_date); official EGX outranks TV.
+    deduped: dict[tuple[str, str, str], refinery.DeterministicEvent] = {}
+    for ev in events:
+        key = refinery.canonical_event_dedup_key(ev)
+        prev = deduped.get(key)
+        if prev is None or (_is_official_event(ev.notes) and not _is_official_event(prev.notes)):
+            deduped[key] = ev
+
+    existing_rows = con.execute(
+        "SELECT event_id, ticker, event_type, event_date, notes FROM events WHERE ticker IS NOT NULL AND event_type IS NOT NULL"
+    ).fetchall()
+    existing_by_key: dict[tuple[str, str, str], list[tuple[str, bool]]] = {}
+    for eid, tkr, etype, edate, enotes in existing_rows:
+        dt_s = edate.isoformat() if isinstance(edate, date) else str(edate or "")[:10]
+        k = (str(tkr).upper().strip(), str(etype).upper().strip(), dt_s)
+        existing_by_key.setdefault(k, []).append((str(eid), _is_official_event(str(enotes or ""))))
+
+    written = 0
+    for key, ev in deduped.items():
+        official_in = _is_official_event(ev.notes)
+        existing_matches = existing_by_key.get(key, [])
+        if not official_in and any(is_off and eid != ev.event_id for eid, is_off in existing_matches):
+            continue
+        if official_in:
+            for old_eid, is_off in existing_matches:
+                if not is_off and old_eid != ev.event_id:
+                    con.execute("DELETE FROM events WHERE event_id = ?", [old_eid])
+
+        notes_val = f"{ev.notes} {notes_override}".strip() if notes_override else ev.notes
+        con.execute(
+            """
+            INSERT OR REPLACE INTO events
+            (event_id, ticker, company_name, event_type, event_date, amount_egp, notes)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                ev.event_id,
+                ev.ticker,
+                ev.company_name,
+                ev.event_type,
+                ev.event_date,
+                ev.amount_egp,
+                notes_val,
+            ],
+        )
+        written += 1
+    return written
+
+
+def sync_quotes(con: duckdb.DuckDBPyConnection, *, raw_df: pd.DataFrame | None = None) -> int:
+    """Refresh TradingView EGX quotes + observe structured EGX calendar metadata."""
+    raw = raw_df if raw_df is not None else radar.fetch_egx_quotes()
+    df = refinery.refine_quotes(raw)
+    if df.empty:
+        return 0
+    con.register("_tmp_quotes", df)
+    try:
+        con.execute(
+            """
+            INSERT OR REPLACE INTO quotes
+            (ticker, name, sector, close, change_pct, volume, market_cap, pe_ttm, div_yield,
+             updated_at, source_id, session_date, confidence, observed_at)
+            SELECT ticker, name, sector, close, change_pct, volume, market_cap, pe_ttm, div_yield,
+                   updated_at, source_id, session_date, confidence, observed_at
+            FROM _tmp_quotes
+            """
+        )
+    finally:
+        con.unregister("_tmp_quotes")
+    return len(df)
+
+
+def sync_tv_dividend_events(con: duckdb.DuckDBPyConnection, *, raw_df: pd.DataFrame | None = None) -> int:
+    raw = raw_df if raw_df is not None else radar.fetch_egx_quotes()
+    return _upsert_events(con, refinery.extract_tv_dividend_events(raw))
+
+
+def _infer_fallback_ticker(
+    headline: str,
+    body_text: str,
+    known: set[str],
+    quote_names: list[tuple[str, str]],
+) -> str:
+    upper_blob = f"{headline} {body_text}".upper()
+    for token in refinery._TICKER_RE.findall(upper_blob):
+        if token in known:
+            return token
+    low_blob = f"{headline} {body_text}".lower()
+    for tkr, name in quote_names:
+        parts = [w for w in name.lower().replace(".", " ").split() if len(w) >= 4]
+        if parts and parts[0] in low_blob:
+            return tkr
+    return "MARKET"
+
+
+def _fetch_ro_snapshot(db_path: Path) -> tuple[set[str], list[tuple[str, str]], dict[str, str], set[str]]:
+    if not db_path.exists():
+        return set(), [], {}, set()
+    try:
+        with duckdb.connect(str(db_path), read_only=True) as ro:
+            known = _known_tickers(ro)
+            qnames = [
+                (str(r[0]).strip().upper(), str(r[1] or "").strip())
+                for r in ro.execute("SELECT ticker, name FROM quotes").fetchall()
+                if r and r[0]
+            ]
+            news_map = {r[0]: r[1] for r in ro.execute("SELECT article_hash, takeaway FROM news").fetchall()}
+            seen_pdfs = {r[0] for r in ro.execute("SELECT pdf_sha256 FROM processed_pdfs").fetchall()}
+            return known, qnames, news_map, seen_pdfs
+    except Exception:
+        return set(), [], {}, set()
+
+
+def _prepare_news_stage(
+    discovered: list[radar.RawNewsItem],
+    known: set[str],
+    qnames: list[tuple[str, str]],
+    existing_map: dict[str, str],
+    *,
+    llm_client: Any | None = None,
+) -> list[dict[str, Any]]:
+    if not discovered:
+        return []
+    unseen_rows: list[tuple[str, radar.RawNewsItem]] = []
+    batch_inputs: list[hydrogen_brain.NewsPromptInput] = []
+    for item in discovered:
+        ahash = refinery.compute_article_hash(item.source, item.url, item.headline)
+        prev_takeaway = existing_map.get(ahash)
+        already_classified = prev_takeaway is not None and prev_takeaway not in {
+            OFFLINE_TAKEAWAY,
+            PENDING_HYDROGEN_TAKEAWAY,
+        }
+        if already_classified or any(h == ahash for h, _ in unseen_rows):
+            continue
+        unseen_rows.append((ahash, item))
+        batch_inputs.append(
+            hydrogen_brain.NewsPromptInput(
+                article_hash=ahash,
+                source=item.source,
+                headline=item.headline,
+                body_text=item.body_text or item.headline,
+            )
+        )
+    if not unseen_rows:
+        return []
+
+    classified = hydrogen_brain.classify_news_batch(batch_inputs, known, client=llm_client)
+    has_key = llm_client is not None or hydrogen_brain.is_configured()
+    now_cairo = datetime.now(timezone.utc).astimezone(refinery.CAIRO_TZ)
+    rows_out: list[dict[str, Any]] = []
+    for ahash, item in unseen_rows:
+        cls = classified.get(ahash)
+        if ahash in existing_map and cls is None:
+            continue
+        published_ts = refinery.normalize_cairo_timestamp(item.published_at_raw) or now_cairo
+        hint_ticker = refinery.canonicalize_ticker(item.ticker_hint) or None
+        if hint_ticker and known and hint_ticker not in known:
+            hint_ticker = None
+        if cls and cls.canonical_ticker:
+            ticker = cls.canonical_ticker
+        elif hint_ticker:
+            ticker = hint_ticker
+        else:
+            ticker = _infer_fallback_ticker(item.headline, item.body_text, known, qnames)
+
+        sentiment = cls.sentiment if cls else "Neutral"
+        is_material = bool(cls.is_material) if cls else False
+        takeaway = (
+            cls.takeaway
+            if cls
+            else (PENDING_HYDROGEN_TAKEAWAY if has_key else OFFLINE_TAKEAWAY)
+        )
+        rows_out.append({
+            "article_hash": ahash,
+            "published_at": published_ts,
+            "source": item.source,
+            "ticker": ticker,
+            "headline": item.headline,
+            "sentiment": sentiment,
+            "is_material": is_material,
+            "takeaway": takeaway,
+            "url": item.url,
+        })
+    return rows_out
+
+
+def sync_news(
+    con: duckdb.DuckDBPyConnection,
+    *,
+    raw_items: list[radar.RawNewsItem] | None = None,
+    llm_client: Any | None = None,
+) -> int:
+    discovered = radar.discover_news() if raw_items is None else raw_items
+    existing_map = {r[0]: r[1] for r in con.execute("SELECT article_hash, takeaway FROM news").fetchall()}
+    known = _known_tickers(con)
+    qnames = [
+        (str(r[0]).strip().upper(), str(r[1] or "").strip())
+        for r in con.execute("SELECT ticker, name FROM quotes").fetchall()
+        if r and r[0]
+    ]
+    rows_out = _prepare_news_stage(discovered, known, qnames, existing_map, llm_client=llm_client)
+    for r in rows_out:
+        con.execute(
+            """
+            INSERT OR REPLACE INTO news
+            (article_hash, published_at, source, ticker, headline, sentiment, is_material, takeaway, url)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [r["article_hash"], r["published_at"], r["source"], r["ticker"], r["headline"],
+             r["sentiment"], r["is_material"], r["takeaway"], r["url"]],
+        )
+    return len(rows_out)
+
+
+def _prepare_disclosures_stage(
+    loaded: list[tuple[radar.RawDisclosureLink, bytes]],
+    known: set[str],
+    seen_pdfs: set[str],
+    *,
+    pdf_dir: Path,
+    llm_client: Any | None = None,
+) -> tuple[list[tuple[str, str, datetime]], list[tuple[list[refinery.DeterministicEvent], str | None]]]:
+    pdf_dir.mkdir(parents=True, exist_ok=True)
+    processed: list[tuple[str, str, datetime]] = []
+    parsed_batches: list[tuple[list[refinery.DeterministicEvent], str | None]] = []
+    local_seen = set(seen_pdfs)
+    for link, raw_bytes in loaded:
+        sha = refinery.compute_bytes_sha256(raw_bytes)
+        archive_path = pdf_dir / f"{sha}.pdf"
+        if not archive_path.exists():
+            archive_path.write_bytes(raw_bytes)
+        if sha in local_seen:
+            continue
+        local_seen.add(sha)
+
+        summary = hydrogen_brain.summarize_disclosure_pdf(raw_bytes, known, client=llm_client)
+        fallback_ticker = (
+            (summary.canonical_ticker if summary else None)
+            or refinery.canonicalize_ticker(link.ticker_hint)
+            or None
+        )
+        fallback_company = (summary.company_name if summary else None) or link.title
+        parsed_events = refinery.extract_pdf_dividend_events(
+            raw_bytes,
+            pdf_sha256=sha,
+            fallback_ticker=fallback_ticker,
+            fallback_company=fallback_company,
+        )
+        qual_note = summary.qualitative_notes if summary and summary.qualitative_notes else None
+        if parsed_events:
+            parsed_batches.append((parsed_events, qual_note))
+        processed.append((sha, link.url, datetime.now(timezone.utc).astimezone(refinery.CAIRO_TZ)))
+    return processed, parsed_batches
+
+
+def sync_disclosures(
+    con: duckdb.DuckDBPyConnection,
+    *,
+    pdf_dir: Path = DEFAULT_PDF_DIR,
+    disclosures: list[tuple[radar.RawDisclosureLink, bytes]] | None = None,
+    llm_client: Any | None = None,
+) -> int:
+    pdf_dir.mkdir(parents=True, exist_ok=True)
+    seen_pdfs = {r[0] for r in con.execute("SELECT pdf_sha256 FROM processed_pdfs").fetchall()}
+    known = _known_tickers(con)
+    events_written = 0
+
+    loaded: list[tuple[radar.RawDisclosureLink, bytes]] = []
+    if disclosures is not None:
+        loaded = disclosures
+    else:
+        egx_discs = radar.discover_egx_disclosures(limit=50, days=21)
+        egx_events = refinery.extract_egx_disclosure_dividend_events(egx_discs, known_tickers=known or None)
+        events_written += _upsert_events(con, egx_events)
+        for disc in egx_discs:
+            if disc.ticker_hint is None or "securitization" in disc.heading.lower():
+                continue
+            for pdf_url in disc.pdf_urls[:1]:
+                raw = radar.download_pdf_bytes(pdf_url)
+                if raw:
+                    loaded.append(
+                        (
+                            radar.RawDisclosureLink(
+                                source="EGX Disclosure",
+                                title=disc.heading or pdf_url.rsplit("/", 1)[-1],
+                                url=pdf_url,
+                                ticker_hint=disc.ticker_hint,
+                                published_at_raw=disc.published_at_raw,
+                            ),
+                            raw,
+                        )
+                    )
+                if len(loaded) >= 15:
+                    break
+            if len(loaded) >= 15:
+                break
+        for local_link, local_bytes in radar.discover_local_pdfs(pdf_dir):
+            if refinery.compute_bytes_sha256(local_bytes) not in seen_pdfs:
+                loaded.append((local_link, local_bytes))
+
+    processed, parsed_batches = _prepare_disclosures_stage(loaded, known, seen_pdfs, pdf_dir=pdf_dir, llm_client=llm_client)
+    for ev_list, qual_note in parsed_batches:
+        events_written += _upsert_events(con, ev_list, notes_override=qual_note)
+    for sha, src_url, proc_at in processed:
+        con.execute(
+            "INSERT OR REPLACE INTO processed_pdfs (pdf_sha256, source_url, processed_at) VALUES (?, ?, ?)",
+            [sha, src_url, proc_at],
+        )
+    return events_written
+
+
+def sync_all(
+    *,
+    db_path: Path = DEFAULT_DB_PATH,
+    pdf_dir: Path = DEFAULT_PDF_DIR,
+    quotes_only: bool = False,
+    news_only: bool = False,
+    disclosures_only: bool = False,
+) -> dict[str, int]:
+    """Run lock-free acquisition/LLM first, then commit atomically in a single RW transaction."""
+    resolved_db = Path(db_path)
+    resolved_db.parent.mkdir(parents=True, exist_ok=True)
+    run_all = not (quotes_only or news_only or disclosures_only)
+
+    # Phase 1: Brief RO read for known tickers & hashes
+    known, qnames, existing_news_map, seen_pdfs = _fetch_ro_snapshot(resolved_db)
+
+    # Phase 2: All network & Gemini LLM work outside DuckDB locks
+    raw_df = pd.DataFrame()
+    tv_events: list[refinery.DeterministicEvent] = []
+    egx_events: list[refinery.DeterministicEvent] = []
+    news_rows: list[dict[str, Any]] = []
+    processed_pdfs: list[tuple[str, str, datetime]] = []
+    pdf_event_batches: list[tuple[list[refinery.DeterministicEvent], str | None]] = []
+
+    if run_all or quotes_only:
+        raw_df = radar.fetch_egx_quotes()
+        if not raw_df.empty and "ticker" in raw_df.columns:
+            known |= {refinery.canonicalize_ticker(t) for t in raw_df["ticker"].tolist() if t}
+        tv_events = refinery.extract_tv_dividend_events(raw_df)
+
+    if run_all or news_only:
+        news_rows = _prepare_news_stage(radar.discover_news(), known, qnames, existing_news_map)
+
+    if run_all or disclosures_only:
+        egx_discs = radar.discover_egx_disclosures(limit=50, days=21)
+        egx_events = refinery.extract_egx_disclosure_dividend_events(egx_discs, known_tickers=known or None)
+        loaded: list[tuple[radar.RawDisclosureLink, bytes]] = []
+        for disc in egx_discs:
+            if disc.ticker_hint is None or "securitization" in disc.heading.lower():
+                continue
+            for pdf_url in disc.pdf_urls[:1]:
+                raw = radar.download_pdf_bytes(pdf_url)
+                if raw:
+                    loaded.append((
+                        radar.RawDisclosureLink(
+                            source="EGX Disclosure",
+                            title=disc.heading or pdf_url.rsplit("/", 1)[-1],
+                            url=pdf_url,
+                            ticker_hint=disc.ticker_hint,
+                            published_at_raw=disc.published_at_raw,
+                        ),
+                        raw,
+                    ))
+                if len(loaded) >= 15:
+                    break
+            if len(loaded) >= 15:
+                break
+        for local_link, local_bytes in radar.discover_local_pdfs(pdf_dir):
+            if refinery.compute_bytes_sha256(local_bytes) not in seen_pdfs:
+                loaded.append((local_link, local_bytes))
+        processed_pdfs, pdf_event_batches = _prepare_disclosures_stage(loaded, known, seen_pdfs, pdf_dir=pdf_dir)
+
+    # Phase 3: Atomic RW batch upsert
+    counts = {"quotes": 0, "events": 0, "news": 0}
+    with _aer_write_lock(resolved_db):
+        with duckdb.connect(str(resolved_db)) as con:
+            init_schema(con)
+            con.execute("BEGIN TRANSACTION")
+            try:
+                if run_all or quotes_only:
+                    counts["quotes"] = sync_quotes(con, raw_df=raw_df)
+                    counts["events"] += _upsert_events(con, tv_events)
+                if run_all or news_only:
+                    for r in news_rows:
+                        con.execute(
+                            """
+                            INSERT OR REPLACE INTO news
+                            (article_hash, published_at, source, ticker, headline, sentiment, is_material, takeaway, url)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            """,
+                            [r["article_hash"], r["published_at"], r["source"], r["ticker"], r["headline"],
+                             r["sentiment"], r["is_material"], r["takeaway"], r["url"]],
+                        )
+                    counts["news"] = len(news_rows)
+                if run_all or disclosures_only:
+                    counts["events"] += _upsert_events(con, egx_events)
+                    for ev_list, qual_note in pdf_event_batches:
+                        counts["events"] += _upsert_events(con, ev_list, notes_override=qual_note)
+                    for sha, src_url, proc_at in processed_pdfs:
+                        con.execute(
+                            "INSERT OR REPLACE INTO processed_pdfs (pdf_sha256, source_url, processed_at) VALUES (?, ?, ?)",
+                            [sha, src_url, proc_at],
+                        )
+                con.execute("COMMIT")
+            except Exception:
+                con.execute("ROLLBACK")
+                raise
+
+    log.info("Unified live_feed sync complete: %s", counts)
+    return counts
+
+
+def main(argv: list[str] | None = None) -> int:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+    ap = argparse.ArgumentParser(description="Synchronize live EGX market feed into DuckDB.")
+    ap.add_argument("--db", type=Path, default=DEFAULT_DB_PATH)
+    ap.add_argument("--pdf-dir", type=Path, default=DEFAULT_PDF_DIR)
+    ap.add_argument("--quotes-only", action="store_true")
+    ap.add_argument("--news-only", action="store_true")
+    ap.add_argument("--disclosures-only", action="store_true")
+    args = ap.parse_args(argv)
+    stats = sync_all(
+        db_path=args.db,
+        pdf_dir=args.pdf_dir,
+        quotes_only=args.quotes_only,
+        news_only=args.news_only,
+        disclosures_only=args.disclosures_only,
+    )
+    print(f"Live feed sync complete: {stats}")
+    return 0
+
+
+__all__ = [
+    "DEFAULT_DB_PATH",
+    "DEFAULT_PDF_DIR",
+    "OFFLINE_TAKEAWAY",
+    "PENDING_HYDROGEN_TAKEAWAY",
+    "init_schema",
+    "_known_tickers",
+    "_upsert_events",
+    "sync_quotes",
+    "sync_tv_dividend_events",
+    "_infer_fallback_ticker",
+    "sync_news",
+    "sync_disclosures",
+    "sync_all",
+    "main",
+]

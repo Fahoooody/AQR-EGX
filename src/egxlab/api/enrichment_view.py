@@ -149,37 +149,43 @@ def macro_overview(svc: ReadService, macro_home: Path | None) -> A.Envelope[Macr
             data=MacroOverviewPayload(status="UNAVAILABLE"),
         )
     uri = f"{db_path.resolve().as_uri()}?mode=ro"
-    with closing(sqlite3.connect(uri, uri=True)) as conn:
-        conn.execute("PRAGMA query_only=ON")
-        conn.execute("PRAGMA busy_timeout=5000")
-        total = int(conn.execute("SELECT count(*) FROM macro_observations").fetchone()[0])
-        rows = conn.execute(
-            """SELECT source, source_tier, indicator, indicator_name, country_or_pair,
-                      source_period, value_decimal, unit, recorded_at_utc, available_at_utc, raw_sha256
-               FROM (
-                   SELECT source, source_tier, indicator, indicator_name, country_or_pair,
-                          source_period, value_decimal, unit, recorded_at_utc, available_at_utc, raw_sha256,
-                          ROW_NUMBER() OVER (
-                              PARTITION BY source, indicator, country_or_pair
-                              ORDER BY
-                                  CASE
-                                      WHEN source_period GLOB '[0-9][0-9][0-9][0-9]'
-                                        OR source_period GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*'
-                                      THEN 1 ELSE 0
-                                  END DESC,
-                                  CASE
-                                      WHEN source_period GLOB '[0-9][0-9][0-9][0-9]'
-                                        OR source_period GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*'
-                                      THEN source_period ELSE ''
-                                  END DESC,
-                                  recorded_at_utc DESC,
-                                  id DESC
-                          ) AS rn
-                   FROM macro_observations
-               )
-               WHERE rn = 1
-               ORDER BY source, indicator, country_or_pair"""
-        ).fetchall()
+    try:
+        with closing(sqlite3.connect(uri, uri=True)) as conn:
+            conn.execute("PRAGMA query_only=ON")
+            conn.execute("PRAGMA busy_timeout=5000")
+            total = int(conn.execute("SELECT count(*) FROM macro_observations").fetchone()[0])
+            rows = conn.execute(
+                """SELECT source, source_tier, indicator, indicator_name, country_or_pair,
+                          source_period, value_decimal, unit, recorded_at_utc, available_at_utc, raw_sha256
+                   FROM (
+                       SELECT source, source_tier, indicator, indicator_name, country_or_pair,
+                              source_period, value_decimal, unit, recorded_at_utc, available_at_utc, raw_sha256,
+                              ROW_NUMBER() OVER (
+                                  PARTITION BY source, indicator, country_or_pair
+                                  ORDER BY
+                                      CASE
+                                          WHEN source_period GLOB '[0-9][0-9][0-9][0-9]'
+                                            OR source_period GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*'
+                                          THEN 1 ELSE 0
+                                      END DESC,
+                                      CASE
+                                          WHEN source_period GLOB '[0-9][0-9][0-9][0-9]'
+                                            OR source_period GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*'
+                                          THEN source_period ELSE ''
+                                      END DESC,
+                                      recorded_at_utc DESC,
+                                      id DESC
+                              ) AS rn
+                       FROM macro_observations
+                   )
+                   WHERE rn = 1
+                   ORDER BY source, indicator, country_or_pair"""
+            ).fetchall()
+    except (sqlite3.Error, OSError):
+        return A.Envelope[MacroOverviewPayload](
+            meta=svc.meta("RESEARCH"),
+            data=MacroOverviewPayload(status="UNAVAILABLE"),
+        )
     items = [
         MacroSeriesRow(
             source=r[0],
@@ -221,7 +227,13 @@ def disclosures_overview(
             meta=svc.meta("RESEARCH"),
             data=DisclosuresOverviewPayload(status="UNAVAILABLE"),
         )
-    summary = _cached_disclosure_tags(db_path)
+    try:
+        summary = _cached_disclosure_tags(db_path)
+    except (sqlite3.Error, OSError):
+        return A.Envelope[DisclosuresOverviewPayload](
+            meta=svc.meta("RESEARCH"),
+            data=DisclosuresOverviewPayload(status="UNAVAILABLE"),
+        )
     samples = summary["recent_samples"]
     if tag:
         wanted = tag.strip().upper()

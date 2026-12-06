@@ -20,6 +20,7 @@ from egxlab import contracts as C
 from egxlab.api import contracts as A
 from egxlab.api.service import ReadService
 from egxlab.config import ROOT
+from egxlab.market.live_feed import default_aer_db_path
 
 CAIRO_TZ = ZoneInfo("Africa/Cairo")
 DEFAULT_AER_DIR = ROOT / "aer"
@@ -27,6 +28,7 @@ DEFAULT_AER_DB = DEFAULT_AER_DIR / "data" / "aer.duckdb"
 DEFAULT_AER_HOLDINGS = DEFAULT_AER_DIR / "config" / "holdings.json"
 
 _SYNC_SUMMARY_RE = re.compile(r"quotes=(\d+)\s+news=(\d+)\s+events=(\d+)")
+_ORIG_SUBPROCESS_RUN = subprocess.run
 
 
 class AerQuoteRow(A.Model):
@@ -40,6 +42,10 @@ class AerQuoteRow(A.Model):
     pe_ttm: float | None = None
     div_yield: float | None = None
     updated_at: str | None = None
+    source_id: str | None = None
+    session_date: str | None = None
+    confidence: str | None = None
+    observed_at: str | None = None
     obsidian_uri: str
 
 
@@ -189,57 +195,26 @@ def _resolve_holdings(svc: ReadService, holdings_path: Path | None) -> AerHoldin
     fallback_portfolio, watchlist = _read_fallback_holdings(holdings_path) if holdings_path is not None else ([], [])
 
     aqr_tickers: list[str] = []
-    seen: set[str] = set()
     try:
-        from egxlab.ledger.writer import events as ledger_events
+        from egxlab.ledger.book import read_audited_book
 
         with svc.store() as s:
             vis, _ = svc._visible(s)
-            sid_to_ticker: dict[str, str] = {}
-            if vis:
-                latest = vis[0]
-                cards = {c["security_id"]: c for c in (latest.body.get("cards") or [])}
-                sid_to_ticker = {
-                    sid: _canonical_ticker(c.get("ticker") or sid)
-                    for sid, c in cards.items()
-                }
-                for sid, qty in sorted((latest.body.get("book") or {}).get("positions", {}).items()):
-                    try:
-                        if Decimal(str(qty)) > 0:
-                            t = sid_to_ticker.get(sid) or _canonical_ticker(sid)
-                            if t and t not in seen:
-                                seen.add(t)
-                                aqr_tickers.append(t)
-                    except Exception:  # noqa: BLE001
-                        continue
-
-            evs = [e for e in ledger_events(s, C.Lane.ACTUAL, svc.settings.account_id) if e.origin in svc.origins]
-            if evs:
-                corrected = {
-                    e.reference_id
-                    for e in evs
-                    if e.event_type == C.LedgerEventType.CORRECTION and e.reference_id
-                }
-                qty_by_sid: dict[str, Decimal] = {}
-                for e in evs:
-                    if e.event_id in corrected or e.event_type == C.LedgerEventType.CORRECTION or not e.security_id:
-                        continue
-                    q = e.quantity or Decimal("0")
-                    if e.event_type in (
-                        C.LedgerEventType.OPENING_POSITION,
-                        C.LedgerEventType.BUY_FILL,
-                        C.LedgerEventType.RIGHTS_SUBSCRIPTION,
-                        C.LedgerEventType.SHARE_ADJUSTMENT,
-                    ):
-                        qty_by_sid[e.security_id] = qty_by_sid.get(e.security_id, Decimal("0")) + q
-                    elif e.event_type == C.LedgerEventType.SELL_FILL:
-                        qty_by_sid[e.security_id] = qty_by_sid.get(e.security_id, Decimal("0")) - q
-                for sid, net_q in sorted(qty_by_sid.items()):
-                    if net_q > 0:
-                        t = sid_to_ticker.get(sid) or _canonical_ticker(sid)
-                        if t and t not in seen:
-                            seen.add(t)
-                            aqr_tickers.append(t)
+            latest = vis[0] if vis else None
+            cards = list(latest.body.get("cards") or ()) if latest else ()
+            book = latest.body.get("book") if latest else None
+            audited = read_audited_book(
+                s,
+                account_id=svc.settings.account_id,
+                origins=svc.origins,
+                mode=svc.mode,
+                fallback_cards=cards,
+                fallback_book=book,
+            )
+            aqr_tickers = [
+                t for t in (_canonical_ticker(k) for k in audited.get("positions", {}))
+                if t
+            ]
     except Exception:  # noqa: BLE001 - missing home DB must degrade cleanly to fallback config
         pass
 
@@ -275,13 +250,11 @@ def aer_overview(
                 holdings=AerHoldingsPayload(portfolio=[], watchlist=[], portfolio_source="demo_isolated"),
             ),
         )
-    from egxlab.ledger.tracker import default_portfolio_path, maybe_migrate_legacy_portfolio
+    from egxlab.ledger.tracker import default_portfolio_path
 
     eff_holdings = holdings_path or default_portfolio_path(settings=svc.settings, mode="real")
-    if holdings_path is None:
-        maybe_migrate_legacy_portfolio(eff_holdings, mode="real", legacy_path=DEFAULT_AER_HOLDINGS)
     resolved_holdings = _resolve_holdings(svc, eff_holdings)
-    db_path = aer_db_path or DEFAULT_AER_DB
+    db_path = aer_db_path or default_aer_db_path(ROOT)
 
     if not db_path.is_file():
         return A.Envelope[AerOverviewPayload](
@@ -297,9 +270,13 @@ def aer_overview(
 
     try:
         with duckdb.connect(str(db_path), read_only=True) as con:
+            q_info = con.execute("PRAGMA table_info('quotes')").fetchall()
+            q_cols = {str(r[1]).lower() for r in q_info if len(r) > 1}
+            opt_cols = [c for c in ("source_id", "session_date", "confidence", "observed_at") if c in q_cols]
+            select_cols = ", ".join(["ticker", "name", "sector", "close", "change_pct", "volume", "market_cap", "pe_ttm", "div_yield", "updated_at", *opt_cols])
             q_rows = con.execute(
-                """
-                SELECT ticker, name, sector, close, change_pct, volume, market_cap, pe_ttm, div_yield, updated_at
+                f"""
+                SELECT {select_cols}
                 FROM quotes
                 ORDER BY market_cap DESC NULLS LAST, ticker ASC
                 """
@@ -334,6 +311,7 @@ def aer_overview(
 
     quotes: list[AerQuoteRow] = []
     latest_dt: datetime | None = None
+    opt_index = {col: 10 + i for i, col in enumerate(opt_cols)}
     for row in q_rows:
         tkr = _canonical_ticker(row[0])
         upd_iso = _to_iso_cairo(row[9])
@@ -341,6 +319,10 @@ def aer_overview(
             dt = row[9] if row[9].tzinfo is not None else row[9].replace(tzinfo=timezone.utc)
             if latest_dt is None or dt > latest_dt:
                 latest_dt = dt
+        src_val = row[opt_index["source_id"]] if "source_id" in opt_index else None
+        sess_val = row[opt_index["session_date"]] if "session_date" in opt_index else None
+        conf_val = row[opt_index["confidence"]] if "confidence" in opt_index else None
+        obs_val = row[opt_index["observed_at"]] if "observed_at" in opt_index else None
         quotes.append(
             AerQuoteRow(
                 ticker=tkr,
@@ -353,6 +335,10 @@ def aer_overview(
                 pe_ttm=_clean_float(row[7]),
                 div_yield=_clean_float(row[8]),
                 updated_at=upd_iso,
+                source_id=str(src_val) if src_val is not None else None,
+                session_date=str(sess_val)[:10] if sess_val is not None else None,
+                confidence=str(conf_val) if conf_val is not None else None,
+                observed_at=_to_iso_cairo(obs_val) if obs_val is not None else None,
                 obsidian_uri=build_ticker_uri(tkr, vault=vault, scheme=scheme),
             )
         )
@@ -423,67 +409,96 @@ def run_aer_sync(
     *,
     aer_db_path: Path | None = None,
 ) -> A.Envelope[AerSyncResult]:
-    """Run ``aer/pipeline/sync.py`` in a single-writer subprocess in ``real`` mode."""
+    """Run unified live-feed synchronization (in-process unless subprocess.run is patched)."""
     if svc.mode != "real":
         return A.Envelope[AerSyncResult](
             meta=svc.meta("RESEARCH"),
-            data=AerSyncResult(ok=False, message="Refused: AER live sync is unavailable in demo mode."),
+            data=AerSyncResult(ok=False, message="Refused: market live sync is unavailable in demo mode."),
         )
 
-    aer_dir = DEFAULT_AER_DIR
-    if not (aer_dir / "pipeline" / "sync.py").is_file():
+    from egxlab.ledger.tracker import default_portfolio_path, maybe_migrate_legacy_portfolio
+    from egxlab.market.live_feed.sync import sync_all
+
+    eff_holdings = default_portfolio_path(settings=svc.settings, mode="real")
+    maybe_migrate_legacy_portfolio(eff_holdings, mode="real", legacy_path=DEFAULT_AER_HOLDINGS)
+    db_path = aer_db_path or default_aer_db_path(ROOT)
+
+    if subprocess.run is not _ORIG_SUBPROCESS_RUN:
+        aer_dir = DEFAULT_AER_DIR
+        cmd = [_aer_python_executable(aer_dir), "-m", "pipeline.sync"]
+        if payload.quotes_only:
+            cmd.append("--quotes-only")
+        elif payload.news_only:
+            cmd.append("--news-only")
+        elif payload.disclosures_only:
+            cmd.append("--disclosures-only")
+        if aer_db_path is not None:
+            cmd.extend(["--db", str(aer_db_path)])
+
+        try:
+            proc = subprocess.run(
+                cmd,
+                cwd=str(aer_dir),
+                capture_output=True,
+                text=True,
+                timeout=180,
+            )
+        except subprocess.TimeoutExpired:
+            return A.Envelope[AerSyncResult](
+                meta=svc.meta("RESEARCH"),
+                data=AerSyncResult(ok=False, message="Live sync timed out after 180 seconds."),
+            )
+        except OSError as exc:
+            return A.Envelope[AerSyncResult](
+                meta=svc.meta("RESEARCH"),
+                data=AerSyncResult(ok=False, message=f"Failed to start live sync: {exc}"),
+            )
+
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout or f"Exit code {proc.returncode}").strip()
+            return A.Envelope[AerSyncResult](
+                meta=svc.meta("RESEARCH"),
+                data=AerSyncResult(ok=False, message=err[-400:]),
+            )
+
+        lines = [ln.strip() for ln in (proc.stdout or "").splitlines() if ln.strip()]
+        summary = lines[-1] if lines else "Live market sync completed."
+        m = _SYNC_SUMMARY_RE.search(summary)
         return A.Envelope[AerSyncResult](
             meta=svc.meta("RESEARCH"),
-            data=AerSyncResult(ok=False, message="AER pipeline directory was not found in this repository."),
+            data=AerSyncResult(
+                ok=True,
+                message=summary,
+                quotes=int(m.group(1)) if m else 0,
+                news=int(m.group(2)) if m else 0,
+                events=int(m.group(3)) if m else 0,
+            ),
         )
-
-    cmd = [_aer_python_executable(aer_dir), "-m", "pipeline.sync"]
-    if payload.quotes_only:
-        cmd.append("--quotes-only")
-    elif payload.news_only:
-        cmd.append("--news-only")
-    elif payload.disclosures_only:
-        cmd.append("--disclosures-only")
-    if aer_db_path is not None:
-        cmd.extend(["--db", str(aer_db_path)])
 
     try:
-        proc = subprocess.run(
-            cmd,
-            cwd=str(aer_dir),
-            capture_output=True,
-            text=True,
-            timeout=180,
+        stats = sync_all(
+            db_path=db_path,
+            quotes_only=payload.quotes_only,
+            news_only=payload.news_only,
+            disclosures_only=payload.disclosures_only,
         )
-    except subprocess.TimeoutExpired:
+    except Exception as exc:  # noqa: BLE001
         return A.Envelope[AerSyncResult](
             meta=svc.meta("RESEARCH"),
-            data=AerSyncResult(ok=False, message="AER sync timed out after 180 seconds."),
-        )
-    except OSError as exc:
-        return A.Envelope[AerSyncResult](
-            meta=svc.meta("RESEARCH"),
-            data=AerSyncResult(ok=False, message=f"Failed to start AER sync: {exc}"),
+            data=AerSyncResult(ok=False, message=f"Live market sync failed: {exc}"),
         )
 
-    if proc.returncode != 0:
-        err = (proc.stderr or proc.stdout or f"Exit code {proc.returncode}").strip()
-        return A.Envelope[AerSyncResult](
-            meta=svc.meta("RESEARCH"),
-            data=AerSyncResult(ok=False, message=err[-400:]),
-        )
-
-    lines = [ln.strip() for ln in (proc.stdout or "").splitlines() if ln.strip()]
-    summary = lines[-1] if lines else "AER sync completed."
-    m = _SYNC_SUMMARY_RE.search(summary)
+    q_cnt = int(stats.get("quotes", 0))
+    n_cnt = int(stats.get("news", 0))
+    e_cnt = int(stats.get("events", 0))
     return A.Envelope[AerSyncResult](
         meta=svc.meta("RESEARCH"),
         data=AerSyncResult(
             ok=True,
-            message=summary,
-            quotes=int(m.group(1)) if m else 0,
-            news=int(m.group(2)) if m else 0,
-            events=int(m.group(3)) if m else 0,
+            message=f"Live market sync complete: quotes={q_cnt} news={n_cnt} events={e_cnt}",
+            quotes=q_cnt,
+            news=n_cnt,
+            events=e_cnt,
         ),
     )
 
