@@ -565,6 +565,11 @@ def run_causal_alpha_replay(
                     f_sub = f_sub.sort_values(["avail_dt"]).groupby(["isin", "line_item", date_col], as_index=False).last()
                 else:
                     f_sub = f_sub.sort_values(["avail_dt"]).groupby(["isin", "field", "as_of_date"], as_index=False).last()
+                    f_sub = f_sub.rename(columns={"field": "line_item"})
+                if "fiscal_period_end" not in f_sub.columns and "as_of_date" in f_sub.columns:
+                    f_sub["fiscal_period_end"] = f_sub["as_of_date"]
+                if "currency" not in f_sub.columns:
+                    f_sub["currency"] = "EGP"
                 sn_sub = snap_shares_all[snap_shares_all["avail_dt"] <= kt] if not snap_shares_all.empty else snap_shares_all
                 dv_sub = divs_all[divs_all["avail_dt"] <= kt] if not divs_all.empty else divs_all
                 rule_obj = ShariahRule()

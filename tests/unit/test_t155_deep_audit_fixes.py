@@ -307,7 +307,12 @@ def test_demo_collector_isolation_and_api_health_and_aer_aliases(tmp_path: Path)
     app = create_app(load_settings(None, home=home_dir, mode="demo"), port=8825, token="tok-demo", collector_root=collector_root)
     client = TestClient(app, base_url="http://127.0.0.1:8825")
 
-    assert "short-compare" in WRITE_ACTIONS
+    assert "short-compare" not in WRITE_ACTIONS
+    r_sc = client.post(
+        "/api/v1/research/short-compare",
+        json={"profile_id": "x", "strategy": "s", "initial_equity_egp": "1000", "sessions": []},
+    )
+    assert r_sc.status_code == 403
     r_health = client.get("/api/v1/health")
     assert r_health.status_code == 200
     assert r_health.json()["mode"] == "demo"
@@ -361,3 +366,36 @@ def test_hydrogen_new_tools_model_404_fallback_and_arabic_privacy(tmp_path: Path
     assert len(calls) == 2
     assert pub_out.reply == "Fallback ok."
     assert pub_out.model != calls[0]
+
+    # _tool_get_tracker_performance uses mode_env and summarizes total_equity_egp / twrr_pct cleanly
+    from egxlab.agents.hydrogen import _ExecutionContext, _summarize_tool_result
+    tp_out = hs._tool_get_tracker_performance({}, _ExecutionContext(allow_live_quota=False, ui_actions=[], is_cloud=False))
+    assert tp_out["ok"] is True
+    assert "total_equity_egp" in tp_out
+    summary = _summarize_tool_result("get_tracker_performance", {"total_equity_egp": 125000.0, "twrr_pct": 14.2})
+    assert "equity=125000.0" in summary and "twr=14.2%" in summary
+
+
+def test_aer_db_non_destructive_migration_and_root_import(tmp_path: Path) -> None:
+    import importlib
+    import duckdb
+    from egxlab.market.live_feed import maybe_migrate_legacy_aer_db
+
+    src_db = tmp_path / "legacy_aer.duckdb"
+    with duckdb.connect(str(src_db), read_only=False) as con:
+        con.execute("CREATE TABLE quotes (ticker VARCHAR PRIMARY KEY)")
+        con.execute("INSERT INTO quotes VALUES ('COMI')")
+
+    demo_dst = tmp_path / "demo_home" / "aer.duckdb"
+    assert maybe_migrate_legacy_aer_db(demo_dst, mode="demo", legacy_path=src_db) is False
+    assert not demo_dst.exists()
+
+    real_dst = tmp_path / "real_home" / "aer.duckdb"
+    assert maybe_migrate_legacy_aer_db(real_dst, mode="real", legacy_path=src_db) is True
+    assert real_dst.is_file() and src_db.is_file()
+    with duckdb.connect(str(real_dst), read_only=True) as con:
+        assert con.execute("SELECT ticker FROM quotes").fetchall() == [("COMI",)]
+
+    # Root-level package import of legacy aer.pipeline alias works cleanly
+    mod = importlib.import_module("aer.pipeline.sync")
+    assert hasattr(mod, "sync_all")

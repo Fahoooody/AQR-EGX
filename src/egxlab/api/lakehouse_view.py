@@ -273,23 +273,22 @@ def _load_tv_ratios_with_ts(
             out, fetched_dt = _parse_tv_file(tv_path)
             if knowledge_ts is None or fetched_dt <= knowledge_ts:
                 return out, fetched_dt
-            # For explicit historical PIT lookups, check immutable archived snapshots first before returning empty
-            snap_dir = base / "tv_snapshots"
-            if snap_dir.is_dir():
-                best_out: dict[str, dict[str, Any]] = {}
-                best_dt: datetime | None = None
-                for sp in sorted(snap_dir.glob("tv_egx_*.json"), reverse=True):
-                    try:
-                        s_out, s_dt = _parse_tv_file(sp)
-                    except Exception:
-                        continue
-                    if s_dt <= knowledge_ts and (best_dt is None or s_dt > best_dt):
-                        best_out, best_dt = s_out, s_dt
-                if best_dt is not None:
-                    return best_out, best_dt
-            return {}, fetched_dt
         except Exception:
-            return {}, None
+            pass
+    if knowledge_ts is not None:
+        snap_dir = base / "tv_snapshots"
+        if snap_dir.is_dir():
+            best_out: dict[str, dict[str, Any]] = {}
+            best_dt: datetime | None = None
+            for sp in sorted(snap_dir.glob("tv_egx_*.json"), reverse=True):
+                try:
+                    s_out, s_dt = _parse_tv_file(sp)
+                except Exception:
+                    continue
+                if s_dt <= knowledge_ts and (best_dt is None or s_dt > best_dt):
+                    best_out, best_dt = s_out, s_dt
+            if best_dt is not None:
+                return best_out, best_dt
     return {}, None
 
 
@@ -453,7 +452,9 @@ def _load_aer_overlays(
     strict_pit: bool = False,
 ) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
     """Read upcoming events and recent material/directional news from AER DuckDB read-only (PIT-bounded)."""
-    default_db = ROOT / "aer" / "data" / "aer.duckdb"
+    from egxlab.market.live_feed import default_aer_db_path
+
+    default_db = default_aer_db_path(ROOT)
     if mode != "real":
         if aer_db_path is None or Path(aer_db_path).resolve() == default_db.resolve():
             return {}, {}
@@ -686,7 +687,11 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
     tv_mtime = tv_file.stat().st_mtime if (tv_file is not None and tv_file.is_file()) else 0.0
     held_path = default_portfolio_path_proxy(mode=mode_env, home_dir=home_dir, holdings_path=holdings_path)
     held_mtime = held_path.stat().st_mtime if held_path.is_file() else 0.0
-    aer_db = Path(aer_db_path) if aer_db_path is not None else (ROOT / "aer" / "data" / "aer.duckdb" if mode_env == "real" else None)
+    from egxlab.market.live_feed import default_aer_db_path
+
+    aer_db = Path(aer_db_path) if aer_db_path is not None else (
+        default_aer_db_path(ROOT, mode=mode_env, home_dir=home_dir) if mode_env == "real" else None
+    )
     aer_mtime = aer_db.stat().st_mtime if (aer_db is not None and aer_db.is_file()) else 0.0
     led_pos = {str(k).upper(): int(v) for k, v in (ledger_positions or {}).items() if int(v) > 0}
     cost_map = {str(k).upper(): round(float(v), 4) for k, v in (avg_costs or {}).items() if v is not None and float(v) > 0}
@@ -2031,7 +2036,11 @@ def run_eod_refresh(
         )
 
     try:
-        summary = coord.run_cycle({"prices": _prices_handler}, domain_sources={"prices": "tradingview"})
+        summary = coord.run_cycle(
+            {"prices": _prices_handler},
+            domain_sources={"prices": "tradingview"},
+            latest_snapshot_domains=("prices",),
+        )
     except DuplicateRunError as exc:
         lkg = coord.recover_last_known_good()
         snap_id = (lkg.get("lkg_snapshot") or {}).get("snapshot_id") or ""

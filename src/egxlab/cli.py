@@ -491,6 +491,10 @@ def cmd_app(a):
     if st.mode != "real":
         collector_root = None
         aer_db_path = None
+    elif aer_db_path is None:
+        from egxlab.market.live_feed import default_aer_db_path
+
+        aer_db_path = default_aer_db_path(mode="real", home_dir=st.home, migrate=True)
     port = a.port
     running = _app_running(port)
     if running is not None:

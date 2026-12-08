@@ -63,7 +63,7 @@ CSP = ("default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'se
        "font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 WRITE_ACTIONS = ["record-fill", "record-cash", "record-correction", "approve-strategy", "save-layout", "ml-build-dataset",
                  "ml-run", "ml-tune", "candidate", "quant-run", "quant-preset-save", "quant-study-run", "save-question",
-                 "fee-profile-save", "execution-profile-save", "shorting-profile-save", "short-compare", "numeric-fact-verify",
+                 "fee-profile-save", "execution-profile-save", "shorting-profile-save", "numeric-fact-verify",
                  "agent-chat", "agent-reset", "aer-sync", "scanner-portfolio", "eod-refresh"]
 FEE_PROFILE_EFFECT = ("SCENARIO ASSUMPTION saved in this home: runs that name this profile from now on use the new "
                       "version; results already recorded keep the version they ran with. Not a verified fee schedule, "
@@ -811,7 +811,7 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
             holdings_path=aer_holdings_path,
             mode_env=settings.mode,
             home_dir=settings.home,
-            persist=True,
+            persist=False,
         )
         if request.query_params.get("format") == "md":
             return Response(data.markdown.encode("utf-8"), media_type="text/markdown; charset=utf-8", headers={

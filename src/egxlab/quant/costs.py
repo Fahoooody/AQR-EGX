@@ -181,8 +181,13 @@ class CostAssumptions:
         ident = _cost_identity(p.profile_id, store=st)
         return {"version": COST_VERSION, **asdict(self), "cost_identity": ident,
                 "fee": {**p.describe(), "profile": p.profile_id},
-                "assumptions": {k: "ASSUMPTION (user-stated; not a verified market term)" for k in
-                                ("spread_bps", "slippage_bps", "impact_bps_at_full_volume", "cash_rate_annual")},
+                "assumptions": {
+                    k: "ASSUMPTION (user-stated; not a verified market term)"
+                    for k in (
+                        "spread_bps", "slippage_bps", "impact_bps_at_full_volume",
+                        "linear_impact_bps", "cash_reserve_pct", "min_trade_egp", "cash_rate_annual",
+                    )
+                },
                 "short_terms": ("HYPOTHETICAL: no verified EGX borrowing or short execution; research only"
                                 if self.borrow_bps_annual is not None else "not used")}
 

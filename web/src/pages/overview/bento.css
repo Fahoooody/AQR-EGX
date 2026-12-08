@@ -32,12 +32,6 @@
   .ob .ob-ctrls { display: flex; gap: var(--sp-2); }
 
   .ob .ob-seg {
-    display: flex;
-    padding: 3px;
-    gap: 2px;
-    border-radius: var(--r-md);
-    background: var(--surface-2);
-  .ob .ob-seg {
     display: inline-flex;
     align-items: center;
     overflow: hidden;

@@ -193,7 +193,7 @@ button.l-tube { cursor: pointer; } button.l-tube:hover { background: rgb(255 255
   :root[data-look="lit"] { --l-pad: 18px; --l-gap: 12px; }
   .l-s3, .l-s4, .l-s5, .l-s6, .l-s7, .l-s8, .l-s12 { grid-column: span 12; }
   .l-seg button, .l-seg a, .l-btn { min-height: 44px; } .l-seg { border-radius: 26px; }
-  .l-ev > summary { min-height: 44px; } .l-track, .l-fill { width: 16px; margin-left: -8px; }
+  .l-ev > summary { min-height: 44px; } .l-track, .l-fill { width: 16px; margin-inline-start: -8px; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .l-btn, .l-seg button, .l-seg a, .l-tube { transition: background var(--l-dur) var(--l-ease), color var(--l-dur) var(--l-ease); }

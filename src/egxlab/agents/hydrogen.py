@@ -45,7 +45,7 @@ TRANSIENT_HTTP_CODES = frozenset({429, 500, 502, 503, 504})
 MAX_TOOL_TURNS = 8
 MAX_TOOL_OUTPUT_CHARS = 12_000
 MAX_SESSIONS = 32
-VALID_VIEWS = ("home", "overview", "stock", "portfolio", "research", "market", "system", "workspace", "terminal", "aer")
+VALID_VIEWS = ("home", "overview", "stock", "portfolio", "research", "market", "system", "workspace", "terminal")
 VALID_THEMES = ("dark", "light", "system")
 
 _SAFE_TOKEN_RE = re.compile(r"[A-Za-z0-9._-]{1,80}")
@@ -983,7 +983,11 @@ class HydrogenService:
         }
 
     def _tool_get_tracker_performance(self, _args: dict[str, Any], _ctx: _ExecutionContext) -> dict[str, Any]:
-        doc = LAKE.tracker_performance(mode=self.settings.mode, home_dir=self.settings.home)
+        doc = LAKE.tracker_performance(
+            holdings_path=self.aer_holdings_path,
+            mode_env=self.settings.mode,
+            home_dir=self.settings.home,
+        )
         return {"ok": True, **doc.model_dump(mode="json")}
 
     def _tool_get_lakehouse_status(self, _args: dict[str, Any], _ctx: _ExecutionContext) -> dict[str, Any]:
@@ -1138,11 +1142,22 @@ class HydrogenService:
         else:
             sp = LAKE.load_scanner_portfolio(self.aer_holdings_path, mode=self.settings.mode, home_dir=self.settings.home)
             excl = [str(x).strip().upper() for x in raw_excl if str(x).strip()] if isinstance(raw_excl, list) else sp.excluded_tickers
-            led_pos, led_cash = LAKE.read_ledger_positions(self.svc)
-            if led_pos:
-                eff_pos, eff_cash, led_src = led_pos, led_cash, "ledger"
+            bk = LAKE.read_ledger_book(self.svc)
+            use_audited = bk["has_ledger_events"] or bool(bk["positions"])
+            if use_audited:
+                eff_pos = bk["positions"]
+                eff_cash = float(bk["cash_settled"])
+                led_src = "ledger"
+                eff_costs = bk["avg_costs"] if bk["has_ledger_events"] else None
+                eff_rpnl = float(bk["realized_pnl_egp"]) if bk["has_ledger_events"] else 0.0
+                eff_fees = float(bk["fees_paid_egp"]) if bk["has_ledger_events"] else 0.0
             else:
-                eff_pos, eff_cash, led_src = sp.positions, sp.cash_egp, ("scanner_portfolio" if sp.positions else "ledger")
+                eff_pos = sp.positions
+                eff_cash = sp.cash_egp
+                led_src = "scanner_portfolio" if sp.positions else "ledger"
+                eff_costs = sp.avg_costs
+                eff_rpnl = sp.realized_pnl_egp
+                eff_fees = sp.total_fees_egp
         try:
             res = LAKE.alpha_scanner(
                 sort=sort,
@@ -1153,6 +1168,9 @@ class HydrogenService:
                 ledger_positions=eff_pos,
                 ledger_cash_egp=eff_cash,
                 ledger_source=led_src,
+                avg_costs=None if cloud_private_blocked else eff_costs,
+                realized_pnl_egp=0.0 if cloud_private_blocked else eff_rpnl,
+                fees_paid_egp=0.0 if cloud_private_blocked else eff_fees,
                 exclude_tickers=excl,
                 aer_db_path=self.aer_db_path,
                 enrichment_home=self.enrichment_home,
@@ -1291,20 +1309,22 @@ class HydrogenService:
                 ),
             }
         sp = LAKE.load_scanner_portfolio(self.aer_holdings_path, mode=self.settings.mode, home_dir=self.settings.home)
-        led_pos, led_cash = LAKE.read_ledger_positions(self.svc)
+        bk = LAKE.read_ledger_book(self.svc)
+        use_audited = bk["has_ledger_events"] or bool(bk["positions"])
         try:
             brief = LAKE.generate_daily_brief(
-                ledger_positions=led_pos or None,
-                ledger_cash_egp=led_cash if led_pos else sp.cash_egp,
-                ledger_source="ledger" if led_pos else ("scanner_portfolio" if sp.positions else "ledger"),
-                avg_costs=None if led_pos else sp.avg_costs,
-                realized_pnl_egp=0.0 if led_pos else sp.realized_pnl_egp,
-                fees_paid_egp=0.0 if led_pos else sp.total_fees_egp,
+                ledger_positions=bk["positions"] if use_audited else sp.positions,
+                ledger_cash_egp=float(bk["cash_settled"]) if use_audited else sp.cash_egp,
+                ledger_source="ledger" if use_audited else ("scanner_portfolio" if sp.positions else "ledger"),
+                avg_costs=bk["avg_costs"] if bk["has_ledger_events"] else (None if bk["positions"] else sp.avg_costs),
+                realized_pnl_egp=float(bk["realized_pnl_egp"]) if bk["has_ledger_events"] else (0.0 if bk["positions"] else sp.realized_pnl_egp),
+                fees_paid_egp=float(bk["fees_paid_egp"]) if bk["has_ledger_events"] else (0.0 if bk["positions"] else sp.total_fees_egp),
                 enrichment_home=self.enrichment_home,
                 aer_db_path=self.aer_db_path,
                 holdings_path=self.aer_holdings_path,
                 mode_env=self.settings.mode,
                 home_dir=self.settings.home,
+                persist=False,
             )
         except (LAKE.Unavailable, ValueError) as exc:
             return {"ok": False, "error": str(exc)}
@@ -1959,7 +1979,7 @@ def _summarize_tool_result(name: str, out: dict[str, Any]) -> str:
     if name == "get_aer_overview":
         return f"{out.get('status')} · quotes={out.get('quotes_count', 0)}, events={out.get('events_count', 0)}, news={out.get('news_count', 0)}"
     if name == "get_tracker_performance":
-        return f"equity={out.get('current_equity_egp', 0)} · twr={out.get('twr_pct')}%"
+        return f"equity={out.get('total_equity_egp', 0)} · twr={out.get('twrr_pct')}%"
     if name == "get_lakehouse_status":
         return f"{out.get('snapshot_id', 'none')} · {out.get('sessions', 0)} sessions"
     if name == "build_market_snapshot":

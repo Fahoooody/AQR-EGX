@@ -254,7 +254,7 @@ def aer_overview(
 
     eff_holdings = holdings_path or default_portfolio_path(settings=svc.settings, mode="real")
     resolved_holdings = _resolve_holdings(svc, eff_holdings)
-    db_path = aer_db_path or default_aer_db_path(ROOT)
+    db_path = aer_db_path or default_aer_db_path(ROOT, mode=svc.mode, home_dir=svc.settings.home)
 
     if not db_path.is_file():
         return A.Envelope[AerOverviewPayload](
@@ -421,7 +421,7 @@ def run_aer_sync(
 
     eff_holdings = default_portfolio_path(settings=svc.settings, mode="real")
     maybe_migrate_legacy_portfolio(eff_holdings, mode="real", legacy_path=DEFAULT_AER_HOLDINGS)
-    db_path = aer_db_path or default_aer_db_path(ROOT)
+    db_path = aer_db_path or default_aer_db_path(ROOT, mode=svc.mode, home_dir=svc.settings.home, migrate=True)
 
     if subprocess.run is not _ORIG_SUBPROCESS_RUN:
         aer_dir = DEFAULT_AER_DIR
