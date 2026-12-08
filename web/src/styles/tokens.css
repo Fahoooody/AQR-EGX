@@ -199,6 +199,75 @@
       --scrollbar-thumb: light-dark(var(--scrollbar-thumb-light), var(--scrollbar-thumb-dark));
     }
 
+    /* Explicit theme attribute polarity guarantees high-contrast Light/Dark parity even inside nested portals/cards. */
+    &:root[data-theme="light"] {
+      --surface-0: var(--surface-0-light);
+      --surface-1: var(--surface-1-light);
+      --surface-2: var(--surface-2-light);
+      --surface-3: var(--surface-3-light);
+      --surface-4: var(--surface-4-light);
+      --glass-bg: var(--glass-bg-light);
+      --glass-bg-elevated: var(--glass-bg-elevated-light);
+      --glass-border: var(--glass-border-light);
+      --glass-border-strong: var(--glass-border-strong-light);
+      --glass-rim: inset 0 1px 0 var(--glass-rim-highlight-light);
+      --text-1: var(--text-1-light);
+      --text-2: var(--text-2-light);
+      --text-3: var(--text-3-light);
+      --accent: var(--accent-light);
+      --on-accent: var(--on-accent-light);
+      --accent-soft: var(--accent-soft-light);
+      --focus-ring: var(--focus-ring-light);
+      --good: var(--good-light);
+      --good-soft: var(--good-soft-light);
+      --warn: var(--warn-light);
+      --warn-soft: var(--warn-soft-light);
+      --bad: var(--bad-light);
+      --bad-soft: var(--bad-soft-light);
+      --real: var(--real-light);
+      --real-soft: var(--real-soft-light);
+      --demo: var(--demo-light);
+      --demo-soft: var(--demo-soft-light);
+      --stage: var(--stage-light);
+      --stage-soft: var(--stage-soft-light);
+      --scrollbar-track: var(--scrollbar-track-light);
+      --scrollbar-thumb: var(--scrollbar-thumb-light);
+    }
+
+    &:root[data-theme="dark"] {
+      --surface-0: var(--surface-0-dark);
+      --surface-1: var(--surface-1-dark);
+      --surface-2: var(--surface-2-dark);
+      --surface-3: var(--surface-3-dark);
+      --surface-4: var(--surface-4-dark);
+      --glass-bg: var(--glass-bg-dark);
+      --glass-bg-elevated: var(--glass-bg-elevated-dark);
+      --glass-border: var(--glass-border-dark);
+      --glass-border-strong: var(--glass-border-strong-dark);
+      --glass-rim: inset 0 1px 0 var(--glass-rim-highlight-dark);
+      --text-1: var(--text-1-dark);
+      --text-2: var(--text-2-dark);
+      --text-3: var(--text-3-dark);
+      --accent: var(--accent-dark);
+      --on-accent: var(--on-accent-dark);
+      --accent-soft: var(--accent-soft-dark);
+      --focus-ring: var(--focus-ring-dark);
+      --good: var(--good-dark);
+      --good-soft: var(--good-soft-dark);
+      --warn: var(--warn-dark);
+      --warn-soft: var(--warn-soft-dark);
+      --bad: var(--bad-dark);
+      --bad-soft: var(--bad-soft-dark);
+      --real: var(--real-dark);
+      --real-soft: var(--real-soft-dark);
+      --demo: var(--demo-dark);
+      --demo-soft: var(--demo-soft-dark);
+      --stage: var(--stage-dark);
+      --stage-soft: var(--stage-soft-dark);
+      --scrollbar-track: var(--scrollbar-track-dark);
+      --scrollbar-thumb: var(--scrollbar-thumb-dark);
+    }
+
     /* ---------------------------------------------------------------- elevation & shadow composite */
     --elev-1: var(--glass-rim), 0 1px 2px rgb(0 0 0 / 0.10), 0 4px 12px rgb(0 0 0 / 0.08);
     --elev-2: var(--glass-rim), 0 4px 16px rgb(0 0 0 / 0.18), 0 12px 32px rgb(0 0 0 / 0.12);

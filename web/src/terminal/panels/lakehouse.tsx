@@ -2,7 +2,7 @@
 // RESEARCH_ONLY label and the snapshot id/sha it came from; every grid has CSV and Parquet export links to the server's
 // export route with the same filters. Nothing here places an order, recommends anything or writes to the lakehouse.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { lazy, Suspense, useContext, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { api, getBinary, type LakeQuery } from "../../api";
 import { useT } from "../../i18n";
 import { TermCtx } from "../context";
@@ -684,6 +684,17 @@ function StressTestView({ scanner }: { scanner: TLakehouseAlphaScanner }) {
   );
 }
 
+type AlphaSubTab = "scanner" | "regime" | "backtest" | "brief" | "journal" | "stress" | "tracker";
+const ALPHA_TABS: readonly { id: AlphaSubTab; label: string }[] = [
+  { id: "scanner", label: "Scanner Table" },
+  { id: "regime", label: "Regime Chart" },
+  { id: "backtest", label: "Backtest" },
+  { id: "brief", label: "Action Brief" },
+  { id: "journal", label: "My Book & Journal" },
+  { id: "stress", label: "What-If / Stress" },
+  { id: "tracker", label: "My Holdings & Exclusions" },
+];
+
 export function AlphaScannerPanel() {
   const t = useT();
   const qc = useQueryClient();
@@ -703,12 +714,8 @@ export function AlphaScannerPanel() {
   const [shariahOnly, setShariahOnly] = useState(false);
   const [maxPeStr, setMaxPeStr] = useState("");
   const [minRoeStr, setMinRoeStr] = useState("");
-  const [showChart, setShowChart] = useState(true);
-  const [showBacktest, setShowBacktest] = useState(false);
-  const [showBrief, setShowBrief] = useState(false);
-  const [showJournal, setShowJournal] = useState(false);
-  const [showStress, setShowStress] = useState(false);
-  const [showTracker, setShowTracker] = useState(false);
+  const [activeTab, setActiveTab] = useState<AlphaSubTab>("scanner");
+  const tabRefs = useRef<Partial<Record<AlphaSubTab, HTMLButtonElement | null>>>({});
   const [btNumeraire, setBtNumeraire] = useState<"nominal" | "real" | "usd">("usd");
   const [btHedgeMode, setBtHedgeMode] = useState<"sma10_50_50" | "none" | "breadth50_tbill">("sma10_50_50");
   const [btCostStr, setBtCostStr] = useState("60");
@@ -796,18 +803,32 @@ export function AlphaScannerPanel() {
       sort, topN, maxSectorPct, minAdvEgp: advEgp, shariahOnly, hedgeMode: btHedgeMode, rtCostBps,
       feeProfileId: effBtFee, slippageBps: btSlipBps, maxAdvParticipationPct: advCapPct,
     }),
-    enabled: showBacktest,
+    enabled: activeTab === "backtest",
   });
   const briefQ = useQuery({
     queryKey: ["daily-brief"],
     queryFn: api.dailyActionBrief,
-    enabled: showBrief,
+    enabled: activeTab === "brief",
   });
   const journalQ = useQuery({
     queryKey: ["tracker-performance"],
     queryFn: api.trackerPerformance,
-    enabled: showJournal,
+    enabled: activeTab === "journal",
   });
+  const onTabKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const idx = ALPHA_TABS.findIndex((x) => x.id === activeTab);
+    let nextIdx = idx;
+    if (e.key === "ArrowRight") nextIdx = (idx + 1) % ALPHA_TABS.length;
+    else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + ALPHA_TABS.length) % ALPHA_TABS.length;
+    else if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = ALPHA_TABS.length - 1;
+    else return;
+    e.preventDefault();
+    const nextTab = ALPHA_TABS[nextIdx]?.id;
+    if (!nextTab) return;
+    setActiveTab(nextTab);
+    tabRefs.current[nextTab]?.focus();
+  };
   const d = q.data?.data;
   const topSectors = d ? Object.entries(d.sector_weights).slice(0, 4).map(([s, w]) => `${s} ${w}%`).join(" · ") : "";
   const isRebal = mode === "rebalance";
@@ -943,17 +964,37 @@ export function AlphaScannerPanel() {
         <label><input type="checkbox" checked={exclInsider} onChange={(e) => setExclInsider(e.target.checked)} /> Excl. Insider Sell</label>
         <label><input type="checkbox" checked={exclThin} onChange={(e) => setExclThin(e.target.checked)} /> Excl. Thin ADV (&lt;2M)</label>
         <label><input type="checkbox" checked={shariahOnly} onChange={(e) => setShariahOnly(e.target.checked)} /> Shariah Proxy (TV)</label>
-        <button type="button" className="t-iconbtn outline" aria-pressed={showChart} onClick={() => setShowChart((v) => !v)}>Regime Chart</button>
-        <button type="button" className="t-iconbtn outline" aria-pressed={showBacktest} onClick={() => setShowBacktest((v) => !v)}>Backtest</button>
-        <button type="button" className="t-iconbtn outline" aria-pressed={showBrief} onClick={() => setShowBrief((v) => !v)}>Action Brief</button>
-        <button type="button" className="t-iconbtn outline" aria-pressed={showJournal} onClick={() => setShowJournal((v) => !v)}>My Book &amp; Journal</button>
-        <button type="button" className="t-iconbtn outline" aria-pressed={showStress} onClick={() => setShowStress((v) => !v)}>What-If / Stress</button>
-        <button type="button" className="t-iconbtn outline" aria-pressed={showTracker} onClick={() => setShowTracker((v) => !v)}>My Holdings &amp; Exclusions</button>
         <button type="button" className="t-iconbtn outline" disabled={eodMut.isPending} onClick={() => eodMut.mutate()}>{eodMut.isPending ? "Refreshing EOD…" : "Refresh EOD"}</button>
         <a className="t-iconbtn outline" href={api.lakehouseAlphaExportUrl(params)} download>{t("Export CSV")}</a>
       </div>
-      {showChart && d?.regime_series?.length ? <RegimeChart points={d.regime_series} /> : null}
-      {showBacktest ? (
+      <div className="alpha-tabs" role="tablist" aria-label={t("Alpha & HRP scanner sections")} onKeyDown={onTabKeyDown}>
+        {ALPHA_TABS.map((tab) => (
+          <button
+            key={tab.id}
+            ref={(el) => { tabRefs.current[tab.id] = el; }}
+            type="button"
+            role="tab"
+            id={`alpha-tab-${tab.id}`}
+            aria-selected={activeTab === tab.id}
+            aria-controls={`alpha-panel-${tab.id}`}
+            tabIndex={activeTab === tab.id ? 0 : -1}
+            onClick={() => setActiveTab(tab.id)}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+      <div
+        role="tabpanel"
+        id={`alpha-panel-${activeTab}`}
+        aria-labelledby={`alpha-tab-${activeTab}`}
+        className="fill"
+        style={{ display: "flex", flexDirection: "column", minHeight: 0, gap: "var(--sp-2)" }}
+      >
+      {activeTab === "regime" ? (
+        d?.regime_series?.length ? <RegimeChart points={d.regime_series} /> : <TLoading what="Loading regime chart" />
+      ) : null}
+      {activeTab === "backtest" ? (
         btQ.isLoading ? <TLoading what="Running walk-forward backtest" /> :
           btQ.error || !btQ.data?.data ? <TError error={btQ.error} /> : (
             <BacktestView
@@ -979,7 +1020,7 @@ export function AlphaScannerPanel() {
             />
           )
       ) : null}
-      {showBrief ? (
+      {activeTab === "brief" ? (
         <div className="alpha-card" role="region" aria-label="Daily Action Brief">
           {briefQ.isLoading ? <TLoading what="Generating daily action brief" /> :
             briefQ.error || !briefQ.data?.data ? <TError error={briefQ.error} /> : (() => {
@@ -1062,13 +1103,13 @@ export function AlphaScannerPanel() {
             })()}
         </div>
       ) : null}
-      {showJournal ? (
+      {activeTab === "journal" ? (
         journalQ.isLoading ? <TLoading what="Computing book attribution & journal" /> :
           journalQ.error || !journalQ.data?.data ? <TError error={journalQ.error} /> :
             <TrackerJournalView data={journalQ.data.data} />
       ) : null}
-      {showStress && d ? <StressTestView scanner={d} /> : null}
-      {showTracker ? (
+      {activeTab === "stress" ? (d ? <StressTestView scanner={d} /> : <TLoading what="Loading what-if scenarios" />) : null}
+      {activeTab === "tracker" ? (
         <form className="alpha-card" onSubmit={(e) => {
           e.preventDefault();
           const { positions, avg_costs } = parsePositionsText(posDraft);
@@ -1117,7 +1158,9 @@ export function AlphaScannerPanel() {
           ) : null}
         </form>
       ) : null}
-      {pendingLog ? (
+      {activeTab === "scanner" ? (
+        <>
+          {pendingLog ? (
         <div className="alpha-card" role="region" aria-label="Log Fill Confirmation">
           <div className="alpha-card-head">
             <span className="t-row t-wrap">
@@ -1221,6 +1264,9 @@ export function AlphaScannerPanel() {
           </table>
         </div>
       )}
+        </>
+      ) : null}
+      </div>
     </Pane>
   );
 }

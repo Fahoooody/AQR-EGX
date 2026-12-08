@@ -153,9 +153,9 @@ function ResearchPreview() {
     <>
       <div className="ob-row ob-between ob-base"><span className="ob-big ob-big-s">{d.campaigns.length}</span><span className="ob-muted">research {d.campaigns.length === 1 ? "campaign" : "campaigns"} recorded</span></div>
       <div className="ob-list ob-list-tight">
-        <div className="ob-row ob-li"><i className="ob-tile">S</i><span className="ob-li-k">Strategy in use</span><span className="ob-li-v aq-li-text">{d.current_strategy ? `${d.current_strategy}${kind}` : "None: baseline forecasts only"}</span></div>
-        <div className="ob-row ob-li ob-rule"><i className="ob-tile">P</i><span className="ob-li-k">Evidence packets passing every gate</span><span className="ob-mono ob-li-v">{share(passed, d.packets.length)}</span></div>
-        <div className="ob-row ob-li ob-rule"><i className="ob-tile">Q</i><span className="ob-li-k">Saved questions</span><span className="ob-mono ob-li-v">{qs.isLoading ? "…" : qs.error || !qs.data ? "Not available" : qs.data.data.questions.length}</span></div>
+        <div className="ob-row ob-li"><i className="ob-tile" aria-hidden="true"><Icon name="flask" size={14} /></i><span className="ob-li-k">Strategy in use</span><span className="ob-li-v aq-li-text">{d.current_strategy ? `${d.current_strategy}${kind}` : "None: baseline forecasts only"}</span></div>
+        <div className="ob-row ob-li ob-rule"><i className="ob-tile" aria-hidden="true"><Icon name="check" size={14} /></i><span className="ob-li-k">Evidence packets passing every gate</span><span className="ob-mono ob-li-v">{share(passed, d.packets.length)}</span></div>
+        <div className="ob-row ob-li ob-rule"><i className="ob-tile" aria-hidden="true"><Icon name="search" size={14} /></i><span className="ob-li-k">Saved questions</span><span className="ob-mono ob-li-v">{qs.isLoading ? "…" : qs.error || !qs.data ? "Not available" : qs.data.data.questions.length}</span></div>
       </div>
     </>
   );
@@ -217,10 +217,10 @@ function SystemPreview({ report }: { report?: TReportRef }) {
   const last = d.runs[0];
   return (
     <div className="ob-list ob-list-tight">
-      <div className="ob-row ob-li"><i className="ob-tile">L</i><span className="ob-li-k">Ledger chain</span><span className="ob-li-v">{d.ledger_chain_ok ? "✓ Intact" : "⚠ Broken"}</span></div>
-      <div className="ob-row ob-li ob-rule"><i className="ob-tile">Q</i><span className="ob-li-k">Open quarantine</span><span className="ob-mono ob-li-v">{d.quarantine_open}</span></div>
-      <div className="ob-row ob-li ob-rule"><i className="ob-tile">R</i><span className="ob-li-k">Latest run</span><span className="ob-li-v aq-li-text">{last ? last.status_text : "None recorded"}</span></div>
-      <div className="ob-row ob-li ob-rule"><i className="ob-tile">B</i><span className="ob-li-k">Latest backup</span><span className="ob-li-v">{d.latest_backup_age_days === null ? "None recorded" : `${num(d.latest_backup_age_days, 0)} ${d.latest_backup_age_days === 1 ? "day" : "days"} old`}</span></div>
+      <div className="ob-row ob-li"><i className="ob-tile" aria-hidden="true"><Icon name="check" size={14} /></i><span className="ob-li-k">Ledger chain</span><span className="ob-li-v">{d.ledger_chain_ok ? "✓ Intact" : "⚠ Broken"}</span></div>
+      <div className="ob-row ob-li ob-rule"><i className="ob-tile" aria-hidden="true"><Icon name="warn" size={14} /></i><span className="ob-li-k">Open quarantine</span><span className="ob-mono ob-li-v">{d.quarantine_open}</span></div>
+      <div className="ob-row ob-li ob-rule"><i className="ob-tile" aria-hidden="true"><Icon name="overview" size={14} /></i><span className="ob-li-k">Latest run</span><span className="ob-li-v aq-li-text">{last ? last.status_text : "None recorded"}</span></div>
+      <div className="ob-row ob-li ob-rule"><i className="ob-tile" aria-hidden="true"><Icon name="server" size={14} /></i><span className="ob-li-k">Latest backup</span><span className="ob-li-v">{d.latest_backup_age_days === null ? "None recorded" : `${num(d.latest_backup_age_days, 0)} ${d.latest_backup_age_days === 1 ? "day" : "days"} old`}</span></div>
     </div>
   );
 }
@@ -315,8 +315,13 @@ export function Home({ report, reportsReady, reportsFailed, mode, url, go }: Hom
             the data, workspace and terminal widgets follow. Desktop rows stay full: 3 + 6 + 3, then 3 + 3 + 6 columns. */}
         <Widget view="stock" tone="copper" span="ob-kpi" title="Stock details" icon="stock" {...w}><StockPreview report={report} /></Widget>
         <Widget view="research" tone="pink" span="aq-w-half" title="Research" icon="flask" {...w}><ResearchPreview /></Widget>
-        <Widget view="market" tone="lime" span="ob-kpi" title="Market data" icon="doc" {...w}><MarketPreview /></Widget>
-        <Widget view="market" wid="w-collection" tone="lime" span="ob-kpi" title="Collection" icon="doc" {...w}><CollectionPreview /></Widget>
+        <Widget view="market" tone="lime" span="ob-kpi" title="Market data" icon="doc" {...w}>
+          <MarketPreview />
+          <div className="ob-rule" style={{ marginTop: 8, paddingTop: 8 }}>
+            <h3 className="ob-cap" style={{ margin: "0 0 4px" }}>Collection</h3>
+            <CollectionPreview />
+          </div>
+        </Widget>
         <Widget view="system" tone="glass" span="ob-kpi" title="Data & system" icon="server" {...w}><SystemPreview report={report} /></Widget>
         <Widget view="workspace" tone="glass" span="ob-kpi" title="Advanced workspace" icon="grid" {...w}><WorkspacePreview report={report} /></Widget>
         <Widget view="terminal" tone="green" span="aq-w-half" title="Terminal" icon="grid" {...w}><TerminalPreview /></Widget>

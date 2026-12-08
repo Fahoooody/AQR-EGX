@@ -641,6 +641,8 @@ export interface ResearchPageProps {
 export function ResearchPage({ mode, go, url, theme = "dark" }: ResearchPageProps) {
   const q = useQuery({ queryKey: ["research"], queryFn: api.research });
   const [wb, setWb] = useState<"none" | "quant" | "ml">("none");
+  const [showAllStrategies, setShowAllStrategies] = useState(false);
+  const [showAllApprovals, setShowAllApprovals] = useState(false);
   const curUrl: UrlState = useMemo(() => url ?? { view: "research" }, [url]);
   const termTheme: "dark" | "light" = theme === "light" ? "light" : "dark";
   const termCtx: TermValue = useMemo(() => ({
@@ -718,8 +720,7 @@ export function ResearchPage({ mode, go, url, theme = "dark" }: ResearchPageProp
   const ownerApprovals = d.approvals.length - demoApprovals;
   const ev = d.current_strategy ? evidenceFor(d.current_strategy, d) : null;
   return (
-    <BPage title="Research" sub={`Recorded experiments and their checks · ${mode === "demo" ? "DEMO data, fictional companies" : "research records"}`}>
-      <p className="ob-muted">Recorded experiments, strategies being tested, how they did, and whether they passed the checks.</p>
+    <BPage title="Research" sub={`Recorded experiments, strategies under test, and verification checks · ${mode === "demo" ? "DEMO data, fictional companies" : "research records"}`}>
       <ContextLine meta={meta} />
       <div className="ob-grid">
         {/* the strategy the daily report uses, and what research has recorded */}
@@ -771,11 +772,11 @@ export function ResearchPage({ mode, go, url, theme = "dark" }: ResearchPageProp
         ["rs-questions", "Saved questions"],
         ["rs-library", "Document library"],
       ]} />
-      <Note tone="info" icon="flask">
-        <strong>Tests on past data, not promises.</strong> Research results describe what would have happened on stored history. They do
-        not predict the future, and nothing on this page places an order or trades.
-        {mode === "demo" ? " This home is in demo mode, so every result here comes from fictional data and is not evidence." : ""}
-      </Note>
+      {mode === "demo" ? (
+        <Note tone="warn" icon="warn">
+          <strong>Demo mode:</strong> every result on this page comes from fictional data and is not evidence about real markets.
+        </Note>
+      ) : null}
 
       <Section title="Quant and ML workbenches" id="rs-workbenches">
         <p className="small muted" style={{ margin: 0 }}>
@@ -876,7 +877,15 @@ export function ResearchPage({ mode, go, url, theme = "dark" }: ResearchPageProp
           </Empty>
         ) : (
           <>
-            <Table<Rec> rows={d.strategies} rowKey={(r) => cell(r, "Hypothesis")} columns={strategyCols} />
+            <Table<Rec> rows={showAllStrategies ? d.strategies : d.strategies.slice(0, 15)} rowKey={(r) => cell(r, "Hypothesis")} columns={strategyCols} />
+            {d.strategies.length > 15 ? (
+              <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+                <span className="tiny">Showing {showAllStrategies ? d.strategies.length : 15} of {d.strategies.length} strategies</span>
+                <button type="button" className="btn small" onClick={() => setShowAllStrategies((v) => !v)}>
+                  {showAllStrategies ? "Show fewer strategies" : `Show all ${d.strategies.length} strategies`}
+                </button>
+              </div>
+            ) : null}
             <p className="tiny" style={{ margin: 0 }}>
               Trials counts every test run in the same family of ideas, failures included, and several ideas can share one family. It can
               therefore be larger than one idea's own trial budget.
@@ -893,7 +902,17 @@ export function ResearchPage({ mode, go, url, theme = "dark" }: ResearchPageProp
 
       <Section title="Approvals" id="rs-approvals">
         {!d.approvals.length ? <p className="muted small" style={{ margin: 0 }}>No strategy has been approved yet.</p> : (
-          <Table<Rec> rows={d.approvals} rowKey={(r) => cell(r, "Approval")} columns={approvalCols} />
+          <div className="stack" style={{ gap: 8 }}>
+            <Table<Rec> rows={showAllApprovals ? d.approvals : d.approvals.slice(0, 15)} rowKey={(r) => cell(r, "Approval")} columns={approvalCols} />
+            {d.approvals.length > 15 ? (
+              <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+                <span className="tiny">Showing {showAllApprovals ? d.approvals.length : 15} of {d.approvals.length} approvals</span>
+                <button type="button" className="btn small" onClick={() => setShowAllApprovals((v) => !v)}>
+                  {showAllApprovals ? "Show fewer approvals" : `Show all ${d.approvals.length} approvals`}
+                </button>
+              </div>
+            ) : null}
+          </div>
         )}
       </Section>
 

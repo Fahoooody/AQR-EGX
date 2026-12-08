@@ -28,12 +28,14 @@
 /* Existing pages and Simple View take the palette. Layout, density and components stay theirs. */
 :root[data-look="lit"][data-theme="dark"],
 :root[data-look="lit"][data-theme="dark"] .simple-ui {
-  --bg: #0a0914; --surface: #17152e; --surface-2: #1f1c3a; --border: #2e2b4a;
-  --text: #f6f4ff; --text-2: #d0cde3; --text-3: #b9b5d0;
-  --accent: #f6f4ff; --accent-text: #14122a; --accent-soft: rgb(212 245 90 / 14%);
+  --bg: #0a0914; --surface: #17152e; --surface-0: #0a0914; --surface-1: #14122a; --surface-2: #1f1c3a; --surface-3: #282447; --surface-4: #322d57; --border: #2e2b4a;
+  --glass-bg: rgb(20 18 42 / 0.80); --glass-bg-elevated: rgb(25 22 52 / 0.92);
+  --glass-border: rgb(255 255 255 / 0.14); --glass-border-strong: rgb(255 255 255 / 0.24);
+  --text: #f6f4ff; --text-1: #f6f4ff; --text-2: #d0cde3; --text-3: #b9b5d0;
+  --accent: #f6f4ff; --accent-text: #14122a; --on-accent: #14122a; --accent-soft: rgb(212 245 90 / 14%);
   --good: #86efc4; --good-soft: rgb(134 239 196 / 14%); --warn: #fbd47a; --warn-soft: rgb(251 212 122 / 14%);
   --bad: #fdb0a8; --bad-soft: rgb(253 176 168 / 14%); --neutral-soft: #201d38;
-  --demo: #fbd47a; --demo-bg: #2b220f; --real: #cfc6ff; --real-bg: #1a1640; --focus: #d4f55a;
+  --demo: #fbd47a; --demo-bg: #2b220f; --real: #cfc6ff; --real-bg: #1a1640; --focus: #d4f55a; --focus-ring: rgb(212 245 90 / 0.45);
   --up: #86efc4; --down: #fdb0a8; --chart-bg: #17152e; --chart-grid: #26233f;
   --chart-start: #b4a7f5; --chart-end: #b4a7f5;
   --radius: 16px; --shadow: inset 0 1px 0 rgb(255 255 255 / 16%), inset 0 0 0 1px rgb(255 255 255 / 8%);
@@ -137,11 +139,11 @@
 .l-tscroll { overflow-x: auto; border-radius: 12px; max-width: 100%; }
 .l-hint { font-size: var(--l-t-micro); color: var(--l-ink-2); margin: 0 0 6px; }
 .l-table { border-collapse: collapse; width: 100%; font-size: 14px; color: var(--l-ink); }
-.l-table caption { text-align: left; font-size: var(--l-t-small); color: var(--l-ink-2); padding-bottom: 8px; }
-.l-table th { background: none; font-weight: 600; font-size: var(--l-t-small); color: var(--l-ink-2); text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--l-rule-2); white-space: nowrap; }
+.l-table caption { text-align: start; font-size: var(--l-t-small); color: var(--l-ink-2); padding-bottom: 8px; }
+.l-table th { background: none; font-weight: 600; font-size: var(--l-t-small); color: var(--l-ink-2); text-align: start; padding: 7px 10px; border-bottom: 1px solid var(--l-rule-2); white-space: nowrap; }
 .l-table td { padding: 7px 10px; border-bottom: 1px solid var(--l-rule); vertical-align: top; white-space: nowrap; }
 .l-table td.l-w { white-space: normal; min-width: 230px; }
-.l-table td.l-n, .l-table th.l-n { text-align: right; white-space: nowrap; }
+.l-table td.l-n, .l-table th.l-n { text-align: end; white-space: nowrap; }
 .l-table tbody th { font-size: 14px; color: var(--l-ink); border-bottom: 1px solid var(--l-rule); }
 .l-table tbody tr:last-child td, .l-table tbody tr:last-child th { border-bottom: 0; }
 
@@ -186,18 +188,13 @@ button.l-tube { cursor: pointer; } button.l-tube:hover { background: rgb(255 255
 .l-dots { min-height: 120px; border-radius: 16px; background-image: radial-gradient(rgb(255 255 255 / 24%) 1.4px, transparent 1.6px); background-size: 10px 10px; }
 .l-empty { padding: 6px; display: grid; gap: 10px; justify-items: start; }
 
-@media (max-width: 1180px) {
-  .l-s7, .l-s8 { grid-column: span 12; } .l-s3, .l-s4, .l-s5, .l-s6 { grid-column: span 6; }
-}
+@media (max-width: 1180px) { .l-s7, .l-s8 { grid-column: span 12; } .l-s3, .l-s4, .l-s5, .l-s6 { grid-column: span 6; } }
 @media (max-width: 720px) {
   :root[data-look="lit"] { --l-pad: 18px; --l-gap: 12px; }
   .l-s3, .l-s4, .l-s5, .l-s6, .l-s7, .l-s8, .l-s12 { grid-column: span 12; }
-  .l-seg button, .l-seg a, .l-btn { min-height: 44px; }
-  .l-seg { border-radius: 26px; }
-  .l-ev > summary { min-height: 44px; }
-  .l-track, .l-fill { width: 16px; margin-left: -8px; }
+  .l-seg button, .l-seg a, .l-btn { min-height: 44px; } .l-seg { border-radius: 26px; }
+  .l-ev > summary { min-height: 44px; } .l-track, .l-fill { width: 16px; margin-left: -8px; }
 }
-/* Motion only for people who have not asked to reduce it */
 @media (prefers-reduced-motion: no-preference) {
   .l-btn, .l-seg button, .l-seg a, .l-tube { transition: background var(--l-dur) var(--l-ease), color var(--l-dur) var(--l-ease); }
   .l-card { transition: box-shadow var(--l-dur) var(--l-ease); }

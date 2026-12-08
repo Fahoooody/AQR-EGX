@@ -337,6 +337,7 @@ export const System = z.object({
     }).nullable(),
     note: z.string(),
   }),
+  outage_summary: z.record(z.string(), z.unknown()).nullish(),
 });
 
 export const Freshness = z.object({
