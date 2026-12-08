@@ -2,7 +2,7 @@
 // After the selected report changes, the transaction forms never offer the previous report's securities while the new
 // report's securities are loading (integration review finding I1). Only the network reads are replaced.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setJournalStore } from "../pendingJournal";
 import type { TReportRef } from "../schemas";
@@ -29,6 +29,8 @@ vi.mock("../api", async (orig) => {
     ledger: () => Promise.resolve({ meta: META, data: { rows: [], correctable: [], account_id: "a", note: "" } }),
     equity: () => Promise.resolve({ meta: META, data: [] }),
     riskProfiles: () => Promise.resolve({ meta: META, data: { profiles: [], change_note: "" } }),
+    scannerPortfolio: () => Promise.resolve({ meta: META, data: { positions: {}, cash_egp: 0, excluded_tickers: [], trades: [] } }),
+    trackerPerformance: () => Promise.resolve({ meta: META, data: { performance_basis: "EMPTY", rows: [], trades: [], nav_series: [], total_equity_egp: 0, market_value_egp: 0, cash_egp: 0, unrealized_pnl_egp: 0, realized_pnl_egp: 0, total_pnl_egp: 0, total_fees_egp: 0, dividends_received_egp: 0, net_contributions_egp: 0, closed_trades_count: 0, trades_count: 0, methodology_note: "" } }),
   } };
 });
 
@@ -52,5 +54,18 @@ describe("report switch on the Portfolio page", () => {
     rerender(page("rep_2", "2026-03-06"));
     await screen.findByText(/Loading the report's securities/);
     expect(container.querySelector("option[value='SEC_OLD']")).toBeNull();
+  });
+
+  it("switches to the unified Tracked Book & Journal tab", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <PortfolioPage rid="rep_1" report={report("rep_1", "2026-03-05")} url={{ view: "portfolio" }} go={() => undefined} theme="light" mode="demo" />
+      </QueryClientProvider>,
+    );
+    const tab = await screen.findByRole("tab", { name: /Tracked Book & Journal/ });
+    fireEvent.click(tab);
+    expect(tab.getAttribute("aria-selected")).toBe("true");
+    expect(await screen.findByRole("heading", { name: /Tracked Book Attribution/ })).toBeTruthy();
   });
 });

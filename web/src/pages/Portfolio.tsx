@@ -1,11 +1,11 @@
-import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
-import { api } from "../api";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { api, invalidatePortfolioState } from "../api";
 import { DEMO_DATE_NOTE, defaultEntryDate } from "../dates";
 import { CashForm, CorrectionForm, RECOVERY_NOTE, TradeForm } from "../entryForms";
 import { day, FUNDING_LABEL, money, num, qty, toNumber, UNAVAILABLE, type UrlState } from "../lib";
 import type { TReportRef } from "../schemas";
-import { type Column, ContextLine, Empty, ErrorBox, Icon, Loading, Note, PriceStatus, Section, Table } from "../ui";
+import { type Column, ContextLine, Empty, ErrorBox, Icon, Loading, Note, Pill, PriceStatus, Section, Table, Tile } from "../ui";
 import { SimplePageNav } from "../simple/SimplePageNav";
 import { BCard, BHead, BPage } from "../shell/Bento";
 import { floorPct, pctLabel } from "./Overview";
@@ -14,6 +14,28 @@ import { ScrollRegion } from "../scrollRegion";
 import { changeFigure, changeSentence, DEFAULT_RANGE, valueChange, valueSeries, type ValueRange } from "./overview/valueHistory";
 
 type FormKind = "trade" | "cash" | "correction";
+type PortfolioViewTab = "ledger" | "tracker";
+
+function parseTrackerPositions(raw: string): { positions: Record<string, number>; avg_costs: Record<string, number> } {
+  const positions: Record<string, number> = {};
+  const avg_costs: Record<string, number> = {};
+  for (const line of raw.split(/\r?\n/)) {
+    const clean = line.trim();
+    if (!clean || clean.startsWith("#")) continue;
+    const parts = clean.split(/[\s,;]+/).filter(Boolean);
+    if (parts.length < 2) continue;
+    const tkr = parts[0]!.toUpperCase();
+    if (tkr === "TICKER" || tkr === "SYMBOL") continue;
+    const sh = Math.round(Number(parts[1]));
+    if (!Number.isFinite(sh) || sh <= 0) continue;
+    positions[tkr] = (positions[tkr] ?? 0) + sh;
+    if (parts.length >= 3) {
+      const c = Number(parts[2]);
+      if (Number.isFinite(c) && c > 0) avg_costs[tkr] = c;
+    }
+  }
+  return { positions, avg_costs };
+}
 
 export interface PortfolioPageProps {
   rid?: string;
@@ -25,11 +47,83 @@ export interface PortfolioPageProps {
 }
 
 export function PortfolioPage({ rid, report, mode, go }: PortfolioPageProps) {
+  const qc = useQueryClient();
+  const [viewTab, setViewTab] = useState<PortfolioViewTab>("ledger");
+  const tabRefs = useRef<Partial<Record<PortfolioViewTab, HTMLButtonElement | null>>>({});
   const pf = useQuery({ queryKey: ["portfolio", rid], queryFn: () => api.portfolio(rid!), enabled: !!rid });
   const secs = useQuery({ queryKey: ["securities", rid], queryFn: () => api.securities(rid!), enabled: !!rid });
   const ledger = useQuery({ queryKey: ["ledger"], queryFn: api.ledger });
   const equity = useQuery({ queryKey: ["equity"], queryFn: api.equity });
   const profiles = useQuery({ queryKey: ["profiles", rid], queryFn: () => api.riskProfiles(rid) });
+  const sp = useQuery({
+    queryKey: ["scanner-portfolio"],
+    queryFn: api.scannerPortfolio,
+    enabled: viewTab === "tracker",
+    retry: false,
+  });
+  const journalQ = useQuery({
+    queryKey: ["tracker-performance"],
+    queryFn: api.trackerPerformance,
+    enabled: viewTab === "tracker",
+    retry: false,
+  });
+  const spData = sp.data?.data;
+  const [cashDraft, setCashDraft] = useState("0");
+  const [posDraft, setPosDraft] = useState("");
+  const [exclDraft, setExclDraft] = useState("");
+  const [trackerMsg, setTrackerMsg] = useState<string | null>(null);
+  const savedPosDraft = useMemo(
+    () => (spData
+      ? Object.entries(spData.positions ?? {})
+          .map(([k, v]) => `${k} ${v}${spData.avg_costs?.[k] != null ? ` ${spData.avg_costs[k]}` : ""}`)
+          .join("\n")
+      : ""),
+    [spData],
+  );
+  useEffect(() => {
+    if (!spData) return;
+    setCashDraft(String(spData.cash_egp ?? 0));
+    setPosDraft(savedPosDraft);
+    setExclDraft((spData.excluded_tickers ?? []).join(", "));
+  }, [spData, savedPosDraft]);
+  const isTrackerDirty = Boolean(
+    spData &&
+    (posDraft !== savedPosDraft ||
+      cashDraft !== String(spData.cash_egp ?? 0) ||
+      exclDraft !== (spData.excluded_tickers ?? []).join(", ")),
+  );
+  const saveTrackerMut = useMutation({
+    mutationFn: api.saveScannerPortfolio,
+    onSuccess: (res) => {
+      setTrackerMsg(res.data.message);
+      void invalidatePortfolioState(qc);
+    },
+    onError: (err) => setTrackerMsg(err instanceof Error ? err.message : String(err)),
+  });
+  const switchPortfolioTab = (next: PortfolioViewTab) => {
+    if (
+      viewTab === "tracker" &&
+      next !== "tracker" &&
+      isTrackerDirty &&
+      !window.confirm("You have unsaved Tracked Book edits. Discard draft and switch tabs?")
+    ) {
+      return false;
+    }
+    setViewTab(next);
+    return true;
+  };
+  const onViewTabKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const order: PortfolioViewTab[] = ["ledger", "tracker"];
+    const idx = order.indexOf(viewTab);
+    let nextIdx = idx;
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft") nextIdx = (idx + 1) % order.length;
+    else if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = order.length - 1;
+    else return;
+    e.preventDefault();
+    const target = order[nextIdx];
+    if (target && switchPortfolioTab(target)) tabRefs.current[target]?.focus();
+  };
   const [tab, setTab] = useState<FormKind>(() => (rid ? "trade" : "cash"));
   useEffect(() => {
     if (!rid) setTab("cash");
@@ -84,6 +178,124 @@ export function PortfolioPage({ rid, report, mode, go }: PortfolioPageProps) {
           ? <>Your holdings and cash as recorded in the report for <strong>{day(report.as_of_session)}</strong>.</>
           : "Your live recorded ledger, cash entry and risk profiles. Report-based holdings and suggestions appear after a daily report is issued."}
       </p>
+      <div className="ob-row ob-wrap">
+        <div className="seg ob-seg" role="tablist" aria-label="Portfolio sections" onKeyDown={onViewTabKeyDown}>
+          <button
+            ref={(el) => { tabRefs.current.ledger = el; }}
+            type="button"
+            role="tab"
+            id="pf-tab-ledger"
+            aria-selected={viewTab === "ledger"}
+            aria-controls="pf-panel-ledger"
+            tabIndex={viewTab === "ledger" ? 0 : -1}
+            onClick={() => { void switchPortfolioTab("ledger"); }}
+          >
+            Audited Ledger &amp; Holdings
+          </button>
+          <button
+            ref={(el) => { tabRefs.current.tracker = el; }}
+            type="button"
+            role="tab"
+            id="pf-tab-tracker"
+            aria-selected={viewTab === "tracker"}
+            aria-controls="pf-panel-tracker"
+            tabIndex={viewTab === "tracker" ? 0 : -1}
+            onClick={() => { void switchPortfolioTab("tracker"); }}
+          >
+            Tracked Book &amp; Journal
+          </button>
+        </div>
+      </div>
+      {viewTab === "tracker" ? (
+        <div role="tabpanel" id="pf-panel-tracker" aria-labelledby="pf-tab-tracker" className="stack">
+          <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+            <h2 style={{ margin: 0 }}>Tracked Book Attribution &amp; Trade Journal</h2>
+            <a className="btn small" href={api.trackerTradesExportUrl()} download>Export Trades CSV</a>
+          </div>
+          {journalQ.isLoading ? <Loading what="Loading tracked book attribution" /> : journalQ.error ? (
+            <ErrorBox error={journalQ.error} />
+          ) : journalQ.data?.data ? (() => {
+            const j = journalQ.data.data;
+            return (
+              <>
+                <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
+                  <Pill tone={j.performance_basis === "ACTUAL_TRACKED" ? "good" : "warn"}>
+                    {j.performance_basis === "ACTUAL_TRACKED" ? "ACTUAL TRACKED" : j.performance_basis === "HYPOTHETICAL_STATIC_HOLDINGS" ? "HYPOTHETICAL STATIC" : "EMPTY"}
+                  </Pill>
+                  {j.twrr_pct != null ? <Pill tone="info">TWRR {j.twrr_pct >= 0 ? "+" : ""}{j.twrr_pct}%</Pill> : null}
+                  {j.as_of_date ? <span className="tiny">As of {day(j.as_of_date)}</span> : null}
+                </div>
+                {j.methodology_note ? <Note tone="neutral">{j.methodology_note}</Note> : null}
+                <div className="tiles">
+                  <Tile label="Total Tracker Equity" value={`${num(j.total_equity_egp)} EGP`} help={`Holdings ${num(j.market_value_egp)} · Cash ${num(j.cash_egp)}`} />
+                  <Tile label="Total Book P&L" value={`${j.total_pnl_egp >= 0 ? "+" : ""}${num(j.total_pnl_egp)} EGP`} help={`Unrl ${num(j.unrealized_pnl_egp)} · Realized ${num(j.realized_pnl_egp)}`} />
+                  <Tile label="Closed Win Rate" value={j.win_rate_pct != null ? `${j.win_rate_pct}%` : UNAVAILABLE} help={`${j.closed_trades_count} closed / ${j.trades_count} fills`} />
+                  <Tile label="Fees & Dividends" value={`${num(j.total_fees_egp)} EGP`} help={`Dividends ${num(j.dividends_received_egp)} · Net CF ${num(j.net_contributions_egp)}`} />
+                </div>
+                <Section title="Per-Ticker P&L Attribution" id="pf-trk-attr">
+                  <Table rowKey={(r) => r.ticker} rows={j.rows} empty="No tracked positions recorded yet." columns={[
+                    { key: "t", label: "Ticker", render: (r) => <strong>{r.ticker}</strong> },
+                    { key: "sh", label: "Shares", num: true, render: (r) => qty(r.shares) },
+                    { key: "wt", label: "Weight", num: true, render: (r) => `${r.weight_pct}%` },
+                    { key: "ac", label: "Avg Cost", num: true, render: (r) => (r.avg_cost_egp == null ? UNAVAILABLE : num(r.avg_cost_egp)) },
+                    { key: "cl", label: "Close", num: true, render: (r) => (r.last_close == null ? UNAVAILABLE : num(r.last_close)) },
+                    { key: "mv", label: "Value (EGP)", num: true, render: (r) => num(r.market_value_egp) },
+                    { key: "un", label: "Unrealized", num: true, render: (r) => num(r.unrealized_pnl_egp) },
+                    { key: "rz", label: "Realized", num: true, render: (r) => num(r.realized_pnl_egp) },
+                  ]} />
+                </Section>
+                <Section title={`Trade Journal (${j.trades_count})`} id="pf-trk-journal">
+                  <Table
+                    rowKey={(r) => r._k}
+                    rows={j.trades.slice(0, 30).map((r, i) => ({ ...r, _k: `${r.ts}-${r.ticker}-${i}` }))}
+                    empty="No tracked fills recorded yet."
+                    columns={[
+                    { key: "ts", label: "Date", render: (r) => r.ts.slice(0, 10) || UNAVAILABLE },
+                    { key: "s", label: "Side", render: (r) => <strong>{r.side}</strong> },
+                    { key: "t", label: "Ticker", render: (r) => <strong>{r.ticker}</strong> },
+                    { key: "q", label: "Shares", num: true, render: (r) => qty(r.shares) },
+                    { key: "p", label: "Price", num: true, render: (r) => num(r.price) },
+                    { key: "f", label: "Fees", num: true, render: (r) => num(r.fees) },
+                    { key: "rz", label: "Realized", num: true, render: (r) => (r.realized_pnl == null ? UNAVAILABLE : num(r.realized_pnl)) },
+                  ]} />
+                </Section>
+              </>
+            );
+          })() : null}
+          <Section title="Holdings & Exclusions Draft" id="pf-trk-edit">
+            <form className="card stack" style={{ gap: 10 }} onSubmit={(e) => {
+              e.preventDefault();
+              const { positions, avg_costs } = parseTrackerPositions(posDraft);
+              const cash_egp = Math.max(0, Number(cashDraft) || 0);
+              const excluded_tickers = exclDraft.split(",").map((x) => x.trim().toUpperCase()).filter(Boolean);
+              saveTrackerMut.mutate({
+                positions, cash_egp, excluded_tickers, avg_costs,
+                alert_drawdown_52w_pct: spData?.alert_drawdown_52w_pct ?? 12,
+                alert_stop_loss_pct: spData?.alert_stop_loss_pct ?? 10,
+              });
+            }}>
+              <div className="grid2">
+                <label className="field">Settled Cash (EGP)
+                  <input value={cashDraft} onChange={(e) => setCashDraft(e.target.value)} dir="ltr" />
+                </label>
+                <label className="field">Excluded Tickers (comma separated)
+                  <input value={exclDraft} onChange={(e) => setExclDraft(e.target.value)} placeholder="e.g. BIOC, ADIB" dir="ltr" />
+                </label>
+              </div>
+              <label className="field">Positions (<code>TICKER SHARES [AVG_COST]</code>)
+                <textarea rows={4} value={posDraft} onChange={(e) => setPosDraft(e.target.value)} dir="ltr" placeholder="COMI 500 92.5" />
+              </label>
+              <div className="row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                <span className="tiny">{trackerMsg ?? (isTrackerDirty ? "Unsaved changes in draft." : "Matches saved tracker snapshot.")}</span>
+                <button type="submit" className="btn primary" disabled={saveTrackerMut.isPending}>
+                  {saveTrackerMut.isPending ? "Saving…" : "Save Tracker"}
+                </button>
+              </div>
+            </form>
+          </Section>
+        </div>
+      ) : (
+        <div role="tabpanel" id="pf-panel-ledger" aria-labelledby="pf-tab-ledger" className="stack">
       {pf.data ? <ContextLine meta={pf.data.meta} /> : ledger.data ? <ContextLine meta={ledger.data.meta} /> : null}
       {rid && pf.error ? <ErrorBox error={pf.error} /> : null}
 
@@ -284,6 +496,8 @@ export function PortfolioPage({ rid, report, mode, go }: PortfolioPageProps) {
           ) : <Loading />}
         </div>
       </details>
+        </div>
+      )}
     </BPage>
   );
 }

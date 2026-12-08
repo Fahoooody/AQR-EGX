@@ -174,7 +174,16 @@ export function App() {
   const go = useCallback((patch: Partial<UrlState>, push = false) => {
     setUrl((cur) => {
       const next = { ...cur, ...patch };
-      if (next.view !== "market" || (patch.view && !("marketView" in patch))) delete next.marketView;
+      const viewChanged = Boolean(patch.view && patch.view !== cur.view);
+      if (next.view !== "stock" && next.view !== "workspace" && (viewChanged || !("stock" in patch))) delete next.stock;
+      if (next.view !== "market") {
+        delete next.market;
+        delete next.marketView;
+      } else if (viewChanged && !("marketView" in patch)) {
+        delete next.marketView;
+      }
+      if (next.view !== "research" && !("q" in patch)) delete next.q;
+      if (next.view !== "terminal" && next.view !== "system" && !("series" in patch)) delete next.series;
       // the terminal's workspace and panel belong to the terminal: leaving it drops them, so an address never mixes a
       // page with a workspace (and a page address cannot be mistaken for an old terminal address)
       if (next.view !== "terminal" && !("ws" in patch)) { delete next.ws; delete next.panel; }

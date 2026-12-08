@@ -1,4 +1,4 @@
-import { stamp } from "../lib";
+import { isHttpUrl, stamp } from "../lib";
 import type { TOfficialNoticeFeed } from "../schemas";
 import { Note, Section } from "../ui";
 
@@ -20,7 +20,9 @@ export function OfficialNotices({ feed, isin }: { feed?: TOfficialNoticeFeed | n
       {!feed ? <p className="small">No official notice status was returned.</p> : <>
         <ul className="points small">{feed.sources.map((source) => (
           <li key={source.publisher}>
-            <a href={source.index_url} target="_blank" rel="noopener noreferrer">{source.publisher}</a>
+            {isHttpUrl(source.index_url)
+              ? <a href={source.index_url} target="_blank" rel="noopener noreferrer">{source.publisher}</a>
+              : <span>{source.publisher}</span>}
             {" · "}{STATES[source.state]}{source.checked_at ? ` · checked ${stamp(source.checked_at)}` : ""}
             {" · "}{source.detail}
             {source.last_notice_check && source.last_notice_check !== source.checked_at
@@ -34,7 +36,9 @@ export function OfficialNotices({ feed, isin }: { feed?: TOfficialNoticeFeed | n
           {items.map((n) => <li key={`${n.publisher}-${n.notice_id}`}>
             <strong>{KINDS[n.kind]} · <bdi dir="auto">{n.title}</bdi></strong>
             <div className="small">
-              <a href={n.source_url} target="_blank" rel="noopener noreferrer">{n.publisher} source</a>
+              {isHttpUrl(n.source_url)
+                ? <a href={n.source_url} target="_blank" rel="noopener noreferrer">{n.publisher} source</a>
+                : <span>{n.publisher} source</span>}
               {n.isin ? ` · ${n.isin}` : " · Market"}
               {n.published_on ? ` · published ${n.published_on}` : " · publication date unavailable"}
               {" · checked "}{stamp(n.checked_at)}{" · recorded "}{stamp(n.recorded_at)}

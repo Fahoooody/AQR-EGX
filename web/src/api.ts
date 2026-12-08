@@ -1,5 +1,6 @@
 // The only way the interface talks to the EGX services. Reads are plain GETs; writes carry the per-launch session token
 // and are sent only to this page's own origin. Every response is validated against its schema before use.
+import type { QueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import * as S from "./schemas";
 
@@ -391,6 +392,34 @@ export const api = {
   aerSync: (body: { quotes_only?: boolean; news_only?: boolean; disclosures_only?: boolean } = {}) =>
     send("POST", "/actions/aer-sync", body, S.AerSyncOut),
 };
+
+export async function invalidateMarketData(qc: QueryClient): Promise<void> {
+  await qc.invalidateQueries({ queryKey: ["market-status"] });
+  await Promise.all([
+    qc.invalidateQueries({ queryKey: ["market-pulse"] }),
+    qc.invalidateQueries({ queryKey: ["market-securities"] }),
+    qc.invalidateQueries({ queryKey: ["market-security"] }),
+    qc.invalidateQueries({ queryKey: ["market-history"] }),
+    qc.invalidateQueries({ queryKey: ["aer"] }),
+    qc.invalidateQueries({ queryKey: ["collection-catch-up"] }),
+    qc.invalidateQueries({ queryKey: ["research-corporate-actions"] }),
+    qc.invalidateQueries({ queryKey: ["research-fundamentals"] }),
+    qc.invalidateQueries({ queryKey: ["research-disclosures"] }),
+  ]);
+}
+
+export async function invalidatePortfolioState(qc: QueryClient): Promise<void> {
+  await Promise.all([
+    qc.invalidateQueries({ queryKey: ["ledger"] }),
+    qc.invalidateQueries({ queryKey: ["portfolio"] }),
+    qc.invalidateQueries({ queryKey: ["equity"] }),
+    qc.invalidateQueries({ queryKey: ["scanner-portfolio"] }),
+    qc.invalidateQueries({ queryKey: ["tracker-performance"] }),
+    qc.invalidateQueries({ queryKey: ["lakehouse", "alpha-scanner"] }),
+    qc.invalidateQueries({ queryKey: ["daily-brief"] }),
+    qc.invalidateQueries({ queryKey: ["aer"] }),
+  ]);
+}
 
 export const fetchScorecards = api.scorecards;
 

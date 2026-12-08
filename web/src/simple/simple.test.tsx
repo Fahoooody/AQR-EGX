@@ -144,6 +144,12 @@ describe("Simple View asset search", () => {
     fireEvent.change(search, { target: { value: "DEMO-FXA" } });
     expect(await screen.findByRole("option", { name: /FXA.*Fixture Alpha Bank/ })).toBeTruthy();
   });
+  it("stays enabled without a daily report and searches market securities", () => {
+    mount(<SimpleSearch go={vi.fn()} />);
+    const search = screen.getByRole("combobox") as HTMLInputElement;
+    expect(search.disabled).toBe(false);
+    expect(search.placeholder).toContain("Search EGX tickers");
+  });
 });
 
 describe("Simple View history controls", () => {

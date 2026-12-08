@@ -83,9 +83,12 @@ describe("the widget home (T-053)", () => {
     expect(screen.getByText("Portfolio", { selector: ".aq-crumb strong" })).toBeTruthy();
   });
 
-  it("keeps old addresses working: Simple View pages and terminal workspaces", async () => {
+  it("keeps old addresses working: Simple View pages, view=advanced, and terminal workspaces", async () => {
     open("?ui=simple&view=portfolio");
     expect(await screen.findByText("Portfolio", { selector: ".aq-crumb strong" })).toBeTruthy();
+    cleanup();
+    open("?view=advanced&ws=research");
+    expect(await screen.findByRole("tab", { name: "Research" })).toBeTruthy();
     cleanup();
     open("?view=overview&ws=data");
     expect(await screen.findByRole("tab", { name: "Data" })).toBeTruthy();

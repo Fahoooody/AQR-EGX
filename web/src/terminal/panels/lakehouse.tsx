@@ -3,7 +3,7 @@
 // export route with the same filters. Nothing here places an order, recommends anything or writes to the lakehouse.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useContext, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import { api, getBinary, type LakeQuery } from "../../api";
+import { api, getBinary, invalidateMarketData, invalidatePortfolioState, type LakeQuery } from "../../api";
 import { useT } from "../../i18n";
 import { TermCtx } from "../context";
 import { Chip, Metrics, Pane, TError, TLoading } from "../kit";
@@ -758,10 +758,7 @@ export function AlphaScannerPanel() {
     onSuccess: (res) => {
       setTrackerMsg(res.data.message);
       setPendingLog(null);
-      void qc.invalidateQueries({ queryKey: ["scanner-portfolio"] });
-      void qc.invalidateQueries({ queryKey: ["tracker-performance"] });
-      void qc.invalidateQueries({ queryKey: ["lakehouse", "alpha-scanner"] });
-      void qc.invalidateQueries({ queryKey: ["daily-brief"] });
+      void invalidatePortfolioState(qc);
     },
     onError: (err) => setTrackerMsg(err instanceof Error ? err.message : String(err)),
   });
@@ -770,6 +767,7 @@ export function AlphaScannerPanel() {
     mutationFn: () => api.runEodRefresh(),
     onSuccess: (res) => {
       setEodMsg(res.data.message);
+      void invalidateMarketData(qc);
       void qc.invalidateQueries({ queryKey: ["lakehouse"] });
       void qc.invalidateQueries({ queryKey: ["daily-brief"] });
     },
@@ -815,6 +813,31 @@ export function AlphaScannerPanel() {
     queryFn: api.trackerPerformance,
     enabled: activeTab === "journal",
   });
+  const savedPosDraft = spData
+    ? Object.entries(spData.positions ?? {})
+        .map(([k, v]) => `${k} ${v}${spData.avg_costs?.[k] != null ? ` ${spData.avg_costs[k]}` : ""}`)
+        .join("\n")
+    : "";
+  const isTrackerDirty = Boolean(
+    spData &&
+    (posDraft !== savedPosDraft ||
+      cashDraft !== String(spData.cash_egp ?? 0) ||
+      exclDraft !== (spData.excluded_tickers ?? []).join(", ") ||
+      ddAlertDraft !== String(spData.alert_drawdown_52w_pct ?? 12) ||
+      slAlertDraft !== String(spData.alert_stop_loss_pct ?? 10)),
+  );
+  const selectAlphaTab = (nextTab: AlphaSubTab) => {
+    if (
+      activeTab === "tracker" &&
+      nextTab !== "tracker" &&
+      isTrackerDirty &&
+      !window.confirm("You have unsaved Holdings & Exclusions edits. Switch tabs and discard your draft?")
+    ) {
+      return false;
+    }
+    setActiveTab(nextTab);
+    return true;
+  };
   const onTabKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const idx = ALPHA_TABS.findIndex((x) => x.id === activeTab);
     let nextIdx = idx;
@@ -826,8 +849,7 @@ export function AlphaScannerPanel() {
     e.preventDefault();
     const nextTab = ALPHA_TABS[nextIdx]?.id;
     if (!nextTab) return;
-    setActiveTab(nextTab);
-    tabRefs.current[nextTab]?.focus();
+    if (selectAlphaTab(nextTab)) tabRefs.current[nextTab]?.focus();
   };
   const d = q.data?.data;
   const topSectors = d ? Object.entries(d.sector_weights).slice(0, 4).map(([s, w]) => `${s} ${w}%`).join(" · ") : "";
@@ -978,7 +1000,7 @@ export function AlphaScannerPanel() {
             aria-selected={activeTab === tab.id}
             aria-controls={`alpha-panel-${tab.id}`}
             tabIndex={activeTab === tab.id ? 0 : -1}
-            onClick={() => setActiveTab(tab.id)}
+            onClick={() => { void selectAlphaTab(tab.id); }}
           >
             {tab.label}
           </button>
