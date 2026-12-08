@@ -21,6 +21,7 @@ they stay the user's confirmed assumptions. ``sector_scatter`` places each ISIN 
 """
 from __future__ import annotations
 
+from contextlib import closing
 from datetime import datetime
 from typing import Any, Callable
 
@@ -204,6 +205,31 @@ SUGGEST = {"book_value": "book_value", "roe": "roe", "net_debt": "net_debt", "sh
 _CONFIRM = "SUGGESTED from point-in-time fundamentals: confirm each as your own assumption before using it"
 
 
+def _normalize_fund_rows(df: pd.DataFrame, con: Any, knowledge_ts: datetime) -> pd.DataFrame:
+    """Ensure ``total_equity`` maps to ``book_value`` and ``fundamentals_snapshot`` fills ``shares_outstanding``."""
+    out = df.copy()
+    if not out.empty and "field" in out.columns:
+        fields_present = set(out["field"].astype(str))
+        if "book_value" not in fields_present and "total_equity" in fields_present:
+            eq_rows = out[out["field"] == "total_equity"].copy()
+            eq_rows["field"] = "book_value"
+            out = pd.concat([out, eq_rows], ignore_index=True)
+        if "shares_outstanding" not in fields_present:
+            try:
+                snap = con.execute(
+                    "SELECT isin, 'shares_outstanding' AS field, CAST(value AS DOUBLE) AS value, "
+                    "CAST(as_of_date AS DATE) AS as_of_date, available_at, NULL AS fact_id "
+                    "FROM fundamentals_snapshot WHERE field='shares_outstanding' AND available_at <= ? "
+                    "QUALIFY row_number() OVER (PARTITION BY isin ORDER BY available_at DESC) = 1",
+                    [knowledge_ts],
+                ).df()
+                if not snap.empty:
+                    out = pd.concat([out, snap], ignore_index=True)
+            except Exception:
+                pass
+    return out
+
+
 def _latest(df: pd.DataFrame) -> dict[str, pd.Series]:
     """Per field, the row with the latest as_of_date."""
     return {f: g.sort_values("as_of_date").iloc[-1] for f, g in df.groupby("field")}
@@ -212,7 +238,8 @@ def _latest(df: pd.DataFrame) -> dict[str, pd.Series]:
 def fill_from_lakehouse(home: Any, isin: str, knowledge_ts: datetime) -> dict[str, Any]:
     """Suggested inputs (book value, ROE, net debt, shares, last dividend) with their source facts. Refuses when the
     lakehouse has no ``fundamentals`` table or nothing for ``isin`` known at ``knowledge_ts``."""
-    df = fundamentals_asof(Lakehouse(home).connect(), knowledge_ts)
+    with closing(Lakehouse(home).connect()) as con:
+        df = _normalize_fund_rows(fundamentals_asof(con, knowledge_ts), con, knowledge_ts)
     df = df[df["isin"] == isin]
     if df.empty:
         raise MethodRefused(f"no fundamentals for {isin} known at {knowledge_ts.isoformat()}")
@@ -240,10 +267,11 @@ def sector_scatter(home: Any, knowledge_ts: datetime, x: str, y: str) -> dict[st
     counted, never filled with 0."""
     if x not in SCATTER or y not in SCATTER:
         raise MethodRefused(f"x and y must be among {sorted(SCATTER)}")
-    con = Lakehouse(home).connect()
-    fund = fundamentals_asof(con, knowledge_ts)
-    closes = closes_asof(con, knowledge_ts)
-    px = {i: g.sort_values("trade_date").iloc[-1] for i, g in closes.groupby("isin")}
+    with closing(Lakehouse(home).connect()) as con:
+        fund = _normalize_fund_rows(fundamentals_asof(con, knowledge_ts), con, knowledge_ts)
+        isins_need = sorted(fund["isin"].dropna().astype(str).unique().tolist())
+        closes = closes_asof(con, knowledge_ts, isins=isins_need) if isins_need else pd.DataFrame(columns=["isin", "trade_date", "close", "volume", "tier"])
+    px = {i: g.sort_values("trade_date").iloc[-1] for i, g in closes.groupby("isin")} if not closes.empty else {}
     need = {"shares_outstanding", *SCATTER[x][0], *SCATTER[y][0]}
     points, omitted = [], 0
     for isin, g in fund.groupby("isin"):

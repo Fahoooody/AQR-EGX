@@ -7,18 +7,18 @@
 //   * ``admission.research_admission``, which is the analytical admission and is shown as its own field, unchanged.
 // A value the snapshot does not carry is shown as "not stated" (the source said nothing) or "Not available" (the snapshot
 // carries no such figure). Neither is ever shown as zero, and no number here is computed by this page.
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type ReactNode } from "react";
-import { api, ApiError } from "../api";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { api, ApiError, invalidateMarketData } from "../api";
 import { DatedLine } from "../charts";
-import { day, money, num, stamp, toNumber, UNAVAILABLE, type UrlState } from "../lib";
+import { day, isHttpUrl, money, num, stamp, toNumber, UNAVAILABLE, type UrlState } from "../lib";
 import type {
+  TAerEventRow, TAerNewsRow, TAerQuoteRow,
   TMarketAnnouncement, TMarketComponent, TMarketCorporateAction, TMarketDataStatus, TMarketFinancialSummary,
   TMarketSecurityCard, TMarketSecurityRow, TMarketStates, TOfficialNoticeFeed,
 } from "../schemas";
 import { SimplePageNav } from "../simple/SimplePageNav";
 import { OfficialNotices } from "./OfficialNotices";
-import { LiveMarketFeed } from "./Aer";
 import { MarketPulse } from "./MarketPulse";
 import { BCard, BHead, BPage } from "../shell/Bento";
 import { TickStrip } from "./overview/charts";
@@ -1057,7 +1057,52 @@ function SecurityDetail({ isin, invalid, theme, feed }: { isin: string; invalid:
   );
 }
 
-// ------------------------------------------------------------------------------------------------ the page
+// ------------------------------------------------------------------------------------------------ the unified 4-tab Market Data page
+
+type MarketTabId = "screener" | "pulse" | "dividends" | "news";
+type LiveSegment = "All" | "Portfolio" | "Watchlist";
+type SentimentFilter = "All" | "Bullish" | "Bearish" | "Neutral";
+type LiveSortCol = "ticker" | "name" | "sector" | "close" | "change_pct" | "div_yield" | "pe_ttm" | "market_cap" | "volume";
+
+const MARKET_TABS: readonly { id: MarketTabId; label: string; marketView?: UrlState["marketView"]; sub: string }[] = [
+  { id: "screener", label: "Screener & quotes", marketView: undefined, sub: "Collected market snapshot & live EGX screener · research only" },
+  { id: "pulse", label: "Movers & breadth", marketView: "pulse", sub: "What changed · retained EGX records & 24h breadth" },
+  { id: "dividends", label: "Dividends & actions", marketView: "dividends", sub: "Upcoming dividend events & corporate actions · research only" },
+  { id: "news", label: "News & disclosures", marketView: "news", sub: "Classified disclosures, material news & official notices" },
+];
+
+function cairoTodayIso(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Africa/Cairo", year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(new Date());
+}
+
+function countdownBadge(eventDate: string | null | undefined, todayIso: string): { label: string; tone: Tone } {
+  if (!eventDate) return { label: "TBD", tone: "neutral" };
+  const t0 = Date.parse(`${todayIso}T00:00:00Z`);
+  const t1 = Date.parse(`${eventDate.slice(0, 10)}T00:00:00Z`);
+  if (!Number.isFinite(t0) || !Number.isFinite(t1)) return { label: eventDate, tone: "neutral" };
+  const days = Math.round((t1 - t0) / 86_400_000);
+  if (days === 0) return { label: "Today", tone: "warn" };
+  if (days > 0) return { label: `In ${days}d`, tone: "info" };
+  return { label: `${Math.abs(days)}d ago`, tone: "neutral" };
+}
+
+function formatCairoTimestamp(iso: string | null | undefined): string {
+  if (!iso) return "Not synced yet";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Africa/Cairo", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hour12: false,
+  }).format(d) + " Cairo";
+}
+
+function filterLiveRows<T extends { ticker?: string | null }>(rows: T[], segment: LiveSegment, wanted: Set<string>): T[] {
+  if (segment === "All") return rows;
+  if (!wanted.size) return [];
+  return rows.filter((r) => r.ticker && wanted.has(r.ticker.toUpperCase()));
+}
 
 interface MarketDataPageProps {
   url: UrlState;
@@ -1067,44 +1112,28 @@ interface MarketDataPageProps {
 }
 
 export function MarketDataPage({ url, go, theme, mode }: MarketDataPageProps) {
-  const live = url.marketView === "live";
-  const pulse = url.marketView === "pulse";
-  const navigation = (
-    <div className="ob-row ob-wrap">
-      <div className="seg ob-seg" role="group" aria-label="Market data sections">
-        <button type="button" aria-pressed={!live && !pulse} onClick={() => go({ marketView: undefined }, true)}>Market snapshot</button>
-        <button type="button" aria-pressed={pulse} onClick={() => go({ marketView: "pulse" }, true)}>What changed</button>
-        <button type="button" aria-pressed={live} onClick={() => go({ marketView: "live" }, true)}>Quotes, dividends &amp; news</button>
-      </div>
-    </div>
-  );
-  if (pulse) {
-    return (
-      <BPage title="Market data" sub="What changed · retained EGX records">
-        {navigation}
-        <MarketPulse openSecurity={(isin) => {
-          const invalid = url.invalid?.filter((key) => key !== "market");
-          go({ market: isin, marketView: undefined, invalid: invalid?.length ? invalid : undefined }, true);
-        }} />
-      </BPage>
-    );
-  }
-  if (live) {
-    return (
-      <BPage title="Market data" sub="Quotes, dividends and news · research only">
-        {navigation}
-        <LiveMarketFeed mode={mode} />
-      </BPage>
-    );
-  }
-  return <MarketSnapshot url={url} go={go} theme={theme} navigation={navigation} />;
-}
-
-function MarketSnapshot({ url, go, theme, navigation }: Omit<MarketDataPageProps, "mode"> & { navigation: ReactNode }) {
-  const status = useQuery({ queryKey: ["market-status"], queryFn: api.marketStatus, retry: false });
   const qc = useQueryClient();
+  const activeTab: MarketTabId =
+    url.marketView === "pulse" ? "pulse"
+      : url.marketView === "dividends" ? "dividends"
+        : url.marketView === "news" ? "news"
+          : "screener";
+  const tabMeta = MARKET_TABS.find((t) => t.id === activeTab) ?? MARKET_TABS[0]!;
+  const tabRefs = useRef<Partial<Record<MarketTabId, HTMLButtonElement | null>>>({});
+
+  const status = useQuery({ queryKey: ["market-status"], queryFn: api.marketStatus, retry: false });
+  const liveQuery = useQuery({ queryKey: ["aer"], queryFn: api.aerOverview, retry: false });
+
+  const [segment, setSegment] = useState<LiveSegment>("All");
+  const [includeRecent, setIncludeRecent] = useState(false);
+  const [materialOnly, setMaterialOnly] = useState(false);
+  const [sentimentFilter, setSentimentFilter] = useState<SentimentFilter>("All");
+  const [liveSearch, setLiveSearch] = useState("");
+  const [sortCol, setSortCol] = useState<LiveSortCol>("market_cap");
+  const [sortAsc, setSortAsc] = useState(false);
   const [text, setText] = useState("");
   const [q, setQ] = useState("");
+
   useEffect(() => {
     const next = text.trim();
     if (next === q) return;
@@ -1112,15 +1141,15 @@ function MarketSnapshot({ url, go, theme, navigation }: Omit<MarketDataPageProps
     return () => clearTimeout(t);
   }, [text, q]);
 
-  // Re-read what the service serves. The status is re-read first so the others fetch against the snapshot it now names;
-  // this never starts a collection or a build, and it changes no admission.
+  const syncMut = useMutation({
+    mutationFn: () => api.aerSync({}),
+    onSuccess: (res) => {
+      if (res.data.ok) void invalidateMarketData(qc);
+    },
+  });
+
   const refresh = async () => {
-    await qc.invalidateQueries({ queryKey: ["market-status"] });
-    await Promise.all([
-      qc.invalidateQueries({ queryKey: ["market-securities"] }),
-      qc.invalidateQueries({ queryKey: ["market-security"] }),
-      qc.invalidateQueries({ queryKey: ["market-history"] }),
-    ]);
+    await invalidateMarketData(qc);
   };
   const refreshing = status.isFetching && !status.isLoading;
 
@@ -1137,7 +1166,70 @@ function MarketSnapshot({ url, go, theme, navigation }: Omit<MarketDataPageProps
   const invalidPick = !!url.invalid?.includes("market");
   const pick = (r: TMarketSecurityRow) => {
     const invalid = url.invalid?.filter((x) => x !== "market");
-    go({ market: r.isin, invalid: invalid?.length ? invalid : undefined }, true);
+    go({ market: r.isin, marketView: undefined, invalid: invalid?.length ? invalid : undefined }, true);
+  };
+
+  const ld = liveQuery.data?.data;
+  const portfolioSet = useMemo(() => new Set((ld?.holdings.portfolio ?? []).map((t) => t.toUpperCase())), [ld]);
+  const watchlistSet = useMemo(() => new Set((ld?.holdings.watchlist ?? []).map((t) => t.toUpperCase())), [ld]);
+  const activeSet = segment === "Portfolio" ? portfolioSet : watchlistSet;
+  const todayIso = useMemo(() => cairoTodayIso(), []);
+  const liveQuotes = useMemo(() => filterLiveRows<TAerQuoteRow>(ld?.quotes ?? [], segment, activeSet), [ld, segment, activeSet]);
+  const eventsAll = useMemo(() => filterLiveRows<TAerEventRow>(ld?.events ?? [], segment, activeSet), [ld, segment, activeSet]);
+  const newsAll = useMemo(() => filterLiveRows<TAerNewsRow>(ld?.news ?? [], segment, activeSet), [ld, segment, activeSet]);
+  const upcomingEvents = useMemo(
+    () => eventsAll.filter((ev) => !ev.event_date || ev.event_date >= todayIso),
+    [eventsAll, todayIso],
+  );
+  const shownEvents = includeRecent ? eventsAll : upcomingEvents;
+  const shownNews = useMemo(
+    () => newsAll.filter((item) => (!materialOnly || item.is_material) && (sentimentFilter === "All" || item.sentiment === sentimentFilter)),
+    [newsAll, materialOnly, sentimentFilter],
+  );
+  const sortedQuotes = useMemo(() => {
+    const needle = liveSearch.trim().toUpperCase();
+    const filtered = needle
+      ? liveQuotes.filter((row) =>
+          row.ticker.toUpperCase().includes(needle) ||
+          row.name.toUpperCase().includes(needle) ||
+          (row.sector ?? "").toUpperCase().includes(needle))
+      : liveQuotes;
+    const dir = sortAsc ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      const av = a[sortCol];
+      const bv = b[sortCol];
+      if (av === null || av === undefined) return 1;
+      if (bv === null || bv === undefined) return -1;
+      if (typeof av === "number" && typeof bv === "number") return (av - bv) * dir;
+      return String(av).localeCompare(String(bv)) * dir;
+    });
+  }, [liveQuotes, liveSearch, sortCol, sortAsc]);
+  const avgChg = useMemo(() => {
+    const vals = liveQuotes.map((x) => x.change_pct).filter((v): v is number => v !== null && Number.isFinite(v));
+    return vals.length ? vals.reduce((acc, v) => acc + v, 0) / vals.length : null;
+  }, [liveQuotes]);
+
+  const toggleSort = (col: LiveSortCol) => {
+    if (sortCol === col) setSortAsc((p) => !p);
+    else {
+      setSortCol(col);
+      setSortAsc(col === "ticker" || col === "name" || col === "sector");
+    }
+  };
+
+  const onTabKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const idx = MARKET_TABS.findIndex((t) => t.id === activeTab);
+    let nextIdx = idx;
+    if (e.key === "ArrowRight") nextIdx = (idx + 1) % MARKET_TABS.length;
+    else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + MARKET_TABS.length) % MARKET_TABS.length;
+    else if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = MARKET_TABS.length - 1;
+    else return;
+    e.preventDefault();
+    const next = MARKET_TABS[nextIdx];
+    if (!next) return;
+    go({ marketView: next.marketView }, true);
+    tabRefs.current[next.id]?.focus();
   };
 
   const cols: Column<TMarketSecurityRow>[] = [
@@ -1182,151 +1274,404 @@ function MarketSnapshot({ url, go, theme, navigation }: Omit<MarketDataPageProps
   const sd = status.data?.data;
   const okParts = sd ? sd.collection.filter((c) => c.state === "OK").length : 0;
   const counts = sd?.counts ?? null;
-  return (
-    <BPage title="Market data" sub="Collected market records, read now · separate from the daily reports"
-      ctrls={<button type="button" className="ob-link-btn aq-ctrl-btn" onClick={() => void refresh()} disabled={status.isFetching}
-        title="Re-read the snapshot this application serves. This does not run a collection or a build.">{refreshing ? "Refreshing…" : "Refresh"}</button>}>
-      {navigation}
-      <p className="tiny" style={{ margin: 0 }}>
-        Collected market records, read now from the market snapshot. This page is separate from the daily reports: it
-        shows what was collected and what is wrong with it, not what any report used.
-      </p>
+  const liveAvailable = Boolean(ld && ld.status === "AVAILABLE");
+  const segmentFilterBar = (
+    <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+      <div className="seg ob-seg" role="group" aria-label="Universe filter">
+        {([
+          ["All", ld?.quotes.length ?? 0],
+          ["Portfolio", portfolioSet.size],
+          ["Watchlist", watchlistSet.size],
+        ] as [LiveSegment, number][]).map(([segName, cnt]) => (
+          <button key={segName} type="button" aria-pressed={segment === segName} onClick={() => setSegment(segName)}>
+            {segName} ({cnt})
+          </button>
+        ))}
+      </div>
+      {ld ? (
+        <span className="tiny">
+          {ld.holdings.portfolio_source === "aqr_portfolio" ? "Linked to recorded portfolio" : "Configured watchlist"} · Updated {formatCairoTimestamp(ld.updated_at)}
+        </span>
+      ) : null}
+    </div>
+  );
 
-      <div className="ob-grid">
-        {/* the job of this page: what was collected, and how fresh and complete it is */}
-        <BCard tone="lime" span="aq-span-8" tall={2} id="md-snap" title="Market snapshot">
-          <BHead id="md-snap" title="Market snapshot" side={<span className="ob-chip" title={sd?.data_status ? DATA_STATE[sd.data_status.state].help : undefined}>{sd?.data_status ? dataStatusLabel(sd.data_status.state) : sd?.available ? "Served" : sd ? "Not served" : "…"}</span>} />
-          {status.isLoading ? <p className="ob-muted" role="status">Checking the market snapshot…</p> : !sd ? <p className="ob-muted">The snapshot status could not be read.</p>
-            : sd.available ? <>
-              <div className="ob-row ob-figrow"><span className="aq-fig-l">{counts ? num(counts.securities, 0) : UNAVAILABLE}</span>
-                <span className="ob-muted">instruments collected{counts ? ` · ${counts.equities} ordinary shares, ${counts.non_equity_instruments} other instruments` : ""}</span></div>
-              <p className="ob-muted">{okParts} of {sd.collection.length} collection {sd.collection.length === 1 ? "component reports" : "components report"} OK · built {stamp(sd.built_at_utc)}</p>
-              <TickStrip share={sd.collection.length ? okParts / sd.collection.length : 0} ticks={48} tall={8} />
-            </> : <div className="ob-na ob-na-left"><b>Not served yet</b><span>No collected snapshot is available to this home. Collection status below says why and what to run.</span></div>}
-        </BCard>
-        <BCard tone="graph" span="aq-span-4" tall={2} id="md-cover" title="Coverage">
-          <BHead id="md-cover" title="Coverage" />
-          {counts ? <div className="ob-list ob-list-tight">
-            {([["With a price observation", counts.with_quote], ["With a price history", counts.with_history], ["With a financial summary", counts.with_financials], ["Needing review", counts.needing_review]] as const).map(([k, v], i) => (
-              <div key={k} className={`ob-row ob-li${i ? " ob-rule" : ""}`}><span className="ob-li-k">{k}</span><span className="ob-mono ob-li-v">{v} of {counts.securities}</span></div>
-            ))}
-          </div> : <div className="ob-na ob-na-left"><b>Not available</b><span>{sd && !sd.available ? "No snapshot is served, so nothing is counted." : "The snapshot carries no counts."}</span></div>}
-        </BCard>
+  return (
+    <BPage
+      title="Market data"
+      sub={tabMeta.sub}
+      ctrls={
+        <>
+          <button
+            type="button"
+            className="ob-link-btn aq-ctrl-btn"
+            onClick={() => void refresh()}
+            disabled={status.isFetching}
+            title="Re-read collected market records and live feed status."
+          >
+            {refreshing ? "Refreshing…" : "Refresh"}
+          </button>
+          <button
+            type="button"
+            className="ob-link-btn aq-ctrl-btn"
+            disabled={mode !== "real" || syncMut.isPending}
+            title={mode !== "real" ? "Live sync is unavailable in demo mode." : "Collect latest quotes, dividends and news."}
+            onClick={() => syncMut.mutate()}
+          >
+            {syncMut.isPending ? "Syncing live data…" : "Sync live data"}
+          </button>
+        </>
+      }
+    >
+      <div className="ob-row ob-wrap">
+        <div className="seg ob-seg" role="tablist" aria-label="Market data sections" onKeyDown={onTabKeyDown}>
+          {MARKET_TABS.map((t) => (
+            <button
+              key={t.id}
+              ref={(el) => { tabRefs.current[t.id] = el; }}
+              type="button"
+              role="tab"
+              id={`md-tab-${t.id}`}
+              aria-selected={activeTab === t.id}
+              aria-controls={`md-panel-${t.id}`}
+              tabIndex={activeTab === t.id ? 0 : -1}
+              onClick={() => go({ marketView: t.marketView }, true)}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
       </div>
 
-      <Note tone="warn" icon="block">
-        <strong>Display labels only.</strong> “Observed”, “Checked” and “Needs review” describe the evidence behind a
-        displayed value: <em>Observed</em> means the source returned it and nothing has confirmed it yet; <em>Checked</em>{" "}
-        means an independent record agreed; <em>Needs review</em> means it contradicts something else. None of them admits
-        the data to anything. Nothing on this page is admitted to a backtest, a forecast, a portfolio valuation or a
-        recommendation, and this page never changes an analytical admission status — that is a separate field, shown on
-        each record below.
-      </Note>
+      {syncMut.data ? (
+        <Note tone={syncMut.data.data.ok ? "good" : "warn"}>{syncMut.data.data.message}</Note>
+      ) : null}
+      {syncMut.error ? <ErrorBox error={syncMut.error} /> : null}
 
-      <OfficialNotices feed={sd?.official_notices} />
-
-      <Section title="Collection status" id="md-status">
-        <span className="tiny">
-          Read from the running service. Refresh (at the top of this page) re-reads the snapshot it serves; it does not collect or build anything.
-        </span>
-        {status.isLoading ? <Loading what="Checking the market snapshot" /> : null}
-        {status.error ? <ErrorBox error={status.error} /> : null}
-        {status.data?.data.data_status ? <DataStatusBlock s={status.data.data.data_status} /> : null}
-        {status.data?.data.outcome ? (
-          <p className="tiny" style={{ margin: 0 }}>
-            Build verdict: <strong>{String(status.data.data.outcome.state ?? "not recorded")}</strong>
-            {status.data.data.outcome.exit_code === undefined ? null : ` (exit ${String(status.data.data.outcome.exit_code)})`}
-            . The build's own words are kept unchanged above and in each component.
-          </p>
-        ) : null}
-        {status.data ? (
-          status.data.data.available ? (
-            <>
-              <p className="small" style={{ margin: 0 }}>
-                Snapshot built {stamp(status.data.data.built_at_utc)} · published{" "}
-                {status.data.data.published_at_utc ? stamp(status.data.data.published_at_utc) : NOT_STATED}
-                {status.data.data.snapshot_file ? <> · <code className="hash">{status.data.data.snapshot_file}</code></> : null}.
-                Each component below reports the state of the <em>data</em> it produced, never the exit code of the step
-                that produced it.
-              </p>
-              <p className="tiny" style={{ margin: 0 }}>
-                Publication is when this build became the snapshot served here. It is not the collection time: each
-                component below reports when its own data was collected.
-              </p>
-              {status.data.data.notes.length ? (
-                <ul className="points tiny">{status.data.data.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>
-              ) : null}
-              {status.data.data.collection.length ? (
-                <div className="market-strip">
-                  {status.data.data.collection.map((c) => <ComponentCard key={c.component} c={c} />)}
-                </div>
-              ) : <Note tone="warn" icon="warn">The snapshot records no collection component at all. That is itself a finding: nothing can be said about how the data was collected.</Note>}
-            </>
-          ) : (
-            <Empty title="No market snapshot is being served" icon="server">
-              {status.data.data.reason
-                ? <>{status.data.data.reason} </>
-                : <>Nothing has been assembled into a snapshot for this home. </>}
-              {status.data.data.reason?.includes(BUILD_COMMAND)
-                ? null
-                : <>Build one from the collector's retained data with <code>{BUILD_COMMAND}</code>, then reload this page. </>}
-              Nothing is shown in its place, and the other pages still work.
+      <div role="tabpanel" id={`md-panel-${activeTab}`} aria-labelledby={`md-tab-${activeTab}`} className="stack">
+        {activeTab === "pulse" ? (
+          <>
+            {liveAvailable && avgChg !== null ? (
+              <Note tone="info" icon="stock">
+                Live equal-weight 24h move across {liveQuotes.length} equities ({segment}): <strong>{avgChg >= 0 ? "+" : ""}{avgChg.toFixed(2)}%</strong>
+              </Note>
+            ) : null}
+            <MarketPulse openSecurity={(isin) => {
+              const invalid = url.invalid?.filter((key) => key !== "market");
+              go({ market: isin, marketView: undefined, invalid: invalid?.length ? invalid : undefined }, true);
+            }} />
+          </>
+        ) : activeTab === "dividends" ? (
+          !liveAvailable ? (
+            <Empty title={mode === "demo" ? "Live feed unavailable in demo mode" : "No upcoming dividends synced yet"} icon="stock">
+              {mode === "demo"
+                ? "Switch to real mode to inspect live EGX dividend dates and corporate actions."
+                : "Select Sync live data above to collect upcoming dividend schedules and corporate actions."}
             </Empty>
+          ) : (
+            <Section title="Upcoming dividend & corporate events" id="md-dividends">
+              {segmentFilterBar}
+              <label className="row small" style={{ gap: 6, width: "fit-content" }}>
+                <input type="checkbox" checked={includeRecent} onChange={(e) => setIncludeRecent(e.target.checked)} style={{ minHeight: 0 }} />
+                Include recent (14d)
+              </label>
+              {!shownEvents.length ? (
+                <p className="ob-muted">No upcoming corporate dividend events recorded yet for this filter.</p>
+              ) : (
+                <div className="tiles">
+                  {shownEvents.map((ev) => {
+                    const cd = countdownBadge(ev.event_date, todayIso);
+                    return (
+                      <article key={ev.event_id} className="card stack" style={{ gap: 6 }}>
+                        <div className="row" style={{ gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                          <Pill tone="info">{ev.event_type}</Pill>
+                          <Pill tone="neutral">{ev.ticker}</Pill>
+                          <Pill tone={cd.tone}>{cd.label}</Pill>
+                          <strong>{ev.amount_egp ? `EGP ${ev.amount_egp}` : "Amount TBD"}</strong>
+                        </div>
+                        <div style={{ fontWeight: 600 }}>{ev.company_name} · {ev.event_date ?? "Date TBD"}</div>
+                        {ev.notes ? <div className="tiny">{ev.notes}</div> : null}
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </Section>
           )
-        ) : null}
-      </Section>
-
-      {ready ? (
-        <Section title="Securities" id="md-list">
-          <div className="row" style={{ alignItems: "flex-end" }}>
-            <label className="field" style={{ flex: "2 1 260px" }}>
-              Search by name, ticker or ISIN
-              <input type="search" value={text} onChange={(e) => setText(e.target.value)}
-                placeholder="e.g. COMI, bank, EGS60182C010" dir="auto" />
-            </label>
-            {text ? <button type="button" className="btn small" onClick={() => setText("")}>Clear search</button> : null}
-          </div>
-          <p className="tiny" style={{ margin: 0 }} aria-live="polite">
-            {list.isLoading ? "Searching…" : (
-              <>
-                Showing {returned ?? "?"}
-                {typeof total === "number" ? ` of ${total}` : ""} {total === 1 ? "instrument" : "instruments"}
-                {q ? ` matching “${q}”` : ""}.
-                {typeof total === "number" && returned !== null && returned < total
-                  ? " The list is longer than one page: narrow the search to see the rest." : ""}
-                {" "}Select a row to open its full record.
-              </>
+        ) : activeTab === "news" ? (
+          <>
+            {!liveAvailable ? (
+              <Empty title={mode === "demo" ? "Live feed unavailable in demo mode" : "No live disclosures synced yet"} icon="doc">
+                {mode === "demo"
+                  ? "Switch to real mode to collect live EGX news and material disclosures."
+                  : "Select Sync live data above to collect classified news and disclosures."}
+              </Empty>
+            ) : (
+              <Section title="Classified news & disclosures" id="md-live-news">
+                {segmentFilterBar}
+                <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+                  <label className="row small" style={{ gap: 6 }}>
+                    <input type="checkbox" checked={materialOnly} onChange={(e) => setMaterialOnly(e.target.checked)} style={{ minHeight: 0 }} />
+                    Material only
+                  </label>
+                  <div className="seg ob-seg" role="group" aria-label="Sentiment filter">
+                    {(["All", "Bullish", "Bearish", "Neutral"] as SentimentFilter[]).map((s) => (
+                      <button key={s} type="button" aria-pressed={sentimentFilter === s} onClick={() => setSentimentFilter(s)}>{s}</button>
+                    ))}
+                  </div>
+                </div>
+                {!shownNews.length ? (
+                  <p className="ob-muted">No news items match the active filter.</p>
+                ) : (
+                  <div className="stack" style={{ gap: 8 }}>
+                    {shownNews.map((item) => {
+                      const sentTone: Tone = item.sentiment === "Bullish" ? "good" : item.sentiment === "Bearish" ? "bad" : "neutral";
+                      return (
+                        <article key={item.article_hash} className="card stack" style={{ gap: 4 }}>
+                          <div className="row" style={{ gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                            <Pill tone={sentTone}>{item.sentiment}</Pill>
+                            {item.ticker ? <Pill tone="neutral">{item.ticker}</Pill> : null}
+                            {item.is_material ? <Pill tone="warn">Material</Pill> : null}
+                            <span className="tiny">{item.source} · {formatCairoTimestamp(item.published_at)}</span>
+                          </div>
+                          {isHttpUrl(item.url) ? (
+                            <a href={item.url} target="_blank" rel="noopener noreferrer" style={{ fontWeight: 600 }}>{item.headline}</a>
+                          ) : (
+                            <strong>{item.headline}</strong>
+                          )}
+                          {item.takeaway ? <div className="small muted">{item.takeaway}</div> : null}
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+              </Section>
             )}
-          </p>
-          {notShares > 0 ? (
-            <Note tone="warn" icon="warn">
-              {notShares} of the {rows.length} instruments shown{" "}
-              {notShares === 1 ? "is not an ordinary share" : "are not ordinary shares"} (rights, bonds, funds or
-              indices). Each is labelled by its type and none of them is counted as a share.
-            </Note>
-          ) : null}
-          {list.error ? <ErrorBox error={list.error} /> : (
-            <ScrollRegion style={{ maxHeight: 420, overflowY: "auto" }} label="Instruments in this snapshot">
-              <Table columns={cols} rows={rows} rowKey={(r) => r.isin} onRow={pick} selected={url.market}
-                empty={list.isLoading ? "Loading…" : q ? "No instrument matches this search." : "The snapshot lists no securities."} />
-            </ScrollRegion>
-          )}
-          <p className="tiny" style={{ margin: 0 }}>
-            Traded value is the value the source reported for the session. A figure marked “estimate” is close × volume
-            and is not a reported traded value. A missing figure is shown as “Not available”, never as zero.
-          </p>
-        </Section>
-      ) : null}
+            <OfficialNotices feed={sd?.official_notices} />
+          </>
+        ) : (
+          <>
+            <p className="tiny" style={{ margin: 0 }}>
+              Collected market records and live EGX screener quotes. This page is separate from daily reports: it shows what was collected without altering report admissions.
+            </p>
 
-      {sd?.available === false && url.market && !invalidPick ? <OfficialNotices feed={sd.official_notices} isin={url.market} /> : null}
-      {ready ? (
-        url.market || invalidPick
-          ? <SecurityDetail isin={url.market ?? ""} invalid={invalidPick} theme={theme} feed={sd?.official_notices} />
-          : <Empty title="No security selected" icon="info">
-            Choose a security from the list to see its price and freshness, its history, volume and traded value, its
-            financial summaries, announcements, corporate actions, sources and the states recorded against it.
-          </Empty>
-      ) : null}
+            <div className="ob-grid">
+              <BCard tone="lime" span="aq-span-8" tall={2} id="md-snap" title="Market snapshot">
+                <BHead id="md-snap" title="Market snapshot" side={<span className="ob-chip" title={sd?.data_status ? DATA_STATE[sd.data_status.state].help : undefined}>{sd?.data_status ? dataStatusLabel(sd.data_status.state) : sd?.available ? "Served" : sd ? "Not served" : "…"}</span>} />
+                {status.isLoading ? <p className="ob-muted" role="status">Checking the market snapshot…</p> : !sd ? <p className="ob-muted">The snapshot status could not be read.</p>
+                  : sd.available ? <>
+                    <div className="ob-row ob-figrow"><span className="aq-fig-l">{counts ? num(counts.securities, 0) : UNAVAILABLE}</span>
+                      <span className="ob-muted">instruments collected{counts ? ` · ${counts.equities} ordinary shares, ${counts.non_equity_instruments} other instruments` : ""}</span></div>
+                    <p className="ob-muted">{okParts} of {sd.collection.length} collection {sd.collection.length === 1 ? "component reports" : "components report"} OK · built {stamp(sd.built_at_utc)}</p>
+                    <TickStrip share={sd.collection.length ? okParts / sd.collection.length : 0} ticks={48} tall={8} />
+                  </> : <div className="ob-na ob-na-left"><b>Not served yet</b><span>No collected snapshot is available to this home. Collection status below says why and what to run.</span></div>}
+              </BCard>
+              <BCard tone="graph" span="aq-span-4" tall={2} id="md-cover" title="Coverage">
+                <BHead id="md-cover" title="Coverage" />
+                {counts ? <div className="ob-list ob-list-tight">
+                  {([["With a price observation", counts.with_quote], ["With a price history", counts.with_history], ["With a financial summary", counts.with_financials], ["Needing review", counts.needing_review]] as const).map(([k, v], i) => (
+                    <div key={k} className={`ob-row ob-li${i ? " ob-rule" : ""}`}><span className="ob-li-k">{k}</span><span className="ob-mono ob-li-v">{v} of {counts.securities}</span></div>
+                  ))}
+                </div> : <div className="ob-na ob-na-left"><b>Not available</b><span>{sd && !sd.available ? "No snapshot is served, so nothing is counted." : "The snapshot carries no counts."}</span></div>}
+              </BCard>
+            </div>
+
+            {liveAvailable ? (
+              <Section title="Live quotes & screener" id="md-live-quotes">
+                {segmentFilterBar}
+                <div className="tiles">
+                  <Tile label={`Equities (${segment})`} value={String(liveQuotes.length)} help="Live screener coverage" />
+                  <Tile label="Avg 24h Move" value={avgChg === null ? "—" : `${avgChg >= 0 ? "+" : ""}${avgChg.toFixed(2)}%`} help="Equal-weight mean" />
+                  <Tile label="Upcoming Events" value={String(upcomingEvents.length)} help={`Next: ${upcomingEvents[0]?.event_date ?? "None scheduled"}`} />
+                  <Tile label="Classified News" value={String(newsAll.length)} help={`${newsAll.filter((n) => n.is_material).length} material`} />
+                </div>
+                <div className="row" style={{ alignItems: "flex-end", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+                  <label className="field" style={{ flex: "1 1 240px", maxWidth: 360 }}>
+                    Filter live quotes
+                    <input
+                      type="search"
+                      aria-label="Search EGX stocks"
+                      placeholder="Ticker, company, or sector…"
+                      value={liveSearch}
+                      onChange={(e) => setLiveSearch(e.target.value)}
+                    />
+                  </label>
+                </div>
+                {!sortedQuotes.length ? (
+                  <p className="ob-muted">No equities match the active filter.</p>
+                ) : (
+                  <ScrollRegion className="table-wrap" style={{ maxHeight: 400, overflowY: "auto" }} label="Live EGX quotes screener">
+                    <table>
+                      <thead>
+                        <tr>
+                          {([
+                            ["ticker", "Ticker"],
+                            ["name", "Company"],
+                            ["sector", "Sector"],
+                            ["close", "Price (EGP)"],
+                            ["change_pct", "24h %"],
+                            ["div_yield", "Div Yield %"],
+                            ["pe_ttm", "P/E (TTM)"],
+                            ["market_cap", "Mkt Cap (B)"],
+                            ["volume", "Volume"],
+                          ] as [LiveSortCol, string][]).map(([col, lbl]) => (
+                            <th key={col} className={col === "ticker" || col === "name" || col === "sector" ? undefined : "num"}>
+                              <button type="button" className="ob-link-btn" onClick={() => toggleSort(col)}>
+                                {lbl} {sortCol === col ? (sortAsc ? "▲" : "▼") : ""}
+                              </button>
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {sortedQuotes.map((qr) => (
+                          <tr key={qr.ticker}>
+                            <td><strong>{qr.ticker}</strong></td>
+                            <td>{qr.name}</td>
+                            <td className="muted">{qr.sector ?? "—"}</td>
+                            <td className="num">{qr.close !== null ? num(qr.close, 2) : "—"}</td>
+                            <td className="num">
+                              {qr.change_pct !== null ? (
+                                <Pill tone={qr.change_pct > 0 ? "good" : qr.change_pct < 0 ? "bad" : "neutral"}>
+                                  {`${qr.change_pct >= 0 ? "+" : ""}${qr.change_pct.toFixed(2)}%`}
+                                </Pill>
+                              ) : "—"}
+                            </td>
+                            <td className="num">{qr.div_yield !== null ? `${qr.div_yield.toFixed(2)}%` : "—"}</td>
+                            <td className="num">{qr.pe_ttm !== null ? qr.pe_ttm.toFixed(2) : "—"}</td>
+                            <td className="num">{qr.market_cap !== null ? (qr.market_cap / 1e9).toFixed(2) : "—"}</td>
+                            <td className="num">{qr.volume !== null ? num(qr.volume, 0) : "—"}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </ScrollRegion>
+                )}
+              </Section>
+            ) : url.marketView === "live" && ld ? (
+              <Empty title={mode === "demo" ? "Live feed unavailable in demo mode" : "Live feed unavailable"} icon="stock">
+                {mode === "demo"
+                  ? "Switch to real mode to inspect live EGX quotes, upcoming dividend events, and disclosures."
+                  : "Select Sync live data to collect quotes, dividends and news."}
+              </Empty>
+            ) : null}
+
+            <Note tone="warn" icon="block">
+              <strong>Display labels only.</strong> “Observed”, “Checked” and “Needs review” describe the evidence behind a
+              displayed value: <em>Observed</em> means the source returned it and nothing has confirmed it yet; <em>Checked</em>{" "}
+              means an independent record agreed; <em>Needs review</em> means it contradicts something else. None of them admits
+              the data to anything. Nothing on this page is admitted to a backtest, a forecast, a portfolio valuation or a
+              recommendation, and this page never changes an analytical admission status — that is a separate field, shown on
+              each record below.
+            </Note>
+
+            {!url.market && sd?.official_notices ? <OfficialNotices feed={sd.official_notices} /> : null}
+
+            <Section title="Collection status" id="md-status">
+              <span className="tiny">
+                Read from the running service. Refresh re-reads served snapshots; Sync live data updates live quotes, dividends, and news.
+              </span>
+              {status.isLoading ? <Loading what="Checking the market snapshot" /> : null}
+              {status.error ? <ErrorBox error={status.error} /> : null}
+              {status.data?.data.data_status ? <DataStatusBlock s={status.data.data.data_status} /> : null}
+              {status.data?.data.outcome ? (
+                <p className="tiny" style={{ margin: 0 }}>
+                  Build verdict: <strong>{String(status.data.data.outcome.state ?? "not recorded")}</strong>
+                  {status.data.data.outcome.exit_code === undefined ? null : ` (exit ${String(status.data.data.outcome.exit_code)})`}
+                  . The build's own words are kept unchanged above and in each component.
+                </p>
+              ) : null}
+              {status.data ? (
+                status.data.data.available ? (
+                  <>
+                    <p className="small" style={{ margin: 0 }}>
+                      Snapshot built {stamp(status.data.data.built_at_utc)} · published{" "}
+                      {status.data.data.published_at_utc ? stamp(status.data.data.published_at_utc) : NOT_STATED}
+                      {status.data.data.snapshot_file ? <> · <code className="hash">{status.data.data.snapshot_file}</code></> : null}.
+                      Each component below reports the state of the <em>data</em> it produced, never the exit code of the step
+                      that produced it.
+                    </p>
+                    <p className="tiny" style={{ margin: 0 }}>
+                      Publication is when this build became the snapshot served here. It is not the collection time: each
+                      component below reports when its own data was collected.
+                    </p>
+                    {status.data.data.notes.length ? (
+                      <ul className="points tiny">{status.data.data.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>
+                    ) : null}
+                    {status.data.data.collection.length ? (
+                      <div className="market-strip">
+                        {status.data.data.collection.map((c) => <ComponentCard key={c.component} c={c} />)}
+                      </div>
+                    ) : <Note tone="warn" icon="warn">The snapshot records no collection component at all. That is itself a finding: nothing can be said about how the data was collected.</Note>}
+                  </>
+                ) : (
+                  <Empty title="No market snapshot is being served" icon="server">
+                    {status.data.data.reason
+                      ? <>{status.data.data.reason} </>
+                      : <>Nothing has been assembled into a snapshot for this home. </>}
+                    {status.data.data.reason?.includes(BUILD_COMMAND)
+                      ? null
+                      : <>Build one from the collector's retained data with <code>{BUILD_COMMAND}</code>, then reload this page. </>}
+                    Nothing is shown in its place, and the other pages still work.
+                  </Empty>
+                )
+              ) : null}
+            </Section>
+
+            {ready ? (
+              <Section title="Securities" id="md-list">
+                <div className="row" style={{ alignItems: "flex-end" }}>
+                  <label className="field" style={{ flex: "2 1 260px" }}>
+                    Search by name, ticker or ISIN
+                    <input type="search" value={text} onChange={(e) => setText(e.target.value)}
+                      placeholder="e.g. COMI, bank, EGS60182C010" dir="auto" />
+                  </label>
+                  {text ? <button type="button" className="btn small" onClick={() => setText("")}>Clear search</button> : null}
+                </div>
+                <p className="tiny" style={{ margin: 0 }} aria-live="polite">
+                  {list.isLoading ? "Searching…" : (
+                    <>
+                      Showing {returned ?? "?"}
+                      {typeof total === "number" ? ` of ${total}` : ""} {total === 1 ? "instrument" : "instruments"}
+                      {q ? ` matching “${q}”` : ""}.
+                      {typeof total === "number" && returned !== null && returned < total
+                        ? " The list is longer than one page: narrow the search to see the rest." : ""}
+                      {" "}Select a row to open its full record.
+                    </>
+                  )}
+                </p>
+                {notShares > 0 ? (
+                  <Note tone="warn" icon="warn">
+                    {notShares} of the {rows.length} instruments shown{" "}
+                    {notShares === 1 ? "is not an ordinary share" : "are not ordinary shares"} (rights, bonds, funds or
+                    indices). Each is labelled by its type and none of them is counted as a share.
+                  </Note>
+                ) : null}
+                {list.error ? <ErrorBox error={list.error} /> : (
+                  <ScrollRegion style={{ maxHeight: 420, overflowY: "auto" }} label="Instruments in this snapshot">
+                    <Table columns={cols} rows={rows} rowKey={(r) => r.isin} onRow={pick} selected={url.market}
+                      empty={list.isLoading ? "Loading…" : q ? "No instrument matches this search." : "The snapshot lists no securities."} />
+                  </ScrollRegion>
+                )}
+                <p className="tiny" style={{ margin: 0 }}>
+                  Traded value is the value the source reported for the session. A figure marked “estimate” is close × volume
+                  and is not a reported traded value. A missing figure is shown as “Not available”, never as zero.
+                </p>
+              </Section>
+            ) : null}
+
+            {sd?.available === false && url.market && !invalidPick ? <OfficialNotices feed={sd.official_notices} isin={url.market} /> : null}
+            {ready ? (
+              url.market || invalidPick
+                ? <SecurityDetail isin={url.market ?? ""} invalid={invalidPick} theme={theme} feed={sd?.official_notices} />
+                : <Empty title="No security selected" icon="info">
+                  Choose a security from the list to see its price and freshness, its history, volume and traded value, its
+                  financial summaries, announcements, corporate actions, sources and the states recorded against it.
+                </Empty>
+            ) : null}
+          </>
+        )}
+      </div>
     </BPage>
   );
 }

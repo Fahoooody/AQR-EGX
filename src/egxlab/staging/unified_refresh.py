@@ -6,7 +6,9 @@ from datetime import date, datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+import socket
+import sys
+from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from egxlab.staging.core import CAIRO, EgxCalendar
 
@@ -69,6 +71,44 @@ def _atomic_write_json(path: Path, payload: Mapping[str, Any]) -> None:
     os.replace(tmp, path)
 
 
+def _is_pid_alive(pid: Any) -> bool:
+    try:
+        ip = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if ip <= 0:
+        return False
+    if ip == os.getpid():
+        return True
+    if sys.platform == "win32":
+        try:
+            import ctypes
+
+            kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+            handle = kernel32.OpenProcess(0x1000, False, ip)  # PROCESS_QUERY_LIMITED_INFORMATION
+            if not handle:
+                err = kernel32.GetLastError()
+                return err == 5  # ERROR_ACCESS_DENIED means process exists
+            try:
+                code = ctypes.c_uint(0)
+                if kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                    return code.value == 259  # STILL_ACTIVE
+                return False
+            finally:
+                kernel32.CloseHandle(handle)
+        except Exception:
+            return True
+    try:
+        os.kill(ip, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return True
+
+
 class _RefreshLock:
     def __init__(self, lock_path: Path, *, timeout_seconds: int = 3600) -> None:
         self.lock_path = lock_path
@@ -78,11 +118,12 @@ class _RefreshLock:
     def __enter__(self) -> "_RefreshLock":
         self.lock_path.parent.mkdir(parents=True, exist_ok=True)
         now = datetime.now(timezone.utc)
+        hostname = socket.gethostname()
         for _ in range(2):
             try:
                 fd = os.open(str(self.lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
                 try:
-                    info = json.dumps({"pid": os.getpid(), "acquired_at_utc": now.isoformat()})
+                    info = json.dumps({"pid": os.getpid(), "host": hostname, "acquired_at_utc": now.isoformat()})
                     os.write(fd, info.encode("utf-8"))
                 finally:
                     os.close(fd)
@@ -95,7 +136,15 @@ class _RefreshLock:
                     acq = datetime.fromisoformat(str(raw.get("acquired_at_utc", "")).replace("Z", "+00:00"))
                     if acq.tzinfo is None:
                         acq = acq.replace(tzinfo=timezone.utc)
-                    stale = (now - acq).total_seconds() > self.timeout_seconds
+                    age_s = (now - acq).total_seconds()
+                    stale = age_s > self.timeout_seconds
+                    if (
+                        not stale
+                        and age_s > 5.0
+                        and raw.get("host") == hostname
+                        and not _is_pid_alive(raw.get("pid"))
+                    ):
+                        stale = True
                 except Exception:
                     try:
                         age = now.timestamp() - self.lock_path.stat().st_mtime
@@ -254,12 +303,14 @@ class UnifiedRefreshCoordinator:
         quotas: Mapping[str, int] | None = None,
         domain_sources: Mapping[str, str] | None = None,
         max_backfill_per_run: int = 5,
+        latest_snapshot_domains: Iterable[str] = (),
     ) -> dict[str, Any]:
         """Run missed-day catchup + bounded historical backfill across domains with locking & LKG preservation."""
         cal = calendar or EgxCalendar.load()
         now_utc = datetime.now(timezone.utc)
         t_day = target_date or cal.last_expected_completed_session(now_utc)
-        quota_day = now_utc.date().isoformat()
+        quota_day = now_utc.astimezone(CAIRO).date().isoformat()
+        latest_only = {str(d).strip() for d in latest_snapshot_domains}
         caps = dict(self.default_quotas)
         if quotas:
             caps.update({k: int(v) for k, v in quotas.items()})
@@ -360,14 +411,28 @@ class UnifiedRefreshCoordinator:
                 d_state["last_updated_utc"] = datetime.now(timezone.utc).isoformat()
 
                 if res.status == "OK":
-                    earliest_pending = min(d_state["pending_missed_days"]) if d_state["pending_missed_days"] else None
-                    eligible_watermark = [s for s in done_set if earliest_pending is None or s < earliest_pending]
-                    if eligible_watermark:
-                        max_done = max(eligible_watermark)
+                    if dom in latest_only and done_set:
+                        max_done = max(done_set)
+                        # Latest-snapshot sources (e.g. live screener) cannot backfill missed historical EOD bars:
+                        # record unfulfilled prior sessions in unbackfillable_gaps so last_ok_date advances cleanly.
+                        prior_gaps = sorted({
+                            s for s in (*d_state.get("unbackfillable_gaps", ()), *d_state["pending_missed_days"])
+                            if s < max_done and s not in done_set
+                        })
+                        if prior_gaps:
+                            d_state["unbackfillable_gaps"] = prior_gaps
+                        d_state["pending_missed_days"] = [s for s in d_state["pending_missed_days"] if s > max_done]
                         if d_state.get("last_ok_date") is None or max_done > str(d_state["last_ok_date"]):
                             d_state["last_ok_date"] = max_done
-                    elif last_ok is None and not work_dates and earliest_pending is None:
-                        d_state["last_ok_date"] = t_day.isoformat()
+                    else:
+                        earliest_pending = min(d_state["pending_missed_days"]) if d_state["pending_missed_days"] else None
+                        eligible_watermark = [s for s in done_set if earliest_pending is None or s < earliest_pending]
+                        if eligible_watermark:
+                            max_done = max(eligible_watermark)
+                            if d_state.get("last_ok_date") is None or max_done > str(d_state["last_ok_date"]):
+                                d_state["last_ok_date"] = max_done
+                        elif last_ok is None and not work_dates and earliest_pending is None:
+                            d_state["last_ok_date"] = t_day.isoformat()
                     d_state["lkg"] = {
                         "last_ok_date": d_state["last_ok_date"],
                         "updated_at_utc": d_state["last_updated_utc"],

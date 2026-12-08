@@ -157,49 +157,92 @@ function renderAer(mode: "real" | "demo" = "real") {
   return go;
 }
 
-describe("the live feed inside Market data", () => {
-  it("preserves old links as a section of Market data", () => {
+describe("unified live market feed inside Market data", () => {
+  it("preserves legacy links and maps 4 unified Market Data tabs cleanly", () => {
     const current = parseUrl("?view=aer");
     expect(current).toEqual({ view: "market", marketView: "live" });
     expect(toSearch(current)).toBe("?view=market&marketView=live");
     expect(parseUrl(toSearch(current))).toEqual(current);
     expect(parseUrl("?view=market")).toEqual({ view: "market" });
+    expect(parseUrl("?view=advanced")).toEqual({ view: "terminal" });
   });
-  it("renders AQR-linked holdings filters, decimal payouts, news filters, Obsidian links, and sync trigger", async () => {
+
+  it("renders unified 4 tabs with zero AER/DuckDB/obsidian seams, filters Watchlist, validates URLs, and syncs live data", async () => {
     M.overview.mockResolvedValue(SAMPLE_PAYLOAD);
     M.sync.mockResolvedValue({
       meta: META,
-      data: { ok: true, message: "AER sync complete -> quotes=298 news=25 events=37", quotes: 298, news: 25, events: 37 },
+      data: { ok: true, message: "Sync complete -> quotes=298 news=25 events=37", quotes: 298, news: 25, events: 37 },
     });
 
     const go = renderAer("real");
 
     expect(screen.getByRole("heading", { level: 1, name: "Market data" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Quotes, dividends & news" }).getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(screen.getByRole("button", { name: "Market snapshot" }));
-    expect(go).toHaveBeenCalledWith({ marketView: undefined }, true);
+    expect(screen.getByRole("tab", { name: "Screener & quotes" }).getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(screen.getByRole("tab", { name: "Dividends & actions" }));
+    expect(go).toHaveBeenCalledWith({ marketView: "dividends" }, true);
 
-    expect(await screen.findByText(/Portfolio linked to live AQR-EGX holdings/)).toBeTruthy();
-    expect(screen.getByText("EGP 3.1644")).toBeTruthy();
-    expect(screen.getByText("e-finance records higher profits")).toBeTruthy();
+    expect(await screen.findByText(/Linked to recorded portfolio/)).toBeTruthy();
+    // Zero AER branding, DuckDB path exposure, or obsidian:// URI links anywhere in DOM
+    expect(document.body.textContent).not.toMatch(/\bAER\b|DuckDB|aer\/config\/holdings\.json|obsidian:\/\//i);
+    expect(document.querySelectorAll('a[href^="obsidian:"]')).toHaveLength(0);
 
-    const links = screen.getAllByRole("link", { name: "Open in Obsidian" });
-    expect(links.some((a) => a.getAttribute("href") === "obsidian://open?vault=AER&file=tickers/COMI")).toBe(true);
-
-    // Switch to Watchlist -> only EFIH should remain
+    // Switch to Watchlist -> only EFIH stays in live quotes screener
     fireEvent.click(screen.getByRole("button", { name: "Watchlist (1)" }));
-    expect(screen.getByText("e-finance records higher profits")).toBeTruthy();
-    expect(screen.queryByText("CIB board governance update")).toBeNull();
-    expect(screen.getByText("EGP 0.2500")).toBeTruthy();
-    expect(screen.queryByText("EGP 3.1644")).toBeNull();
+    expect(screen.getByText("e-finance")).toBeTruthy();
+    expect(screen.queryByText("Commercial International Bank")).toBeNull();
 
-    // Trigger single-writer sync
+    // Trigger unified sync
     fireEvent.click(screen.getByRole("button", { name: "Sync live data" }));
     await waitFor(() => expect(M.sync).toHaveBeenCalledTimes(1));
-    expect(await screen.findByText(/AER sync complete/)).toBeTruthy();
+    expect(await screen.findByText(/Sync complete/)).toBeTruthy();
   });
 
-  it("refuses sync in demo mode and renders unavailable empty state", async () => {
+  it("renders Dividends & News tabs and rejects non-HTTP external links", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    M.overview.mockResolvedValue({
+      ...SAMPLE_PAYLOAD,
+      data: {
+        ...SAMPLE_PAYLOAD.data,
+        news: [
+          ...SAMPLE_PAYLOAD.data.news,
+          {
+            article_hash: "h_bad",
+            published_at: "2026-11-30T10:00:00+02:00",
+            source: "Unknown",
+            ticker: "EFIH",
+            headline: "Unsafe URI headline",
+            sentiment: "Neutral",
+            is_material: false,
+            takeaway: null,
+            url: "javascript:alert(1)",
+            obsidian_uri: "obsidian://open?vault=AER",
+          },
+        ],
+      },
+    });
+    render(
+      <QueryClientProvider client={qc}>
+        <MarketDataPage mode="real" url={parseUrl("?view=market&marketView=dividends")} go={vi.fn()} theme="dark" />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByRole("tab", { name: "Dividends & actions" }).getAttribute("aria-selected")).toBe("true");
+    expect(await screen.findByText("EGP 3.1644")).toBeTruthy();
+
+    cleanup();
+    render(
+      <QueryClientProvider client={qc}>
+        <MarketDataPage mode="real" url={parseUrl("?view=market&marketView=news")} go={vi.fn()} theme="dark" />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByRole("tab", { name: "News & disclosures" }).getAttribute("aria-selected")).toBe("true");
+    expect(await screen.findByText("e-finance records higher profits")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "e-finance records higher profits" }).getAttribute("href")).toBe(
+      "https://english.mubasher.info/news/21550988/test",
+    );
+    expect(screen.getByText("Unsafe URI headline").closest("a")).toBeNull();
+  });
+
+  it("disables sync in demo mode and renders unavailable empty state", async () => {
     M.overview.mockResolvedValue({
       meta: { ...META, mode: "demo", demo: true },
       data: { ...SAMPLE_PAYLOAD.data, status: "UNAVAILABLE", quotes: [], events: [], news: [] },

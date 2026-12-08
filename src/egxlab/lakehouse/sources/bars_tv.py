@@ -145,83 +145,18 @@ def classify_tv_observation(
 
 
 def refresh_tradingview_json(enrichment_home: Path, *, timeout: float = 25.0) -> tuple[Path, int, str]:
-    """Fetch full TradingView Egypt equity scanner + BS/CF fields and write atomically."""
-    enrichment_home = Path(enrichment_home)
-    tv_path = enrichment_home / "tradingview_egypt_fundamentals.json"
-    payload = json.dumps({
-        "columns": TV_COLUMNS,
-        "range": [0, 500],
-        "sort": {"sortBy": "market_cap_basic", "sortOrder": "desc"},
-    }).encode("utf-8")
-    req = urllib.request.Request(
-        TV_URL,
-        data=payload,
-        headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0"},
+    """Fetch canonical TradingView Egypt scanner + BS/CF/dividend fields and write atomically."""
+    from egxlab.market.live_feed.tv_scanner import CANONICAL_TV_COLUMNS, collect_and_write_tv_fundamentals
+
+    cols = list(dict.fromkeys((*CANONICAL_TV_COLUMNS, *TV_COLUMNS)))
+    tv_path, doc = collect_and_write_tv_fundamentals(
+        Path(enrichment_home),
+        columns=cols,
+        limit=500,
+        timeout=timeout,
+        sort_by_mcap=False,
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        raw_bytes = resp.read()
-    tv_raw = json.loads(raw_bytes.decode("utf-8"))
-    now_iso = datetime.now(timezone.utc).isoformat()
-    rows: list[dict[str, Any]] = []
-    for item in tv_raw.get("data", []):
-        tv_sym = str(item.get("s") or "")
-        vals = dict(zip(TV_COLUMNS, item.get("d") or []))
-        sym = tv_sym.split(":", 1)[-1].upper()
-        if not sym:
-            continue
-        rows.append({
-            "source": "TRADINGVIEW_SCANNER",
-            "tv_symbol": tv_sym,
-            "symbol": sym,
-            "description": vals.get("description"),
-            "open": vals.get("open"),
-            "high": vals.get("high"),
-            "low": vals.get("low"),
-            "close": vals.get("close"),
-            "change_pct": vals.get("change"),
-            "volume": vals.get("volume"),
-            "market_cap_basic": vals.get("market_cap_basic"),
-            "dividend_yield_recent": vals.get("dividend_yield_recent"),
-            "dividends_per_share_fq": vals.get("dividends_per_share_fq"),
-            "dps_annual_fy": vals.get("dps_annual_fy"),
-            "earnings_release_date": _iso_epoch(vals.get("earnings_release_date")),
-            "earnings_release_next_date": _iso_epoch(vals.get("earnings_release_next_date")),
-            "price_earnings_ttm": vals.get("price_earnings_ttm"),
-            "price_book_fq": vals.get("price_book_fq"),
-            "return_on_equity": vals.get("return_on_equity"),
-            "shares_outstanding": vals.get("total_shares_outstanding_fundamental"),
-            "sector": vals.get("sector"),
-            "industry": vals.get("industry"),
-            "admission": "RESEARCH_ONLY",
-            "total_debt": vals.get("total_debt"),
-            "cash_n_short_term_invest_fq": vals.get("cash_n_short_term_invest_fq"),
-            "total_assets": vals.get("total_assets"),
-            "total_current_assets": vals.get("total_current_assets"),
-            "total_revenue": vals.get("total_revenue"),
-            "net_income_fy": vals.get("net_income_fy"),
-            "cash_f_operating_activities_ttm": vals.get("cash_f_operating_activities_ttm"),
-            "gross_profit_fy": vals.get("gross_profit_fy"),
-            "debt_to_equity": vals.get("debt_to_equity"),
-            "current_ratio": vals.get("current_ratio"),
-        })
-    doc = {
-        "source": "TRADINGVIEW_SCANNER",
-        "url": TV_URL,
-        "status": "OK",
-        "admission": "RESEARCH_ONLY",
-        "production_eligible": False,
-        "admits_financial_figures": False,
-        "fetched_at_utc": now_iso,
-        "raw_sha256": hashlib.sha256(raw_bytes).hexdigest(),
-        "total_reported": tv_raw.get("totalCount", len(rows)),
-        "row_count": len(rows),
-        "rows": rows,
-    }
-    enrichment_home.mkdir(parents=True, exist_ok=True)
-    tmp = tv_path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(doc, indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, tv_path)
-    return tv_path, len(rows), now_iso
+    return tv_path, int(doc.get("row_count") or 0), str(doc["fetched_at_utc"])
 
 
 def append_tv_eod_bars(

@@ -183,18 +183,36 @@ def register(spec: EngineSpec) -> Callable[[Callable[..., EngineResult]], Callab
     return deco
 
 
+_ENGINE_REQUIRED_DEPS: dict[str, tuple[str, ...]] = {
+    "frontier": ("pypfopt", "cvxpy"),
+    "covariance": ("pypfopt",),
+    "epo": ("pypfopt",),
+}
+
+
 def load_engines() -> dict[str, tuple[EngineSpec, Callable[..., EngineResult]]]:
     """Import every declared engine module and return the registry.
 
     A module that cannot be imported is recorded in ``ENGINE_LOAD_ERRORS`` with its reason and left out of the
     registry; the other engines still load. Skipping one is therefore a visible missing capability, not a silent
     reduction of the lab: ``unavailable_engines()`` reports it and ``run_experiment`` refuses by name."""
+    import importlib.util
+
     ENGINE_LOAD_ERRORS.clear()
     for m in ENGINE_MODULES:
+        missing_dep = next(
+            (dep for dep in _ENGINE_REQUIRED_DEPS.get(m, ()) if importlib.util.find_spec(dep) is None),
+            None,
+        )
+        if missing_dep is not None:
+            ENGINE_LOAD_ERRORS[m] = f"ModuleNotFoundError: No module named '{missing_dep}'"
+            ENGINES.pop(m, None)
+            continue
         try:
             importlib.import_module(f"egxlab.quant.{m}")
         except Exception as e:  # noqa: BLE001 - one broken engine must not take the whole registry down
             ENGINE_LOAD_ERRORS[m] = f"{type(e).__name__}: {e}"
+            ENGINES.pop(m, None)
     for m in ENGINE_MODULES:
         # a module that imports cleanly but registers nothing under its declared name is just as absent (T-035 DEFECT-6)
         if m not in ENGINES and m not in ENGINE_LOAD_ERRORS:
@@ -466,9 +484,10 @@ def run_experiment(qhome: QuantHome, engine: str, *, panel_spec: dict[str, Any],
     cost = None
     exec_scenario = None
     if spec.uses_costs:
+        from egxlab.execution import fees as F
         from egxlab.execution import scenarios as ES
 
-        active_store = ES.pin_home_execution_profiles(store or demo_store or staging_store)
+        active_store = F.pin_home_profiles(ES.pin_home_execution_profiles(store or demo_store or staging_store))
         raw_costs = dict(costs or {})
         exec_pid = raw_costs.pop("execution_profile", None)
         if exec_pid is not None:
@@ -479,8 +498,14 @@ def run_experiment(qhome: QuantHome, engine: str, *, panel_spec: dict[str, Any],
                 "spread_bps": base_cost.spread_bps,
                 "slippage_bps": base_cost.slippage_bps,
                 "impact_bps_at_full_volume": base_cost.impact_bps_at_full_volume,
+                "linear_impact_bps": base_cost.linear_impact_bps,
+                "cash_reserve_pct": base_cost.cash_reserve_pct,
+                "min_trade_egp": base_cost.min_trade_egp,
+                "settlement_days": base_cost.settlement_days,
+                "effective_from": base_cost.effective_from,
+                "excluded": base_cost.excluded,
                 **{
-                    k: (float(v) if k != "fee_profile" and isinstance(v, int) and not isinstance(v, bool) else v)
+                    k: (float(v) if k not in ("fee_profile", "settlement_days", "effective_from", "excluded") and isinstance(v, int) and not isinstance(v, bool) else v)
                     for k, v in raw_costs.items()
                 },
             }

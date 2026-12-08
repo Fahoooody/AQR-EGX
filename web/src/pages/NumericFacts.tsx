@@ -25,6 +25,12 @@ const STATUS_BADGE: Record<TNumericFactProposalOut["status"], { tone: Tone; labe
   REJECTED: { tone: "bad", label: "Rejected / quarantined" },
 };
 
+const fmtSig6 = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 6 });
+function fmtSignedVal(v: unknown): string {
+  const n = typeof v === "number" ? v : Number(v);
+  return Number.isFinite(n) ? fmtSig6.format(n) : String(v ?? "—");
+}
+
 const CONFIRMED_COLS: Column<TConfirmedNumericFactOut>[] = [
   { key: "security_id", label: "Security", render: (r) => <code>{r.security_id}</code> },
   {
@@ -44,7 +50,7 @@ const CONFIRMED_COLS: Column<TConfirmedNumericFactOut>[] = [
     render: (r) => (
       <div className="stack" style={{ gap: 2 }}>
         <span>{r.raw_cell_text} {r.currency}</span>
-        <span className="tiny">×{r.unit_multiplier.toLocaleString("en-US")} (signed {r.signed_value})</span>
+        <span className="tiny">×{r.unit_multiplier.toLocaleString("en-US")} (signed {fmtSignedVal(r.signed_value)})</span>
       </div>
     ),
   },
@@ -257,6 +263,9 @@ export function NumericFactsSection({
   const [asOfInput, setAsOfInput] = useState("");
   const [filters, setFilters] = useState<{ security_id?: string; as_of?: string }>({});
   const [verifyOutcome, setVerifyOutcome] = useState<TActionResult | null>(null);
+  const [showAllConfirmed, setShowAllConfirmed] = useState(false);
+  const [showAllProposals, setShowAllProposals] = useState(false);
+  const [showAllEvents, setShowAllEvents] = useState(false);
   const outcomeRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -332,22 +341,38 @@ export function NumericFactsSection({
                 <h3 style={{ margin: 0 }}>Confirmed point-in-time figures</h3>
                 <Table
                   columns={CONFIRMED_COLS}
-                  rows={q.data.data.confirmed}
+                  rows={showAllConfirmed ? q.data.data.confirmed : q.data.data.confirmed.slice(0, 15)}
                   rowKey={(r) => r.fact_id}
                   caption="Confirmed financial figures eligible for engine inputs"
                   empty="No confirmed figures visible for this filter."
                 />
+                {q.data.data.confirmed.length > 15 ? (
+                  <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+                    <span className="tiny">Showing {showAllConfirmed ? q.data.data.confirmed.length : 15} of {q.data.data.confirmed.length} figures</span>
+                    <button type="button" className="btn small" onClick={() => setShowAllConfirmed((v) => !v)}>
+                      {showAllConfirmed ? "Show fewer figures" : `Show all ${q.data.data.confirmed.length} figures`}
+                    </button>
+                  </div>
+                ) : null}
               </div>
 
               <div className="card stack" style={{ gap: 8, minWidth: 0 }}>
                 <h3 style={{ margin: 0 }}>All disclosure extraction proposals</h3>
                 <Table
                   columns={PROPOSAL_COLS}
-                  rows={q.data.data.proposals}
+                  rows={showAllProposals ? q.data.data.proposals : q.data.data.proposals.slice(0, 15)}
                   rowKey={(r) => r.fact_id}
                   caption="All extraction proposals and current gate status"
                   empty="No proposals recorded for this filter."
                 />
+                {q.data.data.proposals.length > 15 ? (
+                  <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+                    <span className="tiny">Showing {showAllProposals ? q.data.data.proposals.length : 15} of {q.data.data.proposals.length} proposals</span>
+                    <button type="button" className="btn small" onClick={() => setShowAllProposals((v) => !v)}>
+                      {showAllProposals ? "Show fewer proposals" : `Show all ${q.data.data.proposals.length} proposals`}
+                    </button>
+                  </div>
+                ) : null}
               </div>
 
               {pending.length ? (
@@ -372,11 +397,19 @@ export function NumericFactsSection({
                 <h3 style={{ margin: 0 }}>Recent verification events</h3>
                 <Table
                   columns={EVENT_COLS}
-                  rows={q.data.data.events}
+                  rows={showAllEvents ? q.data.data.events : q.data.data.events.slice(0, 15)}
                   rowKey={(e) => e.event_id}
                   caption="Append-only numeric gate audit events"
                   empty="No verification events recorded yet."
                 />
+                {q.data.data.events.length > 15 ? (
+                  <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+                    <span className="tiny">Showing {showAllEvents ? q.data.data.events.length : 15} of {q.data.data.events.length} events</span>
+                    <button type="button" className="btn small" onClick={() => setShowAllEvents((v) => !v)}>
+                      {showAllEvents ? "Show fewer events" : `Show all ${q.data.data.events.length} events`}
+                    </button>
+                  </div>
+                ) : null}
               </div>
             </>
           )}

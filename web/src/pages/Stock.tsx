@@ -4,7 +4,7 @@ import type { PageProps } from "../App";
 import { StrategyEvidence } from "./strategyEvidence";
 import { api } from "../api";
 import { DatedLine, ForecastRecord, RangeBars } from "../charts";
-import { day, matches, money, num, pct, qty, stamp, UNAVAILABLE } from "../lib";
+import { day, isHttpUrl, matches, money, num, pct, qty, stamp, UNAVAILABLE } from "../lib";
 import type { TCardBrief, TConfirmedNumericFactOut, TNumericFactProposalOut, TSecurityDetail } from "../schemas";
 import { BCard, BHead, BNa, BPage } from "../shell/Bento";
 import { SimplePageNav } from "../simple/SimplePageNav";
@@ -75,10 +75,6 @@ export function StockFinder({ cards, selected, onPick }: { cards: TCardBrief[]; 
       </ScrollRegion>
     </div>
   );
-}
-
-function isHttpUrl(url: string | null | undefined): url is string {
-  return !!url && /^https?:\/\//i.test(url.trim());
 }
 
 function formatScaledValue(scaled: number, currency: string): string {
@@ -332,11 +328,28 @@ function EarningsEvidenceCard({ securityId }: { securityId: string }) {
 /** One security in the Overview's card system (T-053): the price chart leads, the recommendation sits beside it, then
  *  key figures, the forecast and review conditions, risk and news. Full width on Stock details; inside a narrow panel of
  *  the Advanced workspace a container query stacks the cards. Every figure is the stored one, or says it is missing. */
-export function SecurityPanel({ d, rid, theme, evidence }: { d: TSecurityDetail; rid: string; theme: string; evidence?: ReactNode }) {
+export function SecurityPanel({ d, rid, theme, mode, evidence }: { d: TSecurityDetail; rid: string; theme: string; mode?: "demo" | "real"; evidence?: ReactNode }) {
   const c = d.card;
   const primary = d.forecasts.find((f) => f.horizon === d.primary_horizon);
   const hasPrimary = !!primary && primary.kind !== "none" && primary.kind !== "abstained";
   const prices = useQuery({ queryKey: ["prices", rid, c.security_id], queryFn: () => api.prices(rid, c.security_id, 250) });
+  const liveFeed = useQuery({
+    queryKey: ["aer"],
+    queryFn: api.aerOverview,
+    enabled: mode === "real",
+    retry: false,
+  });
+  const baseTicker = c.ticker.trim().toUpperCase().split(".")[0] ?? "";
+  const liveData = liveFeed.data?.data;
+  const liveQuote = liveData?.status === "AVAILABLE"
+    ? liveData.quotes.find((q) => q.ticker.trim().toUpperCase().split(".")[0] === baseTicker)
+    : undefined;
+  const liveEvents = liveData?.status === "AVAILABLE"
+    ? liveData.events.filter((ev) => ev.ticker.trim().toUpperCase().split(".")[0] === baseTicker)
+    : [];
+  const liveNews = liveData?.status === "AVAILABLE"
+    ? liveData.news.filter((n) => (n.ticker ?? "").trim().toUpperCase().split(".")[0] === baseTicker)
+    : [];
   const points = useMemo(() => (prices.data?.data.points ?? []).map((p) => ({ date: p.session, value: p.close })), [prices.data]);
   const lastPlotted = points.length ? points[points.length - 1]!.date : null;
   const chartLaggingPrice = Boolean(lastPlotted && c.price_session && lastPlotted < c.price_session);
@@ -498,14 +511,50 @@ export function SecurityPanel({ d, rid, theme, evidence }: { d: TSecurityDetail;
         </BCard>
 
         <BCard tone="copper" span="aq-span-4" id="st-news" title="News and sources" flow>
-          <BHead id="st-news" title="News and sources" sub={`${d.news.length} ${d.news.length === 1 ? "item" : "items"} linked to this security in this report`} />
-          {!d.news.length ? <div className="ob-na ob-na-left"><b>No news</b><span>No news linked to this security in this report.</span></div> : d.news.map((n, i) => (
-            <div key={i} className={`ob-opp${i ? " ob-rule" : ""}`}>
-              <div dir="auto">{n.fact}</div>
-              <div className="ob-muted ob-fine">Source: {n.sources.length ? n.sources.map((s, j) => <span key={j}>{j ? ", " : ""}<SourceAddress href={s} /></span>) : "not recorded"}.{" "}
-                {n.interpretation ? <>AI-written scenario (may be wrong): {n.interpretation}</> : "Shown as published, without interpretation."}</div>
+          <BHead id="st-news" title="News and sources" sub={`${d.news.length + liveNews.length} ${d.news.length + liveNews.length === 1 ? "item" : "items"} linked to this security`} />
+          {liveQuote || liveEvents.length ? (
+            <div className="ob-opp" style={{ paddingTop: 0 }}>
+              {liveQuote ? (
+                <div className="ob-muted ob-fine">
+                  Live market snapshot: {liveQuote.close !== null ? `${num(liveQuote.close)} EGP` : UNAVAILABLE}
+                  {liveQuote.change_pct !== null ? ` (${liveQuote.change_pct >= 0 ? "+" : ""}${liveQuote.change_pct.toFixed(2)}%)` : ""}
+                  {liveQuote.pe_ttm !== null ? ` · P/E ${liveQuote.pe_ttm.toFixed(1)}` : ""}
+                  {liveQuote.div_yield !== null ? ` · Div ${liveQuote.div_yield.toFixed(2)}%` : ""}
+                </div>
+              ) : null}
+              {liveEvents.slice(0, 2).map((ev) => (
+                <div key={ev.event_id} className="ob-muted ob-fine">
+                  {ev.event_type} · {ev.event_date ?? "Date TBD"}{ev.amount_egp ? ` · EGP ${ev.amount_egp}` : ""}
+                </div>
+              ))}
             </div>
-          ))}
+          ) : null}
+          {!d.news.length && !liveNews.length ? (
+            <div className="ob-na ob-na-left"><b>No news</b><span>No news linked to this security in this report or live feed.</span></div>
+          ) : (
+            <>
+              {d.news.map((n, i) => (
+                <div key={`rep-${i}`} className={`ob-opp${i ? " ob-rule" : ""}`}>
+                  <div dir="auto">{n.fact}</div>
+                  <div className="ob-muted ob-fine">Source: {n.sources.length ? n.sources.map((s, j) => <span key={j}>{j ? ", " : ""}<SourceAddress href={s} /></span>) : "not recorded"}.{" "}
+                    {n.interpretation ? <>AI-written scenario (may be wrong): {n.interpretation}</> : "Shown as published, without interpretation."}</div>
+                </div>
+              ))}
+              {liveNews.slice(0, 4).map((n, i) => (
+                <div key={`live-${n.article_hash}`} className={`ob-opp${d.news.length || i ? " ob-rule" : ""}`}>
+                  <div dir="auto">
+                    {isHttpUrl(n.url)
+                      ? <a href={n.url} target="_blank" rel="noopener noreferrer">{n.headline}</a>
+                      : n.headline}
+                  </div>
+                  <div className="ob-muted ob-fine">
+                    {n.source} · {n.sentiment}{n.is_material ? " · Material" : ""}
+                    {n.takeaway ? ` — ${n.takeaway}` : ""}
+                  </div>
+                </div>
+              ))}
+            </>
+          )}
         </BCard>
       </div>
 
@@ -517,7 +566,7 @@ export function SecurityPanel({ d, rid, theme, evidence }: { d: TSecurityDetail;
   );
 }
 
-export function StockPage({ rid, report, url, go, theme }: PageProps) {
+export function StockPage({ rid, report, url, go, theme, mode }: PageProps) {
   const list = useQuery({ queryKey: ["securities", rid], queryFn: () => api.securities(rid) });
   const cards = list.data?.data.securities ?? [];
   // The security the address names, or (only when it names none) the first one. A named security that is not in this
@@ -549,7 +598,7 @@ export function StockPage({ rid, report, url, go, theme }: PageProps) {
         <div className="inner"><StockFinder cards={cards} selected={sid} onPick={pick} /></div>
       </details>
       {detail.isLoading ? <Loading what="Loading the security" /> : detail.error ? <ErrorBox error={detail.error} />
-        : detail.data ? <SecurityPanel d={detail.data.data} rid={rid} theme={theme} evidence={<StrategyEvidence report={report} url={url} go={go} />} /> : null}
+        : detail.data ? <SecurityPanel d={detail.data.data} rid={rid} theme={theme} mode={mode} evidence={<StrategyEvidence report={report} url={url} go={go} />} /> : null}
     </BPage>
   );
 }

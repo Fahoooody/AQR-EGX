@@ -72,6 +72,10 @@ export function agree(n: number, one: string, many: string): string {
   return n === 1 ? one : many;
 }
 
+export function isHttpUrl(url: string | null | undefined): url is string {
+  return !!url && /^https?:\/\//i.test(url.trim());
+}
+
 // ------------------------------------------------------------------------------------------------ URL state
 /** ``home`` is the widget home, the first screen (T-053); ``terminal`` is the dense panel workspace. */
 export const VIEWS = ["home", "overview", "stock", "portfolio", "research", "system", "workspace", "market", "terminal"] as const;
@@ -94,8 +98,8 @@ export interface UrlState {
   series?: string;
   /** The security (ISIN) open on the Market data page. Never a report security: this page is not part of a report. */
   market?: string;
-  /** The supplemental feed inside Market Data. An absent value opens the collected snapshot. */
-  marketView?: "live" | "pulse";
+  /** The supplemental feed inside Market Data. An absent value opens the collected snapshot + screener. */
+  marketView?: "live" | "pulse" | "dividends" | "news";
   /** The saved-question thread open on the Research page. A record key never fits: ``ID`` excludes ``@``, so
    *  ``t_…@r2`` in this slot is reported invalid instead of quietly selecting another revision. */
   q?: string;
@@ -114,14 +118,20 @@ const ID = /^[A-Za-z0-9._:-]{1,80}$/;
  *  An address with nothing usable opens the widget home. */
 export function parseUrl(search: string): UrlState {
   const q = new URLSearchParams(search);
-  const v = q.get("view") === "aer" ? "market" : q.get("view");
+  const rawView = q.get("view");
+  const v = rawView === "aer" ? "market" : rawView === "advanced" ? "terminal" : rawView;
   const simple = q.get("ui") === "simple";
   const known = (VIEWS as readonly string[]).includes(v ?? "");
   const legacyTerminal = !simple && (!known || v === "overview")
     && ((WORKSPACES as readonly string[]).includes(q.get("ws") ?? "") || ID.test(q.get("panel") ?? ""));
   const st: UrlState = { view: legacyTerminal ? "terminal" : known ? (v as View) : simple ? "overview" : "home" };
-  const marketView = q.get("view") === "aer" ? "live" : q.get("marketView");
-  if (st.view === "market" && (marketView === "live" || marketView === "pulse")) st.marketView = marketView;
+  const marketView = rawView === "aer" ? "live" : q.get("marketView");
+  if (
+    st.view === "market" &&
+    (marketView === "live" || marketView === "pulse" || marketView === "dividends" || marketView === "news")
+  ) {
+    st.marketView = marketView;
+  }
   const r = q.get("report");
   const invalid: NonNullable<UrlState["invalid"]> = [];
   if (r && ID.test(r)) st.report = r;

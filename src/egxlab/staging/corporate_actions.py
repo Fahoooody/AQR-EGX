@@ -517,81 +517,19 @@ def collect_tradingview_egypt_fundamentals(
     *,
     fetcher: FetcherFn | None = None,
 ) -> dict[str, Any]:
-    """Fetch cross-sectional fundamentals for EGX symbols via TradingView Egypt scanner."""
-    fetch = fetcher or default_fetcher
-    req_body = json.dumps(
-        {
-            "columns": list(TRADINGVIEW_COLUMNS),
-            "range": [0, 500],
-            "sort": {"sortBy": "market_cap_basic", "sortOrder": "desc"},
-        }
-    ).encode("utf-8")
-    status_code, body = fetch(
-        TRADINGVIEW_SCAN_URL,
-        method="POST",
-        body=req_body,
-        headers={"Content-Type": "application/json"},
+    """Fetch canonical TradingView fundamentals (honoring optional ``fetcher`` hook for tests)."""
+    from egxlab.market.live_feed.tv_scanner import CANONICAL_TV_COLUMNS, collect_and_write_tv_fundamentals
+
+    cols = list(TRADINGVIEW_COLUMNS) if fetcher is not None else list(
+        dict.fromkeys((*CANONICAL_TV_COLUMNS, *TRADINGVIEW_COLUMNS))
     )
-    if status_code != 200:
-        raise RuntimeError(f"TradingView scanner HTTP {status_code}")
-    sha = hashlib.sha256(body).hexdigest()
-    doc = json.loads(body.decode("utf-8-sig"))
-    raw_rows = doc.get("data") if isinstance(doc, dict) else None
-    if not isinstance(raw_rows, list):
-        raise ValueError("TradingView scanner response missing 'data' list")
-
-    items: list[dict[str, Any]] = []
-    for entry in raw_rows:
-        if not isinstance(entry, dict):
-            continue
-        tv_sym = str(entry.get("s") or "")
-        cols = entry.get("d")
-        if not isinstance(cols, list) or len(cols) < len(TRADINGVIEW_COLUMNS):
-            continue
-        mapped = dict(zip(TRADINGVIEW_COLUMNS, cols))
-        ticker = str(mapped.get("name") or tv_sym.split(":")[-1] or "").strip().upper()
-        if not ticker:
-            continue
-        items.append(
-            {
-                "source": "TRADINGVIEW_SCANNER",
-                "tv_symbol": tv_sym,
-                "symbol": ticker,
-                "description": str(mapped.get("description") or "").strip(),
-                "close": _finite_float(mapped.get("close")),
-                "change_pct": _finite_float(mapped.get("change")),
-                "volume": _finite_float(mapped.get("volume")),
-                "market_cap_basic": _finite_float(mapped.get("market_cap_basic")),
-                "dividend_yield_recent": _finite_float(mapped.get("dividend_yield_recent")),
-                "dividends_per_share_fq": _finite_float(mapped.get("dividends_per_share_fq")),
-                "dps_annual_fy": _finite_float(mapped.get("dps_common_stock_prim_issue_fy")),
-                "earnings_release_date": _epoch_to_iso_date(mapped.get("earnings_release_date")),
-                "earnings_release_next_date": _epoch_to_iso_date(mapped.get("earnings_release_next_date")),
-                "price_earnings_ttm": _finite_float(mapped.get("price_earnings_ttm")),
-                "price_book_fq": _finite_float(mapped.get("price_book_fq")),
-                "return_on_equity": _finite_float(mapped.get("return_on_equity")),
-                "shares_outstanding": _finite_float(mapped.get("total_shares_outstanding_fundamental")),
-                "sector": str(mapped.get("sector") or "").strip() or None,
-                "industry": str(mapped.get("industry") or "").strip() or None,
-                "admission": "RESEARCH_ONLY",
-            }
-        )
-
-    items.sort(key=lambda r: (-(r["market_cap_basic"] or -1.0), r["symbol"]))
-    out_doc: dict[str, Any] = {
-        "source": "TRADINGVIEW_SCANNER",
-        "url": TRADINGVIEW_SCAN_URL,
-        "status": "OK" if items else "EMPTY",
-        "admission": "RESEARCH_ONLY",
-        "production_eligible": False,
-        "admits_financial_figures": False,
-        "fetched_at_utc": datetime.now(timezone.utc).isoformat(),
-        "raw_sha256": sha,
-        "total_reported": int(doc.get("totalCount") or len(items)),
-        "row_count": len(items),
-        "rows": items,
-    }
-    atomic_write_json(out_dir / "tradingview_egypt_fundamentals.json", out_doc)
+    _, out_doc = collect_and_write_tv_fundamentals(
+        out_dir,
+        columns=cols,
+        limit=500,
+        post_fn=fetcher,
+        sort_by_mcap=True,
+    )
     return out_doc
 
 

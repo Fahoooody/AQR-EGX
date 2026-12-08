@@ -201,8 +201,20 @@ def screen_lake(con, knowledge_ts: datetime, rule: ShariahRule = ShariahRule(), 
     fund = fundamentals_asof(con, knowledge_ts)
     snap = snapshot_asof(con, knowledge_ts)
     snap = snap[snap["field"] == "shares_outstanding"]
-    bars = bars_asof(con, knowledge_ts)
-    bars = bars[pd.to_datetime(bars["trade_date"]) >= pd.Timestamp((knowledge_ts - timedelta(days=rule.price_lookback_days)).date())]
+    lookback_start = (knowledge_ts - timedelta(days=rule.price_lookback_days)).date()
+    try:
+        cols = {r[0] for r in con.execute("DESCRIBE bars_raw").fetchall()}
+    except Exception:
+        cols = set()
+    if {"isin", "source_id", "trade_date", "close", "volume", "available_at"}.issubset(cols):
+        bars = con.execute(
+            "SELECT * FROM bars_raw WHERE available_at <= ? AND CAST(trade_date AS DATE) >= ? "
+            "QUALIFY row_number() OVER (PARTITION BY isin, source_id, trade_date ORDER BY available_at DESC, observed_at DESC NULLS LAST) = 1",
+            [knowledge_ts, lookback_start],
+        ).df()
+    else:
+        bars = bars_asof(con, knowledge_ts)
+        bars = bars[pd.to_datetime(bars["trade_date"]) >= pd.Timestamp(lookback_start)]
     cons = consensus(bars, ConsensusRule())
     cons = cons[cons["close"].notna() & cons["tier"].isin(["A", "B", "C"])].sort_values("trade_date").groupby("isin").tail(1)
     closes = {r.isin: {"value": Decimal(str(r.close)), "trade_date": str(pd.Timestamp(r.trade_date).date()), "tier": r.tier} for r in cons.itertuples()}

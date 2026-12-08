@@ -26,7 +26,7 @@
 // entry shown instead) they are rebuilt from that submission, so what is shown is always what would be sent.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, useSyncExternalStore, type FormEvent } from "react";
-import { api, ApiError, newSubmissionId } from "./api";
+import { api, ApiError, invalidatePortfolioState, newSubmissionId } from "./api";
 import {
   addPending, clearUnreadable, type EntryKind, type Journal, loadJournal, type PendingEntry, removePending, type Scope,
 } from "./pendingJournal";
@@ -183,7 +183,7 @@ export function useEntryAction(kind: EntryKind) {
     api.action(kind, { ...s.body, submission_id: s.sid }, scope.homeId).then((r) => {
       settled();                                     // the entry code answered for this submission: recorded or refused
       write(scope, kind, { phase: r.data.ok ? "recorded" : "refused", result: r.data });
-      if (r.data.ok) void qc.invalidateQueries({ queryKey: ["ledger"] });
+      if (r.data.ok) void invalidatePortfolioState(qc);
     }, (err: unknown) => {
       // A rejection before the entry code settles only a FIRST send. On a resend it says nothing about the earlier
       // request, which may have been recorded: the entry stays unresolved.

@@ -855,7 +855,7 @@ describe("What changed inside Market data", () => {
     const url = parseUrl("?view=market&marketView=pulse");
     expect(toSearch(url)).toBe("?view=market&marketView=pulse");
     render(<QueryClientProvider client={qc}><MarketDataPage url={url} go={go} theme="light" mode="real" /></QueryClientProvider>);
-    expect(screen.getByRole("button", { name: "What changed" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("tab", { name: "Movers & breadth" }).getAttribute("aria-selected")).toBe("true");
     expect(await screen.findByText(/covers 3 of 5 equities/)).toBeTruthy();
     expect(screen.getByText(/2 of 5 equities had enough volume data/)).toBeTruthy();
     expect(screen.getByText(/corporate-action adjustments are unverified/)).toBeTruthy();

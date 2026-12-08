@@ -66,11 +66,11 @@ type Spec = { id: string; ref?: string; dir?: "right" | "below" | "above" | "lef
 
 const STARTERS: Record<WorkspaceId, Spec[]> = {
   market: [
-    { id: "securities", w: 500 },
-    { id: "price", ref: "securities", dir: "right" },
-    { id: "company", ref: "price", dir: "below", h: 330 },
-    { id: "brief", ref: "securities", dir: "below", h: 300 },
+    { id: "securities", w: 460 },
     { id: "attention", ref: "securities", dir: "within" },
+    { id: "price", ref: "securities", dir: "right" },
+    { id: "brief", ref: "price", dir: "below", h: 320 },
+    { id: "company", ref: "brief", dir: "within" },
     { id: "news", ref: "brief", dir: "within" },
   ],
   company: [
@@ -86,30 +86,34 @@ const STARTERS: Record<WorkspaceId, Spec[]> = {
     { id: "entry", ref: "ledger", dir: "within" },
   ],
   research: [
-    { id: "strategies", w: 340 },
-    { id: "alpha", ref: "strategies", dir: "right" },
-    { id: "library", ref: "strategies", dir: "below", h: 280 },
-    { id: "gates", ref: "alpha", dir: "below", h: 300 },
+    { id: "strategies", w: 400 },
+    { id: "gates", ref: "strategies", dir: "below", h: 300 },
+    { id: "library", ref: "gates", dir: "within" },
     { id: "campaigns", ref: "gates", dir: "within" },
-    { id: "ml", ref: "gates", dir: "within" },
-    { id: "quant", ref: "gates", dir: "within" },
+    { id: "alpha", ref: "strategies", dir: "right" },
+    { id: "quant", ref: "alpha", dir: "within" },
+    { id: "ml", ref: "alpha", dir: "within" },
   ],
   data: [
-    { id: "status", w: 560 },
-    { id: "eligibility", ref: "status", dir: "right" },
-    { id: "staged", ref: "status", dir: "below", h: 330 },
-    { id: "bridge", ref: "eligibility", dir: "below", h: 330 },
+    { id: "status" },
     { id: "candidates", ref: "status", dir: "within" },
     { id: "freshness", ref: "status", dir: "within" },
     { id: "sources", ref: "status", dir: "within" },
     { id: "collector", ref: "status", dir: "within" },
     { id: "health", ref: "status", dir: "within" },
+    { id: "eligibility", ref: "status", dir: "right", w: 520 },
+    { id: "staged", ref: "eligibility", dir: "below", h: 320 },
+    { id: "bridge", ref: "staged", dir: "within" },
   ],
 };
 
 /** Which panel each starter group shows first (a panel added "within" a group would otherwise take the front). */
 const FRONT: Record<WorkspaceId, string[]> = {
-  market: ["securities", "brief"], company: [], portfolio: ["ledger"], research: ["alpha"], data: ["status"],
+  market: ["securities", "price", "brief"],
+  company: [],
+  portfolio: ["ledger"],
+  research: ["alpha", "strategies", "gates"],
+  data: ["status", "eligibility", "staged"],
 };
 
 /** The panels a workspace starts with (also the order offered on narrow screens). */

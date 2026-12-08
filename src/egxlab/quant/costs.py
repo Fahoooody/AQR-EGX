@@ -32,15 +32,28 @@ class CostAssumptions:
     spread_bps: float = 0.0
     slippage_bps: float = 0.0
     impact_bps_at_full_volume: float = 0.0
+    linear_impact_bps: float = 0.0
+    cash_reserve_pct: float = 0.0
+    min_trade_egp: float = 0.0
+    settlement_days: int | None = None
+    effective_from: str | None = None
+    excluded: tuple[str, ...] = ()
     borrow_bps_annual: float | None = None
     short_rebate_bps_annual: float = 0.0
     cash_rate_annual: float = 0.0
 
     def __post_init__(self) -> None:
-        for k in ("spread_bps", "slippage_bps", "impact_bps_at_full_volume", "short_rebate_bps_annual"):
+        for k in (
+            "spread_bps", "slippage_bps", "impact_bps_at_full_volume",
+            "linear_impact_bps", "cash_reserve_pct", "min_trade_egp", "short_rebate_bps_annual",
+        ):
             v = getattr(self, k)
             if not math.isfinite(v) or v < 0:
                 raise ValueError(f"{k} must be a finite non-negative number")
+        if self.cash_reserve_pct >= 100.0:
+            raise ValueError("cash_reserve_pct must be below 100")
+        if self.settlement_days is not None and (isinstance(self.settlement_days, bool) or self.settlement_days < 0):
+            raise ValueError("settlement_days must be a non-negative integer")
         if self.borrow_bps_annual is not None and (not math.isfinite(self.borrow_bps_annual) or self.borrow_bps_annual < 0):
             raise ValueError("borrow_bps_annual must be a finite non-negative number")
         if self.borrow_bps_annual is not None and self.short_rebate_bps_annual > self.borrow_bps_annual:
@@ -144,9 +157,11 @@ class CostAssumptions:
         if n == 0:
             return {"fee": 0.0, "spread": 0.0, "slippage": 0.0, "impact": 0.0, "total": 0.0}
         part = 0.0 if participation is None or not math.isfinite(participation) else max(0.0, participation)
+        imp_sqrt = n * self.impact_bps_at_full_volume / 1e4 * math.sqrt(part)
+        imp_lin = n * self.linear_impact_bps / 1e4 * part
         c = {"fee": self.order_fee(n, side=side), "spread": n * self.spread_bps / 1e4,
              "slippage": n * self.slippage_bps / 1e4,
-             "impact": n * self.impact_bps_at_full_volume / 1e4 * math.sqrt(part)}
+             "impact": imp_sqrt + imp_lin}
         c["total"] = sum(c.values())
         return c
 
@@ -166,8 +181,13 @@ class CostAssumptions:
         ident = _cost_identity(p.profile_id, store=st)
         return {"version": COST_VERSION, **asdict(self), "cost_identity": ident,
                 "fee": {**p.describe(), "profile": p.profile_id},
-                "assumptions": {k: "ASSUMPTION (user-stated; not a verified market term)" for k in
-                                ("spread_bps", "slippage_bps", "impact_bps_at_full_volume", "cash_rate_annual")},
+                "assumptions": {
+                    k: "ASSUMPTION (user-stated; not a verified market term)"
+                    for k in (
+                        "spread_bps", "slippage_bps", "impact_bps_at_full_volume",
+                        "linear_impact_bps", "cash_reserve_pct", "min_trade_egp", "cash_rate_annual",
+                    )
+                },
                 "short_terms": ("HYPOTHETICAL: no verified EGX borrowing or short execution; research only"
                                 if self.borrow_bps_annual is not None else "not used")}
 

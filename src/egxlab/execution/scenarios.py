@@ -210,6 +210,12 @@ class ExecutionProfile:
             spread_bps=float(self.half_spread_bps),
             slippage_bps=float(self.slippage_bps),
             impact_bps_at_full_volume=float(self.impact_bps_at_full_volume),
+            linear_impact_bps=float(self.linear_impact_bps),
+            cash_reserve_pct=float(self.cash_reserve_pct),
+            min_trade_egp=float(self.min_trade_egp),
+            settlement_days=int(self.settlement_days),
+            effective_from=self.effective_from.isoformat(),
+            excluded=tuple(self.excluded),
         )
 
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+import threading
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -26,7 +27,8 @@ NOTES = [
     "News and notice catch-up is not built yet.",
     "The collector runs as its own scheduled Windows task, independent of this app, and only while the PC is on.",
 ]
-_cache: dict[tuple[str, int, str], dict[str, Any]] = {}
+_cache_lock = threading.Lock()
+_cache: dict[tuple[str, int, str, int, int], dict[str, Any]] = {}
 _MIN = datetime.min.replace(tzinfo=timezone.utc)
 
 
@@ -47,9 +49,18 @@ def _day(s: Any) -> date | None:
 
 def _scan(root: Path) -> dict[str, Any]:
     caps = list(_capture_dirs(root))
-    key = (str(root / "captures"), len(caps), caps[-1].name if caps else "")
-    if key in _cache:
-        return _cache[key]
+    latest_mtime_ns = 0
+    latest_files = 0
+    if caps:
+        try:
+            latest_mtime_ns = caps[-1].stat().st_mtime_ns
+            latest_files = len(list(caps[-1].iterdir()))
+        except OSError:
+            pass
+    key = (str(root / "captures"), len(caps), caps[-1].name if caps else "", latest_mtime_ns, latest_files)
+    with _cache_lock:
+        if key in _cache:
+            return _cache[key]
     recs: list[dict[str, Any]] = []
     problems: list[dict[str, str]] = []
     for cap in caps:
@@ -80,8 +91,9 @@ def _scan(root: Path) -> dict[str, Any]:
         except (OSError, ValueError, AttributeError):
             pass
     out = {"recs": recs, "snaps": snaps, "ok": ok, "problems": problems, "universe": universe}
-    _cache.clear()   # one collector folder per app: keep only the newest scan
-    _cache[key] = out
+    with _cache_lock:
+        _cache.clear()   # one collector folder per app: keep only the newest scan
+        _cache[key] = out
     return out
 
 

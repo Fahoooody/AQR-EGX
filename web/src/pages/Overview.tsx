@@ -181,8 +181,8 @@ export function OverviewPage({ rid, report, go }: PageProps) {
           <div className="ob-in">
             <div className="ob-row ob-between"><h2 id="ob-hold-t" className="ob-cap">My holdings</h2><span className="ob-mono ob-muted">{money(b.holdings_value)}</span></div>
             <div className="ob-list ob-list-tight">
-              {([["P", "Positions", qty(b.positions)], ["R", "Realised gains / losses", money(b.realized_pnl)], ["F", "Recorded fees", money(b.fees_total)]] as const).map(([l, k, v], i) => (
-                <div key={k} className={`ob-row ob-li${i ? " ob-rule" : ""}`}><i className="ob-tile">{l}</i><span className="ob-li-k">{k}</span><span className="ob-mono ob-li-v">{v}</span></div>
+              {([["overview", "Positions", qty(b.positions)], ["stock", "Realised gains / losses", money(b.realized_pnl)], ["wallet", "Recorded fees", money(b.fees_total)]] as const).map(([iconName, k, v], i) => (
+                <div key={k} className={`ob-row ob-li${i ? " ob-rule" : ""}`}><i className="ob-tile" aria-hidden="true"><Icon name={iconName} size={14} /></i><span className="ob-li-k">{k}</span><span className="ob-mono ob-li-v">{v}</span></div>
               ))}
             </div>
           </div>

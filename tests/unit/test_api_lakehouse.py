@@ -343,7 +343,11 @@ def test_tv_eod_bars_cost_basis_backtest_and_daily_brief(lake, client, snap, tmp
     brief_md = client.get("/api/v1/research/daily-brief?format=md")
     assert brief_md.status_code == 200 and "text/markdown" in brief_md.headers["content-type"]
     assert "# EGX Quant Lab" in brief_md.text
-    assert (tmp_path / "home" / "reports" / "daily_action_brief.md").is_file()
+    # Read-only GET must not persist daily_action_brief.md to disk; explicit persist=True writes it.
+    brief_file = tmp_path / "home" / "reports" / "daily_action_brief.md"
+    assert not brief_file.exists()
+    LAKE.generate_daily_brief(home_dir=tmp_path / "home", mode_env="real", persist=True)
+    assert brief_file.is_file()
 
     # 5. Customizable risk-alert thresholds persist in holdings.json and control stop-loss alerts
     upd = client.post(

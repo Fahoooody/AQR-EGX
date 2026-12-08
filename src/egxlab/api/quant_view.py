@@ -31,6 +31,12 @@ COST_HELP = {
     "spread_bps": "ASSUMPTION: half-spread paid per side, in basis points",
     "slippage_bps": "ASSUMPTION: slippage per side, in basis points",
     "impact_bps_at_full_volume": "ASSUMPTION: impact at full participation, scaled by the square root of participation",
+    "linear_impact_bps": "ASSUMPTION: linear market impact in basis points at full volume",
+    "cash_reserve_pct": "ASSUMPTION: percentage of capital held as cash reserve",
+    "min_trade_egp": "ASSUMPTION: minimum order size threshold in EGP",
+    "settlement_days": "ASSUMPTION: settlement lag in sessions (T+N) or None for default",
+    "effective_from": "ASSUMPTION: optional ISO date from which the execution profile applies",
+    "excluded": "ASSUMPTION: ticker symbols excluded under the scenario profile",
     "borrow_bps_annual": "HYPOTHETICAL: annual borrow cost for short research; no verified EGX borrowing exists",
     "short_rebate_bps_annual": "HYPOTHETICAL: annual rebate on short proceeds, in basis points",
     "cash_rate_annual": "ASSUMPTION: annual return on idle cash",
@@ -81,7 +87,14 @@ class QuantService:
             d = spec.describe()
             d["available_panels"] = [k for k in d["panel_kinds"] if k in avail or k == "none"]
             engines.append(d)
-        cost_fields = [{"name": f.name, "default": f.default, "help": COST_HELP[f.name]} for f in fields(CostAssumptions)]
+        cost_fields = [
+            {
+                "name": f.name,
+                "default": list(f.default) if isinstance(f.default, tuple) else f.default,
+                "help": COST_HELP.get(f.name, ""),
+            }
+            for f in fields(CostAssumptions)
+        ]
         return A.QuantEngines(engines=engines, available_panels=avail + ["none"], cost_fields=cost_fields,
                               capability_columns=list(W.CAPABILITY_COLUMNS), unavailable=W.unavailable_engines())
 

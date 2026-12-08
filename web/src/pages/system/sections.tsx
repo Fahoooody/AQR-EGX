@@ -540,12 +540,12 @@ export function AiSection({ raw }: { raw: Rec }) {
     <Section title="AI assistance" id="sys-ai">
       {off ? (
         <Note tone="neutral" icon="info">
-          <strong>AI is switched off</strong> (provider: {a.provider}). The daily reports are numbers only, and no request is sent to an AI provider.
-          Demonstration research may still use built-in scripted test responses; they appear below as MOCK and are not real AI answers.
+          <strong>AI assistance is inactive for daily report narratives</strong> (provider: {a.provider}, configured: {a.enabled ? "yes" : "no"}).
+          The daily reports are numbers only unless an AI provider is active. Demonstration research may still use built-in scripted test responses (MOCK).
         </Note>
       ) : (
         <Note tone="info">
-          AI assistance is switched on (provider {PROVIDERS[a.provider] ?? a.provider}{a.model ? `, model ${a.model}` : ""}). Text an AI writes can be wrong.
+          AI assistance is active (provider {PROVIDERS[a.provider] ?? a.provider}{a.model ? `, model ${a.model}` : ""}). Private account details stay local, and AI-written scenarios can be wrong.
         </Note>
       )}
       <div className="tiles">

@@ -317,7 +317,13 @@ sealed class MainForm : Form
         if (server == demo)
         {
             psi.EnvironmentVariables["AQR_DESKTOP_DEMO_HOME"] = demoHome;
-            foreach (string key in new[] { "EGXLAB_COLLECTOR_ROOT", "EGXLAB_STAGING_HOME", "EGXLAB_BRIDGE_HOME", "EGXLAB_MARKET_HOME" })
+            var toRemove = new List<string>();
+            foreach (string key in psi.EnvironmentVariables.Keys)
+            {
+                if (key != null && key.StartsWith("EGXLAB_", StringComparison.OrdinalIgnoreCase))
+                    toRemove.Add(key);
+            }
+            foreach (string key in toRemove)
                 psi.EnvironmentVariables.Remove(key);
             psi.EnvironmentVariables["EGXLAB_CONFIG"] = Path.Combine(demoHome, "desktop-demo.toml");
         }

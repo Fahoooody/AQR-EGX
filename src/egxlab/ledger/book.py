@@ -390,6 +390,18 @@ def _shares_at_open(events: Sequence[C.LedgerEvent], security_id: str, ex_date: 
     return rebuild(pre, ex_date).shares.get(security_id, ZERO)
 
 
+def _ca_priority(action_type: C.CorporateActionType) -> int:
+    if action_type in (
+        C.CorporateActionType.STOCK_SPLIT,
+        C.CorporateActionType.BONUS_SHARES,
+        C.CorporateActionType.REVERSE_SPLIT,
+    ):
+        return 0
+    if action_type == C.CorporateActionType.CASH_DIVIDEND:
+        return 1
+    return 2
+
+
 def derive_corporate_action_events(actions: Iterable[C.CorporateAction], events: Sequence[C.LedgerEvent], lane: C.Lane,
                                    account_id: str, *, allow_origins: Iterable[C.Origin] = (C.Origin.REAL, C.Origin.MANUAL),
                                    recorded_at: datetime | None = None) -> list[C.LedgerEvent]:
@@ -404,7 +416,7 @@ def derive_corporate_action_events(actions: Iterable[C.CorporateAction], events:
     derived: list[C.LedgerEvent] = []
     rec = recorded_at or utcnow()
     adjust = (C.CorporateActionType.STOCK_SPLIT, C.CorporateActionType.BONUS_SHARES, C.CorporateActionType.REVERSE_SPLIT)
-    for a in sorted(actions, key=lambda a: (a.ex_date or date.max, a.action_id)):
+    for a in sorted(actions, key=lambda a: (a.ex_date or date.max, _ca_priority(a.action_type), a.action_id)):
         if a.origin not in allow or a.ex_date is None:
             continue
         if a.action_type != C.CorporateActionType.CASH_DIVIDEND and a.action_type not in adjust:
@@ -428,5 +440,127 @@ def derive_corporate_action_events(actions: Iterable[C.CorporateAction], events:
     return derived
 
 
-__all__ = ["BookState", "BookError", "SettlementPolicy", "PendingFlow", "Receivable", "rebuild",
+def read_audited_book(
+    store: Any,
+    *,
+    account_id: str,
+    origins: Iterable[C.Origin] | None = None,
+    mode: str = "real",
+    as_of: date | None = None,
+    fallback_cards: Sequence[Mapping[str, Any]] = (),
+    fallback_book: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Read-only audited ledger reduction using canonical ``book.rebuild()`` and ``derive_corporate_action_events()``.
+
+    Handles multi-hop ``CORRECTION`` chains, ``SHARE_ADJUSTMENT`` split multipliers, settlement rules,
+    security ticker mapping from ``SecurityVersion`` (+ fallback cards), and sold-out closed positions.
+    """
+    from egxlab.staging.core import EgxCalendar
+    from egxlab.ledger.writer import events as ledger_events
+
+    allowed_origins = set(origins) if origins is not None else None
+    evs = [
+        e for e in ledger_events(store, C.Lane.ACTUAL, account_id)
+        if allowed_origins is None or e.origin in allowed_origins
+    ]
+    sid_to_ticker: dict[str, str] = {}
+    for c in fallback_cards:
+        sid = str(c.get("security_id") or "").strip()
+        tkr = str(c.get("ticker") or sid).strip().upper()
+        if sid and tkr:
+            sid_to_ticker[sid] = tkr
+    try:
+        for sv in store.query(C.SecurityVersion):
+            sid = str(sv.security_id or "").strip()
+            tkr = str(sv.ticker or sid).strip().upper()
+            if sid and tkr:
+                sid_to_ticker[sid] = tkr
+    except Exception:
+        pass
+
+    positions: dict[str, int] = {}
+    avg_costs: dict[str, float] = {}
+    cash_settled = 0.0
+    cash_available = 0.0
+    realized_pnl = 0.0
+    fees_paid = 0.0
+    warnings: list[str] = []
+
+    if evs:
+        ca_origins = (
+            {C.Origin.DEMO, C.Origin.FIXTURE}
+            if mode != "real"
+            else {C.Origin.REAL, C.Origin.MANUAL}
+        )
+        all_actions = mode != "real"
+        actions: list[C.CorporateAction] = []
+        try:
+            actions = [
+                a for a in store.query(C.CorporateAction)
+                if a.origin in ca_origins and (all_actions or a.verification == C.Verification.VERIFIED)
+            ]
+        except Exception:
+            actions = []
+
+        settlement = SettlementPolicy.unknown()
+        try:
+            rules = store.query(C.MarketRuleVersion)
+            rb = RuleBook(rules)
+            if rb.all_of(C.RuleType.SETTLEMENT_LAG_SESSIONS):
+                cal = EgxCalendar.load()
+                settlement = SettlementPolicy.from_rulebook(rb, cal.sessions_between(cal.covered_from, cal.covered_to))
+        except Exception:
+            settlement = SettlementPolicy.unknown()
+
+        effective_evs = list(evs)
+        if actions:
+            effective_evs = effective_evs + derive_corporate_action_events(
+                actions, evs, C.Lane.ACTUAL, account_id, allow_origins=ca_origins, recorded_at=utcnow(),
+            )
+        eff_as_of = as_of or max([date.today(), *(e.event_date for e in effective_evs)])
+        st = rebuild(effective_evs, eff_as_of, settlement=settlement)
+        for sid, qty_dec in sorted(st.shares.items()):
+            q_int = int(qty_dec.to_integral_value(rounding=ROUND_FLOOR))
+            if q_int > 0:
+                tkr = sid_to_ticker.get(sid) or str(sid).strip().upper()
+                positions[tkr] = positions.get(tkr, 0) + q_int
+                basis_dec = st.cost_basis.get(sid, ZERO)
+                if basis_dec > ZERO and qty_dec > ZERO:
+                    avg_costs[tkr] = round(float(basis_dec / qty_dec), 4)
+        cash_settled = float(st.cash_settled)
+        cash_available = float(st.available_cash)
+        realized_pnl = float(st.realized_pnl)
+        fees_paid = float(st.fees_total)
+        warnings.extend(st.errors)
+        warnings.extend(st.warnings)
+    elif fallback_book:
+        try:
+            cash_settled = float(fallback_book.get("cash_settled") or 0.0)
+            cash_available = float(fallback_book.get("cash_available") or cash_settled)
+        except Exception:
+            cash_settled = 0.0
+            cash_available = 0.0
+        for sid, qty in sorted((fallback_book.get("positions") or {}).items()):
+            try:
+                q_int = int(Decimal(str(qty)).to_integral_value(rounding=ROUND_FLOOR))
+            except Exception:
+                q_int = 0
+            if q_int > 0:
+                tkr = sid_to_ticker.get(str(sid)) or str(sid).strip().upper()
+                positions[tkr] = positions.get(tkr, 0) + q_int
+
+    return {
+        "has_ledger_events": bool(evs),
+        "positions": positions,
+        "avg_costs": avg_costs,
+        "cash_settled": cash_settled,
+        "cash_available": cash_available,
+        "realized_pnl_egp": realized_pnl,
+        "fees_paid_egp": fees_paid,
+        "sid_to_ticker": sid_to_ticker,
+        "warnings": warnings,
+    }
+
+
+__all__ = ["BookState", "BookError", "SettlementPolicy", "PendingFlow", "Receivable", "rebuild", "read_audited_book",
            "derive_corporate_action_events", "excluded_by_corrections"]

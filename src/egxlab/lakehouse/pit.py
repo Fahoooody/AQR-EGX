@@ -43,7 +43,8 @@ def fundamentals_asof(con: duckdb.DuckDBPyConnection, knowledge_ts: datetime,
             df = con.execute(
                 "SELECT isin, line_item AS field, value * unit_multiplier AS value, fiscal_period_end AS as_of_date, "
                 "available_at, row_sha256 AS fact_id, consolidated, check_status FROM fundamentals "
-                f"WHERE available_at <= ? AND isin IS NOT NULL AND period_type = 'FY' AND check_status <> 'IDENTITY_FAILED'{isin_sql} "
+                f"WHERE available_at <= ? AND isin IS NOT NULL AND period_type = 'FY' "
+                f"AND check_status NOT IN ('IDENTITY_FAILED', 'PERIOD_IDENTITY_FAILED'){isin_sql} "
                 "QUALIFY row_number() OVER (PARTITION BY isin, line_item, fiscal_period_end "
                 "ORDER BY coalesce(consolidated, false) DESC, available_at DESC, observed_at DESC NULLS LAST) = 1",
                 params).df()

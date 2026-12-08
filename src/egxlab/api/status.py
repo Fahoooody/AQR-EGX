@@ -8,6 +8,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -23,6 +24,7 @@ from egxlab.ui import helpers as H
 from egxlab.ui import plain
 
 TASK_NAME = "EGX-Research-Collector-v1"
+TASK_CANDIDATES = (TASK_NAME, "EGX-Daily-EOD-Refresh", "EGXQuantLabDaily")
 _task_cache: dict[str, tuple[float, A.ScheduledTask]] = {}
 _fresh_cache: dict[tuple[Any, ...], A.Freshness] = {}
 FRESHNESS_WINDOWS = (20, 60, 120, 250, None)      # None = all stored sessions
@@ -121,6 +123,17 @@ def _ai(svc: ReadService, s: Any) -> dict[str, Any]:
     from egxlab.agents import attempts as AT
 
     ai = svc.settings.ai
+    hydrogen_configured = bool((os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or "").strip())
+    hydrogen_model = None
+    try:
+        from egxlab.agents.hydrogen import DEFAULT_MODEL, _resolve_api_key
+
+        hydrogen_model = DEFAULT_MODEL
+        if not hydrogen_configured:
+            k, _ = _resolve_api_key()
+            hydrogen_configured = bool((k or "").strip())
+    except Exception:
+        pass
     atts = s.query(AT.ModelAttempt)
     outs = {o.attempt_id: o for o in s.query(AT.ModelAttemptOutcome)}
     by: dict[str, int] = {}
@@ -132,7 +145,11 @@ def _ai(svc: ReadService, s: Any) -> dict[str, Any]:
         if o is not None and o.usage_known and not a.is_mock:
             known_in += o.input_tokens or 0
             known_out += o.output_tokens or 0
-    return {"provider": ai.provider, "model": ai.model, "enabled": ai.provider not in ("none",),
+    enabled = (ai.provider not in ("none",)) or hydrogen_configured
+    eff_provider = ai.provider if ai.provider not in ("none",) else ("gemini-interactions" if hydrogen_configured else "none")
+    eff_model = ai.model or (hydrogen_model if hydrogen_configured else None)
+    return {"provider": eff_provider, "model": eff_model, "enabled": enabled,
+            "hydrogen_configured": hydrogen_configured,
             "ceilings_per_run": {"calls": ai.max_calls_per_run, "input_tokens": ai.max_input_tokens_per_run,
                                  "output_tokens": ai.max_output_tokens_per_run, "cost_usd": ai.max_cost_usd_per_run},
             "attempts": {"total": len(atts), "by_outcome": by, "mock_or_fixture": sum(1 for a in atts if a.is_mock),
@@ -355,19 +372,23 @@ def scheduled_task(name: str = TASK_NAME, ttl_s: float = 120.0) -> A.ScheduledTa
         res = A.ScheduledTask(available=False, name=name, note="Scheduled tasks are only read on Windows.")
     else:
         try:
-            p = subprocess.run(["schtasks", "/Query", "/TN", name, "/V", "/FO", "CSV"], capture_output=True, text=True,
-                               timeout=10, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            rows = list(csv.DictReader(io.StringIO(p.stdout))) if p.returncode == 0 else []
-            if not rows:
+            candidates = TASK_CANDIDATES if name == TASK_NAME else (name,)
+            res = None
+            for cand_name in candidates:
+                p = subprocess.run(["schtasks", "/Query", "/TN", cand_name, "/V", "/FO", "CSV"], capture_output=True, text=True,
+                                   timeout=10, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                rows = list(csv.DictReader(io.StringIO(p.stdout))) if p.returncode == 0 else []
+                if rows:
+                    r = rows[0]
+                    res = A.ScheduledTask(available=True, name=cand_name, state=r.get("Status") or r.get("Scheduled Task State"),
+                                          last_run=r.get("Last Run Time"), last_result=r.get("Last Result"),
+                                          next_run=r.get("Next Run Time"),
+                                          note=("Read from Windows Task Scheduler. A last result other than 0 means the last "
+                                                "run did not finish cleanly. The PC must be awake (not asleep or off) when a "
+                                                "run is due; closing this browser does not stop scheduled runs."))
+                    break
+            if res is None:
                 res = A.ScheduledTask(available=False, name=name, note="The task was not found or could not be read.")
-            else:
-                r = rows[0]
-                res = A.ScheduledTask(available=True, name=name, state=r.get("Status") or r.get("Scheduled Task State"),
-                                      last_run=r.get("Last Run Time"), last_result=r.get("Last Result"),
-                                      next_run=r.get("Next Run Time"),
-                                      note=("Read from Windows Task Scheduler. A last result other than 0 means the last "
-                                            "run did not finish cleanly. The PC must be awake (not asleep or off) when a "
-                                            "run is due; closing this browser does not stop scheduled runs."))
         except (OSError, subprocess.SubprocessError) as e:
             res = A.ScheduledTask(available=False, name=name, note=f"Could not query the task: {type(e).__name__}")
     with _cache_lock:
@@ -420,6 +441,24 @@ def system(svc: ReadService, report_id: str | None, collector_root: Path | None)
         except Exception:  # noqa: BLE001 - shown as unknown rather than breaking the page
             mem_problems = -1
         ai = _ai(svc, s)
+        allowed_vals = [o.value for o in svc.origins]
+        if svc.mode == "real" and not any("NO_REAL_PRICE_DATA" in str(n.raw or "") for n in notes):
+            try:
+                placeholders = ",".join("?" for _ in allowed_vals)
+                real_bar_cnt = int(
+                    s.conn.execute(
+                        f"SELECT COUNT(*) FROM price_bars WHERE origin IN ({placeholders})",
+                        tuple(allowed_vals),
+                    ).fetchone()[0]
+                )
+            except Exception:
+                real_bar_cnt = 0
+            if real_bar_cnt == 0:
+                notes.append(A.Plain(
+                    category="data",
+                    text="No real price bars are stored yet in this home.",
+                    raw="NO_REAL_PRICE_DATA",
+                ))
     backups, age = _backups(svc.settings.backups_dir)
     if svc.mode != "real":
         collector_root = None                  # the real collector's runs never appear in a demo payload
@@ -430,10 +469,16 @@ def system(svc: ReadService, report_id: str | None, collector_root: Path | None)
         note=("The research collector runs on its own schedule, separately from this program. This page only reads its "
               "run records; it never starts, changes or repeats a collection. A completed run does not make data "
               "eligible for recommendations: admission is checked separately."))
+    outage_summary = None
+    if svc.mode == "real":
+        try:
+            outage_summary = source_outage_and_staleness_summary(svc, collector_root=collector_root)
+        except Exception:  # noqa: BLE001
+            outage_summary = None
     data = A.System(counts=counts, blockers=blockers, notes=notes, sources=H.source_rows(), quarantine_open=len(q),
                     quarantine=q[:50], runs=runs, ledger_chain_ok=ok, ledger_broken_at=bad, memory_problems=mem_problems,
                     backups=backups, latest_backup_age_days=age, ai=json.loads(json.dumps(ai, default=str)),
-                    collector=collector, calendar=calendar_health())
+                    collector=collector, calendar=calendar_health(), outage_summary=outage_summary)
     return A.Envelope[A.System](meta=svc.meta("SYSTEM", ref), data=data)
 
 
@@ -445,8 +490,8 @@ def freshness(svc: ReadService, window: int | None) -> A.Envelope[A.Freshness]:
     if window not in FRESHNESS_WINDOWS:
         raise ValueError("window must be 20, 60, 120, 250 or all")
     with svc.store() as s:
-        key_row = s.conn.execute("SELECT COUNT(*), MAX(session) FROM price_bars").fetchone()
-        key = (str(svc.settings.db_path), svc.mode, window, key_row[0], key_row[1])
+        key_row = s.conn.execute("SELECT COUNT(*), MAX(session), MAX(recorded_at) FROM price_bars").fetchone()
+        key = (str(svc.settings.db_path), svc.mode, window, key_row[0], key_row[1], key_row[2])
         with _cache_lock:
             hit = _fresh_cache.get(key)
         if hit is not None:

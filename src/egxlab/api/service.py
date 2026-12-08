@@ -1097,7 +1097,7 @@ def home_identity(settings: Settings) -> str:
 def config_identity(settings: Settings, staging_home: Path | str | None, bridge_home: Path | str | None,
                     collector_root: Path | str | None, market_home: Path | str | None = None,
                     macro_home: Path | str | None = None, disclosure_home: Path | str | None = None,
-                    enrichment_home: Path | str | None = None) -> str:
+                    enrichment_home: Path | str | None = None, aer_db_path: Path | str | None = None) -> str:
     """Opaque identity of everything an interface serves: the home (as ``home_identity``) plus the resolved staging review
     home, collector-bridge home, collector, market snapshot folder and build. A launcher reuses a
     running interface only when this matches, so a request for other data folders is never silently answered by a server
@@ -1112,6 +1112,8 @@ def config_identity(settings: Settings, staging_home: Path | str | None, bridge_
     parts = [home_identity(settings), norm(staging_home), norm(bridge_home), norm(collector_root), norm(market_home), build]
     if any(p is not None for p in (macro_home, disclosure_home, enrichment_home)):
         parts.extend([norm(macro_home), norm(disclosure_home), norm(enrichment_home)])
+    if aer_db_path is not None:
+        parts.append(norm(aer_db_path))
     return hashlib.sha256("\0".join(parts).encode("utf-8")).hexdigest()[:32]
 
 

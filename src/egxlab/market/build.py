@@ -1083,21 +1083,34 @@ def _atomic_write(path: Path, data: str | bytes) -> None:
 @contextmanager
 def _index_lock(home: Path):
     """An exclusive lock for the read-append-write of ``index.json``; two builds must not drop each other's entry."""
+    import socket
+
+    from egxlab.staging.unified_refresh import _is_pid_alive
+
     lock = home / "index.lock"
+    hostname = socket.gethostname()
     deadline = time.monotonic() + LOCK_TIMEOUT_S
     while True:
         try:
             fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             try:
-                os.write(fd, f"{os.getpid()} {datetime.now(timezone.utc).isoformat()}\n".encode())
+                payload = json.dumps({"pid": os.getpid(), "host": hostname, "ts": datetime.now(timezone.utc).isoformat()})
+                os.write(fd, payload.encode("utf-8"))
             finally:
                 os.close(fd)
             break
         except FileExistsError:
+            stale = False
             try:
-                stale = time.time() - lock.stat().st_mtime > LOCK_STALE_S
-            except OSError:
-                stale = False
+                st_lock = lock.stat()
+                age = time.time() - st_lock.st_mtime
+                stale = age > LOCK_STALE_S
+                if not stale and age > 5.0:
+                    meta = json.loads(lock.read_text(encoding="utf-8"))
+                    if meta.get("host") == hostname and not _is_pid_alive(meta.get("pid")):
+                        stale = True
+            except (OSError, ValueError):
+                pass
             if stale:
                 try:
                     lock.unlink()

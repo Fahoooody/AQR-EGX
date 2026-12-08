@@ -13,7 +13,7 @@ import { SimplePageNav } from "../simple/SimplePageNav";
 import { BCard, BHead, BPage } from "../shell/Bento";
 import { TickStrip } from "./overview/charts";
 import { day, share, toSearch, UNAVAILABLE, type UrlState } from "../lib";
-import { ContextLine, ErrorBox, Icon, Loading, Pill, Section } from "../ui";
+import { ContextLine, ErrorBox, Icon, Loading, Note, Pill, Section } from "../ui";
 import { TermCtx, type TermValue } from "../terminal/context";
 import { CandidatesPanel } from "../terminal/panels/candidates";
 import {
@@ -74,6 +74,12 @@ export function SystemPage({ rid, theme, mode, go, url }: SystemPageProps) {
         {meta.report ? <> Counts and reasons are for the daily report of <strong>{day(meta.report.as_of_session)}</strong>.</> : null}
       </p>
       <ContextLine meta={meta} />
+      {d.outage_summary && Boolean((d.outage_summary as Record<string, unknown>).any_degraded) ? (
+        <Note tone="warn" icon="warn">
+          <strong>Source or freshness warning:</strong>{" "}
+          {String((d.outage_summary as Record<string, unknown>).summary ?? "One or more upstream data feeds reported degraded or stale coverage.")}
+        </Note>
+      ) : null}
       <div className="ob-grid">
         {/* what the report rests on */}
         <BCard tone="green" span="aq-span-8" tall={2} id="sys-data" title="Data behind the report">
@@ -93,10 +99,10 @@ export function SystemPage({ rid, theme, mode, go, url }: SystemPageProps) {
         <BCard tone="graph" span="aq-span-4" tall={2} id="sys-glance" title="System health">
           <BHead id="sys-glance" title="System health" />
           <div className="ob-list ob-list-tight">
-            <div className="ob-row ob-li"><i className="ob-tile">R</i><span className="ob-li-k">Last daily report run</span><span className="ob-li-v">{lastRun ? <RunPill status={lastRun.status} /> : UNAVAILABLE}</span></div>
-            <div className="ob-row ob-li ob-rule"><i className="ob-tile">L</i><span className="ob-li-k">Records integrity</span><span className="ob-li-v">{d.ledger_chain_ok ? <Pill tone="good">Intact</Pill> : <Pill tone="bad">Broken</Pill>}</span></div>
-            <div className="ob-row ob-li ob-rule"><i className="ob-tile">M</i><span className="ob-li-k">Research memory</span><span className="ob-li-v">{mem < 0 ? <Pill tone="warn">Could not be checked</Pill> : mem === 0 ? <Pill tone="good">No problems</Pill> : <Pill tone="bad">{mem} {mem === 1 ? "problem" : "problems"}</Pill>}</span></div>
-            <div className="ob-row ob-li ob-rule"><i className="ob-tile">B</i><span className="ob-li-k">Latest backup</span><span className="ob-li-v">{d.latest_backup_age_days === null ? <Pill tone="warn">{d.backups.length ? "Date not readable" : "No backup found"}</Pill> : ageText(d.latest_backup_age_days)}</span></div>
+            <div className="ob-row ob-li"><i className="ob-tile" aria-hidden="true"><Icon name="overview" size={14} /></i><span className="ob-li-k">Last daily report run</span><span className="ob-li-v">{lastRun ? <RunPill status={lastRun.status} /> : UNAVAILABLE}</span></div>
+            <div className="ob-row ob-li ob-rule"><i className="ob-tile" aria-hidden="true"><Icon name="check" size={14} /></i><span className="ob-li-k">Records integrity</span><span className="ob-li-v">{d.ledger_chain_ok ? <Pill tone="good">Intact</Pill> : <Pill tone="bad">Broken</Pill>}</span></div>
+            <div className="ob-row ob-li ob-rule"><i className="ob-tile" aria-hidden="true"><Icon name="flask" size={14} /></i><span className="ob-li-k">Research memory</span><span className="ob-li-v">{mem < 0 ? <Pill tone="warn">Could not be checked</Pill> : mem === 0 ? <Pill tone="good">No problems</Pill> : <Pill tone="bad">{mem} {mem === 1 ? "problem" : "problems"}</Pill>}</span></div>
+            <div className="ob-row ob-li ob-rule"><i className="ob-tile" aria-hidden="true"><Icon name="server" size={14} /></i><span className="ob-li-k">Latest backup</span><span className="ob-li-v">{d.latest_backup_age_days === null ? <Pill tone="warn">{d.backups.length ? "Date not readable" : "No backup found"}</Pill> : ageText(d.latest_backup_age_days)}</span></div>
           </div>
           {calendar ? (
             <p className="ob-muted">
@@ -131,8 +137,18 @@ export function SystemPage({ rid, theme, mode, go, url }: SystemPageProps) {
         </BCard>
         <BCard tone="lime" span="ob-kpi" tall={2} id="sys-k-col" title="Collector">
           <BHead id="sys-k-col" cap title="Collector" side={<span className="ob-chip">{d.collector.configured ? "Configured" : "Not configured"}</span>} />
-          <div className="ob-kpi-fig"><span className="ob-big ob-big-s">{lastCollect ? lastCollect.status_text : "No run"}</span></div>
-          <p className="ob-kpi-foot">{lastCollect?.finished_at ? `Last run finished ${ts(lastCollect.finished_at)}` : "No collector run is recorded for this home."}</p>
+          <div className="ob-kpi-fig">
+            <span className="ob-big ob-big-s">
+              {!lastCollect ? "No run"
+                : lastCollect.status === "COMPLETE" ? "Complete"
+                  : lastCollect.status === "PARTIAL" ? "Partial"
+                    : lastCollect.status === "FAILED" ? "Failed"
+                      : "Interrupted"}
+            </span>
+          </div>
+          <p className="ob-kpi-foot" style={{ overflowWrap: "anywhere" }}>
+            {lastCollect ? `${lastCollect.status_text}${lastCollect.finished_at ? ` · ${ts(lastCollect.finished_at)}` : ""}` : "No collector run is recorded for this home."}
+          </p>
         </BCard>
       </div>
       <SimplePageNav links={[
