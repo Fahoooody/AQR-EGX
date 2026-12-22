@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+import ssl
 import warnings
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -436,8 +437,8 @@ def test_ops_notify_digest_and_redaction(tmp_path):
         def __exit__(self, *args):
             pass
 
-        def starttls(self):
-            pass
+        def starttls(self, *, context):
+            assert context.check_hostname and context.verify_mode == ssl.CERT_REQUIRED     # T-156
 
         def login(self, user, pwd):
             pass

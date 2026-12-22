@@ -97,16 +97,15 @@ flowchart LR
 - **Dockview Terminal & Light/Dark Themes:** Workspace views, ML/Quant panels, and persisted Hydrogen drawer (`sessionStorage` history, quick commands, `Retry` on failure, inline markdown).
 
 ### 5. AER Local-First Terminal (`aer/`)
-- **DuckDB + Telda-Style Streamlit Terminal:** Standalone lightweight terminal under `aer/` powered by `tradingview-screener` bulk EGX quotes & dividend dates, Mubasher EGX + official EGX BFF disclosures (`pipeline/radar.py`), deterministic `Decimal(10,4)` / `Africa/Cairo` parsing with `/ 100` piastres guard (`pipeline/refinery.py`), qualitative-only `gemini-4-hydrogen` classification via `google-genai` Interactions API (`pipeline/hydrogen_brain.py`), SHA-256 single-writer synchronization (`pipeline/sync.py`), and a strict `read_only=True` (`@st.cache_data(ttl=30)`) dashboard with Obsidian/Logseq deep-links (`app/terminal.py`).
+- **DuckDB + Telda-Style Streamlit Terminal:** Standalone lightweight terminal under `aer/` powered by TradingView scanner bulk EGX quotes & dividend dates, Mubasher EGX + official EGX BFF disclosures (`pipeline/radar.py`), deterministic `Decimal(10,4)` / `Africa/Cairo` parsing with `/ 100` piastres guard (`pipeline/refinery.py`), qualitative-only `gemini-4-hydrogen` classification via `google-genai` Interactions API (`pipeline/hydrogen_brain.py`), SHA-256 single-writer synchronization (`pipeline/sync.py`), and a strict `read_only=True` (`@st.cache_data(ttl=30)`) dashboard with Obsidian/Logseq deep-links (`app/terminal.py`).
 - **Strict Boundaries:** Zero financial math or numeric/date parsing inside LLM schemas; only `pipeline/sync.py` opens a read-write connection to `aer/data/aer.duckdb`.
 
 ```powershell
+# aer/pipeline is an alias of egxlab.market.live_feed, so it runs in the project environment from "Setup Locked Environment" below
 Set-Location aer
-uv venv .venv --python 3.12
-uv pip install --python .venv\Scripts\python.exe -r requirements.txt pytest
-.venv\Scripts\python.exe -m pipeline.sync
-.venv\Scripts\python.exe -m streamlit run app/terminal.py
-.venv\Scripts\python.exe -m pytest tests/test_aer_invariants.py -v
+python -m pipeline.sync
+python -m streamlit run app/terminal.py
+python -m pytest -o pythonpath=. tests -v
 ```
 
 ---

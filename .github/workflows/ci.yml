@@ -111,31 +111,23 @@ jobs:
             tests/unit/test_market_build_retired_and_disclosures.py \
             tests/unit/test_pit_replay.py \
             tests/unit/test_quant_core.py \
-            tests/unit/test_staging_core.py
+            tests/unit/test_staging_core.py \
+            tests/unit/test_t155_deep_audit_fixes.py \
+            tests/unit/test_t156_audit_fixes.py \
+            tests/unit/test_quant_composition_independent.py \
+            tests/unit/test_collection_catch_up_t112.py \
+            tests/unit/test_mcp_server.py \
+            tests/unit/test_asset_pricing.py \
+            tests/unit/test_lineage.py \
+            tests/unit/test_model_lab.py \
+            tests/unit/test_paper_build.py \
+            tests/unit/test_text_sentiment.py
+
+      # aer/pipeline is a thin alias of egxlab.market.live_feed, so it is tested in the same locked environment
+      - name: Run AER invariant and pipeline tests
+        if: ${{ !cancelled() }}
+        run: uv run --no-sync pytest -q -o pythonpath=aer aer/tests
 
       - name: Run full Python test suite (manual dispatch)
         if: ${{ inputs.full_suite == true }}
         run: uv run --no-sync pytest -q -n auto --timeout=120 -m "not slow"
-
-  aer:
-    name: AER Terminal (pytest)
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: aer
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup uv and Python 3.12
-        uses: astral-sh/setup-uv@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install AER dependencies
-        run: |
-          uv venv .venv --python 3.12
-          uv pip install --python .venv/bin/python -r requirements.txt pytest
-
-      - name: Run AER invariant and pipeline tests
-        run: .venv/bin/python -m pytest tests -v

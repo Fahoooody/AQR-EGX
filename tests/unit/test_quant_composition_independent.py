@@ -1185,7 +1185,7 @@ def test_every_api_route_is_documented_as_read_or_write(tmp_path):
             missing.append((method, path))
     assert missing == [], f"undocumented routes (T-025 D-2): {missing}"
     writes = [p for m, p in routes if m != "GET"]
-    assert len(writes) == 24 and sum(1 for p in writes if p.startswith("/api/v1/actions/")) == 19  # +numeric-fact-verify, T-100: execution-profile-save, T-101: shorting-profile-save + short-compare; T-104 read-only; T-134: agent/chat + agent/reset; AER: actions/aer-sync + aer/sync; Alpha: actions/scanner-portfolio + actions/eod-refresh
+    assert len(writes) == 23 and sum(1 for p in writes if p.startswith("/api/v1/actions/")) == 19  # +numeric-fact-verify, T-100: execution-profile-save, T-101: shorting-profile-save + short-compare; T-104 read-only; T-134: agent/chat + agent/reset; AER: actions/aer-sync; Alpha: actions/scanner-portfolio + actions/eod-refresh
 
 
 def test_write_action_names_match_the_session_list(tmp_path):

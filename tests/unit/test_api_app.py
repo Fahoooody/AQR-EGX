@@ -336,7 +336,8 @@ def test_the_launcher_reuses_a_server_only_when_every_data_folder_matches(tmp_pa
 
     st = load_settings(None, mode="real", home=tmp_path / "app-home")
     s1, s2, b1, c1 = (tmp_path / n for n in ("staging-1", "staging-2", "bridge-1", "collector-1"))
-    for k in ("EGXLAB_STAGING_HOME", "EGXLAB_BRIDGE_HOME", "EGXLAB_COLLECTOR_ROOT", "EGXLAB_MACRO_HOME", "EGXLAB_DISCLOSURE_HOME", "EGXLAB_ENRICHMENT_HOME"):
+    for k in ("EGXLAB_STAGING_HOME", "EGXLAB_BRIDGE_HOME", "EGXLAB_COLLECTOR_ROOT", "EGXLAB_MACRO_HOME", "EGXLAB_DISCLOSURE_HOME",
+              "EGXLAB_ENRICHMENT_HOME", "EGXLAB_MARKET_HOME", "EGXLAB_AER_DB"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setattr(cli, "_settings", lambda _a: st)
     monkeypatch.setattr("webbrowser.open", lambda url: None)
@@ -345,7 +346,8 @@ def test_the_launcher_reuses_a_server_only_when_every_data_folder_matches(tmp_pa
 
     def serving(staging, bridge, collector):
         info = {"mode": "real", "home_name": "app-home", "home_id": home_identity(st),
-                "config_id": config_identity(st, staging, bridge, collector, cli.ROOT / "data" / "market")}
+                "config_id": config_identity(st, staging, bridge, collector, cli.ROOT / "data" / "market",
+                                             aer_db_path=st.home / "aer.duckdb")}
         monkeypatch.setattr(cli, "_app_running", lambda port: info)
 
     def ask(staging=None, bridge=None, collector=None):
@@ -361,6 +363,13 @@ def test_the_launcher_reuses_a_server_only_when_every_data_folder_matches(tmp_pa
         cli.cmd_app(ask(None, None, None))
     monkeypatch.setenv("EGXLAB_STAGING_HOME", str(s1))                        # environment defaults are resolved first
     monkeypatch.setenv("EGXLAB_BRIDGE_HOME", str(b1))
+    cli.cmd_app(ask())
+    # T-156: demo ignores inherited real folders, so a demo server started without them is still the same server
+    demo = load_settings(None, mode="demo", home=tmp_path / "demo-home")
+    monkeypatch.setattr(cli, "_settings", lambda _a: demo)
+    monkeypatch.setattr(cli, "_app_running", lambda port: {
+        "mode": "demo", "home_name": "demo-home", "home_id": home_identity(demo),
+        "config_id": config_identity(demo, None, None, None, cli.ROOT / "data" / "market")})
     cli.cmd_app(ask())
     assert created == []                                                      # nothing was started over a running server
     assert config_identity(st, s1, b1, None) == config_identity(st, tmp_path / "x" / ".." / "staging-1", b1, None)

@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import smtplib
+import ssl
 import urllib.error
 import urllib.request
 from collections.abc import Mapping
@@ -114,10 +115,11 @@ def send_email_digest(
     msg["To"] = to_clean
     msg.set_content(text)
     cls = smtp_cls or (smtplib.SMTP_SSL if port == 465 else smtplib.SMTP)
+    tls = ssl.create_default_context()              # checks the server's certificate and name before the password is sent
     try:
-        with cls(h, port, timeout=timeout) as srv:
-            if port != 465 and hasattr(srv, "starttls"):
-                srv.starttls()
+        with cls(h, port, timeout=timeout, **({"context": tls} if port == 465 else {})) as srv:
+            if port != 465:
+                srv.starttls(context=tls)
             if user.strip() and password:
                 srv.login(user.strip(), password)
             srv.send_message(msg)

@@ -354,3 +354,79 @@ def test_sold_names_leave_the_aer_portfolio(tmp_path, monkeypatch, book, want):
     svc = SimpleNamespace(mode="real", settings=SimpleNamespace(account_id="main"), origins=set(),
                           store=lambda: nullcontext(None), _visible=lambda _s: ([], None))
     assert aer_view._resolve_holdings(svc, fallback).portfolio == want
+
+
+# ------------------------------------------------------------------ privacy, the query tool and the assistant
+def _hydrogen(tmp_path, monkeypatch, post):
+    from starlette.testclient import TestClient
+    from egxlab.api.app import create_app
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key-123")
+    for k in ("EGXLAB_HYDROGEN_STORE_INTERACTIONS", "EGXLAB_HYDROGEN_ALLOW_PRIVATE_CLOUD"):
+        monkeypatch.delenv(k, raising=False)
+    app = create_app(load_settings(None, home=tmp_path / "home", mode="demo"), port=8826, token="tok")
+    app.state.hydrogen._http_post = post
+    client = TestClient(app, base_url="http://127.0.0.1:8826")
+
+    def chat(message, sid="s1"):
+        r = client.post("/api/v1/agent/chat", json={"message": message, "session_id": sid},
+                        headers={"origin": "http://127.0.0.1:8826", "x-egx-session": "tok"})
+        assert r.status_code == 200, r.text
+        return r.json()["data"]
+    return app.state.hydrogen, chat
+
+
+def test_google_stores_nothing_by_default_and_the_chat_still_remembers(tmp_path, monkeypatch):    # 12
+    seen = []
+
+    def post(payload, _key):
+        seen.append(payload)
+        return {"id": "x", "steps": [{"type": "model_output", "content": [{"type": "text", "text": f"answer {len(seen)}"}]}]}
+    _, chat = _hydrogen(tmp_path, monkeypatch, post)
+    chat("What is a quant engine?")
+    chat("Tell me more")
+    assert all(p["store"] is False and "previous_interaction_id" not in p for p in seen)
+    texts = [s["content"][0]["text"] for s in seen[1]["input"]]
+    assert texts == ["What is a quant engine?", "answer 1", "Tell me more"]
+    chat("Unrelated", sid="s2")
+    assert len(seen[2]["input"]) == 1
+
+
+@pytest.mark.parametrize("message", ["I own 5000 COMI at 80 EGP", "we bought COMI last week", "I have 300 COMI", "what if 5,000 shares drop",
+                                     "I've got 200 COMI", "اشتريت سهم التجاري"])
+def test_a_message_about_own_holdings_stays_on_this_pc(tmp_path, monkeypatch, message):           # S18
+    def post(*_a):
+        raise AssertionError("sent to the cloud")
+    _, chat = _hydrogen(tmp_path, monkeypatch, post)
+    assert chat(message)["mode"] == "local_command"
+
+
+@pytest.mark.parametrize("message, dry", [("build snapshot", True), ("build snapshot, don't confirm", True), ("do not confirm build snapshot", True),
+                                          ("build snapshot confirm", False)])
+def test_only_a_real_confirmation_builds_a_snapshot(tmp_path, monkeypatch, message, dry):         # S10
+    agent, _ = _hydrogen(tmp_path, monkeypatch, None)
+    seen = []
+    monkeypatch.setattr(agent, "_invoke_tool", lambda name, args, ctx: (seen.append((name, args)) or {"ok": True, "message": "m"}, True, 1))
+    agent._run_local_fallback(message=message, ui_context=None, ctx=SimpleNamespace(allow_live_quota=False, ui_actions=[], is_cloud=False), traces=[])
+    assert ("build_market_snapshot", {"dry_run": dry}) in seen
+
+
+def test_the_cloud_assistant_reads_only_documents_allowed_for_it(tmp_path, monkeypatch):          # 12
+    from contextlib import nullcontext
+    from egxlab import library as LIB
+    agent, _ = _hydrogen(tmp_path, monkeypatch, None)
+    uses = []
+    monkeypatch.setattr(agent.svc, "store", lambda: nullcontext(None))
+    monkeypatch.setattr(LIB, "ask", lambda s, st, q, scope: uses.append(scope.use) or SimpleNamespace(model_dump=lambda mode: {}))
+    for cloud in (True, False):
+        agent._tool_ask_library({"query": "x"}, SimpleNamespace(is_cloud=cloud))
+    assert uses == ["assistant_context", "search"]
+
+
+def test_a_query_cannot_read_a_file_through_a_same_named_cte(tmp_path):                           # 11
+    from egxlab.mcp_server import check_select
+    f = (tmp_path / "secret.csv").as_posix()
+    con = duckdb.connect()
+    check_select(con, "WITH a AS (SELECT 1 AS x) SELECT * FROM a")
+    for name in (f, "secret.csv", r"..\secret.csv"):
+        with pytest.raises(ValueError, match="refused"):
+            check_select(con, f'SELECT * FROM (WITH "{name}" AS (SELECT 1) SELECT 1) t, "{name}"')

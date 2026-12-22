@@ -944,15 +944,7 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
             aer_db_path=aer_db_path,
             holdings_path=aer_holdings_path,
         ))),
-        R("/api/v1/aer/overview", read(lambda r: AER.aer_overview(
-            svc,
-            aer_db_path=aer_db_path,
-            holdings_path=aer_holdings_path,
-        ))),
         R("/api/v1/actions/aer-sync", write(AER.AerSyncIn, lambda _r, p: AER.run_aer_sync(
-            svc, p, aer_db_path=aer_db_path,
-        )), methods=["POST"]),
-        R("/api/v1/aer/sync", write(AER.AerSyncIn, lambda _r, p: AER.run_aer_sync(
             svc, p, aer_db_path=aer_db_path,
         )), methods=["POST"]),
         R("/api/v1/research/scanner-portfolio", read(lambda _r: A.Envelope[A.ScannerPortfolioOut](

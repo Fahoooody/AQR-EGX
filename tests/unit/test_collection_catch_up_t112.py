@@ -179,8 +179,9 @@ def test_unreadable_provenance_is_reported_and_does_not_crash(tmp_path):
 
 def test_endpoint_returns_the_contract(tmp_path):
     _snaps(tmp_path, [22])
-    st = load_settings(None, home=tmp_path / "home", mode="demo")
-    for root, states in ((tmp_path, {"PENDING", "UP_TO_DATE"}), (None, {"UNAVAILABLE"})):
+    # demo never shows the real collector, whatever folder it is given
+    for mode, root, states in (("real", tmp_path, {"PENDING", "UP_TO_DATE"}), ("real", None, {"UNAVAILABLE"}), ("demo", tmp_path, {"UNAVAILABLE"})):
+        st = load_settings(None, home=tmp_path / f"home-{mode}", mode=mode)
         c = TestClient(create_app(st, port=8797, token="tok-1", collector_root=root), base_url="http://127.0.0.1:8797")
         r = c.get("/api/v1/collection/catch-up")
         assert r.status_code == 200, r.text[:300]
