@@ -204,6 +204,8 @@ def test_an_empty_scanner_answer_keeps_the_last_good_file(tmp_path):            
     ("Cash dividend approved, shares of nominal value EGP 10 each", None),
     ("Cash dividend approved, shares of 10 EGP par value", None),
     ("Cash dividend 0.50 EGP per share, nominal value EGP 10", "0.50"),
+    ("Cash dividend for shares with a nominal value for each share amounting to EGP 10", None),
+    ("Cash dividend EGP 0.50 (nominal value EGP 10)", "0.50"),
     ("قيمة التوزيع 0.50 جنيه للسهم، القيمة الاسمية 10 جنيه", "0.50"),
 ])
 def test_dividend_amounts_need_a_currency_and_one_meaning(monkeypatch, text, want):
@@ -290,6 +292,8 @@ def test_a_notice_without_an_amount_keeps_the_vendor_amount_and_says_so(tmp_path
         sync._upsert_events(con, [_event(refinery, "egx", "Official EGX notice")])
     row, = con.execute("SELECT event_id, amount_egp, notes FROM events").fetchall()
     assert row[:2] == ("egx", D("0.5")) and "amount from TradingView" in row[2]
+    sync._upsert_events(con, [_event(refinery, "tv", "TradingView calendar", D("0.6"))])
+    assert con.execute("SELECT event_id, amount_egp FROM events").fetchall() == [("egx", D("0.6"))]
 
 
 def test_analysed_news_is_never_replaced_and_a_broken_database_stops_the_sync(tmp_path, monkeypatch):   # S3

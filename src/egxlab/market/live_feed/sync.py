@@ -181,6 +181,9 @@ def _upsert_events(
         official_in = _is_official_event(ev.notes)
         existing_matches = existing_by_key.get(key, [])
         if not official_in and any(is_off and eid != ev.event_id for eid, is_off, _, _ in existing_matches):
+            if ev.amount_egp is not None:           # a borrowed vendor amount follows the vendor's later revision
+                for eid in (e for e, _, _, kept in existing_matches if kept):
+                    con.execute("UPDATE events SET amount_egp = ? WHERE event_id = ?", [ev.amount_egp, eid])
             continue
         if official_in:
             # the notice and its PDF describe one payment: keep one row, and never swap a known amount for a blank.

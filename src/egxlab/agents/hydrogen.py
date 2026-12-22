@@ -1189,11 +1189,11 @@ class HydrogenService:
             "regime_note": res.regime_note,
             "capital_egp": res.capital_egp,
             "allocated_egp": res.allocated_egp,
+            "risk_alerts": [a for a in res.risk_alerts if not cloud_private_blocked or a.startswith("Shariah:")],
             **({} if cloud_private_blocked else {
                 "rebalance_buy_egp": res.rebalance_buy_egp,
                 "rebalance_sell_egp": res.rebalance_sell_egp,
                 "rebalance_fees_egp": res.rebalance_fees_egp,
-                "risk_alerts": res.risk_alerts,
             }),
             "upcoming_events_count": res.upcoming_events_count,
             "shariah_pass_count": res.shariah_pass_count,
