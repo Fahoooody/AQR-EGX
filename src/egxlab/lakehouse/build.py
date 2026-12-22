@@ -133,7 +133,7 @@ def build_bars(home, *, collector_root, eodhd_root=None, expansion_root=None, re
     for sid, root, df in frames:
         df = df.assign(volume=df["volume"].astype("Int64"))
         r = lake.append("bars_raw", df, source_id=sid, source_path=str(root), source_sha256=combined_sha(files[sid]),
-                        recorded_at=now)
+                        recorded_at=now, only_new=True)
         batches.append({"table": "bars_raw", "source_id": sid, "batch_id": r.batch_id, "rows": r.row_count, "created": r.created})
         sources[sid] = _source_stats(df)
     if frames:

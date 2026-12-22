@@ -72,6 +72,13 @@ def last_egx_session(now_utc: datetime | None = None, *, calendar: EgxCalendar |
     return now_c.date()
 
 
+def sessions_behind(last: date, *, now_utc: datetime | None = None, calendar: EgxCalendar | None = None) -> tuple[int, date]:
+    """(completed sessions after ``last``, newest completed session). 0 means the data are current."""
+    cal = calendar or EgxCalendar.load()
+    newest = last_egx_session(now_utc, calendar=cal)
+    return sum(cal.is_session(last + timedelta(days=i)) for i in range(1, (newest - last).days + 1)), newest
+
+
 def classify_tv_observation(
     row: dict[str, Any],
     *,
@@ -321,4 +328,30 @@ def append_tv_eod_bars(
     }
 
 
-__all__ = ["append_tv_eod_bars", "classify_tv_observation", "last_egx_session", "refresh_tradingview_json"]
+def append_missing_tv_sessions(lake_home: Path, snapshots_dir: Path, *, recorded_at: datetime,
+                               calendar: EgxCalendar | None = None) -> list[str]:
+    """Catch up on missed runs: every saved daily capture (``tv_egx_*.json``) whose session has no TRADINGVIEW_EOD bars yet
+    is appended with its own fetch time. One capture per session: a weekend capture shows the previous session again."""
+    cal = calendar or EgxCalendar.load()
+    con = Lakehouse.create(Path(lake_home)).connect(read_only=True)
+    try:
+        have = {r[0] for r in con.execute("SELECT DISTINCT trade_date FROM bars_raw WHERE source_id = 'TRADINGVIEW_EOD'").fetchall()}
+    finally:
+        con.close()
+    added = []
+    for fp in sorted(Path(snapshots_dir).glob("tv_egx_*.json")):
+        try:
+            seen = datetime.fromisoformat(str(json.loads(fp.read_text(encoding="utf-8"))["fetched_at_utc"]).replace("Z", "+00:00"))
+        except (ValueError, KeyError, TypeError):
+            continue                                # no readable fetch time: its session cannot be known
+        sess = last_egx_session(seen, calendar=cal)
+        if sess in have:
+            continue
+        if append_tv_eod_bars(lake_home, fp, recorded_at=recorded_at, calendar=cal)["matched_rows"]:
+            have.add(sess)
+            added.append(sess.isoformat())
+    return added
+
+
+__all__ = ["append_missing_tv_sessions", "append_tv_eod_bars", "classify_tv_observation", "last_egx_session",
+           "refresh_tradingview_json", "sessions_behind"]

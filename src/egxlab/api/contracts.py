@@ -2173,6 +2173,8 @@ class DailyActionBrief(Model):
     regime_note: str
     regime_bm_sma_dist_pct: float | None = None
     regime_breadth_126_pct: float | None = None
+    data_lag_sessions: int = 0                  # completed sessions after the newest price; 0 = current
+    newest_session: str | None = None
     tracker_note: str = ""
     tracker_market_value_egp: float = 0.0
     tracker_unrealized_pnl_egp: float = 0.0
@@ -2237,6 +2239,8 @@ class LakehouseAlphaScanner(Model):
     fee_profile_id: str = "statutory_t1"
     max_adv_participation_pct: float = 10.0
     max_price_age_sessions: int = 5
+    data_lag_sessions: int = 0                  # completed sessions after the newest price; 0 = current
+    newest_session: str | None = None
     cash_buffer_pct: float = 0.0
     rebalance_cash_budget_egp: float = 0.0
     cash_constrained: bool = False

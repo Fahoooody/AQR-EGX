@@ -14,6 +14,10 @@ config/egxlab.toml
 web/node_modules/
 web/dist/
 web/.vitest/
+# written by the nightly refresh
+aer/data/eod_last_summary.json
+aer/data/eod_refresh.log
+aer/data/daily_action_brief.md
 # per-PC launcher choice of Python (see docs/APP.md)
 config/launcher.local.env
 

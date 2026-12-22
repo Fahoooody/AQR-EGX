@@ -136,7 +136,7 @@ def test_action_mapping_per_source(tmp_path):
     r = eo[eo["ex_date"] == date(2026, 11, 4)].iloc[0]
     assert (r.kind, r.split_factor, r["isin"]) == ("SPLIT", Decimal("1.5"), "EGS_WKOL") and pd.isna(r.cash_amount)
     fo, st = A.foudalens_actions(enr / "foudalens_corporate_actions.json", TMAP)
-    assert fo.empty and st["split_or_bonus_without_ratio_skipped"] == 1 and st["dividend_without_ex_date_skipped"] == 2
+    assert fo.empty and st["share_change_without_date_skipped"] == 1 and st["dividend_without_ex_date_skipped"] == 2
     ya, st = A.yahoo_actions(col)
     d = ya[ya["kind"] == "DIVIDEND"].set_index("ex_date")
     assert d.loc[date(2026, 4, 20), "cash_amount"] == Decimal("2.3")  # the later capture replaces the earlier one

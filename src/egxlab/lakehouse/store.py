@@ -69,7 +69,9 @@ class Lakehouse:
         return lake
 
     def append(self, table: str, rows: pd.DataFrame, *, source_id: str, source_path: str, source_sha256: str,
-               recorded_at: datetime) -> BatchReceipt:
+               recorded_at: datetime, only_new: bool = False) -> BatchReceipt:
+        """only_new leaves out rows the store already holds as the newest recording of the same observation, so a full
+        re-read of a source adds only what changed; as-of reads return the same rows either way."""
         schema = SCHEMAS[table]
         data_cols = [f.name for f in schema if f.name not in NOT_SUPPLIED]
         if set(rows.columns) != set(data_cols):
@@ -92,6 +94,12 @@ class Lakehouse:
         py = tbl.to_pylist()
         hashes = [hashlib.sha256(json.dumps([_canon(r[c]) for c in data_cols], separators=(",", ":")).encode()).hexdigest()
                   for r in py]
+        if only_new:
+            known = self._known_hashes(table, source_id)
+            keep = [h not in known for h in hashes]
+            tbl, hashes = tbl.filter(pa.array(keep, type=pa.bool_())), [h for h, k in zip(hashes, keep) if k]
+            if not hashes:
+                return BatchReceipt("", table, source_id, 0, "", False)
         batch_id = hashlib.sha256("|".join(sorted(hashes) + [table, source_id]).encode()).hexdigest()[:24]
         manifest = self.home / "manifests" / f"{batch_id}.json"
         parquet = self.home / "batches" / table / f"{batch_id}.parquet"
@@ -111,6 +119,18 @@ class Lakehouse:
                 "recorded_at": recorded_at.astimezone(timezone.utc).isoformat(), "schema_version": SCHEMA_VERSION}
         _atomic(manifest, lambda p: p.write_text(json.dumps(info, indent=2, sort_keys=True), encoding="utf-8"))
         return BatchReceipt(batch_id, table, source_id, n, info["batch_sha256"], True)
+
+    def _known_hashes(self, table: str, source_id: str) -> set[str]:
+        """Rows that are still the newest recording of their (key, available_at, observed_at): the only ones safe to skip,
+        because as-of reads break a tie on recorded_at."""
+        part = ", ".join([*TABLE_KEYS[table], "available_at", "observed_at"])
+        con = self.connect()
+        try:
+            return {r[0] for r in con.execute(
+                f"SELECT row_sha256 FROM {table} WHERE source_id = ? "
+                f"QUALIFY recorded_at = max(recorded_at) OVER (PARTITION BY {part})", [source_id]).fetchall()}
+        finally:
+            con.close()
 
     def excluded_batches(self) -> dict[str, dict]:
         """Batch ids withdrawn from every read, from the append-only `exclusions.jsonl` (one JSON object per line:

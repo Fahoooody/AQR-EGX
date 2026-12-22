@@ -38,6 +38,7 @@ from egxlab.api import contracts as A
 from egxlab.api.service import NotFound, ReadService
 from egxlab.config import ROOT
 from egxlab.lakehouse import Lakehouse, SCHEMAS, SCHEMA_VERSION
+from egxlab.lakehouse.sources.bars_tv import last_egx_session, sessions_behind
 from egxlab.research.alpha_replay import resolve_fee_fn, run_causal_alpha_replay
 from egxlab.lakehouse.pit import NoFundamentals
 from egxlab.research.shariah import screen_lake
@@ -713,10 +714,12 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
     cost_map = {str(k).upper(): round(float(v), 4) for k, v in (avg_costs or {}).items() if v is not None and float(v) > 0}
     excl_list = sorted({str(t).strip().upper() for t in (exclude_tickers or ()) if str(t).strip()})
     excl_set = set(excl_list)
+    is_live = mode_env == "real" and not is_explicit_pit
+    newest_session = last_egx_session() if is_live else None
     db_sig = _lake_db_sig(h)
     sec_sig = tuple(sorted((sectors or {}).items()))
     cache_key = (
-        mode_env, str(h), m["snapshot_id"], db_sig, sort, top_n, float(min_adv_egp), float(capital_egp),
+        mode_env, str(h), m["snapshot_id"], db_sig, newest_session, sort, top_n, float(min_adv_egp), float(capital_egp),
         bool(exclude_insider_sell), bool(exclude_thin_adv), float(max_sector_pct),
         max_pe, min_roe, mode, float(min_trade_egp), bool(shariah_only),
         tuple(sorted(led_pos.items())), round(float(ledger_cash_egp), 2), ledger_source,
@@ -732,7 +735,12 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
     if cached_alpha is not None:
         return cached_alpha
 
-    ret = pl.read_parquet(snap / "returns.parquet").select(["isin", "trade_date", "close", "split_factor", "ret_nominal"]).with_columns(pl.col("trade_date").cast(pl.Date))
+    ret = pl.read_parquet(snap / "returns.parquet")
+    ret = ret.select(
+        "isin", pl.col("trade_date").cast(pl.Date), "close", "split_factor", "ret_nominal",
+        # the share count changed by an unknown factor (bonus, rights or split without a ratio)
+        (pl.col("flags").fill_null("").str.contains("ACTION_CONFLICT:SPLIT", literal=True) if "flags" in ret.columns else pl.lit(False)).alias("share_break"),
+    )
     con_pq = pl.read_parquet(snap / "consensus.parquet").select(["isin", "trade_date", "volume"]).with_columns(pl.col("trade_date").cast(pl.Date))
     bar_cutoff = as_of_date
     if knowledge_ts is not None:
@@ -821,8 +829,20 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
     dv60_ff = down_vol_60.ffill(limit=5)
     mv60_ff = med_val_60.ffill(limit=5)
     obs_ff = obs_count_60.ffill(limit=5)
+    # Prices before and after an unknown share change do not compare: highs and averages restart there.
+    share_break = pdf.pivot(index="trade_date", columns="isin", values="share_break").sort_index().eq(True)
+    recent_change: dict[str, str] = {}
+    for isin in share_break.columns[share_break.any()]:
+        epoch = share_break[isin].cumsum()
+        part = fwd_adj[isin].groupby(epoch)
+        high_52w[isin] = fwd_adj[isin] / part.transform(lambda s: s.rolling(w252, min_periods=min252).max())
+        h52_ff[isin] = high_52w[isin].groupby(epoch).ffill(limit=5)
+        sma_126[isin] = part.transform(lambda s: s.rolling(w126, min_periods=min126).mean()) / cum_sf[isin]
+        if share_break[isin].tail(min252 + 5).any():        # too few sessions since the change to rank it again
+            recent_change[str(isin)] = str(share_break.index[share_break[isin]][-1].date())
 
     t_live = r_nom.index.max()
+    data_lag = sessions_behind(t_live.date())[0] if is_live else 0
     tv_map, _ = _load_tv_ratios_with_ts(enrichment_home, mode=mode_env, knowledge_ts=eff_kt if is_explicit_pit else None)
     with closing(Lakehouse(h).connect(read_only=True)) as con:
         sec_all = con.execute(
@@ -1159,7 +1179,7 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
             flags.append("HELD")
 
         lb_ts = last_bar.get(isin)
-        price_age = max(0, t_live_idx - session_idx_map[pd.Timestamp(lb_ts)]) if lb_ts is not None and pd.Timestamp(lb_ts) in session_idx_map else 999
+        price_age = data_lag + max(0, t_live_idx - session_idx_map[pd.Timestamp(lb_ts)]) if lb_ts is not None and pd.Timestamp(lb_ts) in session_idx_map else 999
         is_stale = price_age > max_price_age_sessions
         if is_stale:
             flags.append("STALE_PRICE")
@@ -1359,10 +1379,11 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
                 continue
 
             lb_ts = last_bar.get(isin)
-            p_age = max(0, t_live_idx - session_idx_map[pd.Timestamp(lb_ts)]) if lb_ts is not None and pd.Timestamp(lb_ts) in session_idx_map else 999
+            p_age = data_lag + max(0, t_live_idx - session_idx_map[pd.Timestamp(lb_ts)]) if lb_ts is not None and pd.Timestamp(lb_ts) in session_idx_map else 999
             ex_is_stale = p_age > max_price_age_sessions
             adv_val_e = float(mv60_ff.at[t_live, isin]) if (isin in mv60_ff.columns and pd.notna(mv60_ff.at[t_live, isin])) else 0.0
-            exit_sh = cur_sh
+            wait_change = isin in recent_change             # unrankable for now, which is not a reason to sell
+            exit_sh = 0 if wait_change else cur_sh
             ex_liq_capped = False
             if eff_adv_cap_pct < 99.999 and adv_val_e > 0 and px_dec > Decimal("0"):
                 max_exit_sh = int(((Decimal(str(adv_val_e)) * adv_cap_frac) / px_dec).to_integral_value(rounding=ROUND_FLOOR))
@@ -1374,7 +1395,7 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
             tr_fee_dec = fee_fn("SELL", exit_sh, px_dec, t_live_d) if tr_not_dec > 0 else Decimal("0")
             rebal_sell_dec += tr_not_dec
             rebal_sell_fees_dec += tr_fee_dec
-            ex_flags = ["HELD", "EXIT"]
+            ex_flags = ["HELD", "SHARE_COUNT_CHANGED" if wait_change else "EXIT"]
             if ex_liq_capped:
                 ex_flags.append("LIQUIDITY_CAPPED")
                 liq_capped_cnt += 1
@@ -1407,6 +1428,7 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
                 "sh_status": sh_status, "debt_pct": debt_pct, "cash_pct": cash_pct, "qual4": qual4,
                 "avg_c": avg_c, "unrl_egp": unrl_egp, "unrl_pct": unrl_pct,
                 "price_age": p_age, "is_stale": ex_is_stale, "ex_liq_capped": ex_liq_capped,
+                "action": "HOLD" if wait_change else "EXIT",
             })
 
     # Rebalance cash-feasibility constraint: BUYs + fees <= settled cash + net executable SELL/EXIT proceeds - cash reserve
@@ -1577,7 +1599,7 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
             held_in_aer=True,
             current_shares=ex["cur_sh"],
             delta_shares=ex.get("delta_sh", -ex["cur_sh"]),
-            action="EXIT",
+            action=ex["action"],
             trade_notional_egp=ex["tr_not"],
             trade_fee_egp=ex["tr_fee"],
             upcoming_event=ex["ev_label"],
@@ -1602,24 +1624,31 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
     dd_min_high_pct = max(50.0, 100.0 - abs(float(alert_drawdown_52w_pct)))
     stop_loss_pct = -abs(float(alert_stop_loss_pct))
     tracker_unrl = 0.0
-    risk_alerts: list[str] = [*ledger_warnings, *shariah_alert]
+    old_data = [
+        f"OLD DATA: the newest prices are from {t_live_d}, {data_lag} trading days behind {newest_session}. The regime, ranking and "
+        f"order sizes may be wrong{'; BUYs are blocked' if data_lag > max_price_age_sessions else ''}. Refresh before acting."
+    ] if data_lag >= 2 else []                      # 1 is normal between the close and the nightly refresh
+    risk_alerts: list[str] = [*old_data, *ledger_warnings, *shariah_alert]
     for row in out_rows:
         if row.current_shares > 0:
             if held_val_egp > 0:
                 row.current_weight_pct = round((row.current_shares * row.close / held_val_egp) * 100.0, 2)
             if row.unrealized_pnl_egp is not None:
                 tracker_unrl += row.unrealized_pnl_egp
+            if row.isin in recent_change:
+                risk_alerts.append(f"{row.ticker}: its share count changed on {recent_change[row.isin]} (bonus, rights or split, ratio unknown). "
+                                   "Check your shares and cost; the loss shown may not be real")
+            elif row.unrealized_pnl_pct is not None and row.unrealized_pnl_pct <= stop_loss_pct:
+                risk_alerts.append(f"{row.ticker}: P&L {row.unrealized_pnl_pct:.1f}%")
             if 0 < row.pct_of_52w_high < dd_min_high_pct:
                 risk_alerts.append(f"{row.ticker}: -{round(100.0 - row.pct_of_52w_high, 1)}% off 52W high")
-            if row.unrealized_pnl_pct is not None and row.unrealized_pnl_pct <= stop_loss_pct:
-                risk_alerts.append(f"{row.ticker}: P&L {row.unrealized_pnl_pct:.1f}%")
             if row.action == "EXIT":
                 risk_alerts.append(f"{row.ticker}: EXIT signal (dropped from Top-N)")
             if "INSIDER_SELL" in row.flags:
                 risk_alerts.append(f"{row.ticker}: net insider selling")
             if "EX_DIV" in row.flags and row.upcoming_event:
                 risk_alerts.append(f"{row.ticker}: upcoming {row.upcoming_event}")
-        if row.stale_blocked:
+        if row.stale_blocked and row.price_age_sessions - data_lag > max_price_age_sessions:   # the rest is the OLD DATA alert
             risk_alerts.append(f"{row.ticker}: STALE_PRICE ({row.price_age_sessions} sessions old — BUYs blocked)")
 
     rebal_buy = float(rebal_buy_dec.quantize(Decimal("0.01")))
@@ -1673,6 +1702,7 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
         fee_profile_id=resolved_fee_profile,
         max_adv_participation_pct=round(eff_adv_cap_pct, 2),
         max_price_age_sessions=int(max_price_age_sessions),
+        data_lag_sessions=data_lag, newest_session=str(newest_session) if newest_session else None,
         cash_buffer_pct=round(float(cash_buffer_pct), 2),
         rebalance_cash_budget_egp=round(float(rebal_cash_budget_dec), 2),
         cash_constrained=scanner_cash_constrained,
@@ -2004,6 +2034,7 @@ def generate_daily_brief(
         regime_note=rebal.regime_note,
         regime_bm_sma_dist_pct=rebal.regime_bm_sma_dist_pct,
         regime_breadth_126_pct=rebal.regime_breadth_126_pct,
+        data_lag_sessions=rebal.data_lag_sessions, newest_session=rebal.newest_session,
         tracker_note=rebal.ledger_note or "",
         tracker_market_value_egp=rebal.tracker_market_value_egp,
         tracker_unrealized_pnl_egp=rebal.tracker_unrealized_pnl_egp,
@@ -2042,7 +2073,7 @@ def run_eod_refresh(
     if mode_env != "real":
         return A.EodRefreshOut(ok=False, message="Refused: EOD refresh is disabled in demo mode.")
     from egxlab.lakehouse.research_snapshot import build_research_snapshot
-    from egxlab.lakehouse.sources.bars_tv import append_tv_eod_bars, refresh_tradingview_json
+    from egxlab.lakehouse.sources.bars_tv import append_missing_tv_sessions, append_tv_eod_bars, refresh_tradingview_json
     from egxlab.staging.unified_refresh import DomainTaskResult, DuplicateRunError, UnifiedRefreshCoordinator
 
     t0 = time.perf_counter()
@@ -2064,6 +2095,7 @@ def run_eod_refresh(
                 error=f"INTRADAY_SKIPPED:{tv_eod.get('session_date')}:before_close",
                 metadata={"tv_rows": int(tv_rows), "skipped_intraday": int(tv_eod["skipped_intraday"])},
             )
+        append_missing_tv_sessions(h, enrich / "tv_snapshots", recorded_at=now)
         snap = build_research_snapshot(h, knowledge_ts=datetime.now(timezone.utc))
         state_holder["tv_rows"] = tv_rows
         state_holder["tv_eod"] = tv_eod

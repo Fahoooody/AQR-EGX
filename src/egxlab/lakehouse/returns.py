@@ -5,7 +5,9 @@ that date, so a split on the same date applies before that dividend, and the cas
 ret_t = value / close_{t-1} - 1. No back-adjusted price series is produced.
 Actions are the output of reconcile_actions: AGREE and SINGLE_SOURCE rows are applied (the latter flagged
 ACTION_SINGLE_SOURCE:<kind>, plus ACTION_QUARANTINED_SOURCE when the vendor flags say QUARANTINED); CONFLICT rows are never
-applied, the spanning return is flagged ACTION_CONFLICT:<kind>:<ex_date> so a researcher can exclude it. A dividend whose
+applied, the spanning return is flagged ACTION_CONFLICT:<kind>:<ex_date> so a researcher can exclude it. When the share count
+changed by an unknown factor (kind SPLIT: bonus, rights or split without a usable ratio) the return itself is NaN: the
+price drop is not a loss, and no factor is inferred from it. A dividend whose
 currency differs from the bar currency is not applied (ACTION_CURRENCY_MISMATCH). bar_flags_t / bar_flags_prev carry the
 consensus flags of the two bars (AUTHORITY_OVER_DISAGREEMENT, CLOSE_ONLY, OUTLIER:*)."""
 import numpy as np
@@ -28,10 +30,12 @@ def total_returns(consensus_df: pd.DataFrame, actions: pd.DataFrame, *, allowed_
         for k in range(1, len(u)):
             prev, cur = u[k - 1], u[k]
             flags = ["SPANS_EXCLUDED_BAR"] if pos[k] - pos[k - 1] > 1 else []
+            unknown = False
             applied = []  # (ex_date, kind, value) in ex-date order
             for r in sorted((x for x in a if prev.trade_date < x.ex_date <= cur.trade_date), key=lambda x: x.ex_date):
                 if r.tier == "CONFLICT" or r.value is None or pd.isna(r.value):
                     flags.append(f"ACTION_CONFLICT:{r.kind}:{str(r.ex_date)[:10]}")
+                    unknown = unknown or r.kind == "SPLIT"
                     continue
                 if r.kind == "DIVIDEND" and isinstance(r.currency, str) and r.currency != (currency or {}).get(isin, "EGP"):
                     flags.append("ACTION_CURRENCY_MISMATCH")
@@ -47,6 +51,6 @@ def total_returns(consensus_df: pd.DataFrame, actions: pd.DataFrame, *, allowed_
             rows.append({"isin": isin, "trade_date": cur.trade_date, "prev_date": prev.trade_date,
                          "gap_days": (cur.trade_date - prev.trade_date).days, "close": cur.close,
                          "prev_close": prev.close, "split_factor": s, "dividend": d,
-                         "ret": value / prev.close - 1, "tier_t": cur.tier, "tier_prev": prev.tier,
+                         "ret": np.nan if unknown else value / prev.close - 1, "tier_t": cur.tier, "tier_prev": prev.tier,
                          "flags": ",".join(dict.fromkeys(flags)), "bar_flags_t": cur.flags, "bar_flags_prev": prev.flags})
     return pd.DataFrame(rows, columns=OUT)

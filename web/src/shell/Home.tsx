@@ -254,7 +254,8 @@ function AlphaScannerBanner({ url, go }: { url: UrlState; go: HomeProps["go"] })
   });
   const d = q.data?.data;
   const target: Partial<UrlState> = { view: "terminal", ws: "research", panel: "alpha" };
-  const regimeOk = d ? d.regime_bm_above_10m_sma !== false : true;
+  const riskOn = d?.regime_bm_above_10m_sma ?? null;                    // null = too little history to say
+  const oldData = d && d.data_lag_sessions >= 2 ? d.risk_alerts.find((a) => a.startsWith("OLD DATA")) : undefined;
   const distTxt = d?.regime_bm_sma_dist_pct != null ? `${d.regime_bm_sma_dist_pct >= 0 ? "+" : ""}${d.regime_bm_sma_dist_pct}% 10M` : null;
   const topTicks = d ? d.rows.slice(0, 3).map((r) => `${r.ticker} ${r.hrp_weight_pct}%`).join(" · ") : "";
 
@@ -266,16 +267,19 @@ function AlphaScannerBanner({ url, go }: { url: UrlState; go: HomeProps["go"] })
         </strong>
         {d ? (
           <>
-            <span className={`aq-alpha-pill ${regimeOk ? "ok" : "warn"}`}>
-              {regimeOk ? "RISK-ON" : "DEFENSIVE"}{distTxt ? ` (${distTxt})` : ""}
+            <span className={`aq-alpha-pill ${riskOn && !oldData ? "ok" : "warn"}`}>
+              {riskOn === null ? "REGIME UNKNOWN" : riskOn ? "RISK-ON" : "DEFENSIVE"}{distTxt ? ` (${distTxt})` : ""}
             </span>
             <span className="aq-alpha-pill">{d.as_of_date} · {d.universe_count} liquid</span>
             {topTicks ? <span className="ob-muted">{topTicks}</span> : null}
             {d.risk_alerts.length > 0 ? <span className="aq-alpha-pill warn">{d.risk_alerts.length} risk alert(s)</span> : null}
           </>
+        ) : q.error ? (
+          <span className="ob-muted">Not available: {errText(q.error)}</span>
         ) : (
           <span className="ob-muted">Multi-Factor + HRP ranking, 10M SMA hedge cockpit, walk-forward backtester, and My Holdings &amp; Exclusions tracker.</span>
         )}
+        {oldData ? <p role="alert" className="small" style={{ margin: 0, flexBasis: "100%", color: "var(--bad)", fontWeight: 600 }}>{oldData}</p> : null}
       </div>
       <a
         className="aq-alpha-cta"

@@ -20,6 +20,41 @@ param(
 #   3. Rebuild lakehouse_v2 collector/EODHD bars (append-only) + materialize fresh research snapshot + Daily Action Brief
 $ErrorActionPreference = "Stop"
 
+function Send-Toast([string]$Title, [string]$Text, [bool]$Warn) {
+    try {
+        Add-Type -AssemblyName System.Windows.Forms
+        Add-Type -AssemblyName System.Drawing
+        $ni = New-Object System.Windows.Forms.NotifyIcon
+        $ni.Icon = [System.Drawing.SystemIcons]::Information
+        $ni.Visible = $true
+        $ni.ShowBalloonTip(7000, $Title, $Text, $(if ($Warn) { [System.Windows.Forms.ToolTipIcon]::Warning } else { [System.Windows.Forms.ToolTipIcon]::Info }))
+        Start-Sleep -Milliseconds 1200
+        $ni.Dispose()
+    } catch {
+        # Non-interactive or headless session: ignore desktop toast errors safely
+    }
+}
+
+# A failed run must be heard: log line, desktop toast, and the phone or email channel when one is set up.
+function Send-Failure([string]$Text) {
+    Write-Warning $Text
+    $title = "EGX nightly refresh FAILED"
+    try {
+        $logDir = Join-Path $ProjectRoot "aer\data"
+        New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+        $stamp = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+        Add-Content -LiteralPath (Join-Path $logDir "eod_refresh.log") -Value "$stamp | FAILED | $Text" -Encoding UTF8
+    } catch { Write-Warning "The failure could not be logged: $_" }
+    if (-not $NoNotify) { Send-Toast $title $Text $true }
+    if (-not $NoPush) {
+        try {
+            $env:PYTHONPATH = Join-Path $ProjectRoot "src"
+            & $PythonExe -c "import sys; from egxlab.ops.notify import dispatch_text; dispatch_text(sys.argv[1], sys.argv[1] + ': ' + sys.argv[2])" $title $Text
+        } catch { Write-Warning "The failure message could not be sent: $_" }
+    }
+}
+trap { Send-Failure "It stopped: $($_.Exception.Message) The app keeps showing older data."; exit 1 }
+
 if (-not $AppHome) {
     $launchEnv = Join-Path $env:LOCALAPPDATA "AQR Lab\launch.env"
     if (Test-Path -LiteralPath $launchEnv) {
@@ -63,8 +98,10 @@ project_root = pathlib.Path(os.environ["EOD_PROJECT_ROOT"])
 sys.path.insert(0, str(project_root / "src"))
 
 from egxlab.lakehouse.build import build_bars
+from egxlab.lakehouse.macro_build import append_actions
 from egxlab.lakehouse.research_snapshot import build_research_snapshot
-from egxlab.lakehouse.sources.bars_tv import append_tv_eod_bars, refresh_tradingview_json
+from egxlab.lakehouse.sources.bars_tv import append_missing_tv_sessions, append_tv_eod_bars, refresh_tradingview_json
+from egxlab.lakehouse.store import Lakehouse
 from egxlab.api import lakehouse_view as LAKE
 from egxlab.ops.notify import dispatch_daily_brief_notifications
 from egxlab.staging.unified_refresh import DomainTaskResult, UnifiedRefreshCoordinator
@@ -90,6 +127,7 @@ def _bars_inputs_fingerprint(dirs: list[pathlib.Path]) -> dict[str, int]:
 
 lh = pathlib.Path(os.environ["EOD_LAKEHOUSE_HOME"])
 enrich = pathlib.Path(os.environ["EOD_ENRICHMENT_HOME"])
+actions_error = None
 os.environ["EGXLAB_LAKEHOUSE"] = str(lh)
 
 tv_path = enrich / "tradingview_egypt_fundamentals.json"
@@ -141,6 +179,13 @@ if os.environ.get("EOD_SKIP_SNAPSHOT") != "1":
     else:
         print(f"    Skipping full build_bars (inputs unchanged: {fp_now['file_count']} files).")
 
+    try:
+        _, receipts = append_actions(Lakehouse.create(lh), enrichment_dir=enrich, collector_root=collector, recorded_at=datetime.now(timezone.utc))
+        print(f"    Corporate actions: {sum(r['rows'] for r in receipts)} new rows.")
+    except Exception as exc:  # prices still refresh; the run is reported as failed at the end
+        actions_error = f"{type(exc).__name__}: {exc}"
+        print(f"    Corporate actions NOT refreshed: {actions_error}")
+
     tv_matched = 0
     coord = UnifiedRefreshCoordinator(enrich / "unified_refresh")
 
@@ -154,6 +199,9 @@ if os.environ.get("EOD_SKIP_SNAPSHOT") != "1":
             print(f"    TRADINGVIEW_EOD: session={tv_sess} matched={tv_matched} confidence={tv_res.get('confidence')} created={tv_res['created']}")
             if tv_res.get("skipped_intraday", 0) > 0 and tv_matched == 0:
                 return DomainTaskResult(status="FAILED", processed_dates=(), source="tradingview", error=f"INTRADAY_SKIPPED:{tv_sess}")
+        caught_up = append_missing_tv_sessions(lh, enrich / "tv_snapshots", recorded_at=datetime.now(timezone.utc))
+        if caught_up:
+            print(f"    Caught up on missed sessions: {', '.join(caught_up)}")
         snap_loc = build_research_snapshot(lh, knowledge_ts=datetime.now(timezone.utc))
         proc = (tv_sess,) if tv_sess else ((dates[-1].isoformat(),) if dates else ())
         return DomainTaskResult(
@@ -199,6 +247,8 @@ if os.environ.get("EOD_SKIP_SNAPSHOT") != "1":
     if os.environ.get("EOD_NO_PUSH") != "1":
         push_res = dispatch_daily_brief_notifications(brief)
         print(f"    Push notifications: telegram={push_res['telegram']['status']}, email={push_res['email']['status']}")
+    if actions_error:
+        sys.exit(f"Corporate actions were not refreshed: {actions_error}")
 '@
 
 $env:EOD_PROJECT_ROOT = $ProjectRoot
@@ -214,7 +264,11 @@ $env:EOD_FORCE_FULL_BARS = $(if ($ForceFullBars) { "1" } else { "0" })
 $env:EOD_NO_PUSH = $(if ($NoPush) { "1" } else { "0" })
 
 $pyCode | & $PythonExe -u -
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+if ($LASTEXITCODE -ne 0) {
+    $code = $LASTEXITCODE
+    Send-Failure "The refresh ended with code $code. The app may be showing older data."
+    exit $code
+}
 
 if (-not $NoNotify) {
     $sumFile = Join-Path $ProjectRoot "aer\data\eod_last_summary.json"
@@ -225,16 +279,9 @@ if (-not $NoNotify) {
             $alertTxt = if ($sum.risk_alerts_count -gt 0) { "$($sum.risk_alerts_count) risk alert(s): $($sum.first_alert)" } else { "0 held risk alerts" }
             if ($syncFailed) { $alertTxt = "News/quote sync incomplete. $alertTxt" }
             $msg = "$($sum.regime_note) (SMA $($sum.dist_pct)%)`n$alertTxt ($($sum.elapsed_s)s)"
-            Add-Type -AssemblyName System.Windows.Forms
-            Add-Type -AssemblyName System.Drawing
-            $ni = New-Object System.Windows.Forms.NotifyIcon
-            $ni.Icon = [System.Drawing.SystemIcons]::Information
-            $ni.Visible = $true
-            $ni.ShowBalloonTip(7000, $title, $msg, $(if ($sum.risk_alerts_count -gt 0) { [System.Windows.Forms.ToolTipIcon]::Warning } else { [System.Windows.Forms.ToolTipIcon]::Info }))
-            Start-Sleep -Milliseconds 1200
-            $ni.Dispose()
+            Send-Toast $title $msg ($sum.risk_alerts_count -gt 0)
         } catch {
-            # Non-interactive or headless session: ignore desktop toast errors safely
+            Write-Warning "The summary could not be shown: $_"
         }
     }
 }

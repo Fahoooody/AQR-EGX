@@ -16,6 +16,23 @@ def _receipt(r) -> dict:
     return {"table": r.table, "source_id": r.source_id, "batch_id": r.batch_id, "rows": r.row_count, "created": r.created}
 
 
+def append_actions(lake: Lakehouse, *, enrichment_dir, collector_root, recorded_at: datetime) -> tuple[dict, list[dict]]:
+    """Append what changed in every vendor's corporate actions (also a step of the nightly refresh). Returns (stats, receipts)."""
+    enr, tmap = Path(enrichment_dir), A.ticker_isin_map(Path(collector_root))
+    stats, receipts = {"ticker_isin_map_size": len(tmap)}, []
+    sa, eo, fo = (enr / n for n in ("stockanalysis_dividends.json", "eodhd_splits.json", "foudalens_corporate_actions.json"))
+    parts = [("STOCKANALYSIS", A.stockanalysis_actions(sa, tmap), sa), ("EODHD", A.eodhd_actions(eo, tmap), eo),
+             ("FOUDALENS", A.foudalens_actions(fo, tmap), fo), ("YAHOO_EVENTS", A.yahoo_actions(Path(collector_root)), Path(collector_root))]
+    for sid, (df, st), path in parts:
+        stats[sid] = dict(st)
+        if df.empty:
+            continue
+        rcpt = lake.append("corporate_actions", df, source_id=sid, source_path=str(path), recorded_at=recorded_at, only_new=True,
+                           source_sha256=M.file_meta(path)[0] if path.is_file() else "collector-captures")
+        receipts.append(_receipt(rcpt))
+    return stats, receipts
+
+
 def build_macro_and_actions(home, *, imf_dir, enrichment_dir, collector_root, fx_raw=None, fetch_fx=False) -> Path:
     now = datetime.now(timezone.utc)
     stamp = now.strftime("%Y%m%dT%H%M%SZ")
@@ -48,18 +65,8 @@ def build_macro_and_actions(home, *, imf_dir, enrichment_dir, collector_root, fx
         for source_id, g in df.groupby("source_id"):
             put("macro_series", g.reset_index(drop=True), path, source_id)
 
-    tmap = A.ticker_isin_map(Path(collector_root))
-    report["actions"]["ticker_isin_map_size"] = len(tmap)
-    sa, eo, fo = (enr / n for n in ("stockanalysis_dividends.json", "eodhd_splits.json", "foudalens_corporate_actions.json"))
-    parts = [("STOCKANALYSIS", A.stockanalysis_actions(sa, tmap), sa), ("EODHD", A.eodhd_actions(eo, tmap), eo),
-             ("FOUDALENS", A.foudalens_actions(fo, tmap), fo), ("YAHOO_EVENTS", A.yahoo_actions(Path(collector_root)), Path(collector_root))]
-    for sid, (df, stats), path in parts:
-        report["actions"][sid] = dict(stats)
-        if df.empty:
-            continue
-        rcpt = lake.append("corporate_actions", df, source_id=sid, source_path=str(path),
-                           source_sha256=M.file_meta(path)[0] if path.is_file() else "collector-captures", recorded_at=now)
-        report["receipts"].append(_receipt(rcpt))
+    report["actions"], receipts = append_actions(lake, enrichment_dir=enr, collector_root=collector_root, recorded_at=now)
+    report["receipts"] += receipts
     summary = json.loads((enr / "corporate_actions_summary.json").read_text(encoding="utf-8"))
     report["actions"]["ENRICHMENT_SUMMARY"] = {
         "rows": 0, "reason": "official_actions carry titles only (no ex-date, amount or ratio); past_events duplicate FOUDALENS",
