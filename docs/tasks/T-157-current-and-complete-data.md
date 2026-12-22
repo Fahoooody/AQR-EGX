@@ -36,6 +36,7 @@ Repeated on the final code `a542a77`, two runs in a row on fresh copies: both ex
 - The live feed sync and the TradingView download were not run. If that download fails, missed sessions wait for the next good run; the failure is announced.
 - Price jumps with no listed share change stay in the raw returns (KORA 2026-06-07 +1385%, POUL 2026-09-27 -75%, FCMD 2026-06-08 -45%, LUTS 2026-08-23 -43%); EXPA, GRCA and LUTS have splits that look dated days late. The scanner already leaves moves over 28% without a split out of momentum and volatility; so momentum skips that day. On 2026-12-22 no stock gets a target because the DEFENSIVE regime sets the stock budget to zero; in RISK-ON, FCMD (rank 26) would be eligible with its June drop skipped. Their 52-week high can still read too low.
 - A filing whose AI summary fails keeps its parsed dividends but is not summarised again.
+- 15 or more local filings that fail every night would keep later local files waiting. If TradingView sends old dividend dates but no upcoming ones, stored upcoming dates are removed until it sends them again.
 - Every run still writes a new research snapshot of about 55 MB.
 - A ratio dated on another day than the share change leaves one unknown return, and the stock is not ranked for about 20 of its own sessions.
 - Macro, T-bill, FX, company fundamentals, index, insider and sentiment tables have no nightly step and still date from 2026-12-02 to 2026-12-04. `OLD DATA` covers prices only and does not flag them.
@@ -47,16 +48,17 @@ Repeated on the final code `a542a77`, two runs in a row on fresh copies: both ex
 S20 and S21 (T-156), the Shariah-only rule, and the scheduled task's settings (it does not start on battery and does not catch up a missed start).
 
 ## Checks
-All PASS on `a542a77`, clean tree; stamps in `outputs\tasks\T-157\runs\`, folder names ending `_a542a77d`:
+**Last code commit `afd6ea8`**, clean tree: full Python suite PASS (282 files in 8 parts, `20261222T212630468Z` to `20261222T212632417Z`) and AER tests PASS (`20261222T212629445Z_bc08e7`). The web code did not change after `a542a77`.
+
+Earlier, all PASS on `a542a77`, clean tree; stamps in `outputs\tasks\T-157\runs\`, folder names ending `_a542a77d`:
 - Full Python suite: 282 files in 8 parallel parts (`20261222T200748451Z` to `20261222T200751504Z`).
 - AER tests `20261222T200746600Z_ed92ca`; web tests `20261222T200815866Z_1261e7`; typecheck `20261222T201022367Z_d5238e`; build `20261222T201112223Z_a7598a`.
 - `npm audit`: 0 vulnerabilities.
 - On `0c4b620` two older tests failed: one used synthetic 2025 prices that now count as old, one expected a batch id for an empty re-read. Both were updated.
-- After the sync fix (finding 9) only the affected tests were run again; the full suite is due on the merged commit.
 - Not run: GitHub CI, the real nightly job with this code.
 
 ## Review
-Claude Sonnet 5.6, read-only. `0c4b620`: CHANGES_REQUESTED, 10 findings, fixed in `c4cdb93`. `c4cdb93`: CHANGES_REQUESTED, 3 findings; two fixed in `a542a77`, the third (TradingView failure delays the catch-up) left on purpose. `a542a77`: ACCEPT.
+Claude Sonnet 5.6, read-only. `0c4b620`: CHANGES_REQUESTED, 10 findings, fixed in `c4cdb93`. `c4cdb93`: CHANGES_REQUESTED, 3 findings; two fixed in `a542a77`, the third (TradingView failure delays the catch-up) left on purpose. `a542a77`: ACCEPT. A second Claude Sonnet 5.6 reviewer on the sync start: `498b64c` CHANGES_REQUESTED (6 findings), `afd6ea8` ACCEPT with two low leftovers, listed as limits.
 
 ## Next action
 Owner: approve the merge into the main checkout, then the push.
