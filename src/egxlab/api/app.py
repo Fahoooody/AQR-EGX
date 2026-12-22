@@ -693,32 +693,13 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
             excl_tickers = sp.excluded_tickers
 
         bk = LAKE.read_ledger_book(svc)
-        if bk["has_ledger_events"]:
-            eff_pos = bk["positions"]
-            eff_cash = float(bk["cash_settled"])
-            led_src = "ledger"
-            eff_costs = bk["avg_costs"]
-            eff_rz = float(bk["realized_pnl_egp"])
-            eff_fees = float(bk["fees_paid_egp"])
-        elif bk["positions"]:
-            eff_pos, eff_cash, led_src = bk["positions"], float(bk["cash_settled"]), "ledger"
-            eff_costs, eff_rz, eff_fees = None, 0.0, 0.0
-        else:
-            eff_pos, eff_cash = sp.positions, sp.cash_egp
-            led_src = "scanner_portfolio" if sp.positions else "ledger"
-            eff_costs, eff_rz, eff_fees = sp.avg_costs, sp.realized_pnl_egp, sp.total_fees_egp
-
         data = LAKE.alpha_scanner(
             sort=sort, top_n=top_n, min_adv_egp=min_adv, capital_egp=capital,
             exclude_insider_sell=excl_ins, exclude_thin_adv=excl_thin,
             max_sector_pct=max_sector, max_pe=max_pe, min_roe=min_roe,
             mode=mode, min_trade_egp=1000.0 if min_trade is None else min_trade,
-            shariah_only=shariah_only, ledger_positions=eff_pos,
-            ledger_cash_egp=eff_cash, ledger_source=led_src,
-            exclude_tickers=excl_tickers,
-            avg_costs=eff_costs,
-            realized_pnl_egp=eff_rz,
-            fees_paid_egp=eff_fees,
+            shariah_only=shariah_only, exclude_tickers=excl_tickers,
+            **LAKE.effective_book(bk, sp),
             alert_drawdown_52w_pct=sp.alert_drawdown_52w_pct,
             alert_stop_loss_pct=sp.alert_stop_loss_pct,
             as_of_date=as_of_d,
@@ -733,6 +714,8 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
             home_dir=settings.home,
             holdings_path=aer_holdings_path,
         )
+        if bk["warnings"]:
+            data = data.model_copy(update={"risk_alerts": [*(f"Ledger: {w}" for w in bk["warnings"][:5]), *data.risk_alerts]})
         if request.query_params.get("format") == "csv":
             return Response(LAKE.alpha_csv(data), media_type="text/csv", headers={
                 "content-disposition": 'attachment; filename="alpha_hrp_scanner.csv"',
@@ -796,16 +779,9 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         return _ok(A.Envelope[A.LakehouseAlphaBacktest](meta=svc.meta("RESEARCH", notes=[LAKE.LABEL]), data=data))
 
     def lake_daily_brief(request: Request) -> Response:
-        bk = LAKE.read_ledger_book(svc)
         sp = LAKE.load_scanner_portfolio(aer_holdings_path, mode=settings.mode, home_dir=settings.home)
-        use_audited = bk["has_ledger_events"] or bool(bk["positions"])
         data = LAKE.generate_daily_brief(
-            ledger_positions=bk["positions"] if use_audited else sp.positions,
-            ledger_cash_egp=float(bk["cash_settled"]) if use_audited else sp.cash_egp,
-            ledger_source="ledger" if use_audited else ("scanner_portfolio" if sp.positions else "ledger"),
-            avg_costs=bk["avg_costs"] if bk["has_ledger_events"] else (None if bk["positions"] else sp.avg_costs),
-            realized_pnl_egp=float(bk["realized_pnl_egp"]) if bk["has_ledger_events"] else (0.0 if bk["positions"] else sp.realized_pnl_egp),
-            fees_paid_egp=float(bk["fees_paid_egp"]) if bk["has_ledger_events"] else (0.0 if bk["positions"] else sp.total_fees_egp),
+            **LAKE.effective_book(LAKE.read_ledger_book(svc), sp),
             enrichment_home=enrichment_home,
             aer_db_path=aer_db_path,
             holdings_path=aer_holdings_path,

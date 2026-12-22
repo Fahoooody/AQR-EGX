@@ -3,7 +3,8 @@
 // export route with the same filters. Nothing here places an order, recommends anything or writes to the lakehouse.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useContext, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import { api, getBinary, invalidateMarketData, invalidatePortfolioState, type LakeQuery } from "../../api";
+import { api, getBinary, invalidateMarketData, invalidatePortfolioState, newSubmissionId, type LakeQuery } from "../../api";
+import { parseAmount, parsePositions } from "../../trackerParse";
 import { useT } from "../../i18n";
 import { TermCtx } from "../context";
 import { Chip, Metrics, Pane, TError, TLoading } from "../kit";
@@ -268,29 +269,7 @@ function RegimeChart({ points }: { points: TLakehouseRegimePoint[] }) {
   );
 }
 
-function parsePositionsText(text: string): { positions: Record<string, number>; avg_costs: Record<string, number> } {
-  const positions: Record<string, number> = {};
-  const avg_costs: Record<string, number> = {};
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (!line || line.startsWith("#")) continue;
-    // Support CSV, TSV, or space-delimited rows (`TICKER,SHARES,AVG_COST` or `TICKER SHARES AVG_COST`)
-    const parts = line.includes(",") || line.includes("\t")
-      ? line.split(/[,\t]+/).map((s) => s.replace(/["'\s]|EGP/gi, ""))
-      : line.split(/[\s:=@]+/).map((s) => s.trim());
-    if (parts.length < 2) continue;
-    const tkr = parts[0]!.toUpperCase();
-    if (!/^[A-Z0-9._-]+$/.test(tkr) || /^(TICKER|SYMBOL|ISIN)$/.test(tkr)) continue;
-    const qty = Number(parts[1]!.replace(/,/g, ""));
-    const cost = parts[2] != null && parts[2] !== "" ? Number(parts[2].replace(/,/g, "")) : null;
-    if (Number.isFinite(qty) && qty > 0) {
-      const shares = Math.round(qty);
-      positions[tkr] = (positions[tkr] ?? 0) + shares;
-      if (cost != null && Number.isFinite(cost) && cost > 0) avg_costs[tkr] = cost;
-    }
-  }
-  return { positions, avg_costs };
-}
+const NOT_LOADED = "Not saved: your saved portfolio has not loaded, so saving now could erase it. Reload the page.";
 
 const HEDGE_LABELS: Record<"sma10_50_50" | "breadth50_tbill" | "none", string> = {
   sma10_50_50: "10M SMA 50/50 T-Bill+Gold",
@@ -726,6 +705,7 @@ export function AlphaScannerPanel() {
   const [logShares, setLogShares] = useState("");
   const [logPrice, setLogPrice] = useState("");
   const [logFees, setLogFees] = useState("");
+  const [logTxId, setLogTxId] = useState("");
   const [rawBrief, setRawBrief] = useState(false);
   const [copiedOrders, setCopiedOrders] = useState(false);
   const [trackerMsg, setTrackerMsg] = useState<string | null>(null);
@@ -760,7 +740,14 @@ export function AlphaScannerPanel() {
       setPendingLog(null);
       void invalidatePortfolioState(qc);
     },
-    onError: (err) => setTrackerMsg(err instanceof Error ? err.message : String(err)),
+    onError: (err) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!/^Duplicate transaction id/.test(msg)) { setTrackerMsg(msg); return; }
+      // The first try was saved but its answer was lost: the same id came back, so nothing is added twice.
+      setTrackerMsg("Already recorded by your earlier try. Changes made since then were not saved.");
+      setPendingLog(null);
+      void invalidatePortfolioState(qc);
+    },
   });
 
   const eodMut = useMutation({
@@ -856,39 +843,38 @@ export function AlphaScannerPanel() {
   const isRebal = mode === "rebalance";
   const smaDist = d?.regime_bm_sma_dist_pct;
   const regimeLabel = d
-    ? (d.regime_bm_above_10m_sma === false
-      ? `DEFENSIVE (${fmtSigned(smaDist, "%")} 10M)`
-      : `RISK-ON (${fmtSigned(smaDist, "%")} 10M)`)
+    ? (d.regime_bm_above_10m_sma == null
+      ? "NOT ENOUGH HISTORY"
+      : `${d.regime_bm_above_10m_sma ? "RISK-ON" : "DEFENSIVE"} (${fmtSigned(smaDist, "%")} 10M)`)
     : "—";
 
   const excludeTicker = (tkr: string) => {
-    const cur = spData?.excluded_tickers ?? [];
-    const next = Array.from(new Set([...cur, tkr.toUpperCase()])).sort();
-    saveMut.mutate({
-      positions: spData?.positions ?? {},
-      cash_egp: spData?.cash_egp ?? 0,
-      excluded_tickers: next,
-    });
+    if (!spData) { setTrackerMsg(NOT_LOADED); return; }
+    saveMut.mutate({ excluded_tickers: Array.from(new Set([...spData.excluded_tickers, tkr.toUpperCase()])).sort() });
   };
 
   const openLogFill = (r: TLakehouseAlphaRow) => {
     setPendingLog(r);
+    setLogTxId(`ui_${r.ticker.toUpperCase()}_${newSubmissionId()}`);
     setLogShares(String(Math.abs(r.delta_shares)));
     setLogPrice(String(r.close));
     setLogFees(String(r.trade_fee_egp));
   };
 
   const confirmLogFill = (r: TLakehouseAlphaRow) => {
-    const shares = Math.max(1, Math.round(Number(logShares) || Math.abs(r.delta_shares)));
-    const price = Math.max(0.01, Number(logPrice) || r.close);
-    const fees = Math.max(0, Number(logFees) || 0);
+    if (!spData) { setTrackerMsg(NOT_LOADED); return; }
+    const shares = parseAmount(logShares), price = parseAmount(logPrice), fees = parseAmount(logFees);
+    if (!shares || !Number.isInteger(shares) || !price || fees === null) {
+      setTrackerMsg("Not saved: enter whole shares, a price above zero, and fees (0 if none).");
+      return;
+    }
     saveMut.mutate({
-      positions: spData?.positions ?? {},
-      cash_egp: spData?.cash_egp ?? 0,
-      excluded_tickers: spData?.excluded_tickers ?? [],
-      avg_costs: spData?.avg_costs ?? {},
+      positions: spData.positions,
+      cash_egp: spData.cash_egp,
+      excluded_tickers: spData.excluded_tickers,
+      avg_costs: spData.avg_costs,
       log_fill: {
-        tx_id: `ui_${r.ticker.toUpperCase()}_${Date.now()}`,
+        tx_id: logTxId,
         ticker: r.ticker.toUpperCase(),
         side: r.delta_shares > 0 ? "BUY" : "SELL",
         shares,
@@ -900,7 +886,8 @@ export function AlphaScannerPanel() {
   };
 
   const exportTrackerCsv = () => {
-    const { positions, avg_costs } = parsePositionsText(posDraft);
+    const { positions, avg_costs, errors } = parsePositions(posDraft);
+    if (errors.length) { setTrackerMsg(`Not exported. ${errors[0]}`); return; }
     const lines = ["ticker,shares,avg_cost"];
     for (const [tkr, qty] of Object.entries(positions).sort(([a], [b]) => a.localeCompare(b))) {
       lines.push(`${tkr},${qty},${avg_costs[tkr] ?? ""}`);
@@ -919,7 +906,7 @@ export function AlphaScannerPanel() {
       {d ? (
         <Metrics items={[
           { label: "Regime Cockpit", value: `${d.as_of_date} · ${regimeLabel}`,
-            sub: `${d.universe_count} liquid · ${d.regime_breadth_126_pct ?? 0}% >126d · ${d.regime_bm_above_10m_sma === false ? "50/50 T-Bill+Gold ON" : "100% Equity"}` },
+            sub: `${d.universe_count} liquid · ${d.regime_breadth_126_pct ?? 0}% >126d · ${d.regime_bm_above_10m_sma === false ? "50/50 T-Bill+Gold ON" : d.regime_bm_above_10m_sma ? "100% Equity" : "Regime unknown, sized at 100% equity"}` },
           isRebal
             ? { label: "Rebalance Buy / Sell",
                 value: `+${d.rebalance_buy_egp.toLocaleString("en-US")} / -${d.rebalance_sell_egp.toLocaleString("en-US")}`,
@@ -948,6 +935,10 @@ export function AlphaScannerPanel() {
       {eodMsg ? (
         <div className="t-row"><Chip kind="live">{eodMsg}</Chip></div>
       ) : null}
+      {trackerMsg && activeTab !== "tracker" ? (
+        <div className="t-row" role="status"><Chip kind="warn">{trackerMsg}</Chip></div>
+      ) : null}
+      {sp.error ? <TError error={sp.error} /> : null}
       <div className="alpha-controls" role="group" aria-label={t("Alpha & HRP scanner")}>
         <fieldset className="t-fs">
           <legend>{t("Mode")}</legend>
@@ -1134,8 +1125,11 @@ export function AlphaScannerPanel() {
       {activeTab === "tracker" ? (
         <form className="alpha-card" onSubmit={(e) => {
           e.preventDefault();
-          const { positions, avg_costs } = parsePositionsText(posDraft);
-          const cash_egp = Math.max(0, Number(cashDraft) || 0);
+          if (!spData) { setTrackerMsg(NOT_LOADED); return; }
+          const { positions, avg_costs, errors } = parsePositions(posDraft);
+          const cash_egp = parseAmount(cashDraft);
+          if (cash_egp === null) errors.push(`Cash must be a number such as 10000 or 10,000, not "${cashDraft}".`);
+          if (cash_egp === null || errors.length) { setTrackerMsg(`Not saved. ${errors.join(" ")}`); return; }
           const excluded_tickers = exclDraft.split(",").map((x) => x.trim().toUpperCase()).filter(Boolean);
           const alert_drawdown_52w_pct = Math.min(50, Math.max(1, Number(ddAlertDraft) || 12));
           const alert_stop_loss_pct = Math.min(50, Math.max(1, Number(slAlertDraft) || 10));
@@ -1157,15 +1151,16 @@ export function AlphaScannerPanel() {
               const f = e.target.files?.[0];
               if (!f) return;
               const txt = await f.text();
-              const parsed = parsePositionsText(txt);
+              e.target.value = "";
+              const parsed = parsePositions(txt);
+              if (parsed.errors.length) { setTrackerMsg(`${f.name} was not loaded. ${parsed.errors.slice(0, 3).join(" ")}`); return; }
               const lines = Object.entries(parsed.positions).map(([k, v]) => `${k} ${v}${parsed.avg_costs[k] != null ? ` ${parsed.avg_costs[k]}` : ""}`);
               setPosDraft(lines.join("\n"));
               setTrackerMsg(`Loaded ${lines.length} positions from ${f.name} — click Save Tracker to persist.`);
-              e.target.value = "";
             }} />
             <button type="button" className="t-iconbtn outline" onClick={() => csvInputRef.current?.click()}>Import CSV</button>
             <button type="button" className="t-iconbtn outline" onClick={exportTrackerCsv}>Export Tracker CSV</button>
-            <button type="submit" className="btn primary" disabled={saveMut.isPending}>{saveMut.isPending ? "Saving…" : "Save Tracker"}</button>
+            <button type="submit" className="btn primary" disabled={saveMut.isPending || !spData}>{saveMut.isPending ? "Saving…" : "Save Tracker"}</button>
           </div>
           <label className="field">Positions (<code>TICKER SHARES [AVG_COST]</code> or CSV/TSV rows)
             <textarea rows={3} value={posDraft} onChange={(e) => setPosDraft(e.target.value)} dir="ltr" placeholder="COMI 500 92.5&#10;ETEL,300,41.0" />
@@ -1265,7 +1260,9 @@ export function AlphaScannerPanel() {
                         <td className="num">{fmtOpt(r.trade_notional_egp)}</td>
                         <td className="num">{fmtOpt(r.trade_fee_egp)}</td>
                         <td>
-                          {r.delta_shares !== 0 && r.action !== "HOLD" ? (
+                          {d.ledger_source === "ledger" ? (
+                            <span className="small muted" title="These holdings come from the audited ledger. Record the trade on the Portfolio page.">In Portfolio</span>
+                          ) : r.delta_shares !== 0 && r.action !== "HOLD" ? (
                             <button type="button" className="t-iconbtn outline" onClick={(e) => { e.stopPropagation(); openLogFill(r); }}>Log</button>
                           ) : "—"}
                         </td>

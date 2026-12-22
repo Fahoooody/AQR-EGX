@@ -7,6 +7,7 @@ import { day, FUNDING_LABEL, money, num, qty, toNumber, UNAVAILABLE, type UrlSta
 import type { TReportRef } from "../schemas";
 import { type Column, ContextLine, Empty, ErrorBox, Icon, Loading, Note, Pill, PriceStatus, Section, Table, Tile } from "../ui";
 import { SimplePageNav } from "../simple/SimplePageNav";
+import { parseAmount, parsePositions } from "../trackerParse";
 import { BCard, BHead, BPage } from "../shell/Bento";
 import { floorPct, pctLabel } from "./Overview";
 import { StreamChart, TickGauge } from "./overview/charts";
@@ -15,27 +16,6 @@ import { changeFigure, changeSentence, DEFAULT_RANGE, valueChange, valueSeries, 
 
 type FormKind = "trade" | "cash" | "correction";
 type PortfolioViewTab = "ledger" | "tracker";
-
-function parseTrackerPositions(raw: string): { positions: Record<string, number>; avg_costs: Record<string, number> } {
-  const positions: Record<string, number> = {};
-  const avg_costs: Record<string, number> = {};
-  for (const line of raw.split(/\r?\n/)) {
-    const clean = line.trim();
-    if (!clean || clean.startsWith("#")) continue;
-    const parts = clean.split(/[\s,;]+/).filter(Boolean);
-    if (parts.length < 2) continue;
-    const tkr = parts[0]!.toUpperCase();
-    if (tkr === "TICKER" || tkr === "SYMBOL") continue;
-    const sh = Math.round(Number(parts[1]));
-    if (!Number.isFinite(sh) || sh <= 0) continue;
-    positions[tkr] = (positions[tkr] ?? 0) + sh;
-    if (parts.length >= 3) {
-      const c = Number(parts[2]);
-      if (Number.isFinite(c) && c > 0) avg_costs[tkr] = c;
-    }
-  }
-  return { positions, avg_costs };
-}
 
 export interface PortfolioPageProps {
   rid?: string;
@@ -262,16 +242,18 @@ export function PortfolioPage({ rid, report, mode, go }: PortfolioPageProps) {
               </>
             );
           })() : null}
+          {sp.error ? <ErrorBox error={sp.error} /> : null}
           <Section title="Holdings & Exclusions Draft" id="pf-trk-edit">
             <form className="card stack" style={{ gap: 10 }} onSubmit={(e) => {
               e.preventDefault();
-              const { positions, avg_costs } = parseTrackerPositions(posDraft);
-              const cash_egp = Math.max(0, Number(cashDraft) || 0);
+              if (!spData) return;
+              const { positions, avg_costs, errors } = parsePositions(posDraft);
+              const cash_egp = parseAmount(cashDraft);
+              if (cash_egp === null) errors.push(`Cash must be a number such as 10000 or 10,000, not "${cashDraft}".`);
+              if (cash_egp === null || errors.length) { setTrackerMsg(`Not saved. ${errors.join(" ")}`); return; }
               const excluded_tickers = exclDraft.split(",").map((x) => x.trim().toUpperCase()).filter(Boolean);
               saveTrackerMut.mutate({
                 positions, cash_egp, excluded_tickers, avg_costs,
-                alert_drawdown_52w_pct: spData?.alert_drawdown_52w_pct ?? 12,
-                alert_stop_loss_pct: spData?.alert_stop_loss_pct ?? 10,
               });
             }}>
               <div className="grid2">
@@ -286,8 +268,8 @@ export function PortfolioPage({ rid, report, mode, go }: PortfolioPageProps) {
                 <textarea rows={4} value={posDraft} onChange={(e) => setPosDraft(e.target.value)} dir="ltr" placeholder="COMI 500 92.5" />
               </label>
               <div className="row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-                <span className="tiny">{trackerMsg ?? (isTrackerDirty ? "Unsaved changes in draft." : "Matches saved tracker snapshot.")}</span>
-                <button type="submit" className="btn primary" disabled={saveTrackerMut.isPending}>
+                <span className="tiny">{trackerMsg ?? (!spData ? "Saving is off until your saved portfolio loads." : isTrackerDirty ? "Unsaved changes in draft." : "Matches saved tracker snapshot.")}</span>
+                <button type="submit" className="btn primary" disabled={saveTrackerMut.isPending || !spData}>
                   {saveTrackerMut.isPending ? "Saving…" : "Save Tracker"}
                 </button>
               </div>

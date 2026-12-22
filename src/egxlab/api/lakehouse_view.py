@@ -414,13 +414,21 @@ def read_ledger_book(svc: ReadService) -> dict[str, Any]:
         )
 
 
-def read_ledger_positions(svc: ReadService) -> tuple[dict[str, int], float]:
-    """Read-only net shares per ticker and settled cash from the owner's actual ledger / latest report."""
-    try:
-        bk = read_ledger_book(svc)
-        return dict(bk["positions"]), float(bk["cash_settled"])
-    except Exception:  # noqa: BLE001
-        return {}, 0.0
+def effective_book(bk: dict[str, Any], sp: A.ScannerPortfolioOut) -> dict[str, Any]:
+    """The one book the scanner and the brief size against: the audited ledger when it holds anything, else the tracker.
+    Cash is what can still be spent: settled cash less buys that have not settled yet."""
+    if bk["has_ledger_events"] or bk["positions"]:
+        full = bk["has_ledger_events"]
+        return {
+            "ledger_positions": bk["positions"], "ledger_cash_egp": max(0.0, float(bk["cash_available"])), "ledger_source": "ledger",
+            "avg_costs": bk["avg_costs"] if full else None,
+            "realized_pnl_egp": float(bk["realized_pnl_egp"]) if full else 0.0,
+            "fees_paid_egp": float(bk["fees_paid_egp"]) if full else 0.0,
+        }
+    return {
+        "ledger_positions": sp.positions, "ledger_cash_egp": sp.cash_egp, "ledger_source": "scanner_portfolio",
+        "avg_costs": sp.avg_costs, "realized_pnl_egp": sp.realized_pnl_egp, "fees_paid_egp": sp.total_fees_egp,
+    }
 
 
 def _lake_db_sig(h: Path) -> tuple[Any, ...]:
@@ -1871,7 +1879,7 @@ def generate_daily_brief(
     use_supplied = ledger_positions is not None
     pos = ledger_positions if use_supplied else sp.positions
     cash = ledger_cash_egp if use_supplied else sp.cash_egp
-    src = ledger_source if use_supplied else ("scanner_portfolio" if sp.positions else "ledger")
+    src = ledger_source if use_supplied else "scanner_portfolio"
     costs = avg_costs if use_supplied else sp.avg_costs
 
     rebal = alpha_scanner(
@@ -2082,7 +2090,6 @@ def tracker_performance(
     holdings_path: Path | None = None,
     mode_env: str = "real",
     home_dir: Path | None = None,
-    corporate_actions: Sequence[dict[str, Any]] = (),
 ) -> A.TrackerPerformanceOut:
     """Compute chronological per-ticker attribution, closed-fill stats, TWRR, and NAV curve from Portfolio Tracker."""
     from egxlab.ledger.performance import reconstruct_tracker_performance
@@ -2167,7 +2174,6 @@ def tracker_performance(
         closes_by_date=closes_by_date,
         bm_returns_by_date=bm_returns_by_date,
         latest_closes=latest_dec,
-        corporate_actions=corporate_actions,
     )
 
     by_tkr_rz: dict[str, Decimal] = {}
@@ -2249,7 +2255,6 @@ def tracker_performance(
         twrr_pct=perf_meta["twrr_pct"],  # type: ignore[arg-type]
         performance_basis=perf_meta["performance_basis"],  # type: ignore[arg-type]
         inception_date=perf_meta["inception_date"],  # type: ignore[arg-type]
-        corporate_actions_applied=list(perf_meta["corporate_actions_applied"]),  # type: ignore[arg-type]
         methodology_note=str(perf_meta["methodology_note"]),
         trades_count=len(sp.trades),
         closed_trades_count=len(sell_rzn),

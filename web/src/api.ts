@@ -63,7 +63,7 @@ export async function send<T extends z.ZodTypeAny>(method: "POST" | "PUT", path:
       body: JSON.stringify(body),
     });
   } catch {
-    throw new ApiError(0, "offline", "Not sent: the local service is not reachable. Nothing was recorded.");
+    throw new ApiError(0, "offline", "No answer from the local service. The entry may or may not have been recorded: check the history before trying again.");
   }
   if (r.status === 403) token = null;
   if (!r.ok) throw await parseError(r);
@@ -303,10 +303,11 @@ export const api = {
     return `/api/v1/lakehouse/alpha-scanner?${q}`;
   },
   scannerPortfolio: () => get("/research/scanner-portfolio", S.ScannerPortfolioOut),
+  // a field left out keeps its stored value
   saveScannerPortfolio: (body: {
-    positions: Record<string, number>;
-    cash_egp: number;
-    excluded_tickers: string[];
+    positions?: Record<string, number>;
+    cash_egp?: number;
+    excluded_tickers?: string[];
     avg_costs?: Record<string, number>;
     log_fill?: {
       tx_id?: string;

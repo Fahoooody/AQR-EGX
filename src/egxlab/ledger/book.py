@@ -463,6 +463,7 @@ def read_audited_book(
         e for e in ledger_events(store, C.Lane.ACTUAL, account_id)
         if allowed_origins is None or e.origin in allowed_origins
     ]
+    warnings: list[str] = []
     sid_to_ticker: dict[str, str] = {}
     for c in fallback_cards:
         sid = str(c.get("security_id") or "").strip()
@@ -475,8 +476,8 @@ def read_audited_book(
             tkr = str(sv.ticker or sid).strip().upper()
             if sid and tkr:
                 sid_to_ticker[sid] = tkr
-    except Exception:
-        pass
+    except Exception as exc:
+        warnings.append(f"TICKERS_NOT_READ: {type(exc).__name__}; positions may show security ids.")
 
     positions: dict[str, int] = {}
     avg_costs: dict[str, float] = {}
@@ -484,7 +485,6 @@ def read_audited_book(
     cash_available = 0.0
     realized_pnl = 0.0
     fees_paid = 0.0
-    warnings: list[str] = []
 
     if evs:
         ca_origins = (
@@ -499,8 +499,8 @@ def read_audited_book(
                 a for a in store.query(C.CorporateAction)
                 if a.origin in ca_origins and (all_actions or a.verification == C.Verification.VERIFIED)
             ]
-        except Exception:
-            actions = []
+        except Exception as exc:
+            warnings.append(f"CORPORATE_ACTIONS_NOT_READ: {type(exc).__name__}; splits and dividends are missing from this book.")
 
         settlement = SettlementPolicy.unknown()
         try:
@@ -509,8 +509,8 @@ def read_audited_book(
             if rb.all_of(C.RuleType.SETTLEMENT_LAG_SESSIONS):
                 cal = EgxCalendar.load()
                 settlement = SettlementPolicy.from_rulebook(rb, cal.sessions_between(cal.covered_from, cal.covered_to))
-        except Exception:
-            settlement = SettlementPolicy.unknown()
+        except Exception as exc:
+            warnings.append(f"SETTLEMENT_RULES_NOT_READ: {type(exc).__name__}; unsettled trades stay unsettled.")
 
         effective_evs = list(evs)
         if actions:
@@ -536,7 +536,8 @@ def read_audited_book(
     elif fallback_book:
         try:
             cash_settled = float(fallback_book.get("cash_settled") or 0.0)
-            cash_available = float(fallback_book.get("cash_available") or cash_settled)
+            avail = fallback_book.get("available_cash", fallback_book.get("cash_available"))
+            cash_available = cash_settled if avail is None else float(avail)
         except Exception:
             cash_settled = 0.0
             cash_available = 0.0

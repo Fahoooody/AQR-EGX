@@ -1138,26 +1138,11 @@ class HydrogenService:
         raw_excl = args.get("exclude_tickers")
         if cloud_private_blocked:
             excl = [str(x).strip().upper() for x in raw_excl if str(x).strip()] if isinstance(raw_excl, list) else []
-            eff_pos, eff_cash, led_src = {}, 0.0, "cloud_redacted"
+            book = {"ledger_positions": {}, "ledger_cash_egp": 0.0, "ledger_source": "cloud_redacted"}
         else:
             sp = LAKE.load_scanner_portfolio(self.aer_holdings_path, mode=self.settings.mode, home_dir=self.settings.home)
             excl = [str(x).strip().upper() for x in raw_excl if str(x).strip()] if isinstance(raw_excl, list) else sp.excluded_tickers
-            bk = LAKE.read_ledger_book(self.svc)
-            use_audited = bk["has_ledger_events"] or bool(bk["positions"])
-            if use_audited:
-                eff_pos = bk["positions"]
-                eff_cash = float(bk["cash_settled"])
-                led_src = "ledger"
-                eff_costs = bk["avg_costs"] if bk["has_ledger_events"] else None
-                eff_rpnl = float(bk["realized_pnl_egp"]) if bk["has_ledger_events"] else 0.0
-                eff_fees = float(bk["fees_paid_egp"]) if bk["has_ledger_events"] else 0.0
-            else:
-                eff_pos = sp.positions
-                eff_cash = sp.cash_egp
-                led_src = "scanner_portfolio" if sp.positions else "ledger"
-                eff_costs = sp.avg_costs
-                eff_rpnl = sp.realized_pnl_egp
-                eff_fees = sp.total_fees_egp
+            book = LAKE.effective_book(LAKE.read_ledger_book(self.svc), sp)
         try:
             res = LAKE.alpha_scanner(
                 sort=sort,
@@ -1165,12 +1150,7 @@ class HydrogenService:
                 capital_egp=capital_egp,
                 shariah_only=shariah_only,
                 mode=mode,
-                ledger_positions=eff_pos,
-                ledger_cash_egp=eff_cash,
-                ledger_source=led_src,
-                avg_costs=None if cloud_private_blocked else eff_costs,
-                realized_pnl_egp=0.0 if cloud_private_blocked else eff_rpnl,
-                fees_paid_egp=0.0 if cloud_private_blocked else eff_fees,
+                **book,
                 exclude_tickers=excl,
                 aer_db_path=self.aer_db_path,
                 enrichment_home=self.enrichment_home,
@@ -1309,16 +1289,9 @@ class HydrogenService:
                 ),
             }
         sp = LAKE.load_scanner_portfolio(self.aer_holdings_path, mode=self.settings.mode, home_dir=self.settings.home)
-        bk = LAKE.read_ledger_book(self.svc)
-        use_audited = bk["has_ledger_events"] or bool(bk["positions"])
         try:
             brief = LAKE.generate_daily_brief(
-                ledger_positions=bk["positions"] if use_audited else sp.positions,
-                ledger_cash_egp=float(bk["cash_settled"]) if use_audited else sp.cash_egp,
-                ledger_source="ledger" if use_audited else ("scanner_portfolio" if sp.positions else "ledger"),
-                avg_costs=bk["avg_costs"] if bk["has_ledger_events"] else (None if bk["positions"] else sp.avg_costs),
-                realized_pnl_egp=float(bk["realized_pnl_egp"]) if bk["has_ledger_events"] else (0.0 if bk["positions"] else sp.realized_pnl_egp),
-                fees_paid_egp=float(bk["fees_paid_egp"]) if bk["has_ledger_events"] else (0.0 if bk["positions"] else sp.total_fees_egp),
+                **LAKE.effective_book(LAKE.read_ledger_book(self.svc), sp),
                 enrichment_home=self.enrichment_home,
                 aer_db_path=self.aer_db_path,
                 holdings_path=self.aer_holdings_path,

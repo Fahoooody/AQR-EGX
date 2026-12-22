@@ -79,6 +79,10 @@ class TrackerValidationError(ValueError):
     """Invalid input to portfolio tracker (mapped cleanly to HTTP 400)."""
 
 
+class TrackerFileError(TrackerValidationError):
+    """The tracker file exists but cannot be read; nothing is shown or saved over it."""
+
+
 class OversellError(TrackerValidationError):
     """Attempted to sell more shares than currently held."""
 
@@ -252,6 +256,20 @@ def _parse_trades(raw_trades: Any) -> list[A.TrackerFill]:
     return trades
 
 
+def _read_state(path: Path) -> dict[str, Any]:
+    """The stored tracker document. An unreadable file is refused, never treated as an empty portfolio."""
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as exc:
+        raise TrackerFileError(
+            f"The portfolio tracker file cannot be read ({type(exc).__name__}). It was left unchanged: {path}. "
+            "Repair it or restore a backup before saving."
+        ) from exc
+    if not isinstance(doc, dict):
+        raise TrackerFileError(f"The portfolio tracker file does not hold a portfolio. It was left unchanged: {path}.")
+    return doc
+
+
 def _alert_pct(val: Any, default: float) -> float:
     if val is None:
         return default
@@ -270,10 +288,7 @@ def load_portfolio(
     maybe_migrate_legacy_portfolio(path, mode=mode, legacy_path=legacy_path)
     if not path.is_file():
         return A.ScannerPortfolioOut(ok=True, message="No portfolio tracker file yet.", storage_path=str(path))
-    try:
-        d = json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
-        return A.ScannerPortfolioOut(ok=True, message="Could not read portfolio tracker file.", storage_path=str(path))
+    d = _read_state(path)
 
     raw_pos = d.get("positions") or {}
     clean_pos: dict[str, int] = {}
@@ -369,12 +384,7 @@ def _save_portfolio_locked(
 ) -> A.ScannerPortfolioOut:
     maybe_migrate_legacy_portfolio(path, mode=mode, legacy_path=legacy_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    existing: dict[str, Any] = {}
-    if path.is_file():
-        try:
-            existing = json.loads(path.read_text(encoding="utf-8"))
-        except Exception:
-            existing = {}
+    existing: dict[str, Any] = _read_state(path) if path.is_file() else {}
 
     if payload.fee_profile_id is not None:
         fee_profile = payload.fee_profile_id.strip() or None
@@ -597,9 +607,14 @@ def _save_portfolio_locked(
 
         trades_dicts = existing_trades + [entry_obj.model_dump()]
     else:
-        # Full manual snapshot save (validate every field strictly via Decimal)
+        # Manual save (validate every field strictly via Decimal). A field the caller did not send keeps its stored value.
+        sent = payload.model_fields_set
+
+        def field(name: str, default: Any) -> Any:
+            return getattr(payload, name) if name in sent else existing.get(name, default)
+
         clean_pos = {}
-        for k, v in (payload.positions or {}).items():
+        for k, v in (field("positions", {}) or {}).items():
             tkr_k = _norm_ticker(k)
             q_d = _dec(v, f"positions[{tkr_k}]", allow_zero=True)
             if q_d != q_d.to_integral_value():
@@ -615,14 +630,14 @@ def _save_portfolio_locked(
             if tkr_k in clean_pos and v is not None:
                 clean_costs[tkr_k] = _q4(_dec(v, f"avg_costs[{tkr_k}]", allow_zero=False))
 
-        cash = _q2(_dec(payload.cash_egp, "cash_egp", allow_zero=True))
-        excl = sorted({_norm_ticker(x) for x in payload.excluded_tickers if str(x).strip()})
+        cash = _q2(_dec(field("cash_egp", "0"), "cash_egp", allow_zero=True))
+        excl = sorted({_norm_ticker(x) for x in (field("excluded_tickers", []) or []) if str(x).strip()})
         realized = _q2(_dec(existing.get("realized_pnl_egp", "0"), "realized_pnl_egp", allow_zero=True, allow_negative=True))
         fees_tot = _q2(_dec(existing.get("total_fees_egp", "0"), "total_fees_egp", allow_zero=True))
         divs_tot = _q2(_dec(existing.get("dividends_received_egp", "0"), "dividends_received_egp", allow_zero=True))
         trades_dicts = list(existing.get("trades") or [])  # NEVER truncate journal!
-        dd_alert = _alert_pct(payload.alert_drawdown_52w_pct, 12.0)
-        sl_alert = _alert_pct(payload.alert_stop_loss_pct, 10.0)
+        dd_alert = _alert_pct(field("alert_drawdown_52w_pct", None), 12.0)
+        sl_alert = _alert_pct(field("alert_stop_loss_pct", None), 10.0)
         existing["manual_adjustment_at"] = datetime.now(timezone.utc).isoformat()
 
     clean_costs_out = {k: float(v) for k, v in clean_costs.items()}
@@ -669,6 +684,7 @@ __all__ = [
     "DuplicateTransactionError",
     "InsufficientCashError",
     "OversellError",
+    "TrackerFileError",
     "TrackerValidationError",
     "VALID_EVENT_SIDES",
     "default_portfolio_path",
